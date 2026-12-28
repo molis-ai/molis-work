@@ -85,3 +85,77 @@ test("Coding's approval and its question stand in the Assistant's conversation, 
     assert.deepEqual([over.delegated!.map(part => part.state), over.delegated_reviews, over.work.state], [["completed"], undefined, "completed"]);
   } finally { await browser.close(); }
 });
+
+// Naming says whom the person means and lets nothing go there: the card still comes the first time.
+test("@ lists whom the Assistant can hand to, the name stands in the person's words, and the board and the step say whose it is", { timeout: 240_000 }, async t => {
+  const WORDS = "把登录页按钮改成蓝色，别的都别动";
+  const steps = { assistant: [{ name: "delegate-work", input: { title: "登录页按钮", brief: "只改 button.css", acceptance: "按钮是蓝色的", role: `plugin:${CODING_PLUGIN_ID}/builder` } }, "交给 Coding 了。", "改好了，我核对过。", "这件我来说就行。"], coding: ["按钮改成蓝色了。"] };
+  // It is done only after the round that handed it out: what it brings back begins one of its own.
+  const handed = Promise.withResolvers<void>(); t.after(() => handed.resolve());
+  const home = await codingProductHost(t, async request => {
+    const tools = request.tools?.map(tool => tool.name) ?? [];
+    if (!tools.length) return cogniaModelResponse("{}");
+    const who = tools.includes("check-delegated-work") ? "assistant" : "coding", next = steps[who].shift() ?? "好的。";
+    if (who === "coding") await handed.promise;
+    return typeof next === "string" ? cogniaModelResponse(next) : cogniaScriptedResponse(next);
+  }, { memoryExtractAside: true });
+  const project = home.project.project_id, browser = await ChromeHarness.start(home.home, { executable: requiredHeadlessTestBrowser() });
+  assert.ok(browser);
+  try {
+    const page = await browser.page(), box = "[data-assistant-island] .mw-composer__input", row = "[data-assistant-island] [data-composer-mention]";
+    const shot = async (name: string) => { if (shouldSaveReviewScreenshots()) await page.screenshot(join(process.env.MOLIS_WORK_SHOTS ?? ".impeccable/qa/review", `name-${name}.png`)); };
+    const type = (text: string) => page.command("Input.insertText", { text }), words = () => page.evaluate<string>(`document.querySelector(${JSON.stringify(box)}).value`);
+    const listed = async () => { await page.wait(`document.querySelector(${JSON.stringify(row)})?.checkVisibility()`, { timeoutMs: 60_000 }); return page.evaluate<string[]>(`[...document.querySelectorAll(${JSON.stringify(row)})].map(one => one.innerText.replace(/\\s+/gu, " ").trim())`); };
+    const open = async () => { await page.wait(`document.readyState === "complete" && !!document.querySelector(${JSON.stringify(box)})`, { timeoutMs: 60_000 }); await page.click(box); };
+    await page.viewport(1440, 900);
+    await page.command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] });
+    await page.command("Page.navigate", { url: home.origin + "/locale?lang=zh&next=" + encodeURIComponent(`/projects/${project}/`) });
+    await open();
+    // Right after a Chinese character, as one writes; in an address it opens nothing.
+    await type("me@"); await type("x"); await page.command("Runtime.evaluate", { expression: "0" });
+    assert.equal(await page.evaluate(`!!document.querySelector(${JSON.stringify(row)})`), false);
+    await page.fill(box, ""); await page.click(box);
+    await type("让"); await type("@");
+    const rows = await listed();
+    assert.deepEqual(rows.slice(0, 2), ["Coding 插件", "Coding · 只看不改 不动文件"]);
+    await shot("list-wide");
+    await page.viewport(390, 844); await shot("list-narrow"); await page.viewport(1440, 900);
+    await page.click(row);
+    assert.equal(await words(), "让@Coding ");
+    await type(WORDS);
+    // The draft comes back with whom it names.
+    await page.wait(`fetch("/projects/${project}/api/assistant/works").then(() => true)`);
+    await page.command("Page.reload", {});
+    await page.wait(`document.querySelector(${JSON.stringify(box)})?.value.includes("@Coding")`, { timeoutMs: 60_000 });
+    await page.click("[data-assistant-island] [data-composer-send]");
+    const card = "[data-assistant-thread] .assistant-card--review[data-review]";
+    await page.wait(`document.querySelector(${JSON.stringify(card)})?.checkVisibility()`, { timeoutMs: 60_000 });
+    await shot("card-wide");
+    const [{ work_id } = assert.fail("no work")] = (await home.web.get<{ items: { work_id: string }[] }>(`/projects/${project}/api/assistant/works`)).items;
+    const read = () => home.web.get<AssistantWorkView>(`/projects/${project}/api/assistant/works/${work_id}`);
+    assert.deepEqual((await read()).rounds[0]!.hand_to, [{ role: `plugin:${CODING_PLUGIN_ID}/builder`, title: "Coding" }]);
+    // The first of its answers, by its number.
+    await page.evaluate(`document.querySelector(${JSON.stringify(card)}).focus()`);
+    await page.command("Input.dispatchKeyEvent", { type: "keyDown", key: "1", code: "Digit1", text: "1" });
+    await page.command("Input.dispatchKeyEvent", { type: "keyUp", key: "1", code: "Digit1" });
+    await page.wait(`document.querySelector("[data-assistant-thread]").innerText.includes("交给 Coding 了。")`, { timeoutMs: 60_000 });
+    await shot("running-wide");
+    handed.resolve();
+    await page.wait(`document.querySelector("[data-assistant-thread]").innerText.includes("改好了，我核对过。")`, { timeoutMs: 60_000 });
+    const line = "[data-assistant-island] .mw-task-line:has(.mw-task-line__by)";
+    await page.wait(`document.querySelector(${JSON.stringify(line)})?.checkVisibility()`, { timeoutMs: 60_000 });
+    assert.deepEqual(await page.evaluate(`[...document.querySelectorAll(${JSON.stringify(line)})].map(one => [one.querySelector(".mw-task-line__name").textContent, one.querySelector(".mw-task-line__by").textContent])`), [["登录页按钮", "Coding"]]);
+    assert.equal((await read()).not_handed, undefined);
+    await shot("board-wide");
+    await page.click(line);
+    await page.wait(`document.querySelector("[data-assistant-island]").innerText.includes("你的原话")`, { timeoutMs: 60_000 });
+    const said = await page.evaluate<string>(`document.querySelector("[data-assistant-island]").innerText`);
+    assert.ok(said.includes(`让@Coding ${WORDS}`) && said.indexOf("你的原话") < said.indexOf("只改 button.css"), said);
+    await shot("step-wide");
+    // Named and given to nobody, once all is over.
+    await page.click("[data-assistant-island] .mw-record-tab [role=tab]");
+    await home.web.post(`/projects/${project}/api/assistant/send`, { work_id, text: "@Coding 现在什么颜色？", hand_to: [{ role: `plugin:${CODING_PLUGIN_ID}/builder`, title: "Coding" }], request_id: randomUUID() });
+    await page.wait(`[...document.querySelectorAll("[data-assistant-thread] [data-entry=not-handed]")].some(one => one.checkVisibility() && one.textContent === "这句话没有交给 Coding")`, { timeoutMs: 60_000 });
+    await shot("not-handed-wide");
+  } finally { await browser.close(); }
+});

@@ -93,12 +93,12 @@ export const GATEWAY_GUIDES = {
   },
   [DELEGATION_TOOLS.start]: {
     description: internalPrompt("system:agent-host", "tool.delegate",
-      `Hand out one part of your work, one that is worth a conversation of its own. ${ASSIGNMENT_FORM} ${HANDED_OUT}`),
+      `Hand out one part of your work, one that is worth a conversation of its own and is no more of what a sub-task already did (that is follow-up-delegated-work). ${ASSIGNMENT_FORM} ${HANDED_OUT}`),
     /** Where the round has helpers as well: the runtime offers both forms under this one name and refuses a call that mixes them. */
     withHelper: internalPrompt("system:agent-host", "tool.delegate.with-helper", [
       "Hand out one part of your work. Each call takes exactly one of two forms. A field of one form beside a field of the other is refused, and nothing runs.",
       `1. For a small piece of this turn's work, send subagent alone. Put any necessary text in instruction. Keep tools and background settings inside subagent too. Example: {"subagent": {"instruction": "Count the returned orders in orders.csv.", "idempotencyKey": "count-returns"}}`,
-      `2. An assignment, for a part worth a conversation of its own: no subagent. ${ASSIGNMENT_FORM} Example: {"title": "Check the totals", "brief": "Compare the totals in orders.csv with the sales report.", "acceptance": "List any differences by day."}`,
+      `2. An assignment, for a part worth a conversation of its own that is no more of what a sub-task already did (that is follow-up-delegated-work): no subagent. ${ASSIGNMENT_FORM} Example: {"title": "Check the totals", "brief": "Compare the totals in orders.csv with the sales report.", "acceptance": "List any differences by day."}`,
       HANDED_OUT,
     ].join("\n")),
     title: internalPrompt("system:agent-host", "tool.delegate.title",
@@ -132,8 +132,8 @@ export const GATEWAY_GUIDES = {
   },
   [DELEGATION_TOOLS.follow]: {
     description: internalPrompt("system:agent-host", "tool.follow",
-      "Answer an information request with work_id, pending_id and facts. Copy one exact passage per field from the original instruction or assigned text. Match a choice label exactly or, if allow_other is true, give the verbatim fact as free text. Leave unsupported questions for the person."),
-    text: internalPrompt("system:agent-host", "tool.follow.text", "For corrections after completion use work_id and text: the same worker goes on, a role in its conversation, a helper by the id its dispatch returned. It keeps what it did."),
+      "Go on with a sub-task you handed out. Once it has ended, a correction or a next step on what it made goes to it with work_id and text, not to a new one: the same worker goes on and knows what it did. While it asks for information, answer with work_id, pending_id and facts. Copy one exact passage per field from the original instruction or assigned text. Match a choice label exactly or, if allow_other is true, give the verbatim fact as free text. Leave unsupported questions for the person."),
+    text: internalPrompt("system:agent-host", "tool.follow.text", "The correction or next step, once the sub-task has ended. A role goes on in its conversation, a helper by the id its dispatch returned."),
   },
   [DELEGATION_TOOLS.stop]: {
     description: internalPrompt("system:agent-host", "tool.stop",

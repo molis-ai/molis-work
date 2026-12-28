@@ -50,7 +50,8 @@ export class DispatchSlots {
   reserve(id: string): boolean {
     if (this.#closed) throw stopped();
     if (this.#active.has(id)) return true;
-    if (this.#taken(id) || this.#waiting.size || this.#active.size >= this.ports.limit()) return false;
+    // Those in line go first, except one that waits only for its place to be free.
+    if (this.#taken(id) || [...this.#waiting.keys()].some(other => !this.#taken(other)) || this.#active.size >= this.ports.limit()) return false;
     this.#active.add(id);
     return true;
   }

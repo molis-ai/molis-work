@@ -10,6 +10,7 @@ import type { OverviewLibrary } from "@molis-ai/molis-work-service-search";
 import { onAttentionChangeOf } from "@molis-ai/molis-work-service-attention";
 import { partitionReachesPlugin, pluginReachDirectory } from "./effective-plugin-manifests.js";
 import { sweepHomeExtensionHosts } from "./extension-host/extension-host.js";
+import { onHostWake } from "./host-endpoint.js";
 import { isHomePluginStoreRefusal, openHomePluginStore } from "./home-plugin-store.js";
 import { hostLog, resolveActionErrorText } from "@molis-ai/molis-work-host-base";
 import { hasPackage, isAvailableInstallState } from "./installed-release.js";
@@ -31,6 +32,7 @@ import { assertPersonalSpaceAuthority } from "./personal-space.js";
 import { closePartitionLibraries } from "./plugin-home-database-client.js";
 import { notePartitionInstalls, pluginInstallRecords } from "./plugin-install-records.js";
 import { ACTIONS_DELEGATE_PERMISSION } from "./plugin-callers.js";
+import { platformChanged } from "./platform-sync-catalog.js";
 import { bindDeclaredDefaults, type PartitionPluginEntry, type PluginPlatform, type PluginPlatformEntry } from "./plugin-platform.js";
 import { sweepDeletedOriginals } from "./plugin-sync-database.js";
 import { forgetPreinstalled } from "./preinstall-reconcile.js";
@@ -143,6 +145,7 @@ export interface PartitionHostState {
   sweep: NodeJS.Timeout | undefined;
   originalsSweptAt: number;
   stopAttentionMarks: (() => void) | undefined;
+  stopZoneWatch: (() => void) | undefined;
   readonly rounds: Map<string, Promise<void>>;
   readonly releasing: Map<string, number>;
   readonly peers: Map<string, PartitionPeers>;
@@ -355,9 +358,15 @@ export function startPartitionServices(state: PartitionHostState, opener: Partit
   state.stopAttentionMarks ??= onAttentionChangeOf(partitionId => {
     if (partitionId !== null) try { state.host.services?.overview.markDirty(partitionId, ATTENTION_OVERVIEW_SOURCE); } catch { /* the next sync or restore marks it again */ }
   });
+  const sweepWorkers = () => {
+    void sweepHomeExtensionHosts(state.host.home, Date.now() - PARTITION_PLUGIN_IDLE_MS)
+      // What the plugins say of "today" and "next" was told in the old zone: the pages showing it read again.
+      .then(moved => { if (moved) platformChanged(state.host.home, "overview"); }).catch(() => {});
+  };
+  state.stopZoneWatch ??= onHostWake(sweepWorkers);
   state.sweep ??= setInterval(() => {
     void state.host.assembly.sweep().catch(() => {});
-    void sweepHomeExtensionHosts(state.host.home, Date.now() - PARTITION_PLUGIN_IDLE_MS).catch(() => {});
+    sweepWorkers();
     if (Date.now() - state.originalsSweptAt >= DELETED_ORIGINALS_MS) void sweepKeptOriginals(state, assertOwner).catch(() => {});
   }, SWEEP_MS);
   state.sweep.unref?.();
@@ -720,6 +729,8 @@ export async function releasePartition(state: PartitionHostState, partitionId: s
 export async function closePartitionHost(state: PartitionHostState, onDrop: () => void): Promise<void> {
   state.stopAttentionMarks?.();
   state.stopAttentionMarks = undefined;
+  state.stopZoneWatch?.();
+  state.stopZoneWatch = undefined;
   if (state.host.closed) return;
   state.host.closed = true;
   if (state.sweep) clearInterval(state.sweep);

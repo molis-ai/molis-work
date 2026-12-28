@@ -27,8 +27,10 @@ const socketArgPrefix = "--forwarder-socket=";
 const socketArg = process.argv[2];
 const relay = socketArg?.startsWith(socketArgPrefix) ? await startForwarderRelay(socketArg.slice(socketArgPrefix.length)) : undefined;
 
-function load({ plugin, entry, textProvider, proxy }: Extract<ToExtensionHost, { t: "load" }>): void {
+function load({ plugin, entry, zone, textProvider, proxy }: Extract<ToExtensionHost, { t: "load" }>): void {
   if (workers.has(plugin)) return;
+  // A worker keeps the zone its process was in as it started; the ones already running keep theirs until the Host has them started again.
+  if (process.env.TZ !== zone) process.env.TZ = zone;
   if (relay && proxy !== undefined) {
     const url = new URL(proxy);
     url.port = String(relay.port);

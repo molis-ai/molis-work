@@ -73,7 +73,8 @@ test("C5-3: arrival chooser readListAgain updates DOM in place without location.
       if (sel === "[data-waiting]") return this.dataset.waiting !== undefined;
       if (sel === ".credits-say") return this.className.split(" ").includes("credits-say");
       if (sel === "span") return this.tag === "span";
-      if (sel.startsWith('template[data-tpl="')) return this.tag === "template" && this.dataset.tpl === sel.slice('template[data-tpl="'.length, -2);
+      if (sel === "[data-running]") return this.dataset.running !== undefined;
+      if (sel === "template[data-line-of]") return this.tag === "template" && this.dataset.lineOf !== undefined;
       return false;
     }
     closest(sel: string): MiniEl | null {
@@ -114,7 +115,7 @@ test("C5-3: arrival chooser readListAgain updates DOM in place without location.
     const words = new MiniEl("span", "", { class: "credit-words" }); words.textContent = name;
     const tail = new MiniEl("span", "", { class: "credit-tail" });
     const waiting = new MiniEl("span", "", { class: "credit-count", "data-waiting": "" });
-    tail.append(waiting);
+    tail.append(waiting, new MiniEl("i", "", { class: "credit-running", "data-running": "" }));
     a.append(when, words, tail);
     return a;
   };
@@ -130,17 +131,8 @@ test("C5-3: arrival chooser readListAgain updates DOM in place without location.
   line.append(retryBtn);
   const dataNode = new MiniEl("script", "arrival-data");
   dataNode.textContent = JSON.stringify({ loadError: true });
-  const makeTpl = (name: string) => {
-    const frag = new MiniEl("div");
-    const say = new MiniEl("p", "", { class: "credits-say" });
-    say.append(new MiniEl("span"));
-    frag.append(say);
-    return Object.assign(new MiniEl("template", "", { "data-tpl": name }), { content: frag });
-  };
-  const loadingTpl = makeTpl("loading");
-  const errorTpl = makeTpl("error");
   stage.append(list, line);
-  root.append(wordmark, tools, stage, dataNode, loadingTpl, errorTpl);
+  root.append(wordmark, tools, stage, dataNode);
 
   let reloadCalls = 0;
   const fetchedPaths: string[] = [];
@@ -163,6 +155,7 @@ test("C5-3: arrival chooser readListAgain updates DOM in place without location.
       return {
         getElementById: (id: string) => freshDoc.querySelector(`#${id}`),
         querySelector: (sel: string) => freshDoc.querySelector(sel),
+        querySelectorAll: (sel: string) => freshDoc.querySelectorAll(sel),
       };
     }
   }
@@ -200,7 +193,7 @@ test("C5-3: arrival chooser readListAgain updates DOM in place without location.
       async (url: string) => {
         fetchedPaths.push(url);
         if (url === "/") return retryStillBroken ? "STILL_BROKEN" : "FRESH_OK";
-        return { html: "<p>brief</p>", summary: { project_id: "proj-alpha", waiting: 0 } };
+        return { lines: [] };
       },
       { show() {} },
     ),

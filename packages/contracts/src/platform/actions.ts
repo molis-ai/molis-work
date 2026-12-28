@@ -618,7 +618,8 @@ export interface ActionMetadata {
    * undeclared, `actionResultSubject` reads the result by the rule written in its comment. `false`: what it answers with, and an `id` it is
    * given, are of something else than its subject kind (a draft from a material, a conversation about an idea), so no caller keeps a relation
    * or offers to open it. With an `input_subject` beside it, the command is still about that
-   * object and only its answer is none to keep: a delete leaves nothing to open.
+   * object and only its answer is none to keep: a delete leaves nothing to open. A command that changes several objects at once says `false` as
+   * well and names each where it writes (`services.ui.invalidate`, `subjects`).
    */
   readonly result_subject?: { readonly id: string; readonly revision?: string } | false;
   /**
@@ -798,6 +799,16 @@ export function modelReadsAction(caller: Pick<ActionCallContext, "audience">): b
 /** Whether what this call answers reaches a model, however many plugins it has passed through: what a person keeps from AI is kept from it. */
 export function answersModel(caller: Pick<ActionCallContext, "audience" | "for_model">): boolean {
   return caller.for_model === true || modelReadsAction(caller);
+}
+
+/**
+ * The plugins behind a call, whoever's it is: the one it is made as or for, the one whose action directory handed it on, the one whose page set it
+ * off (`page`, which only the Host can tell) and those whose running actions it is made inside. Everything that asks who may have what a call reaches
+ * asks these. Whom its answer goes to besides is `answers_plugins`.
+ */
+export function pluginsBehind(caller: Pick<ActionCallContext, "principal" | "host_plugin" | "delegated_by" | "enclosing_plugins">, page?: string): readonly string[] {
+  const named = [caller.principal?.kind === "plugin" ? caller.principal.plugin_uuid : undefined, caller.host_plugin?.plugin_id, caller.delegated_by, page, ...(caller.enclosing_plugins ?? [])];
+  return [...new Set(named.filter((id): id is string => typeof id === "string" && id.length > 0))];
 }
 
 /** Query results carrying an optional action's availability keep the same decision for both audiences. */

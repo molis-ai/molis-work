@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { type ActionCallContext, ActionError, type InferActionInput, defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
+import { type ActionCallContext, ActionError, type InferActionInput, defineErrorCodes, pluginsBehind } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { type ConnectorCallObservation, type ConnectorCheckObservation, type ConnectorConnectionRecord, type ConnectorObservations, connectorErrors } from "@molis-ai/molis-work-contracts/services/connector-host";
@@ -278,13 +278,7 @@ export function boundToCallingPlugin(home: string, caller: ActionCallContext, co
 /** A plugin uses a Home connection only where bound to its own installation or shared with its project (C-09). */
 export function connectionAccess(home: string, service: Pick<UnifiedPermissionService, "check"> | undefined, caller: ActionCallContext,
   connectionId: string, capabilityId: string) {
-  const participants = [...new Set([
-    caller.principal?.kind === "plugin" ? caller.principal.plugin_uuid : undefined,
-    caller.host_plugin?.plugin_id,
-    caller.delegated_by,
-    connectorHost().setOffByPluginPage(caller),
-    ...(caller.enclosing_plugins ?? []),
-  ])].filter((id): id is string => typeof id === "string" && id.length > 0);
+  const participants = pluginsBehind(caller, connectorHost().setOffByPluginPage(caller));
   if (!participants.length) {
     return caller.audience === "plugin" ? undefined : [];
   }

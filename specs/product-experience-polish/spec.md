@@ -177,6 +177,7 @@
 - **Todo**：接管 7 处原生日期框；去「重要 / 今天截止」的越界琥珀、删除 999px 胶囊与日期重复副标题；删除确认切危险红；勾选完成补 `optimisticToggle` 失败回滚、`molisReflow` 与 `molisCraft.celebrate`；拆收集箱卡套卡并切 `@container`。
 - **Schedule**：待机「已启用」退隐中性、修英文按钮 `"Resumed"` → `"Resume"`、首屏补唯一阳色入口、接管原生 `time`、日历翻月接 `molisCraft.turn`、缺模型接 `host.returns.go`、去 `capability_id / object_ref` 技术黑话。
 - **Issues**：缩略图删除角标去 `--action` 实底与字符 `×`；移除整理失败越界琥珀；Toast 切宿主队列（解决 `nowrap` 截断）；删图接 `molisReflow`、新建/完成接 `land / celebrate`；缺模型接 `host.returns.go`。
+  - 快捷键打开窄侧栏时，标题、问题类型、正文及编辑操作不超出栏宽。触控时每个类型按钮至少 44 × 44 px，能滚动到保存按钮。能选类型、改标题并保存，主区同步，原正文不变。用 `tests/issue-page.e2e.test.ts` 验证。
 - **Risk**：静态 `mitigating / scheduled` 去旋转 `"running"`、删重复 `"项目风险"` 大标题、去 0 关联蓝横幅与双 `primary`、去 999px 描边签、接管原生 `datetime-local`、恢复标准舞台边距去套盒并切 `@container`、审查到达接 `molisCraft.ask`、裸字加载包 `.mw-loading`。
 - **Work Brief**：修复 `14px`、`120ms / ease-out` 非标令牌、裸字加载包 `.mw-loading`、Toast 切宿主队列、翻转 2 处按钮反序、补弹层 `Escape` 焦点归还（双栏版式沿 `36A-6` 基线，切 `@container` 响应式）。
 - **Workflows**：删除 `.mw-skeleton { animation: none }` 恢复 `250ms` 延迟、清除私造 `cubic-bezier` 与 5 处 `999px` 描边签及纯色圆点、修 `"workflows.page.title"` 裸键与 `"Started"` 按钮词性、清退 9 处越界琥珀、切统一五态自动保存与宿主 Toast、跑通接 `molisCraft.celebrate`。
@@ -203,6 +204,7 @@
 - **Dataset & PPT**：立即修复 `.dataset-note / .ppt-note` 错误/警告涂完成绿倒置事故；取消整页 `inert` 改 `molisBusy`、切统一五态自动保存（去 Dataset 常态绿标、补失败一键重试）；Dataset 去顶栏 `overflow-x: auto` 裁切菜单并消除四级宽度锯齿、日期走 `format.date` 与接管原生 `date`，粘性表头接纯 CSS `@property` + `animation-name` / `animation-timeline: scroll()` 滚动驱动接缝线，归档/禁用行迁至 `[data-dimmed]` 保行内操作控件可读（[决定 63](../post-anticorruption-roadmap/reference/decisions.md#decision-63) ②）；PPT `.ppt-workspace` 补 `margin-inline: auto` 居中、三栏切 `@container`、色块提至 `32/44px` 补内勾、放映图标改 `play`、清放映窗硬编码色。
 - **Images**：删重复 `<h2>把想法变成图片</h2>`、替换 2 处 `<datalist>`、加载历史失败不与「还没有图片」矛盾、统一按钮高度、删除确认切危险红、补 `molisMediaZoom` 与 `molisCraft.land`。
 - **灵光（Lingguang）**：拆 `.lingguang-note` 类名碰撞（表单内说明改为 `.lingguang-hint` 不再遮挡取消钮）；修复头脑风暴用户署名错显为 `"记下 / Save"`；目录放开 `960px`、`.lingguang-chat` 补 `margin: 0 auto` 与编辑器同轴居中并接 `molisFollow`；详情顶栏 10 按钮收敛至 `48px` 单行；首屏空态默认 `hidden`、原生 `<progress>` 换 `.mw-meter`、翻转 2 处按钮反序、丢弃切危险红、切统一五态自动保存。
+  - 从右栏打开一条灵光，顶栏换行后两个操作菜单仍在栏内。按 Enter 展开转存菜单，Tab 能到达最后一个选项，文字完整可见。右栏只剩 184 px 高时，两个菜单滚动后末项仍能点到。用 `tests/lingguang-plugin.e2e.test.ts` 验证。
 - **Jelly（基于 `112-2` 瘦身后日历＋极简随手记）**：清内联 `#hex` 映射至 `--mark-*` 并清退分类/优先级琥珀；撤独立 `48px` `.jelly-header`、定宽左栏 `240px`、`--surface-soft`、切 `@container`；接管原生 `time`、删除切危险红、迁出 `calendar.ts` 硬编码中文、补勾选回滚与极简笔记五态自动保存失败重试（原进展页、块级格式条与自造模型台已在 `112-2` 砍除）。
 - **Cognia**：隐藏裸 `<input type="file" webkitdirectory>` 改设计系统按钮+拖放区；加载失败原位渲染 `.mw-empty--error` + 重试（不再永卡读取）；左栏 5 层压 1 层（常态隐模型条、领域管理入弹窗）并清 5 处 `!important`；4 处删除切危险红；`goForModel` 透传意图。
 - **Git / Diff**（原 `text-stats` 已随 `#2243` 退役；纯平台 `Shelf` 与 `创作台` 已移归 `91B-1` 第 3.1 节统一收口）：Git 合并冲突未清零时禁顶部提交消双阳色、修正 `failed` 红/`pending` 琥珀、删侧栏重复 `head · upstream`；Diff 修错误 `"Sources"` 提示、补 3 组输入源切换器与统一/并排切换及 `molisCopy`、在 `plugin-sdk` 统一绑定 `[data-diff-unfold]` 展开、刷新改 `molisBusy`。

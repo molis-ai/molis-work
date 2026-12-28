@@ -1,5 +1,5 @@
 import { t } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { bindDirectoryListHandler, bindPresentationOverviewHandler, collectPagesSync, pageCaller, pageCursor, subjectContextPage } from "@molis-ai/molis-work-plugin-sdk";
+import { bindTitleDirectoryHandler, bindPresentationOverviewHandler, collectPagesSync, pageCaller, pageCursor, subjectContextPage } from "@molis-ai/molis-work-plugin-sdk";
 import { bindActionHandler, defineSearchEntriesAction, defineSubjectContextAction, searchText,
   type ActionHandlerBinding, type ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
 import { bindPresentationValuesHandler, definePresentationOverviewAction, definePresentationValuesAction,
@@ -91,7 +91,7 @@ export function createPresentationHandlers(ports: Pick<BriefPorts, "read" | "dir
         : { key: "work-brief.presentation.summary", args: count("count", total) },
         subjects: topics.map(id => ({ kind: BRIEF_KIND, id })), start: [] };
     })),
-    bindDirectoryListHandler(workBriefActions.directoryList, () => read(store => {
+    bindTitleDirectoryHandler(workBriefActions.directoryList, () => read(store => {
       const briefs = collectPagesSync(cursor => store.list({ cursor }));
       // The list pins the home brief. Only that row needs moving to restore date order.
       const home = briefs[0];
@@ -104,7 +104,7 @@ export function createPresentationHandlers(ports: Pick<BriefPorts, "read" | "dir
         id: brief.brief_id, title: brief.title || t.text("work-brief.presentation.home-title"), kind: BRIEF_KIND,
         ...(waitingIn(store.version(brief)) ? { state: "waiting" as const } : {}),
       })) }];
-    })),
+    }), { states: ["waiting"] }),
     // Keyset over the library by id; the caller sees only the SDK's sealed position.
     bindActionHandler(entries, (input, caller) => read(store => {
       const cursor = pageCursor(["text"], pageCaller(caller), ["work-brief.search.entries"]);

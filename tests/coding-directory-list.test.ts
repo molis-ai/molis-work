@@ -37,7 +37,9 @@ test("Coding lists the conversations somebody began, by activity, and marks only
     invoke: (_reference, input, caller) => handler.handle({ ...caller, beforeEffect: async () => {} }, input) }],
   });
   const list = (limit: number) => boundActions.invoke(source as ActionDefinition<{ limit: number }, unknown>, { limit });
-  assert.deepEqual(await list(10), { sections: [{ rows: [
+  assert.deepEqual(await list(10), { tools: { page: "directory", search: { key: "common.directory-list.search" },
+      add: { label: { key: "coding.session.new-title" }, target: "intake", id: "session" } },
+    sections: [{ rows: [
     { id: "approval", title: "approval", state: "waiting" }, { id: "patch", title: "patch", state: "running" },
     { id: "question", title: "question", state: "waiting" }, { id: "queued", title: "queued" },
   ] }], more: 0 });

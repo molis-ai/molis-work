@@ -1,6 +1,6 @@
 {
-  "revision": "8500dd7744321bddacf2cbb9c078cc623c5a92fe",
-  "generatedAt": "2026-12-28T13:50:47Z",
+  "revision": "397bba1041d09d607afcaa8a4ab4c8ba5c39d5f0",
+  "generatedAt": "2026-12-28T14:36:52Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 5,
@@ -8979,7 +8979,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/8500dd7744321bddacf2cbb9c078cc623c5a92fe/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/397bba1041d09d607afcaa8a4ab4c8ba5c39d5f0/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10177,14 +10177,6 @@
       "title": "在全局和本空间之间切换时保留对应设置页"
     },
     {
-      "number": 4438,
-      "title": "fix(memory): 崩溃补记 recordMissedRevisions 保留 character_id 并编译期强约束"
-    },
-    {
-      "number": 4443,
-      "title": "插件 SDK 与契约 · 统一链接可见性校验、惰性帧语言代理、稳健取消与错误前缀收窄"
-    },
-    {
       "number": 4444,
       "title": "工作台 · 修复验收侧栏账号存储隔离、侧栏审批卡接管/可信点击守卫与多卡防误触"
     },
@@ -10223,10 +10215,6 @@
     {
       "number": 4466,
       "title": "fix(sync-journal): 透传 ReplicaDatabase 包装器的事务与连接状态，避免顶层立即事务降级为 DEFERRED SAVEPOINT"
-    },
-    {
-      "number": 4467,
-      "title": "122-3 ③：找出事项之间的关联，定先后、收起、撤回（只有后台）"
     },
     {
       "number": 4468,
@@ -10375,10 +10363,6 @@
     {
       "number": 4521,
       "title": "收起演示稿配色，支持放弃未编辑的新稿"
-    },
-    {
-      "number": 4522,
-      "title": "修合并队列的共同失败：待办简介从词典读取，不再写死旧句子"
     }
   ]
 }

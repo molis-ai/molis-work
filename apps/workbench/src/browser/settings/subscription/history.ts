@@ -1,5 +1,5 @@
 import { renderPagination } from "@molis-ai/molis-work-design-system/navigation";
-import { groupLedger, taskInfo, type TaskType } from "./usage.js";
+import { groupLedger, primaryCall, taskInfo, type TaskType } from "./usage.js";
 import { ledgerHeader, ledgerRow } from "./ledger.js";
 import type { BillingLedgerEntry, BillingOrder, BillingPage, BillingPlan } from "./billing.js";
 import { btn, month, row, t } from "./view.js";
@@ -21,7 +21,7 @@ const infoIcon = '<svg viewBox="0 0 16 16" width="13" height="13" fill="none" st
 export async function readSubscription<T>(path: string, body?: Record<string, string>): Promise<ResponseData<T>> {
   try {
     return await globalThis.molisWorkRequest<ResponseData<T>>("/api/settings/subscription/" + path,
-      body ? { method: "POST", body } : { method: "GET" });
+      body ? { method: "POST", body } : { method: "GET", control: true });
   } catch {
     return { error: "offline" };
   }
@@ -70,7 +70,8 @@ export function createSubscriptionHistory(body: HTMLElement, host: HistoryHost) 
   function buildRecords() {
     if (tab === "ledger") {
       return groupLedger(entries.filter((x): x is BillingLedgerEntry => "kind" in x)).map(item => {
-        const info = item.totals && item.calls[0] ? taskInfo(item.calls[0]) : undefined;
+        const lead = primaryCall(item.calls);
+        const info = item.totals && lead ? taskInfo(lead) : undefined;
         return {
           id: item.entry.id,
           time: item.totals?.startedAt ?? item.entry.occurredAt,
@@ -153,7 +154,7 @@ export function createSubscriptionHistory(body: HTMLElement, host: HistoryHost) 
     const expanded = new Set([...rows.querySelectorAll<HTMLElement>("details[open]")].map(node => node.dataset.id));
     const focusedId = rows.contains(document.activeElement) ? document.activeElement?.closest<HTMLElement>("details")?.dataset.id : undefined;
     rows.innerHTML = shown.map(x => x.render()).join("")
-      + (!shown.length && !failed ? `<p class="sub-empty">${t(loading ? "loading" : "empty")}</p>` : "")
+      + (!shown.length && !failed ? `<p class="sub-empty">${t(loading ? "loading" : hasMore ? "empty-loaded" : "empty")}</p>` : "")
       + (failed ? `<div class="sub-state-box"><p role="alert">${t(failed)}</p>${btn("page-retry", "retry")}</div>` : "")
       + (pagerLoading ? `<p class="sub-pager-loading">${t("loading")}</p>` : "");
     rows.querySelectorAll("details").forEach((node, i) => {

@@ -286,3 +286,55 @@ test("P1-14 & P2-6 project-scoped person cannot write or re-scope into another p
   const bRetry = await service.forget({ ...pageB, operation_id: "shared-forget-op" }, [bOnly.memory_id]);
   assert.deepEqual(bRetry, bReceipt);
 });
+
+test("P1-4 crash recovery recordMissed records character_id so assertStands enforces character isolation after interrupted spaces change", { timeout: 60_000 }, async t => {
+  let now = Date.parse("2026-12-26T08:00:00Z");
+  const f = await memoryServiceHome(t, { projects: ["project-a", PERSONAL], now: () => new Date(now) });
+  let service = await f.open();
+  const mina = { id: "mina", title: "米娜" }, leo = { id: "leo", title: "里奥" };
+  const baseAi: MemoryCaller = { ...reader("project-a"), session_id: "round-char", spaces: ["*", "project-a"] };
+  const aiMina: MemoryCaller = { ...baseAi, character: mina }, aiLeo: MemoryCaller = { ...baseAi, character: leo };
+
+  // Start with a general (character_id: null) memory readable by every character in project-a.
+  const kept = (await service.write(person(), { text: "上线前先核对发布清单", spaces: ["project-a"], kind: "convention" })).memory!;
+  for (const who of [aiMina, aiLeo, baseAi]) service.assertStands(who, [kept.memory_id]);
+
+  // Narrow it to Mina, but interrupt after Prologue commits version 2 and before ledger.saveChange persists.
+  const cutNarrow = t.mock.method(f.ledger(), "saveChange", () => { throw new Error("stopped before the line was written"); });
+  await assert.rejects(
+    service.change({ ...person(), operation_id: "narrow-to-mina" }, { action: "spaces", memory_id: kept.memory_id, spaces: ["project-a"], character: mina }),
+    /stopped before the line/,
+  );
+  cutNarrow.mock.restore();
+
+  // Reopen on the next start so recordMissedRevisions backfills the missed version 2 change record.
+  now += 1_000;
+  await f.close();
+  service = await f.open();
+  assert.deepEqual(await service.resumeUnfinished(person()), { finished: 0, waiting: 0, failures: [] });
+
+  const narrowed = f.ledger().changesOf(kept.memory_id)[0];
+  assert.equal(narrowed?.kind, "spaces");
+  assert.equal(narrowed?.character_id, mina.id);
+  service.assertStands(aiMina, [kept.memory_id]);
+  assert.throws(() => service.assertStands(aiLeo, [kept.memory_id]), { code: "memory.forbidden" });
+  assert.throws(() => service.assertStands(baseAi, [kept.memory_id]), { code: "memory.forbidden" });
+
+  // Reverse crash-recovery: widen back to character: null, interrupted before saveChange, then backfilled.
+  const cutWiden = t.mock.method(f.ledger(), "saveChange", () => { throw new Error("stopped before the line was written"); });
+  await assert.rejects(
+    service.change({ ...person(), operation_id: "widen-to-all" }, { action: "spaces", memory_id: kept.memory_id, spaces: ["project-a"], character: null }),
+    /stopped before the line/,
+  );
+  cutWiden.mock.restore();
+
+  now += 1_000;
+  await f.close();
+  service = await f.open();
+  assert.deepEqual(await service.resumeUnfinished(person()), { finished: 0, waiting: 0, failures: [] });
+
+  const widened = f.ledger().changesOf(kept.memory_id)[0];
+  assert.equal(widened?.kind, "spaces");
+  assert.equal(widened?.character_id, null);
+  for (const who of [aiMina, aiLeo, baseAi]) service.assertStands(who, [kept.memory_id]);
+});

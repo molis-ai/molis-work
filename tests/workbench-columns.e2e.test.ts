@@ -43,8 +43,11 @@ const measure = (selector: string) => `(() => {
   const node = [...document.querySelectorAll(${JSON.stringify(selector)})].find(el => el.checkVisibility() && el.getBoundingClientRect().width);
   if (!node) throw new Error("Missing visible column " + ${JSON.stringify(selector)});
   const style = getComputedStyle(node), box = node.getBoundingClientRect();
-  return {left: box.left + node.clientLeft + parseFloat(style.paddingLeft),
-    right: box.left + node.clientLeft + node.clientWidth - parseFloat(style.paddingRight),
+  // Chrome counts a text field's own padding in clientLeft and leaves it out of clientWidth.
+  const field = node instanceof HTMLInputElement, start = field ? parseFloat(style.borderLeftWidth) : node.clientLeft;
+  const room = field ? node.offsetWidth - start - parseFloat(style.borderRightWidth) : node.clientWidth;
+  return {left: box.left + start + parseFloat(style.paddingLeft),
+    right: box.left + start + room - parseFloat(style.paddingRight),
     overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth};
 })()`;
 

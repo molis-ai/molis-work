@@ -8,6 +8,7 @@ import { bindActionClient, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, typ
 import type { AssistantSendResult, AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { MEMORY_PERMISSIONS, memoryActions } from "@molis-ai/molis-work-contracts/services/memory";
+import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import { pluginReadsKind } from "@molis-ai/molis-work-service-memory";
 import { projectGuidanceActions } from "@molis-ai/molis-work-contracts/modules/project-guidance";
 import { grantMcpAction } from "@molis-ai/molis-work-test-kit/local-host-http";
@@ -91,7 +92,9 @@ async function ownerFixture(t: TestContext) {
         const system = ensureSystemAgentService(host, f.home); await system.ready;
         failedRun = await system.agentHost.adapter("prologue").read({ session_id: current.work.session_id, run_id: round.run_id });
         assert.equal(failedRun.phase, "failed"); assert.match(failedRun.stop_reason ?? "", /A memory this round looked up was taken back/);
-        assert.equal(round.stop_reason, "本轮中断，已确认的操作仍然有效。发送新消息即可继续。");
+        assert.equal(failedRun.stop_category, "interrupted");
+        assert.equal(round.stop_reason, readWorkbenchText("workbench.assistant-stop.interrupted", "zh"));
+        assert.notEqual(round.stop_reason, failedRun.stop_reason, "the public reply keeps the runtime diagnostic private");
         return current;
       }
       assert.notEqual(current.work.state, "failed", JSON.stringify(current));
@@ -319,6 +322,18 @@ test("existing owners: correction reports partial success, refuses revoked memor
     ], { expected_failure: "memory-taken-back" });
     assertRevokedWindow();
     const raw = partial.failedRun; assert.ok(raw);
+    // Re-read the same failed round in the viewer's language without resuming it.
+    const original = partial.view.rounds.at(-1)!;
+    for (const locale of ["en", "ja"] as const) {
+      const result = await f.call<AssistantWorkView>(f.project.project_id, `/api/assistant/works/${partial.view.work.work_id}`, undefined, locale);
+      assert.equal(result.status, 200);
+      const stopped = result.body.rounds.at(-1); assert.ok(stopped);
+      assert.equal(stopped.run_id, original.run_id);
+      assert.equal(stopped.phase, "failed");
+      assert.equal(stopped.stop_reason, readWorkbenchText("workbench.assistant-stop.interrupted", locale));
+      assert.notEqual(stopped.stop_reason, original.stop_reason);
+    }
+    assertRevokedWindow();
     const forget = raw.activity.filter(item => item.name === "forget-memory"), remember = raw.activity.filter(item => item.name === "remember");
     assert.equal(forget.length, 1); assert.equal(remember.length, 1);
     assert.equal(forget[0]!.output_truncated, false); assert.ok(forget[0]!.output);

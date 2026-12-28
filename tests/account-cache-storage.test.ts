@@ -284,3 +284,45 @@ test("PR-35 P1-43 installAccountCache owns 105-1b review keys and retains RETIRE
   await ownerC.clear();
   assert.equal(local.getItem("molis-account-retired-scopes"), null, "tombstone removed only after all deletes succeed");
 });
+
+test("P1-8 C-11 installAccountCache owns, partitions, fences, and clears molis.acceptance-side:* across account leave", async t => {
+  const { session } = installFakeBrowserStorage(t), openPage = pageOpener();
+  const key = "molis.acceptance-side:proj-1";
+  const emptyProjectKey = "molis.acceptance-side:";
+  const stored = JSON.stringify({ provider_id: "goals", subject: { kind: "deliverable", id: "deliv-1" } });
+
+  assert.equal(isAccountStorageOwned(key), true, "molis.acceptance-side:<projectId> must be account-owned");
+  assert.equal(isAccountStorageOwned(emptyProjectKey), true, "molis.acceptance-side: with empty projectId must be account-owned");
+  assert.equal(isAccountDraftKey(key), false, "molis.acceptance-side: is UI state, not an unsaved user draft");
+
+  const ownerA = installAccountCache("acct-a");
+  session.setItem(key, stored);
+  assert.equal(await ownerA.hasDrafts(), false, "acceptance-side state must not trigger unsaved-draft prompts");
+  assert.ok(
+    Object.keys(session).includes(`molis-account-cache:acct-a:${key}`),
+    "acceptance-side state must be partitioned under account A's scope prefix",
+  );
+  assert.equal(Object.hasOwn(session, key), false, "acceptance-side state must never be stored unprefixed");
+
+  openPage();
+  const ownerB = installAccountCache("acct-b");
+  assert.equal(session.getItem(key), null, "account B must not read account A's acceptance-side target");
+  await ownerB.clear();
+
+  openPage();
+  const ownerA2 = installAccountCache("acct-a");
+  assert.equal(session.getItem(key), stored);
+  await ownerA2.clear();
+  assert.equal(session.getItem(key), null, "account A's acceptance-side state must be cleared on leave");
+  assert.equal(
+    Object.keys(session).some(k => k.includes("molis.acceptance-side:")),
+    false,
+    "acceptance-side state must be deleted from physical sessionStorage on leave",
+  );
+  session.setItem(key, stored);
+  assert.equal(
+    Object.keys(session).some(k => k.includes("molis.acceptance-side:")),
+    false,
+    "revoked account page must fence out late writes to molis.acceptance-side:",
+  );
+});

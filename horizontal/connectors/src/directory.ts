@@ -15,7 +15,7 @@ import { acceptsAccounts, connectorLinks, type ConnectorWordReader, type Integra
 import type { StoredMcpConfiguration } from "./mcp-pool.js";
 import { connectorAuthorizationInitiator, connectorAuthorizationStatus } from "./oauth-authorization.js";
 import { withConnectorConnections, withConnectorObservations, withConnectorProtocols } from "./store-lifecycle.js";
-import { projectConnectorStatus } from "./store.js";
+import { projectConnectorStatus, refreshRefused } from "./store.js";
 
 // ---------------------------------------------------------------------------
 // connector-directory.ts
@@ -157,14 +157,15 @@ export type ConnectorActionInspector = (caller: ActionCallContext) => Promise<Ac
 export function describeConnectorStatus(home: string, id: string, actions: readonly ActionView[], caller: ActionCallContext) {
   const found = withConnectorConnections(home, store => {
     const row = store.require(id);
-    return { row, configured: store.state({ ...row, enabled: true, disconnected_at: null }) === "connected" };
+    return { row, configured: store.configurationState({ ...row, enabled: true, disconnected_at: null }) === "connected" };
   }, true);
   if (!found) throw connectorErrors["connector.connection.not_found"]("Connection not found", { key: "workbench.connectors.error.missing" });
   const { row, configured } = found;
   const protocol = withConnectorProtocols(home, store => store.get<StoredMcpConfiguration>(id), true);
+  const observations = withConnectorObservations(home, store => store.read(id), true) ?? {};
   return projectConnectorStatus({ revision: row.updated_at, enabled: row.enabled, active: row.enabled && !row.disconnected_at,
     configured: configured && (row.auth_method !== "mcp" && row.auth_method !== "cli" || Boolean(protocol)), source: "connection-owner",
-    observations: withConnectorObservations(home, store => store.read(id), true) ?? {}, caller,
+    observations, caller, refreshRefused: row.auth_method === "oauth" && refreshRefused(home, row, observations.check ?? null),
     noAuthentication: row.auth_method === "none" || protocol?.protocol === "mcp" && protocol.mode === "none",
     actions: actions.filter(view => view.provider.provider_id === connectorMcpProviderId(id)
       || supportsConnectorRecords(row, connectorHost().integrations.of(home)) && view.capability_id === CONNECTOR_RECORDS_READ_CAPABILITY_ID),

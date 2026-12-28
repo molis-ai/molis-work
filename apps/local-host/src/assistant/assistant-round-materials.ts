@@ -264,7 +264,7 @@ export class AssistantRoundMaterials {
     const stood = await this.howTheyStand(work, [...(context?.object ? [context.object] : []), ...materials.flatMap(({ object }) => object ? [object] : [])], offered);
     // Read as the person, whose list has what they keep from AI too.
     const objects = (await this.link.workObjects(work)).filter(({ subject }) => !this.ports.keptFromAi?.(project, subject));
-    if (objects.length) dynamic.push(...chunked({ title: "Work objects", during_round: "never", ...quoting(objects.filter(({ state }) => state === "current" || state === "changed").map(({ subject }) => subject)) }, "objects", describeObjects(objects)));
+    if (objects.length) dynamic.push(...chunked({ title: "Work objects", during_round: "never", lists: true, ...quoting(objects.filter(({ state }) => state === "current" || state === "changed").map(({ subject }) => subject)) }, "objects", describeObjects(objects)));
     // Work a professional Agent did for this work comes back here: its session, as its owner reports it.
     for (const object of objects.filter(item => item.relation === "session" && item.state !== "missing")) {
       dynamic.push(...await this.objectMaterials(work, { kind: object.subject.kind, id: object.subject.id }, "session", { title: "Session progress", during_round: "never", ...quoting([object.subject]) }));
@@ -279,7 +279,7 @@ export class AssistantRoundMaterials {
       if (!work.arrangement) semiStatic.push(...spaceOf(this.ports, workPartition(work), offered));
       const confirm = this.store.confirmAlways(this.actorId);
       semiStatic.push(...roundCapabilities(offered, unavailable, view => directEligible(view, offered, confirm)));
-      if (directory.text) semiStatic.push(...chunked({ title: "Knowledge directory", during_round: "never", ...quoting(directory.pieces) }, "knowledge", directory.text));
+      if (directory.text) semiStatic.push(...chunked({ title: "Knowledge directory", during_round: "never", lists: true, ...quoting(directory.pieces) }, "knowledge", directory.text));
       if (directory.unread) semiStatic.push(unreadMaterial("knowledge", "Knowledge directory"));
       const methods = work.executor.kind === "plugin" || work.arrangement ? [] : await this.link.methods(work.project_ref, "model").catch(() => undefined);
       const { directory: methodsDirectory, handles: skillHandles, bindings: needsBindings } = assistantMethods(methods ?? [], materials, autoSkills);

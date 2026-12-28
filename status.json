@@ -1,6 +1,6 @@
 {
-  "revision": "f8f46811b321efaea58a34938d9b23c7b314fefc",
-  "generatedAt": "2026-12-28T04:40:43Z",
+  "revision": "28ddbc66998d83a26e185b22a30d6276907cd0c4",
+  "generatedAt": "2026-12-28T05:06:12Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 4,
@@ -8969,7 +8969,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/f8f46811b321efaea58a34938d9b23c7b314fefc/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/28ddbc66998d83a26e185b22a30d6276907cd0c4/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10551,10 +10551,6 @@
       "title": "修复窄侧栏下问题标题和编辑操作超出可视范围"
     },
     {
-      "number": 4384,
-      "title": "电脑换了时区，插件里的本地时间跟着换"
-    },
-    {
       "number": 4385,
       "title": "同步历史区分本机快照和云端删除，拒绝用不存在的版本覆盖本机"
     },
@@ -10741,6 +10737,42 @@
     {
       "number": 4433,
       "title": "在全局和本空间之间切换时保留对应设置页"
+    },
+    {
+      "number": 4434,
+      "title": "判断规则 · 设备间改名后沿用原选择，区分重名规则并保留撤销"
+    },
+    {
+      "number": 4435,
+      "title": "个人任务读取期间跟踪刷新，避免丢失通知和误报空列表"
+    },
+    {
+      "number": 4436,
+      "title": "首页 · 重复保存和重置时保留上一步，按提交时的对象应用布局调整"
+    },
+    {
+      "number": 4437,
+      "title": "删项目时立即清掉新建引导暂存的文件副本，不再多留 30 天"
+    },
+    {
+      "number": 4438,
+      "title": "fix(memory): 崩溃补记 recordMissedRevisions 保留 character_id 并编译期强约束"
+    },
+    {
+      "number": 4439,
+      "title": "按服务要求说明 MCP 连接方式，缺少凭据时引导本人填写"
+    },
+    {
+      "number": 4441,
+      "title": "资料列表 · 刷新后保留已请求的页，避免旧卡片覆盖当前整理状态"
+    },
+    {
+      "number": 4442,
+      "title": "核实项目 MCP 首次握手，并防止旧检查写入新配置"
+    },
+    {
+      "number": 4443,
+      "title": "插件 SDK 与契约 · 统一链接可见性校验、惰性帧语言代理、稳健取消与错误前缀收窄"
     }
   ]
 }

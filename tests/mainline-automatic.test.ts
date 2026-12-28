@@ -58,3 +58,14 @@ test("R-46 stopping asks the owner again and runs only the stop it still offers,
   await assert.rejects(stopAutomatic(person, service, { source, id: "one" }), { code: "mainline.task_changed" });
   assert.deepEqual(stopped, ["alpha/one"]);
 });
+
+test("R-46 a paused interval resumes on its own tick, even with a non-UTC first time", async () => {
+  const { service } = world({ owner: () => [row("shifted", { next_at: "2026-12-25T13:10:00+08:00" }), row("exact", { next_at: "2026-12-25T06:00:00.000Z" })] });
+  const read = await readAutomatic(person, service, "2026-12-25T08:00:00.000Z");
+  assert.deepEqual(read.items.map(item => [item.id, item.next_at]), [["exact", "2026-12-25T08:00:00.000Z"], ["shifted", "2026-12-25T08:10:00.000Z"]]);
+});
+
+test("automatic times with offset and UTC timestamps sort by the instant the person will see", async () => {
+  const { service } = world({ owner: () => [row("utc", { next_at: "2026-12-25T06:00:00Z" }), row("early", { next_at: "2026-12-25T13:10:00+08:00" })] });
+  assert.deepEqual((await readAutomatic(person, service, null)).items.map(item => item.id), ["early", "utc"]);
+});

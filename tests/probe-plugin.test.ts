@@ -9,6 +9,8 @@ import { createIsolatedPluginHarness } from "@molis-ai/molis-work-test-kit";
 import type { ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ATTENTION_ENTRIES_TABLE } from "@molis-ai/molis-work-contracts/platform/plugin-attention";
 import type { PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { serviceCalls } from "../examples/probe-plugin/src/service.js";
+import type { ConnectorCallControl } from "@molis-ai/molis-work-contracts/services/connector-host";
 import { probeActions } from "../examples/probe-plugin/src/actions.js";
 import probe from "../examples/probe-plugin/src/index.js";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -155,4 +157,23 @@ test("probe: undo during a share leaves no reminder, selection or notification f
   assert.deepEqual(settled, [note.id]);
   assert.equal(due.size, 0);
   assert.equal(db.prepare("SELECT 1 FROM " + ATTENTION_ENTRIES_TABLE).get(), undefined);
+});
+
+test("probe imports keep the original title and never file service errors as notes or mail", async () => {
+  const { documents, recent_mail } = serviceCalls(probe.manifest);
+  const url = "https://probe.example.org/note", title = "1.  予算__见积", content = "Two  spaces\nline two";
+  const reply = (status: number, body: string): ConnectorCallControl => ({
+    signal: new AbortController().signal, current() {}, async beforeEffect() {},
+    account: { async request() { return { status, body, authenticated: true, headers: {} }; }, async describe() { return { bound: true }; } },
+  });
+  const read = (control: ConnectorCallControl) => documents!["probe-document"]!.read({ url }, control);
+  const mail = (control: ConnectorCallControl) => recent_mail!["probe-mail"]!.read({ days: 7 }, control);
+  for (const operation of [read, mail]) {
+    for (const [status, code] of [[401, "probe.needs_auth"], [403, "probe.denied"], [429, "probe.rate_limited"], [503, "probe.provider"]] as const) {
+      await assert.rejects(operation(reply(status, "error page")), { code });
+    }
+  }
+  await assert.rejects(read(reply(200, "bad response")), { code: "probe.provider" });
+  const result = await read(reply(200, JSON.stringify({ title, content })));
+  assert.deepEqual([result.title, result.content, result.source_url], [title, content, url]);
 });

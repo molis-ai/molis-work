@@ -23,6 +23,8 @@
     "probe.notification.shared": "Note shared",
     "probe.notification.shared-about": "A note was shared",
     "probe.notification.is-shared": "A note was shared",
+    "probe.error.account": "Check the selected account and its access token in External connections.",
+    "probe.error.denied": "This account cannot read the content. Check its permissions or choose another account.",
     "probe.error.note-missing": "This note no longer exists.",
     "probe.error.note-changed": "This note has changed, so you can no longer undo its creation. Refresh the list to see the latest version.",
     "probe.notebook": "Default notebook",

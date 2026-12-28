@@ -23,6 +23,8 @@
     "probe.notification.shared": "笔记已分享",
     "probe.notification.shared-about": "分享了一条笔记",
     "probe.notification.is-shared": "笔记已分享",
+    "probe.error.account": "请在「外部连接」中检查所选账号和访问令牌。",
+    "probe.error.denied": "所选账号无权读取这些内容。请检查访问权限或更换账号。",
     "probe.error.note-missing": "这条笔记已不存在。",
     "probe.error.note-changed": "这条笔记已修改，无法撤销新建。请刷新列表查看最新内容。",
     "probe.notebook": "默认笔记本",

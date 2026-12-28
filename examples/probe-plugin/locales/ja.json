@@ -23,6 +23,8 @@
     "probe.notification.shared": "ノートの共有",
     "probe.notification.shared-about": "ノートを共有したとき",
     "probe.notification.is-shared": "ノートを共有しました",
+    "probe.error.account": "「外部接続」で選択したアカウントとアクセストークンを確認してください。",
+    "probe.error.denied": "選択したアカウントには読み取り権限がありません。権限を確認するか、別のアカウントを選んでください。",
     "probe.error.note-missing": "このノートは存在しません。",
     "probe.error.note-changed": "ノートが変更されたため、作成を取り消せません。一覧を再読み込みして最新の内容を確認してください。",
     "probe.notebook": "既定のノートブック",

@@ -1,4 +1,5 @@
-import { objectSchema, pollingSource, serviceAction, type PluginContribution, type PluginManifest } from "@molis-ai/molis-work-plugin-sdk";
+import type { ConnectorCallControl } from "@molis-ai/molis-work-contracts/services/connector-host";
+import { defineErrorCodes, isRecord, parseJson, objectSchema, pollingSource, serviceAction, type PluginContribution, type PluginManifest } from "@molis-ai/molis-work-plugin-sdk";
 
 const note = objectSchema({ title: { type: "string" } });
 export const readNotes = serviceAction("probe.account.read", {
@@ -35,15 +36,34 @@ export const service = {
   ],
 } satisfies Pick<PluginManifest, "connection_services" | "integrations">;
 
+const errors = defineErrorCodes("probe", {
+  needs_auth: "unavailable", denied: "forbidden", rate_limited: "rate_limited", provider: "upstream",
+}, { needs_auth: "reconnect" });
+
+async function accountText(control: ConnectorCallControl, url: string) {
+  await control.beforeEffect();
+  if (!control.account) throw errors.needs_auth("No account selected", { key: "probe.error.account" });
+  const response = await control.account.request({ url });
+  control.current();
+  if (response.status === 401) throw errors.needs_auth("Account credentials refused", { key: "probe.error.account" }, { credential_refused: true });
+  if (response.status === 403) throw errors.denied("Reading this content is forbidden", { key: "probe.error.denied" });
+  if (response.status === 429) throw errors.rate_limited("Account request rate limited", { key: "common.service.rate-limited" });
+  if (response.status !== 200) throw errors.provider("Account request returned HTTP " + response.status, { key: "common.error.upstream" });
+  return response.body;
+}
+
 export function serviceCalls(manifest: PluginManifest): PluginContribution {
   return {
     documents: { "probe-document": { async read({ url }, control) {
-      const response = await control.account!.request({ url: "https://probe.example.org/document" });
-      return { title: "Note", content: response.body, source_url: url, source_id: "note", format: "text", warnings: [] };
+      const document = parseJson<unknown>(await accountText(control, "https://probe.example.org/document"), null);
+      if (!isRecord(document) || typeof document.title !== "string" || !document.title.trim() || typeof document.content !== "string") {
+        throw errors.provider("Invalid note document response", { key: "common.error.upstream" });
+      }
+      return { title: document.title, content: document.content, source_url: url, source_id: "note", format: "text", warnings: [] };
     } } },
     recent_mail: { "probe-mail": { async read({ days }, control) {
-      const response = await control.account!.request({ url: "https://probe.example.org/mail?days=" + days });
-      return [{ path: "message.md", text: response.body }];
+      const text = await accountText(control, "https://probe.example.org/mail?days=" + days);
+      return [{ path: "message.md", text }];
     } } },
     site_readers: { "probe-page": { async read(source, page, ports) {
       const more = await ports.fetch("https://probe.example.org/more");

@@ -12,10 +12,13 @@
 4. **归档**：已完成、已被取代或只等用户验收的历史 spec；按开头判定读，剩余事项看它指向的待办。
 5. **相关族**：同一产品方向下暂未合并的 spec，先看文末「相关 spec 族」，不要当重复需求。
 
-截至 2026-12-24：57 个在做的（含 `agent-text-audit/` 审计目录及已合入待验收/待归档项）、11 个现行规范、463 个归档目录；待办条数以 `backlog-index` 现算为准。
+运行 `node scripts/backlog-index.mjs` 查看当前待办总数和分组。按类型、优先级或负责人筛选的用法见[待办索引](backlog/README.md)。
 
 ## 在做的
 
+- [共用阅读目录](pages-reading-outline/spec.md) 覆盖 Pages、助理、Coding、资料与简报的章节或轮次定位。
+- [内置插件页面的语言工具](plugin-frame-text/spec.md) 说明页面如何复用工作台的翻译与格式化工具，以及独立 SDK 的验证范围。
+- [12 月 26 日评审的十项复核与修复](review-fff6/spec.md) 列出各项修改的验证入口和桌面启动测试的计时方式。
 - [官方插件统一目录](official-plugin-directory/spec.md) 覆盖工作台搜索、正文完整列表与插件专用视图。
 
 - [三语用户文案与模型指令治理](language-quality/spec.md)
@@ -62,7 +65,7 @@
 
 - [team-collaboration](team-collaboration/spec.md)：团队协作按项目明确共享，首版需要多人实时共同编辑，整体参考 Codex Projects；2026-10-28 已定成员只访问获准项目内容，个人空间、其他项目与个人外部 AI 会话不自动公开；工作记录、简报与 AI 输出遵守相同边界。首版查看／编辑／管理三档、后续插件／资产粒度，以及成员发布／管理员管理团队记忆已定；团队记忆已另立需求，本需求保留身份与访问衔接；实时编辑、人与 AI 共同工作及恢复已纳入目标，协作协议、覆盖清单与细粒度规则待细化，尚未实现或验收。需求维护 Codex，实现待分配；阶段 1 与个人同步共同设计，阶段 2 验关键并发与恢复，阶段 3 收拢方案、阶段 4 完整实施。
 
-- [sessions-rebuild](sessions-rebuild/spec.md) 覆盖外部 AI 工具历史、整理、持续跟进与控制。第 34 批历史和第 35 批引导整理已合入。[131-1](post-anticorruption-roadmap/reference/batches/131.md#batch-131-item-1) 按[已定高保真](../docs/design/external-sessions/README.md)一并改版页面、接通工作台内整理，待实现。控制与交接归 [115-6](post-anticorruption-roadmap/reference/batches/115.md#batch-115-item-6)，持续跟进归 [115-12](post-anticorruption-roadmap/reference/batches/115.md#batch-115-item-12)。[34](backlog/BL-b34-sessions-acceptance.md)、[35](backlog/BL-b35-acceptance.md) 本人验收另记。
+- [sessions-rebuild](sessions-rebuild/spec.md) 覆盖外部 AI 工具历史、整理、持续跟进与控制。第 34 批历史和第 35 批引导整理已合入。[131-1](post-anticorruption-roadmap/reference/batches/131.md#batch-131-item-1) 的[页面改版](../docs/design/external-sessions/README.md)与工作台内整理已随 [#3568](https://github.com/molis-ai/molis-work/pull/3568) 合入。[隔离环境验证](../docs/qa/2026-12-26/backlog-acceptance.md)与真实工具、模型试用分别记录。控制与交接归 [115-6](post-anticorruption-roadmap/reference/batches/115.md#batch-115-item-6)，持续跟进归 [115-12](post-anticorruption-roadmap/reference/batches/115.md#batch-115-item-12)。[34](backlog/BL-b34-sessions-acceptance.md)、[35](backlog/BL-b35-acceptance.md) 本人验收另记。
 
 - [product-flow-governance](product-flow-governance/spec.md)：全平台产品与架构系统性审查和优化——覆盖全部功能、入口、设置、交互与公共机制，核功能完整性、流程依赖、AI 效果和检查审查；Onboarding 与服务连接为已暴露案例，全平台覆盖与优化验证后才算专项完成。2026-10-27 首轮静态盘点已完成，具体发现与五批优化顺序见[核查记录](product-flow-governance/audit-2026-10-27.md)；真实路径实操与整改未完成。需求维护/本轮核查 Codex，后续整改统筹待分配。
 
@@ -170,7 +173,7 @@
 - **测试引用编号**：证明这一条的测试，把编号写进测试名（`test("DOCK-03 at rest an entry shows no buttons", …)`），或写在测试旁的注释里。一个测试证明几条就写几个，也可共用前缀逐个列出，例如 `DOCK-01/03` 对应 01 和 03。写成范围（`DOCK-01..05`）只算第一个。JS/TS 读取 `tests/` 下的测试文件和各处的 `*.test.*`；Rust 同测试盘点，读取原生测试函数内的编号。编号证明找到了关联，是否执行及结果查对应测试入口的运行记录；任何 `fixtures/` 目录里的文件都不算，叫 `*.test.*` 也一样（`vendor/`、`node_modules/`、`dist/`、`.impeccable/` 同；这几个目录在仓库根还是嵌在哪一层都一样）。
 - **不能用测试证明的**（真机、要人来判断、等用户自己试用）：在那一条里写 `[人工]`，不再要求测试，证据写进 spec 的证据节。
 - **整份 spec 没有可编号的标准**（程序性的 spec，验收在别处逐项闭环）：开头状态句附近写一行 `验收编号：不适用（理由）`。
-- **检查**：`node scripts/check-spec-coverage.mjs`。现在是**报告模式**，不管找到什么退出码都是 0（只有参数写错、或 git 读不了仓库才退出 2），按需运行（`113-2` 起不在 CI 里）：列出有验收一节却没有编号的 spec、没有测试引用的编号、测试里引了 spec 里没有的编号，以及重号、串用的前缀（含已归档 spec 占着的前缀）。`--strict` 是它变成门禁以后的样子；在做的 spec 都编好号、报告里没有问题之后再把 CI 那一步改成 `--strict`。
+- **检查验收编号**。运行 `node scripts/check-spec-coverage.mjs` 查看缺少编号、缺少测试引用、编号重复等问题。默认只生成报告。加上 `--strict-refs` 可复现 [本机 T1](../package.json) 和 [CI](../.github/workflows/ci.yml) 的检查方式，只有失效的测试引用（`stale-reference`）和重复定义（`duplicate-id`）会使检查失败。加上 `--strict` 则会因报告中的任一问题而失败。
 
 **现行规范** 不归档。规则变了就改原文；一份规范被新 spec 整体取代时，新 spec 成为现行规范，旧的按上面的规则归档。
 

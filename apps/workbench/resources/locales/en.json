@@ -87,6 +87,7 @@
     "common.reading.verb-updated": "Updated",
     "common.reading.verb-touched": "Worked on",
     "workbench.assistant-send.pending-request": "Delivery is unconfirmed. Check the original request first before sending again.",
+    "workbench.assistant-send.one-at-a-time": "Your last message is still on its way. Hand this over in a moment.",
     "workbench.assistant-process.tools-directory": "Available tools",
     "workbench.assistant-process.methods-directory": "Available Skills and roles",
     "workbench.assistant-process.readers-directory": "Ways to read originals",

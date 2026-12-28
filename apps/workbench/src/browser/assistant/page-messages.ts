@@ -122,18 +122,16 @@ export function createPageMessages(options: Options) {
   };
   /**
    * A new conversation that names somebody to hand to, for the person to look over and send: naming them is no yes (decision 129 ③). What they had
-   * written there and not sent stays, before it, with what they had set for the conversation it was for.
+   * written there and not sent stays, before it, and so does what they had set for the next conversation: 无痕, and a role turned off in that space.
    */
   const hand = async ({ name, text = "", personal, about }: AssistantHandTo) => {
-    if (editorState.sending || composer.checkingReceipt()) { host.showToast?.(readText("workbench.assistant-send.pending-request")); return; }
     composer.askAssistant();
-    const { nextChar, nextRemembering } = targeting;
-    if (personal || session.project) targeting.nextScope = personal ? "personal" : "project";
-    const started = heading.startNew(), current = samePlace();
+    const scope = personal || !session.project ? "personal" : "project";
+    if (scope !== targeting.nextScope) { targeting.nextScope = scope; targeting.nextChar = undefined; }
+    const started = heading.startNew(true), current = samePlace();
     await started; if (!current()) return;
     const written = await composer.unsent(); if (!current()) return;
     if (written === null) { host.showToast?.(readText("workbench.assistant-send.draft-unread"), true); return; }
-    if (written.trim()) { Object.assign(targeting, { nextChar, nextRemembering }); info.paintSum(); }
     composer.name(name);
     const message = about && tidyMessage({ ...about, message_id: uuid(), purpose: "delegate" });
     if (message) bring(message);
@@ -141,7 +139,12 @@ export function createPageMessages(options: Options) {
     setWords((written.trim() ? written + "\n" : "") + (written.includes(at.trim()) && !text ? "" : at) + text);
     setPanel(true); typeableOrCap(input, session.signal);
   };
-  document.addEventListener(ASSISTANT_HAND_EVENT, (event) => { event.preventDefault(); void hand((event as CustomEvent<AssistantHandTo>).detail); }, { signal: session.signal });
+  document.addEventListener(ASSISTANT_HAND_EVENT, (event) => {
+    // Not taken up while a message is on its way, which would be joined by this one's words.
+    const unsure = composer.checkingReceipt();
+    if (editorState.sending || unsure) { host.showToast?.(readText(unsure ? "workbench.assistant-send.pending-request" : "workbench.assistant-send.one-at-a-time")); return; }
+    event.preventDefault(); void hand((event as CustomEvent<AssistantHandTo>).detail);
+  }, { signal: session.signal });
   document.addEventListener("molis:assistant-open", async (event) => {
     const raw = (event as CustomEvent<Open>).detail, detail: Partial<Open> = raw && typeof raw === "object" ? raw : {}, before = document.activeElement;
     const named = typeof detail.work_id === "string" && detail.work_id ? detail.work_id : "";

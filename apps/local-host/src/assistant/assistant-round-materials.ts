@@ -290,8 +290,8 @@ export class AssistantRoundMaterials {
         dynamic.push(planTextMaterial({ told_once: true, material_id: "named", title: "Whom the person named", text: JSON.stringify({ source: "named", named: named.map(({ id, title }) => {
           const roles = rows && rows.flatMap(({ role, available, changes_files, read_only }) => available && namesRole(id, characterRefKey(role.ref)) ? [{ id: characterRefKey(role.ref), title: role.title, ...(changes_files ? { changes_files } : {}), ...(read_only ? { read_only } : {}) }] : []);
           const problem = roles?.length === 0 && idle?.find(({ plugin_id }) => id === `plugin:${plugin_id}`)?.idle?.problem;
-          const session = (materials as readonly ReadMaterial[]).find(({ handed_over }) => handed_over?.plugin_id && id === `plugin:${handed_over.plugin_id}`);
-          return { title, ...(session ? { goes_on_with: session.source?.title ?? session.title } : {}), ...(roles ? { roles } : {}), ...(problem ? { problem } : {}), parts: parts.flatMap(({ part, handout, state }) => namesRole(id, handout.role) && !part.taken_back && !part.archived ? [{ work_id: part.id, title: part.title, role: handout.role, state }] : []) };
+          const takes_over = (materials as readonly ReadMaterial[]).some(({ handed_over }) => handed_over?.plugin_id && id === `plugin:${handed_over.plugin_id}`);
+          return { title, ...(takes_over ? { takes_over } : {}), ...(roles ? { roles } : {}), ...(problem ? { problem } : {}), parts: parts.flatMap(({ part, handout, state }) => namesRole(id, handout.role) && !part.taken_back && !part.archived ? [{ work_id: part.id, title: part.title, role: handout.role, state }] : []) };
         }) }) }));
       }
       semiStatic.push(...(methods ? [] : [unreadDirectory("methods")]), ...(listed === undefined ? [unreadDirectory("roles")] : []));

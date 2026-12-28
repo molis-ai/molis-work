@@ -10,7 +10,7 @@ import type { ExternalSessionHandoffBeginInput, ExternalSessionHandoffStage } fr
 import { SessionsService, type SessionHandoffPort } from "@molis-ai/molis-work-service-sessions";
 import { CODING, codingPart, handsToCoding } from "./fixtures/coding-part.js";
 import { codingProductHost } from "./fixtures/coding-product-host.js";
-import { bench, HAND } from "./fixtures/assistant-bench.js";
+import { bench, HAND, PROJECT } from "./fixtures/assistant-bench.js";
 import { TAKER } from "./fixtures/work-taker.js";
 import { cogniaModelResponse } from "./fixtures/cognia-model-response.js";
 import { untilSetup } from "./fixtures/connector-assistant-model.js";
@@ -208,6 +208,21 @@ test("S-sessions-control-person: what a handed-over session says goes with a par
     await b.ended(id, 5);
     assert.deepEqual(given.map(said => said.includes(SAID)), [true, false]);
     assert.doesNotMatch(JSON.stringify([b.adapter.collaboration!.boards!.handouts.of(b.store.get("web-user", id).session_id!), b.store.rounds(id)]), new RegExp(SAID, "u"));
+  });
+  await t.test("the one they chose, also when a part it had before never got it", async t => {
+    const given: string[] = [];
+    const b = await bench(t, { assistant: [() => "圆角要多大？", () => HAND, () => "交出去了。", () => "都好了。", () => ({ ...HAND, input: { ...HAND.input, title: "另一件" } }), () => "交给它了。", () => "都好了。"],
+      maker: [said => { given.push(said); return "改好了。"; }, said => { given.push(said); return "也好了。"; }] }, { handedSession: async () => SAID });
+    const id = await b.send("接着做", {}, brought(TAKER));
+    await b.ended(id, 1);
+    await b.service.send({ work_id: id, text: "页面请你改一处", written_by: "page", request_id: randomUUID() } as never, { project_ref: PROJECT });
+    const card = await b.card(id);
+    assert.doesNotMatch(JSON.stringify(card), /登录页的会话/u, "a round a page opened takes nothing of theirs along");
+    await b.allow(id);
+    await b.ended(id, 3);
+    await b.say("还是交给它做", id);
+    await b.ended(id, 5);
+    assert.deepEqual(given.map(said => said.includes(SAID)), [false, true]);
   });
   for (const [whom, chosen] of [["another plugin", "another"], ["the Assistant alone", undefined]] as const) await t.test(`not when they chose ${whom}`, async t => {
     const told: string[] = [];

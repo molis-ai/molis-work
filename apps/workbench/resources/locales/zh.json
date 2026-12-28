@@ -69,6 +69,7 @@
     "common.reading.verb-updated": "已更新",
     "common.reading.verb-touched": "已处理",
     "workbench.assistant-send.pending-request": "送达状态未确认，请先核对原请求，暂勿重复发送。",
+    "workbench.assistant-send.one-at-a-time": "上一条消息还没发完，请稍后再交给它。",
     "workbench.assistant-process.tools-directory": "可用工具",
     "workbench.assistant-process.methods-directory": "可用技能与角色",
     "workbench.assistant-process.readers-directory": "原件读取方式",

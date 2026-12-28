@@ -181,11 +181,11 @@ function assistantScene(ports: DelegationPorts, { hear, stopping, ended }: { hea
           if (added) await brought(steer!.id, added, sent?.run_id ?? round.run_id, sent?.materials ?? [], sent?.key);
         }
       }
-      // A session they handed over for this plugin was meant for it from the first: where that round handed it nothing, it goes with the first part it gets.
-      const [first] = rounds;
-      if (to !== undefined && said.length && first && !roundsBehind(rounds).includes(first) && !store.delegatedBy(actorId, work(parent), "any").some(({ delegated_by }) => delegated_by!.taken?.plugin_id === to)) for (const material of first.materials as readonly ReadMaterial[]) {
-        if (material.handed_over?.plugin_id !== to) continue;
-        if (await ports.givenText(work(parent), material) === undefined) left_out.push(material.title); else materials.push({ input_id: said[0]!.input_id, title: material.title, at: JSON.stringify([first.run_id, null, material.material_id]) });
+      // A session they handed over for this plugin was meant for it from the first: it still goes along until one of its parts has begun with it.
+      const [first] = rounds, begun = (id: string) => store.delegatedBy(actorId, work(parent), "any").some(({ work_id }) => store.rounds(work_id).some(round => (round.materials as readonly ReadMaterial[]).some(({ handed_over }) => handed_over?.handoff_id === id)));
+      if (to !== undefined && said.length && first && !roundsBehind(rounds).includes(first)) for (const material of first.materials as readonly ReadMaterial[]) {
+        if (material.handed_over?.plugin_id !== to || begun(material.handed_over.handoff_id)) continue;
+        if (await ports.givenText(work(parent), material) === undefined) left_out.push(material.title); else materials.push({ input_id: said.at(-1)!.input_id, title: material.title, at: JSON.stringify([first.run_id, null, material.material_id]) });
       }
       return said.length ? { said, ...(materials.length ? { materials } : {}), ...(skills.size ? { skills: [...skills.values()] } : {}), ...(left_out.length ? { left_out } : {}) } : undefined;
     },

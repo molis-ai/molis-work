@@ -415,7 +415,7 @@ export const ASSISTANT_RULES_PROVIDER = "system.assistant.rules";
 const define = <const S extends ActionSchema>(capability: string, operation: ActionShape, title: string, description: string, input: S, output: ActionSchema) => ({ ...createActionDefinition<InferActionInput<S>>(capability, operation, { title, description, scope: "home", space: "personal", audiences: ["user", "agent"], permissions: [], subject_kinds: [],
     input_schema: input, output_schema: output }), provider_id: ASSISTANT_RULES_PROVIDER });
 
-const followUpsOutput: ActionSchema = { type: "object", properties: { asks_then: { type: "array", title: "Plugins the person did not let work go to for good: they are asked again when the turn needs one", items: { type: "string" } }, followups: { type: "array", title: "Scheduled turns for this work", items: { type: "object" } } }, required: ["followups"] };
+const followUpsOutput: ActionSchema = { type: "object", properties: { asks_then: { type: "array", title: "Plugins the person may still be asked about when the turn needs one: not let for good yet, or with several folders to choose from", items: { type: "string" } }, followups: { type: "array", title: "Scheduled turns for this work", items: { type: "object" } } }, required: ["followups"] };
 
 /** `title_key`: what the person is asked to approve, in their language. */
 const defineFollowUp = <const S extends ActionSchema>(capability: string, operation: ActionShape, title: string, title_key: string, description: string, input: S) => {

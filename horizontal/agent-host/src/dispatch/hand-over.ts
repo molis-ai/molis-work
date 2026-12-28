@@ -122,8 +122,8 @@ export async function permitFor(scene: DispatchScene, from: DispatchConversation
 
 /**
  * Asked now for a round nobody may be there to answer in: the person's lasting yes for each plugin it is to hand work to (`wanted`: role ids; one that
- * works in the scene itself needs none). They are looked up at once, and asked about when what comes back is called. It names those the person may be
- * asked about then: not let for good, or with several folders to choose from.
+ * works in the scene itself needs none). They are looked up at once, and asked about when what comes back is called, which never fails. It names those
+ * the person may be asked about then: not let for good, or with several folders to choose from.
  */
 export async function permitAhead(scene: DispatchScene, from: DispatchConversation, asked: Pick<Asked, "title" | "brief">, wanted: readonly string[], signal?: AbortSignal): Promise<() => Promise<string[]>> {
   const takers = new Map<string, DispatchTaker>();
@@ -132,7 +132,8 @@ export async function permitAhead(scene: DispatchScene, from: DispatchConversati
     const then: string[] = [];
     for (const to of takers.values()) {
       const lets = (await maySend(scene, from, to))() || (await ask(scene, from, to, { ...asked, later: true }, { folder: null }, false, signal)
-        .catch((error: unknown) => { if ((error as { details?: { person_declined?: unknown } } | undefined)?.details?.person_declined) return undefined; throw error; }))?.lasting;
+        // That turn is set by now: a no, a stop, or a card that could not be shown only means they are asked then.
+        .catch((error: unknown) => { if (!signal?.aborted && !(error as { details?: { person_declined?: unknown } } | undefined)?.details?.person_declined) scene.failures.failed(`ahead:${to.plugin_id}`, error); return undefined; }))?.lasting;
       if (!lets || to.folders.length > 1) then.push(to.title);
     }
     return then;

@@ -430,6 +430,20 @@ test("S-agent-handover C-08 a follow-up that is to hand work to Coding asks the 
   assert.deepEqual([reviews, (await h.sessions()).length, await h.parts(first)], [[], 1, []]);
 });
 
+test("S-agent-handover stopping at the question about what a follow-up will hand over leaves it set, and nothing says it is not", { timeout: 300_000 }, async t => {
+  let told = "";
+  const h = await chain(t, { assistant: [() => ({ name: "change-capability", input: { capability_id: "assistant.followups.add", provider_id: "system.assistant.rules", input: { text: "再把按钮改一次", label: "再改一次", hands_to: [BUILDER], after_seconds: 86_400 } } }), said => { told = said; return "明天会再改一次。"; }], coding: [] });
+  const id = await h.say("明天再改一次按钮"), first = await h.card(id);
+  assert.equal((await h.decide(id, "approve")).status, 200);
+  await until(async () => (await h.read(id)).reviews.find(one => one.review_id !== first.review_id));
+  await h.api(`/api/assistant/works/${id}/control`, { kind: "stop" });
+  await until(async () => { const { work, scheduled } = await h.read(id); return work.state === "stopped" && scheduled?.length === 1; });
+  await h.say("设好了吗？", id);
+  const view = await until(async () => { const now = await h.read(id); return now.rounds.length === 2 && now.rounds[1]!.phase === "completed" ? now : undefined; });
+  assert.deepEqual([view.scheduled?.length, view.work.state, view.unsettled_writes], [1, "completed", undefined]);
+  assert.match(told.replaceAll("\\", ""), /"capability_id":"assistant\.followups\.add"\},"state":"completed"/u);
+});
+
 test("S-agent-handover once Coding is turned off, what the Assistant's AI handed over and it finished long ago keeps no conversation from being stopped, put away or deleted with its project", { timeout: 180_000 }, async t => {
   const replying = Promise.withResolvers<void>(), reply = Promise.withResolvers<string>(), done = Promise.withResolvers<string>();
   t.after(() => reply.resolve("太晚了。"));

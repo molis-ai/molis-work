@@ -166,7 +166,7 @@ test("a page that hands something to somebody opens a new conversation that name
   let unsent: string | null = "", words = "";
   assistantModule("page-messages", { document, window: listener, crypto, TextEncoder }).createPageMessages({
     session: { signal: new AbortController().signal, works: [], curId: null, project: { id: "one" } }, tray, targeting, editorState, readText: t.text, display: {}, host: { showToast: (text: string) => notes.push(text) }, info: { paintSum: noop }, threadReply: { tidyThread: () => null },
-    heading: { startNew: async () => { done.push("new"); targeting.nextRemembering = undefined; targeting.nextChar = undefined; } }, composer: { askAssistant: noop, checkingReceipt: () => false, unsent: async () => unsent, name: (one: unknown) => named.push(one), say: async () => { done.push("sent"); } },
+    heading: { startNew: async (kept: boolean) => { done.push("new"); if (!kept) { targeting.nextRemembering = undefined; targeting.nextChar = undefined; } } }, composer: { askAssistant: noop, checkingReceipt: () => false, unsent: async () => unsent, name: (one: unknown) => named.push(one), say: async () => { done.push("sent"); } },
     materials: { paintMats: noop }, setPanel: (open: boolean) => { if (open) done.push("open"); }, setWords: (text: string) => { words = text; }, input: { value: "", focus: noop },
   });
   const coding = { id: "plugin:coding", title: "Coding" }, about = { source: { surface: "artifacts", title: "Result" }, materials: [{ title: "Brief", text: "Body" }] };
@@ -175,19 +175,18 @@ test("a page that hands something to somebody opens a new conversation that name
   assert.deepEqual([done, named, words, tray.files.map(({ title, text }) => [title, text]), targeting.nextScope], [["new", "open"], [coding], "@Coding ", [["Brief", "Body"]], "project"]);
   Object.assign(targeting, { nextRemembering: { incognito: true }, nextChar: null });
   await hand({ name: coding });
-  assert.deepEqual([targeting.nextRemembering, targeting.nextChar], [undefined, undefined], "a new conversation starts as any does");
-  Object.assign(targeting, { nextRemembering: { incognito: true }, nextChar: null });
+  assert.deepEqual([targeting.nextRemembering, targeting.nextChar], [{ incognito: true }, null], "what they set for the next conversation holds, also with only a file in it");
   unsent = "half a thought";
   await hand({ name: coding, text: "Fix the button", personal: true });
   assert.deepEqual([words, targeting.nextScope], ["half a thought\n@Coding Fix the button", "personal"]);
-  assert.deepEqual([targeting.nextRemembering, targeting.nextChar], [{ incognito: true }, null], "what they wrote under 无痕 stays under it");
+  assert.deepEqual([targeting.nextRemembering, targeting.nextChar], [{ incognito: true }, undefined], "无痕 goes along anywhere, a role turned off is that space's alone");
   editorState.sending = 1;
-  await hand({ name: coding, text: "Meanwhile" });
+  assert.equal(await hand({ name: coding, text: "Meanwhile" }), false, "the page that asked is told it was not taken up");
   editorState.sending = 0;
   assert.equal(words, "half a thought\n@Coding Fix the button", "a message on its way is not joined");
   unsent = null;
   await hand({ name: coding, text: "Again" });
-  assert.deepEqual([words, notes, done.includes("sent")], ["half a thought\n@Coding Fix the button", [t.text("workbench.assistant-send.pending-request"), t.text("workbench.assistant-send.draft-unread")], false]);
+  assert.deepEqual([words, notes, done.includes("sent")], ["half a thought\n@Coding Fix the button", [t.text("workbench.assistant-send.one-at-a-time"), t.text("workbench.assistant-send.draft-unread")], false]);
 });
 
 test("the viewing label is translated as one sentence for each language", () => {

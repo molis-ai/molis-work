@@ -74,6 +74,7 @@
     "common.reading.verb-updated": "更新",
     "common.reading.verb-touched": "操作済み",
     "workbench.assistant-send.pending-request": "届いたかどうかが未確認です。再送信する前に、元のリクエストを確認してください。",
+    "workbench.assistant-send.one-at-a-time": "前のメッセージを送信中です。少し待ってからもう一度お試しください。",
     "workbench.assistant-process.tools-directory": "利用できるツール",
     "workbench.assistant-process.methods-directory": "利用できるスキルとロール",
     "workbench.assistant-process.readers-directory": "原本の読み取り方法",

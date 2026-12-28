@@ -6,7 +6,7 @@ import { createBoardChanges } from "./prologue-board-changes.js";
 import { createHash } from "node:crypto";
 import { createPrologueError, isPrologueError, type Runtime, isSupportedProtocol, listBuiltInProtocols } from "@prologue/sdk";
 import { agentErrors } from "../errors.js";
-import { createConversationBoards, type ConversationBoards, registerHandedOutPutDown, registerStepPause, registerStepResume } from "./prologue-conversation-board.js";
+import { conversationSegments, createConversationBoards, type ConversationBoards, registerHandedOutPutDown, registerStepPause, registerStepResume } from "./prologue-conversation-board.js";
 import { prepareInferenceCredential, PrologueCredentialBridge, withDispatchControl, createCommandDispatchGuard, prepareDispatchFence } from "./prologue-approvals.js";
 import { createPrologueInference, type TrackTextRun } from "./prologue-inference.js";
 import { createSessionMessages, sessionsReach } from "./prologue-messages.js";
@@ -140,8 +140,12 @@ function createNodeCoordination(runtime: Runtime, index: SessionIndexStore, stat
       return handout && calledBy(handout)?.run_id;
     },
     lastStarted: async (sessionId, upTo) => lastStarted((await index.read(sessionId))?.attempts ?? [], upTo),
-    async givenUp(sessionId, at) {
-      if (await index.read(sessionId)) await index.update(sessionId, saved => { const last = saved.attempts.filter(attempt => attempt.run_id && !attempt.refused).at(-1); if (last) last.given_up = at; });
+    async givenUp(sessionId, at, check) {
+      if (await index.read(sessionId)) await index.update(sessionId, saved => {
+        check();
+        const last = saved.attempts.filter(attempt => attempt.run_id && !attempt.refused).at(-1);
+        if (last) last.given_up = at;
+      });
     },
     endParts: async (...part) => await boards.endParts(...part) > 0,
   }, starts, roundsTogether(runtime, index.handouts));
@@ -598,13 +602,13 @@ async function initializePrologueNodeAdapter(options: PrologueNodeAdapterOptions
     async writtenBefore(session_id, run, since) {
       const written: string[] = [];
       // A goal taken on into a new session keeps what the conversation's earlier ones wrote for it.
-      for (let at: string | undefined = session_id; at;) {
-        const saved = await index.read(at);
-        for (const { run_id } of saved?.attempts ?? []) if (run_id && run_id !== run) {
-          const { turn_changes = [] } = await adapter.read({ session_id: at, run_id });
+      const first = await index.read(session_id);
+      if (!first) throw agentErrors.session_unknown("Missing session for goal verification", { key: "workbench.agent-host.error.session-missing" });
+      for await (const saved of conversationSegments(index, first, "continues")) {
+        for (const { run_id } of saved.attempts) if (run_id && run_id !== run) {
+          const { turn_changes = [] } = await adapter.read({ session_id: saved.ref.id, run_id });
           for (const turn of turn_changes) if (turn.at !== null && turn.at >= since) written.push(...turn.files.map(file => file.path));
         }
-        at = saved?.continues;
       }
       return written;
     } });

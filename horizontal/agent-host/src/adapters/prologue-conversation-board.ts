@@ -1,10 +1,12 @@
 import type { ExactRef, Runtime } from "@prologue/sdk";
 import type { AgentRunRef, AgentStepContinuationReviewDocument } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { agentErrors } from "../errors.js";
 import { hostStarting } from "./prologue-collaboration.js";
 import { endStep, handedOutUnder, isWorkPart, isWorkRoot } from "./prologue-work-graphs.js";
+import type { WaitCancellation } from "./prologue-wait-views.js";
 import { personsOwn, unsent } from "../dispatch/parts.js";
-import { planOfCell, type SessionIndex, type SessionIndexStore } from "./prologue-session-index.js";
+import { planOfCell, sameSessionOwner, type SessionIndex, type SessionIndexStore } from "./prologue-session-index.js";
 import { askPerson } from "./prologue-person-asks.js";
 import type { AgentReviewQueue } from "../reviews.js";
 import { DELEGATION_TOOLS, TOOL_PROMPTS, toolReply } from "../gateway-prompts.js";
@@ -68,9 +70,10 @@ async function endConversationParts(
   session: string,
   actor_id: string | undefined,
   note: string,
-  on?: { readonly board: string; readonly node: string },
+  on?: WaitCancellation,
 ): Promise<number> {
   const saved = await ctx.indexOf(session), own = await ctx.conversation(session);
+  on?.check();
   // One the app was killed over is held by whoever handed it out since: whose it is its last round says, and its board this conversation's record.
   const from = saved.handed_from?.board;
   const boards = new Set([...elsewhereBoards(ctx, saved, own).map(({ ref }) => ref.id), ...(from && ctx.owners.get(from)?.kind === "conversation" ? [from] : [])]);
@@ -79,11 +82,12 @@ async function endConversationParts(
     .filter(node => mine(node) && !ENDED_CELL.includes(node.state) && (!on || on.board === board && on.node === node.id))
     .map(({ id: node }) => ({ board, node })));
   for (const { board, node } of open) {
-    await endStep(ctx.runtime, { taskboard_id: board, node_id: node, note, ...(actor_id ? { actor_id } : {}) });
+    await endStep(ctx.runtime, { taskboard_id: board, node_id: node, note, ...(actor_id ? { actor_id } : {}) }, undefined, on);
     const giver = ctx.conversationOf(board);
     if (giver) await ctx.index.handouts.load(giver);
     const sent = giver ? ctx.index.handouts.of(giver).find(one => one.pending?.node_id === node) : undefined;
-    if (giver && sent) await ctx.index.handouts.write(giver, sent.part_id, now => now?.pending?.node_id === node ? unsent(now) : now);
+    if (giver && sent) await ctx.index.handouts.write(giver, sent.part_id, now => now?.pending?.node_id === node
+      && (!on || now.pending.generation === on.generation && now.pending.parent_session === giver) ? unsent(now) : now);
   }
   return open.length;
 }
@@ -145,6 +149,27 @@ async function endConversationBoard(
   } finally { closing.delete(session); }
 }
 
+/** One conversation, in either direction. A successor is saved first. A retry can still be about to
+ * publish the predecessor's forward link, but an existing one must agree. */
+export async function* conversationSegments(index: Pick<SessionIndexStore, "read">, first: SessionIndex, direction: "continues" | "continued_by") {
+  const seen = new Set<string>(), root = first.conversation ?? first.ref.id;
+  const invalid = () => agentErrors.history_invalid("Invalid conversation session chain", { key: "workbench.prologue.error.history-damaged" });
+  for (let saved = first; ; ) {
+    seen.add(saved.ref.id);
+    yield saved;
+    const id = saved[direction];
+    if (id === undefined) {
+      if (direction === "continues" && saved.ref.id !== root) throw invalid();
+      return;
+    }
+    if (!id || seen.has(id)) throw invalid();
+    const next = await index.read(id);
+    if (!next || (next.conversation ?? next.ref.id) !== root || !sameSessionOwner(first.owner, next.owner)) throw invalid();
+    if (direction === "continued_by" ? next.continues !== saved.ref.id : next.continued_by !== undefined && next.continued_by !== saved.ref.id) throw invalid();
+    saved = next;
+  }
+}
+
 async function resyncConversationBoards(
   ctx: BoardRegistryContext,
   syncProject: (projectId: string, session: string) => Promise<void>,
@@ -157,12 +182,17 @@ async function resyncConversationBoards(
       continue;
     }
     if (!key.startsWith(CONVERSATION)) continue;
-    let saved = await ctx.index.read(key.slice(CONVERSATION.length)).catch(() => undefined);
-    while (saved?.continued_by) saved = await ctx.index.read(saved.continued_by).catch(() => undefined);
-    if (!saved) continue;
-    ctx.owners.set(ref.id, { kind: "conversation", session: saved.ref.id, project: saved.owner.project_id });
-    ctx.opening.set(key, Promise.resolve(ref));
-    try { await syncProject(saved.owner.project_id, saved.ref.id); }
+    try {
+      const first = await ctx.index.read(key.slice(CONVERSATION.length));
+      if (!first) continue;
+      if (first.continues !== undefined || (first.conversation ?? first.ref.id) !== first.ref.id)
+        throw agentErrors.history_invalid("Board key does not name the first session", { key: "workbench.prologue.error.history-damaged" });
+      let saved = first;
+      for await (const segment of conversationSegments(ctx.index, first, "continued_by")) saved = segment;
+      ctx.owners.set(ref.id, { kind: "conversation", session: saved.ref.id, project: saved.owner.project_id });
+      ctx.opening.set(key, Promise.resolve(ref));
+      await syncProject(saved.owner.project_id, saved.ref.id);
+    }
     catch (error) {
       const code = codeOf(error);
       resyncFailures.push({ board: ref.id, error: typeof code === "string" ? code : "Board resync failed" });
@@ -186,7 +216,7 @@ export function createConversationBoards(runtime: Runtime, index: SessionIndexSt
   const project = createProjectBoardProjection(ctx, live, closing, taken);
 
   return {
-    endParts: (session: string, actor_id: string | undefined, note: string, on?: { readonly board: string; readonly node: string }) =>
+    endParts: (session: string, actor_id: string | undefined, note: string, on?: WaitCancellation) =>
       endConversationParts(ctx, session, actor_id, note, on),
     owner: (board: string): BoardOwner | undefined => ctx.owners.get(board),
     /** The conversation a board is of: null once that was deleted. */

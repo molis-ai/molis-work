@@ -7,7 +7,8 @@ import test from 'node:test';
 import {syncError} from '@molis-ai/molis-work-sync-journal';
 import {ActionError} from '@molis-ai/molis-work-contracts/platform/actions';
 import { createPersonalCatalogRegistration, createPersonalEnablementRegistration, LocalPersonalSync, serveSpaceSync } from '@molis-ai/molis-work-app-local-host/testing';
-import { runWithLocale } from '@molis-ai/molis-work-host-base';
+import { readWorkbenchText, runWithLocale } from '@molis-ai/molis-work-host-base';
+import {parsePluginSyncDeclaration} from '@molis-ai/molis-work-plugin-sdk';
 import {withMolisWorkProjectCatalog} from '@molis-ai/molis-work-app-desktop';
 import {ensureStorageSpace, personalStorageSpace} from '@molis-ai/molis-work-storage';
 
@@ -22,19 +23,23 @@ async function settings(language: 'zh' | 'en' | 'ja', service: () => Promise<Loc
 }
 
 test('the sync API presents catalog refusals in the request language', async () => {
-  for (const [code, zh, en, ja] of [
-    ['catalog.sync_enablement_invalid','启用记录格式无效','enablement record is invalid','有効化記録の形式'],
-    ['catalog.sync_enablement_scope','启用记录的标识无效','invalid ID','記録の識別子'],
-    ['catalog.sync_enablement_waiting','等待项目列表同步','Waiting for the project list to sync','一覧の同期を待っています'],
-    ['catalog.sync_enablement_unavailable','插件启用清单暂不可用','enabled plugin list is unavailable','プラグインの一覧を利用できません'],
-    ['catalog.sync_catalog_unavailable','暂时无法更新项目列表','project catalog is unavailable','プロジェクト一覧を利用できません'],
-    ['catalog.sync_project_scope','项目资料不属于当前个人空间。','The project data does not belong to this Personal Space.','プロジェクトのデータはこの個人スペースに属していません。'],
+  for (const [code, key] of [
+    ['catalog.sync_enablement_invalid','workbench.sync-error.enablement-invalid'],
+    ['catalog.sync_enablement_scope','workbench.sync-error.enablement-scope'],
+    ['catalog.sync_enablement_waiting','workbench.sync-error.enablement-waiting'],
+    ['catalog.sync_enablement_unavailable','workbench.sync-error.enablement-unavailable'],
+    ['catalog.sync_catalog_unavailable','workbench.sync-error.catalog-unavailable'],
+    ['catalog.sync_project_scope','workbench.sync-error.project-scope'],
   ] as const) {
-    for (const [lang, words] of [['zh',zh],['en',en],['ja',ja]] as const) {
+    const words = new Set<string>();
+    for (const lang of ['zh','en','ja'] as const) {
       const {status,data} = await settings(lang, async () => {throw new ActionError(code,'private diagnostic', { text_key: "" });});
       assert.equal(status,409);
       assert.equal(data.code,code);
-      assert.ok(data.error.includes(words), data.error);
+      assert.equal(data.error,readWorkbenchText(key,lang));
+      assert.ok(!JSON.stringify(data).includes('private diagnostic'));
+      assert.ok(!words.has(data.error), 'Each locale has its own translation');
+      words.add(data.error);
     }
   }
 });
@@ -50,12 +55,34 @@ test('the same catalog registrations are named in the language of each sync sett
     authority:{assertCurrent(){},signal:new AbortController().signal,accessToken:async()=>'test'}},
     {home,check(){},available:()=>'',projectJournals:new Set()});
   t.after(()=>service.close());
-  for (const [lang,project,plugins] of [['en','Project details','Enabled plugins by space'],['ja','プロジェクト情報','各スペースで有効なプラグイン'],['zh','项目信息','各空间启用的插件']] as const) {
+  for (const lang of ['en','ja','zh'] as const) {
+    const titles=['workbench.settings-sync.project-catalog','workbench.settings-sync.partition-enablement'].map(key=>readWorkbenchText(key,lang));
     const {status,data}=await settings(lang,async()=>service);
     assert.equal(status,200);
     for(const [index,registration] of registrations.entries()){
       const row=data.collections.find((r:{selection:{collection_id:string}})=>r.selection.collection_id===registration.selection.collection_id);
-      assert.equal(row?.title,[project,plugins][index]);
+      assert.equal(row?.title,titles[index]);
+    }
+  }
+});
+
+test('the sync declaration requires protocol 1 and a nonempty list, without a 100 collection cap', async () => {
+  const collections=Array.from({length:101},(_,index)=>({id:'c'+index,title:'List '+index,schema_version:1,requires:[]}));
+  const sync={protocol_version:1,collections};
+  assert.equal(parsePluginSyncDeclaration(sync).collections.length,101);
+  for (const [input,key,reason] of [
+    [{...sync,protocol_version:2},'workbench.sync-error.collection-count-invalid','sync.collection_count_invalid'],
+    [{...sync,collections:[]},'workbench.sync-error.collection-count-invalid','sync.collection_count_invalid'],
+    [{...sync,collections:[{...collections[0],title:''}]},'workbench.sync-error.collection-declaration-invalid','sync.collection_declaration_invalid'],
+  ] as const) {
+    for(const lang of ['zh','en','ja'] as const){
+      const {status,data}=await settings(lang,async()=>{
+        parsePluginSyncDeclaration(input);
+        throw new Error('Expected the declaration to be refused');
+      });
+      assert.equal(status,409);
+      assert.equal(data.details.reason,reason);
+      assert.equal(data.error,readWorkbenchText(key,lang));
     }
   }
 });

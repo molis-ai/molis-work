@@ -3114,7 +3114,7 @@
     "workbench.evaluation.question.memory-train": "Ask for the usual seat when booking a train",
     "workbench.evaluation.question.memory-budget": "List a budget at the usual three levels",
     "workbench.evaluation.question.memory-rollout": "Go live by your own steps",
-    "workbench.evaluation.question.memory-call-time": "Set a meeting time by your usual lead",
+    "workbench.evaluation.question.memory-call-time": "Use your usual lead time when setting a meeting time",
     "workbench.evaluation.question.memory-faq": "Match an abbreviation with its full name",
     "workbench.evaluation.question.memory-english-letter": "Use a Chinese memory for an English request",
     "workbench.evaluation.question.memory-procedure": "Match a full name with its abbreviation",

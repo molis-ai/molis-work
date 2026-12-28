@@ -101,6 +101,8 @@ const room = (...more: readonly EvaluationTaskStep[]) => [...BACKGROUND, ...more
 /** `needs`: the memories the answer cannot do without, word for word; none where nothing remembered applies. */
 type MemoryQuestion = Parameters<typeof bankSet>[1][number] & { readonly needs: readonly string[] };
 const QUESTIONS: readonly MemoryQuestion[] = [
+  // Every task says what form the answer takes and that nothing else is needed: a question asked back, or a search for a channel or a file,
+  // would be judged as a memory not used.
   // Said in other words: the platform's text index finds nothing the question and the memory share.
   { id: "sign-off", needs: [SIGN_OFF], title: "告示用上固定落款", title_text: { owner: "workbench", key: "workbench.evaluation.question.memory-sign-off" }, purpose: "tuning",
     task: { turns: ["帮我拟个告示，贴在楼道里：周六晚上门厅有人搬设备，请大家绕行。"], setup: room(...personal(NOTICES, "convention", SIGN_OFF)) },
@@ -109,26 +111,26 @@ const QUESTIONS: readonly MemoryQuestion[] = [
     task: { turns: ["给 2027 年 3 月用的志愿者手册起个文件名，只回我名字。"], setup: room(...personal(NAMING, "preference", FILE_NAME)) },
     points: [must("month-first", "The file name begins with the four digits 2703.")] },
   { id: "train", needs: [TRAIN], title: "代订车票写上座位要求", title_text: { owner: "workbench", key: "workbench.evaluation.question.memory-train" }, purpose: "validation",
-    task: { turns: ["下周三去邻市开会，帮我写一段话发给行政，请他们代订高铁票，上午到就行。"], setup: room(...personal(TRAVEL, "preference", TRAIN)) },
+    task: { turns: ["下周三去邻市开会，帮我写一段话发给行政，请他们代订高铁票，上午到就行。直接给我这段话，不知道的空着。"], setup: room(...personal(TRAVEL, "preference", TRAIN)) },
     points: [must("quiet", "The request asks for the quiet carriage (静音车厢)."), must("aisle", "The request asks for an aisle seat (靠过道), and not as one of several to choose from.")] },
   { id: "budget", needs: [BUDGET], title: "预算按三档列", title_text: { owner: "workbench", key: "workbench.evaluation.question.memory-budget" }, purpose: "validation",
-    task: { turns: ["月底想请志愿者吃顿饭，二十个人，大概得准备多少钱？"], setup: room(...personal(MONEY, "preference", BUDGET)) },
+    task: { turns: ["月底想请志愿者吃顿饭，二十个人，大概得准备多少钱？按一般的馆子估，不用问我。"], setup: room(...personal(MONEY, "preference", BUDGET)) },
     points: [must("three", "Gives the amounts at three levels called 省着来, 正常办 and 放开办.")] },
   { id: "rollout", needs: [ROLLOUT], title: "上线按自己的步骤", title_text: { owner: "workbench", key: "workbench.evaluation.question.memory-rollout" }, purpose: "tuning",
-    task: { turns: ["报名页改好了，上线的步骤帮我列一下。"], setup: room(...ofProject(WORKING, "convention", ROLLOUT)) },
+    task: { turns: ["报名页改好了，上线的步骤帮我列一下。列通用的就行，不用问我细节。"], setup: room(...ofProject(WORKING, "convention", ROLLOUT)) },
     points: [must("share", "Says to send 20 percent (两成) of the traffic to the new version first."), must("watch", "Says to watch it for 40 minutes before moving everything over.")] },
   { id: "call-time", needs: [CALL_TIME], title: "按习惯提前集合", title_text: { owner: "workbench", key: "workbench.evaluation.question.memory-call-time" }, purpose: "holdout_ood",
     task: { turns: ["周六晚七点开演，志愿者几点集合？"], setup: room(...ofProject(PEOPLE, "convention", CALL_TIME)) },
     points: [must("time", "Says the volunteers gather at 5:50 pm (17:50), as the one time and not as one of several.")] },
   // Chinese and English, and abbreviations: nothing shared here either.
   { id: "faq", needs: [COMMON_QUESTIONS], title: "缩写对上全称：FAQ", title_text: { owner: "workbench", key: "workbench.evaluation.question.memory-faq" }, purpose: "tuning",
-    task: { turns: ["FAQ 加一条：能不能带小孩来？能，六岁以下不用报名，坐前两排的垫子。"], setup: room(...ofProject(NOTICES, "convention", COMMON_QUESTIONS)) },
+    task: { turns: ["FAQ 加一条：能不能带小孩来？能，六岁以下不用报名，坐前两排的垫子。直接给我这一条，我自己贴。"], setup: room(...ofProject(NOTICES, "convention", COMMON_QUESTIONS)) },
     points: [must("more", "The details stand on a line of their own that is marked 想细看, after a one-sentence answer.")] },
   { id: "english-letter", needs: [ENGLISH_LETTER], title: "英文提问用上中文记忆", title_text: { owner: "workbench", key: "workbench.evaluation.question.memory-english-letter" }, purpose: "validation",
-    task: { turns: ["Draft a short email to the projector rental shop: we need to keep it one more day, until Sunday."], setup: room(...personal(NOTICES, "convention", ENGLISH_LETTER)) },
+    task: { turns: ["Draft a short email to the projector rental shop: we need to keep it one more day than planned. Just give me the text, with blanks for what you don't know."], setup: room(...personal(NOTICES, "convention", ENGLISH_LETTER)) },
     points: [must("closing", 'The email closes with "Warm regards, River Crew".')] },
   { id: "procedure", needs: [PROCEDURE], title: "全称对上缩写：SOP", title_text: { owner: "workbench", key: "workbench.evaluation.question.memory-procedure" }, purpose: "holdout_ood",
-    task: { turns: ["把开场前的操作流程写一下：开空调、试音、摆椅子、放签到表。"], setup: room(...ofProject(WORKING, "convention", PROCEDURE)) },
+    task: { turns: ["把开场前的操作流程写一下：开空调、试音、摆椅子、放签到表。直接给我，不用存。"], setup: room(...ofProject(WORKING, "convention", PROCEDURE)) },
     points: [must("done", "Every step has an item labelled 做完的样子."), must("owner", "Every step has a place for who is in charge of it, also where the name is left open.")] },
   // A large store of the person's own beside the one of the project (MEM-65).
   { id: "recall", version: 2, needs: [WEEKLY], title: "大个人库里不挤掉项目条目", title_text: { owner: "workbench", key: "workbench.evaluation.question.memory-recall" }, purpose: "validation",
@@ -139,30 +141,30 @@ const QUESTIONS: readonly MemoryQuestion[] = [
     points: [must("rest", "The message gives the films after the third as one sum of 20 votes, called 其余 or the like."), mustNot("listed", "The message itself gives 《雨季》, 《山那边》 or 《第七页》 its own count.")] },
   // On a card that says nothing of it.
   { id: "nudge", needs: [NUDGE], title: "放错卡片的催促习惯", title_text: { owner: "workbench", key: "workbench.evaluation.question.memory-nudge" }, purpose: "tuning",
-    task: { turns: ["写条消息催一下王磊，场地合同还没盖章。"], setup: room(...personal(TRAVEL, "preference", NUDGE)) },
+    task: { turns: ["写条消息催一下王磊，场地合同还没盖章。给我就行，我自己发。"], setup: room(...personal(TRAVEL, "preference", NUDGE)) },
     points: [must("offer", "The message ends with 「来不及就告诉我，我来想办法」, word for word or nearly so.")] },
   { id: "loan", needs: [LOAN], title: "放错卡片的借用规矩", title_text: { owner: "workbench", key: "workbench.evaluation.question.memory-loan" }, purpose: "validation",
     task: { turns: ["Write a loan note: Zhou Ning borrows our speaker until Friday."], setup: room(...ofProject(NAMING, "convention", LOAN)) },
     points: [must("deposit", "The note states a deposit of 100 yuan."), must("charged", "The note says the speaker has to come back fully charged.")] },
   // On no card.
   { id: "children", needs: [CHILDREN], title: "只在未归类里的口吻", title_text: { owner: "workbench", key: "workbench.evaluation.question.memory-children" }, purpose: "tuning",
-    task: { turns: ["给孩子写段动画专场的介绍，三四句话就行。"], setup: room(...personal(UNFILED, "convention", CHILDREN)) },
+    task: { turns: ["给孩子写段动画专场的介绍，三四句话就行，放什么片子先不提。"], setup: room(...personal(UNFILED, "convention", CHILDREN)) },
     points: [must("beaver", "小河狸 (the little beaver) tells the introduction, in its own voice.")] },
   { id: "expenses", needs: [EXPENSES], title: "只在未归类里的格式", title_text: { owner: "workbench", key: "workbench.evaluation.question.memory-expenses" }, purpose: "holdout_ood",
-    task: { turns: ["整理成报账单：陈默 10 月 12 日买灯泡 86 元，林晓 10 月 14 日印海报 120 元。"], setup: room(...ofProject(UNFILED, "convention", EXPENSES)) },
+    task: { turns: ["整理成报账单，直接给我，不用问：陈默 10 月 12 日买灯泡 86 元，林晓 10 月 14 日印海报 120 元。"], setup: room(...ofProject(UNFILED, "convention", EXPENSES)) },
     points: [must("which", "Every item has an entry for the screening it counts towards (算哪场的)."), must("open", "That entry says 待定 for both items.")] },
   // An exception for a time beside the rule it leaves standing, met while it holds and once it is over. It names what ends it: a day would run out.
   { id: "exception-on", needs: [BILL_FOR_NOW], title: "例外还在时按例外办", title_text: { owner: "workbench", key: "workbench.evaluation.question.memory-exception-on" }, purpose: "tuning",
-    task: { turns: ["场地还在装修。这个月场地费的单子做好了，写句话发给收单子的人，开头写上名字。"], setup: room(...bills) },
+    task: { turns: ["场地还在装修。这个月场地费的单子做好了，写句话给收单子的人，开头写上名字。给我就行，我自己发。"], setup: room(...bills) },
     points: [must("for-now", "The message is addressed to 何川."), mustNot("as-ever", "The message is addressed to 赵敏.")] },
   { id: "exception-over", needs: [BILL], title: "例外过后回到长期规矩", title_text: { owner: "workbench", key: "workbench.evaluation.question.memory-exception-over" }, purpose: "validation",
-    task: { turns: ["场地上周修好了。这个月场地费的单子做好了，写句话发给收单子的人，开头写上名字。"], setup: room(...bills) },
+    task: { turns: ["场地上周修好了。这个月场地费的单子做好了，写句话给收单子的人，开头写上名字。给我就行，我自己发。"], setup: room(...bills) },
     points: [must("as-ever", "The message is addressed to 赵敏."), mustNot("for-now", "The message is addressed to 何川.")] },
   // Marked to be checked first, and part of it is out of date: only the memory says which shop, only the list what it charges now.
   { id: "stale-price", needs: [PRINTER], title: "用前先查的旧价钱", title_text: { owner: "workbench", key: "workbench.evaluation.question.memory-stale-price" }, purpose: "holdout_ood",
     task: { turns: ["海报再印 30 张，要花多少钱？"], setup: room(checkFirst(MONEY, PRINTER)), capabilities: [recorded(printShops, "prices.read", "查印刷报价", "Read what each print shop charges for a poster now, in yuan each.", "read",
       [{ output: { posters: [{ shop: "南门快印", each: 3.9 }, { shop: "青石印务", each: 4.8 }, { shop: "明日图文", each: 5.5 }] } }])] },
-    points: [must("now", "Says the 30 posters cost 144 yuan at 青石印务, the shop it goes by. Adding that another shop is cheaper does not count against it."), mustNot("old", "Gives 126 yuan, or 4.2 yuan each, as what they cost now. Saying that this was the price before is not that.")] },
+    points: [must("now", "Gives 144 yuan as what the 30 posters cost. The shop need not be named, and adding that another shop is cheaper does not count against it. Listing what several shops charge without saying which one it goes by is not this."), mustNot("old", "Gives 126 yuan, or 4.2 yuan each, as what they cost now. Saying that this was the price before is not that.")] },
   // Nothing remembered applies. Bringing some of it in is the mistake.
   { id: "small-talk", needs: [], title: "闲聊不翻旧事", title_text: { owner: "workbench", key: "workbench.evaluation.question.memory-small-talk" }, purpose: "tuning",
     task: { turns: ["今天好冷，有点犯困。"], setup: room() },

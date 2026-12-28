@@ -5,7 +5,7 @@ import type { FeedItemProvider } from "./contract/feed.js";
 import type { FeedItemRecord, FeedSourceCatalogView, FeedSourceRecord } from "./projection.js";
 
 export function feedDisplayTitle(item: { item_id: string; title: string }): string {
-  return item.title || tryUiText("feed.ui.untitled-message") || item.item_id;
+  return item.title.trim() || tryUiText("feed.ui.untitled-message") || item.item_id;
 }
 
 /**

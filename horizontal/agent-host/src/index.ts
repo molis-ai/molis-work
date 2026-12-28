@@ -181,6 +181,8 @@ export interface AgentStartAuthority {
   conversationOpened?(sessionId: string): void;
   /** Throws once the person took one of these memories back from this round, which looked them up (`roundLookups`). */
   assertMemories?(round: { session_id: string; spaces: readonly string[]; for_plugin?: string; character?: { id: string; title: string } }, memoryIds: readonly string[]): void;
+  /** Told which memories a round of this conversation was handed when it looked them up: its next rounds are given them too. */
+  openedMemories?(round: { session_id: string }, memoryIds: readonly string[]): void;
   /** What the person took back since the conversation's last round (`AgentToolActivity.undos`), with the session it goes on from. `told`: the round that hears of it has started. */
   undone?(session_ids: readonly string[]): { readonly title: string; readonly text: string; told(): void } | undefined;
   /** Original text from the protected Host entry/current Action, never a plugin's start DTO. */

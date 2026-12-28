@@ -246,14 +246,13 @@ test("RAC-76 W5-06-PLACE-02 the rail lists each plugin in declared group order",
   const bare = railTiles(renderMolisWorkWeb(projectView([...BUILTIN_PLUGIN_IDS])));
   for (const { id, group } of bare) {
     if (BACKBONE.has(id)) continue;
-    assert.equal(group, id === "artifacts" ? "make" : id === "memory" ? "personal" : declaredGroups.get(id), id);
+    assert.equal(group, declaredGroups.get(id), id);
   }
-  // The declarations keep the groups the shell used to list by name. Within a group the views go by their `order`, then by plugin
-  // id (UiViewRegistry): Workflows (25) before Schedule (35), and Images before the platform's Artifacts at 60 (`9be7b865-e8f0-45b5-9a69-56d79237ad94`
-  // sorts before `system.artifacts`, 44B), since the old table's ids only chose the members.
+  assert.deepEqual(bare.filter(tile => ["artifacts", "sessions", "memory"].includes(tile.id)), []);
+  // Within a group the views go by their declared order, then by plugin id (UiViewRegistry).
   const members = (tiles: typeof bare, group: string | null) => tiles.filter(tile => tile.group === group && !BACKBONE.has(tile.id)).map(tile => tile.id);
   assert.deepEqual(members(bare, "advance"), ["workflows", "schedule"].map(builtinPluginUuid));
-  assert.deepEqual(members(bare, "make"), [...["pages", "form", "dataset", "ppt", "images"].map(builtinPluginUuid), "artifacts"]);
+  assert.deepEqual(members(bare, "make"), ["pages", "form", "dataset", "ppt", "images"].map(builtinPluginUuid));
   assert.deepEqual(members(bare, "code"), [builtinPluginUuid("coding")]);
   for (const id of ["lingguang", "todo", "jelly", "cognia"]) assert.ok(members(bare, "personal").includes(builtinPluginUuid(id)), `${id} declares the planning group in this project`);
   // Files, the former example, is retired (batch 06); Diff's view names no group either.

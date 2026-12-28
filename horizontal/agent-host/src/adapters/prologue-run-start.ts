@@ -234,7 +234,7 @@ export async function startPrologueRun(context: RunStartContext, asked: AgentSta
   const view: AgentRunView = {
     ref,
     ...(original ? { original_input: original } : {}),
-    ...(role.memory ? { memory_spaces: [...role.memory.spaces], memory_scene: role.memory.current_scene } : {}),
+    ...(role.memory ? { memory_spaces: [...role.memory.spaces], memory_scene: role.memory.current_scene, ...(role.memory.pinned.length ? { memory_carried: role.memory.pinned.map(one => one.memory_id) } : {}) } : {}),
     phase: "starting",
     frozen,
     turns: [{ turn_id: "user-1", kind: "user", text: request.task, at, sequence: 0 }],
@@ -253,7 +253,7 @@ export async function startPrologueRun(context: RunStartContext, asked: AgentSta
     control: started.control,
     model,
     ...(role.memory ? { memory_context: { consumer: role.memory.consumer, current_scene: role.memory.current_scene, spaces: [...role.memory.spaces],
-      ...(role.memory.usage ? { usage: structuredClone(role.memory.usage) } : {}) } } : {}),
+      ...(role.memory.pinned.length ? { carried: role.memory.pinned.map(one => one.memory_id) } : {}), ...(role.memory.usage ? { usage: structuredClone(role.memory.usage) } : {}) } } : {}),
     unsubscribe: () => {},
     listeners: new Set(),
   };

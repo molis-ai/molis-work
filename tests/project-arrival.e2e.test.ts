@@ -403,7 +403,8 @@ test("personal results and exact plugin names keep the active keyboard choice in
   await open(`/projects/${projectId}/?openPlugin=home`);
   await browser.surfaceReady("home");
   await selectMatter(browser, item.item_id, title);
-  await waitFor("document.querySelector('.ml-item-page-head')?.checkVisibility()");
+  const currentTitle = "document.querySelector('.mt-face [data-stop=now] .mt-title')";
+  await waitFor(`${currentTitle}?.checkVisibility() && ${currentTitle}.textContent === ${JSON.stringify(title)}`);
   await press("k", 4);
   await waitFor("document.activeElement.matches('[data-global-search]')");
   await command("Input.insertText", { text: "东门" }, sessionId);

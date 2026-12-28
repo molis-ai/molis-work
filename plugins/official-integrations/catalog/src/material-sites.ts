@@ -2,6 +2,7 @@ import { ActionError, defineErrorCodes, isPlatformTextKey } from "@molis-ai/moli
 import type { SiteReader, SiteReadPorts, SiteResponse } from "@molis-ai/molis-work-contracts/platform/plugin-readers";
 import { materialSourceErrors, type MaterialSourceContent } from "@molis-ai/molis-work-contracts/services/materials";
 import { blobFromBytes, decodeMaterialHTMLEntities } from "@molis-ai/molis-work-plugin-sdk";
+import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { rssLocales } from "./locale-files.js";
 import { serviceWords } from "./provider-words.js";
@@ -89,14 +90,23 @@ function apiData(response: SiteResponse): Record<string, unknown> {
 
 const bilibili: SiteReader = {
   async read(source, response, ports) {
-    if (!isBilibiliVideoUrl(new URL(source))) return null;
+    const requested = new URL(source);
+    if (!isBilibiliVideoUrl(requested)) return null;
+    ports.signal.throwIfAborted();
     const html = pageHtml(response);
     const final = new URL(response.final_url);
     if (!isBilibiliVideoUrl(final) || final.hostname === "b23.tv") throw siteErrors.redirect_mismatch("Short link did not resolve to a Bilibili video", { key: "rss.material.error.video-redirect" });
     const state = object(materialSourceEmbeddedJSON(html, "__INITIAL_STATE__")); const video = object(state.videoData); const bvid = video.bvid ?? state.bvid; const cid = Number(video.cid ?? state.cid);
     if (typeof bvid !== "string" || !/^BV[A-Za-z\d]+$/u.test(bvid) || !Number.isSafeInteger(cid) || cid <= 0) throw materialSourceErrors.unavailable("Missing or invalid Bilibili video identifiers", { key: "rss.material.error.video-unreadable" });
+    // R8: a Bilibili video URL may specify a BV id. A short link and an av id have no BV id to compare.
+    for (const url of [requested, final]) {
+      const expected = url.hostname === "b23.tv" ? undefined : /^\/video\/(BV[A-Za-z\d]+)(?:\/|$)/u.exec(url.pathname)?.[1];
+      if (expected && expected !== bvid) throw siteErrors.redirect_mismatch("Video ID differs from the page data", { key: "rss.material.error.video-mismatch" });
+    }
     const query = new URLSearchParams({ bvid, cid: String(cid) }); const headers = { ...desktopHeaders, referer: safeReferer(response.final_url) };
-    const player = apiData(await ports.fetch(`https://api.bilibili.com/x/player/v2?${query}`, { headers }));
+    const playerResponse = await ports.fetch(`https://api.bilibili.com/x/player/v2?${query}`, { headers });
+    ports.signal.throwIfAborted();
+    const player = apiData(playerResponse);
     let preferred: Intl.Locale;
     try { preferred = new Intl.Locale(ports.locale || "en"); } catch { preferred = new Intl.Locale("en"); }
     function rank(language: unknown): number {
@@ -110,19 +120,25 @@ const bilibili: SiteReader = {
     for (const subtitle of subtitles) {
       ports.signal.throwIfAborted(); const subtitleURL = publicHttps(subtitle.subtitle_url); if (!subtitleURL) continue;
       try {
-        const value = object(responseJSON(await ports.fetch(subtitleURL, { maxBytes: subtitlesPolicy.responseBytes, headers })));
+        const subtitleResponse = await ports.fetch(subtitleURL, { maxBytes: subtitlesPolicy.responseBytes, headers });
+        ports.signal.throwIfAborted();
+        const value = object(responseJSON(subtitleResponse));
         const body = array(value.body);
+        let shortened = false;
         const segments = body.slice(0, subtitlesPolicy.maxSegments).map(object).flatMap(row => {
-          const text = typeof row.content === "string" ? row.content.trim().slice(0, subtitlesPolicy.maxSegmentChars) : "";
+          const original = typeof row.content === "string" ? row.content.trim() : "";
+          const text = cutHead(original, subtitlesPolicy.maxSegmentChars);
           const start = Number(row.from ?? 0), end = Number(row.to ?? start);
           if (!text || !Number.isFinite(start) || start < 0 || start > subtitlesPolicy.maxSeconds
             || !Number.isFinite(end) || end > subtitlesPolicy.maxSeconds) return [];
+          if (text.length < original.length) shortened = true;
           return [{ start_seconds: start, end_seconds: Math.max(start, end), text }];
         });
         const letters = segments.reduce((count, segment) => count + (segment.text.match(/\p{L}/gu)?.length ?? 0), 0);
         if (segments.length < subtitlesPolicy.minSegments || letters < subtitlesPolicy.minLetters) continue;
         const issues = body.length > subtitlesPolicy.maxSegments
           ? [ports.text("workbench.material.subtitles-truncated", [{ name: "count", kind: "number", number: subtitlesPolicy.maxSegments }])] : [];
+        if (shortened) issues.push(rssMaterialText(ports.locale, "rss.material.subtitle-shortened"));
         return {
           text: segments.map(segment => rssMaterialText(ports.locale, "rss.material.subtitle-line", { start: segment.start_seconds, end: segment.end_seconds, text: segment.text })).join("\n"),
           title: typeof video.title === "string" ? video.title : metadata(html, "og:title"),
@@ -159,7 +175,7 @@ function walkNote(root: unknown, accept: (value: Record<string, unknown>) => unk
   return visit(root, 0);
 }
 
-interface MaterialXiaohongshuPayload { id: string; title?: string; body?: string; tags: string[]; images: string[]; kind: "image" | "video" }
+interface MaterialXiaohongshuPayload { id: string; title?: string; body?: string; tags: string[]; shortened: boolean; images: string[]; kind: "image" | "video" }
 
 function parseNote(html: string, expectedID: string): MaterialXiaohongshuPayload {
   const root = materialSourceEmbeddedJSON(html, "__INITIAL_STATE__");
@@ -175,8 +191,15 @@ function parseNote(html: string, expectedID: string): MaterialXiaohongshuPayload
   chosen ??= walkNote(root, value => firstString(value, ["noteId", "noteID", "note_id"]) === expectedID ? value : undefined) as Record<string, unknown> | undefined;
   if (!chosen) throw siteErrors.note_mismatch("Requested note missing from page data", { key: "rss.material.error.note-mismatch" });
   const title = firstString(chosen, ["title", "displayTitle"])?.trim();
-  const body = firstString(chosen, ["desc", "description"])?.trim().slice(0, notePolicy.bodyChars);
-  const tags = [...new Set(array(chosen.tagList ?? chosen.tags).map(value => typeof value === "string" ? value : firstString(object(value), ["name", "title"])).filter((value): value is string => !!value).map(value => value.trim().slice(0, notePolicy.tagChars)))];
+  let shortened = false;
+  const bounded = (value: string, limit: number) => {
+    const original = value.trim(), kept = cutHead(original, limit);
+    if (kept.length < original.length) shortened = true;
+    return kept;
+  };
+  const body = bounded(firstString(chosen, ["desc", "description"]) ?? "", notePolicy.bodyChars);
+  const tags = [...new Set(array(chosen.tagList ?? chosen.tags).map(value =>
+    bounded(typeof value === "string" ? value : firstString(object(value), ["name", "title"]) ?? "", notePolicy.tagChars)).filter(Boolean))];
   const images = [...new Set(array(chosen.imageList ?? chosen.images).map(value => publicHttps(firstString(object(value), ["urlDefault", "urlPre", "url"]))).filter((value): value is string => !!value))];
   // Videos are not transcribed; all that matters is whether the note carries one: an https address under one of a video's stream keys
   // (a cover image's address elsewhere in the block does not count).
@@ -189,26 +212,24 @@ function parseNote(html: string, expectedID: string): MaterialXiaohongshuPayload
     return Object.entries(object(value)).some(([name, child]) => hasVideoURL(child, name, depth + 1));
   }
   const declared = firstString(chosen, ["type", "noteType"]);
-  return { id: expectedID, title, body, tags, images, kind: declared?.toLowerCase() === "video" || hasVideoURL(chosen.video ?? chosen.videoInfo) ? "video" : "image" };
+  return { id: expectedID, title, body, tags, shortened, images, kind: declared?.toLowerCase() === "video" || hasVideoURL(chosen.video ?? chosen.videoInfo) ? "video" : "image" };
 }
 
 function extensionFor(type: string): string {
   const mime = type.split(";")[0]!.toLowerCase();
   // R8: third-party MIME types and the JPEG fallback for an untyped gallery response.
   const types: Record<string, string> = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "image/heic": "heic", "image/gif": "gif" };
-  if (types[mime]) return types[mime]!;
+  if (Object.hasOwn(types, mime)) return types[mime]!;
   if (mime && mime !== "application/octet-stream" && !mime.startsWith("image/")) throw siteErrors.invalid_media("Gallery response is not an image", { key: "rss.material.extract-failed" });
   return "jpg";
 }
 
 /** A public image the page shows, read for its text. Audio and video are not transcribed on this machine (batch 112). */
-async function remoteImage(url: string, referer: string, ports: SiteReadPorts, maxBytes: number) {
-  const response = await ports.fetch(url, { maxBytes, headers: { ...desktopHeaders, accept: "image/*,application/octet-stream", referer: safeReferer(referer) } });
-  const extraction = await ports.extract({
+async function readImage(response: SiteResponse, ports: SiteReadPorts) {
+  return ports.extract({
     file_name: rssMaterialText(ports.locale, "rss.material.image-file", { ext: extensionFor(response.type) }),
     blob: blobFromBytes(response.data),
   });
-  return { extraction, bytes: response.data.length };
 }
 
 const xiaohongshu: SiteReader = {
@@ -220,6 +241,7 @@ const xiaohongshu: SiteReader = {
     const payload = parseNote(html, expected);
     const parts = [payload.title, payload.body, payload.tags.length ? rssMaterialText(ports.locale, "rss.material.topics", { tags: payload.tags.map(tag => `#${tag}`).join(" ") }) : undefined].filter((text): text is string => !!text);
     const issues: string[] = []; const pages: NonNullable<MaterialSourceContent["pages"]> = []; let acquired = 0; let bytes = 0; let hasMaterial = !!payload.body;
+    if (payload.shortened) issues.push(rssMaterialText(ports.locale, "rss.material.note-shortened"));
     if (payload.kind === "video") issues.push(ports.text("workbench.material.video-note-text"));
     else {
       if (payload.images.length > notePolicy.images) issues.push(ports.text("workbench.material.gallery-truncated", [{ name: "count", kind: "number", number: notePolicy.images }]));
@@ -230,18 +252,23 @@ const xiaohongshu: SiteReader = {
           break;
         }
         try {
-          const result = await remoteImage(url, response.final_url, ports, notePolicy.imageBytes - bytes);
-          bytes += result.bytes;
+          const image = await ports.fetch(url, { maxBytes: notePolicy.imageBytes - bytes,
+            headers: { ...desktopHeaders, accept: "image/*,application/octet-stream", referer: safeReferer(response.final_url) } });
+          // A download counts toward the gallery's limit even when the file cannot be read.
+          bytes += image.data.length;
+          ports.signal.throwIfAborted();
+          const extraction = await readImage(image, ports);
+          ports.signal.throwIfAborted();
           acquired++;
-          if (result.extraction.text.trim()) {
+          if (extraction.text.trim()) {
             hasMaterial = true;
-            parts.push(`${rssMaterialText(ports.locale, "rss.material.image-heading", { index: index + 1 })}\n${result.extraction.text}`);
+            parts.push(`${rssMaterialText(ports.locale, "rss.material.image-heading", { index: index + 1 })}\n${extraction.text}`);
           }
-          pages.push(...result.extraction.pages.map(page => ({ ...page, number: index + 1 })));
-          issues.push(...result.extraction.coverage.issues);
+          pages.push(...extraction.pages.map(page => ({ ...page, number: index + 1 })));
+          issues.push(...extraction.coverage.issues);
         } catch (error) {
           ports.signal.throwIfAborted();
-          if (error instanceof ActionError && !error.code.startsWith("material.")) throw error;
+          if (error instanceof ActionError && (!error.code.startsWith("material.") || error.kind === "cancelled" || error.kind === "forbidden")) throw error;
           // The fetch and extraction ports localize their own failures; never show raw developer error messages.
           const reason = error instanceof ActionError && error.text_key && isPlatformTextKey(error.text_key)
             ? ports.text(error.text_key, error.text_args ? textArgs(error.text_args) : undefined)

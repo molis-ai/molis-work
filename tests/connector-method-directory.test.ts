@@ -9,6 +9,7 @@ import { fixtureIntegrations } from "./fixtures/integration-plugins.js";
 import { homeIntegrationRegistry } from "@molis-ai/molis-work-app-local-host/testing";
 import { connectorDirectory } from "@molis-ai/molis-work-service-connectors";
 import { runWithLocale } from "@molis-ai/molis-work-host-base";
+import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { browserBundle } from "./fixtures/workbench-browser-module.js";
 import { settingsClientAsset, workbenchPlatformText } from "@molis-ai/molis-work-app-workbench";
 import { pluginLocaleReader } from "@molis-ai/molis-work-plugin-runtime";
@@ -29,7 +30,7 @@ const OFFICIAL_CONNECTOR_METHODS = Object.fromEntries(registration.flatMap(({ ma
   }))] as const);
 }));
 const officialMethodsFor = (id: string) => OFFICIAL_CONNECTOR_METHODS[id] ?? [];
-type DirectoryView = Pick<MolisWorkSettingsView, "connectors" | "connector_connections">;
+type DirectoryView = Pick<MolisWorkSettingsView, "connectors" | "connector_connections" | "connector_setup">;
 const renderDirectory = (view: DirectoryView, locale = "zh") => runWithLocale(locale, () => renderMolisWorkSettings({
   section: "connectors", projects: [], runtimes: [],
   web_service: { provider: "macos-launchagent", state: "absent", supported: true, owned: false, running: false,
@@ -120,15 +121,59 @@ test("every displayed official method has an executable host adapter and configu
   }
 });
 
-test("ASC-28: MCP method facts distinguish authentication from OAuth client registration", async () => {
-  const cards = await runWithLocale("zh", () => listConnectorSettingsCards());
-  const mcp = (id: string) => cards.find(row => row.connector_id === id)!.method_options!.find(method => method.kind === "mcp")!;
-  const github = mcp("github");
-  assert.equal(github.mcp?.client_registration, "manual");
-  assert.match(github.mcp?.note ?? "", /认证方式：OAuth 或 Bearer/);
-  assert.match(github.mcp?.note ?? "", /OAuth 客户端注册要求仅供参考/);
-  assert.match(mcp("notion").mcp?.note ?? "", /认证方式：OAuth。/);
-  assert.match(mcp("figma").mcp?.note ?? "", /认证方式：无需鉴权。/);
+test("ASC-28: the directory distinguishes default MCP authentication from client registration and names key links in the active language", async () => {
+  for (const locale of ["zh", "en", "ja"]) await runWithLocale(locale, async () => {
+    const cards = await listConnectorSettingsCards();
+    const mcp = (id: string) => cards.find(row => row.connector_id === id)!.method_options!.find(method => method.kind === "mcp")!;
+    assert.equal(mcp("github").mcp?.client_registration, "manual");
+    assert.equal(mcp("github").mcp?.note, uiText.text("workbench.connector-methods.mcp-either"));
+    assert.equal(mcp("notion").mcp?.note, uiText.text("workbench.connector-methods.mcp-oauth"));
+    assert.equal(mcp("figma").mcp?.note, uiText.text("workbench.connector-methods.mcp-no-auth"));
+    for (const id of ["feishu", "lark"]) {
+      const option = mcp(id);
+      assert.equal(option.login_ready, false);
+      assert.equal(option.mcp?.note, uiText.text("workbench.connector-methods.mcp-stdio"));
+      assert.ok(serviceBody(renderDirectory({ connectors: [cards.find(row => row.connector_id === id)!] }, locale), id).includes(option.mcp!.note!));
+    }
+    const model = cards.find(row => row.connector_id === "model-api")!;
+    assert.deepEqual(model.method_options!.find(option => option.kind === "token")!.links, [
+      { label: uiText.text("workbench.connector-methods.api-keys", { provider: "OpenAI" }), url: "https://platform.openai.com/api-keys" },
+      { label: uiText.text("workbench.connector-methods.api-keys", { provider: "Anthropic" }), url: "https://console.anthropic.com/settings/keys" },
+    ]);
+  });
+});
+
+test("remote MCP offers a localized bearer credential and states when a token is required", async () => {
+  for (const locale of ["zh", "en", "ja"]) await runWithLocale(locale, async () => {
+    const cards = await listConnectorSettingsCards();
+    const remote = cards.find(row => row.connector_id === "mcp-bearer")!;
+    const token = uiText.text("workbench.connection-service.mcp-bearer.token");
+    assert.equal(remote.token_label, token);
+    const page = serviceBody(renderDirectory({ connectors: [remote] }, locale), remote.connector_id);
+    assert.ok(page.includes(`<option value="bearer">${token}</option>`));
+    assert.ok(page.includes(uiText.text("workbench.settings-connector-guide.mcp-bearer-input")));
+    assert.ok(page.includes(uiText.text("workbench.settings-connector-guide.mcp-address")));
+  });
+});
+
+test("a prepared MCP form keeps the requested address and exposes the selected credential even if OAuth is ready", () => {
+  const request = (id: string, authentication: "oauth" | "bearer", address?: string) => {
+    const card = HOST_CONNECTOR_DIRECTORY.find(row => row.connector_id === id)!;
+    const method = card.method_options!.find(option => option.mcp)!;
+    return renderDirectory({ connectors: [card], connector_setup: {
+      id: "setup", connection_id: "", expires_at: Date.now() + 60_000, status: "prepared",
+      setup: { service_id: id, method: "mcp", display_name: "Prepared", authentication, endpoint: address ?? method.mcp!.endpoint },
+    } });
+  };
+  const token = request("linear", "bearer");
+  assert.match(token, /data-protocol-field="token" type="password"/);
+  assert.match(token, /data-protocol-field="authentication" value="bearer"/);
+  assert.doesNotMatch(request("linear", "oauth"), /data-protocol-field="token"/);
+  const remote = request("figma", "oauth", "https://mcp.figma.com/mcp");
+  assert.match(remote, /data-protocol-field="endpoint" type="text"[^>]*value="https:\/\/mcp\.figma\.com\/mcp"/);
+  assert.match(remote, /data-protocol-field="client_id"/);
+  const local = HOST_CONNECTOR_DIRECTORY.find(row => row.connector_id === "figma")!.method_options!.find(option => option.mcp)!.mcp!;
+  assert.ok(local.note && !remote.includes(local.note));
 });
 
 test("onboarding prefers ready account login and keeps developer configuration optional", () => {

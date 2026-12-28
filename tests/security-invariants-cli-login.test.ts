@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import { connectorCliActions, connectorCliActions as m_cli_configuration_connectorCliActions } from "@molis-ai/molis-work-service-connectors/testing";
 import {
   CONNECTOR_RECORDS_READ, CONNECTOR_RECORDS_READ as m_cli_configuration_CONNECTOR_RECORDS_READ, ConnectorCliError, connectorManagementActions,
@@ -40,8 +41,18 @@ test("S-36 ASC-07 ASC-14 ASC-19 ASC-22: the person's own CLI keeps its own login
   await assert.rejects(actions.invoke(caller, connectorCliActions.connect, { authorization_id: request.authorization_id }), { code: "connector.connection.invalid", text_key: "workbench.connectors.error.cli-read" });
   assert.equal((await state()).status, "failed"); assert.deepEqual(withConnectorConnections(home.home, store => store.list()), []);
   // The client is the person's own and stays installed, so a failed check keeps the same request open for sign-in and a retry.
-  const page = await (await fetch(home.origin + request.url)).text();
-  assert.match(page, /客户端还未连接/); assert.match(page, /data-cli-state="ready" aria-live=/); assert.match(page, /<button[^>]*data-cli-login>/);
+  const failedCalls = client.calls();
+  for (const locale of ["zh", "en", "ja"] as const) {
+    const response = await fetch(home.origin + request.url, { headers: { "accept-language": locale } });
+    assert.equal(response.status, 200);
+    const page = await response.text();
+    const message = readWorkbenchText("workbench.settings-connector-request.client-not-connected-check-sign-in-retry", locale);
+    assert.ok(page.includes(`<p data-connector-feedback>${message}</p>`));
+    assert.match(page, /data-cli-state="ready" aria-live=/);
+    assert.match(page, /<button[^>]*data-cli-login>/);
+    assert.match(page, /<button[^>]*data-cli-connect>/);
+    assert.deepEqual(client.calls(), failedCalls, "opening the failed request starts no CLI command");
+  }
   await assert.rejects(home.web.post("/api/settings/connectors/methods/cli/login", { service_id: "github", setup_id: request.authorization_id }), { name: "LocalHostHttpError" });
   const job = await home.web.post<{ job_id: string }>("/api/settings/connectors/methods/cli/login", { service_id: "vercel", setup_id: request.authorization_id });
   await eventually(async () => (await home.web.post<{ output: string }>("/api/settings/connectors/methods/cli/job", { job_id: job.job_id })).output.includes("Enter fixture login:"),

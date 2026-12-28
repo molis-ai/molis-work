@@ -35,6 +35,7 @@ import { ActionError, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, actionRe
 import { capability, type CallPrincipal, type PermissionRevokedEvent, type PermissionScopeKey } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { formatMcpToolError } from "@molis-ai/molis-work-app-mcp";
 import { runWithLocale } from "@molis-ai/molis-work-host-base";
+import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { captureHostLog, type HostLogEntry } from "@molis-ai/molis-work-host-base/testing";
 import { catalogIntegrationManifest } from "@molis-ai/molis-work-integration-catalog";
 import { withHomeDatabase, withHomeTransaction } from "@molis-ai/molis-work-storage";
@@ -712,7 +713,7 @@ test("MCP failure never registers a connection or exposes server error text", as
     const figma = connectorDirectory(await homeIntegrationRegistry(temp)).find(service => service.connector_id === "figma")!.method_options!.find(method => method.kind === "mcp")!;
     assert.equal(figma.mcp?.endpoint, "http://127.0.0.1:3845/mcp");
     assert.equal(figma.login_ready, false);
-    assert.match(figma.mcp?.note ?? "", /认证方式：无需鉴权/);
+    assert.equal(figma.mcp?.note, uiText.text("workbench.connector-methods.mcp-no-auth"));
   } finally { await remote.close(); rmSync(temp, { recursive: true, force: true }); }
 });
 
@@ -2064,6 +2065,49 @@ function controlledConnectorEnvironment(read: (key: string) => string | undefine
   return () => { process.env = original; };
 }
 
+test("preparing MCP rejects unsupported choices and routes local app credentials to the protected form", async t => {
+  const local = await openTestHome(t), client = local.host.homeActionClient();
+  const caller: ActionCallContext = { actor_id: "assistant:request", runtime_session_id: "setup", audience: "agent", principal: { kind: "assistant" }, project_id: null,
+    permissions: [CONNECTOR_MANAGEMENT_WRITE, CONNECTOR_MANAGEMENT_READ] };
+  const service = "token-only-mcp", registry = await homeIntegrationRegistry(local.home);
+  await startFixture(registry, declaredMcpPlugin(service, { kind: "mcp", endpoint: "https://token-mcp.example.test/mcp", auth: "bearer" }));
+  const prepare = (service_id: string, authentication: "none" | "oauth" | "bearer") => client.invoke(caller, connectorSetupAction,
+    { service_id, method: "mcp", display_name: "Service", authentication });
+  for (const [id, mode] of [[service, "none"], [service, "oauth"], ["github", "none"]] as const) {
+    await assert.rejects(prepare(id, mode), { code: "connector.setup.invalid", text_key: "workbench.connectors.error.auth-unsupported" });
+  }
+  for (const [id, mode] of [[service, "bearer"], ["feishu", "none"]] as const) {
+    const { authorization_id } = await prepare(id, mode) as { authorization_id: string };
+    assert.deepEqual(await client.invoke(caller, connectorSetupExecuteAction, { authorization_id }),
+      { status: "needs_person", authorization_id, url: `/settings/connections?setup=${authorization_id}` });
+  }
+  assert.deepEqual(withConnectorConnections(local.home, store => store.list()), []);
+});
+
+test("a Bearer-only MCP service neither offers nor starts OAuth when the token is missing", async t => {
+  const temp = await home(), restore = controlledConnectorEnvironment(), serviceId = "token-mcp";
+  const remote = await fixture({ publicOrigin: "https://token-mcp.example.test", token: "fixture-token" });
+  const destinations = routeDeclaredMcp(t, remote), host = createConnectorMcpHost();
+  try {
+    const registry = await homeIntegrationRegistry(temp);
+    await startFixture(registry, declaredMcpPlugin(serviceId, { kind: "mcp", endpoint: remote.endpoint, auth: "bearer" }));
+    const input = { serviceId, displayName: "Token", origin: callbackOrigin };
+    await assert.rejects(host.startMcpConnection(temp, input),
+      { code: "connector.mcp.configuration", text_key: "workbench.connectors.error.mcp-token-required" });
+    await assert.rejects(host.startMcpConnection(temp, { ...input, authentication: "oauth" }),
+      { code: "connector.mcp.configuration", text_key: "workbench.connectors.error.auth-unsupported" });
+    assert.deepEqual(destinations, []);
+    assert.deepEqual(withConnectorConnections(temp, store => store.list()), []);
+    const option = connectorDirectory(registry).find(card => card.connector_id === serviceId)!.method_options!.find(method => method.kind === "mcp")!;
+    assert.equal(option.login_ready, false);
+    assert.equal(option.mcp?.note, uiText.text("workbench.connector-methods.mcp-token"));
+    const connected = asConnected(await host.startMcpConnection(temp, { ...input, token: "fixture-token" }));
+    assert.equal(connected.tools?.[0]?.name, "echo");
+    assert.equal(remote.stats().tokenRequestCount, 0);
+    assert.ok(destinations.length > 0 && destinations.every(raw => raw === remote.endpoint));
+  } finally { await host.closeMcpConnections(temp); restore(); await remote.close(); rmSync(temp, { recursive: true, force: true }); }
+});
+
 test("RAC2884 RAC2886 Sentry's scheme remains unavailable to Agent direct transport", async t => {
   const restore = controlledConnectorEnvironment(), temp = await home();
   const remote = await fixture({ publicOrigin: "https://mcp.sentry.dev", token: "fixture-sentry-token", tokenScheme: "Sentry-Bearer" });
@@ -2160,12 +2204,17 @@ test("RAC2878 remote configurations and complete MCP method options preserve the
       assert.ok(guide, id);
       const links = guide.links.map(({ label, url }) => ({ label: text(label), url }));
       const connectedNote = guide.connected_note === undefined ? "" : text(guide.connected_note);
-      const authentication = original.auth === "none" ? "无需鉴权" : original.auth === "oauth" ? "OAuth" : original.auth === "bearer" ? "Bearer" : "OAuth 或 Bearer";
+      const authentication = runWithLocale("zh", () => original.stdio ? uiText.text("workbench.connector-methods.mcp-stdio")
+        : original.auth === "none" ? uiText.text("workbench.connector-methods.mcp-no-auth")
+        : original.auth === "oauth" ? uiText.text("workbench.connector-methods.mcp-oauth")
+        : original.auth === "bearer" ? uiText.text("workbench.connector-methods.mcp-token")
+        : uiText.text("workbench.connector-methods.mcp-either"));
       assert.deepEqual(actual, { kind: "mcp", links, support: "in_app",
         login_ready: !original.stdio && original.auth !== "none" && !original.endpoint.includes("{") && original.registration !== "manual",
         mcp: { endpoint: original.endpoint, client_registration: original.registration ?? "dynamic",
-          note: "默认地址的认证方式：" + authentication + "。OAuth 客户端注册要求仅供参考；Bearer 令牌请在受保护表单中填写。" },
-        note: [connectedNote, "在这里授权、发现工具并显式调用；服务商资格和许可仍需满足。"].filter(Boolean).join(" ") }, id);
+          note: authentication },
+        note: runWithLocale("zh", () => connectedNote ? uiText.text("workbench.connector-methods.mcp-connected-with-note", { note: connectedNote })
+          : uiText.text("workbench.connector-methods.mcp-connected")) }, id);
       const method = registry.mcpOwner(id)!.method;
       if (original.stdio) {
         assert.ok("stdio" in method);

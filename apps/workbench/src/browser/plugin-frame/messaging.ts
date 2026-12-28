@@ -23,7 +23,10 @@ export function childPresentation(port: MessagePort, scope: FrameScope, takeCred
   scope.listen(window, "molis:placement-result", send("placement-result"));
   scope.listen(window, "molis:placement-request", send("placement-request"));
   scope.listen(document, "molis:acceptance-review-requested", send("acceptance-review-requested"));
-  for (const name of ["input", "pointerdown"]) scope.listen(document, name, () => port.postMessage({ type: "interaction" }));
+  for (const name of ["input", "pointerdown"]) scope.listen(document, name, event => {
+    // Use the same clock as the parent even when the frame was created later.
+    port.postMessage({ type: "interaction", at: performance.timeOrigin + event.timeStamp } satisfies FrameUp);
+  });
   scope.listen(document, "click", event => {
     const row = event.target instanceof Element ? event.target.closest<HTMLElement>("[data-workbench-item-plugin][data-workbench-item-id]") : null;
     if (!row || event.defaultPrevented) return;

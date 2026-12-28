@@ -45,7 +45,7 @@ import {
 import { preflightMemoryHome } from "./memory/memory-plugin-scene.js";
 import { NATIVE_SESSION_FILE } from "./personal-auth.js";
 import { resolveConfiguredHome } from "./product-home.js";
-import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
+import { readWorkbenchText, runWithLocale } from "@molis-ai/molis-work-host-base";
 import { createMolisWorkLocalHost, type MolisWorkLocalHost } from "./project-host.js";
 import { namedDatabasePath, prepareLocalProjectStorage } from "./catalog-lookup.js";
 import { cliAccountUncertain, connectResidentAccount, type ResidentAccountConnection } from "./management-action-client.js";
@@ -287,7 +287,7 @@ export async function runLocalUninstallCli(args: string[]): Promise<number> {
     ...(purgeUserData ? {
       purge_confirmation: {
         home_directory: cliFlagValue(args, "--confirm-home") ?? "",
-        user_project_count: projectCountFlag == null ? Number.NaN : Number(projectCountFlag),
+        user_project_count: projectCountFlag && /^\d+$/u.test(projectCountFlag) ? Number(projectCountFlag) : Number.NaN,
       },
     } : {}),
   });
@@ -429,7 +429,8 @@ function createLocalCliText(locale: WebLocale): CliTextFn {
 
 function runWithLocalCliLocale<T>(homeDirectory: string | undefined, args: readonly string[], run: (locale: WebLocale) => T): T {
   const locale = resolveLocalCliLocale(homeDirectory, args);
-  return withCliText(createLocalCliText(locale), () => run(locale));
+  // Installer and service receipts use the Host reader, while the CLI labels use cliText.
+  return runWithLocale(locale, () => withCliText(createLocalCliText(locale), () => run(locale)));
 }
 
 /**

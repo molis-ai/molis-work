@@ -1,6 +1,6 @@
 {
-  "revision": "28ddbc66998d83a26e185b22a30d6276907cd0c4",
-  "generatedAt": "2026-12-28T05:20:06Z",
+  "revision": "0f76bfd0054923254314ce1e5d1f39ebc3175e54",
+  "generatedAt": "2026-12-28T05:45:19Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 4,
@@ -8969,7 +8969,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/28ddbc66998d83a26e185b22a30d6276907cd0c4/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/0f76bfd0054923254314ce1e5d1f39ebc3175e54/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10323,10 +10323,6 @@
       "title": "按所见版本和原对象执行操作卡，核对后台任务回执"
     },
     {
-      "number": 4315,
-      "title": "122-3：动作没说清改的是哪样东西时，打包提醒作者"
-    },
-    {
       "number": 4316,
       "title": "补全定时任务撤权检查，按实际到期和暂停区间安排投递"
     },
@@ -10523,10 +10519,6 @@
       "title": "修复插件和助理连接卡保存新密钥时误报服务地址变化"
     },
     {
-      "number": 4373,
-      "title": "修复手机横屏新建话题时正文输入框被底部工具条挡住"
-    },
-    {
       "number": 4374,
       "title": "逐项核对验收决定与证据，保留跨窗口修改"
     },
@@ -10591,10 +10583,6 @@
       "title": "待办 · 目录带入搜索和视图，返回前保存追加输入"
     },
     {
-      "number": 4396,
-      "title": "文档 · 统一目录与正文的标题搜索"
-    },
-    {
       "number": 4397,
       "title": "Cognia · 资料目录与正文共用查询条件"
     },
@@ -10613,10 +10601,6 @@
     {
       "number": 4401,
       "title": "Diff · 从统一目录切换已有的对比来源"
-    },
-    {
-      "number": 4402,
-      "title": "Git · 统一目录查找当前工作区的变更和拉取请求"
     },
     {
       "number": 4403,
@@ -10797,6 +10781,30 @@
     {
       "number": 4449,
       "title": "订阅与计费 · 加固鉴权与参数校验、补齐台账结算公式并修复设置交互"
+    },
+    {
+      "number": 4450,
+      "title": "同步提示按集合声明、只读和容量限制说明原因"
+    },
+    {
+      "number": 4451,
+      "title": "修复粘贴网址时备注可能随请求发出的问题，保留换行并给出三语提示"
+    },
+    {
+      "number": 4452,
+      "title": "搜索开始后切换默认来源不再改发在途请求"
+    },
+    {
+      "number": 4453,
+      "title": "修复 · 补齐跨项目 search.open、sourceStands、会话压缩与固定版本引用的 AI 隔离缺口"
+    },
+    {
+      "number": 4454,
+      "title": "简报首屏区分汇总保存与请助理撰写"
+    },
+    {
+      "number": 4455,
+      "title": "连接卡区分账号保存与绑定结果，检查状态时不再要求重填密钥"
     }
   ]
 }

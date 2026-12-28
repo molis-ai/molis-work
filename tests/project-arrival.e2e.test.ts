@@ -11,6 +11,7 @@ import { PROJECT_ARRIVAL_RELATIVE_PATH } from "../apps/local-host/dist/project-a
 import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
 import { pageText } from "./fixtures/page-text.js";
 import { aimAt } from "./fixtures/assistant-send-journey.js";
+import { selectMatter } from "./fixtures/workbench-bar.js";
 
 const chrome = sharedGoalChrome();
 import { assertLayoutClean } from "./fixtures/layout-audit.js";
@@ -347,6 +348,40 @@ test("moving quickly down the names asks the Host for the project it stops on, n
   const calls = await evaluate<string[]>("window.__briefCalls");
   assert.equal(calls.length, 1, `one read for the project it stopped on: ${JSON.stringify(calls)}`);
   assert.match(calls[0]!, new RegExp(`/api/projects/${others[2]}/brief`));
+});
+
+test("personal results and exact plugin names keep the active keyboard choice in scope", { timeout: 90_000 }, async t => {
+  const browser = await openChooser(t);
+  if (!browser) return;
+  const { web, projectId, open, press, click, waitFor, evaluate, command, sessionId } = browser;
+  const title = "确认东门开放时间";
+  const { item } = await web.post<{ item: { item_id: string } }>(`/projects/${projectId}/api/mainline/items/create`, { name: title });
+  await open(`/projects/${projectId}/?openPlugin=home`);
+  await browser.surfaceReady("home");
+  await selectMatter(browser, item.item_id, title);
+  await waitFor("document.querySelector('.ml-item-page-head')?.checkVisibility()");
+  await press("k", 4);
+  await waitFor("document.activeElement.matches('[data-global-search]')");
+  await command("Input.insertText", { text: "东门" }, sessionId);
+  const found = `document.querySelector('[data-global-search-results]').innerText.includes(${JSON.stringify(title)})`;
+  await click("[data-global-search-scope-option=project]");
+  await waitFor(found);
+  await click("[data-global-search-scope-option=personal]");
+  await waitFor("document.querySelector('[data-global-search-widen]')");
+  assert.equal(await evaluate(found), false);
+  await press("Escape");
+  await click("[data-bar-menu=plugins]");
+  await waitFor("document.activeElement.matches('[data-plugin-find]')");
+  const order = "Array.from(document.querySelectorAll('[data-plugin-tile]'), tile => tile.dataset.pluginTile)";
+  const before = await evaluate<string[]>(order);
+  await command("Input.insertText", { text: "待办" }, sessionId);
+  await press("ArrowDown");
+  const todo = builtinPluginUuid("todo");
+  assert.equal(await evaluate("document.activeElement.closest('[data-plugin-tile]')?.dataset.pluginTile"), todo);
+  await press("ArrowUp");
+  await press("Enter");
+  await browser.surfaceReady(todo);
+  assert.deepEqual(await evaluate(order), before, "the search does not repin plugins");
 });
 
 test("BCS-01 BCS-02 BCS-03: ⌘K and 找 open the one search: projects first, then what is in them; nothing found offers a new project of that name", { timeout: 120_000 }, async t => {

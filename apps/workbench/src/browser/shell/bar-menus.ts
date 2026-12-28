@@ -258,10 +258,27 @@ export const mountPluginPanel = (menus: BarMenus, host: PluginPanelHost) => {
   const tiles = () => [...panel.querySelectorAll<HTMLElement>("[data-plugin-tile]")];
   const entry = (tile: HTMLElement) => tile.querySelector<HTMLElement>(".plugin-rail-item")!;
   const shown = () => tiles().filter((tile) => !tile.hidden);
+  // Keep Tab, arrows and Enter in the same order. The rail may be replaced while the menu is open.
+  let promoted: { tile: HTMLElement; next: Element | null } | undefined;
   const filter = () => {
     const needle = find.value.trim().toLocaleLowerCase();
     panel.toggleAttribute("data-finding", Boolean(needle));
-    for (const tile of tiles()) {
+    if (promoted) {
+      const { tile, next } = promoted;
+      if (panel.contains(tile) && (!next || next.parentElement === tile.parentElement))
+        tile.parentElement!.insertBefore(tile, next);
+      promoted = undefined;
+    }
+    const all = tiles();
+    const named = needle ? all.filter((tile) =>
+      tile.querySelector(".plugin-rail-ops")?.getAttribute("aria-label")?.trim().toLocaleLowerCase() === needle,
+    ) : [];
+    const exact = named.find((tile) => !tile.classList.contains("is-available")) ?? named[0];
+    if (exact && exact !== all[0]) {
+      promoted = { tile: exact, next: exact.nextElementSibling };
+      exact.parentElement!.prepend(exact);
+    }
+    for (const tile of all) {
       tile.hidden = needle
         ? !(entry(tile).textContent || "").toLocaleLowerCase().includes(needle)
         : tile.classList.contains("is-available");
@@ -387,6 +404,7 @@ export const mountPluginPanel = (menus: BarMenus, host: PluginPanelHost) => {
     },
     closed: () => {
       stopAsking();
+      if (find.value) { find.value = ""; filter(); }
       host.startEntries()?.close();
     },
   });

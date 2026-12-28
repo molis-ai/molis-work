@@ -161,7 +161,8 @@ const MEMORIES = 5;
 /** Found where they are kept, and opened beside the page; a page without that place lists none. */
 async function findMemories(s: SearchState, query: string): Promise<SearchResults["memories"]> {
   if (!document.querySelector("[data-side-memory]")) return [];
-  const input = { query, limit: MEMORIES, ...(s.scope === "project" && s.host.projectId ? { spaces: [s.host.projectId] } : {}) };
+  const space = s.scope === "personal" ? PERSONAL_SPACE_PROJECT_ID : s.scope === "project" ? s.host.projectId : undefined;
+  const input = { query, limit: MEMORIES, ...(space ? { spaces: [space] } : {}) };
   try {
     const { items } = await molisWorkRequest<MemoryPageResponse>(
       s.host.route("/api/memory/page?input=" + encodeURIComponent(JSON.stringify(input))),
@@ -268,7 +269,7 @@ function renderPalette(s: SearchState) {
   const previous = s.exact && s.hits[s.sel];
   const query = s.res.query,
     q = query.toLowerCase();
-  const matchedItems = s.home
+  const matchedItems = s.home || (s.scope === "personal" && s.host.projectId !== PERSONAL_SPACE_PROJECT_ID)
     ? []
     : takeSearchHits(
         s.items

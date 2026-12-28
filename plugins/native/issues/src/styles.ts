@@ -42,7 +42,7 @@ export const ISSUES_STYLES = `
 [data-issue-source]{margin-top:20px;padding-top:12px;border-top:1px solid var(--line)}
 .issues-editor{display:grid;gap:12px}.issues-editor .mw-toggle-group{justify-self:start}
 .issues-editor textarea{min-height:120px}
-.issues-editor .issues-bar{position:sticky;bottom:-60px;padding:8px 0 60px;margin-bottom:-60px;background:var(--paper)}
+.issues-editor .issues-bar{flex-wrap:wrap;padding-block:8px}
 .issues-flag{margin:0;padding:8px 10px;border-radius:var(--r-control);background:var(--control-fill);color:var(--ink);font-size:13px;line-height:1.6;white-space:pre-wrap;overflow-wrap:anywhere}
 .issues-flag[data-tone=ask]{background:var(--amber-soft)}
 .issues-reply{display:block;max-height:30vh;overflow:auto;user-select:text}

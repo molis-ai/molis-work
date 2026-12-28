@@ -148,7 +148,7 @@ export function installDetail(page: IssuesPage): void {
     await page.stopReview();
     const data = page.values(), focus = document.activeElement as HTMLElement | null;
     if (!data.title || !data.type) {
-      page.flag(t.text("issues.editor.need-title-type"));
+      page.flag(t.text(data.title ? "issues.editor.need-type" : data.type ? "issues.editor.need-title" : "issues.editor.need-title-type"));
       (data.title ? el.editor.querySelector<HTMLElement>("[data-type]") : el.titleInput)?.focus();
       return;
     }

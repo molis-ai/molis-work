@@ -65,13 +65,13 @@ function mountLingguangWorkbench(root: HTMLElement): void {
         </details>
       </div>
       <form class="lingguang-ask" id="lingguang-ask" data-lingguang-ask hidden>
-        <input class="mw-input" data-lingguang-ask-input autocomplete="off" aria-label="${uiText("lingguang.assistant.ask")}" placeholder="${uiText("lingguang.assistant.ask")}">
+        <textarea class="mw-textarea" data-lingguang-ask-input data-fit rows="1" autocomplete="off" aria-label="${uiText("lingguang.assistant.ask")}" placeholder="${uiText("lingguang.assistant.ask")}"></textarea>
         <button class="mw-btn mw-btn--secondary" type="button" data-lingguang-ask-bring>${uiText("lingguang.assistant.bring")}</button>
         <button class="mw-btn mw-btn--primary" type="submit">${uiText("lingguang.assistant.hand")}</button>
         <p class="lingguang-hint">${uiText("lingguang.assistant.note", { limit: HANDOVER_MESSAGE_LIMIT })}</p>
       </form>
       <div class="lingguang-editor" data-lingguang-pane="editor" data-draft-kept>
-        <input class="mw-input lingguang-title" data-lingguang-title autocomplete="off" aria-label="${uiText("lingguang.editor.title-label")}" placeholder="${uiText("lingguang.editor.title-placeholder")}">
+        <textarea class="mw-textarea lingguang-title" data-lingguang-title data-fit rows="1" autocomplete="off" aria-label="${uiText("lingguang.editor.title-label")}" placeholder="${uiText("lingguang.editor.title-placeholder")}"></textarea>
         <textarea class="mw-textarea lingguang-body" data-lingguang-body data-fit rows="12" aria-label="${uiText("lingguang.editor.body-label")}" placeholder="${uiText("lingguang.editor.body-placeholder")}"></textarea>
       </div>
       <div class="lingguang-chat" data-lingguang-pane="chat" hidden>

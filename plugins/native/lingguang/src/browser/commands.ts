@@ -107,11 +107,15 @@ export function installCommands(page: LingguangPage): void {
     ["[data-lingguang-discard-current]", () => s.selected && discardSparks(page, [s.selected.id])],
     ["[data-lingguang-discard]", () => discardSparks(page, [...s.picks])],
     ["[data-lingguang-ask-toggle]", () => { const open = el.askForm.hidden; page.showAsk(open); if (open) el.askInput.focus(); }],
-    ["[data-lingguang-ask-bring]", async () => { await page.save(); page.handOver("suggest", ""); }],
+    ["[data-lingguang-ask-bring]", () => page.handOver("suggest")],
     ["[data-lingguang-text]", () => page.closeBrainstorm()],
     ["[data-lingguang-brainstorm-current]", () => s.selected && !s.conversation && page.openBrainstorm([s.selected.id])],
     ["[data-lingguang-brainstorm]", () => page.openBrainstorm([...s.picks])],
-    ["[data-lingguang-dispatch-current]", async button => { await page.save(); if (s.selected) await page.copySparks(button, [s.selected.id]); }],
+    ["[data-lingguang-dispatch-current]", async button => {
+      const id = s.selected?.id;
+      await page.save();
+      if (id && page.life.alive && s.selected?.id === id) await page.copySparks(button, [id]);
+    }],
     ["[data-lingguang-dispatch]", button => page.copySparks(button, [...s.picks])],
     ["[data-lingguang-back]", back],
   ];

@@ -41,7 +41,7 @@ export interface Elements {
   readonly empty: HTMLElement;
   readonly workspace: HTMLElement;
   readonly titleEl: HTMLElement;
-  readonly titleInput: HTMLInputElement;
+  readonly titleInput: HTMLTextAreaElement;
   readonly bodyInput: HTMLTextAreaElement;
   readonly editorPane: HTMLElement;
   readonly chatPane: HTMLElement;
@@ -60,7 +60,7 @@ export interface Elements {
   readonly linkDialog: HTMLDialogElement;
   readonly fileInput: HTMLInputElement;
   readonly askForm: HTMLFormElement;
-  readonly askInput: HTMLInputElement;
+  readonly askInput: HTMLTextAreaElement;
 }
 
 /**
@@ -92,7 +92,7 @@ export interface LingguangState {
   fresh: Map<string, string>;
   /** Where each spark went (a document, a Goal, a todo), filled after paint from the placement ledger. */
   fates: Map<string, string>;
-  shownMessages: Message[];
+  shownMessages?: { spark: string; messages: readonly Message[] };
   loadingFor: Promise<void> | null;
   /** A spark asked for by link, a tab or a workflow step, and whether the workbench said so quietly. */
   wantedId: string | null;
@@ -153,7 +153,8 @@ export interface LingguangPage {
   /** Talks about these sparks; about the open one, its text stays one press away. */
   openBrainstorm(ids: readonly string[]): Promise<void>;
   closeBrainstorm(): void;
-  handOver(purpose: string, text: string): void;
+  switchRequest(id?: string): void;
+  handOver(purpose: "suggest" | "delegate"): Promise<void>;
   copySparks(button: Element, ids: readonly string[]): Promise<void>;
 }
 
@@ -206,7 +207,7 @@ function elementsOf(workbench: HTMLElement): Elements {
 
 const freshState = (): LingguangState => ({
   records: [], picks: new Set(), selected: null, editorBase: null, composing: false, conversation: null, saveTimer: undefined, listSeq: 0, nextCursor: null,
-  saveQueue: Promise.resolve(), saveState: "saved", writing: null, autosave: null, sending: false, fresh: new Map(), fates: new Map(), shownMessages: [], loadingFor: null,
+  saveQueue: Promise.resolve(), saveState: "saved", writing: null, autosave: null, sending: false, fresh: new Map(), fates: new Map(), loadingFor: null,
   wantedId: null, wantedByLink: false,
 });
 
@@ -245,6 +246,7 @@ export function createPage(host: LingguangHost, life: Scope, workbench: HTMLElem
     },
     showAsk(open: boolean) {
       el.askForm.hidden = !open;
+      if (open) window.molisFit?.(el.askInput);
       el.workbench.querySelector<HTMLElement>("[data-lingguang-ask-toggle]")?.setAttribute("aria-expanded", String(open));
     },
     ask(message: string, okLabel: string) {

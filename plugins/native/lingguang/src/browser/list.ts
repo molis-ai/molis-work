@@ -12,7 +12,8 @@ const OPTION = '[role="option"][data-lingguang-id]';
 const displayTitle = (title: string) => title || uiText.text("lingguang.untitled");
 const previewOf = (record: SparkSummary) => {
   // A spark named after its own first line has said it already.
-  return record.summary === record.title ? "" : record.summary || uiText.text("lingguang.list.no-body");
+  if (record.summary && record.summary === sparkSummaryText(record.title)) return "";
+  return record.summary || uiText.text("lingguang.list.no-body");
 };
 
 function whenOf(iso: string): string {

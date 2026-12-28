@@ -58,7 +58,7 @@ export async function purgeAssistantWorks({ home, db, relations, live }: {
     db.prepare("DELETE FROM assistant_settings WHERE substr(key,1,length(?))=?").run(prefix, prefix);
     for (const work of works) {
       const id = identity(work);
-      for (const related of relations.forWork(id)) relations.unlink(id, related.relation, related.object, "项目已删除");
+      for (const related of relations.forWork(id)) relations.unlink(id, related.relation, related.object, "assistant.project_deleted");
       db.prepare("DELETE FROM assistant_settings WHERE actor_id=? AND key=?").run(work.actor_id, workConnectionsKey(work.work_id));
       dropUndos(db, work.work_id);
       for (const table of WORK_TABLES) db.prepare(`DELETE FROM ${table} WHERE work_id = ?`).run(work.work_id);

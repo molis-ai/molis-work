@@ -13,7 +13,7 @@ import { bindAgentDisplayWords } from "./display-words.js";
  * remembered declaration standing in while it does not run (PG-051).
  */
 export function builtinAgents(): BuiltinAgent[] {
-  return [{ owner_id: ASSISTANT_PLUGIN_ID, source: { kind: "system", module: "assistant", title: "个人工作助理" }, manifest: ASSISTANT_AGENT, prompts: ASSISTANT_PROMPTS },
+  return [{ owner_id: ASSISTANT_PLUGIN_ID, source: { kind: "system", module: "assistant", title: "Assistant" }, manifest: ASSISTANT_AGENT, prompts: ASSISTANT_PROMPTS },
     // The Studio's team (spec §5.5 pillar one): its prompts are edited in Settings › Prompts like the Assistant's; its standards in the Studio's Advanced Settings.
     { owner_id: PLUGIN_STUDIO_AGENT_OWNER, source: { kind: "system", module: "plugin-studio", title: "插件创作台" }, manifest: PLUGIN_STUDIO_AGENT, prompts: [...PLUGIN_STUDIO_PROMPTS] }];
 }

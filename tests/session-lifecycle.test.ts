@@ -1,3 +1,4 @@
+import { bench, until } from "./fixtures/assistant-bench.js";
 import "./fixtures/own-home.js";
 import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import { declaredPrompts } from "./fixtures/agent-prompts.js";
@@ -66,6 +67,19 @@ test("MEM-V0-A4-L Assistant draft archive and restore never initialize a Runtime
   assert.equal((await service.archive(work.work_id, false)).archived, false);
   assert.equal(store.get(LOCAL_PERSON_ACTOR_ID, work.work_id).session_id, null);
   assert.equal(calls, 0);
+});
+
+test("an Assistant conversation put away is ended the way every conversation is: what stood open on its board is cancelled", { timeout: 60_000 }, async t => {
+  const b = await bench(t, { assistant: [() => ({ name: "board-plan", input: { nodes: ["改字号", "改按钮"].map(title => ({ id: title, title, dependsOn: [] })) } }), ...Array.from({ length: 6 }, () => () => "先记下这两处。")], maker: [] });
+  const id = await b.say("先记下要改的两处");
+  // It stops with both still to do: nothing more comes of it by itself.
+  await until(async () => (await b.read(id)).work.state === "failed", "the round to stop");
+  const session = { runtime_id: "prologue", session_id: b.store.get("web-user", id).session_id! };
+  const states = async () => (await b.adapter.conversationBoard!.read(session)).tasks.map(task => task.state);
+  const open = await states(); assert.ok(open.length === 2 && !open.includes("skipped"), JSON.stringify(open));
+  await b.service.archive(id, true);
+  assert.deepEqual(await states(), ["skipped", "skipped"]);
+  assert.deepEqual(await b.adapter.sessionLifecycle!.end(session), { cancelled: [] }, "`agent.conversation.end` finds nothing left to do");
 });
 
 test("MEM-V0-A4-L public Node lifecycle persists the original Session and fences cancellation at its actual commit", async t => {

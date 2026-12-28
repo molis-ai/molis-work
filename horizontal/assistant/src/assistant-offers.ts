@@ -172,7 +172,7 @@ export class AssistantOffers {
     if (card.source_object) {
       const version = card.source_object.version;
       this.ports.store.relations.link(identity(work), input.work_id ? "material" : "origin", { kind: card.source_object.kind, id: card.source_object.id,
-        revision: version === undefined || version === null ? null : String(version) }, `来自「${source.title ?? source.surface}」页面的操作卡`);
+        revision: version === undefined || version === null ? null : String(version) }, `assistant.page_card:${source.surface}`);
     }
     this.ports.store.setSetting(this.ports.actorId, `page-card:${key}`, JSON.stringify({ work_id: work.work_id, card_id: offer_id }));
     return { work_id: work.work_id, card: cardView(this.ports.store.card(work.work_id, offer_id)) };

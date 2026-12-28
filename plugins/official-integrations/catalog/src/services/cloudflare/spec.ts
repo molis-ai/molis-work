@@ -24,8 +24,7 @@ export default spec("cloudflare", "Cloudflare", "code", { key: "cloudflare.conne
       read: (json, ctx) => {
         const zones = asRecord(json);
         if (zones?.success !== true || !Array.isArray(zones.result)) throw new CatalogLiveError("provider", 200, "Invalid Cloudflare zone list");
-        return mapList(zones.result, "cloudflare", (row) => item({
-          externalId: `cloudflare-${text(row.id)}`,
+        return mapList(zones.result, "cloudflare", (row) => item("cloudflare", text(row.id), {
           title: text(row.name) || catalogFallback("catalog.fallback.cloudflare-zone", undefined, ctx.locale),
           summary: text(row.status),
         }));

@@ -18,9 +18,10 @@ export default spec("teams", "Microsoft Teams", "chat", { key: "teams.connection
     request: (ctx, { page }) => get("https://graph.microsoft.com/v1.0/me/chats?$top=50&$expand=lastMessagePreview&$orderby=lastMessagePreview/createdDateTime%20desc"
       + (page && `&${page}`), bearer(ctx)),
     next: graphPage,
-    read: (json, ctx) => mapList(json, "teams", (row) => item({
-      externalId: `teams-${text(row.id)}`,
-      title: text(row.topic, row.chatType) || catalogFallback("catalog.fallback.teams-chat", undefined, ctx.locale),
+    read: (json, ctx) => mapList(asRecord(json)?.value, "teams", (row) => item("teams", text(row.id), {
+      title: text(row.topic) || catalogFallback(row.chatType === "oneOnOne" ? "catalog.fallback.teams-direct"
+        : row.chatType === "group" ? "catalog.fallback.teams-group"
+        : row.chatType === "meeting" ? "catalog.fallback.teams-meeting" : "catalog.fallback.teams-chat", undefined, ctx.locale),
       url: text(row.webUrl) || undefined,
       occurredAt: text(nestedText(asRecord(row.lastMessagePreview), ["createdDateTime"]), row.lastUpdatedDateTime),
       kind: "message",

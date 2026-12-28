@@ -74,7 +74,7 @@ export function gmailScopeMatchesLabels(scope: GmailScope, labelIds: readonly st
 export function gmailAccountPresentation(cursor: unknown, accountLabel: string | null, scope: unknown) {
   if (!cursor || typeof cursor !== "object" || Array.isArray(cursor)) return null;
   const record = cursor as Record<string, unknown>;
-  if (record.mode !== "live") return null;
+  if (record.mode !== "live" || record.provider !== undefined && record.provider !== "gmail") return null;
   const accountEmail = typeof record.account_email === "string" && record.account_email.trim()
     ? record.account_email.trim().toLowerCase()
     : accountLabel;
@@ -194,8 +194,4 @@ export function providerFailure(
 
 export function invalidCursorFailure(message: string): ConnectorSyncFailure {
   return liveFailure("provider", message, { action: gmailSays("gmail.error.resync") });
-}
-
-export function safeFetchUnavailableFailure(): ConnectorSyncFailure {
-  return liveFailure("provider", "Gmail fetch unavailable", { action: catalogAction("catalog.error.reconnect") });
 }

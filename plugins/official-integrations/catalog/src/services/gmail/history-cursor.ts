@@ -26,7 +26,7 @@ const GMAIL_LIVE_CURSOR_VERSION = 1;
 export const GMAIL_HISTORY_PAGE_LIMIT = 20;
 
 /**
- * Max per-message detail fetches after ids are collected (full or incremental).
+ * Max per-message detail fetches in one incremental batch.
  */
 const GMAIL_DETAIL_FETCH_LIMIT = 25;
 
@@ -213,7 +213,7 @@ function isValidProvenance(value: unknown): value is GmailLiveCursorProvenance {
   return value === "history" || value === "full_sync";
 }
 
-function normalizeAccountEmail(value: unknown): string | undefined | null {
+export function normalizeAccountEmail(value: unknown): string | undefined | null {
   if (value == null || value === "") return undefined;
   if (typeof value !== "string") return null;
   const normalized = value.trim().toLowerCase();
@@ -274,7 +274,7 @@ export function buildGmailLiveCursor(input: {
     };
   }
   const position = historyPosition(input.position, input.historyId);
-  if (position === null) return { ok: false, message: "Gmail history record position is invalid" };
+  if (position === null || position && input.provenance !== "history") return { ok: false, message: "Gmail history record position is invalid" };
   const { listing } = input;
   if (listing !== undefined && (typeof listing !== "string" || !listing || listing.length > MAX_PAGE_TOKEN_CHARS || input.provenance !== "full_sync")) {
     return { ok: false, message: "Gmail live cursor list position is invalid" };
@@ -388,49 +388,26 @@ export function decideGmailScopeChangeRecovery(): GmailSyncEntryDecision {
   return fullSync("scope_changed");
 }
 
-type HistoryChangeMessage = { message?: { id?: unknown } };
+export function isGmailMessageId(id: unknown): id is string {
+  return typeof id === "string" && id.length <= MAX_MESSAGE_ID_CHARS && /^[a-zA-Z0-9_-]+$/u.test(id);
+}
 
 /**
  * Collect unique message ids from named Gmail history change fields only.
  * Ignores the generic `messages` array (it duplicates specific change rows).
  * Does not surface deletions — Feed items are not deleted by this protocol.
  */
-function collectGmailHistoryMessageIds(history: unknown): string[] {
-  if (!Array.isArray(history)) return [];
-
+function collectGmailHistoryMessageIds(record: Record<string, unknown>): string[] | null {
   const seen = new Set<string>();
-  const out: string[] = [];
-
-  const pushId = (id: unknown) => {
-    if (typeof id !== "string") return;
-    const trimmed = id.trim();
-    if (!trimmed || trimmed.length > MAX_MESSAGE_ID_CHARS) return;
-    if (seen.has(trimmed)) return;
-    seen.add(trimmed);
-    out.push(trimmed);
-  };
-
-  const takeFromChanges = (changes: unknown) => {
-    if (!Array.isArray(changes)) return;
+  for (const changes of [record.messagesAdded, record.labelsAdded]) {
+    if (changes === undefined) continue;
+    if (!Array.isArray(changes)) return null;
     for (const row of changes) {
-      if (!isRecord(row)) continue;
-      const msg = (row as HistoryChangeMessage).message;
-      if (!isRecord(msg)) continue;
-      pushId(msg.id);
+      if (!isRecord(row) || !isRecord(row.message) || !isGmailMessageId(row.message.id)) return null;
+      seen.add(row.message.id);
     }
-  };
-
-  for (const record of history) {
-    if (!isRecord(record)) continue;
-    // Named change types only:
-    // - messagesAdded / labelsAdded → candidate ids for Feed ingest
-    // - messages (generic) → ignored (duplicates the specific arrays)
-    // - messagesDeleted → ignored (this milestone never deletes Feed items)
-    takeFromChanges(record.messagesAdded);
-    takeFromChanges(record.labelsAdded);
   }
-
-  return out;
+  return [...seen];
 }
 
 type HistoryMetadata = { at: string; scope?: GmailScope; accountEmail?: string };
@@ -450,7 +427,8 @@ function consumeHistoryRecords(state: GmailHistoryReduceState, history: unknown,
     if (!isRecord(record) || !isValidGmailHistoryId(record.id) || BigInt(record.id) <= BigInt(state.cursor.historyId) || BigInt(record.id) > BigInt(ceiling)) return unsafeHistoryPage();
     const position = state.cursor.position;
     if (position && position.historyId !== record.id) return unsafeHistoryPage();
-    const ids = collectGmailHistoryMessageIds([record]);
+    const ids = collectGmailHistoryMessageIds(record);
+    if (!ids) return unsafeHistoryPage();
     const offset = position?.offset ?? 0;
     if (offset > ids.length) return unsafeHistoryPage();
     for (let index = offset; index < ids.length; index++) {

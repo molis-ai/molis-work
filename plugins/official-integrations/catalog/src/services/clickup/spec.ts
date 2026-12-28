@@ -14,6 +14,9 @@ const mark = ({ from, start, until, length, page }: Stretch): string => [from, s
 function stretch(page: string): Stretch | undefined {
   const parts = page.split(".");
   if (parts.length !== 5) return undefined;
+  if (!parts.every((value, i) => i === 2 && !value || value !== "" && Number.isSafeInteger(Number(value)) && Number(value) >= 0)) {
+    throw new CatalogLiveError("provider", undefined, "Invalid ClickUp time range");
+  }
   const [from, start, until, length, number] = parts.map(part => part === "" ? "" : Number(part));
   return { from: from as number, start: start as number, until: until!, length: length as number, page: number as number };
 }
@@ -55,8 +58,7 @@ export default spec("clickup", "ClickUp", "work", { key: "clickup.connection.sum
       if (length < 1_000) return "";
       return mark(part?.until ? before(part.from, part.until, length) : { from, start: Math.max(from, now.getTime() - length), until: "", length, page: 0 });
     },
-    read: (json, ctx) => mapList(asRecord(json)?.tasks, "clickup", (row) => item({
-      externalId: `clickup-${text(row.id)}`,
+    read: (json, ctx) => mapList(asRecord(json)?.tasks, "clickup", (row) => item("clickup", text(row.id), {
       title: text(row.name) || catalogFallback("catalog.fallback.clickup-task", undefined, ctx.locale),
       url: text(row.url) || undefined,
       occurredAt: unixTime(row.date_updated, 1),

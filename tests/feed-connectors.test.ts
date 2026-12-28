@@ -1,5 +1,8 @@
 import { fromProjectConnection, nextAskedAttachment } from "@molis-ai/molis-work-plugin-feed/store";
 import { connectorControl } from "./fixtures/connector-control.js";
+import { connectorDefinition, connectorText } from "./fixtures/connector-text.js";
+import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { runWithLocale } from "@molis-ai/molis-work-host-base";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -141,16 +144,18 @@ test("GitHub live adapter reads notifications, records provider cursor, and sepa
 
   const health = await connector.health(connectorControl());
   assert.deepEqual({ ok: health.ok, status: health.status }, { ok: true, status: "connected" });
-  const synced = await connector.sync({ cursor: null }, connectorControl());
+  const synced = await runWithLocale("zh", () => connector.sync({ cursor: null }, connectorControl()));
   assert.equal(synced.ok, true);
   if (synced.ok) {
     assert.equal(synced.mode, "live");
     assert.equal(synced.items.length, 2);
+    const words = connectorText(connectorDefinition("github"));
+    const labels = { repository: "adeptify/molis-work", type: words({ key: "github.notice.type-pr" }), reason: words({ key: "github.notice.review" }) };
     assert.deepEqual(synced.items[0], {
       externalId: "github-notification-thread-review-9",
       title: "adeptify/molis-work · Review the notification connector",
-      summary: "PullRequest · review_requested · adeptify/molis-work",
-      body: "Repository: adeptify/molis-work\nReason: review_requested\nSubject type: PullRequest\nUnread: yes",
+      summary: words({ key: "github.notice.overview", args: textArgs(labels) }),
+      body: words({ key: "github.notice.detail", args: textArgs({ ...labels, state: words({ key: "github.notice.unread" }) }) }),
       url: "https://github.com/adeptify/molis-work/pull/99",
       occurredAt: "2026-08-30T09:58:00.000Z",
       kind: "pr",

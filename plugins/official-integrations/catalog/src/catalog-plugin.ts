@@ -27,13 +27,14 @@ async function authExtras(service: PluginConnectionServiceDeclaration, control: 
 function catalogAccounts(service: PluginConnectionServiceDeclaration, spec: CatalogServiceSpec): Record<string, PluginAccountReader> {
   if (!service.account_reader) return {};
   async function identity(control: ConnectorCallControl) {
+    control.signal.throwIfAborted();
     const exchange = service.card?.credential?.exchange;
     if (exchange && !exchange.as_query) {
       const response = await accountFetch(control)(exchange.url);
       if (!response.ok) return { ok: false as const, failure: "provider", http_status: response.status, message: "Account identity request failed" };
       return { ok: true as const, login: (await response.json() as { login: string }).login };
     }
-    return catalogServiceIdentity(spec, await authExtras(service, control), accountFetch(control));
+    return catalogServiceIdentity(spec, await authExtras(service, control), accountFetch(control), control.signal);
   }
   return { [service.service_id]: { identity } };
 }
@@ -91,7 +92,7 @@ export function catalogPlugin(manifest: PluginManifest, spec: CatalogServiceSpec
             resolveAuthExtras: control => authExtras(service, control),
           });
         },
-        presentAccount: (cursor, label) => catalogAccountPresentation(cursor, label),
+        presentAccount: (cursor, label) => catalogAccountPresentation(spec, cursor, label),
       }) } } : {}),
     };
   } });

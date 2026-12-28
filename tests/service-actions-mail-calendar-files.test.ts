@@ -102,6 +102,12 @@ test("Gmail searches by the original query and reads a multipart thread without 
   assert.equal(sent[3]!.url.href, "https://gmail.googleapis.com/upload/gmail/v1/users/me/drafts?uploadType=media");
   assert.equal(sent[3]!.type, "message/rfc822");
   assert.equal(sent[3]!.body, original);
+  const mail = { ...ref, payload: { mimeType: "text/plain", headers: [], body: { attachmentId: "BODY" } } };
+  for (const wrong of [{ id: "other", messages: [mail] }, { id: ref.threadId, messages: [mail, { ...mail, threadId: "other" }] }]) {
+    answer(wrong);
+    await assert.rejects(call("gmail.thread.read", { threadId: ref.threadId }), { code: "service.upstream" });
+  }
+  assert.equal(sent.length, 6, "check the whole thread before fetching any separate body");
 });
 
 test("Gmail thread and onboarding read separate body parts through the chosen account", async t => {

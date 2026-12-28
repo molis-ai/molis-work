@@ -15,8 +15,7 @@ export default spec("airtable", "Airtable", "work", { key: "airtable.connection.
   feed: {
     list: {
       request: (ctx, page) => get(withParam("https://api.airtable.com/v0/meta/bases", "offset", page), bearer(ctx)),
-      read: (json, ctx) => mapList(asRecord(json)?.bases, "airtable", (row) => item({
-        externalId: `airtable-${text(row.id)}`,
+      read: (json, ctx) => mapList(asRecord(json)?.bases, "airtable", (row) => item("airtable", text(row.id), {
         title: text(row.name) || catalogFallback("catalog.fallback.airtable-base", undefined, ctx.locale),
         summary: text(row.permissionLevel),
       })),

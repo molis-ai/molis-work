@@ -27,8 +27,7 @@ export default spec("sentry", "Sentry", "code", { key: "sentry.connection.summar
     // Ordered by when an issue was last seen.
     request: (ctx, { page }) => get(withParam(`https://sentry.io/api/0/organizations/${encodeURIComponent(ctx.extra.org || "")}/issues/?limit=50&sort=date`, "cursor", page), bearer(ctx)),
     next: (_json, headers) => linkedPage(headers, "cursor"),
-    read: (json, ctx) => mapList(json, "sentry", (row) => item({
-      externalId: `sentry-${text(row.id)}`,
+    read: (json, ctx) => mapList(json, "sentry", (row) => item("sentry", text(row.id), {
       title: text(row.title, row.culprit) || catalogFallback("catalog.fallback.sentry-issue", undefined, ctx.locale),
       summary: text(row.shortId, row.status),
       url: text(row.permalink) || undefined,

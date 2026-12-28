@@ -41,9 +41,11 @@ const generate = (store: PagesStore, record: PagesGenerationRecord, completeText
     completeText ? async input => ({ text: await completeText(input), validateResult: () => {} }) : undefined);
 
 const sha = (text: string) => createHash("sha256").update(text).digest("hex");
-function publishedPackage() {
+function publishedPackage(options: { duplicate?: boolean; refs?: unknown; url?: string } = {}) {
   const path = "packages/twitter-ai-observation/daily-v1";
-  const research = JSON.stringify({ source_records: [{ id: "s1", title: "作者自述", url: "https://example.com/source", summary: "待核验", read_scope: "SUMMARY_EXPORT", boundary: "未重读全文" }], findings: [{ id: "f1", claim: "一个有边界的观察", support: "材料支持有限", boundary: "不是效果证明", source_ids: ["s1"] }], unknowns: ["没有独立复现"] });
+  const source = { id: "s1", title: "作者自述", url: options.url ?? "https://example.com/source", summary: "待核验", read_scope: "SUMMARY_EXPORT", boundary: "未重读全文" };
+  const research = JSON.stringify({ source_records: options.duplicate ? [source, { ...source, title: "另一个来源" }] : [source],
+    findings: [{ id: "f1", claim: "一个有边界的观察", support: "材料支持有限", boundary: "不是效果证明", source_ids: options.refs ?? ["s1"] }], unknowns: ["没有独立复现"] });
   const report = "# 真实包格式的测试材料";
   const manifest = JSON.stringify({ id: "daily-v1", source_id: "twitter-ai-observation", usage: "BOUNDED", limitations: ["摘要导出"], files: [{ path: "research.json", sha256: sha(research) }, { path: "report.md", sha256: sha(report) }] });
   return new Map([["sources.json", JSON.stringify({ sources: [{ id: "twitter-ai-observation", publication_state: "ENABLED", name: "研究" }] })], ["catalog.json", JSON.stringify({ packages: [{ id: "daily-v1", source_id: "twitter-ai-observation", path, published_at: "2026-09-22T00:00:00Z", manifest_sha256: sha(manifest), usage: "BOUNDED" }] })], [`${path}/manifest.json`, manifest], [`${path}/research.json`, research], [`${path}/report.md`, report]]);
@@ -57,6 +59,10 @@ test("research adapter verifies publication hashes and retains reading boundarie
   assert.match(entries[0]!.body, /SUMMARY_EXPORT/);
   assert.match(entries[0]!.body, /没有独立复现/);
   assert.match(entries[0]!.url, /\/blob\/a{40}\//);
+  for (const options of [{ duplicate: true }, { refs: ["s1", 3] }, { refs: "s1" }, { url: "https://reader@example.com/private" }]) {
+    const invalid = publishedPackage(options);
+    await assert.rejects(readResearchLibrary({ ...input, readText: async path => invalid.get(path)! }), { code: "research.invalid_package" });
+  }
   files.set("packages/twitter-ai-observation/daily-v1/research.json", "{}");
   await assert.rejects(readResearchLibrary(input), { code: "research.hash_mismatch" });
   files.set("sources.json", JSON.stringify({ sources: "invalid" }));

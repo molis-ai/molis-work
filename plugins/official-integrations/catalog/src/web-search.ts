@@ -20,7 +20,9 @@ function results(json: unknown, pick: (row: Record<string, unknown>) => CatalogW
   const usable = rows.flatMap((entry) => {
     const row = asRecord(entry);
     const result = row ? pick(row) : null;
-    return result?.title && /^https?:\/\//iu.test(result.url) && URL.canParse(result.url) ? [result] : [];
+    if (!result?.title || !/^https?:\/\//iu.test(result.url)) return [];
+    const url = URL.parse(result.url);
+    return url && !url.username && !url.password ? [result] : [];
   });
   if (rows.length && !usable.length) throw new CatalogLiveError("provider", undefined, "No usable web search results in a nonempty list");
   return usable;
@@ -47,7 +49,8 @@ export const braveSearch = {
   token_label: { key: "brave-search.connection.token-label" }, token_placeholder: "BSA…",
   auth_help: { key: "brave-search.connection.auth-help" },
   permission_host: "api.search.brave.com", source_available: false, categories: ["web-search"],
-  identity: { request: (ctx) => ({ url: braveSearchUrl("molis", 1), headers: braveHeaders(ctx.accessToken) }), read: () => "Brave Search API" },
+  identity: { request: (ctx) => ({ url: braveSearchUrl("molis", 1), headers: braveHeaders(ctx.accessToken) }),
+    read: json => { searchResponse(json); return "Brave Search API"; } },
   feed: NO_FEED,
   web_search: {
     // Brave's Web Search API returns at most 20 results per request.
@@ -71,7 +74,8 @@ export const deepseekSearch = {
   token_label: { key: "deepseek-search.connection.token-label" }, token_placeholder: "sk-…",
   auth_help: { key: "deepseek-search.connection.auth-help" },
   permission_host: "api.deepseek.com", source_available: false, categories: ["web-search"],
-  identity: { request: (ctx) => ({ url: "https://api.deepseek.com/user/balance", headers: bearer(ctx) }), read: () => "DeepSeek API" },
+  identity: { request: (ctx) => ({ url: "https://api.deepseek.com/user/balance", headers: bearer(ctx) }),
+    read: json => { searchResponse(json); return "DeepSeek API"; } },
   feed: NO_FEED,
   web_search: {
     max_query_characters: 128,
@@ -90,7 +94,10 @@ export const tavily = {
   auth_help: { key: "tavily.connection.auth-help" },
   permission_host: "api.tavily.com", source_available: false, categories: ["web-search"],
   identity: { request: (ctx) => ({ url: "https://api.tavily.com/usage", headers: bearer(ctx) }),
-    read: (json) => text(nestedText(asRecord(asRecord(json)?.account), ["current_plan"]) ? `Tavily · ${nestedText(asRecord(asRecord(json)?.account), ["current_plan"])}` : "", "Tavily API") },
+    read: json => {
+      const plan = nestedText(searchResponse(json), ["account", "current_plan"]);
+      return plan ? `Tavily · ${plan}` : "Tavily API";
+    } },
   feed: NO_FEED,
   web_search: {
     // Tavily's `max_results` accepts at most 20.

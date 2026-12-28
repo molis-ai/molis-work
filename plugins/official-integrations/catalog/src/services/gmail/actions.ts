@@ -3,6 +3,7 @@ import { ARTIFACT_REFERENCE_SCHEMA } from "@molis-ai/molis-work-contracts/module
 import { arraySchema, objectSchema, serviceAction } from "@molis-ai/molis-work-plugin-sdk";
 import type { ServiceActions } from "../../service-actions.js";
 import { readMessageBody } from "./provider-sync.js";
+import { isGmailMessageId } from "./history-cursor.js";
 import { accessFailures, cursor, definite_failures, idReceiptSchema as receipt, str, stringSchema as text } from "../action-helpers.js";
 
 const account = { service_id: "gmail", methods: ["oauth"] } as const;
@@ -32,8 +33,10 @@ const thread = serviceAction("gmail.thread.read", {
   output: objectSchema({ messages: arraySchema(objectSchema({ id: str, message_id: str, from: text, subject: text, date: text, body: text }, ["id", "from", "subject", "date", "body"])) }),
 }, async ({ threadId }, { request, refuse }) => {
   if (!/^[a-zA-Z0-9_-]+$/u.test(threadId)) return refuse("invalid");
-  const response = objectSchema({ messages: arraySchema(objectSchema({ id: str, payload })) });
+  const response = objectSchema({ id: str, messages: arraySchema(objectSchema({ id: str, threadId: str, payload }, ["id", "payload"])) }, ["messages"]);
   const { data } = await request(`/gmail/v1/users/me/threads/${threadId}?format=full`, { response });
+  if (data.id !== undefined && data.id !== threadId || data.messages.some(message =>
+    !isGmailMessageId(message.id) || message.threadId !== undefined && message.threadId !== threadId)) return refuse("upstream");
   const messages = [];
   const getPart = async (path: string) => (await request(path, { response: objectSchema({ data: text }) })).data;
   for (const { id, payload } of data.messages) {

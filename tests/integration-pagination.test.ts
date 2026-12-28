@@ -1,6 +1,7 @@
 import { connectorControl } from "./fixtures/connector-control.js";
 import assert from "node:assert/strict";
 import test from "node:test";
+import { runWithLocale } from "@molis-ai/molis-work-host-base";
 import { DEMO_PROJECT_ID } from "@molis-ai/molis-work-app-local-host/testing";
 import { createGithubProvider } from "@molis-ai/molis-work-integration-catalog";
 import { createGmailProvider } from "@molis-ai/molis-work-integration-catalog";
@@ -23,7 +24,7 @@ const gmailMessage = (id: string) => ({ id, internalDate: String(Date.parse(AT))
 
 test("W2-18-GMAIL-01 + W2-18-GMAIL-02: one large history record drains within one run; a detail failure keeps the committed batch and its exact offset", async () => {
   await withIntegrationHome(async home => {
-    const ids = Array.from({ length: 52 }, (_, index) => `m-${index + 1}`), reads: string[] = [];
+    const ids = Array.from({ length: 52 }, (_, index) => `m-${index + 1}`), reads: string[] = [], labelChecks: string[] = [];
     let fail = false, bootstrapped = false;
     const provider = () => createGmailProvider({ accessToken: "dummy-fixture-token", getNowMs: () => Date.parse(AT), fetchImpl: async url => {
       if (url.includes("/profile")) return json({ historyId: bootstrapped ? "200" : "100", emailAddress: "owner@example.com" });
@@ -32,7 +33,12 @@ test("W2-18-GMAIL-01 + W2-18-GMAIL-02: one large history record drains within on
         const start = new URL(url).searchParams.get("startHistoryId");
         return json({ historyId: "200", history: start === "200" ? [] : [{ id: "101", messagesAdded: ids.map(id => ({ message: { id } })) }] });
       }
-      const id = decodeURIComponent(new URL(url).pathname.split("/").at(-1)!); reads.push(id);
+      const id = decodeURIComponent(new URL(url).pathname.split("/").at(-1)!);
+      if (new URL(url).searchParams.get("format") === "minimal") {
+        labelChecks.push(id);
+        return json({ id, labelIds: ["INBOX", "UNREAD"] });
+      }
+      reads.push(id);
       return fail && id === "m-26" ? json({ error: "fixture failure" }, { status: 503 }) : json(gmailMessage(id));
     } });
     let chain = home.chain(provider());
@@ -43,11 +49,13 @@ test("W2-18-GMAIL-01 + W2-18-GMAIL-02: one large history record drains within on
     await assert.rejects(chain.sync.sync(source.source_id, { idempotencyKey: "gmail-record-failed" }), error => error instanceof ActionError && error.code === "feed.connector_failed");
     assert.deepEqual(chain.feed.sources.get(DEMO_PROJECT_ID, source.source_id).cursor, { ...gmailCursor, provenance: "history", position: { historyId: "101", offset: 25 } });
     assert.deepEqual(reads, ids.slice(0, 26));
+    assert.deepEqual(labelChecks.splice(0), reads);
     assert.equal(sourceItems(chain.feed, source.source_id).length, 25, "the batch read before the failure stays");
     home.reopen(); chain = home.chain(provider()); fail = false; reads.length = 0;
     const recovered = await chain.sync.sync(source.source_id, { idempotencyKey: "gmail-record-recovery" });
     assert.deepEqual([recovered.run.outcome, recovered.created], ["completed", 27]);
     assert.deepEqual(reads, ids.slice(25));
+    assert.deepEqual(labelChecks, reads);
     assert.equal((chain.feed.sources.get(DEMO_PROJECT_ID, source.source_id).cursor as { historyId: string }).historyId, "200");
     assert.equal("position" in (chain.feed.sources.get(DEMO_PROJECT_ID, source.source_id).cursor as Record<string, unknown>), false);
     assert.deepEqual(sourceItems(chain.feed, source.source_id).map(item => item.external_id).sort(), ids.map(id => `${source.source_id}:gmail-msg-${id}`).sort());
@@ -227,14 +235,85 @@ test("W2-18-GITHUB-PAGES-01: the 20-page batch checkpoints at next_page 21 and k
     const page = Number(new URL(url).searchParams.get("page") ?? 1); pages++;
     return json([], { headers: { "last-modified": batchLastModified, link: `<https://api.github.com/notifications?page=${page + 1}&per_page=50>; rel="next"` } });
   } });
-  const result = await port.sync({ cursor: { v: 1, provider: "github", mode: "live", next_poll_at: AT, last_modified: previousLastModified } }, connectorControl());
+  const result = await port.sync({ cursor: { v: 1, provider: "github", mode: "live", account_login: "fixture", next_poll_at: AT, last_modified: previousLastModified } }, connectorControl());
   assert.equal(pages, 20);
   assert.equal(result.ok, true);
   if (!result.ok) assert.fail("expected checkpointed success");
   const cursor = result.cursor as { next_page?: number; pending_last_modified?: string; last_modified?: string };
   assert.equal(cursor.next_page, 21);
+  assert.equal(result.more, true);
   assert.equal(cursor.pending_last_modified, batchLastModified);
   assert.equal(cursor.last_modified, previousLastModified);
+});
+
+test("GitHub continues a committed batch in the same pull, carrying only the first page’s validator", async () => {
+  await withIntegrationHome(async home => {
+    const pages: number[] = [];
+    const modified = "Sun, 30 Aug 2026 09:45:00 GMT";
+    const port = createGithubProvider({ token: "fixture", now: () => new Date(AT), fetchImpl: async (url, init) => {
+      if (url.endsWith("/user")) return json({ login: "fixture", id: 4 });
+      const page = Number(new URL(url).searchParams.get("page") ?? 1);
+      pages.push(page);
+      assert.ok(page <= 21);
+      assert.equal(new Headers(init?.headers).has("if-modified-since"), false);
+      return json([notifications[page - 1]], { headers: {
+        "last-modified": page === 1 ? modified : AT,
+        ...(page < 21 && { link: `<https://api.github.com/notifications?page=${page + 1}>; rel="next"` }),
+      } });
+    } });
+    const chain = home.chain(port), source = chain.source("github");
+    const pulled = await chain.sync.sync(source.source_id, { idempotencyKey: "github-resume-now" });
+    assert.equal(pulled.created, 21);
+    assert.deepEqual(pages, Array.from({ length: 21 }, (_, i) => i + 1));
+    const cursor = chain.feed.sources.get(DEMO_PROJECT_ID, source.source_id).cursor as Record<string, unknown>;
+    assert.deepEqual([cursor.last_modified, cursor.pending_last_modified, cursor.next_page], [modified, undefined, undefined]);
+  });
+});
+
+test("GitHub starts a preview without advancing the cursor and only reuses a validator for the same account", async () => {
+  const calls: (string | null)[] = [];
+  const old = "Sun, 30 Aug 2026 09:45:00 GMT";
+  let identity: { login: string; id?: number } = { login: "renamed", id: 1 };
+  const port = createGithubProvider({ token: "fixture", now: () => new Date(AT), fetchImpl: async (url, init) => {
+    if (url.endsWith("/user")) return json(identity);
+    calls.push(new Headers(init?.headers).get("if-modified-since"));
+    return json([notifications[0]]);
+  } });
+  const cursor = { v: 1, provider: "github", mode: "live", account_id: "1", account_login: "original", next_poll_at: AT, last_modified: old };
+  const preview = await port.sync({ cursor: { ...cursor, next_poll_at: "2026-08-31T00:00:00Z" }, mode: "preview" }, connectorControl());
+  assert.ok(preview.ok);
+  assert.deepEqual([preview.items.length, preview.cursor, preview.more], [1, {}, undefined]);
+  const renamed = await port.sync({ cursor }, connectorControl());
+  assert.ok(renamed.ok);
+  assert.equal("last_modified" in (renamed.cursor as object), false, "a fresh 200 did not include a validator");
+  identity = { login: "original" };
+  const missing = await port.sync({ cursor }, connectorControl());
+  assert.ok(!missing.ok);
+  assert.equal(missing.failure, "provider");
+  identity = { login: "original", id: 2 };
+  const changed = await port.sync({ cursor }, connectorControl());
+  assert.ok(changed.ok);
+  assert.equal((changed.cursor as { account_id: string }).account_id, "2");
+  assert.deepEqual(calls, [null, old, null]);
+});
+
+test("GitHub Feed localizes the notification without rewriting its title, reason tag or attention signal", async () => {
+  const original = "Fix   colors 🖌";
+  const port = createGithubProvider({ token: "fixture", fetchImpl: async url => url.endsWith("/user")
+    ? json({ login: "reader" }) : json([{ ...notifications[0], subject: { ...notifications[0]!.subject, title: original } }]) });
+  const languages = new Set<string>();
+  for (const language of ["zh", "en", "ja"] as const) {
+    const pulled = await runWithLocale(language, () => port.sync({ cursor: null }, connectorControl()));
+    assert.ok(pulled.ok);
+    const item = pulled.items[0]!;
+    assert.ok(item.title.endsWith(original));
+    assert.ok(item.tags?.includes("reason:mention"));
+    assert.ok(item.attention && item.attention.detail?.provider_reason === "mention");
+    assert.ok(item.summary && item.body && item.body.includes("fixture/repo"));
+    assert.ok(!item.body.includes("github.notice.") && !item.body.includes("Reason: mention"));
+    languages.add(item.summary + item.body);
+  }
+  assert.equal(languages.size, 3);
 });
 
 test("W2-18-GITHUB-PAGES-01: all pages reach Signals and Feed; a later page failure leaves the old cursor and recovers once", async () => {

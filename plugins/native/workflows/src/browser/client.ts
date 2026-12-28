@@ -380,8 +380,23 @@ function closeMenu(page: WorkflowsPage): void {
 }
 
 /** The rows of whichever picker is showing: in the menu, or laid out on an empty workflow. */
-function refreshPicker(page: WorkflowsPage): void {
-  for (const rows of page.root.querySelectorAll("[data-wf-rows]")) rows.innerHTML = pickerRows(page.ui);
+function refreshPicker(page: WorkflowsPage, focusSearch = false): void {
+  const { ui } = page, picker = ui.menu ? page.pop : page.view;
+  const rows = picker.querySelector("[data-wf-rows]");
+  if (!rows) return;
+  const search = picker.querySelector<HTMLInputElement>("[data-wf-query]")!;
+  const leavingRow = rows.contains(document.activeElement);
+  if (search.value !== ui.query) search.value = ui.query;
+  rows.innerHTML = pickerRows(ui);
+  if (focusSearch || leavingRow) search.focus();
+}
+
+/** Returning from a group restores the search that found it, including one inside More. */
+function enterGroup(page: WorkflowsPage, group: WorkflowsPage["ui"]["within"]): void {
+  const { ui } = page, { within, query } = ui;
+  ui.within = group ? { ...group, back: { within, query } } : within?.back?.within ?? null;
+  ui.query = group ? "" : within?.back?.query ?? "";
+  refreshPicker(page, true);
 }
 
 // ── Running ──
@@ -580,14 +595,14 @@ function pressed(page: WorkflowsPage, button: HTMLElement): unknown {
       return land(page, `[data-wf="add"][data-inside="${first}"]`);
     }
     case "path-add": return changeJudge(page, step, judge => ({ ...judge, paths: [...judge.paths ?? [], { path_id: newId(), when: free(page, judge), steps: [] }] }));
-    case "within": ui.within = { owner: button.dataset.owner!, group: button.dataset.group! }; ui.query = ""; return refreshPicker(page);
-    case "within-more": ui.within = { owner: "", group: "", more: true }; ui.query = ""; return refreshPicker(page);
+    case "within": return enterGroup(page, { owner: button.dataset.owner!, group: button.dataset.group! });
+    case "within-more": return enterGroup(page, { owner: "", group: "", more: true });
     case "within-object": {
       const object = ui.objects?.find(one => one.owner === button.dataset.owner && one.kind === button.dataset.kind && one.id === button.dataset.object);
-      if (object) { ui.within = { owner: object.owner, group: object.group, object }; ui.query = ""; refreshPicker(page); }
+      if (object) enterGroup(page, { owner: object.owner, group: object.group, object });
       return;
     }
-    case "within-none": ui.within = null; return refreshPicker(page);
+    case "within-none": return enterGroup(page, null);
     case "choose-ability": return chooseAbility(page, button.dataset.capability!, button.dataset.provider!);
     case "choose-own": return chooseOwn(page, button.dataset.own!);
     // On a time, or not: choosing one opens the editor for it in place.
@@ -753,13 +768,9 @@ function wire(page: WorkflowsPage): void {
     const target = event.target as HTMLElement;
     if (event.key === "Escape" && !event.defaultPrevented && !ui.menu && !ui.flow && page.view.contains(target)) {
       event.preventDefault();
-      if (ui.query || ui.within) {
-        const search = page.view.querySelector<HTMLInputElement>("[data-wf-query]")!;
-        if (ui.query) search.value = ui.query = "";
-        else ui.within = null;
-        refreshPicker(page);
-        search.focus();
-      } else page.view.querySelector<HTMLButtonElement>('[data-wf="list"]')?.click();
+      if (ui.query) { ui.query = ""; refreshPicker(page, true); }
+      else if (ui.within) enterGroup(page, null);
+      else page.view.querySelector<HTMLButtonElement>('[data-wf="list"]')?.click();
       return;
     }
     if (event.key === "Enter" && target.matches("[data-wf-title]")) { event.preventDefault(); target.blur(); return; }

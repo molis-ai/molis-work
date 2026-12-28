@@ -60,8 +60,11 @@ export interface Ui {
   roles: StepRoles | null;
   menu: Menu | null;
   query: string;
-  /** In the picker: the plugin or the object whose abilities are listed, or the page of what is not a plugin of this project. */
-  within: { readonly owner: string; readonly group: string; readonly object?: PickedObject; readonly more?: true } | null;
+  /** A plugin, an object or the list of other providers, and the search that led here. */
+  within: {
+    readonly owner: string; readonly group: string; readonly object?: PickedObject; readonly more?: true;
+    readonly back?: Pick<Ui, "within" | "query">;
+  } | null;
   /** The steps before the last change, for one press back. */
   undo: readonly WorkflowStep[] | null;
   /** Start was pressed on something unfinished: every step now says what it lacks. */

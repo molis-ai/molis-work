@@ -10,7 +10,7 @@ import test from "node:test";
 import ts from "typescript";
 import { createOAuthBroker, type BrokerEnv } from "../apps/local-host/cloudflare/worker.ts";
 import { completeApiOAuth, connectorMethodsOf, startApiOAuth } from "@molis-ai/molis-work-service-connectors";
-import { connectorProtocolSecrets, resolveApiOAuthToken } from "@molis-ai/molis-work-service-connectors/testing";
+import { connectorProtocolSecrets, OAUTH_CALLBACK, resolveApiOAuthToken } from "@molis-ai/molis-work-service-connectors/testing";
 import { builtinIntegrationDeclarations } from "../apps/local-host/src/integration-registry.ts";
 import { installHostUiText } from "../apps/local-host/src/ui-text-provider.ts";
 
@@ -24,7 +24,8 @@ function methodsOf(serviceId: string) {
 
 const base = "https://auth.molis.ai";
 const local = "http://127.0.0.1:4257";
-const returnUri = `${local}/api/settings/connectors/methods/oauth/callback`;
+// The Host's own path: the broker keeps a copy of it, and refuses to send anyone back to another.
+const returnUri = local + OAUTH_CALLBACK;
 const verifier = randomBytes(32).toString("base64url");
 const challenge = createHash("sha256").update(verifier).digest("base64url");
 const localState = randomBytes(32).toString("base64url");

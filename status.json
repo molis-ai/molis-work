@@ -1,6 +1,6 @@
 {
-  "revision": "0e7794f05d932f1d6510f6d150cd677f293a5b4f",
-  "generatedAt": "2026-12-28T20:59:46Z",
+  "revision": "41168fa05e941b7781f88b457a827b65175fb736",
+  "generatedAt": "2026-12-28T21:25:20Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 5,
@@ -8981,7 +8981,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/0e7794f05d932f1d6510f6d150cd677f293a5b4f/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/41168fa05e941b7781f88b457a827b65175fb736/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10201,10 +10201,6 @@
       "title": "设置按用途直达，技能与工具分列，助理支持 @ 多个技能"
     },
     {
-      "number": 4542,
-      "title": "停用插件结束它接的部分时，不再留下「等你处理」"
-    },
-    {
       "number": 4546,
       "title": "contracts 精简，五个插件的列表写法合到 SDK，审查 Skill 增加逐层对照"
     },
@@ -10214,7 +10210,7 @@
     },
     {
       "number": 4548,
-      "title": "逐项复验 57 项，修复项目首次加载、设置恢复和插件安装，移除 12 项待办"
+      "title": "逐项复验 57 项，修复项目首次加载、设置恢复和插件安装，移除 13 项待办"
     },
     {
       "number": 4549,

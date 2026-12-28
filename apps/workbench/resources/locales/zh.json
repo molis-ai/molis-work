@@ -3312,6 +3312,7 @@
     "common.plugin-manifest.unknown-top-level-field": "插件清单中有无法识别的顶层字段「{field}」。",
     "common.plugin-manifest.unknown-field": "平台不识别这个字段，执行时会忽略它。如果希望它生效，可以核对字段名。",
     "common.plugin-manifest.unknown-sync-field": "同步会忽略这个字段。如果希望它生效，可以核对字段名。",
+    "common.plugin-manifest.unnamed-action-object": "平台看不出这条命令改的是哪样东西。可以在 subject_kinds 里只写一类，再用 result_subject 或 input_subject 指出它的 id；如果改的不是这个插件的东西，或者一次改好几样，就写 result_subject: false；一次改好几样时，再在写入处用 services.ui.invalidate 的 subjects 逐个报出。",
     "common.plugin-refresh.query-invalidates": "查询成功后不会自动刷新。可以把 invalidates 移到更新数据的命令上。",
     "common.plugin-refresh.unsubscribed-trigger": "这个事件不会触发刷新。可以在 events.subscribes 里订阅它，或选用 HOST_EVENT_TYPES 里的平台事件。",
     "common.plugin-refresh.undeclared-refresh-action": "在 actions 里找不到这个刷新动作。可以填写本插件动作的 capability_id，或省略 refresh.action，让界面直接重读。",

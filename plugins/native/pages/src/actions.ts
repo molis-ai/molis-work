@@ -76,7 +76,8 @@ const define = <O>() => <const S extends ActionSchema>(name: string, title: stri
   createActionDefinition<InferActionInput<S>, O>(`pages.${name}`, operation, { title, description, ...(execution ? { execution } : {}),
     audiences: ["user", "workflow", "agent", "mcp"],
     ...(operation === "query" ? {} : afterCommit), permissions, subject_kinds: [PAGES_SUBJECT_KIND], input_schema: input, output_schema: output,
-    ...(operation !== "query" && output.properties?.document ? { result_subject: { id: "document.id", revision: "document.version" } } : {}),
+    // An import makes several documents at once.
+    ...(operation === "query" ? {} : output.properties?.document ? { result_subject: { id: "document.id", revision: "document.version" } } : output.properties?.documents ? { result_subject: false as const } : {}),
     ...(scheduling ? { scheduling } : {}) });
 const withAction = <I, O>(definition: ActionDefinition<I, O>, extra: Partial<ActionDefinition["action"]>): ActionDefinition<I, O> => ({ ...definition, action: { ...definition.action, ...extra } });
 /** The search source's refresh policy sits on the source action itself: re-list when the person comes back to the page. */

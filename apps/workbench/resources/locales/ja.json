@@ -3317,6 +3317,7 @@
     "common.plugin-manifest.unknown-top-level-field": "プラグインのマニフェストの最上位に未定義のフィールド「{field}」があります。",
     "common.plugin-manifest.unknown-field": "このフィールドは認識されないため無視されます。使う予定の項目なら、フィールド名を確認してください。",
     "common.plugin-manifest.unknown-sync-field": "このフィールドは同期の設定に反映されません。使う予定の項目なら、フィールド名を確認してください。",
+    "common.plugin-manifest.unnamed-action-object": "このコマンドが何を変更するのか、プラットフォームには分かりません。subject_kinds に種類を一つだけ書き、result_subject または input_subject でその id を指定できます。このプラグインのものを変更しない場合や、一度に複数を変更する場合は、result_subject: false と書きます。複数の場合は、書き込む箇所で services.ui.invalidate の subjects に一つずつ挙げてください。",
     "common.plugin-refresh.query-invalidates": "クエリが成功しても自動更新は行われません。データを変更するコマンドに invalidates を指定できます。",
     "common.plugin-refresh.unsubscribed-trigger": "このイベントでは更新されません。events.subscribes で購読するか、HOST_EVENT_TYPES のホストイベントを選べます。",
     "common.plugin-refresh.undeclared-refresh-action": "この更新アクションは actions に見つかりません。このプラグインの capability_id を指定できます。refresh.action を省略すると、画面が直接データを読み直します。",

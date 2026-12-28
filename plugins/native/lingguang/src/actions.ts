@@ -67,8 +67,8 @@ const define = <O>() => <const S extends ActionSchema>(name: string, title: stri
   return createActionDefinition<InferActionInput<S>, O>(`lingguang.${name}`, operation, { title, description, ...(execution ? { execution } : {}),
     ...(operation === "query" ? {} : { invalidates: name.startsWith("conversation.") ? ["self"] : name === "material.read" || name === "source.read" ? [] : sparkTopics,
       ...(name === "create" || name === "update" ? { result_subject: { id: "spark.id", revision: "spark.updated_at" } }
-        // It answers with a conversation about sparks, or with text read from elsewhere: neither is a spark.
-        : name.startsWith("conversation.") || name === "material.read" || name === "source.read" ? { result_subject: false as const } : {}) }),
+        // It answers with a conversation about sparks, or with text read from elsewhere: neither is a spark. Discarding takes several at once.
+        : name.startsWith("conversation.") || name === "material.read" || name === "source.read" || name === "discard" ? { result_subject: false as const } : {}) }),
     audiences: ["user", "workflow", "agent", "mcp"],
     permissions, subject_kinds: ["lingguang_spark"], input_schema: input, output_schema: output,
     // A reply waits on a model, and reading a file or page on its source: neither holds the project's queue.

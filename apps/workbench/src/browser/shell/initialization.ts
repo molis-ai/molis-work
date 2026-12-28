@@ -382,7 +382,7 @@ function mountMainlineWidgets(
               return plugin ? { surface: plugin, id: item } : null;
             },
             ask: async (words, itemId) => refs.assistantIsland?.matter(words, itemId) ?? false,
-            putIn: (itemId) => workItemContentsHandle?.openPickObject?.(itemId),
+            putIn: (itemId, entries) => workItemContentsHandle?.openPickObject?.(itemId, entries),
             column: {
               list: document.querySelector<HTMLElement>("[data-directory-list]"),
               isOpen: () => page.workspace.dataset.directory === "open" && page.treePane.dataset.desktopDirectory === "root",

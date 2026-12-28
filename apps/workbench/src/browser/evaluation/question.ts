@@ -53,6 +53,7 @@ export const SET_NAMES: Readonly<Record<EvaluationSetId, { readonly name: string
   time: { name: "workbench.settings-evaluation.set-time", about: "workbench.settings-evaluation.set-time-about" },
   sources: { name: "workbench.settings-evaluation.set-sources", about: "workbench.settings-evaluation.set-sources-about" },
   surfaces: { name: "workbench.settings-evaluation.set-surfaces", about: "workbench.settings-evaluation.set-surfaces-about" },
+  memory: { name: "workbench.settings-evaluation.set-memory", about: "workbench.settings-evaluation.set-memory-about" },
 };
 
 /** A question's title: a shipped one's in the reader's language, the person's own as they wrote it. */

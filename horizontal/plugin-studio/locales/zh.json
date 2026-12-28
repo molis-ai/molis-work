@@ -61,6 +61,7 @@
     "plugin-builder.studio.preview-failed": "沙箱预览未能启动：{reason}",
     "plugin-builder.studio.sandbox-reset-done": "沙箱数据已清空，下次预览将从空白状态启动。",
     "plugin-builder.studio.load-failed": "无法读取插件草稿，请重试。",
-    "plugin-builder.studio.action-failed": "操作未能完成，请重试。"
+    "plugin-builder.studio.action-failed": "操作未能完成，请重试。",
+    "plugin-builder.studio.options": "详情与管理"
   }
 }

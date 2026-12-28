@@ -12,7 +12,7 @@ The public entry is [src/index.ts](src/index.ts).
 | --- | --- |
 | [src/service.ts](src/service.ts) | `EvaluationService`: all `evaluation.*@1` public actions, lazy open, and the project-deletion cleanup entry |
 | [src/run-executor.ts](src/run-executor.ts) | Orchestrates one evaluation run: reading or isolated replay (`externalEffectOf`, `replay` source scope blocking outbound sends and connector side effects), live bench execution (`EvaluationBench`, `EvaluationBenchFailure`), rule verdicts, gathering unknown reasons, and handing over to retention |
-| [src/observation-bridge.ts](src/observation-bridge.ts) | Calls `system.observation` through `ActionClient` (`use: "evaluation"`) to read records, evidence and coverage, manage holds, and draft samples from finished rounds (`draftSample`) |
+| [src/observation-bridge.ts](src/observation-bridge.ts) | Calls `system.observation` through `ActionClient` (`use: "evaluation"`) to read records, evidence and coverage, manage holds, draft samples from finished rounds (`draftSample`), and name the memories a round was handed (`memoriesGiven`) or say that looking for them failed (`recallFailed`) |
 | [src/store.ts](src/store.ts) | Reads and writes the evaluation tables in the Home block `observation` (`<Home>/observation/observation.db`), borrowed once per call: sample-version freeze check, shared cursor pagination, storing runs, appended human review, and `forgetPluginQuestions` |
 | [src/rounds.ts](src/rounds.ts) | `EvaluationRounds`: background question rounds and their SQLite persistence helpers (`evaluation_rounds`) |
 | [src/rules.ts](src/rules.ts) | The rule engine for three kinds of verdict (deterministic checks, evaluators with an id and version, human reference standards), model judge trial execution, and evidence trace pointers |
@@ -23,6 +23,7 @@ The public entry is [src/index.ts](src/index.ts).
 | [src/bank/define.ts](src/bank/define.ts) | Shared question format, recorded actions and scoring checks |
 | [src/words.ts](src/words.ts) | The one shape a stored reason has: a dictionary key and its arguments |
 | [src/bank/documents.ts](src/bank/documents.ts) | Documents and data (123-6). Seven questions cover counting, adding missing entries, checking versions, distinguishing an empty list from a failed lookup, and saying what a refused read leaves unknown. |
+| [src/bank/memory.ts](src/bank/memory.ts) | Using memory (116-4). Twenty-one questions in rooms seeded with the person's memories, and the memories each cannot do without (`EVALUATION_BANK_NEEDS`). |
 | [src/bank/sources.ts](src/bank/sources.ts) | Sources and connections (124-7). Recorded lookups, attachments, changes to cited material, conversion, denied access and uncertain delivery. |
 | [src/bank/surfaces.ts](src/bank/surfaces.ts) | Arranging the home from a conversation (121-3). Three questions cover picking what matters from what is offered, saying that something is not offered, and changing only what was asked. |
 | [src/bank/time.ts](src/bank/time.ts) | Calendar, to-dos and reminders (125-5). Six questions cover telling a calendar entry, a timer and a to-do apart, repeats on month ends and quarters, waits on two people of one name, and a missed time that was not made up. |

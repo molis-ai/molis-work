@@ -46,7 +46,7 @@ export type {
   AgentActionReviewAuthority,
   AgentWorkingDirectory,
   AgentWorkspace,
-  AgentTextMaterial,
+  AgentListedText, AgentTextMaterial,
   AgentOnDemandTextMaterial,
   AgentMaterialDeliveryMode, AgentMaterialUse,
   AgentMaterialChecklistItem,

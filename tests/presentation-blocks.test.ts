@@ -38,6 +38,9 @@ test("a block is refused at install unless it names a free read of its own that 
   for (const change of [{ execution: { cost: "metered" } }, { external: true }, { permissions: ["model:invoke"] }, { effect: "local_write" }]) {
     assert.match(problems([block], [{ ...days, action: { ...days.action, ...change } }]), /not call a model, send anything out or charge/);
   }
+  assert.deepEqual([now.action.input_schema.required, days.action.input_schema.required], [["subject"], undefined]);
+  assert.match(problems([blocks[1]], [{ ...now, action: { ...now.action, input_schema: days.action.input_schema } }, city]), /about city: take a required subject/, "a read about an object that does not ask for one");
+  assert.match(problems([block], [{ ...days, action: { ...days.action, input_schema: now.action.input_schema } }]), /take nothing it requires/);
   // A block cannot bring an object kind of its own: `city` is known by the plugin's reader, not by the block's action.
   assert.match(problems([blocks[1]], [now]), /of must be an object kind/);
 });

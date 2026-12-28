@@ -191,9 +191,12 @@ export function isPresentationOverviewReader(action: unknown): boolean {
 export function isPresentationBlockReader(action: unknown, gives: PresentationBlockGives, of?: string): boolean {
   if (!isRecord(action)) return false;
   const metadata = metadataOf(action), kinds = Array.isArray(metadata.subject_kinds) ? metadata.subject_kinds : [];
+  const given = of === undefined ? [] : ["subject"], input = metadata.input_schema;
   return isAutomaticPresentationRead(action, metadata) && metadata.output_type === PRESENTATION_BLOCK_OUTPUT_TYPES[gives]
     && (of === undefined ? kinds.length === 0 : kinds.length === 1 && kinds[0] === of)
-    && readerSchemaFits(metadata.input_schema, { ...PRESENTATION_BLOCK_INPUT_SCHEMA, required: [] }, "input")
+    // A block about an object says so in its schema: whoever calls it without one is told what is missing, not that something was not found.
+    && isRecord(input) && given.every(key => Array.isArray(input.required) && input.required.includes(key))
+    && readerSchemaFits(input, { ...PRESENTATION_BLOCK_INPUT_SCHEMA, required: given }, "input")
     && readerSchemaFits(metadata.output_schema, PRESENTATION_BLOCK_OUTPUT_SCHEMAS[gives], "output");
 }
 
@@ -441,7 +444,7 @@ function blocksProblems(value: unknown, actions: readonly Record<string, unknown
     const action = ownAction(actions, block.capability_id);
     if (!action) problems.push(`${at} must point to one of this Manifest's own actions (capability_id must match)`);
     else if (!isPresentationBlockReader(action, block.gives, typeof of === "string" ? of : undefined)) {
-      problems.push(`Action ${String(block.capability_id)} that ${at} points to must follow the read contract of definePresentationBlockAction for ${block.gives}${of === undefined ? "" : ` about ${String(of)}`}: take an optional subject and choice, and not call a model, send anything out or charge`);
+      problems.push(`Action ${String(block.capability_id)} that ${at} points to must follow the read contract of definePresentationBlockAction for ${block.gives}${of === undefined ? "" : ` about ${String(of)}`}: take ${of === undefined ? "nothing it requires" : "a required subject"} and an optional choice, and not call a model, send anything out or charge`);
     }
     return problems;
   });

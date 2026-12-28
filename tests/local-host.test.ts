@@ -285,7 +285,7 @@ test("a missing standalone database names the file to check in the language of t
   t.after(async () => { await new Promise<void>(resolve => server.close(() => resolve())); rmSync(directory, { recursive: true, force: true }); });
   const replies = new Set<string>();
   for (const lang of ["zh", "en", "ja"] as const) {
-    const response = await fetch(`http://127.0.0.1:${address.port}/goals`, { headers: { "accept-language": lang } });
+    const response: Response = await fetch(`http://127.0.0.1:${address.port}/goals`, { headers: { "accept-language": lang } });
     assert.equal(response.status, 404);
     const text = await response.text();
     assert.ok(text.includes(databasePath), text);
@@ -306,7 +306,7 @@ test("a missing catalogued database gives the viewer a localized next step witho
     const server = await serveTestHost(null, { home });
     try {
       for (const lang of ["zh", "en", "ja"] as const) {
-        const response = await fetch(`${server.origin}/projects/${project.project_id}/`, {
+        const response: Response = await fetch(`${server.origin}/projects/${project.project_id}/`, {
           headers: { accept: "text/html", "accept-language": lang, "x-molis-work-control-token": server.controlToken },
         });
         assert.equal(response.status, 404);

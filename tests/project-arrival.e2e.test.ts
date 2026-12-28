@@ -363,14 +363,20 @@ test("an exact plugin name focuses Add without changing the project until that b
   await waitFor("document.activeElement.matches('[data-plugin-find]')");
   await command("Input.insertText", { text: "待办" }, sessionId);
   const add = `[data-plugin-toggle="${todo}"][data-state=available]`;
-  await press("Enter");
+  // A native button activates on a typed Enter, not a raw keydown alone.
+  const enter = async () => {
+    const key = { key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 };
+    await command("Input.dispatchKeyEvent", { type: "keyDown", ...key, text: "\r" }, sessionId);
+    await command("Input.dispatchKeyEvent", { type: "keyUp", ...key }, sessionId);
+  };
+  await enter();
   assert.equal(await evaluate(`document.activeElement.matches('${add}')`), true);
   await press("ArrowUp");
   await waitFor("document.activeElement.matches('[data-plugin-find]')");
   await press("ArrowDown");
   assert.equal(await evaluate(`document.activeElement.matches('${add}')`), true);
   assert.equal(await projectPluginRevision(web, project), before);
-  await press("Enter");
+  await enter();
   await waitFor(`document.querySelector('[data-plugin-toggle="${todo}"][data-state=added]')`);
   assert.notEqual(await projectPluginRevision(web, project), before);
 });

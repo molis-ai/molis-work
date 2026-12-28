@@ -159,10 +159,11 @@ export function createPluginUiClient(
         if (disposed || !views.active()) throw uiHostErrors.plugin_denied("Stopped plugin cannot request a page refresh", { key: "common.error.forbidden" });
         if (hasViews) {
           views.invalidate(target);
-        } else if (target?.topics?.length) {
-          // No pages of its own: only the aggregate slices it names (home, overview, search, mainline, badges) read again.
-          const topics = target.topics.filter(topic => topic !== "self" && !topic.startsWith("view:"));
-          if (topics.length) views.invalidate({ ...target, topics });
+        } else if (target) {
+          // No pages of its own: only the aggregate slices it names (home, overview, search, mainline, badges) read again. Which of its objects
+          // changed is told all the same, for what waits for one of them and for the record of the call.
+          const topics = (target.topics ?? []).filter(topic => topic !== "self" && !topic.startsWith("view:"));
+          if (topics.length || target.subjects?.length) views.invalidate({ ...target, topics });
         }
       },
     },

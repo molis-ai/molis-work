@@ -19,7 +19,13 @@ test("the directory follows edits, and marks a workflow whose latest run waits o
   const idle = make("Draft"), done = make("Sent", "done"), waiting = make("Check", "waiting");
   t.mock.timers.tick(1);
   store.update(idle, { title: "Write" });
-  assert.deepEqual(await service.invoke(person, w.directoryList, { limit: 10 }), { sections: [{ rows: [
+  assert.deepEqual(await service.invoke(person, w.directoryList, { limit: 10 }), { tools: { page: "directory", search: { key: "common.directory-list.search" },
+      filters: [{ id: "state", label: { key: "common.directory-list.state" }, choices: [
+        { value: "all", label: { key: "common.directory-list.all" } },
+        { value: "waiting", label: { key: "common.directory-list.waiting" } },
+        { value: "running", label: { key: "common.directory-list.running" } },
+      ] }] },
+    sections: [{ rows: [
     { id: idle, title: "Write", kind: "workflow" }, { id: waiting, title: "Check", kind: "workflow", state: "waiting" }, { id: done, title: "Sent", kind: "workflow" }] }], more: 0 });
 });
 

@@ -12,7 +12,7 @@ export interface GitLifetime extends Pick<UiClientScope, "alive" | "visible" | "
 }
 
 /** What the Git bundle's factory gets on its own isolated `srcdoc` page. */
-export interface GitFactoryHost extends Pick<UiPluginClientHost, "onRefresh" | "pluginId" | "recordSelected" | "connectionNeed" | "sendCard" | "grantCard" | "surfaceFor" | "openBeside"> {
+export interface GitFactoryHost extends Pick<UiPluginClientHost, "bindDirectoryPage" | "onRefresh" | "pluginId" | "recordSelected" | "connectionNeed" | "sendCard" | "grantCard" | "surfaceFor" | "openBeside"> {
   readonly drafts: UiPageDrafts;
   readonly root: HTMLElement;
   mountPluginClient(root: Element): GitLifetime | null;

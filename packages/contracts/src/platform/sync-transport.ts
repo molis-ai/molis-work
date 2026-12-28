@@ -167,6 +167,7 @@ export interface ProjectReplicaSection {
  * Shared by `packages/host-base`, `packages/sync-journal`, and `modules/sync-replication` so every exit localizes identically.
  */
 export const SYNC_ERROR_TEXT_KEYS = {
+  "artifacts.sync_local_versions": "workbench.artifacts.error.sync-local-versions",
   "catalog.sync_enablement_invalid": "workbench.sync-error.enablement-invalid",
   "catalog.sync_enablement_scope": "workbench.sync-error.enablement-scope",
   "catalog.sync_enablement_waiting": "workbench.sync-error.enablement-waiting",

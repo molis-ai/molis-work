@@ -1,3 +1,4 @@
+import { OWN_SOURCES, ownSource, UNFILED } from "./filters.js";
 import { ActionError, actionAvailabilityForCaller, actionAvailabilityReason, bindActionHandler, defineFileEntriesAction, defineSearchEntriesAction, defineSubjectContextAction, modelReadsAction, searchText, type ActionCallContext, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding, type ActionSchema, type BoundActionClient, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginModelAvailability } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PluginFixedVersionsClient } from "@molis-ai/molis-work-contracts/platform/plugin-fixed-versions";
@@ -267,12 +268,26 @@ export function createCogniaActionHandlers(ports: CogniaActionPorts): ActionHand
     bindActionHandler(cogniaActions.archiveDraft, (input) => ports.write(store => { store.archiveDraft(input.id); return { deleted: true }; })),
     bindActionHandler(cogniaActions.rechecks, input => ports.read(store => store.rechecks(input, input))),
     bindActionHandler(cogniaActions.settleRecheck, ({ id: conclusion, seen, settled }) => ports.write(store => { store.settleRecheck(conclusion, seen as MaterialVersion[], settled); return { settled }; })),
-    bindDirectoryListHandler(cogniaActions.directoryList, () => ports.read(store => {
+    bindDirectoryListHandler(cogniaActions.directoryList, (_caller, input) => ports.read(store => {
+      const domains = store.domains(), sources = store.sources();
+      const domain = input.filters?.find(field => field.id === "domain")?.value;
+      const source = input.filters?.find(field => field.id === "source")?.value;
       const sections = new Map<string | null, DirectoryListSection>();
-      for (const domain of store.domains()) sections.set(domain.id, { title: domain.name, rows: [] });
+      for (const item of domains) sections.set(item.id, { title: item.name, rows: [] });
       sections.set(null, { title_text: { key: "cognia.domain.unfiled" }, rows: [] });
-      for (const { id, title, domain_id } of store.materials()) sections.get(domain_id)!.rows.push({ id, title, kind: "cognia_material" });
-      return [...sections.values()];
+      for (const { id, title, domain_id } of store.materials(input.search, domain === UNFILED || domains.some(item => item.id === domain) ? domain : "",
+        sources.some(item => item.id === source) ? source : "")) sections.get(domain_id)!.rows.push({ id, title, kind: "cognia_material" });
+      return { sections: [...sections.values()], tools: { page: "directory", search: { key: "cognia.directory.search" }, filters: [
+        { id: "domain", label: { key: "cognia.field.domain" }, choices: [
+          { value: "all", label: { key: "cognia.filter.all-domains" } },
+          ...domains.map(item => ({ value: item.id, label: { literal: item.name } })),
+          { value: UNFILED, label: { key: "cognia.domain.unfiled" } },
+        ] },
+        { id: "source", label: { key: "cognia.field.source" }, choices: [
+          { value: "all", label: { key: "cognia.filter.all-sources" } },
+          ...sources.map(({ id, name }) => ({ value: id, label: ownSource(id) ? { key: OWN_SOURCES[id] } : { literal: name } })),
+        ] },
+      ] } };
     })),
     ...createCogniaSearchHandlers(ports.read),
   ];

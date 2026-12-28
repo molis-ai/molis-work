@@ -126,3 +126,80 @@ test("closing settings keeps the table, and choosing another wins over a slow re
   await frame.click("[data-dataset-back]");
   await frame.waitFor(`!${current} && document.querySelector('${row(next.id)}')?.checkVisibility()`);
 });
+
+test("the shared directory finds tables beyond the preview and opens them with the sidebar closed", { timeout: 120_000 }, async t => {
+  const browser = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { projectPlugins: ["dataset"], requireChrome: true });
+  assert.ok(browser);
+  const { projectId, origin, sessionId } = browser;
+  const path = "/projects/" + projectId;
+  const create = async (title: string) => (await browser.web.post<{ dataset: DatasetRecord }>(
+    path + "/api/plugins/" + DATASET_PLUGIN_ID + "/datasets", { title },
+  )).dataset;
+  const first = await create("Workshop <budget>");
+  for (let i = 0; i < 61; i++) await create("Workshop " + i);
+  const other = await create("Unrelated");
+  await browser.setViewport(1440, 900);
+  await browser.navigate(() => browser.command("Page.navigate", { url: origin + path + "/?openPlugin=" + DATASET_PLUGIN_ID }, sessionId));
+  const frame = await pluginFrameBrowser(t, browser, DATASET_PLUGIN_ID);
+  const toggle = "[data-directory-toggle]", owner = `[data-dir-owner="${DATASET_PLUGIN_ID}"]`;
+  const more = `[data-directory-place="${DATASET_PLUGIN_ID}"][data-directory-more]`;
+  await frame.waitFor("document.querySelector('[data-mw-open-directory]')?.checkVisibility()");
+  await browser.click(toggle);
+  await browser.waitFor(`document.querySelector('${owner} [data-dir-search]')?.checkVisibility()`);
+  await browser.click(owner + " [data-dir-search]");
+  await browser.command("Input.insertText", { text: "Workshop" }, sessionId);
+  await browser.waitFor(`document.querySelector('${more}') && !document.querySelector('[data-directory-row][title="Unrelated"]')`);
+  await browser.evaluate(`document.querySelector('${more}').scrollIntoView({ block: 'center' })`);
+  await browser.click(more);
+  const rows = "[...document.querySelectorAll('[data-page-directory-row]')].filter(row => row.checkVisibility())";
+  await frame.waitFor(`document.querySelector('[data-page-directory-query]')?.value === "Workshop" && ${rows}.length === 60`);
+  assert.equal(await frame.evaluate("document.querySelector('[data-dataset-id]')?.checkVisibility()"), false);
+  await browser.click(toggle);
+  await frame.click("[data-page-directory-more]");
+  await frame.waitFor(`${rows}.length === 62 && !document.querySelector('[data-page-directory-more]')`);
+  assert.equal(await frame.evaluate(`${rows}.at(-1).textContent`), first.title);
+  await browser.setViewport(600, 840);
+  await frame.waitFor("innerWidth <= 600 && document.documentElement.scrollWidth <= innerWidth");
+  assert.equal(await frame.evaluate(`${rows}.length`), 62);
+  await frame.click("[data-page-directory-back]");
+  await frame.waitFor("document.querySelector('[data-mw-open-directory]')?.checkVisibility()");
+  await browser.setViewport(390, 844);
+  await frame.click("[data-mw-open-directory]");
+  await frame.waitFor("document.activeElement.matches('[data-page-directory-query]')");
+  await frame.evaluate("document.activeElement.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true }))");
+  await frame.frameCommand("Input.insertText", { text: "budget" });
+  await frame.evaluate(`{
+    const input = document.activeElement;
+    input.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true }));
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+  }`);
+  await frame.waitFor(`${rows}.length === 1 && ${rows}[0].textContent === ${JSON.stringify(first.title)}`);
+  assert.ok(await frame.evaluate("document.documentElement.scrollWidth <= innerWidth"));
+  await frame.click("[data-page-directory-row]");
+  await frame.waitFor(`document.querySelector('[data-dataset-back]')?.checkVisibility() && document.querySelector('[data-dataset-title]')?.value === ${JSON.stringify(first.title)}`);
+  await frame.click("[data-dataset-back]");
+  await frame.waitFor(`document.querySelector('[data-page-directory-query]')?.value === "budget" && ${rows}.length === 1`);
+  await frame.click("[data-page-directory-back]");
+  await frame.waitFor("document.querySelector('[data-mw-open-directory]')?.checkVisibility()");
+
+  // Re-selecting the already open table need not redraw its editor. Back still restores this query.
+  await browser.setViewport(1440, 900);
+  await frame.click(`[data-dataset-id="${other.id}"]`);
+  const editing = "document.querySelector('[data-dataset-back]')?.checkVisibility() && document.querySelector('[data-dataset-title]')?.value === 'Unrelated'";
+  await frame.waitFor(editing);
+  await browser.click(toggle);
+  await browser.waitFor(`document.querySelector('${owner} [data-dir-search]')?.checkVisibility()`);
+  const query = owner + " [data-dir-query]";
+  if (!await browser.evaluate(`document.querySelector('${query}')?.checkVisibility()`)) await browser.click(owner + " [data-dir-search]");
+  await browser.click(query);
+  await browser.evaluate(`document.querySelector('${query}').select()`);
+  await browser.command("Input.insertText", { text: "Unrelated" }, sessionId);
+  await browser.waitFor(`document.querySelector('[data-directory-row="${other.id}"][title="Unrelated"]') && !document.querySelector('${more}')`);
+  await browser.click(`.mw-text-dir__group[data-directory-place="${DATASET_PLUGIN_ID}"]`);
+  const found = `document.querySelector('[data-page-directory-query]')?.value === "Unrelated" && ${rows}.length === 1`;
+  await frame.waitFor(found);
+  await frame.click("[data-page-directory-row]");
+  await frame.waitFor(editing);
+  await frame.click("[data-dataset-back]");
+  await frame.waitFor(found);
+});

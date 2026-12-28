@@ -1,3 +1,5 @@
+import { columnStart } from "./page-column.js";
+
 /** Original task float geometry shared by the workbench and Home Assistant. */
 export const TASK_FLOAT_STYLES = `
 /* Where the task float stands (work-line-layout.ts measures and says which): in the information column's place where the
@@ -356,7 +358,7 @@ const WL_SHEET_2 = /* @__PURE__ */ (() => `.work-req-head,.work-req-why{align-it
    columns — what the owner gave and what is asked, then who registered it, how it stands, where it is kept and the tasks done
    for it. One column where its pane is narrow, the owner's part first. */
 .work-event-page-slot{height:100%;overflow:auto;container-type:inline-size;background:var(--paper)}
-.work-event-page-sheet{display:flex;flex-direction:column;gap:20px;max-width:1120px;margin:0 auto;padding:24px 32px 40px;box-sizing:border-box}
+.work-event-page-sheet{display:flex;flex-direction:column;gap:20px;max-width:1120px;margin:0 auto 0 ${columnStart("1120px")};padding:24px 32px 40px;box-sizing:border-box}
 .work-event-page-head>h2{display:flex;align-items:center;gap:10px;min-width:0;min-height:28px;margin:0;color:var(--ink);font-size:20px;font-weight:600;line-height:28px}
 .work-event-page-head strong{min-width:0;${WL_ELLIPSIS};font-weight:inherit}
 .work-event-page-head .work-event-mark{width:24px;height:24px;border-radius:8px}
@@ -491,7 +493,7 @@ body.immersive-workbench :is(.ml-hold-dialog,.ml-item-page) .mw-btn--secondary:h
 /* Organize Mainline modal/cover dialog (higher specificity than dialog.mw-dialog's 420px default) */
 
 /* Lightweight Item First Page (Option A reading flow, aligned with 36A First Page) */
-.ml-item-page{max-width:760px;margin:0 auto;padding:32px 28px 64px;display:flex;flex-direction:column;gap:24px;color:var(--ink)}
+.ml-item-page{padding-block:32px 64px;padding-inline:var(--mw-page-insets,max(16px,50% - 340px));display:flex;flex-direction:column;gap:24px;color:var(--ink)}
 .ml-item-page-head{display:flex;flex-direction:column;gap:10px;padding-bottom:18px;border-bottom:1px solid var(--line)}
 .ml-item-kicker{margin:0;font-size:12px;font-weight:500;color:var(--muted)}
 .ml-item-title-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}

@@ -1,14 +1,16 @@
-import { workPathOf, type WorkPath, type WorkPathAhead, type WorkPathNow, type WorkPathReason } from "@molis-ai/molis-work-contracts/services/work-line";
+import { workPathOf, type WorkPath, type WorkPathAhead, type WorkPathNow } from "@molis-ai/molis-work-contracts/services/work-line";
 import type { ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
-import { addLocalDays, format, localDate, renderButton, t, type PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { addLocalDays, localDate, renderButton, t, type PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
 import {
   type MatterGroupView, type MatterRowView, type MatterThingView, type PathNowView, type PathRowView, type PathView,
   renderMatterDay, renderMatterStart, renderMatterThings,
 } from "../../matters-parts.js";
+import { dayWords, leadOf, placeOf, titleOf, whyWords } from "../../matters-words.js";
 import { groupDisplayName, itemDisplayTitle } from "../mainline-names.js";
 import type { MainlineContentEntryView, MainlineViewResponse } from "../mainline-ui.js";
 import type { MattersLine } from "./ports.js";
 
+export { placeOf, titleOf };
 export const EARLIER = 3;
 
 /** The step that was just answered: kept as it stood, since the line no longer has it. */
@@ -30,29 +32,7 @@ export function readPath(view: MainlineViewResponse, line: ReturnType<MattersLin
   return { ...path, idle: path.idle.filter(id => !view.resolved[id]?.presentation?.done && (view.resolved[id]?.state ?? "ok") === "ok") };
 }
 
-/** A day as the person says it: today and tomorrow by name, this week by its weekday, then the date; with the hour when it has one. */
-export function dayWords(at: string, now = new Date()): string {
-  const day = localDate(new Date(at)), today = localDate(now), apart = Math.round((Date.parse(day) - Date.parse(today)) / 86_400_000), when = new Date(at);
-  const name = apart === 0 ? t.text("workbench.matters.today") : apart === 1 ? t.text("workbench.matters.tomorrow")
-    : apart > 1 && apart < 7 ? format.date(at, "weekday") : format.date(at, "date");
-  return when.getHours() || when.getMinutes() ? `${name} ${format.date(at, "time")}` : name;
-}
-
-const LEAD = { chosen: "workbench.matters.lead-chosen", asked: "workbench.matters.lead-decide", stuck: "workbench.matters.lead-look", overdue: "workbench.matters.lead-do", due: "workbench.matters.lead-do", arrived: "workbench.matters.lead-look" } as const;
-export const leadOf = (reason: WorkPathReason) => t.text(LEAD[reason.code]);
-export function whyOf(step: WorkPathNow, matter: string | undefined): string {
-  const { reason } = step, said = reason.code === "asked" ? t.text("workbench.matters.why-asked", { who: reason.who })
-    : reason.code === "stuck" ? t.text("workbench.matters.why-stuck", { who: reason.who }) : reason.code === "overdue" ? t.text("workbench.matters.why-overdue", { day: dayWords(reason.at) })
-    : reason.code === "due" ? t.text("workbench.matters.why-due") : reason.code === "arrived" ? step.event?.summary || t.text("workbench.matters.why-arrived") : "";
-  // Said unless the step itself reads the same: a conversation carries the name of the matter it was begun with.
-  return matter && matter !== titleOf(step) ? [t.text("workbench.matters.of-matter", { name: matter }), said].filter(Boolean).join(" · ") : said;
-}
-/** One question is the step itself; several are listed under the name of what asks them. */
-export const titleOf = (step: WorkPathNow) => {
-  const asked = step.asks.flatMap(task => task.decisions);
-  return asked.length === 1 && asked[0]!.ask.trim() ? asked[0]!.ask.trim() : step.title;
-};
-export const placeOf = (step: Pick<WorkPathNow, "event" | "asks">) => step.asks.find(task => task.open)?.open ?? step.event?.open ?? null;
+export const whyOf = (step: WorkPathNow, matter: string | undefined): string => whyWords(step.reason, step.event?.summary, matter === titleOf(step) ? undefined : matter);
 export function sourceOf(step: Pick<WorkPathNow, "event" | "asks" | "title">, plugin: (surface: string) => string): PathNowView["source"] {
   const origin = step.asks[0]?.origin ?? step.event?.origin, place = placeOf(step);
   return origin && place ? { icon: origin.icon as PluginIconName, plugin: plugin(place.surface) || origin.title, title: place.title } : undefined;

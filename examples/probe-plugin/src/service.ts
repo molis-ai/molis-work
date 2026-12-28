@@ -3,7 +3,7 @@ import { objectSchema, pollingSource, serviceAction, type PluginContribution, ty
 const note = objectSchema({ title: { type: "string" } });
 export const readNotes = serviceAction("probe.account.read", {
   title: "Read notes", description: "Read the first two notes in the selected account.",
-  title_text: { key: "probe.read" }, description_text: { key: "probe.service" },
+  title_text: { key: "probe.account.read" }, description_text: { key: "probe.account.read.description" },
   account: { service_id: "probe", methods: ["token"] }, effect: "read",
   input: objectSchema({}), output: objectSchema({ first: note, second: note }),
 }, async (_, { request }) => {

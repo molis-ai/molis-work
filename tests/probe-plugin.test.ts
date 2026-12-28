@@ -4,6 +4,13 @@ import { appendFileSync, cpSync, writeFileSync, mkdirSync, mkdtempSync, readFile
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
+import { DatabaseSync, type SQLInputValue } from "node:sqlite";
+import { createIsolatedPluginHarness } from "@molis-ai/molis-work-test-kit";
+import type { ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ATTENTION_ENTRIES_TABLE } from "@molis-ai/molis-work-contracts/platform/plugin-attention";
+import type { PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { probeActions } from "../examples/probe-plugin/src/actions.js";
+import probe from "../examples/probe-plugin/src/index.js";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { build, buildProbe, prepareProbe, PROBE, root, run } from "./fixtures/probe-repository.js";
 
@@ -48,7 +55,10 @@ function checkLifecycle(walk: Walk, manifest: PluginManifest) {
     type: "探针笔记", preview: kept[0], notification: true, due: true, methods, prompts: [["read-notes", "enabled"]],
     restart: { notes: kept, same_note: true, methods, actions }, upgrade: { same: true, changed: true, installation },
     disable: 200, disabled: { route: 403, code: "actions.plugin_disabled", actions: [], methods: [], state: "installed", type: null },
-    display_off: { title: "探针笔记", plugin: "Probe notes" },
+    display_off: Object.fromEntries(["zh", "en", "ja"].map(locale => {
+      const { messages } = JSON.parse(readFileSync(path.join(root, "examples/probe-plugin/locales", locale + ".json"), "utf8"));
+      return [locale, { title: messages["probe.artifact.note"], plugin: messages["probe.name"] }];
+    })),
     reenable: 200, reenabled: { notes: kept, state: "running" },
     readOnly: { route: 200, notes: kept, write: 403, code: "plugin.grant_denied" },
     writable: { route: 200, notes: [...kept, "allowed again"] },
@@ -95,4 +105,54 @@ test("RAC-579 RAC-792 the same notes plugin shipped and installed through the re
   } finally {
     rmSync(scratch, { recursive: true, force: true });
   }
+});
+
+test("probe: undo during a share leaves no reminder, selection or notification for the missing note", async t => {
+  const db = new DatabaseSync(":memory:");
+  t.after(() => db.close());
+  db.exec(probe.manifest.databases!.partition!.schema);
+  const database = {
+    get: (sql: string, args: SQLInputValue[]) => db.prepare(sql).get(...args),
+    run: (sql: string, args: SQLInputValue[]) => db.prepare(sql).run(...args),
+    async transaction<T>(write: (tx: unknown) => T) {
+      db.exec("BEGIN");
+      try { const result = write(this); db.exec("COMMIT"); return result; }
+      catch (error) { db.exec("ROLLBACK"); throw error; }
+    },
+  };
+  const pinning = Promise.withResolvers<void>(), finish = Promise.withResolvers<void>();
+  const due = new Set<string>(), settled: string[] = [], emitted: string[] = [];
+  const version_uuid = crypto.randomUUID();
+  const running = await probe.start({
+    actor_id: "owner", project_id: "p", install_id: id, provider_id: id, requireGrant() {},
+    services: {
+      database, background: { keep() {} }, storage: { get: () => null }, events: { publish() {} },
+      fixedVersions: { async fix() { pinning.resolve(); await finish.promise; return { version: { version_uuid } }; } },
+      outputs: { select() { emitted.push("selection"); return { version_uuid }; } },
+      notifications: {
+        async send() { emitted.push("notification"); return { outcome: "new" }; },
+        async settle({ id }: { id: string }) { settled.push(id); },
+      },
+      due: { register: ({ entry_key }: { entry_key: string }) => due.add(entry_key), cancel: (key: string) => due.delete(key) },
+    },
+  } as unknown as PluginStartContext);
+  const { boundActions } = createIsolatedPluginHarness({
+    defaultCaller: { actor_id: "owner", project_id: "p", principal: { kind: "human", entry: "workbench" }, audience: "user",
+      permissions: probe.manifest.permissions!.map(permission => permission.permission) },
+    plugins: [{ id, actions: probe.manifest.actions!.map(action => ({ ...action, availability: { available: true },
+      provider: { kind: "plugin", provider_id: id, title: probe.manifest.name } })),
+      invoke: (ref, input, caller) => running.actions!.find(a => a.capability_id === ref.capability_id)!.handle(caller as ActionExecutionContext, input) }],
+  });
+  const created = await boundActions.invoke(probeActions.create, { title: "Draft" });
+  const note = { id: created.note.id };
+  const sharing = boundActions.invoke(probeActions.share, note);
+  await Promise.race([pinning.promise, sharing.then(() => assert.fail("share finished before fixing its version"))]);
+  try {
+    await boundActions.invoke(probeActions.remove, { ...note, creation_token: created.creation_token });
+  } finally { finish.resolve(); }
+  await assert.rejects(sharing, { code: "actions.not_found" });
+  assert.deepEqual(emitted, []);
+  assert.deepEqual(settled, [note.id]);
+  assert.equal(due.size, 0);
+  assert.equal(db.prepare("SELECT 1 FROM " + ATTENTION_ENTRIES_TABLE).get(), undefined);
 });

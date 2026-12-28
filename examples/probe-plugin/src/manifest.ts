@@ -48,7 +48,7 @@ export const probeManifest: PluginManifest = {
     description: "A note was shared", description_text: { key: "probe.notification.shared-about" }, recommended: "gentle" }] },
   ...service,
   actions: [readNotes.definition, ...localizeManifestActions(PROBE_ACTIONS, actionKeys)],
-  artifacts: { produces: [{ ...NOTE_TYPE, title: "探针笔记", preview: { capability_id: probeActions.preview.capability_id } }], consumes: [NOTE_TYPE] },
+  artifacts: { produces: [{ ...NOTE_TYPE, title: "探针笔记", title_text: { key: "probe.artifact.note" }, preview: { capability_id: probeActions.preview.capability_id } }], consumes: [NOTE_TYPE] },
   ports: { outputs: [{ port: "shared", ...NOTE_TYPE }], inputs: [{ port: "received", ...NOTE_TYPE }] },
   events: { publishes: [CREATED], subscribes: [{ ...CREATED, from_plugin_ids: [PROBE_PLUGIN_ID] }] },
   routes: [
@@ -57,7 +57,8 @@ export const probeManifest: PluginManifest = {
   ],
   background: { jobs: [{ job_id: PROBE_KEEP_JOB, reason: "Wait for note updates", permissions: ["storage:private", PROBE_READ] }] },
   databases: { partition: { version: 1, read_permission: "storage:private", write_permission: "storage:private",
-    schema: "CREATE TABLE IF NOT EXISTS notes (id TEXT PRIMARY KEY, title TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);\n" + ATTENTION_TABLE_SQL } },
+    schema: "CREATE TABLE IF NOT EXISTS notes (id TEXT PRIMARY KEY, title TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);\n"
+      + "CREATE TABLE probe_creations (token TEXT PRIMARY KEY, note_id TEXT NOT NULL, created_version INTEGER NOT NULL, created_at TEXT NOT NULL);\n" + ATTENTION_TABLE_SQL } },
   sync: { protocol_version: 1, collections: [{ id: "notes", title: "Probe notes", schema_version: 1, requires: [],
     adapter: { projection: "declared", conflict: "keep-both" },
     aggregates: [{ kind: PROBE_SUBJECT_KIND, table: "notes", columns: ["id", "title", "created_at", "updated_at"], children: [] }] }, ATTENTION_SYNC_COLLECTION] },

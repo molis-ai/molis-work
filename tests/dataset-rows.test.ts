@@ -113,6 +113,45 @@ test("what an edit takes out goes back whole: a column with every row's value, a
   assert.equal(store.edit(id, { read_version: again.version, removed_rows: [last.id] }).removed, undefined, "an edit that does not ask is not told");
 });
 
+test("a rollback keeps a title and description even after the last column was removed", t => {
+  const { store, id } = openStore(t);
+  const saved = store.saveVersion(id);
+  const draft = store.update(id, { title: "新标题", description: "待补充资料", columns: [], rows: [] });
+  const back = store.replacing(id, () => store.rollback(id, saved.id));
+  assert.ok(back.replaced_version_id);
+  const restored = store.rollback(id, back.replaced_version_id);
+  assert.deepEqual([restored.title, restored.description, restored.columns, restored.rows], [draft.title, draft.description, [], []]);
+  const empty = store.create({ title: "新表" });
+  const first = store.replacing(empty.id, () => store.importCsv(empty.id, "名称\n林夏"));
+  assert.equal(first.replaced_version_id, undefined, "the first import leaves the title alone and had no rows or columns to replace");
+});
+
+test("column and row identities remain usable in a snapshot and in sync", t => {
+  const { store, id, table } = openStore(t);
+  const duplicate = [table.columns[0]!, table.columns[0]!];
+  for (const change of [{ columns: duplicate }, { columns: [{ id: "   " }] }, { rows: [{ id: "   ", cells: {} }] }]) {
+    assert.throws(() => store.update(id, change), { code: "dataset.invalid" });
+    assert.throws(() => store.edit(id, { ...change, read_version: table.version }), { code: "dataset.invalid" });
+  }
+  assert.throws(() => store.edit(id, { read_version: table.version, restore: {
+    columns: [{ id: " ", name: "备注", type: "text", cells: {}, before: [] }], rows: [],
+  } }), { code: "dataset.invalid" });
+  assert.deepEqual(store.get(id), table);
+  const added = store.edit(id, { read_version: table.version, columns: [...table.columns, { name: "姓名" }] });
+  assert.equal(added.dataset.columns.length, 4, "a duplicate label is allowed when the column ids differ");
+});
+
+test("an empty cell stays empty when its column id is also an Object property", t => {
+  const { store, id, table } = openStore(t);
+  const columns = [...table.columns, { id: "constructor", name: "建造人" }, { id: "toString", name: "说明" }];
+  store.edit(id, { read_version: table.version, columns });
+  const cells = (row: { cells: Readonly<Record<string, string>> }) => columns.slice(-2).map(({ id }) => row.cells[id]);
+  assert.deepEqual(cells(store.get(id).rows[0]!), ["", ""]);
+  store.append(id, { rows: [{ cells: { 建造人: "陈乐" } }] });
+  assert.deepEqual(store.rowPage(id, { query: "陈乐" }).items.map(cells), [["陈乐", ""]]);
+  assert.deepEqual(cells(store.update(id, { rows: [{ cells: {} }] }).rows[0]!), ["", ""]);
+});
+
 test("a downloaded table keeps its numbers, and a cell a spreadsheet would run stays guarded", t => {
   const { store } = openStore(t);
   const numbers = ["-5", "-12.3", "0", "7"];
@@ -125,6 +164,11 @@ test("a downloaded table keeps its numbers, and a cell a spreadsheet would run s
   // What the guard added comes off again; a ' the person wrote stays.
   const back = store.importCsv(store.create({}).id, toCsv(text, true) + "\n'70s");
   assert.deepEqual(back.rows.map(row => Object.values(row.cells)[0]), ["=1+1", "+cmd", "@x", "-1+cmd", "-5 kg", "'70s"]);
+  const headers = store.importCsv(store.create({}).id, "=Total,'70s,-2\n1,2,3");
+  const downloaded = toCsv(headers, true);
+  assert.equal(downloaded, "'=Total,'70s,-2\n1,2,3");
+  const reimported = store.importCsv(store.create({}).id, downloaded);
+  assert.deepEqual(reimported.columns.map(column => column.name), ["=Total", "'70s", "-2"]);
 });
 
 test("rows are appended by column name, each keyed item once, also after a rollback and a move", t => {

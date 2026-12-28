@@ -22,7 +22,7 @@ import { withItemBack } from "@molis-ai/molis-work-plugin-sdk/merge";
 import type { DatasetAppend, DatasetCreate, DatasetEdit, DatasetEditedCell, DatasetTaken, DatasetUpdate } from "./actions.js";
 import { datasetSnapshot } from "./contract.js";
 import { datasetErrors } from "./errors.js";
-import { DatasetRows, gather, type NewRow } from "./rows.js";
+import { cellValue, DatasetRows, gather, type NewRow } from "./rows.js";
 
 export const pageFields = PAGE_REQUEST_PROPERTIES;
 
@@ -217,7 +217,7 @@ export class DatasetStore {
   /** The rows of a removal go back to their places, and its columns' values into the rows that are still there. */
   private putBack(id: string, columns: readonly DatasetColumn[], { columns: back, rows: returning }: DatasetTaken, version: number): void {
     const stored = this.records.all(id, columns), here = new Set(stored.map(row => row.id));
-    const rows = stored.map(row => ({ ...row, cells: { ...row.cells, ...Object.fromEntries(back.flatMap(column => column.cells[row.id] === undefined ? [] : [[column.id, column.cells[row.id]!]])) } }));
+    const rows = stored.map(row => ({ ...row, cells: { ...row.cells, ...Object.fromEntries(back.flatMap(column => Object.hasOwn(column.cells, row.id) ? [[column.id, column.cells[row.id]!]] : [])) } }));
     const held = this.records.heldItems(id, returning.flatMap(row => row.source_item_key ?? []));
     // From the last place to the first, so a place counted in the stored rows still holds.
     for (const { order, source_item_key: rawKey, ...row } of [...returning].sort((a, b) => b.order - a.order)) {
@@ -413,18 +413,24 @@ export class DatasetStore {
   importCsv(id: string, csv: string): DatasetRecord {
     const parsed = parseCsv(csv);
     if (parsed.columns.length === 0) throw datasetErrors.invalid("The CSV import has no header", { key: "dataset.error.csv-header-required" });
-    return this.update(id, { columns: parsed.columns, rows: parsed.rows.map(row => ({ ...row, cells: Object.fromEntries(Object.entries(row.cells).map(([column, value]) => [column, fromSpreadsheetCell(value)])) })) });
+    return this.update(id, {
+      columns: parsed.columns.map(column => ({ ...column, name: fromSpreadsheetCell(column.name) })),
+      rows: parsed.rows.map(row => ({ ...row, cells: Object.fromEntries(Object.entries(row.cells).map(([column, value]) => [column, fromSpreadsheetCell(value)])) })),
+    });
   }
 
   /**
    * Runs a write that takes the place of what the table holds (an import, a rollback, a whole rewrite) and first keeps what was there as
-   * a version. `when: "lost"` keeps one only if a row or column of it is gone afterwards. A table with nothing in it keeps none.
+   * a version. `when: "lost"` keeps one only if a row or column of it is gone afterwards. An initial CSV import replaces nothing,
+   * but a rollback can replace the title or description even after the last column has been removed.
    */
   replacing(id: string, run: () => DatasetRecord, when: "always" | "lost" = "always"): { dataset: DatasetRecord; replaced_version_id?: string } {
     return this.atomically(() => {
       const before = this.get(id), dataset = run();
       const gone = (were: readonly { id: string }[], now: readonly { id: string }[]) => { const kept = new Set(now.map(one => one.id)); return were.some(one => !kept.has(one.id)); };
-      const keep = when === "always" ? before.columns.length > 0 : gone(before.columns, dataset.columns) || gone(before.rows, dataset.rows);
+      const keep = when === "always"
+        ? before.columns.length > 0 || before.rows.length > 0 || before.title !== dataset.title || before.description !== dataset.description
+        : gone(before.columns, dataset.columns) || gone(before.rows, dataset.rows);
       return { dataset, ...(keep ? { replaced_version_id: this.keepVersion(before, "").id } : {}) };
     });
   }
@@ -679,13 +685,15 @@ const itemKey = (row: DatasetRowInput) => typeof row.source_item_key === "string
 
 function normalizeColumns(value: readonly DatasetColumnInput[]): DatasetColumn[] {
   if (!Array.isArray(value)) throw invalidInput("Dataset columns must be an array");
-  return value.map((column: DatasetColumnInput, index) => ({
+  const columns = value.map((column: DatasetColumnInput, index) => ({
     id: column.id || crypto.randomUUID(),
     name: normalizeColumnName(column.name, index),
     type: column.type && COLUMN_TYPES.includes(column.type) ? column.type : "text",
     order: index + 1,
     ...stamps(column),
   }));
+  if (columns.some(column => !column.id.trim()) || new Set(columns.map(column => column.id)).size !== columns.length) throw invalidInput("Dataset column ids must be nonblank and unique");
+  return columns;
 }
 
 /** Whether two columns define the same thing: position and stamps are not content. */
@@ -695,7 +703,7 @@ function sameColumn(a: DatasetColumn, b: DatasetColumn): boolean {
 
 /** Whether two rows hold the same cells; a cell one leaves out is empty. */
 function sameRow(a: DatasetRow, b: DatasetRow): boolean {
-  return [...new Set([...Object.keys(a.cells), ...Object.keys(b.cells)])].every(key => (a.cells[key] ?? "") === (b.cells[key] ?? ""));
+  return [...new Set([...Object.keys(a.cells), ...Object.keys(b.cells)])].every(key => (cellValue(a.cells, key) ?? "") === (cellValue(b.cells, key) ?? ""));
 }
 
 /**
@@ -711,6 +719,7 @@ function mergeColumns(current: readonly DatasetColumn[], input: readonly Dataset
 
 /** `columns` with the removed ones back at their places. One that is there already stays as it is. */
 function columnsBack(current: readonly DatasetColumn[], columns: readonly DatasetColumn[], back: DatasetTaken["columns"], version: number): DatasetColumn[] {
+  if (back.some(column => !column.id.trim() || !column.name.trim())) throw invalidInput("Restored columns need an id and name");
   const next = back.reduce<readonly DatasetColumn[]>((list, { id, name, type, before }) => withItemBack(list, { id, name, type, order: 0 }, before), columns);
   return stampItems(current, next.map((column, index) => ({ ...column, order: index + 1 })), version, sameColumn);
 }
@@ -727,17 +736,18 @@ function mergeRows(current: readonly DatasetRow[], input: readonly DatasetRowInp
   if (input !== undefined) {
     if (!Array.isArray(input)) throw invalidInput("Dataset rows must be an array");
     const body = input.map((row: DatasetRowInput) => ({ id: row.id || crypto.randomUUID(), cells: Object.fromEntries(Object.entries(row.cells ?? {}).map(([key, value]) => [key, String(value ?? "")])), ...stamps(row), ...itemKey(row) }));
+    if (body.some(row => !row.id.trim())) throw invalidInput("Dataset row ids must be nonblank");
     const fresh = body.filter((_, index) => !input[index]?.id).map(row => row.id);
     const cellsOf = gather(editedCells ?? [], cell => cell.row_id);
     const combine = (theirs: DatasetRow, mine: DatasetRow): DatasetRow => {
       const changed = cellsOf.get(mine.id);
-      const own = changed ? Object.fromEntries(changed.filter(({ column_id }) => column_id in mine.cells).map(({ column_id }) => [column_id, mine.cells[column_id]!])) : mine.cells;
+      const own = changed ? Object.fromEntries(changed.filter(({ column_id }) => Object.hasOwn(mine.cells, column_id)).map(({ column_id }) => [column_id, mine.cells[column_id]!])) : mine.cells;
       return { ...mine, cells: { ...theirs.cells, ...own } };
     };
     rows = mergeUnseenItems({ server: current, body, readVersion, edited: edited && new Set([...edited, ...fresh]), same: sameRow, bothChanged: combine }).items;
   }
   const stored = readVersion !== undefined || input === undefined ? new Map(current.map(row => [row.id, row])) : null;
-  const fitted = rows.map(row => ({ ...row, cells: Object.fromEntries(columns.map(column => [column.id, String(row.cells[column.id] ?? stored?.get(row.id)?.cells[column.id] ?? "")])) }));
+  const fitted = rows.map(row => ({ ...row, cells: Object.fromEntries(columns.map(({ id }) => [id, cellValue(row.cells, id) ?? cellValue(stored?.get(row.id)?.cells, id) ?? ""])) }));
   return stampItems(current, fitted, version, sameRow);
 }
 
@@ -753,7 +763,7 @@ function normalizeRows(rows: readonly DatasetRowInput[], columns: readonly Datas
   if (!Array.isArray(rows)) throw invalidInput("Dataset rows must be an array");
   return rows.map((row: DatasetRowInput) => ({
     id: row.id || crypto.randomUUID(),
-    cells: Object.fromEntries(columns.map((column) => [column.id, String(row.cells?.[column.id] ?? "")])),
+    cells: Object.fromEntries(columns.map(({ id }) => [id, String(cellValue(row.cells, id) ?? "")])),
     added_at_version: 0, changed_at_version: 0, ...stamps(row), ...itemKey(row),
   }));
 }

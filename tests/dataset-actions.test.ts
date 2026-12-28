@@ -929,7 +929,7 @@ async function mountDatasetClient(
     Event: class { constructor(public type: string) {} },
     CSS: { escape: (v: string) => v },
     Option: class extends DatasetDomNode { constructor(text = "", value = text) { super("option"); this.textContent = text; this.value = value; } },
-    URL, URLSearchParams, AbortController, AbortSignal, DOMException, TextEncoder, crypto: globalThis.crypto,
+    URL, URLSearchParams, AbortController, AbortSignal, DOMException, TextEncoder, Blob, crypto: globalThis.crypto,
     Promise, Map, Set, JSON, Error, Object, Array, String, Number, Boolean, Math, Date,
     // Keep autosave debounce fast without any >=500ms sleep.
     setTimeout: (fn: () => void, ms?: number) => {
@@ -947,11 +947,21 @@ async function mountDatasetClient(
   const ctx = vm.createContext(fakeWindow);
   vm.runInContext(pageTextScriptForPacks(locale, packs), ctx);
   const toasts: Array<{ text: string; undo?: () => void }> = [];
+  const drafts = new Map<string, string>();
   const factory = vm.runInContext(pageClientScript("dataset"), ctx) as (host: unknown) => void;
   const prefix = `/projects/${encodeURIComponent(project.project_id)}/api/plugins/${DATASET_PLUGIN_ID}`;
   factory({
     root: bench,
     pluginId: DATASET_PLUGIN_ID,
+    placeKey: "table-view",
+    drafts: {
+      read: async (key: string) => drafts.get(key) ?? null,
+      compareAndSwap: async (key: string, expected: string | null, value: string | null) => {
+        if ((drafts.get(key) ?? null) !== expected) return false;
+        if (value === null) drafts.delete(key); else drafts.set(key, value);
+        return true;
+      },
+    },
     projectId: () => project.project_id,
     pluginRoute: (path: string) => prefix + path,
     route: (path: string) => path,
@@ -1110,6 +1120,86 @@ test("P1-68: save failure does not trap the user on back, switch, new or delete"
   assert.equal(f.bench.querySelector(`[data-dataset-id="${f.a.id}"]`), null);
 });
 
+test("a CSV export reports the title and row count of the download when the table has changed elsewhere", { timeout: 45_000 }, async t => {
+  const f = await mountDatasetClient(t);
+  const receipts: unknown[] = [];
+  f.winTarget.addEventListener("molis:placement-result", event => receipts.push(event.detail));
+  f.bench.querySelector(`[data-dataset-id="${f.a.id}"]`)!.click();
+  await f.wait(() => f.bench.querySelector("[data-dataset-title]")!.value === f.a.title && f.bench.getAttribute("aria-busy") === "false", "open A");
+  const db = openDatasetStore(f.testHome.home, f.project.project_id);
+  try {
+    db.update(f.a.id, { title: "报价表" });
+    db.append(f.a.id, { rows: [{ cells: { 名称: "新内容" } }] });
+  } finally { db.close(); }
+  f.bench.querySelector("[data-dataset-export-csv]")!.click();
+  await f.wait(() => receipts.length === 1, "export receipt");
+  const words = pageTextForPacks("zh", chinesePagePacks("dataset"));
+  assert.deepEqual(structuredClone(receipts[0]), { verb: "exported", title: "报价表", file: { name: "报价表.csv", format: words("dataset.export.csv-format", { count: 2 }) } });
+});
+
+test("unsubmitted CSV, column requests and version notes follow their table, including a late model reply", { timeout: 45_000 }, async t => {
+  const release = Promise.withResolvers<void>();
+  t.after(() => release.resolve());
+  let held = false;
+  const f = await mountDatasetClient(t, {
+    modelAnswer: () => cogniaScriptedResponse({ name: "submit_answer", input: { name: "付款日期" } }),
+    intercept: async (url, _init, next) => {
+      const reply = await next();
+      if (url.includes("/generate-ai-column")) { held = true; await release.promise; }
+      return reply;
+    },
+  });
+  const field = (name: string) => f.bench.querySelector(`[data-dataset-${name}]`)!;
+  const fields = [field("csv"), field("ai-prompt"), field("version-note")];
+  const values = () => fields.map(input => input.value);
+  const type = (text: string[]) => fields.forEach((input, i) => { input.value = text[i]!; input.dispatchEvent({ type: "input" }); });
+  const open = async (table: typeof f.a) => {
+    f.bench.querySelector(`[data-dataset-id="${table.id}"]`)!.click();
+    await f.wait(() => field("title").value === table.title, table.title);
+  };
+  await open(f.a);
+  type(["甲\n1", "付款时间", "甲的备注"]);
+  field("generate-ai").click();
+  await f.wait(() => held, "delayed response for A");
+  await open(f.b);
+  assert.deepEqual(values(), ["", "", ""]);
+  const draftB = ["乙\n2", "付款时间", "乙的备注"];
+  type(draftB);
+  release.resolve();
+  await f.wait(() => f.bench.getAttribute("aria-busy") === "false", "AI response settled");
+  assert.deepEqual(values(), draftB);
+  await open(f.a);
+  assert.deepEqual(values(), ["甲\n1", "", "甲的备注"]);
+  assert.equal(f.readStored(f.a.id).columns.at(-1)!.name, "付款日期");
+  field("back").click();
+  await f.wait(() => field("stage-workspace").hidden, "back to list");
+  await open(f.b);
+  assert.deepEqual(values(), draftB);
+  assert.deepEqual(f.readStored(f.b.id), f.b);
+});
+
+test("creating a table keeps edits made while its first page loads", { timeout: 45_000 }, async t => {
+  const release = Promise.withResolvers<void>();
+  t.after(() => release.resolve());
+  let delay = false, held = false;
+  const f = await mountDatasetClient(t, { intercept: async (url, _init, next) => {
+    const reply = await next();
+    if (delay && url.includes("/rows?")) { delay = false; held = true; await release.promise; }
+    return reply;
+  } });
+  const title = f.bench.querySelector("[data-dataset-title]")!;
+  f.bench.querySelector(`[data-dataset-id="${f.a.id}"]`)!.click();
+  await f.wait(() => title.value === f.a.title && f.bench.getAttribute("aria-busy") === "false", "open A");
+  delay = true;
+  f.bench.querySelector("[data-dataset-new]")!.click();
+  await f.wait(() => held, "first page of new table");
+  title.value = "表 A 的新标题";
+  title.dispatchEvent({ type: "input" });
+  release.resolve();
+  await f.wait(() => title.value === "" && f.bench.getAttribute("aria-busy") === "false", "opened new table");
+  assert.equal(f.readStored(f.a.id).title, "表 A 的新标题");
+});
+
 test("P1-91: Dataset client renders truncated AI reply via showFailure with its diagnostic callId", { timeout: 45_000 }, async t => {
   const raw = JSON.stringify({ name: "截止" });
   const zhWords = pageTextForPacks("zh", chinesePagePacks("dataset"));
@@ -1193,6 +1283,11 @@ for (const acceptLanguage of ["zh", "en", "ja"] as const) {
     assert.equal(pasteMsg, words("dataset.import.done", { count: 2 }));
     assert.ok(!pasteMsg.toLowerCase().includes({ zh: "文件", en: "file", ja: "ファイル" }[acceptLanguage]),
       "a paste does not claim the person imported a file");
+    input.files = [{ size: 1, arrayBuffer: async () => { throw new Error("fixture file unreadable"); } }];
+    input.dispatchEvent({ type: "change" });
+    await f.wait(() => ready() && !note.hidden, "file read error");
+    assert.equal(note.textContent, words("dataset.import.read-failed"));
+    assert.deepEqual(values(), [["Lee"], ["Kim"]]);
     const csv = "name\nJo";
     const bytes = Uint8Array.from(Buffer.from(csv));
     input.files = [{ size: bytes.byteLength, arrayBuffer: async () => bytes.buffer }];
@@ -1255,7 +1350,7 @@ test("W2-18-DATASET-01/02: a file import finishes before the next press, respect
   descInput.dispatchEvent({ type: "input" });
   file(async () => { throw new Error("fixture file unreadable"); });
   await f.wait(() => reads === 2 && f.bench.getAttribute("aria-busy") === "false", "failed read settles");
-  assert.match(f.bench.querySelector("[data-dataset-note]")!.textContent, /fixture file unreadable/u);
+  assert.equal(f.bench.querySelector("[data-dataset-note]")!.textContent, pageTextForPacks("zh", chinesePagePacks("dataset"))("dataset.import.read-failed"));
   assert.equal(descInput.value, "保留我的说明");
   assert.equal(importCalls.length, 0);
 

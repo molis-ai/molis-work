@@ -54,9 +54,10 @@ async function createTable(page: DatasetPage): Promise<void> {
   const left = page.s.editRev;
   const payload = await page.request<Reply>("POST", page.api, {});
   await page.loadList();
+  const table = await page.readRows(payload.dataset.id);
   // Typed on in the table still open while the new one was made: that is stored before it gives way.
   if (page.s.editRev !== left && !await leaveEditing(page)) return;
-  await page.fillEditor(await page.readRows(payload.dataset.id));
+  await page.fillEditor(table);
   page.placed({ verb: "created", title: datasetDisplayTitle(payload.dataset), object: { kind: "dataset", id: payload.dataset.id } });
 }
 
@@ -129,7 +130,7 @@ async function generateColumn(page: DatasetPage, withModel: boolean): Promise<vo
   }
   s.columnAsks.delete(ask);
   page.scope.assertCurrent();
-  if (el.aiPrompt.value === prompt) el.aiPrompt.value = "";
+  page.submitted(table.id, "aiPrompt", prompt);
   if (s.selected?.id === table.id) {
     page.showNote("");
     // Edits made while the column was being named go first. The Host keeps both, so that save can already bring the column.
@@ -183,7 +184,7 @@ async function importPasted(page: DatasetPage): Promise<void> {
   if (!taken || !current() || s.selected?.id !== id) return;
   await page.fillEditor(taken.table);
   page.scope.assertCurrent();
-  if (el.csvInput.value === csv) el.csvInput.value = "";
+  page.submitted(id, "csvInput", csv);
   sayReplaced(page, id, uiText.text("dataset.import.done", { count: taken.table.row_count }), taken.version);
   await page.loadList();
 }
@@ -208,7 +209,10 @@ async function importFile(page: DatasetPage, input: HTMLInputElement, file: File
     // JSON encoding only adds bytes, so a file already over the bound is refused before it is read into memory.
     assertTableSize(file.size);
     const taken = await replaceWithCsv(page, id, current, async () => {
-      const csv = fileText(new Uint8Array(await file.arrayBuffer()));
+      let buffer: ArrayBuffer;
+      try { buffer = await file.arrayBuffer(); }
+      catch { throw new Error(uiText.text("dataset.import.read-failed")); }
+      const csv = fileText(new Uint8Array(buffer));
       if (csv === null) throw new Error(uiText.text("dataset.import.encoding"));
       const body = { csv };
       if (!current()) return null;
@@ -230,14 +234,14 @@ async function importFile(page: DatasetPage, input: HTMLInputElement, file: File
   }
 }
 
-async function exportTable(page: DatasetPage, run: (target: Dataset, title: string, isCurrent: () => boolean) => Promise<void>): Promise<void> {
+async function exportTable(page: DatasetPage, run: (target: Dataset, isCurrent: () => boolean) => Promise<void>): Promise<void> {
   const { s } = page;
   const seq = s.editorSeq;
   await page.save();
   if (!page.scope.alive || seq !== s.editorSeq || !s.selected) return;
   const target = s.selected;
   const isCurrent = () => page.scope.alive && seq === s.editorSeq && s.selected?.id === target.id;
-  await run(target, datasetDisplayTitle(target), isCurrent);
+  await run(target, isCurrent);
 }
 
 const download = (page: DatasetPage, filename: string, text: string, type: string) => {
@@ -246,20 +250,20 @@ const download = (page: DatasetPage, filename: string, text: string, type: strin
 };
 
 async function exportCsv(page: DatasetPage): Promise<void> {
-  await exportTable(page, async (target, title, isCurrent) => {
-    const payload = await page.request<{ csv?: string }>("GET", datasetUrl(page, target.id, "/export"));
+  await exportTable(page, async (target, isCurrent) => {
+    const { dataset, csv } = await page.request<Reply & { csv: string }>("GET", datasetUrl(page, target.id, "/export"));
     if (!isCurrent()) return;
-    const name = title + ".csv";
-    if (!await download(page, name, "\ufeff" + (payload.csv || ""), "text/csv;charset=utf-8")) return;
-    page.placed({ verb: "exported", title, file: { name, format: uiText.text("dataset.export.csv-format", { count: target.row_count }) } });
+    const title = datasetDisplayTitle(dataset), name = title + ".csv";
+    if (!await download(page, name, "\ufeff" + csv, "text/csv;charset=utf-8")) return;
+    page.placed({ verb: "exported", title, file: { name, format: uiText.text("dataset.export.csv-format", { count: dataset.rows.length }) } });
   });
 }
 
 async function exportJson(page: DatasetPage): Promise<void> {
-  await exportTable(page, async (target, title, isCurrent) => {
+  await exportTable(page, async (target, isCurrent) => {
     const { dataset } = await page.request<Reply>("GET", datasetUrl(page, target.id));
     if (!isCurrent()) return;
-    const name = title + ".json";
+    const title = datasetDisplayTitle(dataset), name = title + ".json";
     if (!await download(page, name, JSON.stringify(datasetContent(dataset), null, 2), "application/json")) return;
     page.placed({ verb: "exported", title, file: { name, format: uiText.text("dataset.export.json-format") } });
   });
@@ -274,7 +278,7 @@ async function saveVersion(page: DatasetPage): Promise<void> {
   await page.request("POST", datasetUrl(page, id, "/versions"), { note });
   page.scope.assertCurrent();
   if (seq !== s.editorSeq || s.selected?.id !== id) return;
-  if (el.versionNote.value === note) el.versionNote.value = "";
+  page.submitted(id, "versionNote", note);
   await page.loadVersions(id);
   if (!page.scope.alive || seq !== s.editorSeq || s.selected?.id !== id) return;
   page.land(el.versionsEl.firstElementChild);
@@ -298,7 +302,7 @@ async function deleteTable(page: DatasetPage): Promise<void> {
     if (s.saveRun) await s.saveRun.catch(() => {});
     if (same()) await page.request("POST", datasetUrl(page, table.id, "/delete"), {});
   })) return;
-  if (same()) page.closeEditor();
+  if (same()) page.closeEditor(true);
   if (page.scope.alive) await page.loadList();
 }
 

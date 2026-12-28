@@ -5,8 +5,6 @@ import { formatDirectoryDate } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { appendMoreButton, textCell, uiText } from "./page.js";
 import type { DatasetPage, Summary } from "./types.js";
 
-const firstLine = (value: string) => value.trim().split("\n")[0]!.trim();
-
 // The directory reads the ordinal from the owner's fixed versions, independently of the draft.
 const fixedCell = (record: Summary): HTMLSpanElement =>
   fixedVersionCell(record.fixed_ordinal, record.fixed_ordinal ? uiText.text("dataset.fixed.label", { version: record.fixed_ordinal }) : "");
@@ -29,7 +27,7 @@ function listRow(record: Summary, selectedId: string | undefined): HTMLElement {
   const columns = record.column_count, rows = record.row_count;
   row.append(
     leading,
-    textCell("plugin-stage-meta dataset-list-about", firstLine(record.description)),
+    textCell("plugin-stage-meta dataset-list-about", record.description),
     textCell("plugin-stage-fact", columns ? uiText.text("dataset.list.size", { columns, rows }) : uiText.text("dataset.list.empty-table")),
     textCell("plugin-stage-meta", formatDirectoryDate(record.updated_at, uiText)),
     fixedCell(record),

@@ -104,9 +104,7 @@ function createDatasetSearchHandlers(withStore: <T>(run: (store: DatasetStore) =
       subject: { kind: "dataset", id: dataset.id }, revision: String(dataset.version), title: `${datasetDisplayTitle(dataset)}.csv`, folder: [],
       media_type: "text/csv", size: null, updated_at: dataset.updated_at, open: { surface: DATASET_PLUGIN_ID, id: dataset.id } })))),
     bindActionHandler(datasetSearchActions.fileContent, ({ subject }) => withStore(store => {
-      let dataset: DatasetRecord;
-      try { dataset = store.get(subject.id); }
-      catch { throw datasetErrors.not_found("Dataset file could not be read", { key: "dataset.error.not-found" }); }
+      const dataset = store.get(subject.id);
       return fileContentOf({ subject, revision: String(dataset.version), title: `${datasetDisplayTitle(dataset)}.csv`, media_type: "text/csv", text: fixedDatasetCsv(fixedDatasetContent(dataset)) });
     })),
     bindActionHandler(datasetSearchActions.subject, (input, caller) => withStore(store => {

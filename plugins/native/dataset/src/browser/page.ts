@@ -124,7 +124,7 @@ export function createPage(host: DatasetHost, scope: Scope, bench: HTMLElement):
     renderList: notInstalled("renderList"), markSelected: notInstalled("markSelected"), remember: notInstalled("remember"),
     loadList: notInstalled("loadList"), listFailed: notInstalled("listFailed"),
     readRows: notInstalled("readRows"), readAgain: notInstalled("readAgain"), turnTo: notInstalled("turnTo"), loadTotals: notInstalled("loadTotals"), checkSave: notInstalled("checkSave"),
-    fillEditor: notInstalled("fillEditor"), closeEditor: notInstalled("closeEditor"), save: notInstalled("save"), queueSave: notInstalled("queueSave"),
+    fillEditor: notInstalled("fillEditor"), closeEditor: notInstalled("closeEditor"), submitted: notInstalled("submitted"), save: notInstalled("save"), queueSave: notInstalled("queueSave"),
     bringIn: notInstalled("bringIn"), unsaved: notInstalled("unsaved"), showSaveFailure: notInstalled("showSaveFailure"), choose: notInstalled("choose"),
   };
   return page;
@@ -137,7 +137,7 @@ export function installStatus(page: DatasetPage): void {
   /** The table on screen, for the placement bar and the Assistant. */
   page.publishContext = () => {
     const context: { plugin_id: string; surface_title: string; object?: { kind: string; id: string; version: number; title: string }; unsaved?: boolean } = {
-      plugin_id: page.host.pluginId, surface_title: "Dataset",
+      plugin_id: page.host.pluginId, surface_title: uiText.text("dataset.directory.name"),
     };
     if (s.selected) {
       context.object = { kind: "dataset", id: s.selected.id, version: s.selected.version, title: el.titleInput.value || s.selected.title };

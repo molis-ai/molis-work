@@ -62,6 +62,10 @@ test("Dataset names a column in the open table, sharing edits across languages a
     }
     await waitFor(`document.querySelector('${row}[aria-selected="true"]') && !document.querySelector('[data-dataset-stage-workspace]').hidden`);
     assert.equal(await evaluate("document.querySelector('[data-dataset-artifact-bar]').textContent.trim()"), words("dataset.fixed.save"));
+    assert.equal(await evaluate("document.querySelector('[data-column-name]').getAttribute('aria-label')"), words("dataset.column.name-label", { n: 1 }));
+    assert.equal(await evaluate("document.querySelector('[data-column-type]').getAttribute('aria-label')"), words("dataset.column.type-label", { n: 1 }));
+    assert.equal(await evaluate("document.querySelector('[data-column-remove]').getAttribute('aria-label')"), words("dataset.column.remove", { n: 1 }));
+    assert.equal(await evaluate("document.querySelector('[data-row-remove]').getAttribute('aria-label')"), words("dataset.row.remove", { row: 1 }));
     assert.equal(await evaluate("document.querySelector('[data-dataset-snapshot]').textContent.trim()"), words("dataset.version.save"));
     assert.equal(await evaluate("!!document.querySelector('label > [data-dataset-ai-prompt]')"), true);
     assert.equal(await evaluate("document.querySelector('[data-dataset-generate]').closest('label')"), null);
@@ -171,7 +175,8 @@ test("Dataset builds its empty table in the frame, takes a paste and filters the
   assert.equal(await evaluate("!!document.querySelector('[data-dataset-column-name],[data-dataset-column-type]')"), false);
   await click("[data-dataset-paste-open]");
   await waitFor("document.activeElement.matches('[data-dataset-csv]')");
-  assert.equal(await evaluate("document.querySelector('.dataset-panel summary span').textContent"), "导入 CSV（替换当前表，可撤销）");
+  const words = pageTextForPacks("zh", [shippedPagePack("dataset", "zh")]);
+  assert.equal(await evaluate("document.querySelector('.dataset-panel summary span').textContent"), words("dataset.import.summary"));
   await frameCommand("Input.insertText", { text: "列\nA\nB\nC\nD\nE\nF\nG\nH" });
   await click("[data-dataset-import]");
   await waitFor("document.querySelector('input[type=search][data-dataset-filter]').checkVisibility()");
@@ -299,6 +304,7 @@ test("123-2 Dataset: a long table is edited a page at a time, its sums follow, a
     window.molisWorkRequest = Object.assign(async (url, init) => {
       const save = init?.method === 'POST' && new URL(url, 'http://plugin.invalid').pathname.endsWith('/datasets/${dataset.id}');
       if (save) window.saves++;
+      if (save && window.offline) throw Object.assign(new Error('offline'), { code: 'fixture.unknown', recovery: 'check_result' });
       const answer = await original(url, init);
       if (save && window.loseAnswer) throw Object.assign(new Error('no answer'), { code: 'fixture.unknown', recovery: 'check_result' });
       return answer;
@@ -338,6 +344,18 @@ test("123-2 Dataset: a long table is edited a page at a time, its sums follow, a
   assert.equal(await evaluate("window.saves"), 1);
   await evaluate("window.loseAnswer = false");
 
+  // A write which never reached the Host is sent once after the check.
+  await evaluate("window.offline = true");
+  await click(first);
+  await write("10");
+  await waitFor(`${status}.dataset.mwState === 'failed'`);
+  assert.equal(Object.values((await stored()).rows[0]!.cells)[2], "9");
+  await evaluate("window.offline = false");
+  await click("[data-save-retry]");
+  await waitFor(`${foot}.includes('533')`);
+  assert.equal(await evaluate("window.saves"), 3);
+  assert.equal(Object.values((await stored()).rows[0]!.cells)[2], "10");
+
   // A filter pages through its matches; a new row goes under the last one, with nothing filtered out.
   await click("[data-dataset-filter]");
   await frameCommand("Input.insertText", { text: "夜场" });
@@ -348,5 +366,5 @@ test("123-2 Dataset: a long table is edited a page at a time, its sums follow, a
   await frameCommand("Input.insertText", { text: "何川" });
   await waitFor(`${status}.dataset.mwState === 'saved'`);
   const table = await stored();
-  assert.deepEqual([table.rows.length, Object.values(table.rows.at(-1)!.cells), Object.values(table.rows[0]!.cells)], [121, ["何川", "", "", ""], ["青禾社区放映志愿者小组联络处", "2026-12-18", "9", "夜场"]]);
+  assert.deepEqual([table.rows.length, Object.values(table.rows.at(-1)!.cells), Object.values(table.rows[0]!.cells)], [121, ["何川", "", "", ""], ["青禾社区放映志愿者小组联络处", "2026-12-18", "10", "夜场"]]);
 });

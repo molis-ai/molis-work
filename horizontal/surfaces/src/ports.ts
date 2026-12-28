@@ -99,7 +99,8 @@ export interface SurfaceComposePorts extends SurfaceCallPorts {
   discover(): SurfaceActionDirectory | Promise<SurfaceActionDirectory>;
   values(action: ActionView, input: PresentationValuesInput, signal: AbortSignal, assertCurrent: () => void): Promise<PresentationValues>;
   subject: SurfaceSubjectReader;
-  attention(): readonly AttentionSurfaceEntry[];
+  /** Keep the readable entries when one source cannot be read. A complete empty list is a separate answer. */
+  attention(onIncomplete?: () => void): readonly AttentionSurfaceEntry[];
   relations(candidates: readonly PlacedObject[]): readonly SurfaceRelation[];
   diagnostic?(event: "values_unavailable" | "overview_unavailable" | "action_missing", details: { plugin_id?: string; provider_id?: string; ref?: string; reason?: string }): void;
 }

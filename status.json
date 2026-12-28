@@ -1,6 +1,6 @@
 {
   "revision": "29d3934427f91e2bfda9889cb6c2e6bebb40878c",
-  "generatedAt": "2026-12-28T02:00:20Z",
+  "generatedAt": "2026-12-28T02:02:43Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 3,
@@ -10521,6 +10521,10 @@
     {
       "number": 4368,
       "title": "fix(workbench): 编辑或关闭凭据表单后停止重试，移除连接前明确账号"
+    },
+    {
+      "number": 4369,
+      "title": "按单次请求统计事项列表和内容页的目录读取次数"
     }
   ]
 }

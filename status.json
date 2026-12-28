@@ -1,6 +1,6 @@
 {
-  "revision": "050a951735734311f7f5657a83ab7566888d2955",
-  "generatedAt": "2026-12-28T17:50:41Z",
+  "revision": "a3f2577b9495983dd3dca296a7410d9da8e21e0a",
+  "generatedAt": "2026-12-28T18:10:57Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 6,
@@ -8984,7 +8984,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/050a951735734311f7f5657a83ab7566888d2955/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/a3f2577b9495983dd3dca296a7410d9da8e21e0a/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10166,10 +10166,6 @@
       "title": "docs: 2026-12-26 日评文档、SSOT 与 Skill 收口"
     },
     {
-      "number": 4446,
-      "title": "搜索个人内容时排除项目事项，按插件全名回车定位"
-    },
-    {
       "number": 4454,
       "title": "简报首屏区分汇总保存与请助理撰写"
     },
@@ -10224,14 +10220,6 @@
     {
       "number": 4511,
       "title": "助理读旧附件时，过程行写出是哪一份"
-    },
-    {
-      "number": 4513,
-      "title": "合并插件目录和页头的重复样式，恢复共用资源预算"
-    },
-    {
-      "number": 4514,
-      "title": "订阅阅读页区分来源类型和手工标签"
     },
     {
       "number": 4515,
@@ -10300,6 +10288,14 @@
     {
       "number": 4536,
       "title": "图片生成的 C3-4 测试只数自己那张表的查询，不再被后台刷新索引误伤"
+    },
+    {
+      "number": 4538,
+      "title": "修复外部连接的插件账号分配，支持按分类浏览和搜索全部服务"
+    },
+    {
+      "number": 4539,
+      "title": "问题记录手工保存时直接提示缺少的字段"
     }
   ]
 }

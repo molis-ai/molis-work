@@ -1,6 +1,6 @@
 // WUA-33 High-priority recovery: pending browser close/Host restart and Auth unavailable during logout.
 // V2U-04/06/07: actual installation Host + actual Auth/D1 + Chrome. Only delivery is an explicit mock.
-import {requestPhoneChallenge} from './account-test-phone-challenge.mjs';
+import {expectNoAccountCookie,requestPhoneChallenge} from './account-test-phone-challenge.mjs';
 import assert from 'node:assert/strict';
 import {channel} from 'node:diagnostics_channel';
 const pageEvents=[];channel('molis-work.account-pages').subscribe(event=>pageEvents.push({event:event.event,reason:event.reason}));
@@ -11,6 +11,7 @@ import {tmpdir} from 'node:os';
 import {join,resolve,isAbsolute} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {createDesktopWebHost} from '@molis-ai/molis-work-app-desktop';
+import {readWorkbenchText} from '@molis-ai/molis-work-host-base';
 import {NATIVE_SESSION_FILE,NATIVE_SESSION_HEADER} from '@molis-ai/molis-work-app-local-host/testing';
 import {ChromeHarness} from '@molis-ai/molis-work-test-kit/browser';
 const source=process.env.MOLIS_AUTH_SOURCE;assert.ok(source&&isAbsolute(source));
@@ -29,7 +30,28 @@ async function browserCookie(){const result=await page.command('Network.getCooki
 async function begin(){const state=await json('/api/personal/status?page=integration-owner');let prepared='';if(state.identity){const start=await json('/api/personal/prepare?action=start&page=integration-owner&intent=switch',{});await json('/api/personal/prepare?action=ack&page=integration-owner&id='+start.id,{});const deadline=Date.now()+10000;while(true){const state=await json('/api/personal/status?page=integration-owner');if(state.preparation&&state.preparation.id===start.id&&state.preparation.ready)break;assert.ok(Date.now()<deadline,'all open pages must save and acknowledge account switch');await new Promise(resolve=>setTimeout(resolve,50));}prepared='&page=integration-owner&preparation='+start.id;}const start=await json('/api/personal/'+(state.identity?'switch':'login')+'?returnTo=%2F'+prepared,{});const value=cookie.split('=');await page.command('Network.setCookie',{name:value[0],value:value[1],url:origin,httpOnly:true,sameSite:'Lax'});return start;}
 function navigationTo(matches){return new Promise((resolve,reject)=>{const timer=setTimeout(()=>{stop();reject(Error('Expected login navigation'));},15000);const stop=browser.on('Page.frameNavigated',(params,session)=>{if(session===page.sessionId&&!params.frame.parentId&&matches(new URL(params.frame.url))){clearTimeout(timer);stop();resolve();}});});}
 async function openEntry(){const arrived=navigationTo(url=>url.origin===origin&&url.searchParams.get('accountEntry')==='1');await page.command('Page.navigate',{url:origin});await arrived;await page.wait("Boolean(document.querySelector('.account-dialog input[name=address]'))");}
-async function login(phone,direct=false){await proxy.env.DB.prepare('UPDATE auth_rate_bucket SET expires_at=0').run();let started,previousPage;if(direct){await openEntry();await browserCookie();started=await json('/api/personal/login',{});assert.equal(await page.evaluate("new URL(location.href).searchParams.get('accountLogin')"),new URL(started.loginUrl).searchParams.get('accountLogin'));assert.equal(await page.evaluate("Boolean(document.querySelector('#mw-account-menu'))"),false);await openEntry();assert.equal(await page.evaluate("new URL(location.href).searchParams.get('accountLogin')"),new URL(started.loginUrl).searchParams.get('accountLogin'));}else{started=await begin();previousPage=page;page=await browser.page();await page.command('Page.enable');await page.command('Network.enable');await page.command('Page.addScriptToEvaluateOnNewDocument',{source:`(()=>{const original=fetch;window.fetch=async(...args)=>{const r=await original(...args);if(!r.ok)window.qaFailure={path:new URL(args[0],location.href).pathname,status:r.status,step:args[1]?.body?JSON.parse(args[1].body).step:undefined,body:await r.clone().json().catch(()=>null)};return r;};})()`});await page.viewport(1440,900);await page.command('Page.navigate',{url:started.loginUrl});}await page.command('Page.bringToFront');await page.wait("Boolean(document.querySelector('.account-dialog input[name=address]'))");if(direct)await page.screenshot(join(evidence,'direct-login.png'));await requestPhoneChallenge(page,phone.slice(3));const sent=await proxy.env.DB.prepare('SELECT credential FROM auth_mock_delivery WHERE destination=? ORDER BY created_at DESC LIMIT 1').bind(phone).first();assert.ok(sent);await page.fill('input[name=code]',sent.credential);const completed=direct?navigationTo(url=>url.origin===origin&&!url.searchParams.has('accountLogin')):null;await page.click('.account-form button[type=submit]');if(completed)await completed;await page.wait(direct?"document.readyState==='complete' && !document.body.hasAttribute('data-account-entry')":"Boolean(document.querySelector('[data-account-login-complete]')) && !document.querySelector('.account-dialog')");await browserCookie();const status=await json('/api/personal/status?attempt='+started.loginAttempt);assert.equal(status.ready,true);assert.equal(status.loginCompleted,true);assert.equal(status.viewToken,undefined);await readControl();const account=(await json('/api/account/session')).data;assert.equal(account.state,'AUTHENTICATED');assert.equal(account.user.userId,status.identity.userId);if(previousPage)await browser.command('Target.closeTarget',{targetId:previousPage.targetId});return status;}
+async function login(phone,direct=false){await proxy.env.DB.prepare('UPDATE auth_rate_bucket SET expires_at=0').run();let started,previousPage;if(direct){
+// LOGIN-03: two page loads do not begin sign-in. Only submitting the form reserves an attempt.
+ let starts=0;
+ const countStart=req=>{if(req.method==='POST'&&req.url.startsWith('/api/personal/login'))starts++;};
+ server.on('request',countStart);
+ for(let n=0;n<2;n++){
+  await openEntry();
+  assert.equal(await page.evaluate("new URL(location.href).searchParams.has('accountLogin')"),false);
+  assert.equal(await page.evaluate("Boolean(document.querySelector('#mw-account-menu'))"),false);
+  assert.equal(starts,0);
+ }
+ server.off('request',countStart);
+ await page.evaluate(`{const call=window.molisWorkRequest;window.molisWorkRequest=Object.assign(async(...args)=>{const result=await call(...args);if(result?.loginAttempt)window.startedId=result.loginAttempt;return result;},call);}`);
+}else{started=await begin();previousPage=page;page=await browser.page();await page.command('Page.enable');await page.command('Network.enable');await page.command('Page.addScriptToEvaluateOnNewDocument',{source:`(()=>{const original=fetch;window.fetch=async(...args)=>{const r=await original(...args);if(!r.ok)window.qaFailure={path:new URL(args[0],location.href).pathname,status:r.status,step:args[1]?.body?JSON.parse(args[1].body).step:undefined,body:await r.clone().json().catch(()=>null)};return r;};})()`});await page.viewport(1440,900);await page.command('Page.navigate',{url:started.loginUrl});}await page.command('Page.bringToFront');await page.wait("Boolean(document.querySelector('.account-dialog input[name=address]'))");if(direct)await page.screenshot(join(evidence,'direct-login.png'));await requestPhoneChallenge(page,phone.slice(3));
+if(direct){
+ await browserCookie();
+ started=await json('/api/personal/login',{});
+ assert.ok(started.loginAttempt);
+ assert.equal(started.loginAttempt,await page.evaluate('window.startedId'));
+ assert.equal((await json('/api/personal/login',{})).loginUrl,started.loginUrl);
+}
+const sent=await proxy.env.DB.prepare('SELECT credential FROM auth_mock_delivery WHERE destination=? ORDER BY created_at DESC LIMIT 1').bind(phone).first();assert.ok(sent);await page.fill('input[name=code]',sent.credential);const completed=direct?navigationTo(url=>url.origin===origin&&!url.searchParams.has('accountLogin')):null;await page.click('.account-form button[type=submit]');if(completed)await completed;await page.wait(direct?"document.readyState==='complete' && !document.body.hasAttribute('data-account-entry')":"Boolean(document.querySelector('[data-account-login-complete]')) && !document.querySelector('.account-dialog')");await browserCookie();const status=await json('/api/personal/status?attempt='+started.loginAttempt);assert.equal(status.ready,true);assert.equal(status.loginCompleted,true);assert.equal(status.viewToken,undefined);await readControl();const account=(await json('/api/account/session')).data;assert.equal(account.state,'AUTHENTICATED');assert.equal(account.user.userId,status.identity.userId);if(previousPage)await browser.command('Target.closeTarget',{targetId:previousPage.targetId});return status;}
 try{
  authOrigin=await listen(authServer);const reserve=http.createServer();origin=await listen(reserve);await close(reserve);
  proxy=await getRustProxy({AUTH_ORIGIN:authOrigin,UNIFIED_ACCOUNT_CONFIG:JSON.stringify({environmentId:'unified-local',kind:'LOCAL',authOrigin,providerMode:'MOCK',deliveryMode:'MOCK'})});await initializeLocalRuntime(proxy,false);
@@ -37,7 +59,16 @@ try{
  process.env.MOLIS_WORK_ACCOUNT_CONFIG=JSON.stringify({environmentId:'unified-local',environmentKind:'LOCAL',authOrigin,productOrigin:origin,applicationId:'molis-work-unified-local-app',clientId:'molis-work-unified-local',redirectAllowlist:[origin+'/account/callback'],providerMode:'MOCK',deliveryMode:'MOCK'});
  const boot=()=>createDesktopWebHost({ptyClientFilePath:()=>resolve('dist/web/pty-client.js')})({homeDirectory:home,controlToken:rootToken});server=boot();await listen(server,Number(new URL(origin).port));
  browser=await ChromeHarness.start(join(home,'chrome'));assert.ok(browser);page=await browser.page();await page.command('Page.enable');await page.command('Network.enable');await page.command('Page.addScriptToEvaluateOnNewDocument',{source:`(()=>{const original=fetch;window.fetch=async(...args)=>{const r=await original(...args);if(!r.ok)window.qaFailure={path:new URL(args[0],location.href).pathname,status:r.status,step:args[1]?.body?JSON.parse(args[1].body).step:undefined,body:await r.clone().json().catch(()=>null)};return r;};})()`});await page.viewport(1440,900);
- await openEntry();process.stdout.write('HIGH entry opened\n');await page.wait("document.readyState==='complete'");const abandoned=await page.evaluate('location.href');await browser.command('Target.closeTarget',{targetId:page.targetId});process.stdout.write('HIGH page closed\n');await close(server);server=boot();await listen(server,Number(new URL(origin).port));page=await browser.page();await page.command('Page.enable');await page.command('Network.enable');await page.viewport(1440,900);process.stdout.write('HIGH host restarted\n');await page.command('Page.navigate',{url:abandoned});for(let retry=0;;retry++){try{await page.wait("document.readyState==='complete' && Boolean(document.querySelector('.account-dialog input[name=address]'))");break;}catch(error){if(retry>=3||!String(error).includes('navigated or closed'))throw error;}}process.stdout.write('PASS pending login browser close and Host restart recover entry\n');
+ await openEntry();process.stdout.write('HIGH entry opened\n');await page.wait("document.readyState==='complete'");
+ await expectNoAccountCookie(page,origin);
+ await requestPhoneChallenge(page,'13800000613');
+ await browserCookie();
+ assert.equal((await json('/api/personal/status')).loginPending,true);
+ const pending=await json('/api/personal/login',{});
+ assert.ok(pending.loginAttempt);
+ const abandoned=pending.loginUrl;
+ assert.ok(new URL(abandoned).searchParams.get('accountLogin'));
+ await browser.command('Target.closeTarget',{targetId:page.targetId});process.stdout.write('HIGH page closed\n');await close(server);server=boot();await listen(server,Number(new URL(origin).port));page=await browser.page();await page.command('Page.enable');await page.command('Network.enable');await page.viewport(1440,900);process.stdout.write('HIGH host restarted\n');await page.command('Page.navigate',{url:abandoned});for(let retry=0;;retry++){try{await page.wait("document.readyState==='complete' && Boolean(document.querySelector('.account-dialog input[name=address]'))");break;}catch(error){if(retry>=3||!String(error).includes('navigated or closed'))throw error;}}process.stdout.write('PASS pending login browser close and Host restart recover entry\n');
 
  const a=await login('+8613800000611',true);process.stdout.write('PASS installation login A\n');const firstAToken=control;const repeated=await login('+8613800000611');assert.equal(repeated.identity.userId,a.identity.userId);assert.notEqual(control,firstAToken);assert.equal((await json('/api/personal/status')).preparation,null);process.stdout.write('PASS WUA-30 same-user replacement retires old login and clears preparation\n');const aCookie=cookie,aToken=control;const project=(await json('/api/settings/projects',{display_name:'A original',user_confirmed:true},201)).project;assert.ok(existsSync(project.database_path));
  for(const width of [1440,1024,390])for(const theme of ['light','dark']){await page.viewport(width,900);await page.evaluate(`document.documentElement.dataset.theme=document.documentElement.dataset.resolvedTheme=${JSON.stringify(theme)}`);assert.ok(await page.evaluate('document.documentElement.scrollWidth<=innerWidth'));await page.screenshot(join(evidence,'login-'+width+'-'+theme+'.png'));}
@@ -56,22 +87,25 @@ try{
  let cookieCleared=false;server.prependListener('request',(req,res)=>{if(req.url?.startsWith('/api/personal/logout'))res.once('finish',()=>{cookieCleared=String(res.getHeader('set-cookie')).includes('molis-work-session=;')&&String(res.getHeader('set-cookie')).includes('Max-Age=0');});});
  authOnline=false;
  const signedOut=navigationTo(url=>url.searchParams.get('accountEntry')==='1');await page.click('.account-dialog [data-personal-action=logout]');await signedOut;
- // Auth is deliberately offline: the anonymous entry reports that sign-in is unavailable until it can load the methods.
+ // An empty 503 from Auth must leave a visible recovery path without an active account.
  await page.wait(`(() => {
    const entry = document.querySelector('[data-account-entry]');
-   const message = entry?.querySelector('.account-message');
-   const retry = entry?.querySelector('[data-account-entry-retry]');
-   return message?.checkVisibility() && message.textContent === '暂时无法完成，请重试或重新开始。' && retry?.checkVisibility() && !retry.disabled;
+   const message = entry?.querySelector('.account-message[role=alert]');
+   const retry = entry?.querySelector('.account-form button[type=button]');
+   return window.qaFailure?.status === 502 && window.qaFailure.body?.code === 'account.upstream_invalid'
+     && message?.checkVisibility() && !!message.textContent.trim()
+     && retry?.textContent === globalThis.t.text('common.control.retry') && retry?.checkVisibility() && !retry.disabled;
  })()`);
  assert.equal(await page.evaluate("Boolean(document.querySelector('.account-dialog input[name=address]'))"),false);
  assert.equal((await json('/api/personal/status',undefined,200,{'x-molis-work-control-token':rootToken})).identity,null);
- assert.equal(cookieCleared,true,'logout clears the authenticated cookie before the new anonymous login begins');await browserCookie();assert.equal((await json('/api/personal/status',undefined,200,{'x-molis-work-control-token':rootToken})).identity,null);control=rootToken;authOnline=true;await login('+8613800000611',true);
+ assert.equal(cookieCleared,true,'logout clears the authenticated cookie before the new anonymous login begins');await expectNoAccountCookie(page,origin);cookie='';assert.equal((await json('/api/personal/status',undefined,200,{'x-molis-work-control-token':rootToken})).identity,null);control=rootToken;authOnline=true;await login('+8613800000611',true);
  process.stdout.write('PASS WUA-29 direct entry, owner resume and real logout/relogin without account menu\n');
  // WUA-30: opening the home while another page prepares must recover without exposing raw JSON or starting a new login.
  await json('/api/personal/status?page=html-wait-owner');
  const waiting=await json('/api/personal/prepare?action=start&page=html-wait-owner&intent=logout',{});
  const waitPage=await browser.page();await waitPage.command('Page.enable');await waitPage.command('Page.navigate',{url:origin});
- await waitPage.wait("document.querySelector('[data-account-entry-status]')?.textContent==='正在切换账号，请稍候。'");
+ const switching=readWorkbenchText('common.error.account-switching','zh');
+ await waitPage.wait(`document.querySelector('[data-account-entry-status]')?.textContent===${JSON.stringify(switching)}`);
  assert.equal(await waitPage.evaluate("Boolean(document.querySelector('.account-dialog'))"),false);
  assert.equal((await json('/api/personal/status')).loginPending,false);
  let recovered=false;const stopRecovery=browser.on('Page.frameNavigated',(params,session)=>{if(session===waitPage.sessionId&&!params.frame.parentId)recovered=true;});

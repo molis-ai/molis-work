@@ -1,6 +1,6 @@
 {
-  "revision": "c84b0a0ae6411cf55046a00de405344699a96586",
-  "generatedAt": "2026-12-28T20:42:09Z",
+  "revision": "0e7794f05d932f1d6510f6d150cd677f293a5b4f",
+  "generatedAt": "2026-12-28T20:59:46Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 5,
@@ -8981,7 +8981,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/c84b0a0ae6411cf55046a00de405344699a96586/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/0e7794f05d932f1d6510f6d150cd677f293a5b4f/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10117,24 +10117,8 @@
       "title": "按 Billing 个人套餐权益统一 Work 同步额度与 D1 原子计量"
     },
     {
-      "number": 4226,
-      "title": "委派写入按原审核项交付本人的核对结果"
-    },
-    {
       "number": 4241,
       "title": "切换模型后按本次回执显示上下文用量和估算状态"
-    },
-    {
-      "number": 4274,
-      "title": "等待者和 Coding 按待答问题及修订识别同数量换题"
-    },
-    {
-      "number": 4288,
-      "title": "122-3 · 事和事的关联：决定 128、方案和样稿"
-    },
-    {
-      "number": 4306,
-      "title": "以实际开轮回执交付收卡和收回子任务的结果"
     },
     {
       "number": 4454,
@@ -10235,6 +10219,18 @@
     {
       "number": 4549,
       "title": "工作台 · 联合验证官方插件目录、搜索条件与草稿返回"
+    },
+    {
+      "number": 4550,
+      "title": "帮手写入结果未知时，列表和详情同步显示待核对"
+    },
+    {
+      "number": 4551,
+      "title": "重启后答完帮手的问题，原对话可以继续"
+    },
+    {
+      "number": 4552,
+      "title": "在窄窗说明跳过引导会创建空项目"
     }
   ]
 }

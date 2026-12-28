@@ -4,6 +4,7 @@ import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { agentErrors } from "../errors.js";
 import { hostStarting } from "./prologue-collaboration.js";
 import { endStep, handedOutUnder, isWorkPart, isWorkRoot } from "./prologue-work-graphs.js";
+import type { WaitCancellation } from "./prologue-wait-views.js";
 import { personsOwn, unsent } from "../dispatch/parts.js";
 import { planOfCell, sameSessionOwner, type SessionIndex, type SessionIndexStore } from "./prologue-session-index.js";
 import { askPerson } from "./prologue-person-asks.js";
@@ -69,9 +70,10 @@ async function endConversationParts(
   session: string,
   actor_id: string | undefined,
   note: string,
-  on?: { readonly board: string; readonly node: string },
+  on?: WaitCancellation,
 ): Promise<number> {
   const saved = await ctx.indexOf(session), own = await ctx.conversation(session);
+  on?.check();
   // One the app was killed over is held by whoever handed it out since: whose it is its last round says, and its board this conversation's record.
   const from = saved.handed_from?.board;
   const boards = new Set([...elsewhereBoards(ctx, saved, own).map(({ ref }) => ref.id), ...(from && ctx.owners.get(from)?.kind === "conversation" ? [from] : [])]);
@@ -80,11 +82,12 @@ async function endConversationParts(
     .filter(node => mine(node) && !ENDED_CELL.includes(node.state) && (!on || on.board === board && on.node === node.id))
     .map(({ id: node }) => ({ board, node })));
   for (const { board, node } of open) {
-    await endStep(ctx.runtime, { taskboard_id: board, node_id: node, note, ...(actor_id ? { actor_id } : {}) });
+    await endStep(ctx.runtime, { taskboard_id: board, node_id: node, note, ...(actor_id ? { actor_id } : {}) }, undefined, on);
     const giver = ctx.conversationOf(board);
     if (giver) await ctx.index.handouts.load(giver);
     const sent = giver ? ctx.index.handouts.of(giver).find(one => one.pending?.node_id === node) : undefined;
-    if (giver && sent) await ctx.index.handouts.write(giver, sent.part_id, now => now?.pending?.node_id === node ? unsent(now) : now);
+    if (giver && sent) await ctx.index.handouts.write(giver, sent.part_id, now => now?.pending?.node_id === node
+      && (!on || now.pending.generation === on.generation && now.pending.parent_session === giver) ? unsent(now) : now);
   }
   return open.length;
 }
@@ -213,7 +216,7 @@ export function createConversationBoards(runtime: Runtime, index: SessionIndexSt
   const project = createProjectBoardProjection(ctx, live, closing, taken);
 
   return {
-    endParts: (session: string, actor_id: string | undefined, note: string, on?: { readonly board: string; readonly node: string }) =>
+    endParts: (session: string, actor_id: string | undefined, note: string, on?: WaitCancellation) =>
       endConversationParts(ctx, session, actor_id, note, on),
     owner: (board: string): BoardOwner | undefined => ctx.owners.get(board),
     /** The conversation a board is of: null once that was deleted. */

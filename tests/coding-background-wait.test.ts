@@ -61,6 +61,94 @@ test("a cancellation that lost the step or its start race neither closes another
   assert.deepEqual(effects, ["queued"]);
 });
 
+for (const race of ["after-mark", "new-assignee", "new-wait", "during-cancel", "report-conflict", "same-part", "same-wait", "new-pending"] as const)
+test(`a cancellation remains tied to the selected part through settlement and retries: ${race}`, async () => {
+  const { createPrologueWaits } = await import("../horizontal/agent-host/dist/adapters/prologue-wait-views.js");
+  const { createConversationBoards } = await import("../horizontal/agent-host/dist/adapters/prologue-conversation-board.js");
+  const session = { kind: "session", id: "part", revision: 1 };
+  const ref = { kind: "task-board", id: "board", revision: 1 };
+  const scope = { kind: "board-step", board: ref.id, node: "step", generation: 2 };
+  const armed = race === "during-cancel" || race === "same-wait";
+  const wait = { session, scope, state: armed ? "waiting" : "satisfied", ref: { id: "wait" } };
+  const continuation = { wait, state: armed ? "armed" : "eligible", target: { session }, requestKey: "key" };
+  const step = { id: scope.node, parent: "work", generation: 2, state: "waiting", assignee: session, attempts: [{ session }], continuation };
+  const board = { ref, nodes: [step], version: 6 };
+  let pending = { node_id: step.id, parent_session: "giver", generation: 2 };
+  const cancelled: string[] = [], ended: number[] = [];
+  let reports = 0, cleared = 0;
+  const replace = () => {
+    board.version++;
+    if (race === "new-assignee") step.assignee = { ...session, id: "other" };
+    else if (race === "new-wait") step.continuation = { ...continuation, wait: { ...wait, ref: { id: "another" } }, requestKey: "new" };
+    else { step.generation++; step.state = "running"; }
+  };
+  const runtime = {
+    readClock: async () => ({ wallTimeMs: 1234 }),
+    waits: {
+      get: () => wait,
+      list: () => wait.state === "waiting" ? [wait] : [],
+      async cancel(id: string) {
+        cancelled.push(id);
+        wait.state = continuation.state = "cancelled";
+        step.state = "ready";
+        board.version++;
+        if (race === "during-cancel") replace();
+      },
+    },
+    boards: {
+      open: async ({ key }: { key: string }) => key.endsWith("giver") ? board : { ref: { ...ref, id: "own" } },
+      assignedTo: () => [board],
+      get: () => board,
+      async report({ expectedVersion, to }: { expectedVersion: number; to: string }) {
+        assert.equal(expectedVersion, board.version);
+        assert.equal(to, "cancelled");
+        if (++reports === 1 && (race === "report-conflict" || race === "same-part")) {
+          if (race === "report-conflict") replace(); else board.version++;
+          throw Object.assign(new Error("updated"), { code: "TASKBOARD_CONFLICT" });
+        }
+        ended.push(step.generation);
+        step.state = to;
+        step.generation++;
+      },
+    },
+  };
+  const handout = () => ({ part_id: session.id, pending });
+  const index = {
+    read: async (id: string) => ({ owner: { project_id: "project" }, ref: { ...session, id } }),
+    handouts: {
+      load: async () => {}, of: () => [handout()],
+      async write(_giver: string, _part: string, update: (value: ReturnType<typeof handout>) => { pending?: unknown }) {
+        if (race === "new-pending") pending = { ...pending, generation: 3 };
+        if (!update(handout()).pending) cleared++;
+      },
+    },
+  };
+  const boards = createConversationBoards(runtime as never, index as never, {} as never, () => false);
+  await boards.open("giver");
+  await boards.open(session.id);
+  const sessions = {
+    project: async () => "project",
+    async givenUp(_id: string, _at: string, check: () => void) {
+      check();
+      if (race === "after-mark" || race === "new-assignee" || race === "new-wait") replace();
+    },
+    endParts: async (...args: Parameters<typeof boards.endParts>) => await boards.endParts(...args) > 0,
+  };
+  const starts = { starting: new Set<string>(), underWay: () => undefined };
+  const { collaboration } = createPrologueWaits(runtime as never, sessions as never, starts as never, {} as never);
+  const press = collaboration.control("project", { kind: "cancel-wait", wait_id: wait.ref.id }, "person");
+  if (race === "same-part" || race === "same-wait" || race === "new-pending") {
+    assert.deepEqual(await press, { session_id: session.id });
+    assert.deepEqual(ended, [scope.generation]);
+    assert.equal(cleared, race === "new-pending" ? 0 : 1);
+  } else {
+    await assert.rejects(press, { code: "agent.collaboration_conflict", text_key: "workbench.prologue.error.wait-ended" });
+    assert.deepEqual(ended, []);
+    assert.equal(cleared, 0);
+  }
+  assert.deepEqual(cancelled, armed ? [wait.ref.id] : []);
+});
+
 test("a round leaves a long command running in the background and parks on it: nothing is spent while it runs, its end wakes the session, and a restart cuts it off rather than losing it", { timeout: 120_000 }, async t => {
   const root = await mkdtemp(join(tmpdir(), "molis-background-wait-"));
   await writeFile(join(root, "README.md"), "sandbox\n");

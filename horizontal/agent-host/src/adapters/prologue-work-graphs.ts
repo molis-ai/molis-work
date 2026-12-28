@@ -25,7 +25,7 @@ import {
   type Node,
   type RoundsTogether,
 } from "./prologue-work-waits.js";
-import { createPrologueWaits, createWorkJobs, followedJobOf, goesOnFrom } from "./prologue-wait-views.js";
+import { createPrologueWaits, createWorkJobs, followedJobOf, goesOnFrom, type WaitCancellation } from "./prologue-wait-views.js";
 
 export { createPrologueWaits, createWorkWaits, followedJobOf, goesOnFrom, roundsTogether, subagentReturn, type RoundsTogether };
 
@@ -153,23 +153,31 @@ const NOT_OURS: readonly unknown[] = ["TASKBOARD_CONFLICT", "TASKBOARD_STALE_GEN
 const waitsOn = (type: TerminalRunState, step: Node | undefined) => type === "completed" && ["armed", "eligible", "claimed"].includes(step?.continuation?.state ?? "");
 
 /** End a step that is not done, by hand (`AgentConversationBoardPort.end`). */
-export async function endStep(runtime: Runtime, input: Parameters<AgentConversationBoardPort["end"]>[0], now: () => number = () => Date.now()): Promise<void> {
+export async function endStep(runtime: Runtime, input: Parameters<AgentConversationBoardPort["end"]>[0], now: () => number = () => Date.now(), on?: WaitCancellation): Promise<void> {
   const ref = boardRef(input.taskboard_id);
+  let cancelledHere = false;
   // The runtime may be settling the round that stood on it: read again, and ended then.
   for (let tries = 0; ; tries++) {
+    on?.check(cancelledHere);
     const board = runtime.boards.get(ref), node = board.nodes.find(one => one.id === input.node_id);
     if (!node) throw agentErrors.collaboration_unknown("Work graph step not found", { key: "workbench.prologue.error.step-missing" });
     if (ENDED.includes(node.state) || (input.if_ready && node.state !== "ready")) return;
     const holder = node.assignee?.kind === "session" ? node.assignee : undefined;
     try {
       // Its own wait goes first: whoever sees the step ended finds nothing of it that would still go on.
-      for (const wait of runtime.waits.list({ board: ref.id, node: node.id, states: ["waiting"] })) await runtime.waits.cancel(wait.ref.id, input.note);
+      for (const wait of runtime.waits.list({ board: ref.id, node: node.id, states: ["waiting"] })) {
+        if (on && wait.ref.id !== on.wait_id) throw agentErrors.collaboration_conflict("Wait replaced", { key: "workbench.prologue.error.wait-ended" });
+        await runtime.waits.cancel(wait.ref.id, input.note);
+        cancelledHere = true;
+      }
       if (input.failed) {
         // What waited, or waits for its turn, cannot be said to have failed: it is under way first.
         const free = runtime.boards.get(ref).nodes.find(one => one.id === node.id)!;
         if (free.state === "ready") await runtime.boards.transition({ ref, nodeId: node.id, to: "running", scope: { node: node.id, generation: free.generation } });
       }
+      on?.check(cancelledHere);
       await runtime.boards.report({ ref, expectedVersion: runtime.boards.get(ref).version, nodeId: node.id, by: undefined, note: input.note, atMs: now(), to: input.failed ? "failed" : "cancelled",
+        ...(on ? { scope: { node: on.node, generation: on.generation } } : {}),
         ...(input.actor_id ? { human: { kind: "human", id: input.actor_id }, override: true } : holder ? { session: holder } : {}) });
       return;
     } catch (error) { if (codeOf(error) !== "TASKBOARD_CONFLICT" || tries >= 2) throw error; }

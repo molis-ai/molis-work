@@ -1,6 +1,6 @@
 import { isImportedDocumentVersion, type ArtifactConsumerType, type ArtifactVersionRecord } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { intakeMaterial, isArtifactLinkSubjectsAction, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { ArtifactFileDeclaration, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { ArtifactFileDeclaration, PluginConsumableVersion, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import { ARTIFACT_PRODUCER, ARTIFACTS_HOST_PRODUCER, artifactLinkKindKey, type ArtifactLinkKind, type ArtifactLinkKinds } from "@molis-ai/molis-work-module-artifacts";
 import { pluginTextOwner, t, tryOwnedTextRef, WORKBENCH_TEXT_OWNER } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -152,7 +152,7 @@ export interface CopyOutTypes {
   readonly artifacts: PluginManifest["artifacts"]["consumes"];
   readonly process_items: PluginManifest["artifacts"]["consumes"];
   /** A process item type may have several producers (BL-375): a record is copied out only when its own producer marked its type. */
-  allows(record: { readonly artifact_type_id: string; readonly producer_plugin_id: string }): boolean;
+  allows(record: Pick<PluginConsumableVersion, "kind" | "producer_plugin_id" | "artifact_type_id" | "schema_version">): boolean;
 }
 
 /**
@@ -160,15 +160,18 @@ export interface CopyOutTypes {
  * of naming any plugin's types (44B review P-07); a producer no longer in effect is not among the sources, so its types drop out.
  */
 export function copyOutTypes(sources: readonly ArtifactProducerSource[] = artifactProducerSources()): CopyOutTypes {
-  const marked = new Set<string>(), key = (pluginId: string, typeId: string) => `${pluginId}\u0000${typeId}`;
-  const consumed = (source: ArtifactProducerSource, types: ReadonlyArray<{ artifact_type_id: string; schema_version: number; copy_out?: true }> | undefined) =>
+  const marked = new Set<string>();
+  const key = (pluginId: string, kind: PluginConsumableVersion["kind"], type: ArtifactConsumerType) =>
+    JSON.stringify([pluginId, kind, type.artifact_type_id, type.schema_version]);
+  const consumed = (source: ArtifactProducerSource, kind: PluginConsumableVersion["kind"],
+    types: ReadonlyArray<ArtifactConsumerType & { copy_out?: true }> | undefined) =>
     (types ?? []).filter(type => type.copy_out === true).map(type => {
-      marked.add(key(source.plugin_id, type.artifact_type_id));
+      marked.add(key(source.plugin_id, kind, type));
       return { artifact_type_id: type.artifact_type_id, schema_version: type.schema_version };
     });
-  const artifacts = sources.flatMap(source => consumed(source, source.artifacts.produces));
-  const process_items = sources.flatMap(source => consumed(source, source.process_items?.produces));
-  return { artifacts, process_items, allows: record => marked.has(key(record.producer_plugin_id, record.artifact_type_id)) };
+  const artifacts = sources.flatMap(source => consumed(source, "artifact", source.artifacts.produces));
+  const process_items = sources.flatMap(source => consumed(source, "process_item", source.process_items?.produces));
+  return { artifacts, process_items, allows: record => marked.has(key(record.producer_plugin_id, record.kind, record)) };
 }
 
 /** Every 成果 type the producers declare, as consumers name types (id and schema version). */

@@ -140,7 +140,9 @@ export function admitCopy(access: CatalogAccess, input: ShelfAdmitInput, prepare
     const bytes = Buffer.from(input.bytes);
     if (!bytes.byteLength) throw shelfErrors.empty_file("File has no content", { key: "shelf.preview.empty-file" });
     if (bytes.byteLength > MATERIAL_FILE_MAX_BYTES) throw shelfFileTooLarge();
-    return publicItem(shelveItem(writer, catalog, input, name, bytes, preparedPreview));
+    // A result carries a title such as "Q3 / Q4", never a file path. The on-disk copy still uses diskName.
+    const displayName = input.artifact_source ? input.filename : name;
+    return publicItem(shelveItem(writer, catalog, input, displayName, bytes, preparedPreview));
   });
 }
 

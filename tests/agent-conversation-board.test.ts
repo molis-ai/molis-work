@@ -260,30 +260,31 @@ const whole = (...nodes: object[]) => { const { open, ...rest } = wholeGoal({ re
 test("完成条件 a failed part is stood for only by the conversation sending it on: not by what the person asks there, nor by a call that never started", () => {
   const failed = node(PART, "failed", began);
   assert.deepEqual(whole(failed), { done: 0, total: 1, open: [PART], stopped: 0 });
-  assert.deepEqual(whole(failed, node(`${PART}.r1`, "succeeded", began)), { done: 1, total: 2, open: [PART], stopped: 0 }, "the person asked why, and was answered");
+  assert.deepEqual(whole(failed, node(`${PART}.r1`, "succeeded", began)), { done: 0, total: 1, open: [PART], stopped: 0 }, "the person asked why, and was answered");
   assert.deepEqual(whole(failed, node(`${PART}.f1`, "cancelled")), { done: 0, total: 1, open: [PART], stopped: 0 }, "refused before anything ran");
   assert.deepEqual(whole(failed, node(`${PART}.f1`, "running", began)), { done: 0, total: 1, open: [`${PART}.f1`], stopped: 0 });
   assert.deepEqual(whole(failed, node(`${PART}.f1`, "succeeded", began)), { done: 1, total: 1, open: [], stopped: 0 });
   assert.deepEqual(whole(failed, node(`${PART}.f1`, "failed", began)).open, [`${PART}.f1`]);
+  assert.deepEqual(whole(node(PART, "succeeded", began), node(`${PART}.r1`, "failed", began)), { done: 1, total: 1, open: [], stopped: 0 }, "what they asked there later does not take it back");
 });
 
-test("完成条件 once a part is over, nothing that failed or was left under it holds the goal open", () => {
-  const inside = [node("x", "failed", { parent: PART }), node("y", "succeeded", { parent: PART })];
-  assert.deepEqual(whole(node(PART, "running", began), ...inside).open, ["x"], "under way, its own steps say how far it is");
-  assert.deepEqual(whole(node(PART, "failed", began), ...inside), { done: 1, total: 2, open: [PART], stopped: 0 }, "it failed as one thing");
-  assert.deepEqual(whole(node(PART, "failed", { ...began, ...down }), ...inside, node("own", "succeeded")), { done: 2, total: 2, open: [], stopped: 0 });
-  assert.deepEqual(whole(node(PART, "cancelled", { ...began, reports: [{ human: { id: "person" } }] }), ...inside), { done: 1, total: 1, open: [], stopped: 1 });
-  assert.deepEqual(whole(node(PART, "succeeded", began), inside[0]!), { done: 1, total: 1, open: [], stopped: 0 }, "it got there although its one step failed");
-  assert.deepEqual(whole(node(PART, "failed", began), ...inside, node(`${PART}.f1`, "succeeded", began)).open, []);
+test("完成条件 each of the board's own tasks is one thing: nothing under it is achieved, missing or in the way by itself", () => {
+  const inside = [node("x", "failed", { parent: PART }), node("y", "succeeded", { parent: PART }), node("z", "ready", { parent: PART })], stopped = { ...began, reports: [{ human: { id: "person" } }] };
+  assert.deepEqual(whole(node(PART, "running", began), ...inside), { done: 0, total: 1, open: [PART], stopped: 0 });
+  assert.deepEqual(whole(node(PART, "failed", began), ...inside), { done: 0, total: 1, open: [PART], stopped: 0 });
+  assert.deepEqual(whole(node(PART, "failed", { ...began, ...down }), ...inside, node("own", "succeeded")), { done: 1, total: 1, open: [], stopped: 0 });
+  assert.deepEqual(whole(node(PART, "cancelled", stopped), ...inside), { done: 0, total: 0, open: [], stopped: 1 }, "stopped half-way, nothing was achieved");
+  assert.deepEqual(whole(node(PART, "succeeded", began), ...inside), { done: 1, total: 1, open: [], stopped: 0 });
 });
 
 test("完成条件 what had ended when it was written does not count, a step that failed only with the one before it counts from then, and one held by a step put down sends the round on", async () => {
   assert.deepEqual(whole(node("old", "succeeded", { endedAtMs: 1_000 }), node("gone", "failed", { endedAtMs: 500 }), node("with", "failed", { endedAtMs: undefined, dependsOn: ["gone"] })), { done: 0, total: 0, open: [], stopped: 0 });
   assert.deepEqual(whole(node("a", "failed", down), node("b", "failed", { endedAtMs: undefined, dependsOn: ["a"] }), node("a2", "succeeded")).open, ["b"]);
-  const check = (nodes: object[], asked = false) => { const board = { ref: { id: "board" }, nodes: [root, ...nodes] }; return goalVerifier({ held: () => false, check: () => undefined, asked: () => asked, readBoard: async () => board } as never)(
-    { session: { id: "talk" }, run: { id: "now" }, params: GOAL, signal: new AbortController().signal, board } as never).then(({ status }) => status); };
+  const check = async (nodes: object[], asked = false) => { const board = { ref: { id: "board" }, nodes: [root, ...nodes] }; return (await goalVerifier({ held: () => false, check: () => undefined, asked: () => asked, readBoard: async () => board } as never)(
+    { session: { id: "talk" }, run: { id: "now" }, params: GOAL, signal: new AbortController().signal, board } as never)).status; };
   const waits = (more: object = {}) => node("b", "blocked", { dependsOn: ["a"], ...more });
   assert.equal(await check([node("a", "failed", down), node("a2", "succeeded"), waits()]), "continue");
+  assert.equal(await check([node("a", "cancelled", { ...began, reports: [{ human: { id: "person" } }] }), node("a2", "succeeded"), waits()]), "park", "the person stopped what it waits for: whether it goes on is theirs to say");
   assert.equal(await check([node("a", "running", began), waits({ state: "not-started" })]), "park", "what it waits for is still being done");
   assert.equal(await check([node("a", "ready")], true), "park", "the person asked something beside it");
   assert.equal(await check([node("a", "ready"), node("c", "succeeded", { addedIn: { run: "now" } })], true), "continue", "this round is at it");

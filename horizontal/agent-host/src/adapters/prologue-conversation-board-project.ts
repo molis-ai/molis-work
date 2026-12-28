@@ -5,7 +5,7 @@ import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { agentErrors } from "../errors.js";
 import { followedOf, followedRef } from "./prologue-followed-cell.js";
 import type { SessionIndex, SessionIndexStore } from "./prologue-session-index.js";
-import { isWorkRoot } from "./prologue-work-graphs.js";
+import { isWorkRoot } from "./prologue-board-nodes.js";
 
 export type Board = ReturnType<Runtime["boards"]["get"]>;
 

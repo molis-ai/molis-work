@@ -329,7 +329,7 @@ export function createHead(options: Options) {
   const workById = (id: string | null) => session.works.find((work) => work.work_id === id) || (session.view && session.view.work.work_id === id ? session.view.work : null);
   const { drawHead } = createHeadBar(options, workById, eventOf);
   /** `kept`: what the person set for the next conversation holds for it. */
-  function startNew(kept = false) { askAssistant(); if (!kept) { targeting.nextChar = undefined; targeting.nextRemembering = undefined; targeting.nextGoal = undefined; } if (session.curId || session.curEvent) return showWork(null); drawHead(); render(); }
+  function startNew(kept = false) { askAssistant(); if (!kept) { targeting.nextChar = undefined; targeting.nextRemembering = undefined; } if (session.curId || session.curEvent) return showWork(null); drawHead(); render(); }
   const markOf = (work: AssistantWork) => !work ? "" : WAITING.has(work.state) || session.urgentWorks.has(work.work_id) ? "waiting" : work.state === "running" ? "running"
     : session.unreadWorks.has(work.work_id) ? "unread" : work.state === "failed" ? "failed" : "";
   const tabMark = (mark: string, work?: AssistantWork | null) => { const node = el("span", "assistant-tab-mark"); if (mark) node.dataset.mwState = mark === "waiting" ? (work && WAITING.has(work.state) ? ringState(work.state) : "answer") : mark; node.setAttribute("aria-hidden", "true"); return node; };

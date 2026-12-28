@@ -73,6 +73,32 @@ test("完成条件: written in 信息 it is kept, a look is asked for only when 
   assert.deepEqual(await evaluate("[sent[1][1].text, sent[1][1].goal, sent[1][1].work_id]"), ["写周报", "周报发出去", null]);
 });
 
+test("完成条件: written while the first message is still on its way, it is the conversation's that message begins", { timeout: 90_000 }, async t => {
+  const browser = await sendBrowser(t);
+  if (!browser) return;
+  const { evaluate, waitFor, setViewport, command, sessionId } = browser, field = "document.querySelector('#info-goal-words')";
+  await setViewport(1440, 900);
+  await openWork(browser, await seedWork(browser, "第一条对话"));
+  await evaluate("document.querySelector('[data-assistant-new]').click()");
+  await evaluate(`${field}.checkVisibility() || document.querySelector("[data-assistant-side-toggle]").click()`);
+  await waitFor(`${field}.checkVisibility()`);
+  // Held until the words are written, then sent for real.
+  await evaluate(`(() => { const through = window.molisWorkUiTransport; window.held = new Promise(resolve => { window.letGo = resolve; }); window.leaving = 0; window.goals = [];
+    window.molisWorkUiTransport = (input, init) => { const path = new URL(input, location.href).pathname; if (path.endsWith("/goal")) goals.push(path.split("/").at(-2));
+      if (!path.endsWith("/api/assistant/send")) return through?.(input, init); leaving++; return held.then(() => through?.(input, init) ?? fetch(input, init)); }; })()`);
+  await evaluate("document.querySelector('[data-assistant-composer] textarea').focus()");
+  await command("Input.insertText", { text: "写周报" }, sessionId);
+  await evaluate("document.querySelector('[data-assistant-composer] [data-composer-send]').click()");
+  await waitFor("leaving === 1");
+  await evaluate(`${field}.focus()`);
+  await command("Input.insertText", { text: "周报发出去" }, sessionId);
+  await evaluate("letGo()");
+  await waitFor(`goals.length > 0 && ${field}.value === "周报发出去"`);
+  await evaluate(`${field}.blur()`);
+  const begun = await readWork(browser, await evaluate<string>("goals[0]"));
+  assert.deepEqual([begun.goal, begun.rounds[0]?.turns[0]?.text], ["周报发出去", "写周报"]);
+});
+
 test("完成条件: going to another conversation by the keyboard, with the field never left, keeps what was typed for the one it was typed in", { timeout: 90_000 }, async t => {
   const browser = await sendBrowser(t);
   if (!browser) return;

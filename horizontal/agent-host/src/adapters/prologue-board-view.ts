@@ -8,7 +8,8 @@ import { ENDED_CELL, type ConversationBoards } from "./prologue-conversation-boa
 import { followedOf, followedState } from "./prologue-followed-cell.js";
 import { followedSessionsPort } from "./prologue-followed-sessions.js";
 import { boardGoal, wholeGoal, type GoalScope } from "./prologue-goal.js";
-import { addedByPerson, boardOrder, followedJobOf, handedOver, hasPartOut, isWorkPart, isWorkRoot, neverStood, openToPerson } from "./prologue-work-graphs.js";
+import { addedByPerson, boardOrder, handedOver, hasPartOut, isWorkPart, isWorkRoot, neverStood, openToPerson } from "./prologue-board-nodes.js";
+import { followedJobOf } from "./prologue-work-graphs.js";
 import { stepWorkReader } from "./prologue-step-work.js";
 import { isPartStep } from "../dispatch/parts.js";
 import { planOfCell, type SessionIndexStore } from "./prologue-session-index.js";
@@ -271,9 +272,10 @@ function goalStanding(board: Board, scope: GoalScope, session: string, run: stri
     const atWork = board.nodes.some(node => !isWorkRoot(node, session) && (node.addedIn?.run === run
       || node.attempts.some(attempt => attempt.run?.id === run) || node.reports.some(report => report.madeIn?.run === run)));
     if (!atWork && asked()) return "park";
-    // What it waits for was put down or taken off: it can go on once the AI says what it waits for now.
-    const cutLoose = (node: Node) => isMine(node, session) && ["blocked", "not-started"].includes(node.state) && node.dependsOn.some(id => byId.get(id)?.abandoned || byId.get(id)?.state === "cancelled")
-      && node.dependsOn.every(id => ENDED_CELL.includes(byId.get(id)?.state ?? "succeeded"));
+    // The AI put down what it waits for, or took that off: it can go on once the AI says what it waits for now. What the person stopped is theirs to say.
+    const givenUp = (before?: Node) => Boolean(before?.abandoned) || before?.state === "cancelled" && !before.reports.at(-1)?.human;
+    const cutLoose = (node: Node) => isMine(node, session) && ["blocked", "not-started"].includes(node.state) && node.dependsOn.some(id => givenUp(byId.get(id)))
+      && node.dependsOn.every(id => givenUp(byId.get(id)) || (byId.get(id)?.state ?? "succeeded") === "succeeded");
     return !holdsBlocked(board, run) && open.some(cutLoose) ? "continue" : standing(open);
   }
   const within = (node: Node) => {

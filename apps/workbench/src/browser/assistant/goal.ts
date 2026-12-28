@@ -18,38 +18,45 @@ const OVER = new Set<string>(["done", "failed", "skipped"]);
  */
 export function createGoal({ island, session, targeting, api, readText, host, adoptView, layout, signal }: GoalOptions) {
   const box = island.querySelector<HTMLElement>("[data-info-goal]"), field = box?.querySelector("textarea");
-  /** What the person has in the field and is not kept yet, and for which conversation. */
-  let typed: { readonly of: string | null; readonly words: string } | undefined;
+  /** What the person has in the field and is not kept yet, and for which conversation. `sent`: it is on its way. */
+  let typed: { readonly of: string | null; readonly words: string; sent?: boolean } | undefined;
   /** Undefined: this conversation keeps none, or it is not read yet. */
   const kept = () => session.curId === null ? targeting.nextGoal ?? "" : session.view?.work.work_id === session.curId ? session.view.goal : undefined;
   const allOver = () => { const tasks = verified(session.board) ? boardOf(session.board)?.tasks : undefined; return Boolean(tasks?.length && tasks.every(task => OVER.has(task.state))); };
   const paint = () => {
     if (!box || !field) return;
-    // Another conversation came to the front by the keyboard, with the field never left: what stands in it is the last one's.
-    if (typed && typed.of !== session.curId) { const { of, words } = typed; typed = undefined; void keep(of, words); }
+    if (typed && typed.of !== session.curId) {
+      const left = typed;
+      // The conversation they typed it for has begun meanwhile. Else another one came to the front with the field never left.
+      if (left.of === null && session.justSent?.work === session.curId) typed = { of: session.curId, words: left.words };
+      else { typed = undefined; void keep(left); }
+    }
     const now = kept();
-    box.hidden = now === undefined;
+    box.hidden = now === undefined && !typed;
     if (now !== undefined && !typed && field.value !== now) { field.value = now; window.molisFit?.(field); }
   };
-  const keep = async (of: string | null, goal: string) => {
-    if (of === null) { typed = undefined; return; }
+  const keep = async (entry: NonNullable<typeof typed>) => {
+    const { of, words } = entry;
+    if (of === null) { if (typed === entry) typed = undefined; return; }
+    if (entry.sent) return;
+    entry.sent = true;
     try {
-      const view = await api<View>(workApiPath(of, "/goal"), "POST", { goal });
-      if (typed?.of === of && typed.words === goal) typed = undefined;
+      const view = await api<View>(workApiPath(of, "/goal"), "POST", { goal: words });
+      if (typed === entry) typed = undefined;
       if (!adoptView(of, view)) return;
       paint();
       if (view.goal && ["completed", "failed"].includes(view.work.state) && atRest(view) && allOver()) await api("/send", "POST", goOnRequest(session, readText("workbench.assistant-goal.look")));
-    } catch (error) { host.showToast?.(error); }
+    } catch (error) { entry.sent = false; host.showToast?.(error); }
   };
   field?.addEventListener("input", () => {
     typed = { of: session.curId, words: field.value };
     if (session.curId === null) targeting.nextGoal = field.value.trim() || undefined;
   }, { signal });
-  field?.addEventListener("change", () => { if (typed) void keep(typed.of, typed.words); }, { signal });
+  field?.addEventListener("change", () => { if (typed) void keep(typed); }, { signal });
   /** From the board's own line: the field, wherever 信息 is. */
   const open = () => {
     if (!layout.sideOpen()) layout.setSide(true);
     field?.scrollIntoView({ block: "nearest" }); field?.focus();
   };
-  return { paint, open };
+  return { paint, open, write: (of: string, words: string) => keep({ of, words }) };
 }

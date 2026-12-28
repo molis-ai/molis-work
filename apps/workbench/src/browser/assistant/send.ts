@@ -36,6 +36,8 @@ interface Options {
   leaveCard: () => void;
   /** The person's words were taken: what their terminal printed went along. */
   said: () => void;
+  /** What counts as done, written for the conversation this message began while the message was on its way. */
+  writeGoal: (work: string, words: string) => void;
   inPartition(id: string, path: string): string; drafts: ReturnType<typeof createDrafts>; paintList: () => void;
   showError: (error: unknown) => void; readText: ReadText; getWork: () => AssistantWork | null;
   choices: ReturnType<typeof createChoosers>; materials: ReturnType<typeof createMaterials>;
@@ -163,7 +165,7 @@ function createReceiptStore(
 }
 
 export function createSend(options: Options) {
-  const { entered, leaveCard, said, inPartition, drafts, paintList, showError, readText, getWork, materials, targeting, heading, scoped, tray, host, remember, setPanel, conversation, store, api, session, reload, streaming, renderer, poll } = options;
+  const { entered, leaveCard, said, writeGoal, inPartition, drafts, paintList, showError, readText, getWork, materials, targeting, heading, scoped, tray, host, remember, setPanel, conversation, store, api, session, reload, streaming, renderer, poll } = options;
   const page = crypto.randomUUID();
   const receipts = createReceiptStore(options, page);
   const detached = (intent: Intent) => !!intent.work && !!intent.owner && drafts.draftAdapters.get(intent.work) !== intent.owner;
@@ -178,6 +180,8 @@ export function createSend(options: Options) {
     if (!intent.work) {
       if (intent.drafted) drafts.promote(work.work_id, delivered, error => { if (session.curId === work.work_id) showError(error); });
       session.askedIn = work.work_id;
+      // Written after this message left: the conversation that just began has it from here.
+      if (targeting.nextGoal !== intent.body.goal) writeGoal(work.work_id, targeting.nextGoal ?? "");
       targeting.nextRemembering = undefined; targeting.nextGoal = undefined;
     }
     session.curId = work.work_id; conversation.pending.draw(); remember(); entered();

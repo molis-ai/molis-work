@@ -5,17 +5,13 @@ import type { AgentBoardGoal } from "@molis-ai/molis-work-contracts/services/age
 import { fillPrompt } from "@molis-ai/molis-work-service-prompts";
 import { GOAL_ANY_FILE, GOAL_CHECK, GOAL_COMMANDS, GOAL_FILES, OWN_STEPS, OWN_STEPS_CHECK, WHOLE_GOAL, WHOLE_GOAL_CHECK, hostNote } from "../run-prompts.js";
 import { partOfStep, personsOwn } from "../dispatch/parts.js";
-import { ENDED_CELL } from "./prologue-conversation-board.js";
 import { followedOf } from "./prologue-followed-cell.js";
-import { boardOrder, handedOver, isWorkRoot } from "./prologue-work-graphs.js";
+import { boardOrder, ENDED, handedOver, isWorkRoot, type Board, type Node } from "./prologue-board-nodes.js";
 
 /*
  * A conversation's goal as the runtime keeps it: what it is set as and read back from. Whether it is reached is judged against the board
  * (`prologue-board-view.ts`); a session opened again needs only what is here.
  */
-
-type Board = ReturnType<Runtime["boards"]["get"]>;
-type Node = Board["nodes"][number];
 
 type Session = NonNullable<Awaited<ReturnType<Runtime["sessions"]["open"]>>>;
 
@@ -47,27 +43,22 @@ export function goalOf(objective: Objective | undefined): AgentGoal | undefined 
 }
 
 /**
- * The tasks a goal of the whole board (`with_open_steps`) is measured by, and how far they are. One holding others is judged by them while it
- * is under way, and by itself once it is over: nothing under it holds the goal open then. One that failed is still wanted until it is put
- * down, or the conversation sent the same part on and that began: what the person asks there themselves, or a call that never started, does
- * not stand for it.
+ * The tasks a goal of the whole board (`with_open_steps`) is measured by, and how far they are: the board's own, each as one thing. What
+ * stands under one is how it is done, and says nothing of whether it was. A round the person had with a part themselves is theirs. One that
+ * failed is still wanted until it is put down, or the conversation sent the same part on and that began.
  */
 export function wholeGoal(board: Board, { set_at = "" }: GoalScope, session: string): { done: number; total: number; open: Node[]; stopped: number } {
-  const since = Date.parse(set_at), byId = new Map(board.nodes.map(node => [node.id, node])), over = (node: Node) => ENDED_CELL.includes(node.state);
+  const since = Date.parse(set_at), byId = new Map(board.nodes.map(node => [node.id, node])), over = (node: Node) => ENDED.includes(node.state);
   // One that failed only because what it waits for did carries no time of its own.
-  const endedAt = (node: Node): number => node.endedAtMs ?? Math.max(0, ...node.dependsOn.map(id => { const before = byId.get(id); return before && over(before) ? endedAt(before) : 0; }));
-  const within = boardOrder(board).filter(node => !followedOf(node) && !isWorkRoot(node, session) && !handedOver(node, board.ref.id) && !(over(node) && endedAt(node) <= since));
-  const settledAbove = (node: Node): boolean => { const above = node.parent ? byId.get(node.parent) : undefined; return above !== undefined && !isWorkRoot(above, session) && (over(above) || settledAbove(above)); };
+  const endedAt = (node: Node): number => node.endedAtMs ?? Math.max(0, ...node.dependsOn.map(id => { const before = byId.get(id); return before?.state === "failed" ? endedAt(before) : 0; }));
+  const own = (node: Node) => { const above = node.parent ? byId.get(node.parent) : undefined; return !above || isWorkRoot(above, session); };
+  const within = boardOrder(board).filter(node => own(node) && !followedOf(node) && !isWorkRoot(node, session) && !handedOver(node, board.ref.id) && !personsOwn({ node_id: node.id })
+    && !(over(node) && endedAt(node) <= since));
   const sentOn = (node: Node) => { const part = partOfStep(node.id); return part !== undefined
     && board.nodes.slice(board.nodes.indexOf(node) + 1).some(one => partOfStep(one.id) === part && !personsOwn({ node_id: one.id }) && (!over(one) || one.attempts.length > 0)); };
-  const wanted = (node: Node) => !settledAbove(node) && (!over(node) || node.state === "failed" && !node.abandoned && !sentOn(node));
-  const under = (node: Node) => within.filter(one => one.parent === node.id && one.state !== "cancelled");
-  // One that got there although all under it failed counts by itself.
-  const done = within.filter(node => node.state === "succeeded" && !under(node).some(one => one.state === "succeeded")).length;
-  const open = within.filter(node => wanted(node) && !under(node).some(wanted));
+  const done = within.filter(node => node.state === "succeeded").length, open = within.filter(node => !over(node) || node.state === "failed" && !node.abandoned && !sentOn(node));
   const replaced = new Set(board.nodes.flatMap(node => node.from?.board === board.ref.id ? [node.from.node] : []));
-  return { done, total: done + open.filter(node => over(node) || !under(node).length).length, open,
-    stopped: within.filter(node => node.state === "cancelled" && node.attempts.length && node.reports.at(-1)?.human && !replaced.has(node.id)).length };
+  return { done, total: done + open.length, open, stopped: within.filter(node => node.state === "cancelled" && node.attempts.length && node.reports.at(-1)?.human && !replaced.has(node.id)).length };
 }
 
 /** Where a goal of the whole board stands now, whatever the last round made of it. `undefined`: this conversation has none. */

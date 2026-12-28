@@ -125,7 +125,7 @@ It grants no permission.`);
 
 /** What the runtime names as still missing while a goal of the whole board is open. */
 export const WHOLE_GOAL_CHECK = internalPrompt("system:agent-host", "goal.whole.check",
-  "every open step on this conversation's board brought to an end, a failed one done again or put down with board-revise once something else achieved it, and the person's words checked one by one. If they told you to stop or wait, or the next step is theirs to decide, report that step blocked and end your turn");
+  "every open step on this conversation's board brought to an end, a failed one done again or put down with board-revise once something else achieved it, one that waited for it given what it waits for now (change \"depends-on\", nothing if that is over), and the person's words checked one by one. If they told you to stop or wait, or the next step is theirs to decide, report that step blocked and end your turn");
 
 /** What the runtime names as still missing while a goal is open. */
 export const GOAL_CHECK = internalPrompt("system:agent-host", "goal.check",

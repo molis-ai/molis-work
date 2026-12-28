@@ -13,7 +13,7 @@ import { BOARD_FOCUS, BOARD_FOCUS_FOLLOWED, BOARD_FOCUS_READ, BOARD_IDS, CHECKPO
 import { boardFocus, boardFocusText, hasFollowed } from "./prologue-plan-progress.js";
 import { conversationBoardPort } from "./prologue-board-view.js";
 import { boardGoal, goalOf, keepToSteps, wholeGoalNote } from "./prologue-goal.js";
-import { isWorkPart } from "./prologue-work-graphs.js";
+import { isWorkPart } from "./prologue-board-nodes.js";
 import { composePrompt, fillPrompt, instructionBudgetText, type InstructionPart } from "@molis-ai/molis-work-service-prompts";
 import { OPENING, materialOpening, recordOpening } from "../rounds/going-on.js";
 import { wholeOf, type OpeningText, type RoundOpenings } from "./prologue-openings.js";

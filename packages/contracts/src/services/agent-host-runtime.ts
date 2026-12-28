@@ -83,8 +83,8 @@ export interface AgentBoardTask {
 }
 
 /**
- * What the person wrote down as done for this conversation (`AgentGoalInput.with_open_steps`), as the board stands now. A task holding
- * others is judged by them. The person ending the last task themselves reaches it at once.
+ * What the person wrote down as done for this conversation (`AgentGoalInput.with_open_steps`), as the board stands now. Each of the board's own
+ * tasks is one thing, whatever stands under it. The person ending the last task themselves reaches it at once.
  */
 export interface AgentBoardGoal {
   readonly description: string;

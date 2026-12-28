@@ -269,6 +269,20 @@ const parsedEvidence = (item: ObservationEvidenceItemView | undefined): unknown 
   try { return JSON.parse(item.text); } catch { return item.text; }
 };
 
+/**
+ * The memories whose words the model was handed, by ID, in the order they came: those in a request of its that was answered, and those it
+ * was given back when it opened its memories itself. A directory of cards has nobody's words in it.
+ */
+export function memoriesGiven({ records, evidence }: { readonly records: readonly ObservationQueriedRecord[]; readonly evidence: ReadonlyMap<string, readonly ObservationEvidenceItemView[]> }): readonly string[] {
+  const opened = (record: ObservationQueriedRecord): readonly string[] => {
+    const result = parsedEvidence(evidence.get(record.record_id)?.find(item => item.role === "result")) as { readonly items?: unknown } | undefined;
+    return Array.isArray(result?.items) ? result.items.flatMap((item: { readonly memory_id?: unknown }) => typeof item?.memory_id === "string" ? [item.memory_id] : []) : [];
+  };
+  return [...new Set(records.filter(record => record.outcome === "succeeded").flatMap(record =>
+    record.fact === "agent.memory" && record.stage === "context" ? record.subjects.flatMap(subject => subject.kind === "memory" ? [subject.id] : [])
+      : record.fact === "agent.tool" && record.stage === "list-memories" ? opened(record) : []))];
+}
+
 const recordedOf = (view: ActionView, answers: readonly EvaluationRecordedAnswer[]): EvaluationRecordedCapability => ({
   capability_id: view.capability_id, provider_id: view.provider.provider_id, provider_title: view.provider.title, title: view.action.title, description: view.action.description ?? view.action.title,
   effect: view.action.effect, input_schema: view.action.input_schema as Readonly<Record<string, unknown>>, answers,

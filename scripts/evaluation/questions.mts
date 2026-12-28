@@ -1,9 +1,9 @@
 import { LOCAL_PERSON_ACTOR_ID, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import {
-  EVALUATION_SETS, evaluationActions, type EvaluationRoundDetail, type EvaluationRoundScope, type EvaluationRoundView,
+  EVALUATION_SETS, evaluationActions, type EvaluationAnswer, type EvaluationPointResult, type EvaluationRoundDetail, type EvaluationRoundScope, type EvaluationRoundView, type EvaluationRunView,
 } from "@molis-ai/molis-work-contracts/services/evaluation";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { EVALUATION_BANK } from "@molis-ai/molis-work-service-evaluation";
+import { EVALUATION_BANK, EVALUATION_BANK_NEEDS } from "@molis-ai/molis-work-service-evaluation";
 import { MolisWorkLocalHost, installHostUiText } from "@molis-ai/molis-work-app-local-host";
 import { projectActionAvailability, type LocalWebCatalogRunner } from "@molis-ai/molis-work-app-local-host/testing";
 import { configureIsolatedModelProvider, startEvaluationStandInServer, STAND_IN_DUMMY_TOKEN } from "./stand-in-server.mjs";
@@ -18,14 +18,32 @@ export function parseQuestionsScope(value: string): EvaluationRoundScope | undef
   return sample_ids.every(id => EVALUATION_BANK.some(sample => sample.sample_id === id && sample.task && !sample.awaits)) ? { kind: "samples", sample_ids } : undefined;
 }
 
-/**
- * The shipped questions, done as the settings page does them: one round through `evaluation.rounds.start`, each question in a process and Home of its
- * own, with the model this scratch Home is given. Returns the round as `evaluation.rounds.get` reads it.
- */
 /** A model that judges apart from the one that answers (`--judge-model`): its own provider in the scratch Home, with its own key. */
 export interface QuestionsJudge { readonly modelId: string; readonly baseUrl: string; readonly apiFormat: WorkloadModelConfig["apiFormat"]; readonly apiKey: string }
 
-export async function runQuestionsInHome(home: string, model: WorkloadModelConfig, scope: EvaluationRoundScope, times = 1, judge?: QuestionsJudge): Promise<EvaluationRoundDetail> {
+/** One time a question was done: what two ways of doing it are compared by. The Home it is on record in is deleted, so it goes along here. */
+interface QuestionRun extends Pick<EvaluationRunView, "run_id" | "sample_id" | "usage">, Partial<Pick<EvaluationAnswer, "reply" | "ended" | "memories" | "took_ms">> {
+  readonly verdict: EvaluationRunView["effective_verdict"];
+  readonly points: readonly EvaluationPointResult[];
+  /** What the Assistant did, by name and in order: whether it opened its memories itself shows here. */
+  readonly did?: readonly string[];
+  /** The memories the question cannot do without, and whether the model was handed each. A question that says nothing of memories has none of this. */
+  readonly needs?: readonly { readonly text: string; readonly given: boolean }[];
+}
+interface QuestionsReport extends EvaluationRoundDetail { readonly runs: readonly QuestionRun[] }
+
+function questionRun({ run_id, sample_id, usage, effective_verdict, answer, expectation_results }: EvaluationRunView): QuestionRun {
+  const needs = EVALUATION_BANK_NEEDS.get(sample_id);
+  return { run_id, sample_id, verdict: effective_verdict, usage, points: expectation_results.flatMap(result => result.judge?.points ?? []),
+    ...(answer ? { reply: answer.reply, ended: answer.ended, did: answer.steps.map(step => step.action), memories: answer.memories, took_ms: answer.took_ms } : {}),
+    ...(needs && answer?.memories ? { needs: needs.map(text => ({ text, given: answer.memories!.some(memory => memory.text === text) })) } : {}) };
+}
+
+/**
+ * The shipped questions, done as the settings page does them: one round through `evaluation.rounds.start`, each question in a process and Home of its
+ * own, with the model this scratch Home is given. Returns the round as `evaluation.rounds.get` reads it, with what each question took and was given.
+ */
+export async function runQuestionsInHome(home: string, model: WorkloadModelConfig, scope: EvaluationRoundScope, times = 1, judge?: QuestionsJudge): Promise<QuestionsReport> {
   installHostUiText();
   const standIn = model.mode === "stand-in" ? await startEvaluationStandInServer() : undefined;
   let withCatalog!: LocalWebCatalogRunner;
@@ -47,7 +65,11 @@ export async function runQuestionsInHome(home: string, model: WorkloadModelConfi
       model: { provider_id: answering, model_id: model.modelId }, ...(judge ? { judge: { model: { provider_id: "eval-judge", model_id: judge.modelId } } } : {}) });
     for (;;) {
       const detail = await call<EvaluationRoundDetail>(evaluationActions.roundsGet as ActionDefinition<never, EvaluationRoundDetail>, { round_id: round.round_id });
-      if (detail.round.state !== "running") return detail;
+      if (detail.round.state !== "running") {
+        const runs: QuestionRun[] = [];
+        for (const run_id of detail.questions.flatMap(question => question.run_ids)) runs.push(questionRun(await call<EvaluationRunView>(evaluationActions.runsGet as ActionDefinition<never, EvaluationRunView>, { run_id })));
+        return { ...detail, runs };
+      }
       await new Promise(resolve => setTimeout(resolve, 1_000));
     }
   } finally {
@@ -56,12 +78,20 @@ export async function runQuestionsInHome(home: string, model: WorkloadModelConfi
   }
 }
 
-export function renderQuestions(detail: EvaluationRoundDetail): string {
+/** What one run took and, where it matters, whether it was handed what it needs: a wrong answer that never got it is another fault than one that did. */
+function renderRun({ verdict, usage, took_ms, memories = [], needs }: QuestionRun): string {
+  const missing = needs?.filter(need => !need.given).length, given = `${memories.length} ${memories.length === 1 ? "memory" : "memories"} given`;
+  return `      ${verdict}: ${usage.model_requests} model ${usage.model_requests === 1 ? "request" : "requests"}, ${usage.input_tokens} + ${usage.output_tokens} tokens in + out, ${took_ms === undefined ? "no time on record" : `${(took_ms / 1_000).toFixed(1)} s`}`
+    + (needs ? `; ${given}, ${!needs.length ? "none needed" : missing ? "not the one it needs" : "with the one it needs"}` : memories.length ? `; ${given}` : "");
+}
+
+export function renderQuestions(detail: QuestionsReport): string {
   const { round } = detail, tally = (t: { total: number; passed: number; failed: number; unknown: number }) => `${t.passed}/${t.total} right, ${t.failed} wrong, ${t.unknown} cannot tell`;
   return [
     `Round ${round.round_id}: ${round.state}${round.stopped_by ? ` (${round.stopped_by})` : ""}, model ${round.model.provider_id}/${round.model.model_id}, done ${round.times}x`,
     `All: ${tally(round.tally)}; ${round.usage.model_requests} model requests, ${round.usage.input_tokens + round.usage.output_tokens} tokens${round.usage.requests_without_usage ? ` (+${round.usage.requests_without_usage} unreported)` : ""}`,
     ...detail.sets.map(set => `  ${set.set_id}: ${tally(set.tally)}`),
-    ...detail.questions.map(question => `  [${question.verdict ?? "-"}] ${question.sample_id} (${question.purpose})${question.unknown_reasons.length ? ` ${question.unknown_reasons.join(",")}` : ""}`),
+    ...detail.questions.flatMap(question => [`  [${question.verdict ?? "-"}] ${question.sample_id} (${question.purpose})${question.unknown_reasons.length ? ` ${question.unknown_reasons.join(",")}` : ""}`,
+      ...detail.runs.filter(run => run.sample_id === question.sample_id).map(renderRun)]),
   ].join("\n") + "\n";
 }

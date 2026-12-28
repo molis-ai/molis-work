@@ -4,12 +4,13 @@ import {
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AssistantPendingReview, AssistantRound, AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { AgentRunView, AgentStopCategory } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { MEMORY_PROVIDER_ID, memoryActions, type MemoryListResponse } from "@molis-ai/molis-work-contracts/services/memory";
 import type { EvaluationAnswerEnd, EvaluationRecordedAnswer, EvaluationRecordedCapability, EvaluationSampleView } from "@molis-ai/molis-work-contracts/services/evaluation";
-import { EvaluationBenchFailure, collectTaskWork, externalEffectOf, type EvaluationBenchResult } from "@molis-ai/molis-work-service-evaluation";
+import { EvaluationBenchFailure, collectTaskWork, externalEffectOf, memoriesGiven, type EvaluationBenchResult } from "@molis-ai/molis-work-service-evaluation";
 import { hostLog } from "@molis-ai/molis-work-host-base";
 import { openSqliteConnection } from "@molis-ai/molis-work-storage";
 import { assistantServiceFor } from "../assistant/assistant-http.js";
-import { ModelProviderStore, createModelProviderTables, type ModelProviderStore as Models } from "@molis-ai/molis-work-service-models";
+import { ModelProviderStore, createModelProviderTables, hostTextGeneration, type ModelProviderStore as Models } from "@molis-ai/molis-work-service-models";
 import { molisWorkHostProjectReference } from "../host-project-reference.js";
 import { MolisWorkLocalHost } from "../project-host.js";
 import type { MolisWorkLocalHostOptions } from "../project-host-options.js";
@@ -122,6 +123,14 @@ function oneModel({ provider, model, api_key }: RoomModel): Models {
   return store;
 }
 
+/**
+ * What a round's recall asks the room's model with. It looks for a model in the Home, where this one is not: without it every recall would fail,
+ * and the questions about memory would say nothing of how well it chooses. The key goes the way a development Host takes one from its
+ * environment, and stays in this process's memory; a released Host takes none that way. Goes with the recall that asks a model (116-4).
+ */
+const recallText = (home: string, { provider, model, api_key }: RoomModel): typeof hostTextGeneration => () => hostTextGeneration({ homeDirectory: home, env: {
+  MOLIS_WORK_TEXT_API_KEY: api_key || "keyless", MOLIS_WORK_TEXT_BASE_URL: provider.base_url, MOLIS_WORK_TEXT_MODEL: model.model_id, MOLIS_WORK_TEXT_API_FORMAT: provider.api_format } });
+
 const withModel = (withCatalog: LocalWebCatalogRunner, models: Models): LocalWebCatalogRunner => (options, operation) => withCatalog(options, catalog =>
   operation(new Proxy(catalog, { get: (target, name) => {
     if (name === "models") return models;
@@ -212,7 +221,7 @@ export async function answerInRoom(home: string, sample: EvaluationSampleView, m
     };
   };
   const host = new RoomHost({
-    homeDirectory: home, recordedAnswer,
+    homeDirectory: home, recordedAnswer, recallText: recallText(home, model),
     workspacesFor: projectId => withCatalog({ homeDirectory: home }, catalog => catalog.listWorkspaceDirectory(projectId)),
     actionAvailability: projectActionAvailability((settings, operation) => withCatalog(settings, operation), home),
   }, answered);
@@ -268,6 +277,7 @@ export async function answerInRoom(home: string, sample: EvaluationSampleView, m
     };
 
     let work_id: string | undefined, ended: EvaluationAnswerEnd = "finished";
+    const asked = Date.now();
     for (const [index, text] of task.turns.entries()) {
       const sent = await service.send({ text, request_id: randomUUID(), ...(work_id ? { work_id } : { scope: project }),
         ...(index === 0 && task.materials?.length ? { materials: task.materials.map(({ title, text: body }) => ({ material_id: randomUUID(), kind: "text" as const, title, text: body, explicit: true })) } : {}),
@@ -276,6 +286,7 @@ export async function answerInRoom(home: string, sample: EvaluationSampleView, m
       ended = await finish(work_id);
       if (ended === "timed_out" || ended === "failed") break;
     }
+    const took_ms = Date.now() - asked;
     const view = await service.read(work_id!), session_id = view.work.session_id, last = view.rounds.at(-1);
     const board = session_id ? await system.agentHost.adapter("prologue").conversationBoard?.read({ runtime_id: "prologue", session_id }) : undefined;
     // Why a round that failed stopped, as the Host classed it where it learned it: kept with the answer, never read from its words.
@@ -284,11 +295,14 @@ export async function answerInRoom(home: string, sample: EvaluationSampleView, m
     host.observation!.layer.flush();
     const homeCaller = await host.localPersonContext(undefined, signal);
     const work = await collectTaskWork(host.homeActionClient(), homeCaller, () => host.homeActionClient(), sample, project);
+    // The records name a memory by its ID; its words are read while the Home still has them.
+    const given = memoriesGiven(work), kept = new Map(given.length ? (await host.actionClient(reference).invoke(await host.localPersonContext(reference, signal),
+      { capability_id: memoryActions.list.capability_id, provider_id: MEMORY_PROVIDER_ID }, {}) as MemoryListResponse).items.map(item => [item.memory_id, item.text]) : []);
     const stopped = run?.stop_category ? { stopped: { category: run.stop_category, ...(run.model_failure ? { model_failure: run.model_failure } : {}) } } : {};
     return {
       work, model: { provider_id: model.provider.provider_id, model_id: model.model.model_id, api_format: model.provider.api_format },
       answer: { reply: replyOf(last, view.delegated_questions), ended, board: (board?.tasks ?? []).map(({ id, title, state, parent, after }) => ({ id, title, state, ...(parent ? { parent } : {}), ...(after?.length ? { after } : {}) })),
-        ...stopped },
+        memories: given.map(memory_id => ({ memory_id, ...(kept.has(memory_id) ? { text: kept.get(memory_id)! } : {}) })), took_ms, ...stopped },
     };
   } finally {
     // A Home slow to close on a busy computer takes away neither the answer in hand nor the error that ended the question: the question's process

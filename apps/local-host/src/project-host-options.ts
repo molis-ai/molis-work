@@ -3,7 +3,7 @@ import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/p
 import type { PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { ProjectDirectories, ProjectWorkspaceRef } from "@molis-ai/molis-work-contracts/modules/projects";
 import type { FunctionsHostOptions } from "./judgment-rules-host.js";
-import type { HostCompleteText } from "@molis-ai/molis-work-service-models";
+import type { HostCompleteText, hostTextGeneration } from "@molis-ai/molis-work-service-models";
 import type { HostSessionsOptions } from "./sessions-ports.js";
 import type { LocalHost, LocalHostOptions } from "./local-host.js";
 import type { LocalProjectDatabase } from "./project-database-schema.js";
@@ -52,6 +52,8 @@ export interface MolisWorkLocalHostOptions {
   evaluation?: boolean;
   /** An evaluation room's alone: the platform actions whose answers a question holds (`LocalHostOptions.recordedAnswer`). */
   recordedAnswer?: LocalHostOptions<MolisWorkProjectRuntime>["recordedAnswer"];
+  /** An evaluation room's alone: what a round's recall asks which memories help. It looks for a model in the Home, and the room's is in none. */
+  recallText?: typeof hostTextGeneration;
   /**
    * While this Host never binds a catalog, every plugin the app ships counts as a member of its partitions. Only for a Host whose Home
    * never has a catalog, so nothing there was ever switched off and C-09 is not at stake: a test's, the one that seeds a demo project in a

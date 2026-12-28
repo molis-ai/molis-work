@@ -152,6 +152,22 @@ test("a card larger than a small window has room for stops neither the round tha
   }
 });
 
+test("MR-26 two cards opened in one round, with room for one: the next round is given the one whose words are in no answer", { timeout: 180_000 }, async t => {
+  const { f, sent, keep, round } = await scripted(t);
+  await f.close();
+  await withMolisWorkProjectCatalog({ homeDirectory: f.home }, catalog => { const provider = catalog.models.get("fixture")!; catalog.models.upsert({ ...provider, models: provider.models.map(row => ({ ...row, context_tokens: 64_000 })) }); });
+  await f.restart();
+  const [here, there] = ["A", "B"].map(card => Array.from({ length: 19 }, (_, n) => `${card}${String(n).padStart(2, "0")} ` + "说".repeat(250))) as [string[], string[]];
+  for (const text of here) await keep(text);
+  for (const text of there) await keep(text, CARDS[1]!);
+  const talk = assistantTalk(f), first = await round(talk, [open(CARDS[0]!), open(CARDS[1]!)]);
+  assert.equal(first.phase, "completed", first.stop_reason ?? undefined);
+  const brought = words(sent.at(-1)!), answered = answers(sent.at(-1)!);
+  assert.deepEqual([here.every(text => brought.includes(text)), there.some(text => answered.includes(text))], [true, true], "the first is the runtime's to carry, and the second did not fit whole");
+  assert.equal((await round(talk, [], "zwoelf")).phase, "completed");
+  assert.deepEqual(brought.filter(text => !words(sent[0]!).includes(text)), []);
+});
+
 test("one reworded while a round has it does not keep the round from opening another card, and what a later round is only given again is not said to be looked at", { timeout: 180_000 }, async t => {
   const { f, sent, during, manager, keep, round } = await scripted(t), project = f.project.project_id;
   const first = await keep("OLD WORDS"), other = await keep("OTHER CARD", CARDS[1]!), talk = assistantTalk(f);

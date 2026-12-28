@@ -31,12 +31,6 @@ export const INBOX_STYLES = `
   [data-inbox-workbench] { --plugin-tint: var(--ink-soft); }
 
   /* —— The list: the page's head over one multi-select listbox. —— */
-  body.immersive-workbench .plugin-stage-shell[data-inbox-workbench] > .inbox-list.plugin-stage-list { display: flex; flex-direction: column; gap: 10px; padding-bottom: 12px; }
-  .inbox-list > .inbox-head { margin-block-end: 6px; }
-  .inbox-views { display: flex; flex-wrap: nowrap; gap: 2px; max-width: 100%; overflow-x: auto; }
-  .inbox-views .mw-toggle { flex: none; display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
-  .inbox-views .mw-toggle small { font-size: 12px; color: var(--muted); }
-  .inbox-views .mw-toggle.is-current small { color: var(--ink-soft); }
   .inbox-partial { margin: 0; padding: 0 4px; font-size: 13px; color: var(--ink-soft); }
   .inbox-more .mw-menu__desc { overflow-wrap: anywhere; }
 
@@ -124,7 +118,6 @@ export const INBOX_STYLES = `
 
   /* The frame's own width also covers a split pane with the directory open. */
   @container plugin-stage (max-width: 720px) {
-    body.immersive-workbench .plugin-stage-shell[data-inbox-workbench] > .inbox-list.plugin-stage-list { padding-inline: var(--mw-page-insets, 12px); }
     .inbox-row { grid-template-columns: 44px minmax(0, 1fr); }
     .inbox-done { width: 44px; height: 44px; }
     body.immersive-workbench .plugin-stage-list .inbox-row > .inbox-entry.mw-stage-entry { padding-left: 2px; }

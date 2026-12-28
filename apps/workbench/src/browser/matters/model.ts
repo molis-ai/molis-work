@@ -210,8 +210,8 @@ function projectNowView(step: WorkPathNow, input: PathProjectionInput): PathNowV
     return { ...start, ...(begun ? { body: matterInside(view, input.things, pluginTitle, id, input.kin(id)) } : {}), key: step.key, lead, why, canPutOff: true, actions: done + pass };
   }
   const after = [...(who && questions ? [t.text("workbench.matters.goes-on", { who, title: step.asks[0]!.title })] : []),
-    // One that waits for another one as well does not come up yet.
-    ...view.mainline.orders.filter(({ first, then, first_done }) => first === step.item_id && !first_done && !view.mainline.orders.some(other => other.then === then && other.first !== first && !other.first_done))
+    // One that waits for another one as well does not come up yet; the one it is drawn together with says it there.
+    ...view.mainline.orders.filter(({ first, then, first_done }) => first === step.item_id && !first_done && !(input.linked?.relation.kind === "order" && input.linked.a === first && input.linked.b === then) && !view.mainline.orders.some(other => other.then === then && other.first !== first && !other.first_done))
       .map(({ first, then }) => t.text("workbench.matters.link-ordered", { first: itemName(view, first), then: itemName(view, then) }))];
   return {
     key: step.key, state: "now", lead, why, title: titleOf(step), canPutOff: true,

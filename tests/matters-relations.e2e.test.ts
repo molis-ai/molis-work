@@ -196,7 +196,7 @@ test("122-3 two matters change one thing: drawn together, put in order side by s
     assert.equal(await evaluate(KEPT_IN), true, "back on the page they are drawn together as before");
     assert.equal(await theirs(), 1);
     assert.deepEqual(await said(`${FACE} [data-stop=ahead] .mt-row`), ["完成后提醒报名页加场次"]);
-    assert.ok((await said(`${FACE} [data-stop=now] .mt-after li`)).includes("「更新入场指引」标为完成后，提醒你处理「报名页加场次」。"));
+    assert.deepEqual(await said(`${FACE} [data-stop=now] .mt-after li`), [], "what comes after it is said once, where the two are drawn together");
     await shot("link-4-ordered");
     await f.reloadPage();
     await waitFor(`${NOW} === '把入口改到东门' && document.querySelector('${LINK}')?.textContent === '先完成「更新入场指引」'`);

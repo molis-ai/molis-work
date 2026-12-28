@@ -62,7 +62,7 @@ async function openPage(t: TestContext) {
   const directory = await mkdtemp(join(tmpdir(), "molis-connections-page-"));
   const held: Held[] = [], reads: string[] = [];
   const usages = new Map<string, { usages: unknown[]; issues: string[] }>();
-  const rows: Array<ReturnType<typeof account>> = [account(WORK, "gitlab", "工作 GitLab", "yijun-work", "oauth"), account(HOME, "gitlab", "个人 GitLab", "yijun", "oauth")];
+  const rows: NonNullable<MolisWorkSettingsView["connector_connections"]>[number][] = [account(WORK, "gitlab", "工作 GitLab", "yijun-work", "oauth"), account(HOME, "gitlab", "个人 GitLab", "yijun", "oauth")];
   const cards: NonNullable<MolisWorkSettingsView["connectors"]>[number][] = [gitlab, notion, wechat, mcp];
   const slots: NonNullable<MolisWorkSettingsView["plugin_slots"]>[number][] = [];
   let search: MolisWorkSettingsView["web_search"];
@@ -283,7 +283,7 @@ test("124-2: a line says what happened and has the one action beside it; 「⋯�
   // Just now: a line names the hour only on the same day, and "90 minutes ago" is yesterday early in the morning.
   const at = new Date().toISOString(), clock = new Date(at).toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit", hour12: false });
   rows.splice(0, rows.length, { ...account(HOME, "gitlab", "个人 GitLab", "yijun", "oauth") }, { ...account(WORK, "gitlab", "工作 GitLab", "yijun-work", "oauth"), state: "reauth_required",
-    status: status({ state: "failed", observed_at: at }) } as never);
+    status: status({ state: "failed", observed_at: at }) });
   usages.set(WORK, { usages: [{ usage_id: "feed:1", title: "每周收集来信" }, { usage_id: "feed:2", title: "入场指引" }], issues: [] });
   await open("notion");
   assert.deepEqual(await page.evaluate("[...document.querySelectorAll('[data-connection-line]')].map(item => item.dataset.connectionLine)"), [WORK, HOME], "what needs the person comes first");
@@ -334,7 +334,7 @@ test("124-2: a line says what happened and has the one action beside it; 「⋯�
   assert.equal(await page.evaluate("document.querySelectorAll('dialog[open]').length"), 0);
 
   // A check made in the dialog changes the line behind it too.
-  rows[0] = { ...rows[0]!, state: "reauth_required" } as never;
+  rows[0] = { ...rows[0]!, state: "reauth_required" };
   await page.click(`${line(HOME)} .connection-line__more`);
   await page.click(`${line(HOME)} [data-line-act="detail"]`);
   await page.click(`[data-connection-check="${HOME}"]`);
@@ -346,7 +346,7 @@ test("124-2: a line says what happened and has the one action beside it; 「⋯�
 test("a local program's line says how far it reaches; letting it out of the isolation says what that means first, putting it back does not ask", { timeout: 120_000 }, async t => {
   const opened = await openPage(t); if (!opened) return;
   const { page, open, next, answer, rows, exceptions, setLocale } = opened, own = line(KEY), shots = reviewEvidenceUrl("connections-page/");
-  const program = (isolated: boolean) => ({ ...account(KEY, "mcp-bearer", "本机笔记", null, "token"), auth_method: "mcp", local_program: { isolated } }) as never;
+  const program = (isolated: boolean) => ({ ...account(KEY, "mcp-bearer", "本机笔记", null, "token"), auth_method: "mcp" as const, local_program: { isolated } });
   rows.push(program(true));
   await open("mcp-bearer");
   await page.click("[data-connector-item=mcp-bearer] [data-source-dialog-close]");
@@ -517,7 +517,7 @@ test("the service directory includes existing accounts and all setup paths, filt
 
 test("plugin accounts can open setup, change, recover from a rejected change and clear the saved choice", { timeout: 90_000 }, async t => {
   const browser = await openPage(t); if (!browser) return;
-  const { page, open, slots, next, answer, exceptions } = browser;
+  const { page, open, slots, rows, next, answer, exceptions } = browser;
   const target = { install_id: "install-review", plugin_id: "review", slot_id: "repository", service_id: "gitlab" };
   slots.push({ ...target, plugin_name: "评审", reason: "读取合并请求", connection_id: WORK, tenant: false },
     { ...target, slot_id: "notes", service_id: "notion", plugin_name: "评审", reason: "查阅笔记", connection_id: null, tenant: false });
@@ -551,6 +551,20 @@ test("plugin accounts can open setup, change, recover from a rejected change and
   await page.wait(`${result}.dataset.tone === "success" && !${result}.hidden`);
   assert.equal(await page.evaluate(`${picker}.value`), "");
   assert.equal(await text(page, result), word("zh", "workbench.connectors-settings.removed-plugin-s-requests-now-carry-no-credentials"));
+  // A previous binding can expire. A rejected switch must still show it, but a successful switch retires it.
+  rows[0] = { ...rows[0]!, state: "reauth_required" };
+  await open("");
+  const reconnect = "document.querySelector('[data-plugin-slot] [data-connector-open=gitlab]')";
+  assert.equal(await page.evaluate(`${reconnect}.checkVisibility()`), true);
+  answer(await choose(2, HOME), { error: "不能更改账号" }, 409);
+  await page.wait(`${result}.dataset.tone === "error" && !${picker}.disabled`);
+  assert.equal(await page.evaluate(`${picker}.value`), WORK);
+  assert.equal(await page.evaluate(`${reconnect}.checkVisibility()`), true);
+  answer(await choose(2, HOME), {});
+  await page.wait(`${result}.dataset.tone === "success" && !${picker}.disabled`);
+  assert.equal(await page.evaluate(`${picker}.value`), HOME);
+  assert.equal(await page.evaluate(`${picker}.options[1].disabled`), true);
+  assert.equal(await page.evaluate(`${reconnect}.checkVisibility()`), false);
   assert.deepEqual(exceptions, []);
 });
 
@@ -604,8 +618,8 @@ test("124-2: the box finds a service by name, asks an address for its header and
 
   await page.click(`${box} [data-protocol-start="mcp"]`);
   const last = await next();
-  rows.push({ ...account(KEY, "mcp-bearer", "mcp.riverside.example", null, "oauth"), auth_method: "mcp", mcp_endpoint: "https://mcp.riverside.example/mcp", mcp_authentication: "bearer", mcp_transport: "http", mcp_sign_in_header: "X-Venue-Key",
-    mcp_waits: { connect_timeout_ms: 10_000, idle_timeout_ms: 300_000 }, status: status({}, ["空档", "订场地"]) } as never);
+  rows.push({ ...account(KEY, "mcp-bearer", "mcp.riverside.example", null, "oauth"), auth_method: "mcp", mcp_endpoint: "https://mcp.riverside.example/mcp", mcp_authentication: "bearer", mcp_sign_in_header: "X-Venue-Key",
+    mcp_waits: { connect_timeout_ms: 10_000, idle_timeout_ms: 300_000 }, status: status({}, ["空档", "订场地"]) });
   answer(last, { connection_id: KEY, tools: [], resources: [] });
   await page.wait(`Boolean(document.querySelector('${line(KEY)}'))`);
   assert.match(await text(page, words(KEY)), /^可用能力 2 项/);

@@ -280,28 +280,28 @@ export function mount(box: HTMLElement, page: SettingsPage) {
     select.addEventListener("change", () => {
       const row = select.closest<HTMLElement>("[data-plugin-slot]")!;
       const result = row.querySelector<HTMLElement>("[data-plugin-slot-result]")!;
-      if (select.disabled || select.value === select.dataset.saved) return;
+      const choice = select.selectedOptions[0];
+      if (select.disabled || !choice || choice.value === select.dataset.saved || choice.disabled) return;
+      const account = choice.value || null;
       result.hidden = true;
       perform(
         select,
         result,
         async () => {
-          await api(slots.dataset.pluginSlots!, { ...JSON.parse(row.dataset.pluginSlot!), connection_id: select.value || null });
-          select.dataset.saved = select.value;
-          const reconnect = select.selectedOptions[0]?.hasAttribute("data-needs-reconnect");
-          select.querySelectorAll<HTMLOptionElement>("[data-needs-reconnect]").forEach((option) => { option.disabled = option.value !== select.value; });
+          await api(slots.dataset.pluginSlots!, { ...JSON.parse(row.dataset.pluginSlot!), connection_id: account });
+          select.dataset.saved = choice.value;
+          // Only the original selection can need reconnection. Once replaced or cleared, it cannot be chosen again.
+          select.querySelectorAll<HTMLOptionElement>("[data-needs-reconnect]").forEach(option => { option.disabled = true; });
           const connect = row.querySelector<HTMLElement>("[data-connector-open]");
-          if (connect) connect.hidden = !reconnect && [...select.options].some(option => option.value && !option.disabled);
+          if (connect) connect.hidden = [...select.options].some(option => option.value && !option.disabled);
           output(
             result,
             globalThis.t.text(
-              reconnect
-                ? "workbench.connectors-settings.binding-saved-reconnect-account-confirm-its-site-before"
-                : select.value
-                  ? "workbench.connectors-settings.saved-plugin-s-requests-now-use-account"
-                  : "tenant" in select.dataset
-                    ? "workbench.connectors-settings.removed-plugin-can-no-longer-send-requests-service"
-                    : "workbench.connectors-settings.removed-plugin-s-requests-now-carry-no-credentials",
+              account
+                ? "workbench.connectors-settings.saved-plugin-s-requests-now-use-account"
+                : "tenant" in select.dataset
+                  ? "workbench.connectors-settings.removed-plugin-can-no-longer-send-requests-service"
+                  : "workbench.connectors-settings.removed-plugin-s-requests-now-carry-no-credentials",
             ),
           );
         },

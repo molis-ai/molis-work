@@ -269,7 +269,7 @@ function checkTime(at: string): string {
 }
 
 /** Whether the provider answers, from its health and its last real check: never verified, verified, or why not, with when. */
-function reachability(health: ModelProviderHealth | undefined, _p: ModelSettingsPrimitives): string {
+function reachability(health: ModelProviderHealth | undefined): string {
   const mark = (label: string, state: StateRingState, tone: MwStatusTone) => renderStatusMark({ label, state, tone, plain: true });
   if (!health || health.status === "disabled") return mark(uiText.text("workbench.settings-models.switched-off"), "disabled", "quiet");
   if (health.status === "needs-credential") return mark(uiText.text("workbench.settings-models.no-key-yet"), "reauth", "attention");
@@ -306,7 +306,7 @@ function renderFacts(provider: ModelProviderRecord, health: ModelProviderHealth 
   return renderCard({ className: "model-facts", body: [
     row(uiText.text("workbench.settings-models.key"), uiText.text("workbench.settings-models.encrypted-computer-neither-page-nor-assistant-sees"), `<strong>${provider.auth_mode === "none" ? uiText("workbench.settings-models.no-key-needed")
       : key ? p.escape(key.display_name) : uiText("workbench.settings-models.no-key-yet")}</strong>`),
-    row(uiText.text("workbench.settings-models.reachable"), uiText.text("workbench.settings-models.verify-on-request"), reachability(health, p)),
+    row(uiText.text("workbench.settings-models.reachable"), uiText.text("workbench.settings-models.verify-on-request"), reachability(health)),
     row(uiText.text("workbench.settings-models.what-can-do"), uiText.text("workbench.settings-models.each-call-billed-account-service"), `<span>${p.escape(models)}</span>`),
     row(uiText.text("workbench.settings-models.used"), sharing.length ? uiText.text("workbench.settings-models.same-key-also-serves-names", { names: listArg(sharing) }) : uiText.text("workbench.settings-models.changing-key-turning-off-affects-these"), `<span>${users}</span>`),
   ].join("") });

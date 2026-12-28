@@ -10,7 +10,7 @@ import { pluginDirectoryFor, pluginUsingService } from "./plugin-catalog.js";
 import type { PluginDirectory } from "./plugin-directory.js";
 
 /** Kept in the existing connection detail; the four dimensions are never collapsed into one success badge. */
-export function renderConnectionStatus(status: ConnectorConnectionStatus | undefined, p: { readText(text: string, values?: Record<string, string | number>): string; escapeHtml(value: unknown): string }): string {
+export function renderConnectionStatus(status: ConnectorConnectionStatus | undefined, p: Pick<ConnectorPrimitives, "escapeHtml">): string {
   if (!status) return "";
   const { escapeHtml: e } = p;
   const connectivity = { disconnected: uiText.text("workbench.settings-connection-status.disconnected"), unchecked: uiText.text("workbench.settings-connection-status.not-checked"), connected: uiText.text("workbench.settings-connection-status.connectivity-verified"), failed: uiText.text("workbench.settings-connection-status.check-failed"), unknown: uiText.text("workbench.settings-connection-status.result-unconfirmed") };
@@ -233,10 +233,7 @@ export function connectionOrder(connection: Pick<ConnectorConnectionView, "state
  * permissions and diagnostics are in its dialog, opened from a line's 「⋯」; a service with no account yet has its way to connect under
  * the box. The page program is src/browser/settings/connectors/.
  */
-interface ConnectorsSettingsPrimitives {
-  readText(text: string, values?: Record<string, string | number>): string;
-  escapeHtml(value: unknown): string;
-  icon(name: "link" | "mail" | "back" | "tree"): string;
+interface ConnectorsSettingsPrimitives extends ConnectorPrimitives {
   /** Where the docs page that lists every outbound network class is read, in the interface language; no link without it. */
   networkDocHref?: string;
 }
@@ -269,7 +266,7 @@ function renderNextSteps(card: ConnectorSettingsCardView, connections: readonly 
 }
 
 /** The folded 高级 at the bottom of a service (§13.1 ② plan A): each account's own settings, then the other ways to connect. */
-function renderAdvanced(body: string, _p: ConnectorsSettingsPrimitives): string {
+function renderAdvanced(body: string): string {
   return body.trim() ? `<details class="mw-collapsible settings-connector-advanced" data-slot="collapsible" data-connector-advanced><summary>${uiText("workbench.settings-connectors.advanced")}</summary><div class="mw-collapsible__body">${body}</div></details>` : "";
 }
 
@@ -291,7 +288,7 @@ function renderServiceBody(card: ConnectorSettingsCardView, connections: readonl
     ${connections.map(connection => renderConnectionAccount(connection, card, p, connections.filter(other => other !== connection && other.state === "connected" && other.enabled !== false && !other.project_id && other.auth_method === connection.auth_method))).join("")}
     ${add}
     ${renderNextSteps(card, connections, plugins, p)}
-    ${renderAdvanced(connections.map(connection => renderConnectionManage(connection, card, p)).join("") + renderConnectorWays(card, p), p)}
+    ${renderAdvanced(connections.map(connection => renderConnectionManage(connection, card, p)).join("") + renderConnectorWays(card, p))}
   </div>`;
 }
 
@@ -303,10 +300,10 @@ function renderPanelDialog(options: { id: string; title: string; body: string; a
 }
 
 export function renderConnectorsSettings(
-  view: Pick<MolisWorkSettingsView, "connectors" | "connector_connections" | "connector_setup" | "capabilities" | "plugin_slots" | "context_project" | "plugin_directory" | "web_search">,
+  view: Pick<MolisWorkSettingsView, "connectors" | "connector_connections" | "connector_setup" | "plugin_slots" | "context_project" | "plugin_directory" | "web_search">,
   primitives: ConnectorsSettingsPrimitives,
 ): string {
-  const { readText, escapeHtml: e } = primitives;
+  const { escapeHtml: e } = primitives;
   const directory = view.connectors ?? [];
   // A protected one-time authorization is separate from browsing or managing the person's services.
   if (view.connector_setup !== undefined) return renderConnectorRequest(view.connector_setup, directory, primitives);
@@ -330,10 +327,10 @@ export function renderConnectorsSettings(
   // A connection whose service is no longer declared (its package was removed) has no way to connect left, only this account and what can
   // still be done with it.
   const orphans = connections.filter(connection => !cardOf(connection.service_id)).map(connection => renderPanelDialog({ id: `connection-${connection.connection_id}`, title: connection.display_name,
-    body: `<div class="settings-connector-panel">${renderConnectionAccount(connection, undefined, primitives)}${renderAdvanced(renderConnectionManage(connection, undefined, primitives), primitives)}</div>`,
+    body: `<div class="settings-connector-panel">${renderConnectionAccount(connection, undefined, primitives)}${renderAdvanced(renderConnectionManage(connection, undefined, primitives))}</div>`,
     attrs: `data-connector-orphan="${e(connection.connection_id)}"` })).join("");
   const flows = cards.filter(card => !connected.has(card.connector_id)).map(card =>
-    `<section class="connection-flow" ${item(card)} hidden><h2 tabindex="-1">${e(connectorName(card))}</h2><p>${e(connectorCardText(connectorPurpose(card, readText), CONNECTOR_SUMMARY_MAX_CHARS))}</p>${renderServiceBody(card, [], plugins, primitives)}</section>`).join("");
+    `<section class="connection-flow" ${item(card)} hidden><h2 tabindex="-1">${e(connectorName(card))}</h2><p>${e(connectorCardText(connectorPurpose(card), CONNECTOR_SUMMARY_MAX_CHARS))}</p>${renderServiceBody(card, [], plugins, primitives)}</section>`).join("");
   const slots = renderPluginSlots({
     context_project: view.context_project, plugin_slots: (view.plugin_slots ?? []).filter(external),
   }, cards, connections, { escapeHtml: e, mark });
@@ -358,22 +355,20 @@ export function renderConnectorsSettings(
 
 /**
  * What the page program draws in place, written once here so the program never writes the words or the markup again: the step
- * progress of a login and of a key (`renderConnectionProgress`), and the row's running state.
+ * progress of a login and of a key (`renderConnectionProgress`), and connection checks and the draft prompt.
  */
 function CLIENT_TEMPLATES(p: ConnectorsSettingsPrimitives): string {
   const progress = (steps: readonly string[]) => renderConnectionProgress({ steps, at: 0, state: "running" }, p.readText);
   return `<template data-connector-template="progress-login">${progress([uiText.text("workbench.settings-connectors.step-sign-in"), uiText.text("workbench.settings-connectors.step-review-access"), uiText.text("workbench.settings-connectors.step-ready")])}</template>
     <template data-connector-template="progress-key">${progress([uiText.text("workbench.settings-connectors.step-enter-key"), uiText.text("workbench.settings-connectors.step-check-key"), uiText.text("workbench.settings-connectors.step-ready")])}</template>
-    <template data-connector-template="running">${renderStatusMark({ label: uiText.text("workbench.settings-connectors.connecting"), state: "running", tone: "progress", plain: true })}</template>
-    <template data-connector-template="switching">${renderStatusMark({ label: uiText.text("workbench.settings-connectors.switch-account"), state: "answer", tone: "attention", plain: true })}</template>
     <template data-connector-template="reach-connected">${renderStatusMark({ label: "", state: "connected", tone: "done", plain: true })}</template>
     <template data-connector-template="reach-failed">${renderStatusMark({ label: "", state: "failed", tone: "blocked", plain: true })}</template>
     <template data-connector-template="reach-limited">${renderStatusMark({ label: "", state: "retrying", tone: "hold", plain: true })}</template>
-    <template data-connector-template="draft">${draftNote(p)}</template>`;
+    <template data-connector-template="draft">${draftNote()}</template>`;
 }
 
 /** The note before 高级 when it holds changes not saved in this window: the alert as it is, and its two answers under it. */
-function draftNote(_p: ConnectorsSettingsPrimitives): string {
+function draftNote(): string {
   const answer = (attr: string, label: string) => renderButton({ label: uiText.text(label), variant: "secondary", attrs: { [attr]: "" } });
   const alert = renderAlert({ title: uiText.text("workbench.settings-connectors.advanced-has-changes-didn-t-save"), body: uiText.text("workbench.settings-connectors.kept-only-window-keys-aren-t-kept-must") });
   return `<div class="settings-connector-draft" data-connector-draft>${alert}<div class="settings-connector-actions">${answer("data-draft-resume", "workbench.settings-connectors.keep-editing")}${answer("data-draft-drop", "workbench.settings-connectors.discard-changes")}</div></div>`;

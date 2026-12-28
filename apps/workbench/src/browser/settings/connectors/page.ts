@@ -8,7 +8,6 @@ import type { SettingsPage } from "../elements.js";
 export type SwitchReport = Parameters<typeof connectorSwitchLeft>[0];
 export type UsageRead = { usages?: Parameters<typeof connectorSwitchLeft>[1]; issues?: string[] };
 export type Field = HTMLInputElement | HTMLSelectElement;
-type StateMark = HTMLElement & { molisBefore?: HTMLElement };
 type Action = (area: HTMLElement, button: HTMLButtonElement) => Promise<void>;
 type Control = HTMLButtonElement | HTMLSelectElement | HTMLInputElement;
 type AuthorizationState = Awaited<ReturnType<Parameters<typeof createAuthorizationMonitor>[0]["read"]>>;
@@ -216,7 +215,7 @@ export function createConnectionPage(
   const template = (name: string) =>
     box
       .querySelector<HTMLTemplateElement>('[data-connector-template="' + name + '"]')
-      ?.content.firstElementChild?.cloneNode(true) as StateMark | undefined;
+      ?.content.firstElementChild?.cloneNode(true) as HTMLElement | undefined;
   const pageUrl = (id: string) => {
     const next = new URL("/settings/connections", location.origin);
     const project = page.address().searchParams.get("project");
@@ -257,15 +256,6 @@ export function createConnectionPage(
   box.querySelectorAll<HTMLDialogElement>("dialog").forEach((dialog) => dialog.addEventListener("close", () => {
     if (dialog.dataset.connectorItem) leaveService();
   }));
-  const stateOf = (item: HTMLElement) => item?.querySelector<StateMark>(":scope > .settings-connection-row > [data-connector-state]")!;
-  const showState = (item: HTMLElement, name: string) => {
-    const now = stateOf(item), next = template(name);
-    if (!now || !next) return;
-    next.setAttribute("data-connector-state", "");
-    next.molisBefore = now.molisBefore || now;
-    now.replaceWith(next);
-  };
-  const restoreState = (item: HTMLElement) => { const now = stateOf(item); if (now?.molisBefore) now.replaceWith(now.molisBefore); };
   const step = (area: HTMLElement, kind: string, at: number, state: ConnectionProgressState) => {
     let node: HTMLElement | null | undefined = area.querySelector<HTMLElement>("[data-connection-progress]");
     if (!node) {
@@ -356,7 +346,7 @@ export function createConnectionPage(
     box, page, click, byData, panelFor, openItem, stateKey, noticeKey, draftKey, remember: connectorRemember, recalled: connectorRecalled, glue: connectorGlue,
     reveal, itemOf, detailOf, make: connectorMake, settled, stopWaiting, wait(session: NonNullable<typeof waiting>) { waiting = session; },
     isWaiting: () => Boolean(waiting), busy: connectorBusy, say: connectorSay, output: connectorOutput, fail: connectorFail, api: connectorApi,
-    template, usagesOf, usageWords: connectorUsageWords, readPage, rereadUsages, openService, leaveService, showState, restoreState, step, recheck, reach, reload, completed, resultFor, perform,
+    template, usagesOf, usageWords: connectorUsageWords, readPage, rereadUsages, openService, leaveService, step, recheck, reach, reload, completed, resultFor, perform,
     protocolAction: (selector: string, run: Action) => action(selector, "[data-protocol]", "[data-protocol-result]", run),
     connectionAction: (selector: string, run: Action) => action(selector, "[data-connection-scope]", "[data-connection-result]", run),
     connectionPath: (id: string) => "connections/" + encodeURIComponent(id),
@@ -440,18 +430,16 @@ function watchConnectorAuthorization(
   expires = Date.now() + 600000,
   authorizationId: string,
 ) {
-  const { box, api, stopWaiting, stateKey, remember, wait, output, make, busy, resultFor, reload, itemOf, showState, restoreState, step, settled } = context;
+  const { box, api, stopWaiting, stateKey, remember, wait, output, make, busy, resultFor, reload, step, settled } = context;
   stopWaiting();
   const service = area.dataset.protocolService!;
   const replaces = area.dataset.replaces;
-  const item = itemOf(area);
   remember(stateKey, { service, method: area.dataset.protocol, id, expires, authorizationId, url, ...(replaces ? { replaces } : {}) });
   const start = area.querySelector<HTMLButtonElement>("[data-protocol-start]")!;
   // The sign-in page is open now: what is left to do, and the way to cancel, are said with the result.
   area.dataset.waiting = "";
   busy(start, true);
   step(area, "login", 0, "running");
-  showState(item, "running");
   const finish = () => { stopWaiting(); delete area.dataset.waiting; busy(start, false); };
   const notice = {
     id,
@@ -489,7 +477,6 @@ function watchConnectorAuthorization(
     connected: async () => { delete area.dataset.waiting; busy(start, false); step(area, "login", 1, "running"); await reload(service, notice); settled(); },
     ended: (status) => {
       finish();
-      restoreState(item);
       step(area, "login", 0, status === "cancelled" ? "cancelled" : "failed");
       if (box.dataset.setupId) { reload(service).catch(refreshFailed); return; }
       output(
@@ -519,7 +506,7 @@ function watchConnectorAuthorization(
 export function bindAuthorization(context: ConnectionPage) {
   const {
     box, click, protocolAction, api, protocolBody, connectionPath, isWaiting,
-    output, make, busy, fail, resultFor, itemOf, detailOf, restoreState, step, validate, completed, say,
+    output, make, busy, fail, resultFor, detailOf, step, validate, completed, say,
   } = context;
   const watchConnection = (area: HTMLElement, id: string | undefined, url: string | null, expires: number | undefined, authorizationId: string) =>
     watchConnectorAuthorization(context, area, id, url, expires, authorizationId);
@@ -535,7 +522,6 @@ export function bindAuthorization(context: ConnectionPage) {
   click("[data-protocol-start]", async (button) => {
     const area = button.closest<HTMLElement>("[data-protocol]")!;
     const body = protocolBody(area);
-    const item = itemOf(area);
     if (!area.dataset.connectionId && !validate(area)) return;
     // A sign-in typed here needs no page of the service's.
     const popup = body.token ? null : reserveBrowser();
@@ -579,7 +565,6 @@ export function bindAuthorization(context: ConnectionPage) {
       }
     } catch (error) {
       popup?.close();
-      restoreState(item);
       if (area.querySelector<HTMLElement>("[data-connection-progress]")!) step(area, "login", 0, "failed");
       resultFor(area).dataset.code = (error as UiRequestFailure).code ?? "";
       if (stop.signal.aborted) resultFor(area).hidden = true;

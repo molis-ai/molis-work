@@ -55,7 +55,7 @@ export function renderPluginSlots(view: Pick<MolisWorkSettingsView, "plugin_slot
   }).join("");
   const project = view.context_project;
   return renderSettingsSection({
-    title: uiText.text("workbench.settings-plugin-slots.accounts-plugins-use"), className: "settings-plugin-slots",
+    title: uiText.text("workbench.settings-plugin-slots.accounts-plugins-use"),
     attrs: { "data-plugin-slots": "plugin-slots" + (project ? "?project=" + encodeURIComponent(project.project_id) : "") },
     body: rows + (project ? "" : `<p class="connection-say connection-say--quiet">${uiText("workbench.settings-plugin-slots.only-personal-plugins-listed-here-open-settings-project")}</p>`),
   });

@@ -253,6 +253,26 @@ test("workbench columns in platform pages keep their axis with and without the d
             : 1240,
         );
       });
+      if (id === "matters") {
+        await b.click("[data-mt-face=all]");
+        const row = `[data-mt-item="${item.item_id}"]`;
+        await b.waitFor(`document.querySelector('${row}')?.checkVisibility()`);
+        await b.setViewport(390, 844, true);
+        try {
+          await b.evaluate(settle);
+          const fits = await b.evaluate<boolean>(`(() => {
+            const item = document.querySelector('${row}');
+            const list = item.closest(".mt-scroll"), area = list.getBoundingClientRect();
+            const bounds = item.getBoundingClientRect();
+            return list.scrollWidth === list.clientWidth && bounds.left >= area.left && bounds.right <= area.right;
+          })()`);
+          assert.ok(fits, "the whole row and its actions fit without horizontal scrolling");
+          await b.click(row + " [data-mt-open]");
+          await b.waitFor(`document.querySelector('${row} [data-mt-open]')?.getAttribute('aria-expanded') === 'true'`);
+        } finally {
+          await b.setViewport(1800, 990);
+        }
+      }
     });
   }
 });

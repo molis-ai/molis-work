@@ -1,3 +1,5 @@
+import { PAGE_CONTROL_INSETS } from "./page-column.js";
+
 const BASE_SHELL_STYLES = `
   * { box-sizing: border-box; }
   html { width: 100%; height: 100%; height: 100dvh; overflow: hidden; overscroll-behavior: none; }
@@ -137,7 +139,7 @@ export const MORE_STYLES = `
 /* What of the plugin's waits for the person, at the head of a page that keeps no place for it (plugin-frame/review-permission.ts). It has the height it needs, and the page gives way;
    where next to nothing would be left of that (data-whole), it has the whole place, and what is longer scrolls there, once. */
 /* The fold button overhangs its column. Keep the card's gutter even on a phone. */
-[data-host-review-head]{position:absolute;z-index:1;top:0;inset-inline:0;box-sizing:border-box;padding-block:12px;padding-inline:max(12px,var(--mw-page-start,50% - 340px)) max(12px,var(--mw-page-end,50% - 340px))}
+[data-host-review-head]{position:absolute;z-index:1;top:0;inset-inline:0;box-sizing:border-box;padding-block:12px;padding-inline:${PAGE_CONTROL_INSETS}}
 [data-host-review-head]:has(> [hidden]){display:none}
 :has(> [data-plugin-view-toolbar]) > [data-host-review-head]{top:var(--mw-plugin-toolbar-h,40px)}
 [data-host-review-head][data-whole]{bottom:0;overflow:auto;overscroll-behavior:contain;background:var(--surface)}

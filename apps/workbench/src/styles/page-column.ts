@@ -18,6 +18,9 @@ function column(name: string, width: string, gap: string, anchor: "start" | "end
   `;
 }
 
+// Row actions and the review card's fold button can extend past the text on a phone.
+export const PAGE_CONTROL_INSETS = "max(12px,var(--mw-page-start,50% - 340px)) max(12px,var(--mw-page-end,50% - 340px))";
+
 export const PAGE_COLUMN = column("page", "var(--mw-page-width)", "var(--mw-page-gap)");
 export const FORM_COLUMN = column("form", "var(--measure-form)", "24px", "end");
 export const DOCUMENT_COLUMN = column("document", "46rem", "24px", "end");

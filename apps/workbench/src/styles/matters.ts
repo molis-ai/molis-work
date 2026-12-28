@@ -1,3 +1,5 @@
+import { PAGE_CONTROL_INSETS } from "./page-column.js";
+
 /** The matters page (122-2). Its program brings these with it: nothing of them is on a page that shows no matters. */
 const DASH = "repeating-linear-gradient(var(--line-strong) 0 3px,transparent 3px 8px)";
 export const MATTERS_STYLES = `
@@ -5,7 +7,7 @@ export const MATTERS_STYLES = `
 .mt-head{flex:none;display:flex;align-items:center;gap:8px;padding-block:30px 8px}
 .mt-head h1{flex:none;margin:0;font-size:15px;font-weight:600}.mt-head .mw-toggle-group{flex:none;white-space:nowrap}.mt-head h1 span{margin-left:10px;color:var(--muted);font-weight:400}.mt-gap{flex:1}
 .mt-scroll{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;scrollbar-gutter:stable}
-.mt-head,.mt-face,.mt-empty,.mt-wait{box-sizing:border-box;padding-inline:var(--mw-page-insets,max(16px,50% - 340px))}
+.mt-head,.mt-face,.mt-empty,.mt-wait{box-sizing:border-box;padding-inline:${PAGE_CONTROL_INSETS}}
 .mt-face{padding-block:14px 140px}
 .mt-stop{--at:20px;--rail:var(--line-strong);position:relative;display:grid;grid-template-columns:38px minmax(0,1fr)}
 .mt-stop::before,.mt-stop::after{content:"";position:absolute;left:9px;width:2px;background:var(--rail)}.mt-stop::before{top:0;height:var(--at)}.mt-stop::after{top:var(--at);bottom:0}

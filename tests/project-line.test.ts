@@ -2,11 +2,12 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import test from "node:test";
-import { projectLineRunning, renderProjectLine, type ProjectLine, type ProjectLineRow } from "@molis-ai/molis-work-app-workbench";
+import { projectLineRunning, renderProjectLine } from "@molis-ai/molis-work-app-workbench";
 import type { ProjectLineView } from "@molis-ai/molis-work-app-workbench/testing";
 import { installHostUiText } from "@molis-ai/molis-work-app-local-host";
 import { createProjectLines } from "@molis-ai/molis-work-app-local-host/testing";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { ProjectLine, ProjectLineRow } from "@molis-ai/molis-work-contracts/services/project-line";
 import { runWithLocale } from "@molis-ai/molis-work-host-base";
 import { addProjectPlugin } from "@molis-ai/molis-work-test-kit/local-host-http";
 import { PROJECT_ARRIVAL_RELATIVE_PATH, readProjectArrival } from "../apps/local-host/dist/project-arrival.js";
@@ -20,14 +21,14 @@ import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 installHostUiText();
 const hours = (n: number) => new Date(Date.now() - n * 3_600_000).toISOString();
 const place = (id: string) => ({ surface: "plugin-a", id, title: `标题 ${id}` });
-const waiting = (title: string, since: string): ProjectLineRow => ({ title, way: { code: "waiting", reason: { code: "asked", who: "编辑", since } }, open: null });
-const line = (extra: Partial<ProjectLine> = {}): ProjectLine => ({ read_at: hours(1), waiting: 0, past: null, now: null, rows: [], ...extra });
+const waiting = (title: string, since: string): ProjectLineRow => ({ title, subjects: [], way: { code: "waiting", reason: { code: "asked", who: "编辑", since } }, open: null });
+const line = (extra: Partial<ProjectLine> = {}): ProjectLine => ({ read_at: hours(1), waiting: 0, yours: 0, past: null, now: null, rows: [], ...extra });
 const view = (extra: Partial<ProjectLineView> = {}): ProjectLineView => ({ project_id: "p1", personal: false, line: null, live: false, description: null, ...extra });
 const drawn = (extra: Partial<ProjectLineView>, read = false) => runWithLocale("zh", () => renderProjectLine(view(extra), read));
 const stops = (html: string) => [...html.matchAll(/data-stop="(\w+)"/g)].map(match => match[1]);
 
 test("the one before the person stands second whether or not anything was done, says why, and opens where it is", () => {
-  const now = { title: "确认 <b>入场</b> 指引", reason: { code: "asked" as const, who: "编辑", since: hours(3) }, open: place("guide"), matter: "河岸放映会", source: { icon: "document", title: "Pages" } };
+  const now = { title: "确认 <b>入场</b> 指引", subjects: [], reason: { code: "asked" as const, who: "编辑", since: hours(3) }, open: place("guide"), matter: "河岸放映会", source: { icon: "document", title: "Pages" } };
   const html = drawn({ line: line({ now, waiting: 2, rows: [waiting("给报名页加场次", hours(2))] }) });
   assert.deepEqual(stops(html), ["none", "now", "next"], "the first place is kept, so the eye finds the second where it was");
   assert.deepEqual(stops(drawn({ line: line({ now, past: { title: "排好两个场次", at: hours(20) } }) })), ["done", "now"]);
@@ -39,7 +40,7 @@ test("the one before the person stands second whether or not anything was done, 
 });
 
 test("what ran when the line was kept runs only in a project that is open", () => {
-  const rows: ProjectLineRow[] = [{ title: "跑用例", way: { code: "running", who: "开发者" }, open: null }];
+  const rows: ProjectLineRow[] = [{ title: "跑用例", subjects: [], way: { code: "running", who: "开发者" }, open: null }];
   assert.deepEqual(stops(drawn({ line: line({ rows }), live: true })), ["none", "clear", "running"]);
   assert.deepEqual(stops(drawn({ line: line({ rows }) })), ["none", "clear", "ahead"]);
   assert.deepEqual([projectLineRunning({ line: line({ rows }), live: true }), projectLineRunning({ line: line({ rows }), live: false })], [true, false]);
@@ -47,12 +48,12 @@ test("what ran when the line was kept runs only in a project that is open", () =
 
 test("a day is worked out when it is read, not when it was kept", () => {
   const tomorrow = new Date(); tomorrow.setDate(tomorrow.getDate() + 1); tomorrow.setHours(0, 0, 0, 0);
-  const row = (at: Date): ProjectLineRow => ({ title: "送去印厂", way: { code: "dated", at: at.toISOString() }, open: null });
+  const row = (at: Date): ProjectLineRow => ({ title: "送去印厂", subjects: [], way: { code: "dated", at: at.toISOString() }, open: null });
   assert.match(drawn({ line: line({ read_at: hours(24 * 9), rows: [row(tomorrow)] }) }), /<small>明天<\/small>/);
 });
 
 test("what was due the day it was kept is overdue the day after, without the project being opened", () => {
-  const due = (at: string) => drawn({ line: line({ now: { title: "交表", reason: { code: "due", at }, open: null } }) });
+  const due = (at: string) => drawn({ line: line({ now: { title: "交表", subjects: [], reason: { code: "due", at }, open: null } }) });
   assert.match(due(new Date().toISOString()), /今天截止。/);
   assert.match(due(hours(30)), /已逾期/);
   assert.doesNotMatch(due(hours(30)), /今天截止/);
@@ -67,7 +68,7 @@ test("a line read in part says so, and nothing read is not nothing there", () =>
 
 test("nothing to show is said in one line, and never as nothing left when something is", () => {
   assert.match(drawn({ line: line({ past: { title: "付清尾款", at: hours(30) } }) }), /都办完了/);
-  const resting = drawn({ line: line({ rows: [{ title: "还没开始的一件", way: { code: "resting" }, open: null }] }) });
+  const resting = drawn({ line: line({ rows: [{ title: "还没开始的一件", subjects: [], way: { code: "resting" }, open: null }] }) });
   assert.doesNotMatch(resting, /都办完了/);
   assert.match(resting, /当前没有需要你处理的事项[\s\S]*还没开始的一件/);
   assert.match(drawn({ line: line() }), /还没有事项。/);

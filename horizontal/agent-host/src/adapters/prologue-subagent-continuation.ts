@@ -24,6 +24,7 @@ import { answerPending, readPendingQuestion, childQuestionScope } from "./prolog
 import { realpath } from "node:fs/promises";
 import type { AgentRunRef } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { watchReplyIds } from "./prologue-reply-ids.js";
+import { watchSourceLinks } from "./prologue-source-links.js";
 import { runModelParams } from "./prologue-common.js";
 import { createPrologueSubagents, childGrant, SUBAGENT_DEFAULT_MAX_ATTEMPTS, type PrologueSubagentHooks } from "./prologue-subagents.js";
 import type { PrologueRuntimePort } from "./prologue.js";
@@ -323,6 +324,7 @@ async function continueSubagentAttempt(
     state.childActionControllers.delete(child.session.id);
     state.actionControllers.set(newRunId, childController);
     watchReplyIds(state, continued.run);
+    watchSourceLinks(state, child.session.id, continued.run);
   }
   if (rootRef) state.runRoots.set(newRunId, rootRef);
   const bridgeFailed = async () => {

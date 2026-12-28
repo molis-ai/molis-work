@@ -68,7 +68,7 @@ function renderBarSpecimen(lang: WebLocale, directory: PluginDirectory): string 
   const primitives = { readText: say, escapeHtml, icon, htmlLang: () => htmlLang }, enabled = sampleProjectPlugins(directory);
   const project = { project_id: "project-demo", display_name: say("workbench.catalog-board.core.bar-demo-project") };
   const { renderProjectPanel } = createWorkbenchSettingsNavigation(primitives);
-  const bar = renderWorkbenchBar(primitives, { nav: { enabled, directory, hostSurfaces: true, rail: renderPluginRail(primitives, enabled, directory),
+  const bar = renderWorkbenchBar(primitives, { nav: { enabled, directory, hostSurfaces: true, projectId: project.project_id, rail: renderPluginRail(primitives, enabled, directory),
     projects: renderProjectPanel(project, [project], "#bar"), personal: renderPersonalMenuItems(primitives) } });
   return `<div class="immersive-workspace" data-workspace data-directory="closed" data-catalog-bar>${renderImmersiveHeader()}<div class="immersive-plugin-stage"></div>${bar}</div>`;
 }

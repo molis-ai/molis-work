@@ -114,7 +114,7 @@ function assistantScene(ports: DelegationPorts, { hear, stopping, ended }: { hea
         ...(there ? { executor: { kind: "plugin" as const, plugin_id: there.plugin_id, title: there.title, session_id: null } } : {}),
         // Done for the event the round named; else, unless it is registered as an event of its own, for the event this work is (or is done for).
         ...(input.for_event ? { serves: [{ kind: input.for_event.kind, id: input.for_event.id }] } : input.track ? {} : { serves: eventBehind(parent) }),
-        ...(input.track ? { line_event: true as const } : {}), handed_by: answersPlugin(store, parent), handed_for: asHanded(store, parent, { host: true }).handed_for });
+        ...(input.track ? { line_event: true as const } : {}), handed_by: answersPlugin(store, parent), opened_by: parent.opened_by, handed_for: asHanded(store, parent, { host: true }).handed_for });
       try {
         // Decision 107 (3C #22, resolving work-line/spec.md:639): subtasks dispatched from a Character conversation belong to
         // the project/partition work line with only a Character origin label; only an explicit `role` assigns one.

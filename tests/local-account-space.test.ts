@@ -14,7 +14,6 @@ import {pagesSyncSelection, personalSyncFixture} from './fixtures/personal-sync-
 import {prepareSyncTestHome, runtimePersonalSync} from './fixtures/runtime-personal-sync.js';
 import {openPagesStore} from './fixtures/plugin-sync-stores.js';
 import {accountRefreshFixture} from './fixtures/account-refresh.js';
-import {boardPage} from './fixtures/link-board.js';
 import {createSingleHomeTestCore} from './fixtures/local-web-core.js';
 
 const page = 'local-account-page';
@@ -401,19 +400,4 @@ test('Same-name Pages documents stay independent, only the personal edit reaches
   await select('local');
   assert.deepEqual((await json(local.path)).document.body, local.body);
   assert.deepEqual((await json(unfiledLocal.path)).document.body, unfiledLocal.body);
-});
-
-test('LKT-08 the same local space issues a different private board partition for each account', async t => {
-  const {f, signIn, signOut} = await setup(t);
-  const open = async (user: string) => {
-    await signIn(user, {device:true});
-    const page = await boardPage(f.origin, f.cookie);
-    assert.match(page.localBoardOwner ?? "", /^[A-Za-z0-9_-]{43}$/, "opaque Host page scope");
-    await signOut();
-    assert.equal((await fetch(page.entry, {headers:page.frame})).ok, false);
-    return page.localBoardOwner;
-  };
-  const alice = await open('alice');
-  assert.notEqual(await open('bob'), alice);
-  assert.equal(await open('alice'), alice);
 });

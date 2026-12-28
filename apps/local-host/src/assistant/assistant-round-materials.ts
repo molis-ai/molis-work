@@ -364,7 +364,8 @@ export class AssistantRoundMaterials {
   private async objectBackground(work: StoredWork, object: { kind: string; id: string; version?: string | number }): Promise<string | { kept: string } | null | undefined> {
     const scope = await this.scopeDiscovery(work);
     if (!scope) return undefined;
-    const { actions, views: offered } = scope;
+    // Read as the person, and told to the plugin that opened the conversation: only what that plugin may read.
+    const { actions } = scope, offered = scope.views.filter(view => work.opened_by === undefined || this.ports.mayBeGiven?.(work.opened_by, workPartition(work), view) === true);
     const outcomeOf = (kind: string, id: string, name_only?: true) => readWorkSubject(workPartition(work), actions, offered, kind, id, { work_id: work.work_id, ...(name_only ? { name_only } : {}) })
       .catch((error: unknown) => { if (keptFromAi(error)) return "kept" as const; throw error; });
     const contextOf = (outcome: Awaited<ReturnType<typeof outcomeOf>>): ActionSubjectContext | null => typeof outcome === "string" ? null : outcome?.context ?? null;
@@ -375,7 +376,7 @@ export class AssistantRoundMaterials {
     if (!context) {
       const moved = await whereNow(work, actions, object);
       if (moved) return JSON.stringify({ title: moved.title, moved_to: moved.to });
-      return outcome === null && (!offered.length || findSubjectReaders(offered, object.kind).length) ? undefined : null;
+      return outcome === null && (!scope.views.length || findSubjectReaders(scope.views, object.kind).length) ? undefined : null;
     }
     const attached = (await Promise.all((context.attached_to ?? []).map(async item => contextOf(await outcomeOf(item.kind, item.id, true))?.title ?? item.id)));
     const others = (await this.link.related(identity(work).project_id, { kind: object.kind, id: object.id })).filter(row => row.work_id !== work.work_id);

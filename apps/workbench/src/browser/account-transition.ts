@@ -1,4 +1,4 @@
-import { accountCachePrefix, SAVED_PAGE_CACHE, pageSessionScope } from "../account-cache-key.js";
+import { accountCachePrefix, pageSessionScope } from "../account-cache-key.js";
 import { accountCacheOwner, missingAccountCacheScope, pageDraftScope, type AccountCacheOwner } from "../account-cache-key.js";
 import { composerDraftInner, declaredUnsaved } from "@molis-ai/molis-work-design-system/unsaved-inputs";
 import { flushTypedDrafts } from "./browser-utils.js";
@@ -151,8 +151,6 @@ function patchIndexedDbIsolation(prefix: string, openDbs: Set<IDBDatabase>, isRe
 export function installAccountCache(scope: string, draftScope = scope): AccountCacheOwner {
   let revoked = false, clearing: Promise<void> | undefined;
   const prefix = accountCachePrefix(scope), draftPrefix = accountCachePrefix(draftScope);
-  // Saved copies share the write fence but survive leave, including in a local space where both scopes coincide.
-  const savedPrefix = accountCachePrefix("saved/" + draftScope);
   /** The page's own name of a stored key, or null for a key of another scope. */
   const logical = (key: string): string | null => key.startsWith(prefix) ? key.slice(prefix.length) : key.startsWith(draftPrefix) ? key.slice(draftPrefix.length) : null;
   // Keep the native event (and isTrusted), exposing only this account's logical cache keys.
@@ -223,8 +221,7 @@ export function installAccountCache(scope: string, draftScope = scope): AccountC
     caches.open = name => {
       if (!name.startsWith(PLUGIN_PAGE_PREFIX)) return open(name);
       if (revoked) return expired();
-      const owner = name.startsWith(SAVED_PAGE_CACHE) ? savedPrefix : prefix;
-      return track(swept.then(() => revoked ? expired() : open(owner + name)).then(cache => { accountCaches.add(cache); return cache; }));
+      return track(swept.then(() => revoked ? expired() : open(prefix + name)).then(cache => { accountCaches.add(cache); return cache; }));
     };
     Cache.prototype.put = function(request, response) {
       if (!accountCaches.has(this)) return put.call(this, request, response);

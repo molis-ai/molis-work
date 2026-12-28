@@ -161,6 +161,25 @@ async function openShelfBrowser(t: TestContext, options: PageOptions = {}) {
   return { home, shelf, requests, evaluate, waitFor, command, sessionId, delaySnapshot, delayFile, loseAnswer };
 }
 
+test("a short Shelf beside other blocks keeps a material within reach on desktop and touch", async t => {
+  const page = await openShelfBrowser(t);
+  if (!page) return;
+  const { command, sessionId, evaluate } = page;
+  for (const [width, touch] of [[137, false], [177, true], [137, true]] as const) {
+    await command("Emulation.setTouchEmulationEnabled", { enabled: touch }, sessionId);
+    await command("Emulation.setDeviceMetricsOverride", { width, height: 182, deviceScaleFactor: 1, mobile: false }, sessionId);
+    assert.equal(await evaluate("matchMedia('(pointer: coarse)').matches"), touch);
+    const visible = await evaluate<boolean>(`(() => {
+      const row = document.querySelector('[data-shelf-list=materials] [data-shelf-item]');
+      const { left, top, width, height } = row.getBoundingClientRect();
+      const search = document.querySelector('[data-shelf-search]').getBoundingClientRect();
+      const bar = document.querySelector('.shelf-stage-chrome');
+      return bar.scrollWidth <= bar.clientWidth && search.width >= 44 && row.contains(document.elementFromPoint(left + width / 2, top + height / 2));
+    })()`);
+    assert.ok(visible, `search and the first material are usable at ${width}px`);
+  }
+});
+
 test("the desktop Shelf opens and copies the selected file from the narrow preview, never from the editor", async t => {
   const page = await openShelfBrowser(t, { native: true }); if (!page) return;
   const { evaluate, shelf, waitFor, command, sessionId } = page;

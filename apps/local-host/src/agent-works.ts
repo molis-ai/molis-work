@@ -351,7 +351,7 @@ function startInOwnConversation(ports: AgentWorkPorts, caller: HostPluginCaller,
   return ports.taking(caller, control, async ({ conversations, authority, folders, folder }) => {
     const works = roleWorksInFolder(role), place = !works ? undefined : workspace_id === undefined ? folder : folders.find(one => one.workspace_id === workspace_id);
     if (!works && workspace_id !== undefined) throw agentWorkRefusal.folder();
-    if (works && !place) throw agentWorkRefusal.noFolder();
+    if (works && !place) throw authority.noFolderFor?.() ?? agentWorkRefusal.noFolder();
     const directory = place ? { canonical_path: place.canonical_path, realpath_verified: true as const } : undefined, asked = askedAs(role.role_id, place?.canonical_path, title, task, goal, materials, asked_in), again = sameAs(before, asking.plugin_id, asked);
     const of = again ? await conversations.own(again.session_id) : await conversations.open({ title, role_id: role.role_id, ...(directory ? { directory } : {}), asked_in }, authority);
     const row = keepAgentWork(ports.homeDirectory, { ...asking, place: asking.plugin_id, conversation_id: of.id, session_id: of.id, run_id: null, asked, over: null });

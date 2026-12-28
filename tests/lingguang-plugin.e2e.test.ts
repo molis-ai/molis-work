@@ -55,9 +55,31 @@ test("PRR-12 RAC-135 Lingguang captures a spark in the stage and opens the saved
   await menuFits();
   for (let count = 0; count < 10 && !await side.evaluate("document.activeElement.matches('[data-lingguang-to-other]')"); count++) await press("Tab", 9);
   assert.equal(await side.evaluate("(el => { const r = el.getBoundingClientRect(); return el.matches('[data-lingguang-to-other]') && r.left >= 0 && r.right <= innerWidth; })(document.activeElement)"), true);
+  // The workbench can share the side column between several tools. Size the real frame to
+  // a short block and check the last item after scrolling within its menu.
+  const frame = `[data-side-body="plugin:${id}/side"] iframe`;
+  await browser.evaluate(`document.querySelector('${frame}').style.maxHeight = '184px'`);
+  await side.waitFor("innerHeight > 0 && innerHeight <= 184 && innerWidth > 0 && innerWidth <= 420");
+  const lastItem = async (selector: string) => {
+    await menuFits();
+    const state = await side.evaluate<{ visible: boolean; hit: boolean }>(`(() => {
+      const item = document.querySelector('${selector}'), menu = item.closest('.plugin-stage-more-actions');
+      item.scrollIntoView({block:'nearest', behavior:'instant'});
+      const box = menu.getBoundingClientRect(), r = item.getBoundingClientRect();
+      return { visible: box.top >= 0 && box.bottom <= innerHeight && r.top >= box.top && r.bottom <= box.bottom,
+        hit: item.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)),
+        top: box.top, bottom: box.bottom, height: innerHeight, item: [r.top, r.bottom] };
+    })()`);
+    return state;
+  };
+  const keepLast = await lastItem("[data-lingguang-to-other]");
   const more = ".plugin-stage-detail-bar details:not([data-lingguang-keep-group])";
   await side.click(more + " > summary");
   await side.waitFor(`document.querySelector('${more}').open && !document.querySelector('[data-lingguang-keep-group]').open`);
+  const moreLast = await lastItem("[data-lingguang-discard-current]");
+  assert.ok([keepLast, moreLast].every(item => item.visible && item.hit), JSON.stringify({ keepLast, moreLast }));
+  await browser.evaluate(`document.querySelector('${frame}').style.removeProperty('max-height')`);
+  await side.waitFor("innerHeight > 184");
   await menuFits();
   await side.click("[data-lingguang-back]");
   await side.waitFor("document.querySelector('[data-lingguang-id]').checkVisibility()");

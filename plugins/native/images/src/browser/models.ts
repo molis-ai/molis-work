@@ -51,7 +51,6 @@ export function syncModel(page: ImagesPage): void {
   const { s, el } = page, model = page.pickedModel(), none = s.models.length === 0;
   page.field("model-field").hidden = none;
   page.field("model-empty").hidden = !none || s.modelsRead !== "read";
-  page.field("manage").hidden = !page.field("model-empty").hidden;
   page.field("submit-facts").hidden = page.field("submit-row").hidden = none;
   paintEmpty(page);
   // A pick that is gone keeps its place in the list, so nothing else is taken instead of it.

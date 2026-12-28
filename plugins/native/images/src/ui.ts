@@ -23,6 +23,7 @@ export const IMAGES_STYLES = `
   .images-history-failed:not(.mw-empty) { padding: 8px; .mw-empty__mark { display: none; } }
 
   .images-workspace-body { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 24px max(24px, calc((100% - var(--measure-form)) / 2)) 48px; }
+  [data-images-workspace]:has(.images-compose:not([hidden]) > .images-model-empty:not([hidden])) [data-images-manage] { display: none; }
   .images-compose { display: grid; gap: 24px; > * { min-width: 0; } }
   .images-field { display: grid; gap: 8px; min-width: 0; font-size: 12px; color: var(--ink-soft); small { color: var(--muted); font-size: 12px; line-height: 1.5; } }
   .images-prompt.mw-textarea { width: 100%; min-height: 168px; max-height: 360px; font-size: 13px; line-height: 1.7; }

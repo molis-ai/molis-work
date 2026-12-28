@@ -8,7 +8,7 @@ const uiText = globalThis.t;
 
 /** A task being written: a new one (`id` null) or one being changed. */
 export interface Draft {
-  readonly id: string | null; title: string; instructions: string; mode: "once" | "repeat"; date: string; time: string; repeat: RecurrenceDraft;
+  readonly id: string | null; readonly inactive: boolean; title: string; instructions: string; mode: "once" | "repeat"; date: string; time: string; repeat: RecurrenceDraft;
   busy: boolean; error: unknown; invalid?: string;
   /** What the form held when it opened, to tell whether leaving it loses anything. */ opened: string;
 }
@@ -48,7 +48,7 @@ const RUN: Record<ScheduleRunView["state"], { ring: StateRingState | null; key: 
 };
 const mark = (run: ScheduleRunView): string => { const { ring } = RUN[run.state]; return ring ? renderStateRing({ state: ring }) : icon("clock"); };
 /** The same in a word or two, where a line has room for no more. */
-const brief = ({ state }: ScheduleRunView): string => state === "missed" ? uiText.text("schedule.last.missed") : uiText.text(RUN[state === "gone" ? "succeeded" : state].key);
+const brief = ({ state }: ScheduleRunView): string => state === "missed" ? uiText.text("schedule.last.missed") : uiText.text(RUN[state].key);
 const reason = (run: ScheduleRunView): string => !run.problem ? "" : uiText.text(run.problem.text_key, run.problem.text_args);
 
 // ---- The table -----------------------------------------------------------------------------------------------------------------
@@ -112,7 +112,7 @@ export function nextMorning(): string {
 }
 /** The page's head. It stays while the table under it is drawn again; with nothing yet, the empty page has the one button. */
 export function renderHead(state: ScheduleState): string {
-  const total = count(state), some = Boolean(total || state.unread || state.heldUntil), hold = !some ? "" : renderButton({ label: state.heldUntil ? uiText.text("schedule.hold.release") : uiText.text("schedule.hold.until", { time: date(nextMorning(), "time") }), variant: "ghost", attrs: { "data-schedule-act": state.heldUntil ? "release" : "hold" } });
+  const total = count(state), some = Boolean(total || state.unread || state.heldUntil), hold = !some ? "" : renderButton({ label: state.heldUntil ? uiText.text("schedule.hold.release") : uiText.text("schedule.hold.until", { time: whenLabel(nextMorning()) }), variant: "ghost", attrs: { "data-schedule-act": state.heldUntil ? "release" : "hold" } });
   return renderPageHead({ directory: true, title: uiText.text("schedule.directory.name"), ...(total ? { count: state.next ? `${total}+` : String(total) } : {}), ...(some ? { actions: hold + addButton() } : {}), more: { id: "schedule-page-more", help: true } });
 }
 
@@ -192,5 +192,6 @@ export function renderForm(draft: Draft): string {
     <label class="sch-field"><span>${uiText("schedule.form.name")}</span>${renderInput({ value: draft.title, placeholder: uiText.text("schedule.form.name-placeholder"), attrs: { name: "title", autocomplete: "off" } })}</label>
     <div class="sch-field"><span>${uiText("schedule.detail.when")}</span><span class="mw-toggle-group" data-slot="toggle-group" role="group" aria-label="${uiText("schedule.detail.when")}">${modes}</span></div>
     ${when}
+    ${draft.inactive ? `<p class="sch-muted">${uiText("schedule.form.restart")}</p>` : ""}
     </form>${problemSlot}<div class="sch-acts">${act("save", uiText.text("schedule.form.save"), "primary")}${act("back", uiText.text("schedule.action.cancel"), "ghost")}</div>`;
 }

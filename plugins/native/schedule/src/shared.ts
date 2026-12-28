@@ -1,7 +1,7 @@
-import { ActionError, RUN_MISSED_GRACE_MS, defineErrorCodes, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, runIsMissed, defineErrorCodes, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDatabaseReader, PluginDatabaseTransaction, PluginSqlRow } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { defineDirectoryListAction } from "@molis-ai/molis-work-contracts/platform/workbench-directory";
-import { OFFSET_TIMESTAMP_FORMAT, isTimeZone, nextRecurrenceTimes, objectSchema as object, recurrenceProblem, recurrenceTimingSchema, type InferActionInput, type RecurrenceTiming } from "@molis-ai/molis-work-plugin-sdk";
+import { OFFSET_TIMESTAMP_FORMAT, isCalendarDate, isTimeZone, nextRecurrenceTimes, objectSchema as object, recurrenceProblem, recurrenceTimingSchema, type InferActionInput, type RecurrenceTiming } from "@molis-ai/molis-work-plugin-sdk";
 
 // The browser page and the manifest share this identity.
 export const SCHEDULE_PLUGIN_ID = "4bf2ba62-9fbf-4992-afb8-a439d8224336";
@@ -32,6 +32,7 @@ export function timingOf(input: { readonly at?: string; readonly repeat?: Recurr
   }
   const at = Date.parse(input.at!);
   if (!Number.isFinite(at) || !/(?:Z|[+-]\d{2}:?\d{2})$/u.test(input.at!.trim())) throw scheduleErrors.invalid("Expected a timestamp with a time zone", { key: "schedule.error.time-zone", args: { example: OFFSET_TIMESTAMP_FORMAT } });
+  if (!isCalendarDate(input.at!.slice(0, 10))) throw scheduleErrors.invalid("Invalid calendar date", { key: "schedule.error.date-invalid" });
   if (at <= now) throw scheduleErrors.invalid("The time has passed", { key: "schedule.error.time-past" });
   return { run_at: new Date(at).toISOString(), repeat: null };
 }
@@ -39,7 +40,7 @@ export function timingOf(input: { readonly at?: string; readonly repeat?: Recurr
 /** Its next time, or null when it has none: a single time that has passed, or a rule that ended. A time still within the grace is still to come. */
 export function nextAt(timing: ScheduleTiming, now: number): string | null {
   if (timing.repeat) return nextRecurrenceTimes(timing.repeat, now)[0]?.at ?? null;
-  return Date.parse(timing.run_at!) > now - RUN_MISSED_GRACE_MS ? timing.run_at : null;
+  return timing.run_at && !runIsMissed(timing.run_at, now) ? timing.run_at : null;
 }
 
 export const decodeTiming = (row: Row): ScheduleTiming =>

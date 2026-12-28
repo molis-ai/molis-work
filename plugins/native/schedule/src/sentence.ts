@@ -1,7 +1,7 @@
 import { actionAvailabilityForCaller, actionErrorFromAvailability, bindActionHandler, type ActionAvailability, type ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PromptCall, PromptDeclaration } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { PluginModelRequest, PluginModelResult, PluginModelSchemaOutput } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { createActionDefinition, nullableSchema as nullable, objectSchema as object, recurrenceProblem, recurrenceRuleSchema, recurrenceTimingSchema, type InferActionInput, type RecurrenceTiming } from "@molis-ai/molis-work-plugin-sdk";
+import { createActionDefinition, instantIn, nextRecurrenceTimes, nullableSchema as nullable, objectSchema as object, recurrenceProblem, recurrenceRuleSchema, recurrenceTimingSchema, type InferActionInput, type RecurrenceTiming } from "@molis-ai/molis-work-plugin-sdk";
 import { addLocalDays, localDate } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { text } from "./shared.js";
 
@@ -22,7 +22,7 @@ export interface ScheduleSentence {
   readonly unclear: string | null;
 }
 export const scheduleSentenceAction = createActionDefinition<InferActionInput<typeof sentenceInput>, ScheduleSentence>("schedule.sentence.read", "query", {
-  title: "读懂一句定时", description: "Read one sentence such as \"every day at eight, check Saturday's weather\" into a time and what to do. Uses the person's default text model. Keeps nothing.",
+  title: "识别定时任务和时间", description: "Use the default text model to identify the task name, instructions, and schedule in a sentence. This action does not create a task.",
   audiences: ["user"], permissions: ["schedule:read", "model:invoke"], subject_kinds: [], scheduling: "concurrent", execution: { cost: "metered" }, input_schema: sentenceInput,
   output_schema: object({ title: text, instructions: text, once: nullable(object({ date: text, time: text })), repeat: nullable(recurrenceTimingSchema), unclear: nullable(text) }),
 });
@@ -45,8 +45,14 @@ export function scheduleSentenceHandler(ports: { readonly complete?: ScheduleMod
     const read = answer.value as InferActionInput<typeof reply>, unclear = read.unclear?.trim() || null,
       // What is kept is what the person wrote (decision 91): words of the model's own are not taken, the whole sentence is.
       said = read.what.trim(), copied = said && input.text.includes(said) ? said : "", what = { title: read.title.trim(), instructions: copied || input.text, unclear };
-    if (read.once && new Date(`${read.once.date}T${read.once.time}`).getTime() > now.getTime()) return { ...what, once: read.once, repeat: null };
-    if (read.repeat && !recurrenceProblem(read.repeat.rule, today)) return { ...what, once: null, repeat: { rule: read.repeat.rule, start: today, time: read.repeat.time, time_zone: null } };
+    if (read.once && !read.repeat) {
+      const at = instantIn(read.once.date, read.once.time, undefined);
+      if (at && Date.parse(at) > now.getTime()) return { ...what, once: read.once, repeat: null };
+    }
+    if (read.repeat && !read.once && !recurrenceProblem(read.repeat.rule, today)) {
+      const repeat = { rule: read.repeat.rule, start: today, time: read.repeat.time, time_zone: null };
+      if (nextRecurrenceTimes(repeat, now.getTime()).length) return { ...what, once: null, repeat };
+    }
     return { ...unread, ...what };
   }, { availability: caller => actionAvailabilityForCaller(caller, ports.availability()) });
 }

@@ -56,6 +56,8 @@ test("a rule this device cannot wait for is refused, and a task that is on here 
     for (const [name, bad] of Object.entries({
       "not a rule": { repeat: "weekly" }, "no weekday": { repeat: REPEAT.replace("[1]", "[]") }, "no such hour": { repeat: REPEAT.replace("09:30", "25:30") },
       "no such zone": { repeat: REPEAT.replace('"time_zone":null', '"time_zone":"Mars/Base"') }, "both a time and a rule": { run_at: "2026-10-14T00:00:00.000Z" }, "neither": { repeat: null },
+      "invalid date": { repeat: null, run_at: "2027-02-29T08:00:00.000Z" }, "no zone": { repeat: null, run_at: "2026-10-14T08:00:00" },
+      "empty subject": { subject_kind: "risk", subject_id: "" }, "empty kind": { subject_kind: "", subject_id: "risk" }, "empty owner": { set_by: "" },
     })) {
       const c = fixture();
       try {
@@ -64,6 +66,13 @@ test("a rule this device cannot wait for is refused, and a task that is on here 
         assert.throws(() => c.replica.resolve(key, "remote"), { code: "schedule.sync_invalid" });
       } finally { c.close(); }
     }
+    const offset = fixture();
+    try {
+      const task = { ...words.task, run_at: "2027-02-28T08:00:00+08:00", repeat: null };
+      offset.replica.receive({ ...mutation, value: { ...words, task }, revision: 1 });
+      assert.equal(offset.db.prepare<[], { run_at: string }>("SELECT run_at FROM schedule_tasks").get()?.run_at, "2027-02-28T00:00:00.000Z");
+      assert.equal(task.run_at, "2027-02-28T08:00:00+08:00", "the received record itself stays unchanged");
+    } finally { offset.close(); }
     task(b.db);
     b.replica.receive({ ...mutation, revision: 1 });
     assert.deepEqual([b.replica.conflicts().length, b.db.prepare<[], { enabled: number }>("SELECT enabled FROM schedule_tasks").get()?.enabled], [1, 1]);
@@ -137,7 +146,9 @@ test("Decision 105: Schedule keeps unknown extra fields across round-trip, local
     // Remote deletion clears kept extras.
     const extrasTable = (b.db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name LIKE '%_replica_extras'").get() as { name: string }).name;
     assert.equal((b.db.prepare(`SELECT COUNT(*) AS n FROM ${extrasTable}`).get() as { n: number }).n, 1);
+    b.db.prepare("INSERT INTO schedule_pending_notifications (key, payload_json, created_at) VALUES (?, ?, ?)").run("notice", JSON.stringify({ open: { id: "task-1" } }), "2026-10-12T01:31:00.000Z");
     b.replica.receive({ ...afterResolve, operationId: "delete-op", revision: 3, value: null });
+    assert.equal(count(b.db, "schedule_pending_notifications"), 0);
     assert.equal((b.db.prepare(`SELECT COUNT(*) AS n FROM ${extrasTable}`).get() as { n: number }).n, 0);
   } finally { a.close(); b.close(); }
 });

@@ -87,6 +87,7 @@ function createScheduleLoader(
       Object.assign(state, { othersRead: true, others: items, heldUntil: held_until, unread: issues.length ? [...new Set(issues.map(issue => issue.title))] : null });
     } catch (error) {
       if (turn !== otherReads || isAbort(error)) return;
+      state.others = [];
       state.unread = [];
     }
     if (opened && state.open === rowKey(opened) && !otherOf(state.open)) state.open = null;
@@ -137,7 +138,7 @@ function bindScheduleEvents(
     run: button => {
       const item = state.detail!;
       if (!state.modelReady) { host.showToast(uiText.text("schedule.no-model.before-run")); return; }
-      return work.press(button, () => change("schedule.tasks.run", { id: item.id }, uiText.text("schedule.run.started")));
+      return work.press(button, () => change("schedule.tasks.run", { id: item.id }));
     },
     on: button => work.press(button, () => change("schedule.tasks.enabled", { id: state.detail!.id, enabled: true })),
     off: button => work.press(button, () => change("schedule.tasks.enabled", { id: state.detail!.id, enabled: false }, uiText.text("schedule.state.turned-off"))),
@@ -259,7 +260,8 @@ export function scheduleClient(host: ScheduleHost): void {
   async function open(id: string | null, quiet = false): Promise<boolean> {
     if (!await leaveForm()) return true;
     // Drawn at once from what is known, then as it is read. The table can be older than what was read of the row since.
-    const other = otherOf(id), found = id && !other ? latestOf(id) ?? state.items.find(item => item.id === id) ?? null : null;
+    const other = otherOf(id), latest = id && !other ? latestOf(id) : null;
+    const found = latest === undefined ? state.items.find(item => item.id === id) ?? null : latest;
     Object.assign(state, { draft: null, sentence: null, open: id, detail: found });
     paint();
     if (!id || other) return true;
@@ -283,8 +285,13 @@ export function scheduleClient(host: ScheduleHost): void {
   const change = (capability: ScheduleAction, input: unknown, done?: string) => onOpen(async () => {
     const id = state.open, { item } = await call<{ item?: ScheduleItem }>(capability, input);
     if (item) recordLatest(item.id, item);
+    else if (id && capability === "schedule.tasks.delete") recordLatest(id, null);
     if (state.open === id) { if (item) state.detail = item; else Object.assign(state, { open: null, detail: null }); }
-    if (done) host.showToast(done);
+    if (capability === "schedule.tasks.run") {
+      const last = item?.runs[0];
+      if (last?.state === "failed") host.showToast(uiText.text("schedule.run.failed"));
+      else if (last?.work_id && last.state !== "gone") host.showToast(uiText.text("schedule.run.started"));
+    } else if (done) host.showToast(done);
     await load();
   });
   /** Where another's is seen and changed: beside this page, or in the conversation it belongs to. */

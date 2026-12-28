@@ -1,4 +1,4 @@
-import { assertJsonMatches, definePluginSyncErrors, isIsoTimestamp, isTimeZone, mergeOwnFields, recurrenceProblem, recurrenceTimingSchema, splitRequiredFields, sqlPlaceholders, type RecurrenceTiming } from "@molis-ai/molis-work-plugin-sdk";
+import { assertJsonMatches, definePluginSyncErrors, isTimeZone, mergeOwnFields, recurrenceProblem, recurrenceTimingSchema, splitRequiredFields, sqlPlaceholders, type RecurrenceTiming } from "@molis-ai/molis-work-plugin-sdk";
 import { exceedsCharacters } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import type { JsonSchema } from "@molis-ai/molis-work-contracts/platform/json";
 import type { PluginSyncCollectionDefinition } from "@molis-ai/molis-work-contracts/platform/plugin-sync";
@@ -32,10 +32,7 @@ function withExtras(value: { format: number; spaceId: string; project: Record<st
   });
 }
 function str(value: unknown, max: number, nullable = false): boolean {
-  return nullable && value === null || typeof value === "string" && !exceedsCharacters(value, max);
-}
-function date(value: unknown, nullable = false): boolean {
-  return nullable && value === null || isIsoTimestamp(value);
+  return nullable && value === null || typeof value === "string" && value.length > 0 && !exceedsCharacters(value, max);
 }
 /** The stored text of a repeat rule another device sent: one this device could wait for. */
 function isTiming(value: unknown): boolean {
@@ -51,10 +48,16 @@ function validateTask(value: unknown, taskId: string): { task: Row; rest: Record
   if (row.task_id !== taskId || typeof row.title !== "string" || !row.title.trim()
     || typeof row.instructions !== "string" || !row.instructions.trim()
     || row.enabled !== 0 && row.enabled !== 1
-    || !date(row.created_at) || !date(row.updated_at)
-    || !(row.repeat === null ? date(row.run_at) : row.run_at === null && isTiming(row.repeat))
+    || (row.repeat === null ? row.run_at === null : row.run_at !== null || !isTiming(row.repeat))
     || !str(row.subject_kind, 100, true) || !str(row.subject_id, 400, true) || !str(row.set_by, 100, true)
     || (row.subject_kind === null) !== (row.subject_id === null)) invalid();
+  const timestamp = { type: "string", format: "date-time" } as const;
+  for (const value of [row.created_at, row.updated_at]) assertJsonMatches(timestamp, value, invalid);
+  if (row.run_at !== null) {
+    assertJsonMatches(timestamp, row.run_at, invalid);
+    // The task and the due registry identify a run by the same UTC timestamp, whatever offset arrived.
+    row.run_at = new Date(String(row.run_at)).toISOString();
+  }
   return { task: row, rest };
 }
 function parseWire(value: unknown, taskId: string, spaceId: string, projectId: string) {
@@ -80,9 +83,10 @@ export function scheduleCollection(projectId: string): PluginSyncCollectionDefin
 
 
   const keyId = (key: string): string => {
-    const parts: unknown = JSON.parse(key);
+    let parts: unknown;
+    try { parts = JSON.parse(key); } catch { invalid(); }
     if (!Array.isArray(parts) || parts.length !== 3 || parts[0] !== projectId
-      || parts[1] !== "schedule_task" || !str(parts[2], 100) || !parts[2]) invalid();
+      || parts[1] !== "schedule_task" || !str(parts[2], 100)) invalid();
     return String(parts[2]);
   };
   return {
@@ -113,6 +117,7 @@ export function scheduleCollection(projectId: string): PluginSyncCollectionDefin
       // A task this device is waiting for is never changed under it: the person turns it off here first.
       if ((db.prepare("SELECT enabled FROM schedule_tasks WHERE task_id=?").get(id) as Row | undefined)?.enabled === 1) throw syncError("busy", "schedule.error.sync_task_active");
       if (value === null) {
+        db.prepare("DELETE FROM schedule_pending_notifications WHERE json_extract(payload_json, '$.open.id') = ?").run(id);
         db.prepare("DELETE FROM schedule_runs WHERE timer_id=?").run(id);
         db.prepare("DELETE FROM schedule_tasks WHERE task_id=?").run(id);
         return;

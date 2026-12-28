@@ -50,6 +50,7 @@ export function saveTask(db: ScheduleWriter, task: ScheduleTask, now: string): S
   return mustTask(db, task.task_id);
 }
 export function deleteTask(db: ScheduleWriter, id: string): void {
+  db.run("DELETE FROM schedule_pending_notifications WHERE json_extract(payload_json, '$.open.id') = ?", [id]);
   db.run("DELETE FROM schedule_runs WHERE timer_id = ?", [id]);
   db.run("DELETE FROM schedule_tasks WHERE task_id = ?", [id]);
 }
@@ -76,8 +77,8 @@ export function beginRun(db: ScheduleWriter, timerId: string, dueAt: string, now
 }
 /** How a time under way went: its conversation was opened, or it was not and why. */
 export type RunEnd = { state: "opened"; work_id: string } | { state: "failed"; problem?: ScheduleProblem };
-export function endRun(db: ScheduleWriter, timerId: string, dueAt: string, end: RunEnd, now: string): void {
+export function endRun(db: ScheduleWriter, timerId: string, dueAt: string, end: RunEnd, now: string): boolean {
   const { work_id = null, problem } = end as { work_id?: string; problem?: ScheduleProblem };
-  db.run("UPDATE schedule_runs SET state = ?, work_id = ?, problem = ?, finished_at = ? WHERE timer_id = ? AND due_at = ?",
-    [end.state, work_id, problem ? JSON.stringify(problem) : null, end.state === "opened" ? null : now, timerId, dueAt]);
+  return Number(db.run("UPDATE schedule_runs SET state = ?, work_id = ?, problem = ?, finished_at = ? WHERE timer_id = ? AND due_at = ?",
+    [end.state, work_id, problem ? JSON.stringify(problem) : null, end.state === "opened" ? null : now, timerId, dueAt]).changes) > 0;
 }

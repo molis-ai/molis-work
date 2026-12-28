@@ -118,9 +118,12 @@ export class ScheduleRuntime {
   /** A time came. What is to be done is read again as it is written down, so one turned off, moved or removed since is let go. */
   async due(entry: Pick<PluginDueDelivery, "entry_key" | "due_at">, authority: ScheduleAuthority): Promise<void> {
     if (entry.entry_key === OVERVIEW_REFRESH_ENTRY_KEY) { this.#refreshAt = undefined; await this.reconcile(authority); return; }
-    const [kind = "", id = "", ...rest] = entry.entry_key.split(":");
-    if (kind === "run") await this.#settleRun(id, rest.join(":"), authority);
-    else await this.#openRun(id, entry.due_at, authority, "due");
+    if (entry.entry_key.startsWith("task:")) await this.#openRun(entry.entry_key.slice("task:".length), entry.due_at, authority, "due");
+    else if (entry.entry_key.startsWith("run:")) {
+      // The last three components form the UTC timestamp. A task ID from sync may contain colons.
+      const parts = entry.entry_key.split(":");
+      await this.#settleRun(parts.slice(1, -3).join(":"), parts.slice(-3).join(":"), authority);
+    }
   }
 
   // ---- Tasks -----------------------------------------------------------------------------------------------------------------
@@ -171,7 +174,8 @@ export class ScheduleRuntime {
         end = { state: "failed", ...(problem ? { problem } : {}) };
       }
       await this.write(authority, (tx, touched, notify) => {
-        touched(id); endRun(tx, id, dueAt, end, stamp());
+        touched(id);
+        if (!endRun(tx, id, dueAt, end, stamp())) return; // Deleted while the conversation was opening.
         // Who runs it now is there, and sees why; and theirs is no call that may tell.
         if (end.state === "failed" && asked !== "now") notify(notOpened(task, dueAt, end.problem));
       });
@@ -198,7 +202,13 @@ export class ScheduleRuntime {
   async #deliver(authority: Pick<ScheduleAuthority, "beforeEffect">, notices: readonly PluginNotificationPost[]): Promise<void> {
     for (const input of notices) {
       await authority.beforeEffect();
+      const id = input.open?.id;
+      if (id && !getTask(this.db, id)) continue;
       await this.services.notifications!.send(input);
+      if (id && !getTask(this.db, id)) {
+        await authority.beforeEffect();
+        await this.services.notifications!.settle({ id });
+      }
       // The same key again says nothing twice, so a stop between the two costs nothing.
       await this.services.database!.transaction(tx => { tx.run("DELETE FROM schedule_pending_notifications WHERE key = ?", [input.key]); }, { before: () => authority.beforeEffect() }).catch(() => undefined);
     }
@@ -236,8 +246,9 @@ export class ScheduleRuntime {
   #missed(): PluginNotificationPost[] {
     const times = new Map<string, string[]>();
     for (const { entry_key, due_at } of collectPagesSync(cursor => this.services.due!.missed({ cursor }))) {
-      const [kind, id = ""] = entry_key.split(":");
-      if (kind === "task") times.set(id, [...times.get(id) ?? [], due_at]);
+      if (!entry_key.startsWith("task:")) continue;
+      const id = entry_key.slice("task:".length);
+      times.set(id, [...times.get(id) ?? [], due_at]);
     }
     return [...times].flatMap(([id, all]) => {
       const item = getTask(this.db, id), ran = latestRuns(this.db, [id], 1).get(id)?.[0]?.due_at ?? "", since = all.filter(at => at > ran).sort();

@@ -159,6 +159,24 @@ test("one memory is changed beside the page: its words where they stand, where i
   await f.until(`document.readyState === "complete" && ${f.at(field)}?.textContent === "通知先写时间和 <入口>"`);
 });
 
+test("personal search includes preferences used everywhere and in the personal space but no project-only memory", { timeout: 120_000 }, async t => {
+  const f = await opened(t);
+  const shared = await f.write("放映须知先列时间", { spaces: ["*"] });
+  const own = await f.write("放映须知用短句", { spaces: [PERSONAL_SPACE_PROJECT_ID] });
+  const local = await f.write("放映须知写明东门位置");
+  await f.page.viewport(1440, 1000);
+  await f.page.command("Page.navigate", { url: `${f.env.origin}/projects/${f.project.project_id}/` });
+  await f.until(`(() => { const dialog = document.querySelector('[data-global-search-dialog]'); if (!dialog?.open) ${openGlobalSearch}; return dialog?.open; })()`);
+  await f.page.evaluate("(() => { const input = document.querySelector('[data-global-search]'); input.value = '放映须知'; input.dispatchEvent(new Event('input', { bubbles: true })); })()");
+  const hits = "Array.from(document.querySelectorAll('[data-global-search-kind=memory]'), hit => hit.dataset.globalSearchId)";
+  await f.page.click("[data-global-search-scope-option=project]");
+  await f.until(`${hits}.includes("${local.memory_id}")`);
+  assert.deepEqual(await f.page.evaluate(hits), [local.memory_id]);
+  await f.page.click("[data-global-search-scope-option=personal]");
+  await f.until(`${hits}.includes("${own.memory_id}")`);
+  assert.deepEqual(await f.page.evaluate(`${hits}.sort()`), [own.memory_id, shared.memory_id].sort());
+});
+
 test("the search finds a memory by its words and opens it beside whatever is in front; once forgotten it is not found", { timeout: 120_000 }, async t => {
   const f = await opened(t), kept = await f.write("河岸通知先写入口再写时间"), hits = '[data-global-search-kind="memory"]';
   await f.page.viewport(1440, 1000); await f.page.command("Page.navigate", { url: `${f.env.origin}/projects/${f.project.project_id}/` }); await f.until("document.querySelector('.mw-bar-circles')");

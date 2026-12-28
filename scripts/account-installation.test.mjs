@@ -120,7 +120,12 @@ try{
  await page.evaluate("document.querySelector('dialog.account-dialog').close()");
  const syncSettings=navigationTo(url=>url.origin===origin);
  await page.command('Page.navigate',{url:origin+'/settings/sync?desktop=1'});await syncSettings;
- await page.wait("document.querySelector('[data-sync-status]')?.textContent==='请先切换到个人空间，再进行同步或复制。'");
+ const localGuidance=readWorkbenchText('workbench.settings-sync.local-space','zh');
+ const sync=await json('/api/sync');
+ assert.equal(sync.available,false);
+ assert.equal(sync.reason,localGuidance);
+ await page.wait(`document.querySelector('[data-sync-status]')?.textContent===${JSON.stringify(localGuidance)} &&
+   document.querySelector('[data-sync-form]')?.hidden && document.querySelector('[data-sync-copy-local]')?.hidden`);
  const back=navigationTo(url=>url.origin===origin&&url.pathname==='/');
  await page.command('Page.navigate',{url:origin});await back;
  await chooseSpace('local','personal');

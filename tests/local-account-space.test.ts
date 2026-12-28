@@ -3,6 +3,7 @@ import {mkdirSync, readFileSync, writeFileSync} from 'node:fs';
 import {dirname, join} from 'node:path';
 import test, {type TestContext} from 'node:test';
 import {LocalActionGatewayClient} from '@molis-ai/molis-work-app-local-host';
+import {say} from '@molis-ai/molis-work-plugin-sdk/ui';
 import {changeMcpClientCredential, connectResidentAccount, NATIVE_SESSION_FILE, NATIVE_SESSION_HEADER} from '@molis-ai/molis-work-app-local-host/testing';
 import {forwardMcpContext} from '../apps/local-host/dist/mcp-context-gateway.js';
 import {completeInstallationLogin} from './fixtures/installation-login.js';
@@ -96,11 +97,13 @@ test('The device space opens only to someone signed in, does not start sync, and
   assert.ok(local);
   const sync = await json('/api/sync');
   assert.equal(sync.available, false);
-  assert.ok(sync.reason);
+  assert.equal(sync.reason, say.text({owner:'workbench',key:'workbench.settings-sync.local-space'}));
   for (const path of ['/api/sync/purge-trash', '/api/sync/history/purge']) {
     const refused = await call(path, 'POST', {namespace:'any', key:'original', revision:1, confirm:true});
     assert.equal(refused.status, 409);
-    assert.match((await refused.json()).error, /永久清理暂未开放/, 'PTR-01 S-124: the device space has nothing in the cloud to clean up');
+    const text_key = 'workbench.settings-sync.local-space-purge';
+    assert.deepEqual(await refused.json(), {code:'actions.conflict',text_key,error:say.text({owner:'workbench',key:text_key})},
+      'PTR-01 S-124: the device space has nothing in the cloud to clean up');
   }
   assert.equal((await json('/api/sync?view=indicator')).available, false);
   assert.deepEqual((await json('/api/spaces')).spaces.map((s: {kind: string}) => s.kind), ['local', 'personal']);

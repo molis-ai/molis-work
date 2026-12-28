@@ -9,13 +9,13 @@ import type {IncomingMessage,ServerResponse} from 'node:http';
 import type { LocalPersonalSync } from './personal-sync.js';
 import {readLocalWebBody,sendLocalWebJson,sendLocalWebRefusal,writeLocalJson} from './web-http.js';
 import {executeLocalProjectsCopy,listCopyableLocalProjects,previewLocalProjectsCopy,type LocalProjectsCopyContext} from './personal-project-copy.js';
-import { homeBinding, localizeActionErrorResponse, readSyncReason, readErrorWord } from "@molis-ai/molis-work-host-base";
+import { homeBinding, localizeActionErrorResponse, readSyncReason, readErrorWord, readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import { TEAM_POLICY_DENIED } from "@molis-ai/molis-work-contracts/platform/storage";
 import { syncNamespace } from "@molis-ai/molis-work-module-sync-replication";
 import { projectCatalogSyncSelection } from "./platform-sync-catalog.js";
 import { readCatalogAccess, teamPolicyDenied, teamReadOnlyError } from "./team-spaces.js";
 
-const TEAM_PROJECT_CATALOG_NAMESPACE = syncNamespace(projectCatalogSyncSelection);
+const PROJECT_CATALOG_NAMESPACE = syncNamespace(projectCatalogSyncSelection);
 
 export type SyncReadService = Pick<
   LocalPersonalSync,
@@ -44,7 +44,8 @@ function unavailableSyncResponse(source: Pick<SyncReadSource, "local" | "expired
   const expired = source.expired?.() === true;
   return {
     available: false,
-    reason: readErrorWord(expired ? "common.error.account-session-expired" : source.local ? "common.error.sync-personal-required" : "common.error.sync-unavailable"),
+    reason: expired ? readErrorWord("common.error.account-session-expired")
+      : source.local ? readWorkbenchText("workbench.settings-sync.local-space") : readErrorWord("common.error.sync-unavailable"),
     ...(expired ? { expired: true } : {}),
   };
 }
@@ -62,7 +63,7 @@ async function readSyncStatus(
     available: true,
     ...presentSyncStatus(await service.settingsStatus(), service.pluginWords),
     copyAvailable: !options.local && !options.team,
-    ...(options.includeDeviceLabel ? { device_label: hostname() } : {}),
+    ...(options.includeDeviceLabel ? { device_label: hostname(), space_kind: options.team ? "team" : "personal" } : {}),
   };
 }
 
@@ -265,7 +266,7 @@ export async function serveSpaceSync(input:{request:IncomingMessage;response:Ser
     const confirmation=permanentCleanup?body:undefined;
     if(permanentCleanup&&(input.local||confirmation?.confirm!==true)){
       sendLocalWebRefusal(response, new ActionError("actions.conflict", "Sync purge unavailable or unconfirmed", {
-        text_key: input.local ? "common.error.sync-purge-disabled" : "common.error.sync-confirm-purge",
+        text_key: input.local ? "workbench.settings-sync.local-space-purge" : "common.error.sync-confirm-purge",
       }));return;
     }
     const service=await input.service();
@@ -303,10 +304,13 @@ export async function serveSpaceSync(input:{request:IncomingMessage;response:Ser
         case '/api/sync/recovery':value=service.inspectRecovery(namespace,query.get('id')??'');break;
         case '/api/sync/trash': {
           const trash=await service.trash(query.has('before')?Number(query.get('before')):undefined);
-          if(!input.teamHome){value=trash;break;}
-          const access=await readCatalogAccess(input.teamHome);
-          value={...trash,items:trash.items.map(item=>item.namespace!==TEAM_PROJECT_CATALOG_NAMESPACE?item:{
-            ...item,canRestore:access.allows("restoreProject"),canPurge:access.allows("purgeProject"),
+          const access=input.teamHome ? await readCatalogAccess(input.teamHome) : undefined;
+          // Only the Host's project catalog cascades a purge to the project's synced contents.
+          value={...trash,items:trash.items.map(item=>{
+            const project=item.namespace===PROJECT_CATALOG_NAMESPACE;
+            return {...item,project,...(project&&access?{
+              canRestore:access.allows("restoreProject"),canPurge:access.allows("purgeProject"),
+            }:{})};
           })};
           break;
         }
@@ -324,7 +328,7 @@ export async function serveSpaceSync(input:{request:IncomingMessage;response:Ser
     else if(request.method==='POST'){
       const ns=String(body.namespace),asset=String(body.key),revision=Number(body.revision);
       requestedNamespace = ns;
-      if(input.teamHome&&ns===TEAM_PROJECT_CATALOG_NAMESPACE){
+      if(input.teamHome&&ns===PROJECT_CATALOG_NAMESPACE){
         if(url.pathname==='/api/sync/restore-trash')(await readCatalogAccess(input.teamHome)).require("restoreProject");
         if(url.pathname==='/api/sync/purge-trash')(await readCatalogAccess(input.teamHome)).require("purgeProject");
       }
@@ -343,7 +347,7 @@ export async function serveSpaceSync(input:{request:IncomingMessage;response:Ser
       }
     }else{sendLocalWebRefusal(response, new ActionError("actions.missing", "Unknown sync route", { text_key: "common.error.endpoint-not-found" }));return;}
     service.invalidateSettings();
-    sendLocalWebJson(response,200,{available:true,...presentSyncStatus(service.status(), service.pluginWords),copyAvailable:!input.local&&!team,device_label:hostname()});
+    sendLocalWebJson(response,200,{available:true,...presentSyncStatus(service.status(), service.pluginWords),copyAvailable:!input.local&&!team,device_label:hostname(),space_kind:team?"team":"personal"});
   } catch (error) {
     if (!response.headersSent && !response.destroyed) {
       if (team && error && typeof error === 'object' && 'code' in error && error.code === TEAM_POLICY_DENIED) {

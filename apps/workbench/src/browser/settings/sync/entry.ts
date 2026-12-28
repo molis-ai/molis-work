@@ -1,4 +1,5 @@
 import { stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { cutTail } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import type { SyncRecoveryRecord } from "@molis-ai/molis-work-contracts/platform/sync-transport";
 import {
   bindProjects,
@@ -49,6 +50,7 @@ interface SyncCtx {
   cloudHistory: ReturnType<typeof historyViews>["cloudHistory"];
   compare: ReturnType<typeof compareVersions>;
   resetQuota(): void;
+  runNow(): void;
   render(data: State): void;
   load(): Promise<void>;
 }
@@ -60,7 +62,7 @@ function buildConflictRow(ctx: SyncCtx, collection: Collection, item: Conflict) 
   const readText = globalThis.t.text;
   const row = node("section", "settings-section");
   row.append(
-    node("h2", "", collection.title + " · " + (item.title || readText("workbench.settings-sync.object-id", { id: String(item.key).slice(-24) }))),
+    node("h2", "", collection.title + " · " + (item.title || readText("workbench.settings-sync.object-id", { id: cutTail(item.key, 24) }))),
     node("p", "", item.reason),
   );
   const details = node("details", "settings-data-disclosure");
@@ -69,7 +71,7 @@ function buildConflictRow(ctx: SyncCtx, collection: Collection, item: Conflict) 
   if (item.waiting) {
     const b = node("button", "mw-btn mw-btn--secondary", readText("workbench.settings-sync.retry-sync"));
     b.type = "button";
-    b.addEventListener("click", () => ctx.page.act(() => ctx.request("/run", {}, "POST")));
+    b.addEventListener("click", () => ctx.runNow());
     row.append(b);
     return row;
   }
@@ -228,17 +230,22 @@ function renderRetainedHistory(ctx: SyncCtx, data: Available) {
       node("span", "", collection.title),
       ctx.dialogViews.button("workbench.settings-sync.cloud-history", () => ctx.cloudHistory(collection)),
       ctx.dialogViews.button("workbench.settings-sync.local-history", async () => {
+        const space = ctx.page.space();
         try {
           const response = await ctx.request<{ items: SyncRecoveryRecord[] }>(
             "/recoveries?namespace=" + encodeURIComponent(namespace(collection.selection)),
           );
+          if (!ctx.root.isConnected || ctx.page.space() !== space) return;
           const body = node("div", "");
+          const problem = node("p", "settings-form-error", null, { role: "alert", hidden: true });
+          body.append(problem);
           if (!response.items.length) body.append(node("p", "settings-muted", readText("workbench.settings-sync.no-retained-versions")));
           for (const item of response.items) {
-            body.append(node("p", "", item.key), ctx.dialogViews.button("workbench.settings-sync.view-restore", () => ctx.compare(collection, item, true)));
+            body.append(node("p", "", item.key), ctx.dialogViews.button("workbench.settings-sync.view-restore", () => ctx.compare(collection, item, true, problem)));
           }
           ctx.dialogViews.sheet("workbench.settings-sync.local-history", body, []);
         } catch (failure) {
+          if (!ctx.root.isConnected || ctx.page.space() !== space) return;
           ctx.error.hidden = false;
           molisWorkRequest.show(ctx.error, failure, globalThis.t.text("workbench.settings-sync.sync-temporarily-unavailable"));
         }
@@ -300,7 +307,8 @@ function renderSyncState(ctx: SyncCtx, data: State) {
   identity.style.overflowWrap = "anywhere";
   identity.textContent = data.available
     ? readText("workbench.settings-sync.space-space-device-device", {
-        space: [document.querySelector<HTMLElement>("[data-personal-name]")?.textContent?.trim(), data.policy.spaceId].filter(Boolean).join(" · "),
+        space: [readText(data.space_kind === "team" ? "workbench.spaces.team" : "workbench.account-menu.personal-space"),
+          document.querySelector<HTMLElement>('[data-personal-name][translate="no"]')?.textContent?.trim()].filter(Boolean).join(" · "),
         device: data.device_label || readText("workbench.settings-sections.this-device"),
       })
     : "";
@@ -313,6 +321,12 @@ function renderSyncState(ctx: SyncCtx, data: State) {
   if (!data.available) {
     ctx.listSnapshot = null;
     ctx.structure = null;
+    ctx.dirty = false;
+    ctx.retryAction = undefined;
+    ctx.retry.hidden = true;
+    ctx.error.hidden = true;
+    ctx.error.textContent = "";
+    ctx.status.dataset.syncComplete = "false";
     ctx.conflictGroups.clear();
     ctx.fields.replaceChildren();
     ctx.status.textContent = data.reason;
@@ -324,6 +338,8 @@ function renderSyncState(ctx: SyncCtx, data: State) {
     ? readText("workbench.settings-sync.cloud-storage", { used: syncMegabytes(data.quota.usedBytes, 2), limit: syncMegabytes(data.quota.limitBytes, 0) })
     : "";
   ctx.root.querySelector<HTMLInputElement>("[data-sync-automatic]")!.checked = data.device.automatic === true;
+  ctx.root.querySelector<HTMLElement>("[data-sync-reload]")!.textContent = readText(ctx.dirty
+    ? "workbench.settings-sync.discard-draft" : "workbench.settings-sync.reload");
   const progress = data.progress, tx = data.transfer;
   ctx.status.dataset.syncComplete = String(progress.complete);
   ctx.status.textContent = data.running
@@ -381,43 +397,76 @@ export function mount(root: HTMLElement) {
   const status = root.querySelector<HTMLElement>("[data-sync-status]")!,
     error = root.querySelector<HTMLElement>("[data-sync-error]")!,
     retry = root.querySelector<HTMLElement>("[data-sync-retry]")!;
-  const request: Request = (path, body, method, base = "/api/sync") =>
-    molisWorkRequest(base + path, {
+  const request: Request = async <T = State>(path: string, body?: object, method?: Parameters<Request>[2], base = "/api/sync") => {
+    const before = space();
+    const value = await molisWorkRequest<T | Unavailable>(base + path, {
       method: method || "GET",
-      headers: ctx.state?.policy?.spaceId ? { "x-molis-sync-space": ctx.state.policy.spaceId } : {},
+      headers: before ? { "x-molis-sync-space": before } : {},
       ...(body === undefined ? {} : { body }),
       fallback: readText("workbench.settings-sync.sync-temporarily-unavailable"),
     });
+    // The Host can report a paused service on every sync route, including a write.
+    if (path && base === "/api/sync" && value && typeof value === "object" && "available" in value && value.available === false) {
+      const paused = value as Unavailable;
+      if (root.isConnected && space() === before) ctx.render(paused);
+      throw new Error(paused.reason);
+    }
+    return value as T;
+  };
   const space = () => ctx.state?.policy?.spaceId;
-  const act: SyncPage["act"] = async (work, deviceOnly = false, propagate = false, onRetry = () => (ctx.dirty ? form.requestSubmit() : ctx.load())) => {
+  let retryReplacesDraft = false;
+  const act: SyncPage["act"] = async (work, { automatic, propagate, retry: onRetry, replaceDraft } = {}) => {
     if (ctx.busy) { if (propagate) throw new Error(readText("workbench.settings-sync.syncing")); return; }
-    ctx.busy = true; ctx.retryAction = onRetry; ctx.readGeneration++;
+    // Retrying one item, resolving a conflict or restoring a version also triggers
+    // a round for the saved scope. Do not run it under a different draft.
+    if (ctx.dirty && !replaceDraft && automatic === undefined) {
+      const message = readText("workbench.settings-sync.save-before-syncing");
+      if (propagate) throw new Error(message);
+      error.textContent = message;
+      error.hidden = false;
+      return;
+    }
+    const target = space();
+    ctx.busy = true; ctx.retryAction = undefined; ctx.readGeneration++;
+    retryReplacesDraft = Boolean(replaceDraft);
     error.hidden = true; retry.hidden = true;
-    const disabled: Array<HTMLInputElement | HTMLButtonElement> = [];
-    root.querySelectorAll<HTMLInputElement | HTMLButtonElement>("button,input").forEach((el) => { if (!el.disabled) { el.disabled = true; disabled.push(el); } });
+    const disabled: Array<HTMLInputElement | HTMLButtonElement | HTMLSelectElement> = [];
+    root.querySelectorAll<HTMLInputElement | HTMLButtonElement | HTMLSelectElement>("button,input,select").forEach((el) => { if (!el.disabled) { el.disabled = true; disabled.push(el); } });
     try {
       const data = await work();
       if (!root.isConnected) return;
-      if (deviceOnly && ctx.state?.available && data.available) {
-        ctx.state.device = data.device;
-        root.querySelector<HTMLInputElement>("[data-sync-automatic]")!.checked = data.device.automatic === true;
-      } else { if (ctx.dirty) ctx.listSnapshot = null; ctx.dirty = false; ctx.render(data); }
+      if (!data.available || target !== data.policy.spaceId || replaceDraft) {
+        if (ctx.dirty) ctx.listSnapshot = null;
+        ctx.dirty = false;
+      }
+      // A device setting never saves the shared selection. Even if another device
+      // changed it, keep this draft based on the revision the person actually saw.
+      if (ctx.dirty && ctx.state?.available && data.available && ctx.state.policy.revision !== data.policy.revision) {
+        ctx.render({ ...ctx.state, device: data.device });
+      } else ctx.render(data);
     } catch (failure) {
-      if (root.isConnected) {
-        molisWorkRequest.show(error, failure, globalThis.t.text("workbench.settings-sync.sync-temporarily-unavailable"));
-        error.hidden = false; retry.hidden = Boolean(stepOf(failure));
-        status.dataset.syncComplete = "false"; status.textContent = readText("workbench.settings-sync.sync-temporarily-unavailable"); status.classList.remove("mw-loading");
+      if (root.isConnected && target === space()) {
+        const again = () => { if (ctx.retryAction === again && root.isConnected && target === space()) onRetry?.(); };
+        ctx.retryAction = onRetry ? again : undefined;
+        molisWorkRequest.show(error, failure, globalThis.t.text("workbench.settings-sync.sync-temporarily-unavailable"), onRetry ? { retry: again } : undefined);
+        error.hidden = false; retry.hidden = !onRetry || Boolean(stepOf(failure));
+        retry.textContent = automatic === undefined ? readText("common.control.retry")
+          : automatic ? readText("workbench.settings-sync.retry-enable") : readText("workbench.settings-sync.retry-disable");
+        status.dataset.syncComplete = "false";
+        status.textContent = automatic === undefined ? readText("workbench.settings-sync.sync-temporarily-unavailable")
+          : automatic ? readText("workbench.settings-sync.enable-unconfirmed") : readText("workbench.settings-sync.disable-unconfirmed");
+        status.classList.remove("mw-loading");
       }
       if (propagate) throw failure;
     } finally { ctx.busy = false; for (const el of disabled) if (el.isConnected) el.disabled = false; }
   };
   const page: SyncPage = { root, error, space, request, act };
   const dialogViews = dialogs(root, error, space);
-  const { cloudHistory, historyKey } = historyViews(page, dialogViews);
+  const { cloudHistory, openTrash } = historyViews(page, dialogViews);
   const ctx: SyncCtx = {
     root, form, fields, status, error, retry, state: null, busy: false, dirty: false, listSnapshot: null,
     readGeneration: 0, loading: false, structure: null, collectionInputs: [], collectionCounts: [], conflictGroups: new Map(),
-    request, page, dialogViews, cloudHistory, compare: compareVersions(page, dialogViews), resetQuota: () => {},
+    request, page, dialogViews, cloudHistory, compare: compareVersions(page, dialogViews), resetQuota: () => {}, runNow,
     render: (data) => renderSyncState(ctx, data),
     async load() {
       if (ctx.loading || ctx.busy || ctx.dirty) return;
@@ -430,34 +479,55 @@ export function mount(root: HTMLElement) {
       } catch (failure) {
         if (!root.isConnected || generation !== ctx.readGeneration) return;
         ctx.retryAction = () => void ctx.load();
+        retry.textContent = readText("common.control.retry");
         molisWorkRequest.show(error, failure, readText("workbench.settings-sync.sync-temporarily-unavailable"), { retry: () => void ctx.load() });
         error.hidden = false; retry.hidden = Boolean(stepOf(failure));
         status.dataset.syncComplete = "false"; status.textContent = readText("workbench.settings-sync.sync-temporarily-unavailable"); status.classList.remove("mw-loading");
       } finally { ctx.loading = false; }
     },
   };
-  bindProjects(page, dialogViews);
-  ctx.resetQuota = bindStorage(page, dialogViews, historyKey, syncMegabytes, () => ctx.load());
+  bindProjects(page, dialogViews, () => ctx.load());
+  ctx.resetQuota = bindStorage(page, dialogViews, openTrash, syncMegabytes, () => ctx.load());
   mounted.set(root, () => ctx.load());
-  form.addEventListener("change", (event) => { if (!(event.target as Element).matches("[data-sync-automatic]")) { ctx.dirty = true; ctx.readGeneration++; } });
+  form.addEventListener("change", (event) => {
+    if ((event.target as Element).matches("[data-sync-automatic]")) return;
+    ctx.dirty = true; ctx.readGeneration++;
+    root.querySelector<HTMLElement>("[data-sync-reload]")!.textContent = readText("workbench.settings-sync.discard-draft");
+    if (retryReplacesDraft && ctx.retryAction) {
+      ctx.retryAction = undefined;
+      retry.hidden = true;
+      error.textContent = readText("workbench.settings-sync.selection-changed");
+    }
+  });
   root.querySelector<HTMLInputElement>("[data-sync-automatic]")!.addEventListener("change", (event) => {
-    const input = event.target as HTMLInputElement, automatic = input.checked, previous = (ctx.state as Available).device.automatic === true;
-    void act(async () => { try { return await request("/device", { automatic }, "PUT"); } catch (err) { input.checked = previous; throw err; } }, true);
+    const input = event.target as HTMLInputElement, automatic = input.checked, target = space();
+    const update = () => {
+      if (!ctx.state?.available || target !== space() || !root.isConnected) return;
+      const previous = ctx.state.device.automatic === true;
+      input.checked = automatic;
+      void act(async () => {
+        try { return await request("/device", { automatic }, "PUT"); }
+        catch (err) { input.checked = previous; throw err; }
+      }, { automatic, retry: update });
+    };
+    update();
   });
   form.addEventListener("submit", (event) => {
     event.preventDefault();
     if (!ctx.state?.available) return;
     const current = ctx.state;
     const selections = [...current.unavailable, ...[...fields.querySelectorAll<HTMLInputElement>("input:checked")].map((input) => current.collections[Number(input.dataset.collection)].selection)];
-    void act(() => request("/policy", { ...current.policy, selections }, "PUT"), false, false, () => form.requestSubmit());
+    void act(() => request("/policy", { ...current.policy, selections }, "PUT"), { replaceDraft: true, retry: () => form.requestSubmit() });
   });
-  const runNow = () => {
-    if (ctx.dirty) { error.textContent = readText("workbench.settings-sync.save-before-syncing"); error.hidden = false; return; }
-    if (!ctx.busy) { status.dataset.syncComplete = "false"; status.textContent = readText("workbench.settings-sync.syncing"); }
-    void act(() => request("/run", {}, "POST"), false, false, runNow);
-  };
+  function runNow() {
+    void act(() => {
+      status.dataset.syncComplete = "false";
+      status.textContent = readText("workbench.settings-sync.syncing");
+      return request("/run", {}, "POST");
+    }, { retry: runNow });
+  }
   root.querySelector<HTMLElement>("[data-sync-run]")!.addEventListener("click", runNow);
-  const reload = (): Promise<void> => act(() => request(""), false, false, reload);
+  const reload = (): Promise<void> => act(() => request(""), { replaceDraft: true, retry: reload });
   root.querySelector<HTMLElement>("[data-sync-reload]")!.addEventListener("click", reload);
   retry.addEventListener("click", () => ctx.retryAction?.());
   void ctx.load();

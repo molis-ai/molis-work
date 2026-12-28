@@ -5,6 +5,7 @@ import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test, { type TestContext } from 'node:test';
+import { PROJECTS_CONTRACT_ID } from '@molis-ai/molis-work-contracts/modules/projects';
 import { ActionError } from '@molis-ai/molis-work-contracts/platform/actions';
 import { SYNC_ERROR_TEXT_KEYS, SYNC_RESPONSE_ERROR_TEXT_KEYS, syncErrorTextKey } from '@molis-ai/molis-work-contracts/platform/sync-transport';
 import { expandPluginSyncSelection } from '@molis-ai/molis-work-plugin-sdk';
@@ -12,7 +13,7 @@ import { parseSpaceSyncPolicy, parseSyncRound, PersonalSync, syncNamespace, type
 import { pagesSyncSelection } from './fixtures/personal-sync-coordinator.js';
 import { syncOwnerPair } from './fixtures/runtime-personal-sync.js';
 import { LocalPersonalSync, serveSpaceSync } from '@molis-ai/molis-work-app-local-host/testing';
-import { runWithLocale, syncErrorKey } from '@molis-ai/molis-work-host-base';
+import { readWorkbenchText, runWithLocale, syncErrorKey } from '@molis-ai/molis-work-host-base';
 import { ensureStorageSpace, personalStorageSpace } from '@molis-ai/molis-work-storage';
 import { syncActionError, syncError as syncJournalError } from '@molis-ai/molis-work-sync-journal';
 import { syncRoundResponse } from './fixtures/sync-round.js';
@@ -41,12 +42,24 @@ test('the sync Host translates a saved round and a live refusal in each request 
   const service = new LocalPersonalSync({
     home, spaceId:space.spaceId, endpoint:'https://sync.example.test', registrations:[],
     authority:{signal:new AbortController().signal, assertCurrent(){}, accessToken:async () => 'test'},
-    fetch:async () => failure ? Response.json({error:failure}, {status:503}) : syncRoundResponse(policy, 0),
+    fetch:async () => failure ? Response.json({error:failure}, {status:failure === 'SYNC_RATE_LIMITED' ? 429 : 503}) : syncRoundResponse(policy, 0),
   }, {home, check(){}, available:() => '', projectJournals:new Set()});
   t.after(() => service.close());
   await service.run();
 
   const origin = await serve(t, service, space.spaceId);
+  const catalog = syncNamespace({plugin_uuid:PROJECTS_CONTRACT_ID, collection_id:'projects'});
+  const other = syncNamespace({...selection, collection_id:'projects'});
+  const row = {key:'Review  📝',revision:4,deletedAt:1,expiresAt:2};
+  // A same-named plugin collection cannot turn an ordinary entry into a project or hide a cascade.
+  t.mock.method(service,'trash',async()=>({items:[
+    {...row,namespace:catalog,project:false}, {...row,namespace:other,project:true},
+  ],permanentCleanup:true,more:false,next:null}));
+  const trash = await fetch(origin+'/api/sync/trash',{headers:{'accept-language':'en'}});
+  assert.equal(trash.status,200);
+  assert.deepEqual(await trash.json(),{items:[
+    {...row,namespace:catalog,project:true}, {...row,namespace:other,project:false},
+  ],permanentCleanup:true,more:false,next:null});
   for (const [language, unavailable, disabled] of [
     ['zh', /1 个已选同步集合/, /已关闭或不存在/],
     ['en', /collections unavailable: 1/i, /disabled or missing/],
@@ -95,11 +108,20 @@ test('the sync Host translates a saved round and a live refusal in each request 
   const send = (route: string, locale: string) => fetch(origin + '/api/sync/' + route, {
     method:'POST', headers:{'accept-language':locale}, body:JSON.stringify(payload),
   });
-  const restored = await send('restore-recovery', 'zh');
-  assert.equal(restored.status, 409);
-  const unknown = await restored.json();
-  assert.equal(unknown.code, 'fixture.sync_invalid');
-  assert.equal(unknown.error, '同步暂时不可用，本地更改已保留，请稍后重试。');
+  failure = 'SYNC_RATE_LIMITED';
+  await service.run();
+  for (const locale of ['zh', 'en', 'ja'] as const) {
+    const response = await fetch(origin + '/api/sync', {headers:{'accept-language':locale}});
+    const status = await response.json();
+    assert.deepEqual(status.problems, [{code:'sync.rate_limited', details:{status:429, server_code:failure}}]);
+    assert.equal(status.error, readWorkbenchText('common.error.sync-rate-limited', locale));
+
+    const restored = await send('restore-recovery', locale);
+    assert.equal(restored.status, 409);
+    const unknown = await restored.json();
+    assert.equal(unknown.code, 'fixture.sync_invalid');
+    assert.equal(unknown.error, readWorkbenchText('common.error.sync-unavailable', locale));
+  }
   const resolved = await send('resolve', 'en');
   assert.equal(resolved.status, 409);
   const declaration = await resolved.json();

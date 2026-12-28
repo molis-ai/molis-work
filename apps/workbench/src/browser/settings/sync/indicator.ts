@@ -34,6 +34,11 @@ import type { Indicator } from "./dialogs.js";
         fallback: readText("workbench.sync-indicator.sync-temporarily-unavailable"),
       });
       if (control.signal.aborted || document.hidden) return;
+      if (!navigator.onLine) {
+        running = false;
+        paint("offline", readText("workbench.sync-indicator.offline"));
+        return;
+      }
       const available = Boolean(value.available) || value.expired === true;
       running = value?.running === true;
       if (value.expired === true) {

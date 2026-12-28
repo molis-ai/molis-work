@@ -3,6 +3,7 @@ import { isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { bindListboxSelection, escapeHtml as esc, icon, renderButton, renderStateRing } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { OWN_SOURCES, ROLE, UNFILED, domainName, draftFacts, filterValue, notice, noticeFailure, option, originOf, ownSource, part, q, whenOf, type CogniaPage, type DraftSummary, type Summary, type Workspace } from "./page.js";
 import { paintRechecks, readRechecks } from "./recheck.js";
+import { searchHit } from "../search-hit.js";
 
 const uiText = globalThis.t;
 const MAC = /Mac|iPhone|iPad/.test(navigator.platform);
@@ -11,8 +12,8 @@ const filtering = (page: CogniaPage): boolean => Boolean(searchQuery(page) || fi
 
 /** Text with the first searched word set apart. */
 function marked(text: string, query: string): string {
-  const term = query.trim().split(/\s+/u)[0] ?? "", found = term ? new RegExp(term.replace(/[$()*+.?[\\\]^{|}]/gu, "\\$&"), "iu").exec(text) : null;
-  return found ? `${esc(text.slice(0, found.index))}<mark>${esc(found[0])}</mark>${esc(text.slice(found.index + found[0].length))}` : esc(text);
+  const hit = searchHit(text, query.trim().split(/\s+/u)[0] ?? "");
+  return hit ? `${esc(text.slice(0, hit.start))}<mark>${esc(text.slice(hit.start, hit.end))}</mark>${esc(text.slice(hit.end))}` : esc(text);
 }
 
 function materialRow(page: CogniaPage, material: Summary, query: string): string {
@@ -76,8 +77,8 @@ function drawList(page: CogniaPage): void {
   rows.innerHTML = materials.map(material => materialRow(page, material, query)).join("");
   q(page, "[data-cognia-action=more]").hidden = page.nextCursor === null;
   q(page, "[data-cognia-empty]").innerHTML = materials.length ? "" : emptyList(page);
-  // A library with nothing in it has nothing to search yet.
-  q(page, "[data-cognia-find]").hidden = !materials.length && !filtering(page);
+  // The last material may be gone while its domain or import source still needs managing.
+  q(page, "[data-cognia-find]").hidden = !materials.length && !filtering(page) && !page.state.domains.length && !page.state.sources.some(source => !ownSource(source.id));
   page.paintPicks();
   renderDrafts(page);
   renderAskLine(page);

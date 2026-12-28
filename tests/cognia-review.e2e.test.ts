@@ -51,8 +51,21 @@ test("Cognia keeps a failed ask with the model's whole reply, and marks an unsup
       assert.ok((await evaluate<string>(`document.querySelector('${failed} [data-cognia-ask-why]').innerText`)).startsWith(words["cognia.ai.invalid-selection"]), where + ": localized refusal");
       assert.equal(await evaluate(`document.querySelector('${failed} [data-cognia-ask-reply]').textContent`), invalid, where + ": exact plain-text reply");
       assert.ok(await evaluate(`(reply => reply.scrollWidth <= reply.clientWidth)(document.querySelector('${failed} [data-cognia-ask-reply]'))`), where + ": a long reply wraps");
+      if (process.env.BL_SCREENSHOT_DIR) {
+        await browser.evaluate("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))");
+        const shot = await command<{ data: string }>("Page.captureScreenshot", { format: "png" }, sessionId);
+        await writeFile(join(process.env.BL_SCREENSHOT_DIR, `cognia-${locale}-${theme}.png`), Buffer.from(shot.data, "base64"));
+      }
     }
     assert.deepEqual((await web.get<{ drafts: Draft[] }>(path)).drafts, before);
+    const next = "新的问题  文本";
+    await click(search);
+    await frameCommand("Input.insertText", { text: next });
+    await click(`${failed} [data-cognia-ask-reword]`);
+    assert.deepEqual(await evaluate(`[document.querySelector('${search}').value, document.querySelector('${failed} strong').textContent]`),
+      [next, question], "rewording must not overwrite another question");
+    await frameCommand("Input.dispatchKeyEvent", { type: "rawKeyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
+    await waitFor(`document.querySelector('${search}').value === ''`);
     await click(`${failed} [data-cognia-ask-reword]`);
     await waitFor(`document.activeElement?.matches('${search}')`);
     assert.equal(await evaluate(`document.querySelector('${search}').value`), question, "rewording starts from the very same words");
@@ -286,10 +299,11 @@ test("a folder dropped on the page is looked at before it comes in, one of the s
   await waitFor("document.querySelector('[data-cognia-rename=domains]')?.value === 'Rules' && document.activeElement?.matches('[data-cognia-new-domain]')");
   await click("[data-cognia-rename=domains]");
   await evaluate("document.querySelector('[data-cognia-rename=domains]').select()");
-  await frameCommand("Input.insertText", { text: "House rules" });
+  const newName = "House rules\n冬季";
+  await frameCommand("Input.insertText", { text: newName });
   await enter();
-  await waitFor("document.querySelector('[data-cognia-rename=domains]')?.dataset.name === 'House rules'");
-  assert.deepEqual((await library()).domains.map(domain => domain.name), ["House rules"]);
+  await waitFor(`document.querySelector('[data-cognia-rename=domains]')?.dataset.name === ${JSON.stringify(newName)}`);
+  assert.deepEqual((await library()).domains.map(domain => domain.name), [newName]);
   const answer = async (label: string) => {
     const button = `[...document.querySelectorAll('dialog[open] button')].find(item => item.textContent.trim() === ${JSON.stringify(label)})`;
     await waitFor(`Boolean(${button})`);
@@ -300,6 +314,10 @@ test("a folder dropped on the page is looked at before it comes in, one of the s
   await waitFor("!document.querySelector('[data-cognia-rename=sources]')");
   const left = await library();
   assert.deepEqual([left.items, left.sources.filter(source => source.name === "Field notes")], [[], []]);
+  await click("[data-cognia-dialog] [data-cognia-action=close]");
+  await waitFor("document.querySelector('[data-cognia-action=manage]')?.checkVisibility()");
+  await click("[data-cognia-action=manage]");
+  assert.equal(await evaluate("document.querySelector('[data-cognia-rename=domains]').value"), newName);
   await click("[data-cognia-action=delete-domain]");
   await answer("删除领域");
   await waitFor("!document.querySelector('[data-cognia-rename=domains]')");

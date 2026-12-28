@@ -125,6 +125,11 @@ test("BCDR-02 Cognia pages every Unicode match and keeps paging directories when
     assert.equal(page.context_complete, cursor === null);
   } while (cursor !== null);
   assert.deepEqual(domains, ["A", "B", "C"]);
+  const head = "例".repeat(599) + "🟢", body = head + "\r\n结尾";
+  const { material } = await f.bound.invoke(actions.createMaterial, { title: "摘录", body });
+  const page = await f.bound.invoke(actions.search, { query: "摘录" });
+  assert.equal(page.items[0]?.excerpt, head);
+  assert.equal((await f.bound.invoke(actions.read, { id: material.id })).material.body, body);
   await assert.rejects(f.bound.invoke(actions.search, { ...query, cursor: "invalid" }), { code: "cognia.invalid", text_key: "common.error.invalid" });
 });
 
@@ -619,6 +624,7 @@ test("published Cognia domains, upload sources, text and attachment bytes remain
   assert.notEqual(local.preview.source.id, other.preview.source.id, "a local path is not a source identifier");
   const imported = await personal.invoke(actions.commit, { preview_id: local.preview.id });
   const published = await publish("cognia_source", imported.receipt.source_id);
+  assert.equal(published.file.data, folder.name + "\nMarkdown");
   assert.ok(!published.file.data.includes(folder.locator));
   const { domain } = await personal.invoke(actions.createDomain, { name: "Team" });
   const publishedDomain = await publish("cognia_domain", domain.id);

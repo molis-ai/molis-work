@@ -226,7 +226,7 @@ dialog.cognia-dialog { &:focus { outline: 0; } &.is-wide { width: min(640px, cal
 .cognia-manage { min-width: 0; & + & { margin-top: 16px; } h3 { margin: 0 0 4px; font-size: 12px; line-height: 20px; font-weight: var(--weight-control, 500); color: var(--muted); } }
 .cognia-manage-row {
   position: relative; display: flex; align-items: center; gap: 8px; min-height: 40px;
-  > .mw-input { flex: 1; min-width: 0; margin-left: -12px; &:not(:focus, :hover) { border-color: transparent; background: transparent; box-shadow: none; } }
+  > .mw-input { flex: 1; min-width: 0; margin-left: -12px; padding-block: 6px; &:not(:focus, :hover) { border-color: transparent; background: transparent; box-shadow: none; } }
   > small { flex: 0 1 auto; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--muted); }
   > .mw-btn { border-color: transparent; background: transparent; box-shadow: none; color: var(--muted); &:hover { color: var(--red); background: color-mix(in srgb, var(--red) 8%, transparent); } }
   &[data-new] { > svg { position: absolute; left: 0; width: 14px; height: 14px; color: var(--muted); } > .mw-input { padding-left: 34px; } }

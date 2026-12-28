@@ -9,6 +9,7 @@ import { DatabaseSync } from "node:sqlite";
 import { join } from "node:path";
 import { cogniaActions, linksFor, scanCogniaDirectory, type CogniaStore, type ImportFile, COGNIA_PLUGIN_ID } from "@molis-ai/molis-work-plugin-cognia";
 import { excerptOf } from "../plugins/native/cognia/dist/content.js";
+import { searchHit } from "../plugins/native/cognia/dist/search-hit.js";
 import { validateKnowledgeGraph } from "../plugins/native/cognia/dist/sync-validation.js";
 import { openCogniaStore, partitionLibraryFile } from "./fixtures/plugin-home-stores.js";
 import { directoryForHome } from "@molis-ai/molis-work-app-local-host/testing";
@@ -230,6 +231,12 @@ test("RAC-1665 decision 91: domain names, source names and material titles are t
   const title = "标题 a*b_c\n" + wide(5000);
   const material = store.createMaterial({ title, body: "正文" });
   assert.equal(material.title, title, "a long title is taken whole");
+  const data = store.download(material.id).bytes.toString("base64");
+  const graph = { domains: [], sources: store.sources().filter(s => s.id === material.source_id), drafts: [],
+    materials: [material], versions: [{ material, data }] };
+  assert.equal(validateKnowledgeGraph(graph).materials[0]?.title, title, "the same title survives sync");
+  const bad = { ...material, title: 42 };
+  assert.throws(() => validateKnowledgeGraph({ ...graph, materials: [bad], versions: [{ material: bad, data }] }), { code: "cognia.invalid" });
   assert.equal(store.updateMaterial(material.id, { title: title + "!", body: "新正文" }).title, title + "!", "and kept on update");
   assert.throws(() => store.updateMaterial(material.id, { title: " ", body: "新正文" }), refused("cognia.error.title-required"), "an empty title is refused");
   assert.equal(store.read(material.id).revision, 2, "the refused update wrote nothing");
@@ -315,11 +322,21 @@ test("a search shows the sentence that has the word, without Markdown marks, fro
   const found = (body: string, query: string, title = "笔记") => excerptOf({ title, body, frontmatter: /^---\n[\s\S]*?\n---\n/u.exec(body)?.[0] ?? "" }, query);
   assert.equal(found("---\ntags: [外带]\n---\n# 消防\n\n- 通道不小于 1.4 米。**外带**窗口见 [[动线|外带动线]]。\n- 灯箱用 B1。", "外带"), "外带窗口见 外带动线。 灯箱用 B1。");
   assert.equal(found("# 外带动线\n\n取餐口要分开。", "外带", "外带动线"), "", "a heading that repeats the title is not a find");
+  assert.equal(found("# 外带动线\r\r取餐口要分开。", "外带", "外带动线"), "");
   assert.equal(found("# 外带动线\n\n取餐口要分开。", "外带"), "外带动线 取餐口要分开。", "another heading is, when no text has the word");
   assert.equal(found("No such word.", "外带"), "");
   assert.equal(found("Any text", "  "), "");
   const far = found("很长的一句".repeat(40) + "外带窗口", "外带");
   assert.ok(far.startsWith("…") && far.includes("外带窗口") && far.length < 80, far);
+  const around = "前".repeat(29) + "外带" + "后".repeat(119);
+  assert.equal(found("开头".repeat(36) + "🟢" + around + "🟢", "外带"), "…" + around);
+  const passage = "a.*".repeat(40_000);
+  assert.deepEqual(searchHit("🟢" + passage + "尾", passage), { start: 2, end: 2 + passage.length });
+  const source = "İ".repeat(40) + "🟢ÜBER";
+  const range = searchHit(source, "über");
+  assert.ok(range);
+  assert.equal(source.slice(range.start, range.end), "ÜBER");
+  assert.equal(found(source, "über"), source);
 });
 
 test("a draft in the list says how many materials it cites, and a citation says when its material has a later version or is gone", fixture(store => {
@@ -342,6 +359,25 @@ test("a draft in the list says how many materials it cites, and a citation says 
 const conclude = (store: CogniaStore, id: string, sources: readonly { id: string }[], extra: object = {}) => store.addDraft({ id, title: `结论 ${id}`, body: `结论 ${sources.map((_, i) => `[S${i + 1}]`).join("")}`,
   domain_id: null, mode: "synthesize", saved_id: null, created_at: new Date().toISOString(), references: sources.map((source, i) => { const { title, path, body, revision } = store.read(source.id); return { label: `S${i + 1}`, material_id: source.id, revision, title, path, body }; }), ...extra });
 const again = (store: CogniaStore, filter = {}) => store.rechecks(filter, {}).items.map(item => [item.id, item.sources.map(source => [source.title, source.revision, source.current_revision])]);
+
+test("renaming a UTF-16 import preserves the download and the status of existing citations", fixture(store => {
+  const body = "\r\n  记录\t天气\r\n晴\r\n";
+  const bytes = Buffer.from("\ufeff" + body, "utf16le");
+  const id = store.commit(preview(store, [{ path: "weather.md", data: bytes.toString("base64") }]).id).material_ids[0]!;
+  const original = store.read(id);
+  const conclusion = store.saveDraft(conclude(store, "weather", [original]).id);
+  const renamed = store.updateMaterial(id, { title: "天气记录", body, domain_id: store.createDomain("观察").id });
+  assert.equal(renamed.body, body);
+  assert.equal(renamed.edited, true);
+  assert.equal(renamed.hash, original.hash);
+  assert.deepEqual(store.download(id).bytes, bytes);
+  assert.deepEqual(again(store), []);
+  assert.equal(store.detail(conclusion.id).references[0]!.changed, undefined);
+  const changed = store.updateMaterial(id, { title: renamed.title, body: "雨" });
+  assert.deepEqual(again(store), [[conclusion.id, [[renamed.title, 1, changed.revision]]]]);
+  assert.deepEqual(store.download(id, renamed.revision).bytes, bytes);
+  assert.deepEqual(store.read(id, 1), original);
+}));
 
 test("a conclusion is to be looked at again when the text it cites changed: not for a new title or domain, not once the text is back, not after its source is gone", fixture(store => {
   const place = store.createMaterial({ title: "场地说明", body: "露台可坐 120 人。" }), other = store.createMaterial({ title: "报价", body: "租金 800。" });

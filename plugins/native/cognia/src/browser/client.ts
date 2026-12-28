@@ -70,15 +70,15 @@ function mountCogniaWorkbench(root: HTMLElement): void {
 /** The domains and imported sources of the library, each renamed where it stands. */
 function openManage(page: CogniaPage, focus?: string): void {
   const row = (kind: "domains" | "sources", id: string, name: string, note: string, deleteLabel: string) =>
-    `<div class="cognia-manage-row"><input class="mw-input" value="${esc(name)}" data-cognia-rename="${kind}" data-id="${esc(id)}" data-name="${esc(name)}" aria-label="${
-      uiText(kind === "domains" ? "cognia.domain.name" : "cognia.source.name")}">${note ? `<small title="${esc(note)}">${esc(note)}</small>` : ""}${
+    `<div class="cognia-manage-row"><textarea class="mw-input" rows="1" data-fit data-cognia-rename="${kind}" data-id="${esc(id)}" data-name="${esc(name)}" aria-label="${
+      uiText(kind === "domains" ? "cognia.domain.name" : "cognia.source.name")}">${esc(name)}</textarea>${note ? `<small title="${esc(note)}">${esc(note)}</small>` : ""}${
       renderButton({ label: deleteLabel, icon: "trash", iconOnly: true, variant: "ghost", size: "sm", attrs: { "data-cognia-action": kind === "domains" ? "delete-domain" : "delete-source", "data-id": id, title: deleteLabel } })}</div>`;
   const imported = page.state.sources.filter(source => !ownSource(source.id));
   const place = (source: Source) => localPath(source) || uiText.text("cognia.manage.dropped");
   draw(page, {
     title: uiText.text("cognia.manage.title"),
     body: `<section class="cognia-manage"><h3>${uiText("cognia.manage.domains")}</h3>${page.state.domains.map(domain => row("domains", domain.id, domain.name, "", uiText.text("cognia.manage.delete-domain", { name: domain.name }))).join("")}`
-      + `<div class="cognia-manage-row" data-new>${icon("plus")}<input class="mw-input" data-cognia-new-domain aria-label="${uiText("cognia.manage.add-domain")}" placeholder="${uiText("cognia.manage.add-domain")}"></div></section>`
+      + `<div class="cognia-manage-row" data-new>${icon("plus")}<textarea class="mw-input" rows="1" data-fit data-cognia-new-domain aria-label="${uiText("cognia.manage.add-domain")}" placeholder="${uiText("cognia.manage.add-domain")}"></textarea></div></section>`
       + `<section class="cognia-manage"><h3>${uiText("cognia.manage.sources")}</h3>${imported.map(source => row("sources", source.id, source.name, place(source), uiText.text("cognia.manage.delete-source", { name: source.name }))).join("") || `<p class="cognia-low">${uiText("cognia.manage.no-sources")}</p>`}</section>`,
     foot: cancelButton(uiText.text("cognia.dialog.done")),
   });
@@ -113,7 +113,7 @@ async function deleteSource(page: CogniaPage, id: string): Promise<void> {
 function installManage(page: CogniaPage): void {
   page.dialog.addEventListener("keydown", event => {
     const field = event.target;
-    if (event.key !== "Enter" || composing(event) || !(field instanceof HTMLInputElement)) return;
+    if (event.key !== "Enter" || event.shiftKey || composing(event) || !(field instanceof HTMLTextAreaElement)) return;
     if (field.matches("[data-cognia-rename]")) { event.preventDefault(); field.blur(); }
     if (!field.matches("[data-cognia-new-domain]")) return;
     event.preventDefault();
@@ -125,7 +125,7 @@ function installManage(page: CogniaPage): void {
   });
   page.dialog.addEventListener("change", event => {
     const field = event.target;
-    if (!(field instanceof HTMLInputElement) || !field.matches("[data-cognia-rename]")) return;
+    if (!(field instanceof HTMLTextAreaElement) || !field.matches("[data-cognia-rename]")) return;
     const name = field.value.trim();
     // A name taken away is not a name: the old one is back.
     if (!name || name === field.dataset.name) { field.value = field.dataset.name ?? ""; return; }

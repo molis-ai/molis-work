@@ -6,6 +6,7 @@ import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { defineDirectoryListAction, type DirectoryListSection } from "@molis-ai/molis-work-contracts/platform/workbench-directory";
 import { arraySchema as array, bindDirectoryListHandler, bindFileEntriesHandler, bindSearchEntriesHandler, createActionDefinition, definePublishedKind, nullableSchema as nullable, objectSchema as object, subjectContextPage, type ActionShape, withResultItems } from "@molis-ai/molis-work-plugin-sdk";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { cutCharacters } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { COGNIA_MODEL_REQUIRED, generateCogniaDraft, type CogniaAiPorts, type CogniaDraftResult } from "./ai.js";
 import { excerptOf } from "./content.js";
 import type { CogniaStore, CogniaStores } from "./store.js";
@@ -88,7 +89,7 @@ function publicationHandlers(fixed: PluginFixedVersionsClient, stores: CogniaSto
     }),
     ...sourcePub.bind(fixed, {
       snapshot: id => stores.read(store => { const record = store.userSource(id); return { title: record.name, kind: record.kind }; }),
-      preview: value => ({ media_type: "text/plain", text: value.title + "\n" + value.kind }),
+      preview: value => ({ media_type: "text/plain", text: value.title + "\n" + ({ obsidian: "Obsidian", markdown: "Markdown", "llm-wiki": "LLM Wiki" } as const)[value.kind] }),
       save: (value, _caller, id) => stores.write(store => savedRef(id, store.copySource(id, value.title, value.kind).name)),
     }),
     ...materialPub.bind(fixed, {
@@ -221,7 +222,7 @@ export function createCogniaActionHandlers(ports: CogniaActionPorts): ActionHand
     } catch { return COGNIA_MODEL_REQUIRED; }
   };
   const available = (caller: ActionCallContext) => actionAvailabilityForCaller(caller, model());
-  const summarize = (material: Material, query?: string): Summary => { const { body, frontmatter: _, ...rest } = material; return { ...rest, excerpt: query === undefined ? body.slice(0, 600) : excerptOf(material, query) }; };
+  const summarize = (material: Material, query?: string): Summary => { const { body, frontmatter: _, ...rest } = material; return { ...rest, excerpt: query === undefined ? cutCharacters(body, 600) : excerptOf(material, query) }; };
   return [
     ...publicationHandlers(ports.fixedVersions, ports),
     bindActionHandler(cogniaActions.workspace, (input, caller) => ports.read(store => {

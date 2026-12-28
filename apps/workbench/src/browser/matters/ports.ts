@@ -34,7 +34,7 @@ export interface MattersHost {
   pluginTitle(surface: string): string;
   /** What is in front of the person now. */
   front(): { readonly surface: string; readonly id: string | null } | null;
-  openPage(): void;
+  openPage(): boolean;
   /** Hands the matter to the Assistant, in a new conversation that belongs to it. */
   ask(words: string, itemId: string): Promise<boolean>;
   putIn(itemId: string): void;

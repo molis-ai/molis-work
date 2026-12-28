@@ -488,7 +488,15 @@ export function createMatters(host: MattersHost) {
     requestAnimationFrame(() => { drawBeside(); if (move) (state.rail ?? state.strip)?.querySelector<HTMLElement>(".mt-title")?.focus({ preventScroll: true }); if (state.rail) fly(from, state.rail, 720); });
   };
   const leave = () => { if (!state.beside) return; state.beside = null; keep(); drawBeside(); host.column.lend(false); host.line.whole(viewing()); };
-  const wide = () => { const from = marksOf(state.menu ?? state.rail); leave(); state.face = "line"; host.openPage(); requestAnimationFrame(() => { draw(); park(); if (state.page) fly(from, state.page, 720); }); };
+  let openingLine = false;
+  const wide = () => {
+    const from = marksOf(state.menu ?? state.rail);
+    leave(); state.face = "line";
+    // Opening a tab can close the menu before the page attaches. Carry the line across that handoff.
+    openingLine = !state.page;
+    if (!host.openPage()) { openingLine = false; return; }
+    requestAnimationFrame(() => { draw(); park(); if (state.page) fly(from, state.page, 720); });
+  };
   const { load, clear } = createDetailReader(host, state, () => unpressed(draw));
   const reloadDetails = () => {
     if (!state.shown && !state.menu) return;
@@ -589,7 +597,8 @@ export function createMatters(host: MattersHost) {
       // Coming back to it is a new look: what stands first now stands before the person.
       if (came && !state.beside && !state.menu) state.stood = undefined;
       if (root === state.page) { if (came) { state.stood = path().now[0]; reloadDetails(); } draw(); return; }
-      const expanding = !state.page && root && state.menu && !state.menu.hidden;
+      const expanding = openingLine && root;
+      openingLine = false;
       keepPosition(state); clear();
       clearTimeout(state.beat); state.just = state.stood = undefined; state.settled.length = 0; state.answered = "";
       const previous = state.page?.dataset.systemTab, next = root?.dataset.systemTab;

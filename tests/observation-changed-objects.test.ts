@@ -66,8 +66,8 @@ test("122-3 the record of a call names the objects its own plugin noted, each on
     bindActionHandler(look, () => { noteChangedObjects("notes-install", notes("n1")); return { id: "n1" }; }),
   ] });
   const call = (definition: ActionDefinition, caller = person({ permissions: ["notes:write"] })) => f.service.invoke(caller, { capability_id: definition.capability_id, provider_id: "notes-install" }, { id: "n1" });
-  await call(change); await call(batch); await assert.rejects(call(broken)); await call(draft); await call(look);
-  await assert.rejects(call(change, person({ audience: "agent", principal: { kind: "assistant" } })));
+  await call(change); await call(batch); await assert.rejects(call(broken), { code: "notes.refused" }); await call(draft); await call(look);
+  await assert.rejects(call(change, person({ audience: "agent", principal: { kind: "assistant" } })), { code: "actions.forbidden" });
   for (const run of left) run();
   const records = await f.records({ fact: "action.call" });
   assert.deepEqual(records.map(record => [record.detail.action, record.outcome, record.subjects.slice(1).map(one => said(one.kind, one.id, one.version))]), [

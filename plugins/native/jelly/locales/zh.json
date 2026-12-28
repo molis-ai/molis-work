@@ -108,7 +108,7 @@
     "jelly.directory.name": "Jelly",
     "jelly.reminder.starts": "{at} 开始",
     "jelly.reminder.all-day": "{date}，全天",
-    "jelly.directory.summary": "按月、周或列表查看日程，管理重复日程和任务。随手记可以关联日期。",
+    "jelly.directory.summary": "按月、周或列表查看日程和任务，设置重复日程和提前提醒，按日期记录随手记。",
     "jelly.empty.hint": "选好日期后，点击「新建日程」添加日程，也可以在下方直接输入任务。",
     "jelly.error.action-failed": "操作未能完成，请重试。",
     "jelly.error.calendar-range": "结束日期不能早于开始日期，两者最多相隔 400 天。",

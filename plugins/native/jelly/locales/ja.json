@@ -108,7 +108,7 @@
     "jelly.directory.name": "Jelly",
     "jelly.reminder.starts": "{at} 開始",
     "jelly.reminder.all-day": "{date}、終日",
-    "jelly.directory.summary": "予定やタスクを月、週、リストで表示します。繰り返し予定の設定や、メモと日付の関連付けもできます。",
+    "jelly.directory.summary": "月・週・リストで予定やタスクを確認できます。繰り返しや事前通知を設定したり、日付にメモを残したりできます。",
     "jelly.empty.hint": "日付を選び、「新しい予定」を押すか、下の入力欄にタスクを入力してください。",
     "jelly.error.action-failed": "操作を完了できませんでした。もう一度お試しください。",
     "jelly.error.calendar-range": "終了日は開始日から 400 日以内で、開始日以降の日付を指定してください。",

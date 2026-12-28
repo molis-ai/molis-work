@@ -1204,7 +1204,8 @@ test("RAC-2665 BL-917 SCAF-06 a Runtime Feed adds a declared, pullable account s
   // Fields that name an account or an installation are dropped before the handler (W1-b): the same source, still with no account bound.
   const named = await add({ service: "github", name: "Work GitHub", connection_id: "c-1", install_id: "i-1" });
   assert.deepEqual([named.registered, named.source.source_id, named.source.config], [false, added.source.source_id, {}]);
-  assert.doesNotMatch(JSON.stringify(named), /c-1|i-1/u);
+  // As whole values: a source's own random id can hold either as a part of it.
+  assert.doesNotMatch(JSON.stringify(named), /"(?:c-1|i-1)"/u);
   const sync = () => f.client.invoke(caller(SYNC).context, feedSourceActions.sync, { source_id: added.source.source_id }) as Promise<{ created: number; run: { outcome: string } }>;
   // The person has a working GitHub account, but has not chosen it for this source: the platform pulls with no account of its own choosing.
   const account = f.connect();

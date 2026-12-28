@@ -1,4 +1,4 @@
-import { type BackgroundTask, type ExactRef, type HeldWait, type Runtime, type WaitCondition } from "@prologue/sdk";
+import { type BackgroundTask, type ExactRef, type HeldWait, type Runtime, type SubagentHandle, type WaitCondition } from "@prologue/sdk";
 import type { ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import { waitingRounds, type AgentBoardCell, type AgentCollaborationCondition, type AgentCollaborationControl, type AgentCollaborationPort, type AgentCollaborationSessionView, type AgentCollaborationWait, type AgentContinuationView, type AgentConversationBoardPort, type AgentSubagentReturn } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import type { AgentBackgroundTask } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -210,6 +210,10 @@ function observationNote(condition: WaitCondition, seen: HeldWait["observations"
   return seen.note;
 }
 
+/** Someone stopped it. One the app closed on ended the same way, but its step says that it did not get done (`endCutOffHelpers`). */
+const stopped = (runtime: Runtime, child: SubagentHandle): boolean =>
+  child.state === "cancelled" && !(child.authority && boardNode(runtime, child.authority.board.id, child.authority.node)?.state === "failed");
+
 // Only conditions met by this wait can cause a background turn. A still running sibling
 // must not lend its grant to the result of another child.
 function returnedChildren(runtime: Runtime, wait: StepWait): AgentSubagentReturn[] {
@@ -219,7 +223,7 @@ function returnedChildren(runtime: Runtime, wait: StepWait): AgentSubagentReturn
   return runtime.subagents.list().flatMap(child => {
     const scope = child.authority;
     if (!scope || scope.board.id !== wait.scope.board || !nodes.has(scope.node) || child.parentSession.id !== wait.session.id
-      || child.state === "cancelled") return [];
+      || stopped(runtime, child)) return [];
     const node = boardNode(runtime, scope.board.id, scope.node);
     if (child.queued || child.unstartedRun === child.run.id) return wait.continued && child.queued
       && node?.generation === scope.generation && child.startedAtMs <= wait.settledAtMs! ? [subagentReturn(child)] : [];
@@ -235,7 +239,7 @@ function onlyStopped(runtime: Runtime, wait: StepWait): boolean {
   if (onParts(wait)) return [...nodes].every(id => boardNode(runtime, wait.scope.board, id)?.state === "cancelled");
   const children = runtime.subagents.list().filter(child => child.authority?.board.id === wait.scope.board && nodes.has(child.authority.node)
     && child.parentSession.id === wait.session.id);
-  return children.length > 0 && children.every(child => child.state === "cancelled");
+  return children.length > 0 && children.every(child => stopped(runtime, child));
 }
 
 /**

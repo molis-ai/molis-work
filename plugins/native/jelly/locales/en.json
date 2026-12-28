@@ -108,7 +108,7 @@
     "jelly.directory.name": "Jelly",
     "jelly.reminder.starts": "Starts at {at}",
     "jelly.reminder.all-day": "{date}, all day",
-    "jelly.directory.summary": "View events and tasks by month, week or list. Set up recurring events and link notes to dates.",
+    "jelly.directory.summary": "View events and tasks by month, week or list. Set up recurring events and advance reminders, and link notes to dates.",
     "jelly.empty.hint": "Choose a date, then select New event or enter a task below.",
     "jelly.error.action-failed": "Couldn’t complete this action. Please try again.",
     "jelly.error.calendar-range": "Choose an end date on or after the start date, up to 400 days later.",

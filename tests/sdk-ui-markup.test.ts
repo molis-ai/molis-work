@@ -71,10 +71,14 @@ test("ARCV-17 directory dates use the local year and the active surface language
         ["common.generated.formatted", { value: { kind: "date", at: current.toISOString(), style: "month-day" } }],
         ["common.generated.formatted", { value: { kind: "date", at: previous.toISOString(), style: "date" } }],
       ]);
-      const clock = (at: Date) => sdkUi.formatDirectoryDate(at.toISOString(), surface, { clockToday: true });
-      clock(current);
-      clock(previous);
-      assert.deepEqual(surface.text.mock.calls.slice(2).map(call => (call.arguments[1] as { value: { style: string } }).value.style), ["time", "date"], "today says the time; an earlier year keeps its year");
+      surface.text.mock.resetCalls();
+      const today = new Date();
+      for (const at of [today, current, previous]) sdkUi.formatDirectoryDate(at.toISOString(), surface, { clockToday: true });
+      assert.deepEqual(surface.text.mock.calls.map(call => call.arguments[1]), [
+        { value: { kind: "date", at: today.toISOString(), style: "time" } },
+        { value: { kind: "date", at: current.toISOString(), style: "month-day" } },
+        { value: { kind: "date", at: previous.toISOString(), style: "date" } },
+      ], "today says the time; an earlier year keeps its year");
     });
   }
 });

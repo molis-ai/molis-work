@@ -4685,6 +4685,7 @@
     "workbench.artifacts.error.status-denied": "只有这份成果的所有者或创建者才能更改版本状态。",
     "workbench.artifacts.error.archived": "这一版已归档，请另选一个可用的版本。",
     "workbench.artifacts.error.incompatible": "这个插件无法使用这类成果，请换一个插件或选择其他成果。",
+    "workbench.artifacts.error.sync-local-versions": "这份成果有些版本不参与同步，无法用云端版本替换。本机的各个版本都还在。可在对比时选择“保留本机版本”。",
     "workbench.artifacts.error.history-incomplete": "另一台设备缺少本机已有的版本。本机版本已保留，请核对两边的版本后再同步。",
     "workbench.artifacts.error.archive-conflict": "两台设备上的归档记录不同。本机记录已保留，请核对后再同步。",
     "workbench.artifacts.error.title-required": "请填写成果标题。",

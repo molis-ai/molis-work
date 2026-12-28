@@ -4680,6 +4680,7 @@
     "workbench.artifacts.error.status-denied": "バージョンの状態を変更できるのは、この成果物の所有者または作成者だけです。",
     "workbench.artifacts.error.archived": "このバージョンはアーカイブ済みです。別のバージョンを選んでください。",
     "workbench.artifacts.error.incompatible": "このプラグインではこの種類の成果物を使えません。別のプラグインか成果物を選んでください。",
+    "workbench.artifacts.error.sync-local-versions": "この成果物には同期対象外の版があるため、クラウド版には置き換えられません。この端末の版はすべて残っています。比較画面で「ローカル版を残す」を選んでください。",
     "workbench.artifacts.error.history-incomplete": "別の端末に、この端末で保存した版がありません。この端末の版は残っています。両方の版を確認してから、もう一度同期してください。",
     "workbench.artifacts.error.archive-conflict": "端末間でアーカイブ履歴が異なります。この端末の履歴は残っています。履歴を確認してから、もう一度同期してください。",
     "workbench.artifacts.error.title-required": "成果物のタイトルを入力してください。",

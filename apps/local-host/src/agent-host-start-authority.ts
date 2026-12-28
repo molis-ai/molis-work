@@ -237,9 +237,9 @@ export async function startAuthority(
       ...(named?.named.from === "host" ? { delegated: { refs: named.named.refs, person: { actor_id: named.person.actor_id,
         project_id: runtime.project_id, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: [SKILLS_READ_PERMISSION], call_id: callId, locale } } } : {}),
       named: named?.named.refs ?? [], consumer: skillConsumerOf(pluginId, runtime.project_id, homeDirectory) }) : {}),
-    // The person's picks for a round are read as the plugin itself would read them: the same two actions, with its own call and grants.
-    ...(caller && asPlugin ? { materialReaders: pluginMaterialReaders(bindActionClient(localHost.actionClient(reference), () => ({ ...asPlugin, ...(readSignal ? { signal: readSignal } : {}) })), readSignal),
-      sourceStands: pluginSourceStands(bindActionClient(localHost.actionClient(reference), () => ({ ...asPlugin, ...(caller.signal ? { signal: caller.signal } : {}) }))) } : {}),
+    // The person's picks for a round are read as the plugin itself would read them: the same two actions, with its own call and grants, marked `for_model` so pieces kept from AI are refused.
+    ...(caller && asPlugin ? { materialReaders: pluginMaterialReaders(bindActionClient(localHost.actionClient(reference), () => ({ ...asPlugin, for_model: true as const, ...(readSignal ? { signal: readSignal } : {}) })), readSignal),
+      sourceStands: pluginSourceStands(bindActionClient(localHost.actionClient(reference), () => ({ ...asPlugin, for_model: true as const, ...(caller.signal ? { signal: caller.signal } : {}) }))) } : {}),
     mcp_owner: { project_id: runtime.project_id, plugin_id: pluginId },
     space: () => {
       try { return spacePlugins(runtime.project_id, homeDirectory ?? resolveConfiguredHome()); }

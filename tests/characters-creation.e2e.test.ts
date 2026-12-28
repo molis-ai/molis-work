@@ -360,3 +360,177 @@ test("Preview, edit, undo and return to the same role without changing defaults 
     assert.equal(projectText(), original.instructions);
   } finally { await browser.close(); }
 });
+
+test("New character draft persists across reload, clears on save or discard, and warns via accountTransition before leave", async t => {
+  if (!process.env.MOLIS_WORK_TEST_CHROME) return t.skip("A dedicated test browser is required");
+  const home = await openTestHome(t);
+  const roles = openCharacters(home.home, "web-user");
+  t.after(() => roles.close());
+  const browser = await ChromeHarness.start(home.home, { executable: requiredHeadlessTestBrowser() });
+  assert.ok(browser);
+  try {
+    const page = await browser.page();
+    const waitFor = (selector: string) => page.wait(`document.querySelector(${JSON.stringify(selector)})`);
+    const drawerClose = "dialog[data-character-drawer][open] [data-roles-drawer=close]";
+    const drawerDrop = "dialog[data-character-drawer][open] [data-roles-drawer=ask-drop]";
+    const reload = async (readySelector: string) => {
+      await Promise.all([
+        browser.event("Page.loadEventFired", (_params, sid) => sid === page.sessionId, 30_000),
+        page.command("Page.reload"),
+      ]);
+      await waitFor(readySelector);
+    };
+    const hasDrafts = () => page.evaluate<boolean>("window.molisWorkAccountTransition.hasDrafts()");
+    const prepareAndResume = (purpose: "reload" | "logout" | "switch") => page.evaluate<{ prepared: boolean | "late"; drafts: boolean }>(`(async () => {
+      const t = window.molisWorkAccountTransition;
+      const prepared = await t.prepare(${JSON.stringify(purpose)});
+      const drafts = await t.hasDrafts();
+      t.resume();
+      return { prepared, drafts };
+    })()`);
+
+    await page.viewport(1180, 760);
+    await page.command("Page.enable");
+    await page.command("Page.navigate", { url: home.origin + "/settings/characters" });
+    await waitFor(newRole);
+    assert.equal(await hasDrafts(), false);
+
+    // 1. New character draft persists across reload (title, instructions, and tool/action modes).
+    await page.click(newRole);
+    await waitFor(title + ":focus");
+    const draftTitle = "Draft Reviewer";
+    const draftWay = "Check every edge case.\nKeep  spacing.";
+    await page.fill(title, draftTitle);
+    await key(page, "Enter");
+    await waitFor(way + ":focus");
+    await page.command("Input.insertText", { text: draftWay });
+    await page.click("[data-roles-drawer=tools]");
+    await page.click(mode("tools", "none"));
+    await page.click(mode("actions", "none"));
+    await key(page, "Escape");
+    assert.equal(await hasDrafts(), true);
+
+    await reload(newRole);
+    assert.equal(await hasDrafts(), true, "persisted new-character draft stays visible to accountTransition.hasDrafts() after reload");
+
+    await page.click(newRole);
+    await waitFor(title + ":focus");
+    assert.equal(await page.evaluate(`document.querySelector('${title}').value`), draftTitle);
+    assert.equal(await page.evaluate(`document.querySelector('${way}').value`), draftWay);
+    assert.equal(await page.evaluate(`document.querySelector('${save}').disabled`), false);
+    assert.equal(await page.evaluate("!!document.querySelector('dialog[open] [data-character-drawer-notice]').textContent.trim()"), true);
+    await page.click("[data-roles-drawer=tools]");
+    assert.equal(await page.evaluate(`document.querySelector('${mode("tools", "none")}').ariaPressed`), "true");
+    assert.equal(await page.evaluate(`document.querySelector('${mode("actions", "none")}').ariaPressed`), "true");
+    await key(page, "Escape");
+
+    // 2. Restored new-character draft warns on both language reload and account logout/switch even without new keystrokes.
+    assert.deepEqual(await prepareAndResume("reload"), { prepared: true, drafts: true });
+    assert.equal(await page.evaluate(`document.querySelector('${title}').value`), draftTitle);
+    assert.deepEqual(await prepareAndResume("logout"), { prepared: true, drafts: true });
+
+    // 3. Explicit discard clears the stored new-character draft without creating any backend character.
+    await page.click(drawerClose);
+    await waitFor(drawerDrop);
+    await page.click(drawerDrop);
+    await page.wait("!document.querySelector('dialog[open]')");
+    assert.equal(await hasDrafts(), false);
+    assert.equal(roles.service.list().length, 0);
+
+    // Clean blank drawer must not trigger false-positive unsaved warnings.
+    await page.click(newRole);
+    await waitFor(title + ":focus");
+    assert.equal(await page.evaluate(`document.querySelector('${title}').value`), "");
+    assert.equal(await page.evaluate(`document.querySelector('${way}').value`), "");
+    assert.equal(await page.evaluate("document.querySelector('dialog[open] [data-character-drawer-notice]').textContent.trim()"), "");
+    assert.deepEqual(await prepareAndResume("reload"), { prepared: false, drafts: false });
+
+    // Non-text tool restriction alone marks the new-character draft dirty for accountTransition.
+    await page.click("[data-roles-drawer=tools]");
+    await page.click(mode("tools", "none"));
+    await key(page, "Escape");
+    assert.deepEqual(await prepareAndResume("reload"), { prepared: true, drafts: true });
+
+    // 4. Successful save clears the new-character draft cleanly.
+    await page.fill(title, "Saved Draft");
+    await key(page, "Enter");
+    await waitFor(way + ":focus");
+    await page.fill(way, "Keep this.");
+    await page.click(save);
+    await waitFor(done + ":enabled");
+    assert.equal(roles.service.list().length, 1);
+    assert.equal(await hasDrafts(), false);
+    assert.deepEqual(await prepareAndResume("reload"), { prepared: false, drafts: false });
+    await page.click(done);
+    await page.wait("!document.querySelector('dialog[open]')");
+
+    await reload(newRole);
+    assert.equal(await hasDrafts(), false);
+    await page.click(newRole);
+    await waitFor(title + ":focus");
+    assert.equal(await page.evaluate(`document.querySelector('${title}').value`), "");
+    assert.equal(await page.evaluate(`document.querySelector('${way}').value`), "");
+    await page.click(drawerClose);
+    await page.wait("!document.querySelector('dialog[open]')");
+
+    // 5. Duplicate draft persists under its own key without colliding with plain "new", and clears on discard.
+    await page.click("[data-roles-act=more]");
+    await waitFor("[data-roles-act=copy]");
+    await page.click("[data-roles-act=copy]");
+    await waitFor(title + ":focus");
+    await page.fill(way, "Copied draft text");
+    assert.equal(await hasDrafts(), true);
+
+    await reload("[data-roles-act=more]");
+    await page.click(newRole);
+    await waitFor(title + ":focus");
+    assert.equal(await page.evaluate(`document.querySelector('${title}').value`), "");
+    await page.click(drawerClose);
+    await page.wait("!document.querySelector('dialog[open]')");
+
+    await page.click("[data-roles-act=more]");
+    await waitFor("[data-roles-act=copy]");
+    await page.click("[data-roles-act=copy]");
+    await waitFor(title + ":focus");
+    assert.equal(await page.evaluate(`document.querySelector('${way}').value`), "Copied draft text");
+    assert.equal(await page.evaluate("!!document.querySelector('dialog[open] [data-character-drawer-notice]').textContent.trim()"), true);
+    await page.click(drawerClose);
+    await waitFor(drawerDrop);
+    await page.click(drawerDrop);
+    await page.wait("!document.querySelector('dialog[open]')");
+    assert.equal(await hasDrafts(), false);
+
+    // 6. Edited existing character also warns via accountTransition on language reload.
+    await page.click(".roles-name");
+    await waitFor(way + ":focus");
+    await page.fill(way, "Edited existing role");
+    assert.deepEqual(await prepareAndResume("reload"), { prepared: true, drafts: true });
+    await page.click(drawerClose);
+    await waitFor(drawerDrop);
+    await page.click(drawerDrop);
+    await page.wait("!document.querySelector('dialog[open]')");
+    assert.equal(await hasDrafts(), false);
+
+    // 7. TaskRolePicker drawer (entry.ts) registers with accountTransition and persists/clears its new-character draft.
+    await page.evaluate(`(() => {
+      window.__pickerAbort = new AbortController();
+      document.body.dispatchEvent(new CustomEvent("molis-work:task-role-picker", {
+        bubbles: true,
+        detail: { target: "composer", project_id: null, new_work: true, signal: window.__pickerAbort.signal },
+      }));
+    })()`);
+    await waitFor("[data-task-role-picker] [data-task-role-act=new]");
+    await page.click("[data-task-role-picker] [data-task-role-act=new]");
+    await waitFor(title + ":focus");
+    await page.fill(title, "Task Picker Draft");
+    assert.deepEqual(await prepareAndResume("reload"), { prepared: true, drafts: true });
+    assert.deepEqual(await prepareAndResume("switch"), { prepared: true, drafts: true });
+    await page.click(drawerClose);
+    await waitFor(drawerDrop);
+    await page.click(drawerDrop);
+    await page.wait("!document.querySelector('dialog[data-character-drawer][open]')");
+    await page.click("[data-task-role-picker] [data-task-role-act=close]");
+    await page.wait("!document.querySelector('[data-task-role-picker]')");
+    assert.deepEqual(await prepareAndResume("reload"), { prepared: false, drafts: false });
+  } finally { await browser.close(); }
+});

@@ -60,7 +60,7 @@ function createWindowDrafts(key: string) {
 type WindowDrafts = ReturnType<typeof createWindowDrafts>;
 
 /** What the drawer edits: one of the person's originals, a member of this project, or a role not written yet (maybe copied). */
-export type DrawerTarget = { kind: "original"; id: string } | { kind: "member"; id: string } | { kind: "new"; from?: CharacterRoleContent };
+export type DrawerTarget = { kind: "original"; id: string } | { kind: "member"; id: string } | { kind: "new"; from?: CharacterRoleContent; sourceId?: string };
 type Phase = "clean" | "dirty" | "saved";
 type Ask = { kind: "close" };
 type Member = CharacterMemberEntry;
@@ -168,7 +168,12 @@ class RoleDrawerState {
   }
   protected dirty(): boolean { return this.phase === "dirty"; }
   protected isReading(): boolean { return this.loadingSeq !== 0 && this.loadingSeq === this.readSeq; }
-  protected roleKey(): string | null { const target = this.target; return !target || target.kind === "new" ? null : target.kind + ":" + target.id; }
+  protected roleKey(): string | null {
+    const target = this.target;
+    if (!target) return null;
+    if (target.kind === "new") return target.from ? (target.sourceId ? "new:" + target.sourceId : "new:copy") : "new";
+    return target.kind + ":" + target.id;
+  }
   protected drawerNotice(): HTMLElement | null { return this.dialog.querySelector<HTMLElement>("[data-character-drawer-notice]"); }
   protected clearNotice(): void { this.drawerNotice()?.replaceChildren(); }
   protected showNote(text: string): void {
@@ -297,14 +302,17 @@ export class RoleDrawer extends RoleDrawerView {
     this.clearNotice();
     const blank: CharacterRoleContent = { title: "", instructions: "", host_tools: null };
     this.baseline = target.kind === "new" ? target.from ? { ...target.from, title: say("workbench.roles.copy-title", { name: target.from.title }) } : blank : blank;
-    this.editor.start(target.kind === "new" && !this.baseline.instructions);
-    this.fill(target.kind === "new" ? this.baseline : { ...blank, title: this.title() });
+    const kept = target.kind === "new" ? this.drafts.get(this.roleKey() ?? "") : undefined;
+    const initial = target.kind === "new" ? (kept?.content ?? this.baseline) : { ...blank, title: this.title() };
+    this.editor.start(target.kind === "new" && !initial.instructions);
+    this.fill(initial);
+    if (target.kind === "new") this.phase = kept || target.from ? "dirty" : "clean";
     this.render();
     if (!this.dialog.open) this.dialog.showModal();
     this.editor.size();
+    if (kept) this.showNote(say("workbench.characters.draft-restored"));
     if (row) this.editor.enterFrom(row);
     if (target.kind !== "new") await this.loadContent(seq, true);
-    else { this.phase = target.from ? "dirty" : "clean"; this.render(); }
     requestAnimationFrame(() => {
       if (this.readSeq === seq && !this.loadFailed) this.part(target.kind === "new" ? "title" : "instructions").focus();
     });
@@ -417,7 +425,9 @@ export class RoleDrawer extends RoleDrawerView {
   changed(): void {
     if (!this.target || this.busy || this.isReading() || this.loadFailed || this.editor.receipt) return;
     const edits = this.edited();
-    const moved = this.target.kind === "new" || edits.way || edits.tools || edits.title;
+    const hasNew = this.target.kind === "new"
+      && (Boolean(this.target.from) || Boolean(this.values().title.trim() || this.values().instructions.trim()) || edits.tools);
+    const moved = this.target.kind === "new" ? hasNew : (edits.way || edits.tools || edits.title);
     this.phase = moved ? "dirty" : this.phase === "saved" ? "saved" : "clean";
     this.keep();
     this.renderHead(); this.summarize();
@@ -507,7 +517,7 @@ export class RoleDrawer extends RoleDrawerView {
   }
 
   private async create(values: CharacterRoleContent): Promise<void> {
-    const creating = this.target;
+    const creating = this.target, draftKey = this.roleKey();
     const data = { title: values.title.trim(), instructions: values.instructions, host_tools: values.host_tools,
       ...(values.action_tools === undefined ? {} : { action_tools: values.action_tools }), skills: values.skills ?? [] };
     const content = JSON.stringify(data);
@@ -532,6 +542,7 @@ export class RoleDrawer extends RoleDrawerView {
       this.focusRow = "roles-row-original-" + id;
       this.host.landed("original:" + id);
     }
+    if (draftKey) this.drafts.set(draftKey, null);
     this.done(async () => {
       if (memberId) {
         await this.host.request("POST", "/members/" + encodeURIComponent(memberId) + "/state", { state: "removed" });
@@ -574,6 +585,24 @@ export class RoleDrawer extends RoleDrawerView {
   }
 
   isDirty(): boolean { return this.dirty(); }
+  flushDraft(): boolean {
+    if (!this.dialog.open || !this.dirty()) return false;
+    this.keep();
+    return true;
+  }
+  dispose(): void {
+    this.readSeq++;
+    this.loadingSeq = 0;
+    this.pendingOriginal = null;
+    this.target = null;
+    this.ask = null;
+    this.phase = "clean";
+    this.undoSave = null;
+    this.clearNotice();
+    this.host.imported(null, false);
+    this.editor.stop();
+    if (this.dialog.open) this.dialog.close();
+  }
   async saveNow(): Promise<boolean> {
     if (this.ask || this.editor.receipt || !this.canSave()) return false;
     let ok = false;

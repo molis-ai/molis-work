@@ -152,7 +152,8 @@ jobs:
           if [ "$latest" != "$pages_head built" ]; then
             gh api --method POST "repos/$GITHUB_REPOSITORY/pages/builds" >/dev/null
           fi
-          for attempt in $(seq 1 40); do
+          # About 15 minutes: a Pages build waits in GitHub's own queue when many commits land, often for 6 to 14 minutes.
+          for attempt in $(seq 1 110); do
             status=$(gh api "repos/$GITHUB_REPOSITORY/pages/builds/latest" --jq '[.commit,.status] | join(" ")')
             case "$status" in
               "$pages_head built") exit 0 ;;

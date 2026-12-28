@@ -346,7 +346,8 @@ test("narrow settings leave the page clear but still open the requested side too
       await b.click("[data-bar-you]");
       await b.click('#mw-account-menu [data-directory-open="settings"]');
     } else {
-      await b.navigate(() => b.command("Page.navigate", { url: `${b.origin}/projects/${b.projectId}/?openPlugin=project-settings` }, b.sessionId));
+      await b.click('[data-bar-menu="projects"]');
+      await b.click('[data-project-panel] [data-directory-open="project-settings"]');
     }
     await b.waitFor(`document.querySelector('[data-tab-workspace]')?.dataset.exclusive === '${surface}'`);
     await b.settle();

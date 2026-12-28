@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { AssistantStore } from "@molis-ai/molis-work-app-local-host/testing";
-import { type ActionCallContext, type ActionExecutionContext, type ActionSubject, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { type ActionCallContext, type ActionExecutionContext, type ActionSubject, LOCAL_PERSON_ACTOR_ID, WORK_EXECUTOR_PROTOCOL } from "@molis-ai/molis-work-contracts/platform/actions";
 import { mainlineItemActions, WORK_ITEM_KIND } from "@molis-ai/molis-work-contracts/services/mainline";
 import { observationActions } from "@molis-ai/molis-work-contracts/services/observation";
 import { type ObjectTouch, relationActions, type RelationsFindRequest } from "@molis-ai/molis-work-contracts/services/relations";
@@ -64,12 +64,14 @@ async function rigged(t: import("node:test").TestContext) {
   /** The conversations with something under way: the only thing a Host without an Agent runtime cannot say. */
   const underWay = new Set<string>(), waits: { session_id: string; waits_for: string[] }[] = [];
   const above = new Map<string, string[]>();
-  const agents = { runs: () => true, adapter: () => ({ projectBoard: { inHand: async () => [...underWay], read: async () => ({ items: waits, overlaps: [] }) } }), allAbove: async (session: string) => above.get(session) ?? [], conversation: () => undefined };
-  const relations = relationPorts({ observation: rig.host.observation!, works: () => store, agents: async () => agents as never, manifests: async () => [notes.definition.manifest] });
+  /** Conversations of a plugin that carries work on: its object for each is a memo. */
+  const memoOf = new Map<string, string>(), maker = { plugin_uuid: "maker", actions: [{ action: { ...WORK_EXECUTOR_PROTOCOL["session.open"], subject_kinds: ["memo"] } }] };
+  const agents = { runs: () => true, adapter: () => ({ projectBoard: { inHand: async () => [...underWay], read: async () => ({ items: waits, overlaps: [] }) } }), allAbove: async (session: string) => above.get(session) ?? [], conversation: (session: string) => memoOf.has(session) ? { owner: { plugin_id: "maker" }, item_id: memoOf.get(session) } : undefined };
+  const relations = relationPorts({ observation: rig.host.observation!, works: () => store, agents: async () => agents as never, manifests: async () => [notes.definition.manifest, maker as never] });
   const items = { homeDirectory: rig.home, declarations: async () => [] }, running = (caller: ActionCallContext) => ({ ...caller, beforeEffect: async () => {} }) as ActionExecutionContext;
   const matter = async (name: string) => (await client.invoke(person, mainlineItemActions.create, { name })).item.item_id;
   return {
-    ...rig, notes, client, person, agent, underWay, above, waits, matter, layer,
+    ...rig, notes, client, person, agent, underWay, above, memoOf, waits, matter, layer,
     note: (id: string, title: string) => { notes.state.notes.set(id, { id, title, status: "open" }); return { kind: "note", id }; },
     put: (subject: ActionSubject, item_id: string) => client.invoke(person, mainlineItemActions.holdsBind, { subject, target: { kind: WORK_ITEM_KIND, id: item_id } }),
     talk: (title: string, item_id: string) => { const { work_id } = store.create({ actor_id: PERSON, scope: project.project_id, project_ref: project, origin: null, title, work_item_id: item_id } as never), session_id = `s-${work_id}`; store.update(PERSON, work_id, null, { session_id }); underWay.add(session_id); return session_id; },
@@ -196,11 +198,25 @@ test("122-3 a part with a matter of its own is that matter's; without one, or in
   assert.deepEqual(await told("n4"), ["related 乙 甲"], "in the same matter, a part and its conversation are one");
 });
 
+test("122-3 what a part did stays with its own matter once that is done", { timeout: 90_000 }, async t => {
+  const f = await rigged(t), one = await f.matter("甲"), two = await f.matter("乙"), three = await f.matter("丙"); f.note("n1", "n1");
+  const above = f.talk("甲的对话", one), part = "s-part", other = f.talk("丙的对话", three);
+  f.notes.state.memos.add("part"); f.memoOf.set(part, "part"); f.underWay.add(part); f.above.set(part, [above]);
+  await f.put({ kind: "memo", id: "part" }, two);
+  for (const talk of [part, other]) await f.edit(f.agent(talk), "n1", "n1");
+  const told = async () => (await f.find()).relations.map(({ kind, a, b }) => [kind, ...[a.title, b.title].sort()].join(" "));
+  assert.deepEqual(await told(), ["contention 丙 乙"]);
+  await f.client.invoke(f.person, mainlineItemActions.complete, { item_id: two, completed: true });
+  assert.deepEqual(await told(), [], "the conversation it works for changed nothing");
+});
+
 test("122-3 an order holds when the thing it was made about is gone, and can still be taken back", { timeout: 90_000 }, async t => {
   const f = await rigged(t), one = await f.matter("甲"), two = await f.matter("乙"), talks = [f.talk("甲", one), f.talk("乙", two)];
   for (const id of ["n1", "n2"]) { f.note(id, id); for (const talk of talks) await f.edit(f.agent(talk), id, id); }
   const [about] = (await f.find({ subject: { kind: "note", id: "n2" } })).relations;
   await f.decide({ relation_id: about!.relation_id, choice: "first", first: one });
+  const kinds = async (caller: ActionCallContext) => (await f.find({}, caller)).relations.map(({ kind, reason }) => [kind, reason.subject?.id]), blind = ["mainline:read"];
+  assert.deepEqual([await kinds(f.agent()), await kinds({ ...f.agent(), permissions: blind }), await kinds({ ...f.person, permissions: blind })], [[["order", "n2"]], [], [["order", undefined]]], "the person always finds what they settled");
   f.notes.state.notes.delete("n2");
   const { relations: [order, ...rest], missing } = await f.find();
   assert.deepEqual([order?.relation_id, order?.kind, order?.reason, rest, missing], [about!.relation_id, "order", { code: "both_change" }, [], []]);

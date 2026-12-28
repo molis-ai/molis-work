@@ -29,7 +29,7 @@ export interface Relation {
   /** `order`: `a` goes first. `affected`: `a` changed it and `b` rests on it. Otherwise neither comes first. */
   a: RelationMatter;
   b: RelationMatter;
-  /** The thing it is about; a wait is about none, and an order the person made says none once that thing is gone. */
+  /** The thing it is about; a wait is about none, and an order the person made may stand without: the thing is gone, or cannot be read. */
   reason: { code: RelationReasonCode; subject?: ActionSubject & { title: string } };
   evidence: RelationEvidence[];
   found_by: "platform";

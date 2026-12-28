@@ -29,11 +29,12 @@ const LOOK_BACK_MS = 30 * 24 * 3_600_000;
 const keyOf = (subject: ActionSubject): string => JSON.stringify([subject.kind, subject.id]);
 const relationId = ({ kind, code, a, b, rests_on }: FoundRelation): string => createHash("sha256").update(JSON.stringify([kind, code, a, b, ...rests_on])).digest("hex").slice(0, 40);
 
+/** `things`: what each matter has in it, a finished one's too. */
 interface Matters { readonly items: ReadonlyMap<string, WorkItem>; readonly open: ReadonlySet<string>; readonly things: ReadonlyMap<string, readonly ActionSubject[]>; readonly links: readonly StoredLink[] }
 const mattersOf = (caller: ActionCallContext, ports: MainlineItemPorts): Matters => withMainlineStore(ports, caller, store => {
   const { items, groups } = store.read(), open = new Set(groups.flatMap(group => group.items.map(entry => entry.item_id)));
   return { items: new Map(items.map(item => [item.item_id, item])), open, links: readLinks(store.scope),
-    things: new Map(items.filter(item => open.has(item.item_id)).map(item => [item.item_id, [...store.held(item.item_id), ...(item.source ? [item.source] : [])]])) };
+    things: new Map(items.map(item => [item.item_id, [...store.held(item.item_id), ...(item.source ? [item.source] : [])]])) };
 });
 
 /**
@@ -58,8 +59,8 @@ async function standing(caller: ActionCallContext, ports: MainlineItemPorts, rel
   const matters = mattersOf(caller, ports);
   if (matters.open.size < 2) return { matters, found: [], missing: [] };
   const [{ touches, missing }, waits] = await Promise.all([relations.touches(caller, since), relations.waits(caller)]);
-  const holders = new Map<string, string[]>(), users = new Map<string, Set<string>>();
-  for (const [item_id, held] of matters.things) for (const subject of held) holders.set(keyOf(subject), [...holders.get(keyOf(subject)) ?? [], item_id]);
+  const holders = new Map<string, string[]>(), finished = new Map<string, string[]>(), users = new Map<string, Set<string>>();
+  for (const [item_id, held] of matters.things) for (const subject of held) { const by = matters.open.has(item_id) ? holders : finished; by.set(keyOf(subject), [...by.get(keyOf(subject)) ?? [], item_id]); }
   for (const { subject, session } of touches) if (session !== undefined) users.set(keyOf(subject), (users.get(keyOf(subject)) ?? new Set()).add(session));
   // Only a thing that two of them have or used can relate anything: whose conversation the others are is not asked. Once one was changed after an AI
   // was given it, whoever did anything since is: a sub-task may be how that conversation went on.
@@ -71,7 +72,8 @@ async function standing(caller: ActionCallContext, ports: MainlineItemPorts, rel
   }
   const later = movedAt === undefined ? [] : touches.flatMap(touch => touch.session !== undefined && touch.at >= movedAt! ? [touch.session] : []);
   const { found: known, kinds } = await relations.conversations(caller, [...new Set([...shared.flatMap(([, by]) => [...by]), ...later, ...waits.flatMap(({ session, after }) => [session, after])])]);
-  const itemsOf = ({ places }: RelationPlaces): readonly string[] => places.map(({ subject, item_id }) => item_id !== undefined ? [item_id] : subject ? holders.get(keyOf(subject)) ?? [] : []).find(items => items.length) ?? [];
+  // A conversation in a matter that is done is still that one's, not its parent's.
+  const itemsOf = ({ places }: RelationPlaces): readonly string[] => places.map(({ subject, item_id }) => item_id !== undefined ? [item_id] : subject ? holders.get(keyOf(subject)) ?? finished.get(keyOf(subject)) ?? [] : []).find(items => items.length) ?? [];
   const whose = new Map<string, string>(), of = new Map<string, { item_id?: string; parts: Set<string> }>();
   for (const [session, chain] of known) {
     const { root, item_id } = belongsTo(chain, itemsOf), one = of.get(root) ?? { ...(item_id === undefined ? {} : { item_id }), parts: new Set<string>() };
@@ -84,7 +86,7 @@ async function standing(caller: ActionCallContext, ports: MainlineItemPorts, rel
   // Whether it is still under way matters only where two of them changed one thing.
   const clashing = new Set([...changers.values()].flatMap(by => by.size > 1 ? [...by] : [])), active = await relations.underWay(caller, [...clashing].flatMap(root => [...of.get(root)?.parts ?? []]));
   const conversations = new Map([...of].map(([root, { item_id, parts }]): [string, RelationConversation] => [root, { unfinished: [...parts].some(part => active.has(part)), ...(item_id === undefined ? {} : { item_id }) }]));
-  const found = relationsAmong({ matters: [...matters.things].map(([item_id, things]) => ({ item_id, things })), conversations, waits: waits.map(({ session, after }) => ({ session: rootOf(session), after: rootOf(after) })),
+  const found = relationsAmong({ matters: [...matters.things].flatMap(([item_id, things]) => matters.open.has(item_id) ? [{ item_id, things }] : []), conversations, waits: waits.map(({ session, after }) => ({ session: rootOf(session), after: rootOf(after) })),
     touches: done, ignored: subject => subject.kind === WORK_ITEM_KIND || kinds.has(subject.kind) });
   return { matters, found, missing };
 }
@@ -129,7 +131,7 @@ type Names = ReturnType<typeof namesFor>;
 async function tell({ relation_id, link, one }: Candidate, matters: Matters, names: Names): Promise<Relation | undefined> {
   const [a, b] = link && link.first !== one.a ? [one.b, one.a] : [one.a, one.b], [first, second, about] = await Promise.all([names.matter(a), names.matter(b), one.subject && names.of(one.subject)]);
   // An order they made holds without the thing it was made about, and can only be taken back where it is seen.
-  if (first === undefined || second === undefined || one.subject && about === undefined && !(link && names.gone(one.subject))) return undefined;
+  if (first === undefined || second === undefined || one.subject && about === undefined && !(link && names.mayOmit(one.subject))) return undefined;
   return { relation_id, kind: link ? "order" : one.kind, a: { item_id: a, title: first }, b: { item_id: b, title: second }, reason: { code: one.code, ...(one.subject && about !== undefined ? { subject: { ...one.subject, title: about } } : {}) },
     evidence: [...one.evidence], found_by: "platform", state: link ? "linked" : one.code === "waits" ? "fact" : "open", ...(link && !matters.open.has(a) ? { first_done: true as const } : {}) };
 }
@@ -148,14 +150,18 @@ function namesFor(caller: ActionExecutionContext, client: ActionClient, { items 
         caller.signal?.throwIfAborted();
         // Gone, or not the caller's to read: nothing is said of it. Anything else is a read that failed, and is said to be one.
         const kind = actionErrorKind(error);
-        if (kind === "not_found") gone.add(key); else if (kind !== "forbidden") failed = true;
+        // Only its owner can say that it is gone. That nobody here reads it for the caller may as well be a permission they lack.
+        if (kind === "not_found") { if ((error as { code?: string }).code !== "actions.subject_unavailable") gone.add(key); } else if (kind !== "forbidden") failed = true;
         return undefined;
       }
     })();
     read.set(key, name);
     return name;
   };
-  return { of, failed: () => failed, gone: (subject: ActionSubject) => gone.has(keyOf(subject)), matter: async (id: string): Promise<string | undefined> => { const item = items.get(id); return item?.source ? await of(item.source) : item?.name; } };
+  return { of, failed: () => failed, 
+    /** Whether an order may be told without what it is about: that is gone, or the person who made it asks. */
+    mayOmit: (subject: ActionSubject) => caller.principal?.kind === "human" || gone.has(keyOf(subject)),
+    matter: async (id: string): Promise<string | undefined> => { const item = items.get(id); return item?.source ? await of(item.source) : item?.name; } };
 }
 
 export async function decideRelation(caller: ActionExecutionContext, client: ActionClient, ports: MainlineItemPorts, relations: RelationPorts, request: RelationDecideRequest): Promise<RelationDecideResult> {

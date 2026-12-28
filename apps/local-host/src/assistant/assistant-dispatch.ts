@@ -62,21 +62,21 @@ export class AssistantDispatch {
 
   /**
    * 「每步先问我」 and 「完成条件」 of a work, as its conversation has them. One left out: the work has none of it (a plugin's or a comment's
-   * work; for the latter a part of another work too), or its conversation cannot be read now.
+   * work; for the latter a part of another work and an archived one too), or its conversation cannot be read now.
    */
   async chosen(work: StoredWork): Promise<Pick<AssistantWorkView, "ask_each_step" | "goal">> {
     if (work.executor.kind === "plugin" || work.reply_target) return {};
     const state = work.session_id ? await (await this.ports.host()).adapter(RUNTIME).conversation?.read(sessionRef(work)).catch(() => undefined) : undefined;
     const asks = !work.session_id || work.ask_each_step ? Boolean(work.ask_each_step) : state && state.step_pause_mode === "ask_before_next_step";
     const goal = work.goal ?? (work.session_id ? state && (state.goal?.with_open_steps ? state.goal.description : "") : "");
-    return { ...(asks === undefined ? {} : { ask_each_step: asks }), ...(goal === undefined || work.delegated_by ? {} : { goal }) };
+    return { ...(asks === undefined ? {} : { ask_each_step: asks }), ...(goal === undefined || work.delegated_by || work.archived ? {} : { goal }) };
   }
 
   /** What the person wrote as done, kept as they typed it; nothing left of it takes it away. */
   async setGoal(workId: string, goal: unknown): Promise<void> {
     if (typeof goal !== "string") throw assistantErrors.invalid("What counts as done requires text", { key: "common.error.invalid" });
     const work = this.store.get(this.actorId, workId), description = goal.trim();
-    if (work.executor.kind === "plugin" || work.reply_target || work.delegated_by) throw assistantErrors.invalid("This work keeps no completion criteria", { key: "common.error.invalid" });
+    if (work.executor.kind === "plugin" || work.reply_target || work.delegated_by || work.archived) throw assistantErrors.invalid("This work keeps no completion criteria", { key: "common.error.invalid" });
     if (work.session_id) {
       const conversation = (await this.ports.host()).adapter(RUNTIME).conversation!, ref = sessionRef(work);
       if (description) await conversation.setGoal(ref, { description, with_open_steps: true });

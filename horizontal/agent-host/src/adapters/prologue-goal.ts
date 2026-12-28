@@ -4,7 +4,7 @@ import type { AgentGoal, AgentGoalInput, AgentGoalRules } from "@molis-ai/molis-
 import type { AgentBoardGoal } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { fillPrompt } from "@molis-ai/molis-work-service-prompts";
 import { GOAL_ANY_FILE, GOAL_CHECK, GOAL_COMMANDS, GOAL_FILES, OWN_STEPS, OWN_STEPS_CHECK, WHOLE_GOAL, WHOLE_GOAL_CHECK, hostNote } from "../run-prompts.js";
-import { partOfStep } from "../dispatch/parts.js";
+import { partOfStep, personsOwn } from "../dispatch/parts.js";
 import { ENDED_CELL } from "./prologue-conversation-board.js";
 import { followedOf } from "./prologue-followed-cell.js";
 import { boardOrder, handedOver, isWorkRoot } from "./prologue-work-graphs.js";
@@ -47,21 +47,26 @@ export function goalOf(objective: Objective | undefined): AgentGoal | undefined 
 }
 
 /**
- * The tasks a goal of the whole board (`with_open_steps`) is measured by, and how far they are. One holding others is judged by them, and
- * by itself only while they are all over and it is not. One that failed is still wanted until it is put down; where the same part was
- * sent on after it, the later step stands for it.
+ * The tasks a goal of the whole board (`with_open_steps`) is measured by, and how far they are. One holding others is judged by them while it
+ * is under way, and by itself once it is over: nothing under it holds the goal open then. One that failed is still wanted until it is put
+ * down, or the conversation sent the same part on and that began: what the person asks there themselves, or a call that never started, does
+ * not stand for it.
  */
 export function wholeGoal(board: Board, { set_at = "" }: GoalScope, session: string): { done: number; total: number; open: Node[]; stopped: number } {
-  const since = Date.parse(set_at), over = (node: Node) => ENDED_CELL.includes(node.state);
-  const within = boardOrder(board).filter(node => !followedOf(node) && !isWorkRoot(node, session) && !handedOver(node, board.ref.id)
-    && !(over(node) && (node.endedAtMs ?? 0) <= since));
-  const sentOn = (node: Node) => { const part = partOfStep(node.id); return part !== undefined && board.nodes.findLast(one => partOfStep(one.id) === part) !== node; };
-  const wanted = (node: Node) => !over(node) || node.state === "failed" && !node.abandoned && !sentOn(node);
+  const since = Date.parse(set_at), byId = new Map(board.nodes.map(node => [node.id, node])), over = (node: Node) => ENDED_CELL.includes(node.state);
+  // One that failed only because what it waits for did carries no time of its own.
+  const endedAt = (node: Node): number => node.endedAtMs ?? Math.max(0, ...node.dependsOn.map(id => { const before = byId.get(id); return before && over(before) ? endedAt(before) : 0; }));
+  const within = boardOrder(board).filter(node => !followedOf(node) && !isWorkRoot(node, session) && !handedOver(node, board.ref.id) && !(over(node) && endedAt(node) <= since));
+  const settledAbove = (node: Node): boolean => { const above = node.parent ? byId.get(node.parent) : undefined; return above !== undefined && !isWorkRoot(above, session) && (over(above) || settledAbove(above)); };
+  const sentOn = (node: Node) => { const part = partOfStep(node.id); return part !== undefined
+    && board.nodes.slice(board.nodes.indexOf(node) + 1).some(one => partOfStep(one.id) === part && !personsOwn({ node_id: one.id }) && (!over(one) || one.attempts.length > 0)); };
+  const wanted = (node: Node) => !settledAbove(node) && (!over(node) || node.state === "failed" && !node.abandoned && !sentOn(node));
   const under = (node: Node) => within.filter(one => one.parent === node.id && one.state !== "cancelled");
-  const leaves = within.filter(node => !under(node).length), done = leaves.filter(node => node.state === "succeeded").length;
+  // One that got there although all under it failed counts by itself.
+  const done = within.filter(node => node.state === "succeeded" && !under(node).some(one => one.state === "succeeded")).length;
   const open = within.filter(node => wanted(node) && !under(node).some(wanted));
   const replaced = new Set(board.nodes.flatMap(node => node.from?.board === board.ref.id ? [node.from.node] : []));
-  return { done, total: done + leaves.filter(wanted).length, open,
+  return { done, total: done + open.filter(node => over(node) || !under(node).length).length, open,
     stopped: within.filter(node => node.state === "cancelled" && node.attempts.length && node.reports.at(-1)?.human && !replaced.has(node.id)).length };
 }
 

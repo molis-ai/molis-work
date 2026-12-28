@@ -11859,7 +11859,7 @@
     "workbench.assistant-goal.edit": "完了の条件を編集",
     "workbench.assistant-goal.count": "{total} 件中 {done} 件完了",
     "workbench.assistant-goal.met": "完了しました",
-    "workbench.assistant-goal.met-except": "あなたが止めた {n} 件を除いて完了しました",
+    "workbench.assistant-goal.met-except": "完了しました（あなたが止めた {n} 件は除く）",
     "workbench.assistant-goal.stalled": "「{title}」で止まっています。3 回続けて進まなかったため中断しました",
     "workbench.assistant-goal.look": "完了の条件を書きました。今の結果と照らし合わせて、足りないものは追加し、足りていれば項目ごとに何ができたか教えてください。",
     "workbench.assistant-side-path.ask-each-step": "手順ごとに確認",

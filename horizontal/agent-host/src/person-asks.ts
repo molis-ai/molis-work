@@ -74,7 +74,7 @@ export async function askInQueue(queue: AgentReviewQueue, asking: Asking, questi
       }
       try { if (decision.note?.trim()) await asking.declined?.(review_id, decision.note); } finally { answer({ yes: false, decision }); }
       return receipt;
-    }, { available: async () => () => !signal.aborted, assertApprovalCurrent: () => asking.assertCurrent(), ...(lasting ? { permission: lasting } : {}) });
+    }, { available: async () => () => !signal.aborted, assertApprovalCurrent: () => asking.assertCurrent(), ...(lasting ? { permission: lasting } : {}), ...(question.noMore ? { asksNoMore: true as const } : {}) });
   } catch (error) { withdraw(); throw error; }
   if (signal.aborted) { ended(); return no; }
   signal.addEventListener("abort", ended, { once: true });

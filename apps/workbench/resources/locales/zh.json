@@ -11989,7 +11989,7 @@
     "workbench.assistant-goal.edit": "修改完成条件",
     "workbench.assistant-goal.count": "{total} 步中已完成 {done} 步",
     "workbench.assistant-goal.met": "已办到",
-    "workbench.assistant-goal.met-except": "已办到，除了你停掉的 {n} 件",
+    "workbench.assistant-goal.met-except": "已办到，你停掉的 {n} 件不算在内",
     "workbench.assistant-goal.stalled": "卡在「{title}」。连续三次没有进展，先停下了",
     "workbench.assistant-goal.look": "我写好了完成条件。对照现在的结果看一眼，缺什么就补上，不缺就告诉我逐项做成了什么。",
     "workbench.assistant-side-path.ask-each-step": "每步执行前确认",

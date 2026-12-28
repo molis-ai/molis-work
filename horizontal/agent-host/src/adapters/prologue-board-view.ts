@@ -270,7 +270,11 @@ function goalStanding(board: Board, scope: GoalScope, session: string, run: stri
     // They asked something beside the work, after they stopped it say: answered, the round is not sent back to steps it left alone.
     const atWork = board.nodes.some(node => !isWorkRoot(node, session) && (node.addedIn?.run === run
       || node.attempts.some(attempt => attempt.run?.id === run) || node.reports.some(report => report.madeIn?.run === run)));
-    return !atWork && asked() ? "park" : standing(open);
+    if (!atWork && asked()) return "park";
+    // What it waits for was put down or taken off: it can go on once the AI says what it waits for now.
+    const cutLoose = (node: Node) => isMine(node, session) && ["blocked", "not-started"].includes(node.state) && node.dependsOn.some(id => byId.get(id)?.abandoned || byId.get(id)?.state === "cancelled")
+      && node.dependsOn.every(id => ENDED_CELL.includes(byId.get(id)?.state ?? "succeeded"));
+    return !holdsBlocked(board, run) && open.some(cutLoose) ? "continue" : standing(open);
   }
   const within = (node: Node) => {
     // Another tool's session is followed for its news; the goal neither waits for it nor is met by it. The work's own root ends with the work.

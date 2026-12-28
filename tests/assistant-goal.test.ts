@@ -54,6 +54,17 @@ test("a part that failed and was done another way does not keep it open once the
   assert.deepEqual(await goal(b, id), { state: "met", done: 1, total: 1, open: 0, stopped: 0 });
 });
 
+test("a step that waited for the one put down is gone on with once the Assistant says what it waits for now", { timeout: 90_000 }, async t => {
+  const pressed: string[] = [], revise = (input: object) => (said: string): Call => ({ name: "board-revise", input: { ...at(said), ...input } });
+  const b = await bench(t, { assistant: [() => ({ name: "board-plan", input: { nodes: [{ id: "量尺寸", title: "量尺寸", dependsOn: [] }, { id: "下单", title: "下单", dependsOn: ["量尺寸"] }] } }), report("量尺寸", "running"), report("量尺寸", "failed"),
+    plan("问尺寸"), report("问尺寸", "running"), report("问尺寸", "succeeded"), revise({ node: "量尺寸", change: "abandon", note: "问到了" }), () => "尺寸问到了。",
+    said => { pressed.push(said); return revise({ node: "下单", change: "depends-on", dependsOn: ["问尺寸"] })(said); }, report("下单", "running"), report("下单", "succeeded"), () => "单也下了。"], maker: [] });
+  const id = await b.send("量好尺寸再下单", { goal: "单下好了" });
+  await b.ended(id, 1);
+  assert.match(pressed[0]!, /Not done yet\. The objective still needs/u, "it does not end there without a word");
+  assert.deepEqual(await goal(b, id), { state: "met", done: 2, total: 2, open: 0, stopped: 0 });
+});
+
 test("a part the person takes back is not waited for, and the board says it was left out", { timeout: 90_000 }, async t => {
   const held = Promise.withResolvers<void>(), b = await bench(t, { assistant: [plan("改字号"), () => HAND, report("改字号", "running"), report("改字号", "succeeded"), () => "字号改好了，在等按钮。", () => "除了你停掉的按钮，都办到了。"], maker: [async () => { await held.promise; return "好了。"; }] });
   t.after(() => held.resolve());
@@ -76,4 +87,11 @@ test("only a new conversation takes it with a message, and a part of another one
   await assert.rejects(b.send("再改", { work_id: id, goal: "按钮是蓝色的" }), { text_key: "common.error.invalid" });
   await assert.rejects(b.service.dispatcher.setGoal(work_id, "按钮是蓝色的"), { text_key: "common.error.invalid" });
   assert.equal((await b.read(work_id)).goal, undefined);
+  // An archived one has no line to write on; restored, the words are there again.
+  await b.service.dispatcher.setGoal(id, "按钮是蓝色的");
+  await b.service.archive(id, true);
+  assert.equal((await b.read(id)).goal, undefined);
+  await assert.rejects(b.service.dispatcher.setGoal(id, "按钮是红色的"), { text_key: "common.error.invalid" });
+  await b.service.archive(id, false);
+  assert.equal((await b.read(id)).goal, "按钮是蓝色的");
 });

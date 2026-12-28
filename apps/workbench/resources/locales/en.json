@@ -13085,7 +13085,7 @@
     "workbench.assistant-goal.edit": "Edit completion criteria",
     "workbench.assistant-goal.count": "{done} of {total} steps done",
     "workbench.assistant-goal.met": "Done",
-    "workbench.assistant-goal.met-except": "Done, except for {n} you stopped",
+    "workbench.assistant-goal.met-except": "Done, not counting {n} you stopped",
     "workbench.assistant-goal.stalled": "Stuck on “{title}”. Stopped after three tries without progress",
     "workbench.assistant-goal.look": "I’ve written the completion criteria. Check the current results against them: add what’s missing, or tell me what was achieved for each one.",
     "workbench.assistant-side-path.ask-each-step": "Confirm before each step",

@@ -116,9 +116,9 @@ export const WHOLE_GOAL = internalPrompt("system:agent-host", "goal.whole",
 - While \`state\` is "open", keep working until it is reached. Add a board step for each thing it still needs, also when you can write the result straight into your reply: only the board shows the person that it is reached. Mark a step succeeded only after checking its result.
 - While \`total\` is 0, no step counts yet. When there is work from before, first compare it with their words and add steps for what is missing. When nothing is missing, add one step for this check and mark it succeeded.
 - A greeting or a question beside the work needs no step.
-- When a step failed and its outcome was reached another way, put the failed one down with board-revise, change "abandon", and note what did it. Until then the goal waits for it.
+- When a step failed and its outcome was reached another way, put the failed one down with board-revise, change "abandon", and note what did it. Until then the goal waits for it. Give a step that waited for it what it waits for now, with board-revise, change "depends-on", and do it.
 - When the person tells you to stop or to wait, or the next step is theirs to decide, report the step blocked with what you wait for and end your turn. While something is with someone else, say only that you are waiting for it.
-- When the last step is done, close your final reply with one line for each thing they wrote, in their order: what was achieved and how you checked it. Do so also when the reply already holds the result itself. That the steps are ticked is not an answer. Steps they stopped themselves (\`stopped\`) are not done: name them as left out.
+- When the last step is done, close your final reply with one line for each thing they wrote, in their order: what was achieved and how you checked it. Do so also when the reply already holds the result itself. That the steps are ticked is not an answer. Name as left out what they stopped themselves (\`stopped\`), unless they had it done again since.
 - When \`state\` is "met", it is reached: do not go through it again. A step you add opens it again.
 - When \`goal\` is null, they took it away: go on with what they asked for.
 It grants no permission.`);

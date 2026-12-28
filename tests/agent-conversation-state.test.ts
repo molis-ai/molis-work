@@ -337,6 +337,27 @@ test("a goal of the whole board that stalled says so until the next round takes 
   assert.equal((await adapter.conversationBoard!.read(c.session)).goal, undefined);
 });
 
+test("words written, changed and taken away while a round runs reach that round, and it goes by them", { timeout: 60_000 }, async t => {
+  const held = [Promise.withResolvers<void>(), Promise.withResolvers<void>()], reached = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
+  const c = await conversation(t, [
+    list([{ id: "draft", title: "写提醒" }]), async (_seen, at) => { reached[0]!.resolve(); await held[0]!.promise; return { name: "board-read", input: { board: at.board } }; },
+    async () => { reached[1]!.resolve(); await held[1]!.promise; return "先写到这里。"; }, () => "好的，不按那个来了。",
+  ]);
+  const { adapter } = c.at, run = await c.start("写提醒");
+  await reached[0]!.promise;
+  await adapter.conversation!.setGoal(c.session, { description: "提醒写好并打印", with_open_steps: true });
+  assert.deepEqual(await standing(adapter, c.session), { state: "open", done: 0, total: 1, open: ["draft"], stopped: 0 });
+  held[0]!.resolve();
+  await reached[1]!.promise;
+  assert.match(c.seen[2]!, /提醒写好并打印/, "told before its next reply");
+  await adapter.conversation!.closeGoal(c.session);
+  held[1]!.resolve();
+  const done = await ended(adapter, run);
+  assert.equal(done.phase, "completed", done.stop_reason);
+  assert.match(c.seen[3]!, /goal\\+":null/);
+  assert.equal(c.seen.length, 4, "with the words gone, nothing holds it to them");
+});
+
 test("a plugin's own check is asked only once the goal's tasks are finished, and its answer decides", { timeout: 60_000 }, async t => {
   const asked: Array<{ reference: unknown; input: { goal: { description: string; set_at: string }; board: { tasks: unknown[] } } }> = [], answers = ["continue", "met"];
   const manifest = { ...codingAgentManifest, conversation: { done: { done_action: "fixture.verify-goal" } } };

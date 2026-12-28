@@ -233,7 +233,7 @@ export interface PresentationBlockMedia extends PresentationBlockAnswerBase {
 export interface PresentationBlockAnswers { value: PresentationBlockValue; series: PresentationBlockSeries; media: PresentationBlockMedia }
 export type PresentationBlockAnswer = PresentationBlockAnswers[PresentationBlockGives];
 
-/** `subject` is asked for exactly when the declaration has `of`. An object that is gone, or that the caller may not read, is an error of the action. */
+/** `subject` is given exactly when the declaration has `of`, and the action's own schema then requires it. An object that is gone, or that the caller may not read, is an error of the action. */
 export interface PresentationBlockInput { subject?: ActionSubject; choice?: string }
 export const PRESENTATION_BLOCK_INPUT_SCHEMA = { type: "object", properties: { subject: ACTION_SUBJECT_SCHEMA, choice: { type: "string", minLength: 1 } } } as const;
 
@@ -264,5 +264,5 @@ export function definePresentationBlockAction<const G extends PresentationBlockG
   return { capability_id: capabilityId, operation: "query", action: { title, kind: "query", scope: options.scope ?? "project", effect: "read", scheduling: "concurrent", audiences: ["user", "plugin"],
     description: "Read the current figures or pictures of one display block with the caller's permissions. No changes or model calls.", permissions: [...permissions],
     subject_kinds: options.of ? [options.of] : [], execution: { cost: "none" }, output_type: PRESENTATION_BLOCK_OUTPUT_TYPES[gives],
-    input_schema: inputSchemaFor<PresentationBlockInput>()(PRESENTATION_BLOCK_INPUT_SCHEMA), output_schema: PRESENTATION_BLOCK_OUTPUT_SCHEMAS[gives] } };
+    input_schema: { ...inputSchemaFor<PresentationBlockInput>()(PRESENTATION_BLOCK_INPUT_SCHEMA), ...(options.of ? { required: ["subject"] } : {}) }, output_schema: PRESENTATION_BLOCK_OUTPUT_SCHEMAS[gives] } };
 }

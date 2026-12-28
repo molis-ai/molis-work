@@ -315,9 +315,9 @@ export const CHART_STYLES = `
 
   .mw-figure {
     display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; margin: 0; color: var(--ink); font-size: 13px; line-height: 20px;
-    > strong { font-size: 56px; line-height: 56px; font-weight: var(--weight-title, 600); letter-spacing: -.045em; }
     > span { font-weight: var(--weight-control, 500); }
   }
+  .mw-figure > strong { font-size: 56px; line-height: 56px; font-weight: var(--weight-title, 600); letter-spacing: -.045em; }
   .mw-figure__change { color: var(--muted); font-size: 12px; font-weight: var(--weight-body, 400) !important; font-variant-numeric: tabular-nums; white-space: nowrap; }
   .mw-figure__change i { margin-inline-end: 2px; font-style: normal; font-weight: var(--weight-title, 600); }
   .mw-figure__change[data-good="true"] i { color: var(--green); }
@@ -339,7 +339,7 @@ export const CHART_STYLES = `
   .mw-columns__value {
     position: absolute; inset-block-end: calc(100% + 6px); inset-inline-start: 50%; translate: -50% 0; display: grid; justify-items: center;
     color: var(--ink); font-size: 12px; line-height: 16px; font-style: normal; font-weight: var(--weight-title, 600); white-space: nowrap;
-    opacity: 0; transition: opacity var(--dur-reveal, 90ms) var(--ease-reveal, ease-out);
+    opacity: 0; transition: opacity var(--dur-reveal) var(--ease-reveal);
     small { display: none; color: var(--muted); font-size: 12px; font-weight: var(--weight-body, 400); }
   }
   .mw-columns__plot > li:is([data-current="true"], [data-peak="true"], :hover, :focus-visible) .mw-columns__value { opacity: 1; }

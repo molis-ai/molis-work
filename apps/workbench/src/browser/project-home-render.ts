@@ -205,7 +205,7 @@ function rowHtml(row: SurfaceHomeRowDisplay, item: SurfaceItem, group: SurfaceGr
     if (ref !== "open" && ref !== "peek" && ref !== "place" && ref !== "hand_off" || isPlacementControl(ref) && row.read.state !== "ok") return [];
     const id = controlKey(key, action.ref);
     controls.set(id, objectControl(row, ref));
-    // The first page keeps its one primary action for the next step; a row's own actions are all at rest.
+    // A row's own actions are all at rest.
     return [{ key: id, label: ref === "open" ? home("workbench.home.open") : common(ref), primary: false }];
   });
   const read = "values" in row.read && !mixed ? { ...row.read, values: Object.fromEntries(Object.entries(row.read.values ?? {}).filter(([key]) =>

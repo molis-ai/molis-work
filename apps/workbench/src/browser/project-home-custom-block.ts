@@ -78,7 +78,7 @@ function buildCustomBlockBridge(challenge: string, assetId: string, origin: stri
 }
 
 const BASE_BLOCK_STYLE =
-  "html,body{margin:0;padding:0;background:transparent;color:var(--ink)}html{color-scheme:var(--scheme)}body{font:14px/1.6 var(--font)}*,::before,::after{box-sizing:border-box}[hidden]{display:none!important}";
+  "html,body{margin:0;padding:0;background:transparent;color:var(--ink)}html{color-scheme:var(--scheme,light)}body{font:14px/1.6 var(--font)}*,::before,::after{box-sizing:border-box}[hidden]{display:none!important}";
 const TOKENS = ["--ink", "--muted", "--line", "--accent", "--amber", "--red"] as const;
 /** The page's colors as they are now: the frame has none of its own, and light and dark must agree with what is around it. */
 function pageTokens(): Record<string, string> {

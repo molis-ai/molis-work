@@ -466,3 +466,56 @@ test("matrix-11 P0-02 C-09: Home explicit deny blocks holdsService in partition 
   disabledInPartition = true;
   assert.equal(service.holdsService({ plugin_uuid: PLUGIN_A, space: "proj-a", permission: "terminal:run", effect: "exec" }), false);
 });
+
+test("C-09 a current refusal also invalidates a pending once grant, but only after commit", async t => {
+  const { service, close } = rig();
+  t.after(close);
+  const subject = { kind: "plugin", pluginUuid: PLUGIN_A } as const;
+  const key = { scope: PROJECT_A, subjectKey: subjectKeyOf(subject), capability: cap.action("mail.send") };
+  const once = await service.recordGrant(HUMAN_A, { ...key, origin: "explicit_grant", lifespan: "once", call_id: "send" });
+  const signal = service.revocationSignal({ grantId: once.grantId });
+  const refuse = { kind: "toggle", input: { ...key, enabled: false } } as const;
+  assert.throws(() => service.applySync(HUMAN_A, [refuse, {
+    kind: "store", input: { ...key, subjectKey: subjectKeyOf({ kind: "system" }), origin: "explicit_grant" },
+  }]), { code: "actions.forbidden" });
+  assert.equal(signal.aborted, false);
+  await service.patchToggle(HUMAN_A, refuse.input);
+  const [refusal] = service.listGrantsSync({ scopeKey: permissionScopeKey(key.scope), subjectKey: key.subjectKey, capabilityPrefix: key.capability, effect: "deny" });
+  await service.revoke(HUMAN_A, refusal!.grantId);
+  const decision = service.check({ scope: key.scope, subject, caller: { ...PLUGIN_CALLER_A, call_id: "send" },
+    capability: key.capability, effect: "external_send", once_grant_id: once.grantId });
+  assert.equal(decision.verdict, "prompt");
+  assert.equal(signal.aborted, true);
+});
+
+test("C-09 conversation grants check the current lasting decision before storing or returning an existing grant", async t => {
+  const { service, close } = rig();
+  t.after(close);
+  const subjectKey = subjectKeyOf({ kind: "mcp_client", clientId: "runtime:sandbox" });
+  const key = { scope: PERSONAL, subjectKey, capability: cap.clientUse, origin: "explicit_grant" } as const;
+  const temporary = { ...key, lifespan: "conversation", conversation_id: "session" } as const;
+  const refusal = await service.recordGrant(HUMAN_A, { ...key, effect: "deny" });
+  const stopped = new Error("request withdrawn");
+  const checked: (string | undefined)[] = [];
+  const attempt = () => service.recordGrant(HUMAN_A, temporary, current => { checked.push(current?.grantId); throw stopped; });
+  await assert.rejects(attempt(), stopped);
+  assert.deepEqual((await service.listGrants(HUMAN_LIST, { subjectKey, effect: "allow" })).items, []);
+  await service.revoke(HUMAN_A, refusal.grantId);
+  const granted = await service.recordGrant(HUMAN_A, temporary);
+  await assert.rejects(attempt(), stopped);
+  assert.deepEqual(checked, [refusal.grantId, undefined]);
+  assert.deepEqual(await service.recordGrant(HUMAN_A, temporary), granted);
+});
+
+test("a finished observation receives no later revocations, even if its owner was already done", async t => {
+  const { service, close } = rig();
+  t.after(close);
+  const done = new AbortController();
+  const key = { scope: PROJECT_A, subjectKey: pluginSubjectKey(PLUGIN_A), capability: cap.action("mail.send") };
+  const filter = { scopeKey: permissionScopeKey(key.scope), subjectKey: key.subjectKey, capability: key.capability };
+  const first = service.revocationSignal(filter, done.signal);
+  done.abort();
+  const late = service.revocationSignal(filter, done.signal);
+  await service.patchToggle(HUMAN_A, { ...key, enabled: false });
+  assert.deepEqual([first.aborted, late.aborted], [false, false]);
+});

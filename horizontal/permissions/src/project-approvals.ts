@@ -185,6 +185,7 @@ export function projectApprovalRules(db: SqliteDatabase, projectId: string) {
 // --- Project approval replica sync ---
 
 type ApprovalRow = ProjectReplicaRow & { project_id: string };
+type SyncedRule = ApprovalRow & { scope_json: string };
 const decisionColumns = ["decision_id", "project_id", "request_id", "request_key", "record_json", "recorded_at"] as const;
 const ruleColumns = ["id", "project_id", "scope_json", "rule_order", "requires_person", "revision", "state", "created_by", "created_at",
   "reason", "changed_by", "changed_at", "change_reason"] as const;
@@ -267,7 +268,9 @@ export function projectApprovalReplica(db: ReplicaDatabase, projectId: string, s
     if (!isRecord(input) || !fieldsMatch(input, ["space_id", "project_id", "decisions", "rules"])
       || input.space_id !== spaceId || input.project_id !== projectId) throw invalidReplica();
     const decisions = approvedRows(input.decisions, projectId, decisionColumns, validateDecision);
-    const rules = approvedRows(input.rules, projectId, ruleColumns, validateRule);
+    // Local edits replace by exact scope_json. Both merge and conflict resolution must store the same representation.
+    const rules = approvedRows(input.rules, projectId, ruleColumns, validateRule)
+      .map((row): SyncedRule => ({ ...row, scope_json: canonical(parsedJson(row.scope_json)) }));
     if (new Set(decisions.map(row => row.decision_id)).size !== decisions.length
       || new Set(decisions.map(row => row.request_id)).size !== decisions.length
       || new Set(decisions.map(row => row.request_key)).size !== decisions.length
@@ -275,7 +278,7 @@ export function projectApprovalReplica(db: ReplicaDatabase, projectId: string, s
     const activeRuleScopes = new Set<string>();
     for (const row of rules) {
       if (row.state !== "active") continue;
-      const scope = canonical(parsedJson(row.scope_json));
+      const scope = row.scope_json;
       if (activeRuleScopes.has(scope)) throw invalidReplica();
       activeRuleScopes.add(scope);
     }
@@ -290,13 +293,13 @@ export function projectApprovalReplica(db: ReplicaDatabase, projectId: string, s
       else if (matches.length !== 1 || canonical(matches[0]) !== canonical(row)) throw collision();
     }
   }
-  function mergeRules(rows: readonly ApprovalRow[]) {
+  function mergeRules(rows: readonly SyncedRule[]) {
     const readRule = db.prepare("SELECT * FROM project_approval_rules WHERE id=?");
     const insert = prepareInsert(db, "project_approval_rules", ruleColumns);
     const update = db.prepare(`UPDATE project_approval_rules SET revision=?,state=?,changed_by=?,changed_at=?,change_reason=?
       WHERE project_id=? AND id=?`);
     const immutable = [...ruleColumns.slice(0, 5), ...ruleColumns.slice(7, 10)];
-    const pendingActiveInserts: ApprovalRow[] = [];
+    const pendingActiveInserts: SyncedRule[] = [];
     for (const row of rows) {
       const existing = readRule.get(row.id!);
       if (!existing) {
@@ -317,7 +320,7 @@ export function projectApprovalReplica(db: ReplicaDatabase, projectId: string, s
         activeScopes.set(canonical(parsedJson(existing.scope_json)), String(existing.id));
       }
       for (const row of pendingActiveInserts) {
-        const scope = canonical(parsedJson(row.scope_json));
+        const scope = row.scope_json;
         const existingId = activeScopes.get(scope);
         if (existingId && existingId !== String(row.id)) throw collision();
         insert.run(...ruleColumns.map(column => row[column]!));

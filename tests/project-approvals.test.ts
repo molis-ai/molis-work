@@ -126,6 +126,34 @@ test("APR-19 platform sync merges the original decisions and rule revisions, kee
   assert.equal(projectApprovalRules(to, "p1").read().rules[0]?.state, "withdrawn");
 });
 
+test("APR-19 a synced rule and its local replacement refer to the same scope regardless of JSON spacing or key order", async t => {
+  const from = projectLibrary(t), to = projectLibrary(t);
+  const sender = projectApprovalReplica(from, "p1", "same-space", () => undefined);
+  const receiver = projectApprovalReplica(to, "p1", "same-space", () => undefined);
+  const owner = { kind: "plugin", plugin_id: original.plugin_id } as const;
+  const subject = { kind: "folder", id: "shared" };
+  const scope = { kind: "object", owner, subject } as const;
+  const source = projectApprovalRules(from, "p1"), local = projectApprovalRules(to, "p1");
+  const first = await source.change({ kind: "set", scope, requires_person: true }, person.actor_id, at, current);
+  const sent = sender.next()!;
+  const value = structuredClone(sent.value) as { rules: { scope_json: string }[] };
+  const spaced = JSON.stringify({ subject, owner, kind: scope.kind }, null, 2);
+  value.rules[0]!.scope_json = spaced;
+  receiver.receive({ ...sent, revision: 1, value });
+  assert.deepEqual(receiver.conflicts(), []);
+  assert.equal(approvalRequiresPerson(local.read(), scope), true);
+  assert.equal(value.rules[0]!.scope_json, spaced, "the original sync message stays intact");
+  await local.change({ kind: "set", scope, requires_person: false }, person.actor_id, at, current);
+  assert.equal(local.read(false).rules.length, 1);
+  assert.equal(approvalRequiresPerson(local.read(), scope), false);
+  assert.equal(local.read().rules.find(rule => rule.id === first.rules[0]!.id)?.state, "replaced");
+  sender.acknowledge(sent.key, sent.operationId, 1);
+  const replacement = receiver.next()!;
+  sender.receive({ ...replacement, revision: 2 });
+  assert.deepEqual(sender.conflicts(), []);
+  assert.deepEqual(source.read(), local.read());
+});
+
 test("APR-18/19: a decision joins the business write, rolls back on a late refusal, and replays only the original command", t => {
   const db = projectLibrary(t), p1 = projectReviewDecisions(db, "p1"), p2 = projectReviewDecisions(db, "p2");
   db.exec("CREATE TABLE fixture_notes (id TEXT PRIMARY KEY, title TEXT NOT NULL)");
@@ -1076,10 +1104,21 @@ function hostSources(input: { open?: readonly string[]; home?: readonly string[]
     grantsOf: (id: string) => enabledIds().includes(id) ? input.grants ?? [] : undefined };
   return hostEnabledPlugins({ projects: { openRuntimes: () => runtimes }, shelf: () => home && { lifecycle: home } });
 }
-function hostHome(t: TestContext) {
+function hostHome(t: TestContext, close?: () => Promise<void> | undefined) {
   const home = realpathSync(mkdtempSync(join(tmpdir(), "molis-permission-host-")));
-  t.after(() => { releaseHeldHomeSqlite(home); rmSync(home, { recursive: true, force: true }); });
+  t.after(async () => {
+    try { await close?.(); }
+    finally { releaseHeldHomeSqlite(home); rmSync(home, { recursive: true, force: true }); }
+  });
   return home;
+}
+
+/** Node runs after hooks in registration order. Close the running host before releasing the database or removing its files. */
+function runningHost(t: TestContext) {
+  let host: ReturnType<typeof createMolisWorkLocalHost> | undefined;
+  const home = hostHome(t, () => host?.close());
+  host = createMolisWorkLocalHost({ homeDirectory: home });
+  return { home, host };
 }
 const homeScope: PermissionScope = { kind: "home" };
 
@@ -1428,8 +1467,7 @@ test("113 X-3 口径（二十四） C-09 C-05 a Home-level plugin turned on in a
 
 test("113 P3 C-11 C-09 a project plugin uses the person's connected service (its records, its MCP tools) only when the connection is bound to its own installation or the personal space ticks its project", async (t) => {
   const uuid = plugin.kind === "plugin" ? plugin.pluginUuid : "", own = "1a2b3c4d-5e6f-4789-8abc-def012345678";
-  const home = hostHome(t), host = createMolisWorkLocalHost({ homeDirectory: home });
-  t.after(() => host.close());
+  const { home, host } = runningHost(t);
   const service = host.permissions!.service;
   const releaseP1 = host.runsPluginsBeside("p1", { enabledPluginIds: () => [uuid], manifest: () => undefined, grantsOf: () => undefined });
   const releasePersonal = host.runsPluginsBeside("personal", { enabledPluginIds: () => [own], manifest: () => undefined, grantsOf: () => undefined });
@@ -1507,8 +1545,7 @@ test("113 P3 C-11 C-09 a project plugin uses the person's connected service (its
 
 test("113 P 0a PW-2 PW-3 PW-5 PW-6 S-15 C-09 a plugin the Host runs beside a partition's supervisors counts as enabled there only while its set lists it and is not released, and under no rule but the service's", async (t) => {
   const uuid = plugin.kind === "plugin" ? plugin.pluginUuid : "";
-  const host = createMolisWorkLocalHost({ homeDirectory: hostHome(t) });
-  t.after(() => host.close());
+  const { host } = runningHost(t);
   const permits = actionPermission(() => host.permissions?.service);
   const provider: ActionProvider = { provider_id: "other-provider", title: "Other", kind: "plugin", plugin_id: "7f1e2d3c-4b5a-4968-8776-655443322110" };
   const calling = (project_id: string): ActionCallContext =>
@@ -1538,8 +1575,7 @@ test("113 P3 C-11 C-09 S-15 the person's own things (space: personal) serve a pl
   // (the switch's reverse direction names only skills, characters, memory and connected services); the personal space's own plugin follows
   // that space's default — refused before (`plugin: false`), allowed now.
   const uuid = plugin.kind === "plugin" ? plugin.pluginUuid : "", own = "1a2b3c4d-5e6f-4789-8abc-def012345678";
-  const host = createMolisWorkLocalHost({ homeDirectory: hostHome(t) });
-  t.after(() => host.close());
+  const { host } = runningHost(t);
   const service = host.permissions!.service, permits = actionPermission(() => service);
   const provider: ActionProvider = { provider_id: "other-provider", title: "Other", kind: "plugin", plugin_id: "7f1e2d3c-4b5a-4968-8776-655443322110" };
   const calling = (plugin_uuid: string, project_id: string | null): ActionCallContext =>
@@ -1572,8 +1608,7 @@ test("113 P3 C-11 C-09 the person's Home-wide Skills reach a plugin of another s
   // 统筹 12-05 ruling (c): a Home action a project plugin can call narrows to the caller's own space; the switch's reverse direction names
   // Skills, so the Home layer of the Skill catalog (the person's own Skills, packs installed at Home) follows the tick and nothing else.
   const uuid = plugin.kind === "plugin" ? plugin.pluginUuid : "", own = "1a2b3c4d-5e6f-4789-8abc-def012345678";
-  const host = createMolisWorkLocalHost({ homeDirectory: hostHome(t) });
-  t.after(() => host.close());
+  const { host } = runningHost(t);
   const service = host.permissions!.service;
   const calling = (plugin_uuid: string, project_id: string | null): ActionCallContext =>
     ({ actor_id: "local-person", audience: "plugin", principal: { kind: "plugin", plugin_uuid }, project_id, permissions: [] });
@@ -1596,9 +1631,7 @@ test("113 P3 C-11 C-09 the person's Home-wide Skills reach a plugin of another s
 });
 
 test("113 P3c C-05 C-09 C-11: Skill & Character 'who can modify' goes solely through UnifiedPermissionService (human default, per-asset grant, immediate revoke)", async (t) => {
-  const home = hostHome(t);
-  const host = createMolisWorkLocalHost({ homeDirectory: home });
-  t.after(() => host.close());
+  const { home, host } = runningHost(t);
   const service = host.permissions!.service;
   const projectId = "p-p3c";
   const scope: PermissionScope = { kind: "partition", partitionId: projectId };

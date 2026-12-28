@@ -311,10 +311,12 @@ test("Pages comments: new drafts stay with the document, replies keep their targ
   await duringPagePost(browser, `*/pages/${a.id}?*`, () => type("本周"), async () => {
     await side.waitFor("document.querySelector('[data-comment-send]').disabled");
     await inReach(true, false);
-    assert.ok(await side.evaluate(`(() => {
+    const waiting = pageText("zh", "pages")("pages.comments.waiting-save");
+    assert.deepEqual(await side.evaluate(`(() => {
       const control = document.querySelector('[data-comment-send]');
-      return control.ariaLabel && control.scrollWidth <= control.clientWidth && control.scrollHeight <= control.clientHeight;
-    })()`), "the disabled send control has room for the reason while the document is saving");
+      return [control.ariaLabel, getComputedStyle(control, '::before').content, control.querySelector('svg').checkVisibility(),
+        control.scrollWidth <= control.clientWidth && control.scrollHeight <= control.clientHeight];
+    })()`), [waiting, JSON.stringify(waiting), false, true], "the reason replaces the send icon and fits while the document is saving");
   });
   await side.waitFor("!document.querySelector('[data-comment-send]').disabled");
   await checkPanel(false);

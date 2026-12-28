@@ -1068,7 +1068,7 @@ const PAGES_COMMENT_STYLES = `
   }
   /* A narrow tool column has room for two controls across. Put the actions beside
      the reply and draft instead of squeezing the field between both actions. */
-  @container page-comments (width < 240px) {
+  @container page-comments (width < 260px) {
     .pages-comments {
       form[data-comment-form] { padding-inline: 4px; }
       [data-molis-failure-step] { padding-inline: 2px; }
@@ -1080,7 +1080,7 @@ const PAGES_COMMENT_STYLES = `
       }
     }
   }
-  @container page-comments (width < 240px) and (height < 300px) {
+  @container page-comments (width < 260px) and (height < 300px) {
     .pages-comments .pages-comment-composer {
       grid-template-columns: minmax(0, 1fr) 24px 44px; column-gap: 2px;
       [data-comment-replying] { grid-column: 1 / 3; }

@@ -602,7 +602,7 @@ for (const purpose of ["information", "person"] as const) for (const ends of ["i
     if (purpose === "information") {
       await until(async () => (await w.rounds())[2]?.ended_at, "the round told of the question");
       assert.match(said(w.seen.parent.at(-1)!), /Which May/u);
-      assert.deepEqual(factsOf(w.seen.parent.at(-1)!), { state: "waiting", pressed: false, seen: ["pending"] });
+      assert.deepEqual(factsOf(w.seen.parent.at(-1)!), { state: "satisfied", pressed: false, seen: ["satisfied"] }, "as after a round that ended well");
     } else await until(async () => (await wait(w))?.wait?.state === "waiting", "it waiting for May");
     const rounds = (await w.rounds()).length;
     await staysWaiting(w);

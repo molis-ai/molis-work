@@ -9,17 +9,17 @@
   "source": {
     "repository": "git+https://github.com/molis-ai/molis-prologue.git",
     "path": "packages/sdk",
-    "commit": "741bac5c7cc709749cd72883d1198c0918699757",
+    "commit": "bbefe8b6b43f0d5a270b4d1274f75aa3c260a062",
     "dirty": false,
     "dirtyPaths": [],
     "patches": [],
-    "note": "Official main commit 741bac5c7c (Prologue PRs #295 and #302, tree 65b3e24e233639e361efbe9634c8f1b32030d22d), after #297. A long result that became a reference still says a little of what it held to whoever sums the conversation up: its beginning and its end, for the latest 32 of them. None of it is sent, kept in a checkpoint, or left once its source is taken back. A long result that just came is given to the model whole once, and becomes a reference only after the model went on from it."
+    "note": "Official main commit bbefe8b6b4 (Prologue PRs #305 and #306, tree 4f1db5b8158132282fb92ed6bda7a30929cc2238), after #302. A memory that is changed, switched off or deleted while a conversation is being compacted leaves it before the next request, with any summary made from it, and the run goes on; a withdrawn read permission still ends the run with nothing sent. A round that failed, or had only its reply stopped, waits for its background sub-tasks as one that completed does, and goes on once from what they brought."
   },
   "artifact": {
     "file": "prologue-sdk-0.1.0-rc.4.tgz",
-    "bytes": 2104551,
-    "sha256": "ceaf70971c5e2cf8c28a034b4d680a1f1c03e84bd44880fd55c62815b6933834",
-    "integrity": "sha512-gW0qlVYxtKtfSCLzrc7zt3BqWKizx72bVm4hyEu7LB9mew5g79sRp8L8TrByeFIOCJBGavgWq6HxNw7QHPHG9w=="
+    "bytes": 2105851,
+    "sha256": "4f9fb8b63c82906bc416c4edd360c97e091590adb833fd44fb234f19b4819028",
+    "integrity": "sha512-mtYBKpke/bm0XRN89sZ7MA2i1oKjZedOPne/H8KN00qWvnyblT4ISRehPFKms7l1pMrm1bw1w0YM3bdHlZZ61A=="
   },
   "build": {
     "node": "24.15.0",
@@ -27,11 +27,11 @@
     "platform": "darwin",
     "architecture": "arm64",
     "steps": [
-      "Extract git archive 741bac5c7cc709749cd72883d1198c0918699757 into two clean source directories (scratch pack/a and pack/b).",
+      "Extract git archive bbefe8b6b43f0d5a270b4d1274f75aa3c260a062 into two clean source directories (scratch pack/a and pack/b).",
       "In each, run pnpm install --frozen-lockfile --offline, pnpm --filter @prologue/sdk build, and pnpm pack in packages/sdk with Node 24.15.0 and pnpm 11.9.0.",
       "Compare the tarballs byte for byte and compute the size, SHA-256 and SHA-512 integrity of the matching archive."
     ],
-    "packedOn": "2026-12-27",
-    "note": "Both clean archives built with Node 24.15.0 and pnpm 11.9.0 matched byte for byte (2104551 bytes)."
+    "packedOn": "2026-12-28",
+    "note": "Both clean archives built with Node 24.15.0 and pnpm 11.9.0 matched byte for byte (2105851 bytes)."
   }
 }

@@ -56,7 +56,7 @@ test("a review card that cannot be read follows its decisions in place: the reas
   let place: (next: Part) => void = () => assert.fail("only the page's card is changed in place");
   const root = () => {
     let parts: Record<string, Part | undefined> = {};
-    return { dataset: {}, isConnected: true, querySelectorAll: () => [], querySelector: (selector: string) => parts[selector] ?? null,
+    return { dataset: {}, isConnected: true, addEventListener() {}, querySelectorAll: () => [], querySelector: (selector: string) => parts[selector] ?? null,
       putHint(next: Part) { parts[".assistant-card-hint"] = next; },
       set innerHTML(html: string) {
         const part = (name: string, tag: string): Part | undefined => {

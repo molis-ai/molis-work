@@ -160,8 +160,9 @@ export async function holdPermit(scene: DispatchScene, from: DispatchConversatio
 }
 
 /**
- * A round that may change nothing goes no further through others: a part goes only to a role another plugin declares to read only, and is told more
- * only while its conversation there works as one; the person can have changed that on the plugin's own page since.
+ * A round that may change nothing goes no further through others: a part goes only to a role another plugin declares to read only, and is told more,
+ * answered or stopped only while its conversation there works as one; the person can have changed that on the plugin's own page since. Asked again as
+ * what waited for its turn starts.
  */
 export async function assertLooks(scene: DispatchScene, from: DispatchConversation, to: { readonly role: string | undefined } | { readonly part: DispatchConversation | undefined }): Promise<void> {
   let way: DispatchTaker["roles"][number] | undefined;

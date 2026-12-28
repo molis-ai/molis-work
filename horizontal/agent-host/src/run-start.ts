@@ -370,7 +370,7 @@ export async function frozenActions(source: ActionSource, actionRefs: readonly E
  * so installing, upgrading or switching an action off takes effect at once. Any role may use it, within its Character's actions; only one
  * that may operate requests changes.
  */
-export async function frozenGateway(source: ActionSource, character: AgentFrozenCharacter | undefined, handsWork: boolean, mode: Pick<AgentRole, "execution" | "host_tools">): Promise<FrozenRole["action_gateway"]> {
+export async function frozenGateway(source: ActionSource, character: AgentFrozenCharacter | undefined, handsWork: boolean, mode: Pick<AgentRole, "host_tools">): Promise<FrozenRole["action_gateway"]> {
   const { validateCharacter } = source;
   assertActionsSupported(source);
   const granted = withinCharacter(await grantedActions(source), character);
@@ -382,7 +382,7 @@ export async function frozenGateway(source: ActionSource, character: AgentFrozen
   // What the caller hands on itself is not held to that role: one of the person's own that leaves the built-in tools out leaves this as it is.
   // Under one that only reads, a mode that hands work on still hands on what only reads (`looking`), and nothing else.
   const delegate = acts ? handsWork || character && character.ref.kind !== "plugin" ? granted.delegate : undefined
-    : mode.execution === "operate" && mode.host_tools.some(handsOut) ? granted.delegate?.looking?.() : undefined;
+    : mode.host_tools.some(handsOut) ? granted.delegate?.looking?.() : undefined;
   return { operate: source.execution === "operate",
     ...(granted.bindRoundReport ? { report: await granted.bindRoundReport() } : {}), client: {
     ...frozenActionClient(granted, validateCharacter),

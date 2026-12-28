@@ -2,7 +2,7 @@ import type { AgentBoardCell, AgentConversationBoardPort, AgentHandout, AgentHan
 import type { AgentActionReviewControl, AgentRuntimeAdapter } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { savedRefusal } from "../adapters/prologue-refusals.js";
 import { agentErrors } from "../errors.js";
-import { holdPermit } from "./hand-over.js";
+import { assertLooks, holdPermit } from "./hand-over.js";
 import { assertAssignedRole, dispatchRole } from "./roles.js";
 import { boardsOf, checked, handoutChanged as changed, handoutOf, handoutRequest, inHandoutEffect, openSteps, partSteps, permissionOf, personsOwn, theirOwn, WAITS_FOR_PARTS } from "./parts.js";
 import type { DispatchConversation, DispatchInput, DispatchScene } from "./port.js";
@@ -195,7 +195,9 @@ export class DispatchStarts {
     if (step.state !== "ready") throw changed();
     try {
       if (part.taken) {
-        // It has not gone while it waited for its turn: the person's yes, and whether that plugin still takes it, are looked at now. A no ends it here.
+        // It has not gone while it waited for its turn: the person's yes, whether that plugin still takes it, and for a round that may change nothing whether it only
+        // looks there, are looked at now. A no ends it here.
+        if (pending.looks) await assertLooks(scene, parent, { part });
         const may = await holdPermit(scene, parent, { plugin_id: part.taken.plugin_id, once: handout.let_once === true }), there = await this.permits(parent, part, held);
         await scene.start(part, pending, request, () => { check(); may(); there(); });
       } else {

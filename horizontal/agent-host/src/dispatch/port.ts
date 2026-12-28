@@ -99,7 +99,7 @@ export interface DispatchPermission {
 }
 
 /** What a part is handed: its assignment, and for a follow-up what to change. */
-export type DispatchInput = Pick<AgentHandoutPending, "original" | "brief" | "acceptance" | "materials" | "scene">;
+export type DispatchInput = Pick<AgentHandoutPending, "original" | "brief" | "acceptance" | "materials" | "scene" | "looks">;
 
 type StartInput = Parameters<AgentDelegation["start"]>[0];
 

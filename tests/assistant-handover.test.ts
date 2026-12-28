@@ -299,36 +299,65 @@ test("whom the person named is told by id, with what each already has here and w
   assert.deepEqual(view.not_handed, whom, "nothing went to the one they named, and that is said");
 });
 
+const LOOKER = MAKER.replace("maker", "looker"), LOOK_AT = (role?: string): Call => ({ ...HAND, input: { ...HAND.input, title: "看按钮", brief: "LOOK_AT_THE_BUTTON", role } });
+/** Whether the last call was refused as one of a round that changes nothing. */
+const kept = (said: string) => /changes nothing, so a part goes only to a role marked `read_only`/u.test(said.slice(said.lastIndexOf('[{"content":'))) ? "refused" : "went";
+const setTo = (b: Awaited<ReturnType<typeof bench>>, part: string, mode: "make" | "look") => { const { executor } = b.store.get("web-user", part); assert.ok(executor.kind === "plugin"); b.taker.modes.set(executor.session_id!, mode); };
+
 test("a round whose role changes nothing hands on only to a role another plugin declares to read only, and tells a part more only while it works as one there", { timeout: 90_000 }, async t => {
-  const LOOKER = MAKER.replace("maker", "looker"), role = { looks: false }, refused: string[] = [], as = (role: string | undefined): Call => ({ ...HAND, input: { ...HAND.input, title: "看按钮", brief: "LOOK_AT_THE_BUTTON", role } });
-  const more = (work_id: string, text: string): Call => ({ name: "follow-up-delegated-work", input: { work_id, text } }), parts: string[] = [];
-  /** What the last call was answered with. */
-  const last = (said: string) => { refused.push(/changes nothing, so a part goes only to a role marked `read_only`/u.test(said.slice(said.lastIndexOf('[{"content":'))) ? "refused" : "went"); };
-  const b = await bench(t, { assistant: [() => HAND, () => "交出去了。", () => "蓝色好了。",
-    () => as(MAKER), said => { last(said); return as("personal:editor"); }, said => { last(said); return more(parts[0]!, "再深一点"); }, said => { last(said); return as(LOOKER); }, said => { last(said); return "让它看看。"; }, () => "看过了。",
+  const role = { looks: false }, refused: string[] = [], parts: string[] = [], held = Promise.withResolvers<void>();
+  t.after(() => held.resolve());
+  const more = (work_id: string, text: string): Call => ({ name: "follow-up-delegated-work", input: { work_id, text } }), last = (said: string) => { refused.push(kept(said)); };
+  const b = await bench(t, { assistant: [() => HAND, () => "交出去了。",
+    () => LOOK_AT(MAKER), said => { last(said); return LOOK_AT("personal:editor"); }, said => { last(said); return more(parts[0]!, "再深一点"); }, said => { last(said); return { name: "follow-up-delegated-work", input: { work_id: parts[0]!, pending_id: "asked", facts: ["蓝色"] } }; },
+    said => { last(said); return { name: "stop-delegated-work", input: { work_id: parts[0]! } }; }, said => { last(said); return LOOK_AT(LOOKER); }, said => { last(said); return "让它看看。"; }, () => "看过了。",
     () => more(parts[1]!, "再看看别处"), said => { last(said); return "再看看。"; }, () => "都看过了。",
-    () => more(parts[1]!, "顺手改了"), said => { last(said); return "这要你换个角色。"; }], maker: [() => "蓝色好了。", () => "按钮是蓝的。", () => "别处也是。"] }, { role });
+    () => more(parts[1]!, "顺手改了"), said => { last(said); return "这要你换个角色。"; }],
+    maker: Array.from({ length: 3 }, () => async (said: string) => { if (said.includes("LOOK_AT_THE_BUTTON")) return "按钮是蓝的。"; await held.promise; return "蓝色好了。"; }) }, { role });
   b.taker.looks = true;
   const id = await b.say("按钮改成蓝色");
   await b.allow(id);
-  await b.ended(id, 2);
-  const part = async (title: string) => (await b.read(id)).delegated!.find(one => one.title === title)!.work_id;
-  parts.push(await part("按钮"));
+  await b.ended(id, 1);
+  const part = async (title: string) => (await b.read(id)).delegated!.find(one => one.title === title)!;
+  parts.push((await part("按钮")).work_id);
+  await until(() => b.taker.started.length === 1, "the first at work");
   role.looks = true;
   await b.send("看看按钮什么颜色", { work_id: id });
-  await b.ended(id, 4);
-  parts.push(await part("看按钮"));
-  assert.deepEqual([refused.splice(0), b.taker.opened.map(({ place }) => place.role_id), b.taker.started.length], [["refused", "refused", "refused", "went"], ["maker", "looker"], 2]);
+  await b.ended(id, 3);
+  parts.push((await part("看按钮")).work_id);
+  assert.deepEqual([refused.splice(0), b.taker.opened.map(({ place }) => place.role_id), b.taker.started.length, (await part("按钮")).state], [["refused", "refused", "refused", "refused", "refused", "went"], ["maker", "looker"], 2, "running"]);
   await b.send("别处呢", { work_id: id });
-  await b.ended(id, 6);
+  await b.ended(id, 5);
   assert.deepEqual([refused.splice(0), b.taker.started.length], [["went"], 3]);
   // The person had it make things there since.
-  const { executor } = b.store.get("web-user", parts[1]!);
-  assert.ok(executor.kind === "plugin");
-  b.taker.modes.set(executor.session_id!, "make");
+  setTo(b, parts[1]!, "make");
   await b.send("顺手改掉", { work_id: id });
-  await b.ended(id, 7);
+  await b.ended(id, 6);
   assert.deepEqual([refused, b.taker.started.length], [["refused"], 3]);
+});
+
+for (const again of [false, true]) test(`what a round that changes nothing handed out and that waits for its turn${again ? ", called back," : ""} does not start once the person has it change things there`, { timeout: 60_000 }, async t => {
+  let part = "";
+  const told: string[] = [], b = await bench(t, { assistant: [() => LOOK_AT(LOOKER), () => "让它看看。", ...(again ? [() => "看过了。", () => ({ name: "follow-up-delegated-work", input: { work_id: part, text: "再看看" } }), () => "再看看。"] : []), said => { told.push(said); return "没开始。"; }],
+    maker: [() => "按钮是蓝的。", () => "别处也是。"] }, { role: { looks: true } });
+  b.taker.looks = true;
+  const slots = b.store.dispatchSlots("web-user"), full: string[] = [], fill = () => { full.push(...Array.from({ length: 1000 }, (_, at) => `other-${at}`).filter(one => slots.reserve(one))); };
+  if (!again) fill();
+  const id = await b.say("看看按钮");
+  await b.allow(id);
+  if (again) {
+    await b.ended(id, 2);
+    part = (await b.part(id))!.work_id;
+    fill();
+    await b.send("再看看别处", { work_id: id });
+  }
+  const waiting = await until(async () => { const one = await b.part(id); return one?.state === "queued" ? one : undefined; }, "its place in line");
+  await b.ended(id, again ? 3 : 1);
+  setTo(b, waiting.work_id, "make");
+  for (const one of full) slots.forget(one);
+  await b.ended(id, again ? 4 : 2);
+  assert.equal(b.taker.started.length, again ? 1 : 0);
+  assert.match(told[0]!, /not-started/u, "whoever handed it out is told");
 });
 
 test("naming somebody who is given the work, then or once called back, leaves nothing to say", { timeout: 90_000 }, async t => {

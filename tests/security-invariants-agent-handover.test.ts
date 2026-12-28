@@ -257,7 +257,8 @@ test("S-agent-handover S-character-role-scope C-11 under a role that only reads,
   await h.settled(id, 1);
   seen.resolve();
   await h.settled(id, 2);
-  [{ work_id: part }] = await h.parts(id) as [{ work_id: string }]; [{ session_id: session }] = await h.sessions() as [{ session_id: string }];
+  part = (await h.parts(id))[0]!.work_id;
+  session = (await h.sessions())[0]!.session_id;
   const runs = async () => (await h.api<{ runs: AgentRunView[] }>(`/api/plugins/${CODING}/sessions/${session}`)).runs;
   assert.deepEqual((await runs()).map(run => [run.phase, run.frozen.execution]), [["completed", "read-only"]]);
   // The person has it change things there from now on: that is theirs to do, and no way round the role here.

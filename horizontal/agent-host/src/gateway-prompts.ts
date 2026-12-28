@@ -417,7 +417,7 @@ const DELEGATION_REFUSALS = {
   delegateRoleUnavailable: internalPrompt("system:agent-host", "tool.feedback.delegate-role-unavailable",
     "The selected role is unavailable. Check the available delegates again. Do not substitute another role."),
   delegateLooks: internalPrompt("system:agent-host", "tool.feedback.delegate-looks",
-    "This conversation works as a role that changes nothing, so a part goes only to a role marked `read_only`, and is told more only while it works as one. Nothing was handed over. If what the person wants needs a change, do not hand it out another way: say so, and that they can take the role off this conversation or choose another one."),
+    "This conversation works as a role that changes nothing, so a part goes only to a role marked `read_only`, and is told more or stopped only while it works as one. Nothing was done. If what the person wants needs a change, do not hand it out another way: say so, and that they can take the role off this conversation or choose another one."),
   delegateDeclined: internalPrompt("system:agent-host", "tool.feedback.delegate-declined",
     "The person did not let this part go to that plugin, or no longer does. Nothing was handed over. Do not ask for it again or hand it out another way: go on with what you can do yourself and tell the person what is left."),
   delegateFolder: internalPrompt("system:agent-host", "tool.feedback.delegate-folder",

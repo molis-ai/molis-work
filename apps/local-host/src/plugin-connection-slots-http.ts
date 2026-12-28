@@ -9,7 +9,7 @@ import type { UiConnectionNeedTarget } from "@molis-ai/molis-work-contracts/plat
 import type { ConnectorConnectionView } from "@molis-ai/molis-work-contracts/services/connector-host";
 import { installedManifestMatches, installedPluginEntries } from "./installed-stage-identity.js";
 import {
-  connectorManagementActions, connectorPluginSlotActions, connectorPluginSlotSwitch, connectorSetupAction,
+  connectorAuthorizationInitiator, connectorManagementActions, connectorPluginSlotActions, connectorPluginSlotSwitch, connectorSetupAction,
   declaredRequestService, lastConnectorCheck, listConnectorSettingsCards, shownState, withConnectorConnections,
 } from "@molis-ai/molis-work-service-connectors";
 import { LOCAL_OWNER_PERMISSIONS } from "./local-web-actions.js";
@@ -311,7 +311,9 @@ async function prepare(home: string, client: BoundActionClient, target: Resolved
       return { service_id, method: method?.kind ?? "oauth", display_name: entry?.title ?? service_id };
     })();
   const output = await client.invoke(connectorSetupAction, input) as { authorization_id: string; status: string; url: string };
-  return { authorization_id: output.authorization_id, status: output.status, url: output.url, method: input.method };
+  // The trusted card echoes the registration seen at preparation, even if the service changes while the key is being entered.
+  const generation = input.method === "token" ? connectorAuthorizationInitiator(home, output.authorization_id)?.service_generation : undefined;
+  return { authorization_id: output.authorization_id, status: output.status, url: output.url, method: input.method, generation };
 }
 
 /**

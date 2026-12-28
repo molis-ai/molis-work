@@ -127,7 +127,7 @@ export interface StoredRound {
   written_by?: "host" | "assistant" | "page";
   /** Host-generated openings are rendered in the viewer's language. A standing request keeps its original `text`. */
   opening?: { kind: "page"; event: import("./assistant-inputs.js").PageEvent } | { kind: "scheduled"; label: string } | { kind: "folder-answer" | "parked-answer" | "reask" | "subtask-update" }
-    | { kind: "handback"; title: string; results: string[]; pending: number }
+    | { kind: "handback"; title: string; results: string[]; pending: number } | { kind: "delegation"; person_said: readonly string[] }
     | { kind: "report"; tasks: Pick<import("./assistant-task-reports.js").ReportFact, "title" | "outcome" | "origin" | "detail">[] };
   text: string;
   /** Whom the person named with it. */

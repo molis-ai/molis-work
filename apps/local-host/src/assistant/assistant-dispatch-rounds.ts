@@ -46,6 +46,7 @@ function opening(intent: SendIntent | undefined, title: string): StoredRound["op
     results: [...intent.event.results], pending: intent.event.pending };
   if (intent?.event?.source === "report") return { kind: "report",
     tasks: intent.event.tasks.map(({ title, outcome, origin, detail }) => ({ title, outcome, origin, detail })) };
+  if (intent?.event?.source === "delegation" && intent.event.person_said?.length) return { kind: "delegation", person_said: intent.event.person_said };
   if (intent?.event?.source === "folder-answer") return { kind: "folder-answer" };
   if (intent?.event?.source === "parked-answer") return { kind: "parked-answer" };
   if (intent?.resume_wait === "subtask-update") return { kind: "subtask-update" };

@@ -611,6 +611,7 @@ const CRAFT_ASSISTANT_STYLES = `  /* 概况: the state, what it is doing now, wh
   ${ASSIST} .assistant-card-title { margin: 0; font-weight: 500; color: var(--ink); }
   ${ASSIST} .assistant-card p { margin: 0; }
   ${ASSIST} .assistant-card-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+  @media (hover: hover) { ${ASSIST} .assistant-card-actions > [data-assistant-decision] { counter-increment: assistant-answer; &::before { content: counter(assistant-answer) / ""; font-variant-numeric: tabular-nums; opacity: .6; } } ${ASSIST} .assistant-card-actions { counter-reset: assistant-answer; } }
   ${ASSIST} .assistant-fields { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 12px; margin: 0; font-size: 12px; }
   ${ASSIST} .assistant-fields dt { color: var(--muted); }
   ${ASSIST} .assistant-fields dd { margin: 0; max-height: 200px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }

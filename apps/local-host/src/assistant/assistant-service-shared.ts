@@ -71,6 +71,8 @@ export interface AssistantServicePorts extends AssistantLandingPorts, AssistantR
   authority(work: StoredWork, origin?: { source: "card" | "host"; /** `SendIntent.goes_on_from`. */ goes_on_from?: readonly string[] }, locale?: WebLocale, namedSkills?: readonly SkillSelection[], autoSkills?: boolean, categories?: ReadonlySet<string>, sent?: SentWithTurn & { readonly files?: readonly MaterialRef[] }): Promise<AgentStartAuthority>;
   /** How the person names a project, for the round's own description of where it runs. */
   projectTitle?(projectId: string): Promise<string | null>;
+  /** A plugin's name now, in the reader's language; nothing for one that is not there any more. */
+  pluginTitle?(pluginId: string): string | undefined;
   /** The personal space, where a personal work runs (spec R15); the catalog creates it when it opens. */
   personalSpace(): Promise<LocalHostProjectReference>;
   /** IANA zone the person works in, so "tomorrow" means their tomorrow. */

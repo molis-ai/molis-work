@@ -82,6 +82,7 @@ export class DispatchStarts {
     if (!part.session_id) throw changed();
     const at = { taskboard_id: parent.board, node_id: step.node_id };
     await inHandoutEffect(adapter, effect, () => boards.add({ ...at, under: step.under, session_id: part.session_id!, title: step.title, wait_reason: WAITS_FOR_PARTS }));
+    this.slots.alone(part.id, handout.alone_in);
     if (this.slots.reserve(part.id)) {
       try { await scene.start(part, input, handoutRequest(step.node_id), check); }
       catch (error) { this.slots.forget(part.id); throw error; }

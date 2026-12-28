@@ -333,7 +333,10 @@ export class DispatchReturns {
   async attach(parents: readonly DispatchConversation[], signal?: AbortSignal): Promise<void> {
     const { scene } = this, { boards } = await boardsOf(scene), over = () => signal?.aborted || this.over;
     if (over()) return;
-    for (const parent of parents) if (parent.session_id) await boards.handouts.load(parent.session_id);
+    for (const { session_id } of parents) if (session_id) {
+      await boards.handouts.load(session_id);
+      for (const { part_id, alone_in } of boards.handouts.of(session_id)) if (alone_in) scene.slots.alone(part_id, alone_in);
+    }
     await this.catchUp(parents, signal);
     if (over()) return;
     const mine = new Set(parents.map(parent => parent.session_id));

@@ -5,9 +5,9 @@ import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/p
 import type { PartitionId } from "@molis-ai/molis-work-contracts/platform/partition-scope";
 import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { agentRoundOver, type AgentActionReviewControl, type AgentBoardChange, type AgentBoardChangeResult, type AgentBoardStepWork, type AgentDelegation, type AgentDelivery } from "@molis-ai/molis-work-contracts/services/agent-host";
-import type { AssistantChanges, AssistantContextSnapshot, AssistantControl, AssistantHeldDraft, AssistantRecovery, AssistantRoundsPage, AssistantSendInput, AssistantSendResult, AssistantTakeBack, AssistantWork, AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
+import { ASSISTANT_PLUGIN_ID, type AssistantChanges, type AssistantContextSnapshot, type AssistantControl, type AssistantHeldDraft, type AssistantNameable, type AssistantRecovery, type AssistantRoundsPage, type AssistantSendInput, type AssistantSendResult, type AssistantTakeBack, type AssistantWork, type AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
 import { runBackgroundWork } from "@molis-ai/molis-work-host-base";
-import { withManagedBillingTask } from "@molis-ai/molis-work-service-agent-host";
+import { nameableRoles, withManagedBillingTask } from "@molis-ai/molis-work-service-agent-host";
 import type { MemoryService } from "@molis-ai/molis-work-service-memory";
 import { memoryInputSource } from "../memory/memory-plugin-scene.js";
 import type { AssistantMemoryBindingProjection } from "../memory/memory-session-binding.js";
@@ -191,6 +191,15 @@ abstract class AssistantRuntimeOperations {
     const work = workId ? this.store.get(this.actorId, workId) : undefined;
     if (!this.ports.characters || work?.executor.kind === "plugin") return null;
     return this.ports.characters(work ? workReference(work) : await this.partitionOf(page));
+  }
+
+  /** Whom the person can name with @ in a work, or in a new one on this page. Naming says whom they mean and lets nothing happen (S-agent-handover). */
+  async nameable(workId: string | undefined, page: LocalHostProjectReference | undefined): Promise<AssistantNameable[]> {
+    const work = workId ? this.store.get(this.actorId, workId) : undefined;
+    if (work && (work.executor.kind === "plugin" || work.reply_target || work.delegated_by || work.arrangement)) return [];
+    // Who takes work first: asking wakes a plugin, and its roles are there from then on.
+    const takers = await this.ports.takers?.list(work ? workPartition(work) : (await this.partitionOf(page)).project_id, true) ?? [];
+    return nameableRoles(await this.characters(workId, page), { plugin_id: ASSISTANT_PLUGIN_ID, takers });
   }
 }
 

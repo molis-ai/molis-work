@@ -1,5 +1,5 @@
 import { isTerminalAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
-import type { AssistantWork } from "@molis-ai/molis-work-contracts/services/assistant";
+import type { AssistantNameable, AssistantWork } from "@molis-ai/molis-work-contracts/services/assistant";
 import { createImeGuard, stepOf, type ImeGuard } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type { ComposerControl, ComposerDelivery, ComposerDraftAdapter, ComposerHandle, ComposerOptions, ComposerOutcome, ComposerSubmission } from "@molis-ai/molis-work-plugin-sdk/page-globals";
 import { assistantComposerLabels } from "../../assistant-composer-labels.js";
@@ -13,11 +13,11 @@ import type { createDrafts, Draft } from "./drafts.js";
 import type { createHead, createInfo } from "./head.js";
 import type { createMaterials } from "./materials.js";
 import type { createPermissions } from "./permissions.js";
-import { folderPicker } from "./question-editors.js";
+import { folderPicker, namePicker } from "./question-editors.js";
 import type { createSend, Extra, ProjectOnce, SendError } from "./send.js";
 import { attr, isMacPlatform } from "./stage.js";
 import type { createLayout } from "./strip.js";
-import type { Api, Display, Editor, Host, ReadText, Selection, Session } from "./types.js";
+import type { Api, Display, Editor, Host, ReadText, Selection, Session, Store } from "./types.js";
 
 interface Options {
   api: Api; permissions: ReturnType<typeof createPermissions>;
@@ -29,7 +29,7 @@ interface Options {
   closeSendTo: (back: boolean) => void; isLive: (state: string) => boolean; paintItemPill: () => void;
   sender: ReturnType<typeof createSend>; starters: ReturnType<typeof createStarters>;
   showError: (error: unknown) => void; host: Host; readText: ReadText; getWork: () => AssistantWork | null;
-  reload: () => Promise<void>; poll: () => void; session: Session; editorState: Editor;
+  reload: () => Promise<void>; poll: () => void; session: Session; store: Store; editorState: Editor;
   compose: HTMLElement; workNav: HTMLElement | null; setWorks: (open: boolean, source?: "add") => void;
   worksToggle: HTMLElement | null; materials: ReturnType<typeof createMaterials>;
   attention: ReturnType<typeof createAttentionObjects>; layout: ReturnType<typeof createLayout>;
@@ -123,6 +123,10 @@ export function createComposer(options: Options) {
     if (editorState.boundPage || !session.project || choices.selectedPartition() !== session.project.id || (work ? work.executor.kind !== "assistant" || work.reply_target || work.delegated_by || isLive(work.state) : targeting.nextExec !== "assistant")) return null;
     return JSON.stringify([session.project.id, session.curId, session.curEvent]);
   });
+  /** Only the Assistant's own conversations hand on: there, @ names whom. */
+  const handsOn = () => { const work = getWork(); return !editorState.boundPage && (work ? work.executor.kind === "assistant" && !work.reply_target && !work.delegated_by && !work.arrangement : targeting.nextExec === "assistant"); };
+  const names = namePicker(options.store, readText, () => "molis.assistant.names:" + choices.selectedPartition(), () => handsOn() ? choices.partitionApi<AssistantNameable[]>(choices.selectedPartition(), "names" + (session.curId ? "?work=" + encodeURIComponent(session.curId) : "")) : null);
+  const namedIn = (words: string) => handsOn() ? names.named(words) : [];
   const withFiles = new WeakSet<Draft>(), attachments = new WeakMap<Draft, ReturnType<typeof createAttachments>>();
   const startNew = () => { void heading.startNew(); input.focus(); };
   const openConversation = () => { if (getWork()) { setPanel(true); reload().then(poll); return true; } if (session.works.length) { setPanel(true); options.setWorks(true); return true; } return false; };
@@ -138,7 +142,7 @@ export function createComposer(options: Options) {
   const submit = async (sent: ComposerSubmission, before: Promise<number> | undefined, projectOnce: ProjectOnce, cleared?: (revision: number) => void): Promise<ComposerOutcome> => {
     const { materials: list, over, positions } = attachments.get(draftHere!)!.take(sent.materials);
     if (over.length) return { state: "failed", message: over[0].reason, unreadable: over };
-    const folder = folders.current(), asked = { workspace_id: folder?.workspace_id, projectOnce, edit: draftHere?.savedEdit, request_id: sent.request_id, delivery: sent.delivery, materials: list, ...(before ? { before } : {}) };
+    const folder = folders.current(), asked = { workspace_id: folder?.workspace_id, hand_to: namedIn(sent.text), projectOnce, edit: draftHere?.savedEdit, request_id: sent.request_id, delivery: sent.delivery, materials: list, ...(before ? { before } : {}) };
     return sender.post(sent.text.trim(), asked).then(res => {
       if (res.consumed) {
         folders.take(folder);
@@ -194,9 +198,9 @@ export function createComposer(options: Options) {
     materials.bindDraft(draftHere); painted = shown();
     composer = window.molisComposer!(compose, { kind: "ai", entry: "assistant", labels: assistantWords, draft: { adapter: draftHere as ComposerDraftAdapter },
       notice: sender.previousReceipt(() => composer?.refresh("lines"), (edit, id) => { composer?.landed?.(edit); if (session.signal.aborted || editorState.boundPage || draftHere?.savedEdit !== edit || hasMaterials()) return; void draftHere.sent?.(); void switchTo(id); }, id => composer?.landed?.(id)),
-      sendContext: () => JSON.stringify([sender.sendContext(), folders.current()?.workspace_id]),
+      sendContext: () => JSON.stringify([sender.sendContext(), folders.current()?.workspace_id, namedIn(input.value)]),
       newDraftOnSend: { checking: readText("workbench.assistant-send.checking"), restore: readText("workbench.assistant-send.recover"), returnToDraft: readText("workbench.assistant-send.return-to-draft") },
-      mentionChoices: folders.choices, sources: true, chip: folders.chip, receiver: receiverNow, delivery: deliveryNow, get controls() { return controlsNow(); }, get commands() { return catalog.commands(); },
+      mentionChoices: async (query, signal) => (await Promise.all([names.choices(query, signal), folders.choices(query, signal)])).flat(), sources: true, chip: folders.chip, receiver: receiverNow, delivery: deliveryNow, get controls() { return controlsNow(); }, get commands() { return catalog.commands(); },
       attachments: upload, onMaterials: () => materials.paintMats(), near: () => { const page = materials.pageObject(); return page ? { kind: page.object.kind, id: page.object.id, plugin_id: page.context.plugin_id } : null; },
       required: () => { if (getWork()?.reply_target) return readText("workbench.assistant-island.return-original-comment-continue"); if (permissions.needsPermission()) return permissions.requirement(); return !String(input.value || "").trim() ? readText("workbench.assistant-composer.write-something-first") : null; },
       stop: () => {

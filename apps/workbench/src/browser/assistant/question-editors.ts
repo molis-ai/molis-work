@@ -1,9 +1,9 @@
-import { folderQuestion, type AssistantFolder, type AssistantWork } from "@molis-ai/molis-work-contracts/services/assistant";
+import { folderQuestion, type AssistantFolder, type AssistantNameable, type AssistantNamed, type AssistantWork } from "@molis-ai/molis-work-contracts/services/assistant";
 import { keepDraft, saveOnDraftFlush } from "@molis-ai/molis-work-plugin-sdk/page-drafts";
 import type { ComposerChip, ComposerChoiceMention, InteractionClient, InteractionClientHost, InteractionValues } from "@molis-ai/molis-work-plugin-sdk/page-globals";
 import { questionDraft } from "./drafts.js";
 import { el } from "./stage.js";
-import type { Api, Host, Problem, Question, ReadText, RecordElement, Session, View } from "./types.js";
+import type { Api, Host, Problem, Question, ReadText, RecordElement, Session, Store, View } from "./types.js";
 import { workUrl } from "./work-stream.js";
 
 const readOrWrite = (folder: AssistantFolder, say: ReadText) => folder.access === "read" ? say("workbench.project-directories-section.read-only") : say("workbench.project-directories-section.read-write");
@@ -41,6 +41,44 @@ export function folderPicker(api: Api, say: ReadText, context: () => string | nu
       if (!folder) return null;
       return { kind: "folder", name: folder.name, source: accessOf(folder, say),
         remove: { label: say("common.conversation.input.remove", { name: folder.name }), run: clear } };
+    },
+  };
+}
+
+/**
+ * Whom the person names with @. The name goes in their words and is theirs to change: one that no longer stands there, taken out here or in
+ * another window, names nobody. Beside the words only who each picked name is gets kept, on this machine, so a draft that comes back still names them.
+ */
+export function namePicker(store: Store, say: ReadText, slot: () => string, list: () => Promise<AssistantNameable[]> | null) {
+  const kept = (): AssistantNamed[] => { try { return JSON.parse(store.get(slot()) ?? "[]"); } catch { return []; } };
+  const labelOf = ({ title, plugin }: AssistantNameable) => plugin?.looks ? say("workbench.assistant-name.only-looks", { plugin: title }) : title;
+  const hintOf = ({ plugin, problem }: AssistantNameable) => problem ?? (plugin ? say(plugin.looks ? "workbench.assistant-name.changes-nothing" : "workbench.assistant-name.plugin") : say("workbench.assistant-name.role"));
+  let listed: { slot: string; rows: Promise<AssistantNameable[]> } | undefined;
+  return {
+    /** Those that stand in these words, in their order. A name that is the start of a longer one counts only where it stands alone. */
+    named(words: string): AssistantNamed[] {
+      let rest = words;
+      return kept().sort((one, other) => other.title.length - one.title.length).filter(({ title }) => {
+        const stands = rest.includes("@" + title);
+        rest = rest.replaceAll("@" + title, "\n");
+        return stands;
+      }).sort((one, other) => words.indexOf("@" + one.title) - words.indexOf("@" + other.title));
+    },
+    async choices(query: string, signal: AbortSignal): Promise<ComposerChoiceMention[]> {
+      const at = slot();
+      // Read again each time the menu opens; the words typed after the @ narrow that.
+      if (!query || listed?.slot !== at) {
+        const rows = list();
+        if (!rows) return [];
+        listed = { slot: at, rows };
+        rows.catch(() => { if (listed?.rows === rows) listed = undefined; });
+      }
+      const rows = await listed!.rows;
+      if (signal.aborted || at !== slot()) return [];
+      return rows.map(row => ({ role: row.role, title: labelOf(row), hint: hintOf(row), plugin: row.plugin })).filter(({ title }) => title.toLocaleLowerCase().includes(query.toLocaleLowerCase())).map(({ role, title, hint, plugin }) => ({
+        title, hint, label: "@" + title, group: say("workbench.assistant-name.group"), icon: plugin ? "package" : "user",
+        pick() { store.set(at, JSON.stringify([...kept().filter(one => one.title !== title), { role, title }].slice(-30))); },
+      }));
     },
   };
 }

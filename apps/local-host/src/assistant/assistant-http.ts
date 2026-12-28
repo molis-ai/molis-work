@@ -71,6 +71,8 @@ import { onAndDeclares } from "../may-run-agents.js";
 import { WORKSPACE_READ_PERMISSION } from "../plugin-callers.js";
 import type { AssistantPersonDecision } from "./assistant-executor.js";
 import { workTakers } from "../work-takers.js";
+import { installedPluginDeclaration } from "../effective-plugin-manifests.js";
+import { pluginDisplayName } from "../ui-text-provider.js";
 import { workPartition } from "./assistant-service-shared.js";
 import type { AssistantStore } from "./assistant-store.js";
 import { pluginRolesOff } from "../character-runs.js";
@@ -256,6 +258,7 @@ export function assistantServiceFor(ports: AssistantHttpPorts): { service: Assis
     characters: project => assistantRoleCatalog(personClient(project)),
     resolveRole: project => assistantResolveRole(personClient(project)),
     projectTitle: ports.projectTitle,
+    pluginTitle: id => { const manifest = installedPluginDeclaration(ports.homeDirectory, id)?.manifest; return manifest && pluginDisplayName(manifest, null); },
     // Where a personal work runs (spec R15): the catalog makes the personal space when it opens, so a personal work always has it.
     personalSpace: () => ports.projectReference(PERSONAL_SPACE_PROJECT_ID),
     // Role material from the Home's registry of Agent definitions; Skills from the shared catalog, read as the person.

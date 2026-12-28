@@ -380,6 +380,8 @@ export interface AssistantRound {
   text: string;
   /** Set when `text` is not the person's: a timed round, the round a work goes on in when its sub-tasks came back, or the brief of a part another AI handed over. */
   written_by?: "host";
+  /** On such a brief: the person's own words it was handed out for, each as they wrote it. */
+  person_said?: readonly string[];
   /** A background child woke this same conversation. The Host opening is context for that update, not another request. */
   trigger?: "subtask-update";
   materials: Array<Pick<AssistantMaterial, "material_id" | "kind" | "title" | "explicit" | "draft" | "source" | "object" | "citation" | "expired" | "terminal" | "truncated" | "use" | "file_attachment" | "reference">>;
@@ -555,6 +557,8 @@ export interface AssistantWorkView {
   objects: AssistantWorkObject[];
   /** Continue reading the work’s related objects from their owners. */
   objects_next_cursor?: string;
+  /** Whom the person named with their last words and nothing was given to, once all that came of those words is over. */
+  not_handed?: readonly AssistantNamed[];
   /** Only steps observed on this parent's board and still held by the delegated session. */
   delegated?: Array<{ work_id: string; steps?: readonly { task_id: string; session_id: string }[]; title: string; /** Who does it, where that is not the Assistant itself: the plugin it went to, or the role it was given to. */ by?: { readonly title: string; readonly plugin?: true }; state: AssistantWorkState; follow_ups: number; taken_back?: boolean; created_at: string; serves?: Array<{ kind: string; id: string }>; line_event?: true }>; // Sub-tasks this work handed to works of their own (its task board): each one's state and follow-ups, when it was handed out, and where it stands on the work line (as on the work itself).
   /** Timed rounds the person asked this work to run. */
@@ -616,6 +620,14 @@ export function folderQuestion(questions?: readonly import("./agent-interaction.
  * they saw. It says whom they mean, so nothing is guessed from the words. It lets nothing happen by itself (S-agent-handover).
  */
 export interface AssistantNamed { role: string; title: string }
+
+/** One row of what @ offers. A plugin that takes work has at most two: as it works when nobody says how, and a way of its that changes nothing. */
+export interface AssistantNameable extends AssistantNamed {
+  /** It is done in this plugin; without it, a role that works here. `looks`: the way that changes nothing. */
+  plugin?: { looks?: true };
+  /** Why it can take nothing now, in words. It can still be named: the Assistant says so and offers a way on. */
+  problem?: string;
+}
 
 export interface AssistantSendInput extends Pick<AgentInputSend, "about"> {
   workspace_id?: string;

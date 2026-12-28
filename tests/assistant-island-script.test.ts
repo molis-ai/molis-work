@@ -439,7 +439,7 @@ test("the subtask record submits Work and SDK decisions against the original chi
   const actions = { addEventListener(_type: string, fn: typeof click) { click = fn; }, querySelectorAll: () => [] };
   Object.assign(document, {
     documentElement: {}, activeElement: focus, querySelector: () => ({ dataset: { loaded: "true" } }),
-    createElement: () => ({ dataset: {}, isConnected: true, querySelectorAll: () => [], querySelector: () => actions,
+    createElement: () => ({ dataset: {}, isConnected: true, addEventListener: noop, querySelectorAll: () => [], querySelector: () => actions,
       closest: (selector: string) => selector === "[data-follow=following]" ? document : null }),
   });
   document.addEventListener("molis:assistant-subtask-open", event => { opened = (event as CustomEvent).detail; });

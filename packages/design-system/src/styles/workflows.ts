@@ -164,12 +164,13 @@ export const TASK_BOARD_STYLES = `
   .mw-task-line:not([data-stage]) + .mw-task-line[data-stage] { margin-top: 10px; }
   .mw-task-line__name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .mw-task-line__note { flex: none; margin-inline-start: auto; padding-inline-start: 10px; color: var(--muted); font-size: 12px; font-weight: 400; }
+  .mw-task-line__by { flex: 0 1 auto; max-width: 45%; margin-inline-start: auto; padding-inline-start: 10px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; font-weight: 400; + .mw-task-line__note { margin-inline-start: 0; padding-inline-start: 8px; } }
   .mw-task-line[data-state="waiting"] > .mw-task-line__note { color: var(--amber); }
   .mw-task-line[data-state="failed"] > .mw-task-line__note { color: var(--red); }
 
   /* A step nobody has begun can be changed: its line says so when it is pointed at or reached, and always where nothing can hover. */
   .mw-task-line__more { flex: none; display: grid; place-items: center; margin-inline-start: auto; padding-inline-start: 10px; opacity: 0; transition: opacity var(--dur-hover) var(--ease-quint); svg { width: 14px; height: 14px; } }
-  .mw-task-line__more + .mw-task-line__note { margin-inline-start: 0; padding-inline-start: 0; }
+  .mw-task-line__more + :is(.mw-task-line__note, .mw-task-line__by) { margin-inline-start: 0; padding-inline-start: 0; }
   .mw-task-line:is(:hover, :focus-visible, [aria-expanded="true"]) > .mw-task-line__more { opacity: 1; }
   .mw-task-source {
     display: block; max-width: calc(100% - var(--depth, 0) * 24px - 24px); min-height: 24px; margin: 0 0 4px calc(var(--depth, 0) * 24px + 24px); padding: 2px 6px; border: 0; border-radius: var(--r-tag);

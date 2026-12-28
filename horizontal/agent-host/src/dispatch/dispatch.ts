@@ -228,6 +228,8 @@ export class Dispatches {
         // One that works in another plugin goes there with the person's yes and nowhere without it, checked once more right before anything is opened there (C-09).
         const { permit } = input, there = role?.works && role.ref.kind === "plugin" ? permit && placeOf(role.works, role.ref.role_id, permit) : undefined;
         if (role?.works && !there) throw refusal.leave();
+        // Two parts do not change the same folder there at once: the later one waits for its turn.
+        const alone_in = there?.workspace_id && role!.works!.roles.some(({ role_id, changes_files }) => role_id === there.role_id && changes_files) ? `${there.plugin_id}/${there.workspace_id}` : undefined;
         const holds = there && permit ? await holdPermit(scene, from, permit) : undefined, assertCurrent = () => { holdParent(); holds?.(); };
         // A board nobody can read, or no step of the round to wait for it on, takes no part: nothing is opened for one.
         await boards.read(board);
@@ -239,7 +241,7 @@ export class Dispatches {
         const node_id = newPartStep(), { part, instruction_run, scene: kept } = await scene.open(from, { ...input, node_id, as: role, ...(there ? { there } : {}) }, assertCurrent, signal);
         try {
           assertCurrent();
-          await starts.assign(from, part, { node_id, part_id: part.id, title: input.title, acceptance: input.acceptance, role: part.role?.id ?? null, ...(original ? { told_inputs: original.said.map(({ input_id }) => input_id) } : {}), ...(instruction_run ? { instruction_run, instruction_session: session_id } : {}), ...(there && permit?.once ? { let_once: true as const } : {}), ...(input.call_id ? { calls: [{ ...(instruction_run ? { run_id: instruction_run } : {}), call_id: input.call_id, node_id }] } : {}) },
+          await starts.assign(from, part, { node_id, part_id: part.id, title: input.title, acceptance: input.acceptance, role: part.role?.id ?? null, ...(original ? { told_inputs: original.said.map(({ input_id }) => input_id) } : {}), ...(instruction_run ? { instruction_run, instruction_session: session_id } : {}), ...(there && permit?.once ? { let_once: true as const } : {}), ...(alone_in ? { alone_in } : {}), ...(input.call_id ? { calls: [{ ...(instruction_run ? { run_id: instruction_run } : {}), call_id: input.call_id, node_id }] } : {}) },
             { node_id, title: part.title, under }, { ...(original ? { original } : {}), brief: input.brief, acceptance: input.acceptance, materials: input.materials ?? [], ...(kept ? { scene: kept } : {}) }, assertCurrent);
         } catch (error) {
           // A part that never started leaves nothing behind, also where the round was stopped meanwhile: that takes back what nobody began, and lets nothing out (C-09).

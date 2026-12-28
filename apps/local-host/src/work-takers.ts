@@ -48,10 +48,10 @@ export function workTakers({ localHost, homeDirectory, project }: WorkTakerPorts
         return { role_id, title: title ?? role?.name ?? role_id, ...(role ? { purpose: role.purpose } : {}), ...(role?.changes_files ? { changes_files: true as const } : {}) };
       };
       return executors.map(({ provider: { plugin_id, title }, state, problem }) => {
-        const folders = state?.workspaces?.map(({ workspace_id, name }) => ({ workspace_id, name })) ?? [];
+        const folders = state?.workspaces?.map(({ workspace_id, name }) => ({ workspace_id, name })) ?? [], modes = state && [...state.modes].sort((one, other) => Number(other.id === state.default_mode) - Number(one.id === state.default_mode));
         // One that works in folders and has none now takes no work.
-        const roles = state && (folders.length || !state.workspaces) ? state.modes.map(mode => wayOf(plugin_id, mode.role_id, mode.title)) : [];
-        const idle = why && !roles.length ? { roles: state?.modes.map(mode => wayOf(plugin_id, mode.role_id, mode.title)) ?? declared.filter(role => role.owner_id === plugin_id).map(role => wayOf(plugin_id, role.role_id)),
+        const roles = modes && (folders.length || !state!.workspaces) ? modes.map(mode => wayOf(plugin_id, mode.role_id, mode.title)) : [];
+        const idle = why && !roles.length ? { roles: modes?.map(mode => wayOf(plugin_id, mode.role_id, mode.title)) ?? declared.filter(role => role.owner_id === plugin_id).map(role => wayOf(plugin_id, role.role_id)),
           problem: state ? readWorkbenchText("workbench.plugin-agent.error.workspace-required") : assistantFailureWords(problem) } : undefined;
         return { plugin_id, title, roles, folders, folder: state?.workspace_id ?? null, ...(idle ? { idle } : {}) };
       });

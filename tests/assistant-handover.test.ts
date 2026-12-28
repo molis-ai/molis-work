@@ -46,7 +46,7 @@ async function bench(t: TestContext, script: { assistant: Reply[]; maker: Reply[
   const queue = new AgentReviewQueue({ permissions: testPermissionService() }), store = new AssistantStore(new DatabaseSync(":memory:")), opened: Array<{ service: AssistantService; adapter: Awaited<ReturnType<typeof createPrologueNodeAdapter>> }> = [];
   let host!: AgentHost;
   const at = () => ({ host, adapter: opened.at(-1)!.adapter }), { takers, client, taker, goOn, parts: kept } = workTaker(at, home, { project_id: PROJECT.project_id, actor_id: "web-user" });
-  const roles = { in_project: false, members: [], defaults: { personal: null, project: null }, effective: { kind: "assistant" }, originals: [], plugin_roles: [] } as unknown as CharacterRoleCatalog;
+  const roles = { in_project: false, members: [], defaults: { personal: null, project: null }, effective: { kind: "assistant" }, originals: [{ ref: { kind: "personal", character_id: "editor", version_id: "1" }, title: "编辑", availability: { available: true } }], plugin_roles: [] } as unknown as CharacterRoleCatalog;
   const open = async () => {
     host = new AgentHost({ prompts: declaredPrompts, reviews: queue, parts: kept(error => { throw error; }) });
     const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "io.molis.assistant-handover", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
@@ -191,6 +191,48 @@ test("whom the person named is told by id, with what each already has here and w
   assert.deepEqual(named, [[{ id: MAKER, title: "Maker", available: true, parts: [] }], [{ id: MAKER, title: "Maker", available: false, parts: [{ work_id: part.work_id, title: part.title, state: "completed" }] }]]);
   assert.deepEqual(view.rounds.map(round => round.hand_to), [whom, undefined, whom]);
   assert.equal(b.taker.started.length, 1);
+  assert.deepEqual(view.not_handed, whom, "nothing went to the one they named, and that is said");
+});
+
+test("naming somebody who is given the work, then or once called back, leaves nothing to say", { timeout: 90_000 }, async t => {
+  let part = "";
+  const b = await bench(t, { assistant: [() => HAND, () => "交出去了。", () => "蓝色好了。", () => ({ name: "follow-up-delegated-work", input: { work_id: part, text: "颜色调深。" } }), () => "转过去了。", () => "都好了。"], maker: [() => "蓝色好了。", () => "深蓝好了。"] });
+  const hand_to = [{ role: MAKER, title: "Workshop" }], send = async (text: string, work_id?: string) => (await b.service.send({ text, hand_to, request_id: randomUUID(), ...(work_id ? { work_id } : {}) }, { project_ref: PROJECT })).work.work_id;
+  const id = await send("@Workshop 按钮改成蓝色");
+  await b.allow(id);
+  assert.equal((await b.ended(id, 2)).not_handed, undefined);
+  part = (await b.part(id))!.work_id;
+  await send("@Workshop 再深一点", id);
+  assert.equal((await b.ended(id, 4)).not_handed, undefined);
+});
+
+test("who can be named is each plugin that takes work once, as it usually works and as it only looks, and each role; one that can take none now says why", { timeout: 60_000 }, async t => {
+  const b = await bench(t, { assistant: [], maker: [] }), names = () => b.service.nameable(undefined, PROJECT as never), own = [{ role: "personal:editor", title: "编辑" }];
+  assert.deepEqual(await names(), [{ role: MAKER, title: "Workshop", plugin: {} }, ...own]);
+  b.taker.changes = b.taker.looks = true;
+  assert.deepEqual(await names(), [{ role: MAKER, title: "Workshop", plugin: {} }, { role: MAKER.replace("maker", "looker"), title: "Workshop", plugin: { looks: true } }, ...own]);
+  b.taker.on = false;
+  assert.deepEqual(await names(), [{ role: MAKER, title: "Workshop", plugin: {}, problem: "还没有模型" }, ...own]);
+  // A part of another conversation's work hands nothing on.
+  const id = await b.say("你好");
+  assert.equal((await b.service.nameable(id, undefined)).length, 2);
+});
+
+test("two parts that change the same folder in another plugin are done one after the other, the later one with a place in line while the first waits for the person", { timeout: 90_000 }, async t => {
+  const seen: string[] = [], b = await bench(t, { assistant: [() => ({ ...HAND, input: { ...HAND.input, title: "按钮", brief: "FIRST" } }), () => ({ ...HAND, input: { ...HAND.input, title: "标题", brief: "SECOND" } }), () => "交出去了。"],
+    maker: [() => { seen.push("first asks"); return { name: "ask-user", input: { purpose: "person", why: "哪种蓝？" } }; }, () => { seen.push("first goes on"); return "按钮好了。"; }, said => { seen.push(said.includes("SECOND") ? "second" : "first again"); return "标题好了。"; }] });
+  b.taker.changes = true;
+  const id = await b.say("按钮和标题都改");
+  await b.allow(id);
+  const parts = async () => (await b.read(id)).delegated!;
+  const [question] = await until(async () => { const found = (await b.read(id)).delegated_questions; return found?.length ? found : undefined; }, "the first one's question");
+  await until(async () => (await parts()).length === 2, "both parts");
+  assert.deepEqual((await parts()).map(part => part.state), ["waiting-input", "queued"]);
+  assert.deepEqual(seen, ["first asks"]);
+  const { ref } = (await there(b, question!.delegated_from.work_id)).at(-1)!;
+  await b.adapter.control(ref, { kind: "answer", pending_id: question!.pending_id, ...(question!.pending_revision ? { pending_revision: question!.pending_revision } : {}), text: "天蓝" });
+  await until(async () => (await parts()).every(part => part.state === "completed"), "both ends");
+  assert.deepEqual(seen, ["first asks", "first goes on", "second"]);
 });
 
 test("two parts that wait for the person at once are both asked in the conversation that handed them out, and an answer reaches only the one that asked", { timeout: 90_000 }, async t => {

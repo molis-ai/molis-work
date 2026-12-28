@@ -305,6 +305,8 @@ export interface AgentHandout {
   child_version: string;
   /** It works in another plugin, and the person let it go there this one time: following it up needs no other yes. */
   let_once?: true;
+  /** It changes files in another plugin: that plugin and the folder, where one part at a time is at work. */
+  alone_in?: string;
   pending?: AgentHandoutPending;
   /** This step of it ended before anything ran on it, and not by the person: whoever handed it out withdrew it, or it could not be started (`failure`: why, for the person to read). */
   unstarted?: { node_id: string; failure?: AgentUnstartedReason };

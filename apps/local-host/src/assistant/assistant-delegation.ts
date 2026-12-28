@@ -7,7 +7,7 @@ import { agentRoundOver, isTerminalAgentPhase, stoppedByPerson, type AgentAction
 import { ActionError, pinProvider, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { CharacterRoleCatalog } from "@molis-ai/molis-work-contracts/modules/characters";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
-import { ASSISTANT_PLUGIN_ID, type AssistantCharacterRef, type AssistantMaterial, type AssistantSubtaskBinding, type AssistantWork, type AssistantWorkState, type AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
+import { ASSISTANT_PLUGIN_ID, type AssistantNamed, type AssistantCharacterRef, type AssistantMaterial, type AssistantSubtaskBinding, type AssistantWork, type AssistantWorkState, type AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
 import { ACCEPTANCE_PROVIDER_ID, acceptanceActions as acceptanceContract, type AcceptanceView } from "@molis-ai/molis-work-contracts/modules/acceptance";
 import type { NoticeContent } from "../notifications/person-notices.js";
 import { ASSISTANT_DELEGATED_ROLE_ID } from "./assistant-agent.js";
@@ -316,6 +316,15 @@ export class AssistantDelegations {
   /** What `work` handed out, each as it stands now. `works_for`: the round it is at work for, if not for the person. */
   async handedOut(work: StoredWork) {
     return Promise.all((await this.dispatches.parts(conversationOf(work))).map(async one => ({ ...one, works_for: (await this.#worksFor(one))?.run_id })));
+  }
+
+  /** Whom the person named with their last words and nothing was given to since: neither handed out nor called back in the round those opened, or in one the Host went on with. */
+  async notHanded(work: StoredWork): Promise<AssistantNamed[]> {
+    const rounds = this.ports.store.rounds(work.work_id), last = rounds.filter(round => !round.written_by).at(-1), named = last?.hand_to;
+    if (!named) return [];
+    const since = new Set(rounds.slice(rounds.indexOf(last!)).map(round => round.run_id)), given = (await this.dispatches.parts(conversationOf(work))).flatMap(({ handout: { role, instruction_run, called_by, calls = [] } }) =>
+      [instruction_run, called_by?.run_id, ...calls.map(call => call.run_id)].some(run => run !== undefined && since.has(run)) ? [role] : []);
+    return named.filter(({ role }) => !given.includes(role));
   }
 
   /** What this part waits for the person on: their yes, by the session that asks for it, or their answer, by the round that asks. */

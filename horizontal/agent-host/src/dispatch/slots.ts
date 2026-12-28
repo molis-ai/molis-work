@@ -29,6 +29,8 @@ export class DispatchSlots {
   readonly #runs = new Map<string, { id: string; phase: AgentRunPhase }>();
   readonly #waiting = new Map<string, Wake>();
   readonly #resuming = new Map<string, Promise<void>>();
+  /** What each may be at work in alone (`AgentHandout.alone_in`). Held from its place in line to the end of its round, also while that waits for the person: what it changed so far stands half done. */
+  readonly #alone = new Map<string, string>();
   readonly #off: () => void;
   #closed = false;
 
@@ -36,10 +38,19 @@ export class DispatchSlots {
     this.#off = ports.onLimit(() => this.#fill());
   }
 
+  /** Said again before each round of a part and as the Host starts; one that changes nothing has none. */
+  alone(id: string, place: string | undefined): void { if (place === undefined) this.#alone.delete(id); else this.#alone.set(id, place); }
+
+  /** Another is at work where this one has to be alone. */
+  #taken(id: string): boolean {
+    const place = this.#alone.get(id);
+    return place !== undefined && [...this.#alone].some(([other, at]) => at === place && other !== id && (this.#active.has(other) || this.#runs.has(other)));
+  }
+
   reserve(id: string): boolean {
     if (this.#closed) throw stopped();
     if (this.#active.has(id)) return true;
-    if (this.#waiting.size || this.#active.size >= this.ports.limit()) return false;
+    if (this.#taken(id) || this.#waiting.size || this.#active.size >= this.ports.limit()) return false;
     this.#active.add(id);
     return true;
   }
@@ -68,7 +79,7 @@ export class DispatchSlots {
       const ready = [...this.#waiting].sort(([, a], [, b]) => a.accepted! - b.accepted!);
       for (const [id, wake] of ready) {
         if (this.#active.size >= limit) break;
-        if (this.#waiting.get(id) !== wake) continue;
+        if (this.#waiting.get(id) !== wake || this.#taken(id)) continue;
         this.#waiting.delete(id);
         this.#active.add(id);
         this.ports.apart(() => wake.grant());
@@ -146,6 +157,7 @@ export class DispatchSlots {
     this.#waiting.delete(id);
     this.#runs.delete(id);
     this.#active.delete(id);
+    this.#alone.delete(id);
     this.#fill();
   }
 
@@ -155,6 +167,7 @@ export class DispatchSlots {
     // The SDK seals its held child on shutdown. Rejecting its permit would explicitly cancel it.
     for (const wake of this.#waiting.values()) if (!wake.sealedByRuntime) wake.withdraw?.();
     this.#waiting.clear();
+    this.#alone.clear();
     this.#active.clear();
     this.#runs.clear();
   }

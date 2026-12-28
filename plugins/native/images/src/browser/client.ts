@@ -39,7 +39,7 @@ function mountImagesWorkbench(root: HTMLElement): void {
             <h1 data-images-title>${uiText("images.compose.new")}</h1>
             <span data-placement-slot data-placement-saved="off"></span>
           </div>
-          ${modelSettings("images.service.manage", "secondary")}
+          <span data-images-manage>${modelSettings("images.service.manage", "secondary")}</span>
           <button class="mw-btn mw-btn--ghost mw-btn--icon-only" type="button" data-images-refresh aria-label="${uiText("images.history.refresh")}" title="${uiText("images.history.refresh")}">${icon("refresh")}</button>
         </header>
         <p class="images-note images-status-note" role="status" aria-live="polite" data-images-note hidden></p>

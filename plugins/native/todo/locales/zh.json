@@ -151,7 +151,7 @@
     "todo.link.outcome-draft": "草稿",
     "todo.link.relation": "关联关系",
     "todo.link.remove": "移除关联",
-    "todo.link.title": "相关待办与依赖",
+    "todo.link.title": "关联内容",
     "todo.link.work": "助理工作",
     "todo.material.title": "待办「{title}」",
     "todo.material.waiting": "{who}（{what}）",

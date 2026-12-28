@@ -151,7 +151,7 @@
     "todo.link.outcome-draft": "Draft",
     "todo.link.relation": "Relationship",
     "todo.link.remove": "Remove link",
-    "todo.link.title": "Related to-dos and dependencies",
+    "todo.link.title": "Linked items",
     "todo.link.work": "Assistant work",
     "todo.material.title": "To-do “{title}”",
     "todo.material.waiting": "{who} ({what})",

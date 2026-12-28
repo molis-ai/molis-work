@@ -16,14 +16,14 @@ test("public status mounts prefer collection state, retain hooks and escape stat
   assert.match(visible, /goal-status--waiting_user/);
   assert.match(visible, /data-state="current"/);
   assert.match(visible, /data-label="current"/);
-  assert.match(visible, /需要你决定/);
+  assert.ok(visible.includes(t("goals.state-waiting-for-human.label")));
   // RING-05: an answer is needed; this is not a running or completed Goal. RING-08: the ring is as tall as its words, so it
   // carries no size of its own.
   assert.equal(renderer.visibleGoalStatusIcon({ status: "executing", display_status: "waiting_user" }), renderStateRing({ state: "answer" }));
   const html = renderer.renderVisibleGoalStatus({ status: "executing", display_status: "waiting_user", status_label: 'Text "<unsafe>' });
   assert.match(html, /title="Text &quot;&lt;unsafe&gt;"/);
   assert.doesNotMatch(html, /<unsafe>/);
-  assert.match(withGoalLocale("en", () => renderer.renderStatus("archived")), /Archived/);
+  withGoalLocale("en", () => assert.ok(renderer.renderStatus("archived").includes(t("goals.state-archived.label"))));
 });
 
 test("factors contribution keeps owner content, live counts and accessible tab relationships", () => {
@@ -41,7 +41,7 @@ test("factors contribution keeps owner content, live counts and accessible tab r
   }
   assert.match(captured[0]!.body, /Relations \+ Decision history/);
   assert.match(captured[1]!.body, /Policy owner/);
-  assert.match(html, /关联与约束/);
+  assert.ok(html.includes(t("goals.factors-ui.relationships-constraints")));
 });
 
 test("D0013 a cancelled goal keeps the cancelled state and shared visual mark", () => {

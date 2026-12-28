@@ -80,7 +80,7 @@ export function createDocumentRenderer(primitives: GoalsDocumentUiPrimitives) {
   function renderEmptyGoalCollection(trash: boolean, full: boolean): string {
     const title = trash ? uiText.text("goals.document-ui.trash-empty") : uiText.text("goals.document-ui.no-archived-goal-yet");
     const detail = full ? `<p>${trash ? uiText("goals.document-ui.goals-trash-can-be-restored-here-they-will") : uiText("goals.document-ui.goal-can-be-archived-top-its-document")}</p><a href="/">${uiText("goals.document-ui.return-goal-tree")}</a>` : "";
-    return `<div class="archive-empty">${icon("archive")}<h1>${title}</h1>${detail}</div>`;
+    return `<div class="archive-empty">${icon(trash ? "trash" : "archive")}<h1>${escapeHtml(title)}</h1>${detail}</div>`;
   }
   return { renderGoalDocument, renderTrashGoalDocument, renderEmptyGoalCollection };
 }

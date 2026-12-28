@@ -23,7 +23,7 @@ function acceptedGoal(goalId: string, title: string, outcome: string) {
     title,
     outcome,
     why: "验证公开模块边界",
-    business_logic: "当前写入只保留 Goal、关系和指导。",
+    business_logic: "当前只写入目标和关系。",
     definition_state: "accepted" as const,
     decomposition_state: "closed_leaf" as const,
     acceptance_criteria: [{
@@ -35,7 +35,7 @@ function acceptedGoal(goalId: string, title: string, outcome: string) {
   };
 }
 
-test("Goals public Command API owns Goal, relation, and Guidance writes", () => {
+test("Goals public Command API owns goal and relation writes", () => {
   const directory = mkdtempSync(join(tmpdir(), "molis-work-goals-module-"));
   const store = new LocalProjectDatabase(join(directory, "molis-work.sqlite"));
   try {

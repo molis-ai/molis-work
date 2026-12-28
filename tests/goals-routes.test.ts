@@ -109,6 +109,7 @@ test("PG094-09: a Goals binding answers refusals with the shared error body and 
   // Extra unknown fields on goals.create and goals.event-note are ignored (stripped before invoking action).
   const createdWithExtra = await binding("goals.create", ports).handle(request("POST", {}, { title: "目标", owner: "someone" }));
   assert.equal(createdWithExtra.status, 201);
+  assert.equal(Object.hasOwn(invocations.at(-1)!.input, "owner"), false);
 
   const missing = await binding("goals.history-read", ports).handle(request("GET", { goalId: "goal-1", itemId: "h-1" }));
   const { error } = missing.body as { error: string };
@@ -117,9 +118,34 @@ test("PG094-09: a Goals binding answers refusals with the shared error body and 
 
   const noteWithExtra = await binding("goals.event-note", ports).handle(request("POST", { goalId: "goal-1" }, { body: "便笺", extra: 1 }));
   assert.equal(noteWithExtra.status, 200);
+  assert.equal(Object.hasOwn(invocations.at(-1)!.input, "extra"), false);
   const closing = await binding("goals.event-close", ports).handle(request("POST", { goalId: "goal-1" }, { kind: "pause" }));
   assert.equal((closing.body as { code?: string }).code, "goals.event_closure.invalid_kind");
   assert.deepEqual(invocations.map((call) => call.capability_id), ["goals.create", "goals.history.read", "goals.note"]);
+});
+
+test("Goals routes refuse malformed writes before converting objects to text or flags to version numbers", async () => {
+  const { ports, invocations } = stubPorts({ "goals.create": createdGoal });
+  for (const [route, body, key] of [
+    ["goals.active", null], ["goals.active", []],
+    ["goals.event-note", { body: { text: "note" } }],
+    ["goals.event-note", { body: "hello", idempotency_key: ["key"] }],
+    ["goals.create", { title: "Review", priority: true }, "goals.error.priority-invalid"],
+    ["goals.create", { title: "Review", dependency_goal_ids: ["goal", {}] }],
+    ["goals.event-agree", { expected_config_version: [1] }],
+    ["goals.event-agree", { expected_config_version: 2 ** 54 }],
+    ["goals.event-progress", { summary: "Draft", based_on_cursor: true }],
+    ["goals.event-progress", { summary: {}, based_on_cursor: 1 }],
+    ["goals.event-concern", { action: "resolve", supporting_event_ids: [["event"]] }],
+    ["goals.deliverables-write", { delivered: true, subject: { kind: "page", id: ["abc"] } }],
+  ] as const) {
+    const response = await binding(route, ports).handle(request("POST", { goalId: "G" }, body));
+    assert.equal(response.status, 400, route);
+    assert.equal((response.body as { text_key: string }).text_key, key ?? "common.error.invalid", route);
+  }
+  assert.equal(invocations.length, 0);
+  await binding("goals.event-progress", ports).handle(request("POST", { goalId: "G" }, { based_on_cursor: "1", summary: "Draft" }));
+  assert.equal(invocations.at(-1)?.input.based_on_cursor, 1);
 });
 
 test("PG094-09: a Goals write reads its path parameter and its retry key from the body", async () => {

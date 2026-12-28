@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { type GoalEventSystemPayload, type GoalRecord, type GoalSystemWorkEventRecord, goalEventAcknowledgementCategories, goalEventAcknowledgementTreatments, goalEventDecisionPurposes, goalEventSystemOperations, type GoalEventAcknowledgementBy, type GoalEventAcknowledgementCategory, type GoalEventAcknowledgementReference, type GoalEventAcknowledgementTreatment, type GoalEventAgreementChange, type GoalCitedSubject, type GoalProgressArtifactSource, type GoalEventConcernStatus, type GoalEventDecisionEffect, type GoalEventDecisionOption, type GoalEventDecisionPurpose, type GoalEventScope, type GoalEventUnmetReason, type GoalEventWorkStatus } from "../contract/goals.js";
+import { type GoalEventSystemPayload, type GoalRecord, type GoalSystemWorkEventRecord, goalEventAcknowledgementCategories, goalEventAcknowledgementTreatments, goalEventDecisionPurposes, type GoalEventAcknowledgementBy, type GoalEventAcknowledgementCategory, type GoalEventAcknowledgementReference, type GoalEventAcknowledgementTreatment, type GoalEventAgreementChange, type GoalCitedSubject, type GoalProgressArtifactSource, type GoalEventConcernStatus, type GoalEventDecisionEffect, type GoalEventDecisionOption, type GoalEventDecisionPurpose, type GoalEventScope, type GoalEventUnmetReason, type GoalEventWorkStatus } from "../contract/goals.js";
 import type { GoalsCommandContext } from "./command-support.js";
 import type { StoredWorkEvent } from "./event-facts-records.js";
 import type { GoalEventFactsRepository } from "./event-facts-records.js";
@@ -79,19 +79,18 @@ function authoredSystemHeading(payload: GoalEventSystemPayload): string {
 
 export function parseGoalEventSystemPayload(raw: Record<string, unknown>): GoalEventSystemPayload {
   const operation = raw.operation;
-  if (typeof operation !== "string" || !(goalEventSystemOperations as readonly string[]).includes(operation)) {
-    return emptyProgress();
-  }
   switch (operation) {
-    case "progress_summary":
+    case "progress_summary": {
+      const source = parseGoalProgressSource(raw.source);
       return {
         operation,
-        ...(parseGoalProgressSource(raw.source) ? { source: parseGoalProgressSource(raw.source)! } : {}),
+        ...(source ? { source } : {}),
         summary: text(raw.summary),
         based_on_cursor: Number(raw.based_on_cursor) || 0,
         next_step: nullable(raw.next_step),
         next_actor: nullable(raw.next_actor),
       };
+    }
     case "concern_opened":
       return {
         operation,
@@ -209,18 +208,9 @@ export function parseGoalEventSystemPayload(raw: Record<string, unknown>): GoalE
         by: asAcknowledgementBy(raw.by),
       };
     default:
-      return emptyProgress();
+      // Reads validate the operation at the stored row so diagnostics identify the failing cell.
+      throw new Error("Unsupported system event operation");
   }
-}
-
-function emptyProgress(): GoalEventSystemPayload {
-  return {
-    operation: "progress_summary",
-    summary: "",
-    based_on_cursor: 0,
-    next_step: null,
-    next_actor: null,
-  };
 }
 
 function text(value: unknown): string {

@@ -17,6 +17,12 @@ declare global {
   /** Turns an address inside the project into the one the page navigates to (the desktop shell adds its own marks). */
 }
 
+/** Malformed percent escapes in an incoming route cannot name a document or a section. */
+export function goalRoutePart(value: string): string {
+  try { return decodeURIComponent(value); }
+  catch { return ""; }
+}
+
 /** A Goal as the page's data lists it. */
 export interface GoalListItem {
   readonly goal: { readonly goal_id: string; readonly title: string };
@@ -91,6 +97,35 @@ export const responseFailure = (body: unknown, status: number, fallback: string)
 };
 
 
+/** Keep the read's diagnostic ID, but tell the person the write has already succeeded. */
+export function savedReadFailed(showError: (fallback: string, error: unknown) => void, error: unknown): void {
+  if (isAbortError(error)) return;
+  const message = globalThis.t.text("goals.dialogs-client.saved-reload");
+  const call_id = error && typeof error === "object" && "callId" in error ? error.callId : undefined;
+  showError(message, responseFailure({ call_id }, 0, message));
+}
+
+/** The write succeeded. Only the read can be retried, even if the form stays on screen. */
+export async function readAfterSave(form: HTMLFormElement, box: HTMLElement, message: string, refresh: () => Promise<unknown>): Promise<void> {
+  form.dataset.writeReceipt = "recorded";
+  let reading = false;
+  const read = async () => {
+    if (reading) return;
+    reading = true;
+    box.hidden = true;
+    try { await refresh(); }
+    catch (error) {
+      if (!form.isConnected || isAbortError(error)) return;
+      const call_id = error && typeof error === "object" && "callId" in error ? error.callId : undefined;
+      molisWorkRequest.show(box, responseFailure({ call_id, recovery: "retry" }, 0, message), message, {
+        retry: () => { if (form.isConnected) void read(); },
+      });
+      box.hidden = false;
+    } finally { reading = false; }
+  };
+  await read();
+}
+
 /** A named form control that carries a value: an input, select, text area or button, or a group of radio buttons. */
 export type ValueControl = HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement | HTMLButtonElement | RadioNodeList;
 
@@ -125,7 +160,7 @@ export function mountGoals(host: GoalHost): ReadGoalView {
   const result = stage.render(view, id, selection === "archive", selection === "trash");
   root.className = "goals-stage-root workspace";
   Object.assign(root.dataset, {
-    goalSurface: "", workSurface: GOALS_PLUGIN_ID, workSurfaceLabel: "Goals", boardView: selection,
+    goalSurface: "", workSurface: GOALS_PLUGIN_ID, workSurfaceLabel: uiText.text("goals.directory.name"), boardView: selection,
     initialGoalId: result.selectedId, directGoal: String(Boolean(id)),
   });
   root.innerHTML = prefixLocalLinks(
@@ -188,7 +223,7 @@ export function restoreDisclosures(root: Element | null, keys: unknown): void {
  * for the next question, or once that version exists, the form is another one, as the old one could no longer be sent.
  */
 export const eventFormKey = (form: HTMLFormElement) => JSON.stringify([form.closest<HTMLElement>("[data-goal-view]")?.dataset.goalView, form.dataset.eventForm,
-  form.dataset.typeId, ...["request_id", "version"].map((name) => form.querySelector<HTMLInputElement>(`[name="${name}"]`)?.value)]);
+  form.dataset.typeId, form.dataset.typeVersion, ...["request_id", "version"].map((name) => form.querySelector<HTMLInputElement>(`[name="${name}"]`)?.value)]);
 
 /** Where a plan's decision takes its reason. */
 export const planReason = (form: HTMLFormElement | null | undefined): HTMLTextAreaElement | null => {
@@ -205,7 +240,7 @@ export const planReason = (form: HTMLFormElement | null | undefined): HTMLTextAr
 export function keepUnsent(root: Element | null): () => void {
   const unsent = (forms: string) => [...root?.querySelectorAll<HTMLFormElement>(forms + "[data-live-dirty=true]") ?? []];
   const events = new Map(unsent("[data-event-form]:not([aria-busy=true], [data-write-receipt])").map((form) => [eventFormKey(form), form]));
-  const plans = [...root?.querySelectorAll<HTMLFormElement>("[data-goal-tree-decision-form]") ?? []].filter((form) => planReason(form)?.value !== planReason(form)?.defaultValue);
+  const plans = [...root?.querySelectorAll<HTMLFormElement>("[data-goal-tree-decision-form]:not([aria-busy=true], [data-write-receipt])") ?? []].filter((form) => planReason(form)?.value !== planReason(form)?.defaultValue);
   return () => {
     for (const fresh of root?.querySelectorAll<HTMLFormElement>("[data-event-form]") ?? []) {
       const written = events.get(eventFormKey(fresh));

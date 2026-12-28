@@ -32,8 +32,11 @@ test("relation preserves all nine types, direction, target ordering, and separat
     assert.match(html, new RegExp('option value="' + type + '"'));
   }
   assert.match(html, /Keep &quot;direction&quot; &lt;safe&gt;/);
-  assert.match(html, /<span class="relation-kind">依赖<\/span>/);
-  assert.match(html, /<span class="relation-kind">包含<\/span>/);
+  assert.ok(html.includes(`<span class="relation-kind">${t("goals.relation-kind.depends-on.out")}</span>`));
+  assert.ok(html.includes(`<span class="relation-kind">${t("goals.relation-kind.part-of.in")}</span>`));
+  const downstream = html.split(`<p>${t("goals.relation-ui.which-goals-wait-contain")}</p>`)[1]?.split("</section>")[0];
+  assert.ok(downstream?.includes('data-relation-id="down"'));
+  assert.ok(!downstream.includes('data-relation-id="up"'));
   assert.ok(html.trimEnd().endsWith('<aside data-decision-history="owner">Decision history</aside>'));
 });
 
@@ -50,7 +53,14 @@ test("inactive relation retains reason and direction without writable controls; 
   assert.match(html, /No longer needed/);
   assert.match(html, /data-select-goal="archived"/);
   assert.doesNotMatch(html, /data-relation-deactivate-open|data-relation-deactivate-form/);
-  assert.match(html, /还没有其他目标可供关联/);
+  assert.ok(html.includes(t("goals.relation-ui.there-no-other-goal-link-yet")));
+  withGoalLocale("ja", () => {
+    archived.goal.title = '<my "goal">';
+    const japanese = renderer.renderRelations(current, view);
+    assert.ok(japanese.includes(t("goals.relation-ui.kept-direction-reason", { count: 1 })));
+    assert.ok(japanese.includes(`aria-label="${t("goals.relation-ui.open", { name: archived.goal.title })}"`));
+    assert.ok(!japanese.includes(archived.goal.title));
+  });
   current.relations = [relation("active", "depends_on", "current", "archived")];
   assert.doesNotMatch(renderer.renderRelations(current, view, false), /<form|data-relation-deactivate-open/);
   current.goal.archived_at = "2026-09-05";
@@ -76,13 +86,19 @@ test("FSS-36 relation form and rows preserve directions and show English control
   // BP goals relation reason optional.
   assert.match(english, /name="reason" rows="3" placeholder=/);
   assert.match(english, /另一个用户标题/);
-  assert.match(english, /data-out-label="depends on" data-in-label="depended on by" data-description="Closing the goal on the left checks whether the goal on the right is complete/);
-  assert.match(english, /data-out-label="mitigates" data-in-label="mitigated by"/);
-  assert.doesNotMatch(english, /正在修改目标关联关系/);
+  withGoalLocale("en", () => {
+    assert.ok(english.includes(`data-out-label="${t("goals.relation-kind.depends-on.out")}" data-in-label="${t("goals.relation-kind.depends-on.in")}" data-description="${t("goals.relation-kind.depends-on.description")}"`));
+  });
+  assert.ok(english.includes(withGoalLocale("en", () => `data-out-label="${t("goals.relation-kind.mitigates.out")}" data-in-label="${t("goals.relation-kind.mitigates.in")}"`)));
+  const heading = withGoalLocale("zh", () => t("goals.relation-ui.directly-editing-goal-relationships"));
+  assert.ok(!english.includes(heading));
   const rows = withGoalLocale("en", () => renderer.renderRelations(current, view, false));
-  assert.match(rows, /<span class="relation-kind">depends on<\/span>/);
-  assert.match(rows, /<span class="relation-kind">contains<\/span>/);
-  assert.match(rows, /Current goal → depends on → 另一个用户标题/);
+  withGoalLocale("en", () => {
+    const dependency = t.text("goals.relation-kind.depends-on.out");
+    assert.ok(rows.includes(`<span class="relation-kind">${dependency}</span>`));
+    assert.ok(rows.includes(`<span class="relation-kind">${t("goals.relation-kind.part-of.in")}</span>`));
+    assert.ok(rows.includes(t("goals.relation-ui.current-goal-type-name", { type: dependency, name: other.goal.title })));
+  });
   assert.match(rows, /Keep &quot;direction&quot; &lt;safe&gt;/);
-  assert.match(withGoalLocale("zh", () => renderer.renderRelationForm(current, view)), /正在修改目标关联关系/);
+  assert.ok(withGoalLocale("zh", () => renderer.renderRelationForm(current, view)).includes(heading));
 });

@@ -424,9 +424,9 @@ test("Goal context embeds explicit exact Artifact relations and refreshes owner 
       source: { module: "plugins", plugin_id: "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891", object_type: "goal", id: "V1", version: null, scope },
       target: { module: "artifacts", id, version: null, scope } });
   }
-  for (const [locale, version, waits, accept, acceptOutput, outputs] of [["zh", "固定版本 v1", "待确认", "认可这条输入", "认可这份交付物", "已交付 2 份，1 份待确认"],
+  for (const [locale, version, waits, accept, acceptOutput, outputs] of [["zh", "固定版本 v1", "待确认", "确认使用", "认可这份交付物", "已交付 2 份，1 份待确认"],
     ["en", "Fixed version v1", "Pending confirmation", "Accept this input", "Accept this deliverable", "2 delivered, 1 pending confirmation"],
-    ["ja", "固定版 v1", "確認待ち", "この入力を受け入れる", "この成果物を受け入れる", "提出済み 2 件、1 件は確認待ち"]] as const) {
+    ["ja", "固定版 v1", "確認待ち", "この入力を使用", "この成果物を受け入れる", "提出済み 2 件、1 件は確認待ち"]] as const) {
     const waiting = await readGoalDocument(origin, "", "V1", locale);
     assert.match(waiting, new RegExp(`data-placement-input-mode="fixed">${version}</span><span class="goal-input-mode" data-placement-input-state="proposed">${waits}</span>`), locale);
     assert.match(waiting, new RegExp(`data-placement-input-accept[^>]*>${accept}</button>`), locale);

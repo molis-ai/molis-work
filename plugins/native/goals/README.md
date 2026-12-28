@@ -4,7 +4,7 @@ Goals (`@molis-ai/molis-work-plugin-goals`) is an optional built-in project plug
 
 ## A typical call and page model
 
-The Host injects public ports and Goals assembles internally via `createGoalsApplication` (`src/plugin.ts`; internal classes stay private). `goalEvents` handles creation, notes, types/requirements, reports, decisions, closure, and resume; `goalQueries` serves history and reads; `projectOpened` reconciles reminders once on project open (list/Inbox reads never reconcile).
+The Host injects public ports and Goals assembles internally via `createGoalsApplication` (`src/goals-application.ts`). `goalEvents` handles creation, notes, types/requirements, reports, decisions, closure, and resume; `goalQueries` serves history and reads; `projectOpened` reconciles reminders once on project open (list/Inbox reads never reconcile).
 
 The page declares six project routes (current, archive, trash lists + single goal in each). Opening a goal from list/canvas/board/archive/trash/directory/home/search renders one 880 px detail column with header, "Add entry", "···" (templates, frame, archive, trash), "Part of"/"Sub-goals", and contextual back navigation restoring view, scroll, and focus (91B-2). The toolbar and list align on 1152 px while canvas/board fill the pane. `goals.stage.read` sets `presentation` (`collection` → `data-board-view`, `route_error` on missing goal); `host.view.initial` / `host.view.readData({ input, signal })` load and cancel stale body reads on view switch (`route_kind`: `refresh` | `document` | `momentum`; `projection: "collection"` skips body). `host.onRefresh` refreshes catalog or open goal body on actual changes (deferring if hidden or a menu/form is open; zero timers).
 

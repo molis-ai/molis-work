@@ -368,17 +368,16 @@ export function goalTreeProposalOwnerGoalId<T extends GoalsDecisionItem>(proposa
 }
 
 export function buildDecisionGroups<T extends GoalsDecisionItem>(view: GoalsDecisionView<T>): GoalsDecisionGroup<T>[] {
-  const groups = new Map<string, GoalsDecisionGroup<T>>();
+  const groups = new Map<string | null, GoalsDecisionGroup<T>>();
   const ensure = (goalId: string | null): GoalsDecisionGroup<T> => {
-    const key = goalId ?? "$board";
-    const existing = groups.get(key);
+    const existing = groups.get(goalId);
     if (existing) return existing;
     const created: GoalsDecisionGroup<T> = {
       ownerGoalId: goalId,
       item: findGoalView(view, goalId),
       goalTreeProposals: [],
     };
-    groups.set(key, created);
+    groups.set(goalId, created);
     return created;
   };
   view.snapshot.goal_tree_proposals

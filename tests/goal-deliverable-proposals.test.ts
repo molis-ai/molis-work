@@ -70,6 +70,8 @@ test("deliverables from anyone but the person are proposals the person confirms 
     assert.deepEqual(await actions.invoke(assistant, role.remove, target), { removed: true });
     assert.deepEqual(await visible(), []);
     await actions.invoke(assistant, role.add, { ...target, reason: "Check this version" });
+    const other = { ...assistant, actor_id: "other-assistant" };
+    await assert.rejects(actions.invoke(other, role.remove, target), { code: "actions.forbidden" });
     assert.deepEqual(await visible(), [{ proposed: true, reason: "Check this version" }]);
     assert.deepEqual(await actions.invoke(assistant, role.remove, target), { removed: true });
     assert.deepEqual(await visible(), []);

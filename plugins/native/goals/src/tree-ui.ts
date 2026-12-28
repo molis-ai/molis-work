@@ -21,7 +21,7 @@ export {
 };
 
 const treeObject = { ...goalObject, owner: GOALS_PLUGIN_ID, owner_prefix: GOALS_TEXT_PREFIX };
-const treeOwner = { name: "Goals", icon: "target", hue: presentationOwnerHue(GOALS_PLUGIN_ID) } as const;
+const treeHue = presentationOwnerHue(GOALS_PLUGIN_ID);
 
 export function createTreeRenderer(primitives: GoalsTreeUiPrimitives) {
   const { escapeHtml, icon, renderStatus, renderActionStatus, renderVisibleGoalStatus, displayStatuses: GOAL_DISPLAY_STATUSES } = primitives;
@@ -93,6 +93,7 @@ function renderGoalTree(
   rootToken = "data-tree-root",
 ): string {
   const html: string[] = [];
+  const treeOwner = { name: uiText.text("goals.directory.name"), icon: "target", hue: treeHue } as const;
   walkGoalTree(items, view.snapshot.relations, (item, depth, nodeChildren) => {
     const hasChildren = nodeChildren.length > 0;
     const searchValue = `${item.goal.goal_id} ${item.goal.title} ${treeDependencySearchText(item, view)}`.toLowerCase();
@@ -211,9 +212,9 @@ function renderTreeChrome(view: GoalsTreeView): string {
   </header>`;
 }
 
-function renderTreeFooter(view: GoalsTreeView, collection: GoalCollectionModel<GoalsTreeItem>): string {
-  const { collectionSuffix, collectionNote } = collection;
-  return `<footer class="tree-footer" data-tree-footer><span data-tree-filter-count data-tree-suffix="${escapeHtml(collectionSuffix)}">${uiText("goals.tree-ui.count-suffix-goals", { count: view.goals.length, suffix: "" })}</span><small>${collectionNote}</small></footer>`;
+function renderTreeFooter(collection: GoalCollectionModel<GoalsTreeItem>): string {
+  const { collectionSuffix, collectionNote, visibleGoals } = collection;
+  return `<footer class="tree-footer" data-tree-footer><span data-tree-filter-count data-tree-suffix="${escapeHtml(collectionSuffix)}">${uiText("goals.tree-ui.count-suffix-goals", { count: visibleGoals.length, suffix: collectionSuffix ? collectionSuffix + " " : "" })}</span><small>${collectionNote}</small></footer>`;
 }
 
 function renderGoalStageList(view: GoalsTreeView, collection: GoalCollectionModel<GoalsTreeItem>, proposals = ""): string {
@@ -225,7 +226,7 @@ function renderGoalRefreshDirectory(view: GoalsTreeView, collection: GoalCollect
   const { selectedId, archiveView, trashView } = collection;
   return `<div data-refresh-tree-chrome hidden>${renderTreeChrome(view)}</div>
     <div data-tree-scroll>${archiveView || trashView ? "" : proposals}${renderGoalList(view, selectedId, archiveView, trashView)}</div>
-    ${renderTreeFooter(view, collection)}`;
+    ${renderTreeFooter(collection)}`;
 }
 
   return { renderGoalTree, renderTreeChrome, renderGoalRefreshDirectory, renderGoalStageList };

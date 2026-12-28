@@ -24,23 +24,27 @@ test("create dialog preserves editable Draft fields, limits and parent/dependenc
   const dependencyIds = [...html.matchAll(/name="dependency_goal_ids" value="([^"]*)"/g)].map(match => match[1]);
   assert.deepEqual(dependencyIds, ["first&quot;", "later", "finished"]);
   assert.match(html, /data-create-error role="alert" hidden/);
-  assert.match(html, /创建目标/);
+  assert.ok(html.includes(t("goals.dialogs-ui.create-goal")));
   assert.doesNotMatch(html, /name="user_confirmed"/);
 });
 
 test("empty create and recoverable trash dialogs retain independent creation; BP goals trash reason optional", () => {
   const empty = renderer.renderCreateDialog([]);
-  assert.match(empty, /作为独立目标（不设上级）/);
+  assert.ok(empty.includes(t("goals.dialogs-ui.stand-alone-goal-no-parent")));
   assert.doesNotMatch(empty, /name="dependency_goal_ids"/);
   assert.match(empty, /data-parent-preview/);
   assert.match(empty, /data-dependency-preview/);
   const trash = renderer.renderGoalTrashDialog();
   assert.doesNotMatch(trash, /name="reason"[^>]*maxlength/);
   assert.doesNotMatch(trash, /name="reason"[^>]*required/);
-  assert.match(trash, /还有未结束的事项，系统会提示需先处理哪些项目/);
-  assert.match(trash, /历史记录会完整保留，关联关系会暂停/);
+  for (const lang of ["zh", "en", "ja"]) withGoalLocale(lang, () => {
+    const note = renderer.renderGoalTrashDialog().match(/data-goal-trash-note>([^<]*)<\/p>/u)?.[1];
+    assert.ok(note);
+    assert.equal(note, t("goals.dialogs-ui.can-be-undone-goal-history-kept-currently-active"));
+  });
   assert.match(trash, /data-goal-trash-error role="alert" hidden/);
   for (const hook of ["data-goal-trash-form", "data-goal-trash-title", "data-goal-trash-description", "data-goal-trash-target-title", "data-goal-trash-target-id", "data-goal-trash-note", "data-goal-trash-reason-label", "data-goal-trash-submit", "data-close-goal-trash"]) assert.ok(trash.includes(hook));
   const english = withGoalLocale("en", () => renderer.renderCreateDialog([]));
-  assert.doesNotMatch(english, /创建目标|作为独立目标/);
+  assert.ok(english.includes(withGoalLocale("en", () => t("goals.dialogs-ui.create-goal"))));
+  assert.ok(!english.includes(t("goals.dialogs-ui.stand-alone-goal-no-parent")));
 });

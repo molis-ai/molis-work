@@ -8,6 +8,7 @@ import { elementOf, type Route } from "./dom.js";
 import { appendTimelineItems, applyLaneFilter, eventDeliverables, giveNewIds, mountConcernReferences, syncConcernForm, type TimelineItem, typeFieldRow } from "./event-forms.js";
 import { createEventSubmission, type EventDocumentReading, type EventRestore, showStatusText } from "./event-submission.js";
 import type { FormDrafts } from "./form-drafts.js";
+import { proposalReader } from "./artifact-reads.js";
 import { goalConversations } from "./goal-conversations.js";
 
 export type { EventRestore };
@@ -70,6 +71,7 @@ function createDocumentPanels(
   drafts: Pick<FormDrafts, "restore">,
   references: ReturnType<typeof mountConcernReferences> | null,
   loadDeliverables: (form: HTMLElement, reconcile?: boolean) => Promise<void>,
+  readProposals: ReturnType<typeof proposalReader>,
 ) {
   let returnFocusTarget: HTMLElement | null = null;
   const syncPanelPresence = () => {
@@ -105,6 +107,7 @@ function createDocumentPanels(
     sheet.innerHTML = html;
   };
   const showReader = (article: HTMLElement, name: string) => {
+    void readProposals(article, name);
     article.querySelector("[data-event-reader-root]")?.removeAttribute("hidden");
     article.querySelectorAll<HTMLElement>("[data-event-panel]").forEach((panel) => { panel.hidden = panel.dataset.eventPanel !== name; });
     const title = article.querySelector<HTMLElement>("[data-reader-title]");
@@ -226,13 +229,17 @@ function createTimelineReader(
     more.disabled = true;
     try {
       const body = await molisWorkRequest<{ items?: TimelineItem[]; next_cursor?: unknown } | null>(goalPath(currentGoal, "/event-timeline?before_cursor=" + encodeURIComponent(more.dataset.nextCursor || "") + "&limit=40"), { fallback: globalThis.t.text("goals.event-document-client.could-not-load-earlier-records-please-retry") }) ?? {};
-      if (requestId !== moreRequest || goalId() !== currentGoal) return;
+      if (requestId !== moreRequest || goalId() !== currentGoal || !root()?.contains(more)) return;
       const nav = root()?.querySelector<HTMLElement>("[data-event-timeline]");
-      if (nav) appendTimelineItems(nav, body.items || [], reading);
+      if (nav) {
+        appendTimelineItems(nav, body.items || [], reading);
+        const count = root()?.querySelector<HTMLElement>("[data-event-count]");
+        if (count) count.textContent = String(timelineItems().length);
+      }
       if (!body.next_cursor) { more.hidden = true; more.dataset.nextCursor = ""; }
       else more.dataset.nextCursor = String(body.next_cursor);
     } catch (error) {
-      if (requestId === moreRequest && goalId() === currentGoal) showError?.(globalThis.t.text("goals.event-document-client.could-not-load-earlier-records-please-retry"), error);
+      if (requestId === moreRequest && goalId() === currentGoal && root()?.contains(more)) showError?.(globalThis.t.text("goals.event-document-client.could-not-load-earlier-records-please-retry"), error);
     } finally { more.disabled = false; }
   };
 
@@ -254,7 +261,7 @@ function createTimelineReader(
     if (next) void loadEventBody(next, true);
   };
 
-  const resetRequests = () => { selectedRequest += 1; };
+  const resetRequests = () => { selectedRequest += 1; moreRequest += 1; };
   return [timelineItems, loadEventBody, locateHistory, loadMore, toggleTimelineItem, stepEvent, resetRequests] as const;
 }
 
@@ -317,7 +324,8 @@ function createDocumentHandlers(
   ];
 
   const onClick = (event: MouseEvent) => {
-    const target = elementOf(event), article = target?.closest<HTMLElement>("[data-goal-event-document]");
+    const target = elementOf(event);
+    const article = target?.closest("[data-goal-bar-end] [data-goal-more]") ? root() : target?.closest<HTMLElement>("[data-goal-event-document]");
     if (!target || !article || article !== root()) return;
     if (article.querySelector('[data-event-form][aria-busy="true"]')) { event.preventDefault(); return; }
     for (const [selector, act] of clicks) {
@@ -366,6 +374,8 @@ function createDocumentHandlers(
 export function eventDocumentClient(host: EventDocumentHost) {
   const { documentPane, route, isAbortError = defaultIsAbortError, showError, drafts } = host;
   const reading: EventDocumentReading = { goal: "", item: "", filter: "all", reader: "", form: "", typeId: "", infoOpen: null, hold: "" };
+  // The open document's menu is moved out of the pane and into the workspace header.
+  const workspace = documentPane.closest<HTMLElement>("[data-goal-node-workspace]") ?? documentPane;
   const root = () => documentPane.querySelector<HTMLElement>("[data-goal-event-document]");
   const goalId = () => root()?.dataset.goalView || "";
   const goalPath = (goal: string, path: string) => route(GOALS_PLUGIN_API + "/goals/" + encodeURIComponent(goal) + path);
@@ -383,7 +393,7 @@ export function eventDocumentClient(host: EventDocumentHost) {
   };
   const references = host.references ? mountConcernReferences(documentPane, host.references, lifecycle.signal) : null;
   const conversations = host.references ? goalConversations(root, host.references, lifecycle.signal) : null;
-  const [syncPanelPresence, hidePanels, showDetail, renderEventHtml, showForm, clearFocusTarget] = createDocumentPanels(root, reading, drafts, references, loadDeliverables);
+  const [syncPanelPresence, hidePanels, showDetail, renderEventHtml, showForm, clearFocusTarget] = createDocumentPanels(root, reading, drafts, references, loadDeliverables, proposalReader(route, goalId));
   const captureRestore = (): EventRestore => ({
     goal: reading.goal || goalId(), item: reading.item, reader: reading.reader, filter: reading.filter || "all",
     form: reading.form, typeId: reading.typeId, infoOpen: root()?.querySelector<HTMLDetailsElement>("[data-goal-info]")?.open,
@@ -396,13 +406,13 @@ export function eventDocumentClient(host: EventDocumentHost) {
   document.addEventListener("click", (event) => {
     if (!keepAlive()) return;
     const target = elementOf(event);
-    root()?.querySelectorAll<HTMLDetailsElement>("[data-record-menu][open], .goal-more[open]").forEach((menu) => { if (!target || !menu.contains(target)) menu.open = false; });
+    workspace.querySelectorAll<HTMLDetailsElement>("[data-record-menu][open], .goal-more[open]").forEach((menu) => { if (!target || !menu.contains(target)) menu.open = false; });
   }, { signal: lifecycle.signal });
-  documentPane.addEventListener("click", onClick, { signal: lifecycle.signal });
+  workspace.addEventListener("click", onClick, { signal: lifecycle.signal });
   documentPane.addEventListener("change", onChange, { signal: lifecycle.signal });
   documentPane.addEventListener("input", (event) => submission[0](elementOf(event)?.closest<HTMLElement>("[data-event-form]")), { signal: lifecycle.signal });
   documentPane.addEventListener("submit", onSubmit, { signal: lifecycle.signal });
-  documentPane.addEventListener("keydown", onKeydown, { signal: lifecycle.signal });
+  workspace.addEventListener("keydown", onKeydown, { signal: lifecycle.signal });
   documentPane.addEventListener("toggle", (event) => {
     const target = elementOf(event);
     if (target instanceof HTMLDetailsElement && target.matches("[data-goal-info]") && target.closest("[data-goal-event-document]") === root()) reading.infoOpen = target.open;
@@ -411,6 +421,7 @@ export function eventDocumentClient(host: EventDocumentHost) {
   observer = new MutationObserver(() => {
     if (!keepAlive()) return;
     references?.refresh();
+    root()?.querySelectorAll("[data-version-uuid]:not(:has([data-placement-input-accept])) [data-goal-proposal]").forEach(note => note.remove());
     countGoalInputs(root(), host.changedInPlace);
     countGoalDeliverables(root(), host.changedInPlace, proposalsAnswered);
   });

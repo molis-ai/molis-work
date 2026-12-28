@@ -6,7 +6,7 @@ import { bindGoalsDomEvents, bindGoalsHostBridge, type GoalOrigin } from "./bind
 import { dialogsClient } from "./dialogs.js";
 import { documentClient } from "./document.js";
 import {
-  mountGoals, isAbortError, requireFormFacts, restoreDisclosures, activateFocusSection,
+  mountGoals, isAbortError, goalRoutePart, requireFormFacts, restoreDisclosures, activateFocusSection,
   revealDeepLinkFromId, createFrameAssetService, showStoredReceipts, type GoalCollection, type GoalsPageData,
 } from "./dom.js";
 import { type EventRestore, eventDocumentClient } from "./event-document.js";
@@ -101,7 +101,7 @@ function createRuntimeState(host: GoalsHost, readGoalView: ReturnType<typeof mou
   const titleForGoal = (goalId: string, fallback?: string) => visibleGoals().find((item) => item.goal.goal_id === goalId)?.goal.title || fallback || goalId;
   const declareGoal = (goalId: string | null | undefined, fallback?: string) => {
     const title = goalId ? titleForGoal(goalId, fallback) : "";
-    const surfaceTitle = root.dataset.workSurfaceLabel || "Goals";
+    const surfaceTitle = root.dataset.workSurfaceLabel || globalThis.t.text("goals.directory.name");
     if (goalId) {
       root.setAttribute("data-assistant-context", JSON.stringify({
         plugin_id: GOALS_PLUGIN_ID,
@@ -373,21 +373,24 @@ function assembleGoalControllers(state: GoalsRuntimeState) {
   const panels = panelsClient({ documentPane, activateFocusSection, queueSave: view.queueSave, openEventReader: eventDocument.openEventReader, getHash: currentHash, replaceHash });
   const relation = relationClient({ form, route, refreshBoard: (force) => refresh.refreshBoard(force), requireFormFacts, showFactorReceipt: (...args) => refresh.showFactorReceipt(...args) });
   const goalPageUrl = (goalId: string) => route(trashView ? "/trash/goals/" : archiveView ? "/archive/goals/" : "/goals/") + encodeURIComponent(goalId);
-  const refreshBoardSafely = (force?: boolean) => refresh.refreshBoard(force).catch((error) => { if (!isAbortError(error)) showToast(globalThis.t.text("goals.page-refresh.update-failed"), true); });
+  // Closing a dialog without saving is best effort. A write receipt needs a distinct message if the read fails.
+  const refreshAfterDialog = (saved = false) => saved ? refresh.refreshBoard(true) : refresh.refreshBoard().catch(error => {
+    if (!isAbortError(error)) showError(globalThis.t.text("goals.page-refresh.update-failed"), error);
+  });
   const onGoalLeftView = (goalId: string) => {
     if (page.selected !== goalId) return;
     leaveDocument(); page.selected = ""; view.setWorkspaceMode("graph", false);
-    host.replaceOwnUrl?.(route(trashView ? "/trash" : localPathname()));
+    host.replaceOwnUrl?.(route(trashView ? "/trash" : archiveView ? "/archive" : "/"));
     state.lastOwnPath = localPathname(); state.lastOwnHash = currentHash();
     requestAnimationFrame(() => treeScroll?.focus({ preventScroll: true }));
   };
   const dialogs = dialogsClient({
-    dialog, form, route, drafts, refreshBoard: refreshBoardSafely, updateRelationPreviews: relation.updateRelationPreviews,
+    dialog, form, route, drafts, refreshBoard: refreshAfterDialog, updateRelationPreviews: relation.updateRelationPreviews,
     clearCollectionUiState: () => { writeStoredText(state.storageKey(), null, "session"); },
     clearCurrentGoalUiState: () => { writeStoredText(state.storageKey("current"), null, "session"); },
     navigate, selectGoal: (goalId) => navigation.selectGoal(goalId), showToast, showError, restored: onGoalLeftView,
   });
-  const lifecycle = lifecycleClient({ route, showError, navigate, refreshBoard: refreshBoardSafely, restored: onGoalLeftView });
+  const lifecycle = lifecycleClient({ route, showError, navigate, refreshBoard: () => refresh.refreshBoard(true), restored: onGoalLeftView });
   const momentum = momentumClient({
     workspace: root, documentCollection, readGoalView, selectGoal: view.openFromBoard,
     openFrame: (id) => frameContainer?.openFrame(id), applySelection: (id) => view.applySelection(id, false),
@@ -486,7 +489,7 @@ export default function goalsClient(host: GoalsHost): void {
   panels.openEventReaderFromHash();
   const initialFactor = panels.goalFactorFromHash();
   if (initialFactor) panels.setGoalFactor(initialFactor, false);
-  const initialHashTarget = decodeURIComponent(state.currentHash().slice(1));
+  const initialHashTarget = goalRoutePart(state.currentHash().slice(1));
   if (initialHashTarget) revealDeepLinkFromId(initialHashTarget);
 
   if (state.directGoalRequested && state.page.selected) view.showGoalWork(state.page.selected, undefined, restoredFocus, !restoredFocus);

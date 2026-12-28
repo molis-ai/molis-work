@@ -226,7 +226,8 @@ export function createGoalEventApplication(ports: GoalEventApplicationPorts) {
         if (!items.length) observed = state.observed_event_cursor;
         items.push(directoryItem(row, state));
       }
-      if (rows.length <= limit) return { goals: items, next_cursor: null, observed_event_cursor: observed };
+      if (rows.length <= limit) return { goals: items, next_cursor: null,
+        observed_event_cursor: items.length ? observed : ports.events.readObservedEventCursor(query.project_id) };
       cursor = rows[rows.length - 1]!;
     }
   },
@@ -377,11 +378,20 @@ function canRecord(goal: GoalRecord, owned: boolean): boolean {
 
 
 export function nextHint(state: GoalEventStateView): string {
+  return goalRecordHint({ work_status: state.work_status, can_record: state.can_record,
+    has_pending_decision: state.pending_decisions.length > 0,
+    has_blocking_concern: state.concerns.some((item) => item.status === "open" && item.blocks_closure) });
+}
+
+export function goalRecordHint(state: Pick<GoalEventStateView, "work_status" | "can_record"> & {
+  has_pending_decision: boolean; has_blocking_concern: boolean;
+}): string {
   if (state.work_status === "completed") return tryUiText("goals.hint.completed-reopen") ?? "Completed. Choose “Continue this goal” to resume.";
   if (state.work_status === "cancelled") return tryUiText("goals.hint.cancelled-no-reopen") ?? "Canceled. Regular records won’t reopen it.";
-  if (state.pending_decisions.length) return tryUiText("goals.hint.pending-decision") ?? "Ready to record; awaiting your decision";
-  if (state.concerns.some((item) => item.status === "open" && item.blocks_closure)) {
-    return tryUiText("goals.hint.blocked-closure") ?? "Ready to record; open issues remain";
+  if (!state.can_record) return tryUiText("goals.hint.cannot-record") ?? "You can’t add records to this goal.";
+  if (state.has_pending_decision) return tryUiText("goals.hint.pending-decision") ?? "Awaiting your decision. You can still add records.";
+  if (state.has_blocking_concern) {
+    return tryUiText("goals.hint.blocked-closure") ?? "Open issues remain. You can still add records.";
   }
   return tryUiText("goals.hint.recordable") ?? "Ready to record";
 }

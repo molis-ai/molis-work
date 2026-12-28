@@ -56,13 +56,14 @@ export class GoalsModule {
     const query = new GoalsQueryService(repository, options);
     this.planning = new GoalsPlanningEngine(context);
     this.events = new GoalEventFacts(context);
-    this.acknowledgements = createGoalEventAcknowledgements(context, createGoalEventFactsRepository(db), createGoalEventStateRepository(db));
+    const state = createGoalEventStateRepository(db);
+    this.acknowledgements = createGoalEventAcknowledgements(context, createGoalEventFactsRepository(db), state);
     const lifecycle = createGoalArchiveCommands(context, { validateRelationGraph: hooks.validateRelationGraph });
     const goals = createGoalCommands(context, {
       validateRelationGraph: hooks.validateRelationGraph,
     });
     const confirmedRelations = createConfirmedRelationCommands(context);
-    const boards = createMolisWorkCommands(context);
+    const boards = createMolisWorkCommands(context, state.owner.workStatus);
     this.commands = {
       initializeBoard: input => boards.initializeBoard(input),
       setActiveGoal: (...args) => boards.setActiveGoal(...args),

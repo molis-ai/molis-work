@@ -192,7 +192,7 @@ function createGraphLoader(
         if (!stepOf(error)) graph.querySelector("[data-retry-goal-momentum]")?.removeAttribute("hidden");
         return false;
       } finally {
-        if (!signal?.aborted) graph.removeAttribute("aria-busy");
+        graph.removeAttribute("aria-busy");
         goalGraphRequest = null;
         if (staleSelection && !signal?.aborted) void loadGoalGraph(force, signal);
       }

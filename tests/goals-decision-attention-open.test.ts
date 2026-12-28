@@ -38,7 +38,7 @@ test("PG094-08 Goals settles a decision reminder when it writes and catches up o
     });
     // The submission itself opened the reminder.
     assert.deepEqual(await decisions(first), [{ subject_id: "root", status: "open" }]);
-    // A reminder lost outside Goals' writes stays lost while the project is open: reading Inbox does not reconcile.
+    // A reminder lost outside Goals' writes stays lost while the project is open: listing Goals does not reconcile.
     await first.withProject(reference, runtime => goalApplicationOf(runtime).goalsStore.db.prepare("DELETE FROM molis_attention_entries WHERE subject_type = 'goal_decision'").run());
     assert.deepEqual(await decisions(first), []);
     await first.close();

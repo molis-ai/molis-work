@@ -7,11 +7,10 @@ import { buildGoalsDocumentCollection, readGoalsMembership } from "./document-mo
 import type { GoalsDocumentReadPorts } from "./document-model.js";
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { pageFields, pageSchema } from "./pagination.js";
-import { type GoalEventApplication, nextHint } from "./goal-event-application.js";
+import { type GoalEventApplication, goalRecordHint, nextHint } from "./goal-event-application.js";
 import type { GoalTreeProposalDecisionAuthority } from "./contract/governance-collaboration.js";
 import type { GoalTreeApplicationApi } from "./goal-tree-submission.js";
 import { GOALS_PLUGIN_ID } from "./identity.js";
-import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { goalsFragmentOffersAction, prepareGoalsFragmentOffers } from "./stage-action.js";
 import { goalDecisionAction, createGoalDecisionActionHandler } from "./decision-offers.js";
 import { listGoalDocumentHistory } from "./event-document-model.js";
@@ -96,7 +95,7 @@ export const goalsConfigurationActions = {
     "Lists incoming and outgoing relationships for the project or a goal, keeping proposed, active, and inactive states.", "query",
     object({ goal_id: identifier, ...pageFields }, []), object({ ...pageSchema(relation).properties, observed_event_cursor: count })), { list: "items", id: "relation_id" }),
   relationAdd: affectsGoalSlices(linksFrom(userOperation(goalAction<ReturnType<GoalsCommandApi["addRelation"]>>()("goals.relations.add", "建立目标关系",
-    "Create a directed relationship with explicit endpoints and type. The default state is active. Use proposed for a suggestion. Duplicates, self-links, trashed goals and cycles are rejected. Retry with the same key.", "local_write",
+    "Create a directed relationship with explicit endpoints and type. The default state is active. Use proposed for a suggestion. Duplicates, self-links and links to trashed goals are rejected. Active parent and dependency links must not create cycles. Retry with the same key.", "local_write",
     addRelationInput, object({ relation_id: identifier, replayed: boolean, observed_event_cursor: count })))), "home"),
   relationDeactivate: affectsGoalSlices(answersNoGoal(userOperation(goalAction<ReturnType<GoalsCommandApi["deactivateRelation"]>>()("goals.relations.deactivate", "解除目标关系",
     "Deactivates an active goal relationship, with an optional reason, while preserving the record in history.", "local_write",
@@ -423,7 +422,7 @@ export function createGoalsActionHandlers({ events, acknowledgements, projectId,
   batchReader?: GoalsPresentationBatchReader;
 }): ActionHandlerBinding[] {
   // One read of the Goal per question: the same record answers "is it current" and, for a name, what it is called (BL-986).
-  const currentGoal = (goalId: string) => { const goal = readGoal(goalId); return goal && events.readDirectoryItem(projectId, goalId) ? goal : null; };
+  const currentGoal = (goalId: string) => { const goal = readGoal(goalId); return goal && !goal.archived_at && !goal.trashed_at ? goal : null; };
   const goalExists = (goalId: string) => currentGoal(goalId) !== null;
   const namedGoal = (goalId: string) => {
     try { return currentGoal(goalId); } catch (error) {
@@ -439,7 +438,7 @@ export function createGoalsActionHandlers({ events, acknowledgements, projectId,
     bindActionHandler(goalsActions.subject, (input, caller) => {
       const id = input.subject_id;
       const goal = readGoal(id);
-      if (!goal || !events.readDirectoryItem(projectId, id)) throw new ActionError("actions.subject_unavailable", "Goal is missing or archived", { ...(goal ? { kind: "conflict" as const } : {}), text_key: "goals.error.goal-unavailable" });
+      if (!goal || goal.archived_at || goal.trashed_at) throw new ActionError("actions.subject_unavailable", "Goal is missing or archived", { ...(goal ? { kind: "conflict" as const } : {}), text_key: "goals.error.goal-unavailable" });
       const state = events.readState(projectId, id);
       return subjectContextPage({ subject: { kind: "goal", id }, revision: `${goal.updated_at}:${state.goal_event_cursor}`, title: goal.title,
         content: goalSubjectText(goal, state), open: { surface: GOALS_PLUGIN_ID, id } }, input, caller);
@@ -450,15 +449,13 @@ export function createGoalsActionHandlers({ events, acknowledgements, projectId,
       return goal ? [{ id, title: goal.title, open: { surface: GOALS_PLUGIN_ID, id } }] : [];
     }) })),
     bindActionHandler(goalsActions.fragmentOffers, input => ({ offers: prepareGoalsFragmentOffers(input, { cursor: goalId => {
-      try { return goalExists(goalId) ? events.readState(projectId, goalId).goal_event_cursor : null; } catch { return null; }
+      return namedGoal(goalId) ? events.readState(projectId, goalId).goal_event_cursor : null;
     } }) })),
     bindActionHandler(goalsActions.resumeSummary, (input, caller) => goalsResumeSummary(
       events.directoryItems(projectId),
       goalId => {
-        try {
-          const state = events.readState(projectId, goalId);
-          return state.progress_summary && !state.progress_summary.stale ? state.progress_summary.summary : state.intent.why;
-        } catch { return null; }
+        const state = events.readState(projectId, goalId);
+        return state.progress_summary && !state.progress_summary.stale ? state.progress_summary.summary : state.intent.why;
       }, input, pageCaller(caller),
     )),
     // Synchronous on purpose: the handler runs inside the plugin's database window, which refuses a body that returns a promise.
@@ -472,14 +469,7 @@ export function createGoalsActionHandlers({ events, acknowledgements, projectId,
       const summaries = batchReader?.readSearchSummaries(projectId, page.entries.map(entry => entry.subject.id));
       return { ...page, entries: page.entries.map(entry => {
         const row = summaries?.get(entry.subject.id);
-        if (row) {
-          const hint = row.work_status === "completed" ? (tryUiText("goals.hint.completed-reopen") ?? "Completed. Choose “Continue this goal” to resume.")
-            : row.work_status === "cancelled" ? (tryUiText("goals.hint.cancelled-no-reopen") ?? "Canceled. Regular records won’t reopen it.")
-            : row.has_pending_decision ? (tryUiText("goals.hint.pending-decision") ?? "Ready to record; awaiting your decision")
-            : row.has_blocking_concern ? (tryUiText("goals.hint.blocked-closure") ?? "Ready to record; open issues remain")
-            : (tryUiText("goals.hint.recordable") ?? "Ready to record");
-          return { ...entry, summary: searchText(row.progress_summary ?? hint, 400) };
-        }
+        if (row) return { ...entry, summary: searchText(row.progress_summary ?? goalRecordHint(row), 400) };
         const state = events.readState(projectId, entry.subject.id);
         return { ...entry, summary: searchText(state.progress_summary?.summary ?? nextHint(state), 400) };
       }) };

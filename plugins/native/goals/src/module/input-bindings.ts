@@ -27,7 +27,7 @@ export class GoalInputBindings implements GoalInputBindingsApi {
   }
 
   register(input: GoalInputBindingRecord): void {
-    if (!this.db.prepare("SELECT 1 FROM goals WHERE goal_id = ?").get(input.goal_id)) {
+    if (input.project_id !== libraryPartition(this.db) || !this.db.prepare("SELECT 1 FROM goals WHERE goal_id = ?").get(input.goal_id)) {
       throw goalErrors["goals.not_found"]("Goal not found in project", { key: "goals.error.not-found" });
     }
     this.db.prepare(`INSERT INTO input_bindings (

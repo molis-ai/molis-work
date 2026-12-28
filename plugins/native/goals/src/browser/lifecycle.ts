@@ -1,5 +1,5 @@
 import { GOALS_PLUGIN_API } from "../plugin-api.js";
-import type { Route } from "./dom.js";
+import { savedReadFailed, type Route } from "./dom.js";
 
 export interface LifecycleHost {
   readonly route: Route;
@@ -14,7 +14,7 @@ export function lifecycleClient(host: LifecycleHost) {
   const { route, showError, navigate, refreshBoard, restored } = host;
   const handleMatchedLifecycleClick = async (target: Element) => {
     const archiveAction = target.closest<HTMLButtonElement>("[data-goal-archive]");
-    if (!archiveAction) return;
+    if (!archiveAction || archiveAction.disabled) return;
     archiveAction.disabled = true;
     const archived = archiveAction.dataset.goalArchive === "true";
     const goalId = archiveAction.dataset.goalId || "";
@@ -27,7 +27,8 @@ export function lifecycleClient(host: LifecycleHost) {
       });
       if (refreshBoard) {
         restored?.(goalId);
-        await refreshBoard(true);
+        try { await refreshBoard(true); }
+        catch (error) { savedReadFailed(showError, error); }
       } else {
         navigate(route((archived ? "/archive/goals/" : "/goals/") + encodeURIComponent(goalId)));
       }

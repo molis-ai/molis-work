@@ -125,7 +125,7 @@ export function createGoalsInputActionHandlers(projectId: string, inputs: Pick<G
   const restored = async (caller: ActionExecutionContext, items: GoalBoundObject[]): Promise<GoalBoundObject[]> => {
     const fixed = items.flatMap(item => { const version = item.subject.kind === GOAL_MATERIAL_SNAPSHOT_SOURCE ? parseGoalMaterialSnapshotRef(item.subject.id) : null; return version ? [version] : []; });
     if (!fixed.length) return items;
-    const read = await ports.pinned(caller, fixed).catch(() => ({ items: [] }) as MaterialsPinnedResult);
+    const read = await ports.pinned(caller, fixed);
     const byVersion = new Map(read.items.map(entry => [goalMaterialSnapshotRef(entry.version), entry]));
     return items.map(item => {
       const entry = item.subject.kind === GOAL_MATERIAL_SNAPSHOT_SOURCE ? byVersion.get(item.subject.id) : undefined;
@@ -165,6 +165,9 @@ export function createGoalsInputActionHandlers(projectId: string, inputs: Pick<G
   return [
     bindActionHandler(goalsInputActions.bind, async (value, caller) => {
       if ("ref" in value) return bindFixed(caller, value);
+      if (value.subject.kind === GOAL_MATERIAL_SNAPSHOT_SOURCE) {
+        throw new ActionError("actions.input_invalid", "Use an exact reference to bind a fixed version", { text_key: "goals.error.fixed-version-required" });
+      }
       return ports.write(caller, () => {
         requireGoal(value.goal_id);
         const existing = active().find(item => item.goal_id === value.goal_id && item.subject.kind === value.subject.kind && item.subject.id === value.subject.id);

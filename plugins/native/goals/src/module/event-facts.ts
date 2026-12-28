@@ -73,7 +73,7 @@ const SYSTEM_CATEGORIES: Readonly<Record<string, GoalEventAcknowledgementCategor
 function acknowledgeable(event: StoredWorkEvent): { category: GoalEventAcknowledgementCategory; operation: string | null } | null {
   if (event.kind === "configuration") return { category: "requirement", operation: null };
   const operation = event.kind === "system" ? String(event.payload.operation ?? "") : "";
-  const category = SYSTEM_CATEGORIES[operation];
+  const category = Object.hasOwn(SYSTEM_CATEGORIES, operation) ? SYSTEM_CATEGORIES[operation] : undefined;
   return category ? { category, operation } : null;
 }
 

@@ -47,12 +47,12 @@ test("PG094-09: every Goals client script parses and sends no request of its own
 
 test("PG094-09: archiving a Goal is one write with the control token, and the shared view shows its failures", async t => {
   t.after(installPageClientText("zh", packs));
-  const run = async (answer: Answer) => {
+  const run = async (answer: Answer, refreshBoard?: () => Promise<void>) => {
     const { request, sent } = helper(answer);
     const toasts: Array<[string, boolean | undefined]> = [], visited: string[] = [];
     const client = factory<{ handleGoalLifecycleClick(target: object): Promise<void> | null }>(GOALS_LIFECYCLE_CLIENT_FACTORY_SCRIPT, request)({
       route: (path: string) => "/projects/p1" + path, showError: (fallback: string, error: unknown) => toasts.push([request.text(error, fallback), true]),
-      navigate: (path: string) => visited.push(path),
+      navigate: (path: string) => visited.push(path), refreshBoard,
     });
     const button = { disabled: false, dataset: { goalArchive: "true", goalId: "G 1" } };
     await client.handleGoalLifecycleClick({ closest: (selector: string) => selector === "[data-goal-archive]" ? button : null });
@@ -71,15 +71,22 @@ test("PG094-09: archiving a Goal is one write with the control token, and the sh
   assert.deepEqual(JSON.parse(write!.body as string), { archived: true });
 
   // The Host's own reason, then the script's fallback when it gives none; the button comes back either way.
-  const refused = await run(json(409, { error: "这条 Goal 还没有收尾", code: "goals.not_done" }));
-  assert.deepEqual(refused.toasts, [["这条 Goal 还没有收尾", true]]);
+  const blocked = readText("goals.error.goal.trashed");
+  const refused = await run(json(409, { error: blocked, code: "goals.goal.trashed" }));
+  assert.deepEqual(refused.toasts, [[blocked, true]]);
   assert.equal(refused.button.disabled, false);
   assert.deepEqual(refused.visited, []);
-  assert.deepEqual((await run(json(500, {}))).toasts, [["无法确认操作是否完成，请刷新页面后核对。", true]]);
+  const unconfirmed = readText("common.request-client.we-can-t-tell-whether-finished-refresh-page");
+  assert.deepEqual((await run(json(500, {}))).toasts, [[unconfirmed, true]]);
   // No answer: the write may or may not have happened, and the toast says so instead of the browser's "Failed to fetch".
   const lost = await run(unreachable);
-  assert.deepEqual(lost.toasts, [["无法确认操作是否完成，请刷新页面后核对。", true]]);
+  assert.deepEqual(lost.toasts, [[unconfirmed, true]]);
   assert.equal(lost.button.disabled, false);
+
+  const stale = await run(json(200, { status: "archived" }), async () => { throw new Error("read failed"); });
+  assert.deepEqual(stale.toasts, [[readText("goals.dialogs-client.saved-reload"), true]]);
+  assert.equal(stale.sent.length, 1);
+  assert.deepEqual(stale.visited, []);
 });
 
 test("PG094-09: a Goal document read shows the Host’s refusal, and an unreachable Host says so", async t => {
@@ -125,7 +132,7 @@ test("PG094-09: a Goal document read shows the Host’s refusal, and an unreacha
 
   const lost = await run(unreachable, ["CORE"]);
   assert.deepEqual(lost.results, [false]);
-  assert.deepEqual(lost.errors, ["无法连接 Molis Work 服务，请稍后重试。"]);
+  assert.deepEqual(lost.errors, [readText("common.request-client.can-t-reach-molis-work-service-try-again")]);
   assert.deepEqual(gone.splice(0), [], "an unreachable Host does not say the Goal is gone");
   // A 404 that is not Goals' own "no such Goal" (a route the Host does not know, say) does not say the Goal is gone.
   const route = await run(json(404, { error: "Goal 内容不存在" }), ["CORE"]);

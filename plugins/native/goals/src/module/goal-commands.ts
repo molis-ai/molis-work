@@ -1,6 +1,6 @@
 import { goalErrors, relationGraphError } from "./errors.js";
 import { randomUUID } from "node:crypto";
-import { type ConfirmedRelationBatch, type GoalsActorWrite as ActorWrite, goalDecisionMethods, goalDecompositionReviewStatuses, type AddGoalRelationInput, type CreateGoalInput, type GoalRecord, type GoalRelationRecord, type GoalsActorWrite } from "../contract/goals.js";
+import { type GoalEventWorkStatus, type ConfirmedRelationBatch, type GoalsActorWrite as ActorWrite, goalDecisionMethods, goalDecompositionReviewStatuses, type AddGoalRelationInput, type CreateGoalInput, type GoalRecord, type GoalRelationRecord, type GoalsActorWrite } from "../contract/goals.js";
 import { GoalsCommandContext, requestHash } from "./command-support.js";
 import type { InitializeBoardInput, SetActiveGoalInput, DeactivateGoalRelationInput } from "../action-schema.js";
 import { insertInitialGoalContract } from "./command-support.js";
@@ -17,7 +17,8 @@ export function createConfirmedRelationCommands(context: GoalsCommandContext) {
         const reason = relation.reason || input.reason;
         if (relation.action === "deactivate") {
           const current = (relation.relation_id
-            ? repository.db.prepare("SELECT relation_id FROM goal_relations WHERE relation_id = ? AND state = 'active'").get(relation.relation_id)
+            ? repository.db.prepare(`SELECT relation_id FROM goal_relations WHERE relation_id = ? AND state = 'active'
+                AND from_goal_id = ? AND to_goal_id = ? AND type = ?`).get(relation.relation_id, relation.from_goal_id, relation.to_goal_id, relation.type)
             : repository.db.prepare(`SELECT relation_id FROM goal_relations
                 WHERE from_goal_id = ? AND to_goal_id = ? AND type = ? AND state = 'active'
                 ORDER BY relation_id LIMIT 1`).get(relation.from_goal_id, relation.to_goal_id, relation.type)) as { relation_id: string } | undefined;
@@ -52,7 +53,7 @@ export function createConfirmedRelationCommands(context: GoalsCommandContext) {
 export type ConfirmedRelationCommands = ReturnType<typeof createConfirmedRelationCommands>;
 
 /** Own Board creation and the current Goal pointer alongside Goal lifecycle facts. */
-export function createMolisWorkCommands(context: GoalsCommandContext) {
+export function createMolisWorkCommands(context: GoalsCommandContext, workStatus: (goalId: string) => GoalEventWorkStatus) {
   return {
     initializeBoard(input: InitializeBoardInput): { project_id: string; replayed: boolean; observed_event_cursor: number } {
     if (!input.project_id.trim()) {
@@ -123,6 +124,9 @@ export function createMolisWorkCommands(context: GoalsCommandContext) {
         throw goalErrors["goals.goal.already_satisfied"]("A completed goal cannot be current", { key: "goals.error.goal.already-satisfied" });
       }
       const now = context.now().toISOString();
+      if (workStatus(goal.goal_id) === "cancelled") {
+        throw goalErrors["goals.event_closure.cancelled"]("A cancelled goal cannot be current", { key: "goals.error.event-closure.cancelled" });
+      }
       context.repository.setActiveGoal(input.goal_id, now);
       const cursor = context.repository.appendEvent({
         eventId: randomUUID(),

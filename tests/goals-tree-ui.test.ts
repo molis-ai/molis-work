@@ -67,8 +67,8 @@ test("collection selection preserves requested/active precedence without default
   );
   const current = select();
   // SYS-09: cancellation has its own count and cannot inflate the blocked count.
-  assert.equal(current.collectionNote, `需要你决定 1 · 进行中 2 · ${t.text("goals.state-execution-blocked.label")} 2 · 已取消 6`);
-  withGoalLocale("en", () => assert.ok(select().collectionNote.endsWith(`${t.text("goals.state-execution-blocked.label")} 2 · Canceled 6`)));
+  assert.equal(current.collectionNote, `${t.text("goals.state-waiting-for-human.label")} 1 · ${t.text("goals.state-executing.label")} 2 · ${t.text("goals.state-execution-blocked.label")} 2 · ${t.text("goals.state-invalidated.label")} 6`);
+  withGoalLocale("en", () => assert.ok(select().collectionNote.endsWith(`${t.text("goals.state-execution-blocked.label")} 2 · ${t.text("goals.state-invalidated.label")} 6`)));
   const compact = renderer.renderGoalRefreshDirectory(model, current);
   const stage = renderer.renderGoalStageList(model, current);
   const chrome = renderer.renderTreeChrome(model);
@@ -97,7 +97,16 @@ test("collection selection preserves requested/active precedence without default
       refresh: renderer.renderGoalRefreshDirectory(model, collection),
     };
   });
-  assert.match(archive.refresh, /Can be restored any time/);
+  withGoalLocale("en", () => {
+    assert.ok(archive.refresh.includes(t.text("goals.collection-model.can-be-restored-any-time")));
+    assert.ok(archive.refresh.includes(t.text("goals.tree-ui.count-suffix-goals", {
+      count: model.archived_goals.length, suffix: t.text("goals.collection-model.archive") + " ",
+    })));
+  });
+  const trash = renderer.renderGoalRefreshDirectory(model, select(undefined, false, true));
+  assert.ok(trash.includes(t.text("goals.tree-ui.count-suffix-goals", {
+    count: model.trashed_goals.length, suffix: t.text("goals.collection-model.trash") + " ",
+  })));
   assert.doesNotMatch(archive.refresh, /data-global-search|tree-search|data-archive-link|data-trash-link|data-directory-panel/);
   assert.match(archive.stage, /data-goal-collection-fold="archive"[^>]*\sopen/);
   assert.match(archive.stage, /data-collection-open/);

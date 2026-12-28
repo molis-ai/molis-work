@@ -1418,8 +1418,6 @@ INSERT INTO acceptance_criteria VALUES('RELEASE-C1','RELEASE','安装、接入�
 INSERT INTO acceptance_criteria VALUES('V1-C1','V1','第一次使用的人能从首屏看懂目标、下一步和阻塞','inspection','首次使用者无需阅读协议即可正确复述',NULL,'[]');
 INSERT INTO acceptance_criteria VALUES('WEB-C1','WEB','桌面和移动端关键信息清楚可用','inspection','视觉、响应式和可访问性 QA 通过',NULL,'[]');
 INSERT INTO acceptance_criteria VALUES('WORKSPACE-C1','WORKSPACE','用户不切窗口即可从 Goal 进入对应 Runtime','inspection','桌面主工作流可完成并保持 Goal 绑定',NULL,'[]');
-INSERT INTO sync_b62d7ad0f1b67df61dc50a73cd68_replica_state VALUES(1,'f3907c72f1044d23fb1a7be631007508',0,0);
-INSERT INTO sync_b62d7ad0f1b67df61dc50a73cd68_context VALUES(1,NULL);
 INSERT INTO sync_a29e9249f39c9c9c08d406eb37f3_replica_state VALUES(1,'23abe3b73c36c5c218dbe6c1d9604cdc',0,0);
 INSERT INTO sync_a29e9249f39c9c9c08d406eb37f3_context VALUES(1,NULL);
 INSERT INTO sync_c84d4c4e5cf33c0cd25515d359db_replica_state VALUES(1,'5ac737ac0add98fcd1baead7cdaedaef',0,0);
@@ -1532,13 +1530,8 @@ INSERT INTO goal_event_work_status VALUES('RELEASE','open','2026-10-04T20:13:22.
 INSERT INTO goal_event_work_status VALUES('V1','open','2026-10-04T20:13:22.249Z');
 INSERT INTO goal_event_work_status VALUES('WEB','open','2026-10-04T20:13:22.249Z');
 INSERT INTO goal_event_work_status VALUES('WORKSPACE','open','2026-10-04T20:13:22.249Z');
-INSERT INTO sqlite_sequence VALUES('events',48);
-INSERT INTO sqlite_sequence VALUES('events',48);
-INSERT INTO sqlite_sequence VALUES('sync_b62d7ad0f1b67df61dc50a73cd68_replica_changes',0);
-INSERT INTO sqlite_sequence VALUES('events',48);
-INSERT INTO sqlite_sequence VALUES('project_approvals_replica_changes',0);
-INSERT INTO sqlite_sequence VALUES('acceptance_replica_changes',0);
-INSERT INTO sqlite_sequence VALUES('attention_replica_changes',0);
+INSERT INTO sync_b62d7ad0f1b67df61dc50a73cd68_context SELECT 1,project_id FROM project_root;
+INSERT INTO sync_b62d7ad0f1b67df61dc50a73cd68_replica_state VALUES(1,'f3907c72f1044d23fb1a7be631007508',0,0);
 CREATE TABLE team_guidance_drafts (
   change_seq INTEGER PRIMARY KEY REFERENCES project_guidance_replica_changes(seq) ON DELETE CASCADE,
   revision_id TEXT NOT NULL UNIQUE REFERENCES guidance_revisions(revision_id) ON DELETE CASCADE

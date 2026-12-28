@@ -191,9 +191,9 @@ export const goalPluginActions = {
       next_cursor: { type: ["string", "null"] }, observed_event_cursor: count }), true), { list: "goals", id: "goal_id", title: "title", next: "after_cursor" }),
   /** Version 2 (S8): the output no longer carries the board's name. */
   contract: goalAction<GoalContractView>()("goals.contract.read", "读取目标约定与历史资料",
-    "Read the original agreement, parent coverage, links, effective policy, project guidance and related proposals, including archived and trashed goals. Use goals.state.read for current work status.", "query", goalInput, goalContractSchema, true),
+    "Read the original agreement, parent coverage, links, effective policy and related proposals, including archived and trashed goals. Use goals.state.read for current work status.", "query", goalInput, goalContractSchema, true),
   state: goalAction<GoalEventStateView>()("goals.state.read", "读取目标状态", "Reads a goal’s current agreement, requirements, latest progress summary, decisions, and closure status.", "query", goalInput, goalStateSchema, true),
-  progress: affectsGoalSlices(withContinuityRole(goalAction<GoalEventProgressResult>()("goals.progress.record", "记录目标进展", "Record progress and next steps at the current event cursor. Goals checks the expected version when saving. Linking an artifact does not verify its contents.", "local_write",
+  progress: affectsGoalSlices(withContinuityRole(goalAction<GoalEventProgressResult>()("goals.progress.record", "记录目标进展", "Record progress and next steps against an event cursor on this goal. An earlier cursor is allowed. Linking an artifact does not verify its contents.", "local_write",
     progressInput,
     goalProgressResultSchema, true), "progress.record"), "home", "search", "mainline"),
   receipt: withContinuityRole(goalAction<GoalEventProgressResult | null>()("goals.progress.receipt", "读取进展保存回执", "Look up this caller's saved progress receipt by original idempotency key. Return null if absent without writing anything.", "query",

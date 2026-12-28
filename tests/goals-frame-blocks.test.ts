@@ -42,7 +42,7 @@ test("91B-0b board choices stay in their place while the same Goal keeps its cam
     localStorage: storage(local), sessionStorage: storage(session),
     CSS: { escape: String }, t: { text: (key: string) => key }, Element: EventTarget,
   });
-  const mount = (project: string, place: string) => {
+  const mount = (project: string, place: string, ids = ["A", "B"]) => {
     const nodes = new Map<string, ReturnType<typeof node>>();
     function node() {
       return Object.assign(new EventTarget(), {
@@ -59,7 +59,7 @@ test("91B-0b board choices stay in their place while the same Goal keeps its cam
     scope.window = new EventTarget();
     const container = frameContainerClient({
       get placeKey() { return place; }, getProjectId: () => project, getSurface: () => GOALS_PLUGIN_ID,
-      visibleGoals: () => ["A", "B"].map(goal_id => ({ goal: { goal_id, title: goal_id } })),
+      visibleGoals: () => ids.map(goal_id => ({ goal: { goal_id, title: goal_id } })),
       showToast() {}, frameAssets: async () => ({ list: async () => [], resolve: async asset => asset, drag: async () => undefined }),
       setWorkSurface() {},
       setWorkspaceMode() {}, setMobileView() {}, applySelection() {}, locateGraphNode() {}, readBlock: async () => assert.fail("no block is open"),
@@ -105,6 +105,26 @@ test("91B-0b board choices stay in their place while the same Goal keeps its cam
   assert.equal(other.shell.dataset.boardView, "list");
   other.container.showGoalFrame("A");
   assert.equal(other.camera(), initial);
+
+  const ids = ["list", "canvas", "kanban", "constructor", "__proto__"];
+  const overlap = mount("overlap", "right", ids);
+  overlap.container.showKanban();
+  for (const id of ids) {
+    assert.equal(overlap.container.showGoalFrame(id), true);
+    assert.equal(overlap.container.isFrameTabActive(), true);
+    assert.equal(overlap.container.isKanbanTabActive(), false);
+    assert.equal(overlap.camera(), initial);
+    overlap.pan();
+    assert.equal(overlap.camera(), moved);
+    overlap.container.releaseFrame();
+    assert.equal(overlap.container.isKanbanTabActive(), true);
+  }
+  const restored = ids.pop()!;
+  overlap.container.sync();
+  assert.equal(overlap.container.showGoalFrame(restored), false);
+  ids.push(restored);
+  assert.equal(overlap.container.showGoalFrame(restored), true);
+  assert.equal(overlap.camera(), moved, "showing a goal again reloads its saved camera");
 });
 
 // BL-frame-container-double-read: a frame redraw rebuilds every block's article while an opened block's body is still being
@@ -129,6 +149,19 @@ test("BL-frame-container-double-read a redraw during a block read does not read 
   answer("<article data-frame-reading></article>");
   await again;
   assert.equal(reads.length, 2, "a settled read is not reused");
+});
+
+test("frame blocks with the same ID use their own reader even during a pending read", async t => {
+  withFakeDocument(t);
+  const one = new FakeElement(new FakeElement()) as unknown as HTMLElement;
+  const two = new FakeElement(new FakeElement()) as unknown as HTMLElement;
+  const pending = Promise.withResolvers<string>();
+  const first = fillBody(one, block, () => pending.promise);
+  let calls = 0;
+  const second = fillBody(two, block, async () => { calls++; return '<article data-frame-reading>Second</article>'; });
+  pending.resolve('<article data-frame-reading>First</article>');
+  await Promise.all([first, second]);
+  assert.equal(calls, 1);
 });
 
 test("switching a frame block to an artifact ignores a late stage reply and reopens only on retry", async t => {

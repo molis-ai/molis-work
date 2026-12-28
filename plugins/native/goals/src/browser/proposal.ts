@@ -1,6 +1,6 @@
 import type { UiProjectReviewPort } from "@molis-ai/molis-work-contracts/platform/ui";
 import { GOALS_DECISION_ACTIONS, type RetainedDecision } from "../page/decision-actions.js";
-import { responseFailure } from "./dom.js";
+import { readAfterSave, responseFailure } from "./dom.js";
 
 export interface ProposalHost {
   readonly projectReview?: UiProjectReviewPort;
@@ -33,7 +33,7 @@ export function proposalClient(host: ProposalHost) {
   else addEventListener("load", openProposalAnchor, { once: true });
 
   const submitDecision = async (goalTreeDecisionForm: HTMLFormElement, submitter: HTMLButtonElement | null, decision: string | undefined) => {
-    if (goalTreeDecisionForm.getAttribute("aria-busy") === "true") return;
+    if (goalTreeDecisionForm.getAttribute("aria-busy") === "true" || goalTreeDecisionForm.dataset.writeReceipt) return;
     const buttons = [...goalTreeDecisionForm.querySelectorAll<HTMLButtonElement>('button[type="submit"]')];
     const errorBox = goalTreeDecisionForm.querySelector<HTMLElement>("[data-decision-error]");
     if (!errorBox) return;
@@ -47,14 +47,17 @@ export function proposalClient(host: ProposalHost) {
       errorBox.hidden = false;
       return;
     }
-    const submitLabel = submitter?.textContent ?? null;
+    if (!submitter || submitter.disabled || (decision !== "confirm" && decision !== "reject")) return;
+    const reasonInput = goalTreeDecisionForm.querySelector<HTMLTextAreaElement>('textarea[name="reason"]');
+    if (reasonInput) reasonInput.readOnly = true;
+    const submitLabel = submitter.textContent;
     const buttonStates = buttons.map((button) => button.disabled);
     goalTreeDecisionForm.setAttribute("aria-busy", "true");
     buttons.forEach((button) => { button.disabled = true; });
     if (submitter) submitter.textContent = globalThis.t.text("goals.proposal-client.saving");
     errorBox.hidden = true;
     try {
-      if (!goalTreeDecisionForm.dataset.reviewVersion || !projectReview) throw new Error(globalThis.t.text("goals.proposal-client.molis-work-changed-ask-runtime-update-plan-before"));
+      if (!goalTreeDecisionForm.dataset.reviewVersion || !projectReview) throw new Error(globalThis.t.text("goals.proposal-client.unavailable"));
       const key = goalTreeDecisionForm.dataset.idempotencyKey ||= crypto.randomUUID();
       const draft = { proposal_id: goalTreeDecisionForm.dataset.goalTreeProposalId, reason, idempotency_key: key,
         observed_version: goalTreeDecisionForm.dataset.reviewVersion,
@@ -85,16 +88,19 @@ export function proposalClient(host: ProposalHost) {
         throw new Error(globalThis.t.text("goals.proposal-client.molis-work-changed-ask-runtime-update-plan-before"));
       }
       planDecided(goalTreeDecisionForm);
-      await refreshBoardWithDecisionReceipt(
-        decision === "confirm" ? globalThis.t.text("goals.proposal-client.goal-plan-was-used-related-goals-relationships-were") : globalThis.t.text("goals.proposal-client.goal-plan-was-sent-back-current-goal-tree"),
-        receiptContext,
-      );
+      if (submitter) submitter.textContent = submitLabel;
+      const message = decision === "confirm"
+        ? globalThis.t.text("goals.proposal-client.goal-plan-was-used-related-goals-relationships-were")
+        : globalThis.t.text("goals.proposal-client.goal-plan-was-sent-back-current-goal-tree");
+      await readAfterSave(goalTreeDecisionForm, errorBox, globalThis.t.text("goals.proposal-client.refresh-failed"),
+        () => refreshBoardWithDecisionReceipt(message, receiptContext));
       delete goalTreeDecisionForm.dataset.idempotencyKey;
     } catch (error) {
       molisWorkRequest.show(errorBox, error, globalThis.t.text("goals.proposal-client.could-not-submit-plan-decision-try-again"), {
         retry: () => { if (goalTreeDecisionForm.isConnected) void submitDecision(goalTreeDecisionForm, submitter, decision); },
       });
       errorBox.hidden = false;
+      if (reasonInput) reasonInput.readOnly = false;
       buttons.forEach((button, index) => { button.disabled = buttonStates[index]; });
       if (submitter) submitter.textContent = submitLabel;
     } finally {

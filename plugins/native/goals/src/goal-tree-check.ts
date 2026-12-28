@@ -78,6 +78,9 @@ export function createGoalTreeDecisionNormalizer(provenance: GovernanceProvenanc
           "goals.goal_tree_proposal.decision_item_required",
           `Decision ${index + 1} lacks an item ID`,
         );
+        if (!["confirm", "reject", "revise"].includes(decision.decision)) {
+          throw treeErrors["goals.goal_tree_proposal.item_operation_invalid"]("Unknown proposal decision", { key: "common.error.invalid" });
+        }
         if (ids.has(itemId)) {
           throw treeErrors["goals.goal_tree_proposal.decision_item_duplicate"]("Repeated decision on the same proposal item", { key: "goals.error.decision-item-duplicate" });
         }
@@ -183,7 +186,7 @@ export function createGoalTreeDecisionPlan(ports: {
       const planningConflicts = new Map<string, PlanningGraphIssue>();
       for (const issue of planningIssues) {
         for (const item of itemsById.values()) {
-          if (issue.relation_ids.some((relationId) => relationId.startsWith(`proposal:${item.item_id}:`))) {
+          if (issue.relation_ids.some((relationId) => relationId === `proposal:${item.item_id}:0`)) {
             planningConflicts.set(item.item_id, issue);
           }
         }
@@ -270,7 +273,7 @@ export function createGoalTreeCheckApplication(ports: {
         const conflictItemIds = proposal.items
           .filter((item) => conflictItemIdSet.has(item.item_id))
           .map((item) => item.item_id);
-        const planningIssues = ports.goals.planning.proposalGraphIssues(input.project_id, proposal.items);
+        const planningIssues = ports.goals.planning.proposalGraphIssues(input.project_id, checkedItems.filter(item => item.state === "pending"));
         const cursor = ports.governance.records.recordGoalTreeCheck({
           project_id: input.project_id, proposal_id: canonicalProposalId, actor_id: actorId,
           conflict_item_ids: conflictItemIds, planning_issue_codes: planningIssues.map(issue => issue.code), at: now,

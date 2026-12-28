@@ -10,10 +10,10 @@ import { GoalProjectApplication, goalsQueryOf } from "./fixtures/goal-applicatio
 // The rules a Goal event-state write goes through, in the order they are checked: replay by idempotency key, then the goal is
 // writable (goal-writable.ts: not in the trash, not archived) and owned by the event state, then a cancelled goal takes only an
 // ordinary record (note, progress, acknowledgement) or an explicit resume. Where each rule lives:
-// - modules/goals/src/event-state-write.ts holds the whole chain (`mutateGoalEventState`, `requireOwnedWritableGoal`,
+// - plugins/native/goals/src/module/event-state-authorization.ts holds the whole chain (`mutateGoalEventState`, `requireOwnedWritableGoal`,
 //   `cancelledGoalTakes`) for note, progress, agreement change, concern, decision request, decision citation and resume. So a
 //   cancelled goal's refusal of an agreement change comes from there.
-// - modules/goals/src/event-state-effects.ts `submitClosure` does not go through `mutate`: after the replay and
+// - plugins/native/goals/src/module/event-state-effects.ts `submitClosure` does not go through `mutate`: after the replay and
 //   `requireOwnedWritable` it has its own `goals.event_closure.cancelled` check, so a closure on a cancelled goal is refused by
 //   that check and not by the moved functions. The two checks give the same code.
 // This file pins both from the public application.
@@ -48,11 +48,9 @@ function versions(app: GoalProjectApplication, goalId: string) {
 
 type Data = ReturnType<typeof fixture>;
 
-// Only a satisfied goal can be archived and nothing in this file satisfies one, so the fact is set the way the other archive
-// tests set it (tests/v1.test.ts); the archive itself goes through the public application.
+// Archiving a goal does not change its completion status.
 function archiveGoal(data: Data, goalId: string, key: string): void {
-  data.store.db.prepare("UPDATE goals SET fulfillment_state = 'satisfied' WHERE goal_id = ?").run(goalId);
-  data.app.goals.lifecycle.setArchived(BOARD, { goal_id: goalId, archived: true, reason: "整理已完成目标" }, { actor_id: "user-1", idempotency_key: key });
+  data.app.goals.lifecycle.setArchived(BOARD, { goal_id: goalId, archived: true, reason: "移出日常列表" }, { actor_id: "user-1", idempotency_key: key });
 }
 
 function createOwnedGoal(app: GoalProjectApplication, key: string): string {

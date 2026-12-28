@@ -131,15 +131,23 @@ function createDecisionPoster(goalId: () => string, disconnected: () => Error, p
 function readBreak(status: HTMLElement | null, error: unknown, form: string | undefined): void {
   if (!status) return;
   status.hidden = false;
-  molisWorkRequest.show(status, error, globalThis.t.text("goals.event-document-client.read-disconnected"));
-  status.append(" · " + globalThis.t.text("goals.event-document-client.saved-retry-reading-will-not-write-another-record"));
+  // A conflict or an unconfirmed write and its call ID remain visible alongside a failed read.
+  status.querySelector("[data-failed-read]")?.remove();
+  const issue = document.createElement("span");
+  issue.dataset.failedRead = "";
+  status.append(issue);
+  molisWorkRequest.show(issue, error, globalThis.t.text("goals.event-document-client.read-disconnected"));
+  const saved = status.closest<HTMLFormElement>("[data-event-form]")?.dataset.writeReceipt;
+  issue.append(" · " + (saved
+    ? globalThis.t.text("goals.event-document-client.saved-retry-reading-will-not-write-another-record")
+    : globalThis.t.text("goals.event-document-client.check-before-resubmit")));
   const retry = document.createElement("button");
   retry.type = "button";
   retry.className = "mw-btn mw-btn--secondary";
   // A failed read must keep the intended destination, not reopen a form already saved.
   retry.dataset.retryRead = form || "";
   retry.textContent = globalThis.t.text("goals.event-document-client.retry-reading");
-  status.append(retry);
+  issue.append(retry);
 }
 
 /** Whether a form may be sent as it stands; a refusal says why in the form's status line. */
@@ -182,11 +190,15 @@ function createRecoveryFlow(
       // What this key recorded is an earlier sending: what the form says now is still to be sent, as a new one.
       delete form.dataset.idempotencyKey;
       drafts.save(form);
+      const message = globalThis.t.text("goals.event-document-client.conflict-not-saved");
+      const failure = responseFailure(body, statusCode, message);
       if (status) {
         status.hidden = false;
-        molisWorkRequest.show(status, responseFailure(body, statusCode, globalThis.t.text("goals.event-document-client.saved-reading-current-facts-back")));
+        molisWorkRequest.show(status, failure);
       }
-      try { await reread(currentGoal, restore); } catch (readError) { readBreak(status, readError, restore.form); }
+      try {
+        if (await reread(currentGoal, restore)) showError?.(message, failure);
+      } catch (readError) { readBreak(status, readError, restore.form); }
       return;
     }
     const current = await readEventState(currentGoal);
@@ -211,7 +223,7 @@ function createRecoveryFlow(
       reading.hold = escapeHtml(globalThis.t.text("goals.event-document-client.close-out-did-not-take-effect")) + "<ul>" + (body.unmet_reasons || []).map((item) => "<li>" + escapeHtml(unmetReasonWords(item)) + "</li>").join("") + "</ul>";
       if (status) { status.hidden = false; status.innerHTML = reading.hold; }
     }
-    const nextForm = body.completion_applied === false ? restore.form : "";
+    const nextForm = refused ? restore.form : "";
     try {
       const replaced = await reread(currentGoal, { ...restore, form: nextForm });
       if (!replaced) return;
@@ -236,14 +248,19 @@ function createRecoveryFlow(
   };
 
   const retryRead = async (button: HTMLElement) => {
-    const status = button.closest("[data-event-form]")?.querySelector<HTMLElement>("[data-form-status]") ?? null;
+    const owner = button.closest<HTMLFormElement>("[data-event-form]");
+    if (!owner?.isConnected || button.getAttribute("aria-busy") === "true") return;
+    const status = owner.querySelector<HTMLElement>("[data-form-status]");
+    button.setAttribute("aria-busy", "true");
     const form = button.dataset.retryRead;
     try {
-      if (await reread(goalId(), { ...captureRestore(), form })) showStatus?.(globalThis.t.text("goals.event-document-client.saved-top-now-shows-current-authoritative-state"));
+      if (await reread(goalId(), { ...captureRestore(), form })) showStatus?.(owner.dataset.writeReceipt
+        ? globalThis.t.text("goals.event-document-client.saved-top-now-shows-current-authoritative-state")
+        : globalThis.t.text("goals.event-document-client.check-after-reload"));
     } catch (error) {
       readBreak(status, error, form);
       showError?.(globalThis.t.text("goals.event-document-client.read-disconnected"), error);
-    }
+    } finally { button.removeAttribute("aria-busy"); }
   };
 
   const retryAgainstCurrent = async (article: HTMLElement) => {
@@ -329,7 +346,7 @@ export function createEventSubmission(
   };
 
   const submitForm = async (form: HTMLFormElement) => {
-    if (form.getAttribute("aria-busy") === "true") return;
+    if (form.getAttribute("aria-busy") === "true" || form.dataset.writeReceipt) return;
     const article = root(), currentGoal = goalId(), kind = form.dataset.eventForm || "";
     if (kind === "closure") reading.hold = "";
     const status = form.querySelector<HTMLElement>("[data-form-status]");
@@ -347,7 +364,7 @@ export function createEventSubmission(
     if (fields) fields.inert = true;
     const buttons = [...form.querySelectorAll<HTMLButtonElement>("button:not(:disabled)")];
     buttons.forEach(button => { button.disabled = true; });
-    const submit = form.querySelector<HTMLElement>("[type=submit]");
+    const submit = form.querySelector<HTMLButtonElement>("[type=submit]");
     const submitLabel = submit?.textContent ?? "";
     if (submit) submit.textContent = globalThis.t.text("goals.event-document-client.saving");
     const restore: EventRestore = { ...captureRestore(), form: kind };
@@ -380,12 +397,13 @@ export function createEventSubmission(
       else showError?.(message, error);
     } finally {
       form.removeAttribute("aria-busy");
-      if (fields) fields.inert = false;
-      buttons.forEach(button => { button.disabled = false; });
+      const awaitingRead = Boolean(form.dataset.writeReceipt && status?.querySelector("[data-retry-read]"));
+      if (fields) fields.inert = awaitingRead;
+      buttons.forEach(button => { button.disabled = awaitingRead && button === submit; });
       if (submit) submit.textContent = submitLabel;
       // A material whose pinning got no answer is no longer ticked: the draft follows.
       if (form.isConnected && !form.dataset.writeReceipt) drafts.save(form);
-      if (form.isConnected && !form.hidden) (form.querySelector<HTMLElement>(":invalid") || submit)?.focus();
+      if (form.isConnected && !form.hidden) (status?.querySelector<HTMLElement>("[data-retry-read]") || form.querySelector<HTMLElement>(":invalid") || submit)?.focus();
     }
   };
 

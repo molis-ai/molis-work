@@ -18,12 +18,9 @@ import { applySqliteBaseline, bindDatabaseSpace, ensureStorageSpace, openPartiti
 import { CODING_OPENED, CODING_UNAVAILABLE, codingView } from "./fixtures/coding-view.js";
 
 /**
- * PLIB-14 (S8; specs/archive/plugin-project-database/spec.md §2.3 and §2.4): Goals' tables in a project's library are Goals' own, declared in
- * its Manifest and opened by the platform like Feed's and Schedule's (Coding keeps its own partition library). When they no longer match Goals' ledger row (another
- * publisher, another version, a changed shape), Goals alone is refused: its actions are not in the project's directory and a call to one
- * is refused, the refusal the platform recorded is the one the library keeps, and the library itself opens, with the other plugins
- * working as usual. Nothing in it is repaired, recreated or recorded anew. Each case changes Goals' row or table in a one-off Home,
- * the way a different build or a hand edit would.
+ * PLIB-14 (S8; specs/archive/plugin-project-database/spec.md §2.3 and §2.4). A damaged Goals partition or one bound to another
+ * storage space blocks Goals alone. The project and sibling plugins still work, and the Host leaves the refused library untouched.
+ * A readable partition in the right space may have extra columns or be missing a declared table (SLIM-05).
  */
 const OTHERS = [CODING_PLUGIN_ID, FEED_PLUGIN_ID, SCHEDULE_PLUGIN_ID];
 /** The directory lists only what the caller may call, so the person asking holds what these plugins' actions need. */

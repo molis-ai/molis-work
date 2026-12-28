@@ -3,6 +3,7 @@ import { goalRelationTypes, type GoalRelationRecord } from "../contract/goals.js
 import { defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import { validatePlanningGraph } from "./planning.js";
+import { validWorkEventPayload } from "./event-facts-records.js";
 
 const errors = defineErrorCodes('goals', { replica_invalid: 'invalid' });
 
@@ -13,29 +14,37 @@ export function validateGoalReplication(rows: ProjectReplicaRows): void {
   const goals = new Map(rows.goals!.map(row => [row.goal_id, row]));
   if (roots[0]!.active_goal_id !== null && !goals.has(roots[0]!.active_goal_id)) invalid();
   const events = new Map(rows.goal_work_events!.map(row => [row.event_id, row]));
+  const concerns = new Map(rows.goal_event_concerns!.map(row => [row.concern_id, row]));
+  const sameGoalEvent = (row: ProjectReplicaRow, id: ProjectReplicaRow[string]) =>
+    typeof id === "string" && !!id.trim() && events.get(id)?.goal_id === row.goal_id;
   // Requirements live on the platform's acceptance now, so a Goal may bind or scope one added there (or an original
   // acceptance criterion) without a row in `goal_requirement_links`, and two Goals may share the same custom `requirement_id`.
   const requirementLinks = new Set<string>();
   for (const row of rows.goal_requirement_links!) {
     if (typeof row.goal_id !== 'string' || !goals.has(row.goal_id)) invalid();
     if (typeof row.requirement_id !== 'string' || !row.requirement_id.trim()) invalid();
-    const key = `${row.goal_id}\u0000${row.requirement_id}`;
+    const key = JSON.stringify([row.goal_id, row.requirement_id]);
     if (requirementLinks.has(key)) invalid();
     requirementLinks.add(key);
   }
   for (const [table, list] of Object.entries(rows)) for (const row of list) {
     if (table !== 'goals' && row.goal_id !== undefined && row.goal_id !== null && !goals.has(row.goal_id)) invalid();
     if (row.requirement_id !== undefined && (typeof row.requirement_id !== 'string' || !row.requirement_id.trim())) invalid();
-    if (table.startsWith('goal_event_') && row.event_id && !events.has(row.event_id)) invalid();
-    if (row.resolution_event_id && !events.has(row.resolution_event_id)) invalid();
+    if (table.startsWith('goal_event_') && row.event_id !== undefined) {
+      // The initial outcome is recorded when the goal is adopted, before it has an event of its own.
+      const initial = table === "goal_event_agreements" && row.version === 1 && (row.event_id === "" || row.event_id === null);
+      if (!initial && !sameGoalEvent(row, row.event_id)) invalid();
+    }
+    if (row.resolution_event_id != null && !sameGoalEvent(row, row.resolution_event_id)) invalid();
     if (table === 'goal_event_closures' && row.acceptance_round != null && !(Number.isSafeInteger(row.acceptance_round) && Number(row.acceptance_round) >= 0)) invalid();
-    if (row.scope_json) validateScope(row, parseJson(row.scope_json), events);
+    if (row.scope_json !== undefined) validateScope(row, parseJson(row.scope_json), events, concerns);
     if (table === 'goal_event_concerns') validateCitedSubjects(row.cited_subjects_json);
+    if (table === 'goal_work_events' && !validWorkEventPayload(row.kind, parseJson(row.payload_json))) invalid();
   }
   for (const row of rows.goal_event_configs!) {
     if (!rows.goal_event_config_versions!.some(v => v.goal_id === row.goal_id && v.version === row.current_version)) invalid();
   }
-  for (const row of rows.goal_event_config_versions!) if (!events.has(row.config_event_id)) invalid();
+  for (const row of rows.goal_event_config_versions!) if (!sameGoalEvent(row, row.config_event_id)) invalid();
   for (const row of rows.goal_relations!) {
     if (!goals.has(row.from_goal_id) || !goals.has(row.to_goal_id) || row.from_goal_id === row.to_goal_id) invalid();
     if (!(goalRelationTypes as readonly string[]).includes(String(row.type))) invalid();
@@ -53,11 +62,15 @@ function parseJson(value: ProjectReplicaRow[string]): unknown {
   try { return JSON.parse(String(value)); } catch { invalid(); }
 }
 
-function validateScope(row: ProjectReplicaRow, value: unknown, events: Map<ProjectReplicaRow[string], ProjectReplicaRow>): void {
+function validateScope(row: ProjectReplicaRow, value: unknown, events: Map<ProjectReplicaRow[string], ProjectReplicaRow>,
+  concerns: Map<ProjectReplicaRow[string], ProjectReplicaRow>): void {
   if (!isRecord(value)) invalid();
   const scope = value;
   if (scope.requirement_ids !== undefined) {
     if (!Array.isArray(scope.requirement_ids) || (scope.requirement_ids as unknown[]).some(id => typeof id !== 'string' || !id.trim())) invalid();
+  }
+  if (scope.concern_ids !== undefined) {
+    if (!Array.isArray(scope.concern_ids) || scope.concern_ids.some(id => typeof id !== 'string' || concerns.get(id)?.goal_id !== row.goal_id)) invalid();
   }
   if (scope.event_ids !== undefined) {
     if (!Array.isArray(scope.event_ids) || (scope.event_ids as unknown[]).some(id => typeof id !== 'string' || !events.has(id) || events.get(id)!.goal_id !== row.goal_id)) invalid();
@@ -113,7 +126,7 @@ export function goalReplicationDefinition(): ProjectReplicaDefinition {
     ],
     journalTypes: ["board.%","goal.%","relation.%","policy.%"],
     receiptOperations: ["initialize_board","set_active_goal","create_goal","create_goal_intent","add_relation","deactivate_relation","save_project_policy","set_goal_archived","set_goal_trashed","configure_goal_events_request","configure_goal_events","report_goal_events","record_goal_progress","record_goal_note","acknowledge_goal_event","apply_goal_concern","request_goal_decision","cite_goal_decision","record_goal_user_decision","submit_goal_event_closure","resume_goal_event_work","set_goal_event_agreement"],
-    sequenceFields: ["journal_seq","based_on_cursor","observed_event_cursor","goal_event_cursor","event_list_next_cursor","event_cursor","next_cursor"],
+    sequenceFields: ["journal_seq","based_on_cursor","observed_event_cursor","goal_event_cursor","event_list_next_cursor","event_cursor","next_cursor","previous_cursor"],
     validate: validateGoalReplication,
   };
 }

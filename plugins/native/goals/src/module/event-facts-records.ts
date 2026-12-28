@@ -1,6 +1,8 @@
 import { libraryPartition } from "./command-support.js";
 import type { GoalEventTypeDefinition, GoalEventRequirementBinding, GoalEventRequirementSource, GoalRequirementLink } from "../contract/goals.js";
-import { storedJson } from "../stored-json.js";
+import { storedJson, storedRecordErrors } from "../stored-json.js";
+import { goalEventSystemOperations } from "../contract/goals.js";
+import { isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import { rowText, sqliteJson, type GoalsSqliteDatabase } from "./repository.js";
 
 type Row = Record<string, unknown>;
@@ -151,8 +153,10 @@ export function createGoalEventRequirementRecords(db: GoalsSqliteDatabase) {
       VALUES (?, ?, ?, ?, ?)
     `).run(input.goal_id, input.requirement_id, input.origin == null ? null : sqliteJson(input.origin), input.created_in_config_version, input.created_at);
   },
-    linkedGoal(requirementId: string): string | null {
-    const row = db.prepare("SELECT goal_id FROM goal_requirement_links WHERE requirement_id = ?").get(requirementId) as Row | undefined;
+    linkedGoal(requirementId: string, goalId: string): string | null {
+    // A custom requirement id is unique only within its goal. Prefer an exact match to a link on a different goal.
+    const row = db.prepare("SELECT goal_id FROM goal_requirement_links WHERE requirement_id = ? ORDER BY goal_id = ? DESC LIMIT 1")
+      .get(requirementId, goalId) as Row | undefined;
     return row ? rowText(row.goal_id) : null;
   },
     listLinks(goalId: string): GoalRequirementLink[] {
@@ -324,7 +328,18 @@ export function createGoalWorkEventRecords(db: GoalsSqliteDatabase) {
 }
 export type GoalWorkEventRecords = ReturnType<typeof createGoalWorkEventRecords>;
 
+export function validWorkEventPayload(kind: unknown, payload: unknown): payload is Record<string, unknown> {
+  if (!isRecord(payload)) return false;
+  if (kind === "system") return (goalEventSystemOperations as readonly unknown[]).includes(payload.operation);
+  return kind === "configuration" || kind === "report";
+}
+
 function mapWorkEvent(row: Row, partition: string): StoredWorkEvent {
+  const payload = storedJson(row, "goal_work_events", "payload_json", {});
+  if (!validWorkEventPayload(row.kind, payload)) {
+    throw storedRecordErrors.record_unreadable("Invalid stored goal event", { key: "common.error.internal" },
+      { storage: { table: "goal_work_events", column: "payload_json", row_ref: String(row.stored_row) } });
+  }
   return {
     event_id: rowText(row.event_id),
     project_id: partition,
@@ -333,7 +348,7 @@ function mapWorkEvent(row: Row, partition: string): StoredWorkEvent {
     type_id: row.type_id == null ? null : rowText(row.type_id),
     type_version: row.type_version == null ? null : Number(row.type_version),
     title: rowText(row.title),
-    payload: storedJson(row, "goal_work_events", "payload_json", {}),
+    payload,
     actor_id: rowText(row.actor_id),
     actor_kind: nullableActorKind(row.actor_kind),
     received_at: rowText(row.received_at),

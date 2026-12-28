@@ -1,7 +1,6 @@
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginRouteBinding } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { goalsFailure, goalsRoute } from "./events.js";
-import { randomUUID } from "node:crypto";
+import { goalRetryKey, goalsFailure, goalsRoute, optionalText, textArray } from "./events.js";
 import type { GoalsRoutePorts, GoalsRouteContext } from "./events.js";
 import { goalsActions } from "../actions.js";
 import type { PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
@@ -18,24 +17,20 @@ export function goalCreateRoutes(ports: GoalsRoutePorts): PluginRouteBinding[] {
       if (!result) throw new ActionError("actions.input_invalid", `Missing required goal field ${name}`, { text_key: "goals.error.goal.title-required" });
       return result;
     };
-    const optionalText = (name: string): string | undefined => {
-      const result = typeof body[name] === "string" ? body[name].trim() : "";
-      return result || undefined;
-    };
-    const draftText = (name: string): string => typeof body[name] === "string" ? body[name].trim() : "";
-    const priority = body.priority == null ? undefined : Number(body.priority);
+    const draftText = (name: string): string => optionalText(body[name]) ?? "";
+    const priority = body.priority == null ? undefined :
+      typeof body.priority === "number" || (typeof body.priority === "string" && body.priority.trim()) ? Number(body.priority) : NaN;
     if (priority != null && (!Number.isFinite(priority) || priority < 0 || priority > 100)) {
       return goalsFailure(new ActionError("actions.input_invalid", "Goal priority must be a number from 0 to 100", { text_key: "goals.error.priority-invalid" }));
     }
     const acceptanceStatements = [
       ...new Set(
-        (Array.isArray(body.acceptance_criteria) ? body.acceptance_criteria : [])
-          .filter((value): value is string => typeof value === "string")
+        (textArray(body.acceptance_criteria) ?? [])
           .map((value) => value.trim())
           .filter(Boolean),
       ),
     ];
-    const goalId = optionalText("goal_id"), parentGoalId = optionalText("parent_goal_id");
+    const goalId = optionalText(body.goal_id), parentGoalId = optionalText(body.parent_goal_id);
     const created = await context.actions.invoke(goalsActions.create, {
       ...(goalId ? { goal_id: goalId } : {}),
       title: requiredText("title"),
@@ -46,14 +41,13 @@ export function goalCreateRoutes(ports: GoalsRoutePorts): PluginRouteBinding[] {
       ...(parentGoalId ? { parent_goal_id: parentGoalId } : {}),
       dependency_goal_ids: [
         ...new Set(
-          (Array.isArray(body.dependency_goal_ids) ? body.dependency_goal_ids : [])
-            .filter((value): value is string => typeof value === "string")
+          (textArray(body.dependency_goal_ids) ?? [])
             .map((value) => value.trim())
             .filter(Boolean),
         ),
       ],
       requirements: acceptanceStatements.map((statement) => ({ statement })),
-      idempotency_key: String(body.idempotency_key ?? `web-goal-${randomUUID()}`),
+      idempotency_key: goalRetryKey(body, "web-goal"),
       source_kind: "web",
     });
     return { status: 201, body: {
@@ -89,7 +83,7 @@ export function goalDeliverableRoutes(ports: GoalsRoutePorts): PluginRouteBindin
       const value = body.reference as { version_uuid?: unknown } | undefined;
       const reference = { version_uuid: typeof value?.version_uuid === "string" ? value.version_uuid : "" };
       const result = subject && body.delivered
-        ? await context.actions.invoke(goalsActions.deliverablesPin, { goal_id: goalId, subject: { kind: String(subject.kind ?? ""), id: String(subject.id ?? "") } })
+        ? await context.actions.invoke(goalsActions.deliverablesPin, { goal_id: goalId, subject: { kind: optionalText(subject.kind) ?? "", id: optionalText(subject.id) ?? "" } })
         : body.delivered
           ? await context.actions.invoke(goalsActions.deliverablesAdd, { goal_id: goalId, reference })
           : await context.actions.invoke(goalsActions.deliverablesRemove, { goal_id: goalId, reference });
@@ -124,7 +118,7 @@ function goalArtifactInputRoutes(ports: GoalsRoutePorts): PluginRouteBinding[] {
       // A work object (not yet a version) taken as 「固定这一版」 is pinned through its owner first.
       const subject = body.subject as { kind?: unknown; id?: unknown } | undefined;
       const result = subject && body.used
-        ? await context.actions.invoke(goalsActions.artifactInputsPin, { goal_id: goalId, subject: { kind: String(subject.kind ?? ""), id: String(subject.id ?? "") } })
+        ? await context.actions.invoke(goalsActions.artifactInputsPin, { goal_id: goalId, subject: { kind: optionalText(subject.kind) ?? "", id: optionalText(subject.id) ?? "" } })
         : body.used ? await context.actions.invoke(goalsActions.artifactInputsAdd, { goal_id: goalId, reference })
           : await context.actions.invoke(goalsActions.artifactInputsRemove, { goal_id: goalId, reference });
       return { status: 200, body: result };
@@ -160,20 +154,20 @@ export function goalLifecycleRoutes(ports: GoalsRoutePorts): PluginRouteBinding[
   return [
     goalsRoute("goals.active", ports, async (context) => {
       const body = context.body;
-      const reason = typeof body.reason === "string" ? body.reason.trim() : "";
+      const reason = optionalText(body.reason) ?? "";
       const result = await context.actions.invoke(goalsActions.active, { goal_id: context.params.goalId!, ...(reason ? { reason } : {}),
-        idempotency_key: String(body.idempotency_key ?? `web-active-goal-${randomUUID()}`) });
+        idempotency_key: goalRetryKey(body, "web-active-goal") });
       return { status: 200, body: result };
     }),
     goalsRoute("goals.archive", ports, async (context) => {
       const body = context.body;
       if (typeof body.archived !== "boolean") return goalsFailure(new ActionError("actions.input_invalid", "archived must be a boolean", { text_key: "common.error.invalid" }));
-      const reason = typeof body.reason === "string" ? body.reason.trim() : "";
+      const reason = optionalText(body.reason) ?? "";
       const result = await context.actions.invoke(goalsActions.archive, {
         goal_id: context.params.goalId!,
         archived: body.archived,
         ...(reason ? { reason } : {}),
-        idempotency_key: String(body.idempotency_key ?? `web-archive-${randomUUID()}`),
+        idempotency_key: goalRetryKey(body, "web-archive"),
       });
       return { status: 200, body: result };
     }),
@@ -183,8 +177,8 @@ export function goalLifecycleRoutes(ports: GoalsRoutePorts): PluginRouteBinding[
       const result = await context.actions.invoke(goalsActions.trash, {
         goal_id: context.params.goalId!,
         trashed: body.trashed,
-        reason: String(body.reason ?? "").trim(),
-        idempotency_key: String(body.idempotency_key ?? `web-trash-${randomUUID()}`),
+        reason: optionalText(body.reason) ?? "",
+        idempotency_key: goalRetryKey(body, "web-trash"),
       });
       return { status: 200, body: result };
     }),
@@ -216,11 +210,11 @@ export function goalRelationRoutes(ports: GoalsRoutePorts): PluginRouteBinding[]
   ];
 }
 
-/** Both relation writes take an optional reason; the key the caller sent outside the body comes before one inside it. */
+/** Both relation writes take the optional reason and retry key from the request body. */
 function relationWrite(context: GoalsRouteContext) {
   const body = context.body;
-  const reason = typeof body.reason === "string" ? body.reason.trim() : "";
-  return { body, write: { idempotency_key: String(body.idempotency_key || randomUUID()), reason } };
+  const reason = optionalText(body.reason) ?? "";
+  return { body, write: { idempotency_key: goalRetryKey(body, "web-relation"), reason } };
 }
 
 /** Every route `goalsManifest.routes` declares, one handler each (PG094-09); whoever mounts them supplies the ports. */

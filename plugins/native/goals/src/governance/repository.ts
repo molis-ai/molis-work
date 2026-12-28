@@ -72,7 +72,10 @@ export function createGovernanceRepository(db: GovernanceSqliteDatabase, journal
       decisionsByProposal.set(decision.proposal_id, [
         ...(decisionsByProposal.get(decision.proposal_id) ?? []), decision,
       ]);
-      latestDecisionByItem.set(decision.item_id, decision);
+      // A final decision supersedes all previous conflicts, including events recorded in the same millisecond.
+      if (decision.decision !== "conflict" || latestDecisionByItem.get(decision.item_id)?.decision === "conflict" || !latestDecisionByItem.has(decision.item_id)) {
+        latestDecisionByItem.set(decision.item_id, decision);
+      }
     }
     const itemsByProposal = new Map<string, GoalTreeProposalItemRecord[]>();
     for (const row of db.prepare(

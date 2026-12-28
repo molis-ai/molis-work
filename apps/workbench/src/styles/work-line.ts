@@ -1,3 +1,5 @@
+import { columnStart } from "./page-column.js";
+
 /** Original task float geometry shared by the workbench and Home Assistant. */
 export const TASK_FLOAT_STYLES = `
 /* Where the task float stands (work-line-layout.ts measures and says which): in the information column's place where the
@@ -356,7 +358,7 @@ const WL_SHEET_2 = /* @__PURE__ */ (() => `.work-req-head,.work-req-why{align-it
    columns — what the owner gave and what is asked, then who registered it, how it stands, where it is kept and the tasks done
    for it. One column where its pane is narrow, the owner's part first. */
 .work-event-page-slot{height:100%;overflow:auto;container-type:inline-size;background:var(--paper)}
-.work-event-page-sheet{display:flex;flex-direction:column;gap:20px;max-width:1120px;margin:0 auto;padding:24px 32px 40px;box-sizing:border-box}
+.work-event-page-sheet{display:flex;flex-direction:column;gap:20px;max-width:1120px;margin:0 auto 0 ${columnStart("1120px")};padding:24px 32px 40px;box-sizing:border-box}
 .work-event-page-head>h2{display:flex;align-items:center;gap:10px;min-width:0;min-height:28px;margin:0;color:var(--ink);font-size:20px;font-weight:600;line-height:28px}
 .work-event-page-head strong{min-width:0;${WL_ELLIPSIS};font-weight:inherit}
 .work-event-page-head .work-event-mark{width:24px;height:24px;border-radius:8px}
@@ -484,40 +486,9 @@ const ML_SHEET_0 = /* @__PURE__ */ (() => `
   .ml-create-form .mw-btn__key{display:none}
 }
 .ml-create-input{flex:1 1 auto;min-width:0;height:32px;min-height:32px;padding:0 10px;font-size:12px;box-sizing:border-box}
-body.immersive-workbench :is(.ml-hold-dialog,.ml-item-page) .mw-btn--secondary:not(:disabled){background:var(--control-fill);border-color:var(--line)}
-body.immersive-workbench :is(.ml-hold-dialog,.ml-item-page) .mw-btn--secondary:hover:not(:disabled){background:var(--nav-hover);border-color:var(--line-strong)}
+body.immersive-workbench .ml-hold-dialog .mw-btn--secondary:not(:disabled){background:var(--control-fill);border-color:var(--line)}
+body.immersive-workbench .ml-hold-dialog .mw-btn--secondary:hover:not(:disabled){background:var(--nav-hover);border-color:var(--line-strong)}
 .ml-no-match{margin:8px;font-size:12px;color:var(--muted)}
-
-/* Organize Mainline modal/cover dialog (higher specificity than dialog.mw-dialog's 420px default) */
-
-/* Lightweight Item First Page (Option A reading flow, aligned with 36A First Page) */
-.ml-item-page{max-width:760px;margin:0 auto;padding:32px 28px 64px;display:flex;flex-direction:column;gap:24px;color:var(--ink)}
-.ml-item-page-head{display:flex;flex-direction:column;gap:10px;padding-bottom:18px;border-bottom:1px solid var(--line)}
-.ml-item-kicker{margin:0;font-size:12px;font-weight:500;color:var(--muted)}
-.ml-item-title-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
-.ml-item-title-row h1{min-width:0;margin:0;overflow-wrap:anywhere;font-size:24px;font-weight:600;line-height:1.25;letter-spacing:-.01em}
-.ml-item-rename-form{display:flex;align-items:center;gap:6px;flex:1 1 240px}
-.ml-item-actions{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
-.ml-item-remove-btn.mw-btn--ghost:not(:disabled){border-color:transparent;color:var(--muted)}
-.ml-item-remove-btn.mw-btn--ghost:hover:not(:disabled){color:var(--red);background:color-mix(in srgb,var(--red) 8%,transparent);border-color:color-mix(in srgb,var(--red) 20%,transparent)}
-.ml-item-convert-wrap{position:relative;display:inline-flex;gap:6px;flex-wrap:wrap}
-.ml-item-sections{display:flex;flex-direction:column;gap:18px}
-.ml-item-section{display:flex;flex-direction:column;gap:8px}
-.ml-item-section-head{display:flex;align-items:center;gap:8px;margin:0;font-size:13px;font-weight:600;color:var(--ink-soft)}
-.ml-item-section-head em{font-style:normal;font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums}
-.ml-item-section-list{display:flex;flex-direction:column;gap:4px}
-.ml-item-event-row{display:flex;align-items:center;gap:10px;width:100%;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--paper);color:var(--ink);font:inherit;font-size:13px;text-align:left;cursor:pointer;transition:background-color ${ML_HOVER},border-color ${ML_HOVER}}
-.ml-item-event-row:hover{background:var(--desk);border-color:var(--line-strong)}
-.ml-item-event-row[data-waiting="true"]{border-color:color-mix(in srgb,var(--amber) 45%,var(--line))}
-.ml-item-event-body{flex:1 1 auto;min-width:0;display:flex;flex-direction:column;gap:2px}
-.ml-item-event-body strong{${ML_ELLIPSIS};font-weight:500}
-.ml-item-event-body small{${ML_ELLIPSIS};color:var(--muted);font-size:12px}
-.ml-item-empty{display:flex;flex-direction:column;gap:10px;padding:24px 20px;border-radius:12px;background:var(--desk);border:1px solid var(--line)}
-.ml-item-empty h2{margin:0;font-size:15px;font-weight:600}
-.ml-item-empty p{margin:0;font-size:13px;color:var(--muted);line-height:1.55}
-.ml-item-empty-acts{display:flex;flex-wrap:wrap;gap:8px;margin-top:4px}
-.ml-item-contents-strip{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 14px;border-radius:10px;background:var(--desk);border:1px solid var(--line);font-size:13px}
-.ml-item-contents-strip[hidden]{display:none}
 
 /* Right sidebar 「这件事的东西」 */
 .side-item-contents{display:flex;flex-direction:column;flex:1 1 auto;min-height:0;overflow:hidden}
@@ -569,7 +540,6 @@ dialog.mw-dialog.ml-hold-dialog::backdrop{background:var(--scrim)}
   .ml-item-acts{opacity:1}
 }
 @media (max-width:760px){
-  .ml-item-page{padding:20px 16px 48px}
 }
 @media (max-width:540px){
 }

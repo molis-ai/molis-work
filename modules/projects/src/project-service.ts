@@ -372,10 +372,12 @@ export class ProjectService {
     return this.repository.projects.removeProject(requiredProjectId(projectId));
   }
 
-  syncStagedPlugins(projectId: string, desiredPlugins: readonly ProjectPluginId[], actorId: string): void {
-    const id = requiredProjectId(projectId);
-    if (!desiredPlugins.every(isPluginUuid)) throw errors.plugin_not_found("Invalid staged plugin UUID", { key: "common.error.invalid" });
-    const desired = new Set(desiredPlugins);
+  syncStagedPlugins(projectId: string, desiredPlugins: readonly ProjectPluginId[], actorId: string, switchedOff: readonly ProjectPluginId[]): void {
+    const id = requiredProjectId(projectId), actor = requiredActorId(actorId);
+    const desired = new Set(desiredPlugins), disabled = new Set(switchedOff);
+    if (!desiredPlugins.every(isPluginUuid) || !switchedOff.every(plugin => desired.has(plugin))) {
+      throw errors.plugin_not_found("Invalid staged plugin UUID", { key: "common.error.invalid" });
+    }
     this.repository.transaction(() => {
       const at = this.now();
       for (const existing of this.repository.projects.listProjectPlugins(id)) {
@@ -383,7 +385,8 @@ export class ProjectService {
       }
       for (const pluginId of desired) {
         if (!this.plugins.has(pluginId)) continue;
-        this.repository.projects.addProjectPlugin(id, pluginId, at, requiredActorId(actorId));
+        this.repository.projects.addProjectPlugin(id, pluginId, at, actor);
+        this.repository.projects.setPartitionPluginDisabled(id, pluginId, { disabled: disabled.has(pluginId), at, by: actor });
       }
     });
   }
@@ -430,7 +433,7 @@ export class ProjectService {
 export function createPluginMembershipService(db: ProjectsSqliteDatabase, records: ProjectService) {
   const readSnapshot = (projectId: string): VersionedProjectPluginMembership => {
     const { membership, switched_off, latest_event_id: lastEvent } = records.pluginMembershipWithLatestEvent(projectId);
-    const revision = sha256Json([projectId, [...membership.plugins].sort(), lastEvent]);
+    const revision = sha256Json([projectId, [...membership.plugins].sort(), [...switched_off].sort(), lastEvent]);
     return { ...membership, ...(switched_off.length ? { switched_off } : {}), revision };
   };
 

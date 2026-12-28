@@ -110,6 +110,8 @@ export async function readAssistantPart(
   capture?: (source: AssistantRunSource) => void,
 ): Promise<{ sourceViews: AgentRunView[]; rounds: AssistantRound[]; earlier_rounds?: string; withdrawn_reviews?: AssistantWorkView["withdrawn_reviews"]; unsettled_writes?: AssistantWorkView["unsettled_writes"]; reviews: AssistantPendingReview[]; recovery: boolean; problem?: { message: string; action?: string };
   memory: Map<string, AgentMemoryRecallFact>;
+  /** Host-only. The current work's undo rows use the same project release and language as its steps. */
+  undoTitles?: CapabilityStepReader["titles"];
   queued_inputs?: AssistantWorkView["queued_inputs"] }> {
   const host = await ports.host();
   const adapter = host.adapter(RUNTIME);
@@ -144,6 +146,7 @@ export async function readAssistantPart(
   }) : [];
   const unsettled = await readUnsettledWrites(host, work, session);
   return { rounds, ...earlier, ...(withdrawn.length ? { withdrawn_reviews: withdrawn } : {}), ...(unsettled.length ? { unsettled_writes: unsettled } : {}), sourceViews: [...views.values()], reviews: [...(await readPendingReviews(store, actorId, host, work)).filter(review => review.run_id !== null && waiting.has(review.run_id))], recovery: Boolean(recovery) || waitsForWord(session, session?.latest_run?.phase), memory,
+    undoTitles: stepWords?.titles,
     ...queuedInputs(session),
     ...sessionProblem(recovery, rounds, session) };
 }

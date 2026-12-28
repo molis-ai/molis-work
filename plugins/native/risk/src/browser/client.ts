@@ -730,6 +730,7 @@ function bindEvents(page: RiskPage): void {
 }
 
 export function mountRisk(host: RiskHost): void {
+  host.bindDirectoryPage?.({ capability_id: "risk.directory.list", title: globalThis.t.text("risk.directory.name") });
   const page = riskPage(host, draw);
   if (!page) return;
   // An open risk is read again as it is, its edit left open; anything else is looked for in the overview.

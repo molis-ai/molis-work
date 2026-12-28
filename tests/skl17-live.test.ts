@@ -56,9 +56,16 @@ function catalogAt(position: 2 | 30) {
   return auto;
 }
 
-type Row = { kind: string; provider_id: string; name: string; handle: string; description: string };
+type Row = { kind: string; name: string; handle: string; description: string };
 function skillRows(text: string): Row[] {
-  return (JSON.parse(text.split("\n")[1]!) as Row[]).filter(row => row.kind === "skill");
+  const [header, body] = text.split("\n");
+  const { skill } = JSON.parse(header!);
+  // The reader belongs to the header. A package id beside the handle would misdirect a read.
+  assert.equal(skill.provider_id, SKILLS_PROVIDER_ID);
+  assert.equal(skill.read, skillCatalogActions.readBodies.capability_id);
+  const rows = (JSON.parse(body!) as Row[]).filter(row => row.kind === "skill");
+  assert.ok(rows.every(row => !("provider_id" in row)));
+  return rows;
 }
 
 // This simulated upstream reads the actual tool result. Only the simulation is scripted, including background calls.
@@ -195,7 +202,8 @@ function evaluate(f: Awaited<ReturnType<typeof setup>>, position: number, scenar
   const wasNamed = (ref: SkillSelection) => scenario.named && isDeepStrictEqual(ref, controls.manual);
   const locate = (ref: SkillSelection) => {
     const entry = expected.find(skill => isDeepStrictEqual(skill.ref, ref));
-    const at = rows.findIndex(row => row.provider_id === ref.source.plugin_id && row.name === entry?.name);
+    if (!entry) return null;
+    const at = rows.findIndex(row => row.handle === entry.handle && row.name === entry.name);
     return at < 0 ? null : at + 1;
   };
   const methods = run.activity.filter(item => item.name === "read-round-text" && item.state === "completed" && item.read_material_id === "methods");
@@ -207,8 +215,8 @@ function evaluate(f: Awaited<ReturnType<typeof setup>>, position: number, scenar
   const receipt = ({ ref, handle, call_id }: Pick<SkillPick, "ref" | "handle" | "call_id">) => ({ ref, handle, call_id });
   const checks = {
     completed: completed(state, run.phase),
-    catalog: isDeepStrictEqual(rows.map(row => [row.provider_id, row.name, row.description, row.handle]),
-      expected.map(skill => [skill.ref.source.plugin_id, skill.name, skill.description, skill.handle])),
+    catalog: isDeepStrictEqual(rows.map(row => [row.name, row.description, row.handle]),
+      expected.map(skill => [skill.name, skill.description, skill.handle])),
     position: locate(targetRef) === position && rows[position - 1]?.handle === `s${position}`,
     ...selectionChecks(autoReads, targetRef, position, scenario.expectRead),
     methods: !scenario.expectRead || methods.length > 0,

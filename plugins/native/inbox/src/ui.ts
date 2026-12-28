@@ -31,12 +31,6 @@ export const INBOX_STYLES = `
   [data-inbox-workbench] { --plugin-tint: var(--ink-soft); }
 
   /* —— The list: the page's head over one multi-select listbox. —— */
-  body.immersive-workbench .plugin-stage-shell[data-inbox-workbench] > .inbox-list.plugin-stage-list { display: flex; flex-direction: column; gap: 10px; padding-bottom: 12px; }
-  .inbox-list > .inbox-head { margin-block-end: 6px; }
-  .inbox-views { display: flex; flex-wrap: nowrap; gap: 2px; max-width: 100%; overflow-x: auto; }
-  .inbox-views .mw-toggle { flex: none; display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
-  .inbox-views .mw-toggle small { font-size: 12px; color: var(--muted); }
-  .inbox-views .mw-toggle.is-current small { color: var(--ink-soft); }
   .inbox-partial { margin: 0; padding: 0 4px; font-size: 13px; color: var(--ink-soft); }
   .inbox-more .mw-menu__desc { overflow-wrap: anywhere; }
 
@@ -80,7 +74,7 @@ export const INBOX_STYLES = `
   /* The workbench sets the pane width. The heading, actions and reading text share one measure within it. */
   .inbox-detail { container: inbox-detail / inline-size; }
   .inbox-reading { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: auto; overscroll-behavior: contain; }
-  .inbox-col { width: min(680px, 100% - 64px); margin-inline: auto; overflow-wrap: anywhere; }
+  .inbox-col { margin-inline: var(--mw-page-insets, max(32px, 50% - 340px)); overflow-wrap: anywhere; }
   .inbox-reading > .inbox-col { flex: none; padding: 22px 0 12px; }
   .inbox-bar { display: flex; align-items: center; gap: 16px; min-height: 34px; color: var(--muted); }
   .inbox-bar .inbox-back, .inbox-actions .mw-btn--link, .inbox-source-line .mw-btn--link { gap: 4px; min-height: 34px; color: var(--muted); }
@@ -124,7 +118,6 @@ export const INBOX_STYLES = `
 
   /* The frame's own width also covers a split pane with the directory open. */
   @container plugin-stage (max-width: 720px) {
-    body.immersive-workbench .plugin-stage-shell[data-inbox-workbench] > .inbox-list.plugin-stage-list { padding-inline: var(--mw-page-insets, 12px); }
     .inbox-row { grid-template-columns: 44px minmax(0, 1fr); }
     .inbox-done { width: 44px; height: 44px; }
     body.immersive-workbench .plugin-stage-list .inbox-row > .inbox-entry.mw-stage-entry { padding-left: 2px; }
@@ -132,7 +125,7 @@ export const INBOX_STYLES = `
     body.immersive-workbench .plugin-stage-shell[data-inbox-workbench] .inbox-list > .inbox-empty.mw-empty { padding-top: 32px; }
   }
   @container inbox-detail (max-width: 680px) {
-    .inbox-col { width: calc(100% - 32px); }
+    .inbox-col { margin-inline: 16px; }
     .inbox-reading > .inbox-col { padding-top: 10px; }
     .inbox-bar { gap: 6px 12px; }
     .inbox-scroll > .inbox-col { padding-top: 12px; }

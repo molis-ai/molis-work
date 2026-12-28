@@ -37,7 +37,8 @@ test("the directory includes accepted and mitigating risks in list order without
     store.setStatus(tx, "c", "mitigating", null, "owner", "2026-09-11T12:00:00Z");
     store.setStatus(tx, "d", "closed", null, "owner", "2026-09-13T12:00:00Z");
   });
-  assert.deepEqual(await boundActions.invoke(actions.directoryList, { limit: 10 }), { sections: [{ rows: [
+  assert.deepEqual(await boundActions.invoke(actions.directoryList, { limit: 10 }), { tools: { page: "directory", search: { key: "common.directory-list.search" } },
+    sections: [{ rows: [
     { id: "b", title: "Scope", kind: "risk" }, { id: "c", title: "Budget", kind: "risk" }, { id: "a", title: "Supplier", kind: "risk" },
   ] }], more: 0 });
 });

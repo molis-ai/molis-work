@@ -25,14 +25,14 @@ export function renderMattersSection(say: CatalogSay): string {
   const row = (id: string, title: string, more: object = {}) => ({ id, title, gone: false, pinned: false, state: "" as const, note: "", meta: "", kind: "", open: false, ...more });
   const things = renderMatterThings("guide", [{ key: "t1", title: say("workbench.catalog.matters.guide"), plugin: say("workbench.catalog.matters.documents"), gone: false, removable: true }, { key: "t2", title: say("workbench.catalog.matters.letter"), plugin: say("workbench.catalog.matters.sources"), gone: false, removable: true }]);
   return `<section class="mw-catalog__section" id="matters" data-primitive="matters"><h2>${escapeHtml(say("workbench.catalog.matters.title"))}</h2><div class="mw-catalog__specimens">
-    ${figure(say("workbench.catalog.matters.line"), renderMattersHead("line", "12-24", null) + renderPath(line))}
+    ${figure(say("workbench.catalog.matters.line"), renderMattersHead("line", "12-24", null) + renderPath({ ...line, now: { ...now, matter: { id: "guide", title: say("workbench.catalog.matters.guide"), detail: things } } }))}
     ${figure(say("workbench.catalog.matters.clear"), renderPath({ ...line, now: undefined, next: [], clear: t.text("workbench.matters.clear-next", { when: "12:00", title: say("workbench.catalog.matters.chase") }), idle: [] }))}
     ${figure(say("workbench.catalog.matters.rail"), renderPathRail(line, false, "line"), true)}
     ${figure(say("workbench.catalog.matters.strip"), renderPathStrip(now, false))}
     ${figure(say("workbench.catalog.matters.all"), renderMattersHead("all", "12-24", t.text("workbench.matters.arrange")) + renderMatterList([
       { id: "now", name: t.text("workbench.mainline.group-now"), own: true, rows: [row("guide", say("workbench.catalog.matters.guide"), { state: "you", open: true, note: say("workbench.catalog.matters.ask-gate"), under: things }), row("form", say("workbench.catalog.matters.form"), { state: "running", note: say("workbench.catalog.matters.developer") })] },
       { id: "waiting", name: t.text("workbench.mainline.group-waiting"), own: true, rows: [row("chase", say("workbench.catalog.matters.chase"), { meta: "12:00" })] }], { count: 2, open: false, rows: [] }, { movable: true, adding: false }))}
-    ${figure(say("workbench.catalog.matters.start"), renderMatterStart("dinner", [{ key: "todo", label: say("workbench.catalog.matters.as-todo"), icon: "check" }, { key: "event", label: say("workbench.catalog.matters.as-event"), icon: "calendar" }]) + renderMatterDay("dinner", "event", [{ date: "2026-12-24", label: t.text("workbench.matters.today") }, { date: "2026-12-25", label: t.text("workbench.matters.tomorrow") }], false))}
+    ${figure(say("workbench.catalog.matters.start"), renderMatterStart("dinner") + renderMatterDay("dinner", "event", [{ date: "2026-12-24", label: t.text("workbench.matters.today") }, { date: "2026-12-25", label: t.text("workbench.matters.tomorrow") }], false))}
     ${figure(say("workbench.catalog.matters.empty"), renderMattersEmpty())}
     ${figure(say("workbench.catalog.matters.failed"), renderMattersFailed())}
     ${figure(say("workbench.catalog.matters.loading"), renderMattersLoading())}

@@ -21,7 +21,7 @@ export const renderSideMemory = (): string => `<div class="memory-side" data-sid
 export const MEMORY_SURFACE_STYLES = String.raw`${SELECTION_BAR_STYLES}
 .memory-surface{height:100%;min-width:0;overflow:hidden;color:var(--ink)}
 .memory-page{position:relative;height:100%;overflow:auto;overscroll-behavior:contain}
-.memory-axis{box-sizing:border-box;padding:38px max(18px,(100% - 680px)/2) 96px;font-size:15px;line-height:1.55}
+.memory-axis{box-sizing:border-box;padding-block:38px 96px;padding-inline:var(--mw-page-insets,max(18px,(100% - 680px)/2));font-size:15px;line-height:1.55}
 .memory-head{display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:12px;align-items:start;margin-bottom:22px}
 .memory-head>div:first-child{display:contents}
 .memory-head>div:first-child>p{grid-area:2/1/auto/-1}
@@ -43,7 +43,8 @@ export const MEMORY_SURFACE_STYLES = String.raw`${SELECTION_BAR_STYLES}
 .memory-row__open:focus-visible,.memory-row__check:focus-visible{outline:2px solid var(--focus-stroke);outline-offset:-2px}
 .memory-row__words{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .memory-row__tag{flex:none;max-width:42%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px;color:var(--muted)}
-.memory-row__check{position:absolute;inset-inline-start:-22px;top:11px;display:grid;place-items:center;width:18px;height:18px;padding:0;border:1px solid var(--line-strong,var(--line));border-radius:5px;background:var(--paper);color:var(--paper);opacity:0;cursor:pointer;transition:opacity var(--dur-hover) var(--ease-quint)}
+.memory-row__check+.memory-row__open{padding-inline-end:36px}
+.memory-row__check{position:absolute;inset-inline-end:8px;top:11px;display:grid;place-items:center;width:18px;height:18px;padding:0;border:1px solid var(--line-strong,var(--line));border-radius:5px;background:var(--paper);color:var(--paper);opacity:0;cursor:pointer;transition:opacity var(--dur-hover) var(--ease-quint)}
 .memory-row__check svg{width:12px;height:12px}
 .memory-row:is(:hover,:focus-within,[data-selected]) .memory-row__check{opacity:1}
 .memory-row__check[aria-checked=true]{border-color:var(--ink);background:var(--ink)}
@@ -67,7 +68,7 @@ export const MEMORY_SURFACE_STYLES = String.raw`${SELECTION_BAR_STYLES}
 .memory-add{display:grid;gap:12px;margin-top:26px;padding:18px 20px;border-radius:var(--r-card);background:var(--wash)}
 .memory-add label,.memory-date{display:grid;gap:6px;font-size:13px;color:var(--ink-soft)}
 .memory-add .mw-input{width:100%}
-.memory-selection{position:sticky;bottom:18px;z-index:2;display:grid;gap:8px;width:min(100% - 36px,680px);margin:0 auto}
+.memory-selection{position:sticky;bottom:18px;z-index:2;display:grid;gap:8px;margin-inline:var(--mw-page-insets,max(18px,(100% - 680px)/2))}
 .memory-selection[hidden]{display:none}
 .memory-selection .mw-selection-bar{position:static;margin:0}
 .memory-selection .memory-choose{max-height:min(320px,46vh);overflow:auto;padding:14px 16px;border-radius:var(--r-card);background:var(--paper);box-shadow:var(--lift-2)}
@@ -107,15 +108,14 @@ export const MEMORY_SURFACE_STYLES = String.raw`${SELECTION_BAR_STYLES}
 .memory-side .memory-row__check{display:none}
 .memory-ack{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:8px;font-size:12px;color:var(--muted)}
 @container plugin-stage (max-width:760px){
- .memory-row__check{inset-inline-start:auto;inset-inline-end:8px;top:11px}
- .memory-row:is(:hover,:focus-within,[data-selected]) .memory-row__open{padding-inline-end:36px}
+ .memory-tools{margin-right:0}
+ .memory-list{margin-inline:0}
  .memory-keys{display:none}
 }
 @media(pointer:coarse){
  .memory-quiet,.memory-row__check{opacity:1}
  .memory-row,.memory-row__open{min-height:44px}
- .memory-row__open{padding-inline-end:36px}
- .memory-row__check{inset-inline-start:auto;inset-inline-end:8px;top:13px}
+ .memory-row__check{top:13px}
  .memory-keys{display:none}
 }
 `;

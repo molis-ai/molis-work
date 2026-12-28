@@ -40,7 +40,11 @@ export function installList(page: LingguangPage): void {
     signal: page.life.signal,
     selected: s.picks,
     keyOf: row => row.dataset.lingguangId ?? "",
-    open: id => void page.pick(id),
+    open: id => {
+      s.wantedId = id;
+      s.wantedByLink = false;
+      void page.openWanted();
+    },
     bar: el.selectionBar,
     clearSelector: "[data-selection-clear]",
     onChange: rows => {
@@ -189,12 +193,12 @@ export function installLoad(page: LingguangPage): void {
         if (!listed()) return missing();
       }
       if (s.selected?.id === id) { page.resumeEditor(id); return true; }
-      if (s.selected && !await page.leaveEditing()) return false;
-      if (!current()) return false;
-      // Check the place and the selection again before filling the editor, even for a late reply.
+      // The previous editor stays live during the read. Save its latest text just before replacing it.
       const { spark } = await request<{ spark: Spark }>("GET", api + "/" + encodeURIComponent(id), undefined, signal || undefined);
       if (!current()) return false;
       if (spark.id !== id || spark.status !== "inbox") return missing();
+      if (s.selected && !await page.leaveEditing()) return false;
+      if (!current()) return false;
       page.fillEditor(spark);
       page.renderList();
       return true;

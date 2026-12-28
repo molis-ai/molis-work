@@ -254,9 +254,16 @@ class TaskRolePicker {
       landed: key => { this.taskValue = key.replace(/^original:/u, "personal:").replace(/^member:/u, "project:"); },
       note: message => { status.textContent = message; }, failure: error => molisWorkRequest.show(status, error, say("workbench.characters.failure-kept")), imported: () => {},
     });
-    const closeEditor = () => shell.close();
+    const closeEditor = () => drawer.dispose();
     this.lifetime.signal.addEventListener("abort", closeEditor, { once: true });
+    const releaseTransition = globalThis.molisWorkAccountTransition?.page(
+      holder,
+      async () => drawer.flushDraft(),
+      () => { drawer.dispose(); this.dialog.close(); },
+      () => {},
+    );
     shell.addEventListener("close", () => {
+      releaseTransition?.();
       this.lifetime.signal.removeEventListener("abort", closeEditor);
       holder.remove();
       if (!this.dialog.open) return;

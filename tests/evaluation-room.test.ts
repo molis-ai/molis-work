@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, readdirSync, readFileSync, statSync } from "node:fs";
-import { fork } from "node:child_process";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
+import { execFileSync, fork } from "node:child_process";
 import { createServer } from "node:http";
 import https from "node:https";
 import { syncBuiltinESMExports } from "node:module";
@@ -19,6 +19,7 @@ import { benchEnvironment } from "../apps/local-host/dist/evaluation/host.js";
 import { EvaluationBenchFailure } from "@molis-ai/molis-work-service-evaluation";
 import { isolatedEvalHome } from "@molis-ai/molis-work-service-evaluation/harness";
 import { scriptedModelServer, type ScriptedCall } from "./fixtures/connector-assistant-model.js";
+import { computerProxy, listen } from "./fixtures/proxied-site.js";
 
 // 63-2a: a question is done in a Home of its own, with the person's model given in memory and the capabilities it names answered from what it
 // holds. What the Assistant asks to change there is agreed to as the person would; nothing leaves the room, and the room keeps no key.
@@ -355,4 +356,83 @@ test("C-02 C-06 P1-11: evaluation bench child environment omits proxy URLs with 
   assert.equal(env.OPENAI_API_KEY, undefined);
   assert.equal(env.HOME, "/tmp/eval-own");
   assert.equal(env.USERPROFILE, "/tmp/eval-own");
+});
+
+test("P2-6: evaluation bench child process routes model fetch() through inherited credential-free HTTPS_PROXY", { timeout: 120_000 }, async t => {
+  const PROXY_HOST = "eval-proxy-model.example";
+  const certDir = mkdtempSync(join(tmpdir(), "molis-eval-proxy-ca-"));
+  t.after(() => rmSync(certDir, { recursive: true, force: true }));
+  const keyPath = join(certDir, "key.pem"), certPath = join(certDir, "cert.pem");
+  execFileSync("openssl", [
+    "req", "-x509", "-newkey", "rsa:2048", "-nodes",
+    "-keyout", keyPath, "-out", certPath, "-days", "1",
+    "-subj", `/CN=${PROXY_HOST}`, "-addext", `subjectAltName=DNS:${PROXY_HOST}`,
+  ], { stdio: "ignore" });
+
+  const { base } = await scriptedModelServer(t, () => "通过代理完成了回答。");
+  const seenHosts: string[] = [];
+  const tlsSite = https.createServer(
+    { key: readFileSync(keyPath), cert: readFileSync(certPath) },
+    async (request, response) => {
+      seenHosts.push(request.headers.host ?? "");
+      try {
+        const chunks: Buffer[] = [];
+        for await (const chunk of request) chunks.push(Buffer.from(chunk));
+        const body = Buffer.concat(chunks).toString("utf8");
+        const upstreamResponse = await fetch(new URL(request.url ?? "/", base), {
+          method: request.method ?? "POST",
+          headers: { "content-type": request.headers["content-type"] ?? "application/json" },
+          ...(request.method && request.method !== "GET" && request.method !== "HEAD" ? { body } : {}),
+        });
+        response.writeHead(upstreamResponse.status, { "content-type": upstreamResponse.headers.get("content-type") ?? "text/event-stream" });
+        response.end(await upstreamResponse.text());
+      } catch (error) {
+        if (!response.headersSent) response.writeHead(502);
+        response.end(error instanceof Error ? error.message : String(error));
+      }
+    },
+  );
+  await listen(tlsSite);
+  t.after(async () => {
+    tlsSite.closeAllConnections();
+    await new Promise<void>(resolve => tlsSite.close(() => resolve()));
+  });
+
+  const { through } = await computerProxy(t, { port: (tlsSite.address() as AddressInfo).port });
+  const previousExtraCa = process.env.NODE_EXTRA_CA_CERTS;
+  process.env.NODE_EXTRA_CA_CERTS = certPath;
+  t.after(() => {
+    if (previousExtraCa === undefined) delete process.env.NODE_EXTRA_CA_CERTS;
+    else process.env.NODE_EXTRA_CA_CERTS = previousExtraCa;
+  });
+
+  const now = new Date().toISOString();
+  const proxiedModel: RoomModel = {
+    api_key: KEY,
+    model: { model_id: "fixture", enabled: true },
+    provider: {
+      provider_id: "setup-fixture",
+      display_name: "Fixture",
+      base_url: `https://${PROXY_HOST}`,
+      api_format: "anthropic-messages",
+      credential_ref: "fixture-ref",
+      enabled: true,
+      prompt_cache: "best-effort",
+      thinking: "off",
+      models: [{ model_id: "fixture", enabled: true }],
+      created_at: now,
+      updated_at: now,
+    },
+  };
+  const bench = evaluationBench(async () => proxiedModel);
+  const proxiedSample: EvaluationSampleView = {
+    ...sample,
+    sample_id: "own-proxied-bench",
+    task: { turns: ["简单确认一下。"] },
+  };
+  const done = await bench.do({ sample: proxiedSample });
+  assert.equal(done.answer.ended, "finished");
+  assert.match(done.answer.reply, /通过代理完成了回答/u);
+  assert.ok(through.includes(`${PROXY_HOST}:443`), `expected CONNECT ${PROXY_HOST}:443 through proxy, got: ${JSON.stringify(through)}`);
+  assert.ok(seenHosts.some(host => host === PROXY_HOST || host === `${PROXY_HOST}:443`), `expected TLS request for ${PROXY_HOST}, got: ${JSON.stringify(seenHosts)}`);
 });

@@ -246,12 +246,10 @@ export const PROJECT_HOME_STYLES = /* @__PURE__ */ (() => {
   .immersive-plugin-stage > .immersive-home, .tab-pane-body > .immersive-home { padding: 0; min-block-size: 0; block-size: 100%; overflow: hidden; display: flex; flex-direction: column; position: relative; }
   /* The first page: one column to read and a margin of sources (the parts and their styles are the SDK's, FIRST_PAGE_STYLES). */
   .immersive-home .home-scroll { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 34px 24px 48px; }
-  /* Keep the reading column over the input even before sources arrive. Use the sheet's
-     right edge so an open directory or side panel only moves it when it would be clipped. */
-  :is(.tab-pane[data-at-start][data-at-end], .tab-workspace-panes[data-focused-only]) .immersive-home .home-scroll {
-    --home-gutter: var(--frame-gap);
-    --home-column: var(--work-line-width);
-    padding-inline: clamp(var(--home-gutter), 100% + var(--stage-end) - (100vw + var(--home-column)) / 2, 100% - var(--home-column) - var(--home-gutter)) var(--home-gutter);
+  /* Leave the right margin available for sources without moving the reading column. */
+  .tab-pane-body .immersive-home .home-scroll {
+    --home-column: var(--mw-page-width);
+    padding-inline: var(--mw-page-start) var(--mw-page-gap);
     /* The SDK puts sources in column 4 on wide pages and below the text in column 2 otherwise.
        Only create the gap and the margin when that fourth column is actually used. */
     & > .mw-first-page__grid { grid-template-columns: 0 minmax(0, var(--home-column)); grid-auto-columns: 56px 216px; }

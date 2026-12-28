@@ -111,7 +111,7 @@ export interface KnowledgeLocatedSection { subject: ActionSubject; ref: string |
 /**
  * `unread`: pieces whose section tree could not be read, with why. `unsummarized`: pieces with no section notes for their current
  * text (not organized yet, or short), chosen from by headings alone. `omitted`: sections of the trees read that the model was not
- * shown — past a tree's first 300, or not fitting whole into the data the Host's text model takes; 0 when it saw them all.
+ * shown because they did not fit whole within the requested data budget. Zero when the model saw every section.
  */
 export interface KnowledgeLocateResponse { sections: KnowledgeLocatedSection[]; unread: Array<{ subject: ActionSubject; reason: string }>; unsummarized: ActionSubject[]; omitted: number }
 export interface KnowledgeSearchResponse {

@@ -32,6 +32,7 @@ import {
   type KnowledgeListRequest,
   type KnowledgeListResponse,
   type KnowledgeLocatedSection,
+  type KnowledgeLocateRequest,
   type KnowledgeLocateResponse,
   type KnowledgeMatchLayer,
   type KnowledgeOutline,
@@ -51,7 +52,7 @@ import {
   WORKSPACE_FILE_SUBJECT_KIND,
   type WorkspaceFileResult,
 } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
-import { assertGivenToAi } from "./ai-reading.js";
+import { assertGivenToAi, excludedFromAi } from "./ai-reading.js";
 import {
   apartFromPerson,
   failureReason,
@@ -238,6 +239,7 @@ export class KnowledgeService {
     const context = await readSubject(this.options, access, namedSubject(this.options.cards, project, input.subject), knowledgeActions.outline);
     await this.assertActive(access, context.subject);
     const card = storedCard(this.options, project, context.subject);
+    assertGivenToAi(card);
     const notes = new Map(card?.organized_revision === context.revision ? card.outline.map(note => [note.anchor, note.summary]) : []);
     return { subject: context.subject, revision: context.revision, title: context.title, length: context.content.length, owner_truncated: context.truncated,
       sections: outlineOf(context.content).map(({ anchor, title, level, parent, start, line, length }) => ({ anchor, title, level, parent, start, line, length, summary: notes.get(anchor) ?? null })) };
@@ -260,6 +262,9 @@ export class KnowledgeService {
     await this.assertActive(access, context.subject);
     throwIfAborted(access);
     await access.beforeEffect?.();
+    // The last caller check can yield to an exclusion. No await between this check, charging and delivery.
+    throwIfAborted(access);
+    assertGivenToAi(storedCard(this.options, projectOf(access), context.subject));
     const round = roundOf(access.caller), left = this.budget.left(round), asked = input.max_chars ?? KNOWLEDGE_READ_DEFAULT_CHARS;
     const until = input.max_lines === undefined ? range.end : Math.min(range.end, afterLines(lines, start, input.max_lines, context.content.length));
     const text = cutHead(context.content.slice(start, until), Math.min(asked, left ?? asked)), end = start + text.length;
@@ -315,11 +320,18 @@ export class KnowledgeService {
     }
     throwIfAborted(access);
     await access.beforeEffect?.();
+    throwIfAborted(access);
     const round = roundOf(access.caller), fill = lines ? this.budget.left(round) : null;
     let left = input.limit ?? DEFAULT_GREP_LIMIT, chars = 0;
     const given: Array<{ context: ActionSubjectContext; via: "grep"; chars: number }> = [];
     read.forEach((outcome, index) => {
       if ("error" in outcome) { result.unread.push({ subject: subjects[index]!, reason: reasonOf(outcome.error) }); return; }
+      // An earlier match may have been withdrawn while checking a later source.
+      const subject = outcome.context.subject;
+      if (storedCard(this.options, project, subject)?.excluded) {
+        result.unread.push({ subject, reason: reasonOf(excludedFromAi()) });
+        return;
+      }
       result.searched += 1;
       const { hits, more, count } = grepLines(outcome.context.content, patterns, input.context_lines ?? 1, lines ? Math.max(0, left) : 0, input.from_line);
       if (count) result.found.push({ subject: outcome.context.subject, ref: cataloguedRef(this.options, project, outcome.context.subject), revision: outcome.context.revision, title: outcome.context.title, lines: count });
@@ -354,6 +366,39 @@ export class KnowledgeService {
 
   async assertActive(access: KnowledgeAccess, subject: ActionSubject, views?: readonly ActionView[]): Promise<void> {
     await assertSubjectActive(this.options, access, subject, views);
+  }
+
+  /** Final synchronous check after the last asynchronous source or model preparation. */
+  assertSelection(access: KnowledgeAccess, subjects: readonly ActionSubject[]): void {
+    throwIfAborted(access);
+    const project = projectOf(access);
+    for (const subject of subjects) assertGivenToAi(storedCard(this.options, project, subject));
+  }
+
+  async locate(access: KnowledgeAccess, input: KnowledgeLocateRequest, locator: KnowledgeLocator | null): Promise<KnowledgeLocateResponse> {
+    const project = projectOf(access), subjects = this.named(access, input.subjects);
+    // Do not send unread trees, or let one of them block the other pieces. A tree that was
+    // read and THEN withdrawn invalidates the prompt, including on model retries.
+    const read: ActionSubject[] = [];
+    const current = () => this.assertSelection(access, read);
+    const outline = async (subject: ActionSubject) => {
+      const tree = await this.outline(access, { subject });
+      read.push(tree.subject);
+      return tree;
+    };
+    const prepare = async () => {
+      await access.beforeEffect?.();
+      if (read.length) {
+        const views = await discoverViewsFor(this.options, access);
+        for (const subject of read) await this.assertActive(access, subject, views);
+      }
+      current();
+    };
+    const result = await locateSections({ ...input, subjects }, outline, locator
+      ? (data, signal, before) => locator(data, signal, before, current) : null, prepare, access.caller.signal);
+    current();
+    for (const section of result.sections) section.ref = cataloguedRef(this.options, project, section.subject);
+    return result;
   }
 
   /** The pieces a call names by subject or ref, in the caller's own project. */
@@ -427,7 +472,8 @@ async function filterActiveResults<T extends { subject: ActionSubject }>(deps: S
     try { await assertSubjectActive(deps, access, item.subject, sharedViews); active.push(item); }
     catch (error) { throwIfAborted(access, error); }
   }
-  return active;
+  throwIfAborted(access);
+  return active.filter(item => !storedCard(deps, project, item.subject)?.excluded);
 }
 
 async function assertSubjectActive(deps: SourceReaderDeps, access: KnowledgeAccess, subject: ActionSubject, views?: readonly ActionView[], known?: KnowledgeCardRecord | null): Promise<void> {
@@ -436,6 +482,8 @@ async function assertSubjectActive(deps: SourceReaderDeps, access: KnowledgeAcce
   assertGivenToAi(card);
   if (!deps.sourceState) return;
   const state = await deps.sourceState(access, subject, card ? knowledgeCardSource(card) : undefined, views);
+  throwIfAborted(access);
+  assertGivenToAi(storedCard(deps, projectOf(access), subject));
   if (state !== undefined && state !== "active") throw knowledgeErrors.unreadable("Knowledge source is not confirmed active", { key: "workbench.knowledge.error.inactive" }, { state });
 }
 
@@ -577,8 +625,8 @@ export interface KnowledgeLocateDraftInput {
   pieces: Array<{ piece: number; title: string; sections: Array<{ anchor: string; title: string; level: number; summary: string | null }> }>;
 }
 export interface KnowledgeLocateDraft { sections: Array<{ piece: number; anchor: string; reason: string }> }
-/** The project's text model choosing sections with the registered instruction. `beforeDispatch` is asked last before anything is sent, and `signal` ends the wait. */
-export type KnowledgeLocator = (input: KnowledgeLocateDraftInput, signal?: AbortSignal, beforeDispatch?: () => Promise<void>) => Promise<KnowledgeLocateDraft>;
+/** Check source authority during preparation and recheck exclusions synchronously at each actual dispatch. */
+export type KnowledgeLocator = (input: KnowledgeLocateDraftInput, signal?: AbortSignal, beforeDispatch?: () => Promise<void>, assertCurrent?: () => void) => Promise<KnowledgeLocateDraft>;
 
 const LOCATE_BOUNDARY_HEX_CHARS = 16;
 const codePoints = (text: string) => [...text].length;

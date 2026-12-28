@@ -19,7 +19,7 @@ import { outsidePluginAction } from "@molis-ai/molis-work-plugin-runtime";
 import { localizeActionErrorResponse, outsideWebSessionRequest } from "@molis-ai/molis-work-host-base";
 import {
   aiReadingAuthority, isKept, KnowledgeCards, KnowledgeOrganizer, KnowledgeService, knowledgeCardSource, knowledgeCatalog,
-  knowledgeCutPieces, knowledgeErrors, knowledgeLocateData, knowledgeReader, locateSections, openKnowledgeCards,
+  knowledgeCutPieces, knowledgeErrors, knowledgeLocateData, knowledgeReader, openKnowledgeCards,
   type KnowledgeAccess, type KnowledgeCatalogSnapshot, type KnowledgeDraft, type KnowledgeLocateDraft, type KnowledgeOrganizerOptions,
   type KnowledgeLocator, type KnowledgeSource, type KnowledgeSourceState, type KnowledgeWriter,
 } from "@molis-ai/molis-work-service-knowledge";
@@ -102,13 +102,13 @@ function keptCard(result: { structured?: unknown; value: string }): KnowledgeDra
   return { title: "", brief: result.value.trim(), unstructured_reply: true };
 }
 
-export function knowledgeModelLocator(homeDirectory: string, caller?: HostTextObservationOrigin): KnowledgeLocator | null {
-  const generate = hostTextGeneration({ homeDirectory });
+export function knowledgeModelLocator(homeDirectory: string, caller?: HostTextObservationOrigin, generate: HostTextGeneration | undefined = hostTextGeneration({ homeDirectory })): KnowledgeLocator | null {
   if (!generate) return null;
-  return async (input, signal, beforeDispatch) => {
+  return async (input, signal, beforeDispatch, assertDispatchCurrent) => {
     const prompt = preparePrompt(homeDirectory, { material_notice_offsets: [0], ...KNOWLEDGE_LOCATE, data: knowledgeLocateData(input, randomBytes(8).toString("hex")) });
     const result = await generate(prompt.user, promptRequest(prompt, { structured: { name: "knowledge_sections", schema: LOCATE_SCHEMA as never },
-      maxOutputTokens: "model-window", ...(signal ? { signal } : {}), ...(beforeDispatch ? { beforeDispatch } : {}), ...(caller ? { origin: caller } : {}) }));
+      maxOutputTokens: "model-window", ...(signal ? { signal } : {}), ...(beforeDispatch ? { beforeDispatch } : {}),
+      ...(assertDispatchCurrent ? { assertDispatchCurrent } : {}), ...(caller ? { origin: caller } : {}) }));
     const draft = result.structured as KnowledgeLocateDraft | undefined;
     if (!draft || typeof draft !== "object") throw knowledgeErrors.answer_invalid("Model returned an invalid section selection", { key: "common.error.upstream" });
     return draft;
@@ -246,15 +246,15 @@ function createKnowledgeHandlers(
         const asked = await access(caller, knowledgeActions.grep);
         const views = await discoverViews(asked);
         for (const piece of found.found) await service.assertActive(asked, piece.subject, views);
+        service.assertSelection(asked, found.found.map(piece => piece.subject));
       }
       return found;
     }),
     bindActionHandler(knowledgeActions.glob, async (input, caller) => service.glob(await access(caller, knowledgeActions.glob), input)),
     bindActionHandler(knowledgeActions.locate, async (input, caller) => {
       const asked = await access(caller, knowledgeActions.locate);
-      const selected = service.named(asked, input.subjects);
-      return locateSections({ ...input, subjects: selected }, subject => service.outline(asked, { subject }), (ports.locator ?? (() => knowledgeModelLocator(ports.homeDirectory, caller)))(),
-        async () => { await caller.beforeEffect(); if (selected.length) { const views = await discoverViews(asked); for (const subject of selected) await service.assertActive(asked, subject, views); } }, caller.signal);
+      const locator = ports.locator ? ports.locator() : knowledgeModelLocator(ports.homeDirectory, caller);
+      return service.locate(asked, input, locator);
     }),
     bindActionHandler(knowledgeManageActions.cards, async (asked, caller) => {
       if (asked.subjects) { await known(caller.project_id, asked.subjects); return cards.list(caller, asked); }

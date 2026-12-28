@@ -40,9 +40,11 @@ function keptSetOf(pieces: Kept, resolveSameContent?: () => ((subject: ActionSub
   };
 }
 
+export const excludedFromAi = () => knowledgeErrors.excluded("Knowledge source excluded from AI access", { key: "workbench.knowledge.error.excluded" });
+
 /** The one refusal of a piece the person keeps from AI (`knowledge.card.exclude`), whichever way it is read. */
 export function assertGivenToAi(card: { readonly excluded: boolean } | null): void {
-  if (card?.excluded) throw knowledgeErrors.excluded("Knowledge source excluded from AI access", { key: "workbench.knowledge.error.excluded" });
+  if (card?.excluded) throw excludedFromAi();
 }
 
 const isItem = (value: unknown): value is Item => typeof value === "object" && value !== null && !Array.isArray(value);

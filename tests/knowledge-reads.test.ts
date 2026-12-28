@@ -23,7 +23,7 @@ async function fixture(t: import("node:test").TestContext, budget?: RoundBudget,
   let now = at;
   const knowledge = new KnowledgeService({ search: (access, input) => f.search.query(access, input), cards, ...(budget ? { budget } : {}), clock: () => new Date(now) });
   const organizer = new KnowledgeOrganizer({ store: cards, catalog: async projectId => ({ pieces: knowledgeCatalog(f.index, projectId), unsettled: new Set<string>() }), writer: () => null });
-  return { ...f, cards, knowledge, manage: new KnowledgeCards(cards, organizer), setNow: (value: string) => { now = value; } };
+  return { ...f, cards, knowledge, organizer, manage: new KnowledgeCards(cards, organizer), setNow: (value: string) => { now = value; } };
 }
 
 test("PMAT-06 a reader with a continuation is read page by page: sections past the first 32000 characters are outlined and read", async t => {
@@ -252,4 +252,43 @@ test("read pages preserve whole characters and a short example fence stays in it
     body: ["# Start", "~~~~md", "~~~", "# Example", "~~~~", "# End"].join("\n") });
   const outline = await f.knowledge.outline(access, { subject });
   assert.deepEqual(outline.sections.map(section => section.title), ["Start", "End"]);
+});
+
+for (const operation of ["read", "grep"] as const) {
+  test("PMAT-12 exclusion during the final caller check leaves no text, receipt or usage for " + operation, async t => {
+    const budget = new RoundBudget(), f = await fixture(t, budget);
+    const subject = { kind: "page", id: "p1" };
+    const base = f.access(round(operation));
+    await f.search.query(base, { query: "试用", scope: "project", limit: 10 });
+    await f.organizer.reconcile("a");
+    assert.equal(f.cards.get("a", subject)?.excluded, false);
+    let calls = 0;
+    const access = { ...base, beforeEffect: async () => {
+      if (++calls === 2) f.manage.exclude(person("a"), { subject, excluded: true });
+    } };
+    if (operation === "read") await assert.rejects(f.knowledge.read(access, { subject }), { code: "knowledge.excluded" });
+    else {
+      const value = await f.knowledge.grep(access, { subjects: [subject], pattern: "试用" });
+      assert.deepEqual([value.matches, value.found, value.unread.map(item => item.subject)], [[], [], [subject]]);
+    }
+    assert.equal(f.cards.get("a", subject)?.excluded, true);
+    assert.equal(f.manage.receipts(person("a"), {}).total, 0);
+    assert.equal(budget.left(operation), 60_000);
+  });
+}
+
+test("PMAT-43 a later source check cannot return a previously excluded result", async t => {
+  const f = await fixture(t);
+  const first = { kind: "page", id: "p1" }, last = { kind: "goal", id: "g1" };
+  const access = f.access(round("list"));
+  await f.search.query(access, { query: "试用", scope: "project", limit: 10 });
+  await f.organizer.reconcile("a");
+  const service = new KnowledgeService({ cards: f.cards, search: (asked, input) => f.search.query(asked, input),
+    sourceState: async (_asked, subject) => {
+      if (subject.id === last.id) f.manage.exclude(person("a"), { subject: first, excluded: true });
+      return "active";
+    },
+  });
+  const results = await service.activeResults(access, [{ subject: first }, { subject: last }]);
+  assert.deepEqual(results, [{ subject: last }]);
 });

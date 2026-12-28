@@ -378,7 +378,12 @@ export function mountMainlineSwitcher(host: MainlineSwitcherHost) {
     if (!hydrated && itemId !== null) await refresh(false);
     if (switchToken !== switchGeneration) return;
     const prev = view.mainline.current;
-    if (prev === itemId) { close(); if (itemId === null) host.openHome(); return; }
+    if (prev === itemId) {
+      close();
+      if (itemId === null) host.openHome();
+      else if (originEl && view.resolved[itemId]?.light) globalThis.molisWorkMatters?.open(itemId, "line");
+      return;
+    }
     try {
       const firstEntry = Boolean(itemId && !visited.has(itemId));
       await api("/api/mainline/switch", { item_id: itemId });
@@ -389,7 +394,11 @@ export function mountMainlineSwitcher(host: MainlineSwitcherHost) {
       ++readGeneration;
       take(next); hydrated = true; loadState = "ready"; loadError = null; lastCurrent = next.mainline.current;
       announceWorkItemChange(view, prev, firstEntry && next.mainline.current === itemId);
-      if (itemId && next.mainline.current === itemId) { visited.add(itemId); writeStoredSet(VISITED_KEY, visited); }
+      if (itemId && next.mainline.current === itemId) {
+        // Only the person's first switch brings this matter to the front. Restoring a window keeps its own place on the line.
+        if (firstEntry && next.resolved[itemId]?.light) globalThis.molisWorkMatters?.open(itemId, "line");
+        visited.add(itemId); writeStoredSet(VISITED_KEY, visited);
+      }
       const craft = globals.molisCraft;
       const applyVisual = () => {
         if (switchToken !== switchGeneration) return;
@@ -405,9 +414,9 @@ export function mountMainlineSwitcher(host: MainlineSwitcherHost) {
   const actions = host.matters;
   const matters = actions && installMatters({ ...actions, projectId: host.projectId, call: api, toast: (message, isErr) => host.showToast(message, isErr),
     undoable: (message, undo) => showUndoOrToast(message, undo, host.showToast),
-    openObject: host.openObject, openPage: () => { openMatters(); leaveMenu(); },
+    openObject: host.openObject, openPage: () => { const opened = openMatters(); leaveMenu(); return opened; },
     openPlace: place => { actions.openPlace(place); leaveMenu(); },
-    ask: (words, id) => { leaveMenu(); actions.ask(words, id); },
+    ask: (words, id) => { leaveMenu(); return actions.ask(words, id); },
     putIn: id => { leaveMenu(); actions.putIn(id); },
     view: { read: () => view, state: () => loadState, refresh: () => refresh(true), changed: run => { viewListeners.add(run); return () => { viewListeners.delete(run); }; } } });
   const openAll = () => { close(); openMatters(); };

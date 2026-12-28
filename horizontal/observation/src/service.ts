@@ -45,7 +45,7 @@ export interface ObservationLayerOptions {
   readonly extraCoverage?: readonly CoveragePlanEntry[] | (() => readonly CoveragePlanEntry[]);
   /** Plugin ids whose observation records belong to the `"flow"` bucket (static or resolved dynamically at read time). */
   readonly flowOwners?: ReadonlySet<string> | (() => ReadonlySet<string>);
-  /** Notified synchronously after observation settings, preferences, or manual cleanup commit. */
+  /** Notified synchronously after observation settings, preferences, evaluation holds, or manual cleanup commit. */
   readonly onSettingsChanged?: () => void;
 }
 

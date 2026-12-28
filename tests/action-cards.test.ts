@@ -440,3 +440,26 @@ test("an elapsed nested date or moment makes the card stale on refresh and at co
   }
   assert.deepEqual(k.invoked, []);
 });
+
+test("D27: a subject identifier stays fixed without a snapshot, across validation too", async () => {
+  const k = keeper(undefined, {});
+  const card = await k.draft({ todo_item_id: "t1", title: "Report" }, { editable: ["todo_item_id", "title"] });
+  assert.equal(card.target, undefined);
+  const authority = await k.ports.authority();
+  const checked = { ...k.ports, authority: async () => ({ ...authority, check: () => ({ todo_item_id: "t2", title: "updated" }) }) };
+  await assert.rejects(runActionCard(card, { revision: 1, values: { title: "updated" } }, checked), refused("invalid"));
+  assert.equal(k.invoked.length, 0);
+  assert.equal(actionCardView(card).fields.find(field => field.key === "todo_item_id")?.editable, false);
+  const fresh = await k.draft({ title: "Report" }, { missing: [{ field: "todo_item_id", question: "Which item?" }] });
+  assert.equal(actionCardView(fresh).fields.find(field => field.key === "todo_item_id")?.editable, true);
+  await runActionCard(fresh, { revision: 1, values: { todo_item_id: "t2" } }, k.ports);
+  assert.deepEqual(k.invoked, [{ title: "Report", todo_item_id: "t2" }]);
+});
+
+test("D27: validation while drafting cannot substitute another object, including when the given identifier was marked missing", async () => {
+  const k = keeper();
+  for (const missing of [[], [{ field: "todo_item_id", question: "Which item?" }]]) {
+    await assert.rejects(draftActionCard("card", { reference, title: "Update", summary: "Report", input: { todo_item_id: "t1", title: "Report" }, missing },
+      [view()], { ...k.ports, check: () => ({ todo_item_id: "t2", title: "Report" }) }), refused("invalid"));
+  }
+});

@@ -162,7 +162,9 @@ export async function draftActionCard(cardId: string, offer: AgentActionOffer & 
   ports: Pick<ActionCardPorts, "readSubject" | "now" | "refuse"> & Pick<CardAuthority, "check">): Promise<ActionCard> {
   const view = views.find(row => sameAction(row, offer.reference));
   if (!view || !view.availability.available) throw ports.refuse("revoked", "Suggested action unavailable");
-  const missing = (offer.missing ?? []).filter(item => item.field && item.question);
+  const offered = cardSubject(view, offer.input);
+  const missing = (offer.missing ?? []).filter(item => item.field && item.question && !(offered && plainObject(offer.input)
+    && subjectKeys(offered.kind).includes(item.field) && offer.input[item.field] === offered.id));
   const choices = offer.choices === undefined ? undefined : checkedChoices(offer, view.action.input_schema as Schema, ports.refuse);
   const checked = missing.length ? undefined : await ports.check(view, offer.input);
   const input = checked === undefined ? offer.input : checked;
@@ -173,6 +175,12 @@ export async function draftActionCard(cardId: string, offer: AgentActionOffer & 
     ...(owner ? { text_owner: owner } : {}), editable: [...new Set(offer.editable ?? [])], missing,
     status: missing.length ? "needs-input" : "ready", ...(choices ? { choices } : {}), created_at: at, updated_at: at };
   const subject = cardSubject(view, input);
+  if (offered && subject?.id !== offered.id) throw ports.refuse("invalid", "Card validation changed the offered object");
+  // Coding can identify the object from the command even though it has no reader for a revision or title.
+  if (subject && plainObject(input)) {
+    const identifies = (key: string) => subjectKeys(subject.kind).includes(key) && input[key] === subject.id;
+    card.editable = card.editable.filter(key => !identifies(key));
+  }
   const read = subject ? await ports.readSubject(subject) : null;
   if (subject && read && read !== "missing") card.target = { ...subject, revision: read.revision, title: read.title || subject.id };
   return card;
@@ -377,9 +385,10 @@ export async function runActionCard<Card extends ActionCard>(card: Card, input: 
     throw ports.refuse("invalid", "Card input failed validation");
   }
   const runs = checked === undefined ? prepared : checked;
-  if (card.target) {
+  const original = card.target ?? cardSubject(view, card.input);
+  if (original) {
     const target = cardSubject(view, runs);
-    if (!target || target.kind !== card.target.kind || target.id !== card.target.id) throw ports.refuse("invalid", "Card target changed");
+    if (!target || target.kind !== original.kind || target.id !== original.id) throw ports.refuse("invalid", "Card target changed");
   }
   // In flight from before the claim is written, so no read meets a claim with nothing running it.
   const requestId = globalThis.crypto.randomUUID();

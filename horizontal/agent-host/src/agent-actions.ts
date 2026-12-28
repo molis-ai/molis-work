@@ -1,4 +1,4 @@
-import { sameActionReference } from "@molis-ai/molis-work-plugin-sdk";
+import { cardSubject, sameActionReference } from "@molis-ai/molis-work-plugin-sdk";
 import { actionDigest } from "./review-decisions.js";
 import { agentErrors, notThePerson } from "./errors.js";
 import { type RelayedWords, type SupplementAuthority, trustedSupplementInput } from "./material-instructions.js";
@@ -144,7 +144,7 @@ export function registerSessionActions<C extends Call>(register: Register<C>, po
     register(agentOfferActions.run, async (call, input) => {
       const caller = ports.pluginFor(call);
       if (!caller) throw new ActionError("actions.forbidden", "Only a plugin can execute offers from its session", { text_key: "common.error.forbidden" });
-      const { runtime_id, session_id, run_id, offer_id, reference } = input;
+      const { runtime_id, session_id, run_id, offer_id, reference, input: submitted } = structuredClone(input);
       // The session is the one `requireRun` just checked against the Runtime's record (the caller's plugin, install, person and project), never one the input names apart from it.
       const session = { runtime_id, session_id };
       await ports.requireRun(call, session, { session_id, run_id });
@@ -164,10 +164,15 @@ export function registerSessionActions<C extends Call>(register: Register<C>, po
         throw actionErrorFromAvailability(availability.code === "actions.model_required" ? availability : { ...availability, kind: "unavailable" });
       }
       if (actionDigest(current) !== offer.action_digest) throw new ActionError("actions.definition_changed", "Action definition changed after the offer", { text_key: "workbench.agent-host.error.offer-changed" });
-      await client.check?.(offer.reference, input.input);
+      // Check the stored offer too. A plugin can submit a suggestion directly, without an SDK card or subject reader.
+      const original = cardSubject(current, offer.input);
+      if (original && cardSubject(current, submitted)?.id !== original.id) {
+        throw agentErrors.offer_mismatch("Requested object does not match the offer", { key: "common.error.forbidden" });
+      }
+      await client.check?.(offer.reference, submitted);
       await fresh(call);
       // The click's own cancellation reaches the action it runs: a click cancelled after these checks still writes nothing.
-      return { output: await client.invoke(offer.reference, input.input, call.invocation.signal) };
+      return { output: await client.invoke(offer.reference, submitted, call.invocation.signal) };
     }),
   ];
 }

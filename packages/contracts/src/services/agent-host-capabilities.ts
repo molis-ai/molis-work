@@ -166,7 +166,7 @@ const runViewOutput = { type: "object", required: ["ref", "phase", "frozen", "tu
   command_preview: shape(["call_id", "command_id", "bytes", "tail"], { call_id: string, command_id: string, bytes: number, tail: strings }),
   pictures: list(shape(["picture_id", "call_id", "media_type", "at"], { picture_id: string, call_id: string, media_type: string, site: string, at: string })),
   command_outputs: { type: "array", items: { type: "object", required: ["call_id", "run_id"], properties: { call_id: { type: "string" }, run_id: { type: "string" } } } },
-  memory_spaces: strings, memory_scene: MEMORY_SCENE_SCHEMA,
+  memory_spaces: strings, memory_scene: MEMORY_SCENE_SCHEMA, memory_carried: strings,
   usage: usageOutput, awaiting_input: list(questionOutput), stop_reason: { type: "string" }, error_code: string, stop_category: { enum: AGENT_STOP_CATEGORIES }, model_failure: { enum: Object.keys(MODEL_PROVIDER_REASONS) }, stop_reason_code: { enum: ["person", "host"] }, original_input: object,
   memory_recalled: shape(["method", "omitted", "unavailable"], { method: { enum: ["pinned", "recall"] }, omitted: list(memoryRef), unavailable: strings }),
   turn_changes: list(shape(["turn", "sequence", "at", "files"], { turn: number, sequence: number, at: { type: ["string", "null"] },

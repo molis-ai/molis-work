@@ -1,4 +1,4 @@
-import { formationInput, formationView, candidateView, fromSdkMemoryMeta, memoryView, memoryPageView, toSdkMemoryMeta } from "./prologue-memory-values.js";
+import { formationInput, formationView, mostRecalled, candidateView, fromSdkMemoryMeta, memoryView, memoryPageView, toSdkMemoryMeta } from "./prologue-memory-values.js";
 import { randomUUID } from "node:crypto";
 import type { PrologueEffects } from "./prologue-effects.js";
 import { agentErrors } from "../errors.js";
@@ -295,6 +295,8 @@ export function createRunMemoryBinding(recipe: AgentRecalledMemory | undefined, 
   const ready = new Promise<{ record: RunRecord; memory: AgentMemoryControl } | undefined>(resolve => { resolveReady = resolve; });
   let held: { record: RunRecord; memory: AgentMemoryControl } | undefined;
   let closed = false;
+  /** Handed over since the last request was made. */
+  let since: { call: string | undefined; ids: Set<string> } = { call: undefined, ids: new Set() };
   const close = () => { closed = true; held = undefined; resolveReady(undefined); };
   const assertCurrent = () => {
     const record = held?.record;
@@ -322,11 +324,14 @@ export function createRunMemoryBinding(recipe: AgentRecalledMemory | undefined, 
   /** The round's own look-ups: the runtime brings the words, and what it brought is the conversation's from then on. */
   const handingOver = (tools: AgentMemoryTools): AgentMemoryTools => ({ ...tools, hand_over: async (memoryIds, signal) => {
     const receipt = await expand(memoryIds.map(memory_id => ({ memory_id })), signal);
-    if (receipt.outcome !== "queued" && receipt.outcome !== "none")
-      throw new ActionError("actions.unavailable", `Memory expansion ended as ${receipt.outcome}`, { text_key: "common.error.unavailable" });
-    const handed = { given: receipt.queued.map(one => one.ref.id), above: receipt.omitted.map(one => one.ref.id) };
-    tools.opened?.([...handed.given, ...handed.above]);
-    return handed;
+    if (receipt.outcome === "cancelled") throw new ActionError("actions.unavailable", "Memory expansion was cancelled", { text_key: "common.error.unavailable" });
+    // What it left out it has already, or has no room for: the last request says which, and what was handed over since.
+    const last = held?.record.state.memory_recalled?.contexts.at(-1), given = receipt.queued.map(one => one.ref.id);
+    if (since.call !== last?.call_id) since = { call: last?.call_id, ids: new Set() };
+    const has = new Set([...last?.references.map(one => one.memory_id) ?? [], ...since.ids]), above = receipt.omitted.map(one => one.ref.id).filter(id => has.has(id));
+    for (const id of given) since.ids.add(id);
+    if (given.length || above.length) tools.opened?.([...given, ...above]);
+    return { given, above };
   } });
   const wrapClient = (base: AgentActionClient, frozen?: readonly ActionView[]): AgentActionClient => ({
     ...base, ...(base.memory ? { memory: handingOver(base.memory) } : {}),
@@ -349,11 +354,11 @@ export function createRunMemoryBinding(recipe: AgentRecalledMemory | undefined, 
         throw new ActionError("actions.unavailable", "Memory capability unavailable or changed", { text_key: "common.error.unavailable" });
       assertCurrent();
       // The ActionService still validates its original body-bearing output before this tool-only projection.
-      const result = await base.invoke(reference, input, signal, { assert_current: assertCurrent }) as { items: Identity[]; directory?: MemoryListResponse["directory"] };
+      const result = await base.invoke(reference, input, signal, { assert_current: assertCurrent }) as { items: (Identity & { text: string })[]; directory?: MemoryListResponse["directory"] };
       // Asked for no card and no words, the answer is the directory: what the cards are called and when to look, no memory's text.
       const { items, directory } = result;
       if (directory && !items.length) return { directory };
-      const receipt = await expand(items, signal);
+      const receipt = await expand(definition === memoryActions.recall ? mostRecalled(items.map(one => one.text)).map(at => items[at]!) : items, signal);
       return { ...(directory ? { directory } : {}), receiptId: receipt.receiptId, outcome: receipt.outcome, tokens: receipt.tokens, basis: receipt.basis, remainingTokens: receipt.remainingTokens,
         ...(receipt.errorCode ? { errorCode: receipt.errorCode } : {}) };
     },

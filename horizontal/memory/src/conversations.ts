@@ -24,7 +24,7 @@ export interface MemoryConversationsApi {
   keeps(caller: Speaker): boolean;
   /** Whether its AI may be given anything from before. */
   gives(reader: Speaker): boolean;
-  /** The memories its AI looked up here, or in the conversation this one branched off. Only their ids: whether each may still be read is asked anew. */
+  /** The memories its AI looked up here, or in the conversation this one branched off, the latest first. Only their ids: whether each may still be read is asked anew. */
   opened(actorId: string, sessionId: string): string[];
   noteOpened(actorId: string, sessionId: string, memoryIds: readonly string[]): void;
 }
@@ -59,10 +59,10 @@ export function createMemoryConversations(ledger: Pick<MemoryLedgerPort, "prefsN
     },
     keeps: caller => of(caller).every(one => !one.incognito && !(one.ended_at && !(caller.said_at && caller.said_at >= one.ended_at))),
     gives: reader => !view(of(reader)).no_earlier,
-    opened: (actorId, sessionId) => [...new Set((places(sessionId)[0] ?? [sessionId]).flatMap(id => openedIn(actorId, id)))],
+    opened: (actorId, sessionId) => [...new Set((places(sessionId)[0] ?? [sessionId]).flatMap(id => [...openedIn(actorId, id)].reverse()))],
     noteOpened: (actorId, sessionId, memoryIds) => {
-      const [id = sessionId] = places(sessionId)[0] ?? [], before = openedIn(actorId, id), added = memoryIds.filter(one => !before.includes(one));
-      if (added.length) ledger.savePrefsNote(actorId, OPENED, id, { memory_ids: [...before, ...new Set(added)] });
+      const [id = sessionId] = places(sessionId)[0] ?? [], before = openedIn(actorId, id), next = [...before.filter(one => !memoryIds.includes(one)), ...new Set(memoryIds)];
+      if (next.some((one, at) => one !== before[at])) ledger.savePrefsNote(actorId, OPENED, id, { memory_ids: next });
     },
   };
 }

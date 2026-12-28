@@ -227,15 +227,16 @@ function buildRunRecipe(
 
 /**
  * What this conversation opened before, for its next round: only what this reader may read now, where the person lets memories come up by
- * themselves. The runtime reads all that are named at once and refuses them together, so one that is closed is left out here.
+ * themselves. The runtime reads all that are named at once and refuses them together, so one that is closed is left out here. The latest opened
+ * come first: the runtime carries as many as the round has room for.
  */
 async function openedBefore(ctx: ScopeReadContext, caller: MemoryCaller, recipe: MemoryRunRecipe): Promise<MemoryRunRecipe["pinned"]> {
-  const opened = caller.session_id && !recipe.skip ? new Set(ctx.ports.conversations.opened(caller.actor_id, caller.session_id)) : undefined;
-  if (!opened?.size) return [];
+  const opened = caller.session_id && !recipe.skip ? ctx.ports.conversations.opened(caller.actor_id, caller.session_id) : [];
+  if (!opened.length) return [];
   const automatic = bindableSpaces(caller, ctx.rule, true), now = ctx.ports.now(), [place] = recipe.scopes;
-  return (await refusedAsNothing(ctx.located({ ...caller, spaces: recipe.spaces, ...(recipe.facts ? { facts: recipe.facts } : {}) })))
-    .filter(({ entry, meta }) => opened.has(entry.memory_id) && meta.state === "active" && !isExpired(meta, now) && usedIn(meta.spaces, automatic))
-    .map(({ entry }) => ({ ...place!, memory_id: entry.memory_id }));
+  const readable = new Set((await refusedAsNothing(ctx.located({ ...caller, spaces: recipe.spaces, ...(recipe.facts ? { facts: recipe.facts } : {}) })))
+    .flatMap(({ entry, meta }) => meta.state === "active" && !isExpired(meta, now) && usedIn(meta.spaces, automatic) ? [entry.memory_id] : []));
+  return opened.filter(id => readable.has(id)).map(memory_id => ({ ...place!, memory_id }));
 }
 
 async function readScopedChanges(ctx: ScopeReadContext, caller: MemoryCaller, filter: { spaces?: MemorySpaces; work_id?: string; limit?: number } = {}): Promise<MemoryChange[]> {

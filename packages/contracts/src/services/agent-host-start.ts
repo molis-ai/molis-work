@@ -757,13 +757,14 @@ export interface AgentMemoryTools {
   list(control: AgentMemoryToolControl, asked?: { card_id?: string; query?: string }): Promise<AgentMemoryListing>;
   /**
    * Has the runtime put the words of these before the model. They are in no tool's answer, which would stay in the conversation: it asks again
-   * before each request whether they may be read, and leaves out one the person took back. `given`: with this call; `above`: the round had them already. One that is in neither may
-   * not be read any more. Absent for a sub-task: the runtime carries no memory for it.
+   * before each request whether they may be read, and leaves out one the person took back. `given`: with this call; `above`: the request before it
+   * had them. The runtime does not bring the rest: they are kept for another plugin's work or limited to one, there is no more room for them, or one
+   * it already carries has just changed. Those the look-up answers with. Absent for a sub-task: the runtime carries no memory for it.
    */
   hand_over?(memoryIds: readonly string[], signal: AbortSignal): Promise<{ given: readonly string[]; above: readonly string[] }>;
   /** Told which ones this round was handed, for the rounds of its conversation after it. */
   opened?(memoryIds: readonly string[]): void;
-  /** Told which ones a sub-task's answer had the words of: a long list goes out a page at a time. */
+  /** Told which ones an answer had the words of: a long list goes out a page at a time. */
   shown?(memoryIds: readonly string[]): void;
   /** Switches one off (not a delete: the person can switch it on again or delete it in settings), as the Assistant's change. */
   forget?(memoryId: string, control: AgentMemoryToolControl): Promise<{ forgotten: boolean; note?: "memoryForgotten" }>;

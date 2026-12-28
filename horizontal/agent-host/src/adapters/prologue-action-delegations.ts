@@ -143,7 +143,7 @@ export function memoryExecutors(reader: string, given: AgentActionClient["memory
       const applies = feedback(forCharacter ? "memoryCharacter" : "memoryHere");
       return JSON.stringify({ ...receipt(result), applies });
     }),
-    // The directory is this tool's output. The words of what a card holds are the runtime's to bring, and to take back (`hand_over`).
+    // The directory is this tool's output. The words of what a card holds are the runtime's to bring, and to leave out again (`hand_over`).
     [MEMORY_TOOLS.list]: memoryTool(async (args, { signal }, operation_id) => {
       const request = lookupPage(args);
       const card_id = args.card_id === undefined ? undefined : text(args.card_id, "card_id"), query = args.query === undefined ? undefined : text(args.query, "query");
@@ -156,10 +156,12 @@ export function memoryExecutors(reader: string, given: AgentActionClient["memory
       }
       const page = pageByKey(items, request, 40, memory => memory.memory_id, reader, ["memories", card_id ?? "", query ?? ""]);
       const ids = page.items.map(memory => memory.memory_id), { hand_over, shown } = available();
-      if (!hand_over || !ids.length) { shown?.(ids); return JSON.stringify(page); }
-      const { given, above } = await hand_over(ids, signal);
-      return JSON.stringify({ ...page, items: page.items.filter(({ memory_id }) => given.includes(memory_id) || above.includes(memory_id))
-        .map(({ text: _text, ...line }) => ({ ...line, words: above.includes(line.memory_id) ? "given above" : "given after this result" })) });
+      const { given, above } = hand_over && ids.length ? await hand_over(ids, signal) : { given: [], above: [] };
+      shown?.(ids.filter(id => !given.includes(id) && !above.includes(id)));
+      return JSON.stringify({ ...page, items: page.items.map(memory => {
+        const { text: _text, ...line } = memory, words = given.includes(memory.memory_id) ? "given after this result" : above.includes(memory.memory_id) ? "given above" : undefined;
+        return words ? { ...line, words } : memory;
+      }) });
     }),
     [MEMORY_TOOLS.forget]: memoryTool(async (args, { signal, dispatchWrite }, operation_id) => {
       const forget = available().forget ?? without(MEMORY_TOOLS.forget);

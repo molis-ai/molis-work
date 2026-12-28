@@ -4,7 +4,9 @@ import test, { type TestContext } from "node:test";
 import { ensureSystemAgentService } from "@molis-ai/molis-work-app-local-host/testing";
 import { bindActionClient, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentRunRef } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { MEMORY_PERMISSIONS, memoryActions, type MemoryWriteResult } from "@molis-ai/molis-work-contracts/services/memory";
+import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
+import type { AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
+import { MEMORY_PERMISSIONS, MEMORY_PROVIDER_ID, memoryActions, type MemoryWriteResult } from "@molis-ai/molis-work-contracts/services/memory";
 import type { AssistantSendResult } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { MemoryCaller } from "@molis-ai/molis-work-service-memory";
 import { codingProductHost, type CodingProviderRequest } from "./fixtures/coding-product-host.js";
@@ -83,9 +85,84 @@ function assistantTalk(f: Home) {
       work = sent.work.work_id; session = sent.work.session_id!;
       return { session_id: session, run_id: sent.run_id! };
     },
+    work: () => work!,
     compact: async () => { await ensureSystemAgentService(f.host, f.home).agentHost.adapter("prologue").conversation!.compact({ runtime_id: "prologue", session_id: session }, { prompt: "", window_ratio: 0.8 }); },
   };
 }
+
+/** A Host whose model does what `script` says, one request after the other, and then answers. */
+async function scripted(t: TestContext) {
+  const script: Parameters<typeof cogniaScriptedResponse>[0][] = [], sent: CodingProviderRequest[] = [], during: { at?: (request: number) => Promise<unknown> } = {};
+  const f = await codingProductHost(t, async request => {
+    const snapshot = compactionAnswer(request);
+    if (snapshot) return cogniaModelResponse(snapshot);
+    if (memorySelectionAnswer(request)) return cogniaScriptedResponse({ name: "submit_answer", input: { positions: [] } });
+    const at = sent.push(request);
+    await during.at?.(at);
+    const next = script.shift();
+    return next ? cogniaScriptedResponse(next) : cogniaModelResponse("好了。");
+  }, { memoryExtractAside: true });
+  const manager = () => bindActionClient(f.host.homeActionClient(), () => ({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: [...MEMORY_PERMISSIONS] }));
+  const keep = async (text: string, card = CARDS[0]!) => (await f.web.post<MemoryWriteResult>("/api/memory/items", { text, kind: "convention", spaces: [f.project.project_id], card_id: card })).memory!.memory_id;
+  const round = async (talk: { say(text: string): Promise<AgentRunRef> }, calls: typeof script, text = "eins zwei") => { script.push(...calls); sent.length = 0; return f.ended(await talk.say(text)); };
+  return { f, sent, during, manager, keep, round };
+}
+const open = (card_id: string) => ({ name: "list-memories", input: { card_id } });
+
+test("what the runtime does not bring the look-up answers with: one kept in another plugin's work is opened as before", { timeout: 120_000 }, async t => {
+  const { f, sent, manager, round } = await scripted(t), TEXT = "提交说明用英文写";
+  await round(await codingTalk(f), [{ name: "remember", input: { text: TEXT, said: "以后" + TEXT, kind: "convention", card_id: CARDS[0]! } }], "以后" + TEXT);
+  const [waiting] = (await manager().invoke(memoryActions.candidates, {})).candidates;
+  await manager().invoke(memoryActions.accept, { candidate_id: waiting!.candidate_id, expected_version: waiting!.version });
+  assert.equal((await round(assistantTalk(f), [open(CARDS[0]!)])).phase, "completed");
+  assert.ok(answers(sent.at(-1)!).includes(TEXT));
+});
+
+test("a card larger than a small window has room for stops neither the round that opens it nor the ones after it", { timeout: 180_000 }, async t => {
+  const { f, sent, keep, round } = await scripted(t), WINDOW = 32_768;
+  await f.close();
+  await withMolisWorkProjectCatalog({ homeDirectory: f.home }, catalog => { const provider = catalog.models.get("fixture")!; catalog.models.upsert({ ...provider, models: provider.models.map(row => ({ ...row, context_tokens: WINDOW })) }); });
+  await f.restart();
+  const texts = Array.from({ length: 40 }, (_, n) => `K${String(n).padStart(2, "0")} ` + "说".repeat(250));
+  for (const text of texts) await keep(text);
+  const talk = assistantTalk(f), first = await round(talk, [open(CARDS[0]!)]);
+  assert.equal(first.phase, "completed", first.stop_reason ?? undefined);
+  const brought = words(sent.at(-1)!), answered = answers(sent.at(-1)!);
+  assert.ok(brought.length > 0 && brought.length < texts.length, "a tenth of the window is the runtime's to carry");
+  assert.ok(texts.some(text => answered.includes(text)), "the rest is in the look-up's answer, shortened as any answer is");
+  assert.ok(!brought.some(text => answered.includes(text)), "nothing twice");
+  for (const text of ["drei vier", "fuenf"]) {
+    const next = await round(talk, [], text);
+    assert.deepEqual([next.phase, sent.length], ["completed", 1], next.stop_reason ?? undefined);
+  }
+});
+
+test("one reworded while a round has it does not keep the round from opening another card, and what a later round is only given again is not said to be looked at", { timeout: 180_000 }, async t => {
+  const { f, sent, during, manager, keep, round } = await scripted(t), project = f.project.project_id;
+  const first = await keep("OLD WORDS"), other = await keep("OTHER CARD", CARDS[1]!), talk = assistantTalk(f);
+  during.at = async at => { if (at === 2) await manager().invoke(memoryActions.change, { memory_id: first, action: "update", text: "NEW WORDS" }); };
+  const view = await round(talk, [open(CARDS[0]!), open(CARDS[1]!)]);
+  during.at = undefined;
+  assert.equal(view.phase, "completed", view.stop_reason ?? undefined);
+  const last = sent.at(-1)!;
+  assert.ok(words(last).includes("OTHER CARD") || answers(last).includes("OTHER CARD"));
+  assert.ok(!words(last).includes("OLD WORDS"));
+  await round(talk, [open(CARDS[0]!), open(CARDS[1]!)], "drei");
+  await round(talk, [], "vier");
+  assert.deepEqual(words(sent[0]!).sort(), ["NEW WORDS", "OTHER CARD"]);
+  const { rounds } = await f.web.get<AssistantWorkView>(`/projects/${project}/api/assistant/works/${talk.work()}`);
+  assert.equal(rounds.at(-1)!.memories_used, undefined);
+  const coding = await codingTalk(f), looked = await round(coding, [open(CARDS[1]!)]), again = await round(coding, [], "zwei");
+  assert.deepEqual([looked.memory_carried, again.memory_carried], [undefined, [other]]);
+});
+
+test("a recall by words an AI asks for brings no more than it did", { timeout: 120_000 }, async t => {
+  const { f, sent, keep, round } = await scripted(t);
+  for (let n = 0; n < 12; n++) await keep(`R${n}`);
+  const view = await round(await codingTalk(f), [{ name: "read-capability", input: { capability_id: memoryActions.recall.capability_id, provider_id: MEMORY_PROVIDER_ID, input: {} } }]);
+  assert.equal(view.phase, "completed", view.stop_reason ?? undefined);
+  assert.equal(words(sent.at(-1)!).length, 8);
+});
 
 test("what a conversation opened is that conversation's and a branch's of it, and only while its reader may have it", { timeout: 60_000 }, async (t: TestContext) => {
   let clock = Date.parse("2026-12-28T00:00:00.000Z");
@@ -93,12 +170,14 @@ test("what a conversation opened is that conversation's and a branch's of it, an
   const person: MemoryCaller = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "here", consumer: "ui", person: true };
   const talking = (session_id: string): MemoryCaller => ({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "here", consumer: "assistant", session_id });
   const write = async (text: string, expires_at?: string) => (await service.write(person, { text, spaces: ["here"], ...(expires_at ? { expires_at } : {}) })).memory!.memory_id;
-  const given = async (session: string) => (await service.forRun(talking(session), {}))!.pinned.map(one => one.memory_id).sort();
+  const inOrder = async (session: string) => (await service.forRun(talking(session), {}))!.pinned.map(one => one.memory_id), given = async (session: string) => (await inOrder(session)).sort();
   const kept = await write("周报用短句"), forgotten = await write("海报用蓝色"), stopped = await write("封面用照片"), moved = await write("标题用问句"), dated = await write("这周先发草稿", "2026-12-29T00:00:00.000Z");
   await write("没有打开过的");
   service.noteOpened(LOCAL_PERSON_ACTOR_ID, "talk", [kept, forgotten]); service.noteOpened(LOCAL_PERSON_ACTOR_ID, "talk", [forgotten, stopped, moved, dated]);
   const all = [kept, forgotten, stopped, moved, dated].sort();
   assert.deepEqual([await given("talk"), await given("branch"), await given("other")], [all, all, []]);
+  service.noteOpened(LOCAL_PERSON_ACTOR_ID, "talk", [kept]);
+  assert.deepEqual(await inOrder("talk"), [kept, dated, moved, stopped, forgotten], "the latest opened first: as many are carried as there is room for");
 
   await service.forget({ ...person, operation_id: "take-back" }, [forgotten]);
   assert.ok(!(await given("talk")).includes(forgotten), "also while it may still be taken back");

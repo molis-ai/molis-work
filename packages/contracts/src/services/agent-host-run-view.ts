@@ -581,6 +581,8 @@ export interface AgentRunView {
   /** The spaces this Run's memory reads were bound to; absent means it reads no memory. */
   readonly memory_spaces?: readonly string[];
   readonly memory_scene?: string;
+  /** Memories an earlier round of the conversation opened and this one was only given again: it did not look at them. */
+  readonly memory_carried?: readonly string[];
   /** Canonical original input read from its existing Session attempt; absent when no source was recorded. */
   original_input?: import("./agent-inputs.js").AgentOriginalInput;
   step_board?: AgentStepBoard;

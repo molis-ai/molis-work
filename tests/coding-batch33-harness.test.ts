@@ -133,8 +133,8 @@ test("116-4: Coding's line counts the memories a round was given, and the look-u
   withPagePacks("zh", packs, () => {
     const reading = createRoundReading(codingTimelineWords(pageTextForPacks("zh", packs)));
     const look = { call_id: "look", name: "list-memories", state: "completed", target: "" }, context = { goesOn: false, planOpen: false, commits: false, writing: false, children: new Map(), answers: new Map(), lines: null };
-    const line = (injected: readonly unknown[] | undefined) => reading.draw({ ref: { run_id: "run" }, phase: "completed", started_at: "2026-12-28T00:00:00.000Z", ended_at: "2026-12-28T00:00:03.000Z", activity: [look], ...(injected ? { memory_recalled: { injected } } : {}) } as never, context as never).process;
-    const given = line([{}, {}]);
+    const line = (injected: readonly { memory_id: string }[] | undefined, memory_carried?: readonly string[]) => reading.draw({ ref: { run_id: "run" }, phase: "completed", started_at: "2026-12-28T00:00:00.000Z", ended_at: "2026-12-28T00:00:03.000Z", activity: [look], ...(injected ? { memory_recalled: { injected } } : {}), ...(memory_carried ? { memory_carried } : {}) } as never, context as never).process;
+    const given = line([{ memory_id: "a" }, { memory_id: "b" }, { memory_id: "c" }], ["c"]);
     assert.equal(given.split("已查看 2 条记忆").length - 1, 2, "the line, and its one step");
     assert.match(given, /data-coding-memory-round/);
     assert.doesNotMatch(given, />查看记忆</);

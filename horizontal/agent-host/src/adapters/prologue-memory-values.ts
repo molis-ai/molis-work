@@ -217,9 +217,18 @@ interface RecallRound {
   assertCurrent(): void;
 }
 
-/** What an opening recall may bring. The policy sets no bound: a card the round opens is given whole, however much it holds. */
+/** What one recall by words may bring. The policy sets no bound: a card the round opens is given whole, as far as the round has room (`memoryTokens`). */
 const MOST_RECALLED = { items: 8, tokens: 2048 };
 const counter = createConservativeCounter();
+/** The places in `texts`, best first, of those one recall brings. */
+export function mostRecalled(texts: readonly string[]): number[] {
+  let left = MOST_RECALLED.tokens;
+  return texts.flatMap((text, at) => {
+    const { tokens } = counter.count(text);
+    if (tokens > left) return [];
+    left -= tokens; return [at];
+  }).slice(0, MOST_RECALLED.items);
+}
 
 /** The SDK issues the eligible versions. Only references from this exact call can be returned to it. */
 export function prologueMemoryRecaller(selection: MemorySelection, roundFor: () => RecallRound | undefined): MemoryRecaller {
@@ -255,12 +264,7 @@ export function prologueMemoryRecaller(selection: MemorySelection, roundFor: () 
       signal, assertCurrent, beforeDispatch: async () => { await round.beforeDispatch(); assertCurrent(); } }) : { positions: matches };
     signal.throwIfAborted();
     assertCurrent();
-    let left = MOST_RECALLED.tokens;
-    const brought = round ? selected.positions.slice(0, MOST_RECALLED.items).filter(position => {
-      const { tokens } = counter.count(records[position]!.text);
-      if (tokens > left) return false;
-      left -= tokens; return true;
-    }) : selected.positions;
+    const brought = round ? mostRecalled(selected.positions.map(position => records[position]!.text)).map(at => selected.positions[at]!) : selected.positions;
     return { hits: brought.map((position, index) => {
       const entry = records[position]!;
       return { ref: entry.ref, version: entry.version, score: brought.length - index };

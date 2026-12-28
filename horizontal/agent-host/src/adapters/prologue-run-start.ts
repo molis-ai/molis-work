@@ -234,7 +234,7 @@ export async function startPrologueRun(context: RunStartContext, asked: AgentSta
   const view: AgentRunView = {
     ref,
     ...(original ? { original_input: original } : {}),
-    ...(role.memory ? { memory_spaces: [...role.memory.spaces], memory_scene: role.memory.current_scene } : {}),
+    ...(role.memory ? { memory_spaces: [...role.memory.spaces], memory_scene: role.memory.current_scene, ...(role.memory.pinned.length ? { memory_carried: role.memory.pinned.map(one => one.memory_id) } : {}) } : {}),
     phase: "starting",
     frozen,
     turns: [{ turn_id: "user-1", kind: "user", text: request.task, at, sequence: 0 }],

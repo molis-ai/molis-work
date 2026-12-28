@@ -50,7 +50,8 @@ test("the Assistant's line says how many memories were looked at, and opened it 
   await shot(take, "assistant-open");
   const second = await say(page, "drei", first.work);
   await waitWork(page, first.work, view => view.work.state === "completed" && view.rounds.at(-1)!.run_id === second.run);
-  await waitFor(`${flat(`[data-round="${second.run}"] .mw-process summary`)}?.includes("已查看 2 条记忆")`);
+  await waitFor(`${flat(`[data-round="${second.run}"]`)}?.includes("那就先这样")`);
+  assert.equal(await evaluate(`document.querySelector('[data-round="${second.run}"] .mw-process')`), null, "given again, it has nothing new to say of them");
   await shot(take, "assistant-next");
 });
 

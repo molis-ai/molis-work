@@ -14,7 +14,7 @@ import { DELEGATION_TOOLS } from "../gateway-prompts.js";
 import type { ToldOpening } from "../rounds/going-on.js";
 import { modelIdleMsOf, protocolSupportsKnob, roundTextReader, runModelParams } from "./prologue-common.js";
 import { bindWorkDelegation, type PrologueWorkDelegation } from "./prologue-delegations.js";
-import { observationRetention } from "./prologue-frozen.js";
+import { memoryTokens, observationRetention } from "./prologue-frozen.js";
 import { mcpConnectionId } from "./prologue-mcp-dispatch.js";
 import { readerFacts } from "./prologue-memory-values.js";
 import { recordOriginalInput } from "./prologue-model-switch.js";
@@ -213,7 +213,7 @@ function sdkStart(deps: RunDeps, input: PrologueStartInput, index: SessionIndex,
         scopes: input.memory.scopes, resident: parts.pinnedMemory, task: input.memory.task, skip: input.memory.skip,
         ...(input.memory.task && !input.memory.skip ? recallText(input.task, input.memory.task_text) : {}),
         ...(input.memory.namespaces ? { filter: { namespace: input.memory.namespaces } } : {}),
-        budgetChars: input.memory.budget_chars, budgetTokens: input.memory.budget_tokens } } : {}),
+        budgetChars: input.memory.budget_chars, budgetTokens: input.memory.budget_tokens ?? memoryTokens(input.provenance.frozen.model_context?.window_tokens) } } : {}),
       // This round's project's kinds replace the Runtime's built-in ones; its subagents keep them (BL-152).
       ...(parts.referenceKinds ? { askUserReferenceKinds: parts.referenceKinds } : {}),
       ...(parts.repeatNotice === false ? { repeatNotice: { consecutiveErrors: Infinity, repeatedCalls: Infinity, repeatedText: Infinity } } : {}),

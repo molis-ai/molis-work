@@ -36,7 +36,10 @@ export function sqliteVersionRefusal(path: string, found: number, expected: numb
   const store = sqliteStoreLabel(path, home);
   return storageErrors.schema_version_mismatch(
     `Store schema version mismatch: found ${found}, expected ${expected}`,
-    { key: "workbench.storage.error.version-mismatch", args: { store, found, expected } }, { path: store, found, expected });
+    found === 0
+      ? { key: "workbench.storage.error.format-unreadable", args: { store } }
+      : { key: "workbench.storage.error.version-mismatch", args: { store, found, expected } },
+    { path: store, found, expected });
 }
 
 /** Structural description of a SQLite database (tables, columns, CHECKs, foreign keys, indexes) used by DDL inspection & sync trigger compilers. */

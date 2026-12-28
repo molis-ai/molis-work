@@ -12,6 +12,7 @@ import { answersTo } from "./prologue-network.js";
 import type { RoundState } from "./prologue-node-kit.js";
 import { planOfCell, sameSessionOwner, type SessionIndexStore } from "./prologue-session-index.js";
 import {
+  boardNode,
   boardRef,
   codeOf,
   createWorkWaits,
@@ -350,6 +351,25 @@ async function reconcileWorkSteps({ runtime, index, boards, now, isWorkGraph, vi
   }
 }
 
+/**
+ * What a helper of the runtime's was at when the app closed. The runtime stops its round as it closes and hands its step back a moment later, which closing
+ * no longer lets it write: the step would read as under way for good, and the conversation that waits for it would never go on. As with a part, being cut
+ * off is not being stopped: it did not get done. The deepest first, since a step under one that ends has to have ended. A step a killed app left is the
+ * runtime's own to give back, and a helper that had not begun starts once there is room.
+ */
+async function endCutOffHelpers({ runtime, now, failed }: Pick<ReconcileContext, "runtime" | "now" | "failed">): Promise<void> {
+  for (const child of [...runtime.subagents.list()].reverse()) {
+    const { authority } = child;
+    if (!authority || child.state !== "cancelled" || child.queued || child.unstartedRun === child.run.id) continue;
+    const node = boardNode(runtime, authority.board.id, authority.node), last = node?.attempts.at(-1);
+    if (!node || ENDED.includes(node.state) || node.generation !== authority.generation || node.assignee?.kind !== "session" || node.assignee.id !== child.session.id
+      || last?.run?.id !== child.run.id || last.state !== "settled") continue;
+    await endStep(runtime, { taskboard_id: authority.board.id, node_id: node.id, failed: true,
+      note: tryUiText("workbench.agent-host.work.turn-ended-reconciled", { state: "cancelled" }) ?? "This turn ended: cancelled (recorded after restart)" }, now)
+      .catch(error => { failed(error, authority.board.id, node.id); });
+  }
+}
+
 function buildWorkHandoutsPort(runtime: Runtime, index: SessionIndexStore, boards: ConversationBoards): AgentConversationBoardPort["handouts"] {
   return {
     ...index.handouts,
@@ -509,6 +529,6 @@ export function createWorkGraphs(runtime: Runtime, index: SessionIndexStore, boa
       if (!runtime.subagents.list().some(child => child.authority?.board.id === at.board.id && child.parentSession.id === step()?.assignee?.id)) return decide();
       whenStepSettled(runtime, at.board.id, at.node, run.id, there => { if (there) decide(); });
     },
-    reconcile: () => reconcileWorkSteps(reconcileCtx),
+    async reconcile() { await endCutOffHelpers(reconcileCtx); await reconcileWorkSteps(reconcileCtx); },
   };
 }

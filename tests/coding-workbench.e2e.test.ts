@@ -182,7 +182,7 @@ test("QEA-186: Coding tools open real stages, preserve session tabs and read fix
   const compared = await evaluate<string>(`document.querySelector('[data-companion="${DIFF_PLUGIN_ID}"] [data-companion-content]').textContent`);
   assert.match(compared, /first/); assert.match(compared, /second/, "Diff reads both versions fixed from the reader");
   const diffStage = await stage(DIFF_PLUGIN_ID);
-  assert.equal(diffStage.heading, "差异对比"); assert.deepEqual(diffStage.actions, ["打开项目资料", "刷新", "帮助"]);
+  assert.equal(diffStage.heading, "差异对比"); assert.deepEqual(diffStage.actions, ["搜索标题", "打开项目资料", "刷新", "帮助"]);
   // A comparison takes the wide measure: two columns of code do not fit the one for reading.
   assert.ok(diffStage.inset >= 32 && diffStage.column <= 1152 && diffStage.contentLeft >= 32, JSON.stringify(diffStage));
   await capture("diff-desktop");

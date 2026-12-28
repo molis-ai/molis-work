@@ -104,7 +104,7 @@
     "jelly.directory.name": "Jelly",
     "jelly.reminder.starts": "Starts at {at}",
     "jelly.reminder.all-day": "{date}, all day",
-    "jelly.directory.summary": "Calendar and daily notes: manage events, tasks, recurring schedules, and dated or standalone notes.",
+    "jelly.directory.summary": "Schedule events, set advance reminders, and see your calendar and daily notes by month, week, or list.",
     "jelly.empty.hint": "Select any day to add an event, or ask the Assistant to schedule for you—both share the same calendar.",
     "jelly.error.action-failed": "Couldn’t complete this action. Please try again.",
     "jelly.error.calendar-range": "The calendar date range is invalid or exceeds 400 days.",

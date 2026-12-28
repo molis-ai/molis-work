@@ -272,3 +272,93 @@ test("a queued Skill receipt rechecks the tool, round and original authority und
     gateway.actionController.abort();
   }
 });
+
+const indexOwner = { project_id: "work", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "i", actor_id: "owner" };
+const sessionEntry = (id: string, owner = indexOwner): SessionIndex =>
+  ({ schema: 1, ref: { kind: "session", id, revision: 1 }, title: "Title of " + id, owner, attempts: [] });
+type SessionStorage = Parameters<typeof createSessionIndexStore>[0]["storage"];
+
+/** Read the real sealed records through a fresh store, changing only the page returned by the list port. */
+function viewWithList(host: Parameters<typeof createSessionIndexStore>[0], list: SessionStorage["list"]) {
+  const storage = { ...host.storage, list, get: host.storage.get.bind(host.storage), readSecure: host.storage.readSecure.bind(host.storage) };
+  return createSessionIndexStore({ ...host, storage }, app.appId);
+}
+
+test("session index: the public listing cannot attribute another installation's session to this one", async () => {
+  const host = createMemoryHost();
+  const index = createSessionIndexStore(host, app.appId);
+  await index.save(sessionEntry("mine"));
+  await index.save(sessionEntry("other", { ...indexOwner, install_id: "different" }));
+  await index.save(sessionEntry("theirs", { ...indexOwner, actor_id: "elsewhere" }));
+  const storage: SessionStorage = host.storage;
+  const reading = viewWithList(host, async query => {
+    const page = await storage.list(query);
+    const metadata = page.records.find(r => r.id === "mine")!.metadata;
+    return { ...page, records: page.records.map(record => ({ ...record, metadata })) };
+  });
+  const { found, damaged } = await reading.listOf(indexOwner);
+  assert.deepEqual(found.map(one => one.id), ["mine"]);
+  assert.equal(damaged, 2);
+  assert.equal((await index.read("other"))?.owner.install_id, "different");
+});
+
+test("session index: a damaged record on a later page blocks deletion without hiding readable conversations", async () => {
+  const host = createMemoryHost();
+  const index = createSessionIndexStore(host, app.appId);
+  await index.save(sessionEntry("mine"));
+  const storage: SessionStorage = host.storage;
+  const reading = viewWithList(host, async query => query.cursor === "last" ? { records: [], damaged: ["unreadable"] }
+    : { ...await storage.list(query), cursor: "last" });
+  const { found, damaged } = await reading.listOf(indexOwner);
+  assert.deepEqual(found.map(one => one.id), ["mine"]);
+  assert.equal(damaged, 1);
+  await assert.rejects(reading.ownedBy(indexOwner.project_id), { code: "agent.history_invalid", text_key: "workbench.prologue.error.purge-unreadable" });
+  assert.equal((await index.read("mine"))?.title, "Title of mine");
+});
+
+test("session index: deleting an offline source must not skip an unreadable receiver", async () => {
+  const host = createMemoryHost();
+  const reading = viewWithList(host, async () => ({ records: [], damaged: ["unknown"] }));
+  await assert.rejects(reading.takenFrom("board"), { code: "agent.history_invalid" });
+});
+
+test("session index: removing a conversation cannot reclaim another owner's resources or follow a broken chain", async () => {
+  const { sessionsPort } = await import("../horizontal/agent-host/dist/adapters/prologue-sessions-port.js");
+  for (const condition of ["foreign", "cycle", "unrelated", "valid"]) {
+    const state = createRoundState(), head = sessionEntry("head"), previous = sessionEntry("previous");
+    head.continues = previous.ref.id;
+    head.conversation = previous.ref.id;
+    previous.continued_by = condition === "unrelated" ? "someone-else" : head.ref.id;
+    if (condition === "foreign") previous.owner = { ...indexOwner, actor_id: "different" };
+    if (condition === "cycle") previous.continues = head.ref.id;
+    for (const entry of [head, previous]) {
+      state.sourceLinks.set(entry.ref.id, {} as never);
+      entry.attempts.push({ pictures: [{ ref: { id: entry.ref.id } }] } as never);
+    }
+    const revoked: string[] = [];
+    let reads = 0, ended = 0;
+    const lifecycle = sessionsPort({
+      state, index: { read: async (id: string) => {
+        assert.ok(++reads <= 8, "bounded traversal");
+        return id === head.ref.id ? head : previous;
+      } },
+      conversationBoards: { end: async (_: string, stop: () => Promise<void>) => { ++ended; await stop(); return { cancelled: [] }; },
+        open: async () => ({ id: "board" }), remove: async () => {} },
+      network: { handDown: async () => {} },
+      runtime: { sessions: { open: async () => ({ state: "archived" }) }, subagents: { list: () => [] }, waits: { list: () => [] },
+        resources: { inspect: () => true, revoke: async ({ id }: { id: string }) => { revoked.push(id); } } },
+    } as never).lifecycle!;
+    const removing = lifecycle.remove({ runtime_id: "prologue", session_id: head.ref.id });
+    if (condition === "valid") {
+      await removing;
+      assert.deepEqual(revoked, ["head", "previous"]);
+      assert.equal(state.sourceLinks.size, 0);
+      assert.equal(ended, 1);
+    } else {
+      await assert.rejects(removing, { code: "agent.history_invalid" }, condition);
+      assert.deepEqual(revoked, []);
+      assert.equal(state.sourceLinks.size, 2);
+      assert.equal(ended, 0);
+    }
+  }
+});

@@ -56,14 +56,18 @@ async function readSessionView(deps: SessionsPortDeps, ref: AgentSessionRef) {
   return { owner: { ...index.owner }, view: { session: { ...ref }, state: session.state } };
 }
 
-/** This session and the earlier sessions it continued from (`Sk..S1`), stopping on any cycle or missing index. */
+/** Check both directions before ending any work or reclaiming resources from earlier sessions. */
 async function conversationChain(deps: SessionsPortDeps, head: SessionIndex): Promise<SessionIndex[]> {
-  const chain: SessionIndex[] = [head], seen = new Set([head.ref.id]);
-  let current: SessionIndex | undefined = head;
-  while (current?.continues && !seen.has(current.continues)) {
-    seen.add(current.continues);
-    const prior = await deps.index.read(current.continues);
-    if (!prior) break;
+  const chain = [head], seen = new Set([head.ref.id]);
+  const conversation = head.conversation ?? head.ref.id;
+  let current = head;
+  while (current.continues) {
+    const prior = !seen.has(current.continues) && await deps.index.read(current.continues);
+    if (!prior || !sameSessionOwner(head.owner, prior.owner) || prior.continued_by !== current.ref.id
+      || (prior.conversation ?? prior.ref.id) !== conversation) {
+      throw agentErrors.history_invalid("Cannot verify the session chain", { key: "workbench.prologue.error.chain-unverified" });
+    }
+    seen.add(prior.ref.id);
     chain.push(prior);
     current = prior;
   }
@@ -145,7 +149,7 @@ async function stopConversationSubagents(deps: SessionsPortDeps, chain: readonly
 async function endConversationSession(deps: SessionsPortDeps, ref: AgentSessionRef) {
   const { index, session } = await openIndexedSession(deps, ref);
   // A session the conversation went on from holds nothing any more: its board, goal and inputs are the later session's.
-  if (index.continued_by) return { cancelled: [] };
+  if (index.continued_by) return { ended: { cancelled: [] }, chain: [index] };
   const chain = await conversationChain(deps, index);
   const chainIds = chain.map(entry => entry.ref.id);
   const ended = await deps.conversationBoards.end(ref.session_id, async () => {
@@ -158,12 +162,12 @@ async function endConversationSession(deps: SessionsPortDeps, ref: AgentSessionR
   });
   await cancelSessionWaits(deps, chainIds);
   if (session.state === "active") await session.closeObjective();
-  return ended;
+  return { ended, chain };
 }
 
 function sessionsLifecyclePort(deps: SessionsPortDeps): NonNullable<PrologueRuntimePort["sessions"]["lifecycle"]> {
   const read: NonNullable<PrologueRuntimePort["sessions"]["lifecycle"]>["read"] = ref => readSessionView(deps, ref);
-  const end = (ref: AgentSessionRef) => endConversationSession(deps, ref);
+  const end = async (ref: AgentSessionRef) => (await endConversationSession(deps, ref)).ended;
   return {
     async handoffWrites(ref) {
       const { index } = await openIndexedSession(deps, ref);
@@ -224,12 +228,14 @@ function sessionsLifecyclePort(deps: SessionsPortDeps): NonNullable<PrologueRunt
     },
     end,
     async remove(ref) {
-      const { index } = await openIndexedSession(deps, ref), ended = await end(ref);
-      // Those of the sessions it went on from are this conversation's as well.
-      for (let at: typeof index | undefined = index; at; at = at.continues && !index.continued_by ? await deps.index.read(at.continues) : undefined) await forgetKept(deps.runtime, at);
-      if (index.continued_by) return ended;
-      await deps.network.handDown(ref.session_id, (await deps.conversationBoards.open(ref.session_id)).id);
-      await deps.conversationBoards.remove(ref.session_id);
+      const { ended, chain } = await endConversationSession(deps, ref);
+      const current = !chain[0]!.continued_by;
+      if (current) await deps.network.handDown(ref.session_id, (await deps.conversationBoards.open(ref.session_id)).id);
+      for (const entry of chain) {
+        await forgetKept(deps.runtime, entry);
+        deps.state.sourceLinks.delete(entry.ref.id);
+      }
+      if (current) await deps.conversationBoards.remove(ref.session_id);
       return ended;
     },
     async removeProject(projectId) {

@@ -11,10 +11,14 @@ import { systemDelivery } from "../../notifications/system.js";
 type Change = NotificationKindRef & { readonly level: NotificationLevel | null };
 const HOUR_MS = 3_600_000;
 const send = <T>(body: object) => molisWorkRequest<T>("/api/notifications", { body });
+const resumeDelivery = new WeakMap<HTMLElement, () => void>();
 
 /** 设置 › 通知: a kind goes to another group as it is picked, one change after another, and goes back with the reason when it could not be kept. */
 export function mount(root: HTMLElement): void {
-  if (root.dataset.bound) return;
+  if (root.hasAttribute("data-bound")) {
+    resumeDelivery.get(root)?.();
+    return;
+  }
   root.dataset.bound = "";
   const settings = JSON.parse(root.querySelector("[data-notification-data]")!.textContent!) as { -readonly [Field in keyof NotificationSettings]: NotificationSettings[Field] };
   const kinds = root.querySelector<HTMLElement>("[data-notice-kinds]")!, quiet = root.querySelector<HTMLElement>("[data-quiet-rules]")!, quietError = root.querySelector<HTMLElement>("[data-quiet-error]")!;
@@ -105,8 +109,13 @@ export function mount(root: HTMLElement): void {
       else if (target.closest("[data-system-leave]")) { left = true; off.hidden = true; kinds.querySelector<HTMLElement>("button[data-kind]")?.focus({ preventScroll: true }); }
     });
     const back = new MutationObserver(() => { if (!root.isConnected) back.disconnect(); else if (document.documentElement.dataset.windowActive === "true") void show(); });
-    back.observe(document.documentElement, { attributes: true, attributeFilter: ["data-window-active"] });
-    void show();
+    // The directory detaches cached sections. An activation while away disconnects this observer.
+    const resume = () => {
+      back.observe(document.documentElement, { attributes: true, attributeFilter: ["data-window-active"] });
+      void show();
+    };
+    resumeDelivery.set(root, resume);
+    resume();
   }
 
   const quietNow = root.querySelector<HTMLElement>("[data-quiet-now]")!;

@@ -766,7 +766,10 @@ export const createSettingsDirectory = (host: DirectoryHost) => {
       nav.opened = { kind: "settings", section: resolved.section };
       setDirectory?.("settings", true, true);
       setExclusive?.("settings");
-      void globalSettings.loadSection(resolved.section, resolved.fetchPath, { moved: resolved.moved });
+      // A link from the notification list can follow a level change or a mute made outside the cached settings form.
+      void globalSettings.loadSection(resolved.section, resolved.fetchPath, {
+        moved: resolved.moved, fresh: resolved.section === "notifications",
+      });
       return true;
     },
   };

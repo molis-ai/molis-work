@@ -1,17 +1,22 @@
 import assert from "node:assert/strict";
-import { mkdtemp, rm } from "node:fs/promises";
+import { copyFile, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import test from "node:test";
 import { openTestSqlite, type SqliteDatabase } from "@molis-ai/molis-work-test-kit/sqlite";
 import { ActionError, type ActionCallContext, type ActionProviderRegistration } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDefinition, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { ActionService } from "@molis-ai/molis-work-kernel";
+import { typedActionClient } from "./fixtures/typed-actions.js";
 import {
-  ARTIFACT_ACTIONS, ARTIFACT_ACTION_PERMISSIONS, ARTIFACTS_PROVIDER_ID, ARTIFACTS_PROVIDER_TITLE, ArtifactsModule, createArtifactsSchema,
+  ARTIFACT_ACTIONS, ARTIFACT_ACTION_PERMISSIONS, ARTIFACTS_PROVIDER_ID, ARTIFACTS_PROVIDER_TITLE, artifactsActions, ArtifactsModule, createArtifactsSchema,
 } from "@molis-ai/molis-work-module-artifacts";
-import { createContextLedgerSchema } from "@molis-ai/molis-work-module-context-ledger";
-import { HOST_CODE_OWNERS, HOST_PLUGIN_IDS, artifactActionProvider, liveHostJudgmentRuleAuthoringCatalog, localOwnerPermissionsOver } from "@molis-ai/molis-work-app-local-host/testing";
+import { artifactWorkbench } from "@molis-ai/molis-work-app-workbench";
+import { withPageText } from "./fixtures/page-text.js";
+import { openPartitionLibrary, openSqliteConnection } from "@molis-ai/molis-work-storage";
+import { goalsManifest } from "@molis-ai/molis-work-plugin-goals";
+import { createContextLedger, createContextLedgerSchema } from "@molis-ai/molis-work-module-context-ledger";
+import { HOST_CODE_OWNERS, HOST_PLUGIN_IDS, artifactActionProvider, partitionPluginScope, watchPluginManifests, liveHostJudgmentRuleAuthoringCatalog, localOwnerPermissionsOver } from "@molis-ai/molis-work-app-local-host/testing";
 import { MemoryPluginRuntimeRepository, PluginRuntime } from "@molis-ai/molis-work-plugin-runtime";
 import { SearchService, openTextSearchIndex } from "@molis-ai/molis-work-service-search";
 import { eventCursorOf, pinnedArtifact } from "./fixtures/artifacts.js";
@@ -123,4 +128,95 @@ test("RAC-1049 the judgment rule authoring catalog lists the 成果库's actions
   const options = liveHostJudgmentRuleAuthoringCatalog(directory).options.filter(option => "action_ref" in option && option.action_ref?.provider_id === ARTIFACTS_PROVIDER_ID);
   assert.ok(options.length > 0, "the Agent can be offered 成果库 actions");
   for (const option of options) { assert.equal(option.source, "system"); assert.equal(option.plugin_id, ARTIFACTS_PROVIDER_ID); assert.equal(option.plugin_title, ARTIFACTS_PROVIDER_TITLE); }
+});
+
+test("a broken plugin ledger does not turn an incomplete list of references into a complete one", async t => {
+  const home = await mkdtemp(join(tmpdir(), "artifact-reference-status-"));
+  const { db, artifacts } = await openProject(home);
+  const plugin = goalsManifest.plugin_uuid;
+  const watch = watchPluginManifests({
+    alive: () => true, effectiveManifests: () => [goalsManifest], knownPluginIds: () => [plugin],
+  }, projectId, home);
+  t.after(async () => { watch(); db.close(); await rm(home, { recursive: true, force: true }); });
+  const partition = partitionPluginScope(home, projectId, plugin, plugin);
+  const file = partition.libraryPath();
+  const { version_uuid } = artifacts.query.listArtifacts(projectId)[0]!;
+  const actions = new ActionService();
+  actions.registerProvider(hostRegistration(artifacts, db, home));
+  const client = typedActionClient(actions);
+  const read = () => client.invoke(person, artifactsActions.links, { reference: { version_uuid } });
+  assert.deepEqual(await read(), { plugins: [], other: 0 }, "no plugin library yet");
+  await mkdir(dirname(file), { recursive: true });
+  await writeFile(file, "damaged test database");
+  const display = (answer: Awaited<ReturnType<typeof read>>) => withPageText("zh", [], () =>
+    artifactWorkbench.referenceSources([{ ...answer, key: "ledger", state: "links" }], { escape: String, text: String, formatDate: String }));
+  const empty = await read();
+  assert.deepEqual(empty, { plugins: [], other: 0, incomplete: true });
+  assert.match(display(empty), /data-artifact-reference-retry/);
+  const scope = { kind: "personal", id: projectId } as const;
+  createContextLedger(db, { authorize: () => true }).commands.put({ actor_id: person.actor_id, scope }, {
+    key: "input", type: "goal.input", cause: "person", source: { module: "plugins", plugin_id: plugin, object_type: "goal", id: "plan-input", version: null, scope },
+    target: { module: "artifacts", id: version_uuid, version: null, scope },
+  });
+  const partial = await read();
+  assert.equal(partial.incomplete, true);
+  assert.deepEqual(partial.plugins.flatMap(group => group.objects.map(row => row.id)), ["plan-input"]);
+  assert.match(display(partial), /data-workbench-item-id="plan-input"/);
+  assert.match(display(partial), /data-artifact-reference-retry/);
+  await rm(file);
+  const restored = await read();
+  assert.equal(restored.incomplete, undefined);
+  assert.deepEqual(restored.plugins, partial.plugins);
+  assert.doesNotMatch(display(restored), /data-artifact-reference-retry/);
+
+  openPartitionLibrary({ homeDirectory: home, partitionRoot: partition.root, pluginUuid: plugin }).close();
+  assert.deepEqual(await read(), restored, "a library that has no ledger yet is not an error");
+  const library = openSqliteConnection(file, { fileMustExist: true });
+  try {
+    createContextLedgerSchema(library);
+    createContextLedger(library, { authorize: () => true }).commands.put({ actor_id: person.actor_id, scope }, {
+      key: "local", type: "goal.input", cause: "person", source: { module: "plugins", plugin_id: plugin, object_type: "goal", id: "from-plugin", version: null, scope },
+      target: { module: "artifacts", id: version_uuid, version: null, scope },
+    });
+    const both = await read();
+    assert.deepEqual(both.plugins.flatMap(group => group.objects.map(row => row.id)).sort(), ["from-plugin", "plan-input"]);
+    assert.equal(both.incomplete, undefined);
+    db.exec("DROP TABLE context_edges");
+    const current = await read();
+    assert.deepEqual(current.plugins.flatMap(group => group.objects.map(row => row.id)), ["from-plugin"]);
+    assert.equal(current.incomplete, true);
+    assert.match(display(current), /data-artifact-reference-retry/);
+  } finally { library.close(); }
+});
+
+test("a foreign closed WAL library is refused before the reference list can create sidecars", async t => {
+  const home = await mkdtemp(join(tmpdir(), "artifact-refs-home-"));
+  const other = await mkdtemp(join(tmpdir(), "artifact-refs-other-"));
+  t.after(async () => {
+    await rm(home, { recursive: true, force: true });
+    await rm(other, { recursive: true, force: true });
+  });
+  const { db, artifacts } = await openProject(home);
+  t.after(() => db.close());
+  const plugin = goalsManifest.plugin_uuid;
+  const watch = watchPluginManifests({
+    alive: () => true, effectiveManifests: () => [goalsManifest], knownPluginIds: () => [plugin],
+  }, projectId, home);
+  t.after(watch);
+  const foreign = partitionPluginScope(other, projectId, plugin, plugin);
+  await mkdir(dirname(foreign.libraryPath()), { recursive: true });
+  openPartitionLibrary({ homeDirectory: other, partitionRoot: foreign.root, pluginUuid: plugin }).close();
+  const file = partitionPluginScope(home, projectId, plugin, plugin).libraryPath();
+  await mkdir(dirname(file), { recursive: true });
+  await copyFile(foreign.libraryPath(), file);
+  const original = await readFile(file);
+  assert.deepEqual([...original.subarray(18, 20)], [2, 2], "fixture must use WAL");
+  const before = (await readdir(dirname(file))).sort();
+  const actions = new ActionService();
+  actions.registerProvider(hostRegistration(artifacts, db, home));
+  const { version_uuid } = artifacts.query.listArtifacts(projectId)[0]!;
+  const result = await typedActionClient(actions).invoke(person, artifactsActions.links, { reference: { version_uuid } });
+  assert.deepEqual(result, { plugins: [], other: 0, incomplete: true });
+  assert.deepEqual((await readdir(dirname(file))).sort(), before);
+  assert.deepEqual(await readFile(file), original);
 });

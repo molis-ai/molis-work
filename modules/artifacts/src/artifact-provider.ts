@@ -1,3 +1,4 @@
+import type { ContextEdge } from "@molis-ai/molis-work-contracts/modules/context-ledger";
 /** The type of an imported file or document in the 成果库; the contract owns it. */
 export { IMPORTED_DOCUMENT_TYPE as DOCUMENT_ARTIFACT_TYPE } from "@molis-ai/molis-work-contracts/modules/artifacts";
 
@@ -41,4 +42,11 @@ export function linkKindOf(kinds: ArtifactLinkKinds | undefined, edge: { type: s
   if (!kinds || edge.source.module !== "plugins" || !edge.source.plugin_id) return null;
   const kind = kinds.get(artifactLinkKindKey(edge.source.plugin_id, edge.type));
   return kind && kind.plugin_id === edge.source.plugin_id && kind.kind === edge.type ? kind : null;
+}
+
+/** An edge's storage scope and its two project namespaces are distinct. Missing namespaces have no project restriction. */
+export function projectArtifactLink(edge: ContextEdge, projectId: string): boolean {
+  return edge.state === "active" && edge.target.module === "artifacts"
+    && (edge.source.project_id == null || edge.source.project_id === projectId)
+    && (edge.target.project_id == null || edge.target.project_id === projectId);
 }

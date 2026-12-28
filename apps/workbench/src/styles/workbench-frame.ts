@@ -195,7 +195,7 @@ ${BAR} [data-bar-menu="publish"]{order:-1;animation:publish-circle var(--dur-mov
 /* A newer version of something published here waits to be looked at, behind the closed directory. */
 ${PAGE} .immersive-workspace[data-directory="closed"] [data-directory-toggle][data-news]::after{content:"";position:absolute;top:3px;right:3px;width:7px;height:7px;border-radius:50%;background:var(--accent);box-shadow:0 0 0 2px var(--page)}
 ${PAGE} [data-directory-toggle]{position:relative}
-${BAR} .mw-bar-tools{grid-column:3;grid-row:1;box-sizing:border-box;justify-content:flex-end;width:100%;min-width:0;padding:0 10px 11px 8px}
+${BAR} .mw-bar-tools{grid-column:3;grid-row:1;box-sizing:border-box;justify-content:flex-end;width:100%;min-width:0;padding:0 var(--frame-gap) 11px 10px}
 .mw-bar-tool__count{position:absolute;top:0;right:0;min-width:16px;height:16px;padding:0 4px;box-sizing:border-box;border-radius:8px;background:var(--accent);color:var(--paper);font-size:11px;font-weight:600;line-height:16px;text-align:center}
 .mw-bar-tool__count[hidden]{display:none}
 .side-tools-menu{position:fixed;inset:auto;margin:0}
@@ -304,7 +304,13 @@ ${BAR} .work-line[data-dialog-open] :is(.mw-bar-circles,.mw-bar-tools){opacity:0
 .jot__hint{display:block;margin-top:6px;color:var(--muted);font-size:12px;line-height:1.6}
 .project-panel-waiting{color:var(--amber)!important}
 .project-panel-waiting[hidden]{display:none}
-.project-panel-matters{display:flex;flex-direction:column;padding-inline-start:18px}
+.bar-panel[data-project-panel=matters]{width:364px;border-radius:18px}
+.project-panel-heading{display:flex;align-items:center;gap:6px;margin:6px 4px 3px}
+.project-panel-heading .mw-menu__item{min-width:0;gap:10px;font-size:17px;font-weight:650}
+.project-panel-heading .mw-menu__item[aria-current]:not(:hover,:focus-visible){background:none}
+.project-panel-heading .mw-menu__item>svg{width:19px;height:19px}
+.project-panel-heading .mw-btn{flex:none;color:var(--muted)}
+.project-panel-matters{display:flex;flex-direction:column;min-width:0}
 .mw-account-count{flex:none;min-width:18px;height:18px;padding:0 5px;box-sizing:border-box;border-radius:9px;background:var(--amber-soft);color:var(--amber);font-size:11px;font-weight:600;line-height:18px;text-align:center}
 .mw-account-count[hidden]{display:none}
 .mw-menu__item[data-dot]::after{content:"";flex:none;width:7px;height:7px;margin-inline-start:auto;border-radius:50%;background:var(--accent)}

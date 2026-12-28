@@ -17,7 +17,7 @@ import { bindHomeDirectoryAccess } from "./directory-access.js";
 import { createPersonalAccessRequests, type PersonalAccessRequests } from "./personal-space.js";
 import { recordedPublishing } from "./publishing-record.js";
 import { activeIssuedPluginCallers, heldPermissions } from "./plugin-callers.js";
-import { HELD_SERVICES, hostServiceEffect, serviceEffectClass } from "./plugin-callers.js";
+import { declaredByCaller, DECLARED_SERVICES, HELD_SERVICES, hostServiceEffect, serviceEffectClass } from "./plugin-callers.js";
 import { currentProjectPluginPlatforms } from "./project-plugin-state.js";
 import { installedPluginDeclarations, type PluginDeclaration } from "./effective-plugin-manifests.js";
 import { setOffByPluginPage } from "./plugin-callers.js";
@@ -394,6 +394,7 @@ export function servicePermission(service: () => UnifiedPermissionService | unde
   return (record, permission, use) => {
     const permissions = service();
     if (!permissions) return false;
+    if (DECLARED_SERVICES.has(permission) && !record.grants.includes(permission)) return false;
     const effect = hostServiceEffect(permission);
     if (effect === undefined) {
       // Non-table permissions (e.g. `actions:delegate`, `network:*`, `secret:*`, plugin-owned permissions): only what the installation was
@@ -423,6 +424,14 @@ type ActionPermissionService = Pick<UnifiedPermissionService, "check"> & Partial
 /** The permission service's one answer for a platform service (`UnifiedPermissionService.holdsService`), under the effect the Host's service table gives it. */
 const holdsService = (permissions: ActionPermissionService, pluginUuid: string, space: string | null, permission: string, effect: NonNullable<ReturnType<typeof hostServiceEffect>>, use?: "read") =>
   permissions.holdsService?.({ plugin_uuid: pluginUuid, space, permission, effect: serviceEffectClass(effect), ...(use ? { use } : {}) }) === true;
+
+/** Whether the plugin declares each of `declared` and still holds it, in the space it is asked in, where a Home-level one is served as well (decision 127). */
+export function declaredAndHeld(permissions: Pick<UnifiedPermissionService, "check">, pluginUuid: string, space: string | null, declared: readonly string[],
+  asked: string = capability.service(declared[0]!), callId?: string): boolean {
+  const principal = { kind: "plugin", plugin_uuid: pluginUuid } as const;
+  return permissions.check({ scope: space ? { kind: "partition", partitionId: space } : { kind: "home" }, subject: permissionSubjectOf(principal), caller: { principal, project_id: space, ...(callId ? { call_id: callId } : {}) },
+    capability: asked, effect: "read", requiredPermissions: declared }).verdict === "allow";
+}
 
 const isExplicitDeny = (decision: ReturnType<UnifiedPermissionService["check"]>): boolean =>
   decision.verdict === "deny" && decision.reasonKey === "permissions.deny.explicit";
@@ -555,6 +564,11 @@ export function actionPermission(service: () => ActionPermissionService | undefi
       if (personsOwnAct ? askedOf.some(pluginUuid => refusedTo(permissions, pluginUuid, space, permission, effect))
         : askedOf.some(pluginUuid => !holdsService(permissions, pluginUuid, space, permission, effect))) return false;
     }
+    // What is the person's own is given only to a plugin that declares it (decision 127): the plugin calling as itself, and the one whose page
+    // set the call off, which nothing proves the person pressed. A call the person or their AI makes through a plugin stays theirs (S-43).
+    const declared = declaredByCaller(definition.action.permissions, provider);
+    if (declared.length && [plugin !== undefined && !own ? plugin : undefined, pageOutsideProvider]
+      .some(one => one !== undefined && !declaredAndHeld(permissions, one, space, declared, capability.action(definition.capability_id), caller.call_id))) return false;
     // Explicit plugin permissions (Decision 87 A2 / U-01) apply even when the person initiated the call. Every other delegation also
     // needs a live decision on the target's effect under each intermediary's own identity (C-08, C-09, C-11). A plugin's own call (S-43)
     // is a new call of the target: the plugins whose calls it was made inside answer for the services it would spend (above), not for

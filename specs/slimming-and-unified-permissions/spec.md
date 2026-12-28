@@ -314,7 +314,7 @@ export interface UnifiedPermissionService {
 
 去签名、去 Seatbelt 之后，外部插件的代码不能悄悄拿到整台电脑的文件和网络；但也不因噎废食——只在安装那一步问一次。
 
-1. **声明（Opt-In）**：插件要直接读写本机文件或自行联网，在 Manifest 写 `local_access?: { files?: boolean; network?: boolean; reason_text }`。没声明的插件不碰本机，只经平台服务读写已授权目录与出网，安装时不弹任何东西。
+1. **声明（Opt-In）**：插件要直接读写本机文件或自行联网，在 Manifest 写 `local_access?: { files?: boolean; network?: boolean; reason_text }`。没声明的插件不碰本机，只经平台服务出网；经平台读项目已授权的文件夹要声明 `workspace:read`（[决定 127](../post-anticorruption-roadmap/reference/decisions.md#decision-127)，2026-12-27）。
 2. **征得同意（只一次）**：安装那一步用一句人话说明「它会用到本机文件 / 网络」（插件申报了 `terminal:run` 的，同一句话里说明「它会在你电脑上运行命令」，同样记一条长期授权、同样可撤；用户 2026-12-01 定，[决定 77](../post-anticorruption-roadmap/reference/decisions.md#decision-77)），同意即 `recordGrant({ subjectKey: "plugin:<plugin_uuid>", capability: "local:files" | "local:network", lifespan: "permanent", origin: "action_as_grant" })`。卸载重装不再问；「权限与放行」页可见可撤（`C-09`）。随应用自带的插件跟着应用安装，视为已同意，走同一套记录。
 3. **机制（不按来源分叉）**：没持有该授权的插件，其代码不能直接触达文件系统与网络；差异只来自 `UnifiedPermissionService` 里的授权记录，不来自官方/外部标识。怎么拦由 `113-5` 选最轻的做法（例如同一套扩展进程按有无授权起两个实例）。持有授权的插件自行访问，平台不逐次裁决。
 4. **不做的事**：不做逐文件、逐域名弹窗；不恢复签名、信任分级或逐插件沙箱子进程。

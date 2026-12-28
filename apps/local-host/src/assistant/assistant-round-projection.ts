@@ -233,7 +233,7 @@ async function readUnsettledWrites(host: AgentHost, work: StoredWork, session: A
   });
 }
 
-async function readPendingReviews(store: WorkReadsStore, actorId: string, host: AgentHost, work: StoredWork): Promise<AssistantPendingReview[]> {
+export async function readPendingReviews(store: WorkReadsStore, actorId: string, host: AgentHost, work: StoredWork): Promise<AssistantPendingReview[]> {
   const pending = host.reviews.list(ownerOf(work), "pending").filter(review => review.run?.session_id === work.session_id);
   if (!pending.length) return [];
   const titles = new Map<string, { kind: string; title?: string } | null>();

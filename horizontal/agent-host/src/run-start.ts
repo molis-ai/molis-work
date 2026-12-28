@@ -190,6 +190,7 @@ export async function worktreesFor(authority: AgentStartAuthority, directory: Ag
  * its default directory. A folder the person set read-only is read, never run in; any other directory was never authorized.
  */
 export function placeOf(directory: AgentWorkingDirectory | undefined, authority: AgentStartAuthority, worktrees: readonly AgentHostWorktree[]): RunDirectories["execution"] {
+  if (authority.noFolderFor) throw authority.noFolderFor();
   if (directory?.realpath_verified) {
     if (authority.authorizedDirectories.includes(directory.canonical_path)) {
       const folder = authority.directories?.folders.find(item => item.canonical_path === directory.canonical_path);
@@ -567,7 +568,7 @@ export function sessionSubagentExecution(host: AgentHost, authority: AgentStartA
   // One another plugin took works by that plugin's own rules, as any conversation of it.
   const handouts = host.adapter(session.session.runtime_id).collaboration?.boards?.handouts, from = handouts?.session(session.session.session_id)?.handed_from, handed = from !== undefined && !from.taken_as;
   return {
-    ...subagentExecution(authority, session.session.runtime_id, { ...frozen, handed, pieces_of_work: pieces_of_work ?? (handouts && workOfRound(handouts, ref)) ?? [] }, session.owner, undefined,
+    ...subagentExecution(authority, session.session.runtime_id, { ...frozen, handed, session_id: session.session.session_id, pieces_of_work: pieces_of_work ?? (handouts && workOfRound(handouts, ref)) ?? [] }, session.owner, undefined,
       memory_scene && memory_spaces ? { current_scene: memory_scene, spaces: [...memory_spaces] } : undefined,
       roundLookups(memory_spaces ? ids => authority.assertMemories?.({ session_id: session.session.session_id, spaces: memory_spaces, ...(frozen.character ? { character: { id: frozen.character.character_id, title: frozen.character.title } } : {}) }, ids) : undefined)),
     ...sessionBinding(host, authority, session, frozen.role_id),
@@ -577,9 +578,9 @@ export function sessionSubagentExecution(host: AgentHost, authority: AgentStartA
 
 /** Current Host authority, never the parent's Work-specific tool closures. `context`: the parent turn's, which a child started in it works on too. */
 export function subagentExecution(given: AgentStartAuthority, runtimeId: string,
-  parent: Pick<AgentFrozenStart, "role_id" | "execution" | "host_tools" | "character"> & { readonly handed?: boolean; readonly pieces_of_work?: AgentRoundCalls["pieces_of_work"] }, owner: { actor_id: string; project_id: string },
+  parent: Pick<AgentFrozenStart, "role_id" | "execution" | "host_tools" | "character"> & { readonly handed?: boolean; readonly pieces_of_work?: AgentRoundCalls["pieces_of_work"]; readonly session_id?: string }, owner: { actor_id: string; project_id: string },
   context?: PluginContextReader, memory?: AgentRoundCalls["memory"], lookups?: RoundLookups): AgentStartExecution {
-  const authority = completed(given), forWork = parent.pieces_of_work ? { pieces_of_work: parent.pieces_of_work } : {};
+  const authority = completed(given), forWork = { ...(parent.pieces_of_work ? { pieces_of_work: parent.pieces_of_work } : {}), ...(parent.session_id ? { sent_from: parent.session_id } : {}) };
   const assertParent = () => {
     const role = authority.manifest.roles.find(one => one.role_id === parent.role_id);
     // What the round ran as, or the round that handed it out, may have held it to less than its role.

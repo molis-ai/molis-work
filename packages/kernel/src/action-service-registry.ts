@@ -144,7 +144,7 @@ function registerActionDefinition(
       // such a call is refused either way). Where the Host gave the port, every refusal is the port's answer, `actions.plugin_permission`,
       // a Host whose permission service is not there among them.
       if (!state.effects.pluginPermits && !pluginPrincipalCall(context)) return unavailable("actions.forbidden", "No permission service for the delegated action");
-      return { available: false, code: "actions.plugin_permission", reason: "Plugin lacks an action grant", text_key: "workbench.kernel.error.plugin-permission" };
+      return { available: false, code: "actions.plugin_permission", reason: `Plugin lacks an action grant${definition.action.permissions.length ? `; the action names ${definition.action.permissions.join(", ")}` : ""}`, text_key: "workbench.kernel.error.plugin-permission" };
     }
     const waits = workflowRefusal(context, definition.action.effect);
     // The workflow editor needs the specific manual step, not the generic unavailable message.

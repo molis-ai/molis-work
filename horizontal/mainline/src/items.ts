@@ -529,13 +529,14 @@ export async function readContents(caller: ActionExecutionContext, client: Actio
     return [found, store.heldPage(found.item_id, request, pageCaller(caller))] as const;
   });
   const related: MainlineContentsResult["related"] = [], issues: MainlineIssue[] = [];
-  const part = request.cursor == null && item.source ? (await itemSources(caller, client, ports)).find(source => source.kind === item.source!.kind)?.parts.related : undefined;
+  const directory = request.cursor == null ? await client.discover(caller) : undefined;
+  const part = directory && item.source ? (await itemSources(caller, client, ports, directory)).find(source => source.kind === item.source!.kind)?.parts.related : undefined;
   if (part) {
     try { related.push({ source: part, subjects: ((await client.invoke({ ...caller, query_only: true }, part, { subject: item.source }) as WorkItemRelatedResult).subjects) }); }
     catch (error) { caller.signal?.throwIfAborted(); issues.push({ source: part, title: part.capability_id, code: codeOf(error) }); }
   }
-  if (request.cursor == null) {
-    const theirs = await belongingTo(caller, client, [item.item_id], await client.discover(caller));
+  if (directory) {
+    const theirs = await belongingTo(caller, client, [item.item_id], directory);
     related.push(...theirs.groups.map(({ source, subjects }) => ({ source, subjects }))); issues.push(...theirs.issues);
   }
   return { ...page, related, issues };

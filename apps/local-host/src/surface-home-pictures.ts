@@ -12,7 +12,7 @@ import { openAssetBlobStore, type AssetBlobRecord } from "@molis-ai/molis-work-s
 import { readRequestBytes } from "./native-plugin-http.js";
 
 /**
- * The pictures a person puts on their home (decision 130). Each is a fixed asset of the home's own service, in the project's partition and
+ * The pictures a person puts on their home (decision 132). Each is a fixed asset of the home's own service, in the project's partition and
  * under the person's own object, so it is in nobody else's page, not in the project's outputs, and goes when the project does. The page
  * names it from a piece; one that no piece names is let go of the next time the arrangement changes.
  */

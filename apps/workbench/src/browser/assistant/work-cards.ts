@@ -18,7 +18,7 @@ interface Options {
 }
 
 /**
- * Several things on one card, in the round that made it (decision 130). Its actions are the round's own action cards, shown here instead of
+ * Several things on one card, in the round that made it (decision 132). Its actions are the round's own action cards, shown here instead of
  * under one another; its objects are looked at through the conversation's own list.
  */
 export function createWorkCards({ session, api, host, readText, renderCard, render, fold, showWorkError, inPartition, objects }: Options) {

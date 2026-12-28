@@ -7,7 +7,7 @@ import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { openGoalBrowser } from "./fixtures/goal-browser.js";
 import { typedActionClient } from "./fixtures/typed-actions.js";
 
-// Asking on the page itself (decision 130). The model's answers are given here in place of the Host's, so what is checked is what the page
+// Asking on the page itself (decision 132). The model's answers are given here in place of the Host's, so what is checked is what the page
 // does with them: a suggestion saves nothing until it is agreed to, and what a drawn block asks for runs only on the person's own press.
 
 test("a suggestion stands on the page before it is saved, one change can be left out, and a drawn block changes a to-do only after the person agrees", { timeout: 150_000 }, async t => {

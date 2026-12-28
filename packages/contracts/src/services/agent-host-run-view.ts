@@ -26,7 +26,7 @@ export interface AgentActionOffer {
 }
 
 /**
- * One thing on a card of several (decision 130). An object and a figure are references: what they say is read from their owner each time the
+ * One thing on a card of several (decision 132). An object and a figure are references: what they say is read from their owner each time the
  * card is shown, for whoever looks. An action is a suggestion like any other and runs like one.
  */
 export type AgentOfferItem =

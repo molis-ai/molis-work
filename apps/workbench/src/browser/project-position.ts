@@ -797,7 +797,7 @@ export function createPositionViews(host: PositionHost & { shown(): boolean; ope
     return mounted.bridge;
   }
   const invalidate = () => { for (const entry of mounts) entry.invalidate(); for (const entry of lists) entry.invalidate(); for (const mounted of discussionObjects.values()) mounted.invalidate(); };
-  /** A card of several things (decision 130). Its figures' words are read with them, as an object's are. */
+  /** A card of several things (decision 132). Its figures' words are read with them, as an object's are. */
   const workCard = (root: HTMLElement, port: WorkCardPort): WorkCardView => mountWorkCard(root, { ...port,
     figures: async (asked, signal) => (await withAnswerWords(await port.figures(asked, signal), host.words, signal)) });
   return { mount, objects, workCard, invalidate, discussion };

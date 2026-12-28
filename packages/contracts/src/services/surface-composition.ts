@@ -203,7 +203,7 @@ export interface SurfaceSkillCandidate extends SurfaceCandidateWords, Pick<Skill
   skill: SkillCatalogEntry["ref"];
 }
 
-/** One block an enabled plugin offers here (decision 130): what a page can put, whoever wrote the plugin. */
+/** One block an enabled plugin offers here (decision 132): what a page can put, whoever wrote the plugin. */
 export interface SurfaceBlockOffer extends Pick<PresentationBlockDeclaration, "gives" | "of" | "look"> {
   readonly plugin_id: string;
   readonly block_id: string;

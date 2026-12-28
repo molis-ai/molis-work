@@ -9,7 +9,7 @@ import { invalidInput, isValidTimestamp } from "./ports.js";
 import type { SurfaceCorrection } from "./stores.js";
 
 /**
- * The person's home (batch 113 home cut 1, decision 130): one row per person in the project database. `layout_json` is the arrangement in
+ * The person's home (batch 113 home cut 1, decision 132): one row per person in the project database. `layout_json` is the arrangement in
  * effect (`null` is the default one); `previous_json` the one it replaced, so undo swaps the two and a second undo comes back. A NULL
  * `previous_json` is nothing to go back to. A save is the person's own act on one machine and compares no revision (D-16); two devices
  * meet through the sync's conflict exit (C-12). `home_pieces` holds the contents the blocks point at. A piece is never rewritten: an edit is a

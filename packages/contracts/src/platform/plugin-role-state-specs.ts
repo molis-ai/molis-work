@@ -347,7 +347,7 @@ export interface PresentationOverviewDeclaration {
 }
 
 /**
- * What a block gives (decision 130): one figure, a set of figures, or pictures. The plugin says only this; how it is drawn is the
+ * What a block gives (decision 132): one figure, a set of figures, or pictures. The plugin says only this; how it is drawn is the
  * platform's list (`PRESENTATION_BLOCK_LOOKS`) and the person's choice. Rows and cards of objects are `objects` and `overview`, not a block.
  */
 export const PRESENTATION_BLOCK_GIVES = ["value", "series", "media"] as const;

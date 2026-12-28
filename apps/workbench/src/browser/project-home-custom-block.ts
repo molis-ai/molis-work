@@ -4,7 +4,7 @@ import { escapeHtml as escape } from "@molis-ai/molis-work-plugin-sdk/ui";
 import blockBridgeSource from "./project-home-block-bridge.js";
 
 /**
- * The frame of a block the assistant drew for the home, and its bridge (decision 130):
+ * The frame of a block the assistant drew for the home, and its bridge (decision 132):
  * - Runs inside an opaque `srcdoc` iframe (`sandbox="allow-scripts allow-forms"`, hash-only `script-src`, zero `unsafe-eval` / `unsafe-inline`).
  * - Content is treated purely as data and never concatenated into the host DOM (C-05, C-10).
  * - Exposes only the 3-capability bridge on `window.molisCustomBlock`: `readData`, `invokeAction`, `onRefresh`.

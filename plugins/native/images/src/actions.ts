@@ -216,7 +216,7 @@ const imagesSearchActions = {
   fileContent: defineFileContentAction("images.files.content", [{ kind: "generated_image", title: "Generated images", surface: IMAGES_PLUGIN_ID }], "Generated images", ["images:read"]),
 };
 
-/** The newest pictures, for another page to show (decision 130). */
+/** The newest pictures, for another page to show (decision 132). */
 const recentPicturesBlock = definePresentationBlockAction("images.presentation.recent", "media", "最近的图片", ["images:read"]);
 export const imagesPresentation = {
   objects: [],

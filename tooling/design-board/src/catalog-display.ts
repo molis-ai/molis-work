@@ -178,7 +178,7 @@ export function notificationsSection(say: CatalogSay): string {
 const picture = (path: string) => { const tone = 30 + Number(path.slice(1)) * 9;
   return `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 120"><rect width="160" height="120" fill="hsl(215 12% ${tone + 28}%)"/><path d="M0 ${tone + 40}l50-34 38 24 30-16 42 28v60H0z" fill="hsl(215 14% ${tone}%)"/></svg>`)}`; };
 
-/** What another page shows of a plugin (decision 130), drawn by the one renderer from the answers a plugin gives. */
+/** What another page shows of a plugin (decision 132), drawn by the one renderer from the answers a plugin gives. */
 function blockSpecimens(say: CatalogSay): string {
   const as_of = "2026-12-27T08:00:00.000Z", unit = { literal: say("workbench.catalog-board.ch.block-unit") }, drawn = <G extends PresentationBlockGives>(gives: G, answer: PresentationBlockAnswers[G], title: string, looks: readonly PresentationBlockLook[]) =>
     `<div class="mw-chart-looks">${looks.map(look => renderPresentationBlock({ owner: "workbench", owner_prefix: "workbench", gives, answer } as Parameters<typeof renderPresentationBlock>[0], look, { locale: activeUiLocale(), title, media: picture })).join("")}</div>`;

@@ -5,7 +5,7 @@ import { pluginRouteBase } from "@molis-ai/molis-work-contracts/platform/plugin"
 import { escapeHtml as e, icon, renderButton, say } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { figureBody } from "./cells.js";
 
-// A card of several things (decision 130), the same in the conversation it was made in and on the home it was kept on: what each thing is
+// A card of several things (decision 132), the same in the conversation it was made in and on the home it was kept on: what each thing is
 // called and how it stands is read from its owner each time, and what can be done about it is its owner's own action. The person changes what
 // is on it and in which order; the card itself writes no values and knows no plugin.
 

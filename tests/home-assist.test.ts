@@ -8,7 +8,7 @@ import type { ActionView } from "@molis-ai/molis-work-contracts/platform/actions
 import type { HomePlace } from "@molis-ai/molis-work-design-system";
 import { createHomeAssist, homePageActions, inputShape } from "../apps/local-host/dist/surface-home-assist.js";
 
-// Asking the assistant about the home (decision 130): it picks from what the page lists and draws one block. The answer is a proposal: an
+// Asking the assistant about the home (decision 132): it picks from what the page lists and draws one block. The answer is a proposal: an
 // unknown ref, a look a place does not have or an answer of the wrong shape changes nothing (what the page makes of it: home-layout-browser).
 
 function assist(t: { after(fn: () => void): void }, structured: unknown, validateResult: () => void = () => {}) {

@@ -151,7 +151,7 @@ export function assistantRoundActions(
   holdActionPolicy?: (key: string, automatic?: boolean) => () => void,
   accountChoice = invokeDirectly,
   selected_files?: ActionCallContext["selected_files"],
-  /** Keeps several things as one card (decision 130). `find` is one action as this round is offered it now. */
+  /** Keeps several things as one card (decision 132). `find` is one action as this round is offered it now. */
   offerCard?: (card: AgentOfferCard, find: (reference: ActionReference) => Promise<ActionView | undefined>, signal?: AbortSignal) => Promise<{ offer_id?: string; left_out: number[] }>,
 ): AgentStartAuthority {
   const reference = workReference(work);

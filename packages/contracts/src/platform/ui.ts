@@ -345,7 +345,7 @@ export type UiContributionKind = "primary-page" | "embedded" | "overlay" | "sett
  * the tabbed work area, the global settings directory, the personal island
  * above the project card, and the side panel beside the work (specs/archive/side-panel),
  * where a `side` view becomes one tab, and the person's home, where a `home` view is a block they may put there
- * (decision 130). A new region is a shell change first and a
+ * (decision 132). A new region is a shell change first and a
  * slot second, never a slot a Plugin can target before anywhere exists to put it.
  */
 export const UI_VIEW_SLOTS = ["navigator", "stage", "settings", "island", "side", "home"] as const;

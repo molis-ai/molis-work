@@ -529,7 +529,7 @@ export function partitionInstanceInstallRecords(db: NonNullable<PluginPlatformOp
       return false;
     },
     get: installId => project(base.get(installId)),
-    list: () => base.list().map(stored => project(stored)!),
+    list: pluginId => base.list(pluginId).map(stored => project(stored)!),
     save(record: PluginInstanceRecord, manifest?: PluginManifest) {
       if (record.state === "uninstalled") {
         local.delete(record.install_id);

@@ -7,7 +7,7 @@ import type { HomeLayoutSave, HomePiece, HomePictureKept } from "@molis-ai/molis
 import { openAssetBlobStore } from "@molis-ai/molis-work-storage";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 
-// The pictures a person puts on their home (decision 130): kept as what their bytes are, read back only by the person in the project they
+// The pictures a person puts on their home (decision 132): kept as what their bytes are, read back only by the person in the project they
 // were put in, never served as a page, and let go of once no arrangement shows them.
 
 const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");

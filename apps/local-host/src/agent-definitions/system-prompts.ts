@@ -155,7 +155,7 @@ export const RECURRENCE_READ = definePlatformPrompt({
   body: promptBody("calendar.recurrence-read"),
 });
 
-/** The person says how the home should be arranged, or what to draw on it (decision 130). */
+/** The person says how the home should be arranged, or what to draw on it (decision 132). */
 const SURFACES_OWNER = "system:surfaces";
 export const HOME_ARRANGE = definePlatformPrompt({
   owner_id: SURFACES_OWNER, prompt_id: "home.arrange", kind: "instruction", class: "editable", reply_language: "follow",

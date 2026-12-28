@@ -76,7 +76,7 @@ export interface FormPage {
   readonly workspace: HTMLElement;
   readonly titleEl: HTMLElement;
   readonly statusEl: HTMLElement;
-  readonly titleInput: HTMLInputElement;
+  readonly titleInput: HTMLTextAreaElement;
   readonly descriptionInput: HTMLTextAreaElement;
   readonly questionsEl: HTMLElement;
   readonly typeSelect: HTMLSelectElement | null;
@@ -131,7 +131,7 @@ export function formPage(host: FormClientHost, request: FormRequest, bench: HTML
     workspace: one("[data-form-stage-workspace]")!,
     titleEl: one("[data-form-editor-title]")!,
     statusEl: one("[data-form-editor-status]")!,
-    titleInput: one<HTMLInputElement>("[data-form-title]")!,
+    titleInput: one<HTMLTextAreaElement>("[data-form-title]")!,
     descriptionInput: one<HTMLTextAreaElement>("[data-form-description]")!,
     questionsEl: one("[data-form-questions]")!,
     typeSelect: one<HTMLSelectElement>("[data-form-question-type]"),
@@ -188,7 +188,7 @@ export const placed = (detail: Record<string, unknown>) => { window.dispatchEven
 
 /** The form on screen, for the placement bar and the Assistant. */
 export const publishContext = (page: FormPage) => {
-  const context: Record<string, unknown> = { plugin_id: page.host.pluginId, surface_title: "Forms" };
+  const context: Record<string, unknown> = { plugin_id: page.host.pluginId, surface_title: uiText.text("form.directory.name") };
   const { sel } = page;
   if (sel) {
     context.object = { kind: "form", id: sel.id, version: sel.version, title: page.titleInput.value || formTitle(sel) };

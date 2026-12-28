@@ -282,7 +282,7 @@ export const PROJECT_HOME_STYLES = /* @__PURE__ */ (() => {
   .home-groups > .surface-correction-reason { margin-block-start: 10px; font-size: var(--type-note-size, 12px); line-height: var(--type-note-line-height, 1.6); }
   .home-groups > .surface-correction-reason > div { display: flex; flex-wrap: wrap; align-items: baseline; gap: .1rem .7rem; min-inline-size: 0; }
   .home-rows:empty { display: none; }
-  /* The person's own arrangement (decision 130): six columns, a cell as wide as they set it, and one column where the page is narrow. */
+  /* The person's own arrangement (decision 132): six columns, a cell as wide as they set it, and one column where the page is narrow. */
   .immersive-home .mw-first-page__column { container: home-column / inline-size; }
   .home-groups { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); gap: 30px 32px; align-items: start; margin-block-start: 26px; }
   .home-groups > * { grid-column: 1 / -1; min-inline-size: 0; }

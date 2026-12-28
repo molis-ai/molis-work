@@ -15,7 +15,7 @@ import { assistantCardView } from "./assistant/assistant-view-html.js";
 import { draftMaterials } from "./model-draft.js";
 
 /**
- * What a model does for the home, only when the person asks (decision 130): it picks an arrangement from the places the page lists, or draws
+ * What a model does for the home, only when the person asks (decision 132): it picks an arrangement from the places the page lists, or draws
  * one block. Both answers go back to the page as a proposal or a new piece; nothing is saved here, and opening the home calls nothing.
  */
 interface AssistCall { signal: AbortSignal; beforeDispatch(): void | Promise<void> }

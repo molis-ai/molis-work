@@ -170,7 +170,7 @@ export interface AssistantCard {
 }
 
 /**
- * Several things on one card, as the person asked to see them together (decision 130): objects and figures by reference, read from their
+ * Several things on one card, as the person asked to see them together (decision 132): objects and figures by reference, read from their
  * owners when the card is drawn, and actions, each a card of its own (`AssistantCard`) that runs like any other. `off`: the person took it
  * off; it can be put back.
  */

@@ -71,7 +71,7 @@ export class ProjectsModule implements ProjectsApplicationApi {
     ): ReturnType<ProjectService["touch"]>;
     appendEvent(projectId: string, type: string, actorId: string, payload: Record<string, unknown>): void;
     removeFacts(projectId: string): number;
-    syncStagedPlugins(projectId: string, desiredPlugins: readonly string[], actorId: string): void;
+    syncStagedPlugins: ProjectService["syncStagedPlugins"];
     removeWorkspaceMembershipsForProject(projectId: string): number;
     findDeletion(actorId: string, idempotencyKey: string): StoredProjectDeletion | null;
     insertDeletion(record: StoredProjectDeletion): void;
@@ -155,7 +155,7 @@ export class ProjectsModule implements ProjectsApplicationApi {
       touch: (projectId, eventType, actorId, payload) => this.records.touch(projectId, eventType, actorId, payload),
       appendEvent: (projectId, type, actorId, payload) => this.records.appendEvent(projectId, type, actorId, payload),
       removeFacts: (projectId) => this.records.removeFacts(projectId),
-      syncStagedPlugins: (projectId, desiredPlugins, actorId) => this.records.syncStagedPlugins(projectId, desiredPlugins, actorId),
+      syncStagedPlugins: this.records.syncStagedPlugins.bind(this.records),
       removeWorkspaceMembershipsForProject: (projectId) => repository.workspaces.removeWorkspaceMembershipsForProject(projectId),
       findDeletion: (actorId, idempotencyKey) => this.records.findDeletion(actorId, idempotencyKey),
       insertDeletion: (record) => this.records.insertDeletion(record),

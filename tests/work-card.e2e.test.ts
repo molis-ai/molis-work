@@ -9,7 +9,7 @@ import { connectorAssistantModel, untilSetup, type ScriptedCall } from "./fixtur
 import { openGoalBrowser } from "./fixtures/goal-browser.js";
 import { typedActionClient } from "./fixtures/typed-actions.js";
 
-// A card of several things (decision 130): made in a round, shown in its conversation, kept on the home. Only the model's words are
+// A card of several things (decision 132): made in a round, shown in its conversation, kept on the home. Only the model's words are
 // scripted; what it names is checked, read and run by the real Host.
 
 test("a round puts an object, a figure and an action on one card; the card shows them as they are now, is rearranged, runs its action on a press, and is kept on the home with what the person left on it", { timeout: 180_000 }, async t => {

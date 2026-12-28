@@ -12,7 +12,7 @@ import { openGoalBrowser } from "./fixtures/goal-browser.js";
 import { person, ref } from "./fixtures/home-sandbox.js";
 import { typedActionClient } from "./fixtures/typed-actions.js";
 
-// What a plugin draws itself on the person's home (`ui.views[].slot: "home"`, decision 130). The sample is installed from its package as
+// What a plugin draws itself on the person's home (`ui.views[].slot: "home"`, decision 132). The sample is installed from its package as
 // anybody's plugin is: nothing in the workbench knows it.
 
 test("an installed plugin's own block is offered, put on the home, drawn in its own frame at the height it asked for, and keeps running while the page is arranged", { timeout: 180_000 }, async t => {

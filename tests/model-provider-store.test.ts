@@ -18,6 +18,7 @@ import { ISSUES_PLUGIN_ID, type Issue, type IssueListResult, type IssueNamed } f
 
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { issueModel } from "./fixtures/issue-model.js";
+import { shippedPagePack } from "./fixtures/page-text-packs.js";
 
 /** C6 的存储层：记录进目录库，密钥在服务连接里，记录只带连接的引用。 */
 
@@ -445,7 +446,9 @@ test("SYS-12 ISSUE-54 /api/settings/models preserves all three image-capability 
       assert.equal(read.images.length, 1);
     } else {
       assert.equal(named.status, "needs_input");
-      assert.match(named.question, /当前模型不支持识图，截图未发送。请补充文字说明/u);
+      const question = shippedPagePack("issues", "zh").messages["issues.naming.screenshots-unread"];
+      assert.ok(typeof question === "string" && question.trim().length > 0);
+      assert.equal(named.question, question);
       assert.equal(namings.length, previousNamings, "model is not asked when marked vision:false with image-only input");
       assert.equal(requests.length, previousCalls);
       const list = await (await f.request(`${issuesApi}/list`)).json() as IssueListResult;

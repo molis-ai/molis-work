@@ -122,7 +122,7 @@ export class AssistantOffers {
   }
 
   /**
-   * Several things a round puts on one card (decision 130). Each is checked by itself: an action exactly as a single suggestion is, an object by
+   * Several things a round puts on one card (decision 132). Each is checked by itself: an action exactly as a single suggestion is, an object by
    * reading it as the person, a figure by its plugin offering it. What does not hold is left out and said; with fewer than two left there is no
    * card, for one thing needs none. Everything is kept in one step, so a card never stands there with half of its actions.
    */

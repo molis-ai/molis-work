@@ -11,7 +11,7 @@ export const datasetPresentationValues = definePresentationValuesAction("dataset
 
 /** The tables here, the last edited first: what the home shows of this plugin before anyone arranges it. */
 export const datasetPresentationOverview = definePresentationOverviewAction("dataset.presentation.overview", "数据表首页概况", ["dataset:read"]);
-/** How many rows say each thing in one column, and one figure of the table: what another page can put of a table (decision 130). */
+/** How many rows say each thing in one column, and one figure of the table: what another page can put of a table (decision 132). */
 export const datasetTallyBlock = definePresentationBlockAction("dataset.presentation.tally", "series", "数据表分组统计", ["dataset:read"], { of: "dataset" });
 export const datasetFigureBlock = definePresentationBlockAction("dataset.presentation.figure", "value", "数据表数字", ["dataset:read"], { of: "dataset" });
 

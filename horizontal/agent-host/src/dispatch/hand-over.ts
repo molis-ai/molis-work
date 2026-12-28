@@ -58,7 +58,7 @@ const doneWhen = ({ acceptance, requirements = [] }: Pick<AgentHandoutInput, "ac
   [acceptance, ...requirements.map(({ statement, expected, requires_person }) => `- ${statement}${expected ? ` (${expected})` : ""}${requires_person ? theirs : ""}`)].join("\n");
 
 /** What the card says of it: `way`, how that plugin does it, in its own word for it. */
-type Asked = Pick<AgentHandoutInput, "title" | "brief"> & Partial<Pick<AgentHandoutInput, "materials" | "requirements">> & { readonly done?: string; readonly way?: string; /** What the person gave with it, which goes along as it is. */ readonly original?: AgentHandoutOriginal };
+type Asked = Pick<AgentHandoutInput, "title" | "brief"> & Partial<Pick<AgentHandoutInput, "materials" | "requirements">> & { readonly done?: string; readonly way?: string; /** What the person gave with it, which goes along as it is. */ readonly original?: AgentHandoutOriginal; /** Nothing goes there yet: it is for a round that is to come. */ readonly later?: true };
 
 /**
  * Where it is to be done. Nobody has to say for one that works in one folder or none, nor when the folder that was named is the one the
@@ -89,11 +89,11 @@ async function maySend(scene: DispatchScene, from: DispatchConversation, to: Pic
 }
 
 /** The card: everything that goes there. */
-const handCard = (to: DispatchTaker, { title, brief, done, way, original, materials = [], requirements = [] }: Asked, { folder, asks }: Awaited<ReturnType<typeof folderFor>>): AgentToolOperationReviewDocument => {
+const handCard = (to: DispatchTaker, { title, brief, done, way, original, later, materials = [], requirements = [] }: Asked, { folder, asks }: Awaited<ReturnType<typeof folderFor>>): AgentToolOperationReviewDocument => {
   const look = requirements.flatMap(({ statement, requires_person }) => requires_person ? [`- ${statement}`] : []).join("\n");
   const place = asks ? undefined : to.folders.find(one => one.workspace_id === folder);
   return { kind: "tool-operation", tool: DELEGATION_TOOLS.start,
-    summary_text: [reviewText("workbench.assistant-review.hand-over", { title, plugin: to.title })],
+    summary_text: [reviewText(later ? "workbench.assistant-review.hand-over-later" : "workbench.assistant-review.hand-over", { title, plugin: to.title })],
     fields: [reviewField("hand-to", { value: to.title }), ...(way ? [reviewField("hand-way", { value: way })] : []), ...(place ? [reviewField("hand-folder", { value: place.name })] : []),
       ...(original ? [reviewField("hand-said", { value: original.said.map(({ text }) => text).join("\n\n") })] : []), reviewField("hand-task", { value: brief }), ...(done ? [reviewField("hand-done", { value: done })] : []), ...(look ? [reviewField("hand-look", { value: look })] : []),
       ...(original?.skills?.length ? [reviewField("hand-skill", { value: original.skills.map(skill => skill.title).join("\n") })] : []),
@@ -106,7 +106,7 @@ async function ask(scene: DispatchScene, from: DispatchConversation, to: Dispatc
   const { adapter, run } = await latestIn(scene, from), put = adapter.collaboration?.askHandout;
   signal?.throwIfAborted();
   if (!run || !put) throw refusal.declined();
-  const answer = await put(run, { title: asked.title, document: handCard(to, asked, place), hands_to: { plugin_id: to.plugin_id, title: to.title }, lasting: !allowed });
+  const answer = await put(run, { title: asked.title, document: handCard(to, asked, place), hands_to: { plugin_id: to.plugin_id, title: to.title }, lasting: !allowed, ...(asked.later ? { later: true as const } : {}) });
   signal?.throwIfAborted();
   if (!answer) throw refusal.declined();
   return answer;
@@ -121,20 +121,22 @@ export async function permitFor(scene: DispatchScene, from: DispatchConversation
 }
 
 /**
- * Asked now for a round nobody may be there to answer in: the person's lasting yes for each plugin it is to hand work to (`wanted`: roles, or the
- * plugins themselves). Names those they did not let for good, which are asked about then like any other.
+ * Asked now for a round nobody may be there to answer in: the person's lasting yes for each plugin it is to hand work to (`wanted`: role ids; one that
+ * works in the scene itself needs none). They are looked up at once, and asked about when what comes back is called. It names those the person may be
+ * asked about then: not let for good, or with several folders to choose from.
  */
-export async function permitAhead(scene: DispatchScene, from: DispatchConversation, asked: Pick<Asked, "title" | "brief">, wanted: readonly string[], signal?: AbortSignal): Promise<string[]> {
-  const { takers } = await placesOf(scene, from), left: string[] = [];
-  for (const id of new Set(wanted.flatMap(one => /^plugin:([^/]+)/u.exec(one)?.[1] ?? []))) {
-    const to = takers.find(({ plugin_id }) => plugin_id === id);
-    if (!to?.roles.length) throw refusal.gone(to?.title ?? id);
-    if ((await maySend(scene, from, to))()) continue;
-    const answer = await ask(scene, from, to, asked, { folder: null }, false, signal)
-      .catch((error: unknown) => { if ((error as { details?: { person_declined?: unknown } } | undefined)?.details?.person_declined) return undefined; throw error; });
-    if (!answer?.lasting) left.push(to.title);
-  }
-  return left;
+export async function permitAhead(scene: DispatchScene, from: DispatchConversation, asked: Pick<Asked, "title" | "brief">, wanted: readonly string[], signal?: AbortSignal): Promise<() => Promise<string[]>> {
+  const takers = new Map<string, DispatchTaker>();
+  for (const id of new Set(wanted)) { const { works } = await roleNamed(scene, from, id); if (works) takers.set(works.plugin_id, works); }
+  return async () => {
+    const then: string[] = [];
+    for (const to of takers.values()) {
+      const lets = (await maySend(scene, from, to))() || (await ask(scene, from, to, { ...asked, later: true }, { folder: null }, false, signal)
+        .catch((error: unknown) => { if ((error as { details?: { person_declined?: unknown } } | undefined)?.details?.person_declined) return undefined; throw error; }))?.lasting;
+      if (!lets || to.folders.length > 1) then.push(to.title);
+    }
+    return then;
+  };
 }
 
 /**

@@ -22,11 +22,13 @@ for (const how of ["the plugin it hands work to is turned off", "the person take
 
   await later("到点改第三次");
   if (how === "the plugin it hands work to is turned off") b.taker.on = false; else await b.takeBack();
-  const reached: string[] = [];
+  const reached: string[] = [], looks: string[] = [];
+  b.taker.looked = () => { looks.push("read"); };
   b.taker.before = async what => { reached.push(what); };
   if (how === "the plugin it hands work to is turned off") {
     await b.ended(id, 5);
     assert.match(told[0]!, /Choose a role by its exact ID|unavailable/u);
+    assert.deepEqual(looks, [], "nor is anything read there");
   } else {
     // Nobody is there to say yes: it is asked, and waits.
     await b.card(id);

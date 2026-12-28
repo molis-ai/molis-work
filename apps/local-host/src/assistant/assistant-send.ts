@@ -296,7 +296,7 @@ export async function chooseCharacter(store: AssistantStore, actorId: string, ch
   const catalog = await characters(workReference(work)), found = catalog ? catalogChoice(catalog, ref) : null;
   if (!found) throw assistantErrors.invalid("Selected role is no longer available", { key: "common.error.character-removed" });
   if (!found.available) {
-    throw assistantErrors.character_unavailable("Selected role disabled", { key: CHARACTER_UNAVAILABLE_KEYS[found.reason] }, { action: readWorkbenchText("workbench.assistant.error.choose-character"), reason: found.reason });
+    throw assistantErrors.character_unavailable("Selected role disabled", { key: CHARACTER_UNAVAILABLE_KEYS[found.reason] }, { action: readWorkbenchText("workbench.assistant.error.turn-role-off"), reason: found.reason });
   }
   const held = storedCharacter(work.character);
   if (held && roleKey(held.ref) === roleKey(ref) && held.title === found.character.title && held.character_id === found.character.character_id) return work;

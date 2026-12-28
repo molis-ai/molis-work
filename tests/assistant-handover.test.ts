@@ -284,6 +284,23 @@ for (const [again, able] of [[false, true], [true, true], [false, false]]) test(
   assert.match(stuck.join(), able ? /handout-looks/u : /handout-role.*Workshop/u, "and so is the person, with why");
 });
 
+test("what is to be handed over later is asked about apart: a no to it is none to handing over now, several folders are still asked about then, and nobody unknown is set down", { timeout: 90_000 }, async t => {
+  const then: string[][] = [], refused: string[] = [];
+  let id = "";
+  const ahead = async (wanted: string[]) => then.push(await (await b.service.delegations.letAhead(id, { title: "每周改一次", brief: "再改一次" }, wanted))());
+  const b = await bench(t, { assistant: [async () => { await ahead([MAKER]); return HAND; }, () => "交出去了。", () => "收到。",
+    async () => { await ahead([MAKER, "personal:editor"]); b.taker.folders.push({ workspace_id: "docs", name: "docs" } as never); await ahead([MAKER]); await b.service.delegations.letAhead(id, { title: "x", brief: "x" }, ["plugin:nobody/one"]).catch((error: { code: string }) => refused.push(error.code)); return "设好了。"; }], maker: [() => "改好了。"] });
+  id = await b.say("以后每周改一次，现在先改一次");
+  const answer = async (decision: "approve" | "reject", more: object = {}) => { const card = await b.card(id), [review] = (await b.read(id)).reviews; await b.service.outcomes.decide(id, { review_id: review!.review_id, version: review!.version, decision, ...more } as never); return [review!, card] as const; };
+  const [first] = await answer("reject");
+  await until(async () => { const [review] = (await b.read(id)).reviews; return review && review.review_id !== first.review_id ? true : undefined; }, "asked again, for now");
+  await answer("approve", { remember: "permanent" });
+  await b.ended(id, 2);
+  await b.say("设每周的", id);
+  await b.ended(id, 3);
+  assert.deepEqual([then, refused, (await b.read(id)).delegated?.length], [[["Workshop"], [], ["Workshop"]], ["agent.handout_unknown"], 1]);
+});
+
 test("naming somebody who is given the work, then or once called back, leaves nothing to say", { timeout: 90_000 }, async t => {
   let part = "";
   const b = await bench(t, { assistant: [() => HAND, () => "交出去了。", () => "蓝色好了。", () => ({ name: "follow-up-delegated-work", input: { work_id: part, text: "颜色调深。" } }), () => "转过去了。", () => "都好了。"], maker: [() => "蓝色好了。", () => "深蓝好了。"] });

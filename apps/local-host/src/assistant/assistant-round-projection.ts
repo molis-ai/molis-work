@@ -19,7 +19,7 @@ import { isMaterialExcerpt, methodKey, roundMaterialId, type ReadMaterial } from
 import { queuedInputs, readAssistantInputs } from "./assistant-inputs.js";
 import { describeReview, presentActivity, projectAssistantReview, projectUnsettledWrite, spokenTurns, stopInWords } from "./assistant-present.js";
 import { identity } from "./assistant-relations.js";
-import { carriedBy, characterSelectionView, keptFromAi, ownerOf, pageEventText, pendingAssistantControl, readWorkSubject, RUNTIME, sessionProblem, sessionRef, storedCharacter, whereNow, workPartition, type AssistantServicePorts } from "./assistant-service-shared.js";
+import { carriedBy, keptFromAi, ownerOf, pageEventText, pendingAssistantControl, readWorkSubject, RUNTIME, sessionProblem, sessionRef, storedCharacter, whereNow, workPartition, type AssistantServicePorts } from "./assistant-service-shared.js";
 import type { AssistantStore, StoredRound, StoredRoundResult, StoredWork } from "./assistant-store.js";
 import type { AssistantRunSource, AssistantWorkReadsLinks } from "./assistant-work-reads.js";
 
@@ -418,7 +418,7 @@ export function workView(work: StoredWork, state: AssistantWorkState, delegated_
   const optional: { [K in OptionalOf<AssistantWork>]-?: AssistantWork[K] | undefined } = {
     pending_control: pendingAssistantControl(work, state),
     held_drafts: work.held_drafts, reply_target: work.reply_target, scope_title: work.scope_title, delegated_by, terminal_hidden: work.terminal_hidden,
-    character: undefined, character_selection_required: undefined, ...characterSelectionView(work.character, work.executor),
+    character: storedCharacter(work.character),
     work_item_id: work.work_item_id, serves: work.serves, line_event: work.line_event, arrangement: work.arrangement,
   };
   // An optional field is in the view only when the work has it.

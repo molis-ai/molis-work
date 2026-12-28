@@ -134,7 +134,7 @@ test("BL-1034 what a plugin that takes work said is kept until a model, director
   assert.equal(await asks(scopeA), 1, "an answer from before the change is not kept");
 });
 
-test("BL-1034 real isolated Home: a result's page starts no plugin, and who it can be handed to follows what each plugin says, its place in the project and whether it is on", { timeout: 90_000 }, async t => {
+test("BL-1034 real isolated Home: the page the Host gives for a result starts no plugin; who it can be handed to is asked once it is shown, and follows what each plugin says, its place in the project and whether it is on", { timeout: 90_000 }, async t => {
   const homeDirectory = await mkdtemp(join(tmpdir(), "molis-bl1034-home-"));
   let projectId = "", versionUuid = "";
   const starts = async (host: Awaited<ReturnType<typeof openTestHome>>) => {

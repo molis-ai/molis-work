@@ -181,6 +181,12 @@ function assistantScene(ports: DelegationPorts, { hear, stopping, ended }: { hea
           if (added) await brought(steer!.id, added, sent?.run_id ?? round.run_id, sent?.materials ?? [], sent?.key);
         }
       }
+      // A session they handed over for this plugin was meant for it from the first: where that round handed it nothing, it goes with the first part it gets.
+      const [first] = rounds;
+      if (to !== undefined && said.length && first && !roundsBehind(rounds).includes(first) && !store.delegatedBy(actorId, work(parent), "any").some(({ delegated_by }) => delegated_by!.taken?.plugin_id === to)) for (const material of first.materials as readonly ReadMaterial[]) {
+        if (material.handed_over?.plugin_id !== to) continue;
+        if (await ports.givenText(work(parent), material) === undefined) left_out.push(material.title); else materials.push({ input_id: said[0]!.input_id, title: material.title, at: JSON.stringify([first.run_id, null, material.material_id]) });
+      }
       return said.length ? { said, ...(materials.length ? { materials } : {}), ...(skills.size ? { skills: [...skills.values()] } : {}), ...(left_out.length ? { left_out } : {}) } : undefined;
     },
     async stands(parent, { materials = [], left_out = [], ...rest }) {
@@ -341,8 +347,8 @@ export class AssistantDelegations {
   /** The delivery report of a round of `work` (`deliveryOf`); none for a work that was handed no requirements. */
   delivery(work: StoredWork): AgentDelivery | undefined { return deliveryOf(this.ports, work); }
 
-  /** What a scheduled turn of this work is to hand to other plugins is asked of the person as it is set (`permitAhead`); names those they did not let for good. */
-  letAhead(workId: string, asked: { title: string; brief: string }, wanted: readonly string[], signal?: AbortSignal): Promise<string[]> {
+  /** Whom a scheduled turn of this work is to hand work to is looked up; what comes back asks the person once that turn is set, and names those they may be asked about again (`permitAhead`). */
+  letAhead(workId: string, asked: { title: string; brief: string }, wanted: readonly string[], signal?: AbortSignal): Promise<() => Promise<string[]>> {
     return this.dispatches.ahead(conversationOf(this.ports.store.get(this.ports.actorId, workId)), asked, wanted, signal);
   }
 

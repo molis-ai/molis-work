@@ -345,8 +345,6 @@ export interface AssistantWork {
   archived: boolean;
   /** Stable role choice for the next round onward. Host pins the version. Personal work selects an original. */
   character?: AssistantCharacter;
-  /** A saved selection is invalid and the person must explicitly select a role or the Assistant before sending. */
-  character_selection_required?: true;
   /** Set on a work another work delegated: which one, what it was asked to deliver, optional originating Character label (3C #22), and (`taken_back_at`) when the person took this part back into it (it stopped; what it made stays). */
   delegated_by?: { work_id: string; title: string; acceptance: string; taken_back_at?: string; origin_character?: { character_id: string; title: string } };
   /** The person keeps this conversation's terminal from the Assistant (decision 111); unset, the Assistant reads what is new in it when the person sends. */

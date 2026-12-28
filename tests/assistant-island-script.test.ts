@@ -107,7 +107,7 @@ test("CUI-18: a read-only check after refresh unlocks the draft only while this 
 test("a page handover sends directly with stable keys without touching the person's input", async () => {
   const sent: Array<[string, { named: string; written_by: string }]> = [];
   const { delegate } = assistantModule("page-messages", { document: listener, window: listener, crypto, TextEncoder }).createPageMessages({
-    session: { signal: new AbortController().signal }, tray: { files: [], materialRevision: 0 }, editorState: { sending: 0 }, choices: { ensureExecutors: async () => {} }, heading: { aboutObject: async () => {} },
+    session: { signal: new AbortController().signal }, tray: { files: [], materialRevision: 0 }, editorState: { sending: 0 }, heading: { aboutObject: async () => {} },
     composer: { checkingReceipt: () => false, say: (...args: typeof sent[number]) => sent.push(args) }, materials: { paintMats: noop }, targeting: {},
   });
   const text = "from the page", long = "page-message-".repeat(8);
@@ -132,7 +132,7 @@ test("a late handover cannot send or attach to the next draft, even on returning
   const sent: string[] = [];
   const { delegate } = assistantModule("page-messages", { document: listener, window: listener, crypto, TextEncoder }).createPageMessages({
     session: { signal: new AbortController().signal }, tray, editorState: { sending: 0 },
-    choices: { ensureExecutors: async () => {} }, heading: { aboutObject: () => { tray.materialRevision++; return opened.promise; } },
+    heading: { aboutObject: () => { tray.materialRevision++; return opened.promise; } },
     composer: { checkingReceipt: () => false, say: (text: string) => sent.push(text) }, materials: { paintMats: noop }, targeting: {},
   });
   const first = delegate({ message_id:"handover", text:"from the page", materials:[{ title:"first", text:"original" }] });
@@ -162,23 +162,32 @@ test("a suggestion for another conversation waits for its draft when that could 
 });
 
 test("a page that hands something to somebody opens a new conversation that names them, for the person to look over: nothing is sent, and what they had written stays before it", async () => {
-  const document = new EventTarget(), done: string[] = [], named: unknown[] = [], notes: string[] = [], tray = { files: [] as Array<{ title: string; text: string }>, materialRevision: 0, delegatedMaterials: new WeakSet() }, targeting: Record<string, unknown> = {};
+  const document = new EventTarget(), done: string[] = [], named: unknown[] = [], notes: string[] = [], tray = { files: [] as Array<{ title: string; text: string }>, materialRevision: 0, delegatedMaterials: new WeakSet() }, targeting: Record<string, unknown> = {}, editorState = { sending: 0 };
   let unsent: string | null = "", words = "";
   assistantModule("page-messages", { document, window: listener, crypto, TextEncoder }).createPageMessages({
-    session: { signal: new AbortController().signal, works: [], curId: null, project: { id: "one" } }, tray, targeting, editorState: { sending: 0 }, readText: t.text, display: {}, host: { showToast: (text: string) => notes.push(text) }, threadReply: { tidyThread: () => null },
-    heading: { startNew: async () => { done.push("new"); } }, composer: { askAssistant: noop, unsent: async () => unsent, name: (one: unknown) => named.push(one), say: async () => { done.push("sent"); } },
+    session: { signal: new AbortController().signal, works: [], curId: null, project: { id: "one" } }, tray, targeting, editorState, readText: t.text, display: {}, host: { showToast: (text: string) => notes.push(text) }, info: { paintSum: noop }, threadReply: { tidyThread: () => null },
+    heading: { startNew: async () => { done.push("new"); targeting.nextRemembering = undefined; targeting.nextChar = undefined; } }, composer: { askAssistant: noop, checkingReceipt: () => false, unsent: async () => unsent, name: (one: unknown) => named.push(one), say: async () => { done.push("sent"); } },
     materials: { paintMats: noop }, setPanel: (open: boolean) => { if (open) done.push("open"); }, setWords: (text: string) => { words = text; }, input: { value: "", focus: noop },
   });
   const coding = { id: "plugin:coding", title: "Coding" }, about = { source: { surface: "artifacts", title: "Result" }, materials: [{ title: "Brief", text: "Body" }] };
   const hand = async (detail: object) => { const event = new CustomEvent("molis:assistant-hand", { cancelable: true, detail }); document.dispatchEvent(event); await new Promise(resolve => setImmediate(resolve)); return event.defaultPrevented; };
   assert.equal(await hand({ name: coding, about }), true, "the page that asked knows it was taken up");
   assert.deepEqual([done, named, words, tray.files.map(({ title, text }) => [title, text]), targeting.nextScope], [["new", "open"], [coding], "@Coding ", [["Brief", "Body"]], "project"]);
+  Object.assign(targeting, { nextRemembering: { incognito: true }, nextChar: null });
+  await hand({ name: coding });
+  assert.deepEqual([targeting.nextRemembering, targeting.nextChar], [undefined, undefined], "a new conversation starts as any does");
+  Object.assign(targeting, { nextRemembering: { incognito: true }, nextChar: null });
   unsent = "half a thought";
   await hand({ name: coding, text: "Fix the button", personal: true });
   assert.deepEqual([words, targeting.nextScope], ["half a thought\n@Coding Fix the button", "personal"]);
+  assert.deepEqual([targeting.nextRemembering, targeting.nextChar], [{ incognito: true }, null], "what they wrote under 无痕 stays under it");
+  editorState.sending = 1;
+  await hand({ name: coding, text: "Meanwhile" });
+  editorState.sending = 0;
+  assert.equal(words, "half a thought\n@Coding Fix the button", "a message on its way is not joined");
   unsent = null;
   await hand({ name: coding, text: "Again" });
-  assert.deepEqual([words, notes, done.includes("sent")], ["half a thought\n@Coding Fix the button", [t.text("workbench.assistant-send.draft-unread")], false]);
+  assert.deepEqual([words, notes, done.includes("sent")], ["half a thought\n@Coding Fix the button", [t.text("workbench.assistant-send.pending-request"), t.text("workbench.assistant-send.draft-unread")], false]);
 });
 
 test("the viewing label is translated as one sentence for each language", () => {
@@ -536,7 +545,7 @@ test("the subtask record submits Work and SDK decisions against the original chi
 });
 
 test("信息 shows the role a conversation follows and turns it off for that one alone; one that is somebody else's part has none", async () => {
-  const usual = { ref: { kind: "project", member_id: "narrow", project_id: "one" }, title: "Editor", character_id: "c-1" }, work = { ...assistantWorkFixture, work_id: "w" };
+  const usual = { ref: { kind: "project", member_id: "narrow", project_id: "one" }, title: "Editor", character_id: "c-1" }, work = { ...assistantWorkFixture, work_id: "w", scope: { kind: "project", project_id: "one" } };
   const role = (member_id: string, title: string) => ({ title, host_tools: [], availability: { available: true }, role: { layer: "project", state: "active", current: { kind: "project", member_id, project_id: "one", original: { kind: "personal", character_id: "c-" + member_id } } } });
   const catalog = { in_project: true, originals: [], plugin_roles: [], members: [role("wide", "Reviewer"), role("narrow", "Editor")], effective: { kind: "role", role: usual.ref, source: "project" } };
   const targeting: Record<string, unknown> = { nextScope: "project" }, asked: string[] = [];
@@ -557,6 +566,12 @@ test("信息 shows the role a conversation follows and turns it off for that one
   assert.deepEqual([shown(), targeting.pendingChar, targeting.nextChar], [["Editor", false], null, undefined], "this conversation only, from its next message on");
   choices.setRole(true);
   assert.deepEqual([shown(), targeting.pendingChar], [["Editor", true], undefined]);
+  const before = asked.length;
+  await choices.readUsual(false);
+  assert.equal(asked.length, before, "a frame of the same conversation reads nothing");
+  front = null; targeting.nextScope = "personal";
+  await choices.readUsual(false);
+  assert.equal(asked.length, before + 1, "another space has a role of its own");
   for (const part of [{ executor: { kind: "plugin" } }, { delegated_by: { work_id: "above" } }]) { front = { ...work, ...part }; assert.equal(shown(), null); }
   choices.disposeChoosers();
 });
@@ -1649,7 +1664,7 @@ test("P1-14: Edge Wheel handoff and molis:assistant-open with files or materials
     input: Object.assign(new MiniElement("textarea"), { value: "", readOnly: false, placeholder: "" }),
   });
   assistantModule("page-messages", globals).createPageMessages({
-    threadReply: { tidyThread: () => null }, display: {}, editorState, getWork: () => null, choices: { ensureExecutors: async () => {} },
+    threadReply: { tidyThread: () => null }, display: {}, editorState, getWork: () => null,
     readText: t.text, host: { showToast: (text: string) => toasts.push(text) }, targeting: {}, paintAim: noop, composer,
     listing: { loadWorks: async () => {}, problem: () => null }, switchTo: async () => {}, heading: { startNew: async () => {} },
     setPanel: (open: boolean) => { panelOpen = open; }, info: { detailsPane: null, paintSum: noop },

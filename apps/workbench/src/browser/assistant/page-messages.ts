@@ -122,15 +122,18 @@ export function createPageMessages(options: Options) {
   };
   /**
    * A new conversation that names somebody to hand to, for the person to look over and send: naming them is no yes (decision 129 ③). What they had
-   * written there and not sent stays, before it.
+   * written there and not sent stays, before it, with what they had set for the conversation it was for.
    */
   const hand = async ({ name, text = "", personal, about }: AssistantHandTo) => {
+    if (editorState.sending || composer.checkingReceipt()) { host.showToast?.(readText("workbench.assistant-send.pending-request")); return; }
     composer.askAssistant();
+    const { nextChar, nextRemembering } = targeting;
     if (personal || session.project) targeting.nextScope = personal ? "personal" : "project";
     const started = heading.startNew(), current = samePlace();
     await started; if (!current()) return;
     const written = await composer.unsent(); if (!current()) return;
     if (written === null) { host.showToast?.(readText("workbench.assistant-send.draft-unread"), true); return; }
+    if (written.trim()) { Object.assign(targeting, { nextChar, nextRemembering }); info.paintSum(); }
     composer.name(name);
     const message = about && tidyMessage({ ...about, message_id: uuid(), purpose: "delegate" });
     if (message) bring(message);

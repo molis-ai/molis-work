@@ -32,13 +32,19 @@ export function createChoosers({ adoptView, targeting, getWork, api, paintSum, p
   };
 
   // The role a conversation in one space follows unless the person turns it off there, as it was read last.
-  let usual: { partition: string; role: AssistantCharacter | null } | undefined, reads = 0;
+  let usual: { partition: string; role: AssistantCharacter | null } | undefined, reads = 0, asked: string | undefined;
   const usualHere = () => usual?.partition === selectedPartition() ? usual.role : null;
-  /** Read when 信息 may show it, and again each time: the default is set on another page. One that cannot be read is not shown; the Host applies it all the same. */
-  const readUsual = async () => {
-    const partition = selectedPartition(), mine = ++reads;
+  /**
+   * Read when 信息 may show it, and `again` each time the person comes to it: the default is set on another page. One that cannot be read is not shown;
+   * the Host applies it all the same.
+   */
+  const readUsual = async (again = true) => {
+    const partition = selectedPartition();
+    if (!again && asked === partition) return;
+    const mine = ++reads; asked = partition;
     const read = await partitionApi<{ catalog: CharacterRoleCatalog | null }>(partition, "characters").catch(() => null);
-    if (mine !== reads || session.signal.aborted || !read) return;
+    if (mine !== reads || session.signal.aborted) return;
+    if (!read) { asked = undefined; return; }
     const effective = read.catalog?.effective, key = effective?.kind === "role" ? characterRefKey(effective.role) : undefined;
     const row = key ? roleRows(read.catalog!, effective!.source === "personal" ? "personal" : "project").find(one => characterRefKey(one.ref) === key) : undefined;
     usual = { partition, role: row ? { ref: row.ref, title: row.title, character_id: row.character_id } : null };
@@ -62,7 +68,7 @@ export function createChoosers({ adoptView, targeting, getWork, api, paintSum, p
   };
   const onPluginsChanged = () => { if (usual) void readUsual(); };
   document.addEventListener("molis-work:plugins-changed", onPluginsChanged);
-  const resetChoosers = () => { reads++; usual = undefined; };
+  const resetChoosers = () => { reads++; usual = undefined; asked = undefined; };
 
   return { remembering, setRemembering, selectedPartition, partitionApi, readUsual, role, setRole, resetChoosers,
     disposeChoosers: () => { resetChoosers(); document.removeEventListener("molis-work:plugins-changed", onPluginsChanged); } };

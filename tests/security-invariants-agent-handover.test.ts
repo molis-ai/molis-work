@@ -415,7 +415,10 @@ test("S-agent-handover C-08 a follow-up that is to hand work to Coding asks the 
   const first = await h.say("明天再改一次按钮");
   // Setting it is asked about like any other change; then whether it may hand work there.
   const set = async (id: string) => { const card = await h.card(id); assert.equal((await h.decide(id, "approve")).status, 200); return until(async () => (await h.read(id)).reviews.find(one => one.review_id !== card.review_id)); };
-  assert.match(JSON.stringify(await set(first)), /再把按钮改一次/u, "what it is to hand over is on the card");
+  const later = JSON.stringify(await set(first));
+  assert.match(later, /再把按钮改一次/u, "what it is to hand over is on the card");
+  assert.match(later, /到点后/u, "and that it is for later");
+  assert.equal((await h.read(first)).scheduled?.length, 1, "it is set, whatever they say to that");
   assert.equal((await h.decide(first, "reject")).status, 200);
   await h.settled(first, 1);
   const second = await h.say("过一会儿再改一次按钮");

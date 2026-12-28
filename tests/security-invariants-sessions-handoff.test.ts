@@ -193,6 +193,22 @@ test("S-sessions-control-person: what a handed-over session says goes with a par
     assert.ok(asked.every(one => JSON.stringify(one) === JSON.stringify([id, "session-one", TAKER])));
     assert.doesNotMatch(JSON.stringify([b.adapter.collaboration!.boards!.handouts.of(session_id!), b.store.rounds(id), b.store.rounds(part)]), new RegExp(SAID, "u"));
   });
+  await t.test("the one they chose, also when the first part comes of a later message, and once", async t => {
+    const given: string[] = [];
+    const b = await bench(t, { assistant: [() => "圆角要多大？", () => HAND, () => "交出去了。", () => "都好了。", () => ({ ...HAND, input: { ...HAND.input, title: "另一件" } }), () => "又交了一件。", () => "都好了。"],
+      maker: [said => { given.push(said); return "改好了。"; }, said => { given.push(said); return "也好了。"; }] }, { handedSession: async () => SAID });
+    const id = await b.send("接着做", {}, brought(TAKER));
+    await b.ended(id, 1);
+    await b.say("8px，交给它吧", id);
+    const card = await b.card(id);
+    assert.ok(card.some(([label, value]) => label === "你附上的" && value === "登录页的会话"), JSON.stringify(card));
+    await b.allow(id);
+    await b.ended(id, 3);
+    await b.say("再做一件别的", id);
+    await b.ended(id, 5);
+    assert.deepEqual(given.map(said => said.includes(SAID)), [true, false]);
+    assert.doesNotMatch(JSON.stringify([b.adapter.collaboration!.boards!.handouts.of(b.store.get("web-user", id).session_id!), b.store.rounds(id)]), new RegExp(SAID, "u"));
+  });
   for (const [whom, chosen] of [["another plugin", "another"], ["the Assistant alone", undefined]] as const) await t.test(`not when they chose ${whom}`, async t => {
     const told: string[] = [];
     const b = await bench(t, { assistant: [() => HAND, said => { told.push(said); return "只能我自己来。"; }], maker: [] }, { handedSession: async () => { throw new Error("not asked for"); } });

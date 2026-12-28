@@ -248,11 +248,11 @@ function wireIslandPanels(nodes: NonNullable<ReturnType<typeof queryIslandNodes>
     follower.stop(); if (!layout.spacious()) display.drawerOpen = false;
     thread.querySelectorAll<HTMLElement>(":scope > [data-round], :scope > [data-withdrawn], :scope > .assistant-problem").forEach((node) => node.remove());
     thread.querySelectorAll<HTMLElement>(":scope > [data-review]").forEach(conversation.removeReview);
-    renderer.render(); layout.paintLayout(); notifications.look(); if (id) { await reload(); poll(); }
+    renderer.render(); layout.paintLayout(); notifications.look(); if (panel && !panel.hidden) void choices.readUsual(); if (id) { await reload(); poll(); }
   };
   const lifecycle = createViewLifecycle(session, readText, claimOrder, {
     render: () => renderer.render(), syncFollower: () => follower.sync(), streaming: () => follower.streaming(),
-    resetPages: () => renderer.resetPages(), reopenReading: () => reading.reopen(), readRole: () => { void choices.readUsual(); },
+    resetPages: () => renderer.resetPages(), reopenReading: () => reading.reopen(), readRole: () => { void choices.readUsual(false); },
     renderRecords: () => records.render(), drawBoard: () => board.draw(), showWork, release,
   });
   const { showError, showWorkError, adoptView, removed, snapshot, handoffFlight } = lifecycle;

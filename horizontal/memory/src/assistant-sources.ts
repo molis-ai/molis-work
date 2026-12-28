@@ -1,0 +1,50 @@
+import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
+import type { AgentMemorySourceSnapshot, AgentOriginalInputRef, AgentRuntimeAdapter, AgentScheduledTask } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { MemoryCaller } from "./service.js";
+
+/* What the Assistant's conversations give the platform memory to learn from, and whose memory one of them is. */
+
+/** Source identities point into the Runtime's immutable originals; run_id is only the route used to re-read them. */
+export interface AssistantMemorySourceRef {
+  run_id: string;
+  input_id: string | null;
+  /** @record-revision Initial revision of immutable source input. */
+  version: "1";
+  original?: AgentOriginalInputRef;
+}
+
+/** Only references cross the durable learning queue. Their bodies stay with the original owners. */
+export interface AssistantMemoryLearningRequest {
+  actor_id: string;
+  work_id: string;
+  session_id: string;
+  run_id: string;
+  sources: AssistantMemorySourceRef[];
+}
+
+export type AssistantMemorySourceWork = (actorId: string, sessionId: string, explicit?: boolean) => { project_id: string } | undefined;
+
+/** Narrow port supplying Assistant work ownership and original inputs to Memory without importing assistant/. */
+export interface AssistantMemorySourcePort {
+  sourceWork: AssistantMemorySourceWork;
+  wordsFor(actorId: string, conversationId: string, latest: string | undefined): Promise<{ text: string; occurred_at_ms: number }[]>;
+  queuedSources(adapter: AgentRuntimeAdapter, task: Pick<AgentScheduledTask, "key" | "session_id" | "payload">): Promise<{
+    source: AssistantMemoryLearningRequest;
+    request: MemoryLearningRequest;
+    current(): Promise<boolean>;
+  } | null>;
+}
+
+export interface MemoryLearningRequest {
+  caller: MemoryCaller;
+  said: string[];
+  sources?: readonly AgentMemorySourceSnapshot[];
+  /** What the person said before in the same conversation: read for what the new messages mean, and drawn on already. */
+  earlier?: readonly AgentMemorySourceSnapshot[];
+}
+
+export interface AssistantMemoryBindingProjection {
+  session_id: string | null; project_ref: LocalHostProjectReference; archived: boolean;
+  /** The plugin's own conversation that carries the work now: what is said and kept is said and kept there. */
+  carried_by?: { plugin_id: string; session_id: string };
+}

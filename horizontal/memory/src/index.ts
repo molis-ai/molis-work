@@ -27,3 +27,4 @@ export {
 export {
   openMemoryLedger, hasMemoryLedger, MEMORY_LEDGER_STORE, MEMORY_LEDGER_HOME_TABLES,
 } from "./storage/memory-ledger.js";
+export type { AssistantMemorySourceRef, AssistantMemoryLearningRequest, AssistantMemorySourceWork, AssistantMemorySourcePort, MemoryLearningRequest, AssistantMemoryBindingProjection } from "./assistant-sources.js";

@@ -8,10 +8,10 @@ import type {
   AgentToolOperationReviewDocument,
   ReviewNotice,
 } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { readReviewNotice, readReviewWords } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { readReviewNotice, readReviewWords, refusedAsUnreadable } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { PluginReviewField } from "@molis-ai/molis-work-contracts/platform/plugin-reviews";
 import { compareTexts, isOwnedTextRef, isReviewDocumentReadable, isReviewWords, reviewTextChange, type ReviewTextChange } from "@molis-ai/molis-work-plugin-sdk";
-import { refusedAsUnreadable, renderReviewFields, renderTextDiff, reviewChecks, renderOpens } from "./agent-review-diff.js";
+import { renderReviewFields, renderTextDiff, reviewChecks, renderOpens } from "./agent-review-diff.js";
 
 /**
  * The Host's review surface: where a user decides whether an Agent's side

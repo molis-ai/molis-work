@@ -79,7 +79,7 @@ export {
   renderSandboxPreviewClientScript,
   renderPluginFrameSurface,
 } from "./declared-stages.js";
-export { refusedAsUnreadable, renderAgentReviewRecovery, reviewDiffFields } from "./agent-review-diff.js";
+export { renderAgentReviewRecovery } from "./agent-review-diff.js";
 export {
   isDecidable,
   leakedMarkup,

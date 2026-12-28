@@ -1,4 +1,7 @@
-import type { ActionCallContext, ActionReference, ActionUserAction, ActionView, ExactActionReference, WorkExecutorSessionOpened } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
+import type { RelayedWords, TaskPromptDelivery } from "@molis-ai/molis-work-service-agent-host";
+import type { OwnedPrompt, PromptUse } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import type { ActionCallContext, ActionReference, ActionUserAction, ActionView, ExactActionReference, WorkExecutorSessionOpened, HostOfferedOriginalInput, WorkExecutorTelling } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { WorkExecutor } from "./work-executor.js";
 import { assistantErrors, originalDecisionRequired } from "./assistant-errors.js";
 import { identity } from "./assistant-relations.js";
@@ -41,4 +44,23 @@ export function carriedIn(store: SessionStore, actorId: string, work: StoredWork
   const opened = store.update(actorId, work.work_id, null, { executor: { ...work.executor, session_id, runtime_session_id } });
   store.relations.link(identity(opened), "session", { kind: session_kind, id: session_id, revision: null }, `「${title}」的会话承接这项工作`);
   return opened as SessionWork;
+}
+
+/** What one Assistant dispatch hands the executor beyond the action input: original text, named Skills, whose words open it. */
+export interface ExecutorHanded {
+  pageInstruction?: OwnedPrompt;
+  /** The pieces of work it is for (`StoredWork.handed_for`): what the executor changes meanwhile was changed for them. */
+  pieces_of_work?: ActionCallContext["pieces_of_work"];
+  /** The plugin given what comes of it (`StoredWork.opened_by`): what it may not read is kept from the executor's rounds. */
+  answers_plugins?: ActionCallContext["answers_plugins"];
+  roles?: { start(): TaskPromptDelivery | undefined; uses: readonly PromptUse[] };
+  original?: Omit<HostOfferedOriginalInput, "action">;
+  /** What the Assistant itself has a part do that another plugin took: its round there opens with these words, and they are not the person's (S-agent-handover). */
+  own_words?: string;
+  /** Words a page wrote for the person, for the executor's steer: what its round shows instead of the text the model gets. */
+  relayed?: RelayedWords;
+  /** The delegating round's frozen named list (specs/archive/capability-pack/contract-design.md §2.3, `from: "host"`). */
+  skills?: readonly SkillSelection[];
+  /** What whoever has the round started tells the person of it itself (`frozen.caller_tells`). */
+  tells?: readonly WorkExecutorTelling[];
 }

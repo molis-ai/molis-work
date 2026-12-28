@@ -1,3 +1,4 @@
+import type { PluginDueEntry } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { isTimeZone, nextRecurrenceTimes, recurrenceProblem, wallClockIn, type RecurrenceTiming } from "@molis-ai/molis-work-plugin-sdk";
@@ -11,7 +12,6 @@ import { dateArg } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { AddFollowUpInput } from "./assistant-service-shared.js";
 import { assistantErrors, whenThere, assistantWords, savedFailure } from "./assistant-errors.js";
 import { repeatingFailure } from "@molis-ai/molis-work-host-base";
-import type { PlatformDueEntries, PlatformDueOwner } from "../partition-platform-services.js";
 import type { DueEntryRecord, DueExpiredRecord } from "@molis-ai/molis-work-contracts/services/scheduler";
 
 async function inFollowUpWorkEffect<T>(adapter: AgentRuntimeAdapter, control: AgentActionReviewControl, operation: () => Promise<T>): Promise<T> {
@@ -82,6 +82,17 @@ interface FollowUpWork {
   scope: { readonly kind: "project"; readonly project_id: string };
 }
 
+/** The Assistant's own entries in the platform's one due registry, by the partition each belongs to, and who takes them as they come due. */
+export interface AssistantDueEntries {
+  register(partitionId: string, entry: PluginDueEntry): void;
+  repeat(partitionId: string, key: string, timing: RecurrenceTiming): void;
+  next(partitionId: string, key: string): string | null;
+  /** Whether this time was let go by unrun. */
+  missedAt(partitionId: string, key: string, dueAt: string): boolean;
+  cancel(partitionId: string, key: string): void;
+  attach(owner: { due(entry: DueEntryRecord): Promise<void>; /** Times passed while nothing ran; none is run now. */ missed(entries: readonly DueExpiredRecord[]): void }): () => void;
+}
+
 /** Everything the follow-ups need from the Assistant, for one person. Nothing else of the service. */
 export interface AssistantFollowUpPorts<W extends FollowUpWork> {
   readonly actorId: string;
@@ -103,7 +114,7 @@ export interface AssistantFollowUpPorts<W extends FollowUpWork> {
   /** Check `stillCurrent` again at dispatch. Never reconstruct the task from rendered text. */
   send(work: W, request: ScheduledRequest, requestId: string, stillCurrent: () => boolean): Promise<unknown>;
   /** The due registry's entries of the Assistant, and being handed the ones that come due. */
-  readonly due: PlatformDueEntries & { attach(owner: PlatformDueOwner): () => void };
+  readonly due: AssistantDueEntries;
 }
 
 /** A follow-up's rule as the platform's clock takes it: from its first day on, at that clock time in its zone. */

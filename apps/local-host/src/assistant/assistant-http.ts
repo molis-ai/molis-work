@@ -1,3 +1,7 @@
+import { loginTerminals } from "../terminal-launch.js";
+import { workAccounts } from "../agent-definitions/skill-catalog.js";
+import { computerRecordFileSource } from "../computer/computer-record-source.js";
+import { HostAssistantService } from "./assistant-host-service.js";
 import { newsWaits } from "./assistant-notices.js";
 import type { HostPersonEntry } from "../project-host-ports.js";
 import { projectDeletedRegistrar } from "../project-deleted-hooks.js";
@@ -27,7 +31,7 @@ import { waitingPlace } from "@molis-ai/molis-work-service-agent-host";
 import { AssistantTaskReports, type AssistantReportRounds } from "./assistant-task-reports.js";
 import { onAttentionChangeOf } from "@molis-ai/molis-work-service-attention";
 import { platformChanged } from "../platform-sync-catalog.js";
-import { announceAssistantWorkChanged, recordAssistantWorkStep } from "./assistant-relations.js";
+import { announceAssistantWorkChanged, recordAssistantWorkStep } from "./assistant-work-tellings.js";
 import { executorInputActions, assistantPersonActions, purgeAssistantProject } from "./assistant-action-policy.js";
 import { AssistantThreads } from "./assistant-threads.js";
 import { ASSISTANT_AGENT, ASSISTANT_PROMPTS } from "./assistant-agent.js";
@@ -201,7 +205,7 @@ export function assistantServiceFor(ports: AssistantHttpPorts): { service: Assis
     }, 50);
   };
   let threads: AssistantThreads;
-  const terminals = new AssistantTerminals(ports.homeDirectory, store, WEB_ACTOR);
+  const terminals = new AssistantTerminals(loginTerminals(ports.homeDirectory), store, WEB_ACTOR), accounts = workAccounts(ports.homeDirectory);
   const holdNamed = (project: string, id: string) => holdRoundFolder((partition, selected) => ports.localHost.assistantFolders(partition, selected), project, id);
   const chosenFolder = (project: string, id: string) => ports.localHost.assistantFolders(project, id)[0]?.access ? holdNamed(project, id) : undefined;
   const defaultFolder: HoldFolder = (project, givenTo) => {
@@ -245,7 +249,7 @@ export function assistantServiceFor(ports: AssistantHttpPorts): { service: Assis
       (view, input, output, step) => service.outcomes.recordResult(work, view, input, output, origin?.source !== "card", step), service.delegation(work),
       (view, call, step) => service.dispatcher.trackUnsettled(work, view, call, step), service.memory.memoryTools(work, origin?.source === "host"), () => store.confirmAlways(WEB_ACTOR),
       view => service.dispatcher.noteDispatched(work, view), sent && assistantTurnContext(work, sent), locale, namedSkills, service.delivery(work), autoSkills, (key, automatic) => store.policies.hold(WEB_ACTOR, key, automatic),
-      assistantWorkConnections(ports.homeDirectory, store, work, categories), sent?.files && { owner: ASSISTANT_ATTACHMENT_OWNER, refs: sent.files }),
+      assistantWorkConnections(accounts, store, work, categories), sent?.files && { owner: ASSISTANT_ATTACHMENT_OWNER, refs: sent.files }),
       attachmentImage: assistantAttachmentImage(servicePorts.attachments!),
       assertMemories: (round, ids) => assertMemories(ports.localHost, { project_id: workPartition(work), consumer: "assistant", ...round }, ids),
       assertBeforeDispatch: () => { if (ports.localHost.lifecycle() !== "running") throw assistantErrors.state("Assistant environment closed", { key: "common.error.conflict" }); },
@@ -277,7 +281,7 @@ export function assistantServiceFor(ports: AssistantHttpPorts): { service: Assis
       readRole: (install, pluginId, roleId) => definitions().roleMaterial(install, pluginId, roleId),
       recordSkillUse: use => definitions().skills.recordUse(use),
       skills: async (project, view) => (await skillReader(project, [])).invoke(skillCatalogActions.list, { ...(view ? { view } : {}), applies_to: "assistant", states: ["auto", "manual"] }).then(found => found.skills),
-      readSkills: (work, refs, categories) => readWorkSkills(store, work, categories, async () =>
+      readSkills: (work, refs, categories) => readWorkSkills(accounts, store, work, categories, async () =>
         (await skillReader(work.project_ref, refs)).invoke(skillCatalogActions.readBodies, { refs: [...refs] }).then(read => read.results)) },
     // The person's own actions in the work's project, as the page there would use them. A dispatch, a follow-up's round among them,
     // binds the person's client anew when it acts, never the snapshot the reads share: what was granted or withdrawn by then counts.
@@ -295,7 +299,7 @@ export function assistantServiceFor(ports: AssistantHttpPorts): { service: Assis
     // Reading related objects back from their owners, as the person (in the work's partition), and a material they handed in.
     stepWords: async work => capabilityStepReader({ host: ports.localHost, projectReaders: await projectActionLocaleReaders(ports.localHost, work.project_ref) }),
     scopeActions: async (work, decision, signal) => personClient(work.project_ref, decision, work.work_id, signal), readMaterial: personMaterialReader(ports.localHost),
-    prepareConnectionAnswer: (work, questions, answers) => prepareWorkConnectionAnswer(ports.homeDirectory, store, work, questions, answers),
+    prepareConnectionAnswer: (work, questions, answers) => prepareWorkConnectionAnswer(accounts, store, work, questions, answers),
     // A landing's object, read again from its owner as the person before a round hears of it (H3's reader).
     // The words around the place are the object's own: one the person keeps from AI is not told of at all.
     // Whoever reads it here does so for the person's own handoff, which the owner checks once more with the read scope as it is now.
@@ -318,7 +322,7 @@ export function assistantServiceFor(ports: AssistantHttpPorts): { service: Assis
       return ports.localHost.search.knowledgeCatalog(projectId, views, words, { caller, client: ports.localHost.actionClient(reference) });
     },
   };
-  const service: AssistantService = new AssistantService(store, servicePorts, WEB_ACTOR), surroundings = assistantSurroundings(store, servicePorts, WEB_ACTOR);
+  const service: AssistantService = new HostAssistantService(store, servicePorts, WEB_ACTOR), surroundings = assistantSurroundings(store, servicePorts, WEB_ACTOR);
   threads = new AssistantThreads(store, service, {
     actorId: WEB_ACTOR, host: async () => { await ports.agentReady();return ports.agentHost; },
     project: id => ports.projectReference(id),
@@ -357,9 +361,12 @@ export function assistantServiceFor(ports: AssistantHttpPorts): { service: Assis
     putOff: (projectId, { also, asks, ...one }) => putOffWaiting(ports.homeDirectory, projectId, one, [...also, ...asks.flatMap(id => { const asked = ports.agentHost.reviews.get(id); return asked ? [waitingPlace(asked)] : []; })]) }));
   const threadActions = assistantThreadRegistration(threads), relatedActions = assistantRelatedRegistration(() => relatedSource(service)), searchedActions = assistantSearchRegistration(projectId => store.searched.entries(WEB_ACTOR, projectId)),
     runningActions = assistantRunningRegistration(() => service.followUps);
-  try { registerAssistantRuleActions(ports.localHost.actionRegistry(), () => service, ports.homeDirectory,
-    { definitions: [...threadActions.definitions, ...relatedActions.definitions, ...searchedActions.definitions, ...runningActions.definitions, ...lineActions.definitions, ...workLineActions.definitions, ...scheduledActions.definitions],
-      handlers: [...threadActions.handlers, ...relatedActions.handlers, ...searchedActions.handlers, ...runningActions.handlers, ...lineActions.handlers, ...workLineActions.handlers, ...scheduledActions.handlers] }); }
+  // The per-round computer operation records are a home file source for the 文件 tab (specs/computer-use §5), folded into
+  // the Assistant's own provider rather than hand-registering a new one (a new built-in provider goes through the Plugin Runtime).
+  const records = computerRecordFileSource(ports.homeDirectory);
+  try { registerAssistantRuleActions(ports.localHost.actionRegistry(), () => service,
+    { definitions: [...records.definitions, ...threadActions.definitions, ...relatedActions.definitions, ...searchedActions.definitions, ...runningActions.definitions, ...lineActions.definitions, ...workLineActions.definitions, ...scheduledActions.definitions],
+      handlers: [...records.handlers, ...threadActions.handlers, ...relatedActions.handlers, ...searchedActions.handlers, ...runningActions.handlers, ...lineActions.handlers, ...workLineActions.handlers, ...scheduledActions.handlers] }); }
   catch (error) { hostLog.warn("assistant", "rule_actions_registration_failed", error); }
   return entry;
 }

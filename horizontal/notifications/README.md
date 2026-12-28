@@ -16,14 +16,15 @@ Saying the same occurrence again in the same words changes nothing, whatever the
 
 | File | Purpose |
 | --- | --- |
-| [src/index.ts](src/index.ts) | The tables, `Notifications`, and how long things stay |
+| [src/notifications.ts](src/notifications.ts) | The tables, `Notifications`, and how long things stay |
+| [src/person-notices.ts](src/person-notices.ts) | `PersonNotices`: the kinds the platform has of its own, the words of a conversation's news, and how what the platform and the plugins say is kept |
 | [src/quiet.ts](src/quiet.ts) | What a quiet time may say, and whether one holds now |
 
-The Host's side is [apps/local-host/src/notifications](../../apps/local-host/src/notifications): which kinds the platform has, who says what, and the page's list.
+The Host's side is [apps/local-host/src/notifications](../../apps/local-host/src/notifications): who says what and when, and the page's list.
 
 ## Integration and boundaries
 
-It knows no owner by name. Which kinds there are and the level each starts at come from the caller, and so does whether something still waits for the person.
+`Notifications` knows no owner by name. Which kinds there are and the level each starts at come from its caller, and so does whether something still waits for the person. `PersonNotices` is that caller for what the platform says itself; a plugin's kinds come from its own Manifest (`declaredChannel`).
 
 Workspace dependencies: `@molis-ai/molis-work-contracts`, `@molis-ai/molis-work-plugin-sdk`, `@molis-ai/molis-work-storage`.
 

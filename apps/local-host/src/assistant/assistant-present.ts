@@ -1,22 +1,22 @@
+import { textDiffPages } from "@molis-ai/molis-work-plugin-sdk/diff-view";
+import type { TextDiff } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
+import type { StoredCard } from "./assistant-store.js";
 import { personalInputText, type AgentQueuedInput } from "@molis-ai/molis-work-contracts/services/agent-inputs";
 import { tryUiText, format, textArgs, listArg, say, t as uiText, WORKBENCH_TEXT_OWNER } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { assistantTokenUsage } from "./assistant-usage-ledger.js";
 import { workPartition } from "./assistant-service-shared.js";
-import { readWorkbenchRef, readWorkbenchText } from "@molis-ai/molis-work-host-base";
+import { readWorkbenchRef, readWorkbenchText, drawWithPluginWords } from "@molis-ai/molis-work-host-base";
 import { actionDotPathValue, platformErrorKind } from "@molis-ai/molis-work-contracts/platform/actions";
 import { directoryKey, roundMaterialId } from "./assistant-external-sessions.js";
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { RESULT_READERS } from "@molis-ai/molis-work-contracts/text-range";
-import { AGENT_TOOLS, ROUND_TEXT_READER, reviewText } from "@molis-ai/molis-work-service-agent-host";
+import { AGENT_TOOLS, ROUND_TEXT_READER, reviewText, drawReviewDocument } from "@molis-ai/molis-work-service-agent-host";
 import { capabilityStepName, isAgentHostNotice, isAgentPeerNotice, type AgentActivityKind, type AgentRecoveryReport, type AgentRunView, type AgentStepOutcome, type AgentStopCategory, type AgentToolActivity, type AgentTurnView, readReviewWords, type AgentReviewRequest, type AgentReviewDecisions, type AgentReviewWords } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { MODEL_FAILURE_TEXT_KEYS } from "@molis-ai/molis-work-contracts/services/models";
-import { PROJECT_FOLDER_QUESTION, assistantMaterialVersion, type AssistantActivity, type AssistantRecovery, type AssistantWorkState, type AssistantWorkObject, type AssistantRoundDiagnostics, type AssistantActivityFailure, type AssistantPendingReview, type AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
-import { drawReviewDocument } from "../ui-text-provider.js";
+import { PROJECT_FOLDER_QUESTION, assistantMaterialVersion, type AssistantActivity, type AssistantRecovery, type AssistantWorkState, type AssistantWorkObject, type AssistantRoundDiagnostics, type AssistantActivityFailure, type AssistantPendingReview, type AssistantWorkView, type AssistantCard, type AssistantReviewDisplay, type AssistantReviewField } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { StoredRound, StoredWork } from "./assistant-store.js";
 import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
-import type { AssistantReviewDisplay, AssistantReviewField } from "@molis-ai/molis-work-ui-host";
-import { reviewDiffFields } from "@molis-ai/molis-work-app-workbench";
-import { isReviewDocumentReadable, isReviewWords, reviewTextChange } from "@molis-ai/molis-work-plugin-sdk";
+import { isReviewDocumentReadable, isReviewWords, reviewTextChange, actionCardView } from "@molis-ai/molis-work-plugin-sdk";
 
 /** How a work's state, rounds and activity read to the person and on the diagnostics page: pure functions, no Host. */
 export function stateOf(phase: AgentRunView["phase"] | null | undefined, recovery: boolean): AssistantWorkState {
@@ -354,6 +354,13 @@ export function desktopVerb(item: Pick<AgentToolActivity, "surface">, verb: stri
 
 type Document = AgentReviewRequest["document"];
 
+/** The fixed proposal in order, as plain pages: the same ones travel through the assistant and task card contracts. */
+function reviewDiffFields(diff: TextDiff): Array<{ label: string; value: string; format: "diff" }> {
+  if (diff.identical) return [{ label: uiText.text("workbench.agent-review.diff"), value: uiText.text("workbench.agent-review.unchanged"), format: "diff" }];
+  return textDiffPages(diff, uiText.text("workbench.agent-review.no-newline"))
+    .map(({ text, ...lines }) => ({ label: uiText.text("workbench.agent-review.diff-page", lines), value: text, format: "diff" }));
+}
+
 type RawReview = { summary: string; fields: AssistantPendingReview["fields"] };
 
 /** The shared quoting punctuation, in the page's language: it is part of the sentence, never a spliced code character. */
@@ -479,3 +486,6 @@ export function projectAssistantReview(request: AgentReviewRequest, titleOf: (va
   displays.set(pending, display);
   return pending;
 }
+
+/** A card as its page gets it, in the words of the plugin whose action it is. */
+export const cardView = (card: StoredCard): AssistantCard => drawWithPluginWords(card.text_owner?.owner, () => actionCardView(card));

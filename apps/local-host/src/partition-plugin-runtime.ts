@@ -15,7 +15,7 @@ import { isHomePluginStoreRefusal, openHomePluginStore } from "./home-plugin-sto
 import { hostLog, resolveActionErrorText } from "@molis-ai/molis-work-host-base";
 import { hasPackage, isAvailableInstallState } from "./installed-release.js";
 import { storedPluginFailureText } from "./installed-stage-identity.js";
-import { declaredChannel } from "./notifications/plugins.js";
+import { declaredChannel } from "@molis-ai/molis-work-service-notifications";
 import {
   ATTENTION_OVERVIEW_SOURCE, attentionOverviewLibrary, forgetInstallationPlatformRecords,
   type OverviewInstallation, partitionIdsOnDisk, PartitionPlatformServices, partitionOverviewLibraries,

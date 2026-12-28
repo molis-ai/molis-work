@@ -43,7 +43,7 @@ import type { SurfaceInstallCatalog } from "./surface-installation.js";
 import type { LocalWebCatalogRunner } from "./web-project-settings.js";
 import { controlOutcome, type PackageControlOutcome } from "./code-package.js";
 import { isPendingUninstall } from "./installed-release.js";
-import { runningPluginTextIn } from "./running-plugin-text.js";
+import { runningHomePluginText, runningPluginTextIn } from "./running-plugin-text.js";
 
 /**
  * What the project's plugin ports are read from. `agents` is read when a call needs it, not when the Host is built: the
@@ -404,6 +404,15 @@ export function projectActionInstallationsIn({ store, project_id }: MolisWorkPro
     get: records.get, list: records.list,
     manifest: (id: string) => installedPluginManifest(store.db, id)?.manifest,
     text: runningPluginTextIn({ store, localHost, projectId: project_id }),
+  };
+}
+
+/** The same facts of the one installation that runs in the Home itself. */
+export function homeActionInstallationsIn(localHost: Pick<HostHomeParts, "shelf">) {
+  return {
+    get: (id: string) => localHost.shelf?.installation(id),
+    manifest: (id: string) => localHost.shelf?.manifestOf(id),
+    text: runningHomePluginText(localHost),
   };
 }
 

@@ -3,8 +3,6 @@ import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentActionReviewControl } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { ASSISTANT_PLUGIN_ID, type AssistantTerminal } from "@molis-ai/molis-work-contracts/services/assistant";
 import { hostLog } from "@molis-ai/molis-work-host-base";
-import { resolveLoginShell } from "@molis-ai/molis-work-service-runtime-host";
-import { closeTerminal, folderInside, openTerminal, projectTerminalFolder, terminalHost, terminalPanelId } from "../terminal-launch.js";
 import { TerminalScreen } from "./terminal-text.js";
 import { assistantErrors } from "./assistant-errors.js";
 import type { ReadMaterial } from "./assistant-external-sessions.js";
@@ -13,6 +11,28 @@ import type { AssistantStore, StoredWork } from "./assistant-store.js";
 
 /** What the model is told instead of the terminal while the person keeps it. */
 const KEPT = "The person's terminal in this conversation has new output, but they have chosen not to let you see it. If they ask about it, say so plainly and suggest that they let you look or paste the part that matters.";
+/** Whose a terminal is. */
+interface TerminalOwner { install_id: string; project_id: string; actor_id: string }
+
+/** The login shells the Host runs in a project's default folder, each by whose it is and a key of theirs. */
+export interface LoginTerminals {
+  /** The program every one of them runs. */
+  shell(): string;
+  panelOf(owner: TerminalOwner, key: string): string;
+  /** Starts it, or finds it running. `check` is asked after every wait and throws once the person's authority is gone. */
+  open(owner: TerminalOwner, key: string, title: string, check: () => void): Promise<string>;
+  /** Ends it and forgets its record; one never recorded is missing. */
+  close(owner: TerminalOwner, key: string, check: () => void): Promise<unknown>;
+  /** The running ones; undefined in a Home nobody serves over the web, which has none. */
+  running(): {
+    alive(panelId: string): boolean;
+    busy(panelId: string, shell: string): Promise<boolean>;
+    kill(panelId: string): void;
+    follow(panelId: string, make: (cols: number, rows: number) => TerminalScreen): { readonly follower: TerminalScreen; stop(): void } | null;
+    whenGone(panelId: string, listener: () => void): unknown;
+  } | undefined;
+}
+
 /** What the person's message takes along of their terminal, and `taken`: called once the message was accepted, so the next one starts after it. */
 export interface TerminalReading { readonly material: ReadMaterial; taken(): void }
 
@@ -26,7 +46,7 @@ export class AssistantTerminals {
   readonly #running = new Map<string, { readonly panelId: string; readonly projectId: string; readonly screen: TerminalScreen; stop(): void }>();
   readonly #leave: () => void;
 
-  constructor(private readonly home: string, private readonly store: AssistantStore, private readonly actorId: string) {
+  constructor(private readonly terminals: LoginTerminals, private readonly store: AssistantStore, private readonly actorId: string) {
     this.#leave = store.onChange((workId, reason) => {
       if (!this.#running.has(workId)) return;
       if (reason !== "removed" && !store.get(actorId, workId).archived) return;
@@ -55,18 +75,14 @@ export class AssistantTerminals {
     if (shown) { this.#watch(work, shown.panel_id); return; }
     await control.beforeEffect();
     await this.#forget(workId, projectId, check);
-    const owner = this.#owner(work);
-    const { panelId } = await openTerminal({ home: this.home, owner, key: workId, subject: null, title: work.title,
-      program: { command: resolveLoginShell(), args: ["-l"] }, check,
-      directory: async () => folderInside(await projectTerminalFolder(this.home, projectId, undefined, check), undefined, check) });
-    this.#watch(work, panelId);
+    this.#watch(work, await this.terminals.open(this.#owner(work), workId, work.title, check));
     this.store.workChanged(workId);
   }
 
   /** Ends it, unless something still runs in it and the person has not said to stop that: then it is left as it is, and the page asks. */
   async end(workId: string, stop: boolean, control: AgentActionReviewControl): Promise<void> {
     const work = this.store.get(this.actorId, workId), asked = this.#running.get(workId);
-    if (!stop && await this.#host()?.busy(this.#panel(work), resolveLoginShell())) return;
+    if (!stop && await this.#host()?.busy(this.#panel(work), this.terminals.shell())) return;
     await control.beforeEffect(); control.assertCurrent();
     // Ended and opened again meanwhile: the new one is not the one this was asked about.
     const now = this.#running.get(workId);
@@ -123,9 +139,8 @@ export class AssistantTerminals {
   }
 
   #owner(work: Pick<StoredWork, "scope">) { return { install_id: ASSISTANT_PLUGIN_ID, project_id: workPartition(work), actor_id: this.actorId }; }
-  #panel(work: Pick<StoredWork, "work_id" | "scope">) { return terminalPanelId(this.#owner(work), work.work_id); }
-  /** A Home nobody serves over the web has no terminal host. */
-  #host() { try { return terminalHost(this.home).host; } catch (error) { if (error instanceof ActionError) return undefined; throw error; } }
+  #panel(work: Pick<StoredWork, "work_id" | "scope">) { return this.terminals.panelOf(this.#owner(work), work.work_id); }
+  #host() { return this.terminals.running(); }
 
   #end(workId: string): void {
     const running = this.#running.get(workId);
@@ -137,7 +152,7 @@ export class AssistantTerminals {
 
   /** The record of a terminal that is not running is only its last program: gone before the next one starts. */
   async #forget(workId: string, projectId: string, check: () => void): Promise<void> {
-    await closeTerminal(this.home, { install_id: ASSISTANT_PLUGIN_ID, project_id: projectId, actor_id: this.actorId }, workId, check).catch((error: unknown) => {
+    await this.terminals.close({ install_id: ASSISTANT_PLUGIN_ID, project_id: projectId, actor_id: this.actorId }, workId, check).catch((error: unknown) => {
       if (!(error instanceof ActionError && error.code === "actions.missing")) throw error;
     });
   }

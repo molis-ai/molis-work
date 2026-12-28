@@ -8,7 +8,6 @@ import { QUESTION_REASK } from "@molis-ai/molis-work-plugin-sdk";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { agentActions, askedNow, PERSON_SAID, tellsOf, withRoundSkillHandles, type AgentHost, type AgentStartAuthority } from "@molis-ai/molis-work-service-agent-host";
 import type { MemoryService } from "@molis-ai/molis-work-service-memory";
-import { replyLanguage } from "../product-home.js";
 import { ASSISTANT_REPORT_ROLE_ID, ASSISTANT_SCHEDULED_ROLE_ID, assistantRoleOf, SCHEDULED_CONVERSATION, SCHEDULED_REQUEST } from "./assistant-agent.js";
 import { ensureRootWorkGraph } from "./assistant-delegation.js";
 import type { AssistantDispatch, AssistantDispatchLinks } from "./assistant-dispatch.js";
@@ -239,7 +238,7 @@ export async function dispatchAssistantRound(deps: DispatchBaseDeps & {
     } } : {}),
     beforeStart: async () => {
       await base.beforeStart?.(); await beforeStart?.(); assertStartCurrent();
-    }, assertBeforeStart: assertStartCurrent, assertBeforeDispatch: assertDispatchCurrent, original_input, ...(replyLocale ? { reply_language: replyLanguage(replyLocale) } : {}) });
+    }, assertBeforeStart: assertStartCurrent, assertBeforeDispatch: assertDispatchCurrent, original_input, ...(replyLocale ? { reply_language: link.replyLanguage(replyLocale) } : {}) });
   let authority = startAuthority();
   const inputEffect = {
     beforeEffect: async () => { await authority.beforeStart?.(); },

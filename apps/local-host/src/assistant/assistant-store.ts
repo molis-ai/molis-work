@@ -4,9 +4,7 @@ import { finishCursorPage, pageSize, type PageRequest, type Page } from "@molis-
 import { pageCursor } from "@molis-ai/molis-work-plugin-sdk";
 import { workPartition, workReference } from "./assistant-service-shared.js";
 import { type ChangeUndo, dropUndo, dropUndos, readUndos, undosTold, writeUndo } from "./change-undos.js";
-import path from "node:path";
 import { createPermissionService, memoryPermissionDatabase, type LocalPermissionService } from "@molis-ai/molis-work-service-permissions";
-import { activePermissionService, homePermissionServiceFor } from "../permission-host.js";
 import { DispatchSlots } from "@molis-ai/molis-work-service-agent-host";
 import { AssistantSettingRecords } from "./assistant-setting-records.js";
 import { AssistantActionPolicies, AssistantPermissionTransitions, AssistantRequests, createObservedWorkStates, type ObservedWorkStates } from "./assistant-requests.js";
@@ -14,10 +12,9 @@ import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type Action
 import type { AssistantThreadRound } from "./assistant-threads.js";
 import { randomUUID } from "node:crypto";
 import { createFollowUpRecords, type FollowUpRecords } from "./assistant-followups.js";
-import { applySqliteBaseline, openHomeBlockDatabase, registerHomeTables, type PartitionLibrary } from "@molis-ai/molis-work-storage";
+import { applySqliteBaseline, type openHomeBlockDatabase, type PartitionLibrary, type SqliteBaseline } from "@molis-ai/molis-work-storage";
 import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
-import { CONTEXT_LEDGER_HOME_TABLES } from "@molis-ai/molis-work-module-context-ledger";
-import { AssistantRelations } from "./assistant-relations.js";
+import { AssistantRelations, type OpenRelationsLedger } from "./assistant-relations.js";
 import { createAssistantSearch, type AssistantSearchIndex } from "./assistant-search.js";
 import { AssistantUsageLedger } from "./assistant-usage-ledger.js";
 import type { AssistantCardChoice, AssistantRoundResult, AssistantCharacter, AssistantContextSnapshot, AssistantHandoffFact, AssistantHandoffPreview, AssistantHeldDraft, AssistantUnsettledChange, AssistantExecutor, AssistantMaterial, AssistantSurfaceRef, AssistantWork } from "@molis-ai/molis-work-contracts/services/assistant";
@@ -27,9 +24,7 @@ import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/p
 import type { PartitionId } from "@molis-ai/molis-work-contracts/platform/partition-scope";
 import { eachListener, repeatingFailure, outsideCaller, insertedText } from "@molis-ai/molis-work-host-base";
 import { attentionChanged } from "@molis-ai/molis-work-service-attention";
-import { NOTIFICATION_HOME_TABLES } from "@molis-ai/molis-work-service-notifications";
-import { type NoticeChannel, type NoticeSource, PersonNotices } from "../notifications/person-notices.js";
-import { ASSISTANT_HOME_TABLES, ASSISTANT_STORE_BASELINE } from "../home-plugin-store.js";
+import { type NoticeChannel, type NoticeSource, PersonNotices } from "@molis-ai/molis-work-service-notifications";
 import type { TextOwner } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { InteractionValues } from "@molis-ai/molis-work-plugin-sdk/page-globals";
 import { isDeepStrictEqual } from "node:util";
@@ -38,8 +33,6 @@ import { isDeepStrictEqual } from "node:util";
 type DatabaseSync = ReturnType<typeof openHomeBlockDatabase>;
 
 export const ASSISTANT_STORE_NAME = "home";
-
-export { ASSISTANT_HOME_TABLES, ASSISTANT_STORE_BASELINE };
 
 type HandoffCheck = { effect_id: string; title: string };
 
@@ -217,6 +210,27 @@ export function readStoredWork(body: unknown): StoredWork {
   return work;
 }
 
+/** One work in a library that may be open to read only: whoever looks into it from outside the store reads it here. */
+export function assistantWorkIn(db: DatabaseSync, actorId: string, workId: string): StoredWork {
+  const row = db.prepare("SELECT body FROM assistant_works WHERE work_id=? AND actor_id=?").get(workId, actorId);
+  if (!row) throw assistantErrors.not_found("Assistant work not found", { key: "workbench.assistant-followup.missing" });
+  const work = readStoredWork(row.body);
+  return work.executor ? work : { ...work, executor: { kind: "assistant" } };
+}
+
+/** Its rounds, oldest first; `last`: only that many of the newest. */
+export function assistantRoundsIn(db: DatabaseSync, workId: string, last?: number): StoredRound[] {
+  const rows = last === undefined ? db.prepare("SELECT body FROM assistant_rounds WHERE work_id=? ORDER BY position").all(workId)
+    : db.prepare("SELECT body FROM assistant_rounds WHERE work_id=? ORDER BY position DESC LIMIT ?").all(workId, last).reverse();
+  return rows.map(row => JSON.parse(String(row.body)) as StoredRound);
+}
+
+/** The file behind a connection; none for one kept in memory. */
+export function databaseFile(db: DatabaseSync): string | undefined {
+  const file = (db as { location?: () => string | null }).location?.();
+  return file && file !== ":memory:" ? file : undefined;
+}
+
 // The exact actor, partition and id scope a lookup. An encoded prefix cannot introduce a separator or
 // wildcard into an id-only GLOB, even when an author chose punctuation or case-sensitive identifiers.
 function objectTitlePrefix(partition: PartitionId, id: string) {
@@ -245,6 +259,15 @@ function saveRoundPath(db: DatabaseSync, workId: string, round: StoredRound, pat
   emit(workId, "round");
 }
 
+/** What the Host opens the Assistant's store with. */
+export interface AssistantStoreParts {
+  /** Every table the store writes, its neighbours' included: a library opened outside the Home (`:memory:`) starts from it. */
+  readonly baseline: SqliteBaseline;
+  readonly ledger: OpenRelationsLedger;
+  /** The permission service of the Home the library belongs to; none for a library of no Home. */
+  readonly permissions: () => LocalPermissionService | undefined;
+}
+
 class AssistantStoreEntries {
   /** Who hears that a work's stored facts changed (record, rounds, cards, follow-ups, jobs, undos, usage): the page's wait. */
   protected readonly changes = new Set<WorkListener>();
@@ -253,26 +276,17 @@ class AssistantStoreEntries {
   readonly preferences: AssistantSettingRecords;
   readonly policies: AssistantActionPolicies;
 
-  constructor(protected readonly db: DatabaseSync, protected readonly now = () => new Date(), permissions?: () => LocalPermissionService | undefined) {
-    applySqliteBaseline(db, ASSISTANT_STORE_NAME, ASSISTANT_STORE_BASELINE);
+  constructor(protected readonly db: DatabaseSync, parts: AssistantStoreParts, protected readonly now = () => new Date()) {
+    applySqliteBaseline(db, ASSISTANT_STORE_NAME, parts.baseline);
     this.preferences = new AssistantSettingRecords(db);
-    const dbLocation = typeof (db as { location?: () => string | null }).location === "function" ? (db as { location: () => string | null }).location() : null;
-    const isMemoryDb = dbLocation === null || dbLocation === "" || dbLocation === ":memory:";
-    const dbHome = !isMemoryDb
-      ? (path.basename(path.dirname(dbLocation)) === ASSISTANT_STORE_NAME ? path.dirname(path.dirname(dbLocation)) : path.dirname(dbLocation))
-      : undefined;
     const memoryPermissions = (): LocalPermissionService => {
-      if (!isMemoryDb) {
+      if (databaseFile(db) !== undefined) {
         throw new ActionError("actions.unavailable", "Assistant permissions service unavailable", { text_key: "common.error.unavailable" });
       }
       this.ownedPermissions ??= createFailClosedMemoryPermissions();
       return this.ownedPermissions.service;
     };
-    this.policies = new AssistantActionPolicies(() =>
-      permissions?.()
-      ?? (dbHome ? homePermissionServiceFor(dbHome) : undefined)
-      ?? memoryPermissions(),
-    );
+    this.policies = new AssistantActionPolicies(() => parts.permissions() ?? memoryPermissions());
   }
 
   protected emitChange(workId: string, reason: WorkChange = "changed"): void {
@@ -412,15 +426,15 @@ export class AssistantStore extends AssistantStoreEntries {
   /** The work whose own conversation runs in this session. */
   ofSession(actorId: string, sessionId: string): StoredWork | undefined { return assistantWorkForSession(this.db, actorId, sessionId); }
 
-  constructor(db: DatabaseSync, now = () => new Date(), permissions?: () => LocalPermissionService | undefined) {
-    super(db, now, permissions);
-    this.relations = new AssistantRelations(db, now, workId => this.emitChange(workId, "objects"));
+  constructor(db: DatabaseSync, parts: AssistantStoreParts, now = () => new Date()) {
+    super(db, parts, now);
+    this.relations = new AssistantRelations(options => parts.ledger(db, options), now, workId => this.emitChange(workId, "objects"));
     this.requests = new AssistantRequests(db, now);
     this.usage = new AssistantUsageLedger(db);
     this.followUps = createFollowUpRecords(db, workId => this.emitChange(workId));
     this.searched = createAssistantSearch(db);
     this.observed = createObservedWorkStates(db, now);
-    this.notices = new PersonNotices(db, now);
+    this.notices = new PersonNotices(db, { changed: () => attentionChanged(null), now });
   }
 
   successor(actorId: string, source: string): StoredWork | undefined {
@@ -457,12 +471,7 @@ export class AssistantStore extends AssistantStoreEntries {
       .map(({ body, first }) => ({ work: readStoredWork(body), ...(first === "report" || first === "ordinary" ? { first } : {}) }));
   }
 
-  get(actorId: string, workId: string): StoredWork {
-    const row = this.db.prepare("SELECT body FROM assistant_works WHERE work_id=? AND actor_id=?").get(workId, actorId);
-    if (!row) throw assistantErrors.not_found("Assistant work not found", { key: "workbench.assistant-followup.missing" });
-    const work = readStoredWork(row.body);
-    return work.executor ? work : { ...work, executor: { kind: "assistant" } };
-  }
+  get(actorId: string, workId: string): StoredWork { return assistantWorkIn(this.db, actorId, workId); }
 
   list(actorId: string, options: { archived?: boolean | "any"; limit?: number; root_taskboard_id?: string } = {}): StoredWork[] {
     const [low, high] = options.archived === "any" ? [0, 1] : options.archived ? [1, 1] : [0, 0];
@@ -595,11 +604,7 @@ export class AssistantStore extends AssistantStoreEntries {
     return row && JSON.parse(String(row.body)) as StoredRound;
   }
 
-  rounds(workId: string, last?: number): StoredRound[] {
-    const rows = last === undefined ? this.db.prepare("SELECT body FROM assistant_rounds WHERE work_id=? ORDER BY position").all(workId)
-      : this.db.prepare("SELECT body FROM assistant_rounds WHERE work_id=? ORDER BY position DESC LIMIT ?").all(workId, last).reverse();
-    return rows.map(row => JSON.parse(String(row.body)) as StoredRound);
-  }
+  rounds(workId: string, last?: number): StoredRound[] { return assistantRoundsIn(this.db, workId, last); }
 
   /** The latest round of a work with a step that made this object or acted on it, as the round itself recorded it (`made`). */
   actedIn(workId: string, subject: { kind: string; id: string }): string | undefined {
@@ -668,39 +673,16 @@ export class AssistantStore extends AssistantStoreEntries {
   }
 }
 
-export interface SharedAssistantStore {
-  (): AssistantStore;
-  close(): void;
-}
-
-/** The serving Host and its entry points share one Assistant store and its change notifications. */
-export function assistantStoreFor(home: string): SharedAssistantStore {
-  let store: AssistantStore | undefined;
-  let closed = false;
-  const open = (() => {
-    if (closed) throw new Error("Assistant store is closed");
-    return store ??= (registerHomeTables(CONTEXT_LEDGER_HOME_TABLES), registerHomeTables(NOTIFICATION_HOME_TABLES), new AssistantStore(openHomeBlockDatabase(home, ASSISTANT_HOME_TABLES), undefined, () => activePermissionService(home) ?? homePermissionServiceFor(home)));
-  }) as SharedAssistantStore;
-  open.close = () => {
-    closed = true;
-    const current = store;
-    store = undefined;
-    current?.close();
-  };
-  return open;
-}
-
 /** Resolve the existing work owner for a Session without a recent-work limit or a second source index. */
 export function assistantWorkForSession(db: DatabaseSync, actorId: string, sessionId: string): StoredWork | undefined {
-  const store = new AssistantStore(db);
   const rows = db.prepare("SELECT work_id FROM assistant_works WHERE actor_id=? AND json_extract(body,'$.session_id')=? LIMIT 2").all(actorId, sessionId);
-  return rows.length === 1 ? store.get(actorId, String(rows[0]!.work_id)) : undefined;
+  return rows.length === 1 ? assistantWorkIn(db, actorId, String(rows[0]!.work_id)) : undefined;
 }
 
 /** The work a plugin's conversation carries, by the Runtime conversation its rounds run in. */
 export function assistantWorkCarriedIn(db: DatabaseSync, actorId: string, conversationId: string): StoredWork | undefined {
   const row = db.prepare("SELECT work_id FROM assistant_works WHERE actor_id=? AND json_extract(body,'$.executor.runtime_session_id')=? LIMIT 1").get(actorId, conversationId);
-  return row && new AssistantStore(db).get(actorId, String(row.work_id));
+  return row && assistantWorkIn(db, actorId, String(row.work_id));
 }
 
 export interface RecoveredAssistantDraft {

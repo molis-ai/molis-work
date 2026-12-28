@@ -133,6 +133,7 @@ export {
   pageLocale,
   platformLanguage,
   platformText,
+  drawWithPluginWords,
   providePlatformText,
   readText,
   requestDateTimeLocale,

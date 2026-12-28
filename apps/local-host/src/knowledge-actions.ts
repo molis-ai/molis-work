@@ -9,11 +9,7 @@ import {
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { fencedMaterials } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { AgentSessionLifecycleCapability } from "@molis-ai/molis-work-contracts/services/agent-host";
-import {
-  KNOWLEDGE_CARD_STATES, KNOWLEDGE_PROVIDER_ID, KNOWLEDGE_READ_PERMISSION,
-  knowledgeActions, knowledgeManageActions,
-  type KnowledgeCardState, type KnowledgeCardsResponse,
-} from "@molis-ai/molis-work-contracts/services/knowledge";
+import { KNOWLEDGE_CARD_STATES, KNOWLEDGE_PROVIDER_ID, KNOWLEDGE_READ_PERMISSION, knowledgeActions, knowledgeManageActions, type KnowledgeCardState, type KnowledgeCardsResponse, type PreparedKnowledgeCatalog } from "@molis-ai/molis-work-contracts/services/knowledge";
 import { searchSourceKey, type SearchIndexPort } from "@molis-ai/molis-work-contracts/services/search";
 import { outsidePluginAction } from "@molis-ai/molis-work-plugin-runtime";
 import { localizeActionErrorResponse, outsideWebSessionRequest } from "@molis-ai/molis-work-host-base";
@@ -35,12 +31,9 @@ import { dispatchNativePluginJsonHttp } from "./native-plugin-http.js";
 import { runBackgroundWorkIn } from "./product-home.js";
 import type { HostPersonEntry } from "./project-host-ports.js";
 
-import {
-  prepareKnowledgeDispatch,
-  type KnowledgeCatalogAccess, type KnowledgeDispatchControl, type PreparedKnowledgeCatalog,
-} from "./knowledge-dispatch.js";
+import { prepareKnowledgeDispatch, type KnowledgeCatalogAccess } from "./knowledge-dispatch.js";
 
-export { prepareKnowledgeDispatch, type KnowledgeCatalogAccess, type KnowledgeDispatchControl, type PreparedKnowledgeCatalog };
+export { prepareKnowledgeDispatch, type KnowledgeCatalogAccess };
 
 // ---- Knowledge host & model writers ----
 

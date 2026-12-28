@@ -4,17 +4,9 @@ import {
   type RetainedSubjectState, type SubjectStateCapture,
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentSessionLifecycleCapability, AgentSessionRef, AgentSessionWriteObservation } from "@molis-ai/molis-work-contracts/services/agent-host";
-import type { KnowledgeCardStorePort, KnowledgeListEntry } from "@molis-ai/molis-work-contracts/services/knowledge";
+import type { KnowledgeCardStorePort, KnowledgeListEntry, KnowledgeDispatchControl } from "@molis-ai/molis-work-contracts/services/knowledge";
 import type { KnowledgeAccess, KnowledgeSource } from "@molis-ai/molis-work-service-knowledge";
 
-export interface KnowledgeDispatchControl {
-  beforeDispatch(): Promise<() => void>;
-  dispose(): void;
-}
-export interface PreparedKnowledgeCatalog {
-  catalog: { total: number; whole: boolean; pieces: KnowledgeListEntry[] };
-  control?: KnowledgeDispatchControl;
-}
 /** Only the Host's automatic directory preparation carries this in-process extension. */
 export interface KnowledgeCatalogAccess extends KnowledgeAccess {
   captureSubjectState?(subject: ActionSubject, source: KnowledgeSource, reader: ActionView, state: ActionView, sourceAction: ActionView): SubjectStateCapture;

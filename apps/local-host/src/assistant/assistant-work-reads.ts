@@ -10,7 +10,7 @@ import { skillSelectionKey } from "@molis-ai/molis-work-plugin-sdk/skill-ref";
 import { listArg, textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { standingThere, takenState, type AgentHost } from "@molis-ai/molis-work-service-agent-host";
 import { undoView } from "./change-undos.js";
-import { pickScopedRole, pluginTitleOf, type ScopedRole } from "../plugin-local-tools-service.js";
+import { type ScopedRole, pluginTitleOf } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import { TO_CONTROL } from "./work-executor.js";
 import type { AssistantMaterialAccess } from "./assistant-attachments.js";
 import type { AssistantContinuations } from "./assistant-continuations.js";
@@ -24,18 +24,30 @@ import type { AssistantJobs } from "./assistant-jobs.js";
 import type { AssistantMemoryBridge } from "./assistant-memory-bridge.js";
 import type { AssistantNotices } from "./assistant-notices.js";
 import type { AssistantOffers } from "./assistant-offers.js";
-import { roundDiagnostics, stateOf } from "./assistant-present.js";
+import { roundDiagnostics, stateOf, cardView } from "./assistant-present.js";
 import { matchesWorkConversation, readAssistantPart, readExecutorPart, readPendingReviews, readRoundObjects, readWorkObjectPage, waitsForWord, workView, type WorkReadsStore } from "./assistant-round-projection.js";
 import type { AssistantSdkSubtasks } from "./assistant-sdk-subtasks.js";
-import { carriedBy, conversationOf, RUNTIME, sessionRef, workPartition, type AssistantServicePorts, type RelatedInput } from "./assistant-service-shared.js";
+import { carriedBy, conversationOf, RUNTIME, sessionRef, workPartition, type AssistantServicePorts, type RelatedInput, type AssistantHostParts } from "./assistant-service-shared.js";
 import type { AssistantStore, StoredWork } from "./assistant-store.js";
 import type { UsageStats } from "./assistant-usage-ledger.js";
-import { cardView } from "./assistant-view-html.js";
 import { assistantSessionLifecycleProblem, assistantWorkEnding } from "./assistant-work-permissions.js";
 
 export { readRoundChanges, roundModel, roundSkillPicks, workView } from "./assistant-round-projection.js";
 
 /** A role a Plugin running in the scope offers, as a work lists it: by the Plugin's id and the role's id. */
+/**
+ * The one offered role a Plugin id (its `plugin_uuid`) and role id name in this scope. The same role offered twice, as when the Plugin
+ * runs both in the project and in the Home, is one identity found twice and refused; a role of the same id from another Plugin is
+ * another role, listed beside it for the person or the Assistant to choose.
+ */
+function pickScopedRole<T extends ScopedRole>(scoped: readonly T[], pluginId: string, roleId: string, refusals: { gone(): Error; twice(): Error }): T {
+  const found = scoped.filter(item => item.role.owner_id === pluginId && item.role.role_id === roleId);
+  if (found.length > 1) throw refusals.twice();
+  const [only] = found;
+  if (!only) throw refusals.gone();
+  return only;
+}
+
 const roleMethod = ({ role }: ScopedRole): Extract<AssistantMethod, { kind: "role" }> => ({ kind: "role", plugin_id: role.owner_id, role_id: role.role_id,
   plugin_title: pluginTitleOf(role), name: role.name, summary: role.purpose });
 
@@ -57,7 +69,7 @@ export interface AssistantRunSource {
   project(view: AgentRunView): AssistantRound;
 }
 
-export type AssistantWorkReadsLinks = Pick<AssistantDispatch, "executorOf" | "startingAt"> & Pick<AssistantMaterialAccess, "holdsImage"> & { continuations: Pick<AssistantContinuations, "state">; delegations: Pick<AssistantDelegations, "dispatches" | "shown" | "waitsForTurn"> };
+export type AssistantWorkReadsLinks = Pick<AssistantDispatch, "executorOf" | "startingAt"> & Pick<AssistantMaterialAccess, "holdsImage"> & Pick<AssistantHostParts, "citedMaterials"> & { continuations: Pick<AssistantContinuations, "state">; delegations: Pick<AssistantDelegations, "dispatches" | "shown" | "waitsForTurn"> };
 
 /**
  * Reading a work: its rounds in the Assistant's session and the executor's, its state, the objects it relates to as

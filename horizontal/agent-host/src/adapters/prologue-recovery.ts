@@ -8,6 +8,7 @@ import { projectHostInput, shownHostInput } from "./prologue-inputs.js";
 import { takenUpAnswer } from "./prologue-questions.js";
 import { readSdkRunEvents, savedRefusal } from "./prologue-refusals.js";
 import { AGENT_STOP_CATEGORIES, type AgentCapabilityWords, type AgentRecoveryReport, type AgentRunRef, type AgentStepOutcome, type AgentSavedHistoryRun, type AgentSavedHistoryView, type AgentHandoffWrite, type AgentSessionRef, type AgentStopCategory } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { AgentBoardGoal } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AgentQueuedInput } from "@molis-ai/molis-work-contracts/services/agent-inputs";
 import type { PrologueRestoredSession, PrologueRuntimePort } from "./prologue.js";
 import type { PrologueAdapterPorts, RoundState, SettledStep } from "./prologue-node-kit.js";
@@ -21,7 +22,8 @@ import { agentErrors } from "../errors.js";
 import { createHash } from "node:crypto";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentConversationCapability, AgentForkOrigin } from "@molis-ai/molis-work-contracts/services/agent-conversations";
-import { goalObjective, goalOf } from "./prologue-goal.js";
+import { boardGoal, goalObjective, goalOf, wholeGoalNote } from "./prologue-goal.js";
+import { WHOLE_GOAL } from "../run-prompts.js";
 import { toldBefore } from "./prologue-openings.js";
 import type { RunDeps } from "./prologue-node-port.js";
 import { answersTo } from "./prologue-network.js";
@@ -618,6 +620,12 @@ export function conversationPort(deps: Pick<RunDeps, "runtime" | "index" | "stat
     if (!saved || !session || session.state === "purged") throw agentErrors.session_unknown("Session missing or permanently closed", { key: "workbench.prologue.error.session-ended" });
     return { saved, session };
   };
+  /** The page shows it with the board, and the round under way goes by it from here on. */
+  const wholeGoalChanged = async (session: string, goal: AgentBoardGoal | null) => {
+    for (const notify of state.viewChanges) notify(session);
+    const run = state.liveSessions.get(session), active = run ? state.activeRuns.get(run) : undefined;
+    if (active?.live()) await active.steer(wholeGoalNote(goal), WHOLE_GOAL, { note: { notice: "plan-updated" } });
+  };
   return {
     async read(ref) {
       const { saved, session } = await open(ref), goal = goalOf(await session.objective()), at = (session_id: string) => ({ ...ref, session_id });
@@ -628,9 +636,14 @@ export function conversationPort(deps: Pick<RunDeps, "runtime" | "index" | "stat
     async setGoal(ref, goal, rules) {
       const { session } = await open(ref), board = await boards.read(ref.session_id);
       if (goal.task_id && !board.nodes.some(node => node.id === goal.task_id)) throw agentErrors.collaboration_unknown("The goal's task is not on the conversation board", { key: "workbench.agent-host.error.step-missing" });
-      await session.setObjective(goalObjective(goal, board, await session.objective(), rules));
+      const objective = await session.setObjective(goalObjective(goal, board, ref.session_id, await session.objective(), rules));
+      if (goal.with_open_steps) await wholeGoalChanged(ref.session_id, boardGoal(objective, board, ref.session_id)!.goal);
     },
-    async closeGoal(ref) { await (await open(ref)).session.closeObjective(); },
+    async closeGoal(ref) {
+      const { session } = await open(ref), whole = goalOf(await session.objective())?.with_open_steps;
+      await session.closeObjective();
+      if (whole) await wholeGoalChanged(ref.session_id, null);
+    },
     async setStepPause(ref, mode) {
       await index.update(ref.session_id, saved => { if (mode === "auto") delete saved.step_pause_mode; else saved.step_pause_mode = mode; });
       // The question it stands at now is there because of the switch. Nobody is to be asked any more, so it goes, and no answer is written down as the person's.

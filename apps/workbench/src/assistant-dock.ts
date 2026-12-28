@@ -1,7 +1,7 @@
 import { renderDialog } from "@molis-ai/molis-work-design-system";
 import { escapeHtml, renderButton, renderComposer, renderMenu, renderMenuItem, renderRadioGroup, renderSelect, t as uiText, type PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { assistantComposerLabels } from "./assistant-composer-labels.js";
-import { renderContextCard, renderInfoLists, renderInfoTabs } from "./work-line-parts.js";
+import { renderContextCard, renderGoalCard, renderInfoLists, renderInfoTabs } from "./work-line-parts.js";
 
 const MODE_WORD = {
   "read-only": "workbench.authorization.read-only",
@@ -148,6 +148,7 @@ export function renderAssistantDock(primitives: { readText(value: string): strin
             <div class="assistant-event-card" data-assistant-event-card hidden></div>
             <div class="work-card work-place-card" data-info-place></div>
             <section class="assistant-library-card" data-info-library aria-labelledby="info-library-title" hidden><h4 id="info-library-title">${uiText("workbench.assistant-reading.library")}</h4><div class="assistant-library" data-info-library-list></div></section>
+            ${renderGoalCard()}
             ${renderContextCard()}
             </div>
             <section class="info-details" id="info-details" data-info-details aria-label="${uiText("workbench.assistant-dock.details")}" hidden>

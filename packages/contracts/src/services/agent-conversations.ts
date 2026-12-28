@@ -19,6 +19,12 @@ export interface AgentGoalInput {
   description: string;
   /** Measure the goal by this task of the conversation's board and the tasks under it. Absent: by the tasks opened after it was set. */
   task_id?: string;
+  /**
+   * Measure it by the whole board, leaving out only what had already ended when it was set: a task still open then counts like one added
+   * later. It stays for the conversation's later rounds once reached, and opens again when something is added; in other words, it goes on
+   * from where it stands. The board says how far it is (`AgentConversationBoardView.goal`).
+   */
+  with_open_steps?: true;
 }
 
 /**
@@ -155,11 +161,11 @@ export interface AgentNetworkState {
 const text = { type: "string", minLength: 1, pattern: "\\S" } as const;
 const id = { type: "string", minLength: 1 } as const;
 const session = { type: "object", required: ["runtime_id", "session_id"], properties: { runtime_id: id, session_id: id } } as const;
-const goal = { type: "object", required: ["description"], properties: { description: text, task_id: id } } as const;
+const goal = { type: "object", required: ["description"], properties: { description: text, task_id: id, with_open_steps: { const: true } } } as const;
 const forkOrigin = { type: "object", required: ["session"], properties: { session, run: { type: "object", required: ["session_id", "run_id"], properties: { session_id: id, run_id: id } } } } as const;
 const state = { type: "object", required: ["session", "step_pause_mode", "network"], properties: { session, continues: session, continued_by: session, forked_from: forkOrigin,
   step_pause_mode: { enum: [...AGENT_STEP_PAUSE_MODES] }, network: { enum: ["on", "off"] },
-  goal: { type: "object", required: ["description", "state"], properties: { description: { type: "string" }, task_id: id, state: { enum: ["open", "met", "stalled"] } } } } } as const;
+  goal: { type: "object", required: ["description", "state"], properties: { description: { type: "string" }, task_id: id, with_open_steps: { const: true }, state: { enum: ["open", "met", "stalled"] } } } } } as const;
 const own = { scope: "project", audiences: ["plugin"], permissions: [], subject_kinds: [] } as const;
 const write = { kind: "operation", effect: "local_write", ...own } as const;
 

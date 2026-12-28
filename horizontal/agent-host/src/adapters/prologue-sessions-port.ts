@@ -1,3 +1,4 @@
+import { goalOf } from "./prologue-goal.js";
 import type { Runtime } from "@prologue/sdk";
 import type { AgentSessionRef } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -157,7 +158,8 @@ async function endConversationSession(deps: SessionsPortDeps, ref: AgentSessionR
     await stopConversationSubagents(deps, chain);
   });
   await cancelSessionWaits(deps, chainIds);
-  if (session.state === "active") await session.closeObjective();
+  // What the person wrote down as done stays theirs: the conversation goes on with it when it is taken up again.
+  if (session.state === "active" && !goalOf(await session.objective())?.with_open_steps) await session.closeObjective();
   return ended;
 }
 

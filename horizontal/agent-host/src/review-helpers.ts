@@ -281,6 +281,7 @@ export function projectDecisionReceipt(row: ReviewRow, record: ReviewDecisionRec
  * yes is offered on the computer's own card (`round_allow`).
  */
 export function keptAnswers({ kind, document }: AgentReviewRequest, permission: ReviewPermission | undefined): readonly AgentReviewRemember[] {
+  if (document.kind === "step-continuation") return ["conversation"];
   if (document.kind === "command" && (document.escalate !== false || document.grants !== undefined || document.session_rule_blocked)) return [];
   if (kind !== "command" && kind !== "tool-operation" && !permission?.mcp) return [];
   return [...(permission?.lasting ? ["permanent" as const] : []), ...(kind === "command" && permission && fileRulePermissions(permission).length ? ["files" as const] : [])];

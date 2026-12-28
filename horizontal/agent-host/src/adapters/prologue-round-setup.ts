@@ -9,10 +9,10 @@ import { SYMBOL_TOOL_PREFIX } from "./prologue-symbol-tools.js";
 import { SUBMIT_RESULT_TOOL } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import { ACTION_QUERY_CHECKER, FILE_PRESENT_CHECKER } from "./prologue-checkers.js";
 import { READ_ROLE_PROMPT, rolePromptDelivery } from "./prologue-model-switch.js";
-import { BOARD_FOCUS, BOARD_FOCUS_FOLLOWED, BOARD_FOCUS_READ, BOARD_IDS, CHECKPOINT, CONFIRMED_PLAN, GOAL_OPEN, PLAN_OPEN, PLAN_SNAPSHOT, SESSION_HANDOFF, hostNote, ROLE_POINTER, WRITES_SETTLED, DESKTOP_GUIDANCE, SURFACE_GUIDANCE, SURFACE_UNAVAILABLE, TASKBOARD_PROMPT } from "../run-prompts.js";
+import { BOARD_FOCUS, BOARD_FOCUS_FOLLOWED, BOARD_FOCUS_READ, BOARD_IDS, CHECKPOINT, CONFIRMED_PLAN, GOAL_OPEN, PLAN_OPEN, PLAN_SNAPSHOT, SESSION_HANDOFF, hostNote, ROLE_POINTER, WHOLE_GOAL, WRITES_SETTLED, DESKTOP_GUIDANCE, SURFACE_GUIDANCE, SURFACE_UNAVAILABLE, TASKBOARD_PROMPT } from "../run-prompts.js";
 import { boardFocus, boardFocusText, hasFollowed } from "./prologue-plan-progress.js";
 import { conversationBoardPort } from "./prologue-board-view.js";
-import { goalOf, keepToSteps } from "./prologue-goal.js";
+import { boardGoal, goalOf, keepToSteps, wholeGoalNote } from "./prologue-goal.js";
 import { isWorkPart } from "./prologue-work-graphs.js";
 import { composePrompt, fillPrompt, instructionBudgetText, type InstructionPart } from "@molis-ai/molis-work-service-prompts";
 import { OPENING, materialOpening, recordOpening } from "../rounds/going-on.js";
@@ -224,13 +224,19 @@ export async function roundMaterials(deps: RunDeps, input: PrologueStartInput, i
     input.selectPrompt?.(BOARD_IDS);
     blocks.push({ text: fillPrompt(BOARD_IDS.body, { conversation, project: ids.project }), name: OPENING.boards, label: "agent-boards" });
   }
-  let goal: ReturnType<typeof goalOf>;
+  let goal: ReturnType<typeof goalOf>, whole: ReturnType<typeof boardGoal>;
   // Every round of the conversation's own is held to the goal it has; one that can report on steps is kept to those as well.
   if (!index.parent_run) {
     await keepToSteps(session, stepBoard?.prefix, reports, input.stuck_after);
-    goal = goalOf(await session.objective());
+    const objective = await session.objective();
+    goal = goalOf(objective);
+    whole = goal?.with_open_steps && boardGoal(objective, await conversationBoards.read(session.ref.id), session.ref.id);
   }
-  if (goal?.state === "open") {
+  if (whole) {
+    input.selectPrompt?.(WHOLE_GOAL);
+    input.selectPrompt?.(MATERIALS_NOTICE);
+    blocks.push({ text: wholeGoalNote(whole.goal), name: OPENING.goal, label: "agent-goal" });
+  } else if (goal?.state === "open") {
     input.selectPrompt?.(GOAL_OPEN);
     input.selectPrompt?.(MATERIALS_NOTICE);
     blocks.push({ text: hostNote(GOAL_OPEN, { source: "goal", goal: goal.description }), name: OPENING.goal, label: "agent-goal" });

@@ -106,6 +106,8 @@ export interface Selection {
   nextChar?: null; pendingChar?: AssistantCharacter | null;
   /** 无痕 for the conversation the next message starts: from its first word on. */
   nextRemembering?: MemoryConversation;
+  /** What counts as done in it, as the person typed it. */
+  nextGoal?: string;
 }
 export interface Starter { label: string; prompt?: string; key?: string; kind?: string; hint?: string; object_key?: string }
 export interface RecordElement extends HTMLElement {

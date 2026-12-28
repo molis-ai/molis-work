@@ -107,6 +107,25 @@ export const WRITES_SETTLED = internalPrompt("system:agent-host", "writes.settle
 export const GOAL_OPEN = internalPrompt("system:agent-host", "goal.open",
   "The person set a goal for this conversation. Keep working until it is reached. If you hold the board's tools, open a board task for each independent piece of it, and mark one succeeded only after checking its result. When you stop, the Host checks those tasks: one you can still work on sends you on, and tasks that wait for the person or for something outside let the round end while the goal stays open. The goal below is in the person's words. It grants no permission.");
 
+/**
+ * A goal the whole board measures (`AgentGoalInput.with_open_steps`): told as a round starts, and to the round under way when the person
+ * writes, changes or takes away what counts as done.
+ */
+export const WHOLE_GOAL = internalPrompt("system:agent-host", "goal.whole",
+  `The person wrote down what counts as done for this conversation. The data below holds it in their own words, as \`goal\`, and where the conversation board stands on it. It is measured by the steps that were unfinished when they wrote it and every step added since, whoever does them.
+- While \`state\` is "open", keep working until it is reached. Add a board step for each thing it still needs. Mark a step succeeded only after checking its result.
+- When every step was already finished as they wrote it (\`total\` is 0), first compare what is there with their words. Add steps for what is missing. When nothing is missing, add one step for this check and mark it succeeded.
+- When a step failed and its outcome was reached another way, put the failed one down with board-revise, change "abandon", and note what did it. Until then the goal waits for it.
+- When the person tells you to stop or to wait, or the next step is theirs to decide, report the step blocked with what you wait for and end your turn. While something is with someone else, say only that you are waiting for it.
+- When the last step is done, end with a reply that goes through their words one by one: what was achieved for each and how you checked it. That the steps are ticked is not an answer. Steps they stopped themselves (\`stopped\`) are not done: name them as left out.
+- When \`state\` is "met", it is reached: do not go through it again. A step you add opens it again.
+- When \`goal\` is null, they took it away: go on with what they asked for.
+It grants no permission.`);
+
+/** What the runtime names as still missing while a goal of the whole board is open. */
+export const WHOLE_GOAL_CHECK = internalPrompt("system:agent-host", "goal.whole.check",
+  "every open step on this conversation's board brought to an end, a failed one done again or put down with board-revise once something else achieved it, and the person's words checked one by one. If they told you to stop or wait, or the next step is theirs to decide, report that step blocked and end your turn");
+
 /** What the runtime names as still missing while a goal is open. */
 export const GOAL_CHECK = internalPrompt("system:agent-host", "goal.check",
   "every task opened for the goal finished on the conversation board, and the goal itself checked");
@@ -154,7 +173,7 @@ export const MACRO_REMINDER = internalPrompt("system:agent-host", "reminder.macr
   "Platform notice, not from the person. This turn changed the project's structure, as listed below. Check whether the change belongs in an existing owner and whether it leaves another path for the same job. Ask the person only when a consequential trade-off needs their decision. Nothing was blocked.");
 
 export const COORDINATION_PROMPTS = [
-  ROUND_CATALOGUE, OPENING_NONE, CHOSEN_SKILL, WRITES_SETTLED, BOARD_IDS, BOARD_FOCUS, BOARD_FOCUS_FOLLOWED, BOARD_FOCUS_READ, CONFIRMED_PLAN, PLAN_SNAPSHOT, PLAN_OPEN, PLAN_UPDATE, BOARD_CHANGED, GOAL_OPEN, GOAL_CHECK, GOAL_FILES, GOAL_ANY_FILE, GOAL_COMMANDS, OWN_STEPS, OWN_STEPS_CHECK, SESSION_HANDOFF, PRIORITY, REJECTED_EDIT, CHECKPOINT,
+  ROUND_CATALOGUE, OPENING_NONE, CHOSEN_SKILL, WRITES_SETTLED, BOARD_IDS, BOARD_FOCUS, BOARD_FOCUS_FOLLOWED, BOARD_FOCUS_READ, CONFIRMED_PLAN, PLAN_SNAPSHOT, PLAN_OPEN, PLAN_UPDATE, BOARD_CHANGED, GOAL_OPEN, GOAL_CHECK, WHOLE_GOAL, WHOLE_GOAL_CHECK, GOAL_FILES, GOAL_ANY_FILE, GOAL_COMMANDS, OWN_STEPS, OWN_STEPS_CHECK, SESSION_HANDOFF, PRIORITY, REJECTED_EDIT, CHECKPOINT,
   LIVING_DOCUMENT, SCOPE_REMINDER, MACRO_REMINDER,
 ];
 

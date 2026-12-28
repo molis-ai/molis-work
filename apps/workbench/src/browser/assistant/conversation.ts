@@ -525,7 +525,14 @@ export function createConversation(options: Options) {
     // One a sub-task asks is decided in that sub-task, whose own view comes back: this conversation is read again.
     const asks = review.delegated_from?.work_id;
     if (!mounted) {
-      mounted = reviews.mountWorkReview(card, review, { current: () => card.isConnected, decide: (decision, version, more) => api("/works/" + encodeURIComponent(asks ?? work.work_id) + "/reviews/" + encodeURIComponent(review.review_id), "POST", { decision, version, ...more }), refresh: next => { if (asks) void refresh().then(poll); else if (adoptView(work.work_id, next)) poll(); }, error: (error) => showWorkError(work.work_id, error) });
+      mounted = reviews.mountWorkReview(card, review, { current: () => card.isConnected, decide: async (decision, version, more) => {
+        const works = "/works/" + encodeURIComponent(asks ?? work.work_id), next = await api<View>(works + "/reviews/" + encodeURIComponent(review.review_id), "POST", { decision, version, ...more });
+        // The same switch as in 信息: undoing it turns it on again.
+        if (more.remember === "conversation" && next.ask_each_step === false) window.molisToast?.(globalThis.t.text("workbench.assistant-review.step-no-more-now"), { undo: async () => {
+          try { const back = await api<View>(works + "/ask-each-step", "POST", { on: true }); if (!asks) adoptView(work.work_id, back); } catch (error) { showWorkError(work.work_id, error); }
+        } });
+        return next;
+      }, refresh: next => { if (asks) void refresh().then(poll); else if (adoptView(work.work_id, next)) poll(); }, error: (error) => showWorkError(work.work_id, error) });
       mountedReviews.set(card, mounted);
     } else mounted.update(review);
   };

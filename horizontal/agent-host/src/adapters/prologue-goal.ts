@@ -1,8 +1,13 @@
 import type { Runtime } from "@prologue/sdk";
 import type { AgentDoneCheck } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import type { AgentGoal, AgentGoalInput, AgentGoalRules } from "@molis-ai/molis-work-contracts/services/agent-conversations";
+import type { AgentBoardGoal } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { fillPrompt } from "@molis-ai/molis-work-service-prompts";
-import { GOAL_ANY_FILE, GOAL_CHECK, GOAL_COMMANDS, GOAL_FILES, OWN_STEPS, OWN_STEPS_CHECK } from "../run-prompts.js";
+import { GOAL_ANY_FILE, GOAL_CHECK, GOAL_COMMANDS, GOAL_FILES, OWN_STEPS, OWN_STEPS_CHECK, WHOLE_GOAL, WHOLE_GOAL_CHECK, hostNote } from "../run-prompts.js";
+import { partOfStep } from "../dispatch/parts.js";
+import { ENDED_CELL } from "./prologue-conversation-board.js";
+import { followedOf } from "./prologue-followed-cell.js";
+import { boardOrder, handedOver, isWorkRoot } from "./prologue-work-graphs.js";
 
 /*
  * A conversation's goal as the runtime keeps it: what it is set as and read back from. Whether it is reached is judged against the board
@@ -10,6 +15,7 @@ import { GOAL_ANY_FILE, GOAL_CHECK, GOAL_COMMANDS, GOAL_FILES, OWN_STEPS, OWN_ST
  */
 
 type Board = ReturnType<Runtime["boards"]["get"]>;
+type Node = Board["nodes"][number];
 
 type Session = NonNullable<Awaited<ReturnType<Runtime["sessions"]["open"]>>>;
 
@@ -21,9 +27,10 @@ export const GOAL_VERIFIER = "molis.conversation-goal";
 /**
  * Kept with the runtime's objective: the task that measures the goal, or the tasks already on the board when it was set, which do not, and
  * when it was set, and what else the plugin holds its goals to: `files` written since (an empty list: any), `checks` run in the round that reaches it.
+ * `with_open_steps`: the whole board measures it but for what had ended by `set_at`, so no list of what was there is kept.
  * `own`: nobody set a goal, and the objective only keeps the AI at the steps it listed itself; `plan` names the plan this round executes.
  */
-export interface GoalScope { readonly task?: string; readonly before?: readonly string[]; readonly set_at?: string; readonly files?: readonly string[]; readonly checks?: readonly AgentDoneCheck[];
+export interface GoalScope { readonly task?: string; readonly before?: readonly string[]; readonly with_open_steps?: true; readonly set_at?: string; readonly files?: readonly string[]; readonly checks?: readonly AgentDoneCheck[];
   readonly own?: true; readonly plan?: string }
 
 const scopeOf = (objective: Objective): GoalScope => {
@@ -34,34 +41,71 @@ const scopeOf = (objective: Objective): GoalScope => {
 /** The goal as it stands; one the person closed is none, and neither is the AI being kept at its own steps. */
 export function goalOf(objective: Objective | undefined): AgentGoal | undefined {
   if (!objective || objective.state === "closed") return undefined;
-  const { task, own } = scopeOf(objective);
+  const { task, own, with_open_steps } = scopeOf(objective);
   if (own) return undefined;
-  return { description: objective.description, ...(task ? { task_id: task } : {}), state: objective.state };
+  return { description: objective.description, ...(task ? { task_id: task } : {}), ...(with_open_steps ? { with_open_steps } : {}), state: objective.state };
+}
+
+/**
+ * The tasks a goal of the whole board (`with_open_steps`) is measured by, and how far they are. One holding others is judged by them, and
+ * by itself only while they are all over and it is not. One that failed is still wanted until it is put down, or until the same part,
+ * sent on after it, succeeded.
+ */
+export function wholeGoal(board: Board, { set_at = "" }: GoalScope, session: string): { done: number; total: number; open: Node[]; stopped: number } {
+  const since = Date.parse(set_at), over = (node: Node) => ENDED_CELL.includes(node.state);
+  const within = boardOrder(board).filter(node => !followedOf(node) && !isWorkRoot(node, session) && !handedOver(node, board.ref.id)
+    && !(over(node) && (node.endedAtMs ?? 0) <= since));
+  const madeUp = (node: Node) => { const part = partOfStep(node.id); return part !== undefined && within.some(one => partOfStep(one.id) === part && one.state === "succeeded" && one.endedAtMs! > node.endedAtMs!); };
+  const wanted = (node: Node) => !over(node) || node.state === "failed" && !node.abandoned && !madeUp(node);
+  const under = (node: Node) => within.filter(one => one.parent === node.id && one.state !== "cancelled");
+  const leaves = within.filter(node => !under(node).length), done = leaves.filter(node => node.state === "succeeded").length;
+  const open = within.filter(node => wanted(node) && !under(node).some(wanted));
+  const replaced = new Set(board.nodes.flatMap(node => node.from?.board === board.ref.id ? [node.from.node] : []));
+  return { done, total: done + leaves.filter(wanted).length, open,
+    stopped: within.filter(node => node.state === "cancelled" && node.attempts.length && node.reports.at(-1)?.human && !replaced.has(node.id)).length };
+}
+
+/** Where a goal of the whole board stands now, whatever the last round made of it. `undefined`: this conversation has none. */
+export function boardGoal(objective: Objective | undefined, board: Board, session: string): { goal: AgentBoardGoal; open: readonly Node[] } | undefined {
+  const goal = goalOf(objective);
+  if (!goal?.with_open_steps) return undefined;
+  const { done, total, open, stopped } = wholeGoal(board, scopeOf(objective!), session);
+  const state = open.length ? goal.state === "stalled" ? "stalled" : "open" : done ? "met" : goal.state;
+  return { goal: { description: goal.description, state, done, total, open: open.map(node => node.id), stopped }, open };
 }
 
 const commandLine = ({ command, args = [] }: AgentDoneCheck) => [command, ...args].join(" ");
 
-/** Set again in the same words, the goal is taken up where it stands: the tasks already opened and the files already written for it still count. */
-export function goalObjective(goal: AgentGoalInput, board: Board, held: Objective | undefined, { changed_files, checks_passed: checks, stuck_after }: AgentGoalRules = {}): Parameters<Session["setObjective"]>[0] {
-  const { before, set_at = new Date().toISOString() } = held?.description === goal.description && goalOf(held) ? scopeOf(held) : {};
+/** What a round is told of a goal the whole board measures; `null`: the person took it away. */
+export const wholeGoalNote = (goal: AgentBoardGoal | null) => hostNote(WHOLE_GOAL, { source: "goal", ...(goal
+  ? { goal: goal.description, state: goal.state === "met" ? "met" : "open", done: goal.done, total: goal.total, stopped: goal.stopped } : { goal: null }) });
+
+/**
+ * Set again in the same words, the goal is taken up where it stands: the tasks already opened and the files already written for it still
+ * count. A goal of the whole board is taken up so in other words too, until it is reached.
+ */
+export function goalObjective(goal: AgentGoalInput, board: Board, session: string, held: Objective | undefined, { changed_files, checks_passed: checks, stuck_after }: AgentGoalRules = {}): Parameters<Session["setObjective"]>[0] {
+  const whole = goal.with_open_steps, there = whole && boardGoal(held, board, session)?.goal;
+  const goesOn = whole ? there && there.state !== "met" : held?.description === goal.description && goalOf(held);
+  const { before, set_at = new Date().toISOString() } = goesOn ? scopeOf(held!) : {};
   const files = changed_files && (changed_files.paths ?? []);
   // What the runtime tells the round is still missing names everything it is held to.
-  const label = [GOAL_CHECK.body, ...(files ? [files.length ? fillPrompt(GOAL_FILES.body, { paths: files.join(", ") }) : GOAL_ANY_FILE.body] : []),
+  const label = [whole ? WHOLE_GOAL_CHECK.body : GOAL_CHECK.body, ...(files ? [files.length ? fillPrompt(GOAL_FILES.body, { paths: files.join(", ") }) : GOAL_ANY_FILE.body] : []),
     ...(checks ? [fillPrompt(GOAL_COMMANDS.body, { commands: checks.map(commandLine).join(", ") })] : [])].join("; ");
   return { description: goal.description, ...(stuck_after === undefined ? {} : { maxStalledTurns: stuck_after }), conditions: [{ kind: "verifier", verifierId: GOAL_VERIFIER, label,
-    params: { ...(goal.task_id ? { task: goal.task_id } : { before: [...before ?? board.nodes.map(node => node.id)] }), set_at, ...(files ? { files: [...files] } : {}),
+    params: { ...(whole ? { with_open_steps: true } : goal.task_id ? { task: goal.task_id } : { before: [...before ?? board.nodes.map(node => node.id)] }), set_at, ...(files ? { files: [...files] } : {}),
       ...(checks ? { checks: checks.map(({ command, args }) => ({ command, args: [...args ?? []] })) } : {}) } }] };
 }
 
 /**
  * What a round is kept to as it starts (115-2A): the person's goal while it has one to reach, taken up again if it had stalled, else the
- * steps the AI lists itself. `undefined`: the session holds that already, with nothing counted against it. A round that cannot report on
+ * steps the AI lists itself. A goal of the whole board stays once reached: what the round adds opens it again. `undefined`: the session holds that already, with nothing counted against it. A round that cannot report on
  * a step now (`reports`) could never finish one, so it is kept to none, and what an earlier round left held is closed.
  */
 export function roundObjective(held: Objective | undefined, plan: string | undefined, reports: boolean, stuckAfter?: number): Parameters<Session["setObjective"]>[0] | "close" | undefined {
-  const { own, plan: at } = held ? scopeOf(held) : {};
+  const { own, plan: at, with_open_steps } = held ? scopeOf(held) : {};
   if (held && !own && held.state === "open") return undefined;
-  if (held && !own && held.state === "stalled") return { description: held.description, conditions: held.conditions, maxStalledTurns: held.maxStalledTurns };
+  if (held && !own && (held.state === "stalled" || with_open_steps && held.state === "met")) return { description: held.description, conditions: held.conditions, maxStalledTurns: held.maxStalledTurns };
   if (!reports) return held?.state === "open" ? "close" : undefined;
   if (held?.state === "open" && at === plan && held.stalledTurns === 0) return undefined;
   return { description: OWN_STEPS.body, ...(stuckAfter === undefined ? {} : { maxStalledTurns: stuckAfter }), conditions: [{ kind: "verifier", verifierId: GOAL_VERIFIER, label: OWN_STEPS_CHECK.body,

@@ -67,7 +67,7 @@ async function conversation(t: TestContext, script: Turn[], manifest = codingAge
   at.host.register(at.adapter);
   t.after(async () => { await at.adapter.close(); await Promise.all([rm(root, { recursive: true, force: true }), rm(home, { recursive: true, force: true })]); });
   const session = await at.adapter.createSession({ ...owner, title: "志愿者提醒" });
-  return { at, queue, session, seen, owner,
+  return { at, queue, session, seen, owner, script,
     async restart() {
       await at.adapter.close();
       at.adapter = await open();
@@ -260,6 +260,81 @@ test("tasks that wait for the person let the round end while the goal stays open
   // Ending the conversation puts the goal down with its tasks.
   await c.at.adapter.sessionLifecycle!.end(c.session);
   assert.equal((await c.at.adapter.conversation!.read(c.session)).goal, undefined);
+});
+
+/** What the conversation's board says of a goal the whole board measures, without its words. */
+const standing = async (adapter: Adapter, session: AgentSessionRef) => { const { description: _words, ...goal } = (await adapter.conversationBoard!.read(session)).goal!; return goal; };
+
+test("a goal of the whole board counts what was open when it was written and what is added later, keeps its place in other words, and stays once reached", { timeout: 60_000 }, async t => {
+  const c = await conversation(t, [
+    () => openTask("old", "早做完的"), finish("old"), () => openTask("ask", "定名单"), report("ask", "blocked", "要你定名单"), () => "等你定名单。",
+    () => take("ask"), finish("ask"), () => "都好了！", () => openTask("send", "发出去"), finish("send"), () => "名单定了，也发出去了。",
+    () => "不客气。",
+    () => openTask("thanks", "写致谢"), () => "写好了！", finish("thanks"), () => "致谢也写好了。",
+  ]);
+  const { adapter } = c.at, words = "  名单定好\n提醒发给全部人  ";
+  await ended(adapter, await c.start("先开个头"));
+  await adapter.conversation!.setGoal(c.session, { description: words, with_open_steps: true });
+  assert.deepEqual((await adapter.conversationBoard!.read(c.session)).goal, { description: words, state: "open", done: 0, total: 1, open: ["ask"], stopped: 0 }, "what had ended before does not count, what was open does");
+  const done = await ended(adapter, await c.start("名单用上次的"));
+  assert.equal(done.phase, "completed", done.stop_reason);
+  assert.match(c.seen[5]!, /名单定好\\+n提醒发给全部人/, "the round is told it in the person's words");
+  assert.deepEqual(await standing(adapter, c.session), { state: "met", done: 1, total: 1, open: [], stopped: 0 });
+  assert.equal(c.seen.length, 8, "with every counted step done the round may end");
+  // Written anew once reached, it starts from here. In other words while it is open, it goes on from where it stands.
+  await adapter.conversation!.setGoal(c.session, { description: "提醒发出去", with_open_steps: true });
+  assert.deepEqual(await standing(adapter, c.session), { state: "open", done: 0, total: 0, open: [], stopped: 0 });
+  await ended(adapter, await c.start("看看还缺什么"));
+  assert.match(c.seen[8]!, /total\\+":0,/, "it is told nothing on the board counts yet");
+  assert.deepEqual(await standing(adapter, c.session), { state: "met", done: 1, total: 1, open: [], stopped: 0 });
+  // Reached, it stays and presses nothing until a round adds to it.
+  await ended(adapter, await c.start("谢谢"));
+  assert.match(c.seen[11]!, /state\\+":\\+"met/);
+  await ended(adapter, await c.start("再写一段致谢"));
+  assert.match(c.seen[14]!, /Not done yet\. The objective still needs: every open step/);
+  assert.deepEqual([c.script.length, await standing(adapter, c.session)], [0, { state: "met", done: 2, total: 2, open: [], stopped: 0 }]);
+  await adapter.sessionLifecycle!.end(c.session);
+  await adapter.sessionLifecycle!.unarchive(c.session);
+  assert.equal((await adapter.conversation!.read(c.session)).goal?.description, "提醒发出去", "ending the conversation does not take their words away");
+});
+
+test("a goal of the whole board: the person's own end of the last step reaches it at once, and a question after they stopped the work is only answered", { timeout: 60_000 }, async t => {
+  const reached = Promise.withResolvers<void>();
+  const c = await conversation(t, [
+    list([{ id: "draft", title: "写提醒" }, { id: "print", title: "打印" }]), () => take("draft"), async () => { reached.resolve(); return new Promise<never>(() => {}); },
+    () => "写到一半。",
+    () => take("draft"), finish("draft"), () => take("print"), report("print", "blocked", "打印机要你开"), () => "等你开打印机。",
+  ]);
+  const { adapter } = c.at, views: string[] = [];
+  await adapter.conversation!.setGoal(c.session, { description: "提醒打印出来", with_open_steps: true });
+  const stop = adapter.conversationBoard!.observe(c.session, ({ goal }) => { views.push(`${goal?.state} ${goal?.done}/${goal?.total}`); }, error => { throw error; });
+  t.after(stop);
+  const run = await c.start("开始吧");
+  await reached.promise;
+  await adapter.control(run, { kind: "stop" });
+  await ended(adapter, run);
+  const text = "做到哪了？", original_input = { input_id: "asked", text, written_by: "person", occurred_at: new Date().toISOString(), install_id: "i" };
+  assert.equal((await ended(adapter, await c.start(text, c.session, { original_input }, { original_input }))).phase, "completed");
+  assert.equal(c.seen.length, 4, "not sent back to the stopped work");
+  await ended(adapter, await c.start("接着做"));
+  assert.deepEqual(await standing(adapter, c.session), { state: "open", done: 1, total: 2, open: ["print"], stopped: 0 });
+  await adapter.collaboration!.revise(c.session.session_id, { kind: "assign", node: "print", to: "me" }, "user");
+  await adapter.collaboration!.revise(c.session.session_id, { kind: "resolve", node: "print", state: "succeeded" }, "user");
+  assert.deepEqual(await standing(adapter, c.session), { state: "met", done: 2, total: 2, open: [], stopped: 0 }, "no round had to look");
+  await until(async () => views.at(-1) === "met 2/2");
+  assert.equal(c.seen.length, 9);
+});
+
+test("a goal of the whole board that stalled says so until the next round takes it up, and one taken away is gone from the board", { timeout: 60_000 }, async t => {
+  const c = await conversation(t, [() => openTask("draft", "写提醒"), () => "快好了。", () => "马上就好。", () => "再等等。", () => "还差一点。", () => take("draft"), finish("draft"), () => "写好了。"]);
+  const { adapter } = c.at;
+  await adapter.conversation!.setGoal(c.session, { description: "提醒写好", with_open_steps: true });
+  assert.equal((await ended(adapter, await c.start("写提醒"))).stop_category, "no-progress");
+  assert.deepEqual(await standing(adapter, c.session), { state: "stalled", done: 0, total: 1, open: ["draft"], stopped: 0 });
+  await ended(adapter, await c.start("换一种写法"));
+  assert.equal((await standing(adapter, c.session)).state, "met");
+  await adapter.conversation!.closeGoal(c.session);
+  assert.equal((await adapter.conversationBoard!.read(c.session)).goal, undefined);
 });
 
 test("a plugin's own check is asked only once the goal's tasks are finished, and its answer decides", { timeout: 60_000 }, async t => {

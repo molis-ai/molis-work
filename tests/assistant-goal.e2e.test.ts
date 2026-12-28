@@ -1,0 +1,99 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { assistantReviewHtml } from "@molis-ai/molis-work-app-workbench";
+import { readWork } from "./fixtures/assistant-send-journey.js";
+import { replayWork } from "./fixtures/assistant-stream-replay.js";
+import { pageText } from "./fixtures/page-text.js";
+
+/** The conversation in front with a board of its own, and what the page sends on its own way: a send and what it is told of a card are kept from the Host. */
+const SETUP = `(() => {
+  const session_id = sample.work.session_id, run_id = sample.rounds.at(-1).run_id, self = { kind: "session", relation: "self", session_id };
+  window.one = selector => document.querySelector(selector);
+  window.steps = (...states) => states.map((state, at) => ({ id: "s" + at, title: "第 " + (at + 1) + " 步", state, generation: 1, title_from: "ai", holder: self, attempt: { session_id, run_id } }));
+  window.board = (version, tasks, goal) => emitFrame({ type: "board", board: { type: "view", view: { session_id, version, tasks, ...(goal ? { goal } : {}) } } });
+  window.sent = []; const through = molisWorkUiTransport;
+  window.answers = {};
+  window.molisWorkUiTransport = (input, init) => {
+    const path = new URL(input, location.href).pathname, key = Object.keys(answers).find(end => path.endsWith(end));
+    if (!key) return through(input, init);
+    sent.push([path.split("/").slice(-2).join("/"), JSON.parse(init.body)]);
+    return Promise.resolve(new Response(JSON.stringify(answers[key]), { headers: { "content-type": "application/json" } }));
+  };
+})()`;
+
+test("完成条件: written in 信息 it is kept, a look is asked for only when every step was over, the board leads back to it, and a new conversation takes it with its first message", { timeout: 90_000 }, async t => {
+  const browser = await replayWork(t, "project");
+  if (!browser) return;
+  const { evaluate, waitFor, click, setViewport, command, sessionId, workId } = browser;
+  await evaluate(SETUP);
+  await setViewport(1440, 860);
+  const field = "#info-goal-words", type = async (text: string) => { await evaluate(`one("${field}").focus(); one("${field}").select()`); await command("Input.insertText", { text }, sessionId); };
+  await evaluate(`answers["/api/assistant/send"] = {}; board(1, steps("done", "running"))`);
+  await click('[data-record-tab="info"]');
+  await waitFor(`one("${field}").checkVisibility()`);
+  assert.equal(await evaluate(`one("${field}").placeholder`), "办到什么样算完，可以不写");
+  await type("两页都改好\n按钮是蓝色的");
+  await evaluate(`one("${field}").blur()`);
+  const kept = async (words: string) => { for (let i = 0; i < 100; i++) { if ((await readWork(browser, workId)).goal === words) return; await new Promise(resolve => setTimeout(resolve, 50)); } assert.fail(`not kept: ${words}`); };
+  await kept("两页都改好\n按钮是蓝色的");
+  assert.equal(await evaluate("sent.length"), 0, "with a step still open nothing is started");
+  // Everything was over already: the page has it looked at, as the person's own act.
+  await evaluate(`sample.goal = "两页都改好\\n按钮是蓝色的"; snapshot(); board(2, steps("done", "failed"))`);
+  await waitFor(`one("${field}").value.includes("蓝色")`);
+  await type("两页都改好");
+  await evaluate(`one("${field}").blur()`);
+  await kept("两页都改好");
+  await waitFor("sent.length === 1");
+  assert.deepEqual(await evaluate("[sent[0][0], sent[0][1].board_go_on, sent[0][1].written_by, sent[0][1].work_id === sample.work.work_id]"), ["assistant/send", true, "page", true]);
+  // Left as it was, nothing is kept again.
+  await evaluate(`sample.goal = "两页都改好"; snapshot(); one("${field}").focus(); one("${field}").blur()`);
+  // On the board: how far it is, and the way back to the words.
+  await evaluate(`board(3, steps("done", "done", "skipped"), { description: "两页都改好", state: "met", done: 2, total: 2, open: [], stopped: 1 })`);
+  await click('[data-record-tab="tasks"]');
+  await waitFor(`one("[data-board-goal]")?.checkVisibility()`);
+  assert.match(await evaluate<string>("one('[data-board-goal]').innerText"), /完成条件\s*2\/2\s*两页都改好\s*已办到，除了你停掉的 1 件/u);
+  await evaluate(`board(4, steps("done", "running"), { description: "两页都改好", state: "stalled", done: 1, total: 2, open: ["s1"], stopped: 0 })`);
+  await waitFor("one('[data-board-goal]').innerText.includes('卡在「第 2 步」')");
+  for (const width of [1440, 390]) {
+    await setViewport(width, 780);
+    if (width === 390) { await waitFor("one('.mw-task-glance')?.offsetWidth"); await click(".mw-task-glance"); await waitFor("one('[data-board-goal]')?.checkVisibility()"); }
+    await click("[data-board-goal]");
+    await waitFor(`document.activeElement === one("${field}") && one("${field}").checkVisibility() && one("${field}").getBoundingClientRect().right <= innerWidth`);
+  }
+  assert.equal(await evaluate("sent.length"), 1);
+  // A new conversation has the line too, empty, and what is written there goes with its first message.
+  await setViewport(1440, 860);
+  await evaluate(`one("[data-assistant-new]").click()`);
+  await waitFor(`one("${field}").checkVisibility() && one("${field}").value === ""`);
+  await type("周报发出去");
+  await evaluate(`one('[data-assistant-composer] textarea').focus()`);
+  await command("Input.insertText", { text: "写周报" }, sessionId);
+  await click("[data-assistant-composer] [data-composer-send]");
+  await waitFor("sent.length === 2");
+  assert.deepEqual(await evaluate("[sent[1][1].text, sent[1][1].goal, sent[1][1].work_id]"), ["写周报", "周报发出去", null]);
+});
+
+test("「后面不用问了」 on the card that asks before a step is the third answer, also by its number, and is taken back from the word that says so", { timeout: 90_000 }, async t => {
+  const browser = await replayWork(t, "project");
+  if (!browser) return;
+  const { evaluate, waitFor, click, command, sessionId } = browser;
+  const review = { review_id: "step:1", version: "v1", kind: "step-continuation", summary: "写成周报", fields: [{ label: "", value: "收集数据" }], decisions: { approve: { available: true }, reject: { available: true }, keep: ["conversation"] } };
+  const html = assistantReviewHtml(review as never, pageText("zh"));
+  await evaluate(SETUP);
+  await evaluate(`(() => {
+    const review = { ...${JSON.stringify(review)}, run_id: sample.rounds.at(-1).run_id, html: ${JSON.stringify(html)} };
+    answers["/reviews/step%3A1"] = { ...sample, ask_each_step: false, reviews: [] }; answers["/ask-each-step"] = { ...sample, ask_each_step: true, reviews: [] };
+    sample.work.state = "waiting-review"; sample.ask_each_step = true; sample.reviews = [review]; snapshot();
+  })()`);
+  await waitFor("document.querySelectorAll('[data-review] [data-assistant-decision]').length === 3");
+  assert.deepEqual(await evaluate("[...document.querySelectorAll('[data-review] [data-assistant-decision]')].map(button => button.innerText)"), ["继续执行", "暂不执行", "后面不用问了"]);
+  await evaluate("one('[data-review]').focus()");
+  await command("Input.dispatchKeyEvent", { type: "keyDown", key: "3", code: "Digit3", windowsVirtualKeyCode: 51 }, sessionId);
+  await waitFor("sent.length === 1");
+  assert.deepEqual(await evaluate("sent[0][1]"), { decision: "approve", version: "v1", remember: "conversation" });
+  await waitFor("document.body.innerText.includes('这条对话不再每步问你')");
+  await evaluate("[...document.querySelectorAll('button')].find(button => button.innerText.trim() === '撤销' && button.checkVisibility()).setAttribute('data-test-undo', '')");
+  await click("[data-test-undo]");
+  await waitFor("sent.length === 2");
+  assert.deepEqual(await evaluate("sent[1]"), [await evaluate("sample.work.work_id") + "/ask-each-step", { on: true }]);
+});

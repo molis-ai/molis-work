@@ -578,6 +578,8 @@ export const assistantPanelActions = {
   }),
   askEachStep: panel("works.ask_each_step", "local_write", "设定每步先问我", ofWork,
     async (entry, input) => { await of(entry).service.dispatcher.setAskEachStep(input.work_id, input.body.on); return of(entry).service.read(input.work_id); }),
+  goal: panel("works.goal", "local_write", "写下完成条件", ofWork,
+    async (entry, input) => { await of(entry).service.dispatcher.setGoal(input.work_id, input.body.goal); return of(entry).service.read(input.work_id); }),
   remembering: panel("works.remembering", "local_write", "设定无痕", ofWork,
     async (entry, input) => { of(entry).service.memory.setRemembering(input.work_id, input.body); return of(entry).service.read(input.work_id); }),
   steps: panel("works.steps", "local_write", "改任务板上的步骤", { type: "object", required: ["work_id", "change"], properties: { work_id: { type: "string", minLength: 1 }, change: AGENT_BOARD_CHANGE_SCHEMA } } as const,
@@ -678,7 +680,7 @@ async function panelWrite(parts: readonly string[], body: Readonly<Record<string
   const work_id = parts[1];
   if (parts.length === 3 && parts[2] === "steps") return run(a.steps.definition, { work_id, change: body.change as InferActionInput<typeof AGENT_BOARD_CHANGE_SCHEMA> });
   if (parts.length === 3) {
-    const own = named<Panel<typeof ofWork>>({ control: a.control, draft: a.draft, "held-draft": a.draft, rename: a.rename, "take-back": a.takeBack, "ask-each-step": a.askEachStep, remembering: a.remembering, terminal: a.terminal,
+    const own = named<Panel<typeof ofWork>>({ control: a.control, draft: a.draft, "held-draft": a.draft, rename: a.rename, "take-back": a.takeBack, "ask-each-step": a.askEachStep, goal: a.goal, remembering: a.remembering, terminal: a.terminal,
       results: a.results, handoff: a.handoff, "handoff-check": a.handoffCheck, recovery: a.recovery, archive: a.archive, answer: a.answer, "resume-answer": a.resumeAnswer, "question-draft": a.questionDraft }, parts[2]);
     return own && run(own.definition, { work_id, body });
   }

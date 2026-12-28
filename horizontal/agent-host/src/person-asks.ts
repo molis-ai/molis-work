@@ -13,6 +13,8 @@ export interface PersonQuestion {
   readonly lasting?: ReviewPermission;
   /** That is all it asks: let for good on another card, it needs no word here any more. */
   readonly alone?: true;
+  /** The person said yes and wants this conversation asked no more (`remember: "conversation"`): done before the answer is given. */
+  noMore?(): Promise<void>;
   /** What a no with words is about, for the round that is told them. */
   readonly target: string;
   /** It stands now. `takeBack`: it needs nobody's word any more, which is as good as this answer. */
@@ -63,6 +65,8 @@ export async function askInQueue(queue: AgentReviewQueue, asking: Asking, questi
       question.over?.();
       if (decision.decision === "approve") {
         queue.consumeApproval(review_id);
+        // One that could not be turned off is a yes for this time, and its card says so.
+        if (decision.remember === "conversation") await question.noMore?.().catch(() => queue.rememberFailed(review_id, { code: "agent.capability_unavailable", text_key: "workbench.agent-review.error.step-pause-stays" }));
         const kept = lasting && decision.remember === "permanent" && await queue.keepRule(request, lasting, receipt);
         answer({ yes: true, decision, ...(kept ? { kept } : {}) });
         if (kept) for (const other of others) if (other !== waiting && isDeepStrictEqual(other.lasting, lasting)) other.takeBack(true);

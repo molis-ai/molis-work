@@ -1,8 +1,7 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
-import { resolve } from "node:path";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginOAuthMethodDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
-import { assertSecretStoreWritable, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
+import { assertSecretStoreWritable, homeKey, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
 import { connectorHost, type OAuthReturn } from "./connector-host.js";
 import {
   assertConnectorAuthorizationPending, AUTHORIZATION_TTL_MS, beginConnectorAuthorization, checkConnectorSetupSubmission,
@@ -281,7 +280,8 @@ const activeDevicePolls = new Map<string, Promise<unknown>>();
 
 export async function pollDeviceOAuth(home: string, input: { origin: string; state: string; signal?: AbortSignal }, fetchImpl?: typeof fetch, owners: OAuthOwners = registryOwners(home)) {
   const origin = localOrigin(input.origin), state = input.state;
-  const pollKey = `${resolve(home)}:${state}`;
+  // An in-flight poll belongs to the same Home and origin as the pending record, even through another path to that Home.
+  const pollKey = JSON.stringify([homeKey(home), origin, state]);
   const executePoll = async () => {
     const read = () => {
       const session = withConnectorProtocols(home, store => store.read<DeviceConfiguration>(state, origin), true);

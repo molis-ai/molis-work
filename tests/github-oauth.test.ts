@@ -2,7 +2,7 @@ import { startService } from "./fixtures/integration-plugins.js";
 import { connectorControl } from "./fixtures/connector-control.js";
 import { oauthNetwork } from "./fixtures/oauth-network.js";
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -502,6 +502,52 @@ test("RAC-2545: a token is claimed once, and a state the Host never issued, or i
   const other = await startDeviceOAuth(home, { ...START, displayName: "Other" });
   await assert.rejects(pollDeviceOAuth(home, { origin: "http://127.0.0.1:19999", state: other.state }), { code: "connector.connection.invalid", text_key: "workbench.connectors.error.session-expired" });
   assert.equal(remote.of(TOKEN_URL).length, 1);
+});
+
+test("RAC-2545: a Home alias shares the pending device poll, a different Home never joins it", { timeout: 15_000 }, async t => {
+  const home = await homeOf(t), other = await homeOf(t);
+  const alias = join(other, "alias");
+  symlinkSync(home, alias, "junction");
+  const time = clock(t), remote = github(t);
+  const { state, connection_id } = await startDeviceOAuth(home, START);
+  const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
+  remote.options.tokenPoll = () => { entered.resolve(); return release.promise; };
+  remote.options.polls = [tokenAnswer];
+  time.advance(6);
+  const poll = (directory: string) => pollDeviceOAuth(directory, { origin: ORIGIN, state });
+  const first = poll(home);
+  await entered.promise;
+  const joined = poll(alias);
+  const refused = assert.rejects(poll(other), { code: "connector.connection.invalid" });
+  release.resolve();
+  const [one, two] = await Promise.all([first, joined, refused]);
+  assert.deepEqual(one, { status: "authorized", connection_id });
+  assert.deepEqual(two, one);
+  assert.equal(remote.of(TOKEN_URL).length, 1);
+  assert.equal(remote.of(USER_URL).length, 1);
+});
+
+test("RAC-2545: only the starting origin can join a device poll already in flight", { timeout: 15_000 }, async t => {
+  const home = await homeOf(t), time = clock(t), remote = github(t);
+  const started = await startDeviceOAuth(home, START);
+  const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
+  remote.options.tokenPoll = () => { entered.resolve(); return release.promise; };
+  remote.options.polls = [tokenAnswer];
+  time.advance(6);
+  const poll = (origin: string) => pollDeviceOAuth(home, { origin, state: started.state });
+  const first = poll(ORIGIN);
+  await entered.promise;
+  const joined = poll(ORIGIN);
+  const refused = assert.rejects(poll("http://127.0.0.1:19999"), {
+    code: "connector.connection.invalid", text_key: "workbench.connectors.error.session-expired",
+  });
+  release.resolve();
+  const [one, two] = await Promise.all([first, joined, refused]);
+  assert.deepEqual(one, { status: "authorized", connection_id: started.connection_id });
+  assert.deepEqual(two, one);
+  assert.equal(remote.of(TOKEN_URL).length, 1);
+  assert.equal(remote.of(USER_URL).length, 1);
+  assert.equal(connectorAuthorizationStatus(home, started.authorization_id)?.status, "connected");
 });
 
 test("RAC-2546: GitHub's product client comes from MOLIS_WORK_CONNECTOR_GITHUB_OAUTH_CLIENT_ID only: the old names and the saved client are not read", async t => {

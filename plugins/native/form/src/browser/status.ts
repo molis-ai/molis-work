@@ -14,7 +14,7 @@ import type { createTableLink } from "./table.js";
 const uiText = globalThis.t;
 
 export type FormClientHost = Pick<UiPluginClientHost<HTMLElement, HTMLDialogElement>,
-  "root" | "scope" | "onRefresh" | "actionAvailability" | "download" | "pluginId" | "projectId" | "route" | "pluginRoute" | "interaction" | "confirm" | "confirmBox" | "showToast">;
+  "bindDirectoryPage" | "root" | "scope" | "onRefresh" | "actionAvailability" | "download" | "pluginId" | "projectId" | "route" | "pluginRoute" | "interaction" | "confirm" | "confirmBox" | "showToast">;
 
 /** One request to the Forms routes; `path` follows `/forms`. A failure is an Error with the Host's `code` and `details`. */
 export type FormRequest = <T>(method: "GET" | "POST", path: string, body?: Record<string, unknown>, signal?: AbortSignal, key?: string) => Promise<T>;
@@ -76,7 +76,7 @@ export interface FormPage {
   readonly workspace: HTMLElement;
   readonly titleEl: HTMLElement;
   readonly statusEl: HTMLElement;
-  readonly titleInput: HTMLInputElement;
+  readonly titleInput: HTMLTextAreaElement;
   readonly descriptionInput: HTMLTextAreaElement;
   readonly questionsEl: HTMLElement;
   readonly aiPrompt: HTMLTextAreaElement;
@@ -130,7 +130,7 @@ export function formPage(host: FormClientHost, request: FormRequest, bench: HTML
     workspace: one("[data-form-stage-workspace]")!,
     titleEl: one("[data-form-editor-title]")!,
     statusEl: one("[data-form-editor-status]")!,
-    titleInput: one<HTMLInputElement>("[data-form-title]")!,
+    titleInput: one<HTMLTextAreaElement>("[data-form-title]")!,
     descriptionInput: one<HTMLTextAreaElement>("[data-form-description]")!,
     questionsEl: one("[data-form-questions]")!,
     aiPrompt: one<HTMLTextAreaElement>("[data-form-ai-prompt]")!,
@@ -186,7 +186,7 @@ export const placed = (detail: Record<string, unknown>) => { window.dispatchEven
 
 /** The form on screen, for the placement bar and the Assistant. */
 export const publishContext = (page: FormPage) => {
-  const context: Record<string, unknown> = { plugin_id: page.host.pluginId, surface_title: "Forms" };
+  const context: Record<string, unknown> = { plugin_id: page.host.pluginId, surface_title: uiText.text("form.directory.name") };
   const { sel } = page;
   if (sel) {
     context.object = { kind: "form", id: sel.id, version: sel.version, title: page.titleInput.value || formTitle(sel) };

@@ -57,7 +57,7 @@ export const openFillPage = (page: FormPage, record: FormRecord) => {
     try {
       const results = await request<Results>("GET", formPath(record.id, "/results"));
       if (!page.host.scope.alive || closed) return;
-      renderThanks(results.analysis?.submission_count || 0);
+      renderThanks(results.analysis?.submission_count);
     } catch {
       if (!page.host.scope.alive || closed) return;
       renderThanks();

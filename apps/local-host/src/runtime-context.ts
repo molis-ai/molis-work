@@ -96,8 +96,9 @@ export function createRuntimePanelSessionLinker(ports: RuntimePanelCatalogProvid
 }
 
 function contextKey(context: RuntimeWorkContext): string {
-  const workspace = context.workspace?.canonical_path ?? "no-workspace";
-  return `${context.runtime_id}:${context.stable_work_context_id ?? "no-session"}:${workspace}`;
+  // Session and path values are opaque. No string supplied by a host represents a missing value.
+  return JSON.stringify([context.runtime_id, context.stable_work_context_id, context.host_declares_stable,
+    context.workspace?.canonical_path, context.workspace?.realpath_verified]);
 }
 
 /** Preserve the existing cache invalidation protocol without changing canonical bindings. */
@@ -140,8 +141,10 @@ export class RuntimeProjectConnection implements RuntimeProjectConnectionState {
     return !this.connection && this.refreshKey === currentKey ? "refresh_required" : "current";
   }
 
-  clear(context: RuntimeWorkContext, clearRefresh = true): void {
-    if (this.connection && !this.holds(context)) return;
+  clear(target: RuntimeWorkContext | { deleted_project_id: string }, clearRefresh = true): void {
+    if ("deleted_project_id" in target) {
+      if (this.connection?.projectId !== target.deleted_project_id) return;
+    } else if (this.connection && !this.holds(target)) return;
     this.connection = null;
     this.key = null;
     if (clearRefresh) this.refreshKey = null;

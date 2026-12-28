@@ -122,6 +122,15 @@ export function isLoopbackHttpOrigin(url: URL, options: LoopbackOptions = {}): b
   return isLoopbackHttpUrl(url, options) && !url.username && !url.password && url.pathname === "/" && !url.search && !url.hash;
 }
 
+/**
+ * Whether a URL carries a credential: a user name or password, or a query parameter named like one.
+ * Word list: guards C-02; a match only refuses the address, never lets one through.
+ */
+export function urlCarriesCredentials(url: URL): boolean {
+  return Boolean(url.username || url.password)
+    || [...url.searchParams.keys()].some(key => /^(auth|authorization|password|secret|token|access_token|refresh_token|api[_-]?key)$/iu.test(key));
+}
+
 /** A canonical HTTP origin pinned to the numeric IPv4 listener (S-125); port zero cannot identify a listening service. */
 export function isLocalServiceOrigin(value: string): boolean {
   const url = URL.parse(value);

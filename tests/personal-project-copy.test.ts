@@ -1,4 +1,6 @@
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
+import { serveHomeRuntime } from "./fixtures/home-runtime.js";
+import { PluginHostExecutor, molisWorkHostProjectReference, runningPluginPlatform } from "@molis-ai/molis-work-app-local-host/testing";
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {mkdtempSync,readFileSync,rmSync} from 'node:fs';
@@ -90,6 +92,7 @@ test('PCSYNC-OPT-15 S-122: atomic hidden staging never exposes partial copies, r
     const p = await c.createProject({ display_name: '精确插件清单项目', actor_id: 'local-user' });
     c.removeProjectPlugin({ project_id: p.project_id, plugin_id: builtinPluginUuid('schedule'), actor_id: 'local-user' });
     c.addProjectPlugin({ project_id: p.project_id, plugin_id: builtinPluginUuid('goals'), actor_id: 'local-user' });
+    c.setPartitionPluginDisabled(p.project_id, builtinPluginUuid('goals'), 'local-user', true);
     return p;
   });
   const expectedPlugins = await withMolisWorkProjectCatalog({ homeDirectory: localHome }, c => c.listProjectPlugins(sourceProject.project_id));
@@ -199,6 +202,7 @@ test('PCSYNC-OPT-15 S-122: atomic hidden staging never exposes partial copies, r
     assert.equal(visible.length, 1);
     const copiedId = visible[0]!.project_id;
     assert.deepEqual(c.listProjectPlugins(copiedId), expectedPlugins, 'copied project matches source plugins exactly without excess defaults');
+    assert.deepEqual(c.disabledPartitionPlugins(copiedId), [builtinPluginUuid("goals")]);
   });
 
   // Once published, the copied project is visible in the recycle settings endpoint normally.
@@ -206,4 +210,69 @@ test('PCSYNC-OPT-15 S-122: atomic hidden staging never exposes partial copies, r
   assert.equal(listAfterPublish.status, 200);
   const afterItems = (await listAfterPublish.json()).items as Array<{ project_id: string; recycled: boolean }>;
   assert.ok(afterItems.some(item => item.project_id === stagedTargetId && item.recycled === false));
+});
+
+test("PCSYNC-OPT-15 projects keep plugin membership and switches when copied across spaces", async t => {
+  const root = mkdtempSync(join(tmpdir(), "molis-copy-off-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const sourceHome = join(root, "local"), targetHome = join(root, "personal");
+  ensureStorageSpace(sourceHome);
+  const personal = personalStorageSpace("https://auth.example.test", "work", "alice");
+  ensureStorageSpace(targetHome, personal);
+  const source = await withMolisWorkProjectCatalog({ homeDirectory: sourceHome }, async catalog => {
+    const project = await catalog.createProject({ display_name: "本机  新项目 📝", actor_id: "local-user" });
+    catalog.addProjectPlugin({ project_id: project.project_id, plugin_id: builtinPluginUuid("goals"), actor_id: "local-user" });
+    catalog.addProjectPlugin({ project_id: project.project_id, plugin_id: builtinPluginUuid("todo"), actor_id: "local-user" });
+    return project;
+  });
+  const select = [source.project_id];
+  const ctx = { sourceHome, targetHome, targetSpaceId: personal.spaceId, actorId: "alice",
+    sourceWithCatalog: withMolisWorkProjectCatalog, targetWithCatalog: withMolisWorkProjectCatalog, authorize() {} };
+  const previous = await previewLocalProjectsCopy(ctx, select);
+  const goals = builtinPluginUuid("goals"), schedule = builtinPluginUuid("schedule");
+  const read = (homeDirectory: string, id: string) => withMolisWorkProjectCatalog({ homeDirectory }, catalog => ({
+    members: catalog.listProjectPlugins(id), enabled: catalog.enabledPartitionPlugins(id), disabled: catalog.disabledPartitionPlugins(id),
+  }));
+  await withMolisWorkProjectCatalog({ homeDirectory: sourceHome }, catalog => {
+    for (const plugin of [goals, schedule]) assert.equal(catalog.setPartitionPluginDisabled(source.project_id, plugin, "local-user", true), true);
+  });
+  const initial = await read(sourceHome, source.project_id);
+  assert.deepEqual(initial.disabled, [goals, schedule].sort());
+  const preview = await previewLocalProjectsCopy(ctx, select);
+  const request = { projectIds: select, fingerprint: preview.preview.fingerprint, operationId: "remember-switches" };
+  assert.notEqual(previous.preview.fingerprint, request.fingerprint);
+  await assert.rejects(executeLocalProjectsCopy(ctx, { ...request, fingerprint: previous.preview.fingerprint }), { code: "placement.copy_stale" });
+  await withMolisWorkProjectCatalog({ homeDirectory: targetHome }, catalog => {
+    assert.deepEqual(catalog.listProjects(), []);
+    assert.deepEqual(catalog.recycle.list(), []);
+  });
+  const copied = await executeLocalProjectsCopy(ctx, request);
+  const targetId = copied.receipt.plan.projects[0]!.targetId;
+  const actual = await read(targetHome, targetId);
+  const project = await withMolisWorkProjectCatalog({ homeDirectory: targetHome }, catalog => catalog.getProject(targetId));
+  await t.test("opening the copy activates only plugins that were on", async t => {
+    const starts: string[] = [];
+    const start = PluginHostExecutor.prototype.start;
+    t.mock.method(PluginHostExecutor.prototype, "start", async function (this: PluginHostExecutor, ...args: Parameters<typeof start>) {
+      starts.push(args[0].manifest.plugin_uuid);
+      return start.apply(this, args);
+    });
+    const { host, request } = await serveHomeRuntime(t, { homeDirectory: targetHome });
+    const page = await request(`/projects/${targetId}/`);
+    assert.equal(page.status, 200, await page.clone().text());
+    const reference = molisWorkHostProjectReference({ databasePath: project.database_path, projectId: targetId });
+    const states = () => host.withProject(reference, async runtime => Promise.all([goals, schedule, builtinPluginUuid("todo")].map(async id => {
+      const platform = await runningPluginPlatform(runtime.store, targetId, id);
+      const state = platform?.supervisor.state(id);
+      return state?.code ?? state?.status;
+    })));
+    assert.deepEqual(await states(), ["plugin.revoked", "plugin.revoked", "running"]);
+    assert.equal(starts.includes(goals) || starts.includes(schedule), false);
+    const enable = await request(`/api/settings/projects/${targetId}/plugins`, { method: "POST", body: { plugin_id: schedule } });
+    assert.equal(enable.status, 200, await enable.clone().text());
+    assert.deepEqual(await states(), ["plugin.revoked", "running", "running"]);
+    assert.equal(starts.includes(goals), false);
+  });
+  assert.deepEqual(actual, initial);
+  assert.deepEqual(await read(sourceHome, source.project_id), initial);
 });

@@ -226,8 +226,8 @@ export const ARRIVAL_STYLES = String.raw`
   .credit-count { margin-left: 10px; vertical-align: .7em; font-size: 12px; font-weight: var(--weight-title, 600); line-height: 1; font-variant-numeric: tabular-nums; color: var(--amber); }
   .credit-count[hidden], .credit-running[hidden] { display: none; }
   .credit-running { display: inline-block; box-sizing: border-box; width: 12px; height: 12px; margin-left: 11px; border: 1.6px solid color-mix(in srgb, var(--accent) 26%, transparent); border-top-color: var(--accent); border-radius: 50%; }
-  @media (prefers-reduced-motion: no-preference) { .credit-running { animation: credit-running 1.1s linear infinite; } }
-  @keyframes credit-running { to { transform: rotate(1turn); } }
+  @media (prefers-reduced-motion: no-preference) { .credit-running { animation: credit-spin calc(2 * var(--dur-moment)) var(--ease-quint) infinite; } }
+  @keyframes credit-spin { to { transform: rotate(1turn); } }
   .credit-tail > .mw-kbd { min-height: 0; margin-left: 12px; padding: 2px 5px; border-radius: 5px; background: none; color: inherit; font-size: 12px; font-weight: 400; line-height: 1.2; vertical-align: .28em; opacity: 0; transition: opacity var(--dur-arrive) var(--ease-quint); }
   /* The same line as the matters page, looked at from here. Its place is fixed: what was done last stands first and the one before the person
      right under it, whichever name is shown. In a low window it moves within its own place. */
@@ -246,13 +246,13 @@ export const ARRIVAL_STYLES = String.raw`
     &[data-stop="clear"] { --at: 29px; > i { width: 16px; height: 16px; margin: -8px 0 0 -8px; box-shadow: 0 0 0 3px var(--paper); } }
     &:is([data-stop="next"], [data-stop="running"], [data-stop="ahead"]) { --at: 19px; }
   }
-  .credits-line .mt-title { display: block; margin: 0; font-size: 19px; font-weight: var(--weight-title, 600); line-height: 1.4; letter-spacing: -.01em; overflow-wrap: anywhere; text-wrap: pretty; }
+  .credits-line .mt-title { display: block; margin: 0; font-size: 20px; font-weight: var(--weight-title, 600); line-height: 1.4; letter-spacing: -.01em; overflow-wrap: anywhere; text-wrap: pretty; }
   .credits-now { display: block; margin: -10px -12px; padding: 10px 12px; border-radius: 12px; color: var(--ink); text-decoration: none;
     > .mt-lead { display: block; min-height: 0; margin: 0 0 3px; font-size: 12px; line-height: 1.5; > b { font-weight: var(--weight-control, 500); color: var(--ink-soft); } }
-    > .credits-why { display: block; margin: 4px 0 0; font-size: 14px; line-height: 1.6; color: var(--ink-soft); overflow-wrap: anywhere; }
+    > .credits-why { display: block; margin: 4px 0 0; font-size: 13px; line-height: 1.6; color: var(--ink-soft); overflow-wrap: anywhere; }
     > .mt-source { display: inline-flex; align-items: center; gap: 7px; max-width: 100%; margin-top: 10px; font-size: 13px; color: var(--muted); > b { min-width: 0; font-weight: var(--weight-control, 500); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } > svg { flex: none; width: 14px; height: 14px; &:last-child { width: 11px; height: 11px; } } }
   }
-  .credits-line .mt-row { box-sizing: border-box; display: flex; align-items: baseline; gap: 10px; min-height: 38px; margin: 0 -12px; padding: 7px 12px; border-radius: 10px; font-size: 14px; line-height: 24px; color: var(--ink-soft); text-decoration: none;
+  .credits-line .mt-row { box-sizing: border-box; display: flex; align-items: baseline; gap: 10px; min-height: 38px; margin: 0 -12px; padding: 7px 12px; border-radius: 10px; font-size: 13px; line-height: 24px; color: var(--ink-soft); text-decoration: none;
     > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     > small { flex: none; font-size: 12px; color: var(--muted); }
   }

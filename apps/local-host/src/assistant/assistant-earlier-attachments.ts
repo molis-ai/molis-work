@@ -34,12 +34,11 @@ export function earlierAttachments(store: Pick<AssistantStore, "get" | "rounds">
   const given = store.rounds(workId).flatMap((round, at) => round.materials.flatMap((material, index) => keptText(material) ? [{ round, at, material, index }] : []))
     .map((entry, index) => ({ ...entry, id: `earlier-${index + 1}` })), listed = given.filter(entry => holds(entry.material));
   if (!listed.length) return;
-  const titled = Map.groupBy(given, ({ material }) => material.title);
   const places = new Map(listed.map(({ id, round, index }) => [id, { run_id: round.run_id, index }]));
   return {
     material: { material_id: "earlier-attachments", title: "Earlier attachments", text: JSON.stringify({ tool: ROUND_TEXT_READER,
       attachments: listed.map(({ id, material, at, round }) => ({ id, title: material.title, ...(isMaterialExcerpt(material) ? { clipped: true } : {}), round: at + 1, sent_at: zonedTimestamp(Date.parse(round.started_at), zone) })) }),
-      lists: listed.map(entry => { const same = titled.get(entry.material.title)!; return { id: entry.id, title: entry.material.title, ...(same.length > 1 ? { nth: same.indexOf(entry) + 1 } : {}) }; }) },
+      lists: listed.map(entry => { const { title } = entry.material, same = given.filter(one => one.material.title === title); return { id: entry.id, title, ...(same.length > 1 ? { nth: same.indexOf(entry) + 1 } : {}) }; }) },
     async read(id, signal) {
       const place = places.get(id);
       if (!place) return;

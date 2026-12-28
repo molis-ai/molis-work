@@ -704,3 +704,37 @@ test("retry resolves only the draft conflict that the person was shown", async t
   assert.equal(storage.saved.get("second"), JSON.stringify("my change"));
   assert.equal(store.unsaved, false);
 });
+
+test("undoing a second failed change leaves the first unsaved draft available for retry", async () => {
+  const storage = drafts(), store = new DraftStore(storage);
+  await store.read("shots");
+  storage.refuse = true;
+  await assert.rejects(store.write("shots", ["first.png"]), /Draft refused/);
+  const update = await store.update<string[]>("shots", items => [...items ?? [], "second.png"], { undoOnFailure: true });
+  await assert.rejects(update.saved!, /Draft refused/);
+  assert.deepEqual(update.value, ["first.png"]);
+  assert.deepEqual([store.state, store.unsaved], ["failed", true]);
+  storage.refuse = false;
+  await store.retry();
+  assert.equal(storage.saved.get("shots"), JSON.stringify(["first.png"]));
+  assert.deepEqual([store.state, store.unsaved], ["ready", false]);
+});
+
+test("an update cannot consume an earlier unsaved edit by redoing only its own change on another window", async t => {
+  t.after(installTextForTest({ locale: "zh", packs: [shippedPack("apps/workbench/resources/locales/zh.json")] }));
+  const storage = drafts(), store = new DraftStore(storage);
+  await store.read("shots");
+  storage.refuse = true;
+  await assert.rejects(store.write("shots", ["first.png"]), /Draft refused/);
+  storage.refuse = false;
+  storage.saved.set("shots", JSON.stringify(["other.png"]));
+  const update = await store.update<string[]>("shots", items => [...items ?? [], "second.png"], { undoOnFailure: true });
+  await assert.rejects(update.saved!, DraftChanged);
+  assert.deepEqual(update.value, ["first.png"]);
+  await assert.rejects(store.retry(), DraftChanged);
+  assert.equal(storage.saved.get("shots"), JSON.stringify(["other.png"]));
+  assert.deepEqual([store.state, store.unsaved], ["failed", true]);
+  await store.retry();
+  assert.equal(storage.saved.get("shots"), JSON.stringify(["first.png"]));
+  assert.deepEqual([store.state, store.unsaved], ["ready", false]);
+});

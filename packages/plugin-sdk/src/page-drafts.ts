@@ -203,11 +203,13 @@ export class DraftStore {
       // A reverted change has nothing left to retry. Never offer to write the old value back.
       if (entry.saved === writing && !undoneOnFailure) {
         const retry = async () => {
-          if (entry.saved !== writing) return;
+          // An undone update leaves this same failure in place, but it has its own save promise.
+          const latest = entry.saved;
+          if (!latest || this.#writing.has(latest) || this.#failures.get(entry.key)?.retry !== retry) return;
           // Only a conflict reported to the person allows replacing what another view wrote.
           if (!(error instanceof DraftChanged)) return this.write(entry.key, entry.value);
           const raw = await this.#storage.read(entry.key);
-          if (entry.saved !== writing) return; // The decision covered only the edit that failed.
+          if (entry.saved !== latest) return; // The decision covered only the edit that failed.
           this.#inside.bases.set(entry.key, raw);
           this.#latest.delete(entry.key);
           await this.write(entry.key, entry.value);
@@ -236,10 +238,12 @@ export class DraftStore {
     const entry = this.#slot<T>(key), bases = this.#inside.bases;
     // Compose changes on the settled value, including any redo from another window. Direct edits still go out immediately.
     while (entry.saved && this.#writing.has(entry.saved)) await entry.saved.catch(() => {});
+    // Replaying only this change on another view would discard an earlier unsaved edit.
+    const unsaved = this.#failures.get(key)?.write;
     let before = entry.value, beforeBase = bases.get(key) ?? null;
     const redo = async (attempt: Promise<void>, redone: number): Promise<void> => {
       try { await attempt; } catch (error) {
-        if (!(error instanceof DraftChanged) || redone >= REDO_LIMIT || entry.saved !== writing) throw error;
+        if (unsaved || !(error instanceof DraftChanged) || redone >= REDO_LIMIT || entry.saved !== writing) throw error;
         const raw = await this.#storage.read(key);
         if (entry.saved !== writing) throw error;
         before = parsed<T>(raw); beforeBase = raw;

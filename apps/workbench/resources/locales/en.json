@@ -8218,7 +8218,7 @@
       }
     },
     "workbench.home.sources": "Sources",
-    "workbench.home.sources-unread": {"one": "{count} could not be read", "other": "{count} could not be read"},
+    "workbench.home.sources-unread": "{count} could not be read",
     "workbench.home.start-new": "New",
     "workbench.home.start-new-in": "New in {name}",
     "workbench.home.start.bring": "Bring in material",

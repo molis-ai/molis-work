@@ -72,6 +72,8 @@ test("a suggestion stands on the page before it is saved, one change can be left
   await b.waitFor("!document.querySelector('[data-home-asked]')", 10_000);
   assert.deepEqual((await titles()).sort(), ["从块里加的", item.title].sort());
 
+  // The page follows what was just made before the next press: a list that grows above the block moves it.
+  await b.waitFor("[...document.querySelectorAll('[data-home-row]')].some(row => row.textContent.includes('从块里加的'))", 15_000);
   // Done, and the answer never arrived: the page says it is not known, and there is nothing left to press that would do it twice.
   await b.evaluate(`(() => { const send = globalThis.fetch; globalThis.fetch = async (address, init) => { const answer = await send(address, init); return typeof init?.body === "string" && JSON.parse(init.body).run ? new Response(JSON.stringify({ error: "x", code: "actions.outcome_unknown", recovery: "check_result" }), { status: 502, headers: { "content-type": "application/json" } }) : answer; }; })()`);
   await press();

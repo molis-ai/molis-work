@@ -42,9 +42,14 @@ test("a press right after typing does what it says and keeps the words; the keyb
   await key("ArrowDown", 40);
   await b.waitFor(`document.querySelector('[data-home-cell="second"]').compareDocumentPosition(document.querySelector('[data-home-cell="first"]')) & Node.DOCUMENT_POSITION_FOLLOWING`, 5_000);
   assert.equal(await b.evaluate(`document.activeElement.dataset.homeGrip`), "first");
-  const todo = `plugin:${builtinPluginUuid("todo")}`;
-  await key("ArrowDown", 40);
-  await b.waitFor(`document.querySelector('[data-home-cell="${todo}"]').compareDocumentPosition(document.querySelector('[data-home-cell="first"]')) & Node.DOCUMENT_POSITION_FOLLOWING`, 5_000);
+  // Down to the end, one block that is there at a time: a press that passed one with nothing to show would move nothing.
+  const order = () => b.evaluate("[...document.querySelectorAll('[data-home-cell][data-home-width]')].map(cell => cell.dataset.homeCell)") as Promise<string[]>;
+  const standing = await order();
+  assert.ok(standing.length > 2 && standing.at(-1) !== "first", standing.join(" "));
+  for (let at = standing.indexOf("first") + 1; at < standing.length; at++) {
+    await key("ArrowDown", 40);
+    await until(async () => (await order()).indexOf("first") === at, `one press, one block: ${(await order()).join(" ")}`);
+  }
 
   // Put away, the next one has the focus; brought back, it has it itself.
   await b.evaluate(`document.querySelector('[data-home-control="cell:hide:second"]').focus()`);

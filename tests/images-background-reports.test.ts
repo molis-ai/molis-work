@@ -3,13 +3,14 @@ import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
 import type { InvalidateTarget } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { randomUUID } from "node:crypto";
-import { ActionError, type ActionCallContext, type ArtifactContinueResult, type FileContent } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, type ActionCallContext, type ActionClient, type ActionExecutionContext, type ActionView, type ArtifactContinueResult, type FileContent } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginFixVersionInput } from "@molis-ai/molis-work-contracts/platform/plugin-fixed-versions";
 import { ActionService } from "@molis-ai/molis-work-kernel";
-import { createIsolatedPluginHarness } from "@molis-ai/molis-work-test-kit";
+import { createIsolatedPluginHarness, fakeActionClient } from "@molis-ai/molis-work-test-kit";
 import { OVERVIEW_TABLE, type PluginStartContext, type PluginOwnerFilesWriter } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { installTextForTest, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { createImagesPlugin, imagesActions, imagesManifest, ENDED_SHOWN_MS, IMAGES_DATABASE, ImagesService, imagesBackgroundTasksOf, imagesOverviewRow } from "@molis-ai/molis-work-plugin-images";
+import { readBackgroundTasks, runBackgroundTaskCommand } from "@molis-ai/molis-work-service-mainline";
+import { createImagesActionHandlers, createImagesPlugin, imagesActions, imagesManifest, ENDED_SHOWN_MS, IMAGES_DATABASE, ImagesService, imagesBackgroundTasksOf, imagesOverviewRow } from "@molis-ai/molis-work-plugin-images";
 import { IMAGE_JOB_FAILURES, type ImageJob } from "@molis-ai/molis-work-plugin-images/contract";
 import { memoryPluginDatabase } from "./fixtures/plugin-database.js";
 import { shippedPack } from "./fixtures/shipped-language-file.js";
@@ -257,4 +258,67 @@ test("Saved images and prompts never schedule a generation, and only a committed
   assert.equal(after.data, file.data);
   assert.deepEqual(database.all("SELECT * FROM " + OVERVIEW_TABLE), []);
   assert.deepEqual(notices.map(n => n.subjects?.[0]?.id), [picture.id, draft.id, draft.id, picture.id]);
+});
+
+// P2-4 (WLN-39): restored from mainline-missed-runs.test.ts — Images background.tasks -> background.tasks.command stop & stale task refusal.
+test("WLN-39 another plugin's long task: an image still generating is a row in the one shape, and its stop is Images' own cancel action run after asking Images again", async t => {
+  const imagePluginId = builtinPluginUuid("images");
+  const sampleJob = (id: string, status: ImageJob["status"]): ImageJob => ({
+    id, project_id: "p1", request_id: `q-${id}`, connection_id: "c1", connection_name: "示例",
+    api_format: "openai-images", model: "img-1", prompt: `一张图 ${id}`, size: "1024x1024",
+    aspect_ratio: "1:1", status, images: [], error: "",
+    created_at: "2026-11-14T02:00:00.000Z", finished_at: status === "running" ? null : "2026-11-14T02:01:00.000Z",
+  });
+  t.after(installTextForTest({ locale: "zh", packs: ["apps/workbench/resources/locales/zh.json", "plugins/native/images/locales/zh.json"].map(packOf) }));
+  const caller: ActionExecutionContext = {
+    actor_id: "person", audience: "user", principal: { kind: "human", entry: "workbench" },
+    project_id: "p1", permissions: [], beforeEffect: async () => {},
+  };
+  let jobs = [sampleJob("j1", "running"), sampleJob("j2", "succeeded"), sampleJob("j3", "failed")];
+  const asked: string[] = [];
+  const handlers = createImagesActionHandlers({ service: () => ({ listJobs: (projectId: string) => { asked.push(projectId); return jobs; } }) } as never);
+  const tasks = handlers.find(handler => handler.capability_id === imagesActions.backgroundTasks.capability_id)!;
+  const view: ActionView = {
+    ...imagesActions.backgroundTasks,
+    provider: { provider_id: imagePluginId, title: "生图", kind: "plugin" },
+    availability: { available: true },
+  };
+  const calls: Array<[capability: string, input: unknown, queryOnly: boolean]> = [];
+  const client: ActionClient = fakeActionClient({
+    discover: async () => [view],
+    invoke: async (who, action, input) => {
+      calls.push([action.capability_id, input, who.query_only === true]);
+      return action.capability_id === imagesActions.backgroundTasks.capability_id
+        ? tasks.handle(caller as never, input)
+        : { job: sampleJob("j1", "cancelled") };
+    },
+  });
+
+  const read = await readBackgroundTasks(caller, client);
+  assert.deepEqual(
+    [read.issues, read.tasks.map(row => [row.subject.kind, row.subject.id, row.state, row.waiting, row.title])],
+    [[], [["image_job", "j1", "generating", false, "一张图 j1"]]],
+    "only what is still running is a task",
+  );
+  assert.deepEqual(asked, ["p1"], "the caller's project");
+  const row = read.tasks[0]!;
+  assert.deepEqual(
+    row.commands.map(command => [command.role, command.action, command.input]),
+    [["stop", { capability_id: imagesActions.cancel.capability_id, provider_id: imagePluginId }, { id: "j1" }]],
+  );
+  assert.deepEqual([row.open?.kind, row.open?.surface, row.executor.kind], ["surface", imagePluginId, "plugin"]);
+
+  assert.deepEqual(
+    await runBackgroundTaskCommand(caller, client, { source: row.source, subject: row.subject, command: row.commands[0]! }),
+    { role: "stop", output: { job: sampleJob("j1", "cancelled") } },
+  );
+  assert.deepEqual(calls.at(-1), [imagesActions.cancel.capability_id, { id: "j1" }, false]);
+  const cancelCallsBefore = calls.filter(([capability]) => capability === imagesActions.cancel.capability_id).length;
+  jobs = [sampleJob("j1", "cancelled")];
+  await assert.rejects(
+    runBackgroundTaskCommand(caller, client, { source: row.source, subject: row.subject, command: row.commands[0]! }),
+    (error: unknown) => error instanceof ActionError && error.code === "mainline.task_changed",
+    "already stopped: nothing left to stop",
+  );
+  assert.equal(calls.filter(([capability]) => capability === imagesActions.cancel.capability_id).length, cancelCallsBefore, "refused command must not invoke images.jobs.cancel again");
 });

@@ -3078,8 +3078,6 @@
     "workbench.catalog.matters.chase": "跟进场地方确认",
     "workbench.catalog.matters.form": "报名页场次选择",
     "workbench.catalog.matters.dinner": "预订庆功宴场地",
-    "workbench.catalog.matters.as-todo": "转为待办",
-    "workbench.catalog.matters.as-event": "添加到日程",
     "workbench.catalog.notifications.list": "新通知与较早通知",
     "workbench.catalog.notifications.none": "空状态（无通知）",
     "workbench.catalog.notifications.lost": "连接中断时",

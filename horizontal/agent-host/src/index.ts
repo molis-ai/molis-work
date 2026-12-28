@@ -516,12 +516,14 @@ export class AgentHost implements AgentHostApi {
     const compaction = frozenCompaction(adapter, { manifest: authority.manifest,
       prompts: own ? [{ prompt_id: definition.prompt_id, body: own.body, hash: own.use.hash }] : [] });
     if (!compaction || !adapter.conversation) throw agentErrors.capability_unavailable("Runtime does not compact conversations", { key: "common.error.invalid" });
+    const projectId = this.#keptFromAi ? (await adapter.readSession(session)).owner.project_id : undefined;
     await authority.beforeStart?.();
     requireSynchronous(authority.assertBeforeStart?.(), "Final authorization check must be synchronous");
     const dispatch = promptDispatch(this.#prompts, pluginId, authority.call_id);
     if (own) dispatch.add(own.use);
     return adapter.conversation.compact(session, { ...compaction, prompt: compaction.prompt.body }, { ...(signal && { signal }),
       ...(authority.revocationSignal && { revocationSignal: authority.revocationSignal }), assertBeforeDispatch: () => authority.assertBeforeDispatch?.(), goneSources: goneFor(authority, session.runtime_id),
+      ...(projectId !== undefined ? { keptFromAi: subject => this.#keptFromAi!(projectId, subject) } : {}),
       beforeDispatch: modelDispatch(async () => (await authority.beforeDispatch?.()) ?? (() => undefined), dispatch.sent, dispatch.select) });
   }
 

@@ -294,7 +294,7 @@ async function queuedLearning(t: test.TestContext) {
     check: async (caller, request) => { if (extracted) { const before = beforeCandidateWrite; beforeCandidateWrite = undefined; before?.(); } return sources.check(caller, request); } });
   const open = async () => {
     const value = await createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards, app: { appId: "io.molis.work", appVersion: "1.0.0" }, storageRoot: join(home, "agent-runtime"), storageOwner,
-      memory: { ...memoryRuntimePolicy(() => policyOwner, memoryExtractor(home, () => generate)), sources: observedSources(memorySources(() => ({ adapter, policy: policyOwner,
+      memory: { ...memoryRuntimePolicy(() => policyOwner, memoryExtractor(home, () => generate, (caller, signal) => assistantSources.messageTaken(caller.actor_id, caller.session_id!, () => signal.aborted))), sources: observedSources(memorySources(() => ({ adapter, policy: policyOwner,
         sourceAllowed: (actor, refs) => service.sourceAllowed(actor, refs),
         sessionAllowed: async owner => owner.actor_id === LOCAL_PERSON_ACTOR_ID && owner.project_id === "project-q4"
           && owner.plugin_id === ASSISTANT_PLUGIN_ID && owner.install_id === ASSISTANT_INSTALL_ID,
@@ -437,6 +437,50 @@ test("a later round of the same conversation hands over only what is new in it, 
   const data = parseFencedMaterials<{ sources: Array<{ text: string }>; earlier: Array<{ text: string }> }>(fixture.prompts.at(-1)!);
   assert.deepEqual([data.sources.map(one => one.text), data.earlier.map(one => one.text)], [[text], ["标题改短一点"]]);
   assert.deepEqual(fixture.notes().map(note => note.source_refs?.length), [1]);
+});
+
+/** The person's next message in the same conversation, and the round it brings. */
+async function nextRound(fixture: Awaited<ReturnType<typeof queuedLearning>>, first: Awaited<ReturnType<Awaited<ReturnType<typeof queuedLearning>>["start"]>>, text: string) {
+  const owner = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "project-q4", plugin_id: ASSISTANT_PLUGIN_ID, install_id: ASSISTANT_INSTALL_ID };
+  const { session } = await fixture.adapter.readSession({ session_id: first.ref.session_id, runtime_id: fixture.adapter.descriptor.runtime_id });
+  const next = await fixture.adapter.start({ ...owner, session, task: text, role_id: "assistant",
+    original_input: { input_id: crypto.randomUUID() as string, text, written_by: "person", occurred_at: new Date().toISOString() },
+    role: { role_id: "assistant", execution: "read-only", prompts: [], host_tools: [] } });
+  fixture.originals.addRound(first.work.work_id, { run_id: next.ref.run_id, text, materials: [], context: null, started_at: new Date().toISOString() });
+  await fixture.ended(next.ref);
+}
+
+test("the person goes on with the next message while what they said is being learned: it is learned all the same, in one model call", { timeout: 60_000 }, async t => {
+  const fixture = await queuedLearning(t), first = await fixture.start(); await fixture.ended(first.ref);
+  fixture.duringModel(() => nextRound(fixture, first, "再看看标题"));
+  fixture.attach(); await fixture.enqueue(first.task);
+  assert.equal((await fixture.settled(first.task.key)).state, "done", JSON.stringify(fixture.failures));
+  assert.deepEqual([fixture.modelCalls, fixture.notes().length], [1, 1]);
+});
+
+for (const [when, calls] of [["learning begins", 0], ["the model answers", 1]] as const) test(`a message being sent as ${when} holds learning back only until its round has it`, { timeout: 60_000 }, async t => {
+  const fixture = await queuedLearning(t), first = await fixture.start(); await fixture.ended(first.ref);
+  let seen: number | undefined;
+  const send = () => {
+    fixture.originals.update(LOCAL_PERSON_ACTOR_ID, first.work.work_id, null, { continuation_hold: "input" }, false);
+    setTimeout(() => { seen = fixture.modelCalls; fixture.originals.update(LOCAL_PERSON_ACTOR_ID, first.work.work_id, null, { continuation_hold: undefined }, false); }, 200);
+  };
+  if (calls) fixture.duringModel(async () => send()); else send();
+  fixture.attach(); await fixture.enqueue(first.task);
+  assert.equal((await fixture.settled(first.task.key)).state, "done", JSON.stringify(fixture.failures));
+  assert.deepEqual([seen, fixture.modelCalls, fixture.notes().length], [calls, 1, 1]);
+});
+
+test("while learning waits for a message being sent, the person's own memory is saved at once", { timeout: 60_000 }, async t => {
+  const fixture = await queuedLearning(t), first = await fixture.start(); await fixture.ended(first.ref);
+  const answered = Promise.withResolvers<void>(), hold = (to: "input" | undefined) => fixture.originals.update(LOCAL_PERSON_ACTOR_ID, first.work.work_id, null, { continuation_hold: to }, false);
+  fixture.duringModel(async () => { hold("input"); answered.resolve(); });
+  fixture.attach(); await fixture.enqueue(first.task); await answered.promise; await new Promise(resolve => setTimeout(resolve, 200));
+  // The message reaches its round only after this save: a save that had to wait for learning would outlast the wait, and learning would fail.
+  assert.equal((await fixture.service.write(person, { text: "报销单统一用人民币" })).outcome, "written");
+  hold(undefined);
+  assert.equal((await fixture.settled(first.task.key)).state, "done", JSON.stringify(fixture.failures));
+  assert.deepEqual([fixture.modelCalls, fixture.notes().length], [1, 1]);
 });
 
 test("MEM-SOURCE-08: a completed supplementary source without its original time never starts extraction", { timeout: 60_000 }, async t => {

@@ -8,10 +8,10 @@ import { focusBox, pane } from "./steps.js";
 /** The person's own messages after they were sent: their words can be changed where they stand, and one taken back can come again. */
 export function createOwn(state: DiscussionState, room: () => Pick<Room, "reread">, paint: () => void) {
   const { t } = globalThis;
-  let open: { id: string; close(): void } | null = null;
-  const ask = async (id: string, change: "edit" | "delete" | "restore", body = {}) =>
+  let open: { id: string; form: HTMLFormElement; close(): void } | null = null;
+  const ask = async (roomId: string, id: string, change: "edit" | "delete" | "restore", body = {}) =>
     (
-      await imApi<{ message: ImMessage }>("/rooms/" + encodeURIComponent(state.room!.id) + "/messages/" + encodeURIComponent(id) + "/" + change, {
+      await imApi<{ message: ImMessage }>("/rooms/" + encodeURIComponent(roomId) + "/messages/" + encodeURIComponent(id) + "/" + change, {
         ...body,
         client_id: crypto.randomUUID(),
       })
@@ -25,9 +25,10 @@ export function createOwn(state: DiscussionState, room: () => Pick<Room, "reread
 
   const edit = (msg: ImMessage) => {
     open?.close();
+    const roomId = state.room?.id;
     const row = rowOf(msg.id),
       words = row?.querySelector<HTMLElement>(":scope > .mw-disc-msg-body");
-    if (!row || !words) return;
+    if (!roomId || !row || !words) return;
     const from = conversationKey(state),
       form = el("form", "mw-disc-edit"),
       field = el("textarea", "mw-textarea"),
@@ -45,10 +46,11 @@ export function createOwn(state: DiscussionState, room: () => Pick<Room, "reread
     form.append(field, status, acts);
     const mine = {
       id: msg.id,
+      form,
       close: () => {
         if (open !== mine) return;
         open = null;
-        form.replaceWith(words);
+        if (form.isConnected) form.replaceWith(words);
       },
     };
     const leave = () => {
@@ -80,7 +82,7 @@ export function createOwn(state: DiscussionState, room: () => Pick<Room, "reread
       form.setAttribute("aria-busy", "true");
       status.textContent = "";
       try {
-        const changed = await ask(msg.id, "edit", { body: text });
+        const changed = await ask(roomId, msg.id, "edit", { body: text });
         if (from !== conversationKey(state)) return;
         state.messages = state.messages.map((one) => (one.id === changed.id ? changed : one));
         leave();
@@ -99,9 +101,9 @@ export function createOwn(state: DiscussionState, room: () => Pick<Room, "reread
     field.setSelectionRange(field.value.length, field.value.length);
   };
 
-  const bringBack = async (msg: ImMessage, from: string) => {
+  const bringBack = async (msg: ImMessage, from: string, roomId: string) => {
     try {
-      const back = await ask(msg.id, "restore");
+      const back = await ask(roomId, msg.id, "restore");
       if (from !== conversationKey(state)) return;
       const at = state.messages.findIndex(({ sequence }) => sequence > back.sequence);
       state.messages = at < 0 ? [...state.messages, back] : [...state.messages.slice(0, at), back, ...state.messages.slice(at)];
@@ -111,14 +113,16 @@ export function createOwn(state: DiscussionState, room: () => Pick<Room, "reread
     }
   };
   const remove = async (msg: ImMessage) => {
+    const roomId = state.room?.id;
+    if (!roomId) return;
     const from = conversationKey(state);
     try {
-      await ask(msg.id, "delete");
+      await ask(roomId, msg.id, "delete");
     } catch (error) {
       window.molisToast?.(errorText(error), { tone: "error" });
       return;
     }
-    window.molisToast?.(t.text("workbench.discussion.deleted"), { duration: "long", undo: () => void bringBack(msg, from) });
+    window.molisToast?.(t.text("workbench.discussion.deleted"), { duration: "long", undo: () => void bringBack(msg, from, roomId) });
     if (from !== conversationKey(state)) return;
     if (open?.id === msg.id) open.close();
     state.messages = state.messages.filter(({ id }) => id !== msg.id);
@@ -126,6 +130,15 @@ export function createOwn(state: DiscussionState, room: () => Pick<Room, "reread
     settled();
     focusBox();
   };
-  return { edit, remove, editing: (id: string) => open?.id === id };
+  const close = () => open?.close();
+  const editing = (id: string) => {
+    if (!open) return false;
+    if (!open.form.isConnected) {
+      open = null;
+      return false;
+    }
+    return open.id === id;
+  };
+  return { edit, remove, close, editing };
 }
 export type Own = ReturnType<typeof createOwn>;

@@ -55,9 +55,12 @@ export interface ModelSecretPort {
 }
 
 const providersChanged = new Set<(home: string) => void>();
-/** Hears every change of a Home's model providers, for as long as the process runs. */
-export function onModelProvidersChanged(listener: (home: string) => void): void { providersChanged.add(listener); }
-export function modelProvidersChanged(home: string): void { for (const listener of providersChanged) listener(home); }
+/** Hears every change of a Home's model providers until the returned disposer is called. */
+export function onModelProvidersChanged(listener: (home: string) => void): () => void {
+  providersChanged.add(listener);
+  return () => { providersChanged.delete(listener); };
+}
+export function modelProvidersChanged(home: string): void { for (const listener of [...providersChanged]) listener(home); }
 
 const modelProviderErrors = defineErrorCodes("model_provider", {
   invalid: "invalid",

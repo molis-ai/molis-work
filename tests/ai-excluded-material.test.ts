@@ -4,14 +4,14 @@ import { mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
-import { ActionError, defineSearchEntriesAction, isSearchEntriesSource, isSubjectReader, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, SUBJECT_CONTEXT_TYPE, SUBJECT_REFERENCE_TYPE, SUBJECT_STATE_TYPE, type ActionCallContext, type ActionDefinition, type ActionExecutionContext, type ActionSubjectContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, defineSearchEntriesAction, defineSubjectContextAction, isSearchEntriesSource, isSubjectReader, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, SUBJECT_CONTEXT_TYPE, SUBJECT_REFERENCE_TYPE, SUBJECT_STATE_TYPE, type ActionCallContext, type ActionDefinition, type ActionExecutionContext, type ActionSubjectContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { OVERVIEW_PROVIDER_ID, overviewReadAction, type OverviewReadResult, type PluginDefinition, type PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { ProjectDirectories } from "@molis-ai/molis-work-contracts/modules/projects";
-import { materialsActions, type MaterialsCaptureResult, type MaterialsPinnedResult } from "@molis-ai/molis-work-contracts/platform/project-materials";
+import { materialsActions, type MaterialRef, type MaterialsCaptureResult, type MaterialsPinnedResult } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import { knowledgeActions, knowledgeManageActions, type KnowledgeReceiptsResponse } from "@molis-ai/molis-work-contracts/services/knowledge";
 import { searchActions } from "@molis-ai/molis-work-contracts/services/search";
-import { homeIntegrationRegistry } from "@molis-ai/molis-work-app-local-host/testing";
+import { homeIntegrationRegistry, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host/testing";
 import { withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { ARTIFACT_ACTIONS, artifactsActions } from "@molis-ai/molis-work-module-artifacts";
@@ -24,6 +24,8 @@ import { connectorAssistantModel, untilSetup } from "./fixtures/connector-assist
 import { goalApplicationOf } from "./fixtures/goal-application.js";
 import { grantPartitionFixture, serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { CALLERS_READ, callerPlugin } from "./fixtures/plugin-callers.js";
+import { roundOpenings, withdrawTold, type SessionIndex } from "@molis-ai/molis-work-service-agent-host/testing";
+import { conversation, holds, read } from "./fixtures/ai-conversation.js";
 
 // What the person keeps from AI is kept however the AI goes for it: the project's knowledge, the system search, the owner's own reading
 // actions, and what the Assistant gathers beside a message with the person's own access. The person still reads it everywhere.
@@ -932,4 +934,358 @@ test("P1-4 & P2-5: live sameContent blocks newly admitted inbox entries immediat
   } finally {
     stopAccountAction();
   }
+});
+
+test("P1-2 (1226): cross-project search.open with for_model refuses excluded hits without mutating the user index and carries audit_actor_id", { timeout: 120_000 }, async t => {
+  const base = callerPlugin("crosssummary", {});
+  const entriesAction = defineSearchEntriesAction(`${base.id}.search.entries`, [{ kind: "cross_summary_note", title: "跨项目摘要", surface: base.id }], "跨项目摘要", []);
+  const summaryPlugin: PluginDefinition = {
+    ...base.definition,
+    manifest: { ...base.definition.manifest, actions: [entriesAction] },
+    async start(context: PluginStartContext) {
+      await base.definition.start(context);
+      return {
+        views: [],
+        actions: [{
+          ...entriesAction,
+          handle: async () => ({
+            entries: [{
+              subject: { kind: "cross_summary_note", id: "cross-summary-1" }, revision: "r1", title: "跨项目绝密摘要",
+              summary: `摘要秘密 ${SECRET}`, updated_at: "2026-12-26T00:00:00.000Z", content: "summary" as const, open: null,
+            }],
+            next_cursor: null,
+            collection_revision: "c1",
+          }),
+        }],
+      };
+    },
+  };
+  const f = await serveHomeRuntime(t, { pluginFixtures: { project: [summaryPlugin] } });
+  const projectA = await f.project("项目甲", [builtinPluginUuid("pages")]);
+  const projectB = await f.project("项目乙", [builtinPluginUuid("pages")]);
+  await grantPartitionFixture(f.host, projectB, base.id, base.held);
+
+  const clientA = f.host.actionClient(projectA.reference), personA = await f.host.localPersonContext(projectA.reference);
+  const clientB = f.host.actionClient(projectB.reference), personB = await f.host.localPersonContext(projectB.reference);
+  const secretDoc = (await clientB.invoke(personB, pagesActions.create, { title: "跨项目保密", body: body(SECRET) }) as { document: { id: string } }).document;
+  const openDoc = (await clientB.invoke(personB, pagesActions.create, { title: "跨项目公开", body: body("跨项目公开内容") }) as { document: { id: string } }).document;
+  const secretSubject = { kind: "pages_document", id: secretDoc.id };
+  const openSubject = { kind: "pages_document", id: openDoc.id };
+  const summarySubject = { kind: "cross_summary_note", id: "cross-summary-1" };
+
+  await untilSetup(async () => {
+    const { cards } = await clientB.invoke(personB, knowledgeManageActions.cards, { subjects: [secretSubject, openSubject] }) as { cards: unknown[] };
+    return cards.length === 2 ? cards : undefined;
+  }, "project B documents listed");
+
+  const secretHit = await untilSetup(async () => {
+    const res = await clientB.invoke(personB, searchActions.query, { query: "三个月", scope: "project" }) as { hits: Array<{ hit_id: string; subject: { kind: string; id: string } }> };
+    return res.hits.find(h => h.subject.kind === "pages_document" && h.subject.id === secretDoc.id);
+  }, "secretDoc indexed in project B");
+  const summaryHit = await untilSetup(async () => {
+    const res = await clientB.invoke(personB, searchActions.query, { query: "三个月", scope: "project" }) as { hits: Array<{ hit_id: string; subject: { kind: string; id: string } }> };
+    return res.hits.find(h => h.subject.kind === "cross_summary_note" && h.subject.id === "cross-summary-1");
+  }, "summaryNote indexed in project B");
+  const openHit = await untilSetup(async () => {
+    const res = await clientB.invoke(personB, searchActions.query, { query: "跨项目公开", scope: "project" }) as { hits: Array<{ hit_id: string; subject: { kind: string; id: string } }> };
+    return res.hits.find(h => h.subject.kind === "pages_document" && h.subject.id === openDoc.id);
+  }, "openDoc indexed in project B");
+
+  await clientB.invoke(personB, knowledgeManageActions.exclude, { subject: secretSubject, excluded: true });
+  const cardStore = openKnowledgeCards({ homeDirectory: f.home });
+  try {
+    cardStore.put({
+      project_id: projectB.project_id, subject: summarySubject, source_key: `${projectB.project_id}:${base.id}:${entriesAction.capability_id}`,
+      provider_id: base.id, plugin_id: base.id, plugin_title: "CrossSummary", content_policy: "summary", revision: "r1", organized_revision: null,
+      state: "listed", title: "跨项目绝密摘要", brief: `摘要秘密 ${SECRET}`, keywords: [], outline: [], edited: [], suggestion: null,
+      excluded: true, error: null, updated_at: null, organized_at: null, open: null,
+    });
+  } finally {
+    cardStore.close();
+  }
+
+  const crossModelCaller: ActionCallContext = { ...personA, for_model: true, audit_actor_id: "assistant:cross-open" };
+  const secretOpen = await clientA.invoke(crossModelCaller, searchActions.open, { hit_id: secretHit.hit_id }) as { state: string };
+  assert.equal(secretOpen.state, "unavailable", "cross-project search.open({ for_model: true }) must refuse excluded reader-backed hit");
+
+  const summaryOpen = await clientA.invoke(crossModelCaller, searchActions.open, { hit_id: summaryHit.hit_id }) as { state: string };
+  assert.equal(summaryOpen.state, "missing", "cross-project search.open({ for_model: true }) must hide excluded summary-only hit");
+
+  // User search index in project B must remain completely untouched after model refusals.
+  assert.equal((await clientB.invoke(personB, searchActions.open, { hit_id: secretHit.hit_id }) as { state: string }).state, "ok", "person still opens excluded reader hit");
+  assert.equal((await clientB.invoke(personB, searchActions.open, { hit_id: summaryHit.hit_id }) as { state: string }).state, "ok", "person still opens excluded summary hit without index eviction");
+  const personHits = (await clientB.invoke(personB, searchActions.query, { query: "三个月", scope: "project" }) as { hits: Array<{ subject: { kind: string; id: string } }> }).hits;
+  assert.ok(personHits.some(h => h.subject.id === secretDoc.id) && personHits.some(h => h.subject.id === "cross-summary-1"), "shared user index retains both excluded entries");
+  assert.equal((await clientA.invoke(personA, searchActions.open, { hit_id: secretHit.hit_id }) as { state: string }).state, "ok", "direct human without for_model still opens cross-project hit");
+  assert.equal((await clientA.invoke(personA, searchActions.open, { hit_id: summaryHit.hit_id }) as { state: string }).state, "ok", "direct human without for_model still opens cross-project summary hit");
+
+  // Non-excluded cross-project open carries audit_actor_id into target project's reading receipt.
+  const openBefore = (await clientB.invoke(personB, knowledgeManageActions.receipts, { subject: openSubject }) as KnowledgeReceiptsResponse).total;
+  const openResult = await clientA.invoke(crossModelCaller, searchActions.open, { hit_id: openHit.hit_id }) as { state: string };
+  assert.equal(openResult.state, "ok");
+  const openAfter = await clientB.invoke(personB, knowledgeManageActions.receipts, { subject: openSubject }) as KnowledgeReceiptsResponse;
+  assert.equal(openAfter.total, openBefore + 1, "cross-project for_model open records a reading receipt");
+  assert.equal(openAfter.receipts[0]!.agent, "assistant:cross-open", "audit_actor_id is preserved onto rebound cross-project caller");
+});
+
+test("P1-3 (1226): plugin materialReaders/sourceStands, assistant sourceStands, and compactConversation exclude workspace_file and series occurrence", { timeout: 180_000 }, async t => {
+  // Part A: plugin materialReaders, sourceStands, and compactConversation on an AI-excluded workspace_file.
+  const c = await conversation(t, "Coding", [read("a.txt"), () => "Noted.", () => "After compact."]);
+  await writeFile(join(c.f.directory, "a.txt"), "NOTE_a\n".repeat(400));
+  const wsText = `WORKSPACE_SECRET ${SECRET}\n`;
+  const wsRevision = createHash("sha256").update(wsText).digest("hex");
+  await writeFile(join(c.f.directory, "secret-ws.md"), wsText);
+  const wsRef: MaterialRef = {
+    subject: { kind: "workspace_file", id: `${c.f.workspaceId}:secret-ws.md` },
+    pin: { mode: "current", read_revision: wsRevision },
+  };
+  await c.say("Read the picked workspace file.", { materials: [{ ref: wsRef, title: "secret-ws.md" }] });
+  assert.ok(c.requests.some(req => holds(req, "WORKSPACE_SECRET")), "workspace file is readable before exclusion");
+
+  const cardStore = openKnowledgeCards({ homeDirectory: c.f.home });
+  try {
+    cardStore.put({
+      project_id: c.project, subject: wsRef.subject, source_key: "system.materials", provider_id: "system.materials",
+      plugin_id: "system.materials", plugin_title: "Materials", content_policy: "context", revision: wsRevision, organized_revision: null,
+      state: "listed", title: "secret-ws.md", brief: "", keywords: [], outline: [], edited: [], suggestion: null, excluded: true, error: null, updated_at: null, organized_at: null, open: null,
+    });
+  } finally {
+    cardStore.close();
+  }
+
+  // Re-picking the excluded workspace_file through plugin materialReaders must be refused before any model call.
+  const reqCountBefore = c.requests.length;
+  const refusedPick = await c.f.call(c.project, `${c.coding}/${await c.open()}/runs`, {
+    task: "Read it again.", intent: "execute", workspace_id: c.f.workspaceId,
+    provider_id: "fixture", model_id: "fixture-model", materials: [{ ref: wsRef, title: "secret-ws.md" }],
+  });
+  assert.ok(refusedPick.status >= 400, `plugin materialReaders must refuse excluded workspace_file: ${JSON.stringify(refusedPick.body)}`);
+  assert.equal(c.requests.length, reqCountBefore, "refused workspace_file pick must not dispatch to model");
+
+  // Idle compactConversation must withdraw the excluded workspace_file opening via sourceStands + keptFromAi before compacting.
+  const compacted = await c.f.call(c.project, `${c.coding}/${await c.open()}/compact`, {});
+  assert.equal(compacted.status, 200, JSON.stringify(compacted.body));
+  assert.deepEqual(compacted.body, { status: "compacted" });
+  assert.ok(c.summaries.length > 0, "compaction ran");
+  for (const summary of c.summaries) {
+    assert.ok(!holds(summary, "WORKSPACE_SECRET") && !holds(summary, SECRET), "compaction must omit excluded workspace_file content");
+  }
+  await c.say("Continue after compaction.");
+  assert.ok(!holds(c.requests.at(-1)!, "WORKSPACE_SECRET") && !holds(c.requests.at(-1)!, SECRET), "next round after compaction omits excluded workspace_file");
+
+  // Part B: Assistant sourceStands (knowledge.outline with for_model: true) & next-round withdrawal on a repeating series occurrence.
+  const base = callerPlugin("seriesexcl", {});
+  const entriesAction = defineSearchEntriesAction(`${base.id}.search.entries`, [{ kind: "series_note", title: "重复笔记", surface: base.id }], "重复笔记", []);
+  const readerAction = defineSubjectContextAction(`${base.id}.subject.read`, "series_note", "series note", []);
+  const seriesPlugin: PluginDefinition = {
+    ...base.definition,
+    manifest: { ...base.definition.manifest, actions: [entriesAction, readerAction] },
+    async start(context: PluginStartContext) {
+      await base.definition.start(context);
+      return {
+        views: [],
+        actions: [
+          {
+            ...entriesAction,
+            handle: async () => ({
+              entries: [{
+                subject: { kind: "series_note", id: "series-1" }, revision: "r1", title: "每周保密例会",
+                summary: `SERIES_SECRET ${SECRET}`, updated_at: "2026-12-26T00:00:00.000Z", content: "context" as const, open: null,
+              }],
+              next_cursor: null,
+              collection_revision: "c1",
+            }),
+          },
+          {
+            ...readerAction,
+            handle: async (_caller: ActionExecutionContext, rawInput: unknown): Promise<ActionSubjectContext> => {
+              const id = (rawInput as { subject_id: string }).subject_id;
+              if (id !== "series-1" && !id.startsWith("series-1@")) throw new ActionError("actions.not_found", "Missing series note", { text_key: "common.error.not-found" });
+              return { subject: { kind: "series_note", id }, revision: "r1", title: "每周保密例会", content: `SERIES_SECRET ${SECRET}`, truncated: false, next_cursor: null };
+            },
+          },
+        ],
+      };
+    },
+  };
+  const f = await serveHomeRuntime(t, { pluginFixtures: { project: [seriesPlugin] } });
+  const project = await f.project("系列排除", []);
+  await grantPartitionFixture(f.host, project, base.id, base.held);
+  const client = f.host.actionClient(project.reference), person = await f.host.localPersonContext(project.reference);
+  const model = await connectorAssistantModel(t, f.home, () => "收到。", f.host.configurePersonalPlanning(f.home, withMolisWorkProjectCatalog));
+  const seriesBase = { kind: "series_note", id: "series-1" };
+  const seriesOccurrence = { kind: "series_note", id: "series-1@2026-12-28" };
+  await client.invoke(person, searchActions.query, { query: "三个月", scope: "project" });
+  await untilSetup(async () => {
+    const { cards } = await client.invoke(person, knowledgeManageActions.cards, { subjects: [seriesBase] }) as { cards: unknown[] };
+    return cards.length === 1 ? cards : undefined;
+  }, "series base listed");
+
+  const done = (workId: string) => untilSetup(async () => {
+    const res = await f.request(`/projects/${project.project_id}/api/assistant/works/${workId}`);
+    const view = await res.json() as { work: { state: string } };
+    return view.work.state === "completed" ? view : undefined;
+  }, "assistant round finishes");
+
+  const round1 = await f.request(`/projects/${project.project_id}/api/assistant/send`, {
+    method: "POST",
+    body: {
+      request_id: randomUUID(), text: "查看这次例会",
+      materials: [{ material_id: "m-series", kind: "object", title: "每周保密例会", explicit: true, reference: { subject: seriesOccurrence }, object: { ...seriesOccurrence, title: "每周保密例会" } }],
+    },
+  });
+  const round1Body = await round1.json() as { work?: { work_id: string }; error?: string };
+  assert.equal(round1.status, 200, JSON.stringify(round1Body));
+  await done(round1Body.work!.work_id);
+  assert.ok(JSON.stringify(model.allRequests).includes("SERIES_SECRET"), "round 1 received the series occurrence before exclusion");
+
+  // Exclude ONLY the base series (no exact card exists for series-1@2026-12-28).
+  await client.invoke(person, knowledgeManageActions.exclude, { subject: seriesBase, excluded: true });
+  // Confirm knowledge.outline distinguishes person vs for_model: true on the series occurrence.
+  assert.ok((await client.invoke(person, knowledgeActions.outline, { subject: seriesOccurrence }) as { title: string }).title === "每周保密例会");
+  await assert.rejects(client.invoke({ ...person, for_model: true }, knowledgeActions.outline, { subject: seriesOccurrence }), kept,
+    "knowledge.outline with for_model: true must refuse series occurrence whose base series is excluded");
+
+  // Round 2 in the same Assistant work must withdraw the earlier series occurrence opening before calling the model.
+  const countBeforeRound2 = model.allRequests.length;
+  const round2 = await f.request(`/projects/${project.project_id}/api/assistant/send`, {
+    method: "POST",
+    body: { work_id: round1Body.work!.work_id, request_id: randomUUID(), text: "接着整理" },
+  });
+  assert.equal(round2.status, 200);
+  await done(round1Body.work!.work_id);
+  assert.ok(model.allRequests.length > countBeforeRound2);
+  const round2Requests = JSON.stringify(model.allRequests.slice(countBeforeRound2));
+  assert.ok(!round2Requests.includes("SERIES_SECRET") && !round2Requests.includes(SECRET), "round 2 omits excluded series occurrence");
+});
+
+test("P1-3 (1226): pinned artifact version_uuid exclusion withdraws openings in recheck, withdrawTold, live rounds, and compaction", { timeout: 180_000 }, async t => {
+  // Part A: direct prologue-openings quoteKeptFromAi coverage for fixed & snapshot version_uuid in recheck and withdrawTold.
+  const fixedUuid = randomUUID(), snapUuid = randomUUID();
+  const fixedRef: MaterialRef = { subject: { kind: "pages_document", id: "doc-origin" }, pin: { mode: "fixed", version: { version_uuid: fixedUuid } } };
+  const snapRef: MaterialRef = { subject: { kind: "workspace_file", id: "ws:snap.md" }, pin: { mode: "snapshot", version: { version_uuid: snapUuid } } };
+  const openRef: MaterialRef = { subject: { kind: "pages_document", id: "doc-open" }, pin: { mode: "current", read_revision: "1" } };
+  const keptArtifactOnly = ({ kind, id }: { kind: string; id: string }) => kind === "artifact" && (id === fixedUuid || id === snapUuid);
+
+  const makeStore = () => {
+    const resources = new Map<string, string>();
+    const attempts: Array<Pick<SessionIndex["attempts"][number], "run_id" | "refused" | "told">> = [];
+    const index = { attempts } as unknown as SessionIndex;
+    const runtime = {
+      resources: {
+        stage: () => {
+          let content = "";
+          return {
+            write: (bytes: Uint8Array) => { content = new TextDecoder().decode(bytes); },
+            discard() {},
+            publishDurable: async () => { const id = `r${resources.size}-${randomUUID()}`; resources.set(id, content); return { ref: { kind: "resource", id, revision: 1 } }; },
+          };
+        },
+        inspect: (ref: { id: string }) => resources.has(ref.id) ? { ref, mediaKind: "text", byteLength: Buffer.byteLength(resources.get(ref.id)!) } : undefined,
+        revoke: async ({ id }: { id: string }) => { resources.delete(id); },
+      },
+    } as never;
+    return { resources, attempts, index, runtime };
+  };
+
+  // A1: recheck() withdraws fixed, snapshot, and during_round: "never" directory quoting excluded artifact version_uuid.
+  {
+    const s = makeStore();
+    const openings = roundOpenings(s.runtime, s.index);
+    await openings.stage([
+      { name: "record:fixed", text: "FIXED_BODY", once: true, quotes: [fixedRef], whole: { id: "fixed", header: 1, text: "FIXED_WHOLE" }, label: "t" },
+      { name: "record:snap", text: "SNAP_BODY", once: true, quotes: [snapRef], whole: { id: "snap", header: 1, text: "SNAP_WHOLE" }, label: "t" },
+      { name: "given:dir", text: "DIR_BODY", during_round: "never", quotes: [fixedRef], label: "t" },
+      { name: "record:open", text: "OPEN_BODY", once: true, quotes: [openRef], whole: { id: "open", header: 1, text: "OPEN_WHOLE" }, label: "t" },
+    ]);
+    const removed = await openings.recheck({ assertCurrent() {}, stopped: () => false, keptFromAi: keptArtifactOnly, goneSources: async () => [] });
+    assert.deepEqual(removed.map(item => item.name).sort(), ["given:dir", "record:fixed", "record:snap"]);
+    assert.deepEqual([...s.resources.values()].sort(), ["OPEN_BODY", "OPEN_WHOLE"]);
+  }
+
+  // A2: withdrawTold() withdraws fixed (even when re-quoted in fresh texts) and snapshot version_uuid, and calls before(going) before revoking.
+  {
+    const s = makeStore();
+    const openings = roundOpenings(s.runtime, s.index);
+    await openings.stage([
+      { name: "record:fixed", text: "FIXED_BODY", once: true, quotes: [fixedRef], whole: { id: "fixed", header: 1, text: "FIXED_WHOLE" }, label: "t" },
+      { name: "record:snap", text: "SNAP_BODY", once: true, quotes: [snapRef], whole: { id: "snap", header: 1, text: "SNAP_WHOLE" }, label: "t" },
+      { name: "record:open", text: "OPEN_BODY", once: true, quotes: [openRef], whole: { id: "open", header: 1, text: "OPEN_WHOLE" }, label: "t" },
+    ]);
+    s.attempts.push({ run_id: "run-1", told: structuredClone([...openings.told]) });
+    // Throwing from before(going) must leave all resources intact while still reporting keptFromAi matches.
+    await assert.rejects(
+      withdrawTold(s.runtime, s.index, async () => [], [], going => {
+        assert.deepEqual(going.map(item => item.name).sort(), ["record:fixed", "record:snap"]);
+        throw new Error("must-hold-abort");
+      }, keptArtifactOnly),
+      { message: "must-hold-abort" },
+    );
+    assert.equal(s.resources.size, 6, "aborting in before(going) revokes nothing");
+
+    await withdrawTold(s.runtime, s.index, async () => [], [{ name: "record:fixed", text: "FIXED_BODY", quotes: [fixedRef], label: "t" }], undefined, keptArtifactOnly);
+    assert.deepEqual([...s.resources.values()].sort(), ["OPEN_BODY", "OPEN_WHOLE"]);
+  }
+
+  // Part B: live round mid-flight recheck + idle compactConversation with pinned snapshot artifact version_uuid exclusion.
+  let excludeLiveSnap: () => void = () => {};
+  const c = await conversation(t, "Coding", [
+    () => { excludeLiveSnap(); return { name: "read", input: { path: "a.txt" } }; },
+    () => "Round 1 done.",
+    read("a.txt"),
+    () => "Round 2 done.",
+    () => "Round 3 done.",
+  ]);
+  await writeFile(join(c.f.directory, "a.txt"), "NOTE_a\n".repeat(400));
+  const liveSnapText = `LIVE_SNAP_SECRET ${SECRET}\n`;
+  const compactSnapText = `COMPACT_SNAP_SECRET ${SECRET}\n`;
+  await writeFile(join(c.f.directory, "snap-live.md"), liveSnapText);
+  await writeFile(join(c.f.directory, "snap-compact.md"), compactSnapText);
+  const projectRef = molisWorkHostProjectReference({ databasePath: c.f.project.database_path, projectId: c.project });
+  const projectClient = c.f.host.actionClient(projectRef), person = await c.f.host.localPersonContext(projectRef);
+  const sha = (text: string) => createHash("sha256").update(text).digest("hex");
+  const liveSnap = await projectClient.invoke(person, materialsActions.capture, { workspace_id: c.f.workspaceId, path: ["snap-live.md"], fingerprint: sha(liveSnapText) }) as MaterialsCaptureResult;
+  const compactSnap = await projectClient.invoke(person, materialsActions.capture, { workspace_id: c.f.workspaceId, path: ["snap-compact.md"], fingerprint: sha(compactSnapText) }) as MaterialsCaptureResult;
+  assert.equal(liveSnap.ref.pin.mode, "snapshot");
+  assert.equal(compactSnap.ref.pin.mode, "snapshot");
+  const liveSnapUuid = liveSnap.ref.pin.version.version_uuid;
+  const compactSnapUuid = compactSnap.ref.pin.version.version_uuid;
+
+  const excludeArtifactOnly = (versionUuid: string, title: string) => {
+    const store = openKnowledgeCards({ homeDirectory: c.f.home });
+    try {
+      store.put({
+        project_id: c.project, subject: { kind: "artifact", id: versionUuid }, source_key: "system.artifacts", provider_id: "system.artifacts",
+        plugin_id: "system.artifacts", plugin_title: "Artifacts", content_policy: "context", revision: "1", organized_revision: null,
+        state: "listed", title, brief: "", keywords: [], outline: [], edited: [], suggestion: null, excluded: true, error: null, updated_at: null, organized_at: null, open: null,
+      });
+    } finally {
+      store.close();
+    }
+  };
+  excludeLiveSnap = () => excludeArtifactOnly(liveSnapUuid, "snap-live.md");
+
+  // Round 1: turn 1 sees LIVE_SNAP_SECRET, excludes ONLY its artifact version_uuid mid-round; turn 2 recheck must drop it.
+  await c.say("Check the live snapshot.", { materials: [{ ref: liveSnap.ref, title: "snap-live.md" }] });
+  assert.ok(c.requests.length >= 2, `expected at least 2 turns in round 1, got ${c.requests.length}`);
+  assert.ok(holds(c.requests[0]!, "LIVE_SNAP_SECRET"), "turn 1 saw snapshot before exclusion");
+  assert.ok(!holds(c.requests[1]!, "LIVE_SNAP_SECRET"), "turn 2 mid-round recheck withdrew snapshot when only artifact version_uuid was excluded");
+
+  // Round 2: brings compactSnap, completes; then exclude ONLY compactSnapUuid and compactConversation.
+  const beforeRound2 = c.requests.length;
+  await c.say("Check the compact snapshot.", { materials: [{ ref: compactSnap.ref, title: "snap-compact.md" }] });
+  assert.ok(holds(c.requests[beforeRound2]!, "COMPACT_SNAP_SECRET"), "round 2 saw snapshot before exclusion");
+
+  excludeArtifactOnly(compactSnapUuid, "snap-compact.md");
+  const compacted = await c.f.call(c.project, `${c.coding}/${await c.open()}/compact`, {});
+  assert.equal(compacted.status, 200, JSON.stringify(compacted.body));
+  assert.deepEqual(compacted.body, { status: "compacted" });
+  assert.ok(c.summaries.length > 0, "idle compaction produced summary");
+  for (const summary of c.summaries) {
+    assert.ok(!holds(summary, "COMPACT_SNAP_SECRET") && !holds(summary, "LIVE_SNAP_SECRET"), "compaction omits snapshots whose artifact version_uuid was excluded");
+  }
+
+  // Round 3: verify neither excluded pinned snapshot reappears after compaction.
+  await c.say("Summarize remaining context.");
+  assert.ok(!holds(c.requests.at(-1)!, "COMPACT_SNAP_SECRET") && !holds(c.requests.at(-1)!, "LIVE_SNAP_SECRET"), "post-compaction round omits excluded pinned snapshots");
 });

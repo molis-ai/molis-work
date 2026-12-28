@@ -472,6 +472,7 @@ class FakeElement {
     if (this.onclick) this.onclick(ev);
   }
   focus() { this.ownerDocument.activeElement = this; }
+  scrollIntoView() { /* Geometry is exercised in the browser. */ }
   showModal() { this._open = true; }
   close() { this._open = false; this.dispatchEvent(new FakeEvent("close")); }
   checkVisibility() { return !this.hidden; }
@@ -623,6 +624,7 @@ const { bindPreferences, readMemorySummary } = await import("../apps/workbench/s
 const { mount: mountCrossSpace } = await import("../apps/workbench/src/browser/settings/cross-space.js");
 const { bindKnowledgePicker } = await import("../apps/workbench/src/browser/knowledge/picker.js");
 const { mountMainlineSwitcher } = await import("../apps/workbench/src/browser/mainline-switcher.js");
+const { mountSwitcherCreate } = await import("../apps/workbench/src/browser/mainline-create.js");
 const { mountWorkItemContents } = await import("../apps/workbench/src/browser/work-item-contents.js");
 const { createPositionViews } = await import("../apps/workbench/src/browser/project-position.js");
 const { mountDiscussionObjects } = await import("../apps/workbench/src/browser/project-position.js");
@@ -1101,6 +1103,57 @@ test("inline matter materials ignore stale replies, distinguish errors from empt
   assert.equal(state.failed.has("guide"), false);
 });
 
+test("the menu keeps the draft after a failed create and retries the same plugin request only for unchanged input", async () => {
+  resetEnv();
+  const box = doc.createElement("div");
+  const calls: import("@molis-ai/molis-work-contracts/services/mainline").MainlineItemCreateRequest[] = [];
+  const errors: unknown[] = [];
+  const failure = makeError("reply lost");
+  const sources = mountSwitcherCreate(box as unknown as HTMLElement, {
+    create: async body => { calls.push(body); throw failure; },
+    created: async () => assert.fail("a failed create must not run the success callback"),
+    showToast: (message, error) => { if (error) errors.push(message); },
+  });
+  const source = { kind: "note", label: "Note", owner: "notes", create: true, next: false, complete: false };
+  sources([source]);
+  box.querySelector("[data-ml-create-open]")!.click();
+  const form = box.querySelector("[data-ml-create-form]")!;
+  const input = form.querySelector("[data-mainline-create-input]")!;
+  const submit = () => form.dispatchEvent(new FakeEvent("submit"));
+  input.value = "  ";
+  submit();
+  const title = "Book  the venue";
+  input.value = title;
+  input.dispatchEvent(new FakeEvent("input"));
+  form.querySelector('[data-ml-create-kind="note"]')!.click();
+  input.dispatchEvent(new FakeEvent("compositionstart"));
+  submit();
+  assert.equal(calls.length, 0, "neither whitespace nor confirming a candidate submits");
+  input.dispatchEvent(new FakeEvent("compositionend"));
+  submit();
+  submit();
+  await flush();
+  assert.deepEqual(errors, [failure], "only the first submission ran");
+  assert.equal(input.value, title);
+  assert.equal(form.hidden, false);
+  assert.deepEqual(calls[0]?.create_as, { kind: "note", name: title });
+  assert.ok(calls[0]?.request_id);
+  sources([{ ...source, label: "Notes" }]);
+  submit();
+  await flush();
+  assert.deepEqual(calls[1], calls[0]);
+  input.value = "Invite speakers";
+  input.dispatchEvent(new FakeEvent("input"));
+  submit();
+  await flush();
+  assert.notEqual(calls[2]?.request_id, calls[0]?.request_id);
+  sources([{ ...source, create: false }]);
+  assert.ok(form.querySelector("[data-ml-create-types]")!.hidden);
+  submit();
+  await flush();
+  assert.deepEqual(calls[3], { name: "Invite speakers" });
+});
+
 test("the matters asked for by a page opened with the window are not read a second time when the first attention arrives", async () => {
   resetEnv();
   const panel = doc.createElement("div"), slot = doc.createElement("div");
@@ -1114,13 +1167,17 @@ test("the matters asked for by a page opened with the window are not read a seco
   });
   const attention = (revision: string) => doc.dispatchEvent(new (globalThis as unknown as { CustomEvent: typeof CustomEvent }).CustomEvent("molis-work:attention",
     { detail: { mainline_summary: { revision, has_items: true, current: null } } }) as never);
+  let openMenu!: () => void;
   const switcher = mountMainlineSwitcher({ projectId: "p-1", route: p => p, showToast: () => {}, openHome: () => {},
-    menus: { close: () => {}, open: () => {}, on: () => {} } as never, openObject: async () => true })!;
+    menus: { close: () => {}, open: () => {}, on: (_name: string, handlers: { opened: () => void }) => { openMenu = handlers.opened; } } as never, openObject: async () => true })!;
 
   const first = switcher.refresh(true);
   attention("r1");
   await flush();
   assert.equal(asked, 1, "the read under way answers for both");
+  openMenu();
+  await flush();
+  assert.equal(asked, 1, "opening the project menu shares the pending read with the page");
   answer(read("r1"));
   assert.equal((await first)?.mainline.revision, "r1", "and its answer is the one shown");
   await flush();

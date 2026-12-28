@@ -6,6 +6,7 @@ declare global {
   var molisWorkBindAssistantSettings: Bind;
   var molisWorkBindAgentDiagnostics: Bind;
   var molisWorkBindStorageSettings: Bind & { prepare(): Promise<void> };
+  var molisWorkBindSubscriptionSettings: Bind & { prepare(): Promise<void> };
   var molisWorkBindPluginTrustSettings: Bind;
   var molisWorkBindPluginEnableSettings: Bind;
   var molisWorkBindProjectGuidance: (scope?: SettingsContainer, options?: { search?: string }) => void;
@@ -31,9 +32,11 @@ globalThis.molisWorkBindStorageSettings = Object.assign((container: SettingsCont
   const root = findPage(container, "[data-storage-settings]");
   if (root) load("storage", root, (client) => client.mount(root));
 }, { prepare: () => prepare("storage") });
+globalThis.molisWorkBindSubscriptionSettings = Object.assign((container: SettingsContainer = document) => {
+  const root = findPage(container, "[data-subscription-settings]");
+  if (root) load("subscription", root, (client) => client.mount(root));
+}, { prepare: () => prepare("subscription") });
 function bindUsage(container: SettingsContainer = document) {
-  const subscription = findPage(container, "[data-subscription-settings]");
-  if (subscription) load("subscription", subscription, (client) => client.mount(subscription));
   const root = findPage(container, "[data-usage-settings]");
   if (root) load("usage", root, (client) => client.mount(root));
 }
@@ -80,8 +83,15 @@ document.addEventListener("molis-work:settings-embed", (event) =>
 );
 document.addEventListener("molis-work:settings-embed", event => {
   const root = (event as CustomEvent<{ root?: HTMLElement }>).detail?.root;
-  bindUsage(root); bindNotifications(root);
+  globalThis.molisWorkBindSubscriptionSettings(root);
+  bindUsage(root);
+  bindNotifications(root);
 });
-const start = () => { globalThis.molisWorkBindPluginTrustSettings(); bindUsage(); bindNotifications(); };
+const start = () => {
+  globalThis.molisWorkBindPluginTrustSettings();
+  globalThis.molisWorkBindSubscriptionSettings();
+  bindUsage();
+  bindNotifications();
+};
 if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start);
 else start();

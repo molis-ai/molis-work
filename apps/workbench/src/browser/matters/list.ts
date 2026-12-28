@@ -124,7 +124,7 @@ export function openMatterMenu(ports: ListPorts, from: HTMLElement, id: string):
     else void change("/api/mainline/items/convert", { item_id: id, kind: source.kind, request_id: crypto.randomUUID() }, focus); } }))
     : item?.state === "ok" ? [{ label: t.text("workbench.matters.back-to-light"), note: t.text("workbench.matters.source-stays", { kind: item.open && host.pluginTitle(item.open.surface) || item.plugin_title || "" }), pick: () => void change("/api/mainline/items/detach", { item_id: id }, focus) }] : [];
   const step = (down: boolean): Choice => ({ label: t.text(down ? "workbench.mainline.move-down" : "workbench.mainline.move-up"), note: down ? "Alt ↓" : "Alt ↑", pick: () => moveByKey(ports, id, down) });
-  openChoices({ from, within: document.body, title: itemName(view, id), groups: [ports.line ? [] : [
+  openChoices({ from, within: from.closest<HTMLElement>("[data-ml-path]") ?? document.body, title: itemName(view, id), groups: [ports.line ? [] : [
     { label: t.text("workbench.matters.look-inside"), note: "", pick: () => ports.inside(id) },
     { label: t.text("workbench.mainline.add-things"), note: "", pick: () => host.putIn(id) },
     { label: t.text("workbench.matters.ask-assistant"), note: "", pick: () => editMatter(ports, { id, type: "ask" }) }], [...turn, ...makes],

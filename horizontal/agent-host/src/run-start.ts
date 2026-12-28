@@ -190,6 +190,7 @@ export async function worktreesFor(authority: AgentStartAuthority, directory: Ag
  * its default directory. A folder the person set read-only is read, never run in; any other directory was never authorized.
  */
 export function placeOf(directory: AgentWorkingDirectory | undefined, authority: AgentStartAuthority, worktrees: readonly AgentHostWorktree[]): RunDirectories["execution"] {
+  if (authority.noFolderFor) throw authority.noFolderFor();
   if (directory?.realpath_verified) {
     if (authority.authorizedDirectories.includes(directory.canonical_path)) {
       const folder = authority.directories?.folders.find(item => item.canonical_path === directory.canonical_path);

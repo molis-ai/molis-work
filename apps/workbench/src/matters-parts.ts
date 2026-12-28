@@ -18,6 +18,7 @@ export interface PathNowView {
   readonly key: string;
   readonly lead: string;
   readonly why: string;
+  readonly when?: string;
   readonly title: string;
   /** `just`: answered a moment ago, before the next one comes up. */
   readonly state: "now" | "just";
@@ -54,7 +55,7 @@ const matterMenu = (id: string, title: string) => renderButton({ variant: "ghost
 function renderNow(view: PathNowView): string {
   const just = view.state === "just";
   return stop(just ? "just" : "now", view.key, just ? icon("check") : "",
-    (view.lead || view.why || view.canPutOff ? `<div class="mt-lead"><b>${e(view.lead)}</b><span>${e(view.why)}</span>${view.canPutOff && !just ? button(t.text("workbench.matters.put-off"), { "data-mt-off": view.key, "aria-haspopup": "menu", "aria-expanded": "false" }, "ghost", "clock") : ""}</div>` : "")
+    (view.lead || view.why || view.when || view.canPutOff ? `<div class="mt-lead"><b>${e(view.lead)}</b><span>${e(view.why)}</span>${view.when ? `<time>${e(view.when)}</time>` : ""}${view.canPutOff && !just ? button(t.text("workbench.matters.put-off"), { "data-mt-off": view.key, "aria-label": t.text("workbench.matters.put-off"), title: t.text("workbench.matters.put-off"), "aria-haspopup": "menu", "aria-expanded": "false" }, "ghost", "clock") : ""}</div>` : "")
     + `<div class="mt-heading"><h2 class="mt-title" data-mt-text tabindex="-1">${e(view.title)}</h2>${view.matter ? matterMenu(view.matter.id, view.matter.title) : ""}</div>${view.body ? `<div class="mt-body">${view.body}</div>` : ""}`
     + (view.source && !just ? `<button class="mt-source" type="button" data-mt-go="${e(view.key)}">${icon(view.source.icon)}<b>${e(view.source.plugin)}</b><span>${e(view.source.title)}</span>${icon("chevron-right")}</button>` : "")
     + (view.actions ? `<div class="mt-acts">${view.actions}</div>` : "")

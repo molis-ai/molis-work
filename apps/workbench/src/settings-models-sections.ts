@@ -90,6 +90,7 @@ export interface ModelSettingsManagedModel {
 }
 
 export interface ModelSettingsManaged {
+  readonly status_pending?: boolean;
   readonly signed_in: boolean;
   readonly space_kind: "local" | "personal" | "team";
   readonly owner_kind: "USER" | "TENANT";
@@ -114,6 +115,7 @@ export interface ModelSettingsModel {
   readonly managed?: ModelSettingsManaged;
   /** The model the person picked for everything that names none; null takes their services in order. */
   readonly default_model?: ModelChoice | null;
+  readonly choice_revisions?: { readonly default?: string; readonly image?: string };
   /** Which model makes pictures, what may be picked instead, and a pick that no longer holds. */
   readonly image_model?: { readonly choices: readonly (ModelChoice & { readonly label: string })[]; readonly current: ModelChoice | null; readonly unavailable?: { readonly label: string } };
   /** Which model judges, and what may be picked instead. */
@@ -204,7 +206,8 @@ export function renderManagedTrack(managed: ModelSettingsManaged, p: ModelSettin
     ? uiText("workbench.settings-models.managed-billed-tenant")
     : uiText("workbench.settings-models.managed-billed-user");
   const options = managed.models.map((entry) => `<option value="${p.escape(entry.model_id)}"${entry.model_id === managed.selected_model_id ? " selected" : ""}>${p.escape(entry.display_name)}</option>`).join("");
-  const lowCredits = managed.signed_in && managed.available_credits === "0";
+  const pending = managed.status_pending === true;
+  const lowCredits = managed.signed_in && (managed.balance_insufficient || managed.available_credits === "0");
   const downgraded = managed.signed_in && managed.output_downgraded === true;
   const warning = lowCredits ? `<div class="model-managed-warning" role="status" data-managed-low-credits>
       <p>${uiText("workbench.settings-models.managed-low-credits")}</p>
@@ -217,7 +220,7 @@ export function renderManagedTrack(managed: ModelSettingsManaged, p: ModelSettin
     ? `<p class="model-managed-note" role="status" data-managed-output-downgraded>${uiText("workbench.model-provider.output-downgraded")}</p>`
     : "";
   const notice = !managed.signed_in ? `<p class="model-managed-note">${uiText("workbench.settings-models.managed-signed-out")}</p>`
-    : managed.unavailable_reason === "gateway_unavailable" ? `<p class="model-managed-note">${uiText("workbench.settings-models.managed-unavailable")}</p>`
+    : !pending && managed.unavailable_reason === "gateway_unavailable" ? `<p class="model-managed-note">${uiText("workbench.settings-models.managed-unavailable")}</p>`
       : "";
   const enabled = managed.active_track === "managed";
   return renderSettingsSection({
@@ -225,14 +228,16 @@ export function renderManagedTrack(managed: ModelSettingsManaged, p: ModelSettin
     action: `<span class="model-managed-space" data-managed-space>${spaceLabel}</span>${subscribe}`,
     lead: `<p class="model-managed-subtitle">${uiText("workbench.settings-models.managed-track-subtitle")}</p>`,
     className: "model-managed-track",
-    attrs: { "data-managed-track": "" },
+    attrs: { "data-managed-track": "", "data-managed-pending": pending ? "1" : undefined },
     body: `
       ${renderSettingRow({ name: uiText.text("workbench.settings-models.managed-available-credits"), control: `<strong class="tabular-nums" data-managed-available>${credits}</strong>` })}
-      ${renderSettingRow({ name: uiText.text("workbench.settings-models.managed-monthly-used"), hint: usageSub, control: `<strong class="tabular-nums" data-managed-used>${used}</strong>` })}
+      ${renderSettingRow({ name: uiText.text("workbench.settings-models.managed-monthly-used"), hint: usageSub, hintAttrs: { "data-managed-usage": "" }, control: `<strong class="tabular-nums" data-managed-used>${used}</strong>` })}
       ${renderSettingRow({ name: uiText.text("workbench.settings-models.managed-billed-to"), control: billed })}
       ${renderSettingRow({ name: uiText.text("workbench.settings-models.managed-enable"), hint: uiText.text("workbench.settings-models.managed-enable-hint"), label: true, control: renderSwitch({ checked: enabled, attrs: { "data-managed-enabled": "", "aria-label": uiText.text("workbench.settings-models.managed-enable") } }) })}
       ${renderSettingRow({ name: uiText.text("workbench.settings-models.managed-default-model"), className: enabled ? undefined : "model-managed-row--dim", control: `<select class="mw-select" data-managed-model aria-label="${uiText("workbench.settings-models.managed-default-model")}">${options}</select>` })}
-      ${warning}${downgradeNote}${notice}
+      <div data-managed-warning>${warning}</div>
+      <div data-managed-downgrade>${downgradeNote}</div>
+      <div data-managed-notice>${notice}</div>
     `,
   });
 }
@@ -251,7 +256,7 @@ const choiceOption = (value: readonly [string, string], label: string, selected:
 
 /** One line for each use: what answers it now stands at the right, and is changed there. */
 export function renderUses(model: ModelSettingsModel): string {
-  return `<div class="model-uses" data-model-uses>${renderDefaultModel(model)}${renderFallback(model)}${renderJudgment(model.judgment)}${renderImageModel(model.image_model)}${renderVoiceService()}</div>`;
+  return `<div class="model-uses" data-model-uses data-default-revision="${escapeHtml(model.choice_revisions?.default ?? "")}" data-image-revision="${escapeHtml(model.choice_revisions?.image ?? "")}">${renderDefaultModel(model)}${renderFallback(model)}${renderJudgment(model.judgment)}${renderImageModel(model.image_model)}${renderVoiceService()}</div>`;
 }
 
 /** What writes and works wherever no model was picked. While the platform's models are in use, theirs does, and it is picked with them below. */
@@ -265,7 +270,11 @@ function renderDefaultModel(model: ModelSettingsModel): string {
   }
   if (!now) return row("", uiText.text("workbench.settings-models.use-default-none"));
   const gone = picked && !isDefault(model, now) ? model.providers.find((one) => one.provider_id === picked.provider_id)?.models.find((one) => one.model_id === picked.model_id)?.display_name ?? picked.model_id : undefined;
-  return row(`<select class="mw-select" data-model-default-choice aria-label="${uiText("workbench.settings-models.use-default")}">${choices.map((one) => choiceOption([one.provider.provider_id, one.model.model_id], modelName(one), one === now)).join("")}</select>`,
+  // The personal pick sorts first. Also identify the host's original first
+  // usable model for an inherited or unavailable selection after undo.
+  const implicit = picked ? usableTextModels({ ...model, default_model: null })[0]! : now;
+  const implicitId = JSON.stringify([implicit.provider.provider_id, implicit.model.model_id]);
+  return row(`<select class="mw-select" data-model-default-choice data-model-implicit="${escapeHtml(implicitId)}" aria-label="${uiText("workbench.settings-models.use-default")}">${choices.map((one) => choiceOption([one.provider.provider_id, one.model.model_id], modelName(one), one === now)).join("")}</select>`,
     gone === undefined ? undefined : uiText.text("workbench.settings-models.use-default-gone", { gone, model: modelName(now) }));
 }
 

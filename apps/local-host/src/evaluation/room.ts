@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import {
   LOCAL_PERSON_ACTOR_ID, bindActionHandler, type ActionCallContext, type ActionDefinition, type ActionProviderRegistration, type ActionReference, type ActionView,
 } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { AssistantPendingReview, AssistantRound } from "@molis-ai/molis-work-contracts/services/assistant";
+import type { AssistantPendingReview, AssistantRound, AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { AgentRunView, AgentStopCategory } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { EvaluationAnswerEnd, EvaluationRecordedAnswer, EvaluationRecordedCapability, EvaluationSampleView } from "@molis-ai/molis-work-contracts/services/evaluation";
 import { EvaluationBenchFailure, collectTaskWork, externalEffectOf, type EvaluationBenchResult } from "@molis-ai/molis-work-service-evaluation";
@@ -179,9 +179,9 @@ const ON_THE_MODEL: ReadonlySet<AgentStopCategory> = new Set(["model-failed", "m
 const onTheModel = (run: Pick<AgentRunView, "stop_category" | "model_failure">): boolean =>
   run.stop_category !== undefined && ON_THE_MODEL.has(run.stop_category) && run.model_failure !== "context_overflow";
 
-const replyOf = (round: AssistantRound | undefined): string => round ? [
+const replyOf = (round: AssistantRound | undefined, below: AssistantWorkView["delegated_questions"] = []): string => round ? [
   ...round.turns.filter(turn => turn.kind === "assistant" && turn.text.trim()).map(turn => turn.text.trim()),
-  ...round.awaiting_input.map(question => [question.prompt, ...question.options.map(option => `- ${option.label}`)].join("\n")),
+  ...[...round.awaiting_input, ...below].map(question => [question.prompt, ...question.options.map(option => `- ${option.label}`)].join("\n")),
 ].join("\n\n") : "";
 
 /**
@@ -287,7 +287,7 @@ export async function answerInRoom(home: string, sample: EvaluationSampleView, m
     const stopped = run?.stop_category ? { stopped: { category: run.stop_category, ...(run.model_failure ? { model_failure: run.model_failure } : {}) } } : {};
     return {
       work, model: { provider_id: model.provider.provider_id, model_id: model.model.model_id, api_format: model.provider.api_format },
-      answer: { reply: replyOf(last), ended, board: (board?.tasks ?? []).map(({ id, title, state, parent, after }) => ({ id, title, state, ...(parent ? { parent } : {}), ...(after?.length ? { after } : {}) })),
+      answer: { reply: replyOf(last, view.delegated_questions), ended, board: (board?.tasks ?? []).map(({ id, title, state, parent, after }) => ({ id, title, state, ...(parent ? { parent } : {}), ...(after?.length ? { after } : {}) })),
         ...stopped },
     };
   } finally {

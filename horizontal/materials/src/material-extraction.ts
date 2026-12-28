@@ -169,6 +169,8 @@ function validateNativeResult(raw: unknown, locale?: string): MaterialExtraction
   const localizedIssues = Array.isArray(issueCodes) && issueCodes.length > 0
     ? (issueCodes as NativeMaterialIssue[]).map(issue => localizeNativeIssue(issue, locale))
     : (value.coverage.issues ?? []);
+  const truncated = value.coverage.truncated === true || (Array.isArray(issueCodes)
+    && issueCodes.some(issue => issue.code === "character_limit" || issue.code === "pdf_page_limit"));
   const text = value.extractor === "macos-pdfkit-vision"
     ? value.pages
       .filter(page => page.text.length > 0)
@@ -177,7 +179,7 @@ function validateNativeResult(raw: unknown, locale?: string): MaterialExtraction
     : value.text;
   return {
     text, extractor: value.extractor,
-    coverage: { status: value.coverage.status, processed_pages: value.coverage.processed_pages, total_pages: value.coverage.total_pages, issues: localizedIssues },
+    coverage: { ...(truncated ? { truncated } : {}), status: truncated && value.coverage.status === "sufficient" ? "partial" : value.coverage.status, processed_pages: value.coverage.processed_pages, total_pages: value.coverage.total_pages, issues: localizedIssues },
     pages: value.pages.map(page => ({ ...page, confidence: page.confidence ?? null })),
   };
 }
@@ -240,7 +242,8 @@ async function* boundedParts(blob: BlobSource, maxBytes: number, signal?: AbortS
 
 async function wholeBytes(blob: BlobSource, maxBytes: number, signal?: AbortSignal): Promise<Uint8Array> {
   const parts: Uint8Array[] = [];
-  for await (const part of boundedParts(blob, maxBytes, signal)) parts.push(part);
+  // A producer can reuse its scratch space as soon as we ask for the next part.
+  for await (const part of boundedParts(blob, maxBytes, signal)) parts.push(Buffer.from(part));
   return parts.length === 1 ? parts[0]! : Buffer.concat(parts);
 }
 
@@ -511,14 +514,21 @@ export async function readMaterialFile(source: { file_name: string; path: string
       length += bytesRead;
     }
   } finally { await handle.close(); }
+  options.signal?.throwIfAborted();
   const cut = length < source.size;
   const bytes = cut ? part.subarray(0, wholeCharacters(part.subarray(0, length))) : part.subarray(0, length);
   const read = type === "html" ? await runHtmlWorker(new Uint8Array(bytes), format?.document, true, limits, options) : extractMaterialText(bytes, format?.document, true, limits);
   return !cut || read.coverage.truncated ? read : { ...read, coverage: { ...read.coverage, status: read.text ? "partial" : "insufficient", truncated: true, issues: [...read.coverage.issues, readWorkbenchText("workbench.material.issue.text-limit")] } };
 }
 
-/** How much of a cut UTF-8 text is whole characters: its last few bytes may be the start of one. */
+/** A marked UTF-16 file can end mid-unit or between surrogates. Otherwise keep the complete UTF-8 prefix. */
 function wholeCharacters(bytes: Uint8Array): number {
+  const little = bytes[0] === 0xff && bytes[1] === 0xfe;
+  if (little || (bytes[0] === 0xfe && bytes[1] === 0xff)) {
+    const end = bytes.byteLength - bytes.byteLength % 2;
+    const high = bytes[end - (little ? 1 : 2)]!;
+    return high >= 0xd8 && high <= 0xdb ? end - 2 : end;
+  }
   let start = bytes.length - 1;
   while (start > bytes.length - 4 && start >= 0 && (bytes[start]! & 0xc0) === 0x80) start -= 1;
   const lead = bytes[start] ?? 0, need = lead >= 0xf0 ? 4 : lead >= 0xe0 ? 3 : lead >= 0xc0 ? 2 : 1;
@@ -530,7 +540,7 @@ function formatDocumentWarning(warning: DocumentWorkerWarning): string {
     case "nested-archive": return readWorkbenchText("workbench.material.warning.nested-archive", undefined, textArgs({ name: warning.name }));
     case "unsupported-file": return readWorkbenchText("workbench.material.warning.unsupported-file", undefined, textArgs({ name: warning.name }));
     case "docx-images": return readWorkbenchText("workbench.material.warning.docx-images", undefined, textArgs({ count: warning.count }));
-    case "word-note": return readWorkbenchText("workbench.material.warning.word-note", undefined, textArgs({ message: warning.message }));
+    case "word-note": return readWorkbenchText("workbench.material.warning.word-note");
     case "empty-body": return readWorkbenchText("workbench.material.warning.empty-body");
     case "ignored-metadata": return readWorkbenchText("workbench.material.warning.ignored-metadata", undefined, textArgs({ name: warning.name, count: warning.count }));
   }

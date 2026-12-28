@@ -45,7 +45,7 @@ private func checkFile(_ path: String) throws -> URL {
     let url = URL(fileURLWithPath: path)
     let values = try url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey])
     guard values.isRegularFile == true, values.isSymbolicLink != true else { throw MaterialError.failure("invalid_file", "Material must be a regular file") }
-    guard let size = values.fileSize, size > 0, size <= 32 * 1024 * 1024 else { throw MaterialError.failure("file_too_large", "File size must be between 1 byte and 32 MB") }
+    guard let size = values.fileSize, size > 0, size <= 32 * 1024 * 1024 else { throw MaterialError.failure("file_too_large", "File size must be between 1 byte and 32 MiB") }
     return url
 }
 private func recognitionLanguage(_ tag: String, supported: [String]) -> String? {
@@ -171,6 +171,7 @@ private func extractPDF(_ url: URL, languages: [String]?, preferred: String?) th
                     text = result.0
                     confidence = result.1
                     method = "vision-ocr"
+                    if text.isEmpty { issueCodes.append(MaterialIssue("pdf_page_empty", page: index + 1)) }
                 } catch MaterialError.failure("unsupported_language", let message) {
                     languageFailure = MaterialError.failure("unsupported_language", message)
                     issueCodes.append(MaterialIssue("unsupported_language", page: index + 1))
@@ -181,8 +182,8 @@ private func extractPDF(_ url: URL, languages: [String]?, preferred: String?) th
                 issueCodes.append(MaterialIssue("pdf_page_render_failed", page: index + 1))
             }
         }
-        if text.isEmpty { issueCodes.append(MaterialIssue("pdf_page_empty", page: index + 1)) }
-        if characterCount + text.count > maximumCharacters {
+        let count = characterCount + text.count
+        if count > maximumCharacters || (count == maximumCharacters && index + 1 < document.pageCount) {
             text = String(text.prefix(maximumCharacters - characterCount))
             issueCodes.append(MaterialIssue("character_limit", limit: maximumCharacters))
         }

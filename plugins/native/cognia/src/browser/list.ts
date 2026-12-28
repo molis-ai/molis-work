@@ -175,16 +175,21 @@ export const reload = (page: CogniaPage): Promise<void> => load(page).catch((err
   molisWorkRequest.show(part(slot, "p"), error, undefined, steps);
 });
 
-/** The list as it is without any filter, and the words put away. */
-export async function clearFilters(page: CogniaPage, source = ""): Promise<void> {
-  for (const name of ["search", "domain", "source"] as const) q<HTMLInputElement>(page, `[data-cognia-${name}]`).value = "";
-  if (source) {
-    const select = q<HTMLSelectElement>(page, "[data-cognia-source]");
-    if (![...select.options].some(choice => choice.value === source)) select.add(new Option("", source));
-    select.value = source;
+/** A group can open before the first page has supplied the choices. Keep selected IDs for that initial read. */
+export function setFilters(page: CogniaPage, query: string, domain: string, source: string): void {
+  clearTimeout(page.timer);
+  q<HTMLInputElement>(page, "[data-cognia-search]").value = query;
+  for (const [key, value] of Object.entries({ domain, source })) {
+    const select = q<HTMLSelectElement>(page, `[data-cognia-${key}]`);
+    if (value && ![...select.options].some(choice => choice.value === value)) select.add(new Option("", value));
+    select.value = value;
   }
   window.molisFit?.(q<HTMLTextAreaElement>(page, "[data-cognia-search]"));
   page.picks.clear();
   page.paintPicks();
+}
+
+export async function clearFilters(page: CogniaPage, source = ""): Promise<void> {
+  setFilters(page, "", "", source);
   await load(page);
 }

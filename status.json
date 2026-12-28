@@ -1,6 +1,6 @@
 {
   "revision": "29d3934427f91e2bfda9889cb6c2e6bebb40878c",
-  "generatedAt": "2026-12-28T01:59:12Z",
+  "generatedAt": "2026-12-28T02:00:20Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 3,
@@ -10517,6 +10517,10 @@
     {
       "number": 4367,
       "title": "原件取消登记后停止交付正文，按本次选择和读取上限加载文件"
+    },
+    {
+      "number": 4368,
+      "title": "fix(workbench): 编辑或关闭凭据表单后停止重试，移除连接前明确账号"
     }
   ]
 }

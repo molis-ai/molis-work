@@ -10,7 +10,7 @@ import { fakeBoundActionClient } from "@molis-ai/molis-work-test-kit";
 import { ActionError, bindActionClient, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
-import { LocalProjectDatabase, molisWorkOnboardingStatus, watchPluginManifests, molisWorkHostProjectReference, onboardingTakers, type OnboardingTaker } from "@molis-ai/molis-work-app-local-host/testing";
+import { LocalProjectDatabase, createPeriodicTasks, projectDeletedHooksFor, molisWorkOnboardingStatus, watchPluginManifests, molisWorkHostProjectReference, onboardingTakers, type OnboardingTaker } from "@molis-ai/molis-work-app-local-host/testing";
 import { codingManifest } from "@molis-ai/molis-work-plugin-coding";
 import { test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
@@ -30,7 +30,7 @@ import { readRecords } from "@molis-ai/molis-work-service-observation";
 import { presentContextJourney, withContextJourneys, type ContextJourney } from "../apps/local-host/dist/context-onboarding-store.js";
 import { prepareContextDocument } from "../apps/local-host/dist/context-onboarding-documents.js";
 import { readProjectArrival } from "../apps/local-host/dist/project-arrival.js";
-import { chooseCodeFolder, contextReferenceText, selectContextSources, stageContextFile, startContextJourney, waitContextJourney, adoptContextJourney, readContextJourney, removeIdleJourneyStaging, reopenContextJourney } from "../apps/local-host/dist/context-onboarding-service.js";
+import { chooseCodeFolder, contextReferenceText, selectContextSources, stageContextFile, startContextJourney, waitContextJourney, adoptContextJourney, readContextJourney, registerOnboardingStagingCleanup, removeIdleJourneyStaging, reopenContextJourney } from "../apps/local-host/dist/context-onboarding-service.js";
 import { codeRoot, contextSources, readContextSource, readOnboardingMail } from "../apps/local-host/dist/context-onboarding-sources.js";
 import { contextOnboardingActions, contextOnboardingDoor, contextOnboardingProvider, type ContextOnboardingEntry } from "../apps/local-host/dist/context-onboarding-service.js";
 import { ActionService } from "@molis-ai/molis-work-kernel";
@@ -671,6 +671,33 @@ test('ONB-LIM-09 staging of a round left for 30 days or already finished is remo
   const reopened = readContextJourney(dir, idle);
   assert.equal(reopened.requires_reselection, true); assert.deepEqual(reopened.failure, { code: "actions.expired", text_key: "common.error.conflict" });
   assert.ok((await stat(stranger)).isDirectory(), 'a directory that is no round is not this cleanup\'s');
+});
+
+// The staged copies are the person's own files: they go with the project whose round took them, not 30 days later.
+test('BL-onboarding-journeys-project-deleted deleting a project removes what its onboarding rounds staged; other rounds keep theirs, and a closed Host leaves no step', async t => {
+  const dir = await home(t), gone = randomUUID(), kept = randomUUID(), late = randomUUID();
+  const roundDir = (id: string) => join(dir, 'context-onboarding', 'journeys', id);
+  const stage = async (id: string, project: string) => { withContextJourneys(dir, s => { s.create(id, project); }); await stageContextFile(dir, id, 'a.md', Buffer.from('# A\n\nFact.')); };
+  await stage(gone, 'project-gone'); await stage(kept, 'project-kept');
+  const owners = () => projectDeletedHooksFor(dir).owners(), ids = () => owners().map(owner => owner.id);
+  const deleteProject = async (project: string) => { for (const owner of owners()) if (['context-onboarding', 'onboarding-staging'].includes(owner.id)) await owner.clear(project); };
+  const periodic = createPeriodicTasks();
+  try {
+    registerOnboardingStagingCleanup(dir, periodic);
+    assert.ok(ids().indexOf('context-onboarding') >= 0 && ids().indexOf('context-onboarding') < ids().indexOf('onboarding-staging'), 'the rounds are forgotten before their files are looked at');
+    await deleteProject('project-gone');
+    await assert.rejects(stat(roundDir(gone)), { code: 'ENOENT' });
+    assert.ok((await stat(roundDir(kept))).isDirectory());
+    assert.equal(readContextJourney(dir, kept).requires_reselection, undefined, 'another project\'s round goes on with its files');
+  } finally { await periodic.stop(); }
+  assert.equal(ids().includes('onboarding-staging'), false);
+
+  await stage(late, 'project-late');
+  await deleteProject('project-late');
+  assert.ok((await stat(roundDir(late))).isDirectory(), 'without a Host only the round is forgotten');
+  assert.equal(await removeIdleJourneyStaging(dir), 1, 'what the next start does');
+  await assert.rejects(stat(roundDir(late)), { code: 'ENOENT' });
+  assert.ok((await stat(roundDir(kept))).isDirectory());
 });
 
 // A round whose staging went asks to choose again: neither a start nor an adoption goes on, and what the round recorded stays as it was.

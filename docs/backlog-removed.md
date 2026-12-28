@@ -28,6 +28,10 @@
 | BL-008 | 委托验收通过 | 2026-12-26，[工作台整体视觉与窄窗层级](qa/2026-12-26/backlog-acceptance.md)。 |
 | BL-017 | 历史已结，清除重复待办 | 2026-12-26，[已接受侧栏验证，私人站点未登录](qa/2026-12-26/backlog-acceptance.md)。 |
 | BL-105 | 委托验收通过 | 2026-12-26，[项目选择、开场、引导与更新页](qa/2026-12-26/backlog-acceptance.md)。 |
+| BL-first-screen-pty-client | 已完成 | 2026-12-28 核对：助理终端、角色导入和插件页都在打开终端时才加载 `/desktop/pty-client.js`；`tests/assistant-terminal.e2e.test.ts` 与 `tests/settings-modules.e2e.test.ts` 验证没打开时不加载。 |
+| BL-board-refresh-size | 接口已删除 | 2026-12-28 核对：`/api/board/refresh` 随 [#3402](https://github.com/molis-ai/molis-work/pull/3402) 删除，产品代码里已没有调用。 |
+| BL-studio-replaced-package-error | 已完成 | 2026-12-28 核对：[#3496](https://github.com/molis-ai/molis-work/pull/3496) 起先核对是不是同一份构建，再判断有没有构建；`tests/plugin-studio-build.test.ts` 分别验证目录移开和换新两种情形。 |
+| BL-platform-live-announcer | 已完成 | 2026-12-28，播报原语已随 [#2524](https://github.com/molis-ai/molis-work/pull/2524) 进平台；最后一处在同一行上切换角色的审批卡改用它。各页面自己固定角色的状态行保留。 |
 | BL-945 | 委托验收通过 | 2026-12-26，[状态环在组件板与 Goals 中的呈现](qa/2026-12-26/backlog-acceptance.md)。 |
 | BL-946 | 委托验收通过 | 2026-12-26，[空项目首次新建 Goal 的触发时机](qa/2026-12-26/backlog-acceptance.md)。 |
 | BL-947 | 旧要求已替换 | 2026-12-26，[旧首页日期条与按日轮询已移除](qa/2026-12-26/backlog-acceptance.md)。 |
@@ -35,6 +39,7 @@
 | BL-949 | 委托验收通过 | 2026-12-26，[从模型设置返回保留资料选择](qa/2026-12-26/backlog-acceptance.md)。 |
 | BL-951 | 委托验收通过 | 2026-12-26，[标签组的层级与颜色，仅 PTG-10](qa/2026-12-26/backlog-acceptance.md)。 |
 | BL-995 | 委托验收通过 | 2026-12-26，[首个项目前后的判断规则](qa/2026-12-26/backlog-acceptance.md)。 |
+| BL-onboarding-journeys-project-deleted | 已实现并删除 | 2026-12-27，删项目时引导忘掉它的记录，随后由引导自己的定期清理立即删掉暂存文件；没有 Host 在运行时，下次启动清掉。没有改用 `blobs/`：那里按成果保管原件，不适合临时副本 |
 | BL-assistant-maximized | 委托验收通过 | 2026-12-26，[助理最大化与还原 WLN-41～45](qa/2026-12-26/backlog-acceptance.md)。 |
 | BL-b47-package-install-discard-kept-data | 旧要求已替换 | 2026-12-26，[按插件 UUID 重装并沿用已保留数据](qa/2026-12-26/backlog-acceptance.md)。 |
 | BL-b91b1-sessions-workbench-organize-entry | 委托验收通过 | 2026-12-26，[外部会话在项目内整理 SRB-19～21](qa/2026-12-26/backlog-acceptance.md)。 |
@@ -377,7 +382,7 @@
 | BL-b44-shared-styles-plugin-names | 已完成并删除 | 2026-11-22 第 44 批复核阶段 5（[#2258](https://github.com/molis-ai/molis-work/pull/2258)）提前结清（PEQ-08）：平台共用样式（`packages/design-system/src/`、`apps/workbench/src/styles/`）中的 `.goal-*` / `.inbox-*` / `.shelf-*` / `.coding-*` / `.git-*` / `.form-tabs` / `[data-feed-*]` 等插件点名全部泛化为平台中性名（`.mw-object-status`、`.mw-collection-*`、`.mw-tree`、`.mw-reference-*`、`.mw-detail-context`、`.mw-stage-tabs`、`[data-stage-custom-layout]`、`[data-stage-danger]`、`[data-mw-plain-input]`、`[data-craft-land]`、`[data-craft-focal]`、`[data-record-owner]`）或迁回所属插件样式表；`scripts/gates/plugin-styles.mjs` 新增 `findSharedStylePluginSelectors` 永久门禁并在 `tests/plugin-styles-gate.test.ts` 补齐变异测试（原 #2259 / #2251 规划于第 91/91B 批的同类去插件名清理已提前落实，`44B`/`91-0c`/`91B` 只需承接容器/布局升级、G1 门禁协同与预算复核） |
 | BL-project-arrival-goals-direct-read | 已完成并删除 | 2026-11-22 第 44 批复核结清：`goalsHostActions` 已删除；`apps/local-host/src/project-arrival-http.ts` 改为经动作目录发现通用 `isResumeSummaryAction` 并读平台项目指导 `pinnedProjectGuidanceRead`（第 44 批 #2155 / #2187 / #2192） |
 | BL-memory-session-kinds | 已完成并删除 | 2026-11-22 第 44 批复核结清：`packages/contracts/src/services/memory-session.ts` 已改用通用 `MemoryScene`/`MEMORY_SESSION_SCENE_SCHEMA`，`apps/local-host/src/memory/memory-session-binding.ts` 与 `memory-learning.ts` 已按 `isMemorySessionBindingAction` + `pluginMemoryScene` 泛化发现（第 44 批 44-5 与 #2209） |
-| BL-637 | 已由平台通用工作终端替代并删除 | 2026-11-22 第 44 批复核结清：第 44 批 44-4（PEQ-17）已删除 `startGoalTerminalClient`，改为平台通用对象工作终端 `startWorkTerminalClient()`（`apps/workbench/src/terminal-client.ts`，任何声明 `work_terminals` 的插件共用）；`/desktop/pty-client.js` 按需加载仍由 [BL-first-screen-pty-client](../specs/backlog/BL-first-screen-pty-client.md) 跟踪 |
+| BL-637 | 已由平台通用工作终端替代并删除 | 2026-11-22 第 44 批复核结清：第 44 批 44-4（PEQ-17）已删除 `startGoalTerminalClient`，改为平台通用对象工作终端 `startWorkTerminalClient()`（`apps/workbench/src/terminal-client.ts`，任何声明 `work_terminals` 的插件共用）；`/desktop/pty-client.js` 按需加载见 `BL-first-screen-pty-client`（已完成） |
 | BL-178 | 已完成并删除 | 2026-11-22 第 44 批复核结清：第 44 批 44-5（PEQ-09）已将平台材料模型缓存迁至独立平台目录 `{home}/materials/models`（`MATERIALS_HOME_STORE`，`apps/local-host/src/material-home.ts`），不再使用 `lingguang/models` |
 | BL-1015 | 已修复并删除 | 2026-11-22 第 44 批复核结清：`plugins/native/goals/src/browser/momentum.ts`（原 `momentum-client.ts`）在未选中 Goal 时不再拼接空 `goal_id=`；`document-routes.ts:30` 与 `stage-action.ts:98` 对空 `goal_id` 亦安全归为空串而非返回 400 |
 | <a id="bl-risk-sync"></a>BL-risk-sync | 已完成并删除 | 2026-11-22，M1-B1 随 [#2223](https://github.com/molis-ai/molis-work/pull/2223) 将项目风险接入个人空间同步。Risk 拥有 `risks` 集合及其版本 1 的便携格式，传递项目内风险、业务状态、历史和带类型的引用。项目目录负责项目的身份和删除。Schedule 管理复查任务和执行状态，接收风险只写风险记录、引用和历史。[AC-M1-01](../specs/personal-cloud-sync/plugin-replication.md#verification) 在两个隔离的个人 Home 上验证了首次接收、增量更新、并发冲突、显式解决和删除标记，以及收到无效字段、重复历史事件或跨项目标识时保留原记录和历史。[Risk 回归用例](../tests/risk-plugin.test.ts#L13)。2026-11-23 用户确认结项。 |

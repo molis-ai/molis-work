@@ -31,7 +31,7 @@ import { runWithLocale, runWithRegisteredText } from "@molis-ai/molis-work-host-
 import { createFileSecretStore, resetSecretStoreCache } from "@molis-ai/molis-work-storage";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
 import { builtinIntegrationDeclarations } from "../apps/local-host/dist/integration-registry.js";
-import { renderConnectorsSettings } from "../apps/workbench/dist/settings-connectors.js";
+import { renderConnectorMark, renderConnectorsSettings } from "../apps/workbench/dist/settings-connectors.js";
 import { renderConnectorRequest } from "../apps/workbench/dist/settings-connector-guide.js";
 import { renderConnectionAccount } from "../apps/workbench/dist/settings-connectors.js";
 import { bindLocalFeedSourceAccount, createLocalFeedApplication } from "./fixtures/feed-library.js";
@@ -150,45 +150,35 @@ test("connector directory covers common Codex/Claude/Grok accounts without empty
   assert.equal(existsSync(join(ROOT, "..", "modules", "connectors")), false);
 });
 
+test("the WeCom entry uses its full service name and has no personal WeChat brand mark", () => {
+  const declarations = builtinIntegrationDeclarations();
+  const service = declarations.connectionService("wechat")!;
+  for (const locale of ["zh", "en", "ja"] as const) runWithLocale(locale, () => {
+    const card = connectorDirectory(declarations).find(row => row.connector_id === "wechat")!;
+    const title = service.word({ key: "wechat.connection.title" });
+    assert.equal(card.title, title);
+    assert.equal(card.declared_by?.title, service.word({ key: "wechat.directory.name" }));
+    const html = renderConnectorsSettings({ connectors: [card] }, { readText: text => text, escapeHtml: String, icon: () => "" });
+    assert.ok(html.includes('<h2 tabindex="-1">' + title + '</h2>'), locale);
+    assert.ok(card.auth_help && html.includes(card.auth_help), locale);
+    assert.equal(renderConnectorMark(card.connector_id, String, { mark_uri: service.markUri }), renderConnectorMark(card.connector_id, String));
+  });
+});
+
 test("Connectors settings cards distinguish account states and never echo the secret", () => {
   const gmail = HOST_CONNECTOR_DIRECTORY.find(row => row.connector_id === "gmail")!;
+  const github = HOST_CONNECTOR_DIRECTORY.find(row => row.connector_id === "github")!;
+  const wecom = HOST_CONNECTOR_DIRECTORY.find(row => row.connector_id === "wechat")!;
   const html = renderConnectorsSettings({
     connector_connections: [
       { connection_id: "11111111-1111-4111-8111-111111111111", service_id: "github", display_name: "工作 GitHub", account_label: "octocat", auth_method: "token", source: "managed", state: "connected", enabled: true },
       { connection_id: "22222222-2222-4222-8222-222222222222", service_id: "gmail", display_name: "私人 Gmail", account_label: "me@example.com", auth_method: "oauth", source: "managed", state: "reauth_required", enabled: true },
     ],
     connectors: ([
-      {
-        connector_id: "github",
-        title: "GitHub",
-        availability: "live" as const,
-        auth_kind: "oauth" as const,
-        group_id: "code" as const,
-        summary: "本机账号。Feed 拉未读通知，Functions 可勾已兑现动作。",
-        outbound_note: "已兑现动作：查看当前 GitHub 账号（github.whoami）。判断只挑，不会自动调用。",
-        capabilities: [
-          { label: "Feed 拉未读通知", fulfillment: "live" as const },
-          { label: "示例未开放能力", fulfillment: "unfulfilled" as const },
-          { label: "Functions 可勾查看当前账号（github.whoami）", fulfillment: "live" as const },
-        ],
-      },
+      { ...github, capabilities: [...github.capabilities, { label: "示例未开放能力", fulfillment: "unfulfilled" as const }] },
       gmail,
-      {
-        connector_id: "wechat",
-        title: "微信",
-        availability: "live" as const,
-        auth_kind: "token" as const,
-        group_id: "chat" as const,
-        summary: "企业微信消息。",
-        token_label: "企业微信 CorpID 与 Secret",
-        token_placeholder: "ww…:secret",
-        auth_help: "微信个人号没有稳定官方接口。这里连的是企业微信自建应用，格式 corpid:corpsecret。",
-        capabilities: [
-          { label: "订阅拉企业微信通讯录", fulfillment: "live" as const },
-          { label: "Functions 可勾查看当前账号", fulfillment: "live" as const },
-        ],
-      },
-    ]).map(card => { const declared = HOST_CONNECTOR_DIRECTORY.find(entry => entry.connector_id === card.connector_id); return { ...card, mark_uri: builtinIntegrationDeclarations().connectionService(card.connector_id)?.markUri, method_options: declared?.method_options, card: declared?.card }; }),
+      wecom,
+    ]).map(card => ({ ...card, mark_uri: builtinIntegrationDeclarations().connectionService(card.connector_id)?.markUri })),
   }, {
     readText: (text) => text,
     escapeHtml: (value) => String(value ?? ""),
@@ -205,10 +195,12 @@ test("Connectors settings cards distinguish account states and never echo the se
   assert.match(html, /<section class="connection-flow" data-connector-item="wechat" hidden>/);
   assert.match(html, /data-fulfillment="live"/);
   assert.match(html, /data-fulfillment="unfulfilled"/);
-  assert.match(html, /Feed 拉未读通知/);
-  assert.match(html, /企业微信自建应用/);
+  assert.ok(html.includes(builtinIntegrationDeclarations().connectionService("github")!.word({ key: "github.connection.inbound" })));
+  assert.ok(wecom.auth_help && html.includes(wecom.auth_help));
   assert.match(html, /type="password"[^>]*data-connector-token="gmail"/);
-  assert.match(html, /data-connector-auth="wechat" data-credential-separator=":"/);
+  const form = html.split('data-connector-auth="wechat"')[1]?.split(">")[0];
+  assert.ok(form && wecom.generation && form.includes('data-service-generation="' + wecom.generation + '"'));
+  assert.ok(form.includes('data-credential-separator=":"'));
   assert.match(html, /data-connector-token="github"/);
   assert.doesNotMatch(html, /ghp_liveTokenABCD/);
   assert.ok(gmail.outbound_note && html.includes(gmail.outbound_note));
@@ -642,7 +634,7 @@ test("deleting a Feed GitHub source keeps its connection's credential", async ()
   });
 });
 
-test("catalog Slack whoami hits auth.test and appears in Functions only while bound", async t => {
+test("Slack checks the account via auth.test and saving the connection does not register an action", async t => {
   const parsed = parsePluginManifest(catalogIntegrationManifest("slack"));
   assert.equal(parsed.plugin_uuid, "878a410b-41a8-495b-8366-727dc5ad7432");
   const home = await catalogHome(t);

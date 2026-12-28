@@ -4,10 +4,10 @@
   "locale": "ja",
   "messages": {
     "brave-search.connection.auth-help": "Brave Search API の管理画面でキーを作成します。接続時に確認のため検索を 1 回実行し、利用枠を消費する場合があります。料金と利用枠は契約プランで確認してください。",
-    "brave-search.connection.inbound": "Web 検索（既定に設定した場合に使用）",
+    "brave-search.connection.inbound": "既定の検索サービスに設定すると、Brave Search でウェブを検索します。",
     "brave-search.connection.summary": "Brave 独自のウェブインデックスを使います。料金は契約プランにより異なります。",
     "brave-search.connection.token-label": "Brave Search API キー",
-    "brave-search.setup.open-brave-search-api-keys": "Brave Search API キーを開く",
+    "brave-search.setup.open-brave-search-api-keys": "Brave Search API キーの管理画面を開く",
     "brave-search.permission.network.reason": "Brave Search でのウェブ検索とアカウント確認に使用します",
     "brave-search.permission.connections.reason": "選択したアカウントでウェブを検索します",
     "brave-search.permission.secret.reason": "安全に保存された Brave Search の接続資格情報を使用します"

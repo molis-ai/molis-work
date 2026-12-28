@@ -10,7 +10,7 @@
     "monday.task.comment": "monday · Comment on an item",
     "monday.task.comment.help": "Post an update on the specified monday item.",
     "monday.connection.auth-help": "Paste your monday.com personal API token without the Bearer prefix.",
-    "monday.connection.inbound": "Feed reads the board list",
+    "monday.connection.inbound": "Sync the list of boards visible to this account",
     "monday.connection.summary": "Boards, items, and updates.",
     "monday.connection.token-label": "monday.com API token",
     "monday.guide.mcp-link": "View the official monday MCP",

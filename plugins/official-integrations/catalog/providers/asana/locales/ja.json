@@ -4,13 +4,13 @@
   "locale": "ja",
   "messages": {
     "asana.task.search": "Asana · タスクを検索",
-    "asana.task.search.help": "Asana ワークスペースをキーワードで検索し、新しい順に表示します。",
+    "asana.task.search.help": "Asana のワークスペースをキーワードで検索し、タスクを作成日時の新しい順に表示します。",
     "asana.task.read": "Asana · タスクを読む",
     "asana.task.read.help": "Asana タスクとコメントを読みます。",
     "asana.task.create": "Asana · タスクを作成",
-    "asana.task.create.help": "指定した Asana ワークスペースにメモ付きのタスクを作成できます。",
-    "asana.connection.auth-help": "Asana の個人アクセストークンを使用します。フィードではアカウントの最初のワークスペースから自分に割り当てられた未完了タスクのみ取得します。",
-    "asana.connection.inbound": "フィードで最初のワークスペースから自分が担当する未完了タスクを取得",
+    "asana.task.create.help": "指定した Asana ワークスペースにタスクを作成します。必要に応じてメモを追加できます。",
+    "asana.connection.auth-help": "Asana の個人アクセストークンを使用します。同期対象は最初のワークスペースで自分が担当する未完了のタスクに限られます。",
+    "asana.connection.inbound": "最初のワークスペースで自分が担当する未完了のタスクを同期します。",
     "asana.connection.summary": "タスクとコメント。",
     "asana.connection.token-label": "Asana 個人アクセストークン",
     "asana.guide.mcp-connected-note": "Asana MCP の認証は通常の REST API 認証とは別です。",
@@ -26,7 +26,7 @@
     "asana.task.comment": "Asana · タスクにコメント",
     "asana.task.comment.help": "指定した Asana タスクにコメントします。",
     "asana.does.things": "タスク",
-    "asana.does.writes": "作成・変更・コメント",
+    "asana.does.writes": "タスクの作成・編集、コメントの投稿",
     "asana.does.watches": "最初のワークスペースで自分が担当する未完了タスク"
   }
 }

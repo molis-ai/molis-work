@@ -10,8 +10,8 @@
     "onedrive.file.rename.description": "Change the file name in its current OneDrive folder.",
     "onedrive.file.upload": "Upload a file to OneDrive",
     "onedrive.file.upload.description": "Upload the selected file as Upload.bin to the drive root. If a file with that name exists, OneDrive assigns a new name.",
-    "onedrive.connection.auth-help": "Use a Microsoft Graph token with Files.Read to list files, Files.Read.All to search, and Files.ReadWrite to upload or rename files.",
-    "onedrive.connection.inbound": "Find OneDrive files and get their links",
+    "onedrive.connection.auth-help": "Use a Microsoft Graph token with User.Read to verify your account, Files.Read to list files, Files.Read.All to search, and Files.ReadWrite to upload or rename files.",
+    "onedrive.connection.inbound": "Find OneDrive files and links. Sync picks up new and modified files after the first check.",
     "onedrive.connection.summary": "Files in the selected account’s OneDrive.",
     "onedrive.connection.token-label": "Microsoft Graph access token",
     "onedrive.guide.cli-link": "View Microsoft Graph PowerShell",
@@ -27,6 +27,6 @@
     "onedrive.permission.secret.reason": "Use your securely stored OneDrive connection credentials",
     "onedrive.does.things": "files",
     "onedrive.does.writes": "uploading or renaming",
-    "onedrive.does.watches": "changed files"
+    "onedrive.does.watches": "new or modified files"
   }
 }

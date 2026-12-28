@@ -4,7 +4,7 @@
   "locale": "ja",
   "messages": {
     "salesforce.record.search": "レコードを検索",
-    "salesforce.record.search.description": "Salesforce の対象オブジェクトをキーワードで検索し、取得項目を API 名で指定できます。結果が 250 件または 2,000 件の場合、すべて表示されていない可能性があります。条件を絞ってください。",
+    "salesforce.record.search.description": "Salesforce のオブジェクトをキーワードで検索し、取得項目を API 名で指定できます。通常は最大 250 件、一部の検索では最大 2,000 件です。上限に達した場合は条件を絞ってください。",
     "salesforce.record.read": "レコードを取得",
     "salesforce.record.read.description": "オブジェクトの API 名とレコード ID で Salesforce のレコードを取得します。",
     "salesforce.record.create": "レコードを作成",
@@ -12,7 +12,7 @@
     "salesforce.record.update": "レコードを更新",
     "salesforce.record.update.description": "Salesforce のレコードを ID で指定し、選んだ項目を更新します。",
     "salesforce.connection.auth-help": "インスタンス URL 欄に https://yourorg.my.salesforce.com のような完全な URL を入力し、アクセストークンは専用の欄に貼り付けてください。",
-    "salesforce.connection.inbound": "フィードで Salesforce タスクの更新を取得",
+    "salesforce.connection.inbound": "Salesforce タスクの更新を同期",
     "salesforce.connection.summary": "CRM オブジェクトとレコード。",
     "salesforce.connection.token-label": "Salesforce インスタンスとアクセストークン",
     "salesforce.credential.instance-url": "インスタンス URL",

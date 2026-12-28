@@ -8,8 +8,8 @@
     "sentry.issue.read": "Sentry · Read an issue and stack traces",
     "sentry.issue.read.help": "Read a Sentry issue and stack frames from its latest event.",
     "sentry.cli.note": "This connects to the official Sentry cloud service at sentry.io.",
-    "sentry.connection.auth-help": "Use a Sentry user or organization token with event:read and org:read. Changing issue status also requires event:write.",
-    "sentry.connection.inbound": "Feed lists issues for the connected Sentry organization",
+    "sentry.connection.auth-help": "Use a Sentry user or organization token with event:read and org:read. If the token covers multiple organizations, only the first by organization ID is synced. Changing issue status also requires event:write.",
+    "sentry.connection.inbound": "Sync issues from the connected Sentry organization",
     "sentry.connection.summary": "Issues and stack traces.",
     "sentry.connection.token-label": "Sentry auth token",
     "sentry.guide.cli-link": "Sentry CLI",
@@ -21,7 +21,7 @@
     "sentry.permission.secret.reason": "Use your securely stored Sentry connection credentials",
     "sentry.issue.status": "Sentry · Change issue status",
     "sentry.issue.status.help": "Resolve, ignore or reopen a Sentry issue.",
-    "sentry.does.things": "errors",
+    "sentry.does.things": "issues and stack traces",
     "sentry.does.writes": "changing issue status",
     "sentry.does.watches": "issues in the connected organization"
   }

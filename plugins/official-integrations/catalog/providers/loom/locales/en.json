@@ -3,8 +3,8 @@
   "owner": "5fde6e3b-08f6-4b8c-b00b-6a490a7c8515",
   "locale": "en",
   "messages": {
-    "loom.connection.auth-help": "Use Rovo MCP to connect to Loom.",
-    "loom.connection.inbound": "MCP reads recordings and comments",
+    "loom.connection.auth-help": "Link your Loom workspace to an Atlassian site, then connect through Rovo MCP.",
+    "loom.connection.inbound": "Read recordings and comments through Rovo MCP",
     "loom.connection.summary": "Read recordings from a linked site through Atlassian Rovo MCP.",
     "loom.connection.purpose": "Access the Loom recordings and comments you’ve authorized through Atlassian Rovo.",
     "loom.guide.mcp-link": "View Atlassian Rovo MCP",

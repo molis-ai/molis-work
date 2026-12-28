@@ -3,8 +3,8 @@
   "owner": "5fde6e3b-08f6-4b8c-b00b-6a490a7c8515",
   "locale": "ja",
   "messages": {
-    "loom.connection.auth-help": "Rovo MCP 経由で Loom に接続してください。",
-    "loom.connection.inbound": "MCP で録画とコメントを取得",
+    "loom.connection.auth-help": "Loom ワークスペースを Atlassian サイトに連携してから、Rovo MCP で接続してください。",
+    "loom.connection.inbound": "Rovo MCP で録画とコメントを取得",
     "loom.connection.summary": "Atlassian Rovo MCP 経由で連携サイトの録画を読み取ります。",
     "loom.connection.purpose": "Atlassian Rovo を通じて、許可した Loom の録画とコメントにアクセスします。",
     "loom.guide.mcp-link": "Atlassian Rovo MCP を見る",

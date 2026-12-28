@@ -3,9 +3,9 @@
   "owner": "e66a8469-ade7-492c-9402-57ab9c204a1a",
   "locale": "en",
   "messages": {
-    "bitbucket.connection.auth-help": "Enter your Atlassian email and Bitbucket API token in separate fields. For OAuth, choose the OAuth connection method.",
-    "bitbucket.connection.inbound": "Read pull requests and comments on demand. Feed subscriptions aren’t available.",
-    "bitbucket.connection.summary": "Repositories and pull requests.",
+    "bitbucket.connection.auth-help": "Enter your Atlassian email and Bitbucket API token in separate fields. To sign in through your browser, choose OAuth.",
+    "bitbucket.connection.inbound": "Read pull requests and comments on demand. You can’t subscribe to updates.",
+    "bitbucket.connection.summary": "Pull requests and comments.",
     "bitbucket.connection.token-label": "Bitbucket token",
     "bitbucket.connection.token-placeholder": "Atlassian email and API token",
     "bitbucket.credential.atlassian-email": "Atlassian email",
@@ -14,7 +14,7 @@
     "bitbucket.guide.mcp-link": "View Atlassian Rovo MCP",
     "bitbucket.guide.oauth-link": "View Bitbucket OAuth 2.0",
     "bitbucket.guide.token-note": "Enter your Atlassian email and Bitbucket API token in separate fields.",
-    "bitbucket.oauth.note": "Set account, repository and pullrequest in the consumer. To post comments through this connection, also select pullrequest:write.",
+    "bitbucket.oauth.note": "Enable account, repository and pullrequest in the OAuth consumer. To post comments, also enable pullrequest:write.",
     "bitbucket.setup.create-atlassian-api-token": "Create Atlassian API token",
     "bitbucket.permission.network.reason": "Read Bitbucket account data and perform the external actions you approve",
     "bitbucket.permission.connections.reason": "Use the account you choose to run actions you request",
@@ -25,7 +25,7 @@
     "bitbucket.pull.read.help": "Read a Bitbucket pull request with its description and comments.",
     "bitbucket.pull.comment": "Bitbucket · Comment on a pull request",
     "bitbucket.pull.comment.help": "Post a comment on the specified Bitbucket pull request.",
-    "bitbucket.does.things": "PRs",
-    "bitbucket.does.writes": "commenting on PRs"
+    "bitbucket.does.things": "pull requests",
+    "bitbucket.does.writes": "commenting on pull requests"
   }
 }

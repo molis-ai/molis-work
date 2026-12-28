@@ -3,8 +3,8 @@
   "owner": "db1dd390-e7b4-4453-8ee1-0bbc9270c548",
   "locale": "en",
   "messages": {
-    "discord.connection.auth-help": "Use a Discord Bot Token. This app sends the Bot prefix. The bot must belong to every server you want to read.",
-    "discord.connection.inbound": "Feed reads the server list",
+    "discord.connection.auth-help": "Paste the bot token without the Bot prefix. The bot must be a member of each server you want to read.",
+    "discord.connection.inbound": "Sync the list of servers the connected account has joined.",
     "discord.connection.summary": "Servers and channels.",
     "discord.connection.token-label": "Discord Bot Token",
     "discord.guide.oauth-link": "View Discord OAuth2",

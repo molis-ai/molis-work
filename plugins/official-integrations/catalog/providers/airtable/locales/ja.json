@@ -10,7 +10,7 @@
     "airtable.record.read": "Airtable · レコードを読む",
     "airtable.record.read.help": "ID を指定して Airtable レコードを読みます。",
     "airtable.connection.auth-help": "Airtable の個人アクセストークンを使用します。テーブル構造には schema.bases:read、レコードの読み取りには data.records:read、書き込みには data.records:write が必要です。",
-    "airtable.connection.inbound": "フィードでベース一覧を取得",
+    "airtable.connection.inbound": "アクセスできる Airtable ベースの一覧を同期します。",
     "airtable.connection.summary": "テーブルとレコード。",
     "airtable.connection.token-label": "Airtable 個人アクセストークン",
     "airtable.guide.mcp-link": "Airtable 公式 MCP を見る",

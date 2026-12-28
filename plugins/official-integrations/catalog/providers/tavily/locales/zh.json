@@ -4,8 +4,8 @@
   "locale": "zh",
   "messages": {
     "tavily.connection.auth-help": "从 Tavily 控制台复制以 tvly- 开头的 API 密钥。连接时通过查询用量验证密钥，不执行搜索。",
-    "tavily.connection.inbound": "网页搜索（设为默认后使用）",
-    "tavily.connection.summary": "供 AI 使用的网页搜索，额度和费用以 Tavily 账号方案为准。",
+    "tavily.connection.inbound": "设为默认搜索服务后，用 Tavily 搜索网页。",
+    "tavily.connection.summary": "搜索网页并获取内容摘要。额度和费用取决于你的 Tavily 套餐。",
     "tavily.connection.token-label": "Tavily API 密钥",
     "tavily.setup.open-tavily-api-keys": "打开 Tavily 控制台",
     "tavily.permission.network.reason": "使用 Tavily 进行网页搜索与账号状态检查",

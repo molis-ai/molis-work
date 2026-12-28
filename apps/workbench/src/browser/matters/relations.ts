@@ -5,7 +5,7 @@ import { dayWords } from "../../matters-words.js";
 import type { MainlineViewResponse } from "../mainline-ui.js";
 import type { MattersHost } from "./ports.js";
 
-// How the person's matters bear on each other, as their page says it (122-3, docs/design/whole-product, `draft-links`). The service finds them; here
+// How the person's matters bear on each other, as their page says it (122-3, specs/work-mainline/contract-design.md §11). The service finds them; here
 // they are put in words. The page draws one at a time, between the two rows it is about; all of a matter's are at the end of what is in it.
 
 /** The relation the page draws. `a`, `b`: the two matters as they are listed, the one that goes first, or began, at the top. `passed`: it was just put away, and can be taken back. */

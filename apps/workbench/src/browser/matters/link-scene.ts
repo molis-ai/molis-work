@@ -4,7 +4,7 @@ import { still } from "./fly.js";
 import { asOrdered, type Linked, otherOf } from "./relations.js";
 
 /**
- * Two matters that bear on each other, on the matters page (122-3, docs/design/whole-product, `draft-links`). At rest, hairlines run from their two
+ * Two matters that bear on each other, on the matters page (122-3, specs/work-mainline/contract-design.md §11). At rest, hairlines run from their two
  * rows into the words at the end of the later one. Pressed, the two names walk to the front, everything else steps back, and across from them
  * stands what it is about and what the person can do; answered, they stand in their order and walk back into the page. Nothing of it
  * leaves the column the matters have. Who asked for less motion sees each end at once.

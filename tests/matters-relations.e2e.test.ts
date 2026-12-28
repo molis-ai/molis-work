@@ -11,7 +11,7 @@ import type { IssueModelBehavior } from "./fixtures/issue-model.js";
 import { foldConversation } from "./fixtures/workbench-bar.js";
 
 /**
- * How matters bear on each other, on their page (122-3, docs/design/whole-product `draft-links`), run by the real Host with a scripted model: conversations,
+ * How matters bear on each other, on their page (122-3, specs/work-mainline/contract-design.md §11), run by the real Host with a scripted model: conversations,
  * each in a matter of its own, change to-dos. The page draws the two together; pressed, both come to the front with what the person can do about it.
  */
 const FACE = ".mt-face", NOW = `document.querySelector('${FACE} [data-stop=now] .mt-title')?.textContent`, LINK = `${FACE} .mt-link[data-at=later]`, SCENE = ".mt-scene";

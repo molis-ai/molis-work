@@ -1,6 +1,6 @@
 {
-  "revision": "43ee7e917d617235456068c0caa5628df10cc5a4",
-  "generatedAt": "2026-12-28T11:27:50Z",
+  "revision": "0c32a1b7d9b86d74da7e4b08aad940fe6de43b09",
+  "generatedAt": "2026-12-28T11:32:40Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 5,
@@ -8978,7 +8978,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/43ee7e917d617235456068c0caa5628df10cc5a4/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/0c32a1b7d9b86d74da7e4b08aad940fe6de43b09/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10292,10 +10292,6 @@
       "title": "补全定时任务撤权检查，按实际到期和暂停区间安排投递"
     },
     {
-      "number": 4317,
-      "title": "隔离内存项目的插件安装记录，修正按插件查询的范围"
-    },
-    {
       "number": 4322,
       "title": "修复 Cognia 改标题后文件内容变化和长标题同步失败，明确提问范围与版本出处"
     },
@@ -10818,6 +10814,14 @@
     {
       "number": 4509,
       "title": "选择第一步后再创建工作流，窄屏直达插件"
+    },
+    {
+      "number": 4510,
+      "title": "区分历史与成果并支持放弃新建数据表"
+    },
+    {
+      "number": 4511,
+      "title": "助理读旧附件时，过程行写出是哪一份"
     }
   ]
 }

@@ -382,8 +382,8 @@ export async function measurePanel(t: TestContext, session: LoadingSession, samp
   }
 }
 
-/** A person's machine answers within 100 ms. The shared CI runners do the same work 1.3 to 1.8 times slower and differ from one
- * another, so there the limit only catches a page that waits for something it should not. */
+/** A person's machine answers within 100 ms. The shared CI runners are slower and differ from one another by a third (the same
+ * panel took 80 ms on one and 115 ms on the next), so there the limit only catches a page that waits for something it should not. */
 const LIMIT_MS = process.env.CI === "true" ? 200 : 100;
 
 export function reportSamples(t: TestContext, samples: Sample[], repetitions: number) {

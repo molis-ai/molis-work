@@ -5,16 +5,17 @@ import type { IntegrationSourceReadMethod, PluginConnectionCredentialDeclaration
 import { type ConnectorCallControl, type ConnectorConnectionRecord, type ConnectorRequestService, type SourceAccountClient, connectorErrors } from "@molis-ai/molis-work-contracts/services/connector-host";
 import { type PluginConnectionDispatch, type PluginConnectionTarget, type SourceAccountPort, assertSourceAccountMethod, currentPluginInvocation } from "@molis-ai/molis-work-plugin-runtime";
 import { assertJsonMatches, createExecutionLifetime, isRecord } from "@molis-ai/molis-work-plugin-sdk";
+import { oauthValueTemplate } from "@molis-ai/molis-work-plugin-sdk/oauth";
 import { listArg } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { createFileSecretStore, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
 import {
   dropHomeTable, existingHomeTable, homeSlot, homeTable, type PublicHttpsFailure, type PublicHttpsTestServer, type PublicLookup, sendPublicHttps, sendPublicHttpsResponse,
 } from "@molis-ai/molis-work-host-base";
 import { cliConnectionApi, credentialEcho, inspectCliConnection } from "./cli.js";
-import { connectorHost } from "./connector-host.js";
+import { connectorHost, type SourceAccountScope } from "./connector-host.js";
 import { oauthRefreshGuard } from "./oauth-authorization.js";
-import { credentialHeader, gatewayUrl, type OAuthNetwork, tokenParts } from "./oauth-declarations.js";
-import { apiOAuthContext, ApiOAuthError, resolveApiOAuthToken } from "./oauth-refresh.js";
+import { credentialHeader, gatewayUrl, oauthListKey, type OAuthNetwork, tokenParts } from "./oauth-declarations.js";
+import { apiOAuthContext, ApiOAuthError, boundMethod, type OAuthConfiguration, resolveApiOAuthToken } from "./oauth-refresh.js";
 import { type ConnectorConnectionStore, pluginBindingScope } from "./store-connections.js";
 import {
   apiOAuthConnectionId, hasConnectorsStore, lastConnectorCheck, onConnectorResourcesClose, replacedOAuthShape, subscribeConnectorChanges,
@@ -262,6 +263,7 @@ export interface SourceAccountCall {
   readonly readMethods?: readonly IntegrationSourceReadMethod[];
   /** Manifest-declared reads by POST, each with its exact address and the closed shape of its body. */
   readonly readPosts?: readonly SourceReadPost[];
+  readonly oauthRoute?: SourceAccountScope["oauthRoute"];
   readonly install_id: string;
   granted(permission: string): boolean;
 }
@@ -315,14 +317,16 @@ export function sourceAccountRequests(home: string, call: SourceAccountCall, opt
     describe() {
       granted();
       if (!hasConnectorsStore(home)) return { bound: true, state: "disconnected" };
-      return withConnectorConnections(home, store => {
+      return withConnectorConnections(home, (store, readProtocol) => {
         const connection = store.get(call.connection_id);
         if (!connection || store.addressChange(connection)) return { bound: true, state: "disconnected" as const };
         const matchesService = connection.service_id === call.service_id;
         const state = matchesService ? shownState(home, connection, store.state(connection), lastConnectorCheck(store, connection.connection_id)) : "disconnected";
         const origin = matchesService && service?.tenant ? store.targetOrigin(connection.connection_id) : null;
         const isOAuth = matchesService && connection.auth_method === "oauth";
-        const rawOAuthContext = isOAuth ? apiOAuthContext(home, connection.connection_id) : undefined;
+        const rawOAuthContext = !isOAuth ? undefined : call.oauthRoute
+          ? selectedRoute(call, readProtocol<OAuthConfiguration>(connection.connection_id))
+          : apiOAuthContext(home, connection.connection_id);
         const safeContext = rawOAuthContext ? safePublicOAuthContext(rawOAuthContext) : undefined;
         return {
           bound: true, display_name: connection.display_name, state,
@@ -333,6 +337,25 @@ export function sourceAccountRequests(home: string, call: SourceAccountCall, opt
       }, true) ?? { bound: true, state: "disconnected" };
     },
   };
+}
+
+/** For an ordinary GET source, return only the selected list key or a kept identity query parameter. */
+function selectedRoute(call: SourceAccountCall, config: OAuthConfiguration | null | undefined): Record<string, string> {
+  const owner = call.oauthRoute?.(config?.grant);
+  if (!config || config.protocol !== "oauth" || config.serviceId !== call.service_id || owner?.install_id !== call.install_id) {
+    throw pluginRequestErrors.connection_unavailable("Source OAuth route is unavailable", { key: "workbench.connectors.error.source-account" });
+  }
+  const method = boundMethod(config, owner), { identity } = method;
+  const keys = new Set<string>(), sources: readonly string[] = identity.account_id.flat();
+  const selected = oauthListKey(identity);
+  if (selected) keys.add(selected);
+  for (const value of Object.values(identity.query ?? {})) {
+    const query = oauthValueTemplate(value);
+    if (query?.kind === "context" && sources.includes(`context:${query.key}`) && method.keep?.some(kept => kept.key === query.key)) keys.add(query.key);
+  }
+  keys.delete("client_id");
+  keys.delete("account_id");
+  return Object.fromEntries(Object.entries(config.context).filter(([key]) => keys.has(key)));
 }
 
 // 词表：守 C-02；仅作为单向过滤剔除敏感键名，从不放行凭据。

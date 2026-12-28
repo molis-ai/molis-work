@@ -100,6 +100,8 @@ export interface CatalogConnectorSpec {
   readonly account_id?: OAuthIdentityDeclaration["account_id"];
   /** The part of the identity answer `account_id` is read from, for a service that answers a list. */
   account_entry?(json: unknown, ctx: CatalogAuthContext): unknown;
+  /** The public route that owns a feed position when the source does not receive the sign-in's private account fields. */
+  cursor_account_id?(ctx: CatalogAuthContext): string | undefined;
   /** Reads what the feed's address needs beyond the identity answer, into the context. */
   prepare?(ctx: CatalogAuthContext, http: CatalogHttp): Promise<void>;
   /** Its identity request takes only a pasted token, so a source shows the account's saved name instead of asking. */

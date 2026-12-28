@@ -185,8 +185,12 @@ export function createCatalogServiceProvider(spec: CatalogServiceSpec, opts: Cat
   }
 
   /** The name the source shows for its account. Some entries read what the feed's address needs (an organization, a user id) from the same answer. */
-  const accountOf = async (control: ConnectorCallControl, ctx: CatalogAuthContext, http: CatalogHttp): Promise<{ login?: string; account_id?: string }> => spec.identity_needs_token
-    ? { login: (await control.account?.describe())?.display_name } : await readIdentity(spec, ctx, http);
+  const accountOf = async (control: ConnectorCallControl, ctx: CatalogAuthContext, http: CatalogHttp): Promise<{ login?: string; account_id?: string }> => {
+    if (spec.identity_needs_token) return { login: (await control.account?.describe())?.display_name };
+    const account = await readIdentity(spec, ctx, http);
+    const route = spec.cursor_account_id?.(ctx);
+    return route ? { login: account.login, account_id: route } : account;
+  };
 
   return {
     type: spec.id,

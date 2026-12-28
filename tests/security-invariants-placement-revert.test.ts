@@ -176,10 +176,11 @@ interface CarryOptions {
   afterRemove?: (from: string) => void;
   beforeExport?: (at: string) => void | Promise<void>;
   afterPut?: () => void;
+  unverifiedPut?: { revision?: unknown; written?: boolean };
   declineRemoval?: (at: string) => boolean;
 }
 
-function carryWorld({ remove, putting, afterRemove, beforeExport, afterPut, declineRemoval }: CarryOptions = {}) {
+function carryWorld({ remove, putting, afterRemove, beforeExport, afterPut, unverifiedPut, declineRemoval }: CarryOptions = {}) {
   const projects = ["personal", "q4", "interview"];
   const notes = new Map<string, { version: number; body: string }>([["personal", { version: 1, body: "检查清单" }]]);
   let cut = false, refusing = true;
@@ -203,6 +204,11 @@ function carryWorld({ remove, putting, afterRemove, beforeExport, afterPut, decl
         { ...putter, handle: async (caller, input) => {
           await putting?.();
           const { record: carried } = input as { record: { body: string; version: number } };
+          if (unverifiedPut) {
+            if (unverifiedPut.written) notes.set(caller.project_id!, { ...carried });
+            return { subject: { kind: "note", id: "n1" }, project_id: caller.project_id!,
+              ...(unverifiedPut.revision !== undefined ? { revision: unverifiedPut.revision } : {}) };
+          }
           if (notes.has(caller.project_id!)) {
             if (!sameCarriedRecord(record(caller.project_id!), carried)) throw new ActionError("notes.conflict", "目标位置已经有这份笔记，而且内容不同", { text_key: "", kind: "conflict" });
           } else notes.set(caller.project_id!, { version: carried.version, body: carried.body });
@@ -560,4 +566,42 @@ test("AP-12 carryMove checks beforeEffect before noteCarrying, clears carrying e
     assert.equal(w.service().pendingCarries(), 1, "carry_not_put edge remains until an authorized settlement runs");
     assert.equal(await w.service().settleCarries(), 0, "valid settleCarry clears carry_not_put");
   }
+});
+
+for (const [reason, unverifiedPut] of [
+  ["missing revision", {}],
+  ["blank revision", { revision: "  ", written: true }],
+  ["numeric revision", { revision: 1, written: true }],
+  ["unwritten target", { revision: "1" }],
+  ["different revision", { revision: "2", written: true }],
+] as const) {
+  test(`S-35: a put with ${reason} never authorizes removing the original`, async () => {
+    const w = carryWorld({ unverifiedPut });
+    const original = w.notes.get("personal");
+    await assert.rejects(w.service().move(old, "q4"), { code: "placement.result_mismatch" });
+    assert.equal(w.removes.size, 0);
+    assert.deepEqual(w.notes.get("personal"), original);
+    assert.deepEqual(w.service().locate(old), { object: old, moved: false });
+    w.restart();
+    const written = "written" in unverifiedPut && unverifiedPut.written;
+    assert.equal(await w.service().settleCarries(), written ? 1 : 0);
+    assert.equal(w.removes.size, 0);
+    assert.deepEqual(w.notes.get("personal"), original);
+    assert.deepEqual(w.notes.get("q4"), written ? original : undefined);
+    assert.deepEqual(w.service().locate(old), { object: old, moved: false });
+  });
+}
+
+test("S-35: losing access while the target confirms its write cannot authorize removing either copy", async () => {
+  const call = new AbortController();
+  const w = carryWorld({ beforeExport: at => { if (at === "q4") call.abort(); } });
+  const origin: ActionExecutionContext = { ...owner("personal"), signal: call.signal, beforeEffect: async () => {} };
+  const service = new PlacementService(placementCallPorts(w.ports, origin, () => true));
+  await assert.rejects(service.move(old, "q4"), { name: "AbortError" });
+  assert.equal(call.signal.aborted, true);
+  assert.equal(w.removes.size, 0);
+  assert.deepEqual([...w.notes.keys()].sort(), ["personal", "q4"]);
+  assert.equal(await w.service().settleCarries(), 1);
+  assert.equal(w.removes.size, 0);
+  assert.deepEqual(w.service().locate(old), { object: old, moved: false });
 });

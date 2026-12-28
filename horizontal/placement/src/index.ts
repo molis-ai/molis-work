@@ -361,7 +361,8 @@ async function moveBack(ports: PlacementPorts, object: PlacedObject, at: string,
  * everything came along: false when the object moved but the versions its owner keeps did not yet, and the carry record is left to bring them.
  */
 async function carryMove(ports: PlacementPorts, object: PlacedObject, from: string, to: string, tools: CarryTools, back = false): Promise<boolean> {
-  if (!tools.remover) throw notMovable();
+  const targetExporter = tools.targetExporter();
+  if (!tools.remover || !targetExporter) throw notMovable();
   const exported = await carryExport(tools, object);
   const request = "move:" + sha256Hex(JSON.stringify([object.kind, object.id, exported.revision, from, to]));
   // Check cancellation/revocation before writing the carrying ledger edge (skip on S-35 revert `back = true`).
@@ -381,11 +382,20 @@ async function carryMove(ports: PlacementPorts, object: PlacedObject, from: stri
     }
     throw error;
   }
-  if (put.subject.kind !== object.kind || put.subject.id !== object.id || put.project_id !== to) {
-    throw new ActionError("placement.result_mismatch", "Put returned a different object or location", { text_key: back ? "workbench.index.putting-it-back-did-not-return-the" : "workbench.index.plugin-s-move-result-doesn-t-match-request" });
+  const mismatch = () => new ActionError("placement.result_mismatch", "Could not confirm the written object and revision at the destination",
+    { text_key: back ? "workbench.index.putting-it-back-did-not-return-the" : "workbench.index.plugin-s-move-result-doesn-t-match-request" });
+  if (put?.subject?.kind !== object.kind || put.subject.id !== object.id || put.project_id !== to || typeof put.revision !== "string" || !put.revision.trim()) throw mismatch();
+  // A command may return a receipt even if its owner never stored the object. Leave the carry unacknowledged until the
+  // target confirms the same revision. Neither this call nor later recovery may delete the original on the receipt alone.
+  const written = put.revision;
+  try {
+    const saved = await carryExport({ source: tools.target, exporter: targetExporter }, { ...object, project_id: to });
+    if (saved.revision !== written) throw mismatch();
+  } catch (error) {
+    if (error instanceof ActionError && error.kind === "not_found") throw mismatch();
+    throw error;
   }
-  // Only a matching put receipt proves this move wrote the target. A failed call can leave a different object there.
-  noteCarrying(ports, object, from, to, exported.revision, put.revision);
+  noteCarrying(ports, object, from, to, exported.revision, written);
   try {
     await removeCarried(tools, object, exported.revision);
   } catch (error) {
@@ -395,7 +405,7 @@ async function carryMove(ports: PlacementPorts, object: PlacedObject, from: stri
       if (!original?.exported) throw carryUnsettled();
       const undo = await carryTools(ports, object, to, from, true);
       if (!undo) throw notMovable();
-      await removeCarried(undo, object, put.revision);
+      await removeCarried(undo, object, written);
       // Taken back: the object is only where it was, as before the move.
       ports.ledger.commands.remove(ACCESS, carryingKey(object.kind, object.id), "placement.carry_undone");
     } catch (failure) { if (error instanceof Error && error.cause === undefined) error.cause = failure; }

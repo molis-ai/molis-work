@@ -157,7 +157,7 @@ export function placementLocation(ports: PlacementPorts, projectId: string, spac
 }
 
 /** An object kept in its partition's own library is carried by its owner's three parts (`export` there, `put` at the target, `remove` there). */
-export interface CarryTools { source: PlacementScope; target: PlacementScope; exporter: ActionReference; putter: ActionReference; remover: ActionReference | null }
+export interface CarryTools { source: PlacementScope; target: PlacementScope; exporter: ActionReference; targetExporter(): ActionReference | null; putter: ActionReference; remover: ActionReference | null }
 
 export function carryToolOf(views: readonly ActionView[], kind: string, protocol: (action: ActionView["action"]) => boolean): ActionReference | null {
   const matches = views.filter(view => protocol(view.action) && view.action.subject_kinds.includes(kind) && view.availability.available);
@@ -180,15 +180,19 @@ export async function carryTools(ports: PlacementPorts, object: PlacedObject, fr
   const exporter = carryToolOf(here, object.kind, isObjectExporter);
   if (!exporter) return null;
   const target = await open(to);
-  const putter = carryToolOf(await target.client.discover(target.caller), object.kind, isObjectPutter);
+  const there = await target.client.discover(target.caller);
+  const putter = carryToolOf(there, object.kind, isObjectPutter);
   const remover = carryToolOf(here, object.kind, isObjectRemover);
   if (!putter) throw new ActionError("placement.target_unavailable", "Target lacks an object putter", { text_key: "workbench.index.no-plugin-here-can-receive-content" });
-  return { source, target, exporter, putter, remover };
+  // Read the copy back through the owner that accepted it, in the existing target scope.
+  const targetExporter = () => carryToolOf(there.filter(view => view.provider.provider_id === putter.provider_id), object.kind, isObjectExporter);
+  return { source, target, exporter, targetExporter, putter, remover };
 }
 
-export async function carryExport(tools: CarryTools, object: PlacedObject): Promise<PlacementExport> {
+export async function carryExport(tools: Pick<CarryTools, "source" | "exporter">, object: PlacedObject): Promise<PlacementExport> {
   const exported = await tools.source.client.invoke(tools.source.caller, tools.exporter, { subject: { kind: object.kind, id: object.id } }) as PlacementExport;
-  if (exported.subject.kind !== object.kind || exported.subject.id !== object.id) throw new ActionError("placement.result_mismatch", "Export returned a different object", { text_key: "workbench.index.plugin-s-move-result-doesn-t-match-request" });
+  if (exported?.subject?.kind !== object.kind || exported.subject.id !== object.id || typeof exported.revision !== "string" || !exported.revision.trim()
+    || !exported.record || typeof exported.record !== "object" || Array.isArray(exported.record)) throw new ActionError("placement.result_mismatch", "Export did not identify the requested object and revision", { text_key: "workbench.index.plugin-s-move-result-doesn-t-match-request" });
   return exported;
 }
 

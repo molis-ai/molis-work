@@ -80,8 +80,9 @@ export const CONNECTION_PAGE_STYLES = `
   .connection-choice .mw-object-row__action { grid-area: 1 / 2; min-height: 0; margin: 0 0 0 10px; }
   .connection-choice [data-box-pick].mw-btn { position: static; flex-direction: row-reverse; gap: 10px; padding: 0; border: none; background: none; box-shadow: none; color: var(--ink-soft); font-size: 12px; font-weight: 400; scroll-margin-block-start: 72px; }
   .connection-choice [data-box-pick] svg { color: var(--faint); width: 14px; height: 14px; }
-  /* A pressed button's scale would shrink the containing block of the hit target back to the label. */
-  .connection-page .connection-choice .mw-btn[data-box-pick]:is(:hover, :active, :focus) { transform: none; background: none; }
+  /* Both a press transform and dark-mode brightness create a containing block, shrinking the hit target to the label. */
+  .connection-page .connection-choice .mw-btn[data-box-pick]:is(:hover, :active, :focus) { transform: none; filter: none; background: none; }
+  .connection-choice:has([data-box-pick]:active) { background: var(--nav-press); }
   .connection-choice [data-box-pick]::after { content: ""; position: absolute; inset: 0; border-radius: 8px; }
   .connection-page .connection-choice [data-box-pick]:focus-visible { outline: none; }
   .connection-choice [data-box-pick]:focus-visible::after { outline: var(--focus-stroke); outline-offset: var(--focus-stroke-inset); }

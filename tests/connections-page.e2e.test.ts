@@ -433,10 +433,14 @@ test("the service directory includes existing accounts and all setup paths, filt
   assert.deepEqual(await page.evaluate(visible), expected);
   await page.click("[data-box-add]");
   assert.equal(await page.evaluate("document.activeElement === document.querySelector('[data-box-input]')"), true);
-  await page.click("[data-box-pick=gitlab]");
+  await page.click("[data-box-entry=gitlab]");
   await page.wait(shown("gitlab"));
   assert.equal(await page.evaluate("document.querySelectorAll('dialog[open] [data-connection-row]').length"), 2);
   await page.click("[data-connector-item=gitlab] [data-source-dialog-close]");
+  // Dark mode applies a brightness filter while pressing, which can shrink a stretched hit target.
+  await page.evaluate("localStorage.setItem('molis-work:theme', 'dark')");
+  await open("");
+  await page.wait("document.documentElement.dataset.resolvedTheme === 'dark'");
   const category = "document.querySelector('[data-box-category]')";
   const docs = await page.evaluate(`[...${category}.options].findIndex(option => option.value === 'docs')`);
   await page.click("[data-box-filter] [data-mw-select-trigger]");

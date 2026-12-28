@@ -128,6 +128,27 @@ test("a failed next page retains choices, retries the same page, and sends both 
     [[0,2,2,0], "confirmed", ["North", "Delta"], true]);
 });
 
+test("a confirmed choice starts at the visible chip and still lets the next request open", { timeout: 90_000 }, async t => {
+  const b = await picker(t); if (!b) return;
+  await b.evaluate("ask('assistant:transfer')");
+  await b.waitFor("k('list').querySelector('input')");
+  await b.evaluate("k('list').querySelector('input').click()");
+  await b.waitFor("k('chosen').querySelector('li')?.getBoundingClientRect().width > 0");
+  const result = await b.evaluate(`(() => {
+    const chip = k('chosen').querySelector('li').getBoundingClientRect();
+    const detail = [];
+    document.addEventListener("molis-work:transfer-animate", e => {
+      if (e.detail.to.kind === "assistant-composer") detail.push(e.detail.from.rect);
+    }, { once:true });
+    document.addEventListener("molis-work:knowledge-picked", () => ask("next"), { once:true });
+    k("confirm").click();
+    return { expected: { x: chip.left, y: chip.top, width: chip.width, height: chip.height }, detail };
+  })()`) as { expected: Record<string, number>; detail: unknown[] };
+  assert.deepEqual(result.detail, [result.expected]);
+  await b.waitFor("k('list').closest('dialog').open && k('list').querySelector('input')");
+  assert.deepEqual(await b.evaluate("replies.map(r => [r.request_id, r.outcome])"), [["first", "cancelled"], ["assistant:transfer", "confirmed"]]);
+});
+
 test("the preview’s whole file matches its checkbox and clearing a previous choice confirms an empty list", { timeout: 90_000 }, async t => {
   const b = await picker(t); if (!b) return;
   await b.evaluate("ready.resolve(); files()");

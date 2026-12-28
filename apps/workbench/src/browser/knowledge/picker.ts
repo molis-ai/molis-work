@@ -111,7 +111,7 @@ function buildDialog(on: DialogHandlers): HTMLDialogElement {
   const foot = el("footer"), count = el("span", "knowledge-picker-count"), cancel = button(uiText.text("common.control.cancel"), "mw-btn--secondary"), confirm = button(uiText.text("workbench.picker.add"), "mw-btn--primary");
   count.dataset.knowledgePickerCount = ""; confirm.dataset.knowledgePickerConfirm = "";
   cancel.addEventListener("click", () => box.close());
-  confirm.addEventListener("click", () => { box.close(); on.confirm(); });
+  confirm.addEventListener("click", on.confirm);
   foot.append(count, cancel, confirm);
   box.append(head, tools, stage, picked, status, foot);
   query.addEventListener("input", on.typed);
@@ -236,6 +236,8 @@ export function bindKnowledgePicker(): void {
     asked = null;
     clearTimeout(timer); seq++;
     hidePreview();
+    // Measure while visible, but close before the reply can open the next picker.
+    if (outcome === "confirmed") dialog?.close();
     document.dispatchEvent(new CustomEvent("molis-work:knowledge-picked", { detail: { request_id: id, outcome, items } }));
   };
   const hidePreview = () => { preview++; viewing = ""; reader?.close(); dialog?.classList.remove("has-preview"); const pane = dialog?.querySelector<HTMLElement>("[data-knowledge-picker-preview]"); if (pane) pane.hidden = true; };
@@ -378,7 +380,7 @@ export function bindKnowledgePicker(): void {
     dialog ??= buildDialog({
       confirm: () => {
         const first = dialog?.querySelector<HTMLElement>("[data-knowledge-picker-chosen] li"), box = first?.getBoundingClientRect(), picked = [...chosen.values()];
-        lastPicked = box && picked.length ? { rect: { x: box.left, y: box.top, width: box.width, height: box.height }, layout: "chip", title: picked[0]!.title, icon: "file" } : null;
+        lastPicked = box && box.width > 0 && box.height > 0 && picked.length ? { rect: { x: box.left, y: box.top, width: box.width, height: box.height }, layout: "chip", title: picked[0]!.title, icon: "file" } : null;
         answer("confirmed", picked);
       },
       closed: () => answer("cancelled"),

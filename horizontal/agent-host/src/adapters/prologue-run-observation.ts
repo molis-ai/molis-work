@@ -1,6 +1,6 @@
 import { platformErrorKind } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ModelEvent, ModelRequestObserved, PrologueErrorCode } from "@prologue/sdk";
-import type { AgentRoundSkill, AgentRunRef, AgentRunView, AgentTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { actionOfSource, type AgentRoundSkill, type AgentRunRef, type AgentRunView, type AgentTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { RunDirectories } from "@molis-ai/molis-work-contracts/modules/projects";
 import { WORKSPACE_FILE_SUBJECT_KIND, workspaceFileSubjectId } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 import { MODEL_PROVIDER_REASONS } from "@molis-ai/molis-work-contracts/services/models";
@@ -250,6 +250,20 @@ interface RunObservationContext {
   readonly receipts: Set<string>;
 }
 
+/**
+ * What a material is the text of, at the version read. One that names no source but repeats a single thing (what the person gave the Assistant, the object
+ * they had open) is of that; one that repeats several only lists them, and what an action listed or how a Skill says to work is no object of theirs.
+ */
+function sourcesOf({ material_ref, read_revision, source_version_uuid, quotes = [] }: AgentTextMaterial): ObservationSubject[] {
+  if (material_ref) return [{ kind: material_ref.subject.kind, id: material_ref.subject.id, ...(read_revision !== undefined ? { version: read_revision } : {}) }];
+  if (source_version_uuid !== undefined) return [{ kind: "artifact", id: source_version_uuid }];
+  const [quote, ...others] = quotes;
+  if (!quote || others.length || quote.pin.mode !== "current" || !quote.pin.read_revision || actionOfSource(quote)) return [];
+  const { subject: { kind, id }, pin } = quote;
+  // Read by its size alone, it has no version to name.
+  return [{ kind, id, ...(pin.read_revision.startsWith("size:") ? {} : { version: pin.read_revision }) }];
+}
+
 function recordRunStartFacts(ctx: RunObservationContext, start: RunObservationStart): void {
   const { frozen, work, subjects, conditions, put, record } = ctx;
   record("agent.run", "succeeded", { stage: "started", conditions: { ...conditions, tools: [...frozen.host_tools] }, evidence: [text("task", start.task)],
@@ -257,8 +271,7 @@ function recordRunStartFacts(ctx: RunObservationContext, start: RunObservationSt
   // The bodies in force are kept here because their owners keep only the current one (D1): what the model was told, not what it says now.
   if (start.prompts.length) record("agent.instructions", "succeeded", { conditions: { prompts: conditions.prompts }, evidence: start.prompts.map(prompt => text(`prompt:${prompt.prompt_id}`, prompt.body)) });
   // The materials the Host put into the round: the very text the model could read, and where each came from at the version read.
-  const sources = start.materials.flatMap((item): ObservationSubject[] => item.material_ref ? [{ kind: item.material_ref.subject.kind, id: item.material_ref.subject.id,
-    ...(item.read_revision !== undefined ? { version: item.read_revision } : {}) }] : item.source_version_uuid !== undefined ? [{ kind: "artifact", id: item.source_version_uuid }] : []);
+  const sources = [...new Map(start.materials.flatMap(sourcesOf).map(source => [JSON.stringify([source.kind, source.id]), source])).values()];
   const materials = [...start.materials.map(item => text(`material:${item.material_id}`, item.text)),
     ...(frozen.image_materials ?? []).map((item): ObservationEvidenceInput => ({ role: `image:${item.material_id}`, ref: { kind: "missing", reason: "not_obtained" } }))];
   // Too long for the window, a material stays whole and is offered by range: the model saw it only if a tool attempt read it.

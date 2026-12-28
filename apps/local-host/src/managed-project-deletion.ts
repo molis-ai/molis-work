@@ -1,12 +1,12 @@
 import { randomUUID } from "node:crypto";
 import { promises as fs, renameSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import type { DeleteProjectInput as DeleteMolisWorkProjectInput, ProjectDeletionRecord as MolisWorkProjectDeletionRecord, ProjectDeletionResult as MolisWorkProjectDeletionResult, ProjectRecord as MolisWorkProjectRecord } from "@molis-ai/molis-work-contracts/modules/projects";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PermissionCaller } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { isPrefixedUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import {
-  listProjectRoots, projectOutputContents, projectOutputDirectoryPath, recordedStagedProjectDirectoryPath,
+  listProjectRoots, prepareProjectOutputDirectory, projectOutputContents, projectOutputDirectoryPath, recordedStagedProjectDirectoryPath,
   removeProjectOutputDirectory, writeProjectRoot, type ProjectsModule, type RuntimeProjectBindingValidation, type StoredProjectDeletion,
 } from "@molis-ai/molis-work-module-projects";
 import type { CatalogCommit } from "./catalog-lookup.js";
@@ -15,6 +15,7 @@ import { savedRefusal } from "./periodic-tasks.js";
 import { closePartitionLibraries } from "./plugin-home-database-client.js";
 import { catalogErrors, type CreateMolisWorkProjectInput } from "./catalog-lookup.js";
 import { LocalProjectDatabase } from "./project-database-schema.js";
+import { removeDerivedArea } from "./plugin-vcs-files.js";
 import { ProjectDeletedDeferred } from "./project-deleted-hooks.js";
 import type { ProjectDeletedPort } from "./project-deleted-hooks.js";
 import { planProjectStage, stageProjectDirectory } from "./catalog-lookup.js";
@@ -327,7 +328,7 @@ export class ManagedProjectDeletion {
   }
 
   /**
-   * The files the person chose to delete with the project. The receipt is not trusted (S-102): the folder is derived from the trusted Home and
+   * The files the person chose to delete with the project, and the copies of them that plugins worked in (`removeDerivedArea`). The receipt is not trusted (S-102): the folder is derived from the trusted Home and
    * the id and checked like a read, and a project the catalog still has (recycled ones too) is never touched, since its receipt cannot be
    * one its deletion wrote.
    */
@@ -335,6 +336,10 @@ export class ManagedProjectDeletion {
     if (this.stillRecorded(projectId)) {
       throw catalogErrors.project_storage_invalid("Cannot remove output for a project still in the catalog", { key: "workbench.project-settings.error.still-listed" });
     }
+    const output = prepareProjectOutputDirectory(this.outputsDirectory, projectId, "read").path;
+    // Found by the folder's real path, also once the folder itself is gone: a step that broke off in between finishes.
+    const outputs = await fs.realpath(dirname(output)).catch((error: NodeJS.ErrnoException) => { if (error.code === "ENOENT") return undefined; throw error; });
+    if (outputs) await removeDerivedArea(join(outputs, basename(output)));
     await removeProjectOutputDirectory(this.outputsDirectory, projectId);
   }
 

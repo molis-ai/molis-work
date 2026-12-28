@@ -28,6 +28,7 @@
 | BL-008 | 委托验收通过 | 2026-12-26，[工作台整体视觉与窄窗层级](qa/2026-12-26/backlog-acceptance.md)。 |
 | BL-017 | 历史已结，清除重复待办 | 2026-12-26，[已接受侧栏验证，私人站点未登录](qa/2026-12-26/backlog-acceptance.md)。 |
 | BL-105 | 委托验收通过 | 2026-12-26，[项目选择、开场、引导与更新页](qa/2026-12-26/backlog-acceptance.md)。 |
+| BL-delete-files-writer-worktrees | 已完成 | 2026-12-28，删项目并选连同文件删除时，默认输出文件夹旁边写手用过的副本一起删，不动别的项目的；仓库登记随文件夹里的 `.git` 一起没有了。路上遇到链接就不删、留着重试，见 [S-102](system/security-invariants/S-102.md)。本人自己关联的文件夹旁边的副本不在此列，那些文件夹不随项目删。 |
 | BL-first-screen-pty-client | 已完成 | 2026-12-28 核对：助理终端、角色导入和插件页都在打开终端时才加载 `/desktop/pty-client.js`；`tests/assistant-terminal.e2e.test.ts` 与 `tests/settings-modules.e2e.test.ts` 验证没打开时不加载。 |
 | BL-board-refresh-size | 接口已删除 | 2026-12-28 核对：`/api/board/refresh` 随 [#3402](https://github.com/molis-ai/molis-work/pull/3402) 删除，产品代码里已没有调用。 |
 | BL-studio-replaced-package-error | 已完成 | 2026-12-28 核对：[#3496](https://github.com/molis-ai/molis-work/pull/3496) 起先核对是不是同一份构建，再判断有没有构建；`tests/plugin-studio-build.test.ts` 分别验证目录移开和换新两种情形。 |

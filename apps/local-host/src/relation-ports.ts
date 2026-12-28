@@ -3,7 +3,7 @@ import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plu
 import { takenWorkKind } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import { isTerminalAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AgentHost } from "@molis-ai/molis-work-service-agent-host";
-import type { RelationPorts } from "@molis-ai/molis-work-service-mainline";
+import type { RelationPlaces, RelationPorts } from "@molis-ai/molis-work-service-mainline";
 import type { AssistantStore } from "./assistant/assistant-store.js";
 import { ASSISTANT_WORK_KIND } from "./assistant/assistant-work-line.js";
 import type { HostObservation } from "./observation-host.js";
@@ -30,14 +30,7 @@ export function relationPorts(host: {
         if (kind !== undefined) kindOf.set(plugin_uuid, { kind, by_session: false });
         else if (agent?.conversation?.takes_work) kindOf.set(plugin_uuid, { kind: takenWorkKind(plugin_uuid), by_session: true });
       }
-      const { agents, adapter } = await runtime() ?? {}, project = caller.project_id!;
-      const inHand = new Set(sessions.length ? await adapter?.projectBoard?.inHand(project) ?? [] : []);
-      const underWay = async (session_id: string): Promise<boolean> => {
-        if (inHand.has(session_id)) return true;
-        // A session that cannot be read any more has nothing under way.
-        const phase = (await adapter?.readSessionStatus?.({ runtime_id: RUNTIME, session_id }).catch(() => undefined))?.status.latest_phase;
-        return !!phase && !isTerminalAgentPhase(phase);
-      };
+      const { agents, adapter } = await runtime() ?? {};
       const placeOf = async (session_id: string): Promise<{ subject?: ActionSubject; item_id?: string }[]> => {
         const works = host.works?.(), own = works?.ofSession(caller.actor_id, session_id), work = own ?? works?.carriedIn(caller.actor_id, session_id);
         const places = work ? [work.work_item_id ? { item_id: work.work_item_id } : { subject: { kind: ASSISTANT_WORK_KIND, id: work.work_id } }] : [];
@@ -46,12 +39,20 @@ export function relationPorts(host: {
         const at = agents?.conversation(session_id), its = at && kindOf.get(at.owner.plugin_id), id = its?.by_session ? session_id : at?.item_id;
         return [...places, ...(its && id !== undefined ? [{ subject: { kind: its.kind, id } }] : [])];
       };
-      const found = await Promise.all(sessions.map(async session => {
-        // What a sub-task or a handed-out part does is done for the conversation all of it is for.
-        const chain = [session, ...await agents?.allAbove(session).catch(() => []) ?? []].reverse();
-        return [session, { root: chain[0]!, places: (await Promise.all(chain.map(placeOf))).flat(), unfinished: (await Promise.all(chain.map(underWay))).some(Boolean) }] as const;
-      }));
+      const read = new Map<string, Promise<RelationPlaces>>();
+      const one = (session: string) => { const before = read.get(session), found = before ?? placeOf(session).then(places => ({ session, places })); if (!before) read.set(session, found); return found; };
+      const found = await Promise.all(sessions.map(async session => [session, await Promise.all([session, ...await agents?.allAbove(session).catch(() => []) ?? []].map(one))] as const));
       return { found: new Map(found), kinds: new Set([ASSISTANT_WORK_KIND, ...[...kindOf.values()].map(({ kind }) => kind)]) };
+    },
+    async underWay(caller, sessions) {
+      if (!sessions.length) return new Set();
+      const { adapter } = await runtime() ?? {}, inHand = new Set(await adapter?.projectBoard?.inHand(caller.project_id!) ?? []);
+      return new Set((await Promise.all(sessions.map(async session_id => {
+        if (inHand.has(session_id)) return [session_id];
+        // A session that cannot be read any more has nothing under way.
+        const phase = (await adapter?.readSessionStatus?.({ runtime_id: RUNTIME, session_id }).catch(() => undefined))?.status.latest_phase;
+        return phase && !isTerminalAgentPhase(phase) ? [session_id] : [];
+      }))).flat());
     },
     async waits(caller) {
       const board = (await runtime())?.adapter.projectBoard;

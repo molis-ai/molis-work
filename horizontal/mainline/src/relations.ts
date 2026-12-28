@@ -9,7 +9,7 @@ export interface RelationConversation { readonly item_id?: string; readonly unfi
 export interface RelationInput {
   /** The person's open matters, each with the things in it: what it holds and the object it is. */
   readonly matters: readonly { readonly item_id: string; readonly things: readonly ActionSubject[] }[];
-  /** What was done to which object, oldest first; what a sub-task did is its conversation's. */
+  /** What was done to which object, oldest first; what a sub-task without a matter of its own did is its conversation's. */
   readonly touches: readonly ObjectTouch[];
   readonly conversations: ReadonlyMap<string, RelationConversation>;
   /** Conversations queued behind another one. */
@@ -63,7 +63,7 @@ type MatterOf = (session: string | undefined) => string | undefined;
 const changedFor = (touch: ObjectTouch, thing: Thing, matterOf: MatterOf) => touch.session === undefined ? thing.holders.length === 1 ? thing.holders[0] : undefined : matterOf(touch.session);
 const said = (touch: Use, item_id: string): RelationEvidence => ({ who: touch.session === undefined ? "person" : "conversation", item_id, did: touch.did, at: touch.at });
 
-/** Two conversations with something under way changed it, each for its own matter; or one did, and the person changed it for another matter since it began. */
+/** Two conversations with something under way changed it, each for its own matter; or one did, and the person changed it for another matter since it had begun on something. */
 function bothChange({ conversations, touches }: RelationInput, thing: Thing, matterOf: MatterOf): FoundRelation[] {
   const last = new Map<string, { item: string; touch: Use }>();
   for (const touch of thing.touches) {
@@ -73,8 +73,8 @@ function bothChange({ conversations, touches }: RelationInput, thing: Thing, mat
   const actors = [...last].sort(([one], [other]) => one < other ? -1 : 1), found: FoundRelation[] = [];
   for (const [at, [first, one]] of actors.entries()) for (const [second, other] of actors.slice(at + 1)) {
     if (one.item === other.item) continue;
-    // The person sorts first (""): what they changed before the conversation began is what it began from.
-    if (first === "" && one.touch.at < touches.find(touch => touch.session === second)!.at) continue;
+    // The person sorts first (""): what they changed before the conversation first had or made anything is what it began from.
+    if (first === "" && one.touch.at < touches.find(touch => touch.session === second && touch.did !== "other")!.at) continue;
     const [a, b] = one.item < other.item ? [one, other] : [other, one];
     found.push({ kind: "contention", code: "both_change", a: a.item, b: b.item, subject: thing.subject, evidence: [a, b].map(({ item, touch }) => said(touch, item)).sort(byTime),
       rests_on: [thing.key, first, second], at: one.touch.at > other.touch.at ? one.touch.at : other.touch.at });

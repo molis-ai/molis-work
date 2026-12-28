@@ -14634,6 +14634,7 @@
     "workbench.mainline.error.owner-answer-invalid": "Couldn’t read the result returned by the source plugin. Please try again.",
     "workbench.mainline.error.relation-changed": "This relation has changed. Look at it again.",
     "workbench.mainline.error.relation-circular": "In this order the work item would end up waiting for itself. Remove one of the orders first.",
+    "workbench.mainline.error.relation-unread": "What this relation is about can’t be read right now. Try again later.",
     "workbench.mainline.error.item-missing": "This work item isn’t on the mainline.",
     "workbench.mainline.error.conversion-renamed": "The previous conversion couldn’t be confirmed—check the source first. To retry, rename this work item back to “{name}”, or keep the new name and choose another type.",
     "workbench.mainline.error.create-input-invalid": "To create a work item, choose exactly one option: enter a name, use existing content, or create content at the source.",

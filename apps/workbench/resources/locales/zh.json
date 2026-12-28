@@ -13464,6 +13464,7 @@
     "workbench.mainline.error.owner-answer-invalid": "暂时无法读取来源插件返回的结果，请稍后重试。",
     "workbench.mainline.error.relation-changed": "这条关联已经变了，请再看一次。",
     "workbench.mainline.error.relation-circular": "这样排，这件事最后要等它自己。请先解除其中一条先后。",
+    "workbench.mainline.error.relation-unread": "这条关联说的内容暂时读不到，请稍后再试。",
     "workbench.mainline.error.item-missing": "主线上没有这件事项",
     "workbench.mainline.error.conversion-renamed": "上次转换的结果还未确认，请先到来源处核实。如需重试上次转换，请将事项名称改回「{name}」后再试；也可以保留新名称并选择其他类型。",
     "workbench.mainline.error.create-input-invalid": "新建事项时，请只选一种方式：输入名称、使用已有内容，或在来源中新建内容。",

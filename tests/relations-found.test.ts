@@ -37,6 +37,7 @@ test("122-3 a relation is told only from what happened, and what merely looks li
     ["the thing is a conversation", [touch(2, "x", "changed", { kind: "talk", id: "t" }), touch(20, "y", "changed", { kind: "talk", id: "t" })], {}, []],
     ["the person changed it after the conversation began", [touch(2, "y", "used", page), touch(5, undefined, "changed", guide), touch(20, "y", "changed", guide)], inX, [clash, shares]],
     ["the person changed it before it began", [touch(1, undefined, "changed", guide), touch(20, "y", "changed", guide)], inX, [shares]],
+    ["it had only been talked to before the person changed it", [touch(2, "y", "other", page), touch(5, undefined, "changed", guide), touch(20, "y", "changed", guide)], inX, [shares]],
     ["the person changed what both have: for which is not known", [touch(2, "y", "changed", guide), touch(5, undefined, "changed", guide)], inBoth, [shares]],
     ["what it was made from changed", [touch(1, "over", "used", guide, "1"), touch(3, "over", "changed", page), touch(9, "x", "changed", guide, "2")], {}, [stale, shares]],
     ["nothing was made from it", [touch(1, "over", "used", guide, "1"), touch(9, "x", "changed", guide, "2")], {}, [shares]],
@@ -176,6 +177,38 @@ test("122-3 putting a thing into a matter, or marking it, changes nothing; what 
   assert.deepEqual((await f.find()).relations.map(({ kind }) => kind), ["related"], "put away, it does not come back under a sub-task's name");
 });
 
+test("122-3 a part with a matter of its own is that matter's; without one, or in the same one, it is its conversation's", { timeout: 90_000 }, async t => {
+  const f = await rigged(t), one = await f.matter("甲"), two = await f.matter("乙"), three = await f.matter("丙"); for (const id of ["n1", "n2", "n3", "n4"]) f.note(id, id);
+  const inOne = f.talk("甲的部分", one), inTwo = f.talk("乙的部分", two), other = f.talk("乙的另一段", two), above = f.talk("丙的对话", three);
+  f.above.set(inOne, ["s-loose"]); f.above.set(inTwo, ["s-loose"]); f.underWay.add("s-loose");
+  const told = async (id: string) => (await f.find({ subject: { kind: "note", id } })).relations.map(({ kind, a, b }) => [kind, ...[a.title, b.title].sort()].join(" "));
+  await f.edit(f.agent(inOne), "n1", "n1"); await f.edit(f.agent(inTwo), "n1", "n1");
+  assert.deepEqual(await told("n1"), ["contention 乙 甲"], "two parts of one conversation, each for its own matter");
+  await f.edit(f.agent(inTwo), "n2", "n2"); await f.edit(f.agent(other), "n2", "n2");
+  assert.deepEqual(await told("n2"), [], "both are for one matter, whoever handed one of them out");
+  f.above.set(inOne, [above]); await f.edit(f.agent(inOne), "n3", "n3"); await f.edit(f.agent(above), "n3", "n3");
+  assert.deepEqual(await told("n3"), ["contention 丙 甲"], "a part in another matter than its conversation");
+  f.above.set(other, ["s-between", inTwo]);
+  await f.edit(f.agent(other), "n4", "n4"); await f.edit(f.agent(inOne), "n4", "n4");
+  const [clash] = (await f.find({ subject: { kind: "note", id: "n4" } })).relations;
+  await f.decide({ relation_id: clash!.relation_id, choice: "dismiss" });
+  await f.edit(f.agent(inTwo), "n4", "n4"); f.above.set("s-between", [inTwo]); await f.edit(f.agent("s-between"), "n4", "n4");
+  assert.deepEqual(await told("n4"), ["related 乙 甲"], "in the same matter, a part and its conversation are one");
+});
+
+test("122-3 an order holds when the thing it was made about is gone, and can still be taken back", { timeout: 90_000 }, async t => {
+  const f = await rigged(t), one = await f.matter("甲"), two = await f.matter("乙"), talks = [f.talk("甲", one), f.talk("乙", two)];
+  for (const id of ["n1", "n2"]) { f.note(id, id); for (const talk of talks) await f.edit(f.agent(talk), id, id); }
+  const [about] = (await f.find({ subject: { kind: "note", id: "n2" } })).relations;
+  await f.decide({ relation_id: about!.relation_id, choice: "first", first: one });
+  f.notes.state.notes.delete("n2");
+  const { relations: [order, ...rest], missing } = await f.find();
+  assert.deepEqual([order?.relation_id, order?.kind, order?.reason, rest, missing], [about!.relation_id, "order", { code: "both_change" }, [], []]);
+  assert.deepEqual((await f.find({}, { ...f.agent(), kept_from_ai: (subjects: readonly ActionSubject[]) => subjects.filter(({ id }) => id === "n2") } as never)).relations, [], "kept from AI, gone or not, nothing is said");
+  await f.undo(order!.relation_id);
+  assert.deepEqual((await f.find()).relations.map(({ kind, reason }) => [kind, reason.subject?.id]), [["contention", "n1"]]);
+});
+
 test("122-3 a relation told for one thing can be settled by it, and an order holds whichever thing is asked about", { timeout: 90_000 }, async t => {
   const f = await rigged(t), one = await f.matter("甲"), two = await f.matter("乙"), talks = [f.talk("甲", one), f.talk("乙", two)];
   for (const id of ["n1", "n2"]) { f.note(id, id); for (const talk of talks) await f.edit(f.agent(talk), id, id); }
@@ -195,7 +228,7 @@ test("122-3 what could not be read just now is said to be so, and is not settled
   const [clash] = (await f.find()).relations;
   f.notes.state.unreadable = true;
   assert.deepEqual(await f.find().then(({ relations, missing }) => [relations, missing]), [[], [{ code: "unread" }]]);
-  await assert.rejects(f.decide({ relation_id: clash!.relation_id, choice: "dismiss" }), { code: "mainline.source_unavailable" });
+  await assert.rejects(f.decide({ relation_id: clash!.relation_id, choice: "dismiss" }), { code: "mainline.source_unavailable", text_key: "workbench.mainline.error.relation-unread" });
   f.notes.state.unreadable = false;
   assert.deepEqual((await f.find()).relations, [clash]);
 });

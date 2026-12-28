@@ -13329,6 +13329,7 @@
     "workbench.mainline.error.owner-answer-invalid": "提供元プラグインの結果を読み取れませんでした。しばらくしてから再試行してください。",
     "workbench.mainline.error.relation-changed": "この関係は変わりました。もう一度確認してください。",
     "workbench.mainline.error.relation-circular": "この順番では、ワーク項目が最後に自分自身を待つことになります。先に順番を1つ解除してください。",
+    "workbench.mainline.error.relation-unread": "この関係の対象を今は読み取れません。しばらくしてから、もう一度お試しください。",
     "workbench.mainline.error.item-missing": "メインラインにこのワーク項目が見つかりません。",
     "workbench.mainline.error.conversion-renamed": "前回の変換結果が未確認です。まず提供元で確認してください。再試行するにはワーク項目名を「{name}」に戻してください。新しい名前のまま別の種類を選ぶこともできます。",
     "workbench.mainline.error.create-input-invalid": "ワーク項目を作成するには、名前の入力、既存の内容の使用、提供元での新規作成のいずれか1つを選んでください。",

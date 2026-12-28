@@ -49,9 +49,10 @@ test("122-3 a session is the conversation its plugin declares, or of the one it 
     works: () => ({ ofSession: (actor: string, id: string) => actor === person().actor_id && id === "talk" ? { work_id: "w1" } : id === "inside" ? { work_id: "w2", work_item_id: "m1" } : undefined, carriedIn: (_actor: string, id: string) => id === "carried" ? { work_id: "w3", work_item_id: "m2" } : undefined }) as never });
   const { found, kinds } = await ports.conversations(person(), ["own", "part", "taken", "stranger", "over", "talk", "inside", "carried"]);
   const own = { subject: { kind: "maker_talk", id: "t1" } };
-  assert.deepEqual([...found].map(([id, { root, places, unfinished }]) => [id, root, places, unfinished]), [
-    ["own", "own", [own], true], ["part", "own", [own], true], ["taken", "taken", [{ subject: { kind: takenWorkKind("taker"), id: "taken" } }], false], ["stranger", "stranger", [], true], ["over", "over", [], false],
-    ["talk", "talk", [{ subject: { kind: "assistant_work", id: "w1" } }], false], ["inside", "inside", [{ item_id: "m1" }], false], ["carried", "carried", [{ item_id: "m2" }, { subject: { kind: "maker_talk", id: "t2" } }], false]]);
+  assert.deepEqual([...found].map(([id, chain]) => [id, ...chain.map(({ session, places }) => [session, places])]), [
+    ["own", ["own", [own]]], ["part", ["part", []], ["own", [own]]], ["taken", ["taken", [{ subject: { kind: takenWorkKind("taker"), id: "taken" } }]]], ["stranger", ["stranger", []]], ["over", ["over", []]],
+    ["talk", ["talk", [{ subject: { kind: "assistant_work", id: "w1" } }]]], ["inside", ["inside", [{ item_id: "m1" }]]], ["carried", ["carried", [{ item_id: "m2" }, { subject: { kind: "maker_talk", id: "t2" } }]]]]);
+  assert.deepEqual([...await ports.underWay(person(), ["own", "taken", "stranger", "over", "talk"])], ["own", "stranger"]);
   assert.deepEqual([...kinds], ["assistant_work", "maker_talk", takenWorkKind("taker")]);
   assert.deepEqual(await ports.waits(person()), [{ session: "b", after: "a" }]);
   const bare = relationPorts({ agents: async () => undefined, manifests: async () => [] });

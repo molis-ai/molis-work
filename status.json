@@ -1,6 +1,6 @@
 {
-  "revision": "1de77999d0bd29b7463fe53273f444cd39a89466",
-  "generatedAt": "2026-12-28T03:15:39Z",
+  "revision": "379af80682b6511619b0ff4cdf2b5c8ec92c4b02",
+  "generatedAt": "2026-12-28T03:18:37Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 3,
@@ -8965,7 +8965,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/1de77999d0bd29b7463fe53273f444cd39a89466/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/379af80682b6511619b0ff4cdf2b5c8ec92c4b02/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10291,10 +10291,6 @@
       "title": "fix(storage): 文件移出可读项目后停止传输，保留写入时的归属和检查"
     },
     {
-      "number": 4301,
-      "title": "复验 55 项，修复项目首页、资料更新、讨论和技能操作中的问题"
-    },
-    {
       "number": 4302,
       "title": "事项流悬停预览关联内容，点击固定到右侧，移除右下角入口"
     },
@@ -10573,6 +10569,14 @@
     {
       "number": 4382,
       "title": "扩大窄窗和触屏上的风险等级选择区域"
+    },
+    {
+      "number": 4383,
+      "title": "修复窄侧栏下问题标题和编辑操作超出可视范围"
+    },
+    {
+      "number": 4384,
+      "title": "电脑换了时区，插件里的本地时间跟着换"
     }
   ]
 }

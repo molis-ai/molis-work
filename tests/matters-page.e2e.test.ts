@@ -131,8 +131,13 @@ test("MLN-08: the project menu keeps the name and the current matter through cre
     const tab = await evaluate<string>("document.querySelector('[data-system-owner=matters]').dataset.systemTab");
     await click(`[data-tab-id="${tab}"] [data-tab-close]`);
     await waitFor("!document.querySelector('[data-system-owner=matters]')");
+    await b.reloadPage();
+    await foldConversation(b);
     await click("[data-bar-menu=projects]");
-    await click(`[data-ml-path] [data-mt-start="${light.item_id}"]`);
+    const start = `[data-ml-path] [data-mt-start="${light.item_id}"]`;
+    await waitFor(`document.querySelector('${start}')?.checkVisibility()`);
+    assert.equal(await evaluate("document.querySelectorAll('[data-system-owner=matters]').length"), 0);
+    await click(start);
     await waitFor(`document.querySelector('[data-ml-path] [data-mt-ask="${light.item_id}"]')?.checkVisibility()`);
     await click(`[data-ml-path] [data-mt-ask="${light.item_id}"]`);
     const field = `[data-mt-name="ask:${light.item_id}"] input`, words = "先确认  进场时间";

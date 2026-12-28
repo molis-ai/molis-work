@@ -4,9 +4,9 @@ import { agentRoundOver, planTextMaterial, type AgentRunView, type AgentTextMate
 import { factualQuestion, questionInformation, verifiedAnswer } from "../delegation-facts.js";
 import { agentErrors } from "../errors.js";
 import { boardsOf, checked, handoutChanged, handoutOf, inHandoutEffect, isPartStep, lastEnded, NO_LONGER_HANDED, openSteps, partSteps, personsOwn, receiptOf, standsAs, theirOwn, unstartedOf } from "./parts.js";
-import { toldOf, writesOf } from "./part-writes.js";
+import { writesOf } from "./part-writes.js";
 import type { DispatchConversation, DispatchFacts, DispatchScene, HandedBackNow } from "./port.js";
-import type { DispatchStarts } from "./starts.js";
+import { handoutPermits, type DispatchStarts } from "./starts.js";
 
 /** What a round keeps to say this question was handed to it, beside the endings. */
 export const questionReceipt = (question: { readonly pending_id: string }) => "question:" + question.pending_id;
@@ -124,7 +124,7 @@ export class DispatchReturns {
     return items.flatMap(item => item ? [item] : []);
   }
 
-  /** What was handed back since its latest round began, as a material of the round that starts now. */
+  /** What was handed back and is still owed to the conversation, as a material of the round that starts now. */
   async material(parent: DispatchConversation, checks: Array<() => void>, told: HandedBackNow): Promise<AgentTextMaterial[]> {
     if (parent.handed_on || !parent.board) return [];
     told.returned.push(...await (await boardsOf(this.scene)).boards.asking(parent.board));
@@ -132,20 +132,38 @@ export class DispatchReturns {
     // What the round before read by itself is receipted with this round: from here on the receipts alone say what was handed back.
     told.delivered.push(...this.readItself(parent, latest));
     const helpers = await this.scene.helpers?.questions(parent) ?? [];
-    // What the person has said since its latest round began of a write a part had sent: the one that handed it out may have to go by it. What they said before, that round was told.
-    const { boards } = await boardsOf(this.scene), handing = new Set(back.map(({ part }) => part.id)), { reviews } = await this.scene.host();
-    const news = (at: string | undefined) => at !== undefined && (!latest || at > latest.started_at), project = boards.handouts.session(parent.session_id!)?.owner.project_id;
-    const said = project && reviews.list(project).some(({ review_id }) => news(reviews.receipt(review_id)?.reconciliation?.at)) ? (await Promise.all(this.parts(boards, parent).filter(({ part }) => !part.taken_back && !part.archived && !handing.has(part.id)).map(async ({ part }) => {
-      const writes = toldOf((await writesOf(this.scene, part)).filter(({ at }) => news(at)));
-      return writes.length ? [{ title: part.title, writes }] : [];
-    }))).flat() : [];
+    // A correction can arrive with the result or on its own, even in the same millisecond as an earlier turn.
+    const { boards } = await boardsOf(this.scene), handing = new Set(back.map(({ part }) => part.id));
+    const delivery = { read: handedTo(boards.handouts.told(parent.session_id!)), delivered: told.delivered, refresh: new Map<string, Promise<void>>() };
+    const answers = async (part: DispatchConversation) => {
+      const delivered: string[] = [], writes = await writesOf(this.scene, part, { ...delivery, delivered, withResult: false });
+      if (!writes.length) return [];
+      try {
+        // The person confirmed the outcome. No new call or content from the original executor is needed.
+        const check = await handoutPermits(this.scene, parent, part, { giverOnly: true });
+        check();
+        checks.push(check);
+        told.delivered.push(...delivered);
+        return writes;
+      } catch (error) {
+        if (error instanceof ActionError && NO_LONGER_HANDED.includes(error.code)) return [];
+        throw error;
+      }
+    };
+    const said = (await Promise.all(this.parts(boards, parent).filter(({ part }) => stillParts(parent, part) && !handing.has(part.id)).map(async ({ part, handout }) => {
+      const writes = await answers(part);
+      return writes.length ? [{ title: handout.title, writes }] : [];
+    }))).flat();
     if (!back.length && !helpers.length && !said.length) return [];
     for (const item of helpers) checks.push(item.checkMaterial);
     const returned = await Promise.all(back.map(async ({ part, handout, state, question, step, bare }) => {
       if (question) return { result: { work_id: part.id, title: part.title, state, information: question.information } };
-      if (state === "stopped" || bare) return { ending: receiptOf(step), read: true, result: { title: part.title, state } };
+      if (state === "stopped" || bare) {
+        const writes = bare ? await answers(part) : [];
+        return { ending: receiptOf(step), read: true, result: { title: handout.title, state, ...(writes.length ? { writes } : {}) } };
+      }
       if (state === "not-started" || state === "follow-up-not-started") return { ending: receiptOf(step), read: true, result: { title: part.title, state, reason: handout.unstarted?.failure?.code } };
-      const reply = await partReply(this.scene, part, step.attempt_run), facts: DispatchFacts = await this.scene.facts?.(part) ?? {}, writes = toldOf((await writesOf(this.scene, part)).filter(({ at }) => at === undefined || news(at)));
+      const reply = await partReply(this.scene, part, step.attempt_run), facts: DispatchFacts = await this.scene.facts?.(part) ?? {}, writes = await writesOf(this.scene, part, { ...delivery, withResult: true });
       return { ending: receiptOf(step), read: reply !== undefined, result: { title: part.title, state: reply ? state : "needs-check", ...(personsOwn(step) ? { asked_by: "person" } : { acceptance: handout.acceptance }), delegate_reply: reply?.text, ...(writes.length ? { writes } : {}), ...facts.for_result } };
     }));
     for (const item of back) { item.check(); checks.push(item.check); }

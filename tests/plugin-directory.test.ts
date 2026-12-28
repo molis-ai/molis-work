@@ -375,7 +375,7 @@ test("RAC-606 the page carries the directory for its scripts: a plugin that decl
   for (const entry of parsed as Array<Record<string, unknown>>) {
     assert.deepEqual(Object.keys(entry).filter(key => !["order", "platform", "side", "side_item", "opening_view", "deep_link_aliases", "page_routes", "record_views", "search_row", "record_row", "style_features", "publishes", "sentence_intake"].includes(key)).sort(), ["accepts_objects", "icon", "id", "keep_alive_views"]);
     assert.equal(entry.platform, ["artifacts", "sessions", "memory"].includes(String(entry.id)) ? true : undefined);
-    if (entry.id === "memory") assert.equal(entry.order, undefined, "the new-tab plugin list omits Memory");
+    if (entry.platform) assert.equal(entry.order, undefined, `the new-tab plugin list omits ${entry.id}`);
     assert.match(String(entry.id), /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/u);
     if ("opening_view" in entry) assert.equal(typeof entry.opening_view, "string");
     if ("order" in entry) assert.equal(typeof entry.order, "number");

@@ -1,6 +1,6 @@
 import { CHARACTER_PLUGIN_ID } from "@molis-ai/molis-work-contracts/modules/characters";
 import type { HostSurfaceRegistration } from "@molis-ai/molis-work-contracts/platform/plugin-registration";
-import { PLATFORM_RECEIVE_STATION, type OwnedTextRef, type UiViewGroup, type UiViewHue } from "@molis-ai/molis-work-contracts/platform/ui";
+import { PLATFORM_RECEIVE_STATION, type OwnedTextRef, type UiViewHue } from "@molis-ai/molis-work-contracts/platform/ui";
 import { MEMORY_PROVIDER_ID } from "@molis-ai/molis-work-contracts/services/memory";
 import { SESSIONS_PROVIDER_ID } from "@molis-ai/molis-work-contracts/services/sessions";
 import type { PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -11,8 +11,6 @@ interface Navigation {
   readonly glyph: PluginIconName;
   readonly hue: UiViewHue;
   readonly label: OwnedTextRef;
-  /** Only pages with this placement are offered alongside plugins in the picker and the new-tab menu. */
-  readonly picker?: { readonly group: UiViewGroup; readonly order: number; readonly hint: OwnedTextRef };
 }
 
 type ShellPage = {
@@ -45,8 +43,7 @@ export const PLATFORM_SURFACES = [
   {
     id: "artifacts", provider_id: "system.artifacts", mount: "fragment", accepts_objects: true,
     navigation: { glyph: "package", hue: "pink",
-      label: { owner: "workbench", key: "workbench.artifacts.navigation-name" },
-      picker: { group: "make", order: 60, hint: { owner: "workbench", key: "workbench.artifacts.navigation-hint" } } },
+      label: { owner: "workbench", key: "workbench.artifacts.navigation-name" } },
     scope: "project", prefixes: ["/artifacts", "/api/artifacts"], access: "version-owner",
   },
   {
@@ -58,8 +55,7 @@ export const PLATFORM_SURFACES = [
   {
     id: "sessions", provider_id: SESSIONS_PROVIDER_ID, mount: "deferred", accepts_objects: true,
     navigation: { glyph: "history", hue: "indigo",
-      label: { owner: "workbench", key: "workbench.sessions.navigation-name" },
-      picker: { group: "make", order: 65, hint: { owner: "workbench", key: "workbench.sessions.navigation-hint" } } },
+      label: { owner: "workbench", key: "workbench.sessions.navigation-name" } },
     client: { path: PLATFORM_SURFACE_CLIENT_PATHS.sessions },
     search_row: PLATFORM_SURFACE_SEARCH_ROWS.sessions,
     scope: "project-or-home", prefixes: ["/api/sessions"], access: "local-owner",

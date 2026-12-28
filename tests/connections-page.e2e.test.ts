@@ -393,7 +393,8 @@ test("a local program's line says how far it reaches; letting it out of the isol
 test("workbench settings show the Host directory and remember which account the project plugin uses", { timeout: 120_000 }, async t => {
   const ui = await openGoalBrowser(t, "user", undefined, undefined, undefined, undefined, { chrome, projectPlugins: ["git"] });
   if (!ui) return;
-  const expected = connectorDirectory(await homeIntegrationRegistry(ui.homeDirectory)).map(card => card.connector_id).sort();
+  const expected = connectorDirectory(await homeIntegrationRegistry(ui.homeDirectory))
+    .filter(card => card.connector_id !== "model-api").map(card => card.connector_id).sort();
   const visit = async () => {
     await ui.navigate(() => ui.command("Page.navigate", { url: ui.origin + "/projects/" + ui.projectId + "/" }, ui.sessionId));
     await ui.click("[data-bar-you]");
@@ -421,6 +422,42 @@ test("workbench settings show the Host directory and remember which account the 
   await ui.waitFor("document.querySelector('[data-plugin-slot-result][data-tone=success]')?.checkVisibility()");
   await visit();
   assert.equal(await ui.evaluate(`${picker}.value`), account.connection_id);
+});
+
+test("saved model keys stay in personal settings, including when no provider has been configured", { timeout: 120_000 }, async t => {
+  const ui = await openGoalBrowser(t, "user", undefined, undefined, undefined, undefined, { chrome });
+  if (!ui) return;
+  const key = withConnectorConnections(ui.homeDirectory, store => store.createToken({
+    serviceId: "model-api", displayName: "Offline Test Key", token: "fixture-only-never-used-offline",
+  }));
+  const saved = () => withConnectorConnections(ui.homeDirectory, store => store.list("model-api").find(row => row.connection_id === key.connection_id));
+  await ui.navigate(() => ui.command("Page.navigate", { url: ui.origin + "/projects/" + ui.projectId + "/" }, ui.sessionId));
+  await ui.click("[data-bar-you]");
+  await ui.click('#mw-account-menu [data-directory-open="settings"]');
+  const section = (name: string) => ui.click(`[data-directory-panel="settings"] [data-settings-section="${name}"]`);
+  await section("connections");
+  await ui.waitFor("document.querySelector('[data-box-input]')?.checkVisibility()");
+  assert.doesNotMatch(String(await ui.evaluate("document.querySelector('[data-connectors-settings]').innerHTML")), /Offline Test Key|model-api/);
+  await section("models");
+  const keys = "[data-model-saved-keys]";
+  await ui.waitFor(`document.querySelector('${keys}')?.checkVisibility()`);
+  await ui.click(keys + " > summary");
+  const row = `[data-model-saved-key="${key.connection_id}"]`;
+  const action = (name: string) => `${row} [data-model-key-action=${name}]`;
+  const shown = (selector: string) => `document.querySelector('${selector}')?.checkVisibility()`;
+  await ui.click(action("disable"));
+  await ui.waitFor(shown(action("enable")));
+  assert.equal(saved()?.enabled, false);
+  await ui.click(action("enable"));
+  await ui.waitFor(shown(action("disable")));
+  assert.equal(saved()?.enabled, true);
+  await ui.click(action("remove"));
+  await ui.click("[data-model-released-keep]");
+  assert.ok(saved());
+  await ui.click(action("remove"));
+  await ui.click("[data-model-released-remove]");
+  await ui.waitFor(`!document.querySelector('${row}')`);
+  assert.equal(saved(), undefined);
 });
 
 test("the service directory includes existing accounts and all setup paths, filters in place and returns to the chosen service", { timeout: 90_000 }, async t => {

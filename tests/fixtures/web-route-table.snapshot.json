@@ -82,7 +82,7 @@
   "GET /settings/functions (page)": {
     "status": 302,
     "type": "",
-    "location": "/settings/connections?connector=model-api"
+    "location": "/settings/models"
   },
   "GET /__ui/catalog (page)": {
     "status": 404,

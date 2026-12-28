@@ -110,7 +110,7 @@ test("模型设置只选择连接，不渲染密钥，并保留失效引用", ()
   assert.match(withKey, /data-model-key-field hidden/);
   assert.match(withKey, /data-model-connection/);
   assert.match(withKey, /value="saved-model-account" selected>已保存账号/);
-  assert.match(withKey, /在外部连接里管理密钥/);
+  assert.doesNotMatch(withKey, /href="\/settings\/(?:connections|connectors|functions)\b/);
 
   const withoutKey = renderModelSettingsDocument({
     templates: [],
@@ -132,6 +132,28 @@ test("模型设置只选择连接，不渲染密钥，并保留失效引用", ()
   for (const html of [withKey, withoutKey]) {
     assert.doesNotMatch(html, /data-model-api-key="[^"]*"\s+value=/, "密钥字段不能带 value");
   }
+});
+
+test("在模型设置管理保留的密钥，只能移除没有供应商或插件使用的密钥", () => {
+  const key = { service_id: "model-api", display_name: "Key", auth_method: "token", source: "managed",
+    state: "connected", enabled: true, account_label: null } as const;
+  const model = {
+    templates: [], providers: [provider()], health: [providerHealth(provider(), true)], primitives: p,
+    selected_connection_ids: { minimax: "assigned" }, plugin_key_ids: ["plugin"],
+    connections: [{ ...key, connection_id: "assigned" }, { ...key, connection_id: "plugin" },
+      { ...key, connection_id: "spare", enabled: false }, { ...key, connection_id: "other", service_id: "github" }],
+    connection_updated_at: { assigned: "a", plugin: "b", spare: "c", other: "d" },
+  };
+  const html = renderModelSettingsDocument({ ...model, selected_provider_id: null });
+  assert.match(html, /data-model-saved-keys/);
+  assert.doesNotMatch(html, /data-model-saved-key="other"/);
+  const actions = (id: string) => [...html.split(`data-model-saved-key="${id}"`)[1]!.split("</div>")[0]!.matchAll(/data-model-key-action="([^"]+)"/g)].map(m => m[1]);
+  assert.deepEqual(actions("assigned"), ["disable"]);
+  assert.deepEqual(actions("plugin"), ["disable"]);
+  assert.deepEqual(actions("spare"), ["enable", "remove"]);
+  const edit = renderModelSettingsDocument({ ...model, selected_provider_id: "minimax" });
+  assert.match(edit, /value="assigned" selected/);
+  assert.doesNotMatch(edit, /value="(?:spare|other)"/);
 });
 
 test("两种 API 格式都在下拉里，当前的被选中", () => {

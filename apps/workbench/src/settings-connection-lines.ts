@@ -59,7 +59,7 @@ function abilityWords(connection: ConnectorSettingsConnection, card: ConnectorSe
     const count = connection.status?.capabilities.entries.length ?? 0;
     return count ? uiText.text("workbench.connection-lines.tools", { count }) : uiText.text("workbench.connection-lines.tools-unread");
   }
-  if (card.declared_by === null) return uiText.text(card.ui_kind === "models" ? "workbench.connection-lines.for-models" : "workbench.connection-lines.for-tools");
+  if (card.declared_by === null) return uiText.text("workbench.connection-lines.for-tools");
   // Signing in through the service's own client only reads (`cli.read`); its actions take an account signed in here.
   if (connection.auth_method === "cli") return uiText.text("workbench.connection-lines.own-client");
   return connectorCardText(doesWords(card.does) || card.card?.purpose || card.summary, CONNECTOR_SUMMARY_MAX_CHARS);
@@ -219,8 +219,7 @@ function directoryAction(card: ConnectorSettingsCardView, connected: boolean): s
 function serviceDirectory(cards: readonly ConnectorSettingsCardView[], connected: ReadonlySet<string>, mark: (id: string) => string) {
   const groups = new Map<string, string[]>();
   for (const card of cards) {
-    const group = card.ui_kind === "models" ? "models"
-      : card.declared_by === null && card.ui_kind === "mcp" ? "custom"
+    const group = card.declared_by === null && card.ui_kind === "mcp" ? "custom"
       : CONNECTOR_DISPLAY_GROUPS.find(row => row.directory.some(id => id === card.group_id))?.id ?? "custom";
     const entries = groups.get(group) ?? [];
     const name = connectorName(card), action = directoryAction(card, connected.has(card.connector_id));

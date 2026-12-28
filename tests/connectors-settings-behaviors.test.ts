@@ -274,14 +274,29 @@ test("RAC-2419: a card names the package that declared it, and the package name 
   assert.match(escapedHtml, /data-credential-separator="&quot;:data-xss=&quot;1"/);
   const html = renderConnectorsSettings({ connectors: [
     github,
+    HOST_CONNECTOR_DIRECTORY.find(row => row.connector_id === "mcp-bearer")!,
     HOST_CONNECTOR_DIRECTORY.find(row => row.connector_id === "model-api")!,
     { connector_id: "example", title: "Example", summary: "Short.", availability: "live", auth_kind: "token", group_id: "work", capabilities: [],
       declared_by: { plugin_id: "c5f24a5a-fb3d-469c-a958-a36c2434a267", title: '<img src=x onerror="alert(1)">' } },
   ] }, primitives);
+  assert.doesNotMatch(html, /model-api/);
   assert.match(html, /data-connector-source>来自 GitHub</u, "a package's card says where it comes from");
   assert.match(html, /来自 Molis Work（内置）/, "the platform's own cards say so too, no exception for built-ins");
   assert.match(html, /来自 &lt;img src=x onerror=&quot;alert\(1\)&quot;&gt;/, "the package name is escaped");
   assert.doesNotMatch(html, /<img src=x onerror=/, "no markup of a package name reaches the page");
+});
+
+test("外部连接只列普通服务，目录缺失时也不把模型密钥列为孤立账号", () => {
+  const primitives = { readText: (text: string) => text, escapeHtml: (value: unknown) => String(value ?? ""), icon: () => "" };
+  const account = { connection_id: "model-key-id", service_id: "model-api", display_name: "Private Model Key", account_label: null,
+    source: "managed", enabled: true, state: "connected", auth_method: "token" } as const;
+  for (const connectors of [HOST_CONNECTOR_DIRECTORY, []]) {
+    const html = renderConnectorsSettings({ connectors: [...connectors], connector_connections: [
+      account, { ...account, connection_id: "team-id", service_id: "github", display_name: "Team GitHub" },
+    ] }, primitives);
+    assert.doesNotMatch(html, /model-api|model-key-id|Private Model Key/);
+    assert.match(html, /Team GitHub/);
+  }
 });
 
 test("RAC-2440: a card's source line cuts a package name to whole characters", () => {

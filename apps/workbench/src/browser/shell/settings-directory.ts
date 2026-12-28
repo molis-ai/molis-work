@@ -6,7 +6,7 @@ import {
 import { settingsContentOf } from "../../platform-settings-registry.js";
 import {
   KIT_SETTINGS_SECTIONS,
-  MOVED_SETTINGS_ADDRESSES,
+  movedSettingsPath,
   PLATFORM_PROJECT_SETTINGS_REGISTRY,
   PLATFORM_SETTINGS_HASHES,
   PLATFORM_SETTINGS_QUERY,
@@ -621,11 +621,8 @@ function resolveGlobalSettingsRequest(href: string, projectId: string, projectPr
     projectPrefix && url.pathname.startsWith(projectPrefix + "/") ? url.pathname.slice(projectPrefix.length) : "";
   let pathname = isGlobal(unprefixed) ? unprefixed : url.pathname;
   if (!isGlobal(pathname)) return null;
-  const moved = declared(MOVED_SETTINGS_ADDRESSES, pathname);
-  if (moved) {
-    for (const [key, value] of Object.entries(moved.query)) url.searchParams.set(key, value);
-    pathname = moved.path;
-  }
+  const moved = movedSettingsPath(pathname, url.searchParams);
+  if (moved) pathname = moved;
   const section = globalSectionFromPath(pathname);
   if (!section) return null;
   if (

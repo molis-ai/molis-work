@@ -121,7 +121,10 @@ test("system capability pages derive unknown capabilities, bindings, lifecycle a
     const connectionsPage = await read(`/settings/connections?project=${project.project_id}`);
     assert.doesNotMatch(connectionsPage, /data-judgment-settings/, "what judges is picked with the other models");
     assert.doesNotMatch(connectionsPage, /TypeSafe 账号|data-functions-settings/);
-    assert.equal((await fetch(`${base}/settings/functions?project=${project.project_id}`, { redirect: "manual" })).headers.get("location"), `/settings/connections?project=${project.project_id}&connector=model-api`);
+    for (const address of ["functions?", "connections?connector=model-api&", "connectors?connector=model-api&"]) {
+      const response = await fetch(`${base}/settings/${address}project=${project.project_id}`, { redirect: "manual" });
+      assert.equal(response.headers.get("location"), `/settings/models?project=${project.project_id}`);
+    }
     // 外部 AI 工具 holds what each client may use of Molis Work (the former 对外接入) as its second part.
     const runtimes = await read("/settings/runtimes");
     assert.match(runtimes, /<h1 id="settings-title">外部 AI 工具<\/h1>/);

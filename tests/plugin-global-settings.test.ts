@@ -508,7 +508,7 @@ test("外部 AI 工具 holds the MCP access part as a Host global section, not a
   // Every capability reaches a client as an action tool granted in 外部 AI 工具 › 让它们用 Molis Work; no per-tool switch list.
   assert.doesNotMatch(html, /data-mcp-group|data-mcp-tool=/);
   assert.doesNotMatch(html, /href="\/settings\/connectors"/);
-  // /settings/functions is only a redirect to 服务连接 now.
+  // /settings/functions is only a redirect to 模型设置 now.
   assert.doesNotMatch(html, /href="\/settings\/functions"/);
   assert.doesNotMatch(html, /data-settings-panel="functions"/);
   assert.doesNotMatch(settingsDocument(html), /data-connectors-settings|data-connector-token/);
@@ -882,8 +882,14 @@ test("settings keeps filtered plugin addresses and isolates moved, nested, proje
   assert.equal(shell.open("/settings/connections"), "/settings/connections");
   await nextTurn();
   assert.equal(shell.requests.length, 5, "the moved page remains distinct after reread");
-  assert.equal(shell.open("/settings/functions"), "/settings/connections?connector=model-api");
-  assert.equal(shell.requests.at(-1), "/settings/connections?connector=model-api&embed=1");
+  assert.equal(shell.open("/settings/functions"), "/settings/models");
+  assert.equal(shell.requests.at(-1), "/settings/models?embed=1");
+  for (const section of ["connections", "connectors"]) {
+    assert.equal(shell.open(`/settings/${section}?connector=model-api&project=p1`), "/settings/models?project=p1");
+    assert.equal(shell.requests.at(-1), "/settings/models?project=p1&embed=1");
+    await nextTurn();
+  }
+  assert.equal(shell.open("/settings/connections?connector=model-api&setup=grant"), "/settings/connections?connector=model-api&setup=grant");
 
   for (const [section, address] of [
     ["models", "/settings/models?project=p2"],

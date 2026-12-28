@@ -132,8 +132,38 @@ export function renderModelSettingsDocument(model: ModelSettingsModel): string {
           attrs: { "data-model-resume": "" } })}
       </div>` : ""}
       ${first ? "" : `<div data-model-main>${selected ? renderProviderDetail(selected, model, Boolean(draft)) : renderProviderList(model)}</div>`}
+      ${selected ? "" : renderSavedKeys(model)}
     </div>
   </section>`;
+}
+
+/** Saved credentials are managed here, including an old key the person kept after removing a provider. */
+function renderSavedKeys(model: ModelSettingsModel): string {
+  const keys = model.connections?.filter(key => key.service_id === "model-api" && key.source !== "external") ?? [];
+  if (!keys.length) return "";
+  const rows = keys.map(key => {
+    const id = key.connection_id, revision = model.connection_updated_at?.[id];
+    const providers = model.providers.filter(p => model.selected_connection_ids?.[p.provider_id] === id).map(p => p.display_name);
+    const users = providers.length ? uiText.text("workbench.settings-models.key-providers", { providers: listArg(providers) })
+      : uiText.text("workbench.settings-models.key-unused");
+    const control = (action: "disable" | "enable" | "remove", label: string) => renderButton({
+      label, variant: action === "remove" ? "ghost" : "secondary",
+      attrs: { "data-model-key-action": action, "aria-label": uiText.text("workbench.connection-lines.act-on", { action: label, name: key.display_name }) },
+    });
+    const toggle = key.state === "disconnected" ? "" : key.enabled
+      ? control("disable", uiText.text("workbench.connection-lines.turn-off"))
+      : control("enable", uiText.text("workbench.connection-lines.turn-on"));
+    const remove = !providers.length && !model.plugin_key_ids?.includes(id)
+      ? control("remove", uiText.text("workbench.connection-lines.remove")) : "";
+    return renderSettingRow({
+      name: key.display_name, hint: key.enabled && key.state === "connected" ? users
+        : uiText.text("workbench.settings-models.key-unavailable", { users }),
+      attrs: { "data-model-saved-key": id, "data-revision": revision }, nameAttrs: { "data-model-key-name": true },
+      control: revision ? toggle + remove : "",
+    });
+  }).join("");
+  return renderCollapsible({ summary: uiText.text("workbench.settings-models.saved-keys"), body: rows,
+    className: "model-saved-keys", attrs: { "data-model-saved-keys": true } });
 }
 
 function renderProviderDetail(provider: ModelProviderRecord, model: ModelSettingsModel, draft: boolean): string {
@@ -360,7 +390,7 @@ function renderThinkingField(provider: ModelProviderRecord, p: ModelSettingsPrim
 function renderCredentialField(provider: ModelProviderRecord, hasCredential: boolean, model: ModelSettingsModel): string {
   const { primitives: p } = model;
   const connections = model.connections ?? [], selectedId = model.selected_connection_ids?.[provider.provider_id];
-  const usable = connections.filter((row) => row.service_id === "model-api" && (row.state === "connected" || row.connection_id === selectedId));
+  const usable = connections.filter((row) => row.service_id === "model-api" && ((row.enabled && row.state === "connected") || row.connection_id === selectedId));
   const missing = selectedId && !connections.some(row => row.service_id === "model-api" && row.connection_id === selectedId);
   const replacing = hasCredential || Boolean(selectedId);
   const where = model.key_hint ?? uiText.text("workbench.settings-models.find-api-key-services-console");
@@ -375,9 +405,9 @@ function renderCredentialField(provider: ModelProviderRecord, hasCredential: boo
   return `<div data-model-key-area${keyless ? " hidden" : ""}><div class="model-field"><label for="model-connection">${uiText("workbench.settings-models.which-key")}</label>
     <select class="mw-select" id="model-connection" data-model-connection>
       <option value="">${uiText(replacing ? "workbench.settings-models.use-new-key" : "workbench.settings-models.enter-new-key")}</option>
-      ${usable.map((row) => `<option value="${p.escape(row.connection_id)}"${row.connection_id === selectedId ? " selected" : ""}${row.state !== "connected" ? " disabled" : ""}${model.connection_updated_at?.[row.connection_id] ? ` data-connection-updated="${p.escape(model.connection_updated_at[row.connection_id])}"` : ""}>${p.escape(row.display_name)}${row.state !== "connected" ? ` · ${uiText.text("workbench.settings-models.connection-unavailable")}` : ""}</option>`).join("")}
+      ${usable.map((row) => `<option value="${p.escape(row.connection_id)}"${row.connection_id === selectedId ? " selected" : ""}${!row.enabled || row.state !== "connected" ? " disabled" : ""}${model.connection_updated_at?.[row.connection_id] ? ` data-connection-updated="${p.escape(model.connection_updated_at[row.connection_id])}"` : ""}>${p.escape(row.display_name)}${!row.enabled || row.state !== "connected" ? ` · ${uiText.text("workbench.settings-models.connection-unavailable")}` : ""}</option>`).join("")}
       ${missing ? `<option value="${p.escape(selectedId)}" selected disabled>${uiText("workbench.settings-models.previous-connection-unavailable-choose-another")}</option>` : ""}
-    </select><a class="mw-btn mw-btn--link" href="/settings/connectors?connector=model-api">${uiText("workbench.settings-models.manage-keys-service-connections")}</a>
+    </select>
   </div>
     ${keyField}</div>`;
 }

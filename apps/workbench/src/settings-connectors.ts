@@ -261,8 +261,7 @@ function renderNextSteps(card: ConnectorSettingsCardView, connections: readonly 
   if (active.some(row => row.auth_method === "cli")) instructions.push({ text: uiText.text("workbench.settings-connectors.account-managed-client-machine-can-check-connection-view") });
   if (active.some(row => row.auth_method === "oauth" || row.auth_method === "token")) {
     const sourcePlugin = pluginUsingService(plugins, PLUGIN_SOURCE_PULL_CONNECTOR_PERMISSION);
-    if (card.ui_kind === "models" && card.declared_by === null) instructions.push({ text: uiText.text("workbench.settings-connectors.choose-connection-model-settings-then-pick-model-check"), label: uiText.text("workbench.settings-connectors.open-model-settings"), href: "/settings/models" });
-    else if (card.uses?.includes("source_pull")) instructions.push(!sourcePlugin ? { text: uiText.text("workbench.settings-connectors.no-plugin-takes-sources") } : { text: uiText.text("workbench.settings-connectors.add-source-in-plugin", { plugin: sourcePlugin.name }), label: uiText.text("workbench.settings-connectors.choose-project-add-source"), projectLabel: uiText.text("workbench.connectors-settings.open-plugin-add-source", { plugin: sourcePlugin.name }), href: "/", plugin: sourcePlugin.plugin_id });
+    if (card.uses?.includes("source_pull")) instructions.push(!sourcePlugin ? { text: uiText.text("workbench.settings-connectors.no-plugin-takes-sources") } : { text: uiText.text("workbench.settings-connectors.add-source-in-plugin", { plugin: sourcePlugin.name }), label: uiText.text("workbench.settings-connectors.choose-project-add-source"), projectLabel: uiText.text("workbench.connectors-settings.open-plugin-add-source", { plugin: sourcePlugin.name }), href: "/", plugin: sourcePlugin.plugin_id });
     else if (card.ui_kind !== "mcp" || card.declared_by !== null) instructions.push({ text: uiText.text("workbench.settings-connectors.can-check-account-s-authorization-api-connection-doesn") });
   }
   if (!instructions.length) return "";
@@ -308,9 +307,14 @@ export function renderConnectorsSettings(
   primitives: ConnectorsSettingsPrimitives,
 ): string {
   const { readText, escapeHtml: e } = primitives;
-  const cards = view.connectors ?? [];
-  if (view.connector_setup !== undefined) return renderConnectorRequest(view.connector_setup, cards, primitives);
-  const connections = [...view.connector_connections ?? []].sort((a, b) => connectionOrder(a) - connectionOrder(b));
+  const directory = view.connectors ?? [];
+  // A protected one-time authorization is separate from browsing or managing the person's services.
+  if (view.connector_setup !== undefined) return renderConnectorRequest(view.connector_setup, directory, primitives);
+  // Keep model credentials out of the directory, including orphan rows when a directory is unavailable.
+  const cards = directory.filter(card => card.connector_id !== "model-api");
+  const external = (row: { service_id: string }) => row.service_id !== "model-api";
+  const connections = (view.connector_connections ?? []).filter(external)
+    .sort((a, b) => connectionOrder(a) - connectionOrder(b));
   const plugins = pluginDirectoryFor(view.plugin_directory);
   const cardOf = (serviceId: string) => cards.find(card => card.connector_id === serviceId);
   const of = (serviceId: string) => connections.filter(connection => connection.service_id === serviceId);
@@ -330,7 +334,9 @@ export function renderConnectorsSettings(
     attrs: `data-connector-orphan="${e(connection.connection_id)}"` })).join("");
   const flows = cards.filter(card => !connected.has(card.connector_id)).map(card =>
     `<section class="connection-flow" ${item(card)} hidden><h2 tabindex="-1">${e(connectorName(card))}</h2><p>${e(connectorCardText(connectorPurpose(card, readText), CONNECTOR_SUMMARY_MAX_CHARS))}</p>${renderServiceBody(card, [], plugins, primitives)}</section>`).join("");
-  const slots = renderPluginSlots(view, cards, connections, { escapeHtml: e, mark });
+  const slots = renderPluginSlots({
+    context_project: view.context_project, plugin_slots: (view.plugin_slots ?? []).filter(external),
+  }, cards, connections, { escapeHtml: e, mark });
   const networkDoc = primitives.networkDocHref ? `<span><a href="${e(primitives.networkDocHref)}" target="_blank" rel="noopener noreferrer">${uiText("workbench.settings-connectors.where-molis-work-connects")}</a>${designIcon("external")}</span>` : "";
   return `<section class="settings-document connection-page" aria-labelledby="settings-title" data-connectors-settings>
     <header class="settings-heading"><div class="settings-heading-title"><h1 id="settings-title">${uiText("workbench.settings-connectors.service-connections")}</h1></div>

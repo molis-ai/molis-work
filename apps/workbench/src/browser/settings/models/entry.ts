@@ -1048,20 +1048,43 @@ async function handleModelClick(view: ModelView, button: HTMLButtonElement) {
     view.status(globalThis.t.text("workbench.settings-models.test-result", { model: result.model_id, message: result.message }));
   } else if (button.matches("[data-model-released-keep]")) {
     find("[data-model-released]").hidden = true;
-    view.status(globalThis.t.text("workbench.settings-models.old-key-kept-can-remove-connectors"));
-  } else if (button.matches("[data-model-released-remove]")) {
-    view.begin();
+    view.status(globalThis.t.text("workbench.settings-models.old-key-kept"));
+  } else if (button.matches("[data-model-released-remove], [data-model-key-action]")) {
+    if (!detail && (view.dirty || judgmentKey(root)?.value))
+      return view.status(globalThis.t.text("workbench.settings-models.save-discard-changes-before-switching"), true);
+    const row = button.closest<HTMLElement>("[data-model-saved-key]");
     const box = find("[data-model-released]");
-    await molisWorkRequest("/api/settings/connectors/connections/" + encodeURIComponent(box.dataset.connection!) + "/manage", {
+    const id = row?.dataset.modelSavedKey ?? box.dataset.connection!;
+    const revision = row?.dataset.revision ?? box.dataset.revision!;
+    const action = button.dataset.modelKeyAction ?? "remove";
+    const name = row?.querySelector("[data-model-key-name]")?.textContent ?? "";
+    if (row && action === "remove") {
+      view.released({ connection_id: id, revision }, name);
+      box.scrollIntoView({ block: "center" });
+      box.querySelector<HTMLButtonElement>("[data-model-released-keep]")?.focus({ preventScroll: true });
+      return;
+    }
+    view.begin();
+    await molisWorkRequest("/api/settings/connectors/connections/" + encodeURIComponent(id) + "/manage", {
       method: "POST",
-      body: { action: "remove", expected_revision: box.dataset.revision },
-      fallback: globalThis.t.text("workbench.settings-models.could-not-remove-old-key-remove-connectors"),
+      body: { action, expected_revision: revision },
+      fallback: globalThis.t.text("workbench.settings-models.key-change-failed"),
     });
+    const message = action === "remove" ? globalThis.t.text("workbench.settings-models.old-key-removed")
+      : globalThis.t.text(action === "enable" ? "workbench.connection-lines.turned-on" : "workbench.connection-lines.turned-off", { name });
+    if (!detail) {
+      await syncWrite(view, { query: "", applied() {
+        const keys = find<HTMLDetailsElement>("[data-model-saved-keys]");
+        if (keys) keys.open = true;
+        view.status(message);
+      } });
+      return;
+    }
     root.querySelectorAll<HTMLOptionElement>("[data-model-connection] option").forEach((option) => {
-      if (option.value === box.dataset.connection) option.remove();
+      if (option.value === id) option.remove();
     });
     box.hidden = true;
-    view.status(globalThis.t.text("workbench.settings-models.old-key-removed"));
+    view.status(message);
   } else if (button.matches("[data-model-provider], [data-model-add-provider], [data-model-template], [data-model-refresh], [data-model-discard], [data-model-back]")) {
     if (view.dirty && !button.matches("[data-model-discard]")) {
       if (detail?.hasAttribute("data-model-draft")) view.choose(false);

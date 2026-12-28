@@ -1,3 +1,4 @@
+import { movedSettingsPath } from "../../platform-settings-registry.js";
 import { findPage, load as loadSettingsClient, prepare } from "./elements.js";
 
 // Preserve the settings document and unsaved input when opening another page over Home.
@@ -160,13 +161,11 @@ export function mountHomeSettings(DEFAULTS: string, HOME_QUERY_EXTRAS: Readonly<
     } catch {
       return false;
     }
-    if (
-      url.origin !== location.origin ||
-      !["/settings/models", "/settings/connectors", "/settings/connections", "/settings/subscription"].includes(url.pathname)
-    )
-      return false;
+    if (url.origin !== location.origin) return false;
+    const path = movedSettingsPath(url.pathname, url.searchParams) ?? url.pathname;
+    if (!["/settings/models", "/settings/connections", "/settings/subscription"].includes(path)) return false;
     if (!dialog.open) dialog.showModal();
-    void load(url.pathname + keptQuery(url.search, url.pathname));
+    void load(path + keptQuery(url.search, path));
     return true;
   };
   document.addEventListener("molis-work:open-settings-path", (event) => {

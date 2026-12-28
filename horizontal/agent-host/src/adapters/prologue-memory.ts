@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import type { PrologueEffects } from "./prologue-effects.js";
 import { agentErrors } from "../errors.js";
 import { HARD_SECRET_PATTERNS, redactText, screenInbound, createPrologueError, isPrologueError, type ExactRef, type Runtime, type MemoryCallerContext, type AgentMemoryControl, type MemoryRecallReference } from "@prologue/sdk";
-import { type AgentMemoryCaller, type AgentMemoryDraftNote, type AgentMemoryFormationContext, type AgentMemoryMutation, type AgentMemoryChange, type AgentMemoryExecutionControl, type AgentMemoryCapability, type AgentMemoryEntry, type AgentMemoryMeta, isTerminalAgentPhase, type AgentActionClient, type AgentFrozenRole, type AgentRecalledMemory, type AgentStartExecution } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { type AgentMemoryCaller, type AgentMemoryDraftNote, type AgentMemoryFormationContext, type AgentMemoryMutation, type AgentMemoryChange, type AgentMemoryExecutionControl, type AgentMemoryCapability, type AgentMemoryEntry, type AgentMemoryMeta, isTerminalAgentPhase, type AgentActionClient, type AgentFrozenRole, type AgentMemoryTools, type AgentRecalledMemory, type AgentStartExecution } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { isDeepStrictEqual } from "node:util";
 import { ActionError, exactBoundActionView, requireSynchronous, type ActionView, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import { MEMORY_PROVIDER_ID, memoryActions, type MemoryListResponse, type MemoryWriteResult } from "@molis-ai/molis-work-contracts/services/memory";
@@ -266,7 +266,8 @@ export function createPrologueMemory(runtime: Runtime, effects: Pick<PrologueEff
   return { capability: facade() };
 }
 
-type Identity = { memory_id: string; version: number };
+/** `version` left out: as it is now, so one the person has just reworded does not close the rest of its card. */
+type Identity = { memory_id: string; version?: number };
 
 /** A single live Run's selection bridge. It owns no memory contents, permissions, budget or model loop. */
 export type RunMemoryBinding = {
@@ -312,15 +313,23 @@ export function createRunMemoryBinding(recipe: AgentRecalledMemory | undefined, 
     // Every memory of the person is kept in one place; which of them this Run reads is the SDK's own question (its spaces).
     const place = recipe?.scopes.length === 1 ? recipe.scopes[0]! : undefined;
     if (!place) throw new ActionError("actions.unavailable", "Memory outside the authorized scope", { text_key: "common.error.unavailable" });
-    const references: MemoryRecallReference[] = items.map(item => ({ ...place, ref: { kind: "memory", id: item.memory_id, revision: 1 }, version: item.version }));
+    const references: MemoryRecallReference[] = items.map(item => ({ ...place, ref: { kind: "memory", id: item.memory_id, revision: 1 }, ...(item.version === undefined ? {} : { version: item.version }) }));
     assertCurrent();
     const receipt = await memory.expand({ references, ...(signal ? { signal } : {}) });
     signal?.throwIfAborted(); assertCurrent();
-    return { receiptId: receipt.receiptId, outcome: receipt.outcome, tokens: receipt.tokens, basis: receipt.basis, remainingTokens: receipt.remainingTokens,
-      ...(receipt.errorCode ? { errorCode: receipt.errorCode } : {}) };
+    return receipt;
   };
+  /** The round's own look-ups: the runtime brings the words, and what it brought is the conversation's from then on. */
+  const handingOver = (tools: AgentMemoryTools): AgentMemoryTools => ({ ...tools, hand_over: async (memoryIds, signal) => {
+    const receipt = await expand(memoryIds.map(memory_id => ({ memory_id })), signal);
+    if (receipt.outcome !== "queued" && receipt.outcome !== "none")
+      throw new ActionError("actions.unavailable", `Memory expansion ended as ${receipt.outcome}`, { text_key: "common.error.unavailable" });
+    const handed = { given: receipt.queued.map(one => one.ref.id), above: receipt.omitted.map(one => one.ref.id) };
+    tools.opened?.([...handed.given, ...handed.above]);
+    return handed;
+  } });
   const wrapClient = (base: AgentActionClient, frozen?: readonly ActionView[]): AgentActionClient => ({
-    ...base,
+    ...base, ...(base.memory ? { memory: handingOver(base.memory) } : {}),
     invoke: async (reference, input, signal, memorySelection, review, holdRead, step) => {
       if (reference.provider_id === MEMORY_PROVIDER_ID && reference.capability_id === memoryActions.write.capability_id) {
         // The service validates the full receipt. The model needs the decision and identity, never UI explanations or a second copy of the text.
@@ -343,7 +352,10 @@ export function createRunMemoryBinding(recipe: AgentRecalledMemory | undefined, 
       const result = await base.invoke(reference, input, signal, { assert_current: assertCurrent }) as { items: Identity[]; directory?: MemoryListResponse["directory"] };
       // Asked for no card and no words, the answer is the directory: what the cards are called and when to look, no memory's text.
       const { items, directory } = result;
-      return directory && !items.length ? { directory } : { ...(directory ? { directory } : {}), ...await expand(items, signal) };
+      if (directory && !items.length) return { directory };
+      const receipt = await expand(items, signal);
+      return { ...(directory ? { directory } : {}), receiptId: receipt.receiptId, outcome: receipt.outcome, tokens: receipt.tokens, basis: receipt.basis, remainingTokens: receipt.remainingTokens,
+        ...(receipt.errorCode ? { errorCode: receipt.errorCode } : {}) };
     },
   });
   return {

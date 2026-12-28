@@ -204,8 +204,8 @@
     "workbench.assistant-reading.tally-memories": {
       "plural_arg": "n",
       "forms": {
-        "one": "used {n} memory",
-        "other": "used {n} memories"
+        "one": "looked at {n} memory",
+        "other": "looked at {n} memories"
       }
     },
     "workbench.assistant-reading.tally-asked": {
@@ -1834,7 +1834,7 @@
     "workbench.memory-page.keeps-example": "Describe what belongs here in one sentence to help AI sort memories.",
     "workbench.memory-page.kept-on": "Saved on {date}",
     "workbench.memory-page.keys": "↑↓ move · Enter open · {select} select · / search · Delete forget",
-    "workbench.memory-page.last-used": "Last used in {what} ({date})",
+    "workbench.memory-page.last-used": "Last opened in {what} ({date})",
     "workbench.memory-page.new-everywhere-hint": "New memories apply in Personal Space and all projects. Existing memories keep their current scope.",
     "workbench.memory-page.new-here": "Current space",
     "workbench.memory-page.new-here-hint": "New memories belong to the project or Personal Space where they were saved. If cross-space sharing is enabled, authorized readers in the linked space may also access them.",
@@ -5821,9 +5821,9 @@
     "workbench.assistant-process.memory-keep.bare": "remember your request",
     "workbench.assistant-process.memory-keep.completed": "Remembered your request",
     "workbench.assistant-process.memory-keep.started": "Saving your request to memory",
-    "workbench.assistant-process.memory-list.bare": "review saved memories",
-    "workbench.assistant-process.memory-list.completed": "Reviewed saved memories",
-    "workbench.assistant-process.memory-list.started": "Reviewing saved memories",
+    "workbench.assistant-process.memory-list.bare": "look at memories",
+    "workbench.assistant-process.memory-list.completed": "Looked at memories",
+    "workbench.assistant-process.memory-list.started": "Looking at memories",
     "workbench.assistant-process.memory-suggest.bare": "suggest a memory",
     "workbench.assistant-process.memory-suggest.completed": "Suggested a memory for your approval",
     "workbench.assistant-process.memory-suggest.started": "Suggesting a memory",
@@ -5846,8 +5846,8 @@
     "workbench.assistant-process.provided-n-n": {
       "plural_arg": "n",
       "forms": {
-        "one": "Provided {n} memory",
-        "other": "Provided {n} memories"
+        "one": "Looked at {n} memory",
+        "other": "Looked at {n} memories"
       }
     },
     "workbench.assistant-process.rate-limited-retrying-time": "Too many requests. Retrying in {time}",

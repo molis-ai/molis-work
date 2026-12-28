@@ -143,7 +143,7 @@ export function memoryExecutors(reader: string, given: AgentActionClient["memory
       const applies = feedback(forCharacter ? "memoryCharacter" : "memoryHere");
       return JSON.stringify({ ...receipt(result), applies });
     }),
-    // What is kept comes back as this tool's output only: it is not put into the Run's memory Context, so listing never counts as using them.
+    // The directory is this tool's output. The words of what a card holds are the runtime's to bring, and to take back (`hand_over`).
     [MEMORY_TOOLS.list]: memoryTool(async (args, { signal }, operation_id) => {
       const request = lookupPage(args);
       const card_id = args.card_id === undefined ? undefined : text(args.card_id, "card_id"), query = args.query === undefined ? undefined : text(args.query, "query");
@@ -155,8 +155,11 @@ export function memoryExecutors(reader: string, given: AgentActionClient["memory
           ...(places.length > DIRECTORY_CARDS ? { places_in_all: places.length } : {}) }), next_cursor: page.next_cursor });
       }
       const page = pageByKey(items, request, 40, memory => memory.memory_id, reader, ["memories", card_id ?? "", query ?? ""]);
-      available().shown?.(page.items.map(memory => memory.memory_id));
-      return JSON.stringify(page);
+      const ids = page.items.map(memory => memory.memory_id), { hand_over, shown } = available();
+      if (!hand_over || !ids.length) { shown?.(ids); return JSON.stringify(page); }
+      const { given, above } = await hand_over(ids, signal);
+      return JSON.stringify({ ...page, items: page.items.filter(({ memory_id }) => given.includes(memory_id) || above.includes(memory_id))
+        .map(({ text: _text, ...line }) => ({ ...line, words: above.includes(line.memory_id) ? "given above" : "given after this result" })) });
     }),
     [MEMORY_TOOLS.forget]: memoryTool(async (args, { signal, dispatchWrite }, operation_id) => {
       const forget = available().forget ?? without(MEMORY_TOOLS.forget);

@@ -156,7 +156,7 @@ export interface AgentRecalledMemory {
   spaces: string[];
   /** The Character carrying this Run: what is kept for that Character alone is read by it and by no other. */
   character_id?: string;
-  /** Only explicitly selected resident references; initial Molis policy keeps this empty. */
+  /** What the conversation opened in an earlier round and may still be read: given again as each of its rounds starts, in the words it has now. */
   pinned: AgentPinnedMemory[];
   consumer: string;
   /** The plugin whose piece of work this Run of the Assistant's does: its answer goes there, so it is given only what both of them may have. */

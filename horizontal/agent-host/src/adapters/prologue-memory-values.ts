@@ -1,4 +1,5 @@
 import type { MemoryPage, MemoryRecord, MemoryMeta, MemorySourceIdentity, MemorySourceSnapshot, MemoryExtractor, MemoryFormationInput, MemoryFormationResult, MemoryCallerContext, MemoryPromotionIdentity, MemoryPromotionPolicy, MemoryRecaller } from "@prologue/sdk";
+import { createConservativeCounter } from "@prologue/sdk";
 import type { AgentMemoryPage, AgentMemoryEntry as Entry, AgentMemoryMeta as Meta, AgentMemoryCandidateEntry as Candidate, AgentMemorySourceIdentity, AgentMemorySourceSnapshot, AgentMemoryCaller, AgentMemoryExtractor, AgentMemoryDraftNote, AgentMemoryFormationContext, AgentMemoryFormationInput, AgentMemoryFormationResult, AgentMemoryFormationSlot, AgentMemoryPromotion, AgentMemoryPromotionIdentity, AgentStartRequest, AgentMemoryUseReceipt, AgentSessionView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { agentErrors } from "../errors.js";
 import type { PrologueEffects } from "./prologue-effects.js";
@@ -216,6 +217,10 @@ interface RecallRound {
   assertCurrent(): void;
 }
 
+/** What an opening recall may bring. The policy sets no bound: a card the round opens is given whole, however much it holds. */
+const MOST_RECALLED = { items: 8, tokens: 2048 };
+const counter = createConservativeCounter();
+
 /** The SDK issues the eligible versions. Only references from this exact call can be returned to it. */
 export function prologueMemoryRecaller(selection: MemorySelection, roundFor: () => RecallRound | undefined): MemoryRecaller {
   return { algorithm: selection.algorithm, async recall({ reader, signal, query }) {
@@ -250,9 +255,15 @@ export function prologueMemoryRecaller(selection: MemorySelection, roundFor: () 
       signal, assertCurrent, beforeDispatch: async () => { await round.beforeDispatch(); assertCurrent(); } }) : { positions: matches };
     signal.throwIfAborted();
     assertCurrent();
-    return { hits: selected.positions.map((position, index) => {
+    let left = MOST_RECALLED.tokens;
+    const brought = round ? selected.positions.slice(0, MOST_RECALLED.items).filter(position => {
+      const { tokens } = counter.count(records[position]!.text);
+      if (tokens > left) return false;
+      left -= tokens; return true;
+    }) : selected.positions;
+    return { hits: brought.map((position, index) => {
       const entry = records[position]!;
-      return { ref: entry.ref, version: entry.version, score: selected.positions.length - index };
+      return { ref: entry.ref, version: entry.version, score: brought.length - index };
     }), usage: selected.usage };
   } };
 }
@@ -269,8 +280,10 @@ export function createPrologueMemoryUsage(sink?: (receipt: AgentMemoryUseReceipt
     async record(record, owner) {
       const fact = record.state.memory_recalled, context = record.memory_context;
       if (!fact || !context || !sink || !fact.contexts.some(item => item.status !== "prepared" && item.references.length)) return;
+      // What the conversation opened earlier and this round was only given again keeps the day it was opened.
+      const carried = new Set(context.carried), contexts = fact.contexts.map(one => ({ ...one, references: one.references.filter(({ memory_id }) => !carried.has(memory_id)) }));
       const receipt: AgentMemoryUseReceipt = { run: record.view.ref, owner, started_at: record.view.started_at,
-        consumer: context.consumer, ...(context.usage ? { usage: context.usage } : {}), contexts: fact.contexts };
+        consumer: context.consumer, ...(context.usage ? { usage: context.usage } : {}), contexts };
       const copy = structuredClone(receipt), previous = pending.get(copy.run.run_id);
       const task = Promise.resolve(previous).then(async () => {
         try { await sink(copy); return true; } catch { return false; }

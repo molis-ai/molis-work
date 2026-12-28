@@ -125,7 +125,7 @@ export const NAVIGATION_CLICKS: readonly ClickRule[] = [
   ["[data-coding-session]", openSession],
   ["[data-coding-open-beside]", page => page.host.openBeside?.(CODING_PLUGIN_ID)],
   // What this conversation was given and noted is the platform's block beside it.
-  ["[data-coding-memory-open]", ({ host, s }) => { if (s.current) host.messages.send({ type: "molis:side-open", tab: "memory", focus: true,
+  ["[data-coding-memory-open], [data-coding-memory-round]", ({ host, s }) => { if (s.current) host.messages.send({ type: "molis:side-open", tab: "memory", focus: true,
     target: memoryOf(host, s.current) }); }],
   ["[data-tasks-glance]", showBoard],
   ["[data-coding-record-path] [data-record-tab]", page => backToTalk(page)],

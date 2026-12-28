@@ -133,7 +133,7 @@ export interface RunRecord {
   stale?: boolean;
   /** Inline internal-ID sanitizer for live person-facing replies of rounds that act through actions (`D-61` / `D18`). */
   sanitizeReply?: (text: string) => string;
-  memory_context?: Pick<import("@molis-ai/molis-work-contracts/services/agent-host").AgentRecalledMemory, "consumer" | "usage" | "spaces" | "current_scene">;
+  memory_context?: Pick<import("@molis-ai/molis-work-contracts/services/agent-host").AgentRecalledMemory, "consumer" | "usage" | "spaces" | "current_scene"> & { /** Given again because an earlier round opened them (`pinned`): this round did not look them up. */ carried?: string[] };
 }
 
 /**

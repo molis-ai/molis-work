@@ -6,6 +6,8 @@ export type MemoryConversationState = MemoryConversation & { ended_at?: string }
 /** Kept beside the other switches, one row for each conversation the person ever set. `instead_of`: whose choices this one replaced, by their ids. */
 type Stored = MemoryConversationState & { instead_of?: string[] };
 const PROFILE = "conversation";
+/** In a row of its own: the choice above is written anew whenever the person changes it. */
+const OPENED = "conversation-opened";
 
 type Speaker = Pick<MemoryCaller, "actor_id" | "session_id" | "said_at"> & { person?: boolean };
 
@@ -22,6 +24,9 @@ export interface MemoryConversationsApi {
   keeps(caller: Speaker): boolean;
   /** Whether its AI may be given anything from before. */
   gives(reader: Speaker): boolean;
+  /** The memories its AI looked up here, or in the conversation this one branched off. Only their ids: whether each may still be read is asked anew. */
+  opened(actorId: string, sessionId: string): string[];
+  noteOpened(actorId: string, sessionId: string, memoryIds: readonly string[]): void;
 }
 
 export function createMemoryConversations(ledger: Pick<MemoryLedgerPort, "prefsNote" | "savePrefsNote">, now: () => Date,
@@ -37,6 +42,7 @@ export function createMemoryConversations(ledger: Pick<MemoryLedgerPort, "prefsN
   const stored = (actorId: string, sessionId: string) => places(sessionId).flatMap(ids => kept(actorId, ids));
   const latest = (times: readonly (string | undefined)[]) => times.reduce((last, one) => one && !(last && last > one) ? one : last, undefined);
   const of = (speaker: Speaker) => speaker.person || !speaker.session_id ? [] : stored(speaker.actor_id, speaker.session_id);
+  const openedIn = (actorId: string, id: string) => (ledger.prefsNote(actorId, OPENED, id) as { memory_ids: string[] } | null)?.memory_ids ?? [];
   // Of several, kept out by one is kept out.
   const view = (all: readonly Stored[]): MemoryConversation => ({ incognito: all.some(one => one.incognito), no_earlier: all.some(one => one.incognito && one.no_earlier) });
   return {
@@ -53,5 +59,10 @@ export function createMemoryConversations(ledger: Pick<MemoryLedgerPort, "prefsN
     },
     keeps: caller => of(caller).every(one => !one.incognito && !(one.ended_at && !(caller.said_at && caller.said_at >= one.ended_at))),
     gives: reader => !view(of(reader)).no_earlier,
+    opened: (actorId, sessionId) => [...new Set((places(sessionId)[0] ?? [sessionId]).flatMap(id => openedIn(actorId, id)))],
+    noteOpened: (actorId, sessionId, memoryIds) => {
+      const [id = sessionId] = places(sessionId)[0] ?? [], before = openedIn(actorId, id), added = memoryIds.filter(one => !before.includes(one));
+      if (added.length) ledger.savePrefsNote(actorId, OPENED, id, { memory_ids: [...before, ...new Set(added)] });
+    },
   };
 }

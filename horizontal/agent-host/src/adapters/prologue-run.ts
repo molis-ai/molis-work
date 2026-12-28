@@ -62,6 +62,7 @@ async function recordAttempt(deps: RunDeps, input: PrologueStartInput, attempt: 
   const intent = structuredClone({ ...attempt, ...(input.memory ? { memory_context: {
     spaces: input.memory.spaces, ...(input.memory.character_id ? { character_id: input.memory.character_id } : {}), consumer: input.memory.consumer, ...(input.memory.for_plugin ? { for_plugin: input.memory.for_plugin } : {}), current_scene: input.memory.current_scene,
     ...(input.memory.facts ? { facts: input.memory.facts } : {}),
+    ...(input.memory.pinned.length ? { carried: input.memory.pinned.map(one => one.memory_id) } : {}),
     ...(input.memory.usage ? { usage: input.memory.usage } : {}),
   } } : {}) });
   await input.beforeStart?.(); requireSynchronous(input.assertBeforeStart?.(), "Final authorization check must be synchronous");

@@ -42,7 +42,7 @@ export interface ScopeCommandsPorts {
   backend: MemoryBackendPort;
   ledger: MemoryLedgerPort;
   preferences: MemoryPreferencesApi;
-  conversations: Pick<MemoryConversationsApi, "gives">;
+  conversations: Pick<MemoryConversationsApi, "gives" | "opened">;
   access: MemoryReaderAccess;
   cards: MemoryCardsApi;
   operations: MemoryOperations;
@@ -77,7 +77,7 @@ export interface MemoryScopeCommandsApi {
   shown(caller: MemoryCaller, item: MemoryItem): MemoryItem;
   list(caller: MemoryCaller, request?: MemoryListRequest): Promise<MemoryListResponse>;
   recall(caller: MemoryCaller, request?: MemoryRecallRequest, options?: { beforeEffect?: () => void | Promise<void>; readMode?: "explicit" | "task" }): Promise<MemoryRecallResponse>;
-  forRun(caller: MemoryCaller, request: MemoryRecallRequest, options?: { skip?: boolean; budgetTokens?: number }): MemoryRunRecipe;
+  forRun(caller: MemoryCaller, request: MemoryRecallRequest, options?: { skip?: boolean; budgetTokens?: number }): Promise<MemoryRunRecipe>;
   changes(caller: MemoryCaller, filter?: { spaces?: MemorySpaces; work_id?: string; limit?: number }): Promise<MemoryChange[]>;
   history(caller: MemoryCaller, memoryId: string): Promise<MemoryHistoryResponse>;
   page(caller: MemoryCaller, request?: MemoryPageRequest): Promise<MemoryPageResponse>;
@@ -125,6 +125,12 @@ async function listScopedMemories(ctx: ScopeReadContext, caller: MemoryCaller, r
     && (request.card_id === undefined || (request.card_id === MEMORY_UNFILED ? !view.cards.length : view.cards.includes(request.card_id)))
     && (!request.query?.trim() || view.text.toLowerCase().includes(request.query.trim().toLowerCase())));
   items.sort((a, b) => compareCodeUnits(b.updated_at ?? "", a.updated_at ?? ""));
+  // An AI is told where two of them say otherwise and the person has not settled which holds.
+  if (!caller.person) for (const { a, b } of ports.ledger.pairs(caller.actor_id).filter(one => one.kind === "conflict" && one.state === "pending"))
+    for (const [one, other] of [[a, b], [b, a]] as const) {
+      const at = items.findIndex(item => item.memory_id === one.memory_id);
+      if (at >= 0 && all.some(item => item.memory_id === other.memory_id)) items[at] = { ...items[at]!, conflicts_with: [...items[at]!.conflicts_with ?? [], other.memory_id] };
+    }
   const weekAgo = ports.now().getTime() - 7 * 24 * 60 * 60 * 1000, shownIn = wanted ?? (caller.person ? undefined : ctx.boundSpaces(caller));
   const auto_this_week = ports.ledger.changes(caller.actor_id, 500).filter(change => change.kind === "auto_kept" && change.state === "active"
     && usedIn(change.spaces, shownIn) && Date.parse(change.at) >= weekAgo).length;
@@ -217,6 +223,19 @@ function buildRunRecipe(
     ...(Object.keys(facts).length ? { facts } : {}),
     namespaces: caller.plugin_id ? [caller.plugin_id, null] : [null],
   };
+}
+
+/**
+ * What this conversation opened before, for its next round: only what this reader may read now, where the person lets memories come up by
+ * themselves. The runtime reads all that are named at once and refuses them together, so one that is closed is left out here.
+ */
+async function openedBefore(ctx: ScopeReadContext, caller: MemoryCaller, recipe: MemoryRunRecipe): Promise<MemoryRunRecipe["pinned"]> {
+  const opened = caller.session_id && !recipe.skip ? new Set(ctx.ports.conversations.opened(caller.actor_id, caller.session_id)) : undefined;
+  if (!opened?.size) return [];
+  const automatic = bindableSpaces(caller, ctx.rule, true), now = ctx.ports.now(), [place] = recipe.scopes;
+  return (await refusedAsNothing(ctx.located({ ...caller, spaces: recipe.spaces, ...(recipe.facts ? { facts: recipe.facts } : {}) })))
+    .filter(({ entry, meta }) => opened.has(entry.memory_id) && meta.state === "active" && !isExpired(meta, now) && usedIn(meta.spaces, automatic))
+    .map(({ entry }) => ({ ...place!, memory_id: entry.memory_id }));
 }
 
 async function readScopedChanges(ctx: ScopeReadContext, caller: MemoryCaller, filter: { spaces?: MemorySpaces; work_id?: string; limit?: number } = {}): Promise<MemoryChange[]> {
@@ -338,7 +357,7 @@ export function createMemoryScopeCommands(ports: ScopeCommandsPorts): MemoryScop
     shown,
     list: (caller, request) => listScopedMemories(readCtx, caller, request),
     recall: (caller, request, options) => recallScopedMemories(readCtx, caller, request, options),
-    forRun: (caller, request, options) => buildRunRecipe(rule, caller, request, options),
+    forRun: async (caller, request, options) => { const recipe = buildRunRecipe(rule, caller, request, options); return { ...recipe, pinned: await openedBefore(readCtx, caller, recipe) }; },
     changes: (caller, filter) => readScopedChanges(readCtx, caller, filter),
     history: (caller, memoryId) => readMemoryHistory(readCtx, caller, memoryId),
     page: (caller, request) => readMemoryPage(mgmtDeps, caller, request),

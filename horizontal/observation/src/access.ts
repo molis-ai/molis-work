@@ -16,7 +16,7 @@ export function assertPersonCaller(caller: ActionCallContext): void {
 }
 
 /** The plugins a read is made by, came through or answers, whatever the audience: its own call, a round it started, one the Assistant does for it, a call handed on. */
-const readingPlugins = (caller: ActionCallContext): readonly string[] => [...new Set([...pluginsBehind(caller), ...(caller.answers_plugins ?? [])])];
+export const readingPlugins = (caller: ActionCallContext): readonly string[] => [...new Set([...pluginsBehind(caller), ...(caller.answers_plugins ?? [])])];
 
 /**
  * The plugin whose own reports are all this read sees (S-observation-records ⑭, decision 109): undefined when no plugin is behind it, or

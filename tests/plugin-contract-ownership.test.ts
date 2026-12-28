@@ -86,7 +86,10 @@ test("RAC-821: the platform no longer exports the Form, Lingguang, PPT or Datase
 });
 
 test("RAC-823: Todo and Pages each expose their own public contract (PG-111)", () => {
-  const { todoSourceRef, ...todoConstants } = todo;
+  const { todoSourceRef, directoryView, todoQueryView, LIST_VIEWS, VIEW_KEYS, ...todoConstants } = todo;
+  // The views its directory and its page share.
+  assert.deepEqual(LIST_VIEWS.filter(view => !(view in VIEW_KEYS)), []);
+  assert.deepEqual([typeof directoryView, typeof todoQueryView], ["function", "function"]);
   assert.deepEqual(todoConstants, {
     TODO_PLUGIN_ID: "e09bb1cc-e709-492a-a1f8-b27ed89514c8",
     TODO_SUBJECT_KIND: "todo_item",

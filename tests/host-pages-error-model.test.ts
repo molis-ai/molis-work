@@ -16,7 +16,8 @@ import { fileURLToPath } from "node:url";
 import { openMolisWorkProjectCatalog, withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import * as hostModule from "@molis-ai/molis-work-app-local-host";
 import * as hostParts from "@molis-ai/molis-work-app-local-host/testing";
-import { runWithLocale } from "@molis-ai/molis-work-host-base";
+import { sqliteVersionRefusal } from "@molis-ai/molis-work-storage";
+import { localizeWebErrorMessage, runWithLocale } from "@molis-ai/molis-work-host-base";
 import { captureHostLog, type HostLogEntry } from "@molis-ai/molis-work-host-base/testing";
 import { newCallId, withCallId } from "@molis-ai/molis-work-kernel";
 import { ActionError, type ActionDefinition, type BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -29,6 +30,17 @@ import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
 import { serveNativeHttp } from "./fixtures/native-http.js";
 
 hostModule.installHostUiText();
+
+test("a store whose format is unreadable is not described to the person as version zero", () => {
+  const store = join("projects", "catalog.db"), expected = 3;
+  for (const locale of ["zh", "ja", "en"] as const) {
+    const words = pageText(locale);
+    const message = (found: number) => localizeWebErrorMessage(
+      sqliteVersionRefusal(join(REPOSITORY, store), found, expected, REPOSITORY), "common.error.invalid", locale);
+    assert.equal(message(0), words("workbench.storage.error.format-unreadable", { store }));
+    assert.equal(message(4), words("workbench.storage.error.version-mismatch", { store, found: 4, expected }));
+  }
+});
 
 // specs/archive/repository-anti-corruption W3-02-G2: the Host's page and catalog edges answer through the one error model. The Functions mapper, the
 // project catalog's error class, the artifact edge's four classes, the project-reference class and the edge refusals' bare 403 are gone; a failure

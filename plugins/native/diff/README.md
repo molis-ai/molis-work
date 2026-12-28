@@ -20,9 +20,11 @@ surface able to render all of them instead of growing a branch per upstream.
 
 Coding's fixed text-review records preserve both original sides and
 use the same bounded text comparison as file snapshots. Repeated edits to one
-path are addressed by their original change index. These are saved proposals
-with execution receipts, not a claim about the current working tree; command
-and external effects are outside this text-review coverage.
+path are addressed by their original change index. For each selected proposal,
+`diff.state` returns the saved decision and execution outcome in `view.review`.
+Only an `applied` receipt confirms that the change took effect in that turn.
+The comparison does not check the current working tree or cover commands and
+external effects.
 
 The production default binding delivers Coding's selected `changeset` output
 to Diff without changing the user's selected input group. An exact change-set

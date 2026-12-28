@@ -5,13 +5,19 @@ import {tmpdir} from 'node:os';
 import test from 'node:test';
 import {AssistantService, AssistantStore, ASSISTANT_STORE_BASELINE, ASSISTANT_STORE_NAME} from '@molis-ai/molis-work-app-local-host/testing';
 import {LOCAL_PERSON_ACTOR_ID} from '@molis-ai/molis-work-contracts/platform/actions';
+import type {UiPageDrafts} from '@molis-ai/molis-work-contracts/platform/ui';
+import {DraftStore} from '@molis-ai/molis-work-plugin-sdk/page-drafts';
 import {ensureStorageSpace, homeSqlitePath, openBaselineHomeSqlite, readSqliteStore, releaseHeldHomeSqlite, teamStorageSpace} from '@molis-ai/molis-work-storage';
 import {recoverAssistantDrafts} from '../horizontal/assistant/dist/assistant-store.js';
 import {insertedText} from '@molis-ai/molis-work-host-base';
 import {heldDraftTexts, recoverPageDrafts, teamPageDraft} from '../apps/local-host/dist/team-page-drafts.js';
 import {pendingTeamDrafts} from '../apps/local-host/dist/team-spaces.js';
+import {installFormDrafts, loadForm, reconcileEdits, rememberForm, rememberOperation} from '../plugins/native/git/src/browser/form-drafts.js';
+import type {GitPage} from '../plugins/native/git/src/browser/page.js';
+import {formDrafts} from '../plugins/native/goals/src/browser/form-drafts.js';
 import {assistantModule} from './fixtures/assistant-browser-module.js';
 import {personalSpace} from './fixtures/assistant-partition.js';
+import {browserModule} from './fixtures/workbench-browser-module.js';
 
 test('T2 page drafts CAS within the authorized installation, recover only authored text, and disappear on submission',t=>{
   const home=mkdtempSync(join(tmpdir(),'team-page-drafts-'));
@@ -372,4 +378,470 @@ test('P1-15 assistant promote() and createWorkDraft carry team recovery base for
   await existing.held!.keep({ id: 'w-untouched', text: 'Untouched work prefill' });
   assert.deepEqual(heldCalls.at(-1)?.body, { held: { keep: { id: 'w-untouched', text: 'Untouched work prefill' } } });
   assert.equal('base' in (heldCalls.at(-1)!.body.held as { keep: Record<string, unknown> }).keep, false);
+});
+
+test('P1-15: trackTeamInputs, childDrafts, Goals KeptForm/plan:* and Git form-drafts recover only trusted typed deltas with zero team-prefill leakage', async t => {
+  const prevGlobals = {
+    t: Reflect.get(globalThis, 't'),
+    document: Reflect.get(globalThis, 'document'),
+    window: Reflect.get(globalThis, 'window'),
+    HTMLElement: Reflect.get(globalThis, 'HTMLElement'),
+    HTMLFormElement: Reflect.get(globalThis, 'HTMLFormElement'),
+    HTMLSelectElement: Reflect.get(globalThis, 'HTMLSelectElement'),
+    HTMLInputElement: Reflect.get(globalThis, 'HTMLInputElement'),
+    HTMLTextAreaElement: Reflect.get(globalThis, 'HTMLTextAreaElement'),
+  };
+  const home = mkdtempSync(join(tmpdir(), 'team-draftstore-t7-'));
+  t.after(() => {
+    releaseHeldHomeSqlite(home);
+    rmSync(home, { recursive: true, force: true });
+    for (const [key, value] of Object.entries(prevGlobals)) {
+      if (value === undefined) Reflect.deleteProperty(globalThis, key);
+      else Reflect.set(globalThis, key, value);
+    }
+  });
+  ensureStorageSpace(home, teamStorageSpace('https://auth.test', 'work', 't7-draftstore'));
+
+  let docOrder = 0;
+  class StubElement {
+    readonly tagName: string;
+    readonly dataset: Record<string, string> = {};
+    readonly attributes = new Set<string>();
+    readonly children: StubElement[] = [];
+    readonly listeners = new Map<string, Set<(event: unknown) => void>>();
+    readonly order = ++docOrder;
+    parent: StubElement | null = null;
+    className = '';
+    hidden = false;
+    inert = false;
+    textContent = '';
+    id = '';
+    type = '';
+    name = '';
+    value = '';
+    defaultValue = '';
+    checked = false;
+    defaultChecked = false;
+    disabled = false;
+    readOnly = false;
+    isConnected = true;
+    ownerDocument: unknown = null;
+    constructor(tagName: string) { this.tagName = tagName.toUpperCase(); }
+    append(...nodes: Array<StubElement | string>): void {
+      for (const node of nodes) {
+        if (node instanceof StubElement) {
+          node.parent = this;
+          node.ownerDocument = this.ownerDocument;
+          this.children.push(node);
+        }
+      }
+    }
+    replaceChildren(...nodes: Array<StubElement | string>): void {
+      for (const child of this.children) child.parent = null;
+      this.children.length = 0;
+      this.append(...nodes);
+    }
+    toggleAttribute(name: string, force?: boolean): boolean {
+      const next = force ?? !this.attributes.has(name);
+      if (next) this.attributes.add(name); else this.attributes.delete(name);
+      return next;
+    }
+    compareDocumentPosition(other: StubElement): number {
+      return this.order < other.order ? 4 : this.order > other.order ? 2 : 0;
+    }
+    addEventListener(type: string, listener: (event: unknown) => void, options?: { signal?: AbortSignal }): void {
+      const set = this.listeners.get(type) ?? new Set();
+      set.add(listener);
+      this.listeners.set(type, set);
+      options?.signal?.addEventListener('abort', () => set.delete(listener));
+    }
+    removeEventListener(type: string, listener: (event: unknown) => void): void {
+      this.listeners.get(type)?.delete(listener);
+    }
+    dispatchBubble(event: { type: string; target: StubElement; isTrusted: boolean; bubbles: boolean }): void {
+      const path: StubElement[] = [];
+      for (let node: StubElement | null = this; node; node = node.parent) path.push(node);
+      Object.defineProperty(event, 'composedPath', { value: () => path, configurable: true });
+      for (const node of path) {
+        for (const listener of node.listeners.get(event.type) ?? []) listener(event);
+        if (!event.bubbles) break;
+      }
+    }
+    matches(selector: string): boolean {
+      return selector.split(',').some(part => {
+        const s = part.trim();
+        if (s === '[data-goal-view]') return 'goalView' in this.dataset;
+        if (s === '[data-event-form]') return 'eventForm' in this.dataset;
+        if (s === '[data-goal-tree-decision-form]') return 'goalTreeDecisionForm' in this.dataset;
+        if (s === '[data-create-form]') return 'createForm' in this.dataset;
+        if (s === '[data-goal-trash-form]') return 'goalTrashForm' in this.dataset;
+        if (s === '[data-closure-deliverables]') return 'closureDeliverables' in this.dataset;
+        if (s === '[data-form-status]') return 'formStatus' in this.dataset;
+        if (s === '[data-cited-selection]') return 'citedSelection' in this.dataset;
+        if (s === '.type-field-row') return this.className.split(/\s+/).includes('type-field-row');
+        if (s === '[name="request_id"]') return this.name === 'request_id';
+        if (s === '[name="version"]') return this.name === 'version';
+        if (s === 'input[name]') return this.tagName === 'INPUT' && Boolean(this.name);
+        if (s === 'textarea[name]') return this.tagName === 'TEXTAREA' && Boolean(this.name);
+        if (s === 'select[name]') return this.tagName === 'SELECT' && Boolean(this.name);
+        const dataMatch = /^\[data-git-([a-z-]+)\]$/.exec(s);
+        if (dataMatch) {
+          const camel = 'git' + dataMatch[1]!.replace(/(^|-)([a-z])/g, (_, __, ch: string) => ch.toUpperCase());
+          return camel in this.dataset;
+        }
+        return false;
+      });
+    }
+    closest(selector: string): StubElement | null {
+      for (let node: StubElement | null = this; node; node = node.parent) if (node.matches(selector)) return node;
+      return null;
+    }
+    querySelectorAll(selector: string): StubElement[] {
+      const found: StubElement[] = [];
+      const walk = (node: StubElement) => {
+        for (const child of node.children) {
+          if (child.matches(selector)) found.push(child);
+          walk(child);
+        }
+      };
+      walk(this);
+      return found;
+    }
+    querySelector(selector: string): StubElement | null { return this.querySelectorAll(selector)[0] ?? null; }
+  }
+  class StubInputElement extends StubElement {
+    constructor(type = 'text', name = '', value = '') {
+      super('input');
+      this.type = type; this.name = name; this.value = value; this.defaultValue = value;
+    }
+  }
+  class StubTextAreaElement extends StubElement {
+    constructor(name = '', value = '') {
+      super('textarea');
+      this.name = name; this.value = value; this.defaultValue = value;
+    }
+  }
+  class StubSelectElement extends StubElement {
+    options: Array<{ value: string; selected: boolean; defaultSelected: boolean }> = [];
+    selectedIndex = 0;
+    constructor(name = '') { super('select'); this.name = name; }
+  }
+  class StubFormElement extends StubElement {
+    readonly elements = {
+      namedItem: (name: string) => this.querySelectorAll('input[name], textarea[name], select[name]').find(el => el.name === name) ?? null,
+    };
+    constructor() { super('form'); }
+  }
+
+  const makeDocument = () => {
+    const captureListeners = new Map<string, Set<(event: unknown) => void>>();
+    const doc = {
+      body: { inert: false },
+      createElement: (tag: string) => new StubElement(tag),
+      addEventListener(type: string, listener: (event: unknown) => void) {
+        const set = captureListeners.get(type) ?? new Set();
+        set.add(listener);
+        captureListeners.set(type, set);
+      },
+      removeEventListener(type: string, listener: (event: unknown) => void) {
+        captureListeners.get(type)?.delete(listener);
+      },
+      emitCapture(event: { type: string; target: StubElement; isTrusted: boolean; bubbles: boolean }) {
+        for (const listener of captureListeners.get(event.type) ?? []) listener(event);
+      },
+    };
+    return doc;
+  };
+
+  type PortMessage = { data: unknown };
+  const portPair = () => {
+    const listenersA = new Set<(event: PortMessage) => void>();
+    const listenersB = new Set<(event: PortMessage) => void>();
+    const portA = {
+      postMessage(data: unknown) { queueMicrotask(() => { for (const fn of listenersB) fn({ data }); }); },
+      addEventListener(type: string, fn: (event: PortMessage) => void) { if (type === 'message') listenersA.add(fn); },
+    };
+    const portB = {
+      postMessage(data: unknown) { queueMicrotask(() => { for (const fn of listenersA) fn({ data }); }); },
+      addEventListener(type: string, fn: (event: PortMessage) => void) { if (type === 'message') listenersB.add(fn); },
+    };
+    return { portA, portB };
+  };
+
+  const settled = async () => {
+    for (let i = 0; i < 6; i++) await new Promise<void>(resolve => setImmediate(resolve));
+  };
+
+  const mountTeamFrame = (owner: { actor_id: string; plugin_id: string; install_id: string; project_id: string }) => {
+    const doc = makeDocument();
+    const ac = new AbortController();
+    const cleanups: Array<() => void> = [];
+    const scope = {
+      get alive() { return !ac.signal.aborted; },
+      signal: ac.signal,
+      assertCurrent() { if (ac.signal.aborted) throw new Error('aborted'); },
+      own(fn: () => void) { cleanups.push(fn); },
+    };
+    const { childDrafts, pageDrafts } = browserModule('plugin-frame/frame-io', {
+      document: doc,
+      HTMLInputElement: StubInputElement,
+      HTMLTextAreaElement: StubTextAreaElement,
+      navigator: { locks: { request: (_name: string, fn: () => unknown) => fn() } },
+      AbortController,
+      Event,
+      CustomEvent,
+      Promise,
+      Set,
+      Map,
+      WeakMap,
+      WeakSet,
+      Object,
+      Array,
+      JSON,
+      Error,
+      Symbol,
+      queueMicrotask,
+      setTimeout,
+      clearTimeout,
+    }) as {
+      childDrafts: (port: unknown, s: unknown, team: boolean) => UiPageDrafts;
+      pageDrafts: (port: unknown, s: unknown, prefix: string, teamRequest: (body: Record<string, unknown>) => Promise<unknown>) => (msg: unknown) => Promise<void>;
+    };
+    const { portA, portB } = portPair();
+    const onParentDraft = pageDrafts(portB, scope, 'team-frame:', async body => teamPageDraft(home, owner, body));
+    portB.addEventListener('message', event => {
+      const data = event.data as { type?: string };
+      if (data?.type === 'draft') void onParentDraft(data);
+    });
+    const drafts = childDrafts(portA, scope, true);
+    const typeInto = (field: StubElement, next: string, trusted = true) => {
+      doc.emitCapture({ type: 'beforeinput', target: field, isTrusted: trusted, bubbles: true });
+      field.value = next;
+      const inputEvent = { type: 'input', target: field, isTrusted: trusted, bubbles: true };
+      doc.emitCapture(inputEvent);
+      field.dispatchBubble(inputEvent);
+    };
+    const dispose = () => { ac.abort(); for (const fn of cleanups) fn(); };
+    return { doc, drafts, typeInto, signal: ac.signal, dispose };
+  };
+
+  Reflect.set(globalThis, 't', { text: (key: string) => key });
+  Reflect.set(globalThis, 'HTMLElement', StubElement);
+  Reflect.set(globalThis, 'HTMLFormElement', StubFormElement);
+  Reflect.set(globalThis, 'HTMLSelectElement', StubSelectElement);
+  Reflect.set(globalThis, 'HTMLInputElement', StubInputElement);
+  Reflect.set(globalThis, 'HTMLTextAreaElement', StubTextAreaElement);
+  Reflect.set(globalThis, 'window', {});
+
+  const recoverByPlugin = (pluginId: string) =>
+    readSqliteStore(homeSqlitePath(home, 'home'), db =>
+      recoverPageDrafts(db).filter(draft => draft.owner === pluginId).map(draft => [draft.key, draft.text]).sort());
+
+  // 1) Goals KeptForm (single + repeated controls + untouched team prefill + remount) AND Goals plan:* JSON string
+  const goalsOwner = { actor_id: LOCAL_PERSON_ACTOR_ID, plugin_id: 'goals', install_id: 'inst-g', project_id: 'proj-1' };
+  const makeGoalsDom = (doc: ReturnType<typeof makeDocument>) => {
+    const root = new StubElement('div');
+    root.ownerDocument = doc;
+    root.dataset.goalView = 'goal-1';
+    const form = new StubFormElement();
+    form.dataset.eventForm = 'agreement';
+    const status = new StubElement('div');
+    status.dataset.formStatus = '';
+    status.hidden = true;
+    const outcome = new StubTextAreaElement('outcome', 'Ship Monday');
+    const summary = new StubTextAreaElement('summary', 'Team secret summary');
+    const reason = new StubTextAreaElement('reason', '');
+    const row0 = new StubElement('div'); row0.className = 'type-field-row';
+    const fieldName0 = new StubInputElement('text', 'field_name', 'Team A');
+    row0.append(fieldName0);
+    const row1 = new StubElement('div'); row1.className = 'type-field-row';
+    const fieldName1 = new StubInputElement('text', 'field_name', 'Team B');
+    row1.append(fieldName1);
+    form.append(status, outcome, summary, reason, row0, row1);
+
+    const planForm = new StubFormElement();
+    planForm.dataset.goalTreeDecisionForm = '';
+    planForm.dataset.goalTreeProposalId = 'prop-1';
+    const planText = new StubTextAreaElement('reason', 'Team context: ');
+    planForm.append(planText);
+
+    const planQuotedForm = new StubFormElement();
+    planQuotedForm.dataset.goalTreeDecisionForm = '';
+    planQuotedForm.dataset.goalTreeProposalId = 'prop-quoted';
+    const planQuotedText = new StubTextAreaElement('reason', '');
+    planQuotedForm.append(planQuotedText);
+
+    root.append(form, planForm, planQuotedForm);
+    return { root, form, outcome, summary, reason, fieldName0, fieldName1, planForm, planText, planQuotedForm, planQuotedText };
+  };
+
+  {
+    const frame = mountTeamFrame(goalsOwner);
+    Reflect.set(globalThis, 'document', frame.doc);
+    const dom = makeGoalsDom(frame.doc);
+    const goals = formDrafts({ root: dom.root as never, drafts: frame.drafts, signal: frame.signal, failed: () => undefined });
+
+    // Untrusted synthetic input on summary MUST NOT leak team prefill or untrusted text.
+    frame.typeInto(dom.summary, 'Team secret summary injected', false);
+    // Trusted edits on outcome, reason, and second repeated field_name row.
+    frame.typeInto(dom.outcome, 'Ship Tuesday');
+    frame.typeInto(dom.reason, 'My own reason');
+    frame.typeInto(dom.fieldName1, 'Team B mine');
+    // Plan reason: programmatic/untrusted edit first (must not recover), then trusted edit over team prefill.
+    frame.typeInto(dom.planText, 'Team context: untrusted', false);
+    await settled();
+    assert.equal(recoverByPlugin('goals').some(([k]) => k!.includes('plan:prop-1')), false, 'untrusted plan edit must not recover');
+    dom.planText.value = 'Team context: ';
+    frame.typeInto(dom.planText, 'Team context: approve with caveats');
+    // Literal quotes inside a DraftStore JSON string must survive verbatim (Decision 91).
+    frame.typeInto(dom.planQuotedText, '"quoted note"');
+    // Literal quotes inside a raw string (non-DraftStore) must also survive verbatim.
+    const rawField = new StubTextAreaElement('raw_note', '');
+    frame.typeInto(rawField, '"literal quotes"');
+    await frame.drafts.write('raw-note:1', '"literal quotes"');
+    await settled();
+
+    assert.deepEqual(recoverByPlugin('goals'), [
+      [JSON.stringify(['inst-g', 'form:["goal-1","agreement",null,null,null]', '\0["field_name",1]']), ' mine'],
+      [JSON.stringify(['inst-g', 'form:["goal-1","agreement",null,null,null]', 'outcome']), 'Tuesday'],
+      [JSON.stringify(['inst-g', 'form:["goal-1","agreement",null,null,null]', 'reason']), 'My own reason'],
+      [JSON.stringify(['inst-g', 'plan:prop-1', null]), 'approve with caveats'],
+      [JSON.stringify(['inst-g', 'plan:prop-quoted', null]), '"quoted note"'],
+      [JSON.stringify(['inst-g', 'raw-note:1', null]), '"literal quotes"'],
+    ].sort());
+
+    void goals;
+    frame.dispose();
+  }
+
+  // Reload/remount continuation for Goals KeptForm AND Goals plan:* JSON string
+  {
+    const frame = mountTeamFrame(goalsOwner);
+    Reflect.set(globalThis, 'document', frame.doc);
+    const dom = makeGoalsDom(frame.doc);
+    const goals = formDrafts({ root: dom.root as never, drafts: frame.drafts, signal: frame.signal, failed: () => undefined });
+    await goals.restore(dom.form as never);
+    await goals.restorePlans(dom.root as never);
+    assert.equal(dom.outcome.value, 'Ship Tuesday');
+    assert.equal(dom.planText.value, 'Team context: approve with caveats');
+
+    // Edit outcome & planText further after reload without touching reason or fieldName1.
+    frame.typeInto(dom.outcome, 'Ship Tuesday evening');
+    frame.typeInto(dom.planText, 'Team context: approve with caveats please');
+    await settled();
+
+    assert.deepEqual(recoverByPlugin('goals'), [
+      [JSON.stringify(['inst-g', 'form:["goal-1","agreement",null,null,null]', '\0["field_name",1]']), ' mine'],
+      [JSON.stringify(['inst-g', 'form:["goal-1","agreement",null,null,null]', 'outcome']), 'Tuesday evening'],
+      [JSON.stringify(['inst-g', 'form:["goal-1","agreement",null,null,null]', 'reason']), 'My own reason'],
+      [JSON.stringify(['inst-g', 'plan:prop-1', null]), 'approve with caveats please'],
+      [JSON.stringify(['inst-g', 'plan:prop-quoted', null]), '"quoted note"'],
+      [JSON.stringify(['inst-g', 'raw-note:1', null]), '"literal quotes"'],
+    ].sort());
+
+    // Programmatic overwrite of plan:prop-quoted without trusted input fails closed (even after identical re-save).
+    const planStore = new DraftStore(frame.drafts);
+    await planStore.read('plan:prop-quoted');
+    await planStore.write('plan:prop-quoted', '"quoted note"');
+    assert.equal(recoverByPlugin('goals').some(([k, text]) => k!.includes('plan:prop-quoted') && text === '"quoted note"'), true);
+    await planStore.write('plan:prop-quoted', 'Replaced by team text');
+    assert.equal(recoverByPlugin('goals').some(([k]) => k!.includes('plan:prop-quoted')), false, 'programmatic overwrite drops prior typed_base');
+
+    frame.dispose();
+  }
+
+  // 2) Git form-drafts (`git.edit.v1:<ws>`): programmatic prefill zero-leak, trusted deltas, commit reconcile clear, and reused-element baseline reset
+  const gitOwner = { actor_id: LOCAL_PERSON_ACTOR_ID, plugin_id: 'git', install_id: 'inst-git', project_id: 'proj-1' };
+  {
+    const frame = mountTeamFrame(gitOwner);
+    Reflect.set(globalThis, 'document', frame.doc);
+    const root = new StubElement('div');
+    root.ownerDocument = frame.doc;
+    const message = new StubTextAreaElement('', ''); message.dataset.gitCommitMessage = '';
+    const prTitle = new StubTextAreaElement('', ''); prTitle.dataset.gitPrTitle = '';
+    const prBody = new StubTextAreaElement('', ''); prBody.dataset.gitPrBody = '';
+    const prBase = new StubSelectElement(''); prBase.dataset.gitPrBase = '';
+    const prDraft = new StubInputElement('checkbox', '', ''); prDraft.dataset.gitPrDraft = '';
+    const conflictText = new StubTextAreaElement('', ''); conflictText.dataset.gitConflictText = '';
+    const draftStatus = new StubElement('div'); draftStatus.dataset.gitDraftStatus = '';
+    const draftNote = new StubElement('span'); draftNote.dataset.gitDraftNote = '';
+    const draftRetry = new StubElement('button'); draftRetry.dataset.gitDraftRetry = '';
+    root.append(message, prTitle, prBody, prBase, prDraft, conflictText, draftStatus, draftNote, draftRetry);
+
+    const page = {
+      workspace: 'ws-1',
+      generation: 1,
+      formDraft: null,
+      conflictDraft: null,
+      drafts: null,
+      message,
+      conflictText,
+      resultSelection: { kind: 'list' },
+      host: { drafts: frame.drafts },
+      lifetime: {
+        get alive() { return !frame.signal.aborted; },
+        visible: true,
+        signal: frame.signal,
+        listen(target: EventTarget, name: string, cb: (event: Event) => void) {
+          target.addEventListener(name, cb, { signal: frame.signal });
+        },
+      },
+      q: (selector: string) => root.querySelector(selector)!,
+      hooks: { paintFoot() {}, openConflict: async () => {}, refresh: async () => {} },
+    } as unknown as GitPage;
+
+    installFormDrafts(page);
+    assert.equal(message.name, 'message');
+    assert.equal(prTitle.name, 'prTitle');
+    assert.equal(prBody.name, 'prBody');
+    assert.equal(await loadForm(page, 'ws-1', 1), true);
+
+    // Programmatic team prefills (MERGE_MSG + branch name) must recover nothing on their own.
+    message.value = "Merge branch 'secret-team'";
+    prTitle.value = 'feature/secret-team';
+    rememberForm(page);
+    await settled();
+    assert.deepEqual(recoverByPlugin('git'), [], 'programmatic Git prefills must never leak');
+
+    // Trusted user edits over team prefills recover only typed deltas.
+    frame.typeInto(message, "Merge branch 'secret-team' - resolved");
+    frame.typeInto(prTitle, 'feature/secret-team: add T7 tests');
+    frame.typeInto(prBody, 'Verified locally');
+    await settled();
+    assert.deepEqual(recoverByPlugin('git'), [
+      [JSON.stringify(['inst-git', 'git.edit.v1:ws-1', 'message']), ' - resolved'],
+      [JSON.stringify(['inst-git', 'git.edit.v1:ws-1', 'prBody']), 'Verified locally'],
+      [JSON.stringify(['inst-git', 'git.edit.v1:ws-1', 'prTitle']), ': add T7 tests'],
+    ].sort());
+
+    // Succeeded commit reconciliation clears committed message from recovery while keeping unsent PR fields.
+    await rememberOperation(page, 'op-1', { action: 'commit', message: "Merge branch 'secret-team' - resolved" });
+    await reconcileEdits(page, [{ operation_id: 'op-1', review_id: 'rev-1', tool: 'git.commit', outcome: 'succeeded', requested_at: '2026-12-27T00:00:00.000Z' }]);
+    await settled();
+    assert.equal(message.value, '');
+    assert.deepEqual(recoverByPlugin('git'), [
+      [JSON.stringify(['inst-git', 'git.edit.v1:ws-1', 'prBody']), 'Verified locally'],
+      [JSON.stringify(['inst-git', 'git.edit.v1:ws-1', 'prTitle']), ': add T7 tests'],
+    ].sort());
+
+    // Reused DOM textarea: new programmatic team prefill + new user suffix must reset baseline to the new prefill.
+    message.value = "Merge branch 'next-secret'";
+    rememberForm(page);
+    await settled();
+    assert.equal(recoverByPlugin('git').some(([k]) => k!.includes('"message"')), false, 'new programmatic prefill on reused textarea must not recover');
+    frame.typeInto(message, "Merge branch 'next-secret' ok");
+    await settled();
+    assert.deepEqual(recoverByPlugin('git'), [
+      [JSON.stringify(['inst-git', 'git.edit.v1:ws-1', 'message']), ' ok'],
+      [JSON.stringify(['inst-git', 'git.edit.v1:ws-1', 'prBody']), 'Verified locally'],
+      [JSON.stringify(['inst-git', 'git.edit.v1:ws-1', 'prTitle']), ': add T7 tests'],
+    ].sort());
+
+    frame.dispose();
+  }
+
+  // 3) Server validation: typedJson requires typedBase and a valid JSON string value.
+  assert.throws(() => teamPageDraft(home, goalsOwner, { key: 'bad-1', value: '"ok"', typedJson: true }), { code: 'actions.input_invalid' });
+  assert.throws(() => teamPageDraft(home, goalsOwner, { key: 'bad-2', value: '{"not":"string"}', typedBase: '', typedJson: true }), { code: 'actions.input_invalid' });
+  assert.throws(() => teamPageDraft(home, goalsOwner, { key: 'bad-3', value: 'not-json', typedBase: '', typedJson: true }), { code: 'actions.input_invalid' });
 });

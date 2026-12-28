@@ -236,9 +236,10 @@ Goal 是 Goals 插件拥有的一项事实（§7 `plugins/native/goals`；原 `m
 
 | 责任 | Owner | 唯一事实源 |
 | --- | --- | --- |
-| 本人在项目里的事项、分组、顺序、先做哪件、当前事项、装进的引用 | `horizontal/mainline` | `home/home.db` 的 `mainline_*` 表（`MAINLINE_HOME_TABLES`）；引用对象仍由其主人读取 |
+| 本人在项目里的事项、分组、顺序、先做哪件、当前事项、装进的引用，以及本人定下的两件事项谁先做 | `horizontal/mainline` | `home/home.db` 的 `mainline_*` 表（`MAINLINE_HOME_TABLES`）；引用对象仍由其主人读取 |
 | 事项线怎样读：按类型发现项目里的事件登记方、逐个现问，事件在哪一翼、排第几、线上显示什么状态 | `horizontal/mainline` | `mainline.line.read` 现读事件和状态；事项本身的容器与排列存在主线库 |
 | 一件工作的各项要求、每次交付的版本、逐项如实记录的核对结果（验收证据不分档，如实展示谁报的、跑了什么、结果如何）、用户本人的认可与退回（平台能力，Goals 与助理后台任务均消费） | `modules/acceptance` | 项目库内的五张认可表，与可信决定同库同事务，除对象表外只追加；每项此刻的状态由 `acceptance.read` 从记录现算，不另存；对象归它的插件，证据正文归成果库与 Agent Host，这里只存引用 |
+| 事项和事项的关联：哪两件、哪一种、依据什么 | `horizontal/mainline`（`relationsAmong`） | 不存结果，`relations.find` 每次从工作记录、任务板和装进关系现算；只有本人的答复存在主线库的 `mainline_links` |
 | 事项页那条线的先后：现在先做哪件、哪些到时会来找人 | `workPathOf`（`packages/contracts/src/services/work-line.ts`） | 不存任何东西；页面和主线服务用同一个函数，从读到的事件、任务、排列和放一放的记录算出来 |
 | 本人在助理对话里定过的事、助理补的一句 | `horizontal/assistant`（`StoredRound.path`） | 随那一轮对话存；作为 `along_the_way` 事件报给事项线，只有本人读得到 |
 | 打开的页面上「什么在等你」 | `apps/workbench/src/browser/attention-store.ts` | 每次 `/api/attention` 的回答留一份，底栏、事项页、通知清单和右侧的批准卡都从这里读 |

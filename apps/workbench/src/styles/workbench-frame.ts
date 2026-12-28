@@ -304,7 +304,7 @@ ${BAR} .work-line[data-dialog-open] :is(.mw-bar-circles,.mw-bar-tools){opacity:0
 .jot__hint{display:block;margin-top:6px;color:var(--muted);font-size:12px;line-height:1.6}
 .project-panel-waiting{color:var(--amber)!important}
 .project-panel-waiting[hidden]{display:none}
-.bar-panel[data-project-panel]:has([data-project-matters]){width:364px;border-radius:18px}
+.bar-panel[data-project-panel=matters]{width:364px;border-radius:18px}
 .project-panel-heading{display:flex;align-items:center;gap:6px;margin:6px 4px 3px}
 .project-panel-heading .mw-menu__item{min-width:0;gap:10px;font-size:17px;font-weight:650}
 .project-panel-heading .mw-menu__item[aria-current]:not(:hover,:focus-visible){background:none}

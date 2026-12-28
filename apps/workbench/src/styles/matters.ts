@@ -88,7 +88,7 @@ body[data-writing] .mt-rail .mt-stop:not([data-stop=now]){opacity:.45;transition
 .ml-path .mt-stop:is([data-stop=next],[data-stop=far]){--at:20px}
 .ml-path :is([data-stop=next],[data-stop=far],[data-stop=idle]) .mt-row small{display:none}
 .ml-path .mt-row:has(time){display:grid;grid-template-columns:minmax(0,1fr) auto;padding-block:5px}
-.ml-path .mt-row:has(time)>span{padding-block:0}
+.ml-path .mt-row>time+[data-mt-text]{padding-block:0}
 .ml-path .mt-row time{grid-area:1/2}
 .ml-path .mt-row small{grid-area:2/1/3/-1;font-size:12px;margin:1px 0 0}.ml-path .mt-row small:empty{display:none}
 .ml-path .mt-wait{padding:14px 20px}

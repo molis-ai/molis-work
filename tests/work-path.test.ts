@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { placedWorkLineEvent, toldOnce, waitingMark, workPathOf, type WorkPathInput } from "@molis-ai/molis-work-contracts/services/work-line";
+import { turnedSince } from "../apps/workbench/src/browser/mainline-ui.js";
 import { type AttentionRead, mergeLineSlice, told } from "../apps/workbench/src/browser/shell/attention.js";
 import type { BackgroundTaskRow, WorkLineEvent } from "@molis-ai/molis-work-contracts/services/mainline";
 
@@ -70,6 +71,16 @@ test("122-3 what waits for another matter stands ahead until that one is done, t
   assert.deepEqual(read({ ...nothing, events: later }).ahead.map(step => [step.subject.id, step.way.code]), [["dep", "after"]], "the later one stopped half way: it waits");
   assert.deepEqual(read({ ...nothing, mainline: done, events: later }).now.map(step => [step.subject.id, step.reason]), [["dep", { code: "turn", after: "A" }]], "and has its turn as well");
   assert.deepEqual(read({ events: later }).ahead.map(step => step.way.code), ["paused"], "in no order it stays as it was");
+  // The middle one of three has had its turn and was passed over: the last one still waits for it, so it comes up again.
+  const chain = { ...done, orders: [...orders, { first: "B", then: "C" }] };
+  assert.deepEqual(read({ ...nothing, mainline: chain, tasks: [asks("dep", -1)], putOffs: [{ object_id: "dep", mark: waitingMark([asks("dep", -1)]), until: "changed" }] }).now.map(step => [step.title, step.reason.code]), [["matter B", "turn"]]);
+});
+
+test("122-3 a matter's turn is news once: when the one it waited for is done, not when the order is taken away or it was so already", () => {
+  const group = (...ids: string[]) => [{ group_id: "now", items: ids.map(item_id => ({ item_id, pinned: false })) }], at_ = (orders: { first: string; then: string; first_done?: true }[], ...ids: string[]) => ({ mainline: { orders, groups: group(...ids) } }) as never;
+  const waits = at_([{ first: "A", then: "B" }], "A", "B"), turn = at_([{ first: "A", then: "B", first_done: true }], "B");
+  assert.deepEqual(turnedSince(waits, turn), [{ first: "A", then: "B" }]);
+  assert.deepEqual([turnedSince(turn, turn), turnedSince(waits, at_([], "A", "B")), turnedSince(waits, waits)], [[], [], []]);
 });
 
 test("what comes by itself is ahead: a day, whoever is on it, a conversation that stopped with steps left; a day of a kind nothing can complete is never something to do", () => {

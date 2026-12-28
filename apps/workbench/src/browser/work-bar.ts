@@ -530,7 +530,7 @@ export function installWorkBar(host: WorkBarHost): WorkBarHandle | undefined {
     checking(since ?? ""); tasks.offline(since ? format.date(since, "time") : ""); list.draw();
   });
   document.addEventListener("molis-work:work-item-changed", event => {
-    const detail = (event as CustomEvent<{ item_id?: string | null; other_waiting?: number; task_items?: typeof taskItems; behind?: readonly string[] }>).detail;
+    const detail = (event as CustomEvent<{ item_id?: string | null; other_waiting?: number; task_items?: typeof taskItems; behind?: readonly string[]; turned?: readonly string[] }>).detail;
     const prevItem = activeItemId; activeItemId = detail?.item_id ?? null;
     otherItemsWaiting = typeof detail?.other_waiting === "number" ? detail.other_waiting : 0; taskItems = detail?.task_items ?? {};
     const stood = behind; behind = new Set(detail?.behind ?? []);
@@ -541,6 +541,10 @@ export function installWorkBar(host: WorkBarHost): WorkBarHandle | undefined {
     }
     paintScopeToggle(scopeGroup, activeItemId); list.draw(); cardStack.paint();
     if (stood.size !== behind.size || [...stood].some(key => !behind.has(key))) tellMatters();
+    // It was known all along and asked nothing of the person until now.
+    const turned = new Set(detail?.turned ?? []), comes = (subject: ActionSubject) => turned.has(keyOf(subject));
+    if (turned.size) arrive([...waitingEvents().filter(event => [event.subject, ...tasks.asking(event.subject).map(task => task.subject)].some(comes)).map(event => ({ subject: event.subject, title: event.title, surface: event.open?.surface ?? event.origin.surface })),
+      ...looseTasks().filter(task => comes(task.subject)).map(task => ({ subject: task.subject, title: task.title, surface: task.open?.surface ?? task.origin.surface }))]);
   });
   const [waiting, goWaiting] = createWaitingLog(tasks, () => activeItemId, () => tasksReady, id => events.get(id), openPressed);
   restoreScopeLine(); paintKey();

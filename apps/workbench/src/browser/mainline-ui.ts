@@ -85,6 +85,8 @@ export interface WorkItemChangedDetail {
   readonly task_items: Readonly<Record<string, { readonly item_id: string; readonly name: string }>>;
   /** What is in a matter that waits for another one (`behindAnother`), by `kind:id`. */
   readonly behind: readonly string[];
+  /** What is in a matter whose turn has just come: it waits for the person from now on. */
+  readonly turned: readonly string[];
 }
 
 /** Matters that wait for another one, as the person put them. What is in them does not wait for the person until then, but for the one thing they chose to do first all the same (`chosen`). */
@@ -92,9 +94,17 @@ function behindAnother({ mainline, subject_items, task_items }: MainlineViewResp
   const { first } = mainline, matters = new Set(ordersNow(mainline).waits.keys()), key = first ? `${first.kind}:${first.id}` : "", item_id = subject_items[key] ?? task_items[key]?.item_id;
   return { matters, ...(item_id !== undefined && matters.has(item_id) ? { chosen: { key, item_id } } : {}) };
 }
+/** What is in these matters, by `kind:id`. */
+export const subjectsIn = ({ subject_items, task_items }: MainlineViewResponse, matters: ReadonlySet<string>): string[] => matters.size
+  ? [...Object.entries(subject_items), ...Object.entries(task_items).map(([key, { item_id }]) => [key, item_id] as const)].flatMap(([key, id]) => matters.has(id) ? [key] : []) : [];
 export function subjectsBehind(view: MainlineViewResponse): string[] {
   const { matters, chosen } = behindAnother(view);
-  return matters.size ? [...Object.entries(view.subject_items), ...Object.entries(view.task_items).map(([key, { item_id }]) => [key, item_id] as const)].flatMap(([key, id]) => matters.has(id) && key !== chosen?.key ? [key] : []) : [];
+  return subjectsIn(view, matters).filter(key => key !== chosen?.key);
+}
+/** The matters whose turn has come since it was read before, each with the one that is done now. */
+export function turnedSince(before: Pick<MainlineViewResponse, "mainline">, now: Pick<MainlineViewResponse, "mainline">): { first: string; then: string }[] {
+  const { waits } = ordersNow(before.mainline);
+  return [...ordersNow(now.mainline).turns].flatMap(([then, first]) => waits.has(then) ? [{ first, then }] : []);
 }
 
 export function otherItemsWaitingCount(view: MainlineViewResponse, currentId: string | null): number {

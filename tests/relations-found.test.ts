@@ -6,7 +6,7 @@ import { mainlineItemActions, WORK_ITEM_KIND } from "@molis-ai/molis-work-contra
 import { observationActions } from "@molis-ai/molis-work-contracts/services/observation";
 import { type ObjectTouch, relationActions, type RelationsFindRequest } from "@molis-ai/molis-work-contracts/services/relations";
 import { openHomeBlockDatabase, withHomeDatabase } from "@molis-ai/molis-work-storage";
-import { decideRelation, findRelations, MAINLINE_HOME_TABLES, undoRelation } from "@molis-ai/molis-work-service-mainline";
+import { decideRelation, findRelations, MAINLINE_HOME_TABLES, readMainline, undoRelation } from "@molis-ai/molis-work-service-mainline";
 import { ASSISTANT_HOME_TABLES } from "../apps/local-host/dist/assistant/assistant-store.js";
 import { relationPorts } from "../apps/local-host/dist/relation-ports.js";
 import { relationsAmong, type RelationInput } from "../horizontal/mainline/dist/relations.js";
@@ -131,7 +131,7 @@ test("122-3 an order holds over what the person had chosen to do first, and the 
   const entry = await bound("更新入场指引"), signup = await f.matter("报名页加场次"), poster = f.note("poster", "海报");
   f.note("guide", "入场指引"); await f.put(poster, signup);
   await f.edit(f.agent(f.talk("改指引", entry.item_id)), "guide", "入场指引二"); await f.edit(f.agent(f.talk("改报名页", signup)), "guide", "入场指引三");
-  const [{ relation_id }] = (await f.find()).relations as [Awaited<ReturnType<typeof f.find>>["relations"][number]], read = async () => (await f.client.invoke(f.person, mainlineItemActions.read, {})).mainline;
+  const [{ relation_id }] = (await f.find()).relations as [Awaited<ReturnType<typeof f.find>>["relations"][number]], read = async () => (await f.client.invoke(f.person, mainlineItemActions.read, { counts: true })).mainline;
   await f.client.invoke(f.person, mainlineItemActions.first, { subject: poster });
   await f.decide({ relation_id, choice: "first", first: signup });
   assert.deepEqual((await read()).first, poster, "what they had chosen is of the one that goes first");
@@ -143,6 +143,12 @@ test("122-3 an order holds over what the person had chosen to do first, and the 
   f.notes.state.notes.set(entry.source!.id, { ...note, status: "done" });
   assert.deepEqual((await read()).orders, [{ first: entry.item_id, then: signup, first_done: true }]);
   assert.equal((await f.client.invoke(f.person, relationActions.find, {})).relations[0]?.first_done, true, "and whoever asks how they are related hears the same");
+  // A plugin that does not answer holds nobody up, and it is said that it could not be asked.
+  const ports = { homeDirectory: f.home, declarations: async () => f.notes.definition.manifest.presentation!.objects.map(object => ({ ...object, owner: "notes", owner_prefix: "notes", provider_id: NOTES_PLUGIN_ID })) as never };
+  const silent = { discover: (caller: never) => (f.client as never as { discover(caller: never): Promise<never> }).discover(caller), invoke: async (_caller: never, action: { capability_id: string }) => action.capability_id === "notes.presentation.values" ? new Promise(() => {}) : { items: [] } } as never;
+  const began = Date.now(), { mainline } = await readMainline({ ...f.person, beforeEffect: async () => {} } as never, silent, ports, { counts: true }, async () => ({ tasks: [] }));
+  assert.deepEqual(mainline.orders, [{ first: entry.item_id, then: signup, first_unread: true }]);
+  assert.ok(Date.now() - began < 10_000);
 });
 
 test("122-3 what a conversation was given changed afterwards; looked at, it is told again only once that changes again", { timeout: 90_000 }, async t => {

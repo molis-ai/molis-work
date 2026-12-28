@@ -86,7 +86,8 @@ test("122-3 two matters change one thing: drawn together, put in order side by s
   const front = () => evaluate<{ names: string[]; on: string; about: string[]; says: string[]; acts: string[] } | null>(FRONT), key = (name: string, code: number) => f.command("Input.dispatchKeyEvent", { type: "rawKeyDown", key: name, code: name, windowsVirtualKeyCode: code }, f.sessionId);
   // A notice of what waits may lie over that corner for a moment.
   const shut = () => evaluate(`document.querySelector('${SCENE} [data-mt-scene=close]').click()`);
-  const away = `document.querySelector('.mt-scene').hidden`, stands = `!${away} && !document.querySelector('.system-work-surface[data-system-owner=matters]').getAnimations({ subtree: true }).length`;
+  const away = `document.querySelector('.mt-scene').hidden`, stands = `!${away} && !document.querySelector('${SCENE}[data-calm]') && !document.querySelector('.system-work-surface[data-system-owner=matters]').getAnimations({ subtree: true }).length`;
+  const enter = (autoRepeat = false) => f.command("Input.dispatchKeyEvent", { type: "keyDown", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, text: "\r", autoRepeat }, f.sessionId);
 
   await t.test("they are drawn together once, at the end of the later one's row, inside the column of the matters", async () => {
     await waitFor(`${NOW} === '把入口改到东门' && !!document.querySelector('${LINK}')`);
@@ -110,7 +111,7 @@ test("122-3 two matters change one thing: drawn together, put in order side by s
 
   await t.test("pressed, both come to the front; the one looked at says who changed it and what choosing it does, and the keyboard goes back where it was", async () => {
     await evaluate(`document.querySelector('${LINK}').focus()`);
-    await key("Enter", 13); await evaluate(`document.activeElement.click()`);
+    await enter();
     await waitFor(stands);
     const open = await front();
     assert.deepEqual(open, { names: ["更新入场指引今天 HH:MM 修改", "报名页加场次今天 HH:MM 修改"], on: "更新入场指引", about: ["两个事项都在修改同一项内容", "周六入场指引"],
@@ -121,12 +122,16 @@ test("122-3 two matters change one thing: drawn together, put in order side by s
     await key("ArrowDown", 40);
     await waitFor(`${FRONT}.on === '报名页加场次'`);
     assert.deepEqual([(await front())!.acts[0], (await front())!.says[0]], ["先完成「报名页加场次」", "由对话「加上两个场次」修改。"]);
+    // The names are one stop of the Tab key, so the other one is not taken on the way to the button.
+    assert.deepEqual(await evaluate("[...document.querySelectorAll('.mt-scene-name')].map(one => one.tabIndex)"), [-1, 0]);
+    // A press on the words leaves the keyboard with them.
+    await click(`${SCENE} .mt-scene-side > p`);
     await key("Escape", 27);
     await waitFor(`${away} && document.activeElement.matches('${LINK}')`);
   });
 
   await t.test("no order wanted, it says so where it was, and can be taken back", async () => {
-    await click(LINK); await waitFor(`!${away}`);
+    await click(LINK); await waitFor(stands);
     await click(`${SCENE} [data-mt-scene=pass]`);
     await waitFor(`${away} && document.querySelector('${LINK}')?.textContent === '已选择不设先后顺序撤销'`);
     assert.deepEqual(await f.kinds(), ["related open"]);
@@ -135,10 +140,27 @@ test("122-3 two matters change one thing: drawn together, put in order side by s
     assert.deepEqual(await f.kinds(), ["contention open"]);
   });
 
+  await t.test("with motion on: a key held down or pressed twice settles nothing, a redraw on the way leaves nothing behind, and no row stays faint", async () => {
+    const motion = (value: string) => f.command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value }] }, f.sessionId), surface = "document.querySelector('.system-work-surface[data-system-owner=matters]')";
+    await motion("no-preference");
+    await f.command("Input.dispatchMouseEvent", { type: "mouseMoved", x: 5, y: 5 }, f.sessionId);
+    await evaluate(`document.querySelector('${LINK}').focus()`);
+    await enter(); await enter(true); await enter(true); await enter(); await enter();
+    await post("mainline/items/create", { name: "整理志愿者名单" });
+    await waitFor(stands);
+    assert.deepEqual([await f.kinds(), (await front())!.names.length, await evaluate(KEPT_IN)], [["contention open"], 2, true]);
+    await shut();
+    await post("mainline/items/create", { name: "预订场地" });
+    await waitFor(`${away} && !${surface}.getAnimations({ subtree: true }).length && !!document.querySelector('${LINK}')`);
+    assert.deepEqual(await evaluate(`[['data-linked-open', 'data-linked-alone', 'data-at-once', 'data-aim'].filter(name => ${surface}.hasAttribute(name)), ${surface}.querySelector('.mt-sheet').inert, [...document.querySelectorAll('.mt-face .mt-stop')].every(one => getComputedStyle(one).opacity === '1' && !one.style.transform)]`), [[], false, true]);
+    await waitFor("document.querySelector('.mt-threads').checkVisibility()");
+    await motion("reduce");
+  });
+
   await t.test("the later one first, though the other was chosen before: they change places, are turned round, and with no order are asked about again", async () => {
     const { subject } = await evaluate<{ subject: Thing }>(`({ subject: molisWorkAttention.read().line.table.tasks.filter(task => task.waiting).map(task => task.subject).at(0) })`);
     await post("mainline/first", { subject });
-    await click(LINK); await waitFor(`!${away}`);
+    await click(LINK); await waitFor(stands);
     await click(`${SCENE} .mt-scene-name:nth-of-type(2)`);
     await click(`${SCENE} [data-mt-scene=choose]`);
     await waitFor(`${FRONT}?.names[0] === '报名页加场次先完成'`);
@@ -147,11 +169,12 @@ test("122-3 two matters change one thing: drawn together, put in order side by s
     await waitFor(`${away} && document.querySelector('${LINK}')?.textContent === '先完成「报名页加场次」'`);
     await waitFor(`${NOW} === '加上两个场次' && !document.querySelector('[data-calm]')`);
     assert.equal(await theirs(), 1, "the other one stands aside, though it had been before the person");
-    await click(LINK); await waitFor(`!${away}`);
+    await click(LINK); await waitFor(stands);
     assert.deepEqual((await front())!.acts, ["交换顺序", "取消先后顺序"]);
     await click(`${SCENE} [data-mt-scene=swap]`);
     await waitFor(`${FRONT}?.names[0] === '更新入场指引先完成' && !document.querySelector('${SCENE}[aria-busy]')`);
     assert.equal(await theirs(), 1);
+    await waitFor(stands);
     await click(`${SCENE} [data-mt-scene=unset]`);
     await waitFor(`${FRONT}?.acts[1] === '不设先后顺序'`);
     assert.deepEqual(await f.kinds(), ["contention open"]);
@@ -161,14 +184,19 @@ test("122-3 two matters change one thing: drawn together, put in order side by s
 
   await t.test("the other goes first: this one is behind it, waits for nobody meanwhile, and is still behind after a reload", async () => {
     await waitFor(`${NOW} === '把入口改到东门' && !document.querySelector('[data-calm]')`);
-    await click(LINK); await waitFor(`!${away}`);
-    await key("Enter", 13);
+    await click(LINK); await waitFor(stands);
+    // From a name the keyboard goes on to the button, which says what it does; what was pressed gone, it is back at the name.
+    await enter();
+    assert.equal(await evaluate("document.activeElement.textContent"), "先完成「更新入场指引」");
+    await enter(); await enter(); await enter(true);
+    await waitFor(`${FRONT}?.names[0] === '更新入场指引先完成'`);
+    assert.equal(await evaluate("document.activeElement.matches('.mt-scene-name')"), true);
     await waitFor(`${away} && document.querySelector('${LINK}')?.textContent === '先完成「更新入场指引」'`);
     await waitFor("document.querySelector('.mt-threads').checkVisibility()");
     assert.equal(await evaluate(KEPT_IN), true, "back on the page they are drawn together as before");
     assert.equal(await theirs(), 1);
     assert.deepEqual(await said(`${FACE} [data-stop=ahead] .mt-row`), ["完成后提醒报名页加场次"]);
-    assert.ok((await said(`${FACE} [data-stop=now] .mt-after li`)).includes("标为完成后，提醒你处理「报名页加场次」"));
+    assert.ok((await said(`${FACE} [data-stop=now] .mt-after li`)).includes("「更新入场指引」标为完成后，提醒你处理「报名页加场次」。"));
     await shot("link-4-ordered");
     await f.reloadPage();
     await waitFor(`${NOW} === '把入口改到东门' && document.querySelector('${LINK}')?.textContent === '先完成「更新入场指引」'`);
@@ -238,7 +266,7 @@ test("122-3 what a conversation worked from changes for another matter: the pers
   await change("改成周日。");
   await waitFor(`!!document.querySelector('[data-mt-item="${signup}"] .mt-link')`);
   assert.deepEqual([await f.kinds(), await said(LINK)], [["affected open"], ["引用的「活动方案」已修改"]]);
-  await click(LINK); await waitFor(`!${away}`);
+  await click(LINK); await waitFor(`!${away} && !document.querySelector('${SCENE}[data-calm]')`);
   assert.deepEqual(await evaluate(FRONT), { names: ["改活动方案今天 HH:MM 修改", "报名页今天 HH:MM 引用"], on: "报名页", about: ["「报名页」引用的内容已修改", "活动方案"],
     says: ["由对话「照方案改报名页」引用，用的是修改前的版本。", "请核对「报名页」是否需要跟着修改。"], acts: ["打开「活动方案」", "标为已核对"] });
   await waitFor("!document.querySelector('.system-work-surface[data-system-owner=matters]').getAnimations({ subtree: true }).length");

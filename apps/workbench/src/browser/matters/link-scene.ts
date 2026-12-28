@@ -18,11 +18,15 @@ export interface LinkScenePorts {
   unset(linked: Linked): Promise<boolean>;
   pass(linked: Linked): Promise<boolean>;
   thing(linked: Linked): void;
-  /** Opened, or gone again: another one may be drawn. */
-  turned(open: boolean): void;
+  /** Gone again: another one may be drawn. */
+  gone(linked: Linked | undefined): void;
+  /** Another one is asked for, and comes to the front next. */
+  asked(): boolean;
+  /** It no longer stands while the person looks at it. */
+  over(): void;
 }
 
-const NARROW = 760, TRAVEL_MS = 700, LOOK_MS = 420, REST_MS = 90, STAYS_MS = 1900, THREADS = 11, NAME_SIZE = 28, THING_SIZE = 22, BAR = 116;
+const NARROW = 760, TRAVEL_MS = 700, LOOK_MS = 420, REST_MS = 90, STAYS_MS = 1900, CALM_MS = 450, THREADS = 11, NAME_SIZE = 28, THING_SIZE = 22, BAR = 116;
 const EASE = "cubic-bezier(.22,1,.36,1)", ROWS = ".mt-face :is(.mt-stop,.mt-item)", HEADS = ".mt-group>h2";
 /** Each matter keeps its own bundle of threads, whichever of the two stands first. */
 type Side = 0 | 1;
@@ -88,8 +92,8 @@ function written(root: Element, name: string): Range | undefined {
 
 export function createLinkScene(ports: LinkScenePorts) {
   const layer = document.createElement("div"), scene = document.createElement("section"), threads = createThreads();
-  layer.className = "mt-links"; scene.className = "mt-scene"; scene.hidden = true; layer.append(threads.svg, scene);
-  let page: HTMLElement | null = null, phase: "rest" | "open" | "leaving" = "rest", on = "", shown: Linked | undefined, settling: string | undefined, busy = false, leaving = 0, stays = 0, rest = 0, at = { x: 0, top: 0, bottom: 0, alone: false };
+  layer.className = "mt-links"; scene.className = "mt-scene"; scene.hidden = true; scene.tabIndex = -1; layer.append(threads.svg, scene);
+  let page: HTMLElement | null = null, phase: "rest" | "open" | "leaving" = "rest", on = "", shown: Linked | undefined, settling: string | undefined, busy = false, visit = 0, leaving = 0, stays = 0, rest = 0, calm = 0, calmed = 0, at = { x: 0, top: 0, bottom: 0, alone: false };
   /** How strong the threads of each are, and how far the two have come to the front. */
   const now = { 0: 0, 1: 0, open: 0 }; let saysDrawn = "", from = { ...now }, to = { ...now }, began = 0, lasts = 1, until = 0, frame = 0;
 
@@ -161,15 +165,23 @@ export function createLinkScene(ports: LinkScenePorts) {
       scene.replaceChildren(...drawn.childNodes);
       for (const { id, name } of view.names) { const its = nameOf(id)!; its.dataset.name = name; its.style.setProperty("--n", String(setLetters(wordOf(id)!, name, { word: "mt-scene-letters", letter: "mt-scene-letter" }))); }
     } else {
-      for (const { id, mark, on: looked } of view.names) { const its = nameOf(id)!, fresh = drawn.querySelector(`[data-mt-scene-of="${CSS.escape(id)}"]`)!; its.querySelector("small")!.textContent = mark; its.setAttribute("aria-pressed", String(looked)); its.setAttribute("aria-label", fresh.getAttribute("aria-label")!); }
+      for (const { id, mark, on: looked } of view.names) { const its = nameOf(id)!, fresh = drawn.querySelector(`[data-mt-scene-of="${CSS.escape(id)}"]`)!; its.querySelector("small")!.textContent = mark; its.setAttribute("aria-pressed", String(looked)); its.tabIndex = looked ? 0 : -1; its.setAttribute("aria-label", fresh.getAttribute("aria-label")!); }
       if (names()[0]?.dataset.mtSceneOf !== view.names[0]?.id) scene.prepend(...view.names.map(({ id }) => nameOf(id)!));
       const side = scene.querySelector(".mt-scene-side")!, fresh = drawn.querySelector(".mt-scene-side")!;
+      const choices = () => [...side.querySelectorAll<HTMLElement>(".mt-scene-acts [data-mt-scene]")].map(one => one.dataset.mtScene).join(), stood = choices();
       for (const part of ["p", ".mt-scene-acts"]) { const its = side.querySelector(`:scope>${part}`)!, other = fresh.querySelector(`:scope>${part}`)!; if (its.innerHTML !== other.innerHTML) its.innerHTML = other.innerHTML; }
       const says = renderSceneSays(view.says); if (says !== saysDrawn) side.querySelector(".mt-scene-says")!.innerHTML = says;
+      if (choices() !== stood) settles();
     }
     saysDrawn = renderSceneSays(view.says);
     for (const one of scene.querySelectorAll<HTMLElement>(".mt-scene-says>div")) { const its = !one.dataset.of || one.dataset.of === on; one.toggleAttribute("data-on", its); one.setAttribute("aria-hidden", String(!its)); }
-    if (focus && document.activeElement !== focus) (focus.isConnected ? focus : scene.querySelector<HTMLElement>(focus.dataset.mtScene ? `[data-mt-scene="${CSS.escape(focus.dataset.mtScene)}"]` : ".mt-scene-acts button") ?? scene.querySelector<HTMLElement>(".mt-scene-acts button"))?.focus({ preventScroll: true });
+    // What was pressed may be gone: then the keyboard is at the name, never at another choice.
+    if (focus && document.activeElement !== focus) (focus.isConnected ? focus : focus.dataset.mtScene && scene.querySelector<HTMLElement>(`.mt-scene-acts [data-mt-scene="${CSS.escape(focus.dataset.mtScene)}"]`) || nameOf(on))?.focus({ preventScroll: true });
+  }
+  /** Other choices stand where the last press was: a second one on its way was not meant for them. */
+  function settles(): void {
+    calm = performance.now() + CALM_MS; scene.toggleAttribute("data-calm", true);
+    clearTimeout(calmed); calmed = window.setTimeout(() => scene.removeAttribute("data-calm"), CALM_MS);
   }
   function layout(): void {
     const wide = page!.clientWidth, narrow = wide < NARROW, face = box(page!.querySelector(".mt-face")!), head = box(page!.querySelector(".mt-head")!), pad = parseFloat(getComputedStyle(page!.querySelector(".mt-face")!).paddingRight);
@@ -221,28 +233,27 @@ export function createLinkScene(ports: LinkScenePorts) {
     const places = sources();
     phase = "open"; page.removeAttribute("data-aim"); scene.hidden = false; scene.replaceChildren(); fill(); layout(); front(true); recede(page, at, box);
     scene.toggleAttribute("data-enter", true); setTimeout(() => scene.removeAttribute("data-enter"), TRAVEL_MS + 200);
-    travel(places); draw({ open: 1 }); ports.turned(true);
+    travel(places); draw({ open: 1 }); settles();
     nameOf(on)?.focus({ preventScroll: true });
   }
   function gone(): void {
-    clearTimeout(leaving); phase = "rest"; shown = settling = undefined; scene.hidden = true; scene.removeAttribute("data-leave"); scene.replaceChildren(); now.open = 0; to.open = 0;
-    if (page) atOnce(() => { front(false); restore(page!); });
+    for (const timer of [leaving, stays, rest, calmed]) clearTimeout(timer);
+    visit += 1; busy = false; phase = "rest"; shown = settling = undefined; scene.hidden = true; for (const its of ["data-leave", "data-calm", "aria-busy"]) scene.removeAttribute(its); scene.replaceChildren(); now.open = 0; to.open = 0;
+    if (page) { page.removeAttribute("data-linked-alone"); atOnce(() => { front(false); restore(page!); }); }
   }
   /** The page has its rows to itself again, and draws whatever it draws at rest. */
-  function atRest(): void { ports.turned(false); if (page && phase === "rest") { shown = ports.linked(); refit(); } }
+  function leave(): void { const was = shown; gone(); ports.gone(was); if (page && phase === "rest") { shown = ports.linked(); refit(); } }
   /** Everything walks back to where the page has it now. */
   function close(focus = true): void {
     clearTimeout(stays); clearTimeout(rest);
     if (phase !== "open" || !page || !shown) return;
     const pair = [row(shown.a), row(shown.b)].filter(one => one !== null), held = page;
-    if (pair.length < 2) { gone(); atRest(); return; }
+    const back = () => { if (focus && page === held && (document.activeElement === document.body || scene.contains(document.activeElement))) (words()?.querySelector("button") ?? words() ?? held.querySelector<HTMLElement>('[data-mt-face][aria-pressed="true"]'))?.focus({ preventScroll: true }); };
+    if (pair.length < 2) { leave(); back(); return; }
     const places = atOnce(() => { front(false); restore(held); const found = sources(); front(true); recede(held, at, box); return found; });
     phase = "leaving"; scene.toggleAttribute("data-leave", true); front(false); restore(held); for (const one of pair) one.style.opacity = "0";
     travel(places, true); draw({ open: 0 });
-    leaving = window.setTimeout(() => {
-      gone(); atRest();
-      if (focus && page === held && (document.activeElement === document.body || held.contains(document.activeElement))) (words()?.querySelector("button") ?? words())?.focus({ preventScroll: true });
-    }, still() ? 0 : TRAVEL_MS - 180);
+    leaving = window.setTimeout(() => { leave(); back(); }, still() ? 0 : TRAVEL_MS - 180);
   }
   function look(id: string): void {
     if (phase !== "open" || on === id || seen()?.relation.kind === "order") return;
@@ -258,9 +269,11 @@ export function createLinkScene(ports: LinkScenePorts) {
   }
   async function answer(run: () => Promise<boolean>, then: (taken: boolean) => void): Promise<void> {
     if (busy) return;
+    // Closed and opened again meanwhile, it is another look: what comes of this one is on the page by then.
+    const mine = visit; let taken = false;
     busy = true; scene.setAttribute("aria-busy", "true");
-    const taken = await run(); busy = false; scene.removeAttribute("aria-busy");
-    if (phase === "open") then(taken);
+    try { taken = await run(); } finally { if (mine === visit) { busy = false; scene.removeAttribute("aria-busy"); } }
+    if (mine === visit && phase === "open") then(taken);
   }
   /** The one that goes first moves up at once; when it is taken they stay a moment, to be read, and walk back. */
   function order(first: string, walksBack: boolean): void {
@@ -278,7 +291,7 @@ export function createLinkScene(ports: LinkScenePorts) {
   function act(what: string): void {
     const linked = shown;
     clearTimeout(stays);
-    if (!linked || busy && what !== "close") return;
+    if (!linked || what !== "close" && (busy || performance.now() < calm)) return;
     if (what === "close") close();
     else if (what === "choose") order(on, true);
     else if (what === "swap") order(otherOf(seen()!, seen()!.a), false);
@@ -304,9 +317,11 @@ export function createLinkScene(ports: LinkScenePorts) {
     if (event.isComposing || event.metaKey || event.ctrlKey || event.altKey) return;
     clearTimeout(stays);
     const name = (event.target as Element).closest<HTMLElement>("[data-mt-scene-of]");
-    if (event.key === "Escape") close();
+    if (event.key === "Enter" && (event.repeat || performance.now() < calm)) { /* still the press before, held down or made twice: it chooses nothing here */ }
+    else if (event.key === "Escape") close();
     else if (name && (event.key === "ArrowDown" || event.key === "ArrowUp")) names().find(one => one !== name)?.focus({ preventScroll: true });
-    else if (name && event.key === "Enter" && seen()?.relation.kind === "contention") order(name.dataset.mtSceneOf!, true);
+    // It goes on to the button, which says what it will do.
+    else if (name && event.key === "Enter") scene.querySelector<HTMLElement>(".mt-scene-acts button")?.focus({ preventScroll: true });
     else return;
     event.preventDefault(); event.stopPropagation();
   });
@@ -327,25 +342,30 @@ export function createLinkScene(ports: LinkScenePorts) {
     }
   }
   const scrolled = () => paint();
-  const aimed = (event: Event) => { const link = phase === "rest" && (event.target as Element).closest?.(".mt-link[data-mt-link]"); if (!!link !== page!.hasAttribute("data-aim")) { page!.toggleAttribute("data-aim", !!link); draw({}, LOOK_MS); } };
+  /** Only while the pointer rests on the words: the keyboard has its ring, and a finger rests on nothing. */
+  const aimed = (event: PointerEvent) => {
+    const link = phase === "rest" && event.type !== "pointerleave" && event.pointerType === "mouse" && (event.target as Element).closest?.(".mt-link[data-mt-link]");
+    if (!!link !== page!.hasAttribute("data-aim")) { page!.toggleAttribute("data-aim", !!link); draw({}, LOOK_MS); }
+  };
+  const listen = (root: HTMLElement, how: "addEventListener" | "removeEventListener") => { root[how]("scroll", scrolled, true); for (const type of ["pointerover", "pointerleave"] as const) root[how](type, aimed as EventListener); };
 
   return {
     open, close, isOpen: () => phase !== "rest",
     /** The page was drawn: `root` is where. What is at the front stays there for as long as it stands. */
     painted(root: HTMLElement): void {
       if (root !== page) {
-        if (page) { gone(); sized.disconnect(); page.removeEventListener("scroll", scrolled, true); page.removeEventListener("pointerover", aimed); page.removeEventListener("focusin", aimed); }
-        page = root; sized.observe(root); root.addEventListener("scroll", scrolled, { capture: true, passive: true }); root.addEventListener("pointerover", aimed); root.addEventListener("focusin", aimed);
+        if (page) { gone(); sized.disconnect(); listen(page, "removeEventListener"); }
+        page = root; sized.observe(root); listen(root, "addEventListener");
       }
       if (layer.parentNode !== root) root.append(layer);
       if (phase === "open" && !busy) {
         const next = ports.linked();
-        if (!next || next.relation.relation_id !== shown?.relation.relation_id || !both(next)) { gone(); atRest(); return; }
+        if (!next || next.relation.relation_id !== shown?.relation.relation_id || !both(next)) { if (ports.asked()) leave(); else { ports.over(); close(); } return; }
         else if (JSON.stringify(next) !== JSON.stringify(shown)) { shown = next; if (![next.a, next.b].includes(on)) on = next.a; fill(); }
       } else if (phase === "rest") shown = ports.linked();
       refit();
     },
-    left(): void { if (page) { gone(); sized.disconnect(); page = null; } },
+    left(): void { if (page) { gone(); sized.disconnect(); listen(page, "removeEventListener"); page = null; } },
   };
 }
 export type LinkScene = ReturnType<typeof createLinkScene>;

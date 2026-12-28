@@ -79,7 +79,7 @@ const KIND = { order: "workbench.matters.rel-order", contention: "workbench.matt
 
 function kinRow(relation: Relation, id: string): MatterKinView["rows"][number] {
   const { kind, state, a, b, first_done } = relation, other = a.item_id === id ? b : a, name = other.title, thing = relation.reason.subject?.title ?? "", first = a.item_id === id;
-  const words = kind === "order" ? first ? t.text("workbench.matters.then-next", { name }) : t.text(first_done ? "workbench.matters.rel-turn" : "workbench.matters.waits-for", { name })
+  const words = kind === "order" ? first && !first_done ? t.text("workbench.matters.link-ordered", { first: a.title, then: name }) : t.text(first_done ? "workbench.matters.rel-turn" : "workbench.matters.waits-for", { name })
     : kind === "contention" ? t.text("workbench.matters.rel-both", { other: name, thing })
     : kind === "affected" ? first ? t.text("workbench.matters.rel-basis-other", { name, thing }) : t.text("workbench.matters.rel-basis", { thing }) : t.text("workbench.matters.rel-uses", { name, thing });
   return { id: other.item_id, words, ...(state === "linked" ? { unlink: relation.relation_id } : {}), ...(state === "open" && kind !== "related" || state === "linked" && !first_done ? { link: relation.relation_id } : {}),
@@ -88,10 +88,11 @@ function kinRow(relation: Relation, id: string): MatterKinView["rows"][number] {
 
 const act = (label: string, attrs: Record<string, string>) => renderButton({ variant: "ghost", size: "sm", label, attrs });
 function kinNote(found: RelationsFindResult | undefined, failed: boolean): MatterKinView["note"] {
-  if (failed) return { words: t.text("workbench.matters.rel-failed"), action: act(t.text("common.control.retry"), { "data-mt-rel-retry": "" }) };
+  const again = () => act(t.text("common.control.retry"), { "data-mt-rel-retry": "" });
+  if (failed) return { words: t.text("workbench.matters.rel-failed"), action: again() };
   const codes = new Map((found?.missing ?? []).map(one => [one.code, one]));
   if (codes.has("off")) return { words: t.text("workbench.matters.rel-off"), action: act(t.text("workbench.matters.rel-turn-on"), { "data-mt-records": "" }) };
-  if (codes.has("unread")) return { words: t.text("workbench.matters.rel-unread"), action: "" };
+  if (codes.has("unread")) return { words: t.text("workbench.matters.rel-unread"), action: again() };
   const until = codes.get("expired")?.to ?? codes.get("lost")?.to;
   return until !== undefined ? { words: t.text("workbench.matters.rel-gap-until", { day: format.date(until, "date") }), action: "" } : codes.size ? { words: t.text("workbench.matters.rel-gap"), action: "" } : undefined;
 }

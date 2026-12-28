@@ -243,7 +243,12 @@ function relationAnswers(host: MattersHost, state: MattersState, relations: Retu
     await Promise.all([host.view.refresh(), relations.now()]); draw();
     return taken;
   };
-  const undo = (relation_id: string) => { state.passed = undefined; return send("undo", { relation_id }); };
+  let undoing = false;
+  const undo = async (relation_id: string) => {
+    if (undoing) return false;
+    undoing = true; state.passed = undefined;
+    try { return await send("undo", { relation_id }); } finally { undoing = false; }
+  };
   return {
     undo,
     unset: ({ relation }: Linked) => undo(relation.relation_id),
@@ -322,7 +327,7 @@ function paintMatters(
   const loaded = Boolean(all.mainline.revision), empty = !all.mainline.items.length && !read.now.length;
   const html = renderMattersHead(state.face, format.date(new Date().toISOString(), "date"), state.face === "all" && loaded && !empty ? arrangedWords(list.by) : null) + `<div class="mt-scroll">${faceHtml()}</div>`;
   const links = front(), comes = () => { if (state.opens && linked()?.relation.relation_id === state.wanted) { state.opens = false; links.open(); } };
-  if (html === state.drawn && !focus) { comes(); return; }
+  if (html === state.drawn && !focus) { if (links.isOpen()) links.painted(page); comes(); return; }
   // What is being typed is the person's: a read that lands meanwhile waits for them.
   if (!focus && holds()) return;
   const box = scroller(), top = box?.scrollTop ?? 0, at = document.activeElement instanceof HTMLElement && page.contains(document.activeElement) ? focusKey(document.activeElement) : "", from = marksOf(page), first = !state.drawn;
@@ -436,7 +441,8 @@ export function createMatters(host: MattersHost) {
   /** Only the page has it, from when it is first drawn. */
   let links: LinkScene | undefined;
   const front = () => links ??= createLinkScene({ linked, view: (one, on) => sceneView(one, on, id => itemName(view(), id)), order: answers.order, unset: answers.unset, pass: answers.pass, thing: answers.thing,
-    turned: open => { if (!open && state.wanted) { state.wanted = ""; draw(); } } });
+    asked: () => state.opens, over: () => host.toast(t.text("workbench.matters.link-over")),
+    gone: was => { if (state.wanted && state.wanted === was?.relation.relation_id) { state.wanted = ""; draw(); } } });
 
   const holds = () => { const at = document.activeElement; return at instanceof HTMLElement && Boolean(state.page?.contains(at)) && at.matches("input:not([type=checkbox]),textarea"); };
   const scroller = () => state.page?.querySelector<HTMLElement>(".mt-scroll") ?? null;

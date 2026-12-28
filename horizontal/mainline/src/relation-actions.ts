@@ -104,7 +104,7 @@ async function candidatesNow(caller: ActionCallContext, client: ActionClient, po
   assertNoPlugin(caller);
   const now = ports.now?.() ?? new Date().toISOString(), since = new Date(Date.parse(now) - LOOK_BACK_MS).toISOString();
   const { matters, found, missing } = await standing(caller, ports, relations, since), settled = new Set(matters.links.map(link => link.relation_id));
-  const linked = new Set(matters.links.flatMap(({ first, relation }) => first === null ? [] : [relation.a, relation.b])), done = await calledDone(caller, client, ports, [...linked].flatMap(id => matters.items.get(id) ?? []));
+  const linked = new Set(matters.links.flatMap(({ first, relation }) => first === null ? [] : [relation.a, relation.b])), { done } = await calledDone(caller, client, ports, [...linked].flatMap(id => matters.items.get(id) ?? []));
   const open = (id: string) => matters.open.has(id) && !done.has(id);
   const ordered = matters.links.filter(({ first, relation }) => first !== null && matters.items.has(first) && open(other(relation, first))), pairs = new Set(ordered.map(({ relation }) => pairOf(relation)));
   const candidates: Candidate[] = [...ordered.map(link => ({ relation_id: link.relation_id, link, one: link.relation })),

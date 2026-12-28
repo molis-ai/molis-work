@@ -42,12 +42,16 @@ export function sourceOf(step: Pick<WorkPathNow, "event" | "asks" | "title">, pl
   return origin && place ? { icon: origin.icon as PluginIconName, plugin: plugin(place.surface) || origin.title, title: place.title } : undefined;
 }
 
+/** What a matter waits for; where that one's plugin could not be asked whether it is done, that. */
+const waitsWords = (view: MainlineViewResponse, then: string | undefined, first: string): string =>
+  t.text(view.mainline.orders.some(order => order.first === first && order.then === then && order.first_unread) ? "workbench.matters.waits-unread" : "workbench.matters.waits-for", { name: itemName(view, first) });
+
 export function aheadRow(step: WorkPathAhead, view: MainlineViewResponse): PathRowView {
   const { way } = step, matter = step.item_id && itemName(view, step.item_id);
   return { key: step.key, title: matter || step.title, ...(way.code === "running" ? { running: true } : {}),
     when: way.code === "running" ? t.text("workbench.matters.when-done") : way.code === "paused" ? t.text("workbench.matters.when-you-say") : way.code === "after" ? t.text("workbench.matters.when-after") : way.at === null ? t.text("workbench.matters.when-changed") : dayWords(way.at),
     note: way.code === "running" ? t.text("workbench.matters.is-on-it", { who: way.who }) : way.code === "put_off" ? t.text("workbench.matters.you-put-off")
-      : way.code === "after" ? t.text("workbench.matters.waits-for", { name: itemName(view, way.first) }) : matter && matter !== step.title ? step.title : way.code === "dated" ? step.event?.origin.title ?? "" : step.event?.summary ?? "" };
+      : way.code === "after" ? waitsWords(view, step.item_id, way.first) : matter && matter !== step.title ? step.title : way.code === "dated" ? step.event?.origin.title ?? "" : step.event?.summary ?? "" };
 }
 /** What comes next once nothing is left for the person: whoever is still on something, then the nearest day. */
 export function clearWords(path: WorkPath, view: MainlineViewResponse): string {
@@ -63,7 +67,7 @@ function standing(path: WorkPath, view: MainlineViewResponse): Map<string, Pick<
   const found = new Map<string, Pick<MatterRowView, "state" | "note" | "meta"> & { who: string }>();
   const put = (id: string | undefined, value: Pick<MatterRowView, "state" | "note" | "meta"> & { who: string }) => { if (id && !found.has(id)) found.set(id, value); };
   for (const step of path.now) { const own = ownReason(step.reason); put(step.item_id, { state: "you", note: titleOf(step), meta: own && "at" in own ? dayWords(own.at) : "", who: own && "who" in own ? own.who : "" }); }
-  for (const { way, item_id } of path.ahead) if (way.code === "after") put(item_id, { state: "", note: t.text("workbench.matters.waits-for", { name: itemName(view, way.first) }), meta: "", who: "" });
+  for (const { way, item_id } of path.ahead) if (way.code === "after") put(item_id, { state: "", note: waitsWords(view, item_id, way.first), meta: "", who: "" });
   // A dated one stands with its day; what its owner says of it is that day once more.
   for (const step of path.ahead) {
     if (step.way.code === "running") put(step.item_id, { state: "running", note: step.title, meta: step.way.who, who: step.way.who });
@@ -79,7 +83,7 @@ export function listGroups(view: MainlineViewResponse, path: WorkPath, by: Arran
     return { id, title: itemName(view, id), gone, pinned, state: gone ? "" : stand?.state ?? "", note: waits !== undefined ? t.text("workbench.matters.waits-for", { name: waits }) : stand && stand.note !== itemName(view, id) ? stand.note : "", meta: stand?.meta ?? "",
       kind: item?.open && ui.plugin(item.open.surface) || item?.plugin_title || "", open: ui.open === id, ...(ui.selected ? { selected: ui.selected.has(id) } : {}), ...(under ? { under } : {}) };
   };
-  const join = (groups: MatterGroupView[]): MatterGroupView[] => { const pair = pairing(ui.linked, view, groups.flatMap(group => group.rows.map(({ id }) => id))); return groups.map(group => ({ ...group, rows: group.rows.map(one => { const its = pair(one.id); return { ...one, ...its, ...(saysOrder(its) ? { note: "" } : {}) }; }) })); };
+  const join = (groups: MatterGroupView[]): MatterGroupView[] => { const pair = pairing(ui.linked, view, groups.flatMap(group => group.rows.map(({ id }) => id))); return groups.map(group => ({ ...group, rows: group.rows.map(one => { const its = pair(one.id); return { ...one, ...its, ...(saysOrder(view, its) ? { note: "" } : {}) }; }) })); };
   if (by === "group") return join(view.mainline.groups.map(group => ({ id: group.group_id, name: groupDisplayName(group), own: true, editing: ui.editing === group.group_id, rows: group.items.map(entry => row(entry.item_id, entry.pinned)) })));
   const all = view.mainline.groups.flatMap(group => group.items), buckets = new Map<string, MatterRowView[]>();
   const me = t.text("workbench.matters.me"), states = { you: t.text("workbench.mainline.section-you"), running: t.text("workbench.mainline.section-now"), "": t.text("workbench.matters.not-moving") };
@@ -91,8 +95,8 @@ export function listGroups(view: MainlineViewResponse, path: WorkPath, by: Arran
   return join([...buckets].filter(([, rows]) => rows.length).map(([name, rows]) => ({ id: "by:" + name, name, own: false, rows })));
 }
 
-/** The words at the end of the later one already say what it waits for. */
-const saysOrder = ({ pair, link }: Linkable) => pair === "later" && link?.order === true;
+/** The words at the end of the later one already say what it waits for, unless whether that is done is not known. */
+const saysOrder = (view: MainlineViewResponse, { pair, matter, link }: Linkable) => pair === "later" && link?.order === true && !view.mainline.orders.some(({ then, first_unread }) => then === matter && first_unread);
 
 /** Which rows are the two that are drawn together: the first row of each matter, as they stand on the page. With one of them not there, neither is. */
 function pairing(linked: Linked | undefined, view: MainlineViewResponse, matters: readonly (string | undefined)[]): (matter: string | undefined) => Linkable {
@@ -208,7 +212,7 @@ function projectNowView(step: WorkPathNow, input: PathProjectionInput): PathNowV
   const after = [...(who && questions ? [t.text("workbench.matters.goes-on", { who, title: step.asks[0]!.title })] : []),
     // One that waits for another one as well does not come up yet.
     ...view.mainline.orders.filter(({ first, then, first_done }) => first === step.item_id && !first_done && !view.mainline.orders.some(other => other.then === then && other.first !== first && !other.first_done))
-      .map(({ then }) => t.text("workbench.matters.then-next", { name: itemName(view, then) }))];
+      .map(({ first, then }) => t.text("workbench.matters.link-ordered", { first: itemName(view, first), then: itemName(view, then) }))];
   return {
     key: step.key, state: "now", lead, why, title: titleOf(step), canPutOff: true,
     ...(at ? { when: localDate(new Date(at)) === localDate(new Date()) ? format.date(at, "time") : dayWords(at) } : {}),
@@ -251,11 +255,12 @@ export function buildPathView(input: PathProjectionInput): PathView {
   const pair = pairing(input.linked, view, [stage?.item_id, ...rest.map(step => step.item_id), ...coming.map(step => step.item_id), ...still.flat()]);
   const paired = (id: string | undefined, title: string): Linkable & Pick<PathRowView, "of"> => { const it = pair(id), name = it.matter === undefined ? "" : itemName(view, it.matter); return { ...it, ...(name && name !== title ? { of: name } : {}) }; };
   const nowPaired = now && stage ? pair(stage.item_id) : {};
-  const next = rest.map(step => ({ key: step.key, title: titleOf(step), ...paired(step.item_id, titleOf(step)) }));
+  // One whose turn has come says so where it stands, though something else is before the person.
+  const next = rest.map(step => ({ key: step.key, title: titleOf(step), ...paired(step.item_id, titleOf(step)), ...(step.reason.code === "turn" ? { of: leadOf(step.reason) } : {}) }));
   const ahead = coming.map(step => {
     const { note, ...row } = aheadRow(step, view), its = paired(step.item_id, row.title);
     // The words at its end say what it waits for.
-    return { ...row, ...its, note: saysOrder(its) ? "" : note ?? "", ...(open === "ahead:" + step.key && step.item_id ? { open: true, inside: matterInside(view, things, pluginTitle, step.item_id, kin(step.item_id)) } : {}) };
+    return { ...row, ...its, note: saysOrder(view, its) ? "" : note ?? "", ...(open === "ahead:" + step.key && step.item_id ? { open: true, inside: matterInside(view, things, pluginTitle, step.item_id, kin(step.item_id)) } : {}) };
   });
   const resting = (ids: readonly string[]) => ids.map(id => ({ key: id, title: itemName(view, id), ...paired(id, itemName(view, id)) }));
   return {

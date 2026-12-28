@@ -189,8 +189,8 @@ export function workPathOf({ mainline, itemOf, nameOf, completes, putOffs, now, 
   const order = new Map(mainline.groups.flatMap(group => group.items).map((entry, at) => [entry.item_id, at]));
   const path: WorkPath = { done: events.filter(event => event.wing === "done" && !event.suggestion).sort((a, b) => Date.parse(b.occurred_at) - Date.parse(a.occurred_at)), now: [], ahead: [], idle: [] };
   const { waits, turns } = ordersNow(mainline), waited = new Map<string, string>();
-  // Of a chain only its head is waited for: what is behind another one itself is not the person's to go on with yet.
-  for (const [then, first] of waits) if (!waits.has(first) && !turns.has(first) && !waited.has(first)) waited.set(first, then);
+  // Of a chain only its head is waited for, also where it had its own turn: what is behind another one itself is not the person's to go on with yet.
+  for (const [then, first] of waits) if (!waits.has(first) && !waited.has(first)) waited.set(first, then);
   const ordered = (item: string | undefined): item is string => item !== undefined && (waits.has(item) || turns.has(item) || waited.has(item));
   /** Something for the person: put off, behind another matter, or now. */
   const theirs = (step: WorkPathStep, reason?: OwnReason | Extract<WorkPathReason, { code: "waited" }>) => {

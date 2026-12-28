@@ -2,10 +2,10 @@ import { UUID_PATTERN } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { defineDirectoryListAction } from "@molis-ai/molis-work-contracts/platform/workbench-directory";
 import { documentExtensions, materialFormatOf } from "@molis-ai/molis-work-contracts/services/materials";
 import { PAGES_FOLDER_KIND, PAGES_GENERATION_KIND, PAGES_SUBJECT_KIND, pageFields, pageOutput, pageSize, pagesDisplayTitle, pagesPresentationOverview, pagesPresentationValues } from "./store-support.js";
-import { arraySchema as array, bindDirectoryListHandler, bindFileEntriesHandler, bindPresentationOverviewHandler, bindSearchEntriesHandler, callerProject, createActionDefinition, objectSchema as object, subjectContextPage, withResultItems } from "@molis-ai/molis-work-plugin-sdk";
+import { arraySchema as array, bindDirectoryListHandler, bindFileEntriesHandler, bindPresentationOverviewHandler, bindSearchEntriesHandler, callerProject, canonicalJsonValue, createActionDefinition, objectSchema as object, sha256Json, subjectContextPage, withResultItems } from "@molis-ai/molis-work-plugin-sdk";
 import type { ActionShape, InferActionInput } from "@molis-ai/molis-work-plugin-sdk";
 import type { PromptCall } from "@molis-ai/molis-work-contracts/platform/model-prompts";
-import { createHash, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { ACTION_CHANGE_TEXT_SCHEMA, DOCUMENT_GENERATION_MODE, DOCUMENT_GENERATION_PROTOCOL, FRAGMENT_ANY_OBJECT, actionAvailabilityForCaller, actionFieldValue, bindActionHandler, bindArtifactCompare, bindArtifactContinue, bindArtifactPreview, defineArtifactCompareAction, defineArtifactContinueAction, defineArtifactPinAction, defineArtifactPreviewAction, defineArtifactReferrersAction, defineFileContentAction, defineFileEntriesAction, defineFragmentOffersAction, defineObjectExportAction, defineObjectPutAction, defineObjectRemoveAction, defineSearchEntriesAction, defineSubjectContextAction, fileContentOf, linksToArtifactVersion, objectOrMissing, retainActionAuthority, sameArtifactFields } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ActionAvailability, ActionChangeText, ActionCallContext, ArtifactPinInput, ArtifactPinResult, ActionDefinition, ActionExecutionContext, ActionHandlerBinding, ActionSchema, KeptVersionReader } from "@molis-ai/molis-work-contracts/platform/actions";
 import { IMPORTED_DOCUMENT_READ_TYPES, IMPORTED_DOCUMENT_TYPE, importedDocumentFile } from "@molis-ai/molis-work-contracts/modules/artifacts";
@@ -328,7 +328,11 @@ export function createPagesActionHandlers(ports: PagesActionPorts): ActionHandle
     bindPresentationOverviewHandler(pagesActions.overview, 50, () => ports.read(store => store.presentationOverview())),
     // The whole document (整篇) is prepared from its stored text; preparing never writes.
     bind(pagesActions.fragmentOffers, (input) => ({ offers: preparePagesFragmentOffers(input, PAGES_SUBJECT_KIND, undefined, id => ports.read(store => {
-      try { return documentText(store.get(id).body); } catch { return null; }
+      try { return documentText(store.get(id).body); }
+      catch (error) {
+        if ((error as { code?: string }).code === "pages.not_found") return null;
+        throw error;
+      }
     })) })),
     bind(pagesActions.intakeOffers, input => ({ offers: preparePagesIntakeOffers(input) })),
     bind(pagesActions.fileOffers, async (input, caller) => ({ offers: await preparePagesFromFile(input, file => ports.prepareImport([file], caller)) })),
@@ -341,13 +345,14 @@ export function createPagesActionHandlers(ports: PagesActionPorts): ActionHandle
     })),
     bind(pagesActions.folderSubject, (input, caller) => ports.read(store => {
       const folder = store.getFolder(input.subject_id);
-      return subjectContextPage({ subject: { kind: PAGES_FOLDER_KIND, id: folder.id }, revision: folder.updated_at, title: folder.title, content: folder.title }, input, caller);
+      return subjectContextPage({ subject: { kind: PAGES_FOLDER_KIND, id: folder.id }, revision: folder.updated_at, title: pagesDisplayTitle(folder, PAGES_FOLDER_KIND), content: folder.title }, input, caller);
     })),
     bind(pagesActions.generationSubject, (input, caller) => ports.read(store => {
       const record = store.generation(input.subject_id);
       if (!record) throw pagesErrors.not_found("Generation record not found", { key: "pages.error.generation-not-found" });
       return subjectContextPage({ subject: { kind: PAGES_GENERATION_KIND, id: record.request_id }, revision: record.updated_at,
-        title: record.title, content: record.status }, input, caller);
+        title: pagesDisplayTitle({ id: record.request_id, title: record.title }), content: record.status === "completed" ? readPagesText("pages.generate.completed", record.status)
+          : record.status === "running" ? readPagesText("pages.generate.running", record.status) : readPagesText("pages.generate.failed", record.status) }, input, caller);
     })),
     bindSearchEntriesHandler(pagesActions.searchEntries, () => ports.read(store => store.list().map(document => ({
       subject: { kind: PAGES_SUBJECT_KIND, id: document.id }, revision: String(document.version), title: pagesDisplayTitle(document), summary: "",
@@ -357,11 +362,11 @@ export function createPagesActionHandlers(ports: PagesActionPorts): ActionHandle
       const folders = store.listFolders(), named = new Set(folders.map(folder => folder.id));
       const row = (item: PagesRecord) => ({ id: item.id, title: pagesDisplayTitle(item), kind: PAGES_SUBJECT_KIND });
       const rows = (folder: string | null) => documents.filter(item => (item.folder_id && named.has(item.folder_id) ? item.folder_id : null) === folder).map(row);
-      return [{ rows: rows(null) }, ...folders.map(folder => ({ title: folder.title, rows: rows(folder.id) })),
+      return [{ rows: rows(null) }, ...folders.map(folder => ({ title: pagesDisplayTitle(folder, PAGES_FOLDER_KIND), rows: rows(folder.id) })),
         ...(templates.length ? [{ title: readPagesText("pages.template.group", "Templates"), rows: templates.map(row) }] : [])];
     })),
     bindFileEntriesHandler(pagesActions.fileEntries, () => ports.read(store => {
-      const folders = new Map(store.listFolders().map(folder => [folder.id, folder.title]));
+      const folders = new Map(store.listFolders().map(folder => [folder.id, pagesDisplayTitle(folder, PAGES_FOLDER_KIND)]));
       return store.list().map(document => ({
         subject: { kind: PAGES_SUBJECT_KIND, id: document.id }, revision: String(document.version), title: pagesDisplayTitle(document),
         folder: document.folder_id && folders.get(document.folder_id) ? [folders.get(document.folder_id)!] : [], media_type: "text/markdown",
@@ -387,7 +392,7 @@ export function createPagesActionHandlers(ports: PagesActionPorts): ActionHandle
       if (input.kind !== PAGES_SUBJECT_KIND) throw pagesErrors.invalid("Placement requires a document", { key: "pages.error.document-only" });
       return ports.write(store => {
         const document = store.putRecord(input.record, input.request_id, input.target_id);
-        return { subject: { kind: PAGES_SUBJECT_KIND, id: document.id }, project_id: callerProject(caller), revision: String(document.version) };
+        return { subject: { kind: PAGES_SUBJECT_KIND, id: document.id }, project_id: callerProject(caller), revision: store.placementState(document.id, document.version).revision };
       });
     }),
     bind(pagesActions.placementRemove, (input) => ports.write(store => ({ subject: input.subject, removed: store.removeCarried(input.subject.id, input.revision) }))),
@@ -425,7 +430,7 @@ export function createPagesActionHandlers(ports: PagesActionPorts): ActionHandle
     bind(pagesActions.missingPictures, ({ srcs }) => ports.read(store => ({ missing: store.missingPictures(srcs) }))),
     bind(pagesActions.create, async ({ request_id, ...rest }, caller) => {
       const asked = written(rest, caller, true), fields = await withPublishedTemplate(ports, asked);
-      return ports.write(store => createPagesDocument(store, fields, request_id, asked));
+      return ports.write(store => createPagesDocument(store, fields, request_id, rest));
     }),
     bind(pagesActions.update, (input, caller) => ports.write(store => {
       // The person's own editing (the Pages page, autosave) needs no taking back; what an agent or workflow changed does.
@@ -458,7 +463,7 @@ export function createPagesActionHandlers(ports: PagesActionPorts): ActionHandle
       if (input.selected_keys.some(key => !byKey.has(key))) throw pagesErrors.invalid("Import selection is missing from the batch", { key: "pages.error.import-selection-missing" });
       const documents = prepared.documents.filter(document => input.selected_keys.includes(document.key));
       const folder_id = input.folder_id?.trim() ?? "";
-      const request_hash = createHash("sha256").update(JSON.stringify({ files: input.files, selected_keys: [...input.selected_keys].sort(), folder_id })).digest("hex");
+      const request_hash = sha256Json({ files: canonicalJsonValue(input.files), selected_keys: [...input.selected_keys].sort(), folder_id });
       return ports.write(store => ({ documents: store.importDocuments({ request_id: input.request_id.toLowerCase(), request_hash, folder_id, documents }),
         warnings: [...new Set([...prepared.warnings, ...documents.flatMap(document => document.warnings)])] }));
     }),
@@ -473,7 +478,7 @@ export function createPagesActionHandlers(ports: PagesActionPorts): ActionHandle
       const prepared = await ports.prepareImport(files, caller);
       const documents = prepared.documents;
       if (!documents.length) throw pagesErrors.invalid("Version has no content to continue from", { key: "pages.error.version-empty" });
-      const request_hash = createHash("sha256").update(JSON.stringify({ files, selected_keys: documents.map(document => document.key).sort(), folder_id: "" })).digest("hex");
+      const request_hash = sha256Json({ files: canonicalJsonValue(files), selected_keys: documents.map(document => document.key).sort(), folder_id: "" });
       const [first] = await ports.write(store => store.importDocuments({ request_id: request_id ? request_id.toLowerCase() : randomUUID(), request_hash, folder_id: "", documents }));
       return { surface: PAGES_PLUGIN_ID, id: first!.id, title: first!.title };
     }, ports.kept),

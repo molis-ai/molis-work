@@ -64,6 +64,23 @@ test('typing links, checklists, quotes and dividers uses the same live plugin pa
   assert.deepEqual(url.view.state.doc.lastChild.lastChild.marks, []);
 });
 
+test("ordered-list shortcuts leave padded and overlong identifiers intact and respect a requested restart", () => {
+  for (const typed of ["0012. ", "0. ", "9007199254740993. "]) {
+    const item = editor();
+    item.type(typed);
+    assert.equal(item.view.state.doc.textContent, typed);
+  }
+  const list = s.node("ordered_list", { order: 3 }, [s.node("list_item", null, s.node("paragraph", null, s.text("third")))]);
+  const doc = s.node("doc", null, [list, s.node("paragraph")]);
+  const item = editor(doc, doc.content.size - 1);
+  item.type("9. restart");
+  assert.equal(item.view.state.doc.childCount, 2);
+  assert.equal(item.view.state.doc.lastChild.attrs.order, 9);
+  const next = editor(doc, doc.content.size - 1);
+  next.type("4. continue");
+  assert.equal(next.view.state.doc.firstChild.childCount, 2);
+});
+
 test('fence waits for a delimiter, supports language and does not interpret code contents', () => {
   for (const delimiter of [' ', 'Enter']) {
     const { view, type } = editor(); type('```js');
@@ -118,7 +135,7 @@ test('DOM replacement input uses its actual range, even when the prior selection
 });
 
 test('inline mentions and inline code keep their literal syntax intact', () => {
-  const mention = s.nodes.page_mention.create({ id: 'page-1', title: '提及' });
+  const mention = s.nodes.page_mention.create({ page_id: 'page-1', title: '提及' });
   const doc = s.node('doc', null, [s.node('paragraph', null, [s.text('**x'), mention, s.text('y*')])]);
   const item = editor(doc, doc.content.size - 1);
   item.type('*');

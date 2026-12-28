@@ -24,6 +24,11 @@ test("a numbered line keeps its number, and nested items stay nested", () => {
   assert.deepEqual(read("- [x] 甲\n  - [ ] 子"), [only("task_list", [only("task_item", [p("甲"), only("task_list", [only("task_item", [p("子")], { checked: false })])], { checked: true })])]);
 });
 
+test("a deliberately blank last line in a fenced block remains in its code", () => {
+  const source = ["```ts", "const value = 1;", "", "```"].join("\n");
+  assert.equal(blocksFromMarkdown(source)?.[0].textContent, "const value = 1;\n");
+});
+
 test("what is not Markdown structure stays as it was written", () => {
   assert.deepEqual(read("# 题\n第一行\n第二行\n\n    缩进"), [only("heading", ["题"], { level: 1 }), p("第一行"), p("第二行"), p("缩进")]);
   assert.deepEqual(read("- List<String> 与 <b>x</b>"), [only("bullet_list", [item(p("List<String> 与 <b>x</b>"))])]);
@@ -68,9 +73,12 @@ test("toMarkdown strips internal links, comment marks and internal attributes wh
         ],
       },
       { type: "image", attrs: { src, alt: "封面" } },
+      { type: "paragraph" },
+      { type: "bookmark", attrs: { href: "/projects/PRIVATE-project/?openPlugin=x", title: "项目内资料" } },
+      { type: "image", attrs: { src: "picture:" + "0".repeat(64), alt: "图", caption: "北门\n  朝南" } },
     ],
   };
   const exported = toMarkdown(body);
-  assert.equal(exported, `正文 内部 锚点 [外链](https://example.com/public) @Venue\n\n![封面](${src})\n`);
+  assert.equal(exported, `正文 内部 锚点 [外链](https://example.com/public) @Venue\n\n![封面](${src})\n\n\n\n项目内资料\n\n![图]\n\n北门\n  朝南\n`);
   assert.doesNotMatch(exported, /PRIVATE|openPlugin/u);
 });

@@ -1,5 +1,4 @@
-import { workflowStartPage } from "@molis-ai/molis-work-plugin-sdk";
-import { createHash } from "node:crypto";
+import { canonicalJsonValue, sha256Json, workflowStartPage } from "@molis-ai/molis-work-plugin-sdk";
 import { bindWorkflowContentHandlers, defineWorkflowContentActions } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { WorkflowPicture } from "@molis-ai/molis-work-contracts/platform/actions";
 import { safeExternalHref } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -21,12 +20,13 @@ export const pagesContentActions = { ...content, receive: { ...content.receive, 
 
 /** The content protocol over Pages' own library: whoever may ask one of these needs no other action of Pages for it (decision 119 ⑦). */
 export function createPagesContentHandlers({ read, write }: Pick<PagesStores, "read" | "write">) {
+  const name = () => localized("pages.directory.name", "Pages");
   const ref = (page: { id: string; title: string }) => ({ subject: { kind: PAGES_SUBJECT_KIND, id: page.id }, title: page.title });
   return bindWorkflowContentHandlers(pagesContentActions, {
-    list: (request, caller) => workflowStartPage(read(store => store.list()).map(doc => ({ item_id: doc.id, title: doc.title, caption: "Pages", at: doc.updated_at })), request, 100, caller),
+    list: (request, caller) => workflowStartPage(read(store => store.list()).map(doc => ({ item_id: doc.id, title: doc.title, caption: name(), at: doc.updated_at })), request, 100, caller),
     read: ({ item_id }) => {
       const page = read(store => store.get(item_id));
-      return { title: page.title, body: documentMarkdown(page.body), source: "Pages" };
+      return { title: page.title, body: documentMarkdown(page.body), source: name() };
     },
     pictures: ({ item_id }) => {
       const page = read(store => store.get(item_id)), pictures: WorkflowPicture[] = [];
@@ -55,10 +55,10 @@ export function createPagesContentHandlers({ read, write }: Pick<PagesStores, "r
       const markdown = [input.body, source].filter(Boolean).join("\n");
       const blocks = blocksFromMarkdown(markdown);
       const body = { type: "doc" as const, content: blocks ? blocks.map(pagesNodeJSON)
-        : markdown.split(/\n\n+/).map(text => ({ type: "paragraph", content: [{ type: "text", text }] })) };
-      // One delivery is one document: a retried handoff returns the original page and keeps later edits.
+        : [{ type: "paragraph", content: markdown ? [{ type: "text", text: markdown }] : [] }] };
+      // The source line follows the reader's language. A retry is identified by the original handoff.
       const documents = [{ title: input.title.trim(), body }];
-      const request_hash = createHash("sha256").update(JSON.stringify(documents)).digest("hex");
+      const request_hash = sha256Json(canonicalJsonValue(input));
       return ref((await write(store => store.importDocuments({ request_id: input.request_id, request_hash, documents })))[0]!);
     },
   });

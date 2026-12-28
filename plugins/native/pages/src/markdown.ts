@@ -1,5 +1,5 @@
 import { Fragment, Mark, Node, Slice } from "prosemirror-model";
-import { bookmarkLabel, cardText, imageAlt, readPagesText as localized, safePagesBookmarkTitle, safePagesHref, safePagesImageSrc, safePagesLanguage, safePagesTone } from "./schema-attrs.js";
+import { bookmarkLabel, cardText, imageAlt, readPagesText as localized, safePagesBookmarkTitle, safePagesHref, safePagesImageCaption, safePagesImageSrc, safePagesLanguage, safePagesTone } from "./schema-attrs.js";
 import { nodeFromUnknown, pagesSchema, safePagesHeadingLevel } from "./schema.js";
 import { EditorState, NodeSelection, TextSelection } from "prosemirror-state";
 import { blocksFromMarkdown } from "./written-markdown.js";
@@ -74,7 +74,9 @@ function blockToMarkdown(node: Node, indent: number, writing: Writing): string {
   if (name === "image") {
     const src = safePagesImageSrc(node.attrs.src);
     const alt = String(node.attrs.alt || localized("pages.media.image", "Image"));
-    return indentLines(!src || src.startsWith("picture:") || (src.startsWith("data:") && !writing.localImages) ? `![${alt}]` : `![${alt}](${src})`, indent);
+    const image = !src || src.startsWith("picture:") || (src.startsWith("data:") && !writing.localImages) ? `![${alt}]` : `![${alt}](${src})`;
+    const caption = safePagesImageCaption(node.attrs.caption);
+    return indentLines(caption ? image + "\n\n" + caption : image, indent);
   }
   if (name === "bookmark") {
     const href = safePagesHref(node.attrs.href);

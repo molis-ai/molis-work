@@ -7,7 +7,8 @@ import { pagesSchema as s } from "@molis-ai/molis-work-plugin-pages";
 import { convertedBlocks, convertedNodes } from "@molis-ai/molis-work-plugin-pages";
 import {
   applyHeading, applyListSelection, deleteRow, deleteSpan, duplicateRow, duplicateSpan, linkAt, outdentListItem,
-  setLink, turnBlockInto, turnRowInto, turnSpanInto,
+  nudgeColumnShare, outdentFromContainer, replaceAllFindHits, replaceFindHit, setLink,
+  turnBlockInto, turnRowInto, turnSpanInto, unwrapAtStart,
 } from "@molis-ai/molis-work-plugin-pages";
 
 const localRequire = createRequire(new URL("../plugins/native/pages/package.json", import.meta.url));
@@ -46,6 +47,53 @@ function roundTrip(before: EditorState, after: EditorState): void {
   assert.deepEqual(redone.doc.toJSON(), after.doc.toJSON());
   assert.ok(redone.selection.eq(after.selection), "redo returns to the resulting block");
 }
+
+test("removing the last wrapper or heading carries its note, preserving the inner note and undo", () => {
+  for (const type of ["callout", "blockquote", "toggle"]) {
+    const before = stateAt(docOf(s.node(type, { note: "外层" }, [p("正文", [], "内层")])), "正文");
+    for (const after of [run(before, unwrapAtStart), changed(before, outdentFromContainer(before))]) {
+      assert.equal(after.doc.firstChild?.type.name, "paragraph");
+      assert.equal(after.doc.firstChild?.attrs.note, "外层\n内层");
+      roundTrip(before, after);
+    }
+  }
+  const before = stateAt(docOf(s.node("heading", { level: 2, note: "标题备注" }, s.text("标题"))), "标题");
+  const after = run(before, unwrapAtStart);
+  assert.equal(after.doc.firstChild?.attrs.note, "标题备注");
+  roundTrip(before, after);
+});
+
+test("find and replace takes the first matched character's marks, even at link and comment boundaries", () => {
+  const marked = [s.mark("link", { href: "https://example.org" }), s.mark("comment", { id: "thread", text: "备注" })];
+  const before = docOf(s.node("paragraph", null, [s.text("甲", [s.mark("strong")]), s.text("乙", marked), s.text("丙")]), p("乙"));
+  const single = replaceFindHit(before, "乙", 0, "替换");
+  assert.deepEqual(single?.text?.marks, marked);
+  const all = replaceAllFindHits(before, "乙", "替换");
+  assert.deepEqual(all?.child(0).child(1).marks, marked);
+  assert.equal(all?.child(0).child(0).marks[0].type.name, "strong");
+  assert.equal(all?.child(1).firstChild?.marks.length, 0);
+  assert.equal(replaceFindHit(before, "丙", 0, "后")?.text?.marks.length, 0);
+});
+
+test("converting a middle numbered item does not restart the tail", () => {
+  const ordered = s.node("ordered_list", { order: 7 }, [item("甲"), item("乙"), item("丙")]);
+  const before = stateAt(docOf(ordered), "乙");
+  const after = changed(before, turnRowInto(before, "heading1"));
+  assert.deepEqual(after.doc.content.content.map(node => [node.type.name, node.attrs.order]), [
+    ["ordered_list", 7], ["heading", undefined], ["ordered_list", 9],
+  ]);
+  roundTrip(before, after);
+});
+
+test("column resizing respects both column bounds while keeping the total", () => {
+  const row = s.node("column_list", null, [s.node("column", { width: 6 }, p("甲")), s.node("column", { width: 5 }, p("乙"))]);
+  const before = stateAt(docOf(row), "甲");
+  for (const [delta, left, right] of [[10, 8, 3], [-10, 3, 8]]) {
+    const after = changed(before, nudgeColumnShare(before, 0, 0, delta));
+    assert.deepEqual(after.doc.firstChild?.content.content.map(node => node.attrs.width), [left, right]);
+    roundTrip(before, after);
+  }
+});
 
 test("turning a parent list item keeps its second paragraph, child list, marks and notes", () => {
   const strong = s.mark("strong");

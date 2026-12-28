@@ -184,7 +184,7 @@ export function replaceEnclosingRow(state: EditorState, node: Node) {
   const pieces: Node[] = [];
   if (before.length) pieces.push(parent.type.create(parent.attrs, before));
   pieces.push(node);
-  if (after.length) pieces.push(parent.type.create(parent.attrs, after));
+  if (after.length) pieces.push(listTail(parent, after));
   const listPos = $pos.before();
   const grand = state.doc.resolve(listPos);
   if (!grand.parent.canReplace(grand.index(), grand.index() + 1, Fragment.from(pieces))) return null;
@@ -192,6 +192,14 @@ export function replaceEnclosingRow(state: EditorState, node: Node) {
   let at = listPos;
   if (before.length) at += pieces[0].nodeSize;
   return tr.setSelection(TextSelection.near(tr.doc.resolve(Math.min(at + 1, tr.doc.content.size))));
+}
+
+/** A list split by a command keeps each remaining item's number. */
+function listTail(parent: Node, after: Node[]) {
+  const attrs = parent.type === pagesSchema.nodes.ordered_list
+    ? { ...parent.attrs, order: Number(parent.attrs.order) + parent.childCount - after.length }
+    : parent.attrs;
+  return parent.type.create(attrs, after);
 }
 
 /** Copy the row under the caret. A list item copies as the next item, not as a second list. */
@@ -252,7 +260,7 @@ export function turnSpanInto(state: EditorState, anchor: number, head: number, i
   const pieces: Node[] = [];
   if (before.length) pieces.push(parent.type.create(parent.attrs, before));
   pieces.push(...next);
-  if (after.length) pieces.push(parent.type.create(parent.attrs, after));
+  if (after.length) pieces.push(listTail(parent, after));
   const grand = state.doc.resolve(parentPos);
   if (!grand.parent.canReplace(grand.index(), grand.index() + 1, Fragment.from(pieces))) return null;
   const tr = state.tr.replaceWith(parentPos, parentPos + parent.nodeSize, pieces);
@@ -335,16 +343,15 @@ export function turnRowInto(state: EditorState, id: string) {
 /** Replace a selected block with a paragraph of `text`. An empty string leaves a blank paragraph. */
 export function replaceSelectedBlock(state: EditorState, text: string): Transaction | null {
   if (!(state.selection instanceof NodeSelection)) return null;
-  const raw = text.replace(/[\r\n]/gu, "");
-  const paragraph = raw
-    ? pagesSchema.nodes.paragraph.create(null, pagesSchema.text(raw))
+  const paragraph = text
+    ? pagesSchema.nodes.paragraph.create(null, pagesSchema.text(text))
     : pagesSchema.nodes.paragraph.create();
   const from = state.selection.from;
   const node = state.selection.node;
   const $from = state.doc.resolve(from);
   if (!$from.parent.canReplace($from.index(), $from.index() + 1, Fragment.from(paragraph))) return null;
   const tr = state.tr.replaceWith(from, from + node.nodeSize, paragraph);
-  return tr.setSelection(TextSelection.create(tr.doc, raw ? from + 1 + raw.length : from + 1));
+  return tr.setSelection(TextSelection.create(tr.doc, from + 1 + text.length));
 }
 
 /** Replace every block in a multi-block selection with one plain paragraph. */
@@ -360,13 +367,12 @@ export function replaceSpan(state: EditorState, anchor: number, head: number, te
   const $from = state.doc.resolve(from);
   const $to = state.doc.resolve(to);
   if ($from.depth !== $to.depth || $from.parent !== $to.parent) return null;
-  const raw = text.replace(/[\r\n]/gu, "");
-  const paragraph = raw
-    ? pagesSchema.nodes.paragraph.create(null, pagesSchema.text(raw))
+  const paragraph = text
+    ? pagesSchema.nodes.paragraph.create(null, pagesSchema.text(text))
     : pagesSchema.nodes.paragraph.create();
   if (!$from.parent.canReplace($from.index(), $to.index(), Fragment.from(paragraph))) return null;
   const tr = state.tr.replaceWith(from, to, paragraph);
-  return tr.setSelection(TextSelection.create(tr.doc, raw ? from + 1 + raw.length : from + 1));
+  return tr.setSelection(TextSelection.create(tr.doc, from + 1 + text.length));
 }
 
 /** Replace several sibling blocks with the pasted nodes. A span that crosses parents stays put. */
@@ -520,7 +526,7 @@ function insertNodeAfter(doc: Node, rowPos: number, node: Node): { from: number;
   const pieces: Node[] = [];
   if (before.length) pieces.push(parent.type.create(parent.attrs, before));
   pieces.push(node);
-  if (after.length) pieces.push(parent.type.create(parent.attrs, after));
+  if (after.length) pieces.push(listTail(parent, after));
   const listPos = $pos.before();
   const grand = doc.resolve(listPos);
   if (!grand.parent.canReplace(grand.index(), grand.index() + 1, Fragment.from(pieces))) return null;
@@ -606,7 +612,7 @@ export function setImageWidth(state: EditorState, pos: number, width: number) {
   return state.tr.setNodeMarkup(pos, undefined, { ...node.attrs, width: next });
 }
 
-/** Set the one-line caption under an image. The address, alt text, and width stay. */
+/** Set the caption under an image. The address, alt text, and width stay. */
 export function setImageCaption(state: EditorState, pos: number, caption: string) {
   const node = pos >= 0 && pos <= state.doc.content.size ? state.doc.nodeAt(pos) : null;
   if (node?.type !== pagesSchema.nodes.image) return null;

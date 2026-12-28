@@ -20,7 +20,7 @@ import { isDeepStrictEqual } from "node:util";
 import type { TextArgs } from "@molis-ai/molis-work-contracts/platform/ui";
 import { t, tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { createActionDefinition, isActionError } from "@molis-ai/molis-work-plugin-sdk";
-import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
+import { cutHead, exceedsCharacters } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { ONBOARDING_DOCUMENTS_INPUT_SCHEMA, ONBOARDING_DOCUMENTS_RESULT_SCHEMA } from "@molis-ai/molis-work-contracts/platform/plugin-onboarding";
 import type { OnboardingDocumentsInput, OnboardingDocumentsResult } from "@molis-ai/molis-work-contracts/platform/plugin-onboarding";
 
@@ -262,7 +262,7 @@ export async function runPagesAi(
   const output = reply.text.trim();
   if (!output) throw pagesErrors.invalid("Writing assistant returned no text", { key: "pages.error.no-text" });
   // “更短” promises a shorter text. One that is not shorter is still the person's paid result: it comes back marked, and they decide.
-  const notShorter = request.command === "rewrite" && request.style === "concise" && output.length >= text.length;
+  const notShorter = request.command === "rewrite" && request.style === "concise" && [...output].length >= [...text].length;
   return { text: output, command: request.command, style: request.style, ...(notShorter ? { not_shorter: true } : {}), ...flags };
 }
 
@@ -481,9 +481,10 @@ function bodies(convert: (markdown: string) => PagesBody, text: string): PagesBo
   const add = (part: string): void => {
     let body: PagesBody | null = null;
     try { body = convert(part); }
-    catch (error) { if ((error as { code?: unknown }).code !== "pages.body_too_large" || part.length < 2) throw error; }
-    if (body && (part.length < 2 || pagesBodyChars(body) <= MAX_BODY_CHARS)) { out.push(body); return; }
+    catch (error) { if ((error as { code?: unknown }).code !== "pages.body_too_large" || !exceedsCharacters(part, 1)) throw error; }
+    if (body && pagesBodyChars(body) <= MAX_BODY_CHARS) { out.push(body); return; }
     const half = cutHead(part, Math.ceil(part.length / 2)).length;
+    if (half === 0 || half === part.length) throw pagesErrors.body_too_large("One character exceeds the conversion limit", { key: "pages.error.body-too-large", args: { limit: MAX_BODY_CHARS } });
     add(part.slice(0, half)); add(part.slice(half));
   };
   for (const part of split(text, PART_UNITS)) add(part);

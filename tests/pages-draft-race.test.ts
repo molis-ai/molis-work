@@ -4,7 +4,9 @@ import test, { type TestContext } from "node:test";
 import { editedBlocks } from "../plugins/native/pages/src/editor-block-ids.js";
 import { fakeLifetime } from "./fixtures/fake-client-lifetime.js";
 import { mountPagesClient, pagesHost } from "./fixtures/pages-host.js";
-import { chinesePagePacks, installPageClientText } from "./fixtures/page-text-packs.js";
+import { chinesePagePacks, installPageClientText, pageTextForPacks } from "./fixtures/page-text-packs.js";
+
+const words = pageTextForPacks("zh", chinesePagePacks("pages"));
 
 interface FakeNode {
   hidden: boolean;
@@ -76,7 +78,7 @@ function click(targetSelector: string, dataset: Record<string, string>) {
     target: {
       nodeType: 1,
       closest(selector: string) {
-        return selector === targetSelector ? { dataset } : null;
+        return selector === targetSelector ? { dataset, closest: () => null } : null;
       },
     },
     preventDefault() {},
@@ -592,7 +594,7 @@ test("P1-59: 只读团队文档收到外部刷新后保持锁定与只读状态�
     assert.equal(lastEditable?.(), false);
     assert.equal(titleInput.disabled, true);
     assert.equal(goal.disabled, true);
-    assert.equal(statusEl.textContent, "只读");
+    assert.equal(statusEl.textContent, words("pages.realtime.read-only"));
     assert.equal(statusEl.dataset.mwState, undefined);
 
     version = 2;
@@ -604,7 +606,7 @@ test("P1-59: 只读团队文档收到外部刷新后保持锁定与只读状态�
     assert.equal(lastEditable?.(), false, "remember() keeps ProseMirror read-only");
     assert.equal(titleInput.disabled, true, "remember() keeps title input disabled");
     assert.equal(goal.disabled, true, "remember() keeps goal select disabled");
-    assert.equal(statusEl.textContent, "只读", "remember() preserves read-only status instead of fake Saved");
+    assert.equal(statusEl.textContent, words("pages.realtime.read-only"), "remember() preserves read-only status instead of fake Saved");
     assert.equal(statusEl.dataset.mwState, undefined);
   } finally {
     restoreText();
@@ -781,6 +783,8 @@ async function openStage(t: TestContext, documents: Map<string, Stored>, options
     dispatchEvent: (event: CustomEvent<{ itemId: string }>) => { if (event.type === "molis-work:item-unreadable") unreadable.push(event.detail.itemId); return true; } });
   const saved = { setTimeout: globalThis.setTimeout, clearTimeout: globalThis.clearTimeout, fetch: globalThis.fetch, document: globalThis.document, window: globalThis.window };
   let editorBody = "", change = () => {}, timerId = 0;
+  let project = "original", destroyed = 0;
+  const life = fakeLifetime();
   Object.assign(globalThis, {
     setTimeout: (fn: () => void) => { timers.set(++timerId, fn); return timerId; },
     clearTimeout: (id?: number) => { if (id) timers.delete(id); },
@@ -790,6 +794,7 @@ async function openStage(t: TestContext, documents: Map<string, Stored>, options
       editor: {
         bindComments: () => async () => {}, mountPagesLanding: () => ({ report() {} }), emptyDoc: () => "", canShow: () => true, endPagesTransients() {},
         mount: (_host: unknown, mounted: { doc: string; onChange: () => void }) => { editorBody = mounted.doc; change = mounted.onChange; return { id: "editor" }; },
+        destroy() { destroyed += 1; },
         setDoc: (_editor: unknown, doc: string) => { editorBody = doc; }, getDoc: () => editorBody, editedBlocks: (body: string, base: string) => body === base ? null : [],
         toMarkdown: (body: string) => body, absorb: (_editor: unknown, _from: string, to: string) => { editorBody = to; },
       },
@@ -826,11 +831,12 @@ async function openStage(t: TestContext, documents: Map<string, Stored>, options
     return true;
   };
   part("[data-pages-leave]").querySelector = part as unknown as FakeNode["querySelector"];
-  mountPagesClient(pagesHost(fakeLifetime(), { root: workbench, mountPluginClient: undefined, confirmBox,
+  mountPagesClient(pagesHost(life, { root: workbench, projectId: () => project, confirmBox,
     download: async (blob: Blob, name: string) => { downloads.push({ name, blob }); return true; } }));
   await flush();
   return {
     part, posts, workbench, windowEvents, unreadable, questions, downloads, options, title: part("[data-pages-title]"), body: () => editorBody,
+    switchProject(id: string) { project = id; }, unload: () => life.unload(), destroyed: () => destroyed,
     press: async (selector: string, dataset: Record<string, string> = {}) => { await workbench.listeners.click(click(selector, dataset)); await flush(); },
     select: async (itemId: string) => { workbench.listeners["molis-work:select-item"](new CustomEvent("molis-work:select-item", { detail: { itemId } })); await flush(); },
     write: (body: string) => { editorBody = body; change(); },
@@ -841,6 +847,26 @@ async function openStage(t: TestContext, documents: Map<string, Stored>, options
 
 interface Stored { id: string; title: string; body: string; goal_id: string; fixed_ordinal: number; version: number }
 const stored = (...ids: string[]) => new Map(ids.map(id => [id, { id, title: id, body: id + " stored", goal_id: "", fixed_ordinal: 0, version: 1 }]));
+
+test("a queued draft stays with its original project and expires on unmount", async t => {
+  const stage = await openStage(t, stored("A"));
+  await stage.press("button[data-page-id]", { pageId: "A" });
+  stage.write("未发出的第一稿");
+  stage.switchProject("another");
+  await stage.pause();
+  assert.equal(stage.posts.length, 0);
+  assert.equal(stage.part("[data-pages-note]").textContent, words("pages.error.project-changed"));
+  assert.equal(stage.body(), "未发出的第一稿");
+  stage.switchProject("original");
+  stage.write("仅发给原项目");
+  await stage.pause();
+  assert.deepEqual(stage.posts.map(post => [post.path, post.body.body]), [["A", "仅发给原项目"]]);
+  stage.write("还有改动");
+  stage.unload();
+  assert.equal(stage.destroyed(), 1);
+  await stage.pause();
+  assert.equal(stage.posts.length, 1);
+});
 
 test("a pause after a space in the title keeps the space, and what is saved next does not send the title again", async t => {
   const documents = stored("A"), stage = await openStage(t, documents);

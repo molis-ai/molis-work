@@ -10,6 +10,7 @@ import { inspectActionDeclarations } from "@molis-ai/molis-work-plugin-sdk";
 import { pagesActions as actions, PAGES_ACTION_PERMISSIONS } from "@molis-ai/molis-work-plugin-pages";
 import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
 import { handleContextualHttp, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host/testing";
+import { pageText } from "./fixtures/page-text.js";
 import { initializeBoard } from "./fixtures/goals-board.js";
 
 // specs/context-program §21.8 step 4 (W3-B1): Pages' three 「放进左边」 writes at the landing the page reported.
@@ -107,7 +108,7 @@ test("119-4: a whole object goes into a document as a link back to it, once its 
       gone = "web_page";
       assert.equal((await post("attach", { pane_id: "p", focus: { ...page, object: { ...web, id: "javascript:alert(1)" } }, landing: now, key, request_id: "r5" })).body.code, "contextual.reference_unavailable");
       const words = { ...page, context_id: "carry:3", activity: "selecting", granularity: "range", targets: [{ kind: "text_range", role: "paragraph", text: "东门集合。" }], selection_text: "东门集合。" };
-      const quote = (await post("candidates", { pane_id: "p", focus: words, landing: now, request_id: "r6" })).body.plan!.candidates.find(item => item.title === "作为引用插入")!.key;
+      const quote = (await post("candidates", { pane_id: "p", focus: words, landing: now, request_id: "r6" })).body.plan!.candidates.find(item => item.title === pageText("zh", "pages")("pages.attach.quote.verb"))!.key;
       const prepared = (await post("prepare", { pane_id: "p", focus: words, landing: now, key: quote, request_id: "r7" })).body as { input?: { source?: unknown } };
       assert.deepEqual(prepared.input?.source, { title: "报名说明", url: "https://example.com/a?b=1" });
       // However long it is: a sign-in or a search leaves addresses of any length.
@@ -194,7 +195,7 @@ test("W3-B1 step 6: /api/contextual/attach writes only once the landing object i
     const refusing = await serve(async picked => picked.map(() => false));
     try {
       const { body } = await refusing.post("/api/contextual/candidates", { pane_id: "p", focus, landing: at, request_id: "r1" });
-      const key = body.plan!.candidates.find(item => item.origin === "attach" && item.title === "插入到光标处")!.key;
+      const key = body.plan!.candidates.find(item => item.origin === "attach" && item.title === pageText("zh", "pages")("pages.attach.insert.verb"))!.key;
       const refused = await refusing.post("/api/contextual/attach", { pane_id: "p", focus, landing: at, key, request_id: "r2" });
       assert.deepEqual([refused.status, refused.body.code], [409, "contextual.reference_unavailable"]);
       assert.deepEqual(asked, [[[{ kind: "pages_document", id: document.id }], ["pages_document"]]], "the landing object, of the kind the attach declares");
@@ -204,7 +205,7 @@ test("W3-B1 step 6: /api/contextual/attach writes only once the landing object i
     const unchecked = await serve(undefined);
     try {
       const { body } = await unchecked.post("/api/contextual/candidates", { pane_id: "p", focus, landing: at, request_id: "r3" });
-      const key = body.plan!.candidates.find(item => item.origin === "attach" && item.title === "插入到光标处")!.key;
+      const key = body.plan!.candidates.find(item => item.origin === "attach" && item.title === pageText("zh", "pages")("pages.attach.insert.verb"))!.key;
       assert.equal((await unchecked.post("/api/contextual/attach", { pane_id: "p", focus, landing: at, key, request_id: "r4" })).body.code, "contextual.reference_unavailable", "no check, no write");
       assert.deepEqual(await stored(), ["Hello world"]);
     } finally { unchecked.close(); }
@@ -212,7 +213,7 @@ test("W3-B1 step 6: /api/contextual/attach writes only once the landing object i
     const confirming = await serve(async picked => picked.map(() => true));
     try {
       const { body } = await confirming.post("/api/contextual/candidates", { pane_id: "p", focus, landing: at, request_id: "r5" });
-      const key = body.plan!.candidates.find(item => item.origin === "attach" && item.title === "插入到光标处")!.key;
+      const key = body.plan!.candidates.find(item => item.origin === "attach" && item.title === pageText("zh", "pages")("pages.attach.insert.verb"))!.key;
       assert.equal((await confirming.post("/api/contextual/attach", { pane_id: "p", focus, landing: at, key, request_id: "r6" })).status, 200);
       assert.deepEqual(await stored(), ["Hello brave world"]);
       // The landing is now a version behind: after the owner check passed, Pages puts the text at the end instead of where it was read.

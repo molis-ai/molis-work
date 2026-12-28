@@ -170,30 +170,48 @@ export function absorbBlocks(view: EditorView, sent: unknown, saved: unknown): b
   const doc = view.state.doc;
   const current: Node[] = [];
   doc.forEach(node => { current.push(node); });
-  const currentIds = blocksById(doc);
   const sentIds = blocksById(base);
   const savedIds = blocksById(target);
   const typedSince = (node: Node) => {
     const was = sentIds.get(String(node.attrs.id));
     return !was || !sameBlock(was, node);
   };
-  // The saved order, each block as the person has it now where they typed into it since; then the person's own new or
-  // changed blocks the save did not hold, right after the block before them.
-  const next: Node[] = [];
+  // Keep moves made while the write was pending. Otherwise follow the saved order, including remote moves.
+  const positions = new Map([...sentIds.keys()].map((id, index) => [id, index]));
+  let last = -1, moved = false;
+  const local: Node[] = [], received: Node[] = [];
+  for (const mine of current) {
+    const id = String(mine.attrs.id);
+    const was = positions.get(id), saved = savedIds.get(id);
+    if (was !== undefined && saved) {
+      if (was < last) moved = true;
+      last = was;
+    }
+    if (saved) local.push(typedSince(mine) || (sameBlock(mine, saved) && mine.attrs.copy_of === saved.attrs.copy_of) ? mine : saved);
+    else if (typedSince(mine)) local.push(mine);
+  }
+  const surviving = new Map(local.map(node => [node.attrs.id, node]));
   target.forEach(node => {
-    const id = String(node.attrs.id);
-    const mine = currentIds.get(id);
-    if (mine && typedSince(mine)) next.push(mine);
-    else if (mine) next.push(sameBlock(mine, node) && mine.attrs.copy_of === node.attrs.copy_of ? mine : node);
-    else if (!sentIds.has(id)) next.push(node);
+    const mine = surviving.get(node.attrs.id);
+    if (mine) received.push(mine);
+    else if (!sentIds.has(String(node.attrs.id))) received.push(node);
   });
-  current.forEach((node, index) => {
-    const id = node.attrs.id;
-    if (typeof id === "string" && savedIds.has(id)) return;
-    if (!typedSince(node)) return;
-    const before = index > 0 ? next.indexOf(current[index - 1]!) : -1;
-    next.splice(before + 1, 0, node);
-  });
+  // Both orders now use the same node for each shared block, even when its saved content changed.
+  // New blocks in the other order follow the last surviving predecessor.
+  const [primary, secondary] = moved ? [local, received] : [received, local];
+  const shared = new Set(primary), additions = new Map<Node | undefined, Node[]>();
+  let anchor: Node | undefined;
+  for (const node of secondary) {
+    if (shared.has(node)) { anchor = node; continue; }
+    const following = additions.get(anchor);
+    if (following) following.push(node);
+    else additions.set(anchor, [node]);
+  }
+  const next = additions.get(undefined) ?? [];
+  for (const node of primary) {
+    next.push(node);
+    for (const item of additions.get(node) ?? []) next.push(item);
+  }
   if (next.length === current.length && next.every((node, index) => node === current[index])) return false;
   const tr = view.state.tr.replaceWith(0, doc.content.size, Fragment.from(next)).setMeta("addToHistory", false).setMeta(absorbed, true);
   const selection = view.state.selection;

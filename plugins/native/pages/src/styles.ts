@@ -139,8 +139,7 @@ const PAGES_BASE_STYLES = `
     padding: 0 24px 0 var(--pages-gutter); border: 0; border-radius: 0; background: transparent;
     color: var(--content-ink, var(--ink)); font-size: 40px; line-height: 1.2; font-weight: 600;
     letter-spacing: -0.03em;
-    /* Says it is cut while not being edited. */
-    text-overflow: ellipsis;
+    min-height: 1.2em; max-height: min(10em, 35vh); overflow-y: auto;
   }
   .pages-title::placeholder { color: var(--faint); font-weight: 600; }
   /* The caret shows focus while writing. Keep the shared focus ring on controls. */
@@ -261,6 +260,9 @@ const PAGES_BASE_STYLES = `
     display: block; width: 100%; box-sizing: border-box; margin: 0; padding: 0;
     border: 0; background: transparent; font: inherit; font-size: 15px; font-weight: 600;
   }
+  .pages-editor-host .ProseMirror :is(.pages-bookmark-title, .pages-image-caption) {
+    min-height: 1lh; max-height: min(12em, 40vh);
+  }
   .pages-editor-host .ProseMirror .pages-bookmark-title:focus { outline: none; }
   .pages-editor-host .ProseMirror .pages-bookmark-title[hidden] { display: none; }
   .pages-editor-host .ProseMirror .pages-bookmark a,
@@ -340,7 +342,7 @@ const PAGES_BASE_STYLES = `
   }
   .pages-tone::before { content: "A"; }
   .pages-tone:hover { border-color: var(--line-strong); }
-  .pages-tone:focus-visible { outline: none; box-shadow: var(--focus-stroke); }
+  .pages-tone:focus-visible { outline: var(--focus-stroke); outline-offset: 2px; }
   .pages-tone.is-on { border-color: var(--ink); }
   .pages-editor-host .ProseMirror code {
     font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
@@ -658,7 +660,7 @@ const PAGES_BASE_STYLES = `
   .pages-find-hit { background: var(--hue-yellow-soft, var(--content-hover)); border-radius: 2px; }
   .pages-find-hit.is-current { background: color-mix(in srgb, var(--ink-soft) 28%, transparent); }
   .pages-slash, .pages-pop {
-    position: fixed; z-index: 50; min-width: 280px; max-width: min(320px, calc(100vw - 24px)); max-height: min(380px, calc(100dvh - 16px)); overflow: auto;
+    position: fixed; z-index: 50; min-width: min(280px, calc(100vw - 24px)); max-width: min(320px, calc(100vw - 24px)); max-height: min(380px, calc(100dvh - 16px)); overflow: auto;
     padding: 8px; border-radius: 10px;
     background: var(--paper); box-shadow: var(--shadow-raised);
     color: var(--ink);
@@ -678,21 +680,21 @@ const PAGES_BASE_STYLES = `
   }
   .pages-slash-icon svg { width: 16px; height: 16px; }
   .pages-slash-copy { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
-  .pages-slash-item strong { font-size: 15px; font-weight: 500; }
+  .pages-slash-item strong { font-size: 15px; font-weight: 500; overflow-wrap: anywhere; }
   .pages-slash-item .pages-slash-hint { color: var(--faint); font-size: 12px; font-style: normal; font-weight: 400; }
   .pages-slash-item.is-on, .pages-slash-item:hover { background: var(--nav-hover); }
   .pages-slash > p, .pages-pop > p { margin: 8px 12px; font-size: 12px; color: var(--muted); }
   .pages-pop { display: flex; flex-direction: column; gap: 8px; }
   .pages-pop label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--muted); }
   .pages-pop textarea, .pages-pop input, .pages-pop select { width: 100%; }
-  .pages-pop-actions { display: flex; justify-content: flex-end; gap: 8px; }
+  .pages-pop-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
   .pages-pop .pages-pop-error { color: var(--red); }
   /* Same waiting dot the platform puts beside a cut-short result: it qualifies the answer, it is not a failure. */
   .pages-pop > p[data-pages-truncated] { display: flex; align-items: baseline; gap: 8px; color: var(--ink-soft); }
   .pages-pop > p[data-pages-truncated]::before { content: ""; flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--amber); transform: translateY(-1px); }
   .pages-ai-items { display: grid; gap: 6px; margin: 0; padding: 0 0 0 20px; font-size: 12px; color: var(--muted); }
   .pages-ai-items > li { padding-left: 2px; }
-  .pages-landing-preview p { margin: 0 12px; }
+  .pages-landing-preview p { margin: 0 12px; min-height: 1lh; white-space: pre-wrap; overflow-wrap: anywhere; }
   .pages-landing-flash { position: fixed; z-index: 40; width: 2px; border-radius: 1px; background: var(--accent); opacity: 0; pointer-events: none; animation: pages-landing-flash 640ms var(--ease-quint); }
   .pages-landing-aim { position: fixed; z-index: 40; width: 2px; border-radius: 1px; background: var(--accent); pointer-events: none; }
   @keyframes pages-landing-flash { 25%, 60% { opacity: 1; } }
@@ -708,7 +710,7 @@ const PAGES_BASE_STYLES = `
     background: var(--paper); box-shadow: var(--shadow-raised); color: var(--ink);
   }
   .pages-comment-preview p {
-    margin: 0; min-width: 0; font-size: 13px; line-height: 1.45; color: var(--ink);
+    margin: 0; min-width: 0; font-size: 13px; line-height: 1.45; color: var(--ink); white-space: pre-wrap; overflow-wrap: anywhere;
   }
   .pages-comment-preview button {
     flex: none; height: 26px; padding: 0 8px; border: 0; border-radius: 6px;
@@ -745,7 +747,7 @@ const PAGES_BASE_STYLES = `
     transition: background var(--dur-hover, 130ms) var(--ease-quint);
   }
   .pages-callout-mark[data-pages-callout-pick]:hover { background: color-mix(in srgb, var(--ink) 9%, transparent); }
-  .pages-callout-mark[data-pages-callout-pick]:focus-visible { outline: none; box-shadow: var(--focus-stroke); }
+  .pages-callout-mark[data-pages-callout-pick]:focus-visible { outline: var(--focus-stroke); outline-offset: 2px; }
   .pages-icon-grid { display: grid; grid-template-columns: repeat(6, 1fr); gap: 4px; padding: 0 4px 8px; }
   .pages-icon-pick {
     width: 26px; height: 26px; padding: 0; border-radius: 6px; cursor: pointer;
@@ -755,7 +757,7 @@ const PAGES_BASE_STYLES = `
   }
   .pages-icon-pick svg { width: 16px; height: 16px; display: block; }
   .pages-icon-pick:hover { background: var(--nav-hover); color: var(--ink); }
-  .pages-icon-pick:focus-visible { outline: none; box-shadow: var(--focus-stroke); }
+  .pages-icon-pick:focus-visible { outline: var(--focus-stroke); outline-offset: 2px; }
   .pages-icon-pick.is-on { border-color: var(--ink); color: var(--ink); }
   .pages-task-list { margin: 0 0 0.7em; }
   .pages-task-item, li.pages-task-item { display: flex; gap: 8px; align-items: flex-start; }
@@ -785,7 +787,7 @@ const PAGES_BASE_STYLES = `
     font: inherit; font-size: 11px; letter-spacing: 0.01em;
   }
   .pages-code-language:hover { color: var(--ink); background: var(--nav-hover); }
-  .pages-code-language:focus-visible { outline: none; box-shadow: var(--focus-stroke); }
+  .pages-code-language:focus-visible { outline: var(--focus-stroke); outline-offset: 2px; }
   .pages-code-copy {
     width: 22px; height: 22px; padding: 0; border: 0; border-radius: 5px; cursor: pointer;
     background: transparent; color: var(--faint); display: grid; place-items: center;
@@ -795,7 +797,7 @@ const PAGES_BASE_STYLES = `
   .pages-code-copy:focus-visible, .pages-code-copy[data-copy] { opacity: 1; } @media (hover: none) { .pages-code-copy { opacity: 1; } }
   .pages-code-copy svg { width: 14px; height: 14px; }
   .pages-code-copy:hover { color: var(--ink); background: var(--nav-hover); }
-  .pages-code-copy:focus-visible { outline: none; box-shadow: var(--focus-stroke); }
+  .pages-code-copy:focus-visible { outline: var(--focus-stroke); outline-offset: 2px; }
   .pages-code-copy[data-copy=done] { color: var(--hue-green); }
   .pages-editor-host .ProseMirror .hljs-comment, .pages-editor-host .ProseMirror .hljs-quote {
     color: var(--faint); font-style: italic;
@@ -862,6 +864,7 @@ const PAGES_BASE_STYLES = `
   }
   .pages-card-mark svg { width: 16px; height: 16px; }
   .pages-card-body { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+  .pages-card-body :is(strong, p) { white-space: pre-wrap; overflow-wrap: anywhere; }
   .pages-card-body strong { font-size: 15px; font-weight: 600; }
   .pages-card-body strong.is-placeholder, .pages-card-body .is-placeholder { color: var(--faint); font-weight: 500; }
   .pages-card-body span { font-size: 12px; color: var(--muted); }
@@ -1034,8 +1037,9 @@ const PAGES_COMMENT_STYLES = `
   @container page-comments (height < 360px) {
     .pages-comments:has(:is([data-comment-failure], [data-comment-scope]):not([hidden])):has([data-comment-form]:not([hidden])) {
       .pages-comment-context { display: block; flex: 1 1 0; min-height: 44px; overflow: auto; }
-      [data-comment-failure] { flex: none; margin-inline: 12px; padding: 0; max-height: max(44px, 28cqh); overflow: auto; }
-      [data-comment-error] { display: flex; align-items: center; gap: 6px; }
+      /* Reserve space for the thread and composer. The action starts beside the first line, even for a long error. */
+      [data-comment-failure] { flex: none; margin-inline: 12px; padding: 0; max-height: clamp(44px, 100cqh - 146px, 28cqh); overflow: auto; }
+      [data-comment-error] { display: flex; align-items: flex-start; gap: 6px; }
       .mw-failure-actions { flex: none; max-width: 50%; margin-top: 0; }
     }
   }
@@ -1057,21 +1061,28 @@ const PAGES_COMMENT_STYLES = `
       }
     }
   }
+  @container page-comments (height < 300px) and (width < 225px) {
+    .pages-comments {
+      [data-comment-form] { padding-inline: 2px; }
+      .pages-comment-composer { padding-inline: 0; }
+      .pages-comment-composer [data-comment-ai] { padding-inline: 0; width: 32px; }
+      [data-comment-ai-name] { display: none; }
+    }
+  }
+  /* Four touch rows fit in the shortest stack: mode, recovery, reply and send. */
+  @container page-comments (height < 230px) {
+    .pages-comments:has([data-comment-replying]:not([hidden])) {
+      .pages-comment-context { display: block; flex: 1 1 0; min-height: 44px; overflow: auto; }
+      .mw-toggle-group, .pages-comment-composer { padding-block: 0; }
+      [data-comment-form] { padding-block: 2px 4px; }
+      [data-comment-replying] { margin-bottom: 0; }
+      [data-comment-draft] { max-height: 44px; line-height: 1.35; }
+    }
+  }
   @media (pointer: coarse) {
     .pages-comments[data-pages-comments] :is(button, summary, [data-comment-unsaved], [data-comment-replying] button) { min-height: 44px; min-width: 44px; }
     .pages-comments .pages-comment-composer [data-comment-send] { min-height: 44px; height: 44px; width: 44px; }
     .pages-comments[data-pages-comments] textarea[data-fit] { font-size: 16px; min-height: 44px; }
-    /* Four touch rows fit in the shortest stack: mode, recovery, reply and send.
-       Spend the remaining height on the thread, keeping each target at 44px. */
-    @container page-comments (height < 230px) {
-      .pages-comments:has([data-comment-replying]:not([hidden])) {
-        .pages-comment-context { display: block; flex: 1 1 0; min-height: 44px; overflow: auto; }
-        .mw-toggle-group, .pages-comment-composer { padding-block: 0; }
-        [data-comment-form] { padding-block: 2px 4px; }
-        [data-comment-replying] { margin-bottom: 0; }
-        [data-comment-draft] { max-height: 44px; line-height: 1.35; }
-      }
-    }
   }
 `;
 

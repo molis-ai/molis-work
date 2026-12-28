@@ -153,7 +153,19 @@ test("images and embeds remain visible as safe links or explicit placeholders", 
   assert.ok(doc.textContent.includes("assets/图片.png"));
   assert.ok(doc.textContent.includes("Embedded content: 演示"));
   assert.equal(nodesOfType(doc, "text").flatMap((node) => node.marks.filter((mark) => mark.type.name === "link")).length, 2);
-  assert.ok(warnings.some((warning) => warning.includes("attachment files were not saved")));
+  const embedded = 'data:image/png;base64,iVBORw0KGgo=';
+  const mixed = convert(`<img src="${embedded}" alt="图一"><img src="https://example.org/also.png" alt="图二">`, "html");
+  assert.deepEqual(nodesOfType(mixed.doc, "image").map(node => node.attrs.src), [embedded]);
+  assert.ok(mixed.doc.textContent.includes("图二"));
+  assert.equal(mixed.warnings.length, 1);
+  assert.ok(warnings.includes(mixed.warnings[0]));
+  for (const [type, bytes] of [["webp", "RIFF\x10\x00\x00\x00WAVEfmt "], ["gif", "GIF89b\x01\x00\x01\x00"]] as const) {
+    const src = "data:image/" + type + ";base64," + Buffer.from(bytes, "latin1").toString("base64");
+    const bad = convert('<img src="' + src + '" alt="附件">', "html");
+    assert.equal(nodesOfType(bad.doc, "image").length, 0);
+    assert.ok(bad.doc.textContent.includes("附件"));
+    assert.ok(bad.warnings.length > 0);
+  }
 });
 
 test("relative path labels decode Chinese and spaces without changing link safety", () => {
@@ -202,6 +214,22 @@ test("plain text preserves line breaks and literal markup without interpreting H
   assert.equal(doc.childCount, 2);
   assert.equal(nodesOfType(doc, "hard_break").length, 1);
   assert.ok(doc.textContent.includes("<script>这是文字</script>"));
+});
+
+test("plain text preserves blank lines, spaces, indentation and line breaks", () => {
+  const original = "正文\n\n\n\n    第二段\n\t \n尾段";
+  const { doc } = convert(original, "text");
+  assert.equal(doc.content.content.map(block => block.textBetween(0, block.content.size, "", "\n")).join("\n\n"), original);
+});
+
+test("only actual image blocks are excluded from an imported document's text size", () => {
+  const data = "data:image/png;base64,iVBORw0KGgoA" + "A".repeat(MAX_IMPORT_CONTENT_BYTES);
+  for (const format of ["text", "csv", "html"] as const) {
+    assert.throws(() => convert(data, format), { code: "pages.invalid", text_key: "pages.error.import-too-large" });
+  }
+  const image = convert('<img src="' + data + '">', "html").doc.firstChild!;
+  assert.equal(image.type.name, "image");
+  assert.equal(image.attrs.src.length, data.length);
 });
 
 test("empty, oversized, excessively nested and expansion-heavy imports are rejected", () => {

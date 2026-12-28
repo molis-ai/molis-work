@@ -35,7 +35,7 @@ export function starPicked(page: PagesPage) {
 }
 
 export function moveAll(page: PagesPage, ids: readonly string[], folderId: string) {
-  const records = page.records.filter((record) => ids.includes(record.id) && (record.folder_id || "") !== folderId);
+  const records = page.records.filter((record) => ids.includes(record.id) && !record.template_key && (record.folder_id || "") !== folderId);
   return forEach(page, records, (record) => page.api("POST", pageTail(record.id), { folder_id: folderId }));
 }
 
@@ -43,11 +43,13 @@ export function moveAll(page: PagesPage, ids: readonly string[], folderId: strin
 export async function deletePicked(page: PagesPage) {
   const picked = pickedRecords(page);
   if (!picked.length) return;
+  const confirmed = new Set(picked.map(record => record.id));
   const message = picked.length === 1 ? uiText.text("pages.doc.delete-confirm") : uiText.text("pages.list.delete-confirm", { count: picked.length });
   await ask(page, message, uiText.text("pages.action.delete"), async () => {
     const gone: string[] = [];
     try {
       for (const { id } of pickedRecords(page)) {
+        if (!confirmed.has(id)) continue;
         await deleteDocument(page, id);
         if (page.sel?.id === id) closeEditor(page);
         gone.push(id);
@@ -62,9 +64,9 @@ export async function deletePicked(page: PagesPage) {
  */
 export function bindLanding(page: PagesPage) {
   const { Editor, bench, readText, host } = page;
-  page.landing = Editor.mountPagesLanding({ bench, translate: readText, view: () => (page.editor ? page.editor.view : null),
+  page.landing = Editor.mountPagesLanding({ bench, signal: page.lifetime?.signal, translate: readText, view: () => (page.editor ? page.editor.view : null),
     // Only the saved text has a landing: its positions belong to the version it is reported with.
-    open: () => (page.sel && !page.unshowable && !page.saveTimer && !page.dirty ? { id: page.sel.id, version: page.sel.version, title: page.titleInput.value || page.sel.title } : null),
+    open: () => (page.sel && !page.unshowable && !page.saveTimer && !page.dirty ? { id: page.sel.id, version: page.sel.version, title: page.sel.title } : null),
     refresh: id => readDocuments(page, [id]) });
   // The person chose one of this document's actions in the bar: run it on the range they had in hand when it was
   // ranked, through the writing popup, so the result is a candidate they accept before anything is written. A
@@ -88,7 +90,7 @@ export function bindLanding(page: PagesPage) {
         if (input.id !== documentId || typeof input.command !== "string") throw new Error(uiText.text("pages.landing.cannot-prepare"));
         return { command: input.command, style: typeof input.style === "string" ? input.style : undefined, text: typeof input.text === "string" ? input.text : undefined };
       } });
-  });
+  }, { signal: page.lifetime?.signal });
 }
 
 type Hit = <T extends HTMLElement = HTMLElement>(selector: string) => T | null;
@@ -160,7 +162,7 @@ async function menuClick(page: PagesPage, event: MouseEvent, hit: Hit): Promise<
     const id = folderDelete.dataset.pagesFolderDelete!;
     if (page.sel?.folder_id === id) await saveOpen(page, page.sel.id);
     const { removed } = await page.api<{ removed: PagesRemovedFolder }>("POST", "/folders/" + encodeURIComponent(id) + "/delete", {});
-    page.host.showToast?.(uiText.text("pages.folder.deleted", { title: removed.title }), { undo: () => {
+    page.host.showToast?.(uiText.text("pages.folder.deleted", { title: removed.title || uiText.text("pages.folder.untitled") }), { undo: () => {
       void page.host.invokeAction({ capability_id: "pages.folders.restore" }, { folder: removed }).then(() => loadList(page))
         .catch((error) => noteFailure(page, error, uiText.text("pages.error.request")));
     } });
@@ -227,7 +229,7 @@ async function documentClick(page: PagesPage, event: MouseEvent, hit: Hit): Prom
     return;
   }
   if (row && (event.metaKey || event.ctrlKey)) {
-    togglePicked(page, row.dataset.pageId!);
+    togglePicked(page, row.dataset.pageId!, row);
     return;
   }
   if (row) {
@@ -301,7 +303,7 @@ async function documentClick(page: PagesPage, event: MouseEvent, hit: Hit): Prom
     const id = page.sel.id;
     const ok = await ask(page, uiText.text("pages.doc.delete-confirm"), uiText.text("pages.action.delete"), () => deleteDocument(page, id));
     if (!ok) return;
-    closeEditor(page);
+    if (page.sel?.id === id) closeEditor(page);
     await readDocuments(page, [id]);
   }
 }
@@ -364,6 +366,7 @@ const clearDrop = (page: PagesPage) => {
 
 function bindDrag(page: PagesPage) {
   const { bench } = page;
+  let dragged = "";
   const foldOf = (event: Event) => (event.target as HTMLElement).closest<HTMLElement>("[data-pages-drop=folder]");
   bench.addEventListener("dragstart", (event) => {
     if ((event.target as HTMLElement).closest(".pages-row-act, .pages-folder-actions")) {
@@ -371,14 +374,17 @@ function bindDrag(page: PagesPage) {
       return;
     }
     const row = (event.target as HTMLElement).closest<HTMLElement>(".pages-doc-row[data-page-id]");
-    if (!row || !event.dataTransfer) return;
-    event.dataTransfer.setData("text/plain", row.dataset.pageId!);
+    if (!row || !event.dataTransfer || !row.draggable) return;
+    const id = row.dataset.pageId!;
+    if (page.picked.has(id) && pickedRecords(page).some(record => record.template_key)) { event.preventDefault(); return; }
+    dragged = id;
+    event.dataTransfer.setData("text/plain", id);
     event.dataTransfer.effectAllowed = "move";
     row.classList.add("is-dragging");
   });
   bench.addEventListener("dragover", (event) => {
     const fold = foldOf(event);
-    if (!fold) return;
+    if (!fold || !dragged) return;
     event.preventDefault();
     if (event.dataTransfer) event.dataTransfer.dropEffect = "move";
     clearDrop(page);
@@ -395,15 +401,18 @@ function bindDrag(page: PagesPage) {
     const fold = foldOf(event);
     clearDrop(page);
     page.els(".pages-doc-row.is-dragging").forEach((node) => node.classList.remove("is-dragging"));
-    if (!fold || !event.dataTransfer) return;
+    const source = dragged;
+    dragged = "";
+    if (!fold || !source || !event.dataTransfer || event.dataTransfer.getData("text/plain") !== source) return;
     stop(event);
     page.suppressFoldToggleUntil = Date.now() + 400;
-    const id = event.dataTransfer.getData("text/plain");
+    const id = source;
     // A picked document takes the others with it.
     const ids = page.picked.has(id) ? pickedRecords(page).map((record) => record.id) : [id];
     void moveAll(page, ids, fold.dataset.folderId || "").catch((error) => noteFailure(page, error, uiText.text("pages.error.save")));
   });
   bench.addEventListener("dragend", () => {
+    dragged = "";
     clearDrop(page);
     page.els(".pages-doc-row.is-dragging").forEach((node) => node.classList.remove("is-dragging"));
   });

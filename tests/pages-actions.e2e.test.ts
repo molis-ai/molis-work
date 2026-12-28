@@ -205,13 +205,13 @@ test("Pages comments: new drafts stay with the document, replies keep their targ
   const id = builtinPluginUuid("pages"), editor = await pluginFrameBrowser(t, browser, id);
   const side = await pluginFrameBrowser(t, browser, id, `iframe[data-side-frame][src*="/side/${id}/comments"]`);
   const store = openPagesStore(homeDirectory, projectId!);
-  const block = "试读从下周一开始。", initial = "请核对日期", updated = "改到下周三";
+  const block = "试读从下周一开始。", initial = "请核对日期\r\n  周一", updated = "改到下周三", untouched = "线下见面\r\n  周五";
   const [a, b] = (() => {
     try {
       const calendar = store.create({ title: "活动日历" });
       const weekly = store.create({ title: "产品周报与读者来信".repeat(10), body: { type: "doc", content: [
         { type: "paragraph", attrs: { note: initial }, content: [{ type: "text", text: block }] },
-        { type: "paragraph", attrs: { note: "线下见面" }, content: [{ type: "text", text: "周五读者交流。" }] },
+        { type: "paragraph", attrs: { note: untouched }, content: [{ type: "text", text: "周五读者交流。" }] },
         { type: "page_ref", attrs: { page_id: calendar.id, title: calendar.title } },
       ] } });
       store.update(calendar.id, { body: { type: "doc", content: [
@@ -274,11 +274,13 @@ test("Pages comments: new drafts stay with the document, replies keep their targ
     // The side panel is a plugin frame with a target of its own: touch emulation reaches it only through that target.
     await side.frameCommand("Emulation.setTouchEmulationEnabled", { enabled: touch, maxTouchPoints: 1 });
     await side.waitFor(`matchMedia("(pointer: coarse)").matches === ${touch}`);
-    const targets = ["[data-comment-mode=notes]", "[data-molis-failure-step]", "[data-comment-reply]", "[data-comment-draft]", send];
+    const targets = ["[data-comment-mode=notes]", "[data-molis-failure-step]", "[data-comment-reply]", "[data-comment-draft]", "[data-comment-ai]", send];
     assert.deepEqual(await side.evaluate(`${JSON.stringify(targets)}.filter(selector => {
       const el = document.querySelector(selector), rect = el?.getBoundingClientRect();
+      const box = el?.closest("[data-comment-failure]")?.getBoundingClientRect();
       return !rect || rect.top < 0 || rect.bottom > innerHeight || rect.left < 0 || rect.right > innerWidth ||
-        (${touch} && el.matches("button") && Math.min(rect.width, rect.height) < 44) ||
+        (box && (rect.top < box.top || rect.bottom > box.bottom)) ||
+        (${touch} && Math.min(rect.width, rect.height) < 44) ||
         !el.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2));
     })`), [], "modes, recovery, draft and send stay in reach after a failed reply");
     await side.click("[data-comment-ai]");
@@ -313,7 +315,8 @@ test("Pages comments: new drafts stay with the document, replies keep their targ
   assert.equal(await side.evaluate(draft + ".value"), pending);
   await side.click("[data-comment-mode=notes]");
   const field = "[data-comment-notes] textarea";
-  await side.waitFor(`document.querySelector('${field}')?.value === ${JSON.stringify(initial)}`);
+  await side.waitFor(`document.querySelector('${field}')?.value === ${JSON.stringify(initial.replace("\r\n", "\n"))}`);
+  assert.equal(await side.evaluate("document.querySelector('[data-comment-notes] .mw-btn--secondary').disabled"), true);
   const otherField = "[data-comment-notes] article:nth-of-type(2) textarea";
   await side.click(otherField);
   await side.evaluate(`document.querySelector('${otherField}').select()`);
@@ -370,8 +373,24 @@ test("Pages comments: new drafts stay with the document, replies keep their targ
     const paragraph = after.get(a.id).body.content![0] as { attrs: { note: string }; content: { text: string }[] };
     assert.equal(paragraph.attrs.note, updated);
     assert.equal(paragraph.content[0]!.text, block);
-    assert.equal((after.get(a.id).body.content![1] as { attrs: { note: string } }).attrs.note, "线下见面");
+    assert.equal((after.get(a.id).body.content![1] as { attrs: { note: string } }).attrs.note, untouched);
   } finally { after.close(); }
+
+  // The thread goes to A, even if its HTTP response arrives on B. It cannot open an assistant request on B.
+  await browser.click('[data-side-block="files"] [data-side-close]');
+  await browser.setViewport(1024, 780);
+  await side.evaluate("window.commentOffers = []; window.addEventListener('molis:assistant-message', e => commentOffers.push(e.detail))");
+  await side.click("[data-comment-ai]");
+  await side.waitFor("document.querySelector('[data-comment-ai]').getAttribute('aria-pressed') === 'true'");
+  await duringPagePost(browser, `*/pages/${a.id}/comments*`, () => side.click(send), () => switchTo(b));
+  await side.waitFor("!document.querySelector('[data-comment-send]').hasAttribute('aria-busy')");
+  assert.deepEqual(await side.evaluate("window.commentOffers"), []);
+  const result = openPagesStore(homeDirectory, projectId!);
+  try {
+    assert.deepEqual(result.comments.list(b.id).items, []);
+    const messages = result.comments.list(a.id).items.flatMap(thread => thread.messages.map(message => message.body));
+    assert.deepEqual(messages.sort(), [first, second, pending].sort());
+  } finally { result.close(); }
 });
 
 test("Pages comments: opening another whole-document draft during a send creates two separate discussions", { timeout: 60_000 }, async t => {
@@ -432,7 +451,7 @@ test("Pages comments: opening another whole-document draft during a send creates
 const namesItself = (title: string, version?: number) => `(() => {
   const context = JSON.parse(document.querySelector('[data-pages=workbench]').getAttribute('data-assistant-context') || 'null');
   const object = context && context.object;
-  return Boolean(object && !context.named_by && context.surface_title === 'Pages' && object.kind === 'pages_document'
+  return Boolean(object && !context.named_by && context.surface_title === ${JSON.stringify(pageText("zh", "pages")("pages.directory.name"))} && object.kind === 'pages_document'
     && Number.isInteger(object.version) && ${version === undefined ? "true" : `object.version === ${version}`} && object.title === ${JSON.stringify(title)});
 })()`;
 // The workbench's fallback runs 250 ms after it opens an item; wait just past 250 ms + two animation frames.
@@ -570,7 +589,7 @@ test("PAGESCTX-05: real unsaved long drafts keep their context through the child
     const raw = await pages.evaluate<string>("document.querySelector('[data-pages=workbench]').getAttribute('data-assistant-context')");
     assert.equal(JSON.parse(raw).draft_text, long);
     assert.equal(context.draft_text, long);
-    assert.deepEqual({ ...context, draft_text: undefined }, { plugin_id: "94020ba8-1177-4976-a21a-f2ee58b702e2", surface_title: "Pages", object: { kind: "pages_document", id: a.id, title: a.title, version: a.version }, unsaved: true, draft_text: undefined });
+    assert.deepEqual({ ...context, draft_text: undefined }, { plugin_id: "94020ba8-1177-4976-a21a-f2ee58b702e2", surface_title: pageText("zh", "pages")("pages.directory.name"), object: { kind: "pages_document", id: a.id, title: a.title, version: a.version }, unsaved: true, draft_text: undefined });
     assert.deepEqual(await pages.evaluate(child), context, "the actual child publication survives the unchanged parent path");
     assert.equal(await pages.evaluate("window.contextBudgetEditor.view.state.doc.textContent.length"), 44000, "publishing context does not rewrite the editor");
     const short = '短稿"\\😀';await edit(short);

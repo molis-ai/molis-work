@@ -4,7 +4,7 @@ import { PAGES_DATABASE, PAGES_SUBJECT_KIND as PAGES_DOCUMENT_KIND, PagesComment
 import type { PendingGenerationSave, RecordChange } from "./store-support.js";
 import { EMPTY_PAGES_BODY, extractFromPagesBody, mergeBody, pagesErrors, parseBlockStamps, parsePagesBody, sameBody, stampBody, unpublishedKnowledgePages } from "./document.js";
 import type { StampedBody } from "./document.js";
-import { createCreationTokenStore, isActionError, sha256Json } from "@molis-ai/molis-work-plugin-sdk";
+import { createCreationTokenStore, isActionError, isIsoTimestamp, isRecord, sha256Json } from "@molis-ai/molis-work-plugin-sdk";
 import type { ActionError } from "@molis-ai/molis-work-plugin-sdk";
 import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { outwardDocument } from "./outward.js";
@@ -43,7 +43,7 @@ const PAGE_CREATION_TOKENS = createCreationTokenStore({
   versionColumn: "created_version",
   errors: {
     invalidToken: () => pagesErrors.not_found("Invalid or consumed creation token", { key: "pages.error.creation-expired" }),
-    edited: () => pagesErrors.conflict("Document changed after creation", { key: "pages.error.discard-changed" }),
+    edited: () => pagesErrors.conflict("Document changed after creation", { key: "pages.error.discard-conflict" }),
   },
 });
 
@@ -306,10 +306,16 @@ export class PagesStore extends PagesGenerationStore {
    */
   exportRecord(id: string): PlacementExport {
     const current = this.whole(id);
-    const comments = this.db.all("SELECT body FROM page_comments WHERE page_id = ? ORDER BY created_at, thread_id", [id]).map(row => String(row.body));
-    return { subject: { kind: PAGES_DOCUMENT_KIND, id }, revision: String(current.version),
+    const { comments, revision } = this.placementState(id, current.version);
+    return { subject: { kind: PAGES_DOCUMENT_KIND, id }, revision,
       record: { title: current.title, body: current.body, starred: current.starred, created_at: current.created_at, updated_at: current.updated_at,
         version: current.version, comments, ...templateKey(current.template_key) } };
+  }
+
+  /** Replies are independent of the editor version. Thread order must be stable across a move and its compensation. */
+  placementState(id: string, version: number) {
+    const comments = this.db.all("SELECT body FROM page_comments WHERE page_id = ? ORDER BY created_at, thread_id", [id]).map(row => String(row.body));
+    return { comments, revision: sha256Json([version, [...comments].sort()]) };
   }
 
   /**
@@ -337,7 +343,7 @@ export class PagesStore extends PagesGenerationStore {
       if (carried.template_key) this.keepTemplate(targetId, carried.template_key);
       for (const thread of carried.comments) {
         this.db.run("INSERT INTO page_comments (page_id, thread_id, body, created_at) VALUES (?, ?, ?, ?)",
-          [targetId, thread.thread_id, JSON.stringify({ ...thread, page_id: targetId }), new Date().toISOString()]);
+          [targetId, thread.thread_id, JSON.stringify({ ...thread, page_id: targetId }), thread.messages.find(message => message.author === "user")!.created_at]);
       }
       this.changed?.("document", targetId);
       return this.get(targetId);
@@ -349,7 +355,7 @@ export class PagesStore extends PagesGenerationStore {
     return this.atomically(() => {
       const row = this.db.get("SELECT version FROM pages WHERE id = ?", [id]);
       if (!row) return false;
-      if (String(row.version) !== revision) throw pagesErrors.conflict("Document changed before move", { key: "pages.error.move-conflict" });
+      if (this.placementState(id, Number(row.version)).revision !== revision) throw pagesErrors.conflict("Document or comments changed before move", { key: "pages.error.move-conflict" });
       clearPageLedgers(this.db, id, true);
       const removed = this.db.run("DELETE FROM pages WHERE id = ? AND version = ?", [id, row.version as number]).changes === 1;
       if (removed) this.changed?.("document", id);
@@ -564,11 +570,19 @@ function carriedDocument(record: PlacementRecord): { title: string; body: PagesB
   if (typeof title !== "string" || typeof starred !== "boolean" || typeof created_at !== "string" || typeof updated_at !== "string"
     || !Number.isSafeInteger(version) || (version as number) < 1 || !Array.isArray(comments) || comments.some(comment => typeof comment !== "string")
     || (template_key !== undefined && !isUuid(template_key))) throw invalid();
+  const seen = new Set<string>();
   const threads = (comments as string[]).map(comment => {
     let thread: unknown;
     try { thread = JSON.parse(comment); } catch { throw invalid(); }
-    if (!thread || typeof thread !== "object" || typeof (thread as { thread_id?: unknown }).thread_id !== "string") throw invalid();
-    return thread as Omit<PagesCommentThread, "detached">;
+    if (!isRecord(thread) || !thread.thread_id || typeof thread.thread_id !== "string" || seen.has(thread.thread_id)
+      || !Number.isSafeInteger(thread.revision) || Number(thread.revision) < 1
+      || !isRecord(thread.anchor) || (thread.anchor.kind !== "document" && thread.anchor.kind !== "text") || typeof thread.anchor.excerpt !== "string"
+      || !Array.isArray(thread.messages) || thread.messages.some(message => !isRecord(message)
+        || (message.author !== "user" && message.author !== "assistant" && message.author !== "annotation")
+        || typeof message.body !== "string" || !isIsoTimestamp(message.created_at) || typeof message.request_id !== "string" || typeof message.message_id !== "string")
+      || !thread.messages.some(message => message.author === "user")) throw invalid();
+    seen.add(thread.thread_id);
+    return thread as unknown as Omit<PagesCommentThread, "detached">;
   });
   return { title, body: parsePagesBody(body), starred, created_at, updated_at, version: version as number, comments: threads, ...templateKey(template_key as string | undefined) };
 }

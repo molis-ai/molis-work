@@ -56,11 +56,19 @@ export function proofreadSourceText(doc: Node): string {
   return collectProofreadSegments(doc).map(segment => segment.text).join("\n\n");
 }
 
-function splitProofreadParts(revised: string): string[] {
-  const parts = revised.replace(/\r\n?/gu, "\n").split(/\n{2,}/);
-  while (parts.length && !parts[0]!.trim()) parts.shift();
-  while (parts.length && !parts.at(-1)!.trim()) parts.pop();
-  return parts.map(part => part.trim());
+// A text node can contain its own blank lines. Split the two sides alike but never
+// replace a source separator or the whitespace around it with the model's formatting.
+function proofreadParts(source: string, at = 0): ProofreadSegment[] {
+  const parts: ProofreadSegment[] = [];
+  for (const part of source.split(/((?:\r\n|\r(?!\n)|\n){2,})/u)) {
+    const text = part.trim();
+    if (text) {
+      const from = at + part.indexOf(text);
+      parts.push({ text, from, to: from + text.length });
+    }
+    at += part.length;
+  }
+  return parts;
 }
 
 function codePoints(value: string): { chars: string[]; offsets: number[] } {
@@ -163,14 +171,16 @@ function marksForEdit(doc: Node, from: number, to: number): readonly Mark[] {
  */
 export function applyProofreadToTransaction(tr: Transaction, revised: string): { ok: true; changed: boolean } | { ok: false; reason: "structure_mismatch" } {
   const doc = tr.doc;
-  const segments = collectProofreadSegments(doc);
+  const segments = collectProofreadSegments(doc).flatMap(segment => proofreadParts(segment.text, segment.from));
   if (!segments.length) return { ok: true, changed: false };
-  const parts = splitProofreadParts(revised);
+  const parts = proofreadParts(revised);
   if (parts.length !== segments.length) return { ok: false, reason: "structure_mismatch" };
   const edits: Array<{ from: number; to: number; text: string }> = [];
   for (let index = 0; index < segments.length; index += 1) {
     const segment = segments[index]!;
-    const next = parts[index]!;
+    const breaks = segment.text.match(/\r\n?|\n/gu);
+    let line = 0;
+    const next = parts[index]!.text.replace(/\r\n?|\n/gu, match => breaks?.[line++] ?? match);
     if (next === segment.text) continue;
     for (const edit of diffTextEdits(segment.text, next)) {
       edits.push({ from: segment.from + edit.start, to: segment.from + edit.end, text: edit.text });

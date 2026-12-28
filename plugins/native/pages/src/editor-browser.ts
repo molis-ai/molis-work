@@ -45,8 +45,8 @@ export function pagesNodeViews(options: PagesEditorMountOptions, openCalloutStyl
     bookmark: withTranslate(bookmarkNodeView),
     table_cell: cell,
     table_header: cell,
-    task_item: taskNodeView,
-    toggle: toggleNodeView,
+    task_item: withTranslate(taskNodeView),
+    toggle: withTranslate(toggleNodeView),
     callout: (node: Node, current: EditorView, getPos: () => number | undefined) => calloutNodeView(node, getPos, translate,
       (pos, anchor) => openCalloutStyle(current, pos, anchor)),
     page_mention: (node: Node) => mentionNodeView(node, options),
@@ -160,7 +160,7 @@ export { emptyDoc, pagesSchema };
 export function toMarkdown(value: unknown): string {
   const nodes: Node[] = [];
   outwardDocument(value).forEach((child) => { nodes.push(child); });
-  return nodesToMarkdown(nodes, { localImages: true }).trim() + "\n";
+  return nodesToMarkdown(nodes, { localImages: true, draft: true }) + "\n";
 }
 
 /** Index widgets are derived from this fixed document, rather than from the live editor's NodeViews. */
@@ -400,7 +400,7 @@ export function mount(host: HTMLElement, options: PagesEditorMountOptions = {}):
     handleTextInput: handlePagesTextInput,
     handleTripleClick: handlePagesTripleClick,
     handleClick: handlePagesClick,
-    handlePaste(current, event) {
+    handlePaste(current, event, slice) {
       if (event.isTrusted) {
         const plain = event.clipboardData?.getData("text/plain") ?? "";
         const html = event.clipboardData?.getData("text/html") ?? "";
@@ -408,7 +408,7 @@ export function mount(host: HTMLElement, options: PagesEditorMountOptions = {}):
       } else {
         input = undefined;
       }
-      return handlePaste(current,event);
+      return handlePaste(current, event, slice);
     },
     handleDrop,
     handleDOMEvents: {
@@ -460,7 +460,9 @@ export function getDoc(handle: PagesEditorHandle): unknown {
 /** Whether a stored body is one this editor can show as it is (an empty body is). */
 export function canShow(value: unknown): boolean {
   const content = value && typeof value === "object" ? (value as { content?: unknown }).content : undefined;
-  if (!Array.isArray(content) || !content.length) return true;
+  if (content === undefined) return true;
+  if (!Array.isArray(content)) return false;
+  if (!content.length) return true;
   try { pagesSchema.nodeFromJSON(value).check(); return true; } catch { return false; }
 }
 

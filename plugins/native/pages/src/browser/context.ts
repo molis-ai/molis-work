@@ -1,4 +1,5 @@
 import { UI_ITEM_TITLE_LIMIT } from "@molis-ai/molis-work-contracts/platform/ui";
+import { fieldText } from "../whole-characters.js";
 import { documentMarkdown } from "../markdown.js";
 import { make } from "./dom.js";
 import type { SurfaceDetail } from "./dom.js";
@@ -57,7 +58,7 @@ export function openMove(page: PagesPage, trigger: HTMLElement, ids: readonly st
   const { moveMenu } = page;
   if (!moveMenu) return;
   const records = page.records.filter((item) => ids.includes(item.id));
-  if (!records.length) return;
+  if (!records.length || records.some(record => record.template_key)) return;
   page.movingIds = ids;
   moveMenu.replaceChildren();
   const addItem = (folderId: string, label: string) => {
@@ -109,10 +110,17 @@ export function fillGoalSelect(page: PagesPage) {
   page.goals.forEach((goal) => {
     const option = document.createElement("option");
     option.value = goal.id;
-    option.textContent = goal.title;
+    option.textContent = goal.title || uiText.text("pages.goal.untitled");
     goalSelect.append(option);
   });
-  goalSelect.value = page.goals.some((goal) => goal.id === current) ? current : "";
+  if (current && !page.goals.some(goal => goal.id === current)) {
+    const unknown = document.createElement("option");
+    unknown.value = current;
+    unknown.textContent = uiText.text("pages.goal.unavailable");
+    unknown.disabled = true;
+    goalSelect.append(unknown);
+  }
+  goalSelect.value = current;
 }
 
 interface GoalsAnswer { readonly goals?: readonly { readonly goal?: { readonly goal_id?: string; readonly title?: string }; readonly goal_id?: string; readonly title?: string }[] }
@@ -141,9 +149,9 @@ export async function loadGoals(page: PagesPage, onLoaded?: () => void) {
 export function publishContext(page: PagesPage) {
   const { sel, bench, titleInput, editor, Editor } = page;
   const unsaved = Boolean(sel && (page.saveTimer || page.dirty));
-  const context: Record<string, unknown> = { plugin_id: page.host.pluginId, surface_title: "Pages" };
+  const context: Record<string, unknown> = { plugin_id: page.host.pluginId, surface_title: page.readText("pages.directory.name") };
   if (sel) {
-    context.object = { kind: "pages_document", id: sel.id, version: sel.version, title: titleInput.value || sel.title };
+    context.object = { kind: "pages_document", id: sel.id, version: sel.version, title: fieldText(titleInput.value, sel.title) };
     if (unsaved) {
       context.unsaved = true;
       const text = documentMarkdown(editor ? Editor.getDoc(editor) : sel.body, { draft: true });
@@ -164,12 +172,12 @@ export const chosen = (page: PagesPage, id: string) => (page.picked.size ? page.
 function surfaceFocus(page: PagesPage): SurfaceDetail | null {
   const { sel, focusNow, editor, titleInput } = page;
   if (!focusNow || !sel || page.unshowable) return null;
-  const goal = page.goals.find((item) => item.id === sel.goal_id);
+  const goal = page.goals.find((item) => item.id === (page.pendingGoalId ?? sel.goal_id));
   const rect = editor && editor.screen();
   return { context_id: "pages:" + sel.id + ":" + focusNow.local_id, plugin_id: page.host.pluginId,
     ...(rect ? { screen: { rect } } : {}),
     activity: focusNow.activity, granularity: focusNow.granularity,
-    object: { kind: "pages_document", id: sel.id, version: sel.version, title: titleInput.value || sel.title },
+    object: { kind: "pages_document", id: sel.id, version: sel.version, title: fieldText(titleInput.value, sel.title) },
     targets: focusNow.targets, surroundings: focusNow.surroundings,
     ...(page.saveTimer || page.dirty ? { unsaved: true } : {}),
     ...(goal ? { belongs_to: { kind: "goal", id: goal.id, title: goal.title } } : {}) };
@@ -206,7 +214,7 @@ function paintSelectionBar(page: PagesPage) {
   if (!picked.length) return;
   const count = page.el("[data-pages-selection] [data-selection-count]"), move = page.el("[data-pages-move-picked]"), star = page.el("[data-pages-star-picked] span");
   if (count) count.textContent = uiText.text("pages.list.picked", { count: picked.length });
-  if (move) move.hidden = !page.folders.length;
+  if (move) move.hidden = !page.folders.length || picked.some(record => record.template_key);
   if (star) star.textContent = picked.every((record) => record.starred) ? uiText.text("pages.star.remove") : uiText.text("pages.star.add");
 }
 
@@ -219,11 +227,12 @@ export function paintPicked(page: PagesPage) {
   paintSelectionBar(page);
 }
 
-export function togglePicked(page: PagesPage, id: string) {
+export function togglePicked(page: PagesPage, id: string, row?: HTMLElement) {
   // Picking, not opening: the open document joins the first pick, so one ⌘-click or Space already gives two.
   if (!page.picked.size && page.sel && page.sel.id !== id) page.picked.add(page.sel.id);
   if (page.picked.has(id)) page.picked.delete(id); else page.picked.add(id);
   page.pickAnchor = id;
+  page.pickFolder = row?.closest<HTMLElement>("[data-folder-id]")?.dataset.folderId;
   paintPicked(page);
   reportFocus(page);
 }

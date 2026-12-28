@@ -29,19 +29,27 @@ export function clearSpanMarks(state: EditorState, anchor: number, head: number)
 }
 
 /** Comment range under the caret, or the current selection when it is not inside one yet. */
-export function commentAt(doc: Node, selection: { from: number; to: number; $from: ResolvedPos }):
+export function commentAt(_doc: Node, selection: { from: number; to: number; $from: ResolvedPos }):
   { from: number; to: number; text: string; id: string } | null {
   const mark = pagesSchema.marks.comment;
   const { from, to, $from } = selection;
   const found = $from.marks().find((item) => item.type === mark);
   if (found) {
-    let start = from;
-    let end = to;
-    doc.nodesBetween(Math.max(0, from - 1), Math.min(doc.content.size, to + 1), (node, pos) => {
-      if (!node.isText || !found.isInSet(node.marks)) return;
-      start = Math.min(start, pos);
-      end = Math.max(end, pos + node.nodeSize);
-    });
+    // A bold word or a link may split one comment into several adjacent text nodes.
+    const parent = $from.parent;
+    let start = from - $from.textOffset;
+    let end = start, index = $from.index();
+    while (index < parent.childCount) {
+      const node = parent.child(index++);
+      if (!found.isInSet(node.marks)) break;
+      end += node.nodeSize;
+    }
+    index = $from.index();
+    while (index > 0) {
+      const node = parent.child(--index);
+      if (!found.isInSet(node.marks)) break;
+      start -= node.nodeSize;
+    }
     return { from: start, to: end, text: String(found.attrs.text || ""), id: String(found.attrs.id || "") };
   }
   if (from === to) return null;
@@ -54,7 +62,14 @@ export function setComment(from: number, to: number, text: string, id = ""): Com
     if (from >= to) return false;
     if (!dispatch) return true;
     const mark = pagesSchema.marks.comment;
-    const tr = state.tr.removeMark(from, to, mark);
+    const tr = state.tr;
+    if (id) {
+      state.doc.nodesBetween(from, to, (node, pos) => {
+        for (const existing of node.marks) {
+          if (existing.type === mark && existing.attrs.id === id) tr.removeMark(Math.max(pos, from), Math.min(pos + node.nodeSize, to), existing);
+        }
+      });
+    } else tr.removeMark(from, to, mark);
     const body = text.trim();
     if (body) tr.addMark(from, to, mark.create({ id, text: body }));
     dispatch(tr);
@@ -90,7 +105,7 @@ export function linkAt(_doc: Node, selection: { from: number; to: number; empty:
   return { from, to, href: "" };
 }
 
-const INLINE_MARKS = ["strong", "em", "underline", "strike", "code", "font_color", "highlight", "link", "comment"] as const;
+const INLINE_MARKS = ["strong", "em", "underline", "strike", "code", "font_color", "highlight", "link"] as const;
 
 /** Drop inline styles on the selection. With only a caret, the next characters are plain. */
 export const clearInlineMarks: Command = (state, dispatch) => {

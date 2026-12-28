@@ -44,11 +44,13 @@ export { EMPTY_PAGES_BODY };
 /** L5-16: one editor document's serialized storage and parsing budget, in UTF-16 units. */
 export const MAX_BODY_CHARS = 1_500_000;
 
-function validateHeadingLevels(nodes: readonly unknown[]): void {
+function validateBodyNodes(nodes: readonly unknown[]): void {
   const stack: unknown[] = [...nodes];
   while (stack.length) {
     const current = stack.pop();
-    if (!current || typeof current !== "object" || Array.isArray(current)) continue;
+    if (!isRecord(current) || typeof current.type !== "string" || !current.type || (current.content !== undefined && !Array.isArray(current.content))) {
+      throw pagesErrors.invalid("Document contains an invalid node", { key: "pages.error.body-format" });
+    }
     const node = current as { type?: unknown; attrs?: unknown; content?: unknown };
     if (node.type === "heading" && node.attrs !== undefined && node.attrs !== null) {
       if (typeof node.attrs !== "object" || Array.isArray(node.attrs)) {
@@ -132,7 +134,7 @@ export function parsePagesBody(value: unknown): PagesBody {
     : Array.isArray(raw.content)
       ? raw.content
       : (() => { throw pagesErrors.invalid("Document content must be an array", { key: "common.error.invalid" }); })();
-  if (content) validateHeadingLevels(content);
+  if (content) validateBodyNodes(content);
   const checkpoint = typeof raw.room_checkpoint === "string" ? raw.room_checkpoint : undefined;
   return { type: "doc", ...(content && { content: withoutNestedIdentity(content) }), ...(checkpoint && { room_checkpoint: checkpoint }) };
 }
@@ -256,8 +258,11 @@ export function parseBlockStamps(value: unknown): PagesBlockStamps {
 }
 
 function written(body: PagesBody, blocks: readonly Block[]): StampedBody {
+  const next = blocks.length || body.content ? { ...body, content: blocks.map(nodeOf) } : body;
+  // A merge can keep both edits. Each may fit on its own, but the stored document must still open.
+  assertPagesBodySize(next);
   return {
-    body: blocks.length || body.content ? { ...body, content: blocks.map(nodeOf) } : body,
+    body: next,
     stamps: Object.fromEntries(blocks.map(block => [block.id, { added_at_version: block.added_at_version ?? 0, changed_at_version: block.changed_at_version ?? 0 }])),
   };
 }

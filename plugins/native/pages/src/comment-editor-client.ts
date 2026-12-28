@@ -31,17 +31,17 @@ export function bindComments(state: CommentEditorState): (markId: string|null) =
     const id = state.selected.id;
     try {
       if (state.dirty) await persistCurrent();
-      if (state.selected?.id !== id) return;
+      if (state.selected?.id !== id || state.unshowable || !state.editor) return;
       const excerpts: string[] = [];
       if (markId) state.editor.view.state.doc.descendants(node => { if (node.isText && node.marks.some(mark => mark.type.name === 'comment' && mark.attrs.id === markId)) excerpts.push(node.text ?? ""); });
       const detail = { tab: `plugin:${PAGES_PLUGIN_ID}/comments`, target: { open_id: crypto.randomUUID(), page_id: id, mark_id: markId || null, excerpt: excerpts.join('') } };
       state.messages.send({ type: 'molis:side-open', ...detail });
-    } catch (error) { showFailure(error); }
+    } catch (error) { if (state.selected?.id === id) showFailure(error); }
   };
   workbench.querySelector('[data-pages-comments-open]')?.addEventListener('click', () => { void commentOpen(null); });
   const commentsCommand = async (message: CommentCommand) => {
     const context = message.context, command = message.command;
-    if (!state.selected || !state.editor || state.unshowable || context?.plugin_id !== '94020ba8-1177-4976-a21a-f2ee58b702e2' || context.object_ref?.id !== state.selected.id || !command?.request_id) return;
+    if (!state.selected || !state.editor || state.unshowable || context?.plugin_id !== PAGES_PLUGIN_ID || context.object_ref?.kind !== 'pages_document' || context.object_ref.id !== state.selected.id || !command?.request_id) return;
     const answer: CommentAnswer = { type: 'molis:side-context-result', object_id: state.selected.id, request_id: command.request_id };
     try {
       if (command.kind === 'draft') {

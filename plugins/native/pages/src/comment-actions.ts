@@ -9,6 +9,7 @@ import type { PagesCommentThread, PagesRecord } from "./contract.js";
 import type { PagesStores } from "./store.js";
 import { appendCommentInput, appendInput, commentId, id, landingInput, linkInput, quoteInput, text } from "./action-schema.js";
 import type { PagesLanding, PagesQuote } from "./action-schema.js";
+import { landingLines } from "./whole-characters.js";
 import { documentMarkdown } from "./markdown.js";
 import { changedPlaces } from "./operations.js";
 import { pagesNodeJSON, pagesSchema } from "./schema.js";
@@ -72,7 +73,7 @@ export function createPagesCommentHandlers(stores: PagesStores): ActionHandlerBi
 
 /** One paragraph per line, a blank line an empty paragraph, as written; only blank lines at either end are dropped. Spaces stay: " and more" at a cursor keeps its space. */
 function paragraphs(text: string): Node[] {
-  return text.replace(/\r\n?/gu, "\n").replace(/^\n+|\n+$/gu, "").split("\n").map(line => pagesSchema.nodes.paragraph.create(null, line ? pagesSchema.text(line) : null));
+  return landingLines(text).map(line => pagesSchema.nodes.paragraph.create(null, line ? pagesSchema.text(line) : null));
 }
 
 function sourceLine(source: PagesQuote["source"]): Node {

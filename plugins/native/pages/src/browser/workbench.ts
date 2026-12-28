@@ -61,7 +61,7 @@ export function renderPagesComments(): string {
         </div>
         <textarea data-plain-field data-fit data-comment-draft rows="2" aria-label="${uiText("pages.comments.write")}" placeholder="${uiText("pages.comments.write-placeholder")}"></textarea>
         <footer>
-          <button class="mw-btn mw-btn--link" type="button" data-comment-ai aria-pressed="false">@${uiText("pages.comments.assistant")}</button>
+          <button class="mw-btn mw-btn--link" type="button" data-comment-ai aria-pressed="false" aria-label="@${uiText("pages.comments.assistant")}" title="@${uiText("pages.comments.assistant")}"><span>@<span data-comment-ai-name>${uiText("pages.comments.assistant")}</span></span></button>
           <span data-comment-shortcut>${uiText("pages.comments.send-hint")}</span>
           <button class="mw-btn mw-btn--primary mw-btn--icon-only" type="submit" data-comment-send disabled
             aria-keyshortcuts="Meta+Enter Control+Enter" aria-label="${uiText("pages.comments.send")}">${icon("send")}</button>
@@ -148,7 +148,7 @@ export function mountPagesWorkbench(root: HTMLElement): void {
         </div>
       </div>
       <div class="pages-workspace" data-pages-pane="editor" data-draft-kept>
-        <input class="pages-title" data-pages-title data-plain-field data-draft-kept autocomplete="off" placeholder="${uiText("pages.doc.untitled")}">
+        <textarea class="pages-title" rows="1" data-fit data-pages-title data-plain-field data-draft-kept autocomplete="off" aria-label="${uiText("pages.editor.title")}" placeholder="${uiText("pages.doc.untitled")}"></textarea>
         <div class="pages-editor-host" data-pages-editor data-draft-kept></div>
       </div>
       <p class="pages-note" data-pages-note role="status" hidden></p>
@@ -169,7 +169,7 @@ export function mountPagesWorkbench(root: HTMLElement): void {
       <form class="mw-form" method="dialog">
         <div class="mw-form__body">
           <p id="pages-name-label" data-name-label></p>
-          <input class="mw-input" data-name-input autocomplete="off" aria-labelledby="pages-name-label">
+          <textarea class="mw-input" rows="1" data-fit data-name-input autocomplete="off" aria-labelledby="pages-name-label"></textarea>
           <div class="mw-field__error" data-name-error role="alert" hidden></div>
         </div>
         <div class="mw-form__footer">
@@ -364,15 +364,15 @@ export function bindImport(page: PagesPage) {
     try {
       const payload = await request<{ documents?: PagesPage["importing"]["finished"] }>("", state.submission);
       state.finished = payload.documents || [];
+      if (page.lifetime?.signal?.aborted) return;
+      if (!sameProject()) { message(uiText.text("pages.import.project-changed"), true); return; }
       message(uiText.text("pages.import.imported-count", { count: state.finished.length }));
       const only = state.finished.length === 1 ? state.finished[0] : undefined;
       window.dispatchEvent(new CustomEvent("molis:placement-result", { detail: { verb: "imported", title: "", note: uiText.text("pages.import.receipt-note", { count: state.finished.length }),
         ...(only && only.id ? { object: { kind: "pages_document", id: only.id } } : {}) } }));
-      if (sameProject()) {
-        page.query = ""; if (page.searchInput) page.searchInput.value = "";
-        // Keep the successful receipt visible even if refreshing the library fails.
-        await readDocuments(page, state.finished.map(document => document.id)).catch(() => {});
-      }
+      page.query = ""; if (page.searchInput) page.searchInput.value = "";
+      // Keep the successful receipt visible even if refreshing the library fails.
+      await readDocuments(page, state.finished.map(document => document.id)).catch(error => noteFailure(page, error, uiText.text("pages.list.unreadable")));
     } catch (error) {
       const code = statusOf(error);
       if (code !== undefined && [400, 404, 413].includes(code)) state.submission = null;
@@ -386,6 +386,6 @@ export function bindImport(page: PagesPage) {
       message(uiText.text("pages.import.project-changed"), true); return;
     }
     const imported = state.finished[0];
-    if (imported) { try { await openDocument(page, imported); dialog.close(); } catch (error) { showFailure(error, uiText.text("pages.error.save")); } }
+    if (imported) { try { await openDocument(page, imported); dialog.close(); } catch (error) { showFailure(error, uiText.text("pages.error.open")); } }
   });
 }

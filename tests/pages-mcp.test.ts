@@ -63,6 +63,10 @@ test("official stdio MCP client queries, imports, edits and generates with actua
     const input = { files, selected_keys: preview.documents.map((page: any) => page.key), request_id: "a0000000-0000-0000-0000-000000000000" };
     const imported = await call(a, "pages.import", input);
     assert.deepEqual((await call(a, "pages.import", input)).documents, imported.documents);
+    const reordered = files.map(({ name, data }) => ({ data, name }));
+    assert.deepEqual((await call(a, "pages.import", { ...input, files: reordered })).documents, imported.documents);
+    const changed = [{ ...files[0]!, data: Buffer.from("Different content").toString("base64") }];
+    assert.equal((await a.callTool({ name: tool("pages.import"), arguments: { ...input, files: changed } })).isError, true);
     const parsedInput = { request_id: "external-parsed", request_hash: "confirmed-import", documents: [{ title: "Parsed source", body: document.body }] };
     const parsed = await call(a, "pages.documents.import", parsedInput);
     await call(a, "pages.update", { id: parsed.documents[0].id, title: "Source manually edited", read_version: parsed.documents[0].version });

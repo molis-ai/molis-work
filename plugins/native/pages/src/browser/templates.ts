@@ -1,5 +1,7 @@
 import { objectLink, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { escapeHtml, icon, renderBadge, renderButton } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { composing } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { fieldText } from "../whole-characters.js";
 import { TEMPLATE_CARDS } from "../template-cards.js";
 import type { PagesTemplateChoice, PagesTemplateChoices } from "../templates.js";
 import { readAllPages, required } from "./dom.js";
@@ -31,7 +33,7 @@ export function renderTemplateDialogs(): string {
       <form class="mw-form" data-template-form>
         <header class="mw-form__header"><div><h2 id="pages-template-save-title">${uiText("pages.template.save")}</h2><p data-template-lead>${uiText("pages.template.save-lead")}</p></div></header>
         <div class="mw-form__body">
-          <label class="pages-template-name">${uiText("pages.template.name")} <input class="mw-input" data-template-name autocomplete="off" required></label>
+          <label class="pages-template-name">${uiText("pages.template.name")} <textarea class="mw-input" rows="1" data-fit data-template-name autocomplete="off" required></textarea></label>
           <div class="mw-field__error" data-template-error role="alert" hidden></div>
         </div>
         <footer class="mw-form__footer">
@@ -65,9 +67,9 @@ export async function newDocument(page: PagesPage, folderId?: string): Promise<v
   try {
     const chosen = (await loadTemplates(page)).find(template => template.is_default);
     const unread = page.defaultTemplateMissing && page.templatesUnreadable > 0;
-    await createPage(page, { ...(chosen ? { template_id: chosen.id } : {}), folder_id: folderId });
+    const made = await createPage(page, { ...(chosen ? { template_id: chosen.id } : {}), folder_id: folderId });
     // The person's default may be the one that could not be read: a blank page is said to be one, not left to look like the choice.
-    if (unread) showNote(page, uiText.text("pages.template.unreadable-blank"), true);
+    if (made && unread && !chosen) showNote(page, uiText.text("pages.template.unreadable-blank"), true);
   } finally { page.sending.delete(press); }
 }
 
@@ -178,7 +180,7 @@ export async function templateClick(page: PagesPage, hit: (selector: string) => 
 export function openSaveTemplate(page: PagesPage): void {
   const sel = page.sel, dialog = page.el<HTMLDialogElement>("[data-pages-template-save]");
   if (!sel || !dialog || dialog.open) return;
-  const form = required<HTMLFormElement>(dialog, "[data-template-form]"), name = required<HTMLInputElement>(dialog, "[data-template-name]");
+  const form = required<HTMLFormElement>(dialog, "[data-template-form]"), name = required<HTMLTextAreaElement>(dialog, "[data-template-name]");
   const store = required<HTMLButtonElement>(dialog, "[data-template-store]"), cancel = required<HTMLButtonElement>(dialog, "[data-template-cancel]"), error = required(dialog, "[data-template-error]");
   const lead = required(dialog, "[data-template-lead]"), named = required(dialog, ".pages-template-name");
   let busy = false, asked: { readonly title: string; readonly request_id: string } | null = null, waiting: { readonly kind: string; readonly id: string } | null = null;
@@ -189,24 +191,35 @@ export function openSaveTemplate(page: PagesPage): void {
   lead.textContent = uiText.text("pages.template.save-lead");
   store.textContent = uiText.text("pages.template.save");
   named.hidden = false;
-  name.value = page.titleInput.value.trim() || uiText.text("pages.doc.untitled");
+  const initial = fieldText(page.titleInput.value, sel.title).trim() || uiText.text("pages.doc.untitled");
+  name.value = initial;
+  name.onkeydown = event => {
+    if (event.key !== "Enter" || event.shiftKey || composing(event)) return;
+    event.preventDefault();
+    store.click();
+  };
+  dialog.dataset.pageId = sel.id;
+  const epoch = page.editorEpoch;
+  const active = () => dialog.open && form.onsubmit === submit && page.editorEpoch === epoch && !page.lifetime?.signal?.aborted;
   error.hidden = true;
   settle(false);
   name.oninput = () => settle(false);
   cancel.onclick = () => dialog.close();
   dialog.oncancel = event => { if (busy) event.preventDefault(); };
-  form.onsubmit = async event => {
+  const submit = async (event: SubmitEvent) => {
     event.preventDefault();
     if (busy) return;
     if (waiting) { dialog.close(); carry(waiting); return; }
-    const title = name.value.trim(), pressed = performance.now();
+    const title = fieldText(name.value, initial).trim(), pressed = performance.now();
     if (!title) return;
     // A retry after a lost reply is the same request, so it makes no second template.
     if (asked?.title !== title) asked = { title, request_id: crypto.randomUUID() };
     settle(true); error.hidden = true;
     try {
       if (page.sel?.id === sel.id && (page.saveTimer || page.dirty)) await persist(page);
+      if (!active()) return;
       const { document } = await page.api<DocumentAnswer>("POST", pageTail(sel.id, "/template"), asked);
+      if (!active()) return;
       const object = { kind: "pages_document", id: document.id };
       if (personal(page)) { dialog.close(); placed({ verb: "saved", title, object, note: uiText.text("pages.template.saved-note") }); return; }
       if (performance.now() - pressed < PRESS_HOLDS_MS) { dialog.close(); carry(object); return; }
@@ -215,10 +228,12 @@ export function openSaveTemplate(page: PagesPage): void {
       store.textContent = uiText.text("pages.template.move");
       named.hidden = true;
     } catch (failure) {
+      if (!active()) return;
       error.hidden = false;
       molisWorkRequest.show(error, failure, uiText.text("pages.error.save"));
-    } finally { settle(false); }
+    } finally { if (active()) settle(false); }
   };
+  form.onsubmit = submit;
   dialog.showModal();
   name.select();
 }

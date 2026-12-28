@@ -58,7 +58,9 @@ export function pagesInputRules() {
   const rule = (pattern: RegExp, rewrite: Rewrite) => typedRule(pattern, rewrite, () => pending);
   const plugin = inputRules({ rules: [
     wrappingInputRule(/^\s*([-+*])\s$/u, pagesSchema.nodes.bullet_list),
-    wrappingInputRule(/^(\d+)\.\s$/u, pagesSchema.nodes.ordered_list, (match) => ({ order: Number(match[1]) || 1 })),
+    // The Markdown parser recognizes at most nine digits. Keep zero-padded identifiers as typed.
+    wrappingInputRule(/^([1-9]\d{0,8})\.\s$/u, pagesSchema.nodes.ordered_list, match => ({ order: Number(match[1]) }),
+      (match, before) => Number(before.attrs.order) + before.childCount === Number(match[1])),
     textblockTypeInputRule(/^#\s$/u, pagesSchema.nodes.heading, { level: 1 }),
     textblockTypeInputRule(/^##\s$/u, pagesSchema.nodes.heading, { level: 2 }),
     textblockTypeInputRule(/^###\s$/u, pagesSchema.nodes.heading, { level: 3 }),

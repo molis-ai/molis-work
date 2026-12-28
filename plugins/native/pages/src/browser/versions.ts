@@ -72,21 +72,27 @@ interface VersionChooser {
  */
 function chooseVersions({ page, sel, dialog, selects, more, status, initial, changed, closed }: VersionChooser): () => Promise<void> {
   const projectId = page.host.projectId(), epoch = page.editorEpoch, [first] = selects;
-  const active = () => dialog.open && page.editorEpoch === epoch && page.host.projectId() === projectId;
+  // The close event may still be queued when the dialog reopens.
+  const sessions = page.versionDialogs;
+  sessions.get(dialog)?.();
+  const active = () => dialog.open && sessions.get(dialog) === end && page.editorEpoch === epoch
+    && !page.lifetime?.signal?.aborted && page.host.projectId() === projectId;
   for (const select of selects) select.replaceChildren();
   more.hidden = true;
   let cursor: string | null = null, loading = 0;
+  let traversed = new Set<string>();
   const versions = async (append: boolean, signal?: AbortSignal) => {
     if (!active() || signal?.aborted) return;
     const seq = ++loading;
     const current = () => active() && seq === loading && !signal?.aborted;
     let next = append ? cursor : null;
     const values: PagesVersionChoice[] = [];
-    const seen = new Set<string>();
+    const seen = new Set(append ? [...first!.options].map(option => option.value) : []);
+    const visited = new Set(append ? traversed : []);
     more.disabled = true;
     try {
-      const starting = !first!.options.length, kept = selects.map(select => select.value);
-      let wanted = kept;
+      const starting = !first!.options.length;
+      let wanted: string[];
       // Restore the visible window and every selection by identity, even across a page boundary.
       do {
         const rows: Page<PagesVersionChoice> = await page.api("GET", withCursor(pageTail(sel.id, "/versions"), next), undefined, signal);
@@ -96,7 +102,11 @@ function chooseVersions({ page, sel, dialog, selects, more, status, initial, cha
           seen.add(row.version_uuid);
         }
         next = rows.next_cursor;
-        if (starting) wanted = initial(values).map(value => value ?? "");
+        if (next !== null) {
+          if (visited.has(next)) throw new Error(uiText.text("pages.error.request"));
+          visited.add(next);
+        }
+        wanted = starting ? initial(values).map(value => value ?? "") : selects.map(select => select.value);
       } while (!append && next !== null && (values.length < first!.options.length || wanted.some(value => value && !seen.has(value))));
       for (const select of selects) {
         if (!append) select.replaceChildren();
@@ -108,12 +118,13 @@ function chooseVersions({ page, sel, dialog, selects, more, status, initial, cha
         }
       }
       selects.forEach((select, index) => { select.value = wanted[index]!; });
+      traversed = visited;
       cursor = next;
       more.hidden = cursor === null;
       if (!append || starting) await changed(signal);
     } catch (error) {
-      if (current()) { molisWorkRequest.show(status, error, uiText.text("pages.error.request")); more.hidden = false; }
-    } finally { if (current()) more.disabled = false; }
+      if (current()) { status.hidden = false; molisWorkRequest.show(status, error, uiText.text("pages.error.request")); more.hidden = false; }
+    } finally { if (active() && seq === loading) more.disabled = false; }
   };
   more.onclick = () => { void versions(cursor !== null); };
   for (const select of selects) select.onchange = () => { void changed(); };
@@ -122,11 +133,17 @@ function chooseVersions({ page, sel, dialog, selects, more, status, initial, cha
     if (target?.subjects && !target.subjects.some(s => s.kind === "pages_document" && s.id === sel.id)) return;
     return versions(false, signal);
   });
-  dialog.onclose = () => {
+  function end() {
+    if (sessions.get(dialog) !== end) return;
+    sessions.delete(dialog);
+    page.lifetime?.signal?.removeEventListener("abort", end);
     off?.();
     loading++;
     closed();
-  };
+  }
+  sessions.set(dialog, end);
+  page.lifetime?.signal?.addEventListener("abort", end, { once: true });
+  dialog.onclose = () => { if (!dialog.open) end(); };
   dialog.dataset.pageId = sel.id;
   dialog.showModal();
   void versions(false);
@@ -167,10 +184,10 @@ export function openVersionDiff(page: PagesPage) {
   const part = <T extends HTMLElement>(selector: string) => required<T>(dialog, selector);
   const before = part<HTMLSelectElement>("[data-pages-version-before]"), after = part<HTMLSelectElement>("[data-pages-version-after]");
   const status = part("[data-pages-version-status]"), result = part("[data-pages-version-result]"), word = part<HTMLButtonElement>("[data-pages-version-word]");
-  let sequence = 0;
+  let sequence = 0, ended = false;
   const update = async (signal?: AbortSignal) => {
     const requested = ++sequence;
-    const current = () => dialog.open && requested === sequence && !signal?.aborted;
+    const current = () => !ended && dialog.open && requested === sequence && !signal?.aborted && !page.lifetime?.signal?.aborted;
     if (!current()) return;
     result.replaceChildren();
     // Only once the comparison stands: until then the button would move under the pointer, and what cannot be read here cannot be exported from here.
@@ -196,7 +213,7 @@ export function openVersionDiff(page: PagesPage) {
   chooseVersions({ page, sel, dialog, selects: [before, after], more: part("[data-pages-version-more]"), status,
     initial: values => [(values[1] ?? values[0])?.version_uuid, values[0]?.version_uuid],
     changed: update,
-    closed() { sequence++; result.replaceChildren(); } });
+    closed() { ended = true; sequence++; result.replaceChildren(); } });
 }
 
 // ── Exporting one ──
@@ -214,11 +231,11 @@ export function openWordExport(page: PagesPage, versionUuid?: string) {
   const part = <T extends HTMLElement>(selector: string) => required<T>(dialog, selector);
   const select = part<HTMLSelectElement>("[data-pages-word-version]"), picker = part("[data-pages-word-picker]"), status = part("[data-pages-word-status]");
   const preview = part("[data-pages-word-preview]"), send = part<HTMLButtonElement>("[data-pages-word-export]"), pin = part<HTMLButtonElement>("[data-pages-word-pin]");
-  let sequence = 0, shown: PagesFixedVersion | null = null;
+  let sequence = 0, ended = false, shown: PagesFixedVersion | null = null;
   const say = (key: Parameters<typeof uiText.text>[0] | null) => { status.textContent = key ? uiText.text(key) : ""; status.hidden = !key; };
   const update = async (signal?: AbortSignal) => {
     const requested = ++sequence, version = select.value;
-    const current = () => dialog.open && requested === sequence && !signal?.aborted;
+    const current = () => !ended && dialog.open && requested === sequence && !signal?.aborted && !page.lifetime?.signal?.aborted;
     const none = !select.options.length;
     shown = null; send.disabled = true; preview.hidden = true; preview.replaceChildren();
     picker.hidden = send.hidden = none; pin.hidden = !none;
@@ -248,12 +265,13 @@ export function openWordExport(page: PagesPage, versionUuid?: string) {
     say("pages.word.writing");
     try {
       const file = await page.api<WordFile>("GET", pageTail(sel.id, "/versions/docx?" + new URLSearchParams({ version })));
-      if (!dialog.open || requested !== sequence) return;
+      if (ended || !dialog.open || requested !== sequence) return;
       const bytes = Uint8Array.from(atob(file.content_base64), char => char.charCodeAt(0));
       if (!await page.host.download(new Blob([bytes], { type: file.mime_type }), file.filename)) {
         if (dialog.open && requested === sequence) { send.disabled = false; say(null); }
         return;
       }
+      if (ended || !dialog.open || requested !== sequence || page.lifetime?.signal?.aborted) return;
       dialog.close();
       placed({ verb: "exported", title, file: { name: file.filename, format: "Word" },
         ...(file.pictures_left_out ? { note: uiText.text("pages.word.pictures-left-out", { count: file.pictures_left_out }) } : {}) });
@@ -266,11 +284,12 @@ export function openWordExport(page: PagesPage, versionUuid?: string) {
     pin.disabled = true;
     try {
       await publishPage(page, sel.id);
-      await reload();
+      if (!ended) await reload();
     } catch (error) {
-      if (dialog.open) molisWorkRequest.show(status, error, uiText.text("pages.error.save"));
-    } finally { pin.disabled = false; }
+      if (!ended && dialog.open) { status.hidden = false; molisWorkRequest.show(status, error, uiText.text("pages.error.save")); }
+    } finally { if (!ended) pin.disabled = false; }
   };
+  pin.disabled = false;
   preview.hidden = send.disabled = pin.hidden = true;
   picker.hidden = send.hidden = false;
   send.textContent = uiText.text("pages.word.export");
@@ -278,5 +297,5 @@ export function openWordExport(page: PagesPage, versionUuid?: string) {
   const reload = chooseVersions({ page, sel, dialog, selects: [select], more: part("[data-pages-version-more]"), status,
     initial: values => [versionUuid ?? values[0]?.version_uuid],
     changed: update,
-    closed() { sequence++; preview.replaceChildren(); } });
+    closed() { ended = true; sequence++; preview.replaceChildren(); } });
 }

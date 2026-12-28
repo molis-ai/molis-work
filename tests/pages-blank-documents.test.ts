@@ -15,7 +15,7 @@ interface FakeNode {
   dataset: Record<string, string>; style: Record<string, string>; children: FakeNode[];
   listeners: Record<string, (event: unknown) => void | Promise<void>>;
   classList: { toggle(): void; add(): void; remove(): void };
-  setAttribute(name?: string, value?: string): void; removeAttribute(name: string): void; getAttribute(): null; toggleAttribute(name: string, force?: boolean): boolean; append(...nodes: FakeNode[]): void; replaceChildren(...nodes: FakeNode[]): void;
+  setAttribute(name?: string, value?: string): void; getAttribute(): null; toggleAttribute(name: string, force?: boolean): boolean; append(...nodes: FakeNode[]): void; replaceChildren(...nodes: FakeNode[]): void;
   querySelector(selector?: string): FakeNode | null; querySelectorAll(): FakeNode[]; closest(): null; contains(): boolean;
   focus(): void; select(): void; removeEventListener(): void; showModal(): void; close(): void;
   addEventListener(type: string, fn: (event: unknown) => void): void;
@@ -27,7 +27,6 @@ function element(): FakeNode {
     hidden: true, textContent: "", value: "", title: "", className: "", innerHTML: "", draggable: false, dataset: {}, style: {}, children: [], listeners: {},
     classList: { toggle() {}, add() {}, remove() {} },
     setAttribute(name, value) { if (name !== undefined) attrs.set(name, String(value ?? "")); },
-    removeAttribute(name) { attrs.delete(name); },
     getAttribute() { return null; },
     toggleAttribute(name, force) {
       const keep = force === undefined ? !attrs.has(name) : force;
@@ -64,7 +63,7 @@ type EditorConfig = {
   onChange: () => void;
   onCreateFromAi(input: { title: string; text: string; request_id: string }, current: () => boolean): Promise<void>;
 };
-async function mounted(t: TestContext, initial: Doc[]) {
+async function mounted(t: TestContext, initial: Doc[], confirm = () => true) {
   const store = new Map<string, Doc>(initial.map(doc => [doc.id, doc]));
   const calls: Array<{ method: string; path: string; body: Record<string, unknown> }> = [], templates: Record<string, unknown>[] = [];
   let editorBody: unknown = EMPTY, editor: EditorConfig | undefined, created = 0;
@@ -76,7 +75,6 @@ async function mounted(t: TestContext, initial: Doc[]) {
   // The workbench watches this attribute: a page that says it is back at its list is a record to forget.
   const attributes = new Map<string, string>();
   workbench.setAttribute = (name, value) => { attributes.set(String(name), String(value)); };
-  workbench.removeAttribute = name => { attributes.delete(name); };
   (workbench as { getAttribute(name?: string): string | null }).getAttribute = name => attributes.get(String(name)) ?? null;
   const parts = new Map<string, FakeNode>([["[data-pages-rows]", rows], ["[data-pages-title]", titleInput], ["[data-pages-note]", note]]);
   workbench.querySelector = (selector?: string) => {
@@ -134,7 +132,7 @@ async function mounted(t: TestContext, initial: Doc[]) {
     const [, id, action] = /^\/api\/plugins\/94020ba8-1177-4976-a21a-f2ee58b702e2\/pages\/([^/]+)(?:\/(.+))?$/.exec(parsed.pathname) ?? [];
     const current = store.get(decodeURIComponent(id ?? ""));
     if (!current) return json({ error: "missing" }, 404);
-    if (action === "discard") {
+    if (action === "discard" || (action === "delete" && method === "POST")) {
       store.delete(current.id);
       return json({ ok: true });
     }
@@ -148,9 +146,9 @@ async function mounted(t: TestContext, initial: Doc[]) {
   }) as typeof fetch;
   const restoreText = installPageClientText("zh", chinesePagePacks("pages"));
   let onRefresh: (event: RefreshEvent) => void | Promise<void>;
-  // The frame's shared confirmation box, answering yes: its request (when it has one) runs first, as in the page.
+  // The frame's shared confirmation box: its request (when it has one) runs first, as in the page.
   mountPagesClient(pagesHost(lifetime, { root: workbench, onRefresh(handler: typeof onRefresh) { onRefresh = handler; return () => {}; },
-    confirmBox: async (_dialog: unknown, _ok: unknown, run?: () => Promise<unknown>) => { await run?.(); return true; } }));
+    confirmBox: async (_dialog: unknown, _ok: unknown, run?: () => Promise<unknown>) => { if (!confirm()) return false; await run?.(); return true; } }));
   await flush();
   const fire = async (event: ReturnType<typeof click>) => { await workbench.listeners.click!(event); await flush(); };
   return {
@@ -185,7 +183,7 @@ async function mounted(t: TestContext, initial: Doc[]) {
     restore() { restoreText(); t.mock.timers.reset(); Object.assign(globalThis, { fetch: saved.fetch, document: saved.document, window: saved.window }); },
     editorOpen: () => parts.get("[data-pages-stage-workspace]")?.hidden === false,
     expanded: () => attributes.get("data-expanded"),
-    justCreated: () => attributes.has("data-stage-new"),
+    justCreated: () => Object.hasOwn(workbench.dataset, "stageNew"),
     /** What the surface tells the Assistant and the placement bar it has in hand (null before the page has said anything). */
     context: () => attributes.has("data-assistant-context") ? JSON.parse(attributes.get("data-assistant-context")!) as { plugin_id: string; object?: { kind: string; id: string; title: string } } : null,
   };
@@ -309,6 +307,41 @@ test("BP pages blank documents stay: a 「新建文档」 left with nothing writ
     assert.deepEqual([...page.store.keys()].sort(), ["A", "I6", "N1", "N2", "N3", "N4", "N5", "N7"], "every blank document is still there");
     assert.equal(page.note.textContent, "");
   } finally { page.restore(); }
+});
+
+test("cancelling a new document deletion keeps it, and a late deletion cannot close the next draft", async t => {
+  let approved = false, asked = 0;
+  const page = await mounted(t, [existing("A", "周报", text("本周"))], () => { asked++; return approved; });
+  const started = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
+  try {
+    await page.fire(click("[data-pages-new]"));
+    await page.fire(click("[data-pages-delete]"));
+    assert.equal(asked, 1);
+    assert.equal(page.context()?.object?.id, "N1");
+    assert.equal(page.justCreated(), true);
+    assert.ok(page.store.has("N1"));
+    assert.ok(!page.calls.some(call => call.path.endsWith("/delete")));
+    approved = true;
+    const send = globalThis.fetch;
+    globalThis.fetch = async (url, init) => {
+      if (String(url).endsWith("/N1/delete")) { started.resolve(); await release.promise; }
+      return send(url, init);
+    };
+    const pending = page.fire(click("[data-pages-delete]"));
+    await started.promise;
+    assert.equal(asked, 2);
+    await page.fire(click("button[data-page-id]", { pageId: "A" }));
+    await page.write({ title: "正在写", body: text("新内容") }, false);
+    release.resolve();
+    await pending;
+    assert.ok(!page.store.has("N1"));
+    assert.equal(page.calls.filter(call => call.path.endsWith("/delete")).length, 1);
+    assert.equal(page.editorOpen(), true);
+    assert.equal(page.context()?.object?.id, "A");
+    assert.deepEqual([page.titleInput.value, page.editor()], ["正在写", text("新内容")]);
+    await page.write({});
+    assert.deepEqual([page.store.get("A")?.title, page.store.get("A")?.body], ["正在写", text("新内容")]);
+  } finally { release.resolve(); page.restore(); }
 });
 
 test("a second press of 「新建文档」 before the first is answered makes no second document", async t => {

@@ -1,40 +1,21 @@
 /**
- * Feed in the Soft Workbench language: an article column (search, 全部 / 未读 / 已保存, one timeline) beside a reading page.
- * Sources live in one menu at the top of the column; adding, settings and rules open in the reading side.
- * Shared shell, form and theme tokens stay authoritative.
+ * The stage switches between the full directory and the open article at every width.
  */
 const F = "body.immersive-workbench .feed-workbench.plugin-stage-shell[data-feed-stage-shell]";
-// The shared directory can be the left column. A narrow pane uses the same single-page layout.
-const singlePage = (root: string) => `
-${root} > :is(.feed-column, .feed-stage-workspace, .feed-setup-panel) { grid-column: 1 / -1; }
-${root} > .feed-reader-idle,
-${root}[data-expanded="true"] > .feed-column,
-${root}:is([data-feed-view="settings"], [data-feed-view="rules"], [data-feed-view="add"]) > .feed-column { display: none; }
-${root} .feed-reader-bar .plugin-stage-back > .feed-back-narrow { display: grid; }
-${root} .feed-reader-bar .plugin-stage-back > .feed-back-wide { display: none; }
-`;
+
 export const FEED_STYLES = `
-${F} {
-  display: grid; grid-template-columns: clamp(300px, 30%, 360px) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr);
-  container: feed-workbench / size; height: 100%; padding: 0; gap: 0; overflow: hidden;
-}
-.feed-workbench [hidden] { display: none !important; }
+${F} { container: feed-workbench / size; height: 100%; padding: 0; overflow: hidden; }
 /* Focus ring */
 .feed-workbench :is(button:not(.mw-select), summary, select:not(.mw-select), input:not(.mw-input), textarea:not(.mw-textarea)):focus-visible { outline: var(--focus-stroke); outline-offset: var(--focus-stroke-inset); }
 
-/* Let the sheet show through to the directory in both themes. */
-${F} > .feed-column { grid-column: 1; grid-row: 1; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
-${F} .feed-column-head { flex: none; padding: 16px 16px 0; border: 0; }
-/* The tab names the page, so the column opens on the source menu with this page's own tools beside it. The menu's list drops
-   under the whole row. */
-${F} .feed-column-title { position: relative; display: flex; align-items: center; gap: 4px; }
-${F} .feed-column-title > .feed-source-menu { position: static; flex: 1; min-width: 0; }
-${F} .feed-column-actions { display: flex; flex: none; align-items: center; gap: 4px; }
-${F} .feed-column-actions .mw-btn:not([data-mw-help-auto]) { width: 32px; height: 32px; min-height: 32px; color: var(--muted); }
-${F} .feed-column-actions .mw-btn:hover { color: var(--ink); }
+${F} .feed-source-controls { display: flex; min-width: 0; align-items: center; gap: 4px; }
+${F} .feed-source-menu { position: static; min-width: 0; max-width: 14em; }
+${F} .feed-source-actions { display: flex; flex: none; align-items: center; gap: 4px; }
+${F} .feed-source-actions .mw-btn:not([data-mw-help-auto]) { width: 32px; height: 32px; min-height: 32px; color: var(--muted); }
+${F} .feed-source-actions .mw-btn:hover { color: var(--ink); }
 /* The platform's 「帮助」 button lands here (data-help-slot) and keeps its label: same height as the icon buttons, its own width. */
-${F} .feed-column-actions [data-mw-help-auto] { height: 32px; min-height: 32px; color: var(--muted); }
-${F} .feed-column-actions svg { width: 16px; height: 16px; }
+${F} .feed-source-actions [data-mw-help-auto] { height: 32px; min-height: 32px; color: var(--muted); }
+${F} .feed-source-actions svg { width: 16px; height: 16px; }
 
 /* The source menu: one row that names what the list is showing. */
 ${F} .feed-scope { display: grid; grid-template-columns: 18px minmax(0, 1fr) 16px; align-items: center; gap: 8px; min-height: 32px; padding: 4px 6px; border-radius: var(--r-control); background: none; list-style: none; cursor: pointer; transition: background-color var(--dur-hover) var(--ease-quint); }
@@ -46,9 +27,9 @@ ${F} .feed-scope-caret { color: var(--muted); transition: transform var(--dur-mo
 ${F} .feed-source-menu[open] .feed-scope-caret { transform: rotate(180deg); }
 ${F} .feed-scope-copy { display: grid; min-width: 0; }
 ${F} .feed-scope-copy strong { font-size: 13px; font-weight: var(--weight-control, 500); color: var(--ink); line-height: 18px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-${F} .feed-scope-copy small { font-size: 12px; color: var(--muted); line-height: 16px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
 ${F} .feed-source-rail {
-  position: absolute; left: 0; right: 0; top: calc(100% + 6px); z-index: 30; display: flex; flex-direction: column; gap: 4px;
+  position: absolute; right: 0; width: min(340px, 100%); top: calc(100% + 6px); z-index: 30; display: flex; flex-direction: column; gap: 4px;
   max-height: min(460px, 64cqb, 70dvh); overflow: auto; overscroll-behavior: contain; padding: 8px;
   border-radius: 12px; background: var(--popover, var(--paper)); box-shadow: var(--lift-3);
   animation: craft-drop var(--dur-move) var(--ease-quint) both;
@@ -71,72 +52,49 @@ ${F} .feed-source-nav small.is-attention { color: var(--tone-attention, var(--am
 ${F} .feed-source-nav em { font-style: normal; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
 
 /* One source: its messages, settings and capture rules are three tabs under the menu. */
-${F} .feed-source-tabs { display: flex; gap: 24px; margin: 12px 4px 0; border-bottom: 1px solid var(--line); }
+${F} .feed-source-tabs { display: flex; gap: 16px; flex-wrap: wrap; }
 ${F} .feed-source-tabs button { border: 0; border-bottom: 2px solid transparent; background: none; padding: 8px 0; margin-bottom: -1px; font: inherit; font-size: 12px; color: var(--muted); cursor: pointer; }
 ${F} .feed-source-tabs button[aria-current] { color: var(--ink); border-bottom-color: var(--ink); }
 
-/* Search with its filter menu, then the three-way switch. */
-${F} > .feed-column > .feed-stage-toolbar { position: relative; inset: auto; z-index: 5; display: grid; gap: 6px; width: auto; max-width: none; height: auto; min-height: 0; flex: none; margin: 0; padding: 8px 16px; border: 0; background: transparent; box-shadow: none; }
-${F} .feed-search-row { display: flex; align-items: center; gap: 4px; min-width: 0; height: 36px; padding: 0 4px 0 12px; border-radius: 8px; background: var(--control-fill); transition: background-color var(--dur-hover) var(--ease-quint), box-shadow var(--dur-hover) var(--ease-quint); }
-${F} .feed-search-row:hover { background: var(--control-fill-hover); }
-${F} .feed-search-row:focus-within { background: var(--paper); box-shadow: inset 0 0 0 1px var(--control-ring); }
-${F} .feed-search-row .feed-stage-search { display: flex; order: 0; align-items: center; gap: 8px; flex: 1; min-width: 0; width: auto; height: 34px; max-width: none; padding: 0; border: 0; background: transparent; box-shadow: none; color: var(--muted); }
-${F} .feed-search-row .feed-stage-search svg { flex: none; width: 16px; height: 16px; }
-${F} .feed-search-row .feed-stage-search input { flex: 1; min-width: 0; height: 32px; padding: 0; border: 0; appearance: none; -webkit-appearance: none; background: transparent; box-shadow: none; outline: 0; font: inherit; font-size: 13px; color: var(--ink); }
-${F} .feed-search-row .feed-stage-search input::placeholder { color: var(--muted); }
-${F} .feed-search-row .feed-directory-tools { order: 1; flex: none; }
-${F} .feed-search-row .feed-filter-trigger { width: 30px; height: 30px; min-height: 30px; border-radius: 6px; }
-${F} .feed-search-row .feed-filter-panel { left: auto; right: -3px; top: calc(100% + 8px); width: min(300px, calc(100cqi - 36px)); }
-${F} .feed-quick-filter { display: flex; gap: 4px; padding: 0; border: 0; background: none; box-shadow: none; }
-${F} .feed-quick-filter .mw-toggle { min-height: 30px; padding: 0 8px; font-size: 12px; color: var(--muted); background: none; box-shadow: none; }
-${F} .feed-quick-filter .mw-toggle[aria-pressed="true"] { color: var(--accent); }
-${F} .feed-quick-filter .mw-toggle:hover { background: var(--nav-hover); }
-
-/* One timeline of messages, newest first. */
-${F} > .feed-column > .mw-stage-list { position: relative; inset: auto; flex: 1; min-height: 0; width: auto; height: auto; max-width: none; margin: 0; padding: 0 12px 12px; overflow: auto; overscroll-behavior: contain; }
+/* Two full-page views. The shared stage keeps the list in place while the article is open. */
+${F} .feed-list > [data-feed-page] { align-self: center; }
+${F} .feed-list .mw-page-head__actions { max-width: 100%; flex-wrap: wrap; }
+@container mw-page-head (min-width: 600px) {
+  ${F} .feed-list .mw-page-head__search { inline-size: 202px; }
+}
+${F} .feed-filter-panel { top: calc(100% + 6px); width: min(360px, 100%); }
+${F} :is(.feed-filter-control, .feed-directory-toolbar) { position: static; }
 ${F} .feed-stage-rows { display: flex; flex-direction: column; gap: 4px; }
 ${F} .mw-stage-item { width: 100%; min-width: 0; border: 0; }
 ${F} .feed-stage-item-line { display: block; }
-/* A closed row: the source line (where it came from, its state, when) and the title. The summary is the reader's. */
-${F} .feed-column .mw-stage-entry {
-  display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: none; align-items: start; gap: 0;
-  width: 100%; height: auto; min-height: 0; padding: 12px; border: 0; border-radius: var(--r-row);
-  background: none; box-shadow: none; color: var(--ink); text-align: left; cursor: pointer;
-  transition: background-color var(--dur-hover) var(--ease-quint);
+${F} .feed-list .mw-stage-entry {
+  display: grid; grid-template-columns: minmax(0,1fr) minmax(280px, 40%); grid-template-rows: auto;
+  align-items: center; gap: 8px 24px; width: 100%; min-height: 46px; height: auto; padding: 8px;
+  border: 0; border-radius: var(--r-row); background: none; box-shadow: none; text-align: left; cursor: pointer;
 }
-${F} .feed-column .mw-stage-entry:hover { background: var(--nav-hover); }
-/* The open row is the current one of a dense list: the list's own ground, no raised card (DESIGN「Current」). */
-${F} .feed-column .mw-stage-entry:is(.is-selected, .is-open, [aria-expanded="true"]) { background: var(--nav-active); }
+${F} .feed-list .mw-stage-entry:hover { background: var(--nav-hover); }
+${F} .feed-list .mw-stage-entry:is(.is-selected, .is-open, [aria-expanded="true"]) { background: var(--nav-active); }
 ${F} .feed-entry-meta { display: flex; align-items: center; gap: 8px; min-width: 0; color: var(--muted); font-size: 12px; line-height: 16px; }
 ${F} .feed-entry-meta .feed-entry-provider { display: grid; place-items: center; width: 14px; height: 14px; flex: none; color: var(--muted); }
 ${F} .feed-entry-meta .feed-entry-provider svg { width: 14px; height: 14px; }
-${F} .feed-column .mw-stage-entry .mw-entry-source { display: block; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: 12px; }
-${F} .feed-column .mw-stage-entry .feed-entry-meta time { display: block; flex: none; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
-${F} .feed-column .mw-stage-entry .mw-stage-leading { display: block; min-width: 0; margin-top: 4px; overflow: visible; }
+${F} .feed-list .mw-stage-entry .mw-entry-source { display: block; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: 12px; }
+${F} .feed-list .mw-stage-entry .feed-entry-meta time { display: block; flex: none; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+${F} .feed-list .mw-stage-entry .mw-stage-leading { display: block; min-width: 0; order: -1; overflow: visible; }
 ${F} .feed-entry-copy { display: block; min-width: 0; }
-${F} .feed-column .mw-stage-entry .feed-entry-copy strong {
+${F} .feed-list .mw-stage-entry .feed-entry-copy strong {
   display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; white-space: normal;
   font-size: 13px; font-weight: var(--weight-control, 500); line-height: 1.55; color: var(--ink); text-wrap: pretty;
 }
 ${F} .mw-stage-entry[data-feed-entry-read="read"] .feed-entry-copy strong { color: var(--ink-soft); font-weight: 400; }
 /* The state on the source line: what became of a handled message in words, a message still in Feed by its read ring alone
    (the words stay for screen readers). All quiet: nothing here is the person's turn. */
-${F} .feed-column .mw-stage-entry .mw-entry-status { display: inline-flex; flex: none; align-items: center; gap: 4px; min-height: 0; padding: 0; font-size: 12px; color: var(--muted); }
-${F} .feed-column .mw-stage-entry .feed-entry-read [data-feed-read-state] { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+${F} .feed-list .mw-stage-entry .mw-entry-status { display: inline-flex; flex: none; align-items: center; gap: 4px; min-height: 0; padding: 0; font-size: 12px; color: var(--muted); }
+${F} .feed-list .mw-stage-entry .feed-entry-read [data-feed-read-state] { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 ${F} .feed-list-empty.mw-empty { display: grid; justify-items: center; gap: 8px; margin: 32px auto 0; padding: 24px 16px; max-width: 30em; text-align: center; color: var(--muted); background: transparent; }
 ${F} .feed-list-empty.mw-empty > svg { width: 20px; height: 20px; color: var(--faint, var(--muted)); stroke-width: 1.6; }
 ${F} .feed-list-empty.mw-empty > strong { font-size: 15px; font-weight: var(--weight-title, 600); line-height: 1.5; letter-spacing: 0; color: var(--ink); }
 ${F} .feed-list-empty.mw-empty > .mw-btn { margin: 4px 0 0; }
-${F} .feed-column-foot { flex: none; display: flex; align-items: center; gap: 8px; margin: 0 16px; padding: 12px 4px 16px; color: var(--muted); font-size: 12px; }
-${F} .feed-column-foot svg { width: 12px; height: 12px; }
-
-/* ─── The reading side ───────────────────────────────────────────────── */
-${F} > .feed-reader-idle { grid-column: 2; grid-row: 1; display: grid; place-content: center; justify-items: center; gap: 12px; padding: 32px; text-align: center; color: var(--muted); }
-${F} > .feed-reader-idle h2 { margin: 8px 0 0; font-size: 15px; font-weight: var(--weight-title, 600); color: var(--ink); }
-${F} > .feed-reader-idle p { margin: 0; max-width: 32em; font-size: 13px; line-height: 1.75; }
-${F}[data-expanded="true"] > .feed-reader-idle,
-${F}:is([data-feed-view="settings"], [data-feed-view="rules"], [data-feed-view="add"]) > .feed-reader-idle { display: none; }
-${F} > .feed-stage-workspace { grid-column: 2; grid-row: 1; position: relative; inset: auto; width: auto; height: 100%; min-height: 0; border: 0; background: none; }
+/* The article occupies the same area as the list. */
 ${F} .feed-stage-detail { position: relative; display: flex; flex-direction: column; min-height: 0; flex: 1; overflow: hidden; }
 ${F} .feed-stage-detail > .feed-reader-bar[data-stage-back-only] {
   position: relative; inset: auto; z-index: 4; flex: none; display: flex; align-items: center; gap: 12px;
@@ -145,9 +103,7 @@ ${F} .feed-stage-detail > .feed-reader-bar[data-stage-back-only] {
 }
 ${F} .feed-stage-detail:has(.feed-stage-item-detail[data-scrolled]) > .feed-reader-bar { border-bottom-color: var(--line); }
 ${F} .feed-reader-bar .plugin-stage-back { width: 32px; height: 32px; margin-left: -8px; border-radius: 8px; }
-${F} .feed-reader-bar .plugin-stage-back > span { display: grid; place-items: center; }
-${F} .feed-reader-bar .plugin-stage-back > .feed-back-narrow { display: none; }
-${F} .feed-reader-bar .feed-back-wide svg { transform: none; }
+${F} .feed-reader-bar .plugin-stage-back svg { transform: none; }
 ${F} .feed-reader-source { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 ${F} .feed-reader-source svg { flex: none; width: 14px; height: 14px; }
 ${F} .plugin-stage-workspace .feed-stage-item-detail { flex: 1; min-height: 0; margin: 0; padding: 12px clamp(20px, 6cqi, 64px) 56px; overflow: auto; overscroll-behavior: contain; border-radius: 0; background: transparent; animation: none; }
@@ -197,9 +153,9 @@ ${F} .feed-stage-item-detail .feed-reader-status { flex-basis: 100%; margin: 0; 
 ${F} .feed-stage-detail:has(> [data-feed-item-slot][hidden]) { flex: none; }
 ${F} .feed-stage-workspace > .feed-reader-empty { flex: 1; display: grid; place-content: center; justify-items: center; gap: 12px; padding: 32px; text-align: center; }
 
-/* Adding a source, a source's settings and its capture rules take the reading side. */
-${F} > .feed-setup-panel { grid-column: 2; grid-row: 1; position: relative; inset: auto; width: 100%; height: 100%; min-height: 0; padding: 0; overflow: hidden; }
-${F}:is([data-feed-view="settings"], [data-feed-view="rules"], [data-feed-view="add"]) > .feed-stage-workspace { display: none; }
+/* Source setup, settings and rules take the whole page. */
+${F} > .feed-setup-panel { position: absolute; inset: 0; width: 100%; height: 100%; min-height: 0; padding: 0; overflow: hidden; }
+${F}:is([data-feed-view="settings"], [data-feed-view="rules"], [data-feed-view="add"]) > :is(.feed-list, .feed-stage-workspace) { display: none; }
 .feed-setup-panel .feed-task-dialog-shell { width:100%; height:100%; display:flex; flex-direction:column; min-height:0; }
 /* The title, the body and the footer share one axis, the form measure (spec §2.2 同轴): each is padded to the same centred column. */
 .feed-setup-panel { --feed-form-inline: max(32px, calc((100% - var(--measure-form, 760px)) / 2)); }
@@ -259,13 +215,9 @@ body.immersive-workbench .feed-workbench .feed-setup-panel .feed-capture-rule[da
   .feed-source-tabs button, .feed-rule-modes button { min-height:44px; }
 }
 
-${singlePage(`html[data-directory-beside] ${F}`)}
 @container feed-workbench (max-width: 820px) {
-  ${singlePage(F)}
-  ${F} .feed-column-head { padding: 16px 16px 0; }
-  ${F} > .feed-column > .feed-stage-toolbar { padding: 12px 16px 12px; }
-  ${F} > .feed-column > .mw-stage-list { padding: 0 8px 12px; }
-  ${F} .feed-column-foot { margin: 0 16px; }
+  ${F} .feed-list .mw-stage-entry { grid-template-columns: minmax(0, 1fr); gap: 4px; }
+  ${F} .feed-list .mw-stage-entry .mw-stage-leading { order: 0; }
   ${F} .feed-stage-detail > .feed-reader-bar[data-stage-back-only] { padding: 0 16px; }
   ${F} .plugin-stage-workspace .feed-stage-item-detail { padding: 8px 24px 48px; }
   ${F} .feed-stage-item-detail .feed-reader-head h1 { font-size: 20px; }
@@ -279,36 +231,18 @@ ${singlePage(`html[data-directory-beside] ${F}`)}
   .feed-setup-panel .feed-capture-rule-rechoose { flex: none; width: 100%; }
   .feed-setup-panel :is(.feed-capture-rule-actions, .feed-capture-rule-rechoose-actions) .mw-btn { min-height: 44px; }
 }
-/* A short Feed (a split pane, a low window) gives its height to the list: a tighter heading and cards, with pagination kept reachable. */
 @container feed-workbench (max-height: 560px) {
-  ${F} .feed-column-head { padding-top: 12px; }
-  ${F} .feed-scope { min-height: 38px; padding-block: 4px; }
-  ${F} .feed-scope-copy small { display: none; }
-  ${F} > .feed-column > .feed-stage-toolbar { gap: 8px; padding-block: 8px; }
-  ${F} .feed-search-row { height: 32px; }
-  ${F} .feed-quick-filter .mw-toggle { min-height: 26px; }
-  ${F} .feed-column .mw-stage-entry { padding: 8px 12px; }
-  ${F} .feed-column .mw-stage-entry .feed-entry-copy strong { -webkit-line-clamp: 1; }
-  ${F} .feed-column-foot { padding-block: 6px; flex-wrap: wrap; }
   ${F} .feed-stage-detail > .feed-reader-bar[data-stage-back-only] { height: 44px; min-height: 44px; }
-}
-/* A very short pane (a split under a split) keeps every control, with tighter heading and toolbar, so a few items still show
-   between the header and the pane's edge. */
-@container feed-workbench (max-height: 420px) {
-  ${F} .feed-column-head { padding-top: 8px; }
-  ${F} .feed-scope { min-height: 32px; }
-  ${F} > .feed-column > .feed-stage-toolbar { gap: 4px; padding-block: 4px; }
 }
 
 @media (pointer: coarse) {
   ${F} .feed-scope { min-height: 48px; }
   ${F} .feed-source-nav { min-height: 52px; }
-  ${F} .feed-column-actions [data-mw-help-auto] { min-height: 44px; }
-  ${F} .feed-column-actions .mw-btn:not([data-mw-help-auto]),
-  ${F} .feed-search-row .feed-filter-trigger { width: 44px; height: 44px; min-height: 44px; }
-  ${F} .feed-quick-filter .mw-toggle { min-height: 44px; }
-  ${F} .feed-search-row, ${F} .feed-search-row .feed-stage-search { height: 44px; }
-  ${F} .feed-column .mw-stage-entry .feed-entry-copy strong { font-size: 15px; }
+  ${F} .feed-source-actions [data-mw-help-auto] { min-height: 44px; }
+  ${F} .feed-source-actions .mw-btn:not([data-mw-help-auto]),
+  ${F} .feed-filter-trigger { width: 44px; height: 44px; min-height: 44px; }
+  ${F} .mw-directory-views .mw-toggle { min-height: 44px; }
+  ${F} .feed-list .mw-stage-entry .feed-entry-copy strong { font-size: 15px; }
   ${F} .feed-stage-item-detail .feed-reader-actions > .mw-btn { min-height: 44px; }
 }
 
@@ -445,9 +379,7 @@ ${singlePage(`html[data-directory-beside] ${F}`)}
 }
 
 /* Feed-owned rules migrated out of shared workbench and design-system sheets (PEQ-08, PG-070). */
-body.immersive-workbench .feed-stage-toolbar .feed-directory-tools,
-body.immersive-workbench .feed-stage-toolbar .feed-directory-toolbar,
-body.immersive-workbench .feed-stage-toolbar .feed-filter-control { padding: 0; margin: 0; min-height: 26px; height: 26px; display: flex; align-items: center; gap: 0; }
+
 body.immersive-workbench .feed-source-tabs:not(:has(button:not([hidden]) ~ button:not([hidden]))) { display: none; }
 body.immersive-workbench .feed-source-tabs button { transition: color var(--dur-hover) var(--ease-quint), border-color var(--dur-move) var(--ease-quint); }
 body.immersive-workbench .feed-source-tabs button:hover:not([aria-current]) { color: var(--ink-soft); border-bottom-color: var(--line-strong); }
@@ -465,7 +397,7 @@ body.immersive-workbench .feed-source-tabs button:hover:not([aria-current]) { co
   .feed-source-save > .mw-btn { min-height: 44px; }
   .feed-reader-footer { --control-h: 44px; }
   /* 16px keeps a phone from zooming into the field. */
-  ${F} .feed-search-row .feed-stage-search input { font-size: 16px; }
+  ${F} .mw-page-head__search input { font-size: 16px; }
 }
 @container plugin-stage (max-width: 640px) {
   .feed-task-dialog-shell { max-height: calc(100dvh - 18px); }

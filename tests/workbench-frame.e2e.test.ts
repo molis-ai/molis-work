@@ -254,7 +254,8 @@ test("the directory and the page beside it stand on one ground with nothing draw
   const feed = builtinPluginUuid("feed");
   await b.plugin(feed);
   const frame = await pluginFrameBrowser(t, b, feed);
-  await frame.waitFor("document.querySelector('[data-feed-column]')?.checkVisibility()");
+  // DGT-05. With the directory already open, the page shows the real empty state, including the add action.
+  await frame.waitFor("document.querySelector('[data-slot=directory-page] [data-feed-empty] [data-feed-add-toggle]')?.checkVisibility()");
   await check(feed);
   await b.click("[data-bar-you]");
   await b.click('#mw-account-menu [data-directory-open="settings"]');

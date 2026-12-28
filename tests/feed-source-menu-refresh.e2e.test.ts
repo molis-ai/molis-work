@@ -41,7 +41,10 @@ async function page(b: Browser, t: TestContext, width = 390, height = 640) {
   b.observePageClient(builtinPluginUuid("feed"), `window.t403Reads={total:0,pending:0,holdNext:false,held:false};
     ${observePageRefresh}
       t403Reads.host=host;const read=host.view.readData;host.view.readData=async(...args)=>{
-        const hold=t403Reads.holdNext;t403Reads.holdNext=false;t403Reads.total++;t403Reads.pending++;
+        const item=t403Reads.holdItem && !args[0]?.object && JSON.parse(args[0]?.input?.filter || "{}").item_id;
+        const hold=t403Reads.holdNext || (item && item===t403Reads.holdItem);
+        if(hold){t403Reads.holdNext=false;t403Reads.holdItem=null;t403Reads.heldItem=item;}
+        t403Reads.total++;t403Reads.pending++;
         const released=hold?new Promise(resolve=>t403Reads.release=resolve):null;
         try{const page=await read(...args);if(hold){t403Reads.held=true;await released;}return page;}
         finally{t403Reads.pending--;if(hold){t403Reads.held=false;t403Reads.release=null;}}
@@ -202,7 +205,7 @@ for (const plugin of ['feed', 'inbox'] as const) {
   test(`${plugin} keeps its list after a failed refresh, reports the error and can refresh again`, async t => {
     const b = await browser(t), id = builtinPluginUuid(plugin);
     const frame = await pluginFrameBrowser(t, b, id);
-    const selector = plugin === 'feed' ? '[data-feed-column]' : '[data-inbox-list]';
+    const selector = plugin === 'feed' ? '[data-feed-list]' : '[data-inbox-list]';
     b.observePageClient(id, `${observePageRefresh}
       const read = host.view.readData;
       window.failRead = false;
@@ -573,6 +576,69 @@ async function sourceArticle(b: Browser, name: string, title = name) {
   return { name, source: source.source_id, item: item.item_id, record: source };
 }
 
+// DGT-05
+test("Feed shows the full directory in the page, then replaces it with the article and comes back", { timeout: 90_000 }, async t => {
+  const b = await browser(t), plugin = builtinPluginUuid("feed");
+  const { item, source } = await sourceArticle(b, "研究库", "周一确认仓库交货日期");
+  const service = createLocalFeedSourceService(b.store.db, b.projectId!);
+  const { source: second } = await service.register({ kind: "web_query", query: "项目动态", name: "项目动态" });
+  const at = Date.now();
+  for (const [index, title] of ["同步会议纪要", "新一版交付计划", "打样进展", "客户反馈", "确认装箱清单", "核对三月预算"].entries()) {
+    service.feed.ingestItem({ source: second, externalId: String(index), title, summary: title, body: title,
+      occurredAt: new Date(at - (index + 1) * 60_000).toISOString(), attention: false });
+  }
+  await page(b, t, 1800, 1054);
+  const view = child(b);
+  const row = `[data-directory-plugin="${plugin}"][data-directory-row="${item}"]`;
+  const list = "document.querySelector('[data-slot=directory-page][data-feed-list]')";
+  const all = `${list}?.checkVisibility() && [...document.querySelectorAll('[data-feed-entry-id]')].filter(item => item.checkVisibility()).length === 7`;
+  const article = `document.querySelector('[data-feed-detail="${item}"]')?.checkVisibility()`;
+  await view.waitFor(all);
+  await b.click("[data-directory-toggle]");
+  await b.waitFor(`document.querySelector('${row}')?.checkVisibility()`);
+  // The sidebar offers only a sample. All seven messages, even the older one, fit in the full page.
+  assert.equal(await b.evaluate(`document.querySelectorAll('[data-directory-plugin="${plugin}"][data-directory-row]').length`), 6);
+  await view.waitFor(all);
+  assert.deepEqual(await view.evaluate(`(() => {
+    const list = ${list}, search = list.querySelector('[data-feed-search]');
+    return [list.offsetWidth === document.querySelector('[data-feed-workbench]').clientWidth,
+      getComputedStyle(list).overflowY, getComputedStyle(list).overscrollBehaviorY,
+      getComputedStyle(search).borderTopWidth, getComputedStyle(search).boxShadow, getComputedStyle(search).backgroundColor,
+      search.closest('.mw-input-group')?.checkVisibility(), list.innerText.includes("核对三月预算")];
+  })()`), [true, "auto", "contain", "0px", "none", "rgba(0, 0, 0, 0)", true, true]);
+  await shot(b, "directory-before-reading");
+  await view.click("[data-feed-search]");
+  await b.command("Input.insertText", { text: "没有这个关键词" }, b.sessionId);
+  await view.waitFor("document.querySelector('[data-feed-no-results]')?.checkVisibility() && !document.querySelector('[data-feed-empty-title]').checkVisibility()");
+  await view.click("[data-feed-clear-filters]");
+  await view.waitFor(all);
+  const press = async (key: string, keyCode: number) => {
+    const params = { key, code: key, windowsVirtualKeyCode: keyCode };
+    // Activating a native button with Enter requires the carriage return.
+    await b.command("Input.dispatchKeyEvent", { type: "keyDown", ...params, ...(key === "Enter" && { text: "\r", unmodifiedText: "\r" }) }, b.sessionId);
+    await b.command("Input.dispatchKeyEvent", { type: "keyUp", ...params }, b.sessionId);
+  };
+  await view.evaluate(`document.querySelector('[data-feed-entry-id="${item}"]').focus()`);
+  await view.waitFor(`document.activeElement.matches('[data-feed-entry-id="${item}"]')`);
+  await press("Enter", 13);
+  await view.waitFor(`${article} && !${list}.checkVisibility()
+    && document.querySelector('[data-feed-detail="${item}"][data-feed-detail-read=read]')
+    && document.activeElement.matches('[data-feed-entry-detail="${item}"] [data-feed-collapse]')`);
+  await shot(b, "directory-in-place");
+  await press("Escape", 27);
+  await view.waitFor(`${all} && document.activeElement.matches('[data-feed-entry-id="${item}"]')`);
+  await b.click(row);
+  await view.waitFor(`${article} && !${list}.checkVisibility()`);
+  await view.click(`[data-feed-detail="${item}"] [data-open-source-record]`);
+  await view.waitFor(`${list}?.checkVisibility() && document.querySelector('[data-feed-task-toggle="${source}"]')?.getAttribute("aria-current") === "page"`);
+  await view.click("[data-feed-view=settings]");
+  await view.waitFor(`document.querySelector('[data-feed-task-config="${source}"] [data-source-settings]')?.checkVisibility()`);
+  assert.equal(await view.evaluate(`${list}.checkVisibility()`), false);
+  await view.click("[data-feed-sources-close]");
+  await b.click("[data-directory-toggle]");
+  await view.waitFor(`${list}?.checkVisibility() && document.querySelector('[data-feed-rail-toggle]')?.checkVisibility()`);
+});
+
 // DGT-02
 test("Directory tools search and filter Feed without a second list beside the reader", { timeout: 90_000 }, async t => {
   const b = await browser(t), plugin = builtinPluginUuid("feed");
@@ -583,6 +649,7 @@ test("Directory tools search and filter Feed without a second list beside the re
   const row = (item: string) => `[data-directory-plugin="${plugin}"][data-directory-row="${item}"]`;
   await b.click("[data-directory-toggle]");
   await b.waitFor(`document.querySelector('${row(first.item)}')?.checkVisibility()`);
+  await view.waitFor("document.querySelector('[data-feed-list]')?.checkVisibility()");
   await b.click(group + " [data-dir-search]");
   await b.waitFor(`document.activeElement.matches('${group} [data-dir-query]')`);
   // The response redraws the input while the person has selected a query to replace it.
@@ -601,7 +668,7 @@ test("Directory tools search and filter Feed without a second list beside the re
   assert.equal(await b.evaluate(`document.querySelector('${row(other.item)} mark')?.textContent`), "晚报");
   await b.click(row(other.item));
   const reading = `document.querySelector('[data-feed-detail="${other.item}"]')?.checkVisibility()`;
-  await view.waitFor(`${reading} && !document.querySelector('[data-feed-column]').checkVisibility()`);
+  await view.waitFor(`${reading} && !document.querySelector('[data-feed-list]').checkVisibility()`);
   await shot(b, "directory-reader");
   await b.click(group + " [data-dir-close]");
   await b.waitFor(`document.querySelector('${row(first.item)}')?.checkVisibility()`);
@@ -626,10 +693,66 @@ test("Directory tools search and filter Feed without a second list beside the re
   await b.waitFor(`document.querySelector('${group}').closest('section').querySelector('.mw-text-dir__note')?.checkVisibility()`);
   await shot(b, "directory-saved");
   await b.click("[data-directory-toggle]");
-  await view.waitFor(`${reading} && document.querySelector('[data-feed-column]')?.checkVisibility()`);
+  await view.waitFor(`${reading} && !document.querySelector('[data-feed-list]').checkVisibility()`);
   await b.click("[data-directory-toggle]");
   await b.click(group + " [data-dir-add]");
   await view.waitFor("document.querySelector('[data-feed-choose-kind=\"source:custom-rss\"]')?.checkVisibility()");
+});
+
+// DGT-06
+test("Feed opens the complete filtered page from the directory and reaches messages beyond both page sizes", { timeout: 120_000 }, async t => {
+  const b = await browser(t), plugin = builtinPluginUuid("feed");
+  const service = createLocalFeedSourceService(b.store.db, b.projectId!);
+  const { source } = await service.register({ kind: "web_query", query: "供应商", name: "采购" });
+  const at = Date.now();
+  for (let i = 0; i <= 200; i++) {
+    const title = "交期确认 " + i;
+    service.feed.ingestItem({ source, externalId: String(i), title, summary: title, body: title,
+      occurredAt: new Date(at - i * 60_000).toISOString(), attention: false });
+  }
+  // None of the articles mention the new source name. Both searches must match its current name before paging.
+  await service.update(source.source_id, { name: "物流动态" });
+  await sourceArticle(b, "通知", "另一个来源的消息");
+  await page(b, t, 1440, 900);
+  const view = child(b);
+  await b.click("[data-directory-toggle]");
+  const group = `[data-dir-owner="${plugin}"]`, more = `[data-directory-more][data-directory-place="${plugin}"]`;
+  await b.waitFor(`document.querySelector('${group} [data-dir-search]')?.checkVisibility()`);
+  await b.click(group + " [data-dir-search]");
+  await b.command("Input.insertText", { text: "物流" }, b.sessionId);
+  await b.click(group + " [data-dir-menu]");
+  await b.click(group + ' [data-dir-value="unread"]');
+  await b.waitFor(`document.querySelector('${more}')?.checkVisibility()
+    && document.querySelectorAll('[data-directory-plugin="${plugin}"][data-directory-row]').length === 60`);
+  await b.click(more);
+  const visible = "[...document.querySelectorAll('[data-feed-entry-id]')].filter(row => row.checkVisibility())";
+  await view.waitFor(`document.querySelector('[data-feed-search]')?.value === '物流'
+    && document.querySelector('[data-feed-quick=unread]')?.ariaPressed === 'true'
+    && ${visible}.length === 200 && ${visible}.every(row => row.dataset.feedEntryTitle.startsWith('交期确认'))
+    && document.querySelector('[data-feed-page]')?.checkVisibility()`);
+  await view.evaluate("document.querySelector('[data-feed-page]').scrollIntoView({ block: 'center' })");
+  await view.click("[data-feed-page]");
+  await view.waitFor(`${visible}.length === 201 && !document.querySelector('[data-feed-page]').checkVisibility()`);
+  const last = '[data-feed-entry-title="交期确认 200"]';
+  await view.evaluate(`document.querySelector('${last}').scrollIntoView({ block: "center" })`);
+  // Hold the read-mark refresh past Back. Its single row must not replace the full list or reset its scroll.
+  const position = await view.evaluate<number>("document.querySelector('[data-feed-list]').scrollTop");
+  assert.ok(position > 0);
+  const itemId = await view.evaluate<string>(`document.querySelector('${last}').dataset.feedItemId`);
+  await view.evaluate(`t403Reads.holdItem = ${JSON.stringify(itemId)}`);
+  await view.click(last);
+  await view.waitFor("t403Reads.held && document.querySelector('[data-feed-detail-read=read] h1')?.innerText === '交期确认 200'");
+  assert.equal(await view.evaluate("t403Reads.heldItem"), itemId);
+  await view.click("[data-feed-entry-detail]:not([hidden]) [data-feed-collapse]");
+  await view.waitFor("document.querySelector('[data-feed-list]')?.checkVisibility()");
+  await view.evaluate("t403Reads.release()");
+  await view.waitFor(`t403Reads.pending === 0 && document.querySelector('[data-feed-search]')?.value === '物流'
+    && document.querySelector('[data-feed-list]').scrollTop > 0 && ${visible}.length === 200`);
+  assert.equal(await view.evaluate(`(() => {
+    const list = document.querySelector('[data-feed-list]').getBoundingClientRect();
+    const previous = document.querySelector('[data-feed-entry-title="交期确认 199"]').getBoundingClientRect();
+    return previous.top >= list.top && previous.bottom <= list.bottom;
+  })()`), true);
 });
 
 test("Opening an unread result preserves the reading position and updates the count in the directory", { timeout: 90_000 }, async t => {
@@ -658,7 +781,7 @@ test("Opening an unread result preserves the reading position and updates the co
 
   // The installed plugin runs under its database permissions. Exercise a full page there as well.
   const feed = createLocalFeedApplication(b.store.db, undefined, b.projectId!);
-  feed.ingestItem({ source: article.record, externalId: "later", title: "报价更新", summary: "", body: "",
+  const { item: later } = feed.ingestItem({ source: article.record, externalId: "later", title: "报价更新", summary: "", body: "",
     occurredAt: new Date().toISOString(), attention: false });
   const { groups } = await b.web.post<{ groups: { sections: { rows: { id: string; retained?: boolean }[] }[]; more: number }[] }>(
     `/projects/${b.projectId}/api/directory/list`, {
@@ -666,6 +789,17 @@ test("Opening an unread result preserves the reading position and updates the co
     });
   assert.equal(groups[0]?.more, 1);
   assert.deepEqual(groups[0]?.sections.flatMap(s => s.rows.map(r => [r.id, r.retained])), [[article.item, true]]);
+
+  // Back from a directory item returns to the plugin tab. A read row then leaves the unread group.
+  const next = `[data-directory-row="${later.item_id}"]`;
+  await b.click(group + " [data-dir-menu]");
+  await b.click(group + ' [data-dir-value="unread"]');
+  await b.waitFor(`${count} === "1 条" && document.querySelector('${next}')?.checkVisibility()`);
+  await b.click(next);
+  await b.waitFor(`${count} === "0 条" && document.querySelector('${next}')?.getAttribute("aria-current") === "page"`);
+  await child(b).click(`[data-feed-entry-detail="${later.item_id}"] [data-feed-collapse]`);
+  await child(b).waitFor("document.querySelector('[data-feed-list]')?.checkVisibility()");
+  await b.waitFor(`${count} === "0 条" && !document.querySelector('${next}')`);
 });
 
 test("Feed finds saved history after removing its source in both lists", { timeout: 90_000 }, async t => {
@@ -709,6 +843,11 @@ test("Feed reads the directory's article outside the current source and keeps it
   const detail = `document.querySelector('[data-feed-detail="${other.item}"]')`;
   await view.waitFor(`${detail}?.checkVisibility()`);
   assert.ok(await view.evaluate(`${detail}.innerText.includes('South')`));
+  await view.click(`[data-feed-entry-detail="${other.item}"] [data-feed-collapse]`);
+  await view.waitFor(`document.querySelector('[data-feed-list]')?.checkVisibility()
+    && document.querySelector('[data-feed-entry-id="${first.item}"]')?.checkVisibility()
+    && !document.querySelector('[data-feed-entry-id="${other.item}"]')?.checkVisibility()`);
+  await shot(b, "directory-phone");
 });
 
 test("Global search opens the selected source in its owner's declared record view", { timeout: 90_000 }, async t => {
@@ -760,7 +899,7 @@ test("Global search opens the selected source in its owner's declared record vie
   assert.equal(await b.evaluate(notice), false);
 });
 
-test("91B-2 Feed: the list stays beside the article, opening turns the row's ring to read, and 忽略 steps the row out and is undone from the workbench's toast", { timeout: 120_000 }, async t => {
+test("91B-2 Feed: the article takes the page, opening turns the row's ring to read, and 忽略 steps the row out and is undone from the workbench's toast", { timeout: 120_000 }, async t => {
   const b = await browser(t);
   const service = createLocalFeedSourceService(b.store.db, b.projectId!);
   const { source } = await service.register({ kind: "web_query", query: "reading", name: "Reading" });
@@ -774,12 +913,12 @@ test("91B-2 Feed: the list stays beside the article, opening turns the row's rin
   await view.waitFor(`document.querySelector('${row(second!)}')?.checkVisibility()`);
   assert.equal(await view.evaluate(`document.querySelector('${row(second!)} svg.mw-state-ring').dataset.mwState`), "unread");
 
-  // Opening marks the article read, and the row's ring says so in place; the list and its search stay beside the article.
+  // Opening marks the article read, and the row's ring says so in place; the record takes the full area until the list returns.
   await view.click(row(second!));
   await view.waitFor(`document.querySelector('[data-feed-detail="${second}"]')?.checkVisibility()
     && document.querySelector('${row(second!)} svg.mw-state-ring')?.dataset.mwState === 'read'`);
-  assert.equal(await view.evaluate(`[document.querySelector('[data-feed-search]'), document.querySelector('${row(first!)}'), document.querySelector('${row(third!)}')].every(node => node.checkVisibility())`), true,
-    "the column keeps its search and rows while an article is open");
+  assert.equal(await view.evaluate(`[document.querySelector('[data-feed-search]'), document.querySelector('${row(first!)}'), document.querySelector('${row(third!)}')].every(node => !node.checkVisibility())`), true,
+    "the page shows one article without a second column");
 
   // 忽略 asks nothing: the row leaves where it stood, the count follows and the keyboard lands on the row that took its place.
   await view.click(`[data-feed-detail="${second}"] [data-feed-action=archive]`);

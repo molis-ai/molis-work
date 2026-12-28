@@ -799,6 +799,16 @@ export function answersModel(caller: Pick<ActionCallContext, "audience" | "for_m
   return caller.for_model === true || modelReadsAction(caller);
 }
 
+/**
+ * The plugins behind a call, whoever's it is: the one it is made as or for, the one whose action directory handed it on, the one whose page set it
+ * off (`page`, which only the Host can tell) and those whose running actions it is made inside. Everything that asks who may have what a call reaches
+ * asks these, so no road leaves one out. Whom its answer goes to besides is `answers_plugins`.
+ */
+export function pluginsBehind(caller: Pick<ActionCallContext, "principal" | "host_plugin" | "delegated_by" | "enclosing_plugins">, page?: string): readonly string[] {
+  const named = [caller.principal?.kind === "plugin" ? caller.principal.plugin_uuid : undefined, caller.host_plugin?.plugin_id, caller.delegated_by, page, ...(caller.enclosing_plugins ?? [])];
+  return [...new Set(named.filter((id): id is string => typeof id === "string" && id.length > 0))];
+}
+
 /** Query results carrying an optional action's availability keep the same decision for both audiences. */
 export function actionAvailabilityReason(caller: Pick<ActionCallContext, "audience">, availability: ActionAvailability): string | null {
   if (availability.available) return null;

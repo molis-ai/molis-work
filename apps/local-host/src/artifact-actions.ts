@@ -3,7 +3,7 @@ import type { ArtifactReference, ArtifactVersionRecord } from "@molis-ai/molis-w
 import {
   ActionError, isArtifactDocumentAction, LOCAL_PERSON_ACTOR_ID,
   type ActionCallContext, type ActionClient, type ActionDefinition, type ActionProvider,
-  type ActionProviderRegistration, type ArtifactLinkSubjectsResult, type FileContent,
+  type ActionProviderRegistration, type ArtifactLinkSubjectsResult, type FileContent, pluginsBehind,
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isPluginWiringError, portTypeKey } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { isPluginUuid } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
@@ -97,8 +97,7 @@ export function bindArtifactPluginInput(platforms: readonly PluginPlatform[], ar
 export function artifactDocumentAuthority(stores: (projectId: string) => ProjectVersionStores | undefined) {
   return (caller: ActionCallContext, definition: ActionDefinition, provider: ActionProvider, input: unknown) => {
     if (!isArtifactDocumentAction(definition.action)) return;
-    const consumers = [...new Set([caller.principal?.kind === "plugin" ? caller.principal.plugin_uuid : undefined,
-      ...(caller.artifact_read_callers ?? []).map(installation => installation.plugin_id), caller.delegated_by, setOffByPluginPage(caller), ...(caller.enclosing_plugins ?? [])])].filter(isPluginUuid);
+    const consumers = [...new Set([...pluginsBehind(caller, setOffByPluginPage(caller)), ...(caller.artifact_read_callers ?? []).map(installation => installation.plugin_id)])].filter(isPluginUuid);
     if (!consumers.length) return;
     const value = input && typeof input === "object" ? (input as { reference?: Partial<ArtifactReference> }).reference : undefined;
     if (!value || !isUuid(value.version_uuid)) throw new ActionError("actions.input_invalid", "Artifact read requires an exact version", { text_key: "common.error.invalid" });

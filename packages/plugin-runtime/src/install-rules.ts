@@ -525,12 +525,7 @@ export function enclosingPluginsOf(outer: Pick<ActionCallContext, "principal" | 
   return unique.length ? { enclosing_plugins: Object.freeze(unique) } : {};
 }
 
-/** What a call made inside another carries of whom it answers: inside one that answers a model, or plugins, it answers those too, whoever it is made as. */
+/** What a call made inside another carries of whom it answers: inside one that answers a model, or plugins, it answers those too, whoever it is made as and however long after (a job it keeps). */
 export function forModelOf(outer: Pick<ActionCallContext, "audience" | "for_model" | "answers_plugins"> | undefined): Pick<ActionCallContext, "for_model" | "answers_plugins"> {
-  return { ...(outer && answersModel(outer) ? { for_model: true as const } : {}), ...answersPluginsOf(outer) };
-}
-
-/** The plugins alone, for work that goes on after the call (a kept job). */
-export function answersPluginsOf(outer: Pick<ActionCallContext, "answers_plugins"> | undefined): Pick<ActionCallContext, "answers_plugins"> {
-  return outer?.answers_plugins?.length ? { answers_plugins: outer.answers_plugins } : {};
+  return { ...(outer && answersModel(outer) ? { for_model: true as const } : {}), ...(outer?.answers_plugins?.length ? { answers_plugins: outer.answers_plugins } : {}) };
 }

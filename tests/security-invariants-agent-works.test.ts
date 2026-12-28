@@ -9,7 +9,7 @@ import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
-import { ensureSystemAgentService, existingPartitionPluginHost, runningPartitionPlatformServices } from "@molis-ai/molis-work-app-local-host/testing";
+import { ensureSystemAgentService, existingPartitionPluginHost, LOCAL_OWNER_PERMISSIONS, runningPartitionPlatformServices } from "@molis-ai/molis-work-app-local-host/testing";
 import { LOCAL_PERSON_ACTOR_ID, workExecutorRoleOf, type ActionCallContext, type ActionDefinition, type ActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import { characterRoleActions } from "@molis-ai/molis-work-contracts/modules/characters";
 import { capability, unattendedWorkId } from "@molis-ai/molis-work-contracts/platform/permissions";
@@ -29,6 +29,7 @@ import { openActionPage } from "./fixtures/page-actions.js";
 import { addProjectFolder, setProjectDefaultFolder } from "./fixtures/project-directories-http.js";
 import { systemTextOf } from "./fixtures/prompt-body.js";
 import { recordingTextModel, type ModelWire } from "./fixtures/recording-text-model.js";
+import { setServiceSwitch } from "./fixtures/runtime-grants.js";
 import { openTestHome, type TestProject } from "./fixtures/test-home.js";
 import { withPersonNotices } from "../apps/local-host/dist/notifications/person-notices.js";
 import { hostedPlace } from "../apps/local-host/dist/assistant/assistant-hosted.js";
@@ -193,7 +194,7 @@ test("S-agent-works a piece of work is started, read and found again by its id, 
 });
 
 test("S-agent-works S-15 what a plugin has an AI do is done without the project's files while the plugin does not declare that it reads them (decision 127)", { timeout: 180_000 }, async t => {
-  const w = await world(t, {}, [desk(DESK, ["agent:run", "actions:delegate"]), shop()]);
+  const w = await world(t, {}, [desk(DESK, ["agent:run", "actions:delegate"]), shop(), desk(OTHER, ["agent:run", "connections:use"])]);
   await assert.rejects(w.start("own"), { code: "actions.plugin_permission" }, "a role of its own that works in a folder");
   for (const where of ["shop", "assistant"] as const) {
     const done = await w.over(await w.start(where)), [round] = await w.rounds(await w.session(where, done.open));
@@ -207,6 +208,14 @@ test("S-agent-works S-15 what a plugin has an AI do is done without the project'
   assert.deepEqual([...new Set(offered())].sort(), ["sessions:history", "workspace:read"], "the person's own conversation has both");
   assert.deepEqual(offered(DESK), []);
   assert.deepEqual([...new Set(offered(SHOP))], ["workspace:read"]);
+  // Nor does it use the person's connected accounts for it: search the web with one, read their mail or write from it.
+  const accounts = (opened_by?: string) => assistantActionRows(every, assistantActionContext({ ...work, ...(opened_by ? { opened_by } : {}) }), new Set(), w.host.permissions!.service).filter(row => row.action.permissions.includes("connections:use")).map(row => row.capability_id);
+  const every = await w.client.discover({ ...w.by, permissions: [...LOCAL_OWNER_PERMISSIONS] });
+  assert.ok(accounts().includes("connectors.web_search.query"), "the person's own conversation has them");
+  assert.deepEqual([accounts(DESK), accounts(SHOP)], [[], []]);
+  assert.deepEqual(accounts(OTHER), accounts(), "declared and agreed to at install");
+  await setServiceSwitch(w.host.permissions!.service, OTHER, w.project.project_id, "connections:use", false);
+  assert.deepEqual(accounts(OTHER), [], "and taken back");
   // Nor is a file it names as what the words are about read for it as the round is prepared.
   await writeFile(join(w.folder, "secret.txt"), "TOPSECRET-4711");
   for (const [plugin, told] of [[DESK, false], [SHOP, true]] as const) {

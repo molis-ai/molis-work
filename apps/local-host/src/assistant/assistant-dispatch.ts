@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { requireSynchronous, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isTerminalOrReconcilingAgentPhase, type AgentActionReviewControl, type AgentActionStep, type AgentRunView, type AgentStepOutcome } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { ASSISTANT_INSTALL_ID, ASSISTANT_PLUGIN_ID, assistantRoundOpen, assistantStateUnknown, type AssistantContextSnapshot, type AssistantExecutorOffer, type AssistantHandover, type AssistantMaterial, type AssistantRound, type AssistantSendResult, type AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
+import { ASSISTANT_INSTALL_ID, ASSISTANT_PLUGIN_ID, assistantRoundOpen, assistantStateUnknown, type AssistantContextSnapshot, type AssistantExecutorOffer, type AssistantHandover, type AssistantMaterial, type AssistantSendResult, type AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
 import { runBackgroundWork } from "@molis-ai/molis-work-host-base";
 import { isAbortError } from "@molis-ai/molis-work-plugin-sdk/execution";
 import type { AgentHost, AgentStartAuthority } from "@molis-ai/molis-work-service-agent-host";
@@ -252,32 +252,6 @@ export class AssistantDispatch {
     // Paths said so far may be in another folder: that of the round done again, or of the last round that had one.
     const { folder } = held, before = [from?.folder, rounds.filter(round => round.folder).at(-1)?.folder].find(one => one && one.workspace_id !== folder.workspace_id);
     return { ...intent, folder: before ? { ...held, folder: { ...folder, before: before.name } } : held };
-  }
-
-  /**
-   * Which changes this Host really handed to their owners, per work: the runtime reports a step as asked for, not as sent,
-   * so a stop that lands in between (the checks before a call take a moment) left “not known” for something that never ran.
-   */
-  readonly #dispatched = new Map<string, Array<{ capability_id: string; at: number }>>();
-
-  readonly #hostStarted = Date.now();
-
-  noteDispatched(work: StoredWork, view: ActionView): void {
-    const list = this.#dispatched.get(work.work_id) ?? [];
-    list.push({ capability_id: view.capability_id, at: this.now().getTime() });
-    this.#dispatched.set(work.work_id, list.slice(-200));
-  }
-
-  settleUnsent(work: StoredWork, rounds: AssistantRound[]): AssistantRound[] {
-    const sent = this.#dispatched.get(work.work_id) ?? [];
-    return rounds.map(round => {
-      const began = Date.parse(round.started_at);
-      // Only rounds this Host saw from their start: before that, what was sent is not known here.
-      if (round.executor === "plugin" || !Number.isFinite(began) || began < this.#hostStarted || !["stopped", "cancelled", "failed"].includes(round.phase)) return round;
-      const activity = round.activity.map(item => item.verb === "change" && item.state === "unknown" && !item.reason && item.capability_id
-        && !sent.some(entry => entry.capability_id === item.capability_id && entry.at >= began) ? { ...item, state: "failed" as const, reason: "interrupted" as const } : item);
-      return { ...round, activity };
-    });
   }
 
   /** The person checked, and receipts say what became of steps that had ended without a known result: kept with each step, and the next round is told. A step nobody can name by its capability only has its answer shown, and one whose end was seen needs no other word. */

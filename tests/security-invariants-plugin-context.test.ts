@@ -272,7 +272,7 @@ test("S-plugin-context PCX-11 an Assistant round joins what the Agent host and t
     actionClient: () => ({ discover: async () => [view], discoverOne: async () => view, invoke: async (caller: ActionCallContext) => { seen.push(caller.context_reader); return {}; } }) } as unknown as Parameters<typeof assistantRoundActions>[0];
   const work = { work_id: "w1", title: "整理周报", scope: { kind: "project", project_id: "p1" }, project_ref: { kind: "project", project_id: "p1" } } as unknown as Parameters<typeof assistantRoundActions>[1];
   const weekly = { source: { kind: "plugin" as const, plugin_id: "p" }, skill_id: "weekly", install_id: "i" }, monthly = { ...weekly, skill_id: "monthly" };
-  const actionsOf = (turn: PluginContextReader | undefined) => assistantRoundActions(host, work, () => new Set(), none, none, none, none, none, none, none, turn, none, [weekly]).actions!;
+  const actionsOf = (turn: PluginContextReader | undefined) => assistantRoundActions(host, work, () => new Set(), none, none, none, none, none, none, turn, none, [weekly]).actions!;
 
   const round: PluginContextReader = { message: () => ({ text: "帮我改成周报", occurred_at: "2026-12-20T08:00:00.000Z" }), skills: () => ({ skills: [] }), work: () => ({ title: "会话", subject: null }) };
   const client = await actionsOf({ page: context_reader.page!, work: () => ({ title: "整理周报", subject: null }) })("prologue", { context: round });

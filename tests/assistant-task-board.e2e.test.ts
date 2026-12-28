@@ -1,3 +1,4 @@
+import { pageText } from "./fixtures/page-text.js";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { replayWork } from "./fixtures/assistant-stream-replay.js";
@@ -47,7 +48,7 @@ test("CUI-20–23: 30 tasks with three layers, local tabs, late snapshots and st
   const counts = await evaluate<string>("one('.assistant-board-ring').getAttribute('aria-label')");
   const ringState = "['.assistant-board-ring', '.assistant-board-ring .mw-task-mark'].map(selector => one(selector).dataset.state)";
   assert.deepEqual(await evaluate(ringState), ["wait", "waiting"], "a decision takes precedence over the running task");
-  for (const [state, number] of Object.entries({ "已完成": 12, "进行中": 1, "待处理": 1, "失败": 1, "核对中": 1, "未开始": 9, "跳过": 1 })) {
+  for (const [state, number] of Object.entries({ "已完成": 12, "进行中": 1, "待处理": 1, "失败": 1, "核对中": 1, "未开始": 9, [pageText("zh")("workbench.assistant-board.skipped")]: 1 })) {
     assert.ok(counts.includes(`${state} ${number} 项`), counts);
   }
   const layout = await evaluate<number[]>("size()");

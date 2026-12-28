@@ -157,8 +157,9 @@ async function directoryWordsOf(view: ActionView, list: DirectoryList, running: 
     return { ...(words ? { title: words } : {}), rows };
   });
   if (!list.tools || !release) return { sections };
-  const { search, filters, add } = list.tools;
+  const { page, search, filters, add } = list.tools;
   const tools: DirectoryTools<string> = {
+    ...(page && { page }),
     ...(search && { search: word(search) }),
     ...(filters && { filters: filters.map(({ id, label, choices }) => ({
       id, label: word(label), choices: choices.map(choice => ({ value: choice.value, label: word(choice.label) })),

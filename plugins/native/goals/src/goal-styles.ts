@@ -9,9 +9,9 @@
 export const GOALS_DETAIL_STYLES = `
   .goal-collection-shell { position: absolute; inset: 0; display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden; container: goal-board / inline-size; }
   .goal-collection-shell [hidden] { display: none !important; }
-  .goal-collection-shell > .goal-stage-list { position: relative; flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 16px var(--goal-axis) 32px; }
+  .goal-collection-shell > .goal-stage-list { position: relative; flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; padding-block: 16px 32px; padding-inline: var(--mw-wide-insets, var(--goal-axis)); }
   /* An empty archive or trash says so above its list, and how a Goal gets there. */
-  .goal-collection-empty { flex: none; padding: 40px var(--goal-axis) 8px; }
+  .goal-collection-empty { flex: none; padding-block: 40px 8px; padding-inline: var(--mw-wide-insets, var(--goal-axis)); }
   .goal-collection-empty .archive-empty { display: grid; justify-items: start; place-content: start; gap: 6px; min-height: 0; max-width: 56ch; padding: 0; text-align: left; }
   .goal-collection-empty .archive-empty > svg { width: 20px; height: 20px; color: var(--muted); }
   .goal-collection-empty .archive-empty h1 { margin: 0; color: var(--ink); font-size: 15px; font-weight: var(--weight-title, 600); }
@@ -36,8 +36,9 @@ export const GOALS_DETAIL_STYLES = `
   body.immersive-workbench .goal-node-workspace .document-pane > [data-goal-surface][data-goal-surface] { display: block; height: auto; max-height: none; min-height: 100%; padding: 0; overflow: visible; }
   body.immersive-workbench .goal-node-workspace :focus-visible { outline: var(--focus-stroke); outline-offset: var(--focus-stroke-inset); }
 
-  /* The document: one column, one left edge. */
-  body.immersive-workbench .goal-node-workspace :is(.goal-event-document, .trash-goal-document) { display: block; box-sizing: content-box; max-width: 880px; height: auto; max-height: none; margin: 0 auto; padding: 8px 32px 72px; overflow: visible; background: transparent; container-type: normal; }
+  /* The document and its editing form share the same margins, including room for the tools. */
+  body.immersive-workbench .goal-node-workspace { --goal-document-start: clamp(0px, var(--mw-page-center, 50%) - 472px, 100% - 944px); }
+  body.immersive-workbench .goal-node-workspace :is(.goal-event-document, .trash-goal-document) { display: block; box-sizing: content-box; max-width: 880px; height: auto; max-height: none; margin: 0 auto 0 var(--goal-document-start); padding: 8px 32px 72px; overflow: visible; background: transparent; container-type: normal; }
   body.immersive-workbench .goal-node-workspace .goal-workspace-hero { padding: 0; background: transparent; }
   body.immersive-workbench .goal-node-workspace .goal-info-popover { background: transparent; box-shadow: none; }
   body.immersive-workbench .goal-node-workspace .goal-info-popover > summary { display: none; }
@@ -119,7 +120,7 @@ export const GOALS_DETAIL_STYLES = `
 
   /* A sub-page (目标与要求, 完成要求, 记录模板) or a record form takes the Goal's place, on the same column and the same edge. */
   body.immersive-workbench .goal-node-workspace .goal-details-aside:has(.is-editing-goal) { overflow: hidden; }
-  body.immersive-workbench .goal-node-workspace .goal-event-document.is-editing-goal { position: absolute; inset: 0; display: flex; flex-direction: column; max-width: 880px; margin: 0 auto; padding: 8px 32px 0; }
+  body.immersive-workbench .goal-node-workspace .goal-event-document.is-editing-goal { position: absolute; inset: 0; display: flex; flex-direction: column; max-width: 880px; margin: 0 auto 0 var(--goal-document-start); padding: 8px 32px 0; }
   body.immersive-workbench .goal-node-workspace .goal-event-document.is-editing-goal > :not(.goal-layout) { display: none; }
   body.immersive-workbench .goal-node-workspace .goal-event-document.is-editing-goal .goal-layout { display: flex; flex: 1; min-height: 0; margin: 0; }
   body.immersive-workbench .goal-node-workspace .goal-event-document.is-editing-goal .timeline-pane { display: none; }

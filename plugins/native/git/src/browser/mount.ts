@@ -98,6 +98,7 @@ function gitClient(page: GitPage): void {
 
 /** Mount one contribution for this frame. The main view owns the draft and the pinned result. */
 export function mountGit(host: GitFactoryHost): void | null {
+  host.bindDirectoryPage?.({ capability_id: "git.directory.list", title: globalThis.t.text("git.directory.name") });
   const { root } = host;
   if (!(root instanceof HTMLElement)) return null;
   const scope = host.mountPluginClient(root);

@@ -67,7 +67,7 @@ export function createGoalsWorkbenchStage<TView extends GoalsPageView>(
       ${stageList}
       ${renderMomentumPlaceholder()}
       ${renderGoalKanban(view, selected?.goal.goal_id || "", view.goals)}
-      ${renderPageHead({ title: uiText.text("goals.directory.name"), className: "goal-stage-chrome", attrs: { "data-goal-stage-chrome": "" },
+      ${renderPageHead({ directory: true, title: uiText.text("goals.directory.name"), className: "goal-stage-chrome", attrs: { "data-goal-stage-chrome": "" },
         actions: renderButton({ label: uiText.text("goals.tree-ui.new-goal"), icon: "plus", variant: "primary", attrs: { "data-open-create": "" } }),
         more: { id: "goals-page-more", help: true, items: `<a class="mw-menu__item" role="menuitem" href="__PROJECT_RULES_SETTINGS__" data-goals-rules>${icon("shield")}<span data-slot="menu-item-label">${uiText("goals.workbench-stage.work-rules")}</span></a>` },
         views: `${goalsTreeRenderer.renderTreeChrome(view)}

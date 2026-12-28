@@ -397,10 +397,11 @@ export function createRender(options: Options) {
     heading.placedRows(work, rounds, -1); heading.waitingRows(work, rounds); heading.waitingRows(work, rounds, -1, put);
     rounds.forEach((round, at) => { putPageCards(round.started_at); put(conversation.renderRound(work!, round)); heading.placedRows(work, rounds, at, put); heading.waitingRows(work, rounds, at, put); });
     putPageCards(null); conversation.refreshSources();
-    if (work) conversation.forgetQuestions(work.work_id, true);
     receipts.after(thread, put, work && session.view);
     if (work) conversation.putReviews(thread, work, null, put);
     else for (const card of [...thread.children] as HTMLElement[]) if (card.dataset.review) conversation.removeReview(card);
+    conversation.putBelow(thread, work, put);
+    if (work) conversation.forgetQuestions(work.work_id, true);
     const withdrawn = work ? (session.view!.withdrawn_reviews ?? []) : [];
     [...thread.children as HTMLCollectionOf<HTMLElement>].forEach((card) => { if (card.dataset.withdrawn && !withdrawn.some((review) => review.review_id === card.dataset.withdrawn)) card.remove(); });
     for (const review of withdrawn) put(keyed(thread, "data-withdrawn", review.review_id, () => withdrawnCard(readText, review.summary)));

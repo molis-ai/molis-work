@@ -54,6 +54,7 @@ function sameDelegationPrincipal(a: DelegatingScope, b: DelegatingScope, pluginU
   if (!isDeepStrictEqual(ca.allowed_effects, cb.allowed_effects)) return false;
   if (delegationPersonEntry(ca, a.source?.direct_person_entry === true) !== delegationPersonEntry(cb, b.source?.direct_person_entry === true)) return false;
   if (!isDeepStrictEqual(enclosingPluginsOf(ca, pluginUuid), enclosingPluginsOf(cb, pluginUuid))) return false;
+  if (!isDeepStrictEqual(ca.answers_plugins, cb.answers_plugins)) return false;
   if (!ca.permissions.every(permission => cb.permissions.includes(permission))) return false;
   if (cb.allowed_actions !== undefined && !isDeepStrictEqual(ca.allowed_actions, cb.allowed_actions)) return false;
   return true;

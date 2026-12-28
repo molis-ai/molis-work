@@ -9,6 +9,7 @@ import type { PrologueStartInput } from "./prologue.js";
 import { RESULT_READERS } from "@molis-ai/molis-work-contracts/text-range";
 import { sameRef, prologueToolName, stageInstructions, type RoundState } from "./prologue-node-kit.js";
 import { watchReplyIds } from "./prologue-reply-ids.js";
+import { watchSourceLinks } from "./prologue-source-links.js";
 import type { PrologueWorkDelegation } from "./prologue-delegations.js";
 import type { RunDeps, ChildMaterials, ChildDispatches } from "./prologue-node-port.js";
 import type { SelectPrompt } from "../model-dispatch.js";
@@ -135,6 +136,7 @@ export function watchChild(deps: RunDeps, input: PrologueStartInput, index: Sess
       const scope = state.replyScopes.get(observed.childSession.ref.id);
       if (scope) scope.task = caller;
       watchReplyIds(state, observed.run);
+      watchSourceLinks(state, observed.childSession.ref.id, observed.run);
       let controllerDone = false;
       let unsubController: (() => void) | undefined;
       unsubController = observed.run.subscribe(event => {

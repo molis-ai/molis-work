@@ -41,7 +41,7 @@ function installDecisionAnswers(host: WorkBarHost, request: TaskPanelLine["reque
     const task = ports.task(part.dataset.task), id = part.dataset.taskDecision ?? "";
     if (!task) return;
     const reviewVersion = part.hasAttribute("data-task-held-review") ? part.dataset.reviewVersion : undefined;
-    const key = asked(task, id), root = part.closest<HTMLElement>("[data-event-card],[data-work-task-float],[data-work-pop]") ?? document.body;
+    const key = asked(task, id), root = part.closest<HTMLElement>("[data-event-card],[data-work-task-float],[data-work-pop],[data-matters-bound]") ?? document.body;
     const field = () => root.querySelector<HTMLTextAreaElement>(`[data-task-decision="${CSS.escape(id)}"][data-task="${CSS.escape(task.id)}"] [data-decision-note]`);
     const written = noteKey(part);
     const send = (role: string, note?: string) => {

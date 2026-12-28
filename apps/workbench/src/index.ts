@@ -120,6 +120,7 @@ export {
   assistantCitedMaterials,
   assistantTextHtml,
   assistantTextStream,
+  assistantAskedFromHtml,
   assistantReviewHtml,
   assistantUnsettledHtml,
 } from "./scripts/client/assistant-island.js";

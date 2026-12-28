@@ -403,6 +403,18 @@ test("an observation that lets the conversation go on stands through its own wri
   const purged = both(); await write("purge"); assert.deepEqual(purged.map(state), [false, false]);
 });
 
+for (const how of ["archived under a caller's checks", "handed over"] as const) test(`a conversation ${how} ends an observation that lets it go on`, async t => {
+  const home = await mkdtemp(join(tmpdir(), "session-goes-on-"));
+  const adapter = await createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards, app: { appId: "io.molis.lifecycle", appVersion: "1.0.0" }, storageRoot: home, modelConfiguration: async () => null });
+  t.after(async () => { await adapter.close(); await rm(home, { recursive: true, force: true }); });
+  const session = await adapter.createSession({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "project", plugin_id: "fixture", install_id: "install", role_id: "reader", title: "Observed" });
+  const lifecycle = adapter.sessionLifecycle!, observed = lifecycle.observeWrites!([session], { goes_on: true });
+  observed.assert_current();
+  if (how === "handed over") await lifecycle.handoff!(session, "next", "Observed, continued");
+  else await adapter.withEffect!({ beforeEffect: async () => {}, assert_current() {} }, () => lifecycle.archive(session));
+  assert.throws(observed.assert_current, { code: "agent.memory_read_changed" }); observed.dispose();
+});
+
 test("MEM-V0-A4-L nonempty task memory stays current after start returns and the actual tool requests another dispatch", { timeout: 40_000 }, async t => {
   const seen: Request[] = [];
   const f = await codingProductHost(t, request => {

@@ -294,7 +294,7 @@ async function queuedLearning(t: test.TestContext) {
     check: async (caller, request) => { if (extracted) { const before = beforeCandidateWrite; beforeCandidateWrite = undefined; before?.(); } return sources.check(caller, request); } });
   const open = async () => {
     const value = await createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards, app: { appId: "io.molis.work", appVersion: "1.0.0" }, storageRoot: join(home, "agent-runtime"), storageOwner,
-      memory: { ...memoryRuntimePolicy(() => policyOwner, memoryExtractor(home, () => generate)), sources: observedSources(memorySources(() => ({ adapter, policy: policyOwner,
+      memory: { ...memoryRuntimePolicy(() => policyOwner, memoryExtractor(home, () => generate, (caller, signal) => assistantSources.messageTaken(caller.actor_id, caller.session_id!, () => signal.aborted))), sources: observedSources(memorySources(() => ({ adapter, policy: policyOwner,
         sourceAllowed: (actor, refs) => service.sourceAllowed(actor, refs),
         sessionAllowed: async owner => owner.actor_id === LOCAL_PERSON_ACTOR_ID && owner.project_id === "project-q4"
           && owner.plugin_id === ASSISTANT_PLUGIN_ID && owner.install_id === ASSISTANT_INSTALL_ID,
@@ -469,6 +469,18 @@ for (const [when, calls] of [["learning begins", 0], ["the model answers", 1]] a
   fixture.attach(); await fixture.enqueue(first.task);
   assert.equal((await fixture.settled(first.task.key)).state, "done", JSON.stringify(fixture.failures));
   assert.deepEqual([seen, fixture.modelCalls, fixture.notes().length], [calls, 1, 1]);
+});
+
+test("while learning waits for a message being sent, the person's own memory is saved at once", { timeout: 60_000 }, async t => {
+  const fixture = await queuedLearning(t), first = await fixture.start(); await fixture.ended(first.ref);
+  const answered = Promise.withResolvers<void>(), hold = (to: "input" | undefined) => fixture.originals.update(LOCAL_PERSON_ACTOR_ID, first.work.work_id, null, { continuation_hold: to }, false);
+  fixture.duringModel(async () => { hold("input"); answered.resolve(); });
+  fixture.attach(); await fixture.enqueue(first.task); await answered.promise; await new Promise(resolve => setTimeout(resolve, 200));
+  // The message reaches its round only after this save: a save that had to wait for learning would outlast the wait, and learning would fail.
+  assert.equal((await fixture.service.write(person, { text: "报销单统一用人民币" })).outcome, "written");
+  hold(undefined);
+  assert.equal((await fixture.settled(first.task.key)).state, "done", JSON.stringify(fixture.failures));
+  assert.deepEqual([fixture.modelCalls, fixture.notes().length], [1, 1]);
 });
 
 test("MEM-SOURCE-08: a completed supplementary source without its original time never starts extraction", { timeout: 60_000 }, async t => {

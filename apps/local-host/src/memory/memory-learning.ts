@@ -46,7 +46,10 @@ export type AssistantMemorySourceWork = (actorId: string, sessionId: string, exp
 export interface AssistantMemorySourcePort {
   sourceWork: AssistantMemorySourceWork;
   wordsFor(actorId: string, conversationId: string, latest: string | undefined): Promise<{ text: string; occurred_at_ms: number }[]>;
-  queuedSources(adapter: AgentRuntimeAdapter, task: Pick<AgentScheduledTask, "key" | "session_id" | "payload">): Promise<{
+  /** Settles once no message of the person's is on its way to a round there, or `over` says to stop waiting. */
+  messageTaken(actorId: string, sessionId: string, over: () => boolean): Promise<void>;
+  /** Waits for such a message first. What it returns, and `current`, never waits. */
+  queuedSources(adapter: AgentRuntimeAdapter, task: Pick<AgentScheduledTask, "key" | "session_id" | "payload">, over: () => boolean): Promise<{
     source: AssistantMemoryLearningRequest;
     request: MemoryLearningRequest;
     current(): Promise<boolean>;
@@ -92,7 +95,7 @@ export async function learnFromQueuedWork(task: Pick<AgentScheduledTask, "key" |
 }): Promise<MemoryLearningResult> {
   const assistantSources = input.assistantSources;
   if (!assistantSources) return { ran: false, reason: "Original inputs are invalid or could not be verified; nothing was extracted.", learned: [] };
-  const originals = await assistantSources.queuedSources(input.adapter, task);
+  const originals = await assistantSources.queuedSources(input.adapter, task, () => !input.alive());
   if (!originals) return { ran: false, reason: "Original inputs are invalid or could not be verified; nothing was extracted.", learned: [] };
   const { caller, said } = originals.request;
   const binding = formationSourceBinding(input.adapter, caller, undefined, assistantSources.sourceWork);

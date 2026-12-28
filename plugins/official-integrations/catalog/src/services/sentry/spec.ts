@@ -5,7 +5,13 @@ import { item, mapList, get, spec, linkedPage, withParam } from "../../catalog-e
 /** The organization the sign-in chose, or for a pasted token the first one by its id, so the same token keeps the same account. */
 function organization(json: unknown, ctx: CatalogAuthContext): Record<string, unknown> | undefined {
   const all = asList(json).map(asRecord).filter(row => row !== null);
-  return ctx.extra.org ? all.find(row => text(row.slug) === ctx.extra.org) : all.sort((a, b) => text(a.id).localeCompare(text(b.id)))[0];
+  if (ctx.extra.auth_method === "oauth") {
+    const id = ctx.extra.org_id;
+    if (!id) return undefined;
+    const selected = all.filter(row => text(row.id) === id);
+    return selected.length === 1 ? selected[0] : undefined;
+  }
+  return all.sort((a, b) => text(a.id).localeCompare(text(b.id)))[0];
 }
 
 export default spec("sentry", "Sentry", "code", { key: "sentry.connection.summary" }, { key: "sentry.connection.inbound" }, {
@@ -15,11 +21,13 @@ export default spec("sentry", "Sentry", "code", { key: "sentry.connection.summar
   permission_host: "sentry.io",
   account_id: [[], ["identity:/id"], ["context:oauth_user_id"]],
   account_entry: organization,
+  cursor_account_id: ctx => ctx.extra.org_id,
   identity: {
     request: (ctx) => get("https://sentry.io/api/0/organizations/", bearer(ctx)),
     read: (json, ctx) => {
       const chosen = organization(json, ctx), slug = text(chosen?.slug);
-      if (slug) ctx.extra.org = slug;
+      if (!slug) return "";
+      ctx.extra.org = slug;
       return text(chosen?.name, chosen?.slug);
     },
   },

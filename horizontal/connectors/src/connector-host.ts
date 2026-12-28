@@ -46,6 +46,8 @@ export interface SourceAccountScope {
   readonly readMethods?: readonly IntegrationSourceReadMethod[];
   /** The reads by POST that the service's own plugin declares for this source. */
   readonly readPosts?: readonly SourceReadPost[];
+  /** Only a service's own source can recover a routing selection made at sign-in. */
+  readonly oauthRoute?: (grant?: OAuthGrant) => OAuthServiceOwner | undefined;
   readonly install_id: string;
   /** Whether the integration this scope was read for still runs: the same driver, its instance not let go (stopped, disabled, uninstalled). */
   live(): boolean;

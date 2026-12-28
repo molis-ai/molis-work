@@ -12,7 +12,7 @@ import { untilAborted } from "@molis-ai/molis-work-host-base";
 import { connectorHost, type OAuthReturn, type OAuthServiceOwner } from "./connector-host.js";
 import { assertConnectorAuthorizationPending, connectionAuthorization, type OAuthCallback, submitConnectorActivation } from "./oauth-authorization.js";
 import {
-  oauthAccount, oauthAccountRequest, oauthAuthorizationContext, oauthContextValue, oauthEndpointFingerprint, oauthExpiry, oauthGrantedScopes, oauthKept,
+  oauthAccount, oauthAccountRequest, oauthAuthorizationContext, oauthContextValue, oauthEndpointFingerprint, oauthExpiry, oauthGrantedScopes, oauthKept, oauthListKey,
   type OAuthNetwork, type OAuthRequestDescription, type OAuthRequestScope, type OAuthResolvedSettings, type OAuthSendChecks, oauthTokenRequest,
   oauthScope, publicOAuthFetch, requestedMethod, resolveOAuthSettings, scopeNames,
 } from "./oauth-declarations.js";
@@ -468,10 +468,22 @@ async function renewed(home: string, id: string, read: { config: OAuthConfigurat
     return transport(input, { ...init, signal: AbortSignal.timeout(25_000) });
   };
   const sentRefreshToken = secrets.get("oauth")!;
+  const previous = method.keep?.length
+    ? [text(secrets.get("access")), sentRefreshToken, text(object(JSON.parse(secrets.get("client") || "{}")).clientSecret)] : [];
   const json = await exchange(home, config, method, { refreshToken: sentRefreshToken }, send, read.owner);
   const next = text(json.access_token);
   if (!next) throw new ApiOAuthError("OAuth access token missing or expired", { key: "workbench.connectors.error.reconnect" });
   const kept = declared(() => oauthKept(read.owner.requestService, method.keep?.map(keep => ({ ...keep, required: false })), json), config.serviceId);
+  // A provider may omit identity fields on refresh. Supplying one for a different account is not a rotation of this connection.
+  const identity = method.identity.account_id.flat(), listKey = oauthListKey(method.identity);
+  const credentialsToHide = [...previous, next, text(json.refresh_token)].filter(Boolean);
+  for (const [key, value] of Object.entries(kept)) {
+    if ((key === "account_id" || key === listKey || identity.includes(`context:${key}`)) && value !== config.context[key]) {
+      throw new ApiOAuthError("Refresh returned a different account", { key: "workbench.connectors.error.account-mismatch" }, config.serviceId, true);
+    }
+    // Keep the signed-in value when optional metadata echoes a credential. Do not discard a valid one-time rotation.
+    if (credentialsToHide.some(secret => value.includes(secret))) delete kept[key];
+  }
   await refresh.settle();
   if (refresh.outcome() === "discard") throw new ApiOAuthError("Refresh callers lost authorization", { key: "workbench.connectors.error.refresh-withdrawn" });
   const owner = await owners(config.serviceId, config.grant);

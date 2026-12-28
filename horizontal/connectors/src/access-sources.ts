@@ -455,7 +455,7 @@ function sourceAccountClientForScope(
   const accountCall = { ...call, current() { requireAccountGrant(scope); call.current(); } };
   const allowPost = scope.readMethods?.includes("POST") === true;
   const includeOrigin = Boolean(scope.requestService?.tenant);
-  return allowPost || includeOrigin
+  return allowPost || includeOrigin || scope.oauthRoute
     ? createDeclaredSourceAccountClient(sending, accountCall, scope.readMethods ?? ["GET", "HEAD"], includeOrigin)
     : createSourceAccountClient(sending, accountCall);
 }
@@ -469,6 +469,7 @@ function sourceRequestsForScope(home: string, scope: NonNullable<ReturnType<Conn
     ...(scope.requestService ? { requestService: scope.requestService } : {}),
     ...(scope.readMethods ? { readMethods: scope.readMethods } : {}),
     ...(scope.readPosts ? { readPosts: scope.readPosts } : {}),
+    ...(scope.oauthRoute ? { oauthRoute: scope.oauthRoute } : {}),
     install_id: scope.install_id,
     granted: permission => scope.granted(permission),
   }, requests);

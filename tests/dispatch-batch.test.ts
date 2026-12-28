@@ -5,6 +5,7 @@
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
 import { installHostUiText } from "@molis-ai/molis-work-app-local-host";
+import type { AgentRuntimeAdapter } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { boardReport, finishSteps } from "./fixtures/board-report.js";
 import { handOut, OWNER, said, step, world, type Body, type Call } from "./fixtures/dispatch-world.js";
 import { MAKER } from "./fixtures/work-taker.js";
@@ -740,7 +741,7 @@ for (const at of ["waiting", "running"] as const)
     // What the Host looks at as it starts, here with nothing that would keep it from this part.
     await w.adapter.collaboration!.boards!.reconcileDelegations!(async () => () => {});
     assert.equal(await stands(), at);
-    assert.deepEqual(w.adapter.diagnostics!().ledger_failures.filter(one => one.kind === "work-graph-step-end-failed"), []);
+    assert.deepEqual((w.adapter as AgentRuntimeAdapter).diagnostics!().ledger_failures.filter(one => one.kind === "work-graph-step-end-failed"), []);
     await off();
     assert.equal(await stands(), "failed");
     await until(async () => (await w.rounds())[1]?.ended_at, "the round told of March");

@@ -175,8 +175,6 @@ const SESSIONS_BODY_STYLES = `
 .sessions-tool-main{display:flex;align-items:flex-start;gap:10px;flex:1 1 200px;min-width:0}
 @container plugin-stage (min-width:861px){
   .sessions-layout[data-handoff-open]{display:grid;grid-template-columns:minmax(0,1fr) minmax(300px,372px)}
-  /* The reading column lines up with the bar below; beside the handoff it stands in the middle of what is left. */
-  .sessions-layout[data-handoff-open] .sessions-axis{padding-inline:max(18px,(100% - 680px)/2)!important}
 }
 .sessions-handoff{min-width:0;min-height:0;height:100%;box-sizing:border-box;padding:8px 14px 88px 0;font-size:13px;line-height:1.6;color:var(--ink)}
 .sessions-handoff-card{display:flex;flex-direction:column;max-height:100%;box-sizing:border-box;background:var(--paper);border-radius:var(--r-card);box-shadow:var(--lift-2)}

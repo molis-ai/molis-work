@@ -144,8 +144,8 @@ test("a producer that withdraws copy_out while preparing a document can no longe
   const versions = platform.fixedVersions;
   platform.fixedVersions = pluginId => {
     const client = versions(pluginId);
-    return { ...client, async readJson(uuid, options) {
-      const body = await client.readJson(uuid, options);
+    return { ...client, async readJson(uuid, artifactTypeId) {
+      const body = await client.readJson(uuid, artifactTypeId);
       available.clear();
       return body;
     } };

@@ -105,7 +105,6 @@ interface AuthCtx {
   search: HTMLInputElement;
   originFilter: HTMLSelectElement;
   scopeBar: HTMLElement;
-  spacePill: HTMLElement;
   rulesSection: HTMLElement;
   ruleForm: HTMLElement;
   ruleList: HTMLElement;
@@ -184,7 +183,6 @@ function syncScopeUi(ctx: AuthCtx) {
     for (const btn of ctx.scopeBar.querySelectorAll<HTMLElement>("[data-authorization-scope]")) {
       btn.setAttribute("aria-pressed", String(btn.dataset.authorizationScope === scope));
     }
-    if (ctx.spacePill && isProjectValue(val)) ctx.spacePill.textContent = ctx.projectLabelOf(val);
   }
   ctx.client.hidden = ctx.owner.value !== "mcp-client";
 }
@@ -483,7 +481,7 @@ function mount(root: HTMLElement) {
   const ctx: AuthCtx = {
     root, list: part("list"), detail: part("detail"), banner: part("error"), summaryEl: part("summary"), emptyEl: part("empty"),
     project, owner: part<HTMLSelectElement>("owner"), client: part<HTMLSelectElement>("client"), search: part<HTMLInputElement>("search"),
-    originFilter: part<HTMLSelectElement>("origin"), scopeBar: part("scope-bar"), spacePill: part("space-pill"),
+    originFilter: part<HTMLSelectElement>("origin"), scopeBar: part("scope-bar"),
     rulesSection: part("rules-section"), ruleForm: part("rule-form"), ruleList: part("rule-list"),
     ruleSwitch: part<HTMLInputElement>("default-switch"), ruleError: part("rule-error"), ruleStatus: part("rule-status"),
     reviewsDisclosure: part<HTMLDetailsElement>("reviews-disclosure"), reviewsBody: part("reviews-body"),

@@ -15,7 +15,7 @@ import { readComposerMaterials } from "./assistant-attachments.js";
 import type { AssistantContinuations } from "./assistant-continuations.js";
 import { assistantErrors, assistantFailure } from "./assistant-errors.js";
 import { adoptSession } from "./assistant-executor.js";
-import { checkLanding } from "./assistant-external-sessions.js";
+import { checkLanding, stripExternalSessionPersistence } from "./assistant-external-sessions.js";
 import { assertRoundToAddress, checkDelivery, checkNamed } from "./assistant-inputs.js";
 import { assertSameWorkItem, eventServes, verifyWorkItem, workItemIdOf } from "./assistant-line-actions.js";
 import { linkSentMaterials, linkWorkOrigin } from "./assistant-relations.js";
@@ -232,6 +232,7 @@ export async function executeAssistantSend(deps: SendDeps, input: AssistantSendI
     work = await chooseCharacter(store, actorId, ports.characters, work, input.character, assertInput);
     if (created && input.character === undefined && !work.delegated_by && !work.arrangement && work.executor.kind === "assistant" && ports.resolveRole) work = await defaultCharacter(store, actorId, ports.resolveRole, work, assertInput);
     if (materials.some(item => item.reference)) materials = await deps.materials.readReferences(work, materials);
+    if (validated.hand_to && work.executor.kind === "plugin") throw assistantErrors.invalid("A plugin's conversation hands nothing on", { key: "common.error.invalid" });
     const methods = await deps.materials.chosenMethods(work, materials);
     if (input.reask !== undefined) methods.chosen.push(await reaskMaterial(work, input.reask, store.rounds(work.work_id), (await ports.host()).adapter(RUNTIME)));
     assertRoleMaterials(methods.chosen, store.preferences.budgets(actorId).untrustedChars);
@@ -253,6 +254,7 @@ export async function executeAssistantSend(deps: SendDeps, input: AssistantSendI
       delivered: (run_id, outcome) => {
         delivered = { run_id, outcome };
         // A round already running keeps what it started with; what its next message brings of the terminal is kept with it here.
+        if (methods.chosen.length || validated.hand_to) store.addToRound(draftWorkId, run_id, { key: `send.${input.request_id}`, materials: stripExternalSessionPersistence(methods.chosen, context).materials, ...(validated.hand_to ? { hand_to: validated.hand_to } : {}) });
         const reading = caller.terminal_reading;
         if (reading) { reading.taken(); store.joinRound(draftWorkId, run_id, { ...reading.material, terminal: { ...reading.material.terminal!, input: `send.${input.request_id}` } }); }
       }, steer_run_id: input.steer_run_id, delivery: input.delivery, byHost: Boolean(author) || !original_input, about: input.about, original_input, reply_locale: caller.reply_locale, draftCurrent, connector_categories: methods.categories, bindings: methods.bindings, roles: methods.roles, ...(input.auto_skills === false ? { auto_skills: false as const } : {}) }, { assertCurrent: methods.handoff.assertCurrent, accepted: runId => { accepted = true; methods.handoff.accepted(runId); } });

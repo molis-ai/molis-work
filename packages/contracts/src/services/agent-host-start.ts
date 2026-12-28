@@ -681,6 +681,8 @@ export interface AgentDelegatedWork {
   follow_ups: number;
   /** The person took this part back into the delegating work: it is finished there, not followed up here. */
   taken_back?: boolean;
+  /** As it is handed out or called back: what the person attached that did not go along (`AgentHandoutOriginal.left_out`). */
+  left_out?: readonly string[];
   /** What the delegating round should make of this state, in words (set when the person took it back). */
   note?: string;
   /** Its requirements and where each stands, when it was handed any. */
@@ -705,8 +707,11 @@ export interface AgentHandoutInput {
 export interface AgentHandoutOriginal {
   /** Each thing they said for it, oldest first, by what the runtime knows it as: what opened the round, and what they added while it ran. */
   readonly said: ReadonlyArray<{ readonly input_id: string; readonly text: string }>;
-  readonly materials?: ReadonlyArray<{ readonly title: string; readonly text: string }>;
-  readonly skills?: ReadonlyArray<{ readonly title: string; readonly ref: SkillSelection }>;
+  /** `at`: where the scene keeps it, which looks once more whether it may still be read before the part begins. */
+  readonly materials?: ReadonlyArray<{ readonly input_id: string; readonly title: string; readonly text: string; readonly at: string }>;
+  readonly skills?: ReadonlyArray<{ readonly input_id: string; readonly title: string; readonly ref: SkillSelection }>;
+  /** By title, what they attached that cannot go along: a picture, a file without text, one that may not be read any more. */
+  readonly left_out?: readonly string[];
 }
 
 /** The person's yes to a part going to another plugin: who takes it, in which folder, and whether it holds for this one alone. `original`: what they were shown goes along. Made by `permit` and used by the call it was made for. */

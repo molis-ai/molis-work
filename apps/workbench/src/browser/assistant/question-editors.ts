@@ -72,8 +72,10 @@ export function namePicker(store: Store, say: ReadText, slot: () => string, list
         listed = { slot: at, rows };
         rows.catch(() => { if (listed?.rows === rows) listed = undefined; });
       }
-      const rows = await listed!.rows;
+      const rows = await listed!.rows.catch(() => null);
       if (signal.aborted || at !== slot()) return [];
+      // The folders and what the search finds are still there to pick.
+      if (!rows) return [{ title: say("workbench.assistant-name.unread"), hint: "", group: say("workbench.assistant-name.group"), icon: "circle-alert", disabled: true, pick() {} }];
       return rows.filter(({ title }) => title.toLocaleLowerCase().includes(query.toLocaleLowerCase())).map(row => ({ ...row, hint: hintOf(row) })).map(({ id, title, hint, plugin }) => ({
         title, hint, label: "@" + title, group: say("workbench.assistant-name.group"), icon: plugin ? "package" : "user",
         pick() { store.set(at, JSON.stringify([...kept().filter(one => one.title !== title), { id, title }].slice(-30))); },

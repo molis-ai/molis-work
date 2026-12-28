@@ -257,7 +257,7 @@ export function createComposer(options: Options) {
   // The tag that names the space comes with the first words, and goes with the last.
   if (host.spaces) input.addEventListener("input", () => syncComposer(), { signal: session.signal });
   bindComposerEvents(options, createImeGuard(), openConversation);
-  return { syncComposer, askAssistant, stripPending: () => (composer && !editorState.boundPage ? composer.materials() : []).map((one) => ({ kind: one.kind === "attachment" ? attachments.get(draftHere!)?.material(one.ref)?.kind || "file" : "object", title: one.title })),
+  return { syncComposer, askAssistant, handsOn, stripPending: () => (composer && !editorState.boundPage ? composer.materials() : []).map((one) => ({ kind: one.kind === "attachment" ? attachments.get(draftHere!)?.material(one.ref)?.kind || "file" : "object", title: one.title })),
     hasPending: (id: string) => { const draft = drafts.draftAdapters.get(id); return !!draft && (materials.hasPicks(draft) || (draft === draftHere ? Boolean(composer?.files().length || composer?.materials().length) : withFiles.has(draft))); },
     hasMaterials, externalMentions: () => (composer && !editorState.boundPage ? composer.materials() : []).flatMap(one => one.kind === "material" && one.ref?.subject?.kind === "external_session" ? [{ id: one.ref.subject.id, title: one.title }] : []),
     addFiles,

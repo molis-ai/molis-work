@@ -468,6 +468,7 @@ function wireAssistantCollaborators(
       questions: work => service.sdkSubtasks.questions(work), inform: (...args) => service.sdkSubtasks.inform(...args) },
     prepare: (work, current) => service.dispatcher.prepareDelegation(work, current),
     answer: (...args) => service.outcomes.answer(...args),
+    takenBack: (...args) => materials.takenBack(...args),
     subtaskReports: { read: (...args) => service.subtaskReports.read(...args), kick: id => service.subtaskReports.kick(id), attach: () => service.subtaskReports.attach() }, host: () => ports.host(), ...(ports.characters ? { characters: project => ports.characters!(project) } : {}),
     ...(ports.takers ? { takers: ports.takers } : {}), watch: (work, run) => continuations.watch(work, run),
     stateOf: (host, work, inspectActual) => service.reads.stateFor(host, work, inspectActual), latestRun: (host, work) => service.reads.latestRun(host, work), chooseCharacter: (work, choice, assertCurrent) => chooseCharacter(store, actorId, ports.characters, work, choice, assertCurrent),
@@ -494,7 +495,9 @@ function wireAssistantCollaborators(
       const release = () => { if (!handed) store.requests.releaseRequest(actorId, request); };
       signal.addEventListener("abort", release, { once: true });
       try {
-        const result = await hostStarted(() => service.dispatcher.dispatch(work, event.brief, materialsList, null, undefined, "assistant", stillCurrent, undefined, undefined, { byHost: true, event, handed: () => { handed = true; }, unsent: () => { handed = false; } }));
+        // A Skill the person named is read for the part as for a message of theirs, or the part does not begin.
+        const { chosen, categories, bindings, handoff } = await materials.chosenMethods(work, materialsList);
+        const result = await hostStarted(() => service.dispatcher.dispatch(work, event.brief, chosen, null, undefined, "assistant", stillCurrent, undefined, undefined, { byHost: true, event, connector_categories: categories, bindings, handed: () => { handed = true; }, unsent: () => { handed = false; } }, handoff));
         if (!signal.aborted) store.requests.finishRequest(actorId, request, result);
         return result;
       } catch (error) {

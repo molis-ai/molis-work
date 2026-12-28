@@ -47,7 +47,7 @@ export class Dispatches {
 
   close(): void {
     this.returns.close();
-    this.scene.slots.detach(this.starts);
+    this.starts.close();
   }
 
   /**
@@ -253,7 +253,7 @@ export class Dispatches {
           await scene.discard(part);
           throw error;
         }
-        return view(scene.conversation(part.id) ?? part, { node_id }, await boards.read(board));
+        return { ...await view(scene.conversation(part.id) ?? part, { node_id }, await boards.read(board)), ...leftOut(original) };
       },
       ...(scene.readReport ? { readReport: (range, signal) => scene.readReport!(now(), range, signal) } : {}),
       status: async (input, signal) => {
@@ -323,7 +323,7 @@ export class Dispatches {
           if (scene.startOf(part, handoutRequest(node_id)) === "none") await inHandoutEffect(adapter, NO_CHECK, () => boards.end({ taskboard_id: board, node_id, note: "Follow-up failed to start", if_ready: true }));
           throw error;
         }
-        return view(scene.conversation(id) ?? part, handout, await boards.read(board));
+        return { ...await view(scene.conversation(id) ?? part, handout, await boards.read(board)), ...leftOut(original) };
       },
       stop: async (id, signal) => {
         const { boards, board, session_id, part, handout } = await own(id), assertCurrent = await scene.holdParent(now(), signal);
@@ -335,11 +335,13 @@ export class Dispatches {
   }
 }
 
-/** What the person said since the part was last given anything of theirs, if they did. What came with words it has goes with those alone. */
+const leftOut = (original: AgentHandoutOriginal | undefined): Pick<AgentDelegatedWork, "left_out"> => original?.left_out ? { left_out: original.left_out } : {};
+
+/** What the person said since the part was last given anything of theirs, if they did, with what came with those words. */
 const untold = async (scene: DispatchScene, from: DispatchConversation, { told_inputs = [] }: AgentHandout): Promise<AgentHandoutOriginal | undefined> => {
-  const original = await scene.original?.(from), said = original?.said.filter(({ input_id }) => !told_inputs.includes(input_id));
-  if (!said?.length) return undefined;
-  return said.length === original!.said.length ? original : { said };
+  const original = await scene.original?.(from), fresh = <T extends { readonly input_id: string }>(rows: readonly T[] = []) => rows.filter(({ input_id }) => !told_inputs.includes(input_id));
+  const said = fresh(original?.said), materials = fresh(original?.materials), skills = fresh(original?.skills);
+  return said.length ? { said, ...(materials.length ? { materials } : {}), ...(skills.length ? { skills } : {}), ...(original?.left_out ? { left_out: original.left_out } : {}) } : undefined;
 };
 
 /** What was never begun is taken back whoever may do what now. */

@@ -29,8 +29,9 @@ export class DispatchSlots {
   readonly #runs = new Map<string, { id: string; phase: AgentRunPhase }>();
   readonly #waiting = new Map<string, Wake>();
   readonly #resuming = new Map<string, Promise<void>>();
-  /** What each may be at work in alone (`AgentHandout.alone_in`). Held from its place in line to the end of its round, also while that waits for the person: what it changed so far stands half done. */
+  /** Where each has to be alone (`AgentHandout.alone_in`), and who is there now: from its place in line until its step is over (`leave`), also between its rounds and while it waits for the person, as what it changed so far stands half done. */
   readonly #alone = new Map<string, string>();
+  readonly #there = new Map<string, string>();
   readonly #off: () => void;
   #closed = false;
 
@@ -38,13 +39,30 @@ export class DispatchSlots {
     this.#off = ports.onLimit(() => this.#fill());
   }
 
-  /** Said again before each round of a part and as the Host starts; one that changes nothing has none. */
-  alone(id: string, place: string | undefined): void { if (place === undefined) this.#alone.delete(id); else this.#alone.set(id, place); }
+  /** `there`: its step was begun before the Host started. */
+  alone(id: string, place: string, there = false): void {
+    this.#alone.set(id, place);
+    if (there && !this.#there.has(place)) this.#there.set(place, id);
+  }
+
+  leave(id: string): void {
+    const place = this.#alone.get(id);
+    this.#alone.delete(id);
+    if (place === undefined || this.#there.get(place) !== id) return;
+    this.#there.delete(place);
+    this.#fill();
+  }
 
   /** Another is at work where this one has to be alone. */
   #taken(id: string): boolean {
+    const place = this.#alone.get(id), other = place === undefined ? undefined : this.#there.get(place);
+    return other !== undefined && other !== id;
+  }
+
+  #begins(id: string): void {
+    this.#active.add(id);
     const place = this.#alone.get(id);
-    return place !== undefined && [...this.#alone].some(([other, at]) => at === place && other !== id && (this.#active.has(other) || this.#runs.has(other)));
+    if (place !== undefined) this.#there.set(place, id);
   }
 
   reserve(id: string): boolean {
@@ -52,7 +70,7 @@ export class DispatchSlots {
     if (this.#active.has(id)) return true;
     // Those in line go first, except one that waits only for its place to be free.
     if (this.#taken(id) || [...this.#waiting.keys()].some(other => !this.#taken(other)) || this.#active.size >= this.ports.limit()) return false;
-    this.#active.add(id);
+    this.#begins(id);
     return true;
   }
 
@@ -82,7 +100,7 @@ export class DispatchSlots {
         if (this.#active.size >= limit) break;
         if (this.#waiting.get(id) !== wake || this.#taken(id)) continue;
         this.#waiting.delete(id);
-        this.#active.add(id);
+        this.#begins(id);
         this.ports.apart(() => wake.grant());
       }
     } catch (error) { this.ports.failures.failed("home", error); }
@@ -158,7 +176,6 @@ export class DispatchSlots {
     this.#waiting.delete(id);
     this.#runs.delete(id);
     this.#active.delete(id);
-    this.#alone.delete(id);
     this.#fill();
   }
 
@@ -169,6 +186,7 @@ export class DispatchSlots {
     for (const wake of this.#waiting.values()) if (!wake.sealedByRuntime) wake.withdraw?.();
     this.#waiting.clear();
     this.#alone.clear();
+    this.#there.clear();
     this.#active.clear();
     this.#runs.clear();
   }

@@ -395,8 +395,6 @@ export interface AssistantRound {
   /** What this round created or changed. A result of the work that no round names has no known round: it is shown as the work's, never put under a round by its time, title or place. */
   made?: AssistantRoundResult[];
   awaiting_input: readonly AgentPendingQuestion[];
-  /** Whom the person named with what opened it. */
-  hand_to?: readonly AssistantNamed[];
   usage?: AgentRunUsage;
   /**
    * The model this round really ran on, as the runtime froze it at its start (`model_id`), the one its calls went to after

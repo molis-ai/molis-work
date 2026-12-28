@@ -272,7 +272,7 @@ function wireIslandPanels(nodes: NonNullable<ReturnType<typeof queryIslandNodes>
     island.toggleAttribute("data-incognito", quiet);
     input.readOnly = !!work?.reply_target;
     const hint = !work && targeting.nextExec === "assistant" && host.placeholder ? host.placeholder(session.project) : "";
-    input.placeholder = work?.reply_target ? readText("workbench.assistant-island.return-original-comment-continue") : quiet ? readText("workbench.memory-page.incognito-say") : session.curEvent ? info.eventPlaceholder() : !work && targeting.nextExec !== "assistant" && choices.executorOffer(targeting.nextExec) ? readText("workbench.assistant-island.ask-name-do-something", { name: choices.executorOffer(targeting.nextExec)!.title }) : hint || readText(keyless?.matches ? "workbench.assistant-island.say-touch" : "workbench.assistant-island.say");
+    input.placeholder = work?.reply_target ? readText("workbench.assistant-island.return-original-comment-continue") : quiet ? readText("workbench.memory-page.incognito-say") : session.curEvent ? info.eventPlaceholder() : !work && targeting.nextExec !== "assistant" && choices.executorOffer(targeting.nextExec) ? readText("workbench.assistant-island.ask-name-do-something", { name: choices.executorOffer(targeting.nextExec)!.title }) : hint || (work && !composer.handsOn() ? readText("workbench.assistant-island.say-plain") : readText(keyless?.matches ? "workbench.assistant-island.say-touch" : "workbench.assistant-island.say"));
     if (sync) composer.syncComposer();
   };
   keyless?.addEventListener?.("change", () => paintAim(), { signal: lifetime.signal });

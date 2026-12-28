@@ -58,6 +58,7 @@ export function createReview({ kit, bindReviewCode }: Options) {
         control.error(error);
       }
     };
+    const numbered = () => buttons().forEach((button, index) => button.setAttribute("aria-keyshortcuts", String(index + 1)));
     const answer = (button: HTMLElement) => { if (current() && button.ariaDisabled !== "true") void decide(button.dataset.assistantDecision as Decision, button.dataset.assistantRemember as AgentReviewRemember | undefined); };
     const paint = (next: Review) => {
       review = next;
@@ -71,6 +72,7 @@ export function createReview({ kit, bindReviewCode }: Options) {
         const updated = document.createElement('template'); updated.innerHTML = review.html;
         row.innerHTML = updated.content.querySelector<HTMLElement>('.assistant-card-actions')!.innerHTML;
         card.querySelector<HTMLElement>('.assistant-card-hint')!.replaceWith(updated.content.querySelector<HTMLElement>('.assistant-card-hint')!);
+        numbered();
         if (row.ariaBusy === 'true') row.querySelectorAll<HTMLElement>('[data-assistant-decision]').forEach(button => { button.ariaDisabled = 'true'; });
         retitleReviewText(card);
         if (active) { let next = permissionFocused ? row.querySelector<HTMLElement>('[data-assistant-permission-open]') : focused ? row.querySelector<HTMLElement>('[data-assistant-decision="' + focused + '"]') : null; if (!next) { next = card.querySelector<HTMLElement>('.assistant-card-title')!; next.tabIndex = -1; } next.focus({ preventScroll: true }); }
@@ -81,6 +83,7 @@ export function createReview({ kit, bindReviewCode }: Options) {
       card.querySelectorAll<HTMLElement>("[data-assistant-review-glyph]").forEach((node) => node.replaceWith(kit.glyph(node.dataset.assistantReviewGlyph!)));
       retitleReviewText(card);
       bindReviewCode(card);
+      numbered();
       row().addEventListener("click", event => {
         if (!event.isTrusted || !current()) return;
         const button = (event.target as Element).closest<HTMLElement>('[data-assistant-decision]');

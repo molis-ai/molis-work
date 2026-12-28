@@ -333,9 +333,10 @@ export class DispatchReturns {
   async attach(parents: readonly DispatchConversation[], signal?: AbortSignal): Promise<void> {
     const { scene } = this, { boards } = await boardsOf(scene), over = () => signal?.aborted || this.over;
     if (over()) return;
-    for (const { session_id } of parents) if (session_id) {
+    for (const { session_id, board } of parents) if (session_id) {
       await boards.handouts.load(session_id);
-      for (const { part_id, alone_in } of boards.handouts.of(session_id)) if (alone_in) scene.slots.alone(part_id, alone_in);
+      const alone = board ? boards.handouts.of(session_id).filter(({ alone_in }) => alone_in !== undefined) : [], nodes = alone.length ? await boards.read(board!) : [];
+      for (const handout of alone) if (openSteps(partSteps(nodes, handout.node_id)).some(step => !personsOwn(step))) this.starts.keepAlone(boards, board!, handout, !handout.pending);
     }
     await this.catchUp(parents, signal);
     if (over()) return;

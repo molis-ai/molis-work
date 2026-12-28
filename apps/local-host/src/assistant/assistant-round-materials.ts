@@ -321,6 +321,17 @@ export class AssistantRoundMaterials {
     };
   }
 
+  /** Whether what the person sent is taken back since: kept from AI, archived, or gone. One that only cannot be read just now, or that nobody reads again, is not. */
+  async takenBack(work: StoredWork, { object, file_attachment }: ReadMaterial): Promise<boolean> {
+    if (object && this.ports.keptFromAi?.(workPartition(work), object)) return true;
+    const [ref] = file_attachment ? [file_attachment] : object ? quoting([object]).quotes! : [];
+    if (!ref) return false;
+    try { await this.stands(work)(ref); return false; } catch (error) { if (saysNothing(error)) return false; }
+    if (file_attachment || agentPickReadsMaterials(ref) || ref.subject.kind === CONVERSATION_ATTACHMENT_SUBJECT_KIND) return true;
+    const offered = (await this.scopeDiscovery(work))?.views ?? [];
+    return !offered.length || findSubjectReaders(offered, ref.subject.kind).length > 0;
+  }
+
   /** `offered`: what can be read here now, empty when that could not be found out. */
   private async howTheyStand(work: StoredWork, objects: readonly { kind: string; id: string; version?: string | number }[], offered: readonly ActionView[]): Promise<Stood> {
     const stands = this.stands(work), key = ({ kind, id }: { kind: string; id: string }) => JSON.stringify([kind, id]), how = new Map<string, ReturnType<Stood>>();

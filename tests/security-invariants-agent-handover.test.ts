@@ -788,7 +788,7 @@ test("S-agent-handover C-08 the card shows all that goes there, a text by its ti
 });
 
 test("S-agent-handover S-13 S-skill-delegation C-08 what the person wrote, attached and named goes along as theirs: the card says it word for word as it is sent, apart from what the Assistant wrote, and it opens no round of the person's there", { timeout: 300_000 }, async t => {
-  const WORDS = "按钮改成蓝色，\n  「别的」都别动\t！", SPEC = "圆角 4px", h = await chain(t, { assistant: [() => hand(), () => "交给 Coding 了。"], coding: [() => "改好了。"] });
+  const WORDS = "按钮改成蓝色，\n  「别的」都别动\t！", SPEC = "圆角 4px", h = await chain(t, { assistant: [() => hand({ materials: [{ title: "备注", text: NOTE }] }), () => "交给 Coding 了。"], coding: [() => "改好了。"] });
   const person: ActionCallContext = { actor_id: "web-user", project_id: h.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, user_action: { source: "management", conversation_ref: "named-skill", message_ref: "confirm" }, permissions: ["artifact:read", "artifact:write", "storage:private", ...PLUGIN_INSTALL_PERMISSIONS, ...SKILLS_PERMISSIONS] };
   const client = h.f.host.actionClient(molisWorkHostProjectReference({ databasePath: h.f.project.database_path, projectId: h.project_id })), own = <T>({ capability_id }: { capability_id: string }, input: object) => client.invoke(person, { capability_id }, input) as Promise<T>;
   await own(pluginInstallActions.confirm, { preview_id: (await own<{ preview_id: string }>(pluginInstallActions.preview, { bundle: contentBundle(packageAuthor()) })).preview_id, consent: true });
@@ -798,7 +798,7 @@ test("S-agent-handover S-13 S-skill-delegation C-08 what the person wrote, attac
   const { work: { work_id: id } } = await h.api<AssistantSendResult>("/api/assistant/send", { text: WORDS, request_id: randomUUID(), scope: h.project_id,
     materials: [{ material_id: "spec", kind: "text", title: "规范", text: SPEC, explicit: true }, { material_id: "skill", kind: "method", title: name, explicit: true, method: { kind: "skill", ref } }] });
   const card = await h.card(id), fields = card.fields.map(({ label, value }) => [label, value]);
-  for (const row of [["你的原话", WORDS], ["任务内容", "把登录页按钮改成蓝色"], ["点名的技能", name], ["随附材料 · 规范", SPEC]]) assert.ok(fields.some(field => JSON.stringify(field) === JSON.stringify(row)), JSON.stringify([row, fields]));
+  for (const row of [["你的原话", WORDS], ["任务内容", "把登录页按钮改成蓝色"], ["点名的技能", name], ["你附上的 · 规范", SPEC], ["随附材料 · 备注", NOTE]]) assert.ok(fields.some(field => JSON.stringify(field) === JSON.stringify(row)), JSON.stringify([row, fields]));
   await h.decide(id, "approve");
   await until(async () => (await h.parts(id))[0]?.state === "completed");
   const [session] = await h.sessions(), [run] = (await h.api<{ runs: AgentRunView[] }>(`/api/plugins/${CODING}/sessions/${session!.session_id}`)).runs;
@@ -806,7 +806,8 @@ test("S-agent-handover S-13 S-skill-delegation C-08 what the person wrote, attac
   assert.equal(run!.original_input?.written_by, "host", "their words are told in it, and do not open it");
   const [first] = h.seen.coding, raw = (first!.messages as Array<{ content: string | Array<{ text?: string }> }>).map(({ content }) => typeof content === "string" ? content : content.map(part => part.text ?? "").join("\n")).join("\n");
   assert.deepEqual(JSON.parse(/"person_said":(\[[^\n]*?\])\}/u.exec(raw)![1]!), [WORDS], "their words alone are said to be theirs");
-  assert.ok(raw.includes(SPEC));
+  const given = JSON.parse(/"materials":(\[.*\])\}$/mu.exec(raw)![1]!) as Array<{ source: string; title: string; text: string }>;
+  assert.deepEqual(given.map(({ source, title, text }) => [source, title, text]), [["person", "规范", SPEC], ["assistant", "备注", NOTE]], "what they attached is told apart from what the Assistant sends");
   assert.ok(!first!.tools!.some(tool => ["surface-list", "surface-act", "check-delegated-work"].includes(tool.name)), "no side panel, and it hands nothing on");
   const [part] = await h.parts(id);
   assert.deepEqual((await h.read(part!.work_id)).rounds.map(round => [round.written_by, round.person_said]), [["host", [WORDS]]]);

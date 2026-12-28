@@ -1,4 +1,4 @@
-import type { AgentConversationBoardPort, AgentHandout, AgentHandoutPending, AgentUnstartedReason } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
+import type { AgentBoardCell, AgentConversationBoardPort, AgentHandout, AgentHandoutPending, AgentUnstartedReason } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import type { AgentActionReviewControl, AgentRuntimeAdapter } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { savedRefusal } from "../adapters/prologue-refusals.js";
 import { agentErrors } from "../errors.js";
@@ -82,7 +82,7 @@ export class DispatchStarts {
     if (!part.session_id) throw changed();
     const at = { taskboard_id: parent.board, node_id: step.node_id };
     await inHandoutEffect(adapter, effect, () => boards.add({ ...at, under: step.under, session_id: part.session_id!, title: step.title, wait_reason: WAITS_FOR_PARTS }));
-    this.slots.alone(part.id, handout.alone_in);
+    this.keepAlone(boards, parent.board, handout);
     if (this.slots.reserve(part.id)) {
       try { await scene.start(part, input, handoutRequest(step.node_id), check); }
       catch (error) { this.slots.forget(part.id); throw error; }
@@ -94,6 +94,28 @@ export class DispatchStarts {
     const pending: AgentHandoutPending = { ...input, node_id: step.node_id, generation: cell.generation, accepted_at: new Date().toISOString(), parent_session: parent.session_id };
     await inHandoutEffect(adapter, effect, () => this.update(boards, parent, part, now => ({ ...now, pending }), check));
     this.enqueue(part.id, pending);
+  }
+
+  readonly #kept = new Map<string, () => void>();
+  /**
+   * A part that has to be alone where it works (`alone_in`) is, until the board says that its step is over, whatever became of it. A step the person
+   * goes on with there themselves is theirs and keeps nobody out. `there`: it was begun before the Host started.
+   */
+  keepAlone(boards: AgentConversationBoardPort, board: string, { part_id, node_id, alone_in }: Pick<AgentHandout, "part_id" | "node_id" | "alone_in">, there = false): void {
+    if (alone_in === undefined) return;
+    this.slots.alone(part_id, alone_in, there);
+    if (this.#kept.has(part_id)) return;
+    const over = () => { off(); this.#kept.delete(part_id); this.slots.leave(part_id); };
+    const look = (nodes: readonly AgentBoardCell[]) => { if (this.#kept.has(part_id) && !openSteps(partSteps(nodes, node_id)).some(step => !personsOwn(step))) over(); };
+    // A board that is gone, or cannot be read, keeps nobody waiting for good.
+    const off = boards.watch(board, nodes => { if (nodes) look(nodes); else boards.read(board).then(look, over); });
+    this.#kept.set(part_id, off);
+  }
+
+  close(): void {
+    for (const off of this.#kept.values()) off();
+    this.#kept.clear();
+    this.slots.detach(this);
   }
 
   /** After a restart: receipts are read even with no room at all. Only a step that never started needs a place. */

@@ -1,6 +1,6 @@
 {
-  "revision": "768cf2c9f65b66d8ba28d36cbd4710a640c97f31",
-  "generatedAt": "2026-12-28T18:42:59Z",
+  "revision": "b9a255a40c39e44126eb168830b6cc3b69794514",
+  "generatedAt": "2026-12-28T18:45:55Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 6,
@@ -8984,7 +8984,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/768cf2c9f65b66d8ba28d36cbd4710a640c97f31/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/b9a255a40c39e44126eb168830b6cc3b69794514/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10198,10 +10198,6 @@
       "title": "问卷先添加题目再开始收集，支持放弃刚新建的问卷"
     },
     {
-      "number": 4508,
-      "title": "换包到 Prologue bbefe8b6b4：压缩时记忆变了，那一轮接着做"
-    },
-    {
       "number": 4509,
       "title": "选择第一步后再创建工作流，窄屏直达插件"
     },
@@ -10224,18 +10220,6 @@
     {
       "number": 4521,
       "title": "收起演示稿配色，支持放弃未编辑的新稿"
-    },
-    {
-      "number": 4523,
-      "title": "单独开着的记录标签里，按回车打开另一条也另开标签"
-    },
-    {
-      "number": 4524,
-      "title": "区分导入能力包文件和查找本机技能"
-    },
-    {
-      "number": 4526,
-      "title": "在记忆设置页顶部提供查看入口"
     },
     {
       "number": 4527,

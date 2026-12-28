@@ -52,6 +52,7 @@ async function createDeck(page: PptPage): Promise<void> {
   if (page.s.editRev !== left && !await leaveDeck(page)) return;
   page.s.slideKey = payload.presentation.slides[0]?.id || "";
   page.fillEditor(payload.presentation);
+  page.el.bench.setAttribute("data-stage-new", "");
   page.placed({ verb: "created", title: deckTitle(payload.presentation.title), object: { kind: "presentation", id: payload.presentation.id } });
 }
 

@@ -7,6 +7,7 @@
     "ppt.action.delete": "删除",
     "ppt.action.new": "新建演示稿",
     "ppt.action.reload": "重新加载",
+    "ppt.action.discard-new": "放弃新建…",
     "ppt.actions.invalid-outline": "模型回复不符合大纲结构，以下是完整回复。",
     "ppt.actions.model-unavailable-permission": "你还没有用 AI 整理大纲的权限。",
     "ppt.actions.pages-unavailable": "目前没有可读取的文档来源。请检查访问权限，或直接粘贴文字。",
@@ -265,6 +266,7 @@
     "ppt.chart.detached-refresh": "此图表未关联数据表，无法刷新，请重新选择数据。",
     "ppt.final.changed": "演示稿已在其他位置更新，保存固定版本前请核对最新内容。",
     "ppt.slide.visual-gone": "「{title}」的图片或图表已在其他位置移除，你的文字内容已保留。",
-    "ppt.error.seen-changed": "演示稿内容已更新，请重新加载后再保存固定版本。"
+    "ppt.error.seen-changed": "演示稿内容已更新，请重新加载后再保存固定版本。",
+    "ppt.style.colors": "配色"
   }
 }

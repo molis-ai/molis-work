@@ -1,14 +1,17 @@
 import "./fixtures/host-provisions.js";
 import assert from "node:assert/strict";
 import test from "node:test";
+import { installHostUiText } from "@molis-ai/molis-work-app-local-host";
 import { homeIntegrationRegistry } from "@molis-ai/molis-work-app-local-host/testing";
 import type { MolisWorkSettingsView } from "./workbench-renderer-fixture.js";
 import { runWithLocale } from "@molis-ai/molis-work-host-base";
 import { connectorDirectory } from "@molis-ai/molis-work-service-connectors";
-import { connectionLineState } from "../apps/workbench/dist/settings-connection-lines.js";
+import { connectionLineState, renderConnectionLine } from "../apps/workbench/dist/settings-connection-lines.js";
 import { withIntegrationHome } from "./fixtures/integration-home.js";
 
 type ConnectorSettingsConnection = NonNullable<MolisWorkSettingsView["connector_connections"]>[number];
+
+installHostUiText();
 
 const connection = (over: Partial<ConnectorSettingsConnection> = {}): ConnectorSettingsConnection => ({ connection_id: "11111111-1111-4111-8111-111111111111", service_id: "github", display_name: "Work", account_label: "ada",
   auth_method: "oauth", source: "managed", enabled: true, state: "connected", revision: "r1", ...over });
@@ -47,4 +50,19 @@ test("124-2: only a line the person must act on is marked, and each state offers
   assert.deepEqual(state({ status: status({ state: "failed", retry_at: new Date(Date.now() + 60_000).toISOString() }) }), [false, undefined], "waiting out a rate limit is not the person's work");
   assert.deepEqual(state({ enabled: false, state: "reauth_required" }), [false, "on"]);
   assert.deepEqual(state({ project_id: "p1", source: "external", auth_method: "mcp", state: "disconnected" }), [false, undefined], "a project's server is reached when a session uses it");
+  const model = { ...card, declared_by: null, ui_kind: "models", auth_kind: "token" } as const;
+  assert.notEqual(runWithLocale("zh", () => connectionLineState(connection({ auth_method: "token", status: status({ state: "failed" }) }), model)).act?.name, "check",
+    "a key checked only where it is used has no standalone check to retry");
+});
+
+test("removal, the menu and notifications identify the selected account even with several accounts of one service", () => {
+  const card = { connector_id: "github", title: "GitHub", availability: "live", auth_kind: "oauth", group_id: "code", summary: "" } as const;
+  for (const locale of ["zh", "en", "ja"]) runWithLocale(locale, () => {
+    for (const over of [{ account_label: "ada & team" }, { account_label: null, display_name: "ada & team" }]) {
+      const line = renderConnectionLine(connection(over), card);
+      assert.match(line, /data-line-name="[^"]*GitHub[^"]*ada &amp; team/);
+      assert.match(line, /role="menu" aria-label="[^"]*ada &amp; team/);
+      assert.match(line, /data-more-remove hidden>\s*<strong>[^<]*ada &amp; team/);
+    }
+  });
 });

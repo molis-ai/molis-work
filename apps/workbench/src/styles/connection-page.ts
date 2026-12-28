@@ -25,7 +25,7 @@ export const CONNECTION_PAGE_STYLES = `
   .connection-more__facts > div { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 10px; }
   .connection-more__facts dt { color: var(--muted); }
   .connection-more__facts dd { margin: 0; overflow-wrap: anywhere; }
-  .connection-more__remove { display: grid; gap: 6px; padding: 10px; }
+  .connection-more__remove { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; padding: 10px; overflow-wrap: anywhere; }
   .connection-more__remove p { margin: 0 0 6px; color: var(--muted); font-size: 13px; line-height: 1.65; }
   .connection-more__answers { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
   .connection-more__answers > :first-child { margin-right: auto; }

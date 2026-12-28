@@ -1,7 +1,8 @@
 import { connectorSwitchLeft as switchLeft } from "../../../scripts/settings-helpers.js";
 import type { Connected, ConnectionPage, SwitchReport, UsageRead } from "./page.js";
 
-type KeyForm = HTMLFormElement & { molisRetry?: ReturnType<typeof setTimeout> };
+type KeyCheck = { edited?: boolean; closed?: boolean; cancelRetry?: () => void };
+type KeyForm = HTMLFormElement & { molisRetry?: ReturnType<typeof setTimeout>; molisCheck?: KeyCheck };
 type Failure = { code: string; body?: { details?: { missing?: string; retry_at?: string } } };
 type Item = { title?: string; name?: string; subject?: string };
 interface Preview {
@@ -54,20 +55,58 @@ const credentialValue = (form: KeyForm) => {
   return parts.length ? parts.join(form.dataset.credentialSeparator) : form.querySelector<HTMLInputElement>("[data-connector-token]")!.value.trim();
 };
 const keyInput = (form: KeyForm) => [...form.querySelectorAll<HTMLInputElement>("input[type=password]")].at(-1) || form.querySelector("input")!;
-const clearUnsaved = (form: KeyForm) => {
+const closed = "[hidden], dialog:not([open]), details:not([open])";
+// Invalidate the submission even if the person restores the original value or reopens the form.
+// Keep only the state of the attempt, never a second copy of the key.
+function watchKey(context: ConnectionPage, form: KeyForm) {
+  const invalidate = (reason: "edited" | "closed") => {
+    const check = form.molisCheck;
+    if (!check) return;
+    check[reason] = true;
+    check.cancelRetry?.();
+  };
+  const edit = () => invalidate("edited");
+  form.addEventListener("input", edit);
+  form.addEventListener("reset", edit);
+  if (form.hasAttribute("data-connector-auth"))
+    context.detailOf(form)?.querySelector("[data-connector-new-name]")?.addEventListener("input", edit);
+  const visibility = new MutationObserver((records) => {
+    if (form.closest(closed) || records.some(({ attributeName, oldValue }) =>
+      attributeName === "hidden" ? oldValue === null : oldValue !== null)) invalidate("closed");
+  });
+  for (let node: HTMLElement | null = form; node && node !== context.box; node = node.parentElement)
+    visibility.observe(node, { attributeFilter: ["hidden", "open"], attributeOldValue: true });
+}
+
+const beginCheck = (context: ConnectionPage, form: KeyForm): KeyCheck => {
+  if (!form.molisCheck) watchKey(context, form);
   clearTimeout(form.molisRetry);
+  delete form.molisRetry;
   form.querySelectorAll<HTMLElement>("[data-connector-key-error]").forEach((node) => node.remove());
   form.querySelectorAll<HTMLElement>("[aria-invalid]").forEach((input) => input.removeAttribute("aria-invalid"));
+  form.molisCheck = {};
+  return form.molisCheck;
 };
 
-function showUnsavedKeyError(context: ConnectionPage, form: KeyForm, result: HTMLElement, error: Failure, replacing: boolean) {
+function showUnsavedKeyError(context: ConnectionPage, form: KeyForm, result: HTMLElement, error: Failure, replacing: boolean, check: KeyCheck) {
   if (!UNSAVED_CODES.includes(error?.code)) return false;
+  if (form.molisCheck !== check || !form.isConnected) return true;
   const name =
     form.closest<HTMLElement>("[data-connector-item]")?.querySelector("h2")?.textContent ||
     globalThis.t.text("workbench.connectors-settings.service");
   const kept = replacing
     ? globalThis.t.text("workbench.connectors-settings.new-key-wasn-t-put-current-key-keeps")
     : globalThis.t.text("workbench.connectors-settings.not-saved-yet-what-typed-still-here");
+  const limited = error.code === "connector.check.rate_limited";
+  const manual = () => context.output(result, context.glue(
+    limited ? globalThis.t.text("workbench.connectors-settings.name-says-there-too-many-requests-that-s-2", { name }) : null,
+    kept,
+    check.edited ? globalThis.t.text("workbench.connectors-settings.key-edited") : null,
+  ), true);
+  if (check.edited) {
+    manual();
+    return true;
+  }
   if (error.code === "connector.read.refused") {
     const input = keyInput(form);
     const note = context.make("p");
@@ -85,21 +124,32 @@ function showUnsavedKeyError(context: ConnectionPage, form: KeyForm, result: HTM
   }
   if (error.code === "connector.check.rate_limited") {
     const at = Date.parse(error.body?.details?.retry_at || "");
-    const time = at > Date.now() ? globalThis.format.date(new Date(at).toISOString(), "time") : "";
+    if (check.closed || form.closest(closed) || !(at > Date.now())) {
+      manual();
+      return true;
+    }
+    const time = globalThis.format.date(new Date(at).toISOString(), "time");
     context.output(
       result,
       context.glue(
-        time
-          ? globalThis.t.text("workbench.connectors-settings.name-says-there-too-many-requests-that-s", { name, time })
-          : globalThis.t.text("workbench.connectors-settings.name-says-there-too-many-requests-that-s-2", { name }),
+        globalThis.t.text("workbench.connectors-settings.name-says-there-too-many-requests-that-s", { name, time }),
         kept,
       ),
       true,
     );
-    if (time)
-      form.molisRetry = setTimeout(() => {
-        if (form.isConnected && !form.querySelector<HTMLButtonElement>("button[type=submit]")?.disabled) form.requestSubmit();
-      }, Math.min(at - Date.now(), 3600000) + 500);
+    check.cancelRetry = () => {
+      clearTimeout(form.molisRetry);
+      delete form.molisRetry;
+      delete check.cancelRetry;
+      if (form.hasAttribute("data-connector-auth")) context.step(form, "key", 1, "cancelled");
+      manual();
+    };
+    form.molisRetry = setTimeout(() => {
+      if (form.molisCheck !== check || !form.isConnected) return;
+      if (check.edited || check.closed || form.closest(closed) || form.querySelector<HTMLButtonElement>("button[type=submit]")?.disabled)
+        check.cancelRetry?.();
+      else form.requestSubmit();
+    }, Math.min(at - Date.now(), 3600000) + 500);
     return true;
   }
   context.output(
@@ -122,7 +172,7 @@ function bindKeySubmitForm(context: ConnectionPage, form: KeyForm) {
     const service = form.dataset.connectorAuth!;
     const result = resultFor(form);
     const item = itemOf(form);
-    clearUnsaved(form);
+    const check = beginCheck(context, form);
     step(form, "key", 1, "running");
     showState(item, "running");
     return perform(
@@ -152,9 +202,10 @@ function bindKeySubmitForm(context: ConnectionPage, form: KeyForm) {
               });
         } catch (failure) {
           const error = failure as Failure;
-          if (!showUnsavedKeyError(context, form, result, error, Boolean(target))) throw error;
+          if (!showUnsavedKeyError(context, form, result, error, Boolean(target), check)) throw error;
+          if (form.molisCheck !== check) return;
           restoreState(item);
-          step(form, "key", 1, error.code === "connector.check.rate_limited" ? "hold" : "failed");
+          step(form, "key", 1, check.cancelRetry ? "hold" : check.edited ? "cancelled" : "failed");
           return;
         }
         form.querySelectorAll("input").forEach((input) => { input.value = ""; });
@@ -189,12 +240,7 @@ function bindConnectionManage(context: ConnectionPage) {
   connectionAction("[data-connection-disconnect], [data-connection-manage]", async (scope, button) => {
     const action = button.dataset.connectionManage;
     if (!action || action === "remove") {
-      const account =
-        scope.querySelector<HTMLElement>(".connection-facts strong")?.textContent?.trim() ||
-        scope.querySelector<HTMLElement>("h4")?.textContent?.trim() ||
-        scope.closest<HTMLElement>("[data-connector-item]")?.querySelector("h2")?.textContent?.trim() ||
-        scope.dataset.connectionService ||
-        "";
+      const account = scope.dataset.connectionAccount!;
       const removing = action === "remove";
       const confirmed = await globalThis.molisWorkPageConfirm({
         title: globalThis.t.text(
@@ -270,9 +316,6 @@ export function bindAccounts(context: ConnectionPage) {
       busy(button, false);
     }
   });
-  box.querySelectorAll<KeyForm>("[data-connector-auth], [data-connection-replace]").forEach((form) =>
-    form.addEventListener("input", () => clearTimeout(form.molisRetry)),
-  );
   box.querySelectorAll<KeyForm>("[data-connector-auth]").forEach((form) => bindKeySubmitForm(context, form));
   box.querySelectorAll<KeyForm>("[data-connection-replace], [data-connection-rename]").forEach((form) =>
     form.addEventListener("submit", (event) => {
@@ -280,7 +323,7 @@ export function bindAccounts(context: ConnectionPage) {
       const scope = form.closest<HTMLElement>("[data-connection-scope]")!;
       const replacing = form.hasAttribute("data-connection-replace");
       const result = scope.querySelector<HTMLElement>("[data-connection-result]")!;
-      if (replacing) clearUnsaved(form);
+      const check = replacing ? beginCheck(context, form) : undefined;
       return perform(form.querySelector("button")!, result, async () => {
         let saved;
         try {
@@ -291,7 +334,7 @@ export function bindAccounts(context: ConnectionPage) {
           );
         } catch (failure) {
           const error = failure as Failure;
-          if (replacing && showUnsavedKeyError(context, form, result, error, true)) return;
+          if (check && showUnsavedKeyError(context, form, result, error, true, check)) return;
           throw error;
         }
         await reload(scope.dataset.connectionService!, {

@@ -9,7 +9,7 @@ import { type HomeTables, SQLITE_BUSY_TIMEOUT_MS, type SqliteBaseline, createFil
 import { dropHomeTable, existingHomeTable, homeListeners, homeSlot, homeTable } from "@molis-ai/molis-work-host-base";
 import { connectorHost } from "./connector-host.js";
 import {
-  CONNECTOR_CONNECTIONS_SCHEMA, CONNECTOR_PROTOCOLS_SCHEMA, type ConnectorBindingKey, type ConnectorConnectionSecrets, ConnectorConnectionStore,
+  CONNECTOR_CONNECTIONS_SCHEMA, CONNECTOR_PROTOCOLS_SCHEMA, connectionAuthorizationOf, type ConnectorBindingKey, type ConnectorConnectionSecrets, ConnectorConnectionStore,
   type ConnectorProtocolConfiguration, ConnectorProtocolStore, type ConnectorsDatabase,
 } from "./store-connections.js";
 
@@ -40,6 +40,17 @@ export class ConnectorObservationStore {
 }
 
 export type FailureClass = NonNullable<ConnectorCallObservation["failure_class"]>;
+
+export const REFRESH_REFUSED = "connector.refresh_refused";
+
+/** S-70, BM-1117: rename and pause change the revision, not the grant. Keep the check's actual revision and timestamp. */
+export function rejectedAuthorization(db: ConnectorsDatabase, row: Pick<ConnectorConnectionRecord, "connection_id" | "updated_at">,
+  check: ConnectorCheckObservation | null | undefined): boolean {
+  if (check?.code !== REFRESH_REFUSED || check.revision > row.updated_at) return false;
+  if (check.revision === row.updated_at) return true;
+  const authorized = connectionAuthorizationOf(db, row.connection_id);
+  return authorized !== null && authorized <= check.revision;
+}
 
 const listeners = homeListeners<(id: string) => void>("connector-changes");
 export const subscribeConnectorChanges = (home: string, listener: (id: string) => void): (() => void) => listeners.add(home, listener);
@@ -240,9 +251,10 @@ export function withConnectorConnections<T>(homeDirectory: string, operation: (s
       put: (ref, value) => runWithMolisWorkHome(homeDirectory, () => createFileSecretStore().put(ref, value)),
       delete: (ref) => runWithMolisWorkHome(homeDirectory, () => createFileSecretStore().delete(ref)),
     };
+    const observations = new ConnectorObservationStore(db);
     const store = new ConnectorConnectionStore(db, secrets, undefined, id => { invalidateConnectorRequests(homeDirectory, id); connectorHost().notices.settle(homeDirectory, id); },
-      binding => invalidateConnectorBindingRequests(homeDirectory, binding));
-    observationsOf.set(store, new ConnectorObservationStore(db));
+      binding => invalidateConnectorBindingRequests(homeDirectory, binding), row => rejectedAuthorization(db, row, observations.read(row.connection_id).check));
+    observationsOf.set(store, observations);
     return operation(store, <Protocol extends ConnectorProtocolConfiguration>(id: string) => new ConnectorProtocolStore(db).get<Protocol>(id));
   };
   if (!existingOnly) return withConnectorsStore(homeDirectory, run);

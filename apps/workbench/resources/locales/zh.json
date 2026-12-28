@@ -15419,7 +15419,7 @@
     "workbench.notification.level-off-about": "不发送任何提醒",
     "workbench.notification.level-changed": "已将「{kind}」设为「{level}」",
     "workbench.notification.settings": "通知设置",
-    "workbench.notification.settings-about": "只有「当场叫我」这一组会立即打断你。点击任意一项可将其移到其他分组。",
+    "workbench.notification.settings-about": "只有「{level}」会立即打断你。选择一项即可更改提醒方式。",
     "workbench.notification.use-recommended": "全部恢复推荐",
     "workbench.notification.back-to-recommended": "已将全部通知类型恢复为推荐分组",
     "workbench.notification.added": "新安装",

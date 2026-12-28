@@ -15284,7 +15284,7 @@
     "workbench.notification.level-off-about": "通知しません",
     "workbench.notification.level-changed": "「{kind}」を「{level}」にしました",
     "workbench.notification.settings": "通知の設定",
-    "workbench.notification.settings-about": "すぐに割り込んで知らせるのは最初のグループだけです。項目を選ぶと別のグループに移せます。",
+    "workbench.notification.settings-about": "その場で通知するのは「{level}」だけです。項目を選ぶと通知方法を変更できます。",
     "workbench.notification.use-recommended": "すべて推奨に戻す",
     "workbench.notification.back-to-recommended": "すべての通知項目を推奨のグループに戻しました",
     "workbench.notification.added": "新規追加",

@@ -5,6 +5,7 @@
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
 import { installHostUiText } from "@molis-ai/molis-work-app-local-host";
+import type { AgentRuntimeAdapter } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { boardReport, finishSteps } from "./fixtures/board-report.js";
 import { handOut, OWNER, said, step, world, type Body, type Call } from "./fixtures/dispatch-world.js";
 import { MAKER } from "./fixtures/work-taker.js";
@@ -696,6 +697,54 @@ for (const stops of ["the plugin goes to sleep before it is let go of", "the plu
       await w.restart(); await w.startPlugin();
     }
     await failedForGood(w, part_id);
+  });
+
+/** A part another plugin took: its round ended well with a helper out, which is back, and it may not go on by itself. `off` has the person turn that plugin off. */
+async function takenAndHeld(t: TestContext) {
+  const june = Promise.withResolvers<void>();
+  t.after(() => june.resolve());
+  const w = await world(t, { parent: [() => step, () => handOut(MAKER, "CHECK_THE_FIGURES of March."), () => "Handed over.", ...finishes()], part: [() => toHelper("June"), ...Array.from({ length: 4 }, () => async (body: Body) => {
+    if (body.tools!.some(tool => tool.name === "delegate-work")) return "The helper is looking.";
+    await june.promise; return "June is right.";
+  })] }, { taker: true });
+  const { ref } = await w.start("WRITE_THE_REPORT");
+  await allows(w, 1); await w.ended(ref);
+  const { part_id, node_id } = (await w.parts())[0]!, left = async () => (await w.adapter.collaboration!.read(OWNER.project_id, part_id))[0];
+  await until(async () => (await left())?.wait?.state === "waiting", "March waiting for June");
+  w.taker.refuses = "agent.auto_round_cap"; june.resolve();
+  await until(() => w.told.get(part_id)?.what === "held", "what is held");
+  const { boards } = w.adapter.collaboration!, board = boards!.handouts.session(w.session.session_id)!.board!;
+  return { w, part_id, node_id, left, board, stands: async () => (await w.adapter.collaboration!.boards!.read(board)).find(one => one.node_id === node_id)?.state, off: () => { w.taker.on = false; return w.turnedOff(); } };
+}
+
+test("a part held for the person ends with the plugin that took it turned off: whoever handed it out goes on, and the person is told nothing of it any more, also after a restart", { timeout: 90_000 }, async t => {
+  const { w, part_id, left, stands, off } = await takenAndHeld(t);
+  await off();
+  assert.equal(await stands(), "failed");
+  await until(async () => (await w.rounds())[1]?.ended_at, "the round told of March");
+  await until(() => !w.told.has(part_id), "what is held to be over");
+  const before = w.toldEver.length;
+  await w.restart(); await w.turnedOff();
+  await new Promise(resolve => setTimeout(resolve, 500));
+  assert.deepEqual([w.toldEver.slice(before).filter(([id]) => id === part_id), (await left())?.continuation?.state, await stands(), (await w.rounds()).length, w.failures], [[], undefined, "failed", 2, []]);
+});
+
+for (const at of ["waiting", "running"] as const)
+  test(`the app is killed as such a part ends, let go of and still ${at}: its last round went well, and it is not taken for done, but ends once the plugin is seen to be off`, { timeout: 90_000 }, async t => {
+    const { w, node_id, board, stands, off } = await takenAndHeld(t);
+    let hit = false;
+    const unwatch = w.adapter.collaboration!.boards!.watch(board, cells => { if (!hit && cells?.some(one => one.node_id === node_id && one.generation === 2 && one.state === at)) { hit = true; w.killedNow(); } });
+    await off(); unwatch();
+    assert.ok(hit, "it was let go of before it ended");
+    w.taker.on = true;
+    await w.kill();
+    // What the Host looks at as it starts, here with nothing that would keep it from this part.
+    await w.adapter.collaboration!.boards!.reconcileDelegations!(async () => () => {});
+    assert.equal(await stands(), at);
+    assert.deepEqual((w.adapter as AgentRuntimeAdapter).diagnostics!().ledger_failures.filter(one => one.kind === "work-graph-step-end-failed"), []);
+    await off();
+    assert.equal(await stands(), "failed");
+    await until(async () => (await w.rounds())[1]?.ended_at, "the round told of March");
   });
 
 for (const [what, may] of [["asks", { name: "ask-user", input: { purpose: "information", why: "Which May?" } }], ["waits for a yes and June is back", { name: "write", input: { path: "may.txt", text: "May" } }]] as const)

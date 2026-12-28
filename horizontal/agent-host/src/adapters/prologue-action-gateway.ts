@@ -193,7 +193,7 @@ export function prologueActionGateway(
     }),
     ...delegationExecutors(gateway.client.delegate, guarded, feedback),
     ...deliveryExecutors(gateway.client.deliver, guarded, feedback),
-    ...memoryExecutors(reader, gateway.client.memory, guarded, feedback),
+    ...memoryExecutors(reader, gateway.client.memory, guarded, feedback, gateway.answered),
     [GATEWAY_TOOLS.change]: changeExecutor(gateway, feedback, runSignal, reviews ?? (args => current(args, true)), refused, results),
     // A change the round may make without asking the person: it runs now. Only one that says how it is undone is told it can be taken back.
     [GATEWAY_TOOLS.direct]: guarded(async (args, execution) => {

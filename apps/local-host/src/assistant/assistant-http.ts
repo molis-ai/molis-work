@@ -60,7 +60,7 @@ import { pluginDisplayName } from "../ui-text-provider.js";
 import { pluginRolesOff } from "../character-runs.js";
 import { readCurrentRole, resolveRoleCharacter } from "../characters-host.js";
 import { agentDefinitionsFor } from "../agent-definitions/agent-definitions.js";
-import { assertMemories, memoryHostFor } from "../memory/memory-host.js";
+import { assertMemories, memoryHostFor, openedMemories } from "../memory/memory-host.js";
 import { builtinRegistrations } from "../agent-definitions/builtin-agents.js";
 import { questionAnswer } from "@molis-ai/molis-work-plugin-sdk";
 import { questionErrors } from "../agent-question-card.js";
@@ -228,6 +228,7 @@ export function assistantServiceFor(ports: AssistantHttpPorts): { service: Assis
       assistantWorkConnections(accounts, store, work, categories), sent?.files && { owner: ASSISTANT_ATTACHMENT_OWNER, refs: sent.files }),
       attachmentImage: assistantAttachmentImage(servicePorts.attachments!),
       assertMemories: (round, ids) => assertMemories(ports.localHost, { project_id: workPartition(work), consumer: "assistant", ...round }, ids),
+      openedMemories: ({ session_id }, ids) => openedMemories(ports.localHost, session_id, ids),
       assertBeforeDispatch: () => { if (ports.localHost.lifecycle() !== "running") throw assistantErrors.state("Assistant environment closed", { key: "common.error.conflict" }); },
       // The platform memory, under the Assistant's switch: re-read and injected by the runtime as data.
       memory: task => service.memory.memoryForRound(work, task),

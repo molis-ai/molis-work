@@ -85,10 +85,38 @@ test("S-agent-handout C-08 of two letters of the group nobody knows were sent, o
   await until(async () => (await w.parts()).length === 2 && (await Promise.all((await w.parts()).map(async ({ part_id }) => (await w.adapter.readSession({ runtime_id: "prologue", session_id: part_id })).unsettled_write))).every(Boolean));
   await until(async () => (await w.rounds()).at(-1)!.ended_at);
   assert.deepEqual(await went(await again("Too early")), [PAUSED]);
-  await says(one, "happened");
-  assert.deepEqual([await went(await again("Still too early")), cards()], [[PAUSED], []]);
-  await says(other, "not-happened");
-  const free = await again("At last");
+  // Both corrections have the same wall time as the round which saw neither. Only what a later round actually received counts.
+  const at = (await w.rounds()).at(-1)!.started_at;
+  const answer = async (id: string, outcome: "happened" | "not-happened") => {
+    t.mock.timers.enable({ apis: ["Date"], now: Date.parse(at) });
+    try { await says(id, outcome); } finally { t.mock.timers.reset(); }
+  };
+  const next = async (text: string, expected: string[]) => {
+    const start = t.mock.method(w.adapter, "start");
+    const ref = await again(text);
+    const input = start.mock.calls.find(call => call.arguments[0].session.session_id === w.session.session_id)!.arguments[0];
+    start.mock.restore();
+    const material = input.text_materials?.find(item => item.material_id === "handed-back");
+    const results: { title: string; writes?: { outcome: string }[] }[] = material ? JSON.parse(material.text).results : [];
+    assert.deepEqual(results.flatMap(item => (item.writes ?? []).map(write => item.title + " " + write.outcome)), expected);
+    return ref;
+  };
+  const aPart = (await w.parts()).find(item => item.title === "Figures A")!;
+  w.asks({ session_title: "A private follow-up" });
+  const personal = await w.start("Other work by the person", { runtime_id: "prologue", session_id: aPart.part_id });
+  await w.ended(personal.ref);
+  w.asks({});
+  assert.equal(w.adapter.collaboration!.boards!.handouts.session(aPart.part_id)!.title, "A private follow-up");
+  await answer(one, "happened");
+  await w.restart(true);
+  w.choose(false);
+  // The person can answer after the executor is turned off. The other outstanding write still holds the group.
+  assert.deepEqual([await went(await next("While the role is off", ["Figures A happened"])), cards()], [[PAUSED], []]);
+  w.choose(true);
+  await w.restart(true);
+  assert.deepEqual(await went(await next("Check again", [])), [PAUSED]);
+  await answer(other, "not-happened");
+  const free = await next("At last", ["Figures B not-happened"]);
   await allow("At last");
   assert.deepEqual([await went(free), sent.at(-1)], [["completed"], "At last"]);
 });

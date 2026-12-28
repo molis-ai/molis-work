@@ -27,7 +27,7 @@ export const attachedTo = (rows: readonly EvidenceRow[], requirement: Pick<Requi
   return rows.filter(row => !off.has(row.evidence_id) && row.requirement_id === requirement.requirement_id && row.requirement_version === requirement.version);
 };
 /** Whether this library holds the trusted-decision record a decision stands on; the Host answers it from the project approvals (§10.5). */
-export type DecisionVoucher = (decisionId: string) => boolean;
+export type DecisionVoucher = (decisionId: string, subject: AcceptanceSubject, row: RequirementRow, decision: DecisionRow) => boolean;
 
 const touched = (delivery: DeliveryRow, id: string) => delivery.touches === null || delivery.touches.includes(id);
 
@@ -90,8 +90,8 @@ export function acceptanceView(subject: AcceptanceSubject, rows: SubjectRows, vo
       return live.filter(item => item.kind === kind).at(-1) ?? null;
     };
     const engineering = display("engineering"), handsOn = display("hands_on"), last = live.at(-1) ?? null;
-    const made = stands ? decisions.filter(item => item.requirement_id === row.requirement_id && item.requirement_version === row.version && item.stands_round === stands.round).at(-1) ?? null : null;
-    const awaiting = made !== null && made.origin === "trusted_decision" && !vouched(made.decision_id);
+    const made = stands ? decisions.filter(item => item.requirement_id === row.requirement_id && item.requirement_version === row.version && item.stands_round === stands.round && item.version === stands.version).at(-1) ?? null : null;
+    const awaiting = made !== null && made.origin === "trusted_decision" && !vouched(made.decision_id, subject, row, made);
     // Only a human acceptance can be overturned by a later contradicting check; a human rejection (`returned`) can never be erased by actor checks.
     const overturned = made !== null && made.decision === "accepted" && relevant.some(item => item.verdict === "contradicts" && item.clock > made.clock);
     const decided = made && !awaiting && !overturned ? made : null;

@@ -8,7 +8,7 @@ import {
   type AcceptanceDecideRequest, type AcceptanceReadResult, type AcceptanceSubject, type AcceptanceView,
 } from "@molis-ai/molis-work-contracts/modules/acceptance";
 import { assertActionInput } from "@molis-ai/molis-work-kernel";
-import { ACCEPTANCE_DECIDE_ACTION } from "./acceptance-review.js";
+import { ACCEPTANCE_DECIDE_ACTION, acceptanceStateDigest } from "./acceptance-review.js";
 import { LOCAL_OWNER_PERMISSIONS } from "./local-web-actions.js";
 import { bindLocalWebActions } from "./local-web-actions.js";
 import { LOCAL_JSON_CONTROL_BYTES, dispatchNativePluginJsonHttp } from "./native-plugin-http.js";
@@ -49,12 +49,13 @@ async function attachReviewReference(host: HostPersonEntry, project: LocalHostPr
 
 async function submitAcceptanceDecision(host: HostPersonEntry, project: LocalHostProjectReference, input: AcceptanceDecideRequest, entry: ProtectedReviewEntry, requestKey: string): Promise<AcceptanceView> {
   const requestId = acceptanceRequestId(input.subject);
-  if (input.returns.length === 0 && input.accepts.length > 0) {
+  // The column always sends a single item. It uses "apply" below and never selects the whole-delivery choice.
+  if (input.returns.length === 0 && input.accepts.length > 1 && new Set(input.accepts.map(item => item.id)).size === input.accepts.length) {
     const current = (await host.actionClient(project).invoke(entry.caller, { capability_id: acceptanceActions.read.capability_id, provider_id: ACCEPTANCE_DECIDE_ACTION.provider_id }, { subjects: [input.subject as AcceptanceSubject] }) as AcceptanceReadResult).views[0];
     if (current && current.version === input.version.trim() && input.accepts.every(selected => current.requirements.some(item => item.id === selected.id && item.version === selected.version))) {
       const standing = await readProjectReview(host, project, { action: ACCEPTANCE_DECIDE_ACTION, request_id: requestId }, entry);
-      const choiceId = input.accepts.length === 1 ? `accept:${input.accepts[0]!.id}` : "accept_all";
-      const match = standing.choices.find(choice => choice.id === choiceId && choice.availability.available
+      if (standing.target.version !== acceptanceStateDigest(current)) throw new ActionError("actions.conflict", "The review changed while selecting an acceptance choice", { text_key: "workbench.acceptance.error.review-changed" });
+      const match = standing.choices.find(choice => choice.id === "accept_all" && choice.availability.available
         && choice.accepts.length === input.accepts.length && input.accepts.every(item => choice.accepts.includes(item.id)));
       if (match) {
         const decided = await decideProjectReview(host, project, { reference: standing.reference, choice_id: match.id, request_key: requestKey }, entry);

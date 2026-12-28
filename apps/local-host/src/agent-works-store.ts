@@ -152,7 +152,7 @@ export function agentWorkAssistant(home: string): HostedPlace {
 
 /** Undefined while nobody can tell. */
 export function mayAgentWork(ports: Pick<AgentWorkReadPorts, "hosted" | "homeDirectory" | "permissions">, whose: AgentWorkOwner): boolean | undefined {
-  return ports.hosted() === "running" ? mayWork(ports.homeDirectory, () => ports.permissions(), whose, true) : undefined;
+  return ports.hosted() === "running" ? mayWork(ports.homeDirectory, () => ports.permissions(), whose) : undefined;
 }
 
 /** Undefined while nobody can tell. */

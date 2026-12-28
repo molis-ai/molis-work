@@ -43,8 +43,8 @@ import { shippedOwnerManifest } from "./host-surfaces.js";
 import { authorizeMcpAction, authorizeMcpActions, prepareMcpActionReview } from "./mcp-action-client.js";
 import { assertMemories, memoryForAgentRun } from "./memory/memory-host.js";
 import { skillConsumerOf } from "./memory/memory-plugin-scene.js";
-import { servicePermission } from "./permission-host.js";
-import { ACTIONS_DELEGATE_PERMISSION, artifactReadCallers, carriedPermissions, hostServiceEffect } from "./plugin-callers.js";
+import { declaredAndHeld, servicePermission } from "./permission-host.js";
+import { ACTIONS_DELEGATE_PERMISSION, artifactReadCallers, carriedPermissions, hostServiceEffect, WORKSPACE_READ_PERMISSION } from "./plugin-callers.js";
 import { RoundChanges, undoneFor } from "./plugin-changes.js";
 import { connectedAccountServices, spacePlugins } from "./plugin-directory.js";
 import { pluginInstallRecords } from "./plugin-install-records.js";
@@ -153,7 +153,6 @@ export async function startAuthority(
   const pluginRoles = caller && manifest?.agent ? projectPluginRoles(homeDirectory ?? resolveConfiguredHome(), runtime.project_id,
     pluginInstallRecords(runtime.store.db), () => localHost.shelf?.records() ?? []) : null;
   const original = currentOriginalInput(caller);
-  const places = await runPlaces(options, runtime.project_id);
   const reference = { project_id: runtime.project_id, storage_key: runtime.store.path };
   const projectRecord = caller ? pluginInstallRecords(runtime.store.db).get(caller.install_id) : undefined;
   const record = caller ? projectRecord ?? localHost.shelf?.installation(caller.install_id) ?? null : null;
@@ -175,6 +174,10 @@ export async function startAuthority(
   const starter = startedBy(invocation, !!handed?.scheduled);
   const instruction = handed?.scheduled ?? handed?.pageInstruction;
   const holds = servicePermission(() => localHost.permissions?.service, projectRecord ? runtime.project_id : null);
+  // The round's tools read the project's files, and what they read comes back to the plugin: without that permission it is given no folder (decision 127).
+  const permissions = localHost.permissions?.service;
+  const readsFiles = !caller || permissions !== undefined && declaredAndHeld(permissions, pluginId, runtime.project_id, [WORKSPACE_READ_PERMISSION]);
+  const places = readsFiles ? await runPlaces(options, runtime.project_id) : { writable: [], directories: undefined, worktrees: async () => [] };
   // The installation's own call with its own grants: how a round reads as the plugin that starts it, never as the round or the person.
   const asPlugin: ActionCallContext | undefined = caller && record ? { actor_id: caller.actor_id, project_id: runtime.project_id, audience: "plugin", principal: roundPrincipal,
     // What the installation holds now, as the permission service answers it in its space (perm-11b).
@@ -220,6 +223,7 @@ export async function startAuthority(
     manifest: declared?.manifest ?? { roles: [] },
     // A round works in a read-write folder or one of the Host's worktrees of the default directory, never in a read-only folder (SSC-15).
     authorizedDirectories: places.writable.map(folder => folder.canonical_path),
+    ...(readsFiles ? {} : { noFolderFor: () => new ActionError("actions.plugin_permission", `Plugin does not declare or hold ${WORKSPACE_READ_PERMISSION}, so its rounds are given no project folder`, { text_key: "workbench.kernel.error.plugin-permission" }) }),
     ...(places.directories ? { directories: places.directories } : {}),
     worktrees: places.worktrees,
     // Called by agent-host once a start in a folder was checked, never by listing: a default location is made only to be used.

@@ -94,6 +94,8 @@
     "schedule.permission.schedule-read.reason": "Read scheduled tasks in this space",
     "schedule.permission.schedule-write.reason": "Create, edit, turn off, and delete scheduled tasks",
     "schedule.permission.agent-run.reason": "Ask the Assistant to start a new conversation on schedule and run your exact instructions (read-only)",
+    "schedule.permission.workspace-read.reason": "Let the Assistant read the files in this project’s folders in scheduled work",
+    "schedule.permission.sessions-history.reason": "Let the Assistant refer to this project’s conversations from other AI tools in scheduled work",
     "schedule.permission.work-records-read.reason": "Let the Assistant refer to this project’s work records in scheduled work, such as summing up your week",
     "schedule.permission.model-read.reason": "Check whether an available model is selected",
     "schedule.permission.actions-invoke.reason": "Ask the Assistant to run scheduled tasks when due",

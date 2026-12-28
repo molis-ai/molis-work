@@ -108,8 +108,8 @@ async function startReading(item: Awaited<ReturnType<typeof fixture>>, canonical
  * A plugin started in the fixture's project that reads the Agent Host's runtimes and roles as itself (R8 batch 4); `agent` is its
  * own Agent declaration, none when left out.
  */
-async function directoryReader(item: Pick<Awaited<ReturnType<typeof fixture>>, "localHost" | "reference" | "store">, name: string, agent?: NonNullable<ReturnType<typeof callerPlugin>["definition"]["manifest"]["agent"]>) {
-  const plugin = callerPlugin(name, {});
+async function directoryReader(item: Pick<Awaited<ReturnType<typeof fixture>>, "localHost" | "reference" | "store">, name: string, agent?: NonNullable<ReturnType<typeof callerPlugin>["definition"]["manifest"]["agent"]>, permissions: Readonly<Record<string, boolean>> = {}) {
+  const plugin = callerPlugin(name, permissions);
   if (agent) {
     const prompts = [...new Set(agent.roles.flatMap(role => role.prompts ?? [role.role_id]))].map(id => agentPrompt(id, id));
     Object.assign(plugin.definition, { manifest: { ...plugin.definition.manifest, agent, prompts: declarationsOf(prompts) }, prompt_bodies: bodiesOf(prompts) });
@@ -294,6 +294,26 @@ test("装配之后，插件经动作就能拿到运行时列表", async () => {
   }
 });
 
+test("S-15 a plugin whose Manifest does not declare agent:run starts no round of its own (decision 127)", async () => {
+  const real = await realpath(await mkdtemp(join(tmpdir(), "ws-"))), item = await fixture({ workspace_id: "w", canonical_path: real, realpath_verified: true, display_name: "ws" });
+  try {
+    const actions = await directoryReader(item, "undeclared", { roles: [{ role_id: "reader", name: "Reader", execution: "read-only" as const, prompts: ["reader"], host_tools: ["read-file"] }] });
+    const session = await actions.invoke(agentHostCapabilities.createSession, [READ_ONLY, { title: "读取项目" }]);
+    await assert.rejects(actions.invoke(agentHostCapabilities.startRun, [READ_ONLY, { session, role_id: "reader", task: "看看代码" }]), { code: "actions.plugin_permission" });
+  } finally { await close(item); await rm(real, { recursive: true, force: true }); }
+});
+test("S-15 a plugin that declares agent:run and not workspace:read is given no project folder for its rounds (decision 127)", async () => {
+  const real = await realpath(await mkdtemp(join(tmpdir(), "ws-"))), item = await fixture({ workspace_id: "w", canonical_path: real, realpath_verified: true, display_name: "ws" });
+  try {
+    const roles = { roles: [{ role_id: "reader", name: "Reader", execution: "read-only" as const, prompts: ["reader"], host_tools: ["read-file"] }] }, start = async (name: string, permissions: Record<string, boolean>) => {
+      const actions = await directoryReader(item, name, roles, permissions), session = await actions.invoke(agentHostCapabilities.createSession, [READ_ONLY, { title: "读取项目" }]);
+      return actions.invoke(agentHostCapabilities.startRun, [READ_ONLY, { session, role_id: "reader", task: "看看代码", directory: { canonical_path: real, realpath_verified: true } }]);
+    };
+    await assert.rejects(start("folderless", { "agent:run": true }), { code: "actions.plugin_permission", message: /workspace:read/u });
+    await assert.rejects(start("ungranted", { "agent:run": true, "workspace:read": false }), { code: "actions.plugin_permission", message: /workspace:read/u });
+    await assert.rejects(start("reading", { "agent:run": true, "workspace:read": true }), /Not used by this fixture/u, "declared, it reaches the Runtime");
+  } finally { await close(item); await rm(real, { recursive: true, force: true }); }
+});
 test("插件的角色从它自己的 Manifest 解析；只读的可用，会写的不可用", async () => {
   const item = await fixture(null);
   try {

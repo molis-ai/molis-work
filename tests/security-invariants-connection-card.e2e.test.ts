@@ -342,6 +342,56 @@ test("ASC-70 BL-917 S-plugin-connection-card a source the person adds without an
   assert.notEqual(linear, added);
 });
 
+test("ASC-67 S-plugin-connection-card a saved key survives a failed bind and checking again only reads the account", { timeout: 120_000 }, async t => {
+  const p = await open(t), { browser } = p;
+  await p.ask("key-card", "left:44px;top:24px;width:480px");
+  await p.shown("connect");
+  assert.equal(await p.stage(), "ask");
+  // Ask for a key as in ASC-71. The connection is real and local, only the key check and the first binding response are simulated.
+  const account = p.account("Saved account");
+  await browser.evaluate(`(() => {
+    const fetch = window.fetch;
+    window.saves = 0; window.binds = 0;
+    window.fetch = async function (input, init) {
+      const url = new URL(input instanceof Request ? input.url : String(input), location.href);
+      if (url.pathname === "/api/settings/connectors/connections" && init?.method === "POST") {
+        window.saves++;
+        return Response.json({ connection: { connection_id: ${JSON.stringify(account.connection_id)} } });
+      }
+      if (url.pathname.endsWith("/api/host/plugin-page-connection")) {
+        const body = JSON.parse(init.body);
+        if (body.operation === "prepare") {
+          const read = await (await fetch.call(this, input, { ...init, body: JSON.stringify({ operation: "read", target: body.target }) })).json();
+          return Response.json({ ...read, authorization: { authorization_id: "saved", status: "prepared", url: "", method: "token" } });
+        }
+        if (body.operation === "bind" && ++window.binds === 1) return Response.json({ code: "conflict" }, { status: 409 });
+      }
+      return fetch.apply(this, arguments);
+    };
+  })()`);
+  const press = async (action: string) => { await p.shown(action); await p.ready(); await p.press(p.control(action)); };
+  await press("connect");
+  await p.shown("save");
+  await browser.evaluate(`document.querySelector("[data-connection-need-key]").value = "fixture-saved-key"`);
+  await press("save");
+  await browser.waitFor(`window.binds === 1 && !document.querySelector("${CARD} [aria-busy]")`);
+  assert.equal(await p.stage(), "saved");
+  assert.equal(await browser.evaluate(`document.querySelectorAll("[data-connection-need-key]").length`), 0);
+  assert.equal(await p.bound(), null);
+  await press("retry");
+  await p.shown("use:" + account.connection_id);
+  assert.equal(await p.stage(), "choose");
+  assert.equal(await p.bound(), null, "checking does not bind even the only account");
+  assert.deepEqual(await browser.evaluate("[saves, binds]"), [1, 1]);
+  assert.equal((await p.down()).some(message => message.type === "connection-need-done"), false);
+  await press("use:" + account.connection_id);
+  assert.equal(await p.answer("key-card"), "connected: Saved account");
+  assert.equal((await p.bound())?.connection_id, account.connection_id);
+  assert.deepEqual(await browser.evaluate("[saves, binds]"), [1, 2]);
+  const down = JSON.stringify(await p.down());
+  assert.ok(!down.includes("fixture-saved-key") && !down.includes(account.connection_id));
+});
+
 test("DRT-13 S-plugin-connection-card 还不能一键连接 opens the connections page as the page's return trip; back on the page the card reads its target once more and goes on", { timeout: 150_000 }, async t => {
   const p = await open(t); if (!p) return;
   const { browser } = p;
@@ -775,6 +825,7 @@ test("ASC-71 at the smallest window every step that hands over a key or an accou
   const read = { service_title: "GitHub", connection: { label: "小窗口账号" } };
   const steps: Array<[string, ConnectionNeedView]> = [
     ["choose", { stage: "choose", target: slot, accounts }],
+    ["saved", { stage: "saved", target: slot, accounts: [] }],
     ["other", { stage: "other", target: slot, accounts, other: { label: "另一个账号" } }],
     ["refused key", { stage: "key", target: slot, accounts: [], danger: true, note: say("common.connection-need.not-connected-nothing-changed-here") }],
     ["key", { stage: "key", target: slot, accounts: [] }],

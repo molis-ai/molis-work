@@ -19,7 +19,7 @@ type Auth = { id: string; url: string; relogin: boolean; generation?: string; un
 const stopAuth = (entry: Entry) => { entry.auth?.unlisten?.(); entry.auth = undefined; };
 interface Entry extends ConnectionNeedView {
   id: number; readonly key: string; readonly target: UiConnectionNeedTarget; readonly area: FramedArea;
-  readonly heights: { narrow: number; wide: number }; read: Read | null; failure?: unknown; auth?: Auth; other?: Choice;
+  readonly heights: { narrow: number; wide: number }; read: Read | null; failure?: unknown; auth?: Auth; other?: Choice; saved?: true;
 }
 
 const closed = () => new DOMException("Card closed", "AbortError");
@@ -48,6 +48,13 @@ interface Card {
 
 function loginSteps(c: Card) {
   const { t, live, settings } = c;
+  // Saving an account and using it here are distinct operations. Only the latter can be checked again without credentials.
+  const afterSave = async (entry: Entry, use: () => Promise<void>) => {
+    stopAuth(entry);
+    entry.saved = true;
+    try { await use(); }
+    catch (error) { entry.stage = "saved"; throw error; }
+  };
   const watch = (entry: Entry, auth: Auth) => {
     let reading = false, again = false, lost = false;
     const check = async () => {
@@ -63,8 +70,7 @@ function loginSteps(c: Card) {
       if (!live(entry) || entry.auth !== auth) return;
       if (["cancelled", "failed", "expired"].includes(state.status)) { stopAuth(entry); c.fail(entry); c.draw(entry); entry.area.unread(); return; }
       if (state.status !== "connected") return;
-      stopAuth(entry);
-      await c.act(entry, async () => {
+      await c.act(entry, () => afterSave(entry, async () => {
         const now = await c.host<Read>(entry, { operation: "read" }), id = state.connection_id;
         if (!live(entry)) return;
         if (now.connection?.state !== "connected" && auth.relogin && id && id !== now.connection?.connection_id) {
@@ -72,7 +78,7 @@ function loginSteps(c: Card) {
           entry.other = { connection_id: id, label: row ? row.account_label || row.display_name : "", auth_method: "", state: "connected" }; entry.stage = "other"; return;
         }
         if (now.connection?.state === "connected" || !id) c.settle(entry, now); else await c.put(entry, id);
-      });
+      }));
     };
     const stream = subscribeShellEvents({
       frame(frame) { if (frame.kind === "reset" || frame.kind === "platform" && frame.topic === "connections") void check(); },
@@ -109,9 +115,10 @@ function loginSteps(c: Card) {
       const saved = await (auth.relogin ? settings<{ connection: { connection_id: string } }>("connections/" + encodeURIComponent(read.connection!.connection_id), body, "PATCH")
         : settings<{ connection: { connection_id: string } }>("connections", { ...body, service_id: read.service_id, display_name: read.service_title, generation: auth.generation }));
       if (!live(entry)) return;
-      stopAuth(entry);
-      if (auth.relogin) { const now = await c.host<Read>(entry, { operation: "read" }); if (live(entry)) c.settle(entry, now); }
-      else await c.put(entry, saved.connection.connection_id);
+      await afterSave(entry, async () => {
+        if (auth.relogin) { const now = await c.host<Read>(entry, { operation: "read" }); if (live(entry)) c.settle(entry, now); }
+        else await c.put(entry, saved.connection.connection_id);
+      });
     });
   };
   return { connect, save };
@@ -171,6 +178,7 @@ function createConnectionCard(
       catch (error) {
         const failure = error as { code?: string };
         if (!live(entry) || isAbortError(error)) return;
+        if (entry.stage === "saved") { entry.failure = error; entry.danger = true; return; }
         if (failure.code === "connector.setup.unsupported") { entry.stage = "unsupported"; return; }
         entry.failure = error;
         c.fail(entry, failure.code === "connector.check.rate_limited" ? t("common.connection-need.name-limiting-requests-right-now-so-key-wasn", { name: entry.read!.service_title }) : undefined);
@@ -188,7 +196,7 @@ function createConnectionCard(
     cancel: entry => {
       if (entry.auth) void c.settings("authorizations/" + encodeURIComponent(entry.auth.id), undefined, "DELETE").catch(() => undefined);
       refused.add(entry.key);
-      fold(entry, t("common.connection-need.not-connected-nothing-changed-here"), { status: "cancelled" });
+      fold(entry, entry.saved ? t("common.connection-need.saved-cancelled") : t("common.connection-need.not-connected-nothing-changed-here"), { status: "cancelled" });
     },
     connect: entry => connect(entry, false), save,
     other: entry => { entry.stage = "choose"; draw(entry); },

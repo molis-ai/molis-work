@@ -319,7 +319,7 @@ writeFileSync(chooser, compactClientScript(`(() => {
 // Each deferred entry stays an independent program. Pool within its own functions, never across loads.
 for (const asset of [
   "kit-client", "work-records-client", "evaluation-client", "sessions-client", "memory-client", "settings-memory-client",
-  "mainline-client", "characters-client", "knowledge-client", "publishing", "make", "carry", "note", "setup-save", "side-arrival",
+  "mainline-client", "characters-client", "knowledge-client", "publishing", "make", "carry", "note", "setup-save", "side-arrival", "chooser-search",
 ]) {
   compactFile(fileURLToPath(new URL(`../dist/${asset}.js`, import.meta.url)));
 }

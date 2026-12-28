@@ -104,7 +104,7 @@ const PAGE_PRIMITIVE_TAIL = `${INTERACTION_TEXTURE_STYLES}${PRIMITIVE_STYLES}${M
 /** The pages that hold the rule editor (settings) and Feed's rule page (Workbench) also take the keep-edits parts. */
 const KEEP_EDITS_TAIL = `${PAGE_PRIMITIVE_TAIL}${KEEP_EDITS_STYLES}${SOURCE_LADDER_STYLES}${APPEARANCE_PARTS_STYLES}${AUTHORIZATION_LAYOUT_STYLES}${AUTHORIZATION_SETTINGS_STYLES}${AUTOMATION_STYLES}`;
 /** The Assistant's questions, action cards and next steps, where the Assistant is (the workbench and the project chooser). */
-const ASSISTANT_INTERACTION_STYLES = `${INPUT_RECEIPTS_STYLES}${INTERACTION_QUESTION_STYLES}${INTERACTION_OPTION_STYLES}${INTERACTION_DATE_STYLES}${INTERACTION_NUMBER_STYLES}${INTERACTION_REFERENCE_STYLES}${INTERACTION_OPERATION_STYLES}${INTERACTION_STEP_STYLES}`;
+const ASSISTANT_INTERACTION_STYLES = `${INPUT_RECEIPTS_STYLES}${INTERACTION_QUESTION_STYLES}${INTERACTION_DATE_STYLES}${INTERACTION_NUMBER_STYLES}${INTERACTION_REFERENCE_STYLES}${INTERACTION_OPERATION_STYLES}${INTERACTION_STEP_STYLES}`;
 
 /** Shared workbench presentation. Kept outside project HTML so the browser can reuse it. Settings opened inside a project draw
  *  here, so the settings pages' own sheets (the connectors' among them) are here as well as in the settings sheet. */

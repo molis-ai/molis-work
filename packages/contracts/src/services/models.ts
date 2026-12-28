@@ -170,6 +170,24 @@ export type ModelAuthMode = "key" | "none" | "molis_account";
 /** What stands for the signed-in account's session where a model's key is named: only the Molis gateway is reached with it. */
 export const MANAGED_CREDENTIAL_REF = "molis-account-session";
 
+/** Managed platform model IDs and display names, shared by the model service and workbench settings. */
+// R8: product catalog of managed platform models.
+export const MANAGED_MODEL_DISPLAY_NAMES = /* @__PURE__ */ Object.freeze({
+  "molis/deepseek-flash": "DeepSeek V4.1 Flash",
+  "molis/deepseek-v4-pro": "DeepSeek V4 Pro",
+} as const);
+export type ManagedModelId = keyof typeof MANAGED_MODEL_DISPLAY_NAMES;
+export const MANAGED_MODEL_IDS = /* @__PURE__ */ Object.freeze(
+  Object.keys(MANAGED_MODEL_DISPLAY_NAMES) as readonly ManagedModelId[],
+);
+
+export function managedModelDisplayName(modelId: string | null | undefined): string {
+  if (!modelId) return "";
+  return Object.prototype.hasOwnProperty.call(MANAGED_MODEL_DISPLAY_NAMES, modelId)
+    ? MANAGED_MODEL_DISPLAY_NAMES[modelId as ManagedModelId]
+    : modelId;
+}
+
 /**
  * A fixed thinking budget (BLIND-19): the model may spend up to `budget_tokens` thinking before it answers. This is the shape
  * Claude 3.7 / 4 and most Anthropic-compatible gateways accept; the protocol's own floor and the room left for the answer are

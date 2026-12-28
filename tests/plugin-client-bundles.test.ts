@@ -347,13 +347,73 @@ test("PFT-01 a built-in client shares the frame's language tools and follows the
   }).outputFiles[0]!.text;
   const context = { document: { documentElement: {} } };
   runInNewContext(pageTextScript("zh", "goals") + "\n" + client, context);
-  assert.equal(runInNewContext("client.t === t && client.say === say && client.format === format", context), true);
+  // Live delegation: replacing the frame's global tools immediately routes through the new implementations.
+  assert.equal(runInNewContext(`(() => {
+    const origT = t, origSay = say, origFormat = format;
+    const calls = [];
+    globalThis.t = Object.assign((k, a) => { calls.push(["t", k]); return origT(k, a); }, { text: (k, a) => { calls.push(["t.text", k]); return origT.text(k, a); } });
+    globalThis.say = Object.assign((r, o) => { calls.push(["say"]); return origSay(r, o); }, { text: (r, o) => { calls.push(["say.text"]); return origSay.text(r, o); } });
+    globalThis.format = {
+      date: (at, s, o) => { calls.push(["format.date"]); return origFormat.date(at, s, o); },
+      number: (v, s) => { calls.push(["format.number"]); return origFormat.number(v, s); },
+      list: Object.assign(xs => { calls.push(["format.list"]); return origFormat.list(xs); }, { text: xs => { calls.push(["format.list.text"]); return origFormat.list.text(xs); } }),
+    };
+    try {
+      client.t("goals.tree-ui.new-goal");
+      client.t.text("goals.tree-ui.new-goal");
+      client.say({ literal: "A&B" });
+      client.say.text({ literal: "A&B" });
+      client.format.date("2026-12-26", "date");
+      client.format.number(12);
+      client.format.list(["A", "B"]);
+      client.format.list.text(["A", "B"]);
+      return calls.map(c => c[0]).join(",");
+    } finally {
+      globalThis.t = origT; globalThis.say = origSay; globalThis.format = origFormat;
+    }
+  })()`, context), "t,t.text,say,say.text,format.date,format.number,format.list,format.list.text");
   for (const [locale, label] of [["zh", "新建目标"], ["en", "New goal"], ["ja", "新しい目標"]] as const) {
     runInNewContext(pageTextScript(locale, "goals"), context);
+    assert.equal(runInNewContext("client.t('goals.tree-ui.new-goal')", context), label);
     assert.equal(runInNewContext("client.t.text('goals.tree-ui.new-goal')", context), label);
     assert.equal(runInNewContext("client.say({ literal: 'R&D' })", context), "R&amp;D");
     assert.equal(runInNewContext("client.say.text({ literal: 'R&D' })", context), "R&D");
     assert.equal(runInNewContext("client.format.list.text(['A', 'B'])", context), new Intl.ListFormat(locale, { style: "narrow" }).format(["A", "B"]));
+  }
+});
+
+test("PFT-02 a built-in client loads before installLanguageText without reading globals early, then delegates once installed", () => {
+  const client = buildSync({
+    stdin: { contents: 'export { t, say, format } from "@molis-ai/molis-work-plugin-sdk/ui";', resolveDir: process.cwd() },
+    platform: "browser", format: "iife", globalName: "client", conditions: ["molis-work-frame"], bundle: true, write: false,
+  }).outputFiles[0]!.text;
+  let earlyReads = 0;
+  const slots = new Map<string, unknown>();
+  const context: Record<string, unknown> = { document: { documentElement: {} } };
+  for (const name of ["t", "say", "format"]) {
+    Object.defineProperty(context, name, {
+      configurable: true,
+      enumerable: true,
+      get() {
+        if (!slots.has(name)) earlyReads += 1;
+        return slots.get(name);
+      },
+      set(value: unknown) {
+        slots.set(name, value);
+      },
+    });
+  }
+  runInNewContext(client, context);
+  assert.equal(earlyReads, 0, "loading a built-in client before installLanguageText must not read globalThis.{t,say,format}");
+  assert.throws(() => runInNewContext("client.t('goals.tree-ui.new-goal')", context), { name: "TypeError" }, "calling t before install throws without fabricating fallback copy");
+  for (const [locale, label] of [["zh", "新建目标"], ["en", "New goal"], ["ja", "新しい目標"]] as const) {
+    runInNewContext(pageTextScript(locale, "goals"), context);
+    assert.equal(runInNewContext("client.t.text('goals.tree-ui.new-goal')", context), label);
+    assert.equal(runInNewContext("client.say({ literal: 'A<B' })", context), "A&lt;B");
+    assert.equal(runInNewContext("client.say.text({ literal: 'A<B' })", context), "A<B");
+    assert.equal(runInNewContext("client.format.number(1234)", context), new Intl.NumberFormat(locale).format(1234));
+    assert.equal(runInNewContext("client.format.list(['A&B', 'C'])", context), new Intl.ListFormat(locale, { style: "narrow" }).format(["A&B", "C"]).replaceAll("&", "&amp;"));
+    assert.equal(runInNewContext("client.format.list.text(['A&B', 'C'])", context), new Intl.ListFormat(locale, { style: "narrow" }).format(["A&B", "C"]));
   }
 });
 

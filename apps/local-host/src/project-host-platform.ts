@@ -198,7 +198,7 @@ export function buildHostPlatformProviders(parts: {
     agentReviewProvider(), assistantPanelProvider(), authorizationManagementProvider(), projectApprovalsProvider(), pluginContextProvider(), commandTierProvider(), agentNetworkProvider(), voiceInputProvider(localHost),
     browserSettingsProvider(), computerSettingsProvider(), voiceSettingsProvider(), promptsActionProvider(), connectorWebDoorProvider(), modelWebSettingsProvider(),
     pluginContextSettingsProvider(), personalAccessSettingsProvider(), projectSettingsProvider(),
-    mainlineProvider(callerClient, home ? mainlineHost(home, plugins) : undefined, taskReviews),
+    mainlineProvider(callerClient, home ? mainlineHost(home, plugins, { ...(localHost.observation ? { observation: localHost.observation } : {}), ...(assistantStore ? { works: assistantStore } : {}), agents: () => readyAgentHost(plugins) }) : undefined, taskReviews),
     ...kitProviders({ clientFor: callerClient, library: async () => agents()?.mcpLibrary(), plugins, home, permissions: () => localHost.permissions?.service }),
     overviewReadProvider({ source: () => hostOverviewSource(localHost), partitions: () => localHost.partitions() }),
     ...(assistantStore ? [

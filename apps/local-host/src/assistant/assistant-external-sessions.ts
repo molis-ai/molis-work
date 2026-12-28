@@ -156,7 +156,7 @@ export function materialParts(text: string, size = MATERIAL_PART_UNITS): string[
 }
 
 /** Split host-generated material into numbered parts at whole-character boundaries. */
-export function chunked(base: Pick<AgentTextMaterial, "title" | "quotes" | "during_round" | "told_once" | "this_round_only">, id: string, text: string): AgentTextMaterial[] {
+export function chunked(base: Pick<AgentTextMaterial, "title" | "quotes" | "lists" | "during_round" | "told_once" | "this_round_only">, id: string, text: string): AgentTextMaterial[] {
   const parts = materialParts(text);
   return parts.map((part, index) => ({ ...base, material_id: parts.length === 1 ? id : `${id}.${index + 1}`,
     title: parts.length === 1 ? base.title : `${base.title} (${index + 1}/${parts.length})`, text: part }));

@@ -292,7 +292,7 @@ test("RAC-763 RAC-768 Shelf settings load their sheet only in their frame, direc
   } finally { await browser.close(); }
 });
 
-test("embedded model and subscription settings are interactive in under 100 ms in every cache state", async t => {
+test("embedded model and subscription settings are interactive within the limit in every cache state", async t => {
   const browser = await ChromeHarness.start("settings-loading", { executable: requiredHeadlessTestBrowser() });
   assert.ok(browser);
   t.after(() => browser.close());

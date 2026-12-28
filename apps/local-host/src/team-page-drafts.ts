@@ -73,7 +73,7 @@ export const TEAM_PAGE_DRAFT_TABLES: HomeTables = {
   owner: "apps/local-host",
   schema: `CREATE TABLE IF NOT EXISTS team_page_drafts (
   actor TEXT NOT NULL, plugin TEXT NOT NULL, install TEXT NOT NULL, project TEXT NOT NULL,
-  key TEXT NOT NULL, value TEXT NOT NULL, typed_base TEXT, typed_view_base TEXT, typed_fields TEXT, revision INTEGER NOT NULL,
+  key TEXT NOT NULL, value TEXT NOT NULL, typed_base TEXT, typed_view_base TEXT, typed_json INTEGER NOT NULL DEFAULT 0, typed_fields TEXT, revision INTEGER NOT NULL,
   PRIMARY KEY(actor, plugin, install, project, key)
 );
 CREATE TABLE IF NOT EXISTS team_room_drafts (
@@ -97,18 +97,31 @@ export const TEAM_PAGE_DRAFT_BODY_BYTES = 3 * limit * 6 + 4096;
 type Owner = { realtime?: boolean; actor_id: string; plugin_id: string; install_id: string; project_id: string | null };
 type TypedField = { name: string; base: string };
 
-function formFields(key: string, raw: unknown): Record<string, string> {
-  if (!key.startsWith("form-draft:") || typeof raw !== "string") return {};
+function jsonString(raw: unknown): string | null {
+  if (typeof raw !== "string") return null;
+  try {
+    const value: unknown = JSON.parse(raw);
+    return typeof value === "string" ? value : null;
+  } catch { return null; }
+}
+
+function formFields(raw: unknown): Record<string, string> {
+  if (typeof raw !== "string") return {};
   try {
     const value = JSON.parse(raw);
-    return value?.fields && typeof value.fields === "object" && !Array.isArray(value.fields) ? value.fields : {};
+    if (!isRecord(value) || !isRecord(value.fields)) return {};
+    const fields: Record<string, string> = Object.create(null);
+    for (const [name, entry] of Object.entries(value.fields)) {
+      if (typeof entry === "string") fields[name] = entry;
+    }
+    return fields;
   } catch { return {}; }
 }
 
 // Keep only fields actually seen in a local input event. When a different field
 // changes or a restored form is re-saved, retain prior evidence for unchanged text.
-function fieldEvidence(key: string, next: string, row: { value?: unknown; typed_fields?: unknown } | undefined, edits: TypedField[]) {
-  const current = formFields(key, next), previous = formFields(key, row?.value);
+function fieldEvidence(next: string, row: { value?: unknown; typed_fields?: unknown } | undefined, edits: TypedField[]) {
+  const current = formFields(next), previous = formFields(row?.value);
   const kept: Record<string, { origin: string; view: string }> = Object.create(null);
   const prior: Record<string, { origin: string; view: string }> = typeof row?.typed_fields === "string" ? JSON.parse(row.typed_fields) : {};
   for (const [name, base] of Object.entries(prior)) {
@@ -137,9 +150,10 @@ export function teamPageDraft(home: string, owner: Owner, body: Record<string, u
     return withHomeDatabase(home, TEAM_PAGE_DRAFT_TABLES, ({ writer }) =>
       homeTransaction(writer, () => roomDraft(writer, scope, body.value), TEAM_PAGE_DRAFT_TABLES.owner));
   }
-  if (Object.keys(body).some(key => !["key", "value", "expected", "typedBase", "typedFields"].includes(key))
+  if (Object.keys(body).some(key => !["key", "value", "expected", "typedBase", "typedJson", "typedFields"].includes(key))
       || ("expected" in body && (!("value" in body) || !permitted(body.expected)))
-      || ("typedBase" in body && (typeof body.value !== "string" || typeof body.typedBase !== "string" || !permitted(body.typedBase)))) throw invalidPageDraft();
+      || ("typedBase" in body && (typeof body.value !== "string" || typeof body.typedBase !== "string" || !permitted(body.typedBase)))
+      || ("typedJson" in body && (body.typedJson !== true || typeof body.typedBase !== "string" || jsonString(body.value) === null))) throw invalidPageDraft();
   const edits: TypedField[] = [];
   if (body.typedFields !== undefined) {
     if (!Array.isArray(body.typedFields) || typeof body.value !== "string" || body.typedBase !== undefined) throw invalidPageDraft();
@@ -162,17 +176,26 @@ export function teamPageDraft(home: string, owner: Owner, body: Record<string, u
     const { value } = body;
     if (!permitted(value)) throw invalidPageDraft();
     return homeTransaction(writer, () => {
-      const row = writer.prepare("SELECT value,typed_base,typed_view_base,typed_fields" + locate).get(...identity);
+      const row = writer.prepare("SELECT value,typed_base,typed_view_base,typed_json,typed_fields" + locate).get(...identity);
       if ("expected" in body && (row?.value ?? null) !== body.expected) return { swapped: false };
       if (value === null) writer.prepare("DELETE" + locate).run(...identity);
       else {
-        // A remounted raw textarea starts with the pending draft and keeps its original shared baseline.
+        // A remounted raw or JSON-string field starts with the pending draft and keeps its original shared baseline.
         const viewBase = typeof body.typedBase === "string" ? body.typedBase : null;
-        const typedBase = row && typeof row.typed_base === "string" && (row.value === value || row.value === viewBase || row.typed_view_base === viewBase)
-          ? row.typed_base : viewBase;
-        writer.prepare(`INSERT INTO team_page_drafts VALUES (?,?,?,?,?,?,?,?,?,1) ON CONFLICT(actor,plugin,install,project,key)
-          DO UPDATE SET value=excluded.value,typed_base=excluded.typed_base,typed_view_base=excluded.typed_view_base,typed_fields=excluded.typed_fields,revision=team_page_drafts.revision+1`)
-          .run(...identity, value, typedBase, viewBase, fieldEvidence(key, value, row, edits));
+        const isJson = body.typedJson === true;
+        const priorJson = Boolean(row?.typed_json);
+        const previousText = typeof row?.value === "string" ? (priorJson ? jsonString(row.value) : row.value) : null;
+        const sameValue = row !== undefined && row.value === value;
+        const continued = row !== undefined && typeof row.typed_base === "string" && (
+          (sameValue && viewBase === null)
+          || (viewBase !== null && priorJson === isJson && (sameValue || previousText === viewBase || row.typed_view_base === viewBase))
+        );
+        const typedBase = continued ? row.typed_base : viewBase;
+        const typedViewBase = viewBase ?? (continued && typeof row.typed_view_base === "string" ? row.typed_view_base : null);
+        const typedJson = continued ? Number(priorJson) : (viewBase !== null && isJson ? 1 : 0);
+        writer.prepare(`INSERT INTO team_page_drafts VALUES (?,?,?,?,?,?,?,?,?,?,1) ON CONFLICT(actor,plugin,install,project,key)
+          DO UPDATE SET value=excluded.value,typed_base=excluded.typed_base,typed_view_base=excluded.typed_view_base,typed_json=excluded.typed_json,typed_fields=excluded.typed_fields,revision=team_page_drafts.revision+1`)
+          .run(...identity, value, typedBase, typedViewBase, typedJson, fieldEvidence(value, row, edits));
       }
       return { swapped: true };
     }, TEAM_PAGE_DRAFT_TABLES.owner);
@@ -203,7 +226,12 @@ export function recoverPageDrafts(db: PartitionLibrary["reader"]): TeamDraft[] {
       }
     };
     if (typeof row.value !== "string") throw new Error("TEAM_DRAFT_UNREADABLE");
-    if (typeof row.typed_base === "string") { add(null, row.value, row.typed_base); continue; }
+    if (typeof row.typed_base === "string") {
+      const next = row.typed_json ? jsonString(row.value) : row.value;
+      if (next === null) throw new Error("TEAM_DRAFT_UNREADABLE");
+      add(null, next, row.typed_base);
+      continue;
+    }
     // A new conversation's drafts and held messages, of every window (the workbench's assistant/drafts.ts). Either may have
     // started from text filled from the team's pages, so only what was typed over its `base` is theirs.
     if (row.plugin === "assistant" && /-drafts(:|$)/u.test(String(row.key))) {
@@ -215,7 +243,7 @@ export function recoverPageDrafts(db: PartitionLibrary["reader"]): TeamDraft[] {
       continue;
     }
     if (typeof row.typed_fields !== "string") continue;
-    const fields = formFields(String(row.key), row.value);
+    const fields = formFields(row.value);
     for (const [field, base] of Object.entries(JSON.parse(row.typed_fields))) {
       if (!base || typeof base !== "object" || !("origin" in base) || typeof base.origin !== "string" || typeof fields[field] !== "string") throw new Error("TEAM_DRAFT_UNREADABLE");
       add(field, fields[field]!, base.origin);

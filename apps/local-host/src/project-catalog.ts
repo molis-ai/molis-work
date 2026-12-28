@@ -129,11 +129,11 @@ export class PersonalProjectProvisioner {
 
   /**
    * Atomically provision a copied personal project in hidden (recycled) state and synchronize its exact
-   * plugin membership in one catalog transaction so partial copies are never visible (S-122) and retries
+   * plugin membership and switches in one catalog transaction so partial copies are never visible (S-122) and retries
    * reconcile missing or excess plugins idempotently.
    */
   async stageHiddenProject(
-    input: CreateMolisWorkProjectInput & { plugins: readonly string[] },
+    input: CreateMolisWorkProjectInput & { plugins: readonly string[]; switched_off?: readonly string[] },
     beforeEffect: () => void,
   ): Promise<ProjectRecord> {
     beforeEffect();
@@ -157,7 +157,7 @@ export class PersonalProjectProvisioner {
           this.projects.lifecycle.register(record, "project.copy_staged", input.actor_id);
           this.projects.recycle.stageHidden(record.project_id);
         }
-        this.projects.lifecycle.syncStagedPlugins(record.project_id, input.plugins, input.actor_id);
+        this.projects.lifecycle.syncStagedPlugins(record.project_id, input.plugins, input.actor_id, input.switched_off ?? []);
         return record;
       }),
       beforeEffect,

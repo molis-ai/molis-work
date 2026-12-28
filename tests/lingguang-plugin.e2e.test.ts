@@ -43,9 +43,10 @@ test("PRR-12 RAC-135 Lingguang captures a spark in the stage and opens the saved
   const menuFits = async () => {
     const clipped = await side.evaluate(`(() => {
       const menu = document.querySelector('.plugin-stage-detail-bar details[open] .plugin-stage-more-actions');
+      if (!menu?.checkVisibility() || !menu.querySelector('button')) return ['missing menu'];
       return [menu, ...menu.querySelectorAll('button')].filter(node => node.checkVisibility()).flatMap(node => {
         const { left, right } = node.getBoundingClientRect();
-        return left >= 0 && right <= innerWidth && node.scrollWidth <= node.clientWidth
+        return left >= 0 && right > left && right <= innerWidth && node.scrollWidth <= node.clientWidth
           ? [] : [[node.tagName, left, right, innerWidth, node.scrollWidth, node.clientWidth]];
       });
     })()`);

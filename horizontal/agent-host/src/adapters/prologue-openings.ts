@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import type { ExactRef, Runtime } from "@prologue/sdk";
+import { ARTIFACT_SUBJECT_KIND } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import type { MaterialRef } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import type { AgentStartExecution, AgentTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { agentErrors } from "../errors.js";
@@ -41,6 +42,16 @@ const digestOf = (text: string) => createHash("sha256").update(text).digest("hex
 /** A source whichever revision of it was read; a fixed version or a snapshot is its own. */
 const sourceKey = ({ subject, pin }: MaterialRef) => JSON.stringify([subject.kind, subject.id, pin.mode === "current" ? null : pin]);
 
+/** Whether the person keeps this quote — or its pinned artifact version — from AI now. */
+function quoteKeptFromAi(quote: MaterialRef, keptFromAi: AgentStartExecution["keptFromAi"]): boolean {
+  if (!keptFromAi) return false;
+  if (keptFromAi(quote.subject)) return true;
+  if (quote.pin.mode !== "fixed" && quote.pin.mode !== "snapshot") return false;
+  const version = quote.pin.version.version_uuid;
+  return !(quote.subject.kind === ARTIFACT_SUBJECT_KIND && quote.subject.id === version)
+    && keptFromAi({ kind: ARTIFACT_SUBJECT_KIND, id: version });
+}
+
 /** Takes a told text out of the conversation, with the whole it points to; the runtime takes what was made of either. */
 async function takeOut(runtime: Runtime, told: ToldOpening): Promise<void> {
   for (const ref of keptIn(told)) if (runtime.resources.inspect(ref)) await runtime.resources.revoke(ref);
@@ -73,14 +84,26 @@ async function noLonger(asked: ReadonlyMap<string, () => Promise<readonly Materi
  * model thought with it in sight go too (the runtime's part). A source that a text of the same name quotes this round was read for it just now.
  * `before`: hears first what goes, and may refuse the round: then all of it stands.
  */
-export async function withdrawTold(runtime: Runtime, index: Rounds, goneSources: AgentStartExecution["goneSources"], texts: readonly OpeningText[] = [], before?: (going: readonly ToldOpening[]) => void): Promise<void> {
+export async function withdrawTold(
+  runtime: Runtime,
+  index: Rounds,
+  goneSources: AgentStartExecution["goneSources"],
+  texts: readonly OpeningText[] = [],
+  before?: (going: readonly ToldOpening[]) => void,
+  keptFromAi?: AgentStartExecution["keptFromAi"],
+): Promise<void> {
   for (const { refused, told = [] } of [...index.attempts, { refused: undefined, told: index.forked_from?.told }]) for (const one of told) if (refused || one.name === undefined) await takeOut(runtime, one);
   const fresh = new Map(texts.flatMap(one => one.name === undefined ? [] : [[one.name, new Set(one.quotes?.map(sourceKey))] as const]));
-  const quoted = toldBefore(index).flatMap(one => {
+  const live = toldBefore(index).filter(one => Boolean(one.quotes?.length) && runtime.resources.inspect(one.ref) !== undefined);
+  const isKeptNow = (one: ToldOpening) => Boolean(one.quotes?.some(quote => quoteKeptFromAi(quote, keptFromAi)));
+  const alreadyKept = new Set(live.filter(isKeptNow));
+  const quoted = live.flatMap(one => {
+    if (alreadyKept.has(one)) return [];
     const old = (one.quotes ?? []).filter(quote => !fresh.get(one.name!)?.has(sourceKey(quote)));
-    return old.length && runtime.resources.inspect(one.ref) ? [{ one, old }] : [];
+    return old.length ? [{ one, old }] : [];
   });
-  const going = await goneOf(quoted, goneSources);
+  const gone = await goneOf(quoted, goneSources);
+  const going = [...new Set([...alreadyKept, ...gone, ...live.filter(isKeptNow)])];
   before?.(going);
   for (const one of going) await takeOut(runtime, one);
 }
@@ -138,11 +161,16 @@ export function roundOpenings(runtime: Runtime, index: Rounds) {
     /** The ones stored for this round: recorded with it, and taken back when it does not start. */
     get told(): readonly ToldOpening[] { return [...given, ...endings]; },
     /** `must`: what that round was given and this one cannot go on without, by name; `lost` is what one that is gone refuses it with. */
-    async withdraw(texts: readonly OpeningText[], goneSources: AgentStartExecution["goneSources"], must?: { readonly run: string; readonly names: readonly string[]; lost(name: string): Error }): Promise<void> {
+    async withdraw(
+      texts: readonly OpeningText[],
+      goneSources: AgentStartExecution["goneSources"],
+      must?: { readonly run: string; readonly names: readonly string[]; lost(name: string): Error },
+      keptFromAi?: AgentStartExecution["keptFromAi"],
+    ): Promise<void> {
       const by = must && wentBy(must.run);
       await withdrawTold(runtime, index, goneSources, texts, going => {
         for (const name of must?.names ?? []) { const one = by!.get(name); if (!held(one) || going.includes(one!)) throw must!.lost(name); }
-      });
+      }, keptFromAi);
       last = newest();
     },
     /**
@@ -153,7 +181,7 @@ export function roundOpenings(runtime: Runtime, index: Rounds) {
     async recheck({ goneSources, keptFromAi, stopped, assertCurrent }: Required<Pick<AgentStartExecution, "goneSources" | "keptFromAi">> & { stopped(): boolean; assertCurrent(): void }): Promise<ToldOpening[]> {
       const out: ToldOpening[] = [];
       const take = async (going: readonly ToldOpening[]) => { for (const one of going) { await takeOut(runtime, one); out.push(one); } };
-      const kept = () => take(inSight().filter(({ quotes }) => quotes?.some(({ subject }) => keptFromAi(subject))));
+      const kept = () => take(inSight().filter(({ quotes }) => quotes?.some(quote => quoteKeptFromAi(quote, keptFromAi))));
       await kept();
       const texts = holding().map(({ one, old }) => { const as = during(one) ?? "any"; return { one, asked: new Map(old.map(quote => [as + sourceKey(quote), () => goneSources([quote], as === "archived" ? as : "any")])) }; });
       const gone = await noLonger(new Map(texts.flatMap(({ asked }) => [...asked])), stopped);

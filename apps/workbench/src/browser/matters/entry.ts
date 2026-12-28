@@ -19,7 +19,6 @@ import {
 } from "./model.js";
 import type { MattersHost } from "./ports.js";
 import { boardWait, createRelationReader, matterKin, type SaidRelation, tellings } from "./relations.js";
-import { subscribeShellEvents } from "../shell-event-stream.js";
 
 /** How long what was just answered stands there with what it set going, and how long the next one takes no press: a second Enter was meant for the first. */
 const SETTLES_MS = 1500, CALM_MS = 450;
@@ -503,7 +502,7 @@ export function createMatters(host: MattersHost) {
 
   host.line.changed(() => unpressed(changed)); host.view.changed(() => unpressed(changed));
   // Any plugin's object may have changed for two matters at once: the page that is looked at asks again.
-  subscribeShellEvents({ frame(frame) { if (frame.kind === "reset" || frame.kind === "invalidate" && (frame.partition_id === null || frame.partition_id === host.projectId)) relations.later(); } });
+  host.heard(relations.later);
   document.addEventListener("visibilitychange", relations.later);
   document.addEventListener("molis-work:place-changed", () => { if (state.beside) requestAnimationFrame(drawBeside); });
   addEventListener("resize", () => { if (state.beside) drawBeside(); });

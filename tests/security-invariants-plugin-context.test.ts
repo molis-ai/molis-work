@@ -15,7 +15,8 @@ import { callFieldsFor } from "@molis-ai/molis-work-contracts/platform/action-ca
 import { PLUGIN_CONTEXT_ITEM_IDS, PLUGIN_CONTEXT_PROVIDER_ID, pluginContextActions, pluginTurnAction, type PluginContextReader, type PluginContextSettings } from "@molis-ai/molis-work-contracts/platform/plugin-context";
 import { observationActions } from "@molis-ai/molis-work-contracts/services/observation";
 import { relationActions } from "@molis-ai/molis-work-contracts/services/relations";
-import { decideRelation, findRelations, undoRelation } from "@molis-ai/molis-work-service-mainline";
+import { createItem, decideRelation, findRelations, MAINLINE_HOME_TABLES, readMainline, undoRelation } from "@molis-ai/molis-work-service-mainline";
+import { withHomeDatabase } from "@molis-ai/molis-work-storage";
 import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
 import { actionPermission, assistantRoundActions } from "@molis-ai/molis-work-app-local-host/testing";
 import { subagentExecution } from "@molis-ai/molis-work-service-agent-host";
@@ -372,4 +373,13 @@ test("S-plugin-context PCX-14 how the person's work items bear on each other is 
     await assert.rejects(decideRelation(caller, untouched, untouched, untouched, { relation_id: "r", choice: "dismiss" }), { code: "actions.forbidden" }, why);
     await assert.rejects(undoRelation(caller, untouched, { relation_id: "r" }), { code: "actions.forbidden" }, why);
   }
+  // Which matter the person put before which is on the list of matters as well: a call with a plugin behind it reads the list without it.
+  const home = await mkdtemp(join(tmpdir(), "pcx-14-"));
+  try {
+    const ports = { homeDirectory: home, declarations: async () => [] }, none = { discover: async () => [] } as never, read = async (more: object) => (await readMainline({ ...person, ...more } as never, none, ports, {})).mainline.orders;
+    const [first, then] = await Promise.all(["甲", "乙"].map(async name => (await createItem(person as never, none, ports, { name })).item.item_id)) as [string, string];
+    withHomeDatabase(home, MAINLINE_HOME_TABLES, ({ writer }) => { writer.prepare("INSERT INTO mainline_links (owner_actor_id, project_id, relation_id, item_a, item_b, first_item, relation, decided_at) VALUES (?, ?, 'r', ?, ?, ?, '{}', ?)").run(person.actor_id, person.project_id, first, then, first, new Date().toISOString()); });
+    assert.deepEqual(await read({}), [{ first, then }]);
+    for (const behind of [{ principal: { kind: "plugin", plugin_uuid: "x" }, audience: "plugin" }, { host_plugin: { plugin_id: "x" } }, { delegated_by: "x" }, { enclosing_plugins: ["x"] }, { answers_plugins: ["x"] }]) assert.deepEqual(await read(behind), [], JSON.stringify(behind));
+  } finally { await rm(home, { recursive: true, force: true }); }
 });

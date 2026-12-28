@@ -38,6 +38,7 @@ import { createDeferredClients } from "./plugin-clients.js";
 import { workRecordsFactory } from "./plugin-event-recovery.js";
 import { bindPluginRestart, createMembership, createOpenObject } from "./plugin-membership.js";
 import { createPluginWorkbench } from "./plugin-workbench.js";
+import { subscribeShellEvents } from "../shell-event-stream.js";
 import { installVoicePort } from "../voice-port.js";
 import type { DeferredHost, Records, Route, ShellUi } from "./ports.js";
 import { createSettingsDirectory } from "./settings-directory.js";
@@ -390,6 +391,17 @@ function mountMainlineWidgets(
             },
             ask: (words, itemId) => void refs.assistantIsland?.matter(words, itemId),
             putIn: (itemId) => workItemContentsHandle?.openPickObject?.(itemId),
+            heard: (run) =>
+              void subscribeShellEvents({
+                frame(frame) {
+                  if (
+                    frame.kind === "reset" ||
+                    (frame.kind === "invalidate" &&
+                      (frame.partition_id === null || frame.partition_id === page.project.project_id))
+                  )
+                    run();
+                },
+              }),
             column: {
               list: document.querySelector<HTMLElement>("[data-directory-list]"),
               isOpen: () => page.workspace.dataset.directory === "open" && page.treePane.dataset.desktopDirectory === "root",

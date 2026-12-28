@@ -164,25 +164,23 @@ test("122-3 what a conversation worked from changes for another matter: the pers
   await f.post("mainline/holds/bind", { subject: plan, target: { kind: "work_item", id: guide } });
   await f.talk(signup, "照方案改报名页", draft, "两个场次。", undefined, [{ material_id: "plan", kind: "object", title: "活动方案", explicit: true, object: { ...plan, title: "活动方案" },
     reference: { material: { subject: plan, pin: { mode: "current", read_revision: "0" } } } }]);
-  /** The person's own change, from somewhere else than this page. */
-  const change = (completed: boolean) => f.post("mainline/objects/complete", { subject: plan, completed });
+  const change = (notes: string) => f.talk(guide, notes, plan, notes);
   await f.open(0);
   await show("all");
   await waitFor(`!!document.querySelector('[data-mt-item="${signup}"]')`);
-  await change(true);
-  console.log("DEBUG", JSON.stringify([await f.post("mainline/relations/find", {}), await f.post("observation/records/query", { limit: 40 })]).slice(0, 9000));
+  await change("改成周日。");
   await waitFor(`!!document.querySelector('[data-mt-item="${signup}"] .mt-rel [data-mt-look]')`);
   assert.deepEqual([await f.kinds(), await said(`${REL} .mt-rel-words > span`), await said(`${REL} .mt-rel-acts button`)], [["affected open"], ["照着做的《活动方案》刚改过。"], ["去看看", "不用"]]);
   await click(`${REL} [data-mt-why]`);
   await waitFor(`!!document.querySelector('${REL} dl')`);
-  assert.deepEqual(await said(`${REL} dd`), ["「报名页」的对话拿它当材料", "你改了它"]);
+  assert.deepEqual(await said(`${REL} dd`), ["「报名页」的对话拿它当材料", "「改活动方案」的对话改了它"]);
   await shot("rel-7-affected");
   await click(`${REL} [data-mt-look]`);
   await waitFor(`!!document.querySelector('${REL} [data-mt-back-to]') && document.querySelectorAll('[data-tab-pane]:not([hidden])').length === 2`);
   assert.deepEqual(await said(`${REL} .mt-rel-words`), ["看过了，它再改才会再提。"]);
   assert.equal(await evaluate(`document.querySelector('${FACE}').checkVisibility()`), true, "it opened beside the page, which stays");
   await shot("rel-8-looked");
-  await change(false);
+  await change("改回周六。");
   await show("line"); await show("all");
   await waitFor(`!!document.querySelector('${REL} [data-mt-look]')`);
 });

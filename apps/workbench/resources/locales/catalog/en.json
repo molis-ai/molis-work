@@ -3098,6 +3098,8 @@
     "workbench.catalog.matters.letter": "Letter from the venue",
     "workbench.catalog.matters.posted": "The poster is final",
     "workbench.catalog.matters.packages": "Allow the developer to install 2 packages?",
+    "workbench.catalog.matters.relation": "How work items bear on each other",
+    "workbench.catalog.matters.relation-kept": "After the answer, and inside an item",
     "workbench.catalog.matters.reminder": "Finish the volunteer reminder",
     "workbench.catalog.matters.chase": "Follow up with the venue",
     "workbench.catalog.matters.form": "Choose a screening on the signup page",

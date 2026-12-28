@@ -39,6 +39,8 @@ export interface MattersHost {
   /** Hands the matter to the Assistant, in a new conversation that belongs to it. */
   ask(words: string, itemId: string): void;
   putIn(itemId: string): void;
+  /** Runs when anything in the project changed, whichever plugin's it is. */
+  heard(run: () => void): void;
   /** The column at the left, which the line may stand in. Lending it changes nothing the person keeps: given back, it is as they had it. */
   readonly column: { readonly list: HTMLElement | null; isOpen(): boolean; lend(on: boolean): void; changed(run: () => void): void };
 }

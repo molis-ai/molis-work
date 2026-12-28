@@ -157,7 +157,7 @@ export const PAGE_STATE_OWNERS = {
   "mainline-switcher": {
     files: [
       "apps/workbench/src/browser/mainline-switcher.ts",
-      "apps/workbench/src/browser/work-item-page.ts",
+      "apps/workbench/src/browser/work-item-contents.ts",
     ],
     state: "The current project's mainline work-item selection, switcher list, per-item counts, and 「放进事项」 picker dialog.",
   },

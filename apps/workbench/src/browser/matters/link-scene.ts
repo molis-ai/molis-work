@@ -108,10 +108,10 @@ export function createLinkScene(ports: LinkScenePorts) {
 
   /** Where a row's threads begin: after its last word, or under it where its words, or what the person is asked there, take the room. */
   function start(id: string, end: Point): Point {
-    const its = row(id)!, own = its.contains(words()), title = its.querySelector(".mt-title"), said = title ? [title] : [...its.querySelectorAll(".mt-row>*,.mt-item-name>*")].filter(one => !one.matches("em,.mt-row>small,[data-tight]") && one.textContent!.trim());
-    const ends = said.map(one => endOf(one, box)), tail = { x: Math.max(...ends.map(one => one.x)) + 14, y: ends[0]?.y ?? end.y };
+    const its = row(id)!, own = its.contains(words()), title = its.querySelector(".mt-title [data-mt-refs]>span") ?? its.querySelector(".mt-title"), line = its.querySelector(".mt-ref-line"), said = title ? [title] : [...its.querySelectorAll(".mt-row>*,.mt-item-name>*")].filter(one => !one.matches("em,.mt-row>small,[data-tight]") && one.textContent!.trim());
+    const ends = said.map(one => endOf(one, box)), tail = { x: Math.max(...ends.map(one => one.x), ...(line ? [box(line).right] : [])) + 14, y: ends[0]?.y ?? end.y };
     if (own) return { x: Math.min(tail.x, end.x - 18), y: tail.y };
-    const below = title ? [...its.querySelectorAll(".mt-body,.mt-source,.mt-acts,.mt-after")] : [], lane = end.x - 110;
+    const below = title ? [...its.querySelectorAll(".mt-body,.mt-source,.mt-acts,.mt-after,.mt-ways,.mt-inline,.mt-day,.mt-inside")] : [], lane = end.x - 110;
     const full = below.some(part => [...part.querySelectorAll("p,li,span,b,button,input,textarea,label,small,dd,dt")].some(one => one.checkVisibility() && endOf(one, box).x > lane));
     if (tail.x <= end.x - 56 && !full) return tail;
     return { x: end.x - 84, y: (full ? Math.max(...below.map(part => box(part).bottom)) : box(title ?? its.querySelector(".mt-row,.mt-item-head") ?? its).bottom) + 4 };
@@ -207,7 +207,7 @@ export function createLinkScene(ports: LinkScenePorts) {
   }
   /** Changes without being seen to move. */
   function atOnce<T>(change: () => T): T { page!.toggleAttribute("data-at-once", true); const value = change(); void page!.offsetWidth; page!.toggleAttribute("data-at-once", false); return value; }
-  const front = (open: boolean) => { page!.toggleAttribute("data-linked-open", open); page!.querySelector<HTMLElement>(".mt-sheet")!.inert = open; };
+  const front = (open: boolean) => { page!.toggleAttribute("data-linked-open", open); page!.querySelector<HTMLElement>(".mt-canvas")!.inert = open; };
 
   /** Where the two names, and what they are about, are written on the page. */
   function sources(): Map<string, Source> {

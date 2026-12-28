@@ -92,7 +92,7 @@ test("122-3 two matters change one thing: drawn together, put in order side by s
   await t.test("they are drawn together once, at the end of the later one's row, inside the column of the matters", async () => {
     await waitFor(`${NOW} === '把入口改到东门' && !!document.querySelector('${LINK}')`);
     assert.deepEqual(await said(LINK), ["都在修改「周六入场指引」"]);
-    assert.deepEqual(await said(`${FACE} [data-mt-pair=later] .mt-row > span`), ["加上两个场次", "报名页加场次"], "a row that shows a question names its matter as well");
+    assert.deepEqual(await said(`${FACE} [data-mt-pair=later] .mt-row > span:not(.mt-clip)`), ["加上两个场次", "报名页加场次"], "a row that shows a question names its matter as well");
     assert.equal(await evaluate(KEPT_IN), true);
     await shot("link-1-line");
     // Reading them changes nothing, so once what opening the page set going is over, it is not done again.
@@ -116,7 +116,7 @@ test("122-3 two matters change one thing: drawn together, put in order side by s
     const open = await front();
     assert.deepEqual(open, { names: ["更新入场指引今天 HH:MM 修改", "报名页加场次今天 HH:MM 修改"], on: "更新入场指引", about: ["两个事项都在修改同一项内容", "周六入场指引"],
       says: ["由对话「把入口改到东门」修改。", "选择后，「报名页加场次」移到「稍后处理」；「更新入场指引」标为完成时，提醒你处理「报名页加场次」。"], acts: ["先完成「更新入场指引」", "不设先后顺序"] });
-    assert.equal(await evaluate("document.querySelector('.mt-sheet').inert && document.activeElement.matches('.mt-scene-name')"), true, "what stepped back takes no press and no key");
+    assert.equal(await evaluate("document.querySelector('.mt-canvas').inert && document.activeElement.matches('.mt-scene-name')"), true, "what stepped back takes no press and no key");
     assert.equal(await evaluate(KEPT_IN), true);
     await shot("link-3-front");
     await key("ArrowDown", 40);
@@ -152,7 +152,7 @@ test("122-3 two matters change one thing: drawn together, put in order side by s
     await shut();
     await post("mainline/items/create", { name: "预订场地" });
     await waitFor(`${away} && !${surface}.getAnimations({ subtree: true }).length && !!document.querySelector('${LINK}')`);
-    assert.deepEqual(await evaluate(`[['data-linked-open', 'data-linked-alone', 'data-at-once', 'data-aim'].filter(name => ${surface}.hasAttribute(name)), ${surface}.querySelector('.mt-sheet').inert, [...document.querySelectorAll('.mt-face .mt-stop')].every(one => getComputedStyle(one).opacity === '1' && !one.style.transform)]`), [[], false, true]);
+    assert.deepEqual(await evaluate(`[['data-linked-open', 'data-linked-alone', 'data-at-once', 'data-aim'].filter(name => ${surface}.hasAttribute(name)), ${surface}.querySelector('.mt-canvas').inert, [...document.querySelectorAll('.mt-face .mt-stop')].every(one => getComputedStyle(one).opacity === '1' && !one.style.transform)]`), [[], false, true]);
     await waitFor("document.querySelector('.mt-threads').checkVisibility()");
     await motion("reduce");
   });

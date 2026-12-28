@@ -33,7 +33,7 @@ export function createAwayScene(ports: AwayScenePorts) {
   const names = () => [...scene.querySelectorAll<HTMLElement>(".mt-scene-name")], nameOf = (id: string) => names().find(one => one.dataset.mtSceneOf === id);
   const parts = () => [...page!.querySelectorAll<HTMLElement>(PARTS)];
   const atOnce = (change: () => void) => { page!.toggleAttribute("data-at-once", true); change(); void page!.offsetWidth; page!.toggleAttribute("data-at-once", false); };
-  const front = (open: boolean) => { page!.toggleAttribute("data-linked-open", open); page!.toggleAttribute("data-away-open", open); page!.querySelector<HTMLElement>(".mt-sheet")!.inert = open; for (const part of parts()) part.style.opacity = open ? "0" : ""; };
+  const front = (open: boolean) => { page!.toggleAttribute("data-linked-open", open); page!.toggleAttribute("data-away-open", open); page!.querySelector<HTMLElement>(".mt-canvas")!.inert = open; for (const part of parts()) part.style.opacity = open ? "0" : ""; };
   /** A press made twice, or held down, is one press: for a moment nothing more is taken about that project, or about any where the names have just come. */
   const rests = (id = "") => { calm = performance.now() + CALM_MS; calmOf = id; }, resting = () => performance.now() < calm && (!calmOf || calmOf === on);
 

@@ -1,7 +1,7 @@
 import { constants as bufferConstants } from "node:buffer";
 import { createHash, randomBytes } from "node:crypto";
 import { constants, lstatSync, readdirSync, realpathSync } from "node:fs";
-import { lstat, mkdir, open, readFile, realpath, rename, unlink } from "node:fs/promises";
+import { lstat, mkdir, open, readFile, realpath, rename, rm, unlink } from "node:fs/promises";
 import path from "node:path";
 import { isCredentialPath } from "@molis-ai/molis-work-contracts/platform/credential-paths";
 import type { PluginInstanceRecord } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -21,9 +21,26 @@ const shortHash = (value: string) => createHash("sha256").update(value).digest("
 const inside = (root: string, value: string) => value === root || value.startsWith(root + path.sep);
 const code = (error: unknown) => (error as NodeJS.ErrnoException | null)?.code;
 
-/** Where one installation's derived directories of a repository whose real root is `output` live: beside it, under a key of that root. */
+/** Where every installation's derived directories of a repository whose real root is `output` live: beside it, under a key of that root. */
+const derivedArea = (output: string) => path.join(path.dirname(output), WRITERS, shortHash(output));
+
+/** The part of it that is one installation's. */
 export function derivedNamespace(output: string, installId: string): string {
-  return path.join(path.dirname(output), WRITERS, shortHash(output), shortHash(`install:${installId}`));
+  return path.join(derivedArea(output), shortHash(`install:${installId}`));
+}
+
+/**
+ * Removes every derived directory of a folder that is deleted itself, whichever installation made it: they are copies of its repository, and with that gone
+ * nothing records them or can take them away. A link on the way is refused and nothing removed; one inside is removed as the link.
+ */
+export async function removeDerivedArea(output: string): Promise<void> {
+  const area = derivedArea(output);
+  for (const at of [path.dirname(area), area]) {
+    const found = await lstat(at).catch(error => { if (code(error) === "ENOENT") return null; throw error; });
+    if (!found) return;
+    if (found.isSymbolicLink() || !found.isDirectory()) throw vcsErrors.link_refused("Worktree parent is not a real directory", { key: "workbench.plugin-vcs.error.worktree-parent" });
+  }
+  await rm(area, { recursive: true, force: true });
 }
 
 /** A small text file, read only when it is a regular file, not a link, at most 4 KiB, and without NUL. */

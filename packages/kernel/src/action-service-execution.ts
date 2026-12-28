@@ -78,20 +78,6 @@ export async function lookupOneActionAsync(
     provider, action: descriptor.action, availability: await state.registry.availabilityAsync(context, descriptor) };
 }
 
-export function discoverActionForProviderCheck(
-  discoverOne: (context: ActionCallContext, reference: ActionReference) => ActionView | undefined,
-  state: ActionServiceState,
-  context: ActionCallContext,
-  reference: ActionReference,
-): ActionView | undefined {
-  const exact = discoverOne(context, reference);
-  if (exact || reference.provider_id === undefined) return exact;
-  const resolution = resolveActionForCaller(state.registry, context, { capability_id: reference.capability_id });
-  const other = resolution.kind === "found" ? resolution.descriptor.action_provider?.provider_id
-    : resolution.kind === "ambiguous" ? resolution.candidates[0]?.provider_id : undefined;
-  return other === undefined ? undefined : discoverOne(context, { ...reference, provider_id: other });
-}
-
 export async function discoverActionForProviderCheckAsync(
   discoverOneAsync: (context: ActionCallContext, reference: ActionReference) => Promise<ActionView | undefined>,
   state: ActionServiceState,

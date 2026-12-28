@@ -4,6 +4,7 @@ import { ATTENTION_ENTRIES_TABLE, ATTENTION_ENTRY_COLUMNS, type PluginAttentionD
 import { STATE_RING_FAMILIES } from "@molis-ai/molis-work-contracts/platform/ui";
 import { isTimeZone } from "./card-values.js";
 import { isCalendarDate } from "./local-date.js";
+import { sqlPlaceholders } from "./partition-stores.js";
 
 const STATUSES: readonly AttentionStatus[] = ["open", "in_progress", "done", "dismissed"];
 
@@ -154,7 +155,7 @@ export function attentionEntries(tx: AttentionEntriesWriter | PluginDatabaseTran
         entry_id: input.entry_id ?? `inboxentry-${globalThis.crypto.randomUUID()}`, subject_type: input.subject_type, subject_id: input.subject_id,
         reason: input.reason, status: "open", detail, revision: 1, incarnation: globalThis.crypto.randomUUID(), created_at: at, updated_at: at, completed_at: null,
       };
-      tx.run(`INSERT INTO ${ATTENTION_ENTRIES_TABLE} (${COLUMNS.join(", ")}) VALUES (${COLUMNS.map(() => "?").join(", ")})`,
+      tx.run(`INSERT INTO ${ATTENTION_ENTRIES_TABLE} (${COLUMNS.join(", ")}) VALUES (${sqlPlaceholders(COLUMNS.length)})`,
         [entry.entry_id, entry.subject_type, entry.subject_id, entry.reason, entry.status, JSON.stringify(detail), entry.revision, entry.incarnation, at, at, null]);
       return { entry, created: true };
     },
@@ -211,7 +212,7 @@ export function overviewRows(tx: OverviewRowsWriter | PluginDatabaseTransaction)
     upsert<K extends OverviewKind>(kind: K, row: OverviewRowByKind[K]): void {
       const values = overviewColumns(kind, row);
       const columns = Object.keys(values);
-      tx.run(`INSERT INTO ${OVERVIEW_TABLE} (${columns.join(", ")}) VALUES (${columns.map(() => "?").join(", ")})
+      tx.run(`INSERT INTO ${OVERVIEW_TABLE} (${columns.join(", ")}) VALUES (${sqlPlaceholders(columns.length)})
         ON CONFLICT (kind, row_id) DO UPDATE SET ${columns.filter(column => column !== "kind" && column !== "row_id").map(column => `${column} = excluded.${column}`).join(", ")}`,
       Object.values(values));
     },

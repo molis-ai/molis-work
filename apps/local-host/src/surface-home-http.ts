@@ -9,7 +9,7 @@ import { PRESENTATION_FORM_KINDS } from "@molis-ai/molis-work-contracts/platform
 import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { SURFACES_PROVIDER_ID, homeLayoutActions, type HomeBlock, type HomeCustomPageAsset, type HomeLayout, type HomeLayoutState, type SurfaceHomeEnable, type SurfacePluginCard } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import type { SurfaceHomeDisplay } from "@molis-ai/molis-work-design-system";
-import { canonicalJsonText, isRecord } from "@molis-ai/molis-work-plugin-sdk";
+import { canonicalJsonText, isRecord, sqliteTableExists } from "@molis-ai/molis-work-plugin-sdk";
 import { createHomeCustomPages, startSurfaceRead } from "@molis-ai/molis-work-service-surfaces";
 import { HOME_PROVIDER_ID } from "./home-actions.js";
 import { createHomeEventReader, homeEventActions, homeEventWindow, type HomeEventOpenInput } from "./home-actions.js";
@@ -551,8 +551,7 @@ export function projectSurfaceHome(host: LocalHost<MolisWorkProjectRuntime>, own
           const customBlocks = layout?.layout?.blocks.filter((block): block is Extract<HomeBlock, { kind: "custom_page" }> => block.kind === "custom_page" && !block.hidden) ?? [];
           let customPages: Record<string, HomeCustomPageAsset> | undefined;
           if (customBlocks.length) {
-            const hasTable = runtime.store.db.prepare<[], { ok: number }>("SELECT 1 AS ok FROM sqlite_master WHERE type = 'table' AND name = 'home_custom_pages'").get();
-            if (hasTable) {
+            if (sqliteTableExists(runtime.store.db, "home_custom_pages")) {
               const store = createHomeCustomPages(runtime.store.db, caller);
               const found: Record<string, HomeCustomPageAsset> = {};
               for (const block of customBlocks) {

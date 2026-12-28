@@ -10,6 +10,7 @@ import { canonicalHomePath, isPathInsideRoot } from "./path-containment.js";
 import { bindDatabaseSpace, ensureStorageSpace } from "./space.js";
 import { SQLITE_BUSY_TIMEOUT_MS } from "./sqlite-connection.js";
 import { assertSafeSqlitePath, narrowSqliteSidecarsOwnerOnly, prepareOwnerOnlySqliteFile } from "./sqlite-owner-boundary.js";
+import { sqliteTableExists } from "@molis-ai/molis-work-plugin-sdk";
 
 
 /**
@@ -422,7 +423,7 @@ export function fixedVersionOf(row: Record<string, unknown>): PluginFixedVersion
 
 /** Whether `molis_fixed_versions` exists in this library. */
 export function hasFixedVersionsTable(db: { prepare(sql: string): { get(...parameters: string[]): unknown } }): boolean {
-  return Boolean(db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?").get(FIXED_VERSIONS_TABLE));
+  return sqliteTableExists(db, FIXED_VERSIONS_TABLE);
 }
 
 export function fixedVersionRows(db: FixedVersionsDatabase) {

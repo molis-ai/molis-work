@@ -349,6 +349,7 @@ export {
   madeOnce,
   readOnlyPluginDatabase,
   sqlPlaceholders,
+  sqliteTableExists,
   type CreationTokenConsumeOptions,
   type CreationTokenErrors,
   type CreationTokenStore,

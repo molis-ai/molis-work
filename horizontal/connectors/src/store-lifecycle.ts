@@ -3,7 +3,7 @@ import { type ActionCallContext, ActionError, type InferActionInput, defineError
 import type { UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { type ConnectorCallObservation, type ConnectorCheckObservation, type ConnectorConnectionRecord, type ConnectorObservations, connectorErrors } from "@molis-ai/molis-work-contracts/services/connector-host";
-import { canonicalJsonText } from "@molis-ai/molis-work-plugin-sdk";
+import { canonicalJsonText, sqliteTableExists } from "@molis-ai/molis-work-plugin-sdk";
 import { personalSpacePluginAllowed } from "@molis-ai/molis-work-service-permissions";
 import { type HomeTables, SQLITE_BUSY_TIMEOUT_MS, type SqliteBaseline, createFileSecretStore, homeKey, idempotentSqliteSchema, registerHomeTables, runWithMolisWorkHome, withHeldHomeSqlite } from "@molis-ai/molis-work-storage";
 import { dropHomeTable, existingHomeTable, homeListeners, homeSlot, homeTable } from "@molis-ai/molis-work-host-base";
@@ -195,7 +195,7 @@ export function withConnectorsStore<T>(home: string, work: (db: ConnectorsDataba
   registerHomeTables(CONNECTORS_HOME_TABLES);
   if (existingOnly) {
     return withHeldHomeSqlite(home, CONNECTORS_HOME_TABLES.block, CONNECTORS_BASELINE, db => {
-      if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'connector_services'").get()) return undefined;
+      if (!sqliteTableExists(db, "connector_services")) return undefined;
       return work(db);
     }, { prepare: prepareConnectors, existingOnly: true });
   }

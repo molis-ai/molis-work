@@ -3,8 +3,9 @@ import type { createProjectDeletionsStore } from "./deletions.js";
 import { createDeletionStepsSchema } from "./deletions.js";
 import type { createProjectRecordsStore } from "./project-service.js";
 import { createProjectRecycleSchema } from "./recycle.js";
-import { hasTable, withReadTransaction, withTransaction, type ProjectsSqliteDatabase } from "./sqlite.js";
+import { withReadTransaction, withTransaction, type ProjectsSqliteDatabase } from "./sqlite.js";
 import type { createWorkspaceStore } from "./workspace.js";
+import { sqliteTableExists } from "@molis-ai/molis-work-plugin-sdk";
 
 /** The catalog database's table families wired together under one transaction boundary. */
 export interface ProjectsRepository {
@@ -167,7 +168,7 @@ interface PendingTeamProjectTitle {
 }
 
 export function pendingTeamProjectTitleRevisions(db: Pick<ProjectsSqliteDatabase, "prepare">): PendingTeamProjectTitle[] {
-  if (!hasTable(db, "team_project_title_drafts")) return [];
+  if (!sqliteTableExists(db, "team_project_title_drafts")) return [];
   return db.prepare(`SELECT event.project_id, draft.change_seq AS revision,
       CASE event.type WHEN 'project.created' THEN '' ELSE json_extract(event.payload_json, '$.previous_display_name') END AS previous,
       json_extract(event.payload_json, '$.display_name') AS title

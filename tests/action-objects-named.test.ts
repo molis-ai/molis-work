@@ -1,0 +1,70 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { actionInputSubject, actionResultSubject, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
+import { shelfActions, shelfManifest } from "@molis-ai/molis-work-module-shelf/surface";
+import { codingManifest } from "@molis-ai/molis-work-plugin-coding";
+import { feedManifest } from "@molis-ai/molis-work-plugin-feed";
+import { gitManifest } from "@molis-ai/molis-work-plugin-git";
+import { goalsManifest } from "@molis-ai/molis-work-plugin-goals";
+import { inboxManifest } from "@molis-ai/molis-work-plugin-inbox";
+import { issuesManifest } from "@molis-ai/molis-work-plugin-issues";
+import { pagesManifest } from "@molis-ai/molis-work-plugin-pages";
+import { scheduleManifest } from "@molis-ai/molis-work-plugin-schedule";
+import { todoManifest } from "@molis-ai/molis-work-plugin-todo";
+
+/** What the platform says a finished call was about: the object it made or changed, or none, and the one it was asked about. */
+type Named = readonly [made: string | null, asked: string | null];
+const named = (subject: { kind: string; id: string } | null | undefined) => subject ? `${subject.kind}:${subject.id}` : null;
+const of = (manifest: { actions?: readonly ActionDefinition[] }) => (capability_id: string, input: object, output: object): Named => {
+  const definition = manifest.actions!.find(item => item.capability_id === capability_id);
+  assert.ok(definition, `${capability_id} is declared`);
+  return [named(actionResultSubject(definition.action, input, output)?.subject), named(actionInputSubject(definition.action, input))];
+};
+const same = (subject: string): Named => [subject, subject], NONE: Named = [null, null];
+
+test("122-3 a command on one object says which, also where its answer names none", () => {
+  const feed = of(feedManifest), coding = of(codingManifest), goals = of(goalsManifest), pages = of(pagesManifest);
+  assert.deepEqual(feed("feed.items.disposition", { item_id: "i1", disposition: "saved" }, { item: { item_id: "i1", revision: 3 } }), same("feed_item:i1"));
+  assert.deepEqual(feed("feed.items.promote", { item_id: "i1" }, { item: { item_id: "i1" }, goal_id: "g1", created: true }), same("feed_item:i1"));
+  assert.deepEqual(feed("feed.items.admit", { item_id: "i1" }, { entry_id: "e1", status: "open", revision: 1, created: true }), same("feed_item:i1"));
+  assert.deepEqual(feed("feed.sources.stop", { source_id: "s1" }, { stopped: true }), same("source:s1"));
+  assert.deepEqual(feed("feed.sources.schedule", { source_id: "s1", mode: "manual" }, { source: { source_id: "s1" } }), same("source:s1"));
+  assert.deepEqual(coding("coding.runs.start", { session_id: "c1", task: "Fix it" }, { run: { ref: { session_id: "x1", run_id: "r1" } }, cleared_input_revision: 2 }), same("coding_session:c1"));
+  assert.deepEqual(coding("coding.runs.control", { session_id: "c1", run_id: "r1", kind: "stop" }, { accepted: true }), same("coding_session:c1"));
+  assert.deepEqual(coding("coding.executor.run.control", { session_id: "c1", run_id: "r1", kind: "stop" }, { accepted: true }), same("coding_session:c1"));
+  assert.deepEqual(goals("goals.relations.add", { from_goal_id: "g1", to_goal_id: "g2", type: "depends_on" }, { relation_id: "l1" }), same("goal:g1"));
+  assert.deepEqual(goals("goals.tree.decide", { proposal_id: "p1", decisions: [] }, { proposal: { proposal_id: "p1" } }), same("goal-tree-proposal:p1"));
+  assert.deepEqual(pages("pages.comments.append", { page_id: "d1", body: "Why?" }, { thread: { thread_id: "t1", page_id: "d1" } }), same("pages_document:d1"));
+  assert.deepEqual(pages("pages.comments.reply", { subject_id: "d1", thread_id: "t1" }, { thread: { thread_id: "t1", page_id: "d1" } }), same("pages_document:d1"));
+});
+
+test("122-3 a command that makes an object says which from its answer", () => {
+  assert.deepEqual(of(feedManifest)("feed.sources.register", { url: "https://example.com/feed" }, { source: { source_id: "s2" }, registered: true }), ["source:s2", null]);
+  assert.deepEqual(of(codingManifest)("coding.executor.session.open", { title: "Fix it" }, { session_id: "c2", runtime_session_id: "r2" }), ["coding_session:c2", null]);
+  assert.deepEqual(of(codingManifest)("coding.onboarding.take", { request_id: "q1" }, { open: { item_id: "c3", title: "Start" } }), ["coding_session:c3", null]);
+  assert.deepEqual(of(todoManifest)("todo.onboarding.draft", { request_id: "q1" }, { batch: { batch_id: "b1", revision: 1 } }), ["todo_batch:b1", null]);
+  const shelf = of({ actions: [...shelfManifest.actions!, ...Object.values(shelfActions)] as ActionDefinition[] });
+  assert.deepEqual(shelf("shelf.items.admit", { text: "Tape" }, { item: { item_id: "m1" } }), ["shelf_item:m1", null]);
+  assert.deepEqual(shelf("shelf.results.receive", { reference: { version_uuid: "a1" } }, { item: { item_id: "m1" }, snapshot: {} }), ["shelf_item:m1", null]);
+  assert.deepEqual(shelf("shelf.items.use-material", { item_id: "m1" }, { item: { item_id: "m2" } }), ["shelf_item:m2", "shelf_item:m1"], "made out of another, which stays");
+  assert.deepEqual(shelf("shelf.jobs.generate", { recipe: "summary", item_id: "m1" }, { job: { job_id: "j1" }, result: null }), [null, "shelf_item:m1"], "nothing is made before the job ends");
+  assert.deepEqual(shelf("shelf.jobs.cancel", { job_id: "j1" }, { job: { job_id: "j1" } }), NONE);
+});
+
+test("122-3 an id of something else is not taken for the kind the action is listed under", () => {
+  assert.deepEqual(of(scheduleManifest)("schedule.others.stop", { source: "feed", id: "s1" }, { stopped: true }), NONE, "another plugin's timed work");
+  assert.deepEqual(of(goalsManifest)("goals.tree.submit", { root_goal_id: "g1" }, { proposal: { proposal_id: "p1" } }), NONE, "a proposal is no goal yet");
+  assert.deepEqual(of(issuesManifest)("issues.cancel_capture", { draft_id: "x1" }, { saved_id: "n1" }), NONE, "the record it had become stays as it was");
+  assert.deepEqual(of(inboxManifest)("inbox.judgment.slots.change", { use_id: "u", slot_id: "k", enabled: false }, { use_id: "u", slots: [] }), NONE, "a rule is no entry");
+  assert.deepEqual(of(gitManifest)("git.pulls.send", { id: "n1", version: 1 }, { send: { id: "n1" } }), same("git_send:n1"), "a send stays an object of its own");
+  assert.deepEqual(of(gitManifest)("git.pulls.ask", { workspace_id: "w1" }, { send: { id: "n1" } }), ["git_send:n1", null], "what is asked for is one");
+  assert.deepEqual(of(gitManifest)("git.prepare-operation", { workspace_id: "w1" }, { review_id: "v1" }), NONE);
+});
+
+// A work's "done" notice goes quiet once a result of it is gone, taken for the person's own doing: what the command itself took away is none.
+test("122-3 a command that takes its object away names it and keeps no result to open", () => {
+  const shelf = of({ actions: Object.values(shelfActions) as ActionDefinition[] });
+  assert.deepEqual(of(feedManifest)("feed.sources.delete", { source_id: "s1", history_decision: "retain_history" }, { source: { source_id: "s1" }, history_decision: "retain_history" }), [null, "source:s1"]);
+  assert.deepEqual(shelf("shelf.items.delete", { item_id: "m1" }, { deleted: true }), [null, "shelf_item:m1"]);
+  assert.deepEqual(shelf("shelf.items.hide", { item_id: "m1" }, { hidden: true }), [null, "shelf_item:m1"]);
+});

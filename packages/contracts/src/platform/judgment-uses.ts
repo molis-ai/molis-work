@@ -139,7 +139,8 @@ export function defineJudgmentSlotActions(use: Pick<JudgmentUse, "use_id" | "sub
   const { capability_id: slotsId, ...slotsWords } = slots, { capability_id: changeId, ...changeWords } = change;
   return {
     slots: { capability_id: slotsId, operation: "query", action: { ...shared, kind: "query", effect: "read", input_schema: { type: "object", properties: {} }, ...slotsWords } },
-    change: { capability_id: changeId, operation: "command", action: { ...shared, kind: "operation", effect: "local_write", input_type: JUDGMENT_SLOT_INPUT_TYPE, input_schema: slotChangeSchema(use.use_id), ...changeWords } },
+    // A place is given another rule: nothing of the kinds judged there changes.
+    change: { capability_id: changeId, operation: "command", action: { ...shared, kind: "operation", effect: "local_write", result_subject: false, input_type: JUDGMENT_SLOT_INPUT_TYPE, input_schema: slotChangeSchema(use.use_id), ...changeWords } },
   };
 }
 /** The use whose slots this action lists or changes, from its declaration; undefined for any other action. */

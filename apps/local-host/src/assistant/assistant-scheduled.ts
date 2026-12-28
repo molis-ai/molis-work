@@ -25,7 +25,7 @@ export function createScheduledWorks(ports: HostedPorts): ScheduledWorks {
       if (!surface) throw new ActionError("actions.forbidden", "Only a plugin keeps a schedule", { text_key: "common.error.forbidden" });
       // The scope's default lets an ordinary write through; running the Assistant takes the plugin's own declaration, as `services.agents` does.
       if (!caller.permissions.includes(AGENT_RUN_PERMISSION)) throw new ActionError("actions.forbidden", "Plugin did not declare agent:run", { text_key: "common.error.forbidden" });
-      const held = holdFolder(project.project_id), title = input.title.trim(), asking = caller.host_plugin!;
+      const held = holdFolder(project.project_id, surface), title = input.title.trim(), asking = caller.host_plugin!;
       const channel = (id: string) => { const { channel_id, recommended } = declaredChannel(asking.declaration.manifest, id); return { channel_id, recommended }; };
       const tell = input.tell && { plugin_id: surface, install_id: asking.install_id, done: channel(input.tell.done), stuck: channel(input.tell.failed) };
       return openHostedWork(ports, { kind: "scheduled", surface, request_id: input.request_id, title, text: input.text, project, mark: { scheduled_by: surface, ...(tell ? { told_as: tell } : {}) },
@@ -48,6 +48,12 @@ export function createScheduledWorks(ports: HostedPorts): ScheduledWorks {
   };
 }
 
+/**
+ * Another plugin's call stands behind the keeper's. The round read what the keeper may, so its reply goes to the keeper and the person and not
+ * through the keeper to a plugin that had it scheduled (S-observation-records ⑭).
+ */
+const askedByAnother = (caller: ActionExecutionContext): boolean => !!caller.enclosing_plugins?.length || !!caller.answers_plugins?.length || caller.delegated_by !== undefined;
+
 export function assistantScheduledRegistration(service: () => ScheduledWorks, project: (projectId: string) => Promise<LocalHostProjectReference>, holdFolder: HoldFolder): { definitions: ActionDefinition[]; handlers: ActionHandlerBinding[] } {
   const here = (caller: ActionExecutionContext) => {
     if (caller.project_id === null) throw assistantErrors.scope("Scheduled conversation requires a project", { key: "common.error.project-required" });
@@ -55,6 +61,6 @@ export function assistantScheduledRegistration(service: () => ScheduledWorks, pr
   };
   return { definitions: Object.values(assistantScheduledActions), handlers: [
     bindActionHandler(assistantScheduledActions.run, async (input, caller) => service().run(input, await project(here(caller)), caller, holdFolder)),
-    bindActionHandler(assistantScheduledActions.read, (input, caller) => service().read(input.work_ids, here(caller), input.with_reply === true, caller.host_plugin?.plugin_id)),
+    bindActionHandler(assistantScheduledActions.read, (input, caller) => service().read(input.work_ids, here(caller), input.with_reply === true && !askedByAnother(caller), caller.host_plugin?.plugin_id)),
   ] };
 }

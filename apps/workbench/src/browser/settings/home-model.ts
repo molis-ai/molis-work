@@ -37,6 +37,7 @@ export function mountHomeSettings(DEFAULTS: string, HOME_QUERY_EXTRAS: Readonly<
     if (reuse) {
       content.append(cached);
       if (!models) return;
+      globalThis.molisWorkBindModelSettings(cached);
     }
     status.hidden = false;
     status.textContent = globalThis.t.text("workbench.home-model-settings.loading");

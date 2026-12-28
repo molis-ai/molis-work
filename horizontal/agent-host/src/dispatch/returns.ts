@@ -177,17 +177,30 @@ export class DispatchReturns {
     return question !== undefined && handedTo(boards.handouts.told(parent.session_id!)).has(questionReceipt(question.pending)) && (!latest || agentRoundOver(latest));
   }
 
-  /** What the parts of `parent` ask that is the person's to answer, each by the round that asks. What the person asked in one for themselves, in the plugin that took it, is not among it. */
+  /**
+   * What a part waits for the person on: their yes to something it is about to do, or the answer that is theirs to give, by the round that asks. None
+   * for one that is not there to ask any more, nor for what the person has going on there themselves, in the plugin that took it.
+   */
+  async waitsOnPerson(part: DispatchConversation): Promise<{ readonly approval: true } | { readonly run: AgentRunView } | undefined> {
+    const { adapter, boards } = await boardsOf(this.scene), session = part.session_id ? { runtime_id: "prologue", session_id: part.session_id } : undefined;
+    if (!session || part.gone || part.taken_back) return undefined;
+    const phase = (await adapter.readSessionStatus?.(session))?.status.latest_phase;
+    if (phase !== "awaiting-input" && phase !== "awaiting-review") return undefined;
+    await boards.handouts.load(session.session_id);
+    if (theirOwn(boards, session.session_id)) return undefined;
+    if (phase === "awaiting-review") return { approval: true };
+    const latest = await this.asksPerson(part) ? await this.latest(part) : null;
+    return latest ? { run: await adapter.read(latest.ref) } : undefined;
+  }
+
+  /** What the parts of `parent` ask that is the person's to answer, each by the round that asks. */
   async forPerson(parent: DispatchConversation): Promise<Array<{ readonly part: DispatchConversation; readonly handout: AgentHandout; readonly run: AgentRunView }>> {
-    const { adapter, boards } = await boardsOf(this.scene);
+    const { boards } = await boardsOf(this.scene);
     if (!parent.session_id) return [];
     await boards.handouts.load(parent.session_id);
     const asks = await Promise.all(this.parts(boards, parent).map(async ({ part, handout }) => {
-      const session = part.session_id ? { runtime_id: "prologue", session_id: part.session_id } : undefined;
-      if (!session || part.gone || part.taken_back || (await adapter.readSessionStatus?.(session))?.status.latest_phase !== "awaiting-input") return [];
-      await boards.handouts.load(session.session_id);
-      const latest = theirOwn(boards, session.session_id) || !await this.asksPerson(part) ? null : await this.latest(part);
-      return latest ? [{ part, handout, run: await adapter.read(latest.ref) }] : [];
+      const waits = await this.waitsOnPerson(part);
+      return waits && "run" in waits ? [{ part, handout, run: waits.run }] : [];
     }));
     return asks.flat();
   }

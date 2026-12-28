@@ -18,7 +18,6 @@ import { createSettingsReturn } from "../return-trips.js";
 import { mountFiles } from "../side-tools/files/entry.js";
 import {
   createBarMenus,
-  createBarTools,
   createImmersiveNavigation,
   mountPluginPanel,
   trackWindowActive,
@@ -759,7 +758,6 @@ export function mountShell(ui: ShellUi) {
     startEntries: () => refs.projectStarts,
   });
   globalThis.molisWorkHomeView?.mountJotPanel(barMenus);
-  createBarTools();
   trackWindowActive();
   installSpatialTransfer();
   refs.directory = mountDirectory(page, () => page.publishing?.directory ?? refs.references);

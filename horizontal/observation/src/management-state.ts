@@ -139,15 +139,17 @@ export function recordingStateOf(
   db: DatabaseSync,
   stored: StoredObservationSettings,
   projectFilter?: { readonly sql: string; readonly params: readonly (string | number)[] },
+  /** Whose clearing counts, over `project_id` alone; the records' own filter unless that also names an owner. */
+  expiryFilter = projectFilter,
 ): ObservationRecordingState {
   const recWhere = projectFilter?.sql ? `WHERE ${projectFilter.sql}` : "";
   const recParams = projectFilter?.params ?? [];
   const earliest = (db.prepare(`SELECT MIN(occurred_at) AS earliest FROM records ${recWhere}`).get(...recParams) as { earliest: string | null } | undefined)?.earliest ?? null;
 
-  const gapWhere = projectFilter?.sql
-    ? `WHERE state = 'expired' AND (${projectFilter.sql.replace(/\bproject_id\s+IS\s+NULL\b/gu, "project_id = ''")} OR project_id = '')`
+  const gapWhere = expiryFilter?.sql
+    ? `WHERE state = 'expired' AND (${expiryFilter.sql.replace(/\bproject_id\s+IS\s+NULL\b/gu, "project_id = ''")} OR project_id = '')`
     : "WHERE state = 'expired'";
-  const expiredEnded = (db.prepare(`SELECT MAX(ended_at) AS ended FROM coverage_gaps ${gapWhere}`).get(...recParams) as { ended: string | null } | undefined)?.ended ?? null;
+  const expiredEnded = (db.prepare(`SELECT MAX(ended_at) AS ended FROM coverage_gaps ${gapWhere}`).get(...(expiryFilter?.params ?? [])) as { ended: string | null } | undefined)?.ended ?? null;
 
   let complete_since: string | null = earliest;
   if (expiredEnded !== null) {

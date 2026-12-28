@@ -1,6 +1,7 @@
 import { ActionError, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { CharacterRoleCatalog } from "@molis-ai/molis-work-contracts/modules/characters";
 import type { UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { PluginAgentRole, PluginAgentWork } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { agentRoundOver, type AgentRunRef, type AgentRunView, type AgentTurnChanges } from "@molis-ai/molis-work-contracts/services/agent-host";
 import {
@@ -151,7 +152,7 @@ export function agentWorkAssistant(home: string): HostedPlace {
 
 /** Undefined while nobody can tell. */
 export function mayAgentWork(ports: Pick<AgentWorkReadPorts, "hosted" | "homeDirectory" | "permissions">, whose: AgentWorkOwner): boolean | undefined {
-  return ports.hosted() === "running" ? mayWork(ports.homeDirectory, () => ports.permissions(), whose, true) : undefined;
+  return ports.hosted() === "running" ? mayWork(ports.homeDirectory, () => ports.permissions(), whose) : undefined;
 }
 
 /** Undefined while nobody can tell. */
@@ -215,6 +216,24 @@ export async function workOfSession(ports: Pick<AgentWorkReadPorts, "homeDirecto
   const from = giver ? agentWorkRows(ports.homeDirectory, "session_id = ? AND place = ?", giver, AGENT_WORK_ASSISTANT).find(begunAgentWork) : undefined;
   const round = taken?.round ?? (from && await agentWorkAssistant(ports.homeDirectory).worksFor(from.conversation_id, session_id, run_id));
   return round && workOfSession(ports, round.session_id, round.run_id);
+}
+
+/**
+ * The plugins given what comes of a conversation (S-observation-records ⑭): whoever had it taken up as a piece of work, and, for a part or a
+ * helper, the conversation it was sent out from and whoever that one answers, up to the first. The Assistant is the person's and is none of them; a
+ * plugin that opened a conversation there is carried by the work itself (`StoredWork.opened_by`).
+ */
+export async function answeredPlugins({ homeDirectory, agentHost }: Pick<AgentWorkReadPorts, "homeDirectory" | "agentHost">, runtime_id: string, session_id: string): Promise<ReadonlySet<string>> {
+  const adapter = agentHost.adapter(runtime_id), boards = adapter.collaboration?.boards, found = new Set<string>(), seen = new Set<string>();
+  for (let at: string | undefined = session_id; at !== undefined && !seen.has(at);) {
+    seen.add(at);
+    // A plugin that was removed is given nothing any more (`forgetAgentWorks`).
+    for (const { plugin_id } of agentWorkRows(homeDirectory, "session_id = ? AND plugin_id <> ''", at)) found.add(plugin_id);
+    at = adapter.subagents?.parentSession?.(at) ?? (boards && await givenIn(boards, at));
+    if (at !== undefined) found.add((await adapter.readSession({ runtime_id, session_id: at })).owner.plugin_id);
+  }
+  found.delete(ASSISTANT_PLUGIN_ID);
+  return found;
 }
 
 /** The one way it ends, in each place. */

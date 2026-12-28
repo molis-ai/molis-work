@@ -202,6 +202,8 @@ export function scriptJson(value: unknown): string {
  */
 export interface ClientDirectoryEntry {
   readonly id: string;
+  /** The shell owns this page, so opening a link or restoring a tab needs no plugin tile. */
+  readonly platform?: true;
   /** The icon for a tab opening this surface. */
   readonly icon: PluginIconName;
   /** Sanitized packaged SVG icon URI rendered ONLY via `<img src="data:image/svg+xml;charset=utf-8,...">` (S11, C-05). */
@@ -253,7 +255,7 @@ export function clientPluginDirectory(directory: PluginDirectory, offered: reado
     { id: "home", icon: "home", keep_alive_views: [], accepts_objects: false, ...place("home") },
     { id: "market", icon: "grid", keep_alive_views: [], accepts_objects: false, ...place("market") },
     ...PLATFORM_NAVIGATION.map(({ id, glyph, accepts_objects, search_row }): ClientDirectoryEntry => ({
-      id, icon: glyph, keep_alive_views: [], accepts_objects,
+      id, platform: true, icon: glyph, keep_alive_views: [], accepts_objects,
       ...(search_row ? { search_row: { selector: search_row.selector, id_dataset: search_row.attribute } } : {}),
       ...place(id),
     })),

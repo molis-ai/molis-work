@@ -222,7 +222,7 @@ function renderShellMainBody<TView extends WorkbenchShellPageView>(input: ShellM
       </div>
       ${renderSidePanel(primitives, sideTabs, sideViews)}
       ${renderWorkbenchBar(primitives, { sideTabs, sideViews, nav: {
-        enabled: enabledPlugins, directory, hostSurfaces: true, personalSpace: view.project?.project_id === "personal",
+        enabled: enabledPlugins, directory, hostSurfaces: true, projectId: view.project?.project_id,
         rail: renderPluginRail(primitives, enabledPlugins, directory, view.can_manage_project_plugins, view.pinned_plugins),
         projects: renderProjectPanel(view.project ?? null, projectOptions, "__PROJECT_INDEX__", !!view.first_run),
         personal: renderPersonalMenuItems(primitives, !!appearance),

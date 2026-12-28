@@ -137,18 +137,8 @@ function renderPeriodicTasks(tasks: readonly WebPeriodicTask[] | undefined, p: D
   return renderSettingsSection({ title: uiText.text("workbench.settings-call-diagnostics.background-job"), id: "periodic-tasks-title", className: "settings-section", attrs: { "data-periodic-tasks": true }, body: rows });
 }
 
-/** The diagnostics page: how to find a call by its 诊断编号, then the installation, the registries, the launchers and the resident service. */
-export function renderDiagnosticsSettings(view: MolisWorkSettingsView, p: DiagnosticsPrimitives): string {
-  const { readText, escapeHtml, icon } = p;
-  const diagnostics = view.diagnostics;
-  const service = view.web_service;
-  const installation = diagnostics.installation_state === "ready"
-    ? { label: uiText.text("workbench.settings-call-diagnostics.install-complete"), tone: "success" }
-    : diagnostics.installation_state === "missing"
-      ? { label: uiText.text("workbench.settings-call-diagnostics.install-missing"), tone: "warning" }
-      : { label: uiText.text("workbench.settings-call-diagnostics.install-manifest-invalid"), tone: "danger" };
-  const launchers = diagnostics.launchers.map((launcher) => renderSettingRow({ name: launcher.name, hint: launcher.path,
-    control: `<span class="settings-state settings-state--${launcher.state === "ready" ? "success" : "danger"}">${launcher.state === "ready" ? uiText("workbench.settings-call-diagnostics.available") : uiText("workbench.settings-call-diagnostics.missing")}</span>` })).join("");
+function renderWebService(service: MolisWorkSettingsView["web_service"], { escapeHtml, icon }: DiagnosticsPrimitives): string {
+  if (!service) return "";
   const serviceTone = service.state === "running" ? "success" : service.state === "stopped" || service.state === "absent" || service.state === "unhealthy" ? "warning" : "danger";
   const serviceLabel = service.state === "running" ? uiText.text("workbench.settings-call-diagnostics.running") : service.state === "stopped" ? uiText.text("workbench.settings-call-diagnostics.installed-not-running") : service.state === "unhealthy" ? uiText.text("workbench.settings-call-diagnostics.process-up-page-not-healthy") : service.state === "absent" ? uiText.text("workbench.settings-call-diagnostics.not-enabled") : service.state === "unsupported" ? uiText.text("workbench.settings-call-diagnostics.not-supported-system") : service.state === "conflict" ? uiText.text("workbench.settings-call-diagnostics.config-conflict") : uiText.text("workbench.settings-call-diagnostics.needs-repair");
   const serviceActions = service.state === "running"
@@ -164,6 +154,27 @@ export function renderDiagnosticsSettings(view: MolisWorkSettingsView, p: Diagno
         : [];
   const serviceButtons = serviceActions.map(([action, label]) => `<button class="mw-btn mw-btn--secondary" type="button" data-web-service-action="${action}">${label}</button>`).join("");
   const serviceMessage = service.message ? escapeHtml(service.message) : "";
+  return renderSettingsSection({ title: uiText.text("workbench.settings-call-diagnostics.persistent-web-service"), id: "web-service-title", className: "settings-section settings-project-maintenance", body: `
+      <section class="project-manager-danger" aria-labelledby="web-service-state">
+        <h3 id="web-service-state"><span class="settings-state settings-state--${serviceTone}">${serviceLabel}</span></h3>
+        ${serviceMessage ? `<p>${serviceMessage}</p>` : ""}
+        ${serviceButtons ? `<div class="project-manager-danger-actions">${serviceButtons}</div>` : ""}
+        <p class="settings-form-error" data-web-service-error role="alert" hidden></p>
+      </section>
+      <details class="settings-data-disclosure"><summary><span class="setting-copy"><strong>${uiText("workbench.settings-call-diagnostics.service-configuration-logs")}</strong><span>${uiText("workbench.settings-call-diagnostics.view-provider-command-config-log-paths")}</span></span>${icon("chevron-down")}</summary><dl class="settings-data-list"><div><dt>${uiText("workbench.settings-call-diagnostics.mode")}</dt><dd>${service.provider === "macos-launchagent" ? uiText("workbench.settings-call-diagnostics.mac-os-user-launch-agent") : uiText("workbench.settings-call-diagnostics.not-provided-yet")}</dd></div><div><dt>${uiText("workbench.settings-call-diagnostics.command")}</dt><dd>${escapeHtml(service.command.join(" "))}</dd></div><div><dt>${uiText("workbench.settings-call-diagnostics.config")}</dt><dd>${escapeHtml(service.plist_path)}</dd></div><div><dt>${uiText("workbench.settings-call-diagnostics.logs")}</dt><dd>${escapeHtml(service.stdout_log)}<br>${escapeHtml(service.stderr_log)}</dd></div></dl></details>` });
+}
+
+/** The diagnostics page: how to find a call by its 诊断编号, then the installation, the registries, the launchers and the resident service. */
+export function renderDiagnosticsSettings(view: MolisWorkSettingsView, p: DiagnosticsPrimitives): string {
+  const { readText, escapeHtml, icon } = p;
+  const diagnostics = view.diagnostics;
+  const installation = diagnostics.installation_state === "ready"
+    ? { label: uiText.text("workbench.settings-call-diagnostics.install-complete"), tone: "success" }
+    : diagnostics.installation_state === "missing"
+      ? { label: uiText.text("workbench.settings-call-diagnostics.install-missing"), tone: "warning" }
+      : { label: uiText.text("workbench.settings-call-diagnostics.install-manifest-invalid"), tone: "danger" };
+  const launchers = diagnostics.launchers.map((launcher) => renderSettingRow({ name: launcher.name, hint: launcher.path,
+    control: `<span class="settings-state settings-state--${launcher.state === "ready" ? "success" : "danger"}">${launcher.state === "ready" ? uiText("workbench.settings-call-diagnostics.available") : uiText("workbench.settings-call-diagnostics.missing")}</span>` })).join("");
   return `<section class="settings-document" aria-labelledby="settings-title">
     <header class="settings-heading"><div class="settings-heading-title"><h1 id="settings-title">${uiText("workbench.settings-call-diagnostics.diagnostics")}</h1></div><p>${uiText("workbench.settings-call-diagnostics.only-reads-molis-work-s-own-installation-state")}</p></header>
     ${renderCallLookup(view, p)}
@@ -185,13 +196,6 @@ export function renderDiagnosticsSettings(view: MolisWorkSettingsView, p: Diagno
       ${renderAgentDiagnostics({ readText })}` })}
     ${renderPeriodicTasks(view.periodic_tasks, p)}
     ${renderSettingsSection({ title: uiText.text("workbench.settings-call-diagnostics.launchers"), id: "launcher-title", className: "settings-section", body: launchers })}
-    ${renderSettingsSection({ title: uiText.text("workbench.settings-call-diagnostics.persistent-web-service"), id: "web-service-title", className: "settings-section settings-project-maintenance", body: `
-      <section class="project-manager-danger" aria-labelledby="web-service-state">
-        <h3 id="web-service-state"><span class="settings-state settings-state--${serviceTone}">${serviceLabel}</span></h3>
-        ${serviceMessage ? `<p>${serviceMessage}</p>` : ""}
-        ${serviceButtons ? `<div class="project-manager-danger-actions">${serviceButtons}</div>` : ""}
-        <p class="settings-form-error" data-web-service-error role="alert" hidden></p>
-      </section>
-      <details class="settings-data-disclosure"><summary><span class="setting-copy"><strong>${uiText("workbench.settings-call-diagnostics.service-configuration-logs")}</strong><span>${uiText("workbench.settings-call-diagnostics.view-provider-command-config-log-paths")}</span></span>${icon("chevron-down")}</summary><dl class="settings-data-list"><div><dt>${uiText("workbench.settings-call-diagnostics.mode")}</dt><dd>${service.provider === "macos-launchagent" ? uiText("workbench.settings-call-diagnostics.mac-os-user-launch-agent") : uiText("workbench.settings-call-diagnostics.not-provided-yet")}</dd></div><div><dt>${uiText("workbench.settings-call-diagnostics.command")}</dt><dd>${escapeHtml(service.command.join(" "))}</dd></div><div><dt>${uiText("workbench.settings-call-diagnostics.config")}</dt><dd>${escapeHtml(service.plist_path)}</dd></div><div><dt>${uiText("workbench.settings-call-diagnostics.logs")}</dt><dd>${escapeHtml(service.stdout_log)}<br>${escapeHtml(service.stderr_log)}</dd></div></dl></details>` })}
+    ${renderWebService(view.web_service, p)}
   </section>`;
 }

@@ -19,7 +19,7 @@ export const codingOnboardingTake = createActionDefinition<InferActionInput<type
   title: "在 Coding 中打开初次设置所选的代码目录", title_text: { key: "coding.action.onboarding-take.title" },
   description: "Hand the code folder chosen during onboarding to Coding by opening a session with its brought-in materials.", description_text: { key: "coding.action.onboarding-take.description" },
   audiences: ["user"], permissions: ["storage:private"], subject_kinds: ["coding_session"],
-  input_schema: ONBOARDING_CODE_ROOT_TAKE_INPUT_SCHEMA, output_schema: ONBOARDING_TAKE_RESULT_SCHEMA,
+  input_schema: ONBOARDING_CODE_ROOT_TAKE_INPUT_SCHEMA, output_schema: ONBOARDING_TAKE_RESULT_SCHEMA, result_subject: { id: "open.item_id" },
   // The platform finds the taker of a code folder by this (contract-design §2.3), naming no plugin.
   intake: { intake_id: "code_root", item_kind: "coding_session", accepts: [{ kind: "code_root" }] },
 });
@@ -111,7 +111,9 @@ const define = <O>() => <const S extends ActionSchema>(name: keyof typeof ACTION
   permissions: readonly string[], audiences: readonly ActionAudience[], execution?: ActionDefinition["action"]["execution"], scheduling?: "concurrent") =>
   createActionDefinition<InferActionInput<S>, O>(`coding.${name}`, operation, { owner_only: true, title, title_text: { key: ACTION_TEXT[name][0] }, description, description_text: { key: ACTION_TEXT[name][1] }, ...(execution ? { execution } : {}), ...(scheduling ? { scheduling } : {}),
     audiences, permissions, subject_kinds: ["coding_session"], input_schema: input, output_schema: result,
-    ...(operation === "query" && (input.properties as Readonly<Record<string, unknown>> | undefined)?.session_id ? { input_subject: { id: "session_id" } } : {}) });
+    ...([input, ...(input.oneOf as readonly ActionSchema[] | undefined) ?? []].some(one => (one.properties as Readonly<Record<string, unknown>> | undefined)?.session_id) ? { input_subject: { id: "session_id" } } : {}) });
+/** It acts on a folder of the project and on no session. */
+const aboutNoSession = <I, O>(definition: ActionDefinition<I, O>): ActionDefinition<I, O> => ({ ...definition, action: { ...definition.action, result_subject: false } });
 function withActionText<I, O>(definition: ActionDefinition<I, O>, description: string, titleKey: string, descriptionKey: string): ActionDefinition<Readonly<I>, O> {
   return {
     capability_id: definition.capability_id,
@@ -177,9 +179,9 @@ const excerptReader = withActionText(defineSubjectContextAction("coding.excerpts
 
 /** Coding's business surface: the Runtime instance redeems these, and the matching routes only forward to them. */
 export const codingRouteActions: Readonly<Record<string, { definition: ActionDefinition<Record<string, unknown>, unknown> } & Translate<Record<string, unknown>>>> = {
-  "coding.remove-worktree": entry(define<unknown>()("worktrees.remove", "移除独立工作树", "Request review before removing an independent worktree. Removal discards uncommitted changes and preserves the branch and its commits.",
+  "coding.remove-worktree": entry(aboutNoSession(define<unknown>()("worktrees.remove", "移除独立工作树", "Request review before removing an independent worktree. Removal discards uncommitted changes and preserves the branch and its commits.",
       "local_write",
-      closed({ workspace_id: id, worktree_id: id, operation_id: id }), ["workspace:read", "vcs:run"], LOCAL), {
+      closed({ workspace_id: id, worktree_id: id, operation_id: id }), ["workspace:read", "vcs:run"], LOCAL)), {
     toInput: request => ({ workspace_id: request.params.workspaceId, worktree_id: request.params.worktreeId, operation_id: body(request).operation_id }),
     toRequest: input => ({ method: "POST", params: { workspaceId: input.workspace_id, worktreeId: input.worktree_id }, query: {}, body: { operation_id: input.operation_id } }) }),
   "coding.read-subtask-conversation": entry(define<unknown>()("subtasks.conversation", "Read child conversation", "Read the sub-task's original conversation history and exact execution binding.",

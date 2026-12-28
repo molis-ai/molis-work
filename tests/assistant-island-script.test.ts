@@ -821,7 +821,7 @@ test("91-3: render cleans up stale data-withdrawn cards when withdrawn_reviews c
     conversation: {
       releaseQuestions: noop, pageCard: () => false, placeCard: noop, renderRound: () => new MiniElement("section"),
       refreshSources: noop, forgetQuestions: noop, removeReview: (card: MiniElement) => card.remove(), renderReview: noop,
-      putReviews: noop, putUnsettled: noop, pending: { draw: noop }, nearBottom: () => false, scrollOwner: () => null,
+      putReviews: noop, putBelow: noop, putUnsettled: noop, pending: { draw: noop }, nearBottom: () => false, scrollOwner: () => null,
     },
     thread, session,
     heading: { paintEmpty: noop, eventSurface: noop, eventOf: () => null, placedRows: noop, waitingRows: noop, drawHead: noop, paintJump: noop },

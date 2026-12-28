@@ -1,6 +1,6 @@
 {
-  "revision": "62561e4ef3dad27b3f9f00ca6948245f37d138cf",
-  "generatedAt": "2026-12-28T06:37:26Z",
+  "revision": "492fe13b3cb208eb9d558a3bfed7d27d5a78dd40",
+  "generatedAt": "2026-12-28T06:54:39Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 4,
@@ -8969,7 +8969,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/62561e4ef3dad27b3f9f00ca6948245f37d138cf/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/492fe13b3cb208eb9d558a3bfed7d27d5a78dd40/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10547,16 +10547,8 @@
       "title": "122-3：工作记录写明每次操作动的是哪样东西"
     },
     {
-      "number": 4389,
-      "title": "在真实窄分栏下验证文档工具栏和 Coding 等待卡恢复"
-    },
-    {
       "number": 4390,
       "title": "修正成果引用的项目范围，部分来源读取失败时保留结果并可重试"
-    },
-    {
-      "number": 4392,
-      "title": "验证窄侧栏内折行原文的逐行可见范围和实际命中"
     },
     {
       "number": 4393,
@@ -10845,6 +10837,34 @@
     {
       "number": 4470,
       "title": "问题记录 · 统一目录查找与详情返回"
+    },
+    {
+      "number": 4471,
+      "title": "确认审批卡刚解除遮挡时仍要求二次确认"
+    },
+    {
+      "number": 4472,
+      "title": "示例便笺按对象更新，保存和重试保留当前输入与真实结果"
+    },
+    {
+      "number": 4473,
+      "title": "按授权时的团队和组织读取来源，避免续期时切换账号"
+    },
+    {
+      "number": 4474,
+      "title": "在日程入口说明提醒用途"
+    },
+    {
+      "number": 4475,
+      "title": "测试插件撤销新建时撤回提醒，账号读取失败时不再导入错误页"
+    },
+    {
+      "number": 4477,
+      "title": "门禁 · 全仓工作区包禁止生产代码回引 ./testing 测试入口"
+    },
+    {
+      "number": 4478,
+      "title": "修复 Goals/Git 草稿 T7 团队撤销增量恢复与 Goals 读失败后提交清理"
     }
   ]
 }

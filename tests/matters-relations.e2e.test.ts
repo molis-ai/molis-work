@@ -94,6 +94,12 @@ test("122-3 two matters change one thing: drawn together, put in order side by s
     assert.deepEqual(await said(`${FACE} [data-mt-pair=later] .mt-row > span`), ["加上两个场次", "报名页加场次"], "a row that shows a question names its matter as well");
     assert.equal(await evaluate(KEPT_IN), true);
     await shot("link-1-line");
+    // Reading them changes nothing, so once what opening the page set going is over, it is not done again.
+    await evaluate("(() => { const real = window.fetch.bind(window); window.__finds = 0; window.fetch = (input, init) => { const url = String(input?.url ?? input); if (url.endsWith('/relations/find')) window.__finds += 1; return real(input, init); }; })()");
+    await new Promise(done => setTimeout(done, 2_000));
+    const once = await evaluate<number>("window.__finds");
+    await new Promise(done => setTimeout(done, 3_000));
+    assert.equal(await evaluate("window.__finds"), once);
     await show("all");
     await waitFor(`!!document.querySelector('[data-mt-item="${signup}"] .mt-link[data-at=later]')`);
     assert.equal(await evaluate(KEPT_IN), true);

@@ -235,6 +235,17 @@ test("SLIM-05 113-4① closeAll and close(key) close now, and a later acquire re
   pool.closeAll();
 });
 
+test("a library lease returns to the pool even when reading or calling then throws", async t => {
+  const { pool, opened } = trackedPool(0);
+  t.after(() => pool.dispose());
+  const problem = new Error("cannot inspect result");
+  for (const result of [{ get then(): unknown { throw problem; } }, { then() { throw problem; } }]) {
+    assert.throws(() => pool.with("one", () => result), error => error === problem);
+  }
+  await until(() => pool.openCount() === 0);
+  assert.ok(opened.every(handle => handle.closed));
+});
+
 test("SLIM-05 113-4① with() releases after sync results, thrown errors and settled promises", async t => {
   const { pool } = trackedPool(10_000);
   t.after(() => pool.closeAll());
@@ -413,6 +424,17 @@ test("SLIM-05 D7 home.db refuses a table name another owner registered, a second
   assert.equal(result.empty!.code, "actions.input_invalid", "it has to make a table");
   assert.equal(result.kept, true, "the refusal is worked out once and kept");
   assert.deepEqual(result.owned, { ok: 0 }, "the owner that listed it first opens as before; only the refused owners fail");
+});
+
+test("two incompatible declarations of one table in the same registration leave no partial schema", t => {
+  const { home } = scratch(t);
+  t.after(() => releaseHeldHomeSqlite(home));
+  const tables = { block: "home" as const, owner: "tests/duplicate", schema: `
+    CREATE TABLE IF NOT EXISTS slim05_conflicting (id TEXT);
+    CREATE TABLE IF NOT EXISTS slim05_conflicting (id TEXT, other TEXT)` };
+  registerHomeTables(tables);
+  assert.throws(() => withHomeDatabase(home, tables, () => {}), { code: "actions.input_invalid" });
+  assert.equal(existsSync(join(home, "home", "home.db")), false);
 });
 
 test("SLIM-05 113-4② home.db is one WAL library per Home, gets tables registered later on the next lease, is closed by releaseHeldHomeSqlite and never makes a missing Home", t => {
@@ -601,6 +623,39 @@ test("SLIM-05 C-12 113-4② a home.db transaction commits synchronous work, roll
   });
   assert.deepEqual(ids(), ["kept", "outer"], "only the synchronous transactions' rows are there");
   assert.equal(withHomeDatabase(home, tables, ({ writer }) => writer.isTransaction), false, "no transaction is left open on the shared writer");
+});
+
+test("a thrown result inspection rolls back the work and leaves the Home writer usable", t => {
+  const { home } = scratch(t);
+  t.after(() => releaseHeldHomeSqlite(home));
+  const tables = { block: "home" as const, owner: "tests/inspect", schema: "CREATE TABLE IF NOT EXISTS slim05_inspect (id TEXT)" };
+  registerHomeTables(tables);
+  const problem = new Error("cannot inspect result");
+  assert.throws(() => withHomeTransaction(home, tables, writer => {
+    writer.exec("INSERT INTO slim05_inspect VALUES ('refused')");
+    return { get then(): unknown { throw problem; } };
+  }), error => error === problem);
+  const rows = withHomeTransaction(home, tables, writer => {
+    writer.exec("INSERT INTO slim05_inspect VALUES ('kept')");
+    return writer.prepare("SELECT id FROM slim05_inspect").all().map(row => row.id);
+  });
+  assert.deepEqual(rows, ["kept"]);
+});
+
+test("a Home transaction does not inspect the caller's return value again after committing", t => {
+  const { home } = scratch(t);
+  t.after(() => releaseHeldHomeSqlite(home));
+  const tables = { block: "home" as const, owner: "tests/result", schema: "CREATE TABLE IF NOT EXISTS slim05_result (id TEXT)" };
+  registerHomeTables(tables);
+  const answer = withHomeTransaction(home, tables, writer => {
+    writer.exec("INSERT INTO slim05_result VALUES ('kept')");
+    return { get then(): unknown {
+      if (!writer.isTransaction) throw new Error("inspected after commit");
+      return undefined;
+    } };
+  });
+  assert.ok(answer);
+  assert.equal(withHomeDatabase(home, tables, ({ reader }) => reader.prepare("SELECT id FROM slim05_result").get()?.id), "kept");
 });
 
 test("SLIM-05 C-12 113-4② a COMMIT that fails is rolled back, so the shared writer is not left in a transaction and the next borrow goes ahead; when the rollback fails too, the writer is closed and home.db opens again", t => {
@@ -793,6 +848,26 @@ test("113 item 20 S1 C-09 a library transaction runs its after-commit effects on
   db.close();
 });
 
+test("a savepoint rolls back its rows and effects if reading the result fails, leaving the outer transaction in use", t => {
+  const db = new DatabaseSync(":memory:");
+  t.after(() => db.close());
+  notes(db);
+  const ran: string[] = [];
+  const problem = new Error("no result");
+  runLibraryTransaction({ exec: sql => db.exec(sql), inTransaction: () => db.isTransaction }, hooks => {
+    assert.throws(() => hooks.savepoint(() => {
+      db.prepare("INSERT INTO notes VALUES ('inner', 'drop')").run();
+      hooks.beforeCommit(() => { ran.push("inner"); });
+      hooks.afterCommit(() => { ran.push("inner"); });
+      return { keep: true, get value(): never { throw problem; } };
+    }), error => error === problem);
+    db.prepare("INSERT INTO notes VALUES ('outer', 'keep')").run();
+    hooks.afterCommit(() => { ran.push("outer"); });
+  });
+  assert.deepEqual(ran, ["outer"]);
+  assert.deepEqual(db.prepare("SELECT id FROM notes ORDER BY id").all().map(row => row.id), ["outer"]);
+});
+
 test("113 X-2a C-12 a library transaction frees the write lock however it ends: a throw, a promise-returning body or a failed check rolls back and another connection writes at once; one asked for inside another on the same connection is refused and rolls back neither; its end is signalled before its effects run", t => {
   const directory = mkdtempSync(join(tmpdir(), "library-commit-"));
   t.after(() => rmSync(directory, { recursive: true, force: true }));
@@ -952,4 +1027,39 @@ test("SQL examples stay literal in a plugin library and do not reserve Home tabl
     db.writer.exec("INSERT INTO sql_examples DEFAULT VALUES");
     assert.equal(db.reader.prepare("SELECT body FROM sql_examples").get()!.body, example);
   });
+});
+
+test("a refused Home lease or transaction does not start a deferred write", t => {
+  const { home } = scratch(t);
+  t.after(() => releaseHeldHomeSqlite(home));
+  const tables = { block: "home" as const, owner: "tests/deferred", schema: "CREATE TABLE IF NOT EXISTS slim05_deferred (id TEXT)" };
+  registerHomeTables(tables);
+  const delayed = (db: DatabaseSync): unknown => ({
+    then() { db.exec("INSERT INTO slim05_deferred VALUES ('delayed')"); },
+  });
+  assert.throws(() => withHomeDatabase(home, tables, ({ writer }) => delayed(writer)), { code: "actions.definition_invalid" });
+  assert.throws(() => withHomeTransaction(home, tables, db => {
+    db.exec("INSERT INTO slim05_deferred VALUES ('rolled back')");
+    return delayed(db);
+  }), { code: "actions.definition_invalid" });
+  const ids = withHomeTransaction(home, tables, db => db.prepare("SELECT id FROM slim05_deferred").all());
+  assert.deepEqual(ids, []);
+});
+
+test("a refused library callback or savepoint cannot start a deferred write", async t => {
+  const db = new DatabaseSync(":memory:");
+  t.after(() => db.close());
+  db.exec("CREATE TABLE items (id TEXT)");
+  const connection = { exec: (sql: string) => db.exec(sql), inTransaction: () => db.isTransaction };
+  const deferred = () => ({
+    keep: true, value: 0,
+    then() { db.exec("INSERT INTO items VALUES ('delayed')"); },
+  });
+  assert.throws(() => runLibraryTransaction(connection, deferred), { code: "actions.async_required" });
+  runLibraryTransaction(connection, hooks => {
+    assert.throws(() => hooks.savepoint(deferred), { code: "actions.async_required" });
+    db.exec("INSERT INTO items VALUES ('kept')");
+  });
+  await new Promise<void>(resolve => setImmediate(resolve));
+  assert.deepEqual(db.prepare("SELECT id FROM items").all().map(row => row.id), ["kept"]);
 });

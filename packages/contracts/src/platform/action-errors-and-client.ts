@@ -104,8 +104,11 @@ export class ActionError extends Error {
 export function requireSynchronous<T>(value: T, message = "This operation requires an asynchronous call"): Exclude<T, PromiseLike<unknown>> {
   if (value && (typeof value === "object" || typeof value === "function") && "then" in value
     && typeof value.then === "function") {
-    // A rejected policy promise must not become an unhandled rejection after rejecting this call.
-    void Promise.resolve(value).catch(() => undefined);
+    // Observe an already running promise's rejection. Promise.resolve would start a
+    // lazy thenable even though the operation has been refused. The native method
+    // checks the promise's internal slots without invoking the caller's then.
+    try { void Promise.prototype.then.call(value, undefined, () => undefined); }
+    catch { /* A non-promise thenable is refused below just like a promise. */ }
     throw new ActionError("actions.async_required", message, { text_key: "common.error.internal" });
   }
   return value as Exclude<T, PromiseLike<unknown>>;

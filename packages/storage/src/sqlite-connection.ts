@@ -2,6 +2,7 @@ import { lstatSync } from "node:fs";
 import { basename, isAbsolute, relative } from "node:path";
 import { backup as backupDatabase, DatabaseSync, type SQLInputValue, type SQLOutputValue, type StatementSync } from "node:sqlite";
 import { pathToFileURL } from "node:url";
+import { isPromise } from "node:util/types";
 import { defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
 import { compareCodeUnits } from "@molis-ai/molis-work-contracts/platform/json";
 import { pageSize, type Page, type PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
@@ -467,6 +468,17 @@ class ProjectStatement<Args extends unknown[], Row> implements SqliteStatement<A
   }
 }
 
+/** Observe a real promise's late rejection without starting a lazy thenable after rollback. */
+export function isAsyncDatabaseResult(result: unknown): boolean {
+  if (!isPromise(result)) return typeof (result as { then?: unknown } | null)?.then === "function";
+  void Promise.prototype.then.call(result, undefined, () => undefined);
+  return true;
+}
+
+function assertSynchronousTransactionResult(result: unknown): void {
+  if (isAsyncDatabaseResult(result)) throw new TypeError("Transaction function cannot return a promise");
+}
+
 /**
  * `node:sqlite` behind the project connection's interface. Where it is quieter than callers may assume (it drops a second statement,
  * binds NULL to a missing value, runs a write through `get`), this refuses, so the difference cannot become silent damage to data
@@ -565,7 +577,7 @@ class ProjectConnection implements SqliteDatabase {
       try {
         const result = run(...args);
         // A `transaction(async …)` would commit at its first `await` and write the rest outside the transaction.
-        if (result && typeof (result as { then?: unknown }).then === "function") throw new TypeError("Transaction function cannot return a promise");
+        assertSynchronousTransactionResult(result);
         this.database.exec(nested ? `RELEASE ${name}` : "COMMIT");
         if (!nested && !this.inTransaction) this.flushAfterCommit();
         return result;
@@ -660,9 +672,7 @@ export function runImmediateTransaction<T>(
   immediateSavepointDepth.set(db, depth + 1);
   try {
     const result = work();
-    if (result && typeof (result as { then?: unknown }).then === "function") {
-      throw new TypeError("Transaction function cannot return a promise");
-    }
+    assertSynchronousTransactionResult(result);
     db.exec(useSavepoint ? `RELEASE ${name}` : "COMMIT");
     return result;
   } catch (error) {

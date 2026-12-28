@@ -99,6 +99,8 @@ export class LocalSqliteJournal<Db extends JournalSqliteDatabase = SqliteDatabas
     payload: unknown;
     at: string;
   }): number {
+    // A caller can reuse its object before the transaction commits. Notify the project we inserted.
+    const { eventId, projectId } = input;
     const result = this.db
       .prepare(`
         INSERT INTO events (
@@ -106,8 +108,8 @@ export class LocalSqliteJournal<Db extends JournalSqliteDatabase = SqliteDatabas
         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
       `)
       .run(
-        input.eventId,
-        input.projectId,
+        eventId,
+        projectId,
         input.actorId,
         input.type,
         input.objectType,
@@ -119,7 +121,7 @@ export class LocalSqliteJournal<Db extends JournalSqliteDatabase = SqliteDatabas
     const emitAppended = () => {
       for (const listener of APPENDED) {
         try {
-          listener(input.projectId);
+          listener(projectId);
         } catch {
           /* a listener never fails a write */
         }
@@ -131,7 +133,7 @@ export class LocalSqliteJournal<Db extends JournalSqliteDatabase = SqliteDatabas
         queueMicrotask(() => {
           if (rawDb.isOpen === false || rawDb.isTransaction === true) return;
           try {
-            const exists = rawDb.prepare("SELECT 1 FROM events WHERE event_id = ?").get(input.eventId);
+            const exists = rawDb.prepare("SELECT 1 FROM events WHERE event_id = ? AND project_id = ?").get(eventId, projectId);
             if (exists) emitAppended();
           } catch {
             // Connection closed or row rolled back.

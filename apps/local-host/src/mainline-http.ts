@@ -21,7 +21,7 @@ import { isWorkEventSource, openedObject } from "@molis-ai/molis-work-service-ma
 import { pluginTextOwner, resolveManifestText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { resolveActionLibraryWords } from "./action-words.js";
 import { shippedOwnerManifest } from "./host-surfaces.js";
-import { matterEvidence, onlyOpenHolder } from "./assistant/assistant-work-line.js";
+import { matterEvidence, onlyOpenHolder } from "@molis-ai/molis-work-service-assistant";
 import { convertTargets } from "./placement-actions.js";
 import { WORKSPACE_FILE_SUBJECT_KIND, WORKSPACE_FOLDER_SUBJECT_KIND } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 import { LOCAL_OWNER_PERMISSIONS, MATERIALS_OWNER_PERMISSIONS, bindLocalWebActions } from "./local-web-actions.js";

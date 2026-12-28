@@ -51,7 +51,7 @@ export { startOfToday } from "./assistant-usage-ledger.js";
 export {
   assistantSurroundings, assistantWorkConnections, prepareWorkConnectionAnswer, readWorkSkills, type WorkAccounts,
 } from "./assistant-work-connections.js";
-export { ASSISTANT_CONVERSATION_ACTIONS, ASSISTANT_WORK_LINE_ACTIONS, assistantWorkLineRegistration, readPersonPath } from "./assistant-work-line.js";
+export { ASSISTANT_CONVERSATION_ACTIONS, ASSISTANT_WORK_LINE_ACTIONS, assistantWorkLineRegistration, matterEvidence, onlyOpenHolder, readPersonPath } from "./assistant-work-line.js";
 export { assistantPermissionCaller, assistantWorkPermission, stopOriginalRun, stopOriginalRunWithSettlement } from "./assistant-work-permissions.js";
 export { readChildList, type AssistantRunSource } from "./assistant-work-reads.js";
 export { checkAssistantOwner } from "./assistant-work-subtasks.js";

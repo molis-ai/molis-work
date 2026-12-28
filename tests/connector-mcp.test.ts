@@ -35,6 +35,7 @@ import { ActionError, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, actionRe
 import { capability, type CallPrincipal, type PermissionRevokedEvent, type PermissionScopeKey } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { formatMcpToolError } from "@molis-ai/molis-work-app-mcp";
 import { runWithLocale } from "@molis-ai/molis-work-host-base";
+import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { captureHostLog, type HostLogEntry } from "@molis-ai/molis-work-host-base/testing";
 import { catalogIntegrationManifest } from "@molis-ai/molis-work-integration-catalog";
 import { withHomeDatabase, withHomeTransaction } from "@molis-ai/molis-work-storage";
@@ -712,7 +713,7 @@ test("MCP failure never registers a connection or exposes server error text", as
     const figma = connectorDirectory(await homeIntegrationRegistry(temp)).find(service => service.connector_id === "figma")!.method_options!.find(method => method.kind === "mcp")!;
     assert.equal(figma.mcp?.endpoint, "http://127.0.0.1:3845/mcp");
     assert.equal(figma.login_ready, false);
-    assert.match(figma.mcp?.note ?? "", /认证方式：无需鉴权/);
+    assert.equal(figma.mcp?.note, uiText.text("workbench.connector-methods.mcp-no-auth"));
   } finally { await remote.close(); rmSync(temp, { recursive: true, force: true }); }
 });
 
@@ -2160,12 +2161,17 @@ test("RAC2878 remote configurations and complete MCP method options preserve the
       assert.ok(guide, id);
       const links = guide.links.map(({ label, url }) => ({ label: text(label), url }));
       const connectedNote = guide.connected_note === undefined ? "" : text(guide.connected_note);
-      const authentication = original.auth === "none" ? "无需鉴权" : original.auth === "oauth" ? "OAuth" : original.auth === "bearer" ? "Bearer" : "OAuth 或 Bearer";
+      const authentication = runWithLocale("zh", () => original.stdio ? uiText.text("workbench.connector-methods.mcp-stdio")
+        : original.auth === "none" ? uiText.text("workbench.connector-methods.mcp-no-auth")
+        : original.auth === "oauth" ? uiText.text("workbench.connector-methods.mcp-oauth")
+        : original.auth === "bearer" ? uiText.text("workbench.connector-methods.mcp-token")
+        : uiText.text("workbench.connector-methods.mcp-either"));
       assert.deepEqual(actual, { kind: "mcp", links, support: "in_app",
         login_ready: !original.stdio && original.auth !== "none" && !original.endpoint.includes("{") && original.registration !== "manual",
         mcp: { endpoint: original.endpoint, client_registration: original.registration ?? "dynamic",
-          note: "默认地址的认证方式：" + authentication + "。OAuth 客户端注册要求仅供参考；Bearer 令牌请在受保护表单中填写。" },
-        note: [connectedNote, "在这里授权、发现工具并显式调用；服务商资格和许可仍需满足。"].filter(Boolean).join(" ") }, id);
+          note: authentication },
+        note: runWithLocale("zh", () => connectedNote ? uiText.text("workbench.connector-methods.mcp-connected-with-note", { note: connectedNote })
+          : uiText.text("workbench.connector-methods.mcp-connected")) }, id);
       const method = registry.mcpOwner(id)!.method;
       if (original.stdio) {
         assert.ok("stdio" in method);

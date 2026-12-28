@@ -9,6 +9,7 @@ import { fixtureIntegrations } from "./fixtures/integration-plugins.js";
 import { homeIntegrationRegistry } from "@molis-ai/molis-work-app-local-host/testing";
 import { connectorDirectory } from "@molis-ai/molis-work-service-connectors";
 import { runWithLocale } from "@molis-ai/molis-work-host-base";
+import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { browserBundle } from "./fixtures/workbench-browser-module.js";
 import { settingsClientAsset, workbenchPlatformText } from "@molis-ai/molis-work-app-workbench";
 import { pluginLocaleReader } from "@molis-ai/molis-work-plugin-runtime";
@@ -120,15 +121,26 @@ test("every displayed official method has an executable host adapter and configu
   }
 });
 
-test("ASC-28: MCP method facts distinguish authentication from OAuth client registration", async () => {
-  const cards = await runWithLocale("zh", () => listConnectorSettingsCards());
-  const mcp = (id: string) => cards.find(row => row.connector_id === id)!.method_options!.find(method => method.kind === "mcp")!;
-  const github = mcp("github");
-  assert.equal(github.mcp?.client_registration, "manual");
-  assert.match(github.mcp?.note ?? "", /认证方式：OAuth 或 Bearer/);
-  assert.match(github.mcp?.note ?? "", /OAuth 客户端注册要求仅供参考/);
-  assert.match(mcp("notion").mcp?.note ?? "", /认证方式：OAuth。/);
-  assert.match(mcp("figma").mcp?.note ?? "", /认证方式：无需鉴权。/);
+test("ASC-28: the directory distinguishes default MCP authentication from client registration and names key links in the active language", async () => {
+  for (const locale of ["zh", "en", "ja"]) await runWithLocale(locale, async () => {
+    const cards = await listConnectorSettingsCards();
+    const mcp = (id: string) => cards.find(row => row.connector_id === id)!.method_options!.find(method => method.kind === "mcp")!;
+    assert.equal(mcp("github").mcp?.client_registration, "manual");
+    assert.equal(mcp("github").mcp?.note, uiText.text("workbench.connector-methods.mcp-either"));
+    assert.equal(mcp("notion").mcp?.note, uiText.text("workbench.connector-methods.mcp-oauth"));
+    assert.equal(mcp("figma").mcp?.note, uiText.text("workbench.connector-methods.mcp-no-auth"));
+    for (const id of ["feishu", "lark"]) {
+      const option = mcp(id);
+      assert.equal(option.login_ready, false);
+      assert.equal(option.mcp?.note, uiText.text("workbench.connector-methods.mcp-stdio"));
+      assert.ok(serviceBody(renderDirectory({ connectors: [cards.find(row => row.connector_id === id)!] }, locale), id).includes(option.mcp!.note!));
+    }
+    const model = cards.find(row => row.connector_id === "model-api")!;
+    assert.deepEqual(model.method_options!.find(option => option.kind === "token")!.links, [
+      { label: uiText.text("workbench.connector-methods.api-keys", { provider: "OpenAI" }), url: "https://platform.openai.com/api-keys" },
+      { label: uiText.text("workbench.connector-methods.api-keys", { provider: "Anthropic" }), url: "https://console.anthropic.com/settings/keys" },
+    ]);
+  });
 });
 
 test("onboarding prefers ready account login and keeps developer configuration optional", () => {

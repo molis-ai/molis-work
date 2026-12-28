@@ -99,7 +99,8 @@ function setupLink(label: string, url: string): ConnectorSetupLink {
 function platformMethods(id: string): readonly ConnectorMethodOption[] {
   switch (id) {
     case "model-api": return [{ kind: "token", support: "paste", note: t.text("workbench.connector-methods.model-api"),
-      links: [setupLink("OpenAI API Keys", "https://platform.openai.com/api-keys"), setupLink("Anthropic API Keys", "https://console.anthropic.com/settings/keys")] }];
+      links: [setupLink(t.text("workbench.connector-methods.api-keys", { provider: "OpenAI" }), "https://platform.openai.com/api-keys"),
+        setupLink(t.text("workbench.connector-methods.api-keys", { provider: "Anthropic" }), "https://console.anthropic.com/settings/keys")] }];
     case "mcp-bearer": return [
       { kind: "token", support: "paste", note: t.text("workbench.connector-methods.mcp-bearer"),
         links: [setupLink(t.text("workbench.connector-methods.mcp-auth-link"), "https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization")] },
@@ -157,11 +158,14 @@ function projectMethods(service: RegisteredConnectionService,
 }
 
 function mcpOption(connectorId: string, links: readonly ConnectorSetupLink[], note: string, mcp: McpServerConfiguration, owner?: McpServiceOwner): ConnectorMethodOption {
-  const auth = mcp.auth === "none" ? t.text("workbench.connector-methods.mcp-no-auth")
-    : mcp.auth === "oauth" ? "OAuth" : mcp.auth === "bearer" ? "Bearer" : t.text("workbench.connector-methods.mcp-either");
+  const auth = mcp.stdio ? t.text("workbench.connector-methods.mcp-stdio")
+    : mcp.auth === "none" ? t.text("workbench.connector-methods.mcp-no-auth")
+    : mcp.auth === "oauth" ? t.text("workbench.connector-methods.mcp-oauth")
+    : mcp.auth === "bearer" ? t.text("workbench.connector-methods.mcp-token")
+    : t.text("workbench.connector-methods.mcp-either");
   return { kind: "mcp", support: "in_app", links,
     login_ready: !mcp.stdio && mcp.auth !== "none" && !mcp.endpoint.includes("{") &&
       (mcp.registration !== "manual" || productMcpClientEligible(connectorId, owner) && Boolean(connectorProductAuth(connectorId, "mcp"))),
-    mcp: { endpoint: mcp.endpoint, client_registration: mcp.registration ?? "dynamic", note: t.text("workbench.connector-methods.mcp-auth", { auth }) },
+    mcp: { endpoint: mcp.endpoint, client_registration: mcp.registration ?? "dynamic", note: auth },
     note: note ? t.text("workbench.connector-methods.mcp-connected-with-note", { note }) : t.text("workbench.connector-methods.mcp-connected") };
 }

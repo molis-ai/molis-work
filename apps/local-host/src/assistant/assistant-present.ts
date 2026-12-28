@@ -321,7 +321,7 @@ function failureReason(item: AgentToolActivity): AssistantActivity["reason"] {
 }
 
 export function recoveryView(report: AgentRecoveryReport, steps: readonly AgentStepOutcome[] = []): AssistantRecovery {
-  return { blockers: [...report.blockers], rounds: report.runs.filter(run => !run.subagent).map(run => ({ run_id: run.run_id, version: run.version, can_close: run.can_close,
+  return { blockers: [...report.blockers], rounds: report.runs.filter(run => !run.subagent).map(run => ({ run_id: run.run_id, version: run.version, can_close: !report.blockers.length && !run.live && run.can_close,
     blockers: [...run.blockers], operations: run.operations.map(operation => ({ summary: operation.summary, outcome: operation.outcome })) })),
     steps: steps.map(({ call_id, outcome }) => ({ call_id, outcome })) };
 }

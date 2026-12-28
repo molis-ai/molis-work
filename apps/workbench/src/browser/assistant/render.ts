@@ -294,13 +294,17 @@ function renderProblemBox(opts: Pick<Options, "thread" | "session" | "kit" | "re
   box.append(kicker, message);
   if (work && work.state === "needs-check") {
     const check = el("button", "mw-btn mw-btn--secondary mw-btn--sm", readText("workbench.assistant-island.see-what-actually-happened")); check.type = "button";
+    const results = el("div", "");
+    results.setAttribute("role", "status");
     check.addEventListener("click", async () => {
       check.disabled = true;
       try {
         const report = await api<AssistantRecovery>(workApiPath(work.work_id, "/recovery"));
         if (session.curId !== work.work_id || !check.isConnected) return;
-        check.replaceWith(...report.rounds.map((round) => {
-          const shown = recoveryPanel(round, readText), close = shown.querySelector<HTMLButtonElement>("[data-assistant-round-close]");
+        const reasons = report.blockers.map(reason => el("p", "", reason));
+        if (!reasons.length && !report.rounds.length) reasons.push(el("p", "", readText("workbench.assistant-island.no-interrupted-turn")));
+        results.replaceChildren(...reasons, ...report.rounds.map((round) => {
+          const shown = recoveryPanel(report.blockers.length ? { ...round, can_close: false } : round, readText), close = shown.querySelector<HTMLButtonElement>("[data-assistant-round-close]");
           close?.addEventListener("click", async () => {
             close.disabled = true;
             try {
@@ -310,9 +314,13 @@ function renderProblemBox(opts: Pick<Options, "thread" | "session" | "kit" | "re
           });
           return shown;
         }));
+        if (reasons.length || !report.rounds.some(round => round.can_close)) {
+          check.textContent = readText("workbench.assistant-island.check-execution-again");
+          check.disabled = false;
+        } else check.remove();
       } catch (error) { showWorkError(work.work_id, error); if (check.isConnected) check.disabled = false; }
     });
-    box.append(check);
+    box.append(results, check);
   }
   problemAction(box, shown);
   thread.append(box);

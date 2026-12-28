@@ -167,11 +167,45 @@ test("ending an interrupted round ends the helpers cut off with it, and leaves t
   store.update("web-user", work.work_id, null, { session_id: "s" }, false);
   store.addRound(work.work_id, { run_id: "r", text: "收尾", materials: [], context: null, started_at: work.created_at });
   const closed: string[] = [], run = { version: 1, live: false, waiting: 0, can_close: true, blockers: [], operations: [] };
-  const recovery = { close: async (_session: object, id: string) => { closed.push(id); }, inspect: async () => ({ session_id: "s", blockers: [], runs: [{ ...run, run_id: "r" },
-    { ...run, run_id: "cut-off", subagent: { subagent_id: "a" } }, { ...run, run_id: "asks", can_answer: true, subagent: { subagent_id: "b", asks_parent: true } }] }) };
+  const parent = { ...run, run_id: "r" }, blockers: string[] = [];
+  const inspect = async () => ({ session_id: "s", blockers, runs: [{ ...parent },
+    { ...run, run_id: "cut-off", subagent: { subagent_id: "a" } }, { ...run, run_id: "asks", can_answer: true, subagent: { subagent_id: "b", asks_parent: true } }] });
+  let changed = false;
+  const recovery = { inspect, close: async (_session: object, id: string) => {
+    closed.push(id);
+    if (changed) parent.version++;
+    return inspect();
+  } };
   const service = new AssistantService(store, { personalSpace, host: async () => ({ adapter: () => ({ recovery }) }) as never, authority: async () => { throw new Error("not reached"); } }, "web-user");
   t.after(() => service.close());
   service.read = (async () => undefined) as never;
+  const close = (version = 1) => service.closeInterrupted(work.work_id, { run_id: "r", version });
+  await assert.rejects(close(2), { code: "assistant.stale" });
+  await assert.rejects(close([1] as never), { code: "assistant.invalid" });
+  parent.run_id = "other";
+  await assert.rejects(close(), { code: "assistant.stale" });
+  parent.run_id = "r";
+  parent.live = true;
+  assert.equal((await service.recovery(work.work_id)).rounds[0]!.can_close, false);
+  await assert.rejects(close(), { code: "assistant.needs_check" });
+  parent.live = false;
+  parent.can_close = false;
+  await assert.rejects(close(), { code: "assistant.needs_check" });
+  parent.can_close = true;
+  blockers.push("unreadable");
+  assert.equal((await service.recovery(work.work_id)).rounds[0]!.can_close, false);
+  await assert.rejects(close(), { code: "assistant.needs_check" });
+  blockers.pop();
+  await assert.rejects(service.closeInterrupted(work.work_id, { run_id: "r", version: 1 }, {
+    beforeEffect() {}, assertCurrent() { throw new Error("access ended"); },
+  }), { message: "access ended" });
+  assert.deepEqual(closed, [], "a refused close cannot end even the first helper");
+  changed = true;
+  await assert.rejects(close(), { code: "assistant.stale" });
+  assert.deepEqual(closed, ["cut-off"], "check the new report again before closing the parent");
+  closed.length = 0;
+  changed = false;
+  parent.version = 1;
   await service.closeInterrupted(work.work_id, { run_id: "r", version: 1 });
   assert.deepEqual(closed, ["cut-off", "r"]);
 });

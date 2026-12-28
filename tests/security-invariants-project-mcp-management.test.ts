@@ -114,6 +114,25 @@ test("C-09: a finished project MCP check cannot record success after the caller 
   assert.equal(withConnectorObservations(home, store => store.read(saved.id), true)?.check, undefined);
 });
 
+test("C-09: changing a project MCP configuration during the final authority check leaves no receipt for the next revision", async t => {
+  const { home, library } = await fixture(t);
+  const saved = await library.save(owner, input);
+  let inspected = false;
+  t.mock.method(library, "control", async () => { inspected = true; });
+  const pending = manageProjectMcp(home, { library: async () => library, refresh: async () => {} }, {
+    actor_id: "person", project_id: owner.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [],
+    beforeEffect: async () => {
+      if (!inspected) return;
+      inspected = false;
+      const changed = await library.save(owner, { ...input, id: saved.id, label: "New name", expected_version: saved.version });
+      assert.equal(changed.connection_identity, saved.connection_identity, "the same target can have a newer configuration");
+      assert.notEqual(changed.version, saved.version);
+    },
+  }, { action: "check", connection_id: saved.id });
+  await assert.rejects(pending, { code: "connector.project_mcp.changed", text_key: "workbench.connectors.error.check-changed" });
+  assert.equal(withConnectorObservations(home, store => store.read(saved.id), true)?.check, undefined);
+});
+
 test("C-09: withdrawal during MCP account resolution prevents the handshake and withdrawal during disconnect prevents removal", async t => {
   const resolving = barrier(), disconnecting = barrier();
   let holdAccount = false, requests = 0, current = true;

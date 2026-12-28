@@ -1,6 +1,6 @@
 {
-  "revision": "08021af048549f105cd22b7febf69731bfbc89fd",
-  "generatedAt": "2026-12-28T10:01:04Z",
+  "revision": "6d6d0e869714e7eb14238536a8494920e76c79a1",
+  "generatedAt": "2026-12-28T10:06:33Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 5,
@@ -8976,7 +8976,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/08021af048549f105cd22b7febf69731bfbc89fd/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/6d6d0e869714e7eb14238536a8494920e76c79a1/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10334,10 +10334,6 @@
       "title": "隔离内存项目的插件安装记录，修正按插件查询的范围"
     },
     {
-      "number": 4319,
-      "title": "撤销前复核改动状态，按界面语言显示操作名并保留完整标题"
-    },
-    {
       "number": 4322,
       "title": "修复 Cognia 改标题后文件内容变化和长标题同步失败，明确提问范围与版本出处"
     },
@@ -10855,7 +10851,15 @@
     },
     {
       "number": 4503,
-      "title": "本人按下、插件只转交的资讯操作算本人的，和账号、文件用同一条规则（决定 127 补 ⑦）"
+      "title": "本人按下、插件只转交的资讯操作算本人的，和用账号、跑命令同一条规则（决定 127 补 ⑦）"
+    },
+    {
+      "number": 4505,
+      "title": "订阅 · 在正文切换完整消息列表和阅读页，移除重复的内栏"
+    },
+    {
+      "number": 4506,
+      "title": "Jelly · 统一随手记目录，列表与编辑器在正文互换"
     }
   ]
 }

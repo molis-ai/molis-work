@@ -174,7 +174,6 @@ export function ladder(catalog: CharacterRoleCatalog): string {
   const stopped = effective.kind === "assistant" && effective.source === "assistant" && effective.stopped_project_default;
   const projectValue = project === null ? null : project.kind === "assistant" ? say("workbench.roles.assistant") : projectRoleTitle(catalog, characterRefKey(project));
   const layers: MwSourceLayer[] = [
-    { name: say("workbench.roles.layer-task"), value: say("workbench.roles.layer-task-only"), state: "empty" },
     { name: say("workbench.roles.layer-project"), value: stopped ? projectValue ? say("workbench.roles.off-named", { name: projectValue }) : say("workbench.roles.not-set") : projectValue ?? say("workbench.roles.not-set"),
       state: stopped ? "off" : effective.source === "project" ? "on" : project ? "under" : "empty" },
     { name: say("workbench.roles.layer-mine"), value: mine ?? say("workbench.roles.not-set"), state: effective.source === "personal" ? "on" : mine ? "under" : "empty" },

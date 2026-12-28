@@ -262,6 +262,15 @@ export class PrologueRunStore {
     return this.loadSession(sessionId);
   }
 
+  /** An answer can close a parked child without reloading its parent. Keep the live runs and their listeners.
+   * A failed read must neither lose the accepted answer nor clear a reason to block the next round. */
+  async refreshRecovery(sessionId: string): Promise<void> {
+    const session = this.#sessions.get(sessionId);
+    if (!session?.recovery) return;
+    const saved = await this.#runtime.sessions.readStatus?.(sessionId).catch(() => undefined);
+    if (saved && this.#sessions.get(sessionId) === session && session.recovery) session.recovery = saved.recovery;
+  }
+
   /** A detail restore under way, which a cold status read must wait for rather than race. */
   restoring(sessionId: string): Promise<SessionRecord> | undefined {
     return this.#restoring.get(sessionId);

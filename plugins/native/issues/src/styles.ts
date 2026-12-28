@@ -61,5 +61,5 @@ dialog.issues-preview{width:calc(100vw - 32px);max-width:1440px;height:calc(100d
 .issues-preview-body{display:grid;grid-template:minmax(0,1fr)/minmax(0,1fr);min-height:0;padding:16px}
 .issues-preview-view:not(.mw-media-zoom){overflow:auto;display:grid;place-items:safe center}
 .issues-preview-view:not(.mw-media-zoom) img{max-width:100%;max-height:100%;object-fit:contain}.issues-preview[data-zoom] .issues-preview-view img{max-width:none;max-height:none}
-@media (pointer:coarse){.issues textarea{font-size:16px}.issues-shots [data-remove]::after{content:"";position:absolute;inset:-11px}}
+@media (pointer:coarse){.issues-editor .mw-toggle-group>button{min-width:44px;min-height:44px}.issues textarea{font-size:16px}.issues-shots [data-remove]::after{content:"";position:absolute;inset:-11px}}
 `;

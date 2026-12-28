@@ -41,6 +41,21 @@ test("129-2 Issues draws in both frames, saves the original text and refreshes t
     assert.equal(await capture.ask("$('[data-issue-page]').scrollWidth <= $('[data-issue-page]').clientWidth"), true);
   };
   await editorFits();
+  const touch = async (enabled: boolean) => {
+    const options = enabled ? { enabled, maxTouchPoints: 1 } : { enabled };
+    await browser.command("Emulation.setTouchEmulationEnabled", options, browser.sessionId);
+    await capture.frame.frameCommand("Emulation.setTouchEmulationEnabled", options);
+  };
+  await touch(true);
+  await capture.until("matchMedia('(pointer: coarse)').matches");
+  await editorFits();
+  const targets = await capture.ask<number[][]>(`[...d.querySelectorAll('[data-issue-editor] [data-type]')].map(node => {
+    const { width, height } = node.getBoundingClientRect();
+    return [width, height];
+  })`);
+  assert.ok(targets.length === 3 && targets.every(([w, h]) => w >= 44 && h >= 44), JSON.stringify(targets));
+  await capture.point("[data-issue-editor] [data-issue-save]");
+  await touch(false);
   await capture.press("[data-issue-editor] [data-type=feature]");
   await capture.until("$('[data-issue-editor] [data-type=feature]').ariaPressed === 'true'");
   await capture.press("[data-issue-editor] [name=title]");

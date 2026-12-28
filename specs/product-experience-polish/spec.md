@@ -177,7 +177,7 @@
 - **Todo**：接管 7 处原生日期框；去「重要 / 今天截止」的越界琥珀、删除 999px 胶囊与日期重复副标题；删除确认切危险红；勾选完成补 `optimisticToggle` 失败回滚、`molisReflow` 与 `molisCraft.celebrate`；拆收集箱卡套卡并切 `@container`。
 - **Schedule**：待机「已启用」退隐中性、修英文按钮 `"Resumed"` → `"Resume"`、首屏补唯一阳色入口、接管原生 `time`、日历翻月接 `molisCraft.turn`、缺模型接 `host.returns.go`、去 `capability_id / object_ref` 技术黑话。
 - **Issues**：缩略图删除角标去 `--action` 实底与字符 `×`；移除整理失败越界琥珀；Toast 切宿主队列（解决 `nowrap` 截断）；删图接 `molisReflow`、新建/完成接 `land / celebrate`；缺模型接 `host.returns.go`。
-  - 快捷键打开窄侧栏时，标题、问题类型、正文及编辑操作不超出栏宽。能选类型、改标题并保存，主区同步，原正文不变。用 `tests/issue-page.e2e.test.ts` 验证。
+  - 快捷键打开窄侧栏时，标题、问题类型、正文及编辑操作不超出栏宽。触控时每个类型按钮至少 44 × 44 px，能滚动到保存按钮。能选类型、改标题并保存，主区同步，原正文不变。用 `tests/issue-page.e2e.test.ts` 验证。
 - **Risk**：静态 `mitigating / scheduled` 去旋转 `"running"`、删重复 `"项目风险"` 大标题、去 0 关联蓝横幅与双 `primary`、去 999px 描边签、接管原生 `datetime-local`、恢复标准舞台边距去套盒并切 `@container`、审查到达接 `molisCraft.ask`、裸字加载包 `.mw-loading`。
 - **Work Brief**：修复 `14px`、`120ms / ease-out` 非标令牌、裸字加载包 `.mw-loading`、Toast 切宿主队列、翻转 2 处按钮反序、补弹层 `Escape` 焦点归还（双栏版式沿 `36A-6` 基线，切 `@container` 响应式）。
 - **Workflows**：删除 `.mw-skeleton { animation: none }` 恢复 `250ms` 延迟、清除私造 `cubic-bezier` 与 5 处 `999px` 描边签及纯色圆点、修 `"workflows.page.title"` 裸键与 `"Started"` 按钮词性、清退 9 处越界琥珀、切统一五态自动保存与宿主 Toast、跑通接 `molisCraft.celebrate`。

@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { isIP } from "node:net";
 import { defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
-import { isLoopbackHttpUrl } from "@molis-ai/molis-work-contracts/platform/loopback";
+import { isLoopbackHttpUrl, urlCarriesCredentials } from "@molis-ai/molis-work-contracts/platform/loopback";
 import type {
   OAuthClientAuth,
   OAuthContextDeclaration,
@@ -563,7 +563,7 @@ export function mcpEndpointFor(servers: Readonly<Record<string, McpServerConfigu
   if (custom && !requested?.trim()) throw connectorErrors["connector.mcp.configuration"]("Missing custom MCP endpoint", { key: "workbench.connectors.error.endpoint-required" });
   let endpoint: URL;
   try { endpoint = new URL(requested || server!.endpoint); } catch { throw connectorErrors["connector.mcp.configuration"]("Invalid MCP endpoint", { key: "workbench.connectors.error.endpoint-invalid" }); }
-  if (endpoint.username || endpoint.password || endpoint.hash || [...endpoint.searchParams.keys()].some(key => /^(auth|authorization|password|secret|token|access_token|refresh_token|api[_-]?key)$/i.test(key))) throw connectorErrors["connector.mcp.configuration"]("MCP endpoint includes credentials", { key: "workbench.connectors.error.endpoint-credentials" });
+  if (urlCarriesCredentials(endpoint) || endpoint.hash) throw connectorErrors["connector.mcp.configuration"]("MCP endpoint includes credentials", { key: "workbench.connectors.error.endpoint-credentials" });
   if (!custom && (server!.endpointPattern ? !server!.endpointPattern.test(endpoint.href) : endpoint.href !== new URL(server!.endpoint).href)) throw connectorErrors["connector.mcp.configuration"]("MCP endpoint differs from the declared endpoint", { key: "workbench.connectors.error.endpoint-official" });
   if (server?.endpointPattern && endpoint.origin !== new URL(server.endpoint).origin) throw connectorErrors["connector.mcp.configuration"]("MCP endpoint origin differs from the confirmed origin", { key: "workbench.connectors.error.endpoint-origin" });
   const localAllowed = isLoopbackHttpUrl(endpoint) && (custom || testing || server?.loopback === true);

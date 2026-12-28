@@ -26,7 +26,7 @@ import {
   type JudgmentUseDefaultRule,
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import { capability, mcpActionReference, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
-import type { AgentToolActivity } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { AgentCapabilityWords, AgentToolActivity } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { PluginTextReader } from "@molis-ai/molis-work-ui-host";
 import { providerTextOwner, resolveManifestText, textArgs, WORKBENCH_TEXT_OWNER } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { scopedMolisWorkHome } from "@molis-ai/molis-work-storage";
@@ -223,7 +223,17 @@ export function localizeCallRecords<R extends ActionCallRecord>(rows: readonly R
     ? { ...row, title: words.titles.get(views[index]!) ?? row.title, provider_title: words.providers.get(views[index]!) ?? row.provider_title } : row);
 }
 
-export type CapabilityStepReader = (activity: readonly AgentToolActivity[]) => readonly AgentToolActivity[];
+export interface CapabilityStepReader {
+  (activity: readonly AgentToolActivity[]): readonly AgentToolActivity[];
+  titles(id: string, capability: AgentCapabilityWords): AgentCapabilityWords;
+}
+
+/** The same action and provider name a step and its undo, including a change made in a sub-task. */
+function localizeCapability(id: string, capability: AgentCapabilityWords, options: Parameters<typeof resolveActionLibraryWords>[1]): AgentCapabilityWords {
+  const view = recordedAction(id, capability.provider, capability), words = resolveActionLibraryWords([view], options);
+  return { ...capability, title: words.titles.get(view) ?? capability.title,
+    provider: { ...capability.provider, title: words.providers.get(view) ?? capability.provider.title } };
+}
 
 /**
  * A run's capability steps as a person reads them: both titles in the reader's language, from the keys kept with the step
@@ -231,17 +241,17 @@ export type CapabilityStepReader = (activity: readonly AgentToolActivity[]) => r
  */
 export function capabilityStepReader(options: Parameters<typeof resolveActionLibraryWords>[1]): CapabilityStepReader {
   const read = new WeakMap<AgentToolActivity, AgentToolActivity>();
-  return activity => activity.map(item => {
+  const titles = (id: string, capability: AgentCapabilityWords) => localizeCapability(id, capability, options);
+  const steps = (activity: readonly AgentToolActivity[]) => activity.map(item => {
     const { capability } = item;
     if (!capability) return item;
     let named = read.get(item);
     if (!named) {
-      const view = recordedAction(item.target, capability.provider, capability), words = resolveActionLibraryWords([view], options);
-      read.set(item, named = { ...item, capability: { ...capability, title: words.titles.get(view) ?? capability.title,
-        provider: { ...capability.provider, title: words.providers.get(view) ?? capability.provider.title } } });
+      read.set(item, named = { ...item, capability: titles(item.target, capability) });
     }
     return named;
   });
+  return Object.assign(steps, { titles });
 }
 
 // ── Action usages provider ───────────────────────────────────────────────────────────────────────────────────────────

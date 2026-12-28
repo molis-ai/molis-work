@@ -44,7 +44,14 @@ test("Goals visits current work in tree order and keeps unfinished children of c
     invoke: (_reference, input, caller) => handler.handle({ ...caller, beforeEffect: async () => {} }, input) }],
   });
   const list = (limit: number) => boundActions.invoke(source as ActionDefinition<{ limit: number }, unknown>, { limit });
-  assert.deepEqual(await list(10), { sections: [{ rows: [
+  assert.deepEqual(await list(10), { tools: { page: "directory", search: { key: "common.directory-list.search" },
+      add: { label: { key: "goals.dialogs-ui.new-goal" }, target: "intake", id: "goal" },
+      filters: [{ id: "state", label: { key: "common.directory-list.state" }, choices: [
+        { value: "all", label: { key: "common.directory-list.all" } },
+        { value: "waiting", label: { key: "common.directory-list.waiting" } },
+        { value: "running", label: { key: "common.directory-list.running" } },
+      ] }] },
+    sections: [{ rows: [
     { id: "start", title: "Plan start", kind: "goal" }, { id: "run", title: "Plan run", kind: "goal", state: "running" },
     { id: "step", title: "Plan step", kind: "goal" }, { id: "decide", title: "Plan decide", kind: "goal", state: "waiting" },
     { id: "later", title: "Plan later", kind: "goal" }, { id: "child", title: "Plan child", kind: "goal" },

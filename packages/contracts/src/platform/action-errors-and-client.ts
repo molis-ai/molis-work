@@ -154,7 +154,7 @@ export function errorCode(error: unknown): string | undefined {
  * Whether `error` carries a string `code` starting with `prefix` (read by shape, never `instanceof`, so errors
  * constructed by another bundled copy of contracts or rebuilt across ExtensionHost IPC still match).
  */
-export function hasErrorCodePrefix(error: unknown, prefix: string): error is ActionError {
+export function hasErrorCodePrefix(error: unknown, prefix: string): error is { readonly code: string } {
   const code = errorCode(error);
   return code !== undefined && code.startsWith(prefix);
 }

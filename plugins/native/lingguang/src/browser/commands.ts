@@ -32,7 +32,7 @@ async function convertSpark(page: LingguangPage, target: Element): Promise<void>
     note: goal ? uiText.text("lingguang.convert.goal-note") : jelly ? uiText.text("lingguang.convert.jelly-note") : uiText.text("lingguang.convert.doc-note") } }));
 }
 
-function bindOpenRequests(page: LingguangPage): void {
+function bindOpenRequests(page: LingguangPage, back: () => Promise<void>): void {
   const { el, s } = page;
   // A tab or a workflow step can ask for one spark; it opens as soon as the list knows it.
   const owner = el.workbench.dataset.workSurface;
@@ -53,6 +53,11 @@ function bindOpenRequests(page: LingguangPage): void {
     // The plugin shown without an item (the workbench also says so while a page loads): nothing new to open, and a
     // spark asked for by link that is still loading is not cancelled by it.
     const detail = (event as CustomEvent<{ itemId?: string | null; quiet?: boolean; intent?: string } | null>).detail;
+    if (detail && "directory" in detail) {
+      event.preventDefault();
+      void back().catch(error => page.showFailure(error));
+      return;
+    }
     if (!detail?.itemId) {
       if (detail?.intent === "reset") s.wantedId = null;
       page.leaveOnFold();
@@ -92,15 +97,6 @@ export function installCommands(page: LingguangPage): void {
     await page.dropBlank(left);
     await page.loadList();
   });
-  page.pick = async id => {
-    try {
-      s.wantedId = null;
-      if (s.selected && s.selected.id !== id && (!await page.leaveEditing() || !page.life.alive)) return;
-      if (!s.records.some(item => item.id === id)) return;
-      await page.openRecord(id);
-      page.renderList();
-    } catch (error) { page.showFailure(error); }
-  };
 
   // What each button does. The first one the click is inside answers; a row opens through the list's own selection (list.ts).
   const commands: readonly (readonly [selector: string, run: (found: Element) => unknown])[] = [
@@ -153,5 +149,5 @@ export function installCommands(page: LingguangPage): void {
     page.renderList();
   }, { signal: page.life.signal });
 
-  bindOpenRequests(page);
+  bindOpenRequests(page, back);
 }

@@ -55,6 +55,7 @@
     "cognia.confirm.delete-source": "确定删除来源「{name}」及其全部资料？",
     "cognia.confirm.remove-draft": "确定丢弃这份草稿？",
     "cognia.dialog.cancel": "取消",
+    "cognia.directory.search": "搜索资料",
     "cognia.directory.name": "Cognia",
     "cognia.directory.summary": "导入本地笔记与文档，全文搜索，基于资料向 AI 提问并核对出处。",
     "cognia.domain.name": "领域名称",

@@ -96,8 +96,12 @@ test("125-3a: a level is picked by keyboard and goes back when it was not kept; 
   const post = (body: object) => page.evaluate(`molisWorkRequest("/api/notifications", { body: ${JSON.stringify(body)} }).then(() => true)`);
   // The Host's answer to what waits, with the tasks this test says wait; a change of the person's is refused while \`refusing\`.
   await page.evaluate(`(() => {
-    const real = window.fetch; globalThis.tasks = []; globalThis.refusing = false;
+    const real = window.fetch; globalThis.tasks = []; globalThis.refusing = false; globalThis.levelChanges = [];
     window.fetch = (input, init) => { const url = String(input?.url ?? input);
+      if (url.endsWith("/api/notifications") && init?.method === "POST") {
+        const { levels } = JSON.parse(init.body);
+        if (levels) levelChanges.push(levels);
+      }
       if (refusing && url.endsWith("/api/notifications") && init?.method === "POST") return Promise.resolve(Response.json({ error: { code: "actions.execution_failed", message: "refused" } }, { status: 500 }));
       return /\\/api\\/attention\\?/.test(url) ? real(input, init).then(answer => answer.json()).then(body => Response.json({ ...body, tasks: { tasks, issues: [] } })) : real(input, init); };
   })()`);
@@ -123,12 +127,36 @@ test("125-3a: a level is picked by keyboard and goes back when it was not kept; 
     await page.evaluate(`globalThis.asked = [], globalThis.delivery = "off", globalThis.molisWorkSystemNotices = { state: async () => delivery, sample: async () => { asked.push("sample"); return delivery; }, openSettings: async () => { asked.push("settings"); } }, ${open}`);
     await page.wait(`${bound} && ${shows("off")} && !(${shows("quiet")})`);
     await page.click("[data-system-settings]");
+    // Switch away while the system setting changes, then use the same notification form again.
+    await page.evaluate("document.querySelector('[data-directory-panel=settings] [data-settings-section=appearance]').click()");
+    await page.wait("document.querySelector('[data-settings-panel=appearance]')?.checkVisibility()");
+    await page.evaluate("globalThis.delivery = 'on', document.documentElement.dataset.windowActive = 'false', undefined");
+    await page.evaluate("document.querySelector('[data-directory-panel=settings] [data-settings-section=notifications]').click()");
+    await page.wait(`${bound} && !(${shows("off")}) && ${shows("quiet")}`);
+    await page.evaluate("globalThis.delivery = 'off', document.documentElement.dataset.windowActive = 'true', undefined");
+    await page.wait(`${shows("off")} && !(${shows("quiet")})`);
+    // A slow reply for the previous activation must not hide a more recent change.
+    await page.evaluate(`(() => {
+      const current = molisWorkSystemNotices.state;
+      globalThis.oldState = Promise.withResolvers();
+      molisWorkSystemNotices.state = () => {
+        molisWorkSystemNotices.state = current;
+        globalThis.stateHeld = true;
+        return oldState.promise;
+      };
+      document.documentElement.dataset.windowActive = 'false';
+    })()`);
+    await page.evaluate("document.documentElement.dataset.windowActive = 'true', undefined");
+    await page.wait("globalThis.stateHeld");
     // They turned it on there and came back.
     await page.evaluate("globalThis.delivery = 'on', document.documentElement.dataset.windowActive = 'false', undefined");
     await page.evaluate("document.documentElement.dataset.windowActive = 'true', undefined");
     await page.wait(`!(${shows("off")}) && ${shows("quiet")}`);
+    await page.evaluate("oldState.resolve('off'), new Promise(requestAnimationFrame)");
+    assert.equal(await page.evaluate(`!(${shows("off")}) && ${shows("quiet")}`), true, "a late off reply cannot replace on");
     await page.evaluate(tryIt);
     await page.wait("asked.join() === 'settings,sample'");
+    assert.equal(await page.evaluate("document.querySelectorAll('.notice-menu').length"), 0, "one sample closes the only menu");
     assert.equal(await page.evaluate("document.querySelectorAll('.notice-banner').length"), 0, "the system shows the sample");
     await page.evaluate(`globalThis.delivery = 'off'; ${tryIt}`);
     await page.wait("document.querySelector('.notice-banner')");
@@ -142,7 +170,7 @@ test("125-3a: a level is picked by keyboard and goes back when it was not kept; 
     const kind = (channel: string) => `[data-kind][data-owner="system.platform"][data-channel="${channel}"]`, level = (channel: string) => `document.querySelector('${kind(channel)}')?.closest('[data-tier]').dataset.tier`;
     await page.wait(`${level("confirm")} === 'strong' && document.querySelector('[data-notification-settings]').dataset.bound === ''`);
     // Each group is one outcome; a kind is pressed to go to another, by hand or with the digit before it.
-    await page.evaluate(`document.querySelector('${kind("confirm")}').click()`);
+    await page.evaluate(`levelChanges.length = 0; document.querySelector('${kind("confirm")}').click()`);
     await page.wait("document.querySelector('.notice-menu:popover-open [aria-checked=true]')");
     assert.deepEqual(await page.evaluate("[...document.querySelectorAll('.notice-menu [role=menuitemradio]')].map(node => node.ariaChecked)"), ["true", "false", "false", "false"]);
     await press("2");
@@ -157,7 +185,17 @@ test("125-3a: a level is picked by keyboard and goes back when it was not kept; 
     await page.evaluate("document.querySelector('.notice-menu:popover-open [data-choice=\"3\"]').click()");
     await page.wait(`document.querySelector('${kind("done")} + .settings-form-error')?.textContent`);
     assert.equal(await page.evaluate(level("done")), "gentle", "back to what it was, with the reason beside it");
+    const change = (channel_id: string, level: string | null) => [{ owner_id: "system.platform", channel_id, level }];
+    assert.deepEqual(await page.evaluate("levelChanges"), [change("confirm", "gentle"), change("confirm", null), change("done", "off")],
+      "pick, undo and refusal each sent one change");
     await page.evaluate("globalThis.refusing = false");
+    // Leave an unfinished schedule in the cached form, then change settings from the list.
+    await page.click("[data-quiet-form=hours] summary");
+    await page.evaluate("document.querySelector('[data-quiet-form=hours] [name=from]').value = '19:37'");
+    await page.click("[data-quiet-form=hours] [data-quiet-except]");
+    await page.evaluate(`globalThis.draftException = document.querySelector('[data-quiet-form=hours] [data-quiet-except][aria-pressed=true]').dataset.quietExcept`);
+    await page.evaluate("document.querySelector('[data-directory-panel=settings] [data-settings-section=appearance]').click()");
+    await page.wait("document.querySelector('[data-settings-panel=appearance]')?.checkVisibility()");
     await page.click("[data-cover-close]");
   });
 
@@ -188,9 +226,32 @@ test("125-3a: a level is picked by keyboard and goes back when it was not kept; 
     await page.wait(`${texts}.length === 0 && ${said} !== ''`);
     const level = "molisWorkRequest('/api/notifications', { body: { levels: [{ owner_id: 'system.platform', channel_id: 'stuck', level: null }] } }).then(({ choices }) => choices.find(one => one.channel_id === 'done')?.level)";
     assert.equal(await page.evaluate(level), "silent", "one level down, not off");
-    await post({ levels: [{ owner_id: "system.platform", channel_id: "done", level: null }] });
     await press("Escape");
     assert.equal(await page.evaluate("document.querySelector('[data-notifications]').hidden && document.activeElement.matches('[data-bar-you]')"), true);
+    await page.click("[data-bar-you]"); await page.click("[data-bar-notices]");
+    await page.click("[data-notice-mute]");
+    await page.wait("!document.querySelector('[data-notice-undo]').hidden");
+    await page.click("[data-notice-settings]");
+    const done = '[data-kind][data-owner="system.platform"][data-channel="done"]';
+    await page.wait(`document.querySelector('${done}')?.closest('[data-tier]').dataset.tier === 'silent'`);
+    const draft = `document.querySelector('[data-quiet-form=hours] details')?.open &&
+      document.querySelector('[data-quiet-form=hours] [name=from]')?.value === '19:37' &&
+      document.querySelector('[data-quiet-form=hours] [data-quiet-except][aria-pressed=true]')?.dataset.quietExcept === draftException`;
+    await page.wait("document.querySelector('[data-quiet-end]')?.checkVisibility()");
+    assert.equal(await page.evaluate(draft), true, "the list updates the level and pause without replacing the unfinished form");
+    await page.click("[data-quiet-end]");
+    await page.wait("document.querySelector('[data-quiet-mute]')?.checkVisibility()");
+    await page.evaluate("document.querySelector('[data-directory-panel=settings] [data-settings-section=appearance]').click()");
+    await page.wait("document.querySelector('[data-settings-panel=appearance]')?.checkVisibility()");
+    await page.evaluate("document.querySelector('[data-directory-panel=settings] [data-settings-section=notifications]').click()");
+    await page.wait(`document.querySelector('${done}')?.closest('[data-tier]').dataset.tier === 'silent'`);
+    assert.equal(await page.evaluate(draft), true, "the directory returns to the same schedule");
+    await page.click(done);
+    await page.wait("document.querySelector('.notice-menu:popover-open [aria-checked=true]')");
+    assert.deepEqual(await page.evaluate("[...document.querySelectorAll('.notice-menu [role=menuitemradio]')].map(node => node.ariaChecked)"), ["false", "false", "true", "false"]);
+    await press("Escape");
+    await page.click("[data-cover-close]");
+    await post({ levels: [{ owner_id: "system.platform", channel_id: "done", level: null }] });
   });
 
   await t.test("稍后 on the card stack", async () => {

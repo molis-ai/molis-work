@@ -2,7 +2,8 @@ import { calendarFirstDay, calendarWeekdays, escapeHtml, icon, mountPluginStage,
 import { installComplete } from "./complete.js";
 import { installDetail } from "./detail.js";
 import { listen } from "./events.js";
-import { VIEW_KEYS, installList, installReminders } from "./list-rows.js";
+import { LIST_VIEWS, VIEW_KEYS } from "../contract.js";
+import { installList, installReminders } from "./list-rows.js";
 import { todoPage, type TodoClientHost, type TodoPage } from "./page.js";
 import { installNudge } from "./nudge.js";
 import { installQuick } from "./quick.js";
@@ -17,7 +18,6 @@ const STATUSES: Record<string, string> = { open: "todo.status.open", doing: "tod
 const STATUS_HINTS: Record<string, string> = { open: "todo.status.open-hint", doing: "todo.status.doing-hint", waiting: "todo.status.waiting-hint", done: "todo.status.done-hint", cancelled: "todo.status.cancelled-hint" };
 const STATUS_RINGS: Record<string, string> = { open: "idle", doing: "running", waiting: "waiting", done: "done", cancelled: "cancelled" };
 const RELATIONS: Record<string, string> = { blocked_by: "todo.relation.blocked-by", blocks: "todo.relation.blocks", related: "todo.relation.related" };
-const LIST_VIEWS = ["all", "today", "waiting", "unscheduled", "upcoming", "closed"] as const;
 
 const statusItem = (value: string) =>
   `<button class="mw-menu__item mw-menu__item--described" type="button" role="menuitemradio" aria-checked="false" tabindex="${value === "open" ? 0 : -1}" data-todo-status="${value}"><span class="todo-menu-ring" data-mw-state="${STATUS_RINGS[value]}" aria-hidden="true"></span><span data-slot="menu-item-label"><span>${uiText(STATUSES[value]!)}</span></span><span class="todo-menu-tick" aria-hidden="true">${icon("check")}</span><small class="mw-menu__desc">${uiText(STATUS_HINTS[value]!)}</small></button>`;

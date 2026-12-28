@@ -125,6 +125,8 @@ for (const lookup of ["saved", "offline", "empty", "not-saved"]) test(`105-1b: p
       return {html,reviews:[1,2,3,4,5,6]};
     };
     molisWorkRequest.show = (node,error) => { node.textContent = error.message; };
+    const announced = [];
+    window.molisAnnounce = (words,options) => { announced.push([words,options?.urgent === true]); };
     const lifetime = {alive:true,visible:true,listen:(node,name,fn)=>node.addEventListener(name,fn),own(){},assertCurrent(){},signal:new AbortController().signal};
     const show = ${browserExport("agent-review/entry", "agentReviews")}({mountPluginClient:()=>lifetime,route:p=>p,headers:()=>({}),confirm:async()=>true,onDecision:({receipt,error})=>decisions.push(receipt?.review_id ?? error)});
     const root = document.createElement("div");
@@ -135,7 +137,7 @@ for (const lookup of ["saved", "offline", "empty", "not-saved"]) test(`105-1b: p
     const deck = id => decks().find(item => item.dataset.agentReviewDeck === id);
     const focused = () => document.activeElement.closest('[data-agent-review-deck]')?.dataset.agentReviewDeck;
     const active = () => deck("run-a").querySelector('[data-deck-card]:not([hidden])');
-    Object.assign(window,{posts,keys,lookups,decisions,draw,deck,active,focused});
+    Object.assign(window,{posts,keys,lookups,decisions,announced,draw,deck,active,focused});
     decks()[1].querySelector('[data-deck-fold]').focus();
     const before = focused();
     await draw();
@@ -190,7 +192,9 @@ for (const lookup of ["saved", "offline", "empty", "not-saved"]) test(`105-1b: p
     assert.deepEqual(await page.evaluate("decisions"), [failure]);
     assert.equal(await page.evaluate("posts.length"), 1);
     await page.evaluate("draw()");
-    assert.equal(await page.evaluate("deck('run-a').querySelector('[data-deck-status]').getAttribute('role')"), "alert");
+    const told = await page.evaluate<string>("deck('run-a').querySelector('[data-deck-status]').textContent");
+    assert.ok(told);
+    assert.deepEqual(await page.evaluate("announced"), [[told, true]], "read out at once, and only once however often the deck is drawn again");
     await press("[data-deck-submit]");
     assert.deepEqual(await page.evaluate("lookups"), [[true,["test","edit"]], [true,["test","edit"]]]);
     if (lookup === "empty") {

@@ -112,8 +112,8 @@ export interface RuntimeProjectConnectionState {
   connection: MolisWorkRuntimeConnection | null;
   readonly explicit: boolean;
   observe(context: RuntimeWorkContext): "current" | "refresh_required";
-  /** Forgets the connection of this context's session; one held for another session stays. */
-  clear(context: RuntimeWorkContext, clearRefresh?: boolean): void;
+  /** A session can forget its own connection. A deleted project is gone in every session. */
+  clear(target: RuntimeWorkContext | { deleted_project_id: string }, clearRefresh?: boolean): void;
   accept(connection: MolisWorkRuntimeConnection | null, context: RuntimeWorkContext): void;
 }
 

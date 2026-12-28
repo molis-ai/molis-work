@@ -353,7 +353,8 @@ export function installEvents(page: PptPage): void {
     page.work.unchoose();
     const id = detail.itemId;
     if (id === null) {
-      if (s.selected && !page.unsaved() && !s.saveRun) page.closeEditor();
+      if ("directory" in detail) void page.work.inTurn(() => backToList(page)).catch(error => page.showFailure(error));
+      else if (s.selected && !page.unsaved() && !s.saveRun) page.closeEditor();
       return;
     }
     if (typeof id !== "string" || !id || s.selected?.id === id) return;

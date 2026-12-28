@@ -443,7 +443,7 @@ test("a saved layout with a field this version does not know, at any level, keep
   ops.togglePluginGroup(state, first, GOALS_PLUGIN_ID);
   ops.openBeside(state, PAGES_PLUGIN_ID, "DOC", "Doc");
   ops.toggleSolo(state);
-  state.panes[0]!.tabs.push({ id: "system:wi-1", kind: "system", owner: "work-item", plugin: "", itemId: "wi-1", title: "轻量事项" });
+  state.panes[0]!.tabs.push({ id: "system:matters", kind: "system", owner: "matters", plugin: "", itemId: "line", title: "事项" });
   const saved = () => JSON.parse(JSON.stringify(state));
   const levels: Record<string, (layout: WorkspaceState) => object> = {
     layout: layout => layout, solo: layout => layout.solo, side: layout => layout.side, "side view": layout => layout.side.blocks[1]!, "moved tab": layout => layout.side.blocks[0]!,
@@ -1063,11 +1063,11 @@ test("merging puts every pane's tabs into the focused one, which keeps what it s
   assert.equal(isCurrentTabWorkspace(JSON.parse(JSON.stringify(state))), true);
 });
 
-test("MLN-05 / PFG-22 system tabs (lightweight work-item First Page) are read back from a saved layout", () => {
+test("MLN-05 / PFG-22 the shared Matters tab is read back from a saved layout", () => {
   const state = ops.create();
   const pane = state.panes[0];
-  pane.tabs.push({ id: "system:wi-1", kind: "system", owner: "work-item", plugin: "", itemId: "wi-1", title: "轻量事项" });
-  pane.activeTabId = "system:wi-1";
+  pane.tabs.push({ id: "system:matters", kind: "system", owner: "matters", plugin: "", itemId: "line", title: "事项" });
+  pane.activeTabId = "system:matters";
   ops.openPlugin(state, TODO_PLUGIN_ID);
   assert.equal(isCurrentTabWorkspace(JSON.parse(JSON.stringify(state))), true);
 
@@ -1084,7 +1084,7 @@ test("PTG-13 splitting the only system page keeps the saved layout readable, inc
   const ops = grouped();
   for (const mode of ["move", "copy"]) {
     const state = ops.create(), source = ops.focused(state);
-    const tab = { id: "system:one", kind: "system", owner: "work-item", plugin: "", itemId: "one", title: "One" };
+    const tab = { id: "system:one", kind: "system", owner: "matters", plugin: "", itemId: "line", title: "事项" };
     source.tabs.push(tab);
     source.activeTabId = tab.id;
     ops.splitPane(state, source.id, "right", mode, source.id, tab.id);

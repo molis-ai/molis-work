@@ -104,6 +104,8 @@ export interface WorkspaceForm {
   prBase: string;
   prDraft: boolean;
   prepared: PreparedEdit[];
+  readonly fields?: Readonly<Record<string, string>>;
+  readonly original?: Readonly<Record<string, string>>;
 }
 export const emptyForm = (): WorkspaceForm => ({ message: "", prTitle: "", prBody: "", prBase: "", prDraft: false, prepared: [] });
 /** A conflict's draft, or the file as read from disk while the person has not changed it. */

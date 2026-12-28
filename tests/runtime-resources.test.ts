@@ -50,14 +50,13 @@ test("when another build takes the destination, a failed rollback retains and id
     await fs.mkdir(destination);
     await fs.writeFile(join(destination, "marker"), "another build");
   });
-  let failure: unknown;
   await assert.rejects(stageRuntimeResources(destination, prepare), (error: unknown) => {
-    failure = error;
-    return true;
+    if (!(error instanceof AggregateError) || !previous || !error.message.includes(previous)) return false;
+    const [swap, rollback] = error.errors;
+    return error.errors.length === 2 && swap?.path === join(temporary(), "payload") && swap.dest === destination
+      && rollback?.path === previous && rollback.dest === destination;
   });
   assert.equal(await marker(destination), "another build");
   assert.ok(previous && previous.startsWith(temporary()));
   assert.equal(await marker(previous), "previous");
-  assert.ok(failure instanceof AggregateError && failure.message.includes(previous));
-  assert.equal(failure.errors.length, 2);
 });

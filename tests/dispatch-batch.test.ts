@@ -612,6 +612,56 @@ for (const purpose of ["information", "person"] as const) for (const ends of ["i
     assert.deepEqual([(await w.rounds()).map(round => round.phase), w.failures], [["completed", ends === "fails" ? "failed" : "stopped", ...(purpose === "information" ? ["completed"] : []), "completed"], []]);
   });
 
+for (const ends of ["fails", "is stopped"] as const)
+  test(`one of two helpers asks the person, the round that sent them off ${ends}, and then the other is back: the conversation goes on with that one, held back for nobody's answer`, { timeout: 60_000 }, async t => {
+    const june = Promise.withResolvers<void>(), reached = Promise.withResolvers<void>(), words = Promise.withResolvers<void>();
+    t.after(() => { june.resolve(); words.resolve(); });
+    let down = true;
+    const w = await world(t, { parent: [() => step, () => toHelper("May"), () => toHelper("June"), ...Array.from({ length: 24 }, () => async (body: Body) => {
+      if (down) { reached.resolve(); await words.promise; if (ends === "fails") throw new Error("model gone"); }
+      return finishSteps(body.messages as never) ?? "Ready.";
+    })],
+      part: Array.from({ length: 6 }, () => async (body: Body) => {
+        if (said(body).includes("of June")) { await june.promise; return "June is right."; }
+        return said(body).includes("tool_result") ? "May is right." : { name: "ask-user", input: { purpose: "person", why: "Which May?" } };
+      }) });
+    const { ref } = await w.start("WRITE_THE_REPORT");
+    await reached.promise;
+    const [may] = await w.adapter.subagents!.list(ref);
+    await until(async () => (await w.adapter.subagents!.conversation!(ref, may!.subagent_id))?.questions?.[0], "May's question");
+    if (ends === "is stopped") await w.adapter.control(ref, { kind: "stop", reply_only: true });
+    words.resolve();
+    await w.ended(ref);
+    down = false;
+    const before = w.seen.parent.length;
+    june.resolve();
+    await until(async () => (await w.rounds())[1]?.ended_at, "the round with June");
+    assert.match(said(w.seen.parent[before]!), /June is right/u);
+    assert.deepEqual([(await w.rounds()).map(round => round.phase), w.failures], [[ends === "fails" ? "failed" : "stopped", "completed"], []]);
+  });
+
+test("a role's round fails just as a helper of its own is back: the part has failed, its conversation is told, and nothing of the part is left for the person", { timeout: 60_000 }, async t => {
+  const last = Promise.withResolvers<void>(), words = Promise.withResolvers<void>();
+  t.after(() => words.resolve());
+  let asked = 0;
+  const w = await world(t, { parent: [() => step, () => toRole("March"), () => "Handed out.", ...finishes()], part: Array.from({ length: 24 }, () => async (body: Body) => {
+    if (!said(body).includes("of March")) return "June is right.";
+    if (++asked === 1) return toHelper("June");
+    last.resolve(); await words.promise; throw new Error("model gone");
+  }) });
+  await w.ended((await w.start("WRITE_THE_REPORT")).ref);
+  await last.promise;
+  const { part_id } = (await w.parts())[0]!, [round] = await w.rounds(part_id);
+  await until(async () => (await w.adapter.subagents!.list(round!.ref))[0]?.state === "completed", "June back");
+  words.resolve();
+  await until(async () => (await w.rounds())[1]?.ended_at, "the round told of March");
+  await new Promise(resolve => setTimeout(resolve, 1_000));
+  assert.equal((await w.subtasks().list((await w.rounds())[0]!.ref)).find(one => one.subagent_id === part_id)?.state, "failed");
+  const [left] = await w.adapter.collaboration!.read(OWNER.project_id, part_id);
+  assert.deepEqual([left?.wait?.state === "waiting", ["armed", "eligible", "claimed", "failed"].includes(left?.continuation?.state ?? "")], [false, false], JSON.stringify(left));
+  assert.deepEqual([w.answers.filter(answer => "refused" in answer), w.toldEver.filter(([, what]) => what === "held"), w.failures], [[], [], []]);
+});
+
 for (const [what, may] of [["asks", { name: "ask-user", input: { purpose: "information", why: "Which May?" } }], ["waits for a yes and June is back", { name: "write", input: { path: "may.txt", text: "May" } }]] as const)
   test(`the round told that March asks fails, and then May ${what}: the conversation goes on with that, as it would have after a round that ended well`, { timeout: 60_000 }, async t => {
     const go = Promise.withResolvers<void>(), june = Promise.withResolvers<void>();

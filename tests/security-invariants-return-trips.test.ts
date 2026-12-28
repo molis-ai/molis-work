@@ -6,7 +6,7 @@ import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  RETURN_TRIP_RULES, createReturnOwner, needOfAddress, placeOf, readReturnTrips, returnGo, returnLanding, returnLink, returnTrip, startReturnWindow,
+  RETURN_TRIP_RULES, createReturnOwner, needOfAddress, returnPlaceOf, readReturnTrips, returnGo, returnLanding, returnLink, returnTrip, startReturnWindow,
   type ReturnOwnerEnv, type ReturnPlaceRoot, type ReturnStorage, type ReturnTrip,
 } from "@molis-ai/molis-work-app-workbench/testing";
 import { UI_RETURN_CARRY_LIMITS } from "@molis-ai/molis-work-contracts/platform/ui";
@@ -90,16 +90,16 @@ test("S-return-trip-source the place is the pane the page is in, computed from t
     ownerDocument: { get defaultView() { return { get frameElement() { if (frame === "throws") throw new Error("cross-origin"); return frame ? { getAttribute: (name: string) => frame[name] ?? null } : null; } }; } },
   });
   // Single pane: the page hangs in the outer document under its pane element.
-  assert.deepEqual(placeOf(root("pane-1", null), CODING_PLUGIN_ID), { pane: "pane-1", surface: CODING_PLUGIN_ID });
+  assert.deepEqual(returnPlaceOf(root("pane-1", null), CODING_PLUGIN_ID), { pane: "pane-1", surface: CODING_PLUGIN_ID });
   for (const pane of ["pane-1", "pane-2", null]) {
-    assert.deepEqual(placeOf(root(pane, null, "tab-a"), CODING_PLUGIN_ID), { pane: "tab-a", surface: CODING_PLUGIN_ID });
+    assert.deepEqual(returnPlaceOf(root(pane, null, "tab-a"), CODING_PLUGIN_ID), { pane: "tab-a", surface: CODING_PLUGIN_ID });
   }
-  assert.equal(placeOf(root("random-7f3a", { "data-pane-owner": "pane-1" }, "tab-a"), CODING_PLUGIN_ID), null);
+  assert.equal(returnPlaceOf(root("random-7f3a", { "data-pane-owner": "pane-1" }, "tab-a"), CODING_PLUGIN_ID), null);
   // The side panel's frame and a page held in the pool have no place.
-  assert.equal(placeOf(root("random-7f3a", {}), CODING_PLUGIN_ID), null);
-  assert.equal(placeOf(root(null, null), CODING_PLUGIN_ID), null);
-  assert.equal(placeOf(root("pane-1", "throws"), CODING_PLUGIN_ID), null);
-  assert.equal(placeOf(root("pane-1", null), "../x"), null);
+  assert.equal(returnPlaceOf(root("random-7f3a", {}), CODING_PLUGIN_ID), null);
+  assert.equal(returnPlaceOf(root(null, null), CODING_PLUGIN_ID), null);
+  assert.equal(returnPlaceOf(root("pane-1", "throws"), CODING_PLUGIN_ID), null);
+  assert.equal(returnPlaceOf(root("pane-1", null), "../x"), null);
 });
 
 test("S-return-trip-destination the way back is the workbench's own object link, or nothing", () => {

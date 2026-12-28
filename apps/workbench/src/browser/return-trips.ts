@@ -149,7 +149,7 @@ export interface ReturnPlaceRoot {
 
 /** An object keeps its host-assigned tab id when it changes columns. A tool in
  * its own document cannot claim a place by drawing a pane or tab inside it. */
-export function placeOf(root: ReturnPlaceRoot, surface: string): ReturnPlace | null {
+export function returnPlaceOf(root: ReturnPlaceRoot, surface: string): ReturnPlace | null {
   try { if (root.ownerDocument?.defaultView?.frameElement) return null; } catch { return null; }
   const pane = root.closest("[data-pane-tab]")?.getAttribute("data-pane-tab")
     ?? root.closest("[data-tab-pane]")?.getAttribute("data-tab-pane");
@@ -594,7 +594,7 @@ export function createSettingsReturn(host: SettingsReturnHost): SettingsReturn {
     link(anchor, href, cover, wasOpen) {
       if (wasOpen) return;
       const surface = anchor.closest<HTMLElement>("[data-work-surface]")?.dataset.workSurface || "";
-      owner.open({ from: { kind: "under-cover", place: placeOf(anchor, surface) }, need: needOfAddress(href, location.origin, prefix), claim: false, cover });
+      owner.open({ from: { kind: "under-cover", place: returnPlaceOf(anchor, surface) }, need: needOfAddress(href, location.origin, prefix), claim: false, cover });
       paint();
     },
     async saved(kind, known) {

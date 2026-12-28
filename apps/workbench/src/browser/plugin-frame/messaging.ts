@@ -1,6 +1,6 @@
 import type { UiPageMessage, UiPageMessages, UiPageReturns, UiReturnCarry, UiReturnOutcome } from "@molis-ai/molis-work-contracts/platform/ui";
 import { accountTransition } from "../account-transition.js";
-import { placeOf, returnGo } from "../return-trips.js";
+import { returnPlaceOf, returnGo } from "../return-trips.js";
 import { fallbackGestureCheck, type FrameGestureCheck, type TakeInteractionCredential } from "./interaction-credential.js";
 import { isSafePositiveId } from "./port-rpc.js";
 import type { FrameDown, FramePack, FrameScope, FrameUp } from "./types.js";
@@ -158,9 +158,9 @@ type Claimed = { status: "ready" | "not_ready"; carry: UiReturnCarry } | { open:
 
 export function pageReturns(port: MessagePort, scope: FrameScope, root: HTMLElement, pack: FramePack, storageScope: string, visible: () => boolean) {
   const mount = crypto.randomUUID(), surface = root.dataset.workSurface || pack.id, outer = outerDocument();
-  const from = () => ({ kind: "page", mount, scope: storageScope, plugin: pack.plugin_id, surface, place: placeOf(root, surface) });
+  const from = () => ({ kind: "page", mount, scope: storageScope, plugin: pack.plugin_id, surface, place: returnPlaceOf(root, surface) });
   const claim = (ask: { return_id?: string; drop?: true }): Claimed => {
-    const detail: Record<string, unknown> = { ...ask, origin: { scope: storageScope, surface, place: placeOf(root, surface) } };
+    const detail: Record<string, unknown> = { ...ask, origin: { scope: storageScope, surface, place: returnPlaceOf(root, surface) } };
     outer.dispatchEvent(new CustomEvent("molis-work:return-claim", { detail }));
     const answer = detail.answer as Claimed | undefined;
     return answer && typeof answer === "object" ? answer : null;

@@ -50,7 +50,7 @@ export {
   RETURN_TRIP_RULES,
   createReturnOwner,
   needOfAddress,
-  placeOf,
+  returnPlaceOf,
   readReturnTrips,
   returnGo,
   returnLanding,

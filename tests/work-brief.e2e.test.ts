@@ -232,7 +232,7 @@ test("129-2 Work Brief opens from the workbench, keeps references outside its fr
     await page.viewport(390, 844);
     const help = "header button[aria-controls]";
     await frame.waitFor(`innerWidth <= 390 && document.querySelector('${help}')?.checkVisibility()`);
-    for (const selector of ["header button[aria-haspopup=dialog]", "header button:not([aria-expanded])", help]) {
+    for (const selector of ["header button[aria-haspopup=dialog]", "header [data-mw-open-directory]", "header [data-wb-act=refresh]", help]) {
       assert.equal(await frame.evaluate(`(() => {
         const button = document.querySelector('${selector}');
         if (!button?.checkVisibility()) return false;

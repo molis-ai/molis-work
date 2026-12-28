@@ -23,7 +23,7 @@ import { handlePluginSlotsHttp } from "./plugin-connection-slots-http.js";
 import { pagePluginDirectory } from "./plugin-directory.js";
 import { pluginPagesFor } from "./plugin-page-authority.js";
 import { pruneProjectArrival } from "./project-arrival.js";
-import { createProjectArrivalHttp } from "./project-arrival.js";
+import { handleProjectLinesHttp, projectLinesFor } from "./project-lines.js";
 import type { ProjectDeletionPorts } from "./project-deletion-service.js";
 import type { MolisWorkLocalHost } from "./project-host.js";
 import type { HostPersonEntry } from "./project-host-ports.js";
@@ -60,8 +60,6 @@ export interface CatalogRequestContext {
   readonly agentRuntimes: () => Promise<readonly AgentRuntimeDescriptor[]>;
 }
 
-const projectArrivalHttps = new WeakMap<object, ReturnType<typeof createProjectArrivalHttp>>();
-
 const settingsProjectReference = (projectSettings: { settingsProjects(home: string | undefined): Promise<ReadonlyArray<{ project_id: string; database_path: string }>> }, home: string | undefined) =>
   async (projectId: string) => {
     const project = (await projectSettings.settingsProjects(home)).find(row => row.project_id === projectId);
@@ -83,12 +81,8 @@ function projectPluginSetter({ localHost, composition, serverOptions }: CatalogR
 export const CATALOG_ROUTES: readonly WebRoute<CatalogRequestContext>[] = [
   { id: "settings-address", handle: ({ request, response, url, serverOptions, composition }) => redirectSettingsAddress(request, response, url, serverOptions.homeDirectory,
     () => composition.projectSettings.settingsProjects(serverOptions.homeDirectory), MOVED_SETTINGS_ADDRESSES) },
-  { id: "project-arrival", handle: ({ request, response, url, serverOptions, localHost, composition }) => {
-    if (!serverOptions.homeDirectory) return false;
-    let arrivalHttp = projectArrivalHttps.get(localHost);
-    if (!arrivalHttp) projectArrivalHttps.set(localHost, arrivalHttp = createProjectArrivalHttp({ localHost, withCatalog: composition.withCatalog, renderBrief: composition.workbenchRenderer.renderMolisWorkProjectBrief }));
-    return arrivalHttp(request, response, url, serverOptions.homeDirectory);
-  } },
+  { id: "project-lines", handle: ({ request, response, url, serverOptions, localHost, composition }) =>
+    serverOptions.homeDirectory ? handleProjectLinesHttp(request, response, url, localHost, serverOptions.homeDirectory, composition.withCatalog) : false },
   { id: "search", handle: ({ request, response, url, localHost }) => handleSearchHttp(request, response, url,
     signal => bindLocalWebActions(localHost, undefined, LOCAL_OWNER_PERMISSIONS, { signal })) },
   ...HOME_PLATFORM_SURFACE_ROUTES,
@@ -153,7 +147,7 @@ export const CATALOG_ROUTES: readonly WebRoute<CatalogRequestContext>[] = [
     return true;
   } },
   { id: "overview-read", handle: ({ request, response, url, serverOptions, localHost }) => handleOverviewReadHttp(request, response, url, localHost, serverOptions.homeDirectory, serverOptions.assertAccountCurrent) },
-  { id: "project-index", handle: async ({ request, response, url, serverOptions, projects, projectCount, controlToken, composition }) => {
+  { id: "project-index", handle: async ({ request, response, url, serverOptions, localHost, projects, projectCount, controlToken, composition }) => {
     if (!(request.method === "GET" && url.pathname === "/")) return false;
     const onboarding = molisWorkOnboardingStatus(serverOptions.homeDirectory, projectCount);
     if ((!serverOptions.localWorkbench && onboarding.first_run_required) || onboarding.update_required) {
@@ -167,6 +161,8 @@ export const CATALOG_ROUTES: readonly WebRoute<CatalogRequestContext>[] = [
     response.end(composition.workbenchRenderer.renderMolisWorkProjectIndex(projects, controlToken, {
       now: new Date().toISOString(), last_project_id: remembered.last_project_id,
       opened: Object.fromEntries(Object.entries(remembered.projects).flatMap(([id, record]) => record.last_opened_at ? [[id, record.last_opened_at]] : [])),
+      lines: remembered.projects,
+      live: serverOptions.homeDirectory ? projectLinesFor(localHost, serverOptions.homeDirectory).live() : new Set(),
       plugin_directory: pagePluginDirectory(serverOptions.homeDirectory),
       eventCursor,
       space_kind: serverOptions.homeDirectory ? readStorageSpace(serverOptions.homeDirectory)?.kind : undefined,

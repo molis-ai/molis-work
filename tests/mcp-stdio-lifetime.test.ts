@@ -1,9 +1,12 @@
 import assert from "node:assert/strict";
 import { once } from "node:events";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { tmpdir } from "node:os";
 import { createInterface } from "node:readline";
 import { PassThrough, Writable, type Readable } from "node:stream";
 import test from "node:test";
-import { serveMcpStdio } from "@molis-ai/molis-work-app-mcp";
+import { serveMcpStdio, validateMolisWorkMcpLauncher } from "@molis-ai/molis-work-app-mcp";
 
 const rpc = (id: number) => JSON.stringify({ jsonrpc: "2.0", id, method: "tools/list" }) + "\n";
 /** The replies a client reads, in the order they were written. */
@@ -195,4 +198,44 @@ test("101-2: external abort signal stops serveMcpStdio cleanly and aborts active
   assert.equal(output.readableLength, 0);
   input.destroy();
   output.destroy();
+});
+
+test("a failed input aborts the active request and rejects the service with the original stream error", async () => {
+  const input = new PassThrough(), output = new PassThrough();
+  const broken = new Error("input disconnected");
+  const started = Promise.withResolvers<AbortSignal>();
+  let unsubscribed = 0;
+  const serving = serveMcpStdio({
+    input, output, onToolsChanged: () => () => { unsubscribed++; },
+    async handleMessage(_message, signal) {
+      started.resolve(signal!);
+      await once(signal!, "abort");
+      return null;
+    },
+  });
+  input.write(rpc(1));
+  const signal = await started.promise;
+  input.destroy(broken);
+  await assert.rejects(serving, error => error === broken);
+  assert.equal(signal.aborted, true);
+  assert.equal(unsubscribed, 1);
+  assert.equal(output.readableLength, 0);
+  output.destroy();
+});
+
+test("the launcher diagnostic keeps at most 4096 bytes, starting on a complete UTF-8 character", async t => {
+  const directory = await mkdtemp(join(tmpdir(), "molis-mcp-diagnostic-"));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const launcher = join(directory, "fail");
+  const line = "文".repeat(1366);
+  await writeFile(launcher, `#!/bin/sh\nprintf '%s' '${line}' >&2\nexit 1\n`, { mode: 0o755 });
+  const reported: string[] = [];
+  const valid = await validateMolisWorkMcpLauncher({
+    runtime_id: "codex", home_directory: directory, launcher_path: launcher, plan_id: "diagnostic",
+    onStderr: words => reported.push(words),
+  });
+  assert.equal(valid, false);
+  assert.equal(reported.length, 1);
+  assert.ok(Buffer.byteLength(reported[0]!) <= 4096);
+  assert.equal(reported[0], line.slice(1));
 });

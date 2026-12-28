@@ -3,6 +3,7 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { after, type TestContext } from "node:test";
+import { PROJECT_WORKSPACE_PROVIDER_ID, partitionPluginActions } from "@molis-ai/molis-work-contracts/modules/projects";
 import { bindActionClient, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { MEMORY_PERMISSIONS, memoryActions, type MemoryBoard } from "@molis-ai/molis-work-contracts/services/memory";
 import { MemoryService } from "@molis-ai/molis-work-service-memory";
@@ -45,6 +46,16 @@ async function opened(t: TestContext) {
 
 test("Personal and project pages open from their menus in both spaces and stay out of the plugin picker, plugin search and new-tab list", { timeout: 120_000 }, async t => {
   const f = await opened(t), kept = await f.write("通知先写时间", { spaces: ["*"] });
+  // New projects can start with plugins. Exercise the empty picker after removing those defaults.
+  const actions = bindActionClient(f.env.host.actionClient(f.project.reference, false), () => person(["projects:settings"], f.project.project_id));
+  const provider_id = PROJECT_WORKSPACE_PROVIDER_ID;
+  const { plugins: defaults, revision } = await actions.invoke({ ...partitionPluginActions.get, provider_id }, {});
+  if (defaults.length) {
+    const empty = await actions.invoke({ ...partitionPluginActions.set, provider_id }, {
+      changes: defaults.map(plugin_id => ({ plugin_id, enabled: false })), expected_revision: revision,
+    });
+    assert.deepEqual(empty.plugins, []);
+  }
   const plugins = "[data-bar-menu=plugins]", memory = "#mw-account-menu [data-work-surface-open=memory]";
   for (const [space, width] of [[f.project.project_id, 1440], [PERSONAL_SPACE_PROJECT_ID, 390]] as const) {
     const path = `/projects/${space}/`;
@@ -153,7 +164,7 @@ test("the search finds a memory by its words and opens it beside whatever is in 
   await f.page.viewport(1440, 1000); await f.page.command("Page.navigate", { url: `${f.env.origin}/projects/${f.project.project_id}/` }); await f.until("document.querySelector('.mw-bar-circles')");
   const look = async () => {
     // The keys are pressed until the shell has its program: on a slow computer the bar is drawn before that.
-    await f.until(`(() => { const dialog = document.querySelector('[data-global-search-dialog]'); if (!dialog.open) ${openGlobalSearch}; return dialog.open; })()`);
+    await f.until(`(() => { const dialog = document.querySelector('[data-global-search-dialog]'); if (!dialog) return false; if (!dialog.open) ${openGlobalSearch}; return dialog.open; })()`);
     await f.page.evaluate("(() => { const input = document.querySelector('[data-global-search]'); input.value = '先写入口'; input.dispatchEvent(new Event('input', { bubbles: true })); })()");
   };
   await look(); await f.until(`document.querySelectorAll('${hits}').length === 1`);

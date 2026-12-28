@@ -8,6 +8,7 @@ import { renderAppearanceSettingsDocument, type AppearanceSettingsModel } from "
 import { withSettingsHelp } from "./settings-help-topics.js";
 import { createProjectSettingsFolds, renderProjectGeneralSection, type ProjectSettingsFoldProject } from "./project-settings-folds.js";
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { EXTERNAL_SESSION_SURFACE } from "@molis-ai/molis-work-contracts/services/sessions";
 import { renderPlatformFrameSurface, renderPluginFrameSurface } from "./declared-stages.js";
 import { renderPlatformSettingsContribution } from "./ui-composition.js";
 
@@ -260,7 +261,7 @@ export function renderPersonalMenuItems(primitives: SettingsDirectoryPrimitives,
     `<${tag}${tag === "button" ? ' type="button"' : ""} class="mw-menu__item" ${attrs}>${icon(glyph)}<span>${label}</span>${after}</${tag}>`;
   return row("button", "bell", uiText("workbench.account-bar.notices"), "data-bar-notices", `<b class="mw-account-count" data-bar-notices-count hidden></b>`)
     + row("button", "note", uiText("workbench.bar.memory"), `data-work-surface-open="memory"`)
-    + row("button", "history", uiText("workbench.sessions.navigation-name"), `data-work-surface-open="sessions"`)
+    + row("button", "history", uiText("workbench.sessions.navigation-name"), `data-work-surface-open="${EXTERNAL_SESSION_SURFACE}"`)
     + row("a", "sparkles", uiText("workbench.kit.title"), `href="__SYSTEM_CAPABILITIES__" data-capabilities-open`)
     + row("button", "settings", uiText("workbench.account-bar.settings"), `data-plugin-id="settings" data-directory-open="settings"`)
     + (appearance ? row("button", "undo", uiText("workbench.settings-directory.restore-built-appearance"), "data-appearance-restore") : "");

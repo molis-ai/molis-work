@@ -1,4 +1,6 @@
 import { readFileSync } from "node:fs";
+import { objectLink } from "@molis-ai/molis-work-contracts/platform/object-link";
+import { EXTERNAL_SESSION_SURFACE } from "@molis-ai/molis-work-contracts/services/sessions";
 import { FRAME_VISIBILITY_RELAY_SCRIPT, UI_REQUEST_CLIENT_SCRIPT } from "@molis-ai/molis-work-ui-host";
 import { ACCOUNT_CLIENT_SCRIPT, SESSION_CLIENT_SCRIPT } from "../browser-assets.js";
 import { t as uiText, escapeHtml, icon, renderButton, renderEmpty, renderKbd, renderSpinner, type PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -249,7 +251,7 @@ export function createWorkbenchProjectChooserRenderer(p: ArrivalShellPrimitives)
     const circles = renderBarCircles({ label: you, items: [{ icon: "user", label: you, attrs: { "data-account-link": "", "data-bar-you": "", "aria-haspopup": "menu", "aria-expanded": "false" } }] });
     const own = (path: string, glyph: PluginIconName, label: string) => `<a class="mw-menu__item" href="${path}">${icon(glyph)}<span>${escapeHtml(label)}</span></a>`;
     const personalRows = own("/settings/memory", "note", uiText.text("workbench.bar.memory"))
-      + own(`${personal.href}?openPlugin=sessions`, "history", uiText.text("workbench.sessions.navigation-name"))
+      + own(objectLink(personal.id, { surface: EXTERNAL_SESSION_SURFACE }), "history", uiText.text("workbench.sessions.navigation-name"))
       + own("/settings/kit", "sparkles", uiText.text("workbench.shell.capabilities"))
       + own("/settings/appearance", "settings", uiText.text("workbench.shell.settings"));
 

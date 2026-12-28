@@ -114,6 +114,8 @@ export const LINGGUANG_STYLES = `
     [data-lingguang-stage-workspace] > .plugin-stage-detail-bar > .plugin-stage-more {
       position: static;
       > .plugin-stage-more-actions {
+        /* Leave 16px below the menu. Even with a third header line, keep one full action in its scroller. */
+        top: min(100% + 6px, 100dvh - 80px); max-height: clamp(64px, 100dvh - 100% - 22px, min(300px, 60dvh));
         right: 8px; width: min(212px, 100% - 16px); min-width: 0; grid-template-columns: minmax(0, 1fr);
         > .mw-btn { min-width: 0; height: auto; white-space: normal; overflow-wrap: anywhere; text-align: start; }
       }

@@ -30,7 +30,21 @@ test("129-2 Issues draws in both frames, saves the original text and refreshes t
   await capture.composerFocused();
   await capture.press("[data-issue-id]");
   await capture.press("[data-issue-edit]");
+  await capture.until("$('[data-issue-editor] [name=title]').checkVisibility()");
+  const editorFits = async () => {
+    assert.deepEqual(await capture.ask(`[...d.querySelectorAll('[data-issue-editor] :is(input,textarea,button), .issues-detail-bar button')]
+      .filter(node => node.checkVisibility()).flatMap(node => {
+        const box = node.getBoundingClientRect();
+        return box.width > 0 && box.left >= 0 && box.right <= innerWidth && (node.tagName !== 'BUTTON' || node.scrollWidth <= node.clientWidth)
+          ? [] : [[node.name || node.textContent, box.left, box.right, innerWidth]];
+      })`), [], "the fields, types and actions stay inside the capture frame");
+    assert.equal(await capture.ask("$('[data-issue-page]').scrollWidth <= $('[data-issue-page]').clientWidth"), true);
+  };
+  await editorFits();
+  await capture.press("[data-issue-editor] [data-type=feature]");
+  await capture.until("$('[data-issue-editor] [data-type=feature]').ariaPressed === 'true'");
   await capture.press("[data-issue-editor] [name=title]");
+  await editorFits();
   await capture.ask("d.activeElement.select()");
   await capture.type("Saved from capture");
   await capture.send();
@@ -41,6 +55,7 @@ test("129-2 Issues draws in both frames, saves the original text and refreshes t
   const { items } = await capture.list();
   assert.equal(items.length, 1);
   assert.equal(items[0]?.title, "Saved from capture");
+  assert.equal(items[0]?.type, "feature");
   assert.equal((await capture.read(items[0]!.id)).description, raw);
 });
 

@@ -135,10 +135,25 @@ test("125-3a: a level is picked by keyboard and goes back when it was not kept; 
     await page.wait(`${bound} && !(${shows("off")}) && ${shows("quiet")}`);
     await page.evaluate("globalThis.delivery = 'off', document.documentElement.dataset.windowActive = 'true', undefined");
     await page.wait(`${shows("off")} && !(${shows("quiet")})`);
+    // A slow reply for the previous activation must not hide a more recent change.
+    await page.evaluate(`(() => {
+      const current = molisWorkSystemNotices.state;
+      globalThis.oldState = Promise.withResolvers();
+      molisWorkSystemNotices.state = () => {
+        molisWorkSystemNotices.state = current;
+        globalThis.stateHeld = true;
+        return oldState.promise;
+      };
+      document.documentElement.dataset.windowActive = 'false';
+    })()`);
+    await page.evaluate("document.documentElement.dataset.windowActive = 'true', undefined");
+    await page.wait("globalThis.stateHeld");
     // They turned it on there and came back.
     await page.evaluate("globalThis.delivery = 'on', document.documentElement.dataset.windowActive = 'false', undefined");
     await page.evaluate("document.documentElement.dataset.windowActive = 'true', undefined");
     await page.wait(`!(${shows("off")}) && ${shows("quiet")}`);
+    await page.evaluate("oldState.resolve('off'), new Promise(requestAnimationFrame)");
+    assert.equal(await page.evaluate(`!(${shows("off")}) && ${shows("quiet")}`), true, "a late off reply cannot replace on");
     await page.evaluate(tryIt);
     await page.wait("asked.join() === 'settings,sample'");
     assert.equal(await page.evaluate("document.querySelectorAll('.notice-menu').length"), 0, "one sample closes the only menu");
@@ -174,6 +189,13 @@ test("125-3a: a level is picked by keyboard and goes back when it was not kept; 
     assert.deepEqual(await page.evaluate("levelChanges"), [change("confirm", "gentle"), change("confirm", null), change("done", "off")],
       "pick, undo and refusal each sent one change");
     await page.evaluate("globalThis.refusing = false");
+    // Leave an unfinished schedule in the cached form, then change settings from the list.
+    await page.click("[data-quiet-form=hours] summary");
+    await page.evaluate("document.querySelector('[data-quiet-form=hours] [name=from]').value = '19:37'");
+    await page.click("[data-quiet-form=hours] [data-quiet-except]");
+    await page.evaluate(`globalThis.draftException = document.querySelector('[data-quiet-form=hours] [data-quiet-except][aria-pressed=true]').dataset.quietExcept`);
+    await page.evaluate("document.querySelector('[data-directory-panel=settings] [data-settings-section=appearance]').click()");
+    await page.wait("document.querySelector('[data-settings-panel=appearance]')?.checkVisibility()");
     await page.click("[data-cover-close]");
   });
 
@@ -207,9 +229,23 @@ test("125-3a: a level is picked by keyboard and goes back when it was not kept; 
     await press("Escape");
     assert.equal(await page.evaluate("document.querySelector('[data-notifications]').hidden && document.activeElement.matches('[data-bar-you]')"), true);
     await page.click("[data-bar-you]"); await page.click("[data-bar-notices]");
+    await page.click("[data-notice-mute]");
+    await page.wait("!document.querySelector('[data-notice-undo]').hidden");
     await page.click("[data-notice-settings]");
     const done = '[data-kind][data-owner="system.platform"][data-channel="done"]';
     await page.wait(`document.querySelector('${done}')?.closest('[data-tier]').dataset.tier === 'silent'`);
+    const draft = `document.querySelector('[data-quiet-form=hours] details')?.open &&
+      document.querySelector('[data-quiet-form=hours] [name=from]')?.value === '19:37' &&
+      document.querySelector('[data-quiet-form=hours] [data-quiet-except][aria-pressed=true]')?.dataset.quietExcept === draftException`;
+    await page.wait("document.querySelector('[data-quiet-end]')?.checkVisibility()");
+    assert.equal(await page.evaluate(draft), true, "the list updates the level and pause without replacing the unfinished form");
+    await page.click("[data-quiet-end]");
+    await page.wait("document.querySelector('[data-quiet-mute]')?.checkVisibility()");
+    await page.evaluate("document.querySelector('[data-directory-panel=settings] [data-settings-section=appearance]').click()");
+    await page.wait("document.querySelector('[data-settings-panel=appearance]')?.checkVisibility()");
+    await page.evaluate("document.querySelector('[data-directory-panel=settings] [data-settings-section=notifications]').click()");
+    await page.wait(`document.querySelector('${done}')?.closest('[data-tier]').dataset.tier === 'silent'`);
+    assert.equal(await page.evaluate(draft), true, "the directory returns to the same schedule");
     await page.click(done);
     await page.wait("document.querySelector('.notice-menu:popover-open [aria-checked=true]')");
     assert.deepEqual(await page.evaluate("[...document.querySelectorAll('.notice-menu [role=menuitemradio]')].map(node => node.ariaChecked)"), ["false", "false", "true", "false"]);

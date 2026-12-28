@@ -766,14 +766,17 @@ export const createSettingsDirectory = (host: DirectoryHost) => {
       nav.opened = { kind: "settings", section: resolved.section };
       setDirectory?.("settings", true, true);
       setExclusive?.("settings");
-      // A link from the notification list can follow a level change or a mute made outside the cached settings form.
-      void globalSettings.loadSection(resolved.section, resolved.fetchPath, {
-        moved: resolved.moved, fresh: resolved.section === "notifications",
-      });
+      void globalSettings.loadSection(resolved.section, resolved.fetchPath, { moved: resolved.moved });
       return true;
     },
   };
   bindSettingsNavigationEvents(nav);
+  // A settings page can be detached while the list changes a level or quiet time.
+  // Pass the receipt to the cached form, leaving its unsubmitted fields in place.
+  document.addEventListener("molis-work:notice-settings-kept", event => {
+    const panel = globalSettings?.caches.get("notifications");
+    panel?.dispatchEvent(new CustomEvent("notice-settings-kept", { detail: (event as CustomEvent).detail }));
+  });
   const leave = (section: string) => {
     if (lastSettingsSection === section && !settingsRow(section, "settings")) lastSettingsSection = "appearance";
     for (const [panel, first, kind] of [

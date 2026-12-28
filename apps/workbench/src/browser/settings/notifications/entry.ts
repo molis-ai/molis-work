@@ -100,9 +100,15 @@ export function mount(root: HTMLElement): void {
 
   const system = globalThis.molisWorkSystemNotices, off = root.querySelector<HTMLElement>("[data-system-off]")!;
   if (system) {
-    let left = false;
+    let left = false, reading = 0;
     /** The person may change it in System Settings and come back. */
-    const show = async () => { const state = await systemDelivery(); off.hidden = state !== "off" || left; root.querySelector<HTMLElement>("[data-system-quiet]")!.hidden = state !== "on"; };
+    const show = async () => {
+      const request = ++reading;
+      const state = await systemDelivery();
+      if (request !== reading || !root.isConnected) return;
+      off.hidden = state !== "off" || left;
+      root.querySelector<HTMLElement>("[data-system-quiet]")!.hidden = state !== "on";
+    };
     off.addEventListener("click", event => {
       const target = event.target as Element;
       if (target.closest("[data-system-settings]")) system.openSettings().catch(failure => window.molisToast?.(String(failure)));
@@ -120,6 +126,11 @@ export function mount(root: HTMLElement): void {
 
   const quietNow = root.querySelector<HTMLElement>("[data-quiet-now]")!;
   const drawQuiet = () => { quiet.innerHTML = renderQuietTimes(settings); quietNow.innerHTML = renderQuietNow(settings); };
+  root.closest("[data-settings-panel]")?.addEventListener("notice-settings-kept", event => {
+    const kept = (event as CustomEvent<Partial<Pick<NotificationSettings, "choices" | "quiet">>>).detail;
+    if (kept.choices) { settings.choices = kept.choices; drawKinds(); }
+    if (kept.quiet) { settings.quiet = kept.quiet; drawQuiet(); }
+  });
   /** One change of the quiet times; the page shows what the Host kept. True when it was kept. */
   const changeQuiet = async (body: object): Promise<boolean> => {
     quietError.hidden = true;

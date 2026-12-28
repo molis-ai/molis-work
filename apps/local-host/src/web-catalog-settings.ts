@@ -130,9 +130,14 @@ export const PLATFORM_SETTINGS_DATA: Readonly<Partial<Record<PlatformSettingsPag
     ? { notifications: notificationSettings(home, pageChoices(await installedPagesPort(composition.withCatalog, home)(), home)) } : {},
   authorizations: ({ ctx: { url } }) => url.searchParams.get("view") === "project-rules" ? { show_project_approval_rules: true } : {},
   characters: charactersSettings,
-  projects: async ({ ctx: { serverOptions: { homeDirectory } } }) => ({
-    can_create_project: !!homeDirectory && (await readCatalogAccess(homeDirectory)).allows("createProject"),
-  }),
+  projects: async ({ ctx: { serverOptions: { homeDirectory } }, projects }) => {
+    if (!homeDirectory) return { can_create_project: false };
+    const access = await readCatalogAccess(homeDirectory);
+    return {
+      can_create_project: access.allows("createProject"),
+      projects: projects.map(project => ({ ...project, can_delete: access.allows("deleteProject"), recycle_only: access.spaceKind !== "local" })),
+    };
+  },
   connectors: async ({ ctx: { localHost, serverOptions: { homeDirectory }, url }, contextProject }) => ({
     plugin_directory: mergePluginDirectories(await projectDirectory(localHost, contextProject, homeDirectory), pagePluginDirectory(homeDirectory)),
     ...await connectorSettingsView(localHost, homeDirectory, url, contextProject

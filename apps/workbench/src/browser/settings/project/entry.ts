@@ -91,7 +91,7 @@ const bindRuntime = (scope: SettingsContainer) => {
     const select = root.querySelector("select")!;
     const error = root.querySelector<HTMLElement>(".settings-form-error")!;
     const path = root.dataset.runtimePrefix + "/api/project-settings/runtime";
-    let revision: string;
+    let revision: string, confirmed = "";
     const show = (state: Runtime) => {
       revision = state.revision;
       const gone = state.selected && !state.runtimes.some((item) => item.runtime_id === state.selected);
@@ -103,12 +103,13 @@ const bindRuntime = (scope: SettingsContainer) => {
           ? [new Option(globalThis.t.text("workbench.project-settings.unavailable", { name: state.selected }), state.selected)]
           : []),
       );
-      select.value = state.selected || "";
+      confirmed = state.selected || "";
+      select.value = confirmed;
       error.textContent = state.problem || "";
       error.hidden = !state.problem;
     };
     select.addEventListener("change", async () => {
-      if (!revision) return;
+      if (!revision || select.disabled) return;
       select.disabled = true;
       try {
         show(
@@ -121,7 +122,7 @@ const bindRuntime = (scope: SettingsContainer) => {
         try {
           show(await molisWorkRequest<Runtime>(path));
         } catch {
-          /* Keep the last displayed revision and report the original save failure. */
+          select.value = confirmed;
         }
         molisWorkRequest.show(error, caught);
         error.hidden = false;
@@ -142,7 +143,6 @@ interface DeleteParts {
   error: HTMLElement;
   cancel: HTMLButtonElement;
   names: Element;
-  description: Element;
   question: HTMLElement;
   options: HTMLButtonElement[];
   busyNotice: HTMLElement;
@@ -159,7 +159,7 @@ interface DeleteState {
   cleanupPending: boolean;
   unsure: boolean;
   deletionKey: string | null;
-  asks: boolean;
+  asks: boolean | null;
   choice: string | null;
   scopeTurn: number;
 }
@@ -176,7 +176,6 @@ function queryDeleteParts(dialog: HTMLDialogElement): DeleteParts {
     error: dialog.querySelector<HTMLElement>("[data-project-delete-error]")!,
     cancel: dialog.querySelector<HTMLButtonElement>("[data-project-delete-cancel]")!,
     names: dialog.querySelector("[data-project-delete-scope] span")!,
-    description: dialog.querySelector(".runtime-plan-body > p[id]")!,
     question,
     options: [...question.querySelectorAll<HTMLButtonElement>("[data-ix-option]")],
     busyNotice: dialog.querySelector<HTMLElement>("[data-project-delete-busy]")!,
@@ -189,33 +188,34 @@ function queryDeleteParts(dialog: HTMLDialogElement): DeleteParts {
   };
 }
 
+function canDelete(parts: DeleteParts, state: DeleteState): boolean {
+  return !state.busy && state.asks !== null && (state.cleanupPending || (state.asks ? state.choice !== null : parts.confirmation.checked));
+}
+
 function paintDeleteDialog(parts: DeleteParts, state: DeleteState) {
   const locked = state.cleanupPending || state.unsure;
-  const ready = !state.busy && (state.cleanupPending || (state.asks ? state.choice !== null : parts.confirmation.checked));
+  const ready = canDelete(parts, state);
   parts.question.hidden = !state.asks;
-  parts.confirmRow.hidden = state.asks;
+  parts.confirmRow.hidden = state.asks !== false;
   parts.options.forEach((option) => {
     const on = option.dataset.ixOption === state.choice;
     option.setAttribute("aria-checked", on ? "true" : "false");
     option.tabIndex = on || (state.choice === null && option === parts.options[0]) ? 0 : -1;
     option.disabled = state.busy || locked;
   });
-  parts.confirmation.disabled = state.busy || locked;
+  parts.confirmation.disabled = state.asks !== false || state.busy || locked;
   parts.keepInstead.disabled = state.busy || locked;
   if (state.cleanupPending) parts.busyNotice.hidden = true;
   parts.submit.disabled = !ready;
-  const summary = state.asks
-    ? globalThis.t.text("workbench.project-settings.delete-project-data")
-    : globalThis.t.text("workbench.project-settings-folds.delete-project-data");
   const label = state.cleanupPending
     ? globalThis.t.text("workbench.project-settings.retry-cleanup")
     : state.asks && state.choice === "delete"
-      ? globalThis.t.text("workbench.project-settings.delete-project-files")
+      ? globalThis.t.text("workbench.project-settings-folds.delete-project-files")
       : state.asks && state.choice === "keep"
-        ? globalThis.t.text("workbench.project-settings.delete-project")
-        : globalThis.t.text("workbench.project-settings.confirm-project-deletion");
-  const action = state.busy ? globalThis.t.text("workbench.project-settings.deleting") : label;
-  if (parts.description.textContent !== summary) parts.description.textContent = summary;
+        ? globalThis.t.text("workbench.project-settings-folds.delete-project-keep-files")
+        : globalThis.t.text("workbench.project-settings-folds.confirm-project-deletion");
+  const action = state.busy ? globalThis.t.text("workbench.project-settings.deleting")
+    : state.asks === null && parts.error.hidden ? globalThis.t.text("common.reading.checking") : label;
   if (parts.submit.textContent !== action) parts.submit.textContent = action;
 }
 
@@ -227,7 +227,7 @@ function bindDeleteDialog(dialog: HTMLDialogElement, scope: SettingsContainer) {
     cleanupPending: false,
     unsure: false,
     deletionKey: null,
-    asks: false,
+    asks: null,
     choice: null,
     scopeTurn: 0,
   };
@@ -269,16 +269,18 @@ function bindDeleteDialog(dialog: HTMLDialogElement, scope: SettingsContainer) {
           paint();
         }
       })
-      .catch(() => null);
+      .catch(() => {
+        if (turn !== state.scopeTurn || !dialog.open || !dialog.isConnected || state.deletionKey) return;
+        parts.error.textContent = globalThis.t.text("workbench.project-settings.scope-failed");
+        parts.error.hidden = false;
+        paint();
+      });
   };
   const showKept = (path: string) => {
     parts.title.textContent = globalThis.t.text("workbench.project-settings.project-deleted");
     parts.formBody.hidden = parts.actions.hidden = true;
     parts.kept.hidden = parts.done.hidden = false;
     parts.kept.querySelector<HTMLElement>("[data-project-delete-kept-path]")!.textContent = path;
-    const note = parts.kept.querySelector<HTMLElement>("[data-project-delete-kept-note]")!;
-    if (!state.asks)
-      note.textContent = globalThis.t.text("workbench.project-settings.had-files-so-they-were-left-alone") + note.textContent;
     state.busy = true;
     requestAnimationFrame(() => parts.done.querySelector("a")?.focus({ preventScroll: true }));
   };
@@ -305,13 +307,13 @@ function bindDeleteDialog(dialog: HTMLDialogElement, scope: SettingsContainer) {
     if (!state.deletionKey) {
       parts.confirmation.checked = false;
       state.choice = null;
-      state.asks = false;
+      state.asks = null;
       parts.error.hidden = parts.busyNotice.hidden = true;
       parts.title.textContent = globalThis.t.text("workbench.project-settings-folds.delete-project");
     }
     paint();
     dialog.showModal();
-    void loadScope();
+    if (!state.deletionKey) void loadScope();
   });
   parts.cancel.addEventListener("click", () => {
     if (!state.busy) dialog.close();
@@ -327,7 +329,7 @@ function bindDeleteDialog(dialog: HTMLDialogElement, scope: SettingsContainer) {
 }
 
 async function submitDelete(parts: DeleteParts, state: DeleteState, showKept: (path: string) => void, paint: () => void) {
-  const ready = !state.busy && (state.cleanupPending || (state.asks ? state.choice !== null : parts.confirmation.checked));
+  const ready = canDelete(parts, state);
   if (!ready) return;
   state.deletionKey ||= crypto.randomUUID();
   state.busy = true;
@@ -440,6 +442,7 @@ function manager(scope: SettingsContainer, address = { hash: location.hash }) {
     const values = new FormData(createForm);
     const error = createForm.querySelector<HTMLElement>(".settings-form-error")!;
     const submit = createForm.querySelector<HTMLButtonElement>("button[type=submit]")!;
+    if (submit.disabled) return;
     submit.disabled = true;
     error.hidden = true;
     try {

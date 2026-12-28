@@ -106,6 +106,7 @@ export function teamPolicyDenied(): ActionError {
 type TeamCatalogAbility = keyof TeamCatalogAbilities;
 
 export interface CatalogAccess {
+  readonly spaceKind: "local" | "personal" | "team";
   allows(ability: TeamCatalogAbility, options?: { plugins?: boolean }): boolean;
   require(ability: TeamCatalogAbility, options?: { plugins?: boolean }): void;
   requireWritable(): void;
@@ -114,7 +115,7 @@ export interface CatalogAccess {
 /** Read policy through the exact signed-in Home lease. Bind each decision to that lease until commit. */
 export async function readCatalogAccess(home: string): Promise<CatalogAccess> {
   const space = readStorageSpace(home);
-  if (space?.kind !== "team") return { allows: () => true, require: () => undefined, requireWritable: () => undefined };
+  if (space?.kind !== "team") return { spaceKind: space?.kind ?? "local", allows: () => true, require: () => undefined, requireWritable: () => undefined };
   const authority = catalogAuthorities.get(home);
   const current = () => {
     if (!authority || catalogAuthorities.get(home) !== authority) throw teamPolicyDenied();
@@ -135,7 +136,7 @@ export async function readCatalogAccess(home: string): Promise<CatalogAccess> {
       && (!options?.plugins || status.abilities.manageProjectPlugins);
 
   return {
-    allows,
+    spaceKind: space.kind, allows,
     require(ability, options) {
       if (!allows(ability, options)) throw teamPolicyDenied();
       try { current(); } catch { throw teamPolicyDenied(); }

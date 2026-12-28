@@ -233,6 +233,16 @@ test("S-directory-read-only SSC-15 CODING-WORKTREE-01 CODING-WORKTREE-03 an Agen
 
 test("P1-26: directory-access and AssistantStore canonicalize symlinked and trailing-slash Home paths to one UPS singleton", { timeout: 60_000 }, async t => {
   const root = await realpath(await mkdtemp(join(tmpdir(), "ups-home-canon-")));
+  // TestContext runs after hooks in registration order. Finish the active Host before releasing its database and files.
+  const cleanup: Array<() => void | Promise<void>> = [];
+  t.after(async () => {
+    const failures: unknown[] = [];
+    for (const close of cleanup.reverse()) {
+      try { await close(); } catch (error) { failures.push(error); }
+    }
+    if (failures.length) throw new AggregateError(failures, "Could not close the directory fixtures");
+  });
+  cleanup.push(() => rm(root, { recursive: true, force: true }));
   const standaloneReal = join(root, "standalone-real");
   const standaloneAlias = join(root, "standalone-alias");
   const hostReal = join(root, "host-real");
@@ -244,18 +254,18 @@ test("P1-26: directory-access and AssistantStore canonicalize symlinked and trai
   symlinkSync(standaloneReal, standaloneAlias);
   symlinkSync(hostReal, hostAlias);
 
+  cleanup.push(() => {
+    releaseHeldHomeSqlite(standaloneReal);
+    releaseHeldHomeSqlite(hostReal);
+  });
+
   // 1. Standalone AssistantStore instances opened via canonical vs symlink+trailing-slash paths share one UPS singleton and onRevoked chain.
   const dbA = openHomeSqliteDatabase(standaloneReal, ASSISTANT_STORE_NAME);
   const dbB = openHomeSqliteDatabase(`${standaloneAlias}/`, ASSISTANT_STORE_NAME);
   const storeA = new AssistantStore(dbA);
+  cleanup.push(() => storeA.close());
   const storeB = new AssistantStore(dbB);
-  t.after(async () => {
-    storeA.close();
-    storeB.close();
-    releaseHeldHomeSqlite(standaloneReal);
-    releaseHeldHomeSqlite(hostReal);
-    await rm(root, { recursive: true, force: true });
-  });
+  cleanup.push(() => storeB.close());
 
   const holdStandalone = storeA.policies.hold(LOCAL_PERSON_ACTOR_ID, "demo.standalone");
   storeB.setActionEnabled(LOCAL_PERSON_ACTOR_ID, "demo.standalone", false);
@@ -277,11 +287,11 @@ test("P1-26: directory-access and AssistantStore canonicalize symlinked and trai
   catalog.close();
 
   const host = new MolisWorkLocalHost({ homeDirectory: hostReal, completeText: null });
-  t.after(() => host.close());
+  cleanup.push(() => host.close());
   const hostPermissions = host.permissions!.service;
   const revokedCaps: string[] = [];
   const stopRevoked = hostPermissions.onRevoked(event => revokedCaps.push(event.capability));
-  t.after(stopRevoked);
+  cleanup.push(stopRevoked);
 
   const readAccessViaAlias = storedDirectoryAccess(`${hostAlias}/`);
   await writeDirectoryAccess(`${hostAlias}/`, { principal: { kind: "human", entry: "workbench" }, project_id: project.project_id }, project.project_id, workspaceId, "read_write");
@@ -294,11 +304,9 @@ test("P1-26: directory-access and AssistantStore canonicalize symlinked and trai
 
   // AssistantStore opened via hostAlias also shares the active Host UPS singleton.
   const hostStoreA = new AssistantStore(openHomeSqliteDatabase(hostReal, ASSISTANT_STORE_NAME));
+  cleanup.push(() => hostStoreA.close());
   const hostStoreB = new AssistantStore(openHomeSqliteDatabase(`${hostAlias}/`, ASSISTANT_STORE_NAME));
-  t.after(() => {
-    hostStoreA.close();
-    hostStoreB.close();
-  });
+  cleanup.push(() => hostStoreB.close());
   const holdActive = hostStoreB.policies.hold(LOCAL_PERSON_ACTOR_ID, "demo.active");
   hostStoreA.setActionEnabled(LOCAL_PERSON_ACTOR_ID, "demo.active", false);
   assert.equal(hostStoreB.disabledActions(LOCAL_PERSON_ACTOR_ID).has("demo.active"), true);

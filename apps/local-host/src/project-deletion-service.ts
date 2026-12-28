@@ -223,7 +223,7 @@ export function declaredProjectOwners(home: string): ProjectDeletedOwner[] {
       const text = declarationText(entry, home);
       return [{
         id: manifest.plugin_uuid, order: partition.deletion?.order, survivesRebuild: true,
-        ...partition.deletion ? projectDataLabel(partition.deletion.label, manifest, text) : namedProjectDataLabel("workbench.project-deletion.partition", manifest, text),
+        ...partition.deletion ? projectDataLabel(partition.deletion.label, manifest, text) : namedProjectDataLabel(manifest, text),
         clear: async (projectId: string) => {
           const root = partitionRoot(home, projectId), file = pluginLibraryFile(root, manifest.plugin_uuid);
           await Promise.all(["", "-journal", "-wal", "-shm"].map(suffix => rm(file + suffix, { force: true })));

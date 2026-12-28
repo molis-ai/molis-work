@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { pageText } from "./fixtures/page-text.js";
 import { renderMolisWorkSettings, renderMolisWorkSettingsStylesheet, renderMolisWorkWeb, type MolisWorkWebView } from "./workbench-renderer-fixture.js";
 
 const webService = {
@@ -41,14 +42,15 @@ test("project manager right pane only edits identity and deletion", () => {
   });
   assert.match(html, /class="project-settings-identity"/);
   assert.match(html, /data-settings-fold="general"/);
-  assert.match(html, /打开工作台/);
-  assert.match(html, /项目说明在空间配置中维护。工作规则在提供它的插件里设置。/);
   assert.match(html, /data-project-delete-dialog/);
   assert.doesNotMatch(html, /class="project-settings-fold"/);
   assert.doesNotMatch(html, /data-settings-embed=/);
   assert.doesNotMatch(html, /class="project-manager-settings"/);
   // The embedded Pages catalog contains “导入已有文档”; only markup can expose migration UI here.
   const settingsMarkup = html.replace(/<script\b[^>]*>[\s\S]*?<\/script\s*>/gi, "");
+  const text = pageText("zh");
+  assert.ok(settingsMarkup.includes(">" + text("workbench.project-settings-folds.open-workbench") + "</span>"));
+  assert.ok(settingsMarkup.includes(text("workbench.settings-project-manager.project-guidance-lives-project-settings-work-planning-work")));
   assert.match(settingsMarkup, /data-project-manager\b/);
   assert.doesNotMatch(settingsMarkup, /data-open-project-migration|导入已有|project-migration-dialog/);
 

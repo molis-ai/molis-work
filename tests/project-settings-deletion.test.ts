@@ -1,3 +1,7 @@
+import { pageText } from "./fixtures/page-text.js";
+import { bindTeamCatalogAuthority } from "../apps/local-host/dist/team-spaces.js";
+import { ensureStorageSpace, personalStorageSpace, teamStorageSpace } from "@molis-ai/molis-work-storage";
+import { bindPersonalSpaceAuthority } from "@molis-ai/molis-work-app-local-host/testing";
 import assert from "node:assert/strict";
 import { captureHostLog, type HostLogEntry } from "@molis-ai/molis-work-host-base/testing";
 import { once } from "node:events";
@@ -15,9 +19,20 @@ import { grantProjectTerminal, linkOutputFolder, projectTerminalProbe, startProj
 const TOKEN = "project-settings-deletion-test-0123456789";
 
 /** `probe`, when given, runs in every project of the Home. */
-async function fixture(t: TestContext, probe?: ProjectTerminalProbe) {
+async function fixture(t: TestContext, probe?: ProjectTerminalProbe, spaceKind: "local" | "personal" | "team" = "local") {
   const directory = await mkdtemp(join(tmpdir(), "molis-work-project-delete-"));
   const homeDirectory = join(directory, "home");
+  if (spaceKind === "team") {
+    ensureStorageSpace(homeDirectory, teamStorageSpace("https://example.test", "work", "team"));
+    t.after(bindTeamCatalogAuthority(homeDirectory, { assertCurrent() {}, readStatus: async () => ({
+      teamId: "team", role: "ADMIN", active: true, seatAssigned: true, syncEnabled: true, readOnly: false,
+      limitBytes: 1000, usedBytes: 0, planCode: null, creditBalance: null,
+      abilities: { createProject: true, deleteProject: false, restoreProject: true, purgeProject: false, manageProjectPlugins: false },
+    }) }));
+  } else if (spaceKind === "personal") {
+    const space = ensureStorageSpace(homeDirectory, personalStorageSpace("https://example.test", "work", "test-user"));
+    t.after(bindPersonalSpaceAuthority(homeDirectory, space.spaceId, () => {}));
+  }
   const catalog = await openMolisWorkProjectCatalog({ homeDirectory });
   const project = await catalog.createProject({ display_name: "可删除的项目", actor_id: "test-user" });
   const other = await catalog.createProject({ display_name: "保留的项目", actor_id: "test-user" });
@@ -45,6 +60,45 @@ async function fixture(t: TestContext, probe?: ProjectTerminalProbe) {
   });
   return { directory, homeDirectory, withCatalog, withFreshCatalog, project, other, localHost, origin, post };
 }
+
+test("personal space has no rename or deletion actions in its general settings", async t => {
+  const { origin } = await fixture(t);
+  const response = await fetch(origin + "/projects/personal/settings/general?embed=1");
+  assert.equal(response.status, 200);
+  const page = await response.text();
+  assert.ok(page.includes("data-personal-cross-space"));
+  for (const attr of ["data-project-rename", "data-project-delete-open", "data-project-delete-dialog"]) {
+    assert.ok(!page.includes(attr), attr);
+  }
+});
+
+test("cloud project settings lead to the project trash in both settings views without offering permanent deletion", async t => {
+  const { origin, project, post } = await fixture(t, undefined, "personal");
+  const refused = await post(`/api/settings/projects/${project.project_id}/delete`, {
+    delete_confirmed: true, idempotency_key: "cloud-project-delete",
+  });
+  assert.equal((await refused.json() as { code: string }).code, "catalog.personal_deletion_unavailable");
+  for (const path of ["/settings/projects", `/projects/${project.project_id}/settings/general?embed=1`]) {
+    const response = await fetch(origin + path, { headers: { "accept-language": "ja" } });
+    assert.equal(response.status, 200);
+    const page = (await response.text()).replace(/<script\b[^>]*>[\s\S]*?<\/script\s*>/gi, "");
+    assert.ok(page.includes(`data-project-rename="${project.project_id}"`), path);
+    assert.ok(!page.includes("data-project-delete-dialog") && !page.includes("data-project-delete-open"), path);
+    assert.ok(page.includes('href="/settings/sync"') && page.includes(pageText("ja")("workbench.project-settings-folds.open-sync")), path);
+  }
+  assert.ok(existsSync(project.database_path));
+});
+
+test("team settings explain the missing deletion permission in both views", async t => {
+  const { origin, project } = await fixture(t, undefined, "team");
+  for (const path of ["/settings/projects", `/projects/${project.project_id}/settings/general?embed=1`]) {
+    const response = await fetch(origin + path, { headers: { "accept-language": "en" } });
+    assert.equal(response.status, 200, path);
+    const page = (await response.text()).replace(/<script\b[^>]*>[\s\S]*?<\/script\s*>/gi, "");
+    assert.ok(page.includes(pageText("en")("workbench.project-settings-folds.deletion-denied")), path);
+    assert.ok(!page.includes("data-project-delete-dialog") && !page.includes("data-project-delete-open"), path);
+  }
+});
 
 test("PCSYNC-15 project rename HTTP applies single-user edits without local CAS refusal", async t => {
   const { withCatalog, homeDirectory, project, post, origin } = await fixture(t);
@@ -80,8 +134,9 @@ test("RAC-1330 project settings deletion requires authorization and confirmation
   assert.doesNotMatch(workbench, /project-settings-hub-page/);
   const englishPage = await (await fetch(origin + prefix + "/settings/general?embed=1", { headers: { "accept-language": "en" } })).text();
   assert.match(englishPage, /data-project-rename=/);
-  assert.match(englishPage, />Project name</);
-  assert.match(englishPage, />Confirm project deletion<\/button>/);
+  const en = pageText("en");
+  assert.ok(englishPage.includes(`>${en("workbench.project-settings-folds.project-name")}<`));
+  assert.ok(englishPage.includes(`>${en("workbench.project-settings-folds.confirm-project-deletion")}</button>`));
   assert.doesNotMatch(englishPage, /<!doctype/i);
   const hub = await fetch(origin + prefix + "/settings");
   assert.equal(hub.status, 200);
@@ -206,7 +261,7 @@ test("RAC-1330 RAC-2568 project deletion refuses a live plugin terminal and succ
     assert.equal(blocked.status, 409);
     const blockedBody = await blocked.json() as { error: string; code?: string; text_key: string };
     assert.equal(blockedBody.text_key, "workbench.project-deletion-service.close-running-terminals-project-before-deleting");
-    assert.ok(blockedBody.error.includes("：live。"), `the refusal names the terminal: ${blockedBody.error}`);
+    assert.equal(blockedBody.error, pageText("zh")("workbench.project-deletion-service.close-running-terminals-project-before-deleting", { terminals: "live" }));
     assert.equal(blockedBody.code, "catalog.project_terminal_live");
     assert.equal(existsSync(project.database_path), true);
     socket.send(JSON.stringify({ type: "kill", panelId: panel.panel_id }));
@@ -352,6 +407,7 @@ test("SSC-23 the settings page asks about the default output directory only when
   // Neither keeping nor deleting: refused before anything changes.
   const refused = await post(deletePath(project.project_id), { delete_confirmed: true, idempotency_key: "output-files-other", output_files: "trash" });
   assert.equal(refused.status, 400);
+  assert.equal((await refused.json() as { text_key: string }).text_key, "workbench.project-settings.error.choose-output");
   assert.equal(existsSync(project.database_path), true);
   assert.equal((await withCatalog({ homeDirectory }, catalog => catalog.listProjectDeletions())).length, 0, "nothing was deleted");
 

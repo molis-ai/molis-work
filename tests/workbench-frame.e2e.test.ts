@@ -5,7 +5,7 @@ import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 import { sandboxTimeout } from "./fixtures/home-sandbox.js";
-import { moveTabToSide, openSideTool } from "./fixtures/workbench-bar.js";
+import { moveTabToSide, openSideTool, pressSideTool } from "./fixtures/workbench-bar.js";
 
 /** The workbench's frame as a person uses it (decisions 101 and 104; docs/design/whole-product): what opens, what gives way, what stays. */
 const chrome = sharedGoalChrome();
@@ -334,6 +334,32 @@ test("settings line up with the assistant input and leave room for the directory
   await aligned(general);
   await b.setViewport(390, 850);
   await aligned(general);
+});
+
+test("a restored tool never covers the main editor on a narrow screen until explicitly opened", sandboxTimeout, async t => {
+  const b = await open(t);
+  if (!b) return;
+  await b.plugin(PAGES);
+  const tool = "files";
+  const visible = "document.querySelector('[data-side-block=files]')?.checkVisibility()";
+  await pressSideTool(b, tool);
+  await b.waitFor(visible);
+  await b.click('[data-bar-menu="plugins"]');
+  await b.key("Escape");
+  await b.setViewport(390, 840);
+  await b.settle();
+  assert.equal(await b.evaluate("document.querySelector('[data-side-panel]').hidden"), true);
+  await b.setViewport(1440, 900);
+  await b.waitFor(visible);
+  await b.setViewport(390, 840);
+  await b.reloadPage();
+  await b.waitFor(`document.querySelector('[data-work-surface="${PAGES}"]')?.checkVisibility()`);
+  await b.settle();
+  assert.equal(await b.evaluate("document.querySelector('[data-side-panel]').hidden"), true);
+  await pressSideTool(b, tool);
+  await b.waitFor(visible);
+  await b.click("[data-side-block=files] [data-side-close]");
+  await b.waitFor("document.querySelector('[data-side-panel]').hidden");
 });
 
 test("the side column follows the visible tools until resized and resumes on double-click", sandboxTimeout, async t => {

@@ -213,11 +213,18 @@ function saySideShown(key: string, open: boolean, options: Omit<SideShown<unknow
   document.dispatchEvent(new CustomEvent("molis:side-shown", { detail: { tab: key, target: null, open, ...options } }));
 }
 
-function drawSidePanel(c: SideCtx, asked?: { key: string; target?: unknown; restore?: RestoreSide; pressed?: boolean }, change?: "show" | "dismiss") {
-  const moved = change !== undefined;
+function drawSidePanel(c: SideCtx, asked?: { key: string; target?: unknown; restore?: RestoreSide; pressed?: boolean }, change?: "show" | "dismiss" | "narrow") {
+  const moved = change === "show" || change === "dismiss";
   const { panel, views, phone, host } = c;
   const side = sideState(c);
-  const here = side.open
+  // The narrow column occupies the same space as settings. Keep the blocks to restore on return.
+  const cover = host.getState().exclusive;
+  const covered = phone.matches && (cover === "settings" || cover === "project-settings");
+  // A tool open beside the editor is not a request to cover it. Keep the desktop layout
+  // and any moved tab intact. An explicit open (including the column toggle) still wins.
+  const passiveTool = phone.matches && (change === "narrow" || (!change && !c.seen.size))
+    && host.ops.sideFront(host.getState())?.kind === "side";
+  const here = side.open && !covered && !passiveTool
     ? side.blocks.filter(
         (block) => block.kind === "pane" || !views.tool(block.itemId!) || sideOffered(c, block.itemId!),
       )
@@ -314,7 +321,7 @@ function openSideBlock(c: SideCtx, key: string, target?: unknown, focus: boolean
   if (!c.panel.contains(document.activeElement)) c.from = document.activeElement as HTMLElement | null;
   const before = sideBlockOf(c, key),
     wasFolded = before?.folded,
-    visible = sideState(c).open,
+    visible = !c.panel.hidden,
     front = ops.sideFront(getState());
   const opened = ops.openSide(getState(), key, sideOfferedViews(c));
   const restore: RestoreSide = (destination) => {
@@ -366,7 +373,7 @@ function closeSideBlock(c: SideCtx, key: string) {
 function toggleAllSide(c: SideCtx) {
   const held = c.panel.contains(document.activeElement),
     front = c.host.ops.sideFront(c.host.getState())?.itemId;
-  c.host.ops.setSideOpen(c.host.getState(), !sideState(c).open);
+  c.host.ops.setSideOpen(c.host.getState(), c.panel.hidden);
   drawSidePanel(c, undefined, "show");
   if (sideState(c).open) {
     c.back = null;
@@ -391,7 +398,7 @@ function requestSideBlock(c: SideCtx, { tab, view, target, focus, close: shut, f
   if (key && c.views.tool(key)?.hasAttribute("data-side-context-owner")) c.ctx.sync();
   if (key) return openSideBlock(c, key, target, focus);
   if (!sideState(c).blocks.length) return false;
-  if (!sideState(c).open) toggleAllSide(c);
+  if (c.panel.hidden) toggleAllSide(c);
   return true;
 }
 
@@ -597,7 +604,10 @@ function bindSidePaneLifecycle(c: SideCtx, settle: () => void) {
     if (!panel.hidden) drawSidePanel(c);
   }).observe(panel);
   addEventListener("resize", () => paintSideWidth(c));
-  phone.addEventListener("change", () => drawSidePanel(c));
+  phone.addEventListener("change", () => {
+    const keepMain = phone.matches && !panel.contains(document.activeElement);
+    drawSidePanel(c, undefined, keepMain ? "narrow" : undefined);
+  });
 }
 
 /**

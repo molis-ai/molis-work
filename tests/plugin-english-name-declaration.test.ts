@@ -6,6 +6,7 @@ import test from "node:test";
 import { parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
 import { escapeHtml, inspectPluginLocales, t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { pluginTabTitles, renderPluginRail, sanitizePluginDirectory, type PluginDirectoryEntry } from "@molis-ai/molis-work-app-workbench";
+import { createWorkbenchSettingsNavigation } from "@molis-ai/molis-work-app-workbench/board-parts";
 import { islandEntries, pluginDirectoryFor, pluginMarketCards, railEntries, renderPickerExtend, renderPluginDirectoryData, renderPluginMarket } from "@molis-ai/molis-work-app-workbench/testing";
 import { installHostUiText } from "@molis-ai/molis-work-app-local-host";
 import { pagePluginDirectory, runningPluginDirectory } from "@molis-ai/molis-work-app-local-host/testing";
@@ -115,10 +116,12 @@ test("FSS-36 RAC-1725 RAC-1728 the built-in names, market summaries and tab name
     const directory = pagePluginDirectory(), titles = pluginTabTitles(directory), enabled = directory.map(item => item.plugin_id);
     const rail = renderPluginRail(primitives, enabled, directory), market = renderPluginMarket(primitives, directory);
     const extend = renderPickerExtend(primitives, [], true);
+    const projectPanel = createWorkbenchSettingsNavigation(primitives).renderProjectPanel({ project_id: "probe", display_name: "Project" }, []);
     for (const [id, name] of Object.entries(names)) {
       const key = id === "artifacts" ? id : id === "plugin-builder" ? BUILDER_PLUGIN_ID : builtinPluginUuid(id);
       assert.equal(titles[key], name);
-      assert.match(id === "plugin-builder" ? extend : rail, new RegExp(`<span(?: [^>]*)?>${name}</span>`, "u"), id);
+      const menu = id === "artifacts" ? projectPanel : id === "plugin-builder" ? extend : rail;
+      assert.match(menu, new RegExp(`<span(?: [^>]*)?>${name}</span>`, "u"), id);
       if (pluginMarketCards(directory).some(card => card.surface === key)) assert.ok(market.includes(`<h3>${name}</h3>`), id);
     }
     assert.equal(pluginMarketCards(directory).find(entry => entry.id === builtinPluginUuid("todo"))?.copy, pagePack("todo", locale).messages["todo.directory.summary"]);

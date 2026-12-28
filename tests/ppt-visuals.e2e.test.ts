@@ -122,11 +122,18 @@ test("a presentation changed elsewhere during discard is kept and the dialog rep
   await frame.waitFor("document.querySelector('[data-stage-discard-new]')?.checkVisibility()");
   const id = await frame.evaluate<string>("document.querySelector('[data-ppt-id][aria-selected=true]').dataset.pptId");
   const url = `/projects/${projectId}/api/plugins/${PPT}/ppt/${id}`;
+  const { presentation: original } = await web.get<{ presentation: { version: number } }>(url);
   await frame.click("[data-stage-discard-new]");
   await frame.waitFor("document.querySelector('[data-ppt-confirm]').open");
   await web.post(url, { title: "项目进展" });
+  // The editor has already adopted the other writer's change by the time the person confirms.
+  await frame.waitFor("document.querySelector('[data-ppt-title]').value === '项目进展' && !document.querySelector('[data-stage-discard-new]').checkVisibility()");
   await frame.click("[data-ppt-confirm] [data-confirm-ok]");
   await frame.waitFor("document.querySelector('[data-ppt-confirm] [role=alert]')?.checkVisibility()");
+  await frame.click("[data-ppt-confirm] [value=cancel]");
+  await frame.waitFor("!document.querySelector('[data-ppt-confirm]').open");
+  // The same confirmation could already have been in flight when the external write committed.
+  await assert.rejects(web.post(url + "/delete", { discard_version: original.version }), { status: 409, code: "ppt.conflict" });
   assert.equal((await web.get<{ presentation: { title: string } }>(url)).presentation.title, "项目进展");
 });
 

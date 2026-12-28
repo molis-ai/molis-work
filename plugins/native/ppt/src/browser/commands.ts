@@ -163,10 +163,14 @@ async function deleteDeck(page: PptPage, found: HTMLElement): Promise<void> {
   const discard = found.hasAttribute("data-stage-discard-new");
   const same = () => seq === s.editorSeq && s.selected?.id === deck.id && (!discard || page.el.bench.hasAttribute("data-stage-new"));
   const deleted = await page.ask(uiText.text("ppt.dialog.delete-confirm", { title: deckTitle(page.el.titleInput.value) }), uiText.text("ppt.action.delete"), async () => {
-    if (!same()) return;
-    clearTimeout(s.saveTimer);
-    if (s.saveRun) await s.saveRun.catch(() => {});
-    if (!same()) return;
+    if (same()) {
+      clearTimeout(s.saveTimer);
+      if (s.saveRun) await s.saveRun.catch(() => {});
+    }
+    if (!same()) {
+      if (discard) throw new Error(uiText.text("ppt.error.discard-changed"));
+      return;
+    }
     await page.request("POST", deckUrl(page, deck.id, "/delete"), discard ? { discard_version: deck.version } : {});
   });
   if (!deleted) return;

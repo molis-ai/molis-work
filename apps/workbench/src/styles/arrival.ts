@@ -483,6 +483,9 @@ export const ARRIVAL_STYLES = String.raw`
 /** The login view lives on the same sheet as the first-run opening. */
 export const LOGIN_ENTRY_STYLES = `
 .arrival.login-page { grid-template-rows: var(--arrival-titlebar-h) minmax(0, 1fr); padding-bottom: var(--sheet-inset, 14px); }
+/* Keep the language button on the same viewport inset as its wider menu. */
+.login-page .arrival-titlebar { padding-inline-end: 8px; }
+.login-page .arrival-tools .mw-select-picker { flex: none; width: auto; }
 .login-page .login-layout {
   grid-template-columns: minmax(0, 1fr) max(370px, 50%);
   align-items: stretch; padding: 0; overflow: auto;

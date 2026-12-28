@@ -752,6 +752,39 @@ test("118-2 writing is never interrupted: the field stays the same one through a
   assert.deepEqual(await evaluate("[window.field.isConnected, document.activeElement === window.field, window.field.value]"), [true, true, "十二月mo"]);
 });
 
+test("118-2 retrying a lost final adoption response opens the original project exactly once", { timeout: 90_000 }, async t => {
+  const page = await openPage(t, { model: false });
+  if (!page) return;
+  const { go, waitFor, evaluate, click } = page;
+  await go(NEW); await waitFor(on("ask"));
+  await click("[data-pack]"); await waitFor(on("plan"));
+  const id = await page.id(), before = await page.projects();
+  // Let the Host finish the real request, then lose its reply before the page can read it.
+  await evaluate(`(() => {
+    const send = window.fetch;
+    window.fetch = async (at, ...rest) => {
+      const reply = await send(at, ...rest);
+      if (reply.ok && new URL(reply.url).pathname.endsWith("/adopt")) {
+        window.fetch = send;
+        await reply.arrayBuffer();
+        throw new TypeError("lost response");
+      }
+      return reply;
+    };
+  })()`);
+  await click("[data-action=adopt]");
+  await waitFor(`${on("adopting")} && !!document.querySelector('[data-action=adopt]:enabled')`, 20_000);
+  const completed = page.round(id);
+  assert.equal(completed.phase, "complete");
+  const created = await page.projects();
+  assert.equal(created.length, before.length + 1);
+  assert.ok(created.some(project => project.id === completed.project_id));
+  await click("[data-action=adopt]");
+  await enter(page);
+  assert.equal(await evaluate("location.pathname"), `/projects/${completed.project_id}/`);
+  assert.deepEqual(await page.projects(), created);
+});
+
 test("118-2 a scene that stops part way keeps its project and goes on in it; whoever does not wait still lands there", { timeout: 120_000 }, async t => {
   const page = await openPage(t, { model: false });
   if (!page) return;

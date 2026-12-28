@@ -101,7 +101,8 @@ function createActionMap(host: ActionHost, run: Runner, { source, bringing }: So
     "plan-again": () => run(() => flow.showPlan()),
     adopt: () => run(async () => {
       const journey = selection.journey;
-      if (journey?.pick && journey.phase === "selecting") await saves.save();
+      // A lost reply can leave this page in selection after the Host has already finished.
+      if (journey?.pick && journey.phase === "selecting" && flow.adopting().state === "idle") await saves.save();
       await flow.adopt();
     }),
     "undo-tidy": () => run(() => flow.undoTidy()),

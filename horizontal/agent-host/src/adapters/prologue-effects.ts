@@ -36,8 +36,54 @@ interface EffectFrame {
 
 interface SessionObserver {
   readonly keys: ReadonlySet<string>;
+  /** Only an end of the Session counts, not the conversation going on in it. */
+  readonly goes_on: boolean;
   invalid: boolean;
   closed: boolean;
+}
+
+/**
+ * Who watches which Session, and the writes to one that are under way. `ends`: a write that may leave the Session other than active. A conversation
+ * that goes on writes its Session too (the next round, the title, the goal), which only a watcher that `goes_on` passes over.
+ */
+class SessionWatch {
+  readonly observers = new Set<SessionObserver>();
+  readonly #pending = new Set<{ readonly ids: ReadonlySet<string>; readonly ends: boolean }>();
+  observe(ids: readonly string[], goes_on: boolean): SessionObserver {
+    const observation: SessionObserver = { keys: new Set(ids), goes_on, closed: false,
+      invalid: [...this.#pending].some(write => (write.ends || !goes_on) && ids.some(id => write.ids.has(id))) };
+    this.observers.add(observation);
+    return observation;
+  }
+  /** For good: neither a failure nor a later restore makes an observation current again. */
+  invalidate(ids: ReadonlySet<string>, ends: boolean): void {
+    for (const observation of this.observers) if ((ends || !observation.goes_on) && [...observation.keys].some(id => ids.has(id))) observation.invalid = true;
+  }
+  /** Invalid before the write is sent, and for whoever begins to watch until it has settled. */
+  begin(ids: ReadonlySet<string>, ends: boolean): () => void {
+    const write = { ids, ends };
+    this.invalidate(ids, ends);
+    this.#pending.add(write);
+    return () => { this.#pending.delete(write); };
+  }
+}
+
+const isSessionKind = (kind: string) => kind.slice(kind.lastIndexOf("~") + 1) === "sessions";
+const isActive = (metadata: unknown) => (metadata as { state?: unknown } | null | undefined)?.state === "active";
+
+/** Sends a commit once everyone who watches a Session it does not leave active has been told. Its own version check pins the row read here. */
+async function commitWatched<T>(storage: NodeHost["storage"], watch: SessionWatch, inputs: readonly StorageCommitInput[], write: () => Promise<T>): Promise<T> {
+  // A row that is only compared is not written.
+  const sessions = inputs.filter(input => isSessionKind(input.kind) && input.batchAction !== "compare");
+  if (!sessions.length) return write();
+  const ended = new Set<string>();
+  for (const input of sessions) {
+    const was = input.batchAction === undefined && isActive(input.metadata) ? await storage.get(input).catch(() => undefined) : undefined;
+    if (!was || was.tombstoned || !isActive(was.metadata)) ended.add(input.id);
+  }
+  if (!ended.size) return write();
+  const settled = watch.begin(ended, true);
+  try { return await write(); } finally { settled(); }
 }
 
 interface MemoryWriteCounters {
@@ -93,7 +139,7 @@ export interface PrologueEffects {
   detach<T>(work: () => T): T;
   bind(memory: AgentMemoryCapability, control: AgentMemoryExecutionControl): AgentMemoryCapability;
   observeMemoryWrites(): () => void;
-  observeSessionWrites(ids: readonly string[]): AgentSessionWriteObservation;
+  observeSessionWrites(ids: readonly string[], options?: { goes_on?: boolean }): AgentSessionWriteObservation;
   close(): void;
 }
 
@@ -193,10 +239,12 @@ async function opening(storage: NodeHost["storage"], inputs: readonly StorageCom
   return ids;
 }
 
+const isCommit = (context: StorageWriteContext) => context.operation === "commit" || context.operation === "commitBatch";
+const sessionsOf = (context: StorageWriteContext) => new Set(context.entries.filter(entry => entry.kind === "sessions").map(entry => entry.id));
+
 function createStorageGuard(
   calls: AsyncLocalStorage<EffectFrame>,
-  pending: Map<string, number>,
-  observers: Set<SessionObserver>,
+  watch: SessionWatch,
   memoryState: MemoryWriteCounters,
   beforeEffect: () => Promise<void>,
   assertCurrent: () => void,
@@ -208,11 +256,8 @@ function createStorageGuard(
       const hasSession = context.entries.some(entry => entry.kind === "sessions");
       const hasMemory = context.entries.some(entry => isMemoryKind(entry.kind));
       if (!hasSession && !hasMemory) return undefined;
-      const sessionIds = hasSession ? new Set(context.entries.filter(entry => entry.kind === "sessions").map(entry => entry.id)) : undefined;
-      if (sessionIds) {
-        for (const id of sessionIds) pending.set(id, (pending.get(id) ?? 0) + 1);
-        for (const observation of observers) if ([...sessionIds].some(id => observation.keys.has(id))) observation.invalid = true;
-      }
+      // What a commit makes of a Session is seen where its rows are (`commitWatched`). Every other write ends it.
+      const settled = hasSession ? watch.begin(sessionsOf(context), !isCommit(context)) : undefined;
       let trackedMemory = false;
       if (hasMemory) {
         memoryTrackers.set(context, () => {
@@ -223,12 +268,7 @@ function createStorageGuard(
         });
       }
       return () => {
-        if (sessionIds) {
-          for (const id of sessionIds) {
-            const count = pending.get(id)! - 1;
-            if (count) pending.set(id, count); else pending.delete(id);
-          }
-        }
+        settled?.();
         if (trackedMemory) { memoryState.writing--; memoryState.writes++; }
       };
     },
@@ -238,19 +278,22 @@ function createStorageGuard(
       if (!frame?.active) return trackMemory ? () => { trackMemory(); } : undefined;
       // A refused start's board commit is judged whole where its rows are visible (`commitRuntime`, `refusalOnly`);
       // its removals, purges and discards carry no rows to judge and meet the start's authority here like any other write.
-      if ((context.operation === "commit" || context.operation === "commitBatch") && refusedBoards(context.entries.map(entry => entry.kind))) return undefined;
+      if (isCommit(context) && refusedBoards(context.entries.map(entry => entry.kind))) return undefined;
       // Only Memory's put/remove follows its canonical authorization without reopening an asynchronous window.
       if (frame.memory && (context.operation === "commit" || context.operation === "remove")) {
         assertCurrent();
         return () => { assertCurrent(); trackMemory?.(); };
       }
-      return beforeEffect().then(() => () => { assertCurrent(); trackMemory?.(); });
+      return beforeEffect().then(() => () => { assertCurrent(); trackMemory?.(); },
+        // A refused write never reaches its rows: what it would have made of the Session is not known.
+        error => { watch.invalidate(sessionsOf(context), true); throw error; });
     },
   };
 }
 
 function createGuardedStorages(
   base: NodeHost["storage"],
+  watch: SessionWatch,
   calls: AsyncLocalStorage<EffectFrame>,
   beforeEffect: () => Promise<void>,
   assertCurrent: () => void,
@@ -312,10 +355,10 @@ function createGuardedStorages(
     ...(base.observations === undefined ? {} : { observations: base.observations.bind(base) }),
     get: input => base.get(input), list: input => base.list(input), readSecure: input => base.readSecure(input),
     remove: input => base.remove(input), purge: input => base.purge(input), discard: input => base.discard(input),
-    commit: input => commitRuntime(() => base.commit(input), [input]),
-    commitBatch: inputs => commitRuntime(() => base.commitBatch(inputs), inputs),
+    commit: input => commitRuntime(() => commitWatched(base, watch, [input], () => base.commit(input)), [input]),
+    commitBatch: inputs => commitRuntime(() => commitWatched(base, watch, inputs, () => base.commitBatch(inputs)), inputs),
     ...(base.commitGuarded === undefined ? {} : {
-      commitGuarded: (inputs, check) => commitRuntime(() => base.commitGuarded!(inputs, check), inputs),
+      commitGuarded: (inputs, check) => commitRuntime(() => commitWatched(base, watch, inputs, () => base.commitGuarded!(inputs, check)), inputs),
     }),
   };
   JUDGED_STORAGES.add(runtimeStorage);
@@ -347,8 +390,7 @@ function wrapMemoryCapability<T extends object>(calls: AsyncLocalStorage<EffectF
 
 /** Per-invocation SDK commit checks; accepted runs detach from the start call before driving background work. */
 export function prologueEffects(host: NodeHost): PrologueEffects {
-  const observers = new Set<SessionObserver>();
-  const pending = new Map<string, number>();
+  const watch = new SessionWatch();
   let closed = false;
   // `start` marks a run start's frame; `refused` is set once that start's own authority said no. From then on only the SDK's
   // own bookkeeping of that refusal on the step's board still lands without asking again (`refusalOnly`; the third C-09
@@ -362,13 +404,12 @@ export function prologueEffects(host: NodeHost): PrologueEffects {
   const calls = new AsyncLocalStorage<EffectFrame>();
   const memoryState: MemoryWriteCounters = { writes: 0, writing: 0 };
 
-  const observeSessionWrites = (ids: readonly string[]): AgentSessionWriteObservation => {
+  const observeSessionWrites = (ids: readonly string[], options?: { goes_on?: boolean }): AgentSessionWriteObservation => {
     if (closed) throw agentErrors.capability_unavailable("Session write observation is closed", { key: "common.error.invalid" });
-    const observation: SessionObserver = { keys: new Set(ids), invalid: ids.some(id => pending.has(id)), closed: false };
-    observers.add(observation);
+    const observation = watch.observe(ids, options?.goes_on === true);
     return { assert_current() {
       if (closed || observation.closed || observation.invalid) throw agentErrors.memory_read_changed("The observed source session changed after preparation", { key: "common.error.conflict" });
-    }, dispose() { observation.closed = true; observers.delete(observation); } };
+    }, dispose() { observation.closed = true; watch.observers.delete(observation); } };
   };
   const observeMemoryWrites = () => {
     const observed = memoryState.writes;
@@ -389,8 +430,8 @@ export function prologueEffects(host: NodeHost): PrologueEffects {
     try { requireSynchronous(frame.control.assert_current(), "The final authorization check must be synchronous"); } catch (error) { if (frame.start) frame.refused = true; throw error; }
   };
 
-  const storageGuard = createStorageGuard(calls, pending, observers, memoryState, beforeEffect, assertCurrent);
-  const { storage, runtimeStorage } = createGuardedStorages(host.storage, calls, beforeEffect, assertCurrent);
+  const storageGuard = createStorageGuard(calls, watch, memoryState, beforeEffect, assertCurrent);
+  const { storage, runtimeStorage } = createGuardedStorages(host.storage, watch, calls, beforeEffect, assertCurrent);
 
   const call = <T>(control: AgentMemoryExecutionControl, work: () => Promise<T>): Promise<T> =>
     calls.run({ control, active: true, accepted: false }, work);
@@ -437,7 +478,7 @@ export function prologueEffects(host: NodeHost): PrologueEffects {
   };
   return {
     observeSessionWrites,
-    close() { closed = true; for (const observation of observers) observation.closed = true; observers.clear(); },
+    close() { closed = true; for (const observation of watch.observers) observation.closed = true; watch.observers.clear(); },
     host: { ...host, storage },
     runtimeHost: { ...host, storage: runtimeStorage },
     storageGuard, call, untilInputReceipt, guardStorage, memory, start, bindStart, acceptance, beforeEffect, assertCurrent, observeMemoryWrites,

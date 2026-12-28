@@ -44,7 +44,7 @@ async function stepOutRow(page: FeedPage, collapse: () => boolean, filter: () =>
   const at = rows.indexOf(row);
   const following = rows[at + 1] ?? rows[at - 1];
   const list = page.q("[data-feed-rows]");
-  // The reader closes instead of opening the next row, which would mark that one read; a narrow pane shows the list again.
+  // Return to the list without marking the next message as read.
   collapse();
   const change = () => {
     (row.closest("[data-feed-item-wrap]") ?? row).remove();
@@ -130,7 +130,7 @@ async function ignoreItem(
     // The list may have been drawn again while Feed answered: the row is the one on the page now.
     const status = state.quick === "saved" ? "saved" : value("status-filter", "active");
     const current = rowOf(page, itemId);
-    if (current && shownFeedRow(current) && !state.focusedItem && status !== "all" && status !== "archived") await stepOutRow(page, collapse, filter, current);
+    if (current && shownFeedRow(current) && (!state.focusedItem || state.quick === "unread") && status !== "all" && status !== "archived") await stepOutRow(page, collapse, filter, current);
     if (!host.scope.alive) return;
     if (stayed(view)) release();
   }
@@ -215,7 +215,7 @@ async function runItemAction(
   }
 }
 
-function bindStageKeys(page: FeedPage, setFilterOpen: (open: boolean, scrollTop?: number) => void, select: StageSelect): void {
+function bindStageKeys(page: FeedPage, setFilterOpen: (open: boolean, scrollTop?: number) => void): void {
   const { host, q, all } = page;
   page.listen("keydown", event => {
     const target = event.target instanceof Element ? event.target : null;
@@ -230,13 +230,17 @@ function bindStageKeys(page: FeedPage, setFilterOpen: (open: boolean, scrollTop?
       }
       const openMenu = host.root.querySelector<HTMLDetailsElement>("details[open]");
       if (openMenu) { openMenu.open = false; openMenu.querySelector("summary")?.focus(); event.preventDefault(); }
+      else if (!event.defaultPrevented && !sourcesDialog?.hasAttribute("aria-busy")) {
+        const back = q<HTMLButtonElement>("[data-feed-entry-detail]:not([hidden]) [data-feed-collapse]");
+        if (back) { event.preventDefault(); back.click(); }
+      }
       return;
     }
     const row = target?.closest<HTMLElement>(ENTRY);
     if (!row || !["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return;
     const rows = all(ENTRY).filter(shownFeedRow), index = rows.indexOf(row);
     const next = event.key === "Home" ? rows[0] : event.key === "End" ? rows.at(-1) : rows[index + (event.key === "ArrowDown" ? 1 : -1)];
-    if (next) { event.preventDefault(); next.focus(); void select(next.dataset.feedEntryId!, true).catch(error => page.error(error)); }
+    if (next) { event.preventDefault(); row.tabIndex = -1; next.tabIndex = 0; next.focus(); }
   });
 }
 
@@ -273,7 +277,20 @@ export function createStageActions(
       try { await page.refresh("more"); } finally { if (pager.isConnected) pager.disabled = false; }
       return;
     }
-    if (target.closest("[data-feed-collapse]")) { if (collapse()) await page.refresh(); return; }
+    if (target.closest("[data-feed-collapse]")) {
+      const id = state.selected;
+      if (collapse()) {
+        // An item-only read still in flight must not replace the list or consume its saved scroll position.
+        page.change();
+        const check = page.guard();
+        await page.refresh();
+        // A slow re-read must not steal focus from a search or another article.
+        if (!page.holds(check) || document.activeElement !== document.body) return;
+      }
+      const row = page.all(ENTRY).find(item => item.dataset.feedEntryId === id && shownFeedRow(item));
+      (row ?? q("[data-feed-quick][aria-pressed=true]"))?.focus({ preventScroll: true });
+      return;
+    }
     if (target.closest("[data-retry-feed-detail]")) { if (state.selected) await select(state.selected, true); return; }
     const quickButton = target.closest<HTMLElement>("[data-feed-quick]");
     if (quickButton) { state.quick = quickButton.dataset.feedQuick || "all"; reload(); return; }
@@ -309,6 +326,6 @@ export function createStageActions(
     if (!row) return;
     await select(row.dataset.feedEntryId!, true);
   };
-  bindStageKeys(page, setFilterOpen, select);
+  bindStageKeys(page, setFilterOpen);
   return click;
 }

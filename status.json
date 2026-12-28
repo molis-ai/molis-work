@@ -1,6 +1,6 @@
 {
-  "revision": "492fe13b3cb208eb9d558a3bfed7d27d5a78dd40",
-  "generatedAt": "2026-12-28T07:18:34Z",
+  "revision": "e26ba98b2dcd1d83a52b68d47396802d42015bd6",
+  "generatedAt": "2026-12-28T07:39:17Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 5,
@@ -8974,7 +8974,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/492fe13b3cb208eb9d558a3bfed7d27d5a78dd40/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/e26ba98b2dcd1d83a52b68d47396802d42015bd6/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10576,16 +10576,8 @@
       "title": "灵光 · 从目录打开记录并保护离开时的编辑"
     },
     {
-      "number": 4400,
-      "title": "图片 · 目录按任务状态查找，离开新建页时保留草稿"
-    },
-    {
       "number": 4401,
       "title": "Diff · 从统一目录切换已有的对比来源"
-    },
-    {
-      "number": 4403,
-      "title": "目标 · 统一目录搜索并按等待和进行中筛选"
     },
     {
       "number": 4404,
@@ -10602,10 +10594,6 @@
     {
       "number": 4407,
       "title": "风险 · 通过统一目录搜索并打开风险条目"
-    },
-    {
-      "number": 4408,
-      "title": "定时任务 · 统一目录搜索和任务打开入口"
     },
     {
       "number": 4409,
@@ -10910,6 +10898,14 @@
     {
       "number": 4491,
       "title": "设备登录只共用同一来源和数据目录的轮询"
+    },
+    {
+      "number": 4492,
+      "title": "图片草稿只显示一个可用的模型设置入口"
+    },
+    {
+      "number": 4493,
+      "title": "创作台先预览草稿，收起重置和删除操作"
     }
   ]
 }

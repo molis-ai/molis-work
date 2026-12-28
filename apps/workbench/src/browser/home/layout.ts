@@ -41,7 +41,9 @@ export type LayoutEdit =
   | { kind: "set"; id: string; change: BlockChange }
   | { kind: "add"; blocks: readonly HomeBlock[]; before?: string | null }
   /** New content for a block of the person's own: what it showed stays as it was, for undo to bring back. */
-  | { kind: "piece"; id: string; piece_id: string }
+  | { kind: "piece"; id: string; piece_id: string; name?: string }
+  /** The whole page at once: a suggestion the person agreed to. */
+  | { kind: "all"; blocks: readonly HomeBlock[] }
   | { kind: "remove"; id: string }
   | RowEdit;
 type RowEdit =
@@ -76,6 +78,7 @@ function editRows(rows: HomeRowOverride[], edit: RowEdit): HomeRowOverride[] {
 export function editLayout(blocks: readonly HomeBlock[], edit: LayoutEdit, rows: readonly HomeRowOverride[] = []): HomeLayout | null {
   const next = [...blocks], held = rows.map(row => ({ ...row, subject: { ...row.subject } }));
   if (edit.kind === "row-hide" || edit.kind === "row-form" || edit.kind === "row-restore" || edit.kind === "row-reset-hidden") return withRows(next, editRows(held, edit));
+  if (edit.kind === "all") return withRows([...edit.blocks], held);
   const insert = (block: HomeBlock, before: string | null | undefined) => {
     const at = before == null ? -1 : next.findIndex(entry => entry.id === before);
     next.splice(at < 0 ? next.length : at, 0, block);
@@ -89,7 +92,7 @@ export function editLayout(blocks: readonly HomeBlock[], edit: LayoutEdit, rows:
   if (!block) return null;
   if (edit.kind === "piece") {
     if (block.kind !== "piece") return null;
-    next[at] = { ...block, piece_id: edit.piece_id };
+    next[at] = { ...block, piece_id: edit.piece_id, ...(edit.name && !block.name ? { name: edit.name } : {}) };
   } else if (edit.kind === "remove") {
     if (!isRemovable(block, next)) return null;
     next.splice(at, 1);

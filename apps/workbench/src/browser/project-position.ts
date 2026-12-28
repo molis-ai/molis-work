@@ -27,10 +27,11 @@ export function reconcileSurfaceRows(root: HTMLElement, html: string, retainedMa
   template.content.querySelectorAll("[data-home-row-open] .mw-presentation__row-title").forEach(node => node.setAttribute("role", "button"));
   const retained = "[data-home-row], [data-surface-correction-reason], .surface-correction-default";
   template.content.querySelectorAll(retained).forEach(node => retainedMarkup.set(node, node.outerHTML));
-  const branch = "[data-home-cell], [data-home-group], .home-rows";
+  const branch = "[data-home-cell], .home-cell__body, [data-home-group], .home-rows";
   const key = (node: Element) => node.getAttribute("data-home-row") ?? node.getAttribute("data-home-cell") ?? node.getAttribute("data-home-group") ?? (node.matches(branch) ? node.className + " " + (node.getAttribute("data-home-rows") ?? "") : null);
   function patch(parent: Element, incoming: HTMLCollection) {
     const current = new Map([...parent.children].map(node => [key(node), node]));
+    const wanted = new Set([...incoming].map(key));
     let next = parent.firstElementChild;
     for (const candidate of [...incoming]) {
       const id = key(candidate), old = id === null ? next : current.get(id);
@@ -46,7 +47,12 @@ export function reconcileSurfaceRows(root: HTMLElement, html: string, retainedMa
         for (const attr of [...candidate.attributes]) if (old.getAttribute(attr.name) !== attr.value) old.setAttribute(attr.name, attr.value);
         patch(old, candidate.children); node = old;
       }
-      if (node !== next) parent.insertBefore(node, next);
+      // What is no longer there goes first, so what stays need not move: a frame that is moved loads again and loses what was in it.
+      while (node === old && next && next !== node && (key(next) === null || !wanted.has(key(next)))) { const gone: Element = next; next = gone.nextElementSibling; gone.remove(); }
+      if (node !== next) {
+        const mover = parent as Element & { moveBefore?(node: Element, before: Element | null): void };
+        if (node === old && mover.moveBefore) mover.moveBefore(node, next); else parent.insertBefore(node, next);
+      }
       next = node.nextElementSibling;
     }
     while (next) { const stale = next; next = next.nextElementSibling; stale.remove(); }

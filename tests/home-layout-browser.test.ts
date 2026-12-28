@@ -358,6 +358,7 @@ test("ui-04 production project-home.ts entry lazy-mounts custom_page blocks into
     btoa,
     crypto,
     CSS: { escape: (v: string) => v },
+    getComputedStyle: () => ({ getPropertyValue: () => "", fontFamily: "sans-serif", colorScheme: "light" }),
     t: textFn,
     molisText: {
       locale: () => "en",

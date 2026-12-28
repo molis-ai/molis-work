@@ -1,14 +1,14 @@
-import { webSurfaceSession } from "@molis-ai/molis-work-host-base";
+import { activeLocale, webSurfaceSession } from "@molis-ai/molis-work-host-base";
 import type { HostHomeParts, HostPersonEntry } from "./project-host-ports.js";
 import { randomUUID } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { PROJECT_WORKSPACE_PROVIDER_ID, partitionPluginActions } from "@molis-ai/molis-work-contracts/modules/projects";
-import { ActionError, LOCAL_PERSON_ACTOR_ID, READ_ONLY_EFFECTS, actionResultSubject, bindActionClient, narrowAllowedEffects, requireSynchronous, type ActionCallContext, type ActionClient, type ActionDefinition, type ActionSubject, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, LOCAL_PERSON_ACTOR_ID, READ_ONLY_EFFECTS, actionResultSubject, bindActionClient, narrowAllowedEffects, requireSynchronous, type ActionCallContext, type ActionClient, type ActionDefinition, type ActionReference, type ActionSubject, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { PRESENTATION_FORM_KINDS } from "@molis-ai/molis-work-contracts/platform/presentation";
 import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { SURFACES_PROVIDER_ID, homeLayoutActions, surfaceCompositionActions, type HomeLayoutSave, type HomeLayoutState, type SurfaceBlockRequest, type SurfaceHomeEnable, type SurfacePluginCard } from "@molis-ai/molis-work-contracts/services/surface-composition";
-import type { HomeFiguresAnswer, HomeLayoutAnswer, HomeOffersAnswer, SurfaceHomeDisplay } from "@molis-ai/molis-work-design-system";
+import type { HomeArrangeAsk, HomeDrawAsk, HomeFiguresAnswer, HomeLayoutAnswer, HomeOffersAnswer, SurfaceHomeDisplay } from "@molis-ai/molis-work-design-system";
 import { canonicalJsonText, isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import { createHomeLayouts, startSurfaceRead } from "@molis-ai/molis-work-service-surfaces";
 import type { AssetBlobRecord } from "@molis-ai/molis-work-storage";
@@ -35,6 +35,7 @@ import {
   positionOfferIntent, positionRecovery, takePositionOffer, withPositionOfferWindow, type OfferWindow,
 } from "./surface-position-offers.js";
 import { composeSurface, displayValues, preparePositionPlacement, projectSurfaceContext, slotOperation, surfaceSlotLabels, type RetainedSlotControls, type SlotPreparation } from "./surface-project-read.js";
+import { createHomeAssist, draftHomeAction, homePageActions } from "./surface-home-assist.js";
 import { HOME_PICTURE_PATH, homePicture, keepHomePicture, readHomePictureBody, releaseHomePictures, sendHomePicture } from "./surface-home-pictures.js";
 import { readLocalWebBody, sendLocalWebJson, sendLocalWebRefusal, writeLocalJson } from "./web-http.js";
 import { projectRoutePrefix, type ProjectRequestContext } from "./web-project-context.js";
@@ -320,6 +321,7 @@ type HomeIntent = { kind: "read"; recent_reader?: string; slice?: string; slice_
   | { kind: "correct"; correction: NonNullable<ReturnType<typeof positionCorrection>> }
   | { kind: "figures"; asked: { id: string; block: SurfaceBlockRequest }[] } | { kind: "available" }
   | ({ kind: "layout"; change: "save" } & HomeLayoutSave) | { kind: "layout"; change: "read" | "undo" | "reset" }
+  | { kind: "arrange"; ask: HomeArrangeAsk } | { kind: "draw"; ask: HomeDrawAsk } | { kind: "prepare"; reference: Required<ActionReference>; input: unknown } | { kind: "run"; reference: Required<ActionReference>; input: unknown }
   | { kind: "picture-keep"; content: Uint8Array } | { kind: "picture"; asset: string };
 
 const invalidHome = () => new ActionError("actions.input_invalid", "Invalid home request", { text_key: "common.error.invalid" });
@@ -345,6 +347,19 @@ function homeIntent(body: Record<string, unknown>, click: boolean): HomeIntent {
     }
     if ((layout.change === "read" || layout.change === "undo" || layout.change === "reset") && Object.keys(layout).length === 1) return { kind: "layout", change: layout.change };
     throw invalidHome();
+  }
+  if (Object.hasOwn(body, "arrange") || Object.hasOwn(body, "draw")) {
+    const ask = body.arrange ?? body.draw;
+    if (Object.keys(body).length !== 1 || !isRecord(ask) || typeof ask.request !== "string" || !ask.request.trim()) throw invalidHome();
+    if (body.draw) return { kind: "draw", ask: ask as unknown as HomeDrawAsk };
+    if (!Array.isArray(ask.places) || !ask.places.every(place => isRecord(place) && typeof place.ref === "string")) throw invalidHome();
+    return { kind: "arrange", ask: ask as unknown as HomeArrangeAsk };
+  }
+  if (Object.hasOwn(body, "prepare") || Object.hasOwn(body, "run")) {
+    const ask = body.prepare ?? body.run;
+    if (Object.keys(body).length !== 1 || !isRecord(ask) || !isRecord(ask.reference) || typeof ask.reference.provider_id !== "string" || typeof ask.reference.capability_id !== "string") throw invalidHome();
+    const asked = { reference: { provider_id: ask.reference.provider_id, capability_id: ask.reference.capability_id }, input: ask.input };
+    return body.prepare ? { kind: "prepare", ...asked } : { kind: "run", ...asked };
   }
   if (Object.hasOwn(body, "available")) {
     if (Object.keys(body).length !== 1 || body.available !== true) throw invalidHome();
@@ -537,6 +552,21 @@ export function projectSurfaceHome(host: LocalHost<MolisWorkProjectRuntime>, own
         if (intent.change !== "read") releaseHomePictures(context.homeDirectory, { actor_id: caller.actor_id, project_id: reference.project_id }, () => createHomeLayouts(runtime.store.db, caller).pieces());
         // A page that saved has what it sent; one that stepped back may be shown content it never had.
         deliver({ ...state, ...(intent.change === "save" ? {} : shownPieces(state)) } satisfies HomeLayoutAnswer);
+        return true;
+      }
+      if (intent.kind === "arrange" || intent.kind === "draw") {
+        const current = () => requireSynchronous(transport.assert_authority_current?.()), assist = createHomeAssist(context.homeDirectory);
+        const call = { signal, async beforeDispatch() { await transport.beforeEffect(); current(); } };
+        const answer = intent.kind === "arrange" ? await assist.arrange(intent.ask, call) : await assist.draw(intent.ask, homePageActions(await bindActionClient(client, () => caller).discover()), call);
+        current(); deliver(answer);
+        return true;
+      }
+      if (intent.kind === "prepare" || intent.kind === "run") {
+        const { card, view, input } = await draftHomeAction(context.homeDirectory, client, caller, intent, activeLocale());
+        requireSynchronous(transport.assert_authority_current?.());
+        if (intent.kind === "prepare") { deliver(card); return true; }
+        const output = await exactClickClient(client, caller, view).invoke({ ...intent.reference, operation: view.operation, action: view.action }, input, { ...transport, signal });
+        deliver({ output: output ?? null });
         return true;
       }
       if (intent.kind === "picture-keep" || intent.kind === "picture") {

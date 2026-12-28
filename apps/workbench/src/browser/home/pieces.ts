@@ -1,5 +1,6 @@
 import type { HomeBlock, HomePieceContent } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import { escapeHtml as e, renderButton, say } from "@molis-ai/molis-work-plugin-sdk/ui";
+import type { Drawing } from "./asking.js";
 import { inkHtml, type InkPen } from "./ink.js";
 
 // What the person puts on the home themself: a picture and a drawing, and the tools for each beside it.
@@ -10,6 +11,8 @@ export interface PieceView {
   /** Where a picture of the person's is read from. */
   picture(asset: string): string;
   pen: InkPen;
+  /** What the assistant is doing for a block it draws. */
+  drawing(blockId: string): Drawing | undefined;
 }
 
 /** The caption stands under the picture and is its text for whoever cannot see it, so it is read out once. */
@@ -35,6 +38,13 @@ export function pieceTools(block: Extract<HomeBlock, { kind: "piece" }>, piece: 
   if (piece?.kind === "picture") {
     return `<div class="home-cell__fields"><input class="mw-input home-cell__caption" data-home-cell-caption="${e(block.id)}" value="${e(piece.alt)}" aria-label="${e(word("workbench.home.picture.caption"))}" placeholder="${e(word("workbench.home.picture.caption-hint"))}">${
       act(word("workbench.home.picture.replace"), "own:replace:" + of)}</div>`;
+  }
+  if (piece?.kind === "page") {
+    const asked = view.drawing(block.id), making = asked?.state === "making", made = Boolean(piece.html), label = word(made ? "workbench.home.draw.change" : "workbench.home.draw.what");
+    return `<div class="home-draw"><textarea class="mw-input home-cell__text" rows="2" data-home-draw="${e(block.id)}" aria-label="${e(label)}" placeholder="${e(word(made ? "workbench.home.draw.change-hint" : "workbench.home.draw.what-hint"))}"${making ? " readonly" : ""}>${e(asked?.request ?? "")}</textarea>${
+      making ? `<span role="status"><span class="mw-spinner" aria-hidden="true"></span>${e(word("workbench.home.draw.making"))}</span>${act(word("workbench.home.ask.stop"), "ask:stop:" + of)}`
+        : renderButton({ label: word(made ? "workbench.home.draw.change-do" : "workbench.home.draw.do"), variant: "primary", size: "sm", icon: "sparkles", attrs: { "data-home-control": "ask:draw:" + of } })}${
+      asked?.state === "failed" ? `<p class="home-ask__trouble" role="alert">${e(asked.reason ?? "")}</p>` : ""}</div>`;
   }
   if (piece?.kind !== "ink") return "";
   const { pen } = view;

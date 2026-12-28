@@ -155,6 +155,21 @@ export const RECURRENCE_READ = definePlatformPrompt({
   body: promptBody("calendar.recurrence-read"),
 });
 
+/** The person says how the home should be arranged, or what to draw on it (decision 130). */
+const SURFACES_OWNER = "system:surfaces";
+export const HOME_ARRANGE = definePlatformPrompt({
+  owner_id: SURFACES_OWNER, prompt_id: "home.arrange", kind: "instruction", class: "editable", reply_language: "follow",
+  title: { key: "workbench.agent-home-prompt.arrange.title" }, purpose: { key: "workbench.agent-home-prompt.arrange.purpose" },
+  used_by: [{ key: "workbench.agent-home-prompt.used-by" }],
+  body: promptBody("home.arrange"),
+});
+export const HOME_DRAW = definePlatformPrompt({
+  owner_id: SURFACES_OWNER, prompt_id: "home.draw", kind: "instruction", class: "editable", reply_language: "follow",
+  title: { key: "workbench.agent-home-prompt.draw.title" }, purpose: { key: "workbench.agent-home-prompt.draw.purpose" },
+  used_by: [{ key: "workbench.agent-home-prompt.used-by" }],
+  body: promptBody("home.draw"),
+});
+
 /** Desktop action risk gate (C-08, Decision 88 / Ruling 28 D9): an internal prompt: a safety gate nobody edits. */
 export const COMPUTER_OWNER = "system:computer";
 export const COMPUTER_ACTION_RISK = definePlatformPrompt({

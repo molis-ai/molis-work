@@ -300,7 +300,16 @@ export const PROJECT_HOME_STYLES = /* @__PURE__ */ (() => {
   .home-cell .mw-first-page__section, .home-cell .mw-first-page__facts, .home-cell .mw-first-page__lede { margin-block-start: 0; }
   .home-cell.is-tinted > .home-cell__body { padding: 14px 18px; border-radius: 14px; background: var(--mist, color-mix(in srgb, var(--ink) 4%, var(--paper))); }
   .home-cell:is(.is-untitled, .is-editing) .mw-first-page__section > h2 { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); }
-  .home-edit { position: sticky; inset-block-start: -34px; z-index: 4; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 14px; min-block-size: 48px; padding-block: 8px; background: var(--paper); }
+  .home-edit { position: sticky; inset-block-start: -34px; z-index: 4; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 14px; min-block-size: 48px; padding-block: 8px; background: var(--paper); margin-inline: -16px; padding-inline: 16px; }
+  .home-edit.is-proposal { gap: 8px 14px; } .home-edit__why { flex: 1 1 260px; margin: 0; font-size: 14px; line-height: 22px; text-wrap: pretty; }
+  .home-ask { margin-block-start: -18px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; > input { flex: 1 1 220px; } > [role="status"] { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); font-size: 13px; } }
+  .home-ask__trouble { flex: 1 0 100%; margin: 0; font-size: 13px; line-height: 20px; color: var(--ink); }
+  .home-ask__changes { flex: 1 0 100%; order: 3; display: flex; flex-wrap: wrap; gap: 6px; }
+  .home-ask__change { display: inline-flex; align-items: center; gap: 2px; padding: 2px 2px 2px 10px; border-radius: 999px; background: color-mix(in srgb, var(--ink) 6%, var(--paper)); font-size: 13px; line-height: 20px; overflow-wrap: anywhere;
+    button { display: grid; place-items: center; inline-size: 24px; block-size: 24px; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--muted); cursor: pointer; &:hover { color: var(--ink); background: var(--nav-hover); } svg { inline-size: 12px; block-size: 12px; } } }
+  .home-draw { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; > [role="status"] { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); font-size: 13px; } }
+  .home-draw__broke { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-block-start: 8px; color: var(--muted); font-size: 13px; line-height: 20px; }
+  .home-draw__card { margin-block-start: 12px; }
   .home-edit__said { flex: 1 1 260px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 13px; line-height: 20px; }
   .home-edit__how { color: var(--muted); font-size: var(--type-note-size, 12px); line-height: 18px; text-wrap: pretty; }
   .home-edit__acts, .home-cell__fields { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
@@ -334,6 +343,7 @@ export const PROJECT_HOME_STYLES = /* @__PURE__ */ (() => {
     s { inline-size: var(--w, 100%); block-size: 4px; border-radius: 2px; } em { flex: 1; block-size: 34px; border-radius: 5px; background: color-mix(in srgb, var(--ink) 18%, var(--paper)); } i { inline-size: 60%; block-size: 4px; border-radius: 2px; background: linear-gradient(90deg, var(--ink) var(--w), var(--line) var(--w)); }
     svg { inline-size: 100%; block-size: 100%; path { fill: none; stroke: var(--ink); stroke-width: 2; vector-effect: non-scaling-stroke; } } }
   .home-add__mini:is([data-look="list"], [data-look="text"], [data-look="progress"]) { flex-direction: column; align-items: flex-start; gap: 7px; }
+  .home-add__mini[data-look="page"] svg { inline-size: 22px; block-size: 22px; color: var(--muted); }
   .home-add__mini[data-look="columns"] { align-items: flex-end; }
   .home-add__tile:is(:hover, :focus-visible) .home-add__mini { background: color-mix(in srgb, var(--ink) 8%, var(--paper)); }
   .home-groups button:focus-visible { outline: var(--focus-stroke, 2px solid var(--accent)); outline-offset: 2px; }

@@ -34,7 +34,6 @@ import { assistantSessionLifecycleProblem, assistantWorkEnding } from "./assista
 
 export { readRoundChanges, roundModel, roundSkillPicks, workView } from "./assistant-round-projection.js";
 
-/** A role a Plugin running in the scope offers, as a work lists it: by the Plugin's id and the role's id. */
 /**
  * The one offered role a Plugin id (its `plugin_uuid`) and role id name in this scope. The same role offered twice, as when the Plugin
  * runs both in the project and in the Home, is one identity found twice and refused; a role of the same id from another Plugin is
@@ -48,6 +47,7 @@ function pickScopedRole<T extends ScopedRole>(scoped: readonly T[], pluginId: st
   return only;
 }
 
+/** A role a Plugin running in the scope offers, as a work lists it: by the Plugin's id and the role's id. */
 const roleMethod = ({ role }: ScopedRole): Extract<AssistantMethod, { kind: "role" }> => ({ kind: "role", plugin_id: role.owner_id, role_id: role.role_id,
   plugin_title: pluginTitleOf(role), name: role.name, summary: role.purpose });
 

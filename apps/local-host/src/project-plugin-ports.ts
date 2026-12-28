@@ -411,7 +411,7 @@ export function projectActionInstallationsIn({ store, project_id }: MolisWorkPro
 export function homeActionInstallationsIn(localHost: Pick<HostHomeParts, "shelf">) {
   return {
     get: (id: string) => localHost.shelf?.installation(id),
-    manifest: (id: string) => localHost.shelf?.manifestOf(id),
+    manifest: (id: string) => localHost.shelf?.installation(id) ? localHost.shelf.manifest : undefined,
     text: runningHomePluginText(localHost),
   };
 }

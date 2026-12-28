@@ -195,7 +195,8 @@ test("C3-4: in-flight image generation avoids 200ms SQLite polling, catches pull
   const originalPrepare = DatabaseSync.prototype.prepare;
   let sqlitePrepares = 0;
   const spy = t.mock.method(DatabaseSync.prototype, "prepare", function (this: DatabaseSync, ...args: Parameters<DatabaseSync["prepare"]>) {
-    sqlitePrepares += 1;
+    // The Home's search index refreshes in the background when its providers register: that read is nobody's picture.
+    if (!new Error().stack?.includes("/horizontal/search/")) sqlitePrepares += 1;
     return originalPrepare.apply(this, args);
   });
 

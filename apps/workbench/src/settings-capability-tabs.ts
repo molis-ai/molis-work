@@ -23,6 +23,8 @@ export function renderMemorySettings({ scope, projectId, projects }: { scope: "p
   const button = (label: string, attrs: Record<string, string>, variant: "secondary" | "danger-outline" = "secondary") => renderButton({ label, variant, size: "sm", attrs });
   return `<section class="settings-document memory-settings" aria-labelledby="memory-title" data-memory-settings data-memory-scope="${scope}" data-project="${escapeHtml(projectId ?? "")}" data-memory-projects="${escapeHtml(JSON.stringify(choices))}">
     <header class="settings-page-heading"><h1 id="memory-title">${escapeHtml(text(personal ? "workbench.settings-memory.memory" : "workbench.settings-memory.project-memory"))}</h1><p>${escapeHtml(text(personal ? "workbench.settings-memory.lead" : "workbench.settings-memory.project-lead"))}</p></header>
+    ${renderSettingRow({ name: text("workbench.settings-memory.open"), hint: text("workbench.settings-memory.open-hint"),
+        control: renderButton({ label: text("workbench.settings-memory.open-it"), size: "sm", variant: "secondary", href: objectLink(projectId ?? PERSONAL_SPACE_PROJECT_ID, { surface: "memory" }), attrs: { "data-work-surface-link": "memory" } }) })}
     <p class="settings-form-error" data-memory-error role="alert" hidden></p>
     ${renderSettingsSection({ title: text("workbench.settings-memory.how"), id: "memory-how-title", body: `
       ${pref("auto", text("workbench.settings-memory.by-itself"), text("workbench.settings-memory.by-itself-hint"))}
@@ -33,8 +35,6 @@ export function renderMemorySettings({ scope, projectId, projects }: { scope: "p
       body: `<div data-memory-who aria-live="polite"><p class="settings-muted">${uiText("workbench.settings-memory.loading")}</p></div><p class="mw-settings-section__note">${uiText("workbench.settings-memory.who-note")}</p>` })}
     ${renderSettingsSection({ title: text("workbench.settings-memory.take"), id: "memory-take-title", body: `
       <div data-memory-unfinished hidden>${renderSettingRow({ name: text("workbench.settings-memory.unfinished"), hint: "", hintAttrs: { "data-memory-unfinished-count": true }, control: button(text("workbench.settings-memory.unfinished-go-on"), { "data-memory-go-on": "" }) })}</div>
-      ${renderSettingRow({ name: text("workbench.settings-memory.open"), hint: text("workbench.settings-memory.open-hint"),
-        control: renderButton({ label: text("workbench.settings-memory.open-it"), size: "sm", variant: "secondary", href: objectLink(projectId ?? PERSONAL_SPACE_PROJECT_ID, { surface: "memory" }), attrs: { "data-work-surface-link": "memory" } }) })}
       ${renderSettingRow({ name: text("workbench.settings-memory.export"), hint: text("workbench.settings-memory.export-hint"), control: button(text("workbench.settings-memory.export"), { "data-memory-export": "" }) })}
       ${renderSettingRow({ name: text("workbench.settings-memory.import"), hint: text("workbench.settings-memory.import-hint"),
         control: `<label class="mw-btn mw-btn--secondary mw-btn--sm">${uiText("workbench.settings-memory.import-choose")}<input type="file" accept="application/json,.json" data-memory-import hidden></label>` })}
@@ -87,7 +87,7 @@ export function renderKitSettings({ projectId }: { projectId: string | null }): 
     <select class="mw-select" data-slot="select" data-kit-group aria-label="${readText("workbench.kit.filter-state")}">${options([["all", readText("workbench.settings-knowledge.all-states")], ["on", readText("workbench.appearance-picker.use")], ["na", readText("workbench.kit.needs-attention")], ["off", readText("workbench.kit.inactive")]])}</select>
     <span class="kit-spacer"></span>
     ${projectId ? "" : `<a class="mw-btn mw-btn--ghost" href="/settings/library" data-kit-all-capabilities>${icon("book")}<span>${readText("workbench.kit.all-capabilities")}</span></a>`}
-    <span class="kit-io">${renderButton({ label: t.text("workbench.skill-authoring.new-skill"), variant: "secondary", icon: "plus", attrs: { "data-kit-act": "skill-new" } })}${renderButton({ label: t.text("workbench.kit.import-file"), variant: "secondary", icon: "upload", attrs: { "data-kit-act": "import" } })}${renderButton({ label: t.text("workbench.characters.import-local"), variant: "ghost", icon: "download", attrs: { "data-kit-act": "import-local" } })}<input type="file" accept=".json,application/json" data-kit-file hidden></span>
+    <span class="kit-io">${renderButton({ label: t.text("workbench.skill-authoring.new-skill"), variant: "secondary", icon: "plus", attrs: { "data-kit-act": "skill-new" } })}${renderButton({ label: t.text("workbench.kit.import-file"), variant: "secondary", icon: "upload", attrs: { "data-kit-act": "import" } })}${renderButton({ label: t.text("workbench.kit.find-local-skills"), variant: "ghost", icon: "download", attrs: { "data-kit-act": "import-local" } })}<input type="file" accept=".json,application/json" data-kit-file hidden></span>
   </div>
   <div data-kit-notice hidden></div><div class="mw-form" data-kit-local-import hidden></div>
   <div data-kit-body></div>

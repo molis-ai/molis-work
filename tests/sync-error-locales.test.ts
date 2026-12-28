@@ -12,7 +12,7 @@ import { parseSpaceSyncPolicy, parseSyncRound, PersonalSync, syncNamespace, type
 import { pagesSyncSelection } from './fixtures/personal-sync-coordinator.js';
 import { syncOwnerPair } from './fixtures/runtime-personal-sync.js';
 import { LocalPersonalSync, serveSpaceSync } from '@molis-ai/molis-work-app-local-host/testing';
-import { runWithLocale, syncErrorKey } from '@molis-ai/molis-work-host-base';
+import { readWorkbenchText, runWithLocale, syncErrorKey } from '@molis-ai/molis-work-host-base';
 import { ensureStorageSpace, personalStorageSpace } from '@molis-ai/molis-work-storage';
 import { syncActionError, syncError as syncJournalError } from '@molis-ai/molis-work-sync-journal';
 import { syncRoundResponse } from './fixtures/sync-round.js';
@@ -68,20 +68,18 @@ test('the sync Host translates a saved round and a live refusal in each request 
     assert.match(refusal.error, disabled);
     assert.doesNotMatch(refusal.error, /private_collection_id|sync\./);
   }
-  for (const [serverCode, reason] of [
-    ['SYNC_READ_ONLY', 'sync.maintenance'], ['SYNC_INVALID_WRITE_MODE', 'sync.service_config_invalid'],
-  ]) {
+  for (const [serverCode, reason, key] of [
+    ['SYNC_READ_ONLY', 'sync.maintenance', 'workbench.sync-error.maintenance'],
+    ['SYNC_INVALID_WRITE_MODE', 'sync.service_config_invalid', 'workbench.sync-error.service-config-invalid'],
+    ['SYNC_INVALID_QUOTA', 'sync.service_config_invalid', 'workbench.sync-error.service-config-invalid'],
+  ] as const) {
     failure = serverCode;
     await service.run();
-    for (const [language, retained] of [
-      ['en', reason === 'sync.maintenance' ? /Local originals and queued changes are safe/ : /Local originals and queued changes are preserved/],
-      ['zh', /本机原件和待同步内容已保留/],
-      ['ja', reason === 'sync.maintenance' ? /端末の原本と同期待ちは保持されています/ : /端末の原本と同期待ちの変更は保持されています/],
-    ] as const) {
+    for (const language of ['en','zh','ja'] as const) {
       const response = await fetch(origin + '/api/sync', {headers:{'accept-language':language}});
       const status = await response.json();
       assert.deepEqual(status.problems, [{code:reason, details:{status:503, server_code:serverCode}}]);
-      assert.match(status.error, retained);
+      assert.equal(status.error, readWorkbenchText(key, language));
       assert.ok(!status.error.includes(serverCode));
     }
   }

@@ -1,6 +1,6 @@
 {
   "revision": "31309717a9e52c140b7f0e5bd7636ff40cfdef6d",
-  "generatedAt": "2026-12-28T07:57:43Z",
+  "generatedAt": "2026-12-28T08:00:21Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 5,
@@ -6805,14 +6805,16 @@
       "condition": "",
       "group": "active",
       "prs": [
-        "4482"
+        "4482",
+        "4494"
       ],
       "openPrs": [
-        "4482"
+        "4482",
+        "4494"
       ],
       "parts": [],
       "who": "yijunw0212",
-      "note": "开放 PR：#4482 lane/116-4-plan",
+      "note": "开放 PR：#4482 lane/116-4-plan、#4494 lane/116-4-memory-bank",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []

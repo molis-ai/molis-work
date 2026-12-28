@@ -1,6 +1,6 @@
 {
   "revision": "62561e4ef3dad27b3f9f00ca6948245f37d138cf",
-  "generatedAt": "2026-12-28T06:21:19Z",
+  "generatedAt": "2026-12-28T06:37:26Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 4,
@@ -10829,6 +10829,22 @@
     {
       "number": 4466,
       "title": "fix(sync-journal): 透传 ReplicaDatabase 包装器的事务与连接状态，避免顶层立即事务降级为 DEFERRED SAVEPOINT"
+    },
+    {
+      "number": 4467,
+      "title": "122-3 ③：找出事项之间的关联，定先后、收起、撤回（只有后台）"
+    },
+    {
+      "number": 4468,
+      "title": "修复讨论区撤回删除误用当前房间与切走后行内编辑态残留问题"
+    },
+    {
+      "number": 4469,
+      "title": "正常关掉应用时还在做的帮手，重开后对话接着做，不再一直等"
+    },
+    {
+      "number": 4470,
+      "title": "问题记录 · 统一目录查找与详情返回"
     }
   ]
 }

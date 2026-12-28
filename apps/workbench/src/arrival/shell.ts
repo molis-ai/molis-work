@@ -26,7 +26,7 @@ import type { WebProjectNavigation } from "../settings-navigation.js";
 import { renderPluginDirectoryData, type PluginDirectory } from "../plugin-directory.js";
 import { pluginDirectoryFor } from "../plugin-catalog.js";
 import { LOGIN_ENTRY_STYLES } from "../styles/arrival.js";
-import { agoWords, projectLineRunning, renderProjectLine, renderProjectLineFailed, type ProjectLineView } from "./project-line.js";
+import { agoWords, projectLineNow, projectLineRunning, renderProjectLine, renderProjectLineFailed, type ProjectLineView } from "./project-line.js";
 import type { ProjectLine } from "@molis-ai/molis-work-contracts/services/project-line";
 
 
@@ -229,7 +229,7 @@ export function createWorkbenchProjectChooserRenderer(p: ArrivalShellPrimitives)
     const first = projects.length || arrival.load_error ? [] : [{ id: "new", name: uiText.text("workbench.chooser.new-project"), href: "/onboarding?mode=new-project",
       when: uiText.text("workbench.chooser.start-here"), say: uiText.text("workbench.chooser.one-project-one-piece-of-work") }];
     const shown = [...first, ...rows];
-    const views = new Map(shown.map(row => [row.id, { project_id: row.id, personal: row.id === PERSONAL, line: arrival.lines?.[row.id]?.line ?? null,
+    const views = new Map(shown.map(row => [row.id, { project_id: row.id, personal: row.id === PERSONAL, line: projectLineNow(arrival.lines?.[row.id]?.line),
       live: arrival.live?.has(row.id) === true, description: arrival.lines?.[row.id]?.description ?? null } satisfies ProjectLineView]));
     const lineOf = (row: CreditRow): string => row.say !== undefined ? `<p class="credits-say"><span>${escapeHtml(row.say)}</span></p>` : renderProjectLine(views.get(row.id)!);
     const line = arrival.load_error

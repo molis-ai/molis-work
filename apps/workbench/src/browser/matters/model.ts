@@ -254,7 +254,7 @@ export function buildPathView(input: PathProjectionInput): PathView {
   const rest = just || starting ? read.now : read.now.slice(1), stage = just || starting ? undefined : read.now[0];
   const quiet = read.idle.filter(id => id !== starting), still = [true, false].map(begun => quiet.filter(id => begunBefore(view, id) === begun));
   // A matter behind another one is one row, whatever is asked in it: it comes up as a whole.
-  const waits = new Set<string | undefined>(), coming = read.ahead.filter(({ way, item_id }) => way.code !== "after" || !waits.has(item_id) && Boolean(waits.add(item_id)));
+  const waits = new Set<string>(), coming = read.ahead.filter(({ way, key, item_id = key }) => way.code !== "after" || !waits.has(item_id) && Boolean(waits.add(item_id)));
   const pair = pairing(input.linked, view, [stage?.item_id, ...rest.map(step => step.item_id), ...coming.map(step => step.item_id), ...still.flat()]);
   const paired = (id: string | undefined, title: string): Linkable & Pick<PathRowView, "of"> => { const it = pair(id), name = it.matter === undefined ? "" : itemName(view, it.matter); return { ...it, ...(name && name !== title ? { of: name } : {}) }; };
   const nowPaired = now && stage ? pair(stage.item_id) : {};

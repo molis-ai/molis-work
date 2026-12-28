@@ -139,8 +139,11 @@ export interface WorkPathNow extends WorkPathStep { reason: WorkPathReason }
  * (`first`) is done. `paused` stopped half way and goes on when they say so.
  */
 export interface WorkPathAhead extends WorkPathStep {
-  way: { code: "dated"; at: string } | { code: "put_off"; at: string | null } | { code: "running"; who: string } | { code: "paused"; since: string } | { code: "after"; first: string };
+  way: { code: "dated"; at: string } | { code: "put_off"; at: string | null } | { code: "running"; who: string } | { code: "paused"; since: string } | WorkPathAfter;
+  /** What it is for them once the time `way` gives has come; none for a day that is only a time, which then goes by. */
+  then?: WorkPathReason | WorkPathAfter;
 }
+interface WorkPathAfter { code: "after"; first: string }
 /** The person's matters as one line: `now` is what they can do, the first of them what stands before them; after it there is nothing for them. */
 export interface WorkPath {
   /** What is behind now, the latest first. */
@@ -182,6 +185,12 @@ const comes = (way: WorkPathAhead["way"]): number => !("at" in way) || way.at ==
 export const reasonOrder = (a: WorkPathReason, b: WorkPathReason): number => RANK[a.code] - RANK[b.code] || apart(since(a), since(b));
 /** Which of two things that come by themselves comes first: by its day, then what has none. */
 export const wayOrder = (a: WorkPathAhead["way"], b: WorkPathAhead["way"]): number => apart(comes(a), comes(b));
+/** Puts `more` into a line that is in order: what the line has keeps its place among itself. */
+export function mergeInOrder<Step>(line: readonly Step[], more: readonly Step[], before: (a: Step, b: Step) => number): Step[] {
+  const all = [...line];
+  for (const one of [...more].sort(before)) { const at = all.findIndex(other => before(one, other) < 0); all.splice(at < 0 ? all.length : at, 0, one); }
+  return all;
+}
 
 /**
  * The order of the line of matters (specs/work-mainline §4.1). Facts alone put one step before another: what the person chose, whose turn it is by
@@ -201,15 +210,19 @@ export function workPathOf({ mainline, itemOf, nameOf, completes, putOffs, now, 
   // Of a chain only its head is waited for, also where it had its own turn: what is behind another one itself is not the person's to go on with yet.
   for (const [then, first] of waits) if (!waits.has(first) && !waited.has(first)) waited.set(first, then);
   const ordered = (item: string | undefined): item is string => item !== undefined && (waits.has(item) || turns.has(item) || waited.has(item));
+  type Said = OwnReason | Extract<WorkPathReason, { code: "waited" }>;
+  /** What something for the person is by the orders they gave: now, and why, or behind another matter. */
+  const stands = (step: WorkPathStep, reason?: Said): WorkPathReason | WorkPathAfter | undefined => {
+    const item = step.item_id ?? "", first = waits.get(item), after = turns.get(item);
+    return mainline.first && keyOf(mainline.first) === step.key ? { code: "chosen" } : first !== undefined ? { code: "after", first }
+      : after !== undefined ? { code: "turn", after, ...(reason && reason.code !== "waited" ? { of: reason } : {}) } : reason;
+  };
   /** Something for the person: put off, behind another matter, or now. */
-  const theirs = (step: WorkPathStep, reason?: OwnReason | Extract<WorkPathReason, { code: "waited" }>) => {
-    const mark = waitingMark(step.asks, step.event && eventSaid(step.event)), off = putOffs.find(one => one.object_id === step.subject.id && one.mark === mark), item = step.item_id ?? "", after = turns.get(item);
-    const chosen = mainline.first && keyOf(mainline.first) === step.key, first = waits.get(item);
-    if (off) path.ahead.push({ ...step, way: { code: "put_off", at: Number.isNaN(Date.parse(off.until)) ? null : off.until } });
-    else if (chosen) path.now.push({ ...step, reason: { code: "chosen" } });
-    else if (first !== undefined) path.ahead.push({ ...step, way: { code: "after", first } });
-    else if (after !== undefined) path.now.push({ ...step, reason: { code: "turn", after, ...(reason && reason.code !== "waited" ? { of: reason } : {}) } });
-    else if (reason) path.now.push({ ...step, reason });
+  const theirs = (step: WorkPathStep, reason?: Said) => {
+    const mark = waitingMark(step.asks, step.event && eventSaid(step.event)), off = putOffs.find(one => one.object_id === step.subject.id && one.mark === mark), then = stands(step, reason);
+    if (off) path.ahead.push({ ...step, way: { code: "put_off", at: Number.isNaN(Date.parse(off.until)) ? null : off.until }, ...(then ? { then } : {}) });
+    else if (then?.code === "after") path.ahead.push({ ...step, way: then });
+    else if (then) path.now.push({ ...step, reason: then });
   };
   const seen = new Set<string>();
   const put = (subject: ActionSubject, title: string, behind: readonly BackgroundTaskRow[], event?: WorkLineEvent) => {
@@ -227,7 +240,7 @@ export function workPathOf({ mainline, itemOf, nameOf, completes, putOffs, now, 
       : event?.needs_attention || event?.line_state && WORK_LINE_ASKING.has(event.line_state) ? { code: "arrived", since: event.occurred_at } : undefined;
     if (reason) theirs(step, reason);
     else if (running) path.ahead.push({ ...step, way: { code: "running", who: running.executor.label } });
-    else if (at !== undefined && day !== undefined && (at.length === day.length ? day >= today : Date.parse(at) >= Date.parse(now))) path.ahead.push({ ...step, way: { code: "dated", at } });
+    else if (at !== undefined && day !== undefined && (at.length === day.length ? day >= today : Date.parse(at) >= Date.parse(now))) path.ahead.push({ ...step, way: { code: "dated", at }, ...(todo ? { then: stands(step, { code: "due", at })! } : {}) });
     // Stopped half way it goes on only when they say so: in an order somebody waits for that, or it is its turn.
     else if (event?.line_state === "paused" && ordered(item)) theirs(step, waited.has(item) ? { code: "waited", by: waited.get(item)! } : undefined);
     else if (event?.line_state === "paused") path.ahead.push({ ...step, way: { code: "paused", since: event.occurred_at } });

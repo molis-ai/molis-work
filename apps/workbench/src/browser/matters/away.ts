@@ -1,8 +1,8 @@
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/partition-scope";
-import type { ElsewhereProject, ElsewhereReadResult, ProjectLine, ProjectLineRow } from "@molis-ai/molis-work-contracts/services/project-line";
-import { reasonOrder, wayOrder, type WorkPath, type WorkPathAhead, type WorkPathNow, type WorkPathReason, type WorkPathStep } from "@molis-ai/molis-work-contracts/services/work-line";
+import type { ElsewhereLine, ElsewhereProject, ElsewhereReadResult, ProjectLineRow } from "@molis-ai/molis-work-contracts/services/project-line";
+import { mergeInOrder, reasonOrder, wayOrder, type WorkPath, type WorkPathAhead, type WorkPathNow, type WorkPathReason, type WorkPathStep } from "@molis-ai/molis-work-contracts/services/work-line";
 import { format, listArg, localDate, renderButton, t, type PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { hrefFor, reasonNow } from "../../arrival/project-line.js";
+import { hrefFor } from "../../arrival/project-line.js";
 import { type AwayGroupView, type AwayRowView, type AwaySceneView, type PathNowView, type PathRowView, renderSceneChoice } from "../../matters-parts.js";
 import { dayWords, leadOf, ownReason, whyWords } from "../../matters-words.js";
 import type { MattersHost } from "./ports.js";
@@ -13,48 +13,65 @@ import type { MattersHost } from "./ports.js";
  * what is done about one is done in its project. Nothing of this is kept here, and nothing in a project is changed from here.
  */
 const AWAY = "away", FRESH_EVERY_MS = 60_000, SWITCH = "/api/settings/personal/cross-space";
-type LineStep = NonNullable<ProjectLine["now"]> | ProjectLineRow;
+type LineStep = NonNullable<ElsewhereLine["now"]> | ProjectLineRow;
 interface Away { readonly key: string; readonly project: ElsewhereProject; readonly step: LineStep }
 export const isAway = (step: Pick<WorkPathStep, "subject">): boolean => step.subject.kind === AWAY;
 
-const reasonOf = (step: LineStep): WorkPathReason | undefined => "reason" in step ? reasonNow(step.reason) : step.way.code === "waiting" ? reasonNow(step.way.reason) : undefined;
+const reasonOf = (step: LineStep): WorkPathReason | undefined => "reason" in step ? step.reason : step.way.code === "waiting" ? step.way.reason : undefined;
 /** Something under way when the line was kept is under way now only where the project is open. */
 const comesOf = ({ project, step }: Away): WorkPathAhead["way"] | undefined => "reason" in step || step.way.code === "waiting" || step.way.code === "resting" || step.way.code === "running" && !project.live ? undefined : step.way;
 const stepsOf = (project: ElsewhereProject): Away[] => (project.line ? [...(project.line.now ? [project.line.now] : []), ...project.line.rows] : [])
   .map(step => ({ key: JSON.stringify([AWAY, project.project_id, ...step.subjects.slice(0, 1).flatMap(({ kind, id }) => [kind, id])]), project, step }));
 
-/** Puts `more`, in its own order, into a line that is in order: what the line has keeps its place among itself. */
-function into<Step>(line: readonly Step[], more: readonly Step[], before: (a: Step, b: Step) => number): Step[] {
-  const all = [...line];
-  for (const one of [...more].sort(before)) { const at = all.findIndex(other => before(one, other) < 0); all.splice(at < 0 ? all.length : at, 0, one); }
-  return all;
-}
+/** Why there is less of a project than there is, or how old it is: none was ever kept, it does not answer now, or what stands is from before. */
+type Standing = "unread" | "reading" | "failed" | "stale" | "kept" | "now";
+const standingOf = ({ line, live, unread }: ElsewhereProject): Standing => line ? unread ? "stale" : live ? "now" : "kept" : !live ? "unread" : unread ? "failed" : "reading";
+const STANDING = { unread: "workbench.matters.away-unread", reading: "workbench.matters.away-reading", failed: "workbench.matters.away-failed", stale: "workbench.matters.away-stale", kept: "workbench.matters.away-kept" } as const;
+/** Beside the other projects', with its name. One that is being read says nothing yet. */
+const STANDING_NAMED = { unread: "workbench.matters.away-unread-named", failed: "workbench.matters.away-failed-named", stale: "workbench.matters.away-stale-named", kept: "workbench.matters.away-kept-named" } as const;
+const standingWords = (project: ElsewhereProject): string[] => { const its = standingOf(project); return its === "now" ? [] : [t.text(STANDING[its], { when: project.line ? dayWords(project.line.read_at) : "" })]; };
 
 /** `choosing`: the person has every project before them, not only those that are joined. */
 export function createAway(host: Pick<MattersHost, "call" | "projectId" | "toast">, inView: () => boolean, choosing: () => boolean, changed: () => void) {
   const personal = host.projectId === PERSONAL_SPACE_PROJECT_ID;
-  let read: ElsewhereReadResult | undefined, known = new Map<string, Away>(), every = 0, turn = 0;
+  let read: ElsewhereReadResult | undefined, known = new Map<string, Away>(), every = 0, turn = 0, latest: Promise<boolean> = Promise.resolve(false), ready = !personal, opening = false;
   /** What the person went past here, and what it said then: it stands behind the rest until it says something else. Only this window's. */
   const passed = new Map<string, string>(), said = ({ step }: Away) => JSON.stringify([step.title, reasonOf(step)]);
   const joined = () => read?.projects.filter(project => project.joined) ?? [];
-  const take = (next: ElsewhereReadResult) => {
-    read = next; known = new Map(joined().flatMap(stepsOf).map(away => [away.key, away]));
+  const take = (next: ElsewhereReadResult, fresh: boolean) => {
+    // What was kept is answered without asking anyone: one that did not answer the last time it was asked still has not.
+    const silent = new Set(fresh ? [] : read?.projects.flatMap(({ project_id, unread }) => unread ? [project_id] : []));
+    read = { ...next, projects: next.projects.map(project => project.live && silent.has(project.project_id) ? { ...project, unread: true } : project) }; ready = true; known = new Map(joined().flatMap(stepsOf).map(away => [away.key, away]));
     for (const [key, words] of passed) { const now = known.get(key); if (!now || said(now) !== words) passed.delete(key); }
     changed();
   };
-  /** Answers once what was kept is here; what the open projects say now follows by itself. A failure leaves what stands, and is said to whoever pressed for it. */
-  const now = async (all = choosing(), pressed = false): Promise<boolean> => {
-    if (!personal) return false;
-    const mine = ++turn, ask = async (fresh: boolean) => { const next = await host.call<ElsewhereReadResult>("/api/mainline/elsewhere/read", { fresh, ...(all ? { all } : {}) }); if (mine === turn) take(next); };
-    try { await ask(false); } catch (error) { if (pressed) host.toast(error, true); return false; }
-    if (mine === turn) void ask(true).catch(() => { /* what was kept stands, with how old it is */ });
+  const look = async (): Promise<boolean> => {
+    const mine = ++turn, all = opening || choosing(), ask = async (fresh: boolean) => { const next = await host.call<ElsewhereReadResult>("/api/mainline/elsewhere/read", { fresh, ...(all ? { all } : {}) }); if (mine === turn) take(next, fresh); };
+    try { await ask(false); }
+    catch (error) {
+      if (mine !== turn) return latest;
+      if (opening) host.toast(error, true);
+      if (!ready) { ready = true; changed(); }
+      return false;
+    }
+    // Asked again meanwhile: that answer is the one that counts.
+    if (mine !== turn) return latest;
+    void ask(true).catch(() => { /* what was kept stands, with how old it is */ });
     return true;
   };
+  /** Answers once what was kept is here; what the open projects say now follows by itself. A failure leaves what stands, and is said to whoever pressed for it. */
+  const now = (): Promise<boolean> => personal ? latest = look() : latest;
   const again = () => { if (inView() && !document.hidden) void now(); };
+  // The switch is the settings' own: whatever is allowed or taken back there holds here at once, also while the settings cover the page.
+  if (personal) window.addEventListener("molis:authorization-changed", () => { if (ready) void now(); });
   const href = (key: string) => { const away = known.get(key); return away && hrefFor(away.project.project_id, away.step.open); };
 
   return {
     personal, now, again,
+    /** Once it is known what the joined projects have, or that it cannot be read: until then, what stands first is only the person's own. */
+    ready: () => ready,
+    /** Reads every project for the person who is about to choose. False when there is none to show them, or a press before this one is still on its way. */
+    async open(): Promise<boolean> { if (opening) return false; opening = true; try { return await now(); } finally { opening = false; } },
     /** The page is in view: what the open projects say is read again now and then. */
     watch(on: boolean): void { clearInterval(every); every = personal && on ? window.setInterval(again, FRESH_EVERY_MS) : 0; },
     read: () => read,
@@ -67,8 +84,8 @@ export function createAway(host: Pick<MattersHost, "call" | "projectId" | "toast
       const place = (away: Away): Omit<WorkPathStep, "item_id"> => ({ key: away.key, subject: { kind: AWAY, id: away.key }, title: away.step.title, asks: [] }), all = [...known.values()];
       const theirs = all.flatMap((away): WorkPathNow[] => { const reason = reasonOf(away.step); return reason ? [{ ...place(away), reason }] : []; });
       const coming = all.flatMap((away): WorkPathAhead[] => { const way = comesOf(away); return way ? [{ ...place(away), way }] : []; });
-      const line = into(path.now, theirs.filter(({ key }) => !passed.has(key)), (a, b) => reasonOrder(a.reason, b.reason));
-      return { ...path, now: [...line, ...[...passed.keys()].flatMap(key => theirs.filter(step => step.key === key))], ahead: into(path.ahead, coming, (a, b) => wayOrder(a.way, b.way)) };
+      const line = mergeInOrder(path.now, theirs.filter(({ key }) => !passed.has(key)), (a, b) => reasonOrder(a.reason, b.reason));
+      return { ...path, now: [...line, ...[...passed.keys()].flatMap(key => theirs.filter(step => step.key === key))], ahead: mergeInOrder(path.ahead, coming, (a, b) => wayOrder(a.way, b.way)) };
     },
     /** What stands before the person when it is another project's: why, and the way there. */
     stage(step: WorkPathNow): PathNowView | undefined {
@@ -90,19 +107,21 @@ export function createAway(host: Pick<MattersHost, "call" | "projectId" | "toast
     },
     /** The joined projects on the face that lists every matter, one group each. */
     groups: (): AwayGroupView[] => joined().map(project => {
-      const { line, title, live } = project, rows = stepsOf(project).map((away): AwayRowView => {
+      const { line, title } = project, rows = stepsOf(project).map((away): AwayRowView => {
         const { key, step } = away, reason = reasonOf(step), way = comesOf(away), own = reason && ownReason(reason);
         return { key, title: reason ? step.matter ?? step.title : step.title, note: reason ? step.matter ? step.title : "" : way?.code === "after" && step.other ? t.text("workbench.matters.waits-for", { name: step.other }) : "",
           state: reason ? "you" : way?.code === "running" ? "running" : "", meta: reason ? own && "at" in own ? dayWords(own.at) : leadOf(reason) : way?.code === "running" ? way.who : way && "at" in way && way.at ? dayWords(way.at) : "" };
       });
-      const more = line ? line.yours - rows.filter(({ state }) => state === "you").length : 0;
+      const more = line ? (line.yours ?? 0) - rows.filter(({ state }) => state === "you").length : 0;
       return { id: project.project_id, name: title, rows, notes: [
-        ...(!line ? [t.text("workbench.matters.away-unread")] : !rows.length ? [t.text("workbench.matters.clear")] : []), ...(more > 0 ? [t.text("workbench.matters.away-more", { n: more, project: title })] : []),
-        ...(line?.partial ? [t.text("workbench.project-line.part-not-read")] : []), ...(line && !live ? [t.text("workbench.matters.away-kept", { when: dayWords(line.read_at) })] : [])] };
+        ...(line && !rows.length ? [t.text("workbench.matters.clear")] : []), ...(more > 0 ? [t.text("workbench.matters.away-more", { n: more, project: title })] : []),
+        ...(line?.partial ? [t.text("workbench.project-line.part-not-read")] : []), ...standingWords(project)] };
     }),
     /** What the line says of them at its end: how old what is not open is. */
-    notes: (): string[] => joined().flatMap(({ title, live, line }) => !line ? [t.text("workbench.matters.away-unread-named", { project: title })]
-      : [...(line.partial ? [t.text("workbench.matters.away-partial-named", { project: title })] : []), ...(!live && (line.now || line.rows.length) ? [t.text("workbench.matters.away-kept-named", { project: title, when: dayWords(line.read_at) })] : [])]),
+    notes: (): string[] => joined().flatMap(project => {
+      const { title, line } = project, its = standingOf(project), nothing = its === "now" || its === "reading" || its === "kept" && !line!.now && !line!.rows.length;
+      return [...(line?.partial ? [t.text("workbench.matters.away-partial-named", { project: title })] : []), ...(nothing ? [] : [t.text(STANDING_NAMED[its], { project: title, when: line ? dayWords(line.read_at) : "" })])];
+    }),
     joinedWords(): string {
       const names = joined().map(({ title }) => title);
       return !names.length ? "" : names.length > 3 ? t.text("workbench.matters.away-joined-count", { n: names.length }) : t.text("workbench.matters.away-joined", { projects: listArg(names) });
@@ -111,11 +130,11 @@ export function createAway(host: Pick<MattersHost, "call" | "projectId" | "toast
     scene(on: string): AwaySceneView {
       const projects = read?.projects ?? [], first = ({ line }: ElsewhereProject) => line?.now ?? line?.rows[0];
       const says = projects.map(project => {
-        const { line, title, live } = project, its = first(project), reason = its && reasonOf(its), own = reason && ownReason(reason), way = its && "way" in its && its.way.code !== "waiting" && its.way.code !== "resting" ? its.way : undefined;
+        const { line, title } = project, its = first(project), reason = its && reasonOf(its), own = reason && ownReason(reason), way = its && "way" in its && its.way.code !== "waiting" && its.way.code !== "resting" ? its.way : undefined;
         const since = own && ("at" in own ? own.at : "since" in own ? own.since : undefined), when = since ? dayWords(since) : way && "at" in way && way.at ? dayWords(way.at) : "", others = line ? line.rows.filter(row => row !== its).map(row => row.title) : [];
         return { id: project.project_id, caption: [reason ? leadOf(reason) : "", when].filter(Boolean).join(" · "), first: its?.title ?? "", lines: [
-          ...(!line ? [t.text("workbench.matters.away-unread")] : !its ? [t.text("workbench.matters.clear")] : []), ...(others.length ? [t.text("workbench.matters.away-also", { titles: listArg(others.map(title => t.text("workbench.matters.away-title", { title }))) })] : []),
-          ...(line && !live ? [t.text("workbench.matters.away-kept", { when: dayWords(line.read_at) })] : []),
+          ...(line && !its ? [t.text("workbench.matters.clear")] : []), ...(others.length ? [t.text("workbench.matters.away-also", { titles: listArg(others.map(title => t.text("workbench.matters.away-title", { title }))) })] : []),
+          ...standingWords(project),
           t.text(!project.joined ? "workbench.matters.away-adds" : read!.everything ? "workbench.matters.away-everything" : "workbench.matters.away-added", { project: title })] };
       });
       const at = projects.find(project => project.project_id === on), press = (what: string, label: string) => renderSceneChoice(what, label), settings = press("settings", t.text("workbench.matters.away-settings"));
@@ -124,13 +143,13 @@ export function createAway(host: Pick<MattersHost, "call" | "projectId" | "toast
     },
     /** There is a project to join, or one is. */
     any: (): boolean => Boolean(read && (read.projects.length || read.others)),
-    /** The same switch as in the settings: on for the personal space with the first project that joins. */
+    /** The same switch as in the settings. One that joins joins alone: with the switch off, what was ticked before does not come back with it. */
     async join(projectId: string, on: boolean): Promise<boolean> {
-      try { await molisWorkRequest(SWITCH, { method: "POST", body: { ...(on ? { enabled: true } : {}), project_id: projectId, project_enabled: on } }); }
+      try { await molisWorkRequest(SWITCH, { method: "POST", body: on ? { join: projectId } : { project_id: projectId, project_enabled: false } }); }
       catch (error) { host.toast(error, true); return false; }
+      if (read) take({ ...read, projects: read.projects.map(project => project.project_id === projectId ? { ...project, joined: on } : project) }, false);
+      // Everyone who shows what is allowed reads it again, this page too.
       window.dispatchEvent(new CustomEvent("molis:authorization-changed"));
-      if (read) take({ ...read, projects: read.projects.map(project => project.project_id === projectId ? { ...project, joined: on } : project) });
-      void now(true);
       return true;
     },
   };

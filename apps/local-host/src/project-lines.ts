@@ -1,9 +1,10 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { otherMatter, matterPlaceOf, PROJECT_LINE_ROWS, projectLineRunning, renderProjectLine } from "@molis-ai/molis-work-app-workbench";
+import { otherMatter, matterPlaceOf, PROJECT_LINE_ROWS, projectLineNow, projectLineRunning, renderProjectLine } from "@molis-ai/molis-work-app-workbench";
 import { ActionError, type ActionDefinition, type ActionSubject, type BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { mainlineActions, WORK_ITEM_KIND, type WorkItem } from "@molis-ai/molis-work-contracts/services/mainline";
 import type { ProjectLine, ProjectLineRow } from "@molis-ai/molis-work-contracts/services/project-line";
+import type { WorkPathAhead } from "@molis-ai/molis-work-contracts/services/work-line";
 import { hostLog, runWithLocale } from "@molis-ai/molis-work-host-base";
 import { readPersonPath } from "./assistant/assistant-work-line.js";
 import { bindLocalWebActions, LOCAL_OWNER_PERMISSIONS } from "./local-web-actions.js";
@@ -49,7 +50,7 @@ async function readLine(host: HostPersonEntry, home: string, project: LocalHostP
   for (const step of others.slice(0, PROJECT_LINE_ROWS - 1)) if (step.title) rows.push({ title: step.title, subjects: from(step.subject, step.item_id), way: { code: "waiting", reason: step.reason }, open: openOf(matterPlaceOf(step)), ...await about(step.title, step.item_id, otherMatter(step.reason)) });
   // What runs now is told before what has a day.
   const ahead = [...path.ahead.filter(step => step.way.code === "running"), ...path.ahead.filter(step => step.way.code !== "running")];
-  for (const step of ahead.slice(0, PROJECT_LINE_ROWS - rows.length)) rows.push({ title: await nameOf(step.item_id) ?? step.title, subjects: from(step.subject, step.item_id), way: step.way, open: openOf(matterPlaceOf(step)), ...await about("", undefined, step.way.code === "after" ? step.way.first : undefined) });
+  for (const step of ahead.slice(0, PROJECT_LINE_ROWS - rows.length)) rows.push({ title: await nameOf(step.item_id) ?? step.title, subjects: from(step.subject, step.item_id), way: step.way, ...(step.then ? { then: step.then } : {}), open: openOf(matterPlaceOf(step)), ...await about("", undefined, firstOf(step.way.code === "after" ? step.way : step.then)) });
   for (const id of await openMatters(host, client, project, mainline.items, path.idle, PROJECT_LINE_ROWS - rows.length, signal)) {
     const title = await nameOf(id);
     if (title) rows.push({ title, subjects: from({ kind: WORK_ITEM_KIND, id }, id), way: { code: "resting" }, open: null });
@@ -66,6 +67,8 @@ async function readLine(host: HostPersonEntry, home: string, project: LocalHostP
   };
 }
 
+/** The matter this one waits for, or waits for it, now or once its time has come. */
+const firstOf = (to: WorkPathAhead["then"]) => to && (to.code === "after" ? to.first : otherMatter(to));
 const openOf = (open: ReturnType<typeof matterPlaceOf>) => open && { surface: open.surface, id: open.kind === "surface" ? null : open.id, title: open.title };
 
 /** What a matter is called: its own name, or that of the object it is. One that cannot be read has no name here, and the step says its own. */
@@ -129,8 +132,11 @@ export function createProjectLines(host: HostPersonEntry, home: string) {
 
   return {
     live: (): ReadonlySet<string> => new Set(openProjects().map(project => project.project_id)),
-    /** Reads again those of them that are open, or every open one. */
-    readOpen: (these?: ReadonlySet<string>): Promise<unknown> => Promise.all(openProjects().filter(project => !these || these.has(project.project_id)).map(read)),
+    /** Reads again those of them that are open, or every open one, and answers which did not say. */
+    async readOpen(these?: ReadonlySet<string>): Promise<ReadonlySet<string>> {
+      const asked = openProjects().filter(project => !these || these.has(project.project_id)), answers = await Promise.all(asked.map(read));
+      return new Set(asked.filter((_, at) => !answers[at]).map(({ project_id }) => project_id));
+    },
     /** The person's own page asked something of this project, which is open. */
     visit(projectId: string): void { visited.add(projectId); },
     /** Reads again what the person was in since it was last read, in the language they last used. */
@@ -171,7 +177,7 @@ export async function handleProjectLinesHttp(request: IncomingMessage, response:
     if (connection.signal.aborted) return true;
     const { projects } = readProjectArrival(home), live = lines.live();
     sendLocalWebJson(response, 200, { lines: [...new Set([PERSONAL_SPACE_PROJECT_ID, ...ids])].map(project_id => {
-      const view = { project_id, personal: project_id === PERSONAL_SPACE_PROJECT_ID, line: projects[project_id]?.line ?? null, live: live.has(project_id), description: projects[project_id]?.description ?? null };
+      const view = { project_id, personal: project_id === PERSONAL_SPACE_PROJECT_ID, line: projectLineNow(projects[project_id]?.line), live: live.has(project_id), description: projects[project_id]?.description ?? null };
       return { project_id, html: renderProjectLine(view, true), waiting: view.line?.waiting ?? 0, running: projectLineRunning(view) };
     }) });
   } catch (error) {

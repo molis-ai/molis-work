@@ -1,8 +1,8 @@
-import type { ProjectLine, ProjectLineOpen, ProjectLineRow } from "@molis-ai/molis-work-contracts/services/project-line";
-import type { WorkPathReason } from "@molis-ai/molis-work-contracts/services/work-line";
+import { type ProjectLine, projectLineAt, type ProjectLineOpen, type ProjectLineRow } from "@molis-ai/molis-work-contracts/services/project-line";
 import { escapeHtml, format, icon, localDate, renderButton, renderSkeleton, t, type PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { stop } from "../matters-parts.js";
 import { dayWords, leadOf, ownReason, whyWords } from "../matters-words.js";
+import { placeHash, workHash } from "../place-hash.js";
 
 /**
  * A project's line of matters as the project list shows it (docs/design/whole-product, 项目入口): the last thing done, the one before the
@@ -16,16 +16,19 @@ export const PROJECT_LINE_ROWS = 4;
 export interface ProjectLineView {
   project_id: string;
   personal: boolean;
+  /** As it stands now (`projectLineNow`). */
   line: ProjectLine | null;
   /** The project is open here, so what is under way is under way now. In one that is not, nothing runs, whatever was going when it was kept. */
   live: boolean;
   description: string | null;
 }
 
-/** A project's link into its own page: its Home, or one plugin's page and the item on it. */
+/** A project's link into its own page: its Home, a conversation or a message there, or one plugin's page and the item on it. */
 export function hrefFor(projectId: string, open: ProjectLineOpen): string {
   const base = `/projects/${encodeURIComponent(projectId)}/`;
   if (!open) return base;
+  if (open.surface === "assistant") return open.id ? base + workHash(open.id) : base;
+  if (open.surface === "discussion") return base + placeHash(open.surface, open.id);
   const params = new URLSearchParams({ openPlugin: open.surface });
   if (open.id) { params.set("openItem", open.id); params.set("openTitle", open.title); }
   return `${base}?${params.toString()}`;
@@ -43,11 +46,8 @@ export function agoWords(iso: string, now = new Date()): string {
   return minutes < 60 * 24 * 7 ? t.text("workbench.chooser-client.n-n-ago", { n: Math.round(minutes / (60 * 24)) }) : format.date(iso, "date");
 }
 
-/** What was due the day it was kept is overdue once that day has gone by, whether or not the project was opened since. */
-export function reasonNow(reason: WorkPathReason): WorkPathReason {
-  if (reason.code === "turn") return reason.of ? { ...reason, of: reasonNow(reason.of) as typeof reason.of } : reason;
-  return reason.code === "due" && localDate(new Date(reason.at)) < localDate(new Date()) ? { ...reason, code: "overdue" } : reason;
-}
+/** A line that was kept, as it stands today, whether or not the project was opened since. */
+export const projectLineNow = (line: ProjectLine | null | undefined): ProjectLine | null => line ? projectLineAt(line, new Date(), at => localDate(new Date(at))) : null;
 
 const say = (words: string, more = "") => `<p class="credits-say"><span>${escapeHtml(words)}</span>${more}</p>`;
 
@@ -65,8 +65,8 @@ export function renderProjectLine({ project_id, personal, line, live, descriptio
   const { past, now, rows } = line, href = (open: ProjectLineOpen) => `href="${escapeHtml(hrefFor(project_id, open))}" data-act="enter-item"`;
   if (!past && !now && !rows.length) return line.partial ? renderProjectLineFailed() : say(description ?? line.about ?? t.text(personal ? "workbench.project-line.begin-personal" : "workbench.project-line.begin"));
   const before = past ? stop("done", "past", icon("check"), `<time>${escapeHtml(dayWords(past.at))}</time><span>${escapeHtml(past.title)}</span>`) : `<div class="mt-stop" data-stop="none" aria-hidden="true"></div>`;
-  const front = now ? stop("now", "now", "", `<a class="credits-now" ${href(now.open)}><span class="mt-lead"><b>${escapeHtml(leadOf(reasonNow(now.reason)))}</b></span><strong class="mt-title">${escapeHtml(now.title)}</strong>`
-      + `<span class="credits-why">${escapeHtml(whyWords(reasonNow(now.reason), now.said, now.matter, now.other, now.matter ?? now.title))}</span>${now.source ? `<span class="mt-source">${icon(now.source.icon as PluginIconName)}<b>${escapeHtml(now.source.title)}</b>${icon("chevron-right")}</span>` : ""}</a>`)
+  const front = now ? stop("now", "now", "", `<a class="credits-now" ${href(now.open)}><span class="mt-lead"><b>${escapeHtml(leadOf(now.reason))}</b></span><strong class="mt-title">${escapeHtml(now.title)}</strong>`
+      + `<span class="credits-why">${escapeHtml(whyWords(now.reason, now.said, now.matter, now.other, now.matter ?? now.title))}</span>${now.source ? `<span class="mt-source">${icon(now.source.icon as PluginIconName)}<b>${escapeHtml(now.source.title)}</b>${icon("chevron-right")}</span>` : ""}</a>`)
     : stop("clear", "clear", icon("check"), `<strong class="mt-title">${escapeHtml(t.text(rows.length || line.partial ? "workbench.matters.clear" : "workbench.project-line.all-done"))}</strong>`);
   const after = rows.map((row, at) => {
     const when = whenOf(row), kind = row.way.code === "waiting" ? "next" : row.way.code === "running" && live ? "running" : "ahead";

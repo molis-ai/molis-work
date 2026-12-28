@@ -1,0 +1,79 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import type { ElsewhereProject, ElsewhereReadResult, ProjectLineRow } from "@molis-ai/molis-work-contracts/services/project-line";
+import type { WorkPath } from "@molis-ai/molis-work-contracts/services/work-line";
+import { createAway } from "../apps/workbench/src/browser/matters/away.js";
+import { buildPathView } from "../apps/workbench/src/browser/matters/model.js";
+import { withPageText } from "./fixtures/page-text.js";
+
+// The other projects' matters as the personal space's page holds them (122-3 ⑤, specs/work-mainline/contract-design.md §12): what is read when,
+// what is said of a line that did not come, and one row for each matter that waits.
+
+const row = (title: string, way: ProjectLineRow["way"], more: Partial<ProjectLineRow> = {}): ProjectLineRow => ({ title, subjects: [{ kind: "todo_item", id: title }], way, open: null, ...more });
+const project = (id: string, more: Partial<ElsewhereProject> = {}): ElsewhereProject => ({ project_id: id, title: `项目${id}`, joined: true, live: true, line: { read_at: "2026-12-20T02:00:00.000Z", past: null, now: null, rows: [], waiting: 0, yours: 0 }, ...more });
+const empty: WorkPath = { done: [], now: [], ahead: [], idle: [] };
+
+/** The page's side of the read: each call waits until it is answered here. */
+function page() {
+  const calls: { body: { all?: boolean; fresh: boolean }; answer(projects: ElsewhereProject[]): Promise<void>; fail(): Promise<void> }[] = [], said: unknown[] = [], window = new EventTarget();
+  let drawn = 0;
+  Object.assign(globalThis, { window });
+  const settle = () => new Promise<void>(resolve => setImmediate(resolve));
+  const call = (_path: string, body: unknown) => new Promise<never>((resolve, reject) => { calls.push({ body: body as { fresh: boolean },
+    answer: projects => { resolve({ everything: false, projects } satisfies ElsewhereReadResult as never); return settle(); }, fail: () => { reject(new Error("no")); return settle(); } }); });
+  const away = createAway({ call, projectId: "personal", toast: (error: unknown) => { said.push(error); } } as never, () => true, () => false, () => { drawn += 1; });
+  return { away, calls, said, settle, drawn: () => drawn, allowed: () => { window.dispatchEvent(new Event("molis:authorization-changed")); return settle(); } };
+}
+
+test("what the settings take back is asked for again at once, not at the next minute", async () => {
+  const { away, calls, allowed } = page();
+  await allowed();
+  assert.equal(calls.length, 0, "a page that was never looked at asks nothing");
+  void away.now(); await calls[0]!.answer([project("甲")]);
+  assert.deepEqual([away.ready(), calls.map(one => one.body.fresh)], [true, [false, true]]);
+  await allowed();
+  await calls[2]!.answer([]);
+  assert.deepEqual(away.read()!.projects, [], "gone, whatever the one before still says");
+  await calls[1]!.answer([project("甲")]);
+  assert.deepEqual(away.read()!.projects, []);
+});
+
+test("choosing waits for every project, also when the page's own reading comes between, and a second press is no second one", async () => {
+  const { away, calls, said } = page(), opened = away.open();
+  assert.deepEqual([await away.open(), calls.length], [false, 1]);
+  void away.now();
+  assert.deepEqual(calls.map(one => one.body.all), [true, true], "the one that comes between asks for them all too");
+  await calls[0]!.answer([]); await calls[1]!.answer([project("甲", { joined: false })]);
+  assert.deepEqual([await opened, away.read()!.projects.length], [true, 1]);
+  const again = away.open(); await calls.at(-1)!.fail();
+  assert.deepEqual([await again, said.length], [false, 1], "and what fails is said to whoever pressed");
+});
+
+test("until the joined projects are known nothing is settled; not being able to read them settles it too", async () => {
+  const { away, calls, drawn } = page();
+  void away.now(); assert.equal(away.ready(), false);
+  await calls[0]!.fail();
+  assert.deepEqual([away.ready(), drawn()], [true, 1]);
+});
+
+test("an open project that does not answer is said not to have, not that it was never opened, and stays so until it answers", async () => {
+  const { away, calls } = page(), notes = () => withPageText("zh", [], () => away.groups().map(group => group.notes));
+  void away.now(); await calls[0]!.answer([project("甲", { line: null })]);
+  assert.deepEqual(notes(), [["正在读取该项目的事项。"]]);
+  await calls[1]!.answer([project("甲", { line: null, unread: true })]);
+  assert.deepEqual(notes(), [["暂时无法读取该项目的事项。"]]);
+  void away.now(); await calls[2]!.answer([project("甲")]);
+  assert.match(notes()[0]!.join(), /截至 .*，刚才未能读取最新内容。/, "what was kept is answered without asking it");
+  await calls[3]!.answer([project("甲")]);
+  assert.deepEqual(notes(), [["当前没有需要你处理的事项"]]);
+  void away.now(); await calls[4]!.answer([project("甲", { live: false, line: null })]);
+  assert.deepEqual(notes(), [["尚未读取。打开该项目一次后，会在这里显示。"]]);
+});
+
+test("every matter of theirs that waits for another one has its row, however many there are", async () => {
+  const { away, calls } = page(), waits = (title: string) => row(title, { code: "after", first: "x" }, { other: `${title}的前一件` });
+  void away.now(); await calls[0]!.answer([project("甲", { line: { ...project("甲").line!, rows: [waits("送印"), waits("寄出")] } }), project("乙", { line: { ...project("乙").line!, rows: [waits("开工")] } })]);
+  const view = { mainline: { groups: [], orders: [], items: [], completed: [], first: null }, resolved: {}, sources: [], makes: [] };
+  const { ahead } = withPageText("zh", [], () => buildPathView({ view, path: away.into(empty), just: undefined, starting: "", askingDay: undefined, earlierOpen: false, open: "", settled: [], things: new Map(), pluginTitle: () => "", questions: () => [], linked: undefined, kin: () => "", away } as never));
+  assert.deepEqual(ahead.map(one => [one.title, one.of]), [["送印", "项目甲"], ["寄出", "项目甲"], ["开工", "项目乙"]]);
+});

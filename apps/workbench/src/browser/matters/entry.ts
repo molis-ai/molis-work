@@ -443,7 +443,7 @@ export function createMatters(host: MattersHost) {
   };
   const holdCalm = (ms: number) => { state.calm = Math.max(state.calm, Date.now() + ms); syncCalm(); };
   const view = () => host.view.read(), asksOf = (step: WorkPathNow) => JSON.stringify(step.asks.map(task => task.decisions.map(one => one.id)));
-  const away = createAway(host, () => viewing() && !state.beside, () => projects?.isOpen() ?? false, () => unpressed(() => draw()));
+  const away = createAway(host, () => viewing() && !state.beside, () => projects?.isOpen() ?? false, () => unpressed(stand));
   /**
    * The line as it is worked: what stands before the person stays there for as long as it waits, and whatever has come since is behind it. In the
    * personal space the joined projects' matters are on it, but for the line beside another page: that one leads on from step to step within its space.
@@ -452,6 +452,12 @@ export function createMatters(host: MattersHost) {
     const own = readPath(view(), host.line.read()), read = state.beside ? own : away.into(own), at = read.now.findIndex(step => step.key === state.stood?.key);
     return at > 0 ? { ...read, now: [read.now[at]!, ...read.now.filter((_, other) => other !== at)] } : read;
   };
+  /**
+   * What is first stands before the person from the moment both lines are known, their own and what the joined projects have: which of the two was
+   * read first does not tell which goes first. What they chose themselves stands at once.
+   */
+  let leads: WorkPathNow | undefined;
+  const look = () => { leads = path().now[0]; if (state.stood || state.beside || host.line.read().ready && away.ready()) state.stood = leads; };
   const isHere = (step: WorkPathNow | undefined) => { const at = step && placeOf(step), front = host.front(); return Boolean(at && front && at.surface === front.surface && (!at.id || at.id === front.id)); };
   const pathView = (read: WorkPath) => buildPathView({ view: view(), path: read, just: state.just, starting: state.starting, askingDay: state.askingDay, earlierOpen: state.earlierOpen, open: state.open, settled: state.settled, things: state.things, pluginTitle: host.pluginTitle, questions: asks => host.line.questions(asks),
     linked: linked(), kin: id => kinOf(relations, id), ...(away.personal ? { away } : {}) });
@@ -498,16 +504,18 @@ export function createMatters(host: MattersHost) {
     state.forgetting = revision;
     void host.call("/api/mainline/first", { subject: null }).then(() => host.view.refresh(), () => { /* it is tried again after the next change */ });
   };
-  const changed = () => {
+  const changed = () => { if (viewing()) relations.later(); stand(); };
+  const stand = () => {
     if (!viewing()) return;
-    relations.later();
     if (!host.line.read().ready) { draw(); return; }
-    const now = path().now, was = state.stood;
+    // While they choose whose matters are on it nobody looks at the line: it is in its own order when they come back to it.
+    if (projects?.isOpen()) state.stood = leads = undefined;
+    const now = path().now, was = state.stood ?? leads;
     if (!state.just && was && state.answered === was.key && !now.some(step => step.key === was.key && asksOf(step) === asksOf(was))) { state.answered = ""; showJust(was, titleOf(was)); return; }
     if (!state.just) {
       // Something else came up in its place, or it asks something else now: a press on its way was not meant for that.
       if (was && now[0] && (now[0].key !== was.key || asksOf(now[0]) !== asksOf(was))) holdCalm(CALM_MS);
-      state.stood = now[0]; forgetFirst(now);
+      look(); forgetFirst(now);
     }
     // A matter that came up by itself shows what is in it.
     const { stood } = state; if (stood && isMatter(stood) && !state.things.has(stood.subject.id)) void load(stood.subject.id);
@@ -569,7 +577,7 @@ export function createMatters(host: MattersHost) {
     },
     unlink: id => void answers.undo(id), readRelations: () => void relations.now(), away,
     // The names are on the page the moment it steps back, so they are read first.
-    chooseProjects: () => void away.now(true, true).then(read => { if (read && state.shown) chooser().open(); }) };
+    chooseProjects: () => void away.open().then(read => { if (read && state.shown) chooser().open(); }) };
 
   host.line.changed(() => unpressed(changed)); host.view.changed(() => unpressed(changed));
   // Any plugin's object may have changed for two matters at once: the page that is looked at asks again.
@@ -602,7 +610,7 @@ export function createMatters(host: MattersHost) {
       if (!root) return;
       if (!root.dataset.mattersBound) bind(root);
       state.passed = undefined; void relations.now(); void away.now();
-      state.stood = path().now[0]; draw(); syncCalm();
+      look(); draw(); syncCalm();
     },
     /** The page's own tab is open: `root` is where it is drawn, null once it is closed; `inView`: it is in one of the panes now. */
     show(root: HTMLElement | null, inView = false): void {
@@ -611,14 +619,14 @@ export function createMatters(host: MattersHost) {
       // Coming back to it is a new look: what stands first now stands before the person.
       if (came && !state.beside && !state.menu) state.stood = undefined;
       if (came) { state.passed = undefined; void relations.now(); void away.now(); }
-      if (root === state.page) { if (came) state.stood = path().now[0]; draw(); return; }
+      if (root === state.page) { if (came) look(); draw(); return; }
       state.page = root; state.drawn = "";
       if (!root) { links?.left(); projects?.left(); return; }
       if (!root.dataset.mattersBound) {
         bind(root); root.addEventListener("submit", event => handleMatterSubmit(ctrl, event)); bindDragging(ports, root);
       }
       if (host.view.state() !== "loading") void host.view.refresh();
-      state.stood = path().now[0]; draw(); syncCalm(); park();
+      look(); draw(); syncCalm(); park();
       if (document.activeElement === document.body) root.querySelector<HTMLElement>('[data-stop="now"] .mw-btn--primary')?.focus({ preventScroll: true });
     },
     /** The page came to the front: the line beside another page is over. */

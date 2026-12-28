@@ -1,4 +1,5 @@
 import { type AwaySceneView, renderAwayMark, renderAwaySays, renderAwayScene } from "../../matters-parts.js";
+import { t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { setLetters } from "../letters.js";
 import { still } from "./fly.js";
 import { written } from "./link-scene.js";
@@ -22,7 +23,7 @@ let made = 0;
 
 export function createAwayScene(ports: AwayScenePorts) {
   const layer = document.createElement("div"), scene = document.createElement("section"), svg = document.createElementNS(SVG, "svg"), fade = `mt-away-${++made}`;
-  layer.className = "mt-links"; scene.className = "mt-scene"; scene.dataset.away = ""; scene.hidden = true; scene.tabIndex = -1;
+  layer.className = "mt-links"; scene.className = "mt-scene"; scene.dataset.away = ""; scene.setAttribute("aria-label", t.text("workbench.matters.away-open")); scene.hidden = true; scene.tabIndex = -1;
   svg.setAttribute("class", "mt-threads"); svg.setAttribute("aria-hidden", "true"); svg.dataset.away = "";
   svg.innerHTML = `<defs><linearGradient id="${fade}" gradientUnits="userSpaceOnUse" x1="0" x2="0"><stop stop-color="currentColor" stop-opacity=".78"/><stop offset=".62" stop-color="currentColor" stop-opacity=".6"/><stop offset="1" stop-color="currentColor" stop-opacity="0"/></linearGradient></defs>`;
   layer.append(svg, scene);
@@ -64,7 +65,7 @@ export function createAwayScene(ports: AwayScenePorts) {
     let view = ports.view(on);
     if (!view.names.some(one => one.id === on)) { on = view.names.find(one => !one.joined)?.id ?? view.names[0]?.id ?? ""; view = ports.view(on); }
     const held = scene.contains(document.activeElement) ? document.activeElement as HTMLElement : null, wasOn = held?.closest<HTMLElement>("[data-mt-scene-of]")?.dataset.mtSceneOf, inActs = Boolean(held?.closest(".mt-scene-acts"));
-    if (JSON.stringify(names().map(one => [one.dataset.mtSceneOf, one.getAttribute("aria-label")?.split(" · ")[0]])) !== JSON.stringify(view.names.map(({ id, name }) => [id, name.split(" · ")[0]]))) {
+    if (!scene.firstChild || JSON.stringify(names().map(one => [one.dataset.mtSceneOf, one.getAttribute("aria-label")?.split(" · ")[0]])) !== JSON.stringify(view.names.map(({ id, name }) => [id, name.split(" · ")[0]]))) {
       scene.innerHTML = renderAwayScene(view);
       for (const { id, name } of view.names) { const its = nameOf(id)!; its.style.setProperty("--n", String(setLetters(its.querySelector(".mt-scene-word")!, name, { word: "mt-scene-letters", letter: "mt-scene-letter" }))); }
     } else {
@@ -127,8 +128,10 @@ export function createAwayScene(ports: AwayScenePorts) {
   scene.addEventListener("click", event => {
     const target = event.target as Element, name = target.closest<HTMLElement>("[data-mt-scene-of]"), what = target.closest<HTMLElement>("[data-mt-scene]")?.dataset.mtScene;
     if (name) { choose(name.dataset.mtSceneOf!); if (!scene.hasAttribute("data-spread")) scene.querySelector(".mt-scene-side")?.scrollIntoView({ block: "nearest", behavior: still() ? "auto" : "smooth" }); }
-    else if (what === "close" || target === scene || target.matches(".mt-scene-names")) close();
+    else if (what === "close") close();
+    // The second press of the two that opened it lands on whatever has come under it.
     else if (resting()) return;
+    else if (target === scene || target.matches(".mt-scene-names")) close();
     else if (what === "join" || what === "leave") void join(what === "join");
     else if (what === "settings") ports.settings();
   });

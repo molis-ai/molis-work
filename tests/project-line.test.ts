@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import test from "node:test";
-import { projectLineRunning, renderProjectLine } from "@molis-ai/molis-work-app-workbench";
+import { projectLineNow, projectLineRunning, renderProjectLine } from "@molis-ai/molis-work-app-workbench";
 import type { ProjectLineView } from "@molis-ai/molis-work-app-workbench/testing";
 import { installHostUiText } from "@molis-ai/molis-work-app-local-host";
 import { createProjectLines } from "@molis-ai/molis-work-app-local-host/testing";
@@ -39,6 +39,11 @@ test("the one before the person stands second whether or not anything was done, 
   assert.doesNotMatch(html, /<button/, "it is looked at here and answered in the project");
 });
 
+test("a conversation or a message there is opened as what it is: neither is a plugin's page", () => {
+  const at = (surface: string, id: string | null) => /class="credits-now" href="([^"]+)"/.exec(drawn({ line: line({ now: { title: "定标题", subjects: [], reason: { code: "asked", who: "助理", since: hours(1) }, open: { surface, id, title: "定标题" } } }) }))?.[1];
+  assert.deepEqual([at("assistant", "work/1"), at("assistant", null), at("discussion", "m1")], ["/projects/p1/#assistant-work=work%2F1", "/projects/p1/", "/projects/p1/#notification-open=%5B%22discussion%22%2C%22m1%22%5D"]);
+});
+
 test("what ran when the line was kept runs only in a project that is open", () => {
   const rows: ProjectLineRow[] = [{ title: "跑用例", subjects: [], way: { code: "running", who: "开发者" }, open: null }];
   assert.deepEqual(stops(drawn({ line: line({ rows }), live: true })), ["none", "clear", "running"]);
@@ -53,7 +58,7 @@ test("a day is worked out when it is read, not when it was kept", () => {
 });
 
 test("what was due the day it was kept is overdue the day after, without the project being opened", () => {
-  const due = (at: string) => drawn({ line: line({ now: { title: "交表", subjects: [], reason: { code: "due", at }, open: null } }) });
+  const due = (at: string) => drawn({ line: projectLineNow(line({ now: { title: "交表", subjects: [], reason: { code: "due", at }, open: null } })) });
   assert.match(due(new Date().toISOString()), /今天截止。/);
   assert.match(due(hours(30)), /已逾期/);
   assert.doesNotMatch(due(hours(30)), /今天截止/);

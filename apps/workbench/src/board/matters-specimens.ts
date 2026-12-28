@@ -1,4 +1,4 @@
-import { escapeHtml, renderButton, t } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { escapeHtml, listArg, renderButton, t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import {
   MATTERS_STYLES, renderAwayFoot, renderAwayGroups, renderAwayScene, renderMatterDay, renderMatterKin, renderMatterList, renderMatterScene, renderMatterStart, renderMattersEmpty, renderMattersFailed, renderMattersHead, renderMattersLoading, renderMatterThings, renderPath, renderPathRail, renderPathStrip, renderSceneChoice,
   type MatterLinkView, type PathNowView, type PathView,
@@ -52,7 +52,7 @@ export function renderMattersSection(say: CatalogSay): string {
     ${figure(say("workbench.catalog.matters.relation"), renderPath(linked))}
     ${figure(say("workbench.catalog.matters.relation-open"), `<div class="mt-scene">${scene}</div>`)}
     ${figure(say("workbench.catalog.matters.relation-kept"), renderPath({ ...line, earlier: [], settled: [], now: undefined, next: [], ahead: [{ key: "a3", when: t.text("workbench.matters.when-after"), title: form, note: t.text("workbench.matters.waits-for", { name: guide }), open: true, inside }], idle: [] }))}
-    ${figure(say("workbench.catalog.matters.away"), renderPath(away) + renderAwayFoot(t.text("workbench.matters.away-joined", { projects: site }), [t.text("workbench.matters.away-kept-named", kept)]))}
+    ${figure(say("workbench.catalog.matters.away"), renderPath(away) + renderAwayFoot(t.text("workbench.matters.away-joined", { projects: listArg([site, other]) }), [t.text("workbench.matters.away-kept-named", kept)]))}
     ${figure(say("workbench.catalog.matters.away-all"), groups)}
     ${figure(say("workbench.catalog.matters.away-choose"), `<div class="mt-scene" data-away>${chooser}</div>`)}
     ${figure(say("workbench.catalog.matters.start"), renderMatterStart("dinner", [{ key: "todo", label: say("workbench.catalog.matters.as-todo"), icon: "check" }, { key: "event", label: say("workbench.catalog.matters.as-event"), icon: "calendar" }]) + renderMatterDay("dinner", "event", [{ date: "2026-12-24", label: t.text("workbench.matters.today") }, { date: "2026-12-25", label: t.text("workbench.matters.tomorrow") }], false))}

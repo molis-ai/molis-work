@@ -69,7 +69,7 @@ button.mt-link{cursor:pointer}.mt-link b{color:var(--ink-soft);font-weight:var(-
 .mt-scene[data-wide]>[aria-pressed=true] .mt-scene-letter{transform:translateX(calc(var(--i)*.07em))}
 /* Another project's matters on the personal space's line, and which projects are on it (122-3 ⑤). Chosen at the front of the page, as two matters are. */
 .mt-lead span b{color:var(--ink-soft);font-weight:var(--weight-control,500)}
-.mt-away-note{margin:14px 0 0 38px;color:var(--muted);font-size:13px;line-height:1.6}.mt-group .mt-away-note{margin:4px 0 0 26px}
+.mt-away-note{margin:14px 0 0 38px;color:var(--muted);font-size:13px;line-height:1.6}.mt-group .mt-away-note{margin:4px 0 0 26px}.mt-group .mt-away-note:first-child{margin-top:13px}
 .mt-away{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 14px;margin:20px 0 0 38px;color:var(--muted);font-size:13px;line-height:1.6}.mt-group~.mt-away{margin-left:138px}.mt-empty>.mt-away{margin-left:0}
 .mt-away>span{min-width:0;overflow-wrap:anywhere}.mt-away>button{min-height:28px;padding:0;border:0;background:none;color:var(--ink-soft);font:inherit;cursor:pointer}.mt-away>button:hover{color:var(--ink)}.mt-away>button:focus-visible{outline:var(--focus-stroke);outline-offset:4px;border-radius:6px}
 .mt-scene-side>.mt-scene-says>div>small{display:block;color:var(--muted);font-size:13px;line-height:1.6}.mt-scene-says>div>strong{display:block;margin:4px 0 14px;font-size:22px;font-weight:460;line-height:1.4;letter-spacing:.02em;overflow-wrap:anywhere}

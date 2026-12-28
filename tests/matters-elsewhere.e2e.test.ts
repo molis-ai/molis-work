@@ -17,6 +17,7 @@ test("122-3 the personal space: other projects are chosen at the front of the pa
   const page = await sendBrowser(t, true, ["todo"]);
   if (!page) return;
   const { evaluate, waitFor, click, navigate, command, sessionId, origin, web, projectId } = page;
+  assert.ok(projectId);
   const boat = await createProject(web, "船库改建");
   await addProjectPlugin(web, boat.project_id, builtinPluginUuid("todo"));
   const todo = (project: string, name: string, date: string) => web.post(`/projects/${project}/api/mainline/items/create`, { create_as: { kind: "todo_item", name, date }, request_id: name });
@@ -42,10 +43,20 @@ test("122-3 the personal space: other projects are chosen at the front of the pa
   };
   await open();
 
+  const chosen = `!!document.querySelector('${SCENE}:not([hidden]) [aria-pressed=true]')`, shut = `document.querySelector('${SCENE}')?.hidden === true`;
+
   await t.test("nothing of another project is there at first, only a way to choose one at the end", async () => {
     assert.deepEqual(await said(".mt-away"), ["加入其他项目的事项"]);
     assert.doesNotMatch((await said(FACE)).join(), /入场指引|屋顶报价/);
     await shot("away-1-plain");
+  });
+
+  await t.test("pressed twice, the way to choose opens once and stays open", async () => {
+    await evaluate("(() => { const at = document.querySelector('[data-mt-away]').getBoundingClientRect(); window.pressed = { x: at.left + at.width / 2, y: at.top + at.height / 2 }; })()");
+    const { x, y } = await evaluate<{ x: number; y: number }>("window.pressed");
+    for (const clickCount of [1, 2]) { for (const type of ["mousePressed", "mouseReleased"]) await command("Input.dispatchMouseEvent", { type, x, y, button: "left", clickCount }, sessionId); if (clickCount === 1) await waitFor(chosen); }
+    assert.equal(await evaluate(chosen), true);
+    await key("Escape"); await waitFor(shut);
   });
 
   await t.test("the projects come to the front, each with what it has now; joined from the keyboard, it stays there to choose on, and a second Enter takes nothing back", async () => {
@@ -109,7 +120,7 @@ test("122-3 the personal space: other projects are chosen at the front of the pa
     await page.setViewport(1280, 860);
   });
 
-  await t.test("still so after a reload; taken out it is gone at once, also from the settings' own switch", async () => {
+  await t.test("still so after a reload; taken out it is gone at once", async () => {
     await open();
     await waitFor(`document.querySelector('${FACE} .mt-away')?.textContent.includes('已加入')`);
     await click("[data-mt-away]");
@@ -121,6 +132,20 @@ test("122-3 the personal space: other projects are chosen at the front of the pa
     await key("Escape"); await waitFor(`document.querySelector('${SCENE}').hidden`);
     assert.doesNotMatch((await said(FACE)).join(), /屋顶报价/);
     assert.deepEqual((await web.post<{ project_ids: string[] }>("/api/settings/personal/cross-space", {})).project_ids, [projectId]);
+  });
+
+  await t.test("taken back with the settings' own switch over the page, it is gone from the page behind it; given again, it is back", async () => {
+    const seen = `document.querySelector('${FACE}').textContent.includes('更新入场指引')`, tick = `[data-cross-space-project="${projectId}"] input`;
+    await waitFor(seen);
+    await click("[data-mt-away]"); await waitFor(chosen); await new Promise(resolve => setTimeout(resolve, 500));
+    await click(`${SCENE} [data-mt-scene=settings]`);
+    await waitFor(`!!document.querySelector('${tick}')?.checkVisibility() && !document.querySelector('${tick}').disabled`);
+    await evaluate(`document.querySelector('${tick}').click()`);
+    await waitFor(`!${seen}`);
+    await waitFor(`!document.querySelector('${tick}').disabled`);
+    await evaluate(`document.querySelector('${tick}').click()`);
+    await waitFor(seen);
+    await open();
   });
 
   await t.test("the way to one is its place in its project", async () => {

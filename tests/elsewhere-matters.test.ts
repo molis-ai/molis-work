@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
 import { bindActionClient, LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { MAINLINE_READ_PERMISSION, mainlineItemActions } from "@molis-ai/molis-work-contracts/services/mainline";
-import { elsewhereActions, type ElsewhereReadResult } from "@molis-ai/molis-work-contracts/services/project-line";
+import { elsewhereActions, type ElsewhereReadResult, projectLineAt, type ProjectLine, type ProjectLineRow } from "@molis-ai/molis-work-contracts/services/project-line";
 import { reasonOrder, wayOrder } from "@molis-ai/molis-work-contracts/services/work-line";
 import { KNOWLEDGE_MANAGE_PERMISSION, knowledgeManageActions } from "@molis-ai/molis-work-contracts/services/knowledge";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
@@ -63,9 +63,39 @@ test("what the person keeps from the AI in a joined project is not told to their
   await untilPasses(async () => assert.ok((await as(open.reference).invoke(knowledgeManageActions.cards, {})).cards.some(card => card.subject.id === item.id)), { timeout: 20_000 });
   await as(open.reference).invoke(knowledgeManageActions.exclude, { subject: { kind: "todo_item", id: item.id }, excluded: true });
   const [project] = (await assistant().invoke(elsewhereActions.read, { fresh: true })).projects;
-  assert.deepEqual([project!.line!.now, project!.line!.yours, project!.line!.rows.map(row => row.title)], [null, 1, ["更新入场指引"]]);
+  assert.deepEqual([project!.line!.now, project!.line!.yours, project!.line!.waiting, project!.line!.rows.map(row => row.title)], [null, undefined, undefined, ["更新入场指引"]], "with no number that would pass for all there is");
   assert.doesNotMatch(JSON.stringify(project), /谈赞助底价/);
   assert.equal((await read()).projects[0]!.line!.now!.title, "谈赞助底价", "the person sees it");
+});
+
+test("the project the person joins joins alone: with the switch off, what was ticked before does not come back with it", { timeout: 90_000 }, async t => {
+  const { open, asleep, read, use } = await spaces(t), joined = async () => { const { everything, projects } = await read(); return [everything, projects.map(one => one.project_id)]; };
+  await use({ project_ids: [asleep.project_id] }); await use({ all_projects: true });
+  assert.deepEqual(await joined(), [false, []], "the switch is off");
+  await use({ join: open.project_id });
+  assert.deepEqual(await joined(), [false, [open.project_id]]);
+  await use({ join: asleep.project_id });
+  assert.deepEqual([(await joined())[0], new Set((await joined())[1] as string[])], [false, new Set([open.project_id, asleep.project_id])], "with it on, the others stay");
+  for (const [body, code] of [[{ join: "personal" }, "input_invalid"], [{ join: "all" }, "input_invalid"], [{ join: "" }, "input_invalid"], [{ join: "nobody" }, "missing"], [{ join: open.project_id, all_projects: true }, "input_invalid"]] as const) await assert.rejects(use(body), { code: `actions.${code}` }, JSON.stringify(body));
+});
+
+test("where it is refused it is not offered either, and nobody asks for the model what the person has not joined", { timeout: 90_000 }, async t => {
+  const { open, personal, as, assistant, use } = await spaces(t), offered = async (client: ReturnType<typeof as>) => (await client.discover()).find(view => view.capability_id === elsewhereActions.read.capability_id)?.availability.available;
+  await use({ join: open.project_id });
+  assert.deepEqual([await offered(as(personal.reference)), await offered(assistant()), await offered(as(open.reference))], [true, true, false]);
+  await assert.rejects(as(personal.reference, { for_model: true } as never).invoke(elsewhereActions.read, { all: true }), { code: "actions.forbidden" });
+});
+
+test("a line kept days ago is told as it stands today: what fell due is before the person, a time that is over is gone, what was put off is back", () => {
+  const row = (title: string, way: ProjectLineRow["way"], then?: ProjectLineRow["then"]): ProjectLineRow => ({ title, subjects: [], way, open: null, ...(then ? { then } : {}) }), day = (at: string) => new Date(at).toISOString().slice(0, 10);
+  const asked = { code: "asked", who: "编辑", since: "2026-12-24T03:00:00.000Z" } as const, kept: ProjectLine = { read_at: "2026-12-23T02:00:00.000Z", waiting: 1, yours: 1, past: null, now: { title: "定海报", subjects: [], reason: { code: "due", at: "2026-12-23" }, open: null, said: "x" }, rows: [
+    row("跑用例", { code: "running", who: "开发者" }), row("回电话", { code: "put_off", at: "2026-12-26T01:00:00.000Z" }, asked), row("交表", { code: "dated", at: "2026-12-27" }, { code: "due", at: "2026-12-27" }), row("寄合同", { code: "dated", at: "2026-12-28" }, { code: "due", at: "2026-12-28" }),
+    row("开会", { code: "dated", at: "2026-12-27T09:00:00.000Z" }), row("放假", { code: "dated", at: "2026-12-28" }), row("开工", { code: "dated", at: "2026-12-26" }, { code: "after", first: "x" }), row("复查", { code: "dated", at: "2026-12-30" }, { code: "due", at: "2026-12-30" }), row("看一眼", { code: "put_off", at: null }, asked)] };
+  const now = projectLineAt(kept, new Date("2026-12-28T12:00:00.000Z"), day);
+  assert.deepEqual([now.now?.title, now.now?.reason.code, now.yours, now.waiting], ["回电话", "asked", 4, 2]);
+  assert.deepEqual(now.rows.map(({ title, way }) => [title, way.code === "waiting" ? way.reason.code : way.code]), [["定海报", "overdue"], ["交表", "overdue"], ["寄合同", "due"], ["跑用例", "running"], ["放假", "dated"], ["开工", "after"], ["复查", "dated"], ["看一眼", "put_off"]]);
+  assert.deepEqual(projectLineAt(now, new Date("2026-12-28T12:00:00.000Z"), day), now, "told twice it is the same");
+  assert.deepEqual(projectLineAt(kept, new Date("2026-12-23T03:00:00.000Z"), day), kept, "and the day it was kept it is as it was kept");
 });
 
 test("nothing of a project is changed from outside it, whatever the switch says", { timeout: 90_000 }, async t => {

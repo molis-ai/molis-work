@@ -22,7 +22,7 @@ import {
 } from "@molis-ai/molis-work-service-mainline";
 import { readSurfaceValues, startSurfaceRead } from "@molis-ai/molis-work-service-surfaces";
 import { resolveActionLibraryWords } from "./action-words.js";
-import { readElsewhere, type ElsewherePorts } from "./elsewhere.js";
+import { elsewhereAvailability, readElsewhere, type ElsewherePorts } from "./elsewhere.js";
 import { picksFolder, projectReviewForTask } from "./agent-review-http.js";
 import { attentionChanged } from "@molis-ai/molis-work-service-attention";
 import { withPersonNotices } from "./notifications/person-notices.js";
@@ -106,7 +106,7 @@ export function mainlineProvider(clientFor: (caller: ActionCallContext) => Actio
     bindActionHandler(relationActions.decide, (input, caller) => decideRelation(caller, clientFor(caller), items, relations, input, tasks(caller))),
     bindActionHandler(relationActions.undo, (input, caller) => undoRelation(caller, items, input)),
   ] : [];
-  const elsewhere = host?.elsewhere, elsewhereHandlers = elsewhere ? [bindActionHandler(elsewhereActions.read, (input, caller) => readElsewhere(elsewhere, caller, input))] : [];
+  const elsewhere = host?.elsewhere, elsewhereHandlers = elsewhere ? [{ ...bindActionHandler(elsewhereActions.read, (input, caller) => readElsewhere(elsewhere, caller, input)), availability: elsewhereAvailability }] : [];
   const automaticHandlers = host ? [
     bindActionHandler(automaticActions.read, (_input, caller) => readAutomatic(caller, clientFor(caller), partitionHeldUntil(host.homeDirectory, caller.project_id!),
       views => resolveActionLibraryWords(views, { homeDirectory: host.homeDirectory }).providers)),

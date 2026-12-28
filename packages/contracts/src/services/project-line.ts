@@ -1,7 +1,7 @@
 import { inputSchemaFor } from "../platform/action-types-meta.js";
 import { ACTION_SUBJECT_SCHEMA, type ActionDefinition, type ActionSubject, type OpenTarget } from "../platform/actions.js";
 import { MAINLINE_READ_PERMISSION } from "./mainline.js";
-import type { WorkPathAhead, WorkPathReason } from "./work-line.js";
+import { mergeInOrder, reasonOrder, type WorkPathAhead, type WorkPathReason } from "./work-line.js";
 
 /**
  * A project's line of matters in a few facts, as it stood when it was last read while the project was open. The project list shows it, and the personal
@@ -16,7 +16,8 @@ export type ProjectLineWay = { code: "waiting"; reason: WorkPathReason } | WorkP
  * `matter`: the one it is in, where that has another name. `other`: the matter it follows, or that waits for it, by an order the person gave.
  */
 interface ProjectLineStep { title: string; subjects: ActionSubject[]; open: ProjectLineOpen; matter?: string; other?: string }
-export interface ProjectLineRow extends ProjectLineStep { way: ProjectLineWay }
+/** `then`: what it is for the person once its time has come, so that a line kept days ago still says what is due. */
+export interface ProjectLineRow extends ProjectLineStep { way: ProjectLineWay; then?: WorkPathAhead["then"] }
 export interface ProjectLine {
   read_at: string;
   /** How many things have stopped for the person there. */
@@ -32,8 +33,36 @@ export interface ProjectLine {
   about?: string;
 }
 
-/** `joined`: the person lets the personal space use it (the cross-space switch). `live`: it is open here, so its line is read now and not only kept. */
-export interface ElsewhereProject { project_id: string; title: string; joined: boolean; live: boolean; line: ProjectLine | null }
+/**
+ * A line that was kept, as it stands at `now`: what was for a day that has come since is before the person, what was only a time is gone once it is
+ * over, and what was due that day is overdue. Every reader of a kept line reads it through this. `dayOf`: the person's local day of a moment.
+ */
+export function projectLineAt(line: ProjectLine, now: Date, dayOf: (at: string) => string): ProjectLine {
+  type Theirs = NonNullable<ProjectLine["now"]>;
+  const today = dayOf(now.toISOString()), own = (reason: WorkPathReason) => reason.code === "turn" ? reason.of : reason;
+  const late = <Reason extends WorkPathReason>(reason: Reason): Reason => reason.code === "turn" && reason.of ? { ...reason, of: late(reason.of) } : reason.code === "due" && dayOf(reason.at) < today ? { ...reason, code: "overdue" } : reason;
+  const over = (at: string, whole: boolean) => whole ? dayOf(at) <= today : at.length === today.length ? dayOf(at) < today : Date.parse(at) < now.getTime();
+  const had: Theirs[] = line.now ? [{ ...line.now, reason: late(line.now.reason) }] : [], came: Theirs[] = [], rest: ProjectLineRow[] = [];
+  for (const row of line.rows) {
+    const { way, then, ...step } = row;
+    if (way.code === "waiting") had.push({ ...step, reason: late(way.reason) });
+    else if (way.code !== "dated" && way.code !== "put_off" || way.at === null || !over(way.at, way.code === "dated" && then !== undefined)) rest.push(row);
+    else if (then?.code === "after") rest.push({ ...step, way: then });
+    else if (then) came.push({ ...step, reason: late(then) });
+  }
+  const [first, ...others] = mergeInOrder(had, came, (a, b) => reasonOrder(a.reason, b.reason));
+  const stopped = came.filter(({ reason }) => ["asked", "stuck"].includes(own(reason)?.code ?? "")).length;
+  return { ...line, waiting: line.waiting + stopped, yours: line.yours + came.length, now: first ?? null,
+    rows: [...others.map(({ reason, said: _said, source: _source, ...step }): ProjectLineRow => ({ ...step, way: { code: "waiting", reason } })), ...rest] };
+}
+
+/** The Assistant has no numbers: they would count what it is not told, or pass for all there is. */
+export type ElsewhereLine = Omit<ProjectLine, "waiting" | "yours"> & Partial<Pick<ProjectLine, "waiting" | "yours">>;
+/**
+ * `joined`: the person lets the personal space use it (the cross-space switch). `live`: it is open here, so its line is read now and not only kept.
+ * `unread`: it is, and did not answer when it was asked again just now, so its line is still the one that was kept.
+ */
+export interface ElsewhereProject { project_id: string; title: string; joined: boolean; live: boolean; unread?: true; line: ElsewhereLine | null }
 /** `all`: the projects that are not joined too, for the person who chooses among them. `fresh`: read the open ones again first; else what was kept is answered at once. */
 export interface ElsewhereReadRequest { all?: boolean; fresh?: boolean }
 /** `everything`: every project is joined, those to come as well, so none can be left out by itself. `others`: how many are not joined; only the person is told. */
@@ -44,14 +73,14 @@ const LINE_SCHEMA = { type: "object", properties: { read_at: text, waiting: { ty
   past: { anyOf: [{ type: "null" }, { type: "object", properties: { title: text, at: text }, required: ["title", "at"] }] },
   now: { anyOf: [{ type: "null" }, { type: "object", properties: { ...step, said: text, source: { type: "object", properties: { icon: text, title: text }, required: ["icon", "title"] }, reason: { type: "object", properties: { code: text }, required: ["code"] } }, required: ["title", "reason", "open"] }] },
   rows: { type: "array", items: { type: "object", properties: { ...step, way: { type: "object", properties: { code: text }, required: ["code"] } }, required: ["title", "way", "open"] } } },
-  required: ["read_at", "waiting", "yours", "past", "now", "rows"] } as const;
+  required: ["read_at", "past", "now", "rows"] } as const;
 
 /** The one way a line of matters is read from outside its project (S-mainline-own-line): in the personal space, by the person or their own Assistant, to look at only. */
 export const elsewhereActions = {
   read: { capability_id: "mainline.elsewhere.read", operation: "query", action: { scope: "project", scheduling: "concurrent", kind: "query", effect: "read", subject_kinds: [], plugin: false,
-    title: "View work items of joined projects", description: "Personal space only. Read what waits for the person, what is under way and what has a day in the projects they joined to the personal space, the first few of each. Look only: to answer or change something, the person goes to that project. read_at says when a line was read; a project with no line has not been read yet. Pass fresh to read open projects again.",
+    title: "View work items of joined projects", description: "Personal space only. Read what waits for the person, what is under way and what has a day in the projects they joined to the personal space, only the first few of each, so there may be more than is listed. Look only: to answer or change something, the person goes to that project. read_at says when a line was read; a project with no line has not been read yet. Pass fresh to read open projects again; unread means one did not answer and its line is the one kept before.",
     audiences: ["user", "agent"], permissions: [MAINLINE_READ_PERMISSION],
     result_items: { list: "projects", id: "project_id", title: "title" },
     input_schema: inputSchemaFor<ElsewhereReadRequest>()({ type: "object", properties: { all: { type: "boolean" }, fresh: { type: "boolean" } } } as const),
-    output_schema: { type: "object", properties: { everything: { type: "boolean" }, others: { type: "integer" }, projects: { type: "array", items: { type: "object", properties: { project_id: text, title: text, joined: { type: "boolean" }, live: { type: "boolean" }, line: { anyOf: [{ type: "null" }, LINE_SCHEMA] } }, required: ["project_id", "title", "joined", "live", "line"] } } }, required: ["everything", "projects"] } } } as ActionDefinition<ElsewhereReadRequest, ElsewhereReadResult>,
+    output_schema: { type: "object", properties: { everything: { type: "boolean" }, others: { type: "integer" }, projects: { type: "array", items: { type: "object", properties: { project_id: text, title: text, joined: { type: "boolean" }, live: { type: "boolean" }, unread: { const: true }, line: { anyOf: [{ type: "null" }, LINE_SCHEMA] } }, required: ["project_id", "title", "joined", "live", "line"] } } }, required: ["everything", "projects"] } } } as ActionDefinition<ElsewhereReadRequest, ElsewhereReadResult>,
 };

@@ -153,6 +153,8 @@ export async function readPersonalCrossSpaceSettings(
  * Turning off `enabled`, `all_projects`, or any project immediately triggers `onRevoked` (C-09).
  * All input fields are validated before the first write, and `beforeEffect()` is checked before every write
  * so mid-request session revocation or account switch halts all remaining toggles (`C-09`).
+ * What is taken away is written first and the switch itself is turned on last, so nothing is open on the way that is not asked for.
+ * `join` lets one project in, and that one only: with the switch off, what was ticked before does not come back with it.
  */
 export async function updatePersonalCrossSpaceSettings(
   service: UnifiedPermissionService,
@@ -197,6 +199,14 @@ export async function updatePersonalCrossSpaceSettings(
     singleToggle = { id, enabled: body.project_enabled };
   }
 
+  if (body.join !== undefined) {
+    const id = typeof body.join === "string" ? body.join.trim() : "";
+    if (!id || id === PERSONAL_SPACE_PROJECT_ID || id === "all" || Object.keys(body).length > 1) throw new ActionError("actions.input_invalid", "join names one project and comes alone", { text_key: "common.error.invalid" });
+    if (!knownIds.has(id)) throw new ActionError("actions.missing", "project to allow across spaces was not found", { text_key: "common.error.not-found" });
+    if ((await readPersonalCrossSpaceSettings(service, partitions)).enabled) singleToggle = { id, enabled: true };
+    else { desiredEnabled = true; desiredAllProjects = false; desiredProjects = new Set([id]); }
+  }
+
   const toggle = async (cap: string, enabled: boolean) => {
     beforeEffect?.();
     return service.patchToggle(caller, {
@@ -204,7 +214,7 @@ export async function updatePersonalCrossSpaceSettings(
     });
   };
 
-  if (desiredEnabled !== undefined) await toggle(capability.spaceCross, desiredEnabled);
+  if (desiredEnabled === false) await toggle(capability.spaceCross, false);
   if (desiredAllProjects !== undefined) await toggle(capability.spaceUse("all"), desiredAllProjects);
   if (desiredProjects !== undefined) {
     beforeEffect?.();
@@ -219,6 +229,7 @@ export async function updatePersonalCrossSpaceSettings(
     for (const id of desiredProjects) await toggle(capability.spaceUse(id), true);
   }
   if (singleToggle !== undefined) await toggle(capability.spaceUse(singleToggle.id), singleToggle.enabled);
+  if (desiredEnabled) await toggle(capability.spaceCross, true);
   beforeEffect?.();
   return readPersonalCrossSpaceSettings(service, partitions);
 }
@@ -248,6 +259,7 @@ export const personalAccessSettingsActions = {
         project_ids: { type: "array", items: { type: "string" } },
         project_id: { type: "string" },
         project_enabled: { type: "boolean" },
+        join: { type: "string" },
       },
     },
   }, async (entry, input, caller) => {

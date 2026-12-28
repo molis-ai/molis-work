@@ -203,8 +203,10 @@ test("134-4 what a round made stays under its own answer, a refusal is no failur
       const frame = document.querySelector('${frame}'), box = frame.getBoundingClientRect();
       return document.elementFromPoint(box.left + ${left}, box.top + ${top}) === frame;
     })()`);
+    await evaluate("window.__surfaceHit = 0; window.addEventListener('molis:surface-interaction', () => { window.__surfaceHit++; }, { once: true })");
     await editor.click("[data-pages-editor] .ProseMirror > p:first-of-type");
     await editor.waitFor("document.activeElement.matches('.ProseMirror')");
+    await waitFor("window.__surfaceHit > 0");
     if (withDiscussion) {
       if (width === 390) {
         assert.equal(await evaluate(discussionOpen), false, "opening the document leaves the phone sheet out of the way");

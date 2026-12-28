@@ -161,6 +161,25 @@ async function openShelfBrowser(t: TestContext, options: PageOptions = {}) {
   return { home, shelf, requests, evaluate, waitFor, command, sessionId, delaySnapshot, delayFile, loseAnswer };
 }
 
+test("a short Shelf beside other blocks keeps a material within reach on desktop and touch", async t => {
+  const page = await openShelfBrowser(t);
+  if (!page) return;
+  const { command, sessionId, evaluate } = page;
+  for (const [width, touch] of [[137, false], [177, true], [137, true]] as const) {
+    await command("Emulation.setTouchEmulationEnabled", { enabled: touch }, sessionId);
+    await command("Emulation.setDeviceMetricsOverride", { width, height: 182, deviceScaleFactor: 1, mobile: false }, sessionId);
+    assert.equal(await evaluate("matchMedia('(pointer: coarse)').matches"), touch);
+    const visible = await evaluate<boolean>(`(() => {
+      const row = document.querySelector('[data-shelf-list=materials] [data-shelf-item]');
+      const { left, top, width, height } = row.getBoundingClientRect();
+      const search = document.querySelector('[data-shelf-search]').getBoundingClientRect();
+      const bar = document.querySelector('.shelf-stage-chrome');
+      return bar.scrollWidth <= bar.clientWidth && search.width >= 44 && row.contains(document.elementFromPoint(left + width / 2, top + height / 2));
+    })()`);
+    assert.ok(visible, `search and the first material are usable at ${width}px`);
+  }
+});
+
 test("the desktop Shelf opens and copies the selected file from the narrow preview, never from the editor", async t => {
   const page = await openShelfBrowser(t, { native: true }); if (!page) return;
   const { evaluate, shelf, waitFor, command, sessionId } = page;
@@ -591,7 +610,7 @@ test("an action takes what the platform can read: Word shows its text and runs h
   await back();
 
   await evaluate(`${row("彩排.mp4")}.click()`);
-  await waitFor(`${hint}.textContent === '「彩排.mp4」不可用：暂不支持此格式'`);
+  await waitFor(`${hint}.textContent === '「彩排.mp4」不可用：不支持这种格式'`);
   assert.deepEqual(await evaluate(`[...document.querySelectorAll('[data-shelf-act]')].map(node => [node.disabled, node.title])`), Array(7).fill([true, "不支持这种格式"]));
   await waitFor(`${shown}.includes('不支持这种文件格式')`);
   assert.doesNotMatch(await evaluate<string>(shown), /not a film/u);
@@ -627,7 +646,7 @@ test("an action takes what the platform can read: Word shows its text and runs h
   for (const name of ["报价.docx", "彩排.mp4"]) await evaluate(`${row(name)}.dispatchEvent(new MouseEvent('click',{bubbles:true,cancelable:true,metaKey:true}))`);
   await evaluate(`${row("报价.docx")}.click()`);
   await waitFor(`${hint}.textContent.includes('彩排.mp4')`);
-  assert.deepEqual(await evaluate(`[${act("combine")}.disabled, ${act("combine")}.title]`), [true, "「彩排.mp4」不可用：暂不支持此格式"]);
+  assert.deepEqual(await evaluate(`[${act("combine")}.disabled, ${act("combine")}.title]`), [true, "「彩排.mp4」不可用：不支持这种格式"]);
   await back();
 
   // Inside a folder a file is shown by the same rule.

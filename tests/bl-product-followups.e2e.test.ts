@@ -157,6 +157,29 @@ test("BL Skills: directory choice, preview and confirmed snapshot in the real se
   await b.evaluate("document.querySelector('[data-kit-skill] input:checked').focus()");
   await press("ArrowLeft", "ArrowLeft", 37);
   await savedChoice("[data-kit-skill]", "auto");
+  // Hold only the reply. The change goes through the normal service before the person continues to Read full text.
+  await b.evaluate(`{
+    const send = window.fetch.bind(window);
+    window.fetch = async (url, options) => {
+      const response = await send(url, options);
+      if (String(url?.url ?? url).endsWith('/api/skills/set')) {
+        window.fetch = send;
+        await new Promise(resolve => { window.releaseSkillSave = resolve; });
+      }
+      return response;
+    };
+  }`);
+  await press("ArrowRight", "ArrowRight", 39);
+  await b.waitFor("!!window.releaseSkillSave");
+  await press("Tab", "Tab", 9);
+  const reading = "document.activeElement.matches('[data-kit-skill] [data-sk-body]')";
+  assert.ok(await b.evaluate(reading), "Tab reaches Read full text while saving");
+  await b.evaluate("releaseSkillSave()");
+  await b.waitFor("document.querySelector('[data-kit-skill] input[value=manual]:checked')?.closest('fieldset')?.matches(':enabled:not([aria-busy=true])')");
+  assert.ok(await b.evaluate(reading), "saving must not pull focus back from Read full text");
+  await b.evaluate("document.querySelector('[data-kit-skill] input:checked').focus()");
+  await press("ArrowLeft", "ArrowLeft", 37);
+  await savedChoice("[data-kit-skill]", "auto");
   await press("ArrowLeft", "ArrowLeft", 37);
   await savedChoice("[data-kit-skill]", "off");
   await screenshot(b, "skills-keyboard");

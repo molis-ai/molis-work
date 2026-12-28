@@ -16,6 +16,7 @@ import { webEffectControl } from "./authorization-settings-control.js";
 import { withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
 import { subscriptionSettings } from "./web-subscription.js";
 import { pluginPageRequest } from "./plugin-page-authority.js";
+import { writeNativePluginJsonResponse } from "./native-plugin-http.js";
 import { webEntryDoor, webEntryProvider } from "./web-entry-actions.js";
 import { readLocalWebBody, respondLocalWebRefusal, sendLocalWebJson, sendLocalWebRefusal, sendMethodNotAllowed, writeLocalJson } from "./web-http.js";
 import type { LocalWebCatalogRunner } from "./web-project-settings.js";
@@ -275,6 +276,35 @@ async function handleModelPricePost(
 const defaultReady = (chosen: boolean, managed: Awaited<ReturnType<typeof managedSettingsView>>): boolean =>
   chosen && !(managed.active_track === "managed" && managed.balance_insufficient);
 
+async function handleManagedGet(
+  request: IncomingMessage, response: ServerResponse, url: URL, entry: ModelSettingsEntry, control: ModelEffectControl,
+): Promise<void> {
+  const respond = (status: number, body: unknown) => {
+    if (!response.destroyed && !response.headersSent) {
+      writeNativePluginJsonResponse(response, { status, body, headers: { "cache-control": "private, no-store" } });
+    }
+  };
+  try {
+    if (pluginPageRequest(request) || request.headers["x-molis-plugin-page"] !== undefined || request.headers["x-molis-context-page"] !== undefined) {
+      throw new ActionError("actions.forbidden", "Managed status requires the workbench", { kind: "forbidden", text_key: "common.error.forbidden" });
+    }
+    control.assertCurrent();
+    const home = entry.homeDirectory ?? resolveConfiguredHome();
+    const read = await entry.withCatalog({ homeDirectory: entry.homeDirectory }, catalog => {
+      control.assertCurrent();
+      return { preferences: managedPreferences(catalog.models), chosen: selectConfiguredTextModel(home, catalog.models) !== undefined };
+    });
+    control.assertCurrent();
+    const managed = await managedSettingsView(home, {
+      preferences: read.preferences, bypassCache: url.searchParams.get("fresh") === "1", signal: control.signal,
+    });
+    control.assertCurrent();
+    respond(200, { managed, default_ready: defaultReady(read.chosen, managed) });
+  } catch (error) {
+    respondLocalWebRefusal({ respond }, error);
+  }
+}
+
 async function handleModelListGet(
   response: ServerResponse, url: URL, withCatalog: LocalWebCatalogRunner, homeDirectory: string | undefined,
 ): Promise<void> {
@@ -473,6 +503,8 @@ export async function handleModelSettingsHttp(
       await handleModelPricePost(request, response, providerId, withCatalog, homeDirectory, control, options?.host);
     } else if (request.method === "GET" && !providerId) {
       await handleModelListGet(response, url, withCatalog, homeDirectory);
+    } else if (request.method === "GET" && providerId === "managed" && !match[2]) {
+      await handleManagedGet(request, response, url, entry, control);
     } else if (request.method === "POST" && providerId === "managed" && !match[2]) {
       control.assertCurrent();
       const body = await readLocalWebBody(request);

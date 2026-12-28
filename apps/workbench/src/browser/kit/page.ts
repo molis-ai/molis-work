@@ -203,9 +203,14 @@ function drawKitBody(rt: KitRuntime, focus?: KitFocus): void {
   const skillBox = body.querySelector<HTMLElement>("[data-kit-skill]");
   if (skillBox && entry?.kind === "skill") {
     drawSkill(skillBox, entry, project, notice, () => {
-      const kept = skillBox.contains(document.activeElement) && !document.activeElement?.closest(".mw-list-detail__trail, .kit-outer");
+      const active = document.activeElement;
+      const kept = skillBox.contains(active) && !active?.closest(".mw-list-detail__trail, .kit-outer");
+      const reading = active?.matches("[data-sk-body]");
       rt.draw();
-      if (kept) body.querySelector<HTMLElement>("[data-kit-skill] input:checked")?.focus();
+      if (kept) {
+        const read = reading ? body.querySelector<HTMLElement>("[data-kit-skill] [data-sk-body]") : null;
+        (read ?? body.querySelector<HTMLElement>("[data-kit-skill] input:checked"))?.focus();
+      }
     }, writing.decorate);
   }
   const promptBox = body.querySelector<HTMLElement>("[data-kit-prompt-editor]");

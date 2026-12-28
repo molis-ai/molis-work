@@ -1,6 +1,7 @@
 import { openGlobalSearch } from "./fixtures/workbench-bar.js";
 // QEA-109: keep the real search, paging, cancellation and scope paths when the input limit moves into the Host-rendered control.
 import assert from "node:assert/strict";
+import { pageText } from "./fixtures/page-text.js";
 import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -567,9 +568,33 @@ test("SRB-03 SRB-04 SRB-11 SRB-18: the bar's words go to a resumed session, its 
   await waitFor(`!${card} && !document.querySelector('[data-control=stop]')`);
 
   // Two at once: the keys that answered the first do not reach the second, which nobody has read yet.
-  await say("ask twice");
-  await waitFor("document.querySelectorAll('[data-session-asks] [data-deck-card]').length === 2");
-  await evaluate(`${card}.closest('[data-agent-review-deck]').querySelector('[data-deck-choice=approve]').focus()`);
+  // Let delivery refresh the transcript only after the person has reached the first answer.
+  await evaluate(`(() => {
+    const original = window.fetch, held = Promise.withResolvers();
+    window.releaseHistory = () => { window.fetch = original; held.resolve(); };
+    window.fetch = async (...args) => {
+      const response = await original(...args);
+      if (response.ok && new URL(response.url, location.href).pathname.endsWith('/api/sessions/history')) {
+        window.historyHeld = true;
+        await held.promise;
+      }
+      return response;
+    };
+  })()`);
+  const approval = `${card}.closest('[data-agent-review-deck]').querySelector('[data-deck-choice=approve]')`;
+  const reviewId = `${card}.dataset.agentReviewItem`;
+  let firstId: string;
+  try {
+    await say("ask twice");
+    await waitFor("window.historyHeld && document.querySelectorAll('[data-session-asks] [data-deck-card]').length === 2");
+    await evaluate(`window.askSlot = ${card}.closest('[data-session-asks]'); ${approval}.focus()`);
+    assert.equal(await evaluate(`document.activeElement === ${approval}`), true);
+    firstId = await evaluate<string>(reviewId);
+    assert.ok(firstId);
+  } finally { await evaluate("window.releaseHistory()"); }
+  await waitFor(`!window.askSlot.isConnected && ${said("ask twice")} === 1`);
+  assert.equal(await evaluate(reviewId), firstId);
+  assert.equal(await evaluate(`document.activeElement === ${approval}`), true, "reading new history keeps the first answer focused");
   const cards = () => evaluate<number>("document.querySelectorAll('[data-session-asks] [data-deck-card]').length");
   for (const key of ["Enter", "1", "Enter", "1"]) {
     for (const type of ["keyDown", "keyUp"]) await harness.command("Input.dispatchKeyEvent", { type, key, code: key === "1" ? "Digit1" : "Enter", windowsVirtualKeyCode: key === "1" ? 49 : 13, ...(type === "keyDown" ? { text: key === "1" ? "1" : "\r" } : {}) }, sessionId);
@@ -577,6 +602,7 @@ test("SRB-03 SRB-04 SRB-11 SRB-18: the bar's words go to a resumed session, its 
     await new Promise(resolve => setTimeout(resolve, 250));
   }
   assert.equal(await cards(), 1);
+  assert.notEqual(await evaluate(reviewId), firstId, "only the first question was answered");
   assert.equal(await evaluate(`Boolean(document.activeElement?.closest('[data-agent-review-deck]'))`), false);
   await answer("skip");
   await waitFor(`!${card} && !document.querySelector('[data-control=stop]')`);
@@ -999,9 +1025,10 @@ test("SRB-01 SRB-02 SRB-08 SRB-12: Sessions surface empty-scope -> Read Scope Sh
 
   await evaluate("document.querySelector('[data-sessions-detail] [data-detail-change-attr]').click()");
   await waitFor("Boolean(document.querySelector('[data-sessions-attribution-dialog][open]'))");
-  const attrText = await evaluate<string>("document.querySelector('[data-sessions-attribution-dialog]').textContent || ''");
-  assert.match(attrText, /关联的工具调用仍归原项目，原工具的本地文件不会改变/u);
+  const attrText = await evaluate<string>("document.querySelector('[data-sessions-attribution-dialog]').innerText");
+  assert.ok(attrText.includes(pageText("zh")("workbench.sessions.change-attribution-tool-note")), attrText);
   await evaluate("document.querySelector('[data-sessions-attr-cancel]').click()");
+  await waitFor("!document.querySelector('[data-sessions-attribution-dialog][open]') && document.querySelector('[data-sessions-detail] .mw-transcript__hit')");
 
   await evaluate("document.querySelector('[data-sessions-back]').click()");
   const chooseTool = async (tool: string) => {

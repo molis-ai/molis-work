@@ -7,15 +7,47 @@ import { pluginErrors, type PluginManifest, isUiSubjectContextKind, type UiSubje
 import type { SourcePresentation, SourcePresentationInput } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
 import { settingsReadActions } from "./view-placement-declarations.js";
 
-/** Keep the first `limit` rows in the plugin's order and count the rest; a section left without rows goes with them. */
-export function directoryList(sections: readonly DirectoryListSection[], limit: number): DirectoryList {
+/** Skip `offset` rows, take `limit` in the plugin's order, then count the rest. Omit empty sections. */
+export function directoryList(sections: readonly DirectoryListSection[], limit: number, offset = 0): DirectoryList {
+  offset = Number.isSafeInteger(offset) ? Math.max(0, offset) : 0;
   let room = Math.max(0, Number.isFinite(limit) ? Math.floor(limit) : 0), more = 0;
   const shown = sections.map(section => {
-    const rows = section.rows.slice(0, room);
-    room -= rows.length; more += section.rows.length - rows.length;
+    const start = Math.min(offset, section.rows.length);
+    offset -= start;
+    const rows = section.rows.slice(start, start + room);
+    room -= rows.length; more += section.rows.length - start - rows.length;
     return { ...section, rows };
   }).filter(section => section.rows.length);
   return { sections: shown, more };
+}
+
+/** For a complete collection of named rows. Owners with a paged store or richer matching can supply their own tools instead. */
+export interface TitleDirectoryOptions {
+  page?: string;
+  add?: DirectoryTools["add"];
+  states?: readonly ("waiting" | "running")[];
+}
+
+export function titleDirectory(sections: readonly DirectoryListSection[], input: DirectoryListInput, options: TitleDirectoryOptions = {}): DirectoryList {
+  const { page = "directory", add, states } = options;
+  const needle = input.search?.trim().toLowerCase();
+  const selected = input.filters?.find(field => field.id === "state")?.value;
+  const state = states?.find(value => value === selected);
+  const matching = needle || state ? sections.map(section => ({ ...section, rows: section.rows.filter(row =>
+    (!needle || row.title.toLowerCase().includes(needle)) && (!state || row.state === state)) })) : sections;
+  const tools: DirectoryTools = { page, search: { key: "common.directory-list.search" }, ...(add && { add }) };
+  if (states?.length) tools.filters = [{ id: "state", label: { key: "common.directory-list.state" }, choices: [
+    { value: "all", label: { key: "common.directory-list.all" } },
+    ...states.map(value => ({ value, label: { key: value === "waiting" ? "common.directory-list.waiting" : "common.directory-list.running" } })),
+  ] }];
+  return { ...directoryList(matching, input.limit, input.offset), tools };
+}
+
+/** Use the owner's normal reads, then match before taking either a preview or a full-page window. */
+export function bindTitleDirectoryHandler(definition: ActionDefinition<DirectoryListInput, DirectoryList>,
+  list: (caller: ActionCallContext) => readonly DirectoryListSection[] | Promise<readonly DirectoryListSection[]>,
+  options?: TitleDirectoryOptions): ActionHandlerBinding {
+  return bindActionHandler(definition, async (input, caller) => titleDirectory(await list(caller), input, options));
 }
 
 /** Return sections alone or opt into group tools. Count any rows omitted by a bounded store query separately. */

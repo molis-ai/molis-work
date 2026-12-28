@@ -13,7 +13,7 @@ import { capability } from "@molis-ai/molis-work-contracts/platform/permissions"
 import { agentHostCapabilities, agentRoundMessages, type AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { PersonNotifications } from "@molis-ai/molis-work-contracts/services/notifications";
 import { heldForPerson, openWait } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
-import { ASSISTANT_PLUGIN_ID, type AssistantSendResult, type AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
+import { ASSISTANT_PLUGIN_ID, type AssistantPendingReview, type AssistantSendResult, type AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
 import { ensureSystemAgentService, molisWorkHostProjectReference, PLUGIN_INSTALL_PERMISSIONS, pluginControlActions } from "@molis-ai/molis-work-app-local-host/testing";
 import { codingManifest } from "@molis-ai/molis-work-plugin-coding";
 import type { PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -208,6 +208,12 @@ test("S-agent-handover the Assistant's AI hands a part to Coding: asked once, do
   const part = await until(async () => (await h.parts(id))[0]);
   const asks = await h.card(part.work_id);
   assert.equal(asks.kind, "command");
+  // The conversation that handed it out shows the same card and whose it is. It is decided in the part: under this conversation's own id it is refused.
+  const above = (await h.read(id)).delegated_reviews as Array<AssistantPendingReview & { html: string }>;
+  assert.deepEqual(above.map(one => [one.review_id, one.delegated_from, one.permission_available]), [[asks.review_id, { work_id: part.work_id }, undefined]]);
+  assert.match(above[0]!.html, /Coding 处理「登录页按钮」时需要你确认/u);
+  assert.equal((await h.f.call(h.project_id, `/api/assistant/works/${id}/reviews/${encodeURIComponent(asks.review_id)}`, { version: asks.version, decision: "approve" }, "zh")).status, 403);
+  assert.equal(existsSync(join(h.f.directory, "button.css")), false);
   const [session] = await h.sessions();
   assert.equal(session!.title, "登录页按钮");
   assert.equal((await h.decide(part.work_id, "approve")).status, 200);
@@ -517,6 +523,7 @@ test("S-agent-handover an approval is told in the name of whoever's work asks fo
   assert.equal(started.status, 200, JSON.stringify(started.body));
   const [theirs] = await told();
   assert.deepEqual([theirs!.from, theirs!.work_id, theirs!.open?.surface], ["Coding", undefined, CODING]);
+  assert.equal((await h.read(id)).delegated_reviews, undefined, "and is not shown as a card of the part");
 });
 
 test("S-agent-handover C-09 whatever takes a plugin's AI its work here, asleep or not, ends what it handed out, and turned off also what it had taken, and it is not started for a part any more", { timeout: 300_000 }, async t => {

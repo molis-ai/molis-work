@@ -84,7 +84,7 @@
     "issues.list.title": "My issues",
     "issues.naming.incomplete-answer": "The model couldn’t provide a usable title and type. Enter a title and choose a type to save the issue.",
     "issues.naming.reply": "Original model reply",
-    "issues.naming.screenshots-unread": "Screenshots weren’t sent because the selected model is marked as unable to read images. Add a description or choose a model that supports image input in Settings › Models, then select “Organize again”.",
+    "issues.naming.screenshots-unread": "Screenshots weren’t sent. This model is marked as unable to read images. Add a description or choose a model that accepts images in Settings › Models, then select “Organize again”.",
     "issues.review.changed": "The content changed. Save your edits or organize the issue again.",
     "issues.review.done": "Review the suggested title and type, then save.",
     "issues.review.failed": "Couldn’t organize the issue again. Your edits are still here. Save them or try again.",

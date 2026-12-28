@@ -155,7 +155,7 @@ export async function dispatchToExecutor(deps: DispatchBaseDeps & {
   const own_words = work.delegated_by?.taken && intent?.byHost && !resume && text.trim() ? text : undefined;
   const executor = await deps.executorOf(work, undefined, { pageInstruction: page?.prompt, original: !intent?.byHost ? intent?.original_input : undefined, own_words, relayed, skills,
     roles: intent?.roles?.length ? { start: () => openingTask().delivery, uses: intent.roles.map(item => item.use) } : undefined,
-    ...(intent?.schedule_label ? { scheduled: true as const } : {}), pieces_of_work: asHanded(deps.store, work, { host: intent?.byHost === true }).handed_for,
+    ...(intent?.schedule_label ? { scheduled: true as const } : {}), pieces_of_work: asHanded(deps.store, work, { host: intent?.byHost === true }).handed_for, answers_plugins: work.opened_by ? [work.opened_by] : undefined,
     opened: conversationId => deps.link.openedIn(work.work_id, conversationId), tells: work.delegated_by ? tellsOf(!intent?.byHost) : WORK_EXECUTOR_TELLINGS,
     control: { beforeEffect: async () => { await beforeStart?.(); assertCurrent(); },
       assert_authority_current: assertCurrent, ...(locale ? { locale } : {}) } });

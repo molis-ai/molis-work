@@ -28,7 +28,7 @@ const saveNote = {
   capability_id: "notes.save", operation: "command",
   action: {
     kind: "operation", effect: "local_write", scope: "project", subject_kinds: ["note"], audiences: ["user"], permissions: [],
-    title: "Save", description: "Save the note", input_schema: { type: "object" }, output_schema: { type: "object" },
+    title: "Save", description: "Save the note", input_schema: { type: "object", properties: { id: { type: "string" } } }, output_schema: { type: "object" },
   },
 };
 const view = { view_id: "notes", slot: "stage", title: "Notes" };

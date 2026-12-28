@@ -286,7 +286,7 @@ test("final interaction texture keeps Light and Dark type readable on distinct s
   assert.doesNotMatch(workbench, /\.home-composer input \{[^}]*opacity: \.7/);
   assert.match(workbench, /\.frame-empty\.mw-empty \{[\s\S]*justify-content: center;[\s\S]*gap: 12px/);
   // The project list's names scroll in their own place, and the line under them stays one step above the captions.
-  assert.match(arrival, /\.credits \{ flex: 1 1 auto; min-height: 0; overflow: auto;/);
+  assert.match(arrival, /\.credits \{ min-width: 0; min-height: 0; overflow: auto;/);
   assert.match(arrival, /\.chooser \.credits-say \{[^}]*color: var\(--ink-soft\)/);
 });
 
@@ -378,7 +378,8 @@ test("inbox detail title uses full detail width and its rules load on demand", (
   const shared = renderMolisWorkWorkbenchStylesheet();
   assert.doesNotMatch(shared, /\[data-inbox-workbench\]/, `Inbox-only rules load on demand in /assets/molis-work-plugins/${builtinPluginUuid("inbox")}.css`);
   const withPlugins = renderMolisWorkWorkbenchWithPluginStylesheets();
-  assert.match(withPlugins, /\[data-inbox-workbench\] \.inbox-col > h1 \{ width: 100%; max-width: none; \}/);
+  // inbox.e2e measures the rendered width. Only the on-demand sheet removes the shared heading cap.
+  assert.match(withPlugins, /\[data-inbox-workbench\] \.inbox-col > h1\s*\{[^}]*\bmax-width:\s*none\b/);
 });
 
 test("modifier enter submits the focused enabled button and leaves other dialogs on the plain request", () => {

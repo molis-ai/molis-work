@@ -25,7 +25,7 @@ const talk: ActionDefinition = { capability_id: "coder.talk", operation: "comman
 /** A plugin that takes work and changes files in the project's folder. It declares that and nothing more: the platform runs its conversations. */
 export function coderPlugin(uuid = CODER, name = "Coder"): PluginDefinition {
   const prompts = [agentPrompt("coder", "You change files.")];
-  return { manifest: { plugin_uuid: uuid, name, publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }], permissions: [{ permission: "agent:run", reason: "Change files" }], capabilities: { provides: [] },
+  return { manifest: { plugin_uuid: uuid, name, publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }], permissions: [{ permission: "agent:run", reason: "Change files" }, { permission: "workspace:read", reason: "Work in the project's folder" }], capabilities: { provides: [] },
     artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [talk], prompts: declarationsOf(prompts),
     agent: { roles: [{ role_id: CODER_ROLE, name, execution: "operate", prompts: ["coder"], host_tools: ["ask-user", "read-file", "write"] }], conversation: { takes_work: {} } } }, prompt_bodies: bodiesOf(prompts), 
     start: async context => ({ actions: [{ ...talk, handle: async (_caller, input) => context.services!.actions!.invoke(agentHostCapabilities.startRun, ["prologue", input as AgentStartInput]) }] }) };

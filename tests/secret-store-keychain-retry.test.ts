@@ -10,6 +10,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import { createFileSecretStore, createLazyFileSecretStore, openBaselineHomeSqlite, resetSecretStoreCache, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
 import { withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
@@ -191,6 +192,26 @@ test("lazy credentials preserve their Home and only unlock an existing credentia
     assert.equal(existsSync(join(root, "wrong-home")), false);
     assert.equal(JSON.parse(readFileSync(file, "utf8")).entries.fixture, JSON.parse(before.toString()).entries.fixture);
     assert.deepEqual(calls(), ["find-generic-password"]);
+  }, "exit 36"));
+
+test("an automatic writer refused the Keychain neither asks for it nor waits for the credential lock", { skip: process.platform !== "darwin" }, () =>
+  withKeychainFixture(({ home, root, calls, allow }) => {
+    allow();
+    const automatic = createLazyFileSecretStore(home, { keychain: "cached" });
+    const holder = new DatabaseSync(join(home, "security", "secrets.lock.sqlite"));
+    try {
+      holder.exec("BEGIN IMMEDIATE");
+      // With the lock held elsewhere, a refusal that took it first would say the database is locked, and only after five seconds.
+      assert.throws(() => automatic.get("fixture"), /explicit credential operation/u);
+      assert.throws(() => automatic.createIfAbsent("new", "value"), /explicit credential operation/u);
+      const fresh = createLazyFileSecretStore(join(root, "new-home"), { keychain: "cached" });
+      assert.throws(() => fresh.createIfAbsent("new", "value"), /explicit credential operation/u);
+      assert.equal(existsSync(join(root, "new-home")), false, "nothing is made in a Home without credentials");
+      holder.exec("ROLLBACK");
+    } finally { holder.close(); }
+    assert.deepEqual(calls(), []);
+    assert.equal(createLazyFileSecretStore(home).get("fixture"), "original credential");
+    assert.equal(automatic.get("fixture"), "original credential", "once the person's own operation has unlocked it, it is used");
   }, "exit 36"));
 
 /** Which model judges is the person's own setting; saving it unlocks nothing. */

@@ -308,8 +308,33 @@ test("123-2 Dataset: a long table is edited a page at a time, its sums follow, a
   await waitFor(`${status}.dataset.mwState === 'failed'`);
   assert.equal(await evaluate(status + ".textContent"), words("dataset.save.unconfirmed") + words("dataset.save.check"));
   assert.equal(await evaluate(`document.querySelector('${first}').value`), "9");
+  const checkAction = async (width: number, touch: boolean) => {
+    // The isolated plugin can have a separate input target from the surrounding workbench.
+    const emulation = { enabled: touch, maxTouchPoints: 1 };
+    await command("Emulation.setTouchEmulationEnabled", emulation, sessionId);
+    await frameCommand("Emulation.setTouchEmulationEnabled", emulation);
+    await waitFor(`matchMedia("(pointer: coarse)").matches === ${touch}`);
+    const blocked = await evaluate(`(() => {
+      const line = ${status}, about = line.closest('.plugin-stage-about').getBoundingClientRect();
+      const button = line.querySelector('[data-save-retry]'), box = button.getBoundingClientRect();
+      const hit = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
+      if (button.contains(hit) && (!${touch} || Math.min(box.width, box.height) >= 44) &&
+          box.left >= Math.max(0, about.left) && box.right <= Math.min(innerWidth, about.right) &&
+          line.scrollWidth <= line.clientWidth + 1 && box.top >= 0 && box.bottom <= innerHeight) return null;
+      return { box: box.toJSON(), about: about.toJSON(), hit: hit?.outerHTML.slice(0, 160) };
+    })()`);
+    assert.equal(blocked, null, `the save check stays within its column and can be pressed at ${width}px`);
+  };
+  await checkAction(600, false);
+  await browser.setViewport(390, 900);
+  await waitFor("innerWidth <= 390");
+  await checkAction(390, true);
+  await browser.setViewport(600, 900);
+  await waitFor("innerWidth > 390");
+  await checkAction(600, false);
   await click("[data-save-retry]");
-  await waitFor(`${foot}.includes('532')`);
+  await waitFor(`${foot}.includes('532') && !${status}.querySelector('[data-save-retry]')`);
+  assert.equal(await evaluate(`document.querySelector('${first}').value`), "9");
   assert.equal(await evaluate("window.saves"), 1);
   await evaluate("window.loseAnswer = false");
 

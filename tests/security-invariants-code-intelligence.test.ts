@@ -236,14 +236,14 @@ test("S-code-intelligence 62-4B-1a: a picked definition is found for a plugin on
     command: process.execPath, args: [fake] }] }));
   const pick = { ref: { subject: { kind: "workspace_file", id: `${f.workspaceId}:${input}` }, pin: { mode: "current", read_revision: "a".repeat(64) },
     range: { anchor: "beta", line: 2, length: 1 } }, title: "beta" };
-  // A plugin that declares no permission checks a definition pick (`agent.materials.check`): the platform finds it through the symbols action
-  // as that plugin, which its own call would reach the same way (PW-6), and never as the Host or the person.
+  // A plugin that declares only the folder read checks a definition pick (`agent.materials.check`): the platform finds it through the symbols
+  // action as that plugin, which its own call would reach the same way (decision 127), and never as the Host or the person.
   const action = "fixture.check";
   const bundle = codeBundle(undefined, (files, manifest) => {
     const base = manifest.actions![0]!;
     files[PLUGIN_PACKAGE_FILES.entry] = servicesCode({ [action]: `try { return await services.actions.invoke({ capability_id: ${JSON.stringify(agentHostCapabilities.checkMaterials.capability_id)} }, input); }
       catch (error) { return { code: error.code, kinds: (error.details?.failed_materials ?? []).map(item => item.failure_kind) }; }` });
-    return { ...manifest, permissions: [], actions: [{ ...base, capability_id: action, action: { ...base.action, local_id: "check", permissions: [],
+    return { ...manifest, permissions: [{ permission: "workspace:read", reason: "Find the picked definition" }], actions: [{ ...base, capability_id: action, action: { ...base.action, local_id: "check", permissions: [],
       input_schema: agentHostCapabilities.checkMaterials.action.input_schema, output_schema: { type: "object" } } }] };
   });
   const client = f.host.actionClient(molisWorkHostProjectReference({ databasePath: f.project.database_path, projectId: f.project.project_id }));

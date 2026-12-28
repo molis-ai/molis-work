@@ -230,7 +230,7 @@ export { ASSISTANT_AGENT, ASSISTANT_REPORT_ROLE_ID } from "./assistant/assistant
 export { ASSISTANT_WORK_KIND, roundGetsSidePanel } from "./assistant/assistant-service-shared.js";
 // The Home's one Assistant as the Host composes it, its person clients included: what a check of who it calls as runs against.
 export { assistantPanelProvider, assistantServiceFor, closeAssistantService, type AssistantHttpPorts } from "./assistant/assistant-http.js";
-export { AssistantFollowUps, AssistantFollowUpRecords, type AssistantFollowUpPorts } from "./assistant/assistant-followups.js";
+export { AssistantFollowUps, createFollowUpRecords, type AssistantFollowUpPorts, type FollowUpRecords } from "./assistant/assistant-followups.js";
 export {
   agentQuestionHtml, questionErrors, CARD_RESULT_OPEN, cardOutcomeSteps, interactionNextSteps, NEXT_STEP, type NextStepCard,
 } from "./agent-question-card.js";
@@ -263,7 +263,8 @@ export {
   NATIVE_SESSION_HEADER,
 } from "./personal-auth.js";
 export { personalReturnPath } from "./personal-http.js";
-export { createProjectArrivalHttp, markProjectOpened, PROJECT_ARRIVAL_FILE, readProjectArrival, setProjectDescription } from "./project-arrival.js";
+export { createProjectLines, handleProjectLinesHttp } from "./project-lines.js";
+export { keepProjectLine, markProjectOpened, PROJECT_ARRIVAL_FILE, readProjectArrival, setProjectDescription } from "./project-arrival.js";
 export { hostTextProblems, pluginPackageText } from "./ui-text-provider.js";
 export { handleAttentionHttp, serveShellEvents, type AttentionSources } from "./attention-http.js";
 export { attentionIn } from "./attention-owners.js";

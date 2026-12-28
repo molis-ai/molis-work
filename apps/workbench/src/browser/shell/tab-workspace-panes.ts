@@ -163,7 +163,7 @@ function syncFocusedSurfaceAndTitle(workspace: PanesWorkspace) {
     if (workspace.getSurface() !== surface) workspace.setWorkSurface(surface, false, false, "restore");
     if (!["settings", "project-settings"].includes(dir))
       workspace.setDirectory(workspace.plugins.directoryOf(focusedTab.plugin), false, false);
-    document.title = workspace.strip.tabLabel(focusedTab) + " · Molis Work";
+    workspace.strip.setWindowTitle(focusedTab);
   } else if (focusedView) {
     if (workspace.getSurface() !== focusedView) workspace.setWorkSurface(focusedView, false, false, "restore");
     if (!["settings", "project-settings"].includes(dir))

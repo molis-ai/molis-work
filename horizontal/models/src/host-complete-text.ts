@@ -17,6 +17,7 @@ import { savedModelFallback } from "./model-settings.js";
 import type { ModelFallbackSelection, ModelProviderRecord } from "@molis-ai/molis-work-contracts/services/models";
 import { currentCallId, rememberInDirectoryPass, runningHandlerWork } from "@molis-ai/molis-work-kernel";
 import { hostLog, hostProcess } from "@molis-ai/molis-work-host-base";
+import { isAbortError } from "@molis-ai/molis-work-plugin-sdk/execution";
 import { withManagedBillingPurpose, dispatchParts, modelDispatch, ROLE_POINTER, TASK_POINTER, TEXT_MATERIAL_READER, rolePromptDelivery, type PrologueTextInput } from "@molis-ai/molis-work-service-agent-host";
 
 type TextInput = { readonly prompt: string; readonly task_material_id?: string; readonly text_materials?: readonly AgentOnDemandTextMaterial[] };
@@ -788,7 +789,7 @@ export async function recordingModelUsage<T>(home: string, model: { readonly pro
     return answer;
   } catch (error) {
     const code = error instanceof PrologueInferenceError ? error.sdk_code : error instanceof ActionError ? error.code : "MODEL_NETWORK_FAILED";
-    const cancelled = code === "CANCELLED" || error instanceof Error && error.name === "AbortError";
+    const cancelled = code === "CANCELLED" || isAbortError(error);
     record(cancelled ? "cancelled" : "failed", cancelled ? {} : { failure_code: code, failure_class: runtimeFailureClass(code, error instanceof PrologueInferenceError ? { status: error.status } : undefined) });
     throw error;
   }

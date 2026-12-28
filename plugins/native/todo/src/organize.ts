@@ -390,7 +390,7 @@ export const todoOnboardingActions = {
   draft: defineBatch<{ batch: OnboardingDraftBatch }>()("onboarding.draft", "从初始材料生成待办草稿",
     "Drafts reviewable starter to-dos from your onboarding materials without creating them yet. Retrying returns the same draft.", "local_write",
     ONBOARDING_DRAFT_INPUT_SCHEMA, ONBOARDING_DRAFT_RESULT_SCHEMA, [...WRITE, "model:invoke"], ["user"],
-    { invalidates: [], execution: { cost: "metered" }, scheduling: "concurrent",
+    { invalidates: [], execution: { cost: "metered" }, scheduling: "concurrent", result_subject: { id: "batch.batch_id", revision: "batch.revision" },
       intake: { intake_id: "onboarding.drafts", item_kind: TODO_BATCH_SUBJECT_KIND, accepts: [{ kind: "drafts", get: { capability_id: "todo.onboarding.get" }, keep: { capability_id: "todo.onboarding.keep" } }] } }),
   get: defineBatch<{ batches: OnboardingDraftBatch[] }>()("onboarding.get", "读取初始待办草稿", "Reads starter to-do drafts and their current review status.", "query",
     ONBOARDING_DRAFT_GET_INPUT_SCHEMA, ONBOARDING_DRAFT_GET_RESULT_SCHEMA, READ, ["user"]),

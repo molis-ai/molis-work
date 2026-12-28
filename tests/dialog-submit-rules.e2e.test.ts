@@ -1,3 +1,4 @@
+import type { PptRecord } from "@molis-ai/molis-work-plugin-ppt/contract";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
@@ -61,7 +62,7 @@ const FORM = String.raw`(() => { const layer = document.querySelector('[data-ov-
   const buttons = [...layer.querySelectorAll('button')].filter((el) => shown(el) && !/^(取消|关闭|放弃|Cancel|Close)$/.test((el.getAttribute('aria-label') || el.textContent || '').replace(/\s+/g, '').trim()) && !el.hasAttribute('data-dialog-close'));
   const primary = buttons.filter((el) => el.matches('.mw-btn--primary, .mw-btn--danger, [type=submit]')).at(-1) ?? buttons.at(-1) ?? null;
   if (primary) primary.dataset.vuxPrimary = '';
-  return { fields: fields.length, buttons: [...layer.querySelectorAll('button')].filter(shown).length, firstIsInput: fields[0]?.tagName === 'INPUT', primary: primary ? (primary.getAttribute('aria-label') || primary.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 30) : null }; })()`;
+  return { outline: layer.hasAttribute("data-ppt-outline-dialog"), fields: fields.length, buttons: [...layer.querySelectorAll('button')].filter(shown).length, firstIsInput: fields[0]?.tagName === 'INPUT', primary: primary ? (primary.getAttribute('aria-label') || primary.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 30) : null }; })()`;
 
 /** What a person types: a different word in each field. */
 const TYPE = String.raw`(() => [...document.querySelectorAll('[data-ov-layer] [data-vux-field]')].map((el, index) => {
@@ -110,7 +111,14 @@ async function setUp(t: TestContext) {
   const content = async (path: string) => {
     const child = viewFor(path); if (!child) return null;
     await child.clientReady();
-    await child.waitFor("document.querySelector('[data-work-surface]')"); return child;
+    await child.waitFor("document.querySelector('[data-work-surface]')");
+    const target = new URL(path, origin).searchParams;
+    if (target.get("openPlugin") === builtinPluginUuid("workflows") && target.has("openItem")) {
+      // The workflow client mounts the list first. Inspect the requested workflow, never its transient Create button.
+      await child.waitFor("document.querySelector('[data-wf-workspace] [data-wf=start]')?.checkVisibility()");
+      assert.equal(await child.evaluate("document.querySelector('[data-wf-title]').textContent"), TITLES[0]);
+    }
+    return child;
   };
   await browser.setViewport(1280, 900);
   await command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] }, sessionId);
@@ -226,26 +234,31 @@ interface Submitted { lines: string[]; twice: string[]; lost: string[]; submitte
  * opens again, say) changes anything. Between `hold()` and `refuse()` the requests are kept instead, to be counted first.
  */
 async function refusingChanges({ command, sessionId, on, origin, projectId }: Browser) {
-  type Held = { requestId: string; line: string };
+  type Held = { requestId: string; line: string; body: string | undefined };
   const held: Held[] = [];
   let holding = false;
   const answer = (requestId: string) => command("Fetch.fulfillRequest", { requestId, responseCode: 500, responseHeaders: [{ name: "Content-Type", value: "application/json" }],
     body: Buffer.from(JSON.stringify({ error: "VUX-29 测试：这次请求被拒绝", code: "vux29.refused" })).toString("base64") }, sessionId).catch(() => undefined);
   const off = on("Fetch.requestPaused", (event, session) => {
     if (session !== sessionId) return;
-    const request = event.request as { method: string; url: string };
+    const request = event.request as { method: string; url: string; postData?: string };
     // Reads, and the page's own lifecycle (an isolated plugin page registers and leaves; the page subscribes to Home events),
     // go through. Stage reads also verify page authority before and after the read, even though the check uses POST.
     const path = new URL(request.url).pathname;
     const check = request.method === "POST" && path === `/projects/${projectId}/api/host/plugin-page-check`;
     if (check || /^(GET|HEAD|OPTIONS)$/.test(request.method) || /\/api\/(host\/plugin-pages|home\/events)(\/|$)/.test(path)) { void command("Fetch.continueRequest", { requestId: event.requestId }, sessionId).catch(() => undefined); return; }
-    if (holding) held.push({ requestId: String(event.requestId), line: `${request.method} ${path}` });
+    // The shell flushes observations and asks for automation offers on its own timers, even over an open
+    // dialog. Refuse both as before, but never let them stand in for the submit or supply its first body.
+    const background = request.method === "POST" && (path === `/projects/${projectId}/api/observation/ui` ||
+      path === `/projects/${projectId}/api/automation/recommendations/offer`);
+    if (holding && !background) held.push({ requestId: String(event.requestId), line: `${request.method} ${path}`, body: request.postData });
     else void answer(String(event.requestId));
   });
   await command("Fetch.enable", { patterns: [{ urlPattern: `${origin}/*`, requestStage: "Request" }] }, sessionId);
   return {
     /** What was kept since `hold()`, as "METHOD /path". */
     sent: () => held.map((request) => request.line),
+    firstBody: () => held[0]?.body,
     hold: () => { held.length = 0; holding = true; },
     refuse: async () => { holding = false; for (const request of held.splice(0)) await answer(request.requestId); },
     stop: async () => { off(); holding = false; for (const request of held.splice(0)) await answer(request.requestId); await command("Fetch.disable", {}, sessionId); },
@@ -260,8 +273,8 @@ async function submitAudit(browser: Browser) {
   const enter = (type: "keyDown" | "keyUp") => command("Input.dispatchKeyEvent", { type, key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, ...(type === "keyDown" ? { text: "\r" } : {}) }, sessionId);
   const result: Submitted = { lines: [], twice: [], lost: [], submitted: 0, refusedWithInput: 0, confirms: [] };
 
-  const read: Read = async (where, inspect = evaluate, point) => {
-    const form = await inspect<{ fields: number; buttons: number; primary: string | null; firstIsInput: boolean } | null>(FORM);
+  const read = async (where: string, inspect: Evaluate = evaluate, point?: View["point"], replacement?: { path: string; version: number }) => {
+    const form = await inspect<{ outline: boolean; fields: number; buttons: number; primary: string | null; firstIsInput: boolean } | null>(FORM);
     // A confirmation has nothing to type and at most a close mark, Cancel and the one button that goes ahead; a chooser (a grid of templates) is not one.
     const confirmation = !form?.fields && (form?.buttons ?? 9) <= 3;
     if (!form || !form.primary) return;
@@ -282,8 +295,18 @@ async function submitAudit(browser: Browser) {
           await inspect("document.querySelector('[data-ov-layer] [data-vux-field]').focus()");
           await Promise.all([enter("keyDown"), enter("keyUp"), enter("keyDown"), enter("keyUp")]);
         }
+        if (replacement) {
+          await untilPasses(() => assert.ok(requests.sent().includes("POST " + replacement.path), where), { timeout: 10_000 });
+        }
         await pause(500);
         const sent = requests.sent();
+        if (replacement) {
+          assert.deepEqual(sent, ["POST " + replacement.path], "one replacement despite two presses");
+          const body = requests.firstBody();
+          assert.ok(body);
+          assert.equal(typed.length, 1);
+          assert.partialDeepStrictEqual(JSON.parse(body), { text: typed[0], replace: true, read_version: replacement.version, project_id: browser.projectId });
+        }
         // VUX-29: a dialog with nothing to type (a delete's "are you sure") is still open and busy while its request is out, and
         // Esc then does not pretend to cancel what is on its way.
         const during = confirmation && sent.length ? await inspect<{ open: boolean; busy: boolean }>(AFTER) : null;
@@ -300,15 +323,28 @@ async function submitAudit(browser: Browser) {
         for (const line of sent) counts.set(line, (counts.get(line) ?? 0) + 1);
         for (const [line, count] of counts) if (count > 1) result.twice.push(`${where} (${how}): 「${form.primary}」 sent ${line} ${count} times`);
         await requests.refuse();
-        await browser.waitFor(
-          "(() => { const el = document.querySelector('[data-ov-layer]'); return !el || !el.open || !el.querySelector('[data-loading], [aria-busy=true]'); })()",
-          5_000,
-        ).catch(() => undefined);
-        const after = await inspect<{ open: boolean; values: string[]; said: string[]; busy: boolean; samePage: boolean }>(AFTER);
+        // The dialog lives in the child frame. The shell cannot tell when its submit has settled.
+        const after = await untilPasses(async () => {
+          const state = await inspect<{ open: boolean; values: string[]; said: string[]; busy: boolean; samePage: boolean }>(AFTER);
+          if (state.open) {
+            assert.ok(!state.busy, where + ": still sending");
+            assert.ok(!await inspect("document.querySelector('[data-ov-layer] [data-ppt-outline-submit]')?.disabled"), where);
+          }
+          return state;
+        }, { timeout: 5_000 });
         result.lines.push(`${where} (${how}): 「${form.primary}」 → ${sent.length ? sent.join(", ") : "nothing sent"}; open ${after.open}; said ${JSON.stringify(after.said)}`);
         // Enter in a field sends what is in it: it does not take the dialog away (a Cancel button that comes first would).
         if (how === "enter" && !sent.length && !after.open && form.firstIsInput) result.lost.push(`${where} (enter): Enter in a field closed the dialog and sent nothing`);
-        if (!sent.length) continue;
+        if (!sent.length) {
+          // Add slide in the same walk can leave an autosave refusal. Keep the input
+          // and explain it, but never count that earlier failure as an outline request.
+          if (form.outline) {
+            assert.equal(typed.length, 1);
+            assert.ok(after.open && after.samePage && after.said.length, where);
+            assert.deepEqual(after.values, typed, where);
+          }
+          continue;
+        }
         result.submitted++;
         if (!typed.length) {
           if (!confirmation) continue;
@@ -419,6 +455,28 @@ test("VUX-29: a dialog's submit sent twice goes out once, and a refused submit k
   try {
     await walkLayers(browser, screens, names, new Set(), audit.read, (line) => t.diagnostic(line), MORE_VERBS);
     for (const one of direct) await readDirect(browser, viewFor(one[1]), one, audit.read);
+
+    // The general walk also edits the deck. Exercise replacement independently on
+    // saved content so the outline POST itself has to be made, refused and observed.
+    const ppt = builtinPluginUuid("ppt"), decks = `/projects/${browser.projectId}/api/plugins/${ppt}/ppt`;
+    const { presentation } = await browser.web.post<{ presentation: { id: string } }>(decks, { title: "已保存的演示文稿" });
+    const deck = decks + "/" + presentation.id;
+    await browser.web.post(deck, { slides: [{ title: "保留这一页", bullets: ["已有内容"], notes: "" }] });
+    const stored = async () => (await browser.web.get<{ presentation: PptRecord }>(deck)).presentation;
+    const original = await stored();
+    assert.deepEqual(original.slides.map(slide => slide.title), ["保留这一页"]);
+    const path = `/projects/${browser.projectId}/?openPlugin=${ppt}&openItem=${presentation.id}`;
+    const view = viewFor(path);
+    assert.ok(view);
+    const before = audit.result.refusedWithInput;
+    await readDirect(browser, view, ["ppt 「替换已有内容」", path, ["[data-ppt-outline-open]"]], async where => {
+      await view.click("[data-ppt-outline-replace]");
+      assert.equal(await view.evaluate("document.querySelector('[data-ppt-outline-replace]').checked"), true);
+      await audit.read(where, view.evaluate, view.point, { path: deck + "/outline", version: original.version });
+      assert.equal(await view.evaluate("document.querySelector('[data-ppt-outline-replace]').checked"), true);
+    });
+    assert.equal(audit.result.refusedWithInput, before + 1);
+    assert.deepEqual(await stored(), original, "the refused replacement kept the saved deck");
   } finally { await audit.stop(); }
   const { result } = audit;
   t.diagnostic(`dialogs submitted: ${result.submitted}; refused with something typed: ${result.refusedWithInput}`);
@@ -439,6 +497,36 @@ test("VUX-29: the submit check notices a dialog that sends twice, closes, says n
   const { evaluate, command, sessionId, origin, projectId, navigate, waitFor } = browser;
   await navigate(() => command("Page.navigate", { url: `${origin}/projects/${projectId}/` }, sessionId));
   await waitFor("document.readyState === 'complete'", 20_000);
+  // Force both timers' writes into a single submit window. The other method and a neighbouring path
+  // must still be counted, and even requests outside the count must be refused.
+  const probe = await refusingChanges(browser);
+  try {
+    probe.hold();
+    const path = `/projects/${projectId}/api`;
+    await evaluate(`(() => {
+      const api = ${JSON.stringify(path)};
+      window.vuxReplies = Promise.all([
+        fetch(api + "/observation/ui", { method: "POST", body: JSON.stringify({ facts: [] }) }),
+        fetch(api + "/automation/recommendations/offer", { method: "POST", body: "{}" }),
+        fetch("/vux29-synthetic", { method: "POST", body: "the submission" }),
+      ].map(reply => reply.then(response => response.status)));
+      return true;
+    })()`);
+    await untilPasses(() => assert.ok(probe.sent().includes("POST /vux29-synthetic")), { timeout: 10_000 });
+    await evaluate(`(() => {
+      const api = ${JSON.stringify(path)};
+      window.vuxControls = Promise.all([
+        fetch(api + "/observation/ui", { method: "PUT" }),
+        fetch(api + "/automation/recommendations/offer-other", { method: "POST" }),
+      ].map(reply => reply.then(response => response.status)));
+      return true;
+    })()`);
+    await untilPasses(() => assert.ok(probe.sent().length >= 3), { timeout: 10_000 });
+    assert.deepEqual(probe.sent().sort(), ["POST /vux29-synthetic", "PUT " + path + "/observation/ui", "POST " + path + "/automation/recommendations/offer-other"].sort());
+    assert.equal(probe.firstBody(), "the submission");
+    await probe.refuse();
+    assert.deepEqual(await evaluate("Promise.all([vuxReplies, vuxControls])"), [[500, 500, 500], [500, 500]]);
+  } finally { await probe.stop(); }
   const audit = await submitAudit(browser);
   const run = async (how: "good" | "twice" | "closes" | "silent" | "cancelFirst") => {
     audit.result.twice.length = audit.result.lost.length = 0;

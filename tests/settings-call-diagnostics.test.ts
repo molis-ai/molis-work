@@ -7,6 +7,7 @@ import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
 import { readErrorWord, readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
+import { renderMolisWorkSettings, type MolisWorkSettingsView } from "./workbench-renderer-fixture.js";
 
 // W3-01 F: 设置 › 诊断 looks a call up by its 诊断编号, and the call history shows the id of each row. The pages are served by the real Host
 // from a call log it wrote itself, so what is shown is what a person copying an id from an error would find.
@@ -180,11 +181,35 @@ test("what is typed into the lookup is escaped and shown back whole, and a call 
   });
 });
 
+test("diagnostics without a service observation keeps independent sections and offers no service actions", () => {
+  const view: MolisWorkSettingsView = {
+    section: "diagnostics", projects: [], runtimes: [], call_query: { text: "", min_length: 8 },
+    diagnostics: { home_directory: tmpdir(), installation_state: "ready", version: null, release_directory: null, project_count: 0, launchers: [] },
+    periodic_tasks: [{ id: "test", title: "Test task", owner: "test", interval_ms: 60_000, runs: 0, running: false, last_finished_at: null, last_error: null }],
+  };
+  const content = (page: MolisWorkSettingsView) => renderMolisWorkSettings(page).split("</main>")[0]!;
+  const missing = content(view);
+  assert.match(missing, /data-call-lookup/);
+  assert.match(missing, /data-install-state="ready"/);
+  assert.match(missing, /data-periodic-tasks/);
+  assert.match(missing, /id="launcher-title"/);
+  assert.doesNotMatch(missing, /web-service-title|web-service-state|data-web-service-action/);
+
+  const running = content({ ...view, web_service: {
+    provider: "macos-launchagent", state: "running", supported: true, owned: true, running: true,
+    label: "Web", plist_path: "", command: [], stdout_log: "", stderr_log: "", message: "Service <observed>",
+  } });
+  assert.match(running, /id="web-service-state"/);
+  assert.match(running, /Service &lt;observed&gt;/);
+  assert.deepEqual([...running.matchAll(/data-web-service-action="([^"]+)"/g)].map(match => match[1]), ["restart", "stop", "remove"]);
+});
+
 test("the lookup keeps the settings context, and the installation API is not given the call rows", { timeout: 60_000 }, async () => {
   await withPages(async context => {
     seed(context);
     const { read, base, projectId } = context;
     const page = await read(`/settings/diagnostics?project=${projectId}`);
+    assert.match(page, /id="web-service-state"/);
     const form = page.match(/<form[^>]*data-call-lookup[^>]*>/)?.[0] ?? "";
     assert.match(form, /action="\/settings\/diagnostics"/);
     assert.match(form, /method="get"/);

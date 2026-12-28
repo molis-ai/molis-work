@@ -8,6 +8,7 @@ import type { FormRecord } from "@molis-ai/molis-work-plugin-form/contract";
 import { PAGES_PLUGIN_ID } from "@molis-ai/molis-work-plugin-pages";
 import { PPT_PLUGIN_ID } from "@molis-ai/molis-work-plugin-ppt";
 import type { PptRecord } from "@molis-ai/molis-work-plugin-ppt/contract";
+import { pageText } from "./fixtures/page-text.js";
 import { seedBoard } from "./fixtures/goal-application.js";
 import { openGoalBrowser } from "./fixtures/goal-browser.js";
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
@@ -154,7 +155,7 @@ test("a removed slide, a removed question, a removed column or row, a merged Cog
     await click("[data-cognia-save]");
     await eventually(body, "mine one\ntwo\nfrom the assistant\n", "both changes are kept");
     await waitFor("document.querySelector('[data-cognia-reading]').innerText.includes('from the assistant')");
-    await undo("both changes are kept");
+    await undo(pageText("en", "cognia")("cognia.edit.merged"));
     await eventually(body, "mine one\ntwo\n", "only the person's own is left");
     await waitFor("!document.querySelector('[data-cognia-reading]').innerText.includes('from the assistant')");
     assert.ok((await evaluate<string>("document.querySelector('[data-cognia-reading]').innerText")).includes("mine one"));
@@ -171,7 +172,7 @@ test("a removed slide, a removed question, a removed column or row, a merged Cog
     await click(`[data-pages-folder-delete="${folder.id}"]`);
     await eventually(filed, "", "the folder is gone at once, without a question, and its document is unfiled");
     await waitFor(`!document.querySelector('[data-pages-folder-delete="${folder.id}"]')`);
-    await undo("Deleted the folder “Trip”");
+    await undo(pageText("en", "pages")("pages.folder.deleted", { title: folder.title }));
     await eventually(filed, folder.id, "the folder is back with its document in it");
     await waitFor(`!!document.querySelector('[data-pages-folder-delete="${folder.id}"]')`);
   });

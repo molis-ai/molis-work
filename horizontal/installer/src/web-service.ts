@@ -176,6 +176,13 @@ export class MolisWorkWebServiceManager {
               if (dispatched) return;
               authority.current();
               dispatched = true;
+              // The confirmation lock was released to send the response. A later
+              // plan may already have replaced this job or its running process.
+              const snapshot = await this.snapshotHash();
+              authority.current();
+              const sameJob = snapshot === prepared.snapshotHash && await this.process.isRunningProcess(servingProcessId);
+              authority.current();
+              if (!sameJob) throw installerErrors["installer.service.plan_stale"]("Service changed before restart", { key: "workbench.installer.error.service-plan-stale" });
               await this.process.restartLoaded(authority);
             }),
           };

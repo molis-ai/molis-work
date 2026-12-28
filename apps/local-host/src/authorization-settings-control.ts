@@ -18,17 +18,20 @@ export function webEffectControl(
     response,
     new ActionError("actions.cancelled", "Request disconnected", { text_key: "common.error.cancelled" }),
   );
-  const assertCurrent = () => {
+  const check = (afterResponse: boolean) => {
     sessionCurrent();
     requireSynchronous(accountCurrent?.());
     if (host && host.lifecycle() !== "running") {
       throw new ActionError("actions.host_closed", "Host is closing", { text_key: "common.error.unavailable" });
     }
-    if (disconnected.signal.aborted || response.destroyed || request.aborted) {
+    // Node destroys a successfully finished response too. Only a task dispatched
+    // from its finish event may outlive that response, never the original lease.
+    if (disconnected.signal.aborted || request.aborted || (afterResponse ? !response.writableFinished : response.destroyed)) {
       throw new ActionError("actions.cancelled", "Request disconnected", { text_key: "common.error.cancelled" });
     }
   };
-  return { signal: disconnected.signal, assertCurrent, beforeEffect: assertCurrent, dispose: disconnected.dispose };
+  const assertCurrent = () => check(false);
+  return { signal: disconnected.signal, assertCurrent, beforeEffect: assertCurrent, assertAfterResponse: () => check(true), dispose: disconnected.dispose };
 }
 
 export function authorizationSettingsControl(

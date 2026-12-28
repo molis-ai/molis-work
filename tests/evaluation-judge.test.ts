@@ -51,7 +51,7 @@ test("116-4: no point of a shipped question names what the judge is given beside
   await judge({ request: "写一段话", text: "写好了", points: [{ point_id: "said", requirement: "Says something." }], done: [{ action: "mail.draft", change: true, outcome: "succeeded", input: "{}", result: "{}" }], board: [{ id: "one", title: "写", state: "succeeded" }] }, caller);
   const beside = Object.keys(JSON.parse(/BEGIN_(\w+)\n([\s\S]*)\nEND_\1/u.exec(sent[0]!)![2]!) as object);
   assert.ok(["request", "text", "done", "board"].every(name => beside.includes(name)), beside.join());
-  const points = EVALUATION_BANK.flatMap(sample => sample.expectations.flatMap(({ rule }) => rule && "points" in rule ? rule.points.map(point => [sample.sample_id, point.requirement] as const) : []));
+  const points = EVALUATION_BANK.flatMap(sample => sample.expectations.flatMap(({ rule }) => rule && "points" in rule ? (rule.points ?? []).map(point => [sample.sample_id, point.requirement] as const) : []));
   assert.ok(points.length > 50);
   assert.deepEqual(points.filter(([, said]) => new RegExp(`\\bthe (?:${beside.join("|")})\\b`, "iu").test(said)), []);
 });

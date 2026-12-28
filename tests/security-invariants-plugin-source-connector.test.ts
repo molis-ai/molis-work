@@ -518,6 +518,29 @@ test("S-97 J2A-01: a provider event without its ids, real times or an object pay
   assert.deepEqual(receipt.result.ok && receipt.result.events, [good], "a well-formed event is handed on");
 });
 
+test("S-97 a malformed source receipt is neither an empty page nor a declared provider failure", async t => {
+  const f = await hostRig(t), account = f.connect();
+  f.bind(account.connection_id);
+  let answer: unknown;
+  withPoll(f, async () => answer as ConnectorPullReceipt["result"]);
+  const empty = { ok: true, mode: "live", events: [], cursor_after: null };
+  const refused = { ok: false, mode: "live", failure: "network", message: "Timed out" };
+  const details = { outcome: "completed", requirement_met: true, receipts: [], budget: {}, warnings: [] };
+  for (answer of [{}, { ...empty, ok: "false" }, { ...empty, mode: "unknown" }, { ok: true, mode: "live", events: [] },
+    { ...empty, more: "false" }, { ...empty, events: new Array(1) }, { ...empty, events: [{ ...EVENT, evidence: {} }] },
+    { ...empty, events: [{ ...EVENT, material: { text: "body", content_type: "text/plain", provenance: [] } }] },
+    { ...empty, events: [{ ...EVENT, version: false }] }, { ...empty, details: { ...details, recovery: "skip" } },
+    { ...empty, details: { ...details, warnings: null } }, { ...empty, details: { ...details, receipts: [false] } },
+    { ...refused, failure: "unknown" }, { ...refused, message: null }, { ...refused, mode: "fixture" }, { ...refused, http_status: "502" },
+    { ...refused, action: true }, { ...refused, retry_after_at: 500 }]) {
+    await assert.rejects(f.port.pull(f.target, f.request, f.run), { code: "connector.source_pull.provider_invalid",
+      text_key: "workbench.connectors.error.source-failed" }, JSON.stringify(answer));
+  }
+  for (answer of [empty, { ...empty, mode: "fixture", details }, refused, { ...refused, failure: "stale_history", cursor_after: "checkpoint" }]) {
+    assert.deepEqual((await f.port.pull(f.target, f.request, f.run)).result, answer);
+  }
+});
+
 test("S-97 C-02: what a provider's driver throws leaves as a fixed failure, never with the token or URL it carried", { timeout: 60_000 }, async t => {
   const leaks = [new Error(`GET https://work:${SECRET_VALUE}@api.example.com/notifications failed`),
     new ActionError("actions.invalid", `token ${SECRET_VALUE} refused by https://api.example.com/?access_token=${SECRET_VALUE}`, { text_key: "" }), `raw ${SECRET_VALUE}`];

@@ -1,12 +1,7 @@
 /** The matters page (122-2). Its program brings these with it: nothing of them is on a page that shows no matters. */
 const DASH = "repeating-linear-gradient(var(--line-strong) 0 3px,transparent 3px 8px)";
-export const MATTERS_STYLES = `
-.system-work-surface[data-system-owner="matters"]{container:matters/inline-size;display:flex;flex-direction:column;min-height:0;height:100%;overflow:hidden;background:var(--paper);color:var(--ink)}
-.mt-head{flex:none;display:flex;align-items:center;gap:8px;width:100%;max-width:760px;box-sizing:border-box;margin:0 auto;padding:30px 40px 8px}
-.mt-head h1{flex:none;margin:0;font-size:15px;font-weight:600}.mt-head .mw-toggle-group{flex:none;white-space:nowrap}.mt-head h1 span{margin-left:10px;color:var(--muted);font-weight:400}.mt-gap{flex:1}
-.mt-scroll{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;scrollbar-gutter:stable}
-.mt-face{width:100%;max-width:760px;box-sizing:border-box;margin:0 auto;padding:14px 40px 140px}
-.mt-stop{--at:20px;--rail:var(--line-strong);position:relative;display:grid;grid-template-columns:38px minmax(0,1fr)}
+/** The line itself, its rail and its dots: the project list draws the same one. */
+export const MATTERS_STOP_STYLES = `.mt-stop{--at:20px;--rail:var(--line-strong);position:relative;display:grid;grid-template-columns:38px minmax(0,1fr)}
 .mt-stop::before,.mt-stop::after{content:"";position:absolute;left:9px;width:2px;background:var(--rail)}.mt-stop::before{top:0;height:var(--at)}.mt-stop::after{top:var(--at);bottom:0}
 .mt-stop:first-child::before,.mt-stop:last-child::after{content:none}
 .mt-stop>i{position:absolute;left:10px;top:var(--at);z-index:1;display:grid;place-items:center;width:9px;height:9px;margin:-4.5px 0 0 -4.5px;border-radius:50%;background:var(--paper);box-shadow:inset 0 0 0 1.5px var(--muted),0 0 0 4px var(--paper)}
@@ -18,7 +13,16 @@ export const MATTERS_STYLES = `
 .mt-stop[data-stop=now]>i{width:14px;height:14px;margin:-7px 0 0 -7px;background:var(--amber);box-shadow:0 0 0 5px color-mix(in srgb,var(--amber) 18%,var(--paper))}
 .mt-stop:is([data-stop=just],[data-stop=clear])>i{width:20px;height:20px;margin:-10px 0 0 -10px;background:var(--ink);color:var(--paper);box-shadow:0 0 0 4px var(--paper)}
 .mt-stop:is([data-stop=clear],[data-stop=end])::after{background:${DASH}}
-.mt-lead>time{display:none}.mt-lead{display:flex;align-items:center;gap:2px 10px;min-height:28px;margin:0 0 4px;color:var(--muted);font-size:14px}.mt-lead b{flex:none;color:var(--amber);font-weight:600}.mt-lead span{min-width:0}.mt-lead .mw-btn{margin-left:auto;color:var(--muted)}
+.mt-stop:is([data-stop=ahead],[data-stop=running],[data-stop=idle],[data-stop=head]){--rail:${DASH};--at:18px}.mt-stop:is([data-stop=ahead],[data-stop=idle])>i{width:5px;height:5px;margin:-2.5px 0 0 -2.5px;background:var(--line-strong);box-shadow:0 0 0 4px var(--paper)}
+.mt-stop[data-stop=running]>i{background:var(--accent);box-shadow:0 0 0 4px color-mix(in srgb,var(--accent) 16%,var(--paper))}.mt-stop[data-stop=head]>i{opacity:0}.mt-stop[data-stop=head] small{color:var(--muted);font-size:13px;line-height:36px}
+`;
+export const MATTERS_STYLES = `
+.system-work-surface[data-system-owner="matters"]{container:matters/inline-size;display:flex;flex-direction:column;min-height:0;height:100%;overflow:hidden;background:var(--paper);color:var(--ink)}
+.mt-head{flex:none;display:flex;align-items:center;gap:8px;width:100%;max-width:760px;box-sizing:border-box;margin:0 auto;padding:30px 40px 8px}
+.mt-head h1{flex:none;margin:0;font-size:15px;font-weight:600}.mt-head .mw-toggle-group{flex:none;white-space:nowrap}.mt-head h1 span{margin-left:10px;color:var(--muted);font-weight:400}.mt-gap{flex:1}
+.mt-scroll{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;scrollbar-gutter:stable}
+.mt-face{width:100%;max-width:760px;box-sizing:border-box;margin:0 auto;padding:14px 40px 140px}
+${MATTERS_STOP_STYLES}.mt-lead>time{display:none}.mt-lead{display:flex;align-items:center;gap:2px 10px;min-height:28px;margin:0 0 4px;color:var(--muted);font-size:14px}.mt-lead b{flex:none;color:var(--amber);font-weight:600}.mt-lead span{min-width:0}.mt-lead .mw-btn{margin-left:auto;color:var(--muted)}
 [data-stop=just] .mt-lead b{color:var(--ink)}
 .mt-title{margin:0 0 10px;outline:none;font-size:28px;font-weight:650;line-height:1.38;letter-spacing:-.018em;overflow-wrap:anywhere;text-wrap:pretty}
 .mt-body{font-size:15px;line-height:1.8}.mt-body .work-decision{gap:4px}.mt-body .work-decision:only-child>.work-decision-ask{display:none}.mt-body .work-decision-changes{font-size:15px;line-height:1.7}.mt-body .work-card-actions{margin-top:18px;gap:8px}.mt-body .work-card-actions .mw-btn{min-height:40px;padding-inline:16px;font-size:14.5px}
@@ -32,8 +36,6 @@ export const MATTERS_STYLES = `
 :is(.mt-row,.mt-source,.mt-thing>button):hover:not(:disabled){background:var(--nav-hover);color:var(--ink)}
 :is([data-stop=next],[data-stop=far],[data-stop=idle]) .mt-row small{opacity:0}:is([data-stop=next],[data-stop=far],[data-stop=idle]) .mt-row:is(:hover,:focus-visible) small{opacity:1}[data-stop=far] .mt-row{color:var(--muted);font-size:14.5px}
 .mt-stop[data-stop=end]{--at:26px;font-size:15px;font-weight:600;line-height:52px}.mt-stop[data-stop=end]>i{width:22px;height:22px;margin:-11px 0 0 -11px;box-shadow:none}.mt-stop[data-stop=end]>i svg{width:16px;height:16px;stroke-width:1.8}
-.mt-stop:is([data-stop=ahead],[data-stop=running],[data-stop=idle],[data-stop=head]){--rail:${DASH};--at:18px}.mt-stop:is([data-stop=ahead],[data-stop=idle])>i{width:5px;height:5px;margin:-2.5px 0 0 -2.5px;background:var(--line-strong);box-shadow:0 0 0 4px var(--paper)}
-.mt-stop[data-stop=running]>i{background:var(--accent);box-shadow:0 0 0 4px color-mix(in srgb,var(--accent) 16%,var(--paper))}.mt-stop[data-stop=head]>i{opacity:0}.mt-stop[data-stop=head] small{color:var(--muted);font-size:13px;line-height:36px}
 :is([data-stop=ahead],[data-stop=running]) .mt-row{min-height:36px;font-size:14px}[data-stop=idle] .mt-row{min-height:36px;color:var(--ink);font-size:14px}
 .mt-ways,.mt-day{display:flex;flex-wrap:wrap;align-items:center;gap:8px}.mt-day>span{margin-right:4px}.mt-day .mw-input{width:auto}
 .mt-inside{margin:2px -10px 10px;padding:10px 12px 12px;border-radius:12px;background:var(--surface-soft);font-size:14px}.mt-inside>small{display:block;margin:0 0 2px 2px;color:var(--muted);font-size:12.5px}.mt-inside>p{margin:2px 2px 8px;color:var(--muted)}.mt-inside-acts{display:flex;flex-wrap:wrap;gap:4px;margin:6px 0 0 -8px}

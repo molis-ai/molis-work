@@ -261,14 +261,16 @@ export const mountPluginPanel = (menus: BarMenus, host: PluginPanelHost) => {
   const filter = () => {
     const needle = find.value.trim().toLocaleLowerCase();
     panel.toggleAttribute("data-finding", Boolean(needle));
-    for (const tile of tiles()) {
+    const entries = tiles();
+    for (const tile of entries) {
       tile.hidden = needle
         ? !(entry(tile).textContent || "").toLocaleLowerCase().includes(needle)
         : tile.classList.contains("is-available");
     }
-    panel.querySelector<HTMLElement>("[data-plugin-panel-head]")!.hidden = Boolean(needle);
-    panel.querySelector<HTMLElement>("[data-plugin-panel-none]")!.hidden = !needle || shown().length > 0;
-    const left = tiles().filter((tile) => tile.classList.contains("is-available")).length;
+    const hasResults = entries.some((tile) => !tile.hidden);
+    panel.querySelector<HTMLElement>("[data-plugin-panel-head]")!.hidden = Boolean(needle) || !hasResults;
+    panel.querySelector<HTMLElement>("[data-plugin-panel-none]")!.hidden = !needle || hasResults;
+    const left = entries.filter((tile) => tile.classList.contains("is-available")).length;
     panel.querySelector<HTMLElement>("[data-plugin-panel-left]")!.textContent = left
       ? t.text("workbench.plugin-panel.left-n", { n: left })
       : "";

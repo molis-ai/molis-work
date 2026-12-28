@@ -187,7 +187,8 @@ test("Bundled market adds to the selected project and Artifact versions stay in 
   await command("Emulation.setDeviceMetricsOverride", { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false }, sessionId);
   const prefix = "/projects/" + projectId;
   await navigate(() => command("Page.navigate", { url: origin + prefix + "/" }, sessionId));
-  assert.equal(await evaluate("Boolean(document.querySelector('[data-plugin-strip] [data-plugin-id=artifacts]'))"), true, "the platform Artifact entry is present without Plugin membership");
+  assert.equal(await evaluate("document.querySelector('[data-plugin-strip] [data-plugin-id=artifacts]')"), null);
+  assert.equal(await evaluate("document.querySelectorAll('[data-project-panel] [data-work-surface-open=artifacts]').length"), 1, "only the current space offers its library");
   // The market is yours everywhere, so it is a button at the head of the switcher rather than among this project's plugins.
   assert.equal(await evaluate("Boolean(document.querySelector('.plugin-rail-items [data-plugin-id=market]'))"), false);
   assert.equal(await evaluate("document.querySelector('[data-global-menu] [data-work-surface-open=market]')?.dataset.pluginId"), "market");
@@ -224,7 +225,10 @@ test("Bundled market adds to the selected project and Artifact versions stay in 
   await waitFor("document.body.dataset.desktopSurface === 'market' && !document.querySelector('[data-market-project]').disabled");
   await evaluate("(()=>{let q=document.querySelector('[data-market-search]');q.value='Git';q.dispatchEvent(new Event('input',{bubbles:true}));})()");
   assert.deepEqual(await evaluate("[...document.querySelectorAll('[data-market-plugin]:not([hidden])')].map(x=>x.dataset.marketPlugin)"), [builtinPluginUuid("git")]);
-  await click('[data-plugin-strip] [data-plugin-id="artifacts"]');
+  await click("[data-bar-menu=projects]");
+  await waitFor("document.querySelector('[data-project-panel] [data-work-surface-open=artifacts]')?.checkVisibility()");
+  await click("[data-project-panel] [data-work-surface-open=artifacts]");
+  await waitFor("document.querySelector('[data-project-panel]').hidden");
   await waitFor("document.querySelector('[data-artifact-directory] .artifact-version-list')");
   await evaluate("window.__workbenchInstance=document.querySelector('[data-workspace]')");
   await click(`[data-artifact-directory] a[href$="/artifacts/versions/${original!.version_uuid}"]`);
@@ -232,7 +236,8 @@ test("Bundled market adds to the selected project and Artifact versions stay in 
   assert.equal(await evaluate("window.__workbenchInstance===document.querySelector('[data-workspace]')"), true);
   await navigate(() => command("Page.navigate", { url: origin + "/projects/" + otherId + "/" }, sessionId));
   await waitFor("document.body.dataset.desktopSurface === 'home'");
-  assert.equal(await evaluate("Boolean(document.querySelector('[data-plugin-strip] [data-plugin-id=artifacts]'))"), true, "the platform Artifact entry is present without Plugin membership");
+  assert.equal(await evaluate("document.querySelector('[data-plugin-strip] [data-plugin-id=artifacts]')"), null);
+  assert.equal(await evaluate("document.querySelectorAll('[data-project-panel] [data-work-surface-open=artifacts]').length"), 1, "only the current space offers its library");
   assert.ok(await evaluate(`Boolean(document.querySelector('[data-plugin-strip] [data-work-surface-open="${builtinPluginUuid("feed")}"]'))`));
   assert.ok(await evaluate(`Boolean(document.querySelector('[data-plugin-strip] [data-work-surface-open="${builtinPluginUuid("inbox")}"]'))`));
   await click(`[data-plugin-strip] [data-work-surface-open="${builtinPluginUuid("inbox")}"]`);

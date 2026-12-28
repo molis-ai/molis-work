@@ -244,11 +244,14 @@ export function createWorkbenchProjectChooserRenderer(p: ArrivalShellPrimitives)
 
     const find = `<button class="mw-btn mw-btn--ghost mw-btn--md" data-slot="button" type="button" data-global-search-open aria-haspopup="dialog" aria-keyshortcuts="Meta+K" aria-label="${uiText("workbench.chooser.find")}">${icon("search")}<span data-slot="button-label">${uiText("workbench.chooser.find")}</span>${renderKbd("⌘K")}</button>`;
     const create = first.length ? "" : `<a class="mw-btn mw-btn--secondary mw-btn--md" data-slot="button" data-act="new" aria-label="${uiText("workbench.chooser.new-project")}" href="/onboarding?mode=new-project">${icon("plus")}<span data-slot="button-label">${uiText("workbench.chooser.new-project")}</span></a>`;
-    // What is the person's own (the account, memory, kits, settings) opens from their circle, as everywhere else.
+    // Without a current project the person's sessions open in the personal space.
     const you = uiText.text("workbench.bar.you");
     const circles = renderBarCircles({ label: you, items: [{ icon: "user", label: you, attrs: { "data-account-link": "", "data-bar-you": "", "aria-haspopup": "menu", "aria-expanded": "false" } }] });
     const own = (path: string, glyph: PluginIconName, label: string) => `<a class="mw-menu__item" href="${path}">${icon(glyph)}<span>${escapeHtml(label)}</span></a>`;
-    const personalRows = own("/settings/memory", "note", uiText.text("workbench.bar.memory")) + own("/settings/kit", "sparkles", uiText.text("workbench.shell.capabilities")) + own("/settings/appearance", "settings", uiText.text("workbench.shell.settings"));
+    const personalRows = own("/settings/memory", "note", uiText.text("workbench.bar.memory"))
+      + own(`${personal.href}?openPlugin=sessions`, "history", uiText.text("workbench.sessions.navigation-name"))
+      + own("/settings/kit", "sparkles", uiText.text("workbench.shell.capabilities"))
+      + own("/settings/appearance", "settings", uiText.text("workbench.shell.settings"));
 
     const templates = `${shown.map(row => `<template data-line-of="${escapeHtml(row.id)}">${lineOf(row)}</template>`).join("")}<template data-line-failed>${renderProjectLineFailed()}</template><template data-account-menu-rows>${personalRows}</template>`;
     const data = JSON.stringify({ loadError: Boolean(arrival.load_error) });

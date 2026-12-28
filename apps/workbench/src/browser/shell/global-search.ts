@@ -92,6 +92,18 @@ function buildLocalGroups(query: string): PaletteGroup[] {
       "market",
       '[data-plugin-id="market"]',
     ],
+    [
+      "artifacts",
+      globalThis.t.text("workbench.artifacts.navigation-name"),
+      "artifacts " + globalThis.t.text("workbench.artifacts.navigation-hint"),
+      "[data-project-panel] [data-work-surface-open=artifacts]",
+    ],
+    [
+      "sessions",
+      globalThis.t.text("workbench.sessions.navigation-name"),
+      "sessions " + globalThis.t.text("workbench.sessions.navigation-hint"),
+      "#mw-account-menu [data-work-surface-open=sessions]",
+    ],
   ]
     .filter(
       ([, title, keyword, selector]) =>

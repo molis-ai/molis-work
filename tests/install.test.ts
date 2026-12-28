@@ -561,6 +561,47 @@ test("a new Home notes by itself from the start, and an interrupted install pres
   });
 });
 
+test("IMETA-03 install refuses a directory in place of a required source file", async () => {
+  await withTemporaryDirectory(async directory => {
+    const sourceDirectory = await fixtureSource(directory, "1.0.0");
+    const homeDirectory = join(directory, "home");
+    const asset = join(sourceDirectory, "dist", "cli", "main.js");
+    await rm(asset);
+    await mkdir(asset);
+    await assert.rejects(
+      hostInstaller.installHome({ homeDirectory, sourceDirectory }),
+      (error: unknown) => error instanceof ActionError && error.code === "installer.source.asset_missing"
+        && error.text_key === "workbench.installer.error.source-incomplete",
+    );
+    await assert.rejects(lstat(join(homeDirectory, "config", "installation.json")), { code: "ENOENT" });
+  });
+});
+
+test("IMETA-03 repair restores required files replaced by directories or links", async () => {
+  await withTemporaryDirectory(async directory => {
+    const sourceDirectory = await fixtureSource(directory, "1.0.0");
+    const homeDirectory = join(directory, "home");
+    const install = () => hostInstaller.installHome({ homeDirectory, sourceDirectory });
+    const first = await install();
+    const skill = join(first.release_directory, "skills", "molis-plugin-dev", "SKILL.md");
+    const server = join(first.release_directory, "dist", "mcp", "server.js");
+    const original = await readFile(server);
+    const outside = join(directory, "separate-skill");
+    await writeFile(outside, "personal notes");
+    await rm(server);
+    await mkdir(server);
+    await rm(skill);
+    await symlink(outside, skill);
+    const repair = await install();
+    assert.equal(repair.status, "repaired");
+    assert.deepEqual(await readFile(server), original);
+    assert.ok((await lstat(skill)).isFile());
+    assert.deepEqual(await readFile(skill), await readFile(join(sourceDirectory, "skills", "molis-plugin-dev", "SKILL.md")));
+    assert.equal(await readFile(outside, "utf8"), "personal notes");
+    assert.equal((await install()).status, "unchanged");
+  });
+});
+
 test("home install rejects a source missing the plugin-dev skill", async () => {
   await withTemporaryDirectory(async (directory) => {
     const source = await fixtureSource(directory, "1.0.0");

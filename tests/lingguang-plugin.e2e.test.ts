@@ -40,8 +40,24 @@ test("PRR-12 RAC-135 Lingguang captures a spark in the stage and opens the saved
   const press = async (key: string, code: number, text?: string) => { for (const type of ["keyDown", "keyUp"]) await command("Input.dispatchKeyEvent", { type, key, code: key, windowsVirtualKeyCode: code, ...(type === "keyDown" && text ? { text } : {}) }, sessionId); };
   await press("Enter", 13, "\r");
   await side.waitFor("document.querySelector('[data-lingguang-keep-group]').open");
+  const menuFits = async () => {
+    const clipped = await side.evaluate(`(() => {
+      const menu = document.querySelector('.plugin-stage-detail-bar details[open] .plugin-stage-more-actions');
+      return [menu, ...menu.querySelectorAll('button')].filter(node => node.checkVisibility()).flatMap(node => {
+        const { left, right } = node.getBoundingClientRect();
+        return left >= 0 && right <= innerWidth && node.scrollWidth <= node.clientWidth
+          ? [] : [[node.tagName, left, right, innerWidth, node.scrollWidth, node.clientWidth]];
+      });
+    })()`);
+    assert.deepEqual(clipped, [], "the open menu and each label fit the side frame without scrolling sideways");
+  };
+  await menuFits();
   for (let count = 0; count < 10 && !await side.evaluate("document.activeElement.matches('[data-lingguang-to-other]')"); count++) await press("Tab", 9);
   assert.equal(await side.evaluate("(el => { const r = el.getBoundingClientRect(); return el.matches('[data-lingguang-to-other]') && r.left >= 0 && r.right <= innerWidth; })(document.activeElement)"), true);
+  const more = ".plugin-stage-detail-bar details:not([data-lingguang-keep-group])";
+  await side.click(more + " > summary");
+  await side.waitFor(`document.querySelector('${more}').open && !document.querySelector('[data-lingguang-keep-group]').open`);
+  await menuFits();
   await side.click("[data-lingguang-back]");
   await side.waitFor("document.querySelector('[data-lingguang-id]').checkVisibility()");
 });

@@ -106,11 +106,12 @@ function preview(message: ImMessage): HTMLElement {
 
 export function createSteps(state: DiscussionState, drafts: Drafts, actions: StepActions) {
   let open: Open | null = null;
-  // Room lost while someone writes (the phone turned, its keyboard up) does not take the field they are in out of view.
-  const room = new ResizeObserver(() => {
+  // Moving from the title to a partly visible first message can leave just the caret in view without resizing the panel.
+  const revealFocus = () => {
     const active = document.activeElement;
     if (active?.closest("[data-discussion-step]")) active.scrollIntoView({ block: "nearest" });
-  });
+  };
+  const room = new ResizeObserver(revealFocus);
   /** Whether the person is still in the step, not writing somewhere else while it is on its way. */
   const attended = () => {
     const active = document.activeElement;
@@ -174,6 +175,7 @@ export function createSteps(state: DiscussionState, drafts: Drafts, actions: Ste
         return saved;
       };
     keep(draft);
+    fields.addEventListener("focusin", revealFocus);
     fields.addEventListener("input", () => {
       mine.error = keep({ ...now(), sent: "" }) ? "" : globalThis.t.text("workbench.discussion.draft-only-here");
       mine.paint();

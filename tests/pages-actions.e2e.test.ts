@@ -236,7 +236,7 @@ test("Pages comments: new drafts stay with the document, replies keep their targ
     return Math.min(input.left, title.left, innerWidth - input.right, innerWidth - title.right) > 0 &&
       document.documentElement.scrollWidth <= innerWidth && input.bottom <= innerHeight;
   })()`), true, "long titles and the composer stay inside the narrow block");
-  const type = (text: string) => command("Input.insertText", { text }, sessionId);
+  const type = async (text: string) => { await command("Input.insertText", { text }, sessionId); };
   const first = "请核对试读安排。", second = "报名截止日也一起确认。", pending = "单独开一条，不接在回复下面。";
   await side.click("[data-comment-new]");
   await type(first);

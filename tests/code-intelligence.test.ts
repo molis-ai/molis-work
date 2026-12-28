@@ -558,3 +558,71 @@ test("M5 语言服务器：无默认 15s 请求墙钟，AbortSignal 仅取消在
     home.close();
   }
 });
+
+test("P1-10: LspClient.close() bails out immediately when server exits on shutdown and clears fallback timer on exit", { timeout: 15_000 }, async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "molis-lsp-fast-exit-"));
+  const script = join(dir, "fast-exit-lsp.mjs");
+  writeFileSync(script, [
+    'const mode = process.argv[2];',
+    'const send = (msg) => { const b = Buffer.from(JSON.stringify({ jsonrpc: "2.0", ...msg }), "utf8"); process.stdout.write(`Content-Length: ${b.length}\\r\\n\\r\\n`); process.stdout.write(b); };',
+    'let buf = Buffer.alloc(0);',
+    'process.stdin.on("data", (chunk) => {',
+    '  buf = Buffer.concat([buf, chunk]);',
+    '  for (;;) {',
+    '    const end = buf.indexOf("\\r\\n\\r\\n");',
+    '    if (end < 0) return;',
+    '    const len = Number(/Content-Length: (\\d+)/i.exec(buf.subarray(0, end).toString("ascii"))?.[1]);',
+    '    const start = end + 4;',
+    '    if (buf.length < start + len) return;',
+    '    const msg = JSON.parse(buf.subarray(start, start + len).toString("utf8"));',
+    '    buf = buf.subarray(start + len);',
+    '    if (msg.method === "initialize") { send({ id: msg.id, result: { capabilities: {} } }); continue; }',
+    '    if (msg.method === "shutdown") {',
+    '      if (mode === "exit-on-shutdown") process.exit(0);',
+    '      send({ id: msg.id, result: null });',
+    '      if (mode === "reply-then-exit") process.exit(0);',
+    '      continue;',
+    '    }',
+    '    if (msg.method === "exit") process.exit(0);',
+    '  }',
+    '});',
+  ].join("\n"));
+
+  const activeTimeouts = () => process.getActiveResourcesInfo().filter((resource) => resource === "Timeout").length;
+  const startServer = async (mode: string) => {
+    const child = spawn(process.execPath, [script, mode], { cwd: dir, stdio: ["pipe", "pipe", "pipe"] });
+    const client = connectLanguageServer(child, 5_000);
+    await client.request("initialize", { processId: null, rootUri: null, capabilities: {} });
+    return { child, client };
+  };
+
+  try {
+    for (const mode of ["exit-on-shutdown", "reply-then-exit", "exit-on-exit"]) {
+      const { child, client } = await startServer(mode);
+      try {
+        const before = activeTimeouts();
+        const startedAt = performance.now();
+        await client.close();
+        const elapsedMs = performance.now() - startedAt;
+        assert.equal(client.alive, false, `${mode}: client must be marked dead after close`);
+        assert.ok(elapsedMs < 500, `${mode}: close() hung for ${elapsedMs.toFixed(1)}ms instead of bailing out immediately`);
+        assert.ok(activeTimeouts() <= before, `${mode}: close() leaked Timeout handles (${before} -> ${activeTimeouts()})`);
+      } finally {
+        try { child.kill("SIGKILL"); } catch { /* already exited */ }
+      }
+    }
+
+    // Deterministic check under frozen timers: close() resolves on OS exit without ever firing the 1500ms fallback timer.
+    const { child, client } = await startServer("exit-on-shutdown");
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    try {
+      await client.close();
+      assert.equal(client.alive, false);
+    } finally {
+      t.mock.timers.reset();
+      try { child.kill("SIGKILL"); } catch { /* already exited */ }
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

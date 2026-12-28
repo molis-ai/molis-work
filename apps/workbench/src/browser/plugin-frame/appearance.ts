@@ -32,12 +32,15 @@ export function frameEnvironment(port: MessagePort, scope: FrameScope, root: HTM
   let sentColumn: string | undefined;
   let last: { left: number; right: number; axis: number } | undefined;
   let sequence = 0, pending = 0;
+  // A single page's frame has its width in pixels, against its right edge. At 100% any measurement made while the
+  // directory moves would hand the child a new size before its column is ready for it.
+  const hold = (width?: number) => {
+    frame.style.left = width === undefined ? "0" : "auto";
+    frame.style.width = width === undefined ? "100%" : `${width}px`;
+  };
   const release = () => {
-    if (pending) {
-      frame.style.left = "0";
-      frame.style.width = "100%";
-      pending = 0;
-    }
+    hold();
+    pending = 0;
     last = undefined;
     sentColumn = undefined;
   };
@@ -45,28 +48,27 @@ export function frameEnvironment(port: MessagePort, scope: FrameScope, root: HTM
     if (!input || !visible() || pending) return;
     const pane = frame.closest(".tab-pane");
     if (!pane) return;
-    const at = input.getBoundingClientRect(), sheet = frame.getBoundingClientRect();
+    const at = input.getBoundingClientRect(), sheet = (frame.offsetParent ?? root).getBoundingClientRect();
     if (!at.width || !sheet.width) return;
     const split = document.body.hasAttribute("data-assistant-paired") ||
       pane.closest(".tab-workspace[data-split] .tab-workspace-panes:not([data-focused-only])");
     const axis = at.left + at.width / 2;
     const single = !split && innerWidth > 760;
-    // The directory moves the iframe before an ordinary message can move its contents.
-    // Keep its previous width against the unchanged right edge until the child uses that edge.
+    // The directory moves the sheet before an ordinary message can move the page's contents.
+    // The frame keeps its previous width against the unchanged right edge until the child uses that edge.
     if (single && last && last.axis === axis && last.right === sheet.right && last.left !== sheet.left) {
-      frame.style.left = "auto";
-      frame.style.width = `${last.right - last.left}px`;
       pending = ++sequence;
       port.postMessage({ type: "page-column-edge", id: pending, end: sheet.right - axis });
       return;
     }
     last = single ? { left: sheet.left, right: sheet.right, axis } : undefined;
+    hold(single ? sheet.width : undefined);
     const center = split ? null : axis - sheet.left;
     const gap = innerWidth <= 760 ? Math.max(0, at.left - sheet.left) : 12;
-    const key = `${center},${at.width},${gap}`;
+    const key = `${center},${at.width},${gap},${sheet.width}`;
     if (key === sentColumn) return;
     sentColumn = key;
-    port.postMessage({ type: "page-column", center, width: at.width, gap });
+    port.postMessage({ type: "page-column", center, width: at.width, gap, frame: sheet.width });
   };
   if (input) scope.whenVisible(signal => {
     const sizes = new ResizeObserver(align);

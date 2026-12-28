@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import test from "node:test";
 import { setImmediate } from "node:timers/promises";
 import { runInNewContext } from "node:vm";
@@ -167,4 +168,163 @@ test("BL-360: a visible browser review loses its choices even when the waiter go
   const done = reads;
   await advance();
   assert.equal(reads, done, "no more checks once there is nothing to decide");
+});
+
+test("P1-9 browser review refuses approve while held (including mid-save takeover), keeps pending receipt strict, and reuses uncertain retry key", async () => {
+  const site = "https://example.org", route = "/projects/p";
+  const packs = [shippedPagePack("workbench", "en")], text = pageTextForPacks("en", packs);
+  const document = Object.assign(new EventTarget(), { querySelector: () => ({ textContent: JSON.stringify({ coding: "Coding" }) }) });
+  const approval = { dataset: {}, hidden: true, innerHTML: "", contains: () => false, querySelector: () => null, querySelectorAll: () => [] };
+  const writes: Array<{ path: string; body: unknown; key?: string }> = [];
+  const failures: Array<{ error: unknown; fallback?: string; saved?: string }> = [];
+  let mode: "assistant" | "taken-over" = "assistant";
+  let decided = false;
+  let onSiteWrite: (() => void) | undefined;
+  let decideHandler: () => Promise<unknown> = async () => ({ receipt: { review_id: "r", status: "approved" } });
+
+  const { bindBrowserReviews } = browserModule("side-tools/browser/chrome", {
+    document, window: {}, CustomEvent, setTimeout, clearTimeout, crypto: { randomUUID },
+    t: { text }, say: createTextReader({ locale: "en", packs }),
+    molisWorkRequest: async (path: string, init?: { body?: unknown; key?: string }) => {
+      if (init?.body) {
+        writes.push({ path, body: structuredClone(init.body), key: init.key });
+        if (path === "/api/browser/sites") {
+          onSiteWrite?.();
+          return { sites: [{ scope: site, decision: "allow" }] };
+        }
+        return await decideHandler();
+      }
+      return { reviews: decided ? [] : [{
+        request: { review_id: "r", plugin_id: "coding", reference: { version: "2" }, document: {
+          kind: "tool-operation", tool: "surface-act", summary_text: [site], fields: [{ key: "site", value: site }],
+        } },
+        decisions: { approve: { available: true }, reject: { available: true } },
+      }] };
+    },
+  });
+  const panel = bindBrowserReviews({
+    routePrefix: route, approval, visible: () => true,
+    current: () => ({ control: { mode, work_id: "w1" }, origin: site }),
+    say() {},
+    fail(error: unknown, fallback?: string, saved?: string) { failures.push({ error, fallback, saved }); },
+  });
+  const choices = () => [...approval.innerHTML.matchAll(/data-browser-action="([^"]+)"/g)].map(match => match[1]);
+
+  panel.follow({ control: { mode: "assistant", work_id: "w1" } });
+  await setImmediate();
+  assert.deepEqual(choices(), ["reject", "approve-once", "approve-site"]);
+
+  // 1) Stale approve click while already taken over (before follow() runs) must block both setSite and /decide and redraw.
+  mode = "taken-over";
+  await panel.decide("approve", site);
+  await panel.decide("approve");
+  assert.equal(writes.length, 0, "held browser must block both site grant and review decision");
+  assert.deepEqual(choices(), ["reject"], "refused approve while held must redraw without approve buttons");
+
+  // 2) Takeover happening while setSite is in flight must not send /decide and must report saved site grant + redraw.
+  mode = "assistant";
+  panel.follow({ control: { mode: "assistant", work_id: "w1" } });
+  await setImmediate();
+  onSiteWrite = () => { mode = "taken-over"; };
+  await panel.decide("approve", site);
+  onSiteWrite = undefined;
+  assert.deepEqual(writes.map(w => w.path), ["/api/browser/sites"], "takeover mid-save must still block /api/agent/reviews/decide");
+  assert.equal(failures.at(-1)?.saved, text("workbench.side-panel-browser.site-permission-saved", { site }));
+  assert.equal(failures.at(-1)?.fallback, text("workbench.side-panel-browser.while-hold-page-step-wont-run-after-hand"));
+  assert.deepEqual(choices(), ["reject"]);
+
+  // 3) Strict receipt status: "pending" must be refused, and uncertain check_result retries reuse the same UUID key.
+  writes.length = failures.length = 0;
+  mode = "assistant";
+  panel.follow({ control: { mode: "assistant", work_id: "w1" } });
+  await setImmediate();
+  decideHandler = async () => ({ receipt: { review_id: "r", status: "pending" } });
+  await panel.decide("approve");
+  const pendingKey = writes[0]?.key;
+  assert.ok(typeof pendingKey === "string" && pendingKey.length >= 8);
+  assert.equal(approval.hidden, false, "pending receipt must not close the browser review card");
+  assert.equal(failures.at(-1)?.fallback, text("workbench.side-panel-review.answer-not-sent"));
+
+  writes.length = failures.length = 0;
+  decideHandler = async () => { throw Object.assign(new Error("dropped"), { recovery: "check_result" }); };
+  await panel.decide("approve");
+  const firstKey = writes[0]?.key;
+  assert.ok(typeof firstKey === "string" && firstKey.length >= 8);
+  assert.notEqual(firstKey, pendingKey, "attempt after a 2xx pending reply must mint a fresh key instead of reusing the consumed key");
+  decideHandler = async () => { decided = true; return { receipt: { review_id: "r", status: "approved" } }; };
+  await panel.decide("approve");
+  await setImmediate();
+  assert.equal(writes[1]?.key, firstKey, "retry after check_result must reuse the same per-(id, version) key");
+  assert.equal(approval.hidden, true);
+});
+
+test("P1-9 browser side panel entry refuses untrusted review clicks and accepts trusted clicks", async () => {
+  const site = "https://example.org";
+  const packs = [shippedPagePack("workbench", "en")], text = pageTextForPacks("en", packs);
+  const approval = { dataset: {} as Record<string, string>, hidden: true, innerHTML: "", contains: () => false, querySelector: () => null, querySelectorAll: () => [] };
+  let clickHandler: ((event: { isTrusted: boolean; target: unknown }) => void) | undefined;
+  const root = Object.assign(new EventTarget(), {
+    addEventListener(type: string, fn: unknown) {
+      if (type === "click") clickHandler = fn as typeof clickHandler;
+      else EventTarget.prototype.addEventListener.call(this, type, fn as EventListener);
+    },
+    getContext: () => null,
+    querySelector(selector: string): object | null {
+      if (selector === "#workbench-plugin-titles") return { textContent: JSON.stringify({ coding: "Coding" }) };
+      if (selector === "[data-browser-approval]") return approval;
+      return root;
+    },
+  });
+  const document = Object.assign(new EventTarget(), {
+    body: { dataset: { projectId: "p" }, hasAttribute: () => false },
+    visibilityState: "visible",
+    activeElement: null as unknown,
+    querySelector: (selector: string) => root.querySelector(selector),
+  });
+  const writes: Array<{ path: string; body: unknown }> = [];
+  let decided = false;
+  runInNewContext(SIDE_BROWSER_SCRIPT, {
+    document, window: {}, location: {}, CustomEvent, setTimeout, clearTimeout, TextEncoder, crypto: { randomUUID },
+    WebSocket: EventTarget, ResizeObserver: class { observe() {} },
+    t: { text }, say: createTextReader({ locale: "en", packs }),
+    async molisWorkRequest(path: string, init?: { body?: unknown }) {
+      if (init?.body) {
+        writes.push({ path, body: structuredClone(init.body) });
+        if (path === "/api/browser/sites") return { sites: [{ scope: site, decision: "allow" }] };
+        decided = true;
+        return { receipt: { review_id: "r", status: (init.body as { decision: string }).decision === "approve" ? "approved" : "rejected" } };
+      }
+      return { reviews: decided ? [] : [{
+        request: { review_id: "r", plugin_id: "coding", reference: { version: "1" }, document: {
+          kind: "tool-operation", tool: "surface-act", summary_text: [site], fields: [{ key: "site", value: site }],
+        } },
+        decisions: { approve: { available: true }, reject: { available: true } },
+      }] };
+    },
+  });
+  document.dispatchEvent(new CustomEvent("molis:side-shown", { detail: { tab: "browser", open: true } }));
+  document.dispatchEvent(new Event("molis-work:attention"));
+  await setImmediate();
+  assert.equal(approval.hidden, false);
+  assert.ok(clickHandler, "browser entry must register a click listener");
+
+  const makeBtn = (action: string) => {
+    const btn = {
+      nodeType: 1,
+      dataset: { browserAction: action },
+      matches: () => false,
+      closest: (sel: string) => sel.includes("data-browser-action") ? btn : null,
+    };
+    return btn;
+  };
+  for (const action of ["approve-once", "approve-site", "reject"]) {
+    clickHandler!({ isTrusted: false, target: makeBtn(action) });
+  }
+  await setImmediate();
+  assert.equal(writes.length, 0, "untrusted clicks must never dispatch browser site grants or review decisions");
+
+  clickHandler!({ isTrusted: true, target: makeBtn("approve-once") });
+  await setImmediate();
+  assert.deepEqual(writes, [{ path: "/projects/p/api/agent/reviews/decide", body: { review_id: "r", version: "1", decision: "approve", lifespan: "once" } }],
+    "trusted click must dispatch the browser review decision");
 });

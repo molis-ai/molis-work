@@ -415,6 +415,8 @@ export class AssistantStore extends AssistantStoreEntries {
 
   /** The work whose own conversation runs in this session. */
   ofSession(actorId: string, sessionId: string): StoredWork | undefined { return assistantWorkForSession(this.db, actorId, sessionId); }
+  /** The work a plugin's conversation in this session carries. */
+  carriedIn(actorId: string, sessionId: string): StoredWork | undefined { return assistantWorkCarriedIn(this.db, actorId, sessionId); }
 
   constructor(db: DatabaseSync, now = () => new Date(), permissions?: () => LocalPermissionService | undefined) {
     super(db, now, permissions);

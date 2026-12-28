@@ -122,6 +122,7 @@ async function handleBrowserClick(session: BrowserSession, event: MouseEvent): P
     return;
   }
   if (action === "approve-once" || action === "reject" || action === "approve-site") {
+    if (!event.isTrusted) return;
     await session.decide(
       action === "reject" ? "reject" : "approve",
       action === "approve-site" ? session.approval.dataset.site : undefined,

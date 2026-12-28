@@ -1,7 +1,14 @@
 import { existsSync, mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import { MANAGED_CREDENTIAL_REF, type ModelProviderRecord, type ModelRecord } from "@molis-ai/molis-work-contracts/services/models";
+import {
+  MANAGED_CREDENTIAL_REF,
+  MANAGED_MODEL_DISPLAY_NAMES,
+  MANAGED_MODEL_IDS,
+  type ManagedModelId,
+  type ModelProviderRecord,
+  type ModelRecord,
+} from "@molis-ai/molis-work-contracts/services/models";
 import { dropHomeTable, dropHomeTablesWhere, existingHomeTable, homeSlot, homeTable, readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import { LocalSqliteStorage, readStorageSpace } from "@molis-ai/molis-work-storage";
 import type { StorageSpace } from "@molis-ai/molis-work-contracts/platform/storage";
@@ -9,8 +16,7 @@ import type { ModelProviderStore } from "./model-provider-store.js";
 import { modelHost } from "./model-host.js";
 
 export const MANAGED_PROVIDER_ID = "molis-managed";
-export const MANAGED_MODEL_IDS = ["molis/deepseek-flash", "molis/deepseek-v4-pro"] as const;
-export type ManagedModelId = (typeof MANAGED_MODEL_IDS)[number];
+export { MANAGED_MODEL_IDS, type ManagedModelId };
 export const DEFAULT_MANAGED_MODEL_ID: ManagedModelId = "molis/deepseek-flash";
 export type ManagedTrack = "managed" | "byok";
 export type ManagedSpaceKind = "local" | "personal" | "team";
@@ -107,12 +113,12 @@ const MODEL_OUTPUT_LIMITS: Readonly<Record<ManagedModelId, { defaultMax: number;
   "molis/deepseek-v4-pro": { defaultMax: 32768, hardMax: 32768 },
 };
 
-function managedDefinition(modelId: ManagedModelId, displayName: string, supportsVision: boolean): ManagedModelDefinition {
+function managedDefinition(modelId: ManagedModelId, supportsVision: boolean): ManagedModelDefinition {
   const pricing = MANAGED_PRICING[modelId];
   const limits = MODEL_OUTPUT_LIMITS[modelId];
   return {
     model_id: modelId,
-    display_name: displayName,
+    display_name: MANAGED_MODEL_DISPLAY_NAMES[modelId],
     supports_vision: supportsVision,
     context_tokens: 1_000_000,
     max_output_tokens: limits.defaultMax,
@@ -123,12 +129,12 @@ function managedDefinition(modelId: ManagedModelId, displayName: string, support
 }
 
 export const MANAGED_MODEL_DEFINITIONS: readonly ManagedModelDefinition[] = [
-  managedDefinition("molis/deepseek-flash", "DeepSeek V4.1 Flash", true),
-  managedDefinition("molis/deepseek-v4-pro", "DeepSeek V4 Pro", false),
+  managedDefinition("molis/deepseek-flash", true),
+  managedDefinition("molis/deepseek-v4-pro", false),
 ];
 
 export function isManagedModelId(value: unknown): value is ManagedModelId {
-  return value === "molis/deepseek-flash" || value === "molis/deepseek-v4-pro";
+  return typeof value === "string" && Object.prototype.hasOwnProperty.call(MANAGED_MODEL_DISPLAY_NAMES, value);
 }
 
 export interface ManagedPreferences {

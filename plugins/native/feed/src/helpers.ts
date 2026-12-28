@@ -4,8 +4,13 @@ import { safeExternalHref, t as uiText, tryUiText } from "@molis-ai/molis-work-p
 import type { FeedItemProvider } from "./contract/feed.js";
 import type { FeedItemRecord, FeedSourceCatalogView, FeedSourceRecord } from "./projection.js";
 
+/** A source can be renamed after an article was captured. Both lists also search its current name. */
+export function feedSourceMatches(name: string | undefined, query: string | undefined): boolean {
+  return Boolean(query && name?.toLocaleLowerCase().includes(query.toLocaleLowerCase()));
+}
+
 export function feedDisplayTitle(item: { item_id: string; title: string }): string {
-  return item.title || tryUiText("feed.ui.untitled-message") || item.item_id;
+  return item.title.trim() || tryUiText("feed.ui.untitled-message") || item.item_id;
 }
 
 /**

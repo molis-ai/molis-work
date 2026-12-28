@@ -735,3 +735,395 @@ test("IM-12 the page's shared stream stays subscribed when access to the discuss
   assert.equal(shared.status.textContent, "forbidden");
   assert.equal(shellClosed, 0, "what brings it back is heard on the same stream");
 });
+
+/** Minimal parent-tracked DOM node so `isConnected`, `remove()`, and `replaceWith()` match browser semantics. */
+class TreeNode {
+  parent: TreeNode | null = null;
+  children: TreeNode[] = [];
+  dataset: Record<string, string> = {};
+  hidden = false; disabled = false; readOnly = false; rows = 1;
+  value = ""; textContent = ""; className = ""; type = ""; title = ""; ariaLabel = ""; placeholder = "";
+  private _innerHTML = "";
+  private readonly attrs = new Map<string, string>();
+  private readonly listeners = new Map<string, Array<(event: unknown) => void>>();
+  constructor(readonly tag: string, private readonly root = false) {}
+  get isConnected(): boolean { return this.root || Boolean(this.parent?.isConnected); }
+  get parentElement(): TreeNode | null { return this.parent; }
+  get firstElementChild(): TreeNode | null { return this.children[0] ?? null; }
+  get lastElementChild(): TreeNode | null { return this.children.at(-1) ?? null; }
+  get previousElementSibling(): TreeNode | null {
+    if (!this.parent) return null;
+    const at = this.parent.children.indexOf(this);
+    return at > 0 ? this.parent.children[at - 1]! : null;
+  }
+  get innerHTML(): string { return this._innerHTML; }
+  set innerHTML(html: string) {
+    this._innerHTML = html;
+    if (html.includes("data-edit-cancel")) {
+      const cancel = new TreeNode("button");
+      cancel.setAttribute("data-edit-cancel", "");
+      this.replaceChildren(cancel);
+    }
+  }
+  classList = {
+    add: (...names: string[]) => { this.className = [...new Set([...this.className.split(/\s+/).filter(Boolean), ...names])].join(" "); },
+    remove: (...names: string[]) => { this.className = this.className.split(/\s+/).filter(n => n && !names.includes(n)).join(" "); },
+    toggle: (name: string, force?: boolean) => {
+      const has = this.className.split(/\s+/).includes(name);
+      if (force === undefined ? !has : force) this.classList.add(name); else this.classList.remove(name);
+    },
+    contains: (name: string) => this.className.split(/\s+/).includes(name),
+  };
+  private attach(item: TreeNode | string): TreeNode {
+    if (typeof item === "string") return new TreeNode("#text");
+    item.remove();
+    item.parent = this;
+    return item;
+  }
+  append(...items: Array<TreeNode | string>) { for (const item of items) if (typeof item !== "string") this.children.push(this.attach(item)); }
+  prepend(...items: Array<TreeNode | string>) {
+    const nodes = items.filter((item): item is TreeNode => typeof item !== "string").map(item => this.attach(item));
+    this.children.unshift(...nodes);
+  }
+  after(...items: TreeNode[]) {
+    if (!this.parent) return;
+    const at = this.parent.children.indexOf(this);
+    if (at < 0) return;
+    const nodes = items.map(item => this.attach(item));
+    this.parent.children.splice(at + 1, 0, ...nodes);
+  }
+  remove() {
+    if (!this.parent) return;
+    const at = this.parent.children.indexOf(this);
+    if (at >= 0) this.parent.children.splice(at, 1);
+    this.parent = null;
+  }
+  replaceWith(next: TreeNode) {
+    if (!this.parent) return;
+    const parent = this.parent;
+    const at = parent.children.indexOf(this);
+    if (at < 0) return;
+    next.remove();
+    next.parent = parent;
+    parent.children.splice(at, 1, next);
+    this.parent = null;
+  }
+  replaceChildren(...items: TreeNode[]) {
+    for (const child of this.children) child.parent = null;
+    this.children = items.map(item => this.attach(item));
+  }
+  insertAdjacentHTML(_where: string, html: string) {
+    const btn = new TreeNode("button");
+    const act = /data-discussion-act="([^"]+)"/.exec(html)?.[1];
+    if (act) btn.setAttribute("data-discussion-act", act);
+    this.append(btn);
+  }
+  setAttribute(name: string, value: string) {
+    this.attrs.set(name, value);
+    if (name.startsWith("data-")) {
+      const camel = name.slice(5).replace(/-([a-z])/g, (_, ch: string) => ch.toUpperCase());
+      this.dataset[camel] = value;
+    }
+  }
+  removeAttribute(name: string) { this.attrs.delete(name); }
+  getAttribute(name: string) { return this.attrs.get(name) ?? null; }
+  toggleAttribute(name: string, force?: boolean) {
+    if (force === false || (force === undefined && this.attrs.has(name))) this.attrs.delete(name);
+    else this.attrs.set(name, "");
+  }
+  checkVisibility() { return !this.hidden; }
+  focus() {}
+  setSelectionRange() {}
+  contains(node: unknown): boolean { return this === node || this.children.some(child => child.contains(node)); }
+  addEventListener(type: string, listener: (event: unknown) => void) { this.listeners.set(type, [...(this.listeners.get(type) ?? []), listener]); }
+  async dispatch(type: string, extra: Record<string, unknown> = {}) {
+    for (const listener of this.listeners.get(type) ?? []) await listener({ type, target: this, preventDefault() {}, stopPropagation() {}, ...extra });
+  }
+  matches(selector: string): boolean {
+    const clean = selector.trim();
+    if (clean.startsWith(".")) return this.classList.contains(clean.slice(1));
+    const attrEq = /^\[([^=\]]+)="([^"]*)"\]$/.exec(clean);
+    if (attrEq) {
+      const [, name, expected] = attrEq;
+      if (name === "data-message") return this.dataset.message === expected;
+      return this.attrs.get(name!) === expected;
+    }
+    const attrOnly = /^\[([^\]]+)\]$/.exec(clean);
+    if (attrOnly) {
+      const name = attrOnly[1]!;
+      if (name === "data-message") return "message" in this.dataset;
+      return this.attrs.has(name);
+    }
+    return this.tag === clean;
+  }
+  private descendants(): TreeNode[] {
+    const out: TreeNode[] = [];
+    for (const child of this.children) { out.push(child, ...child.descendants()); }
+    return out;
+  }
+  querySelectorAll(selector: string): TreeNode[] {
+    const clean = selector.trim();
+    if (clean.startsWith(":scope > ")) {
+      const rest = clean.slice(":scope > ".length);
+      return this.children.filter(child => child.matches(rest));
+    }
+    if (clean.includes(" > ")) {
+      const [left, right] = clean.split(" > ", 2);
+      const parents = this.descendants().filter(node => node.matches(left!));
+      return parents.flatMap(parent => parent.children.filter(child => child.matches(right!)));
+    }
+    return this.descendants().filter(node => node.matches(clean));
+  }
+  querySelector(selector: string): TreeNode | null { return this.querySelectorAll(selector)[0] ?? null; }
+}
+
+test("P2-2 discussion own.ts captures roomId for delete/Undo and edit across room switch and null room", async () => {
+  installHostUiText();
+  const root = new TreeNode("div", true);
+  const pane = new TreeNode("section");
+  pane.setAttribute("data-discussion-pane", "");
+  const messagesEl = new TreeNode("div");
+  messagesEl.setAttribute("data-discussion-messages", "");
+  pane.append(messagesEl);
+  root.append(pane);
+
+  const rowFor = (id: string, body: string) => {
+    const row = new TreeNode("article");
+    row.dataset.message = id;
+    const p = new TreeNode("p");
+    p.className = "mw-disc-msg-body";
+    p.textContent = body;
+    const more = new TreeNode("button");
+    more.setAttribute("data-discussion-act", "more");
+    row.append(more, p);
+    return row;
+  };
+  messagesEl.append(rowFor("m-1", "first"), rowFor("m-2", "second"));
+
+  const project = { projectId: "proj-a" };
+  const requests: Array<{ path: string; body: unknown }> = [];
+  const toasts: Array<{ text: string; undo?: () => void; tone?: string }> = [];
+  let uuid = 0, paints = 0, rereads = 0;
+
+  const document = Object.assign(new EventTarget(), {
+    body: { dataset: project },
+    createElement: (tag: string) => new TreeNode(tag),
+    querySelector: (selector: string) => root.querySelector(selector),
+    querySelectorAll: (selector: string) => root.querySelectorAll(selector),
+  });
+  const window = Object.assign(new EventTarget(), {
+    molisToast: (text: string, opts?: { undo?: () => void; tone?: string }) => { toasts.push({ text, ...opts }); },
+  });
+  const realm = {
+    document, window, t, CSS: { escape: (s: string) => s },
+    crypto: { randomUUID: () => `uuid-${++uuid}` },
+    molisWorkRequest: Object.assign(async (path: string, options?: { body?: unknown }) => {
+      requests.push({ path, body: structuredClone(options?.body) });
+      const id = /\/messages\/([^/]+)\//.exec(path)?.[1] ?? "m-1";
+      return { message: { id, body: (options?.body as { body?: string } | undefined)?.body ?? "restored", sequence: 1, author: { id: "me", display_name: "Me" }, created_at: "2026-12-26T00:00:00.000Z", thread_id: null } };
+    }, { show: showFailureWords, text: (_error: unknown, fallback: string) => fallback }),
+  };
+
+  const { createState } = browserModule("side-tools/discussion/room-state", realm);
+  const { createOwn } = browserModule("side-tools/discussion/own", realm);
+  const state = createState();
+  state.projectId = "proj-a";
+  state.member = { id: "me", display_name: "Me" };
+  state.room = { id: "room-A" };
+  const m1 = { id: "m-1", body: "first", sequence: 1, author: { id: "me", display_name: "Me" }, created_at: "2026-12-26T00:00:00.000Z", thread_id: null };
+  const m2 = { id: "m-2", body: "second", sequence: 2, author: { id: "me", display_name: "Me" }, created_at: "2026-12-26T00:00:01.000Z", thread_id: null };
+  state.messages = [m1, m2];
+
+  const own = createOwn(state, () => ({ reread: async () => { rereads++; } }), () => { paints++; });
+
+  // 1) Delete m-1 in Room A -> switch to Room B -> click Undo -> restore hits room-A, Room B untouched.
+  await own.remove(m1);
+  assert.equal(requests.at(-1)?.path, "/im/api/rooms/room-A/messages/m-1/delete");
+  const undoM1 = toasts.at(-1)?.undo;
+  assert.ok(undoM1, "delete must offer an undo action");
+
+  const roomBMsg = { id: "m-b", body: "in room B", sequence: 1, author: { id: "me", display_name: "Me" }, created_at: "2026-12-26T00:00:02.000Z", thread_id: null };
+  project.projectId = "proj-b";
+  state.room = { id: "room-B" };
+  state.messages = [roomBMsg];
+  const paintsBefore = paints, rereadsBefore = rereads;
+
+  undoM1();
+  await settle();
+  assert.equal(requests.at(-1)?.path, "/im/api/rooms/room-A/messages/m-1/restore", "Undo after switching to Room B must restore in original Room A");
+  assert.deepEqual(state.messages, [roomBMsg], "Room B's messages must remain untouched");
+  assert.equal(paints, paintsBefore);
+  assert.equal(rereads, rereadsBefore);
+
+  // 2) Delete m-2 in Room A -> switch to space where state.room === null -> click Undo -> no TypeError, restore hits room-A.
+  project.projectId = "proj-a";
+  state.room = { id: "room-A" };
+  state.messages = [m2];
+  await own.remove(m2);
+  assert.equal(requests.at(-1)?.path, "/im/api/rooms/room-A/messages/m-2/delete");
+  const undoM2 = toasts.at(-1)?.undo;
+  assert.ok(undoM2);
+
+  state.room = null;
+  undoM2();
+  await settle();
+  assert.equal(requests.at(-1)?.path, "/im/api/rooms/room-A/messages/m-2/restore", "Undo when state.room is null must still restore in Room A without throwing");
+
+  // 3) remove() and edit() bail cleanly when state.room is null.
+  const countBefore = requests.length;
+  await own.remove(m1);
+  own.edit(m1);
+  assert.equal(requests.length, countBefore);
+  assert.equal(own.editing("m-1"), false);
+
+  // 4) edit() captures roomId when opened so a late submit after room switch still targets room-A.
+  state.room = { id: "room-A" };
+  state.messages = [m1];
+  own.edit(m1);
+  const editForm = messagesEl.querySelector(".mw-disc-edit");
+  assert.ok(editForm);
+  const textarea = editForm.querySelector(".mw-textarea");
+  assert.ok(textarea);
+  textarea.value = "edited in A";
+  project.projectId = "proj-b";
+  state.room = { id: "room-B" };
+  state.messages = [roomBMsg];
+  await editForm.dispatch("submit");
+  assert.equal(requests.at(-1)?.path, "/im/api/rooms/room-A/messages/m-1/edit", "edit submit must use captured roomId");
+  assert.deepEqual(state.messages, [roomBMsg], "late edit must not overwrite Room B's messages");
+});
+
+test("P2-2 discussion own.editing clears on thread/room switch and detached forms so remote updates repaint DOM", async () => {
+  installHostUiText();
+  const root = new TreeNode("div", true);
+  const pane = new TreeNode("section");
+  pane.setAttribute("data-discussion-pane", "");
+  const messagesEl = new TreeNode("div");
+  messagesEl.setAttribute("data-discussion-messages", "");
+  const emptyEl = new TreeNode("div");
+  emptyEl.setAttribute("data-discussion-empty", "");
+  pane.append(messagesEl, emptyEl);
+  root.append(pane);
+
+  const project = { projectId: "proj-a" };
+  let remoteBody = "original v1";
+  let uuid = 0;
+
+  const document = Object.assign(new EventTarget(), {
+    body: { dataset: project },
+    visibilityState: "visible",
+    activeElement: null as unknown,
+    createElement: (tag: string) => new TreeNode(tag),
+    querySelector: (selector: string) => root.querySelector(selector),
+    querySelectorAll: (selector: string) => root.querySelectorAll(selector),
+  });
+  const window = new EventTarget();
+  const realm = {
+    document, window, t, CustomEvent, AbortController,
+    CSS: { escape: (s: string) => s },
+    format: { date: (at: string, style: string) => `${style} ${at}` },
+    crypto: { randomUUID: () => `uuid-${++uuid}` },
+    setTimeout: (fn: () => void) => queueMicrotask(fn),
+    clearTimeout() {},
+    molisWorkSubscribeShellEvents: () => ({ close() {} }),
+    molisWorkRequest: Object.assign(async (path: string) => {
+      if (path.endsWith("/api/im/connect")) return {};
+      if (path === "/im/api/session") return { member: { id: "me", display_name: "Me" } };
+      if (path.endsWith("/room")) return { room: { id: project.projectId === "proj-a" ? "room-A" : "room-B" } };
+      if (path === "/im/api/rooms/room-A" || path === "/im/api/rooms/room-B") {
+        return { room: { id: path.endsWith("room-A") ? "room-A" : "room-B" }, members: [{ id: "me", display_name: "Me" }], threads: [{ id: "t-1", title: "Topic 1" }] };
+      }
+      if (path.includes("/threads/t-1/messages?")) return { messages: [], has_more: false, next_before: null };
+      if (path.includes("/rooms/room-B/messages?")) return { messages: [], has_more: false, next_before: null };
+      if (path.includes("/rooms/room-A/messages?")) {
+        return {
+          messages: [{ id: "m-1", body: remoteBody, sequence: 1, author: { id: "me", display_name: "Me" }, created_at: "2026-12-26T00:00:00.000Z", thread_id: null }],
+          has_more: false, next_before: null,
+        };
+      }
+      return {};
+    }, { show: showFailureWords, text: (_error: unknown, fallback: string) => fallback }),
+  };
+
+  const { createState } = browserModule("side-tools/discussion/room-state", realm);
+  const { createView } = browserModule("side-tools/discussion/view", realm);
+  const { createRoom } = browserModule("side-tools/discussion/room", realm);
+  const { createOwn } = browserModule("side-tools/discussion/own", realm);
+
+  const state = createState();
+  const drafts = {
+    load() {}, showDraft() {}, saveAttached() {}, flush() {}, draftKey: () => "", writeText() {}, notices: () => [],
+    readNotes: () => ({}), notesKey: () => "", notesOnlyHere: () => false, onlyHere: () => false, noteReasons: new Map(), text: () => "",
+  };
+  const reading = { hold: () => () => {}, settle() {}, reset() {}, leave() {}, arrive() {}, count() {}, refresh: async () => {}, reach: () => null, unreadFrom: () => null, now: () => null, resume() {} };
+  const noop = () => {};
+  const settleOps = { entries: () => [], elsewhere: () => [], returned: () => null, onlyHere: () => false, saveAgain: noop, goTo: noop };
+  let room!: ReturnType<typeof createRoom>;
+  let own!: ReturnType<typeof createOwn>;
+  const view = createView(
+    state, drafts,
+    {
+      roomPath: () => room.roomPath(),
+      settle: () => settleOps,
+      steps: () => ({ paint: noop, topic: noop, share: noop }),
+      trail: () => ({ paint: noop, choose: noop, follow: noop }),
+      notes: () => ({ paint: noop, resume: noop, record: noop, revise: noop }),
+      conclusions: () => ({ paint: noop }),
+      own: () => own,
+      ask: noop,
+    },
+    reading,
+  );
+  room = createRoom(state, drafts, view, reading, () => own.close());
+  own = createOwn(state, () => room, () => view.paintAll());
+
+  const bodyTextOf = (id: string) => messagesEl.querySelector(`[data-message="${id}"]`)?.querySelector(".mw-disc-msg-body")?.textContent;
+
+  assert.equal(await room.ensureReady(), true);
+  assert.equal(bodyTextOf("m-1"), "original v1");
+
+  // 1) Start inline edit -> switch thread & back -> remote update arrives -> DOM repaints cleanly.
+  own.edit(state.messages[0]!);
+  assert.equal(own.editing("m-1"), true);
+  assert.ok(messagesEl.querySelector(".mw-disc-edit"));
+
+  await room.selectTarget("t-1");
+  assert.equal(own.editing("m-1"), false, "switching thread must close open inline edit");
+
+  remoteBody = "remote after thread switch";
+  await room.selectTarget("");
+  assert.equal(bodyTextOf("m-1"), "remote after thread switch", "returning to thread must repaint updated message");
+
+  // 2) Start inline edit -> switch project/room & back -> remote update arrives -> DOM repaints cleanly.
+  own.edit(state.messages[0]!);
+  assert.equal(own.editing("m-1"), true);
+
+  project.projectId = "proj-b";
+  assert.equal(await room.ensureReady(), true);
+  assert.equal(own.editing("m-1"), false, "switching room/project must close open inline edit");
+
+  project.projectId = "proj-a";
+  remoteBody = "remote after room switch";
+  assert.equal(await room.ensureReady(), true);
+  assert.equal(bodyTextOf("m-1"), "remote after room switch", "returning to room must repaint updated message");
+
+  // 3) Access ended (403 -> forgetRoom) also closes open inline edit.
+  own.edit(state.messages[0]!);
+  assert.equal(own.editing("m-1"), true);
+  room.readFailed({ status: 403 });
+  assert.equal(own.editing("m-1"), false, "forgetRoom on access end must close open inline edit");
+
+  // 4) Even if a row is detached without calling own.close(), own.editing() checks form.isConnected and auto-clears.
+  project.projectId = "proj-a";
+  assert.equal(await room.ensureReady(), true);
+  own.edit(state.messages[0]!);
+  assert.equal(own.editing("m-1"), true);
+  const detachedRow = messagesEl.querySelector('[data-message="m-1"]');
+  assert.ok(detachedRow);
+  detachedRow.remove();
+  assert.equal(own.editing("m-1"), false, "detached form must auto-clear open edit latch");
+
+  state.messages = [{ ...state.messages[0]!, body: "remote after detached form" }];
+  view.paintAll();
+  assert.equal(bodyTextOf("m-1"), "remote after detached form", "DOM must repaint after detached form auto-clear");
+});

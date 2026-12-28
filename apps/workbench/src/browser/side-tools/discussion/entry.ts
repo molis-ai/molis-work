@@ -228,7 +228,7 @@ function createDiscussion(discussionObjects?: DiscussionObjects) {
     reading,
     discussionObjects,
   );
-  const room = createRoom(state, drafts, view, reading);
+  const room = createRoom(state, drafts, view, reading, () => own.close());
   const sender: Sender = createSender(state, drafts, createOutgoing(state, () => sender.unanswered()), view, reading, room);
   const trail = createTrail(state, reading, room, () => steps);
   const steps = createSteps(state, drafts, {

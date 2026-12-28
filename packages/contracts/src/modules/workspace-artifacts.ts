@@ -444,15 +444,15 @@ export function parseCodingChangeSet(value: unknown): CodingChangeSet {
     || typeof value.run_id !== "string" || !value.run_id || typeof value.applied !== "boolean"
     || !Array.isArray(value.files)) throw workspaceArtifactErrors.invalid_payload("Invalid frozen change set", { key: "common.error.invalid" });
   const files = value.files.map((file): CodingFileChange => {
-    if (!isRecord(file) || typeof file.path !== "string" || !["added", "modified", "deleted"].includes(String(file.kind))
+    if (!isRecord(file) || typeof file.path !== "string" || typeof file.kind !== "string" || !["added", "modified", "deleted"].includes(file.kind)
       || !Number.isSafeInteger(file.added_lines) || Number(file.added_lines) < 0
       || !Number.isSafeInteger(file.removed_lines) || Number(file.removed_lines) < 0) throw workspaceArtifactErrors.invalid_payload("Invalid frozen file change", { key: "common.error.invalid" });
     parseFilePath(file.path.split("/"));
     const review = file.review;
     if (!isRecord(review) || typeof review.review_id !== "string" || !review.review_id
       || !(review.before_text === null || typeof review.before_text === "string") || typeof review.after_text !== "string"
-      || !["pending", "approved", "rejected", "cancelled"].includes(String(review.decision))
-      || !["applied", "failed", "unknown", "not-applied"].includes(String(review.execution))) throw workspaceArtifactErrors.invalid_payload("Invalid original file review", { key: "common.error.invalid" });
+      || typeof review.decision !== "string" || !["pending", "approved", "rejected", "cancelled"].includes(review.decision)
+      || typeof review.execution !== "string" || !["applied", "failed", "unknown", "not-applied"].includes(review.execution)) throw workspaceArtifactErrors.invalid_payload("Invalid original file review", { key: "common.error.invalid" });
     return structuredClone(file) as unknown as CodingFileChange;
   });
   const origin = value.origin;

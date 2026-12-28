@@ -169,3 +169,58 @@ test('S-02 rules each device added by itself all stay, whichever order they meet
   assert.throws(() => devices[0].guidance.update('p1', 'person', { ...write, guidance_id: twice[1]!.guidance_id, action: 'edit', kind: 'constraint', content: 'Shared', idempotency_key: 'copy' }),
     { code: 'projects.guidance.duplicate' });
 });
+
+test("a repeated addition keeps the active copy when another device's earlier copy is disabled", t => {
+  const left = library(t), right = library(t);
+  const peers = [left, right].map(device => projectGuidanceReplica(device.db, "p1", "same-space", () => {}));
+  const rule = { kind: "constraint" as const, content: "保留原文。\r\n  Keep　原文。", idempotency_key: "add" };
+  for (const device of [left, right]) device.guidance.add("p1", LOCAL_PERSON_ACTOR_ID, rule);
+  peers[1]!.receive({ ...peers[0]!.next()!, revision: 1 });
+  const [first, other] = right.guidance.read("p1").entries;
+  assert.ok(first && other);
+  right.guidance.update("p1", LOCAL_PERSON_ACTOR_ID, { guidance_id: first.guidance_id, action: "deactivate", idempotency_key: "disable" });
+  const before = right.guidance.read("p1");
+  const repeated = right.guidance.add("p1", LOCAL_PERSON_ACTOR_ID, { ...rule, idempotency_key: "repeat" });
+  assert.equal(repeated.created, false);
+  assert.equal(repeated.changed, false);
+  assert.deepEqual(repeated.entry, other);
+  assert.deepEqual(right.guidance.read("p1"), before);
+  const { proposal } = right.guidance.propose("p1", "assistant", { ...rule, action: "add", idempotency_key: "propose" });
+  const accepted = right.guidance.decide("p1", LOCAL_PERSON_ACTOR_ID, { proposal_id: proposal.proposal_id, decision: "accept" });
+  assert.equal(accepted.applied, null);
+  assert.deepEqual(accepted.entry, other);
+  assert.deepEqual(right.guidance.read("p1"), before);
+});
+
+test("an incomplete or inconsistent guidance history never replaces confirmed text, including after comparison", t => {
+  const source = library(t);
+  const sender = projectGuidanceReplica(source.db, "p1", "same-space", () => {});
+  const { entry } = source.guidance.add("p1", LOCAL_PERSON_ACTOR_ID, { kind: "constraint", content: "Original", idempotency_key: "original" });
+  source.guidance.update("p1", LOCAL_PERSON_ACTOR_ID, {
+    action: "edit", kind: "constraint", guidance_id: entry.guidance_id, content: "Changed", idempotency_key: "edit",
+  });
+  const change = sender.next()!;
+  for (const variant of ["missing", "partial", "mismatch", "future", "orphan"] as const) {
+    const target = library(t);
+    const receiver = projectGuidanceReplica(target.db, "p1", "same-space", () => {});
+    target.guidance.add("p1", LOCAL_PERSON_ACTOR_ID, { kind: "constraint", content: "From this device", idempotency_key: "local" });
+    const before = target.guidance.read("p1");
+    const copy = structuredClone(change.value) as { entries: { revision: number }[]; revisions: { active: number }[] };
+    switch (variant) {
+      case "missing": copy.revisions = []; break;
+      case "partial": copy.revisions.shift(); break;
+      case "mismatch": copy.revisions[1]!.active = 0; break;
+      case "future": copy.entries[0]!.revision = 1; break;
+      case "orphan": copy.entries = []; break;
+    }
+    receiver.receive({ ...change, revision: 1, value: copy });
+    assert.deepEqual(target.guidance.read("p1"), before, variant);
+    assert.deepEqual(receiver.counts(), { pending: 1, conflicts: 1 });
+    const comparison = receiver.inspectConflict!(change.key)!;
+    assert.throws(() => receiver.resolve(change.key, "remote", comparison.revision, comparison.state), { code: "actions.input_invalid" });
+    assert.deepEqual(target.guidance.read("p1"), before, variant);
+    assert.deepEqual(receiver.counts(), { pending: 1, conflicts: 1 });
+    receiver.resolve(change.key, "local", comparison.revision, comparison.state);
+    assert.deepEqual(target.guidance.read("p1"), before);
+  }
+});

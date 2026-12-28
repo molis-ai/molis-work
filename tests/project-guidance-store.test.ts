@@ -1,9 +1,9 @@
 import { createHash } from "node:crypto";
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import assert from "node:assert/strict";
-import test from "node:test";
+import test, { type TestContext } from "node:test";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AddProjectGuidanceInput, UpdateProjectGuidanceInput } from "@molis-ai/molis-work-contracts/modules/project-guidance";
 import { LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host/testing";
@@ -15,11 +15,22 @@ import { projectGuidancePrompt } from "@molis-ai/molis-work-service-prompts";
 // A project's guidance over the platform's store (batch 44: these two cases were Goals' in tests/v1.test.ts and keep their assertions).
 // The writes still carry the project and the actor beside the input, as the Goals commands took them; the store takes them apart.
 
-function fixture() {
-  const store = new LocalProjectDatabase(join(mkdtempSync(join(tmpdir(), "molis-work-project-guidance-")), "molis-work.db"));
+function fixture(t: TestContext) {
+  const directory = mkdtempSync(join(tmpdir(), "molis-work-project-guidance-"));
+  const store = new LocalProjectDatabase(join(directory, "molis-work.db"));
+  t.after(() => {
+    store.close();
+    rmSync(directory, { recursive: true, force: true });
+  });
   writeProjectRoot(store.db, "board-1", "2026-08-15T00:00:00.000Z");
-  const guidance = createProjectGuidance({ db: store.db, journal: new LocalSqliteJournal(store.db), now: () => new Date("2026-08-15T00:00:00.000Z"),
-    requestHash: value => createHash("sha256").update(canonicalJsonText(value)!).digest("hex") });
+  class Ports {
+    readonly db = store.db;
+    readonly journal = new LocalSqliteJournal(store.db);
+    readonly #digest = "sha256";
+    now() { return new Date("2026-08-15T00:00:00.000Z"); }
+    requestHash(value: unknown) { return createHash(this.#digest).update(canonicalJsonText(value)!).digest("hex"); }
+  }
+  const guidance = createProjectGuidance(new Ports());
   return { store, guidance };
 }
 
@@ -31,8 +42,8 @@ function updateGuidance(guidance: ProjectGuidance, { project_id, actor_id, ...in
   return guidance.update(project_id, actor_id, input);
 }
 
-test("project guidance is user-confirmed, deduplicated, and rendered as a stable prompt prefix", () => {
-  const { store, guidance } = fixture();
+test("project guidance is user-confirmed, deduplicated, and rendered as a stable prompt prefix", t => {
+  const { store, guidance } = fixture(t);
   const first = addGuidance(guidance, {
     project_id: "board-1",
     actor_id: "user-1",
@@ -97,11 +108,10 @@ test("project guidance is user-confirmed, deduplicated, and rendered as a stable
     idempotency_key: "guidance-long",
   });
   assert.equal(long.entry.content.length, 4_001);
-  store.close();
 });
 
-test("project guidance edits, deactivation, and restoration preserve immutable revisions without a Goal queue", () => {
-  const { store, guidance } = fixture();
+test("project guidance edits, deactivation, and restoration preserve immutable revisions without a Goal queue", t => {
+  const { store, guidance } = fixture(t);
   const created = addGuidance(guidance, {
     project_id: "board-1",
     actor_id: "user-1",
@@ -183,11 +193,10 @@ test("project guidance edits, deactivation, and restoration preserve immutable r
     (store.db.prepare("SELECT COUNT(*) AS count FROM project_review_decisions").get() as { count: number }).count,
     0,
   );
-  store.close();
 });
 
-test("project guidance rejects an unknown kind and empty content, and sets no project total", () => {
-  const { store, guidance } = fixture();
+test("project guidance rejects an unknown kind and empty content, and sets no project total", t => {
+  const { guidance } = fixture(t);
   const base = {
     project_id: "board-1",
     actor_id: "user-1",
@@ -225,5 +234,4 @@ test("project guidance rejects an unknown kind and empty content, and sets no pr
     idempotency_key: "guidance-past-old-total",
   });
   assert.equal(guidance.read("board-1").entries.length, 9);
-  store.close();
 });

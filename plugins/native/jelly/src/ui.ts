@@ -243,7 +243,6 @@ export const JELLY_STYLES = `
   .jelly-ask form { display: flex; flex-direction: column; gap: 16px; padding: 24px; } .jelly-ask h2 { margin: 0; font-size: 16px; font-weight: var(--weight-title, 600); } .jelly-ask p { margin: 0; font-size: 13px; line-height: 1.6; } .jelly-ask-actions { display: flex; justify-content: flex-end; gap: 8px; }
 
   /* By the pane's width, not the window's: Jelly beside another page is as narrow as it is on a phone. */
-  @container plugin-stage (min-width: 721px) { .jelly-narrow { display: none; } }
   @container plugin-stage (max-width: 1040px) { .jelly-rail { width: 288px; } .jelly-search { flex-basis: 160px; } }
   @container plugin-stage (max-width: 720px) {
     .jelly-head { flex-wrap: wrap; padding-inline: 16px; }

@@ -258,11 +258,17 @@ export const PRESENTATION_BLOCK_OUTPUT_SCHEMAS = {
     items: { type: "array", items: { type: "object", required: ["path", "alt"], properties: { path: { type: "string", pattern: "^/[^\\s?#\\\\]+$" }, alt: TEXT_REF_SCHEMA, subject: ACTION_SUBJECT_SCHEMA } } } } },
 } as const;
 
+/** A block about no object takes none, and one that is about an object cannot be asked without it. */
+const blockInput = (about: boolean): ActionDefinition<PresentationBlockInput>["action"]["input_schema"] => {
+  const { subject, choice } = PRESENTATION_BLOCK_INPUT_SCHEMA.properties;
+  return about ? { type: "object", properties: { subject, choice }, required: ["subject"] } : { type: "object", properties: { choice } };
+};
+
 /** The read behind one block: free, local and without a model, because a page asks for it each time it opens. */
 export function definePresentationBlockAction<const G extends PresentationBlockGives>(capabilityId: string, gives: G, title: string, permissions: readonly string[],
   options: { readonly of?: string; readonly scope?: "project" | "home" } = {}): ActionDefinition<PresentationBlockInput, PresentationBlockAnswers[G]> {
   return { capability_id: capabilityId, operation: "query", action: { title, kind: "query", scope: options.scope ?? "project", effect: "read", scheduling: "concurrent", audiences: ["user", "plugin", "agent"],
     description: "Read the current figures or pictures of one display block with the caller's permissions. No changes or model calls.", permissions: [...permissions],
     subject_kinds: options.of ? [options.of] : [], execution: { cost: "none" }, output_type: PRESENTATION_BLOCK_OUTPUT_TYPES[gives],
-    input_schema: { ...inputSchemaFor<PresentationBlockInput>()(PRESENTATION_BLOCK_INPUT_SCHEMA), ...(options.of ? { required: ["subject"] } : {}) }, output_schema: PRESENTATION_BLOCK_OUTPUT_SCHEMAS[gives] } };
+    input_schema: blockInput(options.of !== undefined), output_schema: PRESENTATION_BLOCK_OUTPUT_SCHEMAS[gives] } };
 }

@@ -142,3 +142,16 @@ test("P1-69 refreshList preserves pending drafts and saved rows on 500 and hides
   assert.match(list.innerHTML, /data-issue-id="draft-1"/);
   assert.match(list.innerHTML, /data-issue-id="saved-1"/);
 });
+
+test("a restored screenshot-only draft explains how to recover it, once, in its own row", () => {
+  const { page, list } = makePage(async () => assert.fail("render does not make a request"));
+  page.state.pending = [{
+    id: "lost", text: "", images: [], page: null, restored: true, state: "attention",
+    missingShots: true, note: "A previous capture was interrupted",
+  }];
+  page.render();
+  const nextStep = t.text("issues.capture.unfinished-shots");
+  assert.ok(list.innerHTML.indexOf(nextStep) < list.innerHTML.indexOf("A previous capture was interrupted"));
+  assert.equal(list.innerHTML.split(nextStep).length, 2);
+  assert.ok(list.innerHTML.includes("A previous capture was interrupted"));
+});

@@ -23,7 +23,7 @@ export function renderIssuesWorkbench(root: HTMLElement, side: boolean): void {
         ${shots("thumbs")}
         <div class="issues-bar">
           <button type="button" class="mw-btn mw-btn--ghost mw-btn--icon-only mw-btn--sm" data-issue-pick aria-label="${t("issues.composer.add-shot")}" title="${t("issues.composer.add-shot")}">${icon("image")}</button>
-          <span class="issues-tip" data-issue-tip></span>
+          <span class="issues-tip" data-issue-tip role="status"></span>
           <button type="submit" class="mw-btn mw-btn--primary mw-btn--sm" data-issue-submit>${t("issues.composer.record")}<span class="mw-btn__key" data-issue-key></span></button>
         </div>
       </form>
@@ -48,13 +48,13 @@ export function renderIssuesWorkbench(root: HTMLElement, side: boolean): void {
         </div>
         <form class="issues-editor" data-issue-editor hidden novalidate>
           <p class="issues-flag" data-issue-flag role="status" hidden></p>
-          <input class="mw-input" name="title" aria-label="${t("issues.editor.title")}" placeholder="${t("issues.editor.title")}">
+          <textarea class="mw-textarea" data-fit name="title" rows="1" aria-label="${t("issues.editor.title")}" placeholder="${t("issues.editor.title")}"></textarea>
           ${types("edit")}
           <textarea class="mw-textarea" data-fit name="description" aria-label="${t("issues.editor.description")}" placeholder="${t("issues.editor.description")}"></textarea>
           ${shots("edit-shots")}
           <div class="issues-bar">
             <button type="button" class="mw-btn mw-btn--ghost mw-btn--icon-only mw-btn--sm" data-issue-pick aria-label="${t("issues.composer.add-shot")}" title="${t("issues.composer.add-shot")}">${icon("image")}</button>
-            <span class="issues-tip" data-issue-tip></span>
+            <span class="issues-tip" data-issue-tip role="status"></span>
             <button type="button" class="mw-btn mw-btn--ghost mw-btn--sm" data-issue-cancel>${t("issues.editor.cancel")}</button>
             <button type="button" class="mw-btn mw-btn--secondary mw-btn--sm" data-issue-redo hidden>${t("issues.editor.redo")}</button>
             <button type="submit" class="mw-btn mw-btn--primary mw-btn--sm" data-issue-save>${t("issues.editor.save")}</button>

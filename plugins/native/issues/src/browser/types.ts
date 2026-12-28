@@ -84,7 +84,7 @@ export interface IssuesElements {
   readonly list: HTMLElement;
   readonly gone: HTMLElement;
   readonly desc: HTMLTextAreaElement;
-  readonly titleInput: HTMLInputElement;
+  readonly titleInput: HTMLTextAreaElement;
   readonly detailInput: HTMLTextAreaElement;
 }
 

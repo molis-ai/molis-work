@@ -19,11 +19,12 @@ export const isPending = (current: Current | null): current is Pending => curren
 const isUnreadable = (error: unknown) => { const status = statusOf(error); return status === 404 || status === 403; };
 
 export function retainDraft(page: IssuesPage): void {
-  const { current, edits } = page.state;
+  const { current } = page.state;
   if (!isPending(current)) return;
-  current.text = page.el.detailInput.value;
-  current.images = edits;
-  current.card = { title: page.el.titleInput.value, type: page.el.editor.dataset.type ?? "" };
+  const { title, type, description, images } = page.values();
+  current.text = description;
+  current.images = images;
+  current.card = { title, type };
   page.remember();
 }
 
@@ -60,7 +61,7 @@ export function installDetail(page: IssuesPage): void {
     $("edit").hidden = $("delete").hidden = state.editing;
     $("cancel").textContent = page.draft() ? t.text("issues.editor.discard") : t.text("issues.editor.cancel");
     if (!page.draft()) { page.primary("save"); page.primary("redo", false); }
-    if (state.editing) page.scope.frame(() => page.fit(el.detailInput));
+    if (state.editing) page.scope.frame(() => { page.fit(el.titleInput); page.fit(el.detailInput); });
   };
   const draw = (issue: Issue) => {
     $("type").textContent = kindLabel(issue.type);
@@ -100,12 +101,21 @@ export function installDetail(page: IssuesPage): void {
       if (!signal.aborted && page.scope.alive && !state.current) reportUnreadable(page, current.id, error);
     }
   };
+  const leave = async () => {
+    if (isPending(state.current)) retainDraft(page);
+    else if (state.editing && Object.keys(page.changed()).length) return page.confirm(t.text("issues.editor.leave-title"), t.text("issues.editor.leave-text"), t.text("issues.editor.leave-ok"));
+    return true;
+  };
   page.open = async (id) => {
     if (state.saving) return;
-    await page.stopReview();
+    const epoch = ++state.readEpoch;
+    if (state.editing && state.current?.id === id) return;
+    const active = () => page.scope.alive && epoch === state.readEpoch && !state.saving;
     const item = state.pending.find((entry) => entry.id === id);
     if (item) {
       if (item.state === "organizing") { page.toast(t.text("issues.detail.still-organizing")); return; }
+      if (!await leave() || !active() || !state.pending.includes(item)) return;
+      void page.stopReview();
       state.current = item;
       state.editing = true;
       page.fill(item.card ? { ...item, ...item.card } : item);
@@ -120,14 +130,14 @@ export function installDetail(page: IssuesPage): void {
       if (asked) { el.detailInput.focus(); el.detailInput.setSelectionRange(el.detailInput.value.length, el.detailInput.value.length); } else el.titleInput.focus();
       return;
     }
-    const epoch = ++state.readEpoch;
-    const issue = await page.read(id);
-    if (epoch === state.readEpoch) page.show(issue);
+    try {
+      const issue = await page.read(id);
+      if (active() && await leave() && active()) page.show(issue);
+    } catch (error) { if (active()) throw error; }
   };
   page.back = async (signal = page.scope.signal) => {
     const current = state.current;
-    if (isPending(current)) retainDraft(page);
-    else if (state.editing && Object.keys(page.changed()).length && !await page.confirm(t.text("issues.editor.leave-title"), t.text("issues.editor.leave-text"), t.text("issues.editor.leave-ok"))) return;
+    if (!await leave() || current !== state.current) return;
     void page.stopReview();
     const id = current?.id;
     ++state.readEpoch;
@@ -147,9 +157,9 @@ export function installDetail(page: IssuesPage): void {
     if (state.saving || state.importing || !state.editing) return;
     await page.stopReview();
     const data = page.values(), focus = document.activeElement as HTMLElement | null;
-    if (!data.title || !data.type) {
+    if (!data.title.trim() || !data.type) {
       page.flag(t.text("issues.editor.need-title-type"));
-      (data.title ? el.editor.querySelector<HTMLElement>("[data-type]") : el.titleInput)?.focus();
+      (data.title.trim() ? el.editor.querySelector<HTMLElement>("[data-type]") : el.titleInput)?.focus();
       return;
     }
     const target = state.current;
@@ -211,7 +221,7 @@ export function installReview(page: IssuesPage): void {
     if (!active()) return;
     await page.stopReview();
     if (JSON.stringify(page.values()) !== JSON.stringify(data) || state.importing) { page.flag(t.text("issues.review.changed")); return; }
-    if (result.status === "named") { page.fill({ ...data, title: result.title, type: result.type ?? data.type }); page.flag(t.text("issues.review.done")); }
+    if (result.status === "named") { page.fill({ ...data, title: result.title, type: result.type ?? data.type }); page.fit(page.el.titleInput); page.flag(t.text("issues.review.done")); }
     else page.flag(t.text("issues.review.need-more", { question: result.question }), false, undefined, true);
   };
 }
@@ -468,10 +478,13 @@ export function installCapture(page: IssuesPage): void {
     await settleCapture(page, item, issue, item);
   };
   page.redo = async (item) => {
-    const text = el.detailInput.value, shot = state.edits;
+    if (state.current !== item || state.importing || state.saving) return;
+    const data = page.values(), { description: text, images: shot } = data;
     if (!text.trim() && !shot.length) { page.flag(t.text("issues.composer.need-words")); return; }
     const already = await releaseDraft(page, item);
+    if (!page.scope.alive || state.current !== item || state.saving || !state.pending.includes(item)) return;
     if (already) return settleCapture(page, item, already);
+    if (state.importing || JSON.stringify(page.values()) !== JSON.stringify(data)) { page.flag(t.text("issues.review.changed")); return; }
     const next: Pending = { id: crypto.randomUUID(), text, images: shot, page: item.page };
     state.pending[state.pending.indexOf(item)] = next;
     await closeEditor(page);
@@ -480,6 +493,7 @@ export function installCapture(page: IssuesPage): void {
   page.abandon = async (item) => {
     if (!await page.confirm(t.text("issues.capture.abandon-title"), t.text("issues.capture.abandon-text"), t.text("issues.editor.discard"))) return;
     const already = await releaseDraft(page, item);
+    if (!page.scope.alive || state.current !== item || state.saving) return;
     if (already) return settleCapture(page, item, already);
     dropPending(page, item);
     await closeEditor(page);

@@ -310,7 +310,8 @@ test("a card of several things takes objects, actions and figures by what each n
     { kind: "action", offer: { title: "记下", summary: "加一条", reference: { capability_id: "todo.items.create", provider_id: "p" }, input: { title: "x" } } },
     { kind: "figure", plugin_id: "d", block_id: "tally", subject: { kind: "todo_item", id: "t1" } },
     { kind: "action", offer: { title: "记下", summary: "加一条", reference: { capability_id: "todo.items.create", provider_id: "p" }, input: {} } }] });
-  for (const items of [[object], Array(7).fill(object), [object, {}], [object, "t1"], [object, { block_id: "tally" }], [object, { capability_id: "todo.items.create" }], "t1"])
+  for (const items of [[object], [object, {}], [object, "t1"], [object, { block_id: "tally" }], [object, { capability_id: "todo.items.create" }], "t1"])
     assert.throws(() => offerCard({ ...card, items }, key => key), { code: "actions.input_invalid" }, JSON.stringify(items));
+  assert.equal(offerCard({ ...card, items: Array(9).fill(object) }, key => key).items.length, 9, "how many it holds is the person's to say");
   assert.throws(() => offerCard({ ...card, ...action, items: [object, object] }, key => key), { code: "actions.input_invalid" }, "one suggestion and a card at once says neither");
 });

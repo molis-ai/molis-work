@@ -48,7 +48,7 @@
     "dataset.error.fixed-unavailable": "当前环境不支持将数据表保存为固定版本。",
     "dataset.error.fixed-required": "请先选择数据表的固定版本，再新建数据表。",
     "dataset.error.move-conflict": "目标位置已存在该数据表，且内容或历史版本不同，未覆盖原有数据。",
-    "dataset.error.discard-changed": "数据表已有改动或保存了历史版本，未删除。请重新加载后查看。",
+    "dataset.error.discard-changed": "数据表已有改动或保存了历史版本，未删除。请核对最新内容。",
     "dataset.error.changed-before-move": "移动过程中该数据表已发生变化，请重新加载后再移动。",
     "dataset.error.changed-before-save": "该数据表已在别处被修改，本次未能保存。请先复制需要保留的内容，再重新加载、核对后保存。",
     "dataset.error.csv-header-required": "请在 CSV 的第一行写上列名。",

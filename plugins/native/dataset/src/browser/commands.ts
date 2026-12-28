@@ -297,10 +297,15 @@ async function deleteTable(page: DatasetPage, found: HTMLElement): Promise<void>
   const same = () => page.scope.alive && seq === s.editorSeq && s.selected?.id === table.id
     && (!discard || el.bench.hasAttribute("data-stage-new"));
   if (!await page.ask(uiText.text("dataset.dialog.delete-confirm", { title: datasetDisplayTitle({ ...table, title: el.titleInput.value }) }), uiText.text("dataset.action.delete"), async () => {
-    if (!same()) return;
-    clearTimeout(s.saveTimer);
-    if (s.saveRun) await s.saveRun.catch(() => {});
-    if (same()) await page.request("POST", datasetUrl(page, table.id, "/delete"), discard ? { discard_version: table.version } : {});
+    if (same()) {
+      clearTimeout(s.saveTimer);
+      if (s.saveRun) await s.saveRun.catch(() => {});
+    }
+    if (!same()) {
+      if (discard) throw new Error(uiText.text("dataset.error.discard-changed"));
+      return;
+    }
+    await page.request("POST", datasetUrl(page, table.id, "/delete"), discard ? { discard_version: table.version } : {});
   })) return;
   if (same()) page.closeEditor();
   if (page.scope.alive) await page.loadList();

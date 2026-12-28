@@ -347,10 +347,12 @@ test("W1-b: an undeclared field is dropped once, before the handler; the exits s
 // Kernel fixes C1–C4.
 test("kernel fix C1 a call cancelled before it is admitted never reaches the host policy", async () => {
   let admitted = 0;
-  const service = new ActionService(undefined, { admit: () => { admitted++; } });
+  const admit = () => { admitted++; };
+  const service = new ActionService(undefined, { admit, admitSync: admit });
   service.registerProvider({ provider, definitions: [judgment], handlers: [{ ...judgment, handle: () => ({ follow_up: true }) }] });
   const cancelled = new AbortController(); cancelled.abort();
   await assert.rejects(service.invoke({ ...context, signal: cancelled.signal }, judgment, { text: "broken" }), { name: "AbortError" });
+  assert.throws(() => service.invokeSync({ ...context, signal: cancelled.signal }, judgment, { text: "broken" }), { name: "AbortError" });
   assert.equal(admitted, 0);
 });
 

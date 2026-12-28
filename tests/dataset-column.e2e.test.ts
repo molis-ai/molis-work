@@ -207,6 +207,8 @@ test("Dataset retires discard on a saved column, a history entry or a model repl
   await column("Due date");
   assert.equal(await evaluate(discard), false);
   await click("[data-dataset-confirm] [data-confirm-ok]");
+  await waitFor("document.querySelector('[data-dataset-confirm] [role=alert]')?.checkVisibility()");
+  await click("[data-dataset-confirm] [value=cancel]");
   await waitFor(idle);
   const { dataset } = await web.get<{ dataset: DatasetRecord }>(`/projects/${projectId}/api/plugins/${DATASET_PLUGIN_ID}/datasets/${id}`);
   assert.equal(dataset.columns[0]?.name, "Due date");

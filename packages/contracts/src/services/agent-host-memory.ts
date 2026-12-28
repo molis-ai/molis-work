@@ -156,7 +156,7 @@ export interface AgentRecalledMemory {
   spaces: string[];
   /** The Character carrying this Run: what is kept for that Character alone is read by it and by no other. */
   character_id?: string;
-  /** Only explicitly selected resident references; initial Molis policy keeps this empty. */
+  /** What the conversation opened in an earlier round and may still be read: given again as each of its rounds starts, in the words it has now. */
   pinned: AgentPinnedMemory[];
   consumer: string;
   /** The plugin whose piece of work this Run of the Assistant's does: its answer goes there, so it is given only what both of them may have. */
@@ -202,6 +202,8 @@ export interface AgentMemoryRecallFact {
     tokens: number; budget_tokens: number; basis: "conservative-estimate" | "provider-reported";
     references: Array<{ receipt_id: string; memory_id: string; version: number }>;
     parts: Array<{ index: number; tokens: number; form: "entry" | "excerpt" | "summary" }> }>;
+  /** Looked up, with the words in the look-up's own answer: the runtime had no room for them, or does not bring them to this reader. */
+  answered?: Array<{ memory_id: string; version: number }>;
   /** The Run facts remain available when the App's recent-reference projection could not be saved. */
   recording_error?: "memory.receipt_unrecorded";
 }
@@ -215,6 +217,7 @@ export interface AgentMemoryUseReceipt {
   consumer: string;
   usage?: AgentRecalledMemory["usage"];
   contexts: NonNullable<AgentMemoryRecallFact["contexts"]>;
+  answered?: AgentMemoryRecallFact["answered"];
 }
 
 /** Trusted per-call control, retained through each SDK storage commit. Never persisted or model input. */

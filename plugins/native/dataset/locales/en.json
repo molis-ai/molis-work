@@ -48,7 +48,7 @@
     "dataset.error.fixed-unavailable": "Fixed versions aren’t available for this table here.",
     "dataset.error.fixed-required": "Choose a fixed version of the table before creating a new one from it.",
     "dataset.error.move-conflict": "This table already exists at the destination with different contents or version history. The existing table wasn’t overwritten.",
-    "dataset.error.discard-changed": "The table has changes or saved history. It was kept. Reload to review it.",
+    "dataset.error.discard-changed": "The table has changes or saved versions, so it was kept. Review the latest data.",
     "dataset.error.changed-before-move": "The table changed during the move. Reload it before moving it again.",
     "dataset.error.changed-before-save": "This table changed elsewhere, so your edits couldn’t be saved. Copy anything you want to keep before reloading, then review and save again.",
     "dataset.error.csv-header-required": "Put the column names in the first row of the CSV.",

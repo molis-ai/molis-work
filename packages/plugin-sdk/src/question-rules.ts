@@ -126,12 +126,12 @@ export function questionDraftMaterial(question: AgentPendingQuestion, draft: unk
 type Flaw = AgentQuestionProblemReason | undefined;
 
 // The offset may be left out: a browser's `datetime-local` gives a local wall-clock moment without one.
-const DATETIME = /^((\d{4}-\d{2}-\d{2})T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,9})?)?)(Z|[+-]\d{2}:\d{2})?$/;
+const DATETIME = /^((\d{4}-\d{2}-\d{2})T\d{2}:\d{2}(?::\d{2}(?:\.(\d{1,9}))?)?)(Z|[+-]\d{2}:\d{2})?$/;
 
 const ID = new RegExp(AGENT_QUESTION_ID_PATTERN);
 
 /** A date or a moment as something to compare: its wall clock, and the instant when it states its offset. */
-type Moment = { wall: string | number; at?: number };
+type Moment = { wall: string | bigint; at?: bigint };
 
 /** Undefined when it is not written as the question takes it. */
 function momentKey(type: "date" | "datetime", text: unknown): Moment | undefined {
@@ -139,18 +139,26 @@ function momentKey(type: "date" | "datetime", text: unknown): Moment | undefined
   if (type === "date") return isCalendarDate(text) ? { wall: text } : undefined;
   const match = DATETIME.exec(text);
   if (!match || !isCalendarDate(match[2] ?? "")) return undefined;
-  const wall = Date.parse(`${match[1] ?? ""}Z`);
-  if (!Number.isFinite(wall)) return undefined;
-  if (match[3] === undefined) return { wall };
-  const at = Date.parse(text);
-  return Number.isFinite(at) ? { wall, at } : undefined;
+  // Date.parse only supplies whole seconds here. Preserve all nine digits for both the instant and the wall clock.
+  const [, shown, , fraction = "", offset] = match;
+  const whole = shown!.split(".")[0]!, nanos = BigInt(fraction.padEnd(9, "0"));
+  if (whole.endsWith("T24:00:00") && nanos !== 0n) return undefined;
+  const stamp = (zone: string) => {
+    const ms = Date.parse(whole + zone);
+    return Number.isFinite(ms) ? BigInt(ms) * 1_000_000n + nanos : undefined;
+  };
+  const wall = stamp("Z");
+  if (wall === undefined) return undefined;
+  if (!offset) return { wall };
+  const at = stamp(offset);
+  return at === undefined ? undefined : { wall, at };
 }
 
 /** Which comes first. Two moments that state their offsets compare as instants; when either is a local wall clock, which
  * cannot say its zone, both compare as written, so 17:00 is not pushed out of bounds by the other side's +08:00. */
 function momentOrder(a: Moment, b: Moment): number {
-  if (a.at !== undefined && b.at !== undefined) return a.at - b.at;
-  return a.wall < b.wall ? -1 : a.wall > b.wall ? 1 : 0;
+  const [left, right] = a.at !== undefined && b.at !== undefined ? [a.at, b.at] : [a.wall, b.wall];
+  return left < right ? -1 : left > right ? 1 : 0;
 }
 
 function referenceFlaw(question: AgentQuestion, value: unknown): Flaw {
@@ -252,12 +260,12 @@ function constraintFlaw(question: AgentQuestion): string | null {
   if (type === "number" && question.unit !== undefined && (typeof question.unit !== "string" || !question.unit.trim() || /[\r\n]/.test(question.unit))) {
     return `Question ${index}: its unit must be one line of nonblank text.`;
   }
-  if ((type === "date" || type === "datetime") && [question.min, question.max].some(bound => bound !== undefined && momentKey(type, bound) === undefined)) {
-    return `Question ${index}: its bounds must be written like its answers.`;
-  }
   if (type === "number" && typeof question.min === "number" && typeof question.max === "number" && question.min > question.max) return `Question ${index}: its min is above its max.`;
   if (type === "date" || type === "datetime") {
     const min = momentKey(type, question.min), max = momentKey(type, question.max);
+    if ((question.min !== undefined && min === undefined) || (question.max !== undefined && max === undefined)) {
+      return `Question ${index}: its bounds must be written like its answers.`;
+    }
     // Bounds in different offsets can be in order as instants and inverted as wall clocks; a local answer compares by its wall
     // clock and could fit neither, so that is inverted too.
     if (min !== undefined && max !== undefined && (momentOrder(min, max) > 0 || min.wall > max.wall)) return `Question ${index}: its min is above its max.`;

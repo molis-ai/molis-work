@@ -144,7 +144,7 @@ export function formationSourceBinding(adapter: AgentRuntimeAdapter, caller: Mem
     if (!lifecycle?.observeWrites || !adapter.withEffect) throw memoryErrors.unavailable("Source session write observation is unavailable", { key: "common.error.unavailable" });
     const added = [...new Set(identities.map(identity => identity!.session_id))].filter(id => !observed.has(id));
     if (added.length) {
-      observations.push(lifecycle.observeWrites(added.map(session_id => ({ session_id, runtime_id: adapter.descriptor.runtime_id }))));
+      observations.push(lifecycle.observeWrites(added.map(session_id => ({ session_id, runtime_id: adapter.descriptor.runtime_id })), { goes_on: true }));
       for (const id of added) observed.add(id);
     }
     const nextOwned: MemoryLearningOwnedSource[] = [], nextAssistant: Array<{ session_id: string; project_id: string | null }> = [];

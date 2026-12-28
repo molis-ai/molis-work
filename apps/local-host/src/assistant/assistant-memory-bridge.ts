@@ -471,6 +471,20 @@ export async function assistantWordsFor(home: string, actorId: string, conversat
   } finally { db.close(); }
 }
 
+/**
+ * While the person's next message is on its way to a round, the work is held for it, so that nothing older goes on over their words. What they said
+ * before is as good as it was: learning waits until the round has the message. A message no round took keeps the hold, and then nothing is learned.
+ */
+async function messageTaken(home: string, task: LearningTask): Promise<void> {
+  const body = object(task.payload), { actor_id: actor, work_id: workId } = body ?? {};
+  if (!nonempty(actor) || !nonempty(workId)) return;
+  const db = openReadOnlyHomeSqlite(home, ASSISTANT_STORE_NAME);
+  try {
+    const store = new AssistantStore(db);
+    for (let tries = 0; tries < 200 && store.get(actor, workId).continuation_hold === "input"; tries++) await setTimeout(50, undefined, { ref: false });
+  } finally { db.close(); }
+}
+
 /** Re-read one work's originals, including current withdrawal receipts; absence never authorizes learning. */
 async function readSources(home: string, adapter: AgentRuntimeAdapter, task: LearningTask): Promise<{ source: AssistantMemoryLearningRequest; request: MemoryLearningRequest } | null> {
   const body = object(task.payload);
@@ -544,11 +558,12 @@ async function readSources(home: string, adapter: AgentRuntimeAdapter, task: Lea
 export async function assistantMemorySources(home: string, adapter: AgentRuntimeAdapter, task: LearningTask): Promise<{
   source: AssistantMemoryLearningRequest; request: MemoryLearningRequest; current(): Promise<boolean>;
 } | null> {
-  const first = await readSources(home, adapter, task).catch(() => null);
+  const read = async (of: LearningTask) => { await messageTaken(home, of); return readSources(home, adapter, of); };
+  const first = await read(task).catch(() => null);
   if (!first) return null;
   const fixed = { ...task, payload: { ...first.source } };
   return { ...first, current: async () => {
-    const now = await readSources(home, adapter, fixed).catch(() => null);
+    const now = await read(fixed).catch(() => null);
     return now !== null && now.request.caller.project_id === first.request.caller.project_id
       && now.request.said.length === first.request.said.length && now.request.said.every((text, index) => text === first.request.said[index])
       && JSON.stringify(now.request.caller.spaces) === JSON.stringify(first.request.caller.spaces)

@@ -439,6 +439,38 @@ test("a later round of the same conversation hands over only what is new in it, 
   assert.deepEqual(fixture.notes().map(note => note.source_refs?.length), [1]);
 });
 
+/** The person's next message in the same conversation, and the round it brings. */
+async function nextRound(fixture: Awaited<ReturnType<typeof queuedLearning>>, first: Awaited<ReturnType<Awaited<ReturnType<typeof queuedLearning>>["start"]>>, text: string) {
+  const owner = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "project-q4", plugin_id: ASSISTANT_PLUGIN_ID, install_id: ASSISTANT_INSTALL_ID };
+  const { session } = await fixture.adapter.readSession({ session_id: first.ref.session_id, runtime_id: fixture.adapter.descriptor.runtime_id });
+  const next = await fixture.adapter.start({ ...owner, session, task: text, role_id: "assistant",
+    original_input: { input_id: crypto.randomUUID() as string, text, written_by: "person", occurred_at: new Date().toISOString() },
+    role: { role_id: "assistant", execution: "read-only", prompts: [], host_tools: [] } });
+  fixture.originals.addRound(first.work.work_id, { run_id: next.ref.run_id, text, materials: [], context: null, started_at: new Date().toISOString() });
+  await fixture.ended(next.ref);
+}
+
+test("the person goes on with the next message while what they said is being learned: it is learned all the same, in one model call", { timeout: 60_000 }, async t => {
+  const fixture = await queuedLearning(t), first = await fixture.start(); await fixture.ended(first.ref);
+  fixture.duringModel(() => nextRound(fixture, first, "再看看标题"));
+  fixture.attach(); await fixture.enqueue(first.task);
+  assert.equal((await fixture.settled(first.task.key)).state, "done", JSON.stringify(fixture.failures));
+  assert.deepEqual([fixture.modelCalls, fixture.notes().length], [1, 1]);
+});
+
+for (const [when, calls] of [["learning begins", 0], ["the model answers", 1]] as const) test(`a message being sent as ${when} holds learning back only until its round has it`, { timeout: 60_000 }, async t => {
+  const fixture = await queuedLearning(t), first = await fixture.start(); await fixture.ended(first.ref);
+  let seen: number | undefined;
+  const send = () => {
+    fixture.originals.update(LOCAL_PERSON_ACTOR_ID, first.work.work_id, null, { continuation_hold: "input" }, false);
+    setTimeout(() => { seen = fixture.modelCalls; fixture.originals.update(LOCAL_PERSON_ACTOR_ID, first.work.work_id, null, { continuation_hold: undefined }, false); }, 200);
+  };
+  if (calls) fixture.duringModel(async () => send()); else send();
+  fixture.attach(); await fixture.enqueue(first.task);
+  assert.equal((await fixture.settled(first.task.key)).state, "done", JSON.stringify(fixture.failures));
+  assert.deepEqual([seen, fixture.modelCalls, fixture.notes().length], [calls, 1, 1]);
+});
+
 test("MEM-SOURCE-08: a completed supplementary source without its original time never starts extraction", { timeout: 60_000 }, async t => {
   const fixture = await queuedLearning(t), first = await fixture.start(); await fixture.ended(first.ref);
   const text = "以后周报都把风险放最前面";

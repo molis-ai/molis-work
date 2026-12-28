@@ -50,6 +50,7 @@ export interface View {
   readonly upstream: Upstream | null;
   readonly message: string;
   readonly reason?: "directory_not_created";
+  readonly recovery?: string;
 }
 
 /** A diff that was read and kept (a fixed version in the diff plugin). */

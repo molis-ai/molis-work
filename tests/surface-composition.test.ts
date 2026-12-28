@@ -9,7 +9,7 @@ import test from "node:test";
 import { CONTEXT_RELATION_TYPES } from "@molis-ai/molis-work-contracts/modules/context-ledger";
 import { ActionError, defineSubjectContextAction, type ActionAvailability, type ActionDefinition, type ActionSubject, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { definePresentationValuesAction, type PresentationObject, type PresentationValuesInput } from "@molis-ai/molis-work-contracts/platform/presentation";
-import type { SurfaceDescription, SurfaceRequest } from "@molis-ai/molis-work-contracts/services/surface-composition";
+import type { SurfaceCorrectionInput, SurfaceDescription, SurfaceRequest } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import { startSurfaceRead, SurfaceCompositionService, type SurfaceComposePorts, type SurfaceCorrectionsSnapshot, type SurfacePlugin } from "@molis-ai/molis-work-service-surfaces";
 import { pluginTextOwner } from "@molis-ai/molis-work-plugin-sdk/ui";
 
@@ -368,4 +368,37 @@ test("X1-09 C-09 C-10 C-11 late notices keep their reader and requesting partiti
   events.late(owner, "home", other.signal, "project-b", "after-revocation");
   assert.deepEqual(peer, []);
   assert.deepEqual(listen(other.signal), []);
+});
+
+test("a composition and a correction both keep the request they started with while waiting for the catalog", async t => {
+  const slot = { kind: "plugin-slot", plugin_id: pluginId, slot_id: "evidence" } as const;
+  const owner: SurfacePlugin = { ...plugin(object), slots: [{ slot_id: slot.slot_id, accepts: [], accepts_forms: ["card"] }] };
+  await t.test("a pending read still displays the first selection", async () => {
+    const ready = Promise.withResolvers<SurfacePlugin[]>();
+    const h = harness({ catalog: () => ready.promise });
+    const first = note("one");
+    const pending = h.compose({ slot, subjects: [first] });
+    first.id = "two";
+    ready.resolve([owner]);
+    assert.deepEqual(group(await pending).items.map(item => item.subject), [note("one")]);
+  });
+  await t.test("a pending edit still applies to the first position and object", async () => {
+    const ready = Promise.withResolvers<SurfacePlugin[]>();
+    const service = new SurfaceCompositionService();
+    const saved: unknown[] = [];
+    const original = note("one");
+    const input: SurfaceCorrectionInput = { slot: { ...slot }, correction: "remove", subject: original };
+    const pending = service.correct(input, {
+      catalog: () => ready.promise, beforeEffect: async () => undefined, current() {}, now: () => "2026-12-06T00:00:00Z",
+      corrections: { read: () => assert.fail("unexpected read"), correct: async change => {
+        saved.push(change);
+        return { corrections_revision: "1" };
+      } },
+    });
+    input.slot.slot_id = "other";
+    original.id = "two";
+    ready.resolve([owner]);
+    await pending;
+    assert.deepEqual(saved, [{ slot, correction: "remove", subject: note("one") }]);
+  });
 });

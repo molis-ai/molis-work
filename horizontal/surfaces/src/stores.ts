@@ -120,11 +120,14 @@ export function createSurfaceCorrections(database: SurfaceCorrectionsDatabase, c
     async correct(input: SurfaceCorrectionInput, control: WriteControl, now: () => string): Promise<SurfaceCorrectionResult> {
       if (!directHuman) throw new ActionError("actions.forbidden", "Only the person may change their surface corrections", { text_key: "common.error.forbidden" });
       const key = slotKey(input.slot);
+      const { correction, form, position } = input;
+      const kind = input.subject?.kind ?? "", id = input.subject?.id ?? "";
       return runWriteTransaction(database, control, assertCurrent => {
         const found = database.prepare<[string, string], { revision: number | null }>(`
           SELECT MAX(revision) AS revision FROM surface_corrections WHERE actor_id = ? AND slot_key = ?
         `).get(actorId, key)?.revision ?? 0;
         const revision = found + 1;
+        if (!Number.isSafeInteger(revision)) throw invalidInput("Surface correction revision is out of range");
         const recordedAt = now();
         assertCurrent();
         database.prepare(`
@@ -132,8 +135,7 @@ export function createSurfaceCorrections(database: SurfaceCorrectionsDatabase, c
           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
           ON CONFLICT (actor_id, slot_key, subject_kind, subject_id, correction) DO UPDATE SET
             form = excluded.form, position = excluded.position, revision = excluded.revision, recorded_at = excluded.recorded_at
-        `).run(actorId, key, input.subject?.kind ?? "", input.subject?.id ?? "", input.correction,
-          input.form ?? null, input.position ?? null, revision, recordedAt);
+        `).run(actorId, key, kind, id, correction, form ?? null, position ?? null, revision, recordedAt);
         return { corrections_revision: String(revision) };
       });
     },
@@ -190,13 +192,14 @@ export function surfaceConfigOwner(db: ReplicaDatabase, projectId: string, actor
       }
       const current = new Map(db.prepare("SELECT slot_key, MAX(revision) AS revision FROM surface_corrections WHERE actor_id=? GROUP BY slot_key")
         .all(actor).map(row => [row.slot_key, Number(row.revision)]));
-      db.prepare("DELETE FROM surface_corrections WHERE actor_id=?").run(actor);
-      const insert = db.prepare(`INSERT INTO surface_corrections (actor_id,${correctionColumns}) VALUES (?,?,?,?,?,?,?,?,?)`);
-      for (const row of rows) {
+      const accepted = rows.map(row => {
         const revision = Number(row.revision) + (current.get(row.slot_key as string) ?? 0);
         if (!Number.isSafeInteger(revision)) throw syncInvalid();
-        insert.run(actor, ...correctionFields.map(field => field === "revision" ? revision : row[field] as SQLInputValue));
-      }
+        return correctionFields.map(field => field === "revision" ? revision : row[field] as SQLInputValue);
+      });
+      db.prepare("DELETE FROM surface_corrections WHERE actor_id=?").run(actor);
+      const insert = db.prepare(`INSERT INTO surface_corrections (actor_id,${correctionColumns}) VALUES (?,?,?,?,?,?,?,?,?)`);
+      for (const row of accepted) insert.run(actor, ...row);
     },
   };
 }
@@ -302,38 +305,47 @@ export function createHomeLayouts(database: SurfaceCorrectionsDatabase, { actor_
   const write = (control: WriteControl, now: () => string, next: (found: LayoutRow | undefined) => { layout: string; previous: string | null } | undefined) =>
     runWriteTransaction(database, control, assertCurrent => {
       const found = row(), change = next(found);
-      if (!change) return state(found);
+      // A retry of the current layout must leave the last distinct layout available for undo.
+      if (!change || change.layout === (found?.layout_json ?? encodeLayout(null))) return state(found);
+      const updatedAt = now();
       assertCurrent();
       database.prepare(`INSERT INTO home_layouts (actor_id, layout_json, previous_json, updated_at) VALUES (?, ?, ?, ?)
         ON CONFLICT (actor_id) DO UPDATE SET layout_json = excluded.layout_json, previous_json = excluded.previous_json, updated_at = excluded.updated_at`)
-        .run(actorId, change.layout, change.previous, now());
+        .run(actorId, change.layout, change.previous, updatedAt);
       return state(row());
     });
   return {
     read: (): HomeLayoutState => state(row()),
-    correct: (input: SurfaceCorrectionInput, control: WriteControl, now: () => string) =>
-      write(control, now, found => {
+    correct: (input: SurfaceCorrectionInput, control: WriteControl, now: () => string) => {
+      const { correction, form, position } = input;
+      const subject = input.subject && { ...input.subject };
+      return write(control, now, found => {
         const layout = state(found).layout ?? { blocks: [] };
         const rows = [...(layout.row_overrides ?? [])];
-        const { subject } = input;
-        if (!subject && input.correction !== "reset") throw new ActionError("actions.input_invalid", "Home correction requires a subject", { text_key: "workbench.surfaces.error.one-at-a-time" });
+        if (!subject && correction !== "reset") throw new ActionError("actions.input_invalid", "Home correction requires a subject", { text_key: "workbench.surfaces.error.one-at-a-time" });
         const at = rows.findIndex(row => subject && row.subject.kind === subject.kind && row.subject.id === subject.id);
-        if (!subject) rows.length = 0;
-        else if (input.correction === "reset") {
-          if (at >= 0) rows.splice(at, 1);
+        if (!subject) {
+          if (!rows.length) return;
+          rows.length = 0;
+        } else if (correction === "reset") {
+          if (at < 0) return;
+          rows.splice(at, 1);
         } else {
           const next: HomeRowOverride = { ...rows[at], subject };
-          if (input.correction === "remove") next.hidden = true;
-          if (input.correction === "form") next.form = input.form;
-          if (input.correction === "pin") next.pinned_position = input.position;
+          if (correction === "remove") next.hidden = true;
+          if (correction === "form") next.form = form;
+          if (correction === "pin") next.pinned_position = position;
           if (at < 0) rows.push(next);
           else rows[at] = next;
         }
         return { layout: encodeLayout(homeLayoutOf({ blocks: layout.blocks, row_overrides: rows })), previous: found?.layout_json ?? encodeLayout(null) };
-      }),
+      });
+    },
     /** Saved as it is and in effect at once; the arrangement it replaces is the one undo brings back. */
-    save: (layout: HomeLayout, control: WriteControl, now: () => string) =>
-      write(control, now, found => ({ layout: encodeLayout(homeLayoutOf(layout)), previous: found?.layout_json ?? encodeLayout(null) })),
+    save: async (layout: HomeLayout, control: WriteControl, now: () => string) => {
+      const submitted = encodeLayout(homeLayoutOf(layout));
+      return write(control, now, found => ({ layout: submitted, previous: found?.layout_json ?? encodeLayout(null) }));
+    },
     /** Back one step; pressed again it comes forward to where it was. With nothing to go back to it changes nothing. */
     undo: (control: WriteControl, now: () => string) =>
       write(control, now, found => found?.previous_json == null ? undefined : { layout: found.previous_json, previous: found.layout_json }),
@@ -464,8 +476,8 @@ export function createHomeCustomPages(database: SurfaceCorrectionsDatabase, { ac
     async save(input: HomeCustomPageInput, control: WriteControl, now: () => string): Promise<HomeCustomPageAsset> {
       const checked = checkedCustomPageInput(input);
       return runWriteTransaction(database, control, assertCurrent => {
-        assertCurrent();
         const updatedAt = now();
+        assertCurrent();
         database.prepare(`INSERT INTO home_custom_pages (actor_id, asset_id, title, html, css, js, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)
           ON CONFLICT (actor_id, asset_id) DO UPDATE SET title = excluded.title, html = excluded.html, css = excluded.css, js = excluded.js, updated_at = excluded.updated_at`)
           .run(actorId, checked.asset_id, checked.title, checked.html, checked.css, checked.js, updatedAt);
@@ -509,9 +521,9 @@ export function homeCustomPageOwner(db: ReplicaDatabase, projectId: string, acto
     },
     readReceived: (_key: string, data: unknown) => homeCustomPageList(data),
     apply(_key: string, data: unknown) {
+      const rows = data === null ? [] : homeCustomPageList(data);
       db.prepare("DELETE FROM home_custom_pages WHERE actor_id=?").run(actor);
-      if (data === null) return;
-      const rows = homeCustomPageList(data);
+      if (!rows.length) return;
       const insert = db.prepare("INSERT INTO home_custom_pages (actor_id, asset_id, title, html, css, js, updated_at) VALUES (?,?,?,?,?,?,?)");
       for (const row of rows) insert.run(actor, row.asset_id, row.title, row.html, row.css, row.js, row.updated_at);
     },

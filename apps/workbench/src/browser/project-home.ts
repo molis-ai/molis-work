@@ -450,7 +450,7 @@ export function mountHome(host: HomeHost) {
     const page = renderHome(result, controls, { since: visit.begin(), going, readAt: new Date().toISOString(), showAll, opened,
       layout: result.layout?.layout ?? null, canUndo: result.layout?.can_undo ?? false, add: { offers, picking, said: own.said() }, unsaved: Boolean(unsaved),
       cells: { editing, open: openCell, figures, media: (plugin, path) => mediaAddress(host, plugin, path),
-        picture: asset => pictureAddress(host, asset), pen: own.pen, drawings: own.drawings, drawing: asking.drawing },
+        picture: asset => pictureAddress(host, asset), frame: (plugin, id) => (host.routePrefix ?? "") + `/home-view/${encodeURIComponent(plugin)}/${encodeURIComponent(id)}`, pen: own.pen, drawings: own.drawings, drawing: asking.drawing },
       asking: { request: asking.arranging() ?? asking.trouble()?.request ?? "", busy: asking.arranging() !== null, ...(asking.trouble() ? { trouble: asking.trouble()!.reason } : {}) }, proposal: asking.proposal(),
       beside: besideDrawn, starting: Boolean(firstRun && !firstRun.hidden),
       personal: host.projectKey === PERSONAL_SPACE_PROJECT_ID, settingsHref: section => host.settingsHref?.(section) ?? "#", arrangeHref: host.arrangeHref }, corrections.rendering(result));
@@ -654,6 +654,7 @@ export function mountHome(host: HomeHost) {
     const [, kind, first = "", second = "", third = ""] = decoded(key);
     own.quiet();
     if (kind === "text") return add({ id: crypto.randomUUID(), kind: "text", body: "" });
+    if (kind === "view") return add({ id: crypto.randomUUID(), kind: "view", plugin_id: first, view_id: second, width: 3 });
     if (kind === "about" && picking) {
       // Several blocks can be about several tables, so it is called after the one it is about; the person can call it something else.
       const { offer, look, found } = picking, name = found.find(object => object.id === first)?.label;

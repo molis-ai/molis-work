@@ -45,6 +45,8 @@
     "notes.checklist.title": "便笺清单",
     "notes.checklist.pending": "只看待处理",
     "notes.checklist.done": "便笺已全部处理。",
+    "notes.glance.title": "便笺一瞥",
+    "notes.glance.count": "{count} 张便笺",
     "notes.detail.title": "当前便笺",
     "notes.detail.select": "请在主视图选择一张便笺。",
     "notes.detail.loading": "正在读取便笺…",

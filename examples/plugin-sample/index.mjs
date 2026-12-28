@@ -72,6 +72,8 @@ export default definePlugin({
             { surface_id: "workbench", target_slot_id: "workbench.main", format: "declarative-html" },
             { surface_id: "checklist", target_slot_id: "workbench.side", format: "declarative-html" },
             { surface_id: "detail", target_slot_id: "workbench.side", format: "declarative-html" },
+            // A block the person may put on their home, drawn by this plugin itself.
+            { surface_id: "glance", target_slot_id: "workbench.home", format: "declarative-html" },
           ],
         },
       }],

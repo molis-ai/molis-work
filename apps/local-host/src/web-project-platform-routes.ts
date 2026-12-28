@@ -272,7 +272,7 @@ export const directoryGrantRoute: WebRoute<ProjectRequestContext> = { id: "direc
 /** A plugin's side panel tab (specs/archive/side-panel D13): the declared `side` view, served for a plugin enabled here. */
 export const sideViewRoute: WebRoute<ProjectRequestContext> = { id: "side-view", handle: async context => {
   const { request, response, url, options, shownPlugins, composition, controlToken } = context;
-  const sideView = /^\/side\/([^/]+)\/([^/]+)$/u.exec(url.pathname);
+  const sideView = /^\/(?:side|home-view)\/([^/]+)\/([^/]+)$/u.exec(url.pathname), slot = url.pathname.startsWith("/home-view/") ? "home" as const : "side" as const;
   if (!sideView || request.method !== "GET" || !options.project) return false;
   const { PAGE_CSP, workbenchRenderer } = composition;
   const projectId = options.project.project_id;
@@ -288,16 +288,16 @@ export const sideViewRoute: WebRoute<ProjectRequestContext> = { id: "side-view",
     sendLocalWebRefusal(response, error);
     return true;
   }
-  const html = workbenchRenderer.renderSideViewDocument({ projectPluginId, viewId,
+  const html = workbenchRenderer.renderSideViewDocument({ projectPluginId, viewId, slot,
     projectId, routePrefix, enabled, controlToken,
     directory: mergePluginDirectories(directory, pagePluginDirectory(context.serverOptions.homeDirectory)),
     resolve(view) {
       const platform = projectPluginPlatform(state, view.plugin_id), manifest = platform?.supervisor.manifest(view.plugin_id);
-      const bound = manifest && runtimePanelView(platform, { manifest }, "side", view.view_id);
+      const bound = manifest && runtimePanelView(platform, { manifest }, slot, view.view_id);
       if (!bound) return;
       const { owner, mount } = bound;
       owner.assertCurrent();
-      if (owner.packaged) return { mount, projection: installedStagePath(routePrefix, view.plugin_id, owner.installation, view.view_id) };
+      if (owner.packaged) return { mount, projection: installedStagePath(routePrefix, view.plugin_id, owner.installation, { slot, view_id: view.view_id }) };
       return { mount, producer: owner.producer };
     } });
   if (!html) {

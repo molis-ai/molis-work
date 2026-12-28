@@ -319,6 +319,7 @@ export const PROJECT_HOME_STYLES = /* @__PURE__ */ (() => {
   .work-card__acts { display: flex; gap: 2px; &:empty { display: none; } }
   .work-card__thing:has(+ .work-card__acts:empty) { grid-column: 1 / -1; }
   .work-card__do { grid-column: 1 / -1; margin-block: 6px 8px; &[hidden] { display: none; } }
+  .work-card__do .mw-ix-card { padding: 4px 0 0; border: 0; background: none; box-shadow: none; }
   .work-card__quiet { margin: 0; color: var(--muted); font-size: 13px; line-height: 20px; }
   .work-card__item[data-kind="action"] > .work-card__thing { display: flex; align-items: center; gap: 11px; svg { flex: none; inline-size: 16px; block-size: 16px; color: var(--muted); }
     > div { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 12px; min-inline-size: 0; overflow-wrap: anywhere; b { font-weight: 560; } span { color: var(--muted); font-size: 13px; line-height: 20px; } } }
@@ -361,10 +362,12 @@ export const PROJECT_HOME_STYLES = /* @__PURE__ */ (() => {
     s { inline-size: var(--w, 100%); block-size: 4px; border-radius: 2px; } em { flex: 1; block-size: 34px; border-radius: 5px; background: color-mix(in srgb, var(--ink) 18%, var(--paper)); } i { inline-size: 60%; block-size: 4px; border-radius: 2px; background: linear-gradient(90deg, var(--ink) var(--w), var(--line) var(--w)); }
     svg { inline-size: 100%; block-size: 100%; path { fill: none; stroke: var(--ink); stroke-width: 2; vector-effect: non-scaling-stroke; } } }
   .home-add__mini:is([data-look="list"], [data-look="text"], [data-look="progress"]) { flex-direction: column; align-items: flex-start; gap: 7px; }
-  .home-add__mini[data-look="page"] svg { inline-size: 22px; block-size: 22px; color: var(--muted); }
+  .home-add__mini:is([data-look="page"], [data-look="view"]) svg { inline-size: 22px; block-size: 22px; color: var(--muted); }
   .home-add__mini[data-look="columns"] { align-items: flex-end; }
   .home-add__tile:is(:hover, :focus-visible) .home-add__mini { background: color-mix(in srgb, var(--ink) 8%, var(--paper)); }
   .home-groups button:focus-visible { outline: var(--focus-stroke, 2px solid var(--accent)); outline-offset: 2px; }
+  /* What a plugin draws itself, in its own frame and at the height it asked for. */
+  .home-view { display: block; inline-size: 100%; block-size: 240px; border: 0; border-radius: 14px; background: none; &[data-height="short"] { block-size: 140px; } &[data-height="tall"] { block-size: 400px; } }
   .home-text-block p { margin: 0 0 .5em; white-space: normal; overflow-wrap: anywhere; }
   /* What the person puts here themself. A tall picture keeps its shape and stops at the height of the window. */
   .home-picture { margin: 0; img { display: block; inline-size: auto; block-size: auto; max-inline-size: 100%; max-block-size: min(70vh, 640px); border-radius: 14px; background: color-mix(in srgb, var(--ink) 4%, var(--paper)); }

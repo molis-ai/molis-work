@@ -1,5 +1,5 @@
 import type { PresentationBlockLook } from "@molis-ai/molis-work-contracts/platform/presentation";
-import type { HomeBlock, HomePieceContent, SurfaceBlockOffer, SurfaceBlockResult } from "@molis-ai/molis-work-contracts/services/surface-composition";
+import type { HomeBlock, HomePieceContent, HomeViewOffer, SurfaceBlockOffer, SurfaceBlockResult } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import { activeUiLocale, escapeHtml as e, format, icon, renderButton, renderPresentationBlock, renderSwitch, say } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { HOME_WIDTHS, isRemovable, widthOf } from "./layout.js";
 import { pieceTools, type PieceView } from "./pieces.js";
@@ -17,6 +17,8 @@ export interface CellView extends PieceView {
   figures: ReadonlyMap<string, SurfaceBlockResult>;
   /** Turns a plugin's own path into one this page may load a picture from. */
   media(pluginId: string, path: string): string;
+  /** The document of what a plugin draws itself. */
+  frame(pluginId: string, viewId: string): string;
   /** What is being drawn and is not saved yet, by block. */
   drawings: ReadonlyMap<string, HomePieceContent>;
 }
@@ -115,11 +117,11 @@ export function editBar(state: EditBarView): string {
 }
 
 /** A small likeness of the look: what the person picks looks like what they get. */
-type OwnTile = "text" | "picture" | "ink" | "page";
+type OwnTile = "text" | "picture" | "ink" | "page" | "view";
 const MINIATURES: Readonly<Record<PresentationBlockLook | OwnTile, string>> = {
   figure: "<b>24</b>", total: "<b>206</b>", progress: '<b>¾</b><i style="--w:75%"></i>', columns: '<q style="--h:62%"></q><q style="--h:46%"></q><q style="--h:92%"></q>',
   trend: '<svg viewBox="0 0 80 44" preserveAspectRatio="none"><path d="M0 34C16 30 24 36 40 22S64 8 80 12"/></svg>', share: '<u style="--g:5"></u><u style="--g:3"></u><u style="--g:2"></u>',
-  list: "<s></s><s></s><s></s>", wall: "<em></em><em></em><em></em>", single: "<em></em>", text: '<s style="--w:70%"></s><s></s><s style="--w:52%"></s>', picture: "<em></em>", page: icon("sparkles"),
+  list: "<s></s><s></s><s></s>", wall: "<em></em><em></em><em></em>", single: "<em></em>", text: '<s style="--w:70%"></s><s></s><s style="--w:52%"></s>', picture: "<em></em>", page: icon("sparkles"), view: icon("package"),
   ink: '<svg viewBox="0 0 80 44" preserveAspectRatio="none"><path d="M4 30C14 4 24 4 26 20S34 42 44 24 60 6 76 22"/></svg>',
 };
 const FIRST_LOOKS = { value: ["figure"], series: ["columns", "share", "list"], media: ["wall", "single"] } as const satisfies Record<SurfaceBlockOffer["gives"], readonly PresentationBlockLook[]>;
@@ -134,6 +136,8 @@ export interface AddView {
   waiting: readonly string[];
   /** `null` while what the plugins offer is being read. */
   offers: readonly SurfaceBlockOffer[] | null;
+  /** What the plugins draw themselves. */
+  views: readonly HomeViewOffer[];
   ownerName(pluginId: string): string;
   /** What became of the pictures the person last put here. */
   said?: { text: string; failed: boolean } | null;
@@ -146,13 +150,14 @@ export interface AddView {
 /** What can be put on the page, at its foot: what was put away, the person's own, then each plugin's declared figures and pictures. */
 export function addPanel(view: AddView): string {
   const group = (name: string, body: string) => `<section class="home-add__group"><h3>${e(name)}</h3>${body}</section>`;
-  const owners = [...new Set(view.offers?.map(offer => offer.plugin_id) ?? [])];
+  const owners = [...new Set([...view.offers ?? [], ...view.views].map(offer => offer.plugin_id))];
   const away = view.hidden.length ? group(word("workbench.home.add.put-away"), `<div class="home-add__away">${view.hidden.map(({ id, title }) =>
     renderButton({ label: title, variant: "secondary", size: "sm", icon: "plus", attrs: { "data-home-control": key("show", id) } })).join("")}</div>`) : "";
   const plugins = owners.map(owner => {
     const mine = view.offers!.filter(offer => offer.plugin_id === owner), picking = view.picking?.offer.plugin_id === owner ? view.picking : null;
     const tiles = mine.flatMap(offer => firstLooks(offer).map(look =>
-      tile(look, FIRST_LOOKS[offer.gives].length > 1 ? `${say.text(offer.title)} · ${lookName(look)}` : say.text(offer.title), ["add", "figure", ...[offer.plugin_id, offer.block_id, look].map(encodeURIComponent)].join(":")))).join("");
+      tile(look, FIRST_LOOKS[offer.gives].length > 1 ? `${say.text(offer.title)} · ${lookName(look)}` : say.text(offer.title), ["add", "figure", ...[offer.plugin_id, offer.block_id, look].map(encodeURIComponent)].join(":")))).join("")
+      + view.views.filter(offer => offer.plugin_id === owner).map(offer => tile("view", offer.title, ["add", "view", ...[owner, offer.view_id].map(encodeURIComponent)].join(":"))).join("");
     const pick = picking ? `<div class="home-add__pick" role="group" aria-label="${e(word("workbench.home.add.which", { name: say.text(picking.offer.title) }))}"><p>${e(word("workbench.home.add.which", { name: say.text(picking.offer.title) }))}</p>${
       picking.found.map(({ id, label }) => renderButton({ label, variant: "secondary", size: "sm", attrs: { "data-home-control": "add:about:" + encodeURIComponent(id) } })).join("")}${
       picking.found.length ? "" : `<span class="mw-first-page__quiet" role="status">${e(word(picking.failed ? "workbench.home.word.unreadable" : "workbench.home.add.none-to-show"))}</span>`}${

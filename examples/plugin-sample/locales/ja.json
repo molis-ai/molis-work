@@ -45,6 +45,8 @@
     "notes.checklist.title": "メモのチェックリスト",
     "notes.checklist.pending": "未処理のみ表示",
     "notes.checklist.done": "すべてのメモを処理しました。",
+    "notes.glance.title": "メモのひと目",
+    "notes.glance.count": "メモ {count} 件",
     "notes.detail.title": "選択中のメモ",
     "notes.detail.select": "メイン画面でメモを選択してください。",
     "notes.detail.loading": "メモを読み込んでいます…",

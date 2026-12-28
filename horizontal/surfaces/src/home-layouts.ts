@@ -36,7 +36,7 @@ const pinned = (value: unknown) => value === undefined || Number.isSafeInteger(v
 const one = <const T>(allowed: readonly T[], value: unknown): value is T => (allowed as readonly unknown[]).includes(value);
 const flag = (value: unknown) => value === undefined || value === true;
 const LOOKS: readonly PresentationBlockLook[] = Object.values(PRESENTATION_BLOCK_LOOKS).flat();
-const KINDS: readonly HomeBlockContent["kind"][] = ["platform", "plugin", "figure", "text", "piece", "kept"];
+const KINDS: readonly HomeBlockContent["kind"][] = ["platform", "plugin", "figure", "view", "text", "piece", "kept"];
 
 /** What a block of a kind this version knows holds; `null` when a field of it is wrong, `undefined` when the block is not one this version knows. */
 function contentOf(value: Record<string, unknown>): HomeBlockContent | null | undefined {
@@ -51,6 +51,7 @@ function contentOf(value: Record<string, unknown>): HomeBlockContent | null | un
     // A look a newer version drew is the block's own first look here.
     return { kind, plugin_id: value.plugin_id, block_id: value.block_id, ...(subject ? { subject: { kind: String(subject.kind), id: String(subject.id) } } : {}), ...(choice ? { choice } : {}), ...(one(LOOKS, look) ? { look } : {}) };
   }
+  if (kind === "view") return nonEmpty(value.plugin_id) && nonEmpty(value.view_id) ? { kind, plugin_id: value.plugin_id, view_id: value.view_id } : null;
   if (kind === "text") return typeof value.body === "string" ? { kind, body: value.body } : null;
   if (kind === "piece") return nonEmpty(value.piece_id) ? { kind, piece_id: value.piece_id } : null;
   return isRecord(value.value) ? { kind, value: value.value } : null;

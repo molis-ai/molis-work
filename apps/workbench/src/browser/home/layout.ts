@@ -54,7 +54,7 @@ type RowEdit =
 
 /** Which of a block's fields a change may touch, by what is in the block: a chart has no row count and a list no variant. */
 const OWN_FIELDS: Readonly<Record<HomeBlock["kind"], readonly (keyof BlockChange)[]>> = {
-  platform: ["count"], plugin: ["form", "count"], figure: ["look", "choice"], text: ["body"], piece: [], kept: [],
+  platform: ["count"], plugin: ["form", "count"], figure: ["look", "choice"], view: [], text: ["body"], piece: [], kept: [],
 };
 const FRAME_FIELDS: readonly (keyof BlockChange)[] = ["width", "name", "untitled", "tinted", "hidden"];
 

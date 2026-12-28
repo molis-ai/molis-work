@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import type { ActionReference, ActionSubject, WorkEventView, WorkEventWindow } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { FormKind, OwnedPresentationObject, PresentationValueItem } from "@molis-ai/molis-work-contracts/platform/presentation";
 import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
-import type { HomeBlockWidth, HomeLayoutState, HomePiece, SurfaceBlockOffer, SurfaceBlockResult, SurfaceCorrectionInput, SurfaceDescription, SurfaceInstallationRef, SurfaceSlot } from "@molis-ai/molis-work-contracts/services/surface-composition";
+import type { HomeBlockWidth, HomeLayoutState, HomePiece, HomeViewOffer, SurfaceBlockOffer, SurfaceBlockResult, SurfaceCorrectionInput, SurfaceDescription, SurfaceInstallationRef, SurfaceSlot } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import type { PresentationFormValues } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { DEVICE_PREFERENCES_CLIENT_SCRIPT } from "./preferences.js";
 import { SELECT_MENU_CLIENT_SCRIPT } from "./select-menu-client.js";
@@ -133,6 +133,8 @@ export interface SurfaceHomeDisplay extends SurfaceDescription {
   layout?: HomeLayoutState;
   /** The home only, on a whole read: the person's own contents that blocks of their layout show, by piece id. */
   pieces?: Readonly<Record<string, HomePiece>>;
+  /** The home only, on a whole read: what the plugins running here draw themselves and offer for it. */
+  views?: readonly HomeViewOffer[];
   display: {
     owners: Record<string, PresentationFormValues["ownerDisplay"]>;
     /** Where each owner's own page is in the shell (the key of its row on the start page), for the owners that have one. */

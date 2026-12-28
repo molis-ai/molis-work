@@ -21,9 +21,38 @@ function raceWithSignal(promise, signal) {
 
 export default function mount(host) {
   const page = host.root;
+  if (host.mount?.surface === "glance") return mountGlance(host, page);
   Object.assign(page.style, { overflow: "auto", boxSizing: "border-box", padding: "24px max(24px, calc((100% - 760px) / 2))" });
   if (host.mount?.surface === "detail") return mountDetail(host, page);
   mountList(host, page, host.mount?.surface === "checklist");
+}
+
+// A block on the person's home. The platform gives it a frame of its own: how wide is the person's choice, how tall the Manifest's
+// `home_height`, and everything in it is this plugin's drawing. It reads like any other view, with the same grants.
+function mountGlance(host, page) {
+  const { scope } = host, doc = page.ownerDocument, svg = doc.createElementNS("http://www.w3.org/2000/svg", "svg"), said = doc.createElement("p");
+  Object.assign(page.style, { display: "grid", gridTemplateRows: "1fr auto", boxSizing: "border-box", height: "100%", padding: "10px 0" });
+  svg.setAttribute("viewBox", "0 0 100 40"); svg.setAttribute("aria-hidden", "true");
+  Object.assign(svg.style, { width: "100%", height: "100%", minHeight: "0" });
+  said.setAttribute("role", "status"); said.style.margin = "0";
+  page.append(svg, said);
+  async function load(signal) {
+    try {
+      const { items } = await raceWithSignal(host.invokeAction({ capability_id: "com.example.notes.notes.list" }, { cursor: null }), signal);
+      scope.assertCurrent(signal);
+      // One stem for each note, as tall as its title is long.
+      svg.replaceChildren(...items.slice(0, 12).map((note, index, all) => {
+        const stem = doc.createElementNS("http://www.w3.org/2000/svg", "path"), x = (index + 1) * 100 / (all.length + 1), top = 34 - Math.min(26, 8 + note.title.length);
+        stem.setAttribute("d", `M${x} 38C${x - 2} 28 ${x + 2} ${top + 8} ${x} ${top}`);
+        stem.setAttribute("fill", "none"); stem.setAttribute("stroke", "currentColor"); stem.setAttribute("stroke-width", "1.6"); stem.setAttribute("stroke-linecap", "round");
+        return stem;
+      }));
+      said.textContent = items.length ? t.text("notes.glance.count", { count: items.length }) : t.text("notes.list.empty");
+    } catch (error) {
+      if (scope.alive && !signal.aborted) molisWorkRequest.show(said, error);
+    }
+  }
+  scope.whenVisible(signal => { void load(signal); return host.onRefresh(event => load(event.signal)); });
 }
 
 // The stage selects a note. The checklist keeps its own filter even when the selection changes.

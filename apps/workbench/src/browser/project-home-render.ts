@@ -470,6 +470,13 @@ export function renderHome(data: SurfaceHomeDisplay, controls: Map<string, HomeC
       const read = view.cells.figures.get(block.id), title = block.name ?? (read?.title ? say.text(read.title) : ownerOf(data, block.plugin_id).name);
       return { title, body: renderFirstPageSection({ title, attrs: { "data-home-figure": block.id }, body: figureHtml(block, title, view.cells) }) };
     }
+    if (block.kind === "view") {
+      const offer = data.views?.find(view => view.plugin_id === block.plugin_id && view.view_id === block.view_id), title = block.name ?? offer?.title ?? ownerOf(data, block.plugin_id).name;
+      // The frame is the plugin's own document, and the section keeps its shape where the plugin is not running here.
+      return { title, body: renderFirstPageSection({ title, attrs: { "data-home-group": "view:" + block.id }, body: offer
+        ? `<iframe class="home-view" data-height="${e(offer.height)}" title="${e(title)}" loading="lazy" src="${e(view.cells.frame(block.plugin_id, block.view_id))}"></iframe>`
+        : `<p class="mw-first-page__quiet">${e(home("workbench.home.word.disabled"))}</p>` }) };
+    }
     if (block.kind === "plugin") {
       return { title: block.name ?? ownerOf(data, block.plugin_id).name, body: pluginSection(data, block, byKey, controls, view, overrides, outlineVisible, fix), rows: block.count ?? BLOCK_ROWS.plugin };
     }
@@ -500,7 +507,7 @@ export function renderHome(data: SurfaceHomeDisplay, controls: Map<string, HomeC
   const body = view.cells.editing
     ? editBar({ canUndo: Boolean(view.canUndo), custom: Boolean(view.layout), hiddenRows: hiddenRowCount, unsaved: Boolean(view.unsaved), asking: view.asking ?? { request: "", busy: false },
       ...(proposal ? { proposal: { why: proposal.why, changes: proposal.changes.map(change => change.kind === "moved" ? layoutWord(CHANGE_KEYS.moved) : layoutWord(CHANGE_KEYS[change.kind], { name: content(proposal.blocks.find(block => block.id === change.id)!).title })) } } : {}) }) + drawn
-      + (proposal ? "" : addPanel({ offers: view.add?.offers ?? null, picking: view.add?.picking ?? null, said: view.add?.said ?? null, ownerName: id => ownerOf(data, id).name, waiting: standing.filter(({ block, content }) => !content.body && !isTheirs(block)).map(({ content }) => content.title),
+      + (proposal ? "" : addPanel({ offers: view.add?.offers ?? null, views: data.views ?? [], picking: view.add?.picking ?? null, said: view.add?.said ?? null, ownerName: id => ownerOf(data, id).name, waiting: standing.filter(({ block, content }) => !content.body && !isTheirs(block)).map(({ content }) => content.title),
         hidden: blocks.filter(block => block.hidden && block.kind !== "kept").map(block => ({ id: block.id, title: content(block).title })) }))
     : filled || isOwn ? drawn + (filled ? "" : startSection(view, !inviting)) : head + startSection(view, !inviting);
   // An empty page has nothing to arrange, so the way in to arranging it stays away until there is.

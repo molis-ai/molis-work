@@ -129,7 +129,8 @@ export function mountWorkCard(root: HTMLElement, port: WorkCardPort) {
         // Several figures can be of one kind: each says which object it is about, by the name its owner gives it now.
         const about = await Promise.all(figures.map(({ subject }) => subject ? port.row(subject).then(html => nameIn(html ?? ""), () => "") : ""));
         if (until.aborted) return;
-        for (const [index, thing] of figures.entries()) { const found = answer[thing.key] ?? { state: "unreadable" as const }; take(thing, figureBody(found, thing.plugin_id, undefined, { title: [about[index], found.title ? say.text(found.title) : ""].filter(Boolean).join(" · "), media: path => port.address(pluginRouteBase(thing.plugin_id) + path) })); }
+        for (const [index, thing] of figures.entries()) { const found = answer[thing.key] ?? { state: "unreadable" as const }; // The flattest look a set of figures has, so one thing on the card does not push the rest away.
+          take(thing, figureBody(found, thing.plugin_id, "share", { title: [about[index], found.title ? say.text(found.title) : ""].filter(Boolean).join(" · "), media: path => port.address(pluginRouteBase(thing.plugin_id) + path) })); }
       })] : []),
     ]);
     if (until.aborted) return;

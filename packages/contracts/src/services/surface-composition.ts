@@ -398,7 +398,7 @@ export interface HomeBlockFrame {
 }
 /**
  * What stands in a block, in the order the person put them. A `plugin` block shows that plugin's own objects as rows or cards and a `figure` block
- * one of its declared blocks (`presentation.blocks`); a `text` block is plain text, drawn as text and never as markup (C-05); a `piece` is the
+ * one of its declared blocks (`presentation.blocks`), a `view` block what the plugin draws itself (`ui.views[].slot: "home"`); a `text` block is plain text, drawn as text and never as markup (C-05); a `piece` is the
  * person's own content, kept beside the layout. `count` is how many rows a block opens with: the rest are one press away. A `kept` block is one
  * this version does not know: it is carried as it came and not drawn, so an older device never loses what a newer one put. Nothing here caps
  * how many there may be.
@@ -407,10 +407,13 @@ export type HomeBlockContent =
   | { kind: "platform"; block: HomePlatformBlock; count?: number }
   | { kind: "plugin"; plugin_id: string; form?: (typeof HOME_BLOCK_FORMS)[number]; count?: number }
   | { kind: "figure"; plugin_id: string; block_id: string; subject?: ActionSubject; choice?: string; look?: PresentationBlockLook }
+  | { kind: "view"; plugin_id: string; view_id: string }
   | { kind: "text"; body: string }
   | { kind: "piece"; piece_id: string }
   | { kind: "kept"; value: Record<string, unknown> };
 export type HomeBlock = HomeBlockFrame & HomeBlockContent;
+/** What a plugin draws itself and offers for the home. Its title is already in the page's language. */
+export interface HomeViewOffer { plugin_id: string; view_id: string; title: string; height: "short" | "medium" | "tall" }
 /** Per-row override folded into the person's home layout (batch 113 home cut 1b). */
 export interface HomeRowOverride {
   subject: ActionSubject;
@@ -429,6 +432,7 @@ const HOME_BLOCK_SCHEMA = { oneOf: [
   homeBlock(["block"], { kind: { const: "platform" }, block: { enum: HOME_PLATFORM_BLOCKS }, count: blockCount }),
   homeBlock(["plugin_id"], { kind: { const: "plugin" }, plugin_id: text, form: { enum: HOME_BLOCK_FORMS }, count: blockCount }),
   homeBlock(["plugin_id", "block_id"], { kind: { const: "figure" }, plugin_id: text, block_id: text, subject: ACTION_SUBJECT_SCHEMA, choice: text, look: BLOCK_LOOK }),
+  homeBlock(["plugin_id", "view_id"], { kind: { const: "view" }, plugin_id: text, view_id: text }),
   homeBlock(["body"], { kind: { const: "text" }, body: { type: "string" } }),
   homeBlock(["piece_id"], { kind: { const: "piece" }, piece_id: text }),
   homeBlock(["value"], { kind: { const: "kept" }, value: { type: "object" } }),

@@ -18,7 +18,7 @@ import { PROMPT_TABLES_SQL, PromptRegister, promptEditsReplica } from "@molis-ai
 import { HOME_LAYOUT_JOURNAL, HOME_LAYOUTS_SCHEMA_SQL, homeLayoutJournal, homeLayoutOwner, SURFACE_CONFIG_JOURNAL,
   SURFACE_CORRECTIONS_SCHEMA_SQL, surfaceConfigJournal, surfaceConfigOwner } from "@molis-ai/molis-work-service-surfaces";
 import { ensureStorageSpace, openHomeBlockDatabase, personalStorageSpace } from "@molis-ai/molis-work-storage";
-import { personalConfigJournal, personalConfigReplica, portableConfigProblem, portableConfigProblem } from "@molis-ai/molis-work-sync-journal";
+import { personalConfigJournal, personalConfigReplica, portableConfigProblem } from "@molis-ai/molis-work-sync-journal";
 import { allowedEditor } from "./fixtures/agent-prompts.js";
 import { syncRoundResponse } from "./fixtures/sync-round.js";
 

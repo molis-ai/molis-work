@@ -86,7 +86,34 @@ function characterOf(reference: string): string {
 }
 const decoded = (text: string): string => text.replace(REFERENCE, characterOf);
 
-const isZeroDimension = (val: string | undefined): boolean => val !== undefined && /^0+(?:px|%)?$/iu.test(val.trim());
+const hasVisibleText = (text: string): boolean => visibleCharacters(text).trim().length > 0;
+const isZeroDimension = (val: string | undefined): boolean =>
+  val !== undefined && /^(?:0+(?:\.0*)?|\.0+)(?:[a-z]+|%)?$/iu.test(val.trim());
+
+/**
+ * Whether a Markdown token inside a link label renders visible characters (never raw Markdown
+ * delimiters such as `*`, `_`, `~`, or `` ` ``). Shared by Pass 1 and Pass 2 so reference
+ * reachability and link stripping always agree.
+ */
+function tokenHasVisibleLinkContent(type: string, serialized: string): boolean {
+  switch (type) {
+    case "data":
+    case "codeTextData":
+    case "characterEscapeValue":
+    case "autolinkProtocol":
+    case "autolinkEmail":
+    case "literalAutolinkHttp":
+    case "literalAutolinkWww":
+    case "literalAutolinkEmail":
+      return hasVisibleText(serialized);
+    case "characterReference":
+      return hasVisibleText(characterOf(serialized));
+    default:
+      return false;
+  }
+}
+
+const NON_VISIBLE_META = new Set(["resource", "reference", "definition", "gfmFootnoteDefinitionLabel", "codeFencedFence"]);
 
 /** Reads the HTML of a text piece by piece: an element opened in one piece may be closed in a later one, with Markdown between them. */
 class HtmlReader {
@@ -98,21 +125,24 @@ class HtmlReader {
   constructor(hidden: HiddenText[], out: { text: string }) { this.hidden = hidden; this.#out = out; }
 
   get unseen(): boolean { return this.#inside !== null; }
-  /** Mark open HTML `<a>` elements as having visible content when non-empty visible text is emitted inside them. */
-  sawText(piece: string): void {
-    if (!this.#inside && this.#links.length && visibleCharacters(piece).trim().length > 0) {
+  /** Mark open HTML `<a>` elements as having visible content when non-empty visible content is rendered inside them. */
+  markVisible(): void {
+    if (!this.#inside && this.#links.length) {
       for (const link of this.#links) link.hasText = true;
     }
   }
   /** Something that is not HTML, between two pieces. Kept with what is hidden while an unseen element is open. */
   between(text: string): void { if (this.#inside) this.#inside.text += text; }
 
-  read(html: string): void {
-    let at = 0;
+  read(html: string): boolean {
+    let at = 0, emittedVisible = false;
     const say = (text: string) => {
       if (this.#inside) this.#inside.text += text;
       else {
-        this.sawText(text);
+        if (hasVisibleText(text)) {
+          emittedVisible = true;
+          this.markVisible();
+        }
         this.#out.text += text;
       }
     };
@@ -134,6 +164,7 @@ class HtmlReader {
       at = tag.end;
       this.#tag(tag, say);
     }
+    return emittedVisible;
   }
 
   /** The end of the text closes what is still open, including unclosed `<a>` links whose `href` was never closed into visible Markdown. */
@@ -280,16 +311,15 @@ export function visibleText(source: string): VisibleText {
       continue;
     }
     if ((type === "htmlFlow" || type === "htmlText") && kind === "enter") {
-      const beforeLen = pass1Out.text.length;
-      pass1Html.read(context.sliceSerialize(token));
-      const added = pass1Out.text.slice(beforeLen);
+      const emittedVisible = pass1Html.read(context.sliceSerialize(token));
       const top = links.at(-1);
-      if (top?.inLabel && visibleCharacters(added).trim().length > 0) top.visible = true;
+      if (emittedVisible && top && !top.isImage && top.inLabel) top.visible = true;
       continue;
     }
     if (type === "link" || type === "image") {
       if (kind === "enter") {
-        if (type === "image" && links.at(-1)?.inLabel && !pass1Html.unseen) links.at(-1)!.visible = true;
+        const parent = links.at(-1);
+        if (type === "image" && parent && !parent.isImage && parent.inLabel && !pass1Html.unseen) parent.visible = true;
         links.push({ isImage: type === "image", resolved: false, inLabel: false, visible: type === "image" });
       } else {
         const ended = links.pop();
@@ -308,15 +338,7 @@ export function visibleText(source: string): VisibleText {
     if (kind !== "enter") continue;
     if (type === "labelText") {
       const top = links.at(-1);
-      if (top && top.label === undefined) {
-        const serialized = context.sliceSerialize(token);
-        top.label = labelled(serialized);
-        if (!top.isImage && !pass1Html.unseen && !serialized.includes("<") && visibleCharacters(serialized).trim().length > 0) top.visible = true;
-      }
-    } else if (type === "data" && links.at(-1)?.inLabel && !pass1Html.unseen) {
-      if (visibleCharacters(context.sliceSerialize(token)).trim().length > 0) links.at(-1)!.visible = true;
-    } else if (type === "characterReference" && links.at(-1)?.inLabel && !pass1Html.unseen) {
-      if (visibleCharacters(characterOf(context.sliceSerialize(token))).trim().length > 0) links.at(-1)!.visible = true;
+      if (top && top.label === undefined) top.label = labelled(context.sliceSerialize(token));
     } else if (type === "resource") {
       const top = links.at(-1);
       if (top) top.resolved = true;
@@ -328,6 +350,8 @@ export function visibleText(source: string): VisibleText {
       } else noteRef(labelled(context.sliceSerialize(token)));
     } else if (type === "gfmFootnoteCall") {
       noteRef(labelled(context.sliceSerialize(token).slice(1, -1)));
+    } else if (links.at(-1)?.inLabel && !links.at(-1)!.isImage && !pass1Html.unseen && tokenHasVisibleLinkContent(type, context.sliceSerialize(token))) {
+      links.at(-1)!.visible = true;
     }
   }
   const used = new Set<string>(), queue = [...roots];
@@ -344,10 +368,7 @@ export function visibleText(source: string): VisibleText {
   let at = 0, picture = 0;
   const write = (piece: string) => {
     if (html.unseen) html.between(piece);
-    else {
-      html.sawText(piece);
-      out.text += piece;
-    }
+    else out.text += piece;
   };
   const upTo = (offset: number) => {
     if (offset <= at) return;
@@ -365,12 +386,16 @@ export function visibleText(source: string): VisibleText {
     replace(token, unseen ? words : "");
     if (!unseen && words.trim()) hidden.push({ kind, text: words.trim() });
   };
-  const mdLinks: Array<{ readonly startOffset: number; readonly textStart: number; labelTextStart: number; inLabel: boolean; hasVisible: boolean }> = [];
-  let columns = 0, cell = 0;
+  const mdLinks: Array<{ readonly startOffset: number; readonly textStart: number; inLabel: boolean; hasVisible: boolean }> = [];
+  let columns = 0, cell = 0, nonVisibleMeta = 0;
   for (const [kind, token, context] of events) {
     const type = token.type as string;
+    if (NON_VISIBLE_META.has(type)) nonVisibleMeta += kind === "enter" ? 1 : -1;
     if (type === "image") {
-      if (kind === "enter" && mdLinks.at(-1)?.inLabel && !html.unseen && token.start.offset >= at) mdLinks.at(-1)!.hasVisible = true;
+      if (kind === "enter" && !html.unseen && token.start.offset >= at) {
+        if (!picture && mdLinks.at(-1)?.inLabel) mdLinks.at(-1)!.hasVisible = true;
+        if (!picture && nonVisibleMeta === 0) html.markVisible();
+      }
       picture += kind === "enter" ? 1 : -1;
       continue;
     }
@@ -378,7 +403,7 @@ export function visibleText(source: string): VisibleText {
       if (kind === "enter") {
         if (!html.unseen && token.start.offset >= at) {
           upTo(token.start.offset);
-          mdLinks.push({ startOffset: token.start.offset, textStart: out.text.length, labelTextStart: -1, inLabel: false, hasVisible: false });
+          mdLinks.push({ startOffset: token.start.offset, textStart: out.text.length, inLabel: false, hasVisible: false });
         }
       } else if (mdLinks.at(-1)?.startOffset === token.start.offset) {
         const link = mdLinks.pop()!;
@@ -391,24 +416,22 @@ export function visibleText(source: string): VisibleText {
       }
       continue;
     }
-    if (type === "label" && mdLinks.length) {
+    if (type === "label" && !picture && mdLinks.length) {
       const top = mdLinks.at(-1)!;
-      if (kind === "enter" && token.start.offset >= at) {
-        upTo(token.start.offset);
-        top.inLabel = true;
-        top.labelTextStart = out.text.length;
-      } else if (kind === "exit" && top.inLabel) {
-        upTo(token.end.offset);
-        top.inLabel = false;
-        const rawLabel = out.text.slice(top.labelTextStart);
-        const inner = rawLabel.slice(rawLabel.startsWith("[") ? 1 : 0, rawLabel.endsWith("]") ? -1 : undefined);
-        if (visibleCharacters(inner).trim().length > 0) top.hasVisible = true;
-      }
+      if (kind === "enter" && token.start.offset >= at) top.inLabel = true;
+      else if (kind === "exit" && top.inLabel) top.inLabel = false;
       continue;
     }
     // What was taken out as a whole has nothing more to say.
     if (kind !== "enter" || token.start.offset < at) continue;
     const words = context.sliceSerialize(token);
+    if (!html.unseen && !picture) {
+      const visibleToken = tokenHasVisibleLinkContent(type, words);
+      if (visibleToken && mdLinks.at(-1)?.inLabel) mdLinks.at(-1)!.hasVisible = true;
+      if (nonVisibleMeta === 0 && (visibleToken || type === "codeFlowValue" && hasVisibleText(words) || type === "thematicBreak")) {
+        html.markVisible();
+      }
+    }
     // The table extension's token names are not among the types this package sees.
     switch (type) {
       case "definition": case "gfmFootnoteDefinition": {
@@ -427,7 +450,8 @@ export function visibleText(source: string): VisibleText {
       case "codeFencedFenceMeta": take(token, "attribute", decoded(words)); break;
       case "htmlFlow": case "htmlText": {
         upTo(token.start.offset);
-        html.read(words);
+        const emittedVisible = html.read(words);
+        if (emittedVisible && !picture && mdLinks.at(-1)?.inLabel) mdLinks.at(-1)!.hasVisible = true;
         at = token.end.offset;
         break;
       }

@@ -175,12 +175,13 @@ function clearMessages(state: DiscussionState): void {
 }
 
 /** Turns to a conversation; nothing of the one just left stays on screen while it opens. */
-function turnTo(state: DiscussionState, drafts: Drafts, threadId: string): void {
+function turnTo(state: DiscussionState, drafts: Drafts, threadId: string, leaveConversation?: () => void): void {
   const changed = state.target.threadId !== threadId;
   state.target = { kind: threadId ? "thread" : "main", threadId };
   state.seq++;
   state.locate = "";
   if (!changed) return;
+  leaveConversation?.();
   state.waiting = "";
   drafts.load();
   clearMessages(state);
@@ -192,6 +193,7 @@ export interface RoomMessagesOps {
   ensureReady: () => Promise<boolean>;
   readFailed: (error: unknown) => void;
   clearWanted: () => void;
+  leaveConversation?: () => void;
 }
 
 export function createRoomMessages(
@@ -267,7 +269,7 @@ export function createRoomMessages(
         state.trail = [];
         state.origin = null;
       }
-      turnTo(state, drafts, threadId);
+      turnTo(state, drafts, threadId, ops.leaveConversation);
       state.locate = messageId;
       reading.leave();
       if (state.back.length && (changed || !state.messages.some((message) => message.id === messageId))) {
@@ -285,11 +287,12 @@ export function createRoomMessages(
       state.loaded &&
       !state.stale &&
       (place ? state.messages.some((message) => message.id === place.id) : !state.back.length);
-    turnTo(state, drafts, threadId);
+    turnTo(state, drafts, threadId, ops.leaveConversation);
     if (!here) {
       state.back = back;
       state.stale = true;
       // Until the read is in, nothing is placed among messages that are about to be replaced.
+      ops.leaveConversation?.();
       clearMessages(state);
     }
     reading.resume(place);

@@ -8,6 +8,8 @@ import test from "node:test";
 import { getEventListeners } from "node:events";
 import { type IncomingMessage, ServerResponse } from "node:http";
 import { Readable } from "node:stream";
+import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { MANAGED_MODEL_DISPLAY_NAMES } from "@molis-ai/molis-work-contracts/services/models";
 import { releaseHomeTables } from "@molis-ai/molis-work-host-base";
 import { ensureStorageSpace, personalStorageSpace, teamStorageSpace } from "@molis-ai/molis-work-storage";
 import { createIsolatedPluginHarness } from "@molis-ai/molis-work-test-kit";
@@ -40,10 +42,18 @@ test("Work subscription shares the account lease and forwards only allowlisted B
   assert.ok(address && typeof address === "object");
   const origin = "http://127.0.0.1:" + address.port;
   const endpoint = origin + "/api/settings/subscription/";
+  const authHeaders = { origin, "x-molis-work-control-token": controlToken };
   const page = await (await native(origin + "/settings/subscription")).text();
   assert.match(page, /data-subscription-settings/u);
-  const noLease = await (await native(endpoint+"subscriptions")).json();
-  assert.equal(noLease.error,"login");
+  // P1-5: subscription GET reads require the same local control proof + same-origin Origin/Referer as /api/account.
+  assert.equal((await native(endpoint + "subscriptions")).status, 403);
+  assert.equal((await native(endpoint + "subscriptions", { headers: { origin } })).status, 403);
+  assert.equal((await native(endpoint + "subscriptions", { headers: { "x-molis-work-control-token": controlToken } })).status, 403);
+  assert.equal((await native(endpoint + "subscriptions", { headers: { origin: "http://evil.example", "x-molis-work-control-token": controlToken } })).status, 403);
+  assert.equal((await native(endpoint + "subscriptions", { headers: { referer: origin + "/settings/subscription", "sec-fetch-site": "cross-site", "x-molis-work-control-token": controlToken } })).status, 403);
+  assert.equal((await native(endpoint + "subscriptions", { headers: { referer: origin + "/settings/subscription", "sec-fetch-site": "same-origin", "x-molis-work-control-token": controlToken } })).status, 403);
+  const noLease = await (await native(endpoint + "subscriptions", { headers: authHeaders })).json();
+  assert.equal(noLease.error, "login");
   const lease = { userId:"alice", applicationId:"work", authOrigin:"https://auth.test",
     signal: new AbortController().signal, assertCurrent() {}, async accessToken(old?: string) { return old ? "refreshed" : "initial"; } };
   const release = bindManagedAccount(home,{ lease, assertCurrent: lease.assertCurrent });
@@ -57,7 +67,10 @@ test("Work subscription shares the account lease and forwards only allowlisted B
     if (calls.length === 1) return new Response("",{ status:401 });
     return Response.json({ data:{ product:"WORK",ownerId,ownerKind:"USER", status:"PENDING_PAYMENT" } });
   };
-  const response = await native(endpoint+"subscriptions?ownerId=bob");
+  // Same-origin Referer without Origin satisfies authorizePrivateRead on GET.
+  const response = await native(endpoint + "subscriptions?ownerId=bob", {
+    headers: { referer: origin + "/settings/subscription", "x-molis-work-control-token": controlToken },
+  });
   assert.equal(response.headers.get("cache-control"), "private, no-store");
   const result = await response.json();
   assert.equal(result.data.ownerId,"alice");
@@ -66,7 +79,7 @@ test("Work subscription shares the account lease and forwards only allowlisted B
   assert.equal(calls[1]?.path,"/v1/billing/subscriptions");
   assert.ok(!JSON.stringify(result).includes("refreshed"));
   ownerId = "bob";
-  assert.equal((await (await native(endpoint+"credits/balance")).json()).error,"forbidden");
+  assert.equal((await (await native(endpoint + "credits/balance", { headers: authHeaders })).json()).error, "forbidden");
   const post = async (account: string, key: string) => (await native(endpoint+"orders",{
     method:"POST",headers:{ origin, "content-type":"application/json", "x-molis-work-control-token":controlToken,
       "x-molis-work-idempotency-key":randomUUID() },
@@ -80,7 +93,7 @@ test("Work subscription shares the account lease and forwards only allowlisted B
   assert.equal(calls[3]?.headers.get("Idempotency-Key"),key);
   assert.equal(calls[3]?.path,"/v1/billing/orders");
   assert.equal(JSON.parse(calls[3]!.body).amountMinor,undefined);
-  await native(endpoint+"admin");
+  await native(endpoint + "admin", { headers: authHeaders });
   assert.equal(calls.length,4);
 });
 
@@ -113,11 +126,12 @@ async function billingFixture(t: test.TestContext) {
   delete process.env.MOLIS_WORK_ACCOUNT_CONFIG;
   delete process.env.MOLIS_WORK_SYNC_LOCAL;
   process.env.MOLIS_WORK_SYNC_ORIGIN = "https://sync.example.test";
-  const calls: { url: URL; method: string; authorization: string | null }[] = [];
+  const calls: { url: URL; method: string; authorization: string | null; idempotencyKey: string | null }[] = [];
   const queue: (() => Response | Promise<Response>)[] = [];
   t.mock.method(globalThis, "fetch", async (input: URL, init: RequestInit) => {
     const url = new URL(input);
-    calls.push({ url, method: init.method!, authorization: new Headers(init.headers).get("authorization") });
+    const headers = new Headers(init.headers);
+    calls.push({ url, method: init.method!, authorization: headers.get("authorization"), idempotencyKey: headers.get("idempotency-key") });
     const next = queue.shift();
     return next ? next() : accepted(url.pathname.slice("/v1/billing/".length), calls.length);
   });
@@ -398,11 +412,11 @@ test("Billing refuses a late same-owner result after a space change, including a
 });
 
 test("Every order outcome invalidates all mutable reads on entry and exit, retaining the plan directory", async t => {
-  const { request, hold, calls } = await billingFixture(t);
-  const outcomes: [() => Response, string | undefined][] = [
+  const { request, hold, calls, queue } = await billingFixture(t);
+  const outcomes: [() => Response, string | undefined, (() => Response)?][] = [
     [() => Response.json({ data: alice }), undefined],
     [() => Response.json({ data: { ...alice, product: "OTHER" } }), "forbidden"],
-    [() => new Response(null, { status: 401 }), "login"],
+    [() => new Response(null, { status: 401 }), "login", () => new Response(null, { status: 401 })],
     [() => new Response(null, { status: 403 }), "forbidden"],
     [() => new Response(null, { status: 409 }), "rejected"],
     [() => new Response(null, { status: 500 }), "offline"],
@@ -410,11 +424,12 @@ test("Every order outcome invalidates all mutable reads on entry and exit, retai
   ];
   const readAll = () => Promise.all(paths.map(path => request(path)));
   let before = await readAll();
-  for (const [respond, error] of outcomes) {
+  for (const [respond, error, retryRespond] of outcomes) {
     const gate = hold();
     const post = request("orders", { body: order() });
     await gate.started;
     const during = await readAll();
+    if (retryRespond) queue.push(retryRespond);
     gate.finish(respond());
     const receipt = await post;
     if (error) assert.deepEqual(receipt, { error });
@@ -428,8 +443,60 @@ test("Every order outcome invalidates all mutable reads on entry and exit, retai
     assert.deepEqual(after.at(-1), before.at(-1));
     before = after;
   }
-  assert.equal(calls.filter(call => call.method === "POST").length, outcomes.length);
-  assert.equal(calls.length, paths.length + outcomes.length * (1 + 2 * mutable.length));
+  assert.equal(calls.filter(call => call.method === "POST").length, outcomes.length + 1);
+  assert.equal(calls.length, paths.length + 1 + outcomes.length * (1 + 2 * mutable.length));
+});
+
+test("Billing retries POST orders once on 401 reusing the same Idempotency-Key and classifies lease token failures accurately", async t => {
+  const { request, calls, queue, lease } = await billingFixture(t);
+  const body = order();
+  queue.push(
+    () => new Response(null, { status: 401 }),
+    () => Response.json({ data: { ...alice, status: "PENDING_PAYMENT" } }),
+  );
+  const retried = await request("orders", { body });
+  assert.equal(retried.data.status, "PENDING_PAYMENT");
+  assert.equal(calls.length, 2);
+  assert.deepEqual(calls.map(c => c.authorization), ["Bearer initial", "Bearer updated"]);
+  assert.deepEqual(calls.map(c => c.idempotencyKey), [body.key, body.key]);
+
+  // Expired session and keychain lock errors from lease.accessToken() classify as "login" without issuing fetch().
+  const originalAccessToken = lease.accessToken;
+  const tokenFailures: Array<[Error, "login" | "forbidden" | "offline"]> = [
+    [new ActionError("account.login_required", "Account session has expired", { text_key: "common.error.forbidden" }), "login"],
+    [new ActionError("account.unavailable", "Keychain locked", { text_key: "common.error.account-credential-store", details: { reason: "credential_store" } }), "login"],
+    [new ActionError("account.forbidden", "Account refresh changed its login", { text_key: "common.error.forbidden" }), "forbidden"],
+    [new ActionError("account.unavailable", "Auth unreachable", { text_key: "common.error.account-service-unavailable" }), "offline"],
+    [new ActionError("account.timeout", "Auth timed out", { text_key: "common.error.timeout" }), "offline"],
+  ];
+  for (const [failure, expected] of tokenFailures) {
+    lease.accessToken = async () => { throw failure; };
+    assert.deepEqual(await request("subscriptions?fresh=1"), { error: expected });
+    assert.deepEqual(await request("orders", { body: order() }), { error: expected });
+  }
+  assert.equal(calls.length, 2, "failed initial accessToken reads must never invoke upstream fetch");
+
+  // 401 followed by expired-session error during token refresh returns "login".
+  lease.accessToken = async (old?: string) => {
+    if (!old) return "initial";
+    throw new ActionError("account.login_required", "Refresh token expired", { text_key: "common.error.forbidden" });
+  };
+  queue.push(() => new Response(null, { status: 401 }));
+  assert.deepEqual(await request("orders", { body: order() }), { error: "login" });
+  assert.equal(calls.length, 3);
+
+  // Revoked caller during accessToken failure still rethrows assertCurrent().
+  let active = true;
+  const revoked = new Error("caller revoked during token read");
+  lease.accessToken = async () => {
+    active = false;
+    throw new ActionError("account.login_required", "expired", { text_key: "common.error.forbidden" });
+  };
+  await assert.rejects(
+    request("subscriptions?fresh=1", { assertCurrent() { if (!active) throw revoked; } }),
+    revoked,
+  );
+  lease.accessToken = originalAccessToken;
 });
 
 test("Late reads from before and during an uncertain order cannot replace or detach post-order reads", async t => {
@@ -555,6 +622,77 @@ test("Subscription view formats credits cleanly without dropping tiny nonzero am
   assert.match(rowHtml, /class="sub-kind t-doc">文档处理</u);
   assert.match(rowHtml, /sub-formula-bar/u);
   assert.match(rowHtml, /1\.884827/u);
+
+  // P1-16 & P2-1: expired + mixed reserved/settled ledger accounting, async task title pickup, shared model names, and guarded BigInt.
+  const usage = browserModule("settings/subscription/usage", realm);
+  for (const [modelId, displayName] of Object.entries(MANAGED_MODEL_DISPLAY_NAMES)) {
+    assert.equal(usage.modelName({ model: modelId }), displayName);
+  }
+  assert.equal(usage.modelName({ model: "custom/model" }), "custom/model");
+  assert.equal(usage.modelName({ model: "toString" }), "toString");
+  assert.equal(usage.modelName({ model: null }), "");
+
+  const baseEntry = {
+    id: "led-2", kind: "SETTLE", creditPeriodId: "cp-1", holdId: "hold-2",
+    deltaGranted: "0", deltaAvailable: "0", deltaReserved: "0", deltaConsumed: "0", deltaExpired: "0",
+    referenceId: "task-2", actorUserId: "alice", callingService: "ai-gateway", requestId: "req-2",
+    occurredAt: Date.UTC(2026, 11, 26, 17, 0), createdAt: Date.UTC(2026, 11, 26, 17, 0),
+  };
+  const mixedAndExpired = ledger.ledgerRow({
+    entry: baseEntry,
+    calls: [
+      {
+        service: "ai-gateway", amount: "100000000", reserved: "0", settled: "40000000", released: "10000000", expired: "20000000",
+        startedAt: Date.UTC(2026, 11, 26, 17, 0), updatedAt: Date.UTC(2026, 11, 26, 17, 1),
+        purpose: "general.chat", source: "ACTUAL", taskId: "task-2", taskType: "CHAT", callType: "CHAT",
+        taskDetail: "   ", model: "molis/deepseek-flash", input: "100", output: "50", totals: null,
+      },
+      {
+        service: "ai-gateway", amount: "30000000", reserved: "30000000", settled: "0", released: "0", expired: "0",
+        startedAt: Date.UTC(2026, 11, 26, 17, 2), updatedAt: Date.UTC(2026, 11, 26, 17, 2),
+        purpose: "general.chat", source: "ACTUAL", taskId: "task-2", taskType: "CHAT", callType: "CHAT",
+        taskDetail: "异步生成的任务标题", model: "molis/deepseek-v4-pro", input: null, output: null, totals: null,
+      },
+    ],
+    totals: {
+      amount: "100000000", reserved: "30000000", settled: "40000000", released: "10000000", expired: "20000000",
+      startedAt: Date.UTC(2026, 11, 26, 17, 0), count: 2,
+    },
+  });
+  assert.match(mixedAndExpired, /异步生成的任务标题/u, "picks non-empty taskDetail from later call");
+  assert.match(mixedAndExpired, /sub-col-mixed/u, "mixed reserved>0 && settled>0 renders both settled and still-held");
+  assert.match(mixedAndExpired, /\+ 0\.30 待结算/u);
+  assert.match(mixedAndExpired, /<span>−<\/span><span>到期失效 <b>0\.2<\/b><\/span>/u, "formula bar subtracts expired amount");
+  assert.match(mixedAndExpired, /<span>−<\/span><span>待结算 <b>0\.3<\/b><\/span>/u, "formula bar subtracts still-held amount when not purely pending");
+
+  const pendingWithExpired = ledger.ledgerRow({
+    entry: baseEntry,
+    calls: [{
+      service: "ai-gateway", amount: "100000000", reserved: "80000000", settled: "0", released: "0", expired: "20000000",
+      startedAt: Date.UTC(2026, 11, 26, 17, 0), updatedAt: Date.UTC(2026, 11, 26, 17, 0),
+      purpose: "general.chat", source: "ACTUAL", taskId: "task-3", taskType: "TASK", callType: "TASK",
+      taskDetail: "进行中", model: "molis/deepseek-flash", input: null, output: null, totals: null,
+    }],
+    totals: {
+      amount: "100000000", reserved: "80000000", settled: "0", released: "0", expired: "20000000",
+      startedAt: Date.UTC(2026, 11, 26, 17, 0), count: 1,
+    },
+  });
+  assert.match(pendingWithExpired, /<span>−<\/span><span>到期失效 <b>0\.2<\/b><\/span>/u);
+  assert.doesNotMatch(pendingWithExpired, /<span>−<\/span><span>待结算/u, "purely pending row does not double-subtract still-held");
+
+  // Guarded BigInt parsing in planSummary & chooser never throws on malformed numeric strings.
+  const malformedPlan = {
+    product: "WORK", ownerKind: "USER", ownerId: "alice",
+    planId: "bad-plan", planVersion: 1, name: "Malformed", currency: "CNY",
+    monthlyPriceMinor: "not-a-number", yearlyPriceMinor: "", monthlyCredits: "1.5",
+    entitlements: { syncEnabled: false, storageLimitBytes: "0", historyRetentionDays: "30", seatLimit: null },
+  };
+  const malformedSub = { ...sub, currentPeriod: { ...sub.currentPeriod, monthlyCredits: "oops" } };
+  assert.doesNotThrow(() => view.planSummary(malformedSub, [malformedPlan]));
+  const chooserHtml = view.chooser([malformedPlan], "YEAR", false, malformedSub);
+  assert.match(chooserHtml, /Malformed/u);
+  assert.doesNotMatch(chooserHtml, /年付可省/u);
 });
 
 test("Shared renderPagination exposes page hooks, collapses long page lists, and supports remote cursor hasMore", () => {

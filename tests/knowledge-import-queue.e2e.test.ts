@@ -539,6 +539,71 @@ test("refreshing materials follows fresh cursors only through pages already expa
   assert.deepEqual(await b.evaluate("window.__pages.reads"), ["a2", "b2", "c2", "d2", "f2", "g2", "g2", "h2"]);
 });
 
+for (const start of ["more", "states", "refresh"] as const) {
+  test(`materials keep the requested page depth during a concurrent refresh (${start} first)`, { timeout: 120_000 }, async t => {
+    const b = await openImport(t); if (!b) return;
+    await b.click("[data-knowledge-import-dialog] footer [data-knowledge-import-close]");
+    const list = "document.querySelector('[data-side-files-list]')";
+    const ids = `[...${list}.querySelectorAll("[data-side-file]")].map(row => row.dataset.id)`;
+    const more = "[data-side-files-more=reports]", refresh = "[data-side-files-action=refresh]";
+    await b.waitFor(`${list}.getAttribute("aria-busy") !== "true"`);
+    await b.evaluate(`(() => {
+      const request = window.molisWorkRequest;
+      const item = id => ({ title: id, folder: [], subject: { id, kind: "attachment" } });
+      const state = window.__pages = { version: "a", reads: [] };
+      window.molisWorkRequest = Object.assign(async (url, init) => {
+        const here = new URL(url, location.href);
+        if (here.pathname.endsWith("/api/side/files/sources")) {
+          const page = { entries: [item(state.version + "1")], next_cursor: state.version + "2" };
+          return { sources: [{ id: "reports", state: "ready", title: "Reports", page }] };
+        }
+        if (here.pathname.endsWith("/api/side/files/entries")) {
+          const cursor = here.searchParams.get("cursor");
+          state.reads.push(cursor);
+          if (cursor === "a2" && ${start === "more"}) await new Promise(resolve => { state.release = resolve; });
+          return { page: { entries: [item(cursor)], next_cursor: cursor.slice(0, 1) + "3" } };
+        }
+        if (here.pathname.endsWith("/api/knowledge/states")) {
+          const items = init.body.subjects;
+          const stale = items[0].id === "a2" && ${start === "states"};
+          if (stale || (items[0].id === "b1" && ${start === "refresh"})) {
+            await new Promise(resolve => { state.release = resolve; });
+          }
+          return { states: items.map(item => ({ ...item, state: "pending" })), model_ready: !stale };
+        }
+        return request(url, init);
+      }, request);
+    })()`);
+    await b.click(refresh);
+    await b.waitFor(`${ids}.includes("a1")`);
+    if (start !== "refresh") {
+      await b.click(more);
+      await b.waitFor("Boolean(window.__pages.release)");
+    }
+    await b.evaluate('window.__pages.version = "b"');
+    await b.click(refresh);
+    if (start === "refresh") {
+      await b.waitFor("Boolean(window.__pages.release)");
+      await b.click(more);
+    } else {
+      await b.waitFor(`${ids}.includes("b1")`);
+    }
+    await b.evaluate("window.__pages.release(); new Promise(resolve => requestAnimationFrame(() => resolve(true)))");
+    await b.waitFor(`${list}.getAttribute("aria-busy") === "false"`);
+    if (start === "states") {
+      await b.evaluate("document.querySelector('[data-side-files-filter]').dispatchEvent(new Event('input'))");
+      assert.equal(await b.evaluate(`${list}.querySelector('.side-files-state').textContent`),
+        await b.evaluate("globalThis.t.text('workbench.side-panel-files.sorting')"), "old page state cannot replace current model availability");
+    }
+    assert.deepEqual(await b.evaluate(ids), ["b1", "b2"], "a pending click uses the refreshed cursor exactly once");
+    assert.deepEqual(await b.evaluate("window.__pages.reads"), start === "refresh" ? ["b2"] : ["a2", "b2"]);
+    await b.evaluate('window.__pages.version = "c"');
+    await b.click(refresh);
+    await b.waitFor(`${ids}.includes("c1")`);
+    assert.deepEqual(await b.evaluate(ids), ["c1", "c2"], "the delayed page did not request an extra one");
+  });
+}
+
 test("a one-character content search reports failure separately and can be retried", async t => {
   const b = await openImport(t); if (!b) return;
   await b.click("[data-knowledge-import-dialog] footer [data-knowledge-import-close]");

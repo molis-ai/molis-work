@@ -853,6 +853,7 @@ test("R3-3 tab-group rename commits on Enter and guards IME composition on renam
   modelRoot.append(statusEl, picker, detail);
 
   const modelCtx: Record<string, unknown> = {
+    molisWorkRequest: { token: () => "test-session" },
     document: {
       createElement: (tag: string) => new TestElement(tag),
       createTextNode: (text: string) => text,

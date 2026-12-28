@@ -155,6 +155,7 @@ export interface ManagedModelChoice {
 
 export interface ManagedSettingsView {
   readonly signed_in: boolean;
+  readonly status_pending?: boolean;
   readonly space_kind: ManagedSpaceKind;
   readonly owner_kind: "USER" | "TENANT";
   readonly active_track: ManagedTrack;
@@ -335,23 +336,24 @@ export function bindManagedAccount(home: string, authority: ManagedAccountAuthor
     if (holder.current === entry) {
       holder.current = undefined;
       dropHomeTable(home, managedOwners, holder);
+      clearManagedStatusCache(home);
     }
-    clearManagedStatusCache(home);
   };
   const entry: ManagedOwnerEntry = {
     authority: wrappedAuthority,
     release: () => { lease.signal.removeEventListener("abort", onAbort); },
   };
   holder.current?.release();
+  clearManagedStatusCache(home);
   holder.current = entry;
   lease.signal.addEventListener("abort", onAbort, { once: true });
   return () => {
     if (holder.current === entry) {
       holder.current = undefined;
       dropHomeTable(home, managedOwners, holder);
+      clearManagedStatusCache(home);
     }
     entry.release();
-    clearManagedStatusCache(home);
   };
 }
 
@@ -372,6 +374,8 @@ export function managedAccountLease(home: string): ManagedAccountLease | undefin
     if (holder.current === entry) {
       holder.current = undefined;
       dropHomeTable(home, managedOwners, holder);
+      entry.release();
+      clearManagedStatusCache(home);
     }
     return undefined;
   }
@@ -432,7 +436,8 @@ export function isTrustedManagedProvider(home: string, provider: Pick<ModelProvi
 }
 
 interface CachedStatus {
-  readonly expiresAt: number;
+  readonly freshUntil: number;
+  readonly staleUntil: number;
   readonly value: ManagedStatusPayload;
 }
 
@@ -457,7 +462,30 @@ interface ManagedStatusPayload {
   models: ReadonlyMap<string, ManagedStatusModel>;
 }
 
-const managedStatusCaches = homeSlot("managed-model-status-cache", () => new Map<string, CachedStatus>());
+interface StatusRead {
+  replacement?: StatusRead;
+  readonly forced: boolean;
+  readonly controller: AbortController;
+  readonly promise: Promise<ManagedStatusPayload | undefined>;
+  readonly waiters: { count: number };
+}
+
+interface StatusCache {
+  readonly key: string;
+  readonly signal: AbortSignal;
+  readonly detach: () => void;
+  completed?: CachedStatus;
+  inFlight?: StatusRead;
+}
+
+// Only the current subject of a Home may keep data. A switch away and back starts a new generation.
+const managedStatusCaches = homeSlot<{ current?: StatusCache }>("managed-model-status-cache", () => ({}), {
+  release({ current }) {
+    current?.detach();
+    current?.inFlight?.controller.abort();
+  },
+});
+const STATUS_STALE_MS = 5 * 60_000;
 const STATUS_CACHE_TTL_MS = 15_000;
 const STATUS_TIMEOUT_MS = 8_000;
 
@@ -517,50 +545,164 @@ export interface ManagedSettingsOptions {
   readonly preferences?: ManagedPreferences;
   readonly fetchImpl?: typeof fetch;
   readonly now?: () => number;
+  readonly mode?: "live" | "swr" | "nonblocking";
+  readonly bypassCache?: boolean;
+  readonly signal?: AbortSignal;
+}
+
+type ManagedSpace = ReturnType<typeof managedSpaceOf>;
+
+function statusKey(lease: ManagedAccountLease, { space, spaceKind, teamId }: ManagedSpace, base: string): string {
+  return JSON.stringify([lease.userId, lease.applicationId, lease.authOrigin, space?.spaceId, spaceKind, teamId,
+    space?.ownerUserId, space?.applicationId, space?.issuer, base]);
+}
+
+function statusCache(home: string, key: string, signal: AbortSignal): StatusCache {
+  const previous = existingHomeTable(home, managedStatusCaches)?.current;
+  if (previous?.key === key && previous.signal === signal) return previous;
+  clearManagedStatusCache(home);
+  const slot = homeTable(home, managedStatusCaches);
+  const onAbort = () => dropHomeTable(home, managedStatusCaches, slot);
+  signal.addEventListener("abort", onAbort, { once: true });
+  const cache = { key, signal, detach: () => signal.removeEventListener("abort", onAbort) };
+  slot.current = cache;
+  return cache;
+}
+
+function assertStatusCurrent(home: string, lease: ManagedAccountLease, cache: StatusCache): void {
+  lease.signal.throwIfAborted();
+  lease.assertCurrent();
+  const base = modelHost().cloudEndpoint()?.replace(/\/+$/u, "");
+  if (existingHomeTable(home, managedStatusCaches)?.current !== cache) throw new Error("MANAGED_STATUS_CHANGED");
+  if (!base || statusKey(lease, managedSpaceOf(home), base) !== cache.key) {
+    clearManagedStatusCache(home);
+    throw new Error("MANAGED_STATUS_CHANGED");
+  }
+}
+
+async function waitForStatus<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
+  let abort: (() => void) | undefined;
+  const cancelled = new Promise<never>((_, reject) => {
+    abort = () => reject(signal.reason);
+    signal.addEventListener("abort", abort, { once: true });
+    if (signal.aborted) abort();
+  });
+  try {
+    return await Promise.race([promise, cancelled]);
+  } finally {
+    if (abort) signal.removeEventListener("abort", abort);
+  }
+}
+
+function readStatus(home: string, lease: ManagedAccountLease, cache: StatusCache, url: URL, options: ManagedSettingsOptions): StatusRead {
+  const forced = options.bypassCache === true;
+  if (cache.inFlight && !cache.inFlight.controller.signal.aborted && (!forced || cache.inFlight.forced)) return cache.inFlight;
+  const prior = cache.inFlight;
+  const controller = new AbortController();
+  const signal = AbortSignal.any([controller.signal, lease.signal, AbortSignal.timeout(STATUS_TIMEOUT_MS)]);
+  // Register before asking for a token. A clear or a force refresh can supersede this turn.
+  const request = Promise.resolve().then(async () => {
+    signal.throwIfAborted();
+    assertStatusCurrent(home, lease, cache);
+    const token = await lease.accessToken();
+    signal.throwIfAborted();
+    assertStatusCurrent(home, lease, cache);
+    const response = await (options.fetchImpl ?? fetch)(url, {
+      method: "GET", redirect: "error", headers: { Authorization: `Bearer ${token}` }, signal,
+    });
+    if (response.status === 401 || response.status === 403) {
+      signal.throwIfAborted();
+      assertStatusCurrent(home, lease, cache);
+      if (cache.inFlight?.controller === controller) cache.completed = undefined;
+    }
+    if (!response.ok) {
+      void response.body?.cancel().catch(() => {});
+      throw new Error("MANAGED_STATUS_UNAVAILABLE");
+    }
+    return parseStatusPayload(await response.json());
+  });
+  const promise = waitForStatus(request, signal).then(value => {
+    const freshUntil = (options.now ?? Date.now)() + STATUS_CACHE_TTL_MS;
+    signal.throwIfAborted();
+    assertStatusCurrent(home, lease, cache);
+    if (cache.inFlight?.promise !== promise) return undefined;
+    cache.completed = { value, freshUntil, staleUntil: freshUntil + STATUS_STALE_MS };
+    return value;
+  }).catch(() => undefined).finally(() => {
+    if (cache.inFlight?.promise === promise) cache.inFlight = undefined;
+  });
+  // Transfer the shared count synchronously, before aborting the old transport.
+  // Each caller owns one slot across both generations, even during handoff.
+  const waiters = prior && !prior.controller.signal.aborted ? prior.waiters : { count: 0 };
+  const read = { forced, controller, promise, waiters };
+  cache.inFlight = read;
+  if (prior && !prior.controller.signal.aborted) {
+    prior.replacement = read;
+    prior.controller.abort();
+  }
+  return read;
+}
+
+// Background preheating is itself a waiter. Disconnecting one HTTP reader cannot cancel its peers.
+async function joinStatus(read: StatusRead, signal?: AbortSignal): Promise<ManagedStatusPayload | undefined> {
+  read.waiters.count++;
+  try {
+    for (;;) {
+      const value = await (signal ? waitForStatus(read.promise, signal) : read.promise);
+      signal?.throwIfAborted();
+      if (!read.replacement) return value;
+      read = read.replacement;
+    }
+  } catch {
+    return undefined;
+  } finally {
+    if (--read.waiters.count === 0 && signal?.aborted) (read.replacement ?? read).controller.abort();
+  }
+}
+
+/** Details and drafts need the local track and choices without starting a status request. */
+export function localManagedSettingsView(home: string, options: Pick<ManagedSettingsOptions, "lease" | "preferences"> = {}): ManagedSettingsView {
+  const lease = options.lease === undefined ? managedAccountLease(home) : options.lease;
+  return assembleManagedSettings(managedSpaceOf(home), options.preferences ?? readManagedPreferences(home), Boolean(lease), lease ? null : "not_signed_in");
 }
 
 export async function managedSettingsView(home: string, options: ManagedSettingsOptions = {}): Promise<ManagedSettingsView> {
-  const { spaceKind, teamId, ownerKind } = managedSpaceOf(home);
+  const space = managedSpaceOf(home);
   const lease = options.lease === undefined ? managedAccountLease(home) : options.lease;
   const preferences = options.preferences ?? readManagedPreferences(home);
-  const now = options.now ?? Date.now;
-  const endpoint = managedEndpoint(home);
-  const serviceBase = modelHost().cloudEndpoint()?.replace(/\/+$/u, "");
-  const signedIn = Boolean(lease);
-  let unavailableReason: string | null = null;
-  let payload: ManagedStatusPayload | undefined;
-  if (!signedIn) {
-    unavailableReason = "not_signed_in";
-  } else if (!endpoint || !serviceBase || !lease) {
-    unavailableReason = "cloud_unavailable";
-  } else {
-    const key = `${lease.userId}:${spaceKind}:${teamId ?? ""}:${endpoint}`;
-    const cache = homeTable(home, managedStatusCaches);
-    const cached = cache.get(key);
-    if (cached && cached.expiresAt > now()) {
-      payload = cached.value;
-    } else {
-      try {
-        lease.assertCurrent();
-        const token = await lease.accessToken();
-        const url = new URL(`${serviceBase}/v1/ai/status`);
-        url.searchParams.set("spaceKind", spaceKind);
-        if (teamId) url.searchParams.set("teamId", teamId);
-        const signal = AbortSignal.any([lease.signal, AbortSignal.timeout(STATUS_TIMEOUT_MS)]);
-        const response = await (options.fetchImpl ?? fetch)(url, {
-          method: "GET",
-          redirect: "error",
-          headers: { Authorization: `Bearer ${token}` },
-          signal,
-        });
-        if (!response.ok) throw new Error("MANAGED_STATUS_UNAVAILABLE");
-        payload = parseStatusPayload(await response.json());
-        cache.set(key, { expiresAt: now() + STATUS_CACHE_TTL_MS, value: payload });
-      } catch {
-        unavailableReason = "gateway_unavailable";
-      }
+  if (!lease) return assembleManagedSettings(space, preferences, false, "not_signed_in");
+  const base = modelHost().cloudEndpoint()?.replace(/\/+$/u, "");
+  if (!base) return assembleManagedSettings(space, preferences, true, "cloud_unavailable");
+  try {
+    options.signal?.throwIfAborted();
+    lease.signal.throwIfAborted();
+    lease.assertCurrent();
+    const cache = statusCache(home, statusKey(lease, space, base), lease.signal);
+    const cached = options.bypassCache ? undefined : cache.completed;
+    const now = (options.now ?? Date.now)();
+    if (cached && now < cached.freshUntil) return assembleManagedSettings(space, preferences, true, null, cached.value);
+    const url = new URL(`${base}/v1/ai/status`);
+    url.searchParams.set("spaceKind", space.spaceKind);
+    if (space.teamId) url.searchParams.set("teamId", space.teamId);
+    const read = readStatus(home, lease, cache, url, options);
+    const result = joinStatus(read, options.signal);
+    const stale = cached && now < cached.staleUntil ? cached.value : undefined;
+    if (!options.bypassCache && (options.mode === "nonblocking" || (options.mode === "swr" && stale))) {
+      return assembleManagedSettings(space, preferences, true, null, stale, true);
     }
+    const value = await result;
+    options.signal?.throwIfAborted();
+    assertStatusCurrent(home, lease, cache);
+    return assembleManagedSettings(space, preferences, true, value ? null : "gateway_unavailable", value);
+  } catch {
+    return assembleManagedSettings(space, preferences, true, "gateway_unavailable");
   }
+}
+
+function assembleManagedSettings(
+  { spaceKind, ownerKind }: ManagedSpace, preferences: ManagedPreferences, signedIn: boolean,
+  unavailableReason: string | null, payload?: ManagedStatusPayload, pending = false,
+): ManagedSettingsView {
   const available = payload ? payload.available_credits : null;
   const balance = available === null ? null : BigInt(available);
   const activeTrack = effectiveManagedTrack(preferences);
@@ -591,6 +733,7 @@ export async function managedSettingsView(home: string, options: ManagedSettings
   });
   return {
     signed_in: signedIn,
+    ...(pending ? { status_pending: true } : {}),
     space_kind: spaceKind,
     owner_kind: ownerKind,
     active_track: activeTrack,

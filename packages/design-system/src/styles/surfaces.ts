@@ -166,6 +166,28 @@ export const PRESENTATION_FORM_STYLES = `
  * page has it, so it is part of the sheet each of their frames gets.
  */
 export const PAGE_HEAD_STYLES = `
+  .plugin-stage-list[data-slot="directory-page"] { display: flex; flex-direction: column; gap: 10px; padding-bottom: 12px; }
+  .plugin-stage-list[data-slot="directory-page"] > .mw-page-head { flex: none; margin-block-end: 6px; }
+  @container plugin-stage (max-width: 720px) {
+    .plugin-stage-list[data-slot="directory-page"] { padding-inline: var(--mw-page-insets, 12px); }
+  }
+  [data-mw-open-directory]:not([data-mw-has-directory] *) { display: none; }
+  .mw-page-directory-rows { flex: 1; min-height: 0; overflow: auto; }
+  .mw-page-directory-rows:empty { display: none; }
+  .mw-page-directory-rows:empty + [role="status"] { padding: 16px 8px; color: var(--ink-soft); }
+  .mw-page-directory-rows > h2 { margin: 10px 8px 4px; font-size: 13px; color: var(--ink-soft); }
+  .mw-page-directory-rows > button {
+    width: 100%; min-height: 36px; display: flex; align-items: center; gap: 12px; padding: 6px 8px;
+    border: 0; border-radius: 8px; background: none; color: var(--ink); font: inherit; text-align: start; cursor: pointer;
+    &:hover { background: var(--nav-hover); }
+    > span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    > small { color: var(--muted); }
+    @media (pointer: coarse) { min-height: 44px; }
+  }
+  .mw-directory-views { display: flex; flex-wrap: nowrap; gap: 2px; max-width: 100%; overflow-x: auto; }
+  .mw-directory-views .mw-toggle { flex: none; display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+  .mw-directory-views .mw-toggle small { font-size: 12px; color: var(--muted); }
+  .mw-directory-views .mw-toggle.is-current small { color: var(--ink-soft); }
   .mw-page-head {
     container: mw-page-head / inline-size; position: relative; z-index: 5; display: flex; flex-wrap: wrap; align-items: center; gap: 12px; min-inline-size: 0;
     h1 { flex: 1 1 auto; min-inline-size: 0; margin: 0; overflow: hidden; color: var(--ink); font-size: 24px; line-height: 32px; font-weight: var(--weight-title, 600); letter-spacing: -.02em; text-overflow: ellipsis; white-space: nowrap; }

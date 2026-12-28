@@ -10,7 +10,7 @@ import { ActionError, defineFragmentOffersAction, FRAGMENT_ANY_OBJECT } from "@m
 import { PLUGIN_PACKAGE_FILES } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { defineDirectoryListAction } from "@molis-ai/molis-work-contracts/platform/workbench-directory";
 import { createIsolatedPluginHarness } from "@molis-ai/molis-work-test-kit";
-import { bindDirectoryListHandler, directoryList, inspectActionDeclarations } from "@molis-ai/molis-work-plugin-sdk";
+import { bindDirectoryListHandler, directoryList, titleDirectory, inspectActionDeclarations } from "@molis-ai/molis-work-plugin-sdk";
 import { homeSqlitePath } from "@molis-ai/molis-work-storage";
 import { runWithLocale } from "@molis-ai/molis-work-host-base";
 import { attachmentFilesByOwner } from "@molis-ai/molis-work-service-materials";
@@ -29,6 +29,24 @@ test("a directory keeps the plugin's order, stops where its room ends and says h
   assert.deepEqual(directoryList([{ rows: rows("a", "b") }, { title: "Folder", rows: rows("c", "d") }, { title: "Last", rows: rows("e") }], 3),
     { sections: [{ rows: rows("a", "b") }, { title: "Folder", rows: rows("c") }], more: 2 });
   assert.deepEqual(directoryList([{ title: "Empty", rows: [] }], 10), { sections: [], more: 0 }, "a section without rows leaves no heading");
+});
+
+test("the full title directory matches before counting and paging across sections", () => {
+  const source = [{ rows: rows(...Array.from({ length: 65 }, (_, i) => "Earlier " + i)) },
+    { title: "One", rows: [{ id: "a", title: "Plan", state: "waiting" as const }, { id: "b", title: "PLAN", state: "running" as const }] },
+    { title: "Two", rows: [{ id: "c", title: "Next plan", state: "waiting" as const }] }];
+  const query = { limit: 1, search: " pLan ", filters: [{ id: "state", value: "waiting" }] };
+  const first = titleDirectory(source, query, { states: ["waiting"] });
+  assert.deepEqual(first.sections, [{ title: "One", rows: [{ id: "a", title: "Plan", state: "waiting" }] }]);
+  assert.equal(first.more, 1);
+  const rest = titleDirectory(source, { ...query, offset: 1 }, { states: ["waiting"] });
+  assert.deepEqual(rest.sections, [source[2]]);
+  assert.equal(rest.more, 0);
+  const empty = titleDirectory(source, { ...query, search: "missing" }, { states: ["waiting"] });
+  assert.deepEqual(empty.sections, []);
+  assert.equal(empty.more, 0);
+  assert.deepEqual(empty.tools, first.tools);
+  assert.equal(titleDirectory(source, { limit: 60 }).more, 8);
 });
 
 test("a directory is the person's own read with the platform's types and schemas", () => {

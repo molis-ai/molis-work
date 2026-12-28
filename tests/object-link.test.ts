@@ -4,9 +4,10 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import test from "node:test";
-import { ActionError, defineSubjectContextAction, objectLink, objectLinkAt, objectLinkTemplate, validActionResultView, WEB_PAGE_KIND, webPageAddress, type ActionCallContext, type ActionClient, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, defineSubjectContextAction, objectLink, objectLinkAt, objectLinkTemplate, validActionResultView, WEB_PAGE_KIND, webPageAddress, type ActionCallContext, type ActionSubjectContext, type ActionView, type SubjectContextRequest } from "@molis-ai/molis-work-contracts/platform/actions";
 import { mainlineActions } from "@molis-ai/molis-work-contracts/services/mainline";
 import { openObject } from "@molis-ai/molis-work-service-mainline";
+import { subjectContextPage } from "@molis-ai/molis-work-plugin-sdk";
 import { installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { testPluginUuid } from "./fixtures/plugin-uuids.js";
 import { shippedPack } from "./fixtures/shipped-language-file.js";
@@ -65,9 +66,13 @@ function reader(kind: string, available = true): ActionView {
   return { ...defineSubjectContextAction(`${kind}.context.read`, kind, `读 ${kind}`, []), provider: { provider_id: testPluginUuid(`io.example.${kind}`), title: kind, kind: "plugin" },
     availability: available ? { available: true } : { available: false, code: "actions.plugin_disabled", reason: "这个插件没有开启" } };
 }
-function clientOf(views: ActionView[], read: (subjectId: string) => unknown): { client: ActionClient; calls: Array<[string, unknown]> } {
-  const calls: Array<[string, unknown]> = [];
-  const client: ActionClient = fakeActionClient({ discover: async () => views, invoke: async (_caller, action, input) => { const asked = input as { subject_id: string }; calls.push([action.capability_id, asked]); return read(asked.subject_id); } });
+function clientOf(views: ActionView[], read: (request: SubjectContextRequest, caller: ActionCallContext) => ActionSubjectContext) {
+  const calls: Array<[string, SubjectContextRequest]> = [];
+  const client = fakeActionClient({ discover: async () => views, invoke: async (caller, action, input) => {
+    const request = input as SubjectContextRequest;
+    calls.push([action.capability_id, request]);
+    return read(request, caller);
+  } });
   return { calls, client };
 }
 
@@ -75,11 +80,18 @@ test("WLN-11 objects.open@1 asks the owner's reader as the caller: its place is 
   // The label is the host's own words, said in the reader's language (e42534c294): the reader's text is installed as a request installs it.
   t.after(installTextForTest({ locale: "zh", packs: [packOf("apps/workbench/resources/locales/zh.json")] }));
   assert.deepEqual([mainlineActions.open.capability_id, mainlineActions.open.action.effect, mainlineActions.open.action.audiences], ["objects.open", "read", ["user", "agent", "workflow", "mcp"]]);
-  const note = { subject: { kind: "note", id: "n1" }, revision: "3", title: "季度计划", content: "…", truncated: false };
-  const paged = clientOf([reader("note"), reader("thing")], () => ({ ...note, open: { surface: builtinPluginUuid("pages"), id: "n1" } }));
+  const note = { subject: { kind: "note", id: "n1" }, revision: "3", title: "季度计划", content: "📌计划正文", truncated: false, next_cursor: null };
+  const oneRead = [["note.context.read", { subject_id: "n1", page_size: 1 }]];
+  const paged = clientOf([reader("note"), reader("thing")], (request, caller) => {
+    assert.deepEqual(caller, CALLER);
+    const page = subjectContextPage({ ...note, open: { surface: builtinPluginUuid("pages"), id: "page-7" } }, request, caller);
+    assert.equal(page.content, "📌");
+    assert.ok(page.next_cursor, "the owner has more text available");
+    return page;
+  });
   assert.deepEqual(await openObject(CALLER, paged.client, { subject: note.subject }),
-    { subject: note.subject, title: "季度计划", target: { kind: "item", surface: builtinPluginUuid("pages"), id: "n1", title: "季度计划", label: "打开" } });
-  assert.deepEqual(paged.calls, [["note.context.read", { subject_id: "n1" }]], "one read, by the reader of that kind");
+    { subject: note.subject, title: "季度计划", target: { kind: "item", surface: builtinPluginUuid("pages"), id: "page-7", title: "季度计划", label: "打开" } });
+  assert.deepEqual(paged.calls, oneRead, "opening uses the owner's header without following the text cursor");
 
   const bare = clientOf([reader("note")], () => ({ ...note, title: "  " }));
   assert.deepEqual(await openObject(CALLER, bare.client, { subject: note.subject }), { subject: note.subject, title: "n1", target: null }, "no page of its own: no place, and a name to say so with");
@@ -92,6 +104,7 @@ test("WLN-11 objects.open@1 asks the owner's reader as the caller: its place is 
   assert.deepEqual([none.calls, off.calls], [[], []], "nothing is read where no reader answers this caller");
   const refused = clientOf([reader("note")], () => { throw new ActionError("actions.forbidden", "没有读取这个对象的权限", { text_key: "" }); });
   await assert.rejects(openObject(CALLER, refused.client, { subject: note.subject }), (error: unknown) => error instanceof ActionError && error.code === "actions.forbidden");
+  assert.deepEqual(refused.calls, oneRead, "a refusal ends the lookup");
   const other = clientOf([reader("note")], () => ({ ...note, subject: { kind: "note", id: "n2" }, open: { surface: builtinPluginUuid("pages"), id: "n2" } }));
   await assert.rejects(openObject(CALLER, other.client, { subject: note.subject }), (error: unknown) => error instanceof ActionError && error.code === "actions.subject_mismatch");
   const first = reader("note"), second = { provider_id: testPluginUuid("io.example.other"), title: "other", kind: "plugin" as const };

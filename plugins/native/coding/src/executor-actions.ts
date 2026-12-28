@@ -4,8 +4,9 @@ import type { ActionDefinition, WorkExecutorActionOptions } from "@molis-ai/moli
 const role = (name: string, title: string, description: string, permissions: readonly string[], more?: Partial<WorkExecutorActionOptions>): WorkExecutorActionOptions =>
   ({ capability_id: `coding.executor.${name}`, title, description, permissions, subject_kinds: ["coding_session"], ...more });
 
-function localized<I, O>(definition: ActionDefinition<I, O>, titleKey: string, descriptionKey: string): ActionDefinition<I, O> {
-  return { ...definition, action: { ...definition.action, owner_only: true, title_text: { key: titleKey }, description_text: { key: descriptionKey } } };
+/** Which session a role is about: the one its input names, or the one that opening answers with. */
+function localized<I, O>(definition: ActionDefinition<I, O>, titleKey: string, descriptionKey: string, session?: Pick<ActionDefinition["action"], "input_subject" | "result_subject">): ActionDefinition<I, O> {
+  return { ...definition, action: { ...definition.action, ...session, owner_only: true, title_text: { key: titleKey }, description_text: { key: descriptionKey } } };
 }
 
 /**
@@ -23,11 +24,12 @@ const rawExecutorActions = defineWorkExecutorActions({
   "run.control": role("run.control", "控制工作的编码轮次", "Answer questions, add or withdraw follow-ups, or pause, resume, and stop an active turn.", []),
 });
 
+const NAMED = { input_subject: { id: "session_id" } } as const;
 export const codingExecutorActions = {
   state: localized(rawExecutorActions.state, "coding.action.executor-state.title", "coding.action.executor-state.description"),
-  "session.open": localized(rawExecutorActions["session.open"], "coding.action.executor-session-open.title", "coding.action.executor-session-open.description"),
-  "session.read": localized(rawExecutorActions["session.read"], "coding.action.executor-session-read.title", "coding.action.executor-session-read.description"),
-  "session.update": localized(rawExecutorActions["session.update"], "coding.action.executor-session-update.title", "coding.action.executor-session-update.description"),
-  "run.start": localized(rawExecutorActions["run.start"], "coding.action.executor-run-start.title", "coding.action.executor-run-start.description"),
-  "run.control": localized(rawExecutorActions["run.control"], "coding.action.executor-run-control.title", "coding.action.executor-run-control.description"),
+  "session.open": localized(rawExecutorActions["session.open"], "coding.action.executor-session-open.title", "coding.action.executor-session-open.description", { result_subject: { id: "session_id" } }),
+  "session.read": localized(rawExecutorActions["session.read"], "coding.action.executor-session-read.title", "coding.action.executor-session-read.description", NAMED),
+  "session.update": localized(rawExecutorActions["session.update"], "coding.action.executor-session-update.title", "coding.action.executor-session-update.description", NAMED),
+  "run.start": localized(rawExecutorActions["run.start"], "coding.action.executor-run-start.title", "coding.action.executor-run-start.description", NAMED),
+  "run.control": localized(rawExecutorActions["run.control"], "coding.action.executor-run-control.title", "coding.action.executor-run-control.description", NAMED),
 } as const;

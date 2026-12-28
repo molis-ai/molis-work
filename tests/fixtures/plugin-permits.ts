@@ -14,11 +14,16 @@ export const permitsInOneSpace = (): boolean => true;
  * and in the Home, as a supervisor would count them; `deny` records the person's refusal of one action to one plugin in one space (PW-4).
  */
 export function hostPluginPermits(...enabled: readonly string[]) {
-  const ids = new Set(enabled), running = { enabledPluginIds: () => [...ids], manifest: () => undefined, grantsOf: () => undefined };
+  const ids = new Set(enabled), held = new Map<string, readonly string[]>();
+  const running = { enabledPluginIds: () => [...ids], grantsOf: (id: string) => held.get(id),
+    manifest: (id: string) => held.has(id) ? { permissions: held.get(id)!.map(permission => ({ permission, reason: "" })) } as never : undefined };
   const permissions = createHostPermissions(undefined, { partition: () => [running], home: () => running });
   return {
     pluginPermits: actionPermission(() => permissions.service),
+    service: permissions.service,
     enable: (...more: readonly string[]) => { for (const id of more) ids.add(id); },
+    /** What the plugin's Manifest declares, and its installation was given with it. */
+    declares: (id: string, permissions: readonly string[]) => { held.set(id, permissions); },
     /** Records the person's refusal and answers how to withdraw it, as the person does from the permission settings. */
     deny: async (pluginUuid: string, partitionId: string, capabilityId: string): Promise<() => Promise<void>> => {
       const person = { principal: { kind: "human", entry: "workbench" }, project_id: partitionId } as const;

@@ -304,7 +304,7 @@ const role = <I, O>(definition: ActionDefinition<I, O>, name: ImageGenerationRol
 const saveCopyInput = { type: "object", properties: { id, image_id: id, filename: text }, required: ["id", "image_id"] } as const;
 const saveCopyDef = createActionDefinition<InferActionInput<typeof saveCopyInput>, { item: Record<string, unknown>; surface?: string; subject_kind?: string }>("images.images.save_copy", "local_write", {
   title: "保存图片副本", description: "Save a copy of a generated image through a file intake provider in the current project.",
-  scope: "project", audiences: ["user"], scheduling: "concurrent", subject_kinds: ["image"],
+  scope: "project", audiences: ["user"], scheduling: "concurrent", subject_kinds: ["image"], result_subject: false, // The copy is the file provider's, and `id` is the job the picture came from.
   input_schema: saveCopyInput, output_schema: { type: "object", properties: { item: { type: "object" }, surface: { type: "string" }, subject_kind: { type: "string" } }, required: ["item"] },
   permissions: ["images:read"],
 });

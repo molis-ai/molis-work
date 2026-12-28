@@ -115,7 +115,7 @@ export { definePlacementRelationAction, type PlacementRelationCandidates, type P
 /** System search: list what your plugin can find (by version) and read it through your subject reader. */
 export { defineSearchEntriesAction, searchText, searchRevisionOf, SEARCH_SOURCE_AUDIENCES } from "@molis-ai/molis-work-contracts/platform/actions";
 /** The workbench's directory: the rows your plugin lists while a page of it is in front. */
-export { defineDirectoryListAction, type DirectoryList, type DirectoryListInput, type DirectoryTools, type DirectoryListRow, type DirectoryListSection } from "@molis-ai/molis-work-contracts/platform/workbench-directory";
+export { defineDirectoryListAction, type DirectoryList, type DirectoryListInput, type DirectoryPageQuery, type DirectoryTools, type DirectoryListRow, type DirectoryListSection } from "@molis-ai/molis-work-contracts/platform/workbench-directory";
 /** A conversation's goal, step pause and sessions, the question asked beside it, and what `agent.conversation` may name of yours: a check of its goal and what each round is given to read. */
 export { agentConversationActions, defineGoalCheckAction, defineRoundMaterialsAction, type AgentGoalCheckInput, type AgentGoalCheckResult, type AgentRoundMaterialsInput, type AgentRoundMaterialsResult } from "@molis-ai/molis-work-contracts/services/agent-conversations";
 export { defineFileEntriesAction, defineFileContentAction, fileContentOf, FILE_SOURCE_AUDIENCES } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -369,7 +369,7 @@ export { syncSection, syncSectionsDeclaration, syncSectionsTracking } from './pl
 export { assertAttentionEntryInput, attentionEntries, checkAttentionEntry, type AttentionEntriesWriter, type AttentionEntryCheck } from "./overview-rows.js";
 export { checkOverviewRow, overviewRows, overviewEventWindowEnd, overviewColumns, type OverviewRowCheck, type OverviewRowsWriter } from "./overview-rows.js";
 export { partitionDeclarationProblems, type PartitionDeclarationFields } from "./partition-declarations.js";
-export { bindDirectoryListHandler, type DirectoryContents, directoryList } from "./subject-pages.js";
+export { bindDirectoryListHandler, bindTitleDirectoryHandler, type DirectoryContents, directoryList, titleDirectory, type TitleDirectoryOptions } from "./subject-pages.js";
 export { bindSearchEntriesHandler, bindFileEntriesHandler, searchEntriesPage, fileEntriesPage } from "./subject-pages.js";
 export { fileHandlerDeclarationProblems, isValidFileHandlerExtension, isValidFileHandlerMimeType } from "./host-declarations.js";
 export { manifestSvgIconPaths, uiIconDeclarationProblems } from "./view-placement-declarations.js";

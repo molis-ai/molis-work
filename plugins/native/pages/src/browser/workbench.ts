@@ -15,6 +15,7 @@ import type { PagesPage } from "./page.js";
 const uiText = globalThis.t;
 
 export function renderPagesComments(): string {
+  const assistant = uiText("pages.comments.assistant");
   return `<section class="pages-comments" data-pages-comments aria-label="${uiText("pages.comments.label")}">
     <div class="pages-comment-context">
       <header>
@@ -61,7 +62,8 @@ export function renderPagesComments(): string {
         </div>
         <textarea data-plain-field data-fit data-comment-draft rows="2" aria-label="${uiText("pages.comments.write")}" placeholder="${uiText("pages.comments.write-placeholder")}"></textarea>
         <footer>
-          <button class="mw-btn mw-btn--link" type="button" data-comment-ai aria-pressed="false">@${uiText("pages.comments.assistant")}</button>
+          <button class="mw-btn mw-btn--link" type="button" data-comment-ai aria-pressed="false"
+            aria-label="@${assistant}" title="@${assistant}">@<span>${assistant}</span></button>
           <span data-comment-shortcut>${uiText("pages.comments.send-hint")}</span>
           <button class="mw-btn mw-btn--primary mw-btn--icon-only" type="submit" data-comment-send disabled
             aria-keyshortcuts="Meta+Enter Control+Enter" aria-label="${uiText("pages.comments.send")}">${icon("send")}</button>

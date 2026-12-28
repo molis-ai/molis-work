@@ -201,7 +201,7 @@ export async function refresh(page: GitPage, then?: () => void): Promise<void> {
     if (view.phase !== "ready") {
       if (view.phase === "not-a-repository") quiet(page, status => {
         status.textContent = view.reason === "directory_not_created" ? uiText.text("git.projection.directory-not-created") : uiText.text("git.stage.not-repository", { name: page.workspaceName });
-      }, uiText.text("git.projection.initialize"), true);
+      }, view.recovery, true);
       else quiet(page, status => molisWorkRequest.show(status, view, uiText.text("git.error.status-unreadable"), { retry: () => void refresh(page) }), uiText.text("git.projection.retry"));
       return;
     }

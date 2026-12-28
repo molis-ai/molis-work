@@ -499,7 +499,7 @@ export async function handleHoldsPut(
   caller.signal?.throwIfAborted();
 
   deps.writer.openHolds();
-  return deps.writer.withDatabaseForAction((db) => {
+  const result = deps.writer.withDatabaseForAction((db) => {
     const now = deps.env.now();
     const nowIso = now.toISOString();
     const expiresAt = normalizeExpiresAt(input.expires_at, now);
@@ -558,6 +558,8 @@ export async function handleHoldsPut(
     const storedRow = rowsAs<StoredHoldRow>(db.prepare("SELECT * FROM evaluation_holds WHERE hold_id = ?").all(input.hold_id))[0]!;
     return { hold: buildHoldView(db, storedRow, nowIso), held_record_ids, missing_record_ids };
   });
+  deps.onSettingsChanged?.();
+  return result;
 }
 
 export async function handleHoldsRelease(
@@ -573,7 +575,7 @@ export async function handleHoldsRelease(
   caller.assert_authority_current?.();
   caller.signal?.throwIfAborted();
   if (!deps.writer.hasDatabase()) return { released_hold_ids: [], released_record_count: 0 };
-  return deps.writer.withDatabaseForAction((db) => {
+  const result = deps.writer.withDatabaseForAction((db) => {
     if (!holdsKept(db)) return { released_hold_ids: [], released_record_count: 0 };
     const where: string[] = [];
     const params: string[] = [];
@@ -603,6 +605,8 @@ export async function handleHoldsRelease(
     }, "horizontal/observation");
     return { released_hold_ids, released_record_count };
   });
+  if (result.released_hold_ids.length > 0) deps.onSettingsChanged?.();
+  return result;
 }
 
 export async function handleHoldsList(

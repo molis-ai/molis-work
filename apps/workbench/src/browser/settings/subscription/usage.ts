@@ -1,3 +1,5 @@
+import { managedModelDisplayName } from "@molis-ai/molis-work-contracts/services/models";
+
 export type Amounts = {
   amount: string;
   reserved: string;
@@ -95,9 +97,11 @@ export function statusKey(a: Amounts) {
 }
 
 export function modelName(call: CallUsage) {
-  if (call.model === "molis/deepseek-flash") return "DeepSeek V4.1 Flash";
-  if (call.model === "molis/deepseek-v4-pro") return "DeepSeek V4 Pro";
-  return call.model ?? "";
+  return managedModelDisplayName(call.model);
+}
+
+export function primaryCall(calls: readonly CallUsage[]) {
+  return calls.find(c => typeof c.taskDetail === "string" && c.taskDetail.trim()) ?? calls[0];
 }
 
 function knownType(value: unknown): value is TaskType {

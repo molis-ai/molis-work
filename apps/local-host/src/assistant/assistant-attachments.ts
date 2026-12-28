@@ -552,7 +552,7 @@ export function sourceStands(work: StoredWork, ports: AssistantServicePorts): (r
     if (agentPickReadsMaterials(ref)) return personReaders([], { project_ref: workReference(work) }, ports).materials({ ref, mode: "head" });
     const client = await (actions ??= ports.scopeActions?.(work));
     if (!client) throw assistantErrors.scope("No reader for the source", { key: "workbench.assistant-source.unavailable" });
-    return client.invoke({ capability_id: knowledgeActions.outline.capability_id, provider_id: KNOWLEDGE_PROVIDER_ID }, { subject: ref.subject });
+    return client.invoke({ capability_id: knowledgeActions.outline.capability_id, provider_id: KNOWLEDGE_PROVIDER_ID }, { subject: ref.subject }, { for_model: true });
   };
 }
 

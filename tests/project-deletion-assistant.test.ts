@@ -11,6 +11,8 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
+import type { AgentRunRef, AgentSubagentView } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { ASSISTANT_INSTALL_ID, ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
 import { openHomeSqliteDatabase } from "@molis-ai/molis-work-storage";
 import { installHostUiText } from "@molis-ai/molis-work-app-local-host";
 import { ASSISTANT_STORE_NAME, AssistantService, AssistantStore, LocalHost, assistantAttachments, assistantRoundActions, purgeAssistantProject } from "@molis-ai/molis-work-app-local-host/testing";
@@ -138,4 +140,185 @@ test("a running Assistant lets go of the timed rounds of a deleted project's wor
   assert.deepEqual(service.followUps.list(), []);
   assert.deepEqual(clock.entries(), [], "its time is no longer waited for");
   assert.equal((await service.list()).length, 0);
+});
+
+function helperView(parentRun: AgentRunRef, id: string, extra: Partial<AgentSubagentView>): AgentSubagentView {
+  return {
+    subagent_id: id,
+    parent_run: parentRun,
+    child_run: { session_id: `child-session-${id}`, run_id: `child-run-${id}` },
+    role_id: "helper",
+    execution: "read-only",
+    task: `task-${id}`,
+    state: "running",
+    result: null,
+    workspace_path: null,
+    ...extra,
+  };
+}
+
+function subagentNotRunningError(): Error & { code: string } {
+  return Object.assign(new Error("That recovered subagent has no live control; cancel cannot reach a remote action."), { code: "SUBAGENT_NOT_RUNNING" });
+}
+
+test("P1-11: deleting a project skips recovered reconcile-required SDK helpers without SUBAGENT_NOT_RUNNING or sticking in ending", { timeout: 30_000 }, async t => {
+  const home = await mkdtemp(join(tmpdir(), "molis-assistant-purge-reconcile-"));
+  const queue = new AgentReviewQueue({ permissions: testPermissionService() }), host = new AgentHost({ prompts: declaredPrompts, reviews: queue });
+  const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "system.assistant-purge-reconcile", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
+    modelConfiguration: async () => null, resolveCredential: () => null });
+  host.register(adapter);
+  const db = openHomeSqliteDatabase(home, ASSISTANT_STORE_NAME);
+  const store = new AssistantStore(db), clock = dueClock();
+  const service = new AssistantService(store, { personalSpace, host: async () => host, authority: async () => { throw new Error("No round should start"); }, projectTitle: async () => "项目", timeZone: "Asia/Shanghai", due: clock.port }, ACTOR);
+  t.after(async () => { db.close(); service.continuations.close(); await clock.close(); await adapter.close(); await rm(home, { recursive: true, force: true }); });
+
+  const session = await adapter.createSession({ project_id: "project-gone", plugin_id: ASSISTANT_PLUGIN_ID, actor_id: ACTOR, install_id: ASSISTANT_INSTALL_ID, title: "包含中断帮手的工作" });
+  const work = store.create({ actor_id: ACTOR, title: "包含中断帮手的工作", scope: "project-gone", origin: null, project_ref: { project_id: "project-gone", storage_key: "memory:project" } });
+  store.update(ACTOR, work.work_id, null, { session_id: session.session_id }, false);
+  const parentRun: AgentRunRef = { session_id: session.session_id, run_id: "parent-run-1" };
+  const due = new Date(Date.now() + 3_600_000);
+  await service.followUps.save({ work_id: work.work_id, text: "回看进展", at: due.toISOString(), label: "回看" });
+
+  const readSession = adapter.readSession.bind(adapter);
+  t.mock.method(adapter, "readSession", async (ref: Parameters<typeof readSession>[0]) => {
+    const view = await readSession(ref);
+    return ref.session_id === session.session_id ? { ...view, runs: [parentRun] } : view;
+  });
+  const helpers: AgentSubagentView[] = [
+    helperView(parentRun, "helper-recovered", { state: "reconcile-required" }),
+    helperView(parentRun, "helper-live", { state: "running" }),
+    helperView(parentRun, "helper-unconfirmed-queue", { state: "reconcile-required", queue_unconfirmed: true }),
+  ];
+  const subagents = adapter.subagents! as Required<Pick<NonNullable<typeof adapter.subagents>, "list" | "listForRuns" | "command">>;
+  t.mock.method(subagents, "listForRuns", async () => helpers);
+  t.mock.method(subagents, "list", async () => helpers);
+  const stoppedHelpers: string[] = [];
+  t.mock.method(subagents, "command", async (_run: AgentRunRef, id: string, input: { child_run: AgentRunRef }) => {
+    if (id === "helper-recovered") throw subagentNotRunningError();
+    stoppedHelpers.push(id);
+    return { state: "applied" as const, run: input.child_run };
+  });
+
+  const purged = await purgeAssistantProject(home, "project-gone", { stop: id => service.closeForProjectDeletion(id) });
+
+  assert.equal(purged, 1);
+  assert.deepEqual(stoppedHelpers.sort(), ["helper-live", "helper-unconfirmed-queue"], "only live and queue-unconfirmed helpers are cancelled");
+  assert.deepEqual(service.followUps.list(), []);
+  assert.deepEqual(clock.entries(), []);
+  assert.equal((await service.list()).length, 0);
+  const grant = (await host.workDelegations("prologue")!.list()).find(({ subject }) => subject.kind === "work" && subject.work.id === work.work_id);
+  assert.ok(grant, "work delegation transition recorded");
+  assert.equal(grant.lifecycle, "ended", "work delegation finishes cleanly instead of sticking in ending");
+  assert.equal(grant.ended_reason, "deleted");
+});
+
+for (const failureMode of ["SUBAGENT_NOT_RUNNING", "not-applied"] as const) {
+  test(`P1-11: project deletion tolerates non-live helper stop (${failureMode}) and still closes remaining helpers, activeChildren, follow-ups, and delegation`, { timeout: 30_000 }, async t => {
+    const home = await mkdtemp(join(tmpdir(), `molis-assistant-purge-${failureMode.toLowerCase()}-`));
+    const queue = new AgentReviewQueue({ permissions: testPermissionService() }), host = new AgentHost({ prompts: declaredPrompts, reviews: queue });
+    const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "system.assistant-purge-nonlive", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
+      modelConfiguration: async () => null, resolveCredential: () => null });
+    host.register(adapter);
+    const db = openHomeSqliteDatabase(home, ASSISTANT_STORE_NAME);
+    const store = new AssistantStore(db), clock = dueClock();
+    const service = new AssistantService(store, { personalSpace, host: async () => host, authority: async () => { throw new Error("No round should start"); }, projectTitle: async () => "项目", timeZone: "Asia/Shanghai", due: clock.port }, ACTOR);
+    t.after(async () => { db.close(); service.continuations.close(); await clock.close(); await adapter.close(); await rm(home, { recursive: true, force: true }); });
+
+    const parentSession = await adapter.createSession({ project_id: "project-gone", plugin_id: ASSISTANT_PLUGIN_ID, actor_id: ACTOR, install_id: ASSISTANT_INSTALL_ID, title: "父工作" });
+    const childSession = await adapter.createSession({ project_id: "project-gone", plugin_id: ASSISTANT_PLUGIN_ID, actor_id: ACTOR, install_id: ASSISTANT_INSTALL_ID, title: "委派子工作" });
+    const parent = store.create({ actor_id: ACTOR, title: "父工作", scope: "project-gone", origin: null, project_ref: { project_id: "project-gone", storage_key: "memory:project" } });
+    store.update(ACTOR, parent.work_id, null, { session_id: parentSession.session_id, taskboard_id: "board-1" }, false);
+    const delegatedChild = store.create({ actor_id: ACTOR, title: "委派子工作", scope: "project-gone", origin: null, project_ref: { project_id: "project-gone", storage_key: "memory:project" },
+      delegated_by: { taskboard_id: "board-1", node_id: "step-1", title: parent.title, acceptance: "完成" } });
+    store.update(ACTOR, delegatedChild.work_id, null, { session_id: childSession.session_id }, false);
+    const parentRun: AgentRunRef = { session_id: parentSession.session_id, run_id: "parent-run-1" };
+    await service.followUps.save({ work_id: parent.work_id, text: "定期同步", at: new Date(Date.now() + 3_600_000).toISOString(), label: "同步" });
+
+    const readSession = adapter.readSession.bind(adapter);
+    t.mock.method(adapter, "readSession", async (ref: Parameters<typeof readSession>[0]) => {
+      const view = await readSession(ref);
+      return ref.session_id === parentSession.session_id ? { ...view, runs: [parentRun] } : view;
+    });
+    const helpers: AgentSubagentView[] = [
+      helperView(parentRun, "helper-settled", { state: "running" }),
+      helperView(parentRun, "helper-live", { state: "running" }),
+    ];
+    const subagents = adapter.subagents! as Required<Pick<NonNullable<typeof adapter.subagents>, "list" | "listForRuns" | "command">>;
+    t.mock.method(subagents, "listForRuns", async (runs: readonly AgentRunRef[]) => runs.some(r => r.run_id === parentRun.run_id) ? helpers : []);
+    t.mock.method(subagents, "list", async (run: AgentRunRef) => run.run_id === parentRun.run_id ? helpers : []);
+    const stoppedHelpers: string[] = [];
+    t.mock.method(subagents, "command", async (_run: AgentRunRef, id: string, input: { child_run: AgentRunRef }) => {
+      if (id === "helper-settled") {
+        if (failureMode === "SUBAGENT_NOT_RUNNING") throw subagentNotRunningError();
+        return { state: "not-applied" as const, reason: "subtask already settled" };
+      }
+      stoppedHelpers.push(id);
+      return { state: "applied" as const, run: input.child_run };
+    });
+
+    let childWaitOpen = true;
+    const withdrawnChildren: Array<[string, string]> = [];
+    t.mock.method(service.delegations, "hold", async () => undefined);
+    t.mock.method(service.continuations, "view", async (w: { work_id: string }) => w.work_id === delegatedChild.work_id && childWaitOpen ? { wait: { wait_id: "w-child", state: "waiting" } } : undefined);
+    t.mock.method(service.continuations, "withdraw", async (w: { work_id: string }, reason: string) => {
+      if (w.work_id === delegatedChild.work_id) childWaitOpen = false;
+      withdrawnChildren.push([w.work_id, reason]);
+      return true;
+    });
+
+    const purged = await purgeAssistantProject(home, "project-gone", { stop: id => service.closeForProjectDeletion(id) });
+
+    assert.equal(purged, 2);
+    assert.deepEqual(stoppedHelpers, ["helper-live"], "remaining live helper is still stopped");
+    assert.deepEqual(withdrawnChildren, [[delegatedChild.work_id, "The delegating work stopped"]], "parent deletion still closes remaining activeChildren");
+    assert.deepEqual(clock.entries(), [], "follow-ups are still cancelled");
+    const grants = await host.workDelegations("prologue")!.list();
+    for (const id of [parent.work_id, delegatedChild.work_id]) {
+      const grant = grants.find(({ subject }) => subject.kind === "work" && subject.work.id === id);
+      assert.ok(grant, `delegation recorded for ${id}`);
+      assert.equal(grant.lifecycle, "ended", `delegation for ${id} finishes cleanly`);
+      assert.equal(grant.ended_reason, "deleted");
+    }
+  });
+}
+
+test("P1-11: project deletion does not swallow unexpected helper stop failures or unknown stop outcomes", { timeout: 30_000 }, async t => {
+  const home = await mkdtemp(join(tmpdir(), "molis-assistant-purge-unexpected-"));
+  const queue = new AgentReviewQueue({ permissions: testPermissionService() }), host = new AgentHost({ prompts: declaredPrompts, reviews: queue });
+  const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "system.assistant-purge-unexpected", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
+    modelConfiguration: async () => null, resolveCredential: () => null });
+  host.register(adapter);
+  const db = openHomeSqliteDatabase(home, ASSISTANT_STORE_NAME);
+  const store = new AssistantStore(db);
+  const service = new AssistantService(store, { personalSpace, host: async () => host, authority: async () => { throw new Error("No round should start"); }, projectTitle: async () => "项目", timeZone: "Asia/Shanghai" }, ACTOR);
+  t.after(async () => { db.close(); service.continuations.close(); await adapter.close(); await rm(home, { recursive: true, force: true }); });
+
+  const readSession = adapter.readSession.bind(adapter);
+  const runsBySession = new Map<string, AgentRunRef[]>();
+  const helpersByRun = new Map<string, AgentSubagentView[]>();
+  t.mock.method(adapter, "readSession", async (ref: Parameters<typeof readSession>[0]) => {
+    const view = await readSession(ref);
+    const runs = runsBySession.get(ref.session_id);
+    return runs ? { ...view, runs } : view;
+  });
+  const subagents = adapter.subagents! as Required<Pick<NonNullable<typeof adapter.subagents>, "list" | "listForRuns" | "command">>;
+  t.mock.method(subagents, "listForRuns", async (runs: readonly AgentRunRef[]) => runs.flatMap(r => helpersByRun.get(r.run_id) ?? []));
+  t.mock.method(subagents, "list", async (run: AgentRunRef) => helpersByRun.get(run.run_id) ?? []);
+  t.mock.method(subagents, "command", async (_run: AgentRunRef, id: string) => {
+    if (id === "helper-unknown") return { state: "unknown" as const };
+    throw new Error("storage offline");
+  });
+
+  for (const [id, expected] of [
+    ["helper-unknown", { code: "assistant.state", text_key: "common.conversation.unknown" }],
+    ["helper-storage-error", { message: "storage offline" }],
+  ] as const) {
+    const session = await adapter.createSession({ project_id: "project-gone", plugin_id: ASSISTANT_PLUGIN_ID, actor_id: ACTOR, install_id: ASSISTANT_INSTALL_ID, title: id });
+    const work = store.create({ actor_id: ACTOR, title: id, scope: "project-gone", origin: null, project_ref: { project_id: "project-gone", storage_key: "memory:project" } });
+    store.update(ACTOR, work.work_id, null, { session_id: session.session_id }, false);
+    const parentRun: AgentRunRef = { session_id: session.session_id, run_id: `run-${id}` };
+    runsBySession.set(session.session_id, [parentRun]);
+    helpersByRun.set(parentRun.run_id, [helperView(parentRun, id, { state: "running" })]);
+    await assert.rejects(service.closeForProjectDeletion(work.work_id), expected);
+  }
 });

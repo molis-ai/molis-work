@@ -12,7 +12,7 @@ import { MAINLINE_ARRANGE_PERMISSION, WORK_ITEM_KIND, mainlineErrors, type Mainl
   type MainlineGroup, type MainlineGroupDefault, type MainlineGroupEditRequest, type MainlineIssue, type MainlineItemCompleteRequest, type MainlineItemConvertRequest,
   type MainlineItemCreateRequest, type MainlineItemMoveRequest, type MainlineItemRemoveRequest, type MainlineItemRenameRequest, type MainlineItemResult,
   type MainlineItemSource, type MainlineObjectCompleteRequest, type MainlineObjectCompleteResult, type MainlineReadRequest, type MainlineReadResult, type MainlineResult, type MainlineSwitchRequest, type WorkItem } from "@molis-ai/molis-work-contracts/services/mainline";
-import { LINKS_SCHEMA, putLinksBack, takeLinksOf, type LinkRow } from "./links.js";
+import { LINKS_SCHEMA, pluginBehind, putLinksBack, readOrders, takeLinksOf, type LinkRow } from "./links.js";
 import { homeTransaction, readSqliteKeysetPage, withHomeDatabase, type HomeDatabaseResult, type HomeTables } from "@molis-ai/molis-work-storage";
 
 // The mainline's store (specs/work-mainline/contract-design.md §6) and work-item actions (§2–§5): one person's container of work in
@@ -119,7 +119,7 @@ function insertHoldRow(store: MainlineStore, scope: StoreScope, itemId: string, 
 export class MainlineStore {
   readonly scope: StoreScope;
   constructor(private readonly db: DatabaseSync, private readonly actorId: string, private readonly projectId: string,
-    private readonly now: () => string = () => new Date().toISOString(), changed?: (projectId: string) => void) {
+    private readonly now: () => string = () => new Date().toISOString(), changed?: (projectId: string) => void, private readonly tellsOrders = true) {
     if (!actorId || !projectId) throw new ActionError("actions.scope_mismatch", "Mainline access requires a person in a project", { text_key: "common.error.forbidden" });
     this.scope = { db, actorId, projectId, now, ...(changed ? { changed } : {}) };
   }
@@ -141,7 +141,8 @@ export class MainlineStore {
     const named = new Set([...arrangement.groups.flatMap(group => group.items.map(entry => entry.item_id)), ...completed]);
     const items = (this.db.prepare("SELECT item_id, name, source_kind, source_id, created_at FROM mainline_items WHERE owner_actor_id = ? AND project_id = ? ORDER BY created_at, item_id")
       .all(this.actorId, this.projectId) as ItemRow[]).filter(row => named.has(row.item_id)).map(row => ({ ...itemOfRow(row), ...(arrangement.detached?.[row.item_id] ? { was: arrangement.detached[row.item_id]! } : {}) }));
-    return { revision, items, groups: arrangement.groups, completed, completed_total: arrangement.completed.length, current: arrangement.current, recent: arrangement.recent, first: arrangement.first ?? null };
+    return { revision, items, groups: arrangement.groups, completed, completed_total: arrangement.completed.length, current: arrangement.current, recent: arrangement.recent, first: arrangement.first ?? null,
+      orders: this.tellsOrders ? readOrders(this.scope).filter(({ first, then }) => named.has(first) && named.has(then) && !completed.includes(then)) : [] };
   }
   held(itemId: string): ActionSubject[] {
     if (!this.item(itemId)) throw missing();
@@ -397,7 +398,7 @@ export interface MainlineItemPorts {
 export function withMainlineStore<T>(ports: MainlineItemPorts, caller: ActionCallContext, work: (store: MainlineStore) => HomeDatabaseResult<T>): T {
   const projectId = caller.project_id;
   if (!projectId) throw new ActionError("actions.project_required", "Mainline needs a project", { text_key: "workbench.mainline.error.project-required" });
-  return withHomeDatabase(ports.homeDirectory, MAINLINE_HOME_TABLES, library => work(new MainlineStore(library.writer, caller.actor_id, projectId, ports.now, ports.changed)));
+  return withHomeDatabase(ports.homeDirectory, MAINLINE_HOME_TABLES, library => work(new MainlineStore(library.writer, caller.actor_id, projectId, ports.now, ports.changed, !pluginBehind(caller))));
 }
 export type ItemDeclaration = OwnedPresentationObject & { readonly provider_id: string };
 

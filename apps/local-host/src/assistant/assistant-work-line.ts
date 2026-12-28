@@ -71,14 +71,15 @@ export interface AssistantLineRow { subject: ActionSubject; title: string; work_
 export interface AssistantLineOrder {
   /** What the person can do now, first to last, and why it stands there. */
   now: Array<AssistantLineRow & { why: WorkPath["now"][number]["reason"]["code"]; day?: string }>;
-  ahead: Array<AssistantLineRow & { how: WorkPath["ahead"][number]["way"]["code"]; day?: string }>;
+  /** `after`: the work item the person put before it. */
+  ahead: Array<AssistantLineRow & { how: WorkPath["ahead"][number]["way"]["code"]; day?: string; after?: string }>;
   /** Open work items nothing on the line belongs to: nobody is on them now. */
   quiet: string[];
 }
 const row = ({ subject, title, item_id }: WorkPath["now"][number] | WorkPath["ahead"][number]): AssistantLineRow => ({ subject: { kind: subject.kind, id: subject.id }, title, ...(item_id === undefined ? {} : { work_item_id: item_id }) });
 export const lineOrder = (path: WorkPath): AssistantLineOrder => ({
   now: path.now.map(step => ({ ...row(step), why: step.reason.code, ...("at" in step.reason ? { day: step.reason.at } : {}) })),
-  ahead: path.ahead.map(step => ({ ...row(step), how: step.way.code, ...("at" in step.way && step.way.at !== null ? { day: step.way.at } : {}) })), quiet: path.idle });
+  ahead: path.ahead.map(step => ({ ...row(step), how: step.way.code, ...("at" in step.way && step.way.at !== null ? { day: step.way.at } : {}), ...(step.way.code === "after" ? { after: step.way.first } : {}) })), quiet: path.idle });
 
 /** The person's line and its task table, read as them through the mainline service and put in order by the rule their page runs. */
 export async function readPersonPath(client: Client, putOffs: WorkPathInput["putOffs"], at = new Date()): Promise<{ path: WorkPath; table: WorkLineReadResult["table"]; mainline: MainlineReadResult["mainline"]; issues: WorkLineReadResult["issues"] }> {
@@ -89,6 +90,7 @@ export async function readPersonPath(client: Client, putOffs: WorkPathInput["put
   const key = (subject: ActionSubject) => JSON.stringify([subject.kind, subject.id]);
   const items = new Map([...read.counts?.task_items ?? [], ...read.counts?.subject_items ?? []].map(one => [key(one.subject), one.item_id]));
   return { mainline: read.mainline, issues: line.issues, table: { ...line.table, tasks: toldOnce({ tasks: line.table.tasks, events: [] }).tasks }, path: workPathOf({ events: line.events, tasks: line.table.tasks, mainline: read.mainline, itemOf: subject => subject.kind === WORK_ITEM_KIND ? subject.id : items.get(key(subject)),
+    nameOf: id => read.mainline.items.find(item => item.item_id === id)?.name,
     completes: new Set(read.sources.filter(source => source.complete).map(source => source.kind)), putOffs, now, dayOf: value => localDate(new Date(value)) }) };
 }
 

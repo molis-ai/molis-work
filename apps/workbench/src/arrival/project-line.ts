@@ -2,7 +2,7 @@ import type { OpenTarget } from "@molis-ai/molis-work-contracts/platform/actions
 import type { WorkPathAhead, WorkPathReason } from "@molis-ai/molis-work-contracts/services/work-line";
 import { escapeHtml, format, icon, localDate, renderButton, renderSkeleton, t, type PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { stop } from "../matters-parts.js";
-import { dayWords, leadOf, whyWords } from "../matters-words.js";
+import { dayWords, leadOf, ownReason, whyWords } from "../matters-words.js";
 
 /**
  * A project's line of matters as the project list shows it (docs/design/whole-product, 项目入口): the last thing done, the one before the
@@ -19,7 +19,7 @@ export interface ProjectLine {
   /** How many things wait for the person there. */
   waiting: number;
   past: { title: string; at: string } | null;
-  now: { title: string; reason: WorkPathReason; said?: string; matter?: string; open: LineOpen; source?: { icon: string; title: string } } | null;
+  now: { title: string; reason: WorkPathReason; said?: string; matter?: string; /** The matter it follows, or that waits for it, by an order the person gave. */ other?: string; open: LineOpen; source?: { icon: string; title: string } } | null;
   rows: ProjectLineRow[];
   /** A source did not answer, so there may be more than this. Kept all the same: one that never answers must not hold the line where it was. */
   partial?: true;
@@ -61,6 +61,7 @@ export function agoWords(iso: string, now = new Date()): string {
 
 /** What was due the day it was kept is overdue once that day has gone by, whether or not the project was opened since. */
 function reasonNow(reason: WorkPathReason): WorkPathReason {
+  if (reason.code === "turn") return reason.of ? { ...reason, of: reasonNow(reason.of) as typeof reason.of } : reason;
   return reason.code === "due" && localDate(new Date(reason.at)) < localDate(new Date()) ? { ...reason, code: "overdue" } : reason;
 }
 
@@ -68,7 +69,7 @@ const say = (words: string, more = "") => `<p class="credits-say"><span>${escape
 
 /** When one that follows stands: the day it has, or since when it waits. One under way, or that nobody is on, has none. */
 function whenOf({ way }: ProjectLineRow): string {
-  if (way.code === "waiting") return "at" in way.reason ? dayWords(way.reason.at) : "since" in way.reason ? agoWords(way.reason.since) : "";
+  if (way.code === "waiting") { const own = ownReason(way.reason); return own && "at" in own ? dayWords(own.at) : own && "since" in own ? agoWords(own.since) : ""; }
   return way.code === "paused" ? t.text("workbench.matters.when-you-say") : "at" in way && way.at ? dayWords(way.at) : "";
 }
 
@@ -81,7 +82,7 @@ export function renderProjectLine({ project_id, personal, line, live, descriptio
   if (!past && !now && !rows.length) return line.partial ? renderProjectLineFailed() : say(description ?? line.about ?? t.text(personal ? "workbench.project-line.begin-personal" : "workbench.project-line.begin"));
   const before = past ? stop("done", "past", icon("check"), `<time>${escapeHtml(dayWords(past.at))}</time><span>${escapeHtml(past.title)}</span>`) : `<div class="mt-stop" data-stop="none" aria-hidden="true"></div>`;
   const front = now ? stop("now", "now", "", `<a class="credits-now" ${href(now.open)}><span class="mt-lead"><b>${escapeHtml(leadOf(reasonNow(now.reason)))}</b></span><strong class="mt-title">${escapeHtml(now.title)}</strong>`
-      + `<span class="credits-why">${escapeHtml(whyWords(reasonNow(now.reason), now.said, now.matter))}</span>${now.source ? `<span class="mt-source">${icon(now.source.icon as PluginIconName)}<b>${escapeHtml(now.source.title)}</b>${icon("chevron-right")}</span>` : ""}</a>`)
+      + `<span class="credits-why">${escapeHtml(whyWords(reasonNow(now.reason), now.said, now.matter, now.other))}</span>${now.source ? `<span class="mt-source">${icon(now.source.icon as PluginIconName)}<b>${escapeHtml(now.source.title)}</b>${icon("chevron-right")}</span>` : ""}</a>`)
     : stop("clear", "clear", icon("check"), `<strong class="mt-title">${escapeHtml(t.text(rows.length || line.partial ? "workbench.matters.clear" : "workbench.project-line.all-done"))}</strong>`);
   const after = rows.map((row, at) => {
     const when = whenOf(row), kind = row.way.code === "waiting" ? "next" : row.way.code === "running" && live ? "running" : "ahead";

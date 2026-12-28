@@ -30,7 +30,8 @@ export interface MattersHost {
   toast(message: unknown, error?: boolean): void;
   undoable(message: string, undo: () => void): void;
   openPlace(place: { readonly kind?: string; readonly surface: string; readonly id: string | null; readonly title: string }): void;
-  openObject(subject: ActionSubject): Promise<boolean>;
+  /** `beside`: next to what is in front, which stays. */
+  openObject(subject: ActionSubject, beside?: boolean): Promise<boolean>;
   pluginTitle(surface: string): string;
   /** What is in front of the person now. */
   front(): { readonly surface: string; readonly id: string | null } | null;

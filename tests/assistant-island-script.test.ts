@@ -2248,6 +2248,7 @@ test("P2-12: Matters rail and strip distinguish data-mt-back from data-mt-go, ke
       completed: [],
       completed_total: 0,
       first: null,
+      orders: [],
     },
     resolved: {
       i1: {

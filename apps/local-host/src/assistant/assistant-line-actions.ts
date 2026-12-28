@@ -89,8 +89,8 @@ export const ASSISTANT_TASK_TABLE_ACTION = own<InferActionInput<typeof taskTable
   output_schema: { type: "object", properties: { tasks: { type: "array", items: { type: "object", properties: { subject: SUBJECT, title: { type: "string" }, state: { type: "string" }, step: { type: "string" },
     waiting: { type: "boolean" }, who: { type: "string" }, from: { type: "string" }, serves: { type: "array", items: SUBJECT }, asks: { type: "array", items: { type: "string" } }, updated_at: { type: "string" } },
     required: ["subject", "title", "state", "waiting", "who", "from", "serves", "asks", "updated_at"] } },
-    line: { type: "object", properties: { now: { type: "array", items: { type: "object", properties: { ...LINE_ROW, why: { enum: ["chosen", "asked", "stuck", "overdue", "due", "arrived"] } }, required: ["subject", "title", "why"] } },
-      ahead: { type: "array", items: { type: "object", properties: { ...LINE_ROW, how: { enum: ["dated", "put_off", "running", "paused"] } }, required: ["subject", "title", "how"] } },
+    line: { type: "object", properties: { now: { type: "array", items: { type: "object", properties: { ...LINE_ROW, why: { enum: ["chosen", "turn", "asked", "stuck", "overdue", "due", "arrived", "waited"] } }, required: ["subject", "title", "why"] } },
+      ahead: { type: "array", items: { type: "object", properties: { ...LINE_ROW, how: { enum: ["dated", "put_off", "running", "paused", "after"] }, after: { type: "string" } }, required: ["subject", "title", "how"] } },
       quiet: { type: "array", items: { type: "string" } } }, required: ["now", "ahead", "quiet"] },
     unreadable: { type: "array", items: { type: "string" } } },
     required: ["tasks", "line", "unreadable"] } } });

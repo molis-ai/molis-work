@@ -18,7 +18,7 @@ const event = (id: string, more: Partial<WorkLineEvent> = {}): WorkLineEvent => 
 const task = (id: string, more: Partial<BackgroundTaskRow> = {}): BackgroundTaskRow => ({ id, source: { capability_id: "x.tasks", provider_id: "x" }, origin: { surface: "x", title: "X", icon: "x" }, subject: subject(id), title: id,
   state: "running", details: [], waiting: false, updated_at: at(-1), executor: { kind: "assistant", label: "编辑" }, serves: [subject(id)], scope: "project", commands: [], decisions: [], open: null, ...more });
 const asks = (id: string, hours: number, more: Partial<BackgroundTaskRow> = {}) => task(id, { state: "approval", waiting: true, updated_at: at(hours), ...more });
-const read = (more: Partial<WorkPathInput>) => workPathOf({ events: [], tasks: [], mainline: { groups: [], first: null }, itemOf: () => undefined, completes: new Set(["todo"]), putOffs: [], now: NOW,
+const read = (more: Partial<WorkPathInput>) => workPathOf({ events: [], tasks: [], mainline: { groups: [], first: null, orders: [] }, itemOf: () => undefined, completes: new Set(["todo"]), putOffs: [], now: NOW,
   // UTC days, so the test says the same everywhere.
   dayOf: value => new Date(value).toISOString().slice(0, 10), ...more });
 const now = (path: ReturnType<typeof read>) => path.now.map(step => [step.subject.id, step.reason.code]);
@@ -28,7 +28,7 @@ test("who stopped for the person comes first, longest wait first; then what went
     events: [event("mail-b", { needs_attention: true }), event("mail-a", { needs_attention: true }), event("due", { subject: subject("due", "todo"), scheduled_at: at(3), wing: "next" }),
       event("late", { subject: subject("late", "todo"), scheduled_at: at(-30), wing: "next" })],
     tasks: [asks("new", -1), asks("old", -5), task("broken", { state: "failed" })],
-    mainline: { first: null, groups: [{ group_id: "now", items: [{ item_id: "A", pinned: false }, { item_id: "B", pinned: false }] }] },
+    mainline: { first: null, orders: [], groups: [{ group_id: "now", items: [{ item_id: "A", pinned: false }, { item_id: "B", pinned: false }] }] },
     itemOf: one => ({ "mail-a": "A", "mail-b": "B" } as Record<string, string>)[one.id],
   });
   assert.deepEqual(now(path), [["old", "asked"], ["new", "asked"], ["broken", "stuck"], ["late", "overdue"], ["due", "due"], ["mail-a", "arrived"], ["mail-b", "arrived"]]);
@@ -37,8 +37,30 @@ test("who stopped for the person comes first, longest wait first; then what went
 
 test("what the person chose goes first and says so; it changes nothing once it is no longer there", () => {
   const tasks = [asks("old", -5), asks("new", -1)], groups: never[] = [];
-  assert.deepEqual(now(read({ tasks, mainline: { groups, first: subject("new") } })), [["new", "chosen"], ["old", "asked"]]);
-  assert.deepEqual(now(read({ tasks, mainline: { groups, first: subject("gone") } })), [["old", "asked"], ["new", "asked"]]);
+  assert.deepEqual(now(read({ tasks, mainline: { groups, orders: [], first: subject("new") } })), [["new", "chosen"], ["old", "asked"]]);
+  assert.deepEqual(now(read({ tasks, mainline: { groups, orders: [], first: subject("gone") } })), [["old", "asked"], ["new", "asked"]]);
+});
+
+test("122-3 what waits for another matter stands ahead until that one is done, then it is its turn and says so; the person's own choice goes before both", () => {
+  const groups = [{ group_id: "now", items: ["A", "B", "C"].map(item_id => ({ item_id, pinned: false })) }], orders = [{ first: "A", then: "B" }], itemOf = (one: { id: string }) => ({ old: "C", dep: "B", gate: "A" } as Record<string, string>)[one.id];
+  const tasks = [asks("old", -5), asks("gate", -2), asks("dep", -1)], mainline = { first: null, orders, groups }, done = { ...mainline, groups: [{ group_id: "now", items: groups[0]!.items.slice(1) }] };
+  const behind = read({ tasks, mainline, itemOf });
+  assert.deepEqual([now(behind), behind.ahead.map(step => [step.subject.id, step.way])], [[["old", "asked"], ["gate", "asked"]], [["dep", { code: "after", first: "A" }]]]);
+  assert.deepEqual(now(read({ tasks, mainline: { ...mainline, first: subject("dep") }, itemOf })), [["dep", "chosen"], ["old", "asked"], ["gate", "asked"]]);
+  const turn = read({ tasks: [tasks[0]!, tasks[2]!], mainline: done, itemOf });
+  assert.deepEqual([now(turn), turn.now[0]!.reason], [[["dep", "turn"], ["old", "asked"]], { code: "turn", after: "A", of: { code: "asked", who: "编辑", since: at(-1) } }], "before what has waited longer");
+  assert.deepEqual(now(read({ tasks, mainline, itemOf, finished: new Set(["A"]) }))[0], ["dep", "turn"], "its own plugin calls the first one done");
+
+  const nothing = { mainline, itemOf, nameOf: (id: string) => `matter ${id}` }, idle = read(nothing), up = read({ ...nothing, mainline: done });
+  assert.deepEqual([idle.idle, idle.ahead.map(step => [step.item_id, step.title, step.way.code]), idle.now.map(step => [step.item_id, step.title, step.reason])], [["C"], [["B", "matter B", "after"]], [["A", "matter A", { code: "waited", by: "B" }]]], "with nothing on the line it is said to wait, and what it waits for comes up: only the person can say that is done");
+  assert.deepEqual(read({ ...nothing, tasks: [task("gate")] }).now, [], "somebody is on it, so it ends by itself");
+  assert.deepEqual(read({ ...nothing, mainline: { ...mainline, orders: [...orders, { first: "C", then: "A" }] } }).now.map(step => step.item_id), ["C"], "in a chain only the head of it");
+  assert.deepEqual([up.now.map(step => [step.subject.id, step.title, step.reason]), up.idle], [[["B", "matter B", { code: "turn", after: "A" }]], ["C"]], "and comes up by its name");
+  assert.deepEqual(read({ ...nothing, mainline: done, putOffs: [{ object_id: "B", mark: waitingMark([]), until: "changed" }] }).ahead[0]?.way.code, "put_off");
+  assert.deepEqual(read({ ...nothing, mainline: done, tasks: [task("dep")] }).now, [], "somebody is on it: it comes by itself");
+  const three = [...orders, { first: "C", then: "B" }];
+  assert.equal(read({ ...nothing, mainline: { ...done, orders: three } }).ahead[0]?.way.code, "after", "behind two, it waits for both");
+  assert.deepEqual(read({ ...nothing, mainline, finished: new Set(["B"]) }).ahead, [], "one that is done waits for nothing");
 });
 
 test("what comes by itself is ahead: a day, whoever is on it, a conversation that stopped with steps left; a day of a kind nothing can complete is never something to do", () => {
@@ -71,7 +93,7 @@ test("what was settled in a conversation is behind now and hides nothing the con
 
 test("a matter nothing on the line belongs to has not started; one behind a task that serves something else is found through it", () => {
   const path = read({ tasks: [asks("part", -1, { serves: [subject("chat")] })], itemOf: one => one.id === "chat" ? "A" : undefined,
-    mainline: { first: null, groups: [{ group_id: "now", items: [{ item_id: "A", pinned: false }, { item_id: "B", pinned: false }] }] } });
+    mainline: { first: null, orders: [], groups: [{ group_id: "now", items: [{ item_id: "A", pinned: false }, { item_id: "B", pinned: false }] }] } });
   assert.equal(path.now[0]!.item_id, "A");
   assert.deepEqual(path.idle, ["B"]);
 });

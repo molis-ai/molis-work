@@ -69,7 +69,7 @@ function harness() {
       { id: "row-2", source: { capability_id: "assistant.background.tasks", provider_id: "system.assistant.rules" }, origin: { surface: "assistant", title: "助理", icon: "assistant" }, subject: subject("tracked"), title: "整理访谈",
         state: "approval", details: [], waiting: true, updated_at: at(47), executor: { kind: "assistant", label: "助理" }, serves: [subject("tracked")], scope: "project", commands: [],
         decisions: [{ id: "r1", ask: "把访谈整理成三段", changes: [{ label: "标题", value: "访谈纪要" }], answers: [{ role: "approve", action: { capability_id: "assistant.background.decide", provider_id: "system.assistant.rules" }, input: { work_id: "tracked", review_id: "r1", version: "v-r1", decision: "approve" }, summary: "同意" }] }], open: null }] };
-      return { table, path: workPathOf({ events: [], tasks: table.tasks, mainline: { groups: [{ group_id: "now", items: [{ item_id: "it-1", pinned: false }, { item_id: "it-2", pinned: false }] }], first: null },
+      return { table, path: workPathOf({ events: [], tasks: table.tasks, mainline: { groups: [{ group_id: "now", items: [{ item_id: "it-1", pinned: false }, { item_id: "it-2", pinned: false }] }], first: null, orders: [] },
         itemOf: one => one.id === "tracked" ? "it-1" : undefined, completes: new Set(), putOffs: [], now: WINDOW.now, dayOf: value => value.slice(0, 10) }) }; },
     settled: project => project === "p1" ? settled : [],
   };

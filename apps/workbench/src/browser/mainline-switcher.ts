@@ -5,13 +5,13 @@ import { mountSwitcherCreate } from "./mainline-create.js";
 import { installMatters, openMatters } from "./matters/loader.js";
 import type { MattersHost } from "./matters/ports.js";
 import {
-  buildWorkItemSummaries, escapeHtml as e, icon, otherItemsWaitingCount,
+  buildWorkItemSummaries, escapeHtml as e, icon, otherItemsWaitingCount, subjectsBehind,
   t as uiText, type MainlineResolvedItem, type MainlineViewResponse, type WorkItemChangedDetail, countedForPerson,
 } from "./mainline-ui.js";
 import { groupDisplayName, itemDisplayTitle, showUndoOrToast } from "./mainline-names.js";
 
 const EMPTY_VIEW: MainlineViewResponse = {
-  mainline: { revision: "", current: null, items: [], groups: [], recent: [], completed: [], completed_total: 0, first: null },
+  mainline: { revision: "", current: null, items: [], groups: [], recent: [], completed: [], completed_total: 0, first: null, orders: [] },
   resolved: {},
   counts: { items: {}, groups: {} },
   sources: [],
@@ -37,7 +37,7 @@ export interface MainlineSwitcherHost {
   openHome(): void;
   /** The panels of the bottom bar's circles: the matters are in the 项目 one. */
   readonly menus: import("./shell/bar-menus.js").BarMenus;
-  openObject(subject: { kind: string; id: string }): Promise<boolean>;
+  openObject(subject: { kind: string; id: string }, beside?: boolean): Promise<boolean>;
   /** What the page of all matters needs of the workbench; without it (a page with no bar) there is none. */
   readonly matters?: Pick<MattersHost, "line" | "openPlace" | "pluginTitle" | "front" | "ask" | "putIn" | "column">;
 }
@@ -172,7 +172,7 @@ function announceWorkItemChange(current: MainlineViewResponse, previousId: strin
   const detail: WorkItemChangedDetail = {
     item_id: id, item_name: id ? itemDisplayTitle(res, item?.name) : null, previous_id: previousId, first_entry: firstEntry,
     source: item?.source ?? null, other_waiting: otherItemsWaitingCount(current, id),
-    sources: current.sources, items: buildWorkItemSummaries(current), task_items: current.task_items,
+    sources: current.sources, items: buildWorkItemSummaries(current), task_items: current.task_items, behind: subjectsBehind(current),
   };
   document.dispatchEvent(new CustomEvent("molis-work:work-item-changed", { detail }));
 }

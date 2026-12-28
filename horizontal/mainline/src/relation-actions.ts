@@ -4,7 +4,7 @@ import { mainlineErrors, WORK_ITEM_KIND, type WorkItem } from "@molis-ai/molis-w
 import type { ObjectTouches, Relation, RelationDecideRequest, RelationDecideResult, RelationsFindRequest, RelationsFindResult, RelationUndoRequest } from "@molis-ai/molis-work-contracts/services/relations";
 import { actionErrorKind, resolveActionSubject } from "@molis-ai/molis-work-plugin-sdk";
 import { withMainlineStore, type MainlineItemPorts } from "./items.js";
-import { dropLink, other, readLinks, writeLink, type StoredLink } from "./links.js";
+import { dropLink, other, pluginBehind, readLinks, writeLink, type StoredLink } from "./links.js";
 import { type BareRelation, pairOf, relationsAmong, type FoundRelation, type RelationConversation } from "./relations.js";
 
 /** One conversation, by what stands for it in a matter, the closest first: the matter it was opened in, or an object a matter may hold. */
@@ -93,9 +93,7 @@ async function standing(caller: ActionCallContext, ports: MainlineItemPorts, rel
 
 /** One of the person's own calls or their Assistant's, never one with a plugin behind it: what the person is doing is not told to a plugin here (S-plugin-context). */
 function assertNoPlugin(caller: ActionCallContext): void {
-  if (caller.principal?.kind === "plugin" || caller.host_plugin || caller.delegated_by !== undefined || caller.enclosing_plugins?.length || caller.answers_plugins?.length) {
-    throw new ActionError("actions.forbidden", "Relations between work items are not given to plugins", { text_key: "common.error.forbidden" });
-  }
+  if (pluginBehind(caller)) throw new ActionError("actions.forbidden", "Relations between work items are not given to plugins", { text_key: "common.error.forbidden" });
 }
 
 interface Candidate { readonly relation_id: string; readonly link?: StoredLink; readonly one: BareRelation }
@@ -169,8 +167,9 @@ export async function decideRelation(caller: ActionExecutionContext, client: Act
   const names = namesFor(caller, client, matters), one = candidate && await tell(candidate, matters, names), first = request.choice === "first" ? request.first : null;
   if (!one && names.failed()) throw mainlineErrors.source_unavailable("What the relation is about cannot be read now", { key: "workbench.mainline.error.relation-unread" });
   const orders = one?.kind === "contention" && (first === one.a.item_id || first === one.b.item_id);
-  // Only what is still for the person to settle, and only an answer it can be given: nothing is asked about two matters that merely share something.
-  if (!candidate || !one || one.state !== "open" || one.kind === "related" || first === undefined || first !== null && !orders) {
+  // Only what is still for the person to settle, and only an answer it can be given: nothing is asked about two matters that merely share something. An
+  // order they made may be put away as well: each goes its own way then, and it is not asked again. Taken back, it is.
+  if (!candidate || !one || one.state !== "open" && !(one.state === "linked" && request.choice === "dismiss") || one.kind === "related" || first === undefined || first !== null && !orders) {
     throw mainlineErrors.relation_changed("The relation no longer stands as it was shown", { key: "workbench.mainline.error.relation-changed" });
   }
   await caller.beforeEffect();

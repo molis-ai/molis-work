@@ -116,7 +116,7 @@ function mountWorkLineAndSearch(
   refs: ShellRefs,
   ui: ShellUi,
   itemTabs: string[],
-  openObject: (subject: { kind: string; id: string }) => Promise<boolean>,
+  openObject: (subject: { kind: string; id: string }, beside?: boolean) => Promise<boolean>,
 ) {
   const { route, readText, project, editing, navigation, documents, tabWorkspace: tw } = page;
   const { showToast } = editing;
@@ -211,7 +211,7 @@ function mountHomeAndDeferred(
   ui: ShellUi,
   barMenus: ReturnType<typeof createBarMenus>,
   api: DeferredHost["api"],
-  openObject: (subject: { kind: string; id: string }) => Promise<boolean>,
+  openObject: (subject: { kind: string; id: string }, beside?: boolean) => Promise<boolean>,
 ) {
   const { route, readText, project, editing, tabWorkspace: tw } = page;
   const { showToast } = editing;
@@ -337,7 +337,7 @@ function mountMainlineWidgets(
   page: Shell,
   refs: ShellRefs,
   barMenus: ReturnType<typeof createBarMenus>,
-  openObject: (subject: { kind: string; id: string }) => Promise<boolean>,
+  openObject: (subject: { kind: string; id: string }, beside?: boolean) => Promise<boolean>,
   workLine: ReturnType<typeof globalThis.molisWorkHomeView.installWorkBar> | undefined,
 ) {
   const { route, project, editing, navigation, tabWorkspace: tw } = page;
@@ -408,7 +408,7 @@ function mountAssistantAndSurfaces(
   ui: ShellUi,
   barMenus: ReturnType<typeof createBarMenus>,
   itemTabs: string[],
-  openObject: (subject: { kind: string; id: string }) => Promise<boolean>,
+  openObject: (subject: { kind: string; id: string }, beside?: boolean) => Promise<boolean>,
   workLine: ReturnType<typeof globalThis.molisWorkHomeView.installWorkBar> | undefined,
   shared: {
     interaction: ReturnType<typeof mountHomeAndDeferred>["interaction"];

@@ -60,7 +60,7 @@ export interface RelationsFindRequest { item_id?: string; subject?: ActionSubjec
 export interface RelationsFindResult { relations: Relation[]; since: string; missing: RelationsMissing[] }
 export interface RelationDecideRequest {
   relation_id: string;
-  /** `first`: the matter named in `first` goes before the other; `dismiss`: seen, or not wanted. */
+  /** `first`: the matter named in `first` goes before the other; `dismiss`: seen, or not wanted, an order the person made too: neither goes first then. */
   choice: "first" | "dismiss";
   first?: string;
 }

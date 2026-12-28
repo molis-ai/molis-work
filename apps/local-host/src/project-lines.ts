@@ -1,5 +1,5 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { placeOf, PROJECT_LINE_ROWS, projectLineRunning, renderProjectLine, type ProjectLine, type ProjectLineRow } from "@molis-ai/molis-work-app-workbench";
+import { otherMatter, placeOf, PROJECT_LINE_ROWS, projectLineRunning, renderProjectLine, type ProjectLine, type ProjectLineRow } from "@molis-ai/molis-work-app-workbench";
 import { ActionError, type ActionDefinition, type ActionSubject, type BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { mainlineActions, type WorkItem } from "@molis-ai/molis-work-contracts/services/mainline";
@@ -48,13 +48,13 @@ async function readLine(host: HostPersonEntry, home: string, project: LocalHostP
     if (title) rows.push({ title, way: { code: "resting" }, open: null });
   }
   // What was settled in a conversation on the way is told there: it carries the words that were approved, a whole command among them.
-  const done = path.done.find(event => !event.along_the_way), matter = first && await nameOf(first.item_id), source = first && (first.asks[0]?.origin ?? first.event?.origin);
+  const done = path.done.find(event => !event.along_the_way), matter = first && await nameOf(first.item_id), other = first && await nameOf(otherMatter(first.reason)), source = first && (first.asks[0]?.origin ?? first.event?.origin);
   const nothing = !first && !rows.length && !done && !issues.length;
   return {
     // Counted as the head of the line counts: what stopped for them. A day that went by is shown, and is no one waiting.
     read_at: now.toISOString(), waiting: path.now.filter(step => step.asks.length || step.event?.waiting).length, past: done ? { title: done.title, at: done.occurred_at } : null, rows,
-    now: first ? { title: first.title, reason: first.reason, open: openOf(placeOf(first)), ...(first.reason.code === "arrived" && first.event?.summary ? { said: first.event.summary } : {}),
-      ...(matter && matter !== first.title ? { matter } : {}), ...(source ? { source: { icon: source.icon, title: source.title } } : {}) } : null,
+    now: first ? { title: first.title || matter || "", reason: first.reason, ...(other ? { other } : {}), open: openOf(placeOf(first)), ...(first.reason.code === "arrived" && first.event?.summary ? { said: first.event.summary } : {}),
+      ...(matter && first.title && matter !== first.title ? { matter } : {}), ...(source ? { source: { icon: source.icon, title: source.title } } : {}) } : null,
     ...(issues.length ? { partial: true as const } : {}), ...(nothing ? await aboutOf(client) : {}),
   };
 }

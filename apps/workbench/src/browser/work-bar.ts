@@ -354,7 +354,7 @@ export function installWorkBar(host: WorkBarHost): WorkBarHandle | undefined {
   const projectCache = `molis.work-line.last:${document.body.dataset.projectId ?? ""}`;
   let events = new Map<string, WorkLineEvent>(), issues: readonly MainlineIssue[] = [], shown = "", focused = "", pressing = "", paged = "", followed = false;
   let activeItemId: string | null = null, otherItemsWaiting = 0, knownAt: string | null = null, unread = false, tasksReady = false;
-  let taskItems: Readonly<Record<string, { readonly item_id: string; readonly name: string }>> = {};
+  let taskItems: Readonly<Record<string, { readonly item_id: string; readonly name: string }>> = {}, behind: ReadonlySet<string> = new Set();
   const itemScope = () => Boolean(activeItemId && !lineIsWhole());
   const cacheKey = () => itemScope() ? projectCache + ":item:" + activeItemId : projectCache;
   const focusKey = () => projectCache + ":focus:" + (activeItemId ?? "");
@@ -364,8 +364,9 @@ export function installWorkBar(host: WorkBarHost): WorkBarHandle | undefined {
   const wing = (id: WorkListId) => wingOf(events, id);
   const askingEvents = () => waitingEventsOf(events);
   const putOffs = createPutOffs(request, () => [...askingEvents().map(event => eventWaiting(event, tasks)), ...tasks.loose().map(task => taskWaiting(task, tasks))], () => { list.draw(); cardStack.paint(); tellMatters(); }, again);
-  const waitingEvents = () => askingEvents().filter(event => !putOffs.has(eventWaiting(event, tasks)));
-  const looseTasks = () => tasks.loose().filter(task => !putOffs.has(taskWaiting(task, tasks)));
+  // What the person put off does not wait for them now, nor what is in a matter they put behind another one.
+  const waitingEvents = () => askingEvents().filter(event => !putOffs.has(eventWaiting(event, tasks)) && ![event.subject, ...tasks.asking(event.subject).map(task => task.subject)].some(subject => behind.has(keyOf(subject))));
+  const looseTasks = () => tasks.loose().filter(task => !putOffs.has(taskWaiting(task, tasks)) && !behind.has(keyOf(task.subject)));
   const toLook = () => (host.attention?.() ?? []).filter(subject =>
     (!itemScope() || taskItems[keyOf(subject)]?.item_id === activeItemId)
     && !askingEvents().some(e => keyOf(e.subject) === keyOf(subject)) && !tasks.loose().some(t => keyOf(t.subject) === keyOf(subject)));
@@ -528,9 +529,9 @@ export function installWorkBar(host: WorkBarHost): WorkBarHandle | undefined {
     checking(since ?? ""); tasks.offline(since ? format.date(since, "time") : ""); list.draw();
   });
   document.addEventListener("molis-work:work-item-changed", event => {
-    const detail = (event as CustomEvent<{ item_id?: string | null; other_waiting?: number; task_items?: typeof taskItems }>).detail;
+    const detail = (event as CustomEvent<{ item_id?: string | null; other_waiting?: number; task_items?: typeof taskItems; behind?: readonly string[] }>).detail;
     const prevItem = activeItemId; activeItemId = detail?.item_id ?? null;
-    otherItemsWaiting = typeof detail?.other_waiting === "number" ? detail.other_waiting : 0; taskItems = detail?.task_items ?? {};
+    otherItemsWaiting = typeof detail?.other_waiting === "number" ? detail.other_waiting : 0; taskItems = detail?.task_items ?? {}; behind = new Set(detail?.behind ?? []);
     if (prevItem !== activeItemId) {
       delete document.body.dataset.workLineScope; cards.setItem(activeItemId); paged = ""; pressing = ""; followed = false;
       try { focused = sessionStorage.getItem(focusKey()) ?? ""; } catch { focused = ""; }

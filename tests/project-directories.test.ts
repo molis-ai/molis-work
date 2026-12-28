@@ -1,3 +1,4 @@
+import "./fixtures/host-provisions.js";
 import assert from "node:assert/strict";
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -15,6 +16,7 @@ import {
   projectOutputWorkspaceId,
   ProjectsModule,
 } from "@molis-ai/molis-work-module-projects";
+import { localizeActionErrorResponse, readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import { openTestSqlite, type SqliteDatabase } from "@molis-ai/molis-work-test-kit/sqlite";
 
 /** A Home in a temporary directory, with `projects/` and an `outputs/` that is not made yet, and folders outside it to link. */
@@ -353,6 +355,47 @@ test("SSC-27 a folder for another device's directory may not be in the Home, hol
     const freshInHome = join(env.home, "fresh");
     mkdirSync(freshInHome);
     assert.throws(() => change(env, id, { kind: "repair", workspace_id: awayId, workspace_path: freshInHome }), refusedWith("actions.input_invalid"));
+  });
+});
+
+test("SSC-27 mapping a folder treats a name starting with two dots as a complete path segment", () => {
+  withHome(env => {
+    const project = env.create("目录映射");
+    const name = "..notes";
+    const privateFolder = join(env.home, name);
+    mkdirSync(privateFolder);
+    const original = env.projects.query.projectDirectories(project);
+    const map = (workspace_path: string) => personChange(env, project, {
+      kind: "map_source",
+      source_workspace_id: "workspace-from-laptop",
+      target: { workspace_path },
+    });
+    assert.throws(() => map(privateFolder), error => {
+      const key = "workbench.projects.error.folder-overlaps-data";
+      refusedWith("actions.input_invalid", key)(error);
+      const responses = ["zh", "en", "ja"].map(locale => {
+        const { body, status } = localizeActionErrorResponse(error, locale);
+        assert.equal(status, 400);
+        assert.equal(body.error, readWorkbenchText(key, locale));
+        assert.ok(!body.error.includes(env.home));
+        return body.error;
+      });
+      assert.equal(new Set(responses).size, responses.length);
+      return true;
+    });
+    assert.deepEqual(env.projects.query.projectDirectories(project), original);
+
+    const outside = folder(env, name);
+    const linked = map(outside);
+    const workspace_id = linked.source_links[0]!.workspace_id;
+    assert.equal(linked.directories.find(item => item.workspace_id === workspace_id)?.canonical_path, outside);
+    rmSync(outside, { recursive: true });
+    assert.throws(() => personChange(env, project, {
+      kind: "repair",
+      workspace_id,
+      workspace_path: privateFolder,
+    }), refusedWith("actions.input_invalid", "workbench.projects.error.folder-overlaps-data"));
+    assert.equal(env.projects.query.projectDirectories(project).revision, linked.revision);
   });
 });
 

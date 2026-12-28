@@ -10,6 +10,7 @@ import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 import { ensureSystemAgentService } from "@molis-ai/molis-work-app-local-host/testing";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { pluginPagesFor } from "../apps/local-host/dist/plugin-page-authority.js";
+import { openTodoStore } from "./fixtures/plugin-home-stores.js";
 import { MemoryService } from "@molis-ai/molis-work-service-memory";
 import { memoryActions, MEMORY_PERMISSIONS, MEMORY_PROVIDER_ID, type MemoryWriteResult } from "@molis-ai/molis-work-contracts/services/memory";
 import { codingManifest } from "@molis-ai/molis-work-plugin-coding";
@@ -132,6 +133,58 @@ test("BL-home-recent-coverage Home shows a completed Coding round at desktop and
   assert.equal(await child.evaluate("document.body.innerText.includes('这是用来排除的会话')"), false);
   await b.waitFor(`Boolean(document.querySelector('iframe[data-plugin-frame="${builtinPluginUuid("coding")}"]'))`, 20_000);
   assert.equal(await b.evaluate(`document.querySelector('[data-work-surface="${builtinPluginUuid("coding")}"]')?.hidden === false || Boolean(document.querySelector('iframe[data-plugin-frame="${builtinPluginUuid("coding")}"]')?.getClientRects().length)`), true);
+});
+
+test("Home keeps the current pickup when another part of the same plugin finishes late", { timeout: 120_000 }, async t => {
+  const b = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { projectPlugins: ["todo"] });
+  if (!b) return;
+  const project = b.projectId!, plugin = builtinPluginUuid("todo");
+  const pages = pluginPagesFor(b.homeDirectory), bus = pages.events;
+  const connected = Promise.withResolvers<AbortSignal>(), subscribe = bus.subscribe.bind(bus);
+  t.mock.method(bus, "subscribe", (...args: Parameters<typeof subscribe>) => {
+    if (args[2]) connected.resolve(args[2]);
+    return subscribe(...args);
+  });
+  const store = openTodoStore(b.homeDirectory, undefined, project);
+  t.after(() => store.close());
+  const add = (title: string) => store.create({ title }, { actor: "user", actorId: "test" });
+  add("Check the guest list");
+  await b.navigate(() => b.command("Page.navigate", { url: b.origin + "/projects/" + project }, b.sessionId));
+  const rows = `[...document.querySelectorAll('[data-home-group="plugin:${plugin}"] [data-home-row]')].filter(row => row.checkVisibility())`;
+  await b.waitFor(`${rows}.some(row => row.textContent.includes("Check the guest list"))`, 25_000);
+  const session = await connected.promise, live = pages.refreshOwner(plugin, project);
+  assert.ok(live);
+  // Hold the first real HTTP answer. A second completion for the same reader must wait its turn.
+  await b.evaluate(`(() => {
+    const request = window.fetch.bind(window);
+    window.pickups = 0;
+    window.deliver = Promise.withResolvers();
+    window.fetch = async (input, init) => {
+      if (typeof init?.body !== "string" || !String(input).endsWith("/api/host/surface-home") || JSON.parse(init.body).slice !== "${plugin}") return request(input, init);
+      const hold = ++window.pickups === 1;
+      const reply = await request(input, init);
+      if (hold) {
+        window.received = init.signal;
+        await window.deliver.promise;
+      }
+      return reply;
+    };
+  })()`);
+  add("Collect the passes");
+  bus.invalidate(live.owner, { topics: ["home"] });
+  await b.waitFor("!!window.received", 25_000);
+  bus.late(live.owner, "home", session, project);
+  const [epoch, seq] = bus.cursor.split(":");
+  try {
+    await b.waitFor(`[...window.molisShellStreams.keys()].some(key => {
+      const [epoch, seq] = (localStorage.getItem(key) || '').split(':');
+      return epoch === "${epoch}" && Number(seq) >= ${Number(seq)};
+    })`, 20_000);
+    assert.deepEqual(await b.evaluate("[window.pickups, window.received.aborted]"), [1, false]);
+  } finally {
+    await b.evaluate("window.deliver.resolve()");
+  }
+  await b.waitFor(`window.pickups >= 2 && ${rows}.some(row => row.textContent.includes("Collect the passes"))`, 25_000);
 });
 
 test("two Home pages sharing a browser session each receive their own late project memory and open its settings", { timeout: 120_000 }, async t => {

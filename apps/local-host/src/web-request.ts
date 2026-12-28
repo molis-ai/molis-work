@@ -30,7 +30,7 @@ import type { MolisWorkPtyHost } from "@molis-ai/molis-work-service-runtime-host
 import { readCatalogAccess } from "./team-spaces.js";
 import type { AgentHost } from "@molis-ai/molis-work-service-agent-host";
 import { ensureProjectPlugins } from "./project-plugins.js";
-import { handleSurfaceAttentionHttp, handleSurfaceHomeHttp, handleSurfaceSlotHttp } from "./surface-home-http.js";
+import { handleHomeCardHttp, handleSurfaceAttentionHttp, handleSurfaceHomeHttp, handleSurfaceSlotHttp } from "./surface-home-http.js";
 import { readRuntimeStageData, renderPartitionPluginStages, stageEntryFor, runtimeStageOwner, setStageErrors, shownRuntimeOwners, type RuntimeStageOwner } from "./project-plugin-stages.js";
 import { handlePluginStageDataHttp } from "./plugin-stage-data-http.js";
 import { handleSubjectContextHttp } from "./side-files-http.js";
@@ -197,6 +197,7 @@ const PROJECT_ROUTES: readonly WebRoute<ProjectRequestContext>[] = [
   } },
   ...HOSTED_PART_ROUTES,
   { id: "surface-home", handle: handleSurfaceHomeHttp },
+  { id: "surface-home-card", handle: handleHomeCardHttp },
   { id: "surface-attention", handle: handleSurfaceAttentionHttp },
   { id: "surface-slot", handle: handleSurfaceSlotHttp },
   pluginPageRoute, directoryGrantRoute,

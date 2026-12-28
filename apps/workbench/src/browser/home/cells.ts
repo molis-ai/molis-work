@@ -38,11 +38,16 @@ const FIGURE_STATES = {
 
 /** A plugin's figures or pictures. One that cannot be shown says why in its place, so the page keeps its shape. */
 export function figureHtml(block: Extract<HomeBlock, { kind: "figure" }>, title: string, view: CellView): string {
-  const read = view.figures.get(block.id), options = { locale: activeUiLocale(), title, titled: true, media: (path: string) => view.media(block.plugin_id, path) };
+  const read = view.figures.get(block.id);
   if (!read) return `<p class="mw-first-page__quiet">${e(word(FIGURE_STATES.reading))}</p>`;
+  return figureBody(read, block.plugin_id, block.look, { title, titled: true, media: path => view.media(block.plugin_id, path) });
+}
+/** The same wherever a block stands; `titled` when its title is already over it. */
+export function figureBody(read: SurfaceBlockResult, plugin: string, look: PresentationBlockLook | undefined, shown: { title: string; titled?: boolean; media(path: string): string }): string {
+  const options = { ...shown, locale: activeUiLocale() };
   if (read.state === "disabled" || read.state === "unoffered") return `<p class="mw-first-page__quiet">${e(word(FIGURE_STATES[read.state]))}</p>`;
   if (read.state !== "ok") return renderPresentationBlock({ state: read.state }, undefined, options);
-  return renderPresentationBlock({ owner: block.plugin_id, owner_prefix: read.owner_prefix, gives: read.gives, answer: read.answer } as Parameters<typeof renderPresentationBlock>[0], block.look, options);
+  return renderPresentationBlock({ owner: plugin, owner_prefix: read.owner_prefix, gives: read.gives, answer: read.answer } as Parameters<typeof renderPresentationBlock>[0], look, options);
 }
 
 const key = (verb: string, ...parts: (string | number)[]) => ["cell", verb, ...parts.map(part => encodeURIComponent(String(part)))].join(":");

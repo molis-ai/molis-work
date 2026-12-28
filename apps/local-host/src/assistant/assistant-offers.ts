@@ -2,11 +2,11 @@ import { assistantErrors } from "./assistant-errors.js";
 import { RUNTIME, workPartition } from "./assistant-service-shared.js";
 import type { PartitionId } from "@molis-ai/molis-work-contracts/platform/partition-scope";
 import { randomUUID } from "node:crypto";
-import { exactBoundActionView, type ActionSubjectContext, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import { exactBoundActionView, type ActionReference, type ActionSubjectContext, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
-import type { AgentActionOffer } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { AgentActionOffer, AgentOfferCard } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AgentStartAuthority } from "@molis-ai/molis-work-service-agent-host";
-import type { AssistantCard, AssistantContextSnapshot, AssistantPageCardInput, AssistantPreparedCard } from "@molis-ai/molis-work-contracts/services/assistant";
+import type { AssistantCard, AssistantContextSnapshot, AssistantPageCardInput, AssistantPreparedCard, AssistantWorkCard, AssistantWorkCardItem } from "@molis-ai/molis-work-contracts/services/assistant";
 import { assertActionInput } from "@molis-ai/molis-work-kernel";
 import { cardInputValues, dismissActionCard, draftActionCard, runActionCard, sweepActionCard, type ActionCardPorts, type ActionCardRefusal } from "@molis-ai/molis-work-plugin-sdk";
 import { assistantCardHtml, cardView } from "./assistant-view-html.js";
@@ -17,6 +17,7 @@ import { assertPersonDecisionProject, type AssistantPersonDecision, type PersonA
 import { AUTOMATION_ADOPTION_PROVIDER_ID } from "@molis-ai/molis-work-contracts/services/automation-recommender";
 import type { AssistantStore, StoredCard, StoredWork } from "./assistant-store.js";
 import type { SentWithTurn } from "./assistant-turn-context.js";
+import { SURFACES_PROVIDER_ID, surfaceCompositionActions, type HomeCardItem, type HomePieceContent, type SurfaceBlockOffer } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import { listArg } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 /** The Assistant's codes for the shared card rules' refusals. */
@@ -118,6 +119,65 @@ export class AssistantOffers {
     beforeSave?.();
     this.ports.store.addCard(card);
     return { offer_id: card.card_id };
+  }
+
+  /**
+   * Several things a round puts on one card (decision 130). Each is checked by itself: an action exactly as a single suggestion is, an object by
+   * reading it as the person, a figure by its plugin offering it. What does not hold is left out and said; with fewer than two left there is no
+   * card, for one thing needs none. Everything is kept in one step, so a card never stands there with half of its actions.
+   */
+  async recordWorkCard(work: StoredWork, card: AgentOfferCard, find: (reference: ActionReference) => Promise<ActionView | undefined>,
+    beforeSave?: () => void): Promise<{ offer_id?: string; left_out: number[] }> {
+    const card_id = `card-${randomUUID()}`, rules = { ...this.rules(work), check: (view: ActionView, input: unknown) => assertActionInput(view.action.input_schema, input) };
+    const run_id = this.ports.store.rounds(work.work_id).at(-1)?.run_id ?? null, left_out: number[] = [], actions: StoredCard[] = [];
+    // What the plugins offer to be shown, asked for as the person who will look at it.
+    const blocks = card.items.some(item => item.kind === "figure")
+      ? await this.ports.personActions?.(work).then(actions => actions.invoke({ ...surfaceCompositionActions.blocks, provider_id: SURFACES_PROVIDER_ID }, {}), () => null) as { blocks: SurfaceBlockOffer[] } | null | undefined : undefined;
+    const items = await Promise.all(card.items.map(async (item): Promise<AssistantWorkCardItem | null> => {
+      if (item.kind === "object") { const read = await this.ports.readSubject(work, item.subject).catch(() => null); return read && read !== "missing" ? { kind: "object", subject: { kind: item.subject.kind, id: item.subject.id } } : null; }
+      if (item.kind === "figure") return blocks?.blocks.some(block => block.plugin_id === item.plugin_id && block.block_id === item.block_id && block.of === item.subject?.kind) ? { ...item } : null;
+      const view = await find(item.offer.reference);
+      // An action's own refusal is the round's to read and correct, as it is for a single suggestion; one that is not offered here is left out.
+      if (!view?.availability.available) return null;
+      const drafted: StoredCard = { ...await draftActionCard(`card-${randomUUID()}`, item.offer, [view], rules), work_id: work.work_id, run_id, on_card: card_id };
+      actions.push(drafted);
+      return { kind: "action", card_id: drafted.card_id };
+    }));
+    items.forEach((item, place) => { if (!item) left_out.push(place); });
+    const kept = items.filter(item => item !== null);
+    if (kept.length < 2) return { left_out };
+    beforeSave?.();
+    this.ports.store.addWorkCard(work.work_id, { card_id, revision: 1, run_id, title: card.title, summary: card.summary, items: kept, created_at: this.ports.now().toISOString() }, actions);
+    return { offer_id: card_id, left_out };
+  }
+
+  /** The person takes something off the card, puts it back or changes the order. Only what is on it can be named: nothing is added this way. */
+  arrangeWorkCard(workId: string, cardId: string, input: { revision: number; items: unknown }): AssistantWorkCard {
+    const work = this.ports.store.get(this.ports.actorId, workId), card = this.workCard(work.work_id, cardId);
+    const places = Array.isArray(input.items) ? input.items as { place?: unknown; off?: unknown }[] : [];
+    if (places.length !== card.items.length || new Set(places.map(one => one?.place)).size !== places.length || !places.every(one => typeof one?.place === "number" && card.items[one.place]))
+      throw assistantErrors.invalid("Invalid card arrangement", { key: "common.error.invalid" });
+    return this.ports.store.updateWorkCard(work.work_id, cardId, input.revision, { items: places.map(({ place, off }) => { const { off: _off, ...item } = card.items[place as number]!; return { ...item, ...(off === true ? { off: true as const } : {}) }; }) });
+  }
+
+  private workCard(workId: string, cardId: string): AssistantWorkCard {
+    const card = this.ports.store.workCards(workId).find(one => one.card_id === cardId);
+    if (!card) throw assistantErrors.not_found("Card no longer available", { key: "workbench.assistant.error.suggestion-gone" });
+    return card;
+  }
+
+  /** The card as the home keeps it, without the sentence said about it that day, which would go stale beside what is read each time: the same references, and each action by what it names and would send, checked again whenever it is pressed there. */
+  homeCard(workId: string, cardId: string): { title: string; content: Extract<HomePieceContent, { kind: "card" }>; kept(block: string): AssistantWorkCard } {
+    const work = this.ports.store.get(this.ports.actorId, workId), card = this.workCard(work.work_id, cardId);
+    const items = card.items.flatMap((item): HomeCardItem[] => {
+      if (item.off) return [];
+      if (item.kind === "object") return [{ kind: "object", subject: item.subject }];
+      if (item.kind === "figure") return [{ kind: "figure", plugin_id: item.plugin_id, block_id: item.block_id, ...(item.subject ? { subject: item.subject } : {}) }];
+      const { title, summary, reference, input } = this.ports.store.card(work.work_id, item.card_id);
+      return [{ kind: "action", title, summary, reference, input: input as Record<string, unknown> }];
+    });
+    if (!items.length) throw assistantErrors.invalid("Nothing left on the card", { key: "common.error.invalid" });
+    return { title: card.title, content: { kind: "card", items }, kept: block => this.ports.store.updateWorkCard(work.work_id, cardId, card.revision, { kept: block }) };
   }
 
   /**

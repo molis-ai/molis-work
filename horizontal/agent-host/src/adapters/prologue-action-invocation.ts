@@ -11,7 +11,7 @@ import type { OwnedPrompt } from "@molis-ai/molis-work-contracts/platform/model-
 import { ACTION_EFFECTS, CAPABILITY_FIELDS, SUGGEST_FIELDS, feedbackFor, GATEWAY_FEEDBACK, type GatewayFeedback } from "../gateway-prompts.js";
 import type { RoundParameterBranches, SkillReadPages } from "./prologue-action-tools.js";
 import { actionSchemaForModel, isIrreversible } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { AgentActionClient, AgentActionReviewControl, AgentFrozenRole } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { OFFER_CARD_ITEMS, type AgentActionClient, type AgentActionReviewControl, type AgentFrozenRole } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { promptReadDelivery } from "../material-instructions.js";
 import type { MaterialDispatch, SelectPrompt } from "../model-dispatch.js";
 import { SKILLS_PROVIDER_ID } from "@molis-ai/molis-work-contracts/services/skills";
@@ -99,8 +99,14 @@ export const CAPABILITY_PARAMETERS = { type: "object", properties: {
 /** An action's own input as a tool's parameters, open for the same reason: a field the action does not take reaches the Host, which says so. */
 export const openParameters = (schema: ActionView["action"]["input_schema"]) => schema.type !== "object" ? { type: "object", properties: { input: schema }, required: ["input"] } : { ...schema, additionalProperties: true };
 
-/** What suggest-action takes: the button's words beside the same identity and input. */
-export const suggestParameters = (acceptsMissing: boolean) => ({ type: "object", properties: {
+const CARD_ITEM = { type: "object", properties: {
+  title: { type: "string", description: SUGGEST_FIELDS.title.body }, summary: { type: "string", description: SUGGEST_FIELDS.summary.body },
+  capability_id: { type: "string" }, provider_id: { type: "string" }, input: { type: "object", description: SUGGEST_FIELDS.input.body, additionalProperties: true },
+  subject_kind: { type: "string" }, subject_id: { type: "string" }, plugin_id: { type: "string" }, block_id: { type: "string" },
+}, additionalProperties: true } as const;
+
+/** What suggest-action takes: the button's words beside the same identity and input; where the caller keeps cards, several things at once in their place. */
+export const suggestParameters = (acceptsMissing: boolean, takesCards = false) => ({ type: "object", properties: {
   title: { type: "string", description: SUGGEST_FIELDS.title.body },
   summary: { type: "string", description: SUGGEST_FIELDS.summary.body },
   capability_id: { type: "string", description: CAPABILITY_FIELDS.id.body },
@@ -108,7 +114,8 @@ export const suggestParameters = (acceptsMissing: boolean) => ({ type: "object",
   input: capabilityInputSchema(SUGGEST_FIELDS.input.body),
   editable: { type: "array", items: { type: "string" }, description: SUGGEST_FIELDS.editable.body },
   ...(acceptsMissing ? { missing: { type: "array", items: { type: "object", properties: { field: { type: "string" }, question: { type: "string" } }, required: ["field", "question"] }, description: SUGGEST_FIELDS.missing.body } } : {}),
-}, required: ["title", "summary", "capability_id", "provider_id", "input"], additionalProperties: true });
+  ...(takesCards ? { items: { type: "array", minItems: 2, maxItems: OFFER_CARD_ITEMS, items: CARD_ITEM, description: SUGGEST_FIELDS.items.body } } : {}),
+}, required: takesCards ? ["title", "summary"] : ["title", "summary", "capability_id", "provider_id", "input"], additionalProperties: true });
 
 /**
  * How much of what a round got wrong is declared. The tools stay the same few (the Assistant's main round is already past

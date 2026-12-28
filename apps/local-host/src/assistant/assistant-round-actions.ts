@@ -3,7 +3,7 @@ import { skillSelectionKey } from "@molis-ai/molis-work-plugin-sdk/skill-ref";
 import { workReference, workPartition } from "./assistant-service-shared.js";
 import { ARRANGEMENT_SESSION } from "@molis-ai/molis-work-contracts/services/arrangement";
 import { actionCancelledBeforeDispatch, boundReferenceKinds, namedSkills, onRoundStopped, type AgentStartAuthority, type ReferenceKindProblem } from "@molis-ai/molis-work-service-agent-host";
-import type { AgentActionOffer, AgentActionStep, AgentDelegation, AgentDelivery, AgentMemoryTools, AgentActionReviewAuthority, AgentDelegationTargetOwner } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { AgentActionOffer, AgentOfferCard, AgentActionStep, AgentDelegation, AgentDelivery, AgentMemoryTools, AgentActionReviewAuthority, AgentDelegationTargetOwner } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { SkillRef, SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import { SKILLS_PROVIDER_ID, skillCatalogActions, type SkillCatalogEntry } from "@molis-ai/molis-work-contracts/services/skills";
 import { MEMORY_PROVIDER_ID } from "@molis-ai/molis-work-contracts/services/memory";
@@ -136,6 +136,8 @@ export function assistantRoundActions(
   holdActionPolicy?: (key: string, automatic?: boolean) => () => void,
   accountChoice = invokeDirectly,
   selected_files?: ActionCallContext["selected_files"],
+  /** Keeps several things as one card (decision 130). `find` is one action as this round is offered it now. */
+  offerCard?: (card: AgentOfferCard, find: (reference: ActionReference) => Promise<ActionView | undefined>, signal?: AbortSignal) => Promise<{ offer_id?: string; left_out: number[] }>,
 ): AgentStartAuthority {
   const reference = workReference(work);
   // This round's number: the request that sent the message when there is one, else a new one. The tools run later, in the Runtime's loop,
@@ -188,6 +190,7 @@ export function assistantRoundActions(
           signal?.throwIfAborted();
           return offer(proposal, view ? [view] : [], signal);
         } } : {}),
+        ...(offerCard ? { offerCard: (card: AgentOfferCard, signal?: AbortSignal) => offerCard(card, action => catalog.discoverOne(action, validate, sessionId), signal) } : {}),
         ...(delegation ? { delegate: delegation } : {}),
         ...(delivery ? { deliver: delivery } : {}),
         ...(memory ? { memory } : {}),

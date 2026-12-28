@@ -22,7 +22,7 @@ export type Project = { id: string; title?: string };
 export interface LineEvent { subject: Subject; title: string; mark: string; owner?: string; group?: string }
 export interface WaitingRow { key: string; at: string; settled: boolean; html: string }
 export interface PositionList { clear(): void; update(force?: boolean): Promise<void>; destroy(): void }
-type PositionOptions = { source(): object; onNavigate?(): void };
+type PositionOptions = { source(): object; onNavigate?(): void; onChange?(): void };
 export interface Host {
   translate: ReadText;
   route(path: string): string;
@@ -56,7 +56,10 @@ export interface Host {
     watchCard(node: HTMLElement, work: string, card: string, revision: number): void;
   };
   positions?: { mount(root: HTMLElement, read: (body: unknown, signal: AbortSignal) => Promise<unknown>, options: PositionOptions): PositionList;
-    objects?(root: HTMLElement, read: (body: unknown, signal: AbortSignal) => Promise<unknown>, options: PositionOptions): import("../project-position.js").PositionObjects };
+    objects?(root: HTMLElement, read: (body: unknown, signal: AbortSignal) => Promise<unknown>, options: PositionOptions): import("../project-position.js").PositionObjects;
+    workCard?(root: HTMLElement, port: import("../home/work-card.js").WorkCardPort): import("../home/work-card.js").WorkCardView };
+  /** The home of the space this page is of, at one of its blocks. */
+  goHome?(block: string): void;
   positionRead?(path: string, body: unknown, signal: AbortSignal): Promise<{ count: number; subjects?: Subject[]; can_restore?: boolean }>;
 }
 

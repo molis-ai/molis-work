@@ -7,7 +7,7 @@ import { ActionError, LOCAL_PERSON_ACTOR_ID, READ_ONLY_EFFECTS, actionResultSubj
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { PRESENTATION_FORM_KINDS } from "@molis-ai/molis-work-contracts/platform/presentation";
 import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
-import { SURFACES_PROVIDER_ID, homeLayoutActions, surfaceCompositionActions, type HomeLayoutSave, type HomeLayoutState, type SurfaceBlockRequest, type SurfaceHomeEnable, type SurfacePluginCard } from "@molis-ai/molis-work-contracts/services/surface-composition";
+import { HOME_PLATFORM_BLOCKS, SURFACES_PROVIDER_ID, homeLayoutActions, type HomeBlock, surfaceCompositionActions, type HomeLayoutSave, type HomeLayoutState, type HomeCardItem, type HomePiece, type HomePieceContent, type SurfaceBlockRequest, type SurfaceHomeEnable, type SurfacePluginCard } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import type { HomeArrangeAsk, HomeDrawAsk, HomeFiguresAnswer, HomeLayoutAnswer, HomeOffersAnswer, SurfaceHomeDisplay } from "@molis-ai/molis-work-design-system";
 import { canonicalJsonText, isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import { createHomeLayouts, startSurfaceRead } from "@molis-ai/molis-work-service-surfaces";
@@ -157,6 +157,36 @@ export function handleSurfaceAttentionHttp({ request, response, url, localHost, 
       localHost.surfacePosition(hostReference, { slot: { kind: "attention" } }, projectRoutePrefix(options), signal, undefined, async position => {
         const value = correction ? await position.correct(correction) : click ? await position.open(click.owner, click.target, 0, window && { window })
           : body.count ? position.count() : await position.display(recovery);
+        position.current();
+        sendLocalWebJson(response, 200, value);
+        return true;
+      }, undefined, window));
+  });
+}
+
+const HOME_CARD_PATH = "/api/host/surface-home/card";
+/** The objects of a card the person kept on their home: looked at, placed and handed over there as they are anywhere else. Only what stands on that card can be asked about. */
+export function handleHomeCardHttp({ request, response, url, localHost, hostReference, options }: ProjectRequestContext) {
+  if (url.pathname !== HOME_CARD_PATH) return false;
+  return withSurfaceResponse(request, response, async signal => {
+    const body = await readLocalWebBody(request, 16_000), piece_id = url.searchParams.get("piece") ?? "";
+    if (!options.project) throw new ActionError("actions.scope_mismatch", "Home requires a current project", { text_key: "workbench.local.error.open-project" });
+    if (Object.keys(body).some(key => !["click", "offer", "expanded"].includes(key))) throw invalidHome();
+    let piece: HomePiece | null = null;
+    await localHost.surfaceHome(hostReference, { kind: "piece", piece_id }, projectRoutePrefix(options), signal, found => { piece = found as HomePiece | null; });
+    const content = (piece as HomePiece | null)?.content, about = content?.kind === "card" ? content.items.flatMap(item => item.kind !== "action" && item.subject ? [item.subject] : []) : [];
+    const subjects = [...new Map(about.map(subject => [JSON.stringify([subject.kind, subject.id]), subject])).values()];
+    if (!subjects.length) throw homeCardChanged();
+    const click = surfaceClick(body.click), intent = positionOfferIntent(body.offer), scope = positionOfferScope(hostReference.project_id, "home-card", piece_id);
+    if (intent) {
+      const claimed = takePositionOffer(scope, intent);
+      if (!claimed) { sendLocalWebJson(response, 200, { closed: true }); return true; }
+      try { return await confirmPositionOffer(localHost, hostReference, signal, undefined, claimed, response); }
+      finally { claimed.window.close(); }
+    }
+    return withPositionOfferWindow(scope, click?.target.kind === "peek" || isPlacementKind(click?.target.kind), window =>
+      localHost.surfacePosition(hostReference, { slot: { kind: "conversation" }, subjects, expanded: true }, projectRoutePrefix(options), signal, undefined, async position => {
+        const value = click ? await position.open(click.owner, click.target, 0, window && { window }) : await position.display();
         position.current();
         sendLocalWebJson(response, 200, value);
         return true;
@@ -321,8 +351,14 @@ type HomeIntent = { kind: "read"; recent_reader?: string; slice?: string; slice_
   | { kind: "correct"; correction: NonNullable<ReturnType<typeof positionCorrection>> }
   | { kind: "figures"; asked: { id: string; block: SurfaceBlockRequest }[] } | { kind: "available" }
   | ({ kind: "layout"; change: "save" } & HomeLayoutSave) | { kind: "layout"; change: "read" | "undo" | "reset" }
-  | { kind: "arrange"; ask: HomeArrangeAsk } | { kind: "draw"; ask: HomeDrawAsk } | { kind: "prepare"; reference: Required<ActionReference>; input: unknown } | { kind: "run"; reference: Required<ActionReference>; input: unknown }
+  | { kind: "arrange"; ask: HomeArrangeAsk } | { kind: "draw"; ask: HomeDrawAsk } | { kind: "prepare"; ask: HomeActionAsk } | { kind: "run"; ask: HomeActionAsk }
+  | { kind: "keep"; name: string; content: Extract<HomePieceContent, { kind: "card" }> }
+  | { kind: "piece"; piece_id: string }
   | { kind: "picture-keep"; content: Uint8Array } | { kind: "picture"; asset: string };
+
+/** What is to be done, by the drawn block that asks or by its place on a card the person kept. */
+type HomeActionAsk = { reference: Required<ActionReference>; input: unknown } | { piece_id: string; place: number };
+type HomeCardAction = Extract<HomeCardItem, { kind: "action" }>;
 
 const invalidHome = () => new ActionError("actions.input_invalid", "Invalid home request", { text_key: "common.error.invalid" });
 const homeCardChanged = () => new ActionError("actions.provider_changed", "Home card changed", { text_key: "workbench.surfaces.error.home-changed" });
@@ -357,9 +393,12 @@ function homeIntent(body: Record<string, unknown>, click: boolean): HomeIntent {
   }
   if (Object.hasOwn(body, "prepare") || Object.hasOwn(body, "run")) {
     const ask = body.prepare ?? body.run;
-    if (Object.keys(body).length !== 1 || !isRecord(ask) || !isRecord(ask.reference) || typeof ask.reference.provider_id !== "string" || typeof ask.reference.capability_id !== "string") throw invalidHome();
-    const asked = { reference: { provider_id: ask.reference.provider_id, capability_id: ask.reference.capability_id }, input: ask.input };
-    return body.prepare ? { kind: "prepare", ...asked } : { kind: "run", ...asked };
+    if (Object.keys(body).length !== 1 || !isRecord(ask)) throw invalidHome();
+    let asked: HomeActionAsk;
+    if (typeof ask.piece_id === "string" && Number.isSafeInteger(ask.place)) asked = { piece_id: ask.piece_id, place: Number(ask.place) };
+    else if (isRecord(ask.reference) && typeof ask.reference.provider_id === "string" && typeof ask.reference.capability_id === "string") asked = { reference: { provider_id: ask.reference.provider_id, capability_id: ask.reference.capability_id }, input: ask.input };
+    else throw invalidHome();
+    return { kind: body.prepare ? "prepare" : "run", ask: asked };
   }
   if (Object.hasOwn(body, "available")) {
     if (Object.keys(body).length !== 1 || body.available !== true) throw invalidHome();
@@ -554,6 +593,18 @@ export function projectSurfaceHome(host: LocalHost<MolisWorkProjectRuntime>, own
         deliver({ ...state, ...(intent.change === "save" ? {} : shownPieces(state)) } satisfies HomeLayoutAnswer);
         return true;
       }
+      const ownPiece = (id: string) => createHomeLayouts(runtime.store.db, caller).piece(id);
+      if (intent.kind === "piece") { deliver(ownPiece(intent.piece_id)); return true; }
+      if (intent.kind === "keep") {
+        // At the end of the page as the person has it; what stands there by itself stays before it.
+        const read = await layoutCall<Record<string, never>>(homeLayoutActions.read, {}), piece_id = randomUUID(), block_id = randomUUID();
+        const held: HomeBlock[] = [...read.layout?.blocks ?? []], plugins = [...context.catalog.plugins].sort((one, other) => one.home.order - other.home.order);
+        for (const block of HOME_PLATFORM_BLOCKS) if (!held.some(one => one.kind === "platform" && one.block === block)) held.push({ id: "platform:" + block, kind: "platform", block });
+        for (const { plugin_id } of plugins) if (!held.some(one => one.kind === "plugin" && one.plugin_id === plugin_id)) held.push({ id: "plugin:" + plugin_id, kind: "plugin", plugin_id });
+        await layoutCall(homeLayoutActions.save, { layout: { ...(read.layout ?? {}), blocks: [...held, { id: block_id, kind: "piece", piece_id, name: intent.name }] }, pieces: [{ piece_id, content: intent.content }] });
+        deliver({ block_id });
+        return true;
+      }
       if (intent.kind === "arrange" || intent.kind === "draw") {
         const current = () => requireSynchronous(transport.assert_authority_current?.()), assist = createHomeAssist(context.homeDirectory);
         const call = { signal, async beforeDispatch() { await transport.beforeEffect(); current(); } };
@@ -562,10 +613,14 @@ export function projectSurfaceHome(host: LocalHost<MolisWorkProjectRuntime>, own
         return true;
       }
       if (intent.kind === "prepare" || intent.kind === "run") {
-        const { card, view, input } = await draftHomeAction(context.homeDirectory, client, caller, intent, activeLocale());
+        // From a drawn block: its own words, and only what such a block may ask for. From a card the person kept: what stands on that card, exactly.
+        const { ask } = intent, item = "piece_id" in ask ? ownPiece(ask.piece_id)?.content : undefined, kept = item?.kind === "card" && "place" in ask ? item.items[ask.place] : undefined;
+        if ("piece_id" in ask && kept?.kind !== "action") throw homeCardChanged();
+        const asked = "reference" in ask ? ask : { reference: (kept as HomeCardAction).reference, input: (kept as HomeCardAction).input };
+        const { card, view, input } = await draftHomeAction(context.homeDirectory, client, caller, asked, activeLocale(), { onCard: "piece_id" in ask });
         requireSynchronous(transport.assert_authority_current?.());
         if (intent.kind === "prepare") { deliver(card); return true; }
-        const output = await exactClickClient(client, caller, view).invoke({ ...intent.reference, operation: view.operation, action: view.action }, input, { ...transport, signal });
+        const output = await exactClickClient(client, caller, view).invoke({ ...asked.reference, operation: view.operation, action: view.action }, input, { ...transport, signal });
         deliver({ output: output ?? null });
         return true;
       }

@@ -1,4 +1,4 @@
-import { EFFECT_CLASSES, type ActionDefinition, type EffectClass } from "../platform/actions.js";
+import { EFFECT_CLASSES, type ActionDefinition, type EffectClass, type ExactActionReference } from "../platform/actions.js";
 import { ACTION_SUBJECT_SCHEMA, inputSchemaFor, type ActionSubject } from "../platform/action-types-meta.js";
 import { SKILL_APPLIES_TO_SCHEMA } from "../platform/plugin-agent.js";
 import { HOME_PLATFORM_BLOCKS, PRESENTATION_BLOCK_GIVES, PRESENTATION_BLOCK_LOOKS, PRESENTATION_FIELD_ROLES, PRESENTATION_FORM_KINDS, PRESENTATION_LEDE_SENTENCES_SCHEMA, PRESENTATION_OUTLINE_NODE_SCHEMA, PRESENTATION_VALUE_STATES, SURFACE_SLOT_KINDS, type PresentationBlockAnswer, type PresentationBlockDeclaration, type PresentationBlockGives, type PresentationBlockLook, type FieldRole, type FormKind, type HomePlatformBlock, type PresentationLedeSentence, type PresentationStartForm, type PresentationValueState, type SurfaceSlotKind } from "../platform/presentation.js";
@@ -358,7 +358,7 @@ export const surfaceCompositionActions = {
     capability_id: "surfaces.blocks.list",
     operation: "query",
     action: { title: "List display blocks", description: "List the figures, charts and pictures that enabled plugins offer to be shown on a page, with what each gives and the kind of object it is about. Read no values.",
-      kind: "query", scope: "project", effect: "read", scheduling: "concurrent", audiences: ["user", "plugin"], permissions: [], subject_kinds: [],
+      kind: "query", scope: "project", effect: "read", scheduling: "concurrent", audiences: ["user", "plugin", "agent"], permissions: [], subject_kinds: [],
       input_schema: inputSchemaFor<Record<string, never>>()({ type: "object", properties: {} }),
       output_schema: { type: "object", required: ["blocks"], properties: { blocks: { type: "array", items: BLOCK_OFFER_SCHEMA } } } },
   } as ActionDefinition<Record<string, never>, { blocks: SurfaceBlockOffer[] }>,
@@ -367,7 +367,7 @@ export const surfaceCompositionActions = {
     capability_id: "surfaces.blocks.read",
     operation: "query",
     action: { title: "Read display blocks", description: "Read the current figures or pictures of display blocks, in the order asked for, with the looks each can be drawn in. No changes or model calls.",
-      kind: "query", scope: "project", effect: "read", scheduling: "concurrent", audiences: ["user", "plugin"], permissions: [], subject_kinds: [],
+      kind: "query", scope: "project", effect: "read", scheduling: "concurrent", audiences: ["user", "plugin", "agent"], permissions: [], subject_kinds: [],
       input_schema: inputSchemaFor<{ blocks: SurfaceBlockRequest[] }>()({ type: "object", required: ["blocks"], properties: { blocks: { type: "array", items: BLOCK_REQUEST_SCHEMA } } }),
       output_schema: { type: "object", required: ["results"], properties: { results: { type: "array", items: BLOCK_RESULT_SCHEMA } } } },
   } as ActionDefinition<{ blocks: SurfaceBlockRequest[] }, { results: SurfaceBlockResult[] }>,
@@ -447,21 +447,22 @@ export type HomePieceContent =
   | { kind: "picture"; asset: string; media_type: string; pixel_width: number; pixel_height: number; alt: string }
   | { kind: "ink"; view_width: number; view_height: number; strokes: HomeInkStroke[] }
   | { kind: "page"; html: string; css: string; js: string; asked: string }
-  | { kind: "card"; items: HomeCardItem[]; said: string };
+  | { kind: "card"; items: HomeCardItem[] };
 export const HOME_INK_TONES = ["ink", "accent", "amber", "red"] as const;
 /** `points` run x, y, x, y in the drawing's own measure. */
 export interface HomeInkStroke { tone: (typeof HOME_INK_TONES)[number]; size: number; points: number[] }
-/** One thing on a kept card: an object, a figure, or something to do. Only references are kept; what they show and allow is read again each time. */
-export type HomeCardItem =
-  | { kind: "object"; owner_plugin_id: string; subject: ActionSubject }
+/** One thing on a kept card: an object, a figure, or something to do. Only references are kept; what they show and allow is read again each time. `off`: taken off, and can be put back. */
+export type HomeCardItem = (
+  | { kind: "object"; subject: ActionSubject }
   | { kind: "figure"; plugin_id: string; block_id: string; subject?: ActionSubject; choice?: string; look?: PresentationBlockLook }
-  | { kind: "action"; ref: string; provider_id: string; label: string; input: Record<string, unknown> };
+  | { kind: "action"; title: string; summary: string; reference: ExactActionReference; input: Record<string, unknown> }) & { off?: true };
 export interface HomePiece { piece_id: string; content: HomePieceContent; created_at: string }
 /** A picture as it was kept, before a piece shows it. */
 export interface HomePictureKept { asset: string; media_type: string }
 
 const measure = { type: "number", exclusiveMinimum: 0 } as const;
 const FIGURE_REF = { plugin_id: text, block_id: text, subject: ACTION_SUBJECT_SCHEMA, choice: text, look: BLOCK_LOOK } as const;
+const TAKEN_OFF = { const: true } as const;
 export const HOME_PIECE_CONTENT_SCHEMA = { oneOf: [
   { type: "object", required: ["kind", "asset", "media_type", "pixel_width", "pixel_height", "alt"], properties: { kind: { const: "picture" }, asset: text, media_type: text,
     pixel_width: measure, pixel_height: measure, alt: { type: "string" } } },
@@ -469,10 +470,10 @@ export const HOME_PIECE_CONTENT_SCHEMA = { oneOf: [
     strokes: { type: "array", items: { type: "object", required: ["tone", "size", "points"], properties: { tone: { enum: HOME_INK_TONES }, size: measure,
       points: { type: "array", minItems: 2, items: { type: "number" } } } } } } },
   { type: "object", required: ["kind", "html", "css", "js", "asked"], properties: { kind: { const: "page" }, html: { type: "string" }, css: { type: "string" }, js: { type: "string" }, asked: { type: "string" } } },
-  { type: "object", required: ["kind", "items", "said"], properties: { kind: { const: "card" }, said: { type: "string" }, items: { type: "array", minItems: 1, items: { oneOf: [
-    { type: "object", required: ["kind", "owner_plugin_id", "subject"], properties: { kind: { const: "object" }, owner_plugin_id: text, subject: ACTION_SUBJECT_SCHEMA } },
-    { type: "object", required: ["kind", "plugin_id", "block_id"], properties: { kind: { const: "figure" }, ...FIGURE_REF } },
-    { type: "object", required: ["kind", "ref", "provider_id", "label", "input"], properties: { kind: { const: "action" }, ref: text, provider_id: text, label: text, input: { type: "object" } } },
+  { type: "object", required: ["kind", "items"], properties: { kind: { const: "card" }, items: { type: "array", minItems: 1, items: { oneOf: [
+    { type: "object", required: ["kind", "subject"], properties: { kind: { const: "object" }, off: TAKEN_OFF, subject: ACTION_SUBJECT_SCHEMA } },
+    { type: "object", required: ["kind", "plugin_id", "block_id"], properties: { kind: { const: "figure" }, off: TAKEN_OFF, ...FIGURE_REF } },
+    { type: "object", required: ["kind", "title", "summary", "reference", "input"], properties: { kind: { const: "action" }, off: TAKEN_OFF, title: text, summary: { type: "string" }, reference: { type: "object", required: ["capability_id", "provider_id"], properties: { capability_id: text, provider_id: text } }, input: { type: "object" } } },
   ] } } } },
 ] } as const;
 

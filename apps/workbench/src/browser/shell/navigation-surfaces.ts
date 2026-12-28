@@ -409,7 +409,8 @@ function mountEditingWorkspace(
           offerApi: (path, method, body, signal) => molisWorkRequest(page.route(path), { method, body, signal }),
           routePrefix: page.route(""),
           objects: (kind, query, signal) => objectsOf(page.route, kind, query, signal),
-    keepPicture: (file, signal) => molisWorkRequest(page.route("/api/host/surface-home/picture"), { method: "POST", file, signal }),
+          positions: () => page.projectPositions,
+          keepPicture: (file, signal) => molisWorkRequest(page.route("/api/host/surface-home/picture"), { method: "POST", file, signal }),
           headers: () => molisWorkControlHeaders(),
           words: (text, signal) =>
             globalThis.molisWorkSurfaceText?.install(page.route("/api/ui/locales"), text, signal) ?? Promise.resolve(),

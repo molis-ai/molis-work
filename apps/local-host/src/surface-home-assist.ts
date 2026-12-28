@@ -93,11 +93,11 @@ export const homePageActions = (views: readonly ActionView[]): ActionView[] => v
 const refused = (reason: string) => new ActionError(reason === "invalid" ? "actions.input_invalid" : "actions.forbidden", `Home block action refused: ${reason}`, { text_key: reason === "invalid" ? "common.error.invalid" : "common.error.forbidden" });
 
 /**
- * What a drawn block asks to do, as the person is shown it: the action's own name and owner and every value that would run, read from the
+ * What a drawn block, or an action on a card the person kept, asks to do, as the person is shown it: the action's own name and owner and every value that would run, read from the
  * directory and the input alone. Nothing the block says about it is shown (C-08): the words on its button may say anything.
  */
-export async function draftHomeAction(home: string, client: ActionClient, caller: ActionCallContext, ask: { reference: Required<ActionReference>; input: unknown }, locale: string | null, zone?: string): Promise<{ card: HomeActionCard; view: ActionView; input: unknown }> {
-  const views = await bindActionClient(client, () => caller).discover(), view = homePageActions(views).find(found => found.capability_id === ask.reference.capability_id && found.provider.provider_id === ask.reference.provider_id);
+export async function draftHomeAction(home: string, client: ActionClient, caller: ActionCallContext, ask: { reference: Required<ActionReference>; input: unknown }, locale: string | null, { onCard = false, zone }: { onCard?: boolean; zone?: string } = {}): Promise<{ card: HomeActionCard; view: ActionView; input: unknown }> {
+  const views = await bindActionClient(client, () => caller).discover(), view = (onCard ? views.filter(found => found.availability.available && found.action.audiences.includes("user")) : homePageActions(views)).find(found => found.capability_id === ask.reference.capability_id && found.provider.provider_id === ask.reference.provider_id);
   if (!view) throw refused("revoked");
   const words = resolveActionLibraryWords([view], { homeDirectory: home, locale, fields: true }), title = words.titles.get(view) ?? view.action.title;
   const card = await draftActionCard("home-action", { title, summary: "", reference: { ...ask.reference }, input: ask.input }, [view],

@@ -17,6 +17,8 @@ import { firstLooks, type AddView } from "./home/cells.js";
 import { attentionStore } from "./attention-store.js";
 import { goingTasks } from "./home/going.js";
 import { createAsking } from "./home/asking.js";
+import { createKeptCards } from "./home/kept-card.js";
+import type { createPositionViews } from "./project-position.js";
 import { placesOf, proposedLayout, type Offered } from "./home/proposal.js";
 import { createOwnContent } from "./home/own-content.js";
 import { editLayout, homeBlocks, rowOverridesOf, type BlockChange, type LayoutEdit } from "./home/layout.js";
@@ -59,6 +61,8 @@ interface HomeHost {
   headers?(): Record<string, string>;
   /** The objects of one kind here by name, for a block that is about one of them. */
   objects(kind: string, query: string, signal: AbortSignal): Promise<{ id: string; label: string }[]>;
+  /** The views every position shares, once the page has them: a kept card reads and shows its objects through these. */
+  positions(): Pick<ReturnType<typeof createPositionViews>, "objects" | "workCard"> | null | undefined;
   /** Keeps a picture of the person's own, sent as the file it is. */
   keepPicture(file: File, signal: AbortSignal): Promise<HomePictureKept>;
 }
@@ -426,6 +430,13 @@ export function mountHome(host: HomeHost) {
   const [syncBlocks, refreshBlocks, disposeBlocks] = createCustomBlockController(groups, { display: () => shared[0],
     invoke: (id, reference, input, signal) => asking.invoke(id, reference, input, signal), crashed: (id, asset, reason) => asking.broke(id, asset, reason) });
   const caption = (word?: string, button?: string, error?: unknown) => captionHomeStatus(status, word, button, error);
+  const cards = createKeptCards({
+    mount: (at, port) => host.positions()?.workCard(at, port),
+    objects: (at, piece, changed) => host.positions()?.objects(at, (body, signal) => host.read("/card?piece=" + encodeURIComponent(piece()), body, signal), { source: () => ({}), onChange: changed }),
+    read: (body, signal) => host.read("", body, signal), address: path => (host.routePrefix ?? "") + path,
+    put(id, content) { const piece_id = crypto.randomUUID(); edit({ kind: "piece", id, piece_id }, undefined, [{ piece_id, content }]); },
+    reason: error => why(error, "workbench.home.refresh-failed"), failed: error => host.receipt(why(error, "workbench.home.refresh-failed")),
+  });
   function drop() {
     disposeBlocks(); releaseHomeText(host, shared[0]); shared[0] = null;
     controls.clear(); corrections.clear(); groups.replaceChildren(); margin.replaceChildren(); version?.replaceChildren();
@@ -443,20 +454,26 @@ export function mountHome(host: HomeHost) {
       asking: { request: asking.arranging() ?? asking.trouble()?.request ?? "", busy: asking.arranging() !== null, ...(asking.trouble() ? { trouble: asking.trouble()!.reason } : {}) }, proposal: asking.proposal(),
       beside: besideDrawn, starting: Boolean(firstRun && !firstRun.hidden),
       personal: host.projectKey === PERSONAL_SPACE_PROJECT_ID, settingsHref: section => host.settingsHref?.(section) ?? "#", arrangeHref: host.arrangeHref }, corrections.rendering(result));
-    standings = page.standings; keepTyping(groups, () => reconcileSurfaceRows(groups, page.column, rowMarkup)); syncBlocks(result); margin.innerHTML = page.margin;
+    standings = page.standings; keepTyping(groups, () => reconcileSurfaceRows(groups, page.column, rowMarkup)); syncBlocks(result); cards.sync(groups, id => result.pieces?.[id]?.content); margin.innerHTML = page.margin;
     for (const area of [groups, margin]) for (const line of area.querySelectorAll<HTMLElement>("[data-home-recent-issue]")) {
       const issue = result.recent?.issues[Number(line.dataset.homeRecentIssue)];
       if (issue) molisWorkRequest.show(line, issue, globalThis.t.text("workbench.home-event-actions.source-unavailable"));
     }
     if (version) version.innerHTML = page.version;
-    own.painted();
+    own.painted(); reveal();
     const customizeButton = root.querySelector<HTMLElement>('[data-home-control="adjust"]');
     if (customizeButton) customizeButton.hidden = editing || !page.customizable;
     groups.classList.toggle("is-editing", editing);
   }
+  /** A block somebody was sent here to see: shown once it is on the page. */
+  let sought: string | null = null;
+  function reveal() {
+    const cell = sought ? groups.querySelector(`[data-home-cell="${CSS.escape(sought)}"]`) : null;
+    if (cell && visible()) { sought = null; cell.scrollIntoView({ block: "center" }); }
+  }
   const repaint = (next: SurfaceHomeDisplay) => { paint(next); primary.apply(); corrections.afterPaint(); };
   const [applySlices, dirtySlices, clearDirtySlices, abortSlices, disposeSlices] = createHomeSliceApplier(
-    host, visible, shared, checkPeekChanged, refreshPeekOffers, refreshBlocks, plugin => void readFigures(owner => owner === plugin), repaint,
+    host, visible, shared, checkPeekChanged, refreshPeekOffers, refreshBlocks, plugin => { void readFigures(owner => owner === plugin); cards.refresh(); }, repaint,
     error => { if (unsafeError(error)) drop(); caption("workbench.home.refresh-failed", "refresh", error); }, () => void rereadLayout());
   const releases = [bindPersonalTasks(root), bindJotLine(root), bindFirstRun(root, () => { if (shared[0]) { paint(shared[0]); primary.apply(); } })];
   const onHomeRefresh = (event: Event) => { if ((event as CustomEvent).detail.trigger === "manual") void sync(true); else void applySlices(); };
@@ -481,7 +498,7 @@ export function mountHome(host: HomeHost) {
       releaseHomeTextBut(host, shared[0], result); shared[0] = result; needsRead = false; clearDirtySlices(verify);
       if (!before) { placement.close(false); paint(result); }
       else { corrections.rendering(result); const read = margin.querySelector(".mw-first-page__margin-head small"); if (read) read.textContent = homeReadAt(new Date().toISOString()); }
-      refreshBlocks({ trigger: "manual" }); void readFigures(() => true);
+      refreshBlocks({ trigger: "manual" }); void readFigures(() => true); if (before) cards.refresh();
       primary.apply(); corrections.afterPaint(); refreshPeekOffers(true);
       caption(receipt ? "workbench.home.open-failed" : undefined, receipt ? "open-result" : undefined);
     } catch (error) {
@@ -726,9 +743,10 @@ export function mountHome(host: HomeHost) {
   const unwatch = watchHome(root, visibility, () => { cancel(true); if (visible()) void sync(); }, () => { shown = false; leave(); });
   return {
     sync,
+    show(block: string) { sought = block; reveal(); },
     dispose() {
       root.removeEventListener("molis-work:view-refresh", onHomeRefresh);
-      disposeSlices(); life.abort(); unbindArranging(); own.dispose(); asking.dispose(); for (const release of releases) release();
+      disposeSlices(); life.abort(); unbindArranging(); own.dispose(); asking.dispose(); cards.dispose(); for (const release of releases) release();
       unwatch(); primary.stop(); shown = false; cancel(true);
     },
   };

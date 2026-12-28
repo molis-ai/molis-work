@@ -258,6 +258,7 @@ function mountHomeAndDeferred(
     offerApi: (path, method, body, signal) => molisWorkRequest(route(path), { method, body, signal }),
     routePrefix: route(""),
     objects: (kind, query, signal) => objectsOf(route, kind, query, signal),
+    positions: () => refs.projectPositions,
     keepPicture: (file, signal) => molisWorkRequest(route("/api/host/surface-home/picture"), { method: "POST", file, signal }),
     headers: () => molisWorkControlHeaders(),
     words: (text, signal) =>
@@ -443,6 +444,7 @@ function mountAssistantAndSurfaces(
     linePlace: (subject) => workLine?.place(subject),
     lineCard: workLine ? (slot, card) => workLine.card(slot, card as Parameters<typeof workLine.card>[1]) : undefined,
     lineConversation: (now) => workLine?.conversation(now),
+    goHome: (block) => { refs.navigation?.openSurfaceEntry("home"); refs.projectHome?.show(block); },
     lineAttention: () => workLine?.conversation({}),
     openBeside: (plugin, id, title) => tw?.openBeside(plugin, id, title),
     openItem: (plugin, id, title) => tw?.openItem(plugin, id, title),

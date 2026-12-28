@@ -485,6 +485,8 @@ export function renderHome(data: SurfaceHomeDisplay, controls: Map<string, HomeC
     const title = block.name ?? (piece?.kind === "picture" && piece.alt || layoutWord(piece ? PIECE_TITLES[piece.kind] : "workbench.home.cell.later"));
     if (block.kind !== "piece" || !piece) return { title, body: "" };
     if (piece.kind === "page") return { title, piece, body: piece.html ? pageHtml(block, title) : "", beside: view.beside?.(block, piece) ?? "" };
+    // Drawn in its own place by the card itself: its order and what is open there outlast a new drawing of the page.
+    if (piece.kind === "card") return { title, piece, body: renderFirstPageSection({ title, attrs: { "data-home-group": "card:" + block.id, "data-home-card-piece": block.piece_id }, body: `<div data-home-card-slot="${e(block.id)}"></div>` }) };
     const live = piece.kind === "ink" && view.cells.editing && view.cells.open === block.id;
     const body = piece.kind === "picture" ? pictureHtml(piece, view.cells) : piece.kind === "ink" && (live || piece.strokes.length) ? inkHtml(piece, title, live ? block.id : undefined) : "";
     return { title, piece, live, body: block.name && body ? renderFirstPageSection({ title: block.name, body }) : body };
@@ -521,6 +523,12 @@ export function renderHomePeek(data: SurfaceHomeDisplay, row: SurfaceHomeRowDisp
   controls.set(id, objectControl(row, "open"));
   return renderPresentationForm(row.declaration, "peek", { locale: activeUiLocale(), ownerDisplay: ownerOf(data, row.owner), read: row.read,
     actions: framed ?? [{ key: id, label: home("workbench.home.open"), primary: true }] });
+}
+
+/** One object in a line with its name to press, for a card that holds it among other things: what its position was given to show of it, whichever form that is for. */
+export function renderObjectRow(data: SurfaceHomeDisplay, { declaration, owner, read }: SurfaceHomeRowDisplay): string {
+  const given = declaration.forms.row ?? declaration.forms.chip ?? declaration.forms.card;
+  return renderPresentationForm({ ...declaration, forms: given ? { row: given } : {} }, "row", { locale: activeUiLocale(), ownerDisplay: ownerOf(data, owner), read, compactTime: true });
 }
 
 /** Other positions select their own group; the form, owner words, fields and row controls are the same as Home. */

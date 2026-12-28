@@ -13,7 +13,7 @@ import type { CharacterRoleSnapshot, CharacterTaskSelection } from "../modules/c
 import type { RunDirectories } from "../modules/projects.js";
 import type { AgentRoleDeclaration, AgentRoleExecution, AgentPromptLayer, AgentPromptText } from "../platform/plugin-agent.js";
 import type { SkillSelection } from "./agent-definitions.js";
-import type { AgentActionOffer } from "./agent-host-run-view.js";
+import type { AgentActionOffer, AgentOfferCard } from "./agent-host-run-view.js";
 import type { AgentRecalledMemory } from "./agent-host-memory.js";
 import type { AgentSessionRef } from "./agent-host-runtime.js";
 import type { AgentDelegationSubject, AgentDelegationTargetOwner } from "./agent-delegation-types.js";
@@ -817,6 +817,8 @@ export interface AgentActionClient {
   memory?: AgentMemoryTools;
   /** Record a proposal for the person; validated against the current capability. Absent: this caller takes none. */
   offer?(offer: AgentActionOffer, signal?: AbortSignal): Promise<{ offer_id: string }>;
+  /** Record several things as one card. `left_out` are the places in `items` of what this person cannot be shown or offered here; without `offer_id` too little was left and there is no card. Absent: this caller keeps no such card. */
+  offerCard?(card: AgentOfferCard, signal?: AbortSignal): Promise<{ offer_id?: string; left_out: number[] }>;
   /** Validate an input exactly as dispatch will, running nothing; throws the contract's own error. */
   check?(reference: ExactActionReference, input: unknown): Promise<void>;
   /** This round names Skills by the handles its own list gives them, so a refused Skill read is explained by the handle and not by the contract. */

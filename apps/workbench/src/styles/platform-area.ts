@@ -310,6 +310,24 @@ export const PROJECT_HOME_STYLES = /* @__PURE__ */ (() => {
   .home-draw { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; > [role="status"] { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); font-size: 13px; } }
   .home-draw__broke { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-block-start: 8px; color: var(--muted); font-size: 13px; line-height: 20px; }
   .home-draw__card { margin-block-start: 12px; }
+  /* A card of several things: one line each, what can be done about it at the end of its line. */
+  .work-card { container-type: inline-size; min-inline-size: 0; font-size: 14px; line-height: 21px; }
+  .assistant-work-card { margin-block: 4px 8px; padding: 10px 16px 12px; border-radius: 16px; background: var(--paper); box-shadow: var(--shadow-card, 0 0 0 1px var(--line)); }
+  .work-card__head { > div { display: flex; align-items: baseline; gap: 10px; h3 { margin: 0; min-inline-size: 0; font-size: 15px; line-height: 24px; font-weight: var(--weight-title, 600); overflow-wrap: anywhere; } small { flex: none; margin-inline-start: auto; color: var(--muted); font-size: var(--type-note-size, 12px); } }
+    > p { margin: 0 0 4px; color: var(--muted); font-size: 13px; line-height: 20px; text-wrap: pretty; } }
+  .work-card__item { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 0 10px; min-block-size: 44px; padding-block: 5px; }
+  .work-card__acts { display: flex; gap: 2px; &:empty { display: none; } }
+  .work-card__thing:has(+ .work-card__acts:empty) { grid-column: 1 / -1; }
+  .work-card__do { grid-column: 1 / -1; margin-block: 6px 8px; &[hidden] { display: none; } }
+  .work-card__quiet { margin: 0; color: var(--muted); font-size: 13px; line-height: 20px; }
+  .work-card__item[data-kind="action"] > .work-card__thing { display: flex; align-items: center; gap: 11px; svg { flex: none; inline-size: 16px; block-size: 16px; color: var(--muted); }
+    > div { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 12px; min-inline-size: 0; overflow-wrap: anywhere; b { font-weight: 560; } span { color: var(--muted); font-size: 13px; line-height: 20px; } } }
+  .work-card .mw-presentation--row .mw-item { grid-template-columns: auto minmax(0, auto) minmax(0, 1fr) auto; grid-template-areas: "owner title fields end"; align-items: center; gap: 0 12px; padding: 0; border: 0; background: none; }
+  .work-card .mw-presentation__row-title { cursor: pointer; border-radius: 4px; overflow-wrap: anywhere; &:hover { text-decoration: underline; text-decoration-color: var(--line-strong); text-underline-offset: 3px; } strong { font-size: inherit; line-height: inherit; font-weight: 560; letter-spacing: normal; } }
+  .work-card__text { padding-block: 4px 6px; &[hidden] { display: none; } p { margin: 0; line-height: 26px; overflow-wrap: anywhere; user-select: text; } }
+  .work-card__foot { margin-block-start: 6px; > div:last-child { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; > span { color: var(--muted); font-size: 13px; } > i { flex: 1; } } }
+  .work-card__off { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-block-end: 6px; > span { color: var(--muted); font-size: 13px; } }
+  @container (max-width: 460px) { .work-card .mw-presentation--row .mw-item { grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: "owner title end" ". fields fields"; } }
   .home-edit__said { flex: 1 1 260px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 13px; line-height: 20px; }
   .home-edit__how { color: var(--muted); font-size: var(--type-note-size, 12px); line-height: 18px; text-wrap: pretty; }
   .home-edit__acts, .home-cell__fields { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }

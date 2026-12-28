@@ -10,7 +10,7 @@ import type { ExternalSessionHandoffBeginInput, ExternalSessionHandoffStage } fr
 import { SessionsService, type SessionHandoffPort } from "@molis-ai/molis-work-service-sessions";
 import { CODING, codingPart, handsToCoding } from "./fixtures/coding-part.js";
 import { codingProductHost } from "./fixtures/coding-product-host.js";
-import { bench, HAND, PROJECT } from "./fixtures/assistant-bench.js";
+import { bench, HAND, PROJECT, until, type Reply } from "./fixtures/assistant-bench.js";
 import { TAKER } from "./fixtures/work-taker.js";
 import { cogniaModelResponse } from "./fixtures/cognia-model-response.js";
 import { untilSetup } from "./fixtures/connector-assistant-model.js";
@@ -223,6 +223,24 @@ test("S-sessions-control-person: what a handed-over session says goes with a par
     await b.say("还是交给它做", id);
     await b.ended(id, 5);
     assert.deepEqual(given.map(said => said.includes(SAID)), [false, true]);
+  });
+  await t.test("the one they chose, never as a remark on a part that is at work or waits: that takes their words alone, and the session waits for one that begins", async t => {
+    const given: string[] = [], remarks: string[] = [], held = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
+    t.after(() => { for (const one of held) one.resolve(); });
+    const correct = (id: () => string): Reply => async () => ({ name: "follow-up-delegated-work", input: { work_id: (await b.part(id()))!.work_id } });
+    let id = "";
+    const b = await bench(t, { assistant: [() => "圆角要多大？", () => HAND, () => "交出去了。", correct(() => id), said => { remarks.push(said); return "转过去了。"; }, correct(() => id), said => { remarks.push(said); return "也转过去了。"; }],
+      maker: [async said => { given.push(said); await held[0]!.promise; return { name: "read-file", input: { path: "x" } }; }, said => { given.push(said); return "改好了。"; }] }, { handedSession: async () => SAID });
+    id = await b.send("接着做", {}, brought(TAKER));
+    await b.ended(id, 1);
+    await b.service.send({ work_id: id, text: "页面请你改一处", written_by: "page", request_id: randomUUID() } as never, { project_ref: PROJECT });
+    await b.allow(id);
+    await b.ended(id, 2);
+    for (const [at, text] of ["按钮别用蓝色", "圆角 8px"].entries()) { await b.say(text, id); await until(async () => remarks.length > at ? true : undefined, text); }
+    held[0]!.resolve();
+    await until(async () => given.length === 2 ? true : undefined, "the part goes on");
+    assert.ok(given[1]!.includes("按钮别用蓝色") && given[1]!.includes("圆角 8px"), "both remarks reached it");
+    assert.doesNotMatch(given[1]!, new RegExp(SAID, "u"));
   });
   for (const [whom, chosen] of [["another plugin", "another"], ["the Assistant alone", undefined]] as const) await t.test(`not when they chose ${whom}`, async t => {
     const told: string[] = [];

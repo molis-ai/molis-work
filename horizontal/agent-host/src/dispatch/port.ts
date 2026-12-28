@@ -168,9 +168,10 @@ export interface DispatchScene {
   words(parent: DispatchConversation, handout: AgentHandout): readonly { readonly key: string; readonly text: string }[] | Promise<readonly { readonly key: string; readonly text: string }[]>;
   /**
    * What the person said last for what `parent` is at, and named or attached with it, to go along with each part. `to`: the plugin that takes the part; what
-   * they let only one plugin have goes to no other, which is refused. Absent: these conversations hand out their Agent's words alone.
+   * they let only one plugin have goes to no other, which is refused. `begins`: a round there is to begin with it, which alone takes along what an earlier
+   * message of theirs still owes that plugin. Absent: these conversations hand out their Agent's words alone.
    */
-  original?(parent: DispatchConversation, to?: string): Promise<AgentHandoutOriginal | undefined>;
+  original?(parent: DispatchConversation, to?: string, begins?: "begins"): Promise<AgentHandoutOriginal | undefined>;
   answer(part: DispatchConversation, run: AgentRunRef, answer: Omit<AgentAnswerControl, "kind">, assertCurrent: () => void, from: AgentParentAnswer): Promise<void>;
   /** The latest round the scene knows it has, in the same tick. */
   latestRun(of: DispatchConversation): string | undefined;

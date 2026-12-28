@@ -165,7 +165,7 @@ test("a page that hands something to somebody opens a new conversation that name
   const document = new EventTarget(), done: string[] = [], named: unknown[] = [], notes: string[] = [], tray = { files: [] as Array<{ title: string; text: string }>, materialRevision: 0, delegatedMaterials: new WeakSet() }, targeting: Record<string, unknown> = {}, editorState = { sending: 0 };
   let unsent: string | null = "", words = "";
   assistantModule("page-messages", { document, window: listener, crypto, TextEncoder }).createPageMessages({
-    session: { signal: new AbortController().signal, works: [], curId: null, project: { id: "one" } }, tray, targeting, editorState, readText: t.text, display: {}, host: { showToast: (text: string) => notes.push(text) }, info: { paintSum: noop }, threadReply: { tidyThread: () => null },
+    session: { signal: new AbortController().signal, works: [], curId: null, project: { id: "one" } }, tray, targeting, editorState, readText: t.text, display: {}, host: { showToast: (text: string) => notes.push(text) }, readRole: noop, threadReply: { tidyThread: () => null },
     heading: { startNew: async (kept: boolean) => { done.push("new"); if (!kept) { targeting.nextRemembering = undefined; targeting.nextChar = undefined; } } }, composer: { askAssistant: noop, checkingReceipt: () => false, unsent: async () => unsent, name: (one: unknown) => named.push(one), say: async () => { done.push("sent"); } },
     materials: { paintMats: noop }, setPanel: (open: boolean) => { if (open) done.push("open"); }, setWords: (text: string) => { words = text; }, input: { value: "", focus: noop },
   });

@@ -252,7 +252,7 @@ export class Dispatches {
         const { boards, board, session_id } = await open();
         if (!boards.standing(board, session_id)) throw refusal.step();
         if (!works || ref.kind !== "plugin") return undefined;
-        const { role: _role, ...given } = input, original = await scene.original?.(from, works.plugin_id);
+        const { role: _role, ...given } = input, original = await scene.original?.(from, works.plugin_id, "begins");
         return permitFor(scene, from, works, { ...given, ...(original ? { original } : {}) }, { id: ref.role_id, title }, signal);
       } } : {}),
       start: async (input, signal) => {
@@ -272,7 +272,7 @@ export class Dispatches {
         const under = boards.standing(board, session_id);
         if (!under) throw refusal.step();
         // What the person was shown is what goes; a part that stays here needs nobody's yes, so theirs is read now.
-        const original = permit ? permit.original : await scene.original?.(from, there?.plugin_id);
+        const original = permit ? permit.original : await scene.original?.(from, there?.plugin_id, "begins");
         const node_id = newPartStep(), { part, instruction_run, scene: kept } = await scene.open(from, { ...input, node_id, as: role, ...(there ? { there } : {}) }, assertCurrent, signal);
         try {
           assertCurrent();
@@ -402,9 +402,9 @@ export class Dispatches {
 
 const leftOut = (original: AgentHandoutOriginal | undefined): Pick<AgentDelegatedWork, "left_out"> => original?.left_out ? { left_out: original.left_out } : {};
 
-/** What the part is owed, with what they have said since. */
+/** What the part is owed, with what they have said since; what came with both goes once. */
 const together = (before: AgentHandoutOriginal | undefined, since: AgentHandoutOriginal): AgentHandoutOriginal => {
-  const materials = [...before?.materials ?? [], ...since.materials ?? []], skills = [...before?.skills ?? [], ...since.skills ?? []], left_out = [...before?.left_out ?? [], ...since.left_out ?? []];
+  const materials = [...new Map([...before?.materials ?? [], ...since.materials ?? []].map(one => [one.at, one])).values()], skills = [...before?.skills ?? [], ...since.skills ?? []], left_out = [...before?.left_out ?? [], ...since.left_out ?? []];
   return { said: [...before?.said ?? [], ...since.said], ...(materials.length ? { materials } : {}), ...(skills.length ? { skills } : {}), ...(left_out.length ? { left_out } : {}) };
 };
 
@@ -435,7 +435,7 @@ async function unread(scene: DispatchScene, from: DispatchConversation, { id, se
  * and what it was given before without ever reading it goes along with that one, first.
  */
 const untold = async (scene: DispatchScene, from: DispatchConversation, handout: AgentHandout, part: DispatchConversation, begins?: "begins"): Promise<AgentHandoutOriginal | undefined> => {
-  const { told_inputs = [] } = handout, original = await scene.original?.(from, part.taken?.plugin_id), fresh = <T extends { readonly input_id: string }>(rows: readonly T[] = []) => rows.filter(({ input_id }) => !told_inputs.includes(input_id));
+  const { told_inputs = [] } = handout, original = await scene.original?.(from, part.taken?.plugin_id, begins), fresh = <T extends { readonly input_id: string }>(rows: readonly T[] = []) => rows.filter(({ input_id }) => !told_inputs.includes(input_id));
   const said = fresh(original?.said), materials = fresh(original?.materials), skills = fresh(original?.skills), left = begins && await unread(scene, from, part, handout);
   const since = said.length ? { said, ...(materials.length ? { materials } : {}), ...(skills.length ? { skills } : {}), ...(original?.left_out ? { left_out: original.left_out } : {}) } : undefined;
   return left && since ? together(left, since) : left ?? since;

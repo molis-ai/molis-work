@@ -143,7 +143,7 @@ function assistantScene(ports: DelegationPorts, { hear, stopping, ended }: { hea
       current();
       return opened;
     },
-    async original(parent, to) {
+    async original(parent, to, begins) {
       if (!parent.session_id) return undefined;
       const ref = { runtime_id: RUNTIME, session_id: parent.session_id }, adapter = (await host()).adapter(RUNTIME), current = (await adapter.readSession(ref)).latest_run?.ref.run_id;
       // Its first tool can run before the round is recorded: the one before it is not what this is for.
@@ -181,9 +181,9 @@ function assistantScene(ports: DelegationPorts, { hear, stopping, ended }: { hea
           if (added) await brought(steer!.id, added, sent?.run_id ?? round.run_id, sent?.materials ?? [], sent?.key);
         }
       }
-      // A session they handed over for this plugin was meant for it from the first: it still goes along until one of its parts has begun with it.
+      // A session they handed over for this plugin was meant for it from the first: it still goes along as a part there begins, until one has begun with it.
       const [first] = rounds, begun = (id: string) => store.delegatedBy(actorId, work(parent), "any").some(({ work_id }) => store.rounds(work_id).some(round => (round.materials as readonly ReadMaterial[]).some(({ handed_over }) => handed_over?.handoff_id === id)));
-      if (to !== undefined && said.length && first && !roundsBehind(rounds).includes(first)) for (const material of first.materials as readonly ReadMaterial[]) {
+      if (begins && to !== undefined && said.length && first && !roundsBehind(rounds).includes(first)) for (const material of first.materials as readonly ReadMaterial[]) {
         if (material.handed_over?.plugin_id !== to || begun(material.handed_over.handoff_id)) continue;
         if (await ports.givenText(work(parent), material) === undefined) left_out.push(material.title); else materials.push({ input_id: said.at(-1)!.input_id, title: material.title, at: JSON.stringify([first.run_id, null, material.material_id]) });
       }

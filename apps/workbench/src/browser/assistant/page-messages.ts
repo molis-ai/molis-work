@@ -35,6 +35,8 @@ interface Options {
   tray: Tray; materials: ReturnType<typeof createMaterials>; reload: () => Promise<void>;
   refresh: () => Promise<void>; poll: () => void; api: Api; session: Session;
   showRound(run: string): void;
+  /** The role of the space in front, which may be another one now. */
+  readRole(): void;
   adoptView(workId: string, view: View): boolean; showWorkError(workId: string, error: unknown): void;
 }
 
@@ -60,7 +62,7 @@ function appendOpenMaterials(tray: Tray, detail: Partial<Open>, source: ReturnTy
 }
 
 export function createPageMessages(options: Options) {
-  const { threadReply, display, editorState, readText, host, targeting, setWords, composer, listing, switchTo, heading, setPanel, info, input, tray, materials, reload, refresh, poll, api, session, adoptView, showWorkError, showRound } = options;
+  const { threadReply, display, editorState, readText, host, targeting, setWords, composer, listing, switchTo, heading, setPanel, info, input, tray, materials, reload, refresh, poll, api, session, adoptView, showWorkError, showRound, readRole } = options;
   const heard = new Set();
   const tidyMessage = (raw: Incoming): PageMessage | null => {
     if (!raw || typeof raw !== "object" || typeof raw.message_id !== "string" || !raw.message_id) return null;
@@ -126,9 +128,10 @@ export function createPageMessages(options: Options) {
    */
   const hand = async ({ name, text = "", personal, about }: AssistantHandTo) => {
     composer.askAssistant();
-    const scope = personal || !session.project ? "personal" : "project";
-    if (scope !== targeting.nextScope) { targeting.nextScope = scope; targeting.nextChar = undefined; }
+    const scope = personal || !session.project ? "personal" : "project", elsewhere = scope !== targeting.nextScope;
+    if (elsewhere) { targeting.nextScope = scope; targeting.nextChar = undefined; }
     const started = heading.startNew(true), current = samePlace();
+    if (elsewhere) readRole();
     await started; if (!current()) return;
     const written = await composer.unsent(); if (!current()) return;
     if (written === null) { host.showToast?.(readText("workbench.assistant-send.draft-unread"), true); return; }

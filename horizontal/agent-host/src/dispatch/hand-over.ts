@@ -131,9 +131,12 @@ export async function permitAhead(scene: DispatchScene, from: DispatchConversati
   return async () => {
     const then: string[] = [];
     for (const to of takers.values()) {
-      const lets = (await maySend(scene, from, to))() || (await ask(scene, from, to, { ...asked, later: true }, { folder: null }, false, signal)
+      const key = `ahead:${to.plugin_id}`, let_go = async () => (await maySend(scene, from, to))() || (await ask(scene, from, to, { ...asked, later: true }, { folder: null }, false, signal)).lasting;
+      const lets = await let_go().then(yes => { scene.failures.worked(key); return yes; }, (error: unknown) => {
         // That turn is set by now: a no, a stop, or a card that could not be shown only means they are asked then.
-        .catch((error: unknown) => { if (!signal?.aborted && !(error as { details?: { person_declined?: unknown } } | undefined)?.details?.person_declined) scene.failures.failed(`ahead:${to.plugin_id}`, error); return undefined; }))?.lasting;
+        if (!signal?.aborted && !(error as { details?: { person_declined?: unknown } } | undefined)?.details?.person_declined) scene.failures.failed(key, error);
+        return false;
+      });
       if (!lets || to.folders.length > 1) then.push(to.title);
     }
     return then;

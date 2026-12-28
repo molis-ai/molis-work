@@ -373,7 +373,7 @@ function wireIslandPanels(nodes: NonNullable<ReturnType<typeof queryIslandNodes>
   };
   const recipients = createRecipients({ island, compose, host, WORK_KIND, heading, switchTo, setPanel, editorState, session, readText, composer, materials, input, carries, carryTo: id => { void carryTo(id); } });
   const threadReply = createThreadReply({ api, listing, switchTo, setPanel, showError });
-  const messages = createPageMessages({ threadReply, display, editorState, readText, host, targeting, setWords: starters.setWords, composer, listing, switchTo, heading, setPanel, info, input, tray, materials, reload, refresh, poll, api, session, adoptView, showWorkError, showRound: reading.at });
+  const messages = createPageMessages({ threadReply, display, editorState, readText, host, targeting, setWords: starters.setWords, composer, listing, switchTo, heading, setPanel, info, input, tray, materials, reload, refresh, poll, api, session, adoptView, showWorkError, showRound: reading.at, readRole: () => { void choices.readUsual(); } });
   /** Asks the same again in the assistant's box, unless the person has something of their own waiting there. */
   const askAgain = (last: Round) => {
     if (input.value || composer.hasMaterials()) host.showToast?.(readText("workbench.assistant-send.keep-draft"));

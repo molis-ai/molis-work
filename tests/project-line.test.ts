@@ -1,0 +1,166 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import test from "node:test";
+import { projectLineRunning, renderProjectLine, type ProjectLine, type ProjectLineRow, type ProjectLineView } from "@molis-ai/molis-work-app-workbench";
+import { installHostUiText } from "@molis-ai/molis-work-app-local-host";
+import { createProjectLines } from "@molis-ai/molis-work-app-local-host/testing";
+import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { runWithLocale } from "@molis-ai/molis-work-host-base";
+import { addProjectPlugin } from "@molis-ai/molis-work-test-kit/local-host-http";
+import { PROJECT_ARRIVAL_RELATIVE_PATH, readProjectArrival } from "../apps/local-host/dist/project-arrival.js";
+import { projectLinesFor } from "../apps/local-host/dist/project-lines.js";
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
+import { serveHomeRuntime } from "./fixtures/home-runtime.js";
+
+// The line of matters at the right of the project list (docs/design/whole-product, 项目入口): what is kept of a project while it is open,
+// and what the list says of it afterwards without opening it.
+
+installHostUiText();
+const hours = (n: number) => new Date(Date.now() - n * 3_600_000).toISOString();
+const place = (id: string) => ({ surface: "plugin-a", id, title: `标题 ${id}` });
+const waiting = (title: string, since: string): ProjectLineRow => ({ title, way: { code: "waiting", reason: { code: "asked", who: "编辑", since } }, open: null });
+const line = (extra: Partial<ProjectLine> = {}): ProjectLine => ({ read_at: hours(1), waiting: 0, past: null, now: null, rows: [], ...extra });
+const view = (extra: Partial<ProjectLineView> = {}): ProjectLineView => ({ project_id: "p1", personal: false, line: null, live: false, description: null, ...extra });
+const drawn = (extra: Partial<ProjectLineView>, read = false) => runWithLocale("zh", () => renderProjectLine(view(extra), read));
+const stops = (html: string) => [...html.matchAll(/data-stop="(\w+)"/g)].map(match => match[1]);
+
+test("the one before the person stands second whether or not anything was done, says why, and opens where it is", () => {
+  const now = { title: "确认 <b>入场</b> 指引", reason: { code: "asked" as const, who: "编辑", since: hours(3) }, open: place("guide"), matter: "河岸放映会", source: { icon: "document", title: "Pages" } };
+  const html = drawn({ line: line({ now, waiting: 2, rows: [waiting("给报名页加场次", hours(2))] }) });
+  assert.deepEqual(stops(html), ["none", "now", "next"], "the first place is kept, so the eye finds the second where it was");
+  assert.deepEqual(stops(drawn({ line: line({ now, past: { title: "排好两个场次", at: hours(20) } }) })), ["done", "now"]);
+  assert.match(html, /确认 &lt;b&gt;入场&lt;\/b&gt; 指引/);
+  assert.match(html, /属于「河岸放映会」 · 编辑 [^<]+<\/span>/, "the matter it is of, then who waits");
+  assert.match(html, /href="\/projects\/p1\/\?openPlugin=plugin-a&amp;openItem=guide&amp;openTitle=/);
+  assert.match(html, /给报名页加场次<\/span><small>2 小时前<\/small>|给报名页加场次<\/span><small>昨天<\/small>/);
+  assert.doesNotMatch(html, /<button/, "it is looked at here and answered in the project");
+});
+
+test("what ran when the line was kept runs only in a project that is open", () => {
+  const rows: ProjectLineRow[] = [{ title: "跑用例", way: { code: "running", who: "开发者" }, open: null }];
+  assert.deepEqual(stops(drawn({ line: line({ rows }), live: true })), ["none", "clear", "running"]);
+  assert.deepEqual(stops(drawn({ line: line({ rows }) })), ["none", "clear", "ahead"]);
+  assert.deepEqual([projectLineRunning({ line: line({ rows }), live: true }), projectLineRunning({ line: line({ rows }), live: false })], [true, false]);
+});
+
+test("a day is worked out when it is read, not when it was kept", () => {
+  const tomorrow = new Date(); tomorrow.setDate(tomorrow.getDate() + 1); tomorrow.setHours(0, 0, 0, 0);
+  const row = (at: Date): ProjectLineRow => ({ title: "送去印厂", way: { code: "dated", at: at.toISOString() }, open: null });
+  assert.match(drawn({ line: line({ read_at: hours(24 * 9), rows: [row(tomorrow)] }) }), /<small>明天<\/small>/);
+});
+
+test("what was due the day it was kept is overdue the day after, without the project being opened", () => {
+  const due = (at: string) => drawn({ line: line({ now: { title: "交表", reason: { code: "due", at }, open: null } }) });
+  assert.match(due(new Date().toISOString()), /今天截止。/);
+  assert.match(due(hours(30)), /已逾期/);
+  assert.doesNotMatch(due(hours(30)), /今天截止/);
+});
+
+test("a line read in part says so, and nothing read is not nothing there", () => {
+  const some = drawn({ line: line({ partial: true, past: { title: "付清尾款", at: hours(30) } }) });
+  assert.match(some, /部分内容未能读取/);
+  assert.doesNotMatch(some, /都办完了/);
+  assert.match(drawn({ line: line({ partial: true }) }), /未能读取项目近况[\s\S]*data-act="retry-line"/);
+});
+
+test("nothing to show is said in one line, and never as nothing left when something is", () => {
+  assert.match(drawn({ line: line({ past: { title: "付清尾款", at: hours(30) } }) }), /都办完了/);
+  const resting = drawn({ line: line({ rows: [{ title: "还没开始的一件", way: { code: "resting" }, open: null }] }) });
+  assert.doesNotMatch(resting, /都办完了/);
+  assert.match(resting, /当前没有需要你处理的事项[\s\S]*还没开始的一件/);
+  assert.match(drawn({ line: line() }), /还没有事项。/);
+  assert.match(drawn({ line: line({ about: "长期说明" }) }), /<span>长期说明<\/span>/);
+  assert.match(drawn({ line: line({ about: "长期说明" }), description: "创建时认可的一句" }), /<span>创建时认可的一句<\/span>/);
+  assert.match(drawn({}), /它的事项还没存过/);
+  assert.match(drawn({ personal: true }), /存放不属于任何项目的资料/);
+  assert.match(drawn({ live: true }), /aria-busy="true"/, "open and not read yet");
+  assert.match(drawn({ live: true }, true), /未能读取项目近况[\s\S]*data-act="retry-line"/, "open, and reading it came to nothing");
+});
+
+type Lines = { lines: Array<{ project_id: string; html: string; waiting: number; running: boolean }> };
+
+test("the list shows what was kept while a project was open, and neither reading nor keeping opens a project or holds it open", { timeout: 60_000 }, async t => {
+  const home = await serveHomeRuntime(t), todo = builtinPluginUuid("todo");
+  const used = await home.project("用过的项目", [todo]), never = await home.project("没开过的项目");
+  const add = (title: string, due_date: string) => home.host.actionClient(used.reference).invoke({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: used.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["todo:read", "todo:write"] },
+    { capability_id: "todo.items.create" }, { title, due_date, request_id: title });
+  await add("上周该交的表", "2020-01-02");
+  await home.host.closeProject(never.reference);
+  const lineOf = async (id: string) => (await home.web.get<Lines>("/api/projects/lines")).lines.find(one => one.project_id === id)!;
+  const open = () => home.host.projects().map(project => project.project_id);
+
+  assert.match((await lineOf(used.project_id)).html, /data-stop="now"[\s\S]*上周该交的表/);
+  assert.match((await lineOf(never.project_id)).html, /它的事项还没存过/);
+  assert.ok(!open().includes(never.project_id), "reading the list opened nothing");
+
+  // Looking at the list again and again does not keep it awake.
+  const usedAt = home.host.projectRest(used.reference.storage_key).usedAt;
+  await lineOf(used.project_id);
+  assert.equal(home.host.projectRest(used.reference.storage_key).usedAt, usedAt);
+
+  // What the person's page was in is kept by itself, in time for its sleep. Work nobody's page asked for starts no plugin to be told of it.
+  const lines = projectLinesFor(home.host, home.home), signal = new AbortController().signal;
+  await add("更早该交的表", "2019-01-02");
+  await lines.keep(signal);
+  const title = () => readProjectArrival(home.home).projects[used.project_id]?.line?.now?.title;
+  assert.equal(title(), "上周该交的表");
+  assert.equal((await home.request(`/projects/${encodeURIComponent(used.project_id)}/`)).status, 200);
+  await lines.keep(signal);
+  assert.equal(title(), "更早该交的表");
+  const file = join(home.home, PROJECT_ARRIVAL_RELATIVE_PATH), written = readFileSync(file, "utf8");
+  await lines.keep(signal);
+  assert.equal(readFileSync(file, "utf8"), written, "the person was not in it since, so not read again");
+
+  assert.equal(await home.host.sleepIfIdle(used.reference, 0), true);
+  assert.match((await lineOf(used.project_id)).html, /更早该交的表/);
+  assert.match(await (await home.request("/")).text(), /更早该交的表/, "it is in the page itself");
+  assert.ok(!open().includes(used.project_id), "and the project sleeps on");
+});
+
+test("however often the list asks, projects are read one at a time and once each", { timeout: 60_000 }, async t => {
+  const home = await serveHomeRuntime(t);
+  for (const name of ["甲", "乙", "丙"]) await home.host.withProject((await home.project(name)).reference, () => undefined);
+  const invoke = home.host.actionClient.bind(home.host), read: string[] = [];
+  let running = 0, peak = 0;
+  t.mock.method(home.host, "actionClient", (reference: Parameters<typeof invoke>[0], step?: boolean) => {
+    const client = invoke(reference, step), call = client.invoke as (...all: unknown[]) => Promise<unknown>;
+    return { ...client, invoke: (async (who: never, action: { capability_id: string }, ...rest: never[]) => {
+      if (action.capability_id !== "mainline.line.read") return call(who, action, ...rest);
+      read.push(reference.project_id); peak = Math.max(peak, ++running);
+      try { return await call(who, action, ...rest); } finally { running--; }
+    }) as typeof client.invoke };
+  });
+  const lines = createProjectLines(home.host, home.home), open = [...lines.live()];
+  await Promise.all([lines.readOpen(), lines.readOpen()]);
+  assert.ok(open.length >= 3);
+  assert.deepEqual([peak, [...read].sort()], [1, open.sort()]);
+});
+
+test("a source that stops answering is told of, and does not hold the line where it was", { timeout: 60_000 }, async t => {
+  const home = await serveHomeRuntime(t), project = await home.project("读不全的项目", [builtinPluginUuid("todo")]);
+  await addProjectPlugin(home.web, project.project_id, builtinPluginUuid("schedule"));
+  const caller = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: project.project_id, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: ["todo:read", "todo:write"] };
+  await home.host.actionClient(project.reference).invoke(caller, { capability_id: "todo.items.create" }, { title: "该交的表", due_date: "2020-01-02", request_id: "one" });
+  const lines = createProjectLines(home.host, home.home);
+  await lines.readOpen();
+  const kept = readProjectArrival(home.home).projects[project.project_id]!.line!;
+  assert.equal(kept.now?.title, "该交的表");
+  const directory = await home.host.inspectActions(caller, project.reference), source = directory.find(row => row.capability_id.startsWith("todo.") && row.action.output_type?.includes("work-event"));
+  assert.ok(source, "Todo tells its events");
+  // What was approved in a conversation on the way carries the words that were approved.
+  const settled = { id: "note", event_id: "note", subject: { kind: "assistant_work", id: "w" }, title: "已批准：运行命令 deploy --token SECRET", summary: "", content: "", facts: [], category: "personal", placement: "occurred", occurred_at: new Date().toISOString(),
+    needs_attention: false, open: null, along_the_way: true, wing: "done", rank: 0, waiting: false, tasks: { running: 0, waiting: 0, refs: [] }, origin: { surface: "assistant", title: "助理", icon: "chat" }, source };
+  const invoke = home.host.actionClient.bind(home.host);
+  t.mock.method(home.host, "actionClient", (reference: Parameters<typeof invoke>[0], step?: boolean) => {
+    const client = invoke(reference, step);
+    return { ...client, invoke: ((who: never, action: { capability_id: string }, input: never, ...rest: never[]) =>
+      action.capability_id === "mainline.line.read" ? (client.invoke as (...all: unknown[]) => Promise<object>)(who, action, input, ...rest).then(line => ({ ...line, events: [settled], issues: [{ source, title: "Todo", code: "actions.execution_failed" }] }))
+        : (client.invoke as (...all: unknown[]) => Promise<unknown>)(who, action, input, ...rest)) as typeof client.invoke };
+  });
+  await lines.readOpen();
+  const after = readProjectArrival(home.home).projects[project.project_id]!.line!;
+  assert.deepEqual([after.partial, after.now, kept.partial], [true, null, undefined], "what was finished meanwhile is not shown as waiting for ever");
+  assert.equal(after.past, null);
+  assert.doesNotMatch(readFileSync(join(home.home, PROJECT_ARRIVAL_RELATIVE_PATH), "utf8"), /SECRET/, "a command that was approved is told in its conversation, not kept here");
+});

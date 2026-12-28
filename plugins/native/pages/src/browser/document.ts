@@ -1,3 +1,4 @@
+import type { DirectoryPageQuery } from "@molis-ai/molis-work-plugin-sdk";
 import { createSaveWatcher, fieldAfterSave, type SaveWatcher } from "@molis-ai/molis-work-plugin-sdk/page-work";
 import { pageTail } from "./page.js";
 import type { PagesPage } from "./page.js";
@@ -620,10 +621,22 @@ export function bindDocument(page: PagesPage) {
   page.commentOpen = page.Editor.bindComments({ workbench: bench, messages: host.messages, persistCurrent: () => persist(page), showFailure: error => noteFailure(page, error, uiText.text("pages.error.save")), translate: readText,
     get selected() { return page.sel; }, get editor() { return page.editor; }, get unshowable() { return page.unshowable; }, get dirty() { return page.dirty || Boolean(page.saveTimer); } });
   bench.addEventListener("molis-work:select-item", (event) => {
-    const detail = (event as CustomEvent<{ itemId?: string | null; quiet?: boolean } | undefined>).detail;
+    const detail = (event as CustomEvent<{ itemId?: string | null; quiet?: boolean; directory?: DirectoryPageQuery } | undefined>).detail;
     const id = detail?.itemId;
     event.preventDefault(); // This owner reads, saves and opens the item; the frame must not also click its row.
-    if (!id) { page.selectionSeq++; page.openingId = null; return; }
+    if (!id) {
+      const seq = ++page.selectionSeq;
+      page.openingId = null;
+      const directory = detail?.directory;
+      if (directory) void leaveDocument(page).then(left => {
+        if (!left || seq !== page.selectionSeq) return;
+        closeEditor(page);
+        page.query = directory.search ?? "";
+        if (page.searchInput) page.searchInput.value = page.query;
+        renderList(page);
+      }).catch(error => noteFailure(page, error, uiText.text("pages.error.save")));
+      return;
+    }
     if (page.sel?.id === id) {
       page.selectionSeq++; page.openingId = null;
       revealEditor(page);

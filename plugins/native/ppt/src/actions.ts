@@ -4,7 +4,7 @@ import type { InvalidateTopic, Page } from "@molis-ai/molis-work-contracts/platf
 import type { PromptCall } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { PluginModelResult, PluginModelSchemaOutput } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { ARTIFACT_PIN_INPUT_SCHEMA, type ArtifactPinResult, actionAvailabilityForCaller, actionAvailabilityReason, ACTION_REFERENCE_SCHEMA, ActionError, bindActionHandler, bindArtifactCompare, bindArtifactContinue, bindArtifactPreview, bindWorkflowContentHandlers, defineArtifactCompareAction, defineArtifactContinueAction, defineArtifactPinAction, defineArtifactPreviewAction, defineFileEntriesAction, defineObjectExportAction, defineObjectPutAction, defineObjectRemoveAction, defineSearchEntriesAction, defineSubjectContextAction, defineWorkflowContentActions, isFixedArtifact, objectOrMissing, retainActionAuthority, sameArtifactFields, searchText, type ActionAvailability, type ActionCallContext, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding, type ActionSchema, type InferActionInput, type WorkflowPictures } from "@molis-ai/molis-work-contracts/platform/actions";
-import { arraySchema as array, bindDirectoryListHandler, bindFileEntriesHandler, bindSearchEntriesHandler, callerProject, collectPagesSync, compareTupleKeys, createActionDefinition, finishMappedPage, isActionError, modelAvailabilityOf, objectSchema as object, PAGE_REQUEST_PROPERTIES, pageWindow, subjectContextPage, workflowStartPage, type ActionShape, withResultItems } from "@molis-ai/molis-work-plugin-sdk";
+import { arraySchema as array, bindTitleDirectoryHandler, bindFileEntriesHandler, bindSearchEntriesHandler, callerProject, collectPagesSync, compareTupleKeys, createActionDefinition, finishMappedPage, isActionError, modelAvailabilityOf, objectSchema as object, PAGE_REQUEST_PROPERTIES, pageWindow, subjectContextPage, workflowStartPage, type ActionShape, withResultItems } from "@molis-ai/molis-work-plugin-sdk";
 import { t, tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { buildPptx, pptxFilename, PPTX_MIME_TYPE } from "./pptx.js";
 import { choiceOf, sameFigures, type ChartReading, type PptCharts } from "./charts.js";
@@ -483,7 +483,7 @@ export function createPptActionHandlers(ports: PptActionPorts): ActionHandlerBin
       });
     }),
     withAuthority(pptActions.placementRemove, (input) => changedWrite(store => ({ subject: input.subject, removed: store.removeCarried(input.subject.id, input.revision) }))),
-    bindDirectoryListHandler(pptActions.directoryList, () => ports.read(store => [{
+    bindTitleDirectoryHandler(pptActions.directoryList, () => ports.read(store => [{
       // The page keeps sub-second edits in order; the search listing rounds to seconds.
       rows: collectPagesSync(cursor => store.listPage({ cursor })).map(deck => ({ id: deck.id, title: deckTitle(deck.title), kind: PPT_SUBJECT_KIND })),
     }])),

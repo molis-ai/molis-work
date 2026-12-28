@@ -98,6 +98,7 @@ function bindDirectoryInteractions(
   host: DirectoryListHost,
   publishing: () => DirectoryPublishing | null,
   retry: (plugin: string) => void,
+  openPage: (plugin: string) => boolean,
 ) {
   list.addEventListener("pointerdown", (event) => {
     const button = (event.target as Element).closest<HTMLButtonElement>("button");
@@ -120,8 +121,9 @@ function bindDirectoryInteractions(
     const { directoryPlace: place, directoryRow: id, directoryPlugin: plugin, directoryRetry } = target.dataset;
     if (directoryRetry) return retry(directoryRetry);
     const behind = event.metaKey || event.ctrlKey || event.button === 1;
-    if (place) host.openPlace(place, event.altKey);
-    else if (plugin && id) {
+    if (place) {
+      if (event.altKey || !openPage(place)) host.openPlace(place, event.altKey);
+    } else if (plugin && id) {
       event.preventDefault();
       host.openRow(
         plugin,
@@ -279,7 +281,13 @@ export function mountDirectoryList(host: DirectoryListHost, publishing: () => Di
     void read(plugins);
   };
 
-  bindDirectoryInteractions(list, host, publishing, readGroup);
+  bindDirectoryInteractions(list, host, publishing, readGroup, plugin => {
+    const page = known.get(plugin)?.tools?.page;
+    if (!page) return false;
+    const { search, filters } = tools.queryFor(plugin).input;
+    host.openGroupView(plugin, page, undefined, { search, filters });
+    return true;
+  });
   const invalidateClosed = (plugin?: string) => {
     clearTimeout(stale);
     cancel();
@@ -356,7 +364,7 @@ export const mountDirectory = (
       drag: (event, node, entry) => page.tabWorkspace?.dragFromDirectory?.(event, node, entry),
       openPlace: (surface, beside) =>
         beside ? page.tabWorkspace?.openBeside(surface) : page.navigation.openSurfaceEntry(surface),
-      openGroupView: (plugin, view, panel) => page.tabWorkspace?.openPlugin(plugin, view, panel),
+      openGroupView: (plugin, view, panel, directory) => page.tabWorkspace?.openPlugin(plugin, view, panel, undefined, directory),
       openRow(plugin, row, how) {
         const workspace = page.tabWorkspace;
         if (!workspace) return;

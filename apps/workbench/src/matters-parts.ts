@@ -8,7 +8,7 @@ import { escapeHtml, icon, renderButton, renderSkeleton, t, type PluginIconName 
 
 const e = escapeHtml;
 /** One stop of the line: its dot, what stands beside it, and the key its movement is followed by. */
-const stop = (kind: string, key: string, dot: string, body: string) => `<div class="mt-stop" data-stop="${kind}" data-mt-key="${e(key)}"><i aria-hidden="true">${dot}</i><div>${body}</div></div>`;
+export const stop = (kind: string, key: string, dot: string, body: string) => `<div class="mt-stop" data-stop="${kind}" data-mt-key="${e(key)}"><i aria-hidden="true">${dot}</i><div>${body}</div></div>`;
 const button = (label: string, attrs: Record<string, string>, variant: "primary" | "secondary" | "ghost" = "secondary", glyph?: PluginIconName) =>
   renderButton({ variant, size: "sm", label, attrs, ...(glyph ? { icon: glyph } : {}) });
 

@@ -1,6 +1,6 @@
 import "./fixtures/own-home.js";
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { createStandaloneProject } from "./fixtures/standalone-project.js";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -140,6 +140,33 @@ test("CLI error sanitization never leaks raw OS paths, renders forwarded plugin 
     if (previousHome === undefined) delete process.env.HOME;
     else process.env.HOME = previousHome;
   }
+});
+
+test("the CLI speaks the language named for the command, then the one used in the app, then the terminal's", async t => {
+  const names = ["MOLIS_WORK_LOCALE", "LC_ALL", "LANG", "HOME"] as const, kept = names.map(name => [name, process.env[name]] as const);
+  const home = mkdtempSync(join(tmpdir(), "molis-work-cli-language-")), said: string[] = [];
+  t.after(() => {
+    for (const [name, value] of kept) if (value === undefined) delete process.env[name]; else process.env[name] = value;
+    rmSync(home, { recursive: true, force: true });
+  });
+  t.mock.method(console, "error", (line: unknown) => { said.push(String(line)); });
+  process.env.HOME = home;
+  process.env.LC_ALL = process.env.LANG = "en_US.UTF-8";
+  delete process.env.MOLIS_WORK_LOCALE;
+  const refusal = async () => {
+    said.length = 0;
+    assert.equal(await runLocalCli(["uninstall", "--home", home, "--purge-user-data", "--confirm"],
+      { defaultSourceDirectory: () => home, withCatalog: async () => assert.fail("unused"), runPlugin: async () => 0 }), 1);
+    return said.join("\n");
+  };
+  assert.doesNotMatch(await refusal(), /[\p{Script=Han}\p{Script=Hiragana}]/u, "nothing chosen in the app: the terminal's");
+  mkdirSync(join(home, "config"));
+  writeFileSync(join(home, "config", "ui-locale.json"), JSON.stringify({ schema_version: 1, locale: "ja" }));
+  assert.match(await refusal(), /\p{Script=Hiragana}/u, "the app is in Japanese, the terminal in English");
+  process.env.MOLIS_WORK_LOCALE = "zh";
+  const named = await refusal();
+  assert.match(named, /\p{Script=Han}/u);
+  assert.doesNotMatch(named, /\p{Script=Hiragana}/u);
 });
 
 test("CLI preserves first-flag and inline JSON precedence, file errors and Goal URL output", () => {

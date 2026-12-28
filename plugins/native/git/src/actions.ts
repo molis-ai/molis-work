@@ -6,7 +6,7 @@ import type { PluginStartContext } from "@molis-ai/molis-work-contracts/platform
 import type { PluginFileChangesReviewDocument, PluginReviewRecord } from "@molis-ai/molis-work-contracts/platform/plugin-reviews";
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
-import { bindOwnerPluginAction, directoryList } from "@molis-ai/molis-work-plugin-sdk";
+import { bindOwnerPluginAction, titleDirectory } from "@molis-ai/molis-work-plugin-sdk";
 import { cutWithEllipsis } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { gitActions, type CommitHandover, type GitIndexInput, type GitOperation, type GitOperationInput, type GitOperationRecord, type GitOperationsInput, type GitResultsInput, type GitReviewedResult, type GitSelected, type WorkspaceGitQuery, type WorkspaceGitResult, type WorkspaceGitSummary } from "./action-definitions.js";
 import { LOCAL_PRESS, handoverId } from "./changes.js";
@@ -440,12 +440,12 @@ export function gitActionHandlers(context: PluginStartContext, platform: GitPlat
       return prepareOperationReview(platform, pushes, { workspace_id: current.workspace_id, operation_id: input.operation_id, revision: input.revision, operation: gitOperation(input.operation) }, beforeWrite);
     }),
     bindOwnerPluginAction(context, gitActions.pushesFollow, async (input, beforeWrite) => { await pushes.follow(input.operation, beforeWrite); return { followed: true as const }; }),
-    bindOwnerPluginAction(context, gitActions.directoryList, async ({ limit }) => {
+    bindOwnerPluginAction(context, gitActions.directoryList, async input => {
       const current = await scope.findWorkspace();
-      if (!current) return directoryList([], limit);
+      if (!current) return titleDirectory([], input);
       const view = await scope.readStatus(current.workspace_id);
       if (view.phase === "error") throw gitRefusal("Git status could not be read", { key: "git.error.status-unreadable" }, gitErrors.read_failed);
-      return directoryList([...pulls.directory(current.workspace_id), ...gitDirectorySections(view)], limit);
+      return titleDirectory([...pulls.directory(current.workspace_id), ...gitDirectorySections(view)], input);
     }),
     bindOwnerPluginAction(context, gitActions.state, async input => {
       const current = await scope.workspace(input.workspace_id, true), view = await scope.readStatus(current.workspace_id);

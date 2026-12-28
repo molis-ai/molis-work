@@ -174,7 +174,12 @@ function onSelectItem(page: IssuesPage, event: Event) {
   page.el.gone.hidden = true;
   page.run(async () => {
     if (page.state.editing && page.state.current) {
-      if (page.state.current.id === id || page.state.saving || quiet) return;
+      if (page.state.current.id === id) {
+        // Acknowledge the directory selection without refilling the editor over the draft.
+        page.el.root.dataset.expanded = "true";
+        return;
+      }
+      if (page.state.saving || quiet) return;
       await page.back();
       if (page.state.current) return;
     }

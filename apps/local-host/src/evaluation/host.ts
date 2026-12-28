@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 import { ACTION_ERROR_KIND_NAMES, ActionError, defineErrorCodes, isActionErrorKind, type ActionCallContext, type ActionClient, type ActionDefinition, type ActionErrorKind, type ActionProviderRegistration } from "@molis-ai/molis-work-contracts/platform/actions";
 import { fencedMaterials } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { evaluationActions, type EvaluationModelChoice, type EvaluationPointVerdict, type EvaluationSampleView } from "@molis-ai/molis-work-contracts/services/evaluation";
+import { MEMORY_PROVIDER_ID } from "@molis-ai/molis-work-contracts/services/memory";
 import type { ObservationFailureClass } from "@molis-ai/molis-work-contracts/services/observation";
 import {
   EVALUATION_HOME_TABLES, EvaluationBenchFailure, EvaluationService,
@@ -165,21 +166,24 @@ const pointVerdict = (true_of_answer: JudgeAnswer["points"][number]["true_of_ans
 /** What one step's input or result gives the judge at most, and all steps' together. The run keeps every word; the judge reads within these. */
 const STEP_CHARS = 1_200, DONE_CHARS = 24_000;
 
+/** Reading what the person has remembered. Its words are no part of the answer, and in front of the judge they could be taken for it. */
+const readsMemories = (step: NonNullable<EvaluationJudgeQuestion["done"]>[number]): boolean => !step.change && (step.action === "list-memories" || step.provider_id === MEMORY_PROVIDER_ID);
+
 /**
  * The steps as the judge is given them. A long input or result is cut and says how much is left out. If they are still too long, the earliest
  * steps that changed nothing give up their words first; every step stays on the list. Otherwise a long round's material goes out of line and
- * the judge reads it a piece at a time, which can outlast its turns.
+ * the judge reads it a piece at a time, which can outlast its turns. A step that read the person's memories is on the list without its words.
  */
 function stepsForJudge(done: NonNullable<EvaluationJudgeQuestion["done"]>) {
+  const unworded = (step: (typeof done)[number]) => ({ ...step, input: undefined, result: undefined, words_not_shown: true as const });
   const cut = (text: string | undefined) => text === undefined || text.length <= STEP_CHARS ? text : `${text.slice(0, STEP_CHARS)} [${text.length - STEP_CHARS} more characters not shown]`;
-  const steps = done.map(step => ({ ...step, input: cut(step.input), result: cut(step.result) }));
+  const steps = done.map(step => readsMemories(step) ? unworded(step) : { ...step, input: cut(step.input), result: cut(step.result) });
   let total = steps.reduce((sum, step) => sum + (step.input?.length ?? 0) + (step.result?.length ?? 0), 0);
   return steps.map(step => {
     const own = (step.input?.length ?? 0) + (step.result?.length ?? 0);
     if (total <= DONE_CHARS || step.change || !own) return step;
     total -= own;
-    const { input: _input, result: _result, ...rest } = step;
-    return { ...rest, words_not_shown: true };
+    return unworded(step);
   });
 }
 

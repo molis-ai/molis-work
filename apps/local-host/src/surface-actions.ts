@@ -6,7 +6,7 @@ import { CONTEXT_RELATION_TYPES } from "@molis-ai/molis-work-contracts/modules/c
 import { PLUGIN_ATTENTION_READ_PERMISSION } from "@molis-ai/molis-work-contracts/platform/plugin-attention";
 import type { PluginInstanceRecord, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
-import { type PresentationOverviewPage, type PresentationValues, type PresentationValuesInput } from "@molis-ai/molis-work-contracts/platform/presentation";
+import { type PresentationBlockAnswer, type PresentationBlockInput, type PresentationOverviewPage, type PresentationValues, type PresentationValuesInput } from "@molis-ai/molis-work-contracts/platform/presentation";
 import { readPresentationOverview, actionReferenceOf } from "@molis-ai/molis-work-plugin-sdk";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { UiSlotDescriptor } from "@molis-ai/molis-work-contracts/platform/ui";
@@ -14,7 +14,7 @@ import { SKILLS_PROVIDER_ID, skillCatalogActions } from "@molis-ai/molis-work-co
 import { homeLayoutActions, surfaceCompositionActions, SURFACES_PROVIDER_ID, type SurfaceSlot } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import { attentionSurfaceEntries } from "@molis-ai/molis-work-service-attention";
 import { attentionIn } from "./attention-owners.js";
-import { createHomeLayouts, createSurfaceCorrections, surfaceCandidates, SurfaceCompositionService, type SurfaceComposePorts, type SurfaceCorrectPorts, type SurfacePlugin } from "@molis-ai/molis-work-service-surfaces";
+import { createHomeLayouts, createSurfaceCorrections, listBlocks, readBlocks, surfaceCandidates, SurfaceCompositionService, type SurfaceBlockPorts, type SurfaceComposePorts, type SurfaceCorrectPorts, type SurfacePlugin } from "@molis-ai/molis-work-service-surfaces";
 import type { PlacementHost } from "./placement-actions.js";
 import { isMcpToolCapability } from "@molis-ai/molis-work-service-connectors";
 import { installedPluginEntries } from "./installed-stage-identity.js";
@@ -63,7 +63,7 @@ export const SURFACE_ACTION_DEFINITIONS: readonly ActionDefinition[] = [...Objec
 export function surfaceActionProvider(ports: SurfaceHostPorts): ActionProviderRegistration {
   const { reference: { project_id: projectId }, store, client } = ports;
   const service = new SurfaceCompositionService();
-  const forCall = (caller: ActionExecutionContext, slot?: SurfaceSlot["kind"]): SurfaceComposePorts & SurfaceCorrectPorts => {
+  const forCall = (caller: ActionExecutionContext, slot?: SurfaceSlot["kind"]): SurfaceBlockPorts & SurfaceComposePorts & SurfaceCorrectPorts => {
     const needsAttention = slot === "attention" && caller.audience === "plugin";
     const sample = slot && caller.audience === "user" ? surfaceSampleFor(store, slot) : undefined;
     const current = () => {
@@ -111,6 +111,7 @@ export function surfaceActionProvider(ports: SurfaceHostPorts): ActionProviderRe
       ...(home ? { home: home.ports, homeLayout: () => createHomeLayouts(store.db, caller).read().layout } : {}),
       discover: async () => retainSurfaceDirectory(await client.discoverRetained(caller), sample),
       values: read<PresentationValuesInput, PresentationValues>,
+      block: read<PresentationBlockInput, PresentationBlockAnswer>,
       subject: read<SubjectContextRequest, ActionSubjectContext>,
       corrections: createSurfaceCorrections(store.db, caller), now: () => ports.now().toISOString(),
       attention: () => {
@@ -157,6 +158,8 @@ export function surfaceActionProvider(ports: SurfaceHostPorts): ActionProviderRe
         const [views, { skills }] = await Promise.all([own.discover(), own.invoke({ ...skillCatalogActions.list, provider_id: SKILLS_PROVIDER_ID }, {})]);
         return { candidates: surfaceCandidates(views, skills, view => isMcpToolCapability(view.capability_id), { project_id: projectId }) };
       }),
+      bindActionHandler(surfaceCompositionActions.blocks, async (_input, caller) => ({ blocks: await listBlocks(forCall(caller)) })),
+      bindActionHandler(surfaceCompositionActions.readBlocks, async ({ blocks }, caller) => ({ results: await readBlocks(blocks, forCall(caller)) })),
       bindActionHandler(homeLayoutActions.read, (_input, caller) => layout(caller).layouts.read()),
       bindActionHandler(homeLayoutActions.save, (input, caller) => { const { layouts, control, now } = layout(caller); return announced(layouts.save(input.layout, control, now)); }),
       bindActionHandler(homeLayoutActions.undo, (_input, caller) => { const { layouts, control, now } = layout(caller); return announced(layouts.undo(control, now)); }),

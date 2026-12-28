@@ -19,7 +19,7 @@ import {
 import { rankTextCandidates } from "@molis-ai/molis-work-storage";
 import { materialPrompt, promptRequest } from "../agent-definitions/instructions.js";
 import { MEMORY_EXTRACT, MEMORY_RECALL, MEMORY_TIDY } from "../agent-definitions/system-prompts.js";
-import { hostTextGeneration, hostTextOrigin, type HostTextGeneration } from "@molis-ai/molis-work-service-models";
+import { hostTextGeneration, hostTextOrigin, type HostTextGeneration, type HostTextOptions } from "@molis-ai/molis-work-service-models";
 import { LOCAL_OWNER_PERMISSIONS, localWebActionContext } from "../local-web-actions.js";
 import { createHostObservation } from "../observation-host.js";
 import { liveObservation } from "../observation-live.js";
@@ -121,10 +121,10 @@ type Selection = NonNullable<NonNullable<PrologueNodeAdapterOptions["memory"]>["
 /** The best matches, in order; what the model reads stays as much as it was. */
 const MODEL_CANDIDATES = 100;
 
-/** A round uses its own model selection and dispatch grant. The model can only choose among local index matches. */
-export function modelMemorySelection(home: string, generation = hostTextGeneration): Selection {
+/** A round uses its own model selection and dispatch grant. The model can only choose among local index matches. `given` is an evaluation room's model, which is in no Home. */
+export function modelMemorySelection(home: string, generation = hostTextGeneration, given?: HostTextOptions["given"]): Selection {
   return { algorithm: "molis-full-text-model", rank: rankTextCandidates, async select(input) {
-    const generate = generation({ homeDirectory: home, selection: input.model });
+    const generate = generation({ homeDirectory: home, selection: input.model, ...(given ? { given } : {}) });
     if (!generate) throw new ActionError("actions.model_required", "No text model for memory selection", { text_key: "common.error.model-required" });
     const candidates = input.candidates.slice(0, MODEL_CANDIDATES);
     const data = fencedMaterials({ task: input.query, candidates }, randomUUID());

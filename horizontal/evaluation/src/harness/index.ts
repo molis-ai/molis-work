@@ -137,13 +137,22 @@ export async function startStandInModelServer(answer: (request: StandInRequest) 
 /** The name of the one tool a fixed-shape answer is asked through, whichever protocol the model speaks (decision 99). */
 const SUBMIT = "submit_answer";
 
-/** What a judge is asked, when this request is the judge's: the person's request, the delivered text and the points, as the Host fenced them. */
-export function judgedIn(request: StandInRequest): { readonly request: string; readonly text: string; readonly points: readonly { readonly point_id: string; readonly statement: string }[] } | undefined {
-  if (!request.tools.includes(SUBMIT)) return undefined;
+/** The data a fixed-shape answer is asked over, as the Host fenced it. */
+function askedOver(request: StandInRequest): Readonly<Record<string, unknown>> | undefined {
   const open = request.user.indexOf("{"), close = request.user.lastIndexOf("}");
-  if (open < 0 || close < open) return undefined;
-  const asked = JSON.parse(request.user.slice(open, close + 1)) as { readonly points?: unknown };
-  return Array.isArray(asked.points) ? asked as ReturnType<typeof judgedIn> : undefined;
+  return request.tools.includes(SUBMIT) && open >= 0 && close > open ? JSON.parse(request.user.slice(open, close + 1)) as Record<string, unknown> : undefined;
+}
+
+/** What a judge is asked, when this request is the judge's: the person's request, the delivered text and the points. */
+export function judgedIn(request: StandInRequest): { readonly request: string; readonly text: string; readonly points: readonly { readonly point_id: string; readonly statement: string }[] } | undefined {
+  const asked = askedOver(request);
+  return Array.isArray(asked?.points) ? asked as unknown as ReturnType<typeof judgedIn> : undefined;
+}
+
+/** When this request asks which of the person's memories help with a round: all it was shown. */
+export function everyMemoryAsked(request: StandInRequest): StandInAnswer | undefined {
+  const candidates = askedOver(request)?.candidates;
+  return Array.isArray(candidates) ? { calls: [{ name: SUBMIT, input: { positions: candidates.map((candidate: { readonly position: number }) => candidate.position) } }], usage: { input: 30, output: 12 } } : undefined;
 }
 
 /** A scripted judge's answer: `holds` says, point by point, whether its statement is true of the text. */

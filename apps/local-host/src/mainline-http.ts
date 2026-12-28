@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import type { HostPersonEntry } from "./project-host-ports.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import {
-  ActionError, actionErrorFromAvailability, findSubjectReader, isItemPartAction,
+  ActionError, LOCAL_PERSON_ACTOR_ID, actionErrorFromAvailability, findSubjectReader, isItemPartAction,
   type defineWorkEventsAction,
   type ActionDefinition, type ActionProvider, type ActionReference, type ActionSubject, type ActionSubjectContext, type BoundActionClient, type OpenTarget, type SubjectContextRequest,
 } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -11,7 +11,7 @@ import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/p
 import { PLATFORM_RECEIVE_STATION } from "@molis-ai/molis-work-contracts/platform/ui";
 import {
   mainlineActions, mainlineItemActions,
-  type MainlineContentsResult, type MainlineItemSource, type ObjectOpenResult, type WorkItem, type WorkLineReadResult,
+  type MainlineContentsResult, type MainlineItemSource, type MainlineReadResult, type ObjectOpenResult, type WorkItem, type WorkLineReadResult,
 } from "@molis-ai/molis-work-contracts/services/mainline";
 import { placementActions } from "@molis-ai/molis-work-contracts/services/placement";
 import type { SurfaceRequest } from "@molis-ai/molis-work-contracts/services/surface-composition";
@@ -21,8 +21,10 @@ import { isWorkEventSource, openedObject } from "@molis-ai/molis-work-service-ma
 import { pluginTextOwner, resolveManifestText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { resolveActionLibraryWords } from "./action-words.js";
 import { shippedOwnerManifest } from "./host-surfaces.js";
+import { matterEvidence, onlyOpenHolder } from "./assistant/assistant-work-line.js";
 import { convertTargets } from "./placement-actions.js";
-import { LOCAL_OWNER_PERMISSIONS, bindLocalWebActions } from "./local-web-actions.js";
+import { WORKSPACE_FILE_SUBJECT_KIND, WORKSPACE_FOLDER_SUBJECT_KIND } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
+import { LOCAL_OWNER_PERMISSIONS, MATERIALS_OWNER_PERMISSIONS, bindLocalWebActions } from "./local-web-actions.js";
 import { LOCAL_JSON_CONTROL_BYTES, dispatchNativePluginJsonHttp } from "./native-plugin-http.js";
 import { pluginPageRequest } from "./plugin-page-authority.js";
 import { readWorkbenchText, webManagementAuthenticated } from "@molis-ai/molis-work-host-base";
@@ -62,6 +64,8 @@ export interface MainlineContentEntry {
   readonly open: { surface: string; id: string; title: string } | null;
 }
 
+// A matter may refer to a file or a folder. Only its own bind and description need folder access.
+const projectMaterial = (kind: unknown) => kind === WORKSPACE_FILE_SUBJECT_KIND || kind === WORKSPACE_FOLDER_SUBJECT_KIND;
 const subjectKey = (subject: ActionSubject): string => `${subject.kind}:${subject.id}`;
 
 function errorState(error: unknown): "missing" | "denied" {
@@ -171,18 +175,18 @@ async function handleItemsView(response: ServerResponse, host: HostPersonEntry, 
   });
 }
 
-async function handleContentsView(request: IncomingMessage, response: ServerResponse, client: BoundActionClient, projectId: string, forms: ReadForms, signal: AbortSignal): Promise<void> {
+async function handleContentsView(request: IncomingMessage, response: ServerResponse, client: BoundActionClient, projectId: string, forms: ReadForms, signal: AbortSignal, materials: BoundActionClient, assistant: HostPersonEntry["assistantStore"]): Promise<void> {
   const body = await readLocalWebBody(request, 16_000);
   const itemId = typeof body.item_id === "string" ? body.item_id.trim() : "";
   if (!itemId) {
     sendLocalWebRefusal(response, new ActionError("actions.input_invalid", "Invalid mainline contents request", { text_key: "common.error.invalid" }));
     return;
   }
-  const [mainlineResult, contents]: [Awaited<ReturnType<typeof client.invoke>>, MainlineContentsResult] = await Promise.all([
+  const [mainlineResult, contents]: [MainlineReadResult, MainlineContentsResult] = await Promise.all([
     client.invoke(mainlineItemActions.read, {}),
     client.invoke(mainlineItemActions.contents, { item_id: itemId }),
   ]);
-  const item = (mainlineResult as { mainline: { items: WorkItem[] } }).mainline.items.find((entry) => entry.item_id === itemId);
+  const item = mainlineResult.mainline.items.find((entry) => entry.item_id === itemId);
   const seen = new Set<string>();
   const queued: Array<{ subject: ActionSubject; origin: MainlineContentEntry["origin"] }> = [];
   const pushUnique = (subject: ActionSubject, origin: MainlineContentEntry["origin"]) => {
@@ -194,7 +198,7 @@ async function handleContentsView(request: IncomingMessage, response: ServerResp
   const entries: MainlineContentEntry[] = [];
   const describeQueued = async () => {
     signal.throwIfAborted();
-    const batch = await Promise.all(queued.map(({ subject, origin }) => describeEntry(client, projectId, subject, origin)));
+    const batch = await Promise.all(queued.map(({ subject, origin }) => describeEntry(projectMaterial(subject.kind) ? materials : client, projectId, subject, origin)));
     for (const entry of batch) entries.push(entry);
     queued.length = 0;
   };
@@ -221,9 +225,26 @@ async function handleContentsView(request: IncomingMessage, response: ServerResp
     } catch { /* Source placement associations are optional when unavailable. */ }
   }
   await describeQueued();
+  const conversations = entries.filter(entry => entry.state === "ok" && entry.subject.kind === "assistant_work" && entry.origin !== "association");
+  const evidence = assistant && conversations.length ? await matterEvidence(
+    { store: assistant(), actorId: LOCAL_PERSON_ACTOR_ID }, projectId, itemId, conversations.map(one => one.subject.id),
+    async subject => onlyOpenHolder(mainlineResult.mainline, (await client.invoke(mainlineItemActions.holdsList, { subject })).targets)?.item_id,
+  ) : new Map<string, never>();
+  const folders = entries.filter(entry => entry.state === "ok" && entry.subject.kind === WORKSPACE_FOLDER_SUBJECT_KIND);
+  const covered = (subject: ActionSubject) => projectMaterial(subject.kind) && folders.some(({ subject: folder }) =>
+    subject.id.startsWith(folder.id.endsWith(":") ? folder.id : folder.id + "/"));
+  const suggestions = [];
+  // The owner's current description, including permission checks, is the only source of a suggested name.
+  for (const [key, { subject, reason }] of evidence) {
+    signal.throwIfAborted();
+    if (reason === "created" || seen.has(key) || covered(subject) || item?.source && subjectKey(item.source) === key) continue;
+    const entry = await describeEntry(projectMaterial(subject.kind) ? materials : client, projectId, subject, "related");
+    if (entry.state === "ok") suggestions.push({ ...entry, reason });
+  }
   const rows = await forms(entries.filter(entry => entry.state === "ok").map(entry => entry.subject));
   sendLocalWebJson(response, 200, { item_id: itemId, entries: entries.map(entry =>
-    ({ ...entry, presentation: rows.get(subjectKey(entry.subject)) })), issues: contents.issues });
+    ({ ...entry, ...(entry.state === "ok" && entry.origin === "held" && evidence.get(subjectKey(entry.subject))?.reason === "created" ? { made: true } : {}),
+      presentation: rows.get(subjectKey(entry.subject)) })), suggestions, issues: contents.issues });
 }
 
 export async function handleMainlineViewHttp(request: IncomingMessage, response: ServerResponse, url: URL, host: HostPersonEntry, project: LocalHostProjectReference): Promise<boolean> {
@@ -240,12 +261,17 @@ export async function handleMainlineViewHttp(request: IncomingMessage, response:
   request.once("aborted", cancel);
   response.once("close", cancel);
   try {
-    const bound = bindLocalWebActions(host, project, LOCAL_OWNER_PERMISSIONS, { signal: controller.signal });
-    let directory: ReturnType<BoundActionClient["discover"]> | undefined;
-    const client: BoundActionClient = { invoke: bound.invoke, discoverOne: bound.discoverOne, discover: () => directory ??= bound.discover() };
+    // Discover once per permission scope. The materials directory must not leak into other lookups.
+    const reader = (permissions: readonly string[]): BoundActionClient => {
+      const bound = bindLocalWebActions(host, project, permissions, { signal: controller.signal });
+      let directory: ReturnType<BoundActionClient["discover"]> | undefined;
+      return { invoke: bound.invoke, discoverOne: bound.discoverOne, discover: () => directory ??= bound.discover() };
+    };
+    const client = reader(LOCAL_OWNER_PERMISSIONS);
     const forms: ReadForms = subjects => host.mainlinePresentations(project.project_id, client, subjects, controller.signal);
     if (isItems) await handleItemsView(response, host, project, client, forms);
-    else await handleContentsView(request, response, client, project.project_id, forms, controller.signal);
+    else await handleContentsView(request, response, client, project.project_id, forms, controller.signal,
+      reader([...LOCAL_OWNER_PERMISSIONS, ...MATERIALS_OWNER_PERMISSIONS]), host.assistantStore);
   } catch (error) {
     sendLocalWebRefusal(response, error);
   } finally {
@@ -392,7 +418,10 @@ async function handleReceiveRoutes(request: IncomingMessage, response: ServerRes
 export async function handleMainlineHttp(request: IncomingMessage, response: ServerResponse, url: URL, host: HostPersonEntry, project: LocalHostProjectReference): Promise<boolean> {
   if (await handleMainlineViewHttp(request, response, url, host, project)) return true;
   if (await handleReceiveRoutes(request, response, url, host, project)) return true;
-  return handlePersonActionRoutes(request, response, url, host, project, { prefix: "/api/mainline", routes: ROUTES, refusal: "Plugin pages cannot manage background tasks for the person" });
+  return handlePersonActionRoutes(request, response, url, host, project, {
+    prefix: "/api/mainline", routes: ROUTES, refusal: "Plugin pages cannot manage background tasks for the person",
+    readsMaterial: (definition, body) => definition === mainlineItemActions.holdsBind && projectMaterial((body as { subject?: ActionSubject } | null)?.subject?.kind),
+  });
 }
 
 // ---- Mainline event surface route ----

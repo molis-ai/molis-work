@@ -61,7 +61,9 @@ export async function readOriginalText(file: { filename: string; bytes: Buffer }
     let read: MaterialExtraction;
     try { read = await extractHomeMaterial(source, extractOptions); }
     catch (error) { signal?.throwIfAborted(); return nativeFailure(error); }
-    return read.text.trim() ? { text: read.text, warnings: [{ key: "workbench.import.warning-ocr-text" }] } : nameOnly(empty);
+    const firstOnly = read.coverage.processed_pages === 1 && read.coverage.total_pages > 1;
+    if (!read.text.trim()) return nameOnly(firstOnly ? "workbench.import.warning-first-frame-empty" : empty);
+    return { text: read.text, warnings: [{ key: firstOnly ? "workbench.import.warning-first-frame" : "workbench.import.warning-ocr-text" }] };
   };
   try {
     if (format?.office) {
@@ -74,9 +76,14 @@ export async function readOriginalText(file: { filename: string; bytes: Buffer }
       const text = wordsIn(file.bytes);
       return text !== null ? { text, warnings: [] } : unreadable();
     }
-    const { text, coverage: { status, recognition } } = await extractHomeMaterial(source, { ...within(LIMIT_MS.pdf), textFormat: "markdown" });
+    const { text, coverage } = await extractHomeMaterial(source, { ...within(LIMIT_MS.pdf), textFormat: "markdown" });
+    const { status, recognition, processed_pages, total_pages } = coverage;
     if (!text.trim()) return nameOnly(recognition && recognition !== "used" ? NOT_RECOGNIZED[recognition] : "workbench.import.warning-empty-pdf");
-    return { text, warnings: recognition === "used" ? [{ key: "workbench.import.warning-scanned-pdf" }] : status === "sufficient" ? [] : [{ key: "workbench.import.warning-partial-pdf" }] };
+    const incomplete = status !== "sufficient" || coverage.truncated || processed_pages < total_pages;
+    if (recognition === "used") {
+      return { text, warnings: [{ key: incomplete ? "workbench.import.warning-scanned-pdf-partial" : "workbench.import.warning-scanned-pdf" }] };
+    }
+    return { text, warnings: incomplete ? [{ key: "workbench.import.warning-partial-pdf" }] : [] };
   } catch (error) {
     signal?.throwIfAborted();
     if (isMaterialFailure(error) && error.code === "material.locked_office") return nameOnly("workbench.import.warning-office-locked");

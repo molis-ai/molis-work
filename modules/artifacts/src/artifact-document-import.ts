@@ -78,6 +78,12 @@ interface PendingOriginal {
   mime: string;
   offered: OfferedOriginal;
   sourceFilename?: string;
+  /** Set only when the Host read the original to extract text. Explicit excerpts are independent. */
+  extractedFrom?: string;
+}
+
+function changedOriginal() {
+  return documentErrors.original_invalid("Original changed during import", { key: "workbench.artifacts.error.original-changed" });
 }
 
 type RawFields<T> = Partial<Record<keyof T, unknown>>;
@@ -112,7 +118,8 @@ export async function importArtifactDocument(input: RawFields<ArtifactFileImport
   if (!pendingOriginal) return saveDocument(ports, document, filename);
   const { sha256, size_bytes } = await pendingOriginal.offered.hash();
   ports.signal?.throwIfAborted();
-  if (size_bytes <= ARTIFACT_ORIGINAL_INLINE_MAX_BYTES) throw documentErrors.original_invalid("Original changed during import", { key: "workbench.artifacts.error.original-missing" });
+  if (size_bytes <= ARTIFACT_ORIGINAL_INLINE_MAX_BYTES || size_bytes !== pendingOriginal.offered.size_bytes
+    || (pendingOriginal.extractedFrom !== undefined && pendingOriginal.extractedFrom !== sha256)) throw changedOriginal();
   document = {
     ...document,
     ...(pendingOriginal.sourceFilename !== undefined ? { source_id: `${pendingOriginal.sourceFilename}:${sha256}` } : {}),
@@ -128,6 +135,8 @@ async function saveDocument(ports: ArtifactDocumentImportPorts, document: Import
   if (filename === undefined && document.source === "file") identity.push("document_import");
   const artifactId = `document-${sha256Hex(JSON.stringify(identity))}`;
   return withLibraryLine(ports.projectId, artifactId, async () => {
+    const current = async () => { await ports.beforeSave?.(); ports.signal?.throwIfAborted(); };
+    ports.signal?.throwIfAborted();
     const latest = ports.artifacts.query.latestArtifactVersion(ports.projectId, artifactId);
     if (latest && !isImportedDocumentVersion(latest)) throw documentErrors.unsupported_version("Unsupported version of a previously imported document", { key: "workbench.artifacts.error.version-unsupported" });
     const warnings = document.warnings.map(warning => ownedTextRef(warning, WORKBENCH_TEXT_OWNER));
@@ -135,13 +144,14 @@ async function saveDocument(ports: ArtifactDocumentImportPorts, document: Import
     const digestOf = (body: ArtifactJsonValue) => artifactContentDigest(canonicalArtifactJson(normalizeArtifactPayload(body)));
     const sameContent = latest !== null && digestOf({ ...payload, source_url: latest.metadata.source_url ?? null }) === latest.content_digest;
     if (latest?.schema_version === IMPORTED_DOCUMENT_SCHEMA_VERSION && sameContent && latest.lifecycle_state === "active" && latest.availability === "available") {
+      // This import may have waited for another writer. Reuse has no asset write to recheck authority for us.
+      await current();
       return { version_uuid: latest.version_uuid, artifact_id: artifactId, version: latest.version, title: latest.title, reused: true,
         url: ports.routePrefix + artifactVersionPath(latest), warnings, ...told() };
     }
     const version = (latest?.version ?? 0) + 1;
     const record = { project_id: ports.projectId, artifact_id: artifactId, version_uuid: libraryVersionUuid(artifactId, version, digestOf(payload)) };
     const body = libraryBodyOf(record, payload);
-    const current = async () => { await ports.beforeSave?.(); ports.signal?.throwIfAborted(); };
     const write = { beforeEffect: current, ...ports.signal ? { signal: ports.signal } : {} };
     const put: string[] = [];
     try {
@@ -151,7 +161,7 @@ async function saveDocument(ports: ArtifactDocumentImportPorts, document: Import
         const asset = libraryOriginalAsset(record, original.mime);
         put.push(asset.asset_uuid);
         const kept = await ports.assets.put({ ...asset, content: offered.stream() }, write);
-        if (kept.sha256 !== original.sha256 || kept.size !== original.size_bytes) throw documentErrors.original_invalid("Original changed during import", { key: "workbench.artifacts.error.original-missing" });
+        if (kept.sha256 !== original.sha256 || kept.size !== original.size_bytes) throw changedOriginal();
       }
       put.push(body.asset.asset_uuid);
       await ports.assets.put(body.asset, write);
@@ -268,9 +278,15 @@ async function originalFileOf(value: unknown, offered: OfferedOriginal | undefin
     if (!offered) throw documentErrors.original_not_offered("Import lacks the original file", { key: "workbench.artifacts.error.original-missing" });
     if (offered.size_bytes <= ARTIFACT_ORIGINAL_INLINE_MAX_BYTES) {
       const bytes = await offered.read();
+      if (bytes.byteLength !== offered.size_bytes) throw changedOriginal();
       return { original: { filename: name, mime, data_base64: bytes.toString("base64") }, bytes: async () => bytes };
     }
-    return { pending: { filename: name, mime, offered }, bytes: () => offered.read() };
+    const pending: PendingOriginal = { filename: name, mime, offered };
+    return { pending, bytes: async () => {
+      const bytes = await offered.read();
+      pending.extractedFrom = sha256Hex(bytes);
+      return bytes;
+    } };
   }
   if (typeof data !== "string" || data.length % 4 || !/^[A-Za-z0-9+/]*={0,2}$/u.test(data)
     || Buffer.from(data, "base64").toString("base64") !== data) {

@@ -248,10 +248,11 @@ const COMMANDS: readonly Command[] = [
   { find: on("[data-form-table-fill]"), run: page => page.tables!.fill() },
   {
     find: on("[data-form-delete]"),
-    async run(page) {
+    async run(page, found) {
       const seq = page.editorSeq, id = page.sel?.id;
       if (!id) return;
-      const same = () => seq === page.editorSeq && page.sel?.id === id;
+      const discard = found.hasAttribute("data-stage-discard-new");
+      const same = () => seq === page.editorSeq && page.sel?.id === id && (!discard || page.bench.hasAttribute("data-stage-new"));
       if (!await ask(page, uiText.text("form.dialog.delete-confirm", { title: page.titleInput.value || uiText.text("form.untitled") }), uiText.text("form.action.delete"), async () => {
         if (!same()) return;
         clearTimeout(page.saveTimer);

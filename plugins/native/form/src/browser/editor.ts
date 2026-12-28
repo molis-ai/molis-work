@@ -245,11 +245,11 @@ export const fillEditor = (page: FormPage, record: FormRecord) => {
   page.workspace.hidden = false;
   page.titleEl.textContent = formTitle(record);
   watchSave(page);
-  paintStatus(page, record);
   page.titleInput.value = record.title;
   page.descriptionInput.value = record.description || "";
   window.molisFit?.(page.descriptionInput);
   renderQuestions(page, record.questions);
+  paintStatus(page, record);
   renderPreview(page, record);
   markSelected(page, record.id);
   page.draft?.resume();
@@ -267,15 +267,15 @@ export const closeEditor = (page: FormPage) => {
   publishContext(page);
 };
 
-/** The open form changed (saved, published, versioned): keep it in the list and repaint; `redraw` refills the editor too. */
-const remember = (page: FormPage, record: FormRecord, redraw: boolean) => {
+/** A saved change, including generated questions, ends the opportunity to discard an untouched form. */
+const remember = (page: FormPage, record: FormRecord) => {
+  page.bench.removeAttribute("data-stage-new");
   page.sel = record;
   page.directory.applyChanges(new Map([[record.id, record]]));
   renderList(page);
   page.titleEl.textContent = formTitle(record);
   paintStatus(page, record);
   markSelected(page, record.id);
-  if (redraw) fillEditor(page, record);
 };
 
 const readList = async (page: FormPage, more: boolean, signal: AbortSignal) => {
@@ -389,7 +389,7 @@ export const bringIn = (page: FormPage, read: FormRecord, form: FormRecord, sent
   page.titleInput.value = fieldAfterSave(page.titleInput.value, read.title, form.title);
   if (unchangedLines(read.description, page.descriptionInput.value) === read.description) { page.descriptionInput.value = form.description; window.molisFit?.(page.descriptionInput); }
   // An answer that comes after a later write's (starting collection while a save is out) holds nothing that later one does not.
-  if (form.version >= page.sel!.version) remember(page, form, false);
+  if (form.version >= page.sel!.version) remember(page, form);
 };
 
 /**

@@ -6,7 +6,7 @@
 
 依据实施基线 `ba64f24a3` 的[服务目录](https://github.com/molis-ai/molis-work/blob/ba64f24a3be7fda3a661371792d48ece5fa85066/apps/local-host/src/connector-directory.ts)、[装配后的方式](https://github.com/molis-ai/molis-work/blob/ba64f24a3be7fda3a661371792d48ece5fa85066/apps/local-host/src/host-connector-methods.ts)、[API OAuth 声明](https://github.com/molis-ai/molis-work/blob/ba64f24a3be7fda3a661371792d48ece5fa85066/plugins/official-integrations/catalog/src/methods.ts)、[CLI 实际命令](https://github.com/molis-ai/molis-work/blob/ba64f24a3be7fda3a661371792d48ece5fa85066/apps/local-host/src/connector-cli.ts)、[MCP 客户端](https://github.com/molis-ai/molis-work/blob/ba64f24a3be7fda3a661371792d48ece5fa85066/apps/local-host/src/connector-mcp.ts)、[Catalog 实际请求](https://github.com/molis-ai/molis-work/blob/ba64f24a3be7fda3a661371792d48ece5fa85066/plugins/official-integrations/catalog/src/catalog.ts)。下面的 API 操作按处理器的实际 endpoint/GraphQL 字段列出，不沿用目录中较宽泛的宣传文字，例如 Airtable 目前读取 Base 列表，并不读取任意表格记录。
 
-当前源码可从[服务目录](../../apps/local-host/src/connectors/directory.ts)、[OAuth 声明](../../plugins/official-integrations/catalog/src/oauth-methods.ts)、[CLI](../../apps/local-host/src/connectors/cli.ts)和[MCP 客户端](../../apps/local-host/src/connectors/outbound-mcp.ts)查起。
+当前源码可从[服务目录](../../horizontal/connectors/src/directory.ts)、[OAuth 声明](../../plugins/official-integrations/catalog/src/oauth-methods.ts)、[CLI](../../horizontal/connectors/src/cli.ts)和[MCP 客户端](../../horizontal/connectors/src/outbound-mcp.ts)查起。
 
 标记：**O** = 已有 API OAuth 处理器（GitHub/Gmail/Notion 还保留专用入口）；**T** = 已有 token/应用凭据表单；**M** = 已有 MCP 处理器，其工具/资源以实际发现为准，不预先承诺某个工具；**C** = 已有 CLI 检测、登录和验证。OAuth/MCP 仍可能需要本人填写注册客户端、租户或取得服务商资格。CLI 可复用已有可执行程序，或由原接入请求准备并安装固定版本。本轮已对表中全部 20 个 CLI 入口验证官方发行物安装及版本启动；这不等于真实账号登录或业务验收。
 

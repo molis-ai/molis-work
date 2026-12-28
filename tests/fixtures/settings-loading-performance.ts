@@ -91,9 +91,9 @@ export async function loadingSession(t: TestContext, chrome: ChromeHarness, layo
     }, request);
   })()`);
   if (!mobile) {
-    // Size the workbench's reading column, leaving the navigation and controls intact.
+    // The pane computes the shared column insets before the settings body inherits them.
     await page.evaluate(`document.querySelector('[data-work-surface=settings] [data-settings-stage-body]')
-      .style.setProperty('--reading-width', '600px')`);
+      .closest('.tab-pane-body, .tab-workspace-exclusive').style.setProperty('--mw-page-width', '600px')`);
   }
   const events = new EventEmitter();
   const calls: Call[] = [];

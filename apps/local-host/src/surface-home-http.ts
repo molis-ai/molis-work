@@ -8,9 +8,10 @@ import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/p
 import { PRESENTATION_FORM_KINDS } from "@molis-ai/molis-work-contracts/platform/presentation";
 import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { SURFACES_PROVIDER_ID, homeLayoutActions, surfaceCompositionActions, type HomeLayoutSave, type HomeLayoutState, type SurfaceBlockRequest, type SurfaceHomeEnable, type SurfacePluginCard } from "@molis-ai/molis-work-contracts/services/surface-composition";
-import type { HomeFiguresAnswer, HomeOffersAnswer, SurfaceHomeDisplay } from "@molis-ai/molis-work-design-system";
+import type { HomeFiguresAnswer, HomeLayoutAnswer, HomeOffersAnswer, SurfaceHomeDisplay } from "@molis-ai/molis-work-design-system";
 import { canonicalJsonText, isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import { createHomeLayouts, startSurfaceRead } from "@molis-ai/molis-work-service-surfaces";
+import type { AssetBlobRecord } from "@molis-ai/molis-work-storage";
 import { HOME_PROVIDER_ID } from "./home-actions.js";
 import { createHomeEventReader, homeEventActions, homeEventWindow, type HomeEventOpenInput } from "./home-actions.js";
 import { hasPackage } from "./installed-release.js";
@@ -34,6 +35,7 @@ import {
   positionOfferIntent, positionRecovery, takePositionOffer, withPositionOfferWindow, type OfferWindow,
 } from "./surface-position-offers.js";
 import { composeSurface, displayValues, preparePositionPlacement, projectSurfaceContext, slotOperation, surfaceSlotLabels, type RetainedSlotControls, type SlotPreparation } from "./surface-project-read.js";
+import { HOME_PICTURE_PATH, homePicture, keepHomePicture, readHomePictureBody, releaseHomePictures, sendHomePicture } from "./surface-home-pictures.js";
 import { readLocalWebBody, sendLocalWebJson, sendLocalWebRefusal, writeLocalJson } from "./web-http.js";
 import { projectRoutePrefix, type ProjectRequestContext } from "./web-project-context.js";
 
@@ -317,7 +319,8 @@ type HomeTarget = NonNullable<SurfacePluginCard["open" | "enable"]> | NonNullabl
 type HomeIntent = { kind: "read"; recent_reader?: string; slice?: string; slice_partition?: string | null; verify?: { plugin: string; partition: string | null }[] } | { kind: "click"; owner: string; target: Record<string, unknown> }
   | { kind: "correct"; correction: NonNullable<ReturnType<typeof positionCorrection>> }
   | { kind: "figures"; asked: { id: string; block: SurfaceBlockRequest }[] } | { kind: "available" }
-  | ({ kind: "layout"; change: "save" } & HomeLayoutSave) | { kind: "layout"; change: "read" | "undo" | "reset" };
+  | ({ kind: "layout"; change: "save" } & HomeLayoutSave) | { kind: "layout"; change: "read" | "undo" | "reset" }
+  | { kind: "picture-keep"; content: Uint8Array } | { kind: "picture"; asset: string };
 
 const invalidHome = () => new ActionError("actions.input_invalid", "Invalid home request", { text_key: "common.error.invalid" });
 const homeCardChanged = () => new ActionError("actions.provider_changed", "Home card changed", { text_key: "workbench.surfaces.error.home-changed" });
@@ -521,10 +524,26 @@ export function projectSurfaceHome(host: LocalHost<MolisWorkProjectRuntime>, own
           signal: transport.signal, locale: transport.locale, assert_authority_current: current, async beforeEffect() { await transport.beforeEffect(); current(); },
         });
       };
+      /** What the blocks of an arrangement point at, sent with it, a hidden block's too: its name on the page is what is in it. */
+      const shownPieces = (state: HomeLayoutState): Pick<HomeLayoutAnswer, "pieces"> => {
+        const shown = state.layout?.blocks.flatMap(block => block.kind === "piece" ? [block.piece_id] : []) ?? [];
+        if (!shown.length) return {};
+        const own = createHomeLayouts(runtime.store.db, caller);
+        return { pieces: Object.fromEntries(shown.flatMap(id => { const piece = own.piece(id); return piece ? [[id, piece]] : []; })) };
+      };
       if (intent.kind === "layout") {
         const state = await (intent.change === "save" ? layoutCall(homeLayoutActions.save, { layout: intent.layout, ...(intent.pieces ? { pieces: intent.pieces } : {}) }) : layoutCall<Record<string, never>>(homeLayoutActions[intent.change], {}));
         requireSynchronous(transport.assert_authority_current?.());
-        deliver(state);
+        if (intent.change !== "read") releaseHomePictures(context.homeDirectory, { actor_id: caller.actor_id, project_id: reference.project_id }, () => createHomeLayouts(runtime.store.db, caller).pieces());
+        // A page that saved has what it sent; one that stepped back may be shown content it never had.
+        deliver({ ...state, ...(intent.change === "save" ? {} : shownPieces(state)) } satisfies HomeLayoutAnswer);
+        return true;
+      }
+      if (intent.kind === "picture-keep" || intent.kind === "picture") {
+        const person = { actor_id: caller.actor_id, project_id: reference.project_id }, current = () => requireSynchronous(transport.assert_authority_current?.());
+        const answer = intent.kind === "picture" ? { home: context.homeDirectory, record: homePicture(context.homeDirectory, person, intent.asset) }
+          : await keepHomePicture(context.homeDirectory, person, intent.content, { signal, async beforeEffect() { await transport.beforeEffect(); current(); } });
+        current(); deliver(answer);
         return true;
       }
       if (intent.kind === "figures" || intent.kind === "available") {
@@ -572,10 +591,7 @@ export function projectSurfaceHome(host: LocalHost<MolisWorkProjectRuntime>, own
           sample.assertCurrent();
           const words = grantSurfaceHomeText(sample, display, context.textScope);
           const layout = intent.slice ? undefined : await layoutCall<Record<string, never>>(homeLayoutActions.read, {}).catch(error => { words.release(); throw error; });
-          const shown = layout?.layout?.blocks.flatMap(block => block.kind === "piece" && !block.hidden ? [block.piece_id] : []) ?? [];
-          const own = shown.length ? createHomeLayouts(runtime.store.db, caller) : undefined;
-          const pieces = Object.fromEntries(shown.flatMap(id => { const piece = own!.piece(id); return piece ? [[id, piece]] : []; }));
-          try { deliverCurrent({ ...display, ...(words.text.length ? { surface_text: words.text } : {}), ...(layout ? { layout } : {}), ...(shown.length ? { pieces } : {}) }); }
+          try { deliverCurrent({ ...display, ...(words.text.length ? { surface_text: words.text } : {}), ...(layout ? { layout, ...shownPieces(layout) } : {}) }); }
           catch (error) { words.release(); throw error; }
         } else if (intent.kind === "correct") {
           deliverCurrent(await correctSurfacePosition(sample, context, { kind: "home" }, sample.description.groups, intent.correction, displayValues(sample, client, caller, transport)));
@@ -593,7 +609,9 @@ export function projectSurfaceHome(host: LocalHost<MolisWorkProjectRuntime>, own
 
 const HOME_SURFACE_PATH = "/api/host/surface-home";
 const HOME_SURFACE_CLICK_PATH = HOME_SURFACE_PATH + "/click";
-export const isSurfaceHomePath = (pathname: string) => pathname === HOME_SURFACE_PATH || pathname === HOME_SURFACE_CLICK_PATH;
+export const isSurfaceHomePath = (pathname: string) => pathname === HOME_SURFACE_PATH || pathname === HOME_SURFACE_CLICK_PATH || pathname === HOME_PICTURE_PATH;
+/** An arrangement carries what the person drew and what was made for them, so it may be far larger than a click. */
+const HOME_BODY_BYTES = 8 * 1024 * 1024;
 
 export async function handleSurfaceHomeHttp(context: ProjectRequestContext): Promise<boolean> {
   const { request, response, url, localHost, hostReference, options } = context;
@@ -603,10 +621,18 @@ export async function handleSurfaceHomeHttp(context: ProjectRequestContext): Pro
   const cancel = () => { if (!response.writableEnded) disconnected.abort(new ActionError("actions.cancelled", "Home request ended", { text_key: "common.error.cancelled" })); };
   request.once("aborted", cancel); response.once("close", cancel);
   try {
-    if (request.method !== "POST") { writeLocalJson(response, 405, { error: "Method not allowed" }); return true; }
+    const picture = url.pathname === HOME_PICTURE_PATH;
+    if (request.method !== "POST" && !(picture && request.method === "GET")) { writeLocalJson(response, 405, { error: "Method not allowed" }); return true; }
     if (pluginPageRequest(request)) throw new ActionError("actions.forbidden", "Home requires the workbench owner", { text_key: "common.error.forbidden" });
     if (!options.project) throw new ActionError("actions.scope_mismatch", "Home requires a current project", { text_key: "workbench.local.error.open-project" });
-    const body = await readLocalWebBody(request, 64_000), scope = positionOfferScope(hostReference.project_id, "home");
+    if (picture) {
+      let found: { home: string; record: AssetBlobRecord } | undefined;
+      const intent = request.method === "GET" ? { kind: "picture" as const, asset: url.searchParams.get("asset") ?? "" } : { kind: "picture-keep" as const, content: await readHomePictureBody(request) };
+      if (!await localHost.surfaceHome(hostReference, intent, projectRoutePrefix(options), disconnected.signal, result => { if (intent.kind === "picture") found = result as typeof found; else sendLocalWebJson(response, 200, result); })) throw new ActionError("actions.unavailable", "Project not open", { text_key: "workbench.local.error.open-project" });
+      if (found) await sendHomePicture(found.home, found.record, response, disconnected.signal);
+      return true;
+    }
+    const body = await readLocalWebBody(request, HOME_BODY_BYTES), scope = positionOfferScope(hostReference.project_id, "home");
     if (!click && Object.keys(body).length === 1 && Object.hasOwn(body, "offer")) {
       const offer = positionOfferIntent(body.offer);
       if (!offer) throw invalidHome();

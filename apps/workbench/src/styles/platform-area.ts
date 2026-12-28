@@ -275,6 +275,9 @@ export const PROJECT_HOME_STYLES = /* @__PURE__ */ (() => {
   .home-recent-row small { display: block; margin-block-start: 3px; }
   .home-recent-row button { max-inline-size: 100%; text-align: start; overflow-wrap: anywhere; }
   @media (max-width: 480px) { .home-recent-row { grid-template-columns: 68px minmax(0, 1fr); gap: 8px; } }
+  .home-going { display: grid; grid-template-columns: 16px minmax(0, 1fr) auto; gap: 10px; align-items: baseline; padding-block: 9px; > svg { align-self: center; } time, small { color: var(--muted); font-size: var(--type-note-size, 12px); line-height: 18px; } time { white-space: nowrap; }
+    &.is-waiting .home-going__name { font-weight: var(--weight-title, 600); } }
+  .home-going__said { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 12px; min-inline-size: 0; button { max-inline-size: 100%; text-align: start; overflow-wrap: anywhere; } small { min-inline-size: 0; overflow-wrap: anywhere; } }
   .home-row { min-inline-size: 0; }
   .home-row.mw-first-page__row > .mw-badge { margin-inline-start: 88px; }
   /* Why the page is arranged this way is one small line, its scope beside it, not a paragraph of its own. */
@@ -291,6 +294,8 @@ export const PROJECT_HOME_STYLES = /* @__PURE__ */ (() => {
   }
   @container home-column (max-width: 559px) { .home-cell__resize { display: none; } .home-cell__grip { margin-inline-start: -8px; } }
   .home-cell { position: relative; }
+  /* What is scrolled to stops under the line that stays at the top. */
+  .home-groups.is-editing > :is(.home-cell, .home-add), .home-groups.is-editing :is(button, input, select, textarea) { scroll-margin-block: 72px 24px; }
   .home-cell > .home-cell__body { container-type: inline-size; min-inline-size: 0; }
   .home-cell .mw-first-page__section, .home-cell .mw-first-page__facts, .home-cell .mw-first-page__lede { margin-block-start: 0; }
   .home-cell.is-tinted > .home-cell__body { padding: 14px 18px; border-radius: 14px; background: var(--mist, color-mix(in srgb, var(--ink) 4%, var(--paper))); }
@@ -333,6 +338,18 @@ export const PROJECT_HOME_STYLES = /* @__PURE__ */ (() => {
   .home-add__tile:is(:hover, :focus-visible) .home-add__mini { background: color-mix(in srgb, var(--ink) 8%, var(--paper)); }
   .home-groups button:focus-visible { outline: var(--focus-stroke, 2px solid var(--accent)); outline-offset: 2px; }
   .home-text-block p { margin: 0 0 .5em; white-space: normal; overflow-wrap: anywhere; }
+  /* What the person puts here themself. A tall picture keeps its shape and stops at the height of the window. */
+  .home-picture { margin: 0; img { display: block; inline-size: auto; block-size: auto; max-inline-size: 100%; max-block-size: min(70vh, 640px); border-radius: 14px; background: color-mix(in srgb, var(--ink) 4%, var(--paper)); }
+    figcaption { margin-block-start: 8px; color: var(--muted); font-size: var(--type-note-size, 12px); line-height: 18px; overflow-wrap: anywhere; } }
+  .home-ink { display: block; inline-size: 100%; block-size: auto; border-radius: 14px; background: color-mix(in srgb, var(--ink) 4%, var(--paper));
+    path { fill: none; stroke: var(--ink); stroke-linecap: round; stroke-linejoin: round; } path[data-tone="accent"] { stroke: var(--accent); } path[data-tone="amber"] { stroke: var(--amber); } path[data-tone="red"] { stroke: var(--red); }
+    &.is-live { touch-action: none; cursor: crosshair; box-shadow: inset 0 0 0 1px var(--line); } }
+  .home-pens { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+  .home-pens__tone { display: grid; place-items: center; inline-size: 30px; block-size: 30px; padding: 0; border: 0; border-radius: 50%; background: none; cursor: pointer; --tone: var(--ink);
+    &::before { content: ""; inline-size: 16px; block-size: 16px; border-radius: 50%; background: var(--tone); } &[aria-pressed="true"] { box-shadow: inset 0 0 0 2px var(--ink); }
+    &[data-tone="accent"] { --tone: var(--accent); } &[data-tone="amber"] { --tone: var(--amber); } &[data-tone="red"] { --tone: var(--red); } }
+  .home-cell__caption { flex: 1 1 180px; }
+  .home-add__said { margin: 10px 0 0; font-size: var(--type-note-size, 12px); line-height: 18px; color: var(--muted); overflow-wrap: anywhere; }
   .home-custom-block__slot { min-inline-size: 0; }
   .home-custom-block__frame { display: block; inline-size: 100%; min-block-size: 120px; border: 0; background: transparent; }
   [data-personal-tasks-body] > section > h3 { margin: .6rem 0 .2rem; color: var(--muted); font-size: var(--type-note-size, 12px); line-height: var(--type-note-line-height, 1.6); font-weight: 600; }

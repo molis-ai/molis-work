@@ -319,3 +319,4 @@ export { gatherKit, KIT_SYSTEM_REPORTERS } from "./kit-catalog.js";
 export {
   cliFlagValue, dispatchCli, dispatchCliProjectCommand, printCliLine, readCliJsonPayload, withCliText, type CliCommandPorts, type CliTextFn,
 } from "./cli-protocol.js";
+export { releaseHomePictures } from "./surface-home-pictures.js";

@@ -39,7 +39,9 @@ export type LayoutEdit =
   /** Stand before another block, or last; `beside` puts the two on one row. */
   | { kind: "place"; id: string; before: string | null; beside?: string }
   | { kind: "set"; id: string; change: BlockChange }
-  | { kind: "add"; block: HomeBlock; before?: string | null }
+  | { kind: "add"; blocks: readonly HomeBlock[]; before?: string | null }
+  /** New content for a block of the person's own: what it showed stays as it was, for undo to bring back. */
+  | { kind: "piece"; id: string; piece_id: string }
   | { kind: "remove"; id: string }
   | RowEdit;
 type RowEdit =
@@ -79,13 +81,16 @@ export function editLayout(blocks: readonly HomeBlock[], edit: LayoutEdit, rows:
     next.splice(at < 0 ? next.length : at, 0, block);
   };
   if (edit.kind === "add") {
-    if (next.some(block => block.id === edit.block.id)) return null;
-    insert(edit.block, edit.before);
+    if (edit.blocks.some(added => next.some(block => block.id === added.id))) return null;
+    for (const block of edit.blocks) insert(block, edit.before);
     return withRows(next, held);
   }
   const at = next.findIndex(block => block.id === edit.id), block = next[at];
   if (!block) return null;
-  if (edit.kind === "remove") {
+  if (edit.kind === "piece") {
+    if (block.kind !== "piece") return null;
+    next[at] = { ...block, piece_id: edit.piece_id };
+  } else if (edit.kind === "remove") {
     if (!isRemovable(block, next)) return null;
     next.splice(at, 1);
   } else if (edit.kind === "place") {

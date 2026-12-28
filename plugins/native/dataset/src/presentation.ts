@@ -92,7 +92,7 @@ export function bindDatasetBlocks(read: DatasetStores["read"]): ActionHandlerBin
   return [
     bindPresentationOverviewHandler(datasetPresentationOverview, 50, () => read(store => {
       const tables = store.list();
-      return { revision: tables.map(table => `${table.id}:${table.version}`).join(","), summary: { key: tables.length ? "dataset.presentation.summary" : "dataset.presentation.summary-none", ...(tables.length ? { args: [{ name: "count", kind: "number", number: tables.length }] } : {}) },
+      return { revision: [tables.length, ...tables.map(table => `${table.id}:${table.version}`)].join(","), summary: { key: tables.length ? "dataset.presentation.summary" : "dataset.presentation.summary-none", ...(tables.length ? { args: [{ name: "count", kind: "number", number: tables.length }] } : {}) },
         subjects: tables.map(({ id }) => ({ kind: "dataset", id })), start: [] };
     })),
     bindActionHandler(datasetTallyBlock, input => read(store => tallyOf(store, input))),

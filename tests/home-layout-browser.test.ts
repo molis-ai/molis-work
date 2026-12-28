@@ -3,9 +3,14 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 import vm from "node:vm";
 import { buildSync } from "esbuild";
+import type { BackgroundTaskRow } from "@molis-ai/molis-work-contracts/services/mainline";
 import type { ShellEventFrame } from "@molis-ai/molis-work-contracts/platform/shell-events";
 import { SURFACES_PROVIDER_ID, type HomeLayout, type HomeLayoutState } from "@molis-ai/molis-work-contracts/services/surface-composition";
+import { installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { shippedPagePack } from "./fixtures/page-text-packs.js";
 import { landingAt, widthAt } from "../apps/workbench/src/browser/home/arrange.js";
+import { goingHtml, goingTasks } from "../apps/workbench/src/browser/home/going.js";
+import { strokePath } from "../apps/workbench/src/browser/home/ink.js";
 import { homeBlocks, editLayout, rowOverridesOf, type LayoutEdit } from "../apps/workbench/src/browser/home/layout.js";
 import { buildCustomPageBlockSrcdoc } from "../apps/workbench/src/browser/project-home-custom-block.js";
 
@@ -31,9 +36,12 @@ test("each change to the arrangement touches one block, and one that names nothi
   assert.equal(after({ kind: "set", id: "b", change: { width: 2 } }), "a6 b2 c6");
   assert.equal(after({ kind: "remove", id: "b" }), "a6 c6");
   assert.deepEqual(editLayout(blocks, { kind: "set", id: "b", change: { width: 6, name: "本周" } })?.blocks[1], { id: "b", name: "本周", kind: "text", body: "" }, "a whole row is what a block does by itself");
-  for (const change of [{ kind: "remove", id: "platform:since" }, { kind: "set", id: "gone", change: {} }, { kind: "set", id: "a", change: { look: "share" } }, { kind: "set", id: "c", change: { body: "x" } }, { kind: "add", block: blocks[0]! }] as LayoutEdit[]) {
+  for (const change of [{ kind: "remove", id: "platform:since" }, { kind: "set", id: "gone", change: {} }, { kind: "set", id: "a", change: { look: "share" } }, { kind: "set", id: "c", change: { body: "x" } }, { kind: "add", blocks: [blocks[0]!] }, { kind: "piece", id: "a", piece_id: "x" }] as LayoutEdit[]) {
     assert.equal(editLayout(blocks, change), null, JSON.stringify(change));
   }
+  const drawn = editLayout(blocks, { kind: "add", before: "b", blocks: [{ id: "d", kind: "piece", piece_id: "one" }, { id: "e", kind: "piece", piece_id: "two" }] })!;
+  assert.deepEqual(drawn.blocks.slice(0, 4).map(block => block.id), ["a", "d", "e", "b"], "several stand in the order they were given");
+  assert.deepEqual(editLayout(drawn.blocks, { kind: "piece", id: "d", piece_id: "three" })?.blocks[1], { id: "d", kind: "piece", piece_id: "three" });
   assert.ok(editLayout([...blocks, { id: "p1", kind: "plugin", plugin_id: "p" }, { id: "p2", kind: "plugin", plugin_id: "p" }], { kind: "remove", id: "p2" }), "a second copy can go");
 });
 
@@ -46,6 +54,28 @@ test("where a carried block would stand: beside another near its sides, above or
   assert.deepEqual(at("c", 10, 20, false), ["a", undefined]);
   assert.equal(landingAt([cells[0]!], "a", 5, 5, true), null, "the only block has nowhere else to go");
   assert.deepEqual([190, 260, 420, 590].map(width => widthAt(width, 600)), [2, 3, 4, 6]);
+});
+
+test("what is under way stands with what waits for the person first, says what it waits on, and leaves out what ended", t => {
+  const task = (id: string, more: Partial<BackgroundTaskRow>): BackgroundTaskRow => ({ id, subject: { kind: "work", id }, title: id, state: "running", details: [], waiting: false, updated_at: "2026-12-27T01:00:00.000Z",
+    executor: { kind: "assistant", label: "助理" }, serves: [], scope: "project", commands: [], decisions: [], open: { kind: "item", surface: "assistant", id, title: id, label: "打开" },
+    source: { provider_id: "p", capability_id: "c" }, origin: { surface: "assistant", title: "助理", icon: "chat" }, ...more } as BackgroundTaskRow);
+  const shown = goingTasks([task("later", { updated_at: "2026-12-27T05:00:00.000Z", step: { text: "在等<b>场地方</b>回信" } }), task("done", { state: "done" }), task("ask", { waiting: true, state: "approval", decisions: [{ id: "d", ask: "放行 2 个依赖？", changes: [], answers: [] }] }), task("closed", { open: null })]);
+  assert.deepEqual(shown.map(row => row.id), ["ask", "later", "closed"]);
+  t.after(installTextForTest({ locale: "zh", packs: [shippedPagePack("workbench", "zh")] }));
+  const html = goingHtml(shown, "进行中的对话", 2, false);
+  assert.match(html, /放行 2 个依赖？/u);
+  assert.match(html, /在等&lt;b&gt;场地方&lt;\/b&gt;回信/u, "C-05: what an owner says is text");
+  assert.match(html, /data-home-control="more:platform:going"/u);
+  assert.doesNotMatch(html, /data-home-going="closed"/u);
+  assert.doesNotMatch(goingHtml(shown, "", 5, false), /data-home-control="going:closed"/u, "one with nowhere to open is not a button");
+  assert.equal(goingHtml([], "", 5, false), "");
+});
+
+test("a stroke is a line through its points, and one point is a dot", () => {
+  assert.equal(strokePath({ points: [10, 20] }), "M10 20l.01 0");
+  assert.equal(strokePath({ points: [0, 0, 10, 0] }), "M0 0L10 0");
+  assert.equal(strokePath({ points: [0, 0, 10, 0, 10, 10] }), "M0 0Q10 0 10 5L10 10");
 });
 
 test("HOME-CUT1B browser layout editor updates and reads row_overrides cleanly", () => {

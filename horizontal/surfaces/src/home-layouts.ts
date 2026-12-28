@@ -132,21 +132,24 @@ const pieceOf = (row: PieceRow): HomePiece => ({ piece_id: row.piece_id, content
 export function createHomeLayouts(database: SurfaceCorrectionsDatabase, { actor_id: actorId }: Pick<ActionCallContext, "actor_id">) {
   const row = () => database.prepare<[string], LayoutRow>("SELECT layout_json, previous_json, updated_at FROM home_layouts WHERE actor_id = ?").get(actorId);
   const state = (found: LayoutRow | undefined): HomeLayoutState => ({ layout: parseLayout(found?.layout_json ?? null), can_undo: found?.previous_json != null });
-  const kept = () => new Set(database.prepare<[string], { piece_id: string }>("SELECT piece_id FROM home_pieces WHERE actor_id = ?").all(actorId).map(piece => piece.piece_id));
+  const kept = () => new Map(database.prepare<[string], PieceRow>("SELECT piece_id, content_json, created_at FROM home_pieces WHERE actor_id = ?").all(actorId).map(piece => [piece.piece_id, piece.content_json]));
   const write = (control: WriteControl, now: () => string, next: (found: LayoutRow | undefined) => { layout: string; previous: string | null } | undefined, pieces: HomeLayoutSave["pieces"] = []) =>
     runWriteTransaction(database, control, assertCurrent => {
-      const found = row(), change = next(found);
+      const found = row(), before = kept();
+      if (pieces.some(piece => (before.get(piece.piece_id) ?? JSON.stringify(piece.content)) !== JSON.stringify(piece.content))) throw invalidInput("A home piece never changes: new content is a new piece");
+      const change = next(found);
       if (!change) return state(found);
-      const at = now(), before = kept(), asked = new Set(homePieceIds(parseLayout(change.layout))), given = new Set(pieces.map(piece => piece.piece_id));
-      if (given.size !== pieces.length || pieces.some(piece => before.has(piece.piece_id) || !asked.has(piece.piece_id))) throw invalidInput("A new home piece needs its own id and a block that shows it");
+      const at = now(), asked = new Set(homePieceIds(parseLayout(change.layout))), given = new Set(pieces.map(piece => piece.piece_id));
+      if (given.size !== pieces.length || pieces.some(piece => !asked.has(piece.piece_id))) throw invalidInput("A new home piece needs its own id and a block that shows it");
       if ([...asked].some(id => !before.has(id) && !given.has(id))) throw invalidInput("A home block points at a piece that does not exist");
       assertCurrent();
-      for (const piece of pieces) database.prepare("INSERT INTO home_pieces (actor_id, piece_id, content_json, created_at) VALUES (?, ?, ?, ?)").run(actorId, piece.piece_id, JSON.stringify(piece.content), at);
+      // A piece an earlier change brought may come again with a later one, when the answer to the first never arrived.
+      for (const piece of pieces) if (!before.has(piece.piece_id)) database.prepare("INSERT INTO home_pieces (actor_id, piece_id, content_json, created_at) VALUES (?, ?, ?, ?)").run(actorId, piece.piece_id, JSON.stringify(piece.content), at);
       database.prepare(`INSERT INTO home_layouts (actor_id, layout_json, previous_json, updated_at) VALUES (?, ?, ?, ?)
         ON CONFLICT (actor_id) DO UPDATE SET layout_json = excluded.layout_json, previous_json = excluded.previous_json, updated_at = excluded.updated_at`)
         .run(actorId, change.layout, change.previous, at);
       const reachable = new Set([...asked, ...homePieceIds(parseLayout(change.previous))]);
-      for (const id of before) if (!reachable.has(id)) database.prepare("DELETE FROM home_pieces WHERE actor_id = ? AND piece_id = ?").run(actorId, id);
+      for (const id of before.keys()) if (!reachable.has(id)) database.prepare("DELETE FROM home_pieces WHERE actor_id = ? AND piece_id = ?").run(actorId, id);
       return state(row());
     });
   return {
@@ -178,7 +181,11 @@ export function createHomeLayouts(database: SurfaceCorrectionsDatabase, { actor_
       }),
     /** Saved as it is and in effect at once; the arrangement it replaces is the one undo brings back. */
     save: ({ layout, pieces }: HomeLayoutSave, control: WriteControl, now: () => string) =>
-      write(control, now, found => ({ layout: encodeLayout(homeLayoutOf(layout)), previous: found?.layout_json ?? encodeLayout(null) }), pieces),
+      write(control, now, found => {
+        const next = encodeLayout(homeLayoutOf(layout));
+        // The one already in effect is no change: what undo brings back stays what it was.
+        return next === found?.layout_json ? undefined : { layout: next, previous: found?.layout_json ?? encodeLayout(null) };
+      }, pieces),
     /** Back one step; pressed again it comes forward to where it was. With nothing to go back to it changes nothing. */
     undo: (control: WriteControl, now: () => string) =>
       write(control, now, found => found?.previous_json == null ? undefined : { layout: found.previous_json, previous: found.layout_json }),

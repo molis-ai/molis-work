@@ -448,14 +448,17 @@ export type HomePieceContent =
   | { kind: "ink"; view_width: number; view_height: number; strokes: HomeInkStroke[] }
   | { kind: "page"; html: string; css: string; js: string; asked: string }
   | { kind: "card"; items: HomeCardItem[]; said: string };
+export const HOME_INK_TONES = ["ink", "accent", "amber", "red"] as const;
 /** `points` run x, y, x, y in the drawing's own measure. */
-export interface HomeInkStroke { tone: "ink" | "muted" | "accent"; size: number; points: number[] }
+export interface HomeInkStroke { tone: (typeof HOME_INK_TONES)[number]; size: number; points: number[] }
 /** One thing on a kept card: an object, a figure, or something to do. Only references are kept; what they show and allow is read again each time. */
 export type HomeCardItem =
   | { kind: "object"; owner_plugin_id: string; subject: ActionSubject }
   | { kind: "figure"; plugin_id: string; block_id: string; subject?: ActionSubject; choice?: string; look?: PresentationBlockLook }
   | { kind: "action"; ref: string; provider_id: string; label: string; input: Record<string, unknown> };
 export interface HomePiece { piece_id: string; content: HomePieceContent; created_at: string }
+/** A picture as it was kept, before a piece shows it. */
+export interface HomePictureKept { asset: string; media_type: string }
 
 const measure = { type: "number", exclusiveMinimum: 0 } as const;
 const FIGURE_REF = { plugin_id: text, block_id: text, subject: ACTION_SUBJECT_SCHEMA, choice: text, look: BLOCK_LOOK } as const;
@@ -463,7 +466,7 @@ export const HOME_PIECE_CONTENT_SCHEMA = { oneOf: [
   { type: "object", required: ["kind", "asset", "media_type", "pixel_width", "pixel_height", "alt"], properties: { kind: { const: "picture" }, asset: text, media_type: text,
     pixel_width: measure, pixel_height: measure, alt: { type: "string" } } },
   { type: "object", required: ["kind", "view_width", "view_height", "strokes"], properties: { kind: { const: "ink" }, view_width: measure, view_height: measure,
-    strokes: { type: "array", items: { type: "object", required: ["tone", "size", "points"], properties: { tone: { enum: ["ink", "muted", "accent"] }, size: measure,
+    strokes: { type: "array", items: { type: "object", required: ["tone", "size", "points"], properties: { tone: { enum: HOME_INK_TONES }, size: measure,
       points: { type: "array", minItems: 2, items: { type: "number" } } } } } } },
   { type: "object", required: ["kind", "html", "css", "js", "asked"], properties: { kind: { const: "page" }, html: { type: "string" }, css: { type: "string" }, js: { type: "string" }, asked: { type: "string" } } },
   { type: "object", required: ["kind", "items", "said"], properties: { kind: { const: "card" }, said: { type: "string" }, items: { type: "array", minItems: 1, items: { oneOf: [

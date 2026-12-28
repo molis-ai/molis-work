@@ -47,7 +47,7 @@ export {
   type MolisWorkTerminalTheme,
   type MolisWorkTheme,
   type SurfaceDisplayCorrection,
-  type HomeFiguresAnswer, HomeOffersAnswer, SurfaceHomeDisplay,
+  type HomeFiguresAnswer, HomeLayoutAnswer, HomeOffersAnswer, SurfaceHomeDisplay,
   type SurfaceHomeRowDisplay,
   type SurfaceHomeText,
 } from "./page-clients.js";

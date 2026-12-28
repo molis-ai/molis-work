@@ -141,6 +141,8 @@ export interface SurfaceHomeDisplay extends SurfaceDescription {
   };
 }
 
+/** The arrangement after a change, with what its shown blocks point at. */
+export type HomeLayoutAnswer = HomeLayoutState & Pick<SurfaceHomeDisplay, "pieces">;
 /** The figures of the home, read after the page itself and again when their plugin says something changed. By block id. */
 export interface HomeFiguresAnswer { figures: Record<string, SurfaceBlockResult>; surface_text?: readonly SurfaceHomeText[] }
 /** What the plugins here offer to put on the page. */

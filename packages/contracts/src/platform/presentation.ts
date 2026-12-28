@@ -151,7 +151,7 @@ const PRESENTATION_LEDE_SCHEMA = { type: "object", required: ["label", "sentence
 /** Fixed by the platform: the action a declaration's `overview` names carries exactly these two schemas (SSC-18). */
 export const PRESENTATION_OVERVIEW_INPUT_SCHEMA = { type: "object", properties: PAGE_REQUEST_PROPERTIES } as const;
 export const PRESENTATION_OVERVIEW_OUTPUT_SCHEMA = { type: "object", required: ["summary", "items", "next_cursor", "start"], properties: {
-  revision: { type: "string" },
+  revision: { type: "string", minLength: 1 },
   summary: TEXT_REF_SCHEMA,
   items: { type: "array", items: ACTION_SUBJECT_SCHEMA }, next_cursor: NEXT_CURSOR_SCHEMA, total: { type: "integer", minimum: 0 },
   start: { type: "array", items: ACTION_TARGET },

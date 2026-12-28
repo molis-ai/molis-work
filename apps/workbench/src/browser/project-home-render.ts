@@ -4,13 +4,16 @@ import type {
   HomeBlock, HomeLayout, HomePieceContent, HomeRowOverride,
   SurfaceGroup, SurfaceHomeEnable, SurfaceHomeStart, SurfaceItem, SurfaceLede, SurfaceOutlineNode, SurfacePluginCard,
 } from "@molis-ai/molis-work-contracts/services/surface-composition";
+import type { BackgroundTaskRow } from "@molis-ai/molis-work-contracts/services/mainline";
 import type { SurfaceDisplayCorrection, SurfaceHomeDisplay, SurfaceHomeRowDisplay } from "@molis-ai/molis-work-design-system";
 import {
   activeUiLocale, escapeHtml as e, icon, PLUGIN_ICON_NAMES, renderBadge, renderButton, renderFirstPageMargin, renderFirstPageNext,
   renderFirstPageSection, renderFirstPageSource, renderMenu, renderMenuItem, renderPresentationForm,
   renderProgressSegments, say, stateRingFamily, type FirstPageTurn, type PresentationFormValues,
 } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { addPanel, cellHtml, editBar, figureHtml, type AddView, type CellView } from "./home/cells.js";
+import { addPanel, cellHtml, editBar, figureHtml, type AddView, type CellContent, type CellView } from "./home/cells.js";
+import { goingHtml } from "./home/going.js";
+import { inkHtml, pictureHtml } from "./home/pieces.js";
 import { homeBlocks, rowOverrideKey, rowOverridesOf } from "./home/layout.js";
 
 
@@ -121,7 +124,7 @@ const pageHtml = (block: Extract<HomeBlock, { kind: "piece" }>, title: string): 
   "data-home-custom-block": block.id, "data-home-custom-asset": block.piece_id }, body: `<div class="home-custom-block__slot" data-home-custom-slot="${e(block.piece_id)}" data-home-custom-title="${e(title)}"></div>` });
 
 /** The default number of rows a block opens with, when the person has not set one (「自你上次来」 opens with fewer when nothing is new). */
-export const BLOCK_ROWS = { since: 6, recent: 4, lede: 3, plugin: 5 } as const;
+export const BLOCK_ROWS = { going: 5, since: 6, recent: 4, lede: 3, plugin: 5 } as const;
 
 /** A text block as the person wrote it: plain text, never markup (C-05). */
 export const textHtml = (body: string): string =>
@@ -241,8 +244,10 @@ export interface HomePageView {
   showAll?: boolean; opened?: ReadonlySet<string>;
   layout?: HomeLayout | null; canUndo?: boolean; starting?: boolean; personal?: boolean;
   cells: CellView;
+  /** What was handed over and has not ended, in the order it is shown. */
+  going?: readonly BackgroundTaskRow[];
   /** What can be put on the page, while it is being customized. */
-  add?: Pick<AddView, "offers" | "picking">; unsaved?: boolean;
+  add?: Pick<AddView, "offers" | "picking" | "said">; unsaved?: boolean;
 }
 
 interface Shown { item: SurfaceItem; row: SurfaceHomeRowDisplay; group: SurfaceGroup; waiting: boolean; at: string | null; turn: FirstPageTurn }
@@ -443,11 +448,11 @@ export function renderHome(data: SurfaceHomeDisplay, controls: Map<string, HomeC
   const numbers = new Map(citedSources(lede?.lede).filter(source => groups.has(source)).map((source, index) => [source, index + 1]));
   const head = lede ? ledeHtml(lede, numbers, view, controls) : "";
   const inviting = Boolean(lede && !lede.lede.sentences.length && head);
-  const filled = Boolean(data.recent?.events.length || data.recent?.issues.length || shown.length || lede?.lede.sentences.length || data.groups.some(group => group.kind === "plugin" && (group.state === "unreadable" || group.state === "disabled")));
+  const going = view.going ?? [], filled = Boolean(going.length || data.recent?.events.length || data.recent?.issues.length || shown.length || lede?.lede.sentences.length || data.groups.some(group => group.kind === "plugin" && (group.state === "unreadable" || group.state === "disabled")));
   const blocks = homeBlocks(view.layout, [...groups]);
   const outlineVisible = blocks.some(block => block.kind === "platform" && block.block === "outline" && !block.hidden);
   /** What the block is called and what stands in it. The name the person gave it takes the place of its own everywhere. */
-  const content = (block: HomeBlock): { title: string; body: string; rows?: number } => {
+  const content = (block: HomeBlock): CellContent => {
     if (block.kind === "text") {
       const body = textHtml(block.body);
       return { title: block.name ?? layoutWord("workbench.home.layout.text-untitled"), body: block.name ? renderFirstPageSection({ title: block.name, body }) : body };
@@ -462,12 +467,18 @@ export function renderHome(data: SurfaceHomeDisplay, controls: Map<string, HomeC
     if (block.kind === "platform") {
       const title = block.name ?? layoutWord(BLOCK_TITLES[block.block]);
       if (block.block === "lede") return { title, body: head || (filled ? factsLine(data, block.count) : "") };
+      if (block.block === "going") { const rows = block.count ?? BLOCK_ROWS.going; return { title, body: goingHtml(going, title, rows, view.opened?.has("platform:going") ?? false), rows }; }
       if (!filled) return { title, body: "" };
       if (block.block === "since") return { title, body: sinceSection(data, view, controls, block.count, block.name), rows: block.count ?? BLOCK_ROWS.recent };
       return { title, body: block.block === "outline" ? outlineSections(data, byKey, controls, overrides, fix) : "" };
     }
-    const piece = block.kind === "piece" ? data.pieces?.[block.piece_id]?.content : undefined, title = block.name ?? layoutWord(piece ? PIECE_TITLES[piece.kind] : "workbench.home.cell.later");
-    return { title, body: block.kind === "piece" && piece?.kind === "page" ? pageHtml(block, title) : "" };
+    const piece = block.kind === "piece" ? view.cells.drawings.get(block.id) ?? data.pieces?.[block.piece_id]?.content : undefined;
+    const title = block.name ?? (piece?.kind === "picture" && piece.alt || layoutWord(piece ? PIECE_TITLES[piece.kind] : "workbench.home.cell.later"));
+    if (block.kind !== "piece" || !piece) return { title, body: "" };
+    if (piece.kind === "page") return { title, piece, body: pageHtml(block, title) };
+    const live = piece.kind === "ink" && view.cells.editing && view.cells.open === block.id;
+    const body = piece.kind === "picture" ? pictureHtml(piece, view.cells) : piece.kind === "ink" && (live || piece.strokes.length) ? inkHtml(piece, title, live ? block.id : undefined) : "";
+    return { title, piece, live, body: block.name && body ? renderFirstPageSection({ title: block.name, body }) : body };
   };
   // A block with nothing in it takes no room, while customizing too: there would be nothing to see of what a change does. What the person put there stays.
   const isTheirs = (block: HomeBlock) => block.kind !== "platform" && block.kind !== "plugin";
@@ -477,7 +488,7 @@ export function renderHome(data: SurfaceHomeDisplay, controls: Map<string, HomeC
   const isOwn = cells.some(({ block }) => isTheirs(block));
   const body = view.cells.editing
     ? editBar({ canUndo: Boolean(view.canUndo), custom: Boolean(view.layout), hiddenRows: hiddenRowCount, unsaved: Boolean(view.unsaved) }) + drawn
-      + addPanel({ offers: view.add?.offers ?? null, picking: view.add?.picking ?? null, ownerName: id => ownerOf(data, id).name, waiting: standing.filter(({ block, content }) => !content.body && !isTheirs(block)).map(({ content }) => content.title),
+      + addPanel({ offers: view.add?.offers ?? null, picking: view.add?.picking ?? null, said: view.add?.said ?? null, ownerName: id => ownerOf(data, id).name, waiting: standing.filter(({ block, content }) => !content.body && !isTheirs(block)).map(({ content }) => content.title),
         hidden: blocks.filter(block => block.hidden && block.kind !== "kept").map(block => ({ id: block.id, title: content(block).title })) })
     : filled || isOwn ? drawn + (filled ? "" : startSection(view, !inviting)) : head + startSection(view, !inviting);
   // An empty page has nothing to arrange, so the way in to arranging it stays away until there is.

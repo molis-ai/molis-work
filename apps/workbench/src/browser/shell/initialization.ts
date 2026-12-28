@@ -247,6 +247,7 @@ function mountHomeAndDeferred(
     market: () => tw?.setExclusive("market"),
     picker: () => setTimeout(() => barMenus.open("plugins")),
     write: () => refs.assistantIsland?.toNow(),
+    openTask: (open) => { if (open.kind === "surface" || !open.id) page.navigation.openSurfaceEntry(open.surface); else tw?.openItem(open.surface, open.id, open.title); },
     settingsHref: (section) => route("/settings/" + section),
     ...(project.project_id && project.project_id !== PERSONAL_SPACE_PROJECT_ID ? { arrangeHref: "/onboarding?mode=new-project&project=" + encodeURIComponent(project.project_id) } : {}),
     offers: (offerHost) => createHomeOffers({ ...offerHost, records: refs.workRecords ?? undefined }),
@@ -257,6 +258,7 @@ function mountHomeAndDeferred(
     offerApi: (path, method, body, signal) => molisWorkRequest(route(path), { method, body, signal }),
     routePrefix: route(""),
     objects: (kind, query, signal) => objectsOf(route, kind, query, signal),
+    keepPicture: (file, signal) => molisWorkRequest(route("/api/host/surface-home/picture"), { method: "POST", file, signal }),
     headers: () => molisWorkControlHeaders(),
     words: (text, signal) =>
       globalThis.molisWorkSurfaceText?.install(route("/api/ui/locales"), text, signal) ?? Promise.resolve(),

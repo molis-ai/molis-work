@@ -193,6 +193,8 @@ test("the person's own content is written with the arrangement that shows it, co
       await assert.rejects(mine.save(save, active, now), { code: "actions.input_invalid" });
     }
     assert.deepEqual(mine.pieces().map(piece => piece.piece_id), ["one", "two"], "a refused save writes nothing");
+    await mine.save({ layout: showing("one"), pieces: [{ piece_id: "one", content: page("<p>1</p>") }] }, active, now);
+    assert.equal(mine.pieces().length, 2, "the same save sent again after a lost answer is the same save");
     await mine.save({ layout: { blocks: [] } }, active, now);
     assert.deepEqual(mine.pieces().map(piece => piece.piece_id), ["one"]);
     await mine.save({ layout: { blocks: [{ id: "t", kind: "text", body: "" }] } }, active, now);

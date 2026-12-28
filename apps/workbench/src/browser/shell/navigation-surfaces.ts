@@ -395,6 +395,7 @@ function mountEditingWorkspace(
           market: () => page.tabWorkspace?.setExclusive("market"),
           picker: () => setTimeout(() => document.querySelector<HTMLElement>('[data-bar-menu="plugins"]')?.click()),
           write: () => page.assistantIsland?.toNow(),
+          openTask: (open) => { if (open.kind === "surface" || !open.id) page.navigation.openSurfaceEntry(open.surface); else page.tabWorkspace?.openItem(open.surface, open.id, open.title); },
           settingsHref: (section) => page.route("/settings/" + section),
           offers: () => ({ refresh() {}, clear() {} }),
           projectKey: page.project.project_id || "",
@@ -408,6 +409,7 @@ function mountEditingWorkspace(
           offerApi: (path, method, body, signal) => molisWorkRequest(page.route(path), { method, body, signal }),
           routePrefix: page.route(""),
           objects: (kind, query, signal) => objectsOf(page.route, kind, query, signal),
+    keepPicture: (file, signal) => molisWorkRequest(page.route("/api/host/surface-home/picture"), { method: "POST", file, signal }),
           headers: () => molisWorkControlHeaders(),
           words: (text, signal) =>
             globalThis.molisWorkSurfaceText?.install(page.route("/api/ui/locales"), text, signal) ?? Promise.resolve(),

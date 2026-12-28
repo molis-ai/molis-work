@@ -28,6 +28,44 @@ export function landingAt(cells: readonly { id: string; box: DOMRect }[], carrie
 export const widthAt = (dragged: number, whole: number): HomeBlockWidth =>
   HOME_WIDTHS.reduce((best, width) => Math.abs(whole * width / 6 - dragged) < Math.abs(whole * best / 6 - dragged) ? width : best);
 
+/** The line that says where something would stand. */
+function landingLine(groups: HTMLElement) {
+  const line = groups.ownerDocument.createElement("div");
+  line.className = "home-landing"; line.hidden = true; groups.append(line);
+  return {
+    show(landing: Landing | null) {
+      line.hidden = !landing;
+      const origin = groups.getBoundingClientRect();
+      if (landing) Object.assign(line.style, { left: `${landing.line.x - origin.left}px`, top: `${landing.line.y - origin.top}px`, width: `${landing.line.width}px`, height: `${landing.line.height}px` });
+    },
+    remove: () => line.remove(),
+  };
+}
+const landingIn = (groups: HTMLElement, carried: string, x: number, y: number) =>
+  landingAt(cellsOf(groups).map(held => ({ id: held.dataset.homeCell!, box: held.getBoundingClientRect() })), carried, x, y, isWide(groups));
+
+/** Files dragged in from outside stand where they are let go. While the page is not being customized they are left to whatever else takes them. */
+export function bindFileLanding(groups: HTMLElement, active: () => boolean, land: (files: File[], before: string | null) => void): () => void {
+  const bound = new AbortController(), { signal } = bound;
+  let line: ReturnType<typeof landingLine> | null = null;
+  const end = () => { line?.remove(); line = null; };
+  const carriesFiles = (event: DragEvent) => active() && Boolean(event.dataTransfer?.types.includes("Files"));
+  groups.addEventListener("dragover", event => {
+    if (!carriesFiles(event)) return;
+    event.preventDefault(); event.stopPropagation();
+    event.dataTransfer!.dropEffect = "copy";
+    (line ??= landingLine(groups)).show(landingIn(groups, "", event.clientX, event.clientY));
+  }, { signal });
+  groups.addEventListener("dragleave", event => { if (!(event.relatedTarget instanceof Node) || !groups.contains(event.relatedTarget)) end(); }, { signal });
+  groups.addEventListener("drop", event => {
+    end();
+    if (!carriesFiles(event)) return;
+    event.preventDefault(); event.stopPropagation();
+    land([...event.dataTransfer!.files], landingIn(groups, "", event.clientX, event.clientY)?.before ?? null);
+  }, { signal });
+  return () => { end(); bound.abort(); };
+}
+
 /** Binds the grips and corners of the cells that stand in `groups` now and later. `blocks` are those shown, in order. */
 export function bindArranging(groups: HTMLElement, port: { blocks(): readonly HomeBlock[]; edit(change: LayoutEdit, focus: string): void }): () => void {
   const bound = new AbortController(), { signal } = bound;
@@ -62,17 +100,14 @@ export function bindArranging(groups: HTMLElement, port: { blocks(): readonly Ho
       until.addEventListener("abort", () => { cell.dataset.homeWidth = from; }, { once: true });
       return;
     }
-    const line = groups.ownerDocument.createElement("div"), start = { x: event.clientX, y: event.clientY };
-    line.className = "home-landing"; line.hidden = true;
+    const line = landingLine(groups), start = { x: event.clientX, y: event.clientY };
     let landing: Landing | null = null;
     const until = carry(event, grip!, at => {
       cell.style.translate = `${at.clientX - start.x}px ${at.clientY - start.y}px`;
-      landing = landingAt(cellsOf(groups).map(held => ({ id: held.dataset.homeCell!, box: held.getBoundingClientRect() })), id, at.clientX, at.clientY, isWide(groups));
-      line.hidden = !landing;
-      const origin = groups.getBoundingClientRect();
-      if (landing) Object.assign(line.style, { left: `${landing.line.x - origin.left}px`, top: `${landing.line.y - origin.top}px`, width: `${landing.line.width}px`, height: `${landing.line.height}px` });
+      landing = landingIn(groups, id, at.clientX, at.clientY);
+      line.show(landing);
     }, () => { if (landing) port.edit({ kind: "place", id, before: landing.before, ...(landing.beside ? { beside: landing.beside } : {}) }, gripOf(id)); });
-    cell.classList.add("is-carried"); groups.append(line);
+    cell.classList.add("is-carried");
     until.addEventListener("abort", () => { cell.classList.remove("is-carried"); cell.style.translate = ""; line.remove(); }, { once: true });
   }, { signal });
 

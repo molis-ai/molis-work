@@ -1,6 +1,6 @@
 {
-  "revision": "a3f2577b9495983dd3dca296a7410d9da8e21e0a",
-  "generatedAt": "2026-12-28T18:16:13Z",
+  "revision": "212c5e39010633b690bdc984959f5b4cd1aabea5",
+  "generatedAt": "2026-12-28T18:25:19Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 6,
@@ -8984,7 +8984,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/a3f2577b9495983dd3dca296a7410d9da8e21e0a/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/212c5e39010633b690bdc984959f5b4cd1aabea5/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10194,10 +10194,6 @@
       "title": "决定 131：旧对话按事情分段压缩，改决定 81 的整份替换"
     },
     {
-      "number": 4499,
-      "title": "说明开始代码任务前需要的模型与文件夹"
-    },
-    {
       "number": 4501,
       "title": "事项页把有关联的两件事连起来，点开定先后（122-3 ④）"
     },
@@ -10220,18 +10216,6 @@
     {
       "number": 4511,
       "title": "助理读旧附件时，过程行写出是哪一份"
-    },
-    {
-      "number": 4515,
-      "title": "删项目并连同文件删除时，写手用过的副本一起删"
-    },
-    {
-      "number": 4516,
-      "title": "空白知识库可以直接开始写作"
-    },
-    {
-      "number": 4517,
-      "title": "Roadmap panorama 等 Pages 发布最多 15 分钟，不再因排队误报失败"
     },
     {
       "number": 4518,

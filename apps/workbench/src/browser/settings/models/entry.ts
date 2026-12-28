@@ -1230,6 +1230,10 @@ export function mount(root: HTMLElement, options: ModelOptions, otherTabs: Broad
       return;
     }
     if (target.matches?.("[data-model-api-key], [data-model-connection]")) view.clearRefusal();
+    if (target.matches("[data-model-base-url]")) {
+      const link = find("[data-model-key-page]");
+      if (link) link.hidden = target.value.trim() !== target.defaultValue.trim();
+    }
     if (target.matches("[data-model-id]")) discardReference(target.closest<HTMLElement>("[data-model-row]")!);
     if (target.matches("[data-model-api-format], [data-model-base-url]")) discardReference(root);
     target.closest("[data-model-price]")?.querySelector("[data-price-reference]")?.remove();

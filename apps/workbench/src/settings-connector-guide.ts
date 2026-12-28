@@ -256,7 +256,9 @@ export function renderConnectorRequest(request: ConnectorSetupView | null, cards
         ${request.presentation?.authorization_url ? `<a class="mw-btn mw-btn--secondary" href="${e(request.presentation.authorization_url)}" target="_blank" rel="noopener noreferrer">${uiText("workbench.settings-connector-request.reopen-official-authorization-page")}</a>` : ""}
         ${request.presentation?.user_code ? `<p>${e(uiText.text("workbench.settings-connector-request.enter-device-code-name-code", { name: connectorName(card), code: request.presentation.user_code }))}</p>` : ""}</div>` : ""}
       <footer class="settings-connector-actions settings-connector-request__footer">${prepared || pending ? `<button class="mw-btn mw-btn--ghost" data-setup-cancel>${uiText("workbench.settings-connector-request.cancel-connection-request")}</button>` : ""}
-      <a class="mw-btn mw-btn--secondary" href="/settings/connections">${uiText("workbench.settings-connector-request.view-all-connections")}</a></footer>
+      ${card.connector_id === "model-api"
+        ? `<a class="mw-btn mw-btn--secondary" href="/settings/models">${uiText("common.recovery.open-model-settings")}</a>`
+        : `<a class="mw-btn mw-btn--secondary" href="/settings/connections">${uiText("workbench.settings-connector-request.view-all-connections")}</a>`}</footer>
       </div>
     </section>
   </section>`;

@@ -399,8 +399,17 @@ test("every connector detail exposes official https setup links", () => {
   assert.match(html, /https:\/\/id\.atlassian\.com\/manage-profile\/security\/api-tokens/);
   assert.match(html, /target="_blank"/);
   assert.match(html, /rel="noopener noreferrer"/);
+  const modelRequest = renderConnectorRequest({ id: "key-request", status: "prepared", connection_id: "key", expires_at: Date.now() + 60_000,
+    setup: { service_id: "model-api", method: "token", display_name: "Model" } }, HOST_CONNECTOR_DIRECTORY, primitives);
+  assert.match(modelRequest, /href="\/settings\/models"/);
   for (const row of HOST_CONNECTOR_DIRECTORY) {
-    for (const link of row.setup_links ?? []) assert.ok(html.includes(primitives.escapeHtml(link.url)), link.url);
+    for (const link of row.setup_links ?? []) {
+      const url = primitives.escapeHtml(link.url);
+      if (row.connector_id === "model-api") {
+        assert.ok(!html.includes(url), link.url);
+        assert.ok(modelRequest.includes(url), link.url);
+      } else assert.ok(html.includes(url), link.url);
+    }
   }
 
 });

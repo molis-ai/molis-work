@@ -15,7 +15,7 @@ import { hostSurfaceByManifestId } from "./host-surfaces.js";
 import { homeIntegrationRegistry } from "./integration-registry.js";
 import {
   connectorAuthorizationStatus, connectorDirectory, connectorManagementActions, connectorMcpProviderId, listConnectorConnectionViews,
-  readConnectorAuthorizationPresentation, withConnectorConnections,
+  modelKeyPage, readConnectorAuthorizationPresentation, withConnectorConnections,
 } from "@molis-ai/molis-work-service-connectors";
 import { bindLocalWebActions, LOCAL_OWNER_PERMISSIONS } from "./local-web-actions.js";
 import { installedPagesPort, notificationSettings, pageChoices } from "./notifications/http.js";
@@ -166,7 +166,11 @@ export const PLATFORM_SETTINGS_DATA: Readonly<Partial<Record<PlatformSettingsPag
         selected_connection_ids: Object.fromEntries(providers.map(provider => [provider.provider_id, refs.get(provider.credential_ref) ?? ""])),
         connection_updated_at: Object.fromEntries(revisions), plugin_key_ids: pluginKeys,
         selected_provider_id: selected,
-        ...(shown ? { key_hint: modelKeyHint(shown.base_url, templates.draft_template_id), address_from_template: modelAddressFromTemplate(shown.base_url, templates.draft_template_id) } : {}),
+        ...(shown ? {
+          key_hint: modelKeyHint(shown.base_url, templates.draft_template_id),
+          key_page: modelKeyPage(modelTemplateIdForAddress(shown.base_url)),
+          address_from_template: modelAddressFromTemplate(shown.base_url, templates.draft_template_id),
+        } : {}),
         ...templates,
       }};
     });

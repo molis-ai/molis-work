@@ -141,7 +141,7 @@ test("在模型设置管理保留的密钥，只能移除没有供应商或插�
     templates: [], providers: [provider()], health: [providerHealth(provider(), true)], primitives: p,
     selected_connection_ids: { minimax: "assigned" }, plugin_key_ids: ["plugin"],
     connections: [{ ...key, connection_id: "assigned" }, { ...key, connection_id: "plugin" },
-      { ...key, connection_id: "spare", enabled: false }, { ...key, connection_id: "other", service_id: "github" }],
+      { ...key, connection_id: "spare", enabled: false, state: "disconnected" as const }, { ...key, connection_id: "other", service_id: "github" }],
     connection_updated_at: { assigned: "a", plugin: "b", spare: "c", other: "d" },
   };
   const html = renderModelSettingsDocument({ ...model, selected_provider_id: null });

@@ -125,6 +125,7 @@ export function renderModelSettingsDocument(model: ModelSettingsModel): string {
     <div data-model-released hidden><p></p><button class="mw-btn" type="button" data-model-released-remove>${uiText("workbench.settings-models.remove-old-key")}</button><button class="mw-btn mw-btn--ghost" type="button" data-model-released-keep>${uiText("workbench.settings-models.keep")}</button></div>
     <div class="model-tracks">
       ${model.managed && !selected ? renderManagedTrack(model.managed, model.primitives) : ""}
+      ${first ? renderSavedKeys(model) : ""}
       ${picking ? `<div data-model-selection${showChoices}${first ? " data-model-detail-empty" : ""}>
         ${renderTemplateChoices(model)}
         ${first ? "" : renderButton({ variant: "link", icon: "chevron-left", className: "model-resume",
@@ -132,7 +133,7 @@ export function renderModelSettingsDocument(model: ModelSettingsModel): string {
           attrs: { "data-model-resume": "" } })}
       </div>` : ""}
       ${first ? "" : `<div data-model-main>${selected ? renderProviderDetail(selected, model, Boolean(draft)) : renderProviderList(model)}</div>`}
-      ${selected ? "" : renderSavedKeys(model)}
+      ${selected || first ? "" : renderSavedKeys(model)}
     </div>
   </section>`;
 }
@@ -150,9 +151,9 @@ function renderSavedKeys(model: ModelSettingsModel): string {
       label, variant: action === "remove" ? "ghost" : "secondary",
       attrs: { "data-model-key-action": action, "aria-label": uiText.text("workbench.connection-lines.act-on", { action: label, name: key.display_name }) },
     });
-    const toggle = key.state === "disconnected" ? "" : key.enabled
-      ? control("disable", uiText.text("workbench.connection-lines.turn-off"))
-      : control("enable", uiText.text("workbench.connection-lines.turn-on"));
+    // A disabled connection also reports "disconnected". It still has a key to re-enable.
+    const toggle = !key.enabled ? control("enable", uiText.text("workbench.connection-lines.turn-on"))
+      : key.state === "disconnected" ? "" : control("disable", uiText.text("workbench.connection-lines.turn-off"));
     const remove = !providers.length && !model.plugin_key_ids?.includes(id)
       ? control("remove", uiText.text("workbench.connection-lines.remove")) : "";
     return renderSettingRow({
@@ -163,7 +164,7 @@ function renderSavedKeys(model: ModelSettingsModel): string {
     });
   }).join("");
   return renderCollapsible({ summary: uiText.text("workbench.settings-models.saved-keys"), body: rows,
-    className: "model-saved-keys", attrs: { "data-model-saved-keys": true } });
+    open: !model.providers.length, attrs: { "data-model-saved-keys": true } });
 }
 
 function renderProviderDetail(provider: ModelProviderRecord, model: ModelSettingsModel, draft: boolean): string {
@@ -394,12 +395,16 @@ function renderCredentialField(provider: ModelProviderRecord, hasCredential: boo
   const missing = selectedId && !connections.some(row => row.service_id === "model-api" && row.connection_id === selectedId);
   const replacing = hasCredential || Boolean(selectedId);
   const where = model.key_hint ?? uiText.text("workbench.settings-models.find-api-key-services-console");
+  const page = model.key_page;
+  const link = page?.url.startsWith("https://")
+    ? ` <a href="${p.escape(page.url)}" target="_blank" rel="noopener noreferrer" data-model-key-page>${p.escape(page.label)}</a>`
+    : "";
   // A model served on this machine is reached without a key (D-30): the switch hides the key and nothing is sent or stored.
   const keyless = provider.auth_mode === "none";
   const keyField = `<div class="model-field" data-model-key-field${selectedId ? " hidden" : ""}>
       <label for="model-api-key">${replacing ? uiText("workbench.settings-models.new-api-key") : uiText("workbench.settings-models.name-api-key", { name: provider.display_name })}</label>
       <input class="mw-input" id="model-api-key" type="password" autocomplete="off" spellcheck="false" placeholder="sk-…" aria-describedby="model-key-tip" data-model-api-key>
-      <p class="model-field-note" id="model-key-tip">${replacing ? uiText("workbench.settings-models.replacement-key-hint") : uiText("workbench.settings-models.encrypted-computer-never-shown-again-after-saving", { where })}</p>
+      <p class="model-field-note" id="model-key-tip">${replacing ? uiText("workbench.settings-models.replacement-key-hint") : uiText("workbench.settings-models.encrypted-computer-never-shown-again-after-saving", { where })}${link}</p>
     </div>`;
   if (!usable.length && !missing) return `<div data-model-key-area${keyless ? " hidden" : ""}>${keyField}</div>`;
   return `<div data-model-key-area${keyless ? " hidden" : ""}><div class="model-field"><label for="model-connection">${uiText("workbench.settings-models.which-key")}</label>

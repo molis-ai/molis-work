@@ -17,6 +17,7 @@ import type { ChromeContext, ChromePage } from "@molis-ai/molis-work-test-kit/br
 import { homeIntegrationRegistry } from "@molis-ai/molis-work-app-local-host/testing";
 import { connectorDirectory, withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
 import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
+import { seedBoard } from "./fixtures/goal-application.js";
 import { reviewEvidenceUrl, shouldSaveReviewScreenshots } from "./fixtures/review-evidence.js";
 import { renderMolisWorkSettings, renderMolisWorkSettingsStylesheet, renderMolisWorkWorkbenchStylesheet, type MolisWorkSettingsView } from "./workbench-renderer-fixture.js";
 
@@ -391,7 +392,7 @@ test("a local program's line says how far it reaches; letting it out of the isol
 });
 
 test("workbench settings show the Host directory and remember which account the project plugin uses", { timeout: 120_000 }, async t => {
-  const ui = await openGoalBrowser(t, "user", undefined, undefined, undefined, undefined, { chrome, projectPlugins: ["git"] });
+  const ui = await openGoalBrowser(t, "user", seedBoard, undefined, undefined, undefined, { chrome, projectPlugins: ["git"] });
   if (!ui) return;
   const expected = connectorDirectory(await homeIntegrationRegistry(ui.homeDirectory))
     .filter(card => card.connector_id !== "model-api").map(card => card.connector_id).sort();
@@ -425,7 +426,7 @@ test("workbench settings show the Host directory and remember which account the 
 });
 
 test("saved model keys stay in personal settings, including when no provider has been configured", { timeout: 120_000 }, async t => {
-  const ui = await openGoalBrowser(t, "user", undefined, undefined, undefined, undefined, { chrome });
+  const ui = await openGoalBrowser(t, "user", seedBoard, undefined, undefined, undefined, { chrome });
   if (!ui) return;
   const key = withConnectorConnections(ui.homeDirectory, store => store.createToken({
     serviceId: "model-api", displayName: "Offline Test Key", token: "fixture-only-never-used-offline",
@@ -441,7 +442,7 @@ test("saved model keys stay in personal settings, including when no provider has
   await section("models");
   const keys = "[data-model-saved-keys]";
   await ui.waitFor(`document.querySelector('${keys}')?.checkVisibility()`);
-  await ui.click(keys + " > summary");
+  assert.equal(await ui.evaluate(`document.querySelector('${keys}').open`), true);
   const row = `[data-model-saved-key="${key.connection_id}"]`;
   const action = (name: string) => `${row} [data-model-key-action=${name}]`;
   const shown = (selector: string) => `document.querySelector('${selector}')?.checkVisibility()`;

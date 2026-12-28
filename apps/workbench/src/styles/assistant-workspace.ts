@@ -3,12 +3,12 @@ export const ASSISTANT_WORKSPACE_STYLES = `
 html body.immersive-workbench[data-assistant-max] {
   --conversation-top:var(--workbench-titlebar-bottom,var(--desktop-titlebar-height,var(--arrival-titlebar-h,48px)));
   --conversation-width:clamp(190px,20vw,260px);
-  /* The words and the input share one column, 704px at most. It leans away from the one side that is open, by the specimen's .74. */
+  /* The words and the input share one column, 704px at most. Use the margins before moving either one. */
   & [data-assistant-directory] {
     --talk-left:0px; --talk-right:var(--talk-side,0px); --talk-pad:clamp(22px,3.6vw,58px); --talk-rest:20px;
     --talk-room:calc(100vw - var(--talk-left) - var(--talk-right) - 2 * var(--talk-pad));
     --talk-spare:max(0px,var(--talk-room) - 704px);
-    --talk-lean:clamp(-1 * var(--talk-spare),(var(--talk-right) - var(--talk-left)) * .74,var(--talk-spare));
+    --talk-lean:clamp(-1 * var(--talk-spare),var(--talk-right) - var(--talk-left),var(--talk-spare));
     --talk-w:min(704px,var(--talk-room));
     --talk-l:calc(var(--talk-pad) + (var(--talk-room) - var(--talk-w) + var(--talk-lean)) / 2);
     --talk-r:calc(var(--talk-pad) + (var(--talk-room) - var(--talk-w) - var(--talk-lean)) / 2);

@@ -58,7 +58,7 @@
 
 ## 7. 平台与架构
 
-[BL-hardcoding-reaudit-1211](backlog/BL-hardcoding-reaudit-1211.md) 记录按附录 B 复查 main 查出的中、低影响项。保留原编号和逐项处理情况，按剩余问题排期。
+[BL-hardcoding-reaudit-1211](backlog/BL-hardcoding-reaudit-1211.md) 记录按附录 B 复查 main 后还剩的几处小项，碰到同一文件时顺手改。
 
 第 113 批收口完成后集中优化波的架构清理项见 [BL-post113-giant-unit-refactor-and-pr-advisory](backlog/BL-post113-giant-unit-refactor-and-pr-advisory.md)（巨型类与超长客户端函数拆分及非阻断 PR 增量提醒）与 [BL-post113-local-host-slimming-and-narrow-exports](backlog/BL-post113-local-host-slimming-and-narrow-exports.md)（`apps/local-host` 瘦身与拆 `export *` 窄入口）；原 `BL-post113-platform-plugin-names-and-reload-cleanup` 经实测已满足并移入[移除记录](../docs/backlog-removed.md)。
 

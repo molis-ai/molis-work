@@ -12,7 +12,7 @@ test("the directory groups materials by domain in list order and keeps unfiled m
   t.after(() => db.close());
   const store = new CogniaStore({ ...db, run: (sql, args = []) => db.raw.prepare(sql).run(...args) });
   const work = store.createDomain("Work"), arts = store.createDomain("Arts");
-  store.createDomain("Empty");
+  const empty = store.createDomain("Empty");
   t.mock.timers.enable({ apis: ["Date"] });
   const early = store.createMaterial({ title: "Draft", body: "Study", domain_id: arts.id });
   const plan = store.createMaterial({ title: "Plan", body: "Milestones", domain_id: work.id });
@@ -34,11 +34,27 @@ test("the directory groups materials by domain in list order and keeps unfiled m
     },
   }],
   });
+  const tools = { page: "directory", search: { key: "cognia.directory.search" }, filters: [
+    { id: "domain", label: { key: "cognia.field.domain" }, choices: [
+      { value: "all", label: { key: "cognia.filter.all-domains" } }, { value: arts.id, label: { literal: "Arts" } },
+      { value: empty.id, label: { literal: "Empty" } }, { value: work.id, label: { literal: "Work" } },
+      { value: "unclassified", label: { key: "cognia.domain.unfiled" } },
+    ] },
+    { id: "source", label: { key: "cognia.field.source" }, choices: [
+      { value: "all", label: { key: "cognia.filter.all-sources" } }, { value: "manual", label: { key: "cognia.source.manual" } },
+    ] },
+  ] };
   const artsSection = { title: "Arts", rows: [{ id: late.id, title: "Sketch", kind: "cognia_material" }, { id: early.id, title: "Draft", kind: "cognia_material" }] };
-  assert.deepEqual(await boundActions.invoke(cogniaActions.directoryList, { limit: 4 }), { sections: [
+  assert.deepEqual(await boundActions.invoke(cogniaActions.directoryList, { limit: 4 }), { tools,
+    sections: [
     artsSection,
     { title: "Work", rows: [{ id: plan.id, title: "Plan", kind: "cognia_material" }] },
     { title_text: { key: "cognia.domain.unfiled" }, rows: [{ id: loose.id, title: "Notes", kind: "cognia_material" }] },
   ], more: 0 });
-  assert.deepEqual(await boundActions.invoke(cogniaActions.directoryList, { limit: 2 }), { sections: [artsSection], more: 2 });
+  assert.deepEqual(await boundActions.invoke(cogniaActions.directoryList, { limit: 2 }), { tools,
+    sections: [artsSection], more: 2 });
+  const search = (domain: string) => boundActions.invoke(cogniaActions.directoryList, { limit: 1, search: "graphite",
+    filters: [{ id: "source", value: "manual" }, { id: "domain", value: domain }] });
+  assert.deepEqual((await search(arts.id)).sections.flatMap(section => section.rows.map(row => row.id)), [late.id]);
+  assert.deepEqual((await search(work.id)).sections, []);
 });

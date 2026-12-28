@@ -14,6 +14,7 @@ export const billing = "/api/settings/subscription/";
 export const overview = "subscriptions", balance = "credits/balance", plans = "catalog/plans";
 export const ledger = "credits/ledger", next = ledger + "?cursor=more";
 export const first = [overview, balance, plans, ledger];
+const unrelatedBundles = ["/assets/molis-work-capabilities.js", "/assets/molis-work-kit.js"];
 const sync = "https://sync.example.test";
 const epoch = () => performance.timeOrigin + performance.now();
 
@@ -118,7 +119,8 @@ export async function loadingSession(t: TestContext, chrome: ChromeHarness, layo
   home.server.prependListener("request", (request, response) => {
     const url = new URL(request.url!, home.origin);
     if (!url.pathname.startsWith("/settings/") && !url.pathname.startsWith("/api/settings/") &&
-        !url.pathname.startsWith("/assets/molis-work-settings-") && url.pathname !== "/api/voice/settings") return;
+        !url.pathname.startsWith("/assets/molis-work-settings-") && url.pathname !== "/api/voice/settings" &&
+        !unrelatedBundles.includes(url.pathname)) return;
     const call: Call = { path: url.pathname + url.search, start: epoch() };
     calls.push(call);
     response.once("finish", () => { call.end = epoch(); });
@@ -247,7 +249,8 @@ async function switchPanel(page: ChromePage, section: Section, version: number) 
       const resources = performance.getEntriesByType('resource').filter(r => r.startTime >= start).flatMap(r => {
         const url = new URL(r.name);
         if (!url.pathname.startsWith('/settings/') && !url.pathname.startsWith('/assets/molis-work-settings-') &&
-            !url.pathname.startsWith('/api/settings/') && url.pathname !== '/api/voice/settings') return [];
+            !url.pathname.startsWith('/api/settings/') && url.pathname !== '/api/voice/settings' &&
+            !${JSON.stringify(unrelatedBundles)}.includes(url.pathname)) return [];
         return [{path:url.pathname + url.search, start:r.startTime-start, end:r.responseEnd-start, bytes:r.transferSize}];
       });
       return {marks, resources};
@@ -365,6 +368,10 @@ export async function measurePanel(t: TestContext, session: LoadingSession, samp
     t.diagnostic("SETTINGS_SAMPLE " + JSON.stringify({ ...sample, ...local, ...trace, host }));
     const html = trace.resources.filter(r => r.path.split("?")[0] === "/settings/" + section);
     const bundle = trace.resources.filter(r => r.path === "/assets/molis-work-settings-" + section + ".js");
+    for (const requests of [trace.resources, host]) {
+      assert.deepEqual(requests.filter(r => unrelatedBundles.includes(r.path.split("?")[0])), [],
+        section + " must be usable without capabilities or Kit");
+    }
     assert.equal(html.length, miss ? 1 : 0);
     if (miss) assert.deepEqual(new URLSearchParams(html[0].path.split("?")[1]).getAll("embed"), ["1"]);
     assert.equal(bundle.length, scenario === "cold" ? 1 : 0);

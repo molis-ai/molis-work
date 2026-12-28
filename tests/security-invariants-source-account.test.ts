@@ -540,7 +540,7 @@ test("S-95 C7: an execution sandbox integration loads lazily when a partition op
   } });
   // The worker reports exactly when its code starts and what binding crosses the Host boundary.
   const worker = definePlugin({ manifest, async start() { started = true; return { sources: { "sandboxed-feed": source } }; } });
-  const host: Partial<ExtensionHost> = { async load() { return worker; }, running: () => true, unloadWhenIdle() {}, async unload() {} };
+  const host: Partial<ExtensionHost> = { async load() { return worker; }, running: () => true, whenIdle() {}, async unload() {} };
   const definition = codePackageDefinition({ pluginId: plugin_id, directory: ".", digest: "sandbox", publishedAt: new Date().toISOString(),
     packaged: { manifest, code: { entrySha256: "fixture" } } }, { host: async () => host as ExtensionHost });
   const context: PluginStartContext = { plugin_id, install_id: "sandbox", provider_id: plugin_id, installation_generation: "g1",

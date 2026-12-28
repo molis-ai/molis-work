@@ -1,3 +1,4 @@
+import { pageText } from "./fixtures/page-text.js";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { CURRENT_WORK } from "./fixtures/assistant-current-work.js";
@@ -240,10 +241,11 @@ test("CUI-26: a change nobody saw end is said outside the folded line with its o
   const browser = await replayWork(t); if (!browser) return;
   const { evaluate, waitFor, click } = browser;
   await browser.setViewport(320, 840);
+  const target = "需要核对的本周原始材料".repeat(12) + ".txt";
   const open = "[data-assistant-thread] .mw-unsettled";
   await evaluate(`(() => {
     const round = sample.rounds.at(-1);
-    const target = "需要核对的本周原始材料".repeat(12) + ".txt";
+    const target = ${JSON.stringify(target)};
     window.operation = { call_id: "save", sequence: 3, verb: "change", target, state: "unknown" };
     sample.work.state = "running";
     Object.assign(round, { phase: "running", activity: [operation] });
@@ -259,7 +261,7 @@ test("CUI-26: a change nobody saw end is said outside the folded line with its o
   })()`), [true, true, true, true, true], "the whole name and the button are read at 320 px, and the doubt is said once");
   await evaluate(`document.querySelector('${open} [data-check-step]').focus()`);
   await click(open + " [data-check-step]");
-  await waitFor(`document.querySelector('${open}').innerText.includes('还未核实') && document.querySelector('${open} [data-check-step]')`);
+  await waitFor(`document.querySelector('${open}').innerText.includes(${JSON.stringify(pageText("zh")("common.reading.no-word", { what: pageText("zh")("workbench.assistant-process.change.bare") + " " + target }))}) && document.querySelector('${open} [data-check-step]')`);
   assert.equal(await evaluate(`document.querySelector('${open}').contains(document.activeElement)`), true, "asking again is one press away");
   await evaluate(`roundFrame([{type: "activity-upsert", tail: {from: 0, entries: [{...operation, settled: "not-run"}]}}])`);
   await waitFor(`document.querySelector('${open}') && !document.querySelector('${open} [data-check-step]')`);

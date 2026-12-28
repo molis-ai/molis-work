@@ -98,7 +98,11 @@ export function createNotifications({ host, session, panel, openWork, openDiscus
   const change = async <T>(body: object): Promise<T> => {
     const answer = await molisWorkRequest<T>(API, { body, signal });
     changedAt = performance.now();
-    if (!signal.aborted) refresh();
+    if (!signal.aborted) {
+      if ("levels" in body || "quiet" in body || "rule_id" in body)
+        document.dispatchEvent(new CustomEvent("molis-work:notice-settings-kept", { detail: answer }));
+      refresh();
+    }
     return answer;
   };
   /** Seen at once here; when it could not be kept, the next read says so. A conversation is seen with all it tells, unless only this one's card is up (`alone`). */

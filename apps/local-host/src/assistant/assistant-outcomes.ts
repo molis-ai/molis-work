@@ -7,7 +7,7 @@ import { isTerminalOrReconcilingAgentPhase, type AgentActionStep, type AgentRevi
 import { actionInputSubject, actionResultSubject, declaredChangeView, type ActionSubject, requireSynchronous, type ActionView, presentActionResult } from "@molis-ai/molis-work-contracts/platform/actions";
 import { folderQuestion, type AssistantUndoable, type AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
 import { identity, revisionOf } from "./assistant-relations.js";
-import { spentUndos, TakingBack, undoOf } from "../change-undos.js";
+import { spentUndos, TakingBack, undoOf, type UndoRecord } from "../change-undos.js";
 import { type AssistantStore, type StoredPathNote, type StoredRoundResult, type StoredWork } from "./assistant-store.js";
 import type { AssistantJobs } from "./assistant-jobs.js";
 import { randomUUID } from "node:crypto";
@@ -316,9 +316,12 @@ export class AssistantOutcomes {
   async undo(workId: string, undoId: string, decision?: AssistantPersonDecision): Promise<AssistantWorkView> {
     const work = this.store.get(this.actorId, workId);
     const read = () => this.store.undos(this.actorId, workId).find(item => item.undo_id === undoId);
-    const adoption = read()?.reference.provider_id === AUTOMATION_ADOPTION_PROVIDER_ID;
+    const record = read(), adoption = record?.reference.provider_id === AUTOMATION_ADOPTION_PROVIDER_ID;
     if (adoption) assertPersonDecisionProject(workPartition(work), decision);
-    await this.#takingBack.take(undoId, { read, save: undo => this.store.saveUndo(work, undo) }, async () => {
+    const place: UndoRecord = { read, save: undo => this.store.saveUndo(work, undo) };
+    await this.#takingBack.take(undoId, place, async () => {
+      decision?.assertCurrent();
+      if (record?.words) place.titles = (await this.ports.stepWords?.(work))?.titles;
       decision?.assertCurrent();
       let actions: PersonActions | null = null;
       try { actions = await this.ports.scopeActions?.(work, decision) ?? null; } catch { actions = null; }

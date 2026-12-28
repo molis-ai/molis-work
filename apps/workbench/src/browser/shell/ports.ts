@@ -1,3 +1,4 @@
+import type { DirectoryPageQuery } from "@molis-ai/molis-work-contracts/platform/workbench-directory";
 import type { UiRequestInit, UiShowToastOptions, UiViewSelection } from "@molis-ai/molis-work-contracts/platform/ui";
 import { isAbortError } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type { ClientDirectoryEntry } from "../../plugin-directory.js";
@@ -131,7 +132,7 @@ export interface DirectoryListHost {
   /** The page and the object in the focused pane. */
   front(): { plugin: string | null; item: string | null };
   openPlace(surface: string, beside: boolean): void;
-  openGroupView(plugin: string, view: string, panel?: string): void;
+  openGroupView(plugin: string, view: string, panel?: string, directory?: DirectoryPageQuery): void;
   openRow(
     plugin: string,
     row: { id: string; title: string; collection: boolean },
@@ -184,7 +185,7 @@ export interface DeferredHost extends Omit<FrameHost, "openBehind" | "openItem" 
   openBehind(plugin: string, itemId: string, title?: string): void;
   openItem(plugin: string, itemId: string, title?: string, view?: string, opened?: { from?: string }): void;
   openBeside(plugin: string, itemId?: string, title?: string): void;
-  openPlugin(plugin: string, view?: string, panel?: string, file?: unknown): void;
+  openPlugin(plugin: string, view?: string, panel?: string, file?: unknown, directory?: DirectoryPageQuery): void;
   interaction: AssistantHost["interaction"];
   receipts: AssistantHost["receipts"];
   scope: FrameScope;

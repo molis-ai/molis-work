@@ -9,6 +9,7 @@ import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/a
 import { runWithLocale } from "@molis-ai/molis-work-host-base";
 import { addProjectPlugin } from "@molis-ai/molis-work-test-kit/local-host-http";
 import { PROJECT_ARRIVAL_RELATIVE_PATH, readProjectArrival } from "../apps/local-host/dist/project-arrival.js";
+import { projectLinesFor } from "../apps/local-host/dist/project-lines.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 
@@ -98,16 +99,18 @@ test("the list shows what was kept while a project was open, and neither reading
   await lineOf(used.project_id);
   assert.equal(home.host.projectRest(used.reference.storage_key).usedAt, usedAt);
 
-  // What is used later is kept by itself, in time for its sleep.
-  const lines = createProjectLines(home.host, home.home), signal = new AbortController().signal;
-  await lines.keep(signal);
+  // What the person's page was in is kept by itself, in time for its sleep. Work nobody's page asked for starts no plugin to be told of it.
+  const lines = projectLinesFor(home.host, home.home), signal = new AbortController().signal;
   await add("更早该交的表", "2019-01-02");
   await lines.keep(signal);
   const title = () => readProjectArrival(home.home).projects[used.project_id]?.line?.now?.title;
+  assert.equal(title(), "上周该交的表");
+  assert.equal((await home.request(`/projects/${encodeURIComponent(used.project_id)}/`)).status, 200);
+  await lines.keep(signal);
   assert.equal(title(), "更早该交的表");
   const file = join(home.home, PROJECT_ARRIVAL_RELATIVE_PATH), written = readFileSync(file, "utf8");
   await lines.keep(signal);
-  assert.equal(readFileSync(file, "utf8"), written, "not used since, so not read again");
+  assert.equal(readFileSync(file, "utf8"), written, "the person was not in it since, so not read again");
 
   assert.equal(await home.host.sleepIfIdle(used.reference, 0), true);
   assert.match((await lineOf(used.project_id)).html, /更早该交的表/);

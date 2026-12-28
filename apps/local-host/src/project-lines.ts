@@ -19,12 +19,14 @@ import type { LocalWebCatalogRunner } from "./web-project-settings.js";
 /**
  * Each project's line of matters for the project list (docs/design/whole-product, 项目入口). It is read from a project only while that
  * project is open, and kept in the list's own memory (`project-arrival.ts`); the list shows what was kept. Nothing here opens a project,
- * wakes one, or keeps one awake: it is read `quietly`, and one that is not open is not read at all.
+ * wakes one, or keeps one awake: it is read `quietly`, and one that is not open is not read at all. Reading asks every plugin there for its
+ * events and so starts them, which is why it follows the person only: a project a reminder or a background task opened is not read for having
+ * been opened (S-partition-wake-scope).
  */
 
 /** A project that takes longer than this keeps the line it had. */
 const READ_TIMEOUT_MS = 15_000;
-/** What was used since it was last read is read again this often, so a project that goes to sleep, or a Host that ends, leaves a line of its last minutes. */
+/** What the person was in since it was last read is read again this often, so a project that goes to sleep, or a Host that ends, leaves a line of their last minutes. */
 const KEEP_EVERY_MS = 60_000;
 
 /**
@@ -88,7 +90,7 @@ async function aboutOf(client: BoundActionClient): Promise<Pick<ProjectLine, "ab
 
 /** Reads the open projects' lines. One at a time and once each: a reading asked for while one is under way is that one. */
 export function createProjectLines(host: HostPersonEntry, home: string) {
-  const reading = new Map<string, Promise<boolean>>(), readAt = new Map<string, number>();
+  const reading = new Map<string, Promise<boolean>>(), visited = new Set<string>();
   let turn: Promise<unknown> = Promise.resolve();
   const openProjects = () => host.projects().filter(project => project.state === "ready");
 
@@ -98,8 +100,8 @@ export function createProjectLines(host: HostPersonEntry, home: string) {
     try {
       // Held while it is read, so a project about to go to sleep is either read or gone, never opened again for this.
       const open = host.observeProjectActivity(project, hold.signal);
-      // Noted as it begins: one that cannot be read is tried again once it is used again, not every minute.
-      readAt.set(project.project_id, Date.now());
+      // Taken off as it begins: one that cannot be read is tried again once the person is in it again, not every minute.
+      visited.delete(project.project_id);
       const line = await readLine(host, home, project, AbortSignal.any([open, AbortSignal.timeout(READ_TIMEOUT_MS)]));
       keepProjectLine(home, project.project_id, line);
       return true;
@@ -121,14 +123,16 @@ export function createProjectLines(host: HostPersonEntry, home: string) {
   return {
     live: (): ReadonlySet<string> => new Set(openProjects().map(project => project.project_id)),
     readOpen: (): Promise<unknown> => Promise.all(openProjects().map(read)),
-    /** Reads again what was used since it was last read, in the language the person last used. */
+    /** The person's own page asked something of this project, which is open. */
+    visit(projectId: string): void { visited.add(projectId); },
+    /** Reads again what the person was in since it was last read, in the language they last used. */
     async keep(signal: AbortSignal): Promise<void> {
       const open = openProjects();
-      for (const id of readAt.keys()) if (!open.some(project => project.project_id === id)) readAt.delete(id);
+      // One that closed meanwhile is not read when something else opens it.
+      for (const id of visited) if (!open.some(project => project.project_id === id)) visited.delete(id);
       for (const project of open) {
         if (signal.aborted) return;
-        const used = host.projectRest(project.storage_key).usedAt;
-        if (used === undefined || used <= (readAt.get(project.project_id) ?? 0)) continue;
+        if (!visited.has(project.project_id)) continue;
         await runWithLocale(readProjectArrival(home).language ?? DEFAULT_WEB_LOCALE, () => read(project));
       }
     },

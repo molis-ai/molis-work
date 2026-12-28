@@ -1,6 +1,6 @@
 // V2U-04/06/07: actual installation Host + actual Auth/D1 + Chrome. Only delivery is an explicit mock.
 // WUA-31: rapid login, switching and logout, including logout while a switch is still pending.
-import {requestPhoneChallenge} from './account-test-phone-challenge.mjs';
+import {expectNoAccountCookie,requestPhoneChallenge} from './account-test-phone-challenge.mjs';
 import assert from 'node:assert/strict';
 import {channel} from 'node:diagnostics_channel';
 const pageEvents=[];channel('molis-work.account-pages').subscribe(event=>pageEvents.push({event:event.event,reason:event.reason}));
@@ -58,7 +58,7 @@ async function switchAccount(phone){stage='switch '+(completed+1);retired.push({
  await until(async()=>{target=(await browser.command('Target.getTargets')).targetInfos.find(t=>t.type==='page'&&!targets.has(t.targetId)&&t.url.includes('accountLogin='));return !!target;},'switch popup did not open');await page.evaluate('window.releaseHeldStatus()');const popup=await browser.page(target.targetId);activePopup=popup;await popup.command('Page.enable');await popup.viewport(1440,900);await popup.evaluate("(()=>{const old=fetch;window.fetch=async(...args)=>{const r=await old(...args);if(!r.ok)window.qaFailure={status:r.status,body:await r.clone().json().catch(()=>null)};return r;};})()");if(completed===0){await page.evaluate("{const c=new BroadcastChannel('molis-work-account');c.postMessage({login:'not-this-attempt'});c.close();}");assert.ok((await browser.command('Target.getTargets')).targetInfos.some(t=>t.targetId===target.targetId),'unrelated completion must not close the login popup');}
  const landed=navigation(page,url=>url.origin===origin&&!url.searchParams.has('accountLogin'));await form(popup,phone);await landed;await page.wait("document.readyState==='complete' && !document.body.hasAttribute('data-account-entry')");await verified(phone);
  await until(async()=>!(await browser.command('Target.getTargets')).targetInfos.some(t=>t.targetId===target.targetId),'completed switch popup did not close');}
-async function signOut(){stage='logout '+(completed+1);retired.push({cookie,token:control});await menu();const arrived=navigation(page,url=>url.searchParams.get('accountEntry')==='1');await page.click('[data-personal-action=logout]');await arrived;await page.wait("Boolean(document.querySelector('.account-dialog input[name=address]')) && !document.querySelector('.account-form').hasAttribute('aria-busy')");await browserCookie();control=rootToken;const state=await json('/api/personal/status');assert.equal(state.identity,null);assert.equal(state.preparation,null);assert.equal(streams.size,0,'logout must close all previous account event streams');const denied=await fetch(origin+'/api/settings/projects',{headers:{Cookie:cookie,'x-molis-work-control-token':rootToken}});assert.equal(denied.status,401);}
+async function signOut(){stage='logout '+(completed+1);retired.push({cookie,token:control});await menu();const arrived=navigation(page,url=>url.searchParams.get('accountEntry')==='1');await page.click('[data-personal-action=logout]');await arrived;await page.wait("Boolean(document.querySelector('.account-dialog input[name=address]')) && !document.querySelector('.account-form').hasAttribute('aria-busy')");await expectNoAccountCookie(page,origin);cookie='';control=rootToken;const state=await json('/api/personal/status');assert.equal(state.identity,null);assert.equal(state.ready,false);assert.equal(state.switching,false);assert.equal(Object.hasOwn(state,'preparation'),false);assert.equal(streams.size,0,'logout must close all previous account event streams');const denied=await fetch(origin+'/api/settings/projects',{headers:{Cookie:cookie,'x-molis-work-control-token':rootToken}});assert.equal(denied.status,401);}
 try{
  authOrigin=await listen(authServer);const reserve=http.createServer();origin=await listen(reserve);await close(reserve);
  proxy=await getRustProxy({AUTH_ORIGIN:authOrigin,UNIFIED_ACCOUNT_CONFIG:JSON.stringify({environmentId:'unified-local',kind:'LOCAL',authOrigin,providerMode:'MOCK',deliveryMode:'MOCK'})});await initializeLocalRuntime(proxy,false);
@@ -84,7 +84,13 @@ try{
  for(let i=0;i<interruptions;i++){
    await signIn(phones[i%2]);await menu();const before=new Set((await browser.command('Target.getTargets')).targetInfos.map(t=>t.targetId));await page.click('[data-personal-action=switch]');let pending;
    await until(async()=>{pending=(await browser.command('Target.getTargets')).targetInfos.find(t=>t.type==='page'&&!before.has(t.targetId)&&t.url.includes('accountLogin='));return !!pending;},'interrupted switch must start');
-   stage='logout during pending switch '+(i+1);await signOut();
+   // The workbench is inert until we cancel the pending switch from the visible notice.
+   stage='logout during pending switch '+(i+1);
+   await page.command('Page.bringToFront');
+   await page.wait("document.querySelector('[data-account-link]')?.closest('[inert]') && document.querySelector('[data-account-transition-notice] [data-personal-action=cancel]')?.checkVisibility()");
+   await page.click('[data-account-transition-notice] [data-personal-action=cancel]');
+   await page.wait("!document.querySelector('[data-account-link]')?.closest('[inert]')");
+   await signOut();
    assert.ok(!(await browser.command('Target.getTargets')).targetInfos.some(t=>t.targetId===pending.targetId),'logout must close its pending switch window');
    process.stdout.write(JSON.stringify({interruption:i+1,result:'PASS'})+'\n');
  }

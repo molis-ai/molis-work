@@ -283,6 +283,19 @@ test("SRB-14 SRB-15 a session is filed by the person, by their folder, or not at
       assert.equal(inBeta.sessions.length, 0, "and it is not listed in that project either");
       assert.equal((await svc.list({ view: "unfiled" }, PERSON_CALLER)).total, 5);
 
+      const countBeta = async () => (await svc.scopeRead({}, personInProject("proj-b"))).project_ai_reads.find(row => row.current)?.counts;
+      assert.deepEqual(await countBeta(), { filed: 0, reported: 1, ai_readable: 0, blocked: [] });
+      const originalScope = { entry_id: "claude-code", directories: { mode: "all" } } as const;
+      await svc.scopeSet({ sources: [{ ...originalScope, allowed: false }] }, PERSON_CALLER);
+      assert.deepEqual(await countBeta(), { filed: 0, reported: 0, ai_readable: 0, blocked: [] },
+        "turning the source off must not turn an unconfirmed report into a filed session");
+      const alpha = (await svc.scopeRead({}, personInProject("proj-a"))).project_ai_reads.find(row => row.current)?.counts;
+      assert.equal(alpha?.filed, 2);
+      assert.equal(alpha?.blocked[0]?.count, 2);
+      await svc.scopeSet({ sources: [{ ...originalScope, allowed: true }] }, PERSON_CALLER);
+      await svc.waitForDiscoveryIdle();
+      assert.deepEqual(await countBeta(), { filed: 0, reported: 1, ai_readable: 0, blocked: [] });
+
       const targetRow = byNative.get("sess-none")!;
       assert.equal(targetRow.attribution_revision, 0);
       const confirmed = await svc.attributionSet(
@@ -345,7 +358,7 @@ test("SRB-14 SRB-15 a session is filed by the person, by their folder, or not at
   });
 });
 
-test("SRB-12 SRB-15 SRB-16 scope counts, project AI read CAS, suggestion caching/groups cap, connector usages and Host wiring", async () => {
+test("SRB-12 SRB-15 SRB-16 scope counts, project AI permission, suggestion caching/groups cap and Host wiring", async () => {
   await withTempDir("molis-sessions-counts-", async root => {
     const homeDir = path.join(root, "home");
     const userHome = path.join(root, "user");
@@ -1170,5 +1183,29 @@ test("PR-10 / P0-20: scopeSet, projectAiReadSet, and attributionSet stop writing
     } finally {
       svc.close();
     }
+  });
+});
+
+test("SRB-14: two dots in a folder name are not a parent path segment", async () => {
+  await withTempDir("molis-sessions-folders-", async root => {
+    const home = path.join(root, "home"), user = path.join(root, "user"), linked = path.join(root, "linked");
+    const inside = path.join(linked, "..notes"), outside = path.join(root, "..notes");
+    for (const dir of [home, user, inside, outside]) await mkdir(dir, { recursive: true });
+    const now = "2026-11-10T10:00:00.000Z";
+    await writeClaudeSession(user, "fixture", "inside", inside, "Linked folder", now);
+    await writeClaudeSession(user, "fixture", "outside", outside, "Unrelated folder", now);
+    const svc = new SessionsService(home, buildTestPorts(home, user, { searchEvents: 0, snapshot: {
+      projects: [{ project_id: "p", display_name: "Project" }], bindings: [],
+      directories: [{ workspace_id: "ws", canonical_path: linked, realpath_verified: true, display_name: "linked",
+        project_ids: ["p"], person_project_ids: ["p"], created_at: now, updated_at: now }],
+    } }));
+    try {
+      await svc.scopeSet({ sources: [{ entry_id: "claude-code", allowed: true, directories: { mode: "linked_projects" } }] }, PERSON_CALLER);
+      await svc.waitForDiscoveryIdle();
+      for (const view of ["all", "project"] as const) {
+        const listed = await svc.list({ view }, personInProject("p"));
+        assert.deepEqual(listed.sessions.map(row => row.title), ["Linked folder"]);
+      }
+    } finally { await svc.close(); }
   });
 });

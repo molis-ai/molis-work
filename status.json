@@ -1,6 +1,6 @@
 {
   "revision": "6767d51ba5788c838568a0d600a45f02b080e31e",
-  "generatedAt": "2026-12-28T12:53:35Z",
+  "generatedAt": "2026-12-28T12:58:46Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 5,
@@ -10790,6 +10790,10 @@
     {
       "number": 4516,
       "title": "空白知识库可以直接开始写作"
+    },
+    {
+      "number": 4517,
+      "title": "Roadmap panorama 等 Pages 发布最多 15 分钟，不再因排队误报失败"
     }
   ]
 }

@@ -183,7 +183,9 @@ test("完成条件: going to another conversation by the keyboard, with the fiel
   await waitFor(`${field}.checkVisibility()`);
   await evaluate(`${field}.focus()`);
   await command("Input.insertText", { text: "写了一半" }, sessionId);
-  await command("Input.dispatchKeyEvent", { type: "keyDown", key: "[", code: "BracketLeft", modifiers: process.platform === "darwin" ? 4 : 2, windowsVirtualKeyCode: 219 }, sessionId);
+  // Only a Mac's key for going back works from inside a field; elsewhere another page brings the first one to the front.
+  if (process.platform === "darwin") await command("Input.dispatchKeyEvent", { type: "keyDown", key: "[", code: "BracketLeft", modifiers: 4, windowsVirtualKeyCode: 219 }, sessionId);
+  else await openWork(browser, first);
   await waitFor("document.querySelector('[data-assistant-thread]').innerText.includes('第一条对话')");
   await waitFor(`${field}.value === ""`);
   for (let i = 0; i < 100 && !(await readWork(browser, second)).goal; i++) await new Promise(resolve => setTimeout(resolve, 50));

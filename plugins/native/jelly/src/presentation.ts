@@ -1,8 +1,9 @@
+import { createHash } from "node:crypto";
 import { bindActionHandler, defineItemCreateAction, defineWorkEventsAction, assertWorkEventWindow, type ActionHandlerBinding, type WorkEvent } from "@molis-ai/molis-work-contracts/platform/actions";
 import { bindPresentationValuesHandler, definePresentationValuesAction, type PresentationDeclaration } from "@molis-ai/molis-work-contracts/platform/presentation";
 import { clockInstant, localDate } from "@molis-ai/molis-work-plugin-sdk";
 import { t } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { jellyAddDays } from "./calendar.js";
+import { assertJellyDateRange, JELLY_MAX_RANGE_DAYS, jellyAddDays, jellyDaysBetween } from "./calendar.js";
 import { JELLY_PLUGIN_ID, type JellyItem, type JellyOccurrence, type JellySeries } from "./contract.js";
 import type { JellyStore, JellyStores } from "./store.js";
 import { calendarTopics, JELLY_ITEM_SUBJECT_KIND } from "./ui.js";
@@ -15,7 +16,7 @@ export const jellyWorkEventsAction = defineWorkEventsAction("jelly.events", [JEL
 const itemCreate = (() => {
   const made = defineItemCreateAction("jelly.work-item.create", { kind: JELLY_ITEM_SUBJECT_KIND, title: "添加到日历", date: "required", permissions: WRITE,
     description: "Creates an all-day calendar entry with this title on the given day and binds it to a work item. Retrying the same request creates no second entry." });
-  return { ...made, action: { ...made.action, invalidates: calendarTopics } };
+  return { ...made, action: { ...made.action, result_subject: { id: "subject.id" }, invalidates: calendarTopics } };
 })();
 export const jellyPresentationActions = { values, events: jellyWorkEventsAction, itemCreate };
 
@@ -39,12 +40,20 @@ const endsAt = (entry: Entry) => clockInstant(entry.end_date, clock(entry.end_ti
 
 /** Entries not over yet that start before the window ends, each once: a repeating one is there for its next date. */
 export function jellyWorkEvents(store: JellyStore, window: { now: string; to: string }): WorkEvent[] {
-  const now = new Date(window.now), start = jellyAddDays(localDate(now), -1), end = localDate(new Date(window.to)), found: JellyOccurrence[] = [];
-  for (let cursor: string | null = null;;) {
-    const page = store.calendarPage(start, end, cursor === null ? {} : { cursor });
-    found.push(...page.items);
-    if (page.next_cursor === null) break;
-    cursor = page.next_cursor;
+  const now = new Date(window.now), from = localDate(now, "UTC"), to = localDate(new Date(window.to), "UTC"), found: JellyOccurrence[] = [];
+  assertJellyDateRange(from, to);
+  // The calendar indexes each entry by civil date in its own zone. Pad both UTC dates before filtering by instants.
+  const last = jellyAddDays(to, 1);
+  for (let start = jellyAddDays(from, -1);;) {
+    const end = jellyDaysBetween(start, last) > JELLY_MAX_RANGE_DAYS ? jellyAddDays(start, JELLY_MAX_RANGE_DAYS) : last;
+    for (let cursor: string | null = null;;) {
+      const page = store.calendarPage(start, end, cursor === null ? {} : { cursor });
+      found.push(...page.items);
+      if (page.next_cursor === null) break;
+      cursor = page.next_cursor;
+    }
+    if (end === last) break;
+    start = jellyAddDays(end, 1);
   }
   const seen = new Set<string>();
   return found.filter(entry => entry.completed_at === null && Date.parse(endsAt(entry)) >= now.getTime() && Date.parse(startsAt(entry)) < Date.parse(window.to))
@@ -72,7 +81,11 @@ export function createJellyPresentationHandlers(stores: JellyStores, make: (inpu
       assertWorkEventWindow(window);
       return stores.read(store => ({ source: { surface: JELLY_PLUGIN_ID, title: t.text("jelly.directory.name"), icon: "calendar" }, events: jellyWorkEvents(store, window) }));
     }),
-    // The request's own id is the entry's: asked again under it, the same entry is given back.
-    bindActionHandler(itemCreate, async input => ({ subject: { kind: JELLY_ITEM_SUBJECT_KIND, id: (await make({ id: input.request_id.replaceAll("@", "-"), title: input.name, date: input.date! })).id } })),
+    // A request ID may include @ or exceed a calendar ID's length. Keep it distinct from other requests and ordinary entries.
+    bindActionHandler(itemCreate, async input => {
+      const id = "work-" + createHash("sha256").update(input.request_id).digest("hex");
+      const entry = await make({ id, title: input.name, date: input.date! });
+      return { subject: { kind: JELLY_ITEM_SUBJECT_KIND, id: entry.id } };
+    }),
   ];
 }

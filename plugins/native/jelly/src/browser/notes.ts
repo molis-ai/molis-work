@@ -116,16 +116,18 @@ async function refreshNoteDays(ctx: NotesCtx, signal = ctx.host.scope.signal): P
   }
 }
 
-async function loadDayNote(ctx: NotesCtx, signal = ctx.host.scope.signal): Promise<void> {
+async function loadDayNote(ctx: NotesCtx, signal = ctx.host.scope.signal, reload = false): Promise<void> {
   const { state, host } = ctx;
   const day = state.selected, editor = state.dayNote, original = editor.note, seq = ++ctx.dayNoteSeq;
+  const body = editor.body;
   const current = () => !signal.aborted && seq === ctx.dayNoteSeq && state.tab === "calendar" && state.selected === day &&
-    state.dayNote === editor && original === editor.note && !(editor.day === day && (editor.dirty || editor.saving || editor.conflict));
+    state.dayNote === editor && original === editor.note &&
+    (reload ? editor.body === body && !editor.saving : !(editor.day === day && (editor.dirty || editor.saving || editor.conflict)));
   if (!current()) return;
   const { items } = await call<Page<NoteSummary>>(host, "jelly.note.list", { day, page_size: 1 });
   if (!current()) return;
   const first = items[0];
-  if (first && original?.id === first.id && original.revision === first.revision && editor.day === day) return;
+  if (!reload && first && original?.id === first.id && original.revision === first.revision && editor.day === day) return;
   const note = first ? (await call<{ note: JellyNote }>(host, "jelly.note.get", { id: first.id })).note : null;
   if (current()) state.dayNote = { ...blankNote(day), note, body: note?.body ?? "" };
 }
@@ -148,12 +150,12 @@ async function loadNotes(ctx: NotesCtx, append = false, signal = ctx.host.scope.
   ctx.loadedNotesQuery = query;
 }
 
-async function refreshOpenNote(ctx: NotesCtx, signal: AbortSignal): Promise<void> {
+async function refreshOpenNote(ctx: NotesCtx, signal: AbortSignal, reload = false): Promise<void> {
   const { state, host } = ctx;
-  const editor = state.note, original = editor.note;
-  // An active writing session keeps the revision its draft was based on, including before the first keystroke.
-  const current = () => !signal.aborted && state.tab === "notes" && state.noteRead && state.note === editor &&
-    editor.note === original && !editor.dirty && !editor.saving && !editor.conflict;
+  const editor = state.note, original = editor.note, body = editor.body, day = editor.day;
+  // A writing session keeps the revision it was based on until the person explicitly reloads.
+  const current = () => !signal.aborted && state.tab === "notes" && state.note === editor &&
+    editor.note === original && !editor.saving && (reload ? editor.body === body && editor.day === day : state.noteRead && !editor.dirty && !editor.conflict);
   if (!original || !current()) return;
   try {
     const { note } = await call<{ note: JellyNote }>(host, "jelly.note.get", { id: original.id });
@@ -187,7 +189,7 @@ async function writeNote(ctx: NotesCtx, editor: NoteEditor): Promise<void> {
     }
     const other = editor === state.dayNote ? state.note : state.dayNote;
     if (other.note?.id === note.id && !other.dirty && !other.saving) {
-      if (other === state.dayNote && note.day !== state.selected) Object.assign(other, blankNote(state.selected));
+      if (other === state.dayNote && note.day !== state.selected) resetEditor(state, other);
       else Object.assign(other, { note, body: note.body, base: undefined, day: other === state.dayNote ? state.selected : note.day });
     }
     if (note.day) ctx.noteDays.add(note.day);
@@ -230,9 +232,9 @@ async function openNote(ctx: NotesCtx, id: string): Promise<boolean> {
   const current = () => !host.scope.signal.aborted && request === ctx.openSeq && previous === state.note && state.tab === tab;
   await saveNote(ctx, previous);
   if (!current() || previous.conflict || previous.dirty || previous.saving) return false;
-  const before = previous.body;
+  const before = previous.body, day = previous.day;
   const { note } = await call<{ note: JellyNote }>(host, "jelly.note.get", { id });
-  if (!current() || previous.body !== before) return false;
+  if (!current() || previous.body !== before || previous.day !== day || previous.dirty || previous.saving || previous.conflict) return false;
   state.note = { ...blankNote(note.day), note, body: note.body };
   state.noteRead = Boolean(note.body.trim());
   return true;
@@ -241,13 +243,18 @@ async function openNote(ctx: NotesCtx, id: string): Promise<boolean> {
 async function deleteNote(ctx: NotesCtx, editor: NoteEditor): Promise<void> {
   if (!editor.note) return;
   const { state, host } = ctx;
-  clearTimeout(editor.timer);
+  const id = editor.note.id;
+  await saveNote(ctx, editor);
+  if (editor.note?.id !== id || editor.conflict || editor.dirty || editor.saving) return;
   const note = editor.note;
   const { restore } = await call<{ restore: JellyRestoreReceipt }>(host, "jelly.note.delete", { id: note.id });
   state.notes = state.notes.filter((row) => row.id !== note.id);
-  resetEditor(state, editor);
-  const other = editor === state.dayNote ? state.note : state.dayNote;
-  if (other.note?.id === note.id) resetEditor(state, other);
+  // New edits made while the deletion was in flight stay visible as a conflict.
+  for (const draft of new Set([editor, state.note, state.dayNote])) {
+    if (draft.note?.id !== note.id) continue;
+    if (draft.dirty || draft.saving) draft.conflict = true;
+    else resetEditor(state, draft);
+  }
   if (note.day) await refreshNoteDays(ctx).catch(() => { ctx.noteDays.delete(note.day!); });
   ctx.toast(uiText.text("jelly.note.deleted", { title: noteName(note) || uiText.text("jelly.note.untitled") }), () => { void ctx.undo(restore); });
 }
@@ -264,6 +271,8 @@ export function createNotesController(deps: NotesDeps) {
     loadDayNote: (signal?: AbortSignal) => loadDayNote(ctx, signal),
     loadNotes: (append?: boolean, signal?: AbortSignal, keepDepth?: boolean) => loadNotes(ctx, append, signal, keepDepth),
     refreshOpenNote: (signal: AbortSignal) => refreshOpenNote(ctx, signal),
+    reloadNote: (editor: NoteEditor) => editor === ctx.state.dayNote
+      ? loadDayNote(ctx, ctx.host.scope.signal, true) : refreshOpenNote(ctx, ctx.host.scope.signal, true),
     refreshNoteDays: (signal?: AbortSignal) => refreshNoteDays(ctx, signal),
     paintStatus: () => paintNoteStatus(ctx),
     onNoteCompositionEnd(editor: NoteEditor, area: HTMLTextAreaElement, startValue: string): void {

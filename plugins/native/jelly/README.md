@@ -4,7 +4,7 @@ Publishing keeps notes and single or recurring events. Saving as a copy keeps th
 
 Jelly is a calendar and notes. Wherever it is enabled, in the personal space or in a project, it has its own set of data there (per partition since batch 108). It does only two things:
 
-- **Calendar**: view by month, week or list. An event is either a single event or one that repeats by the platform's rule (every N days, weeks, months, quarters or years), and can be filed under a category. In the list, several can be chosen at once and marked done, moved or deleted, and undone together; when a repeating one is among them, the person first says whether only these dates or the whole series is meant.
+- **Calendar** shows events and tasks by month, week or a two-week list. Entries can repeat every N days, weeks, months, quarters or years and can be filed under a category. In the list, select several entries to mark them done, move or delete them, then undo the batch together. Deleting repeating entries offers a choice between the selected dates and all occurrences from the first selected date of each series onward.
 - **Notes**: plain text or Markdown, which may be attached to a day or not.
 
 Batch 112 (decided 2026-11-25) cut Jelly down to these two things. The following were removed and do not come back:
@@ -21,7 +21,7 @@ Data contract: `@molis-ai/molis-work-plugin-jelly/contract` (`src/contract.ts`).
 
 ## Storage
 
-Each partition has one database (`database.jelly_database` version 1, Clean v1, with no compatibility branch for old structures). It holds four business tables and the platform's overview table. Every row carries its own `revision`:
+Each partition has one database (`database.jelly_database` version 1, Clean v1, with no compatibility branch for old structures). It holds four business tables, a local creation ledger and the platform’s overview table. Every business row carries its own `revision`.
 
 | Table | Content |
 | --- | --- |
@@ -37,15 +37,16 @@ Each partition has one database (`database.jelly_database` version 1, Clean v1, 
 
 ## Actions
 
-Core and search together make 24 actions. All input types are derived from the schema (`InferActionInput`), and handlers do not write `input as`:
+The Manifest combines calendar and note actions with search, handoff and workbench actions. Inputs are derived from the schema (`InferActionInput`).
 
-- **20 core actions** (`src/actions.ts`), all with names starting with `jelly.`:
+- **Calendar and note actions** (`src/actions.ts`) have names starting with `jelly.`.
   - `calendar.list` reads the events in a range by page and attaches the categories on the first page. `item.get` reads one event. In the notes read group, `note.days` lists the days that have notes by page, `note.list` lists note summaries by page and can filter by date and text, and `note.get` reads the body.
   - Events: `item.create`, `item.update`, `item.delete`, `series.create`, `series.update`, `series.delete`, and `entries.change` (several at once: done, moved or deleted, in one transaction)
   - Categories: `category.save`, `category.delete`
   - Notes: `note.save`, `note.delete`, `note.create` (words the person wrote or selected, kept as given on a day; it returns a single-use token) and `note.discard` (takes back a new note that is unchanged). The two are for the person only: a passage selected on another page, or a sentence written to be filed, can be kept this way and undone.
   - Undo: `restore`, `item.discard` (undo a create)
-- **The other 4 actions**: `jelly.search.entries` provided by search, the two object reads `jelly.item.subject.read` and `jelly.note.subject.read`, and `jelly.fragment.offers`, which offers a selected passage a place in today's notes without a model.
+- **Search and selection** use `jelly.search.entries`, `jelly.item.subject.read`, `jelly.note.subject.read`, and `jelly.fragment.offers`. The last one prepares a selected passage for today’s notes without a model.
+- **Workbench** uses `jelly.presentation.values`, `jelly.events` and `jelly.work-item.create` (`src/presentation.ts`). The calendar reads the surrounding local dates and filters by timestamp so entries near midnight are included across time zones. Repeating entries contribute their next occurrence. Work item creation derives the entry ID from a digest of the full request ID to keep retries idempotent.
 - **Content station**: `jelly.content.*` (`src/actions.ts`) receives plain-text or Markdown notes handed over from elsewhere, for example Lingguang's "Make a Jelly note".
 
 `calendar.list`, `note.days` and `note.list` accept `cursor` and `page_size`. The first request may omit both, and a page has 100 rows by default. The caller keeps the original filters, passes the returned `next_cursor` to the next request, takes the content of the page from `items`, and stops when `next_cursor` is `null`. The calendar and the month dots read through the whole current date range. The note list has a "Show more notes" button, and the calendar side panel takes only the most recently edited note of the selected date. The search index keeps the `limit`, `entries` and `collection_revision` of the public search contract, and the workflow content station returns the selectable notes by page under the public contract.
@@ -58,13 +59,13 @@ Deleting a category, splitting a series and undoing notify by the objects actual
 
 Write rules:
 
-- Delete actions return the deleted rows, and undo puts them back with `jelly.restore`. Deleting a category moves its events to "Uncategorized". For these events, and for a series from which only some dates were deleted, undo must match, item by item, the rows the delete left behind. Rows changed or deleted elsewhere afterwards are listed in `skipped`, and the rest are put back as usual. The page's Undo button is in the Host's `host.showToast` (when the page is in a frame, the frame passes the press back for it).
+- Delete actions return the deleted rows, and undo puts them back with `jelly.restore`. Deleting a category moves its events to "Uncategorized". Reusing the deleted category’s ID prevents undo from attaching the old events to its replacement. For these events, and for a series from which only some dates were deleted, undo must match, item by item, the rows the delete left behind. Rows changed or deleted elsewhere afterwards are listed in `skipped`, and the rest are put back as usual. The page's Undo button is in the Host's `host.showToast` (when the page is in a frame, the frame passes the press back for it).
 - A change to a recurring series has three scopes: only this one (`onlyThis`), this and later ones (`thisAndFuture`: the old series ends on the previous day and a new series starts), and all (`all`).
   - Moving a date is measured from where this occurrence is now (a separately moved one counts too). The whole series moves by the same number of days, and a weekly rule's weekdays follow. The rule counts as changed only when it differs from the original.
   - Days that were changed separately and completion records move along, and only those that no longer fall on the series are removed.
 - Note `note.save` and category `category.save` merge on save (roadmap item 75). Changing an existing one carries the `read_revision` that was read and the text at that time (`read_title`, `read_body`, `read_name`). If it was also changed elsewhere after the read, the body is merged by line (SDK `mergeLines`): a paragraph changed on one side only takes that side; for a paragraph changed on both sides, the person's own is kept and the other side's lines are placed right after it and recorded in `body_marks` (each write keeps only those still in the body, `liveMarks`). When the title or category name was changed differently on both sides, the person's own is kept and the other side's goes to `other_title` / `other_name`, which are cleared the next time the person changes it. Without `read_body`, the lines common to both sides are the base, so a line deleted elsewhere may come back. Without `read_revision` it is a deliberate whole replacement: it writes as given and does not merge. The page's save always carries `read_revision`. When `read_revision` is carried but the item was already deleted, it fails with `jelly.not_found` (it does not re-create what was deleted elsewhere), and the page keeps the draft and asks the person to load the latest.
 - Changes to events and recurring events write only the changed fields (the page sends only what was changed this time). Deletes carry no version either, and land on the content of the row at that moment (simultaneous changes from several devices go through the sync conflict exit, C-12). A delete and a category move can be undone with `jelly.restore`.
-- Undoing a new event is `jelly.item.discard` (decision 88 / ruling 28 D1, C-08): `jelly.item.create` writes into the `jelly_creations` ledger and returns a one-time `creation_token`. The undo must carry that credential, deletes in one step and destroys the credential only if the event has not been changed since it was created. When it was changed, or the credential is invalid or used, nothing is deleted and the reason is stated.
+- Undoing a new event is `jelly.item.discard` (decision 88 / ruling 28 D1, C-08): `jelly.item.create` writes into the `jelly_creations` ledger and returns a one-time `creation_token`. A note created by `jelly.note.create` has a separate token even when it shares an ID with an event. Deleting a row locally or through sync clears only that kind of token. The undo must carry that credential, deletes in one step and destroys the credential only if the event has not been changed since it was created. When it was changed, or the credential is invalid or used, nothing is deleted and the reason is stated.
 
 ## Development requirements
 
@@ -75,13 +76,13 @@ The `event_window_days` of recurring events and the expansion of occurrences sha
 - Public entry: `@molis-ai/molis-work-plugin-jelly` (`src/index.ts`, exported through `dist`; do not import deeply into `src/`).
 - Depends on: only `@molis-ai/molis-work-contracts` and `@molis-ai/molis-work-plugin-sdk`. It does not import another plugin's implementation (section 1 of the [package boundaries rule](../../../docs/system/PACKAGE-BOUNDARIES.md)).
 - Invariants:
-  - Startup does not need `context.services.model`. The Manifest requests no `model:*` permission, and has no HTTP route and no settings entry.
+  - Startup needs the partition database and `context.services.fixedVersions`. It does not need `context.services.model`. The Manifest requests no `model:*` permission, and has no HTTP route and no settings entry.
   - Saving a note or a category is not refused by the version read; it merges as described in the previous item. Field-wise changes to events and every kind of delete are not refused by the version read either. Only when the conditional write fails inside the same transaction (another process just wrote, C-12) does it fail with `jelly.conflict`. The undo `jelly.restore` touches only rows that were not changed otherwise, and `jelly.item.discard` must also carry the one-time `creation_token` of that very create (`jelly_creations`).
   - Failures all use `jelly.<reason>` from `jellyErrors`, and only four kinds exist: `invalid`, `conflict`, `not_found`, `corrupt`.
   - It runs per partition (the `registration` factory in `src/registration.ts` with `create`, `package_name` and `factory_export`; the page entry is the `workbench` export of the same file): each partition that enables Jelly has one instance and one database, which never read each other. The actions are all project-scoped, and the partition comes from the call context.
-  - The write entries are the 12 command actions above, plus `jelly.content.receive` of the content station and the row-by-row writes of sync. Each one completes in one transaction, and the overview rows of an event go in the same transaction.
+  - Writes go through calendar and note commands, `jelly.work-item.create`, `jelly.content.receive`, publication handlers or row-by-row sync. Each one completes in one transaction, and the overview rows of an event go in the same transaction.
 - The page (`src/browser/`) has two tabs:
-  - "Calendar": three views, month, week and list. On the right are the selected day's events, a one-line quick add and that day's notes.
+  - "Calendar" shows the selected day’s entries, a quick task field and the most recently edited note for that date alongside the month or week, or below on narrow screens. The list has its own selection bar.
   - "Notes": a list plus an editor. A note with text opens in reading mode first.
   - The page calls the actions above only through `host.invokeAction` and does not request directly.
   - When opened by id (`molis-work:select-item`): if the object is no longer there, the page says so (`[data-jelly-notice]`) and sends `molis-work:item-unreadable`. When the person has no permission to read it, it says so in the platform's words and does not say "gone". A `quiet` reopen makes no sound.

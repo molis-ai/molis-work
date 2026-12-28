@@ -6,7 +6,7 @@ import { jellyManifest } from "./manifest.js";
 import { armJellyWindow, jellyCollection, jellyDue, JellyStore, jellyWindowNeeded, jellyWindowPending, publicationHandlers, rollJellySeriesOverview, type JellyStores } from "./store.js";
 import { jellyUiContribution } from "./ui.js";
 
-/** One instance per partition Jelly is enabled in owns that partition's Jelly actions and views. It needs its database and nothing else: no model, no settings. */
+/** One instance per partition Jelly is enabled in owns that partition's Jelly actions and views. Startup requires the database and fixed versions. Jelly needs no model or settings. */
 export function createJellyPlugin(): PluginDefinition {
   return {
     manifest: jellyManifest,

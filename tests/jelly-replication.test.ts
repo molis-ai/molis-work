@@ -69,6 +69,17 @@ test("Jelly syncs one row per key, a note and an entry travelling on their own, 
   a!.write(store => store.delete("item", "i1", 1));
   f.drain().forEach(event => f.replicas[1]!.receive(event));
   assert.deepEqual(overviewEvents(f.homes[1]!), [], "an entry deleted on the other device takes its overview row with it");
+
+  // A note arriving or disappearing through sync must not consume the undo of a local calendar entry with the same ID.
+  const token = b!.write(store => store.keepCreation(store.insert("item", item("shared", "周例会"))));
+  a!.write(store => store.insert("note", note("shared", "周例会记录")));
+  f.drain().forEach(event => f.replicas[1]!.receive(event));
+  assert.equal(b!.read(store => store.get("note", "shared"))?.title, "周例会记录");
+  a!.write(store => store.delete("note", "shared", 1));
+  f.drain().forEach(event => f.replicas[1]!.receive(event));
+  assert.equal(b!.read(store => store.get("note", "shared")), null);
+  b!.write(store => store.discardCreated("item", "shared", token));
+  assert.equal(b!.read(store => store.get("item", "shared")), null);
 });
 
 test("concurrent edits of one note keep both sides until resolved, and a malformed or foreign row changes nothing", t => {

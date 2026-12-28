@@ -36,9 +36,9 @@ export function checkDelivery(input: AssistantSendInput) {
 /** Whom the person named: each once, by exact id. Naming is for work the Assistant itself hands on, so nothing else takes it. */
 export function checkNamed({ hand_to, executor, subtask }: Pick<AssistantSendInput, "hand_to" | "executor" | "subtask">): AssistantSendInput["hand_to"] {
   if (hand_to === undefined) return undefined;
-  if (!Array.isArray(hand_to) || executor?.kind === "plugin" || subtask || hand_to.some(one => !one || typeof one.role !== "string" || !one.role || typeof one.title !== "string" || !one.title)
-    || new Set(hand_to.map(({ role }) => role)).size !== hand_to.length) throw assistantErrors.invalid("Invalid named roles", { key: "common.error.invalid" });
-  return hand_to.length ? hand_to.map(({ role, title }) => ({ role, title })) : undefined;
+  if (!Array.isArray(hand_to) || executor?.kind === "plugin" || subtask || hand_to.some(one => !one || typeof one.id !== "string" || !one.id || typeof one.title !== "string" || !one.title)
+    || new Set(hand_to.map(({ id }) => id)).size !== hand_to.length) throw assistantErrors.invalid("Invalid named roles", { key: "common.error.invalid" });
+  return hand_to.length ? hand_to.map(({ id, title }) => ({ id, title })) : undefined;
 }
 
 /** What became of a Send that reached a round already under way, or one that had just ended (its words wait for the next). */

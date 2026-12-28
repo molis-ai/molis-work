@@ -4788,8 +4788,6 @@
     "workbench.assistant-composer.role-material-title": "角色资料：{name}",
     "workbench.assistant-name.group": "让助理交给",
     "workbench.assistant-name.plugin": "插件",
-    "workbench.assistant-name.only-looks": "{plugin} · 只看不改",
-    "workbench.assistant-name.changes-nothing": "不动文件",
     "workbench.assistant-name.role": "角色",
     "workbench.assistant-name.not-handed": "这句话没有交给 {who}",
     "workbench.assistant-composer.send-to": "发给",

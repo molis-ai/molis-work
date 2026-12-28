@@ -616,15 +616,14 @@ export function folderQuestion(questions?: readonly import("./agent-interaction.
 }
 
 /**
- * Somebody the person named with @ for one message: a role, or a way of a plugin that takes work, by its id in the roles directory and by the name
- * they saw. It says whom they mean, so nothing is guessed from the words. It lets nothing happen by itself (S-agent-handover).
+ * Somebody the person named with @ for one message, by the name they saw. `id`: a role's, as the roles directory has it, or `plugin:<uuid>` for a
+ * plugin that takes work; which of its ways is meant their words say. It lets nothing happen by itself (S-agent-handover).
  */
-export interface AssistantNamed { role: string; title: string }
+export interface AssistantNamed { id: string; title: string }
 
-/** One row of what @ offers. A plugin that takes work has at most two: as it works when nobody says how, and a way of its that changes nothing. */
+/** One row of what @ offers: a role that works here, or a plugin that takes work, each once. */
 export interface AssistantNameable extends AssistantNamed {
-  /** It is done in this plugin; without it, a role that works here. `looks`: the way that changes nothing. */
-  plugin?: { looks?: true };
+  plugin?: true;
   /** Why it can take nothing now, in words. It can still be named: the Assistant says so and offers a way on. */
   problem?: string;
 }

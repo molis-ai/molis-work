@@ -175,20 +175,22 @@ test("what the person wrote and attached goes along with a part as it is, on the
 test("whom the person named is told by id, with what each already has here and whether it can take work now; naming alone hands nothing out", { timeout: 90_000 }, async t => {
   const named: unknown[] = [], read = (said: string) => {
     // Quoted several times over in the request; nothing in it holds a backslash of its own.
-    const found = [...said.replaceAll("\\", "").matchAll(/"source":"named","roles":(\[.*?\])\}"/gu)].at(-1);
+    const found = [...said.replaceAll("\\", "").matchAll(/"source":"named","named":(\[.*?\])\}"/gu)].at(-1);
     named.push(found && JSON.parse(found[1]!));
   };
   const b = await bench(t, { assistant: [said => { read(said); return HAND; }, () => "交出去了。", () => "蓝色好了。", said => { read(said); return "它现在接不了，你看要不要我来做。"; }], maker: [() => "蓝色好了。"] });
   const send = async (text: string, hand_to: unknown, work_id?: string) => (await b.service.send({ text, hand_to: hand_to as never, request_id: randomUUID(), ...(work_id ? { work_id } : {}) }, { project_ref: PROJECT })).work.work_id;
-  const whom = [{ role: MAKER, title: "Maker" }];
-  for (const wrong of [[{ role: MAKER }], [...whom, ...whom], "Maker"]) await assert.rejects(send("按钮改成蓝色", wrong), { code: "assistant.invalid" });
-  const id = await send("@Maker 按钮改成蓝色", whom);
+  const whom = [{ id: `plugin:${TAKER}`, title: "Workshop" }];
+  // Which of its ways is meant their words say: each is listed, with whether it changes files.
+  b.taker.changes = b.taker.looks = true;
+  for (const wrong of [[{ id: whom[0]!.id }], [...whom, ...whom], "Maker"]) await assert.rejects(send("按钮改成蓝色", wrong), { code: "assistant.invalid" });
+  const id = await send("@Workshop 按钮改成蓝色", whom);
   await b.allow(id);
   await b.ended(id, 2);
   b.taker.on = false;
-  await send("@Maker 再深一点", whom, id);
+  await send("@Workshop 再深一点", whom, id);
   const view = await b.ended(id, 3), part = (await b.part(id))!;
-  assert.deepEqual(named, [[{ id: MAKER, title: "Maker", available: true, parts: [] }], [{ id: MAKER, title: "Maker", available: false, parts: [{ work_id: part.work_id, title: part.title, state: "completed" }] }]]);
+  assert.deepEqual(named, [[{ title: "Workshop", roles: [{ id: MAKER, title: "Maker", changes_files: true }, { id: MAKER.replace("maker", "looker"), title: "Looker" }], parts: [] }], [{ title: "Workshop", roles: [], parts: [{ work_id: part.work_id, title: part.title, role: MAKER, state: "completed" }] }]]);
   assert.deepEqual(view.rounds.map(round => round.hand_to), [whom, undefined, whom]);
   assert.equal(b.taker.started.length, 1);
   assert.deepEqual(view.not_handed, whom, "nothing went to the one they named, and that is said");
@@ -197,7 +199,7 @@ test("whom the person named is told by id, with what each already has here and w
 test("naming somebody who is given the work, then or once called back, leaves nothing to say", { timeout: 90_000 }, async t => {
   let part = "";
   const b = await bench(t, { assistant: [() => HAND, () => "交出去了。", () => "蓝色好了。", () => ({ name: "follow-up-delegated-work", input: { work_id: part, text: "颜色调深。" } }), () => "转过去了。", () => "都好了。"], maker: [() => "蓝色好了。", () => "深蓝好了。"] });
-  const hand_to = [{ role: MAKER, title: "Workshop" }], send = async (text: string, work_id?: string) => (await b.service.send({ text, hand_to, request_id: randomUUID(), ...(work_id ? { work_id } : {}) }, { project_ref: PROJECT })).work.work_id;
+  const hand_to = [{ id: `plugin:${TAKER}`, title: "Workshop" }], send = async (text: string, work_id?: string) => (await b.service.send({ text, hand_to, request_id: randomUUID(), ...(work_id ? { work_id } : {}) }, { project_ref: PROJECT })).work.work_id;
   const id = await send("@Workshop 按钮改成蓝色");
   await b.allow(id);
   assert.equal((await b.ended(id, 2)).not_handed, undefined);
@@ -206,16 +208,12 @@ test("naming somebody who is given the work, then or once called back, leaves no
   assert.equal((await b.ended(id, 4)).not_handed, undefined);
 });
 
-test("who can be named is each plugin that takes work once, as it usually works and as it only looks, and each role; one that can take none now says why", { timeout: 60_000 }, async t => {
-  const b = await bench(t, { assistant: [], maker: [] }), names = () => b.service.nameable(undefined, PROJECT as never), own = [{ role: "personal:editor", title: "编辑" }];
-  assert.deepEqual(await names(), [{ role: MAKER, title: "Workshop", plugin: {} }, ...own]);
-  b.taker.changes = b.taker.looks = true;
-  assert.deepEqual(await names(), [{ role: MAKER, title: "Workshop", plugin: {} }, { role: MAKER.replace("maker", "looker"), title: "Workshop", plugin: { looks: true } }, ...own]);
+test("who can be named is each plugin that takes work once, whatever its ways, and each role; one that can take none now says why", { timeout: 60_000 }, async t => {
+  const b = await bench(t, { assistant: [], maker: [] }), names = () => b.service.nameable(undefined, PROJECT as never), workshop = { id: `plugin:${TAKER}`, title: "Workshop", plugin: true }, own = { id: "personal:editor", title: "编辑" };
+  b.taker.looks = true;
+  assert.deepEqual(await names(), [workshop, own]);
   b.taker.on = false;
-  assert.deepEqual(await names(), [{ role: MAKER, title: "Workshop", plugin: {}, problem: "还没有模型" }, ...own]);
-  // A part of another conversation's work hands nothing on.
-  const id = await b.say("你好");
-  assert.equal((await b.service.nameable(id, undefined)).length, 2);
+  assert.deepEqual(await names(), [{ ...workshop, problem: "还没有模型" }, own]);
 });
 
 test("two parts that change the same folder in another plugin are done one after the other, the later one with a place in line while the first waits for the person", { timeout: 90_000 }, async t => {

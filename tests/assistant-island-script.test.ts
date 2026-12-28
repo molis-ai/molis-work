@@ -29,20 +29,20 @@ test("the Assistant module exports one factory and tolerates a page without a do
 test("whom the person names is who still stands in their words: a longer name is not its shorter one, one taken out names nobody, and a draft that comes back names them again", async () => {
   const kept = new Map<string, string>(), store = { get: (key: string) => kept.get(key) ?? null, set: (key: string, value: string | null) => { if (value === null) kept.delete(key); else kept.set(key, value); } };
   let reads = 0, place = "p1";
-  const offered = [{ role: "x/build", title: "Coding", plugin: {} }, { role: "x/look", title: "Coding", plugin: { looks: true } }, { role: "personal:e", title: "编辑" }, { role: "y/sub", title: "字幕台", plugin: {}, problem: "还没有模型" }];
+  const offered = [{ id: "plugin:x", title: "Coding", plugin: true }, { id: "plugin:z", title: "Coding Lite", plugin: true }, { id: "personal:e", title: "编辑" }, { id: "plugin:y", title: "字幕台", plugin: true, problem: "还没有模型" }];
   const picker = () => assistantModule("question-editors", { t }).namePicker(store, pageText("zh"), () => place, async () => { reads++; return offered; });
   const names = picker(), rows = async (query = "", from = names) => await from.choices(query, new AbortController().signal) as Array<{ title: string; hint: string; label: string; disabled?: boolean; pick(): void }>;
   const all = [...await rows()];
-  assert.deepEqual(all.map(one => [one.title, one.hint, one.label, one.disabled]), [["Coding", "插件", "@Coding", undefined], ["Coding · 只看不改", "不动文件", "@Coding · 只看不改", undefined], ["编辑", "角色", "@编辑", undefined], ["字幕台", "还没有模型", "@字幕台", undefined]]);
-  assert.deepEqual([(await rows("只看")).length, reads], [1, 1], "typing narrows what was read as the menu opened");
+  assert.deepEqual(all.map(one => [one.title, one.hint, one.label, one.disabled]), [["Coding", "插件", "@Coding", undefined], ["Coding Lite", "插件", "@Coding Lite", undefined], ["编辑", "角色", "@编辑", undefined], ["字幕台", "还没有模型", "@字幕台", undefined]]);
+  assert.deepEqual([(await rows("lite")).length, reads], [1, 1], "typing narrows what was read as the menu opened");
   all[1]!.pick();
-  const who = (words: string, from = names) => [...from.named(words) as Array<{ role: string }>].map(one => one.role);
+  const who = (words: string, from = names) => [...from.named(words) as Array<{ id: string }>].map(one => one.id);
   assert.deepEqual(who("@Coding 改一下"), [], "written by hand, it was never picked");
   all[0]!.pick(); all[2]!.pick();
-  const both = "@编辑 写标题，@Coding · 只看不改 看一眼";
-  assert.deepEqual(who(both), ["personal:e", "x/look"]);
-  assert.deepEqual(who(both + "，@Coding 再改"), ["personal:e", "x/look", "x/build"]);
-  assert.deepEqual(who(both, picker()), ["personal:e", "x/look"]);
+  const both = "@编辑 写标题，@Coding Lite 看一眼";
+  assert.deepEqual(who(both), ["personal:e", "plugin:z"]);
+  assert.deepEqual(who(both + "，@Coding 再改"), ["personal:e", "plugin:z", "plugin:x"]);
+  assert.deepEqual(who(both, picker()), ["personal:e", "plugin:z"]);
   place = "p2";
   assert.deepEqual(who(both), [], "another space's names are not this one's");
 });

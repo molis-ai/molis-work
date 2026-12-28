@@ -4773,8 +4773,6 @@
     "workbench.assistant-composer.role-material-title": "ロール資料：{name}",
     "workbench.assistant-name.group": "アシスタントから任せる",
     "workbench.assistant-name.plugin": "プラグイン",
-    "workbench.assistant-name.only-looks": "{plugin} · 見るだけ",
-    "workbench.assistant-name.changes-nothing": "ファイルは変更しない",
     "workbench.assistant-name.role": "ロール",
     "workbench.assistant-name.not-handed": "{who} には任せていません",
     "workbench.assistant-composer.send-to": "送信先",

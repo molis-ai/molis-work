@@ -1,7 +1,7 @@
 import { personalInputText } from "@molis-ai/molis-work-contracts/services/agent-inputs";
 import { listArg, textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { readWorkbenchText, repeatingFailure } from "@molis-ai/molis-work-host-base";
-import { Dispatches, eachRound, openPart, replyIn, stopThere, theirOwn, worksFor, type AgentHost, type DispatchConversation, type DispatchPlace, type DispatchRole, type DispatchScene, type DispatchTakers } from "@molis-ai/molis-work-service-agent-host";
+import { Dispatches, eachRound, namesRole, openPart, replyIn, stopThere, theirOwn, worksFor, type AgentHost, type DispatchConversation, type DispatchPlace, type DispatchRole, type DispatchScene, type DispatchTakers } from "@molis-ai/molis-work-service-agent-host";
 import type { AgentCollaborationWait, AgentConversationBoardPort, AgentHandout } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import { agentRoundOver, isTerminalAgentPhase, stoppedByPerson, type AgentActionReviewControl, type AgentDelivery, type AgentDelegatedAcceptance, type AgentDelegation, type AgentHandoutInput, type AgentRunRef, type AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { ActionError, pinProvider, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -324,7 +324,7 @@ export class AssistantDelegations {
     if (!named) return [];
     const since = new Set(rounds.slice(rounds.indexOf(last!)).map(round => round.run_id)), given = (await this.dispatches.parts(conversationOf(work))).flatMap(({ handout: { role, instruction_run, called_by, calls = [] } }) =>
       [instruction_run, called_by?.run_id, ...calls.map(call => call.run_id)].some(run => run !== undefined && since.has(run)) ? [role] : []);
-    return named.filter(({ role }) => !given.includes(role));
+    return named.filter(({ id }) => !given.some(role => namesRole(id, role)));
   }
 
   /** What this part waits for the person on: their yes, by the session that asks for it, or their answer, by the round that asks. */

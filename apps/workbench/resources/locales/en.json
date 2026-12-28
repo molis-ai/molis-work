@@ -5194,8 +5194,6 @@
     "workbench.assistant-composer.role-material-title": "Role material: {name}",
     "workbench.assistant-name.group": "The Assistant hands it to",
     "workbench.assistant-name.plugin": "Plugin",
-    "workbench.assistant-name.only-looks": "{plugin} · look only",
-    "workbench.assistant-name.changes-nothing": "Changes no files",
     "workbench.assistant-name.role": "Role",
     "workbench.assistant-name.not-handed": "Not handed to {who}",
     "workbench.assistant-composer.send-to": "Send to",

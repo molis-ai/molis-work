@@ -117,7 +117,7 @@ test("@ lists whom the Assistant can hand to, the name stands in the person's wo
     await page.fill(box, ""); await page.click(box);
     await type("让"); await type("@");
     const rows = await listed();
-    assert.deepEqual(rows.slice(0, 2), ["Coding 插件", "Coding · 只看不改 不动文件"]);
+    assert.deepEqual(rows.filter(one => one.includes("Coding")), ["Coding 插件"]);
     await shot("list-wide");
     await page.viewport(390, 844); await shot("list-narrow"); await page.viewport(1440, 900);
     await page.click(row);
@@ -133,7 +133,7 @@ test("@ lists whom the Assistant can hand to, the name stands in the person's wo
     await shot("card-wide");
     const [{ work_id } = assert.fail("no work")] = (await home.web.get<{ items: { work_id: string }[] }>(`/projects/${project}/api/assistant/works`)).items;
     const read = () => home.web.get<AssistantWorkView>(`/projects/${project}/api/assistant/works/${work_id}`);
-    assert.deepEqual((await read()).rounds[0]!.hand_to, [{ role: `plugin:${CODING_PLUGIN_ID}/builder`, title: "Coding" }]);
+    assert.deepEqual((await read()).rounds[0]!.hand_to, [{ id: `plugin:${CODING_PLUGIN_ID}`, title: "Coding" }]);
     // The first of its answers, by its number.
     await page.evaluate(`document.querySelector(${JSON.stringify(card)}).focus()`);
     await page.command("Input.dispatchKeyEvent", { type: "keyDown", key: "1", code: "Digit1", text: "1" });
@@ -154,8 +154,9 @@ test("@ lists whom the Assistant can hand to, the name stands in the person's wo
     await shot("step-wide");
     // Named and given to nobody, once all is over.
     await page.click("[data-assistant-island] .mw-record-tab [role=tab]");
-    await home.web.post(`/projects/${project}/api/assistant/send`, { work_id, text: "@Coding 现在什么颜色？", hand_to: [{ role: `plugin:${CODING_PLUGIN_ID}/builder`, title: "Coding" }], request_id: randomUUID() });
+    await home.web.post(`/projects/${project}/api/assistant/send`, { work_id, text: "@Coding 现在什么颜色？", hand_to: [{ id: `plugin:${CODING_PLUGIN_ID}`, title: "Coding" }], request_id: randomUUID() });
     await page.wait(`[...document.querySelectorAll("[data-assistant-thread] [data-entry=not-handed]")].some(one => one.checkVisibility() && one.textContent === "这句话没有交给 Coding")`, { timeoutMs: 60_000 });
+    await page.evaluate(`[...document.querySelectorAll("[data-assistant-thread] [data-entry=not-handed]")].at(-1).scrollIntoView({ block: "center" })`);
     await shot("not-handed-wide");
   } finally { await browser.close(); }
 });

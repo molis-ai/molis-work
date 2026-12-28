@@ -51,8 +51,7 @@ export function folderPicker(api: Api, say: ReadText, context: () => string | nu
  */
 export function namePicker(store: Store, say: ReadText, slot: () => string, list: () => Promise<AssistantNameable[]> | null) {
   const kept = (): AssistantNamed[] => { try { return JSON.parse(store.get(slot()) ?? "[]"); } catch { return []; } };
-  const labelOf = ({ title, plugin }: AssistantNameable) => plugin?.looks ? say("workbench.assistant-name.only-looks", { plugin: title }) : title;
-  const hintOf = ({ plugin, problem }: AssistantNameable) => problem ?? (plugin ? say(plugin.looks ? "workbench.assistant-name.changes-nothing" : "workbench.assistant-name.plugin") : say("workbench.assistant-name.role"));
+  const hintOf = ({ plugin, problem }: AssistantNameable) => problem ?? say(plugin ? "workbench.assistant-name.plugin" : "workbench.assistant-name.role");
   let listed: { slot: string; rows: Promise<AssistantNameable[]> } | undefined;
   return {
     /** Those that stand in these words, in their order. A name that is the start of a longer one counts only where it stands alone. */
@@ -75,9 +74,9 @@ export function namePicker(store: Store, say: ReadText, slot: () => string, list
       }
       const rows = await listed!.rows;
       if (signal.aborted || at !== slot()) return [];
-      return rows.map(row => ({ role: row.role, title: labelOf(row), hint: hintOf(row), plugin: row.plugin })).filter(({ title }) => title.toLocaleLowerCase().includes(query.toLocaleLowerCase())).map(({ role, title, hint, plugin }) => ({
+      return rows.filter(({ title }) => title.toLocaleLowerCase().includes(query.toLocaleLowerCase())).map(row => ({ ...row, hint: hintOf(row) })).map(({ id, title, hint, plugin }) => ({
         title, hint, label: "@" + title, group: say("workbench.assistant-name.group"), icon: plugin ? "package" : "user",
-        pick() { store.set(at, JSON.stringify([...kept().filter(one => one.title !== title), { role, title }].slice(-30))); },
+        pick() { store.set(at, JSON.stringify([...kept().filter(one => one.title !== title), { id, title }].slice(-30))); },
       }));
     },
   };

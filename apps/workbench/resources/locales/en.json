@@ -16721,7 +16721,7 @@
     "workbench.notification.level-off-about": "No notifications",
     "workbench.notification.level-changed": "“{kind}” set to “{level}”",
     "workbench.notification.settings": "Notification settings",
-    "workbench.notification.settings-about": "Only the first group interrupts you. Select an item to move it to another group.",
+    "workbench.notification.settings-about": "Only “{level}” interrupts you. Select an item to change how it alerts you.",
     "workbench.notification.use-recommended": "Reset all to recommended",
     "workbench.notification.back-to-recommended": "All notification types have been reset to their recommended groups",
     "workbench.notification.added": "New",

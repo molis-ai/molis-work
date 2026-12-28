@@ -79,8 +79,8 @@ export function renderAgentStudio(text: (key: string, values?: Record<string, st
     + `<header class="as-detail-head">`
     + `<div class="as-detail-meta"><h1 class="as-detail-title" data-studio-title></h1></div>`
     + `<div class="as-actions">`
-    + `<button type="button" class="mw-btn mw-btn--sm" data-studio-build>${w("plugin-builder.studio.build")}</button>`
-    + `<button type="button" class="mw-btn mw-btn--sm mw-btn--primary" data-studio-preview>${w("plugin-builder.studio.preview")}</button>`
+    + `<button type="button" class="mw-btn mw-btn--sm mw-btn--primary" data-studio-build>${w("plugin-builder.studio.build")}</button>`
+    + `<button type="button" class="mw-btn mw-btn--sm" data-studio-preview>${w("plugin-builder.studio.preview")}</button>`
     + `<button type="button" class="mw-btn mw-btn--sm mw-btn--secondary" data-studio-package-install>${w("plugin-builder.studio.install")}</button>`
     + `</div></header><details class="as-extra"><summary>${w("plugin-builder.studio.options")}</summary><div class="as-actions"><span class="as-detail-id mw-num" data-studio-uuid></span>`
     + `<button type="button" class="mw-btn mw-btn--sm" data-studio-sandbox-reset>${w("plugin-builder.studio.reset-sandbox")}</button>`

@@ -159,7 +159,7 @@ export function conversationBoardPort(runtime: Runtime, boards: ConversationBoar
       const { plugin, conversation: theirs, handed_on } = known.get(who.id)!;
       others.set(who.id, { ...(plugin ? { plugin } : {}), own: theirs === conversation, part: handed_on === board.ref.id });
     }
-    const goal = boardGoal(await objectiveOf(session), board, session);
+    const goal = await boardGoal(await objectiveOf(session), board, session, index);
     const view = conversationBoardView(runtime, board, session, others, id => { const owner = boards.owner(id); return owner?.kind === "conversation" ? owner.session : undefined; }, state?.unconfirmedQueues, await writesOf(board));
     return goal ? { ...view, goal } : view;
   };
@@ -260,7 +260,7 @@ function ownStanding(board: Board, scope: GoalScope, session: string, run: strin
  * Where the goal's tasks stand. A task holding others is judged by them, as progress is counted everywhere else; a task another
  * conversation handed over is that conversation's. `undefined`: no task was opened for the goal.
  */
-function goalStanding(board: Board, scope: GoalScope, session: string, run: string, asked: () => boolean): AgentGoalCheckResult["status"] | undefined {
+async function goalStanding(board: Board, scope: GoalScope, session: string, run: string, asked: () => boolean, theirs: () => Promise<ReadonlySet<string>>): Promise<AgentGoalCheckResult["status"] | undefined> {
   const byId = new Map(board.nodes.map(node => [node.id, node]));
   const standing = (open: readonly Node[]) => holdsBlocked(board, run) ? "park"
     // What is left waits for the person, a sub-task, another conversation or a condition outside: the round may end, the goal stays open.
@@ -273,7 +273,7 @@ function goalStanding(board: Board, scope: GoalScope, session: string, run: stri
       || node.attempts.some(attempt => attempt.run?.id === run) || node.reports.some(report => report.madeIn?.run === run)));
     if (!atWork && asked()) return "park";
     // The AI put down what it waits for, or took that off: it can go on once the AI says what it waits for now. What the person stopped is theirs to say.
-    const givenUp = (before?: Node) => Boolean(before?.abandoned) || before?.state === "cancelled" && !before.reports.at(-1)?.human;
+    const stopped = await theirs(), givenUp = (before?: Node) => Boolean(before?.abandoned) || before?.state === "cancelled" && !stopped.has(before.id);
     const cutLoose = (node: Node) => isMine(node, session) && ["blocked", "not-started"].includes(node.state) && node.dependsOn.some(id => givenUp(byId.get(id)))
       && node.dependsOn.every(id => givenUp(byId.get(id)) || (byId.get(id)?.state ?? "succeeded") === "succeeded");
     return !holdsBlocked(board, run) && open.some(cutLoose) ? "continue" : standing(open);
@@ -318,6 +318,8 @@ async function unshown({ files, checks, set_at }: GoalScope, evidence: Evidence,
 
 export function goalVerifier(deps: {
   readBoard(session: string): Promise<Board>;
+  /** The steps the person stopped (`stoppedByThem`). */
+  stopped(board: Board, session: string): Promise<ReadonlySet<string>>;
   readView(session: string): Promise<AgentGoalCheckInput["board"]>;
   readGoal(session: string): Promise<AgentConversationState["goal"]>;
   check(run: string): GoalCheck | undefined;
@@ -341,7 +343,7 @@ export function goalVerifier(deps: {
     const check = deps.check(run.id), asks = Boolean(scope.files || scope.checks);
     // A round off the board opens no task for the goal: only what the plugin declares can say more, and without any of it the goal waits.
     if (!board && !check && !asks) return { status: "park" };
-    const standing = board ? goalStanding(await deps.readBoard(session.id), scope, session.id, run.id, () => deps.asked(run.id)) : undefined;
+    const now = board && await deps.readBoard(session.id), standing = now && await goalStanding(now, scope, session.id, run.id, () => deps.asked(run.id), () => deps.stopped(now, session.id));
     // What the plugin declares comes last: only once nothing of the goal is left to do on the board. With no task to go by and nothing
     // declared, the round ends and the goal waits.
     if (standing === "continue" || standing === "park") return { status: standing };

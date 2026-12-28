@@ -4,9 +4,10 @@ import type { AgentGoal, AgentGoalInput, AgentGoalRules } from "@molis-ai/molis-
 import type { AgentBoardGoal } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { fillPrompt } from "@molis-ai/molis-work-service-prompts";
 import { GOAL_ANY_FILE, GOAL_CHECK, GOAL_COMMANDS, GOAL_FILES, OWN_STEPS, OWN_STEPS_CHECK, WHOLE_GOAL, WHOLE_GOAL_CHECK, hostNote } from "../run-prompts.js";
-import { partOfStep, personsOwn } from "../dispatch/parts.js";
+import { isPartStep, partOfStep, personsOwn } from "../dispatch/parts.js";
 import { followedOf } from "./prologue-followed-cell.js";
-import { boardOrder, ENDED, handedOver, isWorkRoot, type Board, type Node } from "./prologue-board-nodes.js";
+import { boardOrder, ENDED, handedOver, isWorkRoot, toldToStop, type Board, type Node } from "./prologue-board-nodes.js";
+import type { SessionIndexStore } from "./prologue-session-index.js";
 
 /*
  * A conversation's goal as the runtime keeps it: what it is set as and read back from. Whether it is reached is judged against the board
@@ -47,7 +48,7 @@ export function goalOf(objective: Objective | undefined): AgentGoal | undefined 
  * stands under one is how it is done, and says nothing of whether it was. A round the person had with a part themselves is theirs. One that
  * failed is still wanted until it is put down, or the conversation sent the same part on and that began.
  */
-export function wholeGoal(board: Board, { set_at = "" }: GoalScope, session: string): { done: number; total: number; open: Node[]; stopped: number } {
+export function wholeGoal(board: Board, { set_at = "" }: GoalScope, session: string): { done: number; total: number; open: Node[]; cancelled: Node[] } {
   const since = Date.parse(set_at), byId = new Map(board.nodes.map(node => [node.id, node])), over = (node: Node) => ENDED.includes(node.state);
   // One that failed only because what it waits for did carries no time of its own.
   const endedAt = (node: Node): number => node.endedAtMs ?? Math.max(0, ...node.dependsOn.map(id => { const before = byId.get(id); return before?.state === "failed" ? endedAt(before) : 0; }));
@@ -58,16 +59,32 @@ export function wholeGoal(board: Board, { set_at = "" }: GoalScope, session: str
     && board.nodes.slice(board.nodes.indexOf(node) + 1).some(one => partOfStep(one.id) === part && !personsOwn({ node_id: one.id }) && (!over(one) || one.attempts.length > 0)); };
   const done = within.filter(node => node.state === "succeeded").length, open = within.filter(node => !over(node) || node.state === "failed" && !node.abandoned && !sentOn(node));
   const replaced = new Set(board.nodes.flatMap(node => node.from?.board === board.ref.id ? [node.from.node] : []));
-  return { done, total: done + open.length, open, stopped: within.filter(node => node.state === "cancelled" && node.attempts.length && node.reports.at(-1)?.human && !replaced.has(node.id)).length };
+  return { done, total: done + open.length, open, cancelled: within.filter(node => node.state === "cancelled" && node.attempts.length && !replaced.has(node.id)) };
 }
 
+/**
+ * The steps the person stopped. What they said on the board is there. The step of a part whose round they stopped says only that it was stopped
+ * (`S-subtask-stop-record`): it is theirs by the word kept with that round, unless the conversation stopped the part itself.
+ */
+export async function stoppedByThem(board: Board, session: string, index: Pick<SessionIndexStore, "read" | "handouts">): Promise<ReadonlySet<string>> {
+  await index.handouts.load(session);
+  const own = new Set(index.handouts.of(session).flatMap(one => one.stopped ?? [])), stopped = new Set<string>();
+  for (const node of board.nodes) if (node.state === "cancelled") {
+    const last = node.reports.at(-1), at = node.attempts.at(-1);
+    if (last?.human || isPartStep(node.id) && !own.has(node.id) && !last?.madeIn && at?.run
+      && toldToStop((await index.read(at.session.id))?.attempts.find(attempt => attempt.run_id === at.run!.id) ?? {})) stopped.add(node.id);
+  }
+  return stopped;
+}
+
+const standsAt = (goal: AgentGoal, { done, open }: Pick<ReturnType<typeof wholeGoal>, "done" | "open">) => open.length ? goal.state === "stalled" ? "stalled" : "open" : done ? "met" : goal.state;
+
 /** Where a goal of the whole board stands now, whatever the last round made of it. `undefined`: this conversation has none. */
-export function boardGoal(objective: Objective | undefined, board: Board, session: string): AgentBoardGoal | undefined {
+export async function boardGoal(objective: Objective | undefined, board: Board, session: string, index: Pick<SessionIndexStore, "read" | "handouts">): Promise<AgentBoardGoal | undefined> {
   const goal = goalOf(objective);
   if (!goal?.with_open_steps) return undefined;
-  const { done, total, open, stopped } = wholeGoal(board, scopeOf(objective!), session);
-  const state = open.length ? goal.state === "stalled" ? "stalled" : "open" : done ? "met" : goal.state;
-  return { description: goal.description, state, done, total, open: open.map(node => node.id), stopped };
+  const at = wholeGoal(board, scopeOf(objective!), session), stopped = at.cancelled.length ? await stoppedByThem(board, session, index) : undefined;
+  return { description: goal.description, state: standsAt(goal, at), done: at.done, total: at.total, open: at.open.map(node => node.id), stopped: at.cancelled.filter(node => stopped!.has(node.id)).length };
 }
 
 const commandLine = ({ command, args = [] }: AgentDoneCheck) => [command, ...args].join(" ");
@@ -81,8 +98,8 @@ export const wholeGoalNote = (goal: AgentBoardGoal | null) => hostNote(WHOLE_GOA
  * count. A goal of the whole board is taken up so in other words too, until it is reached.
  */
 export function goalObjective(goal: AgentGoalInput, board: Board, session: string, held: Objective | undefined, { changed_files, checks_passed: checks, stuck_after }: AgentGoalRules = {}): Parameters<Session["setObjective"]>[0] {
-  const whole = goal.with_open_steps, there = whole && boardGoal(held, board, session);
-  const goesOn = whole ? there && there.state !== "met" : held?.description === goal.description && goalOf(held);
+  const whole = goal.with_open_steps, before_it = goalOf(held);
+  const goesOn = whole ? before_it?.with_open_steps && standsAt(before_it, wholeGoal(board, scopeOf(held!), session)) !== "met" : held?.description === goal.description && goalOf(held);
   const { before, set_at = new Date().toISOString() } = goesOn ? scopeOf(held!) : {};
   const files = changed_files && (changed_files.paths ?? []);
   // What the runtime tells the round is still missing names everything it is held to.

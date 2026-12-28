@@ -10,7 +10,7 @@ import type { ConversationBoards } from "./prologue-conversation-board.js";
 import { answersTo } from "./prologue-network.js";
 import type { RoundState } from "./prologue-node-kit.js";
 import { planOfCell, sameSessionOwner, type SessionIndexStore } from "./prologue-session-index.js";
-import { addedByPerson, ENDED, isWorkPart, isWorkRoot, type Node, ROOT } from "./prologue-board-nodes.js";
+import { addedByPerson, ENDED, isWorkPart, isWorkRoot, type Node, ROOT, toldToStop } from "./prologue-board-nodes.js";
 import { boardRef, codeOf, createWorkWaits, helpersOf, roundsTogether, subagentReturn, type RoundsTogether } from "./prologue-work-waits.js";
 import { createPrologueWaits, createWorkJobs, followedJobOf, goesOnFrom } from "./prologue-wait-views.js";
 
@@ -126,9 +126,9 @@ async function placeWorkStep(runtime: Runtime, ref: ExactRef<"task-board">, sess
 /**
  * End a part's step as the round on it ended, reported by the session that holds it at `generation`. The SDK settles
  * the round's attempt on the same step at the same moment, so a conflict is read again: only a step that ended or
- * moved on meanwhile is left alone. `person`: they stopped it, which is reported as theirs.
+ * moved on meanwhile is left alone.
  */
-async function endStepAs(runtime: Runtime, graph: string, nodeId: string, generation: number, type: TerminalRunState, note: string, now: () => number, assertCurrent?: () => void, person?: string): Promise<void> {
+async function endStepAs(runtime: Runtime, graph: string, nodeId: string, generation: number, type: TerminalRunState, note: string, now: () => number, assertCurrent?: () => void): Promise<void> {
   const ref = boardRef(graph);
   const withdrawn = () => {
     if (!assertCurrent) return false;
@@ -160,8 +160,8 @@ async function endStepAs(runtime: Runtime, graph: string, nodeId: string, genera
         await runtime.boards.transition({ ref, nodeId, to: "running", scope: { node: nodeId, generation } });
       }
       if (withdrawn()) return;
-      await runtime.boards.report({ ref, expectedVersion: runtime.boards.get(ref).version, nodeId, by: undefined, atMs: now(), note, to: type === "completed" ? "succeeded" : type === "failed" ? "failed" : "cancelled",
-        ...(person ? { human: { kind: "human" as const, id: person }, override: true } : { session: node.assignee, scope: { node: nodeId, generation } }) });
+      await runtime.boards.report({ ref, expectedVersion: runtime.boards.get(ref).version, nodeId, by: undefined, session: node.assignee, atMs: now(),
+        note, to: type === "completed" ? "succeeded" : type === "failed" ? "failed" : "cancelled", scope: { node: nodeId, generation } });
       return;
     } catch (error) { if (!NOT_OURS.includes(codeOf(error)) || tries >= 2) throw error; }
   }
@@ -229,10 +229,10 @@ async function reconcileWorkSteps({ runtime, index, boards, now, isWorkGraph, vi
         if (check && type !== "completed" && type !== "failed") {
           // Its round was told to stop, and the word of that is kept: the part is stopped, whoever said so (S-subtask-stop-record). Cut off by anything else (the
           // app closed, its project went to sleep, its plugin was updated), it did not get done.
-          const { stop_intent, stop_category } = (await index.read(last.session.id))?.attempts.find(attempt => attempt.run_id === run.id) ?? {};
+          const stopped = toldToStop((await index.read(last.session.id))?.attempts.find(attempt => attempt.run_id === run.id) ?? {});
           check();
           await endStep(runtime, { taskboard_id: ref.id, node_id: node.id, note: tryUiText("workbench.agent-host.work.turn-ended", { state: type }) ?? `This turn ended: ${type}`,
-            ...(stop_intent === "stopped" && stop_category === undefined ? {} : { failed: true as const }) }, now);
+            ...(stopped ? {} : { failed: true as const }) }, now);
           continue;
         }
         await endStepAs(runtime, ref.id, node.id, node.generation, type, tryUiText("workbench.agent-host.work.turn-ended-reconciled", { state: type }) ?? `This turn ended: ${type} (recorded after restart)`, now, check);
@@ -385,15 +385,15 @@ export function createWorkGraphs(runtime: Runtime, index: SessionIndexStore, boa
     /**
      * A round on a work's graph ended: a part's step ends the same way; the work's root stays open. A part whose round is over while its step
      * waits for something of its own (a command, a helper) is not done: the next round it goes on with stands on the same step. Rechecks
-     * `assertCurrent` before writing (`C-09`). `person`: whoever stopped it, where the person did.
+     * `assertCurrent` before writing (`C-09`).
      */
-    ended(run: ExactRef<"run">, type: TerminalRunState, assertCurrent?: () => void, person?: string): void {
+    ended(run: ExactRef<"run">, type: TerminalRunState, assertCurrent?: () => void): void {
       const at = runtime.boards.attemptOf(run);
       if (!at) return;
       waits.look(at.board.id);
       if (at.node === ROOT) return;
       const step = () => runtime.boards.get(boardRef(at.board.id)).nodes.find(node => node.id === at.node);
-      const end = () => void isWorkGraph(at.board.id).then(work => work || isPartStep(at.node) ? endStepAs(runtime, at.board.id, at.node, at.generation, type, tryUiText("workbench.agent-host.work.turn-ended", { state: type }) ?? `This turn ended: ${type}`, now, assertCurrent, person) : undefined)
+      const end = () => void isWorkGraph(at.board.id).then(work => work || isPartStep(at.node) ? endStepAs(runtime, at.board.id, at.node, at.generation, type, tryUiText("workbench.agent-host.work.turn-ended", { state: type }) ?? `This turn ended: ${type}`, now, assertCurrent) : undefined)
         .catch(error => { if (!NOT_OURS.includes(codeOf(error))) failed(error, at.board.id, at.node); });
       const decide = () => { if (!waitsOn(type, step())) end(); };
       // The runtime arms the wait for a helper the round left running right before it settles the attempt: only then is it known.

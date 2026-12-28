@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { assistantReviewHtml } from "@molis-ai/molis-work-app-workbench";
-import { openWork, readWork, seedWork, sendBrowser } from "./fixtures/assistant-send-journey.js";
+import { aimAt, openWork, readWork, seedWork, sendBrowser } from "./fixtures/assistant-send-journey.js";
 import { replayWork } from "./fixtures/assistant-stream-replay.js";
 import { pageText } from "./fixtures/page-text.js";
 
@@ -138,6 +138,34 @@ test("完成条件: words belong to the conversation they were written for: left
   assert.equal(await goalOf(1, ""), "");
   await fresh();
   await waitFor(`${field}.value === "乙要两页"`);
+});
+
+test("完成条件: a first message that is refused after the person went to another space leaves its words where they were typed", { timeout: 120_000 }, async t => {
+  const browser = await sendBrowser(t);
+  if (!browser) return;
+  const { evaluate, waitFor, setViewport, command, sessionId, projectId } = browser, field = "document.querySelector('#info-goal-words')", box = "document.querySelector('[data-assistant-composer] textarea')";
+  const type = async (into: string, text: string) => { await evaluate(`${into}.focus(); ${into}.select()`); await command("Input.insertText", { text }, sessionId); };
+  const shown = async (words: string) => { await evaluate(`${field}.checkVisibility() || document.querySelector("[data-assistant-side-toggle]").click()`); await waitFor(`${field}.checkVisibility() && ${field}.value === ${JSON.stringify(words)}`); };
+  await setViewport(1440, 900);
+  await openWork(browser, await seedWork(browser, "另一条对话"));
+  await evaluate("document.querySelector('[data-assistant-new]').click()");
+  await shown("");
+  // Held, then refused by the Host itself: it is asked with a name for the message that it does not take.
+  await evaluate(`(() => { const through = window.molisWorkUiTransport; window.leaving = 0; window.refused = 0; const held = new Promise(resolve => { window.letGo = resolve; });
+    window.molisWorkUiTransport = (input, init) => { if (!new URL(input, location.href).pathname.endsWith("/api/assistant/send")) return through?.(input, init);
+      leaving++; return held.then(() => fetch(input, { ...init, body: JSON.stringify({ ...JSON.parse(init.body), submission_id: "x" }) })).then(answer => { if (!answer.ok) refused++; return answer; }); }; })()`);
+  await type(field, "甲要三个数字");
+  await type(box, "写甲");
+  await evaluate("document.querySelector('[data-assistant-composer] [data-composer-send]').click()");
+  await waitFor("leaving === 1");
+  await aimAt(browser, "personal");
+  await shown("");
+  await evaluate("letGo()");
+  await waitFor("refused === 1");
+  await evaluate("document.querySelector('[data-assistant-new]').click()");
+  await shown("");
+  await aimAt(browser, projectId);
+  await shown("甲要三个数字");
 });
 
 test("完成条件: going to another conversation by the keyboard, with the field never left, keeps what was typed for the one it was typed in", { timeout: 90_000 }, async t => {

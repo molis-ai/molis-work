@@ -45,6 +45,7 @@ import { createMcpRequestGuard } from "./prologue-mcp-dispatch.js";
 import { createPrologueMemory } from "./prologue-memory.js";
 import { createPrologueMemoryAuthority } from "./prologue-memory-authority.js";
 import { goalVerifier } from "./prologue-board-view.js";
+import { stoppedByThem } from "./prologue-goal.js";
 import { type ContinuationStarts, createContinuationStarts, lastStarted, roundsAlone, stoppedByPerson } from "./prologue-collaboration.js";
 import { createRoundResourceExpiry } from "./prologue-round-setup.js";
 import { createNodePluginOperations, createNodePort, createNodeRuntime, directoriesIdle, nodeMemoryConfig } from "./prologue-node-port.js";
@@ -592,7 +593,7 @@ async function initializePrologueNodeAdapter(options: PrologueNodeAdapterOptions
     answerPending: answerPending({ runtime, host, state, readQuestion, index, options, effects }),
   });
 
-  checkGoal = goalVerifier({ runtimeId: PROLOGUE_RUNTIME_ID, readBoard: session => conversationBoards.read(session), readView: session => port.conversationBoard!.read(session),
+  checkGoal = goalVerifier({ runtimeId: PROLOGUE_RUNTIME_ID, readBoard: session => conversationBoards.read(session), stopped: (board, session) => stoppedByThem(board, session, index), readView: session => port.conversationBoard!.read(session),
     readGoal: async session_id => (await port.conversation!.read({ runtime_id: PROLOGUE_RUNTIME_ID, session_id })).goal, check: run => state.activeRuns.get(run)?.checkGoal, held: run => state.heldSteps.has(run),
     subjectOf: effect => runtime.effects.get(effect)?.proposal.subject, ables: run => state.activeRuns.get(run)?.ables ?? [], asked: run => state.activeRuns.get(run)?.asked === true,
     async writtenBefore(session_id, run, since) {

@@ -100,6 +100,25 @@ for (const how of ["stopped", "taken back"] as const) test(`a sub-task of the As
   assert.deepEqual([await goal(b, id), pressed.length], [{ state: "open", done: 1, total: 2, open: 1, stopped: 1 }, 0]);
 });
 
+test("a sub-task the Assistant stops itself is no stop of the person's: nothing is said of one, and it goes on with what waited for it", { timeout: 90_000 }, async t => {
+  const held = Promise.withResolvers<void>(), pressed: string[] = [], part = (said: string) => /p-[0-9a-f]{8}-[0-9a-f]{3}/u.exec(said)![0];
+  let work = "", step = "";
+  const mine: Reply[] = [() => ({ name: HAND.name, input: { title: "按钮", brief: "蓝色。", acceptance: "按钮是蓝色的" } }), said => ({ name: "board-read", input: { board: at(said).board } }),
+    said => ({ name: "board-plan", input: { nodes: [{ id: "发布", title: "发布", dependsOn: [step = part(said)] }] } }),
+    async () => { await until(async () => (await b.part(id))?.state === "running", "it to run"); return { name: "stop-delegated-work", input: { work_id: work = (await b.part(id))!.work_id } }; },
+    () => "先停了按钮。", said => { pressed.push(said); return { name: "board-revise", input: { ...at(said), node: "发布", change: "depends-on", dependsOn: [] } }; },
+    report("发布", "running"), report("发布", "succeeded"), () => "发布了。"];
+  let first = true;
+  const turn: Reply = async said => { if (first || said.includes(HAND.name)) { first = false; return mine.shift()!(said); } await held.promise; return "好了。"; };
+  const b = await bench(t, { assistant: Array.from({ length: 12 }, () => turn), maker: Array.from({ length: 3 }, () => turn) });
+  t.after(() => held.resolve());
+  const id = await b.send("按钮改蓝再发布", { goal: "发布出去" });
+  await b.ended(id, 1);
+  assert.equal(pressed.length, 1, "it is held to what it can go on with now");
+  assert.deepEqual([(await board(b, id)).tasks.find(task => task.id === step)?.state, b.store.get("web-user", work).continuation_hold], ["skipped", undefined]);
+  assert.deepEqual(await goal(b, id), { state: "met", done: 1, total: 1, open: 0, stopped: 0 });
+});
+
 test("only a new conversation takes it with a message, and a part of another one keeps none", { timeout: 90_000 }, async t => {
   const b = await bench(t, { assistant: [() => HAND, () => "交出去了。", () => "好了。"], maker: [() => "蓝色好了。"] });
   const id = await b.say("把按钮改成蓝色");

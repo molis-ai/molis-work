@@ -224,13 +224,13 @@ export async function roundMaterials(deps: RunDeps, input: PrologueStartInput, i
     input.selectPrompt?.(BOARD_IDS);
     blocks.push({ text: fillPrompt(BOARD_IDS.body, { conversation, project: ids.project }), name: OPENING.boards, label: "agent-boards" });
   }
-  let goal: ReturnType<typeof goalOf>, whole: ReturnType<typeof boardGoal>;
+  let goal: ReturnType<typeof goalOf>, whole: Awaited<ReturnType<typeof boardGoal>>;
   // Every round of the conversation's own is held to the goal it has; one that can report on steps is kept to those as well.
   if (!index.parent_run) {
     await keepToSteps(session, stepBoard?.prefix, reports, input.stuck_after);
     const objective = await session.objective();
     goal = goalOf(objective);
-    whole = goal?.with_open_steps && boardGoal(objective, await conversationBoards.read(session.ref.id), session.ref.id);
+    whole = goal?.with_open_steps && await boardGoal(objective, await conversationBoards.read(session.ref.id), session.ref.id, deps.index);
   }
   if (whole) {
     input.selectPrompt?.(WHOLE_GOAL);

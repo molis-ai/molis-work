@@ -382,9 +382,14 @@ export class Dispatches {
         return { ...await view(scene.conversation(id) ?? part, handout, await boards.read(board)), ...(left_out.length ? { left_out } : {}) };
       } } : {}),
       stop: async (id, signal) => {
-        const { boards, board, session_id, part, handout } = await own(id), assertCurrent = await scene.holdParent(now(), signal);
+        const { adapter, boards, board, session_id, part, handout } = await own(id), assertCurrent = await scene.holdParent(now(), signal);
         if (handout.pending) await starts.withdraw(part, checked(assertCurrent), "conversation");
-        await scene.stop(part, assertCurrent);
+        // Said before it is stopped, as its step may end at once, and taken back where it was not: the step itself does not say who stopped it.
+        const at = openSteps(partSteps(await boards.read(board), handout.node_id)).filter(step => step.attempted).map(step => step.node_id);
+        const say = (control: ReturnType<typeof checked>, change: (stopped: readonly string[]) => readonly string[]) => at.length
+          ? inHandoutEffect(adapter, control, () => boards.handouts.write(session_id, id, now => now && { ...now, stopped: change(now.stopped ?? []) }, control.assertCurrent)) : undefined;
+        await say(checked(assertCurrent), before => [...before, ...at]);
+        try { await scene.stop(part, assertCurrent); } catch (error) { await say(NO_CHECK, before => before.filter(step => !at.includes(step))); throw error; }
         return view(scene.conversation(id) ?? part, boards.handouts.of(session_id).find(one => one.part_id === id) ?? handout, await boards.read(board));
       },
     };

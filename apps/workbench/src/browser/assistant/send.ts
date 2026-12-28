@@ -25,7 +25,7 @@ export interface Intent {
   partition: string; target: string; route: string; character?: AssistantCharacter | null; tray: AssistantMaterial[];
   files: AssistantMaterial[]; selection: SelectedText | null; removed: string[]; joined: string[];
   /** What counts as done in the conversation it begins, as it stands now: the person may go on typing while it is on its way. */
-  goal?: Selection["nextGoal"];
+  goal?: ReturnType<Selection["nextGoals"]["leave"]>;
 }
 export interface SendError extends Problem { feedback?: "page"; checkSend?(cleared?: (revision: number) => void): Promise<"sent" | "not-sent" | "unknown"> }
 type Receipt = { state: "unknown" | "not-sent" } | { state: "sent"; result: AssistantSendResult };
@@ -79,7 +79,8 @@ function buildSendBody(
   } else {
     body.scope = choices.selectedPartition();
     if (!pageSend && targeting.nextRemembering) body.remembering = targeting.nextRemembering;
-    if (!pageSend && targeting.nextGoal?.words.trim()) body.goal = targeting.nextGoal.words.trim();
+    const goal = pageSend ? "" : targeting.nextGoals.words().trim();
+    if (goal) body.goal = goal;
     const matter = extra.work_item_id ?? session.currentWorkItem?.id;
     if (body.scope === session.project?.id && matter) body.work_item_id = matter;
   }
@@ -191,8 +192,8 @@ export function createSend(options: Options) {
     const { goal } = intent;
     if (!goal) return;
     intent.goal = undefined;
-    if (goal.words.trim() !== (intent.body.goal ?? "")) writeGoal(work, goal.words);
-    if (targeting.nextGoal === goal) targeting.nextGoal = undefined;
+    if (goal.words().trim() !== (intent.body.goal ?? "")) writeGoal(work, goal.words());
+    goal.given();
   };
   const acceptSent = async (res: AssistantSendResult, intent: Intent) => {
     giveGoal(intent, res.work.work_id);
@@ -215,10 +216,10 @@ export function createSend(options: Options) {
     const result = await receipts.readReceipt(intent.partition, intent.body.request_id, intent.body.submission_id);
     if (detached(intent)) { if (result.state === "sent") receipts.forgetIntent(intent); return result.state; }
     if (result.state === "sent") {
-      if (!ownsReceipt(result.result, intent.body)) { conversation.pending.settle(intent.body.submission_id); receipts.forgetIntent(intent); recoveredWork(result.result.work); return "not-sent"; }
+      if (!ownsReceipt(result.result, intent.body)) { conversation.pending.settle(intent.body.submission_id); receipts.forgetIntent(intent); intent.goal?.back(); recoveredWork(result.result.work); return "not-sent"; }
       await acceptSent(result.result, intent);
       if (consumed && result.result.cleared_draft_revision !== undefined) cleared?.(result.result.cleared_draft_revision);
-    } else if (result.state === "not-sent") { if (intent.goal) intent.goal.leaving = false; conversation.pending.settle(intent.body.submission_id); receipts.retryable.set(intent.body.request_id, { work: intent.work, intent }); }
+    } else if (result.state === "not-sent") { intent.goal?.back(); conversation.pending.settle(intent.body.submission_id); receipts.retryable.set(intent.body.request_id, { work: intent.work, intent }); }
     return result.state === "sent" && !consumed ? "not-sent" : result.state;
   };
   async function post(text: string, extra: Extra = {}): Promise<Result> {
@@ -231,19 +232,19 @@ export function createSend(options: Options) {
     const again = rejected && rejected.body.submission_id === submission && contentOf(rejected.body) === contentOf(body) ? rejected : undefined;
     const drafted = Boolean(extra.request_id && !extra.written_by && !extra.named);
     const intent: Intent = again ?? { body, partition, drafted, owner: drafted && session.curId ? drafts.draftAdapters.get(session.curId) : undefined, unsentKey, current: scoped("current"), projectOnce: extra.projectOnce, work: session.curId, target, route, character, tray: tray.files, files: tray.files.slice(), selection: tray.sel, removed: [...tray.removed], joined: [...tray.joined] };
-    // The person's own first message of a conversation takes the words along; a page's request, or one for the project beside it, leaves them where they are.
-    if (!body.work_id && !body.written_by && !extra.projectOnce) { intent.goal = targeting.nextGoal ??= { words: "" }; intent.goal.leaving = true; }
     if (recovering && !again) {
       if (await receipts.recoverSend(kept as Stored, unsentKey, recoveredWork) !== "not-sent") return { consumed: false };
       if (receipts.sendTarget() !== target || receipts.unsentSlot() !== unsentKey || host.route("/api/assistant/send") !== route) return { consumed: false };
     }
+    // The person's own first message of a conversation takes the words along; a page's request, or one for the project beside it, leaves them where they are.
+    if (!body.work_id && !body.written_by && !extra.projectOnce) intent.goal = targeting.nextGoals.leave();
     const consumed = intent.target === target && intent.route === route;
     const here = () => receipts.sendTarget() === intent.target && receipts.unsentSlot() === intent.unsentKey && host.route("/api/assistant/send") === intent.route;
     session.problem = null; setPanel(true);
     if (drafted) { leaveCard(); conversation.pending.start(intent.body.submission_id, intent.body.request_id, text, here); if (conversation.nearBottom()) conversation.scrollOwner()?.pin(); }
     if (extra.before) {
       try { const revision = await extra.before; if (!extra.projectOnce) intent.body.draft_revision = revision; }
-      catch (error) { conversation.pending.settle(intent.body.submission_id); throw beforeSendFailure(error, readText); }
+      catch (error) { conversation.pending.settle(intent.body.submission_id); intent.goal?.back(); throw beforeSendFailure(error, readText); }
     }
     session.signal.throwIfAborted();
     if (detached(intent)) return { consumed: false };
@@ -253,7 +254,7 @@ export function createSend(options: Options) {
       const res = await api<AssistantSendResult>("/send", "POST", intent.body, intent.body.work_id ? inPartition(intent.partition, "/api/assistant/send") : intent.route);
       session.signal.throwIfAborted();
       if (detached(intent)) { receipts.forgetIntent(intent); return { consumed: false }; }
-      if (!ownsReceipt(res, intent.body)) { conversation.pending.settle(intent.body.submission_id); receipts.forgetIntent(intent); recoveredWork(res.work); return { consumed: false }; }
+      if (!ownsReceipt(res, intent.body)) { conversation.pending.settle(intent.body.submission_id); receipts.forgetIntent(intent); intent.goal?.back(); recoveredWork(res.work); return { consumed: false }; }
       return { ...await acceptSent(res, intent), consumed };
     } catch (cause) {
       if (session.signal.aborted || detached(intent)) throw cause;
@@ -261,7 +262,7 @@ export function createSend(options: Options) {
       if (needsReceiptCheck(error)) { error.checkSend = cleared => checkSent(intent, consumed, cleared); conversation.pending.settle(intent.body.submission_id, "unknown"); }
       else { conversation.pending.settle(intent.body.submission_id); receipts.forgetIntent(intent); }
       if (data.work) { retainSent(data.work); giveGoal(intent, data.work.work_id); }
-      else if (intent.goal && !error.checkSend) intent.goal.leaving = false;
+      else if (!error.checkSend) intent.goal?.back();
       if (visible) {
         if (data.work && !intent.projectOnce) enterWork(intent, data.work);
         if (data.action || linkedRecovery(recovery)) { session.problem = problemOf(error); session.problem.unsent = !error.checkSend; error.feedback = "page"; }

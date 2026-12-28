@@ -106,8 +106,8 @@ export interface Selection {
   nextChar?: null; pendingChar?: AssistantCharacter | null;
   /** 无痕 for the conversation the next message starts: from its first word on. */
   nextRemembering?: MemoryConversation;
-  /** What counts as done in it, as the person typed it. `leaving`: its first message is on its way, and what is typed meanwhile goes after it. */
-  nextGoal?: { words: string; leaving?: boolean };
+  /** What counts as done in it, as the person typed it. */
+  readonly nextGoals: ReturnType<typeof import("./goal.js").createNextGoals>;
 }
 export interface Starter { label: string; prompt?: string; key?: string; kind?: string; hint?: string; object_key?: string }
 export interface RecordElement extends HTMLElement {

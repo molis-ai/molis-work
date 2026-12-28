@@ -330,8 +330,7 @@ export function createHead(options: Options) {
   const { drawHead } = createHeadBar(options, workById, eventOf);
   /** `kept`: what the person set for the next conversation holds for it. */
   function startNew(kept = false) { askAssistant(); if (!kept) { targeting.nextChar = undefined; targeting.nextRemembering = undefined; }
-    // The words of one whose first message is on its way are that one's. Those of a message not sent yet stay with it.
-    if (targeting.nextGoal?.leaving) targeting.nextGoal = undefined;
+    targeting.nextGoals.another();
     if (session.curId || session.curEvent) return showWork(null); drawHead(); render(); }
   const markOf = (work: AssistantWork) => !work ? "" : WAITING.has(work.state) || session.urgentWorks.has(work.work_id) ? "waiting" : work.state === "running" ? "running"
     : session.unreadWorks.has(work.work_id) ? "unread" : work.state === "failed" ? "failed" : "";

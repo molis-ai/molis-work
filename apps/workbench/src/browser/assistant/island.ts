@@ -18,7 +18,7 @@ import { createConversationMaterials } from "./conversation-materials.js";
 import { createDrafts, type OpenWindows } from "./drafts.js";
 import { conversationFlights } from "./flights.js";
 import { followWork } from "./follow.js";
-import { createGoal } from "./goal.js";
+import { createGoal, createNextGoals } from "./goal.js";
 import { createHandoff } from "./handoff.js";
 import { createHead, createInfo, createWorkList, requestedWork } from "./head.js";
 import { createMaterials } from "./materials.js";
@@ -216,7 +216,8 @@ function createIslandObservers(
 
 function wireIslandPanels(nodes: NonNullable<ReturnType<typeof queryIslandNodes>>, host: Host, session: Session, readText: Host["translate"], store: Store, scoped: (name: string) => string, lifetime: AbortController) {
   const { island, panel, compose, input, thread, side, sideToggle, sideDot, blocks, titleEl, stateEl, nowEl, metaEl, empty, eventHint, usageBox, nextRow, workNav, worksToggle } = nodes;
-  const targeting: Selection = { nextScope: session.project ? "project" : "personal" };
+  const newDraftKey = () => scoped(session.curEvent ? "event-drafts:" + session.curEvent : "new-drafts");
+  const targeting: Selection = { nextScope: session.project ? "project" : "personal", nextGoals: createNextGoals(newDraftKey) };
   const display: Display = { drawerOpen: false };
   const editorState: Editor = { boundPage: null, declined: null, mountedEditor: null, draftRestoredMount: null, itemScopeDismissed: false, sending: 0 };
   const tray: Tray = { files: [], sel: null, background: null, materialRevision: 0, joined: new Set(), removed: new Set(), delegatedMaterials: new WeakSet() };
@@ -234,7 +235,6 @@ function wireIslandPanels(nodes: NonNullable<ReturnType<typeof queryIslandNodes>
     return today ? readText("workbench.assistant-reading.today", { time: value }) : readText("common.generated.formatted", { value });
   };
   const remember = () => store.set(scoped("current"), session.curId);
-  const newDraftKey = () => scoped(session.curEvent ? "event-drafts:" + session.curEvent : "new-drafts");
   const effects = createEffectAnnouncer(thread, panel, session);
   const offline = el("div", "assistant-muted"); offline.setAttribute("role", "status"); offline.append(document.createTextNode(readText("workbench.assistant-stream.offline")));
   const retry = el("button", "mw-btn mw-btn--ghost mw-btn--sm", readText("workbench.assistant-stream.refresh")); retry.type = "button"; retry.onclick = () => follower.refresh(); offline.append(retry);
@@ -317,7 +317,7 @@ function wireIslandPanels(nodes: NonNullable<ReturnType<typeof queryIslandNodes>
   const cardRoom = roomForCard(panel, lifetime.signal);
   const stripPanel = createStrip({ arrive: cardRoom.arrive, handback, kit, readText, when, conversation, thread, island, getWork, display, session, isLive, panel, layout, WAITING, workLabel, ringState });
   const records = taskRecords({ api, endTerminal: () => { void terminal.end(); }, island, panel, thread, say: readText, signal: lifetime.signal, session, host, workKind: WORK_KIND, subtasks: children, jump: stripPanel.jumpTo, release: reading.read, earlier: () => renderer.earlierPage(), paint: () => board.draw(), show: () => { setPanel(true); if (!layout.spacious()) { display.drawerOpen = false; layout.paintLayout(); } } });
-  const goal = createGoal({ island, session, targeting, api, readText, host, adoptView, layout, signal: lifetime.signal });
+  const goal = createGoal({ island, session, targeting, newDraftKey, api, readText, host, adoptView, layout, signal: lifetime.signal });
   const board = taskBoard({ openGoal: goal.open, source: task => receipts.source(thread, task), api, terminal, island, panel, thread, side, host, session, layout, records, say: readText, retry: follower.refresh, signal: lifetime.signal });
   const subtasks = { ...children, openSubtask: records.openChild };
   const pathPanel = createSidePath({ terminal, readText, blocks, switchTo, ringState, stateLabel, poll, subtasks, subtaskPhaseLabel, reload: refresh, session, api, adoptView, host, kit, WAITING });
@@ -463,7 +463,7 @@ export function createAssistant(host: Host) {
       const chosen = next?.id ? next : null;
       if (chosen?.id === session.project?.id) { session.project = chosen; mounted.paintAim(); mounted.info.paintSum(); return; }
       mounted.subtasks.closeSubtask(); session.project = chosen; mounted.materials.changeMaterialProject(); session.eventTabs = [];
-      mounted.targeting.nextChar = undefined; mounted.targeting.nextRemembering = undefined; mounted.targeting.nextGoal = undefined; mounted.targeting.nextScope = session.project ? "project" : "personal";
+      mounted.targeting.nextChar = undefined; mounted.targeting.nextRemembering = undefined; mounted.targeting.nextScope = session.project ? "project" : "personal";
       mounted.choices.resetChoosers(); mounted.catalog.resetCatalog();
       mounted.setWorks(false, false); void mounted.showWork(store.get(scoped("current"))); void mounted.listing.loadWorks();
       if (nodes.panel && !nodes.panel.hidden) { mounted.restoreList(); void mounted.choices.readUsual(); }

@@ -517,10 +517,10 @@ export async function finalizeStartedRound(
     started, session, compactionConnection, projectDirectory: materials.projectDirectory, attemptIndex,
     actionController: gateway.actionController, surface, stepBoard: materials.stepBoard,
     onAborted: fences.onAborted, actionReviews: gateway.reviews, work, extensions: gateway.extensions, reminders,
-    assertCallerCurrent: fences.assertCallerCurrent, ...(work && callerOwn ? { stoppedByPerson: { actor_id: work.permission.subject.actor_id, check: () => {
+    assertCallerCurrent: fences.assertCallerCurrent, ...(work && callerOwn ? { stoppedByPerson: () => {
       if (fences.isRevoked() || !work.endedByPerson()) throw agentErrors.review_not_permitted("Run authority revoked", { key: "workbench.prologue.error.run-revoked" });
       callerOwn();
-    } } } : {}), onSettled: () => fences.runDone.abort(),
+    } } : {}), onSettled: () => fences.runDone.abort(),
   });
   fences.cleanup.lifecycle = lifecycle;
   if (mcp) {

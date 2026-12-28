@@ -50,6 +50,9 @@ export const hostKept = (node: Node, session: string, board: string) => isWorkRo
 export const neverStood = (board: Board, node: Node) => node.state === "cancelled" && node.from?.board === board.ref.id && node.dependsOn.includes(node.from.node)
   && !board.nodes.some(one => one.from?.board === board.ref.id && one.from.node === node.id);
 
+/** Whether a round was told to stop, by the word kept with it: a stop of the Host's own says why it was. */
+export const toldToStop = ({ stop_intent, stop_category }: { readonly stop_intent?: string; readonly stop_category?: string }) => stop_intent === "stopped" && stop_category === undefined;
+
 /** Whether a step still holds others: one whose steps were all taken off is a step like any other. */
 export const holdsOthers = (board: Board, id: string) => board.nodes.some(one => one.parent === id && one.state !== "cancelled");
 

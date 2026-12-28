@@ -636,7 +636,7 @@ export function conversationPort(deps: Pick<RunDeps, "runtime" | "index" | "stat
       const { session } = await open(ref), board = await boards.read(ref.session_id);
       if (goal.task_id && !board.nodes.some(node => node.id === goal.task_id)) throw agentErrors.collaboration_unknown("The goal's task is not on the conversation board", { key: "workbench.agent-host.error.step-missing" });
       const objective = await session.setObjective(goalObjective(goal, board, ref.session_id, await session.objective(), rules));
-      if (goal.with_open_steps) await wholeGoalChanged(ref.session_id, boardGoal(objective, board, ref.session_id)!);
+      if (goal.with_open_steps) await wholeGoalChanged(ref.session_id, (await boardGoal(objective, board, ref.session_id, index))!);
     },
     async closeGoal(ref) {
       const { session } = await open(ref), whole = goalOf(await session.objective())?.with_open_steps;

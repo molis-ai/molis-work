@@ -1,6 +1,6 @@
 import { escapeHtml, icon, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { ProjectPluginMembership } from "@molis-ai/molis-work-contracts/modules/projects";
-import { renderIconSprite, THEME_BOOTSTRAP_SCRIPT as BASE_THEME_BOOTSTRAP_SCRIPT, VISUAL_FOUNDATION_CLIENT_SCRIPT } from "@molis-ai/molis-work-design-system";
+import { COPY_FEEDBACK_CLIENT_SCRIPT, FEEDBACK_CLIENT_SCRIPT, renderIconSprite, THEME_BOOTSTRAP_SCRIPT as BASE_THEME_BOOTSTRAP_SCRIPT, VISUAL_FOUNDATION_CLIENT_SCRIPT } from "@molis-ai/molis-work-design-system";
 import { createWorkbenchShellPageRenderer } from "./shell-page-renderer.js";
 import { createWorkbenchOnboardingRenderer } from "./onboarding-renderer.js";
 import {
@@ -116,8 +116,9 @@ export function renderOwnerUnavailablePage(input: {
   const back = uiText.text("workbench.plugin-store-unavailable.back-projects");
   return renderWorkbenchDocument({
     lang: locale.htmlLang(), title: uiText.text("workbench.owner-unavailable.title", { part: input.card.title }),
-    head_html: `<script>${BASE_THEME_BOOTSTRAP_SCRIPT}${locale.desktop.bootstrapScript}${OWNER_UNAVAILABLE_COPY_CLIENT_SCRIPT}</script><link rel="stylesheet" href="/assets/molis-work-settings.css"><style>body[data-owner-unavailable-page] .mw-btn { min-height: var(--control-h); min-width: var(--control-h); }</style>`,
+    head_html: `<script>${BASE_THEME_BOOTSTRAP_SCRIPT}${locale.desktop.bootstrapScript}${COPY_FEEDBACK_CLIENT_SCRIPT}${FEEDBACK_CLIENT_SCRIPT}${OWNER_UNAVAILABLE_COPY_CLIENT_SCRIPT}</script><link rel="stylesheet" href="/assets/molis-work-settings.css"><style>body[data-owner-unavailable-page] .mw-btn { min-height: var(--control-h); min-width: var(--control-h); }</style>`,
     body_attributes: { class: "settings-page project-preferences-page global-preferences-page", "data-owner-unavailable-page": true,
+      "data-copied": uiText.text("common.request-client.copied"), "data-copy-failed": uiText.text("common.request-client.could-not-copy"),
       ...(membership ? { "data-home-plugin-store-unavailable": true } : {}),
       "data-desktop-shell": "false", style: "--control-h:44px" },
     body_html: `${renderIconSprite()}<header class="project-preferences-chrome" data-tauri-drag-region="deep"><span>${escapeHtml(input.project?.display_name ?? "Molis Work")}</span><a class="mw-btn mw-btn--ghost mw-btn--icon-only" href="/" aria-label="${escapeHtml(back)}" title="${escapeHtml(back)}">${icon("x")}</a></header>

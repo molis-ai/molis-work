@@ -1,6 +1,6 @@
 {
-  "revision": "1fcdb6dcfba94e6c96e2e817e25769a4caccefd4",
-  "generatedAt": "2026-12-28T18:32:41Z",
+  "revision": "768cf2c9f65b66d8ba28d36cbd4710a640c97f31",
+  "generatedAt": "2026-12-28T18:34:10Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 6,
@@ -8984,7 +8984,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/1fcdb6dcfba94e6c96e2e817e25769a4caccefd4/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/768cf2c9f65b66d8ba28d36cbd4710a640c97f31/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10160,10 +10160,6 @@
     {
       "number": 4306,
       "title": "以实际开轮回执交付收卡和收回子任务的结果"
-    },
-    {
-      "number": 4422,
-      "title": "docs: 2026-12-26 日评文档、SSOT 与 Skill 收口"
     },
     {
       "number": 4454,

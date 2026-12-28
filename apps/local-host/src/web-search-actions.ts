@@ -6,7 +6,7 @@ import type { SourcePullMaterial, SourcePullRequest, SourcePullResult } from "@m
 import { isProxyConfigurationError } from "@molis-ai/molis-work-contracts/platform/public-address";
 import type { WebSearchQueryResponse, WebSearchSettingsView } from "@molis-ai/molis-work-contracts/services/web-search";
 import { evidenceContentRef, type EvidenceContentStore } from "@molis-ai/molis-work-storage";
-import { defaultWebSearchService, runWebSearch, setWebSearchDefault, webSearchSettings } from "@molis-ai/molis-work-service-connectors";
+import { prepareWebSearch, setWebSearchDefault, webSearchSettings } from "@molis-ai/molis-work-service-connectors";
 import { WEB_SEARCH_MANAGE, WEB_SEARCH_QUERY } from "./local-provider-permissions.js";
 import { readMaterialSource } from "@molis-ai/molis-work-service-materials";
 import { homeSiteReaders } from "./material-site-readers.js";
@@ -51,9 +51,9 @@ export const webSearchActions = {
 };
 
 /** One search through the person's default source, with the plugin that source is from up. */
-const search: typeof runWebSearch = (home, input, call) => {
-  const service = defaultWebSearchService(home);
-  return withDeclaringPlugins(home, call.partitionId ?? PERSONAL_SPACE_PROJECT_ID, one => one.kind === "web_search" && one.service_id === service, () => runWebSearch(home, input, call));
+const search = (...[home, input, call]: Parameters<typeof prepareWebSearch>) => {
+  const { service, run } = prepareWebSearch(home, input, call);
+  return withDeclaringPlugins(home, call.partitionId ?? PERSONAL_SPACE_PROJECT_ID, one => one.kind === "web_search" && one.service_id === service, run);
 };
 
 export function webSearchHandlers(home: string): ActionHandlerBinding[] {
@@ -67,7 +67,7 @@ export function webSearchHandlers(home: string): ActionHandlerBinding[] {
 }
 
 // A plugin's web query (`services.sourcePull`, kind `web_query`; 113-5 ⑥, B-15): one search through the person's default web search
-// source (`runWebSearch`, the same entry as `web_search.query@1`), then the page of each of the first `read_pages` results read by the Host's
+// source (`search`, the same entry as `web_search.query@1`), then the page of each of the first `read_pages` results read by the Host's
 // public link reader (`readMaterialSource`, C-04: public addresses only, every redirect checked again). How many pages is the plugin's
 // own declaration. Each body is told to the plugin (`run.hold`) before it is written. No search record is kept: the pull is not replayed.
 

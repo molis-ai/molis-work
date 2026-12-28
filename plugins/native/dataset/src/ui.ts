@@ -34,13 +34,13 @@ export const DATASET_STYLES = `
     }
   }
   .dataset-note { margin: 0; font-size: 12px; line-height: 1.6; color: var(--muted); &.is-error { color: var(--red); } }
-  .dataset-status-note { flex: none; inline-size: min(100% - 48px, var(--measure-wide)); max-block-size: 40vh; margin: 4px auto 8px; overflow: auto; }
+  .dataset-status-note { flex: none; max-block-size: 40vh; margin-block: 4px 8px; margin-inline: var(--mw-wide-insets, max(24px, (100% - var(--measure-wide)) / 2)); overflow: auto; }
   .dataset-ai-reply { display: block; color: var(--ink); white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
 
   /* One axis for the title, the table and what is done with it. The scroller keeps the full width. */
   .dataset-workspace {
     display: flex; flex-direction: column; gap: 16px; flex: 1; min-height: 0; overflow: auto;
-    padding: 24px max(24px, calc((100% - var(--measure-wide)) / 2)) 48px; container: dataset-sheet / size;
+    padding-block: 24px 48px; padding-inline: var(--mw-wide-insets, max(24px, (100% - var(--measure-wide)) / 2)); container: dataset-sheet / size;
     > * { flex-shrink: 0; min-width: 0; }
   }
   /* Written straight onto the page: a field shows its ground under the pointer and its edge while it is being written in. */

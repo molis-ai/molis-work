@@ -1214,8 +1214,23 @@ test("IM-13 by touch on a phone a chosen topic shows its messages, what goes alo
   await pointOf(page, `${rail} ${stepTitle}`);
   await page.command("Input.insertText", { text: "Sideways" });
   await pointOf(page, `${rail} ${stepTitle}`);
+  const fieldInView = async (selector: string) => {
+    const bounds = await page.evaluate<[number, number, number, number]>(`(() => {
+      const field = document.querySelector('${rail} ${selector}'), box = field.getBoundingClientRect();
+      const area = field.closest('[data-discussion-step]').getBoundingClientRect();
+      return [area.top, box.top, box.bottom, area.bottom];
+    })()`);
+    const [top, start, end, bottom] = bounds;
+    assert.ok(top <= start && start < end && end <= bottom, `the whole focused field stays inside the step: ${bounds}`);
+  };
   await page.evaluate(`document.querySelector('${rail} ${stepFirst}').focus()`);
-  await pointOf(page, `${rail} ${stepFirst}`);
+  await fieldInView(stepFirst);
+  await tap(page, `${rail} ${stepFirst}`);
+  await page.command("Input.insertText", { text: "A first message" });
+  await page.evaluate(`document.querySelector('${rail} ${stepTitle}').focus()`);
+  await pointOf(page, `${rail} ${stepTitle}`);
+  await fieldInView(stepTitle);
+  assert.deepEqual(await page.evaluate(`[document.activeElement.value, document.querySelector('${rail} ${stepFirst}').value]`), ["Sideways", "A first message"]);
   await page.evaluate(`document.querySelector('${rail} [data-discussion-step] button[type=submit]').scrollIntoView({ block: 'nearest' })`);
   await pointOf(page, `${rail} [data-discussion-step] button[type=submit]`);
   await page.command("Emulation.setDeviceMetricsOverride", { width: 390, height: 780, mobile: true, deviceScaleFactor: 2 });

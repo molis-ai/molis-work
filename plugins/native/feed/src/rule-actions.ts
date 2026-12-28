@@ -18,8 +18,8 @@ const define = <O>() => <const S extends ActionSchema>(suffix: string, title: st
   return createActionDefinition<InferActionInput<S>, O>(`feed.rules.${suffix}`, shape, {
     title, description, ...(execution ? { execution } : {}), kind: shape === "query" ? "query" : "operation", audiences: ["user", "agent", "workflow", "mcp"],
     permissions: permissions ?? (shape === "query" ? ["feed:read"] : ["feed:read", "feed:write"]), subject_kinds: ["feed_item", "source"], input_schema, output_schema,
-    // They keep or try a rule, which is neither an item nor a source. `evaluate` changes the items it is given.
-    ...(shape === "query" || suffix === "evaluate" ? {} : { result_subject: false as const }),
+    // They keep or try a rule, which is neither an item nor a source. `evaluate` goes through several items at once.
+    ...(shape === "query" ? {} : { result_subject: false as const }),
     ...(["evaluate", "preview-judgment"].includes(suffix) ? { scheduling: "concurrent" as const } : {}),
   });
 };

@@ -464,6 +464,7 @@ async function onAct(page: BriefPage, action: string, value: string): Promise<vo
 }
 
 export function mountWorkBrief(host: WorkBriefHost): void {
+  host.bindDirectoryPage?.({ capability_id: "work-brief.directory.list", title: globalThis.t.text("work-brief.directory.name") });
   const drawn: Drawn = { markup: "", placed: new Map() };
   const page = briefPage(host, view => draw(view, drawn));
   if (!page) return;

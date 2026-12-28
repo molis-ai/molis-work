@@ -4,6 +4,7 @@ import { createProject } from "@molis-ai/molis-work-test-kit/local-host-http";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { enablePersonalPlugin, openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
+import { widenSidePanel } from "./fixtures/side-panel-width.js";
 
 const chrome = sharedGoalChrome();
 const id = builtinPluginUuid("pages");
@@ -41,6 +42,8 @@ test("Pages keeps the document controls operable across splits while saving, wit
   })()`);
   await page.click("[data-pages-comments-open]");
   await comments.waitFor(`document.querySelector('[data-comment-title]')?.textContent.includes(${JSON.stringify(title)})`);
+  const panelWidth = await browser.evaluate<number>(widenSidePanel);
+  await comments.waitFor(`Math.abs(innerWidth - ${panelWidth}) <= 2`);
   await page.waitFor("innerWidth < 650");
   const positions = `${JSON.stringify(buttons)}.map(s => { const { x, y } = document.querySelector(s).getBoundingClientRect(); return [x, y]; })`;
   const initial = await page.evaluate(positions);

@@ -10,7 +10,7 @@ function projectedAppearance(): AppearanceProjection | undefined {
 }
 
 /** The trusted parent supplies the initial and current appearance over the existing port. */
-export function frameEnvironment(port: MessagePort, scope: FrameScope, root: HTMLElement, frame: HTMLIFrameElement) {
+export function frameEnvironment(port: MessagePort, scope: FrameScope, root: HTMLElement, frame: HTMLIFrameElement, page = false) {
   let sentRevision: string | undefined;
   // The pages around this document report whether it is shown through the scope; only this page's own elements are measured here.
   const visible = () => !frame.hidden && root.checkVisibility({ visibilityProperty: true }) && scope.visible;
@@ -23,39 +23,68 @@ export function frameEnvironment(port: MessagePort, scope: FrameScope, root: HTM
   };
   scope.listen(window, "molis-work:ui-environment-changed", () => publish(visible()));
 
-  // A list can share the input's column without being its receiver. Send horizontal
-  // margins only. The draft, its height and the active destination stay private.
+  // Share only the geometry of the input slot. Its contents can temporarily
+  // narrow (e.g. the return control) without moving the reading column.
   const directory = document.querySelector<HTMLElement>("[data-directory-pane]");
   const workspace = directory?.closest<HTMLElement>("[data-workspace]");
   const list = directory?.querySelector<HTMLElement>("[data-directory-list]");
-  const input = document.querySelector<HTMLElement>("[data-work-line-slot] .work-line-input");
-  let sentInsets: string | undefined;
+  const input = page && document.querySelector<HTMLElement>("[data-work-line-slot]");
+  let sentColumn: string | undefined;
+  let last: { left: number; right: number; axis: number } | undefined;
+  let sequence = 0, pending = 0;
+  const release = () => {
+    if (pending) {
+      frame.style.left = "0";
+      frame.style.width = "100%";
+      pending = 0;
+    }
+    last = undefined;
+    sentColumn = undefined;
+  };
   const align = () => {
-    if (!input || !visible()) return;
+    if (!input || !visible() || pending) return;
     const pane = frame.closest(".tab-pane");
-    const single = pane?.matches("[data-at-start][data-at-end]") || pane?.closest(".tab-workspace-panes[data-focused-only]");
+    if (!pane) return;
     const at = input.getBoundingClientRect(), sheet = frame.getBoundingClientRect();
     if (!at.width || !sheet.width) return;
-    const inset = innerWidth <= 760 ? Math.max(0, at.left - sheet.left) : 12;
-    const slack = Math.max(inset * 2, sheet.width - at.width);
-    const start = Math.max(inset, Math.min(at.left - sheet.left, slack - inset));
-    const insets = single ? `${start}px ${slack - start}px` : "";
-    if (insets === sentInsets) return;
-    sentInsets = insets;
-    port.postMessage({ type: "page-column", insets });
+    const split = document.body.hasAttribute("data-assistant-paired") ||
+      pane.closest(".tab-workspace[data-split] .tab-workspace-panes:not([data-focused-only])");
+    const axis = at.left + at.width / 2;
+    const single = !split && innerWidth > 760;
+    // The directory moves the iframe before an ordinary message can move its contents.
+    // Keep its previous width against the unchanged right edge until the child uses that edge.
+    if (single && last && last.axis === axis && last.right === sheet.right && last.left !== sheet.left) {
+      frame.style.left = "auto";
+      frame.style.width = `${last.right - last.left}px`;
+      pending = ++sequence;
+      port.postMessage({ type: "page-column-edge", id: pending, end: sheet.right - axis });
+      return;
+    }
+    last = single ? { left: sheet.left, right: sheet.right, axis } : undefined;
+    const center = split ? null : axis - sheet.left;
+    const gap = innerWidth <= 760 ? Math.max(0, at.left - sheet.left) : 12;
+    const key = `${center},${at.width},${gap}`;
+    if (key === sentColumn) return;
+    sentColumn = key;
+    port.postMessage({ type: "page-column", center, width: at.width, gap });
   };
   if (input) scope.whenVisible(signal => {
     const sizes = new ResizeObserver(align);
-    sizes.observe(frame);
+    sizes.observe(root);
     sizes.observe(input);
     window.addEventListener("resize", align, { signal, passive: true });
-    return () => sizes.disconnect();
+    return () => { sizes.disconnect(); release(); };
   });
 
   return {
     initial: projectedAppearance(),
     visible,
-    reset() { sentRevision = undefined; sentInsets = undefined; },
+    reset() { sentRevision = undefined; release(); },
+    columnReady(id: number) {
+      if (!pending || id !== pending) return;
+      release();
+      align();
+    },
     publishState(shown: boolean) {
       const theme = Object.fromEntries(["theme", "resolvedTheme", "density", "terminalTheme", "resolvedTerminalTheme", "windowActive"]
         .map(key => [key, document.documentElement.dataset[key] ?? ""]));
@@ -71,11 +100,12 @@ export function frameEnvironment(port: MessagePort, scope: FrameScope, root: HTM
       changes.observe(root, { attributes: true, attributeFilter: ["hidden"] });
       changes.observe(document.documentElement, { attributes: true,
         attributeFilter: ["data-theme", "data-resolved-theme", "data-density", "data-terminal-theme", "data-resolved-terminal-theme", "data-window-active"] });
+      changes.observe(document.body, { attributes: true, attributeFilter: ["data-assistant-paired"] });
       if (directory) changes.observe(directory, { attributes: true, attributeFilter: ["data-desktop-directory"] });
       if (list) changes.observe(list, { attributes: true, attributeFilter: ["hidden"] });
       if (workspace) changes.observe(workspace, { attributes: true, attributeFilter: ["data-directory", "data-assistant-directory"] });
       const tabs = document.querySelector("[data-tab-workspace]");
-      if (tabs) changes.observe(tabs, { attributes: true, attributeFilter: ["data-exclusive", "data-solo", "data-split-narrow"] });
+      if (tabs) changes.observe(tabs, { attributes: true, attributeFilter: ["data-exclusive", "data-solo", "data-split", "data-split-narrow"] });
       return changes;
     },
   };

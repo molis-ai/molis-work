@@ -624,6 +624,12 @@ test("Feed shows the full directory in the page, then replaces it with the artic
   await view.waitFor(`${article} && !${list}.checkVisibility()
     && document.querySelector('[data-feed-detail="${item}"][data-feed-detail-read=read]')
     && document.activeElement.matches('[data-feed-entry-detail="${item}"] [data-feed-collapse]')`);
+  const frameLeft = await b.evaluate<number>(`document.querySelector('iframe[data-plugin-frame="${plugin}"]').getBoundingClientRect().left`);
+  const center = await view.evaluate<number>(`(() => {
+    const box = document.querySelector('[data-feed-detail="${item}"]').getBoundingClientRect();
+    return (box.left + box.right) / 2;
+  })()`);
+  assert.ok(frameLeft > 0 && Math.abs(frameLeft + center - 900) <= 1, "the article stays on the window axis with the directory open");
   await shot(b, "directory-in-place");
   await press("Escape", 27);
   await view.waitFor(`${all} && document.activeElement.matches('[data-feed-entry-id="${item}"]')`);

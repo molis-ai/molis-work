@@ -343,7 +343,7 @@ test("OCL-05: real Host resolves live, rewritten and deleted subjects on records
   layer.flush();
 
   const resolvedBefore = await client.invoke(personCaller, observationActions.recordsQuery, {
-    use: "lookback",
+    use: "lookback", fact: "assistant.todo_linked",
     subject: { kind: "todo_item", id: todoId },
     resolve_subjects: true,
   });
@@ -378,7 +378,7 @@ test("OCL-05: real Host resolves live, rewritten and deleted subjects on records
   const updated = await client.invoke(personCaller, todoActions.update, { id: todoId, expected_revision: created.item.revision, title: "改写后的标题" }) as { item: { revision: number } };
   assert.ok(updated.item.revision > created.item.revision, "the business object was rewritten");
   const resolvedAfterRewrite = await client.invoke(personCaller, observationActions.recordsQuery, {
-    use: "lookback",
+    use: "lookback", fact: "assistant.todo_linked",
     subject: { kind: "todo_item", id: todoId },
     resolve_subjects: true,
   });
@@ -397,7 +397,7 @@ test("OCL-05: real Host resolves live, rewritten and deleted subjects on records
   // Delete the Todo item; subsequent resolution reports `"missing"` on both `records.query` and `evidence.get`, while the history record itself remains!
   await client.invoke(personCaller, todoActions.remove, { id: todoId, expected_revision: updated.item.revision });
   const resolvedAfter = await client.invoke(personCaller, observationActions.recordsQuery, {
-    use: "lookback",
+    use: "lookback", fact: "assistant.todo_linked",
     subject: { kind: "todo_item", id: todoId },
     resolve_subjects: true,
   });

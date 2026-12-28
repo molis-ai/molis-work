@@ -222,13 +222,14 @@ test("Inbox opens the directory's attention entry in the page and keeps its deta
   // UXP-06 (Inbox). The workbench resizes the pane. The message, title and actions share the same reading column.
   const centered = async () => {
     await inbox.waitFor("document.querySelector('[data-inbox-detail]:not([hidden])')?.checkVisibility()");
+    const axis = await b.evaluate<number>(`innerWidth / 2 - document.querySelector('iframe[data-plugin-frame="${owner}"]').getBoundingClientRect().left`);
     const { width, measure, offset, aligned } = await inbox.evaluate<{ width: number; measure: number; offset: number; aligned: boolean }>(`(() => {
       const entry = document.querySelector('[data-inbox-detail]:not([hidden])');
       const title = entry.querySelector('h1').getBoundingClientRect();
       const first = entry.querySelector('[data-inbox-action=done]').getBoundingClientRect();
       const preview = entry.querySelector('.inbox-summary').getBoundingClientRect();
       const pane = entry.getBoundingClientRect();
-      return { width: pane.width, measure: title.width, offset: (title.left + title.right - pane.left - pane.right) / 2,
+      return { width: pane.width, measure: title.width, offset: (title.left + title.right) / 2 - ${axis},
         aligned: Math.abs(title.left - first.left) < 1 && Math.abs(title.left - preview.left) < 1 };
     })()`);
     assert.equal(measure, 680);
@@ -241,7 +242,7 @@ test("Inbox opens the directory's attention entry in the page and keeps its deta
   await b.click("[data-directory-toggle]");
   await b.waitFor("document.querySelector('[data-workspace]').dataset.directory === 'closed'");
   await inbox.waitFor(`document.querySelector('[data-inbox-detail]:not([hidden])').clientWidth > ${withDirectory}`);
-  assert.ok(await centered() > withDirectory, "the reading column stays centered in the wider pane");
+  assert.ok(await centered() > withDirectory, "the pane widens without moving the reading column");
   assert.equal(await inbox.evaluate("document.querySelector('[data-inbox-detail]:not([hidden])').dataset.inboxDetail"), key);
 
   await b.setViewport(390, 844);

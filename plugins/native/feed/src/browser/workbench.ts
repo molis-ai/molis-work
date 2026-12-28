@@ -198,9 +198,11 @@ export function renderPersistedFeedItemDetail(model: PersistedFeedDetailModel, s
   const { item, primitives: p } = model;
   const itemUrl = p.safeExternalHref(item.url);
   const body = p.richText(item.body || item.summary) || `<p>${uiText("feed.ui.message-has-no-displayable-body")}</p>`;
-  // A summary cut from the opening of the text (a mail's first words) would be read twice above it.
+  const title = feedDisplayTitle(item);
+  // Some sources repeat the title as the summary or take it from the first words of the body.
   const oneLine = (text: string) => text.replace(/\s+/gu, " ").trim();
-  const lead = oneLine(item.body ?? "").startsWith(oneLine(item.summary)) ? "" : p.plainText(item.summary);
+  const summary = oneLine(item.body ?? "").startsWith(oneLine(item.summary)) ? "" : p.plainText(item.summary);
+  const lead = oneLine(summary) === oneLine(title) ? "" : summary;
   const effectiveDisposition = item.disposition === "inbox" ? "feed" : item.disposition;
   const actions = renderItemActions(item, model.inbox_active, model.promote_available !== false, p);
   const destination = destinationCopy(model.inbox_active ? "inbox" : effectiveDisposition);
@@ -212,7 +214,7 @@ export function renderPersistedFeedItemDetail(model: PersistedFeedDetailModel, s
   // One page on the reading measure (`--measure-reading`), not a card on the page: the bar above already names the source and the
   // footer says where the message stands, so the head is the title, who and when, and the summary as its lead.
   return `<article class="feed-reader" data-feed-detail="${p.escape(model.entry_id)}" data-feed-detail-item-type="feed" data-feed-detail-read="${item.read_at ? "read" : "unread"}"${selected ? "" : " hidden"}>
-    <header class="feed-reader-head"><h1>${p.escape(feedDisplayTitle(item))}</h1>${lead ? `<p>${p.escape(lead)}</p>` : ""}<div class="feed-detail-meta">${item.author ? `<span>${p.icon("user")}${p.escape(item.author)}</span>` : ""}${sourceTime ? `<time datetime="${p.escape(sourceTime)}">${p.formatDate(sourceTime)}</time>` : ""}${item.source_id ? `<button class="mw-btn mw-btn--link" type="button" data-open-source-record="${p.escape(item.source_id)}">${p.icon("settings")}${uiText("feed.ui.view-source")}</button>` : ""}${itemUrl ? `<a href="${p.escape(itemUrl)}" target="_blank" rel="noopener noreferrer">${uiText("feed.ui.open-original")}${p.icon("arrow")}</a>` : ""}</div></header>
+    <header class="feed-reader-head"><h1>${p.escape(title)}</h1>${lead ? `<p>${p.escape(lead)}</p>` : ""}<div class="feed-detail-meta">${item.author ? `<span>${p.icon("user")}${p.escape(item.author)}</span>` : ""}${sourceTime ? `<time datetime="${p.escape(sourceTime)}">${p.formatDate(sourceTime)}</time>` : ""}${item.source_id ? `<button class="mw-btn mw-btn--link" type="button" data-open-source-record="${p.escape(item.source_id)}">${p.icon("settings")}${uiText("feed.ui.view-source")}</button>` : ""}${itemUrl ? `<a href="${p.escape(itemUrl)}" target="_blank" rel="noopener noreferrer">${uiText("feed.ui.open-original")}${p.icon("arrow")}</a>` : ""}</div></header>
     <section class="feed-detail-body"><h2>${uiText("feed.ui.content")}</h2><div class="feed-rich-content">${body}</div>${item.body_omitted ? `<p class="feed-body-omitted">${uiText("feed.reader.body-omitted")}</p>` : ""}</section>
     ${model.attachments?.length ? renderAttachments(item.item_id, model.attachments, p) : ""}
     ${item.tags.length ? `<section class="feed-detail-tags" aria-label="${uiText("feed.ui.tags")}">${item.tags.map((tag) => `<span>${p.escape(tag)}</span>`).join("")}</section>` : ""}

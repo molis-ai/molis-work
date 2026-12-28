@@ -16532,7 +16532,7 @@
     "workbench.settings-memory.take": "Import, export, and clear",
     "workbench.settings-memory.open": "Saved memories",
     "workbench.settings-memory.open-hint": "Organized by category and card. View, edit, or delete them under Memory.",
-    "workbench.settings-memory.open-it": "Open memory",
+    "workbench.settings-memory.open-it": "View memories",
     "workbench.settings-memory.export-hint": "Save memories and their categories and cards in one file. Detected credentials and absolute paths are masked. Check the file before sharing.",
     "workbench.settings-memory.import": "Import",
     "workbench.settings-memory.import-hint": "Choose a previously exported memory file. Existing entries are skipped.",

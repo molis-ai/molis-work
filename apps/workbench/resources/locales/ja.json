@@ -15111,7 +15111,7 @@
     "workbench.settings-memory.take": "インポート・エクスポート・消去",
     "workbench.settings-memory.open": "保存済みのメモリ",
     "workbench.settings-memory.open-hint": "分類とカードごとに整理されています。「メモリ」で閲覧、編集、削除できます。",
-    "workbench.settings-memory.open-it": "メモリを開く",
+    "workbench.settings-memory.open-it": "メモリを見る",
     "workbench.settings-memory.export-hint": "メモリと関連する分類・カードを1つのファイルに保存します。検出した認証情報と絶対パスは伏せます。共有前に内容を確認してください。",
     "workbench.settings-memory.import": "インポート",
     "workbench.settings-memory.import-hint": "以前エクスポートしたファイルを選択します。すでに存在する項目はスキップされます。",

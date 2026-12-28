@@ -15246,7 +15246,7 @@
     "workbench.settings-memory.take": "导入、导出与清空",
     "workbench.settings-memory.open": "已保存的记忆",
     "workbench.settings-memory.open-hint": "记忆按分类和卡片整理，可在「记忆」中查看、编辑或删除。",
-    "workbench.settings-memory.open-it": "打开记忆",
+    "workbench.settings-memory.open-it": "查看记忆",
     "workbench.settings-memory.export-hint": "将记忆和相关分类、卡片存成一个文件。会遮盖识别到的凭据和绝对路径，分享前请检查文件。",
     "workbench.settings-memory.import": "导入",
     "workbench.settings-memory.import-hint": "选择之前导出的记忆文件。已存在的条目将自动跳过。",

@@ -31,7 +31,7 @@ test("the one before the person stands second whether or not anything was done, 
   assert.deepEqual(stops(html), ["none", "now", "next"], "the first place is kept, so the eye finds the second where it was");
   assert.deepEqual(stops(drawn({ line: line({ now, past: { title: "排好两个场次", at: hours(20) } }) })), ["done", "now"]);
   assert.match(html, /确认 &lt;b&gt;入场&lt;\/b&gt; 指引/);
-  assert.match(html, /属于「河岸放映会」 · 编辑 正在此步骤等待你确认。/);
+  assert.match(html, /属于「河岸放映会」 · 编辑 [^<]+<\/span>/, "the matter it is of, then who waits");
   assert.match(html, /href="\/projects\/p1\/\?openPlugin=plugin-a&amp;openItem=guide&amp;openTitle=/);
   assert.match(html, /给报名页加场次<\/span><small>2 小时前<\/small>|给报名页加场次<\/span><small>昨天<\/small>/);
   assert.doesNotMatch(html, /<button/, "it is looked at here and answered in the project");

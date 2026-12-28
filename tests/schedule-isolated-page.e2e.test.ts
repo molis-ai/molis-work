@@ -49,6 +49,59 @@ async function schedulePage(t: TestContext, model: Parameters<typeof openGoalBro
   };
 }
 
+test("a schedule refresh keeps the draft words and the chosen recurrence while a different task changes", { timeout: 120_000 }, async t => {
+  const page = await schedulePage(t); if (!page) return;
+  const { child, client, caller } = page;
+  const other = await page.create("晨报", { repeat: daily("06:00") });
+  await page.open();
+  await child.click(act("new"));
+  await child.waitFor("document.querySelector('[data-schedule-form]')");
+  await child.evaluate(`(() => {
+    const { elements } = document.querySelector('[data-schedule-form]');
+    elements.title.value = "月报";
+    elements.instructions.value = "整理当月进展。";
+    for (const field of [elements.title, elements.instructions]) field.dispatchEvent(new Event("input", { bubbles: true }));
+  })()`);
+  const before = await page.text("[data-schedule-timing]");
+  assert.ok(before);
+  await child.click(".sch-repeat > summary");
+  await child.click('[data-rec="unit"][data-value="month"]');
+  const summary = await page.text("[data-schedule-timing]");
+  assert.ok(summary && summary !== before);
+  await client.invoke(caller, scheduleActions.update, { task_id: other.id, title: "早间简报" });
+  await child.waitFor(`document.querySelector('${row(other.id)} .sch-title')?.textContent === '早间简报'`, 20_000);
+  assert.deepEqual(await child.evaluate(`(() => {
+    const { elements } = document.querySelector('[data-schedule-form]');
+    return [elements.title.value, elements.instructions.value, document.querySelector(".sch-repeat").open];
+  })()`), ["月报", "整理当月进展。", true]);
+  assert.equal(await page.text("[data-schedule-timing]"), summary);
+  await child.click(act("save"));
+  await child.waitFor("!document.querySelector('[data-schedule-form]') && document.querySelectorAll('[data-schedule-row]').length === 2");
+  const created = (await page.list()).find(item => item.id !== other.id);
+  assert.ok(created);
+  assert.deepEqual([created.title, created.instructions, created.repeat?.rule.unit], ["月报", "整理当月进展。", "month"]);
+});
+
+test("renaming a paused schedule preserves both recurrence limits without enabling it", { timeout: 120_000 }, async t => {
+  const page = await schedulePage(t); if (!page) return;
+  const { child, client, caller } = page;
+  const day = (offset: number) => new Date(Date.now() + offset * 86_400_000).toISOString().slice(0, 10);
+  const repeat = { ...daily("10:00"), start: day(2), rule: { unit: "day", every: 1, count: 3, until: day(8) } };
+  const task = await page.create("跟进报名", { repeat });
+  await client.invoke(caller, scheduleActions.setEnabled, { id: task.id, enabled: false });
+  await page.open();
+  await child.click(row(task.id));
+  await child.waitFor(`document.querySelector('${act("on")}')`);
+  await child.click(act("edit"));
+  await child.waitFor("document.querySelector('[data-schedule-form]')");
+  await child.evaluate("document.querySelector('[data-schedule-form]').elements.title.value='跟进活动报名'");
+  await child.click(act("save"));
+  await child.waitFor(`!document.querySelector('[data-schedule-form]') && document.querySelector('${row(task.id)} .sch-title')?.textContent === '跟进活动报名'`);
+  const [saved] = await page.list();
+  assert.ok(saved);
+  assert.deepEqual([saved.id, saved.title, saved.repeat, saved.state, saved.next_at], [task.id, "跟进活动报名", repeat, "paused", null]);
+});
+
 test("Schedule centres the empty state below the heading, including after cancelling a new task", { timeout: 90_000 }, async t => {
   const page = await schedulePage(t); if (!page) return;
   const { browser, child } = page;
@@ -94,6 +147,7 @@ test("125-4b the page sets a repeating time, changes it, turns it off and on, an
   await child.waitFor("document.activeElement?.getAttribute('name') === 'instructions' && document.activeElement.hasAttribute('aria-invalid')");
   await child.evaluate("(()=>{const {elements}=document.querySelector('[data-schedule-form]');elements.instructions.value='把这周的进展写成三句话。';elements.title.value='周报';})()");
   await shot(browser, "form");
+  await child.click(".sch-repeat > summary");
   await child.click('[data-rec="unit"][data-value="month"]');
   await child.waitFor("document.querySelector('select[data-rec=\"on\"]')");
   await child.evaluate("(()=>{const on=document.querySelector('select[data-rec=\"on\"]');on.value='last';on.dispatchEvent(new Event('change',{bubbles:true}));})()");

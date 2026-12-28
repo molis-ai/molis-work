@@ -300,7 +300,7 @@ async function deleteTable(page: DatasetPage, found: HTMLElement): Promise<void>
     if (!same()) return;
     clearTimeout(s.saveTimer);
     if (s.saveRun) await s.saveRun.catch(() => {});
-    if (same()) await page.request("POST", datasetUrl(page, table.id, "/delete"), {});
+    if (same()) await page.request("POST", datasetUrl(page, table.id, "/delete"), discard ? { discard_version: table.version } : {});
   })) return;
   if (same()) page.closeEditor();
   if (page.scope.alive) await page.loadList();

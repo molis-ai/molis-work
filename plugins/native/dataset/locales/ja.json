@@ -48,6 +48,7 @@
     "dataset.error.fixed-unavailable": "現在の環境では、このデータテーブルを固定版として保存できません。",
     "dataset.error.fixed-required": "新しいデータテーブルを作成するには、元のテーブルの固定版を選んでください。",
     "dataset.error.move-conflict": "移動先にこのデータテーブルがすでに存在し、内容またはバージョン履歴が異なるため、上書きしませんでした。",
+    "dataset.error.discard-changed": "データ表に変更または保存済みの履歴があるため、削除しませんでした。再読み込みして確認してください。",
     "dataset.error.changed-before-move": "移動中にデータテーブルが更新されました。再読み込みしてから、もう一度移動してください。",
     "dataset.error.changed-before-save": "別の場所でデータテーブルが変更されたため保存できませんでした。残したい内容を先にコピーしてから再読み込みし、確認して保存してください。",
     "dataset.error.csv-header-required": "CSV の最初の行に列名を入力してください。",

@@ -8,7 +8,7 @@ export const GOAL_CANVAS_STYLES = `
   .goal-canvas-shell .goal-canvas-map { position: absolute; inset: 0; width: 100%; height: 100%; display: block; padding: 0; margin: 0; overflow: hidden; background: transparent; }
   .goal-canvas-shell .goal-kanban { position: absolute; inset: 0; display: none; overflow-x: auto; overflow-y: hidden; overscroll-behavior: contain; background: var(--canvas); }
   /* Below the toolbar, not under it: no row scrolls through its buttons. */
-  .goal-canvas-shell .goal-stage-list { display: none; position: absolute; inset: calc(var(--goal-toolbar-h) + 20px) 0 0; z-index: 0; overflow: auto; overscroll-behavior: contain; padding: 0 var(--goal-axis, 24px) 32px; }
+  .goal-canvas-shell .goal-stage-list { display: none; position: absolute; inset: calc(var(--goal-toolbar-h) + 20px) 0 0; z-index: 0; overflow: auto; overscroll-behavior: contain; padding-block: 0 32px; padding-inline: var(--mw-wide-insets, var(--goal-axis, 24px)); }
   .goal-canvas-shell[data-board-view="list"] .goal-stage-list { display: block; }
   .goal-canvas-shell[data-board-view="list"] { background: none; }
   .goal-canvas-shell[data-board-view="list"] > [data-goal-momentum] { display: none !important; }
@@ -338,7 +338,8 @@ export const GOAL_CANVAS_STYLES = `
   /* The board fills the pane (本人 12-18), so its toolbar does too: one start and end line for the toolbar and the columns, the
      axis's 20px floor, which is also where the list and canvas sit on a pane narrower than the wide measure. */
   .goal-canvas-shell[data-board-view="kanban"] { --goal-axis: 20px; }
-  .mw-page-head[data-goal-stage-chrome] { position: absolute; top: 32px; left: var(--goal-axis, 20px); right: var(--goal-axis, 20px); z-index: 20; pointer-events: none; }
+  .mw-page-head[data-goal-stage-chrome] { position: absolute; top: 32px; inset-inline: var(--mw-wide-insets, var(--goal-axis, 20px)); z-index: 20; pointer-events: none; }
+  .goal-canvas-shell[data-board-view="kanban"] .mw-page-head[data-goal-stage-chrome] { inset-inline: var(--goal-axis); }
   /* The heading and its rows span the canvas; only what can be pressed in them takes the pointer. */
   [data-goal-stage-chrome] :is(a, button, input, label, .mw-anchored-menu, .mw-popover, [popover]) { pointer-events: auto; }
   body.immersive-workbench [data-goal-stage-chrome] .tree-chrome,

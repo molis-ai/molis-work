@@ -120,10 +120,11 @@ export function pluginAttentionFor(manifest: PluginManifest, context: PluginStar
     setStatus: async (entry, status, seenRevision) => {
       const scope = gate.write(PLUGIN_ATTENTION_WRITE_PERMISSION);
       if (!Number.isSafeInteger(seenRevision) || seenRevision < 1) throw new ActionError("actions.input_invalid", "Attention revision must be a positive integer", { text_key: "common.error.invalid" });
+      const target = { owner_plugin_uuid: entry?.owner_plugin_uuid, entry_id: entry?.entry_id };
       // A call stopped, revoked or cancelled while it waited writes nothing (S-18): its `beforeEffect`, then the same checks again.
       await awaitPluginEffect();
       gate.write(PLUGIN_ATTENTION_WRITE_PERMISSION);
-      return handleAttentionEntry(attentionIn(main, home, projectId), entry, status, seenRevision, actorOf(scope, ports.actor_id));
+      return handleAttentionEntry(attentionIn(main, home, projectId), target, status, seenRevision, actorOf(scope, ports.actor_id));
     },
   });
 }
@@ -168,10 +169,12 @@ export function pluginContextLedgerFor(manifest: PluginManifest, context: Plugin
 }
 
 const refsOf = (value: readonly string[], what: string): string[] => {
-  if (!Array.isArray(value) || !value.every(ref => typeof ref === "string")) {
+  // The plugin may refill the same batch while the Host waits to write. Check and use one snapshot.
+  const refs = Array.isArray(value) ? Array.from(value) : null;
+  if (!refs || !refs.every(ref => typeof ref === "string")) {
     throw new ActionError("actions.input_invalid", `Evidence ${what} requires an array of content references`, { text_key: "common.error.invalid" });
   }
-  return value;
+  return refs;
 };
 
 /**
@@ -213,19 +216,19 @@ export function pluginEvidenceFor(context: PluginStartContext, partitionId: stri
     scope.signal?.throwIfAborted();
     return { permissions: [PLUGIN_EVIDENCE_COLLECT_PERMISSION] };
   };
-  /** Right before a ledger write: the calling action's `beforeEffect`, so a call stopped while it worked writes nothing. */
-  const beforeWrite = async (): Promise<void> => {
-    const scope = currentPluginInvocation();
-    if (!scope) return;
-    if (pluginInvocationReadOnly(scope)) throw new ActionError("actions.forbidden", "Read-only call cannot hold or collect evidence", { text_key: "common.error.forbidden" });
-    await awaitPluginEffect();
+  const holding = () => {
     assertActive();
     context.requireGrant(PLUGIN_EVIDENCE_COLLECT_PERMISSION);
+    const scope = currentPluginInvocation();
     assertCapturedPluginActionCurrent(scope, context);
+    if (pluginInvocationReadOnly(scope)) throw new ActionError("actions.forbidden", "Read-only call cannot hold evidence", { text_key: "common.error.forbidden" });
+    return scope;
   };
   const giveBack = async (holderKey: string, refs: readonly string[] | "all", candidates: readonly string[]): Promise<PluginEvidenceRelease> => {
-    const who = holder(holderKey), caller = collecting();
-    await beforeWrite();
+    const who = holder(holderKey);
+    collecting();
+    await awaitPluginEffect();
+    const caller = collecting();
     const outcome = runWithMolisWorkHome(home, () => withLedger(ledger => ledger.releaseAndCollect(caller, content(), who, refs, candidates)));
     return { holds_released: outcome.released, bodies_deleted: outcome.deleted.length, bodies_kept: outcome.kept.length };
   };
@@ -233,17 +236,15 @@ export function pluginEvidenceFor(context: PluginStartContext, partitionId: stri
   return Object.freeze<PluginEvidenceClient>({
     async hold(holderKey, contentRefs) {
       const who = holder(holderKey), refs = refsOf(contentRefs, "registration");
-      assertActive();
-      context.requireGrant(PLUGIN_EVIDENCE_COLLECT_PERMISSION);
-      const scope = currentPluginInvocation();
-      if (scope) {
-        assertCapturedPluginActionCurrent(scope, context);
-        scope.signal?.throwIfAborted();
-      }
-      await beforeWrite();
+      // An unscoped hold (start, timer) still needs a live installation when its write resumes.
+      await (holding() ? awaitPluginEffect() : undefined);
+      holding();
       return { held: withLedger(ledger => ledger.hold(who, refs)) };
     },
-    reclaim: (holderKey, contentRefs) => giveBack(holderKey, refsOf(contentRefs, "reclamation"), contentRefs),
+    reclaim: (holderKey, contentRefs) => {
+      const refs = refsOf(contentRefs, "reclamation");
+      return giveBack(holderKey, refs, refs);
+    },
     release: (holderKey, candidates) => giveBack(holderKey, "all", refsOf(candidates, "release")),
   });
 }

@@ -1,6 +1,6 @@
 {
   "revision": "5d78c09d94f38bbf60bf6bc334223f4cf6dbf8e2",
-  "generatedAt": "2026-12-28T15:02:16Z",
+  "generatedAt": "2026-12-28T15:13:49Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 5,
@@ -6808,16 +6808,18 @@
         "4482",
         "4494",
         "4495",
-        "4507"
+        "4507",
+        "4525"
       ],
       "openPrs": [
         "4494",
         "4495",
-        "4507"
+        "4507",
+        "4525"
       ],
       "parts": [],
       "who": "yijunw0212",
-      "note": "开放 PR：#4494 lane/116-4-memory-bank、#4495 lane/116-4-matters、#4507 lane/116-4-open-cards。此前样稿定稿、实现方案和决定 130。产品代码还没开始；题库和旧做法的基线在下一个 PR。",
+      "note": "开放 PR：#4494 lane/116-4-memory-bank、#4495 lane/116-4-matters、#4507 lane/116-4-open-cards、#4525 lane/116-4-card-directory。此前样稿定稿、实现方案和决定 130。产品代码还没开始；题库和旧做法的基线在下一个 PR。",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []

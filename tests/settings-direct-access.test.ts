@@ -134,7 +134,9 @@ test("only project-independent platform embeds skip the project list, and only d
     assert.ok(standalone.content.includes(marker));
     const scoped = await read(`${path}?project=${projectId}&embed=0`, projectNav);
     assert.ok(scoped.html.includes(`href="/settings/appearance?project=${projectId}"`));
-    assert.ok((await read(path + "?embed=1", [])).content.includes(marker));
+    const embedded = await read(path + "?embed=1", []);
+    assert.equal(embedded.content, standalone.content, "the workbench receives the same panel, including its help");
+    assert.ok(!/<nav class="settings-navigation|<script\b/.test(embedded.html), "no second navigation or page boot in the panel response");
   }
   const independent = new Map([
     ["models", "data-model-settings"], ["subscription", "data-subscription-settings"], ["appearance", "data-ui-language"],

@@ -147,6 +147,8 @@ export interface JudgmentSettingsView {
 }
 
 export interface MolisWorkSettingsView {
+  /** The workbench owns navigation and scripts when it fetches a settings panel. */
+  panel_only?: boolean;
   agent_display_model?: AgentDisplayModel;
   section: WebSettingsSection | string;
   capabilities?: import("./settings-capability-library.js").CapabilitiesView;

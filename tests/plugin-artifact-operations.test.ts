@@ -385,3 +385,34 @@ test("a version another plugin keeps itself is offered to a plugin that consumes
     assert.deepEqual(asked, [version_uuid, stored.version_uuid]);
   } finally { rig.close(); }
 });
+
+for (const change of ["grant withdrawn", "consumer archived", "producer archived", "unavailable", "unchanged"] as const) {
+  test("content checks the selected version and permission at delivery: " + change, async t => {
+    const rig = harness();
+    t.after(() => rig.close());
+    const own = change === "producer archived";
+    const version = await rig.produce(artifact("draft"), own ? PLUGIN : "4f8f3e0e-1f7a-4c8e-9a43-0c6b9b1b2a10");
+    const answer = Promise.withResolvers<unknown>();
+    let reads = 0;
+    const ops = rig.operations(undefined, undefined, undefined, async selected => {
+      assert.equal(selected.version_uuid, version.version_uuid);
+      reads++;
+      return answer.promise;
+    });
+    const reference = { version_uuid: version.version_uuid };
+    const pending = ops.client.content(reference);
+    assert.equal(reads, 1);
+    const input = { project_id: DEMO_PROJECT_ID, actor_id: ACTOR, version_uuid: version.version_uuid };
+    if (change === "grant withdrawn") rig.grants.delete("artifact:read");
+    if (change === "consumer archived" || own) rig.api.commands.archiveVersion(input);
+    if (change === "unavailable") rig.api.commands.markUnavailable({ ...input, reason: "Removed" });
+    reference.version_uuid = randomUUID();
+    answer.resolve({ note: "draft v1" });
+    if (change === "grant withdrawn") await assert.rejects(pending, { code: "actions.forbidden" });
+    else if (change === "consumer archived" || change === "unavailable") {
+      await assert.rejects(pending, { code: "artifacts.plugin_incompatible",
+        text_key: change === "consumer archived" ? "workbench.artifacts.error.archived" : "workbench.artifacts.error.version-unavailable" });
+    } else assert.deepEqual(await pending, { note: "draft v1" });
+    assert.equal(reads, 1, "a final permission check does not read the body twice");
+  });
+}

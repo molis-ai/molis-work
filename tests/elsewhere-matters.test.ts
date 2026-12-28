@@ -90,10 +90,10 @@ test("a line kept days ago is told as it stands today: what fell due is before t
   const row = (title: string, way: ProjectLineRow["way"], then?: ProjectLineRow["then"]): ProjectLineRow => ({ title, subjects: [], way, open: null, ...(then ? { then } : {}) }), day = (at: string) => new Date(at).toISOString().slice(0, 10);
   const asked = { code: "asked", who: "编辑", since: "2026-12-24T03:00:00.000Z" } as const, kept: ProjectLine = { read_at: "2026-12-23T02:00:00.000Z", waiting: 1, yours: 1, past: null, now: { title: "定海报", subjects: [], reason: { code: "due", at: "2026-12-23" }, open: null, said: "x" }, rows: [
     row("跑用例", { code: "running", who: "开发者" }), row("回电话", { code: "put_off", at: "2026-12-26T01:00:00.000Z" }, asked), row("交表", { code: "dated", at: "2026-12-27" }, { code: "due", at: "2026-12-27" }), row("寄合同", { code: "dated", at: "2026-12-28" }, { code: "due", at: "2026-12-28" }),
-    row("开会", { code: "dated", at: "2026-12-27T09:00:00.000Z" }), row("放假", { code: "dated", at: "2026-12-28" }), row("开工", { code: "dated", at: "2026-12-26" }, { code: "after", first: "x" }), row("复查", { code: "dated", at: "2026-12-30" }, { code: "due", at: "2026-12-30" }), row("看一眼", { code: "put_off", at: null }, asked)] };
+    row("开会", { code: "dated", at: "2026-12-27T09:00:00.000Z" }), row("放假", { code: "dated", at: "2026-12-28" }), row("开工", { code: "dated", at: "2026-12-26" }, { code: "after", first: "x" }), row("复查", { code: "dated", at: "2026-12-30" }, { code: "due", at: "2026-12-30" }), row("看一眼", { code: "put_off", at: null }, asked), row("写稿", { code: "dated", at: "2026-12-27" }, { code: "due", at: "2026-12-27", planned: true })] };
   const now = projectLineAt(kept, new Date("2026-12-28T12:00:00.000Z"), day);
-  assert.deepEqual([now.now?.title, now.now?.reason.code, now.yours, now.waiting], ["回电话", "asked", 4, 2]);
-  assert.deepEqual(now.rows.map(({ title, way }) => [title, way.code === "waiting" ? way.reason.code : way.code]), [["定海报", "overdue"], ["交表", "overdue"], ["寄合同", "due"], ["跑用例", "running"], ["放假", "dated"], ["开工", "after"], ["复查", "dated"], ["看一眼", "put_off"]]);
+  assert.deepEqual([now.now?.title, now.now?.reason.code, now.yours, now.waiting], ["回电话", "asked", 5, 2]);
+  assert.deepEqual(now.rows.map(({ title, way }) => [title, way.code === "waiting" ? way.reason.code : way.code]), [["定海报", "overdue"], ["交表", "overdue"], ["写稿", "due"], ["寄合同", "due"], ["跑用例", "running"], ["放假", "dated"], ["开工", "after"], ["复查", "dated"], ["看一眼", "put_off"]]);
   assert.deepEqual(projectLineAt(now, new Date("2026-12-28T12:00:00.000Z"), day), now, "told twice it is the same");
   assert.deepEqual(projectLineAt(kept, new Date("2026-12-23T03:00:00.000Z"), day), kept, "and the day it was kept it is as it was kept");
 });

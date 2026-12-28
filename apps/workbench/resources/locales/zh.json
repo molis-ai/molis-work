@@ -15532,6 +15532,7 @@
     "workbench.matters.why-stuck": "{who} 未能完成，需要你查看处理。",
     "workbench.matters.why-overdue": "已逾期（截止日期：{day}）。",
     "workbench.matters.why-due": "今天截止。",
+    "workbench.matters.why-planned": "计划日期：{day}。",
     "workbench.matters.why-arrived": "新到达，待你查看。",
     "workbench.matters.why-start": "还未开始。选择一种方式开始后，新建的内容会自动归入此事项。",
     "workbench.matters.why-resting": "当前没有负责人。可以继续处理已有内容，或新建内容。",

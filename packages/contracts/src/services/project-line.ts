@@ -40,7 +40,7 @@ export interface ProjectLine {
 export function projectLineAt(line: ProjectLine, now: Date, dayOf: (at: string) => string): ProjectLine {
   type Theirs = NonNullable<ProjectLine["now"]>;
   const today = dayOf(now.toISOString()), own = (reason: WorkPathReason) => reason.code === "turn" ? reason.of : reason;
-  const late = <Reason extends WorkPathReason>(reason: Reason): Reason => reason.code === "turn" && reason.of ? { ...reason, of: late(reason.of) } : reason.code === "due" && dayOf(reason.at) < today ? { ...reason, code: "overdue" } : reason;
+  const late = <Reason extends WorkPathReason>(reason: Reason): Reason => reason.code === "turn" && reason.of ? { ...reason, of: late(reason.of) } : reason.code === "due" && !reason.planned && dayOf(reason.at) < today ? { ...reason, code: "overdue" } : reason;
   const over = (at: string, whole: boolean) => whole ? dayOf(at) <= today : at.length === today.length ? dayOf(at) < today : Date.parse(at) < now.getTime();
   const had: Theirs[] = line.now ? [{ ...line.now, reason: late(line.now.reason) }] : [], came: Theirs[] = [], rest: ProjectLineRow[] = [];
   for (const row of line.rows) {

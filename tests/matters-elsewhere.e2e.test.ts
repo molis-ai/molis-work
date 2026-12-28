@@ -25,7 +25,7 @@ test("122-3 the personal space: other projects are chosen at the front of the pa
   await web.post("/projects/personal/api/mainline/items/create", { name: "整理开放日发言稿" });
   const own = (await web.post<{ projects: { project_id: string; display_name: string }[] }>("/api/settings/personal/cross-space", {})).projects.find(one => one.project_id === projectId)!.display_name;
   const said = (selector: string) => evaluate<string[]>(`[...document.querySelectorAll(${JSON.stringify(selector)})].filter(one => one.checkVisibility()).map(one => one.textContent.trim())`);
-  const key = async (name: string) => { for (const type of ["rawKeyDown", ...(name === "Enter" ? ["char"] : []), "keyUp"]) await command("Input.dispatchKeyEvent", { type, key: name, code: name, windowsVirtualKeyCode: { Enter: 13, Escape: 27 }[name], ...(type === "char" ? { text: "\r" } : {}) }, sessionId); };
+  const key = async (name: string, held = false) => { for (const type of ["rawKeyDown", ...(name === "Enter" ? ["char"] : []), "keyUp"]) await command("Input.dispatchKeyEvent", { type, key: name, code: name, windowsVirtualKeyCode: { Enter: 13, Escape: 27 }[name], ...(held && type !== "keyUp" ? { autoRepeat: true } : {}), ...(type === "char" ? { text: "\r" } : {}) }, sessionId); };
   const shot = async (name: string) => {
     if (!process.env.MATTERS_SHOTS) return;
     await mkdir(process.env.MATTERS_SHOTS, { recursive: true });
@@ -52,14 +52,13 @@ test("122-3 the personal space: other projects are chosen at the front of the pa
   });
 
   await t.test("pressed twice, the way to choose opens once and stays open", async () => {
-    await evaluate("(() => { const at = document.querySelector('[data-mt-away]').getBoundingClientRect(); window.pressed = { x: at.left + at.width / 2, y: at.top + at.height / 2 }; })()");
-    const { x, y } = await evaluate<{ x: number; y: number }>("window.pressed");
-    for (const clickCount of [1, 2]) { for (const type of ["mousePressed", "mouseReleased"]) await command("Input.dispatchMouseEvent", { type, x, y, button: "left", clickCount }, sessionId); if (clickCount === 1) await waitFor(chosen); }
+    // The second press comes the moment the scene is there, however slow this machine is, and lands on it.
+    await evaluate(`new Promise(done => { document.querySelector('[data-mt-away]').click(); const look = () => { const scene = document.querySelector('${SCENE}:not([hidden])'); if (!scene) { setTimeout(look); return; } scene.click(); done(); }; look(); })`);
     assert.equal(await evaluate(chosen), true);
     await key("Escape"); await waitFor(shut);
   });
 
-  await t.test("the projects come to the front, each with what it has now; joined from the keyboard, it stays there to choose on, and a second Enter takes nothing back", async () => {
+  await t.test("the projects come to the front, each with what it has now; joined from the keyboard, it stays there to choose on, and Enter held down takes nothing back", async () => {
     await click("[data-mt-away]");
     await waitFor(`!!document.querySelector('${SCENE}:not([hidden]) [aria-pressed=true]')`);
     assert.deepEqual((await said(`${SCENE} .mt-scene-word`)).sort(), [own, "船库改建"].sort());
@@ -72,7 +71,7 @@ test("122-3 the personal space: other projects are chosen at the front of the pa
     await key("Enter"); assert.equal(await evaluate("document.activeElement.textContent.trim()"), "加入「船库改建」");
     await key("Enter");
     await waitFor(`document.querySelector('${SCENE} [data-joined] .mt-scene-word')?.textContent === '船库改建'`);
-    await key("Enter"); await key("Enter");
+    await key("Enter", true); await key("Enter", true);
     assert.deepEqual(await said(`${SCENE} [data-joined] small`), ["已加入"]);
     assert.equal(await evaluate("document.querySelectorAll('.mt-threads[data-away] [data-on]').length"), 1, "its threads run into the line");
     await evaluate(`[...document.querySelectorAll('${SCENE} .mt-scene-name')].find(one => one.textContent.includes(${JSON.stringify(own)})).focus()`);

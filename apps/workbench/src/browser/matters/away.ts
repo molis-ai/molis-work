@@ -41,7 +41,9 @@ export function createAway(host: Pick<MattersHost, "call" | "projectId" | "toast
   const take = (next: ElsewhereReadResult, fresh: boolean) => {
     // What was kept is answered without asking anyone: one that did not answer the last time it was asked still has not.
     const silent = new Set(fresh ? [] : read?.projects.flatMap(({ project_id, unread }) => unread ? [project_id] : []));
-    read = { ...next, projects: next.projects.map(project => project.live && silent.has(project.project_id) ? { ...project, unread: true } : project) }; ready = true; known = new Map(joined().flatMap(stepsOf).map(away => [away.key, away]));
+    read = { ...next, projects: next.projects.map(project => project.live && silent.has(project.project_id) ? { ...project, unread: true } : project) };
+    // One that is open and was never kept is only now being read: what it has may go before everything here.
+    ready ||= fresh || !joined().some(project => standingOf(project) === "reading"); known = new Map(joined().flatMap(stepsOf).map(away => [away.key, away]));
     for (const [key, words] of passed) { const now = known.get(key); if (!now || said(now) !== words) passed.delete(key); }
     changed();
   };
@@ -56,7 +58,8 @@ export function createAway(host: Pick<MattersHost, "call" | "projectId" | "toast
     }
     // Asked again meanwhile: that answer is the one that counts.
     if (mine !== turn) return latest;
-    void ask(true).catch(() => { /* what was kept stands, with how old it is */ });
+    // What was kept stands then, and is said to be: none of the open ones answered.
+    void ask(true).catch(() => { if (mine === turn && read) take({ ...read, projects: read.projects.map(project => project.live ? { ...project, unread: true } : project) }, true); });
     return true;
   };
   /** Answers once what was kept is here; what the open projects say now follows by itself. A failure leaves what stands, and is said to whoever pressed for it. */

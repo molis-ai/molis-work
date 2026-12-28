@@ -107,7 +107,7 @@ export const eventSaid = (event: Pick<WorkLineEvent, "state" | "summary">): stri
 
 /**
  * Why a step stands where it does. Only what was read: `asked` and `stuck` name who stopped for the person or failed, the dated ones the day their owner
- * gave. `turn`: the matter the person put before this one (`after`) is done; `of` is what the step says of itself, when anything of the matter waits.
+ * gave, `planned` where it is one they mean to do it on and nothing is late for having passed it. `turn`: the matter the person put before this one (`after`) is done; `of` is what the step says of itself, when anything of the matter waits.
  * `waited`: another matter (`by`) waits for this one and nobody is on it, so only the person can say that it is done, or go on with it.
  */
 export type WorkPathReason =
@@ -119,7 +119,7 @@ export type WorkPathReason =
 type OwnReason =
   | { code: "asked"; who: string; since: string }
   | { code: "stuck"; who: string; since: string }
-  | { code: "overdue" | "due"; at: string }
+  | { code: "overdue" | "due"; at: string; planned?: true }
   | { code: "arrived"; since: string };
 /** One thing the line of matters shows, with everything behind it. */
 export interface WorkPathStep {
@@ -231,16 +231,16 @@ export function workPathOf({ mainline, itemOf, nameOf, completes, putOffs, now, 
     const asks = behind.filter(asking), failed = behind.find(task => wrong(task.state)), running = behind.find(task => !asking(task) && underWay(task)), at = event?.scheduled_at;
     const item = [subject, ...behind.flatMap(task => [task.subject, ...task.serves, ...(task.carried_in ? [task.carried_in] : [])])].map(itemOf).find(id => id !== undefined);
     const step: WorkPathStep = { key, subject, title, ...(item === undefined ? {} : { item_id: item }), ...(event ? { event } : {}), asks };
-    const first = asks[0], day = at === undefined ? undefined : dayOf(at), todo = completes.has(subject.kind);
+    const first = asks[0], day = at === undefined ? undefined : dayOf(at), todo = completes.has(subject.kind), planned = event?.planned ? { planned: true as const } : {};
     const reason: OwnReason | undefined = first ? { code: "asked", who: first.executor.label, since: first.updated_at }
       : failed ? { code: "stuck", who: failed.executor.label, since: failed.updated_at }
       : event && wrong(event.line_state) ? { code: "stuck", who: event.origin.title, since: event.occurred_at }
       : running ? undefined
-      : at !== undefined && day !== undefined && todo && day <= today ? { code: day < today ? "overdue" : "due", at }
+      : at !== undefined && day !== undefined && todo && day <= today ? { code: day < today && !event?.planned ? "overdue" : "due", at, ...planned }
       : event?.needs_attention || event?.line_state && WORK_LINE_ASKING.has(event.line_state) ? { code: "arrived", since: event.occurred_at } : undefined;
     if (reason) theirs(step, reason);
     else if (running) path.ahead.push({ ...step, way: { code: "running", who: running.executor.label } });
-    else if (at !== undefined && day !== undefined && (at.length === day.length ? day >= today : Date.parse(at) >= Date.parse(now))) path.ahead.push({ ...step, way: { code: "dated", at }, ...(todo ? { then: stands(step, { code: "due", at })! } : {}) });
+    else if (at !== undefined && day !== undefined && (at.length === day.length ? day >= today : Date.parse(at) >= Date.parse(now))) path.ahead.push({ ...step, way: { code: "dated", at }, ...(todo ? { then: stands(step, { code: "due", at, ...planned })! } : {}) });
     // Stopped half way it goes on only when they say so: in an order somebody waits for that, or it is its turn.
     else if (event?.line_state === "paused" && ordered(item)) theirs(step, waited.has(item) ? { code: "waited", by: waited.get(item)! } : undefined);
     else if (event?.line_state === "paused") path.ahead.push({ ...step, way: { code: "paused", since: event.occurred_at } });

@@ -4,13 +4,14 @@ import type { ElsewhereProject, ElsewhereReadResult, ProjectLineRow } from "@mol
 import type { WorkPath } from "@molis-ai/molis-work-contracts/services/work-line";
 import { createAway } from "../apps/workbench/src/browser/matters/away.js";
 import { buildPathView } from "../apps/workbench/src/browser/matters/model.js";
-import { withPageText } from "./fixtures/page-text.js";
+import { chinesePagePacks, withPagePacks } from "./fixtures/page-text-packs.js";
 
 // The other projects' matters as the personal space's page holds them (122-3 ⑤, specs/work-mainline/contract-design.md §12): what is read when,
 // what is said of a line that did not come, and one row for each matter that waits.
 
 const row = (title: string, way: ProjectLineRow["way"], more: Partial<ProjectLineRow> = {}): ProjectLineRow => ({ title, subjects: [{ kind: "todo_item", id: title }], way, open: null, ...more });
 const project = (id: string, more: Partial<ElsewhereProject> = {}): ElsewhereProject => ({ project_id: id, title: `项目${id}`, joined: true, live: true, line: { read_at: "2026-12-20T02:00:00.000Z", past: null, now: null, rows: [], waiting: 0, yours: 0 }, ...more });
+const inChinese = <T>(run: () => T): T => withPagePacks("zh", chinesePagePacks(), run);
 const empty: WorkPath = { done: [], now: [], ahead: [], idle: [] };
 
 /** The page's side of the read: each call waits until it is answered here. */
@@ -56,8 +57,20 @@ test("until the joined projects are known nothing is settled; not being able to 
   assert.deepEqual([away.ready(), drawn()], [true, 1]);
 });
 
+test("an open project that was never kept is waited for: what it has may go before everything here", async () => {
+  const { away, calls } = page();
+  void away.now(); await calls[0]!.answer([project("甲"), project("乙", { line: null })]);
+  assert.equal(away.ready(), false);
+  await calls[1]!.fail();
+  assert.equal(away.ready(), true);
+  assert.deepEqual(inChinese(() => away.groups().map(group => group.notes.at(-1)!.replace(/ .*，/, "…"))), ["截至…刚才未能读取最新内容。", "暂时无法读取该项目的事项。"], "with nobody answering, neither passes for read just now");
+  const other = page();
+  void other.away.now(); await other.calls[0]!.answer([project("甲"), project("乙", { live: false, line: null })]);
+  assert.equal(other.away.ready(), true, "one that is asleep is not waited for");
+});
+
 test("an open project that does not answer is said not to have, not that it was never opened, and stays so until it answers", async () => {
-  const { away, calls } = page(), notes = () => withPageText("zh", [], () => away.groups().map(group => group.notes));
+  const { away, calls } = page(), notes = () => inChinese(() => away.groups().map(group => group.notes));
   void away.now(); await calls[0]!.answer([project("甲", { line: null })]);
   assert.deepEqual(notes(), [["正在读取该项目的事项。"]]);
   await calls[1]!.answer([project("甲", { line: null, unread: true })]);
@@ -74,6 +87,6 @@ test("every matter of theirs that waits for another one has its row, however man
   const { away, calls } = page(), waits = (title: string) => row(title, { code: "after", first: "x" }, { other: `${title}的前一件` });
   void away.now(); await calls[0]!.answer([project("甲", { line: { ...project("甲").line!, rows: [waits("送印"), waits("寄出")] } }), project("乙", { line: { ...project("乙").line!, rows: [waits("开工")] } })]);
   const view = { mainline: { groups: [], orders: [], items: [], completed: [], first: null }, resolved: {}, sources: [], makes: [] };
-  const { ahead } = withPageText("zh", [], () => buildPathView({ view, path: away.into(empty), just: undefined, starting: "", askingDay: undefined, earlierOpen: false, open: "", settled: [], things: new Map(), pluginTitle: () => "", questions: () => [], linked: undefined, kin: () => "", away } as never));
+  const { ahead } = inChinese(() => buildPathView({ view, path: away.into(empty), just: undefined, starting: "", askingDay: undefined, earlierOpen: false, open: "", settled: [], things: new Map(), pluginTitle: () => "", questions: () => [], linked: undefined, kin: () => "", away } as never));
   assert.deepEqual(ahead.map(one => [one.title, one.of]), [["送印", "项目甲"], ["寄出", "项目甲"], ["开工", "项目乙"]]);
 });

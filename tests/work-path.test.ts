@@ -92,6 +92,8 @@ test("what comes by itself is ahead: a day, whoever is on it, a conversation tha
   assert.deepEqual(path.now, []);
   assert.deepEqual(path.ahead.map(step => [step.subject.id, step.way.code]), [["today-meeting", "dated"], ["friday", "dated"], ["going", "running"], ["half", "paused"]]);
   assert.deepEqual(path.ahead.map(step => step.then), [undefined, { code: "due", at: at(48) }, undefined, undefined], "only what can be done falls due");
+  const meant = read({ events: [event("today", { subject: subject("today", "todo"), scheduled_at: at(3), planned: true, wing: "next" }), event("later", { subject: subject("later", "todo"), scheduled_at: at(48), planned: true, wing: "next" })] });
+  assert.deepEqual([meant.now[0]!.reason, meant.ahead[0]!.then], [{ code: "due", at: at(3), planned: true }, { code: "due", at: at(48), planned: true }], "a day they mean to do it on is told as that");
 });
 
 test("put off means put off as it stood: it goes ahead until its time and is back as soon as it asks something else", () => {

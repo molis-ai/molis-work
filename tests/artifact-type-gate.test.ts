@@ -92,14 +92,29 @@ test("P-07 Shelf gets only the types their producers mark copy_out, and only the
   const copy = copyOutTypes([marked, unmarked]);
   assert.deepEqual(copy.artifacts, [{ artifact_type_id: `${marked.plugin_id}.report.v1`, schema_version: 1 }], "an unmarked type is not given");
   assert.deepEqual(copy.process_items, [{ artifact_type_id: "shared.item.v1", schema_version: 1 }]);
-  assert.equal(copy.allows({ artifact_type_id: "shared.item.v1", producer_plugin_id: "fbfbabc8-f808-4aa8-972b-0f8dc1dcc1e7" }), true);
+  assert.equal(copy.allows({ kind: "process_item", schema_version: 1, artifact_type_id: "shared.item.v1", producer_plugin_id: "fbfbabc8-f808-4aa8-972b-0f8dc1dcc1e7" }), true);
   // A process item type may have several producers (BL-375): one producer's mark does not take another's items out of the project.
-  assert.equal(copy.allows({ artifact_type_id: "shared.item.v1", producer_plugin_id: "f31b9ffe-509c-4866-8ca7-eef95dbfc11d" }), false);
+  assert.equal(copy.allows({ kind: "process_item", schema_version: 1, artifact_type_id: "shared.item.v1", producer_plugin_id: "f31b9ffe-509c-4866-8ca7-eef95dbfc11d" }), false);
   // A producer no longer in effect is not among the sources (`artifactProducerSources`), so nothing of its is given.
   const gone = copyOutTypes([unmarked]);
   assert.deepEqual([gone.artifacts, gone.process_items], [[], []]);
-  assert.equal(gone.allows({ artifact_type_id: "shared.item.v1", producer_plugin_id: "fbfbabc8-f808-4aa8-972b-0f8dc1dcc1e7" }), false);
+  assert.equal(gone.allows({ kind: "process_item", schema_version: 1, artifact_type_id: "shared.item.v1", producer_plugin_id: "fbfbabc8-f808-4aa8-972b-0f8dc1dcc1e7" }), false);
   // As built: Coding marks its report and its change set, and nothing else of any producer is marked.
   const shipped = copyOutTypes();
   assert.deepEqual([...shipped.artifacts, ...shipped.process_items].map(type => type.artifact_type_id).sort(), ["coding.report.v1", "workspace.run-changeset.v1"]);
+});
+
+test("a copy_out declaration belongs to one producer, kind and schema version even if another producer opts in", () => {
+  const producer = (plugin_id: string, schema_version: number): ArtifactProducerSource => ({
+    plugin_id, name: plugin_id, surface: plugin_id, actions: [], artifacts: { produces: [], consumes: [] },
+    process_items: { produces: [{ artifact_type_id: "shared.item", schema_version, copy_out: true }], consumes: [] },
+  });
+  const copy = copyOutTypes([producer("first", 1), producer("second", 2)]);
+  const record = { kind: "process_item" as const, schema_version: 2, artifact_type_id: "shared.item", producer_plugin_id: "second" };
+  assert.deepEqual([
+    copy.allows(record),
+    copy.allows({ ...record, kind: "artifact" }),
+    copy.allows({ ...record, producer_plugin_id: "first" }),
+    copy.allows({ ...record, producer_plugin_id: "first", schema_version: 1 }),
+  ], [true, false, false, true]);
 });

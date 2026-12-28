@@ -137,3 +137,28 @@ test("F-modules-server-18 Shelf refuses a producer document whose returned refer
     (error: unknown) => (error as { code?: string }).code === "shelf.invalid",
   );
 });
+
+test("a producer that withdraws copy_out while preparing a document can no longer supply its preview", async () => {
+  const available = new Set(CONSUMED);
+  const platform = fakePlatform({ artifacts: [reportRecord()] }, available);
+  const versions = platform.fixedVersions;
+  platform.fixedVersions = pluginId => {
+    const client = versions(pluginId);
+    return { ...client, async readJson(uuid, artifactTypeId) {
+      const body = await client.readJson(uuid, artifactTypeId);
+      available.clear();
+      return body;
+    } };
+  };
+  await assert.rejects(preview(platform, REPORT_REFERENCE), { code: "artifacts.plugin_incompatible" });
+  assert.equal(available.size, 0);
+});
+
+test("the list uses the copy policy after discovery, even if a producer withdraws it", async () => {
+  const available = new Set(CONSUMED);
+  const platform = fakePlatform({ artifacts: [reportRecord()] }, available);
+  const { handlers } = await startShelf(platform);
+  const listed = handlerOf(handlers, shelfRuntimeActions.results).handle(owner, {});
+  available.clear();
+  assert.deepEqual(await listed, { results: [] });
+});

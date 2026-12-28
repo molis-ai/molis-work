@@ -7,7 +7,7 @@ import test, { type TestContext } from "node:test";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { once } from "node:events";
 import { ARTIFACT_DOCUMENT_INPUT_TYPE, ARTIFACT_DOCUMENT_OUTPUT_TYPE, ActionError, type ActionExecutionContext, type ActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { PluginArtifactClient, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
 import { canonicalJsonText } from "@molis-ai/molis-work-plugin-sdk";
 import { LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host/testing";
@@ -254,7 +254,7 @@ test("PR-36 M-P1-07/08/10: Shelf snapshot & clipboard search enforce C-03, runti
     requireGrant: () => {},
     services: {
       artifacts: {
-        read: async () => ({
+        read: reference => reference.version_uuid !== version_uuid ? null : ({
           version_uuid, artifact_id: "a1", version: 1, project_id: "p1", artifact_type_id: "doc", schema_version: 1,
           producer_plugin_id: PAGES, owner_actor_id: "person",
           content_kind: "reference", content_ref: "r", payload: null, content_digest: `sha256:${"a".repeat(64)}`,
@@ -264,7 +264,7 @@ test("PR-36 M-P1-07/08/10: Shelf snapshot & clipboard search enforce C-03, runti
           title: "Doc", media_type: "text/markdown", trace: [],
         }),
         listConsumable: () => [],
-      },
+      } satisfies Pick<PluginArtifactClient, "read" | "listConsumable">,
       actions: {
         availability: () => ({ available: true, reason: null }),
         discoverOne: async () => ({ provider: { plugin_install_id: "shelf-install", provider_id: "system.shelf" }, availability: { available: true, reason: null } }),

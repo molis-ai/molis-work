@@ -301,7 +301,7 @@ export type HomeProjectArtifactStores = (projectId: string) => Pick<PluginArtifa
  * and sees a version only when its own producer marked the type (another producer of the same process item type did not consent).
  */
 export function homePluginArtifactsFor(declared: PluginManifest, context: PluginStartContext, stores: HomeProjectArtifactStores | undefined,
-  assertActive: () => void, copyOut?: () => CopyOutTypes): PluginArtifactClient | undefined {
+  assertActive: () => void, copyOut?: (projectId: string) => CopyOutTypes): PluginArtifactClient | undefined {
   if (!stores || !copyOut && !declared.artifacts.consumes.length && !declared.process_items?.consumes.length) return undefined;
   const forCall = () => {
     assertActive();
@@ -311,22 +311,28 @@ export function homePluginArtifactsFor(declared: PluginManifest, context: Plugin
     if (!projectId) throw new ActionError("actions.scope_mismatch", "Project artifact read requires a caller project", { text_key: "common.error.forbidden" });
     const open = stores(projectId);
     if (!open) throw new ActionError("actions.unavailable", "Artifact project is not open", { text_key: "workbench.plugin-artifacts.error.project-closed" });
-    const copy = copyOut?.();
+    const copy = copyOut?.(projectId);
     const manifest: PluginManifest = copy ? { ...declared, artifacts: { ...declared.artifacts, consumes: copy.artifacts },
       process_items: { produces: declared.process_items?.produces ?? [], consumes: copy.process_items } } : declared;
     const client = createPluginArtifactOperations({ ...open, manifest, project_id: projectId, actor_id: scope!.caller.actor_id, assertInput: assertActionInput,
       authorize: permission => context.requireGrant(permission), assertCallerCurrent: () => assertPluginActionCurrent(context), personActs: () => isDirectHuman(scope!.caller) }).client;
     return { client, allows: copy ? copy.allows : () => true };
   };
+  const allowed = (record: NonNullable<ReturnType<PluginArtifactClient["read"]>>, allows: CopyOutTypes["allows"]) =>
+    allows({ kind: "origin" in record ? "artifact" : "process_item", producer_plugin_id: record.producer_plugin_id,
+      artifact_type_id: record.artifact_type_id, schema_version: record.schema_version });
   return platformClient<PluginArtifactClient>({
     // A version its producer did not mark reads as absent, as one of another project would.
     read: reference => {
       const { client, allows } = forCall(), record = client.read(reference);
-      return record && allows(record) ? record : null;
+      return record && allowed(record, allows) ? record : null;
     },
     async content(reference) {
       const { client, allows } = forCall(), record = client.read(reference);
-      return record && allows(record) ? await client.content(reference) : null;
+      if (!record || !allowed(record, allows)) return null;
+      const content = await client.content({ version_uuid: record.version_uuid });
+      if (copyOut && !allowed(record, forCall().allows)) return null;
+      return content;
     },
     listConsumable: filter => {
       const { client, allows } = forCall();

@@ -8156,6 +8156,7 @@
     "workbench.http.local-control-request-was-rejected": "The local control request failed validation.",
     "workbench.http.request-could-not-be-completed-please-try-again": "Couldn’t complete that right now. Please try again.",
     "workbench.http.request-missing-valid-one-time-operation-key": "This action needs a valid one-time token. Go back and start the action again.",
+    "workbench.http.service-credential-unreadable": "Couldn’t read the credentials for the local service. Reopen Molis Work and try again.",
     "workbench.http.service-unavailable": "The local service is temporarily unavailable",
     "workbench.http.service-unavailable-next": "Wait a moment and try again. If the page still won’t open, reopen Molis Work.",
     "common.error.request-too-large": "This submission exceeds the limit of {limit} bytes. Send less at a time.",

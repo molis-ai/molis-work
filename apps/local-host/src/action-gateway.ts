@@ -1,12 +1,10 @@
-import { readFile } from "node:fs/promises";
-import path from "node:path";
-import { WEB_CONTROL_TOKEN_RELATIVE_PATH } from "./web-control-token.js";
+import { readResidentControlToken } from "./web-control-token.js";
 import { actionGatewayHomeId } from "./action-call-log.js";
 import { createMcpClientProof } from "./mcp-client-credentials.js";
 import { ActionError, type ActionClient, type ActionCallContext, type ActionReference, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { currentCallId, markCallRecorded, newCallId } from "@molis-ai/molis-work-kernel";
 import { actionErrorFromResponse } from "@molis-ai/molis-work-plugin-sdk";
-import { modelUncertainDelivery, postToResidentHost, residentHostOrigin, type ResidentHostAnswer } from "./resident-host-request.js";
+import { postToResidentHost, residentHostOrigin, type ResidentHostAnswer } from "./resident-host-request.js";
 
 /** The resident Host's one internal loopback address; every forwarding process names what it asks for in `operation` (header and body). */
 export const ACTION_GATEWAY_PATH = "/api/internal/action-service";
@@ -20,7 +18,7 @@ export { ACTION_GATEWAY_OPERATION_HEADER, ACTION_GATEWAY_OPERATIONS, actionGatew
 export class LocalActionGatewayClient implements ActionClient {
   private readonly origin: string;
   private instance?: string;
-  private credential?:Promise<string|null>;
+  private credential?: Promise<string | null>;
   constructor(private readonly options: { url: string; homeDirectory: string; credentialHomeDirectory?: string; clientId: string; projectId: string | null; controlToken?: string; runtimeSessionId?: string; instanceId?: string }) {
     this.origin = residentHostOrigin(options.url);
     this.instance = options.instanceId;
@@ -82,14 +80,16 @@ export class LocalActionGatewayClient implements ActionClient {
   private async request(body: Record<string, unknown>, caller: ActionCallContext, callId?: string): Promise<Record<string, unknown>> {
     const invoking = body.operation === "invoke";
     const unavailable = () => new ActionError("actions.service_unavailable", "Action gateway disconnected", { text_key: "workbench.action-gateway.error.disconnected" });
-    const token=await (this.credential??=this.options.controlToken!==undefined?Promise.resolve(this.options.controlToken):readFile(path.join(this.options.homeDirectory,WEB_CONTROL_TOKEN_RELATIVE_PATH),"utf8").then(value=>value.trim(),()=>null));
-    if(token===null)throw unavailable();
+    const token = await (this.credential ??= this.options.controlToken !== undefined
+      ? Promise.resolve(this.options.controlToken)
+      : readResidentControlToken(this.options.homeDirectory));
+    if (token === null) throw unavailable();
     let answer: ResidentHostAnswer | null;
     try {
       const boundInstance = invoking ? this.instance ?? null : typeof body.instance_id === "string" ? body.instance_id : null;
       answer = await postToResidentHost({ origin: this.origin, homeDirectory: this.options.homeDirectory, controlToken: token,
         clientProof: createMcpClientProof(this.options.credentialHomeDirectory ?? this.options.homeDirectory, this.options.clientId, this.options.homeDirectory, boundInstance),
-        path: ACTION_GATEWAY_PATH, homeId: actionGatewayHomeId(this.options.homeDirectory), signal: caller.signal, uncertain: modelUncertainDelivery("Check the original result; it is not retried automatically."),
+        path: ACTION_GATEWAY_PATH, homeId: actionGatewayHomeId(this.options.homeDirectory), signal: caller.signal,
         body: { ...body, home_id: actionGatewayHomeId(this.options.homeDirectory),
           project_id: this.options.projectId, ...(this.options.runtimeSessionId === undefined ? {} : { runtime_session_id: this.options.runtimeSessionId }) } });
     } catch (error) {

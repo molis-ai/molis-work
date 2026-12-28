@@ -22,7 +22,7 @@ import { createPresentationError, mcpFailureWords } from "./mcp-request-lifetime
 import { lastUsedLocale, resolveConfiguredHome } from "./product-home.js";
 import { ProjectDeletionService, type ProjectDeletionPorts } from "./project-deletion-service.js";
 import { pinnedProjectGuidanceRead } from "./project-guidance-actions.js";
-import { modelUncertainDelivery, postToResidentHost, residentHostOrigin } from "./resident-host-request.js";
+import { postToResidentHost, residentHostOrigin } from "./resident-host-request.js";
 import { createRuntimePanelSessionLinker, RuntimeProjectConnection } from "./runtime-context.js";
 import { requestAbortSignal, sendLocalGatewayJson as sendLocalWebJson, writeLocalJson } from "./web-http.js";
 import { recordMcpProjectDeletionCall, type LocalWebCatalogRunner } from "./web-project-settings.js";
@@ -109,7 +109,7 @@ export async function forwardMcpContext(options: {
     const answer = await postToResidentHost({
       origin, homeDirectory: home, controlToken: options.controlToken, homeId, path: ACTION_GATEWAY_PATH,
       clientProof: createMcpClientProof(options.credentialHomeDirectory ?? home, clientId, home, typeof body.instance_id === "string" ? body.instance_id : null),
-      signal: options.signal, uncertain: modelUncertainDelivery("Resolve the current connection again and check the original request's result; it is not resent automatically."),
+      signal: options.signal,
       body: { ...body, home_id: homeId },
     });
     options.checkCurrent(); options.signal.throwIfAborted();

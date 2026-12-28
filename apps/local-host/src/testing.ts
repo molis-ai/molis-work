@@ -35,7 +35,7 @@ export { hostJudgmentRuleEditPermission } from "./judgment-rules-actions.js";
 export { BrowserSiteDecisions, handleBrowserHttp, attachMolisWorkBrowserSocket } from "./browser/browser-http.js";
 export { projectDatabases, LocalProjectDatabase, PROJECT_DATABASE_BASELINE } from "./project-database-schema.js";
 export { acquireHomeOwner, type HomeInitializationFailure } from "./home-storage-lifetime.js";
-export { bindStandaloneReviewActions, residentManagementActions, cliAccountUncertain, connectResidentAccount } from "./management-action-client.js";
+export { bindStandaloneReviewActions, residentManagementActions, connectResidentAccount } from "./management-action-client.js";
 export {
   requestResidentHomeSnapshot, createHomeSnapshot, restoreHomeSnapshot, listRestoredOriginals, removeRestoredOriginals, type HomeSnapshotManifest,
 } from "./home-backup.js";

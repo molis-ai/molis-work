@@ -7505,6 +7505,7 @@
     "workbench.http.local-control-request-was-rejected": "本地控制请求校验失败",
     "workbench.http.request-could-not-be-completed-please-try-again": "操作未能完成，请稍后重试。",
     "workbench.http.request-missing-valid-one-time-operation-key": "本次操作缺少有效的一次性凭证，请返回后重新发起。",
+    "workbench.http.service-credential-unreadable": "无法读取本机服务的连接凭据。请重新打开 Molis Work 后再试。",
     "workbench.http.service-unavailable": "本机服务暂时不可用",
     "workbench.http.service-unavailable-next": "稍等片刻后重试。如果仍无法打开，请重新打开 Molis Work。",
     "common.error.request-too-large": "这次提交的内容超过了 {limit} 字节的上限。请减少内容后再试。",

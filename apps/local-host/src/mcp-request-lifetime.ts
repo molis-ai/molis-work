@@ -13,7 +13,6 @@ import { mcpErrorKind, mcpErrors } from "./mcp-authority.js";
 import type { EnsureMcpResidentHost } from "./mcp-resident-start.js";
 import type { HostPersonEntry } from "./project-host-ports.js";
 import { namedDatabasePath, prepareLocalProjectStorage } from "./catalog-lookup.js";
-import { modelUncertainDelivery } from "./resident-host-request.js";
 
 export { formatMcpToolError };
 
@@ -27,9 +26,6 @@ export function withCallIdMeta(result: string | McpToolResult): string | McpTool
   const base: McpToolResult = typeof result === "string" ? { content: [{ type: "text", text: result }], isError: false } : result;
   return { ...base, _meta: { ...base._meta, [MCP_CALL_ID_META_KEY]: id } };
 }
-
-/** A management call whose result is unknown: the model behind the management MCP reads this. */
-const managementUncertain = modelUncertainDelivery("The read changed nothing: read the request again.");
 
 export const createPresentationError: McpPresentationErrorFactory = (code, message, details) => {
   const kind = mcpErrorKind(code);
@@ -58,7 +54,7 @@ export async function callMcpV1Tool(caller: McpV1ToolCaller, name: string, argum
     // The production MCP forwards even validation to this Home; it never prepares or opens a local project/catalog.
     return dispatchMcpProjectTool(residentManagementActions({
       home: caller.resident.home, origin: caller.resident.origin, controlToken: caller.resident.controlToken, signal: caller.resident.signal,
-      ensureResident: caller.resident.ensureResident, databasePath: path.resolve(location), uncertain: managementUncertain,
+      ensureResident: caller.resident.ensureResident, databasePath: path.resolve(location),
       projectId: String(arguments_.project_id),
       fallback: () => { throw new ActionError("actions.service_unavailable", "The production MCP does not run management operations locally", { text_key: "common.error.unavailable" }); },
     }), name, arguments_, { audience, createError: createPresentationError });
@@ -75,7 +71,7 @@ export async function callMcpV1Tool(caller: McpV1ToolCaller, name: string, argum
   if (!owned) await caller.localHost.client(reference).withScope(() => undefined);
   const actions = audience !== "management" ? null : owned && caller.resident ? residentManagementActions({
     home: caller.resident.home, origin: caller.resident.origin, controlToken: caller.resident.controlToken, signal: caller.resident.signal,
-    databasePath: owned.database_path, projectId: owned.project_id, fallback, uncertain: managementUncertain,
+    databasePath: owned.database_path, projectId: owned.project_id, fallback,
   }) : fallback();
   return dispatchMcpProjectTool(actions, name, arguments_, { audience, createError: createPresentationError });
 }

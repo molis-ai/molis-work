@@ -40,7 +40,7 @@ async function open(t: TestContext, options: { locale?: "zh" | "en" | "ja"; sett
     Object.assign(globalThis.molisVoicePort, {
       settings: async () => voice.settings,
       choose: async service => { voice.chosen.push(service); return voice.settings = { ...voice.settings, chosen: service, availability: { available: true, route: service ? { kind: "service", title: service.title, host: "voice.example.org" } : ${JSON.stringify(DEVICE)} } }; },
-      open: tell => { voice.open++; voice.tell = tell; queueMicrotask(() => tell({ type: "ready", availability: voice.settings.availability })); return { send: message => voice.sent.push(message), close: () => { voice.open--; } }; },
+      open: tell => { voice.open++; voice.tell = tell; queueMicrotask(() => tell({ type: "ready", availability: voice.settings.availability, chosen: voice.settings.chosen })); return { send: message => voice.sent.push(message), close: () => { voice.open--; } }; },
       openModelSettings: () => { voice.settingsOpened = true; },
     });
   })()`);
@@ -160,16 +160,18 @@ test("VOICE-05: another service is chosen only where its address is shown, and a
 
 test("VOICE-06: an older system says what it needs and where to get it, in three languages and on a phone", { timeout: 180_000 }, async t => {
   for (const [locale, needs] of [["zh", /macOS 26/], ["en", /macOS 26/], ["ja", /macOS 26/]] as const) {
-    const c = await open(t, { locale, settings: { availability: { available: false, problem: "service_required" }, device: false, services: [], chosen: null } }); if (!c) return;
-    await c.page.viewport(390, 780);
-    await c.mic();
-    await c.page.wait("document.querySelector('.mw-voice--card')");
-    assert.match(await c.page.evaluate<string>("document.querySelector('.mw-voice--card').textContent"), needs);
-    const inside = await c.page.evaluate<boolean>("(() => { const at = document.querySelector('.mw-voice--card').getBoundingClientRect(); return at.left >= 0 && at.right <= innerWidth && at.top >= 0; })()");
-    assert.equal(inside, true, `${locale}: the card is inside the window`);
-    await c.shot(`older-${locale}`);
-    await c.act("settings");
-    assert.equal(await c.page.evaluate("voice.settingsOpened"), true);
+    await t.test(locale, async sub => {
+      const c = await open(sub, { locale, settings: { availability: { available: false, problem: "service_required" }, device: false, services: [], chosen: null } }); if (!c) return;
+      await c.page.viewport(390, 780);
+      await c.mic();
+      await c.page.wait("document.querySelector('.mw-voice--card')");
+      assert.match(await c.page.evaluate<string>("document.querySelector('.mw-voice--card').textContent"), needs);
+      const inside = await c.page.evaluate<boolean>("(() => { const at = document.querySelector('.mw-voice--card').getBoundingClientRect(); return at.left >= 0 && at.right <= innerWidth && at.top >= 0; })()");
+      assert.equal(inside, true, `${locale}: the card is inside the window`);
+      await c.shot(`older-${locale}`);
+      await c.act("settings");
+      assert.equal(await c.page.evaluate("voice.settingsOpened"), true);
+    });
   }
 });
 
@@ -226,4 +228,129 @@ test("VOICE-10: while the person speaks the bar is one row with what they can do
   assert.deepEqual(shown, ["cancel", "finish", "state"]);
   assert.equal(await height(), rest, "the bar keeps its one row");
   await c.shot("bar-recording");
+});
+
+test("Voice settings can be cancelled with Escape before they arrive", { timeout: 120_000 }, async t => {
+  const c = await open(t); if (!c) return;
+  await c.type("周六的安排");
+  await c.page.evaluate("globalThis.molisVoicePort.settings = () => new Promise(resolve => { voice.proceed = () => resolve(voice.settings) })");
+  await c.mic();
+  await c.page.wait("!!voice.proceed");
+  await c.page.command("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
+  await c.page.evaluate("voice.proceed()");
+  await c.page.evaluate("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))");
+  assert.equal(await c.page.evaluate("voice.open"), 0);
+  assert.deepEqual(await c.sent(), []);
+  assert.equal(await c.text(), "周六的安排");
+  assert.equal(await c.sendable(), true);
+});
+
+test("a first-use card for this Mac cannot start dictating to a service chosen in another window", { timeout: 180_000 }, async t => {
+  if (!await chrome()) return t.skip("Chrome is required for the unified input");
+  const messages = new Set<string>();
+  for (const locale of ["zh", "en", "ja"] as const) {
+    await t.test(locale, async sub => {
+      const c = await open(sub, { locale, introduced: false }); if (!c) return;
+      await c.page.viewport(390, 780);
+      await c.mic();
+      await c.page.wait("document.querySelector('.mw-voice--card [data-voice-act=begin]')");
+      await c.page.evaluate("globalThis.molisVoicePort.choose(voice.settings.services[0])");
+      await c.act("begin");
+      assert.deepEqual(await c.sent(), [], locale);
+      await c.page.wait("!!document.querySelector('.mw-voice [role=alert]')");
+      const text = await c.page.evaluate<string>("document.querySelector('.mw-voice [role=alert]').textContent");
+      assert.ok(text && !text.includes("common.voice."), locale);
+      messages.add(text);
+      assert.equal(await c.page.evaluate("voice.open"), 0);
+      await c.shot(`choice-changed-${locale}`);
+      await c.act("dismiss");
+      await c.mic();
+      await c.page.wait("document.querySelector('.mw-voice--card [data-voice-act=begin]')");
+      assert.ok(await c.page.evaluate("document.querySelector('.mw-voice--card').textContent.includes('voice.example.org')"));
+      await c.act("begin");
+      await c.page.wait("voice.sent.some(one => one.type === 'start')");
+    });
+  }
+  assert.equal(messages.size, 3);
+});
+
+test("a first-use card stays available if the voice settings change before the microphone opens", { timeout: 120_000 }, async t => {
+  const c = await open(t, { introduced: false }); if (!c) return;
+  await c.mic();
+  await c.act("begin");
+  await c.page.wait("voice.sent.some(one => one.type === 'start')");
+  await c.page.evaluate("globalThis.molisVoicePort.choose(voice.settings.services[0])");
+  await c.tell({ type: "failed", code: "voice.choice_changed", text_key: "common.voice.choice-changed", message: "转写方式已更改。", retry: false });
+  await c.act("dismiss");
+  await c.mic();
+  await c.page.evaluate("new Promise(resolve => requestAnimationFrame(resolve))");
+  assert.deepEqual(await c.sent(), [{ type: "start", language: "zh-CN" }]);
+  assert.ok(await c.page.evaluate("document.querySelector('.mw-voice--card')?.textContent.includes('voice.example.org')"));
+});
+
+test("only a real press on the composer microphone can start a take", { timeout: 120_000 }, async t => {
+  const c = await open(t); if (!c) return;
+  await c.page.evaluate("document.querySelector('[data-assistant-composer] [data-composer-voice]').click()");
+  await c.page.evaluate("new Promise(resolve => requestAnimationFrame(resolve))");
+  assert.deepEqual(await c.sent(), []);
+  assert.equal(await c.page.evaluate("voice.open"), 0);
+  for (const [key, code, windowsVirtualKeyCode] of [["Enter", "Enter", 13], [" ", "Space", 32]] as const) {
+    await c.page.evaluate("document.querySelector('[data-assistant-composer] [data-composer-voice]').focus()");
+    for (const type of ["keyDown", "keyUp"]) {
+      await c.page.command("Input.dispatchKeyEvent", { type, key, code, windowsVirtualKeyCode,
+        ...(type === "keyDown" ? { text: code === "Enter" ? "\r" : " " } : {}) });
+    }
+    await c.page.wait("voice.sent.some(one => one.type === 'start')");
+    assert.equal((await c.sent()).length, 1, code);
+    await c.act("cancel");
+    await c.page.wait("voice.open === 0 && !document.querySelector('.mw-voice')");
+    await c.page.evaluate("voice.sent.length = 0");
+  }
+});
+
+test("dictation starts only in a field that can receive the words", { timeout: 120_000 }, async t => {
+  const c = await open(t); if (!c) return;
+  await c.page.evaluate(`(() => {
+    const probe = document.body.appendChild(document.createElement('div'));
+    probe.style.cssText = 'position:fixed;left:30px;top:100px;z-index:2147483000;background:white';
+    probe.innerHTML = '<fieldset disabled><textarea id="locked"></textarea></fieldset><input type="number" id="numeric"><textarea id="draft">AB</textarea><button id="dictate">Speak</button>';
+    const target = document.querySelector('#draft');
+    target.setSelectionRange(1, 1);
+    document.querySelector('#dictate').onclick = () => window.molisDictate(document.querySelector(window.destination));
+  })()`);
+  for (const selector of ["#locked", "#numeric"]) {
+    await c.page.evaluate("window.destination = " + JSON.stringify(selector));
+    await c.page.click("#dictate");
+    await c.page.evaluate("new Promise(resolve => requestAnimationFrame(resolve))");
+    assert.deepEqual(await c.sent(), [], selector);
+    assert.equal(await c.page.evaluate("voice.open"), 0);
+  }
+  await c.page.evaluate("window.destination = '#draft'");
+  await c.page.click("#dictate");
+  await c.page.wait("voice.sent.some(one => one.type === 'start')");
+  await c.tell({ type: "recording", route: DEVICE, seconds: 1, level: 0.5 });
+  await c.page.click(".mw-voice--strip [data-voice-act=finish]");
+  await c.tell({ type: "text", text: "X" });
+  await c.page.wait("!document.querySelector('.mw-voice--strip')");
+  assert.equal(await c.page.evaluate("document.querySelector('#draft').value"), "AXB");
+  assert.equal(await c.page.evaluate("voice.open"), 0);
+});
+
+test("words never overwrite a draft that has become read-only", { timeout: 120_000 }, async t => {
+  const c = await open(t); if (!c) return;
+  await c.type("周六");
+  await c.record();
+  await c.act("finish");
+  await c.tell({ type: "transcribing", route: DEVICE });
+  const setLocked = (value: boolean) => c.page.evaluate(`document.querySelector(${JSON.stringify(c.field)}).readOnly = ${value}`);
+  await setLocked(true);
+  await c.tell({ type: "text", text: "上午" });
+  assert.equal(await c.text(), "周六");
+  await c.page.wait("!!document.querySelector('[data-voice-act=insert]')");
+  await c.act("insert");
+  assert.equal(await c.text(), "周六");
+  await setLocked(false);
+  await c.act("insert");
+  await c.page.wait("!document.querySelector('.mw-voice')");
+  assert.equal(await c.text(), "周六上午");
 });

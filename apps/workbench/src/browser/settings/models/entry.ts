@@ -8,7 +8,7 @@ import {
   type ModelFallbackSetting,
 } from "@molis-ai/molis-work-contracts/services/models";
 import type { UiRequestFailure } from "@molis-ai/molis-work-contracts/platform/ui";
-import type { VoiceSettings } from "@molis-ai/molis-work-contracts/services/voice";
+import { sameVoiceChoice, type VoiceSettings } from "@molis-ai/molis-work-contracts/services/voice";
 import type { ModelSettingsManaged } from "../../../settings-models.js";
 import { updateConnectionProgress } from "../../service-connection-item.js";
 import { actionButton, element as el, type ModelOptions } from "../elements.js";
@@ -510,7 +510,7 @@ function bindFallback(root: HTMLElement) {
   reload();
   choice.addEventListener("change", () => {
     const option = choice.selectedOptions[0];
-    if (writing || confirming || choice.disabled || !option) return;
+    if (writing || confirming || choice.disabled || !choice.isConnected || !option) return;
     if (!validPrimary() || option.value === primary()) return paint(saved);
     if (!option.value) return void write({});
     const [provider_id, model_id] = JSON.parse(option.value) as [string, string];
@@ -528,7 +528,10 @@ function bindFallback(root: HTMLElement) {
     const selected = confirming;
     confirming = undefined;
     if (!selected || !root.contains(fallback) || molisWorkRequest.token() !== session) return;
-    if (confirm.returnValue === "confirm" && validPrimary()) return void write(selected);
+    const option = choice.selectedOptions[0];
+    if (confirm.returnValue === "confirm" && validPrimary() && choice.isConnected &&
+        option?.value === JSON.stringify([selected.provider_id, selected.model_id]) &&
+        option.dataset.origin === selected.confirmed_origin) return void write(selected);
     if (deferred) reload();
     else paint(saved);
   });
@@ -543,23 +546,26 @@ function bindVoiceService(root: HTMLElement) {
   const note = section.querySelector<HTMLElement>("[data-model-voice-note]")!;
   const error = section.querySelector<HTMLElement>("[data-model-voice-error]")!;
   const confirm = section.querySelector<HTMLDialogElement>("[data-model-voice-confirm]")!;
-  let now: VoiceSettings | undefined;
+  const session = molisWorkRequest.token();
+  let now: VoiceSettings | undefined, offered: VoiceSettings["chosen"] = null;
   const wanted = () => now?.services[Number(choice.value || "-1")];
   const paint = (settings: VoiceSettings) => {
+    if (molisWorkRequest.token() !== session || !root.contains(section)) return;
     now = settings;
-    const { availability, chosen, services, device } = settings;
-    const gone = !availability.available && availability.problem === "service_unavailable";
+    const { chosen, services, device, service_unavailable: gone } = settings;
     section.hidden = !services.length && !gone;
     note.hidden = !gone;
     // The choice that no longer holds is named by neither row, so that this Mac can be picked in its place.
-    const lost = gone ? [Object.assign(new Option(readText("workbench.settings-models.voice-none"), "lost", true, true), { disabled: true })] : [];
+    const lost = gone ? [Object.assign(new Option(readText("workbench.settings-models.voice-lost"), "lost", true, true), { disabled: true })] : [];
     choice.replaceChildren(...lost, new Option(readText(device ? "common.voice.this-computer" : "workbench.settings-models.voice-none"), ""),
       ...services.map((service, index) => new Option(service.title, String(index))));
-    const at = chosen ? services.findIndex((service) => service.provider_id === chosen.provider_id && service.model_id === chosen.model_id) : -1;
+    const at = chosen ? services.findIndex((service) => sameVoiceChoice(service, chosen)) : -1;
     choice.value = gone ? "lost" : at < 0 ? "" : String(at);
     choice.disabled = false;
+    choice.dispatchEvent(new Event("input", { bubbles: true }));
   };
   const fail = (failure: unknown) => {
+    if (molisWorkRequest.token() !== session || !root.contains(section)) return;
     section.hidden = error.hidden = false;
     molisWorkRequest.show(error, failure);
   };
@@ -572,18 +578,23 @@ function bindVoiceService(root: HTMLElement) {
   };
   molisWorkRequest<VoiceSettings>(path, { method: "GET" }).then(paint, fail);
   choice.addEventListener("change", () => {
+    if (choice.disabled || !choice.isConnected || offered || molisWorkRequest.token() !== session) return;
+    if (choice.value === "" && choice.selectedIndex >= 0) return write(null);
     const service = wanted();
-    if (!service) return write(null);
+    if (!service) return;
+    offered = service;
     confirm.querySelector<HTMLElement>("[data-model-voice-what]")!.textContent = readText("common.voice.service-text", {
-      address: new URL(service.origin).host,
+      address: service.origin,
       service: service.title,
     });
     confirm.returnValue = "";
     confirm.showModal();
   });
   confirm.addEventListener("close", () => {
-    const service = wanted();
-    if (confirm.returnValue === "confirm" && service) write(service);
+    const asked = offered;
+    offered = null;
+    if (!asked || molisWorkRequest.token() !== session) return;
+    if (confirm.returnValue === "confirm" && choice.isConnected && sameVoiceChoice(asked, wanted() ?? null)) write(asked);
     else if (now) paint(now);
   });
 }

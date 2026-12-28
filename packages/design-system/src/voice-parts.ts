@@ -10,7 +10,7 @@ import { renderMenu, renderMenuGroup, renderMenuItem } from "./primitives/index.
 
 export type VoiceCard =
   /** The first time on this computer: what happens to what they say, before the system asks about the microphone. */
-  | { readonly kind: "first"; readonly route: VoiceRoute; readonly services: number }
+  | { readonly kind: "first"; readonly route: { readonly kind: "device" } | ({ readonly kind: "service" } & VoiceServiceChoice); readonly services: number }
   | { readonly kind: "services"; readonly services: readonly VoiceServiceChoice[]; readonly device: boolean }
   /** One service, with the address recordings would go to: agreeing here is the person's lasting choice. */
   | { readonly kind: "service"; readonly service: VoiceServiceChoice; readonly device: boolean }
@@ -19,7 +19,7 @@ export type VoiceCard =
 
 export type VoiceView =
   | { readonly kind: "card"; readonly card: VoiceCard }
-  | { readonly kind: "preparing"; readonly route: VoiceRoute; readonly fetching: boolean }
+  | { readonly kind: "preparing"; readonly route: VoiceRoute | null; readonly fetching: boolean }
   | { readonly kind: "recording"; readonly route: VoiceRoute; readonly seconds: number; readonly levels: readonly number[]; readonly seconds_left?: number }
   | { readonly kind: "transcribing" }
   | { readonly kind: "failed"; readonly message: string; readonly retry: boolean }
@@ -41,7 +41,7 @@ const barHeight = (level: number) => `${Math.round(4 + level * 18)}px`;
 
 /** The row in place of the words. `data-voice-*` parts are what `paintVoiceLevel` changes ten times a second. */
 export function renderVoiceRow(view: Extract<VoiceView, { kind: "preparing" | "recording" }>): string {
-  if (view.kind === "preparing") return `<span class="mw-voice__state" role="status">${t(view.fetching ? "common.voice.fetching-language" : "common.voice.preparing")}</span>
+  if (view.kind === "preparing") return `<span class="mw-voice__state" role="status">${t(!view.route ? "common.voice.checking" : view.fetching ? "common.voice.fetching-language" : "common.voice.preparing")}</span>
     <span class="mw-voice__acts">${act("cancel", t.text("common.control.cancel"), { variant: "ghost" })}</span>`;
   const bars = Array.from({ length: VOICE_BARS }, (_, index) => `<i style="height:${barHeight(view.levels.at(index - VOICE_BARS) ?? 0)}"></i>`).join("");
   return `<strong class="mw-voice__route" role="timer" aria-label="${t("common.voice.recording", { route: routeName(view.route) })}">${escapeHtml(routeName(view.route))} <time data-voice-time>${clock(view.seconds)}</time></strong>
@@ -90,11 +90,11 @@ export function renderVoiceCard(card: VoiceCard): string {
   switch (card.kind) {
     case "first": return card.route.kind === "device"
       ? cardOf(t.text("common.voice.first-title"), t.text("common.voice.first-text"), act("begin", t.text("common.voice.begin"), { variant: "primary" }) + others(card.services))
-      : cardOf(t.text("common.voice.service-title"), t.text("common.voice.service-text", { service: card.route.title, address: card.route.host }), act("begin", t.text("common.voice.begin"), { variant: "primary" }) + others(card.services));
+      : cardOf(t.text("common.voice.service-title"), t.text("common.voice.service-text", { service: card.route.title, address: card.route.origin }), act("begin", t.text("common.voice.begin"), { variant: "primary" }) + others(card.services));
     case "services": return `<strong class="mw-voice__title" id="mw-voice-title">${t("common.voice.services-title")}</strong>${renderMenu({ items: renderMenuGroup({ items:
       (card.device ? renderMenuItem({ label: t.text("common.voice.this-computer"), iconName: "mic", attrs: { "data-voice-act": "device" } }) : "")
-      + card.services.map((service, index) => renderMenuItem({ label: service.title, description: new URL(service.origin).host, attrs: { "data-voice-act": `service:${index}` } })).join("") }) })}`;
-    case "service": return cardOf(t.text("common.voice.service-title"), t.text("common.voice.service-text", { service: card.service.title, address: new URL(card.service.origin).host }),
+      + card.services.map((service, index) => renderMenuItem({ label: service.title, description: service.origin, attrs: { "data-voice-act": `service:${index}` } })).join("") }) })}`;
+    case "service": return cardOf(t.text("common.voice.service-title"), t.text("common.voice.service-text", { service: card.service.title, address: card.service.origin }),
       act("agree", t.text("common.voice.use-service"), { variant: "primary" }) + (card.device ? act("device", t.text("common.voice.use-this-computer")) : typing));
     case "denied": return cardOf(t.text("common.voice.denied-title"), t.text("common.voice.denied-text"),
       act("allow", t.text("common.voice.open-settings"), { variant: "primary" }) + act("again", t.text("common.voice.allowed-again")) + act("dismiss", t.text("common.voice.keep-typing"), { variant: "ghost" }));

@@ -12,7 +12,7 @@ const PORT = `(() => {
   const voice = globalThis.voice = { sent: [], open: 0 }, availability = { available: true, route: { kind: "device" } };
   Object.assign(globalThis.molisVoicePort, {
     settings: async () => ({ availability, device: true, services: [], chosen: null }),
-    open: tell => { voice.open++; voice.tell = tell; queueMicrotask(() => tell({ type: "ready", availability })); return { send: message => voice.sent.push(message), close: () => { voice.open--; } }; },
+    open: tell => { voice.open++; voice.tell = tell; queueMicrotask(() => tell({ type: "ready", availability, chosen: null })); return { send: message => voice.sent.push(message), close: () => { voice.open--; } }; },
   });
 })()`;
 

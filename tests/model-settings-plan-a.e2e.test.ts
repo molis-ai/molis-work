@@ -223,7 +223,7 @@ test("备用模型只在确认后保存接收地址，设置重读后能看到�
   const { web, navigate, command, sessionId, origin, evaluate, waitFor, click } = browser;
   await web.post("/api/settings/models/stand-in", {
     display_name: "Stand-in", base_url: service.baseUrl, api_format: "openai-chat-completions", enabled: true, prompt_cache: "off",
-    models: [{ model_id: "primary", enabled: true }, { model_id: "backup", enabled: true }], api_key: good, check_connection: true,
+    models: [{ model_id: "primary", enabled: true }, { model_id: "backup", enabled: true }, { model_id: "other", enabled: true }], api_key: good, check_connection: true,
   });
   const saved = async () => {
     const reply = await web.get<{ values: { key: string; value: unknown }[] }>("/api/settings/model-preferences");
@@ -264,6 +264,14 @@ test("备用模型只在确认后保存接收地址，设置重读后能看到�
   assert.deepEqual(await saved(), {});
   assert.equal(await evaluate("fallbackWrites"), 0);
   await choose(1);
+  await waitFor("document.querySelector('[data-model-fallback-confirm]').open");
+  await evaluate(select + ".selectedIndex = 2");
+  assert.equal(await evaluate(select + ".selectedIndex"), 2);
+  await click('[data-model-fallback-confirm] [value="confirm"]');
+  await waitFor(select + ".selectedIndex === 0");
+  assert.equal(await evaluate("fallbackWrites"), 0, "a different backup was never confirmed");
+  assert.deepEqual(await saved(), {});
+  await choose(1);
   await click('[data-model-fallback-confirm] [value="confirm"]');
   await waitFor("!document.querySelector('[data-model-fallback-confirm]').open && " + enabled);
   // waitFor checks a synchronous expression. A pending fetch promise is always truthy.
@@ -277,6 +285,64 @@ test("备用模型只在确认后保存接收地址，设置重读后能看到�
   await choose(0);
   await waitFor(enabled);
   assert.deepEqual(await saved(), {});
+});
+
+test("听写设置只保存确认时显示的服务，原服务不可用时明确标示", { timeout: 90_000 }, async t => {
+  const browser = await openGoalBrowser(t, "seeded", undefined, undefined, undefined, undefined, { chrome });
+  if (!browser) return;
+  const { web, navigate, command, sessionId, origin, evaluate, waitFor, click } = browser;
+  const studio = await startModelStandIn(good, "MOLIS_OK");
+  t.after(() => studio.close());
+  const provide = (enabled: boolean) => web.post("/api/settings/models/studio", {
+    display_name: "Studio", base_url: studio.baseUrl, api_format: "openai-transcriptions", auth_mode: "none", enabled,
+    models: [{ model_id: "one", enabled: true }, { model_id: "two", enabled: true }],
+  });
+  const settings = () => web.get<{ chosen: { model_id: string; origin: string } | null; service_unavailable: boolean }>("/api/voice/settings");
+  await provide(true);
+  const select = "document.querySelector('[data-model-voice-choice]')";
+  const dialog = "document.querySelector('[data-model-voice-confirm]')";
+  const open = async () => {
+    await navigate(() => command("Page.navigate", { url: origin + "/settings/models" }, sessionId));
+    await waitFor(select + "?.disabled === false");
+  };
+  const ask = async () => {
+    await evaluate(`(() => {
+      const pick = ${select};
+      pick.value = "0";
+      pick.dispatchEvent(new Event("change", { bubbles: true }));
+    })()`);
+    await waitFor(dialog + ".open");
+  };
+  await open();
+  assert.equal(await evaluate(select + ".options.length"), 3);
+  await ask();
+  await click('[data-model-voice-confirm] [value="cancel"]');
+  await waitFor(select + ".value === ''");
+  assert.equal((await settings()).chosen, null);
+  await ask();
+  await evaluate(select + ".value = '1'");
+  await click('[data-model-voice-confirm] [value="confirm"]');
+  await waitFor(select + ".value === ''");
+  assert.equal((await settings()).chosen, null, "the second model was never confirmed");
+  await ask();
+  const receiver = new URL(studio.baseUrl).origin;
+  const summary = await evaluate<string>("document.querySelector('[data-model-voice-what]').textContent");
+  assert.ok(summary.includes(receiver) && summary.includes("Studio · one"));
+  await click('[data-model-voice-confirm] [value="confirm"]');
+  await waitFor(`(async () => (await (await fetch('/api/voice/settings')).json()).chosen?.model_id === 'one')()`);
+  assert.equal((await settings()).chosen?.origin, receiver);
+  await provide(false);
+  await open();
+  const gone = await settings();
+  assert.equal(gone.chosen, null);
+  assert.equal(gone.service_unavailable, true);
+  assert.equal(await evaluate(select + ".value"), "lost");
+  assert.equal(await evaluate("document.querySelector('[data-model-voice-note]').checkVisibility()"), true);
+  assert.equal(await evaluate(select + ".selectedOptions[0].disabled"), true);
+  assert.equal(await evaluate(select + ".options[0].text === " + select + ".options[1].text"), false, "unavailable is distinct from never selected");
+  await evaluate(`(() => { const pick = ${select}; pick.value = ""; pick.dispatchEvent(new Event("change", { bubbles: true })); })()`);
+  await waitFor("document.querySelector('[data-model-voice]').hidden");
+  assert.equal((await settings()).service_unavailable, false);
 });
 
 test("Home 插件页打开模型设置，经过账号连接和关闭再打开都保留输入", { timeout: 90_000 }, async t => {

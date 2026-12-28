@@ -28,7 +28,7 @@ function fakeHelper(answers: Record<string, Answer> = {}, options: { problem?: "
   return { helper, asked, event: (event: unknown) => { for (const listener of listeners) listener(event as never); } };
 }
 
-const service = (over: Partial<VoiceTranscriptionService> = {}): VoiceTranscriptionService => ({ title: "Studio · whisper", host: "voice.example.org", max_bytes: 25 * 1024 * 1024, transcribe: async () => "words", ...over });
+const service = (over: Partial<VoiceTranscriptionService> = {}): VoiceTranscriptionService => ({ choice: { provider_id: "studio", model_id: "whisper", title: "Studio · whisper", origin: "https://voice.example.org" }, max_bytes: 25 * 1024 * 1024, transcribe: async () => "words", ...over });
 
 function dictate(helper: VoiceHelperPort, choice: VoiceChoice = "device") {
   const voice = new VoiceInput({ helper, choice: () => choice }), said: VoiceProgress[] = [];
@@ -43,7 +43,7 @@ function dictate(helper: VoiceHelperPort, choice: VoiceChoice = "device") {
 
 test("a dictation on this computer gives its words and leaves no recording behind", async () => {
   const f = fakeHelper({ recognize: ({ language }) => ({ text: `  heard in ${String(language)} ` }) }), page = dictate(f.helper);
-  page.dictation.start("zh");
+  page.dictation.start("zh", page.voice.selection());
   await page.until("recording");
   f.event({ event: "level", seconds: 1.5, level: 0.4, bytes: 0 });
   assert.deepEqual(page.said.at(-1), { type: "recording", route: { kind: "device" }, seconds: 1.5, level: 0.4 });
@@ -55,17 +55,17 @@ test("a dictation on this computer gives its words and leaves no recording behin
 test("a second input is told the microphone is in use, and can dictate once the first let go", async () => {
   const f = fakeHelper(), voice = new VoiceInput({ helper: f.helper, choice: () => "device" });
   const first = voice.open(() => undefined), told: VoiceProgress[] = [], second = voice.open(progress => told.push(progress));
-  first.start("en");
-  second.start("en");
+  first.start("en", voice.selection());
+  second.start("en", voice.selection());
   assert.ok(told[0]?.type === "failed" && told[0].error.code === "voice.busy");
   first.cancel();
-  second.start("en");
+  second.start("en", voice.selection());
   assert.equal(told.at(-1)?.type, "preparing");
 });
 
 test("letting go while the system asks about the microphone opens no microphone", async () => {
   const allowed = Promise.withResolvers<unknown>(), f = fakeHelper({ prepare: () => allowed.promise }), page = dictate(f.helper);
-  page.dictation.start("en");
+  page.dictation.start("en", page.voice.selection());
   page.dictation.cancel();
   allowed.resolve({});
   await allowed.promise; await new Promise(setImmediate);
@@ -75,7 +75,7 @@ test("letting go while the system asks about the microphone opens no microphone"
 
 test("words that come back after the person let go are dropped", async () => {
   const heard = Promise.withResolvers<unknown>(), f = fakeHelper({ recognize: () => heard.promise }), page = dictate(f.helper);
-  page.dictation.start("en");
+  page.dictation.start("en", page.voice.selection());
   await page.until("recording");
   page.dictation.finish();
   await page.until("transcribing"); await new Promise(setImmediate);
@@ -89,7 +89,7 @@ test("a service that fails keeps the recording for another try, and the try send
   const bytes = Buffer.from("m4a".repeat(400_000)), sent: Buffer[] = [];
   const f = fakeHelper({ read: ({ offset, length }) => ({ total: bytes.length, bytes: bytes.subarray(Number(offset), Number(offset) + Number(length)).toString("base64") }) });
   const page = dictate(f.helper, service({ transcribe: async recording => { sent.push(Buffer.from(recording)); if (sent.length === 1) throw new Error("500"); return "second time"; } }));
-  page.dictation.start("ja");
+  page.dictation.start("ja", page.voice.selection());
   await page.until("recording");
   page.dictation.finish();
   const failed = await page.until("failed");
@@ -105,7 +105,7 @@ test("a service that fails keeps the recording for another try, and the try send
 test("a chosen service that cannot be used is said, and neither this computer nor the microphone stands in for it", () => {
   const f = fakeHelper(), page = dictate(f.helper, "unavailable");
   assert.deepEqual(page.voice.availability(), { available: false, problem: "service_unavailable" });
-  page.dictation.start("en");
+  page.dictation.start("en", page.voice.selection());
   assert.ok(page.said[0]?.type === "failed" && page.said[0].error.code === "voice.service_unavailable");
   assert.deepEqual(f.asked, []);
 });
@@ -119,7 +119,7 @@ test("an older macOS records only for a service", () => {
 
 test("what a service can take is said a minute ahead, and what was said until then is turned into text", async () => {
   const f = fakeHelper({ read: () => ({ total: 3, bytes: Buffer.from("m4a").toString("base64") }) }), page = dictate(f.helper, service({ max_bytes: 400_000 }));
-  page.dictation.start("en");
+  page.dictation.start("en", page.voice.selection());
   await page.until("recording");
   f.event({ event: "level", seconds: 20, level: 0, bytes: 80_000 });
   assert.equal(page.said.at(-1)?.type === "recording" && "seconds_left" in page.said.at(-1)!, false);
@@ -131,11 +131,11 @@ test("what a service can take is said a minute ahead, and what was said until th
 
 test("a microphone that is refused names the permission, and silence is not kept for another try", async () => {
   const refused = dictate(fakeHelper({ prepare: () => { throw voiceErrors.microphone_denied("no", { key: "workbench.voice.error.microphone_denied" }); } }).helper);
-  refused.dictation.start("en");
+  refused.dictation.start("en", refused.voice.selection());
   const failure = await refused.until("failed");
   assert.ok(failure.error instanceof ActionError && failure.error.code === "voice.microphone_denied" && !failure.retry);
   const silent = dictate(fakeHelper({ recognize: () => ({ text: " " }) }).helper);
-  silent.dictation.start("en");
+  silent.dictation.start("en", silent.voice.selection());
   await silent.until("recording");
   silent.dictation.finish();
   const nothing = await silent.until("failed");
@@ -145,10 +145,10 @@ test("a microphone that is refused names the permission, and silence is not kept
 
 test("letting go while the microphone opens ends it, and the next dictation is left alone", async () => {
   const opened = Promise.withResolvers<unknown>(), f = fakeHelper({ start: () => opened.promise }), page = dictate(f.helper);
-  page.dictation.start("en");
+  page.dictation.start("en", page.voice.selection());
   await new Promise(setImmediate);
   page.dictation.cancel();
-  page.dictation.start("en");
+  page.dictation.start("en", page.voice.selection());
   opened.resolve({});
   await page.until("recording"); await new Promise(setImmediate);
   assert.deepEqual(f.asked, ["prepare", "start", "discard", "prepare", "start"], "one discard, before the next recording");
@@ -156,7 +156,7 @@ test("letting go while the microphone opens ends it, and the next dictation is l
 
 test("a microphone that goes away while it is only opening ends the recording like one that goes away later", async () => {
   const opened = Promise.withResolvers<unknown>(), f = fakeHelper({ start: () => opened.promise, recognize: () => ({ text: "half a word" }) }), page = dictate(f.helper);
-  page.dictation.start("en");
+  page.dictation.start("en", page.voice.selection());
   await new Promise(setImmediate);
   f.event({ event: "interrupted" });
   opened.resolve({});
@@ -165,7 +165,7 @@ test("a microphone that goes away while it is only opening ends the recording li
 
 test("a helper that is gone is not started again to be told to let go", async () => {
   const f = fakeHelper({}, { ready: false }), page = dictate(f.helper);
-  page.dictation.start("en");
+  page.dictation.start("en", page.voice.selection());
   await page.until("recording");
   f.event({ event: "closed", unexpected: true });
   assert.equal((await page.until("failed")).error.code, "voice.recorder_failed");
@@ -188,7 +188,7 @@ test("cancelling while a cold helper is still starting dispatches neither prepar
   t.after(async () => { client?.destroy(); await helper.close(); fs.rmSync(dir, { recursive: true, force: true }); });
 
   const page = dictate(helper);
-  page.dictation.start("en");
+  page.dictation.start("en", page.voice.selection());
   const { socketPath, token } = await launched.promise;
   assert.equal(helper.ready, false);
   page.dictation.cancel();
@@ -214,7 +214,7 @@ test("cancelling while a cold helper is still starting dispatches neither prepar
   assert.deepEqual(page.said.map(one => one.type), ["preparing"]);
 
   // A new dictation on the now-ready helper works cleanly.
-  page.dictation.start("en");
+  page.dictation.start("en", page.voice.selection());
   await page.until("recording");
   assert.deepEqual(received, ["prepare", "start"]);
   page.dictation.cancel();
@@ -225,7 +225,7 @@ test("a service that is no longer available releases the take and lets another i
   let currentChoice: VoiceChoice = service({ transcribe: async () => { throw voiceErrors.service_unavailable("gone", { key: "common.voice.problem-service-unavailable" }); } });
   const voice = new VoiceInput({ helper: f.helper, choice: () => currentChoice }), firstSaid: VoiceProgress[] = [], secondSaid: VoiceProgress[] = [];
   const first = voice.open(progress => firstSaid.push(progress)), second = voice.open(progress => secondSaid.push(progress));
-  first.start("en");
+  first.start("en", voice.selection());
   while (firstSaid.at(-1)?.type !== "recording") await new Promise(setImmediate);
   first.finish();
   while (firstSaid.at(-1)?.type !== "failed") await new Promise(setImmediate);
@@ -234,7 +234,7 @@ test("a service that is no longer available releases the take and lets another i
   assert.equal(f.asked.at(-1), "discard");
 
   currentChoice = "device";
-  second.start("en");
+  second.start("en", voice.selection());
   while (secondSaid.at(-1)?.type !== "recording") await new Promise(setImmediate);
   assert.equal(secondSaid.some(one => one.type === "failed" && one.error.code === "voice.busy"), false);
   second.cancel();
@@ -248,7 +248,7 @@ test("a kept recording whose agreement ended is released when another input star
   });
   const voice = new VoiceInput({ helper: f.helper, choice: () => currentChoice }), firstSaid: VoiceProgress[] = [], secondSaid: VoiceProgress[] = [];
   const first = voice.open(progress => firstSaid.push(progress)), second = voice.open(progress => secondSaid.push(progress));
-  first.start("en");
+  first.start("en", voice.selection());
   while (firstSaid.at(-1)?.type !== "recording") await new Promise(setImmediate);
   first.finish();
   while (firstSaid.at(-1)?.type !== "failed") await new Promise(setImmediate);
@@ -258,9 +258,57 @@ test("a kept recording whose agreement ended is released when another input star
 
   stillAgreed = false;
   currentChoice = "device";
-  second.start("en");
+  second.start("en", voice.selection());
   while (secondSaid.at(-1)?.type !== "recording") await new Promise(setImmediate);
   assert.equal(f.asked.includes("discard"), true);
   assert.equal(secondSaid.some(one => one.type === "failed" && one.error.code === "voice.busy"), false);
   second.cancel();
+});
+
+test("a change of transcription destination between the offer and start leaves the microphone closed", () => {
+  const f = fakeHelper(), local: VoiceChoice = "device", initial = service();
+  const cases: ReadonlyArray<readonly [VoiceChoice, VoiceChoice]> = [
+    [local, initial], [initial, local],
+    ...[{ provider_id: "another" }, { model_id: "other" }, { origin: "https://other.example.org" }].map(change =>
+      [initial, service({ choice: { ...initial.choice, ...change } })] as const),
+  ];
+  for (const [from, to] of cases) {
+    let choice = from;
+    const voice = new VoiceInput({ helper: f.helper, choice: () => choice });
+    const offered = voice.selection(), said: VoiceProgress[] = [];
+    const line = voice.open(progress => said.push(progress));
+    choice = to;
+    line.start("ja", offered);
+    assert.equal(said.length, 1);
+    const [failure] = said;
+    assert.ok(failure?.type === "failed" && !failure.retry);
+    assert.equal(failure.error.code, "voice.choice_changed");
+    assert.equal(failure.error.text_key, "common.voice.choice-changed");
+    voice.close();
+  }
+  assert.deepEqual(f.asked, []);
+});
+
+test("a choice changed or withdrawn during microphone preparation stops the take before recording", async () => {
+  for (const change of ["choose service", "withdraw then allow again"]) {
+    const prepared = Promise.withResolvers<unknown>();
+    const f = fakeHelper({ prepare: () => prepared.promise });
+    let valid = true;
+    let choice: VoiceChoice = change === "choose service" ? "device" : service({ stillAgreed: () => valid });
+    const voice = new VoiceInput({ helper: f.helper, choice: () => choice }), said: VoiceProgress[] = [];
+    const line = voice.open(progress => said.push(progress));
+    line.start("zh", voice.selection());
+    assert.deepEqual(f.asked, ["prepare"]);
+    choice = service(); valid = false;
+    prepared.resolve({});
+    await new Promise(setImmediate);
+    const result = said.at(-1);
+    assert.ok(result?.type === "failed" && result.error.code === "voice.choice_changed" && !result.retry, change);
+    assert.deepEqual(f.asked, ["prepare", "discard"]);
+    line.start("zh", voice.selection());
+    await new Promise(setImmediate);
+    assert.equal(said.at(-1)?.type, "recording", "the next deliberate press uses the new selection");
+    line.cancel();
+    voice.close();
+  }
 });

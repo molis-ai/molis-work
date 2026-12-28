@@ -11,6 +11,11 @@ export interface VoiceField {
   insert(text: string, here: boolean): boolean;
 }
 
+/** A disabled fieldset can lock a field too. Inputs without a selection do not support setRangeText. */
+export function canDictateInto(field: HTMLTextAreaElement | HTMLInputElement): boolean {
+  return field.isConnected && !field.matches(":disabled") && !field.readOnly && field.selectionStart !== null;
+}
+
 /** `gone` is told once when the field left its page: nobody can finish or read what is being said for it. */
 export function voiceField(field: HTMLTextAreaElement | HTMLInputElement, signal: AbortSignal, gone: () => void): VoiceField {
   let edits = 0, caret = 0, draft = "";
@@ -22,7 +27,7 @@ export function voiceField(field: HTMLTextAreaElement | HTMLInputElement, signal
   return {
     mark() { caret = field.selectionStart ?? field.value.length; draft = now(); },
     insert(text, here) {
-      if (!here && now() !== draft) return false;
+      if (signal.aborted || !canDictateInto(field) || (!here && now() !== draft)) return false;
       const at = here ? field.selectionStart ?? field.value.length : caret, to = here ? field.selectionEnd ?? at : at;
       field.setRangeText(text, at, to, "end");
       field.dispatchEvent(new InputEvent("input", { bubbles: true, data: text, inputType: "insertText" }));

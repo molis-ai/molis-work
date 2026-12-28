@@ -112,7 +112,7 @@ export const ASSISTANT_STORE_BASELINE: SqliteBaseline = { version: 1, schema: `$
  * beside that library (in memory for an in-memory one), so it never mixes into the project library.
  */
 export function openHomelessInstallStore(libraryFile: string | undefined): SqliteDatabase {
-  const file = libraryFile && libraryFile !== ":memory:" ? `${libraryFile}-plugin-installs` : ":memory:";
+  const file = libraryFile ? `${libraryFile}-plugin-installs` : ":memory:";
   const db = openSqliteConnection(file);
   try {
     applySqliteBaseline(db, file, HOME_PLUGIN_RUNTIME_BASELINE);

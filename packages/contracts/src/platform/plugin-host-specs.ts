@@ -157,7 +157,7 @@ export interface PluginHostServices {
   readonly imageGeneration?: import("./plugin-host-specs.js").PluginImageGenerationClient;
   /** Which of the Manifest's `local_tools` this machine has (PG-112); only for a plugin the Host runs itself that declares them, with `local-tools:read`. */
   readonly localTools?: import("./plugin-capability-specs.js").PluginLocalToolsClient;
-  /** Host material readers; each call asks the permission service for its service: materials:read, materials:original on the space's default, materials:fetch and materials:fetch_local only on a stored allow (batch 113 P3). */
+  /** Host material readers; each call asks the permission service for its service: materials:read on the space's default, materials:original only where the Manifest declares it, materials:fetch and materials:fetch_local only on a stored allow (batch 113 P3). */
   readonly materials?: PluginMaterialsClient;
   /** Requests through the accounts the person bound to the Manifest's connection slots, when it declares `connections:use` (S-57). */
   readonly connections?: import("./plugin-connections.js").PluginConnectionsClient;

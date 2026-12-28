@@ -749,6 +749,8 @@ export interface UiPluginClientHost<Element = unknown, Dialog = Element, Media =
   /** True for a page in the workbench side panel. Placement confers no access. */
   readonly side: boolean;
   openView(selection: UiViewSelection): void;
+  /** Opt into the workbench's full title directory in this page. Use the page's own directory.list action. */
+  bindDirectoryPage?(options: { capability_id: string; title: string; nativeList?: boolean }): void;
   /** Views declaring refresh register their handler at mount and release the subscription with the view. */
   onRefresh(handler: (event: RefreshEvent) => void | Promise<void>): () => void;
   /** Invalidate this plugin's own views or aggregate slices, skipping the originating page. */

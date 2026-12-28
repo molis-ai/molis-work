@@ -1,5 +1,5 @@
 import type {
-  AssistantCard, AssistantCharacter, AssistantExecutorOffer, AssistantMaterial, AssistantObjectRef,
+  AssistantCard, AssistantCharacter, AssistantDelegatedQuestion, AssistantExecutorOffer, AssistantMaterial, AssistantObjectRef,
   AssistantPendingReview, AssistantPluginMessage, AssistantRound, AssistantWork, AssistantWorkView,
 } from "@molis-ai/molis-work-contracts/services/assistant";
 import type {
@@ -64,7 +64,7 @@ export interface Host {
 }
 
 // The Local Host enriches the public work response with the markup it draws for the current language.
-export type Question = AssistantRound["awaiting_input"][number] & { html: string };
+export type Question = AssistantRound["awaiting_input"][number] & { html: string; delegated_from?: AssistantDelegatedQuestion["delegated_from"] };
 export type Review = AssistantPendingReview & { html: string };
 export type Card = AssistantCard & { html: string };
 export type StableReply = import("@molis-ai/molis-work-plugin-sdk/page-globals").StreamTextOptions["stable"];
@@ -73,9 +73,9 @@ export type Round = Omit<AssistantRound, "turns" | "awaiting_input"> & {
   awaiting_input: Question[];
   skills_html?: string;
 };
-export type View = Omit<AssistantWorkView, "sdk_subtasks" | "rounds" | "cards" | "reviews" | "unsettled_writes"> & {
+export type View = Omit<AssistantWorkView, "sdk_subtasks" | "rounds" | "cards" | "reviews" | "delegated_reviews" | "delegated_questions" | "unsettled_writes"> & {
   sdk_subtasks?: { children?: Extract<AssistantWorkView["sdk_subtasks"], { children: unknown }>["children"]; error?: string };
-  rounds: Round[]; cards: Card[]; reviews: Review[];
+  rounds: Round[]; cards: Card[]; reviews: Review[]; delegated_reviews?: Review[]; delegated_questions?: Question[];
   unsettled_writes?: (NonNullable<AssistantWorkView["unsettled_writes"]>[number] & { html: string })[];
   next_html?: string; next_all_html?: string; has_waiting_step?: boolean; delivery_html?: string;
 };

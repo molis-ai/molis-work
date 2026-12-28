@@ -266,6 +266,8 @@ export interface AssistantPendingReview {
   summary: string;
   fields: Array<{ label: string; value: string; format?: "diff" | "exact" }>;
   requested_at: string;
+  /** A sub-task asks it, not the conversation it is shown in (`AssistantWorkView.delegated_reviews`): the decision goes to that work. */
+  delegated_from?: { work_id: string };
 }
 
 // ── assistant-stream.ts ──

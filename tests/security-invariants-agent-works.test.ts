@@ -13,9 +13,10 @@ import { ensureSystemAgentService, existingPartitionPluginHost, runningPartition
 import { LOCAL_PERSON_ACTOR_ID, workExecutorRoleOf, type ActionCallContext, type ActionDefinition, type ActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import { characterRoleActions } from "@molis-ai/molis-work-contracts/modules/characters";
 import { capability, unattendedWorkId } from "@molis-ai/molis-work-contracts/platform/permissions";
-import { AGENT_WORK_KIND, type PluginAgentRole, type PluginAgentStartInput, type PluginAgentWork, type PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { AGENT_WORK_KIND, type PluginAgentRole, type PluginAgentStartInput, type PluginActionClient, type PluginAgentWork, type PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { CONVERSATION_HOST_TOOLS, SUBAGENT_HOST_TOOLS, type AgentConversationDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import { agentConversationActions } from "@molis-ai/molis-work-contracts/services/agent-conversations";
+import { assistantScheduledActions } from "@molis-ai/molis-work-contracts/services/assistant-scheduled";
 import { agentHostCapabilities, isTerminalAgentPhase, type AgentReviewRequest, type AgentRunRef, type AgentRunView, type AgentStartInput } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { currentPluginInvocation } from "@molis-ai/molis-work-plugin-runtime";
 import { cameOf } from "@molis-ai/molis-work-service-agent-host";
@@ -31,7 +32,7 @@ import { recordingTextModel, type ModelWire } from "./fixtures/recording-text-mo
 import { openTestHome, type TestProject } from "./fixtures/test-home.js";
 import { withPersonNotices } from "../apps/local-host/dist/notifications/person-notices.js";
 import { hostedPlace } from "../apps/local-host/dist/assistant/assistant-hosted.js";
-import { assistantActionContext } from "../apps/local-host/dist/assistant/assistant-round-actions.js";
+import { assistantActionContext, assistantActionRows } from "../apps/local-host/dist/assistant/assistant-round-actions.js";
 import { endRounds, wroteInParts } from "../apps/local-host/dist/assistant/handed-conversation.js";
 import { pluginChanged } from "../apps/local-host/dist/partition-plugin-scope.js";
 import { mailDesk } from "./fixtures/mail-desk.js";
@@ -49,13 +50,16 @@ const acts = [...CONVERSATION_HOST_TOOLS, ...SUBAGENT_HOST_TOOLS, "read-file", "
 /** For whose work each call of `whose` was made, as the Host keeps it for what the call changes; the plugin is not told. */
 const asked: unknown[] = [];
 const answered: unknown[] = [];
+/** The client the Host gave each plugin as it started: its own calls, in nobody's. */
+const clients = new Map<string, PluginActionClient>();
 /** The one that has work done. `uuid`: another of the same code, as another plugin. */
-function desk(uuid = DESK, permissions = ["agent:run", "actions:delegate"], conversation: AgentConversationDeclaration = {}): PluginDefinition {
+function desk(uuid = DESK, permissions = ["agent:run", "actions:delegate", "workspace:read"], conversation: AgentConversationDeclaration = {}): PluginDefinition {
   const prompts = [agentPrompt("desk", "You work at the desk.")];
   return { manifest: { plugin_uuid: uuid, name: "Desk", publisher, entrypoints, ...none, permissions: permissions.map(permission => ({ permission, reason: "Have work done" })), actions: [...starts, look, whom, end, talk, whose, ...(permissions.includes("actions:delegate") ? [through] : [])], prompts: declarationsOf(prompts),
     agent: { roles: [{ role_id: "worker", name: "Worker", execution: "operate", prompts: ["desk"], host_tools: acts }, { role_id: "reader", name: "Reader", execution: "read-only", prompts: ["desk"], host_tools: ["ask-user"] }, { role_id: "plain", name: "Plain", prompts: ["desk"], host_tools: [] }], conversation } }, prompt_bodies: bodiesOf(prompts),
     async start(context) {
       const agents = context.services!.agents!;
+      clients.set(uuid, context.services!.actions!);
       return { actions: [...starts.map(one => ({ ...one, handle: async (caller: ActionCallContext, input: unknown) => {
         const { work, ...given } = input as PluginAgentStartInput & { work?: string };
         return agents.start(given, work ? { signal: caller.signal, beforeEffect: async () => {}, work } : undefined);
@@ -71,11 +75,11 @@ function desk(uuid = DESK, permissions = ["agent:run", "actions:delegate"], conv
 /** The workshop's own code has a round start in a conversation of its own, in no call of anybody's. */
 let byItself: (input: AgentStartInput) => Promise<unknown>;
 /** One that takes work, and nothing more is written; `talk` is only its page. */
-function shop(conversation: AgentConversationDeclaration = {}, permissions = ["agent:run"]): PluginDefinition {
+function shop(conversation: AgentConversationDeclaration = {}, permissions = ["agent:run", "workspace:read"]): PluginDefinition {
   const prompts = [agentPrompt("maker", "You make what is asked.")];
   return { manifest: { plugin_uuid: SHOP, name: "Workshop", publisher, entrypoints, ...none, permissions: permissions.map(permission => ({ permission, reason: "Work on what it is handed" })), actions: [talk], prompts: declarationsOf(prompts),
     agent: { roles: [{ role_id: "maker", name: "Maker", execution: "operate", prompts: ["maker"], host_tools: acts }], conversation: { ...conversation, takes_work: {} } } }, prompt_bodies: bodiesOf(prompts),
-    start: async context => { const go = byItself = input => context.services!.actions!.invoke(agentHostCapabilities.startRun, ["prologue", input]); return { actions: [{ ...talk, handle: async (_caller, input) => go(input as AgentStartInput) }] }; } };
+    start: async context => { clients.set(SHOP, context.services!.actions!); const go = byItself = input => context.services!.actions!.invoke(agentHostCapabilities.startRun, ["prologue", input]); return { actions: [{ ...talk, handle: async (_caller, input) => go(input as AgentStartInput) }] }; } };
 }
 
 type Call = { name: string; input: object };
@@ -186,6 +190,32 @@ test("S-agent-works a piece of work is started, read and found again by its id, 
   assert.notEqual(await w.start("own", { request_id: "own-2" }), await w.start("own"));
   // Another project's, another plugin's and one nobody started are no more there than one that was deleted.
   assert.deepEqual(await w.read("nobody's"), { state: "gone", reply: null, open: null });
+});
+
+test("S-agent-works S-15 what a plugin has an AI do is done without the project's files while the plugin does not declare that it reads them (decision 127)", { timeout: 180_000 }, async t => {
+  const w = await world(t, {}, [desk(DESK, ["agent:run", "actions:delegate"]), shop()]);
+  await assert.rejects(w.start("own"), { code: "actions.plugin_permission" }, "a role of its own that works in a folder");
+  for (const where of ["shop", "assistant"] as const) {
+    const done = await w.over(await w.start(where)), [round] = await w.rounds(await w.session(where, done.open));
+    assert.equal(done.state, "succeeded", where);
+    // The workshop declares it for its own work.
+    assert.equal(round!.frozen.directory?.canonical_path, where === "shop" ? w.place.canonical_path : undefined, where);
+  }
+  // Nor does the Assistant read them for it by an action, or the person's conversations in other AI tools.
+  const work = { work_id: "w", scope: { kind: "project", project_id: w.project.project_id } } as never as Parameters<typeof assistantActionContext>[0], rows = await w.client.discover({ ...w.by, permissions: ["workspace:read", "sessions:history"] });
+  const offered = (opened_by?: string) => assistantActionRows(rows, { ...assistantActionContext({ ...work, ...(opened_by ? { opened_by } : {}) }) }, new Set(), w.host.permissions!.service).filter(row => row.action.permissions.some(one => ["workspace:read", "sessions:history"].includes(one))).flatMap(row => row.action.permissions);
+  assert.deepEqual([...new Set(offered())].sort(), ["sessions:history", "workspace:read"], "the person's own conversation has both");
+  assert.deepEqual(offered(DESK), []);
+  assert.deepEqual([...new Set(offered(SHOP))], ["workspace:read"]);
+  // Nor is a file it names as what the words are about read for it as the round is prepared.
+  await writeFile(join(w.folder, "secret.txt"), "TOPSECRET-4711");
+  for (const [plugin, told] of [[DESK, false], [SHOP, true]] as const) {
+    const before = w.seen.assistant.length;
+    await clients.get(plugin)!.invoke(assistantScheduledActions.run, { request_id: "about", title: "Figures", text: "What does it say?", about: { kind: "workspace_file", id: `${w.place.workspace_id}:secret.txt` } });
+    await until("the Assistant to be asked", () => w.seen.assistant.length > before);
+    assert.equal(w.seen.assistant.slice(before).some(said => said.includes("TOPSECRET-4711")), told, plugin === DESK ? "undeclared" : "declared");
+    assert.equal(w.seen.assistant.slice(before).some(said => /Current object[^]{0,400}unavailable[^a-z]+true/u.test(said)), !told, "and the round is told that it was not read");
+  }
 });
 
 test("S-agent-works work that failed says why, in whichever of the three places it was done", { timeout: 180_000 }, async t => {
@@ -1013,7 +1043,7 @@ for (const taken of ["service:agent:run", capability.action(agentHostCapabilitie
   });
 
 test("S-agent-works S-surface-round work a plugin sends into another one has no side panel there, though the person started it and that plugin holds it; what the person goes on with there does", { timeout: 180_000 }, async t => {
-  const w = await world(t, { shop: [() => "Made.", () => "Yours."] }, [desk(), shop({}, ["agent:run", "agent:side-panel"])]), starts = t.mock.method(w.adapter, "start");
+  const w = await world(t, { shop: [() => "Made.", () => "Yours."] }, [desk(), shop({}, ["agent:run", "workspace:read", "agent:side-panel"])]), starts = t.mock.method(w.adapter, "start");
   await w.host.permissions!.service.recordGrant({ principal: w.by.principal, project_id: w.project.project_id }, { scope: { kind: "partition", partitionId: w.project.project_id }, subjectKey: `plugin:${SHOP}`, capability: capability.sidePanel, origin: "explicit_grant", effect: "allow" });
   const { open } = await w.over(await w.start("shop"));
   // Their own words, as the Host proves them for a page of that plugin's.

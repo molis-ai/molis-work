@@ -206,12 +206,12 @@ export function composeAgentHost(given: AgentHostCompositionOptions): AgentHostC
     if (!prologue) throw new ActionError("actions.model_required", "Drafting requires a text model", { text_key: "common.error.model-required" });
     return prologue.inference;
   };
-  /** Every round of a plugin, its own start's and one the platform starts in its name, is asked for as `agent.run.start` is, and for `agent:run` where the plugin declares it: a person who took that back wants none of its rounds. */
+  /** Every round of a plugin, its own start's and one the platform starts in its name, is asked for as `agent.run.start` is, and for `agent:run`, which the plugin declares: a person who took that back wants none of its rounds. */
   const permits = actionPermission(() => options.localHost.permissions?.service), { startRun } = agentHostCapabilities;
-  const mayStart = ({ actor_id, project_id, plugin_id }: Pick<HostPluginCaller, "actor_id" | "project_id" | "plugin_id">, perms: readonly string[] = []) => permits({ actor_id, project_id, audience: "plugin", principal: { kind: "plugin", plugin_uuid: plugin_id }, permissions: [] },
-    { ...startRun, action: { ...startRun.action, permissions: perms } }, { provider_id: HOST_PROVIDER_ID, title: "", kind: "system" });
+  const mayStart = ({ actor_id, project_id, plugin_id }: Pick<HostPluginCaller, "actor_id" | "project_id" | "plugin_id">) => permits({ actor_id, project_id, audience: "plugin", principal: { kind: "plugin", plugin_uuid: plugin_id }, permissions: [] },
+    { ...startRun, action: { ...startRun.action, permissions: [AGENT_RUN_PERMISSION] } }, { provider_id: HOST_PROVIDER_ID, title: "", kind: "system" });
   const assertMayStart = (caller: HostPluginCaller) => {
-    if (!mayStart(caller, caller.declaration.manifest.permissions.some(({ permission }) => permission === AGENT_RUN_PERMISSION) ? [AGENT_RUN_PERMISSION] : [])) throw new ActionError("actions.plugin_permission", "Plugin lacks an action grant", { text_key: "workbench.kernel.error.plugin-permission" });
+    if (!mayStart(caller)) throw new ActionError("actions.plugin_permission", "Plugin lacks an action grant", { text_key: "workbench.kernel.error.plugin-permission" });
   };
   // Connected external MCP tools join the project directory; they follow every list, save and connection change.
   const externalMcp = createExternalMcpDirectory({ localHost: options.localHost, homeDirectory: options.homeDirectory });

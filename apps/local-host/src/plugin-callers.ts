@@ -7,6 +7,7 @@ import { pluginSubjectKey } from "@molis-ai/molis-work-contracts/platform/plugin
 import { PLUGIN_REVIEW_PERMISSION_PREFIX } from "@molis-ai/molis-work-contracts/platform/plugin-reviews";
 import { PLUGIN_CONTEXT_ITEM_IDS, pluginContextPermission } from "@molis-ai/molis-work-contracts/platform/plugin-context";
 import type { AgentQuestion, AgentQuestionProblem, InteractionRequestResult } from "@molis-ai/molis-work-contracts/services/agent-interaction";
+import { SESSIONS_HISTORY_PERMISSION } from "@molis-ai/molis-work-contracts/services/sessions";
 import { PROMPT_COMMANDS_READ_PERMISSION } from "@molis-ai/molis-work-contracts/services/prompt-commands";
 import { hostErrors, hostLog, readText } from "@molis-ai/molis-work-host-base";
 import { compileActionSchema } from "@molis-ai/molis-work-kernel";
@@ -514,6 +515,24 @@ export const isHeldEffect = (effect: HostServiceEffect | undefined): effect is "
 
 /** The effect class the permission service is asked with: looking at this computer is a read (its hold comes from `THIS_COMPUTER_SERVICES`). */
 export const serviceEffectClass = (effect: HostServiceEffect): "read" | "local_write" | "exec" | "external_send" => effect === "local_read" ? "read" : effect;
+
+/**
+ * What is the person's own rather than the plugins' in common: the files of the project's folders, the text of their conversations in other AI
+ * tools, originals they brought in, and their AI's allowance. A plugin has these only while its Manifest declares them, which the install sheet
+ * shows (user decisions, 2026-12-05 Q1 and 2026-12-27); what the plugins of a space keep stays open to each other by default (decision 70), an
+ * action of another plugin that works with a model included.
+ */
+export const WORKSPACE_READ_PERMISSION = "workspace:read";
+export const DECLARED_SERVICES: ReadonlySet<string> = new Set([WORKSPACE_READ_PERMISSION, SESSIONS_HISTORY_PERMISSION, "materials:original", "model:invoke", AGENT_RUN_PERMISSION]);
+/** What an action that names it hands to whoever calls it: the text of the person's own files and conversations. */
+const HANDED_OVER: ReadonlySet<string> = new Set([WORKSPACE_READ_PERMISSION, SESSIONS_HISTORY_PERMISSION]);
+export const handedOver = (permissions: readonly string[]): readonly string[] => permissions.filter(permission => HANDED_OVER.has(permission));
+/**
+ * What a plugin declares to call this action: what it hands over and, of the Host's own actions, their AI's work. Another plugin's action that
+ * has that plugin's AI work is that plugin's to declare (decision 127 ④).
+ */
+export const declaredByCaller = (permissions: readonly string[], provider: { readonly plugin_id?: string }): readonly string[] =>
+  [...handedOver(permissions), ...(provider.plugin_id === undefined && permissions.includes(AGENT_RUN_PERMISSION) ? [AGENT_RUN_PERMISSION] : [])];
 
 /** Every service of the table a plugin uses only on a stored allow: the strings the install sheet's agreement is recorded for. */
 export const HELD_SERVICES: readonly string[] = Object.keys(HOST_SERVICE_EFFECTS).filter(permission => isHeldEffect(HOST_SERVICE_EFFECTS[permission]));

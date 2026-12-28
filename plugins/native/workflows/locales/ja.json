@@ -253,6 +253,8 @@
     "workflows.path.yes": "当てはまる",
     "workflows.permission.actions-delegate.reason": "今回の実行に付与された権限で各ステップと判断ルールを実行します。自動実行は許可済みの範囲に限られます",
     "workflows.permission.agent-run.reason": "アシスタントや指定したロールに、会話の中でツールを使ってステップを実行してもらいます",
+    "workflows.permission.workspace-read.reason": "ステップがこのプロジェクトのフォルダ内のファイルを読めるようにします",
+    "workflows.permission.sessions-history.reason": "ステップがこのプロジェクトに属するほかの AI ツールの会話を参照できるようにします",
     "workflows.permission.artifact-write.reason": "選択した内容を「成果物」に固定版として保存します",
     "workflows.permission.connections-use.reason": "接続済みのアカウントから内容を読み取ります（メールの検索など）",
     "workflows.permission.feed-read.reason": "ワークフローで Feed を利用するときにメッセージ内容を読み取ります",

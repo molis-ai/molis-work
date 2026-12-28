@@ -8,7 +8,7 @@ import { escapeHtml, icon, renderButton, renderSkeleton, t, type PluginIconName 
 
 const e = escapeHtml;
 /** One stop of the line: its dot, what stands beside it, and the key its movement is followed by. */
-const stop = (kind: string, key: string, dot: string, body: string) => `<div class="mt-stop" data-stop="${kind}" data-mt-key="${e(key)}"><i aria-hidden="true">${dot}</i><div>${body}</div></div>`;
+export const stop = (kind: string, key: string, dot: string, body: string) => `<div class="mt-stop" data-stop="${kind}" data-mt-key="${e(key)}"><i aria-hidden="true">${dot}</i><div>${body}</div></div>`;
 const button = (label: string, attrs: Record<string, string>, variant: "primary" | "secondary" | "ghost" = "secondary", glyph?: PluginIconName) =>
   renderButton({ variant, size: "sm", label, attrs, ...(glyph ? { icon: glyph } : {}) });
 
@@ -18,6 +18,7 @@ export interface PathNowView {
   readonly key: string;
   readonly lead: string;
   readonly why: string;
+  readonly when?: string;
   readonly title: string;
   /** `just`: answered a moment ago, before the next one comes up. */
   readonly state: "now" | "just";
@@ -49,7 +50,7 @@ export interface PathView {
 function renderNow(view: PathNowView): string {
   const just = view.state === "just";
   return stop(just ? "just" : "now", view.key, just ? icon("check") : "",
-    `<div class="mt-lead"><b>${e(view.lead)}</b><span>${e(view.why)}</span>${view.canPutOff && !just ? button(t.text("workbench.matters.put-off"), { "data-mt-off": view.key, "aria-haspopup": "menu", "aria-expanded": "false" }, "ghost", "clock") : ""}</div>`
+    `<div class="mt-lead"><b>${e(view.lead)}</b><span>${e(view.why)}</span>${view.when ? `<time>${e(view.when)}</time>` : ""}${view.canPutOff && !just ? button(t.text("workbench.matters.put-off"), { "data-mt-off": view.key, "aria-label": t.text("workbench.matters.put-off"), title: t.text("workbench.matters.put-off"), "aria-haspopup": "menu", "aria-expanded": "false" }, "ghost", "clock") : ""}</div>`
     + `<h2 class="mt-title" data-mt-text tabindex="-1">${e(view.title)}</h2>${view.body ? `<div class="mt-body">${view.body}</div>` : ""}`
     + (view.source && !just ? `<button class="mt-source" type="button" data-mt-go="${e(view.key)}">${icon(view.source.icon)}<b>${e(view.source.plugin)}</b><span>${e(view.source.title)}</span>${icon("chevron-right")}</button>` : "")
     + (view.actions ? `<div class="mt-acts">${view.actions}</div>` : "")

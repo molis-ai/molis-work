@@ -297,6 +297,12 @@ const codeFieldsHtml = (fields: readonly AssistantReviewField[], { copy, say, po
 const reviewFields = (review: Pick<AssistantPendingReview, "fields">): readonly AssistantReviewField[] =>
   review.fields.map(field => field.format ? { label: [field.label], value: field.value, format: field.format } : { label: [field.label], value: [field.value] });
 
+/** Which sub-task asks, above a card shown in the conversation that handed it out. `by`: the role or the plugin that does it; without one, the Assistant itself. */
+export function renderAssistantAskedFromHtml({ work_id, title, by }: { work_id: string; title: string; by?: string }, read: UiSayTool["text"]): string {
+  const word = by === undefined ? { owner: "workbench", key: "workbench.assistant-review.part-asks", args: textArgs({ title }) } : { owner: "workbench", key: "workbench.assistant-review.part-asks-by", args: textArgs({ title, by }) };
+  return `<p class="assistant-muted" data-assistant-asked-from="${escaped(work_id)}">${fixedWord(word, read(word))}</p>`;
+}
+
 /** A write that left and whose answer never came: what it was, and the person's one word on whether it happened. */
 export function renderAssistantUnsettledHtml(write: NonNullable<AssistantWorkView["unsettled_writes"]>[number], ports: AssistantTextPorts, read: UiSayTool["text"], display?: AssistantReviewDisplay): string {
   const parts = fieldParts(ports, read), { copy, say } = parts, fields = display?.fields ?? reviewFields(write);

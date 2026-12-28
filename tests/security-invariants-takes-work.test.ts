@@ -47,7 +47,7 @@ let deskClient: PluginActionClient | undefined;
 /** The one whose AI hands work out. It says nothing of any other plugin. */
 function desk(): PluginDefinition {
   const prompts = [agentPrompt("editor", "You edit reports."), agentPrompt("checker", "You make what is asked.")];
-  return { manifest: { plugin_uuid: DESK, name: "Desk", publisher, entrypoints, permissions: [], capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [talk, mine, speak] as ActionDefinition[], prompts: declarationsOf(prompts),
+  return { manifest: { plugin_uuid: DESK, name: "Desk", publisher, entrypoints, permissions: [{ permission: "agent:run", reason: "Work on what the person asks" }, { permission: "workspace:read", reason: "Work in the project's folder" }], capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [talk, mine, speak] as ActionDefinition[], prompts: declarationsOf(prompts),
     agent: { roles: [{ role_id: "editor", name: "Editor", execution: "operate", prompts: ["editor"], host_tools: [...CONVERSATION_HOST_TOOLS, ...SUBAGENT_HOST_TOOLS, "read-file", "start-command", "await-commands"] },
       { role_id: "checker", name: "Checker", execution: "operate", prompts: ["checker"], host_tools: ["read-file"] }] } }, prompt_bodies: bodiesOf(prompts),
     async start(context) {
@@ -66,7 +66,7 @@ let shopClient: PluginActionClient | undefined;
 /** The one that takes it: a role, the permission to run it, and that it takes work. Nothing else is written, and its code delivers nothing. */
 function shop(more: AgentConversationDeclaration = {}): PluginDefinition {
   const prompts = [agentPrompt("maker", "You make what is asked.")];
-  return { manifest: { plugin_uuid: SHOP, name: "Workshop", publisher, entrypoints, permissions: [{ permission: "agent:run", reason: "Work on what it is handed" }], capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, prompts: declarationsOf(prompts),
+  return { manifest: { plugin_uuid: SHOP, name: "Workshop", publisher, entrypoints, permissions: [{ permission: "agent:run", reason: "Work on what it is handed" }, { permission: "workspace:read", reason: "Work in the project's folder" }], capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, prompts: declarationsOf(prompts),
     agent: { roles: [{ role_id: "maker", name: "Maker", execution: "operate", prompts: ["maker"], host_tools: [...CONVERSATION_HOST_TOOLS, "read-file", "write", "start-command", "await-commands"] },
       { role_id: "reader", name: "Reader", prompts: ["maker"], host_tools: [...CONVERSATION_HOST_TOOLS, "read-file"] }], conversation: { takes_work: {}, ...more } } }, prompt_bodies: bodiesOf(prompts), start: async context => { shopClient = context.services!.actions; return {}; } };
 }
@@ -188,6 +188,13 @@ test("S-62 S-51 a plugin that only declares that it takes work is handed some by
   assert.deepEqual(sessions.map(({ session_id, title, state }) => [session_id, title, state]), [[id, "Report", "ended"]]);
   assert.ok(Date.parse(sessions[0]!.changed_at) > 0);
   assert.deepEqual((await w.list()).sessions.map(({ session_id, title, state }) => [session_id, title, state]), [[handout!.part_id, "Figures", "ended"]]);
+});
+
+test("S-62 S-15 a plugin that takes work in the project's folder and may not read it takes none, and says why, though the project has a folder (decision 127)", { timeout: 90_000 }, async t => {
+  const w = await world(t);
+  await w.deny("service:workspace:read");
+  await assert.rejects(w.call("state", {}), { code: "actions.plugin_permission", message: /workspace:read/u });
+  await assert.rejects(w.call("session.open", { title: "Figures" }), { code: "actions.plugin_permission", message: /workspace:read/u });
 });
 
 test("S-62 the platform answers the protocol for it: only for the person, only what the plugin declares, and what cannot be had is refused before anything is opened", { timeout: 120_000 }, async t => {

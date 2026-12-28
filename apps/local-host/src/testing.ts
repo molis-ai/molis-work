@@ -263,7 +263,8 @@ export {
   NATIVE_SESSION_HEADER,
 } from "./personal-auth.js";
 export { personalReturnPath } from "./personal-http.js";
-export { createProjectArrivalHttp, markProjectOpened, PROJECT_ARRIVAL_FILE, readProjectArrival, setProjectDescription } from "./project-arrival.js";
+export { createProjectLines, handleProjectLinesHttp } from "./project-lines.js";
+export { keepProjectLine, markProjectOpened, PROJECT_ARRIVAL_FILE, readProjectArrival, setProjectDescription } from "./project-arrival.js";
 export { hostTextProblems, pluginPackageText } from "./ui-text-provider.js";
 export { handleAttentionHttp, serveShellEvents, type AttentionSources } from "./attention-http.js";
 export { attentionIn } from "./attention-owners.js";

@@ -36,7 +36,7 @@ test("W5-01-WORKFLOWS-01 the Manifest asks for the permissions the plugin needs,
   // Installing grants every declared permission (install means grant); individual permissions are enforced lazily by platform services on use (P1-34 / Decision 70 & 87).
   // Decision 87 A2 / U-01: a permission that belongs to one plugin's data is asked for by name; the person's roles and accounts are too.
   const required = workflowsManifest.permissions.map(item => item.permission).sort();
-  assert.deepEqual(required, ["actions:delegate", "agent:run", "artifact:write", "connections:use", "feed:read", "model:invoke", "notifications:write", "storage:private", "workflows:read", "workflows:write"]);
+  assert.deepEqual(required, ["actions:delegate", "agent:run", "artifact:write", "connections:use", "feed:read", "model:invoke", "notifications:write", "sessions:history", "storage:private", "workflows:read", "workflows:write", "workspace:read"]);
   // The write grant belongs to pinning a workflow definition. No step gets to use it.
   assert.deepEqual(workflowsManifest.actions!.filter(d => d.action.permissions.includes("artifact:write")).map(d => d.capability_id),
     ["workflows.definition.pin"]);

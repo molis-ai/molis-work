@@ -123,14 +123,16 @@ export function renderModelSettingsDocument(model: ModelSettingsModel): string {
     <p role="status" aria-live="polite" data-model-status></p>
     ${selected || first ? "" : `<div data-model-main>${renderUses(model)}</div>`}
     <div data-model-released hidden><p></p><button class="mw-btn" type="button" data-model-released-remove>${uiText("workbench.settings-models.remove-old-key")}</button><button class="mw-btn mw-btn--ghost" type="button" data-model-released-keep>${uiText("workbench.settings-models.keep")}</button></div>
-    ${picking ? `<div data-model-selection${showChoices}${first ? " data-model-detail-empty" : ""}>
-      ${renderTemplateChoices(model)}
-      ${first ? "" : renderButton({ variant: "link", icon: "chevron-left", className: "model-resume",
-        label: draft ? uiText.text("workbench.settings-models.continue-editing") : uiText.text("workbench.settings-models.custom-providers"),
-        attrs: { "data-model-resume": "" } })}
-    </div>` : ""}
-    ${first ? "" : `<div data-model-main>${selected ? renderProviderDetail(selected, model, Boolean(draft)) : renderProviderList(model)}</div>`}
-    ${model.managed && !selected ? renderManagedTrack(model.managed, model.primitives) : ""}
+    <div class="model-tracks">
+      ${model.managed && !selected ? renderManagedTrack(model.managed, model.primitives) : ""}
+      ${picking ? `<div data-model-selection${showChoices}${first ? " data-model-detail-empty" : ""}>
+        ${renderTemplateChoices(model)}
+        ${first ? "" : renderButton({ variant: "link", icon: "chevron-left", className: "model-resume",
+          label: draft ? uiText.text("workbench.settings-models.continue-editing") : uiText.text("workbench.settings-models.custom-providers"),
+          attrs: { "data-model-resume": "" } })}
+      </div>` : ""}
+      ${first ? "" : `<div data-model-main>${selected ? renderProviderDetail(selected, model, Boolean(draft)) : renderProviderList(model)}</div>`}
+    </div>
   </section>`;
 }
 

@@ -1,6 +1,6 @@
 {
-  "revision": "2fca58b8709838753a6411eb7e5d6f653d23ccd8",
-  "generatedAt": "2026-12-28T11:09:51Z",
+  "revision": "43ee7e917d617235456068c0caa5628df10cc5a4",
+  "generatedAt": "2026-12-28T11:27:50Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 5,
@@ -8978,7 +8978,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/2fca58b8709838753a6411eb7e5d6f653d23ccd8/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/43ee7e917d617235456068c0caa5628df10cc5a4/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10212,20 +10212,12 @@
       "title": "工作简报按当前权限返回保存结果，保留逐句草稿并校正三语提示"
     },
     {
-      "number": 4280,
-      "title": "修复 MCP 跨会话删除项目后仍保留旧连接的问题"
-    },
-    {
       "number": 4281,
       "title": "校验 Coding 固定变更集的文件类型、审查结论和执行状态"
     },
     {
       "number": 4283,
       "title": "保护新输入的草稿，逐项确认跨窗口的保存冲突"
-    },
-    {
-      "number": 4284,
-      "title": "说明 MCP 解除项目默认关联后仍保留的文件夹关系"
     },
     {
       "number": 4285,
@@ -10636,10 +10628,6 @@
       "title": "修复粘贴网址时备注可能随请求发出的问题，保留换行并给出三语提示"
     },
     {
-      "number": 4452,
-      "title": "搜索开始后切换默认来源不再改发在途请求"
-    },
-    {
       "number": 4453,
       "title": "修复 · 补齐跨项目 search.open、sourceStands、会话压缩与固定版本引用的 AI 隔离缺口"
     },
@@ -10826,6 +10814,10 @@
     {
       "number": 4508,
       "title": "换包到 Prologue bbefe8b6b4：压缩时记忆变了，那一轮接着做"
+    },
+    {
+      "number": 4509,
+      "title": "选择第一步后再创建工作流，窄屏直达插件"
     }
   ]
 }

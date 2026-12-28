@@ -1,12 +1,15 @@
+import { toggleMatterFolder } from "../matter-folders.js";
 import { createDetailReader, readPosition, keepPosition } from "./details.js";
 import { keepNote, shareNote } from "../decision-note.js";
-import { format, t } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { format, icon, t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { afterPress } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type { WorkPath, WorkPathNow } from "@molis-ai/molis-work-contracts/services/mainline";
 import {
   renderMatterList, renderMatterEdit, renderMattersEmpty, renderMattersFailed, renderMattersHead, renderMattersLoading,
   renderPath, renderPathRail, renderPathStrip,
 } from "../../matters-parts.js";
+import { MATTER_CONTENT_STYLES } from "../../styles/matter-contents.js";
+import { createMatterContents } from "./related.js";
 import { MATTERS_STYLES } from "../../styles/matters.js";
 import type { MainlineContentEntryView } from "../mainline-ui.js";
 import type { ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -27,7 +30,7 @@ function addStyles(): void {
   addNotificationStyles();
   if (document.querySelector("style[data-matters-styles]")) return;
   const style = document.createElement("style");
-  style.dataset.mattersStyles = ""; style.textContent = MATTERS_STYLES; document.head.append(style);
+  style.dataset.mattersStyles = ""; style.textContent = MATTERS_STYLES + MATTER_CONTENT_STYLES; document.head.append(style);
 }
 
 /** The line stands beside another page: what the column shows. */
@@ -144,14 +147,20 @@ function handleMatterPress(ctrl: MattersControls, event: MouseEvent): void {
   }
   else if ("mtDay" in data) void chooseDay(target, data.mtDay!);
   else if ("mtEarlier" in data) { state.earlierOpen = true; draw(); }
-  else if (data.mtThing) { const entry = matterThings(host.view.read(), things, data.mtOf!)?.find(one => subjectId(one.subject) === data.mtThing); if (entry) openThing(data.mtOf!, entry); }
+  else if (data.mtThing) {
+    const entry = matterThings(host.view.read(), things, data.mtOf!)?.find(one => subjectId(one.subject) === data.mtThing);
+    if (entry?.state === "ok" && entry.subject.kind === "workspace_folder") {
+      toggleMatterFolder(target, target.closest<HTMLElement>(".mt-thing")!, entry.subject.id,
+        { icon, t, read: host.call, open: (subject, title) => host.openPlace({ kind: "item", surface: "materials", id: subject.id, title }) });
+    } else if (entry?.state === "ok") openThing(data.mtOf!, entry);
+  }
   else if (data.mtOut) {
     const id = data.mtOf!, entry = things.get(id)?.find(one => subjectId(one.subject) === data.mtOut), to = { subject: entry?.subject, target: { kind: "work_item", id } };
     if (entry) void change("/api/mainline/holds/release", to).then(done => {
       if (done) host.undoable(t.text("workbench.mainline.taken-out-toast"), () => void change("/api/mainline/holds/bind", to));
     });
   }
-  else if (data.mtPut) host.putIn(data.mtPut);
+  else if (data.mtPut) host.putIn(data.mtPut, matterThings(host.view.read(), things, data.mtPut));
   else if (data.mtAsk) editMatter(ports(), { id: data.mtAsk, type: "ask" });
   else if (data.mtCancelEdit) {
     const key = target.closest<HTMLFormElement>("[data-mt-name]")?.dataset.mtName;
@@ -281,11 +290,11 @@ function paintMatters(
   if (!page && !menu) return;
   const all = host.view.read(), read = path(), loadState = host.view.state();
   const ready = all.mainline.revision && host.line.read().ready;
-  let rendered: string | undefined;
-  const line = () => rendered ??= renderPath(pathView(read));
+  let projected: ReturnType<typeof pathView> | undefined;
+  const line = (surface: "page" | "menu") => renderPath(projected ??= pathView(read), surface);
   if (menu) {
     // The switcher already owns the retry action and the inline editor for an empty project.
-    const html = ready ? line() : !all.mainline.revision ? "" : renderMattersLoading();
+    const html = ready ? line("menu") : !all.mainline.revision ? "" : renderMattersLoading();
     if (html !== state.menuDrawn && (focus || !holds(menu))) {
       const from = marksOf(menu), at = document.activeElement instanceof HTMLElement && menu.contains(document.activeElement) ? focusKey(document.activeElement) : "";
       const before = menu.querySelector<HTMLElement>("[data-stop=now]")?.dataset.mtKey, top = menu.scrollTop;
@@ -309,7 +318,7 @@ function paintMatters(
     if (loadState === "error" && !all.mainline.revision) return renderMattersFailed();
     if (!ready) return renderMattersLoading();
     if (empty) return renderMattersEmpty(list.jotting?.text);
-    if (state.face === "line") return `<div class="mt-face">${line()}</div>`;
+    if (state.face === "line") return `<div class="mt-face">${line("page")}</div>`;
     const under = (id: string) => {
       if (state.open !== id) return undefined;
       const step = read.now.find(one => one.item_id === id);
@@ -327,7 +336,9 @@ function paintMatters(
   const stop = () => page.querySelector<HTMLElement>('[data-stop="now"],[data-stop="just"]')?.dataset.mtKey;
   const previous = stop();
   const box = scroller(), top = box?.scrollTop ?? 0, at = document.activeElement instanceof HTMLElement && page.contains(document.activeElement) ? focusKey(document.activeElement) : "", from = marksOf(page), first = !state.drawn;
-  state.drawn = html; keepNote(page, () => { page.innerHTML = html; });
+  let canvas = page.querySelector<HTMLElement>(":scope > .mt-canvas");
+  if (!canvas) { canvas = document.createElement("div"); canvas.className = "mt-canvas"; page.prepend(canvas); }
+  state.drawn = html; keepNote(canvas, () => { canvas.innerHTML = html; });
   restoreDrafts(page, list);
   const now = scroller(); if (now) now.scrollTop = first && state.face === "all" ? state.listTop : top;
   // Move the line between steps. An expanding detail must never have the next row slide over its controls.
@@ -430,7 +441,8 @@ export function createMatters(host: MattersHost) {
     if (state.face === "line") parkLine(scroller(), 96);
     parkLine(state.menu, 68);
   };
-  const drawPage = (focus?: string) => paintMatters(host, state, path, pathView, holds, scroller, park, focus);
+  const related = createMatterContents(host);
+  const drawPage = (focus?: string) => { paintMatters(host, state, path, pathView, holds, scroller, park, focus); related.draw(); };
   const press = (event: MouseEvent) => handleMatterPress(ctrl, event);
   const drawBeside = () => paintMattersBeside(host, state, path, pathView, isHere, press, syncCalm);
   const draw = (focus?: string) => { drawPage(focus); drawBeside(); };
@@ -441,7 +453,7 @@ export function createMatters(host: MattersHost) {
   const settle = () => {
     clearTimeout(state.beat);
     if (!state.just) return;
-    state.settled.push({ key: state.just.step.key, title: state.just.title, ...(state.just.undo ? { undo: state.just.undo } : {}) });
+    state.settled.push({ key: state.just.step.key, ...(state.just.step.item_id ? { itemId: state.just.step.item_id } : {}), title: state.just.title, ...(state.just.undo ? { undo: state.just.undo } : {}) });
     state.just = undefined; holdCalm(CALM_MS); state.stood = path().now[0]; draw();
     // The keyboard goes on with the line only when it was there: whoever has begun to write somewhere else is not taken away from it.
     const here = withLine();
@@ -501,7 +513,7 @@ export function createMatters(host: MattersHost) {
     if (!host.openPage()) { openingLine = false; return; }
     requestAnimationFrame(() => { draw(); park(); if (state.page) fly(from, state.page, 720); });
   };
-  const { load, clear } = createDetailReader(host, state, () => unpressed(draw));
+  const { load, clear } = createDetailReader({ read: related.read, toast: host.toast }, state, () => unpressed(draw));
   const reloadDetails = () => {
     if (!state.shown && !state.menu) return;
     const read = path(), current = state.starting || read.now[0]?.item_id;
@@ -511,9 +523,10 @@ export function createMatters(host: MattersHost) {
     ] : [];
     if (state.shown && state.face === "all") visible.push(state.open);
     for (const id of new Set(visible)) if (id && view().resolved[id]) void load(id);
+    if (related.itemId && !visible.includes(related.itemId)) related.load();
   };
   const openThing = (id: string, entry: MainlineContentEntryView) => { const step = path().now.find(one => one.item_id === id && placeOf(one)?.id === entry.open?.id); if (step) goTo(step); else if (entry.open) host.openPlace({ kind: "item", ...entry.open }); else void host.openObject(entry.subject); };
-  const unfold = async (key: string, id: string, choose = false) => { state.open = state.open === key ? "" : key; draw(); if (!state.open) return; await load(id); const only = choose && state.shown && state.face === "line" && state.open === key ? matterThings(view(), state.things, id) : undefined; if (only?.length === 1 && only[0]!.state === "ok") { state.open = ""; draw(); openThing(id, only[0]!); } };
+  const unfold = async (key: string, id: string, choose = false) => { state.open = state.open === key ? "" : key; draw(); if (!state.open) return; await load(id); const only = choose && state.shown && state.face === "line" && state.open === key ? matterThings(view(), state.things, id) : undefined; if (only?.length === 1 && only[0]!.state === "ok" && only[0]!.subject.kind !== "workspace_folder") { state.open = ""; draw(); openThing(id, only[0]!); } };
   const showItem = (id: string, face: "all" | "line") => {
     if (!state.page && !state.menu) return;
     if (!state.menu || face === "all") state.face = face;
@@ -557,6 +570,7 @@ export function createMatters(host: MattersHost) {
 
   host.line.changed(() => unpressed(changed));
   host.view.changed(() => unpressed(() => { changed(); reloadDetails(); }));
+  document.addEventListener("molis-work:work-item-holds-changed", reloadDetails);
   addEventListener("pagehide", () => keepPosition(state));
   document.addEventListener("molis-work:place-changed", () => { if (state.beside) requestAnimationFrame(drawBeside); });
   addEventListener("resize", () => { if (state.beside) drawBeside(); });
@@ -596,6 +610,7 @@ export function createMatters(host: MattersHost) {
     },
     /** The page's own tab is open: `root` is where it is drawn, null once it is closed; `inView`: it is in one of the panes now. */
     show(root: HTMLElement | null, inView = false): void {
+      related.mount(inView ? root : null);
       const came = inView && !state.shown;
       state.shown = inView; host.line.whole(viewing());
       // Coming back to it is a new look: what stands first now stands before the person.

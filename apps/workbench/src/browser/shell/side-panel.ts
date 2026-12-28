@@ -48,14 +48,18 @@ const sideFrameOf = (c: SideCtx, key: string) =>
 const sideShows = (c: SideCtx, key: string) => c.seen.has(key);
 const sideOffered = (c: SideCtx, key: string) => {
   const tool = c.views.tool(key);
-  return Boolean(tool && (!tool.hidden || tool.hasAttribute("data-side-on-request")));
+  return Boolean(tool ? !tool.hidden || tool.hasAttribute("data-side-on-request") : c.views.block(key)?.hasAttribute("data-side-contextual"));
 };
-const sideOfferedViews = (c: SideCtx) =>
-  c.views.all().map((tool) => ({
+const sideOfferedViews = (c: SideCtx) => [
+  ...c.views.all().map((tool) => ({
     key: tool.dataset.sideTool!,
     plugin: (tool.dataset.sidePlugin || "").split("/")[0],
     title: tool.getAttribute("aria-label") || tool.dataset.sideTool!,
-  }));
+  })),
+  ...Array.from(c.panel.querySelectorAll<HTMLElement>("[data-side-contextual]"), block => ({
+    key: block.dataset.sideBlock!, plugin: "", title: block.dataset.sideContextual!,
+  })),
+];
 
 function paintSideWidth(c: SideCtx, keepGiveWay = false) {
   if (!keepGiveWay) cancelGiveWay();
@@ -255,7 +259,7 @@ function drawSidePanel(c: SideCtx, asked?: { key: string; target?: unknown; rest
         mark =
           tab.kind === "pane" && gone(tab)
             ? "record-gone"
-            : (tab.kind === "pane" ? removed(tab.plugin!) : !views.tool(tab.itemId!))
+            : (tab.kind === "pane" ? removed(tab.plugin!) : !views.tool(tab.itemId!) && !node.hasAttribute("data-side-contextual"))
               ? "removed"
               : "";
       const title = node.querySelector<HTMLElement>("[data-side-fold]")!;

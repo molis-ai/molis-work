@@ -12,7 +12,7 @@ import { NEXT_CURSOR_SCHEMA, PAGE_REQUEST_PROPERTIES } from "../platform/refresh
 // ── evaluation-tasks.ts ──
 
 /** The sets the platform ships. A person's own questions belong to none. */
-export const EVALUATION_SETS = ["board", "report", "tool", "proof", "documents", "time", "sources"] as const;
+export const EVALUATION_SETS = ["board", "report", "tool", "proof", "documents", "time", "sources", "memory"] as const;
 export type EvaluationSetId = (typeof EVALUATION_SETS)[number];
 
 /** Text the question hands the Assistant with the person's first words, as if the person had added it. */
@@ -118,6 +118,19 @@ export interface EvaluationAnswer {
   readonly reply: string;
   readonly steps: readonly EvaluationStep[];
   readonly board: readonly EvaluationBoardTask[];
+  /**
+   * The person's memories whose words the model was handed while it answered, in the order they came: chosen before the round, still there from
+   * an earlier one, or opened by the Assistant. How each got there is not told, so that rounds done with different ways of recalling compare.
+   * Empty: none was. Absent: the environment did not say. `text` is as it stood before the question, absent for one noted since.
+   */
+  readonly memories?: readonly { readonly memory_id: string; readonly text?: string }[];
+  /** Looking for memories for a round failed, so that none given does not mean none was found to help. */
+  readonly recall_failed?: true;
+  /**
+   * From the person's first message until the Assistant stopped, as they would have waited. The work's records (`usage.elapsed_ms`) begin only
+   * with the round, after what was done to prepare it. Absent: the environment did not say.
+   */
+  readonly took_ms?: number;
   readonly ended: EvaluationAnswerEnd;
   /** Why a round that ended `failed` stopped, as the Host classed it (`AgentRunView.stop_category`): out of turns, a guardrail, the runtime. */
   readonly stopped?: { readonly category: AgentStopCategory; readonly model_failure?: ModelProviderCheckReason };

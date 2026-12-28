@@ -400,7 +400,7 @@ function renderImportResults(
 
 export const importPanel = (panel: HTMLElement, project: string, reload: () => Promise<void>) => {
   panel.hidden = false;
-  panel.replaceChildren(el("h2", "", readText("workbench.characters.import-local")));
+  panel.replaceChildren(el("h2", "", readText("workbench.kit.find-local-skills")));
   const source = el("select", "mw-select");
   source.setAttribute("aria-label", readText("workbench.picker.source"));
   source.append(

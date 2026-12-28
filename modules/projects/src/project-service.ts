@@ -433,7 +433,7 @@ export class ProjectService {
 export function createPluginMembershipService(db: ProjectsSqliteDatabase, records: ProjectService) {
   const readSnapshot = (projectId: string): VersionedProjectPluginMembership => {
     const { membership, switched_off, latest_event_id: lastEvent } = records.pluginMembershipWithLatestEvent(projectId);
-    const revision = sha256Json([projectId, [...membership.plugins].sort(), lastEvent]);
+    const revision = sha256Json([projectId, [...membership.plugins].sort(), [...switched_off].sort(), lastEvent]);
     return { ...membership, ...(switched_off.length ? { switched_off } : {}), revision };
   };
 

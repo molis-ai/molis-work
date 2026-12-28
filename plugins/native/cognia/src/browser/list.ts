@@ -61,7 +61,8 @@ export function renderAskLine(page: CogniaPage): void {
 
 function emptyList(page: CogniaPage): string {
   if (!filtering(page)) {
-    return `<div class="mw-empty"><span class="mw-empty__mark">${icon("book")}</span><strong>${uiText("cognia.list.empty-title")}</strong><p>${uiText("cognia.list.empty-hint")}</p></div>`;
+    return `<div class="mw-empty"><span class="mw-empty__mark">${icon("book")}</span><strong>${uiText("cognia.list.empty-title")}</strong><p>${uiText("cognia.list.empty-hint")}</p>
+      ${renderButton({ label: uiText.text("cognia.action.add"), icon: "plus", variant: "secondary", attrs: { "data-cognia-action": "add" } })}</div>`;
   }
   const searched = Boolean(searchQuery(page));
   return `<div class="cognia-nothing"><strong>${uiText(searched ? "cognia.list.no-match" : "cognia.list.nothing-here")}</strong>${searched ? `<p>${uiText(page.state.ai_available ? "cognia.list.no-match-hint" : "cognia.list.no-match-words")}</p>` : ""}${

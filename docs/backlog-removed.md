@@ -40,6 +40,7 @@
 | BL-008 | 委托验收通过 | 2026-12-26，[工作台整体视觉与窄窗层级](qa/2026-12-26/backlog-acceptance.md)。 |
 | BL-017 | 历史已结，清除重复待办 | 2026-12-26，[已接受侧栏验证，私人站点未登录](qa/2026-12-26/backlog-acceptance.md)。 |
 | BL-105 | 委托验收通过 | 2026-12-26，[项目选择、开场、引导与更新页](qa/2026-12-26/backlog-acceptance.md)。 |
+| BL-delete-files-writer-worktrees | 已完成 | 2026-12-28，删项目并选连同文件删除时，默认输出文件夹旁边写手用过的副本一起删，不动别的项目的；仓库登记随文件夹里的 `.git` 一起没有了。路上遇到链接就不删、留着重试，见 [S-102](system/security-invariants/S-102.md)。本人自己关联的文件夹旁边的副本不在此列，那些文件夹不随项目删。 |
 | BL-first-screen-pty-client | 已完成 | 2026-12-28 核对：助理终端、角色导入和插件页都在打开终端时才加载 `/desktop/pty-client.js`；`tests/assistant-terminal.e2e.test.ts` 与 `tests/settings-modules.e2e.test.ts` 验证没打开时不加载。 |
 | BL-board-refresh-size | 接口已删除 | 2026-12-28 核对：`/api/board/refresh` 随 [#3402](https://github.com/molis-ai/molis-work/pull/3402) 删除，产品代码里已没有调用。 |
 | BL-studio-replaced-package-error | 已完成 | 2026-12-28 核对：[#3496](https://github.com/molis-ai/molis-work/pull/3496) 起先核对是不是同一份构建，再判断有没有构建；`tests/plugin-studio-build.test.ts` 分别验证目录移开和换新两种情形。 |
@@ -91,6 +92,7 @@
 | BL-skill-import-project-directory | 已实现并删除 | 2026-12-09，产品收尾分支；行为、验证与未验证项见 [需求与证据](../specs/bl-product-followups/spec.md)。 |
 | BL-action-input-declared-vs-actual | 已实现并删除 | 2026-12-13，#3144：没人读的字段和说不出必要性的限制直接删，必要的限制只写在动作声明一处（用户 2026-12-12）。 |
 | BL-actions-definition-casts | 已实现并删除 | 2026-12-12，第 56-3 批：把定义强转或标成手写类型的写法清零，`tooling/gates/lint/no-handwritten-action-input.grit` 连同处理器输入上的强转一起拦，挡在 `pnpm lint:ci`。[执行方案](../specs/archive/action-input-contracts/spec.md#plan-56-3) |
+| BL-hardcoding-remediation | 已收尾并删除 | 2026-12-12，[#3061](https://github.com/molis-ai/molis-work/pull/3061)（`0f8168b768`）：写死整改方案已完成（[归档方案](../specs/archive/hardcoding-remediation/spec.md)），高影响复查项全部修复，剩余中、低影响项移至 [BL-hardcoding-reaudit-1211](../specs/backlog/BL-hardcoding-reaudit-1211.md)。 |
 | BL-coding-self-text-readback | 已落实并删除 | [#3032](https://github.com/molis-ai/molis-work/pull/3032) 在步骤上记入插入事实。恢复、报告和步骤页都读 `inserted.acceptance`，不解析回报。复核 `prologue-step-amend` 和 `coding-runtime-regressions`。[原两项](https://github.com/molis-ai/molis-work/blob/dc81bfbf434b105064f4d887a1d720c1a7ba608b/specs/backlog/BL-coding-self-text-readback.md) |
 | BL-coding-session-title-structured | 已落实并删除 | [#3013](https://github.com/molis-ai/molis-work/pull/3013) 的后台起名经 `agent.draft-text` 请求结构化结果，读取 `value.title`。复核 `coding-session-title` 的无效结果与重命名交错。与上一项原在同一文件。 |
 | BL-docs-code-divergence-1211 | 逐项核对后移除 | [原 41 项及归属](https://github.com/molis-ai/molis-work/blob/dc81bfbf434b105064f4d887a1d720c1a7ba608b/specs/backlog/BL-docs-code-divergence-1211.md)。原表 35 项已合，A7 已标出省略长度。H3、H6 由 #3018 保留导入全文及网页按需读取，复核 `characters-import`、`browser-observation-text`。本分支 [D6–D8](../specs/archive/bl-next-1212/spec.md) 删除设置空节、概览空回调、无人读取的 WorkspaceRef。资料目录实际用到 FilesCollection，在交接处按合同检查，保留该类型。 |

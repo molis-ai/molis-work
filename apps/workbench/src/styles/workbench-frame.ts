@@ -329,6 +329,7 @@ ${BAR} .work-line[data-dialog-open] :is(.mw-bar-circles,.mw-bar-tools){opacity:0
 .plugin-panel-find>.mw-input{width:100%;height:38px;padding-inline-start:34px;border-radius:10px}
 .plugin-panel-head{display:flex;align-items:baseline;justify-content:space-between;gap:12px;margin:13px 8px 5px;color:var(--muted);font-size:12px}
 .plugin-panel-head[hidden]{display:none}
+@media ${PHONE},(pointer:coarse){.plugin-panel-head small{display:none}}
 .plugin-panel-none{margin:16px 10px;color:var(--muted);font-size:13px}
 .bar-panel--plugins .plugin-rail{display:block;position:static;width:auto;height:auto;overflow:visible;background:none}
 .bar-panel--plugins .plugin-rail-items{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:2px;padding:0;overflow:visible}

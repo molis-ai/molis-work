@@ -6546,6 +6546,7 @@
     "workbench.connectors.error.closed": "アプリが終了しました。もう一度開いて、この接続リクエストに戻ってください。",
     "workbench.connectors.error.local-only": "このパソコンのアプリから接続を開始してください。",
     "workbench.connectors.error.disconnected": "この接続は無効か切断されています。有効にするか、接続し直してください。",
+    "workbench.connectors.error.connection-in-use": "このキーは使用中のため削除しませんでした。",
     "workbench.connectors.error.reconnect": "「外部接続」でこのアカウントを再認証してください。",
     "workbench.connectors.error.reauthorized": "接続が再認証されたか、切断されました。確認してからもう一度お試しください。",
     "workbench.connectors.error.request-changed": "処理中に接続が変わりました。確認してから再実行してください。",

@@ -109,28 +109,41 @@ const connectorUsageWords = (read: UsageRead) => {
     : partly ? globalThis.t.text("workbench.connection-lines.uses-partly", { uses }) : uses;
   return { uses, words, partly, titles };
 };
-function createUsageLoader() {
+function createUsageLoader(box: HTMLElement) {
   const usagesRead = new Map<string, Promise<UsageRead>>();
   const usagesOf = (id: string, fresh = false) => {
-    if (fresh || !usagesRead.has(id))
-      usagesRead.set(
-        id,
-        connectorApi<UsageRead>("connections/" + encodeURIComponent(id) + "/usages", undefined, "GET").catch((error) => {
-          usagesRead.delete(id);
-          throw error;
-        }),
-      );
-    return usagesRead.get(id)!;
+    const cached = usagesRead.get(id);
+    if (!fresh && cached) return cached;
+    const pending = connectorApi<UsageRead>("connections/" + encodeURIComponent(id) + "/usages", undefined, "GET");
+    usagesRead.set(id, pending);
+    void pending.catch(() => { if (usagesRead.get(id) === pending) usagesRead.delete(id); });
+    return pending;
+  };
+  const displayUsages = async (id: string) => {
+    const pending = usagesOf(id);
+    const read = await pending;
+    return usagesRead.get(id) === pending ? read : null;
+  };
+  const forgetUsages = (id: string) => {
+    usagesRead.delete(id);
+    const node = box.querySelector<HTMLElement>(`[data-connection-usages="${CSS.escape(id)}"]`);
+    if (node) {
+      delete node.dataset.loaded;
+      node.removeAttribute("title");
+      node.textContent = globalThis.t.text("workbench.settings-connector-account.read-when-opened");
+    }
   };
   const loadUsages = (item: HTMLElement) =>
     item.querySelectorAll<HTMLElement>("[data-connection-usages]:not([data-loaded])").forEach(async (node) => {
       node.dataset.loaded = "1";
       try {
-        const read = await usagesOf(node.dataset.connectionUsages!);
+        const read = await displayUsages(node.dataset.connectionUsages!);
+        if (!read) return;
         const { words, titles } = connectorUsageWords(read);
         node.textContent = words;
         node.title = [...titles, ...(read.issues || [])].join("\n");
       } catch {
+        if (usagesRead.has(node.dataset.connectionUsages!)) return;
         node.textContent = globalThis.t.text("workbench.connectors-settings.cannot-be-read-now");
         delete node.dataset.loaded;
       }
@@ -141,7 +154,7 @@ function createUsageLoader() {
     item.querySelectorAll<HTMLElement>("[data-connection-usages]").forEach((node) => delete node.dataset.loaded);
     loadUsages(item);
   };
-  return { usagesOf, loadUsages, rereadUsages };
+  return { usagesOf, displayUsages, loadUsages, rereadUsages, forgetUsages };
 }
 
 /** The page as the Host draws it now, in the language it is shown in. */
@@ -228,7 +241,7 @@ export function createConnectionPage(
     if (standalone() && box.isConnected && page.address().searchParams.has("connector"))
       page.replace(new URL(pageUrl(""), location.origin), { history: "replace" });
   };
-  const { usagesOf, loadUsages, rereadUsages } = createUsageLoader();
+  const usages = createUsageLoader(box);
   // A connected service is a dialog over the page; one with no account yet has its way to connect under the box.
   const openItem = (item: HTMLElement) => {
     if (item instanceof HTMLDialogElement) {
@@ -240,7 +253,7 @@ export function createConnectionPage(
       box.querySelectorAll<HTMLElement>("[data-box-flows] > [data-connector-item]").forEach((flow) => { flow.hidden = flow !== item; });
       box.dispatchEvent(new CustomEvent("connection-flow", { detail: item.dataset.connectorItem }));
     }
-    loadUsages(item);
+    usages.loadUsages(item);
   };
   /** `only`: the one account the person came for; the service's other accounts wait behind it. */
   const openService = (id: string, focus = true, only?: string) => {
@@ -350,7 +363,7 @@ export function createConnectionPage(
     box, page, click, byData, panelFor, openItem, stateKey, noticeKey, draftKey, remember: connectorRemember, recalled: connectorRecalled, glue: connectorGlue,
     reveal, itemOf, detailOf, make: connectorMake, settled, stopWaiting, wait(session: NonNullable<typeof waiting>) { waiting = session; },
     isWaiting: () => Boolean(waiting), busy: connectorBusy, say: connectorSay, output: connectorOutput, fail: connectorFail, api: connectorApi,
-    template, usagesOf, usageWords: connectorUsageWords, readPage, rereadUsages, openService, leaveService, step, recheck, reach, reload, completed, resultFor, perform,
+    template, ...usages, usageWords: connectorUsageWords, readPage, openService, leaveService, step, recheck, reach, reload, completed, resultFor, perform,
     protocolAction: (selector: string, run: Action) => action(selector, "[data-protocol]", "[data-protocol-result]", run),
     connectionAction: (selector: string, run: Action) => action(selector, "[data-connection-scope]", "[data-connection-result]", run),
     connectionPath: (id: string) => "connections/" + encodeURIComponent(id),

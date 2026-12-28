@@ -459,6 +459,20 @@ test("saved model keys stay in personal settings, including when no provider has
   await ui.click("[data-model-released-keep]");
   assert.ok(saved());
   await ui.click(action("remove"));
+  // The confirmation stays open in this window while another client reuses the key.
+  await ui.web.post("/api/settings/models/confirm-guard", {
+    display_name: "Window B", base_url: "http://127.0.0.1:9/v1", api_format: "anthropic-messages", enabled: true,
+    prompt_cache: "off", models: [{ model_id: "local-a", enabled: true }], connection_id: key.connection_id, check_connection: false,
+  });
+  await ui.click("[data-model-released-remove]");
+  await ui.waitFor(`document.querySelector('${row}')?.innerText.includes("Window B") && document.querySelector('[data-model-status]')?.hasAttribute("data-failed")`);
+  assert.ok(saved());
+  assert.equal(await ui.evaluate(shown("[data-model-released]")), false);
+  assert.equal(await ui.evaluate(`!!document.querySelector('${action("remove")}')`), false);
+  await ui.web.delete("/api/settings/models/confirm-guard");
+  await ui.click("[data-model-refresh]");
+  await ui.waitFor(shown(action("remove")));
+  await ui.click(action("remove"));
   await ui.click("[data-model-released-remove]");
   await ui.waitFor(`!document.querySelector('${row}')`);
   assert.equal(saved(), undefined);
@@ -520,7 +534,7 @@ test("the service directory includes existing accounts and all setup paths, filt
 
 test("plugin accounts can open setup, change, recover from a rejected change and clear the saved choice", { timeout: 90_000 }, async t => {
   const browser = await openPage(t); if (!browser) return;
-  const { page, open, slots, rows, next, answer, exceptions } = browser;
+  const { page, open, slots, rows, next, answer, usages, reads, exceptions } = browser;
   const target = { install_id: "install-review", plugin_id: "review", slot_id: "repository", service_id: "gitlab" };
   slots.push({ ...target, plugin_name: "评审", reason: "读取合并请求", connection_id: WORK, tenant: false },
     { ...target, slot_id: "notes", service_id: "notion", plugin_name: "评审", reason: "查阅笔记", connection_id: null, tenant: false });
@@ -532,6 +546,15 @@ test("plugin accounts can open setup, change, recover from a rejected change and
   await page.command("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape" });
   await page.wait(`document.activeElement.matches('${connect}')`);
   assert.equal(await page.evaluate(shown("notion")), false);
+  const used = { usages: [{ usage_id: "slot:repository", title: "评审仓库" }], issues: [] };
+  const details = async (bound: string, unbound: string) => {
+    await page.click("[data-box-pick=gitlab]");
+    await page.wait(`document.querySelector('[data-connection-usages="${bound}"]')?.textContent === '评审仓库'
+      && document.querySelector('[data-connection-usages="${unbound}"]')?.textContent === '当前没有使用位置'`);
+    await page.click("[data-connector-item=gitlab] [data-source-dialog-close]");
+  };
+  usages.set(WORK, used);
+  await details(WORK, HOME);
   const picker = "document.querySelector('[data-plugin-slot-account]')";
   const result = "document.querySelector('[data-plugin-slot-result]')";
   const choose = async (index: number, id: string | null) => {
@@ -547,13 +570,23 @@ test("plugin accounts can open setup, change, recover from a rejected change and
   await page.wait(`${result}.dataset.tone === "error" && !${result}.hidden`);
   assert.equal(await page.evaluate(`${picker}.value`), WORK);
   await page.wait("document.querySelector('[data-plugin-slot] [data-mw-select-trigger]').textContent.includes('yijun-work')");
-  answer(await choose(2, HOME), {});
+  const change = await choose(2, HOME);
+  usages.delete(WORK);
+  usages.set(HOME, used);
+  answer(change, {});
   await page.wait(`${result}.dataset.tone === "success" && !${result}.hidden`);
   assert.equal(await page.evaluate(`${picker}.value`), HOME);
-  answer(await choose(0, null), {});
+  assert.deepEqual([...reads].sort(), [WORK, HOME].sort(), "a change does not query closed details");
+  await details(HOME, WORK);
+  const clear = await choose(0, null);
+  usages.delete(HOME);
+  answer(clear, {});
   await page.wait(`${result}.dataset.tone === "success" && !${result}.hidden`);
   assert.equal(await page.evaluate(`${picker}.value`), "");
   assert.equal(await text(page, result), word("zh", "workbench.connectors-settings.removed-plugin-s-requests-now-carry-no-credentials"));
+  await page.click(`${line(HOME)} .connection-line__more`);
+  await page.wait(`document.querySelector('${line(HOME)} [data-line-usages]')?.textContent === ${JSON.stringify(word("zh", "workbench.connection-lines.unused"))}`);
+  assert.doesNotMatch(await text(page, `document.querySelector('${line(HOME)} [data-remove-words]')`), /评审仓库/);
   // A previous binding can expire. A rejected switch must still show it, but a successful switch retires it.
   rows[0] = { ...rows[0]!, state: "reauth_required" };
   await open("");

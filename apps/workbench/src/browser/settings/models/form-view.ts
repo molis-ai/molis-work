@@ -88,7 +88,7 @@ export interface ModelView {
   markListed(): void;
   pick(id: string): void;
   refresh(query?: string, mode?: "manual" | "discard" | "managed"): Promise<boolean>;
-  released(key?: ReleasedKey, name?: string): void;
+  released(connectionId?: string, name?: string): void;
   begin(managed?: boolean): void;
   unlock(): void;
 }
@@ -359,11 +359,10 @@ export function createModelView(root: HTMLElement, options: ModelOptions, otherT
       void resumeCredits(view, mode === "manual");
       return true;
     },
-    released(key, name) {
+    released(connectionId, name) {
       const box = find("[data-model-released]");
-      if (!box || !key) return;
-      box.dataset.connection = key.connection_id;
-      box.dataset.revision = key.revision;
+      if (!box || !connectionId) return;
+      box.dataset.connection = connectionId;
       box.hidden = false;
       box.querySelector("p")!.textContent = name
         ? globalThis.t.text("workbench.settings-models.remove-saved-key-prompt", { name })

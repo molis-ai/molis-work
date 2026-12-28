@@ -910,7 +910,7 @@ async function saveModelProvider(view: ModelView, detail: HTMLElement, provider:
           : saved.checked ? "workbench.settings-models.connection-check-passed-saved-applies-next-run"
           : "workbench.settings-models.saved-next-run-test-model-verify-its-response",
       ));
-      view.released(saved.released_key);
+      view.released(saved.released_key?.connection_id);
       if (saved.first_model_ready) view.otherTabs?.postMessage("ready");
       tellSaved(view, { first: Boolean(saved.first_model_ready), ready: !saved.platform_credits && saved.health?.status === "ready" && text });
     },
@@ -1032,7 +1032,7 @@ async function handleModelClick(view: ModelView, button: HTMLButtonElement) {
       query: "",
       applied() {
         view.status(globalThis.t.text("workbench.settings-models.provider-removed"), false, undo);
-        view.released(result.released_key);
+        view.released(result.released_key?.connection_id);
       },
     });
   } else if (button.matches("[data-model-save], [data-model-recheck], [data-model-save-check]")) {
@@ -1055,27 +1055,37 @@ async function handleModelClick(view: ModelView, button: HTMLButtonElement) {
     const row = button.closest<HTMLElement>("[data-model-saved-key]");
     const box = find("[data-model-released]");
     const id = row?.dataset.modelSavedKey ?? box.dataset.connection!;
-    const revision = row?.dataset.revision ?? box.dataset.revision!;
     const action = button.dataset.modelKeyAction ?? "remove";
     const name = row?.querySelector("[data-model-key-name]")?.textContent ?? "";
     if (row && action === "remove") {
-      view.released({ connection_id: id, revision }, name);
+      view.released(id, name);
       box.scrollIntoView({ block: "center" });
       box.querySelector<HTMLButtonElement>("[data-model-released-keep]")?.focus({ preventScroll: true });
       return;
     }
+    const showKeys = () => {
+      const keys = find<HTMLDetailsElement>("[data-model-saved-keys]");
+      if (keys) keys.open = true;
+    };
     view.begin();
-    await molisWorkRequest("/api/settings/connectors/connections/" + encodeURIComponent(id) + "/manage", {
-      method: "POST",
-      body: { action, expected_revision: revision },
-      fallback: globalThis.t.text("workbench.settings-models.key-change-failed"),
-    });
+    try {
+      await molisWorkRequest("/api/settings/connectors/connections/" + encodeURIComponent(id) + "/manage", {
+        method: "POST",
+        body: action === "remove" ? { action, only_if_unused: true } : { action },
+        fallback: globalThis.t.text("workbench.settings-models.key-change-failed"),
+      });
+    } catch (error) {
+      if (action === "remove" && (error as Partial<UiRequestFailure>)?.code === "actions.conflict") {
+        box.hidden = true;
+        if (!detail && current(view) && await view.refresh("")) showKeys();
+      }
+      throw error;
+    }
     const message = action === "remove" ? globalThis.t.text("workbench.settings-models.old-key-removed")
       : globalThis.t.text(action === "enable" ? "workbench.connection-lines.turned-on" : "workbench.connection-lines.turned-off", { name });
     if (!detail) {
       await syncWrite(view, { query: "", applied() {
-        const keys = find<HTMLDetailsElement>("[data-model-saved-keys]");
-        if (keys) keys.open = true;
+        showKeys();
         view.status(message);
       } });
       return;

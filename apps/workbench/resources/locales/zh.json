@@ -6591,6 +6591,7 @@
     "workbench.connectors.error.closed": "应用已关闭。请重新打开应用，回到这次接入请求。",
     "workbench.connectors.error.local-only": "请从这台电脑上的应用发起连接。",
     "workbench.connectors.error.disconnected": "这条连接已停用或断开，请重新启用或连接。",
+    "workbench.connectors.error.connection-in-use": "这把密钥正在使用，已保留。",
     "workbench.connectors.error.reconnect": "请在「外部连接」中重新授权这个账号。",
     "workbench.connectors.error.reauthorized": "这条连接刚刚重新授权或断开了，请核对后再试。",
     "workbench.connectors.error.request-changed": "使用的连接已变化，请核对后重新执行。",

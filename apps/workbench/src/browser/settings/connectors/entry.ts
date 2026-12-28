@@ -272,7 +272,7 @@ export function mount(box: HTMLElement, page: SettingsPage) {
   bindTools(context);
   const { click, openService, perform, api, output, recheck, recalled, remember, noticeKey, stateKey, reload, panelFor, glue, reveal, expand } = context;
   installAnchoredMenu();
-  bindLines(context);
+  const bindingChanged = bindLines(context);
   bindBox(context);
   mountWebSearch(box.querySelector<HTMLElement>("[data-web-search-settings]"), (id, service, message) => context.reload(service, { id, message }));
   const slots = box.querySelector<HTMLElement>("[data-plugin-slots]");
@@ -289,6 +289,8 @@ export function mount(box: HTMLElement, page: SettingsPage) {
         result,
         async () => {
           await api(slots.dataset.pluginSlots!, { ...JSON.parse(row.dataset.pluginSlot!), connection_id: account });
+          bindingChanged(select.dataset.saved);
+          bindingChanged(account);
           select.dataset.saved = choice.value;
           // Only the original selection can need reconnection. Once replaced or cleared, it cannot be chosen again.
           select.querySelectorAll<HTMLOptionElement>("[data-needs-reconnect]").forEach(option => { option.disabled = true; });

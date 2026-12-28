@@ -7159,6 +7159,7 @@
     "workbench.connectors.error.closed": "The app closed. Reopen it and return to this connection request.",
     "workbench.connectors.error.local-only": "Start the connection from the app on this computer.",
     "workbench.connectors.error.disconnected": "This connection is off or disconnected. Enable it or connect again.",
+    "workbench.connectors.error.connection-in-use": "This key is still in use, so it was kept.",
     "workbench.connectors.error.reconnect": "Authorize this account again in External connections.",
     "workbench.connectors.error.reauthorized": "The connection was just reauthorized or disconnected. Check it before trying again.",
     "workbench.connectors.error.request-changed": "The connection changed during the request. Check it before running again.",

@@ -143,7 +143,7 @@ function renderSavedKeys(model: ModelSettingsModel): string {
   const keys = model.connections?.filter(key => key.service_id === "model-api" && key.source !== "external") ?? [];
   if (!keys.length) return "";
   const rows = keys.map(key => {
-    const id = key.connection_id, revision = model.connection_updated_at?.[id];
+    const id = key.connection_id;
     const providers = model.providers.filter(p => model.selected_connection_ids?.[p.provider_id] === id).map(p => p.display_name);
     const users = providers.length ? uiText.text("workbench.settings-models.key-providers", { providers: listArg(providers) })
       : uiText.text("workbench.settings-models.key-unused");
@@ -159,8 +159,8 @@ function renderSavedKeys(model: ModelSettingsModel): string {
     return renderSettingRow({
       name: key.display_name, hint: key.enabled && key.state === "connected" ? users
         : uiText.text("workbench.settings-models.key-unavailable", { users }),
-      attrs: { "data-model-saved-key": id, "data-revision": revision }, nameAttrs: { "data-model-key-name": true },
-      control: revision ? toggle + remove : "",
+      attrs: { "data-model-saved-key": id }, nameAttrs: { "data-model-key-name": true },
+      control: model.connection_updated_at?.[id] ? toggle + remove : "",
     });
   }).join("");
   return renderCollapsible({ summary: uiText.text("workbench.settings-models.saved-keys"), body: rows,

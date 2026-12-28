@@ -87,6 +87,13 @@ export async function boardGoal(objective: Objective | undefined, board: Board, 
   return { description: goal.description, state: standsAt(goal, at), done: at.done, total: at.total, open: at.open.map(node => node.id), stopped: at.cancelled.filter(node => stopped!.has(node.id)).length };
 }
 
+/**
+ * The conversation ended with steps its goal still needed: they were cancelled with it, by nobody's word on the work. What is left on the
+ * board would read as reached, so the goal is measured from here on, and the next round first compares the work with the person's words.
+ */
+export const measuredFromHere = (held: Objective): Parameters<Session["setObjective"]>[0] => ({ description: held.description, maxStalledTurns: held.maxStalledTurns,
+  conditions: held.conditions.map(one => one.kind === "verifier" && one.verifierId === GOAL_VERIFIER ? { ...one, params: { ...one.params as object, set_at: new Date().toISOString() } } : one) });
+
 const commandLine = ({ command, args = [] }: AgentDoneCheck) => [command, ...args].join(" ");
 
 /** What a round is told of a goal the whole board measures; `null`: the person took it away. */

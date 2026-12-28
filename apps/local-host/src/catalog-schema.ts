@@ -13,11 +13,18 @@ import { PERSONAL_SPACE_PROJECT_ID } from "./personal-space.js";
 import { createTerminalPanelTables } from "./terminal-launch.js";
 import { syncOwnerConnection } from "./sync-owner-connections.js";
 
+const catalogReplicaDatabase = (db: SqliteDatabase) => borrowedReplicaDatabase({
+  get inTransaction() { return db.inTransaction; },
+  get open() { return db.open; },
+  exec: sql => db.exec(sql),
+  prepare: sql => db.prepare<ReplicaInputValue[]>(sql),
+});
+
 export const partitionEnablementJournal = (db: SqliteDatabase) =>
-  namespacedReplicaDatabase(borrowedReplicaDatabase({ exec: sql => db.exec(sql), prepare: sql => db.prepare<ReplicaInputValue[]>(sql) }), "partition_enablement");
+  namespacedReplicaDatabase(catalogReplicaDatabase(db), "partition_enablement");
 
 export const projectCatalogJournal = (db: SqliteDatabase) =>
-  namespacedReplicaDatabase(borrowedReplicaDatabase({ exec: sql => db.exec(sql), prepare: sql => db.prepare<ReplicaInputValue[]>(sql) }), "project_catalog");
+  namespacedReplicaDatabase(catalogReplicaDatabase(db), "project_catalog");
 
 /** Fresh catalog baseline only. Normal opens never create tables or restore missing journal state. */
 export function createProjectCatalogReplicationSchema(db: SqliteDatabase, kind: StorageSpace["kind"]) {

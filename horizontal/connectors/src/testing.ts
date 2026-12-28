@@ -28,7 +28,7 @@ export {
 } from "./oauth-declarations.js";
 export { apiOAuthContext, type OAuthOwners, resolveApiOAuthToken, startSharedRefresh } from "./oauth-refresh.js";
 export { manageProjectMcp, mcpInputContract, mcpModelToolDescription, mcpToolDescription } from "./outbound-mcp-external.js";
-export { bindConnectorAuthorizationProtocol, clearConnectorAuthorizationPresentation } from "./service-records.js";
+export { bindConnectorAuthorizationProtocol, clearConnectorAuthorizationPresentation, OAUTH_CALLBACK } from "./service-records.js";
 export { type StdioMcpLaunch, stdioMcpLaunch } from "./stdio-mcp-launch.js";
 export { CONNECTOR_CONNECTIONS_SCHEMA, ConnectorProtocolStore, parsePluginBindingScope, pluginBindingScope } from "./store-connections.js";
 export {

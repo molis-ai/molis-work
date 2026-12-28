@@ -47,6 +47,14 @@ test("maximizing borrows the project directory and the same editor across conver
   const directory = await evaluate("one('[data-workspace]').dataset.directory");
   await click("[data-assistant-expand]");
   await waitFor(projectReceiver);
+  const checkAxis = async () => {
+    const centers = await evaluate<number[]>(`[".assistant-main", "[data-assistant-composer]"].map(selector => {
+      const node = one(selector), r = bounds(selector), css = getComputedStyle(node);
+      return (r.left + r.right + parseFloat(css.paddingLeft) - parseFloat(css.paddingRight) - innerWidth) / 2;
+    })`);
+    assert.ok(centers.every(offset => Math.abs(offset) <= 1), `conversation and input offsets ${centers}`);
+  };
+  await checkAxis();
   await shot(page, "project");
   assert.equal(await evaluate("shown('.assistant-side')"), false, "an ordinary conversation keeps the column away until it is asked for");
   await click("[data-assistant-info-toggle]");
@@ -96,6 +104,7 @@ test("maximizing borrows the project directory and the same editor across conver
   await click("[data-assistant-info-toggle]");
   await waitFor("!shown('.assistant-side') && !shown('.assistant-directory')");
   assert.ok(await evaluate("bounds('.assistant-main').width > innerWidth - 32"));
+  await checkAxis();
   await shot(page, "focus");
   await click("[data-assistant-info-toggle]");
   await click("[data-directory-toggle]");

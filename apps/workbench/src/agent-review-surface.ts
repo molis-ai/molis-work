@@ -143,7 +143,7 @@ export const AGENT_REVIEW_STYLES = `
 .agent-review-deck__head [data-deck-fold] svg { transition:transform var(--dur-move) var(--ease-quint); }
 .agent-review-deck__head [data-deck-fold][aria-expanded=false] svg { transform:rotate(180deg); }
 .agent-review-deck__status { margin:0 0 0 26px; color:var(--muted); font-size:13px; }
-.agent-review-deck__status[role=alert] { color:var(--ink); }
+.agent-review-deck__status[data-follow-head] { color:var(--ink); }
 .agent-review-deck__body { display:grid; grid-template-columns:minmax(0,1fr); min-width:0; }
 .agent-review-deck__sheet { display:grid; grid-template-columns:minmax(0,1fr); gap:12px; min-width:0; margin:4px 0 6px; padding:20px 22px; border-radius:var(--r-dialog,16px); background:var(--paper); box-shadow:var(--lift-2),inset 0 1px 0 var(--edge-highlight,transparent); outline:none; }
 .agent-review-deck__sheet:focus-visible,.agent-review-deck__sheet:has(> .agent-review-card:focus-visible) { box-shadow:0 0 0 2px var(--accent),var(--lift-2); }
@@ -380,7 +380,7 @@ function renderDeck(deck: string, rows: readonly AgentReviewRow[], p: AgentRevie
       <span class="agent-review-deck__gap"></span>
       ${renderButton({ variant: "ghost", iconOnly: true, icon: "chevron-up", label: uiText.text("workbench.agent-review.deck-collapse"), attrs: { "data-deck-fold": "", "data-deck-key": "fold", "aria-expanded": "true", "aria-controls": id("body"), "aria-keyshortcuts": "Escape" } })}
     </header>
-    <p class="agent-review-deck__status" data-deck-status role="status" hidden></p>
+    <p class="agent-review-deck__status" data-deck-status hidden></p>
     <div class="agent-review-deck__body" id="${id("body")}" data-deck-body>
       <div class="agent-review-deck__sheet" data-follow-head data-deck-sheet>${cards}<div class="agent-review-deck__foot">${pager}<span class="agent-review-deck__gap"></span>${later}</div></div>
       ${summary}

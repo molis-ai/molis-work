@@ -43,9 +43,9 @@ export function createWorkbenchRenderer(ports: WorkbenchRendererPorts) {
 
   const { settingsContextHref, renderProjectPanel, renderSettingsNavigation, renderProjectSettingsNavigation } = createWorkbenchSettingsNavigation({ readText, escapeHtml, icon });
 
-  const projectChooserRenderer = createWorkbenchProjectChooserRenderer({ readText, escapeHtml, icon, htmlLang, renderIconSprite, controlTokenMeta, themeBootstrapScript: THEME_BOOTSTRAP_SCRIPT, dateTimeLocale, accountRegistration, environmentName: ports.environmentName, appearance: ports.appearance });
+  const projectChooserRenderer = createWorkbenchProjectChooserRenderer({ readText, escapeHtml, icon, htmlLang, renderIconSprite, controlTokenMeta, themeBootstrapScript: THEME_BOOTSTRAP_SCRIPT, accountRegistration, environmentName: ports.environmentName, appearance: ports.appearance });
 
-  const { renderMolisWorkProjectIndex, renderProjectBrief: renderMolisWorkProjectBrief } = projectChooserRenderer;
+  const { renderMolisWorkProjectIndex } = projectChooserRenderer;
 
   const renderMolisWorkSettings = createWorkbenchSettingsRenderer({
     readText, escapeHtml, icon, currentLocale, localeSwitchHref, htmlLang, controlTokenMeta, renderIconSprite,
@@ -77,7 +77,6 @@ export function createWorkbenchRenderer(ports: WorkbenchRendererPorts) {
     });
   return {
     renderMolisWorkProjectIndex,
-    renderMolisWorkProjectBrief,
     renderMolisWorkSettings,
     renderMolisWorkOnboarding,
     renderServiceUnavailablePage: (): string => renderServiceUnavailablePage(htmlLang()),

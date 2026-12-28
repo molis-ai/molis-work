@@ -7,7 +7,7 @@ import { defineDirectoryListAction } from "@molis-ai/molis-work-contracts/platfo
 import { arraySchema as array, bindDirectoryListHandler, clockInstant, bindSearchEntriesHandler, createActionDefinition, definePublishedKind, nullableSchema as nullable, objectSchema as object, subjectContextPage, type ActionShape, withResultItems } from "@molis-ai/molis-work-plugin-sdk";
 import { activeUiIntlLocale, format, listArg, recurrenceText, tryUiText, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { batchChange, choices, createInput, date, id, idsInput, instant, isTodoDate, itemFields, itemSchema, linkChangeInput, localDate, pageFields, pageOutput, relation, revertInput, revision, statusInput, status, text, todoErrors, todoModelRequired, updateInput, waiting } from "./action-schema.js";
-import { TODO_PLUGIN_ID, TODO_SUBJECT_KIND, todoSourceRef, type TodoChange, type TodoEditableField, type TodoItem, type TodoView, type TodoWaitingPerson } from "./contract.js";
+import { LIST_VIEWS, VIEW_KEYS, directoryView, todoQueryView, TODO_PLUGIN_ID, TODO_SUBJECT_KIND, todoSourceRef, type TodoChange, type TodoEditableField, type TodoItem, type TodoView, type TodoWaitingPerson } from "./contract.js";
 import { createTodoDateHandlers, todoDateActions, type TodoModelCall } from "./date-reading.js";
 import { createTodoNudgeHandlers, todoNudgeActions } from "./nudge.js";
 import { TodoOrganizer, createTodoOrganizeHandlers, todoOnboardingActions, todoOrganizeActions } from "./organize.js";
@@ -15,7 +15,7 @@ import { createTodoPresentationHandlers, todoPresentationActions } from "./prese
 import { TODO_BATCH_SUBJECT_KIND } from "./shared.js";
 import { deleteTopics, fromRow, notifyingWrites, typedRows, type ItemRow, type TodoAccess } from "./store-support.js";
 import type { TodoStore, TodoStores } from "./store.js";
-import { selectView, todoFlags, type TodoFlag } from "./views.js";
+import { todoFlags, type TodoFlag } from "./views.js";
 
 const TODO_READ = ["todo:read"] as const;
 const TODO_WRITE = ["todo:read", "todo:write"] as const;
@@ -232,9 +232,9 @@ export const todoActions = {
     object({ id }, ["id"]), object({ deleted: { const: true }, id }), { invalidates: deleteTopics, removes_subject: true }),
   batch: define<{ items: TodoItem[]; changed_count: number; batch_id: string | null }>()("items.batch", "批量更新待办", "Apply one change to selected to-dos atomically. Change status, planned date or deadline, defer by days, or archive. Count only actual changes. A batch_id for undo is returned only if something changed.", "local_write",
     object({ ids: idsInput, change: batchChange }, ["ids", "change"]),
-    object({ items: array(itemSchema), changed_count: { type: "integer", minimum: 0 }, batch_id: nullable(id) }), { invalidates: [], undo: { capability_id: "todo.changes.revert", input: { batch_id: "batch_id" } } }),
+    object({ items: array(itemSchema), changed_count: { type: "integer", minimum: 0 }, batch_id: nullable(id) }), { invalidates: [], result_subject: false, undo: { capability_id: "todo.changes.revert", input: { batch_id: "batch_id" } } }),
   revert: define<{ items: TodoItem[]; removed_ids: string[] }>()("changes.revert", "撤销待办修改", "Undoes a single or batch change if nothing newer modified the item. Undoing a new item removes it.", "local_write",
-    revertInput, object({ items: array(itemSchema), removed_ids: array(id) }), { invalidates: [] }),
+    revertInput, object({ items: array(itemSchema), removed_ids: array(id) }), { invalidates: [], result_subject: false }),
   link: define<{ item: TodoItem; change_id: string }>()("items.link", "管理待办关联", "Add or remove a link to a goal, material, another to-do (dependency, split, merge or related work), an outcome (draft or completed action), or assistant work.", "local_write",
     linkChangeInput, object({ item: itemSchema, change_id: id }), { invalidates: [], result_subject: resultSubject, undo: undoChange }),
   dueReminders: define<Page<{ item: TodoItem; late: boolean }>>()("reminders.due", "列出到期提醒", "List unfinished to-dos with unacknowledged reminders that have fallen due, however long ago. The late flag identifies reminders missed while nobody was watching.", "query",
@@ -318,9 +318,14 @@ export function createTodoActionHandlers(ports: TodoActionPorts): ActionHandlerB
   });
   return [
     ...publication,
-    bindDirectoryListHandler(todoActions.directoryList, caller => read(store => {
-      const items = selectView(store.list(todoAccess(caller)), "all", today());
-      return [{ rows: items.map(item => ({ id: item.id, title: item.title, kind: TODO_SUBJECT_KIND, ...(item.status === "doing" ? { state: "running" as const } : {}) })) }];
+    bindDirectoryListHandler(todoActions.directoryList, (caller, input) => read(store => {
+      const access = todoAccess(caller), day = today(), query = input.search?.trim() ?? "";
+      const view = todoQueryView(directoryView(input.filters), query);
+      const { items, total } = store.listPage(access, view, query, day, { page_size: input.limit });
+      return { more: total - items.length, tools: { page: "all", search: { key: "todo.chrome.search" },
+        filters: [{ id: "view", label: { key: "todo.chrome.views-label" }, choices: LIST_VIEWS.map(value => ({ value, label: { key: VIEW_KEYS[value]! } })) }],
+        add: { label: { key: "todo.intake.todo.verb" }, target: "intake", id: "todo" } },
+        sections: [{ rows: items.map(item => ({ id: item.id, title: item.title, kind: TODO_SUBJECT_KIND, ...(item.status === "doing" ? { state: "running" as const } : {}) })) }] };
     })),
     bindActionHandler(todoActions.list, (input, caller) => read(store => {
       const day = today(input.today), { persons, ...page } = store.listPage(todoAccess(caller), input.archived ? "archived" : input.view ?? (input.person === undefined ? "today" : "waiting"), input.query ?? "", day, input, input.person);

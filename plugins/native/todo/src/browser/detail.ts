@@ -275,7 +275,7 @@ function flushDetail(page: TodoPage, title: HTMLInputElement | HTMLTextAreaEleme
   const { el, state } = page;
   return (async () => {
     clearTimeout(state.saveTimer); state.saveTimer = 0;
-    if (state.saving) await state.saving;
+    while (state.saving) await state.saving;
     const target = state.selected;
     if (!target || !state.dirtyKeys.size) return;
     if (state.dirtyKeys.has("title") && !showsText(title.value)) { titleError(true); throw new Error(uiText.text("todo.error.title-empty")); }
@@ -453,7 +453,16 @@ export function installDetail(page: TodoPage): void {
     state.saveTimer = window.setTimeout(() => { state.saveTimer = 0; void page.flush().catch(() => undefined); }, ["title", "notes", "waiting"].includes(name) ? 600 : 50);
   };
   page.paintOtherEdits = () => paintOtherEdits(page);
-  page.closeDetail = async () => { const ticket = ++state.detailTicket; await page.flush(); if (ticket === state.detailTicket) hideDetail(); };
+  page.closeDetail = async () => {
+    const ticket = ++state.detailTicket;
+    // A person can keep typing while a save is in flight. Drain only this editor's changes.
+    do {
+      await page.flush();
+      if (ticket !== state.detailTicket || page.host.scope.signal.aborted) return false;
+    } while (state.selected && (state.dirtyKeys.size || state.saving));
+    hideDetail();
+    return true;
+  };
   page.setStatus = async (id, status) => {
     const payload = await page.request<ItemPayload>("POST", `/items/${encodeURIComponent(id)}/status`, { status });
     await page.load();

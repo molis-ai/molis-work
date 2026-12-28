@@ -15,14 +15,14 @@ import { pressedByPerson } from "./assistant/assistant-hosted.js";
 import { assistantCardView } from "./assistant/assistant-view-html.js";
 import { outlivesCall } from "./extension-host/marshal.js";
 import { pluginAgentRuntime, type PluginPlatformHome } from "./home-side.js";
-import { pageLocale, readText, runWithLocale } from "@molis-ai/molis-work-host-base";
+import { activeLocale, pageLocale, readText, runWithLocale } from "@molis-ai/molis-work-host-base";
 import { existingPartitionPluginHost } from "./partition-plugin-hosts.js";
 import { homePermissionServiceFor, onHomePermissionRevoked } from "./permission-host.js";
 import { ACTIONS_DELEGATE_PERMISSION, AGENT_RUN_PERMISSION } from "./plugin-callers.js";
 import { unattendedGrant } from "./plugin-unattended.js";
 import { runBackgroundWorkIn } from "./product-home.js";
 import { installHostUiText } from "./ui-text-provider.js";
-import { isWebLocale } from "./web-locale.js";
+import { DEFAULT_WEB_LOCALE, isWebLocale } from "./web-locale.js";
 
 const permission = AGENT_RUN_PERMISSION;
 
@@ -268,13 +268,14 @@ function steps(value: unknown): PluginInteractionNextSteps {
 }
 
 /**
- * Resolve the labels in the caller's language or, for a route, in the requesting page's language.
+ * Resolve the labels in the caller's language or, for a route, in the requesting page's language. A call no page made has the language of
+ * the work it belongs to, when that has one.
  */
 function inCallLanguage<T>(prepare: () => T): Promise<T> {
-  const scope = currentPluginInvocation(), locale = scope ? scope.caller.locale : pageLocale();
+  const scope = currentPluginInvocation(), locale = (scope ? scope.caller.locale : pageLocale()) ?? activeLocale();
   return Promise.resolve().then(() => {
     installHostUiText();
-    return runWithLocale(locale !== undefined && isWebLocale(locale) ? locale : "zh", prepare);
+    return runWithLocale(isWebLocale(locale) ? locale : DEFAULT_WEB_LOCALE, prepare);
   });
 }
 

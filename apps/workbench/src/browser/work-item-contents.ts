@@ -1,6 +1,7 @@
 import type { ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { UiRequest } from "@molis-ai/molis-work-contracts/platform/ui";
 import { afterPress, stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { toggleMatterFolder } from "./matter-folders.js";
 import { runBusy } from "./browser-utils.js";
 import {
   escapeHtml as e, icon, renderButton, t as uiText,
@@ -30,7 +31,7 @@ function renderContentsEntries(entries: readonly MainlineContentEntryView[]): st
   if (!entries.length) return `<p class="side-ic-empty" data-side-ic-empty>${e(uiText.text("workbench.mainline.contents-empty"))}</p>`;
   const byKind = new Map<string, MainlineContentEntryView[]>();
   for (const entry of entries) {
-    const key = entry.state === "ok" ? entry.kind_label : entry.subject.kind;
+    const key = entry.subject.kind === "workspace_folder" ? uiText.text("workbench.side-panel-files.folder") : entry.plugin_title || uiText.text("workbench.matters.resources");
     byKind.set(key, [...(byKind.get(key) ?? []), entry]);
   }
   return [...byKind.entries()].map(([groupLabel, list]) => {
@@ -55,11 +56,10 @@ function renderContentsEntries(entries: readonly MainlineContentEntryView[]): st
 }
 
 function paintWorkItemContents(
-  root: HTMLElement, tabBtn: HTMLElement | null, request: UiRequest,
+  root: HTMLElement, request: UiRequest,
   currentItemId: string | null, currentItemName: string | null,
   entries: readonly MainlineContentEntryView[], phase: "idle" | "loading" | "error" | "ready", loadError: unknown, retry: () => void,
 ): void {
-  if (tabBtn) tabBtn.hidden = !currentItemId;
   if (!currentItemId) {
     root.innerHTML = `<div class="side-ic-head"><strong>${e(uiText.text("workbench.mainline.contents-title"))}</strong></div>`
       + `<div class="side-ic-body"><p class="side-ic-empty">${e(uiText.text("workbench.mainline.contents-no-item"))}</p></div>`;
@@ -71,8 +71,10 @@ function paintWorkItemContents(
     const retryHtml = stepOf(loadError) ? "" : `<button class="mw-btn mw-btn--secondary mw-btn--sm" type="button" data-ic-retry>${e(uiText.text("common.control.retry"))}</button>`;
     bodyHtml = `<div class="side-ic-error" role="alert"><p data-ic-error></p>${retryHtml}</div>` + (entries.length > 0 ? renderContentsEntries(entries) : "");
   } else bodyHtml = renderContentsEntries(entries);
-  root.innerHTML = `<div class="side-ic-head"><strong>${e(uiText.text("workbench.mainline.contents-title"))}${currentItemName ? ` · ${e(currentItemName)}` : ""}</strong>`
-    + renderButton({ variant: "ghost", size: "sm", icon: "plus", label: uiText.text("workbench.mainline.add-things"), attrs: { "data-ic-add": currentItemId } })
+  const name = e(currentItemName || uiText.text("workbench.mainline.contents-title"));
+  const add = uiText.text("workbench.mainline.add-things");
+  root.innerHTML = `<div class="side-ic-head"><strong title="${name}">${name}</strong>`
+    + renderButton({ variant: "ghost", size: "sm", icon: "plus", iconOnly: true, label: add, attrs: { "data-ic-add": currentItemId, title: add } })
     + `</div><div class="side-ic-body">${bodyHtml}</div>`;
   if (phase === "error") {
     const errEl = root.querySelector<HTMLElement>("[data-ic-error]");
@@ -129,30 +131,42 @@ async function openWorkItemHoldDialog(api: MainlineApi, host: WorkItemContentsHo
 }
 
 async function openWorkItemPickObjectDialog(
-  request: UiRequest, api: MainlineApi, host: WorkItemContentsHost, itemId: string, heldEntries: readonly MainlineContentEntryView[],
+  request: UiRequest, api: MainlineApi, host: WorkItemContentsHost, itemId: string, heldEntries: readonly MainlineContentEntryView[] | undefined, name?: string,
 ): Promise<void> {
+  const dlg = document.createElement("dialog"), controller = new AbortController();
   try {
-    const sourcesRes = await request<{ sources?: Array<{ id: string; title: string; plugin_id?: string; state?: string; page?: { entries?: Array<{ title: string; subject?: ActionSubject }>; next_cursor?: string | null } }> }>(host.route("/api/side/files/sources?first_pages=1"), { method: "GET" });
-    const existingKeys = new Set(heldEntries.map((entry) => `${entry.subject.kind}|${entry.subject.id}`));
+    dlg.className = "mw-dialog ml-hold-dialog"; dlg.dataset.mainlinePickObjectDialog = "";
+    dlg.innerHTML = `<div class="ml-hold-shell"><h2>${e(uiText.text("workbench.mainline.pick-object-title"))}${name ? ` · ${e(name)}` : ""}</h2>`
+      + `<input class="mw-input" type="search" data-pick-search disabled aria-label="${e(uiText.text("workbench.mainline.search-objects"))}" placeholder="${e(uiText.text("workbench.mainline.search-objects"))}"><div class="ml-hold-list"><p role="status" class="side-ic-empty">${e(uiText.text("workbench.side-panel-files.loading-materials"))}</p></div>`
+      + renderButton({ variant: "secondary", size: "sm", label: uiText.text("workbench.mainline.show-more-objects"), attrs: { "data-pick-more": "" } })
+      + `<div class="ml-hold-foot">${renderButton({ variant: "secondary", size: "sm", label: uiText.text("common.control.close"), attrs: { "data-pick-close": "" } })}</div></div>`;
+    const search = dlg.querySelector<HTMLInputElement>("[data-pick-search]")!, more = dlg.querySelector<HTMLButtonElement>("[data-pick-more]")!;
+    more.hidden = true;
+    dlg.querySelector("[data-pick-close]")!.addEventListener("click", () => dlg.close());
+    dlg.addEventListener("close", () => { controller.abort(); dlg.remove(); });
+    document.body.append(dlg);
+    // Keep the target unambiguous while the project enumerates its sources. A closed picker stays closed.
+    dlg.showModal();
+    const [sourcesRes, held] = await Promise.all([
+      request<{ sources?: Array<{ id: string; title: string; plugin_id?: string; state?: string; page?: { entries?: Array<{ title: string; subject?: ActionSubject }>; next_cursor?: string | null } }> }>(host.route("/api/side/files/sources?first_pages=1"), { method: "GET", signal: controller.signal }),
+      heldEntries ?? api<{ entries: MainlineContentEntryView[] }>("/api/mainline/items/contents/view", { item_id: itemId }).then(result => result.entries),
+    ]);
+    if (!dlg.open) return;
+    search.disabled = false;
+    const existingKeys = new Set(held.map((entry) => `${entry.subject.kind}|${entry.subject.id}`));
     const objects: Array<{ title: string; group: string; subject: ActionSubject }> = [];
     for (const source of sourcesRes.sources ?? []) {
       if (source.state !== "ready") continue;
       for (const row of source.page?.entries ?? []) if (row.subject && !existingKeys.has(`${row.subject.kind}|${row.subject.id}`)) objects.push({ title: row.title, group: source.title, subject: row.subject });
     }
-    const dlg = document.createElement("dialog");
-    dlg.className = "mw-dialog ml-hold-dialog"; dlg.dataset.mainlinePickObjectDialog = "";
     const initial = objects.slice();
     const cursors = new Map((sourcesRes.sources ?? []).flatMap(s => s.page?.next_cursor ? [[s.id, s.page.next_cursor] as const] : []));
     let searchCursor: string | null = null, requestNumber = 0;
-    const listHtml = () => objects.length
+    const browse = () => search.value.trim() ? "" : `<button class="ml-pick-folder" type="button" data-pick-folder aria-expanded="false">${icon("folder")}${e(uiText.text("workbench.mainline.pick-folder"))}${icon("chevron-right")}</button>`;
+    const listHtml = () => browse() + (objects.length
       ? objects.map((obj, idx) => `<div class="side-ic-row"><div class="side-ic-open"><strong>${e(obj.title)}</strong><small>${e(obj.group)}</small></div>`
         + renderButton({ variant: "secondary", size: "sm", label: uiText.text("workbench.mainline.put-in"), attrs: { "data-pick-obj": String(idx) } }) + `</div>`).join("")
-      : `<p class="side-ic-empty">${e(uiText.text("workbench.mainline.pick-object-empty"))}</p>`;
-    dlg.innerHTML = `<div class="ml-hold-shell"><h2>${e(uiText.text("workbench.mainline.pick-object-title"))}</h2>`
-      + `<input class="mw-input" type="search" data-pick-search aria-label="${e(uiText.text("workbench.mainline.search-objects"))}" placeholder="${e(uiText.text("workbench.mainline.search-objects"))}"><div class="ml-hold-list">${listHtml()}</div>`
-      + renderButton({ variant: "secondary", size: "sm", label: uiText.text("workbench.mainline.show-more-objects"), attrs: { "data-pick-more": "" } })
-      + `<div class="ml-hold-foot">${renderButton({ variant: "secondary", size: "sm", label: uiText.text("common.control.close"), attrs: { "data-pick-close": "" } })}</div></div>`;
-    const search = dlg.querySelector<HTMLInputElement>("[data-pick-search]")!, more = dlg.querySelector<HTMLButtonElement>("[data-pick-more]")!;
+      : `<p class="side-ic-empty">${e(uiText.text("workbench.mainline.pick-object-empty"))}</p>`);
     const repaint = () => { dlg.querySelector(".ml-hold-list")!.innerHTML = listHtml(); more.hidden = search.value.trim() ? !searchCursor : !cursors.size; };
     const append = (row: typeof objects[number]) => {
       if (!existingKeys.has(row.subject.kind + "|" + row.subject.id) && !objects.some(o => o.subject.kind === row.subject.kind && o.subject.id === row.subject.id)) objects.push(row);
@@ -171,34 +185,42 @@ async function openWorkItemPickObjectDialog(
         } else if (extend) {
           const source = sourcesRes.sources?.find(s => cursors.has(s.id));
           if (!source) return;
-          const res = await request<{ page: NonNullable<typeof source.page> }>(host.route("/api/side/files/entries?source=" + encodeURIComponent(source.id) + "&cursor=" + encodeURIComponent(cursors.get(source.id)!)), { method: "GET" });
+          const res = await request<{ page: NonNullable<typeof source.page> }>(host.route("/api/side/files/entries?source=" + encodeURIComponent(source.id) + "&cursor=" + encodeURIComponent(cursors.get(source.id)!)), { method: "GET", signal: controller.signal });
           if (turn !== requestNumber || !dlg.open) return;
           if (res.page.next_cursor) cursors.set(source.id, res.page.next_cursor); else cursors.delete(source.id);
           for (const row of res.page.entries ?? []) if (row.subject) append({ title: row.title, group: source.title, subject: row.subject });
           initial.splice(0, initial.length, ...objects);
         } else objects.splice(0, objects.length, ...initial);
         repaint();
-      } catch (err) { if (turn === requestNumber) host.showToast(err, true); }
+      } catch (err) { if (turn === requestNumber && dlg.open) host.showToast(err, true); }
       finally { if (turn === requestNumber) more.disabled = false; }
     }
-    more.hidden = !cursors.size;
+    repaint();
     more.addEventListener("click", () => void find(true));
     search.addEventListener("input", () => { searchCursor = null; if (search.value.trim()) { objects.length = 0; repaint(); } void find(false); });
-    document.body.append(dlg);
-    dlg.addEventListener("close", () => dlg.remove());
-    dlg.addEventListener("click", (ev) => {
-      const el = ev.target instanceof Element ? ev.target : null;
-      if (el?.closest("[data-pick-close]")) { dlg.close(); return; }
-      const btn = el?.closest<HTMLElement>("[data-pick-obj]");
-      const chosen = btn?.dataset.pickObj ? objects[Number(btn.dataset.pickObj)] : undefined;
-      if (!btn || !chosen) return;
-      void runBusy(btn, async () => {
-        await api("/api/mainline/holds/bind", { subject: chosen.subject, target: { kind: "work_item", id: itemId } });
+    const link = (subject: ActionSubject, button: HTMLElement) => {
+      void runBusy(button, async () => {
+        await api("/api/mainline/holds/bind", { subject, target: { kind: "work_item", id: itemId } });
         dlg.close(); host.showToast(uiText.text("workbench.mainline.put-in-toast")); await host.refreshMainline();
       }).catch((err) => host.showToast(err, true));
+    };
+    dlg.addEventListener("click", (ev) => {
+      const el = ev.target instanceof Element ? ev.target : null;
+      const folder = el?.closest<HTMLElement>("[data-pick-folder]");
+      if (folder) {
+        toggleMatterFolder(folder, folder, undefined, { icon, t: uiText, read: api,
+          linked: subject => existingKeys.has(subject.kind + "|" + subject.id), open: (subject, _title, button) => link(subject, button) });
+        return;
+      }
+      const btn = el?.closest<HTMLElement>("[data-pick-obj]");
+      const chosen = btn?.dataset.pickObj ? objects[Number(btn.dataset.pickObj)] : undefined;
+      if (btn && chosen) link(chosen.subject, btn);
     });
-    dlg.showModal();
-  } catch (error) { host.showToast(error, true); }
+  } catch (error) {
+    if (!dlg.open) return;
+    dlg.close();
+    host.showToast(error, true);
+  }
 }
 
 function handleContentsClick(
@@ -214,7 +236,10 @@ function handleContentsClick(
   if (openBtn?.dataset.icOpen) {
     const entry = entries.find((one) => `${one.subject.kind}|${one.subject.id}` === openBtn.dataset.icOpen);
     if (!entry) return;
-    if (entry.open) host.openItem(entry.open.surface, entry.open.id, entry.open.title); else void host.openObject(entry.subject);
+    if (entry.subject.kind === "workspace_folder") {
+      toggleMatterFolder(openBtn, openBtn.closest<HTMLElement>(".side-ic-row")!, entry.subject.id,
+        { icon, t: uiText, read: api, open: (subject, title) => host.openItem("materials", subject.id, title) });
+    } else if (entry.open) host.openItem(entry.open.surface, entry.open.id, entry.open.title); else void host.openObject(entry.subject);
     return;
   }
   const besideBtn = target.closest<HTMLElement>("[data-ic-beside]");
@@ -238,7 +263,7 @@ function handleContentsClick(
 }
 
 export function mountWorkItemContents(host: WorkItemContentsHost) {
-  const root = document.querySelector<HTMLElement>("[data-side-item-contents]"), tabBtn = document.querySelector<HTMLElement>('[data-side-tool="item-contents"]');
+  const root = document.querySelector<HTMLElement>("[data-side-item-contents]");
   const globals = globalThis as typeof globalThis & PlacementToastGlobal;
   const request = globals.molisWorkRequest;
   if (!root || !request) return null;
@@ -250,7 +275,7 @@ export function mountWorkItemContents(host: WorkItemContentsHost) {
   const api: MainlineApi = (path, body = {}) => request(host.route(path), { method: "POST", body });
   const settled = afterPress((target) => root.contains(target));
   const paint = () => settled(draw);
-  const draw = () => paintWorkItemContents(root, tabBtn, request, currentItemId, currentItemName, entries, phase, loadError, () => void load());
+  const draw = () => paintWorkItemContents(root, request, currentItemId, currentItemName, entries, phase, loadError, () => void load());
   const load = async () => {
     if (!currentItemId) { entries = []; entriesItemId = null; phase = "idle"; loadError = null; paint(); return; }
     const readingFor = currentItemId, generation = ++readGeneration;
@@ -266,7 +291,10 @@ export function mountWorkItemContents(host: WorkItemContentsHost) {
     }
   };
   const openHoldDialog = (subject: ActionSubject, title?: string) => openWorkItemHoldDialog(api, host, allItems, subject, title);
-  const openPickObject = (itemId: string) => openWorkItemPickObjectDialog(request, api, host, itemId, itemId === currentItemId ? entries : []);
+  const openPickObject = (itemId: string, held?: readonly MainlineContentEntryView[]) =>
+    openWorkItemPickObjectDialog(request, api, host, itemId,
+      held ?? (itemId === entriesItemId && phase === "ready" ? entries : undefined),
+      allItems.find(item => item.item_id === itemId && item.state === "ok")?.name);
 
   root.addEventListener("click", (event) => handleContentsClick(event, entries, currentItemId, api, host, load, openPickObject));
   document.addEventListener("molis-work:work-item-changed", (event) => {

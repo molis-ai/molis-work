@@ -73,7 +73,7 @@ The workbench has one directory on its left. It lists only the plugins whose pag
 
 Use `renderDirectoryPage` from `@molis-ai/molis-work-plugin-sdk/ui` for a full list that gives way to one open record. For the group name and remaining count to open this list with the current search and filters, set `tools.page` to the list view ID and apply `detail.directory` on `molis-work:select-item`. The page owns its full results and paging.
 
-For a complete set of titled rows, `bindTitleDirectoryHandler` handles search and optional state choices before paging. Pass the same capability ID to `host.bindDirectoryPage?.({ capability_id, title })` in the page client and use `renderPageHead({ title, directory: true })` or `renderDirectoryButton()`. Set `nativeList: true` when the unfiltered group should open the existing full list. This lets a board or editor keep its own workspace while the frame provides a searchable list. Keep a store's own search if it knows more than the title.
+For a complete set of titled rows, `bindTitleDirectoryHandler` handles search and optional state choices before paging. Pass the same capability ID to `host.bindDirectoryPage?.({ capability_id, title })` in the page client and use `renderPageHead({ title, directory: true })` or `renderDirectoryButton()`. Bind once per page. Set `nativeList: true` when the unfiltered group should open the existing full list. With a search term or filter, the frame shows matching rows in batches. Keep a store's own search if it knows more than the title.
 
 To add controls to your directory group, return `{ sections, tools }` from the same read handler. Use any of `tools.search`, `tools.filters` and `tools.add`. The first choice in each filter is the default. Apply `input.search` and `input.filters` before limiting, and keep the controls available with zero results. Set `partial: true` on the result if some sources could not be read. The directory keeps readable rows and offers retry without reporting a total. Add opens your own view or intake. A page can keep its own navigation or adapt it with `html[data-directory-beside]`.
 
@@ -88,6 +88,31 @@ Use this only when another surface needs to show a plugin-owned object.
 3. A receiving contribution declares `slots[].accepts_forms` in order from simple to rich. Check `validatePresentationDeclaration` and `presentationFormFields` from the SDK's `/presentation` export. Inspect the fallback when a requested representation is unavailable. Check the actual host slot and action path, including loss of access. In developer mode, compare against `/__ui/catalog?section=presentation-forms`.
 4. The list behind the input's status circle shows the `card` form of an event's object under its row, without its title, state and 「Open」, which the row already says. Put in `card` what the person needs to judge or act there: progress, a picture, the reason, one or two actions. Nothing extra needs to be registered for the circle itself: the row comes from the event or background task and the card comes from `presentation.objects`.
 5. If the object should be able to be one of the person's matters, declare its `item` actions in `presentation.objects[].item` (`defineItemCreateAction`, `defineItemCompleteAction`, `defineItemRelatedAction`, `defineItemNextAction`, plus optional `defineItemBelongingAction`) so the workbench can list, read and open it as a matter. Being put into a matter needs no declaration.
+
+## Figures, charts and pictures on other pages
+
+Declare `presentation.blocks` when people would want one of your figures, a chart or your pictures outside your own page. Say only what you give. The platform lists the looks it can take, the person picks one, and the platform draws it.
+
+| `gives` | What the read returns | Looks |
+| --- | --- | --- |
+| `value` | One figure, or `null`. Optional unit, `max`, and `previous` with a label such as "last week" | figure; progress when there is a `max` |
+| `series` | Named `points`, each a number or `null`. Optional day (`at`), `total`, unit, `reference` | columns, list; a line when every point has a day; shares and a total when you give the `total` |
+| `media` | `items`, each a `path` under your own GET routes and an `alt` | a wall, or one picture |
+
+```js
+const daily = definePresentationBlockAction("com.example.notes.presentation.daily", "series", "Notes made each day", ["storage:private"]);
+// Manifest: the action goes in `actions`, and
+// "presentation": { "objects": [], "blocks": [{ "id": "daily", "title": { "key": "notes.presentation.daily" }, "gives": "series", "capability_id": "com.example.notes.presentation.daily" }] }
+bindActionHandler(daily, () => ({ as_of: new Date().toISOString(), points: [{ name: { literal: "2026-12-27" }, at: "2026-12-27", value: 3 }] }));
+```
+
+- The read is free: a page asks for it each time it opens. Install refuses one that calls a model, sends anything out, charges or writes.
+- Give `null` for what you do not have. It is shown as missing, never as 0. Give `total` only when the points are parts of it and do not overlap.
+- `of: "<object kind>"` makes the block about one object the person picks (a table). The read then gets `subject`. Throw your `not_found` error when it is gone.
+- When one block has variants (which column to count by), return `choices` and the `choice` you answered. The person picks, and the next read gets `choice`.
+- Point `subject` at the object behind a point or picture, so a click opens it on your page.
+- Keep the block `id`. Where a person put the block is kept by it.
+- Check answers in your tests with `presentationBlockProblems` and `presentationBlockLooks` from `/presentation`. See the drawings at `/__ui/catalog?section=charts`. `examples/plugin-sample` declares one.
 
 ## Actions and Skills on composed surfaces
 

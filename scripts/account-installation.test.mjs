@@ -155,10 +155,11 @@ process.stdout.write('PASS installation login A\n');const firstAToken=control;co
  await openEntry(other);
  await page.command('Page.bringToFront');
  await login('+8613800000611',true,other);
- // Closing says so with a beacon that arrives in its own time, and it would call off a preparation begun before it.
+ // It leaves while its tab is still there, so that its word of leaving always arrives: late, it would call off a preparation begun before it.
  const left=pageEvents.filter(item=>item.event==='left').length;
+ await other.command('Page.navigate',{url:'about:blank'});
+ const leftDeadline=Date.now()+10000;while(pageEvents.filter(item=>item.event==='left').length===left){assert.ok(Date.now()<leftDeadline,'a page that is left says so');await new Promise(resolve=>setTimeout(resolve,50));}
  await browser.command('Target.closeTarget',{targetId:other.targetId});
- const leftDeadline=Date.now()+10000;while(pageEvents.filter(item=>item.event==='left').length===left){assert.ok(Date.now()<leftDeadline,'a closed tab says that it leaves');await new Promise(resolve=>setTimeout(resolve,50));}
  process.stdout.write('PASS a tab left on the sign-in page follows a sign-in from another tab\n');
  process.stdout.write('PASS WUA-29 direct entry, owner resume and real logout/relogin without account menu\n');
  // WUA-30: opening the home while another page prepares must recover without exposing raw JSON or starting a new login.

@@ -22,13 +22,13 @@ export const FORM_STYLES = `
   .plugin-stage-detail-bar .form-collect-state, .plugin-stage-detail-bar [data-form-editor-status] { flex: none; white-space: nowrap; }
   .plugin-stage-detail-bar [data-form-editor-status] .mw-btn--link { min-height: 0; margin-inline-start: 6px; padding: 0; }
   .form-tabs { flex: none; }
-  .form-status-note { flex: none; inline-size: min(100% - 48px, var(--measure-form)); margin: 4px auto 8px; font-size: 12px; line-height: 1.6; color: var(--muted); }
+  .form-status-note { flex: none; margin-block: 4px 8px; margin-inline: var(--mw-form-insets, max(24px, (100% - var(--measure-form)) / 2)); font-size: 12px; line-height: 1.6; color: var(--muted); }
   .form-status-note.is-error { color: var(--red); }
 
   /* One column for writing, trying and reading: switching between them never moves its edge. The scroller keeps the full width. */
   .form-workspace {
     display: flex; flex-direction: column; gap: 24px; flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain;
-    padding: 24px max(24px, calc((100% - var(--measure-form)) / 2)) 48px;
+    padding-block: 24px 48px; padding-inline: var(--mw-form-insets, max(24px, (100% - var(--measure-form)) / 2));
     > * { flex-shrink: 0; min-width: 0; }
   }
   [data-form-pane]:not([hidden]) { animation: craft-rise var(--dur-move) var(--ease-quint); }

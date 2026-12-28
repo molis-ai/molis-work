@@ -1,3 +1,5 @@
+import { PAGE_CONTROL_INSETS } from "./page-column.js";
+
 /** The matters page (122-2). Its program brings these with it: nothing of them is on a page that shows no matters. */
 const DASH = "repeating-linear-gradient(var(--line-strong) 0 3px,transparent 3px 8px)";
 /** The line itself, its rail and its dots: the project list draws the same one. */
@@ -18,10 +20,11 @@ export const MATTERS_STOP_STYLES = `.mt-stop{--at:20px;--rail:var(--line-strong)
 `;
 export const MATTERS_STYLES = `
 .system-work-surface[data-system-owner="matters"]{container:matters/inline-size;position:relative;display:flex;flex-direction:column;min-height:0;height:100%;overflow:hidden;background:var(--paper);color:var(--ink)}
-.mt-head{flex:none;display:flex;align-items:center;gap:8px;width:100%;max-width:760px;box-sizing:border-box;margin:0 auto;padding:30px 40px 8px}
+.mt-head{flex:none;display:flex;align-items:center;gap:8px;padding-block:30px 8px}
 .mt-head h1{flex:none;margin:0;font-size:15px;font-weight:600}.mt-head .mw-toggle-group{flex:none;white-space:nowrap}.mt-head h1 span{margin-left:10px;color:var(--muted);font-weight:400}.mt-gap{flex:1}
 .mt-scroll{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;scrollbar-gutter:stable}
-.mt-face{width:100%;max-width:760px;box-sizing:border-box;margin:0 auto;padding:14px 40px 140px}
+.mt-head,.mt-face,.mt-empty,.mt-wait{box-sizing:border-box;padding-inline:${PAGE_CONTROL_INSETS}}
+.mt-face{padding-block:14px 140px}
 ${MATTERS_STOP_STYLES}.mt-lead>time{display:none}.mt-lead{display:flex;align-items:center;gap:2px 10px;min-height:28px;margin:0 0 4px;color:var(--muted);font-size:14px}.mt-lead b{flex:none;color:var(--amber);font-weight:600}.mt-lead span{min-width:0}.mt-lead .mw-btn{margin-left:auto;color:var(--muted)}
 [data-stop=just] .mt-lead b{color:var(--ink)}
 .mt-title{margin:0 0 10px;outline:none;font-size:28px;font-weight:650;line-height:1.38;letter-spacing:-.018em;overflow-wrap:anywhere;text-wrap:pretty}
@@ -92,7 +95,7 @@ button.mt-link{cursor:pointer}.mt-link b{color:var(--ink-soft);font-weight:var(-
 .mt-item-name{flex:1;min-width:0;display:flex;align-items:center;gap:10px;min-height:46px;padding:0;border:0;background:none;color:inherit;font:inherit;text-align:left;cursor:pointer}.mt-item-name>span{flex:0 1 auto;min-width:0;overflow:hidden;font-size:15px;text-overflow:ellipsis;white-space:nowrap}.mt-item-name>svg{flex:none;width:13px;height:13px;color:var(--muted)}.mt-item-name small{flex:1 1 0;min-width:0;overflow:hidden;color:var(--muted);font-size:13px;text-overflow:ellipsis;white-space:nowrap}.mt-item-name em{flex:none;color:var(--muted);font-size:13px;font-style:normal;font-variant-numeric:tabular-nums;white-space:nowrap}
 .mt-item[data-gone] .mt-item-name>span,.mt-item[data-past] .mt-item-name>span{color:var(--muted)}.mt-item[data-held]{opacity:.35}.mt-item[data-drop]::after{content:"";position:absolute;right:12px;left:12px;height:2px;border-radius:1px;background:var(--accent)}.mt-item[data-drop=before]::after{top:-1px}.mt-item[data-drop=after]::after{bottom:-1px}.mt-group[data-drop]>h2{color:var(--accent)}
 .mt-item>.mt-day,.mt-item>.mt-name{padding:0 12px 12px 38px}.mt-select{position:sticky;top:0;z-index:2;display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:8px 0 12px;background:var(--paper);font-size:14px}
-.mt-empty{width:100%;max-width:760px;box-sizing:border-box;margin:0 auto;padding:4vh 40px}.mt-empty p{margin:0 0 16px;color:var(--ink-soft);font-size:17px}.mt-empty .mw-input{height:52px;font-size:17px}.mt-wait{display:grid;gap:16px;width:100%;max-width:760px;box-sizing:border-box;margin:0 auto;padding:24px 40px}
+.mt-empty{padding-block:4vh}.mt-empty p{margin:0 0 16px;color:var(--ink-soft);font-size:17px}.mt-empty .mw-input{height:52px;font-size:17px}.mt-wait{display:grid;gap:16px;padding-block:24px}
 .mt-jot{width:300px;padding:10px 12px 8px}.mt-jot .mw-input{width:100%}.mt-jot p{margin:8px 2px 0;color:var(--muted);font-size:12.5px;line-height:1.6}
 [data-matters-rail][data-side=line]~[data-directory-list]{display:none}.mt-title:focus-visible{outline:var(--focus-stroke);outline-offset:4px;border-radius:6px}[data-matters-rail]{padding:10px 12px 24px 14px;color:var(--ink);font-size:13px}.mt-rail-head{display:flex;align-items:center;gap:4px;margin:0 0 10px -6px}.mt-rail-head>button:not(.mw-btn){min-height:30px;padding:0 8px;border:0;border-radius:8px;background:none;color:var(--muted);font:inherit;font-weight:500;cursor:pointer}.mt-rail-head>button[aria-pressed=true]{color:var(--ink);font-weight:600}.mt-rail-head .mw-btn{margin-left:auto}
 .mt-rail .mt-stop{--at:17px;grid-template-columns:26px minmax(0,1fr)}.mt-rail [data-stop=done]{font-size:13px}.mt-rail [data-stop=done]>div{min-height:34px}.mt-rail [data-stop=done]>i{width:14px;height:14px;margin:-7px 0 0 -7px}.mt-rail [data-stop=done] span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -144,7 +147,7 @@ body[data-writing] .mt-rail .mt-stop:not([data-stop=now]){opacity:.45;transition
   .ml-path .mt-lead>[data-mt-off]{width:44px;height:44px}
   .ml-path [data-stop=now]:has([data-mt-off]) :is(.mt-acts,.work-decision:last-child .work-card-actions){padding-right:46px}
 }
-@container matters (max-width:640px){.mt-head{padding:14px 16px 6px}.mt-face{padding-inline:16px}.mt-group{display:block;padding-bottom:18px}.mt-group>h2{position:static;min-height:34px;font-size:13px}.mt-empty,.mt-wait{padding-inline:16px}}
+@container matters (max-width:640px){.mt-head{padding-block:14px 6px}.mt-group{display:block;padding-bottom:18px}.mt-group>h2{position:static;min-height:34px;font-size:13px}}
 @container matters (max-width:460px){.mt-head h1 span{display:none}.mt-stop{grid-template-columns:30px minmax(0,1fr)}.mt-title{font-size:22px}.mt-head{flex-wrap:wrap}.mt-head [data-mt-arrange]{order:1}.mt-lead{flex-wrap:wrap}.mt-lead>span{flex:0 0 100%;order:3}.mt-after{display:block}.mt-row{flex-wrap:wrap;gap:0 10px;padding-block:6px}.mt-row>span{white-space:normal}.mt-row small{flex:0 0 100%;margin:0}:is([data-stop=next],[data-stop=far],[data-stop=idle]) .mt-row small{display:none}.mt-item-name{flex-wrap:wrap;align-content:center;gap:0 10px;padding-block:8px}.mt-item-name>span{flex:0 0 100%;white-space:normal}.mt-item-name small:empty{display:none}}
 @media (hover:none){.mt-group>h2 .mw-btn,.mt-item-head>.mw-btn{opacity:1}}
 @media (prefers-reduced-motion:reduce){[data-stop=just] .mt-after li{animation:none}}

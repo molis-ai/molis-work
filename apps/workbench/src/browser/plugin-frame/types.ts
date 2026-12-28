@@ -207,6 +207,7 @@ export type PlacementDown =
   | { type: "placement-material-created"; targetKind: string; targetId: string; kind: string; id: string; title: string };
 
 export type FrameUp =
+  | { type: "page-column-ready"; id: number }
   | VoiceUp
   | { type: "refresh-subscribe"; active: boolean } | { type: "invalidate"; target?: InvalidateTarget }
   | { type: "task-open"; id: number; input: Readonly<Record<string, string>> }
@@ -299,7 +300,8 @@ export type FrameDown =
   | { type: "output-done"; id: number; done: boolean; error?: string }
   | ConnectionNeedDown | LetterDown | SendCardDown | PackageInstallDown | ReturnDown | ComposerDown | SurfaceSlotDown
   | { type: "focus" } | FrameAnswer | ContextDown | { type: "state"; visible: boolean; directoryBeside: boolean; theme: Record<string, string> }
-  | { type: "page-column"; insets: string }
+  | { type: "page-column-edge"; id: number; end: number }
+  | { type: "page-column"; center: number | null; width: number; gap: number }
   | { type: "environment"; snapshot: AppearanceProjection["snapshot"]; skin_href: string | null }
   | { type: "page-data"; id: number; page?: UiPageView["initial"]; error?: FrameReadError }
   | { type: "copied"; id: number; error?: string }

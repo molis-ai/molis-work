@@ -184,8 +184,8 @@ export function createLinkScene(ports: LinkScenePorts) {
     clearTimeout(calmed); calmed = window.setTimeout(() => scene.removeAttribute("data-calm"), CALM_MS);
   }
   function layout(): void {
-    const wide = page!.clientWidth, narrow = wide < NARROW, face = box(page!.querySelector(".mt-face")!), head = box(page!.querySelector(".mt-head")!), pad = parseFloat(getComputedStyle(page!.querySelector(".mt-face")!).paddingRight);
-    const x = narrow ? face.left + pad + 34 : face.left + 78, end = face.right - pad, room = end - x;
+    const wide = page!.clientWidth, narrow = wide < NARROW, face = box(page!.querySelector(".mt-face")!), head = box(page!.querySelector(".mt-head")!), inset = getComputedStyle(page!.querySelector(".mt-face")!);
+    const x = face.left + parseFloat(inset.paddingLeft) + (narrow ? 34 : 38), end = face.right - parseFloat(inset.paddingRight), room = end - x;
     scene.toggleAttribute("data-wide", !narrow);
     for (const [name, value] of Object.entries({ x, names: narrow ? room : Math.round(room * .42), side: narrow ? room : Math.round(room * .47), end: wide - end, head: head.top + 30 + (head.height - 38) / 2, top: head.bottom })) page!.style.setProperty(`--mt-scene-${name}`, `${value}px`);
     // A name that takes two lines opens up from the start of each.

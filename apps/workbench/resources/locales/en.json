@@ -185,6 +185,19 @@
     },
     "workbench.assistant-reading.tally-from": "checked {from}",
     "workbench.assistant-reading.tally-folder": "checked the folder",
+    "workbench.assistant-reading.tally-browser-list": "checked the sidebar browser",
+    "workbench.assistant-reading.tally-desktop-list": "checked available desktops",
+    "workbench.assistant-reading.tally-output": "checked command output",
+    "workbench.assistant-reading.tally-page": "viewed the page",
+    "workbench.assistant-reading.tally-started": {
+      "plural_arg": "n",
+      "forms": {
+        "one": "started {n} background command",
+        "other": "started {n} background commands"
+      }
+    },
+    "workbench.assistant-reading.tally-wait": "finished waiting for background commands",
+    "workbench.assistant-reading.tally-window": "viewed the app window",
     "workbench.assistant-reading.tally-commands": {
       "plural_arg": "n",
       "forms": {
@@ -211,8 +224,8 @@
     "workbench.assistant-reading.tally-asked": {
       "plural_arg": "n",
       "forms": {
-        "one": "asked you {n} question",
-        "other": "asked you {n} questions"
+        "one": "asked for your input {n} time",
+        "other": "asked for your input {n} times"
       }
     },
     "workbench.assistant-reading.places": {
@@ -256,8 +269,8 @@
     "workbench.assistant-reading.group-given": "Attached by you",
     "workbench.assistant-reading.group-linked": "Linked only",
     "workbench.assistant-reading.started-here": "This conversation started from it",
-    "workbench.assistant-reading.earlier-turn": "May have been used in an earlier turn",
-    "workbench.assistant-reading.not-used": "Not used in this conversation",
+    "workbench.assistant-reading.earlier-turn": "May be linked to an earlier message",
+    "workbench.assistant-reading.not-used": "No matching message found",
     "workbench.assistant-reading.go-to-turn": "Go to that message",
     "workbench.assistant-process.choose-search-source": "Choose a search source",
     "workbench.assistant-process.waiting": "Waiting {time}",
@@ -3519,7 +3532,7 @@
     "common.board.go-on-words": "Continue with the remaining steps on the task board.",
     "common.board.go-on-checked": "The user has reported the result. Continue from there.",
     "common.board.work.label": "Activity for this step",
-    "common.board.work.who": "Completed by: {who}",
+    "common.board.work.who": "Performed by {who}",
     "common.board.work.files": {
       "plural_arg": "count",
       "forms": {
@@ -3548,7 +3561,7 @@
     "common.board.work.again": "Retry",
     "common.board.work.running": "Running",
     "common.board.work.ok": "Succeeded",
-    "common.board.work.exit": "Failed ({code})",
+    "common.board.work.exit": "Failed (exit code {code})",
     "common.board.work.stopped": "Stopped",
     "common.board.work.timed-out": "Timed out",
     "common.board.work.broken-off": "Interrupted",
@@ -5744,9 +5757,9 @@
     "workbench.assistant-process.browser-act.bare": "interact with the page",
     "workbench.assistant-process.browser-act.completed": "Interacted with the page",
     "workbench.assistant-process.browser-act.started": "Interacting with the page",
-    "workbench.assistant-process.browser-list.bare": "find the sidebar browser",
-    "workbench.assistant-process.browser-list.completed": "Checked for the sidebar browser",
-    "workbench.assistant-process.browser-list.started": "Looking for the sidebar browser",
+    "workbench.assistant-process.browser-list.bare": "check the sidebar browser",
+    "workbench.assistant-process.browser-list.completed": "Checked the sidebar browser",
+    "workbench.assistant-process.browser-list.started": "Checking the sidebar browser",
     "workbench.assistant-process.browser-look.bare": "look at the page",
     "workbench.assistant-process.browser-look.completed": "Looked at the page",
     "workbench.assistant-process.browser-look.started": "Looking at the page",
@@ -5756,6 +5769,15 @@
     "workbench.assistant-process.change.completed": "Edited",
     "workbench.assistant-process.change.started": "Changing",
     "workbench.assistant-process.changed-meantime-needs-reading-again": "Content changed. Read it again.",
+    "workbench.assistant-process.await-commands.bare": "wait for background commands to finish",
+    "workbench.assistant-process.await-commands.completed": "Finished waiting for background commands",
+    "workbench.assistant-process.await-commands.started": "Waiting for background commands to finish",
+    "workbench.assistant-process.command-stop.bare": "stop a background command",
+    "workbench.assistant-process.command-stop.completed": "Requested a stop for the background command",
+    "workbench.assistant-process.command-stop.started": "Requesting a stop for the background command",
+    "workbench.assistant-process.start-command.bare": "start a background command",
+    "workbench.assistant-process.start-command.completed": "Started a background command",
+    "workbench.assistant-process.start-command.started": "Starting a background command",
     "workbench.assistant-process.command-output.bare": "check command output",
     "workbench.assistant-process.command-output.completed": "Checked command output",
     "workbench.assistant-process.command-output.started": "Checking command output",
@@ -5768,9 +5790,9 @@
     "workbench.assistant-process.computer-act.bare": "interact with the app",
     "workbench.assistant-process.computer-act.completed": "Interacted with the app",
     "workbench.assistant-process.computer-act.started": "Interacting with the app",
-    "workbench.assistant-process.computer-list.bare": "check which apps are available",
-    "workbench.assistant-process.computer-list.completed": "Checked which apps were available",
-    "workbench.assistant-process.computer-list.started": "Checking which apps are available",
+    "workbench.assistant-process.computer-list.bare": "check available desktops",
+    "workbench.assistant-process.computer-list.completed": "Checked available desktops",
+    "workbench.assistant-process.computer-list.started": "Checking available desktops",
     "workbench.assistant-process.computer-look.bare": "look at the app’s window",
     "workbench.assistant-process.computer-look.completed": "Looked at the app’s window",
     "workbench.assistant-process.computer-look.started": "Looking at the app’s window",
@@ -5803,7 +5825,7 @@
     "workbench.assistant-process.file-search.bare": "search files",
     "workbench.assistant-process.file-search.completed": "Searched files",
     "workbench.assistant-process.file-search.started": "Searching files",
-    "workbench.assistant-process.input-did-not-match-capability-s-contract": "The input didn’t fit this feature’s requirements, so nothing was run.",
+    "workbench.assistant-process.input-did-not-match-capability-s-contract": "The input doesn’t meet the requirements for this action",
     "workbench.assistant-process.left-out-length": "Omitted because of the length limit",
     "workbench.assistant-process.left-out-length-count": "Omitted because of length or item limits",
     "workbench.assistant-process.lookup-tools.bare": "look up tools",
@@ -16440,7 +16462,7 @@
     "common.conversation.input.failed": "Failed to send",
     "common.conversation.input.unknown": "Pending confirmation",
     "common.conversation.input.unknown-text": "Delivery could not be confirmed. Check before sending again.",
-    "common.conversation.input.check": "Check status",
+    "common.conversation.input.check": "Check delivery",
     "common.conversation.input.not-sent": "Confirmed: not delivered. Your text is still here and can be sent again.",
     "common.conversation.input.to": "Send to:",
     "common.conversation.input.stop-title": "Stop this turn",

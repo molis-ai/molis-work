@@ -153,6 +153,9 @@ export interface AgentMaterialOrigin {
   overflow_materials?: AgentMaterialChecklistItem[];
 }
 
+/** A text kept in the conversation that a list offers by `id`. `nth`: which one it is of those of the same title in that list, where there are more. */
+export interface AgentListedText { readonly id: string; readonly title: string; readonly nth?: number }
+
 export type AgentTextMaterial = MaterialNotices & {
   material_id: string;
   title: string;
@@ -198,6 +201,11 @@ export type AgentTextMaterial = MaterialNotices & {
    * conversation was told under it stands as it was, for a failed read is no ending.
    */
   unread?: string;
+  /**
+   * The texts this list offers the round's reader (`AgentStartExecution.readHeldText`), each by the id the list gives it and the name the person knows it
+   * by. Kept with the round, so a step that read one says which, also once the conversation is opened again.
+   */
+  listed_texts?: readonly AgentListedText[];
   /**
    * Optional registered instruction prompt ID owned by the calling plugin (`request.plugin_id`). When set, the Agent
    * Host resolves the effective prompt (user override or declared default) at run start, prepends it whole ahead of `text`
@@ -563,7 +571,7 @@ interface AgentFrozenStartFields {
   mcp_tools: AgentMcpToolRef[];
   mcp_sources?: AgentMcpSourceRef[];
   host_tools: string[];
-  text_materials: Array<{ material_id: string; title?: string } & Pick<AgentTextMaterial, "must_hold"> & AgentMaterialSource & AgentMaterialOrigin>;
+  text_materials: Array<{ material_id: string; title?: string } & Pick<AgentTextMaterial, "must_hold" | "listed_texts"> & AgentMaterialSource & AgentMaterialOrigin>;
   /** Images the model was shown in this Run (references only: the caller's attachments, read again to show them). */
   image_materials?: Array<{ material_id: string; title: string; media_type: string; attachment: MaterialRef }>;
   budget: AgentRunBudget | null;
@@ -745,7 +753,7 @@ interface AgentMemoryToolControl {
  */
 export interface AgentMemoryListing {
   directory?: { cards: import("./memory-cards.js").MemoryCardLine[]; unfiled: number; places?: import("./memory-cards.js").MemoryCardPlace[] };
-  items: Array<{ memory_id: string; used_in: import("./memory.js").MemoryUsedIn; text: string; noted_at?: string }>;
+  items: Array<{ memory_id: string; used_in: import("./memory.js").MemoryUsedIn; text: string; version?: number; noted_at?: string; check_first?: true; conflicts_with?: string[] }>;
 }
 export interface AgentMemoryTools {
   /**
@@ -755,9 +763,18 @@ export interface AgentMemoryTools {
   remember?(input: { text: string; said: string; /** Only for the Character carrying this work. */ for_character?: boolean; kind?: "preference" | "convention" | "fact" | "experience"; /** The card it goes on, from `list-memories`. */ card_id?: string; replaces?: string;
     /** A future ISO time when the person said it holds only for a while (today, this week…): kept short-term until then. Absent: long-term. */
     expires_at?: string }, control: AgentMemoryToolControl): Promise<{ memory_id: string; note?: "memoryCandidate" | "memoryIncognito" | "memoryWaits" | "memoryDuplicate" | "memoryDisabled" | "memoryExpired"; candidate_id?: string }>;
-  /** What is kept and in effect, returned as the tool's own output; it is not admitted into the Run's memory Context and is not recorded as used. */
+  /** What is kept and in effect. A round's own look-up answers with everything but the words, which `hand_over` brings; a sub-task's answers with them. */
   list(control: AgentMemoryToolControl, asked?: { card_id?: string; query?: string }): Promise<AgentMemoryListing>;
-  /** Told which of those one answer had in it: a long list goes out a page at a time. */
+  /**
+   * Has the runtime put the words of these before the model. They are in no tool's answer, which would stay in the conversation: it asks again
+   * before each request whether they may be read, and leaves out one the person took back. `given`: with this call; `above`: the request before it
+   * had them. The runtime does not bring the rest: they are kept for another plugin's work or limited to one, there is no more room for them, or one
+   * it already carries has just changed. Those the look-up answers with. Absent for a sub-task: the runtime carries no memory for it.
+   */
+  hand_over?(memoryIds: readonly string[], signal: AbortSignal): Promise<{ given: readonly string[]; above: readonly string[] }>;
+  /** Told which ones this round was handed, for the rounds of its conversation after it. */
+  opened?(memoryIds: readonly string[]): void;
+  /** Told which ones an answer had the words of: a long list goes out a page at a time. */
   shown?(memoryIds: readonly string[]): void;
   /** Switches one off (not a delete: the person can switch it on again or delete it in settings), as the Assistant's change. */
   forget?(memoryId: string, control: AgentMemoryToolControl): Promise<{ forgotten: boolean; note?: "memoryForgotten" }>;

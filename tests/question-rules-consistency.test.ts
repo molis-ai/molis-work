@@ -83,6 +83,25 @@ test("S1 the plugin SDK's rules and the Agent runtime's give the same verdict, q
   assert.deepEqual([...AGENT_QUESTION_PROBLEM_REASONS].filter(reason => !seen.has(reason)), []);
 });
 
+test("S1 question bounds agree through the last fractional digit, with or without an offset", () => {
+  const max = "2026-01-01T00:00:00.123456700Z";
+  const at: Sdk = { index: 0, prompt: "At", options: [], type: "datetime", max };
+  const shown = projectQuestion(at);
+  for (const [value, reason] of [
+    ["2026-01-01T00:00:00.1234567", undefined],
+    ["2026-01-01T08:00:00.123456700+08:00", undefined],
+    ["2026-01-01T08:00:00.123456701+08:00", "too-late"],
+    ["2026-01-01T00:00:00.123456701", "too-late"],
+    ["2025-12-31T24:00:00.000000001Z", "bad-date"],
+  ] as const) {
+    const answers = [{ question: 0, value }];
+    const expected = reason ? [reason] : [];
+    assert.deepEqual(answerProblems([at], answers).map(item => item.reason), expected, value);
+    assert.deepEqual(questionProblems([shown], answers).map(item => item.reason), expected, value);
+  }
+  assert.ok(questionSetFlaw([{ ...shown, min: "2026-01-01T00:00:00.123456701+01:00" }]), "the local bounds are reversed");
+});
+
 test("S1 a question set a plugin's model wrote is checked before anyone is asked it", () => {
   const shown = questions.map(projectQuestion);
   assert.equal(questionSetFlaw(shown), null);

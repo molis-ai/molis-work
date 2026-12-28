@@ -103,7 +103,14 @@ test("the market cover fits its space, keeps hidden actions out of the grid and 
     await command("Input.dispatchKeyEvent", { type, key: "Tab", code: "Tab", windowsVirtualKeyCode: 9 }, sessionId);
   }
   await waitFor(`document.activeElement.matches('${card} [data-market-open]')`);
-  await evaluate("document.dispatchEvent(new CustomEvent('molis-work:plugin-events-reveal'))");
+  await setViewport(390, 840, true);
+  for (const selector of [installed + " summary", shortcut]) {
+    assert.ok(await evaluate(`document.querySelector('${selector}').getBoundingClientRect().height >= 44`), selector);
+  }
+  assert.equal(await evaluate(`(() => {
+    document.dispatchEvent(new CustomEvent("molis-work:plugin-events-reveal"));
+    return document.querySelector("[data-plugin-events]").checkVisibility();
+  })()`), true, "show the requested section while loading");
   await waitFor("document.activeElement.matches('[data-plugin-events-heading]') && document.activeElement.checkVisibility()");
 });
 

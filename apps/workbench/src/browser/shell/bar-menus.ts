@@ -285,9 +285,10 @@ export const mountPluginPanel = (menus: BarMenus, host: PluginPanelHost) => {
         ? !(entry(tile).textContent || "").toLocaleLowerCase().includes(needle)
         : tile.classList.contains("is-available");
     }
-    panel.querySelector<HTMLElement>("[data-plugin-panel-head]")!.hidden = Boolean(needle);
-    panel.querySelector<HTMLElement>("[data-plugin-panel-none]")!.hidden = !needle || shown().length > 0;
-    const left = tiles().filter((tile) => tile.classList.contains("is-available")).length;
+    const hasResults = all.some((tile) => !tile.hidden);
+    panel.querySelector<HTMLElement>("[data-plugin-panel-head]")!.hidden = Boolean(needle) || !hasResults;
+    panel.querySelector<HTMLElement>("[data-plugin-panel-none]")!.hidden = !needle || hasResults;
+    const left = all.filter((tile) => tile.classList.contains("is-available")).length;
     panel.querySelector<HTMLElement>("[data-plugin-panel-left]")!.textContent = left
       ? t.text("workbench.plugin-panel.left-n", { n: left })
       : "";

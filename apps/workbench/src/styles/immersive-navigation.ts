@@ -120,6 +120,82 @@ export const IMMERSIVE_NAVIGATION_STYLES = `
   body.immersive-workbench .immersive-plugin-stage > .desktop-work-surface:not(.plugin-stage-shell, .immersive-home) { min-height: 0; background: var(--paper); padding: 32px clamp(18px, 4%, 56px); }
   body.immersive-workbench .immersive-plugin-stage > .plugin-stage-shell { padding: 0; overflow: hidden; }
   body.immersive-workbench .immersive-plugin-stage > .document-pane { padding: 0; }
+  body.immersive-workbench [data-artifact-directory] { flex: none; height: auto; min-height: 0; overflow: visible; }
+  body.immersive-workbench .artifact-version-list .mw-dir-row,
+  body.immersive-workbench .artifact-version-list .mw-stage-entry { width: 100%; }
+  body.immersive-workbench .immersive-artifact-surface .plugin-stage-list .artifact-empty { max-width: 32ch; margin: 0; padding: 8px; color: var(--muted); text-align: left; }
+  body.immersive-workbench .immersive-artifact-surface .plugin-stage-workspace .artifact-empty { max-width: none; margin: 0; }
+  body.immersive-workbench .artifact-reference-label input { width: 100%; padding: 12px; font: inherit; color: var(--ink); background: var(--rail); border: 1px solid var(--line); border-radius: 6px; }
+  body.immersive-workbench .artifact-export { color: var(--ink); }
+  body.immersive-workbench .global-search-dialog {
+    width: min(520px, calc(100vw - 24px)); max-height: min(640px, calc(100dvh - 48px)); margin: auto;
+    padding: 0; border: 0; border-radius: 16px; background: var(--paper); color: var(--ink);
+    box-shadow: var(--lift-3); overflow: hidden;
+  }
+  body.immersive-workbench .global-search-dialog::backdrop { background: var(--scrim); }
+  body.immersive-workbench .global-search-shell { display: flex; flex-direction: column; max-height: min(640px, calc(100dvh - 48px)); }
+  body.immersive-workbench .global-search-field {
+    display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 8px 16px 8px 16px;
+    border-bottom: 1px solid var(--line); background: transparent;
+  }
+  body.immersive-workbench .global-search-field svg { width: 16px; height: 16px; color: var(--muted); flex: none; }
+  body.immersive-workbench .global-search-field input {
+    flex: 1; min-width: 0; height: 32px; margin: 0; padding: 0; border: 0; outline: none;
+    appearance: none; -webkit-appearance: none;
+    background: transparent; color: var(--ink); font: inherit; font-size: 15px; box-shadow: none;
+  }
+  body.immersive-workbench .global-search-field input::-webkit-search-decoration,
+  body.immersive-workbench .global-search-field input::-webkit-search-cancel-button {
+    appearance: none; -webkit-appearance: none;
+  }
+  body.immersive-workbench .global-search-field input::placeholder { color: var(--faint); opacity: 1; }
+  body.immersive-workbench .global-search-field input:is(:focus, :focus-visible) {
+    outline: none; border: 0; box-shadow: none; background: transparent;
+  }
+  body.immersive-workbench .global-search-field kbd {
+    flex: none; font: inherit; font-size: 11px; line-height: 1.4; color: var(--faint); background: transparent; border: 0; padding: 0;
+  }
+  body.immersive-workbench .global-search-body { flex: 1; min-height: 0; overflow: auto; padding: 8px 8px 12px; }
+  body.immersive-workbench .global-search-group { margin: 0; padding: 8px 0 8px; }
+  body.immersive-workbench .global-search-group + .global-search-group { border-top: 1px solid var(--line); }
+  body.immersive-workbench .global-search-group h3 {
+    margin: 0; padding: 8px 12px 4px; font: inherit; font-size: 11px; font-weight: var(--weight-title, 600); color: var(--muted);
+  }
+  body.immersive-workbench .global-search-hit {
+    display: flex; align-items: center; gap: 12px; width: 100%; min-height: 36px; padding: 8px 12px;
+    border: 0; border-radius: 8px; background: transparent; color: var(--ink); font: inherit; text-align: left; cursor: pointer;
+  }
+  body.immersive-workbench .global-search-hit[aria-selected="true"],
+  body.immersive-workbench .global-search-hit:hover { background: var(--nav-hover); }
+  body.immersive-workbench .global-search-hit-title {
+    flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; font-weight: var(--weight-control, 500);
+  }
+  body.immersive-workbench .global-search-hit-plugin { flex: none; font-size: 11px; color: var(--faint); }
+  body.immersive-workbench .global-search-hit kbd { flex: none; font: inherit; font-size: 11px; line-height: 1.4; color: var(--faint); border: 0; background: transparent; padding: 0; }
+  body.immersive-workbench .global-search-empty { margin: 16px 12px; font-size: 13px; color: var(--muted); }
+  html[data-resolved-theme="dark"] body.immersive-workbench .global-search-dialog { box-shadow: var(--lift-3); }
+  html[data-resolved-theme="dark"] body.immersive-workbench .global-search-dialog::backdrop { background: var(--scrim); }
+  body.immersive-workbench :focus-visible { outline: var(--focus-stroke); outline-offset: var(--focus-stroke-inset); }
+  body.immersive-workbench :is(.immersive-titlebar button):focus-visible { outline-offset: var(--focus-stroke-inset); }
+  body.immersive-workbench ::selection { color: var(--ink); background: var(--blue-soft); }
+  body.immersive-workbench :is(input, textarea) { caret-color: var(--blue); }
+  body.immersive-workbench button:disabled { cursor: default; opacity: .45; }
+  @media (max-width: 600px) {
+    body.immersive-workbench .global-search-field input { font-size: 16px; }
+    body.immersive-workbench .global-search-field kbd,
+    body.immersive-workbench .global-search-hit kbd { display: none; }
+    body.immersive-workbench .tree-node { min-height: 38px; }
+    body.immersive-workbench .global-search-dialog { width: calc(100vw - 16px); max-height: calc(100dvh - 24px); border-radius: 14px; }
+    body.immersive-workbench .global-search-hit { min-height: 44px; }
+  }
+  .global-search-scope { margin: 0; padding: 4px 16px 12px; color: var(--muted); font-size: 12px; line-height: 1.5; }
+  @media (min-width: 761px) {
+    body.immersive-workbench { --plugin-rail-width: 160px; }
+
+  }
+`;
+
+export const PLUGIN_MARKET_STYLES = `
   body.immersive-workbench :is(.immersive-plugin-stage > .immersive-market, .tab-workspace-exclusive > .immersive-market, .tab-pane-body > .immersive-market) { overflow: hidden; display: flex; flex-direction: column; padding: 0; background: var(--paper); }
   body.immersive-workbench .plugin-market-body { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; container: market / inline-size; width: 100%; padding: 32px clamp(20px, 4%, 48px) 48px; }
   body.immersive-workbench .plugin-market-body > * { width: 100%; max-width: 960px; margin-left: auto; margin-right: auto; }
@@ -203,78 +279,12 @@ export const IMMERSIVE_NAVIGATION_STYLES = `
   body.immersive-workbench .plugin-market-list .mw-btn:not([hidden]) { flex: none; max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
   body.immersive-workbench .plugin-market-empty, body.immersive-workbench .plugin-market-note { margin-top: 24px; font-size: 12px; color: var(--muted); }
   body.immersive-workbench .plugin-market-note { margin-top: 32px; }
-  body.immersive-workbench [data-artifact-directory] { flex: none; height: auto; min-height: 0; overflow: visible; }
-  body.immersive-workbench .artifact-version-list .mw-dir-row,
-  body.immersive-workbench .artifact-version-list .mw-stage-entry { width: 100%; }
-  body.immersive-workbench .immersive-artifact-surface .plugin-stage-list .artifact-empty { max-width: 32ch; margin: 0; padding: 8px; color: var(--muted); text-align: left; }
-  body.immersive-workbench .immersive-artifact-surface .plugin-stage-workspace .artifact-empty { max-width: none; margin: 0; }
-  body.immersive-workbench .artifact-reference-label input { width: 100%; padding: 12px; font: inherit; color: var(--ink); background: var(--rail); border: 1px solid var(--line); border-radius: 6px; }
-  body.immersive-workbench .artifact-export { color: var(--ink); }
-  body.immersive-workbench .global-search-dialog {
-    width: min(520px, calc(100vw - 24px)); max-height: min(640px, calc(100dvh - 48px)); margin: auto;
-    padding: 0; border: 0; border-radius: 16px; background: var(--paper); color: var(--ink);
-    box-shadow: var(--lift-3); overflow: hidden;
-  }
-  body.immersive-workbench .global-search-dialog::backdrop { background: var(--scrim); }
-  body.immersive-workbench .global-search-shell { display: flex; flex-direction: column; max-height: min(640px, calc(100dvh - 48px)); }
-  body.immersive-workbench .global-search-field {
-    display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 8px 16px 8px 16px;
-    border-bottom: 1px solid var(--line); background: transparent;
-  }
-  body.immersive-workbench .global-search-field svg { width: 16px; height: 16px; color: var(--muted); flex: none; }
-  body.immersive-workbench .global-search-field input {
-    flex: 1; min-width: 0; height: 32px; margin: 0; padding: 0; border: 0; outline: none;
-    appearance: none; -webkit-appearance: none;
-    background: transparent; color: var(--ink); font: inherit; font-size: 15px; box-shadow: none;
-  }
-  body.immersive-workbench .global-search-field input::-webkit-search-decoration,
-  body.immersive-workbench .global-search-field input::-webkit-search-cancel-button {
-    appearance: none; -webkit-appearance: none;
-  }
-  body.immersive-workbench .global-search-field input::placeholder { color: var(--faint); opacity: 1; }
-  body.immersive-workbench .global-search-field input:is(:focus, :focus-visible) {
-    outline: none; border: 0; box-shadow: none; background: transparent;
-  }
-  body.immersive-workbench .global-search-field kbd {
-    flex: none; font: inherit; font-size: 11px; line-height: 1.4; color: var(--faint); background: transparent; border: 0; padding: 0;
-  }
-  body.immersive-workbench .global-search-body { flex: 1; min-height: 0; overflow: auto; padding: 8px 8px 12px; }
-  body.immersive-workbench .global-search-group { margin: 0; padding: 8px 0 8px; }
-  body.immersive-workbench .global-search-group + .global-search-group { border-top: 1px solid var(--line); }
-  body.immersive-workbench .global-search-group h3 {
-    margin: 0; padding: 8px 12px 4px; font: inherit; font-size: 11px; font-weight: var(--weight-title, 600); color: var(--muted);
-  }
-  body.immersive-workbench .global-search-hit {
-    display: flex; align-items: center; gap: 12px; width: 100%; min-height: 36px; padding: 8px 12px;
-    border: 0; border-radius: 8px; background: transparent; color: var(--ink); font: inherit; text-align: left; cursor: pointer;
-  }
-  body.immersive-workbench .global-search-hit[aria-selected="true"],
-  body.immersive-workbench .global-search-hit:hover { background: var(--nav-hover); }
-  body.immersive-workbench .global-search-hit-title {
-    flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; font-weight: var(--weight-control, 500);
-  }
-  body.immersive-workbench .global-search-hit-plugin { flex: none; font-size: 11px; color: var(--faint); }
-  body.immersive-workbench .global-search-hit kbd { flex: none; font: inherit; font-size: 11px; line-height: 1.4; color: var(--faint); border: 0; background: transparent; padding: 0; }
-  body.immersive-workbench .global-search-empty { margin: 16px 12px; font-size: 13px; color: var(--muted); }
-  html[data-resolved-theme="dark"] body.immersive-workbench .global-search-dialog { box-shadow: var(--lift-3); }
-  html[data-resolved-theme="dark"] body.immersive-workbench .global-search-dialog::backdrop { background: var(--scrim); }
-  body.immersive-workbench :focus-visible { outline: var(--focus-stroke); outline-offset: var(--focus-stroke-inset); }
-  body.immersive-workbench :is(.immersive-titlebar button):focus-visible { outline-offset: var(--focus-stroke-inset); }
-  body.immersive-workbench ::selection { color: var(--ink); background: var(--blue-soft); }
-  body.immersive-workbench :is(input, textarea) { caret-color: var(--blue); }
-  body.immersive-workbench button:disabled { cursor: default; opacity: .45; }
   @media (max-width: 600px) {
-    body.immersive-workbench .plugin-market-search input,
-    body.immersive-workbench .global-search-field input { font-size: 16px; }
+    body.immersive-workbench .plugin-market-search input { font-size: 16px; }
     body.immersive-workbench .plugin-market-heading { flex-direction: column; align-items: stretch; }
     body.immersive-workbench .plugin-market-destination { width: 100%; }
     body.immersive-workbench .plugin-market-project-trigger { max-width: none; width: auto; flex: 1; min-width: 0; min-height: 40px; }
     body.immersive-workbench .plugin-market-list { grid-template-columns: 1fr; }
-    body.immersive-workbench .global-search-field kbd,
-    body.immersive-workbench .global-search-hit kbd { display: none; }
-    body.immersive-workbench .tree-node { min-height: 38px; }
-    body.immersive-workbench .global-search-dialog { width: calc(100vw - 16px); max-height: calc(100dvh - 24px); border-radius: 14px; }
-    body.immersive-workbench .global-search-hit { min-height: 44px; }
   }
   @container market (max-width: 720px) {
     body.immersive-workbench .plugin-market-heading { flex-direction: column; align-items: stretch; }
@@ -282,12 +292,10 @@ export const IMMERSIVE_NAVIGATION_STYLES = `
     body.immersive-workbench .plugin-market-project-trigger { max-width: none; width: auto; flex: 1; min-width: 0; }
     body.immersive-workbench .plugin-market-list { grid-template-columns: 1fr; grid-auto-rows: auto; }
   }
-  .global-search-scope { margin: 0; padding: 4px 16px 12px; color: var(--muted); font-size: 12px; line-height: 1.5; }
-  @media (min-width: 761px) {
-    body.immersive-workbench { --plugin-rail-width: 160px; }
-
+  @media (max-width: 600px), (pointer: coarse) {
+    body.immersive-workbench .plugin-market-installed > summary,
+    body.immersive-workbench .plugin-market-installed-item { min-height: 44px; align-content: center; }
   }
-
   @media (pointer: coarse) {
     body.immersive-workbench .plugin-market-body :is(.mw-btn, .mw-toggle, .plugin-market-project-trigger, .plugin-market-project-option, .plugin-market-search input) { min-height: 44px; }
   }

@@ -5,6 +5,10 @@
   "messages": {
     "notes.action.list.title": "List sample notes",
     "notes.action.list.description": "Read the IDs and titles of sample notes in this project.",
+    "notes.action.presentation-daily.title": "Notes made each day",
+    "notes.action.presentation-daily.description": "Count the notes made on each day, for display on other pages.",
+    "notes.presentation.daily": "Notes made each day",
+    "notes.presentation.daily-unit": "notes",
     "notes.action.health.title": "Sample health",
     "notes.action.health.description": "Read the sample connection’s health without accessing private results.",
     "notes.action.results-read.title": "Read my sample results",

@@ -311,6 +311,7 @@ export const createEventRecovery = (host: MarketHost, market: HTMLElement) => {
     if (action) void submitRecoveryDecision(c, action.dataset.pluginEventDecision!);
   });
   life.listen(document, "molis-work:plugin-events-reveal", () => {
+    c.root.removeAttribute("data-empty");
     c.until = Date.now() + 10000;
     if (life.visible) void loadRecoveryEvents(c);
   });

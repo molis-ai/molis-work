@@ -204,6 +204,55 @@ test("125-5 what is said about one day of a repeating entry is seen while that d
   assert.deepEqual(unseen(), ["again"]);
 });
 
+test("Jelly lets the person delete one entry or selected entries and undo each from the workbench", { timeout: 120_000 }, async t => {
+  const browser = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { projectPlugins: ["jelly"], requireChrome: true });
+  assert.ok(browser);
+  const { command, sessionId, origin, projectId } = browser;
+  assert.ok(projectId && browser.localHost);
+  const stage = await pluginFrameBrowser(t, browser, id);
+  await browser.setViewport(1440, 900);
+  const today = await browser.evaluate<string>("new Date().toLocaleDateString('sv')");
+  const client = typedActionClient(browser.localHost.actionClient(molisWorkHostProjectReference({ databasePath: browser.databasePath, projectId })));
+  const caller: ActionCallContext = { actor_id: "browser-test", project_id: projectId, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["jelly:read", "jelly:write"] };
+  const one = await client.invoke(caller, jellyActions.createItem, { item: { title: "还书", start_date: today } });
+  const { series } = await client.invoke(caller, jellyActions.createSeries, { series: { title: "随访", start_date: today, rule: { unit: "day", every: 1 } } });
+  const occurrence = series.id + "@" + today, tomorrow = series.id + "@" + addLocalDays(today, 1);
+  const visible = async () => (await client.invoke(caller, jellyActions.calendar, { start: today, end: addLocalDays(today, 1) })).items.map(entry => entry.id).sort();
+  const undo = async (whileDeleted: string[]) => {
+    await browser.waitFor("document.querySelector('.is-visible [data-toast-action]')?.checkVisibility()");
+    assert.deepEqual(await visible(), whileDeleted.sort());
+    await browser.click(".is-visible [data-toast-action]");
+    await browser.waitFor("!document.querySelector('.is-visible [data-toast-action]')?.checkVisibility()");
+  };
+  const before = await visible();
+  assert.deepEqual(before, [one.item.id, occurrence, tomorrow].sort());
+  const page = encodeURIComponent(`/projects/${projectId}/?openPlugin=${id}`);
+  await browser.navigate(() => command("Page.navigate", { url: origin + "/locale?lang=zh&next=" + page }, sessionId));
+  const entry = `.jelly-rail [data-jelly-open="${one.item.id}"]`;
+  const shown = (selector: string) => `document.querySelector(${JSON.stringify(selector)})?.checkVisibility()`;
+  await stage.waitFor(shown(entry));
+  await stage.click(entry);
+  await stage.waitFor(shown("[data-jelly-act=delete-item]"));
+  await stage.click("[data-jelly-act=delete-item]");
+  await stage.waitFor("!" + shown(entry));
+  await undo([occurrence, tomorrow]);
+  await stage.waitFor(shown(entry));
+  assert.deepEqual(await visible(), before);
+  await stage.click("[data-jelly-mode=list]");
+  const pick = (key: string) => `[data-jelly-row="${key}"] [data-jelly-pick]`;
+  for (const key of [one.item.id, occurrence]) {
+    await stage.waitFor(shown(pick(key)));
+    await stage.click(pick(key));
+  }
+  await stage.click("[data-jelly-batch=delete]");
+  await stage.waitFor(shown("[data-jelly-ask] button[value='0']"));
+  await stage.click("[data-jelly-ask] button[value='0']");
+  await stage.waitFor("!" + shown(pick(occurrence)));
+  await undo([tomorrow]);
+  await stage.waitFor(shown(pick(occurrence)));
+  assert.deepEqual(await visible(), before);
+});
+
 test("Jelly shows the actual list dates and distinguishes a filter miss from an empty day", { timeout: 120_000 }, async t => {
   const browser = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { projectPlugins: ["jelly"], requireChrome: true });
   assert.ok(browser);

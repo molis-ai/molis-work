@@ -9,7 +9,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { PluginInvalidateTarget } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { actionInputSubject, actionResultSubject, bindActionClient, type ActionCallContext, type ActionReference, type SearchEntriesPage } from "@molis-ai/molis-work-contracts/platform/actions";
+import { actionInputSubject, actionReachesAudience, actionResultSubject, bindActionClient, type ActionCallContext, type ActionReference, type SearchEntriesPage } from "@molis-ai/molis-work-contracts/platform/actions";
 import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { InvalidateTarget } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { JELLY_PLUGIN_ID, JELLY_ACTION_PERMISSIONS, JELLY_ACTIONS, createJellyActionHandlers, jellyActions as a, jellyContentActions, jellyManifest, jellySearchActions } from "@molis-ai/molis-work-plugin-jelly";
@@ -176,6 +176,41 @@ test("C-08 jelly.item.discard refuses non-creators, cross-item tokens, and repla
   assert.deepEqual(await f.bound.invoke(a.discardItem, { id: note.id, creation_token: appointment.creation_token }), { ok: true });
 });
 
+test("Jelly keeps undo and the creation token distinct from deletion in a workflow", async t => {
+  const f = fixture(t), start_date = "2026-09-07";
+  const { item } = await f.bound.invoke(a.createItem, { item: { title: "日程", start_date } });
+  const { note } = await f.bound.invoke(a.saveNote, { title: "笔记", body: "保留原文" });
+  const { category } = await f.bound.invoke(a.saveCategory, { name: "项目" });
+  const { series } = await f.bound.invoke(a.createSeries, { series: { title: "例会", start_date, rule: { unit: "day", every: 1 } } });
+  const workflow: ActionCallContext = { ...f.caller, actor_id: "wf-1", audience: "workflow", principal: simulatedPrincipal("workflow", "wf-1") };
+  const commands = bindActionClient(f.service, () => workflow);
+  const entries = [item.id, `${series.id}@${start_date}`];
+  const before = await f.month();
+  for (const command of [a.deleteItem, a.deleteSeries, a.deleteNote, a.deleteCategory, a.deleteEntries]) {
+    assert.equal(command.action.effect, "local_write");
+    assert.equal(command.action.undo?.capability_id, "jelly.restore");
+    for (const audience of ["user", "agent", "mcp", "plugin"] as const) assert.equal(actionReachesAudience(command.action, audience), true, audience);
+  }
+  await assert.rejects(commands.invoke(a.deleteItem, { id: item.id }), { code: "actions.forbidden" });
+  await assert.rejects(commands.invoke(a.deleteNote, { id: note.id }), { code: "actions.forbidden" });
+  await assert.rejects(commands.invoke(a.deleteCategory, { id: category.id }), { code: "actions.forbidden" });
+  for (const scope of ["onlyThis", "thisAndFuture", "all"] as const) {
+    await assert.rejects(commands.invoke(a.deleteSeries, { id: series.id, original_date: start_date, scope }), { code: "actions.forbidden" });
+    if (scope !== "all") await assert.rejects(commands.invoke(a.deleteEntries, { entries, scope }), { code: "actions.forbidden" });
+  }
+  await assert.rejects(commands.invoke(a.changeEntries, { entries, change: "delete" } as never), { code: "actions.input_invalid" });
+  assert.deepEqual(await f.month(), before);
+  assert.deepEqual(await f.bound.invoke(a.note, { id: note.id }), { note });
+  const assistant = bindActionClient(f.service, () => ({ ...f.caller, audience: "agent", principal: simulatedPrincipal("agent", "assistant") }));
+  const { restore } = await assistant.invoke(a.deleteEntries, { entries });
+  assert.ok(!(await f.month()).items.some(entry => entries.includes(entry.id)));
+  assert.deepEqual((await assistant.invoke(a.restore, { rows: restore })).skipped, []);
+  assert.deepEqual((await f.month()).items.map(entry => entry.id), before.items.map(entry => entry.id));
+  const created = await commands.invoke(a.createItem, { item: { title: "由流程新建", start_date } });
+  assert.deepEqual(await commands.invoke(a.discardItem, { id: created.item.id, creation_token: created.creation_token }), { ok: true });
+  assert.deepEqual((await f.month()).items.map(entry => entry.id), before.items.map(entry => entry.id));
+});
+
 test("Jelly deletion keeps the request target and leaves no object to open", () => {
   for (const [definition, kind] of [[a.discardItem, "jelly_item"], [a.discardNote, "jelly_note"],
     [a.deleteItem, "jelly_item"], [a.deleteNote, "jelly_note"], [a.deleteCategory, "jelly_category"]] as const) {
@@ -184,7 +219,7 @@ test("Jelly deletion keeps the request target and leaves no object to open", () 
     assert.equal(actionResultSubject(action, input, definition === a.discardItem || definition === a.discardNote ? { ok: true } : { restore: {} }), null, definition.capability_id);
     assert.equal(action.removes_subject, true, definition.capability_id);
   }
-  for (const command of [a.changeEntries, a.restore]) assert.equal(command.action.result_subject, false);
+  for (const command of [a.changeEntries, a.deleteEntries, a.restore]) assert.equal(command.action.result_subject, false);
 });
 
 test("Jelly deletes the category but keeps its entries when reporting changes", async t => {
@@ -1686,17 +1721,17 @@ test("125-4 several entries are changed together or not at all, a repeating one 
     .sort((x, y) => x[1].localeCompare(y[1]));
   const before = await listed();
   // An entry that is no longer there stops the whole change.
-  await assert.rejects(f.bound.invoke(a.changeEntries, { entries: [one.id, "gone"], change: "delete" }), { code: "jelly.not_found" });
+  await assert.rejects(f.bound.invoke(a.deleteEntries, { entries: [one.id, "gone"] }), { code: "jelly.not_found" });
   assert.deepEqual(await listed(), before);
   const monday = `${series.id}@${day(14)}`, tuesday = `${series.id}@${day(15)}`;
-  await assert.rejects(f.bound.invoke(a.changeEntries, { change: "delete", entries: [one.id, monday + "@extra"] }), { code: "actions.input_invalid" });
+  await assert.rejects(f.bound.invoke(a.deleteEntries, { entries: [one.id, monday + "@extra"] }), { code: "actions.input_invalid" });
   await assert.rejects(f.bound.invoke(a.item, { id: `${one.id}@${day(8)}` }), { code: "jelly.not_found" });
   assert.deepEqual(await listed(), before);
-  for (const input of [
-    { change: "delete", entries: [one.id, monday, tuesday], scope: "thisAndFuture" },
-    { change: "reopen", entries: [one.id, tuesday] },
-  ] as const) {
-    await assert.rejects(f.bound.invoke(a.changeEntries, { ...input, entries: [...input.entries] }), { code: "jelly.invalid" });
+  for (const act of [
+    () => f.bound.invoke(a.deleteEntries, { entries: [one.id, monday, tuesday], scope: "thisAndFuture" }),
+    () => f.bound.invoke(a.changeEntries, { change: "reopen", entries: [one.id, tuesday] }),
+  ]) {
+    await assert.rejects(act(), { code: "jelly.invalid" });
     assert.deepEqual(await listed(), before, "every selected date must exist, even a later one or a change that would be a no-op");
   }
   const done = await f.bound.invoke(a.changeEntries, { entries: [one.id, `${series!.id}@${day(14)}`], change: "complete" });
@@ -1705,10 +1740,10 @@ test("125-4 several entries are changed together or not at all, a repeating one 
   await f.bound.invoke(a.restore, { rows: done.restore });
   assert.deepEqual(await listed(), before);
   // Deleting names which of the repeating one's times go: this one, or this one and those after it.
-  const only = await f.bound.invoke(a.changeEntries, { entries: [two.id, `${series!.id}@${day(14)}`], change: "delete" });
+  const only = await f.bound.invoke(a.deleteEntries, { entries: [two.id, `${series!.id}@${day(14)}`] });
   assert.deepEqual((await listed()).map(row => row.slice(0, 2)), [["Weekly", day(7)], ["One", day(8)], ["Weekly", day(21)], ["Weekly", day(28)]]);
   await f.bound.invoke(a.restore, { rows: only.restore });
-  const rest = await f.bound.invoke(a.changeEntries, { entries: [`${series!.id}@${day(14)}`], change: "delete", scope: "thisAndFuture" });
+  const rest = await f.bound.invoke(a.deleteEntries, { entries: [`${series!.id}@${day(14)}`], scope: "thisAndFuture" });
   assert.deepEqual((await listed()).map(row => row.slice(0, 2)), [["Weekly", day(7)], ["One", day(8)], ["Two", day(9)]]);
   await f.bound.invoke(a.restore, { rows: rest.restore });
   assert.deepEqual(await listed(), before);

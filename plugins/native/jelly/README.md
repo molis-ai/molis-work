@@ -41,7 +41,7 @@ The Manifest combines calendar and note actions with search, handoff and workben
 
 - **Calendar and note actions** (`src/actions.ts`) have names starting with `jelly.`.
   - `calendar.list` reads the events in a range by page and attaches the categories on the first page. `item.get` reads one event. In the notes read group, `note.days` lists the days that have notes by page, `note.list` lists note summaries by page and can filter by date and text, and `note.get` reads the body.
-  - Events: `item.create`, `item.update`, `item.delete`, `series.create`, `series.update`, `series.delete`, and `entries.change` (several at once: done, moved or deleted, in one transaction)
+  - Events: `item.create`, `item.update`, `item.delete`, `series.create`, `series.update`, `series.delete`, `entries.change` (mark done, reopen or reschedule), and `entries.delete`. Each batch is one transaction. Workflows can mark entries done, reopen them or reschedule them. They cannot delete entries, categories or notes.
   - Categories: `category.save`, `category.delete`
   - Notes: `note.save`, `note.delete`, `note.create` (words the person wrote or selected, kept as given on a day; it returns a single-use token) and `note.discard` (takes back a new note that is unchanged). The two are for the person only: a passage selected on another page, or a sentence written to be filed, can be kept this way and undone.
   - Undo: `restore`, `item.discard` (undo a create)

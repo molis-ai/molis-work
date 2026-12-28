@@ -74,6 +74,7 @@ const JELLY_ACTIONS = [
   "jelly.series.update",
   "jelly.series.delete",
   "jelly.entries.change",
+  "jelly.entries.delete",
   "jelly.item.discard",
   "jelly.category.save",
   "jelly.category.delete",

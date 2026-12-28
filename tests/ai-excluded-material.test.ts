@@ -338,7 +338,8 @@ test("what quotes a kept piece is read by AI without the quote: a conclusion's s
   const day = new Date().toISOString().slice(0, 10);
   const { series } = await run<{ series: { id: string } }>(person, "jelly.series.create", { series: { title: "每周谈薪", notes: SECRET, start_date: day, rule: { unit: "week", every: 1, weekdays: [1, 2, 3, 4, 5, 6, 7] } } });
   await keep({ kind: "jelly_item", id: series.id });
-  await assert.rejects(run(agent, "jelly.entries.change", { entries: [`${series.id}@${day}`], change: "delete" }), kept);
+  await assert.rejects(run(agent, "jelly.entries.change", { entries: [`${series.id}@${day}`], change: "complete" }), kept);
+  await assert.rejects(run(agent, "jelly.entries.delete", { entries: [`${series.id}@${day}`] }), kept);
   assert.ok(JSON.stringify(await run(person, "jelly.calendar.list", { start: day, end: day })).includes(SECRET), "the person's day is as it was");
   assert.ok(!JSON.stringify(await run(agent, "jelly.calendar.list", { start: day, end: day })).includes(SECRET));
 });

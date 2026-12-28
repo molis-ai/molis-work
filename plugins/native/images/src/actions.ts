@@ -34,7 +34,7 @@ import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { defineDirectoryListAction } from "@molis-ai/molis-work-contracts/platform/workbench-directory";
 import {
   arraySchema as array,
-  bindDirectoryListHandler,
+  bindTitleDirectoryHandler,
   bindFileEntriesHandler,
   bindSearchEntriesHandler,
   callerProject,
@@ -373,11 +373,11 @@ export function createImagesActionHandlers(ports: ImagesActionPorts): ActionHand
         ...(subject_kind ? { subject_kind } : {}),
       };
     }),
-    bindDirectoryListHandler(imagesActions.directoryList, caller => [{
+    bindTitleDirectoryHandler(imagesActions.directoryList, caller => [{
       rows: ports.service().listJobs(callerProject(caller)).map(job => ({
         id: job.id, title: job.prompt, kind: "image_job", ...(job.status === "running" ? { state: job.status } : {}),
       })),
-    }]),
+    }], { states: ["running"] }),
     ...createImagesSearchHandlers(ports.service),
   ];
 }

@@ -1,6 +1,6 @@
 {
-  "revision": "3e3ae844f47b8ee2a6d3d433ff862ccb53a860df",
-  "generatedAt": "2026-12-28T12:41:57Z",
+  "revision": "6767d51ba5788c838568a0d600a45f02b080e31e",
+  "generatedAt": "2026-12-28T12:44:13Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 5,
@@ -8978,7 +8978,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/3e3ae844f47b8ee2a6d3d433ff862ccb53a860df/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/6767d51ba5788c838568a0d600a45f02b080e31e/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10140,10 +10140,6 @@
       "title": "切换模型后按本次回执显示上下文用量和估算状态"
     },
     {
-      "number": 4243,
-      "title": "差异对比区分改动提议与实际结果，修正版本选取指引和同路径条目定位"
-    },
-    {
       "number": 4244,
       "title": "数据表｜保留切表时的输入，修复版本恢复并说明导入和保存结果"
     },
@@ -10198,10 +10194,6 @@
     {
       "number": 4279,
       "title": "工作简报按当前权限返回保存结果，保留逐句草稿并校正三语提示"
-    },
-    {
-      "number": 4281,
-      "title": "校验 Coding 固定变更集的文件类型、审查结论和执行状态"
     },
     {
       "number": 4283,
@@ -10650,10 +10642,6 @@
     {
       "number": 4470,
       "title": "问题记录 · 统一目录查找与详情返回"
-    },
-    {
-      "number": 4471,
-      "title": "确认审批卡刚解除遮挡时仍要求二次确认"
     },
     {
       "number": 4472,

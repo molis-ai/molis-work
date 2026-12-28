@@ -46,8 +46,13 @@ function createFeedHomeEventsHandler(
 ) {
   return bindActionHandler(feedWorkEventsAction, async (window, caller) => {
     assertWorkEventWindow(window);
-    caller.signal?.throwIfAborted();
+    const check = () => {
+      caller.signal?.throwIfAborted();
+      caller.assert_authority_current?.();
+    };
+    check();
     const byService = await categories();
+    check();
     const inbox = feed.listInboxEntries(board);
     const inboxed = new Set(inbox.filter(entry => entry.subject_type === "feed_item").map(entry => entry.subject_id));
     const faults = new Set(inbox.filter(entry => entry.subject_type === "source_fault").map(entry => entry.subject_id));
@@ -72,11 +77,25 @@ function createFeedHomeEventsHandler(
         open: { kind: "group", surface: FEED_PLUGIN_ID, id: source.source_id, title: source.name, label: uiText.text("feed.ui.view-source") },
       });
     }
+    // A page of IDs can outlive the decision to ignore a message. Check the
+    // stored version before reading any retained body and after the last await.
+    const currentItem = (id: string, revision: number) => {
+      try {
+        const current = feed.getFeedItem(board, id);
+        if (current.disposition !== "archived" && current.revision === revision) return current;
+      } catch (error) {
+        if (!(error instanceof ActionError) || error.code !== "feed.item_not_found") throw error;
+      }
+    };
+    const pending: Array<{ revision: number; event: WorkEvent }> = [];
     for (const original of feed.reads.items(board)) {
       caller.signal?.throwIfAborted();
       const occurred = original.source_created_at ?? original.source_updated_at ?? original.imported_at;
       if (original.disposition === "archived" || inboxed.has(original.item_id) || !withinWorkEventWindow(occurred, window)) continue;
-      const item = await hydrate(feed.getFeedItem(board, original.item_id));
+      const current = currentItem(original.item_id, original.revision);
+      if (!current) continue;
+      const item = await hydrate(current);
+      check();
       let goalLabel: string | undefined;
       if (item.linked_goal_id && readSubject) {
         try { goalLabel = (await readSubject({ kind: "goal", id: item.linked_goal_id }, caller)).title; }
@@ -85,12 +104,11 @@ function createFeedHomeEventsHandler(
           throwIfCallRefused(error);
           if (actionErrorKind(error) !== "not_found") throw error;
         }
+        check();
       }
-      caller.signal?.throwIfAborted();
-      if (feed.getFeedItem(board, item.item_id).revision !== item.revision) continue;
       const feedName = uiText.text("feed.directory.name");
       goalLabel ||= item.linked_goal_id ? uiText.text("feed.work-event.linked-goal") : feedName;
-      events.push({
+      pending.push({ revision: item.revision, event: {
         event_kind: "item-arrived", event_id: `feed:${item.item_id}`, subject: { kind: "feed_item", id: item.item_id }, occurred_at: occurred,
         placement: "occurred", category: (item.source_id && sourceCategories.get(item.source_id)) || DEFAULT_CONNECTION_SERVICE_CATEGORY,
         title: feedDisplayTitle(item), summary: item.summary || item.source_label || feedName, content: feedItemBody(item) || item.title,
@@ -101,8 +119,15 @@ function createFeedHomeEventsHandler(
         ],
         needs_attention: false,
         open: { kind: "item", surface: FEED_PLUGIN_ID, id: item.item_id, title: feedDisplayTitle(item), label: uiText.text("feed.work-event.open-item") },
-      });
+      } });
     }
+    if (pending.length) {
+      for (const entry of feed.listInboxEntries(board)) if (entry.subject_type === "feed_item") inboxed.add(entry.subject_id);
+      for (const { revision, event } of pending) {
+        if (!inboxed.has(event.subject.id) && currentItem(event.subject.id, revision)) events.push(event);
+      }
+    }
+    check();
     return { source: { surface: FEED_PLUGIN_ID, title: uiText.text("feed.directory.name"), icon: "rss" }, events };
   });
 }

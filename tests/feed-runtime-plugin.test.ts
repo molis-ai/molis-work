@@ -2580,6 +2580,66 @@ test("P1-64: C-09 refusals propagate from completeFailure and work-events while 
   assert.deepEqual((await missing("zh")).events, [], "an ignored message no longer appears in project activity");
 });
 
+for (const ignore of ["later", "earlier"] as const) test(`Feed events omit the ${ignore} item ignored while the other body loads`, async t => {
+  const directory = mkdtempSync(join(tmpdir(), "feed-events-"));
+  const file = join(directory, "project.db");
+  seedDemoBoard(file);
+  const store = new LocalProjectDatabase(file);
+  t.after(() => { store.close(); rmSync(directory, { recursive: true, force: true }); });
+  const feed = createLocalFeedApplication(store.db);
+  const now = new Date().toISOString();
+  const source = feed.sources.upsert({
+    project_id: DEMO_PROJECT_ID, source_id: "event-source", kind: "github", definition_id: "github", sync_kind: "github",
+    name: "Reviews", description: "", status: "active", enabled: true, item_count: 0, origin: "molis_work",
+    config: {}, schedule: { mode: "manual" }, cursor: {}, credential_ref: null, account_label: null,
+    last_sync_at: null, last_outcome: null, last_error_code: null, imported_at: now, updated_at: now,
+  });
+  for (const title of ["First", "Second"]) {
+    feed.ingestItem({ source, externalId: title, title, summary: title, body: title + "  body\nend", occurredAt: now, attention: false });
+  }
+  const batch = [...feed.reads.items(DEMO_PROJECT_ID, source.source_id)];
+  assert.equal(batch.length, 2);
+  const removed = batch[ignore === "later" ? 1 : 0]!, kept = batch[ignore === "later" ? 0 : 1]!;
+  const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
+  const loaded: string[] = [];
+  const binding = createFeedContentHandlers(feed, DEMO_PROJECT_ID, async current => {
+    loaded.push(current.item_id);
+    if (current.item_id === kept.item_id) {
+      entered.resolve();
+      await release.promise;
+    }
+    return current;
+  }, undefined, async () => new Map([["github", "organization" as const]]))[0]!;
+  installHostUiText();
+  const words = pluginPackageText(feedManifest);
+  assert.ok(words);
+  const window = { from: new Date(Date.now() - 60_000).toISOString(), to: new Date(Date.now() + 60_000).toISOString(), now };
+  const caller = { actor_id: OWNER, project_id: DEMO_PROJECT_ID, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: ["feed:read", "inbox:read"], signal: new AbortController().signal, beforeEffect: async () => {}, assert_authority_current: () => {} };
+  const read = () => runWithLocale("zh", () => runWithRegisteredText(words, () => binding.handle(caller, window))) as Promise<{ events: Array<{ subject: { id: string }; category: string; content: string }> }>;
+  const pending = read();
+  await entered.promise;
+  feed.setDisposition(DEMO_PROJECT_ID, removed.item_id, "archived");
+  release.resolve();
+  const result = await pending;
+  assert.deepEqual(result.events.map(event => [event.subject.id, event.category, event.content]),
+    [[kept.item_id, "organization", kept.title + "  body\nend"]]);
+  assert.deepEqual(loaded, ignore === "later" ? [kept.item_id] : [removed.item_id, kept.item_id]);
+  feed.undoIgnore(DEMO_PROJECT_ID, removed.item_id);
+  assert.deepEqual((await read()).events.map(event => event.subject.id), batch.map(item => item.item_id));
+  if (ignore === "earlier") {
+    let revoked = false;
+    const stop = createFeedContentHandlers(feed, DEMO_PROJECT_ID, async current => {
+      revoked = current.item_id === kept.item_id;
+      return current;
+    })[0]!;
+    await assert.rejects(async () => runWithLocale("zh", () => runWithRegisteredText(words, () => stop.handle({
+      ...caller, assert_authority_current() {
+        if (revoked) throw new ActionError("actions.forbidden", "revoked", { text_key: "common.error.forbidden" });
+      },
+    }, window))), { code: "actions.forbidden" });
+  }
+});
+
 test("P1-64: what a rolled-back write would have had judged is never judged; the committed one is judged once", async t => {
   const f = await judging(t);
   await f.rule({ contains: "judge" });

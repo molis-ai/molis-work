@@ -101,6 +101,33 @@ test("125-4b the page sets a repeating time, changes it, turns it off and on, an
   assert.equal(await browser.evaluate("Boolean(document.querySelector('[data-toast] [data-toast-action]'))"), false, "nothing offers to undo it");
 });
 
+test("changing a repeat time keeps both limits until the person selects just one", { timeout: 120_000 }, async t => {
+  const page = await schedulePage(t); if (!page) return;
+  const { child } = page;
+  const day = (offset: number) => new Date(Date.now() + offset * 86_400_000).toISOString().slice(0, 10);
+  const repeat = { ...daily("10:00"), start: day(2), rule: { unit: "day", every: 1, count: 3, until: day(8) } };
+  const task = await page.create("跟进报名", { repeat });
+  await page.browser.setViewport(390, 900);
+  await page.open();
+  await child.click(row(task.id));
+  const edit = async (field: string, value: string) => {
+    await child.waitFor(`document.querySelector('${act("edit")}')?.checkVisibility()`);
+    await child.click(act("edit"));
+    await child.waitFor("document.querySelector('[data-rec=\"time\"]')");
+    await child.evaluate(`(() => {
+      const control = document.querySelector('[data-rec="${field}"]');
+      control.value = "${value}";
+      control.dispatchEvent(new Event("change", { bubbles: true }));
+    })()`);
+    await child.click(act("save"));
+    await child.waitFor("!document.querySelector('[data-schedule-form]')");
+    return (await page.list()).find(item => item.id === task.id)?.repeat;
+  };
+  const changed = { ...repeat, time: "11:30" };
+  assert.deepEqual(await edit("time", changed.time), changed);
+  assert.deepEqual(await edit("end", "count"), { ...changed, rule: { unit: "day", every: 1, count: 3 } });
+});
+
 test("125-4b with no model the page says what cannot run and where to go on, in words a person knows; an open row follows its run", { timeout: 90_000 }, async t => {
   const page = await schedulePage(t); if (!page) return;
   const { child, browser } = page;

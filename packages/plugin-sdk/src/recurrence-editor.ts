@@ -37,7 +37,7 @@ export interface RecurrenceEditor {
 }
 
 type Unit = RecurrenceRule["unit"];
-type End = "never" | "until" | "count";
+type End = keyof typeof END;
 interface Fields {
   unit: Unit; every: number; weekdays: number[]; month: number; on: RecurrenceDay["on"]; date: number; nth: number; weekday: number; missing: "last" | "skip";
   end: End; until: string; count: number; start: string; time: string | null; zone: string | null;
@@ -46,7 +46,7 @@ interface Fields {
 const UNITS = { day: "common.recurrence.unit-day", week: "common.recurrence.unit-week", month: "common.recurrence.unit-month", quarter: "common.recurrence.unit-quarter", year: "common.recurrence.unit-year" } as const;
 const EVERY = { day: "common.recurrence.every-days", week: "common.recurrence.every-weeks", month: "common.recurrence.every-months", quarter: "common.recurrence.every-quarters", year: "common.recurrence.every-years" } as const;
 const ON = { date: "common.recurrence.day-date", last: "common.recurrence.day-last", weekday: "common.recurrence.day-weekday" } as const;
-const END = { never: "common.recurrence.end-never", until: "common.recurrence.end-until", count: "common.recurrence.end-count" } as const;
+const END = { never: "common.recurrence.end-never", until: "common.recurrence.end-until", count: "common.recurrence.end-count", both: "common.recurrence.end-both" } as const;
 const NTHS = [1, 2, 3, 4, 5, -1] as const;
 const homeZone = (): string => Intl.DateTimeFormat().resolvedOptions().timeZone;
 const weekDaysInOrder = (): number[] => {
@@ -57,10 +57,12 @@ const weekDaysInOrder = (): number[] => {
 /** Every part the form can show, filled from the start date where the rule leaves one out, so changing the unit begins on that day. */
 function fieldsOf({ rule, start, time, time_zone }: RecurrenceDraft): Fields {
   const month = Number(start.slice(5, 7)), date = Number(start.slice(8)), weekday = new Date(`${start}T12:00:00Z`).getUTCDay() || 7, day = rule.day;
+  const end: End = rule.until !== undefined && rule.count !== undefined ? "both"
+    : rule.until !== undefined ? "until" : rule.count !== undefined ? "count" : "never";
   return {
     unit: rule.unit, every: rule.every, weekdays: [...(rule.weekdays ?? [weekday])], month: rule.month ?? month, on: day?.on ?? "date",
     date: day?.on === "date" ? day.date : date, nth: day?.on === "weekday" ? day.nth : Math.min(5, Math.ceil(date / 7)), weekday: day?.on === "weekday" ? day.weekday : weekday,
-    missing: rule.missing ?? "last", end: rule.until !== undefined ? "until" : rule.count !== undefined ? "count" : "never",
+    missing: rule.missing ?? "last", end,
     until: rule.until ?? `${Number(start.slice(0, 4)) + 1}${start.slice(4) === "-02-29" ? "-02-28" : start.slice(4)}`, count: rule.count ?? 5, start, time, zone: time_zone,
   };
 }
@@ -78,7 +80,8 @@ function ruleOf(fields: Fields): RecurrenceRule {
     ...(fields.unit === "week" ? { weekdays: [...fields.weekdays].sort((a, b) => a - b) } : {}),
     ...(monthly(fields.unit) ? { day, ...(fields.missing === "skip" && mayMiss(fields) ? { missing: "skip" as const } : {}) } : {}),
     ...(fields.unit === "year" ? { month: fields.month } : fields.unit === "quarter" ? { month: (fields.month - 1) % 3 + 1 } : {}),
-    ...(fields.end === "until" ? { until: fields.until } : fields.end === "count" ? { count: fields.count } : {}),
+    ...(fields.end === "until" || fields.end === "both" ? { until: fields.until } : {}),
+    ...(fields.end === "count" || fields.end === "both" ? { count: fields.count } : {}),
   };
 }
 
@@ -159,8 +162,8 @@ function controlsHtml(fields: Fields, timeElsewhere: boolean): string {
       ...zones.map(zone => [zone, t.text("common.recurrence.zone-fixed", { zone: zoneName(zone) })] as const)])));
   }
   rows.push(row(text("common.recurrence.field-end"), select("end", text("common.recurrence.field-end"), fields.end, (Object.keys(END) as End[]).map(end => [end, text(END[end])]))
-    + (fields.end === "until" ? renderInput({ type: "date", size: "sm", value: fields.until, attrs: { "data-rec": "until", "data-mw-date": true, min: fields.start, "aria-label": text("common.recurrence.end-date") } }) : "")
-    + (fields.end === "count" ? renderInput({ type: "number", size: "sm", value: String(fields.count), className: "mw-rec-count", attrs: { "data-rec": "count", min: 1, max: RECURRENCE_MAX_COUNT, step: 1, "aria-label": text("common.recurrence.end-times") } }) : "")));
+    + (fields.end === "until" || fields.end === "both" ? renderInput({ type: "date", size: "sm", value: fields.until, attrs: { "data-rec": "until", "data-mw-date": true, min: fields.start, "aria-label": text("common.recurrence.end-date") } }) : "")
+    + (fields.end === "count" || fields.end === "both" ? renderInput({ type: "number", size: "sm", value: String(fields.count), className: "mw-rec-count", attrs: { "data-rec": "count", min: 1, max: RECURRENCE_MAX_COUNT, step: 1, "aria-label": text("common.recurrence.end-times") } }) : "")));
   return rows.join("");
 }
 

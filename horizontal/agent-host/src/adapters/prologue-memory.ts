@@ -330,8 +330,10 @@ export function createRunMemoryBinding(recipe: AgentRecalledMemory | undefined, 
     if (since.call !== last?.call_id) since = { call: last?.call_id, ids: new Set() };
     const has = new Set([...last?.references.map(one => one.memory_id) ?? [], ...since.ids]), above = receipt.omitted.map(one => one.ref.id).filter(id => has.has(id));
     for (const id of given) since.ids.add(id);
-    // The conversation's from now on, also what this round had no room for: the next one takes the latest first.
-    tools.opened?.(memoryIds);
+    // The conversation's from now on, also what this round had no room for. The next one takes the latest first, so what the runtime brought is said last:
+    // its words are this round's only, while the others' stay in the look-up's own answer.
+    const brought = new Set([...above, ...given]);
+    tools.opened?.([...memoryIds.filter(id => !brought.has(id)), ...brought]);
     return { given, above };
   } });
   const wrapClient = (base: AgentActionClient, frozen?: readonly ActionView[]): AgentActionClient => ({

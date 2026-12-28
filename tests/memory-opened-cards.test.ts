@@ -136,6 +136,9 @@ test("a card larger than a small window has room for stops neither the round tha
   assert.ok(brought.length > 0 && brought.length < texts.length, "a tenth of the window is the runtime's to carry");
   assert.ok(texts.some(text => answered.includes(text)), "the rest is in the look-up's answer, shortened as any answer is");
   assert.ok(!brought.some(text => answered.includes(text)), "nothing twice");
+  // The words the runtime brought are nowhere else once the round is over: they are the ones the next is given, not those the answer above still has.
+  assert.equal((await round(talk, [], "zwoelf")).phase, "completed");
+  assert.deepEqual(words(sent[0]!).filter(text => brought.includes(text)).sort(), [...brought].sort());
   // Opened when there was no room left: it is the latest, so it is the one the next round is given.
   await keep("LATER CARD", CARDS[1]!);
   const later = await round(talk, [open(CARDS[1]!)], "sechs");

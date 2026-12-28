@@ -29,7 +29,6 @@ export const WORK_VIEW_PAGE = 30;
 
 export type WorkReadsStore = Pick<AssistantStore, "get" | "objectTitle" | "approvalTitle" | "rememberObjectTitle" | "relations" | "rounds" | "actedIn" | "roundsSince" | "unsettled">;
 
-/** Literal search over the person's transcript only. Do not match a prompt, file body, tool trace or draft. */
 /** What a round was given of memories, without those an earlier one opened: it did not look at them again. */
 function lookedAt(fact: AgentMemoryRecallFact, carried: readonly string[] | undefined): AgentMemoryRecallFact {
   if (!carried?.length) return fact;
@@ -37,6 +36,7 @@ function lookedAt(fact: AgentMemoryRecallFact, carried: readonly string[] | unde
   return { ...fact, injected: own(fact.injected), omitted: own(fact.omitted), selected: own(fact.selected), contexts: fact.contexts.map(one => ({ ...one, references: own(one.references) })) };
 }
 
+/** Literal search over the person's transcript only. Do not match a prompt, file body, tool trace or draft. */
 export async function matchesWorkConversation(
   store: WorkReadsStore,
   ports: AssistantServicePorts,

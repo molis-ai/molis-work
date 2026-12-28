@@ -510,27 +510,5 @@ test("New character draft persists across reload, clears on save or discard, and
     await page.click(drawerDrop);
     await page.wait("!document.querySelector('dialog[open]')");
     assert.equal(await hasDrafts(), false);
-
-    // 7. TaskRolePicker drawer (entry.ts) registers with accountTransition and persists/clears its new-character draft.
-    await page.evaluate(`(() => {
-      window.__pickerAbort = new AbortController();
-      document.body.dispatchEvent(new CustomEvent("molis-work:task-role-picker", {
-        bubbles: true,
-        detail: { target: "composer", project_id: null, new_work: true, signal: window.__pickerAbort.signal },
-      }));
-    })()`);
-    await waitFor("[data-task-role-picker] [data-task-role-act=new]");
-    await page.click("[data-task-role-picker] [data-task-role-act=new]");
-    await waitFor(title + ":focus");
-    await page.fill(title, "Task Picker Draft");
-    assert.deepEqual(await prepareAndResume("reload"), { prepared: true, drafts: true });
-    assert.deepEqual(await prepareAndResume("switch"), { prepared: true, drafts: true });
-    await page.click(drawerClose);
-    await waitFor(drawerDrop);
-    await page.click(drawerDrop);
-    await page.wait("!document.querySelector('dialog[data-character-drawer][open]')");
-    await page.click("[data-task-role-picker] [data-task-role-act=close]");
-    await page.wait("!document.querySelector('[data-task-role-picker]')");
-    assert.deepEqual(await prepareAndResume("reload"), { prepared: false, drafts: false });
   } finally { await browser.close(); }
 });

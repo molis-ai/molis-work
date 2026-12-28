@@ -14408,6 +14408,7 @@
     "workbench.material.error.original-large": "The original file exceeds {limit} MiB and wasn’t read. Split it and try again.",
     "workbench.material.error.original-changed": "The original file changed during reading. Wait for edits to finish and read it again.",
     "workbench.material.error.url": "Enter a valid web address.",
+    "workbench.material.error.single-url": "Enter a single, complete web address without spaces, line breaks or notes.",
     "workbench.material.error.public-url": "Use a public web link without a username or password.",
     "workbench.material.error.private-address": "Local and private network addresses can’t be read here. Use a public web link.",
     "workbench.material.error.domain": "Reading content from {domain} isn’t allowed here.",

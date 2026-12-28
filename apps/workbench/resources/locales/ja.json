@@ -13103,6 +13103,7 @@
     "workbench.material.error.original-large": "元のファイルが {limit} MiB を超えたため、読み込みませんでした。分割してからもう一度お試しください。",
     "workbench.material.error.original-changed": "読み込み中に元のファイルが変更されました。編集が終わってから読み込み直してください。",
     "workbench.material.error.url": "有効なウェブアドレスを入力してください。",
+    "workbench.material.error.single-url": "空白、改行、メモを除き、完全な URL を 1 つだけ入力してください。",
     "workbench.material.error.public-url": "ユーザー名やパスワードを含まない公開ページのリンクを指定してください。",
     "workbench.material.error.private-address": "ここではこの端末や内部ネットワークのページは読み取れません。公開ページのリンクを使ってください。",
     "workbench.material.error.domain": "ここでは {domain} の内容を読み取ることはできません。",

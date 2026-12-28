@@ -49,6 +49,39 @@ async function schedulePage(t: TestContext, model: Parameters<typeof openGoalBro
   };
 }
 
+test("Schedule centres the empty state below the heading, including after cancelling a new task", { timeout: 90_000 }, async t => {
+  const page = await schedulePage(t); if (!page) return;
+  const { browser, child } = page;
+  const checkEmpty = async (width: number) => {
+    await child.waitFor(`innerWidth <= ${width} && document.querySelector('[data-schedule-list] ${act("new")}')?.getClientRects().length`);
+    const layout = await child.evaluate<{ dx: number; dy: number; overflow: number }>(`(() => {
+      const main = document.querySelector('[data-schedule-main]');
+      const head = main.querySelector('header').getBoundingClientRect();
+      const bottom = main.getBoundingClientRect().bottom - parseFloat(getComputedStyle(main).paddingBottom);
+      const group = main.querySelector('[data-slot="empty"]');
+      const boxes = ['.mw-empty__mark', 'h2', 'p', '${act("new")}'].map(selector => group.querySelector(selector).getBoundingClientRect());
+      return {
+        dx: Math.max(...boxes.map(box => Math.abs(box.left + box.right - head.left - head.right) / 2)),
+        dy: Math.abs(boxes[0].top + boxes.at(-1).bottom - head.bottom - bottom) / 2,
+        overflow: Math.max(main.scrollWidth - main.clientWidth, main.scrollHeight - main.clientHeight),
+      };
+    })()`);
+    await shot(browser, `empty-${width}`);
+    assert.ok(layout.dx <= 1 && layout.dy <= 1 && layout.overflow <= 1, `${width}px: ${JSON.stringify(layout)}`);
+  };
+  await browser.setViewport(1513, 946);
+  await page.open();
+  await checkEmpty(1513);
+  await browser.setViewport(600, 640);
+  await checkEmpty(600);
+  await browser.setViewport(390, 844, true);
+  await checkEmpty(390);
+  await child.click(act("new"));
+  await child.waitFor("document.querySelector('[data-schedule-form]') && !document.querySelector('[data-schedule-list] [data-slot=empty]')");
+  await child.click(act("back"));
+  await checkEmpty(390);
+});
+
 test("125-4b the page sets a repeating time, changes it, turns it off and on, and deletes it only when told to", { timeout: 90_000 }, async t => {
   const page = await schedulePage(t); if (!page) return;
   const { child, browser } = page;

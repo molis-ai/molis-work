@@ -57,12 +57,12 @@ export async function readOriginalText(file: { filename: string; bytes: Buffer }
   const format = materialFormatOf(file.filename), type = format?.extractor;
   const source = { file_name: file.filename, blob: blobFromBytes(file.bytes) };
   const within = (timeoutMs: number) => ({ ...(signal ? { signal } : {}), timeoutMs });
-  const native = async (extractOptions: MaterialExtractionOptions, empty: string): Promise<OriginalText> => {
+  const imageText = async (extractOptions: MaterialExtractionOptions): Promise<OriginalText> => {
     let read: MaterialExtraction;
     try { read = await extractHomeMaterial(source, extractOptions); }
     catch (error) { signal?.throwIfAborted(); return nativeFailure(error); }
     const firstOnly = read.coverage.processed_pages === 1 && read.coverage.total_pages > 1;
-    if (!read.text.trim()) return nameOnly(firstOnly ? "workbench.import.warning-first-frame-empty" : empty);
+    if (!read.text.trim()) return nameOnly(firstOnly ? "workbench.import.warning-first-frame-empty" : "workbench.import.warning-empty-image");
     return { text: read.text, warnings: [{ key: firstOnly ? "workbench.import.warning-first-frame" : "workbench.import.warning-ocr-text" }] };
   };
   try {
@@ -70,7 +70,7 @@ export async function readOriginalText(file: { filename: string; bytes: Buffer }
       const read = await runMaterialWorker<{ text: string }>("material-office-worker.js", { bytes: new Uint8Array(file.bytes), type: format.office }, within(LIMIT_MS.office), "Document");
       return read.text ? { text: read.text, warnings: [] } : nameOnly("workbench.import.warning-empty-document");
     }
-    if (type === "image") return await native(within(LIMIT_MS.image), "workbench.import.warning-empty-image");
+    if (type === "image") return await imageText(within(LIMIT_MS.image));
     if (type !== "pdf") {
       // Any other file that is plain UTF-8 text (a CSV, JSON, YAML, source code) is its own text; anything else keeps only its name.
       const text = wordsIn(file.bytes);

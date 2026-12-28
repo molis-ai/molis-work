@@ -14221,6 +14221,7 @@
     "workbench.home.error.choose-rule": "请选择一条判断规则。",
     "workbench.home.error.choose-function": "请选择已发布的函数，或留空。",
     "workbench.home.error.close-timeout": "应用仍在使用这些数据。请再次尝试关闭应用，继续等待退出。",
+    "workbench.home.resume": "继续上次的工作",
     "workbench.memory-events.title": "记忆事件",
     "workbench.memory-events.description": "列出当前空间中有权查看的有效记忆的新增和更新。",
     "workbench.memory-events.written": "记忆已保存",

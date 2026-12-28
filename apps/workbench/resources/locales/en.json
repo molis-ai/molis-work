@@ -15423,6 +15423,7 @@
     "workbench.home.error.choose-rule": "Choose a rule to apply.",
     "workbench.home.error.choose-function": "Choose a published function or leave this blank.",
     "workbench.home.error.close-timeout": "The app is still using this data. Try closing the app again to keep waiting for shutdown.",
+    "workbench.home.resume": "Resume recent work",
     "workbench.memory-events.title": "Memory events",
     "workbench.memory-events.description": "List additions and updates to active memories you can read in this space.",
     "workbench.memory-events.written": "Memory saved",

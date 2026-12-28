@@ -14086,6 +14086,7 @@
     "workbench.home.error.choose-rule": "判断ルールを選んでください。",
     "workbench.home.error.choose-function": "公開済みの関数を選ぶか、空欄にしてください。",
     "workbench.home.error.close-timeout": "アプリはまだデータを使用中です。終了を待つには、もう一度アプリを閉じてください。",
+    "workbench.home.resume": "最近の作業を再開",
     "workbench.memory-events.title": "メモリのイベント",
     "workbench.memory-events.description": "このスペースで閲覧権限がある有効なメモリの追加と更新を一覧表示します。",
     "workbench.memory-events.written": "メモリを保存しました",

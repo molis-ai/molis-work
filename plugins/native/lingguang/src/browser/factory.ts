@@ -13,7 +13,7 @@ function mountLingguangWorkbench(root: HTMLElement): void {
     dataset: "lingguang",
     body: `
     <div class="plugin-stage-list mw-stage-list mw-stage-tree" data-lingguang="directory">
-      ${renderPageHead({ title: uiText.text("lingguang.directory.name"), actions: renderButton({ label: uiText.text("lingguang.action.capture"), icon: "plus", variant: "primary", attrs: { "data-lingguang-capture": "" } }),
+      ${renderPageHead({ directory: true, title: uiText.text("lingguang.directory.name"), actions: renderButton({ label: uiText.text("lingguang.action.capture"), icon: "plus", variant: "primary", attrs: { "data-lingguang-capture": "" } }),
         more: { id: "lingguang-page-more", help: true, items: renderMenuItem({ label: uiText.text("lingguang.action.import"), description: uiText.text("lingguang.action.import-hint"), iconName: "upload", attrs: { "data-lingguang-import-file": "" } })
           + renderMenuItem({ label: uiText.text("lingguang.action.link"), description: uiText.text("lingguang.action.link-hint"), iconName: "link", attrs: { "data-lingguang-read-link": "" } }) } })}
       <input type="file" data-lingguang-file accept=".txt,.md,.markdown,.csv,.json,.html,.htm,.pdf,image/*,text/*" hidden>
@@ -119,6 +119,7 @@ function mountLingguangWorkbench(root: HTMLElement): void {
 
 /** 灵光's page: capture, list, edit, discard and the contextual brainstorm. The sparks themselves belong to the local host. */
 export default function mountLingguang(host: LingguangHost): void {
+  host.bindDirectoryPage?.({ capability_id: "lingguang.directory.list", title: globalThis.t.text("lingguang.directory.name"), nativeList: true });
   const { root: workbench } = host;
   const life = host.mountPluginClient(workbench);
   if (!life) return;

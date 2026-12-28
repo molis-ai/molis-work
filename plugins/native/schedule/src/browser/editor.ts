@@ -9,7 +9,7 @@ import { renderForm, type Draft, type ScheduleState } from "./views.js";
 
 const uiText = globalThis.t;
 
-export type ScheduleHost = Pick<UiPluginClientHost<HTMLElement, HTMLDialogElement>, "root" | "scope" | "pluginId" | "invokeAction" | "actionAvailability" | "showToast" | "readRefusal" | "onRefresh" | "confirm" | "returns" | "view" | "recordSelected" | "openBeside">;
+export type ScheduleHost = Pick<UiPluginClientHost<HTMLElement, HTMLDialogElement>, "bindDirectoryPage" | "root" | "scope" | "pluginId" | "invokeAction" | "actionAvailability" | "showToast" | "readRefusal" | "onRefresh" | "confirm" | "returns" | "view" | "recordSelected" | "openBeside">;
 export type ScheduleAction = "schedule.tasks.get" | "schedule.tasks.create" | "schedule.tasks.update" | "schedule.tasks.enabled" | "schedule.tasks.run" | "schedule.tasks.delete" | "schedule.sentence.read"
   | "schedule.others.read" | "schedule.others.stop" | "schedule.others.hold";
 export type Failure = Error & { status?: number; code?: string };

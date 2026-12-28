@@ -1,6 +1,7 @@
+import type { DirectoryPageQuery } from "@molis-ai/molis-work-plugin-sdk";
 import type { RefreshEvent } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
-import { TODO_SUBJECT_KIND } from "../contract.js";
+import { directoryView, TODO_SUBJECT_KIND } from "../contract.js";
 import { TODO_BATCH_SUBJECT_KIND, showsText } from "../shared.js";
 import { runCommand } from "./commands.js";
 import { renderLinks } from "./detail-panels.js";
@@ -12,7 +13,7 @@ const fieldAttribute = (name: string) => (name.startsWith("waiting.") ? "waiting
 async function openRecord(page: TodoPage, id: string): Promise<boolean> {
   const { el, state } = page;
   if (id.startsWith("batch:")) {
-    await page.closeDetail();
+    if (!await page.closeDetail()) return false;
     state.focusBatch = id.slice(6);
     state.view = "review";
     page.publishContext();
@@ -21,7 +22,9 @@ async function openRecord(page: TodoPage, id: string): Promise<boolean> {
     return true;
   }
   try {
+    const ticket = ++state.detailTicket;
     await page.flush();
+    if (ticket !== state.detailTicket) return false;
     page.closeSide();
     await page.openDetail(id);
     return true;
@@ -92,7 +95,19 @@ export function listen(page: TodoPage): void {
     void runCommand(page, button);
   }, { signal });
   el.bench.addEventListener("molis-work:select-item", (event) => {
-    const id = (event as CustomEvent<{ itemId?: unknown }>).detail?.itemId;
+    const { itemId: id, directory } = (event as CustomEvent<{ itemId?: unknown; directory?: DirectoryPageQuery }>).detail ?? {};
+    if (directory) {
+      event.preventDefault();
+      clearTimeout(searchTimer);
+      void page.closeDetail().then(async closed => {
+        if (!closed) return;
+        state.view = directoryView(directory.filters);
+        state.query = el.search.value = directory.search ?? "";
+        state.picked.clear();
+        await page.load();
+      }).catch((error: Error) => { if (!isAbort(error)) page.showFailure(error); });
+      return;
+    }
     if (!id) { el.rowsEl.querySelectorAll(".is-current").forEach(row => row.classList.remove("is-current")); return; }
     event.preventDefault();
     void openRecord(page, String(id)).catch((error: Error) => page.showFailure(error));

@@ -171,7 +171,7 @@ export const JELLY_STYLES = `
   .jelly-rail .jelly-md-src { min-height: 180px; padding: 12px; border-radius: var(--r-card); background: var(--surface-soft); font-size: 13px; &:focus-visible { outline: var(--focus-stroke); outline-offset: var(--focus-stroke-inset, -1px); } }
   .jelly-note-status { flex: none; white-space: nowrap; .mw-btn--link { min-height: 0; margin-inline-start: 6px; padding: 0; } }
   .jelly-notes { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr); &[data-open] > .jelly-nlist, &:not([data-open]) > .jelly-editor { display: none; } }
-  .jelly-nlist { min-height: 0; overflow: auto; width: min(100%, 52rem); justify-self: center; box-sizing: border-box; padding: 0 16px 24px; > .mw-input-group { margin: 2px 8px 8px; } }
+  .jelly-nlist { min-height: 0; overflow: auto; padding-inline: var(--mw-page-insets, max(16px, 50% - 340px)); padding-bottom: 24px; > .mw-input-group { margin: 2px 8px 8px; } }
   .jelly-nrow {
     display: block; width: 100%; padding: 8px; border: 0; border-radius: var(--r-row, 8px); background: transparent; color: var(--ink); font: inherit; text-align: left; cursor: pointer;
     &:hover { background: var(--nav-hover); }
@@ -179,10 +179,10 @@ export const JELLY_STYLES = `
     b { display: block; font-weight: 500; }
     span { display: block; margin-top: 2px; color: var(--muted); font-size: 12px; }
   }
-  .jelly-editor { --jelly-edge: max(24px, calc((100% - 46rem) / 2)); min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+  .jelly-editor { --jelly-edge: var(--mw-document-insets, max(24px, (100% - 46rem) / 2)); min-width: 0; min-height: 0; display: flex; flex-direction: column; }
   .jelly-ebar { display: flex; align-items: center; gap: 8px; flex: none; min-height: 44px; padding-inline: var(--jelly-edge); }
   .jelly-note-day { display: inline-flex; align-items: center; gap: 8px; min-width: 0; color: var(--muted); font-size: 12px; white-space: nowrap; .mw-input { width: 9.5rem; } }
-  .jelly-writing { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; display: flex; flex-direction: column; gap: 8px; padding: 16px var(--jelly-edge) 48px; > .jelly-md-src { flex: 1 0 auto; min-height: 12rem; overflow: hidden; } }
+  .jelly-writing { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; display: flex; flex-direction: column; gap: 8px; padding-block: 16px 48px; padding-inline: var(--jelly-edge); > .jelly-md-src { flex: 1 0 auto; min-height: 12rem; padding: 0; overflow: hidden; } }
   .jelly-md {
     font-size: 15px; line-height: 1.75; overflow-wrap: anywhere;
     > :first-child { margin-top: 0; }
@@ -219,7 +219,10 @@ export const JELLY_STYLES = `
     display: flex; align-items: center; gap: 12px; min-height: 44px; padding: 8px 12px; border: 0; border-radius: var(--r-control); background: var(--surface-soft); color: var(--ink); font: inherit; font-size: 13px; text-align: start; cursor: pointer;
     > span { flex: 1; min-width: 0; } small { display: block; margin-top: 2px; color: var(--muted); font-size: 12px; } &:hover { background: var(--nav-hover); }
   }
-  .jelly-listing { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; .jelly-main { flex: 1; } .mw-selection-bar { width: 100%; max-width: var(--measure-form, 760px); margin-inline: auto; } }
+  @container plugin-stage (min-width: 808px) {
+    .jelly-page:has(.jelly-listing) :is(.jelly-head, .jelly-sub) { padding-inline: var(--mw-form-insets, 24px); flex-wrap: wrap; }
+  }
+  .jelly-listing { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; .jelly-main { flex: 1; padding-inline: var(--mw-form-insets, 24px); } .mw-selection-bar { margin-inline: var(--mw-form-insets, max(24px, 50% - 380px)); } }
   .jelly-pick { flex: none; width: 16px; height: 16px; margin: 0; opacity: 0; :is(.jelly-row:hover, .jelly-row:focus-within, [aria-selected="true"], [data-picking]) > &, [data-picking] & { opacity: 1; } }
   /* While rows are being picked, the box to tick off steps aside: two empty boxes in a row read as one question twice. */
   [data-picking] .jelly-check[aria-checked="false"] { visibility: hidden; }

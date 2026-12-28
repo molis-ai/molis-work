@@ -178,7 +178,7 @@ function saveOpenSpark(page: LingguangPage, follow: (write: Promise<unknown> | n
  * is done, the blank spark is left like any other. An event with no item that is not followed by a fold leaves it open.
  */
 export function installEditor(page: LingguangPage): void {
-  const { life, el, s, request, api } = page;
+  const { life, el, s } = page;
   const saveWatcher = createSaveWatcher({
     line: el.saveStatus,
     words: { unsaved: uiText.text("lingguang.save.unsaved"), saving: uiText.text("lingguang.save.saving"), saved: uiText.text("lingguang.save.saved"),
@@ -209,12 +209,6 @@ export function installEditor(page: LingguangPage): void {
     revealEditor(el);
     page.markSelected(id);
     publishEditorContext(page, s.saveState !== "saved");
-  };
-  page.openRecord = async id => {
-    const { spark } = await request<{ spark: Spark }>("GET", `${api}/${encodeURIComponent(id)}`);
-    if (spark.status !== "inbox") return false;
-    page.fillEditor(spark);
-    return true;
   };
   page.fillEditor = record => {
     const left = s.selected && s.selected.id !== record.id ? s.selected.id : undefined;
@@ -253,17 +247,22 @@ export function installEditor(page: LingguangPage): void {
   page.save = () => saveOpenSpark(page, follow, resetSaveLine);
   page.leaveEditing = async () => {
     if (!s.selected || s.conversation) return true;
+    const base = s.editorBase;
+    const stillHere = () => life.alive && s.editorBase === base && !s.conversation;
+    const discard = async () => await page.ask(uiText.text("lingguang.dialog.discard-confirm"), uiText.text("lingguang.dialog.discard")) && stillHere();
     clearTimeout(s.saveTimer);
-    if (s.saveState === "failed") {
-      return page.ask(uiText.text("lingguang.dialog.discard-confirm"), uiText.text("lingguang.dialog.discard"));
-    }
+    if (s.saveState === "failed") return discard();
     try {
-      await page.save();
-      return true;
+      // A pending write does not include text typed after it started.
+      do {
+        await page.save();
+        if (!stillHere() || s.composing) return false;
+      } while (s.saveState === "unsaved" || s.saveState === "saving");
+      return s.saveState === "saved";
     } catch (error) {
-      if (isAbort(error)) return false;
+      if (isAbort(error) || !stillHere()) return false;
       page.showFailure(error, uiText.text("lingguang.save.failed"));
-      return page.ask(uiText.text("lingguang.dialog.discard-confirm"), uiText.text("lingguang.dialog.discard"));
+      return discard();
     }
   };
   page.queueSave = () => {

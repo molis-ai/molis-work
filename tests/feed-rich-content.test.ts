@@ -101,6 +101,21 @@ test("persisted Feed detail uses clean summary and safe rich body", () => {
   assert.match(html, /<details open><summary>Release notes<\/summary>/);
 });
 
+test("opening a Feed message shows a repeated title only once and keeps an informative lead", () => {
+  const title = "周一确认展台搭建时间", body = "上午 9 点进场，请带参展证。";
+  for (const summary of [title, `**${title}**`, "上午 9 点进场"]) {
+    const html = renderPersistedFeedItemDetail(feedItem({ title, summary, body }));
+    const header = html.slice(0, html.indexOf("</header>"));
+    assert.equal(header.split(title).length - 1, 1);
+    assert.equal(html.split("上午 9 点进场").length - 1, 1);
+    assert.ok(html.includes(body));
+  }
+  const summary = "展位改到 B 区。";
+  const html = renderPersistedFeedItemDetail(feedItem({ title, summary, body }));
+  assert.ok(html.includes(summary));
+  assert.ok(html.includes(body));
+});
+
 test("persisted Feed detail keeps an explicit empty-body fallback", () => {
   const html = renderPersistedFeedItemDetail(feedItem({ body: null, summary: "" }));
   assert.match(html, /<div class="feed-rich-content"><p>这条消息没有可显示的正文。<\/p>\s*<\/div>/);

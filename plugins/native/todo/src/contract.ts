@@ -160,7 +160,20 @@ export interface TodoWaitingPerson {
 }
 
 /** The views the Todo page offers; each answers one question. */
-export type TodoView = "today" | "waiting" | "unscheduled" | "upcoming" | "all" | "closed";
+export const LIST_VIEWS = ["all", "today", "waiting", "unscheduled", "upcoming", "closed"] as const;
+export type TodoView = typeof LIST_VIEWS[number];
+export const VIEW_KEYS: Record<string, string> = {
+  today: "todo.date.today", waiting: "todo.view.waiting", unscheduled: "todo.view.unscheduled",
+  upcoming: "todo.view.upcoming", all: "todo.view.all", closed: "todo.view.closed", review: "todo.view.review",
+};
+
+export function directoryView(filters?: readonly { id: string; value: string }[]): TodoView {
+  const view = filters?.find(filter => filter.id === "view")?.value;
+  return LIST_VIEWS.find(value => value === view) ?? "all";
+}
+
+/** All searches include finished items. In a narrower view, search only within that view. */
+export const todoQueryView = <T extends string>(view: T, query: string): T | "search" => query && view === "all" ? "search" : view;
 
 /**
  * What a piece of material says about the person's work. `request`: someone asks the person to do it; `commitment`:

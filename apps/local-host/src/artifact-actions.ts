@@ -3,7 +3,7 @@ import type { ArtifactReference, ArtifactVersionRecord } from "@molis-ai/molis-w
 import {
   ActionError, isArtifactDocumentAction, LOCAL_PERSON_ACTOR_ID,
   type ActionCallContext, type ActionClient, type ActionDefinition, type ActionProvider,
-  type ActionProviderRegistration, type ArtifactLinkSubjectsResult, type FileContent,
+  type ActionProviderRegistration, type ArtifactLinkSubjectsResult, type FileContent, pluginsBehind,
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isPluginWiringError, portTypeKey } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { isPluginUuid } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
@@ -17,13 +17,15 @@ import {
 import { createContextLedger, type ContextLedgerDatabase } from "@molis-ai/molis-work-module-context-ledger";
 import { openHomeSqliteFile, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
 import { documentImportConnections, documentImportConnectionStatus, documentImportOffers, importLocalArtifactDocument, readProjectReference } from "./artifact-document-import.js";
-import { artifactLinkKinds, artifactLinkSubjectActions, artifactProducerSources } from "./artifact-type-registry.js";
+import { artifactLinkKinds, artifactLinkSubjectActions, artifactProducerSources, hostArtifactWords } from "./artifact-type-registry.js";
 import { projectArtifactDeclaration } from "./version-bodies.js";
 import { homePermissionServiceNow } from "./home-side.js";
 import { refreshKeptVersionIndex } from "./publishing-record.js";
 import { assertOwnPartitionFile, partitionPluginScope } from "./partition-plugin-scope.js";
 import { assertIssuedArtifactReader, setOffByPluginPage } from "./plugin-callers.js";
+import { pluginPagesFor } from "./plugin-page-authority.js";
 import { bindDeclaredDefaults, type PluginPlatform } from "./plugin-platform.js";
+import { keptVersionsChanged } from "./plugin-route-operations.js";
 import { resolveConfiguredHome } from "./product-home.js";
 import { workspacePathAuthorizer, type WorkspacePathCheck } from "./project-capabilities.js";
 import type { MolisWorkLocalHostOptions, MolisWorkProjectRuntime } from "./project-host-options.js";
@@ -95,8 +97,7 @@ export function bindArtifactPluginInput(platforms: readonly PluginPlatform[], ar
 export function artifactDocumentAuthority(stores: (projectId: string) => ProjectVersionStores | undefined) {
   return (caller: ActionCallContext, definition: ActionDefinition, provider: ActionProvider, input: unknown) => {
     if (!isArtifactDocumentAction(definition.action)) return;
-    const consumers = [...new Set([caller.principal?.kind === "plugin" ? caller.principal.plugin_uuid : undefined,
-      ...(caller.artifact_read_callers ?? []).map(installation => installation.plugin_id), caller.delegated_by, setOffByPluginPage(caller), ...(caller.enclosing_plugins ?? [])])].filter(isPluginUuid);
+    const consumers = [...new Set([...pluginsBehind(caller, setOffByPluginPage(caller)), ...(caller.artifact_read_callers ?? []).map(installation => installation.plugin_id)])].filter(isPluginUuid);
     if (!consumers.length) return;
     const value = input && typeof input === "object" ? (input as { reference?: Partial<ArtifactReference> }).reference : undefined;
     if (!value || !isUuid(value.version_uuid)) throw new ActionError("actions.input_invalid", "Artifact read requires an exact version", { text_key: "common.error.invalid" });
@@ -212,7 +213,7 @@ export function artifactActionProvider(runtime: MolisWorkProjectRuntime, options
       linkKinds: dynamicArtifactLinkKinds(runtime.project_id, options.homeDirectory),
       linkSubjects: artifactLinkSubjectsPort(client, () => artifactLinkSubjectActions(sources())),
       refreshKeptVersions: () => refreshKeptVersionIndex(home, runtime.project_id, runtime.artifacts.commands),
-      typeTitle: (_, record) => projectArtifactDeclaration(runtime.store.db, record)?.title ?? null,
+      typeTitle: (_, record) => hostArtifactWords(record)?.title ?? projectArtifactDeclaration(runtime.store.db, record)?.title ?? null,
       searchableFields: (_, record) => projectArtifactDeclaration(runtime.store.db, record)?.searchable_fields,
       // The owner's preview, with the caller's own authority; a version the caller may not read through it has no text here.
       previewText: async (artifact, caller) => {
@@ -238,14 +239,18 @@ export function artifactActionProvider(runtime: MolisWorkProjectRuntime, options
       importSources: () => documentImportConnectionStatus(home, runtime.project_id),
       importOffered: caller => documentImportOffers(home, runtime.project_id, caller?.locale),
       importConnections: () => documentImportConnections(home, runtime.project_id),
-      importDocument: (input, caller) => runWithMolisWorkHome(home, () => importLocalArtifactDocument({ ...input }, {
-        projectId: runtime.project_id, actorId: caller.actor_id, ownerActorId: LOCAL_PERSON_ACTOR_ID, routePrefix: `/projects/${encodeURIComponent(runtime.project_id)}`,
-        artifacts: runtime.artifacts, signal: caller.signal,
-        // A file the Host was given for this import: only on the person's own call, and only one offered to the 成果库 itself.
-        ...input.source === "file" && caller.audience === "user" && caller.original_file?.install_id === ARTIFACTS_PLUGIN_ID ? { offeredPath: caller.original_file.path } : {},
-        beforeDispatch: () => caller.beforeEffect(),
-        beforeSave: () => caller.beforeEffect(),
-      })),
+      async importDocument(input, caller) {
+        const saved = await runWithMolisWorkHome(home, () => importLocalArtifactDocument({ ...input }, {
+          projectId: runtime.project_id, actorId: caller.actor_id, ownerActorId: LOCAL_PERSON_ACTOR_ID, routePrefix: `/projects/${encodeURIComponent(runtime.project_id)}`,
+          artifacts: runtime.artifacts, signal: caller.signal,
+          // A file the Host was given for this import: only on the person's own call, and only one offered to the 成果库 itself.
+          ...input.source === "file" && caller.audience === "user" && caller.original_file?.install_id === ARTIFACTS_PLUGIN_ID ? { offeredPath: caller.original_file.path } : {},
+          beforeDispatch: () => caller.beforeEffect(),
+          beforeSave: () => caller.beforeEffect(),
+        }));
+        if (!saved.reused) keptVersionsChanged(pluginPagesFor(home), runtime.project_id);
+        return saved;
+      },
       openProjectReference: async (input, caller) => {
         const workspace = await options.workspaceFor?.(runtime.project_id);
         // A default location not made yet holds no file to open; nothing makes it (§3 「碰磁盘的调用方」).

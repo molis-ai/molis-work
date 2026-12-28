@@ -54,6 +54,9 @@ const fields = new Map<string, readonly string[]>([
   ["retract", ["id", "teamId"]], ["unpublish", ["id", "teamId"]],
 ]);
 
+/** L5-16: one memory a team publishes, in UTF-8 bytes; the team service refuses the same (`server/src/team_memory.rs`). The whole request may hold 128 KiB. */
+const TEAM_MEMORY_TEXT_BYTES = 16_000;
+
 // This client deliberately has no reference to personal memory or the local sync catalog.
 // Require explicit confirmation (C-08), block attached personal-memory/credential/spoofing keys,
 // tolerantly ignore ordinary unknown forward-compatible fields, and preserve user text verbatim
@@ -72,8 +75,11 @@ function validWrite(action: string, body: Record<string, unknown>, team: string)
   for (const key of expected) projected[key] = body[key];
   if (!expected.includes("text")) return projected;
   const text = body.text;
-  // R8: L5 physical per-publication payload cap (16 KB UTF-8); HTTP envelope cap is 128 KiB.
-  if (typeof text !== "string" || !text.trim() || Buffer.byteLength(text) > 16_000) return null;
+  if (typeof text !== "string" || !text.trim()) return null;
+  if (Buffer.byteLength(text) > TEAM_MEMORY_TEXT_BYTES) {
+    throw new ActionError("actions.input_too_large", "Team memory exceeds the byte limit", {
+      details: { max_bytes: TEAM_MEMORY_TEXT_BYTES }, text_key: "common.error.request-too-large", text_args: { limit: TEAM_MEMORY_TEXT_BYTES } });
+  }
   return projected;
 }
 

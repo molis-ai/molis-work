@@ -125,6 +125,7 @@ interface MessageRouterDeps {
   project: (page: UiPageData) => UiPageData;
   isDraftsPrepared: () => boolean; setDraftsPrepared: (v: boolean) => void;
   setClosing: (action: Extract<FrameUp, { type: "on-closing" }>["action"]) => void;
+  columnReady: (id: number) => void;
   setChildReady: () => void; setChildExpanded: (value: string) => void;
   setChildSubscribed: (active: boolean) => void;
   takePasted: (value: string | null) => void; getPasted: () => string | null;
@@ -199,6 +200,7 @@ function createFrameMessageRouter(d: MessageRouterDeps, slot: ReturnType<typeof 
     const message = event.data;
     if (!scope.alive || !message || typeof message.type !== "string") return;
     if (slot && ["view-open", "open-behind", "navigate-own", "replace-own-url", "character-run-target"].includes(message.type)) return;
+    if (message.type === "page-column-ready") { d.columnReady(message.id); return; }
     if (handleEarlyFrameMessage(message, d)) return;
     if (message.type === "frame-assets-list" || message.type === "frame-assets-resolve" || message.type === "frame-assets-drag" || message.type === "frame-assets-read-block" || message.type === "frame-assets-cancel") { void h.frameAssetsConsumer(message); return; }
     if (message.type === "project-review-request" || message.type === "project-review-decide") { void h.projectReview(message); return; }
@@ -494,7 +496,7 @@ export async function mountFrame(
     let deadline = setTimeout(slow, 10000);
     const settleSlow = () => { clearTimeout(deadline); dismissSlow?.(); };
     scope.own(() => { if (closing) collapsePage(root); settleSlow(); readyReject(new Error("View closed")); port.postMessage({ type: "dispose" }); port.close(); frame.remove(); });
-    const environment = frameEnvironment(port, scope, root, frame);
+    const environment = frameEnvironment(port, scope, root, frame, !staticFrame && !host.side && !slot && !settingsSlot && !task);
     const { handlers, setChildSubscribed } = createFrameHandlers({
       root, frame, host, pack, effectivePack, scope, businessScope, port, route, grant, storagePrefix, staticFrame, settingsSlot,
       mount, slot, task, editor: Boolean(editor), placeKey, ready, childReady: () => childReady, environment, getPasted: () => pasted, setPasted: v => { pasted = v; }, ...(refused ? { refused } : {}),
@@ -508,7 +510,7 @@ export async function mountFrame(
     const flushBridge = relayFrameEvents(bridge?.events, scope, port, () => childReady);
     port.onmessage = createFrameMessageRouter({
       root, frame, host, pack, effectivePack, scope, businessScope, port, route, grant, storagePrefix, staticFrame, settingsSlot, pageRoutes, editor,
-      transition, visible: environment.visible, own, flushes, draftWork, pageReads, project,
+      transition, visible: environment.visible, columnReady: environment.columnReady, own, flushes, draftWork, pageReads, project,
       isDraftsPrepared: () => draftsPrepared, setDraftsPrepared: v => { draftsPrepared = v; },
       setClosing: action => { closing = action; }, setChildReady: () => { childReady = true; environment.reset(); },
       setChildExpanded: value => { childExpanded = value; }, setChildSubscribed,

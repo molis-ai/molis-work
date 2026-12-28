@@ -4,7 +4,7 @@ import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { bindActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
 import { type WebLocale } from "@molis-ai/molis-work-app-local-host/testing";
-import { createFeedItemHandlers, feedItemActions, feedQueryActions } from "@molis-ai/molis-work-plugin-feed";
+import { createFeedItemHandlers, feedItemActions, feedQueryActions, feedSubjectAction, promoteFeedItemToGoal } from "@molis-ai/molis-work-plugin-feed";
 import { goalsActions } from "@molis-ai/molis-work-plugin-goals";
 import { GOAL_PLUGIN_OBJECT_SOURCE, goalPluginObjectRef } from "@molis-ai/molis-work-plugin-goals/contract";
 import { goalApplicationOf } from "./fixtures/goal-application.js";
@@ -388,6 +388,75 @@ test("the promotion is unavailable where Feed may not delegate or the project ke
     text_key: "feed.error.goals-unavailable",
   });
   assert.deepEqual(availability({ promotion: { run: () => assert.fail("not called"), offered: async () => assert.fail("not called"), availability: () => without } }), without);
+});
+
+test("P2-14 feedDisplayTitle trims whitespace-only titles and falls back cleanly", async () => {
+  const promotedName = async (item_id: string, title: string) => {
+    let seenName = "";
+    const stubItem = { item_id, title, summary: "", body: null, body_omitted: false, url: null, author: null, attachments: [], materials: [], disposition: "inbox", linked_goal_id: null, revision: 1 };
+    await promoteFeedItemToGoal({
+      feed: {
+        getItem: () => stubItem as never,
+        attachGoal: () => stubItem as never,
+        linkGoal: () => stubItem as never,
+      } as never,
+      goalLive: async () => false,
+      createGoal: async input => { seenName = input.name; return "goal-1"; },
+      transaction: op => op(),
+      beforeEffect: async () => {},
+    }, PROJECT, item_id);
+    return seenName;
+  };
+
+  const enUntitled = withFeedText("en", () => uiText.text("feed.ui.untitled-message"));
+  assert.equal(await withFeedText("en", () => promotedName("item-ws", "   \t\n ")), enUntitled);
+  assert.equal(await promotedName("item-ws", "   \t\n "), "item-ws");
+  assert.equal(await withFeedText("en", () => promotedName("item-padded", "  Budget 2027  ")), "Budget 2027");
+});
+
+test("P2-14 whitespace-only Feed item title is treated as untitled in Feed display and Goals promotion across locale retries", async t => {
+  const f = await fixture(["placeholder"]);
+  t.after(() => f.done());
+  const original = f.items[0]!, at = { item_id: original.item_id };
+  // Simulate a stored whitespace-only title bypassing ingest-time trim.
+  await f.host.withProject(f.reference, runtime => {
+    runtime.store.db.prepare("UPDATE feed_items SET title = ? WHERE item_id = ?").run("   \t\n ", original.item_id);
+  });
+
+  const enUntitled = withFeedText("en", () => uiText.text("feed.ui.untitled-message"));
+  const zhUntitled = withFeedText("zh", () => uiText.text("feed.ui.untitled-message"));
+  const personEn = bindActionClient(f.client, () => ({ ...f.personContext, locale: "en" }));
+  const readEn = await personEn.invoke(feedSubjectAction, { subject_id: original.item_id });
+  assert.equal(readEn.title, enUntitled, "feedDisplayTitle must fall back to localized untitled label for whitespace-only title");
+
+  const goals = async () => (await f.person.invoke(goalsActions.list, { limit: 100 })).goals.map(goal => goal.goal_id);
+  const receipts = () => f.host.withProject(f.reference, runtime => goalApplicationOf(runtime).goalInputs.list());
+
+  // Interrupt promotion after goals.attach.create in zh; retry in en must replay the same Goal.
+  const stop = new AbortController();
+  afterGoalsCall(f, goalsActions.attachCreate.capability_id, () => stop.abort());
+  await assert.rejects(f.client.invoke({ ...f.personContext, locale: "zh", signal: stop.signal }, feedItemActions.promote, at), { name: "AbortError" });
+  const [first] = await goals();
+  assert.ok(first);
+  const { goal } = await f.person.invoke(goalsActions.contract, { goal_id: first });
+  const made = await receipts();
+  assert.deepEqual([goal.title, goal.outcome], [zhUntitled, zhUntitled]);
+  assert.ok(goal.why.includes(zhUntitled), "whitespace-only source title must use localized untitled label in why");
+  assert.equal(made[0]!.input_name, zhUntitled, "whitespace-only source title must bind input under original Goal title");
+
+  assert.equal((await personEn.invoke(feedItemActions.promote, at)).goal_id, first, "locale retry must replay same Goal for whitespace-only source title");
+  assert.deepEqual(await goals(), [first]);
+  assert.deepEqual((await f.person.invoke(goalsActions.contract, { goal_id: first })).goal, goal);
+  assert.deepEqual(await receipts(), made);
+  assert.equal((await f.person.invoke(feedQueryActions.item, at)).item.linked_goal_id, first);
+
+  // Control: direct non-promotion attachCreate with whitespace-only read.title or omitted read keeps caller's name as intent.
+  const direct = await f.person.invoke(goalsActions.attachCreate, { subject: { kind: "feed_item", id: "direct-ws" }, name: "Direct Goal", request_id: "direct-ws-req", read: { title: "   " } });
+  const directGoalId = direct.targets[0]!.id;
+  assert.equal((await f.person.invoke(goalsActions.contract, { goal_id: directGoalId })).goal.why, "");
+  await assert.rejects(f.person.invoke(goalsActions.attachCreate, { subject: { kind: "feed_item", id: "direct-ws" }, name: "Different Name", request_id: "direct-ws-req", read: { title: "   " } }), { code: "goals.request.idempotency_key_reused" });
+  const noRead = await f.person.invoke(goalsActions.attachCreate, { subject: { kind: "feed_item", id: "direct-no-read" }, name: "No Read Goal", request_id: "direct-no-read-req" });
+  assert.ok(noRead.targets[0]?.id);
 });
 
 /** Goals' own library takes no statement that fires a trigger, so the input is refused (`not authorized`) after the Goal itself was written. */

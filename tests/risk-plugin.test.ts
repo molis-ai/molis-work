@@ -2,6 +2,7 @@ import { requestsOver } from "./fixtures/plugin-requests.js";
 import { feedContentActions, feedManifest } from "@molis-ai/molis-work-plugin-feed";
 import { publishingActions } from "@molis-ai/molis-work-contracts/services/placement";
 import { publishingProject } from "./fixtures/published-object.js";
+import { setServiceSwitch } from "./fixtures/runtime-grants.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -14,7 +15,7 @@ import { pageTextScript } from "./fixtures/page-text.js";
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
 import { molisWorkHostProjectReference, pluginSyncNamespace } from "@molis-ai/molis-work-app-local-host/testing";
-import { ActionError, bindActionClient, type ActionCallContext, type ActionExecutionContext, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, bindActionClient, PERSONAL_SPACE_PROJECT_ID, type ActionCallContext, type ActionExecutionContext, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { capability, permissionSubjectOf } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { PluginDatabase, PluginDatabaseTransaction, PluginSqlRow, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { RISK_PLUGIN_ID, RISK_READ, RISK_WRITE, createRiskPlugin, riskActions, riskPresentationActions, riskReviewActions, riskSearchActions, toRiskReview, type RiskRecord, type RiskReview, type RiskStatusSet } from "@molis-ai/molis-work-plugin-risk";
@@ -820,13 +821,18 @@ test("a published risk resolves only still-published peers in this project and c
 });
 
 test("risk honors reader permissions and compares only the portable content of local links", async t => {
-  const { personal, publish, me } = await publishingProject(t, createRiskPlugin().manifest, feedManifest, scheduleManifest);
+  const { host, personal, publish, me } = await publishingProject(t, createRiskPlugin().manifest, feedManifest, scheduleManifest);
   const { risk } = await personal.invoke(riskActions.create, { title: "Capacity", statement: "Staffing", impact: "high", likelihood: "low" });
   const risk_id = risk.risk_id;
-  // Risk cannot read Feed on the person's behalf without an explicit feed:read grant.
+  // The person links their own Feed item through Risk, which only hands the read on (decision 127 ⑦), until they take `feed:read` back from it.
   const { subject } = await personal.invoke(feedContentActions.receive, { request_id: "delivery", title: "Update", body: "Private" });
+  const links = async () => (await personal.invoke(riskActions.get, { risk_id })).links.length;
+  await personal.invoke(riskActions.addLink, { risk_id, subject });
+  assert.equal(await links(), 1);
+  await personal.invoke(riskActions.removeLink, { risk_id, subject });
+  await setServiceSwitch(host.permissions!.service, builtinPluginUuid("risk"), PERSONAL_SPACE_PROJECT_ID, "feed:read", false);
   await assert.rejects(personal.invoke(riskActions.addLink, { risk_id, subject }), { code: "actions.plugin_permission" });
-  assert.deepEqual((await personal.invoke(riskActions.get, { risk_id })).links, []);
+  assert.equal(await links(), 0);
 
   // Schedule allows this lookup, but its tasks have no publication of their own.
   const review = async (title: string) => {

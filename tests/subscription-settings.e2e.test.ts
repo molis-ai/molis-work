@@ -87,7 +87,7 @@ async function open(t: TestContext, browser: ChromeHarness, origin: string) {
     for (const data of [subscription, balance, batch([plan]), batch(items)]) await reply(i++, ok(data));
   };
   assert.deepEqual(await paths(), first);
-  assert.equal(await evaluate("calls.every(c => c.method === 'GET') && get('.sub-shell').checkVisibility() && !!get('.sub-empty')"), true);
+  assert.equal(await evaluate("calls.every(c => c.method === 'GET' && c.control === true) && get('.sub-shell').checkVisibility() && !!get('.sub-empty')"), true);
   return { page, evaluate, reply, paths, click, action, change, ids, leave, back, complete };
 }
 
@@ -331,5 +331,44 @@ test("subscription settings with independently delayed Billing replies", { timeo
     await reply(1, ok(balance));
     assert.deepEqual(await paths(4), first);
     assert.equal(await evaluate("!!get('[data-balance]')"), false);
+  });
+
+  await t.test("shows loaded-pages empty copy when filtered results are empty with more cursor pages, and picks async task titles", async child => {
+    const { reply, click, evaluate, ids } = await start(child);
+    const startedAt = Date.UTC(2026, 4, 10);
+    const amounts = { startedAt, reserved: "0", amount: "100", settled: "100", released: "0", expired: "0" };
+    const asyncTitled = [
+      {
+        ...row("first-call"), holdId: "h-first",
+        usage: {
+          ...amounts, service: "work", taskType: "CHAT", taskId: "task-async", taskDetail: null,
+          updatedAt: startedAt, model: "molis/deepseek-flash", totals: { ...amounts, count: 2 },
+        },
+      },
+      {
+        ...row("second-call"), holdId: "h-second",
+        usage: {
+          ...amounts, startedAt: startedAt + 1000, service: "work", taskType: "CHAT", taskId: "task-async",
+          taskDetail: "异步标题", updatedAt: startedAt + 1000, model: "molis/deepseek-flash",
+          totals: { ...amounts, count: 2 },
+        },
+      },
+    ];
+    await reply(0, ok(subscription));
+    await reply(1, ok(balance));
+    await reply(2, ok(batch([plan])));
+    await reply(3, ok(batch(asyncTitled, "c1")));
+    for (let i = 1; i <= 4; i++) {
+      await reply(3 + i, ok(batch([call("chat-" + i, "hc-" + i, "CHAT", 5)], "c" + (i + 1))));
+    }
+    assert.equal(await evaluate("get('.sub-task-title').textContent"), "异步标题");
+    // Filter to TASK while cursor still has more pages (5 hops reached with 0 matches).
+    await click("[data-type=TASK]");
+    for (let i = 0; i < 5; i++) {
+      await reply(8 + i, ok(batch([call("chat-more-" + i, "hm-" + i, "CHAT", 5)], "m" + (i + 1))));
+    }
+    assert.deepEqual(await ids(), []);
+    assert.equal(await evaluate("get('.sub-empty').textContent === t.text('workbench.subscription.empty-loaded')"), true);
+    assert.equal(await evaluate("get('[data-footer]').hidden"), false);
   });
 });

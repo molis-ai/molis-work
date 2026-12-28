@@ -126,6 +126,7 @@ test("settings modules bind once, retry sync and history reads, and reopen capab
       globalThis.reads = { status: 0, history: 0 };
       globalThis.molisWorkRequest = Object.assign(async (path, options) => {
         if (path === "/api/sync") {
+          if (globalThis.syncUnavailable) return globalThis.syncUnavailable;
           if (++reads.status === 1) throw Error("status offline");
           return { available: true, device: { automatic: false }, policy: { spaceId: "s", revision: 1, selections: [selection] },
             progress: { selected: 1 }, unavailable: [], collections: [{ selection, title: "Notes", group: "plugins",
@@ -151,6 +152,26 @@ test("settings modules bind once, retry sync and history reads, and reopen capab
     await page.click("[data-sync-history-problem] [data-molis-failure-step=retry]");
     await page.wait("document.querySelector('[data-sync-dialog] code')?.textContent === 'retained note'");
     assert.deepEqual(await page.evaluate("reads"), { status: 2, history: 2 });
+
+    // Revisit after a status change. Only local and expired sessions have an account action.
+    await page.evaluate("document.querySelector('[data-sync-dialog][open]')?.close()");
+    const status = "document.querySelector('[data-sync-status]')";
+    const unavailable = async (reason: string, state: { local?: true; expired?: true }) => {
+      await page.evaluate(`(() => {
+        globalThis.syncUnavailable = ${JSON.stringify({ available: false, reason, ...state })};
+        const root = document.querySelector("[data-sync-settings]");
+        document.dispatchEvent(new CustomEvent("molis-work:settings-embed", { detail: { root } }));
+      })()`);
+      await page.wait(`${status}.textContent.startsWith(${JSON.stringify(reason)})`);
+    };
+    await unavailable("Local space", { local: true });
+    await page.click("[data-sync-status] [data-unified-account-link]");
+    await page.wait("document.querySelector('.mw-dialog.account-dialog')?.checkVisibility()");
+    await page.evaluate("document.querySelector('.mw-dialog.account-dialog').close()");
+    await unavailable("Session expired", { expired: true });
+    assert.equal(await page.evaluate(`${status}.querySelector('[data-personal-action=login]')?.checkVisibility()`), true);
+    await unavailable("Service offline", {});
+    assert.equal(await page.evaluate(`${status}.querySelector('button')`), null);
 
     await go("/settings/authorizations");
     await page.wait(

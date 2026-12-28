@@ -25,6 +25,7 @@ interface PanelLifetime {
   beforeReplace(): Promise<boolean>;
 }
 type PanelChange = { history?: string };
+type SectionLoad = { fresh?: boolean; moved?: boolean };
 
 // The pages' own address declarations (settings-address-params.ts): a page that hands over a settings address can only keep what the
 // page being opened reads. A page adds its own variables to the defaults of its kind; a plugin page has the defaults only.
@@ -69,15 +70,70 @@ function keptAddress(url: URL, defaults: string, extras: Readonly<Record<string,
 
 // A form can be submitted as soon as it is visible. Load its code before showNode so the
 // first bind is synchronous. A leading space distinguishes attributes from script selectors.
-function ensurePageScripts(html: string) {
+function ensurePageScripts(html: string, prepared: string) {
   const pending = [];
   if (html.includes(" data-connectors-settings")) pending.push(globalThis.molisWorkBindConnectorsSettings.prepare());
-  if (html.includes(" data-model-settings")) pending.push(globalThis.molisWorkBindModelSettings.prepare());
+  if (prepared !== "models" && html.includes(" data-model-settings"))
+    pending.push(globalThis.molisWorkBindModelSettings.prepare());
+  if (prepared !== "subscription" && html.includes(" data-subscription-settings"))
+    pending.push(globalThis.molisWorkBindSubscriptionSettings.prepare());
   if (html.includes(" data-storage-settings")) pending.push(globalThis.molisWorkBindStorageSettings.prepare());
   if (/data-functions=|data-mcp-access|data-authorization-settings/.test(html)) {
     pending.push(globalThis.molisWorkLoadCapabilities());
   }
   return Promise.all(pending);
+}
+
+function prepareSection(section: string) {
+  if (section === "models") return globalThis.molisWorkBindModelSettings.prepare();
+  if (section === "subscription") return globalThis.molisWorkBindSubscriptionSettings.prepare();
+}
+
+async function readEmbeddedSection(section: string, source: string, current: () => boolean) {
+  const url = new URL(source, location.origin);
+  url.searchParams.set("embed", "1");
+  const path = url.pathname + url.search + url.hash;
+  while (current()) {
+    const locale = document.documentElement.dataset.uiLanguageTag;
+    const [html] = await Promise.all([
+      molisWorkRequest<string>(path, {
+        as: "text",
+        headers: { Accept: "text/html" },
+        fallback: globalThis.t.text("workbench.settings-directory.try-again-moment"),
+      }),
+      prepareSection(section),
+    ]);
+    if (!current()) return;
+    await ensurePageScripts(html, section);
+    if (html.includes("data-kit-settings")) await globalThis.molisWorkLoadKit();
+    if (locale === document.documentElement.dataset.uiLanguageTag) return html;
+  }
+}
+
+function defaultAddress(path: string | undefined, sectionPath: string, pluginPage: boolean) {
+  if (!path) return true;
+  const url = new URL(path, location.origin);
+  const base = new URL(sectionPath, location.origin);
+  if (url.origin !== base.origin || url.pathname !== base.pathname || url.hash) return false;
+  url.searchParams.delete("embed");
+  // A plugin's unscoped address opens the project picker. Its scoped address opens the form.
+  if (!url.search) return !pluginPage || !base.searchParams.has("project");
+  return url.searchParams.size === 1 && url.searchParams.has("project") &&
+    url.searchParams.get("project") === base.searchParams.get("project");
+}
+
+function setPanelAddress(root: HTMLElement, sectionPath: string, fetchPath?: string) {
+  root.dataset.settingsSource = fetchPath || sectionPath;
+  if (fetchPath) {
+    const address = new URL(fetchPath, location.origin);
+    root.dataset.settingsAddress = fetchPath;
+    root.dataset.settingsSearch = address.search;
+    root.dataset.settingsHash = address.hash;
+  } else {
+    delete root.dataset.settingsAddress;
+    delete root.dataset.settingsSearch;
+    delete root.dataset.settingsHash;
+  }
 }
 
 function renderSettingsError(
@@ -127,7 +183,7 @@ interface SettingsPanelState {
   env: PanelEnv;
   caches: Map<string, HTMLElement>;
   active: string;
-  loading: { path: string; section: string } | null;
+  loading: { path: string; section: string; moved: boolean } | null;
   showNode(node: HTMLElement, direction?: string, quiet?: boolean): void;
   stampOf(section: string): string;
   directionTo(nextSection: string): string;
@@ -141,14 +197,15 @@ interface SettingsPanelState {
   ): void;
 }
 
-async function fetchSettingsSection(panel: SettingsPanelState, section: string, fetchPath?: string, fresh = false) {
+async function fetchSettingsSection(panel: SettingsPanelState, section: string, fetchPath?: string, load: SectionLoad = {}) {
   const { body, options, env, caches } = panel;
   if (!body) return;
   const dir = panel.directionTo(section);
+  const place = section + (fetchPath ? " " + fetchPath : "");
   const local = options.local?.(section);
   if (local) {
     panel.loading = null;
-    env.host.noteCover?.(options.kind, section);
+    env.host.noteCover?.(options.kind, place);
     panel.showNode(local, dir);
     panel.active = section;
     panel.markNav(section);
@@ -163,9 +220,18 @@ async function fetchSettingsSection(panel: SettingsPanelState, section: string, 
         cached.querySelector<HTMLElement>('[data-plugin-slot="workbench.settings"]')) &&
       !cached.querySelector<HTMLIFrameElement>("iframe[data-plugin-frame]"),
   );
-  if (!fresh && !fetchPath && cached && !staleFrame && !staleStamp && !cached.dataset.settingsAddress) {
+  const sectionPath = options.sectionPath(section);
+  const moved = load.moved === true;
+  const pluginPage = options.kind === "settings" && settingsRow(section)?.dataset.settingsPluginPage !== undefined;
+  // A moved address can have exactly the default spelling after the directory resolves it.
+  if (
+    cached && !load.fresh && !staleFrame && !staleStamp && !moved && !cached.dataset.settingsMoved &&
+    defaultAddress(fetchPath, sectionPath, pluginPage) &&
+    defaultAddress(cached.dataset.settingsAddress || cached.dataset.settingsSource, sectionPath, pluginPage)
+  ) {
     panel.loading = null;
-    env.host.noteCover?.(options.kind, section);
+    env.host.noteCover?.(options.kind, place);
+    setPanelAddress(cached, sectionPath, fetchPath);
     panel.showNode(cached, dir);
     env.bindEmbed(cached, options);
     panel.active = section;
@@ -173,13 +239,13 @@ async function fetchSettingsSection(panel: SettingsPanelState, section: string, 
     return;
   }
   const requestKey = fetchPath || section;
-  if (panel.loading?.path === requestKey) {
-    env.host.noteCover?.(options.kind, section + (fetchPath ? " " + fetchPath : ""));
+  if (panel.loading?.path === requestKey && panel.loading.moved === moved && !load.fresh) {
+    env.host.noteCover?.(options.kind, place);
     return;
   }
-  const request = { section, path: requestKey };
+  const request = { section, path: requestKey, moved };
   panel.loading = request;
-  env.host.noteCover?.(options.kind, section + (fetchPath ? " " + fetchPath : ""));
+  env.host.noteCover?.(options.kind, place);
   const status = document.createElement("p");
   status.dataset.settingsLoading = "1";
   status.className = "mw-loading";
@@ -189,28 +255,15 @@ async function fetchSettingsSection(panel: SettingsPanelState, section: string, 
   // The directory is on the page that was asked for from the start, not on the one it had before while this one is read.
   panel.markNav(section);
   try {
-    const path = fetchPath || options.sectionPath(section);
-    while (panel.loading === request) {
-      const locale = document.documentElement.dataset.uiLanguageTag;
-      const html = await molisWorkRequest<string>(path, {
-        as: "text",
-        headers: { Accept: "text/html" },
-        fallback: globalThis.t.text("workbench.settings-directory.try-again-moment"),
-      });
-      await ensurePageScripts(html);
-      if (html.includes("data-kit-settings")) await globalThis.molisWorkLoadKit();
-      if (panel.loading !== request) return;
-      if (locale === document.documentElement.dataset.uiLanguageTag) {
-        panel.loadFromHtml(section, html, fetchPath);
-        return;
-      }
-    }
+    const html = await readEmbeddedSection(section, fetchPath || sectionPath, () => panel.loading === request);
+    if (panel.loading !== request || html === undefined) return;
+    panel.loadFromHtml(section, html, fetchPath, false, moved ? { settingsMoved: "1" } : null);
   } catch (error) {
     if (panel.loading !== request) return;
     panel.showNode(
       renderSettingsError(body, error, section, options.preset, (missing) => {
         if (panel.loading === request) panel.loading = null;
-        void (missing ? fetchSettingsSection(panel, options.preset) : fetchSettingsSection(panel, section, fetchPath));
+        void (missing ? fetchSettingsSection(panel, options.preset) : fetchSettingsSection(panel, section, fetchPath, load));
       }),
     );
   } finally {
@@ -228,6 +281,14 @@ function createSettingsPanel(navRoot: HTMLElement, bodyRoot: HTMLElement, option
   if (preset) caches.set(options.preset, preset);
   const pool = document.querySelector<HTMLElement>("[data-surface-pool]");
   const navRows = () => [...(nav?.querySelectorAll<HTMLElement>("[data-settings-section]") || [])];
+  // Keep the editor position on the cached model panel, never on a replacement or a different account.
+  const editors = new WeakMap<HTMLElement, HTMLElement>();
+  body.addEventListener("focusin", e => {
+    const target = e.target as HTMLElement;
+    const panel = target.closest<HTMLElement>('[data-settings-panel="models"]');
+    if (panel) editors.set(panel, target);
+  });
+  const positions = new WeakMap<HTMLElement, () => void>();
   const panel: SettingsPanelState = {
     body,
     options,
@@ -235,7 +296,20 @@ function createSettingsPanel(navRoot: HTMLElement, bodyRoot: HTMLElement, option
     caches,
     active: options.preset,
     loading: null,
-    showNode: (node, direction, quiet = false) => showSettingsPanel(body, pool, node, direction, quiet),
+    showNode(node, direction, quiet = false) {
+      const models = caches.get("models");
+      if (models && models !== node && models.parentElement === body && models.querySelector("[data-model-detail], [data-model-draft]")) {
+        const top = body.scrollTop, left = body.scrollLeft;
+        const field = editors.get(models);
+        positions.set(models, () => {
+          if (field && models.contains(field)) field.focus({ preventScroll: true });
+          body.scrollTop = top;
+          body.scrollLeft = left;
+        });
+      }
+      showSettingsPanel(body, pool, node, direction, quiet, positions.get(node));
+      positions.delete(node);
+    },
     stampOf: (section) => {
       const row = navRows().find((item) => item.dataset.settingsSection === section) || null;
       return row && (row.dataset.settingsGeneration || row.dataset.settingsDigest)
@@ -262,15 +336,9 @@ function createSettingsPanel(navRoot: HTMLElement, bodyRoot: HTMLElement, option
       const page = new DOMParser().parseFromString(html, "text/html");
       const wrap = settingsContentOf(page) as HTMLElement;
       wrap.dataset.settingsPanel = section;
-      wrap.dataset.settingsSource = fetchPath || options.sectionPath(section);
+      setPanelAddress(wrap, options.sectionPath(section), fetchPath);
       const stamp = panel.stampOf(section);
       if (stamp) wrap.dataset.settingsStamp = stamp;
-      if (fetchPath) {
-        const address = new URL(fetchPath, location.origin);
-        wrap.dataset.settingsAddress = fetchPath;
-        wrap.dataset.settingsSearch = address.search;
-        wrap.dataset.settingsHash = address.hash;
-      }
       if (keep) for (const [key, value] of Object.entries(keep)) if (value !== undefined) wrap.dataset[key] = value;
       const before = caches.get(section);
       if (before) disposePage(before);
@@ -282,8 +350,8 @@ function createSettingsPanel(navRoot: HTMLElement, bodyRoot: HTMLElement, option
       bindEmbed(wrap, options);
     },
   };
-  const loadSection = (section: string, fetchPath?: string, fresh = false) =>
-    fetchSettingsSection(panel, section, fetchPath, fresh);
+  const loadSection = (section: string, fetchPath?: string, load?: SectionLoad) =>
+    fetchSettingsSection(panel, section, fetchPath, load);
   const reread = async (root: HTMLElement) => {
     const section = root.dataset.settingsPanel!,
       source = root.dataset.settingsSource || options.sectionPath(section);
@@ -291,19 +359,20 @@ function createSettingsPanel(navRoot: HTMLElement, bodyRoot: HTMLElement, option
       settingsSource: root.dataset.settingsSource,
       settingsSearch: root.dataset.settingsSearch,
       settingsHash: root.dataset.settingsHash,
+      settingsMoved: root.dataset.settingsMoved,
     };
+    const current = () => caches.get(section) === root && root.isConnected && !root.hidden &&
+      root.dataset.settingsSource === keep.settingsSource;
     const lifetime = retained.get(root);
     if (lifetime && !(await lifetime.beforeReplace())) return;
     try {
-      const html = await molisWorkRequest<string>(source, { as: "text", headers: { Accept: "text/html" } });
-      await ensurePageScripts(html);
-      if (html.includes("data-kit-settings")) await globalThis.molisWorkLoadKit();
-      if (caches.get(section) !== root || !root.isConnected) return;
+      const html = await readEmbeddedSection(section, source, current);
+      if (!current() || html === undefined) return;
       const scroll = body.scrollTop;
       panel.loadFromHtml(section, html, root.dataset.settingsAddress, true, keep);
       body.scrollTop = scroll;
     } catch {
-      if (caches.get(section) === root) void loadSection(section, root.dataset.settingsAddress, true);
+      if (current()) void loadSection(section, root.dataset.settingsAddress, { fresh: true, moved: !!keep.settingsMoved });
     }
   };
   body.addEventListener("molis-work:settings-reread", (event) => {
@@ -328,7 +397,7 @@ function createSettingsPanel(navRoot: HTMLElement, bodyRoot: HTMLElement, option
     replaceRoot(before: HTMLElement, after: HTMLElement) {
       const section = before.dataset.settingsPanel!;
       if (caches.get(section) !== before) return;
-      for (const key of ["settingsPanel", "settingsSource", "settingsAddress", "settingsSearch", "settingsHash"]) {
+      for (const key of ["settingsPanel", "settingsSource", "settingsAddress", "settingsSearch", "settingsHash", "settingsMoved"]) {
         if (before.dataset[key] !== undefined) after.dataset[key] = before.dataset[key];
       }
       disposePage(before);
@@ -556,12 +625,13 @@ function resolveGlobalSettingsRequest(href: string, projectId: string, projectPr
     settingsRow(section)?.dataset.settingsFormOwner ||
     (section === "appearance" && pathname === "/settings/appearance")
   )
-    return { section, fetchPath: undefined };
+    return { section, fetchPath: undefined, moved: !!moved };
   if (!fromPage && projectId && settingsRow(section)?.dataset.settingsPluginPage !== undefined)
     url.searchParams.set("project", projectId);
   const page = pathname.replace(/^\/settings\//, "").split("/")[0];
   return {
     section,
+    moved: !!moved,
     fetchPath:
       pathname +
       (fromPage === true ? keptAddress(url, GLOBAL_DEFAULTS, GLOBAL_QUERY_EXTRAS, page) : url.search + url.hash),
@@ -587,7 +657,7 @@ function bindSettingsKindPanel(
           kind,
           preset: "general",
           sectionPath: (section) =>
-            (section === "general" ? projectPrefix + "/settings" : projectPrefix + "/settings/" + section) + "?embed=1",
+            section === "general" ? projectPrefix + "/settings" : projectPrefix + "/settings/" + section,
         };
   return createSettingsPanel(
     document.querySelector<HTMLElement>("[data-directory-panel=" + kind + "]")!,
@@ -696,7 +766,7 @@ export const createSettingsDirectory = (host: DirectoryHost) => {
       nav.opened = { kind: "settings", section: resolved.section };
       setDirectory?.("settings", true, true);
       setExclusive?.("settings");
-      void globalSettings.loadSection(resolved.section, resolved.fetchPath);
+      void globalSettings.loadSection(resolved.section, resolved.fetchPath, { moved: resolved.moved });
       return true;
     },
   };
@@ -711,7 +781,7 @@ export const createSettingsDirectory = (host: DirectoryHost) => {
       panel.drop(section);
       if (panel.getActive() !== section) continue;
       if (settingsRow(section, kind)) {
-        if (!host.coverKind || host.coverKind() === kind) void panel.loadSection(section, undefined, true);
+        if (!host.coverKind || host.coverKind() === kind) void panel.loadSection(section, undefined, { fresh: true });
       } else void panel.loadSection(first);
     }
   };
@@ -750,6 +820,7 @@ export function showSettingsPanel(
   node: HTMLElement,
   turnDirection?: string,
   quiet = false,
+  restore?: () => void,
 ) {
   if (!body || !node) return;
   if (node.ownerDocument !== document) document.adoptNode(node);
@@ -771,7 +842,9 @@ export function showSettingsPanel(
   if (hadPanel && node.matches("[data-settings-panel]")) {
     globalThis.molisCraft?.turn?.(node, turnDirection === "back");
   }
+  if (restore) return restore();
   const resetScroll = () => {
+    if (node.parentElement !== body || node.hidden) return;
     body.scrollTop = 0;
     body.scrollLeft = 0;
   };

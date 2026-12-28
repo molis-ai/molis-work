@@ -66,9 +66,9 @@ function world(options: { add?: (name: string) => void | Promise<void>; send?: (
   return { store, platform, service, settled, call, /** The plugin with the answers and the list leaves, or comes back. */ away: (left = true) => { if (left) leave(); else come(); },
     /** When it starts next, as the one table of the project lists it. */ upcoming: async () => (await call(w.autoRunning, {})).items.flatMap(row => row.next_at ?? []),
     /** What another computer of the person's sends, over what is kept here. */
-    sync: (kind: "workflow" | "run", record: Record<string, string | number | null>) => workflowsCollection(PROJECT, { register: entry => { platform.times.set(entry.entry_key, entry.due_at); return entry; } })
+    sync: (kind: "workflow" | "run", record: Record<string, string | number | null>, remove = false) => workflowsCollection(PROJECT, { register: entry => { platform.times.set(entry.entry_key, entry.due_at); return entry; } })
       .create(db as never, { spaceId: "space", project: () => ({ title: "项目" }), canUploadProject: () => true, authorize() {}, hasArtifact: () => true } as never)
-      .apply(JSON.stringify([PROJECT, kind, record[`${kind}_id`]]), { format: 1, spaceId: "space", project: { id: PROJECT, title: "项目" }, record: { ...db.prepare(`SELECT * FROM workflow_${kind === "run" ? "runs" : "definitions"} WHERE ${kind}_id=?`).get(record[`${kind}_id`]!), ...record } }), decide, get, runs, open, due, last, sent, added, as, people: (...ids: string[]) => { people = ids.map(id => ({ id, name: `人${id}` })); } };
+      .apply(JSON.stringify([PROJECT, kind, record[`${kind}_id`]]), remove ? null : { format: 1, spaceId: "space", project: { id: PROJECT, title: "项目" }, record: { ...db.prepare(`SELECT * FROM workflow_${kind === "run" ? "runs" : "definitions"} WHERE ${kind}_id=?`).get(record[`${kind}_id`]!), ...record } }), decide, get, runs, open, due, last, sent, added, as, people: (...ids: string[]) => { people = ids.map(id => ({ id, name: `人${id}` })); } };
 }
 
 /** The Assistant as a step hands work to it: for nobody but the person. */
@@ -120,8 +120,38 @@ test("a run of the same time that came from another computer is not this one's, 
   await s.open(id); s.people("1", "2");
   s.sync("run", { run_id: "run-elsewhere", workflow_id: id, title: "理报名", state: "done", definition_json: "[]", steps_json: "[]", by_json: JSON.stringify({ kind: "time", at }), created_at: when, updated_at: when });
   assert.equal((await s.get(id)).auto?.elsewhere, when);
+  assert.equal((await s.call(w.autoRunning, {})).items[0]!.last, undefined, "the local history excludes runs imported from another computer");
   await s.due(id, at);
   assert.deepEqual([(await s.runs(id)).length, s.added], [2, ["人2"]]);
+});
+
+test("the automatic overview keeps the last run after a full page of manual runs", async () => {
+  const s = world(), { workflow_id: id } = await made(s, [read] as never);
+  await s.open(id);
+  await s.due(id);
+  const { run } = await s.last(id);
+  for (let index = 0; index < 20; index++) {
+    await s.call(w.start, { id });
+    await s.settled();
+  }
+  assert.equal((await s.runs(id)).length, 21);
+  assert.deepEqual((await s.call(w.autoRunning, {})).items[0]!.last, { at: run.created_at, state: "done" });
+});
+
+test("removing a workflow through sync stops its local automatic run and returns the grant", async () => {
+  const s = world(), { workflow_id: id } = await made(s, flow(letter));
+  await s.open(id);
+  s.people("1");
+  await s.due(id);
+  const { run } = await s.last(id);
+  assert.equal(run.state, "waiting");
+  s.platform.times.delete("overview:refresh");
+  s.sync("workflow", { workflow_id: id }, true);
+  assert.equal(s.store.run(run.run_id).state, "stopped");
+  assert.equal(s.platform.times.has("overview:refresh"), true);
+  await s.call(w.autoWake, { entry_key: "overview:refresh", due_at: nextTime() }, plugin);
+  await s.settled();
+  assert.deepEqual([s.platform.times.has(`start:${id}`), s.platform.grants.has(id), await s.upcoming()], [false, false, []]);
 });
 
 test("a run that stops for the person tells them once and how much waits; what they send goes out on their press, and the rest goes on as the workflow", async () => {
@@ -447,6 +477,18 @@ test("work with tools that the person had begun when this computer stopped is le
     await s.call(w.answer, { id: run_id, step: "step-work1", item: "1", answer: "again" } as never); await s.settled();
     assert.deepEqual([before, after, (await one()).state, (await s.last(id)).items[EACH]![0]!.steps[1]!.state], [["work"], [], "done", "waiting"], `${stood}: the same conversation, and what comes after it`);
   }
+});
+
+test("An edit begun before the first approval is checked against the new grant at commit", async t => {
+  const s = world(), { workflow_id: id } = await made(s);
+  await s.open(id);
+  // The edit's initial read sees no grant. Its write sees the one approved in between.
+  t.mock.method(s.store, "auto", () => undefined, { times: 1 });
+  await s.call(w.update, { id, steps: flow(add(), letter) } as never);
+  const { auto } = await s.get(id);
+  assert.equal(auto?.on, false);
+  assert.deepEqual(auto?.added?.map(item => item.title), ["信箱 · 发信"]);
+  assert.equal(s.platform.times.has(`start:${id}`), false);
 });
 
 test("two windows save at once, one more thing to do and another time: what is saved last is weighed with what the other left", async () => {

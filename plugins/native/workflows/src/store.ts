@@ -1,5 +1,5 @@
 import { PAGE_REQUEST_PROPERTIES, compareTupleKeys, finishMappedPage, pageOutputSchema, pageWindow } from "@molis-ai/molis-work-plugin-sdk";
-import type { PartitionPluginDatabaseDeclaration, PluginWriteOptions } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { PartitionPluginDatabaseDeclaration, PluginRequestWriter, PluginWriteOptions } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { workflowsErrors } from "./errors.js";
 import { countsAsDone, isSettled, mergedRun, newRun, nextUpdatedAt, OPEN_RUN_STATES, runOf, stoppedItem, stoppedRun, type RunItem, type RunState, type RunStep, type Workflow, type WorkflowRun } from "./run.js";
@@ -90,6 +90,8 @@ export function choicePage<T>(values: readonly T[], request: PageRequest, keyOf:
 
 export type WorkflowsSqlValue = string | number | null;
 export interface WorkflowsSql {
+  /** The sync projection never accepts adoption requests. */
+  readonly requests?: PluginRequestWriter;
   get(sql: string, parameters?: readonly WorkflowsSqlValue[]): Readonly<Record<string, unknown>> | null | undefined;
   all(sql: string, parameters?: readonly WorkflowsSqlValue[]): readonly Readonly<Record<string, unknown>>[];
   run(sql: string, parameters?: readonly WorkflowsSqlValue[]): { changes: number | bigint };
@@ -113,6 +115,11 @@ export class WorkflowsStore {
   constructor(private readonly db: WorkflowsSql, private readonly release: () => void = () => {}) {}
 
   close(): void { this.release(); }
+
+  get requests(): PluginRequestWriter {
+    if (!this.db.requests) throw workflowsErrors.unavailable("Workflow request records unavailable", { key: "common.error.unavailable" });
+    return this.db.requests;
+  }
 
   private rows<T>(sql: string, parameters?: readonly WorkflowsSqlValue[]): T[] { return this.db.all(sql, parameters) as unknown as T[]; }
 
@@ -189,6 +196,13 @@ export class WorkflowsStore {
     this.db.run("INSERT INTO workflow_runs (run_id, workflow_id, title, state, definition_json, steps_json, by_json, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
       [run.run_id, run.workflow_id, run.title, run.state, JSON.stringify(run.definition), JSON.stringify(run.steps), by ? JSON.stringify(by) : null, run.created_at, run.updated_at]);
     return run;
+  }
+
+  /** Most recent run covered by this computer's automatic schedule, even after many manual runs. */
+  lastAutomaticRun(workflowId: string): Pick<RunSummary, "state" | "created_at"> | undefined {
+    return this.rows<Pick<RunSummary, "state" | "created_at">>(`SELECT state, created_at FROM workflow_runs
+      WHERE workflow_id = ? AND by_json IS NOT NULL AND by_json ->> 'taken' IS NULL
+      AND run_id NOT IN (SELECT run_id FROM workflow_imported_runs) ORDER BY created_at DESC, run_id DESC LIMIT 1`, [workflowId])[0];
   }
 
   /** The runs of one workflow made here that have not come to their end. */

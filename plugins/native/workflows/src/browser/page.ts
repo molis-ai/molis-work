@@ -9,7 +9,7 @@ import type { StepGaps } from "../uses.js";
 import type { AutoLook, AutoView } from "../auto-actions.js";
 import type { Ability, JudgeRule, ObjectSource, StepRoles } from "../catalog.js";
 import type { RunItem, Workflow } from "../run.js";
-import type { WorkflowStep } from "../shape.js";
+import type { WorkflowStart, WorkflowStep } from "../shape.js";
 import type { RunSummary, WorkflowSummary } from "../store.js";
 
 export interface WorkflowsHost extends Pick<UiPluginClientHost<HTMLElement, HTMLDialogElement>, "bindDirectoryPage" | "root" | "route" | "pluginRoute" | "pluginId" | "readRefusal" | "scope" | "onRefresh" | "showToast" | "openItem" | "openBeside" | "recordSelected" | "sendCard" | "grantCard" | "returns" | "reviews" | "invokeAction" | "actionAvailability"> {}
@@ -52,7 +52,7 @@ export interface Ui {
   sources: readonly ObjectSource[];
   objects: PickedObject[] | null;
   /** The sources that hold more than was read so far, each with where it goes on; they are read when the person looks for something by name. */
-  rest: { readonly source: ObjectSource; readonly cursor: string }[];
+  rest: { readonly source: ObjectSource; readonly cursor: string | null; readonly failed?: true }[];
   /** More is being read just now. */
   seeking: boolean;
   rules: readonly JudgeRule[] | null;
@@ -102,6 +102,8 @@ export interface WorkflowsPage {
   timing?: { readonly box: HTMLElement; readonly life: AbortController; readonly editor: Pick<RecurrenceEditor, "value" | "usable"> };
   /** Saves go out one after another, so the last thing typed is the last thing kept. */
   saving: Promise<unknown>;
+  /** Fields to retry after a failed save. An empty patch retries only the subsequent read. */
+  retry?: { id: string; patch: { title?: string; steps?: readonly WorkflowStep[]; start?: WorkflowStart | null } };
   typed: { timer: ReturnType<typeof setTimeout>; run: () => void } | null;
 }
 
@@ -167,7 +169,7 @@ async function readObjects(page: WorkflowsPage, from: readonly { readonly source
       return items.map((entry): PickedObject => ({ owner: source.owner, group: source.group, kind: entry.subject.kind, id: entry.subject.id, title: entry.title || t.text("workflows.page.untitled") }));
     } catch {
       // What could not be read on is not all there is: it is gone on with the next time something is typed.
-      if (cursor !== null) rest.push({ source, cursor });
+      rest.push({ source, cursor, failed: true });
       return [];
     }
   }));
@@ -181,11 +183,13 @@ export async function seekObjects(page: WorkflowsPage, show: () => void): Promis
   if (ui.seeking || !ui.objects) return;
   ui.seeking = true;
   try {
-    for (let pages = 0; ui.rest.length && ui.query.trim() && pages < PAGES_AT_ONCE; pages++) {
-      const { items, rest } = await readObjects(page, ui.rest);
-      const stuck = !items.length && rest.length === ui.rest.length;
-      ui.objects.push(...items); ui.rest = rest;
-      if (stuck) break;
+    let pending = ui.rest;
+    const failed: Ui["rest"] = [];
+    for (let pages = 0; pending.length && ui.query.trim() && pages < PAGES_AT_ONCE; pages++) {
+      const { items, rest } = await readObjects(page, pending);
+      failed.push(...rest.filter(one => one.failed));
+      pending = rest.filter(one => !one.failed);
+      ui.objects.push(...items); ui.rest = [...pending, ...failed];
       show();
     }
   } finally { ui.seeking = false; show(); }

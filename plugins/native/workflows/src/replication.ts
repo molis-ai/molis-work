@@ -1,4 +1,4 @@
-import { definePluginSyncErrors, isIsoTimestamp, mergeOwnFields, splitRequiredFields, sqlPlaceholders } from "@molis-ai/molis-work-plugin-sdk";
+import { canonicalJsonText, definePluginSyncErrors, isIsoTimestamp, mergeOwnFields, splitRequiredFields, sqlPlaceholders } from "@molis-ai/molis-work-plugin-sdk";
 import { exceedsCharacters } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import type { PluginSyncCollectionDefinition, PluginSyncBusinessDatabase } from "@molis-ai/molis-work-contracts/platform/plugin-sync";
 import { OVERVIEW_REFRESH_ENTRY_KEY, type PluginDueClient, type PluginSyncDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -57,6 +57,20 @@ export function workflowsCollection(partition: string, due?: Pick<PluginDueClien
     const [projectId, kind, ...ids] = parts as [string, Kind, ...string[]];
     return { projectId, kind, ids };
   };
+  const stopAutomaticRuns = (id: string) => {
+    const store = new WorkflowsStore({
+      get: (sql, values = []) => db.prepare(sql).get(...values),
+      all: (sql, values = []) => db.prepare(sql).all(...values),
+      run: (sql, values = []) => { db.prepare(sql).run(...values); return db.prepare("SELECT changes() AS changes").get() as { changes: number }; },
+    });
+    const turned = store.auto(id);
+    if (!turned?.on) return;
+    const at = new Date().toISOString();
+    store.setAuto(id, { ...turned, on: false, note: { kind: "changed", by: "computer", at } });
+    for (const run of store.openRuns(id)) if (goesByItself(run)) store.stopRun(run.run_id);
+    // Its times and its permission are given back by the plugin itself, which this wakes.
+    due?.register({ entry_key: OVERVIEW_REFRESH_ENTRY_KEY, due_at: at });
+  };
   const local = (kind: Kind, ids: readonly string[]): Row | null => (db.prepare("SELECT * FROM " + KEPT[kind].table + whereOf(kind)).get(...ids) as Row | undefined) ?? null;
   return {
     authorizeKey(key){context.project(decode(key).projectId);},
@@ -91,6 +105,7 @@ export function workflowsCollection(partition: string, due?: Pick<PluginDueClien
         throw syncError("busy", "workflows.error.sync_run_open");
       }
       if (value === null) {
+        if (kind === "workflow") stopAutomaticRuns(id);
         db.prepare("DELETE FROM " + table + whereOf(kind)).run(...ids);
         if (kind === "run") db.prepare("DELETE FROM workflow_run_items WHERE run_id=?").run(id);
         return;
@@ -112,13 +127,7 @@ export function workflowsCollection(partition: string, due?: Pick<PluginDueClien
         .run(...values);
       // Another computer changed what it does, or when: it does not go on by itself here until the person has looked (decision 119).
       if (kind === "workflow" && current && ["steps_json", "start_json", "title", "deleted"].some(column => current[column] !== record[column])) {
-        const store = new WorkflowsStore({ get: (sql, values = []) => db.prepare(sql).get(...values), all: (sql, values = []) => db.prepare(sql).all(...values), run: (sql, values = []) => { db.prepare(sql).run(...values); return db.prepare("SELECT changes() AS changes").get() as { changes: number }; } }), turned = store.auto(id);
-        if (turned?.on) {
-          store.setAuto(id, { ...turned, on: false, note: { kind: "changed", by: "computer", at: new Date().toISOString() } });
-          for (const run of store.openRuns(id)) if (goesByItself(run)) store.stopRun(run.run_id);
-          // Its times and its permission are given back by the plugin itself, which this wakes.
-          due?.register({ entry_key: OVERVIEW_REFRESH_ENTRY_KEY, due_at: new Date().toISOString() });
-        }
+        stopAutomaticRuns(id);
       }
       if(kind === "run") db.prepare("INSERT OR IGNORE INTO workflow_imported_runs(run_id) VALUES (?)").run(id);
     },
@@ -179,7 +188,8 @@ function validate(kind: Kind, raw: Record<string, unknown>): void {
   if (typeof raw.title !== "string" || kind !== "item" && (raw.title !== raw.title.trim() || !isIsoTimestamp(raw.created_at)) || !isIsoTimestamp(raw.updated_at)) invalid();
   if (kind === "item") {
     if (!Number.isSafeInteger(raw.position) || Number(raw.position) < 0 || !["queued", "skipped", ...RUN_STATES].includes(raw.state as string)) invalid();
-    try { JSON.parse(raw.value_json as string); } catch { return invalid(); }
+    if (typeof raw.value_json !== "string") invalid();
+    try { JSON.parse(raw.value_json); } catch { return invalid(); }
     if (!stepStates(raw.steps_json)) invalid();
     return;
   }
@@ -190,7 +200,7 @@ function validate(kind: Kind, raw: Record<string, unknown>): void {
     if (!Array.isArray(raw)) return invalid();
     let steps: ReturnType<typeof parseSteps>;
     try { steps = parseSteps(raw); } catch { return invalid(); }
-    return JSON.stringify(identities(steps)) === JSON.stringify(identities(raw)) ? steps : invalid();
+    return canonicalJsonText(JSON.parse(JSON.stringify(steps))) === canonicalJsonText(raw) ? steps : invalid();
   };
   // When it starts, and what started a run, are read as saved too.
   const kept = <T>(json: unknown, read: (value: unknown) => T): void => { if (json === null) return; try { if (JSON.stringify(read(JSON.parse(json as string))) === undefined) invalid(); } catch { invalid(); } };
@@ -203,7 +213,12 @@ function validate(kind: Kind, raw: Record<string, unknown>): void {
     const definition = laneSteps(stepsOf(raw.definition_json));
     if (typeof raw.run_id !== "string" || !raw.run_id || typeof raw.workflow_id !== "string" || !raw.workflow_id || !RUN_STATES.includes(raw.state as RunState)) invalid();
     if (!standFor(stepStates(raw.steps_json), definition)) invalid();
-    kept(raw.by_json, value => { const by = value as { kind?: unknown; at?: unknown } | null; return (by?.kind === "time" || by?.kind === "change") && isIsoTimestamp(by.at) ? by : undefined; });
+    kept(raw.by_json, by => {
+      if (!record(by) || !isIsoTimestamp(by.at) || by.taken !== undefined && by.taken !== true) return undefined;
+      if (by.kind === "time") return by.from === undefined ? by : undefined;
+      if (by.kind !== "change") return undefined;
+      return by.from === undefined || Array.isArray(by.from) && by.from.every(id => typeof id === "string" && !!id) ? by : undefined;
+    });
   }
 }
 
@@ -212,15 +227,21 @@ type StepStates = readonly { readonly step_id: string }[];
 function validStepPresentation(presentation: unknown): boolean {
   if (presentation === undefined) return true;
   if (!record(presentation)) return false;
+  if (presentation.title !== undefined && typeof presentation.title !== "string" || presentation.summary !== undefined && typeof presentation.summary !== "string") return false;
   if (presentation.link === undefined) return true;
   return record(presentation.link) && typeof presentation.link.label === "string" && !!presentation.link.label.trim() && isInternalHref(presentation.link.href);
+}
+function validPendingSend(send: unknown): boolean {
+  if (send === undefined) return true;
+  return record(send) && record(send.action) && typeof send.action.provider_id === "string" && typeof send.action.capability_id === "string"
+    && record(send.input) && Number.isSafeInteger(send.version) && Number(send.version) > 0;
 }
 /** The steps of a run or of one thing as they are kept, or nothing when they are not what this version writes. */
 function stepStates(json: unknown): StepStates | undefined {
   if (typeof json !== "string") return undefined;
   let steps: unknown;
   try { steps = JSON.parse(json); } catch { return undefined; }
-  return Array.isArray(steps) && steps.every(step => record(step) && typeof step.step_id === "string" && STEP_STATES.includes(step.state as string) && validStepPresentation(step.presentation))
+  return Array.isArray(steps) && steps.every(step => record(step) && typeof step.step_id === "string" && STEP_STATES.includes(step.state as string) && validStepPresentation(step.presentation) && validPendingSend(step.send))
     ? steps as StepStates : undefined;
 }
 const standFor = (states: StepStates | undefined, definition: readonly WorkflowStep[]) => states?.length === definition.length && states.every((state, index) => state.step_id === definition[index]!.step_id);
@@ -229,12 +250,6 @@ function fitsRun(record: Record<string, unknown>, run: Row): boolean {
   const step = (JSON.parse(run.definition_json as string) as WorkflowStep[]).find(one => one.step_id === record.step_id);
   return step?.type === "each" && standFor(stepStates(record.steps_json), laneSteps(step.steps));
 }
-
-/** Every step's and path's own id, in the order they are written. */
-const identities = (steps: readonly (Partial<WorkflowStep> | null | undefined)[]): unknown[] => steps.flatMap(step => {
-  const paths = step && "paths" in step && Array.isArray(step.paths) ? step.paths : [];
-  return [step?.step_id, ...paths.flatMap(path => [path?.path_id, ...(Array.isArray(path?.steps) ? identities(path.steps) : [])]), ...(step && "steps" in step && Array.isArray(step.steps) ? identities(step.steps) : [])];
-});
 
 function invalid(): never { throw syncError("invalid", "workflows.error.sync_record_invalid"); }
 

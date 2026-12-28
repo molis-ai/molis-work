@@ -81,8 +81,8 @@ export function workflowsTestPorts(store: WorkflowsStore, service: ActionClient,
       find: async reference => (await service.discover(nested(control))).find(row => row.capability_id === reference.capability_id && (!reference.provider_id || row.provider.provider_id === reference.provider_id)),
       invoke: (reference, input) => service.invoke(nested(control), reference, input),
       check: async (reference: ActionReference, input: unknown) => {
-        const view = (await service.discover(nested(control))).find(row => row.capability_id === reference.capability_id);
-        if (!view) throw new ActionError("actions.dependency_missing", "这项动作不可用", { text_key: "" });
+        const view = (await service.discover(nested(control))).find(row => row.capability_id === reference.capability_id && (!reference.provider_id || row.provider.provider_id === reference.provider_id));
+        if (!view) throw new ActionError("actions.dependency_missing", "Action unavailable", { text_key: "common.error.unavailable" });
         assertActionInput(view.action.input_schema, input);
       },
       hand: async work => {

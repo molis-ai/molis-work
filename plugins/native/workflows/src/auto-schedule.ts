@@ -7,7 +7,7 @@ import { nextRecurrenceTimes, objectSchema as object } from "@molis-ai/molis-wor
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { addsNothing, agreedKeys, agreementOf, beyond, usesOf, versionOf, type AbilityNow, type AutoNote, type AutoRecord } from "./auto.js";
 import { objectSourcesOf } from "./catalog.js";
-import { WORKFLOWS_PLUGIN_ID, workflowsErrors } from "./errors.js";
+import { asCodedError, WORKFLOWS_PLUGIN_ID, workflowsErrors } from "./errors.js";
 import type { ActionReach, Executor } from "./execute.js";
 import { goesByItself, OPEN_RUN_STATES, type Workflow, type WorkflowRun } from "./run.js";
 import type { WorkflowStart } from "./shape.js";
@@ -98,7 +98,15 @@ export interface AutoRegistrationDeps {
 }
 
 export const nowIso = () => new Date().toISOString();
-export const foundWorkflow = (store: WorkflowsStore, workflowId: string): Workflow | undefined => { try { return store.get(workflowId); } catch { return undefined; } };
+function existing<T>(read: () => T): T | undefined {
+  try { return read(); }
+  catch (error) {
+    if (asCodedError(error)?.code === "workflows.not_found") return undefined;
+    throw error;
+  }
+}
+export const foundWorkflow = (store: WorkflowsStore, workflowId: string) => existing(() => store.get(workflowId));
+export const foundRun = (store: WorkflowsStore, runId: string) => existing(() => store.run(runId));
 export const nextRunAt = (workflow: Workflow): string | null => workflow.start?.time ? nextRecurrenceTimes(workflow.start.time, Date.now())[0]?.at ?? null : null;
 
 /** Whether it starts by itself now: the person's record here, nothing added since, and the platform's grant for that very version. */
@@ -123,8 +131,8 @@ export const chainOfRuns = (store: WorkflowsStore, runIds: readonly string[], se
   const chain = new Map<string, WorkflowRun>();
   for (const runId of runIds) if (!seen.has(runId)) {
     seen.add(runId);
-    let run: WorkflowRun;
-    try { run = store.run(runId); } catch { continue; }
+    const run = foundRun(store, runId);
+    if (!run) continue;
     chain.set(run.workflow_id, run);
     if (run.by?.kind === "change") for (const [id, before] of chainOfRuns(store, run.by.from ?? [], seen)) if (!chain.has(id)) chain.set(id, before);
   }
@@ -195,7 +203,7 @@ export function createAutoRegistration({ parts, stopOwn, dealt, watch }: AutoReg
     const record = store.auto(workflow.workflow_id), on = isAutoOn(ports, workflow, record);
     if (!workflow.start && !record) return null;
     const stopped = !!record?.on && !addsNothing(record), added = stopped ? addedToAgreement(record, workflow, ability) : [];
-    const steps = new Map(flatSteps(workflow.steps).map(step => [step.step_id, step])), last = store.runsPage(workflow.workflow_id, { page_size: 1 }).items[0]?.created_at ?? "";
+    const steps = new Map(flatSteps(workflow.steps).map(step => [step.step_id, step])), last = store.lastAutomaticRun(workflow.workflow_id)?.created_at ?? "";
     const missed = on ? missedSince(ports, workflow.workflow_id, last) : undefined, elsewhere = store.ranElsewhere(workflow.workflow_id);
     return { on, next: on ? nextRunAt(workflow) : null,
       ...(stopped ? { added: added.map(({ step_id, how }) => ({ ...(step_id ? { step_id } : {}), title: how(step_id ? stepTitle(steps.get(step_id)!) : "") })) } : {}),
@@ -283,7 +291,7 @@ export function createAutoRegistration({ parts, stopOwn, dealt, watch }: AutoReg
 
   /** What starts by itself here, or no longer does for a reason the person has not dealt with, for the one table of the project (`automatic.read`). */
   const running = (): SelfRunning[] => ports.read(store => store.autos()).flatMap(workflowId => {
-    const { workflow, last, open } = ports.read(store => ({ workflow: foundWorkflow(store, workflowId), last: store.runsPage(workflowId, { page_size: 20 }).items.find(goesByItself), open: store.openRuns(workflowId).filter(goesByItself) }));
+    const { workflow, last, open } = ports.read(store => ({ workflow: foundWorkflow(store, workflowId), last: store.lastAutomaticRun(workflowId), open: store.openRuns(workflowId).filter(goesByItself) }));
     if (!workflow?.start) return [];
     const { time, watch } = workflow.start, on = starts(workflowId), waits = open.some(run => waitsInRun(ports, run).size > 0) || turnedOff(workflowId);
     if (!time && !watch || !on && !waits) return [];

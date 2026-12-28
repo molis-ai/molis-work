@@ -70,7 +70,7 @@ export const workflowsManifest: PluginManifest = {
   sync: workflowsSync,
   name: "工作流",
   name_text: { key: "workflows.directory.name" },
-  summary: "Combine available plugin actions into a workflow with AI steps, conditional branches, or item-by-item loops, and run manually or automatically.", summary_text: { key: "workflows.directory.summary" },
+  summary: "Combine plugin actions, AI steps, and conditions. Run the workflow manually, on a schedule, or when a selected item changes.", summary_text: { key: "workflows.directory.summary" },
   market: { category: "automate" },
   publisher: { publisher_id: "molis" },
   entrypoints: [{ deployment: "local", entrypoint: "./index.mjs" }],
@@ -78,8 +78,8 @@ export const workflowsManifest: PluginManifest = {
     { permission: "artifact:write", reason: "将所选内容保存为「成果」中的固定版本", reason_text: { key: "workflows.permission.artifact-write.reason" } },
     { permission: "storage:private", reason: "在这台电脑上保存工作流及历次运行记录", reason_text: { key: "workflows.permission.storage-private.reason" } },
     { permission: "workflows:read", reason: "读取当前空间的工作流及运行进度", reason_text: { key: "workflows.permission.workflows-read.reason" } },
-    { permission: "workflows:write", reason: "创建和编辑工作流，以及启动、控制和推进运行", reason_text: { key: "workflows.permission.workflows-write.reason" } },
-    { permission: "actions:delegate", reason: "按本次运行获得的权限执行步骤和判断规则；自动运行仅限你已授权的范围", reason_text: { key: "workflows.permission.actions-delegate.reason" } },
+    { permission: "workflows:write", reason: "创建、修改或删除工作流，启动、继续或停止运行。", reason_text: { key: "workflows.permission.workflows-write.reason" } },
+    { permission: "actions:delegate", reason: "使用本次运行获准的权限执行步骤和判断规则。自动运行只执行你已授权的操作。", reason_text: { key: "workflows.permission.actions-delegate.reason" } },
     // Decision 87 A2 / U-01: Feed items may come from connected private external accounts, so reading Feed stations requires an explicit
     // `feed:read` declaration on any delegating plugin rather than passing via `scope_default`.
     { permission: "feed:read", reason: "在工作流读取「订阅」内容时访问相关消息", reason_text: { key: "workflows.permission.feed-read.reason" } },

@@ -138,8 +138,24 @@ test("a workflow is put together by hand: search what can be done, say what AI s
   await navigate(() => command("Page.navigate", { url: `${origin}/projects/${projectId}/?openPlugin=${WORKFLOWS_PLUGIN_ID}&openItem=${workflow.workflow_id}` }, sessionId));
   await browser.surfaceReady(WORKFLOWS_PLUGIN_ID);
   await waitFor("document.querySelector('[data-wf=start]')");
+  // A failed save must not start the previous version. Retrying preserves the new title and starts only the saved version.
+  const rejectWrite = browser.on("Fetch.requestPaused", async event => {
+    const requestId = String(event.requestId);
+    if ((event.request as { method: string }).method !== "POST") return void await command("Fetch.continueRequest", { requestId }, sessionId);
+    await command("Fetch.fulfillRequest", { requestId, responseCode: 503, responseHeaders: [{ name: "Content-Type", value: "application/json" }],
+      body: Buffer.from(JSON.stringify({ error: "Failure while saving" })).toString("base64") }, sessionId);
+  });
+  await command("Fetch.enable", { patterns: [{ urlPattern: `*/workflows/${workflow.workflow_id}`, requestStage: "Request" }] }, sessionId);
+  await evaluate("(() => { const title = document.querySelector('[data-wf-title]'); title.textContent = '重读一篇'; title.dispatchEvent(new InputEvent('input', { bubbles: true })); document.querySelector('[data-wf=start]').click(); })()");
+  await waitFor("document.querySelector('[data-failure-toast]')?.checkVisibility()", 15_000);
+  assert.equal((await web.get<{ total: number }>(`${path}/${workflow.workflow_id}/runs`)).total, 0);
+  assert.equal(await evaluate("document.querySelector('[data-wf-title]').textContent"), "重读一篇");
+  rejectWrite();
+  await command("Fetch.disable", {}, sessionId);
   await click("[data-wf=start]");
   await waitFor("document.querySelector('.wf-problem [data-wf=again]')", 20_000);
+  const retried = await web.get<{ items: { title: string }[] }>(`${path}/${workflow.workflow_id}/runs`);
+  assert.deepEqual(retried.items.map(run => run.title), ["重读一篇"]);
   assert.equal(await evaluate("document.querySelector('.wf-problem span').textContent"), pageText("zh", "workflows")("common.error.not-found"));
   const runs = async () => (await web.get<{ items: { run_id: string; updated_at: string }[] }>(`${path}/${workflow.workflow_id}/runs`)).items, [first] = await runs();
   await click("[data-wf=again]");

@@ -65,7 +65,10 @@ function plain(schema: Schema | undefined): Schema {
   if (!schema) return {};
   const branches = schema.anyOf ?? schema.oneOf;
   if (branches && !schema.properties) return { ...plain(branches.find(branch => branch.type !== "null")), ...(schema.title ? { title: schema.title } : {}) };
-  return schema.allOf ? schema.allOf.map(plain).reduce((all, one) => ({ ...all, ...one, properties: { ...all.properties, ...one.properties } }), schema) : schema;
+  return schema.allOf ? schema.allOf.map(plain).reduce((all, one) => ({
+    ...all, ...one, properties: { ...all.properties, ...one.properties },
+    required: [...(Array.isArray(all.required) ? all.required : []), ...(Array.isArray(one.required) ? one.required : [])],
+  }), schema) : schema;
 }
 
 function typeOf(schema: Schema): ValueType {
@@ -223,7 +226,7 @@ export function abilityGap(step: AbilityStep, ability: Ability | undefined): Ste
   if (ability.unconnected) return { why: "account" };
   if (!ability.available) return { why: "off", ...(ability.reason ? { reason: ability.reason } : {}) };
   for (const field of ability.fields) {
-    const source = step.input[field.name], fixed = source && !isStepValue(source) && "value" in source ? source.value : undefined;
+    const source = Object.hasOwn(step.input, field.name) ? step.input[field.name] : undefined, fixed = source && !isStepValue(source) && "value" in source ? source.value : undefined;
     if (field.required && (!source || fixed === "" || fixed === null)) return { why: "blank", field: field.name, title: field.title };
     if (fixed === undefined || fixed === null) continue;
     const type = Array.isArray(fixed) ? "list" : typeof fixed === "object" ? "object" : typeof fixed === "string" ? "text" : typeof fixed;

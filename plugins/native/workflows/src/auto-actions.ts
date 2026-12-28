@@ -6,6 +6,7 @@ import type { AutoNote, AutoRecord } from "./auto.js";
 import {
   chainOfRuns,
   createAutoRegistration,
+  foundRun,
   foundWorkflow,
   isAutoOn,
   KEY,
@@ -80,7 +81,7 @@ async function turnOffForCause(ctx: RunControlContext, workflowId: string, why: 
 async function handleWatchedChange(ctx: RunControlContext, workflowId: string, at: string, { works, led, others, gone }: PluginDueChange): Promise<void> {
   const { ports, commands } = ctx.parts;
   const { workflow, record, busy, from, back } = ports.read(store => {
-    const other = works.filter(runId => { try { return store.run(runId).workflow_id !== workflowId; } catch { return false; } }), chain = others ? new Map<string, WorkflowRun>() : chainOfRuns(store, other);
+    const other = works.filter(runId => { const run = foundRun(store, runId); return !!run && run.workflow_id !== workflowId; }), chain = others ? new Map<string, WorkflowRun>() : chainOfRuns(store, other);
     // Only another plugin stands between: it is not told which.
     const round = !others && chainOfRuns(store, led).has(workflowId);
     return { workflow: foundWorkflow(store, workflowId), record: store.auto(workflowId), busy: store.openRuns(workflowId).length > 0, from: [...new Set([...other, ...led])], back: chain.has(workflowId) ? (({ workflow_id, title }) => ({ workflow_id, title }))([...chain.values()][0]!) : round ? {} : undefined };

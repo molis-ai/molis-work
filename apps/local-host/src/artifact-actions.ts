@@ -15,7 +15,7 @@ import {
   type ArtifactActionPorts, type ArtifactLinkKinds, type ArtifactPluginInput,
 } from "@molis-ai/molis-work-module-artifacts";
 import { createContextLedger, type ContextLedgerDatabase } from "@molis-ai/molis-work-module-context-ledger";
-import { openHomeSqliteFile, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
+import { assertExistingHomeSpace, openHomeSqliteFile, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
 import { documentImportConnections, documentImportConnectionStatus, documentImportOffers, importLocalArtifactDocument, readProjectReference } from "./artifact-document-import.js";
 import { artifactLinkKinds, artifactLinkSubjectActions, artifactProducerSources } from "./artifact-type-registry.js";
 import { projectArtifactDeclaration } from "./version-bodies.js";
@@ -162,38 +162,48 @@ function mergedArtifactLedgerQuery(runtime: MolisWorkProjectRuntime, home: strin
   const authorize = (access: { readonly scope: { readonly kind: string; readonly id: string } }, operation: string) =>
     operation === "read" && access.scope.kind === "personal" && access.scope.id === runtime.project_id;
   const main = createContextLedger(runtime.store.db, { authorize }).query;
-  const readPartitionLedgers = <T>(read: (query: ReturnType<typeof createContextLedger>["query"]) => T[]): T[] => {
+  const readPartitionLedgers = <T>(read: (query: ReturnType<typeof createContextLedger>["query"]) => T[], onIncomplete?: () => void): T[] => {
     const out: T[] = [];
     const seen = new Set<string>();
     for (const source of artifactProducerSources(runtime.project_id, home)) {
       if (!(source.artifacts?.links?.length)) continue;
       if (seen.has(source.plugin_id)) continue;
       seen.add(source.plugin_id);
-      let file: string;
       try {
         const scope = partitionPluginScope(home, runtime.project_id, source.plugin_id, source.plugin_id);
-        file = assertOwnPartitionFile(home, runtime.project_id, scope.assertOwnPath(scope.libraryPath()));
-      } catch { continue; }
-      let stat: ReturnType<typeof lstatSync>;
-      try { stat = lstatSync(file); } catch { continue; }
-      if (stat.isSymbolicLink() || !stat.isFile()) continue;
-      let db: ReturnType<typeof openHomeSqliteFile>;
-      try { db = openHomeSqliteFile(file, { readOnly: true }); } catch { continue; }
-      try {
-        if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='context_edges'").get()) continue;
-        const adapter: ContextLedgerDatabase = {
-          exec: sql => db.exec(sql),
-          prepare: sql => db.prepare(sql) as ReturnType<ContextLedgerDatabase["prepare"]>,
-          transaction: <V>(op: () => V) => Object.assign(() => op(), { immediate: () => op() }),
-        };
-        out.push(...read(createContextLedger(adapter, { authorize }).query));
-      } catch { /* unreadable partition library is skipped cleanly */ } finally { db.close(); }
+        const file = assertOwnPartitionFile(home, runtime.project_id, scope.libraryPath());
+        const stat = lstatSync(file, { throwIfNoEntry: false });
+        // Before the plugin first records a relation it may have no library or no ledger table.
+        if (!stat) continue;
+        if (!stat.isFile() || stat.nlink !== 1 || !stat.size) { onIncomplete?.(); continue; }
+        for (const suffix of ["-wal", "-shm", "-journal"]) assertOwnPartitionFile(home, runtime.project_id, file + suffix);
+        const db = openHomeSqliteFile(file, { readOnly: true });
+        try {
+          assertExistingHomeSpace(db, file, home);
+          if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='context_edges'").get()) continue;
+          const adapter: ContextLedgerDatabase = {
+            exec: sql => db.exec(sql),
+            prepare: sql => db.prepare(sql) as ReturnType<ContextLedgerDatabase["prepare"]>,
+            transaction: <V>(op: () => V) => Object.assign(() => op(), { immediate: () => op() }),
+          };
+          out.push(...read(createContextLedger(adapter, { authorize }).query));
+        } finally { db.close(); }
+      } catch { onIncomplete?.(); }
     }
     return out;
   };
   return {
     get: (access, key) => main.get(access, key) ?? readPartitionLedgers(ledger => { const found = ledger.get(access, key); return found ? [found] : []; })[0] ?? null,
-    list: (access, query) => [...main.list(access, query), ...readPartitionLedgers(ledger => ledger.list(access, query))],
+    list: (access, query, onIncomplete) => {
+      let edges: ReturnType<typeof main.list>;
+      try { edges = main.list(access, query); }
+      catch (error) {
+        if (!onIncomplete || error instanceof ActionError) throw error;
+        onIncomplete();
+        edges = [];
+      }
+      return [...edges, ...readPartitionLedgers(ledger => ledger.list(access, query), onIncomplete)];
+    },
     history: (access, key) => [...main.history(access, key), ...readPartitionLedgers(ledger => ledger.history(access, key))],
   };
 }

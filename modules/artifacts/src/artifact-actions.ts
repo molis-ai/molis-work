@@ -1,5 +1,5 @@
 import { ARTIFACT_FILE_IMPORT_ACTION, ARTIFACT_REFERENCE_SCHEMA, ARTIFACT_SUBJECT_KIND, artifactSubjectId, IMPORTED_DOCUMENT_SCHEMA_VERSION, importedDocumentFile, parseArtifactSubjectId, WORK_ASSET_VERSION_MAX_BYTES, type ArtifactReference, type ArtifactsApplicationApi, type ArtifactVersionRecord } from "@molis-ai/molis-work-contracts/modules/artifacts";
-import type { ContextLedgerApi } from "@molis-ai/molis-work-contracts/modules/context-ledger";
+import type { ContextAccess, ContextEdge, ContextEdgeQuery, ContextLedgerApi } from "@molis-ai/molis-work-contracts/modules/context-ledger";
 import { ActionError, bindActionHandler, bindWorkflowContentHandlers, defineArtifactPreviewAction, defineFileEntriesAction, defineSearchEntriesAction, defineSubjectContextAction, defineWorkflowContentActions, fileContentOf, searchRevisionOf, searchText, type ActionCallContext, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding, type ActionSchema, type InferActionInput, type SearchEntry } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { OWNED_TEXT_REF_SCHEMA, type OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
@@ -10,7 +10,7 @@ import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { consumerTypes, externalImportInput, fileImportInput, id, projectReferenceInput, record, reference, text, version, type ArtifactExternalImport, type ArtifactFileImport, type ArtifactProjectReferenceInput } from "./action-schema.js";
 import { artifactAnalysisContext, artifactVersionPath, exportArtifactVersion, importedFileOf, readArtifactBrowser, readArtifactSelection, readSubjectArtifactEmbeds, requireArtifactAnalysisRecord, type ArtifactBrowserView, type SubjectArtifactEmbed } from "./artifact-browser.js";
-import { ARTIFACTS_PLUGIN_ID, ARTIFACTS_PROVIDER_TITLE, DOCUMENT_ARTIFACT_TYPE, linkKindOf, type ArtifactLinkKind, type ArtifactLinkKinds } from "./artifact-provider.js";
+import { ARTIFACTS_PLUGIN_ID, ARTIFACTS_PROVIDER_TITLE, DOCUMENT_ARTIFACT_TYPE, linkKindOf, projectArtifactLink, type ArtifactLinkKind, type ArtifactLinkKinds } from "./artifact-provider.js";
 import { artifactsErrors } from "./errors.js";
 import { isLibraryKeptVersion, keptOriginalOf, type KeptOriginal } from "./library-bodies.js";
 import { contentAssetOf, isOwnerKeptVersion } from "./registration.js";
@@ -69,27 +69,27 @@ export const artifactsActions = {
   searchEntries,
   fileEntries,
   directory: defineDirectoryListAction("artifacts.directory.list", read),
-  browser: ofVersion(withResultItems(define<ArtifactBrowserView>()("browse", "浏览项目成果", "Read project artifact versions, including specified pinned revisions. Preserve each producer, body and availability status.", "query",
+  browser: ofVersion(withResultItems(define<ArtifactBrowserView>()("browse", "浏览项目成果", "List version details for the project. When a version is selected, include its library-held JSON body if available.", "query",
     object({ reference: nullable(reference), supported_types: consumerTypes }, []), browser), { list: "versions", id: "version_uuid", title: "title" })),
-  read: ofVersion(define<ArtifactReadView>()("read", "读取固定成果版本", "Read an artifact and compatibility by exact version ID. Never silently substitute the latest revision. Plugin-owned versions return metadata only unless with_content is true. bytes_up_to also returns, as base64, a body that is not JSON and the original an imported file keeps beside its body, when the version's bytes are no more than that (at most 96 MiB); otherwise it returns no body and withheld_bytes.", "query",
+  read: ofVersion(define<ArtifactReadView>()("read", "读取固定成果版本", "Read the exact version and check compatibility. Set with_content to include plugin-held JSON. Only users and MCP clients may set bytes_up_to (capped at 96 MiB) to request binary content and stored originals in base64 as well. If the version exceeds that limit, withheld_bytes reports its size and the body is omitted.", "query",
     object({ reference, supported_types: consumerTypes, with_content: { type: "boolean" }, bytes_up_to: { type: "integer", minimum: 0 } }, ["reference"]),
     object({ ...selection, content_base64: text, original_base64: text, withheld_bytes: { type: "integer", minimum: 0 } }, ["selected", "requested", "compatibility"]))),
   export: ofVersion(define<{ filename: string; mime: string; content: string }>()("export", "导出成果版本", "Export the original artifact record as JSON. Leave versions and publication status unchanged.", "query", object({ reference }), object({ filename: text, mime: text, content: text }))),
-  importFile: { ...ARTIFACT_FILE_IMPORT_ACTION, ...define<ArtifactImportResult>()("import.file", "导入本地文件", "Save a local file as a personal artifact. Extract text from Markdown, TXT and HTML. Keep other files intact. Inline attachments are limited to 6 MB. Originals handed to the host have no such request limit. Reuse the original version for identical content.", "local_write",
+  importFile: { ...ARTIFACT_FILE_IMPORT_ACTION, ...define<ArtifactImportResult>()("import.file", "导入本地文件", "Save a local file as a personal artifact. Check text_available and warnings for extraction results. Audio and video are stored without transcription. Inline originals are limited to 6 MB. The host stores larger originals separately. Unchanged imports may reuse the latest active, available version from the same source.", "local_write",
     fileImportInput, imported, write, "concurrent") },
   importExternal: define<ArtifactImportResult>()("import.external", "导入外部文档", "Read a link through a document account connected to this Home and save a personal snapshot. No writeback or automatic sync.", "local_write",
     externalImportInput, imported, [...write, "connectors:document:read"], "concurrent"),
   importSources: define<{ sources: Record<string, boolean>; offered: ArtifactDocumentSourceOffer[]; connections: ConnectorConnectionView[] }>()("import.sources", "文档来源连接状态", "Check connection status for supported document import sources without returning credentials.", "query", object({}), object({ sources: { type: "object", additionalProperties: { type: "boolean" } }, offered: array(object({ source: text, service_id: text, plugin_id: id, label_ref: OWNED_TEXT_REF_SCHEMA, problem: object({ code: text, text_key: text, reason: text }) }, ["source", "service_id", "plugin_id", "label_ref"])), connections: array({ type: "object", additionalProperties: true }) })),
   subjectEmbeds: onlyPeople(define<{ embeds: SubjectArtifactEmbed[] }>()("subject.embeds", "读取对象的成果引用", "Read explicit artifact ledger links for the plugin object, including input, output and pinned versions. proposal marks a link the person has not confirmed. Retain invalid references and never infer links.", "query", object({ subject_id: id, supported_types: consumerTypes }, ["subject_id"]),
     object({ embeds: array(object({ relationship: { enum: ["input", "output"] }, proposal: { type: "boolean" }, view: browser })) }))),
-  links: ofVersion(define<ArtifactReferences>()("links", "这一版被谁引用", "Group links by the plugin that declares each link type. List objects using this revision as input or output, including proposals, and count other references. Read only.",
+  links: ofVersion(define<ArtifactReferences>()("links", "这一版被谁引用", "Group links by the plugin that declares each link type. List objects in this project using the version as input or output, including proposals, and count other references. If incomplete is true, some references could not be checked. Read only.",
     "query", object({ reference }), object({ plugins: array(object({ plugin_id: id, plugin_title: text, objects: array(object({ id, title: text,
-      role: { enum: ["input", "output"] }, proposal: { type: "boolean" }, open: object({ surface: id, id }) })) })), other: { type: "integer", minimum: 0 } }),
+      role: { enum: ["input", "output"] }, proposal: { type: "boolean" }, open: object({ surface: id, id }) })) })), other: { type: "integer", minimum: 0 }, incomplete: { const: true } }, ["plugins", "other"]),
     read)),
   pluginInputs: ofVersion(define<{ inputs: ArtifactPluginInput[] }>()("plugin_inputs", "可以接这一版的插件输入",
     "List input ports of enabled plugins that accept this revision's type and what each currently reads. Do not change bindings.", "query", object({ reference }), pluginInputsOutput)),
   bindPluginInput: onlyPeople(define<{ inputs: ArtifactPluginInput[] }>()("plugin_inputs.bind",
-    "把这一版交给插件的输入", "让一个插件的输入端口固定读这一版，直到改回原来的来源；restore 为真时改回原来的来源", "local_write",
+    "把这一版交给插件的输入", "Pin the plugin input to this version. Set restore to remove the pin. The input may then use a default source or have no source.", "local_write",
     bindInput, pluginInputsOutput, write)),
   projectReference: define<{ filename: string; content_base64: string }>()("references.open", "打开项目结果引用", "Use the restricted reader to open a project:// or relative reference within the current workspace. A caller-supplied root directory is not accepted.", "query",
     projectReferenceInput, object({ filename: text, content_base64: text }), [...read, "workspace:read"]),
@@ -142,7 +142,9 @@ export type KeptContent = { readonly json: unknown } | { readonly media_type: st
 export interface ArtifactActionPorts {
   projectId: string;
   artifacts: ArtifactsApplicationApi;
-  ledger: ContextLedgerApi["query"];
+  ledger: Pick<ContextLedgerApi["query"], "get" | "history"> & {
+    list(access: ContextAccess, query?: ContextEdgeQuery, onIncomplete?: () => void): ContextEdge[];
+  };
   linkKinds?: ArtifactLinkKinds;
   refreshKeptVersions?(): void;
   importDocument(input: ArtifactFileImport | ArtifactExternalImport, caller: ActionExecutionContext): Promise<ArtifactImportResult>;
@@ -162,6 +164,8 @@ export interface ArtifactActionPorts {
 
 export interface ArtifactLinkSubjectView { title: string; open: { surface: string; id: string } }
 export interface ArtifactReferences {
+  /** A source could not be read. The references returned here are only the ones already confirmed. */
+  incomplete?: true;
   plugins: Array<{ plugin_id: string; plugin_title: string; objects: Array<{ id: string; title: string; role: "input" | "output"; proposal: boolean; open: { surface: string; id: string } }> }>;
   other: number;
 }
@@ -235,11 +239,9 @@ export function createArtifactActionHandlers(ports: ArtifactActionPorts): Action
       const kept = contentAssetOf(artifact) !== null && artifact.payload === null
         ? await ports.previewText?.(artifact, caller) ?? JSON.stringify(jsonBody(await bodyOf(ports, artifact, caller))) : undefined;
       const scope = { kind: "personal" as const, id: ports.projectId };
-      const currentProject = (project: string | null | undefined) => project == null || project === ports.projectId;
       const edges = ports.ledger.list({ actor_id: caller.actor_id, scope });
       const attached = edges.filter(edge => { const kind = linkKindOf(ports.linkKinds, edge); return kind !== null && !kind.proposal
-        && edge.target.module === "artifacts" && edge.target.id === reference.version_uuid
-        && currentProject(edge.target.project_id) && currentProject(edge.source.project_id) && edge.source.object_type !== undefined; })
+        && projectArtifactLink(edge, ports.projectId) && edge.target.id === reference.version_uuid && edge.source.object_type !== undefined; })
         .map(edge => ({ kind: edge.source.object_type!, id: edge.source.id }));
       return artifactAnalysisContext(artifact, attached, { request: input, caller }, kept);
     }),
@@ -289,10 +291,12 @@ export function createArtifactActionHandlers(ports: ArtifactActionPorts): Action
       return { inputs: await ports.bindPluginInput(artifact, { plugin_id: input.plugin_id, port: input.port, restore: input.restore === true }, caller) };
     }),
     bindActionHandler(artifactsActions.links, async (input, caller) => {
-      const edges = ports.ledger.list({ actor_id: caller.actor_id, scope: { kind: "personal", id: ports.projectId } }).filter(edge => edge.state === "active"
-        && edge.target.module === "artifacts" && edge.target.id === input.reference.version_uuid);
+      let incomplete = false;
+      const edges = ports.ledger.list({ actor_id: caller.actor_id, scope: { kind: "personal", id: ports.projectId } },
+        undefined, () => { incomplete = true; }).filter(edge =>
+        projectArtifactLink(edge, ports.projectId) && edge.target.id === input.reference.version_uuid);
       const references = edges.flatMap(edge => { const kind = linkKindOf(ports.linkKinds, edge); return kind === null ? [] : [{ edge, kind }]; });
-      return { plugins: await referringPlugins(ports, references, caller), other: edges.length - references.length } satisfies ArtifactReferences;
+      return { plugins: await referringPlugins(ports, references, caller), other: edges.length - references.length, ...(incomplete ? { incomplete: true as const } : {}) } satisfies ArtifactReferences;
     }),
     ...bindWorkflowContentHandlers(artifactsContentActions, {
       list: (request, caller) => {

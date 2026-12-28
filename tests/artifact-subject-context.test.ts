@@ -202,3 +202,28 @@ test("Artifact subject uses only exact explicit Goal relations and returns the c
   assert.deepEqual([stored.content_kind, stored.payload], ["reference", null]);
   assert.equal((withBody(f.home, stored).payload as string).length, 40000);
 });
+
+test("artifact links use the same project for both ends of a reference", async t => {
+  const f = fixture(t);
+  await f.publish();
+  const scope = { kind: "personal", id: projectId } as const;
+  for (const [key, sourceProject, targetProject] of [
+    ["here", projectId, projectId], ["other-object", "foreign-board", projectId], ["other-artifact", projectId, "foreign-board"],
+  ] as const) {
+    f.ledger.commands.put({ actor_id: caller.actor_id, scope }, { key, type: "goal.output", cause: "namespaced project relation",
+      source: { module: "plugins", plugin_id: GOALS_PLUGIN_ID, object_type: "goal", id: key, version: null, scope, project_id: sourceProject },
+      target: { module: "artifacts", id: reference.version_uuid, version: null, scope, project_id: targetProject } });
+  }
+  const links = await f.actions.invoke(caller, artifactsActions.links, { reference });
+  await t.test("do not name or count links to a different project", () => {
+    assert.deepEqual(links.plugins.flatMap(plugin => plugin.objects.map(row => row.id)), ["here"]);
+    assert.equal(links.other, 0);
+  });
+  for (const id of ["here", "other-object", "other-artifact"]) {
+    await t.test("embeds for " + id, async () => {
+      const { embeds } = await f.actions.invoke(caller, artifactsActions.subjectEmbeds, { subject_id: id });
+      assert.deepEqual(embeds.map(row => row.view.selected?.version_uuid), id === "here" ? [reference.version_uuid] : []);
+    });
+  }
+  assert.deepEqual((await resolveActionSubject(f.actions, caller, subject())).context.attached_to, [{ kind: "goal", id: "here" }]);
+});

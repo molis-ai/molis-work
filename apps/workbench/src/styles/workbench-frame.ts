@@ -1,3 +1,5 @@
+import { PAGE_COLUMN } from "./page-column.js";
+
 /**
  * The workbench's frame in the page (decisions 101, 104 and 110; docs/design/whole-product): where the parts of the design system's
  * frame (packages/design-system/src/styles/chrome-layout.ts) stand, and the page between them.
@@ -16,7 +18,7 @@ const TOP = /* @__PURE__ */ (() => `${PAGE} .workbench-header.immersive-titlebar
 const BAR = "html body.immersive-workbench .workbench-bar[data-work-bar]";
 const STAGE = /* @__PURE__ */ (() => `${PAGE} .immersive-workspace[data-workspace]>.immersive-plugin-stage`)();
 const SETTINGS = /* @__PURE__ */ (() => `${STAGE} .settings-stage>.settings-content`)();
-const READING = /* @__PURE__ */ (() => `${STAGE} :is(.sessions-axis,.plugin-market-body,.materials-stage-head,.materials-stage>.side-materials-tools,.materials-stage-body,.immersive-artifact-surface[data-expanded="false"]>.plugin-stage-list):not(.tab-workspace[data-split] .tab-workspace-panes:not([data-focused-only]) *)`)();
+const READING = /* @__PURE__ */ (() => `${STAGE} :is(.sessions-axis,.plugin-market-body,.materials-stage-head,.materials-stage>.side-materials-tools,.materials-stage-body,.immersive-artifact-surface[data-expanded="false"]>.plugin-stage-list)`)();
 const PANE = /* @__PURE__ */ (() => `${STAGE} .tab-workspace[data-split] .tab-workspace-panes>.tab-pane`)();
 // When a split collapses, the one visible pane touches all three titlebar edges, whatever its saved position.
 const EXPANDED = ".tab-workspace-panes[data-focused-only]>.is-focused";
@@ -124,19 +126,25 @@ ${PAGE} .tree-resizer{grid-column:1;grid-row:2;justify-self:end;display:none;wid
 ${PAGE} [data-directory="open"]>.tree-resizer{display:block}
 ${PAGE} .tree-resizer::after{content:"";position:absolute;top:calc(50% - 14px);left:4px;width:3px;height:28px;border-radius:4px;background:var(--line-strong);opacity:0;transition:opacity ${HOVER}}
 ${PAGE} .tree-resizer:is(:hover,:focus-visible,.is-dragging)::after{opacity:1}
-/* The input is centred in the window. The sheet can give way on either side, so measure the
-   right inset from the window edge and move the column only as far as the sheet requires. */
+/* A single page and the input share the window axis. Real splits own their column. */
 ${PAGE}{--work-line-width:min(680px,100vw - var(--work-line-sides,432px))}
+${STAGE} ${SHEET_BODY}{
+  --mw-page-center:calc(50vw - var(--stage-start));--mw-page-width:var(--work-line-width);--mw-page-gap:12px;
+  ${PAGE_COLUMN}
+  @media ${PHONE}{--mw-page-center:50%;--mw-page-width:100%;--mw-page-gap:calc(var(--phone-input-inset) - var(--phone-sheet-inset))}
+}
+${STAGE}:is(body[data-assistant-paired] *) ${SHEET_BODY},
+${STAGE} .tab-workspace[data-split] .tab-workspace-panes:not([data-focused-only]) .tab-pane-body{
+  --mw-page-center:50%;--mw-page-width:680px;
+}
 ${SETTINGS},${READING}{
-  --reading-width:var(--work-line-width);
-  --reading-end:clamp(var(--frame-gap),(100vw - var(--reading-width))/2 - var(--stage-end),100% - var(--reading-width) - var(--frame-gap));
-  padding-inline:max(var(--frame-gap),100% - var(--reading-width) - var(--reading-end)) var(--reading-end);
+  padding-inline:var(--mw-page-insets);
   /* Leave the market's second column room on the right. */
   @media (min-width:761px){
-    &.plugin-market-body{padding-inline-end:max(var(--frame-gap),var(--reading-end) + var(--reading-width) - 960px)}
+    &.plugin-market-body{padding-inline-end:max(var(--frame-gap),var(--mw-page-end) + var(--mw-page-width) - 960px)}
   }
 }
-${SETTINGS}:is([data-capabilities],:has(>.kit-settings:not([hidden]))){--reading-width:1100px}
+${SETTINGS}:is([data-capabilities],:has(>.kit-settings:not([hidden]))){--mw-page-width:1100px;${PAGE_COLUMN}}
 ${STAGE} .materials-stage-body{max-width:none}
 /* Settings have their own list in the same place, in the same quiet words. */
 ${PAGE} .settings-directory{display:flex;flex-direction:column;box-sizing:border-box;padding:8px 12px 24px 26px;font-size:13px}
@@ -369,7 +377,6 @@ ${BAR} .work-line[data-dialog-open] :is(.mw-bar-circles,.mw-bar-tools){opacity:0
   ${TOP} .tab-scroll>:not([data-ear],:has([data-ear])),${TOP} .tab-group .tab-item:not([data-ear]){display:none}
   ${PAGE}{--phone-sheet-inset:8px;--phone-input-inset:11px}
   ${STAGE}{margin:0 var(--phone-sheet-inset)}
-  ${SETTINGS},${READING}{padding-inline:calc(var(--phone-input-inset) - var(--phone-sheet-inset))}
   ${READING}.sessions-axis{padding-inline:16px}
   html body[data-side-open=true].immersive-workbench:not(.arrival-page) .immersive-workspace[data-workspace]>.immersive-plugin-stage{
     margin-bottom:calc(var(--bar-h) + var(--side-sheet-h) + 8px);

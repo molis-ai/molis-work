@@ -18,11 +18,11 @@ export const CODING_STYLES = `
 [data-coding-subagents] textarea { width:100%; resize:vertical; }
 .coding-plan-after { color:var(--muted); font-size:12px; }
 .coding-material pre { max-height:14rem; max-width:100%; overflow:auto; white-space:pre; font-size:12px; }
-[data-coding-workbench] { container: molis-coding / inline-size; --coding-bar: var(--mw-bar-column, 680px); --coding-reading: var(--coding-bar); } /* the reading column starts at the left edge of the bar's input (UIV-19; the bar says its width and where it stands) and is 720px wide where the dialogue has the room (POLISH-25), the bar's own width at least */
+[data-coding-workbench] { container: molis-coding / inline-size; --coding-reading: var(--mw-page-width, var(--mw-bar-column, 680px)); }
 .coding-layout { height:100%; min-height:0; }
 /* One of the two is on show: the front page, or a conversation (browser/main/home.ts). */
 [data-coding-detail=true] .coding-home, [data-coding-workbench]:not([data-coding-detail=true]) .coding-stage, .coding-home-back { display:none; }
-.coding-home { position:relative; box-sizing:border-box; height:100%; padding:32px 24px calc(24px + var(--mw-bar-over,0px)); overflow-y:auto; overscroll-behavior:contain; }
+.coding-home { position:relative; box-sizing:border-box; height:100%; padding-block:32px calc(24px + var(--mw-bar-over,0px)); padding-inline:var(--mw-page-insets,24px); overflow-y:auto; overscroll-behavior:contain; }
 .coding-home__column { display:grid; grid-template-columns:minmax(0,1fr); gap:24px; width:min(100%,680px); margin:0 auto; }
 .coding-home__column > [hidden], .coding-home__status:empty, [data-coding-home-next]:empty { display:none; }
 .coding-home__status { margin:0; color:var(--muted); font-size:13px; line-height:1.6; }
@@ -80,17 +80,17 @@ export const CODING_STYLES = `
 .coding-records { flex:1 1 auto; min-width:0; }
 [data-coding-workbench][data-coding-tabs] .coding-identity { flex:none; }
 [data-coding-workbench][data-coding-tabs] .coding-identity-copy { display:none; }
-.coding-record-path { flex:none; box-sizing:border-box; width:min(100%,calc(var(--coding-reading) + 48px)); margin:0 auto; padding:8px 24px 0; }
-.coding-record { display:none; flex:1 1 auto; min-height:0; padding:16px 24px 32px; outline:none; }
+.coding-record-path { flex:none; box-sizing:border-box; padding-block:8px 0; padding-inline:var(--mw-page-insets,max(24px,(100% - var(--coding-reading))/2)); }
+.coding-record { display:none; flex:1 1 auto; min-height:0; padding-block:16px 32px; padding-inline:var(--mw-page-insets,24px); outline:none; }
 .coding-record > * { max-width:var(--coding-reading); margin-inline:auto; }
 .coding-record-child { flex:1 1 auto; min-height:0; }
 /* The tab names the subtask, the path leads back and the bar takes its words: the shared part says only what is its own. */
 .coding-record-child .mw-subtask { border:0; border-radius:0; box-shadow:none; background:none; }
 .coding-record-child :is(.mw-subtask__head,.mw-subtask__parent,.mw-subtask__intro > :is(h3,p)) { display:none; }
-.coding-record-child .mw-subtask__feedback { box-sizing:border-box; width:min(100%,calc(var(--coding-reading) + 48px)); margin:0 auto; padding:8px 24px 0; border:0; background:none; }
-.coding-record-child .mw-subtask__context { box-sizing:border-box; width:min(calc(100% - 48px),var(--coding-reading)); margin:0 auto; padding:8px 0; background:none; }
+.coding-record-child .mw-subtask__feedback { box-sizing:border-box; padding-block:8px 0; padding-inline:var(--mw-page-insets,max(24px,(100% - var(--coding-reading))/2)); border:0; background:none; }
+.coding-record-child .mw-subtask__context { box-sizing:border-box; margin-block:0; margin-inline:var(--mw-page-insets,max(24px,(100% - var(--coding-reading))/2)); padding:8px 0; background:none; }
 .coding-record-child .mw-subtask__context:not(:has([data-subtask-action])) { display:none; }
-.coding-record-child .mw-subtask__thread { padding:16px max(24px,calc((100% - var(--coding-reading)) / 2)) 32px; }
+.coding-record-child .mw-subtask__thread { padding-block:16px 32px; padding-inline:var(--mw-page-insets,max(24px,(100% - var(--coding-reading))/2)); }
 [data-coding-workbench]:is([data-coding-showing=child],[data-coding-showing=plan],[data-coding-showing=board]) :is([data-coding-turns],[data-coding-latest]) { display:none !important; }
 [data-coding-workbench][data-coding-showing=plan] .coding-record:not(.coding-record-tasks), [data-coding-workbench][data-coding-showing=board] .coding-record-tasks { display:block; }
 [data-coding-workbench][data-coding-showing=child] [data-coding-composer] { display:none; }
@@ -126,7 +126,7 @@ export const CODING_STYLES = `
 .coding-next-round { justify-content:flex-start; }
 .coding-turns { position:relative; overflow-anchor:none; overscroll-behavior:contain; scroll-padding-block-end:64px; }
 .mw-layout-primitives .coding-dialogue > [data-coding-turns]:has(+ .mw-turn-index:not([hidden])) {
-  padding-left:max(calc(var(--index-width, 24px) + 6px), var(--coding-pad-start, 0px));
+  padding-left:max(calc(var(--index-width, 24px) + 6px), var(--coding-start, 0px));
 }
 @container molis-coding (max-width:760px) {
   .coding-dialogue { --index-width:44px }
@@ -211,7 +211,7 @@ dialog.coding-palette::backdrop { background:var(--scrim); }
 [data-coding-question],.coding-cards { max-width:var(--coding-reading); margin:16px auto 24px; }.coding-cards { display:grid; gap:12px; }
 .coding-composer { flex:none; display:flex; flex-direction:column; align-items:center; gap:8px; border:0; background:transparent; }
 /* What sits over the bar's box keeps the box's own width (the turns alone read at 720): wider, its right end would run under the workbench's 帮助. */
-.coding-composer > * { width:min(100%, var(--coding-bar)); }
+.coding-composer > * { width:min(100%, var(--coding-reading)); }
 
 /* A ring and a percentage under the composer; the panel opens above it. */
 .coding-meter { position:relative; flex:none; }
@@ -290,7 +290,7 @@ dialog.coding-palette::backdrop { background:var(--scrim); }
   [data-coding-results=true] .coding-dialogue { display:none; }
 }
 @container molis-coding (max-width:760px) {
-  .coding-home { padding:16px 16px calc(16px + var(--mw-bar-over,0px)); }
+  .coding-home { padding-block:16px calc(16px + var(--mw-bar-over,0px)); padding-inline:var(--mw-page-insets,16px); }
   .coding-home-back { display:inline-flex; }
   .mw-layout-primitives .coding-dialogue-head { padding:16px 16px 8px; }
   .mw-layout-primitives .coding-dialogue > .mw-frame__panel { padding:8px 16px 16px; }
@@ -636,11 +636,10 @@ dialog.mw-dialog--form.coding-rules { width:min(560px,calc(100vw - 32px)); }
 @media not ((hover:hover) and (pointer:fine)) { .coding-prep-line { min-height:44px; } .coding-changed-file { min-height:44px; } }
 /* 6.3 The reply reads across its column: prose to 76 characters (the frame's own panels stop at 52), code to the column's edge. */
 .mw-layout-primitives .mw-frame__panel .coding-turn p { max-width:76ch; }
-/* The title, the conversation and what sits over the bar stand in the bar's own column: its left edge (the bar says where it is, else the
-   middle) and its width. Percentages in padding resolve against .coding-dialogue's inline size without making it a container query root,
+/* The title, conversation and status use the same column. Percentages resolve against .coding-dialogue without making it a new container,
    keeping long-turn streaming style invalidation O(1) (VUX-36). */
 @container molis-coding (min-width:761px) {
-  .coding-dialogue > * { --coding-start:clamp(12px, var(--mw-bar-left, calc((100% - var(--coding-reading)) / 2)), max(12px, 100% - 12px - var(--coding-reading))); }
+  .coding-dialogue > * { --coding-start:var(--mw-page-start,clamp(12px, var(--mw-bar-left, calc((100% - var(--coding-reading)) / 2)), 100% - 12px - var(--coding-reading))); }
   .mw-layout-primitives .coding-dialogue > :is(.coding-dialogue-head,.coding-turns,.coding-composer,[data-coding-report-reader]) { padding-left:var(--coding-start); padding-right:max(12px, 100% - var(--coding-reading) - var(--coding-start)); }
   /* What sits over the bar's box is as wide as the box and starts at its left edge too. */
   .mw-layout-primitives .coding-dialogue > .coding-composer { align-items:flex-start; }

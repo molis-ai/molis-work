@@ -89,6 +89,7 @@ function preparedWithStatus(
     adapter: common.adapter,
     beforeConfigText: snapshot.configText,
     beforeConfigHash: snapshot.configHash,
+    credentialPresent: snapshot.credentialPresent,
     nextConfigText: snapshot.configText,
     artifacts: snapshot.artifacts,
     receipt,
@@ -107,6 +108,9 @@ export class RuntimeIntegrationPlanner {
     }
     if (!snapshot.artifacts) {
       return preparedWithStatus(common, snapshot, receipt, "unavailable", { key: "workbench.installer.error.repair-installation" });
+    }
+    if (snapshot.configInspection.state === "invalid") {
+      return preparedWithStatus(common, snapshot, receipt, "conflict", { key: "workbench.installer.error.config-invalid" });
     }
     if (snapshot.configInspection.state === "conflict") {
       return preparedWithStatus(common, snapshot, receipt, "conflict", { key: "workbench.installer.error.config-conflict" });
@@ -147,13 +151,17 @@ export class RuntimeIntegrationPlanner {
       : readWorkbenchText("workbench.installer.plan.prepare-connect", undefined, textArgs({ tool: adapter.displayName }));
     return {
       publicPlan: buildPublicPlan(common, alreadyConnected ? "no_change" : "ready", changes, backupPath, message),
-      adapter, beforeConfigText: snapshot.configText, beforeConfigHash: snapshot.configHash, nextConfigText: nextConfig, artifacts: snapshot.artifacts, receipt,
+      adapter, beforeConfigText: snapshot.configText, beforeConfigHash: snapshot.configHash, nextConfigText: nextConfig,
+      credentialPresent: snapshot.credentialPresent, artifacts: snapshot.artifacts, receipt,
     };
   }
 
   prepareRemove(snapshot: RuntimeSnapshot, receipt: IntegrationReceipt | null): PreparedPlan {
     const { adapter } = snapshot;
     const common = this.planCommon(snapshot, "remove", receipt);
+    if (snapshot.configInspection.state === "invalid") {
+      return preparedWithStatus(common, snapshot, receipt, "conflict", { key: "workbench.installer.error.config-invalid" });
+    }
     const hasMolisWorkState = snapshot.configInspection.state !== "absent";
     if (!receipt) {
       return preparedWithStatus(
@@ -169,16 +177,22 @@ export class RuntimeIntegrationPlanner {
     const backupPath = snapshot.configText !== null && nextConfig !== snapshot.configText
       ? this.paths.backupPath(adapter.id, common.planId) : null;
     const changes: RuntimeIntegrationChange[] = [
-      { kind: "client_credential", target_path: this.paths.credentialStorePath, operation: "remove",
-        before: readWorkbenchText("workbench.installer.plan.credential-existing"), after: readWorkbenchText("workbench.installer.plan.credential-remove") },
       { kind: "runtime_config", target_path: adapter.configPath, operation: "remove",
         before: snapshot.configInspection.summary, after: readWorkbenchText("workbench.installer.plan.config-remove") },
       { kind: "ownership_receipt", target_path: this.paths.receiptPath(adapter.id), operation: "remove",
         before: readWorkbenchText("workbench.installer.plan.receipt-label"), after: readWorkbenchText("workbench.installer.plan.none") },
     ];
+    if (snapshot.credentialPresent) {
+      changes.unshift({
+        kind: "client_credential", target_path: this.paths.credentialStorePath, operation: "remove",
+        before: readWorkbenchText("workbench.installer.plan.credential-existing"),
+        after: readWorkbenchText("workbench.installer.plan.credential-remove"),
+      });
+    }
     return {
       publicPlan: buildPublicPlan(common, "ready", changes, backupPath, readWorkbenchText("workbench.installer.plan.prepare-remove", undefined, textArgs({ tool: adapter.displayName }))),
-      adapter, beforeConfigText: snapshot.configText, beforeConfigHash: snapshot.configHash, nextConfigText: nextConfig, artifacts: snapshot.artifacts, receipt,
+      adapter, beforeConfigText: snapshot.configText, beforeConfigHash: snapshot.configHash, nextConfigText: nextConfig,
+      credentialPresent: snapshot.credentialPresent, artifacts: snapshot.artifacts, receipt,
     };
   }
 
@@ -189,6 +203,7 @@ export class RuntimeIntegrationPlanner {
       action,
       config_path: snapshot.adapter.configPath,
       config_hash: snapshot.configHash,
+      credential_present: snapshot.credentialPresent,
       receipt,
       launcher_path: snapshot.artifacts?.launcherPath ?? null,
     }));
@@ -248,7 +263,11 @@ export async function applyRuntimeIntegration(prepared: PreparedPlan, ports: App
       configMutated = true; current();
     } else if (prepared.nextConfigText != null) { configIdentity = await fs.lstat(configPath); current(); }
     current();
-    credentialChange = ports.credentials.change(ports.homeDirectory, `runtime:${plan.runtime_id}`, plan.action, current);
+    const client = `runtime:${plan.runtime_id}`;
+    if (ports.credentials.held(ports.homeDirectory, client) !== prepared.credentialPresent) {
+      throw installerErrors["installer.service.conflict"]("Client credential changed after preview", { key: "workbench.installer.error.tool-plan-stale" });
+    }
+    credentialChange = ports.credentials.change(ports.homeDirectory, client, plan.action, current);
     if (!await ports.validate()) throw installerErrors["installer.installation_invalid"]("Runtime connection validation failed", { key: "workbench.installer.error.validation-failed" });
     current();
     if (!await textWriteMatches(configPath, prepared.nextConfigText, configIdentity)) throw installerErrors["installer.service.conflict"]("Runtime configuration changed during validation", { key: "workbench.installer.error.config-changed" });
@@ -263,7 +282,7 @@ export async function applyRuntimeIntegration(prepared: PreparedPlan, ports: App
         config_path: configPath, config_entry_fingerprint: inspection.entryFingerprint, connected_at: new Date().toISOString() }, originalReceiptIdentity?.mode);
       receiptIdentity = writtenReceipt.identity; receiptAfter = writtenReceipt.contents; receiptMutated = true; current();
       return integrationResult("connected", plan.runtime_id, plan.plan_id, plan.backup_path, ports.receiptPath,
-        readWorkbenchText("workbench.installer.runtime.connected", undefined, textArgs({ tool: plan.display_name, instructions: plan.restart_instructions.join(" ") })));
+        readWorkbenchText("workbench.installer.runtime.connected", undefined, textArgs({ tool: plan.display_name, instructions: prepared.adapter.restartInstructions.join(" ") })));
     }
     if (!await textWriteMatches(ports.receiptPath, receiptBefore, originalReceiptIdentity)) throw installerErrors["installer.service.conflict"]("Integration receipt changed before removal", { key: "workbench.installer.error.config-changed" });
     current();

@@ -1,3 +1,4 @@
+import { pageText } from "./fixtures/page-text.js";
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -231,7 +232,8 @@ test("CUI-26: a write nobody saw end is asked about by itself, in place, once, a
     await page.wait("typeof window.letAnswer==='function'"); await page.evaluate("letAnswer();delete window.letAnswer;0");
   };
   await ask(undefined);
-  await frame.waitFor(`document.querySelector('${strip}')?.innerText.includes('还未核实') && document.querySelector('${check}')`, 30_000);
+  const what = "写入 composer.ts";
+  await frame.waitFor(`document.querySelector('${strip}')?.innerText.includes(${JSON.stringify(pageText("zh")("common.reading.no-word", { what }))}) && document.querySelector('${check}')`, 30_000);
   await ask("not-dispatched");
   await frame.waitFor(`document.querySelector('${strip}')?.dataset.state==='settled'`, 30_000);
   assert.match(await frame.evaluate<string>(words(strip)), /已核对，未执行 · 写入 composer\.ts$/);

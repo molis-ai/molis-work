@@ -5,8 +5,8 @@ import { renderMolisWorkProjectIndex, renderMolisWorkArrivalStylesheet } from ".
 import { pageText } from "./fixtures/page-text.js";
 import { browserModule } from "./fixtures/workbench-browser-module.js";
 
-// The project list (docs/design/whole-product, 项目入口): names set like a film's credits, one line under them, the workbench's bar.
-// Server-rendered, so everything the first paint shows is here; what the line reads arrives from the Host afterwards.
+// The project list (docs/design/whole-product, 项目入口): names set like a film's credits, the line of matters of the one shown at their
+// right, the workbench's bar. Server-rendered with every line it has, so what the first paint and every name after it show is here.
 
 // Local time, so “yesterday” and “3 hours ago” read the same wherever the suite runs.
 const NOW = "2026-10-01T10:00:00";
@@ -46,7 +46,7 @@ test("the project list stands in the workbench's frame: its strip, its stage, an
   assert.ok(block?.split("</section>")[0]!.includes('data-side-body="tasks"'));
   assert.match(bar, /data-assistant-island|mw-composer__input/, "the bar's centre is the assistant");
   assert.match(html, /<main class="arrival-stage" id="stage"><div class="chooser" data-view="chooser"/);
-  assert.match(html, /<div class="credits-line" id="chooser-line" aria-live="polite">/);
+  assert.match(html, /<section class="credits-line" id="chooser-line" aria-label="事项">/);
 });
 
 test("the space last opened comes first, the personal space right after it, then projects by when they were last opened, then the rest in catalogue order", () => {
@@ -75,6 +75,24 @@ test("each name says how long ago it was opened", () => {
   assert.match(html, /2 小时前/);
   assert.match(html, /还未打开过/);
   assert.match(html, /仅自己可见/, "the personal space, before it was ever opened");
+});
+
+test("every name brings its line with it: what was kept, what is being read, and what to do where nothing was", () => {
+  const line = { read_at: hoursAgo(1), waiting: 2, past: null, now: { title: "确认入场指引", reason: { code: "asked" as const, who: "编辑", since: hoursAgo(3) }, open: null },
+    rows: [{ title: "跑用例", way: { code: "running" as const, who: "开发者" }, open: null }] };
+  const html = renderMolisWorkProjectIndex(projects, "", arrival({ last_project_id: "local-1", live: new Set(["demo-1", "local-2"]),
+    lines: { "local-1": { line, description: null }, "demo-1": { line: { ...line, waiting: 0, now: null }, description: null } } }));
+  const lineOf = (id: string) => html.split(`<template data-line-of="${id}">`)[1]!.split("</template>")[0]!;
+  assert.match(html, /id="chooser-line"[^>]*><div class="mt-line">[\s\S]*?确认入场指引/, "the first name's is there before any script");
+  assert.match(lineOf("local-1"), /确认入场指引/);
+  assert.match(html.slice(html.indexOf('id="row-local-1"')), /^[\s\S]*?data-waiting>2</);
+  assert.doesNotMatch(lineOf("local-1"), /data-stop="running"/, "a project that is not open runs nothing, whatever was going when it was kept");
+  assert.match(lineOf("demo-1"), /data-stop="running"/);
+  assert.match(html.slice(html.indexOf('id="row-demo-1"')), /^[\s\S]*?data-waiting hidden><\/span><i class="credit-running" data-running aria-hidden/);
+  assert.match(lineOf("local-2"), /aria-busy="true"/, "open and never read: it is on its way");
+  const never = renderMolisWorkProjectIndex(projects, "", arrival());
+  assert.match(never.split('<template data-line-of="demo-1">')[1]!, /^<p class="credits-say"><span>它的事项还没存过，打开一次就有。/);
+  assert.match(never.split('<template data-line-of="personal">')[1]!, /^<p class="credits-say"><span>存放不属于任何项目的资料/);
 });
 
 test("a Home with no project has making one as its first name, and the personal space after it", () => {
@@ -129,11 +147,12 @@ test("in English the page says nothing in Chinese except what a person named", (
   assert.match(text, /Personal Space/);
 });
 
-test("the page never scrolls: the names scroll in their own place, under a line that stays put", () => {
+test("the page never scrolls: the names scroll in their own place, beside a line that stays put", () => {
   const css = renderMolisWorkArrivalStylesheet();
   assert.match(css, /html:has\(> body\.arrival-page\), body\.arrival-page \{[^}]*overflow: hidden;/);
-  assert.match(css, /\.credits \{ flex: 1 1 auto; min-height: 0; overflow: auto;/);
-  assert.match(css, /\.credits-line \{ flex: none;/);
+  assert.match(css, /\.credits, \.credits-line \{ min-width: 0; overflow: auto;/);
+  assert.match(css, /\.credits \{ min-height: 0;/);
+  assert.match(css, /\.credits-line \{ align-self: center;[^}]*height: 326px; max-height: 100%;/);
   assert.match(css, /@media \(prefers-reduced-motion: reduce\)/);
 });
 

@@ -235,8 +235,9 @@ export class MemoryPluginRuntimeRepository implements PluginRuntimeRepository {
     return record ? cloneRecord(record) : null;
   }
 
-  list(): PluginInstanceRecord[] {
+  list(pluginId?: string): PluginInstanceRecord[] {
     return [...this.records.values()]
+      .filter(record => pluginId === undefined || record.plugin_id === pluginId)
       .map(cloneRecord)
       .sort((left, right) => compareCodeUnits(left.installed_at, right.installed_at)
         || compareCodeUnits(left.install_id, right.install_id));

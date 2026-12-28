@@ -1,6 +1,6 @@
 {
   "revision": "80366ad213560be0c16087cc8576201c77f33a2b",
-  "generatedAt": "2026-12-27T23:56:27Z",
+  "generatedAt": "2026-12-28T00:08:59Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 3,
@@ -10457,6 +10457,10 @@
     {
       "number": 4350,
       "title": "按实际负责人和操作显示 Coding 步骤回报，保留用户原文"
+    },
+    {
+      "number": 4351,
+      "title": "fix(knowledge): 整理资料发送前复核 AI 读取权限，拒绝过期建议和来源"
     }
   ]
 }

@@ -14001,7 +14001,7 @@
     "workbench.agent-review.error.remember-unsupported": "只有在允许范围内执行的命令、符合条件的桌面应用和外部工具，才能设为始终允许。",
     "workbench.agent-review.error.remember-tool": "这个工具每次使用都需要你确认。",
     "workbench.agent-review.error.remember-command": "此命令超出了可始终允许的范围，请仅决定本次是否执行。",
-    "workbench.agent-network.error.off": "本对话已关闭联网，本次操作未执行。",
+    "workbench.agent-network.error.off": "本次操作未获联网许可。请检查项目和对话的联网设置。",
     "workbench.agent-network.error.follows": "发起此任务的对话已关闭联网，请先在原对话中开启联网。",
     "workbench.agent-network.settings": "联网设置",
     "workbench.agent-network.online": "允许联网",

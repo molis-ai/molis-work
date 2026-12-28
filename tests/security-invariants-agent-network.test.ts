@@ -636,3 +636,73 @@ test("a plugin page's network menu reaches only that plugin's conversations, and
   assert.equal((await change(own, "x-molis-context-page")).status, 200);
   assert.deepEqual([await networkOf(own), await networkOf(foreign)], ["off", "on"]);
 });
+
+test("network tracking keeps the original command after another session reuses its ID", async () => {
+  const state = createRoundState();
+  const root = (id: string) => ({ kind: "authorized-root" as const, id, revision: 1 });
+  for (const id of ["first", "other"]) {
+    state.runRoots.set(id, root(id));
+    state.runSessions.set(id, id);
+  }
+  const done = Promise.withResolvers<void>(), cancelled: string[] = [];
+  const node = {
+    runCommand: async () => { throw new Error("duplicate"); },
+    startBackgroundCommand: async ({ commandId, rootRef }: { commandId: string; rootRef: { id: string } }) => {
+      if (rootRef.id === "other") throw new Error("duplicate");
+      return { commandId };
+    },
+    waitBackgroundCommand: () => done.promise,
+    cancelCommand: async (id: string) => { cancelled.push(id); done.resolve(); return true; },
+  };
+  const commands = followNetworkCommands(node as never, () => true, state);
+  const index = new Map([["first", { owner: { project_id: PROJECT } }], ["other", { owner: { project_id: PROJECT } }]]);
+  const network = createRoundNetwork({ permissions: testPermissionService(), state, commands, sandboxed: () => true,
+    conversationOf: () => null, index: { peek: (id: string) => index.get(id), update: async (id: string, change: (entry: object) => void) => change(index.get(id)!) } as never });
+  const request = (id: string) => ({ commandId: "busy", rootRef: root(id), grants: { network: true } }) as never;
+  try {
+    await commands.host.startBackgroundCommand(request("first"));
+    state.runRoots.delete("first");
+    await assert.rejects(commands.host.runCommand(request("other")), /duplicate/);
+    await assert.rejects(commands.host.startBackgroundCommand(request("other")), /duplicate/);
+    await network.setConversation("other", false);
+    assert.deepEqual(cancelled, []);
+    await network.setConversation("first", false);
+    assert.deepEqual(cancelled, ["busy"]);
+  } finally { done.resolve(); network.close(); }
+});
+
+test("network tracking assigns a cancellation ID to an unnamed foreground command", async () => {
+  const rootRef = { kind: "authorized-root" as const, id: "dir", revision: 1 };
+  const state = createRoundState();
+  state.runRoots.set("run", rootRef); state.runSessions.set("run", "first");
+  let receipt: string | undefined;
+  const done = Promise.withResolvers<void>();
+  const commands = followNetworkCommands({ runCommand: ({ commandId }: { commandId?: string }) => { receipt = commandId; return done.promise; },
+    cancelCommand: async (id: string) => { assert.equal(id, receipt); done.resolve(); return true; } } as never, () => false, state);
+  const running = commands.host.runCommand({ rootRef } as never);
+  try {
+    assert.ok(receipt);
+    assert.deepEqual(commands.running().map(one => one.session), ["first"]);
+    await commands.running()[0]!.stop();
+  } finally { done.resolve(); await running; }
+  assert.deepEqual(commands.running(), []);
+});
+
+test("network tracking stops at a broken parent cycle", async () => {
+  const { answersTo } = await import("../horizontal/agent-host/dist/adapters/prologue-network.js");
+  const bounded = () => {
+    let lookups = 0;
+    const lookup = (id: string) => {
+      assert.ok(++lookups <= 10, "cyclic lookup");
+      return { ref: { id }, owner: { project_id: PROJECT }, parent_run: { session_id: id === "a" ? "b" : "a" } };
+    };
+    return { peek: lookup, read: async (id: string) => lookup(id) } as never;
+  };
+  const network = createRoundNetwork({ permissions: testPermissionService(), state: createRoundState(),
+    commands: { running: () => [], portsOpened() {} }, sandboxed: () => true, conversationOf: () => null, index: bounded() });
+  try {
+    assert.equal(network.open("a"), false);
+    assert.equal(await network.switchedOff("b"), true);
+    assert.throws(() => answersTo(bounded(), () => null, "b"), { code: "agent.history_invalid" });
+  } finally { network.close(); }
+});

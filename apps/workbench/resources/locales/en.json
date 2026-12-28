@@ -15203,7 +15203,7 @@
     "workbench.agent-review.error.remember-unsupported": "Only commands within the allowed scope, eligible desktop apps, and eligible external tools can be set to Always allow.",
     "workbench.agent-review.error.remember-tool": "This tool needs your approval each time it is used.",
     "workbench.agent-review.error.remember-command": "This command falls outside the scope of Always allow. Decide whether to run it this time only.",
-    "workbench.agent-network.error.off": "Network access is off for this conversation. This action didn’t run.",
+    "workbench.agent-network.error.off": "Network access wasn’t authorized for this action. Check the network settings for the project and the conversation.",
     "workbench.agent-network.error.follows": "The conversation that started this task has network access turned off. Enable it there first.",
     "workbench.agent-network.settings": "Network",
     "workbench.agent-network.online": "Network on",

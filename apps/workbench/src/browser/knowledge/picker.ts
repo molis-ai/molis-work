@@ -95,7 +95,7 @@ function buildDialog(on: DialogHandlers): HTMLDialogElement {
   heading.id = "knowledge-picker-title";
   head.append(heading, close);
   const tools = el("div", "knowledge-picker-tools"), query = el("input", "mw-input");
-  query.type = "search"; query.placeholder = uiText.text("workbench.picker.find-title-content"); query.setAttribute("aria-label", uiText.text("workbench.picker.find-knowledge")); query.dataset.knowledgePickerQuery = "";
+  query.type = "search"; query.dataset.knowledgePickerQuery = "";
   const kind = el("select", "mw-select");
   kind.setAttribute("aria-label", uiText.text("workbench.picker.scope")); kind.dataset.knowledgePickerKind = "";
   kind.append(new Option(uiText.text("workbench.picker.project-knowledge"), "pieces"), new Option(uiText.text("workbench.picker.workspace-files"), "files"));
@@ -112,7 +112,7 @@ function buildDialog(on: DialogHandlers): HTMLDialogElement {
   const foot = el("footer"), count = el("span", "knowledge-picker-count"), cancel = button(uiText.text("common.control.cancel"), "mw-btn--secondary"), confirm = button(uiText.text("workbench.picker.add"), "mw-btn--primary");
   count.dataset.knowledgePickerCount = ""; confirm.dataset.knowledgePickerConfirm = "";
   cancel.addEventListener("click", () => box.close());
-  confirm.addEventListener("click", () => { on.confirm(); box.close(); });
+  confirm.addEventListener("click", on.confirm);
   foot.append(count, cancel, confirm);
   box.append(head, tools, stage, picked, status, foot);
   query.addEventListener("input", on.typed);
@@ -146,11 +146,10 @@ function buildPreview(back: () => void): HTMLElement {
 }
 
 /** One listed piece: its tick, its title and where it is from, and 预览 for a folder file when the page has a reader. */
-function rowItem(row: Row, checked: boolean, change: (box: HTMLInputElement) => void, open: (() => void) | null): HTMLLIElement {
+function rowItem(row: Row, bind: (box: HTMLInputElement) => void, open: (() => void) | null): HTMLLIElement {
   const uiText = globalThis.t;
   const item = el("li", "knowledge-picker-row"), label = el("label"), box = el("input", "mw-check"), copy = el("span", "knowledge-picker-copy");
-  box.type = "checkbox"; box.checked = checked;
-  box.addEventListener("change", () => change(box));
+  box.type = "checkbox"; bind(box);
   copy.append(el("strong", "", row.title), el("small", "", row.plugin_title + (row.note ? " · " + row.note : "")));
   label.append(box, copy);
   item.append(label);
@@ -171,7 +170,8 @@ function chosenItem(item: Picked, drop: () => void): HTMLLIElement {
   return row;
 }
 
-async function fetchPickerRows(base: string, files: boolean, text: string): Promise<{ rows: Row[]; partial: boolean }> {
+interface PickerPage { rows: Row[]; partial: boolean; next?: number }
+async function fetchPickerRows(base: string, files: boolean, text: string, offset: number, current: () => boolean): Promise<PickerPage> {
   if (files) {
     const pattern = !text ? "**/*" : GLOB_CHARS.test(text) ? text : `**/*${text}*`;
     const found = await request()<KnowledgeGlobResponse>(base + "/glob?pattern=" + encodeURIComponent(pattern));
@@ -183,14 +183,19 @@ async function fetchPickerRows(base: string, files: boolean, text: string): Prom
   if (text) {
     const found = await request()<KnowledgeSearchResponse>(base + "/search?q=" + encodeURIComponent(text));
     // Where the words were found says why a piece came up; its brief when there is no such passage.
-    return { rows: found.cards.map(card => rowOf(card, card.hint || card.brief || "")), partial: false };
+    return { rows: found.cards.map(card => rowOf(card, card.hint || card.brief || "")), partial: found.status === "partial" || found.status === "indexing" };
   }
-  const listed = await request()<KnowledgeCardsResponse>(base + "/overview");
-  return {
-    rows: listed.cards.filter(card => !card.excluded && card.state !== "missing")
-      .sort((a, b) => (b.updated_at ?? "").localeCompare(a.updated_at ?? "")).map(card => rowOf(card, card.brief)),
-    partial: false,
-  };
+  // The offset counts all cards, including those that are not available for picking.
+  while (current()) {
+    const listed = await request()<KnowledgeCardsResponse>(base + "/overview?offset=" + offset);
+    const rows = listed.cards.filter(card => !card.excluded && card.state !== "missing")
+      .sort((a, b) => (b.updated_at ?? "").localeCompare(a.updated_at ?? "")).map(card => rowOf(card, card.brief));
+    offset += listed.cards.length;
+    const more = offset < listed.total;
+    if (!more || !listed.cards.length) return { rows, partial: more || listed.listing };
+    if (rows.length) return { rows, partial: listed.listing, next: offset };
+  }
+  return { rows: [], partial: true };
 }
 
 let lastPicked: UiTransferVisualSnapshot | null = null;
@@ -220,19 +225,32 @@ export function bindKnowledgePicker(): void {
   /** The live reference a listed folder file was taken as, by its id. */
   const fileRefs = new Map<string, string>();
   /** Ticked files still being read for this request: the choice is whole only once each is in it or refused. */
-  let reading = 0;
+  const reading = new Set<string>();
+  const boxes = new Map<HTMLInputElement, Row>();
+  let preview = 0, partial = false, next: number | undefined;
+  const resetSource = () => { $<HTMLSelectElement>("source").replaceChildren(new Option(uiText.text("workbench.picker.all-sources"), "")); };
   const prefix = () => document.body.dataset.routePrefix || "";
   const $ = <T extends HTMLElement>(name: string) => dialog!.querySelector<T>(`[data-knowledge-picker-${name}]`)!;
   const answer = (outcome: Outcome, items: Picked[] = []) => {
     if (!asked) return;
     const id = asked.request_id;
     asked = null;
+    clearTimeout(timer); seq++;
+    hidePreview();
+    // Measure while visible, but close before the reply can open the next picker.
+    if (outcome === "confirmed") dialog?.close();
     document.dispatchEvent(new CustomEvent("molis-work:knowledge-picked", { detail: { request_id: id, outcome, items } }));
   };
-  const hidePreview = () => { viewing = ""; reader?.close(); dialog?.classList.remove("has-preview"); const pane = dialog?.querySelector<HTMLElement>("[data-knowledge-picker-preview]"); if (pane) pane.hidden = true; };
+  const hidePreview = () => { preview++; viewing = ""; reader?.close(); dialog?.classList.remove("has-preview"); const pane = dialog?.querySelector<HTMLElement>("[data-knowledge-picker-preview]"); if (pane) pane.hidden = true; };
   const choose = (item: Picked): boolean => {
     const max = asked?.max, key = keyOf(item.ref);
-    if (!chosen.has(key) && max !== undefined && chosen.size >= max) { $("status").setAttribute("role", "status"); $("status").textContent = uiText.text("workbench.picker.up-count-count-time", { count: max }); return false; }
+    const file = item.ref.subject.kind === FILE && item.ref.pin.mode === "current" && !item.ref.range ? item.ref.subject.id : null;
+    const previous = file ? fileRefs.get(file) : undefined;
+    if (!chosen.has(key) && !previous && max !== undefined && chosen.size >= max) { $("status").setAttribute("role", "status"); $("status").textContent = uiText.text("workbench.picker.up-count-count-time", { count: max }); return false; }
+    if (file) {
+      if (previous) chosen.delete(previous);
+      fileRefs.set(file, key);
+    }
     chosen.set(key, item); paintChosen(); return true;
   };
   const isChosen = (row: Row) => row.ref ? chosen.has(keyOf(row.ref)) : chosen.has(fileRefs.get(row.file!) ?? "");
@@ -240,7 +258,8 @@ export function bindKnowledgePicker(): void {
   async function show(row: Row): Promise<void> {
     const kit = globalThis.molisWorkMaterials;
     if (!kit || !row.file || !dialog) return;
-    const pane = $("preview"), body = $("preview-body"), id = row.file, ticket = viewing = id;
+    const pane = $("preview"), body = $("preview-body"), id = viewing = row.file, ticket = ++preview;
+    const current = () => preview === ticket && !!dialog?.open;
     reader ??= kit.materialsReader({ name: "picker-materials", esc: (value: unknown) => String(value ?? "").replace(/[&<>"]/gu, ch => `&#${ch.charCodeAt(0)};`), body,
       tools: pane.querySelector<HTMLElement>("[data-picker-materials-tools]")!, held: pane.querySelector<HTMLElement>("[data-picker-materials-held]")!, problem: pane.querySelector<HTMLElement>("[data-picker-materials-problem]")!,
       post: (path: string, value: unknown) => request()(prefix() + path, { body: value, fallback: uiText.text("workbench.settings-page.that-did-not-finish") }),
@@ -252,26 +271,34 @@ export function bindKnowledgePicker(): void {
     pane.hidden = false; dialog.classList.add("has-preview");
     try {
       const file = await request()<FileContent>(prefix() + "/api/materials/content?id=" + encodeURIComponent(id), { fallback: uiText.text("workbench.side-panel-files.file-could-not-be-read") });
-      if (viewing !== ticket) return;
-      if (!await reader.open({ item: { subject: { kind: FILE, id }, title: row.title }, file, isCurrent: () => viewing === ticket })) body.replaceChildren(el("p", "side-files-note", uiText.text("workbench.picker.file-cant-previewed")));
+      if (!current()) return;
+      const opened = await reader.open({ item: { subject: { kind: FILE, id }, title: row.title }, file, isCurrent: current });
+      if (!current()) return;
+      if (!opened) body.replaceChildren(el("p", "side-files-note", uiText.text("workbench.picker.file-cant-previewed")));
       body.focus();
-    } catch (error) { if (viewing === ticket) { body.replaceChildren(); request().show(body, error); } }
+    } catch (error) { if (current()) { body.replaceChildren(); request().show(body, error); } }
   }
 
-  async function load(): Promise<void> {
+  async function load(offset = 0): Promise<void> {
+    clearTimeout(timer);
     const ticket = ++seq, text = $<HTMLInputElement>("query").value.trim(), files = $<HTMLSelectElement>("kind").value === "files";
     const queryKey = `${files ? "files" : "pieces"}:${text}`, sameQuery = queryKey === lastQueryKey;
     phase = "loading";
-    if (!sameQuery) rows = [];
+    if (!sameQuery) { rows = []; next = undefined; partial = false; resetSource(); }
+    const field = $<HTMLInputElement>("query");
+    field.placeholder = files ? uiText.text("workbench.picker.find-file") : uiText.text("workbench.picker.find-title-content");
+    field.setAttribute("aria-label", files ? field.placeholder : uiText.text("workbench.picker.find-knowledge"));
     $("status").setAttribute("role", "status");
     $("status").textContent = uiText.text("workbench.picker.searching");
     draw(rows);
     try {
-      const { rows: nextRows, partial } = await fetchPickerRows(prefix() + "/api/knowledge", files, text);
+      const page = await fetchPickerRows(prefix() + "/api/knowledge", files, text, offset, () => ticket === seq);
       if (ticket !== seq) return;
-      phase = "ready"; lastQueryKey = queryKey; rows = nextRows;
+      phase = "ready"; lastQueryKey = queryKey; next = page.next; partial = page.partial;
+      rows = offset ? [...rows, ...page.rows] : page.rows;
       $("status").setAttribute("role", "status");
-      $("status").textContent = partial ? uiText.text("workbench.picker.only-part-listed-type-file-name-narrow") : "";
+      $("status").textContent = !partial ? "" : files ? uiText.text("workbench.picker.only-part-listed-type-file-name-narrow")
+        : text ? uiText.text("workbench.picker.partial-search") : uiText.text("workbench.picker.partial-list");
       const source = $<HTMLSelectElement>("source"), was = source.value;
       source.replaceChildren(new Option(uiText.text("workbench.picker.all-sources"), ""), ...[...new Set(rows.map(row => row.plugin_title))].sort().map(title => new Option(title, title)));
       source.value = [...source.options].some(option => option.value === was) ? was : "";
@@ -281,7 +308,7 @@ export function bindKnowledgePicker(): void {
       phase = "error";
       const statusEl = $("status");
       statusEl.setAttribute("role", "alert");
-      const retry = () => void load();
+      const retry = () => void load(offset);
       request().show(statusEl, error, uiText.text("common.request-client.can-t-do-that-right-now-try-again"), { retry });
       if (!stepOf(error)) {
         const btn = button(uiText.text("common.control.retry"), "mw-btn--secondary");
@@ -293,37 +320,57 @@ export function bindKnowledgePicker(): void {
     }
   }
 
-  async function takeFile(row: Row, box: HTMLInputElement): Promise<void> {
+  async function takeFile(row: Row): Promise<void> {
     const owner = asked;
-    box.disabled = true; reading += 1; paintChosen();
+    if (!row.file || reading.has(row.file)) return;
+    reading.add(row.file); paintChosen();
     try {
       const read = await request()<{ read_revision: string; title: string }>(prefix() + "/api/materials/read",
         { body: { ref: { subject: { kind: FILE, id: row.file }, pin: { mode: "current", read_revision: "size:0" } }, mode: "head" }, fallback: uiText.text("workbench.side-panel-files.file-could-not-be-read") });
       if (!owner || asked !== owner) return;
       const ref: MaterialRef = { subject: { kind: FILE, id: row.file! }, pin: { mode: "current", read_revision: read.read_revision } };
-      if (choose({ ref, title: row.title })) fileRefs.set(row.file!, keyOf(ref)); else box.checked = false;
-    } catch (error) { if (owner && asked === owner) { box.checked = false; $("status").setAttribute("role", "alert"); request().show($("status"), error); } }
-    finally { box.disabled = false; if (asked === owner) { reading -= 1; paintChosen(); } }
+      if (!fileRefs.has(row.file)) choose({ ref, title: row.title });
+    } catch (error) { if (owner && asked === owner) { $("status").setAttribute("role", "alert"); request().show($("status"), error); } }
+    finally { if (asked === owner) { reading.delete(row.file); paintChosen(); } }
   }
 
   const tick = (row: Row, box: HTMLInputElement) => {
-    if (!box.checked) { chosen.delete(row.ref ? keyOf(row.ref) : fileRefs.get(row.file!) ?? ""); paintChosen(); return; }
+    if (!box.checked) {
+      chosen.delete(row.ref ? keyOf(row.ref) : fileRefs.get(row.file!) ?? "");
+      if (row.file) fileRefs.delete(row.file);
+      paintChosen(); return;
+    }
     if (row.ref) { if (!choose({ ref: row.ref, title: row.title })) box.checked = false; return; }
-    void takeFile(row, box);
+    void takeFile(row);
   };
   function draw(all: Row[]): void {
     const source = $<HTMLSelectElement>("source").value, kit = globalThis.molisWorkMaterials;
     const shown = all.filter(row => !source || row.plugin_title === source);
-    $("list").replaceChildren(...shown.map(row => rowItem(row, isChosen(row), box => tick(row, box), row.file && kit ? () => void show(row) : null)));
-    if (phase === "ready" && !shown.length) $("list").append(el("li", "knowledge-picker-empty", uiText.text("workbench.picker.nothing-found")));
+    boxes.clear();
+    const list = $("list");
+    list.replaceChildren(...shown.map(row => rowItem(row, box => {
+      boxes.set(box, row);
+      box.addEventListener("change", () => tick(row, box));
+    }, row.file && kit ? () => void show(row) : null)));
+    if (phase === "ready" && next !== undefined) {
+      const item = el("li"), more = button(uiText.text("workbench.picker.load-more"), "mw-btn--secondary");
+      more.addEventListener("click", () => void load(next));
+      item.append(more); list.append(item);
+    } else if (phase === "ready" && !partial && !shown.length) list.append(el("li", "knowledge-picker-empty", uiText.text("workbench.picker.nothing-found")));
     paintChosen();
   }
   function paintChosen(): void {
+    for (const [box, row] of boxes) {
+      box.disabled = !!row.file && reading.has(row.file);
+      box.checked = box.disabled || isChosen(row);
+    }
     $("chosen").replaceChildren(...[...chosen].map(([key, item]) => chosenItem(item, () => {
       chosen.delete(key); for (const [file, ref] of fileRefs) if (ref === key) fileRefs.delete(file); draw(rows);
     })));
     $("count").textContent = chosen.size ? uiText.text("workbench.picker.count-selected", { count: chosen.size }) : "";
-    $<HTMLButtonElement>("confirm").disabled = reading > 0 || (!chosen.size && !asked?.selected?.length) || (asked?.max !== undefined && chosen.size > asked.max);
+    const confirm = $<HTMLButtonElement>("confirm");
+    confirm.textContent = !chosen.size && asked?.selected?.length ? uiText.text("workbench.picker.clear") : uiText.text("workbench.picker.add");
+    confirm.disabled = reading.size > 0 || (!chosen.size && !asked?.selected?.length) || (asked?.max !== undefined && chosen.size > asked.max);
   }
 
   document.addEventListener("molis-work:knowledge-pick", event => {
@@ -334,15 +381,21 @@ export function bindKnowledgePicker(): void {
     dialog ??= buildDialog({
       confirm: () => {
         const first = dialog?.querySelector<HTMLElement>("[data-knowledge-picker-chosen] li"), box = first?.getBoundingClientRect(), picked = [...chosen.values()];
-        lastPicked = box && picked.length ? { rect: { x: box.left, y: box.top, width: box.width, height: box.height }, layout: "chip", title: picked[0]!.title, icon: "file" } : null;
+        lastPicked = box && box.width > 0 && box.height > 0 && picked.length ? { rect: { x: box.left, y: box.top, width: box.width, height: box.height }, layout: "chip", title: picked[0]!.title, icon: "file" } : null;
         answer("confirmed", picked);
       },
-      closed: () => { answer("cancelled"); seq++; hidePreview(); },
-      typed: () => { clearTimeout(timer); timer = window.setTimeout(() => void load(), 250); },
-      kind: () => void load(), source: () => draw(rows),
+      closed: () => answer("cancelled"),
+      typed: () => {
+        clearTimeout(timer); seq++; lastQueryKey = ""; rows = []; phase = "loading";
+        $("status").setAttribute("role", "status");
+        $("status").textContent = uiText.text("workbench.picker.searching");
+        draw(rows);
+        timer = window.setTimeout(() => void load(), 250);
+      },
+      kind: () => { hidePreview(); void load(); }, source: () => draw(rows),
       back: () => { const was = viewing; hidePreview(); dialog?.querySelector<HTMLElement>(`[data-knowledge-picker-open="${CSS.escape(was)}"]`)?.focus(); },
     });
-    asked = detail; rows = []; phase = "loading"; lastQueryKey = ""; reading = 0;
+    asked = detail; rows = []; phase = "loading"; lastQueryKey = ""; reading.clear();
     chosen.clear(); fileRefs.clear(); hidePreview();
     for (const item of detail.selected ?? []) {
       chosen.set(keyOf(item.ref), { ref: item.ref, title: item.title });

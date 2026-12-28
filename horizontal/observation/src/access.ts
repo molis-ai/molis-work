@@ -1,4 +1,4 @@
-import type { ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { pluginsBehind, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isDirectLocalPerson } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { ObservationUse } from "@molis-ai/molis-work-contracts/services/observation";
 import { assertDirectLocalPerson, sqlPlaceholders } from "@molis-ai/molis-work-plugin-sdk";
@@ -16,13 +16,7 @@ export function assertPersonCaller(caller: ActionCallContext): void {
 }
 
 /** The plugins a read is made by, came through or answers, whatever the audience: its own call, a round it started, one the Assistant does for it, a call handed on. */
-const readingPlugins = (caller: ActionCallContext): readonly string[] => [...new Set([
-  ...(caller.principal?.kind === "plugin" ? [caller.principal.plugin_uuid] : []),
-  ...(caller.host_plugin ? [caller.host_plugin.plugin_id] : []),
-  ...(caller.delegated_by !== undefined ? [caller.delegated_by] : []),
-  ...(caller.enclosing_plugins ?? []),
-  ...(caller.answers_plugins ?? []),
-])];
+const readingPlugins = (caller: ActionCallContext): readonly string[] => [...new Set([...pluginsBehind(caller), ...(caller.answers_plugins ?? [])])];
 
 /**
  * The plugin whose own reports are all this read sees (S-observation-records ⑭, decision 109): undefined when no plugin is behind it, or

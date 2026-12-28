@@ -5,12 +5,14 @@ import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
 import { mkdtemp, rm } from "node:fs/promises";
+import type { IncomingMessage } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
 import { installHostUiText } from "@molis-ai/molis-work-app-local-host";
 import { ActionService } from "@molis-ai/molis-work-kernel";
+import { currentWebRequest } from "@molis-ai/molis-work-host-base";
 import { AssistantService, AssistantStore, LocalHost, assistantRoundActions } from "@molis-ai/molis-work-app-local-host/testing";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { Mainline, MainlineItemResult, MainlineResult } from "@molis-ai/molis-work-contracts/services/mainline";
@@ -437,10 +439,22 @@ test("the matters and what is in one are read with the same few directory reads 
   const hold = (subject: unknown) => post("holds/bind", { subject, target: { kind: "work_item", id: holder.item_id } });
   await hold((await task("Task 0")).source);
 
-  let directories = 0;
+  // Creating a task also schedules background search and knowledge reads. Count only work in the measured HTTP request.
+  const measured = new WeakMap<IncomingMessage, { directories: number }>();
   const discoverAsync = ActionService.prototype.discoverAsync;
-  t.mock.method(ActionService.prototype, "discoverAsync", function (this: ActionService, ...args: Parameters<typeof discoverAsync>) { directories++; return discoverAsync.apply(this, args); });
-  const reads = async (read: () => Promise<unknown>) => { await read(); directories = 0; await read(); return directories; };
+  t.mock.method(ActionService.prototype, "discoverAsync", function (this: ActionService, ...args: Parameters<typeof discoverAsync>) {
+    const request = currentWebRequest(), sample = request && measured.get(request);
+    if (sample) sample.directories++;
+    return discoverAsync.apply(this, args);
+  });
+  const reads = async (read: () => Promise<unknown>) => {
+    await read();
+    const sample = { directories: 0 };
+    f.server.prependOnceListener("request", request => measured.set(request, sample));
+    await read();
+    assert.ok(sample.directories > 0, "the measured request reached the directory");
+    return sample.directories;
+  };
   const view = () => post<MainlineViewResponse>("items/view"), contents = () => post<ContentsViewResponse>("items/contents/view", { item_id: holder.item_id });
   const few = [await reads(view), await reads(contents)];
   for (let i = 1; i < 6; i++) await hold((await task(`Task ${i}`)).source);

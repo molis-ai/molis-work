@@ -1,7 +1,7 @@
 import type { PluginFixedVersionsClient } from "@molis-ai/molis-work-contracts/platform/plugin-fixed-versions";
 import { defineDirectoryListAction } from "@molis-ai/molis-work-contracts/platform/workbench-directory";
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
-import { bindDirectoryListHandler, bindSearchEntriesHandler, createActionDefinition, definePublishedKind, objectSchema as object, subjectContextPage, workflowStartPage, type ActionShape, withResultItems } from "@molis-ai/molis-work-plugin-sdk";
+import { bindTitleDirectoryHandler, bindSearchEntriesHandler, createActionDefinition, definePublishedKind, objectSchema as object, subjectContextPage, workflowStartPage, type ActionShape, withResultItems } from "@molis-ai/molis-work-plugin-sdk";
 import { planPromptMaterials, type PromptCall } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { PluginModelRequest, PluginModelResult } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { AGENT_TEXT_MATERIAL_CHARS } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -67,8 +67,8 @@ const define = <O>() => <const S extends ActionSchema>(name: string, title: stri
   return createActionDefinition<InferActionInput<S>, O>(`lingguang.${name}`, operation, { title, description, ...(execution ? { execution } : {}),
     ...(operation === "query" ? {} : { invalidates: name.startsWith("conversation.") ? ["self"] : name === "material.read" || name === "source.read" ? [] : sparkTopics,
       ...(name === "create" || name === "update" ? { result_subject: { id: "spark.id", revision: "spark.updated_at" } }
-        // It answers with a conversation about sparks, or with text read from elsewhere: neither is a spark.
-        : name.startsWith("conversation.") || name === "material.read" || name === "source.read" ? { result_subject: false as const } : {}) }),
+        // It answers with a conversation about sparks, or with text read from elsewhere: neither is a spark. Discarding takes several at once.
+        : name.startsWith("conversation.") || name === "material.read" || name === "source.read" || name === "discard" ? { result_subject: false as const } : {}) }),
     audiences: ["user", "workflow", "agent", "mcp"],
     permissions, subject_kinds: ["lingguang_spark"], input_schema: input, output_schema: output,
     // A reply waits on a model, and reading a file or page on its source: neither holds the project's queue.
@@ -222,9 +222,9 @@ export function createLingguangActionHandlers(ports: LingguangActionPorts): Acti
         return reply.truncated ? { ...saved, truncated: true as const } : saved;
       });
     }, { availability: caller => actionAvailabilityForCaller(caller, ports.modelAvailability()) }),
-    bindDirectoryListHandler(lingguangActions.directoryList, () => ports.read(store => [{
+    bindTitleDirectoryHandler(lingguangActions.directoryList, () => ports.read(store => [{
       rows: store.list().map(spark => ({ id: spark.id, title: sparkTitle(spark.title), kind: sparkPublication.push.kind })),
-    }])),
+    }]), { add: { label: { key: "lingguang.intake.capture.verb" }, target: "intake", id: "capture" } }),
     bindSearchEntriesHandler(lingguangSearchActions.entries, () => ports.read(store => store.list().map(spark => ({
       subject: { kind: "lingguang_spark", id: spark.id }, revision: revisionOf(spark), title: searchTitle(spark.title, spark.summary), summary: "",
       updated_at: spark.updated_at, content: "context" as const, open: { surface: LINGGUANG_PLUGIN_ID, id: spark.id } })))),

@@ -333,11 +333,10 @@ export function assertIdUnowned(id: string, owners: Pick<PluginOwners, "ids">): 
  * the listed package of its UUID).
  */
 export function assertOwnedNames(manifest: Pick<PluginManifest, "plugin_uuid" | "ui" | "judgment_uses">, owners: Pick<PluginOwners, "ruleKeyOwners" | "textPrefixOwners">): void {
-  const ruleKeys = owners.ruleKeyOwners();
-  const taken = (manifest.judgment_uses ?? []).flatMap(use => {
-    const key = use.default_rule?.function_key, owner = key === undefined ? undefined : ruleKeys.get(key);
-    return key !== undefined && owner !== undefined && owner !== manifest.plugin_uuid ? [key] : [];
-  });
+  const declared = (manifest.judgment_uses ?? []).flatMap(use => use.default_rule ? [use.default_rule.function_key] : []);
+  // Whose the keys are is read from every open project's declarations, and every start asks: only for a plugin that declares one.
+  const ruleKeys = declared.length ? owners.ruleKeyOwners() : undefined;
+  const taken = declared.filter(key => ruleKeys!.has(key) && ruleKeys!.get(key) !== manifest.plugin_uuid);
   if (taken.length) throw pluginErrors.rule_key_reserved(`Default rule keys already owned by another plugin: ${taken.join(", ")}`,
     { key: "workbench.plugin-runtime.error.rule-conflict", args: { count: taken.length } });
   const prefix = manifest.ui?.locales?.text_prefix, prefixes = owners.textPrefixOwners();
@@ -525,12 +524,7 @@ export function enclosingPluginsOf(outer: Pick<ActionCallContext, "principal" | 
   return unique.length ? { enclosing_plugins: Object.freeze(unique) } : {};
 }
 
-/** What a call made inside another carries of whom it answers: inside one that answers a model, or plugins, it answers those too, whoever it is made as. */
+/** What a call made inside another carries of whom it answers: inside one that answers a model, or plugins, it answers those too, whoever it is made as and however long after (a job it keeps). */
 export function forModelOf(outer: Pick<ActionCallContext, "audience" | "for_model" | "answers_plugins"> | undefined): Pick<ActionCallContext, "for_model" | "answers_plugins"> {
-  return { ...(outer && answersModel(outer) ? { for_model: true as const } : {}), ...answersPluginsOf(outer) };
-}
-
-/** The plugins alone, for work that goes on after the call (a kept job). */
-export function answersPluginsOf(outer: Pick<ActionCallContext, "answers_plugins"> | undefined): Pick<ActionCallContext, "answers_plugins"> {
-  return outer?.answers_plugins?.length ? { answers_plugins: outer.answers_plugins } : {};
+  return { ...(outer && answersModel(outer) ? { for_model: true as const } : {}), ...(outer?.answers_plugins?.length ? { answers_plugins: outer.answers_plugins } : {}) };
 }

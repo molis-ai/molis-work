@@ -5,6 +5,7 @@ import {
   cliText,
   dispatchCli,
   dispatchCliProjectCommand,
+  parseCliLocale,
   printCliJson,
   printCliLine,
   printV1Help,
@@ -44,7 +45,7 @@ import {
 import { preflightMemoryHome } from "./memory/memory-plugin-scene.js";
 import { NATIVE_SESSION_FILE } from "./personal-auth.js";
 import { resolveConfiguredHome } from "./product-home.js";
-import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
+import { readWorkbenchText, runWithLocale } from "@molis-ai/molis-work-host-base";
 import { createMolisWorkLocalHost, type MolisWorkLocalHost } from "./project-host.js";
 import { namedDatabasePath, prepareLocalProjectStorage } from "./catalog-lookup.js";
 import { cliAccountUncertain, connectResidentAccount, type ResidentAccountConnection } from "./management-action-client.js";
@@ -286,7 +287,7 @@ export async function runLocalUninstallCli(args: string[]): Promise<number> {
     ...(purgeUserData ? {
       purge_confirmation: {
         home_directory: cliFlagValue(args, "--confirm-home") ?? "",
-        user_project_count: projectCountFlag == null ? Number.NaN : Number(projectCountFlag),
+        user_project_count: projectCountFlag && /^\d+$/u.test(projectCountFlag) ? Number(projectCountFlag) : Number.NaN,
       },
     } : {}),
   });
@@ -415,9 +416,11 @@ function readHomeCliLocale(homeDirectory: string | undefined, args: readonly str
 }
 
 function resolveLocalCliLocale(homeDirectory: string | undefined, args: readonly string[] = []): WebLocale {
-  const envLocale = resolveEnvCliLocale(WEB_LOCALES);
-  if (isWebLocale(envLocale)) return envLocale;
-  return readHomeCliLocale(homeDirectory, args) ?? DEFAULT_WEB_LOCALE;
+  // The language named for this command, then the one the person uses in the app, and only then the terminal's.
+  const named = parseCliLocale(process.env.MOLIS_WORK_LOCALE, WEB_LOCALES);
+  if (isWebLocale(named)) return named;
+  const terminal = resolveEnvCliLocale(WEB_LOCALES);
+  return readHomeCliLocale(homeDirectory, args) ?? (isWebLocale(terminal) ? terminal : DEFAULT_WEB_LOCALE);
 }
 
 function createLocalCliText(locale: WebLocale): CliTextFn {
@@ -426,7 +429,8 @@ function createLocalCliText(locale: WebLocale): CliTextFn {
 
 function runWithLocalCliLocale<T>(homeDirectory: string | undefined, args: readonly string[], run: (locale: WebLocale) => T): T {
   const locale = resolveLocalCliLocale(homeDirectory, args);
-  return withCliText(createLocalCliText(locale), () => run(locale));
+  // Installer and service receipts use the Host reader, while the CLI labels use cliText.
+  return runWithLocale(locale, () => withCliText(createLocalCliText(locale), () => run(locale)));
 }
 
 /**

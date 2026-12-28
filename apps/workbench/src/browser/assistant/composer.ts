@@ -235,7 +235,7 @@ export function createComposer(options: Options) {
     if (input.value || edited) return input.value;
     // Null when it could not be read: that is not the same as nothing written.
     const kept = draftHere ? await draftHere.read(session.signal).catch(() => null) : "";
-    return input.value || kept;
+    return edited || input.value ? input.value : kept;
   };
   const hasMaterials = () => Boolean(composer?.files().length || composer?.materials().length || materials.includedSelection() || materials.sendMaterials().length);
   const say = (text: string, extra: Extra) => {

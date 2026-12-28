@@ -103,14 +103,20 @@ for (const mode of ["cancelled", "revoked"] as const) {
   });
 }
 
-test("S-52 a job a call keeps, and the job that one keeps, are still for the piece of work the call was made for, and for the plugins given what it answers", async t => {
+test("S-52 a job a call keeps, and the job that one keeps, are still for the piece of work the call was made for, and for the plugins and the model given what it answers", async t => {
   const probe = jobProbe("jobforwork", "project"), over = deferred(), seen: unknown[] = [], piece = { plugin_uuid: "workflows", work: "run-1" };
-  const note = () => { const now = currentPluginInvocation()?.caller as ActionCallContext | undefined; seen.push([now?.pieces_of_work, now?.answers_plugins]); };
+  const note = () => { const now = currentPluginInvocation()?.caller as ActionCallContext | undefined; seen.push([now?.pieces_of_work, now?.answers_plugins, now?.for_model]); };
   probe.behavior.work = async context => { note(); context.services!.background!.keep("resume", async () => { note(); over.resolve(); }); };
   const { actions, caller } = await partitionJobs(t, probe);
   await actions.invoke({ ...caller(), pieces_of_work: [piece], answers_plugins: ["asker"] }, probe.keep, { id: "worked" });
   await over.promise;
-  assert.deepEqual(seen, [[[piece], ["asker"]], [[piece], ["asker"]]], "what they change is not taken for somebody else's change");
+  assert.deepEqual(seen, [[[piece], ["asker"], undefined], [[piece], ["asker"], undefined]], "what they change is not taken for somebody else's change");
+  // What the person keeps from AI stays kept in a job an AI's call left (S-52): it reads for the model that asked, however long after.
+  const later = deferred(); seen.length = 0;
+  probe.behavior.work = async context => { note(); context.services!.background!.keep("resume", async () => { note(); later.resolve(); }); };
+  await actions.invoke({ ...caller(), for_model: true }, probe.keep, { id: "for-a-model" });
+  await later.promise;
+  assert.deepEqual(seen, [[undefined, undefined, true], [undefined, undefined, true]]);
 });
 
 test("S-52 PG-038 a job stopped with its deleted project keeps no successor there, and nothing is written", async t => {

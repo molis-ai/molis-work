@@ -13,6 +13,7 @@ import { modelRoundLocale } from "./product-home.js";
 import { handleAgentDefinitionsHttp } from "./agent-definitions/skill-settings-http.js";
 import { HOSTED_PART_ROUTES, PLATFORM_SURFACE_ROUTES } from "./platform-surface-routes.js";
 import { bindLocalWebAction, bindLocalWebActions, bindWebEntryActions, LOCAL_OWNER_PERMISSIONS, localPersonCaller, localWebActionContext } from "./local-web-actions.js";
+import { projectLinesFor } from "./project-lines.js";
 import { arriveAtProjectPage } from "./web-appearance.js";
 import { ARTIFACT_ACTION_PERMISSIONS } from "@molis-ai/molis-work-module-artifacts";
 import { readArtifactDisplayFor } from "./artifact-type-registry.js";
@@ -209,8 +210,11 @@ const PROJECT_ROUTES: readonly WebRoute<ProjectRequestContext>[] = [
       sendLocalWebRefusal(context.response, new ActionError("actions.conflict", "Project closed during language preview", { text_key: "workbench.language.project-closed" })); return true;
     }
     try {
-      await context.localHost.withProject(context.hostReference, runtime =>
-        dispatchWebRoutes(PROJECT_RUNTIME_ROUTES, projectRuntimeContext(context, runtime)));
+      const home = context.serverOptions.homeDirectory;
+      await context.localHost.withProject(context.hostReference, runtime => {
+        if (home && !preview) projectLinesFor(context.localHost, home).visit(context.options.projectId);
+        return dispatchWebRoutes(PROJECT_RUNTIME_ROUTES, projectRuntimeContext(context, runtime));
+      });
     } catch (error) {
       const missing = sqliteErrorName(error) === "SQLITE_CANTOPEN" || (error as NodeJS.ErrnoException | null)?.code === "ENOENT";
       if (!missing || fs.existsSync(context.options.databasePath) || !await respondIfProjectDeleted(context)) throw error;

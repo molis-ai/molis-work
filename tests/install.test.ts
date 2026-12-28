@@ -212,6 +212,8 @@ test("IMETA-01 home install is scoped, idempotent, and produces the complete cur
     assert.equal(first.status, "installed");
     assert.equal(first.runtime_layout, "self_contained");
     assert.match(first.next_steps.message, /未创建项目，未改动外部工具配置和项目文件/);
+    assert.deepEqual(await readdir(first.project_directory), []);
+    assert.ok(!first.next_steps.message.includes(zh("workbench.cli.install-next-memory")));
     assert.deepEqual(first.next_steps.web_command, [first.launchers.web, "--home", home]);
     assert.equal((await lstat(join(first.release_directory, "node_modules"))).isSymbolicLink(), false);
     assert.deepEqual(first.removed_paths, []);
@@ -558,6 +560,47 @@ test("a new Home notes by itself from the start, and an interrupted install pres
         assert.equal((await readMemoryPrefs(actions, { scope: "personal" })).prefs.auto, true);
       } finally { await host.close(); }
     }
+  });
+});
+
+test("IMETA-03 install refuses a directory in place of a required source file", async () => {
+  await withTemporaryDirectory(async directory => {
+    const sourceDirectory = await fixtureSource(directory, "1.0.0");
+    const homeDirectory = join(directory, "home");
+    const asset = join(sourceDirectory, "dist", "cli", "main.js");
+    await rm(asset);
+    await mkdir(asset);
+    await assert.rejects(
+      hostInstaller.installHome({ homeDirectory, sourceDirectory }),
+      (error: unknown) => error instanceof ActionError && error.code === "installer.source.asset_missing"
+        && error.text_key === "workbench.installer.error.source-incomplete",
+    );
+    await assert.rejects(lstat(join(homeDirectory, "config", "installation.json")), { code: "ENOENT" });
+  });
+});
+
+test("IMETA-03 repair restores required files replaced by directories or links", async () => {
+  await withTemporaryDirectory(async directory => {
+    const sourceDirectory = await fixtureSource(directory, "1.0.0");
+    const homeDirectory = join(directory, "home");
+    const install = () => hostInstaller.installHome({ homeDirectory, sourceDirectory });
+    const first = await install();
+    const skill = join(first.release_directory, "skills", "molis-plugin-dev", "SKILL.md");
+    const server = join(first.release_directory, "dist", "mcp", "server.js");
+    const original = await readFile(server);
+    const outside = join(directory, "separate-skill");
+    await writeFile(outside, "personal notes");
+    await rm(server);
+    await mkdir(server);
+    await rm(skill);
+    await symlink(outside, skill);
+    const repair = await install();
+    assert.equal(repair.status, "repaired");
+    assert.deepEqual(await readFile(server), original);
+    assert.ok((await lstat(skill)).isFile());
+    assert.deepEqual(await readFile(skill), await readFile(join(sourceDirectory, "skills", "molis-plugin-dev", "SKILL.md")));
+    assert.equal(await readFile(outside, "utf8"), "personal notes");
+    assert.equal((await install()).status, "unchanged");
   });
 });
 
@@ -1299,6 +1342,37 @@ test("IMETA-03 a current same-version release can refresh between both supported
     assert.equal((await hostInstaller.installHome({ homeDirectory: home, sourceDirectory: source })).status, "refreshed");
     assert.equal(JSON.parse(await readFile(join(first.release_directory, "release.json"), "utf8")).node_runtime, undefined);
     assert.equal((await execFileAsync(process.execPath, [first.launchers.cli])).stdout.trim(), "cli:embedded");
+  });
+});
+
+test("a first installation names the active memory switch in the CLI language and leaves it out on a repeat install", async () => {
+  await withTemporaryDirectory(async directory => {
+    const source = await fixtureSource(directory, "1.0.0");
+    for (const locale of ["zh", "en", "ja"] as const) {
+      const home = join(directory, locale);
+      const text = pageText(locale);
+      const install = async () => {
+        const { stdout } = await execFileAsync(process.execPath, [
+          join(process.cwd(), "dist", "cli", "main.js"), "install", "--home", home, "--source", source, "--json",
+        ], { cwd: directory, env: { ...process.env, MOLIS_WORK_HOME: home, MOLIS_WORK_LOCALE: locale } });
+        return JSON.parse(stdout) as { status: string; next_steps: { message: string } };
+      };
+      const first = await install();
+      assert.equal(first.status, "installed");
+      const ledger = openMemoryLedger({ homeDirectory: home });
+      try {
+        for (const scope of ["personal", "project-default"] as const) {
+          const prefs = ledger.prefs(LOCAL_PERSON_ACTOR_ID, scope);
+          assert.ok(prefs?.form && prefs.auto && prefs.learn_from_work, scope);
+        }
+      } finally { ledger.close(); }
+      const control = text("workbench.settings-memory.by-itself");
+      assert.ok(first.next_steps.message.includes(control), locale);
+      const repeat = await install();
+      assert.equal(repeat.status, "unchanged");
+      assert.equal(repeat.next_steps.message, text("workbench.cli.install-next"));
+      assert.ok(!repeat.next_steps.message.includes(control));
+    }
   });
 });
 

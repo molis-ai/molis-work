@@ -32,6 +32,7 @@ test("the directory lists forms by last edit", async t => {
   }],
   });
   assert.deepEqual(await boundActions.invoke(formActions.directoryList, { limit: 2 }), {
+    tools: { page: "directory", search: { key: "common.directory-list.search" } },
     sections: [{ rows: [{ id: first.id, title: "Workshop feedback", kind: "form" }, { id: blank.id, title: "未命名问卷", kind: "form" }] }], more: 0,
   });
 });

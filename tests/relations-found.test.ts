@@ -7,7 +7,7 @@ import { observationActions } from "@molis-ai/molis-work-contracts/services/obse
 import { type ObjectTouch, relationActions, type RelationsFindRequest } from "@molis-ai/molis-work-contracts/services/relations";
 import { openHomeBlockDatabase, withHomeDatabase } from "@molis-ai/molis-work-storage";
 import { decideRelation, findRelations, MAINLINE_HOME_TABLES, undoRelation } from "@molis-ai/molis-work-service-mainline";
-import { ASSISTANT_HOME_TABLES } from "../apps/local-host/dist/assistant/assistant-store.js";
+import { ASSISTANT_HOME_TABLES } from "../apps/local-host/dist/assistant/assistant-tables.js";
 import { relationPorts } from "../apps/local-host/dist/relation-ports.js";
 import { relationsAmong, type RelationInput } from "../horizontal/mainline/dist/relations.js";
 import { mainlineRig, NOTES_PLUGIN_ID, notesPlugin } from "./fixtures/mainline-items-plugin.js";

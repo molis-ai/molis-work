@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { mkdir, writeFile } from "node:fs/promises";
 import test from "node:test";
+import { seedBoard } from "./fixtures/goal-application.js";
 import { BUILDER_PLUGIN_ID, builtinPluginUuid, SHELF_PLUGIN_ID } from "./fixtures/builtin-plugin-uuids.js";
 import { enablePersonalPlugin, openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
@@ -524,6 +525,51 @@ test("Coding keeps the response on the input axis when the turn index appears", 
   });
 });
 
+test("standalone empty pages keep their icon, words and action on the window axis", { timeout: 120_000 }, async (t) => {
+  const b = await openGoalBrowser(t, "user", seedBoard, null, undefined, undefined, {
+    chrome,
+    projectPlugins: ["jelly", "diff", "goals"],
+  });
+  if (!b) return;
+  for (const [name, select, empty, action] of [
+    ["jelly", "[data-jelly-tab=notes]", ".jelly-center .mw-empty", "[data-jelly-act=new-note]"],
+    ["diff", "", "[data-companion-content] > .mw-empty", "[data-companion-open=materials]"],
+    ["goals", "[data-board-view-tab=canvas]", ".goal-canvas-empty", ""],
+    ["artifacts", "", "[data-artifact-list-empty]", ""],
+  ] as const) {
+    await t.test(name, async (sub) => {
+      await b.setViewport(1513, 946);
+      const id = name === "artifacts" ? name : builtinPluginUuid(name);
+      await show(b, id);
+      const frame = name === "artifacts" ? null : await pluginFrameBrowser(sub, b, id);
+      await frame?.clientReady();
+      if (select && frame) await frame.click(select);
+      const doc = frame ?? b;
+      await doc.waitFor(`document.querySelector('${empty} ${action || "p"}')?.checkVisibility()`);
+      const parts = [".mw-empty__mark", ":is(strong,h2)", "p", ...(action ? [action] : [])];
+      const check = async (width: number) => {
+        const offset = frame ? (await b.evaluate<Edges>(measure(`iframe[data-plugin-frame="${id}"]`))).left : 0;
+        // A full-width block can be centered while all its words still sit on the left.
+        const edges = await doc.evaluate<[number, number][]>(`${JSON.stringify(parts)}.map(selector => {
+          const node = document.querySelector('${empty}').querySelector(selector);
+          const range = document.createRange();
+          range.selectNodeContents(node);
+          const rect = node.matches('strong,h2,p') ? range.getBoundingClientRect() : node.getBoundingClientRect();
+          return [rect.left, rect.right];
+        })`);
+        for (const [i, [left, right]] of edges.entries()) {
+          const center = offset + (left + right) / 2;
+          assert.ok(right > left && Math.abs(center - width / 2) <= 1, `${name} ${parts[i]} at ${center} in ${width}`);
+        }
+      };
+      await checkSides(b, () => check(1513));
+      await b.setViewport(390, 844, true);
+      await b.evaluate(settle);
+      await check(390);
+    });
+  }
+});
+
 // Each entry measures the visible content, in the plugin's own document.
 // Multi-column tools use their full pane instead of the input's measure.
 const editors: Record<string, [string, string, number | "46rem"]> = {
@@ -659,8 +705,9 @@ test("shipped plugin columns stay on the window axis when either or both sides o
       }
       if (name === "jelly") {
         await frame.click("[data-jelly-tab=notes]");
-        await frame.waitFor("document.querySelector('[data-jelly-act=new-note]')?.checkVisibility()");
-        await frame.click("[data-jelly-act=new-note]");
+        const createNote = ".jelly-center [data-jelly-act=new-note]";
+        await frame.waitFor(`document.querySelector('${createNote}')?.checkVisibility()`);
+        await frame.click(createNote);
         await frame.waitFor("document.querySelector('[data-jelly-note-body]')?.checkVisibility()");
         const measureWidth = await frame.evaluate<number>(
           "46 * parseFloat(getComputedStyle(document.documentElement).fontSize)",
@@ -669,7 +716,7 @@ test("shipped plugin columns stay on the window axis when either or both sides o
           const { box } = await bounds("[data-jelly-notes-editor] [data-jelly-note-body]");
           const { box: pane } = await bounds("[data-jelly-notes-editor]");
           const start = Math.max(pane.left + 24, 900 - measureWidth / 2);
-          checkColumn("note beside the index", box, start, start + measureWidth);
+          checkColumn("note editor", box, start, start + measureWidth);
           for (const part of [".jelly-ebar", ".jelly-writing"]) {
             const column = await bounds("[data-jelly-notes-editor] " + part);
             checkColumn(part, column.box, start, start + measureWidth);

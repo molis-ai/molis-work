@@ -15,11 +15,12 @@ export function workbenchNavigationLabel(key: string, read: () => string): strin
   }
 }
 
-/** Only shell pages with a rail placement enter the tab directory. Framed views come from the Manifest. */
+/** A platform tab can open from a personal menu or a link without a place in the plugin picker. */
 export const PLATFORM_NAVIGATION = PLATFORM_SURFACES.filter(surface => "navigation" in surface).map(surface => ({
   id: surface.id, accepts_objects: surface.accepts_objects, ...surface.navigation,
   search_row: "search_row" in surface ? surface.search_row : undefined,
 }));
+export const PLATFORM_PICKER = PLATFORM_NAVIGATION.filter(entry => "picker" in entry);
 
 type NavigationId = typeof PLATFORM_NAVIGATION[number]["id"];
 const navigation = (id: NavigationId) => PLATFORM_NAVIGATION.find(entry => entry.id === id)!;
@@ -29,4 +30,4 @@ export function platformNavigationLabel(id: NavigationId): string {
   return workbenchNavigationLabel(label.key, () => say.text(label));
 }
 
-export const platformNavigationHint = (id: NavigationId) => say.text(navigation(id).hint);
+export const platformPickerHints = () => Object.fromEntries(PLATFORM_PICKER.map(({ id, picker }) => [id, say.text(picker.hint)]));

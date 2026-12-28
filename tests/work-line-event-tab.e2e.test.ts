@@ -280,6 +280,7 @@ test("MLN-06 WLN-20: returning to an item's event restores its conversation, dra
   // Return from an already open menu with the group expanded. Pressing the project circle again would hide it.
   await foldConversation(browser);
   await click("[data-bar-menu=projects]");
+  await click("[data-ml-index-open]");
   await waitFor(`document.querySelector('[data-project-matters] [data-ml-pick="${first}"]')?.checkVisibility()`);
   await selectItem(first, "合同事项");
   assert.equal(await evaluate("document.querySelector('[data-bar-panel=projects]').hidden"), true);

@@ -31,9 +31,6 @@ export function pageDraftScope(metaContent: string | null | undefined): string |
   return metaContent?.split('.')[3] || pageSessionScope(metaContent);
 }
 
-/** User-saved copies persist across sign-outs, separate from unsubmitted drafts. */
-export const SAVED_PAGE_CACHE = "molis-plugin-page:saved:";
-
 /** The account cache owner for one page: partitioned when the Host gave a scope, otherwise refusing (fail closed). */
 export interface AccountCacheOwner {
   /** Deletes the page's copies. What the person typed and has not sent goes too when they agreed to that (`agreed`), else it stays for them. */

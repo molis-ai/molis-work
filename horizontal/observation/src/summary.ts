@@ -8,7 +8,7 @@ import {
   type ObservationSummary, type ObservationSummaryGroup, type ObservationSummaryGroupBy, type ObservationSummaryInput, type ObservationSummaryTotals,
   type ObservationWorkStage,
 } from "@molis-ai/molis-work-contracts/services/observation";
-import { authorizeObservationScope, authorizeObservationUse, coverageProjectFilter, recordsProjectFilter } from "./access.js";
+import { authorizeObservationScope, authorizeObservationUse, coverageScopeFilter, expiryScopeFilter, recordsScopeFilter } from "./access.js";
 import { readStoredSettings, recordingStateOf } from "./management-state.js";
 import { observationErrors, rowsAs } from "./queries.js";
 import { recordFilters, SIMULATED_SOURCE_CLASSES, type ReadActionDeps } from "./read-actions.js";
@@ -339,7 +339,7 @@ export async function handleRecordsSummarize(deps: ReadActionDeps, caller: Actio
     throw observationErrors.invalid_query("record_sets goes with group_by: \"record_set\" and replaces record_ids", { key: "common.error.invalid" });
   }
   const timeZone = checkedTimeZone(input.time_zone);
-  const scope = await authorizeObservationScope(deps.env, caller, input), projects = recordsProjectFilter(scope), coverage = coverageProjectFilter(scope);
+  const scope = await authorizeObservationScope(deps.env, caller, input), projects = recordsScopeFilter(scope), coverage = coverageScopeFilter(scope);
   const sets = input.group_by === "record_set" ? { record_ids: [...new Set((input.record_sets ?? []).flatMap(set => set.record_ids))] } : {};
   const filters = recordFilters({ ...input, ...sets }, projects, input.include_simulated === true);
   // The person's prices as they stand now, read once and outside the borrow: the price table is the Host's, not this store's.
@@ -370,7 +370,7 @@ export async function handleRecordsSummarize(deps: ReadActionDeps, caller: Actio
     const shown = input.group_by === "record_set" ? groups : groups.slice(0, OBSERVATION_SUMMARY_MAX_GROUPS);
     return {
       totals: countsToTotals(totals), groups: shown, groups_omitted: groups.length - shown.length,
-      gaps: gaps.map(gap => ({ ...gap })), recording: recordingStateOf(db, stored, projects),
+      gaps: gaps.map(gap => ({ ...gap })), recording: recordingStateOf(db, stored, projects, expiryScopeFilter(scope)),
     };
   });
 }

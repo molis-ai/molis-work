@@ -1,7 +1,5 @@
 /** Tests, benches and evaluations take the Host's parts one by one through this entry; no product code imports it. It stands on the whole Host, assembled as the product assembles it. */
 import "./index.js";
-export { readLinkKit, installedLinkKit } from "./link-kit/bundle.js";
-export { startLinkController } from "./link-kit/http.js";
 export { markTeamRevoked, resumeTeamEvictions } from "./team-spaces.js";
 export { accountSessionForHost, AccountRefreshPages } from "./account-host.js";
 export {

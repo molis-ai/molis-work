@@ -53,6 +53,7 @@ export async function selectMatter(browser: Workbench, id: string, name: string)
   await foldConversation(browser);
   const panel = "document.querySelector('[data-bar-panel=projects]')";
   if (await browser.evaluate(`${panel}.hidden`)) await browser.click("[data-bar-menu=projects]");
+  if (await browser.evaluate("document.querySelector('[data-ml-index]').hidden")) await browser.click("[data-ml-index-open]");
   const row = `[data-project-matters] [data-ml-pick="${id}"]`;
   const group = `[data-ml-group-section]:has([data-ml-pick="${id}"]) [data-ml-group-toggle][aria-expanded=false]`;
   const search = "document.querySelector('[data-mainline-search]')?.checkVisibility()";

@@ -10,6 +10,7 @@ import type { HostMcpConnection, SaveMcpConnection } from "./prologue-mcp-dispat
 import type { PrologueSurfacePorts, RoundSight } from "./prologue-surfaces.js";
 import type { AgentReviewQueue } from "../reviews.js";
 import type { ReplyScope } from "./prologue-reply-ids.js";
+import type { SourceLinks } from "./prologue-source-links.js";
 import { agentTool } from "../tool-catalog.js";
 import type { PrologueActionReviews } from "./prologue-action-reviews.js";
 import type { ReviewDecisionControl } from "../review-decisions.js";
@@ -178,6 +179,8 @@ export interface RoundState {
   /** Per session, whose words its round replies in; per run, the identifiers the Host issued to the model in it (prologue-reply-ids.ts). */
   readonly replyScopes: Map<string, ReplyScope>;
   readonly replyIds: Map<string, Set<string>>;
+  /** Per session, the web addresses its model was given since the Host started (prologue-source-links.ts). */
+  readonly sourceLinks: Map<string, SourceLinks>;
   /** Rounds whose next step the person did not let start: they take up no other, and their conversation's goal waits. */
   readonly heldSteps: Set<string>;
   readonly actionControllers: Map<string, AbortController>;
@@ -232,7 +235,7 @@ export function createRoundState(): RoundState {
   return {
     sessions: new Map(), actionToolSessions: new Set(), gatewayRuns: new Map(), gatewayKnown: new Map(), gatewayOffered: new Map(),
     gatewayHooks: new Set(), actionReviews: new Map(), writeChecks: new Map(),
-    replyScopes: new Map(), replyIds: new Map(), heldSteps: new Set(), actionControllers: new Map(), runRoots: new Map(), activeRuns: new Map(), sessionRuns: new Set(), runSessions: new Map(),
+    replyScopes: new Map(), replyIds: new Map(), sourceLinks: new Map(), heldSteps: new Set(), actionControllers: new Map(), runRoots: new Map(), activeRuns: new Map(), sessionRuns: new Set(), runSessions: new Map(),
     runRefs: new Map(), reviewEffects: new Map(), settledRuns: new SettledRuns(), pictureListeners: new Set(), commandEvents: new Map(), subagentBridgeErrors: new Map(), unconfirmedQueues: new WeakSet(), queueChanges: new Set(),
     liveSessions: new Map(), dispatchChecks: new Map(), childSlots: new Map(), childRoles: new Map(), childAdmissions: new Map(), subagentListeners: new Set(), childActionControllers: new Map(), modelRequests: new Set(), personAsks: new Set(), stepLets: new Map(),
   };

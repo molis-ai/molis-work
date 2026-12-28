@@ -50,7 +50,7 @@ export {
   RETURN_TRIP_RULES,
   createReturnOwner,
   needOfAddress,
-  returnPlaceOf,
+  placeOf,
   readReturnTrips,
   returnGo,
   returnLanding,
@@ -94,3 +94,4 @@ export { SYNC_SETTINGS_CLIENT_SCRIPT } from "./settings-sync.js";
 export { replaceHomeSlice } from "./browser/home-slice.js";
 export { matchFileHandlers, dispatchFileHandler } from "./file-handlers.js";
 export { renderSideFiles } from "./side-panel.js";
+export type { ProjectLineView } from "./arrival/project-line.js";

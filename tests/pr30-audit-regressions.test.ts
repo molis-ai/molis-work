@@ -32,8 +32,6 @@ test("P1-31: every text_key / error key literal in packages/plugin-sdk/src belon
     "declaration-problems.ts",
     "presentation.ts",
     "presentation-form.ts",
-    // The words of a directory's own search and state fields.
-    "subject-pages.ts",
   ]);
   const hostManifestKeys = new Set(["common.plugin-manifest.unknown-top-level-field"]);
   for (const file of walkTs(root)) {

@@ -34,15 +34,16 @@ function expand(pattern: string, limit: number): string[] {
 
 /** One folder or file name against one pattern segment: `*` any run, `?` one character (linear backtracking, no regex). */
 export function nameMatches(segment: string, name: string): boolean {
+  const pattern = [...segment], letters = [...name];
   let s = 0, n = 0, star = -1, mark = 0;
-  while (n < name.length) {
-    if (s < segment.length && (segment[s] === "?" || segment[s] === name[n])) { s += 1; n += 1; }
-    else if (s < segment.length && segment[s] === "*") { star = s; mark = n; s += 1; }
+  while (n < letters.length) {
+    if (pattern[s] === "*") { star = s; mark = n; s += 1; }
+    else if (pattern[s] === "?" || pattern[s] === letters[n]) { s += 1; n += 1; }
     else if (star >= 0) { s = star + 1; mark += 1; n = mark; }
     else return false;
   }
-  while (s < segment.length && segment[s] === "*") s += 1;
-  return s === segment.length;
+  while (pattern[s] === "*") s += 1;
+  return s === pattern.length;
 }
 
 /** A name starting with "." is hidden: only a segment that itself starts with "." reaches it. */
@@ -85,9 +86,10 @@ function walkMatch(segments: readonly string[], path: readonly string[], prefix:
 export function pathPattern(pattern: string): PathPattern | null {
   const limit = Math.max(PRODUCT_BUDGET, pattern.split(",").length);
   const expanded = expand(pattern.trim(), limit + 1);
+  if (expanded.some(each => each.startsWith("/"))) return null;
   const alternatives = expanded.slice(0, limit).map(each => each.split("/").filter(segment => segment && segment !== "."))
     .map(segments => segments.filter((segment, index) => segment !== "**" || segments[index - 1] !== "**"));
-  if (!alternatives.length || alternatives.some(segments => !segments.length || segments.includes("..")) || pattern.trim().startsWith("/")) return null;
+  if (!alternatives.length || alternatives.some(segments => !segments.length || segments.includes(".."))) return null;
   const starts = alternatives.map(segments => {
     const literal: string[] = [];
     for (const segment of segments.slice(0, -1)) { if (WILD.test(segment)) break; literal.push(segment); }

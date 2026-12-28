@@ -8,7 +8,7 @@ type TextSection = Omit<KnowledgeSection, "summary"> & { own: number };
 
 /** Text without headings is cut into sections of about this many characters, at paragraph breaks. */
 export const PLAIN_SECTION_CHARS = 2_000;
-const HEADING = /^(#{1,6})[ \t]+(.+?)[ \t#]*$/u;
+const HEADING = /^(#{1,6})[ \t]+(.+)$/u;
 const FENCE = /^(`{3,}|~{3,})/u;
 
 const firstLine = (value: string) => value.split("\n").find(line => line.trim())?.trim() ?? "";
@@ -29,7 +29,13 @@ function headings(content: string): Array<{ start: number; level: number; title:
     if (opens && !fence) fence = opens;
     else if (opens && fence && opens.startsWith(fence) && line.trim() === opens) fence = null;
     const heading = fence ? null : HEADING.exec(line);
-    if (heading) found.push({ start: offset, level: heading[1]!.length, title: heading[2]! });
+    if (heading) {
+      const label = heading[2]!.trimEnd();
+      let end = label.length;
+      while (label[end - 1] === "#") end--;
+      const title = end > 0 && /[ \t]/u.test(label[end - 1]!) ? label.slice(0, end).trimEnd() : label;
+      if (title) found.push({ start: offset, level: heading[1]!.length, title });
+    }
     // A short line of its own that starts with a Chinese section number, and is not a sentence, heads a section too.
     const bare = line.trim(), level = !fence && bare.length <= NUMBERED_TITLE_CHARS && !/[。；;，,：:]$/u.test(bare) ? NUMBERED.find(([shape]) => shape.test(bare))?.[1] : undefined;
     if (level !== undefined) numbered.push({ start: offset, level, title: bare });
@@ -44,8 +50,13 @@ function plainSections(content: string): TextSection[] {
   const sections: TextSection[] = [];
   for (let start = 0; start < content.length;) {
     let end = Math.min(content.length, start + PLAIN_SECTION_CHARS);
-    const near = content.lastIndexOf("\n\n", end);
-    if (end < content.length && near > start + PLAIN_SECTION_CHARS / 2) end = near + 2;
+    if (end < content.length) {
+      // Look inside this section only. A long single paragraph must not rescan every previous section.
+      const chunk = cutHead(content.slice(start, end + 1), PLAIN_SECTION_CHARS);
+      const paragraph = Math.max(chunk.lastIndexOf("\n\n") + 2, chunk.lastIndexOf("\r\n\r\n") + 4);
+      end = start + (paragraph > PLAIN_SECTION_CHARS / 2 ? paragraph : chunk.length);
+      if (content[end - 1] === "\r" && content[end] === "\n") end--;
+    }
     sections.push({ anchor: `p${sections.length + 1}`, title: firstLine(content.slice(start, end)), level: 0, parent: null, start, line: 0, length: end - start, own: end - start });
     start = end;
   }
@@ -64,14 +75,18 @@ export function outlineOf(content: string): TextSection[] {
   if (marks.length && marks[0]!.start > 0 && content.slice(0, marks[0]!.start).trim()) {
     sections.push({ anchor: "h0", title: firstLine(content), level: 0, parent: null, start: 0, line: 0, length: marks[0]!.start, own: marks[0]!.start });
   }
-  const open: Array<{ anchor: string; level: number }> = [];
+  const open: TextSection[] = [];
   marks.forEach((mark, index) => {
     const own = (marks[index + 1]?.start ?? content.length) - mark.start;
-    const end = marks.slice(index + 1).find(next => next.level <= mark.level)?.start ?? content.length;
-    while (open.length && open.at(-1)!.level >= mark.level) open.pop();
-    const anchor = `h${index + 1}`;
-    sections.push({ anchor, title: mark.title, level: mark.level, parent: open.at(-1)?.anchor ?? null, start: mark.start, line: 0, length: end - mark.start, own });
-    open.push({ anchor, level: mark.level });
+    // A heading closes all open sections at its level and below. Each is closed at most once.
+    while (open.length && open.at(-1)!.level >= mark.level) {
+      const closed = open.pop()!;
+      closed.length = mark.start - closed.start;
+    }
+    const section = { anchor: `h${index + 1}`, title: mark.title, level: mark.level, parent: open.at(-1)?.anchor ?? null,
+      start: mark.start, line: 0, length: content.length - mark.start, own };
+    sections.push(section);
+    open.push(section);
   });
   const lines = lineStarts(content);
   for (const section of sections) section.line = lineAt(lines, section.start);
@@ -120,23 +135,40 @@ const clipAround = (line: string, at: number) => {
   return `${start ? "…" : ""}${kept}${start + LINE_CHARS < line.length ? "…" : ""}`;
 };
 
+/** A match is found in the lowercase copy. Its offset can differ from the one in the original (e.g. İ). */
+function originalOffset(line: string, lower: string, at: number): number {
+  if (line.length === lower.length) return at;
+  let offset = 0, folded = 0;
+  for (const character of line) {
+    folded += character.toLowerCase().length;
+    if (folded > at) break;
+    offset += character.length;
+  }
+  return offset;
+}
+
 /**
  * Lines from line `from` on containing any of `patterns` (literal, ignoring case), with up to `around` lines before and after,
  * at most `limit`; `more` when lines from `from` on match past the limit. `count` is every matching line, before `from` too.
  */
 export function grepLines(content: string, patterns: readonly string[], around: number, limit: number, from = 1): { hits: Array<{ line: number; text: string; before: string[]; after: string[] }>; more: boolean; count: number } {
-  const lines = content.split("\n"), needles = patterns.map(pattern => pattern.toLocaleLowerCase());
+  const lines = content.split("\n"), needles = patterns.map(pattern => pattern.toLowerCase());
   const hits: Array<{ line: number; text: string; before: string[]; after: string[] }> = [];
   let count = 0, later = 0;
   for (let index = 0; index < lines.length; index++) {
-    const line = lines[index]!.toLocaleLowerCase();
-    const at = Math.min(...needles.map(needle => line.indexOf(needle)).filter(found => found >= 0));
+    const original = lines[index]!, line = original.toLowerCase();
+    let at = Infinity;
+    for (const needle of needles) {
+      const found = line.indexOf(needle);
+      if (found >= 0) at = Math.min(at, found);
+      if (at === 0) break;
+    }
     if (at === Infinity) continue;
     count += 1;
     if (index + 1 < from) continue;
     later += 1;
     if (hits.length === limit) continue;
-    hits.push({ line: index + 1, text: clipAround(lines[index]!, at), before: lines.slice(Math.max(0, index - around), index).map(clip), after: lines.slice(index + 1, index + 1 + around).map(clip) });
+    hits.push({ line: index + 1, text: clipAround(original, originalOffset(original, line, at)), before: lines.slice(Math.max(0, index - around), index).map(clip), after: lines.slice(index + 1, index + 1 + around).map(clip) });
   }
   return { hits, more: later > hits.length, count };
 }

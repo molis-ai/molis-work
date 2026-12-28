@@ -145,7 +145,7 @@ export type LayoutEdit =
   | { kind: "toggle"; index: number }
   | { kind: "style"; index: number; style: "row" | "card" | "" }
   | { kind: "count"; index: number; count: number | null }
-  | { kind: "text"; index: number; title: string; body: string }
+  | { kind: "text"; index: number; field: "title" | "body"; value: string }
   | { kind: "remove"; index: number }
   | { kind: "add-text"; block_id: string }
   | { kind: "row-hide"; subject: ActionSubject }
@@ -206,7 +206,7 @@ export function editLayout(blocks: readonly HomeBlock[], edit: LayoutEdit, curre
       break;
     case "text":
       if (block.kind !== "text") return null;
-      next[edit.index] = { ...block, title: edit.title, body: edit.body };
+      next[edit.index] = { ...block, [edit.field]: edit.value };
       break;
     case "remove":
       if (block.kind !== "text" && block.kind !== "custom_page") return null;
@@ -242,8 +242,9 @@ export function adjustControls(block: HomeBlock, index: number, total: number): 
     (["", "row", "card"] as const).map(value => `<option value="${value}"${(block.form ?? "") === value ? " selected" : ""}>${e(layoutWord(STYLE_TITLES[value]))}</option>`).join("")}</select></label>` : "";
   const placeholder = defaultRows(block);
   const rows = placeholder === undefined ? "" : `<label class="home-adjust__field"><span>${e(layoutWord("workbench.home.layout.count"))}</span><input class="mw-input" type="number" min="1" step="1" inputmode="numeric" data-home-layout-count="${index}" value="${count ?? ""}" placeholder="${placeholder}"></label>`;
+  // HTML drops the first newline immediately after <textarea>. Supply one before the original text.
   const text = block.kind === "text" ? `<label class="home-adjust__field"><span>${e(layoutWord("workbench.home.layout.text-title"))}</span><input class="mw-input" data-home-layout-title="${index}" value="${e(block.title)}"></label>`
-    + `<label class="home-adjust__field home-adjust__field--wide"><span>${e(layoutWord("workbench.home.layout.text-body"))}</span><textarea class="mw-input" rows="3" data-home-layout-body="${index}">${e(block.body)}</textarea></label>` : "";
+    + `<label class="home-adjust__field home-adjust__field--wide"><span>${e(layoutWord("workbench.home.layout.text-body"))}</span><textarea class="mw-input" rows="3" data-home-layout-body="${index}">\n${e(block.body)}</textarea></label>` : "";
   const removable = block.kind === "text" || block.kind === "custom_page";
   return `<div class="home-adjust" data-home-adjust="${e(key)}">`
     + adjustBtn(layoutWord("workbench.home.layout.up"), "layout:move-up:" + index, index === 0 ? { disabled: "" } : {})
@@ -255,12 +256,12 @@ export function adjustControls(block: HomeBlock, index: number, total: number): 
 }
 
 /** The bar over the blocks while the person adjusts: add a text block, ask Assistant, undo, restore default, restore hidden rows, done. */
-export function adjustBar(canUndo: boolean, custom: boolean, hiddenRowCount = 0): string {
+export function adjustBar(canUndo: boolean, custom: boolean, hiddenRowCount = 0, redo = false): string {
   return `<div class="home-adjust-bar" data-home-adjust-bar role="toolbar" aria-label="${e(layoutWord("workbench.home.layout.title"))}">`
     + adjustBtn(layoutWord("workbench.home.layout.add-text"), "layout:add-text")
     + adjustBtn(layoutWord("workbench.home.layout.ask-assistant"), "layout:ask-assistant")
     + (hiddenRowCount > 0 ? adjustBtn(layoutWord("workbench.home.layout.restore-hidden-rows", { count: hiddenRowCount }), "layout:row-reset-hidden") : "")
-    + adjustBtn(layoutWord("workbench.home.layout.undo"), "layout:undo", canUndo ? {} : { disabled: "" })
+    + adjustBtn(layoutWord(redo ? "workbench.home.layout.redo" : "workbench.home.layout.undo"), "layout:undo", canUndo ? {} : { disabled: "" })
     + adjustBtn(layoutWord("workbench.home.layout.reset"), "layout:reset", custom ? {} : { disabled: "" })
     + renderButton({ label: layoutWord("workbench.home.layout.done"), variant: "secondary", size: "sm", attrs: { "data-home-control": "layout:done" } })
     + `</div>`;
@@ -268,7 +269,7 @@ export function adjustBar(canUndo: boolean, custom: boolean, hiddenRowCount = 0)
 
 /** A text block as the person wrote it: plain text, never markup (C-05). */
 export function textBlockHtml(block: Extract<HomeBlock, { kind: "text" }>): string {
-  const body = block.body.trim() ? block.body.split(/\n{2,}/u).map(part => `<p>${e(part).replaceAll("\n", "<br>")}</p>`).join("") : "";
+  const body = block.body.trim() ? `<p>${e(block.body)}</p>` : "";
   return `<section class="mw-first-page__section home-text-block" data-home-group="${e(blockKey(block))}">${block.title.trim() ? `<h2>${e(block.title)}</h2>` : ""}${body}</section>`;
 }
 
@@ -390,7 +391,7 @@ function rowList(data: SurfaceHomeDisplay, group: SurfaceGroup, controls: Map<st
 export interface HomePageView {
   since: string | null; readAt: string; settingsHref(section: string): string; arrangeHref?: string;
   showAll?: boolean; opened?: ReadonlySet<string>;
-  layout?: HomeLayout | null; canUndo?: boolean; adjusting?: boolean;
+  layout?: HomeLayout | null; canUndo?: boolean; adjusting?: boolean; redo?: boolean;
   starting?: boolean; personal?: boolean;
 }
 
@@ -623,7 +624,7 @@ export function renderHome(data: SurfaceHomeDisplay, controls: Map<string, HomeC
   };
   const hasCustomVisible = blocks.some(block => (block.kind === "text" || block.kind === "custom_page") && !block.hidden);
   const body = view.adjusting
-    ? adjustBar(Boolean(view.canUndo), Boolean(view.layout), hiddenRowCount) + blocks.map((block, index) => `<div class="home-block${block.hidden ? " is-hidden" : ""}" data-home-block="${e(blockKey(block))}">`
+    ? adjustBar(Boolean(view.canUndo), Boolean(view.layout), hiddenRowCount, view.redo) + blocks.map((block, index) => `<div class="home-block${block.hidden ? " is-hidden" : ""}" data-home-block="${e(blockKey(block))}">`
       + `<div class="home-block__head"><b>${e(blockName(block, data.display.owners))}</b>${block.hidden ? `<small>${e(layoutWord("workbench.home.layout.hidden"))}</small>` : ""}</div>`
       + adjustControls(block, index, blocks.length) + (block.hidden ? "" : draw(block)) + `</div>`).join("")
     : filled || hasCustomVisible

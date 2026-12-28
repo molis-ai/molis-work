@@ -1,8 +1,7 @@
 import type { ActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/partition-scope";
-import type { FormKind } from "@molis-ai/molis-work-contracts/platform/presentation";
 import type { ShellEventFrame } from "@molis-ai/molis-work-contracts/platform/shell-events";
-import type { HomeLayout, HomeLayoutState, SURFACES_PROVIDER_ID } from "@molis-ai/molis-work-contracts/services/surface-composition";
+import type { SURFACES_PROVIDER_ID } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import type { SurfaceHomeDisplay, SurfaceHomeRowDisplay } from "@molis-ai/molis-work-design-system";
 import { escapeHtml, icon, renderAlert, renderBadge, renderButton, renderPopover, renderStatusMark, t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { positionMenuKey } from "./browser-utils.js";
@@ -10,10 +9,11 @@ import { keepWhileReading, replaceHomeRecent, replaceHomeSlice } from "./home-sl
 import { bindJotLine } from "./jot.js";
 import type { installRenderers } from "./mainline-ui.js";
 import { createCustomBlockController, type CustomPageBlockAsset, type CustomPageBlockRefreshDetail } from "./project-home-custom-block.js";
+import { bindHomeLayout } from "./project-home-layout.js";
 import { bindFirstRun, bindPersonalTasks } from "./project-home-panels.js";
 import {
-  editLayout, homeBlocks, homeButton, homeReadAt, homeWord, isPlacementControl, layoutWord,
-  renderHome, renderHomePeek, rowOverridesOf, subjectKey, type HomeControl, type LayoutEdit,
+  homeButton, homeReadAt, homeWord, isPlacementControl,
+  renderHome, renderHomePeek, subjectKey, type HomeControl,
 } from "./project-home-render.js";
 import { createPositionCorrections, createPositionPeek, reconcileSurfaceRows, withAnswerWords } from "./project-position.js";
 import { subscribeShellEvents } from "./shell-event-stream.js";
@@ -230,7 +230,7 @@ function createHomePeek(
   return [controls, close, open, onClose, checkChanged, refreshOffers] as const;
 }
 
-type HomeShared = [SurfaceHomeDisplay | null, AbortController | null, string | undefined, AbortController | null];
+type HomeShared = [SurfaceHomeDisplay | null, AbortController | null, string | undefined];
 
 function createHomeSliceApplier(
   host: HomeHost, visible: () => boolean, state: HomeShared,
@@ -317,67 +317,6 @@ function createHomeSliceApplier(
   ] as const;
 }
 
-async function arrangeHomeLayout(
-  host: HomeHost, root: HTMLElement, groups: HTMLElement, status: HTMLElement, shared: HomeShared,
-  change: { change: "save"; layout: HomeLayout } | { change: "read" | "undo" | "reset" }, focus: string | undefined,
-  sync: () => Promise<void>, repaint: (next: SurfaceHomeDisplay) => void, drop: () => void,
-): Promise<void> {
-  if (!shared[0] || shared[3]) return;
-  const request = shared[3] = new AbortController();
-  const active = root.ownerDocument.activeElement instanceof HTMLElement && groups.contains(root.ownerDocument.activeElement) ? root.ownerDocument.activeElement : null;
-  const keep = active && ["homeLayoutStyle", "homeLayoutCount", "homeLayoutTitle", "homeLayoutBody", "homeControl"].flatMap(name => {
-    const value = active.dataset[name]; return value === undefined ? [] : [`[data-${name.replace(/[A-Z]/gu, letter => "-" + letter.toLowerCase())}="${CSS.escape(value)}"]`];
-  })[0];
-  const prevOverrides = JSON.stringify(rowOverridesOf(shared[0].layout?.layout ?? null));
-  try {
-    const state = await host.read<HomeLayoutState>("", { layout: change }, request.signal);
-    if (request.signal.aborted || !shared[0]) return;
-    // This page's own change comes back as a notice too: nothing differs, and what it says stays.
-    if (change.change === "read" && JSON.stringify(shared[0].layout) === JSON.stringify(state)) return;
-    const updated: SurfaceHomeDisplay = { ...shared[0], layout: state };
-    shared[0] = updated;
-    if (prevOverrides !== JSON.stringify(rowOverridesOf(state.layout))) { await sync(); if (request.signal.aborted || !shared[0]) return; }
-    else repaint(updated);
-    if (change.change === "read") return;
-    status.innerHTML = "<p>" + escapeHtml(layoutWord(change.change === "save" ? "workbench.home.layout.saved" : change.change === "reset" ? "workbench.home.layout.reset-done" : "workbench.home.layout.undone")) + "</p>"
-      + (state.can_undo ? homeButton("layout:undo", layoutWord(change.change === "undo" ? "workbench.home.layout.redo" : "workbench.home.layout.undo")) : "");
-    if (focus ?? keep) groups.querySelector<HTMLElement>((focus ?? keep)!)?.focus({ preventScroll: true });
-  } catch (error) { if (!request.signal.aborted) { if (unsafeError(error)) drop(); captionHomeStatus(status, "workbench.home.refresh-failed", "refresh", error); } }
-  finally { if (shared[3] === request) shared[3] = null; }
-}
-
-function handleLayoutActionKey(
-  key: string, host: HomeHost, arrange: (change: { change: "undo" | "reset" }) => Promise<void>, edit: (change: LayoutEdit, focus?: string) => void,
-): Promise<void> | void {
-  const parts = key.split(":"), verb = parts[1];
-  if (verb === "undo" || verb === "reset") return arrange({ change: verb });
-  if (verb === "ask-assistant") { host.write?.(); return; }
-  if (verb === "row-reset-hidden") return edit({ kind: "row-reset-hidden" });
-  if (verb === "row-hide" && parts[2] && parts[3]) return edit({ kind: "row-hide", subject: { kind: decodeURIComponent(parts[2]), id: decodeURIComponent(parts[3]) } });
-  if (verb === "row-restore" && parts[2] && parts[3]) return edit({ kind: "row-restore", subject: { kind: decodeURIComponent(parts[2]), id: decodeURIComponent(parts[3]) } });
-  if (verb === "row-form" && parts[2] && parts[3] && parts[4]) return edit({ kind: "row-form", form: parts[2] as FormKind, subject: { kind: decodeURIComponent(parts[3]), id: decodeURIComponent(parts[4]) } });
-  const index = Number(parts[2]);
-  if (verb === "add-text") return edit({ kind: "add-text", block_id: crypto.randomUUID() }, "[data-home-layout-title]");
-  if (verb === "move-up" || verb === "move-down") return edit({ kind: "move", index, by: verb === "move-up" ? -1 : 1 }, `[data-home-control="layout:${verb}:${verb === "move-up" ? index - 1 : index + 1}"]`);
-  if (verb === "toggle") return edit({ kind: "toggle", index }, `[data-home-control="layout:toggle:${index}"]`);
-  if (verb === "remove") return edit({ kind: "remove", index });
-}
-
-function handleHomeLayoutInputChange(event: Event, groups: HTMLElement, adjusting: boolean, edit: (change: LayoutEdit) => void): void {
-  const target = event.target;
-  if (!(target instanceof HTMLInputElement || target instanceof HTMLSelectElement || target instanceof HTMLTextAreaElement) || !adjusting) return;
-  const { homeLayoutStyle: style, homeLayoutCount: count, homeLayoutTitle: title, homeLayoutBody: body } = target.dataset;
-  if (style !== undefined) edit({ kind: "style", index: Number(style), style: target.value as "row" | "card" | "" });
-  else if (count !== undefined) {
-    const value = target.value.trim() === "" ? null : Number(target.value);
-    if (value === null || Number.isSafeInteger(value) && value >= 1) edit({ kind: "count", index: Number(count), count: value });
-  } else if (title !== undefined || body !== undefined) {
-    const index = Number(title ?? body), block = groups.querySelectorAll<HTMLElement>("[data-home-block]")[index];
-    edit({ kind: "text", index, title: block?.querySelector<HTMLInputElement>("[data-home-layout-title]")?.value ?? "",
-      body: block?.querySelector<HTMLTextAreaElement>("[data-home-layout-body]")?.value ?? "" });
-  }
-}
-
 export function mountHome(host: HomeHost) {
   const surface = host.root ?? document.querySelector<HTMLElement>('[data-work-surface="home"]');
   if (!surface) return null;
@@ -387,10 +326,10 @@ export function mountHome(host: HomeHost) {
   const peek = root.querySelector<HTMLDialogElement>("[data-home-peek]")!, peekContent = peek.querySelector<HTMLElement>("[data-home-peek-content]")!;
   const visit = createLastVisit(host.projectKey), controls = new Map<string, HomeControl>(), rowMarkup = new WeakMap<Element, string>();
   const corrections = createPositionCorrections(groups, { note: host.receipt, changed: host.changed, send: (correct, signal) => host.read("", { correct }, signal) });
-  // Shared tuple [display, reading, recentReader, arranging] so slice & layout helpers read/update without wrapper closures.
-  const shared: HomeShared = [null, null, undefined, null];
+  // The full read and slice reads share the current display, request and recent reader.
+  const shared: HomeShared = [null, null, undefined];
   let clicking: AbortController | null = null;
-  let shown = false, needsRead = true, receipt: HomeControl | null = null, showAll = false, adjusting = false;
+  let shown = false, needsRead = true, receipt: HomeControl | null = null, showAll = false;
   const opened = new Set<string>(), visible = () => root.isConnected && !root.closest("[hidden]") && host.shown();
   const primary = yieldPrimary(root);
   const [peekControls, closePeek, openPeek, onPeekClose, checkPeekChanged, refreshPeekOffers] = createHomePeek(root, groups, peek, peekContent, host, visible, () => sync());
@@ -399,17 +338,20 @@ export function mountHome(host: HomeHost) {
   const [syncBlocks, refreshBlocks, disposeBlocks] = createCustomBlockController(groups, signal => host.read<SurfaceHomeDisplay>("", {}, signal), host.readCustomPage, host.invokeCustomAction, () => shared[0], old => releaseHomeText(host, old));
   const caption = (word?: string, button?: string, error?: unknown) => captionHomeStatus(status, word, button, error);
   function drop() {
-    disposeBlocks(); releaseHomeText(host, shared[0]); shared[0] = null;
+    editor.cancel(); disposeBlocks(); releaseHomeText(host, shared[0]); shared[0] = null;
     controls.clear(); corrections.clear(); groups.replaceChildren(); margin.replaceChildren(); version?.replaceChildren();
   }
   const cancel = (release: boolean) => {
     abortSlices(); shared[1]?.abort(); shared[1] = null; clicking?.abort(); clicking = null;
     closePeek(); placement.close(false); needsRead = true; if (release) drop();
   };
-  function paint(result: SurfaceHomeDisplay) {
+  const paint = () => editor.settled(draw);
+  function draw() {
+    const result = shared[0];
+    if (!result || editor.holdPaint()) return;
     const firstRun = root.querySelector<HTMLElement>("[data-first-run]");
     const page = renderHome(result, controls, { since: visit.begin(), readAt: new Date().toISOString(), showAll, opened,
-      layout: result.layout?.layout ?? null, canUndo: result.layout?.can_undo ?? false, adjusting, starting: Boolean(firstRun && !firstRun.hidden),
+      layout: result.layout?.layout ?? null, canUndo: result.layout?.can_undo ?? false, adjusting: editor.adjusting, redo: editor.redo, starting: Boolean(firstRun && !firstRun.hidden),
       personal: host.projectKey === PERSONAL_SPACE_PROJECT_ID, settingsHref: section => host.settingsHref?.(section) ?? "#", arrangeHref: host.arrangeHref }, corrections.rendering(result));
     reconcileSurfaceRows(groups, page.column, rowMarkup); syncBlocks(result); margin.innerHTML = page.margin;
     for (const area of [groups, margin]) for (const line of area.querySelectorAll<HTMLElement>("[data-home-recent-issue]")) {
@@ -417,12 +359,13 @@ export function mountHome(host: HomeHost) {
       if (issue) molisWorkRequest.show(line, issue, globalThis.t.text("workbench.home-event-actions.source-unavailable"));
     }
     if (version) version.innerHTML = page.version;
+    primary.apply(); corrections.afterPaint();
   }
-  const repaint = (next: SurfaceHomeDisplay) => { paint(next); primary.apply(); corrections.afterPaint(); };
+  const repaint = (next: SurfaceHomeDisplay) => { if (next === shared[0]) paint(); };
   const [applySlices, dirtySlices, clearDirtySlices, abortSlices, disposeSlices] = createHomeSliceApplier(
     host, visible, shared, checkPeekChanged, refreshPeekOffers, refreshBlocks, repaint,
-    error => { if (unsafeError(error)) drop(); caption("workbench.home.refresh-failed", "refresh", error); }, () => void rereadLayout());
-  const releases = [bindPersonalTasks(root), bindJotLine(root), bindFirstRun(root, () => { if (shared[0]) { paint(shared[0]); primary.apply(); } })];
+    error => { if (unsafeError(error)) drop(); caption("workbench.home.refresh-failed", "refresh", error); }, () => editor.changed());
+  const releases = [bindPersonalTasks(root), bindJotLine(root), bindFirstRun(root, () => { if (shared[0]) paint(); })];
   const onHomeRefresh = (event: Event) => { if ((event as CustomEvent).detail.trigger === "manual") void sync(true); else void applySlices(); };
   root.addEventListener("molis-work:view-refresh", onHomeRefresh);
 
@@ -443,40 +386,28 @@ export function mountHome(host: HomeHost) {
       const before = sameShown(shared[0], result);
       checkPeekChanged(shared[0], result);
       releaseHomeTextBut(host, shared[0], result); shared[0] = result; needsRead = false; clearDirtySlices(verify);
-      if (!before) { placement.close(false); paint(result); }
-      else { corrections.rendering(result); const read = margin.querySelector(".mw-first-page__margin-head small"); if (read) read.textContent = homeReadAt(new Date().toISOString()); }
+      if (!before) { placement.close(false); paint(); }
+      else { corrections.rendering(result); const read = margin.querySelector(".mw-first-page__margin-head small"); if (read) read.textContent = homeReadAt(new Date().toISOString()); primary.apply(); corrections.afterPaint(); }
       refreshBlocks({ trigger: "manual" });
-      primary.apply(); corrections.afterPaint(); refreshPeekOffers(true);
+      refreshPeekOffers(true);
       caption(receipt ? "workbench.home.open-failed" : undefined, receipt ? "open-result" : undefined);
     } catch (error) {
       if (request.signal.aborted || shared[1] !== request || !visible()) return;
       if (unsafeError(error)) { drop(); closePeek(); placement.close(false); }
       caption("workbench.home.refresh-failed", "refresh", error);
-    } finally { if (shared[1] === request) { shared[1] = null; void applySlices(); if (layoutMoved) void rereadLayout(); } }
+    } finally { if (shared[1] === request) { shared[1] = null; void applySlices(); editor.resume(); } }
   }
-  let layoutMoved = false;
-  const arrange = async (change: { change: "save"; layout: HomeLayout } | { change: "read" | "undo" | "reset" }, focus?: string) => {
-    await arrangeHomeLayout(host, root, groups, status, shared, change, focus, sync, repaint, drop);
-    if (layoutMoved && !shared[3]) await rereadLayout();
-  };
-  /** One read or change at a time: a notice that arrives during one is read when it ends, and a hidden page rereads everything when shown. */
-  async function rereadLayout(): Promise<void> {
-    layoutMoved = visible();
-    if (!layoutMoved || !shared[0] || shared[1] || shared[3]) return;
-    layoutMoved = false;
-    await arrange({ change: "read" });
-  }
-  const edit = (change: LayoutEdit, focus?: string) => {
-    const blocks = shared[0] ? homeBlocks(shared[0].layout?.layout ?? null, shared[0].groups.flatMap(g => g.kind === "plugin" && g.owner_plugin_id ? [g.owner_plugin_id] : [])) : [];
-    const layout = editLayout(blocks, change, rowOverridesOf(shared[0]?.layout?.layout ?? null));
-    if (layout) void arrange({ change: "save", layout }, focus);
-  };
-  groups.addEventListener("change", event => handleHomeLayoutInputChange(event, groups, adjusting, edit));
-
+  const editor = bindHomeLayout(groups, status, {
+    current: () => shared[0], reading: () => Boolean(shared[1]), visible, sync, drop, unsafeError,
+    request: (layout, signal) => host.read("", { layout }, signal),
+    replace: next => { shared[0] = next; },
+    paint: () => { if (shared[0]) repaint(shared[0]); },
+    write: () => host.write?.(),
+    readFailed: error => caption("workbench.home.refresh-failed", "refresh", error),
+  });
   async function act(key: string, focus: HTMLElement) {
     if (!visible() || clicking) return;
-    if (key === "adjust" || key === "layout:done") { adjusting = key === "adjust"; if (!shared[0]) return; repaint(shared[0]); groups.querySelector<HTMLElement>(adjusting ? "[data-home-adjust-bar] button" : "[data-home-block], .mw-first-page__section")?.focus({ preventScroll: true }); return; }
-    if (key.startsWith("layout:")) return handleLayoutActionKey(key, host, arrange, edit);
+    if (key === "adjust" || key.startsWith("layout:")) return editor.act(key);
     if (key.startsWith("more:") || key.startsWith("less:")) { const block = key.slice(5); if (key.startsWith("more:")) opened.add(block); else opened.delete(block); if (!shared[0]) return; repaint(shared[0]); groups.querySelector<HTMLElement>(`[data-home-control="${CSS.escape((key.startsWith("more:") ? "less:" : "more:") + block)}"]`)?.focus({ preventScroll: true }); return; }
     if (key === "refresh") { if (shared[0]) caption("workbench.home.refreshing"); await sync(); return; }
     if (key === "market") { host.market(); return; }
@@ -512,7 +443,7 @@ export function mountHome(host: HomeHost) {
     } finally { focus.removeAttribute("aria-busy"); if (clicking === request) clicking = null; }
   }
   bindHomeControls(root, peek, act, () => closePeek(), onPeekClose, corrections.handle);
-  const leave = () => { needsRead = true; visit.end(); showAll = false; opened.clear(); adjusting = false; shared[3]?.abort(); cancel(true); };
+  const leave = () => { needsRead = true; visit.end(); showAll = false; opened.clear(); cancel(true); };
   const visibility = () => {
     const next = visible(); if (next === shown) return; shown = next;
     (globalThis as { molisOnDemandHelp?: { syncTips?: () => void } }).molisOnDemandHelp?.syncTips?.();
@@ -523,7 +454,7 @@ export function mountHome(host: HomeHost) {
     sync,
     dispose() {
       root.removeEventListener("molis-work:view-refresh", onHomeRefresh);
-      disposeSlices(); for (const release of releases) release();
+      editor.dispose(); disposeSlices(); for (const release of releases) release();
       unwatch(); primary.stop(); shown = false; cancel(true);
     },
   };

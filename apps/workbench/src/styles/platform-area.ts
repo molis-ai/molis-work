@@ -289,7 +289,8 @@ export const PROJECT_HOME_STYLES = /* @__PURE__ */ (() => {
   .home-adjust__field { display: grid; gap: 2px; color: var(--muted); font-size: var(--type-note-size, 12px); }
   .home-adjust__field .mw-input[type="number"] { inline-size: 6em; }
   .home-adjust__field--wide { flex-basis: 100%; }
-  .home-text-block p { margin: 0 0 .5em; white-space: normal; overflow-wrap: anywhere; }
+  .home-text-block p { margin: 0 0 .5em; }
+  .home-text-block p, .home-text-block h2, .home-block__head b { white-space: pre-wrap; overflow-wrap: anywhere; }
   .home-custom-block__slot { min-inline-size: 0; }
   .home-custom-block__frame { display: block; inline-size: 100%; min-block-size: 120px; border: 0; background: transparent; }
   [data-personal-tasks-body] > section > h3 { margin: .6rem 0 .2rem; color: var(--muted); font-size: var(--type-note-size, 12px); line-height: var(--type-note-line-height, 1.6); font-weight: 600; }

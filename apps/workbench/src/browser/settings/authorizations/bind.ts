@@ -41,7 +41,8 @@ type Rule = ProjectApprovalRule & { owner_title?: string };
 type Policy = Omit<ProjectApprovalRulePage, "rules"> & { rules: readonly Rule[] };
 interface Reviews {
   omitted: number;
-  rows: { title: string; project_id: string | null; decision: string; source?: string; person: string; at: string }[];
+  incomplete?: true;
+  rows: { title: string; project_id: string | null; phase: string; source: string | null; at: string }[];
 }
 
 declare global {
@@ -75,7 +76,6 @@ const ORIGIN_WORD = {
   deny: "workbench.authorization.origin-deny",
 };
 const AUTH_PATH = "/api/settings/authorizations";
-const authWho = (value: string) => (value === "local:person" || value === "web-user" ? globalThis.t.text("workbench.common.label") : value);
 const authLower = (value: unknown) => String(value || "").toLocaleLowerCase();
 const authIcon = (name: string) => {
   const s = el("span", "up-ic");
@@ -393,6 +393,9 @@ function paintProjectRules(ctx: AuthCtx) {
 
 async function loadReviewHistory(ctx: AuthCtx, take?: number) {
   const ui = globalThis.t.text, rgen = ++ctx.reviewsGeneration;
+  const retry = () => button(ui("common.control.retry"), () => void ctx.loadReviews(take));
+  const warn = (message: string) => ctx.reviewsBody.append(el("p", "settings-form-error", message, { role: "alert" }), retry());
+  ctx.reviewsLoaded = false;
   authBusy(ctx.reviewsBody, true);
   ctx.reviewsBody.replaceChildren(muted(ui("workbench.authorization.loading")));
   try {
@@ -400,18 +403,21 @@ async function loadReviewHistory(ctx: AuthCtx, take?: number) {
     if (take) params.set("take", String(take));
     const history = await authRequest<Reviews>(params, "/reviews");
     if (rgen !== ctx.reviewsGeneration || !ctx.root.isConnected) return;
-    ctx.reviewsLoaded = true; ctx.reviewsBody.replaceChildren();
-    if (!history.rows?.length) { ctx.reviewsBody.append(muted(ui("workbench.authorization.review-empty"))); return; }
+    ctx.reviewsBody.replaceChildren();
+    if (!Array.isArray(history?.rows) || history.rows.some(row => typeof row?.phase !== "string" || !row.phase.trim())) {
+      warn(ui("workbench.authorization.review-unavailable"));
+      return;
+    }
+    if (history.incomplete) warn(ui("workbench.authorization.review-incomplete"));
+    ctx.reviewsLoaded = !history.incomplete;
+    if (!history.rows.length) {
+      if (!history.incomplete) ctx.reviewsBody.append(muted(ui("workbench.authorization.review-empty")));
+      return;
+    }
     const ul = el("ul", "up-reviews-list");
     for (const item of history.rows) {
       const li = el("li", "up-review-row"), main = el("div", "up-review-main");
-      const decisionText =
-        item.decision === "approved" || item.decision === "approve" || item.decision === "allow"
-          ? ui("workbench.authorization.review-approved")
-          : item.decision === "rejected" || item.decision === "reject" || item.decision === "deny"
-            ? ui("workbench.authorization.review-rejected")
-            : ui("workbench.authorization.review-other");
-      const meta = [ctx.projectLabelOf(item.project_id), decisionText, item.source || authWho(item.person), authDate(item.at)]
+      const meta = [ctx.projectLabelOf(item.project_id), item.phase, item.source, authDate(item.at)]
         .filter(Boolean)
         .join(" · ");
       main.append(el("strong", "", item.title), el("span", "up-grant-hint", meta));
@@ -425,7 +431,7 @@ async function loadReviewHistory(ctx: AuthCtx, take?: number) {
   } catch (failure) {
     if (rgen !== ctx.reviewsGeneration || !ctx.root.isConnected) return;
     ctx.reviewsBody.replaceChildren();
-    const err = el("p", "settings-form-error", "", { role: "alert" }); problem(err, failure); ctx.reviewsBody.append(err);
+    const err = el("p", "settings-form-error", "", { role: "alert" }); problem(err, failure); ctx.reviewsBody.append(err, retry());
   } finally { if (rgen === ctx.reviewsGeneration) authBusy(ctx.reviewsBody, false); }
 }
 

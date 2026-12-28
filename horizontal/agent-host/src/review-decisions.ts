@@ -23,7 +23,7 @@ export interface ReviewDecisionStorage {
   /** Multi-key writes require one guarded transaction. A single-key store cannot emulate it by looping. */
   createMany?(entries: readonly { id: string; value: unknown }[], control: ReviewDecisionControl): Promise<void>;
   /** Every decision on something the person was asked with no round and no execution of its own to bring it back (`asksAlone`). */
-  alone?(): Promise<readonly unknown[]>;
+  aloneKeys?(): Promise<{ keys: readonly string[]; incomplete: boolean }>;
   withControl<T>(control: ReviewDecisionControl, work: () => Promise<T>): Promise<T>;
 }
 
@@ -65,7 +65,7 @@ const delegation = (value: unknown): boolean => object(value) && text(value.id) 
 
 function source(value: unknown): boolean {
   if (!object(value)) return false;
-  if (value.kind === "person") return text(value.actor_id);
+  if (value.kind === "person") return text(value.actor_id) && (value.handoff === undefined || value.handoff === true);
   if (value.kind === "delegation") return delegation(value.delegation);
   if (value.kind === "policy") return text(value.owner) && text(value.id) && revision(value.revision) && text(value.set_by) && date(value.set_at);
   return false;
@@ -78,7 +78,7 @@ function reference(value: unknown): value is ReviewReference {
 }
 
 function decision(value: unknown): value is ReviewDecisionRecord {
-  return object(value) && reference(value.reference) && ["approve", "reject"].includes(String(value.decision))
+  return object(value) && reference(value.reference) && (value.decision === "approve" || value.decision === "reject")
     && text(value.actor_id) && date(value.decided_at) && (value.note === null || typeof value.note === "string") && source(value.source)
     && (value.source && object(value.source) && value.source.kind === "person" ? value.source.actor_id === value.actor_id : true);
 }
@@ -89,7 +89,7 @@ function presentation(value: unknown, record: ReviewDecisionRecord): value is Ag
     && date(value.requested_at)
     && object(value.document) && value.document.kind === value.kind
     // A plugin's declared operation is drawn as one of the two platform shapes, whatever kind it declared (batch 109-2).
-    && (AGENT_REVIEW_KINDS as readonly string[]).includes(String(value.kind))
+    && text(value.kind) && (AGENT_REVIEW_KINDS as readonly string[]).includes(value.kind)
     && (value.run === null ? object(value.operation) && text(value.operation.operation_id)
       : object(value.run) && text(value.run.session_id) && text(value.run.run_id));
 }
@@ -121,12 +121,22 @@ export class ReviewDecisionStore {
     return saved && { record: saved.record, request: saved.request };
   }
 
-  /** What the person decided on the Host's own questions, from before this process too. One that cannot be read is left out: no owner could ask it again. */
-  async alone(): Promise<StoredReviewDecision[]> {
-    return (await this.storage.alone?.() ?? []).flatMap(value => {
-      const reference = (value as Partial<SavedDecision> | null)?.record?.reference;
-      try { const { record, request } = this.#saved(value, reviewDecisionKey(reference!), reference!); return [{ record, request }]; } catch { return []; }
-    });
+  /** Read each Host decision by its actual index key. One unavailable record leaves the rest accessible. */
+  async alone(): Promise<{ decisions: StoredReviewDecision[]; incomplete: boolean }> {
+    const decisions: StoredReviewDecision[] = [];
+    const index = await this.storage.aloneKeys?.();
+    let incomplete = index?.incomplete ?? false;
+    for (const key of index?.keys ?? []) {
+      try {
+        const value = await this.storage.read(key);
+        const owner = (value as Partial<SavedDecision> | null)?.record?.reference;
+        if (!owner) { incomplete = true; continue; }
+        const { record, request } = this.#saved(value, key, owner);
+        if (!asksAlone(request)) { incomplete = true; continue; }
+        decisions.push({ record, request });
+      } catch { incomplete = true; }
+    }
+    return { decisions, incomplete };
   }
 
   withControl<T>(control: ReviewDecisionControl, work: () => Promise<T>): Promise<T> { return this.storage.withControl(control, work); }

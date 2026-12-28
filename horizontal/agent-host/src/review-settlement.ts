@@ -158,28 +158,38 @@ async function refreshUnknownDecision(state: ReviewQueueState, request: AgentRev
   } catch { /* This row stays blocked; other original operations can still be read. */ }
 }
 
-export async function refreshReviews(state: ReviewQueueState, projectId: string): Promise<void> {
+export async function refreshReviews(state: ReviewQueueState, projectId: string, onIncomplete?: () => void): Promise<void> {
   for (const [id, claim] of state.claims) {
     const request = getReviewRequest(state, id);
     if (!claim.unknown || !request || request.project_id !== projectId || !state.decisionStore) continue;
     claim.refreshing ??= refreshUnknownDecision(state, request, claim).finally(() => { delete claim.refreshing; });
     await claim.refreshing;
   }
-  await (state.alone ??= bringBackAlone(state).catch(error => { state.alone = undefined; throw error; }));
+  const scan = state.alone ??= bringBackAlone(state);
+  let complete = false;
+  try { complete = await scan; }
+  finally { if (!complete && state.alone === scan) state.alone = undefined; }
+  if (!complete) onIncomplete?.();
   await Promise.all([...state.refreshers].map(handler => handler(projectId)));
 }
 
 /** What the Host itself asked and was answered before this process: no execution owner has it, so the queue reads it back once. What was let then is long over. */
-async function bringBackAlone(state: ReviewQueueState): Promise<void> {
-  for (const saved of await state.decisionStore?.alone() ?? []) {
+async function bringBackAlone(state: ReviewQueueState): Promise<boolean> {
+  const store = state.decisionStore;
+  if (!store) return true;
+  const history = await store.alone();
+  if (state.closed || state.decisionStore !== store) return false;
+  let complete = !history.incomplete;
+  for (const saved of history.decisions) {
     const { review_id } = saved.request;
     if (state.rows.has(review_id)) continue;
     // One that cannot be shown any more keeps no other space from its approvals.
     try {
       restoreRecordedReviewDecision(state, saved);
       if (saved.record.decision === "approve") settleReview(state, review_id, { ok: true }, false); else confirmReviewDecisionClosed(state, review_id);
-    } catch (error) { hostLog.warn("agent-host", "decision_not_shown", error, { review_id }); }
+    } catch (error) { complete = false; hostLog.warn("agent-host", "decision_not_shown", error, { review_id }); }
   }
+  return complete;
 }
 
 export async function inspectReviewRecovery(state: ReviewQueueState, reviewId: string, observe: RecoveryObserver): Promise<AgentReviewRecoveryView> {

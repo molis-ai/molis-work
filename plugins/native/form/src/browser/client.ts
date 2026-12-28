@@ -139,6 +139,13 @@ const removeQuestion = (page: FormPage, row: HTMLElement) => {
   });
 };
 
+async function backToList(page: FormPage) {
+  page.work.unchoose();
+  if (!await leaveEditing(page)) return;
+  closeEditor(page);
+  await loadList(page);
+}
+
 const COMMANDS: readonly Command[] = [
   { find: (page, _target, button) => page.sel ? button.closest<HTMLElement>("[data-form-reload]") : null, run: page => rereadForm(page).then(() => {}) },
   {
@@ -178,7 +185,7 @@ const COMMANDS: readonly Command[] = [
   },
   {
     anywhere: true, unchoose: true, find: on("[data-form-back]", false),
-    async run(page) { page.work.unchoose(); if (!await leaveEditing(page)) return; closeEditor(page); await loadList(page); },
+    run: backToList,
   },
   { anywhere: true, find: on("[data-form-more]", false), run: page => loadList(page, true) },
   { find: on("[data-form-results-more]"), run: page => loadResults(page, true) },
@@ -300,7 +307,7 @@ function mountFormWorkbench(root: HTMLElement): void {
     dataset: "form",
     body: `
     <div class="plugin-stage-list mw-stage-list mw-stage-tree" data-form="directory">
-      ${renderPageHead({ title: uiText.text("form.directory.name"), actions: renderButton({ label: uiText.text("form.action.new"), icon: "plus", variant: "primary", attrs: { "data-form-new": "" } }), more: { id: "form-page-more", help: true } })}
+      ${renderPageHead({ directory: true, title: uiText.text("form.directory.name"), actions: renderButton({ label: uiText.text("form.action.new"), icon: "plus", variant: "primary", attrs: { "data-form-new": "" } }), more: { id: "form-page-more", help: true } })}
       <div class="mw-empty" data-form-empty hidden>
         <span class="mw-empty__mark">${stageIcon("clipboard")}</span>
         <strong>${uiText("form.empty.title")}</strong>
@@ -459,7 +466,11 @@ const listen = (page: FormPage) => {
     const id = detail.itemId ?? (panel ? page.sel?.id : detail.itemId);
     if (id === undefined) return;
     page.work.unchoose();
-    if (id === null) { if (page.sel && !hasUnsaved(page) && !page.savePromise) closeEditor(page); return; }
+    if (id === null) {
+      if ("directory" in detail) void page.work.inTurn(() => backToList(page)).catch(error => showFailure(page, error));
+      else if (page.sel && !hasUnsaved(page) && !page.savePromise) closeEditor(page);
+      return;
+    }
     if (typeof id !== "string" || !id) return;
     event.preventDefault();
     if (page.sel?.id === id && (!panel || page.tab === panel)) return;
@@ -487,6 +498,7 @@ const listen = (page: FormPage) => {
  * The Forms page in the workbench: the list of forms, the editor, the preview, the results and the full-screen fill page.
  */
 export function formClient(host: FormClientHost): void {
+  host.bindDirectoryPage?.({ capability_id: "form.directory.list", title: globalThis.t.text("form.directory.name"), nativeList: true });
   const { root: bench } = host;
   mountFormWorkbench(bench);
   const request = formRequest(host);

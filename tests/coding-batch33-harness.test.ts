@@ -479,12 +479,16 @@ test("CHO-34, CHO-35: Coding plan confirmation, TaskBoard Fibonacci amendments, 
   assert.equal(persisted?.progress_summary?.total_points, 13);
   assert.equal(persisted?.progress_summary?.completed_points, 1);
   assert.equal(persisted?.progress_summary?.weighted_percent, 7.7);
+  assert.deepEqual(persisted.nodes.find(n => n.id === "step-1")?.reports.at(-1)?.change,
+    { kind: "progress", percent: 50, note: "解析器主函数与 6 个单测已绿" });
 
   // B3: skip stays in denominator (scope_removed undefined), whereas remove drops points from denominator.
   const skipped = await change({ kind: "skip", node: "plan-1.step-2", reason: "暂缓流式背压验证" });
   assert.equal(skipped.status, 200, JSON.stringify(skipped.body));
   assert.equal(skipped.body.board.nodes.find(n => n.id === "step-2")?.skipped, true, "skip persists explicit skipped: true boolean");
   assert.equal(skipped.body.board.nodes.find(n => n.id === "step-2")?.scope_removed, undefined, "skip must NOT mark scope_removed");
+  assert.deepEqual(skipped.body.board.nodes.find(n => n.id === "step-2")?.reports.at(-1)?.change,
+    { kind: "skipped", note: "暂缓流式背压验证" });
   assert.equal(skipped.body.board.progress_summary?.total_points, 13, "skipped step stays in denominator");
 
   const removedScope = await change({ kind: "remove", node: "plan-1.step-3", reason: "拆分到下一批独立交付" });
@@ -492,6 +496,8 @@ test("CHO-34, CHO-35: Coding plan confirmation, TaskBoard Fibonacci amendments, 
   assert.equal(removedScope.body.board.nodes.find(n => n.id === "step-3")?.scope_removed, true);
   assert.equal(removedScope.body.board.progress_summary?.total_points, 5);
   assert.equal(removedScope.body.board.progress_summary?.removed_scope_points, 8);
+  assert.deepEqual(removedScope.body.board.nodes.find(n => n.id === "step-3")?.reports.at(-1)?.change,
+    { kind: "removed", note: "拆分到下一批独立交付" });
 
   // B4: unknown command outcome deducts points & blocks terminal until explicit reconcile (confirm-done / rerun).
   const projectedUnknown = applyUnknownCommandOutcomes(

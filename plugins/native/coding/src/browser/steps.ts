@@ -5,6 +5,7 @@ import { stepActorText } from "./dom.js";
 import { el, showFailure } from "./dom.js";
 import type { PlanEntry, SessionRead, StepNode, StepVerdict } from "./dom.js";
 import type { PagePorts } from "./dom.js";
+import { stepReportNote } from "../step-report.js";
 
 export interface StepPorts extends PagePorts {
   /** Puts the reason for a rework in the composer (a failure is an Error that says why not). */
@@ -47,9 +48,15 @@ export function stepReports(ports: StepPorts): StepReports {
     const shown = step.inserted ? { title: step.title || step.id, acceptance: step.inserted.acceptance ?? "" } : planned ?? { title: step.title || step.id, acceptance: "" };
     detail.append(el("p", uiText.text("coding.step.run", { run: runId, revision: found.revision })), el("h3", shown.title), ...(shown.acceptance ? [el("p", uiText.text("coding.step.acceptance", { acceptance: shown.acceptance }))] : []), el("p", stateText(step.state)));
     // Who holds the step now, and who made each report (a handover says so).
-    if (step.owner) detail.append(el("p", uiText.text("coding.step.owner", { owner: stepActorText(readText, step.owner) })));
+    if (step.owner) {
+      const owner = stepActorText(readText, step.owner);
+      detail.append(el("p", uiText.text("coding.step.owner", { owner: step.owner.expired ? uiText.text("coding.step-change.expired", { owner }) : owner })));
+    }
     const reports = el("ol", "");
-    for (const report of step.reports) reports.append(el("li", report.by ? uiText.text("coding.report.doc.step-report", { by: stepActorText(readText, report.by), note: report.note }) : report.note));
+    for (const report of step.reports) {
+      const note = stepReportNote(report);
+      reports.append(el("li", report.by ? uiText.text("coding.report.doc.step-report", { by: stepActorText(readText, report.by), note }) : note));
+    }
     detail.append(reports);
     if (!step.reports.length) detail.append(el("p", uiText.text("coding.step.no-reports")));
     if (verdict) {

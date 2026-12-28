@@ -190,6 +190,8 @@ test("BL-222, CHO-12, CHO-35: succeeded step with unknown command outcome deduct
       const step1Confirmed = reconciled.body.board.nodes.find(n => n.id === "step-1")!;
       assert.equal(step1Confirmed.state, "succeeded");
       assert.equal(step1Confirmed.unknown_outcome, undefined);
+      assert.deepEqual(step1Confirmed.reports.find(report => report.decision === "confirm-done")?.change,
+        { kind: "confirmed", note: "已人工确认构建产物完整" });
       assert.equal(reconciled.body.board.nodes.find(n => n.id === "step-2")?.skipped, true, "skipped boolean survives board reload");
       assert.equal(reconciled.body.board.progress_summary?.completed_points, 3);
 

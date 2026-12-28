@@ -1,13 +1,12 @@
 import { randomUUID } from "node:crypto";
 import type { Runtime } from "@prologue/sdk";
-import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { AgentBoardChange, AgentBoardChangeResult, AgentRunRef } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { agentErrors } from "../errors.js";
 import { isValidStoryPoints } from "../tool-catalog.js";
 import { BOARD_CHANGED, hostNote } from "../run-prompts.js";
 import { canonicalLocalId, finished, fullId, stepChain, stepTitle, type OpenPlan } from "./prologue-confirmed-plan.js";
 import { ENDED_CELL, type ConversationBoards } from "./prologue-conversation-board.js";
-import type { StepFact } from "./prologue-plan-progress.js";
+import type { StepFact, StepMessage } from "./prologue-plan-progress.js";
 import { planOfCell, type SessionIndexStore } from "./prologue-session-index.js";
 import { boardOrder, holdsOthers, hostKept, isWorkRoot, neverStood, openToPerson } from "./prologue-work-graphs.js";
 
@@ -16,9 +15,33 @@ type Node = Board["nodes"][number];
 
 /** A word or two the person may leave out: nothing typed is nothing said. */
 const said = (value: string | undefined) => value?.trim() || undefined;
-/** A report's note in the person's language: the sentence alone, or the one that carries what they said. */
-const noted = (alone: string, saying: string, words: string | undefined, plain: string, args: Record<string, string> = {}) => words
-  ? tryUiText(saying, { ...args, note: words }) ?? `${plain}: ${words}` : tryUiText(alone, args) ?? plain;
+const details = (note: string | undefined) => note ? { note } : {};
+
+/** The board keeps an English note for the next model call. The page words the same facts in its own language. */
+function modelNote(change: StepMessage["change"]): string {
+  const note = (base: string) => "note" in change && change.note ? `${base}: ${change.note}` : base;
+  switch (change.kind) {
+    case "renamed": return `User reworded this step: ${change.title}`;
+    case "removed": return note("User took this step off");
+    case "removed-failed": return note("User took this failed step off");
+    case "acceptance": return `Acceptance criteria: ${change.acceptance}`;
+    case "after": return `User: this step comes after "${change.title}"`;
+    case "independent": return "User: this step waits for nothing";
+    case "handling": return "User started handling";
+    case "completed": return note("User completed this step");
+    case "failed": return note("User marked this step failed");
+    case "continued": return note("User decided this step goes on");
+    case "bypassed": return note(`User chose to go on past failed step "${change.title}"`);
+    case "skipped": return note("User skipped");
+    case "estimate": return note(change.points === null ? "User cleared the estimate" : `User updated estimate to ${change.points} points`);
+    case "progress": return note(`Progress update (${change.percent}%)`);
+    case "checking-start": return "User started reviewing";
+    case "checking": return "User reviewing";
+    case "confirmed": return note("User confirmed this step is done");
+    case "marked-rerun": return "Marked for rerun";
+    case "rerun": return note("User chose to run this step again");
+  }
+}
 
 const refused = (message: string, key: string) => agentErrors.plan_step_refused(message, { key });
 const started = (message: string, key: string) => agentErrors.board_step_started(message, { key });
@@ -65,10 +88,24 @@ export function createBoardChanges(deps: {
     /** A session whose steps are the person's to settle from here: this conversation's, and for a plan's step the sub-task that had it. */
     const ours = (id: string) => mine.has(id) || Boolean(key) && runtime.subagents.list().some(child => child.session.id === id && mine.has(child.parentSession.id));
     if (target && (hostKept(target, session, ref.id) || target.assignee?.kind === "session" && !ours(target.assignee.id))) throw elsewhere();
-    const fact = async (entry: StepFact, of = key, on = plan) => { if (of && on) await deps.record(on.run, () => ({ stepId: of, fact: entry })); };
-
-    const report = async (id: string, note: string, to?: Node["state"], atMs = Date.now()) => {
-      await runtime.boards.report({ ...at(), nodeId: id, by: undefined, human: person, override: true, note, atMs, ...(to ? { to } : {}) });
+    const messages: StepMessage[] = [];
+    const fact = async (entry: StepFact, of = key, on = plan) => {
+      if (of && on) {
+        const stored = messages.length ? { ...entry, messages: messages.splice(0) } : entry;
+        await deps.record(on.run, () => ({ stepId: of, fact: stored }));
+      }
+    };
+    const record = (result: Board, id: string, change: StepMessage["change"]) => {
+      const last = result.nodes.find(one => one.id === id)?.reports.at(-1);
+      if (last?.human?.id === actor) messages.push({ cell: id, actor, at_ms: last.atMs, version: result.version, change });
+    };
+    const report = async (id: string, change: StepMessage["change"], to?: Node["state"], atMs = Date.now(), expectedVersion = board().version) => {
+      const result = await runtime.boards.report({ ref, expectedVersion, nodeId: id, by: undefined, human: person, override: true, note: modelNote(change), atMs, ...(to ? { to } : {}) });
+      record(result, id, change);
+    };
+    const retry = async (id: string, change: StepMessage["change"], atMs: number) => {
+      const result = await runtime.boards.retry({ ...at(), nodeId: id, note: modelNote(change), atMs, human: person });
+      record(result, id, change);
     };
     /** Every order changed so far, the last first, with what it was. */
     const moved: Array<readonly [string, readonly string[]]> = [];
@@ -124,14 +161,14 @@ export function createBoardChanges(deps: {
       }
     };
     /** Off the list. What waited for it goes on waiting until it is passed on. */
-    const cancel = async (note: string) => {
+    const cancel = async (change: StepMessage["change"]) => {
       if (target!.state === "failed") {
         if (holdsOthers(board(), node)) throw holding();
-        await runtime.boards.retry({ ...at(), nodeId: node, note, atMs: Date.now(), human: person });
+        await retry(node, change, Date.now());
       }
-      await whileUnbegun(expectedVersion => runtime.boards.report({ ref, expectedVersion, nodeId: node, by: undefined, human: person, override: true, note, atMs: Date.now(), to: "cancelled" }));
+      await whileUnbegun(expectedVersion => report(node, change, "cancelled", Date.now(), expectedVersion));
     };
-    const takeOff = async (note: string) => { await cancel(note); await pass(node, target!.dependsOn); };
+    const takeOff = async (change: StepMessage["change"]) => { await cancel(change); await pass(node, target!.dependsOn); };
     /** A step of the person's: in the plan it stands in while that goes on, else on the board alone. */
     const stand = async (title: string, step: Omit<Parameters<Runtime["boards"]["add"]>[0]["nodes"][number], "id" | "title">, within: OpenPlan | undefined) => {
       // The next number no step of the person's has had in this plan, also one the list has let go of since.
@@ -169,8 +206,8 @@ export function createBoardChanges(deps: {
         // The new one is there first: the list never runs out of steps meanwhile, which would let on whoever waits for this conversation, and
         // nothing written is lost whatever happens in between. It waits for the old one too, so nobody begins it before that is off.
         const made = await stand(title, { dependsOn: [...before.dependsOn, before.id], ...(before.parent ? { parent: before.parent } : {}), onFailure: before.onFailure, ...(before.assignee ? { assignee: before.assignee } : {}), from: { board: ref.id, node: before.id } }, plan);
-        try { await cancel(tryUiText("workbench.agent-host.plan.reworded", { title }) ?? `User reworded this step: ${title}`); }
-        catch (error) { await report(made.id, tryUiText("workbench.agent-host.plan.removed") ?? "User took this step off", "cancelled").catch(() => undefined); throw error; }
+        try { await cancel({ kind: "renamed", title }); }
+        catch (error) { await report(made.id, { kind: "removed" }, "cancelled").catch(() => undefined); throw error; }
         await pass(before.id, [made.id], waiting(before.id).filter(id => id !== made.id));
         await rewire(made.id, before.dependsOn);
         await fact({ kind: "remove-scope", at_ms: Date.now() });
@@ -179,15 +216,13 @@ export function createBoardChanges(deps: {
         const estimate = facts?.filter(one => one.kind === "estimate").at(-1) ?? (confirmed?.story_points === undefined ? undefined : { story_points: confirmed.story_points, reason: confirmed.estimate_reason, source: confirmed.estimate_source ?? "agent" as const });
         await fact(authored(acceptance), made.local);
         if (estimate) await fact({ kind: "estimate", at_ms: Date.now(), story_points: estimate.story_points, ...(estimate.reason ? { reason: estimate.reason } : {}), ...(estimate.source ? { source: estimate.source } : {}) }, made.local);
-        if (acceptance) await report(made.id, tryUiText("workbench.agent-host.plan.acceptance", { acceptance }) ?? `Acceptance criteria: ${acceptance}`);
+        if (acceptance) await report(made.id, { kind: "acceptance", acceptance });
         node = made.id;
         break;
       }
       case "remove": {
         if (target!.state !== "failed" || unsettled) unbegun();
-        await takeOff(target!.state === "failed"
-          ? noted("workbench.agent-host.plan.removed-failed", "workbench.agent-host.plan.removed-failed-reason", said(change.reason), "User took this failed step off")
-          : noted("workbench.agent-host.plan.removed", "workbench.agent-host.plan.removed-reason", said(change.reason), "User took this step off"));
+        await takeOff({ kind: target!.state === "failed" ? "removed-failed" : "removed", ...details(said(change.reason)) });
         await fact({ kind: "remove-scope", at_ms: Date.now() });
         break;
       }
@@ -205,8 +240,7 @@ export function createBoardChanges(deps: {
           await rewire(node, [first.id]);
           if (swaps) await pass(first.id, [node], behind.filter(id => id !== node));
         });
-        await report(node, first ? tryUiText("workbench.agent-host.plan.waits-for", { title: first.title }) ?? `User: this step comes after "${first.title}"`
-          : tryUiText("workbench.agent-host.plan.waits-for-nothing") ?? "User: this step waits for nothing");
+        await report(node, first ? { kind: "after", title: first.title } : { kind: "independent" });
         break;
       }
       case "assign": {
@@ -215,8 +249,8 @@ export function createBoardChanges(deps: {
           const holder = cell(node)!.assignee;
           if (holder?.kind === to.kind && holder.id === to.id) throw change.to === "me" ? refused("Step already assigned to the person", "workbench.agent-host.error.step-mine") : refused("Step already assigned to this conversation", "workbench.agent-host.error.step-owned");
           await runtime.boards.handOver({ ref, expectedVersion, nodeId: node, from: holder, to, human: person, atMs: Date.now(), note: change.to === "me"
-            ? tryUiText("workbench.agent-host.plan.assigned-to-me") ?? "User reassigned this step to themselves"
-            : tryUiText("workbench.agent-host.plan.returned-to-session") ?? "User returned this step to this session" });
+            ? "User reassigned this step to themselves"
+            : "User returned this step to this session" });
         });
         break;
       }
@@ -224,16 +258,16 @@ export function createBoardChanges(deps: {
         if (target!.assignee?.kind !== "human" || target!.assignee.id !== actor) throw refused("Only the step assignee can report its result", "workbench.agent-host.error.step-claim");
         if (target!.state === "not-started") throw refused("Step prerequisites are incomplete", "workbench.agent-host.error.step-waiting");
         if (ENDED_CELL.includes(target!.state)) throw refused("Cannot report a result on a finished step", "workbench.agent-host.error.step-ended");
-        const handling = tryUiText("workbench.agent-host.plan.user-handling") ?? "User started handling";
+        const handling = { kind: "handling" } as const;
         if (target!.state === "blocked") await report(node, handling, "ready");
         if (cell(node)!.state === "ready") await report(node, handling, "running");
-        await report(node, change.state === "succeeded" ? noted("workbench.agent-host.plan.user-completed", "workbench.agent-host.plan.user-completed-note", said(change.note), "User completed this step") : noted("workbench.agent-host.plan.user-failed", "workbench.agent-host.plan.user-failed-note", said(change.note), "User marked this step failed"), change.state);
+        await report(node, { kind: change.state === "succeeded" ? "completed" : "failed", ...details(said(change.note)) }, change.state);
         break;
       }
       case "unblock": {
         if (target!.state !== "blocked") throw refused("Step is not blocked", "workbench.agent-host.error.step-not-blocked");
         const note = said(change.note), at_ms = Date.now();
-        await report(node, noted("workbench.agent-host.plan.user-decision", "workbench.agent-host.plan.user-decision-note", note, "User decided this step goes on"), "ready", at_ms);
+        await report(node, { kind: "continued", ...details(note) }, "ready", at_ms);
         await fact({ kind: "unblock", at_ms, note: note ?? "", reported: true });
         break;
       }
@@ -242,11 +276,11 @@ export function createBoardChanges(deps: {
         if (target!.state === "failed") {
           const behind = waiting(node);
           if (!behind[0]) throw refused("No dependent step follows the failed step", "workbench.agent-host.error.step-no-next");
-          await report(behind[0], noted("workbench.agent-host.plan.bypassed-failed", "workbench.agent-host.plan.bypassed-failed-reason", reason, `User chose to go on past failed step "${target!.title}"`, { title: target!.title }), undefined, at_ms);
+          await report(behind[0], { kind: "bypassed", title: target!.title, ...details(reason) }, undefined, at_ms);
           await pass(node, target!.dependsOn, behind);
         } else {
           unbegun();
-          await takeOff(noted("workbench.agent-host.plan.user-skipped", "workbench.agent-host.plan.user-skipped-reason", reason, "User skipped"));
+          await takeOff({ kind: "skipped", ...details(reason) });
         }
         await fact({ kind: "skip", at_ms });
         break;
@@ -261,7 +295,7 @@ export function createBoardChanges(deps: {
       case "estimate": {
         const of = planned(), { story_points } = change, reason = said(change.reason), at_ms = Date.now();
         if (story_points !== null && !isValidStoryPoints(story_points)) throw agentErrors.plan_input_invalid("Story point estimate must be positive or null", { key: "workbench.agent-host.error.step-estimate" });
-        await report(node, story_points === null ? noted("workbench.agent-host.plan.estimate-cleared", "workbench.agent-host.plan.estimate-cleared-reason", reason, "User cleared the estimate") : noted("workbench.agent-host.plan.estimate-set", "workbench.agent-host.plan.estimate-set-reason", reason, `User updated estimate to ${story_points} points`, { points: String(story_points) }), undefined, at_ms);
+        await report(node, { kind: "estimate", points: story_points, ...details(reason) }, undefined, at_ms);
         await fact({ kind: "estimate", at_ms, story_points, ...(reason ? { reason } : {}) }, of.key);
         break;
       }
@@ -270,11 +304,13 @@ export function createBoardChanges(deps: {
         if (typeof change.progress !== "number" || !(change.progress >= 0 && change.progress <= 1)) throw agentErrors.plan_input_invalid("Step progress must be between zero and one", { key: "workbench.agent-host.error.step-progress" });
         if (ENDED_CELL.includes(target!.state)) throw refused("Cannot update progress on a finished step", "workbench.agent-host.error.step-ended");
         const percent = Math.min(99, Math.round(change.progress * 100));
-        await report(node, noted("workbench.agent-host.plan.progress-updated", "workbench.agent-host.plan.progress-updated-note", basis, `Progress update (${percent}%)`, { percent: String(percent) }), undefined, at_ms);
+        await report(node, { kind: "progress", percent, ...details(basis) }, undefined, at_ms);
         await fact({ kind: "progress", at_ms, progress: percent / 100, ...(basis ? { basis } : {}) }, of.key);
         break;
       }
     }
+    // Ordering, a person's result, or a carried acceptance report can have no matching change of metrics.
+    if (messages.length) await fact({ kind: "reports", at_ms: messages.at(-1)!.at_ms });
     // The person's own words go as they typed them; what a step is and where it stands now is the board's.
     const concerned = [...new Set([node, ...(target ? [target.id] : []), ...(change.kind === "order" && change.after ? [change.after] : [])])].flatMap(id => cell(id) ?? []);
     const told = await deps.tell(session, hostNote(BOARD_CHANGED, { source: "conversation-board", board: ref.id, version: board().version, change,
@@ -289,16 +325,16 @@ export function createBoardChanges(deps: {
       const step = target!, at_ms = Math.max(Date.now(), ((key && plan?.facts?.[key]?.at(-1)?.at_ms) || 0) + 1);
       if (action === "confirm-done") {
         if (step.state === "cancelled" || step.state === "not-started") throw refused("Cannot confirm an unstarted or skipped step", "workbench.agent-host.error.step-not-executed");
-        const start = tryUiText("workbench.agent-host.plan.user-checking-start") ?? "User started reviewing";
-        if (step.state === "failed") await runtime.boards.retry({ ...at(), nodeId: step.id, note: start, atMs: at_ms, human: person });
+        const start = { kind: "checking-start" } as const;
+        if (step.state === "failed") await retry(step.id, start, at_ms);
         else if (["needs-reconciliation", "blocked", "waiting"].includes(step.state)) await report(step.id, start, "ready", at_ms);
-        if (cell(step.id)!.state === "ready") await report(step.id, tryUiText("workbench.agent-host.plan.user-checking") ?? "User reviewing", "running", at_ms);
+        if (cell(step.id)!.state === "ready") await report(step.id, { kind: "checking" }, "running", at_ms);
         const reported = cell(step.id)!.state === "running";
-        if (reported) await report(step.id, noted("workbench.agent-host.plan.user-confirmed", "workbench.agent-host.plan.user-confirmed-note", note, "User confirmed this step is done"), "succeeded", at_ms);
+        if (reported) await report(step.id, { kind: "confirmed", ...details(note) }, "succeeded", at_ms);
         return { node: step.id, fact: { kind: "confirm-done", at_ms, note: note ?? "", reported } };
       }
       if (step.state === "cancelled") throw refused("Cannot directly rerun a skipped step", "workbench.agent-host.error.step-skipped");
-      const again = noted("workbench.agent-host.plan.user-rerun", "workbench.agent-host.plan.user-rerun-note", note, "User chose to run this step again"), done = { kind: "rerun" as const, at_ms, note: note ?? "", reported: true };
+      const again = { kind: "rerun" as const, ...details(note) }, done = { kind: "rerun" as const, at_ms, note: note ?? "", reported: true };
       if (step.state === "succeeded") {
         const id = fullId(plan!.place, `rerun--${key}--${stepChain(board(), plan!.place, key!).length}`), behind = waiting(step.id);
         await runtime.boards.add({ ...at(), nodes: [{ id, title: stepTitle(step, plan!.place), ...(step.parent ? { parent: step.parent } : {}), dependsOn: [step.id],
@@ -307,9 +343,9 @@ export function createBoardChanges(deps: {
         await pass(step.id, [id], behind);
         return { node: id, fact: done };
       }
-      if (step.state === "failed") await runtime.boards.retry({ ...at(), nodeId: step.id, note: again, atMs: at_ms, human: person });
+      if (step.state === "failed") await retry(step.id, again, at_ms);
       else {
-        if (step.state === "running") await report(step.id, tryUiText("workbench.agent-host.plan.marked-rerun") ?? "Marked for rerun", "needs-reconciliation", at_ms);
+        if (step.state === "running") await report(step.id, { kind: "marked-rerun" }, "needs-reconciliation", at_ms);
         await report(step.id, again, ["not-started", "ready"].includes(step.state) ? undefined : "ready", at_ms);
       }
       return { node: step.id, fact: done };

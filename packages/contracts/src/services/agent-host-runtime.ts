@@ -575,6 +575,20 @@ export interface AgentStepReportAuthor {
   title?: string;
 }
 
+/** Display facts for a Host-authored report. The caller labels these in its language and preserves the person's words. */
+type StepParty = Pick<AgentStepOwner, "kind" | "title">;
+type StepReportChange =
+  | { kind: "followup" }
+  | { kind: "handover"; from: StepParty; to: StepParty; cause: "delegated" | "returned" | "taken" | "given-back" }
+  | { kind: "handover"; from: StepParty; to: StepParty; cause: "other"; note: string }
+  | { kind: "handling" | "checking-start" | "checking" | "marked-rerun" | "independent" }
+  | { kind: "renamed" | "after"; title: string }
+  | { kind: "acceptance"; acceptance: string }
+  | { kind: "bypassed"; title: string; note?: string }
+  | { kind: "removed" | "removed-failed" | "completed" | "failed" | "continued" | "skipped" | "confirmed" | "rerun"; note?: string }
+  | { kind: "estimate"; points: number | null; note?: string }
+  | { kind: "progress"; percent: number; note?: string };
+
 export interface AgentStepProgressSummary {
   /** Weighted completion percentage (0..100), clamped below 100 while any in-scope leaf is incomplete (CHO-33). Null when zero in-scope leaves carry story points. */
   weighted_percent: number | null;
@@ -607,6 +621,8 @@ export interface AgentStepBoard {
     /** Who reported; a handover says so. */
     reports: Array<{
       note: string; at_ms: number; by?: AgentStepReportAuthor; handover?: true;
+      /** Only for display. Never a decision, permission, or a source of the model's instructions. */
+      change?: StepReportChange;
       /**
        * The person's decision this report records (a reconcile, or letting a blocked step go on), set by the Host from
        * its own record of the amendment. Note text never sets it: a note is for reading, and anyone holding the step can write one.

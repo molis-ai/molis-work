@@ -14,6 +14,7 @@ import { confirmedPlan, type CodingFixedPlan } from "./plans.js";
 import { executionSteps } from "./active-steps.js";
 import { codingResultDocument, type CodingResultDocument } from "./contract.js";
 import { codingChangeSetPreview } from "./changeset.js";
+import { partyText, stepReportNote } from "./step-report.js";
 
 export interface CodingExecutionReport extends CodingReport {
   steps?: CodingReportSteps;
@@ -294,9 +295,13 @@ export function codingReportStepsMarkdown(run: AgentRunView, evidence: CodingRep
     if (node) {
       // A person's record and a handover are not the model's report; a subtask's report says which subtask.
       const label = (by?: AgentStepBoard["nodes"][number]["reports"][number]["by"]) => by?.kind === "person" ? codingText("coding.report.doc.step-by-person") : by?.kind === "handover" ? codingText("coding.report.doc.step-by-handover")
-        : by && by.kind !== "session" ? codingText("coding.report.doc.step-by-subtask", { label: by.label }) : codingText("coding.report.doc.step-by-model");
-      if (node.owner && node.owner.kind !== "session") lines.push(codingText("coding.report.doc.step-owner", { owner: node.owner.kind === "person" ? codingText("coding.report.doc.step-owner-person") : node.owner.label }));
-      lines.push(...node.reports.map(report => codingText("coding.report.doc.step-report", { by: label(report.by), note: report.note })));
+        : by && by.kind !== "session" ? codingText("coding.report.doc.step-by-subtask", { label: partyText(by) }) : codingText("coding.report.doc.step-by-model");
+      if (node.owner && (node.owner.kind !== "session" || node.owner.expired)) {
+        const owner = node.owner.kind === "person" ? codingText("coding.report.doc.step-owner-person") : partyText(node.owner);
+        lines.push(codingText("coding.report.doc.step-owner", { owner: node.owner.expired ? codingText("coding.step-change.expired", { owner }) : owner }));
+      }
+      lines.push(...node.reports.map(report => report.change?.kind === "followup" ? stepReportNote(report)
+        : codingText("coding.report.doc.step-report", { by: label(report.by), note: stepReportNote(report) })));
       if (!node.reports.length) lines.push(codingText("coding.report.doc.step-no-reports"));
     }
     if (verdict) {

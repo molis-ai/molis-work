@@ -143,9 +143,13 @@ export function createPrologueRecovery(deps: RecoveryDeps) {
    * What waits for the next round, without the platform's reminders (taken back here, where every page reads the queue); a session
    * that cannot be opened leaves it unknown (undefined), never empty.
    */
-  const queued = async (index: SessionIndex) => {
-    const session = await runtime.sessions.open(index.ref);
-    return session ? (await queuedForLater(index, session)).map(input => queuedInput(index, input)) : undefined;
+  const queued = (index: SessionIndex) => {
+    const read = async () => {
+      const session = await runtime.sessions.open(index.ref);
+      return session ? (await queuedForLater(index, session)).map(input => queuedInput(index, input)) : undefined;
+    };
+    // Put away, or taken up again, while it was being read: it reads as it stands now. One that takes no reading at all refuses again.
+    return read().catch((error: { code?: string }) => { if (error.code !== "SESSION_NOT_ACTIVE") throw error; return read(); });
   };
 
   const inspect = async (sessionId: string): Promise<AgentRecoveryReport> => {

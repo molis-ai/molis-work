@@ -1,6 +1,6 @@
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { defineDirectoryListAction } from "@molis-ai/molis-work-contracts/platform/workbench-directory";
-import { arraySchema as array, bindDirectoryListHandler, bindPresentationOverviewHandler, bindSearchEntriesHandler, createActionDefinition,
+import { arraySchema as array, bindTitleDirectoryHandler, bindPresentationOverviewHandler, bindSearchEntriesHandler, createActionDefinition,
   isActionError, nullableSchema, objectSchema as object, pageCaller, subjectContextPage, type ActionShape, withResultItems } from "@molis-ai/molis-work-plugin-sdk";
 import { ACTION_SUBJECT_SCHEMA, bindActionHandler, defineSearchEntriesAction, defineSubjectContextAction, searchText,
   type ActionCallContext, type ActionHandlerBinding, type ActionMetadata, type ActionReference, type ActionSchema,
@@ -319,7 +319,7 @@ export function createRiskActionHandlers(ports: RiskActionPorts): ActionHandlerB
     return { risk, previous_status, review_paused: reviews === "pause" && switched, ...(left ? { review_left: left } : {}) };
   };
   return [
-    bindDirectoryListHandler(riskActions.directoryList, () => read(store => [{
+    bindTitleDirectoryHandler(riskActions.directoryList, () => read(store => [{
       rows: store.all().filter(risk => risk.status !== "closed").map(risk => ({ id: risk.risk_id, title: risk.title, kind: RISK_KIND })),
     }])),
     bindActionHandler(riskActions.list, ({ page_size, cursor, ...filter }, caller) => read(store => ({ ...store.list(filter, { page_size, cursor }, pageCaller(caller)), owners: store.owners() }))),

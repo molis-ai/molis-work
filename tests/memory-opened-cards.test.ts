@@ -12,7 +12,6 @@ import type { MemoryCaller } from "@molis-ai/molis-work-service-memory";
 import { codingProductHost, type CodingProviderRequest } from "./fixtures/coding-product-host.js";
 import { cogniaModelResponse, cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 import { compactionAnswer } from "./fixtures/compaction.js";
-import { memorySelectionAnswer } from "./fixtures/memory-selection-answer.js";
 import { memoryServiceHome } from "./fixtures/memory-service-home.js";
 
 // 116-4: a card an AI opens is brought by the runtime, whole, and stays with the conversation: given again as each later round starts, asked for anew.
@@ -31,7 +30,6 @@ for (const who of ["assistant", "coding"] as const) test(`what ${who} opens is g
   const f = await codingProductHost(t, request => {
     const snapshot = compactionAnswer(request);
     if (snapshot) return cogniaModelResponse(snapshot);
-    if (memorySelectionAnswer(request)) return cogniaScriptedResponse({ name: "submit_answer", input: { positions: [] } });
     sent.push(request);
     const card_id = look.shift();
     return card_id ? cogniaScriptedResponse({ name: "list-memories", input: { card_id } }) : cogniaModelResponse("好了。");
@@ -96,7 +94,6 @@ async function scripted(t: TestContext) {
   const f = await codingProductHost(t, async request => {
     const snapshot = compactionAnswer(request);
     if (snapshot) return cogniaModelResponse(snapshot);
-    if (memorySelectionAnswer(request)) return cogniaScriptedResponse({ name: "submit_answer", input: { positions: [] } });
     const at = sent.push(request);
     await during.at?.(at);
     const next = script.shift();

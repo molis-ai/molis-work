@@ -1,4 +1,4 @@
-import { randomBytes, randomUUID } from "node:crypto";
+import { randomBytes } from "node:crypto";
 import { ActionError, findSubjectReader, type ActionCallContext, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { fencedMaterials } from "@molis-ai/molis-work-contracts/platform/model-prompts";
@@ -8,17 +8,16 @@ import { hostLog } from "@molis-ai/molis-work-host-base";
 import { compileActionSchema } from "@molis-ai/molis-work-kernel";
 import {
   reportedPromptTotal, reportedTokenTotal,
-  type PrologueNodeAdapterOptions, type PrologueStructuredRequest, type PrologueTextResult,
+  type PrologueStructuredRequest, type PrologueTextResult,
 } from "@molis-ai/molis-work-service-agent-host";
 import {
   memoryObjectKey, memoryUpkeepSlots, parseMemoryTidyPairs, prepareMemoryExtraction, projectMemoryExtractionDrafts,
   queueMemoryUpkeep, readerOutcome, runMemoryUpkeepTask,
   switchesOf, type MemoryCaller, type MemoryExtractionModelDraft, type MemoryService,
 } from "@molis-ai/molis-work-service-memory";
-import { rankTextCandidates } from "@molis-ai/molis-work-storage";
 import { materialPrompt, promptRequest } from "../agent-definitions/instructions.js";
-import { MEMORY_EXTRACT, MEMORY_RECALL, MEMORY_TIDY } from "../agent-definitions/system-prompts.js";
-import { hostTextGeneration, hostTextOrigin, type HostTextGeneration, type HostTextOptions } from "@molis-ai/molis-work-service-models";
+import { MEMORY_EXTRACT, MEMORY_TIDY } from "../agent-definitions/system-prompts.js";
+import { hostTextGeneration, hostTextOrigin, type HostTextGeneration } from "@molis-ai/molis-work-service-models";
 import { LOCAL_OWNER_PERMISSIONS, localWebActionContext } from "../local-web-actions.js";
 import { createHostObservation } from "../observation-host.js";
 import { liveObservation } from "../observation-live.js";
@@ -109,38 +108,6 @@ export function memoryExtractor(homeDirectory: string, generation: () => HostTex
     return { drafts: projected, usage: { ...(inputTokens === undefined ? {} : { input_tokens: inputTokens }),
       ...(outputTokens === undefined ? {} : { output_tokens: outputTokens }),
       ...(cachedTokens === undefined ? {} : { cached_input_tokens: cachedTokens }) } };
-  } };
-}
-
-// --- Memory recall selection model ---
-
-type Selection = NonNullable<NonNullable<PrologueNodeAdapterOptions["memory"]>["selection"]>;
-
-/** The best matches, in order; what the model reads stays as much as it was. */
-const MODEL_CANDIDATES = 100;
-
-/** A round uses its own model selection and dispatch grant. The model can only choose among local index matches. `given` is an evaluation room's model, which is in no Home. */
-export function modelMemorySelection(home: string, generation = hostTextGeneration, given?: HostTextOptions["given"]): Selection {
-  return { algorithm: "molis-full-text-model", rank: rankTextCandidates, async select(input) {
-    const generate = generation({ homeDirectory: home, selection: input.model, ...(given ? { given } : {}) });
-    if (!generate) throw new ActionError("actions.model_required", "No text model for memory selection", { text_key: "common.error.model-required" });
-    const candidates = input.candidates.slice(0, MODEL_CANDIDATES);
-    const data = fencedMaterials({ task: input.query, candidates }, randomUUID());
-    const prompt = materialPrompt(home, MEMORY_RECALL, data);
-    const result = await generate(prompt.user, promptRequest(prompt, { signal: input.signal, beforeDispatch: input.beforeDispatch, assertDispatchCurrent: input.assertCurrent,
-      maxOutputTokens: "model-window", keepPartialOnCancel: true, origin: hostTextOrigin({ actor_id: input.caller.actor_id, project_id: input.caller.project_id }), structured: { name: "memory_selection", schema: {
-        type: "object", additionalProperties: false, properties: { positions: { type: "array", items: { type: "integer" } } }, required: ["positions"],
-      } } }));
-    result.validateResult();
-    const allowed = new Set(candidates.map(candidate => candidate.position));
-    const positions = (result.structured as { positions: number[] } | undefined)?.positions ?? [];
-    if (!result.structured || result.kept || input.signal.aborted || positions.some(position => !allowed.has(position))) {
-      recordKeptMemoryReply(home, input.caller, MEMORY_RECALL.prompt_id, result);
-    }
-    const outputTokens = reportedTokenTotal(result.usage, "output");
-    const inputTokens = result.prompt_includes_cache === undefined ? undefined : reportedPromptTotal(result.usage, result.prompt_includes_cache);
-    return { positions: [...new Set(positions.filter(position => allowed.has(position)))], usage: {
-      ...(inputTokens === undefined ? {} : { inputTokens }), ...(outputTokens === undefined ? {} : { outputTokens }) } };
   } };
 }
 

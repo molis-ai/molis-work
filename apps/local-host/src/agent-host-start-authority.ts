@@ -20,11 +20,12 @@ import { materialsActions } from "@molis-ai/molis-work-contracts/platform/projec
 import { workspaceReadActions } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 import { agentPickReadsMaterials } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { knowledgeActions } from "@molis-ai/molis-work-contracts/services/knowledge";
+import { isMemoryLookUp } from "@molis-ai/molis-work-contracts/services/memory";
 import { SKILLS_PROVIDER_ID, SKILLS_READ_PERMISSION } from "@molis-ai/molis-work-contracts/services/skills";
 import { hostLog } from "@molis-ai/molis-work-host-base";
 import { assertActionInput, currentCallId, newCallId } from "@molis-ai/molis-work-kernel";
 import { currentPluginInvocation, enclosingPluginsOf, workBehind } from "@molis-ai/molis-work-plugin-runtime";
-import type { AgentMaterialReaders, AgentStartAuthority, TurnContextStarter } from "@molis-ai/molis-work-service-agent-host";
+import { roundMemory, type AgentMaterialReaders, type AgentStartAuthority, type TurnContextStarter } from "@molis-ai/molis-work-service-agent-host";
 import { readConversationAttachment } from "@molis-ai/molis-work-service-materials";
 import { currentNamedSkills, roundRoleSkills, roundSkillCatalog, type RoundSkillReaders } from "./agent-continuation-starts.js";
 import type { AgentHostCompositionOptions } from "./agent-host-composition.js";
@@ -255,7 +256,7 @@ export async function startAuthority(
     ...(pluginRoles && caller ? { roles: () => spaceRoles(homeDirectory, caller.actor_id, runtime.project_id, pluginRoles), resolveCharacter: (choice, actorId) => resolveRoleCharacter(homeDirectory, actorId, runtime.project_id, choice, pluginRoles),
       readCharacter: (version, actorId) => readCurrentRole(homeDirectory, actorId, runtime.project_id, version, pluginRoles) } : {}),
     // The platform memory under the Agent work switch: the person's and this project's, where they apply.
-    memory: (task, context) => memoryForAgentRun(localHost, { project_id: runtime.project_id, session_id: context.session_id, task, plugin_id: pluginId,
+    memory: context => memoryForAgentRun(localHost, { project_id: runtime.project_id, session_id: context.session_id, plugin_id: pluginId,
       ...(manifest?.memory_scene ? { memory_scene: manifest.memory_scene } : {}), ...(context.character ? { character: context.character } : {}),
       // The use is named by the plugin doing the work: the person's request is never cut into a label (decision 91).
       used_for: manifest?.name ?? pluginId }),
@@ -326,6 +327,17 @@ function roundActionPort({ localHost, homeDirectory, runtime, pluginId, caller, 
       const authorized = await authorizeMcpAction(source, { ...baseCaller(signal, memorySelection), ...asks }, action, reference, checkBefore, checkSync(signal, memorySelection));
       return { ...authorized, context: action.provider_id === SKILLS_PROVIDER_ID ? authorized.context : withoutSkillRound(authorized.context) };
     };
+    // A narrowed round is told of the person's memory cards as any other and opens them itself. That look-up is the platform's, handed to the round beside
+    // its actions and authorized alone: it is no action of the round's, and nothing the round calls is given the right to it (S-task-grant-subjects).
+    const alone = scopedRoundHost(localHost, view => isMemoryLookUp({ capability_id: view.capability_id, provider_id: view.provider.provider_id }));
+    const look = async (action: ActionReference, signal?: AbortSignal, memorySelection?: { assert_current(): void }) => {
+      const { service, context } = await authorizeMcpAction(alone, baseCaller(signal, memorySelection), action, reference, checkBefore, checkSync(signal, memorySelection));
+      return { service, context: withoutSkillRound(context) };
+    };
+    const ownMemory = narrowed && runtimeMemory ? await roundMemory({
+      discoverOne: async action => { const { service, context } = await look(action); return service.discoverOne(context, action); },
+      invoke: async (action, input, signal, memorySelection) => { memorySelection?.assert_current(); const { service, context } = await look(action, signal, memorySelection); return service.invoke(context, action, input); },
+    }, runtime.project_id) : undefined;
     const lookUp = async (action: ActionReference) => { const authorized = await currentOne(action); return authorized.service.discoverOne(authorized.context, action); };
     /** A change runs without asking only while its undo is offered as well: that is looked up with it. */
     const withUndo = async (view: ActionView | undefined) => {
@@ -336,6 +348,7 @@ function roundActionPort({ localHost, homeDirectory, runtime, pluginId, caller, 
       return view;
     };
     return {
+      ...(ownMemory ? { memory: ownMemory } : {}),
       ...(report && caller && session ? { bindRoundReport: () => bindRoundReport(localHost, caller, reference,
         { ...withoutSkillRound(baseCaller()), assert_authority_current: checkSync() },
         { ...report, beforeEffect: async () => { await checkBefore(); await report.beforeEffect(); } }) } : {}),

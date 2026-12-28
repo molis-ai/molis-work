@@ -106,5 +106,5 @@ function issuedBy(tool: string, text: string): unknown[] {
   const rows = (value: unknown) => (Array.isArray(value) ? value : [value]).filter((row): row is Fields => Boolean(row) && typeof row === "object");
   if (tool === GATEWAY_TOOLS.find) return rows(answer.capabilities).flatMap(row => [row.capability_id, row.provider_id, row.plugin_uuid]);
   if (suggest) return [answer.offered];
-  return [answer, ...rows(answer.memories), ...rows(answer.delegated), ...rows(answer.work), ...rows(answer.works)].flatMap(row => [row.memory_id, row.work_id]);
+  return [answer, ...rows(answer.memories), ...rows(answer.items), ...rows(answer.delegated), ...rows(answer.work), ...rows(answer.works)].flatMap(row => [row.memory_id, row.work_id]);
 }

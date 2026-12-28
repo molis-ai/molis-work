@@ -372,7 +372,7 @@ export function createRunMemoryBinding(recipe: AgentRecalledMemory | undefined, 
     assertCurrent,
     client: wrapClient,
     role: role => ({ ...role, ...(role.actions ? { actions: { ...role.actions, client: wrapClient(role.actions.client, role.actions.tools) } } : {}),
-      ...(role.action_gateway ? { action_gateway: { ...role.action_gateway, client: wrapClient(role.action_gateway.client) } } : {}) }),
+      ...(role.action_gateway ? { action_gateway: { ...role.action_gateway, client: wrapClient(role.action_gateway.client) } } : {}), ...(role.memory_lookup ? { memory_lookup: handingOver(role.memory_lookup) } : {}) }),
   };
 }
 

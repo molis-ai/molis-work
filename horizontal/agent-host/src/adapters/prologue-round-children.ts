@@ -13,7 +13,7 @@ import { watchSourceLinks } from "./prologue-source-links.js";
 import type { PrologueWorkDelegation } from "./prologue-delegations.js";
 import type { RunDeps, ChildMaterials, ChildDispatches } from "./prologue-node-port.js";
 import type { SelectPrompt } from "../model-dispatch.js";
-import { GATEWAY_TOOLS, TOOL_PROMPTS, toolReply } from "../gateway-prompts.js";
+import { GATEWAY_TOOLS, MEMORY_TOOLS, TOOL_PROMPTS, toolReply } from "../gateway-prompts.js";
 import { DEFAULT_ASSISTANT_BUDGETS } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
 import { READ_ROLE_PROMPT, promptInstruction, rolePromptDelivery } from "./prologue-model-switch.js";
 import { HELPER_ROLE_ID } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
@@ -25,7 +25,7 @@ import { roundTextReader } from "./prologue-common.js";
 import { skillAutoChars } from "@molis-ai/molis-work-contracts/services/skills";
 import { roundGateway } from "./prologue-round-gateway.js";
 import { bindRoundTools } from "./prologue-action-tools.js";
-import { TASKBOARD_PROMPT, CHILD_LEAD, CHILD_NO_FOLDER, CHILD_SHARED, CHILD_ROLES, DUTIES, hostNote, modelPersona } from "../run-prompts.js";
+import { TASKBOARD_PROMPT, CHILD_LEAD, CHILD_MEMORY, CHILD_NO_FOLDER, CHILD_SHARED, CHILD_ROLES, DUTIES, hostNote, modelPersona } from "../run-prompts.js";
 import { composePrompt, fillPrompt, instructionBudgetText } from "@molis-ai/molis-work-service-prompts";
 
 /** Bind the real SDK run to the Home slot. A late event of the previous attempt cannot release its successor. */
@@ -259,16 +259,18 @@ function childRoleId(role: ChildRole, tools: readonly string[], delivery: Return
   return `molis-child-${digest.slice(0, 8)}-${digest.slice(8, 12)}-${digest.slice(12, 16)}-${digest.slice(16, 20)}-${digest.slice(20, 32)}`;
 }
 
-export function childTail(role: ChildRole, instructions?: string) {
+export function childTail(role: ChildRole, instructions?: string, tools: readonly string[] = []) {
   // Without a Character the SDK has no instructionsRef. Supply the same frozen instructions directly.
   return [...(instructions ? [{ role: "system" as const, zone: "static" as const, text: instructions }] : []),
+    // Which cards there are it asks itself: what it opens with is what it was handed, and nothing else (`canonicalCallerOpening`).
+    ...(tools.includes(MEMORY_TOOLS.list) ? [{ role: "system" as const, zone: "dynamic" as const, text: CHILD_MEMORY.body }] : []),
     ...role.prompts.filter(isChildTailPrompt).filter(prompt => prompt.body).map(prompt => ({ role: "system" as const, zone: "dynamic" as const, text: prompt.body }))];
 }
 
 /** The SDK builds a first child's messages itself. Add only this admitted session's frozen tail at its public submit hook.
  * A continuation submits its own messages directly. No parent messages or user text are inspected. */
-export function attachChildTail(runtime: Runtime, session: string, role: ChildRole, done: AbortSignal, select?: SelectPrompt, instructions?: string): void {
-  const tail = childTail(role, instructions);
+export function attachChildTail(runtime: Runtime, session: string, role: ChildRole, done: AbortSignal, select?: SelectPrompt, instructions?: string, tools?: readonly string[]): void {
+  const tail = childTail(role, instructions, tools);
   if (!tail.length) return;
   done.throwIfAborted();
   const id = `molis-child-tail-${session}`;

@@ -14,7 +14,7 @@ import type { RoundTool } from "./prologue-action-tools.js";
 import { actionRefOf, repeatableRead } from "./prologue-common.js";
 import { offerWords, roundOfferRecord } from "./prologue-gateway-review.js";
 
-export { childAnswerTool } from "./prologue-action-delegations.js";
+export { childAnswerTool, memoryLookupTool } from "./prologue-action-delegations.js";
 export { fitsContract, gatewayProblem, inputRefusal, isGatewayChange, refusedFields, refusalOf, reviewRefusal, type GatewayRefusalRecorder } from "./prologue-action-directory.js";
 
 /** A child of a gateway round gets the ordinary capability tools under its own execution and, of memory, the look-up; never Work or delegation closures. */

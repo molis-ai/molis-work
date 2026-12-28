@@ -9,7 +9,6 @@ import { AgentWorks, type AgentWorkAsked } from "../../apps/local-host/dist/agen
 import { agentWorkRows } from "../../apps/local-host/dist/agent-works-store.js";
 import { agentPrompt, bodiesOf, declarationsOf } from "./agent-prompts.js";
 import { cogniaModelResponse, cogniaScriptedResponse } from "./cognia-model-response.js";
-import { memorySelectionAnswer } from "./memory-selection-answer.js";
 import { systemTextOf } from "./prompt-body.js";
 import { recordingTextModel, type ModelWire } from "./recording-text-model.js";
 import type { TestContext } from "node:test";
@@ -40,8 +39,6 @@ export async function coder(t: TestContext, { home, host, withCatalog }: { reado
   const next = (turn: typeof does) => { does = turn; more.resolve(); more = Promise.withResolvers(); };
   await recordingTextModel(t, home, async (body: ModelWire) => {
     if (!(body.tools as unknown[] | undefined)?.length) return "Title";
-    const chosen = memorySelectionAnswer(body as never);
-    if (chosen) return cogniaScriptedResponse({ name: "submit_answer", input: chosen });
     if (!systemTextOf(body as never).includes("You change files.")) return "Done.";
     // One that was stopped while it waited here says nothing any more.
     for (const mine = ++latest; ;) {

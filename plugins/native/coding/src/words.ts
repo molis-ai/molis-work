@@ -130,6 +130,7 @@ const ROUND_DIRECTORY_WORDS: Readonly<Record<string, string>> = {
   capabilities: "coding.material.capability-directory",
   readers: "coding.material.reader-directory",
   methods: "coding.material.method-directory",
+  "memory-cards": "coding.material.memory-directory",
 };
 /** The word of one of those directories, a part the Host split it into included; undefined for anything else. */
 const directoryWord = (material_id: string): string | undefined => {

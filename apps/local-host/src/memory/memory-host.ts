@@ -40,8 +40,7 @@ import {
 import { memoryReaderAccess, readersSpace, readMemoryReaders, saveMemoryReader } from "./memory-readers.js";
 import { memoryRuntimePolicy, memorySources, type MemoryRuntimePolicyOwner } from "./memory-runtime-policy.js";
 import { bindMemorySession, type AssistantMemoryBindingReader } from "./memory-session-binding.js";
-import type { HostTextOptions } from "@molis-ai/molis-work-service-models";
-import { memoryExtractor, modelMemorySelection, queueMemoryUpkeep, runMemoryUpkeepTask, runUpkeep } from "./memory-upkeep.js";
+import { memoryExtractor, queueMemoryUpkeep, runMemoryUpkeepTask, runUpkeep } from "./memory-upkeep.js";
 
 export { prologueMemoryBackend } from "./memory-effect.js";
 export { memoryConversationSetAction, type MemoryConversationSetInput } from "./memory-http.js";
@@ -280,16 +279,16 @@ function memoryBackgroundWork(input: {
 }
 
 /**
- * The memories an Agent run is given, for Agent work (Coding, plugin Agents, scheduled runs): the platform recall with
+ * What an Agent run may read of memory, for Agent work (Coding, plugin Agents, scheduled runs), and the cards it may open: with
  * this Home's person and the run's project, under the Agent consumer's switch. Null when there is no memory host yet.
  */
-export async function memoryForAgentRun(localHost: HostActionClients & HostActionDirectory & HostAuthorizationAccess & HostHomeParts & HostPluginReach & HostProjects, input: { project_id: string | null; session_id: string; task: string; used_for: string; plugin_id?: string;
+export async function memoryForAgentRun(localHost: HostActionClients & HostActionDirectory & HostAuthorizationAccess & HostHomeParts & HostPluginReach & HostProjects, input: { project_id: string | null; session_id: string; used_for: string; plugin_id?: string;
   memory_scene?: string; character?: { character_id: string; title: string } }): ReturnType<MemoryService["forRun"]> {
   const held = hosts.get(localHost);
   if (!held) return null;
   await held.host.refreshProjects();
   return held.host.service.forRun({ actor_id: LOCAL_PERSON, project_id: input.project_id, session_id: input.session_id, consumer: "agent", current_scene: pluginMemoryScene(input.plugin_id, input.memory_scene, input.project_id, held.home), ...(input.plugin_id ? { plugin_id: input.plugin_id } : {}), ...(input.character ? { character: { id: input.character.character_id, title: input.character.title } } : {}) },
-    { query: input.task, used_for: input.used_for, ...(input.plugin_id ? { situation: { plugin_id: input.plugin_id } } : {}) });
+    { used_for: input.used_for, ...(input.plugin_id ? { situation: { plugin_id: input.plugin_id } } : {}) }, error => hostLog.warn("memory", "cards_unread", error));
 }
 
 /** A learning pass, for `MOLIS_WORK_DEBUG=memory`: whether it ran and how many memories it kept, never what they say. */
@@ -541,14 +540,14 @@ async function sourceSessionAllowed(owner: AgentSessionView["owner"], home: stri
 
 /** One assembly of live permission, canonical sources and the existing Memory ledger's promotion owner. */
 export function memoryRuntime(localHost: HostActionClients & HostActionDirectory & HostAuthorizationAccess & HostHomeParts & HostPluginReach & HostProjects, home: string, adapter: () => AgentRuntimeAdapter,
-  projectPath: (projectId: string) => Promise<string | undefined>, recallModel?: HostTextOptions["given"]): NonNullable<PrologueNodeAdapterOptions["memory"]> {
+  projectPath: (projectId: string) => Promise<string | undefined>): NonNullable<PrologueNodeAdapterOptions["memory"]> {
   const current = () => {
     const memory = memoryHostFor(localHost);
     if (!memory?.policy.alive()) throw memoryErrors.unavailable("Memory service is not running", { key: "workbench.settings-assistant.memory-not-ready-yet-look-again-shortly" });
     return memory;
   };
   return {
-    ...memoryRuntimePolicy(() => memoryHostFor(localHost)?.policy, memoryExtractor(home), home, modelMemorySelection(home, undefined, recallModel)),
+    ...memoryRuntimePolicy(() => memoryHostFor(localHost)?.policy, memoryExtractor(home), home),
     sources: memorySources(() => {
       const held = hosts.get(localHost);
       if (!held?.host.policy.alive()) return undefined;

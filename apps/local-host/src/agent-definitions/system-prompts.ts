@@ -52,13 +52,6 @@ export const MEMORY_EXTRACT = definePlatformPrompt({
   body: promptBody("memory.extract"),
 });
 
-export const MEMORY_RECALL = definePlatformPrompt({
-  owner_id: MEMORY_OWNER, prompt_id: "memory.recall", kind: "instruction", class: "editable", reply_language: "none",
-  title: { key: "workbench.agent-memory-prompt.memory-recall.title" }, purpose: { key: "workbench.agent-memory-prompt.memory-recall.purpose" },
-  used_by: [{ key: "workbench.agent-memory.source-title" }],
-  body: promptBody("memory.recall"),
-});
-
 /** Upkeep asks for possible duplicates and contradictions among one scope's memories; the person decides each pair. */
 export const MEMORY_TIDY = definePlatformPrompt({
   owner_id: MEMORY_OWNER, prompt_id: "memory.tidy", kind: "instruction", class: "editable", reply_language: "follow",

@@ -8,7 +8,7 @@ import type { AgentMemoryRecallFact } from "@molis-ai/molis-work-contracts/servi
 import type { AgentActionClient, AgentToolActivity } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { EffectOrigin } from "@prologue/sdk";
 import { GATEWAY_TOOLS, MEMORY_TOOLS } from "../gateway-prompts.js";
-import { childAnswerTool, gatewayProblem, isGatewayChange, prologueActionGateway, refusalOf, refusedFields } from "./prologue-action-gateway.js";
+import { childAnswerTool, memoryLookupTool, gatewayProblem, isGatewayChange, prologueActionGateway, refusalOf, refusedFields } from "./prologue-action-gateway.js";
 import { accountPostQuery, offeredKey } from "./prologue-action-invocation.js";
 import { noteRefusalCode } from "./internal-ids.js";
 import { sourceLinksOf } from "./prologue-source-links.js";
@@ -30,7 +30,7 @@ import type { PrologueStartInput } from "./prologue.js";
  */
 export function roundGateway(
   deps: Pick<RunDeps, "state" | "runtime" | "options" | "index" | "network" | "heldByGroup">,
-  input: RoundExtensionPrepareContext["input"] & Pick<PrologueStartInput, "assertBeforeDispatch" | "beforeDispatch" | "text_materials" | "informChild" | "childSlot" | "subagents"> & Partial<Pick<PrologueStartInput, "provenance">>,
+  input: RoundExtensionPrepareContext["input"] & Pick<PrologueStartInput, "assertBeforeDispatch" | "beforeDispatch" | "text_materials" | "informChild" | "memory_lookup" | "childSlot" | "subagents"> & Partial<Pick<PrologueStartInput, "provenance">>,
   bare: boolean,
   stopping: () => boolean,
   work: PrologueWorkDelegation | undefined,
@@ -147,7 +147,7 @@ export function roundGateway(
   }, feedback, input, told);
   const gatewayTools = bare || !gatewayForRun ? undefined : prologueActionGateway(gatewayForRun, runtime.tools.limits.maxTimeoutMs, actionController.signal, reviews, pinnedRevisions, refusedInTool, results);
   const extensionContext = { runtime, state, signal: actionController.signal, options: deps.options, input, bare, networkOpen: () => deps.network.open(input.session_id) };
-  const hasExtensionTools = !bare && extensions.some(extension => extension.contributesTools(extensionContext));
+  const hasExtensionTools = !bare && (!!input.memory_lookup || extensions.some(extension => extension.contributesTools(extensionContext)));
   // Fixed tools can retry only this round's own queries. No directory or other changes are offered.
   const execution = input.provenance?.frozen.execution;
   const queries = input.actions?.tools.filter(accountPostQuery);
@@ -239,6 +239,7 @@ export function roundGateway(
     const additions = [...preparedExtensions.tools];
     if (!bare && input.informChild) additions.push(childAnswerTool(input.informChild, input.session_id,
       runtime.tools.limits.maxTimeoutMs, feedback, actionController.signal, reviews, refusedInTool));
+    if (!bare && input.memory_lookup) additions.push(memoryLookupTool(input.memory_lookup, runtime.tools.limits.maxTimeoutMs, feedback, actionController.signal, reviews, refusedInTool, answered));
     if (augmentedTools && additions.length > 0) {
       let tools = augmentedTools.tools;
       let executors = augmentedTools.executors;

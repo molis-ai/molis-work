@@ -13,7 +13,7 @@ import { projectGuidanceActions } from "@molis-ai/molis-work-contracts/modules/p
 import { grantMcpAction } from "@molis-ai/molis-work-test-kit/local-host-http";
 import { codingProductHost, type CodingProviderRequest } from "./fixtures/coding-product-host.js";
 import { cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
-import { memorySelectionAnswer } from "./fixtures/memory-selection-answer.js";
+import { OPENS_UNFILED } from "./fixtures/memory-card-opening.js";
 import { isKnowledgeOrganize } from "./fixtures/knowledge-organize.js";
 import { extractFencedMaterials } from "./fixtures/fenced-materials.js";
 import { compactionAnswer, toolField, untilSetup } from "./fixtures/connector-assistant-model.js";
@@ -50,8 +50,6 @@ async function ownerFixture(t: TestContext) {
   const f = await codingProductHost(t, async given => {
     const request = given as ModelRequest, snapshot = compactionAnswer(request);
     if (snapshot !== undefined) return cogniaScriptedResponse(undefined, snapshot);
-    const selection = memorySelectionAnswer(request);
-    if (selection) return cogniaScriptedResponse({ name: "submit_answer", input: selection });
     // Automatic extraction has its own registered structured prompt; no incidental learning is scripted here.
     const last = request.messages.at(-1)?.content;
     const text = typeof last === "string" ? last : Array.isArray(last) ? last.map(block => block.text ?? "").join("\n") : "";
@@ -93,7 +91,7 @@ async function ownerFixture(t: TestContext) {
         const system = ensureSystemAgentService(host, f.home); await system.ready;
         failedRun = await system.agentHost.adapter("prologue").read({ session_id: current.work.session_id, run_id: round.run_id });
         assert.equal(failedRun.phase, "failed"); assert.match(failedRun.stop_reason ?? "", /A memory this round looked up was taken back/);
-        assert.equal(round.stop_reason, "本轮因中断结束，已核实的操作均已保留。发送新消息即可继续。");
+        assert.equal(round.stop_reason, "本轮中断，已确认的操作仍然有效。发送新消息即可继续。");
         return current;
       }
       assert.notEqual(current.work.state, "failed", JSON.stringify(current));
@@ -176,11 +174,11 @@ async function assertConsumption(f: Awaited<ReturnType<typeof ownerFixture>>, wa
   }], { project });
   const reference = (await f.person().invoke(memoryActions.list, { spaces: [f.project.project_id] })).items.find(item => item.state === "active" && item.text === wanted);
   assert.ok(reference);
-  // A real task asks about the topic, without supplying the stored answer, marker or ID. Coding's production recall supplies it.
+  // A real task asks about the topic, without supplying the stored answer, marker or ID. Opening the card supplies it.
   const task = "为本项目准备介绍，先核对服务对象与长期约定。";
   assert.doesNotMatch(task, /OWNER_/);
   for (const answer of [wanted, absent, reference.memory_id]) if (answer) assert.ok(!task.includes(answer));
-  const codingRun = await f.codingRound([request => {
+  const codingRun = await f.codingRound([() => OPENS_UNFILED, request => {
     assert.ok(instructionText(request).includes(RULE)); assert.ok(carries(materialText(request), wanted));
     assert.ok(!materialText(request).includes(RULE), "Coding receives rules only from the Goals project layer");
     assert.ok(materialText(request).includes("memory-recall")); assert.ok(!carries(instructionText(request), wanted));
@@ -194,7 +192,7 @@ async function assertConsumption(f: Awaited<ReturnType<typeof ownerFixture>>, wa
     assert.ok(JSON.stringify(recalled[0].memory).includes(reference.memory_id), "the identity is the canonical one");
     return "已按长期说明核对记忆参考资料。";
   }], [], [], task);
-  const receipt = codingRun.view.memory_recalled; assert.ok(receipt, "real Run retains a recall receipt");
+  const receipt = codingRun.view.memory_recalled; assert.ok(receipt, "real Run retains a memory receipt");
   assert.ok(receipt.injected?.some(item => item.memory_id === reference.memory_id && item.version === reference.version));
   assert.ok(receipt.contexts?.some(context => context.status === "response-observed"
     && context.references.some(item => item.memory_id === reference.memory_id && item.version === reference.version)), "the final observed dispatch confirms the current canonical version");

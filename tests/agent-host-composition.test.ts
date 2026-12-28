@@ -50,6 +50,7 @@ import { hostOwnCall, simulatedPrincipal } from "./fixtures/principals.js";
 import { assertPluginActionCurrent, runInPluginAction } from "../packages/plugin-runtime/dist/action-scope.js";
 import { pluginReadOnlyCallback } from "../packages/plugin-runtime/dist/action-provider.js";
 import { readWorkbenchText } from '@molis-ai/molis-work-host-base';
+import { MEMORY_PROVIDER_ID, memoryActions } from "@molis-ai/molis-work-contracts/services/memory";
 /** 产品装配真的构造了 Agent Host，插件经动作够得到它。 */
 
 /** A test-only Runtime that, like any Runtime without a Host approval bridge, can read but not write or run commands. */
@@ -820,6 +821,8 @@ test("S-task-grant-subjects C-11 C-08 C-09 a read-only round reads only this pro
       await assert.rejects(gateway!.invoke(roundReference(a.providerId, action), {}), roundRefused("mcp.action_revoked"), name);
     }
     await assert.rejects(gateway!.invoke(roundReference(a.providerId, roundBrief), {}), roundRefused("mcp.action_revoked"), "the round cannot start another round");
+    // The person's memories are Home-wide too: what the round may look up of them is handed to it beside its actions, and is none of them.
+    await assert.rejects(gateway!.invoke(roundReference(MEMORY_PROVIDER_ID, memoryActions.list), {}), roundRefused("mcp.action_revoked"), "nor the person's memories");
     // (a) a plugin the project has not enabled offers the round nothing, and naming its read is refused.
     // The catalog may still name it, as it does for the person, but only as unavailable, and the call is refused before it runs.
     assert.ok(views.filter(view => view.capability_id === jellyActions.calendar.capability_id).every(view => view.availability.available === false && view.availability.code === "actions.plugin_disabled"),

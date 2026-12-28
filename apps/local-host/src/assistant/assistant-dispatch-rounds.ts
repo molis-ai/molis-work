@@ -350,7 +350,7 @@ async function startFreshAssistantRound(deps: DispatchBaseDeps & {
   let prepared: RoundMaterials | undefined, dispatchHanded = false, handle: Awaited<ReturnType<AgentHost["start"]>>;
   const startedAt = now().toISOString();
   try {
-    if (!work.reply_target) await link.memoryForRound(work, text, context, waiting.length || !intent?.byHost && !writtenBy ? waiting : undefined);
+    if (!work.reply_target) await link.memoryForRound(work, context, waiting.length || !intent?.byHost && !writtenBy ? waiting : undefined);
     // Build the round's tools from the same frozen recipe that its materials and Runtime receive.
     let authority = await deps.refreshAuthority();
     const { offered, unavailable } = await actionTools(authority);

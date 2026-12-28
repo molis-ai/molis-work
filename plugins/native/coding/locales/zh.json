@@ -650,6 +650,7 @@
     "coding.material.capability-directory": "可用能力",
     "coding.material.reader-directory": "原件读取方式",
     "coding.material.method-directory": "可用技能",
+    "coding.material.memory-directory": "记忆卡片目录",
     "coding.material.chosen": "已选 {count} 份项目资料，用于下一轮；正在进行的这一轮保持原材料。",
     "coding.material.cleared": "已取消下一轮的项目资料选择。",
     "coding.material.picker-unavailable": "这里无法选择项目资料。请在工作台中打开 Coding 后再选。",

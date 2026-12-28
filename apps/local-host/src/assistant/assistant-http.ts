@@ -250,7 +250,7 @@ export function assistantServiceFor(ports: AssistantHttpPorts): { service: Assis
       openedMemories: ({ session_id }, ids) => openedMemories(ports.localHost, session_id, ids),
       assertBeforeDispatch: () => { if (ports.localHost.lifecycle() !== "running") throw assistantErrors.state("Assistant environment closed", { key: "common.error.conflict" }); },
       // The platform memory, under the Assistant's switch: re-read and injected by the runtime as data.
-      memory: task => service.memory.memoryForRound(work, task),
+      memory: () => service.memory.memoryForRound(work),
       // The person's role for the round: a new choice resolved now, or the session's pinned version (the Host checks it again at dispatch).
       ...await roleResolvers(ports, workReference(work)) });
     },

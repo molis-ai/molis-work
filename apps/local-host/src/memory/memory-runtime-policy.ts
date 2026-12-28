@@ -10,7 +10,7 @@ import { ASSISTANT_INSTALL_ID, ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-
 import { memoryStorePlace } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { type MemoryCardAccess, MEMORY_CONSUMERS, MEMORY_EVERYWHERE, type MemoryConsumer, type MemoryPrefs } from "@molis-ai/molis-work-contracts/services/memory";
 import type { PrologueNodeAdapterOptions } from "@molis-ai/molis-work-service-agent-host";
-import { formationAllowed, MEMORY_MAY_CHANGE, memoryErrors, pluginReadsKind, reachesPlugin, spaceOf, usedIn, type MemoryForgettingPhase, type MemoryReaderIdentity } from "@molis-ai/molis-work-service-memory";
+import { formationAllowed, MEMORY_MAY_CHANGE, memoryErrors, pluginReadsKind, reachesPlugin, spaceOf, type MemoryForgettingPhase, type MemoryReaderIdentity } from "@molis-ai/molis-work-service-memory";
 import { onPluginChanged } from "../effective-plugin-manifests.js";
 import { PROLOGUE_APP_ID } from "../product-version.js";
 import type { AssistantMemorySourceWork } from "./memory-learning.js";
@@ -57,13 +57,13 @@ const KINDS = ["preference", "convention", "fact", "experience", "habit", "proje
 const UNBOUNDED_FORMATION_TIMEOUT_MS = 100 * 365 * 24 * 60 * 60 * 1000;
 
 /**
- * Every readable memory is ranked: stopping at a number would let a person's own memories push a project's out unseen. And a card is given whole,
- * however many a round opens (MR-26); what an opening recall may bring has its own bound (`prologueMemoryRecaller`).
+ * A card is given whole, however many a round opens (MR-26): what one round carries is bounded by its model's window alone (`memoryTokens`), and
+ * what a recall by words brings by its own rule (`mostRecalled`).
  */
 const UNBOUNDED = { maxCandidates: Number.MAX_SAFE_INTEGER, maxScanned: Number.MAX_SAFE_INTEGER, maxItems: Number.MAX_SAFE_INTEGER, maxChars: Number.MAX_SAFE_INTEGER, budgetTokens: Number.MAX_SAFE_INTEGER };
 
 /** The App's declared classification over the Home's scene list (`memorySceneTaxonomy`); who reads what is asked at each operation below. */
-function declaredPolicy(scenes: readonly string[], extractor?: AgentMemoryExtractor, selection?: Options["selection"]): Options["policy"] {
+function declaredPolicy(scenes: readonly string[], extractor?: AgentMemoryExtractor): Options["policy"] {
   return {
     preset: "manual",
     taxonomy: {
@@ -78,7 +78,7 @@ function declaredPolicy(scenes: readonly string[], extractor?: AgentMemoryExtrac
     matrix: { default: { actions: ["read", "write"], formation: [] },
       rows: scenes.map(scene => ({ id: scene, selector: { scenes: [scene], consumers: [...MEMORY_CONSUMERS] },
         actions: ACTIONS, formation: extractor ? ["run-end" as const] : [],
-        read: { ...(selection ? { algorithm: selection.algorithm } : {}), modes: ["explicit", "task", "resident"] as const, visible: { scenes: scene === "common" ? ["common"] : [scene, "common"] } },
+        read: { modes: ["explicit", "task", "resident"] as const, visible: { scenes: scene === "common" ? ["common"] : [scene, "common"] } },
         write: { approval: "person-or-policy" as const, classes: { scenes } },
         budgets: UNBOUNDED,
       })),
@@ -148,7 +148,7 @@ function judgeMemoryOperation(caller: AgentMemoryCaller, request: Request, state
   const erasingRead = erasing && reading && (onTarget || !request.refs?.length);
   // An entry accepted for forgetting takes no new change, and no read may return it while its cleanup is pending; the person's
   // management reads and the delete itself still reach it. A read naming nothing goes on for all the others: what it finds is
-  // checked one by one (`MemorySelection.readable`, the memory service's own listing).
+  // checked one by one by the memory service's own listing.
   // A deleted project is taken off one that may still be taken back.
   if (operation !== "delete" && !(operation === "manage-read" && managing || erasingRead || state.deletion && operation === "save") && request.refs?.length) {
     const phase = state.owner.forgettingPhase();
@@ -167,7 +167,7 @@ function judgeMemoryOperation(caller: AgentMemoryCaller, request: Request, state
     if (named.some(ref => cards.access(ref.id) === "none")) return withheld;
     if (!reachesPlugin(caller)) return { allowed: true };
     // What a plugin's AI is never given is closed in the store itself, but for the cards it was let into: of every memory when it names none,
-    // where what depends on the memory's spaces is checked for each one (`readable`, the service's own reads); of the ones it names, by the
+    // where what depends on the memory's spaces is checked for each one (the service's own reads); of the ones it names, by the
     // kind and the places of each.
     const handed = KINDS.filter(kind => pluginReadsKind(kind, [here], here)), given = new Set<string>(named.length ? [] : cards.inFull ? KINDS : handed);
     for (const ref of named) {
@@ -205,7 +205,7 @@ function judgeMemoryOperation(caller: AgentMemoryCaller, request: Request, state
 
 /** SDK authority sees only trusted caller bindings and current owner facts, never model-supplied permissions. */
 export function memoryRuntimePolicy(ownerFor: () => MemoryRuntimePolicyOwner | undefined, extractor?: AgentMemoryExtractor,
-  home?: string, selection?: Options["selection"]): Options {
+  home?: string): Options {
   const scenes = () => memorySceneTaxonomy(home);
   const callerAllowed = (caller: AgentMemoryCaller) => caller.actor_id === LOCAL_PERSON_ACTOR_ID
     && MEMORY_CONSUMERS.some(value => value === caller.consumer) && caller.current_scene !== undefined && scenes().includes(caller.current_scene)
@@ -228,7 +228,7 @@ export function memoryRuntimePolicy(ownerFor: () => MemoryRuntimePolicyOwner | u
   };
   // R8: specs/prologue-memory-strategy pins these formation limits for replacement metadata and new slots.
   const initialScenes = scenes();
-  const policy = (currentScenes: readonly string[]): Options["policy"] => ({ ...declaredPolicy(currentScenes, extractor, selection), ...(extractor ? { formation: { maxSlots: 144, timeoutMs: UNBOUNDED_FORMATION_TIMEOUT_MS },
+  const policy = (currentScenes: readonly string[]): Options["policy"] => ({ ...declaredPolicy(currentScenes, extractor), ...(extractor ? { formation: { maxSlots: 144, timeoutMs: UNBOUNDED_FORMATION_TIMEOUT_MS },
     limits: { maxContentChars: 655360, maxContentNodes: 16384 } } : {}) });
   return {
     policy: policy(initialScenes),
@@ -246,15 +246,6 @@ export function memoryRuntimePolicy(ownerFor: () => MemoryRuntimePolicyOwner | u
       return onPluginChanged(refresh);
     },
     ...(extractor ? { extractor } : {}),
-    ...(selection ? { selection: { ...selection,
-      // The opening recall of a round, one memory at a time: not in a space the person keeps from coming up by itself, not one a plugin's AI
-      // does not get here, and never one being forgotten.
-      readable: (caller: AgentMemoryCaller, entry: { memory_id: string; kind?: string; spaces: readonly string[] }) => {
-        const owner = ownerFor();
-        if (!owner?.alive() || owner.forgettingPhase().cleanupPending(entry.memory_id) || !usedIn(entry.spaces, owner.bindableSpaces(readerOf(caller), true))) return false;
-        const access = owner.cards(readerOf(caller)).access(entry.memory_id);
-        return access === "full" || access === "usual" && (!reachesPlugin(caller) || pluginReadsKind(entry.kind, entry.spaces, spaceOf(caller)));
-      } } } : {}),
     async authorize(caller, request, session, target) {
       const state = await current(caller);
       const first = state ? judgeMemoryOperation(caller, request, state, home, session, target) : { allowed: false };

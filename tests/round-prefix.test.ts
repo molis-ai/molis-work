@@ -14,6 +14,7 @@ import { openCharacters } from "./fixtures/characters-store.js";
 import type { CodingProviderRequest } from "./fixtures/coding-product-host.js";
 import { handOut, step, world } from "./fixtures/dispatch-world.js";
 import { allowClientActions } from "./fixtures/mcp-client-grants.js";
+import { OPENS_UNFILED } from "./fixtures/memory-card-opening.js";
 import { roundSourceTexts } from "./fixtures/round-parts.js";
 
 /**
@@ -400,19 +401,24 @@ test("a piece of a plugin the person turned off goes from the conversation", { t
   assert.ok(!holds(requests.at(-1)!, "CALL_THE_PRINTER") && holds(requests.at(-1)!, "Do you still have it?"));
 });
 
-for (const who of ["Coding", "the Assistant"] as const) test(`a memory ${who} was given stays in the conversation until the person deletes it, and then goes with all it was thought to`, { timeout: 120_000 }, async t => {
-  const { f, project, requests, say, ends } = await conversation(t, who, [() => "Noted.", () => "Still so.", () => "Fine."], { thinking: true });
+for (const who of ["Coding", "the Assistant"] as const) test(`a memory ${who} opened is given once more in the next round, then stays in the conversation until the person deletes it, and goes with all it was thought to`, { timeout: 120_000 }, async t => {
+  const { f, project, requests, say, ends } = await conversation(t, who, [() => OPENS_UNFILED, () => "Noted.", () => "Still so.", () => "As before.", () => "Fine."], { thinking: true });
   const kept = await f.call<{ memory: { memory_id: string } }>(project, "/api/memory/items", { operation_id: randomUUID(), scope: "project", kind: "preference", text: "Release notes are written in SHORT_SENTENCES." });
   assert.equal(kept.status, 200, JSON.stringify(kept.body));
+  const thoughts = (request: CodingProviderRequest) => [...new Set([...JSON.stringify(request).matchAll(/THOUGHT_\d+/g)].map(([thought]) => thought))];
   await say("Write the release notes for this week.");
-  assert.ok(holds(requests[0]!, "SHORT_SENTENCES"), "recalled for the round");
+  assert.ok(!holds(requests[0]!, "SHORT_SENTENCES") && holds(requests[1]!, "SHORT_SENTENCES"), "opened in the round");
+  const before = thoughts(requests[1]!);
+  // The runtime brings what a round opens to that round alone, so the next one has it at its own opening, and what was thought in between is not taken back to a text that moved.
   await say("Write the release notes for last week too.");
-  goesOn(requests[ends[0]! - 1]!, requests[ends[0]!]!, "the next round");
+  assert.deepEqual(thoughts(requests.at(-1)!), before);
+  await say("Write the release notes for the week before.");
+  goesOn(requests[ends[1]! - 1]!, requests[ends[1]!]!, "the round after that");
   assert.equal(JSON.stringify(requests.at(-1)).split("SHORT_SENTENCES").length, 2, "and said once");
-  assert.ok(holds(requests.at(-1)!, "THOUGHT_"));
+  assert.equal(thoughts(requests.at(-1)!).length, before.length + 1);
   const removed = await f.call(project, "/api/memory/change", { operation_id: randomUUID(), action: "remove", memory_id: kept.body.memory.memory_id });
   assert.equal(removed.status, 200, JSON.stringify(removed.body));
   await say("Write the release notes for next week.");
   assert.ok(!holds(requests.at(-1)!, "SHORT_SENTENCES"), "a deleted memory is gone from the next request");
-  assert.ok(!holds(requests.at(-1)!, "THOUGHT_"), "and so is what the model thought with it in sight");
+  assert.deepEqual(thoughts(requests.at(-1)!), [], "and so is what the model thought with it in sight");
 });

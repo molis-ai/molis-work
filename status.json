@@ -1,6 +1,6 @@
 {
-  "revision": "deddf782efdaf0dafcad1f6385187eca1ac7cb0b",
-  "generatedAt": "2026-12-28T09:36:43Z",
+  "revision": "70d8ba8f9c13fdaad191a2cddaaf178ef7707cb7",
+  "generatedAt": "2026-12-28T09:43:05Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 5,
@@ -8976,7 +8976,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/deddf782efdaf0dafcad1f6385187eca1ac7cb0b/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/70d8ba8f9c13fdaad191a2cddaaf178ef7707cb7/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10602,10 +10602,6 @@
       "title": "交付成果正文前复核插件权限和所选版本的可用性"
     },
     {
-      "number": 4425,
-      "title": "逐行重核写死逻辑清单：修掉还影响人的几处，清单只留还在的"
-    },
-    {
       "number": 4426,
       "title": "区分相关待办、前置依赖与到期提醒"
     },
@@ -10650,10 +10646,6 @@
       "title": "首页 · 重复保存和重置时保留上一步，按提交时的对象应用布局调整"
     },
     {
-      "number": 4437,
-      "title": "删项目时立即清掉新建引导暂存的文件副本，不再多留 30 天"
-    },
-    {
       "number": 4438,
       "title": "fix(memory): 崩溃补记 recordMissedRevisions 保留 character_id 并编译期强约束"
     },
@@ -10684,10 +10676,6 @@
     {
       "number": 4446,
       "title": "搜索个人内容时排除项目事项，按插件全名回车定位"
-    },
-    {
-      "number": 4447,
-      "title": "清掉四条已完成的待办，审批卡的提交结果改走平台读屏播报"
     },
     {
       "number": 4448,

@@ -2,6 +2,7 @@ import type { PageRefreshScope } from "@molis-ai/molis-work-contracts/platform/s
 import type { DirectoryViewToolbarAction } from "@molis-ai/molis-work-ui-host";
 import type { InvalidateTarget, RefreshTrigger } from "@molis-ai/molis-work-contracts/platform/refresh";
 import type { MaterialRef } from "@molis-ai/molis-work-contracts/platform/project-materials";
+import type { PlacedObject, PlacementDescription } from "@molis-ai/molis-work-contracts/services/placement";
 import type { SkillPickConsumer } from "@molis-ai/molis-work-contracts/services/skills";
 import type {} from "@molis-ai/molis-work-plugin-sdk";
 import type { UiRequest, UiRequestFailure, UiClientScope, UiClientTranslate, UiPluginClientHost, UiPageView, UiPageReviewQuery, UiPageReviewOutcome, UiPageMessage, UiPageTerminal, UiTerminalCommand, UiTerminalEvent, UiPageInstructionSettings, UiShowToastOptions, UiSerializedFrameAsset, UiFrameBlockTarget, UiProjectReviewResponse } from "@molis-ai/molis-work-contracts/platform/ui";
@@ -207,6 +208,7 @@ export type PlacementDown =
   | { type: "placement-material-created"; targetKind: string; targetId: string; kind: string; id: string; title: string };
 
 export type FrameUp =
+  | { type: "page-column-ready"; id: number }
   | VoiceUp
   | { type: "refresh-subscribe"; active: boolean } | { type: "invalidate"; target?: InvalidateTarget }
   | { type: "task-open"; id: number; input: Readonly<Record<string, string>> }
@@ -234,9 +236,10 @@ export type FrameUp =
   | { type: "locate-text-result"; id: number; found: boolean }
   | ConnectionNeedUp | LetterUp | SendCardUp | PackageInstallUp | ReturnUp | ComposerUp | SurfaceSlotUp
   | FrameRequest | ContextUp | PresentationMessage | { type: "ready" } | { type: "failed"; message: string }
-  | { type: "interaction" } | { type: "interaction-claim"; secret: string; claimId?: string } | { type: "modal"; open: boolean } | { type: "read-page-data"; id: number; object?: { id: string; surface: string }; input?: Readonly<Record<string, string>> }
+  | { type: "interaction"; at?: number } | { type: "interaction-claim"; secret: string; claimId?: string } | { type: "modal"; open: boolean } | { type: "read-page-data"; id: number; object?: { id: string; surface: string }; input?: Readonly<Record<string, string>> }
   | { type: "page-data-cancel"; id: number }
-  | { type: "context-intake"; receipt?: boolean; intake_id: string; id: string; title: string; text: string; credential?: string }
+  | { type: "context-receipt-shown"; intake_id: string; id: string }
+  | { type: "context-intake"; receipt?: "create" | "open"; intake_id: string; id: string; title: string; text: string; credential?: string }
   | { type: "context-new"; id: number; intake_id: string; text: string; rect: { left: number; top: number; bottom: number }; credential?: string }
   | { type: "copy"; id: number; text: string; credential?: string }
   | { type: "announce"; text: string; urgent?: boolean }
@@ -300,7 +303,8 @@ export type FrameDown =
   | { type: "output-done"; id: number; done: boolean; error?: string }
   | ConnectionNeedDown | LetterDown | SendCardDown | PackageInstallDown | ReturnDown | ComposerDown | SurfaceSlotDown
   | { type: "focus" } | FrameAnswer | ContextDown | { type: "state"; visible: boolean; directoryBeside: boolean; theme: Record<string, string> }
-  | { type: "page-column"; insets: string }
+  | { type: "page-column-edge"; id: number; end: number }
+  | { type: "page-column"; center: number | null; width: number; gap: number; frame: number }
   | { type: "environment"; snapshot: AppearanceProjection["snapshot"]; skin_href: string | null }
   | { type: "page-data"; id: number; page?: UiPageView["initial"]; error?: FrameReadError }
   | { type: "copied"; id: number; error?: string }
@@ -345,6 +349,7 @@ declare global {
   /** Set by the bar (the one input's composer): told when the receiver in front may have changed. */
   var molisBarReceiverChanged: (() => void) | undefined;
   var molisPlacement: {
+    describe(subject: PlacedObject, fresh: boolean): Promise<PlacementDescription>;
     paintBar(slot: HTMLElement): Promise<void>;
     paintTargets(root: HTMLElement): void;
     paintMaterials?(container?: ParentNode): void;

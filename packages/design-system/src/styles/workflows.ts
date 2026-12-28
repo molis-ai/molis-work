@@ -51,6 +51,8 @@ export const STAGE_DETAIL_BAR_STYLES = `
     }
     &[data-stage-back-only] { position: absolute; inset: 0 0 auto; z-index: 4; min-height: 32px; height: 32px; pointer-events: none; background: transparent; .plugin-stage-back { pointer-events: auto; } }
   }
+  .plugin-stage-detail-bar > [data-stage-discard-new] { display: none; }
+  [data-stage-new] .plugin-stage-detail-bar > [data-stage-discard-new] { display: inline-flex; }
   .plugin-stage-detail-bar h1 { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   @container plugin-stage (max-width: 560px) { .plugin-stage-detail-bar { padding: 8px 12px 8px 16px; gap: 6px; } }
   ${SCROLL_SEAM_STYLES}

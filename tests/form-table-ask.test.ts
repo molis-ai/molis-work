@@ -27,4 +27,12 @@ test("a new table that was made and not filled is asked for again as it was firs
   await assert.rejects(link.make(), /not filled/u);
   await assert.rejects(link.make(), /not filled/u);
   assert.ok(sent[3]!.request_id !== sent[0]!.request_id && String(sent[3]!.title).startsWith("改了名"));
+  // Another form's replies may still be loading or unavailable. Its actions cannot reuse this form's target.
+  const writes = sent.length;
+  page.sel.id = "f2";
+  link.reset();
+  await link.make();
+  await link.fill();
+  assert.equal(sent.length, writes);
+  assert.equal(part("[data-form-table]").hidden, true);
 });

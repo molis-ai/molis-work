@@ -1,6 +1,6 @@
 import type { ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ContextualCandidate, ContextualDraft, ContextualLayoutPlan, SurfaceFocus } from "@molis-ai/molis-work-contracts/services/contextual";
-import type { PlacementDescription, PlacementOpen } from "@molis-ai/molis-work-contracts/services/placement";
+import type { PlacementOpen } from "@molis-ai/molis-work-contracts/services/placement";
 import {
   deliver,
   inHand,
@@ -16,14 +16,13 @@ import {
   type Source,
 } from "./api.js";
 import { tell, type Bar, type Bus, type Landing } from "./bus.js";
-import type { IntakeReceipt } from "../plugin-frame/intake-receipts.js";
+import { readCreated, type IntakeReceipt } from "../plugin-frame/intake-receipts.js";
 import { cardTarget } from "./card-target.js";
 import { loadMake, type MadeReport, type MakeRect } from "./make-loader.js";
 
 type Entry = Pick<ContextualCandidate, "key" | "title"> & { hint?: string; intake_id?: string };
 interface CardAction { label: string; primary?: boolean; run(): Promise<void> }
 interface Placement {
-  describe(subject: ActionSubject & { project_id?: string }, fresh: boolean): Promise<Pick<PlacementDescription, "open" | "title">>;
   openObject(open: PlacementOpen, title: string): void;
   card(title: string, detail: unknown, actions: CardAction[], tone: "done" | "error", onDismiss?: () => void): HTMLElement;
 }
@@ -46,15 +45,18 @@ export function createCards(api: ContextApi, landing: Landing, error: ShowError)
     openAssistant({ work_id: placed.work_id });
   }
 
-  async function openCreated(subject: ActionSubject) {
+  async function openCreated(subject: ActionSubject, receipt?: IntakeReceipt) {
     const place = (globalThis as typeof globalThis & { molisPlacement: Placement }).molisPlacement;
-    const view = await place.describe({ ...subject, project_id: document.body.dataset.projectId }, true);
+    const view = await readCreated(subject, receipt);
     if (!view.open) throw new Error(globalThis.t.text("common.error.subject-unavailable"));
     place.openObject(view.open, view.title);
   }
 
   async function create(focus: SurfaceFocus, candidate: Entry, requestId?: string, receipt?: IntakeReceipt) {
-    if (receipt?.previous) return openCreated(receipt.previous).catch(error);
+    const previous = receipt?.previous;
+    if (previous) return openCreated(previous, receipt).catch(error);
+    // A view click can reach us after the undo, including while the surface declaration loads.
+    if (receipt?.openOnly) return;
     const id = focus.context_id + "\n" + candidate.key;
     const held = made.get(id) ?? { request_id: requestId || newRequestId(), busy: false };
     if (held.busy) return;

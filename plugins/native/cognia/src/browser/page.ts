@@ -1,3 +1,5 @@
+import { OWN_SOURCES, ownSource } from "../filters.js";
+export { OWN_SOURCES, ownSource, UNFILED } from "../filters.js";
 import type { PluginDirectoryGrant } from "@molis-ai/molis-work-contracts/platform/plugin-directory";
 import type { UiFailureSteps, UiPluginClientHost } from "@molis-ai/molis-work-contracts/platform/ui";
 import type {} from "@molis-ai/molis-work-plugin-sdk";
@@ -109,7 +111,7 @@ export interface CogniaPage {
 export type { Domain, Draft, DraftSummary, ImportEntry, Link, Material, Preview, Receipt, Recheck, Reference, Source };
 
 /** The library's own word for "in no domain", in the domain filter. */
-export const UNFILED = "unclassified";
+
 
 /** What a material is, as its glyph and the glyph's name. */
 export const ROLE: Record<Material["role"], readonly [icon: PluginIconName, key: string]> = {
@@ -132,8 +134,6 @@ export const SKIP_REASON_KEY: Readonly<Record<string, string>> = {
 };
 
 /** The two sources every library has that are not an import: what a person wrote here and the drafts they saved. They cannot be renamed or deleted. */
-export const OWN_SOURCES = { manual: "cognia.source.manual", knowledge: "cognia.source.knowledge" } as const;
-export const ownSource = (id: string): id is keyof typeof OWN_SOURCES => Object.hasOwn(OWN_SOURCES, id);
 export const localPath = (source: Pick<Source, "locator">): string => source.locator.startsWith("local:") ? source.locator.slice("local:".length) : "";
 
 /** Where a material came from: its source and the folder in it. What was written here has no folder, and its file name is not for reading. */

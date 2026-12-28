@@ -1,6 +1,7 @@
 import "./fixtures/own-home.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
-import { projectActionAvailability } from "@molis-ai/molis-work-app-local-host/testing";
+import { pageText } from "./fixtures/page-text.js";
+import { projectActionAvailability, rememberUiLocale } from "@molis-ai/molis-work-app-local-host/testing";
 import { ActionError, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { openMolisWorkProjectCatalog, withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
@@ -466,11 +467,17 @@ it("SRB-16 context_unbind reports a directory relation the person made as kept a
       assert.equal((await call(inBrought, "molis_work_v1_context_bind", { project_id: project.project_id })).result.isError, false);
       assert.deepEqual(person(project.project_id).sort(), [["person-workspace", [project.project_id]], ["tool-workspace", []]]);
 
-      const refusedUnbind = payload(await call(inOwn, "molis_work_v1_context_unbind", arguments_));
-      assert.equal(refusedUnbind.changed, false);
-      assert.equal(refusedUnbind.unbound_project, null);
-      assert.equal(refusedUnbind.kept?.code, "work.context.person_relation_kept");
-      assert.deepEqual(person(project.project_id).sort(), [["person-workspace", [project.project_id]], ["tool-workspace", []]]);
+      // Removing a tool-set default can succeed while the person's folder link remains.
+      assert.equal((await call(inOwn, "molis_work_v1_context_bind", arguments_)).result.isError, false);
+      for (const [index, locale] of (["ja", "en", "zh"] as const).entries()) {
+        rememberUiLocale(home, locale);
+        const result = payload(await call(inOwn, "molis_work_v1_context_unbind", arguments_));
+        assert.equal(result.changed, index === 0, "only the first call removes the default");
+        assert.deepEqual(result.unbound_project, result.changed ? { project_id: project.project_id, display_name: project.display_name } : null);
+        assert.equal(result.kept?.code, "work.context.person_relation_kept");
+        assert.deepEqual(person(project.project_id).sort(), [["person-workspace", [project.project_id]], ["tool-workspace", []]]);
+        assert.equal(result.kept?.message, pageText(locale)("workbench.private-work-context.error.person-kept"));
+      }
 
       const removed = payload(await call(inBrought, "molis_work_v1_context_unbind", arguments_));
       assert.equal(removed.changed, true);

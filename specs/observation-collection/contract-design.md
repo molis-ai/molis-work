@@ -33,7 +33,7 @@
 | `actor` | `{ actor_id, actor_kind, audience, delegated_by }` | 调用上下文 |
 | `entry` | `workbench`、`cli`、`mcp`、`agent`、`workflow`、`plugin`、`schedule`、`background`、`desktop`、`assistant`、`host` | 调用上下文：本人的调用只经本机网页传输或管理命令进来，所以 `user` 受众是 `workbench`，`user_action.source = "management"` 是 `cli`；其余按受众；后台来源由装配给定；推不出是 `host` |
 | `project_id`、`install_id` | 在哪个项目、哪个安装 | 调用上下文 |
-| **`subjects`** | `{ kind, id, version? }[]`，见[现行上报合同](../../packages/contracts/src/services/observation.ts) | [工作台搜索](../../docs/horizontal/observation.md#integration)目前只列前 16 个对象，这是该入口的限制。读取时核对对象及版本 |
+| **`subjects`** | `{ kind, id, version? }[]`，见[现行上报合同](../../packages/contracts/src/services/observation.ts)。动作调用由出口填：先是动作本身，成功的命令再写它动过的每样东西（§7） | [工作台搜索](../../docs/horizontal/observation.md#integration)目前只列前 16 个对象，这是该入口的限制。读取时核对对象及版本 |
 | **`occurred_at`** | 真实发生时间；缺省为收到时间；晚于收到时间按收到时间记并标 `clock_adjusted` | 写入方 |
 | `received_at` | 收到时间 | 采集层 |
 | `work` | `call_id`（同一次操作共用）、`invocation_id`（每次动作调用一个）、`parent_invocation_id`（发起这次调用的那次）、`runtime_session_id`；**`run_id`、`work_ref`** 由写入方给，不知道就不填，记录即「未关联」 | 前四项来自调用上下文与 kernel 的调用范围。63-1 起，AI 工具尝试期间产生的记录由采集层自动带上该轮 `run_id` 与 `detail.tool_call_id`；自己另有运行的记 `detail.parent_run_id`。`confirmed_by` 说明交付由别人确认，存成 `detail.confirmed_by_owner`／`confirmed_by_work_ref` |
@@ -105,7 +105,7 @@
 2. **评测样本**：本批不建留存表。30／63 批用升级段加「留存」：留住的是记录本身（连同它引用的快照），清理只删没被留存的；到期前提示用户的流程归 29／30。
 3. **删项目、清除插件数据、备份**：
    - **删项目**：采集层登记一个 `ProjectDeletedOwner`（`id: "observation"`），在目录提交之后由删除流程逐个 `clear(projectId)`，可重试、幂等：先丢掉队列里这个项目还没落盘的记录，再删库里这个项目的记录与覆盖行，回收无人引用的快照；`clear` 之后对这个项目 id 的写入一律丢弃，直到目录里再有同 id 的项目（演示项目重建）。`survivesRebuild` 为 `false`：演示项目重建时它的旧记录（都是 `demo`）一起清掉。
-   - **清除插件用户数据**（卸载时选了清除）：删掉 `owner` 是它的记录；去掉两类动作调用记录的证据——`provider_id` 是它的（别人调它），和调用方是它的（`install_id` 是它的安装，它调别的动作时发出的输入与拿到的结果）。记录行保留谁在什么时候调了什么、结果怎样，证据改成 `missing: purged`，覆盖登记计一段 `purged`；再回收无人引用的快照。不选清除时照旧保留。
+   - **清除插件用户数据**（卸载时选了清除）：删掉 `owner` 是它的记录；去掉两类动作调用记录的证据——`provider_id` 是它的（别人调它），和调用方是它的（`install_id` 是它的安装，它调别的动作时发出的输入与拿到的结果）。记录行保留谁在什么时候调了什么、结果怎样，去掉动过哪样东西，证据改成 `missing: purged`，覆盖登记计一段 `purged`；再回收无人引用的快照。不选清除时照旧保留。
    - **备份与恢复**：随 Home 普通快照，证据是密文；导出归 29 的用途开关（默认关）。
 
 ## 7 动作调用记什么（出口一行）
@@ -114,11 +114,13 @@
 | --- | --- | --- |
 | 处理器开始前被拒 | `action.call`，`outcome: refused`，`detail.code` | 无：只有谁、什么动作、结果与错误码（S-12、S-18 的最小诊断；`missing: by_rule`） |
 | 处理器开始后以任何方式失败（报错、取消、撤权、停用、超时、被替换） | `outcome` 按错误类别：`cancelled` 类与 signal 已中止的为 `cancelled`，其余 `failed`；`detail.code`、`detail.duration_ms` | **无**：处理器开始后的失败一律不存输入与结果，也不存错误信息（中途撤权常以 `actions.forbidden`、`unauthenticated` 等抛出，按码列举会漏，所以不分码，一律不存；S-18） |
-| 成功的命令 | `outcome: succeeded`，`detail.duration_ms` | 输入与结果快照 |
+| 成功的命令 | `outcome: succeeded`，`detail.duration_ms`；`subjects` 在动作之后写它动过的每样东西，答得出新版本的带上版本（122-3，见表后） | 输入与结果快照 |
 | 成功的读取，调用方是 agent、mcp、workflow、plugin | 同上 | 输入与结果快照（这是模型或流程实际拿到的材料，OCL-05） |
 | 成功的读取，调用方是本人的页面 | 同上 | 输入快照；结果按规则不存，只记摘要与长度（`missing: by_rule`），覆盖登记计入「按规则不记」并声明「页面读取只留结果摘要」 |
 | 成功的读取的合并 | 同一 call_id、同一 runtime_session_id、同一 actor、同一动作、同一输入与结果摘要，一分钟内重复的合成一条（`coalesced`） | 覆盖登记声明「成功读取按一分钟合并相同的读：保留首条调用编号、次数与末次时间，无法逐次还原其余编号和时刻」（OCL-10） |
 | 预期中的拒绝（`refusalExpected`）、`observation.*` 自己的调用 | 不记 | — |
+
+**动过哪样东西**（122-3）：先按动作的声明读（`result_subject`、`input_subject`），一条声明写不下的由平台按统一形状读，不点名插件，规则都在 [`changedObjects`](../../packages/contracts/src/platform/changed-objects.ts)；写错比不写更糟，没声明又知道不是它的编号（发到外部服务的回执、旁边另写了种类的 `id`）就不写。一次改好几样的，取插件写入时用 `services.ui.invalidate` 报的 `subjects`（`objects: "same"` 的不算），只算正在答这次调用的那个插件说的。读取、失败、被拒和未发送的草稿不写。清除插件数据时，它答过或发出的调用里这些也一起去掉。AI 一轮里改的文件写在 `agent.changes` 的 `subjects`，与别处同一种编号（`workspace_file`）；子任务自己的事件没人跟（`agent.subagent.events`），它写的文件不在里面。
 
 嵌套的同步调用若在外层事务里、外层随后回滚，它自己的记录仍是 `succeeded`；`parent_invocation_id` 连着外层那次失败的调用，读的人据此判断，本批不另加标记（§13）。
 

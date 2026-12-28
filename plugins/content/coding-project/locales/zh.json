@@ -4,8 +4,8 @@
   "locale": "zh",
   "messages": {
     "coding-project.title": "编写代码",
-    "coding-project.audience": "在本机开发和维护代码的开发者",
-    "coding-project.work": "阅读和修改代码、查看差异并提交改动，将剩余事项记录为待办。",
+    "coding-project.audience": "在本机编写或维护代码的人",
+    "coding-project.work": "阅读和修改代码，核对差异后提交改动，把后续任务记入待办清单。",
     "coding-project.inputs": "本地代码文件夹",
     "coding-project.outputs": "已审查、可提交的代码改动及后续待办清单",
     "coding-project.first-result": "代码结构概览与建议优先处理的三项任务",
@@ -13,12 +13,12 @@
     "coding-project.plugin.git": "Git",
     "coding-project.plugin.diff": "差异对比",
     "coding-project.plugin.todo": "待办",
-    "coding-project.connection": "GitHub 等代码托管账号（让助理查看和处理 Issue、PR）",
+    "coding-project.connection": "代码托管账号（可选）。连接 GitHub 后，助理可按授权查看和处理 Issue 与 PR。",
     "coding-project.step.understand": "理解代码结构",
     "coding-project.step.change": "修改代码并查看差异",
     "coding-project.step.share": "推送代码并创建 PR",
     "coding-project.task.title": "了解当前代码库",
-    "coding-project.task.input": "先浏览一遍代码，列出建议优先处理的三件事；如果文件夹还是空的，请先询问我想构建什么。",
-    "coding-project.task.location": "Coding 中的一个新对话"
+    "coding-project.task.input": "请概述这个代码库的结构，列出建议优先处理的三项任务。如果文件夹是空的，请先问我想做什么项目。",
+    "coding-project.task.location": "Coding 的新对话"
   }
 }

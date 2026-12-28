@@ -112,26 +112,35 @@ function replicaRecovery(db:ReplicaDatabase,owner:ReplicaScopeOwner&{read(key:st
     const row=db.prepare('SELECT id,key,choice,local_json,remote_json FROM replica_resolutions WHERE id=?').get(Number(id));
     if(row)authorizeReplicaValue(owner,String(row.key));return row;
   };
+  const retainedEvent=(input:unknown,key:string):SyncEvent|null=>{
+    const event=serial.read(input,key,'recovery_remote') as SyncEvent|null;
+    // Local snapshots and restores of them have no remote side. Only a recorded event can carry a deletion.
+    if(event!==null&&(event.key!==key||!Object.hasOwn(event,'value')||!Number.isSafeInteger(event.revision)||event.revision<1)){
+      throw syncError('invalid','sync.recovery_record_invalid');
+    }
+    return event;
+  };
   return {
     inspectConflict(key){
       authorizeReplicaValue(owner,key);const row=db.prepare('SELECT key,event,reason FROM replica_conflicts WHERE key=?').get(key);if(!row)return null;
       const event=serial.read(row.event,key,'conflict') as SyncEvent;
       authorizeReplicaValue(owner,key,event.value);const local=owner.read(key);authorizeReplicaValue(held,key,local);
       return {key,revision:event.revision,state:comparison(key,event,local),reason:String(row.reason),local,remote:event?.value??null,
+        ...(local===null&&hasUnsentReplicaChange(db,key)?{local_deletion:true as const}:{}),
         ...(unsendable(key,local)?{local_unsendable:true as const}:{})};
     },
     recoveries(){
       owner.authorize();return db.prepare('SELECT id,key,choice,local_json,remote_json FROM replica_resolutions ORDER BY id DESC').all().filter(row=>{
         const key=String(row.key);if(!replicaKeyVisible(owner,key))return false;
         if(!replicaKeyVisible(held,key,serial.read(row.local_json,key,'recovery_local')))return false;
-        const event=serial.read(row.remote_json,key,'recovery_remote') as SyncEvent|null;
+        const event=retainedEvent(row.remote_json,key);
         return replicaKeyVisible(owner,key,event?.value??null);
       }).map(row=>({id:String(row.id),key:String(row.key),choice:String(row.choice),revision:head(String(row.key))}));
     },
     inspectRecovery(id){
-      const row=recovery(id);if(!row)return null;const key=String(row.key),event=serial.read(row.remote_json,key,'recovery_remote') as SyncEvent|null;
+      const row=recovery(id);if(!row)return null;const key=String(row.key),event=retainedEvent(row.remote_json,key);
       const local=serial.read(row.local_json,key,'recovery_local');authorizeReplicaValue(held,key,local);authorizeReplicaValue(owner,key,event?.value??null);
-      return {id,key,choice:String(row.choice),revision:head(key),local,remote:event?.value??null};
+      return {id,key,choice:String(row.choice),revision:head(key),local,hasRemote:event!==null,remote:event?.value??null};
     },
     restoreRecovery(id,choice,expectedRevision){transaction(()=>{
       const row=recovery(id);if(!row||!['local','remote'].includes(choice)||!Number.isSafeInteger(expectedRevision))throw syncError('invalid','sync.recovery_choice_invalid');
@@ -140,8 +149,10 @@ function replicaRecovery(db:ReplicaDatabase,owner:ReplicaScopeOwner&{read(key:st
       // A change that may never be sent is not one to wait for; the copy it left is kept below like any other.
       const waiting=!localUndo&&!!db.prepare('SELECT 1 FROM replica_changes WHERE key=?').get(key)&&!(owner.authorizeHeld&&unsendable(key,owner.read(key)));
       if(head(key)!==expectedRevision||waiting||db.prepare('SELECT 1 FROM replica_outbox WHERE key=?').get(key)||db.prepare('SELECT 1 FROM replica_conflicts WHERE key=?').get(key))throw syncError('conflict','sync.recovery_pending_changes');
-      const event=serial.read(row.remote_json,String(row.key),'recovery_remote') as SyncEvent|null,value=choice==='local'?serial.read(row.local_json,String(row.key),'recovery_local'):event?.value??null;
-      authorizeReplicaValue(held,key,serial.read(row.local_json,key,'recovery_local'));authorizeReplicaValue(owner,key,event?.value??null);
+      const event=retainedEvent(row.remote_json,key),local=serial.read(row.local_json,key,'recovery_local');
+      authorizeReplicaValue(held,key,local);authorizeReplicaValue(owner,key,event?.value??null);
+      if(choice==='remote'&&event===null)throw syncError('invalid','sync.recovery_choice_invalid');
+      const value=choice==='local'?local:event!.value;
       db.prepare('INSERT INTO replica_resolutions(key,choice,local_json,remote_json) VALUES (?,?,?,?)').run(key,'restore_'+choice,serial.write(owner.read(key),key,'recovery_local'),serial.write(event,key,'recovery_remote'));
       // Nothing here put back as nothing: no change of this device, so no deletion to send.
       if(value===null&&owner.read(key)===null)return;

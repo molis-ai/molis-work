@@ -18,7 +18,7 @@ test("the narrow Goals list keeps nested titles clear of their status and opens 
     await goals.evaluate("document.fonts.ready");
     // The visible title and the button with the full accessible name share one cell. Measure the words themselves.
     const rows = await goals.evaluate<Array<{
-      id: string; left: number; width: number; gap: number; statusWidth: number; fits: boolean; shortened: boolean; fullTitle: string;
+      id: string; left: number; width: number; gap: number; statusWidth: number; fits: boolean; lines: number; fullTitle: string;
     }>>(`
       [...document.querySelectorAll('[data-tree-root] .tree-entry')].map(row => {
         const button = row.querySelector('.tree-node');
@@ -28,14 +28,14 @@ test("the narrow Goals list keeps nested titles clear of their status and opens 
         const status = state.getBoundingClientRect();
         return { id: button.dataset.selectGoal, left: title.left, width: title.width, gap: status.left - title.right,
           statusWidth: state.lastElementChild.getBoundingClientRect().width, fits: status.right <= innerWidth,
-          shortened: name.scrollWidth > name.clientWidth, fullTitle: button.textContent };
+          lines: Math.round(title.height / parseFloat(getComputedStyle(name).lineHeight)), fullTitle: button.textContent };
       })`);
     for (const row of rows) {
       assert.ok(row.width > 0 && row.statusWidth > 0 && row.gap > 0 && row.fits, lang + " " + JSON.stringify(row));
     }
     const parent = rows.find(row => row.id === "WEB-SCAN");
     const nested = rows.find(row => row.id === "WEB-SCAN-ROW");
-    assert.ok(parent && nested && nested.left > parent.left && nested.shortened);
+    assert.ok(parent && nested && nested.left > parent.left && nested.lines === 2, `a long title goes on to a second line and no further: ${JSON.stringify(nested)}`);
     assert.equal(nested.fullTitle, b.before.goals.find(goal => goal.goal_id === nested.id)?.title);
   }
   await goals.evaluate(`document.querySelector('${child}').focus()`, undefined, "person");

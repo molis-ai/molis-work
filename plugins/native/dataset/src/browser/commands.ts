@@ -408,13 +408,15 @@ function installChoosing(page: DatasetPage): void {
       .finally(() => done.abort());
   };
   el.bench.addEventListener("molis-work:select-item", event => {
-    const { itemId: id, quiet, intent } = (event as CustomEvent<{ itemId?: string | null; quiet?: boolean; intent?: string }>).detail ?? {};
+    const { itemId: id, quiet, intent, directory } = (event as CustomEvent<{ itemId?: string | null; quiet?: boolean; intent?: string; directory?: unknown }>).detail ?? {};
     if (id === null && intent === "restore") return;
     if (id !== null && (typeof id !== "string" || !id)) return;
     event.preventDefault();
     if (id === null) {
       page.work.unchoose();
-      void page.work.inTurn(async () => { if (s.selected && !s.saveRun && !page.unsaved()) page.closeEditor(); });
+      if (directory) {
+        void page.work.inTurn(() => backToList(page)).catch(error => page.showFailure(error));
+      } else void page.work.inTurn(async () => { if (s.selected && !s.saveRun && !page.unsaved()) page.closeEditor(); });
     } else if (id === s.selected?.id && !el.workspace.hidden) page.work.unchoose();
     else if (!quiet || !s.selected) page.choose(id, quiet);
   }, { signal: scope.signal });

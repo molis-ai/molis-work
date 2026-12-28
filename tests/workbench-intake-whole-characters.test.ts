@@ -31,15 +31,15 @@ const FIELDS = ["title", "text"] as const;
 // dispatches on the surface is kept.
 const FRAME = buildSync({ entryPoints: [fileURLToPath(new URL("../apps/workbench/src/browser/plugin-frame/pickers.ts", import.meta.url))],
   bundle: true, write: false, format: "iife", globalName: "Intake", platform: "browser", target: "es2022" }).outputFiles[0]!.text;
-interface Detail { intake_id: string; id: string; title: string; text: string }
-function frameBridge() {
+interface Detail { intake_id: string; id: string; title: string; text: string; receipt?: unknown }
+function frameBridge(receipts?: unknown) {
   const asked: Detail[] = [], frame = {};
   class FakeEvent { constructor(readonly type: string, readonly init: { detail: Detail }) {} }
   const context = vm.createContext({ CustomEvent: FakeEvent, document: { activeElement: frame }, navigator: { userActivation: { isActive: true } } });
   vm.runInContext(FRAME, context);
-  const pageIntake = vm.runInContext("Intake.pageIntake", context) as (scope: unknown, frame: unknown, root: unknown, consumeGesture?: () => boolean) => (message: unknown) => void;
-  const root = { dispatchEvent: (event: FakeEvent) => { asked.push(JSON.parse(JSON.stringify(event.init.detail)) as Detail); return true; } };
-  return { asked, post: pageIntake({ visible: true }, frame, root, () => true) };
+  const pageIntake = vm.runInContext("Intake.pageIntake", context) as (scope: unknown, frame: unknown, root: unknown, consumeGesture?: () => boolean, receipts?: unknown) => (message: unknown) => void;
+  const root = { dispatchEvent: (event: FakeEvent) => { asked.push(event.init.detail); return true; } };
+  return { asked, post: pageIntake({ visible: true }, frame, root, () => true, receipts) };
 }
 
 // The page's context bus on a small port: what the shipped factory asks the Host (copied out of the vm as JSON), and the listeners it set
@@ -139,7 +139,7 @@ test("a confirmed intake opens the same target across a reload, without sharing 
     return registry.intakeReceipts(scope, peer, () => groups.get(scope));
   };
   const target = { kind: "task", id: "target-1" }, opens: string[] = [], errors: unknown[] = [];
-  let made = 0, undo: (() => Promise<void>) | undefined, refused = false, readable = true;
+  let made = 0, undo: (() => Promise<void>) | undefined, refused = false, state: "ok" | "unavailable" | "missing" = "ok";
   const place = {
     card(_title: string, _detail: unknown, actions: { run: () => Promise<void> }[]) {
       if (actions[1]) undo = actions[1].run;
@@ -148,8 +148,8 @@ test("a confirmed intake opens the same target across a reload, without sharing 
     async describe(subject: { kind: string; id: string; project_id: string }, fresh: boolean) {
       assert.equal(subject.project_id, "p");
       assert.equal(fresh, true);
-      if (!readable) return {};
-      return { open: subject.id, title: "New task" };
+      if (state !== "ok") return { state, open: null };
+      return { state, open: subject.id, title: "New task" };
     },
     openObject(id: string) { opens.push(id); },
   };
@@ -173,15 +173,24 @@ test("a confirmed intake opens the same target across a reload, without sharing 
   assert.deepEqual(frames.at(-1), sent);
   await press("a");
   assert.deepEqual(opens, ["target-1"]);
-  readable = false;
+  state = "unavailable";
   await press("a");
   assert.equal(errors.length, 1);
   assert.equal(made, 1, "an unavailable object cannot turn a read into a create");
   assert.deepEqual(opens, ["target-1"]);
-  readable = true;
+  state = "ok";
+  assert.equal(current("task", "a").previous.id, target.id);
   assert.ok(undo);
+  const bridge = frameBridge(current), message = { type: "context-intake", id: "a", intake_id: "task", receipt: "open" };
+  bridge.post(message);
   await undo();
   assert.equal(current("task", "a").previous, undefined);
+  bridge.post(message);
+  assert.equal(bridge.asked.length, 2);
+  for (const detail of bridge.asked) {
+    await cards.create({ context_id: "a" }, { key: "task", intake_id: "task", title: "Create" }, "a", detail.receipt);
+    assert.equal(made, 1, "a view click remains read-only whether the bridge handles it before or after undo");
+  }
   await press("a");
   assert.equal(made, 2);
   refused = true;
@@ -189,6 +198,14 @@ test("a confirmed intake opens the same target across a reload, without sharing 
   await press("a");
   assert.equal(made, 2);
   assert.deepEqual(opens, ["target-1", "target-1"]);
+
+  state = "missing";
+  await press("a");
+  assert.equal(made, 2, "a missing target resets the next action, it does not create");
+  assert.equal(current("task", "a").previous, undefined);
+  state = "ok";
+  await press("a");
+  assert.equal(made, 3, "a fresh create click works after the owner confirms deletion");
 
   const sibling = attach("p");
   const remove = sibling("task", "b").remember({ kind: "task", id: "old" });

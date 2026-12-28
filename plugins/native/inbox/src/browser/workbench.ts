@@ -1,4 +1,4 @@
-import { escapeHtml, format, icon, renderButton, renderMenu, renderMenuItem, renderPageHead, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { escapeHtml, format, icon, renderButton, renderMenu, renderMenuItem, renderDirectoryPage, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { InboxJudgmentSummary, InboxStageData } from "../actions.js";
 import type { UiPageData } from "@molis-ai/molis-work-contracts/platform/ui";
 import { INBOX_COMPOSE_OPTION_ID, INBOX_DISMISS_OPTION_ID, INBOX_DONE_OPTION_ID, INBOX_VERIFY_OPTION_ID } from "../identity.js";
@@ -89,14 +89,18 @@ export function renderInboxWorkbench(model: InboxUiModel): string {
   const rows = model.entries.map((entry) => renderInboxStageRow(entry, p)).join("");
   const details = model.entries.map((entry) => renderInboxDetail(entry, p)).join("");
   return `
-    <div class="plugin-stage-list inbox-list" data-inbox-list>
-      ${renderPageHead({ title: uiText.text("inbox.directory.name"), className: "inbox-head",
+    ${renderDirectoryPage({
+      className: "inbox-list", attrs: { "data-inbox-list": true },
+      head: { title: uiText.text("inbox.directory.name"),
         search: { label: uiText.text("inbox.ui.search"), attrs: { "data-inbox-search": "" } },
         actions: renderButton({ label: uiText.text("inbox.ui.new-from-sentence"), icon: "sparkles", iconOnly: true, variant: "ghost", attrs: { "data-context-new": "inbox", "data-craft-tip": "", "aria-haspopup": "dialog" } }),
         more: { id: "inbox-page-more", help: true, items: renderMenuItem({ label: uiText.text("inbox.ui.write-materials-pages"), iconName: "note", attrs: { "data-inbox-compose-open": "", "aria-haspopup": "dialog" } }) + renderJudgment(model, p) },
-        views: `<nav class="mw-toggle-group inbox-views" data-slot="toggle-group" data-overflow-fade aria-label="${uiText("inbox.ui.views-label")}">
-          ${INBOX_VIEWS.map((view) => `<button class="mw-toggle${view === "open" ? " is-current" : ""}" type="button" data-inbox-view="${view}" aria-pressed="${view === "open"}"><span>${uiText(INBOX_VIEW_KEYS[view])}</span><small class="mw-num" data-inbox-view-count>${counts[view]}</small></button>`).join("")}
-        </nav>` })}
+      },
+      views: { label: uiText.text("inbox.ui.views-label"), countAttrs: { "data-inbox-view-count": true },
+        choices: INBOX_VIEWS.map(view => ({ label: uiText.text(INBOX_VIEW_KEYS[view]), active: view === "open",
+          attrs: { "data-inbox-view": view }, count: counts[view] })),
+      },
+      body: `
       ${model.partial ? `<p class="inbox-partial" role="status">${uiText("inbox.ui.partial-load")}</p>` : ""}
       <div class="mw-empty inbox-empty" data-inbox-empty${empty ? "" : " hidden"}>
         <span class="mw-empty__mark">${p.icon("inbox")}</span>
@@ -116,8 +120,8 @@ export function renderInboxWorkbench(model: InboxUiModel): string {
           <button class="mw-btn mw-btn--ghost" type="button" data-inbox-batch-action="open">${uiText("inbox.ui.reopen")}</button>
           <button class="mw-btn mw-btn--ghost" type="button" data-inbox-batch-action="clear">${uiText("inbox.batch.clear")}</button>
         </div>
-      </div>
-    </div>
+      </div>`,
+    })}
     <div class="plugin-stage-workspace inbox-detail" data-inbox-stage-workspace hidden>
       ${details}
     </div>

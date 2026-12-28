@@ -401,7 +401,7 @@ export const inboxActions = {
     type: "object", properties: { entry_keys: ids }, required: ["entry_keys"],
   }, { type: "object", properties: { judgments: { type: "array", items: judgmentSchema } }, required: ["judgments"] }, ["inbox:read", "model:invoke", "feed:read", "judgments:write"],
     // The text the judgment reads is Feed's: a client granted the judgment must be granted Feed's content action with it.
-    [{ capability_id: "feed.items.content", provider_id: FEED_PLUGIN_ID }], { cost: "metered" })),
+    [{ capability_id: "feed.items.content", provider_id: FEED_PLUGIN_ID }], { cost: "metered" }), { result_subject: false }), // Several entries at once.
   judgmentSlots: slotActions.slots, changeJudgmentSlot: slotActions.change,
 } as const;
 

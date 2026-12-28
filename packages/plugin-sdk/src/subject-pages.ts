@@ -28,6 +28,15 @@ export interface TitleDirectoryOptions {
   states?: readonly ("waiting" | "running")[];
 }
 
+/** Shared directory controls. Each supported state has its own display label, independent of the plugin's text prefix. */
+const directoryLabels = {
+  search: "common.directory-list.search",
+  state: "common.directory-list.state",
+  all: "common.directory-list.all",
+  waiting: "common.directory-list.waiting",
+  running: "common.directory-list.running",
+} as const satisfies Record<"search" | "state" | "all" | NonNullable<TitleDirectoryOptions["states"]>[number], `common.directory-list.${string}`>;
+
 export function titleDirectory(sections: readonly DirectoryListSection[], input: DirectoryListInput, options: TitleDirectoryOptions = {}): DirectoryList {
   const { page = "directory", add, states } = options;
   const needle = input.search?.trim().toLowerCase();
@@ -35,10 +44,10 @@ export function titleDirectory(sections: readonly DirectoryListSection[], input:
   const state = states?.find(value => value === selected);
   const matching = needle || state ? sections.map(section => ({ ...section, rows: section.rows.filter(row =>
     (!needle || row.title.toLowerCase().includes(needle)) && (!state || row.state === state)) })) : sections;
-  const tools: DirectoryTools = { page, search: { key: "common.directory-list.search" }, ...(add && { add }) };
-  if (states?.length) tools.filters = [{ id: "state", label: { key: "common.directory-list.state" }, choices: [
-    { value: "all", label: { key: "common.directory-list.all" } },
-    ...states.map(value => ({ value, label: { key: value === "waiting" ? "common.directory-list.waiting" : "common.directory-list.running" } })),
+  const tools: DirectoryTools = { page, search: { key: directoryLabels.search }, ...(add && { add }) };
+  if (states?.length) tools.filters = [{ id: "state", label: { key: directoryLabels.state }, choices: [
+    { value: "all", label: { key: directoryLabels.all } },
+    ...states.map(value => ({ value, label: { key: directoryLabels[value] } })),
   ] }];
   return { ...directoryList(matching, input.limit, input.offset), tools };
 }

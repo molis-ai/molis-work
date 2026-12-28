@@ -5,6 +5,7 @@ import { attentionEntryKey } from "@molis-ai/molis-work-contracts/platform/plugi
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { createLocalFeedApplication, createLocalFeedSourceService } from "./fixtures/feed-library.js";
 import { seedBoard } from "./fixtures/goal-application.js";
+import { openTodoStore } from "./fixtures/plugin-home-stores.js";
 import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
 import { observePageRefresh, pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 
@@ -92,6 +93,48 @@ test("BL-003 opening the receipt for an Inbox task names its tab from the create
   await inbox.click("[data-inbox-detail] [data-inbox-open-feed]");
   await original.waitFor(`document.querySelector('[data-feed-detail="${item.item_id}"] h1')?.checkVisibility()`);
   assert.equal(await b.evaluate(label), title, "opening the original names the new tab after the message");
+});
+
+test("Inbox can recreate a task after its creation is undone in the task history", { timeout: 150_000 }, async t => {
+  const project = await inboxProject(t, ["todo"]);
+  if (!project) return;
+  const { b, keys, inboxId, seeded } = project;
+  const { origin, projectId, sessionId, command } = b;
+  const inbox = await pluginFrameBrowser(t, b, inboxId);
+  const todo = await pluginFrameBrowser(t, b, builtinPluginUuid("todo"));
+  const title = seeded[0]![0], key = keys.get(title)!.key;
+  const row = `[data-inbox-row][data-inbox-entry-key="${key}"]`;
+  const control = `[data-inbox-detail="${key}"] [data-context-intake=todo]`;
+  const tasks = () => {
+    const store = openTodoStore(b.homeDirectory, undefined, projectId!);
+    try { return store.list({ actor: "user", actorId: "test" }).filter(item => item.title === title).map(item => item.id); }
+    finally { store.close(); }
+  };
+  const returnToInbox = async () => {
+    await b.navigate(() => command("Page.navigate", { url: `${origin}/projects/${projectId}/?openPlugin=${inboxId}` }, sessionId));
+    await inbox.waitFor(`document.querySelector('${row}')?.checkVisibility()`);
+    await inbox.click(row);
+    await inbox.waitFor(`document.querySelector('${control} [data-context-create]')?.checkVisibility()`);
+  };
+  const create = async () => {
+    await inbox.click(control);
+    await inbox.waitFor(`document.querySelector('${control} [data-context-created]')?.checkVisibility()`);
+    const ids = tasks();
+    assert.equal(ids.length, 1);
+    return ids[0];
+  };
+  await returnToInbox();
+  const first = await create();
+  await inbox.click(control);
+  await todo.waitFor("document.querySelector('[data-todo-history-fold]')?.checkVisibility()");
+  assert.deepEqual(tasks(), [first], "viewing opens the original task");
+  await todo.click("[data-todo-history-fold] > summary");
+  await todo.click("[data-todo-revert]");
+  await todo.waitFor("document.querySelector('[data-todo-stage-workspace]').hidden");
+  assert.deepEqual(tasks(), []);
+  await returnToInbox();
+  assert.deepEqual(tasks(), [], "reloading the source never recreates it");
+  assert.notEqual(await create(), first);
 });
 
 test("91B-2 Inbox: views and search share their counts, the list picks by keyboard, handling takes effect at once with undo, the reading page moves on, and a refused write leaves it as it was", { timeout: 150_000 }, async t => {
@@ -306,6 +349,8 @@ test("Directory tools find a handled Inbox entry and open the existing new-entry
   await b.setViewport(1440, 900);
   await b.navigate(() => b.command("Page.navigate", { url: `${b.origin}/projects/${b.projectId}/?openPlugin=${inboxId}` }, b.sessionId));
   await view.waitFor("document.querySelectorAll('[data-inbox-row]').length === 6");
+  // DGT-05. The full Inbox page shares its directory and search head with Feed.
+  await view.waitFor("document.querySelector('[data-slot=directory-page] [data-inbox-search]')?.checkVisibility()");
   const searchPage = (value: string) => view.evaluate(`(() => {
     const field = document.querySelector('[data-inbox-search]');
     field.value = ${JSON.stringify(value)};
@@ -335,6 +380,13 @@ test("Directory tools find a handled Inbox entry and open the existing new-entry
   const receipts = await b.web.get<{ items: unknown[] }>(`/projects/${b.projectId}/api/plugins/${inboxId}/pages?entry_key=${encodeURIComponent(key)}`);
   assert.deepEqual(receipts.items, []);
   assert.equal(await view.evaluate(`document.querySelector('[data-inbox-entry-results="${key}"]')?.textContent.trim()`), "");
+  // DGT-06. Open the full page with the exact terms that found this handled entry.
+  await b.click(`.mw-text-dir__group[data-directory-place="${inboxId}"]`);
+  await view.waitFor(`document.querySelector('[data-inbox-search]')?.value === '发票'
+    && document.querySelector('[data-inbox-view="done"]')?.ariaPressed === 'true'
+    && document.querySelector('[data-inbox-row][data-inbox-entry-key="${key}"]')?.checkVisibility()
+    && !document.querySelector('[data-inbox-detail="${key}"]').checkVisibility()`);
+  assert.equal(await view.evaluate("[...document.querySelectorAll('[data-inbox-row]')].filter(row => row.checkVisibility()).length"), 1);
   await b.click(group + " [data-dir-add]");
   await b.waitFor("document.querySelector('.mw-make [data-make-say]')?.checkVisibility()");
   assert.equal(await view.evaluate("document.querySelectorAll('[data-inbox-row]').length"), 6);

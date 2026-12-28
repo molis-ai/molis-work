@@ -128,7 +128,7 @@ function noteToolResult(state: PrologueStreamState, event: Extract<PrologueEvent
       if (next.length !== state.skill_reads.length) state.skill_reads = next;
     }
   }
-  const materialId = sequence === undefined ? undefined : state.material_reads?.finish(sequence, event.text, event.outcome === "returned" && !event.errorCode);
+  const material = sequence === undefined ? undefined : state.material_reads?.finish(sequence, event.text, event.outcome === "returned" && !event.errorCode);
   const failure = event.outcome === "failed" || event.errorCode ? failureOf(event) : {};
   const read = event.outcome === "returned" && !event.errorCode ? delegatedRuns(event.name, event.text) : undefined;
   const answers = event.name === "ask-user" && event.outcome === "returned" && !event.errorCode ? answeredWords(event.text) : undefined;
@@ -137,7 +137,7 @@ function noteToolResult(state: PrologueStreamState, event: Extract<PrologueEvent
   state.activity[index] = {
     ...prior,
     ...(path !== undefined && event.outcome === "returned" && !event.errorCode ? { target: path } : {}),
-    ...(materialId ? { read_material_id: materialId } : {}),
+    ...material,
     ...(read?.length ? { read_delegated_runs: read } : {}),
     ...failure,
     state: event.errorCode === "EFFECT_RECONCILE_REQUIRED"

@@ -1,0 +1,64 @@
+模块产物	JS行	函数	四次独立区间计数	片段
+prologue-run-start.js	98	startInput	0 0 0 0	? { delivered_questions: [...execution.delivered_questions] }
+prologue-run.js	581	startBoundRound	0 0 0 0	? { delivered_questions: [...input.delivered_questions] }
+prologue-work-graphs.js	259	nativeBack	6 8 6 8	async (graph, at, asking = false, heardBefore) => { const board = runtime.boards.get(boardRef(graph)), parent = board.nodes.find(node
+prologue-work-graphs.js	263	nativeBack	1 1 1 1	return [];
+prologue-work-graphs.js	263	nativeBack	5 7 5 7	const settled = new Map(); const pendingQuestions = []; for (const child of runtime.subagents.list())
+prologue-work-graphs.js	266	nativeBack	10 14 10 14	{ if (!child.authority || child.authority.board.id !== graph || child.parentSession.id !== last.session.id || child.queued || child.un
+prologue-work-graphs.js	268	nativeBack	8 8 8 8	|| child.queued
+prologue-work-graphs.js	268	nativeBack	8 8 8 8	|| child.unstartedRun === child.run.id
+prologue-work-graphs.js	268	nativeBack	8 8 8 8	"|| child.state === ""cancelled"""
+prologue-work-graphs.js	268	nativeBack	8 8 8 8	"|| child.state === ""reconcile-required"""
+prologue-work-graphs.js	269	nativeBack	4 — 4 —	continue;
+prologue-work-graphs.js	269	nativeBack	— 7 — 7	continue; const step = board.nodes.find(node => node.id === child.authority.node), attempt = step?.attempts
+prologue-work-graphs.js	269	nativeBack	6 — 6 —	const step = board.nodes.find(node => node.id === child.authority.node), attempt = step?.attempts
+prologue-work-graphs.js	271	nativeBack	6 7 6 7	|| attempt?.run?.id !== child.run.id
+prologue-work-graphs.js	271	nativeBack	6 7 6 7	|| attempt.session.id !== child.session.id
+prologue-work-graphs.js	272	nativeBack	0 0 0 0	continue;
+prologue-work-graphs.js	272	nativeBack	6 7 6 7	"if (child.state !== ""running"")"
+prologue-work-graphs.js	273	nativeBack	4 1 4 1	{ if (!asking) settled.set(child.run.id, subagentReturn(child)); }
+prologue-work-graphs.js	275	nativeBack	3 0 3 0	settled.set(child.run.id, subagentReturn(child));
+prologue-work-graphs.js	276	nativeBack	2 6 2 6	else { const pendings = runtime.effects.pendings.openOf(child.session.id) .filter(item => item.origin?.run === child.run.id && item.ki
+prologue-work-graphs.js	284	nativeBack	— 2 — 2	pendingQuestions.push({ child: subagentReturn(child), pendings });
+prologue-work-graphs.js	286	nativeBack	5 7 5 7	const questions = []; if (pendingQuestions.length)
+prologue-work-graphs.js	288	nativeBack	2 2 2 2	{ // Match open child questions against durable delivery receipts (SessionIndex attempts and satisfied SDK waits) // rather than wall-
+prologue-work-graphs.js	293	nativeBack	0 0 0 0	?? []
+prologue-work-graphs.js	293	nativeBack	3 — 3 —	"{ if (!attempt.run_id || attempt.refused || attempt.stop_intent === ""cancelled"") continue; for (const id of attempt.delivered_question"
+prologue-work-graphs.js	295	nativeBack	0 0 0 0	continue;
+prologue-work-graphs.js	297	nativeBack	0 0 0 0	heard.add(id);
+prologue-work-graphs.js	300	nativeBack	— 1 — 1	heard.add(id);
+prologue-work-graphs.js	304	nativeBack	0 1 0 1	questions.push({ ...item.child, asks });
+prologue-work-graphs.js	306	nativeBack	5 7 5 7	if (settled.size)
+prologue-work-graphs.js	307	nativeBack	3 0 3 0	{ // The parent can already have received a synchronous child or a background report at a model boundary in // this or an earlier run.
+prologue-work-graphs.js	312	nativeBack	0 — 0 —	return [];
+prologue-work-graphs.js	316	nativeBack	45 — 45 —	"{ if (event.type !== ""prompt"" || event.source !== ""peer"") continue; // A letter that did not fit into the latest run waits for the nex"
+prologue-work-graphs.js	317	nativeBack	9 — 9 —	"|| event.source !== ""peer"""
+prologue-work-graphs.js	318	nativeBack	39 — 39 —	continue;
+prologue-work-graphs.js	318	nativeBack	6 — 6 —	// A letter that did not fit into the latest run waits for the next one, which reads it: nobody has heard it yet. if (event.unread
+prologue-work-graphs.js	320	nativeBack	0 — 0 —	&& run.id === last.run.id
+prologue-work-graphs.js	321	nativeBack	0 — 0 —	continue;
+prologue-work-graphs.js	321	nativeBack	6 — 6 —	"const notice = projectPeerNotice(runtime, last.session, event); if (notice.type === ""prompt"" && typeof notice.reportedRun === ""string"""
+prologue-work-graphs.js	324	nativeBack	3 — 3 —	settled.delete(notice.reportedRun);
+prologue-work-graphs.js	329	nativeBack	5 7 5 7	return stepOf(graph, at)?.attempts
+prologue-work-graphs.js	330	nativeBack	5 7 5 7	?.run?.id
+prologue-work-graphs.js	330	nativeBack	5 7 5 7	? [...questions, ...settled.values()]
+prologue-work-graphs.js	330	nativeBack	0 0 0 0	: []
+wait-observations.js	7	heardQuestions	6 2 6 2	function heardQuestions(history, session, binding) { const heard = new Map(); for (const previous of history) { const { scope } = prev
+wait-observations.js	9	heardQuestions	11 3 11 3	{ const { scope } = previous; // Going on early on a failure told of the questions open at that moment as well. const told = previous.
+wait-observations.js	12	heardQuestions	— 2 — 2	"|| previous.early && previous.state === ""failed"""
+wait-observations.js	13	heardQuestions	5 1 5 1	"|| previous.by !== ""agent"" && !previous.early"
+wait-observations.js	13	heardQuestions	0 0 0 0	&& !previous.early
+wait-observations.js	13	heardQuestions	5 1 5 1	|| previous.session.id !== session
+wait-observations.js	14	heardQuestions	5 1 5 1	"|| scope.kind !== ""board-step"""
+wait-observations.js	14	heardQuestions	5 1 5 1	|| scope.board !== binding.board
+wait-observations.js	14	heardQuestions	5 1 5 1	|| scope.node !== binding.node
+wait-observations.js	14	heardQuestions	5 1 5 1	|| scope.generation !== binding.generation
+wait-observations.js	15	heardQuestions	6 2 6 2	continue;
+wait-observations.js	15	heardQuestions	5 1 5 1	"previous.on.forEach((condition, i) => { const one = previous.observations[i]; if (condition.kind !== ""node"" || !condition.asks || cond"
+wait-observations.js	236	judgeEarly	6 5 6 5	"function judgeEarly(statuses, observations) { const left = statuses.flatMap((status, index) => observations[index]?.fact === ""node-cal"
+wait-observations.js	239	judgeEarly	1 1 1 1	"return ""failed"";"
+wait-observations.js	239	judgeEarly	— 4 — 4	"return left.some(one => one.status === ""satisfied"" && one.asked)"
+wait-observations.js	239	judgeEarly	5 — 5 —	"return left.some(one => one.status === ""satisfied"" && one.asked) || left.every(one => one.status === ""satisfied"")"
+wait-observations.js	240	judgeEarly	— 3 — 3	"|| left.every(one => one.status === ""satisfied"")"
+wait-observations.js	240	judgeEarly	0 1 0 1	"? ""satisfied"""
+wait-observations.js	240	judgeEarly	5 3 5 3	": ""waiting"""

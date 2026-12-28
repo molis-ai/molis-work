@@ -266,6 +266,10 @@ function readTarget(id: string | undefined, materials?: StoredRound["materials"]
   return `${item.title} · ${label}`;
 }
 
+/** An attachment of an earlier round, by its name; one of several of that name also by which of them it is. */
+const listedTarget = ({ title, nth }: NonNullable<AgentToolActivity["read_listed"]>) => nth === undefined ? title
+  : `${title} · ${readWorkbenchText("workbench.assistant-source.attachment", undefined, [{ name: "n", kind: "number", number: nth, style: "decimal" }])}`;
+
 /** A step whose end nobody saw: sent without an answer, or still going when its round was over. It may have happened, so it is neither done nor a failure to retry. */
 export function doubtfulStep(item: Pick<AgentToolActivity, "state" | "error_code">, ended: boolean): boolean {
   return item.state === "unknown" || item.state === "failed" && (item.error_code === "EFFECT_RECONCILE_REQUIRED" || item.error_code === "actions.outcome_unknown") || ended && item.state === "started";
@@ -281,7 +285,7 @@ export function presentActivity(activity: readonly AgentToolActivity[], ended = 
     // A business capability read, changed or offered as a button: named by its provider and title, not by a tool.
     const capabilityName = !source ? capabilityStepName(item) : undefined, isCapability = capabilityName !== undefined, provider = isCapability ? item.capability?.provider : undefined;
     const compaction = compactionActivityWords(item);
-    const target = source ? readTarget(item.read_material_id, materials) : isCapability ? capabilityName : compaction ? compaction.target : item.target;
+    const target = item.read_listed ? listedTarget(item.read_listed) : source ? readTarget(item.read_material_id, materials) : isCapability ? capabilityName : compaction ? compaction.target : item.target;
     // Background child receipts arrive independently, joined by attempt in assistantChildActivity.
     const uncertain = doubtfulStep(item, ended), reason = item.state === "failed" && !uncertain ? (item.failure_reason ?? failureReason(item)) : undefined;
     const state = uncertain ? "unknown" as const : item.state;
@@ -299,7 +303,7 @@ export function presentActivity(activity: readonly AgentToolActivity[], ended = 
     const code = state === "failed" && item.error_code ? { error_code: item.error_code } : {};
     const said = state === "unknown" && item.settled ? { settled: item.settled.outcome, said_at: item.settled.at } : {};
     return [{ call_id: item.call_id, verb, ...(item.child_run ? { child_run: item.child_run, target: "" } : { target }), state, ...capability, ...hint, ...(provider ? { provider: provider.title, title: item.capability!.title } : {}),
-      ...(item.read_material_id ? { read_material_id: item.read_material_id } : {}), ...(reason ? { reason } : {}), ...(detail ? { detail } : {}), ...(failure ? { failure } : {}), ...code, ...(answer ? { answer } : {}), ...(item.answered_by_parent ? { answered_by_parent: true as const } : {}),
+      ...(item.read_material_id ? { read_material_id: item.read_material_id } : {}), ...(item.read_listed ? { read_listed_id: item.read_listed.id } : {}), ...(reason ? { reason } : {}), ...(detail ? { detail } : {}), ...(failure ? { failure } : {}), ...code, ...(answer ? { answer } : {}), ...(item.answered_by_parent ? { answered_by_parent: true as const } : {}),
       ...memoryActivityResult(item), ...said,
       ...(item.at ? { at: item.at } : {}), ...(item.sequence !== undefined ? { sequence: item.sequence } : {}) }];
   });

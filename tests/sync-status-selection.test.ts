@@ -76,9 +76,19 @@ test('QRF-03: one decision after 100 waiting items stays visible through each ad
       const keys = [...first.conflicts,...last.conflicts].map(item=>item.key);
       assert.deepEqual([status.progress.conflicts,status.progress.waiting,keys.length,new Set(keys).size],[1,100,101,101],mode);
       assert.ok(!keys.includes('y-private'));
+      // The first decision changed while the person read it. Its position and both counts are unchanged.
+      replica.receive({key: 'z-action', operationId:'edit:'+ ++revision, base:0, revision, value:'changed'});
+      assert.notEqual(first.conflicts[0]?.reason,'sync.concurrent_edits',mode);
+      assert.equal(replica.conflicts().find(item=>item.key === 'z-action')?.reason,'sync.concurrent_edits',mode);
+      const updated = client.listConflicts(namespace,first.nextConflict);
+      assert.equal(updated.restarted,true,mode);
+      assert.equal(updated.conflicts[0]?.reason,'sync.concurrent_edits',mode);
+      assert.deepEqual([updated.decisionCount,updated.waitingCount],[1,100]);
+      assert.ok(updated.nextConflict);
+      assert.deepEqual(client.listConflicts(namespace,updated.nextConflict).conflicts,last.conflicts);
       promote = last.conflicts[0]!.key;
       replica.receive({key: promote, operationId: 'new:'+ ++revision, base:0, revision, value:'updated'});
-      const moved = client.listConflicts(namespace, first.nextConflict);
+      const moved = client.listConflicts(namespace, updated.nextConflict);
       assert.equal(moved.restarted,true);
       assert.deepEqual([moved.decisionCount,moved.waitingCount], [2,99]);
       assert.ok(moved.conflicts.slice(0,2).some(item=>item.key === promote && !item.waiting));

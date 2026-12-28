@@ -23,6 +23,7 @@ async function probe(t: test.TestContext, databasePath: string, projectId: strin
     assert.ok(await response.json());
   } });
   assert.deepEqual(broken.map(item => `${item.action}: ${item.code}: ${item.message}`), []);
+  assert.ok(read.has("materials.folder.roots"), "the project catalog is readable without a workspace file reader");
   assert.ok(read.has("goals.snapshot.read"), "the historical project snapshot must actually succeed");
   // Project reach and its settings read are gone with batch 109-3 (S-74 retired): no plugin reads another project.
   assert.ok(!read.has("plugins.project_reach.list"), "no project reach read is offered any longer");

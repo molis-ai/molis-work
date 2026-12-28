@@ -1,0 +1,288 @@
+区间	序号	PR	提交	标题	变动	文件	新位置
+W→B	1	4104	611148ef50efd57ac447737c05e10f2a73da165e	fix(assistant): keep Markdown emphasis inside quoted replies (#4104)	M	apps/workbench/src/assistant-text-html.ts	apps/workbench/src/assistant-text-html.ts
+W→B	1	4104	611148ef50efd57ac447737c05e10f2a73da165e	fix(assistant): keep Markdown emphasis inside quoted replies (#4104)	M	tests/assistant-stream-markdown.test.ts	tests/assistant-stream-markdown.test.ts
+W→B	1	4104	611148ef50efd57ac447737c05e10f2a73da165e	fix(assistant): keep Markdown emphasis inside quoted replies (#4104)	M	tests/assistant-turn-reading.e2e.test.ts	tests/assistant-turn-reading.e2e.test.ts
+W→B	2	4105	69905cb25fa97486068b878cf4c25e7a84621d37	fix(coding): preserve literal Markdown in the person's messages (#4105)	M	plugins/native/coding/src/browser/rich-text.ts	plugins/native/coding/src/browser/rich-text.ts
+W→B	2	4105	69905cb25fa97486068b878cf4c25e7a84621d37	fix(coding): preserve literal Markdown in the person's messages (#4105)	M	plugins/native/coding/src/styles.ts	plugins/native/coding/src/styles.ts
+W→B	2	4105	69905cb25fa97486068b878cf4c25e7a84621d37	fix(coding): preserve literal Markdown in the person's messages (#4105)	M	tests/coding-rich-html.test.ts	tests/coding-rich-html.test.ts
+W→B	2	4105	69905cb25fa97486068b878cf4c25e7a84621d37	fix(coding): preserve literal Markdown in the person's messages (#4105)	M	tests/coding-send.e2e.test.ts	tests/coding-send.e2e.test.ts
+W→B	3	4060	cde15f9b4e563e6676fed9c0eb8ec9e8c7489a86	拖动：点过别处再回来，仍选着的文字还能拖；修好 Mac 上全红的拖动用例 (#4060)	M	apps/workbench/src/browser/contextual/bus.ts	apps/workbench/src/browser/contextual/bus.ts
+W→B	3	4060	cde15f9b4e563e6676fed9c0eb8ec9e8c7489a86	拖动：点过别处再回来，仍选着的文字还能拖；修好 Mac 上全红的拖动用例 (#4060)	M	apps/workbench/src/browser/contextual/carry-source.ts	apps/workbench/src/browser/contextual/carry-source.ts
+W→B	3	4060	cde15f9b4e563e6676fed9c0eb8ec9e8c7489a86	拖动：点过别处再回来，仍选着的文字还能拖；修好 Mac 上全红的拖动用例 (#4060)	M	apps/workbench/src/browser/contextual/entry.ts	apps/workbench/src/browser/contextual/entry.ts
+W→B	3	4060	cde15f9b4e563e6676fed9c0eb8ec9e8c7489a86	拖动：点过别处再回来，仍选着的文字还能拖；修好 Mac 上全红的拖动用例 (#4060)	M	apps/workbench/src/browser/contextual/view.ts	apps/workbench/src/browser/contextual/view.ts
+W→B	3	4060	cde15f9b4e563e6676fed9c0eb8ec9e8c7489a86	拖动：点过别处再回来，仍选着的文字还能拖；修好 Mac 上全红的拖动用例 (#4060)	M	apps/workbench/src/browser/plugin-frame/navigation.ts	apps/workbench/src/browser/plugin-frame/navigation.ts
+W→B	3	4060	cde15f9b4e563e6676fed9c0eb8ec9e8c7489a86	拖动：点过别处再回来，仍选着的文字还能拖；修好 Mac 上全红的拖动用例 (#4060)	M	tests/context-carry-places.e2e.test.ts	tests/context-carry-places.e2e.test.ts
+W→B	3	4060	cde15f9b4e563e6676fed9c0eb8ec9e8c7489a86	拖动：点过别处再回来，仍选着的文字还能拖；修好 Mac 上全红的拖动用例 (#4060)	M	tests/context-carry-web.e2e.test.ts	tests/context-carry-web.e2e.test.ts
+W→B	3	4060	cde15f9b4e563e6676fed9c0eb8ec9e8c7489a86	拖动：点过别处再回来，仍选着的文字还能拖；修好 Mac 上全红的拖动用例 (#4060)	M	tests/context-carry.e2e.test.ts	tests/context-carry.e2e.test.ts
+W→B	3	4060	cde15f9b4e563e6676fed9c0eb8ec9e8c7489a86	拖动：点过别处再回来，仍选着的文字还能拖；修好 Mac 上全红的拖动用例 (#4060)	M	tests/contextual-interaction.test.ts	tests/contextual-interaction.test.ts
+W→B	3	4060	cde15f9b4e563e6676fed9c0eb8ec9e8c7489a86	拖动：点过别处再回来，仍选着的文字还能拖；修好 Mac 上全红的拖动用例 (#4060)	M	tests/discussion-sending.e2e.test.ts	tests/discussion-sending.e2e.test.ts
+W→B	3	4060	cde15f9b4e563e6676fed9c0eb8ec9e8c7489a86	拖动：点过别处再回来，仍选着的文字还能拖；修好 Mac 上全红的拖动用例 (#4060)	M	tests/fixtures/carry-browser.ts	tests/fixtures/carry-browser.ts
+W→B	3	4060	cde15f9b4e563e6676fed9c0eb8ec9e8c7489a86	拖动：点过别处再回来，仍选着的文字还能拖；修好 Mac 上全红的拖动用例 (#4060)	A	tests/fixtures/hold-words.ts	tests/fixtures/hold-words.ts
+W→B	4	4070	8159fc9e44cb20f957f014ab97847454d914ec0c	议题、工作流、风险的列表：人按住一行时不重画，松手后再画 (#4070)	M	plugins/native/issues/src/browser/detail.ts	plugins/native/issues/src/browser/detail.ts
+W→B	4	4070	8159fc9e44cb20f957f014ab97847454d914ec0c	议题、工作流、风险的列表：人按住一行时不重画，松手后再画 (#4070)	M	plugins/native/issues/src/browser/list.ts	plugins/native/issues/src/browser/list.ts
+W→B	4	4070	8159fc9e44cb20f957f014ab97847454d914ec0c	议题、工作流、风险的列表：人按住一行时不重画，松手后再画 (#4070)	M	plugins/native/issues/src/browser/types.ts	plugins/native/issues/src/browser/types.ts
+W→B	4	4070	8159fc9e44cb20f957f014ab97847454d914ec0c	议题、工作流、风险的列表：人按住一行时不重画，松手后再画 (#4070)	M	plugins/native/risk/src/browser/client.ts	plugins/native/risk/src/browser/client.ts
+W→B	4	4070	8159fc9e44cb20f957f014ab97847454d914ec0c	议题、工作流、风险的列表：人按住一行时不重画，松手后再画 (#4070)	M	plugins/native/risk/src/browser/views.ts	plugins/native/risk/src/browser/views.ts
+W→B	4	4070	8159fc9e44cb20f957f014ab97847454d914ec0c	议题、工作流、风险的列表：人按住一行时不重画，松手后再画 (#4070)	M	plugins/native/workflows/src/browser/client.ts	plugins/native/workflows/src/browser/client.ts
+W→B	4	4070	8159fc9e44cb20f957f014ab97847454d914ec0c	议题、工作流、风险的列表：人按住一行时不重画，松手后再画 (#4070)	M	plugins/native/workflows/src/browser/page.ts	plugins/native/workflows/src/browser/page.ts
+W→B	4	4070	8159fc9e44cb20f957f014ab97847454d914ec0c	议题、工作流、风险的列表：人按住一行时不重画，松手后再画 (#4070)	A	tests/fixtures/plugin-press.ts	tests/fixtures/plugin-press.ts
+W→B	4	4070	8159fc9e44cb20f957f014ab97847454d914ec0c	议题、工作流、风险的列表：人按住一行时不重画，松手后再画 (#4070)	M	tests/issues-list-refresh.test.ts	tests/issues-list-refresh.test.ts
+W→B	4	4070	8159fc9e44cb20f957f014ab97847454d914ec0c	议题、工作流、风险的列表：人按住一行时不重画，松手后再画 (#4070)	M	tests/plugin-list-press.e2e.test.ts	tests/plugin-list-press.e2e.test.ts
+W→B	4	4070	8159fc9e44cb20f957f014ab97847454d914ec0c	议题、工作流、风险的列表：人按住一行时不重画，松手后再画 (#4070)	M	tests/risk-plugin.test.ts	tests/risk-plugin.test.ts
+W→B	4	4070	8159fc9e44cb20f957f014ab97847454d914ec0c	议题、工作流、风险的列表：人按住一行时不重画，松手后再画 (#4070)	M	tests/workflows-press.e2e.test.ts	tests/workflows-press.e2e.test.ts
+B→V	5	4103	6fea41683ada02efcd5cd4ee7b993f4e9dd01995	115-2A · 等到结果自己接着做，每个插件都由平台开这一轮；等的时候换的角色照样算数 (#4103)	M	apps/local-host/src/agent-continuation-starts.ts	apps/local-host/src/agent-continuation-starts.ts
+B→V	5	4103	6fea41683ada02efcd5cd4ee7b993f4e9dd01995	115-2A · 等到结果自己接着做，每个插件都由平台开这一轮；等的时候换的角色照样算数 (#4103)	M	apps/local-host/src/agent-host-composition.ts	apps/local-host/src/agent-host-composition.ts
+B→V	5	4103	6fea41683ada02efcd5cd4ee7b993f4e9dd01995	115-2A · 等到结果自己接着做，每个插件都由平台开这一轮；等的时候换的角色照样算数 (#4103)	M	apps/local-host/src/partition-plugin-host.ts	apps/local-host/src/partition-plugin-host.ts
+B→V	5	4103	6fea41683ada02efcd5cd4ee7b993f4e9dd01995	115-2A · 等到结果自己接着做，每个插件都由平台开这一轮；等的时候换的角色照样算数 (#4103)	M	apps/local-host/src/plugin-host-services.ts	apps/local-host/src/plugin-host-services.ts
+B→V	5	4103	6fea41683ada02efcd5cd4ee7b993f4e9dd01995	115-2A · 等到结果自己接着做，每个插件都由平台开这一轮；等的时候换的角色照样算数 (#4103)	M	apps/local-host/src/plugin-platform.ts	apps/local-host/src/plugin-platform.ts
+B→V	5	4103	6fea41683ada02efcd5cd4ee7b993f4e9dd01995	115-2A · 等到结果自己接着做，每个插件都由平台开这一轮；等的时候换的角色照样算数 (#4103)	M	apps/local-host/src/system-action-words-extra.ts	apps/local-host/src/system-action-words-extra.ts
+B→V	5	4103	6fea41683ada02efcd5cd4ee7b993f4e9dd01995	115-2A · 等到结果自己接着做，每个插件都由平台开这一轮；等的时候换的角色照样算数 (#4103)	M	apps/workbench/resources/locales/en.json	apps/workbench/resources/locales/en.json
+B→V	5	4103	6fea41683ada02efcd5cd4ee7b993f4e9dd01995	115-2A · 等到结果自己接着做，每个插件都由平台开这一轮；等的时候换的角色照样算数 (#4103)	M	apps/workbench/resources/locales/ja.json	apps/workbench/resources/locales/ja.json
+B→V	5	4103	6fea41683ada02efcd5cd4ee7b993f4e9dd01995	115-2A · 等到结果自己接着做，每个插件都由平台开这一轮；等的时候换的角色照样算数 (#4103)	M	apps/workbench/resources/locales/zh.json	apps/workbench/resources/locales/zh.json
+B→V	5	4103	6fea41683ada02efcd5cd4ee7b993f4e9dd01995	115-2A · 等到结果自己接着做，每个插件都由平台开这一轮；等的时候换的角色照样算数 (#4103)	M	apps/workbench/src/styles/assistant-workspace.ts	apps/workbench/src/styles/assistant-workspace.ts
+B→V	5	4103	6fea41683ada02efcd5cd4ee7b993f4e9dd01995	115-2A · 等到结果自己接着做，每个插件都由平台开这一轮；等的时候换的角色照样算数 (#4103)	M	docs/platform/PLUGIN-DEVELOPMENT.md	docs/platform/PLUGIN-DEVELOPMENT.md
+B→V	5	4103	6fea41683ada02efcd5cd4ee7b993f4e9dd01995	115-2A · 等到结果自己接着做，每个插件都由平台开这一轮；等的时候换的角色照样算数 (#4103)	M	docs/platform/PROLOGUE-AI.md	docs/platform/PROLOGUE-AI.md
+B→V	5	4103	6fea41683ada02efcd5cd4ee7b993f4e9dd01995	115-2A · 等到结果自己接着做，每个插件都由平台开这一轮；等的时候换的角色照样算数 (#4103)	M	docs/releases/CHANGELOG.md	docs/releases/CHANGELOG.md
+B→V	5	4103	6fea41683ada02efcd5cd4ee7b993f4e9dd01995	115-2A · 等到结果自己接着做，每个插件都由平台开这一轮；等的时候换的角色照样算数 (#4103)	M	docs/system/security-invariants/S-52.md	docs/system/security-invariants/S-52.md
+B→V	5	4103	6fea41683ada02efcd5cd4ee7b993f4e9dd01995	115-2A · 等到结果自己接着做，每个插件都由平台开这一轮；等的时候换的角色照样算数 (#4103)	M	docs/system/security-invariants/S-agent-handout.md	docs/system/security-invariants/S-agent-handout.md
+B→V	5	4103	6fea41683ada02efcd5cd4ee7b993f4e9dd01995	115-2A · 等到结果自己接着做，每个插件都由平台开这一轮；等的时候换的角色照样算数 (#4103)	M	docs/system/security-invariants/S-continuation-start.md	docs/system/security-invariants/S-continuation-start.md
+B→V	5	4103	6fea41683ada02efcd5cd4ee7b993f4e9dd01995	115-2A · 等到结果自己接着做，每个插件都由平台开这一轮；等的时候换的角色照样算数 (#4103)	M	examples/plugin-sample/README.md	examples/plugin-sample/README.md
+B→V	5	4103	6fea41683ada02efcd5cd4ee7b993f4e9dd01995	115-2A · 等到结果自己接着做，每个插件都由平台开这一轮；等的时候换的角色照样算数 (#4103)	M	horizontal/agent-host/src/adapters/prologue-collaboration.ts	horizontal/agent-host/src/adapters/prologue-collaboration.ts
+B→V	5	4103	6fea41683ada02efcd5cd4ee7b993f4e9dd01995	115-2A · 等到结果自己接着做，每个插件都由平台开这一轮；等的时候换的角色照样算数 (#4103)	M	horizontal/agent-host/src/adapters/prologue-frozen.ts	horizontal/agent-host/src/adapters/prologue-frozen.ts
+B→V	5	4103	6fea41683ada02efcd5cd4ee7b993f4e9dd01995	115-2A · 等到结果自己接着做，每个插件都由平台开这一轮；等的时候换的角色照样算数 (#4103)	M	horizontal/agent-host/src/adapters/prologue-node-kit.ts	horizontal/agent-host/src/adapters/prologue-node-kit.ts
+B→V	5	4103	6fea41683ada02efcd5cd4ee7b993f4e9dd01995	115-2A · 等到结果自己接着做，每个插件都由平台开这一轮；等的时候换的角色照样算数 (#4103)	M	horizontal/agent-host/src/adapters/prologue-node-port.ts	horizontal/agent-host/src/adapters/prologue-node-port.ts
+B→V	5	4103	6fea41683ada02efcd5cd4ee7b993f4e9dd01995	115-2A · 等到结果自己接着做，每个插件都由平台开这一轮；等的时候换的角色照样算数 (#4103)	M	horizontal/agent-host/src/adapters/prologue-node.ts	horizontal/agent-host/src/adapters/prologue-node.ts
+B→V	5	4103	6fea41683ada02efcd5cd4ee7b993f4e9dd01995	115-2A · 等到结果自己接着做，每个插件都由平台开这一轮；等的时候换的角色照样算数 (#4103)	M	horizontal/agent-host/src/adapters/prologue-openings.ts	horizontal/agent-host/src/adapters/prologue-openings.ts
+B→V	5	4103	6fea41683ada02efcd5cd4ee7b993f4e9dd01995	115-2A · 等到结果自己接着做，每个插件都由平台开这一轮；等的时候换的角色照样算数 (#4103)	M	horizontal/agent-host/src/adapters/prologue-pictures.ts	horizontal/agent-host/src/adapters/prologue-pictures.ts
+B→V	5	4103	6fea41683ada02efcd5cd4ee7b993f4e9dd01995	115-2A · 等到结果自己接着做，每个插件都由平台开这一轮；等的时候换的角色照样算数 (#4103)	M	horizontal/agent-host/src/adapters/prologue-recovery.ts	horizontal/agent-host/src/adapters/prologue-recovery.ts
+B→V	5	4103	6fea41683ada02efcd5cd4ee7b993f4e9dd01995	115-2A · 等到结果自己接着做，每个插件都由平台开这一轮；等的时候换的角色照样算数 (#4103)	M	horizontal/agent-host/src/adapters/prologue-round-setup.ts	horizontal/agent-host/src/adapters/prologue-round-setup.ts
+B→V	5	4103	6fea41683ada02efcd5cd4ee7b993f4e9dd01995	115-2A · 等到结果自己接着做，每个插件都由平台开这一轮；等的时候换的角色照样算数 (#4103)	M	horizontal/agent-host/src/adapters/prologue-run-start.ts	horizontal/agent-host/src/adapters/prologue-run-start.ts
+B→V	5	4103	6fea41683ada02efcd5cd4ee7b993f4e9dd01995	115-2A · 等到结果自己接着做，每个插件都由平台开这一轮；等的时候换的角色照样算数 (#4103)	M	horizontal/agent-host/src/adapters/prologue-run.ts	horizontal/agent-host/src/adapters/prologue-run.ts
+B→V	5	4103	6fea41683ada02efcd5cd4ee7b993f4e9dd01995	115-2A · 等到结果自己接着做，每个插件都由平台开这一轮；等的时候换的角色照样算数 (#4103)	M	horizontal/agent-host/src/adapters/prologue-session-index.ts	horizontal/agent-host/src/adapters/prologue-session-index.ts
+B→V	5	4103	6fea41683ada02efcd5cd4ee7b993f4e9dd01995	115-2A · 等到结果自己接着做，每个插件都由平台开这一轮；等的时候换的角色照样算数 (#4103)	M	horizontal/agent-host/src/adapters/prologue-work-graphs.ts	horizontal/agent-host/src/adapters/prologue-work-graphs.ts
+B→V	5	4103	6fea41683ada02efcd5cd4ee7b993f4e9dd01995	115-2A · 等到结果自己接着做，每个插件都由平台开这一轮；等的时候换的角色照样算数 (#4103)	M	horizontal/agent-host/src/adapters/prologue.ts	horizontal/agent-host/src/adapters/prologue.ts
+B→V	5	4103	6fea41683ada02efcd5cd4ee7b993f4e9dd01995	115-2A · 等到结果自己接着做，每个插件都由平台开这一轮；等的时候换的角色照样算数 (#4103)	M	horizontal/agent-host/src/agent-actions.ts	horizontal/agent-host/src/agent-actions.ts
+B→V	5	4103	6fea41683ada02efcd5cd4ee7b993f4e9dd01995	115-2A · 等到结果自己接着做，每个插件都由平台开这一轮；等的时候换的角色照样算数 (#4103)	M	horizontal/agent-host/src/capability-registration.ts	horizontal/agent-host/src/capability-registration.ts
+B→V	5	4103	6fea41683ada02efcd5cd4ee7b993f4e9dd01995	115-2A · 等到结果自己接着做，每个插件都由平台开这一轮；等的时候换的角色照样算数 (#4103)	M	horizontal/agent-host/src/dispatch/parts.ts	horizontal/agent-host/src/dispatch/parts.ts
+B→V	5	4103	6fea41683ada02efcd5cd4ee7b993f4e9dd01995	115-2A · 等到结果自己接着做，每个插件都由平台开这一轮；等的时候换的角色照样算数 (#4103)	M	horizontal/agent-host/src/dispatch/plugin-scene.ts	horizontal/agent-host/src/dispatch/plugin-scene.ts
+B→V	5	4103	6fea41683ada02efcd5cd4ee7b993f4e9dd01995	115-2A · 等到结果自己接着做，每个插件都由平台开这一轮；等的时候换的角色照样算数 (#4103)	M	horizontal/agent-host/src/errors.ts	horizontal/agent-host/src/errors.ts
+B→V	5	4103	6fea41683ada02efcd5cd4ee7b993f4e9dd01995	115-2A · 等到结果自己接着做，每个插件都由平台开这一轮；等的时候换的角色照样算数 (#4103)	M	horizontal/agent-host/src/index.ts	horizontal/agent-host/src/index.ts
+B→V	5	4103	6fea41683ada02efcd5cd4ee7b993f4e9dd01995	115-2A · 等到结果自己接着做，每个插件都由平台开这一轮；等的时候换的角色照样算数 (#4103)	M	horizontal/agent-host/src/material-instructions.ts	horizontal/agent-host/src/material-instructions.ts
+B→V	5	4103	6fea41683ada02efcd5cd4ee7b993f4e9dd01995	115-2A · 等到结果自己接着做，每个插件都由平台开这一轮；等的时候换的角色照样算数 (#4103)	R067	packages/contracts/src/services/agent-host-goes-on.ts	horizontal/agent-host/src/rounds/goes-on-like.ts
+B→V	5	4103	6fea41683ada02efcd5cd4ee7b993f4e9dd01995	115-2A · 等到结果自己接着做，每个插件都由平台开这一轮；等的时候换的角色照样算数 (#4103)	M	horizontal/agent-host/src/rounds/going-on.ts	horizontal/agent-host/src/rounds/going-on.ts
+B→V	5	4103	6fea41683ada02efcd5cd4ee7b993f4e9dd01995	115-2A · 等到结果自己接着做，每个插件都由平台开这一轮；等的时候换的角色照样算数 (#4103)	M	horizontal/agent-host/src/rounds/openings.ts	horizontal/agent-host/src/rounds/openings.ts
+B→V	5	4103	6fea41683ada02efcd5cd4ee7b993f4e9dd01995	115-2A · 等到结果自己接着做，每个插件都由平台开这一轮；等的时候换的角色照样算数 (#4103)	M	horizontal/agent-host/src/run-start.ts	horizontal/agent-host/src/run-start.ts
+B→V	5	4103	6fea41683ada02efcd5cd4ee7b993f4e9dd01995	115-2A · 等到结果自己接着做，每个插件都由平台开这一轮；等的时候换的角色照样算数 (#4103)	M	horizontal/agent-host/src/start-materials.ts	horizontal/agent-host/src/start-materials.ts
+B→V	5	4103	6fea41683ada02efcd5cd4ee7b993f4e9dd01995	115-2A · 等到结果自己接着做，每个插件都由平台开这一轮；等的时候换的角色照样算数 (#4103)	M	horizontal/agent-host/src/testing.ts	horizontal/agent-host/src/testing.ts
+B→V	5	4103	6fea41683ada02efcd5cd4ee7b993f4e9dd01995	115-2A · 等到结果自己接着做，每个插件都由平台开这一轮；等的时候换的角色照样算数 (#4103)	M	horizontal/memory/src/service.ts	horizontal/memory/src/service.ts
+B→V	5	4103	6fea41683ada02efcd5cd4ee7b993f4e9dd01995	115-2A · 等到结果自己接着做，每个插件都由平台开这一轮；等的时候换的角色照样算数 (#4103)	M	horizontal/memory/src/spaces.ts	horizontal/memory/src/spaces.ts
+B→V	5	4103	6fea41683ada02efcd5cd4ee7b993f4e9dd01995	115-2A · 等到结果自己接着做，每个插件都由平台开这一轮；等的时候换的角色照样算数 (#4103)	M	packages/contracts/src/modules/characters.ts	packages/contracts/src/modules/characters.ts
+B→V	5	4103	6fea41683ada02efcd5cd4ee7b993f4e9dd01995	115-2A · 等到结果自己接着做，每个插件都由平台开这一轮；等的时候换的角色照样算数 (#4103)	M	packages/contracts/src/platform/actions.ts	packages/contracts/src/platform/actions.ts
+B→V	5	4103	6fea41683ada02efcd5cd4ee7b993f4e9dd01995	115-2A · 等到结果自己接着做，每个插件都由平台开这一轮；等的时候换的角色照样算数 (#4103)	M	packages/contracts/src/platform/plugin.ts	packages/contracts/src/platform/plugin.ts
+B→V	5	4103	6fea41683ada02efcd5cd4ee7b993f4e9dd01995	115-2A · 等到结果自己接着做，每个插件都由平台开这一轮；等的时候换的角色照样算数 (#4103)	M	packages/contracts/src/services/agent-collaboration.ts	packages/contracts/src/services/agent-collaboration.ts
+B→V	5	4103	6fea41683ada02efcd5cd4ee7b993f4e9dd01995	115-2A · 等到结果自己接着做，每个插件都由平台开这一轮；等的时候换的角色照样算数 (#4103)	M	packages/contracts/src/services/agent-conversations.ts	packages/contracts/src/services/agent-conversations.ts
+B→V	5	4103	6fea41683ada02efcd5cd4ee7b993f4e9dd01995	115-2A · 等到结果自己接着做，每个插件都由平台开这一轮；等的时候换的角色照样算数 (#4103)	M	packages/contracts/src/services/agent-host-capabilities.ts	packages/contracts/src/services/agent-host-capabilities.ts
+B→V	5	4103	6fea41683ada02efcd5cd4ee7b993f4e9dd01995	115-2A · 等到结果自己接着做，每个插件都由平台开这一轮；等的时候换的角色照样算数 (#4103)	M	packages/contracts/src/services/agent-host-run-view.ts	packages/contracts/src/services/agent-host-run-view.ts
+B→V	5	4103	6fea41683ada02efcd5cd4ee7b993f4e9dd01995	115-2A · 等到结果自己接着做，每个插件都由平台开这一轮；等的时候换的角色照样算数 (#4103)	M	packages/contracts/src/services/agent-host-start.ts	packages/contracts/src/services/agent-host-start.ts
+B→V	5	4103	6fea41683ada02efcd5cd4ee7b993f4e9dd01995	115-2A · 等到结果自己接着做，每个插件都由平台开这一轮；等的时候换的角色照样算数 (#4103)	M	packages/contracts/src/services/agent-host.ts	packages/contracts/src/services/agent-host.ts
+B→V	5	4103	6fea41683ada02efcd5cd4ee7b993f4e9dd01995	115-2A · 等到结果自己接着做，每个插件都由平台开这一轮；等的时候换的角色照样算数 (#4103)	M	plugins/native/coding/README.md	plugins/native/coding/README.md
+B→V	5	4103	6fea41683ada02efcd5cd4ee7b993f4e9dd01995	115-2A · 等到结果自己接着做，每个插件都由平台开这一轮；等的时候换的角色照样算数 (#4103)	M	plugins/native/coding/locales/en.json	plugins/native/coding/locales/en.json
+B→V	5	4103	6fea41683ada02efcd5cd4ee7b993f4e9dd01995	115-2A · 等到结果自己接着做，每个插件都由平台开这一轮；等的时候换的角色照样算数 (#4103)	M	plugins/native/coding/locales/ja.json	plugins/native/coding/locales/ja.json
+B→V	5	4103	6fea41683ada02efcd5cd4ee7b993f4e9dd01995	115-2A · 等到结果自己接着做，每个插件都由平台开这一轮；等的时候换的角色照样算数 (#4103)	M	plugins/native/coding/locales/zh.json	plugins/native/coding/locales/zh.json
+B→V	5	4103	6fea41683ada02efcd5cd4ee7b993f4e9dd01995	115-2A · 等到结果自己接着做，每个插件都由平台开这一轮；等的时候换的角色照样算数 (#4103)	M	plugins/native/coding/src/browser/main/composer-mount.ts	plugins/native/coding/src/browser/main/composer-mount.ts
+B→V	5	4103	6fea41683ada02efcd5cd4ee7b993f4e9dd01995	115-2A · 等到结果自己接着做，每个插件都由平台开这一轮；等的时候换的角色照样算数 (#4103)	M	plugins/native/coding/src/browser/main/shapes.ts	plugins/native/coding/src/browser/main/shapes.ts
+B→V	5	4103	6fea41683ada02efcd5cd4ee7b993f4e9dd01995	115-2A · 等到结果自己接着做，每个插件都由平台开这一轮；等的时候换的角色照样算数 (#4103)	M	plugins/native/coding/src/characters.ts	plugins/native/coding/src/characters.ts
+B→V	5	4103	6fea41683ada02efcd5cd4ee7b993f4e9dd01995	115-2A · 等到结果自己接着做，每个插件都由平台开这一轮；等的时候换的角色照样算数 (#4103)	M	plugins/native/coding/src/git-actions.ts	plugins/native/coding/src/git-actions.ts
+B→V	5	4103	6fea41683ada02efcd5cd4ee7b993f4e9dd01995	115-2A · 等到结果自己接着做，每个插件都由平台开这一轮；等的时候换的角色照样算数 (#4103)	M	plugins/native/coding/src/goal-context.ts	plugins/native/coding/src/goal-context.ts
+B→V	5	4103	6fea41683ada02efcd5cd4ee7b993f4e9dd01995	115-2A · 等到结果自己接着做，每个插件都由平台开这一轮；等的时候换的角色照样算数 (#4103)	M	plugins/native/coding/src/manifest.ts	plugins/native/coding/src/manifest.ts
+B→V	5	4103	6fea41683ada02efcd5cd4ee7b993f4e9dd01995	115-2A · 等到结果自己接着做，每个插件都由平台开这一轮；等的时候换的角色照样算数 (#4103)	M	plugins/native/coding/src/notices.ts	plugins/native/coding/src/notices.ts
+B→V	5	4103	6fea41683ada02efcd5cd4ee7b993f4e9dd01995	115-2A · 等到结果自己接着做，每个插件都由平台开这一轮；等的时候换的角色照样算数 (#4103)	M	plugins/native/coding/src/plugin.ts	plugins/native/coding/src/plugin.ts
+B→V	5	4103	6fea41683ada02efcd5cd4ee7b993f4e9dd01995	115-2A · 等到结果自己接着做，每个插件都由平台开这一轮；等的时候换的角色照样算数 (#4103)	M	plugins/native/coding/src/round-opening.ts	plugins/native/coding/src/round-opening.ts
+B→V	5	4103	6fea41683ada02efcd5cd4ee7b993f4e9dd01995	115-2A · 等到结果自己接着做，每个插件都由平台开这一轮；等的时候换的角色照样算数 (#4103)	M	plugins/native/coding/src/rounds.ts	plugins/native/coding/src/rounds.ts
+B→V	5	4103	6fea41683ada02efcd5cd4ee7b993f4e9dd01995	115-2A · 等到结果自己接着做，每个插件都由平台开这一轮；等的时候换的角色照样算数 (#4103)	M	plugins/native/coding/src/route-activation.ts	plugins/native/coding/src/route-activation.ts
+B→V	5	4103	6fea41683ada02efcd5cd4ee7b993f4e9dd01995	115-2A · 等到结果自己接着做，每个插件都由平台开这一轮；等的时候换的角色照样算数 (#4103)	M	plugins/native/coding/src/routes-sessions.ts	plugins/native/coding/src/routes-sessions.ts
+B→V	5	4103	6fea41683ada02efcd5cd4ee7b993f4e9dd01995	115-2A · 等到结果自己接着做，每个插件都由平台开这一轮；等的时候换的角色照样算数 (#4103)	M	plugins/native/coding/src/routes-timeline.ts	plugins/native/coding/src/routes-timeline.ts
+B→V	5	4103	6fea41683ada02efcd5cd4ee7b993f4e9dd01995	115-2A · 等到结果自己接着做，每个插件都由平台开这一轮；等的时候换的角色照样算数 (#4103)	M	plugins/native/coding/src/routes.ts	plugins/native/coding/src/routes.ts
+B→V	5	4103	6fea41683ada02efcd5cd4ee7b993f4e9dd01995	115-2A · 等到结果自己接着做，每个插件都由平台开这一轮；等的时候换的角色照样算数 (#4103)	M	plugins/native/coding/src/run-inputs.ts	plugins/native/coding/src/run-inputs.ts
+B→V	5	4103	6fea41683ada02efcd5cd4ee7b993f4e9dd01995	115-2A · 等到结果自己接着做，每个插件都由平台开这一轮；等的时候换的角色照样算数 (#4103)	M	plugins/native/coding/src/session-observation.ts	plugins/native/coding/src/session-observation.ts
+B→V	5	4103	6fea41683ada02efcd5cd4ee7b993f4e9dd01995	115-2A · 等到结果自己接着做，每个插件都由平台开这一轮；等的时候换的角色照样算数 (#4103)	M	plugins/native/coding/src/start-round.ts	plugins/native/coding/src/start-round.ts
+B→V	5	4103	6fea41683ada02efcd5cd4ee7b993f4e9dd01995	115-2A · 等到结果自己接着做，每个插件都由平台开这一轮；等的时候换的角色照样算数 (#4103)	M	plugins/native/coding/src/waits.ts	plugins/native/coding/src/waits.ts
+B→V	5	4103	6fea41683ada02efcd5cd4ee7b993f4e9dd01995	115-2A · 等到结果自己接着做，每个插件都由平台开这一轮；等的时候换的角色照样算数 (#4103)	M	plugins/native/git/src/action-definitions.ts	plugins/native/git/src/action-definitions.ts
+B→V	5	4103	6fea41683ada02efcd5cd4ee7b993f4e9dd01995	115-2A · 等到结果自己接着做，每个插件都由平台开这一轮；等的时候换的角色照样算数 (#4103)	M	plugins/native/git/src/vcs.ts	plugins/native/git/src/vcs.ts
+B→V	5	4103	6fea41683ada02efcd5cd4ee7b993f4e9dd01995	115-2A · 等到结果自己接着做，每个插件都由平台开这一轮；等的时候换的角色照样算数 (#4103)	A	specs/backlog/BL-assistant-platform-start.md	specs/backlog/BL-assistant-platform-start.md
+B→V	5	4103	6fea41683ada02efcd5cd4ee7b993f4e9dd01995	115-2A · 等到结果自己接着做，每个插件都由平台开这一轮；等的时候换的角色照样算数 (#4103)	A	specs/backlog/BL-long-work-decisions.md	specs/backlog/BL-long-work-decisions.md
+B→V	5	4103	6fea41683ada02efcd5cd4ee7b993f4e9dd01995	115-2A · 等到结果自己接着做，每个插件都由平台开这一轮；等的时候换的角色照样算数 (#4103)	A	specs/backlog/BL-long-work-prologue.md	specs/backlog/BL-long-work-prologue.md
+B→V	5	4103	6fea41683ada02efcd5cd4ee7b993f4e9dd01995	115-2A · 等到结果自己接着做，每个插件都由平台开这一轮；等的时候换的角色照样算数 (#4103)	A	specs/backlog/BL-long-work-small-gaps.md	specs/backlog/BL-long-work-small-gaps.md
+B→V	5	4103	6fea41683ada02efcd5cd4ee7b993f4e9dd01995	115-2A · 等到结果自己接着做，每个插件都由平台开这一轮；等的时候换的角色照样算数 (#4103)	M	specs/post-anticorruption-roadmap/reference/batches/115.md	specs/post-anticorruption-roadmap/reference/batches/115.md
+B→V	5	4103	6fea41683ada02efcd5cd4ee7b993f4e9dd01995	115-2A · 等到结果自己接着做，每个插件都由平台开这一轮；等的时候换的角色照样算数 (#4103)	M	tests/agent-continuation-start.test.ts	tests/agent-continuation-start.test.ts
+B→V	5	4103	6fea41683ada02efcd5cd4ee7b993f4e9dd01995	115-2A · 等到结果自己接着做，每个插件都由平台开这一轮；等的时候换的角色照样算数 (#4103)	M	tests/agent-host-skill-reads.test.ts	tests/agent-host-skill-reads.test.ts
+B→V	5	4103	6fea41683ada02efcd5cd4ee7b993f4e9dd01995	115-2A · 等到结果自己接着做，每个插件都由平台开这一轮；等的时候换的角色照样算数 (#4103)	M	tests/agent-shared-delegation.test.ts	tests/agent-shared-delegation.test.ts
+B→V	5	4103	6fea41683ada02efcd5cd4ee7b993f4e9dd01995	115-2A · 等到结果自己接着做，每个插件都由平台开这一轮；等的时候换的角色照样算数 (#4103)	M	tests/agent-view-schema.test.ts	tests/agent-view-schema.test.ts
+B→V	5	4103	6fea41683ada02efcd5cd4ee7b993f4e9dd01995	115-2A · 等到结果自己接着做，每个插件都由平台开这一轮；等的时候换的角色照样算数 (#4103)	M	tests/assistant-round-pictures.e2e.test.ts	tests/assistant-round-pictures.e2e.test.ts
+B→V	5	4103	6fea41683ada02efcd5cd4ee7b993f4e9dd01995	115-2A · 等到结果自己接着做，每个插件都由平台开这一轮；等的时候换的角色照样算数 (#4103)	M	tests/browser-fixture-startup-cleanup.test.ts	tests/browser-fixture-startup-cleanup.test.ts
+B→V	5	4103	6fea41683ada02efcd5cd4ee7b993f4e9dd01995	115-2A · 等到结果自己接着做，每个插件都由平台开这一轮；等的时候换的角色照样算数 (#4103)	M	tests/coding-delegation-waits.test.ts	tests/coding-delegation-waits.test.ts
+B→V	5	4103	6fea41683ada02efcd5cd4ee7b993f4e9dd01995	115-2A · 等到结果自己接着做，每个插件都由平台开这一轮；等的时候换的角色照样算数 (#4103)	M	tests/coding-memory-tools.test.ts	tests/coding-memory-tools.test.ts
+B→V	5	4103	6fea41683ada02efcd5cd4ee7b993f4e9dd01995	115-2A · 等到结果自己接着做，每个插件都由平台开这一轮；等的时候换的角色照样算数 (#4103)	M	tests/coding-message-wait.test.ts	tests/coding-message-wait.test.ts
+B→V	5	4103	6fea41683ada02efcd5cd4ee7b993f4e9dd01995	115-2A · 等到结果自己接着做，每个插件都由平台开这一轮；等的时候换的角色照样算数 (#4103)	M	tests/coding-notices.test.ts	tests/coding-notices.test.ts
+B→V	5	4103	6fea41683ada02efcd5cd4ee7b993f4e9dd01995	115-2A · 等到结果自己接着做，每个插件都由平台开这一轮；等的时候换的角色照样算数 (#4103)	M	tests/coding-original-inputs.test.ts	tests/coding-original-inputs.test.ts
+B→V	5	4103	6fea41683ada02efcd5cd4ee7b993f4e9dd01995	115-2A · 等到结果自己接着做，每个插件都由平台开这一轮；等的时候换的角色照样算数 (#4103)	A	tests/coding-picked-role.test.ts	tests/coding-picked-role.test.ts
+B→V	5	4103	6fea41683ada02efcd5cd4ee7b993f4e9dd01995	115-2A · 等到结果自己接着做，每个插件都由平台开这一轮；等的时候换的角色照样算数 (#4103)	M	tests/coding-queued-round.test.ts	tests/coding-queued-round.test.ts
+B→V	5	4103	6fea41683ada02efcd5cd4ee7b993f4e9dd01995	115-2A · 等到结果自己接着做，每个插件都由平台开这一轮；等的时候换的角色照样算数 (#4103)	M	tests/coding-session-follow.test.ts	tests/coding-session-follow.test.ts
+B→V	5	4103	6fea41683ada02efcd5cd4ee7b993f4e9dd01995	115-2A · 等到结果自己接着做，每个插件都由平台开这一轮；等的时候换的角色照样算数 (#4103)	M	tests/coding-session-recovery.test.ts	tests/coding-session-recovery.test.ts
+B→V	5	4103	6fea41683ada02efcd5cd4ee7b993f4e9dd01995	115-2A · 等到结果自己接着做，每个插件都由平台开这一轮；等的时候换的角色照样算数 (#4103)	M	tests/dispatch-own.test.ts	tests/dispatch-own.test.ts
+B→V	5	4103	6fea41683ada02efcd5cd4ee7b993f4e9dd01995	115-2A · 等到结果自己接着做，每个插件都由平台开这一轮；等的时候换的角色照样算数 (#4103)	M	tests/fixtures/ai-conversation.ts	tests/fixtures/ai-conversation.ts
+B→V	5	4103	6fea41683ada02efcd5cd4ee7b993f4e9dd01995	115-2A · 等到结果自己接着做，每个插件都由平台开这一轮；等的时候换的角色照样算数 (#4103)	M	tests/fixtures/coding-product-host.ts	tests/fixtures/coding-product-host.ts
+B→V	5	4103	6fea41683ada02efcd5cd4ee7b993f4e9dd01995	115-2A · 等到结果自己接着做，每个插件都由平台开这一轮；等的时候换的角色照样算数 (#4103)	M	tests/fixtures/continuation-ready.ts	tests/fixtures/continuation-ready.ts
+B→V	5	4103	6fea41683ada02efcd5cd4ee7b993f4e9dd01995	115-2A · 等到结果自己接着做，每个插件都由平台开这一轮；等的时候换的角色照样算数 (#4103)	M	tests/memory-running-round.test.ts	tests/memory-running-round.test.ts
+B→V	5	4103	6fea41683ada02efcd5cd4ee7b993f4e9dd01995	115-2A · 等到结果自己接着做，每个插件都由平台开这一轮；等的时候换的角色照样算数 (#4103)	M	tests/plugins-a-browser-failures.test.ts	tests/plugins-a-browser-failures.test.ts
+B→V	5	4103	6fea41683ada02efcd5cd4ee7b993f4e9dd01995	115-2A · 等到结果自己接着做，每个插件都由平台开这一轮；等的时候换的角色照样算数 (#4103)	M	tests/prologue-resource-return.test.ts	tests/prologue-resource-return.test.ts
+B→V	5	4103	6fea41683ada02efcd5cd4ee7b993f4e9dd01995	115-2A · 等到结果自己接着做，每个插件都由平台开这一轮；等的时候换的角色照样算数 (#4103)	M	tests/prologue-status-projection.test.ts	tests/prologue-status-projection.test.ts
+B→V	5	4103	6fea41683ada02efcd5cd4ee7b993f4e9dd01995	115-2A · 等到结果自己接着做，每个插件都由平台开这一轮；等的时候换的角色照样算数 (#4103)	M	tests/round-openings.test.ts	tests/round-openings.test.ts
+B→V	5	4103	6fea41683ada02efcd5cd4ee7b993f4e9dd01995	115-2A · 等到结果自己接着做，每个插件都由平台开这一轮；等的时候换的角色照样算数 (#4103)	M	tests/round-prefix.test.ts	tests/round-prefix.test.ts
+B→V	5	4103	6fea41683ada02efcd5cd4ee7b993f4e9dd01995	115-2A · 等到结果自己接着做，每个插件都由平台开这一轮；等的时候换的角色照样算数 (#4103)	M	tests/security-invariants-activation-jobs.test.ts	tests/security-invariants-activation-jobs.test.ts
+B→V	5	4103	6fea41683ada02efcd5cd4ee7b993f4e9dd01995	115-2A · 等到结果自己接着做，每个插件都由平台开这一轮；等的时候换的角色照样算数 (#4103)	M	tests/security-invariants-plugin-conversation.test.ts	tests/security-invariants-plugin-conversation.test.ts
+B→V	5	4103	6fea41683ada02efcd5cd4ee7b993f4e9dd01995	115-2A · 等到结果自己接着做，每个插件都由平台开这一轮；等的时候换的角色照样算数 (#4103)	M	tests/security-invariants-workflow-watch.test.ts	tests/security-invariants-workflow-watch.test.ts
+B→V	5	4103	6fea41683ada02efcd5cd4ee7b993f4e9dd01995	115-2A · 等到结果自己接着做，每个插件都由平台开这一轮；等的时候换的角色照样算数 (#4103)	M	tests/unknown-write.e2e.test.ts	tests/unknown-write.e2e.test.ts
+B→V	5	4103	6fea41683ada02efcd5cd4ee7b993f4e9dd01995	115-2A · 等到结果自己接着做，每个插件都由平台开这一轮；等的时候换的角色照样算数 (#4103)	M	tests/unknown-write.test.ts	tests/unknown-write.test.ts
+B→V	5	4103	6fea41683ada02efcd5cd4ee7b993f4e9dd01995	115-2A · 等到结果自己接着做，每个插件都由平台开这一轮；等的时候换的角色照样算数 (#4103)	M	tests/workspace-git-read.test.ts	tests/workspace-git-read.test.ts
+B→V	6	4124	973dc11b503935c360a0353f04a572926438c5fd	修复现行需求和历史评测的 29 处失效引用，记录复核范围 (#4124)	M	docs/reviews/anthropic-capability-assembly-2026-10-18.md	docs/reviews/anthropic-capability-assembly-2026-10-18.md
+B→V	6	4124	973dc11b503935c360a0353f04a572926438c5fd	修复现行需求和历史评测的 29 处失效引用，记录复核范围 (#4124)	M	docs/reviews/anthropic-ecosystem-assessment-2026-10-18.md	docs/reviews/anthropic-ecosystem-assessment-2026-10-18.md
+B→V	6	4124	973dc11b503935c360a0353f04a572926438c5fd	修复现行需求和历史评测的 29 处失效引用，记录复核范围 (#4124)	M	specs/ai-interaction-experience/spec.md	specs/ai-interaction-experience/spec.md
+B→V	6	4124	973dc11b503935c360a0353f04a572926438c5fd	修复现行需求和历史评测的 29 处失效引用，记录复核范围 (#4124)	M	specs/automation-recommender/spec.md	specs/automation-recommender/spec.md
+B→V	6	4124	973dc11b503935c360a0353f04a572926438c5fd	修复现行需求和历史评测的 29 处失效引用，记录复核范围 (#4124)	M	specs/coding-plugin/next-requirements.md	specs/coding-plugin/next-requirements.md
+B→V	6	4124	973dc11b503935c360a0353f04a572926438c5fd	修复现行需求和历史评测的 29 处失效引用，记录复核范围 (#4124)	M	specs/coding-plugin/spec.md	specs/coding-plugin/spec.md
+B→V	6	4124	973dc11b503935c360a0353f04a572926438c5fd	修复现行需求和历史评测的 29 处失效引用，记录复核范围 (#4124)	M	specs/context-program/side-shelf.md	specs/context-program/side-shelf.md
+B→V	6	4124	973dc11b503935c360a0353f04a572926438c5fd	修复现行需求和历史评测的 29 处失效引用，记录复核范围 (#4124)	M	specs/post-anticorruption-roadmap/reference/batches/20.md	specs/post-anticorruption-roadmap/reference/batches/20.md
+B→V	6	4124	973dc11b503935c360a0353f04a572926438c5fd	修复现行需求和历史评测的 29 处失效引用，记录复核范围 (#4124)	M	specs/post-anticorruption-roadmap/reference/batches/35.md	specs/post-anticorruption-roadmap/reference/batches/35.md
+B→V	6	4124	973dc11b503935c360a0353f04a572926438c5fd	修复现行需求和历史评测的 29 处失效引用，记录复核范围 (#4124)	M	specs/post-anticorruption-roadmap/reference/batches/36.md	specs/post-anticorruption-roadmap/reference/batches/36.md
+B→V	6	4124	973dc11b503935c360a0353f04a572926438c5fd	修复现行需求和历史评测的 29 处失效引用，记录复核范围 (#4124)	M	specs/product-flow-governance/audit-2026-10-27.md	specs/product-flow-governance/audit-2026-10-27.md
+B→V	6	4124	973dc11b503935c360a0353f04a572926438c5fd	修复现行需求和历史评测的 29 处失效引用，记录复核范围 (#4124)	A	specs/review-fff6/spec.md	specs/review-fff6/spec.md
+B→V	6	4124	973dc11b503935c360a0353f04a572926438c5fd	修复现行需求和历史评测的 29 处失效引用，记录复核范围 (#4124)	M	specs/screen-polish/spec.md	specs/screen-polish/spec.md
+B→V	6	4124	973dc11b503935c360a0353f04a572926438c5fd	修复现行需求和历史评测的 29 处失效引用，记录复核范围 (#4124)	M	specs/visual-ui-experience/spec.md	specs/visual-ui-experience/spec.md
+B→V	7	4107	600880169e9d6a1ccac26bf200c562451e13650d	审批卡的页面脚本改成编译器能查错的写法（S-39） (#4107)	M	apps/workbench/src/agent-review-surface.ts	apps/workbench/src/agent-review-surface.ts
+B→V	7	4107	600880169e9d6a1ccac26bf200c562451e13650d	审批卡的页面脚本改成编译器能查错的写法（S-39） (#4107)	M	apps/workbench/src/board/collab-specimens.ts	apps/workbench/src/board/collab-specimens.ts
+B→V	7	4107	600880169e9d6a1ccac26bf200c562451e13650d	审批卡的页面脚本改成编译器能查错的写法（S-39） (#4107)	M	apps/workbench/src/browser/account-transition.ts	apps/workbench/src/browser/account-transition.ts
+B→V	7	4107	600880169e9d6a1ccac26bf200c562451e13650d	审批卡的页面脚本改成编译器能查错的写法（S-39） (#4107)	A	apps/workbench/src/browser/agent-review/answers.ts	apps/workbench/src/browser/agent-review/answers.ts
+B→V	7	4107	600880169e9d6a1ccac26bf200c562451e13650d	审批卡的页面脚本改成编译器能查错的写法（S-39） (#4107)	A	apps/workbench/src/browser/agent-review/decisions.ts	apps/workbench/src/browser/agent-review/decisions.ts
+B→V	7	4107	600880169e9d6a1ccac26bf200c562451e13650d	审批卡的页面脚本改成编译器能查错的写法（S-39） (#4107)	A	apps/workbench/src/browser/agent-review/deck.ts	apps/workbench/src/browser/agent-review/deck.ts
+B→V	7	4107	600880169e9d6a1ccac26bf200c562451e13650d	审批卡的页面脚本改成编译器能查错的写法（S-39） (#4107)	A	apps/workbench/src/browser/agent-review/entry.ts	apps/workbench/src/browser/agent-review/entry.ts
+B→V	7	4107	600880169e9d6a1ccac26bf200c562451e13650d	审批卡的页面脚本改成编译器能查错的写法（S-39） (#4107)	A	apps/workbench/src/browser/agent-review/memory.ts	apps/workbench/src/browser/agent-review/memory.ts
+B→V	7	4107	600880169e9d6a1ccac26bf200c562451e13650d	审批卡的页面脚本改成编译器能查错的写法（S-39） (#4107)	A	apps/workbench/src/browser/agent-review/redraw.ts	apps/workbench/src/browser/agent-review/redraw.ts
+B→V	7	4107	600880169e9d6a1ccac26bf200c562451e13650d	审批卡的页面脚本改成编译器能查错的写法（S-39） (#4107)	A	apps/workbench/src/browser/agent-review/requests.ts	apps/workbench/src/browser/agent-review/requests.ts
+B→V	7	4107	600880169e9d6a1ccac26bf200c562451e13650d	审批卡的页面脚本改成编译器能查错的写法（S-39） (#4107)	M	apps/workbench/src/browser/assistant-subtasks.ts	apps/workbench/src/browser/assistant-subtasks.ts
+B→V	7	4107	600880169e9d6a1ccac26bf200c562451e13650d	审批卡的页面脚本改成编译器能查错的写法（S-39） (#4107)	M	apps/workbench/src/browser/plugin-frame/entry.ts	apps/workbench/src/browser/plugin-frame/entry.ts
+B→V	7	4107	600880169e9d6a1ccac26bf200c562451e13650d	审批卡的页面脚本改成编译器能查错的写法（S-39） (#4107)	M	apps/workbench/src/browser/plugin-frame/review-permission.ts	apps/workbench/src/browser/plugin-frame/review-permission.ts
+B→V	7	4107	600880169e9d6a1ccac26bf200c562451e13650d	审批卡的页面脚本改成编译器能查错的写法（S-39） (#4107)	M	apps/workbench/src/browser/plugin-frame/review-slots.ts	apps/workbench/src/browser/plugin-frame/review-slots.ts
+B→V	7	4107	600880169e9d6a1ccac26bf200c562451e13650d	审批卡的页面脚本改成编译器能查错的写法（S-39） (#4107)	M	apps/workbench/src/browser/plugin-frame/types.ts	apps/workbench/src/browser/plugin-frame/types.ts
+B→V	7	4107	600880169e9d6a1ccac26bf200c562451e13650d	审批卡的页面脚本改成编译器能查错的写法（S-39） (#4107)	D	apps/workbench/src/scripts/client/agent-review.ts	apps/workbench/src/scripts/client/agent-review.ts
+B→V	7	4107	600880169e9d6a1ccac26bf200c562451e13650d	审批卡的页面脚本改成编译器能查错的写法（S-39） (#4107)	M	apps/workbench/tooling/build-client.mjs	apps/workbench/tooling/build-client.mjs
+B→V	7	4107	600880169e9d6a1ccac26bf200c562451e13650d	审批卡的页面脚本改成编译器能查错的写法（S-39） (#4107)	M	docs/releases/CHANGELOG.md	docs/releases/CHANGELOG.md
+B→V	7	4107	600880169e9d6a1ccac26bf200c562451e13650d	审批卡的页面脚本改成编译器能查错的写法（S-39） (#4107)	M	specs/post-anticorruption-roadmap/reference/batches/105.md	specs/post-anticorruption-roadmap/reference/batches/105.md
+B→V	7	4107	600880169e9d6a1ccac26bf200c562451e13650d	审批卡的页面脚本改成编译器能查错的写法（S-39） (#4107)	M	tests/account-cache-storage.test.ts	tests/account-cache-storage.test.ts
+B→V	7	4107	600880169e9d6a1ccac26bf200c562451e13650d	审批卡的页面脚本改成编译器能查错的写法（S-39） (#4107)	A	tests/agent-review-deck-decisions.test.ts	tests/agent-review-deck-decisions.test.ts
+B→V	7	4107	600880169e9d6a1ccac26bf200c562451e13650d	审批卡的页面脚本改成编译器能查错的写法（S-39） (#4107)	M	tests/agent-review-deck.e2e.test.ts	tests/agent-review-deck.e2e.test.ts
+B→V	7	4107	600880169e9d6a1ccac26bf200c562451e13650d	审批卡的页面脚本改成编译器能查错的写法（S-39） (#4107)	M	tests/agent-review-surface.test.ts	tests/agent-review-surface.test.ts
+B→V	7	4107	600880169e9d6a1ccac26bf200c562451e13650d	审批卡的页面脚本改成编译器能查错的写法（S-39） (#4107)	M	tests/fixtures/oauth-network.ts	tests/fixtures/oauth-network.ts
+B→V	7	4107	600880169e9d6a1ccac26bf200c562451e13650d	审批卡的页面脚本改成编译器能查错的写法（S-39） (#4107)	M	tests/security-invariants-review-press.e2e.test.ts	tests/security-invariants-review-press.e2e.test.ts
+B→V	8	4118	94753ec7ddc6184b92fcf6a99cf461284342943f	test(permissions): 等展示稳定后仅点击一次，单独断言失败及明确重试 (#4118)	M	tests/closed-permissions.e2e.test.ts	tests/closed-permissions.e2e.test.ts
+V→T	9	4121	38bd2f417cd364de6cfe9b9b5f40d5af75c61708	同步让等待依赖的下载轮转，重启后继续处理后续项 (#4121)	M	modules/sync-replication/src/sync-cycle.ts	modules/sync-replication/src/sync-cycle.ts
+V→T	9	4121	38bd2f417cd364de6cfe9b9b5f40d5af75c61708	同步让等待依赖的下载轮转，重启后继续处理后续项 (#4121)	M	tests/fixtures/sync-items.ts	tests/fixtures/sync-items.ts
+V→T	9	4121	38bd2f417cd364de6cfe9b9b5f40d5af75c61708	同步让等待依赖的下载轮转，重启后继续处理后续项 (#4121)	M	tests/sync-item-isolation.test.ts	tests/sync-item-isolation.test.ts
+V→T	10	4116	4be15d91eb1c1d594904747159bd04f9f2925a59	fix(memory): 建卡、编辑和导入都保留完整的卡名与说明 (#4116)	M	apps/workbench/resources/locales/en.json	apps/workbench/resources/locales/en.json
+V→T	10	4116	4be15d91eb1c1d594904747159bd04f9f2925a59	fix(memory): 建卡、编辑和导入都保留完整的卡名与说明 (#4116)	M	apps/workbench/resources/locales/ja.json	apps/workbench/resources/locales/ja.json
+V→T	10	4116	4be15d91eb1c1d594904747159bd04f9f2925a59	fix(memory): 建卡、编辑和导入都保留完整的卡名与说明 (#4116)	M	apps/workbench/resources/locales/zh.json	apps/workbench/resources/locales/zh.json
+V→T	10	4116	4be15d91eb1c1d594904747159bd04f9f2925a59	fix(memory): 建卡、编辑和导入都保留完整的卡名与说明 (#4116)	M	apps/workbench/src/browser/memory/page.ts	apps/workbench/src/browser/memory/page.ts
+V→T	10	4116	4be15d91eb1c1d594904747159bd04f9f2925a59	fix(memory): 建卡、编辑和导入都保留完整的卡名与说明 (#4116)	M	horizontal/memory/src/cards.ts	horizontal/memory/src/cards.ts
+V→T	10	4116	4be15d91eb1c1d594904747159bd04f9f2925a59	fix(memory): 建卡、编辑和导入都保留完整的卡名与说明 (#4116)	M	horizontal/memory/src/facts.ts	horizontal/memory/src/facts.ts
+V→T	10	4116	4be15d91eb1c1d594904747159bd04f9f2925a59	fix(memory): 建卡、编辑和导入都保留完整的卡名与说明 (#4116)	M	packages/contracts/src/services/memory.ts	packages/contracts/src/services/memory.ts
+V→T	10	4116	4be15d91eb1c1d594904747159bd04f9f2925a59	fix(memory): 建卡、编辑和导入都保留完整的卡名与说明 (#4116)	M	tests/memory-cards.test.ts	tests/memory-cards.test.ts
+V→T	10	4116	4be15d91eb1c1d594904747159bd04f9f2925a59	fix(memory): 建卡、编辑和导入都保留完整的卡名与说明 (#4116)	M	tests/memory-page-http.test.ts	tests/memory-page-http.test.ts
+V→T	11	4117	095ddea79ad1ea10af1f7fe82a04aa6099dc0c24	fix(memory): 忘记和撤销后忽略过时的列表，反悔只恢复一次 (#4117)	M	apps/workbench/src/browser/memory/store.ts	apps/workbench/src/browser/memory/store.ts
+V→T	11	4117	095ddea79ad1ea10af1f7fe82a04aa6099dc0c24	fix(memory): 忘记和撤销后忽略过时的列表，反悔只恢复一次 (#4117)	A	tests/memory-page-state.test.ts	tests/memory-page-state.test.ts
+V→T	12	4110	e98b2414dd770d22961f962323feff1e28763c33	fix(conversation): 执行失败时先显示真实结果，保留可展开的 AI 原答 (#4110)	M	apps/workbench/resources/locales/en.json	apps/workbench/resources/locales/en.json
+V→T	12	4110	e98b2414dd770d22961f962323feff1e28763c33	fix(conversation): 执行失败时先显示真实结果，保留可展开的 AI 原答 (#4110)	M	apps/workbench/resources/locales/ja.json	apps/workbench/resources/locales/ja.json
+V→T	12	4110	e98b2414dd770d22961f962323feff1e28763c33	fix(conversation): 执行失败时先显示真实结果，保留可展开的 AI 原答 (#4110)	M	apps/workbench/resources/locales/zh.json	apps/workbench/resources/locales/zh.json
+V→T	12	4110	e98b2414dd770d22961f962323feff1e28763c33	fix(conversation): 执行失败时先显示真实结果，保留可展开的 AI 原答 (#4110)	M	apps/workbench/src/browser/assistant/conversation.ts	apps/workbench/src/browser/assistant/conversation.ts
+V→T	12	4110	e98b2414dd770d22961f962323feff1e28763c33	fix(conversation): 执行失败时先显示真实结果，保留可展开的 AI 原答 (#4110)	M	apps/workbench/src/styles/assistant-reading.ts	apps/workbench/src/styles/assistant-reading.ts
+V→T	12	4110	e98b2414dd770d22961f962323feff1e28763c33	fix(conversation): 执行失败时先显示真实结果，保留可展开的 AI 原答 (#4110)	M	horizontal/agent-host/src/adapters/prologue-recovery.ts	horizontal/agent-host/src/adapters/prologue-recovery.ts
+V→T	12	4110	e98b2414dd770d22961f962323feff1e28763c33	fix(conversation): 执行失败时先显示真实结果，保留可展开的 AI 原答 (#4110)	M	horizontal/agent-host/src/adapters/prologue-unknown-writes.ts	horizontal/agent-host/src/adapters/prologue-unknown-writes.ts
+V→T	12	4110	e98b2414dd770d22961f962323feff1e28763c33	fix(conversation): 执行失败时先显示真实结果，保留可展开的 AI 原答 (#4110)	M	packages/design-system/src/styles/conversation-reading.ts	packages/design-system/src/styles/conversation-reading.ts
+V→T	12	4110	e98b2414dd770d22961f962323feff1e28763c33	fix(conversation): 执行失败时先显示真实结果，保留可展开的 AI 原答 (#4110)	M	packages/plugin-sdk/src/browser/reading.ts	packages/plugin-sdk/src/browser/reading.ts
+V→T	12	4110	e98b2414dd770d22961f962323feff1e28763c33	fix(conversation): 执行失败时先显示真实结果，保留可展开的 AI 原答 (#4110)	M	packages/plugin-sdk/src/conversation-reading.ts	packages/plugin-sdk/src/conversation-reading.ts
+V→T	12	4110	e98b2414dd770d22961f962323feff1e28763c33	fix(conversation): 执行失败时先显示真实结果，保留可展开的 AI 原答 (#4110)	M	packages/plugin-sdk/src/ui/reading-turn.ts	packages/plugin-sdk/src/ui/reading-turn.ts
+V→T	12	4110	e98b2414dd770d22961f962323feff1e28763c33	fix(conversation): 执行失败时先显示真实结果，保留可展开的 AI 原答 (#4110)	M	plugins/native/coding/src/browser/main/read.ts	plugins/native/coding/src/browser/main/read.ts
+V→T	12	4110	e98b2414dd770d22961f962323feff1e28763c33	fix(conversation): 执行失败时先显示真实结果，保留可展开的 AI 原答 (#4110)	M	plugins/native/coding/src/browser/main/round-view.ts	plugins/native/coding/src/browser/main/round-view.ts
+V→T	12	4110	e98b2414dd770d22961f962323feff1e28763c33	fix(conversation): 执行失败时先显示真实结果，保留可展开的 AI 原答 (#4110)	M	plugins/native/coding/src/browser/main/select.ts	plugins/native/coding/src/browser/main/select.ts
+V→T	12	4110	e98b2414dd770d22961f962323feff1e28763c33	fix(conversation): 执行失败时先显示真实结果，保留可展开的 AI 原答 (#4110)	M	plugins/native/coding/src/page/round-reading.ts	plugins/native/coding/src/page/round-reading.ts
+V→T	12	4110	e98b2414dd770d22961f962323feff1e28763c33	fix(conversation): 执行失败时先显示真实结果，保留可展开的 AI 原答 (#4110)	M	specs/conversation-execution-ui/spec.md	specs/conversation-execution-ui/spec.md
+V→T	12	4110	e98b2414dd770d22961f962323feff1e28763c33	fix(conversation): 执行失败时先显示真实结果，保留可展开的 AI 原答 (#4110)	M	tests/agent-action-tools-prologue.test.ts	tests/agent-action-tools-prologue.test.ts
+V→T	12	4110	e98b2414dd770d22961f962323feff1e28763c33	fix(conversation): 执行失败时先显示真实结果，保留可展开的 AI 原答 (#4110)	M	tests/assistant-turn-cases.e2e.test.ts	tests/assistant-turn-cases.e2e.test.ts
+V→T	12	4110	e98b2414dd770d22961f962323feff1e28763c33	fix(conversation): 执行失败时先显示真实结果，保留可展开的 AI 原答 (#4110)	M	tests/coding-round-reading.e2e.test.ts	tests/coding-round-reading.e2e.test.ts
+V→T	12	4110	e98b2414dd770d22961f962323feff1e28763c33	fix(conversation): 执行失败时先显示真实结果，保留可展开的 AI 原答 (#4110)	M	tests/coding-round-results.test.ts	tests/coding-round-results.test.ts
+V→T	12	4110	e98b2414dd770d22961f962323feff1e28763c33	fix(conversation): 执行失败时先显示真实结果，保留可展开的 AI 原答 (#4110)	M	tests/coding-workbench.e2e.test.ts	tests/coding-workbench.e2e.test.ts
+V→T	12	4110	e98b2414dd770d22961f962323feff1e28763c33	fix(conversation): 执行失败时先显示真实结果，保留可展开的 AI 原答 (#4110)	M	tests/conversation-reading.test.ts	tests/conversation-reading.test.ts
+V→T	12	4110	e98b2414dd770d22961f962323feff1e28763c33	fix(conversation): 执行失败时先显示真实结果，保留可展开的 AI 原答 (#4110)	M	tests/prologue-stream.test.ts	tests/prologue-stream.test.ts
+V→T	13	4109	3d42b24a06bc4181f3e03cec2041e0c3f1c83e15	目标页：表单写到一半收起来，有新内容时字和勾选都还在 (#4109)	M	plugins/native/goals/src/browser/document.ts	plugins/native/goals/src/browser/document.ts
+V→T	13	4109	3d42b24a06bc4181f3e03cec2041e0c3f1c83e15	目标页：表单写到一半收起来，有新内容时字和勾选都还在 (#4109)	M	plugins/native/goals/src/browser/dom.ts	plugins/native/goals/src/browser/dom.ts
+V→T	13	4109	3d42b24a06bc4181f3e03cec2041e0c3f1c83e15	目标页：表单写到一半收起来，有新内容时字和勾选都还在 (#4109)	M	plugins/native/goals/src/browser/event-document.ts	plugins/native/goals/src/browser/event-document.ts
+V→T	13	4109	3d42b24a06bc4181f3e03cec2041e0c3f1c83e15	目标页：表单写到一半收起来，有新内容时字和勾选都还在 (#4109)	M	plugins/native/goals/src/browser/event-forms.ts	plugins/native/goals/src/browser/event-forms.ts
+V→T	13	4109	3d42b24a06bc4181f3e03cec2041e0c3f1c83e15	目标页：表单写到一半收起来，有新内容时字和勾选都还在 (#4109)	M	plugins/native/goals/src/browser/page-refresh.ts	plugins/native/goals/src/browser/page-refresh.ts
+V→T	13	4109	3d42b24a06bc4181f3e03cec2041e0c3f1c83e15	目标页：表单写到一半收起来，有新内容时字和勾选都还在 (#4109)	M	tests/goals-stage.e2e.test.ts	tests/goals-stage.e2e.test.ts
+V→T	14	4091	bbd7a4e9d810985a97bd58e011b25725b188dff9	审查修复留下的三处缺口：ClickUp 大页、来源加回、没人读的响应记录 (#4091)	M	apps/local-host/src/system-agent-service.ts	apps/local-host/src/system-agent-service.ts
+V→T	14	4091	bbd7a4e9d810985a97bd58e011b25725b188dff9	审查修复留下的三处缺口：ClickUp 大页、来源加回、没人读的响应记录 (#4091)	M	apps/workbench/src/styles/immersive-navigation.ts	apps/workbench/src/styles/immersive-navigation.ts
+V→T	14	4091	bbd7a4e9d810985a97bd58e011b25725b188dff9	审查修复留下的三处缺口：ClickUp 大页、来源加回、没人读的响应记录 (#4091)	M	docs/releases/CHANGELOG.md	docs/releases/CHANGELOG.md
+V→T	14	4091	bbd7a4e9d810985a97bd58e011b25725b188dff9	审查修复留下的三处缺口：ClickUp 大页、来源加回、没人读的响应记录 (#4091)	M	horizontal/agent-host/src/adapters/prologue-managed-metadata.ts	horizontal/agent-host/src/adapters/prologue-managed-metadata.ts
+V→T	14	4091	bbd7a4e9d810985a97bd58e011b25725b188dff9	审查修复留下的三处缺口：ClickUp 大页、来源加回、没人读的响应记录 (#4091)	M	horizontal/agent-host/src/adapters/prologue-node-kit.ts	horizontal/agent-host/src/adapters/prologue-node-kit.ts
+V→T	14	4091	bbd7a4e9d810985a97bd58e011b25725b188dff9	审查修复留下的三处缺口：ClickUp 大页、来源加回、没人读的响应记录 (#4091)	M	horizontal/agent-host/src/adapters/prologue-node.ts	horizontal/agent-host/src/adapters/prologue-node.ts
+V→T	14	4091	bbd7a4e9d810985a97bd58e011b25725b188dff9	审查修复留下的三处缺口：ClickUp 大页、来源加回、没人读的响应记录 (#4091)	M	horizontal/agent-host/src/index.ts	horizontal/agent-host/src/index.ts
+V→T	14	4091	bbd7a4e9d810985a97bd58e011b25725b188dff9	审查修复留下的三处缺口：ClickUp 大页、来源加回、没人读的响应记录 (#4091)	M	horizontal/models/src/index.ts	horizontal/models/src/index.ts
+V→T	14	4091	bbd7a4e9d810985a97bd58e011b25725b188dff9	审查修复留下的三处缺口：ClickUp 大页、来源加回、没人读的响应记录 (#4091)	M	horizontal/models/src/managed-models.ts	horizontal/models/src/managed-models.ts
+V→T	14	4091	bbd7a4e9d810985a97bd58e011b25725b188dff9	审查修复留下的三处缺口：ClickUp 大页、来源加回、没人读的响应记录 (#4091)	M	horizontal/models/src/testing.ts	horizontal/models/src/testing.ts
+V→T	14	4091	bbd7a4e9d810985a97bd58e011b25725b188dff9	审查修复留下的三处缺口：ClickUp 大页、来源加回、没人读的响应记录 (#4091)	M	plugins/native/feed/src/source-service.ts	plugins/native/feed/src/source-service.ts
+V→T	14	4091	bbd7a4e9d810985a97bd58e011b25725b188dff9	审查修复留下的三处缺口：ClickUp 大页、来源加回、没人读的响应记录 (#4091)	M	plugins/official-integrations/catalog/src/http.ts	plugins/official-integrations/catalog/src/http.ts
+V→T	14	4091	bbd7a4e9d810985a97bd58e011b25725b188dff9	审查修复留下的三处缺口：ClickUp 大页、来源加回、没人读的响应记录 (#4091)	M	plugins/official-integrations/catalog/src/provider.ts	plugins/official-integrations/catalog/src/provider.ts
+V→T	14	4091	bbd7a4e9d810985a97bd58e011b25725b188dff9	审查修复留下的三处缺口：ClickUp 大页、来源加回、没人读的响应记录 (#4091)	M	plugins/official-integrations/catalog/src/services/clickup/spec.ts	plugins/official-integrations/catalog/src/services/clickup/spec.ts
+V→T	14	4091	bbd7a4e9d810985a97bd58e011b25725b188dff9	审查修复留下的三处缺口：ClickUp 大页、来源加回、没人读的响应记录 (#4091)	M	tests/catalog-feeds.test.ts	tests/catalog-feeds.test.ts
+V→T	14	4091	bbd7a4e9d810985a97bd58e011b25725b188dff9	审查修复留下的三处缺口：ClickUp 大页、来源加回、没人读的响应记录 (#4091)	M	tests/feed-source-actions.test.ts	tests/feed-source-actions.test.ts
+V→T	14	4091	bbd7a4e9d810985a97bd58e011b25725b188dff9	审查修复留下的三处缺口：ClickUp 大页、来源加回、没人读的响应记录 (#4091)	M	tests/feed-sources.test.ts	tests/feed-sources.test.ts
+V→T	14	4091	bbd7a4e9d810985a97bd58e011b25725b188dff9	审查修复留下的三处缺口：ClickUp 大页、来源加回、没人读的响应记录 (#4091)	M	tests/managed-models-t12.test.ts	tests/managed-models-t12.test.ts
+V→T	14	4091	bbd7a4e9d810985a97bd58e011b25725b188dff9	审查修复留下的三处缺口：ClickUp 大页、来源加回、没人读的响应记录 (#4091)	M	tests/onboarding-goals-actions.test.ts	tests/onboarding-goals-actions.test.ts
+V→T	14	4091	bbd7a4e9d810985a97bd58e011b25725b188dff9	审查修复留下的三处缺口：ClickUp 大页、来源加回、没人读的响应记录 (#4091)	M	tests/plugin-context-turn.test.ts	tests/plugin-context-turn.test.ts
+V→T	14	4091	bbd7a4e9d810985a97bd58e011b25725b188dff9	审查修复留下的三处缺口：ClickUp 大页、来源加回、没人读的响应记录 (#4091)	M	tests/plugin-sdk-exports.test.ts	tests/plugin-sdk-exports.test.ts
+V→T	15	4095	b58bf87f05bb5d8e8c4817fd7d0c71b48e377a93	132-6 · 项目讨论本地联验与团队交接（负责人 Codex） (#4095)	M	apps/local-host/src/discussion-actions.ts	apps/local-host/src/discussion-actions.ts
+V→T	15	4095	b58bf87f05bb5d8e8c4817fd7d0c71b48e377a93	132-6 · 项目讨论本地联验与团队交接（负责人 Codex） (#4095)	M	apps/local-host/src/notifications/platform-notices.ts	apps/local-host/src/notifications/platform-notices.ts
+V→T	15	4095	b58bf87f05bb5d8e8c4817fd7d0c71b48e377a93	132-6 · 项目讨论本地联验与团队交接（负责人 Codex） (#4095)	M	apps/workbench/resources/locales/en.json	apps/workbench/resources/locales/en.json
+V→T	15	4095	b58bf87f05bb5d8e8c4817fd7d0c71b48e377a93	132-6 · 项目讨论本地联验与团队交接（负责人 Codex） (#4095)	M	apps/workbench/resources/locales/ja.json	apps/workbench/resources/locales/ja.json
+V→T	15	4095	b58bf87f05bb5d8e8c4817fd7d0c71b48e377a93	132-6 · 项目讨论本地联验与团队交接（负责人 Codex） (#4095)	M	apps/workbench/resources/locales/zh.json	apps/workbench/resources/locales/zh.json
+V→T	15	4095	b58bf87f05bb5d8e8c4817fd7d0c71b48e377a93	132-6 · 项目讨论本地联验与团队交接（负责人 Codex） (#4095)	M	apps/workbench/src/browser/assistant/composer.ts	apps/workbench/src/browser/assistant/composer.ts
+V→T	15	4095	b58bf87f05bb5d8e8c4817fd7d0c71b48e377a93	132-6 · 项目讨论本地联验与团队交接（负责人 Codex） (#4095)	M	apps/workbench/src/browser/assistant/island.ts	apps/workbench/src/browser/assistant/island.ts
+V→T	15	4095	b58bf87f05bb5d8e8c4817fd7d0c71b48e377a93	132-6 · 项目讨论本地联验与团队交接（负责人 Codex） (#4095)	M	apps/workbench/src/browser/assistant/recipients.ts	apps/workbench/src/browser/assistant/recipients.ts
+V→T	15	4095	b58bf87f05bb5d8e8c4817fd7d0c71b48e377a93	132-6 · 项目讨论本地联验与团队交接（负责人 Codex） (#4095)	M	apps/workbench/src/browser/contextual/carry-source.ts	apps/workbench/src/browser/contextual/carry-source.ts
+V→T	15	4095	b58bf87f05bb5d8e8c4817fd7d0c71b48e377a93	132-6 · 项目讨论本地联验与团队交接（负责人 Codex） (#4095)	M	apps/workbench/src/browser/contextual/view.ts	apps/workbench/src/browser/contextual/view.ts
+V→T	15	4095	b58bf87f05bb5d8e8c4817fd7d0c71b48e377a93	132-6 · 项目讨论本地联验与团队交接（负责人 Codex） (#4095)	M	apps/workbench/src/browser/notifications/state.ts	apps/workbench/src/browser/notifications/state.ts
+V→T	15	4095	b58bf87f05bb5d8e8c4817fd7d0c71b48e377a93	132-6 · 项目讨论本地联验与团队交接（负责人 Codex） (#4095)	M	apps/workbench/src/browser/plugin-frame/child.ts	apps/workbench/src/browser/plugin-frame/child.ts
+V→T	15	4095	b58bf87f05bb5d8e8c4817fd7d0c71b48e377a93	132-6 · 项目讨论本地联验与团队交接（负责人 Codex） (#4095)	M	apps/workbench/src/browser/plugin-frame/parent.ts	apps/workbench/src/browser/plugin-frame/parent.ts
+V→T	15	4095	b58bf87f05bb5d8e8c4817fd7d0c71b48e377a93	132-6 · 项目讨论本地联验与团队交接（负责人 Codex） (#4095)	M	apps/workbench/src/browser/shell/side-panel.ts	apps/workbench/src/browser/shell/side-panel.ts
+V→T	15	4095	b58bf87f05bb5d8e8c4817fd7d0c71b48e377a93	132-6 · 项目讨论本地联验与团队交接（负责人 Codex） (#4095)	M	apps/workbench/src/browser/shell/tab-workspace-strip.ts	apps/workbench/src/browser/shell/tab-workspace-strip.ts
+V→T	15	4095	b58bf87f05bb5d8e8c4817fd7d0c71b48e377a93	132-6 · 项目讨论本地联验与团队交接（负责人 Codex） (#4095)	M	apps/workbench/src/browser/side-tools/discussion/conclusions.ts	apps/workbench/src/browser/side-tools/discussion/conclusions.ts
+V→T	15	4095	b58bf87f05bb5d8e8c4817fd7d0c71b48e377a93	132-6 · 项目讨论本地联验与团队交接（负责人 Codex） (#4095)	M	apps/workbench/src/browser/side-tools/discussion/entry.ts	apps/workbench/src/browser/side-tools/discussion/entry.ts
+V→T	15	4095	b58bf87f05bb5d8e8c4817fd7d0c71b48e377a93	132-6 · 项目讨论本地联验与团队交接（负责人 Codex） (#4095)	M	apps/workbench/src/browser/side-tools/discussion/reading.ts	apps/workbench/src/browser/side-tools/discussion/reading.ts
+V→T	15	4095	b58bf87f05bb5d8e8c4817fd7d0c71b48e377a93	132-6 · 项目讨论本地联验与团队交接（负责人 Codex） (#4095)	M	apps/workbench/src/browser/side-tools/discussion/room.ts	apps/workbench/src/browser/side-tools/discussion/room.ts
+V→T	15	4095	b58bf87f05bb5d8e8c4817fd7d0c71b48e377a93	132-6 · 项目讨论本地联验与团队交接（负责人 Codex） (#4095)	M	apps/workbench/src/browser/side-tools/discussion/trail.ts	apps/workbench/src/browser/side-tools/discussion/trail.ts
+V→T	15	4095	b58bf87f05bb5d8e8c4817fd7d0c71b48e377a93	132-6 · 项目讨论本地联验与团队交接（负责人 Codex） (#4095)	M	apps/workbench/src/browser/side-tools/discussion/view.ts	apps/workbench/src/browser/side-tools/discussion/view.ts
+V→T	15	4095	b58bf87f05bb5d8e8c4817fd7d0c71b48e377a93	132-6 · 项目讨论本地联验与团队交接（负责人 Codex） (#4095)	M	apps/workbench/src/side-panel.ts	apps/workbench/src/side-panel.ts
+V→T	15	4095	b58bf87f05bb5d8e8c4817fd7d0c71b48e377a93	132-6 · 项目讨论本地联验与团队交接（负责人 Codex） (#4095)	M	modules/local-collab/src/database.ts	modules/local-collab/src/database.ts
+V→T	15	4095	b58bf87f05bb5d8e8c4817fd7d0c71b48e377a93	132-6 · 项目讨论本地联验与团队交接（负责人 Codex） (#4095)	M	modules/local-collab/src/im/index.ts	modules/local-collab/src/im/index.ts
+V→T	15	4095	b58bf87f05bb5d8e8c4817fd7d0c71b48e377a93	132-6 · 项目讨论本地联验与团队交接（负责人 Codex） (#4095)	M	modules/shelf/src/surface/styles.ts	modules/shelf/src/surface/styles.ts
+V→T	15	4095	b58bf87f05bb5d8e8c4817fd7d0c71b48e377a93	132-6 · 项目讨论本地联验与团队交接（负责人 Codex） (#4095)	M	specs/project-discussion/spec.md	specs/project-discussion/spec.md
+V→T	15	4095	b58bf87f05bb5d8e8c4817fd7d0c71b48e377a93	132-6 · 项目讨论本地联验与团队交接（负责人 Codex） (#4095)	M	tests/context-carry-shelf.e2e.test.ts	tests/context-carry-shelf.e2e.test.ts
+V→T	15	4095	b58bf87f05bb5d8e8c4817fd7d0c71b48e377a93	132-6 · 项目讨论本地联验与团队交接（负责人 Codex） (#4095)	M	tests/context-carry.e2e.test.ts	tests/context-carry.e2e.test.ts
+V→T	15	4095	b58bf87f05bb5d8e8c4817fd7d0c71b48e377a93	132-6 · 项目讨论本地联验与团队交接（负责人 Codex） (#4095)	M	tests/discussion-sending.e2e.test.ts	tests/discussion-sending.e2e.test.ts
+V→T	15	4095	b58bf87f05bb5d8e8c4817fd7d0c71b48e377a93	132-6 · 项目讨论本地联验与团队交接（负责人 Codex） (#4095)	M	tests/discussion-unified.e2e.test.ts	tests/discussion-unified.e2e.test.ts
+V→T	15	4095	b58bf87f05bb5d8e8c4817fd7d0c71b48e377a93	132-6 · 项目讨论本地联验与团队交接（负责人 Codex） (#4095)	M	tests/discussion-unified.test.ts	tests/discussion-unified.test.ts
+V→T	15	4095	b58bf87f05bb5d8e8c4817fd7d0c71b48e377a93	132-6 · 项目讨论本地联验与团队交接（负责人 Codex） (#4095)	M	tests/im-domain.test.ts	tests/im-domain.test.ts
+V→T	15	4095	b58bf87f05bb5d8e8c4817fd7d0c71b48e377a93	132-6 · 项目讨论本地联验与团队交接（负责人 Codex） (#4095)	M	tests/notification-sources.test.ts	tests/notification-sources.test.ts
+V→T	15	4095	b58bf87f05bb5d8e8c4817fd7d0c71b48e377a93	132-6 · 项目讨论本地联验与团队交接（负责人 Codex） (#4095)	M	tests/notifications-page.e2e.test.ts	tests/notifications-page.e2e.test.ts
+V→T	15	4095	b58bf87f05bb5d8e8c4817fd7d0c71b48e377a93	132-6 · 项目讨论本地联验与团队交接（负责人 Codex） (#4095)	M	tests/notifications-page.test.ts	tests/notifications-page.test.ts
+V→T	15	4095	b58bf87f05bb5d8e8c4817fd7d0c71b48e377a93	132-6 · 项目讨论本地联验与团队交接（负责人 Codex） (#4095)	M	tests/tab-split-drop.e2e.test.ts	tests/tab-split-drop.e2e.test.ts
+V→T	15	4095	b58bf87f05bb5d8e8c4817fd7d0c71b48e377a93	132-6 · 项目讨论本地联验与团队交接（负责人 Codex） (#4095)	M	tests/workbench-context-whole-characters.test.ts	tests/workbench-context-whole-characters.test.ts

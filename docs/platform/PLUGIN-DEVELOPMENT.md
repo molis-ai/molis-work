@@ -877,6 +877,8 @@ Memory, project guidance, artifacts, connected accounts, folders, the network an
 
 Different places share one object declaration. Reads, actions, surface slots and how to check your work yourself: [plugin object presentation](../../skills/molis-plugin-dev/ui.md#object-presentation) and the [Plugin SDK](../../packages/plugin-sdk/README.md). How objects are shown: [tables and cards](../design/DESIGN.md#tables-and-cards).
 
+Figures, charts and pictures that other pages may show are declared once in `presentation.blocks`: [figures, charts and pictures on other pages](../../skills/molis-plugin-dev/ui.md#figures-charts-and-pictures-on-other-pages). A page lists them with `surfaces.blocks.list` and reads them with `surfaces.blocks.read`, both with the caller's own permissions, and draws them with `renderPresentationBlock` from `/ui`.
+
 Actions and Skills can be picked for the operation surfaces the platform composes without any extra declaration. What gets picked, and how to write so the right thing is picked: [actions and Skills on composed surfaces](../../skills/molis-plugin-dev/ui.md#actions-and-skills-on-composed-surfaces).
 
 ## System search

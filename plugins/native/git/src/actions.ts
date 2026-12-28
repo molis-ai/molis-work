@@ -25,7 +25,7 @@ import { gitDirectorySections, pageByKey, pageGitChanges, parsePorcelainStatus, 
 import { GIT_OPERATION_META_KEY, notRepository, operationMetaKey, proposalFingerprint, readCommits, readStatusOrDiff, type GitPlatform, type OperationMeta } from "./vcs.js";
 import { listWriters, prepareIntegration, prepareWriter, prepareWriterRemoval, readIntegration, removedWriters } from "./writers.js";
 
-/** A folder that is not made yet, or where the executor does not run: a calm answer, never an error. */
+/** Reading an unmade project output does not create it. */
 const notMade = () => ({ outcome: "not-a-repository", message: gitSays("git.error.not-made") } as const);
 const answerNotRepository = () => ({ outcome: "not-a-repository", message: gitSays("git.error.not-repository") } as const);
 const DETAILS = "git-operation-details";
@@ -47,7 +47,8 @@ const indexAction = (record: PluginReviewRecord): "stage" | "unstage" =>
 async function inspectRepository(platform: GitPlatform, query: WorkspaceGitQuery): Promise<WorkspaceGitResult> {
   const row = await platform.folderOf(query.workspace_id);
   if (!row) return { outcome: "denied", message: gitSays("git.error.workspace-revoked") };
-  if (row.state !== "ok") return query.kind === "status" ? { ...notMade(), reason: "directory_not_created" } : notMade();
+  if (row.state === "missing") return { outcome: "unavailable", message: gitSays("git.projection.unavailable") };
+  if (row.state === "not_created") return query.kind === "status" ? { ...notMade(), reason: "directory_not_created" } : notMade();
   const client = platform.vcs();
   if (!client || !await client.available("git")) return answerNotRepository();
   const context = platform.readContext(client);
@@ -273,7 +274,7 @@ function createActionScope(platform: GitPlatform) {
     const { result } = await read({ workspace_id, kind: "status" });
     if (result.outcome !== "status") {
       return projectGit({
-        phase: result.outcome === "not-a-repository" ? "not-a-repository" : "error", status: null,
+        phase: result.outcome === "not-a-repository" || result.outcome === "unavailable" ? result.outcome : "error", status: null,
         message: "message" in result ? result.message : gitSays("git.error.status-unreadable"),
         ...(result.outcome === "not-a-repository" && result.reason ? { reason: result.reason } : {}),
       });

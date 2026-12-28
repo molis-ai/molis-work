@@ -137,6 +137,7 @@
     "pages.directory.summary": "Write and organize documents, and export them to Word, Markdown, or PDF.",
     "pages.directory.view-comments": "Comments and notes",
     "pages.doc.back": "Back to document list",
+    "pages.doc.discard-confirm": "Discard this new blank document? This can’t be undone.",
     "pages.doc.delete-confirm": "Delete this document and its comments? This can’t be undone.",
     "pages.doc.name": "Document",
     "pages.doc.untitled": "Untitled",

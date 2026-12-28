@@ -18,7 +18,7 @@ import type { BlobSource } from "@molis-ai/molis-work-contracts/platform/asset-r
 import { declaresOnly, pluginErrors, type PluginActionClient, type PluginActionDirectory, type PluginAgentClient, type PluginContextLedgerClient, type PluginContinuation, type PluginDatabase, type PluginDefinition, type PluginExecutionControl, type PluginJobControl, type PluginManifest, type PluginModelClient, type PluginOwnerFilesClient, type PluginOwnerFilesReader, type PluginOwnerFilesWriter, type PluginPredecessorClient, type PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PluginSourcePullClient } from "@molis-ai/molis-work-contracts/platform/plugin-source-pull";
 import type { PluginDirectoryService } from "@molis-ai/molis-work-contracts/platform/plugin-directory";
-import { assertActionInput } from "@molis-ai/molis-work-kernel";
+import { assertActionInput, noteChangedObjects } from "@molis-ai/molis-work-kernel";
 import { createPluginArtifactClient, ownerVersionRegistration } from "@molis-ai/molis-work-module-artifacts";
 import { pluginFixedVersionsFor, pluginKeptContentFor } from "./plugin-fixed-versions.js";
 import {
@@ -116,6 +116,7 @@ export async function openHostSession(options: PluginHostExecutorOptions, defini
         const live = pages.refreshOwner(context.plugin_id, options.project_id);
         const caller = currentPluginInvocation()?.caller;
         const { objects, ...target } = said ?? {};
+        if (target.subjects && objects !== "same") noteChangedObjects(context.install_id, target.subjects);
         if (live) pages.events.invalidate(live.owner, target, commandFromPluginPage(caller ?? {}, context.plugin_id)?.origin_page);
         if (options.project_id && target.subjects?.length && objects !== "same") partitionObjectsChanged(options.home.directory, options.project_id, context.plugin_id, target.subjects, workBehind(caller), { gone: objects === "gone" });
       }

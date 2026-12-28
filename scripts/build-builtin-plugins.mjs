@@ -5,7 +5,7 @@
 // confined ExtensionHost like any installed package's.
 import { build } from "esbuild";
 import { checkCatalogActionSchemas } from "@molis-ai/molis-work-kernel";
-import { codePackageFiles, manifestSvgIconPaths, promptBodyPath } from "@molis-ai/molis-work-plugin-sdk";
+import { codePackageFiles, manifestAdvisories, manifestSvgIconPaths, promptBodyPath } from "@molis-ai/molis-work-plugin-sdk";
 import { PLUGIN_PACKAGE_FILES } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { assertPluginPackagePath, parsePluginPackage, pluginManifestDigest, pluginPackageDigest } from "@molis-ai/molis-work-plugin-runtime";
 import { existsSync, readFileSync } from "node:fs";
@@ -187,3 +187,7 @@ for (const entry of await readdir(outRoot, { withFileTypes: true })) {
 }
 await writeFile(join(outRoot, LIST_FILE), `${JSON.stringify({ plugins: listed })}\n`, "utf8");
 process.stdout.write(`preinstalled plugins: ${listed.length} ready (${builtCount} updated, ${unchangedCount} unchanged) -> ${outRoot}\n`);
+// The reminder a plugin author gets from `pack`, for the plugins shipped here. It stops nothing.
+const unnamed = listed.flatMap(({ manifest }) => manifestAdvisories(manifest).filter(note => note.code === "unnamed-action-object")
+  .map(note => manifest.actions[Number(/^actions\[(\d+)\]/u.exec(note.path)[1])].capability_id));
+if (unnamed.length) process.stdout.write(`commands that do not say which object they change (result_subject, input_subject): ${unnamed.join(", ")}\n`);

@@ -41,7 +41,12 @@ const person = (extra: Partial<ActionCallContext> = {}): ActionCallContext => ({
   ...extra,
 });
 
-function createFixture(t: test.TestContext, initialNow = "2026-11-15T12:00:00.000Z", readableProjects?: () => Promise<string[]>) {
+function createFixture(
+  t: test.TestContext,
+  initialNow = "2026-11-15T12:00:00.000Z",
+  readableProjects?: () => Promise<string[]>,
+  onSettingsChanged?: () => void,
+) {
   const home = mkdtempSync(join(tmpdir(), "observation-eval-holds-"));
   const secrets = memorySecrets();
   let currentNow = new Date(initialNow);
@@ -58,7 +63,13 @@ function createFixture(t: test.TestContext, initialNow = "2026-11-15T12:00:00.00
   let service = typedActionClient(new ActionService(undefined, { pluginPermits: permitsInOneSpace, observed: (caller, action, value) => layer?.observed(caller, action, value) }));
 
   const mount = () => {
-    layer = new ObservationLayer({ home, env, keys: has => observationKeys(secrets, has), flushDelayMs: 5 });
+    layer = new ObservationLayer({
+      home,
+      env,
+      keys: has => observationKeys(secrets, has),
+      flushDelayMs: 5,
+      ...(onSettingsChanged ? { onSettingsChanged } : {}),
+    });
     const bound = layer.actions(() => {});
     service = typedActionClient(new ActionService(undefined, { pluginPermits: permitsInOneSpace, observed: (caller, action, value) => layer?.observed(caller, action, value) }));
     service.registerProvider({
@@ -361,4 +372,82 @@ test("F-horiz-runtime-22: holds.put and holds.release honor beforeEffect and rev
     fx.service.invoke(person({ signal: ac.signal }), observationActions.holdsRelease, { hold_id: "hold-kept" }), { name: "AbortError" },
   );
   assert.equal(holdCount(fx.db(), "hold_id = 'hold-kept'"), 1);
+});
+
+test("P2-5a: holds.put and holds.release notify onSettingsChanged after commit and skip no-op or failed calls", async t => {
+  const seenCounts: number[] = [];
+  let dbReady = false;
+  const fx = createFixture(t, "2026-11-15T12:00:00.000Z", undefined, () => {
+    seenCounts.push(dbReady ? holdCount(fx.db()) : -1);
+  });
+
+  // Before the observation block or holds table exists, a no-op release must not notify.
+  const beforeDb = await fx.service.invoke(person(), observationActions.holdsRelease, { hold_id: "hold-none" });
+  assert.deepEqual(beforeDb, { released_hold_ids: [], released_record_count: 0 });
+  assert.deepEqual(seenCounts, []);
+
+  fx.layer.sink("assistant")
+    .bind({ kind: "background", entry: "host", actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "p1" })
+    .record({ fact: "assistant.work", outcome: "succeeded", subjects: [{ kind: "goal", id: "g-sse" }] });
+  fx.layer.flush();
+  const db = fx.db();
+  dbReady = true;
+  const [rec] = readRecords(db);
+  assert.ok(rec);
+
+  // Block exists, holds table does not yet exist: no-op release must not notify.
+  const beforeTable = await fx.service.invoke(person(), observationActions.holdsRelease, { hold_id: "hold-none" });
+  assert.deepEqual(beforeTable, { released_hold_ids: [], released_record_count: 0 });
+  assert.deepEqual(seenCounts, []);
+
+  // Failed holds.put (record outside hold project scope) must not notify.
+  await assert.rejects(
+    fx.service.invoke(person(), observationActions.holdsPut, {
+      hold_id: "hold-bad",
+      sample_id: "sample-bad",
+      project_id: "p2",
+      record_ids: [rec.record_id],
+      expires_at: null,
+    }),
+    { code: "observation.forbidden" },
+  );
+  assert.deepEqual(seenCounts, []);
+
+  // Committed holds.put notifies after the transaction is visible to a separate connection.
+  await fx.service.invoke(person(), observationActions.holdsPut, {
+    hold_id: "hold-sse-1",
+    sample_id: "sample-sse-1",
+    project_id: "p1",
+    record_ids: [rec.record_id],
+    expires_at: null,
+  });
+  assert.deepEqual(seenCounts, [1]);
+  assert.equal((await fx.service.invoke(person(), observationActions.settingsGet, {})).evaluation_holds.count, 1);
+
+  // Updating an existing hold also notifies after commit.
+  await fx.service.invoke(person(), observationActions.holdsPut, {
+    hold_id: "hold-sse-1",
+    sample_id: "sample-sse-1",
+    project_id: "p1",
+    record_ids: [rec.record_id],
+    expires_at: null,
+    note: "updated",
+  });
+  assert.deepEqual(seenCounts, [1, 1]);
+
+  // No-op holds.release (non-matching hold_id) must not notify.
+  const miss = await fx.service.invoke(person(), observationActions.holdsRelease, { hold_id: "hold-missing" });
+  assert.deepEqual(miss, { released_hold_ids: [], released_record_count: 0 });
+  assert.deepEqual(seenCounts, [1, 1]);
+
+  // Real holds.release notifies after commit with the hold removed.
+  const released = await fx.service.invoke(person(), observationActions.holdsRelease, { hold_id: "hold-sse-1" });
+  assert.deepEqual(released, { released_hold_ids: ["hold-sse-1"], released_record_count: 1 });
+  assert.deepEqual(seenCounts, [1, 1, 0]);
+  assert.equal((await fx.service.invoke(person(), observationActions.settingsGet, {})).evaluation_holds.count, 0);
+
+  // Releasing an already-released hold is a no-op and must not notify again.
+  const repeat = await fx.service.invoke(person(), observationActions.holdsRelease, { hold_id: "hold-sse-1" });
+  assert.deepEqual(repeat, { released_hold_ids: [], released_record_count: 0 });
+  assert.deepEqual(seenCounts, [1, 1, 0]);
 });

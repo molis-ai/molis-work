@@ -71,6 +71,8 @@ test("Shelf's Home action reads real Office and PDF copies through the material 
       const note = await runWithLocale(locale, () => subjectReader.invoke(shelfActions.subject, { subject_id: doc.item_id }));
       assert.equal(note.content, words.messages["shelf.subject.document"]);
       assert.ok(note.content.includes("shelf.documents.read"));
+      const { recipes } = await runWithLocale(locale, () => person.invoke(shelfActions.snapshot, {}));
+      assert.equal(recipes.find(recipe => recipe.recipe === "translate")?.default_choice, locale, "a translation goes into the reader's own language unless they pick another");
     }
     const first = await reader.invoke(shelfActions.readDocument, { subject_id: doc.item_id, page_size: 10 });
     assert.deepEqual(first.subject, { kind: "shelf_item", id: doc.item_id });

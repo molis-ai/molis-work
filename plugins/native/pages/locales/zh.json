@@ -137,6 +137,7 @@
     "pages.directory.summary": "撰写与整理文档，支持导出 Word、Markdown 或 PDF。",
     "pages.directory.view-comments": "评论与备注",
     "pages.doc.back": "返回文档列表",
+    "pages.doc.discard-confirm": "放弃新建并删除这篇空白文档？删除后无法恢复。",
     "pages.doc.delete-confirm": "删除这篇文档及其评论？删除后无法恢复。",
     "pages.doc.name": "文档",
     "pages.doc.untitled": "无标题",

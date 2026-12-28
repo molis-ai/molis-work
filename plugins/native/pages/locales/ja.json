@@ -137,6 +137,7 @@
     "pages.directory.summary": "ドキュメントを作成・整理し、Word・Markdown・PDF 形式で書き出せます。",
     "pages.directory.view-comments": "コメントとメモ",
     "pages.doc.back": "ドキュメント一覧に戻る",
+    "pages.doc.discard-confirm": "新規作成を取り消して、この空のドキュメントを削除しますか？削除すると元に戻せません。",
     "pages.doc.delete-confirm": "このドキュメントとコメントを削除しますか？削除すると元に戻せません。",
     "pages.doc.name": "ドキュメント",
     "pages.doc.untitled": "無題",

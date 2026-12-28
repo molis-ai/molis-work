@@ -124,10 +124,11 @@ body.immersive-workbench .cognia-list > [data-cognia-empty] > .mw-empty { margin
 /* A material on its sheet. The text keeps the list's and the input's edges; what it cites and mentions stands beside it, or under it where there is no room. */
 .cognia-workspace > .plugin-stage-detail-bar { position: relative; }
 .cognia-bar-set { display: contents; &[hidden] { display: none; } }
-.cognia-reading { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; display: grid; grid-template-columns: minmax(24px, 1fr) minmax(0, 680px) minmax(24px, 1fr); align-content: start; padding-block: 32px 72px; overflow-wrap: anywhere; }
+.cognia-reading { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; display: grid; --aside: 24px;
+  grid-template-columns: clamp(24px, var(--mw-page-center, 50%) - 340px, 100% - 680px - var(--aside)) minmax(0, 680px) minmax(var(--aside), 1fr); align-content: start; padding-block: 32px 72px; overflow-wrap: anywhere; }
 .cognia-page { grid-column: 2; min-width: 0; }
 .cognia-workspace > .mw-heading-index:not([hidden],[data-compact]) + .cognia-reading {
-  grid-template-columns: minmax(24px, 1fr) minmax(0, 680px) minmax(52px, 1fr);
+  --aside: 52px;
 }
 .cognia-reading :is(h2,h3,h4,h5,h6)[tabindex="-1"]:focus-visible { outline: var(--focus-stroke); outline-offset: 3px; border-radius: 3px; }
 .cognia-title { margin: 0 0 8px; font-size: 24px; line-height: 1.35; font-weight: var(--weight-title, 600); letter-spacing: -.02em; }
@@ -167,6 +168,7 @@ body.immersive-workbench .cognia-list > [data-cognia-empty] > .mw-empty { margin
 }
 @container plugin-stage (min-width: 1160px) {
   .cognia-reading { container-type: size; }
+  .cognia-workspace .cognia-reading:has(.cognia-aside:not([hidden])) { --aside: 240px; }
   .cognia-aside { grid-area: 1 / 3; align-self: start; position: sticky; top: 0; max-width: 248px; max-height: max(44px, 100cqh - 68px); margin: 68px 0 0 40px; padding: 0 16px 0 8px; overflow: auto; }
   .mw-heading-index:not([hidden]) + .cognia-reading .cognia-aside { padding-right: 52px; }
 }

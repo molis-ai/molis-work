@@ -349,3 +349,26 @@ test("PEQ-14 runtime integration accepts clean v1 receipts and refuses receipts 
   assert.equal(await readFile(join(receipts, "grok-build.json"), "utf8"), foreignText, "a foreign receipt is refused and preserved byte for byte");
   await assert.doesNotReject(filesystem.stat(target));
 });
+
+test("a removal preview lists only existing entries, and a later registration needs a new preview", async t => {
+  const f = await fixture(t), runtime = f.service(), client = "runtime:codex";
+  const connect = await runtime.prepare("codex", "connect");
+  const confirm = (plan_id: string) => runtime.confirm({ runtime_id: "codex", plan_id, decision: "confirmed" });
+  assert.equal((await confirm(connect.plan_id)).status, "connected");
+  const owned = await runtime.prepare("codex", "remove");
+  assert.ok(owned.changes.some(change => change.kind === "client_credential"));
+  changeMcpClientCredential(f.home, client, "remove");
+  const missing = await runtime.prepare("codex", "remove");
+  assert.equal(missing.status, "ready");
+  assert.deepEqual(missing.changes.map(change => change.kind), ["runtime_config", "ownership_receipt"]);
+  assert.notEqual(missing.plan_id, owned.plan_id);
+  const config = await readFile(f.config, "utf8");
+  changeMcpClientCredential(f.home, client, "connect");
+  assert.equal((await confirm(missing.plan_id)).status, "stale");
+  assert.equal(hasMcpClientCredential(f.home, client), true);
+  assert.equal(await readFile(f.config, "utf8"), config);
+  changeMcpClientCredential(f.home, client, "remove");
+  const current = await runtime.prepare("codex", "remove");
+  assert.equal((await confirm(current.plan_id)).status, "removed");
+  assert.equal(hasMcpClientCredential(f.home, client), false);
+});

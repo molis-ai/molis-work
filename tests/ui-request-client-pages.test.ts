@@ -13,6 +13,7 @@ import { createLocalHostWorkbenchRenderer, installHostUiText } from "@molis-ai/m
 import { htmlLang } from "@molis-ai/molis-work-app-local-host/testing";
 import { readText, runWithLocale } from "@molis-ai/molis-work-host-base";
 import { UI_REQUEST_CLIENT_SCRIPT } from "@molis-ai/molis-work-ui-host";
+import { escapeHtml } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { MICRO_INTERACTION_CLIENT_SCRIPT, STATE_RING_CLIENT_SCRIPT, COPY_FEEDBACK_CLIENT_SCRIPT, FEEDBACK_CLIENT_SCRIPT, FIELD_FIT_CLIENT_SCRIPT, FIELD_FIT_STYLES, VISUAL_FOUNDATION_CLIENT_SCRIPT } from "@molis-ai/molis-work-design-system";
 
 // The platform's stable keys use the same text provider as the running Host.
@@ -144,6 +145,22 @@ test("R14 batch 108 a chord-summoned plugin the personal space has not enabled o
     "a project that has not enabled it is not offered it here");
   assert.equal(renderer.renderSideViewDocument({ projectPluginId: builtinPluginUuid("lingguang"), viewId: "side", projectId: "personal", routePrefix: "/projects/personal", enabled: [builtinPluginUuid("schedule")], directory: pagePluginDirectory(), controlToken: TOKEN }), null,
     "a plugin without a chord is not offered");
+});
+
+test("the personal space offers the plugin by its name, even when the side tab has a different title", () => {
+  const plugin = builtinPluginUuid("issues");
+  for (const tag of ["en", "ja", "zh"] as const) runWithLocale(tag, () => {
+    const name = "Calendar <Team>", title = "Next week";
+    const html = renderer.renderSideViewDocument({ projectPluginId: plugin, viewId: "week", projectId: "personal",
+      routePrefix: "/projects/personal", enabled: [], controlToken: TOKEN,
+      directory: [{ plugin_id: plugin, name, ui: { views: [{ view_id: "week", slot: "side", title, keys: "Mod+Shift+I" }] } }] });
+    assert.ok(html);
+    assert.ok(html.includes(`<title>${title} · Molis Work</title>`));
+    const question = readText("workbench.side-view.enable-personal", { plugin: name });
+    assert.ok(question.includes(name));
+    assert.ok(html.includes(`<p>${escapeHtml(question)}</p>`));
+    assert.ok(!html.includes("<Team>"));
+  });
 });
 
 // The compiled frame is exercised through a real button and the shell announcer in plugin-theme-controls.e2e.test.ts.

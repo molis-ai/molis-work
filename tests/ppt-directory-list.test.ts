@@ -32,6 +32,7 @@ test("the directory lists presentations by last edit", async t => {
   }],
   });
   assert.deepEqual(await boundActions.invoke(pptActions.directoryList, { limit: 2 }), {
+    tools: { page: "directory", search: { key: "common.directory-list.search" } },
     sections: [{ rows: [{ id: first.id, title: "Workshop outline", kind: "presentation" }, { id: blank.id, title: "未命名演示稿", kind: "presentation" }] }], more: 0,
   });
 });

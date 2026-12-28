@@ -7878,6 +7878,7 @@
     "workbench.arrange.tidy.compare": "Before and after",
     "workbench.arrange.tidy.before": "Current",
     "workbench.arrange.tidy.after": "After",
+    "workbench.arrange.new-empty": "Create empty project",
     "workbench.context-onboarding.another-folder": "Another folder",
     "workbench.context-onboarding.any-time": "Any time",
     "workbench.context-onboarding.begin": "Begin",

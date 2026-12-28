@@ -7224,6 +7224,7 @@
     "workbench.arrange.tidy.compare": "変更前後の比較",
     "workbench.arrange.tidy.before": "現在",
     "workbench.arrange.tidy.after": "変更後",
+    "workbench.arrange.new-empty": "空のプロジェクトを作成",
     "workbench.context-onboarding.another-folder": "別のフォルダー",
     "workbench.context-onboarding.any-time": "全期間",
     "workbench.context-onboarding.begin": "開始",

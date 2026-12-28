@@ -7269,6 +7269,7 @@
     "workbench.arrange.tidy.compare": "调整前后对比",
     "workbench.arrange.tidy.before": "当前",
     "workbench.arrange.tidy.after": "调整后",
+    "workbench.arrange.new-empty": "建空项目",
     "workbench.context-onboarding.another-folder": "其他文件夹",
     "workbench.context-onboarding.any-time": "全部时间",
     "workbench.context-onboarding.begin": "开始",

@@ -89,7 +89,7 @@ export function renderContextOnboarding(options: MolisWorkOnboardingRenderOption
   return shell.document({
     title: `${uiText.text("workbench.context-onboarding-renderer.start-existing-work")} · Molis Work`, screen: "onboard", controlToken: options.controlToken ?? "",
     bodyAttrs: ` data-onboarding-mode="${options.mode}"${options.resuming ? " data-resuming" : ""}`,
-    titlebar: { tools: false, skip: { label, short: uiText.text("workbench.arrange.skip") } }, stage, bar: shell.bar({ kind: "onboard" }),
+    titlebar: { tools: false, skip: { label, short: uiText.text(options.projectId || options.mode === "first_run" ? "workbench.arrange.skip" : "workbench.arrange.new-empty") } }, stage, bar: shell.bar({ kind: "onboard" }),
     after: `<template id="cx-caption">${shell.caption()}</template><template id="cx-wordmark">${shell.wordmark()}</template>${ARRIVAL_CLIENT_TAGS}`,
     scripts: `${ANCHORED_MENU_CLIENT_SCRIPT}${CONTEXT_ONBOARDING_CLIENT}`,
   });

@@ -183,6 +183,7 @@ class FakeElement {
     this.classList = new FakeClassList(this);
     const self = this;
     this.dataset = new Proxy({} as Record<string, string>, {
+      has(_, prop) { return typeof prop === "string" && self.attributes.has(`data-${camelToKebab(prop)}`); },
       get(_, prop) {
         if (typeof prop !== "string") return undefined;
         return self.attributes.get(`data-${camelToKebab(prop)}`);
@@ -557,6 +558,7 @@ const molisWorkRequestMock = Object.assign(
 
 Object.assign(globalThis, {
   document: doc,
+  getComputedStyle: (node: FakeElement) => ({ getPropertyValue: (name: string) => node.style[name] ?? "" }),
   window: {
     setTimeout: globalThis.setTimeout.bind(globalThis),
     clearTimeout: globalThis.clearTimeout.bind(globalThis),
@@ -571,6 +573,7 @@ Object.assign(globalThis, {
     molisToast: () => {},
     molisCopy: async () => {},
   },
+  ResizeObserver: class { observe() {} disconnect() {} },
   Option: FakeOption,
   Element: FakeElement,
   HTMLElement: FakeElement,
@@ -1079,20 +1082,24 @@ test("inline matter materials ignore stale replies, distinguish errors from empt
   const { createDetailReader } = await import("../apps/workbench/src/browser/matters/details.js");
   const state = { things: new Map(), failed: new Set<string>() };
   const calls: string[] = [], warnings: unknown[] = [];
-  let reply!: (value: unknown) => void;
-  const delayed = new Promise<unknown>(resolve => { reply = resolve; });
+  type Contents = { entries: import("../apps/workbench/src/browser/mainline-ui.js").MainlineContentEntryView[] };
+  let reply!: (value: Contents) => void;
+  const delayed = new Promise<Contents>(resolve => { reply = resolve; });
   const reader = createDetailReader({
-    async call<T>(_path: string, body: Record<string, unknown>): Promise<T> {
-      calls.push(String(body.item_id));
-      if (calls.length === 1) return await delayed as T;
+    async read(id) {
+      calls.push(id);
+      if (calls.length === 1) return delayed;
       if (calls.length === 2) throw makeError("temporarily unavailable");
-      return { entries: [] } as T;
+      return { entries: [] };
     },
     toast: error => warnings.push(error),
   }, state, () => {});
   const older = reader.load("guide");
   await reader.load("guide");
-  reply({ entries: [{ title: "No longer shared" }] });
+  reply({ entries: [{
+    title: "No longer shared", subject: { kind: "work_item", id: "old" }, state: "ok", origin: "held",
+    removable: true, kind_label: "Item", plugin_title: null, open: null,
+  }] });
   await older;
   assert.equal(state.things.has("guide"), false, "the older list must not reappear after the newer read failed");
   assert.equal(state.failed.has("guide"), true);
@@ -1189,6 +1196,45 @@ test("the matters asked for by a page opened with the window are not read a seco
   await flush();
 });
 
+test("closing a pending matter picker keeps its late results out of the next matter", async () => {
+  resetEnv();
+  const root = doc.createElement("div");
+  root.dataset.sideItemContents = "";
+  doc.body.append(root);
+  const slow = Promise.withResolvers<unknown>(), writes: unknown[] = [], errors: unknown[] = [];
+  const sources = (id: string) => ({ sources: [{ id: "notes", title: "Notes", state: "ready",
+    page: { entries: [{ title: id, subject: { kind: "note", id } }] } }] });
+  let first = true;
+  requestHandler = async (url, init) => {
+    if (url === "/api/side/files/sources?first_pages=1") {
+      if (first) { first = false; return slow.promise; }
+      return sources("Fresh");
+    }
+    writes.push({ url, body: init?.body });
+    return {};
+  };
+  const contents = mountWorkItemContents({
+    route: p => p, showToast: (message, error) => { if (error) errors.push(message); },
+    openItem() {}, openBeside() {}, openObject: async () => true, refreshMainline: async () => {},
+  })!;
+  const dialog = "[data-mainline-pick-object-dialog]";
+  const pending = contents.openPickObject("a", []);
+  assert.ok(doc.querySelector(dialog)?.open);
+  doc.querySelector("[data-pick-close]")!.click();
+  await contents.openPickObject("b", []);
+  slow.resolve(sources("Old"));
+  await pending;
+  assert.equal(doc.querySelectorAll(dialog).length, 1);
+  assert.ok(doc.querySelector(dialog)?.textContent.includes("Fresh"));
+  assert.ok(!doc.querySelector(dialog)?.textContent.includes("Old"));
+  doc.querySelector("[data-pick-obj]")!.click();
+  await flush();
+  assert.deepEqual(writes, [{ url: "/api/mainline/holds/bind",
+    body: { subject: { kind: "note", id: "Fresh" }, target: { kind: "work_item", id: "b" } } }]);
+  assert.deepEqual(errors, []);
+  assert.equal(doc.querySelector(dialog), null);
+});
+
 test("work-item contents keeps last good list on refresh failure and never fakes empty on initial failure", async () => {
   resetEnv();
   const root = doc.createElement("div");
@@ -1228,6 +1274,67 @@ test("work-item contents keeps last good list on refresh failure and never fakes
   assert.ok(root.textContent.includes("Roadmap"), "refresh failure must preserve existing entries");
   assert.equal(root.querySelector("[data-side-ic-empty]"), null);
   assert.ok(root.querySelector("[data-ic-error]"));
+});
+
+test("matter preview isolates slow reads and errors by item, and only accepting a suggestion binds it", async () => {
+  resetEnv();
+  const { createMatterContents } = await import("../apps/workbench/src/browser/matters/related.js");
+  const page = Object.assign(doc.createElement("main"), { clientWidth: 1100 });
+  page.style["--side-panel-width"] = "209px";
+  doc.body.append(page);
+  const trigger = (id: string) => {
+    const button = doc.createElement("button");
+    button.setAttribute("data-mt-refs", id);
+    page.append(button);
+    return button;
+  };
+  const first = trigger("a"), second = trigger("b"), requests: { path: string; body: unknown }[] = [];
+  const material = (id: string, title: string) => ({ subject: { kind: "note", id }, title, state: "ok", origin: "held", removable: true });
+  let resolveFirst!: (response: unknown) => void;
+  const pending = new Promise(resolve => { resolveFirst = resolve; });
+  let offline = true;
+  const contents = createMatterContents({
+    view: {
+      read: () => ({ mainline: { items: [] }, resolved: { a: { title: "Venue", state: "ok" }, b: { title: "Tickets", state: "ok" } } }),
+      refresh: async () => null,
+    },
+    call: async (path: string, body: { item_id?: string }) => {
+      requests.push({ path, body });
+      if (!body.item_id) return {};
+      if (body.item_id === "a") return pending;
+      if (offline) throw new Error("offline");
+      return {
+        entries: [material("list", "Guest list"), { ...material("private", "Hidden title"), state: "denied" }],
+        suggestions: [{ ...material("invite", "Invitation"), removable: false, reason: "updated" }],
+      };
+    },
+    undoable() {},
+  } as unknown as Parameters<typeof createMatterContents>[0]);
+  contents.mount(page as unknown as HTMLElement);
+  first.click(); second.click();
+  await flush();
+  const panel = page.querySelector("#mt-contents")!;
+  assert.ok(panel.open && panel.hasAttribute("data-pinned"));
+  assert.ok(panel.querySelector("[data-ref-retry]"));
+  offline = false;
+  panel.querySelector("[data-ref-retry]")!.click();
+  await flush();
+  resolveFirst({ entries: [material("stale", "Venue address")] });
+  await flush();
+  assert.equal(panel.querySelector("#mt-owner")?.textContent, "Tickets");
+  assert.ok(panel.textContent.includes("Guest list") && panel.textContent.includes("Invitation"));
+  assert.ok(!panel.textContent.includes("Hidden title") && !panel.textContent.includes("Venue address"));
+  assert.ok(requests.every(one => one.path === "/api/mainline/items/contents/view"));
+  panel.querySelector("[data-ref-link]")!.click();
+  await flush();
+  assert.deepEqual(requests.at(-1), { path: "/api/mainline/holds/bind", body: { subject: { kind: "note", id: "invite" }, target: { kind: "work_item", id: "b" } } });
+  panel.querySelector("[data-ref-close]")!.click();
+  assert.equal(panel.open, false);
+  assert.equal(doc.activeElement, second);
+  first.click(); contents.mount(null);
+  await flush();
+  assert.equal(panel.isConnected, false);
+  assert.equal(panel.open, false);
 });
 
 test("project-position shows error with retry on failure and keeps last good rows on refresh failure", async () => {

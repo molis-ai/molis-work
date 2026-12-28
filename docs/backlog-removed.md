@@ -31,6 +31,8 @@
 | BL-delete-files-writer-worktrees | 已完成 | 2026-12-28，删项目并选连同文件删除时，默认输出文件夹旁边写手用过的副本一起删，不动别的项目的；仓库登记随文件夹里的 `.git` 一起没有了。路上遇到链接就不删、留着重试，见 [S-102](system/security-invariants/S-102.md)。本人自己关联的文件夹旁边的副本不在此列，那些文件夹不随项目删。 |
 | BL-first-screen-pty-client | 已完成 | 2026-12-28 核对：助理终端、角色导入和插件页都在打开终端时才加载 `/desktop/pty-client.js`；`tests/assistant-terminal.e2e.test.ts` 与 `tests/settings-modules.e2e.test.ts` 验证没打开时不加载。 |
 | BL-board-refresh-size | 接口已删除 | 2026-12-28 核对：`/api/board/refresh` 随 [#3402](https://github.com/molis-ai/molis-work/pull/3402) 删除，产品代码里已没有调用。 |
+| BL-532 | 不再需要 | 2026-12-28 核对：保留了哪些规则已在卸载结果里说明（BL-915）；插件带来的规则只能用在它自己声明的用途上，别处选不到（`judgment-uses.ts` 的 `other_use`），卸载时没有另外的绑定会丢。确认框已说明数据会一并删除。 |
+| BL-b35-stored-text-keys | 已完成 | 2026-12-28 核对：引导读不了外部会话的原因已存键（`context-onboarding-sources.ts` 的 `sessionReadRefusal`）；看图能力没标注时的提示已是平台唯一一条英文内部提示 `vision.unmarked`。 |
 | BL-studio-replaced-package-error | 已完成 | 2026-12-28 核对：[#3496](https://github.com/molis-ai/molis-work/pull/3496) 起先核对是不是同一份构建，再判断有没有构建；`tests/plugin-studio-build.test.ts` 分别验证目录移开和换新两种情形。 |
 | BL-platform-live-announcer | 已完成 | 2026-12-28，播报原语已随 [#2524](https://github.com/molis-ai/molis-work/pull/2524) 进平台；最后一处在同一行上切换角色的审批卡改用它。各页面自己固定角色的状态行保留。 |
 | BL-945 | 委托验收通过 | 2026-12-26，[状态环在组件板与 Goals 中的呈现](qa/2026-12-26/backlog-acceptance.md)。 |

@@ -291,6 +291,12 @@ test("Home 插件页打开模型设置，经过账号连接和关闭再打开都
   await click("[data-home-model-back]");
   const restored = field + "?.value === 'draft-input' && document.querySelector('[data-home-model-status]').hidden";
   await waitFor(restored);
+  // Navigating to /settings/subscription inside the modal preserves unsaved model drafts on Back.
+  assert.equal(await open("/settings/subscription"), false);
+  await waitFor("document.querySelector('[data-home-model-content] [data-subscription-settings]')?.checkVisibility()");
+  assert.equal(await evaluate("location.pathname"), "/plugins/" + SHELF_PLUGIN_ID);
+  await click("[data-home-model-back]");
+  await waitFor(restored);
   await click("[data-home-model-close]");
   await waitFor("!document.querySelector('[data-home-model-settings]').open");
   assert.equal(await open(models), false);
@@ -899,6 +905,12 @@ test("Home reuses the model panel, recovers a detached credit read and revalidat
   await reopen(true);
   assert.equal(await evaluate("homeReads.length"), 3);
   await evaluate("finishHome(2)");
+  // Clicking the real Manage Subscription anchor stays inside the Home modal and reuses the model panel on Back.
+  await click("[data-home-model-content] [data-managed-subscribe]");
+  await waitFor("document.querySelector('[data-home-model-content] [data-subscription-settings]')?.checkVisibility()");
+  assert.equal(await evaluate("location.pathname"), "/plugins/" + SHELF_PLUGIN_ID);
+  await click("[data-home-model-back]");
+  await waitFor(loaded + " && homeCard.isConnected");
 });
 
 test("default and undo reconcile fallback without replacing an unfinished judgment key", async t => {

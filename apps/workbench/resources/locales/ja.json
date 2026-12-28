@@ -2625,6 +2625,7 @@
     "workbench.subscription.loading": "読み込み中…",
     "workbench.subscription.saving": "注文を作成中…",
     "workbench.subscription.empty": "まだ記録がありません",
+    "workbench.subscription.empty-loaded": "読み込み済みの記録に一致する項目はありません。続きを読み込んで確認できます。",
     "workbench.subscription.retry": "再試行",
     "workbench.subscription.offline": "契約情報を取得できません。後でもう一度お試しください。",
     "workbench.subscription.nocatalog": "プランを取得できません。更新してください。",

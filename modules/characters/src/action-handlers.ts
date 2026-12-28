@@ -136,7 +136,7 @@ function recordHandlers(drafts: CharactersService) {
   };
 }
 
-type WriteCharacter = <T>(operation: () => T, ...targets: (string | undefined)[]) => Promise<T>;
+type WriteCharacter = <T>(operation: (alsoAuthorize: (id: string) => void) => T, ...targets: (string | undefined)[]) => Promise<T>;
 type CatalogOf = ReturnType<CharactersService["roles"]["catalog"]>;
 
 /**
@@ -198,21 +198,25 @@ function roleHandlers(drafts: CharactersService, projectId: string, write: Write
       if (inspectCharacterTemplateAdoption(adopted).length) throw characterErrors.invalid("Invalid character template for adoption", { key: "workbench.characters.error.template-invalid" });
       return write(() => {
         // The wait before the write may have outlived the Plugin.
-        roles.readablePluginContent(projectId, { kind: "plugin", plugin_id, role_id });
+        const current = roles.readablePluginContent(projectId, { kind: "plugin", plugin_id, role_id });
+        if (current.title !== title || current.instructions !== instructions) throw characterErrors.conflict("Plugin role changed during adoption", { key: "common.error.conflict" });
         return roles.adopt(projectId, adopted, content => drafts.insertSaved(content));
       }, "create");
     },
     revertTemplate: async (input: CharacterTemplateRevertInput): Promise<CharacterTemplateRevertResult> => {
       const { found, role } = roles.createdBy(projectId, input);
       if (!role) return { outcome: found ? "kept" : "missing", role: null };
-      return write(() => roles.revertAdoption(projectId, input, id => { drafts.setState(id, "tombstoned"); }), role.kind === "personal" ? role.character_id : role.member_id);
+      return write(alsoAuthorize => roles.revertAdoption(projectId, input, role, id => {
+        alsoAuthorize(id);
+        drafts.setState(id, "tombstoned");
+      }), role.kind === "personal" ? role.character_id : role.member_id);
     },
     fromTemplate: async (input: CharacterTemplateAdoptionInput) => {
       if (inspectCharacterTemplateAdoption(input).length) throw characterErrors.invalid("Invalid character template for adoption", { key: "workbench.characters.error.template-invalid" });
       const target = input.selection.kind === "reuse"
         ? (input.selection.role.kind === "personal" ? input.selection.role.character_id : input.selection.role.member_id)
         : "create";
-      return write(() => roles.adopt(projectId, input, content => drafts.insertSaved(content), drafts.list()), target);
+      return write(alsoAuthorize => roles.adopt(projectId, input, content => drafts.insertSaved(content), { records: drafts.list(), authorize: alsoAuthorize }), target);
     },
   };
 }
@@ -238,7 +242,10 @@ export function createCharactersActionHandlers(ports: CharactersActionPorts, run
     await beforeWrite();
     return drafts.transaction(() => {
       check();
-      const result = operation();
+      // A template may identify an existing original only once the transaction sees the current library.
+      const result = operation(id => {
+        if (!requiredTargets.includes(id)) { requiredTargets.push(id); check(); }
+      });
       check();
       return result;
     });
@@ -272,7 +279,7 @@ export function createCharactersActionHandlers(ports: CharactersActionPorts, run
       const result = drafts.import(imports().source(candidate_id), selection, existing);
       return { ...result, character: characterBrowserPreview(result.character) };
     }, existing?.character_id ?? "create"),
-    sourceFile: (input: CharacterSourceFileInput) => characterFilePreview(drafts.get(input.id)?.import_snapshot, input),
+    sourceFile: (input: CharacterSourceFileInput) => characterFilePreview(drafts.roles.content(null, { kind: "personal", character_id: input.id }).content.import_snapshot, input),
     kitReport: async (locale?: ActionLocale): Promise<KitReport> => {
       const catalog = drafts.roles.catalog(runtime.projectId, drafts.list()), link = runtime.kitManage?.(locale), manage = link ? { manage: link } : {};
       const originals = await Promise.all(catalog.originals.map(async entry => {

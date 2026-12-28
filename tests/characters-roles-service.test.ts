@@ -178,6 +178,120 @@ test("ROLE-09: personal work can use roles: the person's default resolves and a 
   assert.equal(service.roles.snapshot(PERSONAL_SPACE_PROJECT_ID, { kind: "personal", character_id: mine.character_id }).instructions, content.instructions);
 });
 
+function adoption(t: { after(callback: () => void): void }, mayEdit = (_id: string) => true) {
+  const service = space(t), origin = { source: { kind: "saved", setup_id: "notes" }, part_id: "editor" } as const;
+  const handlers = createCharactersActionHandlers({ actorId: "actor-a", open: () => ({ service, close() {} }), mayEdit }, { projectId: PROJECT });
+  t.after(() => handlers.dispose());
+  const create = (layer: "personal" | "project", title = content.title) => handlers.fromTemplate({
+    origin, request_id: "first", layer, selection: { kind: "create" },
+    template: { title: { literal: title }, instructions: content.instructions, host_tools: content.host_tools },
+  });
+  const revert = (layer: "personal" | "project") => handlers.revertTemplate({ adopt_request_id: "first", layer });
+  return { service, handlers, create, revert, origin };
+}
+
+test("undoing a project template leaves the person's chosen default available for new tasks", async t => {
+  const { service, create, revert } = adoption(t);
+  const { role } = await create("project");
+  assert.equal(role.layer, "project");
+  const original = role.current.original;
+  service.roles.setDefault(null, { layer: "personal", selection: original });
+  await revert("project");
+  assert.deepEqual(service.roles.effective(null), { kind: "role", source: "personal", role: original });
+});
+
+for (const layer of ["personal", "project"] as const) {
+  test(`a later explicit reuse of a ${layer} role prevents its creator's earlier undo`, async t => {
+    const { service, handlers, origin, create, revert } = adoption(t);
+    const { role } = await create(layer);
+    const other = { request_id: "other", origin: { ...origin, part_id: "another-role" } };
+    if (role.layer === "project") {
+      await handlers.fromTemplate({ ...other, layer: "project", selection: { kind: "reuse", role: { kind: "project", member_id: role.current.member_id } } });
+    } else {
+      await handlers.fromTemplate({ ...other, layer: "personal", selection: { kind: "reuse", role: role.current } });
+    }
+    assert.deepEqual(await revert(layer), { outcome: "kept", role: null });
+    assert.equal(service.roles.snapshot(PROJECT, role.current).instructions, content.instructions);
+  });
+}
+
+test("a newly disabled member cannot be reused, but an existing receipt still replays", async t => {
+  const { service, handlers, origin, create } = adoption(t);
+  const { role } = await create("project");
+  assert.equal(role.layer, "project");
+  const member_id = role.current.member_id;
+  const reuse = { request_id: "before", origin, layer: "project", selection: { kind: "reuse", role: { kind: "project", member_id } } } as const;
+  const receipt = await handlers.fromTemplate(reuse);
+  service.roles.setMemberState(PROJECT, member_id, "disabled");
+  assert.deepEqual(await handlers.fromTemplate(reuse), receipt);
+  await assert.rejects(handlers.fromTemplate({ ...reuse, request_id: "after" }), { code: "characters.disabled" });
+  assert.deepEqual(service.roles.read(PROJECT, [{ by: "request", layer: "project", request_id: "after" }]), [{ kind: "missing" }]);
+});
+
+test("restoring a member after removing it makes the earlier template undo stale", async t => {
+  const { service, create, revert } = adoption(t);
+  const { role } = await create("project");
+  assert.equal(role.layer, "project");
+  const id = role.current.member_id;
+  service.roles.setMemberState(PROJECT, id, "removed");
+  service.roles.setMemberState(PROJECT, id, "active", true);
+  assert.equal((await revert("project")).outcome, "kept");
+  assert.equal(service.roles.memberRole(PROJECT, id)?.state, "active");
+});
+
+test("the edit grant for a matching original still applies when a template adds it as a member", async t => {
+  const { service, create } = adoption(t, id => id === "create");
+  service.create(content);
+  await assert.rejects(create("project"), refused("actions.forbidden"));
+  assert.deepEqual(service.roles.memberIds(PROJECT), []);
+});
+
+test("undoing a template checks the original too and leaves both roles intact if permission is missing", async t => {
+  let denied: string | undefined;
+  const { service, create, revert } = adoption(t, id => id !== denied);
+  const { role } = await create("project");
+  assert.equal(role.layer, "project");
+  denied = role.current.original.character_id;
+  await assert.rejects(revert("project"), refused("actions.forbidden"));
+  assert.deepEqual(service.roles.memberRole(PROJECT, role.current.member_id), role);
+  denied = undefined;
+  assert.equal((await revert("project")).outcome, "removed");
+});
+
+test("project undo keeps an original separately adopted as a personal role", async t => {
+  const { service, handlers, create, revert, origin } = adoption(t);
+  const { role } = await create("project");
+  assert.equal(role.layer, "project");
+  const original = role.current.original;
+  await handlers.fromTemplate({ origin, request_id: "also-mine", layer: "personal", selection: { kind: "reuse", role: original } });
+  assert.equal((await revert("project")).outcome, "removed");
+  assert.equal(service.roles.snapshot(null, original).instructions, content.instructions);
+});
+
+test("a restored original from the library and its member both survive undo after an edit", async t => {
+  const { service, create, revert } = adoption(t);
+  const original = service.create(content);
+  const { role } = await create("project");
+  assert.equal(role.layer, "project");
+  assert.equal(role.current.original.character_id, original.character_id);
+  service.setState(original.character_id, "disabled");
+  service.setState(original.character_id, "active");
+  assert.equal((await revert("project")).outcome, "kept");
+  assert.deepEqual(service.roles.memberRole(PROJECT, role.current.member_id), role);
+});
+
+test("a template cannot pick up extra rules from an imported original of the same name", async t => {
+  const { service, create } = adoption(t);
+  const path = "/fixture/AGENTS.md";
+  const imported = service.import({ runtime_id: "codex", config_root: "/fixture", captured_at: new Date().toISOString(),
+    rules: [{ path, content: "Local instructions", scope: "global" }], skills: [] }, { rule_paths: [path], skill_ids: [] });
+  const original = service.update(imported.character.character_id, content);
+  const { role } = await create("project");
+  assert.equal(role.layer, "project");
+  assert.notEqual(role.current.original.character_id, original.character_id);
+  assert.equal(service.roles.snapshot(PROJECT, role.current).import_snapshot, undefined);
+});
+
 test("ROLE-12: template adoption creates or reuses once per request, replays its receipt and refuses reuse after removal", async t => {
   const service = space(t), origin = { source: { kind: "package", plugin_id: "ee5e4d8b-2074-4fe2-93e3-287d9beb944a" }, part_id: "weekly-writer" } as const;
   const handlers = createCharactersActionHandlers({ actorId: "actor-a", open: () => ({ service, close: () => {} }), mayEdit: () => true },

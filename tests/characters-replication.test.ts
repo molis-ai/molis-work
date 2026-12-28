@@ -70,7 +70,11 @@ test("a named draft with empty instructions transfers after rejecting a foreign 
       const absent = openCharacters(homes[1]!, LOCAL_PERSON_ACTOR_ID);
       try { assert.equal(absent.service.get(draft.character_id), null); }
       finally { absent.close(); }
-      b.replica(context).receive({ ...outgoing, revision: 2 });
+      const malformed = structuredClone(outgoing.value) as { record: { state: unknown } };
+      malformed.record.state = ["active"];
+      b.replica(context).receive({ ...outgoing, value: malformed, revision: 2 });
+      assert.throws(() => b.replica(context).resolve(outgoing.key, "remote"), { code: "characters.sync_invalid" });
+      b.replica(context).receive({ ...outgoing, revision: 3 });
       b.replica(context).resolve(outgoing.key, "remote");
       const received = openCharacters(homes[1]!, LOCAL_PERSON_ACTOR_ID);
       try { assert.equal(received.service.get(draft.character_id)?.instructions, ""); }

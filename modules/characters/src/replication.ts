@@ -51,7 +51,7 @@ function parseRecord(value: unknown, id: string, actorId: string): { record: Cha
   const x = object(value);
   const { rest: extraRecord } = splitKnown(x, RECORD_REQUIRED, RECORD_OPTIONAL);
   if (x.character_id !== id || x.owner_actor_id !== actorId
-    || !["active", "disabled", "tombstoned"].includes(String(x.state))
+    || typeof x.state !== "string" || !["active", "disabled", "tombstoned"].includes(x.state)
     || !isIsoTimestamp(x.created_at) || !isIsoTimestamp(x.updated_at)) invalid();
   let parsed: ReturnType<typeof parseCharacterContent>;
   try { parsed = parseCharacterContent(x); } catch { invalid(); }

@@ -141,7 +141,8 @@ test("the line of matters is worked one thing at a time, comes along to a plugin
   const guide = await item({ name: "Update the guide" });
   await web.post(api("holds/bind"), { subject: { kind: "homebg_task", id: "gate" }, target: { kind: "work_item", id: guide.item_id } });
   const reminder = await item({ create_as: { kind: "todo_item", name: "Finish the reminder", date: day(0) }, request_id: "t1" });
-  await item({ create_as: { kind: "todo_item", name: "Follow up with the venue", date: day(3) }, request_id: "t2" });
+  const venue = "Follow up with the venue about the delivery entrance and weekend opening hours";
+  await item({ create_as: { kind: "todo_item", name: venue, date: day(3) }, request_id: "t2" });
   await item({ name: "Book the celebration dinner venue" });
   await browser.setViewport(1280, 860);
   const shot = async (name: string) => {
@@ -165,15 +166,18 @@ test("the line of matters is worked one thing at a time, comes along to a plugin
     assert.ok(await evaluate(`(() => {
       const menu = document.querySelector('[data-project-panel]');
       const row = menu.querySelector('[data-ml-path] [data-stop=ahead] [data-mt-ahead]');
-      const title = row?.querySelector('[data-mt-text]')?.getBoundingClientRect();
-      const date = row?.querySelector('time')?.getBoundingClientRect();
+      const label = row?.querySelector('[data-mt-text]'), time = row?.querySelector('time');
+      if (!label || !time?.textContent.trim()) return false;
+      const title = label.getBoundingClientRect(), date = time.getBoundingClientRect(), style = getComputedStyle(label);
       const panel = menu.getBoundingClientRect();
-      return title && date && panel.width === 364 && menu.scrollWidth <= menu.clientWidth &&
+      return panel.width === 364 && menu.scrollWidth <= menu.clientWidth &&
+        title.height > parseFloat(style.lineHeight) && label.scrollWidth <= label.clientWidth &&
+        style.paddingBlockStart === "0px" && style.paddingBlockEnd === "0px" &&
         title.width > 0 && date.width > 0 && panel.left <= title.left && title.right <= date.left && date.right <= panel.right &&
         title.top < date.bottom && date.top < title.bottom;
     })()`), "a dated matter keeps the title and date side by side inside the open project menu");
     const line = await said("[data-ml-path] .mt-title, [data-ml-path] .mt-row [data-mt-text]");
-    assert.deepEqual(line, ["Open at the east gate?", "Download two packages?", "Finish the reminder", "Follow up with the venue", "Book the celebration dinner venue"]);
+    assert.deepEqual(line, ["Open at the east gate?", "Download two packages?", "Finish the reminder", venue, "Book the celebration dinner venue"]);
     await shot("0-project-line");
     await click("[data-mainline-all]");
     await waitFor(`${title("now")} === 'Open at the east gate?'`);
@@ -181,7 +185,7 @@ test("the line of matters is worked one thing at a time, comes along to a plugin
     await waitFor("!document.querySelector('[data-ml-path] [data-task-decision]')");
     assert.match(await evaluate("document.querySelector('.mt-face [data-stop=now] .mt-lead').textContent"), /Update the guide.*Editor/s, "why it is first: whose it is and who stands still");
     assert.deepEqual(await said('.mt-face [data-stop="next"] [data-mt-text], .mt-face [data-stop="far"] [data-mt-text]'), ["Download two packages?", "Finish the reminder"]);
-    assert.deepEqual(await said('.mt-face [data-stop="ahead"] [data-mt-text]'), ["Follow up with the venue"]);
+    assert.deepEqual(await said('.mt-face [data-stop="ahead"] [data-mt-text]'), [venue]);
     assert.deepEqual(await said('.mt-face [data-stop="idle"] [data-mt-text]'), ["Book the celebration dinner venue"]);
     await shot("1-line");
   });

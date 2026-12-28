@@ -97,7 +97,7 @@ function mountLingguangWorkbench(root: HTMLElement): void {
     </dialog>
     <dialog class="mw-dialog creative-confirm" data-lingguang-link aria-label="${uiText("lingguang.action.link")}">
       <form class="creative-confirm-form" method="dialog">
-        <label class="lingguang-link-field">${uiText("lingguang.link.label")}<input class="mw-input" type="url" data-lingguang-link-input placeholder="https://" autocomplete="off"></label>
+        <label class="lingguang-link-field">${uiText("lingguang.link.label")}<textarea class="mw-textarea" inputmode="url" rows="2" data-lingguang-link-input placeholder="https://" autocomplete="off" spellcheck="false"></textarea></label>
         <div class="creative-confirm-actions">
           <button class="mw-btn mw-btn--ghost" type="button" data-lingguang-link-cancel>${uiText("lingguang.dialog.cancel")}</button>
           <button class="mw-btn mw-btn--primary" value="ok">${uiText("lingguang.link.read")}</button>

@@ -244,7 +244,7 @@ export function installMaterial(page: LingguangPage): void {
   };
 
   page.askLink = () => {
-    const dialog = el.linkDialog, input = required<HTMLInputElement>(dialog, "[data-lingguang-link-input]");
+    const dialog = el.linkDialog, input = required<HTMLTextAreaElement>(dialog, "[data-lingguang-link-input]");
     input.value = "";
     return askDialog(dialog, page.life, accepted => {
       const value = input.value.trim();

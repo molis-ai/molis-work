@@ -107,6 +107,14 @@ async function connectFirstLoopback(addresses: readonly LoopbackAddress[], url: 
   throw last;
 }
 
+// C-04: URL parsing can discard line breaks or encode a note as part of a request. Check the submitted
+// address before parsing it. Redirects and links supplied by web pages follow their own URL rules.
+function hasExtraText(value: string): boolean {
+  if (typeof value !== "string") return true;
+  const address = value.trim();
+  return /[\s\p{Cc}]/u.test(address) || /^https?:(?!\/\/)/iu.test(address);
+}
+
 /**
  * Reads one page on this machine as text, for a plugin that declared and holds `materials:fetch_local`. It is the public reader's
  * twin with a different address rule: the same redirect count, body bound and content types, no cookies, no credentials; it runs until
@@ -114,6 +122,7 @@ async function connectFirstLoopback(addresses: readonly LoopbackAddress[], url: 
  */
 export async function readMaterialLocalPage(input: string, options: MaterialLocalPageOptions = {}): Promise<MaterialExtraction> {
   options.signal?.throwIfAborted();
+  if (hasExtraText(input)) throw materialErrors.url("Expected a single local page URL", { key: "workbench.material.error.single-url" });
   const lookup = options.lookup ?? (hostname => dnsLookup(hostname, { all: true, verbatim: true }));
   const lifetime = createExecutionLifetime({ signal: options.signal });
   const { signal } = lifetime;
@@ -206,6 +215,7 @@ function coverage(issues: string[], sufficient: boolean): MaterialExtraction["co
 
 export async function readMaterialSource(source: string, options: MaterialSourceOptions = {}): Promise<MaterialSourceContent> {
   checkAborted(options);
+  if (hasExtraText(source)) throw materialSourceErrors.invalid_url("Expected a single source URL", { key: "workbench.material.error.single-url" });
   const url = validateMaterialPublicURL(source, options.pastedLink === source);
   const locale = sourceLocale();
   const headers = pageHeaders(locale);

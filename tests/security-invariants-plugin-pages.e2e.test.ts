@@ -520,14 +520,18 @@ test("C-04 D-19 a real workbench paste lets Shelf read the chosen local page thr
   await child.click("[data-shelf-side-more]");
   await child.click("[data-shelf-paste-clip]");
   const prompt = "[data-page-dialog=prompt]";
-  await browser.waitFor(`document.querySelector('${prompt} input') === document.activeElement`);
-  assert.equal(await browser.evaluate(`document.querySelector('${prompt} input').value`), "");
+  await browser.waitFor(`document.querySelector('${prompt} textarea') === document.activeElement`);
+  assert.equal(await browser.evaluate(`document.querySelector('${prompt} textarea').value`), "");
   // Route keyboard input back to the workbench after the pointer was used inside the opaque frame.
-  await browser.click(prompt + " input");
+  await browser.click(prompt + " textarea");
   // That click gives this side document's window the focus, and the side hands the focus to its plugin frame in the task after
   // (navigation.ts). The field the person clicked keeps it: in the task after that handoff, the text still goes into the field.
   assert.equal(await browser.evaluate(`(dispatchEvent(new Event('focus')), new Promise(resolve => setTimeout(() =>
-    resolve(document.hasFocus() && document.activeElement === document.querySelector('${prompt} input')))))`), true);
+    resolve(document.hasFocus() && document.activeElement === document.querySelector('${prompt} textarea')))))`), true);
+  const mixed = url + "\nEditorial notes";
+  await browser.command("Input.insertText", { text: mixed }, browser.sessionId);
+  assert.equal(await browser.evaluate(`document.querySelector('${prompt} textarea').value`), mixed);
+  await browser.evaluate(`document.querySelector('${prompt} textarea').select()`);
   await browser.command("Input.insertText", { text: url }, browser.sessionId);
   await browser.click(prompt + " button[type=submit]");
   await child.waitFor("[...document.querySelectorAll('.shelf-name')].some(row => row.textContent.includes('Company handbook D19'))");

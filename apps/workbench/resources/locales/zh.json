@@ -13365,6 +13365,7 @@
     "workbench.material.error.original-large-bytes": "原始文件超过本次读取上限（{limit} 字节）。请拆分文件后再试。",
     "workbench.material.error.original-changed": "原始文件已更改或重新登记。请确认所选文件后重新读取。",
     "workbench.material.error.url": "请输入有效的网页地址。",
+    "workbench.material.error.single-url": "请只输入一个完整的网址，去掉空格、换行和备注。",
     "workbench.material.error.public-url": "请使用不含账号或密码的公开网页链接。",
     "workbench.material.error.private-address": "这里无法读取本机或内网地址，请使用公开的网页链接。",
     "workbench.material.error.domain": "此处不允许读取 {domain} 的内容。",

@@ -1,9 +1,50 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { createServer } from "node:http";
 import { LINGGUANG_PLUGIN_ID as id } from "@molis-ai/molis-work-plugin-lingguang";
 import { openGoalBrowser } from "./fixtures/goal-browser.js";
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 import { pageText } from "./fixtures/page-text.js";
+
+test("pasting notes with a link preserves the line break and reads nothing until a single address is confirmed", { timeout: 90_000 }, async t => {
+  const browser = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { projectPlugins: ["lingguang"], requireChrome: true });
+  assert.ok(browser);
+  const { navigate, command, sessionId, projectId, origin } = browser;
+  const stage = await pluginFrameBrowser(t, browser, id);
+  const paths: string[] = [];
+  const server = createServer((request, response) => {
+    paths.push(request.url ?? "");
+    response.writeHead(200, { "content-type": "text/plain" });
+    response.end("The first gate leads to the station.");
+  });
+  await new Promise<void>((resolve, reject) => server.once("error", reject).listen(0, "127.0.0.1", resolve));
+  t.after(() => new Promise<void>(resolve => { server.closeAllConnections(); server.close(() => resolve()); }));
+  const address = server.address(); assert.ok(address && typeof address === "object");
+  const link = `http://127.0.0.1:${address.port}/guide`;
+  const paste = async (text: string) => {
+    await stage.click("#lingguang-page-more-button");
+    await stage.click("[data-lingguang-read-link]");
+    const field = "[data-page-dialog=prompt] textarea";
+    await browser.waitFor(`document.querySelector('${field}') === document.activeElement`);
+    await browser.click(field);
+    await command("Input.insertText", { text }, sessionId);
+    assert.equal(await browser.evaluate(`document.querySelector('${field}').value`), text);
+    await browser.click("[data-page-dialog=prompt] button[type=submit]");
+  };
+  for (const lang of ["zh", "en", "ja"] as const) {
+    await navigate(() => command("Page.navigate", { url: origin + "/locale?lang=" + lang + "&next=" + encodeURIComponent(`/projects/${projectId}/?openPlugin=${id}`) }, sessionId));
+    await stage.waitFor("document.querySelector('[data-lingguang-empty] strong')?.checkVisibility()");
+    await paste(link + "\nEditorial notes");
+    await stage.waitFor("document.querySelector('[data-lingguang-note].is-error')?.checkVisibility()");
+    const note = await stage.evaluate<string>("document.querySelector('[data-lingguang-note]').textContent");
+    assert.ok(note.includes(pageText(lang)("workbench.material.error.single-url")), note);
+    assert.deepEqual(paths, []);
+    assert.equal(await stage.evaluate("document.querySelectorAll('[data-lingguang-id]').length"), 0);
+  }
+  await paste(link);
+  await stage.waitFor("document.querySelector('[data-lingguang-body]')?.value.includes('The first gate leads to the station.')");
+  assert.deepEqual(paths, ["/guide"]);
+});
 
 test("PRR-12 RAC-135 Lingguang captures a spark in the stage and opens the saved text in the right panel", { timeout: 90_000 }, async t => {
   const browser = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { projectPlugins: ["lingguang", "todo"], requireChrome: true });

@@ -266,7 +266,8 @@ function createFrameMessageRouter(d: MessageRouterDeps, slot: ReturnType<typeof 
         const text = d.businessScope.visible && document.activeElement === frame ? await h.pasteDialog.prompt(uiText.text("workbench.plugin-frame.paste-material")) : null;
         if (!d.businessScope.alive) return;
         const value = text?.trim() || null;
-        d.takePasted(value && /^https?:\/\//iu.test(value) ? value : null);
+        // C-04: only a single URL can authorize a read. Return mixed text unchanged to the plugin.
+        d.takePasted(value && /^https?:\/\/[^\s\p{Cc}]+$/iu.test(value) ? value : null);
         port.postMessage({ type: "material-pasted", id: message.id, text: value } satisfies FrameDown);
       })();
       return;
@@ -352,7 +353,7 @@ function createFrameHandlers(ctx: {
 }) {
   const { root, frame, host, pack, effectivePack, scope, businessScope, port, route, grant, storagePrefix, staticFrame, settingsSlot, mount, slot, task, environment } = ctx;
   const { visible } = environment;
-  const pasteDialog = pageDialogs(businessScope, uiText.text, true);
+  const pasteDialog = pageDialogs(businessScope, uiText.text, true, { multiline: true });
   const interactionGate = createFrameInteractionGate({ frame, port, scope }), dragOut = dragOutLeave();
   const requests = frameRequests(port, grant.page_id, businessScope, { root, pluginId: pack.plugin_id, actionPath: new URL(route("/api/host/plugin-page-actions"), location.origin).pathname },
     value => { if (!businessScope.visible || !value || value !== ctx.getPasted()) return false; ctx.setPasted(null); return true; }, ctx.refused,

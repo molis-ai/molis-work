@@ -1,6 +1,6 @@
 {
-  "revision": "379af80682b6511619b0ff4cdf2b5c8ec92c4b02",
-  "generatedAt": "2026-12-28T03:30:32Z",
+  "revision": "f986f07054c834889e74ae0eba1c941c60a47fc8",
+  "generatedAt": "2026-12-28T03:40:41Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 3,
@@ -8965,7 +8965,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/379af80682b6511619b0ff4cdf2b5c8ec92c4b02/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/f986f07054c834889e74ae0eba1c941c60a47fc8/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10539,10 +10539,6 @@
       "title": "保留分段读取的原文，说明 PDF 截断与 Word 导入结果"
     },
     {
-      "number": 4377,
-      "title": "平台 · 统一目录支持在正文搜索、筛选及返回完整列表"
-    },
-    {
       "number": 4378,
       "title": "修复部分权限名导致连接服务无法登记、账号列表无法显示"
     },
@@ -10585,6 +10581,90 @@
     {
       "number": 4388,
       "title": "分别核对弹窗重复提交和界面观测请求"
+    },
+    {
+      "number": 4389,
+      "title": "在真实窄分栏下验证文档工具栏和 Coding 等待卡恢复"
+    },
+    {
+      "number": 4390,
+      "title": "修正成果引用的项目范围，部分来源读取失败时保留结果并可重试"
+    },
+    {
+      "number": 4392,
+      "title": "验证窄侧栏内折行原文的逐行可见范围和实际命中"
+    },
+    {
+      "number": 4393,
+      "title": "收件箱 · 用正文目录浏览全部消息，保留原有处理入口"
+    },
+    {
+      "number": 4394,
+      "title": "数据表 · 统一目录查询与表格原位打开"
+    },
+    {
+      "number": 4395,
+      "title": "待办 · 目录带入搜索和视图，返回前保存追加输入"
+    },
+    {
+      "number": 4396,
+      "title": "文档 · 统一目录与正文的标题搜索"
+    },
+    {
+      "number": 4397,
+      "title": "Cognia · 资料目录与正文共用查询条件"
+    },
+    {
+      "number": 4398,
+      "title": "Coding · 接入统一目录搜索和新建会话入口"
+    },
+    {
+      "number": 4399,
+      "title": "灵光 · 从目录打开记录并保护离开时的编辑"
+    },
+    {
+      "number": 4400,
+      "title": "图片 · 目录按任务状态查找，离开新建页时保留草稿"
+    },
+    {
+      "number": 4401,
+      "title": "Diff · 从统一目录切换已有的对比来源"
+    },
+    {
+      "number": 4402,
+      "title": "Git · 统一目录查找当前工作区的变更和拉取请求"
+    },
+    {
+      "number": 4403,
+      "title": "目标 · 统一目录搜索并按等待和进行中筛选"
+    },
+    {
+      "number": 4404,
+      "title": "问卷 · 接入统一目录搜索并保留原有编辑器"
+    },
+    {
+      "number": 4405,
+      "title": "演示稿 · 在统一目录中查找并打开演示稿"
+    },
+    {
+      "number": 4406,
+      "title": "工作流 · 接入统一目录和状态筛选"
+    },
+    {
+      "number": 4407,
+      "title": "风险 · 通过统一目录搜索并打开风险条目"
+    },
+    {
+      "number": 4408,
+      "title": "定时任务 · 统一目录搜索和任务打开入口"
+    },
+    {
+      "number": 4409,
+      "title": "简报 · 接入统一目录的标题与等待状态筛选"
+    },
+    {
+      "number": 4410,
+      "title": "按当前项目和生成方检查置物架复制权限，保留成果完整标题"
     }
   ]
 }

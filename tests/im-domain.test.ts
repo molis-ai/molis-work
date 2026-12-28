@@ -278,7 +278,11 @@ test("IM input validation rejects arrays, malformed pagination, oversize bodies 
     assert.equal((await f.post(person.session, route, { body: "被撤销" })).status, 401);
     assert.equal((await f.call(person.session, "GET", "/session")).status, 401);
     f.db.prepare("UPDATE mw_sessions SET revoked=0,expires_at=0 WHERE id=?").run(person.session);
-    assert.equal((await f.call(person.session, "GET", "/session")).status, 401);
+    for (const session of [person.session, null]) {
+      const lost = await f.call(session, "GET", "/session");
+      assert.equal(lost.status, 401);
+      assert.partialDeepStrictEqual(lost.body, { code: "im.unauthenticated", text_key: "workbench.local-collab.error.session-unavailable" });
+    }
   } finally { await f.close(); }
 });
 
@@ -422,6 +426,31 @@ test("IM-10 IM-11 identical words in namesake topics keep their place, topic num
       assert.deepEqual([main.topic, main.topic_number, main.sources, main.body], ["移动端", rank(id), source_ids.length, body]);
       assert.deepEqual([main.message_id, main.thread_id], [share.id, null], "the link still goes to the share in main");
     }
+  } finally { await f.close(); }
+});
+
+test("IM-11 a conclusion keeps 100 sources in full and explains why a 101st was refused", async () => {
+  const { f, alice, bob, path, topic, say, count } = await conclusionFixture();
+  try {
+    const sources: ImMessage[] = [];
+    for (let i = 1; i <= 101; i++) sources.push(await say(bob.session, `第 ${i} 条\r\n  复测记录 🌿`, topic));
+    const words = "周三是否发布？\r\n\r\n  " + "再复测一次 🌿。".repeat(180);
+    const save = (n: number) => f.post(alice.session, topic + "/conclusions", {
+      open: true, body: words, source_ids: sources.slice(0, n).map(m => m.id),
+    });
+    const saved = await save(100);
+    assert.equal(saved.status, 200);
+    assert.equal(saved.body.message.body, words);
+    assert.deepEqual(saved.body.message.conclusion.sources, sources.slice(0, 100));
+    const before = count(), tooMany = await save(101);
+    assert.equal(tooMany.status, 400);
+    assert.partialDeepStrictEqual(tooMany.body, {
+      code: "im.invalid_input", text_key: "workbench.local-collab.error.conclusion-too-many-sources", text_args: { max: 100 },
+    });
+    assert.equal(count(), before);
+    const reread = await f.call(bob.session, "GET", path + "/conclusions");
+    assert.deepEqual(reread.body.items, [saved.body.message]);
+    assert.equal((await f.call(bob.session, "GET", topic + "/messages")).body.messages.at(-2).body, "第 101 条\r\n  复测记录 🌿");
   } finally { await f.close(); }
 });
 
@@ -770,6 +799,132 @@ test("IM-14 only its author changes a message or takes it back; back it comes wh
     assert.equal(kept().body, "");
     assert.deepEqual(f.db.prepare("SELECT result_json FROM im_receipts WHERE instr(result_json,'Friday,') OR instr(result_json,'Thrusday')").all(), [], "nor in the answers kept for a request sent twice");
     assert.equal((await change(alice, mine.id, "restore")).body.code, "im.message_forgotten");
+  } finally { await f.close(); }
+});
+
+test("IM-14 a removed quote or share can no longer identify an object through its original message, including a read already in flight", async () => {
+  const { f, alice, bob, room, main } = await excerptFixture();
+  try {
+    const session = f.db.prepare("SELECT id, member_id, expires_at FROM mw_sessions WHERE id = ?").get(alice.session) as ImSession;
+    const { thread } = (await f.post(alice.session, main + "/threads", { title: "Plan", body: "Questions" })).body as ImThreadState;
+    const topic = main + "/threads/" + thread.id;
+    const excerpts = [{ text: "  chosen\nwords", source: FROM_SHELF }];
+    const original = (await f.post(alice.session, topic + "/messages", { body: "Plan", subjects: [FROM_SHELF.subject], excerpts })).body.message;
+    const quote = (await f.post(bob.session, main + "/messages", { body: "OK", quote_id: original.id })).body.message;
+    const share = (await f.post(bob.session, topic + "/share", { message_id: original.id })).body.message;
+    for (const [message_id, part] of [[quote.id, "quote"], [share.id, "share"]] as const) {
+      const read = () => f.domain.discussionReferences("project-one", room.id, session, [{ message_id, part }, { message_id, part, excerpt: 0 }]);
+      const before = read();
+      assert.deepEqual(before.subjects, [[FROM_SHELF.subject], [FROM_SHELF.subject]]);
+      const route = main + "/messages/" + message_id;
+      assert.equal((await f.post(bob.session, route + "/delete")).status, 200);
+      assert.throws(() => before.assertCurrent(), { code: "actions.subject_unavailable" });
+      assert.throws(read, { code: "actions.subject_unavailable" });
+      assert.equal((await f.post(bob.session, route + "/restore")).status, 200);
+      assert.deepEqual(read().subjects, before.subjects);
+    }
+    const displayed = f.domain.discussionReferences("project-one", room.id, session, [{ message_id: share.id, part: "share" }]);
+    assert.equal((await f.post(alice.session, main + "/messages/" + original.id + "/edit", { body: "New plan" })).status, 200);
+    assert.throws(() => displayed.assertCurrent(), { code: "actions.subject_unavailable" });
+  } finally { await f.close(); }
+});
+
+test("IM-14 replay respects a deleted original while preserving every other word and the identity of the committed message", async () => {
+  const { f, alice, bob, main, count } = await excerptFixture();
+  try {
+    const excerpt = "  design\n\ndetails", body = "Wait until Friday.";
+    const original = (await f.post(alice.session, main + "/messages", { body, excerpts: [{ text: excerpt, source: FROM_SHELF }] })).body.message as ImMessage;
+    const quote = { body: "Agreed", quote_id: original.id, client_id: randomUUID() };
+    const context = { title: "Follow up", source_message_id: original.id, client_id: randomUUID() };
+    const record = { body: "Done", open: false, source_ids: [original.id], client_id: randomUUID() };
+    const quoted = (await f.post(bob.session, main + "/messages", quote)).body.message as ImMessage;
+    const opened = (await f.post(bob.session, main + "/threads", context)).body as ImThreadState;
+    const recorded = (await f.post(bob.session, main + "/conclusions", record)).body.message as ImMessage;
+    const before = count();
+    const replay = async () => {
+      const reply = (await f.post(bob.session, main + "/messages", quote)).body.message as ImMessage;
+      const discussion = (await f.post(bob.session, main + "/threads", context)).body as ImThreadState;
+      const again = (await f.post(bob.session, main + "/conclusions", record)).body.message as ImMessage;
+      assert.deepEqual([reply.id, reply.body, discussion.thread.id, again.id, again.body], [quoted.id, quoted.body, opened.thread.id, recorded.id, recorded.body]);
+      assert.equal(count(), before);
+      return [reply.quoted_message!, discussion.context[0]!, again.conclusion!.sources[0]!].map(message => [message.id, message.body, message.deleted, message.excerpts]);
+    };
+    const change = (what: string) => f.post(alice.session, main + "/messages/" + original.id + "/" + what);
+    const absent = Array(3).fill([original.id, "", true, undefined]);
+    assert.equal((await change("delete")).status, 200);
+    assert.deepEqual(await replay(), absent);
+    assert.equal((await change("restore")).status, 200);
+    assert.deepEqual(await replay(), Array(3).fill([original.id, body, undefined, [{ text: excerpt }]]));
+    assert.equal((await change("delete")).status, 200);
+    await f.restart();
+    f.domain.forgetDeleted();
+    assert.deepEqual(await replay(), absent);
+    assert.equal((await change("restore")).body.code, "im.message_forgotten");
+  } finally { await f.close(); }
+});
+
+test("IM-14 joining a room, clearing a share note and replaying after deletion never revive private words", async () => {
+  const f = await fixture();
+  try {
+    const alice = await f.person("Alice"), bob = await f.person("Bob");
+    const room = (await f.post(alice.session, "/rooms", { title: "Release" })).body.room as ImRoom, main = "/rooms/" + room.id;
+    const invite = { client_id: randomUUID(), token: randomBytes(32).toString("hex") };
+    assert.equal((await f.post(alice.session, main + "/invite/rotate", { token: invite.token })).status, 200);
+    const topic = main + "/threads/" + (await f.post(alice.session, main + "/threads", { title: "Timing", body: "Start" })).body.thread.id;
+    const original = (await f.post(alice.session, topic + "/messages", { body: "Keep in the topic" })).body.message;
+    const note = "Draft release date";
+    const intent = { client_id: randomUUID(), message_id: original.id, body: note };
+    const share = (await f.post(alice.session, topic + "/share", intent)).body.message;
+    const join = async () => (await f.post(bob.session, "/join", invite)).body.room;
+    assert.equal((await join()).latest_message, note);
+    const route = main + "/messages/" + share.id;
+    assert.equal((await f.post(alice.session, route + "/edit", { body: "" })).status, 200);
+    assert.equal((await f.post(alice.session, route + "/delete")).status, 200);
+    assert.equal((await join()).latest_message, null);
+    f.domain.forgetDeleted();
+    assert.deepEqual(f.db.prepare("SELECT rowid FROM im_receipts WHERE instr(result_json, ?)").all(note), []);
+    assert.equal((await join()).latest_message, null);
+    const same = (await f.post(alice.session, topic + "/share", intent)).body.message;
+    assert.deepEqual([same.id, same.deleted, same.body, same.shared_reply], [share.id, true, "", null]);
+    assert.equal((await f.post(alice.session, route + "/restore")).body.code, "im.message_forgotten");
+    assert.equal((await f.call(alice.session, "GET", topic + "/messages")).body.messages.at(-1).body, original.body);
+    const noNote = await f.post(alice.session, topic + "/share", { message_id: original.id });
+    assert.equal(noNote.status, 200);
+    const again = { ...invite, client_id: randomUUID() };
+    const initial = await f.post(bob.session, "/join", again);
+    assert.equal(initial.body.room.latest_message, original.body);
+    assert.deepEqual((await f.post(bob.session, "/join", again)).body, initial.body);
+    assert.equal((await f.post(alice.session, main + "/messages/" + original.id + "/delete")).status, 200);
+    assert.equal((await f.post(bob.session, "/join", again)).body.room.latest_message, null);
+    f.db.prepare("DELETE FROM im_members WHERE room_id=? AND member_id=?").run(room.id, bob.member.id);
+    assert.equal((await f.post(bob.session, "/join", again)).status, 403);
+  } finally { await f.close(); }
+});
+
+test("IM-14 only the deleted source disappears on replay, and replay never grants access to its project", async () => {
+  const { f, alice, bob, main } = await excerptFixture();
+  try {
+    f.db.prepare("INSERT INTO mw_projects VALUES ('other','Other',?,'{}')").run(alice.member.id);
+    for (const { member } of [alice, bob]) f.db.prepare("INSERT INTO mw_access VALUES ('other',?,'editor')").run(member.id);
+    const elsewhere = "/rooms/" + (await f.post(alice.session, "/projects/other/room")).body.room.id;
+    const words = "Same words in two projects";
+    const send = async (base: string) => {
+      const source = (await f.post(alice.session, base + "/messages", { body: words })).body.message.id;
+      const body = { client_id: randomUUID(), body: words, quote_id: source };
+      const replay = () => f.post(bob.session, base + "/messages", body);
+      return { source, replay, response: (await replay()).body };
+    };
+    const gone = await send(main), kept = await send(elsewhere);
+    await f.post(alice.session, main + "/messages/" + gone.source + "/delete");
+    await f.post(alice.session, elsewhere + "/messages/" + kept.source + "/edit", { body: "Changed since posting" });
+    f.domain.forgetDeleted();
+    const answer = (await gone.replay()).body.message;
+    assert.deepEqual([answer.id, answer.body, answer.quoted_message.deleted, answer.quoted_message.body],
+      [gone.response.message.id, words, true, ""]);
+    assert.deepEqual((await kept.replay()).body, kept.response, "other members' original words, even if edited later, stay as committed");
+    f.db.prepare("DELETE FROM mw_access WHERE project_id='project-one' AND member_id=?").run(bob.member.id);
+    assert.equal((await gone.replay()).status, 403);
+    assert.deepEqual((await kept.replay()).body, kept.response);
   } finally { await f.close(); }
 });
 

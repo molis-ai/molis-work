@@ -61,8 +61,9 @@
  * Reconnect using Last-Event-ID or ?since=cursor. Refetch the room and current
  * message views on ready/reset/change; events never substitute message history.
  * Errors return ImFailure. POST success status is 200, including replays.
- * Other mutation receipts replay their original result; invitation receipts
- * cannot report an old token as current, so that route rereads the safe state.
+ * Replays check current access and omit deleted words, including in quotes,
+ * shares and room previews. Invitation receipts report the current safe state
+ * so an older token cannot appear current. Other results replay as recorded.
  */
 import type { ActionSubject } from "../platform/actions.js";
 import type { Page } from "../platform/refresh.js";
@@ -216,7 +217,8 @@ export interface ImRecordConclusionInput extends ImMutation {
   body: string;
   open: boolean;
   /**
-   * Messages of the same room, at least one; duplicates keep their first position. A message that holds a conclusion, or
+   * 1 to 100 entries from the same room, counted before removing duplicates. Duplicates keep their first position.
+   * A message that holds a conclusion, or
    * shares one, is refused: a conclusion rests on what was said.
    */
   source_ids: string[];

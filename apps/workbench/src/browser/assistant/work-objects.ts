@@ -79,21 +79,21 @@ export const createWorkObjects = ({
 interface TaskBoardOptions {
   island: HTMLElement; panel: HTMLElement; thread: HTMLElement; side: HTMLElement; host: Host; session: Session;
   layout: ReturnType<typeof createLayout>; records: ReturnType<typeof taskRecords>; api: Api; say: ReadText; retry(): void; signal: AbortSignal; terminal: TerminalPane;
-  /** To what counts as done, in 信息. */ openGoal(): void;
+  /** To what counts as done, in 信息. */ openDoneWhen(): void;
   /** The words a step was added on, and the way to them. */ source(task: AgentBoardTask): { readonly text: string; open(): void } | undefined;
 }
 
 function bindBoardEvents(
   column: HTMLElement, pane: HTMLElement, ring: HTMLElement, glance: HTMLElement, rows: HTMLElement,
   signal: AbortSignal, show: () => void, retry: () => void, pick: (tab: string) => void, terminal: TerminalPane,
-  unfold: (node: HTMLElement, open: boolean) => void, openTask: (id: string, from: HTMLElement) => void, openSource: (id: string) => void, openGoal: () => void,
+  unfold: (node: HTMLElement, open: boolean) => void, openTask: (id: string, from: HTMLElement) => void, openSource: (id: string) => void, openDoneWhen: () => void,
 ) {
   const click = (event: Event) => {
     const node = (event.target as Element).closest<HTMLElement>("button");
     if (!node) return;
     if (node.hasAttribute("data-board-open")) { show(); return; }
     if (node.hasAttribute("data-board-retry")) { retry(); return; }
-    if (node.hasAttribute("data-board-goal")) { openGoal(); return; }
+    if (node.hasAttribute("data-board-done-when")) { openDoneWhen(); return; }
     if (node.hasAttribute("data-terminal-end")) { void terminal.end(); return; }
     if (node.hasAttribute("data-terminal-split")) { terminal.toSplit(); return; }
     if (node.dataset.recordTab && column.contains(node)) { pick(node.dataset.recordTab); if (node.dataset.recordTab === "terminal") void terminal.show(); else column.querySelector<HTMLElement>('[aria-selected="true"]')?.focus(); return; }
@@ -199,7 +199,7 @@ export const goOnAfterAnswer = (session: Pick<Session, "curId" | "view" | "board
 interface BoardDom {
   readonly column: HTMLElement;
   readonly pane: HTMLElement;
-  readonly goal: HTMLElement;
+  readonly doneWhen: HTMLElement;
   readonly rows: HTMLElement;
   readonly retryBox: HTMLElement;
   readonly glance: HTMLElement;
@@ -210,7 +210,7 @@ interface BoardDom {
 
 interface BoardRuntimeState {
   readonly opened: Map<string, boolean>;
-  readonly cache: { tabs: string; goal: string; body: string; retry: string; ring: string; glance: string };
+  readonly cache: { tabs: string; doneWhen: string; body: string; retry: string; ring: string; glance: string };
   information: boolean;
   land: boolean;
   timer: number;
@@ -276,7 +276,7 @@ function paintBoardContent(
   front: boolean,
 ): void {
   const { island, panel, thread, side, host, session, layout, records, say, signal, terminal, source } = options;
-  const { column, pane, goal, rows, retryBox, glance, ring, line, own } = dom;
+  const { column, pane, doneWhen, rows, retryBox, glance, ring, line, own } = dom;
   const projectList = side.dataset.info && side.dataset.info !== "info";
   const { board, view } = session, personal = Boolean(board && !projectList && !panel.hidden && island.dataset.receiver !== "page");
   const active = personal && board?.kind !== "loading" && (board?.kind === "unreadable" || !!boardOf(board)?.tasks.length);
@@ -297,9 +297,9 @@ function paintBoardContent(
     column.hidden = !shell || !layout.spacious(); if (!column.hidden) drawBoardColumn(dom, state, say, terminal, false, front);
     if (before) { records.closeBoard(); state.information = false; state.land = true; }
     if (!board || !view || !boardOf(board)?.tasks.length) {
-      state.opened.clear(); goal.replaceChildren(); rows.replaceChildren(); retryBox.replaceChildren(); ring.replaceChildren(); glance.replaceChildren();
+      state.opened.clear(); doneWhen.replaceChildren(); rows.replaceChildren(); retryBox.replaceChildren(); ring.replaceChildren(); glance.replaceChildren();
       for (const key of ["title", "aria-label", "aria-controls", "data-state"]) ring.removeAttribute(key);
-      state.cache.goal = state.cache.body = state.cache.retry = state.cache.ring = state.cache.glance = "";
+      state.cache.doneWhen = state.cache.body = state.cache.retry = state.cache.ring = state.cache.glance = "";
     }
     return;
   }
@@ -315,10 +315,10 @@ function paintBoardContent(
   drawBoardColumn(dom, state, say, terminal, !maximized, front);
   const focus = document.activeElement, focused = focus instanceof HTMLElement && rows.contains(focus) ? focus.dataset.task : undefined;
   const result = presentBoard(board, view, say, host, state.opened, records.current(), focused, view.work.executor?.kind !== "plugin" && !view.work.archived ? state.hand : undefined, task => source(task)?.text);
-  if (state.cache.goal !== result.goal) {
-    const held = goal.contains(document.activeElement);
-    state.cache.goal = result.goal; goal.innerHTML = result.goal;
-    if (held) goal.querySelector("button")?.focus({ preventScroll: true });
+  if (state.cache.doneWhen !== result.doneWhen) {
+    const held = doneWhen.contains(document.activeElement);
+    state.cache.doneWhen = result.doneWhen; doneWhen.innerHTML = result.doneWhen;
+    if (held) doneWhen.querySelector("button")?.focus({ preventScroll: true });
   }
   if (state.cache.body !== result.body) { state.cache.body = result.body; patchBoard(rows, result.body); }
   if (state.cache.retry !== result.retry) { state.cache.retry = result.retry; retryBox.innerHTML = result.retry; }
@@ -363,7 +363,7 @@ function paintBoardContent(
 
 export function taskBoard(options: TaskBoardOptions) {
   const { island, panel, side, session, layout, records, api, say, retry, signal, terminal, source } = options;
-  const column = el("div", "assistant-board-tabs"), pane = el("section", "assistant-board"), goal = el("div"), rows = el("div");
+  const column = el("div", "assistant-board-tabs"), pane = el("section", "assistant-board"), doneWhen = el("div"), rows = el("div");
   const retryBox = el("div", "assistant-board-retry"), glance = el("div", "assistant-board-glance");
   const line = island.closest<HTMLElement>("[data-work-line]"), own = line?.querySelector<HTMLElement>("[data-work-own]");
   const ring = el("button", own ? "work-stack-head assistant-board-ring" : "mw-capsule__state assistant-board-ring");
@@ -372,10 +372,10 @@ export function taskBoard(options: TaskBoardOptions) {
   if (own) own.replaceChildren(ring, el("h3", "work-own-rest", say("workbench.work-line.elsewhere"))); else island.append(ring);
   ring.type = "button"; ring.dataset.boardOpen = ""; ring.hidden = true;
   pane.setAttribute("role", "tabpanel"); pane.id = "assistant-board"; pane.hidden = column.hidden = true;
-  pane.append(goal, rows, retryBox); side.prepend(column, pane, terminal.pane);
-  const dom: BoardDom = { column, pane, goal, rows, retryBox, glance, ring, line, own };
+  pane.append(doneWhen, rows, retryBox); side.prepend(column, pane, terminal.pane);
+  const dom: BoardDom = { column, pane, doneWhen, rows, retryBox, glance, ring, line, own };
   const state: BoardRuntimeState = {
-    opened: new Map(), cache: { tabs: "", goal: "", body: "", retry: "", ring: "", glance: "" },
+    opened: new Map(), cache: { tabs: "", doneWhen: "", body: "", retry: "", ring: "", glance: "" },
     information: false, land: true, timer: 0, frame: 0, told: undefined, shownAt: "", hand: {}, handOn: "",
   };
   let drawing = false, again = false;
@@ -426,7 +426,7 @@ export function taskBoard(options: TaskBoardOptions) {
   bindBoardEvents(column, pane, ring, glance, rows, signal, show, retry, tab => { terminal.setFront(tab === "terminal"); if (tab !== "terminal") state.information = tab === "info"; draw(); }, terminal, unfold, records.openTask,
     id => { const task = taskOf(id), from = task && source(task); if (!from) return; records.back(); from.open(); },
     // 信息 takes the list's place beside a conversation of its own width; maximized, both are there.
-    () => { if (!panel.hasAttribute("data-max") && layout.spacious()) { terminal.setFront(false); state.information = true; draw(); } options.openGoal(); });
+    () => { if (!panel.hasAttribute("data-max") && layout.spacious()) { terminal.setFront(false); state.information = true; draw(); } options.openDoneWhen(); });
   function draw() {
     clear();
     if (signal.aborted) return;

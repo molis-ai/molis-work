@@ -159,9 +159,9 @@ export function conversationBoardPort(runtime: Runtime, boards: ConversationBoar
       const { plugin, conversation: theirs, handed_on } = known.get(who.id)!;
       others.set(who.id, { ...(plugin ? { plugin } : {}), own: theirs === conversation, part: handed_on === board.ref.id });
     }
-    const goal = await boardGoal(await objectiveOf(session), board, session, index);
+    const done_when = await boardGoal(await objectiveOf(session), board, session, index);
     const view = conversationBoardView(runtime, board, session, others, id => { const owner = boards.owner(id); return owner?.kind === "conversation" ? owner.session : undefined; }, state?.unconfirmedQueues, await writesOf(board));
-    return goal ? { ...view, goal } : view;
+    return done_when ? { ...view, done_when } : view;
   };
   const objectiveOf = async (id: string) => { const saved = await index.read(id); return saved && (await runtime.sessions.open(saved.ref).catch(() => undefined))?.objective(); };
   /** Of the runs that left a step open or failed, those that ended at a write nobody knew the outcome of, and whether the person has said since. */
@@ -189,7 +189,7 @@ export function conversationBoardPort(runtime: Runtime, boards: ConversationBoar
       const next = () => { reading = reading.then(async () => {
         if (stopped) return;
         const view = await read(session);
-        const key = JSON.stringify([view.version, view.tasks.map(task => [task.state, !!task.job]), view.goal]);
+        const key = JSON.stringify([view.version, view.tasks.map(task => [task.state, !!task.job]), view.done_when]);
         if (!stopped && key !== sent) { sent = key; listener(view); }
       }).catch(error => { sent = undefined; if (!stopped) failed(error); }); };
       const stop = boards.watch(target => { if (target.kind === "conversation" && target.id === session) next(); });

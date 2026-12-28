@@ -79,7 +79,7 @@ function validateSendInput(deps: SendDeps, input: AssistantSendInput, caller: As
   const context = checkContext(input.context);
   if (input.submission_id !== undefined && (typeof input.submission_id !== "string" || !/^[A-Za-z0-9-]{8,}$/.test(input.submission_id))) throw assistantErrors.invalid("Invalid submission ID", { key: "common.error.invalid" });
   if (input.draft_revision !== undefined && (!input.work_id || !Number.isSafeInteger(input.draft_revision) || input.draft_revision < 1)) throw assistantErrors.invalid("Invalid draft revision", { key: "common.error.invalid" });
-  if (input.goal !== undefined && (typeof input.goal !== "string" || input.work_id !== undefined)) throw assistantErrors.invalid("Only a new work takes its completion criteria with a message", { key: "common.error.invalid" });
+  if (input.done_when !== undefined && (typeof input.done_when !== "string" || input.work_id !== undefined)) throw assistantErrors.invalid("Only a new work takes its completion criteria with a message", { key: "common.error.invalid" });
   if (input.subtask) {
     if (input.work_id !== input.subtask.binding?.work_id || !["send", "continue"].includes(input.subtask.operation)
       || input.character !== undefined || input.delivery !== undefined) throw assistantErrors.invalid("Invalid subtask input target", { key: "common.error.invalid" });
@@ -181,7 +181,7 @@ export async function executeAssistantSend(deps: SendDeps, input: AssistantSendI
     work = existing ? store.get(actorId, existing.work_id) : await deps.createWork(text, context, caller, partition, serves, workItemId);
     // Before anything is started: its first message is already said in 无痕.
     if (!existing && input.remembering?.incognito) { service.memory.setRemembering(work.work_id, input.remembering); work = store.get(actorId, work.work_id); }
-    if (!existing && input.goal !== undefined) { await service.dispatcher.setGoal(work.work_id, input.goal); work = store.get(actorId, work.work_id); }
+    if (!existing && input.done_when !== undefined) { await service.dispatcher.setDoneWhen(work.work_id, input.done_when); work = store.get(actorId, work.work_id); }
     const billingType = work.executor.kind === "plugin" || work.work_item_id || input.subtask || caller.schedule_label || work.delegated_by || serves
       ? "TASK" : materials.length ? "DOCUMENT" : "CHAT";
     const privateSend = input.remembering?.incognito || service.memory.rememberingState(work)?.incognito;

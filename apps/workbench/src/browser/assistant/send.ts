@@ -25,7 +25,7 @@ export interface Intent {
   partition: string; target: string; route: string; character?: AssistantCharacter | null; tray: AssistantMaterial[];
   files: AssistantMaterial[]; selection: SelectedText | null; removed: string[]; joined: string[];
   /** What counts as done in the conversation it begins, as it stands now: the person may go on typing while it is on its way. */
-  goal?: ReturnType<Selection["nextGoals"]["leave"]>;
+  doneWhen?: ReturnType<Selection["nextDoneWhen"]["leave"]>;
 }
 export interface SendError extends Problem { feedback?: "page"; checkSend?(cleared?: (revision: number) => void): Promise<"sent" | "not-sent" | "unknown"> }
 type Receipt = { state: "unknown" | "not-sent" } | { state: "sent"; result: AssistantSendResult };
@@ -39,7 +39,7 @@ interface Options {
   /** The person's words were taken: what their terminal printed went along. */
   said: () => void;
   /** What counts as done, written for the conversation this message began while the message was on its way. */
-  writeGoal: (work: string, words: string) => void;
+  writeDoneWhen: (work: string, words: string) => void;
   inPartition(id: string, path: string): string; drafts: ReturnType<typeof createDrafts>; paintList: () => void;
   showError: (error: unknown) => void; readText: ReadText; getWork: () => AssistantWork | null;
   choices: ReturnType<typeof createChoosers>; materials: ReturnType<typeof createMaterials>;
@@ -79,8 +79,8 @@ function buildSendBody(
   } else {
     body.scope = choices.selectedPartition();
     if (!pageSend && targeting.nextRemembering) body.remembering = targeting.nextRemembering;
-    const goal = pageSend ? "" : targeting.nextGoals.words().trim();
-    if (goal) body.goal = goal;
+    const doneWhen = pageSend ? "" : targeting.nextDoneWhen.words().trim();
+    if (doneWhen) body.done_when = doneWhen;
     const matter = extra.work_item_id ?? session.currentWorkItem?.id;
     if (body.scope === session.project?.id && matter) body.work_item_id = matter;
   }
@@ -168,7 +168,7 @@ function createReceiptStore(
 }
 
 export function createSend(options: Options) {
-  const { entered, leaveCard, said, writeGoal, inPartition, drafts, paintList, showError, readText, getWork, materials, targeting, heading, scoped, tray, host, remember, setPanel, conversation, store, api, session, reload, streaming, renderer, poll } = options;
+  const { entered, leaveCard, said, writeDoneWhen, inPartition, drafts, paintList, showError, readText, getWork, materials, targeting, heading, scoped, tray, host, remember, setPanel, conversation, store, api, session, reload, streaming, renderer, poll } = options;
   const page = crypto.randomUUID();
   const receipts = createReceiptStore(options, page);
   const detached = (intent: Intent) => !!intent.work && !!intent.owner && drafts.draftAdapters.get(intent.work) !== intent.owner;
@@ -188,19 +188,19 @@ export function createSend(options: Options) {
     session.curId = work.work_id; conversation.pending.draw(); remember(); entered();
   };
   /** The conversation this message begins is there, in front or not: what counts as done there is its own from here, also what was typed after the message left. */
-  const giveGoal = (intent: Intent, work: string) => {
-    const { goal } = intent;
-    if (!goal) return;
-    intent.goal = undefined;
-    if (goal.words().trim() !== (intent.body.goal ?? "")) writeGoal(work, goal.words());
-    goal.given();
+  const giveDoneWhen = (intent: Intent, work: string) => {
+    const { doneWhen } = intent;
+    if (!doneWhen) return;
+    intent.doneWhen = undefined;
+    if (doneWhen.words().trim() !== (intent.body.done_when ?? "")) writeDoneWhen(work, doneWhen.words());
+    doneWhen.given();
   };
   const acceptSent = async (res: AssistantSendResult, intent: Intent) => {
     conversation.pending.settle(intent.body.submission_id, intent.projectOnce ? undefined : res);
     receipts.forgetIntent(intent); receipts.clearLanded(res.work.work_id);
     const visible = receipts.sendTarget() === intent.target && receipts.unsentSlot() === intent.unsentKey && host.route("/api/assistant/send") === intent.route;
     retainSent(res.work);
-    giveGoal(intent, res.work.work_id);
+    giveDoneWhen(intent, res.work.work_id);
     if (!intent.body.written_by) materials.takeMaterials(intent, visible);
     if (visible && !intent.projectOnce) {
       session.justSent = { work: res.work.work_id, run: res.run_id, request: intent.body.request_id };
@@ -218,10 +218,10 @@ export function createSend(options: Options) {
     const result = await receipts.readReceipt(intent.partition, intent.body.request_id, intent.body.submission_id);
     if (detached(intent)) { if (result.state === "sent") receipts.forgetIntent(intent); return result.state; }
     if (result.state === "sent") {
-      if (!ownsReceipt(result.result, intent.body)) { conversation.pending.settle(intent.body.submission_id); receipts.forgetIntent(intent); intent.goal?.back(); recoveredWork(result.result.work); return "not-sent"; }
+      if (!ownsReceipt(result.result, intent.body)) { conversation.pending.settle(intent.body.submission_id); receipts.forgetIntent(intent); intent.doneWhen?.back(); recoveredWork(result.result.work); return "not-sent"; }
       await acceptSent(result.result, intent);
       if (consumed && result.result.cleared_draft_revision !== undefined) cleared?.(result.result.cleared_draft_revision);
-    } else if (result.state === "not-sent") { intent.goal?.back(); conversation.pending.settle(intent.body.submission_id); receipts.retryable.set(intent.body.request_id, { work: intent.work, intent }); }
+    } else if (result.state === "not-sent") { intent.doneWhen?.back(); conversation.pending.settle(intent.body.submission_id); receipts.retryable.set(intent.body.request_id, { work: intent.work, intent }); }
     return result.state === "sent" && !consumed ? "not-sent" : result.state;
   };
   async function post(text: string, extra: Extra = {}): Promise<Result> {
@@ -237,19 +237,19 @@ export function createSend(options: Options) {
     if (recovering && !again) {
       const state = await receipts.recoverSend(kept as Stored, unsentKey, recoveredWork), first = unknown.get(kept.id!);
       unknown.delete(kept.id!);
-      if (first && state === "sent" && receipts.landed) giveGoal(first, receipts.landed.work_id); else first?.goal?.back();
+      if (first && state === "sent" && receipts.landed) giveDoneWhen(first, receipts.landed.work_id); else first?.doneWhen?.back();
       if (state !== "not-sent") return { consumed: false };
       if (receipts.sendTarget() !== target || receipts.unsentSlot() !== unsentKey || host.route("/api/assistant/send") !== route) return { consumed: false };
     }
     // The person's own first message of a conversation takes the words along; a page's request, or one for the project beside it, leaves them where they are.
-    if (!body.work_id && !body.written_by && !extra.projectOnce) intent.goal = targeting.nextGoals.leave();
+    if (!body.work_id && !body.written_by && !extra.projectOnce) intent.doneWhen = targeting.nextDoneWhen.leave();
     const consumed = intent.target === target && intent.route === route;
     const here = () => receipts.sendTarget() === intent.target && receipts.unsentSlot() === intent.unsentKey && host.route("/api/assistant/send") === intent.route;
     session.problem = null; setPanel(true);
     if (drafted) { leaveCard(); conversation.pending.start(intent.body.submission_id, intent.body.request_id, text, here); if (conversation.nearBottom()) conversation.scrollOwner()?.pin(); }
     if (extra.before) {
       try { const revision = await extra.before; if (!extra.projectOnce) intent.body.draft_revision = revision; }
-      catch (error) { conversation.pending.settle(intent.body.submission_id); intent.goal?.back(); throw beforeSendFailure(error, readText); }
+      catch (error) { conversation.pending.settle(intent.body.submission_id); intent.doneWhen?.back(); throw beforeSendFailure(error, readText); }
     }
     session.signal.throwIfAborted();
     if (detached(intent)) return { consumed: false };
@@ -259,15 +259,15 @@ export function createSend(options: Options) {
       const res = await api<AssistantSendResult>("/send", "POST", intent.body, intent.body.work_id ? inPartition(intent.partition, "/api/assistant/send") : intent.route);
       session.signal.throwIfAborted();
       if (detached(intent)) { receipts.forgetIntent(intent); return { consumed: false }; }
-      if (!ownsReceipt(res, intent.body)) { conversation.pending.settle(intent.body.submission_id); receipts.forgetIntent(intent); intent.goal?.back(); recoveredWork(res.work); return { consumed: false }; }
+      if (!ownsReceipt(res, intent.body)) { conversation.pending.settle(intent.body.submission_id); receipts.forgetIntent(intent); intent.doneWhen?.back(); recoveredWork(res.work); return { consumed: false }; }
       return { ...await acceptSent(res, intent), consumed };
     } catch (cause) {
       if (session.signal.aborted || detached(intent)) throw cause;
       const error = cause as SendError, data = error.body?.details || {}, recovery = stepOf(error), visible = here();
-      if (needsReceiptCheck(error)) { if (intent.goal) unknown.set(intent.body.request_id, intent); error.checkSend = cleared => checkSent(intent, consumed, cleared); conversation.pending.settle(intent.body.submission_id, "unknown"); }
+      if (needsReceiptCheck(error)) { if (intent.doneWhen) unknown.set(intent.body.request_id, intent); error.checkSend = cleared => checkSent(intent, consumed, cleared); conversation.pending.settle(intent.body.submission_id, "unknown"); }
       else { conversation.pending.settle(intent.body.submission_id); receipts.forgetIntent(intent); }
-      if (data.work) { retainSent(data.work); giveGoal(intent, data.work.work_id); }
-      else if (!error.checkSend) intent.goal?.back();
+      if (data.work) { retainSent(data.work); giveDoneWhen(intent, data.work.work_id); }
+      else if (!error.checkSend) intent.doneWhen?.back();
       if (visible) {
         if (data.work && !intent.projectOnce) enterWork(intent, data.work);
         if (data.action || linkedRecovery(recovery)) { session.problem = problemOf(error); session.problem.unsent = !error.checkSend; error.feedback = "page"; }

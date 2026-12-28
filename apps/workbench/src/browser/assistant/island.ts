@@ -18,7 +18,7 @@ import { createConversationMaterials } from "./conversation-materials.js";
 import { createDrafts, type OpenWindows } from "./drafts.js";
 import { conversationFlights } from "./flights.js";
 import { followWork } from "./follow.js";
-import { createGoal, createNextGoals } from "./goal.js";
+import { createDoneWhen, createNextDoneWhen } from "./done-when.js";
 import { createHandoff } from "./handoff.js";
 import { createHead, createInfo, createWorkList, requestedWork } from "./head.js";
 import { createMaterials } from "./materials.js";
@@ -217,7 +217,7 @@ function createIslandObservers(
 function wireIslandPanels(nodes: NonNullable<ReturnType<typeof queryIslandNodes>>, host: Host, session: Session, readText: Host["translate"], store: Store, scoped: (name: string) => string, lifetime: AbortController) {
   const { island, panel, compose, input, thread, side, sideToggle, sideDot, blocks, titleEl, stateEl, nowEl, metaEl, empty, eventHint, usageBox, nextRow, workNav, worksToggle } = nodes;
   const newDraftKey = () => scoped(session.curEvent ? "event-drafts:" + session.curEvent : "new-drafts");
-  const targeting: Selection = { nextScope: session.project ? "project" : "personal", nextGoals: createNextGoals(newDraftKey) };
+  const targeting: Selection = { nextScope: session.project ? "project" : "personal", nextDoneWhen: createNextDoneWhen(newDraftKey) };
   const display: Display = { drawerOpen: false };
   const editorState: Editor = { boundPage: null, declined: null, mountedEditor: null, draftRestoredMount: null, itemScopeDismissed: false, sending: 0 };
   const tray: Tray = { files: [], sel: null, background: null, materialRevision: 0, joined: new Set(), removed: new Set(), delegatedMaterials: new WeakSet() };
@@ -317,14 +317,14 @@ function wireIslandPanels(nodes: NonNullable<ReturnType<typeof queryIslandNodes>
   const cardRoom = roomForCard(panel, lifetime.signal);
   const stripPanel = createStrip({ arrive: cardRoom.arrive, handback, kit, readText, when, conversation, thread, island, getWork, display, session, isLive, panel, layout, WAITING, workLabel, ringState });
   const records = taskRecords({ api, endTerminal: () => { void terminal.end(); }, island, panel, thread, say: readText, signal: lifetime.signal, session, host, workKind: WORK_KIND, subtasks: children, jump: stripPanel.jumpTo, release: reading.read, earlier: () => renderer.earlierPage(), paint: () => board.draw(), show: () => { setPanel(true); if (!layout.spacious()) { display.drawerOpen = false; layout.paintLayout(); } } });
-  const goal = createGoal({ island, session, targeting, newDraftKey, api, readText, host, adoptView, layout, signal: lifetime.signal });
-  const board = taskBoard({ openGoal: goal.open, source: task => receipts.source(thread, task), api, terminal, island, panel, thread, side, host, session, layout, records, say: readText, retry: follower.refresh, signal: lifetime.signal });
+  const doneWhen = createDoneWhen({ island, session, targeting, newDraftKey, api, readText, host, adoptView, layout, signal: lifetime.signal });
+  const board = taskBoard({ openDoneWhen: doneWhen.open, source: task => receipts.source(thread, task), api, terminal, island, panel, thread, side, host, session, layout, records, say: readText, retry: follower.refresh, signal: lifetime.signal });
   const subtasks = { ...children, openSubtask: records.openChild };
   const pathPanel = createSidePath({ terminal, readText, blocks, switchTo, ringState, stateLabel, poll, subtasks, subtaskPhaseLabel, reload: refresh, session, api, adoptView, host, kit, WAITING });
   const memories = memoryAnswers({ session, host, reload: refresh });
   memories.listen(thread, lifetime.signal);
   const results = createSummary({ pickable: (...args) => materials.pickable(...args), api, adoptView, takeBackMemory: memories.takeBack, keepMemoryAfterAll: memories.keepAfterAll, session, kit, blocks, readText });
-  const info = createInfo({ eventOf: (...args) => heading.eventOf(...args), host, stripPending: () => composer.stripPending(), layout, setPanel, getWork, titleEl, permissions, workLabel, ringState, stateEl, nowEl, island, stripPanel, scopeLabel, isLive, kit, readText, targeting, choices, paintAim, metaEl, WAITING, session, sideDot, goal });
+  const info = createInfo({ eventOf: (...args) => heading.eventOf(...args), host, stripPending: () => composer.stripPending(), layout, setPanel, getWork, titleEl, permissions, workLabel, ringState, stateEl, nowEl, island, stripPanel, scopeLabel, isLive, kit, readText, targeting, choices, paintAim, metaEl, WAITING, session, sideDot, doneWhen });
   const heading = createHead({ WAITING, ringState, display, conversation, startersFor: () => starters.startersFor(), useStarter: (...args) => starters.useStarter(...args), workLabel, readText, askAssistant: () => composer.askAssistant(), setPanel, MAX_EVENTS, showWork, island, targeting, switchTo, input, thread, host, render: () => renderer.render(), session, WORK_KIND, reload });
   const select = (id: string | null) => { display.presentation?.closeDrawer(); composer.askAssistant(); void switchTo(id); typeableOrCap(input, session.signal); };
   const directory = conversationDirectory({ session, api, host, store, scoped, glyph: kit.glyph, say: readText, mark: heading.markOf, select, describe: work => workLabel(work) + " · " + scopeLabel(work.scope, work.scope_title), start() { display.presentation?.closeDrawer(); heading.startNew(); typeableOrCap(input, session.signal); }, problem: () => listing.problem(), refresh: () => listing.loadWorks(true), draft: id => composer.hasPending(id), archive: id => composer.hasPending(id) ? drafts.retainForRestore(id) : undefined, restored: id => drafts.restore(id) });
@@ -342,7 +342,7 @@ function wireIslandPanels(nodes: NonNullable<ReturnType<typeof queryIslandNodes>
   const starters = createStarters({ signal: lifetime.signal, readText, tray, heading, materials, input });
   const catalog = createCatalog({ choices, compose, tray, materials, starters, input, session, readText });
   const drafts = createDrafts({ newDraftKey, store, windows: windows ??= openWindows(), host, api: request, session, workAddress, getDraft: () => composer.getDraft(), input });
-  const sender = createSend({ leaveCard: cardRoom.leave, entered: () => composer.syncComposer(), said: () => terminal.said(layout.spacious()), writeGoal: (work, words) => { void goal.write(work, words); }, inPartition, drafts, paintList, showError, readText, getWork, choices, materials, targeting, heading, scoped, tray, host, editorState, remember, setPanel, conversation, store, api, session, reload, streaming: follower.streaming, renderer, poll });
+  const sender = createSend({ leaveCard: cardRoom.leave, entered: () => composer.syncComposer(), said: () => terminal.said(layout.spacious()), writeDoneWhen: (work, words) => { void doneWhen.write(work, words); }, inPartition, drafts, paintList, showError, readText, getWork, choices, materials, targeting, heading, scoped, tray, host, editorState, remember, setPanel, conversation, store, api, session, reload, streaming: follower.streaming, renderer, poll });
   const control = async (kind: string, extra?: object) => { const id = session.curId; if (!id) return; try { adoptView(id, await api(workApiPath(id, "/control"), "POST", { kind, ...extra })); } catch (error) { showWorkError(id, error); } finally { if (session.curId === id) poll(); } };
   const composer = createComposer({ api, permissions, switchTo, scopeLabel, info, targeting, choices, openSendTo: (...args) => recipients.openSendTo(...args), newDraftKey, heading, paintAim, drafts, catalog, control, closeSendTo: (...args) => recipients.closeSendTo(...args), isLive, paintItemPill: () => workItem.paintItemPill(), sender, starters, showError, host, readText, getWork, reload, poll, session, store, editorState, compose, workNav, setWorks, worksToggle, materials, attention, layout, sideToggle, panel, display, island, setPanel, input });
   const workItem = createWorkItem({ readText, compose, targeting, store, scoped, showWork, session, editorState, heading, input });

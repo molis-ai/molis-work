@@ -7,7 +7,7 @@ import {
   renderBoardFoot, renderTaskBoard, renderTaskGlance, renderTaskMark, type BoardHand, type ConversationBoardState, type TaskLine, type TaskWorker,
 } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { readEventStream, REST_AFTER_MS } from "../browser-utils.js";
-import { boardGoalHtml } from "./board-goal.js";
+import { boardDoneWhenHtml } from "./board-done-when.js";
 import { withoutCardRoom } from "./card-room.js";
 import type { Host, ReadText, Round, Session, StableReply, View } from "./types.js";
 
@@ -324,7 +324,7 @@ export function presentBoard(state: Exclude<ConversationBoardState, { kind: "loa
   const more = issues.length ? globalThis.format.list.text(issues.map(flag => words.states[flag]))
     : counts.running > 1 ? say("workbench.assistant-board.more", { n: counts.running - 1 }) : undefined;
   return {
-    goal: state.view?.goal ? boardGoalHtml(state.view.goal, id => models.get(id), say) : "",
+    doneWhen: state.view?.done_when ? boardDoneWhenHtml(state.view.done_when, id => models.get(id), say) : "",
     body, retry, title, mark,
     /** The conversation's own line in what the circle opens: the step it is at, and how many of its leaf steps are done. */
     own: { now: primary?.title || label, count: `${counts.done} / ${leaves.length}` },

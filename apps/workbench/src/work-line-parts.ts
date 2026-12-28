@@ -500,8 +500,8 @@ export function renderPlaceCard(card: { readonly waiting: number; readonly count
 }
 
 /** 完成条件, the one line of 信息 the person may write (decision 129): what counts as done in this conversation. The page fills it; hidden where a conversation keeps none. */
-export function renderGoalCard(): string {
-  return `<section class="info-goal" data-info-goal hidden><label for="info-goal-words">${uiText("workbench.assistant-goal.title")}</label>${renderTextarea({ id: "info-goal-words", rows: 2, placeholder: uiText.text("workbench.assistant-goal.hint"), attrs: { "data-fit": "" } })}</section>`;
+export function renderDoneWhenCard(): string {
+  return `<section class="info-done-when" data-info-done-when hidden><label for="info-done-when-words">${uiText("workbench.assistant-done-when.title")}</label>${renderTextarea({ id: "info-done-when-words", rows: 2, placeholder: uiText.text("workbench.assistant-done-when.hint"), attrs: { "data-fit": "" } })}</section>`;
 }
 
 /**

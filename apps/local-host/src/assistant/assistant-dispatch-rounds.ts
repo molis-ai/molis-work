@@ -184,7 +184,7 @@ export async function dispatchAssistantRound(deps: DispatchBaseDeps & {
   link: AssistantDispatchLinks;
   openSession: (host: AgentHost, work: StoredWork, authority: AgentStartAuthority, role: string, stillHeld: (current: StoredWork) => boolean) => Promise<StoredWork>;
   setAskEachStep: (workId: string, on: unknown) => Promise<void>;
-  setGoal: (workId: string, goal: unknown) => Promise<void>;
+  setDoneWhen: (workId: string, doneWhen: unknown) => Promise<void>;
   inFolder: (work: StoredWork, intent: SendIntent | undefined, writtenBy: StoredRound["written_by"]) => SendIntent | undefined;
 }, work: StoredWork, text: string, materials: AssistantMaterial[], context: AssistantContextSnapshot | null, writtenBy: StoredRound["written_by"] | undefined, stillCurrent: (() => boolean) | undefined, beforeStart: (() => Promise<void>) | undefined, assertBeforeStart: (() => void) | undefined, intent: SendIntent | undefined, replyLocale: ReturnType<NonNullable<AssistantServicePorts["lastLocale"]>> | undefined, handoff: MethodHandoff): Promise<AssistantSendResult> {
   const { store, ports, actorId, link } = deps;
@@ -251,9 +251,9 @@ export async function dispatchAssistantRound(deps: DispatchBaseDeps & {
     assertStartCurrent();
     base = await roundAuthority(); authority = startAuthority();
   }
-  const { ask_each_step, goal } = store.get(actorId, work.work_id);
+  const { ask_each_step, done_when } = store.get(actorId, work.work_id);
   if (ask_each_step) await deps.setAskEachStep(work.work_id, true);
-  if (goal) await deps.setGoal(work.work_id, goal);
+  if (done_when) await deps.setDoneWhen(work.work_id, done_when);
   const quiet = store.get(actorId, work.work_id).remembering;
   if (quiet) link.keepRemembering(work.work_id, quiet);
   assertSendCurrent(stillCurrent);

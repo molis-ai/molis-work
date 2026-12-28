@@ -198,19 +198,19 @@ const CRAFT_BAR_STYLES = `
   ${ASSIST} .assistant-side:is(:not([data-info="info"]), [data-details]) .info-pane { display: none; }
   ${ASSIST} .assistant-event-card[hidden] { display: none; }
   /* 完成条件: what the person may write as done, on the column's ground like 上下文 under it. */
-  ${ASSIST} .info-goal { padding: 4px 12px 0; }
-  ${ASSIST} .info-goal[hidden] { display: none; }
-  ${ASSIST} .info-goal > label { display: block; margin: 0 0 5px; color: var(--muted); font-size: 12px; font-weight: 600; line-height: 16px; }
-  ${ASSIST} .info-goal > .mw-textarea { --fit-max: 200px; width: 100%; min-height: 0; padding: 8px 10px; font-size: 13px; line-height: 20px; resize: none; }
+  ${ASSIST} .info-done-when { padding: 4px 12px 0; }
+  ${ASSIST} .info-done-when[hidden] { display: none; }
+  ${ASSIST} .info-done-when > label { display: block; margin: 0 0 5px; color: var(--muted); font-size: 12px; font-weight: 600; line-height: 16px; }
+  ${ASSIST} .info-done-when > .mw-textarea { --fit-max: 200px; width: 100%; min-height: 0; padding: 8px 10px; font-size: 13px; line-height: 20px; resize: none; }
   /* The board's own first line while there are such words: them, how far it is, and what holds it up. It leads back to where they are written. */
-  ${ASSIST} .assistant-board-goal {
+  ${ASSIST} .assistant-board-done-when {
     display: grid; grid-template-columns: 1fr auto; gap: 2px 10px; width: 100%; margin: 0 0 10px; padding: 0 0 12px; border: 0; border-bottom: 1px solid var(--line); background: none; color: var(--muted); font: inherit; font-size: 12px; line-height: 18px; text-align: start; cursor: pointer;
-    > :is(.assistant-board-goal__words, .assistant-board-goal__note, .mw-progress) { grid-column: 1 / -1; }
-    > .assistant-board-goal__words { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 3; color: var(--ink); font-size: 13px; line-height: 20px; white-space: pre-line; overflow-wrap: anywhere; }
+    > :is(.assistant-board-done-when__words, .assistant-board-done-when__note, .mw-progress) { grid-column: 1 / -1; }
+    > .assistant-board-done-when__words { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 3; color: var(--ink); font-size: 13px; line-height: 20px; white-space: pre-line; overflow-wrap: anywhere; }
     > .mw-progress { margin-top: 6px; }
-    > .assistant-board-goal__note { margin-top: 4px; }
-    &[data-state="stalled"] > .assistant-board-goal__note { color: var(--ink); }
-    &:hover > .assistant-board-goal__words { text-decoration: underline; text-decoration-color: var(--line-strong, var(--line)); text-underline-offset: 3px; }
+    > .assistant-board-done-when__note { margin-top: 4px; }
+    &[data-state="stalled"] > .assistant-board-done-when__note { color: var(--ink); }
+    &:hover > .assistant-board-done-when__words { text-decoration: underline; text-decoration-color: var(--line-strong, var(--line)); text-underline-offset: 3px; }
     &:focus-visible { outline: var(--focus-stroke); outline-offset: 3px; border-radius: var(--r-tag); }
   }
   /* 上下文 (.zc.ctx): four quiet rows on the column's ground — the name, then its value at the right. */

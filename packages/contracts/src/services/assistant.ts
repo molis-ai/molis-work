@@ -517,7 +517,7 @@ export interface AssistantWorkView {
   /** 「每步先问我」 (PWA-156): once a step is finished, the work asks the person before it starts the next. Absent: this work has no such switch, or it cannot be read now. */
   ask_each_step?: boolean;
   /** 「完成条件」: what the person wrote down as done for this conversation, as they typed it; empty while they wrote none. Absent: this work has no such line (a part of another one, a comment's reply, a plugin's conversation, an archived one), or it cannot be read now. How far it is comes with the board. */
-  goal?: string;
+  done_when?: string;
   /** 无痕 of this work's conversation. Absent: it has no such switch (a comment's reply), or this Home keeps no memory. */
   remembering?: MemoryConversation;
   /** The restored work's grant ended on archive. Only a fresh work grant can reopen it. */
@@ -633,7 +633,7 @@ export interface AssistantSendInput extends Pick<AgentInputSend, "about"> {
   /** For a new work: 无痕 from its first message on. An existing work keeps its own. */
   remembering?: MemoryConversation;
   /** For a new work: what counts as done, as the person typed it. */
-  goal?: string;
+  done_when?: string;
   /** The role whose instructions this and later rounds follow (null: none); omitted keeps the work's choice (a new work takes the effective default). */
   character?: AssistantCharacterRef | null;
   /** A new work defaults to the page's partition. An existing work keeps its own. */

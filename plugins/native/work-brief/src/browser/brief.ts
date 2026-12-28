@@ -177,10 +177,11 @@ function versionControl(page: BriefPage, view: BriefView): string {
 }
 
 function headerActions(page: BriefPage, view: BriefView | null): string {
-  if (!view?.version && !page.state.error) return '<span class="wb-help" data-help-slot></span>';
   const refreshing = page.state.busy === "refresh";
-  return `<div class="wb-head-actions">${view?.version ? versionControl(page, view) : ""}${
-    act(refreshing ? uiText.text("work-brief.page.refreshing") : uiText.text("work-brief.page.refresh"), "refresh", { icon: "refresh", loading: refreshing, disabled: Boolean(page.state.busy) })}<span class="wb-help" data-help-slot></span></div>`;
+  const refresh = view?.version || page.state.error
+    ? act(refreshing ? uiText.text("work-brief.page.refreshing") : uiText.text("work-brief.page.refresh"), "refresh", { icon: "refresh", loading: refreshing, disabled: Boolean(page.state.busy) })
+    : "";
+  return `<div class="wb-head-actions">${view?.version ? versionControl(page, view) : ""}${refresh}<span class="wb-help" data-help-slot></span></div>`;
 }
 
 function banner(page: BriefPage, view: BriefView): string {

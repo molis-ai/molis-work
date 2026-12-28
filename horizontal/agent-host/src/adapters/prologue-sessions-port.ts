@@ -211,10 +211,10 @@ function sessionsLifecyclePort(deps: SessionsPortDeps): NonNullable<PrologueRunt
       if (!saved.owner) throw agentErrors.session_unknown("Session index has no verifiable owner", { key: "common.error.invalid" });
       return { ...saved.owner };
     },
-    observeWrites(refs) {
+    observeWrites(refs, options) {
       if (refs.some(ref => ref.runtime_id !== PROLOGUE_RUNTIME_ID || typeof ref.session_id !== "string" || !ref.session_id))
         throw agentErrors.session_unknown("Source session reference belongs to another runtime", { key: "common.error.invalid" });
-      return deps.effects.observeSessionWrites([...new Set(refs.map(ref => ref.session_id))]);
+      return deps.effects.observeSessionWrites([...new Set(refs.map(ref => ref.session_id))], options);
     },
     read,
     async archive(ref) {

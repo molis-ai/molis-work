@@ -66,7 +66,7 @@ function page(replies: Array<() => Promise<unknown>>, locale: "zh" | "en" | "ja"
       return bound;
     } },
     request: async (_method: string, path: string, body: Record<string, unknown>) => { assert.equal(path, "/form-1/draft-questions"); sent.push(body); return replies.shift()!(); },
-    readText: pageText(locale, "form"), ask, prompt, button, form: () => FORM, done: async (record: typeof FORM) => { done.push(record); },
+    readText: pageText(locale, "form"), ask, prompt, button, form: () => FORM, available: () => true, done: async (record: typeof FORM) => { done.push(record); },
     // The same one-line port the page gives the draft (client.ts), over the note line's real code.
     note: (text: string, isError: boolean) => draftNote(editor, text, isError),
     failure: (error: unknown, steps?: unknown) => showFailure(editor, error, { steps, scope: "draft" }), reread: async () => true,

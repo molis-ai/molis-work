@@ -28,7 +28,10 @@ export type AssistantMemorySourceWork = (actorId: string, sessionId: string, exp
 export interface AssistantMemorySourcePort {
   sourceWork: AssistantMemorySourceWork;
   wordsFor(actorId: string, conversationId: string, latest: string | undefined): Promise<{ text: string; occurred_at_ms: number }[]>;
-  queuedSources(adapter: AgentRuntimeAdapter, task: Pick<AgentScheduledTask, "key" | "session_id" | "payload">): Promise<{
+  /** Settles once no message of the person's is on its way to a round there, or `over` says to stop waiting. */
+  messageTaken(actorId: string, sessionId: string, over: () => boolean): Promise<void>;
+  /** Waits for such a message first. What it returns, and `current`, never waits. */
+  queuedSources(adapter: AgentRuntimeAdapter, task: Pick<AgentScheduledTask, "key" | "session_id" | "payload">, over: () => boolean): Promise<{
     source: AssistantMemoryLearningRequest;
     request: MemoryLearningRequest;
     current(): Promise<boolean>;

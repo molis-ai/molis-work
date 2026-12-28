@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  type ActionCallContext, type ActionDefinition, bindActionHandler, changedObjects, defineArtifactContinueAction, defineObjectCopyAction, defineObjectRemoveAction,
+  type ActionCallContext, type ActionDefinition, bindActionHandler, changedObjects, defineArtifactContinueAction, defineArtifactPinAction, defineObjectCopyAction, defineObjectRemoveAction,
   definePlacementRelationAction, LOCAL_PERSON_ACTOR_ID,
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import { observationActions } from "@molis-ai/molis-work-contracts/services/observation";
@@ -35,6 +35,7 @@ test("122-3 a finished command names what it changed by its declaration, or by t
     ["what only reads", command("f", { effect: "read" }), { id: "n1" }, {}, []],
     ["a query", { ...command("g", { kind: "query" }), operation: "query" }, { id: "n1" }, { id: "n1" }, []],
     ["a new object from a saved version", defineArtifactContinueAction("notes.continue", "Note", [], { item_kind: "note", artifact_types: [] }) as ActionDefinition, {}, { open: { surface: "s", id: "n2", title: "" } }, ["note:n2"]],
+    ["the version it fixed, not the object it fixed it of", defineArtifactPinAction("notes.pin", "note", "Note", []) as ActionDefinition, { subject_id: "n1" }, { artifact: { version_uuid: "v1" }, ordinal: 1, recovered: false }, ["artifact:v1"]],
     ["both ends of a relation", part("bind"), { subject: note, target: plan }, { targets: [plan] }, ["note:n1", "plan:p1"]],
     ["both ends of one taken away", part("release"), { subject: note, target: plan }, { targets: [] }, ["note:n1", "plan:p1"]],
     ["the target it made, first in the answer", part("create"), { subject: note, name: "New" }, { targets: [{ kind: "plan", id: "p9" }, plan] }, ["note:n1", "plan:p9"]],

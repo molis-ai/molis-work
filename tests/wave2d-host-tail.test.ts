@@ -139,10 +139,11 @@ test("P1-15 sourceAccountRequests and catalog extension-entry preserve non-tenan
   });
   const described = await port.describe();
   assert.equal(described.bound, true);
+  assert.equal(described.display_name, "Sentry OAuth");
   assert.equal(described.auth_method, "oauth");
   assert.deepEqual(described.auth_context, { account_id: "acct-42", org_slug: "acme" });
 
-  // Cross-service OAuth lookup must NOT leak auth_method, auth_context, or origin from another service's connection.
+  // A cross-service lookup says only that this binding is disconnected.
   const crossServicePort = sourceAccountRequests(home, {
     connection_id: connId,
     service_id: "github",
@@ -152,6 +153,7 @@ test("P1-15 sourceAccountRequests and catalog extension-entry preserve non-tenan
   });
   const crossDescribed = await crossServicePort.describe();
   assert.equal(crossDescribed.state, "disconnected");
+  assert.equal(crossDescribed.display_name, undefined);
   assert.equal(crossDescribed.auth_method, undefined);
   assert.equal(crossDescribed.auth_context, undefined);
   assert.equal(crossDescribed.origin, undefined);
@@ -168,6 +170,11 @@ test("P1-15 sourceAccountRequests and catalog extension-entry preserve non-tenan
   });
   const tokenDescribed = await tokenPort.describe();
   assert.deepEqual(tokenDescribed, { bound: true, display_name: "Sentry Token", state: "connected" });
+  const crossToken = sourceAccountRequests(home, {
+    connection_id: tokenConn.connection_id, service_id: "github", origins: ["https://api.github.com"],
+    install_id: "source-test", granted: () => true,
+  });
+  assert.deepEqual(await crossToken.describe(), { bound: true, state: "disconnected" });
 
   // Catalog plugin for a non-tenant OAuth service (vercel) preserves auth_context.team_id -> ?teamId=team_42
   const vercelManifest = catalogIntegrationManifest("vercel");

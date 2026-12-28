@@ -81,7 +81,8 @@ export function knowledgeModelWriter(homeDirectory: string, projectId: string | 
     const prompt = preparePrompt(homeDirectory, { material_notice_offsets: [0], ...KNOWLEDGE_ORGANIZE, data: fencedMaterials(data, randomBytes(8).toString("hex")) });
     const result = await generate(prompt.user, promptRequest(prompt, {
       structured: { name: "knowledge_card", schema: CARD_SCHEMA as never }, signal,
-      ...(reader ? { readText: reader.read, assertDispatchCurrent: reader.assertCurrent } : {}),
+      ...(reader && input.material ? { readText: reader.read } : {}),
+      ...(reader ? { assertDispatchCurrent: reader.assertCurrent } : {}),
       origin: hostTextOrigin({ project_id: projectId }),
       beforeDispatch: async () => { beforeDispatch?.(); await reader?.prepare(); }, maxOutputTokens: "model-window" }));
     return keptCard(result);

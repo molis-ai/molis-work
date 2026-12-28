@@ -21,7 +21,7 @@ export interface Extra {
   work_item_id?: string;
 }
 export interface Intent {
-  body: Body; drafted?: boolean; owner?: Draft; unsentKey: string; current: string; projectOnce?: ProjectOnce; work: string | null;
+  body: Body; fromMatter?: boolean; drafted?: boolean; owner?: Draft; unsentKey: string; current: string; projectOnce?: ProjectOnce; work: string | null;
   partition: string; target: string; route: string; character?: AssistantCharacter | null; tray: AssistantMaterial[];
   files: AssistantMaterial[]; selection: SelectedText | null; removed: string[]; joined: string[];
   /** What counts as done in the conversation it begins, as it stands now: the person may go on typing while it is on its way. */
@@ -60,6 +60,14 @@ function buildSendBody(
   text: string, extra: Extra, submission: string, requestId: string, landedWork: string | undefined,
 ) {
   const { session, targeting, choices, materials, getWork, tray, heading, readText } = opts;
+  // The inline handoff is written separately, for this project. Neither the destination nor the materials
+  // of a different draft in the ordinary composer belong to it.
+  if (extra.work_item_id) {
+    if (!session.project || session.curId) throw new Error(readText("workbench.assistant-stream.closed"));
+    const partition = session.project.id;
+    const body: Body = { text, scope: partition, work_item_id: extra.work_item_id, materials: [], submission_id: submission, request_id: requestId };
+    return { body, character: undefined, partition };
+  }
   const pageSend = extra.written_by === "page";
   const body: Body = { text, ...(extra.workspace_id ? { workspace_id: extra.workspace_id } : {}), ...(extra.hand_to?.length ? { hand_to: extra.hand_to } : {}), request_id: requestId, submission_id: submission,
     ...(pageSend ? { written_by: extra.written_by, context: extra.context, materials: extra.materials ?? [] }
@@ -81,7 +89,7 @@ function buildSendBody(
     if (!pageSend && targeting.nextRemembering) body.remembering = targeting.nextRemembering;
     const doneWhen = pageSend ? "" : targeting.nextDoneWhen.words().trim();
     if (doneWhen) body.done_when = doneWhen;
-    const matter = extra.work_item_id ?? session.currentWorkItem?.id;
+    const matter = session.currentWorkItem?.id;
     if (body.scope === session.project?.id && matter) body.work_item_id = matter;
   }
   const delegated = !body.work_id && body.materials.find(material => tray.delegatedMaterials.has(material));
@@ -183,7 +191,7 @@ export function createSend(options: Options) {
     if (!intent.work) {
       if (intent.drafted) drafts.promote(work.work_id, delivered, error => { if (session.curId === work.work_id) showError(error); });
       session.askedIn = work.work_id;
-      targeting.nextRemembering = undefined;
+      if (!intent.fromMatter) targeting.nextRemembering = undefined;
     }
     session.curId = work.work_id; conversation.pending.draw(); remember(); entered();
   };
@@ -201,7 +209,7 @@ export function createSend(options: Options) {
     const visible = receipts.sendTarget() === intent.target && receipts.unsentSlot() === intent.unsentKey && host.route("/api/assistant/send") === intent.route;
     retainSent(res.work);
     giveDoneWhen(intent, res.work.work_id);
-    if (!intent.body.written_by) materials.takeMaterials(intent, visible);
+    if (!intent.body.written_by && !intent.fromMatter) materials.takeMaterials(intent, visible);
     if (visible && !intent.projectOnce) {
       session.justSent = { work: res.work.work_id, run: res.run_id, request: intent.body.request_id };
       enterWork(intent, res.work, intent.body.submission_id); said();
@@ -233,7 +241,7 @@ export function createSend(options: Options) {
     const rejected = recovering && kept.page === page && kept.id ? receipts.retryable.get(kept.id)?.intent : undefined;
     const again = rejected && rejected.body.submission_id === submission && contentOf(rejected.body) === contentOf(body) ? rejected : undefined;
     const drafted = Boolean(extra.request_id && !extra.written_by && !extra.named);
-    const intent: Intent = again ?? { body, partition, drafted, owner: drafted && session.curId ? drafts.draftAdapters.get(session.curId) : undefined, unsentKey, current: scoped("current"), projectOnce: extra.projectOnce, work: session.curId, target, route, character, tray: tray.files, files: tray.files.slice(), selection: tray.sel, removed: [...tray.removed], joined: [...tray.joined] };
+    const intent: Intent = again ?? { body, partition, fromMatter: !!extra.work_item_id, drafted, owner: drafted && session.curId ? drafts.draftAdapters.get(session.curId) : undefined, unsentKey, current: scoped("current"), projectOnce: extra.projectOnce, work: session.curId, target, route, character, tray: tray.files, files: tray.files.slice(), selection: tray.sel, removed: [...tray.removed], joined: [...tray.joined] };
     if (recovering && !again) {
       const state = await receipts.recoverSend(kept as Stored, unsentKey, recoveredWork), first = unknown.get(kept.id!);
       unknown.delete(kept.id!);
@@ -241,8 +249,8 @@ export function createSend(options: Options) {
       if (state !== "not-sent") return { consumed: false };
       if (receipts.sendTarget() !== target || receipts.unsentSlot() !== unsentKey || host.route("/api/assistant/send") !== route) return { consumed: false };
     }
-    // The person's own first message of a conversation takes the words along; a page's request, or one for the project beside it, leaves them where they are.
-    if (!body.work_id && !body.written_by && !extra.projectOnce) intent.doneWhen = targeting.nextDoneWhen.leave();
+    // The person's own first message of a conversation takes the words along; a page's request, one for the project beside it, or one written on a matter leaves them where they are.
+    if (!body.work_id && !body.written_by && !extra.projectOnce && !intent.fromMatter) intent.doneWhen = targeting.nextDoneWhen.leave();
     const consumed = intent.target === target && intent.route === route;
     const here = () => receipts.sendTarget() === intent.target && receipts.unsentSlot() === intent.unsentKey && host.route("/api/assistant/send") === intent.route;
     session.problem = null; setPanel(true);

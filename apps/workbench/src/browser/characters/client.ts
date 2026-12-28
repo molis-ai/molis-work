@@ -413,6 +413,8 @@ class RolesPage {
   private pendingNotice = false;
   private importing: CharacterRecord | null = null;
   private importedAs: AssistantNamed & { personal?: true } = { id: "", title: "" };
+  private disposed = false;
+  private releaseTransition?: () => void;
 
   constructor(root: HTMLElement) {
     this.root = root;
@@ -435,8 +437,42 @@ class RolesPage {
 
   start(): void {
     this.bind();
+    this.attach();
     if (this.scope === "personal") void renderBuiltinRoles(this.q);
     void this.actions.refresh(); void this.skills.refresh(); void this.act(() => this.load());
+  }
+
+  attach(): void {
+    if (this.disposed || this.releaseTransition || !this.root.isConnected) return;
+    const release = globalThis.molisWorkAccountTransition?.page(
+      this.root,
+      async () => this.drawer.flushDraft(),
+      () => this.dispose(),
+      () => {},
+    );
+    if (!release) return;
+    const observer = new MutationObserver(() => {
+      if (this.root.isConnected) return;
+      observer.disconnect();
+      this.releaseTransition = undefined;
+      release();
+    });
+    for (let parent = this.root.parentElement; parent; parent = parent.parentElement) {
+      observer.observe(parent, { childList: true });
+    }
+    this.releaseTransition = () => {
+      observer.disconnect();
+      this.releaseTransition = undefined;
+      release();
+    };
+  }
+
+  private dispose(): void {
+    if (this.disposed) return;
+    this.disposed = true;
+    this.releaseTransition?.();
+    outsideMenuClosers.delete(this.root);
+    this.drawer.dispose();
   }
 
   private request = <T>(method: Method, path: string, body?: unknown): Promise<T> =>
@@ -469,7 +505,7 @@ class RolesPage {
   }
 
   private render(focus?: string): void {
-    if (!this.catalog) return;
+    if (this.disposed || !this.catalog) return;
     const active = document.activeElement instanceof HTMLElement && this.body.contains(document.activeElement) ? document.activeElement : null;
     const key = active?.dataset.rolesAct ? `[data-roles-act="${active.dataset.rolesAct}"][data-roles-arg="${CSS.escape(active.dataset.rolesArg ?? "")}"]`
       : active?.dataset.rolesDefault ? `[data-roles-default="${active.dataset.rolesDefault}"]` : null;
@@ -672,15 +708,22 @@ class RolesPage {
 
   private async copy(id: string, control: HTMLElement): Promise<void> {
     const entry = await this.request<CharacterRoleContent>("POST", "/roles/content", { role: { kind: "personal", character_id: id } });
-    if (entry) await this.drawer.open({ kind: "new", from: entry }, control.closest(".roles-row")?.querySelector<HTMLElement>("[data-roles-act=more]") ?? null);
+    if (entry) await this.drawer.open({ kind: "new", from: entry, sourceId: id }, control.closest(".roles-row")?.querySelector<HTMLElement>("[data-roles-act=more]") ?? null);
   }
 }
 
+const mountedPages = /* @__PURE__ */ new WeakMap<HTMLElement, RolesPage>();
+
 /** Brings every role page in the document to life once; the settings cover may place one after the page loaded. */
 export function mountCharacters(): void {
-  for (const root of document.querySelectorAll<HTMLElement>("[data-characters]:not([data-characters-mounted])")) {
+  for (const root of document.querySelectorAll<HTMLElement>("[data-characters]")) {
+    const existing = mountedPages.get(root);
+    if (existing) { existing.attach(); continue; }
+    if ("charactersMounted" in root.dataset) continue;
     root.dataset.charactersMounted = "";
-    new RolesPage(root).start();
+    const page = new RolesPage(root);
+    mountedPages.set(root, page);
+    page.start();
   }
   startCharacterTerminal();
 }

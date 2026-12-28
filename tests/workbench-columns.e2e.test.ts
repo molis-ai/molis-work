@@ -9,7 +9,7 @@ import { reviewEvidenceUrl, shouldSaveReviewScreenshots } from "./fixtures/revie
 import { PAGE_REGISTRATIONS } from "./fixtures/shipped-registrations.js";
 import { openConversation } from "./fixtures/coding-conversation.js";
 import { cogniaModelResponse } from "./fixtures/cognia-model-response.js";
-import { selectMatter } from "./fixtures/workbench-bar.js";
+import { openSideTool, selectMatter } from "./fixtures/workbench-bar.js";
 
 const chrome = sharedGoalChrome();
 type Browser = NonNullable<Awaited<ReturnType<typeof openGoalBrowser>>>;
@@ -43,8 +43,11 @@ const measure = (selector: string) => `(() => {
   const node = [...document.querySelectorAll(${JSON.stringify(selector)})].find(el => el.checkVisibility() && el.getBoundingClientRect().width);
   if (!node) throw new Error("Missing visible column " + ${JSON.stringify(selector)});
   const style = getComputedStyle(node), box = node.getBoundingClientRect();
-  return {left: box.left + node.clientLeft + parseFloat(style.paddingLeft),
-    right: box.left + node.clientLeft + node.clientWidth - parseFloat(style.paddingRight),
+  // Chrome counts a text field's own padding in clientLeft and leaves it out of clientWidth.
+  const field = node instanceof HTMLInputElement, start = field ? parseFloat(style.borderLeftWidth) : node.clientLeft;
+  const room = field ? node.offsetWidth - start - parseFloat(style.borderRightWidth) : node.clientWidth;
+  return {left: box.left + start + parseFloat(style.paddingLeft),
+    right: box.left + start + room - parseFloat(style.paddingRight),
     overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth};
 })()`;
 
@@ -214,7 +217,7 @@ test("workbench columns in platform pages keep their axis with and without the d
     materials: ".materials-stage-head",
     market: ".plugin-market-body",
     matters: ".mt-head",
-    "work-item": ".ml-item-page-head",
+    "work-item": ".mt-face",
   })) {
     await t.test(id, async () => {
       if (id === "matters") {
@@ -227,7 +230,9 @@ test("workbench columns in platform pages keep their axis with and without the d
       } else await show(b, id);
       await b.waitFor(`document.querySelector('${target}')?.checkVisibility()`);
       if (id === "work-item") {
-        // A fresh item brings its own contents panel. Closing only Shelf would leave the right rail open.
+        // A fresh lightweight matter opens inline. Its contents tool is still available on demand.
+        await b.waitFor(`document.querySelector('.mt-face [data-mt-ask="${item.item_id}"]')?.checkVisibility()`);
+        await openSideTool(b, "item-contents");
         await b.waitFor(
           "document.querySelector('[data-side-block=item-contents] [data-side-close]')?.checkVisibility()",
         );
@@ -254,6 +259,9 @@ test("workbench columns in platform pages keep their axis with and without the d
         );
       });
       if (id === "matters") {
+        await b.click("[data-mt-jot]");
+        checkColumn("new matter", await b.evaluate<Edges>(measure('[data-mt-name="jot"]')), 560, 1240);
+        await b.click("[data-mt-cancel-jot]");
         await b.click("[data-mt-face=all]");
         const row = `[data-mt-item="${item.item_id}"]`;
         await b.waitFor(`document.querySelector('${row}')?.checkVisibility()`);
@@ -538,7 +546,6 @@ const views: Record<string, string> = {
   "work-brief": ".wb",
   goals: ".goal-stage-list,.goal-collection-empty",
   diff: "[data-companion-list]",
-  feed: ".feed-column,.feed-stage-workspace",
   git: "[data-git-quiet], [data-git-browser]",
   jelly: ".jelly-body",
   studio: "[data-agent-studio]",
@@ -573,11 +580,7 @@ test("shipped plugin columns stay on the window axis when either or both sides o
       };
       await checkSides(b, async () => {
         const { parent, box } = await bounds(selector);
-        if (name === "feed") {
-          // The timeline becomes the main page when the directory takes its place.
-          if (parent.left) checkColumn(name, box, 544, 1256);
-          else checkColumn(name, box, 0, 360);
-        } else if (name === "jelly" || name === "studio") {
+        if (name === "jelly" || name === "studio") {
           checkColumn(name, box, parent.left, parent.right);
         } else if (wide) {
           const left = Math.min(324, parent.right - 20 - 1152);

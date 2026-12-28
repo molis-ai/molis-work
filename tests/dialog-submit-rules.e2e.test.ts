@@ -247,10 +247,10 @@ async function refusingChanges({ command, sessionId, on, origin, projectId }: Br
     const path = new URL(request.url).pathname;
     const check = request.method === "POST" && path === `/projects/${projectId}/api/host/plugin-page-check`;
     if (check || /^(GET|HEAD|OPTIONS)$/.test(request.method) || /\/api\/(host\/plugin-pages|home\/events)(\/|$)/.test(path)) { void command("Fetch.continueRequest", { requestId: event.requestId }, sessionId).catch(() => undefined); return; }
-    // The shell flushes observations and asks for automation offers on its own timers, even over an open
-    // dialog. Refuse both as before, but never let them stand in for the submit or supply its first body.
+    // The shell flushes observations, asks for automation offers and reads what waits on its own timers, even over an
+    // open dialog. Refuse them as before, but never let them stand in for the submit or supply its first body.
     const background = request.method === "POST" && (path === `/projects/${projectId}/api/observation/ui` ||
-      path === `/projects/${projectId}/api/automation/recommendations/offer`);
+      path === `/projects/${projectId}/api/automation/recommendations/offer` || path === `/projects/${projectId}/api/host/surface-attention`);
     if (holding && !background) held.push({ requestId: String(event.requestId), line: `${request.method} ${path}`, body: request.postData });
     else void answer(String(event.requestId));
   });
@@ -497,7 +497,7 @@ test("VUX-29: the submit check notices a dialog that sends twice, closes, says n
   const { evaluate, command, sessionId, origin, projectId, navigate, waitFor } = browser;
   await navigate(() => command("Page.navigate", { url: `${origin}/projects/${projectId}/` }, sessionId));
   await waitFor("document.readyState === 'complete'", 20_000);
-  // Force both timers' writes into a single submit window. The other method and a neighbouring path
+  // Force the timers' requests into a single submit window. The other method and a neighbouring path
   // must still be counted, and even requests outside the count must be refused.
   const probe = await refusingChanges(browser);
   try {
@@ -508,6 +508,7 @@ test("VUX-29: the submit check notices a dialog that sends twice, closes, says n
       window.vuxReplies = Promise.all([
         fetch(api + "/observation/ui", { method: "POST", body: JSON.stringify({ facts: [] }) }),
         fetch(api + "/automation/recommendations/offer", { method: "POST", body: "{}" }),
+        fetch(api + "/host/surface-attention", { method: "POST", body: "{}" }),
         fetch("/vux29-synthetic", { method: "POST", body: "the submission" }),
       ].map(reply => reply.then(response => response.status)));
       return true;
@@ -525,7 +526,7 @@ test("VUX-29: the submit check notices a dialog that sends twice, closes, says n
     assert.deepEqual(probe.sent().sort(), ["POST /vux29-synthetic", "PUT " + path + "/observation/ui", "POST " + path + "/automation/recommendations/offer-other"].sort());
     assert.equal(probe.firstBody(), "the submission");
     await probe.refuse();
-    assert.deepEqual(await evaluate("Promise.all([vuxReplies, vuxControls])"), [[500, 500, 500], [500, 500]]);
+    assert.deepEqual(await evaluate("Promise.all([vuxReplies, vuxControls])"), [[500, 500, 500, 500], [500, 500]]);
   } finally { await probe.stop(); }
   const audit = await submitAudit(browser);
   const run = async (how: "good" | "twice" | "closes" | "silent" | "cancelFirst") => {

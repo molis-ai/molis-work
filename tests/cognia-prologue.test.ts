@@ -66,8 +66,13 @@ function sentCall(raw: string) {
 
 test("Cognia discovery never decrypts or starts Prologue; the packed SDK receives fixed evidence and only the answer tool", { timeout: 30_000 }, async t => {
   let reads = 0;
-  const requests: string[] = [];
+  const requests: string[] = [], organized: string[] = [];
   const f = await fixture(t, await loopbackModel(t, async (_url, init) => {
+    if (isKnowledgeOrganize(init.body)) {
+      const card = JSON.parse(organizedCardFor(init.body));
+      organized.push(card.title);
+      return cogniaScriptedResponse({ name: "submit_answer", input: card });
+    }
     requests.push(init.body);
     return draftResponse("SDK 知识草稿", "已读取固定证据 [S1]");
   }, ""));
@@ -76,9 +81,14 @@ test("Cognia discovery never decrypts or starts Prologue; the packed SDK receive
   // Cognia's instructions are registered by its running definition (PG-051): the person edits them once it runs.
   homePrompts(f.home).save(keyOf("cognia-evidence"), "COGNIA_ROLE_OVERRIDE", allowedEditor("person"));
   const workspace = await f.bound.invoke(actions.workspace, {}); assert.equal(workspace.ai_runtime, "Cognia model · fixture-model");
-  assert.equal(reads, 0); assert.equal(requests.length, 0); assert.equal(existsSync(join(f.home, "cognia", "runtime")), false);
+  assert.equal(reads, 0); assert.equal(requests.length, 0); assert.equal(organized.length, 0);
+  assert.equal(existsSync(join(f.home, "cognia", "runtime")), false);
   const { material } = await f.bound.invoke(actions.createMaterial, { title: "Selected", body: "ORIGINAL_FIXED_EVIDENCE" });
   await f.bound.invoke(actions.createMaterial, { title: "Private", body: "UNSELECTED_EVIDENCE" });
+  // Saving the two materials also queues their Knowledge cards. Account for both before measuring the person's synthesis.
+  await f.host.search!.knowledgeSettled(f.reference.project_id);
+  assert.deepEqual(organized.sort(), ["Private", "Selected"]);
+  assert.equal(requests.length, 0);
   const { draft } = await f.bound.invoke(actions.synthesize, { material_ids: [material.id] });
   assert.equal(draft.title, "SDK 知识草稿"); assert.equal(draft.references[0]!.material_id, material.id);
   assert.equal(requests.length, 1); assert.ok(reads > 0);

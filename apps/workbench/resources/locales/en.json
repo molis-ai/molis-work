@@ -11424,8 +11424,8 @@
     "workbench.settings-sync.copy-summary": {
       "plural_arg": "projects",
       "forms": {
-        "one": "Create {projects} project in Personal Space with its name and available plugin settings. Documents, attachments and other plugin content stay in the original local project.",
-        "other": "Create {projects} projects in Personal Space with their names and available plugin settings. Documents, attachments and other plugin content stay in the original local projects."
+        "one": "Create {projects} project in Personal Space. Only the project name and the list of plugins available there are copied, including which plugins are turned off. Documents, attachments and other content stay in the original local project.",
+        "other": "Create {projects} projects in Personal Space. Only project names and lists of plugins available there are copied, including which plugins are turned off. Documents, attachments and other content stay in the original local projects."
       }
     },
     "workbench.settings-sync.group-platform": "Platform and projects",

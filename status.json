@@ -1,6 +1,6 @@
 {
-  "revision": "7173aa47efa2f37d97b083ea14efc53fe925d62c",
-  "generatedAt": "2026-12-28T09:01:36Z",
+  "revision": "ec1017fcafaf4806aa3a96314bd8e43b70855e38",
+  "generatedAt": "2026-12-28T09:23:14Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 5,
@@ -8976,7 +8976,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/7173aa47efa2f37d97b083ea14efc53fe925d62c/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/ec1017fcafaf4806aa3a96314bd8e43b70855e38/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10566,20 +10566,12 @@
       "title": "按当前项目和生成方检查置物架复制权限，保留成果完整标题"
     },
     {
-      "number": 4411,
-      "title": "资料分页时不把本页小计当作全量统计"
-    },
-    {
       "number": 4412,
       "title": "修正服务连接演示中的授权与重试状态，更新实现索引"
     },
     {
       "number": 4414,
       "title": "对照服务声明修正接入前提、Feed 来源与默认搜索说明"
-    },
-    {
-      "number": 4415,
-      "title": "缩短嵌入模型设置首次打开的可操作时间"
     },
     {
       "number": 4416,
@@ -10876,6 +10868,14 @@
     {
       "number": 4497,
       "title": "测压缩后还记得多少：四条长对话、题目和现状成绩"
+    },
+    {
+      "number": 4498,
+      "title": "决定 131：旧对话按事情分段压缩，改决定 81 的整份替换"
+    },
+    {
+      "number": 4499,
+      "title": "说明开始代码任务前需要的模型与文件夹"
     }
   ]
 }

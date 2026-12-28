@@ -208,7 +208,8 @@ export function createShelfRouteHandlers(options: ShelfRouteHandlerPorts): Recor
     "shelf.settings.read": async () => ({ status: 200, body: await call(shelfActions.settings, {}) }),
     "shelf.sample": async () => withShelf(await call(shelfActions.sample, {})),
     "shelf.admit": async ({ request }) => {
-      const body = request.body;
+      // Caller identity comes from the host. A claimed principal must not change which action checks the link.
+      const { principal: _untrusted, ...body } = request.body;
       const text = stringValue(body.text);
       // Only a bare pasted link requests a fetch. Files, sensitive inputs and the desktop's capture:false detour only save the input.
       if (text && isHttpUrl(text) && Object.keys(body).every(key => key === "text")) {

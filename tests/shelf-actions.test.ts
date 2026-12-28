@@ -559,6 +559,15 @@ test("the Shelf HTTP adapter keeps sensitive links local and never admits part o
   calls.length = 0;
   await post("shelf.admit", "/items", { text });
   assert.equal(calls[0]?.id, a.capture.capability_id);
+  const principal = { kind: "human", entry: "workbench" };
+  for (const extra of [{}, { sensitive: true }, { title: ".env" }, { capture: false }]) {
+    calls.length = 0;
+    await post("shelf.admit", "/items", { text, ...extra });
+    const expected: { id: string; input: unknown }[] = [...calls];
+    calls.length = 0;
+    await post("shelf.admit", "/items", { text, ...extra, principal });
+    assert.deepEqual(calls, expected, "claiming a caller in the body cannot change the action, its permissions or its input");
+  }
   calls.length = 0;
   await assert.rejects(post("shelf.folder", "/folders", {
     name: "notes", entries: [{ relative: "a.txt", bytes_base64: "YQ==" }, { relative: "b.txt" }],

@@ -287,7 +287,7 @@ export async function runLocalUninstallCli(args: string[]): Promise<number> {
     ...(purgeUserData ? {
       purge_confirmation: {
         home_directory: cliFlagValue(args, "--confirm-home") ?? "",
-        user_project_count: projectCountFlag == null ? Number.NaN : Number(projectCountFlag),
+        user_project_count: projectCountFlag && /^\d+$/u.test(projectCountFlag) ? Number(projectCountFlag) : Number.NaN,
       },
     } : {}),
   });

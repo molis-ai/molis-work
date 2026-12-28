@@ -1,7 +1,7 @@
 import type { Runtime } from "@prologue/sdk";
 import type { AgentDoneCheck } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import type { AgentGoal, AgentGoalInput, AgentGoalRules } from "@molis-ai/molis-work-contracts/services/agent-conversations";
-import type { AgentBoardGoal } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { AgentBoardDoneWhen } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { fillPrompt } from "@molis-ai/molis-work-service-prompts";
 import { GOAL_ANY_FILE, GOAL_CHECK, GOAL_COMMANDS, GOAL_FILES, OWN_STEPS, OWN_STEPS_CHECK, WHOLE_GOAL, WHOLE_GOAL_CHECK, hostNote } from "../run-prompts.js";
 import { isPartStep, partOfStep, personsOwn } from "../dispatch/parts.js";
@@ -80,7 +80,7 @@ export async function stoppedByThem(board: Board, session: string, index: Pick<S
 const standsAt = (goal: AgentGoal, { done, open }: Pick<ReturnType<typeof wholeGoal>, "done" | "open">) => open.length ? goal.state === "stalled" ? "stalled" : "open" : done ? "met" : goal.state;
 
 /** Where a goal of the whole board stands now, whatever the last round made of it. `undefined`: this conversation has none. */
-export async function boardGoal(objective: Objective | undefined, board: Board, session: string, index: Pick<SessionIndexStore, "read" | "handouts">): Promise<AgentBoardGoal | undefined> {
+export async function boardGoal(objective: Objective | undefined, board: Board, session: string, index: Pick<SessionIndexStore, "read" | "handouts">): Promise<AgentBoardDoneWhen | undefined> {
   const goal = goalOf(objective);
   if (!goal?.with_open_steps) return undefined;
   const at = wholeGoal(board, scopeOf(objective!), session), stopped = at.cancelled.length ? await stoppedByThem(board, session, index) : undefined;
@@ -90,7 +90,7 @@ export async function boardGoal(objective: Objective | undefined, board: Board, 
 const commandLine = ({ command, args = [] }: AgentDoneCheck) => [command, ...args].join(" ");
 
 /** What a round is told of a goal the whole board measures; `null`: the person took it away. */
-export const wholeGoalNote = (goal: AgentBoardGoal | null) => hostNote(WHOLE_GOAL, { source: "goal", ...(goal
+export const wholeGoalNote = (goal: AgentBoardDoneWhen | null) => hostNote(WHOLE_GOAL, { source: "goal", ...(goal
   ? { goal: goal.description, state: goal.state === "met" ? "met" : "open", done: goal.done, total: goal.total, stopped: goal.stopped } : { goal: null }) });
 
 /**

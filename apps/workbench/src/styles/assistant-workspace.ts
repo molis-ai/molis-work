@@ -124,8 +124,8 @@ html body.immersive-workbench[data-assistant-max] {
     & .assistant-side :is(.assistant-board,[data-assistant-block=references],.info-context) .assistant-block-head .assistant-glyph-icon svg { height:15px; width:15px }
     & .info-context h4, & .assistant-side> .assistant-board>.assistant-block-head[aria-expanded=false]~*, & .info-context>.assistant-block-head[aria-expanded=false]~* { display:none }
     & .info-context { flex-direction:column; align-items:stretch }
-    & .info-goal { padding:0 }
-    & .info-goal > label { margin-bottom:8px; color:var(--ink); font-size:13px; line-height:20px }
+    & .info-done-when { padding:0 }
+    & .info-done-when > label { margin-bottom:8px; color:var(--ink); font-size:13px; line-height:20px }
     & .info-context dl { margin-block:4px 0 }
     & .info-context-row { min-height:28px }
     /* What this message carries is on the input already, and the title says how this conversation stands. */

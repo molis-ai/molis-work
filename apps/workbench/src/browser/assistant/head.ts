@@ -5,7 +5,7 @@ import { renderSwitch } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { createChoosers } from "./choosers.js";
 import type { createConversation } from "./conversation.js";
 import type { createPermissions } from "./permissions.js";
-import type { createGoal } from "./goal.js";
+import type { createDoneWhen } from "./done-when.js";
 import type { createSideKit } from "./side-kit.js";
 import { el, keyed, moveFocusByArrow, placer, setText, subjectKey, typeableOrCap } from "./stage.js";
 import type { createLayout, createStrip } from "./strip.js";
@@ -48,7 +48,7 @@ interface InfoOptions {
   isLive: (state: string) => boolean; kit: ReturnType<typeof createSideKit>;
   readText: ReadText; targeting: Selection; choices: ReturnType<typeof createChoosers>;
   paintAim: (sync?: boolean) => void; metaEl: HTMLElement; WAITING: Set<string>;
-  session: Session; sideDot: HTMLElement; goal: Pick<ReturnType<typeof createGoal>, "paint">;
+  session: Session; sideDot: HTMLElement; doneWhen: Pick<ReturnType<typeof createDoneWhen>, "paint">;
 }
 
 const metaRow = (label: string, ...content: (string | Node)[]) => {
@@ -60,7 +60,7 @@ const metaRow = (label: string, ...content: (string | Node)[]) => {
 export function createInfo({
   eventOf, host, stripPending, layout, setPanel, getWork, titleEl, permissions, workLabel, ringState,
   stateEl, nowEl, island, stripPanel, scopeLabel, isLive,
-  kit, readText, targeting, choices, paintAim, metaEl, WAITING, session, sideDot, goal,
+  kit, readText, targeting, choices, paintAim, metaEl, WAITING, session, sideDot, doneWhen,
 }: InfoOptions) {
   const contextCard = island.querySelector<HTMLElement>("[data-info-context]");
   const eventPlaceholder = () => {
@@ -159,7 +159,7 @@ export function createInfo({
     controls("resume").forEach((btnEl) => { btnEl.hidden = state !== "paused" || !!work?.pending_control; });
     const liveChildren = work && session.view?.delegated ? session.view.delegated.filter((child) => isLive(child.state)).length : 0;
     controls("stop").forEach((btnEl) => { btnEl.hidden = btnEl.hasAttribute("data-keep-connections") ? state !== "waiting-input" || work!.executor.kind !== "assistant" : !isLive(state) && !liveChildren; });
-    stripPanel.paintStrip(); goal.paint(); paintContext(work); paintMeta(work);
+    stripPanel.paintStrip(); doneWhen.paint(); paintContext(work); paintMeta(work);
   }
   const paintSideDot = (work: AssistantWork | null) => {
     if (!sideDot) return;
@@ -330,7 +330,7 @@ export function createHead(options: Options) {
   const { drawHead } = createHeadBar(options, workById, eventOf);
   /** `kept`: what the person set for the next conversation holds for it. */
   function startNew(kept = false) { askAssistant(); if (!kept) { targeting.nextChar = undefined; targeting.nextRemembering = undefined; }
-    targeting.nextGoals.another();
+    targeting.nextDoneWhen.another();
     if (session.curId || session.curEvent) return showWork(null); drawHead(); render(); }
   const markOf = (work: AssistantWork) => !work ? "" : WAITING.has(work.state) || session.urgentWorks.has(work.work_id) ? "waiting" : work.state === "running" ? "running"
     : session.unreadWorks.has(work.work_id) ? "unread" : work.state === "failed" ? "failed" : "";

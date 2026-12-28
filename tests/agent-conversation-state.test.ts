@@ -263,7 +263,7 @@ test("tasks that wait for the person let the round end while the goal stays open
 });
 
 /** What the conversation's board says of a goal the whole board measures, without its words. */
-const standing = async (adapter: Adapter, session: AgentSessionRef) => { const { description: _words, ...goal } = (await adapter.conversationBoard!.read(session)).goal!; return goal; };
+const standing = async (adapter: Adapter, session: AgentSessionRef) => { const { description: _words, ...goal } = (await adapter.conversationBoard!.read(session)).done_when!; return goal; };
 
 test("a goal of the whole board counts what was open when it was written and what is added later, keeps its place in other words, and stays once reached", { timeout: 60_000 }, async t => {
   const c = await conversation(t, [
@@ -275,7 +275,7 @@ test("a goal of the whole board counts what was open when it was written and wha
   const { adapter } = c.at, words = "  名单定好\n提醒发给全部人  ";
   await ended(adapter, await c.start("先开个头"));
   await adapter.conversation!.setGoal(c.session, { description: words, with_open_steps: true });
-  assert.deepEqual((await adapter.conversationBoard!.read(c.session)).goal, { description: words, state: "open", done: 0, total: 1, open: ["ask"], stopped: 0 }, "what had ended before does not count, what was open does");
+  assert.deepEqual((await adapter.conversationBoard!.read(c.session)).done_when, { description: words, state: "open", done: 0, total: 1, open: ["ask"], stopped: 0 }, "what had ended before does not count, what was open does");
   const done = await ended(adapter, await c.start("名单用上次的"));
   assert.equal(done.phase, "completed", done.stop_reason);
   assert.match(c.seen[5]!, /名单定好\\+n提醒发给全部人/, "the round is told it in the person's words");
@@ -307,7 +307,7 @@ test("a goal of the whole board: the person's own end of the last step reaches i
   ]);
   const { adapter } = c.at, views: string[] = [];
   await adapter.conversation!.setGoal(c.session, { description: "提醒打印出来", with_open_steps: true });
-  const stop = adapter.conversationBoard!.observe(c.session, ({ goal }) => { views.push(`${goal?.state} ${goal?.done}/${goal?.total}`); }, error => { throw error; });
+  const stop = adapter.conversationBoard!.observe(c.session, ({ done_when: goal }) => { views.push(`${goal?.state} ${goal?.done}/${goal?.total}`); }, error => { throw error; });
   t.after(stop);
   const run = await c.start("开始吧");
   await reached.promise;
@@ -334,7 +334,7 @@ test("a goal of the whole board that stalled says so until the next round takes 
   await ended(adapter, await c.start("换一种写法"));
   assert.equal((await standing(adapter, c.session)).state, "met");
   await adapter.conversation!.closeGoal(c.session);
-  assert.equal((await adapter.conversationBoard!.read(c.session)).goal, undefined);
+  assert.equal((await adapter.conversationBoard!.read(c.session)).done_when, undefined);
 });
 
 test("words written, changed and taken away while a round runs reach that round, and it goes by them", { timeout: 60_000 }, async t => {

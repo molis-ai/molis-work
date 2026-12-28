@@ -10,7 +10,7 @@ const SETUP = `(() => {
   const session_id = sample.work.session_id, run_id = sample.rounds.at(-1).run_id, self = { kind: "session", relation: "self", session_id };
   window.one = selector => document.querySelector(selector);
   window.steps = (...states) => states.map((state, at) => ({ id: "s" + at, title: "第 " + (at + 1) + " 步", state, generation: 1, title_from: "ai", holder: self, attempt: { session_id, run_id } }));
-  window.board = (version, tasks, goal) => emitFrame({ type: "board", board: { type: "view", view: { session_id, version, tasks, ...(goal ? { goal } : {}) } } });
+  window.board = (version, tasks, doneWhen) => emitFrame({ type: "board", board: { type: "view", view: { session_id, version, tasks, ...(doneWhen ? { done_when: doneWhen } : {}) } } });
   window.sent = []; const through = molisWorkUiTransport;
   window.answers = {};
   window.molisWorkUiTransport = (input, init) => {
@@ -27,18 +27,18 @@ test("完成条件: written in 信息 it is kept, a look is asked for only when 
   const { evaluate, waitFor, click, setViewport, command, sessionId, workId } = browser;
   await evaluate(SETUP);
   await setViewport(1440, 860);
-  const field = "#info-goal-words", type = async (text: string) => { await evaluate(`one("${field}").focus(); one("${field}").select()`); await command("Input.insertText", { text }, sessionId); };
+  const field = "#info-done-when-words", type = async (text: string) => { await evaluate(`one("${field}").focus(); one("${field}").select()`); await command("Input.insertText", { text }, sessionId); };
   await evaluate(`answers["/api/assistant/send"] = {}; board(1, steps("done", "running"))`);
   await click('[data-record-tab="info"]');
   await waitFor(`one("${field}").checkVisibility()`);
   assert.equal(await evaluate(`one("${field}").placeholder`), "办到什么样算完，可以不写");
   await type("两页都改好\n按钮是蓝色的");
   await evaluate(`one("${field}").blur()`);
-  const kept = async (words: string) => { for (let i = 0; i < 100; i++) { if ((await readWork(browser, workId)).goal === words) return; await new Promise(resolve => setTimeout(resolve, 50)); } assert.fail(`not kept: ${words}`); };
+  const kept = async (words: string) => { for (let i = 0; i < 100; i++) { if ((await readWork(browser, workId)).done_when === words) return; await new Promise(resolve => setTimeout(resolve, 50)); } assert.fail(`not kept: ${words}`); };
   await kept("两页都改好\n按钮是蓝色的");
   assert.equal(await evaluate("sent.length"), 0, "with a step still open nothing is started");
   // Everything was over already: the page has it looked at, as the person's own act.
-  await evaluate(`sample.goal = "两页都改好\\n按钮是蓝色的"; snapshot(); board(2, steps("done", "failed"))`);
+  await evaluate(`sample.done_when = "两页都改好\\n按钮是蓝色的"; snapshot(); board(2, steps("done", "failed"))`);
   await waitFor(`one("${field}").value.includes("蓝色")`);
   await type("两页都改好");
   await evaluate(`one("${field}").blur()`);
@@ -46,18 +46,18 @@ test("完成条件: written in 信息 it is kept, a look is asked for only when 
   await waitFor("sent.length === 1");
   assert.deepEqual(await evaluate("[sent[0][0], sent[0][1].board_go_on, sent[0][1].written_by, sent[0][1].work_id === sample.work.work_id]"), ["assistant/send", true, "page", true]);
   // Left as it was, nothing is kept again.
-  await evaluate(`sample.goal = "两页都改好"; snapshot(); one("${field}").focus(); one("${field}").blur()`);
+  await evaluate(`sample.done_when = "两页都改好"; snapshot(); one("${field}").focus(); one("${field}").blur()`);
   // On the board: how far it is, and the way back to the words.
   await evaluate(`board(3, steps("done", "done", "skipped"), { description: "两页都改好", state: "met", done: 2, total: 2, open: [], stopped: 1 })`);
   await click('[data-record-tab="tasks"]');
-  await waitFor(`one("[data-board-goal]")?.checkVisibility()`);
-  assert.match(await evaluate<string>("one('[data-board-goal]').innerText"), /完成条件\s*2\/2\s*两页都改好\s*已办到，你停掉的 1 件不算在内/u);
+  await waitFor(`one("[data-board-done-when]")?.checkVisibility()`);
+  assert.match(await evaluate<string>("one('[data-board-done-when]').innerText"), /完成条件\s*2\/2\s*两页都改好\s*已办到，你停掉的 1 件不算在内/u);
   await evaluate(`board(4, steps("done", "running"), { description: "两页都改好", state: "stalled", done: 1, total: 2, open: ["s1"], stopped: 0 })`);
-  await waitFor("one('[data-board-goal]').innerText.includes('卡在「第 2 步」')");
+  await waitFor("one('[data-board-done-when]').innerText.includes('卡在「第 2 步」')");
   for (const width of [1440, 390]) {
     await setViewport(width, 780);
-    if (width === 390) { await waitFor("one('.mw-task-glance')?.offsetWidth"); await click(".mw-task-glance"); await waitFor("one('[data-board-goal]')?.checkVisibility()"); }
-    await click("[data-board-goal]");
+    if (width === 390) { await waitFor("one('.mw-task-glance')?.offsetWidth"); await click(".mw-task-glance"); await waitFor("one('[data-board-done-when]')?.checkVisibility()"); }
+    await click("[data-board-done-when]");
     await waitFor(`document.activeElement === one("${field}") && one("${field}").checkVisibility() && one("${field}").getBoundingClientRect().right <= innerWidth`);
   }
   assert.equal(await evaluate("sent.length"), 1);
@@ -70,21 +70,21 @@ test("完成条件: written in 信息 it is kept, a look is asked for only when 
   await command("Input.insertText", { text: "写周报" }, sessionId);
   await click("[data-assistant-composer] [data-composer-send]");
   await waitFor("sent.length === 2");
-  assert.deepEqual(await evaluate("[sent[1][1].text, sent[1][1].goal, sent[1][1].work_id]"), ["写周报", "周报发出去", null]);
+  assert.deepEqual(await evaluate("[sent[1][1].text, sent[1][1].done_when, sent[1][1].work_id]"), ["写周报", "周报发出去", null]);
 });
 
 test("完成条件: written while the first message is still on its way, it is the conversation's that message begins", { timeout: 90_000 }, async t => {
   const browser = await sendBrowser(t);
   if (!browser) return;
-  const { evaluate, waitFor, setViewport, command, sessionId } = browser, field = "document.querySelector('#info-goal-words')";
+  const { evaluate, waitFor, setViewport, command, sessionId } = browser, field = "document.querySelector('#info-done-when-words')";
   await setViewport(1440, 900);
   await openWork(browser, await seedWork(browser, "第一条对话"));
   await evaluate("document.querySelector('[data-assistant-new]').click()");
   await evaluate(`${field}.checkVisibility() || document.querySelector("[data-assistant-side-toggle]").click()`);
   await waitFor(`${field}.checkVisibility()`);
   // Held until the words are written, then sent for real.
-  await evaluate(`(() => { const through = window.molisWorkUiTransport; window.held = new Promise(resolve => { window.letGo = resolve; }); window.leaving = 0; window.goals = [];
-    window.molisWorkUiTransport = (input, init) => { const path = new URL(input, location.href).pathname; if (path.endsWith("/goal")) goals.push(path.split("/").at(-2));
+  await evaluate(`(() => { const through = window.molisWorkUiTransport; window.held = new Promise(resolve => { window.letGo = resolve; }); window.leaving = 0; window.kept = [];
+    window.molisWorkUiTransport = (input, init) => { const path = new URL(input, location.href).pathname; if (path.endsWith("/done-when")) kept.push(path.split("/").at(-2));
       if (!path.endsWith("/api/assistant/send")) return through?.(input, init); leaving++; return held.then(() => through?.(input, init) ?? fetch(input, init)); }; })()`);
   await evaluate("document.querySelector('[data-assistant-composer] textarea').focus()");
   await command("Input.insertText", { text: "写周报" }, sessionId);
@@ -93,16 +93,16 @@ test("完成条件: written while the first message is still on its way, it is t
   await evaluate(`${field}.focus()`);
   await command("Input.insertText", { text: "周报发出去" }, sessionId);
   await evaluate("letGo()");
-  await waitFor(`goals.length > 0 && ${field}.value === "周报发出去"`);
+  await waitFor(`kept.length > 0 && ${field}.value === "周报发出去"`);
   await evaluate(`${field}.blur()`);
-  const begun = await readWork(browser, await evaluate<string>("goals[0]"));
-  assert.deepEqual([begun.goal, begun.rounds[0]?.turns[0]?.text], ["周报发出去", "写周报"]);
+  const begun = await readWork(browser, await evaluate<string>("kept[0]"));
+  assert.deepEqual([begun.done_when, begun.rounds[0]?.turns[0]?.text], ["周报发出去", "写周报"]);
 });
 
 test("完成条件: words belong to the conversation they were written for: left behind while its first message goes, they are not the next one's, and a page's own request leaves the draft's alone", { timeout: 90_000 }, async t => {
   const browser = await sendBrowser(t);
   if (!browser) return;
-  const { evaluate, waitFor, click, setViewport, command, sessionId } = browser, field = "document.querySelector('#info-goal-words')", box = "document.querySelector('[data-assistant-composer] textarea')";
+  const { evaluate, waitFor, click, setViewport, command, sessionId } = browser, field = "document.querySelector('#info-done-when-words')", box = "document.querySelector('[data-assistant-composer] textarea')";
   const type = async (into: string, text: string) => { await evaluate(`${into}.focus(); ${into}.select()`); await command("Input.insertText", { text }, sessionId); };
   await setViewport(1440, 900);
   const other = await seedWork(browser, "另一条对话");
@@ -124,8 +124,8 @@ test("完成条件: words belong to the conversation they were written for: left
   await waitFor(`${field}.value === ""`);
   await evaluate("letGo(); gate = Promise.resolve()");
   await waitFor("sends[0].work");
-  const goalOf = async (at: number, words: string) => { const id = await evaluate<string>(`sends[${at}].work`); for (let i = 0; i < 100 && (await readWork(browser, id)).goal !== words; i++) await new Promise(resolve => setTimeout(resolve, 50)); return (await readWork(browser, id)).goal; };
-  assert.equal(await goalOf(0, "甲要四个数字"), "甲要四个数字", "with what was typed while it was on its way");
+  const keptOf = async (at: number, words: string) => { const id = await evaluate<string>(`sends[${at}].work`); for (let i = 0; i < 100 && (await readWork(browser, id)).done_when !== words; i++) await new Promise(resolve => setTimeout(resolve, 50)); return (await readWork(browser, id)).done_when; };
+  assert.equal(await keptOf(0, "甲要四个数字"), "甲要四个数字", "with what was typed while it was on its way");
   await fresh();
   await waitFor(`${field}.value === ""`);
   // Something a page asks for begins a conversation of its own: the draft here keeps its words.
@@ -135,7 +135,7 @@ test("完成条件: words belong to the conversation they were written for: left
     key.onclick = () => window.dispatchEvent(new CustomEvent("molis:assistant-message", { detail: { message_id: "m-1", purpose: "delegate", source: { surface: "todo", title: "待办" }, text: "整理本周的待办" } })); document.body.append(key); })()`);
   await click("[data-page-asks]");
   await waitFor("sends[1]?.work");
-  assert.equal(await goalOf(1, ""), "");
+  assert.equal(await keptOf(1, ""), "");
   await fresh();
   await waitFor(`${field}.value === "乙要两页"`);
 });
@@ -143,7 +143,7 @@ test("完成条件: words belong to the conversation they were written for: left
 test("完成条件: a first message that is refused after the person went to another space leaves its words where they were typed", { timeout: 120_000 }, async t => {
   const browser = await sendBrowser(t);
   if (!browser) return;
-  const { evaluate, waitFor, setViewport, command, sessionId, projectId } = browser, field = "document.querySelector('#info-goal-words')", box = "document.querySelector('[data-assistant-composer] textarea')";
+  const { evaluate, waitFor, setViewport, command, sessionId, projectId } = browser, field = "document.querySelector('#info-done-when-words')", box = "document.querySelector('[data-assistant-composer] textarea')";
   const type = async (into: string, text: string) => { await evaluate(`${into}.focus(); ${into}.select()`); await command("Input.insertText", { text }, sessionId); };
   const shown = async (words: string) => { await evaluate(`${field}.checkVisibility() || document.querySelector("[data-assistant-side-toggle]").click()`); await waitFor(`${field}.checkVisibility() && ${field}.value === ${JSON.stringify(words)}`); };
   await setViewport(1440, 900);
@@ -171,7 +171,7 @@ test("完成条件: a first message that is refused after the person went to ano
 test("完成条件: going to another conversation by the keyboard, with the field never left, keeps what was typed for the one it was typed in", { timeout: 90_000 }, async t => {
   const browser = await sendBrowser(t);
   if (!browser) return;
-  const { evaluate, waitFor, setViewport, command, sessionId } = browser, field = "document.querySelector('#info-goal-words')";
+  const { evaluate, waitFor, setViewport, command, sessionId } = browser, field = "document.querySelector('#info-done-when-words')";
   await setViewport(1440, 900);
   const first = await seedWork(browser, "第一条对话"), second = await seedWork(browser, "第二条对话");
   await openWork(browser, first);
@@ -188,8 +188,8 @@ test("完成条件: going to another conversation by the keyboard, with the fiel
   else await openWork(browser, first);
   await waitFor("document.querySelector('[data-assistant-thread]').innerText.includes('第一条对话')");
   await waitFor(`${field}.value === ""`);
-  for (let i = 0; i < 100 && !(await readWork(browser, second)).goal; i++) await new Promise(resolve => setTimeout(resolve, 50));
-  assert.deepEqual([(await readWork(browser, second)).goal, (await readWork(browser, first)).goal], ["写了一半", ""]);
+  for (let i = 0; i < 100 && !(await readWork(browser, second)).done_when; i++) await new Promise(resolve => setTimeout(resolve, 50));
+  assert.deepEqual([(await readWork(browser, second)).done_when, (await readWork(browser, first)).done_when], ["写了一半", ""]);
 });
 
 test("「后面不用问了」 on the card that asks before a step is the third answer, also by its number, and is taken back from the word that says so", { timeout: 90_000 }, async t => {

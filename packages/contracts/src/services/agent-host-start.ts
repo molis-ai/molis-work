@@ -205,7 +205,7 @@ export type AgentTextMaterial = MaterialNotices & {
    * The texts this list offers the round's reader (`AgentStartExecution.readHeldText`), each by the id the list gives it and the name the person knows it
    * by. Kept with the round, so a step that read one says which, also once the conversation is opened again.
    */
-  lists?: readonly AgentListedText[];
+  listed_texts?: readonly AgentListedText[];
   /**
    * Optional registered instruction prompt ID owned by the calling plugin (`request.plugin_id`). When set, the Agent
    * Host resolves the effective prompt (user override or declared default) at run start, prepends it whole ahead of `text`
@@ -571,7 +571,7 @@ interface AgentFrozenStartFields {
   mcp_tools: AgentMcpToolRef[];
   mcp_sources?: AgentMcpSourceRef[];
   host_tools: string[];
-  text_materials: Array<{ material_id: string; title?: string } & Pick<AgentTextMaterial, "must_hold" | "lists"> & AgentMaterialSource & AgentMaterialOrigin>;
+  text_materials: Array<{ material_id: string; title?: string } & Pick<AgentTextMaterial, "must_hold" | "listed_texts"> & AgentMaterialSource & AgentMaterialOrigin>;
   /** Images the model was shown in this Run (references only: the caller's attachments, read again to show them). */
   image_materials?: Array<{ material_id: string; title: string; media_type: string; attachment: MaterialRef }>;
   budget: AgentRunBudget | null;

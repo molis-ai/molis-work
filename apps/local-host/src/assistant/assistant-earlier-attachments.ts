@@ -38,7 +38,7 @@ export function earlierAttachments(store: Pick<AssistantStore, "get" | "rounds">
   return {
     material: { material_id: "earlier-attachments", title: "Earlier attachments", text: JSON.stringify({ tool: ROUND_TEXT_READER,
       attachments: listed.map(({ id, material, at, round }) => ({ id, title: material.title, ...(isMaterialExcerpt(material) ? { clipped: true } : {}), round: at + 1, sent_at: zonedTimestamp(Date.parse(round.started_at), zone) })) }),
-      lists: listed.map(entry => { const { title } = entry.material, same = given.filter(one => one.material.title === title); return { id: entry.id, title, ...(same.length > 1 ? { nth: same.indexOf(entry) + 1 } : {}) }; }) },
+      listed_texts: listed.map(entry => { const { title } = entry.material, same = given.filter(one => one.material.title === title); return { id: entry.id, title, ...(same.length > 1 ? { nth: same.indexOf(entry) + 1 } : {}) }; }) },
     async read(id, signal) {
       const place = places.get(id);
       if (!place) return;

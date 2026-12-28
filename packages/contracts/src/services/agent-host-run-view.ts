@@ -334,7 +334,7 @@ export interface AgentToolActivity {
   child_run?: AgentRunRef;
   /** Frozen material identified by a successful content read. */
   read_material_id?: string;
-  /** Text of the conversation the step read, by the list of the round that offered it (`AgentTextMaterial.lists`): it came with an earlier round, not with this one. */
+  /** Text of the conversation the step read, by the list of the round that offered it (`AgentTextMaterial.listed_texts`): it came with an earlier round, not with this one. */
   read_listed?: import("./agent-host-start.js").AgentListedText;
   /** Exact completed attempts returned to this run by its delegation tools. */
   read_delegated_runs?: readonly string[];

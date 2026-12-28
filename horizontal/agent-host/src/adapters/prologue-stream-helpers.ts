@@ -237,7 +237,7 @@ export function roundMaterialReads(frozen: Pick<AgentFrozenStart, "text_material
       if (!args) return;
       if (name === ROUND_TEXT_READER) {
         const material = materials.find(item => item.material_id === args.id);
-        const read = material?.material_id ?? frozen.text_materials.flatMap(item => item.lists ?? []).find(item => item.id === args.id);
+        const read = material?.material_id ?? frozen.text_materials.flatMap(item => item.listed_texts ?? []).find(item => item.id === args.id);
         if (read) pending.set(sequence, read);
         return;
       }

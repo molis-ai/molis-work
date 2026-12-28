@@ -125,7 +125,7 @@ export function freezeRunStart(input: { request: AgentStartRequest; role: NonNul
         material_id: material.material_id,
         title: material.title,
         ...(material.must_hold ? { must_hold: true as const } : {}),
-        ...(material.lists?.length ? { lists: structuredClone(material.lists) } : {}),
+        ...(material.listed_texts?.length ? { listed_texts: structuredClone(material.listed_texts) } : {}),
         ...(material.cite ? { cite: { anchor: material.cite.anchor, lines: material.cite.lines } } : {}),
         ...(material.subject ? { subject: structuredClone(material.subject) } : {}),
         ...(material.material_ref ? { material_ref: structuredClone(material.material_ref) } : {}),

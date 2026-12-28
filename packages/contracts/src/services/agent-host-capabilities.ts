@@ -149,8 +149,8 @@ const frozenOutput = shape(["role_id", "execution", "model_id", "prompts", "skil
   directories: shape(["directories_revision", "default", "read_write", "read", "execution"], { directories_revision: string, default: string, read_write: strings, read: strings, review_each_change: { const: true },
     execution: { anyOf: [shape(["kind", "workspace_id"], { kind: { const: "folder" }, workspace_id: string }), shape(["kind", "worktree_id"], { kind: { const: "worktree" }, worktree_id: string })] } }),
   text_materials: list({ anyOf: [
-    { type: "object", required: ["material_id"], properties: { ...materialFields, cite: materialCite, lists: list(listedText) } },
-    { type: "object", required: ["material_id", "source_version_uuid"], properties: { ...materialFields, cite: materialCite, lists: list(listedText), ...materialSource } },
+    { type: "object", required: ["material_id"], properties: { ...materialFields, cite: materialCite, listed_texts: list(listedText) } },
+    { type: "object", required: ["material_id", "source_version_uuid"], properties: { ...materialFields, cite: materialCite, listed_texts: list(listedText), ...materialSource } },
   ] }),
   compaction: shape(["prompt_id", "hash", "above_tokens"], { prompt_id: string, hash: string, above_tokens: number }),
   model_context: shape(["window_tokens", "prompt_includes_cache"], { window_tokens: number, prompt_includes_cache: { type: "boolean" }, stated_window_tokens: number, window_unknown: { const: true }, compact_at_percent: number }),

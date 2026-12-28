@@ -18,7 +18,7 @@ Read exact field types in `PluginManifest` (`@molis-ai/molis-work-contracts/plat
 - **Cards for the person's memory (`memory`)**: `categories[]`, each with `category_id`, `name`, `keeps` (what belongs there), `open_when` (when to read it) and its `cards[]` in the same words; `reads[]` names a category of another plugin or platform part your AI wants to read, with a `reason`. Write `keeps` and `open_when` in English for the model and give the person's language in `*_text`; say the subject, never a memory's content.
 - **Scene content (`adopts`)**: Declare the content types a scene may put in your plugin, each with your own `adopt`, `read` and optional `revert` actions and the platform's fixed envelope schemas. Add `offer` to let that content go along when the person saves a project as a setup of their own; it leaves behind picked objects, accounts and anything that starts by itself. Ordinary settings need only `settings_entries`.
 - **UI views, view slots, custom icons & toolbars**:
-  - `ui.views[].slot`: one of the five `UI_VIEW_SLOTS` — `"navigator"` (directory column entry), `"stage"` (main tabbed work area), `"settings"` (global settings directory), `"island"` (the personal island above the project card), and `"side"` (a tab in the side panel beside the work). A plugin declares the region a view belongs to and never positions itself.
+  - `ui.views[].slot`: one of the six `UI_VIEW_SLOTS` — `"navigator"` (directory column entry), `"stage"` (main tabbed work area), `"settings"` (global settings directory), `"island"` (the personal island above the project card), `"side"` (a tab in the side panel beside the work), and `"home"` (a block the person may put on their home, see [below](#home-views)). A plugin declares the region a view belongs to and never positions itself.
   - `file_handlers`: declare matching `extensions`/`mime_types` with `preview_view`/`import_action`/`export_action`.
   - `ui.icon`: named platform icon or package-relative `.svg` (`C-03` root containment + `C-05` sanitizer, rendered via `<img>` data URI only).
   - `ui.views[].toolbar_actions`: workbench-rendered header buttons dispatched via `action_id` or `host.onToolbarAction`.
@@ -51,6 +51,21 @@ Return the shared contribution once in the `views` array from `start`. Add a sur
 | `order` | Lower finite numbers come first. The default is 100. The workbench handles ordering and shortcut selection, so a successful Manifest check alone cannot confirm either behavior. |
 
 Use `slot: "side"` for a tool with its own tab. A moved main tab keeps its original `host.placeKey`. See [position and selection](ui.md#position-and-selection) for restoring a view and [side view lifecycle](ui.md#side-view-lifecycle) for opening a tool and following an object.
+
+## Home views
+
+Declare a view with `slot: "home"` when the platform's looks for `presentation.blocks` cannot show what you mean: a map, a curve of your own, a small instrument. Otherwise declare a block, which costs no page and looks at home everywhere.
+
+```json
+{ "view_id": "glance", "slot": "home", "home_height": "short", "contribution_id": "<plugin_uuid>.workbench", "title": "Notes at a glance", "title_text": { "key": "notes.glance.title" } }
+```
+
+- Add a surface to that contribution: `{ surface_id: "glance", target_slot_id: "workbench.home", format: "declarative-html" }`. Draw it in the same page module when `host.mount.surface` is `"glance"`.
+- The person adds it from “Customize home”, sets its width and can take it off again. `home_height` is `short`, `medium` (the default) or `tall`. The frame does not grow with its content.
+- It runs in its own frame with your page's own grants, as a side view does. Read with `host.invokeAction` inside `host.scope.whenVisible`, and list the view in the `invalidates` of the actions that change what it shows.
+- Show what matters at a glance. Leave work that takes several steps to your own page.
+
+[`examples/plugin-sample`](../../examples/plugin-sample/client.mjs) draws one (`mountGlance`).
 
 ## Your plugin and AI
 

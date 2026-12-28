@@ -87,13 +87,13 @@ for (const scenario of ["restart", "timeout", "unowned"] as const) {
     assert.equal(f.requests.length, 2); // Polling must never repeat the mutation.
     assert.equal(f.button.disabled, false);
     assert.equal(f.notices.length, 2);
-    assert.equal(f.notices[0]!.message, "正在重启后台服务，请稍候…");
+    assert.equal(f.notices[0]!.message, readText("workbench.settings-web-service.restarting-service-waiting-new-process"));
     if (scenario === "restart") {
-      assert.deepEqual(f.notices[1], { message: "常驻服务已重启，连接已恢复", tone: "success" });
+      assert.deepEqual(f.notices[1], { message: readText("workbench.settings-web-service.service-restarted-connection-restored"), tone: "success" });
       assert.deepEqual(f.rereads, [f.button]);
       assert.equal(f.error.hidden, true);
     } else {
-      assert.equal(f.error.hidden, false); assert.equal(f.error.textContent, "还未确认服务重启成功，请刷新诊断页检查状态，不要连续重复重启。");
+      assert.equal(f.error.hidden, false); assert.equal(f.error.textContent, readText("workbench.settings-web-service.restart-has-not-been-verified-refresh-diagnostics-check"));
       assert.equal(f.rereads.length, 0);
       assert.deepEqual(f.notices[1], { message: f.error.textContent, tone: "error" });
       assert.ok(f.notices.every(notice => notice.tone !== "success"));
@@ -132,3 +132,18 @@ for (const failure of ["preview", "confirm"] as const) {
     assert.equal(f.rereads.length, 0);
   });
 }
+
+test("when the start button leads to a restart plan, the title and decision name the actual operation", async () => {
+  const f = fixture();
+  f.button.dataset.webServiceAction = "start";
+  f.button.textContent = readText("workbench.settings-web-service.start");
+  const pending = f.click();
+  await flush();
+  const operation = readText("workbench.settings-web-service.restart");
+  assert.equal(f.dialog().querySelector("h2").textContent, readText("workbench.settings-web-service.preview-title", { operation }));
+  const apply = f.dialog().querySelector("[data-service-apply]");
+  assert.equal(apply.textContent, readText("workbench.settings-web-service.confirm-operation", { operation }));
+  apply.fire("click");
+  await pending;
+  assert.deepEqual(f.requests.map(row => row.body), [{ action: "start" }, { plan_id: "plan-actual", decision: "confirmed" }]);
+});

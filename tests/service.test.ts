@@ -1,3 +1,7 @@
+import { once } from "node:events";
+import { createServer } from "node:http";
+import { handleLocalRuntimeSettingsHttp } from "@molis-ai/molis-work-app-local-host/testing";
+import { runWithLocale } from "@molis-ai/molis-work-host-base";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import assert from "node:assert/strict";
 import { pageText } from "./fixtures/page-text.js";
@@ -564,12 +568,16 @@ test("service status reports a running process with an unavailable page as unhea
     item.setHealthCheckFailures(1);
     const start = await item.manager.prepare("start");
     assert.equal(start.detection.state, "unhealthy");
+    assert.deepEqual(start.changes.map(change => change.operation), ["restart"]);
+    assert.equal(start.confirmation, zh("workbench.installer.service.confirm-restart"));
+    assert.equal(start.message, zh("workbench.installer.service.plan-restart"));
     assert.equal(start.status, "ready");
     assert.equal(start.detection.message, zh("workbench.installer.error.service-unhealthy"));
 
     const started = await item.manager.confirm({ plan_id: start.plan_id, decision: "confirmed" });
     assert.equal(started.status, "started");
     assert.equal(started.detection.state, "running");
+    assert.equal(started.message, zh("workbench.installer.service.result-restarted"));
     assert.ok(item.commands.some((command) => command[1] === "bootout"));
     assert.ok(item.commands.some((command) => command[1] === "bootstrap"));
   } finally {
@@ -889,3 +897,153 @@ test("F-host-subsystems-w2-03 remove succeeds when the plist is already missing 
     await assert.rejects(stat(item.manager.receiptPath), { code: "ENOENT" });
   }
 });
+
+test("a start preview ceases to be a no-op if the running service stops", async t => {
+  const item = await fixture();
+  t.after(() => rm(item.directory, { recursive: true, force: true }));
+  const install = await item.manager.prepare("install");
+  await item.manager.confirm({ plan_id: install.plan_id, decision: "confirmed" });
+  const plan = await item.manager.prepare("start");
+  assert.equal(plan.status, "no_change");
+  item.commands.length = 0;
+  item.setLoaded(false);
+  await assert.rejects(item.manager.confirm({ plan_id: plan.plan_id, decision: "confirmed" }), {
+    code: "installer.service.plan_stale", text_key: "workbench.installer.error.service-plan-stale",
+  });
+  assert.equal(item.commands.some(command => command[1] !== "print"), false);
+});
+
+test("service preview edits cannot replace the prepared action", async t => {
+  const item = await fixture();
+  t.after(() => rm(item.directory, { recursive: true, force: true }));
+  const plan = await item.manager.prepare("remove");
+  assert.equal(plan.status, "no_change");
+  plan.action = "install";
+  plan.status = "ready";
+  const result = await item.manager.confirm({ plan_id: plan.plan_id, decision: "confirmed" });
+  assert.deepEqual([result.action, result.status, item.isLoaded()], ["remove", "unchanged", false]);
+  assert.equal(await exists(item.manager.plistPath), false);
+  assert.equal(await exists(item.manager.receiptPath), false);
+});
+
+for (const web of [false, true]) {
+  test(`service confirmation keeps the original decision while queued (${web ? "Web" : "CLI"})`, async t => {
+    const item = await fixture();
+    t.after(() => rm(item.directory, { recursive: true, force: true }));
+    const plan = await item.manager.prepare("install");
+    const request: Parameters<typeof item.manager.confirm>[0] = { plan_id: plan.plan_id, decision: "declined" };
+    const pending = web ? item.manager.confirmFromWeb(request, 4242).then(reply => reply.result) : item.manager.confirm(request);
+    request.decision = "confirmed";
+    assert.equal((await pending).status, "declined");
+    assert.equal(item.commands.some(command => command[1] !== "print"), false);
+    assert.equal(await exists(item.manager.plistPath), false);
+    assert.equal(await exists(item.manager.receiptPath), false);
+  });
+}
+
+test("service confirmation uses the current language for both the unchanged result and its reason", async t => {
+  const item = await fixture();
+  t.after(() => rm(item.directory, { recursive: true, force: true }));
+  const plan = await runWithLocale("zh", () => item.manager.prepare("remove"));
+  assert.equal(plan.status, "no_change");
+  const { result } = await runWithLocale("ja", () => item.manager.confirmFromWeb({ plan_id: plan.plan_id, decision: "confirmed" }, 4242));
+  assert.equal(result.status, "unchanged");
+  const words = pageText("ja");
+  assert.equal(result.detection.message, words("workbench.installer.service-absent"));
+  assert.equal(result.message, words("workbench.installer.service.no-change", { detail: result.detection.message }));
+});
+
+test("when starting requires a restart, the serving process answers before restarting itself", async t => {
+  const item = await fixture();
+  t.after(() => rm(item.directory, { recursive: true, force: true }));
+  const install = await item.manager.prepare("install");
+  await item.manager.confirm({ plan_id: install.plan_id, decision: "confirmed" });
+  item.commands.length = 0;
+  item.setHealthCheckFailures(1);
+  const plan = await item.manager.prepare("start");
+  assert.equal(plan.detection.state, "unhealthy");
+  const pending = await item.manager.confirmFromWeb({ plan_id: plan.plan_id, decision: "confirmed" }, 4242);
+  assert.equal(pending.result.status, "restarting");
+  assert.equal(item.commands.some(c => c[1] !== "print"), false);
+  assert.ok(pending.afterResponse);
+  await pending.afterResponse();
+  assert.deepEqual(item.commands.filter(c => c[1] !== "print").map(c => c[1]), ["kickstart"]);
+});
+
+for (const mode of ["start", "restart", "withdrawn", "closing"] as const) {
+  test(`Web service self-restart after a real HTTP response respects the original account and host (${mode})`, async t => {
+    const item = await fixture();
+    t.after(() => rm(item.directory, { recursive: true, force: true }));
+    const install = await item.manager.prepare("install");
+    await item.manager.confirm({ plan_id: install.plan_id, decision: "confirmed" });
+    item.setPrintOutput(`state = running\npid = ${process.pid}\n`);
+    item.setEndpointProcessId(process.pid);
+    if (mode === "start") item.setHealthCheckFailures(1);
+    const plan = await item.manager.prepare(mode === "start" ? "start" : "restart");
+    assert.equal(plan.detection.state, mode === "start" ? "unhealthy" : "running");
+    item.commands.length = 0;
+    const runtime = hostInstaller.runtimeIntegrations({ homeDirectory: item.home, userHomeDirectory: item.userHome, pathEnvironment: "" });
+    const settled = Promise.withResolvers<unknown>();
+    const original = item.manager.confirmFromWeb.bind(item.manager);
+    let finished = false;
+    item.manager.confirmFromWeb = async (...args) => {
+      const reply = await original(...args);
+      const dispatch = reply.afterResponse;
+      assert.ok(dispatch);
+      return { ...reply, afterResponse: async () => {
+        try { await dispatch(); settled.resolve(undefined); }
+        catch (error) { settled.resolve(error); }
+      } };
+    };
+    const server = createServer((request, response) => {
+      response.once("finish", () => {
+        assert.ok(!item.commands.some(c => c[1] !== "print"));
+        finished = true;
+      });
+      const current = () => {
+        if (finished && mode === "withdrawn") throw new ActionError("space.changed", "Account changed", { text_key: "common.error.cancelled" });
+      };
+      void handleLocalRuntimeSettingsHttp(request, response, new URL(request.url!, "http://localhost"), runtime, item.manager, current, {
+        lifecycle: () => finished && mode === "closing" ? "closing" : "running",
+      }).catch(error => response.destroy(error));
+    });
+    server.listen(0, "127.0.0.1");
+    await once(server, "listening");
+    t.after(() => server[Symbol.asyncDispose]());
+    const address = server.address();
+    assert.ok(address && typeof address === "object");
+    const reply = await fetch(`http://127.0.0.1:${address.port}/api/settings/web-service/confirm`, {
+      method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ plan_id: plan.plan_id, decision: "confirmed" }),
+    });
+    assert.equal(reply.status, 202);
+    assert.equal((await reply.json()).status, "restarting");
+    const error = await settled.promise;
+    assert.equal(finished, true);
+    const effects = item.commands.filter(c => c[1] !== "print").map(c => c[1]);
+    if (mode === "withdrawn" || mode === "closing") {
+      assert.ok(error instanceof ActionError);
+      assert.equal(error.code, mode === "withdrawn" ? "space.changed" : "actions.host_closed");
+      assert.deepEqual(effects, []);
+    } else {
+      assert.equal(error, undefined);
+      assert.deepEqual(effects, ["kickstart"]);
+    }
+  });
+}
+
+for (const change of ["process", "receipt"] as const) {
+  test(`a pending Web restart cannot replace a different service after the ${change} changes`, async t => {
+    const item = await fixture();
+    t.after(() => rm(item.directory, { recursive: true, force: true }));
+    const install = await item.manager.prepare("install");
+    await item.manager.confirm({ plan_id: install.plan_id, decision: "confirmed" });
+    item.commands.length = 0;
+    const plan = await item.manager.prepare("restart");
+    const pending = await item.manager.confirmFromWeb({ plan_id: plan.plan_id, decision: "confirmed" }, 4242);
+    assert.ok(pending.afterResponse);
+    if (change === "process") item.setPrintOutput("state = running\npid = 4243\n");
+    else await writeFile(item.manager.receiptPath, "changed");
+    await assert.rejects(pending.afterResponse(), { code: "installer.service.plan_stale" });
+    assert.deepEqual(item.commands.filter(c => c[1] !== "print"), []);
+  });
+}

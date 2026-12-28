@@ -95,9 +95,10 @@ document.addEventListener("click", async (event) => {
       error.hidden = false;
       return;
     }
-    dialog.querySelector("h2")!.textContent = globalThis.t.text("workbench.settings-web-service.preview-title", {
-      operation: button.textContent!.trim(),
-    });
+    // The service can become unhealthy between drawing the page and reading the plan.
+    const operation = button.dataset.webServiceAction === "start" && plan.changes.some(change => change.operation === "restart")
+      ? globalThis.t.text("workbench.settings-web-service.restart") : button.textContent!.trim();
+    dialog.querySelector("h2")!.textContent = globalThis.t.text("workbench.settings-web-service.preview-title", { operation });
     dialog.querySelector<HTMLElement>("[data-service-message]")!.textContent = plan.message;
     dialog.querySelector<HTMLElement>("[data-service-confirmation]")!.textContent = plan.confirmation;
     const changes = dialog.querySelector<HTMLElement>("[data-service-changes]")!;
@@ -119,9 +120,7 @@ document.addEventListener("click", async (event) => {
       row.append(operation, detail);
       changes.append(row);
     }
-    apply.textContent = globalThis.t.text("workbench.settings-web-service.confirm-operation", {
-      operation: button.textContent!.trim(),
-    });
+    apply.textContent = globalThis.t.text("workbench.settings-web-service.confirm-operation", { operation });
     const decision = await new Promise<Decision>((resolve) => {
       settle = resolve;
       dialog.showModal();

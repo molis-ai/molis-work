@@ -303,7 +303,8 @@ async function freezeStartCapabilities(
     gateway = { ...gateway, client: { ...withRoundSkillHandles(gateway.client, catalogue.handles), ...(kept ? { memory: kept } : {}) } };
     resolvedTextMaterials.unshift(...catalogue.materials);
   }
-  const lookups = roundLookups(memory ? ids => authority.assertMemories?.({ session_id: session.session.session_id, spaces: memory.spaces, ...(memory.for_plugin ? { for_plugin: memory.for_plugin } : {}), ...(character ? { character: { id: character.character_id, title: character.title } } : {}) }, ids) : undefined);
+  const lookups = roundLookups(memory ? ids => authority.assertMemories?.({ session_id: session.session.session_id, spaces: memory.spaces, ...(memory.for_plugin ? { for_plugin: memory.for_plugin } : {}), ...(character ? { character: { id: character.character_id, title: character.title } } : {}) }, ids) : undefined,
+    ids => authority.openedMemories?.({ session_id: session.session.session_id }, ids));
   if (gateway?.client.memory) gateway = { ...gateway, client: { ...gateway.client, memory: lookups.through(gateway.client.memory) } };
   const { mcp, sources } = await frozenMcp(request, execution, character, characterTools, () => ctx.host.mcpLibrary(runtimeId, authority));
   // What the plugin gives each round to read, asked under the round's own grant. A failure costs the round that and says so, as with its catalogue; it stops nothing.

@@ -41,7 +41,7 @@ import { executorDelivery } from "./assistant/assistant-action-policy.js";
 import { readCurrentRole, resolveRoleCharacter, spaceRoles } from "./characters-host.js";
 import { shippedOwnerManifest } from "./host-surfaces.js";
 import { authorizeMcpAction, authorizeMcpActions, prepareMcpActionReview } from "./mcp-action-client.js";
-import { assertMemories, memoryForAgentRun } from "./memory/memory-host.js";
+import { assertMemories, memoryForAgentRun, openedMemories } from "./memory/memory-host.js";
 import { skillConsumerOf } from "./memory/memory-plugin-scene.js";
 import { declaredAndHeld, servicePermission } from "./permission-host.js";
 import { ACTIONS_DELEGATE_PERMISSION, artifactReadCallers, carriedPermissions, hostServiceEffect, WORKSPACE_READ_PERMISSION } from "./plugin-callers.js";
@@ -193,6 +193,7 @@ export async function startAuthority(
     ...(handed?.tells ? { caller_tells: handed.tells } : {}),
     undone: session_ids => undoneFor(homeDirectory ?? resolveConfiguredHome(), session_ids),
     assertMemories: (round, ids) => assertMemories(localHost, { project_id: runtime.project_id, consumer: "agent", plugin_id: pluginId, ...round }, ids),
+    openedMemories: ({ session_id }, ids) => openedMemories(localHost, session_id, ids),
     reply_language: replyLanguage(locale),
     assertBeforeDispatch: () => {
       caller?.assertActive();

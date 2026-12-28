@@ -9908,6 +9908,7 @@
     "workbench.settings-plugins.permissions-plugin-was-installed-cannot-be-read": "无法读取这个插件安装时的权限记录",
     "workbench.settings-plugins.plugin": "插件",
     "workbench.settings-plugins.plugin-details": "「{plugin}」的详情",
+    "workbench.settings-plugins.name-unavailable": "无法读取插件名称（ID {id}）",
     "workbench.settings-plugins.plugin-uninstalled-its-data-deleted-cannot-be-undone": "「{plugin}」会被卸载，其数据将一并永久删除，无法恢复。",
     "workbench.settings-plugins.plugins-personal-space": "个人空间中的插件",
     "workbench.settings-plugins.role-instructions": "插件提供的角色说明",

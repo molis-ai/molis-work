@@ -10756,6 +10756,7 @@
     "workbench.settings-plugins.permissions-plugin-was-installed-cannot-be-read": "Could not read the permissions recorded when this plugin was installed",
     "workbench.settings-plugins.plugin": "Plugin",
     "workbench.settings-plugins.plugin-details": "{plugin} details",
+    "workbench.settings-plugins.name-unavailable": "Plugin name unavailable (ID {id})",
     "workbench.settings-plugins.plugin-uninstalled-its-data-deleted-cannot-be-undone": "Uninstalling {plugin} will permanently delete its data. This can’t be undone.",
     "workbench.settings-plugins.plugins-personal-space": "Plugins in Personal Space",
     "workbench.settings-plugins.role-instructions": "Role instructions from this plugin",

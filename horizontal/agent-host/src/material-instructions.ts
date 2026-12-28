@@ -187,7 +187,10 @@ export interface SupplementContext {
   readonly note?: AgentHostNoteFacts;
   /** Words a page wrote for the person, as written: the record shows these, without the instructions and materials the model got with them. */
   readonly relayed?: string;
-  /** It was for the round it was sent to and no other (`AgentInputSend.require_running`): one that ended without reading it leaves it to nobody. */
+  /**
+   * The Host sent it to that round and no other (`AgentInputSend.require_running`): one that ended without reading it leaves it to nobody. What a person
+   * sent themselves is theirs, and waits where they see it.
+   */
   readonly this_round?: true;
 }
 
@@ -205,7 +208,7 @@ export function hostSupplement(input: AgentInputSend, prompts: readonly OwnedPro
   });
   const marked: Marked = { ...input, key: input.key ?? `host.${randomUUID()}`, source: "host",
     [mark]: { clauses, ...(roles?.length ? { roles: structuredClone(roles) } : {}), named: structuredClone(named), categories: [...(categories ?? [])],
-      ...(relayed === undefined ? {} : { relayed }), ...(input.require_running ? { this_round: true as const } : {}) } };
+      ...(relayed === undefined ? {} : { relayed }), ...(input.require_running && !input.original ? { this_round: true as const } : {}) } };
   return marked;
 }
 

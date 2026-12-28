@@ -330,7 +330,7 @@ export class Dispatches {
         const { adapter, boards, board, session_id, part, handout, from, steps, leave, assertCurrent } = await goingOn(id, signal, permit);
         const under = boards.standing(board, session_id), original = permit ? permit.original : await untold(scene, from, handout, part);
         // One another plugin took may be at something of the person's own there: that is not steered, and nothing begins beside it.
-        if (openSteps(steps).length || !part.session_id || part.taken && await openThere(adapter, part.space, part.session_id)) throw original && scene.tell ? refusal.runningSaid() : refusal.running();
+        if (openSteps(steps).length || !part.session_id || part.taken && await openThere(adapter, part.space, part.session_id)) throw scene.tell && await untold(scene, from, handout) ? refusal.runningSaid() : refusal.running();
         // What the person asks for, they may ask for as often as they like.
         const { followUps: most } = scene.limits(), used = followUps(steps);
         if (!original && calledBack(steps, handout) >= most) throw refusal.followUps(most);
@@ -340,7 +340,7 @@ export class Dispatches {
         try {
           const called = scene.latestRun(from), run_id = called ? { run_id: called } : {};
           const { unheard: _before, ...kept } = handout;
-          await starts.assign(from, part, { ...kept, ...(original ? { ...withSaid(kept, original), unheard: [{ original }] } : {}), ...(call_id ? { calls: [...handout.calls ?? [], { ...run_id, call_id, node_id }] } : {}), ...(original ? { asked_for: [...handout.asked_for ?? [], node_id] } : {}), ...(leave?.once ? { let_once: true as const } : {}), ...(called ? { called_by: { session_id, run_id: called } } : {}) }, { node_id, under, title: part.title }, { ...(original ? { original } : {}), brief: text, materials: [], ...(looks ? { looks } : {}) }, assertCurrent);
+          await starts.assign(from, part, { ...kept, ...(original ? { ...withSaid(kept, original), unheard: [{ node_id, original }] } : {}), ...(call_id ? { calls: [...handout.calls ?? [], { ...run_id, call_id, node_id }] } : {}), ...(original ? { asked_for: [...handout.asked_for ?? [], node_id] } : {}), ...(leave?.once ? { let_once: true as const } : {}), ...(called ? { called_by: { session_id, run_id: called } } : {}) }, { node_id, under, title: part.title }, { ...(original ? { original } : {}), brief: text, materials: [], ...(looks ? { looks } : {}) }, assertCurrent);
         } catch (error) {
           if (scene.startOf(part, handoutRequest(node_id)) === "none") await inHandoutEffect(adapter, NO_CHECK, () => boards.end({ taskboard_id: board, node_id, note: "Follow-up failed to start", if_ready: true }));
           throw error;
@@ -357,22 +357,23 @@ export class Dispatches {
           waits = now.pending !== undefined && scene.slots.waiting(id);
           if (!waits) return now;
           const original = together(now.pending!.original, fresh);
-          return { ...now, ...withSaid(now, fresh), ...passed(now, now.pending!.node_id), pending: { ...now.pending!, original }, unheard: [{ original }] };
+          return { ...now, ...withSaid(now, fresh), ...passed(now, now.pending!.node_id), pending: { ...now.pending!, original },
+            unheard: [...(now.unheard ?? []).filter(one => one.node_id !== now.pending!.node_id), { node_id: now.pending!.node_id, original }] };
         });
         let left_out = fresh?.left_out ?? [];
         if (!waits) {
-          // What was to be passed on before and found no round is still owed to it.
-          const all = [...handout.pending ? [] : (handout.unheard ?? []).flatMap(({ run_id, original }) => run_id === undefined ? [original] : []), ...(fresh ? [fresh] : [])];
+          // What was kept for it before is still owed to it.
+          const owed = owedNow(handout), all = [...await Promise.all(owed.map(({ original }) => standing(scene, from, original))), ...(fresh ? [fresh] : [])];
           if (!all.length) throw refusal.nothingSaid();
-          const { left_out: _said, ...original } = all.reduce((before, one) => together(before, one)), { run, node_id, theirs } = await atWork(part, steps);
+          const { left_out: missing = [], ...original } = all.reduce((before, one) => together(before, one)), { run, node_id, theirs } = await atWork(part, steps);
           if (!run && !node_id && !theirs) throw refusal.ended();
           const { skills = [], ...now } = original, there = run !== undefined && await scene.tell!(part, now, run, saidOnce(id, now), assertCurrent)
             .then(() => true, error => { if ((error as { code?: unknown } | undefined)?.code === "agent.message_closed") return false; throw error; });
           // It is there, whatever may be done from here on, and whether that round read it is seen as the part is called back. What found no round is kept for it.
           await keep(there ? () => {} : assertCurrent, before => ({ ...before, ...withSaid(before, now), ...(there ? passed(before, node_id) : {}),
-            unheard: [...(before.unheard ?? []).filter(one => one.run_id !== undefined), there ? { run_id: run.run_id, original: now } : { original }] }));
+            unheard: [...(before.unheard ?? []).filter(one => !owed.some(taken => sameWords(taken, one))), there ? { run_id: run.run_id, original: now } : { original }] }));
           if (!there) throw refusal.noRound();
-          left_out = [...left_out, ...skills.map(({ title }) => title)];
+          left_out = [...missing, ...skills.map(({ title }) => title)];
         }
         return { ...await view(scene.conversation(id) ?? part, handout, await boards.read(board)), ...(left_out.length ? { left_out } : {}) };
       } } : {}),
@@ -399,9 +400,15 @@ const leftOut = (original: AgentHandoutOriginal | undefined): Pick<AgentDelegate
 
 /** What the part is owed, with what they have said since. */
 const together = (before: AgentHandoutOriginal | undefined, since: AgentHandoutOriginal): AgentHandoutOriginal => {
-  const materials = [...before?.materials ?? [], ...since.materials ?? []], skills = [...before?.skills ?? [], ...since.skills ?? []];
-  return { said: [...before?.said ?? [], ...since.said], ...(materials.length ? { materials } : {}), ...(skills.length ? { skills } : {}) };
+  const materials = [...before?.materials ?? [], ...since.materials ?? []], skills = [...before?.skills ?? [], ...since.skills ?? []], left_out = [...before?.left_out ?? [], ...since.left_out ?? []];
+  return { said: [...before?.said ?? [], ...since.said], ...(materials.length ? { materials } : {}), ...(skills.length ? { skills } : {}), ...(left_out.length ? { left_out } : {}) };
 };
+
+type Unheard = NonNullable<AgentHandout["unheard"]>[number];
+const sameWords = (a: Unheard, b: Unheard) => a.run_id === b.run_id && a.node_id === b.node_id && a.original.said.map(one => one.input_id).join() === b.original.said.map(one => one.input_id).join();
+/** What is kept for the part, or was carried by a start that never came to be; not what one that is still to come, or is being made, carries. */
+const owedNow = ({ unheard = [], pending }: AgentHandout) => unheard.filter(one => one.run_id === undefined && (one.node_id === undefined || one.node_id !== pending?.node_id));
+const standing = async (scene: DispatchScene, from: DispatchConversation, original: AgentHandoutOriginal) => await scene.stands?.(from, original) ?? original;
 
 /** The same words of the person's are passed on to one part once. */
 const saidOnce = (part: string, { said }: AgentHandoutOriginal) => `said-${createHash("sha256").update(JSON.stringify([part, ...said.map(({ input_id }) => input_id)])).digest("hex")}`;
@@ -409,12 +416,12 @@ const saidOnce = (part: string, { said }: AgentHandoutOriginal) => `said-${creat
 const withSaid = ({ told_inputs = [] }: AgentHandout, { said }: AgentHandoutOriginal): Pick<AgentHandout, "told_inputs"> => ({ told_inputs: [...new Set([...told_inputs, ...said.map(({ input_id }) => input_id)])] });
 
 /** What of the person's the part was given and never read: its round was over before, or none began. A round that cannot be told of any more is taken for one that did not read it. */
-async function unread(scene: DispatchScene, { id, session_id }: DispatchConversation, { unheard = [] }: AgentHandout): Promise<AgentHandoutOriginal | undefined> {
+async function unread(scene: DispatchScene, from: DispatchConversation, { id, session_id }: DispatchConversation, { unheard = [] }: AgentHandout): Promise<AgentHandoutOriginal | undefined> {
   if (!unheard.length || !session_id) return undefined;
   const { adapter } = await boardsOf(scene), left: AgentHandoutOriginal[] = [];
   for (const { run_id, original } of unheard) {
     const turns = run_id === undefined ? [] : (await adapter.read({ session_id, run_id }).catch(() => undefined))?.turns ?? [];
-    if (!turns.some(({ steer }) => steer?.key === `send.${saidOnce(id, original)}` && steer.state === "read")) left.push(original);
+    if (!turns.some(({ steer }) => steer?.key === `send.${saidOnce(id, original)}` && steer.state === "read")) left.push(await standing(scene, from, original));
   }
   return left.length ? left.reduce((before, one) => together(before, one)) : undefined;
 }
@@ -425,9 +432,9 @@ async function unread(scene: DispatchScene, { id, session_id }: DispatchConversa
  */
 const untold = async (scene: DispatchScene, from: DispatchConversation, handout: AgentHandout, ended?: DispatchConversation): Promise<AgentHandoutOriginal | undefined> => {
   const { told_inputs = [] } = handout, original = await scene.original?.(from), fresh = <T extends { readonly input_id: string }>(rows: readonly T[] = []) => rows.filter(({ input_id }) => !told_inputs.includes(input_id));
-  const said = fresh(original?.said), materials = fresh(original?.materials), skills = fresh(original?.skills), left = ended && await unread(scene, ended, handout);
-  const since = said.length ? { said, ...(materials.length ? { materials } : {}), ...(skills.length ? { skills } : {}) } : undefined, all = left && since ? together(left, since) : left ?? since;
-  return all && { ...all, ...(original?.left_out ? { left_out: original.left_out } : {}) };
+  const said = fresh(original?.said), materials = fresh(original?.materials), skills = fresh(original?.skills), left = ended && await unread(scene, from, ended, handout);
+  const since = said.length ? { said, ...(materials.length ? { materials } : {}), ...(skills.length ? { skills } : {}), ...(original?.left_out ? { left_out: original.left_out } : {}) } : undefined;
+  return left && since ? together(left, since) : left ?? since;
 };
 
 /** What was never begun is taken back whoever may do what now. */

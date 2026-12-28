@@ -303,10 +303,10 @@ export interface AgentHandout {
   /** The model's calls that handed it out and called it back since, each with its round and the step it made: what became of a call is what became of that step. */
   calls?: ReadonlyArray<{ readonly run_id?: string; readonly call_id: string; readonly node_id: string }>;
   /**
-   * What of the person's own it was given and may not have read: put into that round, or with none named, into a start nobody knows to have been taken.
-   * What was not read goes along with the next call-back.
+   * What of the person's own it was given and may not have read: put into that round (`run_id`), or carried by the start on that step (`node_id`) until it is
+   * known to have been taken; with neither, it is kept for the part, as nothing could take it in. What was not read goes along with the next call-back.
    */
-  unheard?: readonly { readonly run_id?: string; readonly original: AgentHandoutOriginal }[];
+  unheard?: readonly { readonly run_id?: string; readonly node_id?: string; readonly original: AgentHandoutOriginal }[];
   /** The steps of it that carried words of the person's it had not been given: those were asked for by them, and do not count against how often it may be called back. */
   asked_for?: readonly string[];
   /** The two permissions it was handed out under. A later grant of either never takes it up. */

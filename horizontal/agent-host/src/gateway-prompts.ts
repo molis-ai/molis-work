@@ -450,7 +450,7 @@ const DELEGATION_REFUSALS = {
   delegateRunning: internalPrompt("system:agent-host", "tool.feedback.delegate-running",
     "This task is still running. Wait for its result with check-delegated-work before requesting further changes against the acceptance criteria."),
   delegateRunningSaid: internalPrompt("system:agent-host", "tool.feedback.delegate-running-said",
-    "This task is still running, so nothing of yours goes to it now. To pass on what the person just said, call this again with work_id alone: it goes there as they wrote it. What you want changed yourself waits for its result."),
+    "This task is still running, so nothing of yours goes to it now. To pass on what the person just said, call this again with work_id alone: it goes there, or is kept for it, as they wrote it. What you want changed yourself waits for its result."),
   delegateNothingSaid: internalPrompt("system:agent-host", "tool.feedback.delegate-nothing-said",
     "The person has said nothing new in this turn that it was not given already. While it is at work only their words go to it. Once it has ended, send what to change with text."),
   delegateNoRound: internalPrompt("system:agent-host", "tool.feedback.delegate-no-round",

@@ -176,6 +176,10 @@ function assistantScene(ports: DelegationPorts, { hear, stopping, ended }: { hea
       }
       return said.length ? { said, ...(materials.length ? { materials } : {}), ...(skills.size ? { skills: [...skills.values()] } : {}), ...(left_out.length ? { left_out } : {}) } : undefined;
     },
+    async stands(parent, { materials = [], left_out = [], ...rest }) {
+      const texts = await Promise.all(materials.map(one => givenText(parent.id, one.at))), here = materials.filter((_, at) => texts[at] !== undefined), gone = materials.flatMap((one, at) => texts[at] === undefined ? [one.title] : []);
+      return { ...rest, ...(here.length ? { materials: here } : {}), ...(left_out.length || gone.length ? { left_out: [...left_out, ...gone] } : {}) };
+    },
     async tell(part, original, { run_id }, request, check) {
       await ports.dispatch(work(part), { source: "correction", person_said: original.said.map(({ text }) => text) }, await givenTo(part, original), request, () => { check(); return true; }, run_id);
     },
@@ -234,15 +238,20 @@ function assistantScene(ports: DelegationPorts, { hear, stopping, ended }: { hea
     helpers: { returned: (parent, returns) => ports.sdkSubtasks.returnGuard(work(parent), returns), questions: parent => ports.sdkSubtasks.questions(work(parent)),
       inform: (parent, ...input) => ports.sdkSubtasks.inform(work(parent), ...input), queued: () => ports.sdkSubtasks.pending() },
   };
+  /** One thing the person attached in that conversation, as it is now; none once they took it back, or keep it from the AI. */
+  async function givenText(from: string, at: string): Promise<(AssistantMaterial & { text: string }) | undefined> {
+    const [run_id, key, material_id] = JSON.parse(at) as [string, string | null, string], round = store.round(from, run_id);
+    const kept = (key === null ? round?.materials : round?.added?.find(one => one.key === key)?.materials)?.find(one => one.material_id === material_id);
+    const text = kept && await ports.givenText(work({ id: from }), kept);
+    return text ? { ...kept, text } : undefined;
+  }
   /** What the person gave goes as it was given, with what it is of, so that it can be taken back there too. Taken back while the part waited, it is not sent. */
   async function givenTo(part: DispatchConversation, original: AgentHandoutOriginal | undefined): Promise<AssistantMaterial[]> {
     const from = above(part);
     return Promise.all((original?.materials ?? []).map(async ({ at }, index): Promise<AssistantMaterial> => {
-      const [run_id, key, material_id] = JSON.parse(at) as [string, string | null, string], round = from && store.round(from.work_id, run_id);
-      const kept = (key === null ? round?.materials : round?.added?.find(one => one.key === key)?.materials)?.find(one => one.material_id === material_id);
-      const text = kept && await ports.givenText(from!, kept);
-      if (!text) throw assistantErrors.not_found("What the person attached is no longer there", { key: "workbench.assistant-source.unavailable" });
-      return { ...kept, text, material_id: `given-${index + 1}` };
+      const given = from && await givenText(from.work_id, at);
+      if (!given) throw assistantErrors.not_found("What the person attached is no longer there", { key: "workbench.assistant-source.unavailable" });
+      return { ...given, material_id: `given-${index + 1}` };
     }));
   }
   /** The part's conversation in the plugin that takes it: a session of that plugin's this work is carried by. */

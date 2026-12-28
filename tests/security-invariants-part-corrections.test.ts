@@ -223,6 +223,72 @@ for (const waits of [false, true]) test(`S-agent-handout what the person said is
   assert.deepEqual(["WORDS 用绿色", "MORE_WORDS", "AGAIN"].map(words => count(asked[0]!, words)), [1, waits ? 1 : 0, 1]);
 });
 
+for (const fails of [false, true]) test(`S-agent-handout what the person says while a call-back is just starting is kept beside what that one carries, and ${fails ? "both go" : "it goes"} along with the next when ${fails ? "it cannot start" : "it did"}`, { timeout: 60_000 }, async t => {
+  const starting = Promise.withResolvers<void>(), go = Promise.withResolvers<void>(), asked: string[] = [];
+  t.after(() => go.resolve());
+  let part = "", first = true, answer = "";
+  const b = await bench(t, { assistant: [() => HAND, () => "交出去了。", () => "蓝色好了。", () => MORE(part, "改成他们要的"), () => "在排队。", () => PASS(part), said => { answer = answered(said); return "知道了。"; }, () => MORE(part, "再带上那句"), () => "让它改了。", () => "都好了。"],
+    maker: [() => "蓝色好了。", ...Array.from({ length: 2 }, () => (said: string) => { asked.push(said); return "好了。"; })] });
+  const id = await b.say("把按钮改成蓝色");
+  await b.allow(id);
+  await b.ended(id, 2);
+  part = (await b.part(id))!.work_id;
+  const slots = b.store.dispatchSlots("web-user"), full = Array.from({ length: 1000 }, (_, at) => `other-${at}`).filter(one => slots.reserve(one));
+  b.taker.before = async what => {
+    if (what !== "start" || !first) return;
+    first = false;
+    starting.resolve();
+    await go.promise;
+    if (fails) throw new ActionError("actions.model_required", "No model now", { text_key: "common.error.model-required" });
+  };
+  await b.say("WORDS_A 用绿色", id);
+  await b.ended(id, 3);
+  for (const one of full) slots.forget(one);
+  await starting.promise;
+  await b.say("WORDS_B 圆角也要", id);
+  await until(() => answer, "the answer");
+  assert.match(answer, KEPT);
+  go.resolve();
+  await until(() => asked.length === (fails ? 1 : 2), "the call-back after that");
+  assert.deepEqual(asked.map(said => [count(said, "WORDS_A 用绿色"), count(said, "WORDS_B 圆角也要")]), fails ? [[1, 1]] : [[1, 0], [1, 1]]);
+});
+
+test("S-agent-handout an attachment that is no longer there keeps nothing back: the words go along without it, and the Assistant is told which", { timeout: 60_000 }, async t => {
+  const held = Promise.withResolvers<void>(), asked: string[] = [];
+  t.after(() => held.resolve());
+  let part = "", at = 0, answer = "";
+  const b = await bench(t, { assistant: [() => HAND, () => "交出去了。", () => PASS(part), () => "转过去了。", () => MORE(part, "接着做"), said => { answer = answered(said); return "让它接着做。"; }, () => "都好了。"],
+    maker: [async () => { at++; await held.promise; return "没人听见。"; }, said => { asked.push(said); return "好了。"; }] });
+  const id = await b.say("把按钮改成蓝色");
+  await b.allow(id);
+  await b.ended(id, 1);
+  part = (await b.part(id))!.work_id;
+  await until(() => at === 1, "the part at work");
+  await b.send("WORDS 按这份资料来", { work_id: id, materials: [{ material_id: "m", kind: "text", title: "色板资料", text: "OBJECT_TEXT", explicit: true, object: { kind: "note", id: "n1" } }] });
+  await b.ended(id, 2);
+  b.kept_from_ai.on = true;
+  await b.restart();
+  await until(() => asked.length === 1, "the call-back");
+  assert.deepEqual([count(asked[0]!, "WORDS"), count(asked[0]!, "OBJECT_TEXT")], [1, 0]);
+  await until(() => answer, "the answer");
+  assert.match(answer.replaceAll("\\", ""), /"left_out":\["色板资料"\]/u);
+});
+
+test("S-agent-handout what the person sends to a part themselves stays theirs when its round ends without reading it: it waits there, attachments included", { timeout: 60_000 }, async t => {
+  const held = Promise.withResolvers<void>();
+  t.after(() => held.resolve());
+  let at = 0;
+  const b = await bench(t, { assistant: [() => OWN, () => "交出去了。", ...Array.from({ length: 2 }, () => () => "好。")], maker: [async () => { at++; await held.promise; return "没人听见。"; }] });
+  const id = await b.say("把按钮改成蓝色");
+  await b.ended(id, 1);
+  const part = (await b.part(id))!.work_id, binding = async () => (await b.service.readSubtask(part)).binding!;
+  await until(() => at === 1, "the part at work");
+  await b.send("MINE 我自己说的", { work_id: part, subtask: { binding: await binding(), operation: "send" }, materials: [{ material_id: "m", kind: "text", title: "附件", text: "ATTACHED", explicit: true }] });
+  await b.service.control(part, { kind: "stop", request_id: randomUUID(), subtask: await binding() });
+  await until(async () => (await b.read(part)).rounds.at(-1)!.phase === "stopped", "the stop");
+  assert.deepEqual((await b.read(part)).queued_inputs?.map(({ text, source }) => [text, source]), [["MINE 我自己说的", "person"]]);
+});
+
 test("S-agent-handout what is passed on to a part as its turn comes is not lost: it goes along, or is refused", { timeout: 60_000 }, async t => {
   const asked: string[] = [];
   let part = "", free: (() => void) | undefined, answer = "";

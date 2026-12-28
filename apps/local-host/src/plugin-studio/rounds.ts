@@ -19,7 +19,7 @@ import { systemSkillPacks } from "../agent-definitions/host-methods.js";
 import { homePrompts } from "../agent-definitions/instructions.js";
 import { type AgentContinuationStarts, roundRoleSkills } from "../agent-continuation-starts.js";
 import type { HostActionClient } from "../local-host-project-line.js";
-import { tellPart } from "../notifications/parts.js";
+import { tellPart } from "../notifications/person-notices.js";
 import { modelRoundLocale, replyLanguage } from "../product-home.js";
 import { platformSurfaceText } from "../ui-text-provider.js";
 import { isWebLocale } from "../web-locale.js";

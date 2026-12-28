@@ -1,3 +1,4 @@
+import { isAbortError } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type { SearchReferencesResponse } from "@molis-ai/molis-work-contracts/services/search";
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/partition-scope";
 import { SKILL_LIMITS } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
@@ -17,7 +18,6 @@ import { createSettingsReturn } from "../return-trips.js";
 import { mountFiles } from "../side-tools/files/entry.js";
 import {
   createBarMenus,
-  createBarTools,
   createImmersiveNavigation,
   mountPluginPanel,
   trackWindowActive,
@@ -121,6 +121,19 @@ function mountWorkLineAndSearch(
   const { route, readText, project, editing, navigation, documents, tabWorkspace: tw } = page;
   const { showToast } = editing;
   const ai = () => refs.assistantIsland;
+  // What is in front in the focused pane: an object's tab, a surface's own page, or a system view; null under a cover.
+  const front = () => {
+    const tabs = tw?.state?.(),
+      pane =
+        tabs && !tabs.exclusive ? tabs.panes.find((entry) => entry.id === tabs.focusedPaneId) || tabs.panes[0] : null;
+    if (!pane) return null;
+    const tab = pane.tabs.find((entry) => entry.id === pane.activeTabId);
+    return tab
+      ? tab.kind === "system"
+        ? { owner: tab.owner!, id: tab.itemId! }
+        : { surface: tab.plugin, id: tab.itemId || "" }
+      : { surface: pane.viewPlugin || "", id: "" };
+  };
   const workLine = globalThis.molisWorkHomeView?.installWorkBar({
     route,
     openObject,
@@ -136,19 +149,7 @@ function mountWorkLineAndSearch(
     attention: () => ai()?.attention() || [],
     openAttention: (from, only) => ai()?.openAttention(from, only as Subject[]),
     placeName: () => project.display_name || "",
-    // What is in front in the focused pane: an object's tab, a surface's own page, or a system view; null under a cover.
-    front: () => {
-      const tabs = tw?.state?.(),
-        pane =
-          tabs && !tabs.exclusive ? tabs.panes.find((entry) => entry.id === tabs.focusedPaneId) || tabs.panes[0] : null;
-      if (!pane) return null;
-      const tab = pane.tabs.find((entry) => entry.id === pane.activeTabId);
-      return tab
-        ? tab.kind === "system"
-          ? { owner: tab.owner!, id: tab.itemId! }
-          : { surface: tab.plugin, id: tab.itemId || "" }
-        : { surface: pane.viewPlugin || "", id: "" };
-    },
+    front,
     positions: () => refs.projectPositions,
     records: () => refs.workRecords ?? undefined,
     positionRead: (path, body, signal) => molisWorkRequest(route(path), { body, signal }),
@@ -164,7 +165,17 @@ function mountWorkLineAndSearch(
   refs.materialsStage = mountMaterialsStage({ route, kit: materialsKit });
   // The side panel's file tab opens a file in its plugin the way system search does (specs/archive/side-panel P3): an
   // object's tab where the surface opens objects by id, else the record in the plugin's list.
-  mountFiles({ readText, route, kit: materialsKit, openRecord: fileOpener(itemTabs, () => tw) });
+  const openFileRecord = fileOpener(itemTabs, () => tw);
+  mountFiles({
+    readText, route, kit: materialsKit,
+    openRecord(plugin, id, title) {
+      openFileRecord(plugin, id, title);
+      const at = front();
+      if (at?.surface !== plugin || (itemTabs.includes(plugin) && at.id !== id)) return false;
+      if (document.body.hasAttribute("data-assistant-max")) ai()?.dialog(false);
+      return true;
+    },
+  });
   refs.workRecords = workRecordsFactory({
     route,
     current: () => {
@@ -316,7 +327,7 @@ function mountHomeAndDeferred(
           ),
         )
         .catch((error) => {
-          if ((error as { name?: string } | null)?.name !== "AbortError") showToast(error, true);
+          if (!isAbortError(error)) showToast(error, true);
         });
   });
   return { interaction, receipts };
@@ -747,7 +758,6 @@ export function mountShell(ui: ShellUi) {
     startEntries: () => refs.projectStarts,
   });
   globalThis.molisWorkHomeView?.mountJotPanel(barMenus);
-  createBarTools();
   trackWindowActive();
   installSpatialTransfer();
   refs.directory = mountDirectory(page, () => page.publishing?.directory ?? refs.references);

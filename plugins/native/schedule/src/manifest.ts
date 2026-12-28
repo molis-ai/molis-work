@@ -41,6 +41,8 @@ const define = <O>() => <const S extends ActionSchema>(name: string, title: stri
   createActionDefinition<InferActionInput<S>, O>(`schedule.${name}`, operation, { title, description, audiences: ["user", "workflow", "agent", "mcp"],
     permissions: operation === "query" ? READ : WRITE, subject_kinds: ["schedule_task"], input_schema: input, output_schema: output, ...options });
 
+/** What others run by themselves is theirs: an id here is of another owner's work, never of a task kept here. */
+const OTHERS = { result_subject: false } as const;
 const PAGE_ONLY = { audiences: ["user"], plugin: false, scheduling: "concurrent", execution: { cost: "none" } } as const satisfies Parameters<ReturnType<typeof define>>[6];
 
 const subjectReader = defineSubjectContextAction("schedule.subject.read", "schedule_task", "scheduled task", READ);
@@ -50,8 +52,8 @@ export const scheduleActions = {
     listInput, object({ items: { type: "array", items: item }, next_cursor: nullable(text), model_ready: { type: "boolean" } })), { list: "items", id: "id", title: "title" }),
   // The page's way to what the others run: the platform's one table, asked as the person (`actions:delegate`). Anyone but the page asks the platform.
   others: define<AutomaticReadResult>()("others.read", "别处会自己跑的事", "Read what everyone else in this project runs by itself, for the Schedule page.", "query", automaticActions.read.action.input_schema!, automaticActions.read.action.output_schema!, PAGE_ONLY),
-  stopOther: define<{ stopped: true }>()("others.stop", "停下别处的一件", "Stop one of them from running by itself, for the Schedule page. Its owner turns it on again.", "local_write", automaticActions.stop.action.input_schema!, automaticActions.stop.action.output_schema!, PAGE_ONLY),
-  hold: define<{ held_until: string | null }>()("others.hold", "一起停一阵", "Hold back all this project does by itself until a time, or let it go on, for the Schedule page.", "local_write", automaticActions.hold.action.input_schema!, automaticActions.hold.action.output_schema!, { ...PAGE_ONLY, invalidates: upcoming.invalidates }),
+  stopOther: define<{ stopped: true }>()("others.stop", "停下别处的一件", "Stop one of them from running by itself, for the Schedule page. Its owner turns it on again.", "local_write", automaticActions.stop.action.input_schema!, automaticActions.stop.action.output_schema!, { ...PAGE_ONLY, ...OTHERS }),
+  hold: define<{ held_until: string | null }>()("others.hold", "一起停一阵", "Hold back all this project does by itself until a time, or let it go on, for the Schedule page.", "local_write", automaticActions.hold.action.input_schema!, automaticActions.hold.action.output_schema!, { ...PAGE_ONLY, ...OTHERS, invalidates: upcoming.invalidates }),
   running: defineSelfRunningAction("schedule.tasks.running", "会自己跑的定时", READ),
   get: define<{ item: ScheduleItem }>()("tasks.get", "查看一个定时", "Read one scheduled task by ID with its recent runs, missed ones included, and the last conversation's reply.", "query", object({ id }), object({ item })),
   create: define<{ item: ScheduleItem }>()("tasks.create", "新建定时",
@@ -187,6 +189,9 @@ export const scheduleManifest: PluginManifest = {
     { permission: "schedule:read", reason: "读取这个项目的定时", reason_text: { key: "schedule.permission.schedule-read.reason" } },
     { permission: "schedule:write", reason: "新建、修改、停用和删除定时", reason_text: { key: "schedule.permission.schedule-write.reason" } },
     { permission: "agent:run", reason: "到点请助理新开一段对话，按你写的原话办一次（只读）", reason_text: { key: "schedule.permission.agent-run.reason" } },
+    { permission: "workspace:read", reason: "助理按时办事时，可读取这个项目文件夹里的文件", reason_text: { key: "schedule.permission.workspace-read.reason" } },
+    { permission: "sessions:history", reason: "助理按时办事时，可参考归入这个项目的其他 AI 工具对话", reason_text: { key: "schedule.permission.sessions-history.reason" } },
+    { permission: "work-records:read", reason: "助理按时办事时，可参考这个项目的工作记录，例如总结你这周做了什么", reason_text: { key: "schedule.permission.work-records-read.reason" } },
     { permission: "model:read", reason: "检查有没有选好能用的模型", reason_text: { key: "schedule.permission.model-read.reason" } },
     { permission: "model:invoke", reason: "把你写的一句话读成时间和要做的事", reason_text: { key: "schedule.permission.model-invoke.reason" } },
     { permission: "actions:delegate", reason: "按你的权限列出并停下别处会自己跑的事", reason_text: { key: "schedule.permission.actions-delegate.reason" } },

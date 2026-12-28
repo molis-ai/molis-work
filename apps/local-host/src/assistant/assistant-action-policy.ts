@@ -205,6 +205,8 @@ export interface ExecutorHanded {
   pageInstruction?: OwnedPrompt;
   /** The pieces of work it is for (`StoredWork.handed_for`): what the executor changes meanwhile was changed for them. */
   pieces_of_work?: ActionCallContext["pieces_of_work"];
+  /** The plugin given what comes of it (`StoredWork.opened_by`): what it may not read is kept from the executor's rounds. */
+  answers_plugins?: ActionCallContext["answers_plugins"];
   roles?: { start(): TaskPromptDelivery | undefined; uses: readonly PromptUse[] };
   original?: Omit<HostOfferedOriginalInput, "action">;
   /** What the Assistant itself has a part do that another plugin took: its round there opens with these words, and they are not the person's (S-agent-handover). */
@@ -259,7 +261,7 @@ export function roundHanded(caller: ActionCallContext, { capability_id, install_
 export function executorInputActions(host: HostPersonEntry, project: LocalHostProjectReference, permissions: readonly string[],
   handed: ExecutorHanded, pluginId: string): BoundActionClient {
   const original = handed.original && Object.freeze({ ...handed.original }), skills = handed.skills?.length ? structuredClone([...handed.skills]) : undefined;
-  const client = host.actionClient(project), current = localWebActionContext(host, project, permissions).then(caller => ({ ...caller, ...(handed.pieces_of_work?.length ? { pieces_of_work: handed.pieces_of_work } : {}) }));
+  const client = host.actionClient(project), current = localWebActionContext(host, project, permissions).then(caller => ({ ...caller, ...(handed.pieces_of_work?.length ? { pieces_of_work: handed.pieces_of_work } : {}), ...(handed.answers_plugins?.length ? { answers_plugins: handed.answers_plugins } : {}) }));
   const used = { original: false, start: false };
   /** The executor's own installation behind this action, found again in the directory: another plugin's action takes nothing. */
   const installOf = async (definition: ActionDefinition, refusal: string) => {

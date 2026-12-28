@@ -608,6 +608,10 @@ surfaceSlot(element: Element, options: {
 
 收件箱等页面在滚动区里预留挂载位，页底操作留在滚动区外。私有布局消息随现有位置测量带上祖先滚动区的可见边界。父端只允许它进一步裁小已有显示范围，保持原来的占位高度、内容尺寸和授权边界。卡片被裁掉一部分时不能执行卡内动作。滚动、窗口缩放和操作栏换行后，卡片都不能挡住栏里的按钮。用 `tests/inbox.e2e.test.ts` 验证小窗口转待办、打开回执和返回来源，结合 `tests/plugin-frame-browser-diagnostics.test.ts` 验证裁剪与占位分离，保留 S-surface-slots 的真实点击和拒绝验证。
 
+插件在页面中引用其他条目时，默认显示引用说明。调整过显示偏好或提供恢复操作时，再说明更改对谁生效。保留降级原因、确认、撤回和恢复入口。用 `tests/inbox.e2e.test.ts` 在窄窗和宽窗检查默认的原文卡及转待办操作。
+
+首页脚本与自定义内容块分开压缩。内容块在独立的 iframe 中执行，脚本只能使用自己的局部变量、传入的配置和浏览器 API。沿用原有的消息通道、沙箱和内容安全策略。用 `pnpm page-assets:check` 检查体积，在加载正式打包脚本的页面中验证内容块与父页面的通信，再跑 `home-layout-browser` 和 `home-pages-security.e2e`。
+
 父端新增工作台内部 `POST /api/contextual/surface-slot`，沿原 contextual header fence 和 page authority：只接受受保护的 `x-molis-context-page`，与当前项目／页面／贡献绑定；普通插件页头、双头、错项目和关闭页面均拒绝。插件 fetch 桥不得转发该头，Home 对 pluginPageRequest 的拒绝不变。HTTP 各意图闭合校验：reserve 收本地挂载 id、slot_id、subjects；read 收 page 内 slot 句柄；activate 收 slot／render／control；confirm 收 slot／render／preparation；cancel 收 slot／preparation；close 收 slot。不得传任意 actor、project、install、ref、input、subject 或 URL 到执行意图。
 
 reserve 只核页面、原贡献声明、输入和容量，零业务读取；父端取得当前 Page 内的随机句柄与固定高度档后先发 ready，再 read。Page 最多保存四个挂载记录，记录随原页关闭、撤权或 activation 更替清理，不是第二授权目录。read 只向父端返回当前 render 句柄、共用显示投影与可信控件标签／后果；实际动作及输入映射留在 Host。activate 只能选择本 render 返回过的 control，沿原对象打开／速览、offer 或 placement 服务；confirm 只消费本次准备的句柄，cancel／close 不执行业务动作。有限输入选择沿原受保护 picker，不开放 JSON 代理。并发／重复 confirm 对原准备只消费一次，未知或过期句柄拒绝。

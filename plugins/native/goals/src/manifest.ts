@@ -150,6 +150,7 @@ export const goalsManifest: PluginManifest = {
     { permission: "goals:decide", reason: "记录你对目标事项或结构提案的决定", reason_text: { key: "goals.permission.goals-decide.reason" } },
     { permission: "model:invoke", reason: "在你选择拆分时，从选中的内容拟定目标步骤", reason_text: { key: "goals.permission.model-invoke.reason" } },
     { permission: "search:read", reason: "查找可引用的对象", reason_text: { key: "goals.permission.search-read.reason" } },
+    { permission: "workspace:read", reason: "整理和核对目标时，读取你引用的项目文件", reason_text: { key: "goals.permission.workspace-read.reason" } },
     { permission: "storage:private", reason: "在项目库里保存目标、关系、进展与提案记录", reason_text: { key: "goals.permission.storage-private.reason" } },
     { permission: PROJECT_JOURNAL_PERMISSION, reason: "把目标的关键事件和操作记录写进项目历史", reason_text: { key: "goals.permission.journal-project.reason" } },
     { permission: PLUGIN_ATTENTION_READ_PERMISSION, reason: "读取等待你决定的目标提醒", reason_text: { key: "goals.permission.attention-read.reason" } },

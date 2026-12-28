@@ -53,7 +53,8 @@ test("115-2A: a Coding round looks up what is kept and asks to keep something, w
     request => { listed = said(request); return { name: "remember", input: { text: ASKED, said: ASKED } }; },
     request => { asked = said(request); return undefined; }]);
   assert.deepEqual(tools, ["remember", "list-memories"], "it neither switches off nor erases what is kept");
-  assert.match(guide, /leaves a suggestion that waits for the person/);
+  assert.match(guide, /plugin can only propose a memory for the person to accept/);
+  assert.match(guide, /Do not claim a pending suggestion has taken effect/);
   assert.ok(MEMORY_TOOLS.slice(2).every(name => !guide.includes(name)), "and is told of no tool it does not have");
   assert.match(listed, new RegExp(KEPT, "u"));
   assert.match(asked, /takes effect only after they accept it/);
@@ -63,6 +64,7 @@ test("115-2A: a Coding round looks up what is kept and asks to keep something, w
   assert.deepEqual(candidates.map(item => [item.text, item.spaces]), [[ASKED, [projectId]]], "the person is asked");
   await memory.invoke(memoryActions.accept, { candidate_id: candidates[0]!.candidate_id });
   assert.deepEqual((await kept()).sort(), [KEPT, ASKED].sort());
+  assert.deepEqual((await memory.invoke(memoryActions.candidates, {})).candidates, [], "the accepted suggestion no longer awaits review");
 
   // The person's switch for AI work holds for the tools as for what a round is given.
   for (const scope of ["personal", "project"] as const) await memory.invoke(memoryActions.saveReader, { scope, reader: "plugins", allowed: false });

@@ -10,16 +10,16 @@ import { activePermissionService, homePermissionServiceFor } from "../permission
 import { outsideCaller } from "../outside-caller.js";
 import { DispatchSlots } from "@molis-ai/molis-work-service-agent-host";
 import { AssistantSettingRecords } from "./assistant-setting-records.js";
-import { AssistantActionPolicies, AssistantPermissionTransitions, AssistantRequests, AssistantObservedStates } from "./assistant-requests.js";
-import { LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionResultPresentation, type DeclaredChangeView, type EffectClass, type ExactActionReference, type WorkExecutorTelling } from "@molis-ai/molis-work-contracts/platform/actions";
+import { AssistantActionPolicies, AssistantPermissionTransitions, AssistantRequests, createObservedWorkStates, type ObservedWorkStates } from "./assistant-requests.js";
+import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionResultPresentation, type DeclaredChangeView, type EffectClass, type ExactActionReference, type WorkExecutorTelling } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AssistantThreadRound } from "./assistant-threads.js";
 import { randomUUID } from "node:crypto";
-import { AssistantFollowUpRecords } from "./assistant-followups.js";
+import { createFollowUpRecords, type FollowUpRecords } from "./assistant-followups.js";
 import { applySqliteBaseline, openHomeBlockDatabase, registerHomeTables, type PartitionLibrary } from "@molis-ai/molis-work-storage";
 import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import { CONTEXT_LEDGER_HOME_TABLES } from "@molis-ai/molis-work-module-context-ledger";
 import { AssistantRelations } from "./assistant-relations.js";
-import { AssistantSearchRecords } from "./assistant-search.js";
+import { createAssistantSearch, type AssistantSearchIndex } from "./assistant-search.js";
 import { AssistantUsageLedger } from "./assistant-usage-ledger.js";
 import type { AssistantCardChoice, AssistantRoundResult, AssistantCharacter, AssistantContextSnapshot, AssistantHandoffFact, AssistantHandoffPreview, AssistantHeldDraft, AssistantUnsettledChange, AssistantExecutor, AssistantMaterial, AssistantSurfaceRef, AssistantWork } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { MemoryConversationState } from "@molis-ai/molis-work-service-memory";
@@ -64,6 +64,8 @@ export interface StoredWork extends Omit<AssistantWork, "state" | "pending_contr
   caller_tells?: readonly WorkExecutorTelling[];
   /** The plugin that had it done (`services.agents.start`), or had the work done that handed this part out: what it answers for that goes there. */
   handed_by?: string;
+  /** The plugin that opened this conversation, or the one this is a part of, whoever speaks there later: what is kept from it is not read here. */
+  opened_by?: string;
   /** Whose piece of work it is, as the plugin's call said it (`ActionCallContext.pieces_of_work`): what this conversation changes for it was changed for that work. */
   handed_for?: ActionCallContext["pieces_of_work"];
   /** The Host binds executable works to the destination partition when it creates them. */
@@ -226,6 +228,24 @@ type WorkChange = "objects" | "draft" | "subtasks" | "round" | "removed" | "chan
 
 type WorkListener = (workId: string, reason: WorkChange) => void;
 
+/**
+ * Fail-closed in-memory permission service used solely when an `AssistantStore` is opened on an
+ * in-memory database without an explicit `permissions` provider (`C1-1`: never fail-open `enabled: () => true`).
+ */
+export function createFailClosedMemoryPermissions(): { service: LocalPermissionService; close(): void } {
+  const memory = memoryPermissionDatabase();
+  const service = createPermissionService({
+    database: memory.database,
+    host: { enabled: () => false, pathFloor: () => undefined, holdsPermission: () => false },
+  });
+  return { service, close: () => memory.close() };
+}
+
+function saveRoundPath(db: DatabaseSync, workId: string, round: StoredRound, path: StoredPathNote[], emit: (workId: string, reason: WorkChange) => void): void {
+  db.prepare("UPDATE assistant_rounds SET body=? WHERE work_id=? AND run_id=?").run(JSON.stringify({ ...round, path: path.length ? path : undefined }), workId, round.run_id);
+  emit(workId, "round");
+}
+
 class AssistantStoreEntries {
   /** Who hears that a work's stored facts changed (record, rounds, cards, follow-ups, jobs, undos, usage): the page's wait. */
   protected readonly changes = new Set<WorkListener>();
@@ -238,23 +258,21 @@ class AssistantStoreEntries {
     applySqliteBaseline(db, ASSISTANT_STORE_NAME, ASSISTANT_STORE_BASELINE);
     this.preferences = new AssistantSettingRecords(db);
     const dbLocation = typeof (db as { location?: () => string | null }).location === "function" ? (db as { location: () => string | null }).location() : null;
-    const dbHome = dbLocation && dbLocation !== "" && dbLocation !== ":memory:"
+    const isMemoryDb = dbLocation === null || dbLocation === "" || dbLocation === ":memory:";
+    const dbHome = !isMemoryDb
       ? (path.basename(path.dirname(dbLocation)) === ASSISTANT_STORE_NAME ? path.dirname(path.dirname(dbLocation)) : path.dirname(dbLocation))
       : undefined;
-    const fallbackPermissions = (): LocalPermissionService => {
-      if (this.ownedPermissions) return this.ownedPermissions.service;
-      const memory = memoryPermissionDatabase();
-      const service = createPermissionService({
-        database: memory.database,
-        host: { enabled: () => true, pathFloor: () => undefined, holdsPermission: () => false },
-      });
-      this.ownedPermissions = { service, close: () => memory.close() };
-      return service;
+    const memoryPermissions = (): LocalPermissionService => {
+      if (!isMemoryDb) {
+        throw new ActionError("actions.unavailable", "Assistant permissions service unavailable", { text_key: "common.error.unavailable" });
+      }
+      this.ownedPermissions ??= createFailClosedMemoryPermissions();
+      return this.ownedPermissions.service;
     };
     this.policies = new AssistantActionPolicies(() =>
       permissions?.()
       ?? (dbHome ? homePermissionServiceFor(dbHome) : undefined)
-      ?? fallbackPermissions(),
+      ?? memoryPermissions(),
     );
   }
 
@@ -262,6 +280,21 @@ class AssistantStoreEntries {
     eachListener("assistant", "work_changes", this.changes, listener => listener(workId, reason)); // A listener never fails a write.
     attentionChanged(null);
   }
+
+  onChange(listener: WorkListener): () => void {
+    this.changes.add(listener);
+    return () => { this.changes.delete(listener); };
+  }
+
+  /** The SDK keeps the child record. Notify this work without writing a shadow copy. */
+  subtasksChanged(workId: string): void { this.emitChange(workId, "subtasks"); }
+
+  /** A change held by the runtime outside a live Run, e.g. a withdrawn queued
+   * input. Use the same invalidation as any other saved change. */
+  workChanged(workId: string): void { this.emitChange(workId); }
+
+  /** Close readers before project deletion begins clearing related resources. */
+  removing(workId: string): void { this.emitChange(workId, "removed"); }
 
   addCard(card: StoredCard): StoredCard {
     this.db.prepare("INSERT INTO assistant_cards(card_id,work_id,revision,status,created_at,body) VALUES (?,?,?,?,?,?)")
@@ -368,40 +401,28 @@ export class AssistantStore extends AssistantStoreEntries {
   /** Each finished round's reported usage. */
   readonly usage: AssistantUsageLedger;
   /** The person's timed rounds on their works (the follow-ups collaborator's table). */
-  readonly followUps: AssistantFollowUpRecords;
+  readonly followUps: FollowUpRecords;
   /** The person's conversations as the system search lists them. */
-  readonly searched: AssistantSearchRecords;
+  readonly searched: AssistantSearchIndex;
   /** The state the Host last saw each work in. */
-  readonly observed: AssistantObservedStates;
+  readonly observed: ObservedWorkStates;
   /** What the person is told of these works: their notifications, over this same connection. */
   readonly notices: PersonNotices;
   readonly permissionTransitions = new AssistantPermissionTransitions();
+
+  /** The work whose own conversation runs in this session. */
+  ofSession(actorId: string, sessionId: string): StoredWork | undefined { return assistantWorkForSession(this.db, actorId, sessionId); }
 
   constructor(db: DatabaseSync, now = () => new Date(), permissions?: () => LocalPermissionService | undefined) {
     super(db, now, permissions);
     this.relations = new AssistantRelations(db, now, workId => this.emitChange(workId, "objects"));
     this.requests = new AssistantRequests(db, now);
     this.usage = new AssistantUsageLedger(db);
-    this.followUps = new AssistantFollowUpRecords(db, workId => this.emitChange(workId));
-    this.searched = new AssistantSearchRecords(db);
-    this.observed = new AssistantObservedStates(db, now);
+    this.followUps = createFollowUpRecords(db, workId => this.emitChange(workId));
+    this.searched = createAssistantSearch(db);
+    this.observed = createObservedWorkStates(db, now);
     this.notices = new PersonNotices(db, now);
   }
-
-  onChange(listener: WorkListener): () => void {
-    this.changes.add(listener);
-    return () => { this.changes.delete(listener); };
-  }
-
-  /** The SDK keeps the child record. Notify this work without writing a shadow copy. */
-  subtasksChanged(workId: string): void { this.emitChange(workId, "subtasks"); }
-
-  /** A change held by the runtime outside a live Run, e.g. a withdrawn queued
-   * input. Use the same invalidation as any other saved change. */
-  workChanged(workId: string): void { this.emitChange(workId); }
-
-  /** Close readers before project deletion begins clearing related resources. */
-  removing(workId: string): void { this.emitChange(workId, "removed"); }
 
   successor(actorId: string, source: string): StoredWork | undefined {
     const row = this.db.prepare("SELECT body FROM assistant_works WHERE actor_id=? AND predecessor_id=?").get(actorId, source);
@@ -409,7 +430,7 @@ export class AssistantStore extends AssistantStoreEntries {
   }
 
   create(input: { title_is_words?: true; handoff?: StoredWork["handoff"]; character?: AssistantCharacter; actor_id: string; title: string; scope: PartitionId; scope_title?: string; origin: AssistantSurfaceRef | null; project_ref: LocalHostProjectReference; executor?: AssistantExecutor;
-    report?: StoredWork["report"]; delegated_by?: StoredWork["delegated_by"]; work_item_id?: string; serves?: StoredWork["serves"]; line_event?: true; scheduled_by?: string; told_as?: StoredWork["told_as"]; arrangement?: StoredWork["arrangement"]; caller_tells?: StoredWork["caller_tells"]; handed_by?: string | undefined; handed_for?: StoredWork["handed_for"] }): StoredWork {
+    report?: StoredWork["report"]; delegated_by?: StoredWork["delegated_by"]; work_item_id?: string; serves?: StoredWork["serves"]; line_event?: true; scheduled_by?: string; told_as?: StoredWork["told_as"]; arrangement?: StoredWork["arrangement"]; caller_tells?: StoredWork["caller_tells"]; handed_by?: string | undefined; opened_by?: string | undefined; handed_for?: StoredWork["handed_for"] }): StoredWork {
     const at = this.now().toISOString();
     if (input.project_ref.project_id !== input.scope) throw assistantErrors.scope("Work partition does not match project", { key: "common.error.forbidden" });
     const work: StoredWork = { work_id: `work-${randomUUID()}`, revision: 1, title: input.title, ...(input.title_is_words ? { title_is_words: true as const } : {}), scope: { kind: "project", project_id: input.scope }, origin: input.origin ? structuredClone(input.origin) : null,
@@ -420,7 +441,7 @@ export class AssistantStore extends AssistantStoreEntries {
       session_id: input.handoff?.session_id ?? null, ...(input.handoff ? { handoff: input.handoff } : {}), draft: "", draft_revision: 1, created_at: at, updated_at: at, archived: false, actor_id: input.actor_id,
       project_ref: structuredClone(input.project_ref),
       ...(input.delegated_by ? { delegated_by: { ...input.delegated_by } } : {}), ...(input.work_item_id ? { work_item_id: input.work_item_id } : {}), ...(input.serves?.length ? { serves: input.serves.map(one => ({ ...one })) } : {}), ...(input.line_event ? { line_event: true as const } : {}),
-      ...(input.arrangement ? { arrangement: { id: input.arrangement.id } } : {}), ...(input.scheduled_by ? { scheduled_by: input.scheduled_by } : {}), ...(input.told_as ? { told_as: structuredClone(input.told_as) } : {}), ...(input.caller_tells?.length ? { caller_tells: [...input.caller_tells] } : {}), ...(input.handed_by ? { handed_by: input.handed_by } : {}), ...(input.handed_for?.length ? { handed_for: structuredClone(input.handed_for) } : {}) };
+      ...(input.arrangement ? { arrangement: { id: input.arrangement.id } } : {}), ...(input.scheduled_by ? { scheduled_by: input.scheduled_by } : {}), ...(input.told_as ? { told_as: structuredClone(input.told_as) } : {}), ...(input.caller_tells?.length ? { caller_tells: [...input.caller_tells] } : {}), ...(input.handed_by ? { handed_by: input.handed_by } : {}), ...(input.opened_by ? { opened_by: input.opened_by } : {}), ...(input.handed_for?.length ? { handed_for: structuredClone(input.handed_for) } : {}) };
     this.db.prepare("INSERT INTO assistant_works(work_id,actor_id,revision,updated_at,archived,predecessor_id,body) VALUES (?,?,?,?,0,?,?)")
       .run(work.work_id, work.actor_id, work.revision, work.updated_at, work.handoff?.source ?? null, JSON.stringify(work));
     this.emitChange(work.work_id);
@@ -529,12 +550,7 @@ export class AssistantStore extends AssistantStoreEntries {
     const round = runId === undefined ? this.rounds(workId, 1)[0] : this.round(workId, runId);
     // As with what it made: the first round can note something a moment before it is recorded.
     if (!round) { this.noting.set(workId, [...this.noting.get(workId) ?? [], ...notes]); return; }
-    this.savePath(workId, round, [...round.path ?? [], ...notes]);
-  }
-
-  private savePath(workId: string, round: StoredRound, path: StoredPathNote[]): void {
-    this.db.prepare("UPDATE assistant_rounds SET body=? WHERE work_id=? AND run_id=?").run(JSON.stringify({ ...round, path: path.length ? path : undefined }), workId, round.run_id);
-    this.emitChange(workId, "round");
+    saveRoundPath(this.db, workId, round, [...round.path ?? [], ...notes], (id, reason) => this.emitChange(id, reason));
   }
 
   /** Remember a work item created by this conversation (`assistant.work-item.join`) until undone. */
@@ -554,7 +570,7 @@ export class AssistantStore extends AssistantStoreEntries {
   /** Takes back what the Assistant noted; what the person settled stays as it was. */
   dropPathNote(workId: string, noteId: string): boolean {
     const round = this.rounds(workId).find(one => one.path?.some(note => note.note_id === noteId && note.by === "assistant"));
-    if (round) this.savePath(workId, round, round.path!.filter(note => note.note_id !== noteId));
+    if (round) saveRoundPath(this.db, workId, round, round.path!.filter(note => note.note_id !== noteId), (id, reason) => this.emitChange(id, reason));
     return round !== undefined;
   }
 
@@ -722,32 +738,37 @@ export function recoverAssistantDrafts(
   });
 }
 
+export interface QuestionDraftStore {
+  read(workId: string): Record<string, InteractionValues>;
+  save(workId: string, pendingId: string, values: unknown): void;
+  drop(workId: string, pendingId: string, expected?: InteractionValues): void;
+}
+
 /**
  * Half-written answers, kept with the work they belong to (not a table of their own: the work's record already travels
  * with it, and a question's draft ends with its work). Every one is kept (decision 91); an answered question's goes.
  */
-export class AssistantQuestionDrafts {
-  constructor(private readonly ports: { store: AssistantStore; actorId: string }) {}
+export function createQuestionDrafts(store: Pick<AssistantStore, "get" | "update">, actorId: string): QuestionDraftStore {
+  const read = (workId: string): Record<string, InteractionValues> =>
+    (store.get(actorId, workId).question_drafts ?? {}) as Record<string, InteractionValues>;
 
-  read(workId: string): Record<string, InteractionValues> {
-    return (this.ports.store.get(this.ports.actorId, workId).question_drafts ?? {}) as Record<string, InteractionValues>;
-  }
-
-  save(workId: string, pendingId: string, values: unknown): void {
-    if (!/^[\w:.-]{1,200}$/.test(pendingId) || !values || typeof values !== "object" || Array.isArray(values)) {
-      throw assistantErrors.invalid("Invalid question draft.", { key: "common.conversation.draft-unsaved" });
-    }
-    const work = this.ports.store.get(this.ports.actorId, workId);
-    const kept = Object.entries(work.question_drafts ?? {}).filter(([id]) => id !== pendingId);
-    this.ports.store.update(this.ports.actorId, workId, work.revision,
-      { question_drafts: Object.fromEntries([...kept, [pendingId, values as InteractionValues]]) }, false);
-  }
-
-  drop(workId: string, pendingId: string, expected?: InteractionValues): void {
-    const drafts = this.read(workId);
-    if (!(pendingId in drafts)) return;
-    if (expected !== undefined && !isDeepStrictEqual(drafts[pendingId], expected)) return;
-    const { [pendingId]: _answered, ...rest } = drafts;
-    this.ports.store.update(this.ports.actorId, workId, null, { question_drafts: rest }, false);
-  }
+  return {
+    read,
+    save(workId: string, pendingId: string, values: unknown): void {
+      if (!/^[\w:.-]{1,200}$/.test(pendingId) || !values || typeof values !== "object" || Array.isArray(values)) {
+        throw assistantErrors.invalid("Invalid question draft.", { key: "common.conversation.draft-unsaved" });
+      }
+      const work = store.get(actorId, workId);
+      const kept = Object.entries(work.question_drafts ?? {}).filter(([id]) => id !== pendingId);
+      store.update(actorId, workId, work.revision,
+        { question_drafts: Object.fromEntries([...kept, [pendingId, values as InteractionValues]]) }, false);
+    },
+    drop(workId: string, pendingId: string, expected?: InteractionValues): void {
+      const drafts = read(workId);
+      if (!(pendingId in drafts)) return;
+      if (expected !== undefined && !isDeepStrictEqual(drafts[pendingId], expected)) return;
+      const { [pendingId]: _answered, ...rest } = drafts;
+      store.update(actorId, workId, null, { question_drafts: rest }, false);
+    },
+  };
 }

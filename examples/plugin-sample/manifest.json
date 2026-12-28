@@ -678,6 +678,10 @@
               "type": "integer",
               "minimum": 1
             },
+            "offset": {
+              "type": "integer",
+              "minimum": 0
+            },
             "search": {
               "type": "string"
             },
@@ -852,9 +856,16 @@
               "type": "integer",
               "minimum": 0
             },
+            "partial": {
+              "type": "boolean"
+            },
             "tools": {
               "type": "object",
               "properties": {
+                "page": {
+                  "type": "string",
+                  "minLength": 1
+                },
                 "search": {
                   "type": "object",
                   "required": [],
@@ -1582,6 +1593,9 @@
         "subject_kinds": [
           "sample_note"
         ],
+        "input_subject": {
+          "id": "subject_id"
+        },
         "input_schema": {
           "type": "object",
           "properties": {
@@ -2597,6 +2611,7 @@
         "subject_kinds": [
           "sample_note"
         ],
+        "result_subject": false,
         "requires_trusted_decision": true,
         "trusted_decision_request": {
           "capability_id": "com.example.notes.notes.clear.review"

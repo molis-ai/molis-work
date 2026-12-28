@@ -2,7 +2,7 @@
   {"page": "arrival-empty", "locale": "both", "entry": "/api/onboarding/context", "document": "/onboarding", "owner": "local-host"},
   {"page": "arrival-empty", "locale": "both", "entry": "/api/ui/appearance", "document": "/onboarding", "owner": "appearance"},
   {"page": "arrival-empty", "locale": "both", "entry": "/api/events", "response": "sse-first-event", "owner": "local-host"},
-  {"page": "chooser", "locale": "both", "entry": "/api/projects/<project>/brief", "document": "/", "owner": "projects"},
+  {"page": "chooser", "locale": "both", "entry": "/api/projects/lines", "document": "/", "owner": "projects"},
   {"page": "chooser", "locale": "both", "entry": "/projects/<project>/api/assistant/surface-kinds", "document": "/", "owner": "local-host"},
   {"page": "chooser", "locale": "both", "entry": "/projects/<project>/api/assistant/works", "document": "/", "owner": "local-host"},
   {"page": "chooser", "locale": "both", "entry": "/projects/<project>/api/attention?surface=&view=home", "document": "/", "owner": "attention-resumption"},

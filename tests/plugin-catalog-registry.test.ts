@@ -65,8 +65,7 @@ test("BRC-03 · navigation keeps shell owners, titles and enabled views", () => 
     [sharedId, "项目入口", "advance", "core", false],
     [stalledId, "旧安装入口", "advance", "extend", false],
     ["artifacts", "成果", "make", null, true],
-    ["sessions", "外部会话", "make", null, true],
-    ["memory", "记忆", "personal", null, true],
+    ["sessions", "外部 AI 会话", "make", null, true],
     [stageId, "原包名称", null, null, false],
   ]);
   assert.ok(rail.every(entry => !("chosen" in entry)));
@@ -77,6 +76,7 @@ test("BRC-03 · navigation keeps shell owners, titles and enabled views", () => 
   assert.deepEqual(settingsEntries(enabled, directory).map(view => view.title), ["项目设置", "旧安装设置", "置物架"]);
   assert.deepEqual(creatableKinds(enabled, directory).map(({ plugin_id, title }) => [plugin_id, title]), [[sharedId, "新文稿"], [islandId, "新笔记"]]);
   const titles = pluginTabTitles(directory);
+  assert.equal(titles.memory, "记忆", "the personal menu opens a titled tab without a plugin tile");
   assert.equal(titles[sharedId], "项目入口");
   assert.equal(titles[stalledId], "旧安装入口");
   assert.equal(titles[stageId], "原包名称");

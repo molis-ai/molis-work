@@ -226,7 +226,7 @@ export const jellyActions = {
   changeEntries: define<{ changed: number; restore: JellyRestoreReceipt }>()("entries.change", "批量处理日程",
     "Complete, reopen, delete or move several entries together, all or none. Name a one-off item by its ID and a recurring occurrence as series_id@original_date. scope applies to deleting recurring occurrences: onlyThis (the default) or thisAndFuture. move puts each entry on start_date and keeps its times and length. Keep the restore receipt for jelly.restore.", "local_write", JELLY_ITEM_SUBJECT_KIND,
     changeEntriesInput,
-    object({ changed: { type: "integer", minimum: 0 }, restore: restoreInput }), { effect: "local_write", undo: restoreUndo, invalidates: calendarTopics }),
+    object({ changed: { type: "integer", minimum: 0 }, restore: restoreInput }), { effect: "local_write", result_subject: false, undo: restoreUndo, invalidates: calendarTopics }),
   saveCategory: define<{ category: JellyCategory }>()("category.save", "新建或修改分类",
     "Create a named category if the ID is missing or new. To update name, color (#RRGGBB) or order, supply read_revision and read_name from the read. Conflicting renames keep the submitted name and preserve the other in other_name until the next rename. Without read_revision, supplied fields replace existing values without merging. With it, a deleted category returns jelly.not_found. Only change the color of Uncategorized.", "local_write", JELLY_CATEGORY_SUBJECT_KIND,
     object({ id, name: title, color: { type: "string", pattern: "^#[0-9A-Fa-f]{6}$" }, sort_index: revision, ...readRev, read_name: text }, []), object({ category: categorySchema }), { ...readSubject, invalidates: calendarTopics }),
@@ -247,7 +247,7 @@ export const jellyActions = {
     object({ id }), object({ restore: rowsSchema }), { effect: "local_write", undo: restoreUndo, invalidates: noteTopics }),
   restore: define<{ rows: Required<JellyRestoreRows>; skipped: string[] }>()("restore", "撤销删除或批量修改",
     "Pass the restore receipt from a deletion or batch change unchanged. Restore only rows still absent or unchanged since that operation. Later changes are preserved and their IDs returned in skipped. Uncategorized remains untouched.", "local_write", JELLY_ITEM_SUBJECT_KIND,
-    object({ rows: restoreInput }), object({ rows: rowsSchema, skipped: array(id) }), { effect: "local_write", invalidates: [] }),
+    object({ rows: restoreInput }), object({ rows: rowsSchema, skipped: array(id) }), { effect: "local_write", result_subject: false, invalidates: [] }),
 };
 export const JELLY_ACTIONS: readonly ActionDefinition[] = [...Object.values(jellyActions), ...Object.values(jellySearchActions), ...Object.values(jellyContentActions), ...Object.values(jellyPresentationActions)];
 export const JELLY_ACTION_PERMISSIONS = [...new Set(JELLY_ACTIONS.flatMap(definition => definition.action.permissions))];

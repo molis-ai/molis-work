@@ -6,7 +6,7 @@ import type { SkillRef } from "@molis-ai/molis-work-contracts/services/agent-def
 import { planTextMaterial, type AgentTextMaterial, type AgentFrozenCharacter } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { SKILLS_PROVIDER_ID, skillCatalogActions, type SkillCatalogEntry } from "@molis-ai/molis-work-contracts/services/skills";
 import { skillChoiceRow } from "@molis-ai/molis-work-plugin-sdk/skill-ref";
-import { fencedByDigest } from "./rounds/openings.js";
+import { fencedByDigest } from "./rounds/going-on.js";
 import { composePrompt } from "@molis-ai/molis-work-service-prompts";
 import { ROUND_TEXT_READER } from "@molis-ai/molis-work-contracts/text-range";
 import { GATEWAY_FEEDBACK, GATEWAY_PROMPTS, TOOL_PROMPTS, WAIT_QUERY, WAIT_FILE } from "./gateway-prompts.js";
@@ -60,7 +60,7 @@ export function roleSkillsMaterial(entries: readonly SkillCatalogEntry[], instru
     ...(entries.some(entry => entry.resources.length) ? [read(skillCatalogActions.readResource.capability_id)] : [])] };
 }
 
-/** Told under the name of an opening text that held in an earlier round and is not given in this one (`rounds/openings.ts`). */
+/** Told under the name of an opening text that held in an earlier round and is not given in this one (`rounds/going-on.ts`). */
 export const OPENING_NONE = internalPrompt("system:agent-host", "opening.none",
   "Nothing is given under this name now. What was told under it before no longer holds.");
 

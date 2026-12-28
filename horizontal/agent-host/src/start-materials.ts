@@ -14,7 +14,7 @@ import { skillCatalogActions, type SkillBodyReadAnswer, type SkillBodyReadResult
 import { skillSelectionKey } from "@molis-ai/molis-work-plugin-sdk/skill-ref";
 import type { AgentReviewQueue } from "./reviews.js";
 import { agentTool, handsOut } from "./tool-catalog.js";
-import { fencedByDigest } from "./rounds/openings.js";
+import { fencedByDigest } from "./rounds/going-on.js";
 import { CHOSEN_SKILL } from "./run-prompts.js";
 import { within } from "./within.js";
 import { composePrompt } from "@molis-ai/molis-work-service-prompts";

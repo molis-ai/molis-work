@@ -24,14 +24,14 @@ import { discussionProvider } from "./discussion-actions.js";
 import { createLocalImServer } from "./im-server.js";
 import { LOCAL_OWNER_PERMISSIONS, localWebActionContext } from "./local-web-actions.js";
 import { onPartitionReminder } from "./partition-plugin-scope.js";
-import { withPersonNotices } from "./notifications/person-notices.js";
-import { bringBackWhenDue } from "./notifications/later.js";
-import { tellReminder } from "./notifications/reminders.js";
+import { bringBackWhenDue } from "./notifications/http.js";
+import { tellReminder, withPersonNotices } from "./notifications/person-notices.js";
 import { createPeriodicTasks, type PeriodicTasks } from "./periodic-tasks.js";
 import type { PersonalAccountLease } from "./personal-auth.js";
 import type { MolisWorkProjectCatalog, MolisWorkProjectCatalogOptions } from "./project-catalog.js";
 import type { MolisWorkLocalHost } from "./project-host.js";
 import type { HostPersonEntry, HostProjects } from "./project-host-ports.js";
+import { keepProjectLines } from "./project-lines.js";
 import { createLocalWebAssets } from "./web-assets.js";
 import { LOCAL_PAGE_CSP } from "./web-http.js";
 import type { WebLocale } from "./web-locale.js";
@@ -185,6 +185,7 @@ export function createWebStorageResources(options: {
     onError: error => hostLog.warn("schedule", "project_schedulers_not_started", error),
   });
   resources.unshift(["project-schedules", () => projectSchedulers.stop()]);
+  if (!fixture) keepProjectLines(localHost, home, periodic);
   const endpoint = options.cloudImLease && cloudServiceEndpoint()?.endpoint;
   const space = readStorageSpace(home), teamId = space?.teamId ?? undefined;
   const cloud = endpoint && options.cloudImLease

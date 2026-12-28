@@ -6,15 +6,20 @@
 
 | 编号 | 处置 | 依据 / 替代 |
 | --- | --- | --- |
+| BL-1057 | 委托验收通过 | 2026-12-26，[创作台样例安装后使用原处连接卡，取消保留草稿，失败重试后重复点击只保存一次](qa/2026-12-26/sixth-pass.md)。用本地测试账号验证。 |
+| BL-005 | 委托验收通过 | 2026-12-26，[项目记忆的更正、跨项目隔离和停用、恢复、删除后的重启回读](qa/2026-12-26/sixth-pass.md)。正式安装版的本人试用仍由 [BL-memory-own-app-walkthrough](../specs/backlog/BL-memory-own-app-walkthrough.md) 跟踪。 |
+| BL-999 | 旧限制已撤销 | 2026-12-26，[五处输入的旧上限已移除，长中文和补充字符完整保存](qa/2026-12-26/sixth-pass.md)。真机组词和读屏留在 [BL-016](../specs/backlog/BL-016.md)。 |
 | BL-004 | 委托验收通过 | 2026-12-26，[跨项目关联、移动、拒绝后重试和重启回读](qa/2026-12-26/fourth-pass.md)。 |
 | BL-400 | 委托验收通过 | 2026-12-26，[成果终稿交付、再次引用与撤下](qa/2026-12-26/fourth-pass.md)。 |
 | BL-sqlite-sqld11 | 委托验收通过 | 2026-12-26，[macOS release 包内 Node 与 SQLite 实测](qa/2026-12-26/fourth-pass.md)。 |
 | BL-950 | 委托验收通过 | 2026-12-26，[原生目录多选、撤下一项、保留授权与四档时间范围](qa/2026-12-26/third-pass.md)。 |
 | BL-b123-6-acceptance | 委托验收通过 | 2026-12-26，[报名人数、工作流、图表刷新与冻结、模板、文稿导出和评测详情](qa/2026-12-26/third-pass.md)。 |
 | BL-b38-settings-adoption-acceptance | 委托验收通过 | 2026-12-26，[项目按项采用设置、离开后重开、保留手工修改的撤销](qa/2026-12-26/third-pass.md)。 |
+| BL-written-source-links | 已完成 | 2026-12-27，用户定由平台核对：写入前拿链接与这次对话读到的比对，差三个字符以内就退回一次，附上读到的那条；原样再交则放行。见 [Agent Host](../horizontal/agent-host/README.md) 的 A link copied with a slip。 |
 | BL-401 | 委托验收通过 | 2026-12-26，[按决定 25 验证接受要求与批准完成各自生效](qa/2026-12-26/second-pass.md)。 |
 | BL-952 | 委托验收通过 | 2026-12-26，[桌面 Shelf 选段写入 Pages 和无标题段落命名](qa/2026-12-26/second-pass.md)。 |
 | BL-954 | 委托验收通过 | 2026-12-26，[打包 Local 客户端中连续阅读两篇中英文文稿](qa/2026-12-26/second-pass.md)。 |
+| BL-plugin-local-time-zone | 已完成 | 2026-12-28，宿主每分钟核对一次时区，变了就把在旧时区里启动、现在空闲的插件重新启动，忙着的等它做完。见[作者手册](platform/PLUGIN-DEVELOPMENT.md)。 |
 | BL-992 | 历史核对完成 | 2026-12-26，[对照 personal、主线和 #1877 采用树的编号及拒绝用例](qa/2026-12-26/second-pass.md)。 |
 | BL-catalog-locale-split | 现行文案代验通过 | 2026-12-26，[技能限制与在用标本已核对，旧目标缺失标本已移除](qa/2026-12-26/second-pass.md)。 |
 | BL-001 | 历史已结，清除重复待办 | 2026-12-26，[01 批试用单已经接受委托验证](qa/2026-12-26/backlog-acceptance.md)。 |

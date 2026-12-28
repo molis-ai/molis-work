@@ -63,7 +63,7 @@ test("VOICE-01: the first press says what happens; then the words go where the c
   await c.caret(0);
   await c.mic();
   await c.page.wait("document.querySelector('.mw-voice--card [data-voice-act=begin]')");
-  assert.match(await c.page.evaluate<string>("document.querySelector('.mw-voice--card').textContent"), /在这台 Mac 上听写.*录音不写进磁盘/s);
+  assert.match(await c.page.evaluate<string>("document.querySelector('.mw-voice--card').textContent"), /在这台 Mac 上听写.*录音不会写入磁盘，转写完成后自动删除/s);
   assert.deepEqual(await c.sent(), [], "nothing listens before the person agreed");
   await c.shot("first");
   await c.act("begin");

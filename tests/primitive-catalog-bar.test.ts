@@ -52,7 +52,10 @@ test("RAC-80/81: the bar specimen draws the plugin directory with the sample pro
     "the grey cells are exactly the directory's plugins the sample project has not added");
   assert.ok(bright.length > 0 && grey.length > 0, "both states are visible");
   assert.match(html, /class="plugin-rail-tile is-available[^"]*" data-plugin-tile="/, "a grey tile carries the not-added class");
-  const surfaces = ["artifacts", "sessions", "memory"];
+  assert.ok(!tiles(html).includes("memory"), "the personal memory page has no tile in the plugin picker");
+  assert.ok(!directory.includes("memory"), "memory stays out of the plugin market");
+  assert.ok(!states.some(toggle => toggle.id === "memory"), "memory has no plugin membership control");
+  const surfaces = ["artifacts", "sessions"];
   for (const surface of surfaces) {
     assert.deepEqual(tiles(html).filter(id => id === surface), [surface], `the platform ${surface} surface is present once`);
     assert.equal(directory.includes(surface), false, `the platform ${surface} surface is not in the Plugin market`);

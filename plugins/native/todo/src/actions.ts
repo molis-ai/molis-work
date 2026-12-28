@@ -232,9 +232,9 @@ export const todoActions = {
     object({ id }, ["id"]), object({ deleted: { const: true }, id }), { invalidates: deleteTopics, removes_subject: true }),
   batch: define<{ items: TodoItem[]; changed_count: number; batch_id: string | null }>()("items.batch", "批量更新待办", "Apply one change to selected to-dos atomically. Change status, planned date or deadline, defer by days, or archive. Count only actual changes. A batch_id for undo is returned only if something changed.", "local_write",
     object({ ids: idsInput, change: batchChange }, ["ids", "change"]),
-    object({ items: array(itemSchema), changed_count: { type: "integer", minimum: 0 }, batch_id: nullable(id) }), { invalidates: [], undo: { capability_id: "todo.changes.revert", input: { batch_id: "batch_id" } } }),
+    object({ items: array(itemSchema), changed_count: { type: "integer", minimum: 0 }, batch_id: nullable(id) }), { invalidates: [], result_subject: false, undo: { capability_id: "todo.changes.revert", input: { batch_id: "batch_id" } } }),
   revert: define<{ items: TodoItem[]; removed_ids: string[] }>()("changes.revert", "撤销待办修改", "Undoes a single or batch change if nothing newer modified the item. Undoing a new item removes it.", "local_write",
-    revertInput, object({ items: array(itemSchema), removed_ids: array(id) }), { invalidates: [] }),
+    revertInput, object({ items: array(itemSchema), removed_ids: array(id) }), { invalidates: [], result_subject: false }),
   link: define<{ item: TodoItem; change_id: string }>()("items.link", "管理待办关联", "Add or remove a link to a goal, material, another to-do (dependency, split, merge or related work), an outcome (draft or completed action), or assistant work.", "local_write",
     linkChangeInput, object({ item: itemSchema, change_id: id }), { invalidates: [], result_subject: resultSubject, undo: undoChange }),
   dueReminders: define<Page<{ item: TodoItem; late: boolean }>>()("reminders.due", "列出到期提醒", "List unfinished to-dos with unacknowledged reminders that have fallen due, however long ago. The late flag identifies reminders missed while nobody was watching.", "query",
@@ -276,6 +276,7 @@ function prepareTodoFragmentOffers(input: FragmentOffersInput): FragmentActionOf
   if (!value) return [];
   const title = (value.split("\n")[0] ?? value).trim() || value;
   const { object: target } = input.fragment, written = target.kind === "project";
+  const whole = input.fragment.granularity === "object" || input.fragment.granularity === "objects";
   const chars = [...title];
   const snippet = chars.length <= 80 ? title : readText("todo.preview.truncated-chars", { text: chars.slice(0, 80).join(""), count: chars.length - 80 }, `${chars.slice(0, 80).join("")}… (${chars.length - 80} more characters)`);
   // A whole Inbox item already supplies its title. Keep the full source on the to-do.
@@ -285,7 +286,7 @@ function prepareTodoFragmentOffers(input: FragmentOffersInput): FragmentActionOf
   return [{ offer_id: "todo", title: readText("todo.intake.todo.verb", {}, "Add as a to-do"), action: { capability_id: "todo.items.create" }, input: {
     title, ...(value !== title ? { notes: value } : {}), request_id: input.request_id,
     ...(written ? {} : { sources: [{ ...todoSourceRef("todo.source.material"), title: target.title || readText("todo.offer.selected-content", {}, "Selected text"), excerpt: value,
-      reason: readText("todo.offer.from-selection-reason", {}, "Added as a to-do from selected text"), subject: { kind: target.kind, id: target.id }, open: null }] }) },
+      reason: whole ? "" : readText("todo.offer.from-selection-reason", {}, "Added as a to-do from selected text"), subject: { kind: target.kind, id: target.id }, open: null }] }) },
   ...(written ? {} : { summary }), editable: ["title", "notes", "due_date"] }];
 }
 

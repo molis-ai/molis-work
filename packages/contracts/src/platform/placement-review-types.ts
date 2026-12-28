@@ -321,7 +321,7 @@ export interface ResumeItem {
   /** Optional one-line detail on where the focused item stands (progress summary or purpose). */
   detail?: string;
 }
-/** Optional item-level progress record reported by a plugin for project brief / progress overview rendering. */
+/** Optional item-level progress record reported by a plugin, for whoever resumes the project through its summary (MCP). */
 export interface ResumeProgressItem {
   id: string;
   title: string;
@@ -339,7 +339,7 @@ export interface ResumeSummary {
   focus: ResumeItem | null;
   /** The owner’s suggestions, in reading order. */
   next: ResumeItem[];
-  /** Optional progress track items for the project brief (distinct from a plugin that does not publish progress counts). */
+  /** Optional progress track items (distinct from a plugin that does not publish progress counts). */
   progress?: Page<ResumeProgressItem> & { total: number; done: number };
 }
 

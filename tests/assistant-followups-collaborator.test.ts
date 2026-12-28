@@ -1,6 +1,6 @@
 import { toldNow } from "./fixtures/told-now.js";
 import { scheduledMessage } from "../apps/local-host/dist/assistant/assistant-errors.js";
-import { tellReminder } from "../apps/local-host/dist/notifications/reminders.js";
+import { tellReminder } from "../apps/local-host/dist/notifications/person-notices.js";
 import { noticeText, savedText } from "./fixtures/assistant-saved-text.js";
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -14,7 +14,7 @@ import { capability } from "@molis-ai/molis-work-contracts/platform/permissions"
 import { ActionError, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { RECURRENCE_MAX_COUNT } from "@molis-ai/molis-work-contracts/platform/recurrence";
 import { testPermissionService } from "./fixtures/test-permissions.js";
-import { AssistantFollowUpRecords, AssistantFollowUps, AssistantStore, type AssistantFollowUpPorts } from "@molis-ai/molis-work-app-local-host/testing";
+import { AssistantFollowUps, AssistantStore, createFollowUpRecords, type AssistantFollowUpPorts } from "@molis-ai/molis-work-app-local-host/testing";
 import { dueClock } from "./fixtures/due-clock.js";
 import { listenerAttachments } from "./fixtures/web-core-attachments.js";
 
@@ -39,7 +39,7 @@ function harness(start = "2026-10-15T08:00:00.000Z", options: { file?: string; t
   let workState: AssistantWorkState = "idle";
   const clock = dueClock({ now: () => now });
   const ports: AssistantFollowUpPorts<Work> = {
-    actorId: "person", records: new AssistantFollowUpRecords(db, workId => changed.push(workId)), now: () => now, timeZone: options.timeZone ?? "Asia/Shanghai",
+    actorId: "person", records: createFollowUpRecords(db, workId => changed.push(workId)), now: () => now, timeZone: options.timeZone ?? "Asia/Shanghai",
     work: id => { const work = works.get(id); if (!work) throw new Error("gone"); return work; },
     tell: (work, text, dedupe) => { if (store.notices.raise("stuck", PERSONAL_SPACE_PROJECT_ID, { work_id: work.work_id, text }, dedupe)) notices.push({ text, dedupe }); },
     setting: key => settings.get(key) ?? null, setSetting: (key, value) => { settings.set(key, value); },

@@ -348,7 +348,7 @@ test("PFT-01 a built-in client shares the frame's language tools and follows the
   const context = { document: { documentElement: {} } };
   runInNewContext(pageTextScript("zh", "goals") + "\n" + client, context);
   assert.equal(runInNewContext("client.t === t && client.say === say && client.format === format", context), true);
-  for (const [locale, label] of [["zh", "新建目标"], ["en", "New Goal"], ["ja", "新しい目標"]] as const) {
+  for (const [locale, label] of [["zh", "新建目标"], ["en", "New goal"], ["ja", "新しい目標"]] as const) {
     runInNewContext(pageTextScript(locale, "goals"), context);
     assert.equal(runInNewContext("client.t.text('goals.tree-ui.new-goal')", context), label);
     assert.equal(runInNewContext("client.say({ literal: 'R&D' })", context), "R&amp;D");

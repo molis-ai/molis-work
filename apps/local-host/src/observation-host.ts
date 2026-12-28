@@ -3,6 +3,7 @@ import {
   type ActionClient, type ActionExecutionContext, type ActionProviderRegistration,
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference, LocalHostStatus } from "@molis-ai/molis-work-contracts/platform/app-host";
+import { type UnifiedPermissionService, WORK_RECORDS_READ_PERMISSION } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { PluginInstanceRecord, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import {
   OBSERVATION_PROVIDER_ID, observationActions,
@@ -57,6 +58,7 @@ export interface HostObservationPorts {
   readonly actionClientFor?: (reference?: LocalHostProjectReference) => ActionClient;
   readonly readableProjects?: ObservationEnvironment["readableProjects"];
   readonly resolveSubject?: ObservationEnvironment["resolveSubject"];
+  readonly permissions?: () => Pick<UnifiedPermissionService, "holdsService"> | undefined;
 }
 
 export function hostObservationPorts(
@@ -64,8 +66,10 @@ export function hostObservationPorts(
   localHost: { actionClient(reference: LocalHostProjectReference): ActionClient; homeActionClient(): ActionClient },
   host: { projects(): LocalHostStatus["projects"]; withExistingRuntime<T>(reference: LocalHostProjectReference, fn: (runtime: ProjectVersionStores) => T | Promise<T>): Promise<T | null> },
   catalogRunner: () => LocalWebCatalogRunner | undefined,
+  permissions: HostObservationPorts["permissions"],
 ): HostObservationPorts {
   return {
+    permissions,
     catalogProjects: () => {
       const runner = catalogRunner();
       return runner ? runner({ homeDirectory }, catalog => catalog.listPartitions().map(project => project.project_id)) : Promise.resolve(undefined);
@@ -193,6 +197,7 @@ export function createHostObservation(home: string, ports: HostObservationPorts 
     projectClass: id => projects.get(id),
     ...(readableProjects ? { readableProjects } : {}),
     ...(resolveSubject ? { resolveSubject } : {}),
+    readsProjectRecords: (plugin_uuid, space) => ports.permissions?.()?.holdsService({ plugin_uuid, space, permission: WORK_RECORDS_READ_PERMISSION, effect: "read" }) === true,
     modelBilling: () => modelBillingLookup(home),
   };
   const secrets = createLazyFileSecretStore(home);

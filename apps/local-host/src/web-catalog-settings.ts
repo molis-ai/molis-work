@@ -1,7 +1,8 @@
-import { managedPreferences, managedSettingsView, withModelChecks, modelTemplatePageData, modelAddressFromTemplate, modelKeyHint, modelTemplateIdForAddress, typeSafeSetup, judgmentModelOptions, judgmentModelStatus, imageModelStatus, savedDefaultModel, selectConfiguredTextModel } from "@molis-ai/molis-work-service-models";
+import { modelSettingActions, modelSettingOwner, localManagedSettingsView, managedPreferences, managedSettingsView, withModelChecks, modelTemplatePageData, modelAddressFromTemplate, modelKeyHint, modelTemplateIdForAddress, typeSafeSetup, judgmentModelOptions, judgmentModelStatus, imageModelStatus, savedDefaultModel, selectConfiguredTextModel } from "@molis-ai/molis-work-service-models";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { manifestSettingsViews, platformSettingsAt, type CapabilitySection, type DynamicPluginSettingsNavItem, type MolisWorkSettingsView, type PlatformSettingsPage, type WebSettingsProject } from "@molis-ai/molis-work-app-workbench";
-import { TEXT_MODEL_API_FORMATS } from "@molis-ai/molis-work-contracts/services/models";
+import type { SettingsValues } from "@molis-ai/molis-work-contracts/platform/settings";
+import { DEFAULT_MODEL_SETTING, IMAGE_MODEL_SETTING, TEXT_MODEL_API_FORMATS } from "@molis-ai/molis-work-contracts/services/models";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { WebSearchSettingsView } from "@molis-ai/molis-work-contracts/services/web-search";
@@ -17,8 +18,7 @@ import {
   readConnectorAuthorizationPresentation, withConnectorConnections,
 } from "@molis-ai/molis-work-service-connectors";
 import { bindLocalWebActions, LOCAL_OWNER_PERMISSIONS } from "./local-web-actions.js";
-import { notificationSettings } from "./notifications/http.js";
-import { installedPagesPort, pageChoices } from "./notifications/quiet-pages.js";
+import { installedPagesPort, notificationSettings, pageChoices } from "./notifications/http.js";
 import { PERSONAL_SPACE_PROJECT_ID } from "./personal-space.js";
 import { pluginSlotRows } from "./plugin-connection-slots-http.js";
 import { mergePluginDirectories, pagePluginDirectory } from "./plugin-directory.js";
@@ -139,11 +139,12 @@ export const PLATFORM_SETTINGS_DATA: Readonly<Partial<Record<PlatformSettingsPag
       ? molisWorkHostProjectReference({ databasePath: contextProject.database_path, projectId: contextProject.project_id }) : undefined),
     ...homeDirectory ? { web_search: await webSearchSettingsView(localHost) } : {},
   }),
-  diagnostics: ({ ctx: { localHost, url, composition, serverOptions: { homeDirectory } } }) => ({
+  diagnostics: async ({ ctx: { localHost, url, composition, webService, serverOptions: { homeDirectory } } }) => ({
     ...callDiagnosticsView(localHost.callLog, url, { host: localHost, ...(homeDirectory ? { homeDirectory } : {}) }),
     periodic_tasks: composition.periodicTasks.list(),
+    web_service: await webService.detect(),
   }),
-  models: async ({ ctx: { serverOptions: { homeDirectory }, url, composition } }) => {
+  models: async ({ ctx: { serverOptions: { homeDirectory }, localHost, url, composition } }) => {
     const read = await composition.withCatalog({ homeDirectory }, catalog => {
       const connections = homeDirectory ? listConnectorConnectionViews(homeDirectory, "model-api") : [];
       const providers = catalog.models.list(), templates = modelTemplatePageData(url.searchParams);
@@ -158,7 +159,7 @@ export const PLATFORM_SETTINGS_DATA: Readonly<Partial<Record<PlatformSettingsPag
         }
         return { refs, revisions };
       }, "required") : { refs: new Map<string | null, string>(), revisions: new Map<string, string>() };
-      return { preferences: managedPreferences(catalog.models), model_settings: {
+      return { showingProvider: Boolean(shown), preferences: managedPreferences(catalog.models), model_settings: {
         providers, health: withModelChecks(homeDirectory, providers, catalog.models.health()), connections,
         provider_template_ids: Object.fromEntries(providers.map(p => [p.provider_id, modelTemplateIdForAddress(p.base_url)])),
         selected_connection_ids: Object.fromEntries(providers.map(provider => [provider.provider_id, refs.get(provider.credential_ref) ?? ""])),
@@ -168,8 +169,20 @@ export const PLATFORM_SETTINGS_DATA: Readonly<Partial<Record<PlatformSettingsPag
         ...templates,
       }};
     });
-    const managed = homeDirectory ? await managedSettingsView(homeDirectory, { preferences: read.preferences }) : undefined;
+    const managed = !homeDirectory ? undefined : read.showingProvider
+      ? localManagedSettingsView(homeDirectory, { preferences: read.preferences })
+      : await managedSettingsView(homeDirectory, { preferences: read.preferences, mode: "nonblocking" });
+    // Capture the lower bound before reading the two effective models. A
+    // receipt older than the list must never replace it, even for equal labels.
+    const revisions = homeDirectory && !read.showingProvider
+      ? (await bindLocalWebActions(localHost, undefined, []).invoke<unknown, SettingsValues>(
+          { ...modelSettingActions.read, provider_id: modelSettingOwner.provider_id }, { keys: [DEFAULT_MODEL_SETTING, IMAGE_MODEL_SETTING] },
+        )).values : [];
     return { model_settings: { ...read.model_settings, ...(managed ? { managed } : {}), ...(homeDirectory ? {
+      choice_revisions: {
+        default: revisions.find(row => row.key === DEFAULT_MODEL_SETTING)?.revision,
+        image: revisions.find(row => row.key === IMAGE_MODEL_SETTING)?.revision,
+      },
       default_model: savedDefaultModel(homeDirectory),
       image_model: imageModelStatus(homeDirectory),
       judgment: { status: judgmentModelStatus(homeDirectory), options: judgmentModelOptions(homeDirectory), typesafe: typeSafeSetup(homeDirectory),
@@ -184,16 +197,23 @@ export const PLATFORM_SETTINGS_DATA: Readonly<Partial<Record<PlatformSettingsPag
   }),
 };
 
+// Only these page bodies need neither the project list nor the project they were opened from.
+const PROJECT_INDEPENDENT_EMBEDS: ReadonlySet<PlatformSettingsPage> = new Set([
+  "models", "subscription", "appearance", "sync", "notifications", "prompts", "kit",
+]);
+
 /** The settings and capability pages: one GET route, the page the address names, with the facts of the project it was opened from. */
 export async function handleSettingsPage(ctx: CatalogRequestContext): Promise<boolean> {
-  const { request, response, url, serverOptions, webService, controlToken, localHost, composition } = ctx;
+  const { request, response, url, serverOptions, controlToken, localHost, composition } = ctx;
   const { PAGE_CSP, projectSettings } = composition;
   const { renderMolisWorkSettings } = composition.workbenchRenderer;
   const opened = request.method === "GET" ? platformSettingsAt(url.pathname) : null;
   if (!opened) return false;
   const { page: section } = opened;
+  const embedded = url.searchParams.get("embed") === "1";
   const capabilitySection: CapabilitySection | undefined = section === "library" || section === "history" ? section : undefined;
-  const projects = await projectSettings.settingsProjects(serverOptions.homeDirectory).catch((error: unknown) => {
+  const skipProjects = embedded && PROJECT_INDEPENDENT_EMBEDS.has(section);
+  const projects = skipProjects ? [] : await projectSettings.settingsProjects(serverOptions.homeDirectory).catch((error: unknown) => {
     if (refusedOwner(serverOptions.homeDirectory, error)?.block.kind === "projects") return [];
     throw error;
   });
@@ -208,8 +228,9 @@ export async function handleSettingsPage(ctx: CatalogRequestContext): Promise<bo
     section: capabilitySection, url, homeDirectory: serverOptions.homeDirectory, host: localHost, withCatalog: composition.withCatalog,
   }) : undefined;
   const page = await PLATFORM_SETTINGS_DATA[section]?.({ ctx, projects, contextProject }) ?? {};
-  const membership = await pluginMembership(composition, serverOptions.homeDirectory, contextProject?.project_id ?? null);
-  const dynamicPlugins = contextProject
+  const membership = embedded ? { plugins: [], shown: [] }
+    : await pluginMembership(composition, serverOptions.homeDirectory, contextProject?.project_id ?? null);
+  const dynamicPlugins = embedded ? [] : contextProject
     ? await discoverDynamicSettingsPlugins(localHost, contextProject, await projectShownJudge(composition, serverOptions.homeDirectory, contextProject), serverOptions.homeDirectory)
     : await discoverHomeSettingsPlugins(localHost, composition, serverOptions.homeDirectory, projects);
   response.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "content-security-policy": PAGE_CSP, "x-content-type-options": "nosniff", "referrer-policy": "same-origin" });
@@ -217,14 +238,14 @@ export async function handleSettingsPage(ctx: CatalogRequestContext): Promise<bo
     section, capabilities,
     ...(dynamicPlugins.length ? { dynamic_plugin_settings: dynamicPlugins.map(toDynamicSettingsNavItem) } : {}),
     context_project: contextProject, enabled_plugins: membership.plugins, shown_plugins: membership.shown, runtimes: [],
-    projects, web_service: await webService.detect(), diagnostics: composition.installationDiagnostics(personProjects.length), ...page,
+    projects, diagnostics: composition.installationDiagnostics(personProjects.length), ...page,
   }, controlToken));
   return true;
 }
 
 /** One route for every plugin's settings page (built-in UI contributions AND dynamically discovered `settings_entries` plugins). */
 export async function handlePluginSettingsPage(ctx: CatalogRequestContext): Promise<boolean> {
-  const { request, response, url, serverOptions, webService, controlToken, localHost, composition } = ctx;
+  const { request, response, url, serverOptions, controlToken, localHost, composition } = ctx;
   const { PAGE_CSP, projectSettings } = composition;
   const { renderMolisWorkSettings } = composition.workbenchRenderer;
   if (request.method === "POST" && url.pathname === "/api/settings/plugin-entries/write" && serverOptions.homeDirectory) {
@@ -280,7 +301,7 @@ export async function handlePluginSettingsPage(ctx: CatalogRequestContext): Prom
     section: sectionId, settings_frame, settings_notice,
     ...(dynamicNavItems.length ? { dynamic_plugin_settings: dynamicNavItems } : {}),
     context_project: effectiveContextProject, enabled_plugins: membership.plugins, shown_plugins: membership.shown, runtimes: [],
-    projects, web_service: await webService.detect(), diagnostics: composition.installationDiagnostics(personProjects.length),
+    projects, diagnostics: composition.installationDiagnostics(personProjects.length),
   }, controlToken));
   return true;
 }

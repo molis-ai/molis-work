@@ -31,6 +31,7 @@ import {
   parseLocalePack,
 } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { projectDirectoryWords, type PluginDirectoryEntry } from "@molis-ai/molis-work-ui-host";
+import { runWithLocale } from "@molis-ai/molis-work-host-base";
 import { readCodePackage, runningPluginDirectory } from "@molis-ai/molis-work-app-local-host/testing";
 import { libraryBodyUuid } from "@molis-ai/molis-work-module-artifacts";
 import { manifestSettingsViews, renderHomePluginPage, renderPluginRail, sanitizePluginDirectory } from "@molis-ai/molis-work-app-workbench";
@@ -823,8 +824,13 @@ test("S07 file_handlers (host-03): side-panel-files click, artifact preview open
     setItem: (k: string, v: string) => { storage.set(k, String(v)); },
     removeItem: (k: string) => { storage.delete(k); },
   };
+  let fileStream: AbortSignal | undefined;
   const molisWorkRequest = Object.assign(
-    async (url: string, opts: { body?: unknown; headers?: Record<string, string>; as?: string } = {}) => {
+    async (url: string, opts: { body?: unknown; headers?: Record<string, string>; as?: string; signal?: AbortSignal } = {}) => {
+      if (url === "/api/events") {
+        fileStream = opts.signal;
+        return new Promise<void>(resolve => opts.signal?.addEventListener("abort", () => resolve(), { once: true }));
+      }
       if (url.includes("/api/host/plugin-page-actions")) {
         actionRequests.push({ url, body: opts.body, headers: opts.headers ?? {} });
         return { ok: true, invoked: (opts.body as { reference?: { capability_id?: string } })?.reference?.capability_id };
@@ -904,6 +910,7 @@ test("S07 file_handlers (host-03): side-panel-files click, artifact preview open
     URL,
     URLSearchParams,
     AbortController,
+    AbortSignal,
     Uint8Array,
     encodeURIComponent,
     decodeURIComponent,
@@ -1079,8 +1086,10 @@ test("S07 file_handlers (host-03): side-panel-files click, artifact preview open
     await flush();
     assert.equal(openFileEvents.length, eventsBeforeUnknown, "unmatched file drop dispatches no handler");
   } finally {
+    doc.dispatchEvent(new MiniEvent("molis:side-shown", { detail: { tab: "files", open: false } }));
     MiniEl.prototype.dispatchEvent = origDispatch;
   }
+  assert.equal(fileStream?.aborted, true, "closing files releases its refresh stream");
 });
 
 // ============================================================================
@@ -1232,19 +1241,27 @@ test("S11 ui.icon packaged SVG: readCodePackage sanitizes on load, rejects missi
   assert.equal(decodeURIComponent(uri).includes("script"), false);
   assert.equal(decodeURIComponent(uri).includes("onload"), false);
 
-  // Missing SVG file is refused with plugin.declaration_invalid
-  expectDeclarationRefusal(
-    () => readCodePackage(makeCodePayload(svgManifest)),
-    /assets\/plugin-icon\.svg/,
+  const workbenchPack = parseLocalePack(
+    readFileSync(new URL("../apps/workbench/resources/locales/en.json", import.meta.url), "utf8"),
+    { owner: WORKBENCH_TEXT_OWNER },
   );
-
-  // Script-only / XXE SVG file is refused with plugin.declaration_invalid
-  expectDeclarationRefusal(
-    () => readCodePackage(makeCodePayload(svgManifest, {
-      "assets/plugin-icon.svg": `<!DOCTYPE svg [<!ENTITY xxe SYSTEM "file:///etc/passwd">]><svg><rect x="0" y="0" width="10" height="10"/></svg>`,
-    })),
-    /C-05/,
-  );
+  assert.equal(workbenchPack.ok, true);
+  function expectIconRefusal(files: Record<string, string>, reason: string) {
+    assert.throws(() => runWithLocale("en", () => readCodePackage(makeCodePayload(svgManifest, files))), (error: unknown) => {
+      assert.ok(error instanceof ActionError);
+      assert.equal(error.code, "plugin.declaration_invalid");
+      assert.deepEqual(error.details, { problems: [{ path: "assets/plugin-icon.svg", reason }] });
+      return true;
+    });
+  }
+  const missing = workbenchPack.value.messages["workbench.code-package.problem.svg-missing"];
+  const invalid = workbenchPack.value.messages["workbench.code-package.problem.svg-invalid"];
+  assert.ok(typeof missing === "string" && typeof invalid === "string" && missing !== invalid);
+  expectIconRefusal({}, missing);
+  // C-05: invalid contents must be refused, distinct from an absent file.
+  expectIconRefusal({
+    "assets/plugin-icon.svg": `<!DOCTYPE svg [<!ENTITY xxe SYSTEM "file:///etc/passwd">]><svg><rect x="0" y="0" width="10" height="10"/></svg>`,
+  }, invalid);
 
   // Traversal svg_path is refused at manifest validation (C-03)
   expectDeclarationRefusal(
@@ -1262,11 +1279,6 @@ test("S11 ui.icon packaged SVG: readCodePackage sanitizes on load, rejects missi
   const clientEntry = clientDir.find(item => item.id === PLUGIN_UUID);
   assert.equal(clientEntry?.icon_svg_data_uri, uri);
 
-  const workbenchPack = parseLocalePack(
-    readFileSync(new URL("../apps/workbench/resources/locales/en.json", import.meta.url), "utf8"),
-    { owner: WORKBENCH_TEXT_OWNER },
-  );
-  assert.equal(workbenchPack.ok, true);
   const restoreText = installTextForTest({ packs: [workbenchPack.ok ? workbenchPack.value : (() => { throw new Error("unreachable"); })()], locale: "en" });
   const railHtml = (() => {
     try {

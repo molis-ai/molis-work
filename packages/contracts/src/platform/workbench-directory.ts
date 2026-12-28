@@ -14,6 +14,8 @@ export const DIRECTORY_LIST_OUTPUT_TYPE = "molis.directory.list.v1";
 /** `limit` is how many rows the directory has room for; what is left out is counted in `more`, never dropped in silence. */
 export interface DirectoryListInput {
   limit: number;
+  /** Rows already shown on the full page, after matching. Used by the SDK title directory. */
+  offset?: number;
   /** Only this group's terms. Missing values select each filter's first choice. */
   search?: string;
   /** The object being read from this result, if opening it can itself change its membership. */
@@ -21,8 +23,13 @@ export interface DirectoryListInput {
   filters?: { id: string; value: string }[];
 }
 
+/** The group's terms when someone asks for its complete page. No preview limit or retained item. */
+export type DirectoryPageQuery = Pick<DirectoryListInput, "search" | "filters">;
+
 /** Optional, declarative group controls. A click only opens the declaring plugin's view or its existing intake. */
 export interface DirectoryTools<Label = TextRef> {
+  /** View to open with this group’s search and filters when the person selects its name or remaining count. */
+  page?: string;
   search?: Label;
   filters?: { id: string; label: Label; choices: { value: string; label: Label }[] }[];
   add?: { label: Label; target: "view" | "intake"; id: string; panel?: string };
@@ -47,20 +54,26 @@ export interface DirectoryListSection {
   title_text?: TextRef;
   rows: DirectoryListRow[];
 }
-export interface DirectoryList { sections: DirectoryListSection[]; more: number; tools?: DirectoryTools }
+export interface DirectoryList {
+  sections: DirectoryListSection[];
+  more: number;
+  /** Some sources could not be read. The rows are usable, but the total and completeness are unknown. */
+  partial?: boolean;
+  tools?: DirectoryTools;
+}
 
 const text = { type: "string", minLength: 1 } as const;
 export const DIRECTORY_LIST_INPUT_SCHEMA = closed({
-  limit: { type: "integer", minimum: 1 }, search: { type: "string" }, opened: text,
+  limit: { type: "integer", minimum: 1 }, offset: { type: "integer", minimum: 0 }, search: { type: "string" }, opened: text,
   filters: { type: "array", items: closed({ id: text, value: text }, ["id", "value"]) },
 }, ["limit"]);
 inputSchemaFor<DirectoryListInput>()(DIRECTORY_LIST_INPUT_SCHEMA);
 export const DIRECTORY_LIST_OUTPUT_SCHEMA: ActionSchema = closed({
   sections: { type: "array", items: closed({ title: text, title_text: TEXT_REF_SCHEMA,
     rows: { type: "array", items: closed({ id: text, title: { type: "string" }, retained: { type: "boolean" }, kind: text, opens: { enum: ["collection"] }, state: { enum: ["waiting", "running"] } }, ["id", "title"]) } }, ["rows"]) },
-  more: { type: "integer", minimum: 0 },
+  more: { type: "integer", minimum: 0 }, partial: { type: "boolean" },
   tools: closed({
-    search: TEXT_REF_SCHEMA,
+    page: text, search: TEXT_REF_SCHEMA,
     filters: { type: "array", items: closed({
       id: text, label: TEXT_REF_SCHEMA,
       choices: { type: "array", minItems: 1, items: closed({ value: text, label: TEXT_REF_SCHEMA }, ["value", "label"]) },

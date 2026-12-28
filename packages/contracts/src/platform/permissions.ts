@@ -327,19 +327,26 @@ export interface UnifiedPermissionService {
   listGrants(caller: ActionCallContext, query: PermissionGrantQuery, page?: PageRequest): Promise<Page<PermissionGrantRecord>>;
 }
 
+/**
+ * The Manifest permission that lets a plugin read a project's whole work records (S-observation-records ⑭): declared, agreed to once at
+ * install or enable, turned off like any other. Without it a plugin reads back only what it reported itself.
+ */
+export const WORK_RECORDS_READ_PERMISSION = "work-records:read";
+
 // D-22. Reserve the switch itself without reserving the Manifest permission mcp:external.
 const MCP_TRUST_ANNOTATIONS = "mcp:trust-read-only-hint";
 
 /**
  * Capability prefixes only the platform writes. The SDK's Manifest parser refuses a permission under one of them (`plugin.permission_invalid`),
- * so a Manifest never grants itself one. `review:`, `surface:browser`, `vcs:run`, `workspace:read` and the like stay permissions a plugin may declare.
+ * so a Manifest never grants itself one. `sessions:history` is the one name under them a plugin may declare: the text of the person's
+ * conversations in other AI tools, which their project switch still opens first (decision 127); it is no grant by itself. `review:`, `surface:browser`, `vcs:run`, `workspace:read` and the like stay permissions a plugin may declare.
  */
 export const RESERVED_CAPABILITY_PREFIXES = [
   "dir:", "local:", "asset:edit:", "asset:read:", "space:", "tool:", "action:", "mcp-tool:", MCP_TRUST_ANNOTATIONS, "exec:", "trust:", "sessions:", "operate:", "service:", "client:", "plugin:", "run:", "hand:",
 ] as const;
 
 export function isReservedCapability(name: string): boolean {
-  return RESERVED_CAPABILITY_PREFIXES.some((prefix) => name.startsWith(prefix));
+  return name !== "sessions:history" && RESERVED_CAPABILITY_PREFIXES.some((prefix) => name.startsWith(prefix));
 }
 
 /** The kinds of asset whose "who may change it" is a grant. */

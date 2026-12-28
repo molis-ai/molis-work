@@ -4,6 +4,8 @@ import { installHostUiText } from "@molis-ai/molis-work-app-local-host";
 import { pagePluginDirectory } from "@molis-ai/molis-work-app-local-host/testing";
 import { renderSettingsOverview } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { browserExport } from "./fixtures/workbench-browser-module.js";
+import { createSettingsAddressHarness } from "./fixtures/settings-address.js";
+import { createIsolatedPluginHarness } from "@molis-ai/molis-work-test-kit";
 import { builtinPluginUuid, SHELF_PLUGIN_ID } from "./fixtures/builtin-plugin-uuids.js";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import assert from "node:assert/strict";
@@ -350,8 +352,8 @@ test("Shelf settings page has the drop wheel and Molis appearance does not", () 
   assert.match(on, /data-shelf-hotkey-slot="toggle"/);
   assert.match(on, /data-shelf-hotkey-record/);
   assert.match(on, /data-shelf-hotkey-reset hidden/);
-  assert.match(on, /点右边的键再按下新组合/);
-  assert.match(on, /必须带 ⌃ ⌥ ⇧ 或 ⌘/);
+  assert.match(on, /点击右侧快捷键框，然后按下新组合键。全局快捷键必须包含 ⌃、⌥、⇧ 或 ⌘。/u);
+  assert.match(on, /面板内快捷键可不带修饰键。/u);
   assert.doesNotMatch(on, /Gmail|Inbox/);
   assert.doesNotMatch(off, /name="drop_wheel_enabled"[^>]*checked/);
   const appearance = renderAppearanceSettingsDocument({
@@ -793,6 +795,196 @@ test("P1-09: running runtime.scope=home external plugin settings_entries appear 
 
   const rereadHtml = await (await f.request(`/settings/${pluginId}~home~${pluginId}`)).text();
   assert.equal(settingsEditor(rereadHtml).form.rows[0]?.field?.value, "Saved Without Project", "persisted home setting on reopen");
+});
+
+const nextTurn = () => new Promise<void>(resolve => setImmediate(resolve));
+const modelPage = "<section data-model-settings></section>";
+const subscriptionPage = "<section data-subscription-settings></section>";
+
+test("settings prepares each module before HTML resolves and notifies the same root once per visit", async () => {
+  const models = Promise.withResolvers<string>(), subscription = Promise.withResolvers<string>();
+  const shell = createSettingsAddressHarness([], {
+    read: path => path.startsWith("/settings/models") ? models.promise : subscription.promise,
+  });
+  const first = shell.loadSection("models");
+  await nextTurn();
+  assert.deepEqual(shell.requests, ["/settings/models?project=p1&embed=1"]);
+  assert.deepEqual(shell.downloads, ["/assets/molis-work-settings-models.js"]);
+  assert.equal(shell.bindings.length, 0);
+  models.resolve(modelPage);
+  await first;
+  const model = shell.mounts[0]!;
+  assert.equal(model.dataset.settingsSource, "/settings/models?project=p1");
+
+  assert.equal(shell.open("/settings/subscription?embed=0&extra=x", "link"), "/settings/subscription");
+  await nextTurn();
+  assert.deepEqual(shell.requests, ["/settings/models?project=p1&embed=1", "/settings/subscription?embed=1"]);
+  assert.equal(shell.downloads[1], "/assets/molis-work-settings-subscription.js");
+  assert.equal(shell.bindings.length, 1);
+  subscription.resolve(subscriptionPage);
+  await nextTurn();
+  const sub = shell.mounts[1]!;
+  assert.equal(sub.dataset.settingsAddress, "/settings/subscription");
+  assert.equal(sub.dataset.settingsSearch, "");
+  assert.equal(model.isConnected, false);
+  assert.equal(shell.open("/settings/models?embed=1&unknown=x#ignored"), "/settings/models");
+  assert.equal(model.dataset.settingsSource, "/settings/models");
+  assert.equal(model.isConnected, true);
+  await shell.loadSection("subscription");
+  assert.equal(shell.opened.at(-1), "settings subscription");
+  assert.equal(sub.dataset.settingsAddress, undefined);
+  assert.equal(shell.open("/settings/models?project=p1"), "/settings/models?project=p1");
+  assert.equal(shell.open("/settings/subscription"), "/settings/subscription");
+  assert.equal(shell.requests.length, 2);
+  assert.equal(shell.downloads.length, 2);
+  assert.equal(shell.mounts.length, 6);
+  for (const [i, node] of shell.mounts.entries()) {
+    assert.equal(node, i % 2 ? sub : model);
+    assert.equal(node, shell.bindings[i]);
+  }
+});
+
+test("a plugin project picker and the current project form never reuse each other's panel", async () => {
+  const plugins = createIsolatedPluginHarness({
+    plugins: [{ id: "picker", actions: [], invoke: () => assert.fail("navigation needs no plugin action") }],
+  });
+  const shell = createSettingsAddressHarness(plugins.mountedPluginIds.map(id => ({ id, pluginPage: true })), {
+    read: async () => "<section></section>",
+  });
+  await shell.loadSection("picker");
+  assert.equal(shell.open("/settings/picker"), "/settings/picker");
+  await nextTurn();
+  assert.equal(shell.requests.length, 2);
+  assert.equal(shell.bindings.at(-1)!.dataset.settingsSource, "/settings/picker");
+  await shell.loadSection("picker");
+  assert.equal(shell.requests.length, 3);
+  assert.equal(shell.bindings.at(-1)!.dataset.settingsSource, "/settings/picker?project=p1");
+  assert.equal(shell.open("/settings/picker?project=p1"), "/settings/picker?project=p1");
+  assert.equal(shell.requests.length, 3);
+});
+
+test("settings keeps filtered plugin addresses and isolates moved, nested, project and fragment destinations", async () => {
+  const plugins = createIsolatedPluginHarness({
+    plugins: [{ id: "plain", actions: [], invoke: () => assert.fail("navigation needs no plugin action") }],
+  });
+  const shell = createSettingsAddressHarness(plugins.mountedPluginIds, { read: async () => "<section></section>" });
+  assert.equal(shell.open("https://elsewhere.invalid/settings/plain"), null);
+  await shell.loadSection("plain");
+  assert.equal(shell.open("/settings/plain?tab=ignored&embed=1#other"), "/settings/plain");
+  assert.equal(shell.requests.length, 1);
+  assert.equal(shell.bindings[0], shell.bindings[1]);
+
+  await shell.loadSection("connections");
+  assert.equal(shell.open("/settings/connectors"), "/settings/connections");
+  await nextTurn();
+  assert.equal(shell.requests.length, 3, "parameterless move bypasses a cached canonical page");
+  await shell.reread(shell.bindings.at(-1)!);
+  assert.equal(shell.open("/settings/connections"), "/settings/connections");
+  await nextTurn();
+  assert.equal(shell.requests.length, 5, "the moved page remains distinct after reread");
+  assert.equal(shell.open("/settings/functions"), "/settings/connections?connector=model-api");
+  assert.equal(shell.requests.at(-1), "/settings/connections?connector=model-api&embed=1");
+
+  for (const [section, address] of [
+    ["models", "/settings/models?project=p2"],
+    ["models", "/settings/models?project=p1&project=p2"],
+    ["models", "/settings/models?template=balanced&new=1"],
+    ["models", "/settings/models?provider=other"],
+    ["models", "/settings/models/detail"],
+    ["assistant", "/settings/assistant#contributions"],
+    ["developer", "/settings/diagnostics?call=123#agent-diagnostics"],
+  ] as const) {
+    await shell.loadSection(section);
+    const before: number = shell.requests.length;
+    assert.equal(shell.open(address), address);
+    await nextTurn();
+    assert.equal(shell.requests.length, before + 1, address);
+    assert.equal(shell.bindings.at(-1)!.dataset.settingsSource, address);
+    await shell.loadSection(section);
+    assert.equal(shell.requests.length, before + 2, "a deep link cannot supply the default panel");
+  }
+});
+
+test("embedded rereads preserve deep link, hash and project without leaking layout into navigation", async () => {
+  const shell = createSettingsAddressHarness([], { read: async () => "<section></section>" });
+  const address = "/settings/diagnostics?project=p2&call=c-1#agent-diagnostics";
+  assert.equal(shell.open(address), address);
+  await nextTurn();
+  await shell.reread(shell.bindings[0]!);
+  const network = "/settings/diagnostics?project=p2&call=c-1&embed=1#agent-diagnostics";
+  assert.deepEqual(shell.requests, [network, network]);
+  const { settingsSource, settingsAddress, settingsSearch, settingsHash } = shell.bindings[1]!.dataset;
+  assert.deepEqual([settingsSource, settingsAddress, settingsSearch, settingsHash],
+    [address, address, "?project=p2&call=c-1", "#agent-diagnostics"]);
+  await shell.loadProjectSection("general");
+  await shell.loadProjectSection("guidance", "/projects/p1/settings/guidance?embed=0&draft_ref=d&embed=1");
+  assert.deepEqual(shell.requests.slice(-2), [
+    "/projects/p1/settings?embed=1", "/projects/p1/settings/guidance?embed=1&draft_ref=d",
+  ]);
+});
+
+test("HTML-detected subscription waits for its code and a stale reread failure cannot reopen the previous page", async () => {
+  const ready = Promise.withResolvers<void>(), late = Promise.withResolvers<string>();
+  let reads = 0;
+  const shell = createSettingsAddressHarness([], {
+    read: async () => ++reads === 1 ? subscriptionPage : reads === 2 ? late.promise : modelPage,
+    subscriptionReady: ready.promise,
+  });
+  const first = shell.loadSection("assistant");
+  await nextTurn();
+  assert.deepEqual(shell.downloads, ["/assets/molis-work-settings-subscription.js"]);
+  assert.equal(shell.bindings.length, 0);
+  ready.resolve();
+  await first;
+  const reread = shell.reread(shell.bindings[0]!);
+  await shell.loadSection("models");
+  late.reject(new Error("offline"));
+  await reread;
+  assert.equal(reads, 3);
+  assert.equal(shell.bindings.at(-1)!.dataset.settingsPanel, "models");
+});
+
+test("failed preparation retries the module and HTML, ignoring late HTML from the failed attempt", async () => {
+  const late = Promise.withResolvers<string>();
+  let attempts = 0;
+  const shell = createSettingsAddressHarness([], {
+    read: () => attempts ? Promise.resolve(subscriptionPage) : late.promise,
+    download() { if (++attempts === 1) throw new Error("offline"); },
+  });
+  await shell.loadSection("subscription", "/settings/subscription");
+  assert.equal(shell.bindings.length, 0);
+  shell.retry();
+  await nextTurn();
+  late.resolve(subscriptionPage);
+  await nextTurn();
+  assert.equal(attempts, 2);
+  assert.deepEqual(shell.requests, ["/settings/subscription?embed=1", "/settings/subscription?embed=1"]);
+  assert.equal(shell.mounts.length, 1);
+  assert.equal(shell.bindings[0], shell.mounts[0]);
+});
+
+test("settings ignores a superseded response, retries a failed read and rechecks language before binding", async () => {
+  const late = Promise.withResolvers<string>(), first = Promise.withResolvers<string>();
+  let reads = 0;
+  const shell = createSettingsAddressHarness([], {
+    read: async path => {
+      if (path.startsWith("/settings/models")) return late.promise;
+      if (++reads === 1) throw new Error("offline");
+      return reads === 2 ? first.promise : subscriptionPage;
+    },
+  });
+  const old = shell.loadSection("models");
+  await shell.loadSection("subscription");
+  shell.retry();
+  shell.language.uiLanguageTag = "ja";
+  first.resolve("<section>obsolete</section>");
+  await nextTurn();
+  late.resolve(modelPage);
+  await old;
+  assert.equal(reads, 3);
+  assert.equal(shell.mounts.length, 1);
+  assert.equal(shell.bindings[0]!.html, subscriptionPage);
+  assert.equal(shell.downloads.length, 2);
 });
 
 test("P2-10: settings nav rows stamp generation/digest and patchRows invalidates cached settings panel on in-place upgrade", async () => {

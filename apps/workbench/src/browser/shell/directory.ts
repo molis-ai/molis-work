@@ -5,7 +5,7 @@ import {
 } from "@molis-ai/molis-work-design-system/workspace-frame";
 import { afterPress, stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { escapeHtml, type PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { directoryTools, type DirectoryGroup } from "./directory-tools.js";
+import { directoryTools, ownerOf, type DirectoryGroup } from "./directory-tools.js";
 import type { DirectoryListRow } from "@molis-ai/molis-work-contracts/platform/workbench-directory";
 import { readClientPluginDirectory, readClientPluginTitles } from "../../client-directory.js";
 import { subscribeShellEvents } from "../shell-event-stream.js";
@@ -56,46 +56,35 @@ function buildDirectoryHtml(
     current: front.plugin === place.surface && !front.item,
     attrs: { "data-directory-place": place.surface },
   }));
-  const shown = groups.map((place): TextDirectoryGroup => {
-    const answer = known.get(place.surface),
-      rows: TextDirectoryRow[] = [];
-    const query = tools.queryFor(place.surface);
-    const sections = answer?.sections?.map(section => ({ ...section, rows: section.rows.filter(row =>
-      !row.retained || query.input.opened === row.id) }));
-    // Previous rows can stay under the pointer, but their count does not describe a newly selected filter.
-    const current = answer?.requestKey === query.key;
-    const total = current ? sections?.reduce((sum, section) => sum + section.rows.filter(row => !row.retained).length, answer.more ?? 0) : undefined;
-    const controls = tools.controls(place.surface, total);
-    // A read that failed says so above what was last known, with a way to try again.
-    if (answer?.unreadable)
-      rows.push({ label: t.text("workbench.directory.unreadable"), attrs: { "data-directory-retry": "" } });
-    if (answer && sections) {
-      for (const section of sections) {
-        if (section.title && section.rows.length) rows.push({ label: section.title, as: "heading" });
-        rows.push(
-          ...section.rows.map((row) =>
-            formatDirectoryRow(place.surface, row, front.plugin === place.surface && front.item === row.id, publishing),
-          ),
-        );
+  const shown = groups.map(({ surface, name, icon }): TextDirectoryGroup => {
+    const answer = known.get(surface), query = tools.queryFor(surface);
+    const rows: TextDirectoryRow[] = [];
+    if (answer?.unreadable || answer?.partial)
+      rows.push({ label: t.text(answer.unreadable ? "workbench.directory.unreadable" : "workbench.directory.partial"),
+        attrs: { "data-directory-retry": surface } });
+    let total = answer?.more ?? 0;
+    for (const section of answer?.sections ?? []) {
+      const visible = section.rows.filter(row => !row.retained || query.input.opened === row.id);
+      if (!visible.length) continue;
+      if (section.title) rows.push({ label: section.title, as: "heading" });
+      for (const row of visible) {
+        if (!row.retained) total++;
+        rows.push(formatDirectoryRow(surface, row, front.plugin === surface && front.item === row.id, publishing));
       }
-      if (current && answer.more)
-        rows.push({
-          label: t.text("workbench.directory.more-n", { n: answer.more }),
-          whole: true,
-          attrs: { "data-directory-place": place.surface, "data-directory-more": "" },
-        });
-      if (current && !rows.length) rows.push({
-        label: controls?.query?.trim() || controls?.selected.size
-          ? t.text("workbench.directory.no-match") : t.text("workbench.directory.empty"), as: "note",
-      });
     }
-    return {
-      label: place.name,
-      controls,
-      icon: place.icon as PluginIconName,
-      attrs: { "data-directory-place": place.surface },
-      rows,
-    };
+    // Old or incomplete rows remain readable but cannot establish the current count or an empty result.
+    const current = answer?.requestKey === query.key && !answer.partial && !answer.unreadable;
+    const controls = tools.controls(surface, current ? total : undefined);
+    if (current && answer.more) rows.push({
+      label: t.text("workbench.directory.more-n", { n: answer.more }),
+      whole: true,
+      attrs: { "data-directory-place": surface, "data-directory-more": "" },
+    });
+    if (current && !rows.length) rows.push({
+      label: controls?.query?.trim() || controls?.selected.size
+        ? t.text("workbench.directory.no-match") : t.text("workbench.directory.empty"), as: "note",
+    });
+    return { label: name, controls, icon: icon as PluginIconName, attrs: { "data-directory-place": surface }, rows };
   });
   return renderTextDirectory({
     label: t.text("workbench.directory.name"),
@@ -108,7 +97,8 @@ function bindDirectoryInteractions(
   list: HTMLElement,
   host: DirectoryListHost,
   publishing: () => DirectoryPublishing | null,
-  refresh: (again?: boolean) => void,
+  retry: (plugin: string) => void,
+  openPage: (plugin: string) => boolean,
 ) {
   list.addEventListener("pointerdown", (event) => {
     const button = (event.target as Element).closest<HTMLButtonElement>("button");
@@ -128,11 +118,12 @@ function bindDirectoryInteractions(
     const published = publishing()?.act(target);
     if (published === "goes") host.chosen();
     if (published) return;
-    const { directoryPlace: place, directoryRow: id, directoryPlugin: plugin } = target.dataset;
-    if (target.hasAttribute("data-directory-retry")) return refresh(true);
+    const { directoryPlace: place, directoryRow: id, directoryPlugin: plugin, directoryRetry } = target.dataset;
+    if (directoryRetry) return retry(directoryRetry);
     const behind = event.metaKey || event.ctrlKey || event.button === 1;
-    if (place) host.openPlace(place, event.altKey);
-    else if (plugin && id) {
+    if (place) {
+      if (event.altKey || !openPage(place)) host.openPlace(place, event.altKey);
+    } else if (plugin && id) {
       event.preventDefault();
       host.openRow(
         plugin,
@@ -143,7 +134,7 @@ function bindDirectoryInteractions(
     }
     host.chosen();
   };
-  list.addEventListener("click", (event) => act(event));
+  list.addEventListener("click", act);
   list.addEventListener("auxclick", (event) => {
     if (event.button === 1) act(event);
   });
@@ -188,10 +179,8 @@ export function mountDirectoryList(host: DirectoryListHost, publishing: () => Di
     if (tools.busy()) return;
     const html = buildDirectoryHtml(host, known, tools, publishing());
     if (html === drawn) return;
-    const at =
-      document.activeElement instanceof HTMLElement && list.contains(document.activeElement)
-        ? document.activeElement
-        : null;
+    const active = document.activeElement;
+    const at = active instanceof HTMLElement && list.contains(active) ? active : null;
     const back =
       at &&
       [...Object.entries(at.dataset)]
@@ -200,8 +189,9 @@ export function mountDirectoryList(host: DirectoryListHost, publishing: () => Di
             `[data-${key.replace(/[A-Z]/g, (letter) => "-" + letter.toLowerCase())}="${CSS.escape(value!)}"]`,
         )
         .join("");
-    const scope = at?.closest<HTMLElement>("[data-dir-owner]")?.dataset.dirOwner;
-    const caret = at?.matches("[data-dir-query]") ? (at as HTMLInputElement).selectionStart : null;
+    const scope = ownerOf(at);
+    const input = at?.matches("[data-dir-query]") ? at as HTMLInputElement : null;
+    const range = input && [input.selectionStart, input.selectionEnd, input.selectionDirection ?? undefined] as const;
     const scroll = list.scrollTop;
     // Where it floats over the page its lines come clear one after another, in this order (workbench-frame.ts); a redraw while
     // it floats (the rows' read answering) stands still instead of playing that again, while the synchronous draw on opening keeps the stagger.
@@ -216,9 +206,9 @@ export function mountDirectoryList(host: DirectoryListHost, publishing: () => Di
       .forEach((line, at) => line.style.setProperty("--n", String(at)));
     list.scrollTop = scroll;
     if (back) {
-      const node = list.querySelector<HTMLElement>((scope ? `[data-dir-owner="${CSS.escape(scope)}"] ` : "") + back);
+      const node = tools.find(scope, back);
       node?.focus({ preventScroll: true });
-      if (node && caret !== null) (node as HTMLInputElement).setSelectionRange(caret, caret);
+      if (node && range) (node as HTMLInputElement).setSelectionRange(...range);
     }
   };
   const cancel = () => {
@@ -271,8 +261,9 @@ export function mountDirectoryList(host: DirectoryListHost, publishing: () => Di
     if (host.open()) draw();
     return applied && host.open();
   };
-  const tools = directoryTools(list, host, plugin => known.get(plugin), draw, plugin =>
-    host.places().groups.some(place => place.surface === plugin) ? read([plugin]) : Promise.resolve(false));
+  const readGroup = (plugin: string) =>
+    host.places().groups.some(place => place.surface === plugin) ? read([plugin]) : Promise.resolve(false);
+  const tools = directoryTools(list, host, plugin => known.get(plugin), draw, readGroup);
   /** What is in front, or whether the list shows, may have changed: what is known stands at once and is read again. */
   const refresh = (again = false) => {
     const left = tools.releaseDeparted();
@@ -290,7 +281,13 @@ export function mountDirectoryList(host: DirectoryListHost, publishing: () => Di
     void read(plugins);
   };
 
-  bindDirectoryInteractions(list, host, publishing, refresh);
+  bindDirectoryInteractions(list, host, publishing, readGroup, plugin => {
+    const page = known.get(plugin)?.tools?.page;
+    if (!page) return false;
+    const { search, filters } = tools.queryFor(plugin).input;
+    host.openGroupView(plugin, page, undefined, { search, filters });
+    return true;
+  });
   const invalidateClosed = (plugin?: string) => {
     clearTimeout(stale);
     cancel();
@@ -367,7 +364,7 @@ export const mountDirectory = (
       drag: (event, node, entry) => page.tabWorkspace?.dragFromDirectory?.(event, node, entry),
       openPlace: (surface, beside) =>
         beside ? page.tabWorkspace?.openBeside(surface) : page.navigation.openSurfaceEntry(surface),
-      openGroupView: (plugin, view, panel) => page.tabWorkspace?.openPlugin(plugin, view, panel),
+      openGroupView: (plugin, view, panel, directory) => page.tabWorkspace?.openPlugin(plugin, view, panel, undefined, directory),
       openRow(plugin, row, how) {
         const workspace = page.tabWorkspace;
         if (!workspace) return;

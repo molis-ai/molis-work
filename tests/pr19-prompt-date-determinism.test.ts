@@ -20,7 +20,7 @@ import { pathPattern } from "../horizontal/knowledge/dist/glob.js";
 import { characterRuns } from "../apps/local-host/dist/character-runs.js";
 import { addFollowUpInput, roleInput } from "../apps/local-host/dist/assistant/assistant-service-shared.js";
 import { ASSISTANT_FOLLOW_UP_ACTIONS } from "../apps/local-host/dist/assistant/assistant-line-actions.js";
-import { QUIET_ACTIONS } from "../apps/local-host/dist/notifications/quiet.js";
+import { QUIET_ACTIONS } from "../apps/local-host/dist/notifications/http.js";
 import { assistantSettingActions } from "../apps/local-host/dist/assistant/assistant-setting-records.js";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { MemoryService, readerOutcome } from "@molis-ai/molis-work-service-memory";

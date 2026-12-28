@@ -470,6 +470,81 @@ test("an idle worker runs its stop hook before it goes, and a call made meanwhil
   assert.deepEqual(seen, ["start", "stopping", "stopped", "start"]);
 });
 
+/** Tells the local hour of one moment, in the zone its worker keeps, and holds a call open until it is let go. */
+const CLOCK = `export default {
+  start(context) {
+    return { views: [], actions: [
+      { capability_id: "clock.hour", availability() { return { available: true }; }, handle() { return new Date("2026-12-27T20:00:00Z").getHours(); } },
+      { capability_id: "clock.hold", async handle() { await context.requireGrant("held"); return new Date("2026-12-27T20:00:00Z").getHours(); } },
+    ] };
+  },
+  async stop(context) { await context.requireGrant("stopping"); },
+};`;
+const clockManifest = (over: Partial<PluginManifest> = {}) => manifest({ actions: [serviceAction("clock.hour"), serviceAction("clock.hold")], ...over });
+
+function inZone(t: TestContext, zone: string): (zone: string) => void {
+  const kept = process.env.TZ;
+  t.after(() => { if (kept === undefined) delete process.env.TZ; else process.env.TZ = kept; });
+  process.env.TZ = zone;
+  return next => { process.env.TZ = next; };
+}
+
+test("a plugin with a page is started afresh when the computer changes zones, its actions offered and answering throughout", async t => {
+  const move = inZone(t, "Asia/Shanghai"), loads = t.mock.method(host, "load");
+  const definition = await installed(CLOCK, clockManifest({ ui: { contributions: [PLUGIN + ".main"], views: [{ view_id: "main", slot: "stage", title: "Main" }] } }));
+  const stopping = Promise.withResolvers<void>(), let_go = Promise.withResolvers<void>();
+  const here = { ...context("zone-page"), async requireGrant(step: string) { if (step === "stopping") { stopping.resolve(); await let_go.promise; } } };
+  t.after(() => definition.stop!(here));
+  const contribution = await definition.start(here), hour = action(contribution, "clock.hour"), recent = () => Date.now() - PARTITION_PLUGIN_IDLE_MS;
+  assert.equal(await hour(), 4);
+  assert.equal(await host.sweepIdle(recent()), 0);
+  assert.equal(await host.sweepIdle(Date.now()), 0, "one that must stay up is not unloaded for being idle");
+  assert.equal(loads.mock.callCount(), 1);
+
+  move("America/Los_Angeles");
+  assert.equal(await hour(), 4, "a running worker keeps the zone it started in");
+  const swept = host.sweepIdle(recent());
+  await stopping.promise;
+  assert.equal((await contribution.actions![0]!.availability!(caller)).available, true);
+  const meanwhile = hour();
+  let_go.resolve();
+  assert.equal(await swept, 1);
+  assert.equal(await meanwhile, 12);
+  assert.equal(await hour(), 12);
+  assert.equal(loads.mock.callCount(), 2, "started once, for the sweep and the waiting call alike");
+  assert.equal(await host.sweepIdle(recent()), 0, "once for each change");
+});
+
+test("a plugin without a page is unloaded when the computer changes zones and starts in the new one on its next call", async t => {
+  const move = inZone(t, "Asia/Shanghai"), loads = t.mock.method(host, "load");
+  const definition = await installed(CLOCK, clockManifest()), here = { ...context("zone-idle"), async requireGrant() {} };
+  t.after(() => definition.stop!(here));
+  const hour = action(await definition.startOnFirstUse!(here), "clock.hour");
+  assert.equal(await hour(), 4);
+  move("America/Los_Angeles");
+  assert.equal(await host.sweepIdle(Date.now() - PARTITION_PLUGIN_IDLE_MS), 1);
+  assert.ok(!host.running(loads.mock.calls[0]!.arguments[0]));
+  assert.equal(await hour(), 12);
+});
+
+test("a plugin at work keeps its worker through a change of zone until the work is done", async t => {
+  const move = inZone(t, "Asia/Shanghai"), loads = t.mock.method(host, "load");
+  const definition = await installed(CLOCK, clockManifest({ ui: { contributions: [PLUGIN + ".main"], views: [{ view_id: "main", slot: "stage", title: "Main" }] } }));
+  const held = Promise.withResolvers<void>(), finish = Promise.withResolvers<void>();
+  const here = { ...context("zone-busy"), async requireGrant(step: string) { if (step === "held") { held.resolve(); await finish.promise; } } };
+  t.after(() => definition.stop!(here));
+  const contribution = await definition.start(here), working = action(contribution, "clock.hold")() as Promise<number>;
+  await held.promise;
+  move("America/Los_Angeles");
+  const recent = () => Date.now() - PARTITION_PLUGIN_IDLE_MS;
+  assert.equal(await host.sweepIdle(recent()), 0);
+  assert.equal(loads.mock.callCount(), 1);
+  finish.resolve();
+  assert.equal(await working, 4, "the work ends where it began");
+  assert.equal(await host.sweepIdle(recent()), 1);
+  assert.equal(await action(contribution, "clock.hour")(), 12);
+});
+
 test("a start that waits for its own action, directly or through another plugin, is refused instead of never finishing", async t => {
   const source = `export default { async start(context) {
     const answer = await context.requireGrant("call").then(value => value, error => error.code);

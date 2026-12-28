@@ -164,7 +164,7 @@ test("完成条件: a first message that is refused after the person went to ano
   await waitFor("refused === 1");
   await evaluate("document.querySelector('[data-assistant-new]').click()");
   await shown("");
-  await aimAt(browser, projectId);
+  await aimAt(browser, projectId!);
   await shown("甲要三个数字");
 });
 
@@ -183,7 +183,7 @@ test("完成条件: going to another conversation by the keyboard, with the fiel
   await waitFor(`${field}.checkVisibility()`);
   await evaluate(`${field}.focus()`);
   await command("Input.insertText", { text: "写了一半" }, sessionId);
-  await command("Input.dispatchKeyEvent", { type: "keyDown", key: "[", code: "BracketLeft", modifiers: 4, windowsVirtualKeyCode: 219 }, sessionId);
+  await command("Input.dispatchKeyEvent", { type: "keyDown", key: "[", code: "BracketLeft", modifiers: process.platform === "darwin" ? 4 : 2, windowsVirtualKeyCode: 219 }, sessionId);
   await waitFor("document.querySelector('[data-assistant-thread]').innerText.includes('第一条对话')");
   await waitFor(`${field}.value === ""`);
   for (let i = 0; i < 100 && !(await readWork(browser, second)).goal; i++) await new Promise(resolve => setTimeout(resolve, 50));

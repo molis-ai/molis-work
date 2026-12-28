@@ -385,7 +385,8 @@ export class Dispatches {
       stop: async (id, signal) => {
         const { adapter, boards, board, session_id, part, handout } = await own(id), assertCurrent = await scene.holdParent(now(), signal);
         if (handout.pending) await starts.withdraw(part, checked(assertCurrent));
-        const steps = partSteps(await boards.read(board), handout.node_id), at = await atWork(part, steps), step = at.run && at.node_id;
+        assertCurrent();
+        const steps = partSteps(await boards.read(board), handout.node_id), at = openSteps(steps).length ? await atWork(part, steps) : {}, step = at.run && at.node_id;
         const say = (control: ReturnType<typeof checked>, change: (stopped: readonly string[]) => readonly string[]) =>
           inHandoutEffect(adapter, control, () => boards.handouts.write(session_id, id, now => now && { ...now, stopped: change(now.stopped ?? []) }, control.assertCurrent));
         // Said before its round is stopped, as the step may end at once and does not say itself who stopped it. Taken back where that round goes on as

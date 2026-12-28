@@ -9778,7 +9778,7 @@
     "workbench.settings-plugins.permissions-plugin-was-installed-cannot-be-read": "インストール時に記録された権限を読み取れませんでした",
     "workbench.settings-plugins.plugin": "プラグイン",
     "workbench.settings-plugins.plugin-details": "{plugin}の詳細",
-    "workbench.settings-plugins.name-unavailable": "プラグイン名を読み取れません（ID {id}）"
+    "workbench.settings-plugins.name-unavailable": "プラグイン名を読み取れません（ID {id}）",
     "workbench.settings-plugins.plugin-uninstalled-its-data-deleted-cannot-be-undone": "{plugin} をアンインストールし、関連データもすべて完全に削除します。この操作は取り消せません。",
     "workbench.settings-plugins.plugins-personal-space": "個人スペースのプラグイン",
     "workbench.settings-plugins.role-instructions": "プラグインが提供するロールの指示",

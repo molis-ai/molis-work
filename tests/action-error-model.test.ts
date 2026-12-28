@@ -1756,6 +1756,18 @@ test("errorCode and hasErrorCodePrefix inspect coded errors by shape across cont
   }
   assert.equal(hasErrorCodePrefix({ code: "material.source.invalid_url" }, "material.source."), true);
   assert.equal(hasErrorCodePrefix({ code: "material.other" }, "material.source."), false);
+  // Narrowing check: hasErrorCodePrefix narrows to `{ readonly code: string }`, never falsely to `ActionError`.
+  const plainCoded: unknown = { code: "material.source.invalid_url" };
+  assert.equal(hasErrorCodePrefix(plainCoded, "material.source."), true);
+  if (hasErrorCodePrefix(plainCoded, "material.source.")) {
+    const code: string = plainCoded.code;
+    const isNotActionError: [typeof plainCoded] extends [ActionError] ? never : true = true;
+    const matchesCodeShape: [typeof plainCoded] extends [{ readonly code: string }] ? true : never = true;
+    assert.equal(code, "material.source.invalid_url");
+    assert.equal(plainCoded instanceof ActionError, false);
+    assert.equal(isNotActionError, true);
+    assert.equal(matchesCodeShape, true);
+  }
   assert.deepEqual(Object.keys(pluginWiringErrors).sort(), [
     "input_group_unknown",
     "port_artifact_invalid",

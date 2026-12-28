@@ -176,6 +176,10 @@ export const mainlineErrors = /* @__PURE__ */ defineErrorCodes("mainline", {
   subject_unreadable: "not_found",
   /** No source the caller can reach declares this kind, or it does not offer the part asked of it. */
   source_unavailable: "unavailable",
+  /** The relation no longer stands as it was shown, or the answer is none it can be given. */
+  relation_changed: "conflict",
+  /** Put before it, a matter would in the end wait for itself. */
+  relation_circular: "conflict",
 });
 
 /**

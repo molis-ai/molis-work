@@ -346,6 +346,34 @@ export interface PresentationOverviewDeclaration {
   readonly start?: readonly { readonly capability_id: string }[];
 }
 
+/**
+ * What a block gives (decision 132): one figure, a set of figures, or pictures. The plugin says only this; how it is drawn is the
+ * platform's list (`PRESENTATION_BLOCK_LOOKS`) and the person's choice. Rows and cards of objects are `objects` and `overview`, not a block.
+ */
+export const PRESENTATION_BLOCK_GIVES = ["value", "series", "media"] as const;
+export type PresentationBlockGives = (typeof PRESENTATION_BLOCK_GIVES)[number];
+
+/** The looks each kind of data can take. Which of them a given answer can honestly take is the SDK's `presentationBlockLooks`. */
+export const PRESENTATION_BLOCK_LOOKS = {
+  value: ["figure", "progress"],
+  series: ["columns", "trend", "share", "total", "list"],
+  media: ["wall", "single"],
+} as const satisfies Record<PresentationBlockGives, readonly string[]>;
+export type PresentationBlockLook = (typeof PRESENTATION_BLOCK_LOOKS)[PresentationBlockGives][number];
+
+/** One thing the plugin offers to be shown outside its own page, read by one of its own query actions (`definePresentationBlockAction`). */
+export interface PresentationBlockDeclaration {
+  /** Stable within the plugin: where a person put the block is kept by it. */
+  readonly id: string;
+  readonly title: TextRef;
+  readonly gives: PresentationBlockGives;
+  readonly capability_id: string;
+  /** The block is about one object of this kind (a table), picked when it is put on a page. Left out, it is about the plugin as a whole. */
+  readonly of?: string;
+  /** The look it opens with. Left out, or when the data cannot take it, the first look the data can take. */
+  readonly look?: PresentationBlockLook;
+}
+
 /** An input form on this Manifest's own stage (`intake.start.open`). The Host checks that the form is bound to the declared start action. */
 export interface PresentationStartForm { readonly view_id: string; readonly panel: string }
 
@@ -356,4 +384,6 @@ export interface PresentationStartForm { readonly view_id: string; readonly pane
 export interface PresentationDeclaration {
   readonly objects: readonly PresentationObject[];
   readonly overview?: PresentationOverviewDeclaration;
+  /** Figures, charts and pictures the plugin offers to be shown outside its own page. */
+  readonly blocks?: readonly PresentationBlockDeclaration[];
 }

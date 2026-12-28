@@ -254,13 +254,77 @@ test("the directory and the page beside it stand on one ground with nothing draw
   const feed = builtinPluginUuid("feed");
   await b.plugin(feed);
   const frame = await pluginFrameBrowser(t, b, feed);
-  await frame.waitFor("document.querySelector('[data-feed-column]')?.checkVisibility()");
+  // DGT-05. With the directory already open, the page shows the real empty state, including the add action.
+  await frame.waitFor("document.querySelector('[data-slot=directory-page] [data-feed-empty] [data-feed-add-toggle]')?.checkVisibility()");
   await check(feed);
   await b.click("[data-bar-you]");
   await b.click('#mw-account-menu [data-directory-open="settings"]');
   await check("settings");
   await b.click('[data-plugin-section="settings"] [data-directory-open="project-settings"]');
   await check("project-settings");
+});
+
+test("switching settings scope follows permissions in both directions, even from a different previous page", sandboxTimeout, async t => {
+  const b = await open(t);
+  if (!b) return;
+  const global = '[data-plugin-section="project-settings"] [data-directory-open="settings"]';
+  const project = '[data-plugin-section="settings"] [data-directory-open="project-settings"]';
+  const visible = (target: string) => b.waitFor(`document.querySelector('${target}')?.checkVisibility()`);
+  const permissions = async (scope: "settings" | "project-settings") => {
+    const isGlobal = scope === "settings";
+    const target = `[data-work-surface=${scope}] [data-authorization-settings][data-view=${isGlobal ? "grants" : "rules"}]`;
+    await visible(target);
+    assert.equal(await b.evaluate(`document.querySelector('${target}').closest('[data-settings-panel]').dataset.settingsPanel`),
+      isGlobal ? "authorizations" : "rules");
+  };
+  await b.click("[data-bar-you]");
+  await b.click('#mw-account-menu [data-directory-open="settings"]');
+  await b.click('[data-directory-panel=settings] [data-settings-section=authorizations]');
+  await permissions("settings");
+  await b.click(project);
+  await permissions("project-settings");
+  await b.click(global);
+  await permissions("settings");
+  await b.click('[data-directory-panel=settings] [data-settings-section=memory]');
+  await visible("[data-work-surface=settings] [data-settings-panel=memory]");
+  await b.click(project);
+  await visible("[data-work-surface=project-settings] [data-settings-panel=memory]");
+  await b.click('[data-directory-panel=project-settings] [data-settings-section=rules]');
+  await permissions("project-settings");
+  await b.click(global);
+  await permissions("settings");
+});
+
+test("switching settings scope back while the kit loads keeps the requested page", sandboxTimeout, async t => {
+  const b = await open(t);
+  if (!b) return;
+  await b.click("[data-bar-you]");
+  await b.click('#mw-account-menu [data-directory-open="settings"]');
+  for (const section of ["characters", "kit"]) {
+    await b.click(`[data-directory-panel=settings] [data-settings-section="${section}"]`);
+    await b.waitFor(`document.querySelector('[data-work-surface=settings] [data-settings-panel="${section}"]')?.checkVisibility()`);
+  }
+  await b.evaluate(`(() => {
+    const original = window.fetch;
+    const gate = new Promise(resolve => { window.releaseKit = resolve; });
+    window.fetch = async (input, options) => {
+      const url = new URL(input instanceof Request ? input.url : input, location.href);
+      if (url.pathname === "/projects/${b.projectId}/settings/kit" && url.searchParams.get("embed") === "1") {
+        window.kitHeld = true;
+        await gate;
+      }
+      return original(input, options);
+    };
+  })()`);
+  await b.click('[data-plugin-section=settings] [data-directory-open=project-settings]');
+  await b.waitFor("window.kitHeld && document.querySelector('[data-directory-panel=project-settings] [data-settings-section=kit][aria-current=page]')");
+  await b.click('[data-plugin-section=project-settings] [data-directory-open=settings]');
+  await b.waitFor("document.querySelector('[data-work-surface=settings] [data-settings-panel=kit]')?.checkVisibility()");
+  await b.evaluate("window.releaseKit()");
+  await b.waitFor("document.querySelector('[data-work-surface=project-settings] [data-settings-panel=kit]')");
+  await b.settle();
+  assert.equal(await b.evaluate("document.querySelector('[data-directory-panel=settings] [aria-current=page]')?.dataset.settingsSection"), "kit");
+  assert.equal(await b.evaluate("document.querySelector('[data-work-surface=settings] [data-settings-panel=kit]')?.checkVisibility()"), true);
 });
 
 test("settings line up with the assistant input and leave room for the directory and side tools", sandboxTimeout, async t => {

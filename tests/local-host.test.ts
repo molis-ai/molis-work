@@ -1,3 +1,4 @@
+import { pageText } from "./fixtures/page-text.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { cliEntryProbe, REACHED_THE_PLATFORM } from "./fixtures/cli-entry-probe.js";
 import { ActionError, type ActionCallContext, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -274,7 +275,7 @@ test("CLI snapshot, MCP intent, and Workbench-style client share one writer and 
   }
 });
 
-test("a page asked of a database that does not exist names the database the CLI must be given to create it", async t => {
+test("a missing standalone database names the file to check in the language of the page", async t => {
   const directory = mkdtempSync(join(tmpdir(), "molis-work-missing-database-"));
   const databasePath = join(directory, "absent", "project.db");
   const server = createMolisWorkWebServer({ databasePath, projectId: "absent", homeDirectory: directory, controlToken: "missing-database-control-token-0123456789" });
@@ -282,12 +283,38 @@ test("a page asked of a database that does not exist names the database the CLI 
   const address = server.address();
   assert.ok(address && typeof address === "object");
   t.after(async () => { await new Promise<void>(resolve => server.close(() => resolve())); rmSync(directory, { recursive: true, force: true }); });
-  const response = await fetch(`http://127.0.0.1:${address.port}/goals`);
-  assert.equal(response.status, 404);
-  // Missing database points at the current project creation entry rather than the removed v1 CLI command.
-  const text = await response.text();
-  assert.ok(text.includes(databasePath), text);
-  assert.ok(text.includes("molis-work projects create"), text);
-  assert.ok(!text.includes("molis-work v1 init"), text);
+  const replies = new Set<string>();
+  for (const lang of ["zh", "en", "ja"] as const) {
+    const response = await fetch(`http://127.0.0.1:${address.port}/goals`, { headers: { "accept-language": lang } });
+    assert.equal(response.status, 404);
+    const text = await response.text();
+    assert.ok(text.includes(databasePath), text);
+    assert.ok(!text.includes("molis-work projects create") && !text.includes("molis-work v1 init"), text);
+    replies.add(text);
+  }
+  assert.equal(replies.size, 3);
   assert.equal(existsSync(databasePath), false, "asking for a page does not create the database");
+});
+
+test("a missing catalogued database gives the viewer a localized next step without the host path", async () => {
+  const home = mkdtempSync(join(tmpdir(), "project-file-unavailable-"));
+  try {
+    const catalog = await openMolisWorkProjectCatalog({ homeDirectory: home });
+    const project = await catalog.createProject({ display_name: "Reading", actor_id: "user" });
+    catalog.close();
+    rmSync(project.database_path);
+    const server = await serveTestHost(null, { home });
+    try {
+      for (const lang of ["zh", "en", "ja"] as const) {
+        const response = await fetch(`${server.origin}/projects/${project.project_id}/`, {
+          headers: { accept: "text/html", "accept-language": lang, "x-molis-work-control-token": server.controlToken },
+        });
+        assert.equal(response.status, 404);
+        const text = await response.text();
+        assert.ok(!text.includes(home) && !text.includes(project.database_path));
+        assert.equal(text.trim(), pageText(lang)("workbench.request.project-file-unavailable"));
+      }
+      assert.equal(existsSync(project.database_path), false);
+    } finally { await server.close(); }
+  } finally { rmSync(home, { recursive: true, force: true }); }
 });

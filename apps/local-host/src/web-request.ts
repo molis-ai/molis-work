@@ -191,8 +191,11 @@ const PROJECT_ROUTES: readonly WebRoute<ProjectRequestContext>[] = [
     if (url.pathname.startsWith("/api/")) {
       sendLocalWebRefusal(response, new ActionError("actions.missing", "Project database missing", { text_key: "common.error.not-found" }));
     } else {
-      response.writeHead(404, { "content-type": "text/plain; charset=utf-8" });
-      response.end(`${readWorkbenchText("workbench.request.project-database-missing", null, textArgs({ path: options.databasePath }))}\n`);
+      const message = options.project
+        ? readWorkbenchText("workbench.request.project-file-unavailable")
+        : readWorkbenchText("workbench.request.project-database-missing", null, textArgs({ path: options.databasePath }));
+      response.writeHead(404, { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" });
+      response.end(`${message}\n`);
     }
     return true;
   } },

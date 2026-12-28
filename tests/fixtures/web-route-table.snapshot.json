@@ -1027,7 +1027,7 @@
   "GET <missing>/ (page)": {
     "status": 404,
     "type": "text/plain",
-    "text": "Molis Work 项目数据库不存在（<home>/projects/<missing>/molis-work.db）"
+    "text": "无法打开项目数据库。请检查文件位置和读取权限，然后重试。\n"
   },
   "GET /projects/personal/health": {
     "status": 200,

@@ -269,24 +269,29 @@ test("switching settings scope follows permissions in both directions, even from
   const global = '[data-plugin-section="project-settings"] [data-directory-open="settings"]';
   const project = '[data-plugin-section="settings"] [data-directory-open="project-settings"]';
   const visible = (target: string) => b.waitFor(`document.querySelector('${target}')?.checkVisibility()`);
-  const grants = '[data-work-surface=settings] [data-settings-panel=authorizations] [data-authorization-settings][data-view=grants]';
-  const rules = '[data-work-surface=project-settings] [data-settings-panel=rules] [data-authorization-settings][data-view=rules]';
+  const permissions = async (scope: "settings" | "project-settings") => {
+    const isGlobal = scope === "settings";
+    const target = `[data-work-surface=${scope}] [data-authorization-settings][data-view=${isGlobal ? "grants" : "rules"}]`;
+    await visible(target);
+    assert.equal(await b.evaluate(`document.querySelector('${target}').closest('[data-settings-panel]').dataset.settingsPanel`),
+      isGlobal ? "authorizations" : "rules");
+  };
   await b.click("[data-bar-you]");
   await b.click('#mw-account-menu [data-directory-open="settings"]');
   await b.click('[data-directory-panel=settings] [data-settings-section=authorizations]');
-  await visible(grants);
+  await permissions("settings");
   await b.click(project);
-  await visible(rules);
+  await permissions("project-settings");
   await b.click(global);
-  await visible(grants);
+  await permissions("settings");
   await b.click('[data-directory-panel=settings] [data-settings-section=memory]');
   await visible("[data-work-surface=settings] [data-settings-panel=memory]");
   await b.click(project);
   await visible("[data-work-surface=project-settings] [data-settings-panel=memory]");
   await b.click('[data-directory-panel=project-settings] [data-settings-section=rules]');
-  await visible(rules);
+  await permissions("project-settings");
   await b.click(global);
-  await visible(grants);
+  await permissions("settings");
 });
 
 test("switching settings scope back while the kit loads keeps the requested page", sandboxTimeout, async t => {

@@ -186,7 +186,7 @@ export function renderOther(row: AutomaticRow): string {
 export function renderForm(draft: Draft): string {
   const modes = (["repeat", "once"] as const).map(mode => `<button type="button" class="mw-toggle" aria-pressed="${draft.mode === mode}" data-schedule-mode="${mode}">${uiText(mode === "once" ? "schedule.form.once" : "schedule.form.repeat")}</button>`).join("");
   const when = draft.mode === "repeat" ? `<details class="sch-repeat"${draft.id ? " open" : ""}>
-      <summary><span data-schedule-timing>${esc(recurrenceTimingText(draft.repeat))}</span>${icon("chevron-down")}</summary>
+      <summary><span data-schedule-timing></span>${icon("chevron-down")}</summary>
       <div data-schedule-recurrence></div></details>`
     : `<div class="sch-once">${renderInput({ type: "date", value: draft.date, attrs: { name: "date", "data-mw-date": true, min: localDate(), "aria-label": uiText.text("schedule.form.date") } })}${renderInput({ type: "time", value: draft.time, attrs: { name: "time", "aria-label": uiText.text("schedule.form.time") } })}</div>`;
   return `${draft.id ? "" : `<h2 class="sch-new-title">${uiText("schedule.action.new")}</h2>`}<form class="sch-form" data-schedule-form novalidate>

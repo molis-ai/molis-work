@@ -69,6 +69,7 @@ function mountDraftRecurrence(
   const editor = mountRecurrenceEditor(box, {
     value: draft.repeat,
     signal: AbortSignal.any([host.scope.signal, life.signal]),
+    // Keep the original rule until it is edited. Reading back untouched controls can lose a second end condition.
     onChange: value => { draft.repeat = value; onChange(); },
     ...(readable ? { read: text => host.invokeAction<RecurrenceReading>({ capability_id: recurrenceReadAction.capability_id }, { text, start: draft.repeat.start }) } : {}),
   });
@@ -78,7 +79,6 @@ function mountDraftRecurrence(
 function syncFormToState(
   panel: HTMLElement,
   state: ScheduleState,
-  editor: RecurrenceEditor | undefined,
   onSentence: (text: string) => void,
 ): void {
   const { draft, sentence } = state, form = panel.querySelector<HTMLFormElement>("form");
@@ -94,8 +94,6 @@ function syncFormToState(
   draft.instructions = value("instructions") ?? draft.instructions;
   draft.date = value("date") || draft.date;
   draft.time = value("time") || draft.time;
-  const repeat = editor?.value();
-  if (repeat) draft.repeat = repeat;
 }
 
 async function saveScheduleDraft(
@@ -163,12 +161,13 @@ export function createScheduleEditor(
 
   const clearEditor = () => { editorLife?.abort(); editor = undefined; };
   const saveable = () => {
+    // Update the summary in place. Changing the cached form markup on refresh would replace unsaved fields.
     const timing = panel.querySelector<HTMLElement>("[data-schedule-timing]");
     if (timing && state.draft?.mode === "repeat") timing.textContent = recurrenceTimingText(state.draft.repeat);
     const button = panel.querySelector<HTMLButtonElement>('[data-schedule-act="save"]');
     if (button && !button.hasAttribute("data-loading")) button.disabled = state.draft?.mode === "repeat" && editor?.usable() === false;
   };
-  const readForm = () => syncFormToState(panel, state, editor, text => { unfinished = text; });
+  const readForm = () => syncFormToState(panel, state, text => { unfinished = text; });
   /** True when nothing written would be lost, or the person says it may be. A sentence is kept for the next time the line is opened. */
   async function leaveForm(): Promise<boolean> {
     if (state.draft?.busy) return false;

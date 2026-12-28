@@ -9,7 +9,7 @@ interface Contents { entries: MainlineContentEntryView[]; suggestions?: Suggesti
 const TRIGGER = "[data-mt-refs]";
 const from = (target: EventTarget | null) => target instanceof Element ? target.closest<HTMLElement>(TRIGGER) : null;
 const tool = (key: string, label: string, glyph: "pin" | "plus" | "x" | "minus" | "refresh", value = "") =>
-  renderButton({ label, variant: "ghost", size: "sm", icon: glyph, iconOnly: glyph !== "plus" && glyph !== "refresh", attrs: { [key]: value } });
+  renderButton({ label, variant: "ghost", size: "sm", icon: glyph, iconOnly: glyph !== "plus" && glyph !== "refresh", attrs: { [key]: value, ...(glyph === "plus" ? { "aria-label": label, title: label } : {}) } });
 
 function contentRow(entry: MainlineContentEntryView, at: number, host: MattersHost): string {
   const available = entry.state === "ok";
@@ -55,7 +55,7 @@ export function createMatterContents(host: MattersHost) {
   const skipped = new Set<string>();
   const key = (subject: Suggestion) => JSON.stringify([id, subjectId(subject.subject)]);
   const cancel = () => { clearTimeout(enter); clearTimeout(leave); enter = leave = 0; };
-  const narrow = () => (root?.clientWidth ?? 0) <= 760;
+  const narrow = () => !root?.hasAttribute("data-mt-room");
   const mark = () => {
     panel.toggleAttribute("data-pinned", pinned);
     for (const button of root?.querySelectorAll<HTMLElement>(TRIGGER) ?? []) {
@@ -170,12 +170,20 @@ export function createMatterContents(host: MattersHost) {
       else void host.openObject(entry.subject);
     }
   });
-  const resize = new ResizeObserver(draw);
+  // A wide manual rail can leave too little room for the line even in a desktop pane.
+  const fit = () => {
+    if (!root) return;
+    const width = root.clientWidth;
+    const rail = parseFloat(getComputedStyle(root).getPropertyValue("--side-panel-width")) || 320;
+    root.toggleAttribute("data-mt-room", width > 760 && width - rail >= 416);
+    draw();
+  };
+  const resize = new ResizeObserver(fit);
   function mount(page: HTMLElement | null) {
     if (root === page) return;
-    close(); binding?.abort(); resize.disconnect(); panel.remove(); root = page;
+    close(); binding?.abort(); resize.disconnect(); panel.remove(); root?.removeAttribute("data-mt-room"); root = page;
     if (!page) return;
-    page.append(panel); resize.observe(page);
+    page.append(panel); resize.observe(page); fit();
     binding = new AbortController();
     const { signal } = binding;
     page.addEventListener("pointerover", event => {

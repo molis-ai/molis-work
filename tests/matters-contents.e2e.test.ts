@@ -7,7 +7,7 @@ import test from "node:test";
 import { seedBoard } from "./fixtures/goal-application.js";
 import { openGoalBrowser } from "./fixtures/goal-browser.js";
 import { addProjectFolder } from "./fixtures/project-directories-http.js";
-import { foldConversation, selectMatter } from "./fixtures/workbench-bar.js";
+import { foldConversation, openSideTool, selectMatter } from "./fixtures/workbench-bar.js";
 
 // Use the Web Host's catalog-backed directory reader. The line's background-task fixture owns a different Host.
 test("a linked folder belongs to one work item and remains available from that item without a toolbar entry", { timeout: 120_000 }, async t => {
@@ -66,14 +66,84 @@ test("a linked folder belongs to one work item and remains available from that i
     await click("#mt-contents [data-ref-close]");
   });
 
+  const box = (selector: string) => evaluate<{ left: number; right: number; width: number }>(`(() => {
+    const { left, right, width } = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect();
+    return { left, right, width };
+  })()`);
+  const settled = () => evaluate(`new Promise(done => requestAnimationFrame(() =>
+    Promise.allSettled(document.getAnimations().filter(a => a.timeline === document.timeline && a.effect?.getTiming().iterations !== Infinity)
+      .map(a => a.finished)).then(() => requestAnimationFrame(() => requestAnimationFrame(() => done(true))))))`);
+  const centered = async (selector: string) => {
+    const input = await box("[data-work-line-slot]"), content = await box(selector);
+    assert.ok(Math.abs(content.left - input.left) <= 1 && Math.abs(content.right - input.right) <= 1,
+      `${selector} occupies ${content.left}–${content.right}, input occupies ${input.left}–${input.right}`);
+  };
+  await t.test("the line and input share an axis; the preview follows automatic and manual side widths", async () => {
+    const line = ".mt-face > .mt-line";
+    await settled();
+    await centered(line);
+    await click(opener);
+    await waitFor("!!document.querySelector('#mt-contents[data-pinned][open]')");
+    const auto = async () => {
+      await settled();
+      const tools = await evaluate<{ left: number; right: number }>(`(() => {
+        const buttons = [...document.querySelectorAll('[data-side-tools] > button')].filter(el => el.getClientRects().length);
+        return { left: buttons[0].getBoundingClientRect().left, right: buttons.at(-1).getBoundingClientRect().right };
+      })()`);
+      const panel = await box("#mt-contents");
+      assert.equal(panel.left, tools.left);
+      assert.equal(panel.right, tools.right);
+      assert.ok((await box(line)).right <= panel.left, "the preview leaves the line usable");
+      assert.ok(await evaluate(`[...document.querySelectorAll('#mt-contents header button')].filter(el => el.checkVisibility()).every(el => {
+        const r = el.getBoundingClientRect(), p = el.closest('dialog').getBoundingClientRect();
+        return r.width > 0 && r.left >= p.left && r.right <= p.right;
+      })`), "the header actions fit the visible column");
+      return panel.width;
+    };
+    const full = await auto();
+    await centered(line);
+    await click("[data-directory-toggle]");
+    await waitFor("document.querySelector('[data-workspace]').dataset.directory === 'open'");
+    await settled();
+    await centered(line);
+    await click("[data-directory-toggle]");
+    await waitFor("document.querySelector('[data-workspace]').dataset.directory === 'closed'");
+    await browser.setViewport(800, 860);
+    assert.ok(await auto() < full);
+    await shot("narrow-rail");
+    await browser.setViewport(1280, 860);
+    assert.equal(await auto(), full);
+    await click("#mt-contents [data-ref-close]");
+    await openSideTool(browser, "files");
+    await waitFor("document.querySelector('.side-panel-divider')?.checkVisibility()");
+    await evaluate("document.querySelector('.side-panel-divider').focus()");
+    for (const type of ["rawKeyDown", "keyUp"]) await command("Input.dispatchKeyEvent", { type, key: "ArrowLeft", code: "ArrowLeft" }, sessionId);
+    await settled();
+    const rail = await box("[data-side-panel]");
+    assert.equal(rail.width, full + 24);
+    await click('[data-side-block="files"] [data-side-close]');
+    await waitFor("document.body.dataset.sideOpen !== 'true'");
+    await click(opener);
+    await waitFor("!!document.querySelector('#mt-contents[data-pinned][open]')");
+    await settled();
+    assert.deepEqual(await box("#mt-contents"), rail);
+    await centered(line);
+    await shot("manual-rail");
+    await click("#mt-contents [data-ref-close]");
+  });
+
   await t.test("a work item still opens and reopens its own contents without a toolbar entry", async () => {
     await selectMatter(browser, item.item_id, name);
     const opened = `document.querySelector('[data-side-block="item-contents"] [data-ic-add="${item.item_id}"]')?.checkVisibility()`;
     await waitFor(opened);
     assert.equal(await evaluate("!!document.querySelector('[data-side-tool=item-contents]')"), false);
+    await settled();
+    await centered(".ml-item-page-head");
     await shot("11-matter");
     await click('[data-side-block="item-contents"] [data-side-close]');
     await waitFor(`!${opened} && document.querySelector('[data-item-page-contents]')?.checkVisibility()`);
+    await settled();
+    await centered(".ml-item-page-head");
     await click("[data-item-page-contents]");
     await waitFor(opened);
   });

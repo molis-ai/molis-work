@@ -171,8 +171,9 @@ function assistantScene(ports: DelegationPorts, { hear, stopping, ended }: { hea
           else if (!material.terminal) left_out.push(title);
         }
       };
+      const seen = (run_id: string) => adapter.read({ session_id: parent.session_id!, run_id }).catch(() => null);
       for (const round of roundsBehind(rounds)) {
-        const view = await adapter.read({ session_id: parent.session_id, run_id: round.run_id }).catch(() => null), opened = view?.original_input?.written_by === "person" ? view.original_input.text : round.text;
+        const view = await seen(round.run_id), opened = view?.original_input?.written_by === "person" ? view.original_input.text : round.text;
         if (!round.written_by && opened.trim()) await brought(view?.original_input?.ref.input_id ?? round.run_id, opened, round.run_id, round.materials);
         for (const { steer, text } of view?.turns ?? []) {
           const added = steer && steer.state !== "withdrawn" ? personalInputText(text, steer) : undefined;
@@ -185,7 +186,7 @@ function assistantScene(ports: DelegationPorts, { hear, stopping, ended }: { hea
       const [first] = rounds, begun = (id: string) => store.delegatedBy(actorId, work(parent), "any").some(({ work_id }) => store.rounds(work_id).some(round => (round.materials as readonly ReadMaterial[]).some(({ handed_over }) => handed_over?.handoff_id === id)));
       if (begins && to !== undefined && said.length && first && !roundsBehind(rounds).includes(first)) for (const material of first.materials as readonly ReadMaterial[]) {
         if (material.handed_over?.plugin_id !== to || begun(material.handed_over.handoff_id)) continue;
-        if (await ports.givenText(work(parent), material) === undefined) left_out.push(material.title); else materials.push({ input_id: said.at(-1)!.input_id, title: material.title, at: JSON.stringify([first.run_id, null, material.material_id]) });
+        if (await ports.givenText(work(parent), material) === undefined) left_out.push(material.title); else materials.push({ input_id: (await seen(first.run_id))?.original_input?.ref.input_id ?? first.run_id, title: material.title, at: JSON.stringify([first.run_id, null, material.material_id]) });
       }
       return said.length ? { said, ...(materials.length ? { materials } : {}), ...(skills.size ? { skills: [...skills.values()] } : {}), ...(left_out.length ? { left_out } : {}) } : undefined;
     },

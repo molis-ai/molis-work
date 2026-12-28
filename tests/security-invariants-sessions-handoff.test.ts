@@ -242,6 +242,21 @@ test("S-sessions-control-person: what a handed-over session says goes with a par
     assert.ok(given[1]!.includes("按钮别用蓝色") && given[1]!.includes("圆角 8px"), "both remarks reached it");
     assert.doesNotMatch(given[1]!, new RegExp(SAID, "u"));
   });
+  await t.test("the one they chose, also when their remark first found that part ended and it is called back for it", async t => {
+    const given: string[] = [];
+    let id = "";
+    const call = (more: object = {}): Reply => async () => ({ name: "follow-up-delegated-work", input: { work_id: (await b.part(id))!.work_id, ...more } });
+    const b = await bench(t, { assistant: [() => "圆角要多大？", () => HAND, () => "交出去了。", () => "都好了。", call(), call({ text: "把颜色改掉" }), () => "转过去了。", () => "都好了。"],
+      maker: [said => { given.push(said); return "改好了。"; }, said => { given.push(said); return "也改好了。"; }] }, { handedSession: async () => SAID });
+    id = await b.send("接着做", {}, brought(TAKER));
+    await b.ended(id, 1);
+    await b.service.send({ work_id: id, text: "页面请你改一处", written_by: "page", request_id: randomUUID() } as never, { project_ref: PROJECT });
+    await b.allow(id);
+    await b.ended(id, 3);
+    await b.say("按钮别用蓝色", id);
+    await b.ended(id, 5);
+    assert.deepEqual(given.map(said => [said.split(SAID).length - 1, said.includes("按钮别用蓝色")]), [[0, false], [1, true]]);
+  });
   for (const [whom, chosen] of [["another plugin", "another"], ["the Assistant alone", undefined]] as const) await t.test(`not when they chose ${whom}`, async t => {
     const told: string[] = [];
     const b = await bench(t, { assistant: [() => HAND, said => { told.push(said); return "只能我自己来。"; }], maker: [] }, { handedSession: async () => { throw new Error("not asked for"); } });

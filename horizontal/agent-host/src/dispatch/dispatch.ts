@@ -437,7 +437,8 @@ async function unread(scene: DispatchScene, from: DispatchConversation, { id, se
 const untold = async (scene: DispatchScene, from: DispatchConversation, handout: AgentHandout, part: DispatchConversation, begins?: "begins"): Promise<AgentHandoutOriginal | undefined> => {
   const { told_inputs = [] } = handout, original = await scene.original?.(from, part.taken?.plugin_id, begins), fresh = <T extends { readonly input_id: string }>(rows: readonly T[] = []) => rows.filter(({ input_id }) => !told_inputs.includes(input_id));
   const said = fresh(original?.said), materials = fresh(original?.materials), skills = fresh(original?.skills), left = begins && await unread(scene, from, part, handout);
-  const since = said.length ? { said, ...(materials.length ? { materials } : {}), ...(skills.length ? { skills } : {}), ...(original?.left_out ? { left_out: original.left_out } : {}) } : undefined;
+  // What an earlier message of theirs still owes the part comes with none of these words, so it also goes with what was kept.
+  const since = said.length || left && materials.length ? { said, ...(materials.length ? { materials } : {}), ...(skills.length ? { skills } : {}), ...(original?.left_out ? { left_out: original.left_out } : {}) } : undefined;
   return left && since ? together(left, since) : left ?? since;
 };
 

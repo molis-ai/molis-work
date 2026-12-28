@@ -53,8 +53,25 @@ test("a write may replace only a current file or none: another version or a dama
     const file = place(home, join("conf", name), value), before = sha256(file);
     assert.throws(() => assertVersionedFileWritable(SETTINGS, file, home),
       { code: "storage.schema_version_mismatch", details: { path: join("conf", name), found, expected: 3 },
-        text_key: "workbench.storage.error.version-mismatch", text_args: { store: join("conf", name), found, expected: 3 } }, name);
+        ...found === 0
+          ? { text_key: "workbench.storage.error.format-unreadable", text_args: { store: join("conf", name) } }
+          : { text_key: "workbench.storage.error.version-mismatch", text_args: { store: join("conf", name), found, expected: 3 } } }, name);
     assert.equal(sha256(file), before, name);
   }
   assert.deepEqual(readdirSync(join(home, "conf")).sort(), ["bad.json", "newer.json", "older.json"], "and nothing is left beside them");
+});
+
+test("malformed UTF-8 inside a JSON string cannot be saved over, but a real replacement character stays intact", t => {
+  const home = directory(t);
+  const value = { version: 3, name: "文字\uFFFD", size: 1 };
+  const path = place(home, "draft.json", value);
+  assert.deepEqual(readVersionedFile(SETTINGS, path), { status: "current", value });
+  const damaged = Buffer.concat([Buffer.from('{"version":3,"name":"文字'), Buffer.of(0xff), Buffer.from('","size":1}')]);
+  writeFileSync(path, damaged);
+  assert.deepEqual(readVersionedFile(SETTINGS, path), { status: "unreadable" });
+  assert.throws(() => assertVersionedFileWritable(SETTINGS, path, home), {
+    code: "storage.schema_version_mismatch", details: { path: "draft.json", found: 0, expected: 3 },
+    text_key: "workbench.storage.error.format-unreadable", text_args: { store: "draft.json" },
+  });
+  assert.deepEqual(readFileSync(path), damaged);
 });

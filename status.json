@@ -1,6 +1,6 @@
 {
-  "revision": "6d6d0e869714e7eb14238536a8494920e76c79a1",
-  "generatedAt": "2026-12-28T10:06:33Z",
+  "revision": "5e318860c9cb5b0978d081681363206d2ae20e44",
+  "generatedAt": "2026-12-28T10:25:28Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 5,
@@ -8976,7 +8976,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/6d6d0e869714e7eb14238536a8494920e76c79a1/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/5e318860c9cb5b0978d081681363206d2ae20e44/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10166,24 +10166,8 @@
       "title": "修复 Jelly 日程和随手记的保存、撤销与跨时区显示，校准三语提示"
     },
     {
-      "number": 4256,
-      "title": "接入外部工具时保留其他服务的配置，按实际凭据和当前语言显示变更"
-    },
-    {
-      "number": 4258,
-      "title": "校验安装入口和技能的文件类型，修复被目录或链接替换的程序文件"
-    },
-    {
-      "number": 4259,
-      "title": "卸载时拒绝空白确认和过期项目清单，明确永久删除范围"
-    },
-    {
       "number": 4260,
       "title": "问题记录保留原文和草稿，说明截图未发送的原因"
-    },
-    {
-      "number": 4262,
-      "title": "避免迟到的文档点击关闭刚重新打开的助理对话"
     },
     {
       "number": 4264,

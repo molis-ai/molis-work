@@ -2,10 +2,70 @@
 use crate::auth::{Credentials, space_id};
 use crate::error::{ApiResult, Failure, require};
 use crate::{admission, http};
-use serde_json::Value;
+use serde_json::{Map, Value};
 use worker::*;
 
 const OFFLINE: Failure = Failure(503, "BILLING_UNAVAILABLE");
+
+fn idempotency_key(value: Option<&str>) -> ApiResult<&str> {
+    let key = value.ok_or(Failure(400, "INVALID_REQUEST"))?;
+    require(
+        (8..=128).contains(&key.len())
+            && key
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-'),
+        400,
+        "INVALID_REQUEST",
+    )?;
+    Ok(key)
+}
+
+fn valid_order_text(value: &Value) -> ApiResult<&str> {
+    let text = value.as_str().ok_or(Failure(400, "INVALID_REQUEST"))?;
+    require(
+        !text.is_empty()
+            && text.len() <= 128
+            && text.trim() == text
+            && !text.chars().any(char::is_control),
+        400,
+        "INVALID_REQUEST",
+    )?;
+    Ok(text)
+}
+
+fn create_order_body(raw: &[u8]) -> ApiResult<String> {
+    let value: Value = serde_json::from_slice(raw).map_err(|_| Failure(400, "INVALID_REQUEST"))?;
+    let object = value.as_object().ok_or(Failure(400, "INVALID_REQUEST"))?;
+    require(
+        object
+            .keys()
+            .all(|key| matches!(key.as_str(), "planId" | "interval" | "billingTimeZone")),
+        400,
+        "INVALID_REQUEST",
+    )?;
+    let plan_id = valid_order_text(
+        object
+            .get("planId")
+            .ok_or(Failure(400, "INVALID_REQUEST"))?,
+    )?;
+    let interval = match object
+        .get("interval")
+        .and_then(Value::as_str)
+        .ok_or(Failure(400, "INVALID_REQUEST"))?
+    {
+        "MONTH" => "MONTH",
+        "YEAR" => "YEAR",
+        _ => return Err(Failure(400, "INVALID_REQUEST")),
+    };
+    let mut sanitized = Map::new();
+    sanitized.insert("planId".into(), Value::String(plan_id.into()));
+    sanitized.insert("interval".into(), Value::String(interval.into()));
+    if let Some(raw_tz) = object.get("billingTimeZone") {
+        let tz = valid_order_text(raw_tz)?;
+        sanitized.insert("billingTimeZone".into(), Value::String(tz.into()));
+    }
+    serde_json::to_string(&Value::Object(sanitized)).map_err(|_| Failure(400, "INVALID_REQUEST"))
+}
 
 fn route(method: Method, path: &str) -> ApiResult<&str> {
     match (method, path.strip_prefix("/v1/billing/")) {
@@ -87,14 +147,11 @@ pub(crate) async fn handle(mut req: Request, env: Env) -> ApiResult<Response> {
     headers.set("X-Molis-Work-Subject", &subject)?;
     let mut init = RequestInit::new();
     if write {
-        let idem = req
-            .headers()
-            .get("Idempotency-Key")?
-            .ok_or(Failure(400, "INVALID_REQUEST"))?;
-        headers.set("Idempotency-Key", &idem)?;
+        let raw_idem = req.headers().get("Idempotency-Key")?;
+        let idem = idempotency_key(raw_idem.as_deref())?;
+        headers.set("Idempotency-Key", idem)?;
         headers.set("Content-Type", "application/json")?;
-        let body = String::from_utf8(http::bounded_body(&mut req, 8192).await?)
-            .map_err(|_| Failure(400, "INVALID_REQUEST"))?;
+        let body = create_order_body(&http::bounded_body(&mut req, 8192).await?)?;
         init.with_method(Method::Post).with_body(Some(body.into()));
     }
     let request = Request::new_with_init(
@@ -147,5 +204,89 @@ mod tests {
             );
         }
         Ok(())
+    }
+
+    #[test]
+    fn idempotency_key_requires_bounded_ascii_token() {
+        assert_eq!(
+            idempotency_key(Some("550e8400-e29b-41d4-a716-446655440000")),
+            Ok("550e8400-e29b-41d4-a716-446655440000")
+        );
+        assert_eq!(idempotency_key(Some("AbCd_012")), Ok("AbCd_012"));
+        let max_len = "a".repeat(128);
+        assert_eq!(idempotency_key(Some(&max_len)), Ok(max_len.as_str()));
+
+        let too_long = "a".repeat(129);
+        for bad in [
+            None,
+            Some(""),
+            Some("short_7"),
+            Some(too_long.as_str()),
+            Some("has space_1"),
+            Some("bad/slash_1"),
+            Some("bad:colon_1"),
+            Some("line\r\nbreak"),
+            Some("non_ascii_é"),
+        ] {
+            assert_eq!(idempotency_key(bad), Err(Failure(400, "INVALID_REQUEST")));
+        }
+    }
+
+    #[test]
+    fn create_order_body_whitelists_and_reserializes_fields() {
+        let minimal = create_order_body(br#"{"planId":"sync-personal","interval":"MONTH"}"#)
+            .expect("valid minimal order");
+        let parsed: Value = serde_json::from_str(&minimal).expect("valid json");
+        assert_eq!(
+            parsed,
+            serde_json::json!({"planId": "sync-personal", "interval": "MONTH"})
+        );
+
+        let with_tz = create_order_body(
+            br#"{"planId":"pro","interval":"YEAR","billingTimeZone":"Asia/Shanghai"}"#,
+        )
+        .expect("valid order with timezone");
+        let parsed: Value = serde_json::from_str(&with_tz).expect("valid json");
+        assert_eq!(
+            parsed,
+            serde_json::json!({"planId": "pro", "interval": "YEAR", "billingTimeZone": "Asia/Shanghai"})
+        );
+
+        let long_plan = format!(r#"{{"planId":"{}","interval":"MONTH"}}"#, "p".repeat(129));
+        let long_tz = format!(
+            r#"{{"planId":"pro","interval":"MONTH","billingTimeZone":"{}"}}"#,
+            "z".repeat(129)
+        );
+        for bad in [
+            br#"{"planId":"pro","interval":"MONTH","amountMinor":"1"}"#.as_slice(),
+            br#"{"planId":"pro","interval":"MONTH","ownerId":"victim"}"#.as_slice(),
+            br#"{"planId":"pro","interval":"MONTH","ownerKind":"TENANT"}"#.as_slice(),
+            br#"{"planId":"pro","interval":"MONTH","product":"OTHER"}"#.as_slice(),
+            br#"{"planId":"pro","interval":"MONTH","status":"PAID"}"#.as_slice(),
+            br#"{"planId":"pro","interval":"DAY"}"#.as_slice(),
+            br#"{"planId":"pro","interval":"month"}"#.as_slice(),
+            br#"{"planId":"","interval":"MONTH"}"#.as_slice(),
+            br#"{"planId":"  ","interval":"MONTH"}"#.as_slice(),
+            br#"{"planId":" pro ","interval":"MONTH"}"#.as_slice(),
+            br#"{"planId":"pro\n","interval":"MONTH"}"#.as_slice(),
+            br#"{"interval":"MONTH"}"#.as_slice(),
+            br#"{"planId":"pro"}"#.as_slice(),
+            br#"{"planId":123,"interval":"MONTH"}"#.as_slice(),
+            br#"{"planId":"pro","interval":"MONTH","billingTimeZone":""}"#.as_slice(),
+            br#"{"planId":"pro","interval":"MONTH","billingTimeZone":null}"#.as_slice(),
+            br#"{"planId":"pro","interval":"MONTH","billingTimeZone":"UTC\n"}"#.as_slice(),
+            br#"[]"#.as_slice(),
+            br#"null"#.as_slice(),
+            b"not-json".as_slice(),
+            long_plan.as_bytes(),
+            long_tz.as_bytes(),
+        ] {
+            assert_eq!(
+                create_order_body(bad),
+                Err(Failure(400, "INVALID_REQUEST")),
+                "expected rejection for {:?}",
+                String::from_utf8_lossy(bad)
+            );
+        }
     }
 }

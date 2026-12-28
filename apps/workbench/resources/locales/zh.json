@@ -2628,6 +2628,7 @@
     "workbench.subscription.loading": "正在加载…",
     "workbench.subscription.saving": "正在创建订单…",
     "workbench.subscription.empty": "还没有相关记录",
+    "workbench.subscription.empty-loaded": "已加载的记录中没有匹配项，可继续加载更多。",
     "workbench.subscription.retry": "重试",
     "workbench.subscription.offline": "暂时无法获取订阅信息，请稍后重试。",
     "workbench.subscription.nocatalog": "暂时无法获取套餐，请刷新重试。",

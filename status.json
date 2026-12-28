@@ -1,6 +1,6 @@
 {
-  "revision": "2266f1a3619c2b7323bf25e6a94c8eee2d4c2e12",
-  "generatedAt": "2026-12-28T12:02:24Z",
+  "revision": "2630f2773b408c569ae55d4d2f152d840ebc4463",
+  "generatedAt": "2026-12-28T12:06:52Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 5,
@@ -8978,7 +8978,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/2266f1a3619c2b7323bf25e6a94c8eee2d4c2e12/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/2630f2773b408c569ae55d4d2f152d840ebc4463/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10814,6 +10814,10 @@
     {
       "number": 4513,
       "title": "合并插件目录和页头的重复样式，恢复共用资源预算"
+    },
+    {
+      "number": 4514,
+      "title": "订阅阅读页区分来源类型和手工标签"
     }
   ]
 }

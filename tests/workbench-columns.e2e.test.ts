@@ -294,7 +294,17 @@ test("workbench columns in the project chooser, a published reference and an eve
         await b.click("[data-side-tool=tasks]");
       await b.waitFor(`(document.body.dataset.sideOpen === 'true') === ${open}`);
       await b.evaluate(settle);
-      checkColumn("chooser", await b.evaluate<Edges>(measure(".chooser")), 560, 1240);
+      checkColumn("chooser", await b.evaluate<Edges>(measure(".chooser")), 420, 1380);
+      if (open) {
+        await b.setViewport(1440, 990);
+        await b.evaluate(settle);
+        const right = await b.evaluate<number>("document.querySelector('.arrival-stage').getBoundingClientRect().right - 22");
+        assert.ok(right < 1200, "the tool now touches the centered project list");
+        checkColumn("chooser beside a tool", await b.evaluate<Edges>(measure(".chooser")), right - 960, right);
+        await b.setViewport(1800, 990);
+        await b.evaluate(settle);
+        checkColumn("restored chooser", await b.evaluate<Edges>(measure(".chooser")), 420, 1380);
+      }
     }
   });
   await t.test("artifact version", async () => {

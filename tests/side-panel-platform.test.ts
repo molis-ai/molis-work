@@ -642,13 +642,13 @@ test("S-side-panel-file-url-xss (C-05/C-10): Host strips untrusted plugin url/ra
   });
   let contentReply: Record<string, unknown> = { content: null };
   const page = vm.createContext({
-    URL, AbortSignal, requestAnimationFrame: (cb: FrameRequestCallback) => cb(0),
-    window: { molisMediaZoom: (view: unknown, picture: unknown) => {
+    URL, AbortController, AbortSignal, requestAnimationFrame: (cb: FrameRequestCallback) => cb(0),
+    window: Object.assign(new EventTarget(), { molisMediaZoom: (view: unknown, picture: unknown) => {
       assert.equal(view, viewport);
       assert.equal(picture, image);
       zooms++;
       return { dispose: () => disposed++ };
-    } },
+    } }),
     location: { origin: "http://127.0.0.1:4173" },
     document: {
       documentElement: {},
@@ -660,9 +660,15 @@ test("S-side-panel-file-url-xss (C-05/C-10): Host strips untrusted plugin url/ra
         list.push(fn);
         docListeners.set(type, list);
       },
+      removeEventListener: (type: string, fn: (event: { detail?: unknown }) => void) => {
+        docListeners.set(type, docListeners.get(type)?.filter(item => item !== fn) ?? []);
+      },
     },
     setTimeout, clearTimeout, ResizeObserver: class { observe() {} },
-    molisWorkRequest: Object.assign(async (path: string) => {
+    molisWorkRequest: Object.assign(async (path: string, options?: { signal: AbortSignal }) => {
+      if (path === "/api/events") return new Promise<void>(resolve => {
+        options!.signal.addEventListener("abort", () => resolve(), { once: true });
+      });
       if (path.includes("/api/side/files/sources")) {
         return {
           sources: [{
@@ -787,6 +793,8 @@ test("S-side-panel-file-url-xss (C-05/C-10): Host strips untrusted plugin url/ra
   reading.abort();
   assert.equal(disposed, 3, "revoke the image zoom without waiting for the next preview");
   assert.equal(returns, 0, "a withdrawn source cannot restore a stale conversation");
+  await dispatchSideShown({ tab: "files", open: false });
+  assert.equal(docListeners.get("visibilitychange")?.length, 0, "closing the files panel releases its event listener");
 });
 
 test("P1-22: side-panel knowledge card save failure preserves Save/Cancel buttons and read failures are not silently swallowed", async () => {

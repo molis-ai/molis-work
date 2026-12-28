@@ -662,7 +662,7 @@ test("BFP-01 / BL-131: updating 20 Inbox suggestions reads only the judged entri
       },
       Element: InboxDomNode,
       CSS: { escape: (v: string) => v },
-      molisWorkRequest: uiRequest,
+      molisWorkRequest: Object.assign(uiRequest, { text: (error: unknown) => error instanceof Error ? error.message : String(error) }),
       sessionStorage: { getItem: (k: string) => storage.get(k) ?? null, setItem: (k: string, v: string) => storage.set(k, v) },
       crypto: globalThis.crypto,
       URL, URLSearchParams, AbortController, AbortSignal, DOMException,
@@ -690,7 +690,7 @@ test("BFP-01 / BL-131: updating 20 Inbox suggestions reads only the judged entri
       onRefresh: () => () => {},
       // The notice is the page's toast, once the suggestions it speaks of are drawn.
       showToast: (msg: string, options?: { tone?: string }) => {
-        if (options?.tone === "error") throw new Error("unexpected inbox toast error: " + msg);
+        if (options?.tone === "error") return notice.reject(new Error("unexpected inbox toast error: " + msg));
         if (msg === readText("inbox.client.suggestions-updated-review-each-item-choose-its-next")) notice.resolve(body.querySelectorAll(".inbox-next-suggestion").length);
       },
       invokeAction: async (ref: { capability_id: string }, input: { entry_keys?: readonly string[] }) => {
@@ -721,6 +721,9 @@ test("BFP-01 / BL-131: updating 20 Inbox suggestions reads only the judged entri
     assert.equal(evalBtn.disabled, false);
     evalBtn.click();
 
+    // Cancelling the page suppresses the toast. Release the wait so the finally block can close the local server.
+    life.signal.throwIfAborted();
+    life.signal.addEventListener("abort", () => notice.reject(life.signal.reason), { once: true });
     const noticeWrittenAtSuggestions = await notice.promise;
     await progress.probe;
     assert.equal(progress.error, undefined);

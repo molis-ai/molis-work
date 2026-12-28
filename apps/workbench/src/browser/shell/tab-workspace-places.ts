@@ -1,3 +1,4 @@
+import type { DirectoryPageQuery } from "@molis-ai/molis-work-contracts/platform/workbench-directory";
 import { editable, historyShortcut } from "../browser-utils.js";
 import type { Pane, Tab, Workspace } from "./ports.js";
 
@@ -628,6 +629,7 @@ export function bindPlaceShortcuts(workspace: ShortcutsWorkspace) {
 }
 
 export interface SurfaceSelection {
+  directory?: DirectoryPageQuery;
   surface?: string;
   id?: string;
   panel?: string;

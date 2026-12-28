@@ -361,6 +361,17 @@ export const GOAL_CANVAS_STYLES = `
     .goal-canvas-shell { --goal-toolbar-h: calc(40px + 2 * var(--control-h, 32px)); }
     body.immersive-workbench [data-goal-stage-chrome] [data-tree-filter-trigger] { width: 38px; min-width: 38px; }
   }
+  @container plugin-stage (max-width: 760px) {
+    body.immersive-workbench .goal-stage-list { --goal-row-h: 46px; }
+    body.immersive-workbench .goal-stage-list .tree-leading { padding-left: min(calc(var(--tree-depth, 0) * 10px), 20%); gap: 0; }
+    body.immersive-workbench .goal-stage-list .tree-leading :is(.tree-toggle, .tree-guide) { width: 44px; height: 44px; }
+    body.immersive-workbench .goal-stage-list .tree-presentation-name .mw-presentation__tag { block-size: auto; padding-block: 0; }
+    body.immersive-workbench .goal-stage-list .tree-presentation-name .mw-presentation__tag > strong,
+    body.immersive-workbench .goal-stage-list .tree-title-line strong {
+      display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
+      white-space: normal; overflow-wrap: anywhere; line-height: 18px;
+    }
+  }
   @media (pointer: coarse) {
     /* The switch has 4px of padding above and below its 44px controls. */
     .goal-canvas-shell { --goal-toolbar-h: 148px; }

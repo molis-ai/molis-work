@@ -1,6 +1,6 @@
 {
-  "revision": "fd2f9a4bafbfe98b8ea049ab944a3289eb05d7bf",
-  "generatedAt": "2026-12-28T15:49:06Z",
+  "revision": "9290f68a8c722ed313a30bf7b0ccf53fcbf3ded8",
+  "generatedAt": "2026-12-28T15:52:11Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 6,
@@ -8984,7 +8984,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/fd2f9a4bafbfe98b8ea049ab944a3289eb05d7bf/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/9290f68a8c722ed313a30bf7b0ccf53fcbf3ded8/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10196,14 +10196,6 @@
     {
       "number": 4470,
       "title": "问题记录 · 统一目录查找与详情返回"
-    },
-    {
-      "number": 4477,
-      "title": "门禁 · 全仓工作区包禁止生产代码回引 ./testing 测试入口"
-    },
-    {
-      "number": 4478,
-      "title": "修复 Goals/Git 草稿 T7 团队撤销增量恢复与 Goals 读失败后提交清理"
     },
     {
       "number": 4480,

@@ -29,7 +29,7 @@ const REGISTRATION_RETRY_MS = [300, 1000, 2000];
 /** The installation renders editable documents inert until their first account registration succeeds. */
 function accountRegistration(retry: () => Promise<void>) {
   let pending = document.body.hasAttribute("data-account-registering");
-  let dialog: HTMLDialogElement | undefined, retryButton: HTMLButtonElement | undefined;
+  let prompt: { dialog: HTMLDialogElement; message: HTMLParagraphElement; button: HTMLButtonElement } | undefined;
   let retries = 0, timer: ReturnType<typeof setTimeout> | undefined;
   return {
     get pending() { return pending; },
@@ -47,33 +47,35 @@ function accountRegistration(retry: () => Promise<void>) {
       clearTimeout(timer);
       document.body.removeAttribute("data-account-registering");
       document.body.inert = false;
-      dialog?.close(); dialog?.remove(); dialog = undefined; retryButton = undefined;
+      prompt?.dialog.close(); prompt?.dialog.remove(); prompt = undefined;
     },
     failure() {
       if (!pending) return;
       clearTimeout(timer);
       retries = REGISTRATION_RETRY_MS.length;
-      if (retryButton) retryButton.disabled = false;
-      if (!dialog) {
-        dialog = document.createElement("dialog");
+      if (!prompt) {
+        const dialog = document.createElement("dialog");
         dialog.className = "mw-account-popover";
         dialog.style.cssText = "inset:0;margin:auto";
-        dialog.setAttribute("aria-label", uiText.text("workbench.account-registration.request-failed-please-try-again"));
+        dialog.setAttribute("aria-label", uiText.text("workbench.account-registration.sign-in-status"));
         dialog.addEventListener("cancel", event => event.preventDefault());
         const message = document.createElement("p"), button = document.createElement("button");
-        message.textContent = uiText.text("workbench.account-registration.account-status-unavailable-right-now");
+        message.setAttribute("role", "status");
         button.type = "button"; button.className = "mw-btn mw-btn--secondary"; button.textContent = uiText.text("common.control.retry");
         button.dataset.accountRegistrationRetry = "";
-        retryButton = button;
         button.addEventListener("click", () => {
           button.disabled = true;
+          message.textContent = uiText.text("workbench.account-registration.checking");
           retries = 0;
           void retry();
         });
+        prompt = { dialog, message, button };
         dialog.append(message, button); document.body.append(dialog);
       }
+      prompt.message.textContent = uiText.text("workbench.account-registration.account-status-unavailable-right-now");
+      prompt.button.disabled = false;
       // A modal dialog can receive input while the business document remains inert.
-      if (!dialog.open) dialog.showModal();
+      if (!prompt.dialog.open) prompt.dialog.showModal();
     },
   };
 }

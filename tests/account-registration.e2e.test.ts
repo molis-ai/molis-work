@@ -165,12 +165,18 @@ test('ASR-04 first installation page stays inert until registration, while its r
       const retry = "document.querySelector('dialog[open] [data-account-registration-retry]')";
       await openUnanswered(9);
       await browser.waitFor(`window.busyProbe?.asked === 4 && ${retry}`);
+      const status = "document.querySelector('dialog[open] [role=status]')?.innerText";
+      const failure = await browser.evaluate(status);
+      assert.ok(failure, 'the modal explains why the page is still locked');
       assert.deepEqual(await browser.evaluate(`(() => {
         const button = ${retry};
         button.click(); button.click();
         return [button.disabled, document.body.inert];
       })()`), [true, true]);
+      const checking = await browser.evaluate(status);
+      assert.ok(checking && checking !== failure, 'the status changes while retrying instead of continuing to report failure');
       await browser.waitFor(`window.busyProbe.asked === 8 && ${retry} && !${retry}.disabled`);
+      assert.equal(await browser.evaluate(status), failure, 'the failure returns with the retry button');
       assert.deepEqual(await browser.evaluate("[window.busyProbe.dialogs,document.body.inert]"), [1, true]);
       await browser.evaluate(`${retry}.click()`);
       await browser.waitFor(`${registered} && !${retry}`);

@@ -1,4 +1,4 @@
-import { blobFromBytes, pageCaller, subjectContextPage, pageByKey, defineErrorCodes, definePlugin, pollingSource, defineAction, bindActionHandler, bindOwnerPluginAction, bindPluginActionRoute, bindArtifactPreview, directoryList } from "@molis-ai/molis-work-plugin-sdk";
+import { blobFromBytes, pageCaller, subjectContextPage, pageByKey, defineErrorCodes, definePlugin, pollingSource, defineAction, bindActionHandler, bindOwnerPluginAction, bindPluginActionRoute, bindArtifactPreview, directoryList, localDate } from "@molis-ai/molis-work-plugin-sdk";
 import { t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { defineStateMachine } from "@molis-ai/molis-work-plugin-sdk/state-machine";
 import manifest from "./manifest.json" with { type: "json" };
@@ -188,6 +188,13 @@ function sampleNotes(storage, projectDatabase, pluginId, materials, due) {
       input, 50, note => note.id, pageCaller(caller), ["sample-notes"]),
     // What the workbench's one directory lists while this plugin's page is in front: names only, in the plugin's own order.
     "directory.list": (_caller, input) => directoryList([{ rows: read().notes.map(({ id, title }) => ({ id, title })) }], input.limit),
+    // What another page may show of these notes (`presentation.blocks`): figures by day. The platform picks the looks they can take and draws them.
+    "presentation.daily": () => {
+      const days = new Map();
+      for (const { made_at } of read().notes) if (made_at) { const day = localDate(new Date(made_at)); days.set(day, (days.get(day) ?? 0) + 1); }
+      return { as_of: new Date().toISOString(), unit: { key: "notes.presentation.daily-unit" },
+        points: [...days].sort(([left], [right]) => left < right ? -1 : 1).map(([day, value]) => ({ name: { literal: day }, value, at: day })) };
+    },
     "notes.read": (caller, input) => {
       const state = read(), note = find(state, input.subject_id);
       return subjectContextPage({ subject: { kind: NOTE, id: note.id }, revision: String(state.revision), title: note.title, content: note.text ?? "", open: { surface: pluginId, id: note.id } }, input, caller);

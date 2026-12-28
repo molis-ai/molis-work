@@ -1,7 +1,7 @@
 import { EFFECT_CLASSES, type ActionDefinition, type EffectClass } from "../platform/actions.js";
 import { ACTION_SUBJECT_SCHEMA, inputSchemaFor, type ActionSubject } from "../platform/action-types-meta.js";
 import { SKILL_APPLIES_TO_SCHEMA } from "../platform/plugin-agent.js";
-import { HOME_PLATFORM_BLOCKS, PRESENTATION_FIELD_ROLES, PRESENTATION_FORM_KINDS, PRESENTATION_LEDE_SENTENCES_SCHEMA, PRESENTATION_OUTLINE_NODE_SCHEMA, PRESENTATION_VALUE_STATES, SURFACE_SLOT_KINDS, type FieldRole, type FormKind, type HomePlatformBlock, type PresentationLedeSentence, type PresentationStartForm, type PresentationValueState, type SurfaceSlotKind } from "../platform/presentation.js";
+import { HOME_PLATFORM_BLOCKS, PRESENTATION_BLOCK_GIVES, PRESENTATION_BLOCK_LOOKS, PRESENTATION_FIELD_ROLES, PRESENTATION_FORM_KINDS, PRESENTATION_LEDE_SENTENCES_SCHEMA, PRESENTATION_OUTLINE_NODE_SCHEMA, PRESENTATION_VALUE_STATES, SURFACE_SLOT_KINDS, type PresentationBlockAnswer, type PresentationBlockDeclaration, type PresentationBlockGives, type PresentationBlockLook, type FieldRole, type FormKind, type HomePlatformBlock, type PresentationLedeSentence, type PresentationStartForm, type PresentationValueState, type SurfaceSlotKind } from "../platform/presentation.js";
 import { OWNED_TEXT_REF_SCHEMA, type OwnedTextRef } from "../platform/ui-surface-types.js";
 import { CONTEXT_RELATION_TYPES, type ContextRelationType } from "../modules/context-ledger.js";
 import { SKILL_SELECTION_SCHEMA, SKILLS_READ_PERMISSION, type SkillCatalogEntry } from "./skills.js";
@@ -203,7 +203,31 @@ export interface SurfaceSkillCandidate extends SurfaceCandidateWords, Pick<Skill
   skill: SkillCatalogEntry["ref"];
 }
 
+/** One block an enabled plugin offers here (decision 132): what a page can put, whoever wrote the plugin. */
+export interface SurfaceBlockOffer extends Pick<PresentationBlockDeclaration, "gives" | "of" | "look"> {
+  readonly plugin_id: string;
+  readonly block_id: string;
+  readonly title: OwnedTextRef;
+}
+/** A block where a page has put it: which one, about which object, in which of its variants. */
+export interface SurfaceBlockRequest { plugin_id: string; block_id: string; subject?: ActionSubject; choice?: string }
+/**
+ * `disabled`: its plugin is off here. `unoffered`: no plugin here offers it (removed, or gone from a new version). `answer` is the owner's,
+ * with its words still unbound: `owner_prefix` binds them where they are drawn. `looks` are those this answer can take.
+ */
+export type SurfaceBlockResult =
+  | { state: "ok"; title: OwnedTextRef; gives: PresentationBlockGives; owner_prefix: string; answer: PresentationBlockAnswer; looks: PresentationBlockLook[] }
+  | { state: "forbidden" | "deleted" | "unreadable" | "disabled" | "unoffered"; title?: OwnedTextRef };
+
 const text = { type: "string", minLength: 1 } as const;
+const BLOCK_GIVES = { enum: PRESENTATION_BLOCK_GIVES } as const;
+const BLOCK_LOOK = { enum: Object.values(PRESENTATION_BLOCK_LOOKS).flat() };
+const BLOCK_OFFER_SCHEMA = { type: "object", required: ["plugin_id", "block_id", "title", "gives"],
+  properties: { plugin_id: text, block_id: text, title: OWNED_TEXT_REF_SCHEMA, gives: BLOCK_GIVES, of: text, look: BLOCK_LOOK } };
+const BLOCK_REQUEST_SCHEMA = { type: "object", required: ["plugin_id", "block_id"], properties: { plugin_id: text, block_id: text, subject: ACTION_SUBJECT_SCHEMA, choice: text } } as const;
+const BLOCK_RESULT_SCHEMA = { type: "object", required: ["state"], properties: { state: { enum: ["ok", "forbidden", "deleted", "unreadable", "disabled", "unoffered"] },
+  title: OWNED_TEXT_REF_SCHEMA, gives: BLOCK_GIVES, owner_prefix: text, answer: { type: "object" }, looks: { type: "array", items: BLOCK_LOOK } },
+  if: { properties: { state: { const: "ok" } } }, then: { required: ["title", "gives", "owner_prefix", "answer", "looks"] } };
 const SLOT_SCHEMA = { type: "object", required: ["kind"],
   properties: { kind: { enum: SURFACE_SLOT_KINDS }, plugin_id: text, slot_id: text },
   if: { properties: { kind: { const: "plugin-slot" } } }, then: { required: ["plugin_id", "slot_id"] },
@@ -329,6 +353,24 @@ export const surfaceCompositionActions = {
       input_schema: inputSchemaFor<Record<string, never>>()({ type: "object", properties: {} }),
       output_schema: { type: "object", required: ["candidates"], properties: { candidates: { type: "array", items: CANDIDATE_SCHEMA } } } },
   } as ActionDefinition<Record<string, never>, { candidates: SurfaceCandidate[] }>,
+  /** Reads no owner: only what the enabled plugins declare and this caller can read. */
+  blocks: {
+    capability_id: "surfaces.blocks.list",
+    operation: "query",
+    action: { title: "List display blocks", description: "List the figures, charts and pictures that enabled plugins offer to be shown on a page, with what each gives and the kind of object it is about. Read no values.",
+      kind: "query", scope: "project", effect: "read", scheduling: "concurrent", audiences: ["user", "plugin"], permissions: [], subject_kinds: [],
+      input_schema: inputSchemaFor<Record<string, never>>()({ type: "object", properties: {} }),
+      output_schema: { type: "object", required: ["blocks"], properties: { blocks: { type: "array", items: BLOCK_OFFER_SCHEMA } } } },
+  } as ActionDefinition<Record<string, never>, { blocks: SurfaceBlockOffer[] }>,
+  /** Every block is read from its owner with the caller's own permissions; one that fails says so and costs the others nothing. */
+  readBlocks: {
+    capability_id: "surfaces.blocks.read",
+    operation: "query",
+    action: { title: "Read display blocks", description: "Read the current figures or pictures of display blocks, in the order asked for, with the looks each can be drawn in. No changes or model calls.",
+      kind: "query", scope: "project", effect: "read", scheduling: "concurrent", audiences: ["user", "plugin"], permissions: [], subject_kinds: [],
+      input_schema: inputSchemaFor<{ blocks: SurfaceBlockRequest[] }>()({ type: "object", required: ["blocks"], properties: { blocks: { type: "array", items: BLOCK_REQUEST_SCHEMA } } }),
+      output_schema: { type: "object", required: ["results"], properties: { results: { type: "array", items: BLOCK_RESULT_SCHEMA } } } },
+  } as ActionDefinition<{ blocks: SurfaceBlockRequest[] }, { results: SurfaceBlockResult[] }>,
 };
 
 // ---- the person's home layout (batch 113 home cut 1; user 12-06: one layout per person, a change takes effect at once, undo goes back one

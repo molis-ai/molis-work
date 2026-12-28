@@ -373,7 +373,15 @@ export function createFlow(host: FlowHost) {
     again: () => state.unsent ? conv.tell(state.unsent) : state.talk && journeyOf().phase !== "selecting" ? conv.tell(say("workbench.arrange.talk.once-more")) : conv.onward(),
     readAgain: conv.read,
     decide: async () => { page.decide = true; await conv.settle(journeyOf().phase); },
-    where: async () => { choices.personal = !adoption.personal(); await adoption.showPlan(); },
+    where: async () => {
+      choices.personal = !adoption.personal();
+      await adoption.showPlan();
+      const journey = journeyOf();
+      if (journey.pick && journey.phase === "selecting") {
+        journey.pick.personal = choices.personal;
+        await saves.save();
+      }
+    },
     waiting: () => state.sending || awaited() || running(),
     setups, asking, usesFolder: adoption.usesFolder, planAhead, personal: adoption.personal, packAsks: () => Boolean(packAsks()),
     packs: () => state.packs.filter(one => !one.in_use), space: () => state.space, talk: () => state.talk, preview: adoption.preview,

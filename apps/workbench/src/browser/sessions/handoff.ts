@@ -1,4 +1,4 @@
-import type { AssistantExecutorOffer, AssistantSendInput } from "@molis-ai/molis-work-contracts/services/assistant";
+import type { AssistantNameable, AssistantSendInput } from "@molis-ai/molis-work-contracts/services/assistant";
 import type {
   ExternalSessionControlView, ExternalSessionHandoffDraft, ExternalSessionHandoffOriginal, ExternalSessionHandoffReadOutput,
   ExternalSessionHandoffReceiver, ExternalSessionHandoffView, ExternalSessionRow,
@@ -22,8 +22,6 @@ interface Options {
   /** Scrolls the conversation to one entry and marks it; null takes the mark away. */
   showEntry(position: string | null): Promise<string>;
   openSession(sessionKey: string, title: string): void;
-  /** Opens an object on the page of the plugin that owns it. */
-  openItem(pluginId: string, id: string, title: string): void;
   mark(entryId: string, name: string): string;
   /** The bar's button says something else now. */
   changed(): void;
@@ -38,8 +36,8 @@ interface HandoffState {
   row: ExternalSessionRow | null;
   record: ExternalSessionHandoffView | null;
   tools: ExternalSessionHandoffReadOutput["tools"];
-  offers: AssistantExecutorOffer[];
-  theirs: AssistantExecutorOffer[];
+  takers: AssistantNameable[];
+  theirs: AssistantNameable[];
   draft: Draft;
   task: string;
   chosen: string;
@@ -64,9 +62,11 @@ const line = (tone: "quiet" | "progress" | "attention" | "done", key: Label, val
 /** Whether a handoff was started in the project this page is in. */
 const here = (at: ExternalSessionHandoffView) => (at.project_id ?? "") === currentProjectId();
 
-function buildDestinations(offers: AssistantExecutorOffer[], tools: ExternalSessionHandoffReadOutput["tools"], mark: Options["mark"]): Destination[] {
+const pluginOf = ({ id }: AssistantNameable) => id.slice("plugin:".length);
+
+function buildDestinations(takers: AssistantNameable[], tools: ExternalSessionHandoffReadOutput["tools"], mark: Options["mark"]): Destination[] {
   return [
-    ...offers.map(one => ({ key: `plugin:${one.plugin_id}`, to: { kind: "plugin" as const, plugin_id: one.plugin_id }, name: one.title, starts: true, mark: icon("package"), ...(one.problem ? { problem: one.problem } : {}) })),
+    ...takers.map(one => ({ key: one.id, to: { kind: "plugin" as const, plugin_id: pluginOf(one) }, name: one.title, starts: true, mark: icon("package"), ...(one.problem ? { problem: one.problem } : {}) })),
     { key: "assistant", to: { kind: "assistant" }, name: uiText.text("workbench.sessions.handoff.assistant"), starts: true, mark: icon("sparkles") },
     ...tools.map(one => ({ key: `tool:${one.entry_id}`, to: { kind: "tool" as const, entry_id: one.entry_id }, name: one.display_name, starts: one.starts, mark: mark(one.entry_id, one.display_name) })),
   ];
@@ -146,19 +146,16 @@ function updateHandoffSlot(paneEl: HTMLElement, name: string, html: string): voi
   (same ?? el.querySelector<HTMLElement>(".mw-btn--primary:not(:disabled)") ?? paneEl.querySelector<HTMLElement>("h2"))?.focus({ preventScroll: true });
 }
 
-/** Where the work goes on: a session of another tool, a plugin's own page, or the Assistant. */
-async function openHandoffTarget(
+/** Where the work goes on: a session of another tool, or a conversation of the Assistant's, which hands it to the plugin that was chosen. */
+function openHandoffTarget(
   at: ExternalSessionHandoffView,
   openSession: Options["openSession"],
-  openItem: Options["openItem"],
-): Promise<void> {
+): void {
   if (at.target?.kind === "session") { openSession(at.target.id, at.task); return; }
   if (!at.target) return;
   // Its work is in the project it was started in; the same session there leads on to it.
   if (!here(at)) { location.assign(`${at.project_id ? `/projects/${encodeURIComponent(at.project_id)}` : ""}/?${new URLSearchParams({ openPlugin: SESSIONS_SURFACE, openItem: at.session_key })}`); return; }
-  const { executor } = at.to.kind === "plugin" ? await sessionsApi.work(at.target.id, at.project_id) : { executor: null };
-  if (executor?.kind === "plugin" && executor.session_id) openItem(executor.plugin_id, executor.session_id, at.task);
-  else document.dispatchEvent(new CustomEvent("molis:assistant-open", { detail: { work_id: at.target.id } }));
+  document.dispatchEvent(new CustomEvent("molis:assistant-open", { detail: { work_id: at.target.id } }));
 }
 
 async function copyHandoffText(text: Promise<string>): Promise<boolean> {
@@ -173,7 +170,7 @@ async function copyHandoffText(text: Promise<string>): Promise<boolean> {
 interface ActionOps {
   readonly paneEl: HTMLElement;
   readonly state: HandoffState;
-  readonly options: Pick<Options, "stop" | "resume" | "showEntry" | "openSession" | "openItem" | "refresh">;
+  readonly options: Pick<Options, "stop" | "resume" | "showEntry" | "openSession" | "refresh">;
   close(): void;
   draw(): void;
   prepare(): Promise<void>;
@@ -212,7 +209,7 @@ async function runHandoffAction(action: string, ops: ActionOps): Promise<void> {
       case "stop-again": await options.stop(false); break;
       case "send": state.sending = ""; await advance(); break;
       case "copy": state.uncopied = !(await copyHandoffText(Promise.resolve(state.record?.message ?? ""))); break;
-      case "open": if (state.record) await openHandoffTarget(state.record, options.openSession, options.openItem); break;
+      case "open": if (state.record) openHandoffTarget(state.record, options.openSession); break;
       case "resume": await options.resume(); break;
       case "retry": if (state.record) { settle(await sessionsApi.handoffRetry({ handoff_id: state.record.handoff_id })); await advance(); } break;
       case "again": case "go-parallel": {
@@ -239,15 +236,15 @@ async function runHandoffAction(action: string, ops: ActionOps): Promise<void> {
 export function createSessionHandoff(options: Options) {
   const { paneEl, detailEl, control, refresh, mark, changed, signal } = options;
   const state: HandoffState = {
-    row: null, record: null, tools: [], offers: [], theirs: [],
+    row: null, record: null, tools: [], takers: [], theirs: [],
     draft: { phase: "own", items: [] }, task: "", chosen: "", whole: true, shown: null,
     busy: false, reading: new AbortController(), sending: "", again: 0, uncopied: false, quote: "", dropped: new Set(),
   };
   const tool = () => state.row!.tool.display_name;
   const isOpen = () => !paneEl.hidden;
-  const destinations = () => buildDestinations(state.offers, state.tools, mark);
+  const destinations = () => buildDestinations(state.takers, state.tools, mark);
   const picked = () => destinations().find(one => one.key === state.chosen) ?? null;
-  const nameOf = (to: ExternalSessionHandoffReceiver) => destinations().find(one => one.key === keyOf(to))?.name ?? (to.kind === "plugin" ? state.theirs.find(one => one.plugin_id === to.plugin_id)?.title : "") ?? "";
+  const nameOf = (to: ExternalSessionHandoffReceiver) => destinations().find(one => one.key === keyOf(to))?.name ?? (to.kind === "plugin" ? state.theirs.find(one => pluginOf(one) === to.plugin_id)?.title : "") ?? "";
   const kept = () => state.draft.phase === "ready" ? state.draft.items.filter((_, index) => !state.dropped.has(index)).map(item => item.text) : [];
 
   /* ── Drawing: the text field is made once, so painting around it never takes the person's place in it ── */
@@ -324,13 +321,14 @@ export function createSessionHandoff(options: Options) {
     settle(next);
     await advance();
   }
-  /** The Assistant and the plugins that carry work are started through the Assistant's own send, under the handoff's request id: a repeat gets the first answer. */
+  /** The Assistant takes it through its own send, which names the plugin it is for, under the handoff's request id: a repeat gets the first answer. */
   async function advance(): Promise<void> {
     const at = state.record;
     if (at?.stage !== "ready" || at.to.kind === "tool" || state.sending === at.request_id) return;
     state.sending = at.request_id;
     draw();
-    const body: AssistantSendInput = { text: at.task, request_id: at.request_id, executor: at.to, session_handoff: { handoff_id: at.handoff_id, title: uiText.text("workbench.sessions.handoff.material", { tool: tool() }) } };
+    const named = nameOf(at.to);
+    const body: AssistantSendInput = { text: at.task, request_id: at.request_id, ...(at.to.kind === "plugin" ? { hand_to: [{ id: `plugin:${at.to.plugin_id}`, title: named || at.to.plugin_id }] } : {}), session_handoff: { handoff_id: at.handoff_id, title: uiText.text("workbench.sessions.handoff.material", { tool: tool() }) } };
     let work_id: string | null;
     try { work_id = (await sessionsApi.startWork(body, at.project_id)).work.work_id; } catch (error) {
       // A failure says too little: the receiver may have the work already. Its own receipt decides, and only "not sent" may be tried as a new start.
@@ -348,10 +346,10 @@ export function createSessionHandoff(options: Options) {
     if (!state.row) return;
     const mine = state.reading, project = currentProjectId();
     try {
-      const [at, executors] = await Promise.all([sessionsApi.handoff({ session_key: state.row.session_key }, mine.signal), project ? sessionsApi.executors(project, mine.signal).catch(() => []) : []]);
-      const elsewhere = at.handoff?.to.kind === "plugin" && !here(at.handoff) && at.handoff.project_id ? await sessionsApi.executors(at.handoff.project_id, mine.signal).catch(() => []) : [];
+      const [at, takers] = await Promise.all([sessionsApi.handoff({ session_key: state.row.session_key }, mine.signal), project ? sessionsApi.takers(project, mine.signal).catch(() => []) : []]);
+      const elsewhere = at.handoff?.to.kind === "plugin" && !here(at.handoff) && at.handoff.project_id ? await sessionsApi.takers(at.handoff.project_id, mine.signal).catch(() => []) : [];
       if (mine !== state.reading) return;
-      state.theirs = elsewhere; state.tools = at.tools; state.offers = executors;
+      state.theirs = elsewhere; state.tools = at.tools; state.takers = takers;
       state.chosen ||= destinations().find(one => !one.problem)?.key ?? "";
       settle(at.handoff);
       await advance();

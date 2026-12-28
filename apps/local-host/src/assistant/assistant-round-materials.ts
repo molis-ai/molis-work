@@ -266,10 +266,6 @@ export class AssistantRoundMaterials {
     // Read as the person, whose list has what they keep from AI too.
     const objects = (await this.link.workObjects(work)).filter(({ subject }) => !this.ports.keptFromAi?.(project, subject));
     if (objects.length) dynamic.push(...chunked({ title: "Work objects", during_round: "never", ...quoting(objects.filter(({ state }) => state === "current" || state === "changed").map(({ subject }) => subject)) }, "objects", describeObjects(objects)));
-    // Work a professional Agent did for this work comes back here: its session, as its owner reports it.
-    for (const object of objects.filter(item => item.relation === "session" && item.state !== "missing")) {
-      dynamic.push(...await this.objectMaterials(work, { kind: object.subject.kind, id: object.subject.id }, "session", { title: "Session progress", during_round: "never", ...quoting([object.subject]) }));
-    }
     const directory = await knowledgeDirectory(this.ports, workPartition(work), offered, [title, request].filter(Boolean).join("\n"));
     try {
       // The capability, method and delegate catalogs go by pointer and the round reads one when it needs it; whether an entry can still
@@ -294,13 +290,13 @@ export class AssistantRoundMaterials {
         dynamic.push(planTextMaterial({ told_once: true, material_id: "named", title: "Whom the person named", text: JSON.stringify({ source: "named", named: named.map(({ id, title }) => {
           const roles = rows && rows.flatMap(({ role, available, changes_files, read_only }) => available && namesRole(id, characterRefKey(role.ref)) ? [{ id: characterRefKey(role.ref), title: role.title, ...(changes_files ? { changes_files } : {}), ...(read_only ? { read_only } : {}) }] : []);
           const problem = roles?.length === 0 && idle?.find(({ plugin_id }) => id === `plugin:${plugin_id}`)?.idle?.problem;
-          return { title, ...(roles ? { roles } : {}), ...(problem ? { problem } : {}), parts: parts.flatMap(({ part, handout, state }) => namesRole(id, handout.role) && !part.taken_back && !part.gone ? [{ work_id: part.id, title: part.title, role: handout.role, state }] : []) };
+          return { title, ...(roles ? { roles } : {}), ...(problem ? { problem } : {}), parts: parts.flatMap(({ part, handout, state }) => namesRole(id, handout.role) && !part.taken_back && !part.archived ? [{ work_id: part.id, title: part.title, role: handout.role, state }] : []) };
         }) }) }));
       }
       semiStatic.push(...(methods ? [] : [unreadDirectory("methods")]), ...(listed === undefined ? [unreadDirectory("roles")] : []));
       // The object the person is on, as its owner has it: where it stands and what it belongs to. The page's claim is
       // only a pointer; this is read again from the owner, so a work started in the plugin continues with its background.
-      if (context?.object) dynamic.push(...await this.objectMaterials(work, context.object, "object", { title: "Current object", ...(isExternalSessionObject(context.object) ? { this_round_only: true } : { ...quoting([context.object]), ...stood(context.object) }) }));
+      if (context?.object) dynamic.push(...await this.objectMaterials(work, context.object, { title: "Current object", ...(isExternalSessionObject(context.object) ? { this_round_only: true } : { ...quoting([context.object]), ...stood(context.object) }) }));
       if (context) {
         const page = formatPageContextLines(context);
         dynamic.push(planTextMaterial({ material_id: "page", ...page, ...afterItsPage(context, stood) }, budgets.untrustedChars), ...await landingMaterials(this.ports, workPartition(work), context, stood));
@@ -329,7 +325,8 @@ export class AssistantRoundMaterials {
    * that nobody can vouch for just now: given to somebody else, it could not be taken back. An object no plugin reads again stands as they sent it.
    */
   async givenText(work: StoredWork, material: ReadMaterial): Promise<string | undefined> {
-    const { object, file_attachment, text } = material;
+    const { object, file_attachment, text, handed_over } = material;
+    if (handed_over) return this.ports.handedSession?.(work.work_id, material);
     if (object && this.ports.keptFromAi?.(workPartition(work), object)) return undefined;
     const [ref] = file_attachment ? [file_attachment] : object ? quoting([object]).quotes! : [];
     if (ref) try { await this.stands(work)(ref); } catch (error) {
@@ -373,8 +370,8 @@ export class AssistantRoundMaterials {
    * An object's background, under a name of its own: the page's next object does not take its place, and one that cannot be read now has not
    * ended. What was only lent leaves nothing to say that of.
    */
-  private async objectMaterials(work: StoredWork, object: { kind: string; id: string; version?: string | number }, as: "session" | "object", base: Parameters<typeof chunked>[0]): Promise<AgentTextMaterial[]> {
-    const id = roundMaterialId(as, object.id), background = await this.objectBackground(work, object);
+  private async objectMaterials(work: StoredWork, object: { kind: string; id: string; version?: string | number }, base: Parameters<typeof chunked>[0]): Promise<AgentTextMaterial[]> {
+    const id = roundMaterialId("object", object.id), background = await this.objectBackground(work, object);
     // That it is kept from AI holds nothing of it, and is what the round has to go by.
     if (background && typeof background === "object") return chunked({ title: base.title }, id, background.kept);
     return background ? chunked(base, id, background) : background === undefined && !base.this_round_only ? [unreadMaterial(id, base.title)] : [];

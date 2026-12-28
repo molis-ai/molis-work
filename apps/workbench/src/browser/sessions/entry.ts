@@ -503,7 +503,7 @@ function mountSessionsSurface(
     paneEl: q("[data-sessions-handoff]"), detailEl: ctx.detailEl, control: () => ctx.control?.view() ?? null, refresh: async () => { await ctx.control?.refresh(); }, signal,
     stop: async force => { await ctx.control!.act(force ? "kill" : "stop"); }, resume: async () => { await ctx.control!.act("resume"); },
     showEntry: position => showEntry(ctx, position), openSession: (key, title) => { if (host?.openItem) host.openItem(SESSIONS_SURFACE, key, title); else void openSurfaceSession(ctx, key); },
-    openItem: (plugin, id, title) => host?.openItem?.(plugin, id, title), changed: () => ctx.control?.paint(),
+    changed: () => ctx.control?.paint(),
     mark: (id, display_name) => sessionMark({ display_name, session_feature: externalTool(id)?.session_feature }),
   });
   ctx.control = createSessionControl({ detailEl: ctx.detailEl, reload: (key) => loadNewestEntries(ctx, key), handoff: ctx.handoff, mount: host.mountPluginClient, signal });

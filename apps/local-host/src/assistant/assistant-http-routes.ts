@@ -183,7 +183,7 @@ async function handleTopLevelRoute(ctx: RouteContext): Promise<NativePluginJsonR
       if (!allowed.has(work.scope.project_id)) continue;
       const match = await withAssistantWork(response, ports, store, work.work_id, work.scope.project_id,
         policyControl.assertCurrent, service.continuations.signal, "read",
-        control => service.reads.matchesConversation(work, query, service.dispatcher, control.assertCurrent));
+        control => service.reads.matchesConversation(work, query, control.assertCurrent));
       if (match) matches.push(work);
     }
     policyControl.assertCurrent();
@@ -226,10 +226,6 @@ async function handleCollectionRoute(ctx: RouteContext): Promise<NativePluginJso
     const work = url.searchParams.get("work") ?? undefined;
     const read = async () => ({ status: 200, body: await service.nameable(work, ports.projectRef) });
     return work ? inWork(work, ports.projectRef?.project_id, read) : read();
-  }
-  // The plugins that can carry a work here: the person picks one for a new work, or hands an open one over.
-  if (method === "GET" && parts.length === 1 && parts[0] === "executors") {
-    return { status: 200, body: { executors: await service.dispatcher.executors(await pagePartition()) } };
   }
   // The panel's own writes (send, a card a page prepared, an attachment, a follow-up) are actions behind its door (B9).
   if (method === "POST" && parts[0] !== "works") {

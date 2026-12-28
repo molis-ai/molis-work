@@ -441,20 +441,17 @@ test("the person hears that it is done once nothing it handed out is still to co
   assert.deepEqual(told, [`${id}:${rounds[1]!.run_id}:completed`]);
 });
 
-test("a part the person takes back, or gives to somebody else, is not called back", { timeout: 90_000 }, async t => {
-  for (const how of ["taken back", "given to the Assistant"] as const) await t.test(how, async t => {
-    let refused = "";
-    const b = await bench(t, { assistant: [() => HAND, () => "交出去了。", () => "收到。", said => FOLLOW(said), said => { refused = /handout_\w+/u.exec(said.slice(-600))?.[0] ?? ""; return "那我自己来。"; }], maker: [() => "蓝色好了。"] });
-    const id = await b.say("把按钮改成蓝色");
-    await b.allow(id);
-    await b.ended(id, 2);
-    const { work_id } = (await b.part(id))!;
-    if (how === "taken back") await b.service.takeBack(work_id, { subtask: await binding(b, work_id), request_id: randomUUID() });
-    else await b.service.dispatcher.handover(work_id, { to: { kind: "assistant" } });
-    await b.say("再改改", id);
-    await b.ended(id, 3);
-    assert.deepEqual([refused.startsWith("handout_"), b.taker.started.length], [true, 1]);
-  });
+test("a part the person takes back is not called back", { timeout: 90_000 }, async t => {
+  let refused = "";
+  const b = await bench(t, { assistant: [() => HAND, () => "交出去了。", () => "收到。", said => FOLLOW(said), said => { refused = /handout_\w+/u.exec(said.slice(-600))?.[0] ?? ""; return "那我自己来。"; }], maker: [() => "蓝色好了。"] });
+  const id = await b.say("把按钮改成蓝色");
+  await b.allow(id);
+  await b.ended(id, 2);
+  const { work_id } = (await b.part(id))!;
+  await b.service.takeBack(work_id, { subtask: await binding(b, work_id), request_id: randomUUID() });
+  await b.say("再改改", id);
+  await b.ended(id, 3);
+  assert.deepEqual([refused.startsWith("handout_"), b.taker.started.length], [true, 1]);
 });
 
 test("stopping only the reply loses nothing that was handed over: it comes back and the work goes on with it", { timeout: 90_000 }, async t => {
@@ -493,27 +490,19 @@ for (const whole of [false, true]) test(`a part that waits for something of its 
   await b.ended(id, 2);
 });
 
-for (const whose of ["the Assistant's AI handed over", "the person gave it"] as const) test(`a plugin that was turned off holds nothing up once what ${whose} is over there: the conversation is stopped, put away and closed with its project`, { timeout: 90_000 }, async t => {
-  const given = whose === "the person gave it", replying = Promise.withResolvers<void>(), reply = Promise.withResolvers<void>();
+test("a plugin that was turned off holds nothing up once what the Assistant's AI handed over is over there: the conversation is stopped, put away and closed with its project", { timeout: 90_000 }, async t => {
+  const replying = Promise.withResolvers<void>(), reply = Promise.withResolvers<void>();
   t.after(() => reply.resolve());
-  const b = await bench(t, { assistant: [...given ? [] : [() => HAND, () => "交出去了。", () => "收到。"], async () => { replying.resolve(); await reply.promise; return "太晚了。"; }], maker: [() => "蓝色好了。"] });
-  let id: string;
-  if (given) {
-    id = (await b.service.send({ text: "PAINT_THE_BUTTON 蓝色", request_id: randomUUID(), executor: { kind: "plugin", plugin_id: TAKER } }, { project_ref: PROJECT })).work.work_id;
-    await b.ended(id, 1);
-  } else {
-    id = await b.say("把按钮改成蓝色");
-    await b.allow(id);
-    await b.ended(id, 2);
-  }
+  const b = await bench(t, { assistant: [() => HAND, () => "交出去了。", () => "收到。", async () => { replying.resolve(); await reply.promise; return "太晚了。"; }], maker: [() => "蓝色好了。"] });
+  const id = await b.say("把按钮改成蓝色");
+  await b.allow(id);
+  await b.ended(id, 2);
   b.taker.on = false;
-  if (!given) {
-    void b.say("再写一段长的", id).catch(() => {});
-    await replying.promise;
-    await b.service.control(id, { kind: "stop" });
-    await until(async () => (await b.read(id)).rounds.at(-1)!.phase === "stopped", "the stopped reply");
-    assert.equal((await b.part(id))!.state, "completed", "what was done there stands");
-  }
+  void b.say("再写一段长的", id).catch(() => {});
+  await replying.promise;
+  await b.service.control(id, { kind: "stop" });
+  await until(async () => (await b.read(id)).rounds.at(-1)!.phase === "stopped", "the stopped reply");
+  assert.equal((await b.part(id))!.state, "completed", "what was done there stands");
   await b.service.archive(id, true);
   await b.service.closeForProjectDeletion(id);
 });
@@ -531,14 +520,17 @@ test("a part still going on when its plugin cannot be reached any more does not 
   await b.service.closeForProjectDeletion(id);
 });
 
-test("work a plugin has that the person lets begin nothing any more is stopped all the same", { timeout: 90_000 }, async t => {
+test("a part a plugin has that the person lets begin nothing any more is stopped all the same", { timeout: 90_000 }, async t => {
   const running = Promise.withResolvers<void>(), held = Promise.withResolvers<void>();
   t.after(() => held.resolve());
-  const b = await bench(t, { assistant: [], maker: [async () => { running.resolve(); await held.promise; return "太晚了。"; }] });
-  const id = (await b.service.send({ text: "PAINT_THE_BUTTON 蓝色", request_id: randomUUID(), executor: { kind: "plugin", plugin_id: TAKER } }, { project_ref: PROJECT })).work.work_id;
+  const b = await bench(t, { assistant: [() => HAND, () => "交出去了。"], maker: [async () => { running.resolve(); await held.promise; return "太晚了。"; }] });
+  const above = await b.say("把按钮改成蓝色");
+  await b.allow(above);
   await running.promise;
+  await b.ended(above, 1);
+  const { work_id: id } = (await b.part(above))!;
   b.taker.begins = false;
-  await b.service.control(id, { kind: "stop" });
+  await b.service.control(id, { kind: "stop", request_id: randomUUID(), subtask: await binding(b, id) });
   await until(async () => (await b.read(id)).rounds.at(-1)!.phase === "stopped", "the round to be stopped");
   await assert.rejects(b.service.send({ text: "再来", work_id: id, request_id: randomUUID() }, { project_ref: PROJECT }), { code: "assistant.executor_unavailable" }, "and no other is begun");
 });

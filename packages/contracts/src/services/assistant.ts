@@ -153,6 +153,16 @@ export interface AssistantPluginMessage {
 }
 
 /**
+ * What a page of the workbench gives for a new conversation that hands to somebody: whom, the words to go on from, and what it is about. The person
+ * looks it over and sends it. `personal`: they are the person's own, which only their personal space has.
+ */
+export const ASSISTANT_HAND_EVENT = "molis:assistant-hand";
+export interface AssistantHandTo {
+  name: AssistantNamed; text?: string; personal?: true;
+  about?: Pick<AssistantPluginMessage, "source" | "object" | "materials">;
+}
+
+/**
  * GET /api/assistant/works/:work_id/materials/:material_id — one material a round brought, with its text, for a preview.
  * The work view leaves texts out to stay small. `url`: where it came from, when it was a web page (to open it again).
  */
@@ -288,34 +298,19 @@ export interface AssistantMaterial {
     /** The message that brought it into a round already running, as its turn names it (`steer.key`). */ input?: string };
 }
 /**
- * Who carries a work. The Assistant itself, or a plugin's own Agent: then the work is that plugin's session, driven through the
- * six actions of the work-executor protocol it publishes, and its own page shows the same session. The plugin is kept by `plugin_id`
- * and found again in the project's action directory at each call; if it is gone the call is refused, never moved to another.
+ * Who does a work: the Assistant, for every conversation of its own, or for a part it handed to another plugin that plugin's own Agent
+ * (decision 129). Which of the two is settled as it begins. The part is then that plugin's session, driven through the six actions of the
+ * work-executor protocol it publishes, and its own page shows the same session. The plugin is kept by `plugin_id` and found again in the
+ * project's action directory at each call; if it is gone the call is refused, never moved to another.
  */
 export type AssistantExecutor =
   | { kind: "assistant" }
   | { kind: "plugin"; plugin_id: string; title: string; session_id: string | null;
       /** The Agent Host session its rounds run in, once that plugin said which: whether anything goes on there is read from it, that plugin being up or not. */
-      runtime_session_id?: string;
-      /** The session's own next-round mode, shared with the plugin's page: one of the modes its `state` offers. */
-      mode?: string };
+      runtime_session_id?: string };
 
-/** Who the person picks to carry a new work, or to take over an existing one. */
+/** Which of the two a part was with as the person opened it (`AssistantSubtaskBinding`). */
 export type AssistantExecutorChoice = { kind: "assistant" } | { kind: "plugin"; plugin_id: string };
-
-/** A plugin that can carry a work in this project (`GET /api/assistant/executors`): the whole work-executor protocol, open to the local person. */
-export interface AssistantExecutorOffer {
-  plugin_id: string;
-  title: string;
-  modes: Array<{ id: string; title: string }>;
-  default_mode: string;
-  /** The subject kind of the sessions it opens: a page showing such an object can offer to continue it. */
-  session_kind: string;
-  /** The role actions whose effect the plugin's page hears of after a mode is set or a round starts. */
-  capability_ids: { "session.update": string; "run.start": string };
-  /** Why it cannot be chosen now, from its own state read; absent when it can. */
-  problem?: string;
-}
 
 /** One message kept beside a draft. `id` is its send's request id, when it had one. */
 export interface AssistantHeldDraft { id: string; text: string }
@@ -635,15 +630,9 @@ export interface AssistantSendInput extends Pick<AgentInputSend, "about"> {
   for_event?: { kind: string; id: string }; // For a new work said in an event's tab: the event on the person's work line it is done for (the Host reads the line as the person).
   /** For a new project-scoped work: the work item id on this project's mainline (verified via `system.mainline`). */
   work_item_id?: string;
-  /** For a new work: who carries it. An existing work keeps its executor. */
-  executor?: AssistantExecutorChoice;
-  /** For a new work carried by a plugin: the mode of its first round. Later rounds use the session's own setting. */
-  mode?: string;
-  /** For a new work carried by a plugin: continue this existing session (the one open on the plugin's page) instead of a new one. */
-  executor_session_id?: string;
   /** For a new work: 无痕 from its first message on. An existing work keeps its own. */
   remembering?: MemoryConversation;
-  /** The role to carry this and later rounds (null: the Assistant itself); omitted keeps the work's choice (a new work takes the effective default). */
+  /** The role whose instructions this and later rounds follow (null: none); omitted keeps the work's choice (a new work takes the effective default). */
   character?: AssistantCharacterRef | null;
   /** A new work defaults to the page's partition. An existing work keeps its own. */
   scope?: PartitionId;
@@ -705,16 +694,6 @@ export interface AssistantSendResult {
   work: AssistantWork;
   outcome: "started" | "steered" | "queued" | "answered" | "repeated";
   run_id?: string;
-}
-
-/**
- * Hand a work to another agent and keep it one work: to a plugin's Agent (in its project, with a note of what was agreed and
- * produced so far), or back to the Assistant (whose next round reads what the plugin did). Only between rounds.
- */
-export interface AssistantHandover {
-  to: AssistantExecutorChoice;
-  /** For a plugin: the mode its first round runs in. */
-  mode?: string;
 }
 
 /** What the page asks of a work's latest round: pause, resume or stop it, or take back a supplement no model has seen (§4.3). */

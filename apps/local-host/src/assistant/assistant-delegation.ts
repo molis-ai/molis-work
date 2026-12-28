@@ -143,7 +143,7 @@ function assistantScene(ports: DelegationPorts, { hear, stopping, ended }: { hea
       current();
       return opened;
     },
-    async original(parent) {
+    async original(parent, to) {
       if (!parent.session_id) return undefined;
       const ref = { runtime_id: RUNTIME, session_id: parent.session_id }, adapter = (await host()).adapter(RUNTIME), current = (await adapter.readSession(ref)).latest_run?.ref.run_id;
       // Its first tool can run before the round is recorded: the one before it is not what this is for.
@@ -157,10 +157,17 @@ function assistantScene(ports: DelegationPorts, { hear, stopping, ended }: { hea
           const { title, method } = material;
           if (method?.kind === "skill") skills.set(JSON.stringify(method.ref), { input_id, title: method.name ?? title, ref: method.ref });
           if (!material.explicit || method) continue;
+          const { handed_over } = material as ReadMaterial, at = JSON.stringify([run_id, key ?? null, material.material_id]);
+          // What a session they handed over says goes to the plugin they chose for it and to no other, and is not kept here. While this round holds it, it could reach another in the Assistant's words.
+          if (handed_over && to !== undefined && to === handed_over.plugin_id) {
+            if (await ports.givenText(work(parent), material) === undefined) left_out.push(title); else materials.push({ input_id, title, at });
+            continue;
+          }
+          if (handed_over && to !== undefined && run_id === current) throw delegationError("scope", "delegateSession", "Only the plugin the person chose for the session may be given it", { key: "workbench.agent-host.error.handout-session" });
           // What the Host read of their terminal, and an external session, are the Assistant's alone (S-assistant-terminal); what was lent to an earlier round is over with it.
           const goes = material.kind !== "image" && !material.terminal && !isExternalSessionMaterial(material) && (run_id === current || !afterItsRound(material, () => ({})).this_round_only);
           const words = goes ? await ports.givenText(work(parent), material) : undefined;
-          if (words) materials.push({ input_id, title, text: words, at: JSON.stringify([run_id, key ?? null, material.material_id]) });
+          if (words) materials.push({ input_id, title, text: words, at });
           else if (!material.terminal) left_out.push(title);
         }
       };
@@ -334,6 +341,11 @@ export class AssistantDelegations {
   /** The delivery report of a round of `work` (`deliveryOf`); none for a work that was handed no requirements. */
   delivery(work: StoredWork): AgentDelivery | undefined { return deliveryOf(this.ports, work); }
 
+  /** What a scheduled turn of this work is to hand to other plugins is asked of the person as it is set (`permitAhead`); names those they did not let for good. */
+  letAhead(workId: string, asked: { title: string; brief: string }, wanted: readonly string[], signal?: AbortSignal): Promise<string[]> {
+    return this.dispatches.ahead(conversationOf(this.ports.store.get(this.ports.actorId, workId)), asked, wanted, signal);
+  }
+
   /** The work that delegated `work` (the one whose graph its step is on), if it still exists. */
   parentOf(work: StoredWork): StoredWork | undefined {
     const parent = this.dispatches.scene.parentOf(conversationOf(work));
@@ -352,8 +364,9 @@ export class AssistantDelegations {
   /** The sub-tasks `work` handed out, as its board lists them. */
   async parts(work: StoredWork): Promise<NonNullable<AssistantWorkView["delegated"]>> {
     return (await this.dispatches.parts(conversationOf(work))).flatMap(({ part, steps, state, follow_ups }) => {
-      const child = this.ports.store.get(this.ports.actorId, part.id);
-      return child.archived ? [] : [{ work_id: part.id, title: part.title, state: state as AssistantWorkState, follow_ups, created_at: child.created_at,
+      // One that could not start is discarded, and may be gone since its record was read.
+      const child = whenThere(() => this.ports.store.get(this.ports.actorId, part.id));
+      return !child || child.archived ? [] : [{ work_id: part.id, title: part.title, state: state as AssistantWorkState, follow_ups, created_at: child.created_at,
         ...(steps.length ? { steps: steps.map(step => ({ task_id: step.node_id, session_id: step.session_id! })) } : {}), ...(part.taken_back ? { taken_back: true } : {}),
         ...(child.serves?.length ? { serves: child.serves.map(one => ({ ...one })) } : {}), ...(child.line_event ? { line_event: true as const } : {}) }];
     });
@@ -400,7 +413,7 @@ export class AssistantDelegations {
 
   /** Who spoke in a part the Assistant does itself, its own rounds say; in one another plugin does, the runtime. */
   async #worksFor({ part, handout }: { readonly part: DispatchConversation; readonly handout: AgentHandout }, run?: string): Promise<AgentRunRef | undefined> {
-    if (part.taken_back || part.gone) return undefined;
+    if (part.taken_back || part.archived) return undefined;
     if (!part.taken) return worksFor(this.ports.store.rounds(part.id).map(({ run_id, text, written_by }) => ({ run_id, ...(written_by === "host" ? {} : { given: { text, person: !written_by } }) })), handout, run);
     const { handouts } = await this.#boards();
     await handouts.load(part.session_id!);
@@ -446,7 +459,7 @@ export class AssistantDelegations {
     const works = this.ports.store.list(this.ports.actorId);
     for (const work of works) {
       const part = conversationOf(work);
-      if (part.gone || part.taken_back) continue;
+      if (part.archived || part.taken_back) continue;
       if (part.taken) void this.#hear(part);
       else if (part.handed_on) void this.#stillOpen(work).catch(error => failures.failed(work.work_id, error));
     }

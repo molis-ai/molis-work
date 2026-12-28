@@ -100,8 +100,6 @@ export interface AssistantFollowUpPorts<W extends FollowUpWork> {
   setSetting(key: string, value: string): void;
   host(): Promise<AgentHost>;
   state(host: AgentHost, work: W): Promise<AssistantWorkState>;
-  /** The state could not be read because the work's executor plugin is no longer there: the round goes ahead and is refused as such (S-51). */
-  executorGone(work: W): Promise<boolean>;
   /** Check `stillCurrent` again at dispatch. Never reconstruct the task from rendered text. */
   send(work: W, request: ScheduledRequest, requestId: string, stillCurrent: () => boolean): Promise<unknown>;
   /** The due registry's entries of the Assistant, and being handed the ones that come due. */
@@ -312,8 +310,7 @@ export class AssistantFollowUps<W extends FollowUpWork> {
         const host = await ports.host();
         if (!current()) return;
         const state = await ports.state(host, work);
-        const unreadable = assistantStateUnknown(state) && !await ports.executorGone(work);
-        if (!current()) return;
+        const unreadable = assistantStateUnknown(state);
         // A round under way, an interrupted round the person has not checked, or a state that could not be read: a new round would bury what they owe.
         if (assistantRoundOpen(state)) waits("busy");
         if (state === "needs-check") waits("needs-check");

@@ -35,7 +35,7 @@ export function carriesExternalSessionInput(materials: readonly AssistantMateria
     || Boolean(context && (isExternalSessionObject(context.object) || (isExternalSessionSurface(context.source) && Boolean(context.selection))));
 }
 
-/** A plugin gets external content only when the person handed that session to it; a mention or a selection stays with the Assistant. */
+/** A plugin gets external content only of a session the person handed over to it (`AssistantDelegation.original`); a mention or a selection stays with the Assistant. */
 export function carriesPrivateSessionInput(materials: readonly ReadMaterial[], context: AssistantContextSnapshot | null | undefined): boolean {
   return carriesExternalSessionInput(materials.filter(material => !material.handed_over), context);
 }
@@ -64,13 +64,18 @@ export function formatPageContextLines(context: AssistantContextSnapshot): { tit
   }) };
 }
 
+export interface HandedSession { readonly handoff_id: string; readonly request_id: string; readonly plugin_id?: string }
+
 /**
  * Only the Host records how a selected source was actually read. checkMaterials ignores any such claim from a page. A pick the person
  * brought with “+” keeps the platform's own record of its read (`readPickedMaterials`), without its text (that is `text`).
  */
 export type ReadMaterial = AssistantMaterial & {
-  /** The Host's own mark: the person handed this session over to whoever carries the work (sessions.handoff.begin), a plugin included. */
-  handed_over?: true;
+  /**
+   * The Host's own mark: it came with a session the person handed over (sessions.handoff.begin). `plugin_id`: the plugin they chose for it, the only one a
+   * part may take it to; what it says stays with Sessions, which is asked for it again as that part begins.
+   */
+  handed_over?: HandedSession;
   reading?:
   | { source: "picked"; read: AgentPickRead; excerpt: boolean }
   | { source: "subject-owner"; reader: AgentSubjectReader; excerpt: boolean }
@@ -211,7 +216,7 @@ export function directoryKey(id: string) {
 
 /** The round reader has a protocol limit on its key. Keep the original id in the work. A distinct separator
  * keeps derived keys disjoint from every short verbatim key, including ones that look like a digest. */
-export function roundMaterialId(kind: "material" | "role" | "session" | "object", id: string): string {
+export function roundMaterialId(kind: "material" | "role" | "object", id: string): string {
   const key = `${kind}-${id}`;
   return key.length <= AGENT_TEXT_MATERIAL_ID_CHARS ? key : `${kind}~${createHash("sha256").update(id, "utf16le").digest("hex")}`;
 }

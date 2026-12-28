@@ -106,7 +106,7 @@ export class AssistantOutcomes {
     };
     // The person's answer is given as on the plugin's own page. What the work that handed the part out answers is marked as that work's, which only the runtime can do.
     if (work.executor.kind === "plugin" && !fromParent) {
-      const executor = await this.link.executorOf(work, undefined, { control: { beforeEffect, assert_authority_current: assertCurrent } });
+      const executor = await this.link.executorOf(work, { control: { beforeEffect, assert_authority_current: assertCurrent } });
       const run = work.executor.session_id ? (await executor.read(work.executor.session_id, 6)).runs.find(item => item.ref.run_id === input.run_id) : undefined;
       const pending_revision = exactRevision(input.pending_revision, questionIn(run).pending_revision);
       await beforeEffect(); execution?.handed();
@@ -167,7 +167,7 @@ export class AssistantOutcomes {
           } else if (!await finishedFolderQuestion(adapter, run.ref, question.pending_id, signal)) return false;
           guard();
           const current = this.store.get(this.actorId, workId);
-          await this.link.dispatch(current, "", [], null, undefined, "host", undefined, undefined, guard, {
+          await this.link.dispatch(current, "", [], null, "host", undefined, undefined, guard, {
             byHost: true, folder, folderAnswerRun: run.ref.run_id, event: { source: resume_answer ? "parked-answer" : "folder-answer" },
             resume_answer, reply_locale: caller.reply_locale,
           });
@@ -194,7 +194,7 @@ export class AssistantOutcomes {
       const queued = queuedAnswerFor(session.queued_inputs, runId, pendingId);
       if (!queued || session.latest_run?.ref.run_id !== runId || (receipt && receipt !== queued.input_id)) return;
       receipt = queued.input_id;
-      await this.link.dispatch(work, "", [], null, undefined, "host", undefined, beforeEffect, assertCurrent, {
+      await this.link.dispatch(work, "", [], null, "host", undefined, beforeEffect, assertCurrent, {
         byHost: true, ...(fromParent ? { parent_answer: true } : {}), event: { source: "parked-answer" }, resume_answer: { run_id: runId, pending_id: pendingId, queued_input_id: receipt },
         ...(caller.reply_locale ? { reply_locale: caller.reply_locale } : {}),
       });

@@ -251,7 +251,7 @@ test("a question asked again, a round done again and what the Host goes on with 
   await send(again({ goes_on_run: chosen.run_id }));
   assert.deepEqual((await settled(6)).rounds.at(-1)!.folder, venue);
   // What the Host goes on with by itself is there too. Once the person has spoken again, that round done again is back in the default folder.
-  await service.dispatcher.dispatch(store.get("web-user", work_id), "", [], null, undefined, "host", undefined, undefined, undefined, { byHost: true, event: { source: "handback", results: ["Done"], pending: 0 } });
+  await service.dispatcher.dispatch(store.get("web-user", work_id), "", [], null, "host", undefined, undefined, undefined, { byHost: true, event: { source: "handback", results: ["Done"], pending: 0 } });
   assert.deepEqual((await settled(7)).rounds.at(-1)!.folder, venue);
   await send({ text: "Now the title" }); assert.deepEqual((await settled(8)).rounds.at(-1)!.folder, back);
   await send(again({ goes_on_run: chosen.run_id })); assert.deepEqual((await settled(9)).rounds.at(-1)!.folder, back, "and it says that the round done again was in another");

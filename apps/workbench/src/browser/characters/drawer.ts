@@ -1,3 +1,5 @@
+import { characterRefKey } from "@molis-ai/molis-work-contracts/modules/character-refs";
+import type { AssistantNamed } from "@molis-ai/molis-work-contracts/services/assistant";
 import type {
   CharacterMemberEntry,
   CharacterRole,
@@ -77,7 +79,8 @@ export interface DrawerHost {
   note(text: string): void;
   failure(error: unknown): void;
   landed(rowKey: string): void;
-  imported(record: CharacterRecord | null, runnable: boolean): void;
+  /** `name`: what @ calls it here. */
+  imported(record: CharacterRecord | null, runnable: boolean, name?: AssistantNamed & { personal?: true }): void;
 }
 
 const button = (options: MwButtonOptions): string => renderButton({ size: "sm", variant: "secondary", ...options });
@@ -206,7 +209,7 @@ class RoleDrawerView extends RoleDrawerState {
       ? { ...content, action_tools: (content.action_tools ?? null) as ActionRef[] | null, character_id: entry.ref.character_id, state: entry.state,
         import_snapshot: content.import_snapshot as CharacterRecord["import_snapshot"] } : null;
     const runnable = Boolean(record && this.host.scope === "project" && entry?.state === "active" && !(this.target.kind === "member" && this.dirty()));
-    this.host.imported(record, runnable);
+    this.host.imported(record, runnable, record ? member ? { id: characterRefKey(member.role.current), title: member.title } : { id: characterRefKey(entry!.ref), title: record.title, personal: true } : undefined);
   }
   protected render(): void {
     if (!this.target) return;

@@ -408,31 +408,42 @@ test("S-agent-handover C-11 S-51 the six actions are closed to every Agent, and 
   assert.deepEqual([(await h.read(second)).reviews, await h.parts(second)], [[], []], "nobody is asked for what cannot be done, and it is not done here instead");
 });
 
-for (const whose of ["the Assistant's AI handed over", "the person gave it"] as const) test(`S-agent-handover once Coding is turned off, what ${whose} and it finished long ago keeps no conversation from being stopped, put away or deleted with its project`, { timeout: 180_000 }, async t => {
-  const given = whose === "the person gave it", replying = Promise.withResolvers<void>(), reply = Promise.withResolvers<string>(), done = Promise.withResolvers<string>();
+test("S-agent-handover C-08 a follow-up that is to hand work to Coding asks the person while they are there: let for good, it goes there when due with nobody asked; a no leaves it to be asked then", { timeout: 300_000 }, async t => {
+  const follow = (more: object): Call => ({ name: "change-capability", input: { capability_id: "assistant.followups.add", provider_id: "system.assistant.rules", input: { text: "再把按钮改一次", label: "再改一次", hands_to: [BUILDER], ...more } } });
+  const h = await chain(t, { assistant: [() => follow({ after_seconds: 86_400 }), said => { assert.match(said.slice(-1200), /asks_then[^\]]*Coding/u); return "设好了，到时候再问你。"; },
+    () => follow({ after_seconds: 3 }), said => { assert.doesNotMatch(said, /asks_then/u); return "设好了。"; }, () => hand(), () => "到点交出去了。", () => "收到。"], coding: [() => "改好了。"] });
+  const first = await h.say("明天再改一次按钮");
+  // Setting it is asked about like any other change; then whether it may hand work there.
+  const set = async (id: string) => { const card = await h.card(id); assert.equal((await h.decide(id, "approve")).status, 200); return until(async () => (await h.read(id)).reviews.find(one => one.review_id !== card.review_id)); };
+  assert.match(JSON.stringify(await set(first)), /再把按钮改一次/u, "what it is to hand over is on the card");
+  assert.equal((await h.decide(first, "reject")).status, 200);
+  await h.settled(first, 1);
+  const second = await h.say("过一会儿再改一次按钮");
+  await set(second);
+  assert.equal((await h.decide(second, "approve", { remember: "permanent" })).status, 200);
+  await until(async () => (await h.parts(second))[0]?.state === "completed");
+  const { rounds, reviews } = await h.read(second);
+  assert.match(rounds[1]!.text, /再把按钮改一次/u);
+  assert.deepEqual([reviews, (await h.sessions()).length, await h.parts(first)], [[], 1, []]);
+});
+
+test("S-agent-handover once Coding is turned off, what the Assistant's AI handed over and it finished long ago keeps no conversation from being stopped, put away or deleted with its project", { timeout: 180_000 }, async t => {
+  const replying = Promise.withResolvers<void>(), reply = Promise.withResolvers<string>(), done = Promise.withResolvers<string>();
   t.after(() => reply.resolve("太晚了。"));
-  const h = await chain(t, given ? { assistant: [], coding: [] } : { assistant: [() => hand(), () => "交给 Coding 了。", () => "收到。", () => { replying.resolve(); return reply.promise; }], coding: [() => done.promise] });
-  let id: string;
-  if (given) {
-    id = (await h.api<AssistantSendResult>("/api/assistant/send", { text: "把登录页按钮改成蓝色", request_id: randomUUID(), scope: h.project_id, executor: { kind: "plugin", plugin_id: CODING } })).work.work_id;
-    await h.settled(id, 1);
-  } else {
-    id = await h.say("把登录页按钮改成蓝色");
-    await h.card(id);
-    await h.decide(id, "approve");
-    await h.settled(id, 1);
-    done.resolve("按钮改成蓝色了。");
-    await h.settled(id, 2);
-  }
+  const h = await chain(t, { assistant: [() => hand(), () => "交给 Coding 了。", () => "收到。", () => { replying.resolve(); return reply.promise; }], coding: [() => done.promise] });
+  const id = await h.say("把登录页按钮改成蓝色");
+  await h.card(id);
+  await h.decide(id, "approve");
+  await h.settled(id, 1);
+  done.resolve("按钮改成蓝色了。");
+  await h.settled(id, 2);
   const client = h.f.host.actionClient(molisWorkHostProjectReference({ databasePath: h.f.project.database_path, projectId: h.project_id }));
   await client.invoke({ actor_id: "web-user", project_id: h.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [...PLUGIN_INSTALL_PERMISSIONS], user_action: { source: "management", conversation_ref: "off", message_ref: "off" } }, { capability_id: pluginControlActions.disable.capability_id }, { plugin_id: CODING });
-  if (!given) {
-    await h.say("再写一段长的", id);
-    await replying.promise;
-    await h.api(`/api/assistant/works/${id}/control`, { kind: "stop" });
-    await until(async () => (await h.read(id)).rounds.at(-1)!.phase === "stopped");
-    assert.deepEqual((await h.parts(id)).map(part => part.state), ["completed"], "what was done there stands");
-  }
+  await h.say("再写一段长的", id);
+  await replying.promise;
+  await h.api(`/api/assistant/works/${id}/control`, { kind: "stop" });
+  await until(async () => (await h.read(id)).rounds.at(-1)!.phase === "stopped");
+  assert.deepEqual((await h.parts(id)).map(part => part.state), ["completed"], "what was done there stands");
   await h.api(`/api/assistant/works/${id}/archive`, { archived: true });
   const { origin, controlToken } = h.f, idempotency_key = randomUUID();
   const left = async () => {

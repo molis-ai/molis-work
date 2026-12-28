@@ -227,7 +227,7 @@ PSD-04a 经一骏于 2026-11-26 确认。创作台作者可以在草稿中单独
 | M3 | 挂接目标（复用 `placement_relation`，加「可作为目标」与显示名） | 外壳画通用目标选择器，按 `open.surface` 打开，不分插件 | `placement.ts` 的 Goal 流程、`goal-input-client.ts`、`goals.embeds` |
 | M4 | 可接收（复用放置服务的 `receive`，加接收的来源种类） | 「放到…」候选取纯平台 `system.shelf` 及声明了 `receive` 的普通插件 | `/api/mainline/shelve`、`/records/:id/shelf`、`web-storage-resources.ts` 私有路由 |
 | M5 | **已随 D1 终审取消**（Shelf 收归纯平台 `modules/shelf`，免重写 ~3,150 行 Rust 原生伴侣协议） | 桌面壳直接走 `/api/platform/shelf` 与 `system.shelf` | 原规划的 `companion_*` Rust 协议层 |
-| M6 | 插件作用域的外壳事件 `plugin:<id>/<event>` | 登记一次，外壳与桌面壳按通用事件转发 | `molis-shelf-*`、`character-run-open`、`dom-events.ts` 里列插件文件 |
+| M6 | 插件作用域的外壳事件 `plugin:<id>/<event>` | 登记一次，外壳与桌面壳按通用事件转发 | `molis-shelf-*`、`dom-events.ts` 里列插件文件 |
 | M7 | 共用样式只用 `mw-` 名与通用属性 | 插件要特殊布局、输入、危险操作、保存状态、落点、庆祝，打通用属性 | 约 250 处 `.goal-*` 与其他插件的类名、属性选择器 |
 | M8 | 对象种类与图标（复用 `/surface-kinds` 与 Manifest 图标） | 外壳取声明，不猜 | `TAB_KINDS`、`KIND_GLYPH`、`frame-assets.ts` 白名单、`sources: "Feed"` |
 | M9 | Functions 场景与默认选项由插件声明 | 判断规则编辑器、首页与 Functions 只读声明 | `functions.ts` 的 Feed、Inbox 常量与逻辑，外壳 `inbox.next`/`feed.capture` 分支 |

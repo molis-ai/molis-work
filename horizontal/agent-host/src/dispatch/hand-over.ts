@@ -97,7 +97,7 @@ const handCard = (to: DispatchTaker, { title, brief, done, way, original, materi
     fields: [reviewField("hand-to", { value: to.title }), ...(way ? [reviewField("hand-way", { value: way })] : []), ...(place ? [reviewField("hand-folder", { value: place.name })] : []),
       ...(original ? [reviewField("hand-said", { value: original.said.map(({ text }) => text).join("\n\n") })] : []), reviewField("hand-task", { value: brief }), ...(done ? [reviewField("hand-done", { value: done })] : []), ...(look ? [reviewField("hand-look", { value: look })] : []),
       ...(original?.skills?.length ? [reviewField("hand-skill", { value: original.skills.map(skill => skill.title).join("\n") })] : []),
-      ...(original?.materials ?? []).map(({ title: opens, text }) => reviewField("hand-given", { value: text, opens })), ...materials.map(({ title: opens, text }) => reviewField("hand-material", { value: text, opens }))],
+      ...(original?.materials ?? []).map(({ title: opens, text }) => reviewField("hand-given", text === undefined ? { value: opens } : { value: text, opens })), ...materials.map(({ title: opens, text }) => reviewField("hand-material", { value: text, opens }))],
     ...(asks ? { folders: { chosen: folder!, items: to.folders.map(({ workspace_id, name }) => ({ workspace_id, name })) } } : {}) };
 };
 
@@ -118,6 +118,23 @@ export async function permitFor(scene: DispatchScene, from: DispatchConversation
   if (allowed && !place.asks) return { ...permit, workspace_id: place.folder, once: false };
   const answer = await ask(scene, from, to, { ...given, done: doneWhen(given), way: role.title }, place, allowed, signal);
   return { ...permit, workspace_id: answer.folder ?? place.folder, once: !allowed && !answer.lasting };
+}
+
+/**
+ * Asked now for a round nobody may be there to answer in: the person's lasting yes for each plugin it is to hand work to (`wanted`: roles, or the
+ * plugins themselves). Names those they did not let for good, which are asked about then like any other.
+ */
+export async function permitAhead(scene: DispatchScene, from: DispatchConversation, asked: Pick<Asked, "title" | "brief">, wanted: readonly string[], signal?: AbortSignal): Promise<string[]> {
+  const { takers } = await placesOf(scene, from), left: string[] = [];
+  for (const id of new Set(wanted.flatMap(one => /^plugin:([^/]+)/u.exec(one)?.[1] ?? []))) {
+    const to = takers.find(({ plugin_id }) => plugin_id === id);
+    if (!to?.roles.length) throw refusal.gone(to?.title ?? id);
+    if ((await maySend(scene, from, to))()) continue;
+    const answer = await ask(scene, from, to, asked, { folder: null }, false, signal)
+      .catch((error: unknown) => { if ((error as { details?: { person_declined?: unknown } } | undefined)?.details?.person_declined) return undefined; throw error; });
+    if (!answer?.lasting) left.push(to.title);
+  }
+  return left;
 }
 
 /**

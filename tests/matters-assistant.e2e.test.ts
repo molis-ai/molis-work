@@ -6,6 +6,7 @@ import test from "node:test";
 import { PAGES_PLUGIN_ID } from "@molis-ai/molis-work-plugin-pages";
 import { CURRENT_WORK } from "./fixtures/assistant-current-work.js";
 import { readWork, sendBrowser, waitWork } from "./fixtures/assistant-send-journey.js";
+import { CODING } from "./fixtures/coding-part.js";
 import { foldConversation } from "./fixtures/workbench-bar.js";
 
 /**
@@ -67,7 +68,9 @@ test("a matter handed to the Assistant: what it asks stands on the line and open
 });
 
 test("MLN-33 what Coding asks while it works for the Assistant stands on the page once", { timeout: 120_000 }, async t => {
-  const page = await sendBrowser(t, true, ["coding"], { script: [{ name: "ask-user", input: { why: "way", questions: [{ id: "way", type: "text", prompt: "哪一处？" }] } }, { text: "改好了。" }] });
+  // Once it is let go, the Assistant's next words and Coding's first step are asked for side by side: only the Assistant's knows it handed something out.
+  const next = (body: { messages: unknown[] }) => JSON.stringify(body.messages).includes('"delegate-work"') ? { text: "交给 Coding 了。" } : { name: "ask-user", input: { why: "way", questions: [{ id: "way", type: "text", prompt: "哪一处？" }] } };
+  const page = await sendBrowser(t, true, ["coding"], { script: [{ name: "delegate-work", input: { title: "登录接口", brief: "把登录改到新接口", acceptance: "登录走新接口", role: `plugin:${CODING}/reader` } }, next, next] });
   if (!page) return;
   const { evaluate, waitFor, click, navigate, command, sessionId, projectId } = page;
   await page.setViewport(1280, 860);
@@ -76,16 +79,17 @@ test("MLN-33 what Coding asks while it works for the Assistant stands on the pag
   await click("[data-bar-menu=projects]");
   await click("[data-mainline-all]");
   await waitFor("!!document.querySelector('[data-mt-name=item] input, [data-mt-jot]')");
-  const coding = "4195638c-0ef3-4d89-9f95-e97baad5e8c8";
-  await evaluate(`void fetch("/projects/${projectId}/api/assistant/send", { method: "POST", headers: molisWorkControlHeaders(), body: ${JSON.stringify(JSON.stringify({ text: "把登录改到新接口", request_id: randomUUID(), scope: projectId, executor: { kind: "plugin", plugin_id: coding }, mode: "discuss" }))} }).then(async answer => { window.sent = await answer.json(); })`);
-  await waitFor("window.sent !== undefined", 60_000);
-  const sent = await evaluate<{ work: { work_id: string; executor: { session_id: string } } }>("window.sent");
-  assert.ok(sent.work, JSON.stringify(sent));
-  const { work } = sent;
-  await waitWork(page, work.work_id, view => view.work.state === "waiting-input");
-  const kept = "molisWorkAttention.read().line", ids = JSON.stringify([work.work_id, work.executor.session_id]);
-  // The Assistant's row and Coding's reach the page one after the other; what stands is one thing, told by the Assistant.
-  await waitFor("!!document.querySelector('.mt-face [data-stop=now]') && !document.querySelector('.mt-face [data-mt-ahead], .mt-face [data-stop=next]')");
-  assert.deepEqual(await evaluate(`[${kept}.table.tasks, ${kept}.events.filter(one => one.wing !== "done")].map(rows => rows.map(one => one.subject.id).filter(id => ${ids}.includes(id)))`), [[work.work_id], [work.work_id]]);
-  assert.equal(await evaluate("document.querySelectorAll('.mt-face [data-stop=now], .mt-face [data-stop=next]').length"), 1);
+  const post = async <T>(path: string, body: object) => { await evaluate(`window.answer = undefined, void fetch(${JSON.stringify(`/projects/${projectId}/api/assistant/${path}`)}, { method: "POST", headers: molisWorkControlHeaders(), body: ${JSON.stringify(JSON.stringify(body))} }).then(async answer => { window.answer = await answer.json(); })`);
+    await waitFor("window.answer !== undefined", 60_000); return evaluate<T>("window.answer"); };
+  const { work: above } = await post<{ work: { work_id: string } }>("send", { text: "把登录改到新接口", request_id: randomUUID(), scope: projectId, hand_to: [{ id: `plugin:${CODING}`, title: "Coding" }] });
+  const [card] = (await waitWork(page, above.work_id, view => view.reviews.length === 1)).reviews;
+  await post(`works/${above.work_id}/reviews/${encodeURIComponent(card!.review_id)}`, { decision: "approve", version: card!.version });
+  const [part] = (await waitWork(page, above.work_id, view => view.delegated?.[0]?.state === "waiting-input")).delegated!;
+  const { work } = await readWork(page, part!.work_id);
+  const kept = "molisWorkAttention.read().line", ids = JSON.stringify([above.work_id, work.work_id, (work.executor as { session_id: string }).session_id]);
+  // The conversation's row, the part's and Coding's own reach the page one after the other; what stands is one thing, in the conversation that handed it out.
+  const stands = ".mt-face [data-stop=now], .mt-face [data-stop=next], .mt-face [data-mt-ahead]";
+  await waitFor(`document.querySelectorAll(${JSON.stringify(stands)}).length === 1 && document.querySelector(${JSON.stringify(stands)}).textContent.includes("Coding 在等你的回复")`);
+  assert.deepEqual(await evaluate(`${kept}.events.filter(one => one.wing !== "done").map(one => one.subject.id).filter(id => ${ids}.includes(id))`), [above.work_id]);
+  assert.equal(await evaluate(`document.querySelectorAll(${JSON.stringify(stands)}).length`), 1);
 });

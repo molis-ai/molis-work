@@ -1,5 +1,5 @@
 import { assistantCitedMaterials } from "@molis-ai/molis-work-app-workbench";
-import { ActionError, type ActionChangeText, type ActionSubjectContext, type ActionView, type WorkExecutorSession } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, type ActionChangeText, type ActionView, type WorkExecutorSession } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { finishCursorPage, pageSize, type Page, type PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { isTerminalAgentPhase, isTerminalOrReconcilingAgentPhase, type AgentMaterialUse, type AgentMemoryRecallFact, type AgentRunView, type AgentSessionView } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -13,14 +13,13 @@ import { t as uiText, textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { AgentHost } from "@molis-ai/molis-work-service-agent-host";
 import type { CapabilityStepReader } from "../action-words.js";
 import { TO_CONTROL } from "../work-executor.js";
-import type { AssistantDispatch } from "./assistant-dispatch.js";
 import { assistantErrors, assistantWords, reportedTask, scheduledMessage } from "./assistant-errors.js";
 import type { PersonActions } from "./assistant-executor.js";
 import { isMaterialExcerpt, methodKey, roundMaterialId, type ReadMaterial } from "./assistant-external-sessions.js";
 import { queuedInputs, readAssistantInputs } from "./assistant-inputs.js";
 import { describeReview, presentActivity, projectAssistantReview, projectUnsettledWrite, spokenTurns, stopInWords } from "./assistant-present.js";
 import { identity } from "./assistant-relations.js";
-import { characterSelectionView, keptFromAi, ownerOf, pageEventText, pendingAssistantControl, readWorkSubject, RUNTIME, sessionProblem, sessionRef, storedCharacter, whereNow, workPartition, type AssistantServicePorts } from "./assistant-service-shared.js";
+import { carriedBy, characterSelectionView, keptFromAi, ownerOf, pageEventText, pendingAssistantControl, readWorkSubject, RUNTIME, sessionProblem, sessionRef, storedCharacter, whereNow, workPartition, type AssistantServicePorts } from "./assistant-service-shared.js";
 import type { AssistantStore, StoredRound, StoredRoundResult, StoredWork } from "./assistant-store.js";
 import type { AssistantRunSource, AssistantWorkReadsLinks } from "./assistant-work-reads.js";
 
@@ -35,7 +34,6 @@ export async function matchesWorkConversation(
   ports: AssistantServicePorts,
   work: StoredWork,
   query: string,
-  dispatcher: Pick<AssistantDispatch, "carried">,
   readExecutor: (work: StoredWork, carried: { plugin_id: string; session_id: string }) => Promise<{ rounds: AssistantRound[] }>,
   check: () => void,
 ): Promise<boolean> {
@@ -55,9 +53,8 @@ export async function matchesWorkConversation(
     }
   }
   check();
-  const carried = await dispatcher.carried(work);
+  const carried = carriedBy(work);
   if (!carried) return false;
-  check();
   return (await readExecutor(work, carried)).rounds.some(round => matches(round.text) || spoken(round.turns));
 }
 
@@ -70,9 +67,9 @@ export async function readExecutorPart(
   work: StoredWork,
   carried: { plugin_id: string; session_id: string },
 ): Promise<{ rounds: AssistantRound[]; reviews: AssistantPendingReview[]; unsettled_writes?: AssistantWorkView["unsettled_writes"]; recovery: boolean; starting: boolean; unreadable?: boolean;
-  mode?: string; queued_inputs?: AssistantWorkView["queued_inputs"]; problem?: { message: string; action?: string } }> {
+  queued_inputs?: AssistantWorkView["queued_inputs"]; problem?: { message: string; action?: string } }> {
   let read: WorkExecutorSession;
-  try { read = await (await link.executorOf(work, carried.plugin_id, undefined, TO_CONTROL)).read(carried.session_id, 6); }
+  try { read = await (await link.executorOf(work, undefined, TO_CONTROL)).read(carried.session_id, 6); }
   catch { return { rounds: [], reviews: [], recovery: false, starting: false, unreadable: true, problem: { message: readWorkbenchText("workbench.assistant.error.executor-session") } }; }
   const stored = new Map(store.rounds(work.work_id).map(round => [round.run_id, round]));
   const boundary = link.startingAt(work.work_id, carried.session_id, read.runs);
@@ -95,7 +92,7 @@ export async function readExecutorPart(
   const waiting = new Set(rounds.filter(round => round.phase === "awaiting-review").map(round => round.run_id));
   const reviews = read.runtime_session_id ? (await readPendingReviews(store, actorId, host, { ...work, session_id: read.runtime_session_id })).filter(review => review.run_id !== null && waiting.has(review.run_id)) : [];
   const session = read.runtime_session_id ? await host.adapter(RUNTIME).readSession({ runtime_id: RUNTIME, session_id: read.runtime_session_id }).catch(() => null) : null, unsettled = await readUnsettledWrites(host, work, session);
-  return { rounds, reviews, ...(unsettled.length ? { unsettled_writes: unsettled } : {}), starting: visible.length !== read.runs.length, recovery: Boolean(read.recovery) || waitsForWord(session, session?.latest_run?.phase), ...(read.mode ? { mode: read.mode } : {}), ...queuedInputs(read),
+  return { rounds, reviews, ...(unsettled.length ? { unsettled_writes: unsettled } : {}), starting: visible.length !== read.runs.length, recovery: Boolean(read.recovery) || waitsForWord(session, session?.latest_run?.phase), ...queuedInputs(read),
     ...(read.recovery ? { problem: { message: readWorkbenchText("workbench.assistant.error.executor-check"), action: uiText.text("workbench.assistant-work-reads.check-executor-s-page") } } : {}) };
 }
 
@@ -154,18 +151,15 @@ export async function readWorkObjectPage(
   actorId: string,
   work: StoredWork,
   request?: PageRequest,
-  capture?: Map<AssistantWorkObject, ActionSubjectContext>,
 ): Promise<Page<AssistantWorkObject>> {
-  const all = store.relations.forWork(identity(work));
-  const sessions = new Set(all.filter(row => row.relation === "session").map(row => JSON.stringify([row.object.kind, row.object.id])));
-  const relations = all.filter(row => row.relation !== "origin" || !sessions.has(JSON.stringify([row.object.kind, row.object.id])));
+  const relations = store.relations.forWork(identity(work));
   const cursor = pageCursor(["text", "text", "text"], actorId, ["assistant.objects", work.work_id]);
   const after = cursor.decode(request?.cursor);
   const start = after ? relations.findIndex(row => row.relation === after[0] && row.object.kind === after[1] && row.object.id === after[2]) + 1 : 0;
   if (after && !start) throw new ActionError("actions.input_invalid", "Invalid work page cursor", { text_key: "common.error.invalid" });
   const size = pageSize(request?.page_size, request ? WORK_VIEW_PAGE : Math.max(1, relations.length));
   const page = finishCursorPage(relations.slice(start, start + size + 1), size, row => cursor.encode(row.relation, row.object.kind, row.object.id));
-  return page.items.length ? { items: await readObjects(store, ports, actorId, work, page.items, capture), next_cursor: page.next_cursor } : { items: [], next_cursor: null };
+  return page.items.length ? { items: await readObjects(store, ports, actorId, work, page.items), next_cursor: page.next_cursor } : { items: [], next_cursor: null };
 }
 
 type WorkRelations = readonly ReturnType<AssistantStore["relations"]["forWork"]>[number][];
@@ -180,7 +174,7 @@ export async function readRoundObjects(store: WorkReadsStore, ports: AssistantSe
 }
 
 /** Each relation read again from its owner, as the person. */
-async function readObjects(store: WorkReadsStore, ports: AssistantServicePorts, actorId: string, work: StoredWork, relations: WorkRelations, capture?: Map<AssistantWorkObject, ActionSubjectContext>): Promise<AssistantWorkObject[]> {
+async function readObjects(store: WorkReadsStore, ports: AssistantServicePorts, actorId: string, work: StoredWork, relations: WorkRelations): Promise<AssistantWorkObject[]> {
   const named = new Map<string, string>();
   for (const round of store.rounds(work.work_id)) {
     const object = round.context?.object;
@@ -197,8 +191,7 @@ async function readObjects(store: WorkReadsStore, ports: AssistantServicePorts, 
   }
   return Promise.all(relations.map(async (relation): Promise<AssistantWorkObject> => {
     const base = { relation: relation.relation, subject: { kind: relation.object.kind, id: relation.object.id }, recorded_revision: relation.object.revision, recorded_at: relation.recorded_at };
-    // Only a handover asks for the text (`capture`), and it is for the model that takes the work over.
-    const result = actions && await readWorkSubject(workPartition(work), actions, views, relation.object.kind, relation.object.id, capture ? { work_id: work.work_id } : "person")
+    const result = actions && await readWorkSubject(workPartition(work), actions, views, relation.object.kind, relation.object.id, "person")
       .catch((error: unknown) => { if (keptFromAi(error)) return null; throw error; });
     if (result && typeof result !== "string") {
       const { context } = result;
@@ -206,7 +199,6 @@ async function readObjects(store: WorkReadsStore, ports: AssistantServicePorts, 
       if (context.title) store.rememberObjectTitle(actorId, workPartition(work), relation.object, context.title);
       const item: AssistantWorkObject = { ...base, title: context.title || nameOf(relation.object), current_revision: context.revision, state: changed ? "changed" as const : "current" as const,
         ...(context.open ? { open: context.open } : {}) };
-      capture?.set(item, context);
       return item;
     }
     if (result === "missing" || result === "moved") {

@@ -161,6 +161,26 @@ test("a suggestion for another conversation waits for its draft when that could 
   assert.deepEqual(filled, ["my own words\nfrom the page"]);
 });
 
+test("a page that hands something to somebody opens a new conversation that names them, for the person to look over: nothing is sent, and what they had written stays before it", async () => {
+  const document = new EventTarget(), done: string[] = [], named: unknown[] = [], notes: string[] = [], tray = { files: [] as Array<{ title: string; text: string }>, materialRevision: 0, delegatedMaterials: new WeakSet() }, targeting: Record<string, unknown> = {};
+  let unsent: string | null = "", words = "";
+  assistantModule("page-messages", { document, window: listener, crypto, TextEncoder }).createPageMessages({
+    session: { signal: new AbortController().signal, works: [], curId: null, project: { id: "one" } }, tray, targeting, editorState: { sending: 0 }, readText: t.text, display: {}, host: { showToast: (text: string) => notes.push(text) }, threadReply: { tidyThread: () => null },
+    heading: { startNew: async () => { done.push("new"); } }, composer: { askAssistant: noop, unsent: async () => unsent, name: (one: unknown) => named.push(one), say: async () => { done.push("sent"); } },
+    materials: { paintMats: noop }, setPanel: (open: boolean) => { if (open) done.push("open"); }, setWords: (text: string) => { words = text; }, input: { value: "", focus: noop },
+  });
+  const coding = { id: "plugin:coding", title: "Coding" }, about = { source: { surface: "artifacts", title: "Result" }, materials: [{ title: "Brief", text: "Body" }] };
+  const hand = async (detail: object) => { const event = new CustomEvent("molis:assistant-hand", { cancelable: true, detail }); document.dispatchEvent(event); await new Promise(resolve => setImmediate(resolve)); return event.defaultPrevented; };
+  assert.equal(await hand({ name: coding, about }), true, "the page that asked knows it was taken up");
+  assert.deepEqual([done, named, words, tray.files.map(({ title, text }) => [title, text]), targeting.nextScope], [["new", "open"], [coding], "@Coding ", [["Brief", "Body"]], "project"]);
+  unsent = "half a thought";
+  await hand({ name: coding, text: "Fix the button", personal: true });
+  assert.deepEqual([words, targeting.nextScope], ["half a thought\n@Coding Fix the button", "personal"]);
+  unsent = null;
+  await hand({ name: coding, text: "Again" });
+  assert.deepEqual([words, notes, done.includes("sent")], ["half a thought\n@Coding Fix the button", [t.text("workbench.assistant-send.draft-unread")], false]);
+});
+
 test("the viewing label is translated as one sentence for each language", () => {
   for (const [locale, title, expected] of [["zh", "需求说明", "当前查看：需求说明"], ["en", "Notes", "Viewing: Notes"]] as const) {
     const read = pageText(locale);
@@ -515,77 +535,48 @@ test("the subtask record submits Work and SDK decisions against the original chi
   assert.equal(opened!.signal.aborted, true);
 });
 
-test("losing a chosen executor during drafting cannot redirect the next message or change its selected mode", async () => {
-  const events = new EventTarget();
-  const session = { signal: new AbortController().signal, project: { id: "one" }, curId: null, works: [] };
-  const targeting = { nextScope: "project", nextExec: "reports", nextMode: "review" };
-  const host = { route: (path: string) => path };
-  const shared = { session, targeting, host, getWork: () => null, readText: t.text };
-  const globals = { document: events, crypto, window: listener };
-  const offer = { plugin_id: "reports", title: "Reports", modes: [{ id: "review", title: "Review" }] };
-  let entries = [offer];
-  const choices = assistantModule("choosers", globals).createChoosers({
-    ...shared, island: listener, api: async () => ({ executors: entries }), paintAim: noop, paintSum: noop,
-  });
-  await choices.ensureExecutors();
-  assert.equal(choices.executorOffer("reports")?.title, "Reports");
-  entries = [];
-  events.dispatchEvent(new CustomEvent("molis-work:plugins-changed", { detail: { gone: ["reports"] } }));
-  await choices.ensureExecutors();
-  assert.equal(choices.executorOffer("reports"), null);
-  const failure = new Error("unavailable");
-  const bodies: Array<{ executor?: { plugin_id?: string }; mode?: string }> = [];
-  const sender = assistantModule("send", globals).createSend({
-    ...shared, choices, api: async (_: string, method: string, body: typeof bodies[number]) => { assert.equal(method, "POST"); bodies.push(body); throw failure; },
-    materials: { pageContext: noop, sendMaterials: () => [], executorSession: noop },
-    store: { get: noop, set: noop }, scoped: String, setPanel: noop, tray: { files: [], removed: new Set(), joined: new Set() },
-    conversation: { pending: { settle: noop } }, renderer: { render: noop }, poll: noop,
-  });
-  await assert.rejects(sender.post("keep this private"), failure);
-  assert.deepEqual(bodies.map(body => [body.executor?.plugin_id, body.mode]), [["reports", "review"]]);
-  assert.ok(choices.executorChoices().some((one: { id: string }) => one.id === "reports"));
-  entries = [offer];
-  await choices.ensureExecutors(true);
-  assert.equal(choices.executorOffer(targeting.nextExec)?.title, "Reports");
+test("信息 shows the role a conversation follows and turns it off for that one alone; one that is somebody else's part has none", async () => {
+  const usual = { ref: { kind: "project", member_id: "narrow", project_id: "one" }, title: "Editor", character_id: "c-1" }, work = { ...assistantWorkFixture, work_id: "w" };
+  const role = (member_id: string, title: string) => ({ title, host_tools: [], availability: { available: true }, role: { layer: "project", state: "active", current: { kind: "project", member_id, project_id: "one", original: { kind: "personal", character_id: "c-" + member_id } } } });
+  const catalog = { in_project: true, originals: [], plugin_roles: [], members: [role("wide", "Reviewer"), role("narrow", "Editor")], effective: { kind: "role", role: usual.ref, source: "project" } };
+  const targeting: Record<string, unknown> = { nextScope: "project" }, asked: string[] = [];
+  let front: object | null = null;
+  const choices = assistantModule("choosers", { document: new EventTarget() }).createChoosers({ session: { signal: new AbortController().signal, project: { id: "one" } }, targeting, getWork: () => front, adoptView: noop, paintAim: noop, paintSum: noop,
+    api: async (_path: string, _method: string, _body: unknown, base: string) => { asked.push(base); return { catalog }; } });
+  const shown = () => { const now = choices.role(); return now && [now.character.title, now.on]; };
+  assert.equal(shown(), null, "not read yet");
+  await choices.readUsual();
+  assert.deepEqual([asked, shown()], [["/projects/one/api/assistant/characters"], ["Editor", true]]);
+  choices.setRole(false);
+  assert.deepEqual([shown(), targeting.nextChar], [["Editor", false], null], "the next conversation starts without it");
+  choices.setRole(true);
+  assert.deepEqual([shown(), targeting.nextChar], [["Editor", true], undefined], "and as the Host has it again");
+  front = { ...work, character: usual };
+  assert.deepEqual(shown(), ["Editor", true]);
+  choices.setRole(false);
+  assert.deepEqual([shown(), targeting.pendingChar, targeting.nextChar], [["Editor", false], null, undefined], "this conversation only, from its next message on");
+  choices.setRole(true);
+  assert.deepEqual([shown(), targeting.pendingChar], [["Editor", true], undefined]);
+  for (const part of [{ executor: { kind: "plugin" } }, { delegated_by: { work_id: "above" } }]) { front = { ...work, ...part }; assert.equal(shown(), null); }
   choices.disposeChoosers();
 });
 
-test("a plugin's role that asks for more tools than the Assistant has can still be chosen, and a person's own that does cannot", async () => {
-  const available = { available: true }, tools = ["read-file", "run-command"], plugin = { kind: "plugin", plugin_id: "studio", role_id: "builder" };
-  const catalog = { in_project: true, originals: [], plugin_roles: [{ ref: plugin, title: "Builder", plugin_title: "Studio", state: "active", availability: available, host_tools: tools }],
-    members: [["narrow", ["read-file"]], ["wide", tools]].map(([id, host_tools]) => ({ title: id, host_tools, availability: available, role: { layer: "project", state: "active", current: { kind: "project", member_id: id, original: { kind: "personal", character_id: id } } } })) };
-  const choices = assistantModule("choosers", { document: new EventTarget(), window: listener, AbortSignal, t, molisWorkRequest: async () => ({ catalog, role_tools: ["read-file", "write"] }) }).createChoosers({
-    session: { signal: new AbortController().signal, project: { id: "one" }, curId: null, works: [] }, targeting: { nextScope: "project", nextExec: "assistant", nextChar: { ref: plugin, title: "Builder", character_id: "builder" } }, getWork: () => null,
-    island: listener, api: async () => ({ executors: [] }), paintAim: noop, paintSum: noop, host: {}, readText: t.text });
-  assert.equal((await choices.characterChoices(new AbortController().signal)).map((one: { title: string }) => one.title).join(), "narrow,Builder");
-  choices.disposeChoosers();
-});
-
-test("CUI-19: the assistant page cursor keeps opened history alongside a refreshed executor window", () => {
+test("CUI-19: the page cursor keeps the earlier rounds the person opened when the latest are read again", () => {
   const { replaceWindow } = assistantModule("work-stream");
   const work = assistantWorkFixture;
-  const own = (run_id: string, started_at: string) => ({ run_id, started_at, executor: "assistant", materials: [] });
-  const plugin = (run_id: string, started_at: string) => ({ run_id, started_at, executor: "plugin", materials: [] });
-  const pinned = own("opened-early", "01"), boundary = own("boundary", "03"), current = own("latest", "05");
-  const previous = { work, objects: [], rounds: [pinned, plugin("before", "02"), boundary, plugin("retired", "04"), current], earlier_rounds: pinned.run_id };
-  const refreshed = { work, objects: [], rounds: [plugin("before", "02"), boundary, plugin("new", "04"), current], earlier_rounds: boundary.run_id };
-  const shown = replaceWindow(previous, refreshed);
-  assert.deepEqual(Array.from(shown.rounds, (row: { run_id: string }) => row.run_id), ["opened-early", "before", "boundary", "new", "latest"]);
-  assert.equal(shown.earlier_rounds, pinned.run_id);
-  const latest = { work, objects: [], rounds: [current], earlier_rounds: current.run_id };
-  const reduced = replaceWindow(shown, latest);
-  assert.deepEqual(Array.from(reduced.rounds, (row: { run_id: string }) => row.run_id), ["opened-early", "boundary", "latest"],
-    "only the page before the assistant cursor survives, never an old plugin session");
-  const inserted = { ...refreshed, rounds: [plugin("older-than-opened", "00"), ...refreshed.rounds] };
-  const combined = replaceWindow(previous, inserted);
-  assert.deepEqual(Array.from(combined.rounds, (row: { run_id: string }) => row.run_id),
-    ["older-than-opened", "opened-early", "before", "boundary", "new", "latest"]);
-  assert.equal(replaceWindow(null, inserted), inserted);
+  const round = (run_id: string) => ({ run_id, started_at: "01", materials: [] });
+  const pinned = round("opened-early"), boundary = round("boundary"), current = round("latest");
+  const previous = { work, objects: [], rounds: [pinned, boundary], earlier_rounds: pinned.run_id };
+  const refreshed = { work, objects: [], rounds: [boundary, current], earlier_rounds: boundary.run_id };
+  const shown = replaceWindow(previous, refreshed), ids = (view: { rounds: Array<{ run_id: string }> }) => Array.from(view.rounds, row => row.run_id);
+  assert.deepEqual([ids(shown), shown.earlier_rounds], [["opened-early", "boundary", "latest"], pinned.run_id]);
+  assert.deepEqual(ids(replaceWindow(shown, { ...refreshed, rounds: [current], earlier_rounds: current.run_id })), ["opened-early", "boundary", "latest"]);
+  assert.equal(replaceWindow(null, refreshed), refreshed);
   // The same thing made in an earlier round and only given now is two relations: the earlier round keeps its own.
   const subject = { kind: "pages_document", id: "d1" }, early = { ...pinned, made: [{ subject }] };
-  const both = replaceWindow({ ...previous, rounds: [early, boundary], objects: [{ relation: "result", subject }], earlier_rounds: pinned.run_id }, { ...latest, rounds: [boundary], earlier_rounds: boundary.run_id, objects: [{ relation: "material", subject }] });
+  const both = replaceWindow({ ...previous, rounds: [early, boundary], objects: [{ relation: "result", subject }], earlier_rounds: pinned.run_id }, { ...refreshed, rounds: [boundary], earlier_rounds: boundary.run_id, objects: [{ relation: "material", subject }] });
   assert.deepEqual(Array.from(both.objects, (object: { relation: string }) => object.relation), ["material", "result"]);
-  assert.equal(replaceWindow(previous, { ...latest, work: { ...work, work_id: "other" } }).rounds.length, 1);
+  assert.equal(replaceWindow(previous, { ...refreshed, rounds: [current], work: { ...work, work_id: "other" } }).rounds.length, 1);
 });
 
 class MiniElement {
@@ -1643,9 +1634,9 @@ test("P1-14: Edge Wheel handoff and molis:assistant-open with files or materials
   };
   const composer = assistantModule("composer", globals).createComposer({
     api: async () => ({}), permissions: { needsPermission: () => false, requirement: () => "" },
-    switchTo: async () => {}, scopeLabel: () => "", info: { paintSum: noop }, targeting: { nextScope: "personal", nextExec: "assistant", nextMode: "" },
-    choices: { executorChoices: () => [], modeOffer: () => null, allowsCharacter: () => false, selectedPartition: () => "personal" },
-    openSendTo: noop, newDraftKey: () => "new-draft", heading: { drawHead: noop, eventOf: () => null, startNew: async () => {} },
+    switchTo: async () => {}, scopeLabel: () => "", info: { paintSum: noop }, targeting: { nextScope: "personal", },
+    choices: { selectedPartition: () => "personal" },
+    newDraftKey: () => "new-draft", heading: { drawHead: noop, eventOf: () => null, startNew: async () => {} },
     paintAim: noop, drafts: { draftFor: () => ({ read: async () => "", write: async () => {} }), draftAdapters: new Map(), noteLeft: noop, going: new Map(), later: new Map(), sending: () => noop },
     catalog: { commands: () => [] }, control: async () => {}, closeSendTo: noop, isLive: () => false, paintItemPill: noop,
     sender: { checkingReceipt: () => false, previousReceipt: () => undefined, sendContext: () => "", post: async () => ({ consumed: true }) },

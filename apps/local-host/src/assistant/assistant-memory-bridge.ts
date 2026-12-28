@@ -119,14 +119,6 @@ export class AssistantMemoryBridge {
     this.store.update(this.actorId, workId, null, { remembering: id ? undefined : next }, false);
   }
 
-  /** A round of the work is about to begin in this conversation of its plugin, and has been given nothing yet: what the person chose holds there first. */
-  openedIn(workId: string, conversationId: string): void {
-    const { executor, remembering } = this.store.get(this.actorId, workId);
-    if (executor.kind !== "plugin") return;
-    if (!executor.runtime_session_id) this.store.update(this.actorId, workId, null, { executor: { ...executor, runtime_session_id: conversationId } }, false);
-    if (remembering) this.keepRemembering(workId, remembering);
-  }
-
   /** The round's memory tools, or none when forming memories is off. `hostStarted`: a round the Host started itself, not on the person's words; its erase tool only refuses, since that rests on their asking. */
   memoryTools(work: StoredWork, hostStarted = false): AgentMemoryTools | undefined {
     const memory = work.arrangement ? undefined : this.ports.memory?.();

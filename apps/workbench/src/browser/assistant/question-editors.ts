@@ -53,7 +53,10 @@ export function namePicker(store: Store, say: ReadText, slot: () => string, list
   const kept = (): AssistantNamed[] => { try { return JSON.parse(store.get(slot()) ?? "[]"); } catch { return []; } };
   const hintOf = ({ plugin, problem }: AssistantNameable) => problem ?? say(plugin ? "workbench.assistant-name.plugin" : "workbench.assistant-name.role");
   let listed: { slot: string; rows: Promise<AssistantNameable[]> } | undefined;
+  /** Whose name that is, from now on, where it stands in their words. */
+  const keep = ({ id, title }: AssistantNamed, at = slot()) => { store.set(at, JSON.stringify([...kept().filter(one => one.title !== title), { id, title }].slice(-30))); };
   return {
+    keep: (name: AssistantNamed) => keep(name),
     /** Those that stand in these words, in their order. A name that is the start of a longer one counts only where it stands alone. */
     named(words: string): AssistantNamed[] {
       let rest = words;
@@ -78,7 +81,7 @@ export function namePicker(store: Store, say: ReadText, slot: () => string, list
       if (!rows) return [{ title: say("workbench.assistant-name.unread"), hint: "", group: say("workbench.assistant-name.group"), icon: "circle-alert", disabled: true, pick() {} }];
       return rows.filter(({ title }) => title.toLocaleLowerCase().includes(query.toLocaleLowerCase())).map(row => ({ ...row, hint: hintOf(row) })).map(({ id, title, hint, plugin }) => ({
         title, hint, label: "@" + title, group: say("workbench.assistant-name.group"), icon: plugin ? "package" : "user",
-        pick() { store.set(at, JSON.stringify([...kept().filter(one => one.title !== title), { id, title }].slice(-30))); },
+        pick() { keep({ id, title }, at); },
       }));
     },
   };

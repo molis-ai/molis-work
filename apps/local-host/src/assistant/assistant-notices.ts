@@ -87,7 +87,7 @@ export class AssistantNotices {
   readonly #looked = new Map<string, string>();
 
   /**
-   * A plugin-carried work: of its session's latest round, what the Assistant said it tells when it handed it over
+   * A part another plugin took: of its session's latest round, what the Assistant said it tells when it handed it over
    * (`AgentHost.newsForCaller`), so each is told once and by one of the two: nothing of a round the person started on its page, and no
    * end while the round only waits to go on.
    */
@@ -104,12 +104,7 @@ export class AssistantNotices {
     if (before !== state && assistantRoundOpen(state) && (state === "running" || !assistantRoundOpen(before))) this.#goesOn(work);
     if (state === "running" || !news) return;
     const tell = () => this.#tell(work, news.what, `${id}:${news.key}`);
-    if (work.delegated_by) {
-      if (waits) this.#unlessParentAnswers(work, () => this.link.news.get(id)?.key === news.key, tell); else if (state === "needs-check") tell();
-      return;
-    }
-    const round = this.store.rounds(id).at(-1)?.run_id;
-    if (tell() && news.what === "done" && round) this.#learn(work, round);
+    if (waits) this.#unlessParentAnswers(work, () => this.link.news.get(id)?.key === news.key, tell); else if (state === "needs-check") tell();
   }
 
   /** Once another round starts, the last one's end is old news; what a job, a sub-task or a plugin handed back stays until the person sees it. */

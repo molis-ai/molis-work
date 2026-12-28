@@ -415,7 +415,7 @@ export const ASSISTANT_RULES_PROVIDER = "system.assistant.rules";
 const define = <const S extends ActionSchema>(capability: string, operation: ActionShape, title: string, description: string, input: S, output: ActionSchema) => ({ ...createActionDefinition<InferActionInput<S>>(capability, operation, { title, description, scope: "home", space: "personal", audiences: ["user", "agent"], permissions: [], subject_kinds: [],
     input_schema: input, output_schema: output }), provider_id: ASSISTANT_RULES_PROVIDER });
 
-const followUpsOutput: ActionSchema = { type: "object", properties: { followups: { type: "array", title: "Scheduled turns for this work", items: { type: "object" } } }, required: ["followups"] };
+const followUpsOutput: ActionSchema = { type: "object", properties: { asks_then: { type: "array", title: "Plugins the person did not let work go to for good: they are asked again when the turn needs one", items: { type: "string" } }, followups: { type: "array", title: "Scheduled turns for this work", items: { type: "object" } } }, required: ["followups"] };
 
 /** `title_key`: what the person is asked to approve, in their language. */
 const defineFollowUp = <const S extends ActionSchema>(capability: string, operation: ActionShape, title: string, title_key: string, description: string, input: S) => {
@@ -456,9 +456,10 @@ export function registerAssistantRuleActions(registry: ActionRegistryPort, servi
     bindActionHandler(ASSISTANT_FOLLOW_UP_ACTIONS.add, async (value, context) => {
       const work = callingWork(context);
       if (!work) throw assistantErrors.invalid("Scheduled follow-up requires a work", { key: "workbench.assistant.error.schedule-work" });
-      const { text, label, at, after_seconds, repeat } = value;
+      const { text, label, at, after_seconds, repeat, hands_to = [] } = value;
+      const asks_then = hands_to.length ? await service().delegations.letAhead(work, { title: label, brief: text }, hands_to, context.signal) : [];
       await service().followUps.save({ work_id: work, text, label, at, after_seconds, repeat }, assistantPermissionCaller(context));
-      return { followups: service().followUps.shown(work) };
+      return { followups: service().followUps.shown(work), ...(asks_then.length ? { asks_then } : {}) };
     }),
     bindActionHandler(ASSISTANT_METHOD_ACTIONS.read, async (input, context) => {
       const work = callingWork(context);

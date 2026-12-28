@@ -5,6 +5,7 @@ import type {
   CharacterTemplateAdoptionResult,
 } from "@molis-ai/molis-work-contracts/modules/characters";
 import { characterRefKey } from "@molis-ai/molis-work-contracts/modules/character-refs";
+import type { AssistantNamed } from "@molis-ai/molis-work-contracts/services/assistant";
 import {
   escapeHtml as esc,
   icon,
@@ -412,6 +413,7 @@ class RolesPage {
   private busy = false;
   private pendingNotice = false;
   private importing: CharacterRecord | null = null;
+  private importedAs: AssistantNamed & { personal?: true } = { id: "", title: "" };
 
   constructor(root: HTMLElement) {
     this.root = root;
@@ -425,9 +427,9 @@ class RolesPage {
     this.skills = characterSkillClient({ q: find, changed: () => this.drawer.changed() });
     this.drawer = new RoleDrawer({ q, scope: this.scope, storage: "molis.characters.drafts:" + this.api, request: this.request, actions: this.actions, skills: this.skills, catalog: () => this.catalog,
       reload: () => this.load(), note: text => this.note(text), failure: error => this.failure(error), landed: key => { this.ui.add = false; this.flash(key); },
-      imported: (record, runnable) => { this.importing = record; this.imports.render(record); q("use-section").hidden = !runnable; } });
+      imported: (record, runnable, name) => { this.importing = record; if (name) this.importedAs = name; this.imports.render(record); q("use-section").hidden = !runnable; } });
     this.imports = characterImportClient({ q, runtimeNames: JSON.parse(root.dataset.characterRuntimeNames ?? "{}") as Record<string, string>, request: this.request,
-      current: () => this.importing ?? undefined, load: () => this.load(),
+      current: () => this.importing ?? undefined, named: () => this.importedAs, load: () => this.load(),
       select: id => { if (id) void this.drawer.open({ kind: "original", id }, null); }, act: action => this.act(action),
       save: async () => (await this.drawer.saveNow()) ? this.importing : null, dirty: () => this.drawer.isDirty(), note: text => this.note(text), failure: error => this.failure(error) });
   }

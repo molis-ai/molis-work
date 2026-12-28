@@ -35,7 +35,7 @@ function emptyState(): Omit<State, "ports" | "follow" | "earlierWatch" | "roundS
     board: null, boardAsk: null, boardBeside: false, boardOffered: new Set(), keyboardDue: null, taskPress: null, changeItem: "", characterSelections: new Map(), characterSkills: new Map(), characterTitles: new Map(),
     checkpointBusy: false, unsettledWrite: false, answeredAfter: "", checkpointKey: "", checkpointLoading: false,
     choiceDialogs: ["workspace", "goal", "worktrees", "method", "mcp", "character"], composerDrawn: "", composerSendingSessions: new Set(),
-    configurations: new Map(), creating: false, creatingCharacterSession: false, current: "", dialogueOffset: 0,
+    configurations: new Map(), creating: false, current: "", dialogueOffset: 0,
     homeFold: null, archived: null, earlierFingerprint: "", earlierRuns: [],
     freshRuns: new Set(), memoryFollowed: "", freshSentText: new Set(),
     generation: 0, goalChoice: null, goalCursor: null, goalReading: 0, goalRows: [], goalSaving: false, goalTicket: 0,
@@ -76,7 +76,6 @@ export function createPage(host: CodingHost): Page | null {
   root.classList.add("mw-layout-primitives");
   root.dataset.workSurfaceLabel = uiText.text("coding.directory.name");
   root.dataset.codingWorkbench = "";
-  root.dataset.characterRunTarget = "";
   root.dataset.codingPrefix = host.route("");
   root.innerHTML = renderCodingContent({
     project_id: host.projectId(), workspace_settings_href: host.route("/settings/workspaces"),

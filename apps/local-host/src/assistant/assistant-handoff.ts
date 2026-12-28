@@ -153,7 +153,7 @@ export class AssistantHandoff {
       view.rounds.unshift(...page.rounds);
       before = page.earlier_rounds;
     }
-    const originals = new Set(this.store.rounds(id).filter(row => !row.written_by && !row.opening && !row.handover).map(row => row.run_id));
+    const originals = new Set(this.store.rounds(id).filter(row => !row.written_by && !row.opening).map(row => row.run_id));
     const prior = new Map(work.handoff?.checks.map(check => [check.effect_id, check.title]));
     const writes = await lifecycle.handoffWrites(sessionRef(work));
     const checks = writes.map(write => ({ effect_id: write.effect_id, title: prior.get(write.effect_id) ?? operationTitle(host, view, write) }));

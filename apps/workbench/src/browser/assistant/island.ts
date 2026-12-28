@@ -135,7 +135,7 @@ function createEffectAnnouncer(thread: HTMLElement, panel: HTMLElement, session:
 
 function createViewLifecycle(
   session: Session, readText: Host["translate"], claimOrder: (next: View) => boolean,
-  callbacks: { render(): void; syncFollower(): void; streaming(): boolean; resetPages(): void; reopenReading(): void; ensureExecutors(): void; renderRecords(): void; drawBoard(): void; showWork(id: string | null): Promise<void>; release(id: string): void },
+  callbacks: { render(): void; syncFollower(): void; streaming(): boolean; resetPages(): void; reopenReading(): void; readRole(): void; renderRecords(): void; drawBoard(): void; showWork(id: string | null): Promise<void>; release(id: string): void },
 ) {
   let transientProblem: { work: string; rounds: number; problem: Problem } | null = null;
   let handingOff: string | null = null, deferredRemoval: string | null = null;
@@ -148,7 +148,7 @@ function createViewLifecycle(
       if (session.problem === transientProblem.problem) session.problem = null; transientProblem = null;
     }
     if (reopened) { callbacks.reopenReading(); callbacks.resetPages(); }
-    callbacks.ensureExecutors(); callbacks.render(); callbacks.renderRecords(); callbacks.drawBoard();
+    callbacks.readRole(); callbacks.render(); callbacks.renderRecords(); callbacks.drawBoard();
   };
   const adoptView = (workId: string, next: View, surfaceProblem = false) => {
     if (session.curId !== workId || session.signal.aborted || next.work.work_id !== workId) return false;
@@ -181,7 +181,7 @@ function createViewLifecycle(
 function createIslandObservers(
   nodes: NonNullable<ReturnType<typeof queryIslandNodes>>,
   signal: AbortSignal,
-  cbs: { layout(): void; drawBoard(): void; paintMats(): void; /** What the page has open may be another thing now. */ look(): void; clearObjects(): void; setWorks(open: boolean, explicit?: boolean | "add"): void; setDetails(open: boolean): void; restoreList(): void; showReading(): void; ensureExecutors(): void; updateEventCard(): void; drawHead(): void; paintJump(): void; isSpacious(): boolean; isSideOpen(): boolean; setSide(open: boolean): void; setDrawer(open: boolean): void; isMax(): boolean },
+  cbs: { layout(): void; drawBoard(): void; paintMats(): void; /** What the page has open may be another thing now. */ look(): void; clearObjects(): void; setWorks(open: boolean, explicit?: boolean | "add"): void; setDetails(open: boolean): void; restoreList(): void; showReading(): void; readRole(): void; updateEventCard(): void; drawHead(): void; paintJump(): void; isSpacious(): boolean; isSideOpen(): boolean; setSide(open: boolean): void; setDrawer(open: boolean): void; isMax(): boolean },
 ) {
   const watchers: (ResizeObserver | MutationObserver)[] = [];
   const bar = nodes.island.closest<HTMLElement>(".workbench-bar");
@@ -195,7 +195,7 @@ function createIslandObservers(
       if (!nodes.panel.hidden && !cbs.isSpacious()) cbs.setDrawer(false);
       cbs.layout(); cbs.drawBoard(); cbs.paintMats();
       if (nodes.panel.hidden) { cbs.clearObjects(); cbs.setWorks(false, false); cbs.setDetails(false); }
-      else { if (nodes.workNav?.hidden) cbs.restoreList(); cbs.showReading(); cbs.ensureExecutors(); cbs.updateEventCard(); cbs.drawHead(); cbs.paintJump(); }
+      else { if (nodes.workNav?.hidden) cbs.restoreList(); cbs.showReading(); cbs.readRole(); cbs.updateEventCard(); cbs.drawHead(); cbs.paintJump(); }
     });
     panelObs.observe(nodes.panel, { attributes: true, attributeFilter: ["hidden"] }); watchers.push(panelObs);
     const colObs = new MutationObserver(() => { if (cbs.isMax() && nodes.side.dataset.info !== "info" && !cbs.isSideOpen()) cbs.setSide(true); cbs.drawBoard(); });
@@ -215,7 +215,7 @@ function createIslandObservers(
 
 function wireIslandPanels(nodes: NonNullable<ReturnType<typeof queryIslandNodes>>, host: Host, session: Session, readText: Host["translate"], store: Store, scoped: (name: string) => string, lifetime: AbortController) {
   const { island, panel, compose, input, thread, side, sideToggle, sideDot, blocks, titleEl, stateEl, nowEl, metaEl, empty, eventHint, usageBox, nextRow, workNav, worksToggle } = nodes;
-  const targeting: Selection = { nextScope: session.project ? "project" : "personal", nextExec: "assistant", nextMode: "", talkDraft: "" };
+  const targeting: Selection = { nextScope: session.project ? "project" : "personal" };
   const display: Display = { drawerOpen: false };
   const editorState: Editor = { boundPage: null, declined: null, mountedEditor: null, draftRestoredMount: null, itemScopeDismissed: false, sending: 0 };
   const tray: Tray = { files: [], sel: null, background: null, materialRevision: 0, joined: new Set(), removed: new Set(), delegatedMaterials: new WeakSet() };
@@ -233,7 +233,7 @@ function wireIslandPanels(nodes: NonNullable<ReturnType<typeof queryIslandNodes>
     return today ? readText("workbench.assistant-reading.today", { time: value }) : readText("common.generated.formatted", { value });
   };
   const remember = () => store.set(scoped("current"), session.curId);
-  const newDraftKey = () => scoped(session.curEvent ? "event-drafts:" + session.curEvent : targeting.talkDraft ? "talk-drafts:" + targeting.talkDraft : "new-drafts");
+  const newDraftKey = () => scoped(session.curEvent ? "event-drafts:" + session.curEvent : "new-drafts");
   const effects = createEffectAnnouncer(thread, panel, session);
   const offline = el("div", "assistant-muted"); offline.setAttribute("role", "status"); offline.append(document.createTextNode(readText("workbench.assistant-stream.offline")));
   const retry = el("button", "mw-btn mw-btn--ghost mw-btn--sm", readText("workbench.assistant-stream.refresh")); retry.type = "button"; retry.onclick = () => follower.refresh(); offline.append(retry);
@@ -243,7 +243,7 @@ function wireIslandPanels(nodes: NonNullable<ReturnType<typeof queryIslandNodes>
   const switchTo = async (id: string | null) => { const to = id || null; if (to !== session.curId || session.curEvent) await showWork(to); else if (!id) heading.drawHead(); };
   const showWork = async (id: string | null, about: string | null = null) => {
     if (id && !about) about = session.eventTabs.find((one) => heading.aboutEvent(one.subject)?.work_id === id)?.key || null;
-    recipients.closeSendTo(false); choices.closeRolePicker(); renderer.resetPages(); records.reset(); cardRoom.leave(); reading.leave(); conversation.reset();
+    recipients.closeSendTo(false); renderer.resetPages(); records.reset(); cardRoom.leave(); reading.leave(); conversation.reset();
     session.curEvent = about; session.curId = id; followMemory(id ? { view: "round", work_id: id } : { view: "round", none: "assistant" }); remember(); session.problem = null; lifecycle.clearTransient(); session.view = null; targeting.pendingChar = undefined;
     follower.stop(); if (!layout.spacious()) display.drawerOpen = false;
     thread.querySelectorAll<HTMLElement>(":scope > [data-round], :scope > [data-withdrawn], :scope > .assistant-problem").forEach((node) => node.remove());
@@ -252,7 +252,7 @@ function wireIslandPanels(nodes: NonNullable<ReturnType<typeof queryIslandNodes>
   };
   const lifecycle = createViewLifecycle(session, readText, claimOrder, {
     render: () => renderer.render(), syncFollower: () => follower.sync(), streaming: () => follower.streaming(),
-    resetPages: () => renderer.resetPages(), reopenReading: () => reading.reopen(), ensureExecutors: () => { void choices.ensureExecutors(); },
+    resetPages: () => renderer.resetPages(), reopenReading: () => reading.reopen(), readRole: () => { void choices.readUsual(); },
     renderRecords: () => records.render(), drawBoard: () => board.draw(), showWork, release,
   });
   const { showError, showWorkError, adoptView, removed, snapshot, handoffFlight } = lifecycle;
@@ -271,8 +271,8 @@ function wireIslandPanels(nodes: NonNullable<ReturnType<typeof queryIslandNodes>
     const quiet = choices.remembering()?.incognito === true;
     island.toggleAttribute("data-incognito", quiet);
     input.readOnly = !!work?.reply_target;
-    const hint = !work && targeting.nextExec === "assistant" && host.placeholder ? host.placeholder(session.project) : "";
-    input.placeholder = work?.reply_target ? readText("workbench.assistant-island.return-original-comment-continue") : quiet ? readText("workbench.memory-page.incognito-say") : session.curEvent ? info.eventPlaceholder() : !work && targeting.nextExec !== "assistant" && choices.executorOffer(targeting.nextExec) ? readText("workbench.assistant-island.ask-name-do-something", { name: choices.executorOffer(targeting.nextExec)!.title }) : hint || (work && !composer.handsOn() ? readText("workbench.assistant-island.say-plain") : readText(keyless?.matches ? "workbench.assistant-island.say-touch" : "workbench.assistant-island.say"));
+    const hint = !work && host.placeholder ? host.placeholder(session.project) : "";
+    input.placeholder = work?.reply_target ? readText("workbench.assistant-island.return-original-comment-continue") : quiet ? readText("workbench.memory-page.incognito-say") : session.curEvent ? info.eventPlaceholder() : hint || (work && !composer.handsOn() ? readText("workbench.assistant-island.say-plain") : readText(keyless?.matches ? "workbench.assistant-island.say-touch" : "workbench.assistant-island.say"));
     if (sync) composer.syncComposer();
   };
   keyless?.addEventListener?.("change", () => paintAim(), { signal: lifetime.signal });
@@ -282,7 +282,7 @@ function wireIslandPanels(nodes: NonNullable<ReturnType<typeof queryIslandNodes>
   seeWorksAgain = () => { if (worksStale) { worksStale = false; listing.loadWorks(); } };
   document.addEventListener("visibilitychange", () => { if (!document.hidden) { if (!follower.streaming()) void reload(); void listing.loadWorks(); } }, { signal: lifetime.signal });
   window.addEventListener("focus", () => { if (!document.hidden && session.curId && !follower.streaming()) void reload(); }, { signal: lifetime.signal });
-  const choices = createChoosers({ host, adoptView, showWorkError, showError, readText, island, targeting, getWork, api, paintSum: () => info.paintSum(), paintAim, session });
+  const choices = createChoosers({ adoptView, targeting, getWork, api, paintSum: () => info.paintSum(), paintAim, session });
   const handback = createBrowserHandback({ paintSum: () => info.paintSum(), session, api, host, getWork, reload, poll });
   const permissions = createPermissions({ readText, reload: refresh, getWork, session, choices, island });
   const layout = createLayout({ wide: () => terminal.front(), conversation: () => ({ id: session.curEvent ? "event:" + session.curEvent : session.curId ?? "", begun: Boolean(session.curId && session.justSent?.work === session.curId), tasks: hasTasks(session) }), changed: () => { board.draw(); if (!panel.hidden) restoreList(); }, signal: lifetime.signal, paintStrip: () => stripPanel.paintStrip(), syncComposer: () => composer.syncComposer(), side, sideToggle, display, island, panel });
@@ -322,8 +322,8 @@ function wireIslandPanels(nodes: NonNullable<ReturnType<typeof queryIslandNodes>
   const memories = memoryAnswers({ session, host, reload: refresh });
   memories.listen(thread, lifetime.signal);
   const results = createSummary({ pickable: (...args) => materials.pickable(...args), api, adoptView, takeBackMemory: memories.takeBack, keepMemoryAfterAll: memories.keepAfterAll, session, kit, blocks, readText });
-  const info = createInfo({ eventOf: (...args) => heading.eventOf(...args), host, stripPending: () => composer.stripPending(), layout, setPanel, getWork, titleEl, permissions, workLabel, ringState, stateEl, nowEl, island, stripPanel, scopeLabel, isLive, api, adoptView, input, showWorkError, executorSession: (...args) => materials.executorSession(...args), kit, readText, targeting, choices, paintAim, metaEl, WAITING, session, sideDot });
-  const heading = createHead({ WAITING, ringState, display, conversation, startersFor: () => starters.startersFor(), useStarter: (...args) => starters.useStarter(...args), workLabel, readText, askAssistant: () => composer.askAssistant(), setPanel, MAX_EVENTS, showWork, island, choices, targeting, switchTo, paintAim, info, input, thread, host, render: () => renderer.render(), session, WORK_KIND, reload });
+  const info = createInfo({ eventOf: (...args) => heading.eventOf(...args), host, stripPending: () => composer.stripPending(), layout, setPanel, getWork, titleEl, permissions, workLabel, ringState, stateEl, nowEl, island, stripPanel, scopeLabel, isLive, kit, readText, targeting, choices, paintAim, metaEl, WAITING, session, sideDot });
+  const heading = createHead({ WAITING, ringState, display, conversation, startersFor: () => starters.startersFor(), useStarter: (...args) => starters.useStarter(...args), workLabel, readText, askAssistant: () => composer.askAssistant(), setPanel, MAX_EVENTS, showWork, island, targeting, switchTo, input, thread, host, render: () => renderer.render(), session, WORK_KIND, reload });
   const select = (id: string | null) => { display.presentation?.closeDrawer(); composer.askAssistant(); void switchTo(id); typeableOrCap(input, session.signal); };
   const directory = conversationDirectory({ session, api, host, store, scoped, glyph: kit.glyph, say: readText, mark: heading.markOf, select, describe: work => workLabel(work) + " · " + scopeLabel(work.scope, work.scope_title), start() { display.presentation?.closeDrawer(); heading.startNew(); typeableOrCap(input, session.signal); }, problem: () => listing.problem(), refresh: () => listing.loadWorks(true), draft: id => composer.hasPending(id), archive: id => composer.hasPending(id) ? drafts.retainForRestore(id) : undefined, restored: id => drafts.restore(id) });
   const { paintList: paintFloating, setWorks, restore: restoreList } = createWorkList({ directory: () => display.presentation?.on ? display.presentation : undefined, nav: workNav!, toggle: worksToggle, island, field: input, session, store, scoped, heading, workLabel, scopeLabel, ringState, readText, spacious: layout.canRestoreList, problem: () => listing.problem(), refresh: () => listing.loadWorks(), select: id => { composer.askAssistant(); void switchTo(id); typeableOrCap(input, session.signal); } });
@@ -336,14 +336,14 @@ function wireIslandPanels(nodes: NonNullable<ReturnType<typeof queryIslandNodes>
   if (session.project) watchAutomationOffers(host, island, session.signal);
   document.addEventListener("molis-work:model-ready", () => { if (session.problem?.recovery === "open_model_settings") { session.problem = null; renderer.render(); } }, { signal: session.signal });
   const settled = afterPress(target => island.contains(target), lifetime.signal);
-  const materials = createMaterials({ getWork, isLive, choices, externalMentions: () => composer.externalMentions(), addFiles: (...args) => composer.addFiles(...args), pickFile: () => composer.pickFile(), conversation, stripPending: () => composer.stripPending(), api, blocks, kit, usageBox, panel, input, openRelated: id => { composer.askAssistant(); void switchTo(id); setPanel(true); }, heading, island, readText, session, settled, tray });
+  const materials = createMaterials({ getWork, isLive, externalMentions: () => composer.externalMentions(), addFiles: (...args) => composer.addFiles(...args), pickFile: () => composer.pickFile(), conversation, stripPending: () => composer.stripPending(), api, blocks, kit, usageBox, panel, input, openRelated: id => { composer.askAssistant(); void switchTo(id); setPanel(true); }, heading, island, readText, session, settled, tray });
   const starters = createStarters({ signal: lifetime.signal, readText, tray, heading, materials, input });
   const catalog = createCatalog({ choices, compose, tray, materials, starters, input, session, readText });
   const drafts = createDrafts({ newDraftKey, store, windows: windows ??= openWindows(), host, api: request, session, workAddress, getDraft: () => composer.getDraft(), input });
   const sender = createSend({ leaveCard: cardRoom.leave, entered: () => composer.syncComposer(), said: () => terminal.said(layout.spacious()), inPartition, drafts, paintList, showError, readText, getWork, choices, materials, targeting, heading, scoped, tray, host, editorState, remember, setPanel, conversation, store, api, session, reload, streaming: follower.streaming, renderer, poll });
   const control = async (kind: string, extra?: object) => { const id = session.curId; if (!id) return; try { adoptView(id, await api(workApiPath(id, "/control"), "POST", { kind, ...extra })); } catch (error) { showWorkError(id, error); } finally { if (session.curId === id) poll(); } };
   const composer = createComposer({ api, permissions, switchTo, scopeLabel, info, targeting, choices, openSendTo: (...args) => recipients.openSendTo(...args), newDraftKey, heading, paintAim, drafts, catalog, control, closeSendTo: (...args) => recipients.closeSendTo(...args), isLive, paintItemPill: () => workItem.paintItemPill(), sender, starters, showError, host, readText, getWork, reload, poll, session, store, editorState, compose, workNav, setWorks, worksToggle, materials, attention, layout, sideToggle, panel, display, island, setPanel, input });
-  const workItem = createWorkItem({ readText, compose, choices, targeting, store, scoped, showWork, session, editorState, heading, input });
+  const workItem = createWorkItem({ readText, compose, targeting, store, scoped, showWork, session, editorState, heading, input });
   /** What is in the box goes along to another space: a new conversation's words do; a conversation's own draft, and a message whose fate is not known yet stay where they are. */
   const carries = () => !session.curId && !drafts.draftFor(null).sending;
   const toastUnread = () => { host.showToast?.(readText("workbench.assistant-send.draft-unread"), true); };
@@ -371,9 +371,9 @@ function wireIslandPanels(nodes: NonNullable<ReturnType<typeof queryIslandNodes>
     starters.setWords(kept.trim() ? kept + "\n" + words : words);
     input.focus({ preventScroll: true });
   };
-  const recipients = createRecipients({ island, compose, host, choices, WORK_KIND, heading, switchTo, setPanel, editorState, session, readText, composer, materials, input, carries, carryTo: id => { void carryTo(id); } });
+  const recipients = createRecipients({ island, compose, host, WORK_KIND, heading, switchTo, setPanel, editorState, session, readText, composer, materials, input, carries, carryTo: id => { void carryTo(id); } });
   const threadReply = createThreadReply({ api, listing, switchTo, setPanel, showError });
-  const messages = createPageMessages({ threadReply, display, editorState, getWork, choices, readText, host, targeting, paintAim, composer, listing, switchTo, heading, setPanel, info, input, tray, materials, reload, refresh, poll, api, session, adoptView, showWorkError, showRound: reading.at });
+  const messages = createPageMessages({ threadReply, display, editorState, readText, host, targeting, setWords: starters.setWords, composer, listing, switchTo, heading, setPanel, info, input, tray, materials, reload, refresh, poll, api, session, adoptView, showWorkError, showRound: reading.at });
   /** Asks the same again in the assistant's box, unless the person has something of their own waiting there. */
   const askAgain = (last: Round) => {
     if (input.value || composer.hasMaterials()) host.showToast?.(readText("workbench.assistant-send.keep-draft"));
@@ -389,8 +389,8 @@ function wireIslandPanels(nodes: NonNullable<ReturnType<typeof queryIslandNodes>
   island.querySelector<HTMLElement>("[data-assistant-memory]")?.addEventListener("click", () => { if (session.curId) openMemory({ view: "round", work_id: session.curId }); });
   island.querySelectorAll<HTMLButtonElement>("[data-assistant-control]").forEach((btnEl) => btnEl.addEventListener("click", async () => { btnEl.disabled = true; await control(btnEl.dataset.assistantControl!, btnEl.hasAttribute("data-keep-connections") ? { keep_connections: true } : {}); btnEl.disabled = false; }));
   nodes.newButton?.addEventListener("click", () => { heading.startNew(); input.focus(); });
-  const observers = createIslandObservers(nodes, lifetime.signal, { layout: () => layout.paintLayout(), drawBoard: () => board.draw(), paintMats: () => materials.paintMats(), look: () => notifications.look(), clearObjects: () => renderer.clearObjects(), setWorks, setDetails: open => info.setDetails(open), restoreList, showReading: () => reading.show(), ensureExecutors: () => { void choices.ensureExecutors(); }, updateEventCard: () => heading.updateEventCard(), drawHead: () => heading.drawHead(), paintJump: () => heading.paintJump(), isSpacious: () => layout.spacious(), isSideOpen: () => layout.sideOpen(), setSide: open => layout.setSide(open), setDrawer: open => { display.drawerOpen = open; }, isMax: () => Boolean(display.presentation?.on) });
-  renderer.render(); layout.paintLayout(); observers.repaintMaterials(); void choices.ensureExecutors();
+  const observers = createIslandObservers(nodes, lifetime.signal, { layout: () => layout.paintLayout(), drawBoard: () => board.draw(), paintMats: () => materials.paintMats(), look: () => notifications.look(), clearObjects: () => renderer.clearObjects(), setWorks, setDetails: open => info.setDetails(open), restoreList, showReading: () => reading.show(), readRole: () => { void choices.readUsual(); }, updateEventCard: () => heading.updateEventCard(), drawHead: () => heading.drawHead(), paintJump: () => heading.paintJump(), isSpacious: () => layout.spacious(), isSideOpen: () => layout.sideOpen(), setSide: open => layout.setSide(open), setDrawer: open => { display.drawerOpen = open; }, isMax: () => Boolean(display.presentation?.on) });
+  renderer.render(); layout.paintLayout(); observers.repaintMaterials(); if (!panel.hidden) void choices.readUsual();
   const requested = requestedWork();
   queueMicrotask(() => {
     const initial = session.curId, project = session.project?.id, place = tray.materialRevision;
@@ -461,12 +461,11 @@ export function createAssistant(host: Host) {
       const chosen = next?.id ? next : null;
       if (chosen?.id === session.project?.id) { session.project = chosen; mounted.paintAim(); mounted.info.paintSum(); return; }
       mounted.subtasks.closeSubtask(); session.project = chosen; mounted.materials.changeMaterialProject(); session.eventTabs = [];
-      mounted.targeting.nextChar = undefined; mounted.targeting.nextRemembering = undefined; mounted.targeting.talkDraft = ""; mounted.targeting.nextScope = session.project ? "project" : "personal";
-      mounted.targeting.nextExec = "assistant"; mounted.targeting.nextMode = ""; mounted.choices.resetChoosers(); mounted.catalog.resetCatalog();
+      mounted.targeting.nextChar = undefined; mounted.targeting.nextRemembering = undefined; mounted.targeting.nextScope = session.project ? "project" : "personal";
+      mounted.choices.resetChoosers(); mounted.catalog.resetCatalog();
       mounted.setWorks(false, false); void mounted.showWork(store.get(scoped("current"))); void mounted.listing.loadWorks();
-      if (nodes.panel && !nodes.panel.hidden) { mounted.restoreList(); void mounted.choices.ensureExecutors(); }
+      if (nodes.panel && !nodes.panel.hidden) { mounted.restoreList(); void mounted.choices.readUsual(); }
     },
-    executors: () => mounted.choices.projectExecutors(),
     dispose,
   };
 }

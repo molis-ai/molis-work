@@ -433,8 +433,6 @@ export const SYSTEM_LIBRARY_WORDS_EXTRA: Readonly<Record<string, { readonly titl
   "system.assistant-panel/assistant.panel.works.draft": { title: { key: "workbench.capability-library.system-assistant-panel--assistant-panel-works-draft.title" } },
   "system.assistant-panel/assistant.panel.works.handoff": { title: { key: "workbench.capability-library.system-assistant-panel--assistant-panel-works-handoff.title" } },
   "system.assistant-panel/assistant.panel.works.handoff_check": { title: { key: "workbench.capability-library.system-assistant-panel--assistant-panel-works-handoff_check.title" } },
-  "system.assistant-panel/assistant.panel.works.handover": { title: { key: "workbench.capability-library.system-assistant-panel--assistant-panel-works-handover.title" } },
-  "system.assistant-panel/assistant.panel.works.mode": { title: { key: "workbench.capability-library.system-assistant-panel--assistant-panel-works-mode.title" } },
   "system.assistant-panel/assistant.panel.works.question_draft": { title: { key: "workbench.capability-library.system-assistant-panel--assistant-panel-works-question_draft.title" } },
   "system.assistant-panel/assistant.panel.works.recovery": { title: { key: "workbench.capability-library.system-assistant-panel--assistant-panel-works-recovery.title" } },
   "system.assistant-panel/assistant.panel.works.rename": { title: { key: "workbench.capability-library.system-assistant-panel--assistant-panel-works-rename.title" } },

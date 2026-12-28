@@ -223,7 +223,7 @@ export function childNavigation(port: MessagePort, scope: FrameScope, config: Fr
   });
 }
 
-/* ─── Context toolbar & character-run relay ─── */
+/* ─── Context toolbar ─── */
 
 type Report = "focus" | "landing" | "tools";
 export type ContextUp = { type: "context-key" } | { type: "context-report"; report: Report; value: unknown }
@@ -540,38 +540,4 @@ export function childContext(port: MessagePort, scope: FrameScope, root: HTMLEle
       );
     }
   });
-}
-
-function plainCharacterRunDetail(value: unknown): { character_id: string; title?: string; task?: string; workspace_id?: string; skill_ids?: string[] } | null {
-  const input = plainRecord(value);
-  if (!input || typeof input.character_id !== "string" || !input.character_id) return null;
-  return {
-    character_id: input.character_id,
-    ...(typeof input.title === "string" ? { title: input.title } : {}),
-    ...(typeof input.task === "string" ? { task: input.task } : {}),
-    ...(typeof input.workspace_id === "string" ? { workspace_id: input.workspace_id } : {}),
-    ...(Array.isArray(input.skill_ids) ? { skill_ids: input.skill_ids.filter((item): item is string => typeof item === "string") } : {}),
-  };
-}
-
-/**
- * Mirrors an isolated main-workbench surface's `data-character-run-target` declaration onto its parent container
- * and relays `molis-work:character-run-open` announcements across the `MessagePort` as plain sanitized data (M6, 129-2).
- */
-export function pageCharacterRun(port: MessagePort, scope: FrameScope, root: HTMLElement, enabled: boolean): (active: boolean) => void {
-  if (!enabled) return () => {};
-  scope.own(() => { root.removeAttribute("data-character-run-target"); });
-  scope.listen(window, "molis-work:character-run-open", event => {
-    if (!scope.alive || !root.isConnected || !root.hasAttribute("data-character-run-target") || event.defaultPrevented) return;
-    if (document.querySelector("[data-character-run-target]") !== root) return;
-    const detail = plainCharacterRunDetail((event as CustomEvent).detail);
-    if (!detail) return;
-    if (event.cancelable) event.preventDefault();
-    port.postMessage({ type: "character-run-open", detail });
-  });
-  return (active: boolean) => {
-    if (!scope.alive || !root.isConnected) return;
-    if (active === true) root.setAttribute("data-character-run-target", "");
-    else root.removeAttribute("data-character-run-target");
-  };
 }

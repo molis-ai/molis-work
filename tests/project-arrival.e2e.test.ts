@@ -107,7 +107,7 @@ test("the list opens on the project last opened, says where it stands, and Enter
   await view(1440);
   await chooser.command("Network.enable", {}, chooser.sessionId);
   const reads: string[] = [];
-  const routes = ["/api/assistant/surface-kinds", "/api/assistant/executors"];
+  const routes = ["/api/assistant/surface-kinds"];
   t.after(chooser.on("Network.requestWillBeSent", ({ request }) => {
     const { pathname } = new URL((request as { url: string }).url);
     if (routes.some(route => pathname.endsWith(route))) reads.push(pathname);

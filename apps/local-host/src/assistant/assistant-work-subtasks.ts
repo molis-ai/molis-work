@@ -1,5 +1,5 @@
 import { queuedAnswerFor } from "@molis-ai/molis-work-contracts/services/agent-inputs";
-import { ActionError, requireSynchronous, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
 import { agentRoundOver, type AgentActionReviewControl, type AgentReportRange, type AgentRunRef, type AgentRunView, type AgentRuntimeAdapter } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { holdAssistantWorkLifetime, assistantEndControl, assistantWorkEnding } from "./assistant-work-permissions.js";
 import { createHash } from "node:crypto";
@@ -7,7 +7,7 @@ import { type AssistantControl, type AssistantSendResult, type AssistantSubtaskA
 import type { AssistantStore, StoredWork } from "./assistant-store.js";
 import type { AssistantOutcomes } from "./assistant-outcomes.js";
 import type { AssistantDispatch } from "./assistant-dispatch.js";
-import { type AssistantCaller, type AssistantRoundControl, type AssistantServicePorts, ownerOf, RUNTIME, sessionRef } from "./assistant-service-shared.js";
+import { type AssistantCaller, type AssistantRoundControl, type AssistantServicePorts, carriedBy, ownerOf, RUNTIME, sessionRef } from "./assistant-service-shared.js";
 import { stateOf } from "./assistant-present.js";
 import { assistantFailureWords, assistantErrors, controlRefused, pendingSubtaskReceipt, delegationError } from "./assistant-errors.js";
 import { readWorkbenchText, hostLog } from "@molis-ai/molis-work-host-base";
@@ -15,8 +15,7 @@ import type { AssistantWorkReads } from "./assistant-work-reads.js";
 import type { AssistantDelegations } from "./assistant-delegation.js";
 import { assertSubtaskGraph, assertSubtaskRun, assertSubtaskWork, watchSubtaskGraph } from "./assistant-work-control.js";
 import { readTextRange } from "@molis-ai/molis-work-contracts/text-range";
-import { executorProviders, type WorkExecutor } from "../work-executor.js";
-import { identity } from "./assistant-relations.js";
+import type { WorkExecutor } from "../work-executor.js";
 
 export { checkAssistantOwner } from "./assistant-sdk-children.js";
 export { AssistantSdkSubtasks } from "./assistant-sdk-subtasks.js";
@@ -84,7 +83,7 @@ export class AssistantWorkSubtasks {
     if (receipt.state === "sent") return { state: "applied" as const, result: receipt.result };
     if (receipt.state === "not-sent" || this.store.requests.pendingStops(this.actor, workId).some(stop => stop.request_id === requestId)) return { state: "unknown" as const };
     const adapter = (await this.ports.host()).adapter(RUNTIME);
-    const sessions = await subtaskInputSessions(work, { store: this.store, actorId: this.actor, adapter, personActions: this.ports.personActions, executor: (current, pluginId) => this.link.executorOf(current, pluginId) });
+    const sessions = await subtaskInputSessions(work, { actorId: this.actor, adapter, executor: current => this.link.executorOf(current) });
     for await (const inputSession of sessions) {
       const start = await adapter.readOriginalInput?.({ session_id: inputSession, input_id: requestId, version: 1 });
       if (start) return { state: "applied" as const, run: start.accepted_run };
@@ -193,7 +192,7 @@ export class AssistantWorkSubtasks {
   async resume(workId: string, input: AssistantSubtaskResumeAnswer, caller: AssistantRoundControl = {}): Promise<AssistantWorkView> {
     const frozen = structuredClone(input);
     return this.run(workId, { operation: "resume-answer", input: frozen }, caller, async (scope, handed, accepted) => {
-      const result = await this.link.dispatch(scope.work, "", [], null, undefined, "host", () => { scope.current(); return true; },
+      const result = await this.link.dispatch(scope.work, "", [], null, "host", () => { scope.current(); return true; },
         scope.beforeEffect, scope.current, { byHost: true, event: { source: "parked-answer" }, subtask: { binding: frozen.subtask, operation: "continue" }, handed, draftCurrent: () => false,
           resume_answer: { run_id: frozen.subtask.run.run_id, pending_id: frozen.pending_id, queued_input_id: frozen.queued_input_id },
           ...(caller.reply_locale ? { reply_locale: caller.reply_locale } : {}) }, { assertCurrent: scope.current, accepted: scope.accepted });
@@ -425,35 +424,20 @@ export class AssistantSubtaskReports {
   }
 }
 
-/** Original Session relations survive handovers. The public mapping locates a Session; its Host owner authorizes the read. */
+/** The session this work's inputs are in: its own, or for a part another plugin took that plugin's. Its Host owner authorizes the read. */
 export async function* subtaskInputSessions(work: StoredWork, ports: {
-  store: AssistantStore; actorId: string; adapter: AgentRuntimeAdapter | Promise<AgentRuntimeAdapter>;
-  personActions?: (work: StoredWork) => Promise<{ discover(): Promise<readonly ActionView[]> }>;
-  executor(work: StoredWork, pluginId?: string): Promise<WorkExecutor>;
+  actorId: string; adapter: AgentRuntimeAdapter | Promise<AgentRuntimeAdapter>; executor(work: StoredWork): Promise<WorkExecutor>;
 }): AsyncGenerator<string> {
-  const adapter = await ports.adapter;
-  const sessions = new Set<string>();
+  const adapter = await ports.adapter, there = carriedBy(work);
   const accept = async (sessionId: string, pluginId: string, installId: string | undefined) => {
     const owner = (await adapter.sessionLifecycle?.read({ runtime_id: "prologue", session_id: sessionId }))?.owner;
     if (!installId || !owner || owner.actor_id !== ports.actorId || owner.project_id !== ownerOf(work)
       || owner.plugin_id !== pluginId || owner.install_id !== installId) throw assistantErrors.scope("Input session outside current authority", { key: "common.error.forbidden" });
-    sessions.add(sessionId);
+    return sessionId;
   };
-  if (work.session_id) { await accept(work.session_id, ASSISTANT_PLUGIN_ID, ASSISTANT_INSTALL_ID); yield work.session_id; }
-  const links = ports.store.relations.forWork(identity(work)).filter(row => row.relation === "session");
-  const providers = ports.personActions && work.project_ref ? executorProviders(await (await ports.personActions(work)).discover()) : [];
-  const candidates = providers.flatMap(provider => links.filter(row => row.object.kind === provider.session_kind).map(row => ({ pluginId: provider.plugin_id, sessionId: row.object.id })));
-  if (work.executor.kind === "plugin" && work.executor.session_id) candidates.push({ pluginId: work.executor.plugin_id, sessionId: work.executor.session_id });
-  const checked = new Set<string>();
-  for (const candidate of candidates) {
-    const key = JSON.stringify(candidate); if (checked.has(key)) continue; checked.add(key);
-    // An unavailable historical installation cannot hide an original input held by another still-authorized owner.
-    let executor: WorkExecutor, read: Awaited<ReturnType<WorkExecutor["read"]>>;
-    try { executor = await ports.executor(work, candidate.pluginId); read = await executor.read(candidate.sessionId, 1); }
-    catch { continue; }
-    if (read.runtime_session_id && !sessions.has(read.runtime_session_id)) {
-      await accept(read.runtime_session_id, candidate.pluginId, executor.provider.roles["session.read"].provider.plugin_install_id);
-      yield read.runtime_session_id;
-    }
-  }
+  if (work.session_id) yield accept(work.session_id, ASSISTANT_PLUGIN_ID, ASSISTANT_INSTALL_ID);
+  if (!there) return;
+  // While its plugin cannot be reached, nothing is said of what it holds.
+  const executor = await ports.executor(work).catch(() => null), read = await executor?.read(there.session_id, 1).catch(() => null);
+  if (read?.runtime_session_id) yield accept(read.runtime_session_id, there.plugin_id, executor!.provider.roles["session.read"].provider.plugin_install_id);
 }

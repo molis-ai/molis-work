@@ -16,7 +16,7 @@ export type ProjectOnce = WorkItem | false | null;
 export interface Extra {
   workspace_id?: string; hand_to?: AssistantSendInput["hand_to"]; edit?: string; named?: string; request_id?: string; written_by?: "page"; projectOnce?: ProjectOnce;
   before?: Promise<number>; materials?: AssistantMaterial[]; delivery?: AssistantSendInput["delivery"];
-  context?: AssistantSendInput["context"]; executor?: string | null;
+  context?: AssistantSendInput["context"];
   /** The matter this new conversation belongs to, when it is not the one in hand. */
   work_item_id?: string;
 }
@@ -61,7 +61,7 @@ function buildSendBody(
     ...(pageSend ? { written_by: extra.written_by, context: extra.context, materials: extra.materials ?? [] }
       : { context: materials.pageContext(), materials: [...materials.sendMaterials(), ...(extra.materials ?? [])] }) };
   const character = pageSend ? undefined : session.curId ? targeting.pendingChar : targeting.nextChar;
-  if (character !== undefined && choices.allowsCharacter()) body.character = character ? character.ref : null;
+  if (character !== undefined) body.character = character ? character.ref : null;
   if (extra.projectOnce && session.project) body.scope = session.project.id;
   else if (!pageSend && !session.curId && landedWork) body.work_id = landedWork;
   else if (session.curId) {
@@ -77,13 +77,6 @@ function buildSendBody(
     if (!pageSend && targeting.nextRemembering) body.remembering = targeting.nextRemembering;
     const matter = extra.work_item_id ?? session.currentWorkItem?.id;
     if (body.scope === session.project?.id && matter) body.work_item_id = matter;
-    const executor = pageSend ? extra.executor : targeting.nextExec;
-    if (executor && executor !== "assistant") {
-      body.executor = { kind: "plugin", plugin_id: executor };
-      const sessionId = materials.executorSession(executor);
-      if (sessionId) body.executor_session_id = sessionId;
-      else if (!pageSend && targeting.nextMode) body.mode = targeting.nextMode;
-    }
   }
   const delegated = !body.work_id && body.materials.find(material => tray.delegatedMaterials.has(material));
   if (delegated) body.origin_material_id = delegated.material_id;
@@ -102,7 +95,7 @@ function createReceiptStore(
   let landed: { place: string; work_id: string } | null = null;
   const unsentSlot = () => scoped("unsent") + ":" + encodeURIComponent(session.curId || (session.curEvent ? "event:" + session.curEvent : "new"));
   const unsent = (key: string): Partial<Stored> => { try { return JSON.parse(store.get(key) || "null") || {}; } catch { return {}; } };
-  const sendTarget = () => session.curId || JSON.stringify([session.project?.id, targeting.nextScope, targeting.nextExec, targeting.nextMode, targeting.nextChar, session.curEvent, session.currentWorkItem?.id || null]);
+  const sendTarget = () => session.curId || JSON.stringify([session.project?.id, targeting.nextScope, targeting.nextChar, session.curEvent, session.currentWorkItem?.id || null]);
   const forgetIntent = ({ body, unsentKey }: { body: Pick<Body, "request_id" | "submission_id">; unsentKey: string }) => {
     retryable.delete(body.request_id);
     const current = unsent(unsentKey);
@@ -169,7 +162,7 @@ function createReceiptStore(
 }
 
 export function createSend(options: Options) {
-  const { entered, leaveCard, said, inPartition, drafts, paintList, showError, readText, getWork, choices, materials, targeting, heading, scoped, tray, host, remember, setPanel, conversation, store, api, session, reload, streaming, renderer, poll } = options;
+  const { entered, leaveCard, said, inPartition, drafts, paintList, showError, readText, getWork, materials, targeting, heading, scoped, tray, host, remember, setPanel, conversation, store, api, session, reload, streaming, renderer, poll } = options;
   const page = crypto.randomUUID();
   const receipts = createReceiptStore(options, page);
   const detached = (intent: Intent) => !!intent.work && !!intent.owner && drafts.draftAdapters.get(intent.work) !== intent.owner;
@@ -202,8 +195,6 @@ export function createSend(options: Options) {
       await reload().catch(showError);
     }
     if (!visible && !intent.work && !intent.projectOnce && intent.current) store.set(intent.current, res.work.work_id);
-    const carrier = res.work.executor?.kind === "plugin" ? choices.executorOffer(res.work.executor.plugin_id) : null;
-    if (carrier) window.dispatchEvent(new CustomEvent("molis:assistant-effect", { detail: { work_id: res.work.work_id, capability_id: carrier.capability_ids["run.start"], session_id: res.work.executor.kind === "plugin" ? res.work.executor.session_id : undefined } }));
     return res;
   };
   const checkSent = async (intent: Intent, consumed: boolean, cleared?: (revision: number) => void) => {

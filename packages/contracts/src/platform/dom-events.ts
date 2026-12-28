@@ -46,10 +46,6 @@ export interface PageStateOwner {
 
 // The Host frame adapters relay these owners' announcements into an isolated document; they own no second copy of the state.
 export const PAGE_STATE_OWNERS = {
-  "character-picker": {
-    files: ["apps/workbench/src/browser/characters/entry.ts"],
-    state: "The task's role picker and its default and editor modes.",
-  },
   "side-panel": {
     files: ["apps/workbench/src/browser/shell/pane-messages.ts", "apps/workbench/src/browser/shell/side-panel.ts", "apps/workbench/src/browser/side-tools/browser/entry.ts", "apps/workbench/src/browser/side-tools/files/entry.ts", "apps/workbench/src/browser/side-tools/help.ts"],
     state: "The right side's views, their documents and what each was asked to show (a file, a web page, help text, the browser held by the person or by a Work). Whether it is open, its tabs, the current one and its width are the tab workspace's state, not this owner's.",
@@ -129,10 +125,6 @@ export const PAGE_STATE_OWNERS = {
   shelf: {
     files: ["modules/shelf/src/surface/browser/document.ts", "modules/shelf/src/surface/browser/settings/save.ts"],
     state: "The Shelf surface: its list and selection and the notice line.",
-  },
-  "character-run": {
-    files: ["apps/workbench/src/browser/characters/import-client.ts"],
-    state: "The Character run the person asked to open in a workspace (its fixed role package, task, workspace and Skills); a plugin whose surface carries data-character-run-target opens it (M6).",
   },
   "character-terminal": {
     files: ["apps/workbench/src/browser/characters/import-client.ts"],
@@ -220,11 +212,6 @@ export const DOM_EVENTS = [
     name: "molis-work:attention-unreachable", kind: "announcement", owner: "attention", on: "document",
     detail: "{ since }: when this page last read it, an ISO time, or null when it never has",
     summary: "The page's read of what waits on the person did not get through (not a gone project): the work line and the task panel keep what they showed and say it is being checked (WLN-05, WLN-29), and the open notification list says it is reconnecting.",
-  },
-  {
-    name: "molis-work:character-run-open", kind: "announcement", owner: "character-run", on: "window",
-    detail: "{ character_id, title, task, workspace_id, skill_ids }",
-    summary: "The person asked the Characters page to open a Character run (the selected personal role and task) in a workspace; a plugin surface that offers workspaces (data-character-run-target) opens a new session prepared from it.",
   },
   {
     name: "molis-work:character-terminal", kind: "request", owner: "character-terminal", on: "window",
@@ -380,16 +367,6 @@ export const DOM_EVENTS = [
     summary: "The separately bundled frame bridge asks the existing task panel to mount its independently authorized child projection. The panel alone owns visibility, cancellation and cache lifetime; the callback does not carry task facts or grant authority.",
   },
   {
-    name: "molis-work:task-role-picked", kind: "announcement", owner: "character-picker", on: "element",
-    detail: "{ target, character?: { ref, title, character_id } | null, reset?: true }; null selects the Assistant, reset returns a new task to its defaults",
-    summary: "A role picker changed the roles or applied a choice to its originating task.",
-  },
-  {
-    name: "molis-work:task-role-picker", kind: "request", owner: "character-picker", on: "document",
-    detail: "{ target, project_id: string | null, work_id?: string, selection?: CharacterTaskSelection | null, required?: boolean, new_work?: boolean, signal: AbortSignal }",
-    summary: "Open the role picker over the requesting Assistant island in the task's own scope.",
-  },
-  {
     name: "molis-work:terminal-theme-change", kind: "announcement", owner: "preferences", on: "window",
     detail: "{ theme }",
     summary: "The terminal colour theme changed; open terminals repaint.",
@@ -446,8 +423,13 @@ export const DOM_EVENTS = [
   },
   {
     name: "molis:assistant-effect", kind: "announcement", owner: "assistant", on: "window",
-    detail: "{ work_id, capability_id, session_id? }; ASSISTANT_EFFECT_EVENT (services/assistant)",
+    detail: "{ work_id, capability_id }; ASSISTANT_EFFECT_EVENT (services/assistant)",
     summary: "The Assistant changed something through a plugin capability; the plugin's surface reads that object again and keeps unsaved edits.",
+  },
+  {
+    name: "molis:assistant-hand", kind: "request", owner: "assistant", on: "document",
+    detail: "AssistantHandTo (services/assistant); ASSISTANT_HAND_EVENT", cancelable: true,
+    summary: "A page of the workbench opens a new Assistant conversation that names a role or a plugin to hand to, with the words and materials to go on from. Nothing is sent: the person looks it over first. Cancelled where an Assistant took it. No plugin page's frame relays it.",
   },
   {
     name: "molis:assistant-message", kind: "request", owner: "assistant", on: "window",

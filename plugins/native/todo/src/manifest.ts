@@ -43,26 +43,26 @@ export const todoAgentManifest: AgentManifest = {
 };
 
 export const todoSkills: readonly PluginMethodDefinition[] = [
-  { skill_id: "todo-organize", name: "Organize todos",
-    summary: "Turns mail, files, meeting notes, web pages or current content into candidate todos, finds missed ones and says which plans a message changes. Nothing is added before the person confirms.",
+  { skill_id: "todo-organize", name: "Organize to-dos",
+    summary: "Turns mail, files, meeting notes, web pages, or current content into candidate to-dos, finds missed ones, and explains which plans a message changes. Nothing is added before confirmation.",
     tools: ["find-capabilities", "read-capability", "change-capability", "ask-user"],
-    description: "Use when the user wants tasks extracted from mail, files, meeting notes, web pages, or current content, checks for missed tasks, or asks how an email affects plans. Present candidates for confirmation first.",
-    when_to_use: "There is material to turn into tasks, recent incoming material to check for omissions, or an email whose effect on plans needs review.",
-    when_not_to_use: "Don’t use to advance an existing task (use Advance a todo), or simply to add, list, or update a todo.",
+    description: "Use when extracting to-dos from emails, files, meeting notes, web pages, or current content, checking for missed items, or reviewing how a message affects existing plans. Candidates are staged for confirmation first.",
+    when_to_use: "When you have materials to turn into to-dos, want to check recent materials for missed items, or need to see how an email affects existing plans.",
+    when_not_to_use: "Not for advancing an existing to-do (use Advance a to-do), or for simply adding, listing, or editing a single to-do.",
     applies_to: "assistant", body: methodBody("todo-organize") },
-  { skill_id: "todo-advance", name: "Advance a todo",
-    summary: "Moves one todo forward: names the next step and what blocks it, drafts the messages or notes it needs and proposes status changes for the person to apply.",
+  { skill_id: "todo-advance", name: "Advance a to-do",
+    summary: "Moves one to-do forward: clarifies the next step and blockers, drafts helpful messages or briefs, and proposes status changes for confirmation.",
     tools: ["find-capabilities", "read-capability", "change-capability", "ask-user"],
-    description: "Use when the user asks to move a specific todo forward. Clarify the next step and blockers, draft useful outputs, and propose status changes without applying them unasked.",
-    when_to_use: "The user has a specific todo and wants help drafting messages, preparing questions, writing a brief, or arranging time and reminders.",
-    when_not_to_use: "Don’t use to extract new tasks from material (use Organize todos), or merely to list todos or change status.",
+    description: "Use when moving a specific to-do forward. Clarifies the next step and blockers, drafts helpful messages or briefs, and proposes status changes for your confirmation before applying them.",
+    when_to_use: "When you have a specific to-do and want help drafting messages, preparing questions, writing a brief, or scheduling dates and reminders.",
+    when_not_to_use: "Not for extracting new to-dos from materials (use Organize to-dos), or for simply listing to-dos or updating status.",
     applies_to: "assistant", body: methodBody("todo-advance") },
-  { skill_id: "todo-find-work", name: "Find the work in materials",
-    summary: "Tell what in a set of materials is the person's to move forward, what they promised, what they wait on and when it is due.",
+  { skill_id: "todo-find-work", name: "Find to-dos in materials",
+    summary: "Distinguishes requests for the person, their own commitments, items waiting on others, and background-only info, and reads the dates mentioned.",
     tools: [],
-    description: "Use it to decide which parts of emails, minutes, files or messages are requests to the person, their own commitments, work they wait on or only background, and to read the dates mentioned.",
-    when_to_use: "Reading materials to find tasks, commitments, waiting items or due dates, including checking for missed ones.",
-    when_not_to_use: "Advancing an existing todo (use Advance a todo); only listing or editing todos.",
+    description: "Distinguishes requests for you, your own commitments, items waiting on others, and background-only info across emails, notes, files, or messages, and reads the dates mentioned.",
+    when_to_use: "When reading materials to find to-dos, commitments, waiting items, or due dates, including checking for missed ones.",
+    when_not_to_use: "Not for advancing an existing to-do (use Advance a to-do), or simply viewing or editing to-dos.",
     applies_to: "assistant", body: methodBody("todo-find-work") },
 ];
 
@@ -122,10 +122,10 @@ export const todoManifest: PluginManifest = {
   entrypoints: [{ deployment: "local", entrypoint: "./index.mjs" }],
   permissions: [
     { permission: "storage:private", reason: "在本机保存待办事项和修改记录", reason_text: { key: "todo.permission.storage-private.reason" } },
-    { permission: "skills:read", reason: "待办整理师按需读取它装配的整理方法", reason_text: { key: "todo.permission.skills-read.reason" } },
+    { permission: "skills:read", reason: "供待办整理师按需读取内置的整理方法", reason_text: { key: "todo.permission.skills-read.reason" } },
     ...TODO_ACTION_PERMISSIONS.map(permission => permission === "artifact:write"
-      ? { permission, reason: "将所选内容固定为可发布的版本", reason_text: { key: "todo.permission.artifact-write.reason" } }
-      : { permission, reason: "按你的权限读取、新建或整理待办", reason_text: { key: "todo.permission.action.reason" } }),
+      ? { permission, reason: "将所选待办保存为只读固定版本以便发布", reason_text: { key: "todo.permission.artifact-write.reason" } }
+      : { permission, reason: "在你的权限范围内读取、新建或整理待办", reason_text: { key: "todo.permission.action.reason" } }),
   ],
   capabilities: { provides: [] },
   events: { publishes: [], subscribes: [{ event_type_id: HOST_ASSISTANT_WORK_CHANGED_EVENT, type_version: 1 }] },
@@ -134,13 +134,13 @@ export const todoManifest: PluginManifest = {
   actions: localizeManifestActions(TODO_ACTIONS, ACTION_TEXT), sync: todoSync,
   presentation: todoPresentation,
   read_groups: [{ group_id: "todo", title: "待办", title_text: { key: "todo.read-group.todo.title" },
-    description: "待办事项、它们的日期与到期提醒", description_text: { key: "todo.read-group.todo.description" },
+    description: "待办事项、相关日期与到期提醒", description_text: { key: "todo.read-group.todo.description" },
     actions: ["todo.items.list", "todo.items.get", "todo.item.subject.read", "todo.search.entries", "todo.reminders.due", "todo.events"] }],
   databases: { partition: TODO_DATABASE },
   overview_projection: { kinds: ["task"], refresh: { revalidate_on_visible: true } },
   mainline: { refresh: { interval_ms: 60_000, revalidate_on_visible: true } },
   notifications: { channels: [
-    { channel_id: NUDGE_CHANNEL_ID, name: "该催了", name_text: { key: "todo.notification.nudge" }, description: "等的人过了你定的日子还没回", description_text: { key: "todo.notification.nudge-about" }, recommended: "gentle" },
+    { channel_id: NUDGE_CHANNEL_ID, name: "待跟进提醒", name_text: { key: "todo.notification.nudge" }, description: "到达跟进日期时，待办仍处于「等待他人」状态", description_text: { key: "todo.notification.nudge-about" }, recommended: "gentle" },
   ] },
   routes: [
     { route_id: "todo.list", method: "GET", path: "/items" },

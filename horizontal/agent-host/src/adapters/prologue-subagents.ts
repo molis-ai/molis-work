@@ -475,6 +475,8 @@ export function createPrologueSubagents(
     return { session, attempts, view, personOpenings: provenance.person_openings, retryOpenings: provenance.retry_openings };
   };
   const projectChildren = async (run: AgentRunRef, children: readonly SubagentHandle[]) => {
+    // A round that had none asks nothing of itself: one that only reads may have no folder to have had one in.
+    if (!children.length) return [];
     const provenance = await provenanceOf(run), roles = new Map(provenance.roles);
     const result: AgentSubagentView[] = [];
     for (const child of children) {

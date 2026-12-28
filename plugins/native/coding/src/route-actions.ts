@@ -16,10 +16,10 @@ import { codingErrors } from "./words.js";
  * its intake (`accepts: [{ kind: "code_root" }]`) and calls this as the person, once the folder is the project's output. Only the person can call it.
  */
 export const codingOnboardingTake = createActionDefinition<InferActionInput<typeof ONBOARDING_CODE_ROOT_TAKE_INPUT_SCHEMA>, OnboardingTakeResult>("coding.onboarding.take", "local_write", { owner_only: true,
-  title: "从上手接手代码文件夹", title_text: { key: "coding.action.onboarding-take.title" },
+  title: "在 Coding 中打开初次设置所选的代码目录", title_text: { key: "coding.action.onboarding-take.title" },
   description: "Hand the code folder chosen during onboarding to Coding by opening a session with its brought-in materials.", description_text: { key: "coding.action.onboarding-take.description" },
   audiences: ["user"], permissions: ["storage:private"], subject_kinds: ["coding_session"],
-  input_schema: ONBOARDING_CODE_ROOT_TAKE_INPUT_SCHEMA, output_schema: ONBOARDING_TAKE_RESULT_SCHEMA,
+  input_schema: ONBOARDING_CODE_ROOT_TAKE_INPUT_SCHEMA, output_schema: ONBOARDING_TAKE_RESULT_SCHEMA, result_subject: { id: "open.item_id" },
   // The platform finds the taker of a code folder by this (contract-design §2.3), naming no plugin.
   intake: { intake_id: "code_root", item_kind: "coding_session", accepts: [{ kind: "code_root" }] },
 });
@@ -111,7 +111,9 @@ const define = <O>() => <const S extends ActionSchema>(name: keyof typeof ACTION
   permissions: readonly string[], audiences: readonly ActionAudience[], execution?: ActionDefinition["action"]["execution"], scheduling?: "concurrent") =>
   createActionDefinition<InferActionInput<S>, O>(`coding.${name}`, operation, { owner_only: true, title, title_text: { key: ACTION_TEXT[name][0] }, description, description_text: { key: ACTION_TEXT[name][1] }, ...(execution ? { execution } : {}), ...(scheduling ? { scheduling } : {}),
     audiences, permissions, subject_kinds: ["coding_session"], input_schema: input, output_schema: result,
-    ...(operation === "query" && (input.properties as Readonly<Record<string, unknown>> | undefined)?.session_id ? { input_subject: { id: "session_id" } } : {}) });
+    ...([input, ...(input.oneOf as readonly ActionSchema[] | undefined) ?? []].some(one => (one.properties as Readonly<Record<string, unknown>> | undefined)?.session_id) ? { input_subject: { id: "session_id" } } : {}) });
+/** It acts on a folder of the project and on no session. */
+const aboutNoSession = <I, O>(definition: ActionDefinition<I, O>): ActionDefinition<I, O> => ({ ...definition, action: { ...definition.action, result_subject: false } });
 function withActionText<I, O>(definition: ActionDefinition<I, O>, description: string, titleKey: string, descriptionKey: string): ActionDefinition<Readonly<I>, O> {
   return {
     capability_id: definition.capability_id,
@@ -177,9 +179,9 @@ const excerptReader = withActionText(defineSubjectContextAction("coding.excerpts
 
 /** Coding's business surface: the Runtime instance redeems these, and the matching routes only forward to them. */
 export const codingRouteActions: Readonly<Record<string, { definition: ActionDefinition<Record<string, unknown>, unknown> } & Translate<Record<string, unknown>>>> = {
-  "coding.remove-worktree": entry(define<unknown>()("worktrees.remove", "移除独立工作树", "Request review before removing an independent worktree. Removal discards uncommitted changes and preserves the branch and its commits.",
+  "coding.remove-worktree": entry(aboutNoSession(define<unknown>()("worktrees.remove", "移除独立工作树", "Request review before removing an independent worktree. Removal discards uncommitted changes and preserves the branch and its commits.",
       "local_write",
-      closed({ workspace_id: id, worktree_id: id, operation_id: id }), ["workspace:read", "vcs:run"], LOCAL), {
+      closed({ workspace_id: id, worktree_id: id, operation_id: id }), ["workspace:read", "vcs:run"], LOCAL)), {
     toInput: request => ({ workspace_id: request.params.workspaceId, worktree_id: request.params.worktreeId, operation_id: body(request).operation_id }),
     toRequest: input => ({ method: "POST", params: { workspaceId: input.workspace_id, worktreeId: input.worktree_id }, query: {}, body: { operation_id: input.operation_id } }) }),
   "coding.read-subtask-conversation": entry(define<unknown>()("subtasks.conversation", "Read child conversation", "Read the sub-task's original conversation history and exact execution binding.",
@@ -240,15 +242,15 @@ export const codingRouteActions: Readonly<Record<string, { definition: ActionDef
     toInput: request => ({ ...body(request), session_id: request.params.sessionId }), toRequest: input => {
       // The WorkExecutor invokes the handler in-process. The page cannot claim its answer receipt, choose queue entries or say that somebody else tells of its turn.
       const start = without(input, "session_id");
-      if (start.resume_answer !== undefined || start.queued !== undefined || start.caller_tells !== undefined) throw codingErrors.invalid("Session has no run to verify", { key: "coding.server.no-run-record" });
+      if (start.resume_answer !== undefined || start.queued !== undefined) throw codingErrors.invalid("Session has no run to verify", { key: "coding.server.no-run-record" });
       return { method: "POST", params: params(input), query: {}, body: start };
     } }),
   // A picture pasted into the composer, kept by the platform as this session's attachment (A3); the material service reads only inside an action.
-  "coding.attachments": entry(define<unknown>()("images.keep", "存下一张图片", "Save an image pasted into the composer as a session attachment for the next turn. Supports PNG, JPEG, GIF, and WebP up to 5 MB.",
+  "coding.attachments": entry(define<unknown>()("images.keep", "保存图片附件", "Save an image pasted into the composer as a session attachment for the next turn. Supports PNG, JPEG, GIF, and WebP up to 5 MB.",
       "local_write",
       closed({ ...session, name: { type: "string", minLength: 1 }, data: { type: "string", minLength: 1, maxLength: 7_000_000 } }), ["materials:read"], LOCAL, undefined, "concurrent"), {
     toInput: request => ({ ...body(request), session_id: request.params.sessionId }), toRequest: input => ({ method: "POST", params: params(input), query: {}, body: without(input, "session_id") }) }),
-  "coding.excerpts": entry(define<unknown>()("excerpts.keep", "存下一段摘录", "Keep a passage the person chose elsewhere, with where it came from, as a material for the session's next turn. Nothing is sent and no turn starts.",
+  "coding.excerpts": entry(define<unknown>()("excerpts.keep", "保存摘录", "Keep a passage the person chose elsewhere, with where it came from, as a material for the session's next turn. Nothing is sent and no turn starts.",
       "local_write",
       closed({ ...session, text: { type: "string", minLength: 1, pattern: "\\S" },
         source: closed({ kind: { type: "string", minLength: 1 }, id: { type: "string", minLength: 1 }, title: { type: "string" }, plugin_id: { type: "string" } }, ["kind", "id"]) }),
@@ -258,7 +260,7 @@ export const codingRouteActions: Readonly<Record<string, { definition: ActionDef
   "coding.excerpt": entry({ ...excerptReader, action: { ...excerptReader.action, audiences: ["user", "agent", "plugin"] } }, {
     toInput: request => ({ subject_id: request.params.excerptId, ...subjectRange(request) }),
     toRequest: input => ({ method: "GET", params: { excerptId: input.subject_id }, query: query(input, ["cursor", "page_size"]), body: {} }) }),
-  "coding.round-images": entry(define<unknown>()("images.read", "读取一轮带的图片", "Read back the images sent to the model in a specific turn. Read-only.",
+  "coding.round-images": entry(define<unknown>()("images.read", "读取本轮图片", "Read back the images sent to the model in a specific turn. Read-only.",
       "query",
       roundInput, ["materials:read"], LOCAL, undefined, "concurrent"), {
     toInput: request => fromRequest(request),
@@ -273,7 +275,7 @@ export const codingRouteActions: Readonly<Record<string, { definition: ActionDef
       codingRunControlInput, [], LOCAL), {
     toInput: request => controlInput({ ...body(request), session_id: request.params.sessionId }), toRequest: input => ({ method: "POST", params: params(input), query: {}, body: without(input, "session_id") }) }),
   // Starting a parked round now keeps its follower, a job only a checked command may keep (PG-038).
-  "coding.queued-round": entry(define<unknown>()("runs.queued", "现在开始或放弃等待", "For a queued session, start the next turn right away under your control or cancel the queued wait. For any session, stop every sub-task it left going.",
+  "coding.queued-round": entry(define<unknown>()("runs.queued", "管理等待或停止后台子任务", "For a queued session, start the next turn right away under your control or cancel the queued wait. For any session, stop every sub-task it left going.",
       "local_write",
       closed({ ...session, wait_id: id, action: { enum: ["start", "cancel", "stop-subtasks"] } }, ["session_id", "action"]), ["artifact:read", "storage:private"], LOCAL, { cost: "metered" }, "concurrent"), {
     toInput: request => ({ ...body(request), session_id: request.params.sessionId }), toRequest: input => ({ method: "POST", params: params(input), query: {}, body: without(input, "session_id") }) }),

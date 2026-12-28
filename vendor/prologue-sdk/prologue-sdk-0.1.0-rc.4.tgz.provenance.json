@@ -9,17 +9,17 @@
   "source": {
     "repository": "git+https://github.com/molis-ai/molis-prologue.git",
     "path": "packages/sdk",
-    "commit": "a89454233c371a1b5cb8aa7a1e83cabc883c6cdc",
+    "commit": "741bac5c7cc709749cd72883d1198c0918699757",
     "dirty": false,
     "dirtyPaths": [],
     "patches": [],
-    "note": "Official main commit a89454233c (Prologue PRs #288 to #294, tree aed9f693eeb3965c6c376618cb45ceb036516cf2), after #287. An App may name read-only paths and have what one reply did checked together. A summary is never stored as a tool call, a word said as a run takes in the last one no longer ends it, and a write nobody can vouch for no longer keeps its run from ending. What a conversation was told stays where it was told: failed and background commands, words read off an interface, long results past their retention or a restart, and the report of a helper that was waited for, which is told once. Who may be given a stored result is kept with it, and taking one back is done once it is stored. An App's hook speaks before the runtime checks the name of a role. A driver may say that the model that looks can read pictures, and it is then given the screenshot. A text given to a run by name can be taken back while it runs: the run goes on and the next request is without it, and so is what a tool said it read from it. A native App gets a Host for models only. No local SDK patches."
+    "note": "Official main commit 741bac5c7c (Prologue PRs #295 and #302, tree 65b3e24e233639e361efbe9634c8f1b32030d22d), after #297. A long result that became a reference still says a little of what it held to whoever sums the conversation up: its beginning and its end, for the latest 32 of them. None of it is sent, kept in a checkpoint, or left once its source is taken back. A long result that just came is given to the model whole once, and becomes a reference only after the model went on from it."
   },
   "artifact": {
     "file": "prologue-sdk-0.1.0-rc.4.tgz",
-    "bytes": 2100908,
-    "sha256": "07787d0230716933149b73ffadc8a59266735acb98ea86530296dfe7dbc47b7a",
-    "integrity": "sha512-Me1ChZ3tywd7HhxdKJZAPNPrCFldvz6m+90d4C9vLn9Z1xQUQRcKHYCzXU681z4NsIXQcxovT/7B4cFk+ZudxA=="
+    "bytes": 2104551,
+    "sha256": "ceaf70971c5e2cf8c28a034b4d680a1f1c03e84bd44880fd55c62815b6933834",
+    "integrity": "sha512-gW0qlVYxtKtfSCLzrc7zt3BqWKizx72bVm4hyEu7LB9mew5g79sRp8L8TrByeFIOCJBGavgWq6HxNw7QHPHG9w=="
   },
   "build": {
     "node": "24.15.0",
@@ -27,11 +27,11 @@
     "platform": "darwin",
     "architecture": "arm64",
     "steps": [
-      "Extract git archive a89454233c371a1b5cb8aa7a1e83cabc883c6cdc into two clean source directories (scratch pack/a and pack/b).",
+      "Extract git archive 741bac5c7cc709749cd72883d1198c0918699757 into two clean source directories (scratch pack/a and pack/b).",
       "In each, run pnpm install --frozen-lockfile --offline, pnpm --filter @prologue/sdk build, and pnpm pack in packages/sdk with Node 24.15.0 and pnpm 11.9.0.",
       "Compare the tarballs byte for byte and compute the size, SHA-256 and SHA-512 integrity of the matching archive."
     ],
-    "packedOn": "2026-12-26",
-    "note": "Both clean archives built with Node 24.15.0 and pnpm 11.9.0 matched byte for byte (2100908 bytes)."
+    "packedOn": "2026-12-27",
+    "note": "Both clean archives built with Node 24.15.0 and pnpm 11.9.0 matched byte for byte (2104551 bytes)."
   }
 }

@@ -90,6 +90,34 @@ export function createExecutionLifetime(options: ExecutionLifetimeOptions = {}):
   };
 }
 
+/**
+ * Races `pending` against `signal`: rejects immediately if `signal` is already aborted or aborts before `pending` settles,
+ * attaches a no-op rejection handler to `pending` so late rejections after abort never trigger `unhandledRejection`, and removes
+ * the abort listener on settlement.
+ *
+ * Pass a function as `reason` for a fallback used only when `signal.reason` is nullish, or `{ mapReason }` to transform any
+ * `signal.reason` when aborted.
+ */
+export function untilAborted<T>(
+  pending: Promise<T>,
+  signal: AbortSignal,
+  reason?: (() => unknown) | { readonly mapReason: (reason: unknown) => unknown },
+): Promise<T> {
+  pending.catch(() => undefined);
+  const abortRejection = () => {
+    if (typeof reason === "function") return signal.reason ?? reason();
+    if (reason) return reason.mapReason(signal.reason);
+    return signal.reason;
+  };
+  if (signal.aborted) return Promise.reject(abortRejection());
+  let onAbort!: () => void;
+  const aborted = new Promise<never>((_resolve, reject) => {
+    onAbort = () => reject(abortRejection());
+    signal.addEventListener("abort", onAbort, { once: true });
+  });
+  return Promise.race([pending, aborted]).finally(() => signal.removeEventListener("abort", onAbort));
+}
+
 /** Per-caller guards for joining an in-flight coalesced operation (C-09 / C-11). */
 export interface InFlightCaller {
   /** Synchronous authorization / authority check run before joining or starting work and again before returning. */

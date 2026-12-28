@@ -41,12 +41,22 @@ export interface SourceRow {
   plugin_id: string;
   /** The source plugin's name as its Manifest's `name_text`, with the name it had then as the fallback: it reads in the language shown. */
   name: OwnedTextRef;
+  /** Public display labels captured with the source. They survive withdrawal without a new read. */
+  names?: Readonly<Record<string, string>>;
   read: "ok" | "stale" | "unreadable" | "unauthorized" | "none";
   read_at?: string;
   summary?: OwnedTextRef;
   subjects: ActionSubject[];
   turn: "idle" | "moving" | "waiting" | "blocked";
 }
+
+export const READ_WORD = {
+  none: "work-brief.read.none",
+  ok: "work-brief.read.ok",
+  stale: "work-brief.read.stale",
+  unauthorized: "work-brief.read.unauthorized",
+  unreadable: "work-brief.read.unreadable",
+} as const satisfies Record<SourceRow["read"], string>;
 /** `owner_plugin_id` is empty when the saving caller could not read the object: it is shown only to a reader who can. */
 export interface AttentionItem { item_id: string; subject: ActionSubject; owner_plugin_id: string; why: string; blocked?: true }
 export interface NextOption {

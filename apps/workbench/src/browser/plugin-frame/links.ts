@@ -1,4 +1,5 @@
 import type { UiPageFiles, UiRequest } from "@molis-ai/molis-work-contracts/platform/ui";
+import { isAbortError } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { escapeHtml } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { cutCharacters } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { readRefusedResponse } from "@molis-ai/molis-work-ui-host";
@@ -110,7 +111,7 @@ export function pageFiles(port: MessagePort, scope: FrameScope, request: UiReque
         if (media.get(element) !== entry || !element.isConnected) return;
         entry.address = URL.createObjectURL(blob); element.src = entry.address;
       })().catch(error => {
-        if (!entry.controller.signal.aborted && media.get(element) === entry && element.isConnected && (error as { name?: string } | null)?.name !== "AbortError") {
+        if (!entry.controller.signal.aborted && media.get(element) === entry && element.isConnected && !isAbortError(error)) {
           element.setAttribute("title", request.text(error));
           element.dispatchEvent(new Event("error"));
         }

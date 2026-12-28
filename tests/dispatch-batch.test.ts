@@ -128,7 +128,7 @@ for (const [stopped, other] of [["March", "May"], ["May", "March"]] as const) fo
     const gates = { March: Promise.withResolvers<void>(), May: Promise.withResolvers<void>() };
     t.after(() => { gates.March.resolve(); gates.May.resolve(); });
     const w = await world(t, { parent: [() => step, () => toRole("March"), () => "Handed out.", () => ({ ...step, input: { ...step.input, id: "may", title: "Check May" } }), () => toRole("May"), () => "That too.", ...finishes()],
-      part: Array.from({ length: 6 }, () => async (body: Body) => { const month = said(body).includes("of March") ? "March" : "May"; await gates[month].promise; if (then === "fails") throw new Error("model gone"); return `${month} is right.`; }) }, { answered: true });
+      part: Array.from({ length: 6 }, () => async (body: Body) => { const month = said(body).includes("of March") ? "March" : "May"; await gates[month].promise; if (then === "fails") throw new Error("model gone"); return `${month} is right.`; }) });
     const first = await w.start("WRITE_THE_REPORT");
     await w.ended(first.ref);
     const second = await w.start("WRITE_THE_REPORT and check May.");
@@ -143,7 +143,9 @@ for (const [stopped, other] of [["March", "May"], ["May", "March"]] as const) fo
     gates[other].resolve();
     await until(async () => (await w.rounds())[2]?.ended_at, "the round that goes on");
     assert.match(said(w.seen.parent[before]!), then === "fails" ? /Figures[^}]*failed/u : new RegExp(`${other} is right`, "u"));
-    await new Promise(resolve => setTimeout(resolve, 2_500));
+    await until(async () => (await w.adapter.collaboration!.read(OWNER.project_id, w.session.session_id))
+      .every(one => one.wait?.state !== "waiting" && one.continuation?.state !== "armed" && one.continuation?.state !== "claimed"), "no pending wait or armed continuation");
+    await new Promise(resolve => setImmediate(resolve));
     assert.deepEqual([(await w.rounds()).length, w.answers.filter(answer => "refused" in answer && answer.refused.code !== "agent.stopped_by_person"), w.toldEver.filter(([, what]) => what === "held"), w.failures], [3, [], [], []]);
   });
 
@@ -151,7 +153,7 @@ test("two steps, each with one part of its own round, and the second is back jus
   const gates = { March: Promise.withResolvers<void>(), May: Promise.withResolvers<void>() };
   t.after(() => { gates.March.resolve(); gates.May.resolve(); });
   const w = await world(t, { parent: [() => step, () => toRole("March"), () => "Handed out.", () => ({ ...step, input: { ...step.input, id: "may", title: "Check May" } }), () => toRole("May"), () => "That too.", ...finishes(12)],
-    part: Array.from({ length: 6 }, () => async (body: Body) => { const month = said(body).includes("of March") ? "March" : "May"; await gates[month].promise; return `${month} is right.`; }) }, { answered: true });
+    part: Array.from({ length: 6 }, () => async (body: Body) => { const month = said(body).includes("of March") ? "March" : "May"; await gates[month].promise; return `${month} is right.`; }) });
   await w.ended((await w.start("WRITE_THE_REPORT")).ref);
   await w.ended((await w.start("WRITE_THE_REPORT and check May.")).ref);
   await until(() => w.seen.part.length === 2, "both at work");
@@ -240,7 +242,14 @@ for (const [what, first] of [["a role", toRole], ["a helper", toHelper], ["nothi
     await w.adapter.collaboration!.control(OWNER.project_id, { kind: on ? "continue-now" : "cancel-wait", wait_id: held!.wait_id }, OWNER.actor_id);
     if (on) { const shown = (await w.subtasks().list(ref)).find(one => one.subagent_id === may)!; await w.subtasks().command!(ref, may, { kind: "continue", child_run: shown.child_run!, request_id: "on", text: "Go on without it." }, { actor_id: OWNER.actor_id, original_text: "Go on without it.", execution: {} }); }
     // Given up with nothing else to go on from, it is theirs to go on with.
-    if (!on && !first) { await new Promise(resolve => setTimeout(resolve, 1_500)); assert.deepEqual([(await w.rounds()).length, await stands()], [1, "waiting-person"]); await w.start("WRITE_THE_REPORT without it."); }
+    if (!on && !first) {
+      await until(async () => await stands() === "waiting-person"
+        && (await w.adapter.collaboration!.read(OWNER.project_id, w.session.session_id))
+          .every(one => one.wait?.state !== "waiting" && one.continuation?.state !== "armed" && one.continuation?.state !== "claimed"), "no armed continuation");
+      await new Promise(resolve => setImmediate(resolve));
+      assert.deepEqual([(await w.rounds()).length, await stands()], [1, "waiting-person"]);
+      await w.start("WRITE_THE_REPORT without it.");
+    }
     await until(async () => (await w.rounds())[1]?.ended_at, "the round that goes on");
     assert.match(said(w.seen.parent[before]!), on ? /May is right/u : /Figures[^}]*stopped/u);
     if (first) assert.match(said(w.seen.parent[before]!), /March is right/u);
@@ -317,7 +326,7 @@ test("a helper that is back and has done its step lets a step begin that was wai
   });
   const w = await world(t, { parent: [() => step, () => toHelper("March"), () => toHelper("May"), body => ({ name: "board-read", input: { board: boardReport(said(body), "", "", "").input.board } }),
     body => { const { input } = boardReport(said(body), "", "", ""); board = input.board; return { name: "board-plan", input: { board, version: input.version, nodes: [{ id: "layout", title: "Lay March out", dependsOn: ["figures.March"], onFailure: "block-for-human" }] } }; },
-    () => "Handed out.", ...finishes(12)], part }, { answered: true });
+    () => "Handed out.", ...finishes(12)], part });
   await w.ended((await w.start("WRITE_THE_REPORT")).ref);
   await until(() => w.seen.part.length === 2, "both at work");
   const before = w.seen.parent.length;
@@ -409,7 +418,7 @@ for (const why of ["March failed", "May waits for a yes"] as const)
       if (said(body).includes("of March")) { await march.promise; if (why === "March failed") throw new Error("model gone"); return "March is right."; }
       if (why === "March failed") { await may.promise; return "May is right."; }
       return said(body).includes("tool_result") ? "May is right." : { name: "write", input: { path: "may.txt", text: "May" } };
-    }) }, { answered: true });
+    }) });
     await w.ended((await w.start("WRITE_THE_REPORT")).ref);
     await until(() => why === "March failed" ? w.seen.part.length === 2 : w.queue.list(OWNER.project_id, "pending").length, "May at work");
     march.resolve();
@@ -547,7 +556,7 @@ for (const [who, hand] of [["roles", toRole], ["helpers", toHelper]] as const)
       if (said(body).includes("of March")) { await march.promise; return "March is right."; }
       if (said(body).includes("tool_result")) return "May is right.";
       await may.promise; return { name: "write", input: { path: "may.txt", text: "May" } };
-    }) }, { answered: true });
+    }) });
     await w.ended((await w.start("WRITE_THE_REPORT")).ref);
     await until(() => w.seen.part.length === 2, "both at work");
     march.resolve();
@@ -720,7 +729,7 @@ test("one step, two parts of one round: the conversation was told of the first a
   const gates = { March: Promise.withResolvers<void>(), May: Promise.withResolvers<void>() };
   t.after(() => { gates.March.resolve(); gates.May.resolve(); });
   const w = await world(t, { parent: [() => step, () => toRole("March"), () => toRole("May"), () => "Handed out.", () => "I hear you.", ...finishes()],
-    part: Array.from({ length: 6 }, () => async (body: Body) => { const month = said(body).includes("of March") ? "March" : "May"; await gates[month].promise; return `${month} is right.`; }) }, { answered: true });
+    part: Array.from({ length: 6 }, () => async (body: Body) => { const month = said(body).includes("of March") ? "March" : "May"; await gates[month].promise; return `${month} is right.`; }) });
   const { ref } = await w.start("WRITE_THE_REPORT");
   await w.ended(ref);
   await until(() => w.seen.part.length === 2, "both at work");
@@ -731,6 +740,9 @@ test("one step, two parts of one round: the conversation was told of the first a
   const other = (await w.parts())[1]!.part_id, shown = (await w.subtasks().list(ref)).find(one => one.subagent_id === other)!;
   await w.subtasks().command!(ref, other, { kind: "stop", child_run: shown.child_run!, request_id: "stop-it" }, { actor_id: OWNER.actor_id, by_person: true, execution: {} });
   await until(() => w.answers.length, "it to be asked about");
-  await new Promise(resolve => setTimeout(resolve, 2_500));
+  await until(async () => (await w.dispatches.standing(await w.dispatches.own(w.session.session_id))).state === "waiting-person"
+    && (await w.adapter.collaboration!.read(OWNER.project_id, w.session.session_id))
+      .every(one => one.wait?.state !== "waiting" && one.continuation?.state !== "armed" && one.continuation?.state !== "claimed"), "settled as waiting-person with no armed continuation");
+  await new Promise(resolve => setImmediate(resolve));
   assert.deepEqual([w.answers.at(-1), (await w.rounds()).length, w.failures], [{ refused: { code: "agent.stopped_by_person" } }, 2, []]);
 });

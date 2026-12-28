@@ -1,6 +1,6 @@
 import { AGENT_QUESTION_UNAVAILABLE_KEYS } from "@molis-ai/molis-work-contracts/services/agent-interaction";
 import { listArg, tryUiText, runStateText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { isRoundDirectory, materialLabels, methodLabel, explainCodingFailure, codingUsageSummary, codingGoalVersionLabel, childStepLabel, codingErrors, codingText } from "./words.js";
+import { catalogLabels, roleNames, isRoundDirectory, materialLabels, explainCodingFailure, codingUsageSummary, codingGoalVersionLabel, childStepLabel, codingErrors, codingText } from "./words.js";
 import { capabilityStepName, isTerminalAgentPhase, type AgentCommandOutput, type AgentRunView, type AgentStepBoard } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { roundRequest, type CodingRunView, personalSupplement } from "./rounds.js";
 import { checkWords, delegated, roundChecks, writeCheckWords, type WriteCheck } from "./round-checks.js";
@@ -95,6 +95,8 @@ export function createCodingExecutionReport(input: {
   steps?: CodingReportSteps;
   goal?: CodingExecutionReport["goal"];
   goal_source_error?: CodingExecutionReport["goal_source_error"];
+  /** The Skills in use now, in the reader's language: what the round froze is the model's own copy of their names. */
+  skills?: Parameters<typeof catalogLabels>[0];
 }): CodingExecutionReport {
   const { run } = input;
   if (!isTerminalAgentPhase(run.phase)) {
@@ -125,24 +127,30 @@ export function createCodingExecutionReport(input: {
     return end === undefined || end === null ? item : { ...item, command_end: end };
   }) });
   const changedFiles = checks.edited;
-  const checkLines = [...checks.failed, ...(checks.passed ? [checks.passed] : [])].map(check => `${check.command || codingText("coding.round.command")} · ${checkWords(check)}`).concat(writeCheckWords(checks.writes).map(one => one.text));
-  const unknownCmdCount = input.commands.filter(({ output }) => !output || (!output.timed_out && !output.cancelled && output.exit_code === null)).length;
-  const cancelledCmdCount = input.commands.filter(({ output }) => Boolean(output && !output.timed_out && output.cancelled)).length;
-  const failedCmdCount = input.commands.filter(({ output }) => Boolean(output && (output.timed_out || (!output.cancelled && output.exit_code !== null && output.exit_code !== 0)))).length;
-  const passedCmdCount = input.commands.filter(({ output }) => Boolean(output && !output.timed_out && !output.cancelled && output.exit_code === 0)).length;
+  const writeLines = writeCheckWords(checks.writes).map(one => one.text);
+  const checkLines = [...checks.failed, ...(checks.passed ? [checks.passed] : [])].map(check => `${check.command || codingText("coding.round.command")} · ${checkWords(check)}`).concat(writeLines);
+  const shellCommands = input.commands.filter(({ call_id }) => !call_id.endsWith(":diagnostics"));
+  const unknownCmdCount = shellCommands.filter(({ output }) => !output || (!output.timed_out && !output.cancelled && output.exit_code === null)).length;
+  const cancelledCmdCount = shellCommands.filter(({ output }) => Boolean(output && !output.timed_out && output.cancelled)).length;
+  const failedCmdCount = shellCommands.filter(({ output }) => Boolean(output && (output.timed_out || (!output.cancelled && output.exit_code !== null && output.exit_code !== 0)))).length;
+  const passedCmdCount = shellCommands.filter(({ output }) => Boolean(output && !output.timed_out && !output.cancelled && output.exit_code === 0)).length;
   const openSteps = activeLeafSteps(run.step_board?.nodes ?? []).filter(node => node.unknown_outcome || !["succeeded", "cancelled"].includes(node.state));
   const deliveredSummary = changedFiles.length
     ? codingText("coding.report.doc.delivered", { count: changedFiles.length, files: listArg(changedFiles.slice(0, 12)),
       more: changedFiles.length > 12 ? codingText("coding.report.doc.delivered-more", { count: changedFiles.length }) : "" })
     : codingText("coding.report.doc.delivered-none");
-  const verifiedSummary = input.commands.length === 0
-    ? codingText(delegated(run) ? "coding.report.doc.verified-subtasks" : "coding.report.doc.verified-none")
+  const verifiedBase = shellCommands.length === 0
+    ? writeLines.length > 0
+      ? ""
+      : codingText(delegated(run) ? "coding.report.doc.verified-subtasks" : "coding.report.doc.verified-none")
     : [
-        codingText("coding.report.doc.verified-counts", { count: input.commands.length, passed: passedCmdCount, failed: failedCmdCount,
+        codingText("coding.report.doc.verified-counts", { count: shellCommands.length, passed: passedCmdCount, failed: failedCmdCount,
           cancelled: cancelledCmdCount > 0 ? codingText("coding.report.doc.verified-cancelled", { count: cancelledCmdCount }) : "", unknown: unknownCmdCount }),
         unknownCmdCount > 0 ? codingText("coding.report.doc.verified-unknown") : "",
         checks.none ? codingText("coding.report.doc.verified-none-after") : "",
-      ].filter(Boolean).join(" ") + (checkLines.length ? `\n${codingText("coding.report.doc.verified-after")}\n${literal(checkLines.join("\n"))}` : "");
+      ].filter(Boolean).join(" ");
+  const verifiedAfter = checkLines.length ? `${codingText("coding.report.doc.verified-after")}\n${literal(checkLines.join("\n"))}` : "";
+  const verifiedSummary = [verifiedBase, verifiedAfter].filter(Boolean).join("\n");
   const remainingSummary = [
     openSteps.length ? codingText("coding.report.doc.remaining-steps", { count: openSteps.length, steps: listArg(openSteps.slice(0, 6).map(n => n.title ?? n.id)) }) : "",
     run.awaiting_input.length ? codingText("coding.report.doc.remaining-questions", { count: run.awaiting_input.length }) : "",
@@ -189,9 +197,9 @@ export function createCodingExecutionReport(input: {
       section(codingText("coding.report.doc.character-heading"), frozen.character ? literal(`${frozen.character.title}\n${codingText("coding.report.doc.character-saved", { at: frozen.character.saved_at })}\n${codingText("coding.report.doc.character-tools", { tools: frozen.host_tools?.length ? listArg(frozen.host_tools) : codingText("coding.report.doc.character-no-tools") })}\n\n${frozen.character.instructions}`) : codingText("coding.report.doc.character-none")),
       section(codingText("coding.report.doc.config-heading"), literal([
         codingText("coding.report.doc.config-model", { model: frozen.model_id }),
-        codingText("coding.report.doc.config-role", { role: frozen.role_id }),
+        codingText("coding.report.doc.config-role", { role: roleNames()[frozen.role_id] ?? frozen.role_id }),
         codingText("coding.report.doc.config-prompts", { prompts: listArg(frozen.prompts.map(p => `${p.layer}: ${p.prompt_id}${p.user_revision === undefined ? "" : ` r${p.user_revision}`}`)) }),
-        codingText("coding.report.doc.config-skills", { skills: listed(frozen.skills.map(methodLabel)) }),
+        codingText("coding.report.doc.config-skills", { skills: listed(frozen.skills.map(catalogLabels(input.skills ?? []))) }),
         codingText("coding.report.doc.config-mcp-sources", { sources: listed((frozen.mcp_sources ?? []).map(s => `${s.server} ${codingText("coding.report.doc.config-version", { version: String(s.configuration_version) })}`)) }),
         codingText("coding.report.doc.config-materials", { materials: listed(materialLabels(materials).map((label, at) => label || (materials[at]!.source_version_uuid ? codingText("coding.turn.material") : materials[at]!.material_id))) }),
       ].join("\n"))),

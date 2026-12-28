@@ -14,7 +14,7 @@ import test from "node:test";
 
 import {
   pluginMarketCards, railEntries,
-} from "@molis-ai/molis-work-app-workbench";
+} from "@molis-ai/molis-work-app-workbench/testing";
 import { datasetActions, parseCsv, toCsv } from "@molis-ai/molis-work-plugin-dataset";
 import { openDatasetStore } from "./fixtures/plugin-home-stores.js";
 import { FORM_STYLES, formActions } from "@molis-ai/molis-work-plugin-form";
@@ -93,7 +93,7 @@ test("Forms / Dataset / PPT 由项目按分区启用，不再是常开的个人�
   assert.deepEqual(rail.filter((id) => creative.includes(id)), creative);
   const market = pluginMarketCards(pagePluginDirectory());
   for (const id of ["form", "dataset", "ppt"]) assert.ok(market.some(card => card.id === builtinPluginUuid(id)), `${id} 可从市场添加到本分区`);
-  assert.equal(market.find((card) => card.id === builtinPluginUuid("form"))?.copy, "建问卷，收答卷，看逐题汇总。");
+  assert.equal(market.find((card) => card.id === builtinPluginUuid("form"))?.copy, "创建问卷、收集答卷，并查看逐题汇总与导出数据表。");
 });
 
 test("工作台提供三个创作插件入口与共用样式", () => {

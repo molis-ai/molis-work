@@ -63,7 +63,7 @@ test("VOICE-01: the first press says what happens; then the words go where the c
   await c.caret(0);
   await c.mic();
   await c.page.wait("document.querySelector('.mw-voice--card [data-voice-act=begin]')");
-  assert.match(await c.page.evaluate<string>("document.querySelector('.mw-voice--card').textContent"), /在这台 Mac 上听写.*录音不写进磁盘/s);
+  assert.match(await c.page.evaluate<string>("document.querySelector('.mw-voice--card').textContent"), /在这台 Mac 上听写.*录音不会写入磁盘，转写完成后自动删除/s);
   assert.deepEqual(await c.sent(), [], "nothing listens before the person agreed");
   await c.shot("first");
   await c.act("begin");
@@ -130,7 +130,7 @@ test("VOICE-04: a recording that ended by itself is not put in without the perso
   const c = await open(t); if (!c) return;
   await c.record();
   await c.tell({ type: "recording", route: { kind: "service", title: "S", host: "voice.example.org" }, seconds: 6000, level: 0, seconds_left: 12 });
-  await c.page.wait("/还能录 12 秒/.test(document.querySelector('.mw-voice__note')?.textContent)");
+  await c.page.wait("/剩余 12 秒/.test(document.querySelector('.mw-voice__note')?.textContent)");
   await c.tell({ type: "transcribing", route: DEVICE });
   await c.tell({ type: "text", text: "说到一半" });
   await c.page.wait("document.querySelector('[data-voice-act=insert]')");

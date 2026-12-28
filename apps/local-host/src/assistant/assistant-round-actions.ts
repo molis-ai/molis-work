@@ -10,9 +10,12 @@ import { MEMORY_PROVIDER_ID } from "@molis-ai/molis-work-contracts/services/memo
 import { isIrreversible, CONNECTOR_ACCOUNTS_LIST_CAPABILITY_ID, requireSynchronous, type ActionCallContext, type ActionReference, type ActionView, type RetainedActionAuthority, LOCAL_PERSON_ACTOR_ID, ActionError, type ActionProvider, isSubjectReader } from "@molis-ai/molis-work-contracts/platform/actions";
 import { capability, type PermissionScope, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { assertActionInput, currentCallId, newCallId } from "@molis-ai/molis-work-kernel";
+import { actionKey, directEligible } from "../change-undos.js";
 import { ASSISTANT_AGENT, ASSISTANT_PROMPTS } from "./assistant-agent.js";
 import type { StoredWork } from "./assistant-store.js";
 import { hostLog } from "@molis-ai/molis-work-host-base";
+import { declaredAndHeld } from "../permission-host.js";
+import { handedOver } from "../plugin-callers.js";
 import { type WebLocale, dateTimeLocale } from "../web-locale.js";
 import { assistantErrors } from "./assistant-errors.js";
 import { acceptanceSubjectOf } from "./assistant-line-actions.js";
@@ -44,9 +47,14 @@ function observeUnsettledCommand(view: ActionView | undefined, call: Promise<unk
   call.then(() => signal.removeEventListener("abort", left), () => signal.removeEventListener("abort", left));
 }
 
-export const actionKey = (ref: Pick<ActionReference, "capability_id" | "provider_id">) => JSON.stringify([ref.capability_id, ref.provider_id ?? ""]);
 
 export const actionReference = (view: Pick<ActionView, "capability_id" | "provider">) => ({ capability_id: view.capability_id, provider_id: view.provider.provider_id });
+
+/** What comes of a conversation a plugin opened goes to it, so what that plugin may not read itself is not read for it (decision 127). */
+export function mayBeGiven(permissions: Pick<UnifiedPermissionService, "check"> | undefined, plugin: string, space: string | null, view: Pick<ActionView, "action">): boolean {
+  const given = handedOver(view.action.permissions);
+  return given.length === 0 || permissions !== undefined && declaredAndHeld(permissions, plugin, space, given);
+}
 
 function upsRefusesAssistantAction(
   permissions: Pick<UnifiedPermissionService, "check">,
@@ -63,7 +71,7 @@ function upsRefusesAssistantAction(
     capability: capability.action(view.capability_id),
     effect: view.action.effect,
   });
-  return decision.verdict === "deny";
+  return decision.verdict === "deny" || caller.answers_plugins?.some(plugin => !mayBeGiven(permissions, plugin, caller.project_id || null, view)) === true;
 }
 
 export function assistantActionRows<View extends Omit<ActionView, "availability">>(
@@ -85,6 +93,7 @@ export const assistantActionContext = (work: StoredWork, options: { call_id?: st
   ...(work.session_id ? { runtime_session_id: work.session_id } : {}), project_id: workPartition(work),
   audience: "agent", principal: { kind: "assistant" }, permissions: [], locale: options.locale, signal: options.signal,
   ...(work.handed_for ? { pieces_of_work: work.handed_for } : {}),
+  ...(work.opened_by ? { answers_plugins: [work.opened_by] } : {}),
   // An arranging conversation sees the arranging actions and no others; any other conversation never sees them.
   ...(work.arrangement ? { agent_session: ARRANGEMENT_SESSION } : {}),
   // The work speaks for itself in the platform's requirements and acceptance (S-acceptance-subject-owner, S-assistant-delivery-own-object).
@@ -96,17 +105,6 @@ export function assistantActionScope(caller: ActionCallContext, rows: readonly O
   return { ...caller, permissions: [...new Set(rows.flatMap(view => view.action.permissions))], allowed_actions: rows.map(row => ({
     capability_id: row.capability_id, provider_id: row.provider.provider_id,
   })) };
-}
-
-/**
- * Whether a change may run without the person's confirmation: it declares how it is undone, that undo is offered here
- * now, and the person has not asked to confirm it each time. Irreversible changes never do.
- */
-export function directEligible(view: ActionView, offered: readonly ActionView[], confirmAlways: ReadonlySet<string>): boolean {
-  const undo = view.action.undo;
-  if (!undo || view.operation !== "command" || isIrreversible(view.action.effect)) return false;
-  if (confirmAlways.has(actionKey({ capability_id: view.capability_id, provider_id: view.provider.provider_id }))) return false;
-  return offered.some(row => row.capability_id === undo.capability_id && row.provider.provider_id === view.provider.provider_id && row.availability.available);
 }
 
 const invokeDirectly: ReturnType<typeof assistantWorkConnections> = Object.assign(

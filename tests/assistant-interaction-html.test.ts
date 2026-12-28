@@ -110,7 +110,7 @@ test("118-4: only a questionnaire whose every question is prefilled becomes one 
   const ask = (...questions: ReturnType<typeof choice>[]): AgentPendingQuestion => ({ pending_id: "p3", kind: "questionnaire", prompt: "先对一下", options: [], allows_free_text: false, questions });
   const settled = agentQuestionHtml(ask(choice(0, { default: [0] }), choice(1, { default: [1] })), say);
   assert.equal(settled.match(/data-ix-ask /g)?.length, 2);
-  assert.match(settled, /就这样做/);
+  assert.match(settled, /确认并继续/);
   assert.doesNotMatch(settled, /不改你的设置/, "whoever asks, the card alone cannot promise what an answer will be used for");
   assert.match(agentQuestionHtml(ask(choice(0, { default: [0] }), choice(1, { default: [1] })), say, { q0: { picked: ["1"], other: "" } }), /data-ix-answer[^>]*>放映厅</, "the person's draft is what the line says");
   for (const open of [ask(choice(0, { default: [0] }), choice(1)), ask(choice(0)), ask(choice(0, { default: [] }))]) {
@@ -120,15 +120,16 @@ test("118-4: only a questionnaire whose every question is prefilled becomes one 
   }
 
   // Only the Assistant is held to using such answers once; a plugin's Agent or work handed on may ask about something lasting.
-  const line = (own: boolean, more: Partial<AssistantWorkView["rounds"][number]["awaiting_input"][number]> = {}) => {
+  const line = (own: boolean, below = false) => {
     const shown = view("awaiting-input");
     if (!own) Object.assign(shown.work, { executor: { kind: "plugin", plugin_id: "coder" } });
-    shown.rounds[0]!.awaiting_input = [{ ...ask(choice(0, { default: [0] })), ...more }];
+    const asks = ask(choice(0, { default: [0] }));
+    if (below) shown.delegated_questions = [{ ...asks, delegated_from: { work_id: "child", run_id: "run-9" } }]; else shown.rounds[0]!.awaiting_input = [asks];
     drawAssistantReply({ view: shown }, { say, drafts: () => ({}), card: () => "" });
-    return /data-ix-note[^>]*>([^<]*)</.exec((shown.rounds[0]!.awaiting_input[0] as { html?: string }).html!)![1];
+    return /data-ix-note[^>]*>([^<]*)</.exec(((shown.delegated_questions ?? shown.rounds[0]!.awaiting_input)[0] as { html?: string }).html!)![1];
   };
-  const goesOn = "回答后这一轮会接着做。";
-  assert.deepEqual([line(true), line(false), line(true, { delegated_from: { work_id: "child", run_id: "run-9" } })], ["只用在这一次，不改你的设置。", goesOn, goesOn]);
+  const goesOn = "提交回答后将继续执行本轮任务。";
+  assert.deepEqual([line(true), line(false), line(true, true)], ["仅本次任务生效，不会更改你的设置。", goesOn, goesOn]);
 });
 
 test("AC-21: a plain question offers its options and words; a question that can no longer be answered says why and offers no answer", () => {
@@ -149,7 +150,7 @@ test("AC-21: what the card sends becomes the Runtime's answer: every question on
   assert.equal(questionAnswer({ pick: [], text: "  " }), null);
   assert.equal(questionAnswer("q0"), null);
   assert.deepEqual(questionErrors([{ question: 0, reason: "required" }, { question: 1, reason: "wrong-shape" }], say),
-    { q0: "这一题需要回答", q1: "这一题的回答不能提交，请改一下" }, "each refused question gets a line beside its own field; a reason without its own words gets the general one");
+    { q0: "请回答此题", q1: "请修改这道题的回答后再提交。" }, "each refused question gets a line beside its own field; a reason without its own words gets the general one");
 });
 
 const card = (status: AssistantCard["status"], fields: AssistantCard["fields"] = []): AssistantCard => ({
@@ -166,6 +167,18 @@ test("ASC-08 ASC-36: a completed operation exposes its protected result as navig
   assert.match(frozen, /提供方结果 &lt;raw&gt;/);
   assert.match(frozen, /<a[^>]*><span data-slot="button-label">workbench\.assistant-card-view\.dismiss<\/span><\/a>/, "even a provider label that matches a known key is original text");
   assert.match(frozen, /data-ix-status[^>]*>Done<\/p>/);
+  const localizedCard: AssistantCard = {
+    ...card("done"),
+    presentation: {
+      summary: "Done",
+      summary_text: { owner: "workbench", key: "common.presentation.done" },
+      link: { label: "Fallback", label_text: { owner: "workbench", key: "workbench.automation-adoption.open-kit" }, href: "/settings/kit" },
+    },
+  };
+  const localizedEn = withPageText("en", [], () => assistantCardHtml(localizedCard, pageText("en")));
+  assert.match(localizedEn, /<a[^>]*><span data-slot="button-label">View in AI kits<\/span><\/a>/, "allowlisted link.label_text resolves in EN");
+  const localizedZh = withPageText("zh", [], () => assistantCardHtml(localizedCard, say));
+  assert.match(localizedZh, /<a[^>]*><span data-slot="button-label">在能力包中查看<\/span><\/a>/, "allowlisted link.label_text resolves in ZH");
   for (const status of ["failed", "unknown", "running", "stale"] as const) {
     assert.doesNotMatch(assistantCardHtml({ ...card(status), presentation }, say), /<a\b[^>]*href=|继续接入/);
   }
@@ -188,7 +201,7 @@ test("RING-07: Host action headings distinguish execution states from irreversib
     const header = html.slice(0, html.indexOf("</header>"));
     assert.match(header, new RegExp(`mw-ix-kicker[^>]*><svg[^>]*data-mw-state="${expected[status]}"`), status);
     assert.equal((header.match(/data-mw-state=/g) ?? []).length, 1, "the effect badge is a description, not another execution state");
-    assert.match(header, /会修改，不能撤回/);
+    assert.match(header, /会修改数据，无法撤销/);
     assert.equal(/data-ix-action="run"/.test(html), ["ready", "needs-input", "failed"].includes(status), "the state mark does not change whether the action can run");
   }
 });
@@ -222,7 +235,7 @@ test("AC-23: an open card is the shared operation card: the fields the person ma
   assert.match(html, /data-ix-preview[\s\S]*<dt>标题<\/dt><dd>报销<\/dd>/, "what the person cannot change shows as exactly what runs");
   assert.match(html, /data-ix-preview[\s\S]*data-ix-preview-actions[\s\S]*data-ix-action="run"[\s\S]*data-ix-action="dismiss"/, "run and set aside sit under everything that would run");
   assert.match(html, /data-ix-weekday aria-hidden="true">周二</, "a day shows its weekday from the start");
-  assert.match(html, /会修改，可在原处撤回/, "its effect is named");
+  assert.match(html, /会修改数据，可在原处撤销/, "its effect is named");
 });
 
 test("AC-23: a card that ran or went stale says how it stands; a stale one only offers to be prepared again, an unconfirmed one only to be put away", () => {
@@ -238,7 +251,7 @@ test("AC-23: a card that ran or went stale says how it stands; a stale one only 
   assert.match(unknown, /data-ix-action="dismiss"/);
   assert.doesNotMatch(unknown, /data-ix-action="(run|redo)"/);
   const page = assistantCardHtml({ ...card("ready"), from: { surface: builtinPluginUuid("todo"), title: "待办" }, source_object: { kind: "todo_item", id: "t1", title: "报销" } }, say);
-  assert.match(page, /来自「待办」页面 · 选中自《报销》/, "a page's card says where it came from");
+  assert.match(page, /来自「待办」页面 · 选中自「报销」/, "a page's card says where it came from");
 });
 
 test("AC-23: a card's controls come back as the strings its input takes; a moment is the exact instant it names in the person's zone", () => {
@@ -308,7 +321,7 @@ test("FSS-36: Assistant next steps carry fixed words separately from original ti
 });
 
 test("AC-23, SLOT-01: the outcome slot under the latest round derives from the work: open what it made, at most two, or send the same words again", () => {
-  assert.deepEqual(assistantOutcomeSteps(view("failed"), say), [{ id: "retry", label: "用同样的话再试一次", source: "整理周报" }]);
+  assert.deepEqual(assistantOutcomeSteps(view("failed"), say), [{ id: "retry", label: "用原消息重试", source: "整理周报" }]);
   const made = (id: string, title: string): AssistantWorkView["objects"][number] => ({ relation: "result", open: { surface: builtinPluginUuid("pages"), id }, state: "current", subject: { kind: "page", id }, title,
     recorded_revision: null, current_revision: null, recorded_at: "2026-10-13T00:00:00.000Z" });
   const steps = assistantOutcomeSteps(view("completed", { objects: [made("a", "周报"), made("b", "纪要"), made("c", "附件")] }), say);
@@ -330,7 +343,7 @@ test("SLOT-01: the outcome slot follows whatever waits on the person; the row st
   const row = assistantStepRow(crowded, say);
   assert.equal(row.has_waiting_step, true);
   assert.deepEqual(ids(row.next_html), ["review:r1", "card:card-1:run", "open:page:a"]);
-  assert.match(row.next_html, /data-ix-steps-more="1" data-secondary>还有 1 项</, "an outcome never pushes what waits out of the first three");
+  assert.match(row.next_html, /data-ix-steps-more="1" data-secondary>另有 1 项</, "an outcome never pushes what waits out of the first three");
   const delegated = assistantStepRow(view("completed", { objects: done.objects, reviews: crowded.reviews,
     delegated: [{ work_id: "child-1", title: "查价格", state: "waiting-input", follow_ups: 0, created_at: "2026-10-02T09:00:00.000Z" }] }), say);
   assert.deepEqual(ids(delegated.next_all_html), ["review:r1", "work:child-1", "open:page:a", "open:page:b"]);
@@ -358,7 +371,7 @@ const afterCards = (cards: AssistantCard[], phase = "completed"): AssistantWorkV
 
 test("AC-06-1: the card's result offers its 「打开」 to the row, and the step presses exactly that control", () => {
   const done = ranCard("c1", "done", "2026-10-13T01:05:00.000Z");
-  assert.deepEqual(assistantOutcomeSteps(afterCards([done]), say), [{ id: "card:c1:open", label: "打开「知识库」", source: "来自操作卡" }]);
+  assert.deepEqual(assistantOutcomeSteps(afterCards([done]), say), [{ id: "card:c1:open", label: "打开「知识库」", source: "来自操作卡片" }]);
   assert.match(assistantCardHtml(done, say), /<a href="\/settings\/connections\?setup=request-1"[^>]*data-ix-press="open"[^>]*>[\s\S]*?继续接入/,
     "the card draws the control the step names, on the result's own link");
   const plain = assistantOutcomeSteps(afterCards([{ ...done, presentation: { ...RESULT, title: undefined } }]), say);
@@ -399,7 +412,7 @@ test("FLOW-04, context-program flow 05: the row above the input puts what waits 
   const ids = (html: string) => [...html.matchAll(/data-ix-step-id="([^"]*)"/g)].map(match => match[1]);
   assert.deepEqual(ids(next_all_html), ["review:r1", "card:card-1:run", "card:card-2", "check", "work:child-1"]);
   assert.deepEqual(ids(next_html), ids(next_all_html).slice(0, 3));
-  assert.match(next_html, /data-ix-steps-more="2" data-secondary>还有 2 项</);
+  assert.match(next_html, /data-ix-steps-more="2" data-secondary>另有 2 项</);
   assert.doesNotMatch(next_all_html, /card:card-2:run|card:card-3/, "an unknown card is only reached; a done one is not a step");
   assert.deepEqual(assistantStepRow(view("running"), say), { next_html: "", next_all_html: "", has_waiting_step: false });
 });

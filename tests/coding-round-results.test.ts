@@ -28,38 +28,38 @@ test("changed files are one row: how many, which, the lines they gained and lost
 
 test("a command is judged by its receipt: what it printed never makes it a success", () => {
   const lies = (command_end?: number) => checks([wrote("w"), command("c", "pnpm test", command_end, { output: "exit 0\nlooks successful" })]);
-  assert.deepEqual(lies(7), ["pnpm test · 没通过 · 退出 7"]);
+  assert.deepEqual(lies(7), ["pnpm test · 未通过 · 退出码 7"]);
   assert.deepEqual(lies(0), ["pnpm test · 通过"]);
   const doubt = rows(ended([wrote("w"), command("c", "pnpm test")]));
-  assert.equal(doubt.unsettled.length, 1); assert.deepEqual(doubt.results, [], "no receipt: neither passed nor failed, and not 「没跑检查」");
+  assert.equal(doubt.unsettled.length, 1); assert.deepEqual(doubt.results, [], "no receipt: neither passed nor failed, and not 「写入后暂无检查记录」");
 });
 
 test("decision ②: only what ran since the first change is listed; before it, the line counts what did not pass", () => {
   const looked = [command("g", "grep -r todo src", 1), command("b", "pnpm test", 1)];
-  assert.deepEqual([line(ended(looked)), checks(looked)], ["运行 2 条命令，2 条没通过", []], "a round that changed nothing keeps its looking around to itself");
+  assert.deepEqual([line(ended(looked)), checks(looked)], ["运行 2 条命令，2 项未通过", []], "a round that changed nothing keeps its looking around to itself");
   const then = ended([...looked, wrote("w")]);
-  assert.equal(line(then), "运行 2 条命令，2 条没通过");
-  assert.deepEqual(rows(then).results, ["没跑检查"], "nothing ran after the change, so nothing speaks for it");
-  assert.deepEqual(checks([...looked, wrote("w"), command("t", "pnpm test", 1)]), ["pnpm test · 没通过 · 退出 1 · 改之前就没通过"]);
-  assert.deepEqual(checks([wrote("w"), command("t", "pnpm test", 1)]), ["pnpm test · 没通过 · 退出 1"], "one that passed before, or never ran, is not said to have been red");
+  assert.equal(line(then), "运行 2 条命令，2 项未通过");
+  assert.deepEqual(rows(then).results, ["写入后无检查记录"], "nothing ran after the change, so nothing speaks for it");
+  assert.deepEqual(checks([...looked, wrote("w"), command("t", "pnpm test", 1)]), ["pnpm test · 未通过 · 退出码 1 · 改动前即未通过"]);
+  assert.deepEqual(checks([wrote("w"), command("t", "pnpm test", 1)]), ["pnpm test · 未通过 · 退出码 1"], "one that passed before, or never ran, is not said to have been red");
   // A command stopped by the person before the change was not red before it.
-  assert.deepEqual(checks([command("t", "pnpm test", "cancelled"), wrote("w"), command("t2", "pnpm test", 1)]), ["pnpm test · 没通过 · 退出 1"]);
+  assert.deepEqual(checks([command("t", "pnpm test", "cancelled"), wrote("w"), command("t2", "pnpm test", 1)]), ["pnpm test · 未通过 · 退出码 1"]);
 });
 
 test("the same command counts by its newest run; all that did not pass are listed, of those that passed only the last", () => {
   assert.deepEqual(checks([wrote("w"), command("1", "pnpm test", 1), command("2", "pnpm test", 0)]), ["pnpm test · 通过"]);
   assert.deepEqual(checks([wrote("w"), command("1", "pnpm lint", 0), command("2", "pnpm test", 0)]), ["pnpm test · 通过"]);
-  assert.deepEqual(checks([wrote("w"), command("1", "pnpm lint", 2), command("2", "pnpm build", "timed-out"), command("3", "pnpm test", 0)]), ["pnpm lint · 没通过 · 退出 2", "pnpm build · 没通过 · 超时", "pnpm test · 通过"]);
+  assert.deepEqual(checks([wrote("w"), command("1", "pnpm lint", 2), command("2", "pnpm build", "timed-out"), command("3", "pnpm test", 0)]), ["pnpm lint · 未通过 · 退出码 2", "pnpm build · 未通过 · 超时", "pnpm test · 通过"]);
   // A rerun that was cancelled settles nothing; two lines cut at the same place are two commands.
-  assert.deepEqual(checks([wrote("w"), command("1", "pnpm test", 1), command("2", "pnpm test", "cancelled")]), ["pnpm test · 没通过 · 退出 1"]);
-  assert.deepEqual(checks([wrote("w"), command("1", "node build …", 1), command("2", "node build …", 0)]), ["node build … · 没通过 · 退出 1", "node build … · 通过"]);
+  assert.deepEqual(checks([wrote("w"), command("1", "pnpm test", 1), command("2", "pnpm test", "cancelled")]), ["pnpm test · 未通过 · 退出码 1"]);
+  assert.deepEqual(checks([wrote("w"), command("1", "node build …", 1), command("2", "node build …", 0)]), ["node build … · 未通过 · 退出码 1", "node build … · 通过"]);
 });
 
 test("a check that files were changed after is said to be old, and offers to run again by the receipt it had", () => {
   const stale = readRound(ended([wrote("w1"), command("t", "pnpm test", 0), command("watch", "pnpm watch", undefined, { name: "start-command" }), wrote("w2")])), row = stale.results[0]!;
-  assert.deepEqual([row.mark, row.meta, row.attention], ["stale", "通过，之后又改了文件", true]);
+  assert.deepEqual([row.mark, row.meta, row.attention], ["stale", "已通过，之后文件有改动", true]);
   assert.deepEqual(row.actions?.map(action => action.attrs), [{ "data-coding-rerun-checks": "r1", "data-coding-check-call": "t" }], "a later background command without a receipt is not the check that passed");
-  assert.deepEqual(checks([wrote("w1"), command("t", "pnpm test", 1), wrote("w2")]), ["pnpm test · 没通过 · 退出 1，之后又改了文件"]);
+  assert.deepEqual(checks([wrote("w1"), command("t", "pnpm test", 1), wrote("w2")]), ["pnpm test · 未通过 · 退出码 1，之后文件有改动"]);
   assert.equal(readRound(ended([wrote("w1"), command("t", "pnpm test", 0)])).results[0]!.actions, undefined, "one that still stands is not run again");
   // Run again only by a receipt that names one whole command: never by one with no words, or by an id the round used twice.
   const rerun = (...between: Parameters<typeof ended>[0]) => readRound(ended([wrote("w1"), command("t", "pnpm check", 0), ...between, wrote("w2")])).results.flatMap(row => row.actions?.map(action => action.attrs?.["data-coding-check-call"]) ?? []);
@@ -69,26 +69,26 @@ test("a check that files were changed after is said to be old, and offers to run
 test("a command that never ran is neither a check nor a failure from before the change", () => {
   const never = (more: object, ...then: Parameters<typeof ended>[0]) => rows(ended([step("c", "run-command", "pnpm test", "failed", more), ...then, wrote("w")]));
   const declined = never({ error_code: "EFFECT_NOT_AUTHORIZED", ended_by: "person-declined" });
-  assert.deepEqual(declined.results, ["没跑检查"], "the person declined it: it says nothing about the files");
+  assert.deepEqual(declined.results, ["写入后无检查记录"], "the person declined it: it says nothing about the files");
   // Blocked by policy: it did not run, and that is always listed, whatever came before or after it.
   const blocked = never({ error_code: "COMMAND_DENIED" });
-  assert.equal(blocked.results.length, 2); assert.match(blocked.results.join(" "), /运行 pnpm test/); assert.doesNotMatch(blocked.results.join(" "), /COMMAND_DENIED|没通过/);
-  assert.deepEqual(never({ error_code: "COMMAND_DENIED" }, command("again", "pnpm test", 0)).results, ["没跑检查"], "refused as written, then run well: it was green");
+  assert.equal(blocked.results.length, 2); assert.match(blocked.results.join(" "), /运行 pnpm test/); assert.doesNotMatch(blocked.results.join(" "), /COMMAND_DENIED|未通过/);
+  assert.deepEqual(never({ error_code: "COMMAND_DENIED" }, command("again", "pnpm test", 0)).results, ["写入后无检查记录"], "refused as written, then run well: it was green");
 });
 
 test("after-write checks speak of each file's newest write, and a round without them is not told it lacks them", () => {
   const twice = (first: number, second: number) => checks([wrote("w1"), wrote("w2")], { write_checks: [{ call_id: "w1", exit_code: first }, { call_id: "w2", exit_code: second }] });
-  assert.deepEqual(twice(0, 1), ["1 个文件的写后检查没过"]);
-  assert.deepEqual(twice(1, 0), ["1 个文件的写后检查都过了"]);
+  assert.deepEqual(twice(0, 1), ["1 个文件的写后检查未通过"]);
+  assert.deepEqual(twice(1, 0), ["1 个文件的写后检查全部通过"]);
   const some = checks([wrote("w1", "a.ts"), wrote("w2", "b.ts"), wrote("w3", "c.ts"), wrote("w4", "a.ts")], { write_checks: [{ call_id: "w1", exit_code: 0 }, { call_id: "w2", exit_code: 0 }] });
-  assert.deepEqual(some, ["2 个文件没检查"]);
+  assert.deepEqual(some, ["2 个文件没有完整的写后检查记录"]);
   assert.deepEqual(checks([wrote("w1")], { write_checks: [{ call_id: "w1", unreadable: true }] }), ["1 个文件的写后检查没有结果"]);
   assert.deepEqual(roundChecks({ ...ended([wrote("w1")]), write_checks: [{ call_id: "w1", cancelled: true }] }).writes, { passed: 0, failed: 0, unknown: 0, unchecked: 1 });
-  assert.deepEqual(checks([wrote("w1")], { write_checks: [{ call_id: "w1", cancelled: true }] }), ["1 个文件没检查"], "a cancelled write check is unchecked, never unknown or passed");
+  assert.deepEqual(checks([wrote("w1")], { write_checks: [{ call_id: "w1", cancelled: true }] }), ["1 个文件没有完整的写后检查记录"], "a cancelled write check is unchecked, never unknown or passed");
   assert.deepEqual(roundChecks({ ...ended([wrote("w1", "a.ts"), wrote("w2", "b.ts")]), write_checks: [{ call_id: "w1", exit_code: 0 }, { call_id: "w2", cancelled: true }] }).writes, { passed: 1, failed: 0, unknown: 0, unchecked: 1 });
-  assert.deepEqual(checks([wrote("w1", "a.ts"), wrote("w2", "b.ts")], { write_checks: [{ call_id: "w1", exit_code: 0 }, { call_id: "w2", cancelled: true }] }), ["1 个文件没检查"]);
+  assert.deepEqual(checks([wrote("w1", "a.ts"), wrote("w2", "b.ts")], { write_checks: [{ call_id: "w1", exit_code: 0 }, { call_id: "w2", cancelled: true }] }), ["1 个文件没有完整的写后检查记录"]);
   assert.deepEqual(roundChecks({ ...ended([wrote("w1")]), write_checks: [{ call_id: "w1", cancelled: true, exit_code: 0 }] }).writes, { passed: 0, failed: 0, unknown: 0, unchecked: 1 }, "cancelled never counts as passed even with exit_code 0");
-  assert.deepEqual(checks([wrote("w")]), ["没跑检查"]);
+  assert.deepEqual(checks([wrote("w")]), ["写入后无检查记录"]);
 });
 
 test("CUI-26/28: two writes with the same long preview keep both checks, a later edit replaces only its own", () => {
@@ -104,11 +104,11 @@ test("CUI-26/28: two writes with the same long preview keep both checks, a later
     const write_checks = [{ call_id: "a", exit_code: 1 }, { call_id: "b", exit_code: 0 }];
     const read = () => rows(ended(stream.activity, { write_checks }));
     assert.deepEqual(read().made, ["已修改 2 个文件 left.ts、right.ts"]);
-    assert.deepEqual(read().results, ["1 个文件的写后检查没过"]);
+    assert.deepEqual(read().results, ["1 个文件的写后检查未通过"]);
     start("c", "edit", first);
     finish("c", "edit");
     write_checks.push({ call_id: "c", exit_code: 0 });
-    assert.deepEqual(read().results, ["2 个文件的写后检查都过了"]);
+    assert.deepEqual(read().results, ["2 个文件的写后检查全部通过"]);
     assert.deepEqual(roundChecks({ activity: stream.activity, write_checks }).edited, [first, second]);
   }
 });
@@ -129,7 +129,7 @@ test("CUI-26: an unchanged file and a repeat after the last write receipt do not
     write_checks: [{ call_id: "a", exit_code: 1 }],
   });
   assert.deepEqual(rows(run).made, ["已修改 left.ts"]);
-  assert.deepEqual(rows(run).results, ["1 个文件的写后检查没过"]);
+  assert.deepEqual(rows(run).results, ["1 个文件的写后检查未通过"]);
   assert.deepEqual(roundChecks(run).edited, [path]);
   const unchanged = rows(ended([wrote("a", path)], { turn_changes: [] }));
   assert.deepEqual(unchanged.made, []);
@@ -141,9 +141,9 @@ test("CUI-26: an identical retry in the same batch cannot erase the only real wr
   const read = (files: typeof file[], write_checks: { call_id: string; exit_code: number }[]) =>
     rows(ended([wrote("a", path), wrote("b", path)], { turn_changes: [{ sequence: 30, turn: 1, files }], write_checks })).results;
   const failed = { call_id: "a", exit_code: 1 };
-  assert.deepEqual(read([file], [failed]), ["1 个文件的写后检查没过"]);
-  assert.deepEqual(read([file], [{ call_id: "b", exit_code: 1 }]), ["1 个文件的写后检查没过"]);
-  assert.deepEqual(read([file, { ...file, checkpoint_id: "cp2", digest: "def" }], [failed, { call_id: "b", exit_code: 0 }]), ["1 个文件的写后检查都过了"]);
+  assert.deepEqual(read([file], [failed]), ["1 个文件的写后检查未通过"]);
+  assert.deepEqual(read([file], [{ call_id: "b", exit_code: 1 }]), ["1 个文件的写后检查未通过"]);
+  assert.deepEqual(read([file, { ...file, checkpoint_id: "cp2", digest: "def" }], [failed, { call_id: "b", exit_code: 0 }]), ["1 个文件的写后检查全部通过"]);
 });
 
 test("CUI-26: the file name is safe to show and still counts when a change receipt has its original path", () => {
@@ -152,7 +152,7 @@ test("CUI-26: the file name is safe to show and still counts when a change recei
   applyRunEvent(stream, { type: "tool-result", name: "write", callId: "a", outcome: "returned", text: "" }, null);
   applyRunEvent(stream, { type: "turn-changes", turn: 0, changes: [{ path, checkpointId: "cp", byteLength: 4, digest: "abc" }] }, null);
   const view = rows(ended(stream.activity, { turn_changes: stream.turn_changes, write_checks: [{ call_id: "a", exit_code: 1 }] }));
-  assert.deepEqual(view.results, ["1 个文件的写后检查没过"]);
+  assert.deepEqual(view.results, ["1 个文件的写后检查未通过"]);
   assert.equal(view.made.length, 1);
   assert.ok(!JSON.stringify(view).includes(secret));
   assert.equal(stream.turn_changes[0]!.files[0]!.path, path, "the receipt used for the original file has not been rewritten");
@@ -171,16 +171,81 @@ test("CUI-26: a shared redaction cannot turn a failed check into a pass", () => 
     });
     const run = ended(stream.activity, { turn_changes: stream.turn_changes, write_checks });
     const same = paths[0] === paths[1];
-    assert.deepEqual(rows(run).results, [same ? "1 个文件的写后检查都过了" : "1 个文件的写后检查没过"]);
+    assert.deepEqual(rows(run).results, [same ? "1 个文件的写后检查全部通过" : "1 个文件的写后检查未通过"]);
     assert.equal(roundChecks(run).edited.length, same ? 1 : 2);
     for (const name of names) assert.ok(!JSON.stringify(rows(run)).includes(name.slice(4)));
   }
 });
 
+test("P1-18: absolute/non-canonical paths normalize across activity and turn_changes, and failed/cancelled write_checks are never dropped", () => {
+  const run = ended([wrote("w1", "/repo/src/../src//a.ts")], {
+    frozen: { directory: { canonical_path: "/repo" } },
+    turn_changes: [{ sequence: 20, turn: 1, files: [{ path: "./src/a.ts", checkpoint_id: "cp1", byte_length: 10, digest: "d1" }] }],
+    write_checks: [{ call_id: "w1", exit_code: 1 }],
+  });
+  assert.deepEqual(roundChecks(run).edited, ["src/a.ts"]);
+  assert.deepEqual(rows(run).results, ["1 个文件的写后检查未通过"]);
+
+  // Without frozen.directory (e.g. saved report), unique workspace-relative suffix still matches.
+  const withoutRoot = ended([wrote("w1", "/other/work/src/../src//a.ts")], {
+    turn_changes: [{ sequence: 20, turn: 1, files: [{ path: "src/a.ts", checkpoint_id: "cp1", byte_length: 10, digest: "d1" }] }],
+    write_checks: [{ call_id: "w1", exit_code: 1 }],
+  });
+  assert.deepEqual(roundChecks(withoutRoot).edited, ["src/a.ts"]);
+  assert.deepEqual(rows(withoutRoot).results, ["1 个文件的写后检查未通过"]);
+
+  // Even when a path cannot match turn_changes at all, failed or cancelled write_checks are preserved.
+  const unmatchedFailed = ended([wrote("w1", "alias/a.ts")], {
+    turn_changes: [{ sequence: 20, turn: 1, files: [{ path: "real/a.ts", checkpoint_id: "cp1", byte_length: 10, digest: "d1" }] }],
+    write_checks: [{ call_id: "w1", exit_code: 1 }],
+  });
+  assert.deepEqual(rows(unmatchedFailed).results, ["1 个文件的写后检查未通过"]);
+  const unmatchedCancelled = ended([wrote("w1", "alias/a.ts")], {
+    turn_changes: [{ sequence: 20, turn: 1, files: [{ path: "real/a.ts", checkpoint_id: "cp1", byte_length: 10, digest: "d1" }] }],
+    write_checks: [{ call_id: "w1", cancelled: true }],
+  });
+  assert.deepEqual(rows(unmatchedCancelled).results, ["1 个文件没有完整的写后检查记录"]);
+});
+
+test("P1-18: a second unchecked edit to the same file in the same turn never reports all checks passed", () => {
+  const path = "lib/file.ts", file = { path, checkpoint_id: "cp", byte_length: 4, digest: "abc" };
+  const run = ended([wrote("w1", path), wrote("w2", path)], {
+    turn_changes: [{ sequence: 30, turn: 1, files: [file] }],
+    write_checks: [{ call_id: "w1", exit_code: 0 }],
+  });
+  assert.deepEqual(roundChecks(run).writes, { passed: 0, failed: 0, unknown: 0, unchecked: 1 });
+  assert.deepEqual(rows(run).results, ["1 个文件没有完整的写后检查记录"]);
+});
+
+test("P1-18: colliding redacted paths with a leading no-op edit never overwrite a failed check with a later turn's unchecked edit", () => {
+  const first = "src/sk-settings.ts", second = "src/sk-checkout.ts";
+  // 1. Live / replayed stream with pre-redaction file_number bound on both activity and turn_changes.
+  const stream = emptyPrologueStreamState();
+  const call = (id: string, name: "edit" | "write", path: string) => {
+    applyRunEvent(stream, { type: "tool-call", call: { id, name, input: { path } } }, null);
+    applyRunEvent(stream, { type: "tool-result", name, callId: id, outcome: "returned", text: "" }, null);
+  };
+  call("w0", "edit", first); // Turn 0 no-op
+  call("w1", "write", first); // Turn 1 real write (failed check)
+  applyRunEvent(stream, { type: "turn-changes", turn: 1, changes: [{ path: first, checkpointId: "cp1", byteLength: 4, digest: "d1" }] }, null);
+  call("w2", "write", second); // Turn 2 real write (unchecked)
+  applyRunEvent(stream, { type: "turn-changes", turn: 2, changes: [{ path: second, checkpointId: "cp2", byteLength: 4, digest: "d2" }] }, null);
+
+  const liveRun = ended(stream.activity, { turn_changes: stream.turn_changes, write_checks: [{ call_id: "w1", exit_code: 1 }] });
+  assert.deepEqual(roundChecks(liveRun).writes, { passed: 0, failed: 1, unknown: 0, unchecked: 1 });
+  assert.deepEqual(rows(liveRun).results, ["1 个文件的写后检查未通过", "1 个文件没有完整的写后检查记录"]);
+
+  // 2. Legacy saved history without activity.file_number still isolates Turn 1 vs Turn 2 by turn boundary.
+  const legacyActivity = stream.activity.map(({ file_number: _strip, ...item }) => item);
+  const legacyRun = ended(legacyActivity, { turn_changes: stream.turn_changes, write_checks: [{ call_id: "w1", exit_code: 1 }] });
+  assert.deepEqual(roundChecks(legacyRun).writes, { passed: 0, failed: 1, unknown: 0, unchecked: 1 });
+  assert.deepEqual(rows(legacyRun).results, ["1 个文件的写后检查未通过", "1 个文件没有完整的写后检查记录"]);
+});
+
 test("decision ③: the commits a folder gained are counted, by name, and nobody is said to have made them", () => {
   const commits = { from: "a".repeat(40), to: "b".repeat(40), count: 3, commits: [{ commit: "b".repeat(40), subject: "修 <草稿>" }, { commit: "c".repeat(40), subject: "补用例" }] };
   const { made } = readRound(ended([wrote("w")], { commits }));
-  assert.deepEqual(made.map(row => row.name), ["a.ts", "这一轮期间多了 3 个提交"]);
+  assert.deepEqual(made.map(row => row.name), ["a.ts", "本轮新增 3 个提交"]);
   const html = made[1]!.changes!.html!;
   assert.match(html, />bbbbbbb<\/code><span>修 &lt;草稿&gt;</); assert.match(html, /另有 1 个更早的提交/);
   assert.equal(readRound(ended([wrote("w")])).made.length, 1, "not known, not said");
@@ -198,15 +263,15 @@ test("「核对」 asks about that one step, says in place what came of it, and 
   const run = ended([step("cut", "write", "b.ts", "started")], { phase: "reconcile-required" }), at = (answer?: "checking" | "no-word" | "completed" | "failed" | "not-dispatched") => readRound(run, { answers: new Map(answer ? [["cut", answer]] : []) }).unsettled[0]!;
   assert.deepEqual([at().state, at().action?.attrs], ["open", { "data-coding-check-step": "cut" }]);
   assert.equal(at("checking").state, "checking"); assert.equal(at("checking").action, undefined);
-  assert.match(at("no-word").text, /查不到结果/); assert.deepEqual(at("no-word").action?.attrs, { "data-coding-check-step": "cut" }, "it can be asked again");
-  for (const [answer, words] of [["completed", "做成了"], ["failed", "没做成"], ["not-dispatched", "没有执行"]] as const) {
+  assert.match(at("no-word").text, /还未核实/); assert.deepEqual(at("no-word").action?.attrs, { "data-coding-check-step": "cut" }, "it can be asked again");
+  for (const [answer, words] of [["completed", "操作完成"], ["failed", "执行失败"], ["not-dispatched", "未执行"]] as const) {
     assert.equal(at(answer).state, "settled"); assert.match(at(answer).text, new RegExp(words)); assert.equal(at(answer).action, undefined);
   }
   // The way on says that something has to be checked first only while something has.
   const way = (answer?: "no-word" | "checking" | "completed") => { const row = readRound(run, { answers: new Map(answer ? [["cut", answer]] : []) }).results.at(-1)!; return [row.name, row.mark, row.actions?.[0]?.attrs]; };
-  const closes = { "data-coding-recover-continue": "r1" }, first = ["这一轮中途断了，要先核对再接着做", "failed", closes];
+  const closes = { "data-coding-recover-continue": "r1" }, first = ["本轮已中断，请先核对结果再继续", "failed", closes];
   assert.deepEqual([way(), way("checking"), way("no-word")], [first, first, first]);
-  assert.deepEqual(way("completed"), ["可以从停下的地方接着做", "stopped", closes]);
+  assert.deepEqual(way("completed"), ["可从中断处继续", "stopped", closes]);
 });
 
 test("once the person has said what became of a write, its round says so and goes on by one press; nothing is asked twice", () => {
@@ -215,7 +280,7 @@ test("once the person has said what became of a write, its round says so and goe
   // Its card asks at the end of the conversation: not the round as well, and nothing goes on before the answer.
   assert.deepEqual(at("failed", { asked: true, goesOn: false })[0], []);
   assert.equal(at("failed", { asked: true, goesOn: false })[4], undefined);
-  const told = "有一步当时不确定有没有做成，现在已经核对过了", on = [["接着做", { "data-coding-continue": "r1" }]];
+  const told = "之前结果不明的步骤已核对", on = [["继续执行", { "data-coding-continue": "r1" }]];
   assert.deepEqual(at("failed", { answers: new Map([["letter", "completed"]]) }), [["settled"], told, "stopped", undefined, on]);
   const answeredRun = ended([step("letter", "change-capability", "desk.send", "unknown", { settled: { outcome: "failed", at: "" } })], { phase: "failed", stop_category: "outcome-unknown" });
   const heard = readRound(answeredRun).unsettled;
@@ -231,10 +296,10 @@ test("once the person has said what became of a write, its round says so and goe
   assert.deepEqual(stop.unsettled.map(one => [one.state, one.action]), [["settled", undefined]]);
   assert.equal(at("reconcile-required")[3], true, "until then something is amiss");
   const hint = (goesOn: boolean) => readRound(run("failed"), { goesOn }).results.at(-1)!.meta;
-  assert.deepEqual([hint(true), hint(false)], ["这一轮停在那里，可以接着做。", ""], "going on is spoken of where it can be pressed");
+  assert.deepEqual([hint(true), hint(false)], ["可以从本轮停止处继续。", ""], "going on is spoken of where it can be pressed");
   // Said of an earlier round's: the round that ended well since offers it, until another begins.
   const later = (answered: boolean) => readRound(ended([]), { answered }).results.map(row => [row.name, row.mark, row.actions?.map(one => [one.label, one.attrs])]);
-  assert.deepEqual(later(true), [[told, "stopped", [["接着做", { "data-coding-answered-go-on": "" }]]]]);
+  assert.deepEqual(later(true), [[told, "stopped", [["继续执行", { "data-coding-answered-go-on": "" }]]]]);
   assert.deepEqual(later(false), []);
   assert.deepEqual(readRound(ended([]), { answered: true, goesOn: false }).results, [], "not while something else is open");
 });
@@ -249,8 +314,8 @@ test("what a round changed shows only what reached the disk: a write that was re
   assert.equal(html.match(/coding-round-change"/g)?.length, 1); assert.match(html, /<b data-added>\+2<\/b>/, "two writes that both landed read as one change");
 });
 
-test("「没跑检查」 is said only where it is known", () => {
-  const none = (activity: Parameters<typeof ended>[0], more: object = {}) => readRound(ended(activity, more)).results.filter(row => row.name === "没跑检查");
+test("「写入后暂无检查记录」 is said only where it is known", () => {
+  const none = (activity: Parameters<typeof ended>[0], more: object = {}) => readRound(ended(activity, more)).results.filter(row => row.name === "写入后无检查记录");
   assert.equal(none([wrote("w")]).length, 1); assert.equal(none([wrote("w")], { write_checks: undefined }).length, 0, "the checks after its writes were not read");
   assert.equal(none([wrote("w")], { write_checks: [{ call_id: "w", exit_code: 0 }] }).length, 0);
   // What was only left running, or never ran, checked nothing; one whose end is not known may have.
@@ -263,12 +328,12 @@ test("「没跑检查」 is said only where it is known", () => {
 });
 
 test("a round that was cut short still says that a command did not pass, and what the AI could not remember is no reading", () => {
-  assert.equal(line(ended([command("t", "pnpm test", 1)], { phase: "stopped", stop_category: "stopped" })), "你停下了，做完的都留着 · 1 条没通过");
+  assert.equal(line(ended([command("t", "pnpm test", 1)], { phase: "stopped", stop_category: "stopped" })), "已手动停止，已完成的工作已保留 · 1 项未通过");
   const forgot = readRound(ended([step("m", "remember", "", "failed", { error_code: "MEMORY_UNAVAILABLE" })]));
-  assert.doesNotMatch(forgot.process!.text, /没读到/); assert.deepEqual(forgot.results.map(row => row.name), ["记下你的要求"], "in words, never by the tool's name");
+  assert.doesNotMatch(forgot.process!.text, /未能读取/); assert.deepEqual(forgot.results.map(row => row.name), ["保存记忆"], "in words, never by the tool's name");
   // One command line is one command, in the background or not; one still running there speaks for none that ended.
-  assert.equal(line(ended([step("s", "start-command", "pnpm test", "completed", { command_end: 1 }), command("t", "pnpm test", 0)])).includes("没通过"), false);
-  assert.match(line(ended([command("t", "pnpm dev", 1), step("s", "start-command", "pnpm dev")])), /1 条没通过/);
+  assert.equal(line(ended([step("s", "start-command", "pnpm test", "completed", { command_end: 1 }), command("t", "pnpm test", 0)])).includes("未通过"), false);
+  assert.match(line(ended([command("t", "pnpm dev", 1), step("s", "start-command", "pnpm dev")])), /1 项未通过/);
   // Refused, asked again and then started: the refusal is not the last word on it.
   const started = (more: object) => readRound(ended([step("no", "start-command", "pnpm dev", "failed", more), step("s", "start-command", "pnpm dev")]));
   assert.equal(started({ ended_by: "person-declined" }).process!.declined, undefined); assert.deepEqual(started({ error_code: "COMMAND_DENIED" }).results, []);

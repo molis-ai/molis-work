@@ -83,11 +83,13 @@ export function pluginWorkAnswers({ homeDirectory, manifest, caller, actions, ag
   const session = (session_id: string) => ({ runtime_id: "prologue", session_id });
   const definitions = Object.values(six) as ActionDefinition[];
   const handlers = [
-    bindActionHandler(six.state, (_input, context) => taking(context, async ({ folders, folder, ready }) => {
+    bindActionHandler(six.state, (_input, context) => taking(context, async ({ authority, folders, folder, ready }) => {
       if (!await ready()) throw refusal.model();
       const names = new Map(homeAgentDefinitions(homeDirectory).roles().filter(role => role.owner_id === manifest.plugin_uuid).map(({ role_id, name }) => [role_id, name]));
       // With no folder to work in, only the roles that need none take work; when that is none of them, there is no folder is what is said.
       const able = folders.length ? roles : roles.filter(role => !roleWorksInFolder(role)), offered = able.length ? able : roles, places = offered.some(roleWorksInFolder);
+      // That the plugin does not declare what its roles need is said as that, not as a folder the project lacks.
+      if (!able.length && authority.noFolderFor) throw authority.noFolderFor();
       return { modes: offered.map(({ role_id, name }) => ({ id: role_id, title: names.get(role_id) ?? name, role_id })), default_mode: (offered.includes(first) ? first : offered[0]!).role_id,
         ...(places ? { workspace_id: folder?.workspace_id ?? null, workspaces: folders.map(({ workspace_id, display_name, canonical_path }) => ({ workspace_id, name: display_name || canonical_path, path: canonical_path })) } : {}) };
     })),
@@ -96,16 +98,16 @@ export function pluginWorkAnswers({ homeDirectory, manifest, caller, actions, ag
       // Checked before the conversation exists, so a refusal leaves nothing behind, and nothing asked for is swapped for another.
       const role = roleOf(input.role_id ?? input.mode ?? first.role_id), place = input.workspace_id === undefined ? folder : folders.find(one => one.workspace_id === input.workspace_id);
       if (input.workspace_id !== undefined && !place) throw refusal.folder();
-      if (!place && roleWorksInFolder(role)) throw refusal.noFolder();
+      if (!place && roleWorksInFolder(role)) throw authority.noFolderFor?.() ?? refusal.noFolder();
       const { id } = await conversations.open({ title: input.title, role_id: role.role_id, ...(place ? { directory: { canonical_path: place.canonical_path, realpath_verified: true } } : {}), ...(input.done_when === undefined ? {} : { done_when: input.done_when }) }, authority);
       return { session_id: id, runtime_session_id: id };
     })),
     bindActionHandler(six.read, (input, context) => taking(context, async ({ conversations, folders }) => {
-      const of = await conversations.own(input.session_id), { state, role_id, directory, for_caller } = await conversations.standing(of);
+      const of = await conversations.own(input.session_id), { state, role_id, directory } = await conversations.standing(of);
       const at = session(of.id), view = await own().invoke(agent.readSession, [at]);
       const runs = await Promise.all(view.runs.slice(-(input.window ?? READ_WINDOW)).map(run => own().invoke(agent.readRun, [at, run])));
       return { session_id: of.id, title: view.title, state, mode: role_id ?? null, runs: runs.map(agentRunForOthers), runtime_session_id: of.id, ...(view.queued_inputs ? { queued_inputs: view.queued_inputs } : {}),
-        recovery: view.recovery ? { message: view.recovery.reason } : null, for_caller, workspace_id: folders.find(one => one.canonical_path === directory)?.workspace_id ?? null };
+        recovery: view.recovery ? { message: view.recovery.reason } : null, workspace_id: folders.find(one => one.canonical_path === directory)?.workspace_id ?? null };
     })),
     bindActionHandler(six.update, (input, context) => taking(context, async ({ conversations }) => {
       const { role_id } = roleOf(input.mode);
@@ -118,7 +120,7 @@ export function pluginWorkAnswers({ homeDirectory, manifest, caller, actions, ag
         ...(original_input ? { original_input: { input_id: original_input.input_id, text: original_input.text, written_by: original_input.written_by, occurred_at: original_input.occurred_at } } : {}),
         ...(material ? { text_materials: [planTextMaterial({ ...material, told_once: true })] } : {}),
         // Only that answer is taken up: what else waits there is the person's.
-        ...(resume_answer ? { resume_answer, queued: [resume_answer.queued_input_id], ...(original_input ? {} : { continued_from: { session_id: input.session_id, run_id: resume_answer.run_id } }) } : {}) }, { ...authority, caller_tells: input.caller_tells ?? [] });
+        ...(resume_answer ? { resume_answer, queued: [resume_answer.queued_input_id], ...(original_input ? {} : { continued_from: { session_id: input.session_id, run_id: resume_answer.run_id } }) } : {}) }, { ...authority, caller_tells: authority.caller_tells ?? [] });
       return { run_id };
     })),
     bindActionHandler(six.control, (input, context) => taking(context, async ({ conversations, ...call }) => {

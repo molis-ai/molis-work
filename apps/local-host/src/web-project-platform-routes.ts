@@ -5,13 +5,14 @@ import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionView, type BoundActionCl
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { isPluginOrPlatformId } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
 import type { PluginReviewReconcileAnswer, PluginReviewReconcileInput } from "@molis-ai/molis-work-contracts/platform/plugin-reviews";
-import { isDirectoryListSource, type DirectoryList, type DirectoryListInput, type DirectoryListRow } from "@molis-ai/molis-work-contracts/platform/workbench-directory";
+import type { TextRef } from "@molis-ai/molis-work-contracts/platform/ui";
+import { isDirectoryListSource, type DirectoryList, type DirectoryListInput, type DirectoryListRow, type DirectoryTools } from "@molis-ai/molis-work-contracts/platform/workbench-directory";
 import { agentWriteCheckerActions, hostsAgentSessions, resolveProjectRuntime, type AgentWriteCheckerList } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { hostErrors, hostLog } from "@molis-ai/molis-work-host-base";
 import { artifactsActions } from "@molis-ai/molis-work-module-artifacts";
 import { isProjectOutputWorkspaceId } from "@molis-ai/molis-work-module-projects";
-import { directoryList } from "@molis-ai/molis-work-plugin-sdk";
-import { escapeHtml, NO_FAVICON_LINK, pluginTextOwner, tryOwnedTextRef, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { directoryList, isRecord } from "@molis-ai/molis-work-plugin-sdk";
+import { escapeHtml, NO_FAVICON_LINK, pluginTextOwner, resolveManifestText, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { pluginOperationOf, waitingPlace, type AgentHost } from "@molis-ai/molis-work-service-agent-host";
 import { platformSurface } from "@molis-ai/molis-work-ui-host";
 import { handleAcceptanceHttp } from "./acceptance-http.js";
@@ -21,8 +22,7 @@ import { AGENT_NETWORK_PATH, handleAgentNetworkHttp } from "./agent-network.js";
 import { assistantWords } from "./assistant/assistant-errors.js";
 import { assistantNotifications, assistantServiceFor, handleAssistantHttp, type AssistantHttpPorts } from "./assistant/assistant-http.js";
 import { handleAttentionHttp } from "./attention-http.js";
-import { handleNotificationsHttp } from "./notifications/http.js";
-import { installedPagesPort } from "./notifications/quiet-pages.js";
+import { handleNotificationsHttp, installedPagesPort } from "./notifications/http.js";
 import { handleAuthorizationManagementHttp } from "./agent-review-http.js";
 import { handleAutomationRecommendationsHttp } from "./attention-http.js";
 import { handleBlueprintHttp } from "./blueprint-http.js";
@@ -87,10 +87,21 @@ import type { WebRequestContext, WebRoute } from "./web-routing.js";
 import { serviceProcessId } from "./web-runtime-settings.js";
 
 /** One plugin's part of the directory as the page draws it: words resolved, or that it could not be read just now. */
-export type WorkbenchDirectoryGroup = { readonly plugin: string; readonly sections: ReadonlyArray<{ readonly title?: string; readonly rows: readonly DirectoryListRow[] }>; readonly more: number }
+export type WorkbenchDirectoryGroup = { readonly plugin: string; readonly sections: ReadonlyArray<{ readonly title?: string; readonly rows: readonly DirectoryListRow[] }>; readonly more: number; readonly partial?: boolean; readonly tools?: DirectoryTools<string> }
   | { readonly plugin: string; readonly unreadable: true };
 
 const DIRECTORY_ROOM = 200;
+
+/** Attach only the terms addressed to this surface. The plugin never sees another group's search. */
+function directoryInput(queries: unknown, plugin: string, limit: number): DirectoryListInput {
+  const query = Array.isArray(queries) && queries.find(row => isRecord(row) && row.plugin === plugin);
+  if (!isRecord(query)) return { limit };
+  const filters = Array.isArray(query.filters) ? query.filters.flatMap(choice =>
+    isRecord(choice) && typeof choice.id === "string" && typeof choice.value === "string"
+      ? [{ id: choice.id, value: choice.value }] : []) : [];
+  return { limit, ...(typeof query.search === "string" && { search: query.search }),
+    ...(typeof query.opened === "string" && query.opened && { opened: query.opened }), ...(filters.length && { filters }) };
+}
 const directoryOwnerOf = (view: ActionView) => view.provider.plugin_id ?? view.provider.provider_id;
 /** A page the shell draws itself is named by its surface id; its rows come from the platform provider behind it. */
 const directoryProviderOf = (surface: string) => platformSurface(surface)?.provider_id ?? surface;
@@ -117,9 +128,9 @@ export async function handleWorkbenchDirectoryHttp(
     const groups = await Promise.all(sources.map(async (view): Promise<WorkbenchDirectoryGroup> => {
       const plugin = asked.get(directoryOwnerOf(view))!;
       try {
-        const answer = await client.invoke<DirectoryListInput, DirectoryList>({ capability_id: view.capability_id, provider_id: view.provider.provider_id, operation: view.operation, action: view.action }, { limit });
+        const answer = await client.invoke<DirectoryListInput, DirectoryList>({ capability_id: view.capability_id, provider_id: view.provider.provider_id, operation: view.operation, action: view.action }, directoryInput(body.queries, plugin, limit));
         const list = directoryList(answer.sections, limit);
-        return { plugin, more: answer.more + list.more, sections: await directoryWordsOf(view, list, running) };
+        return { plugin, more: answer.more + list.more, ...(answer.partial && { partial: true }), ...await directoryWordsOf(view, { ...list, tools: answer.tools }, running) };
       } catch (error) {
         if (signal.aborted) throw error;
         // One plugin that fails leaves the others be: its group says it could not be read, with a way to try again.
@@ -136,14 +147,25 @@ export async function handleWorkbenchDirectoryHttp(
 
 /** A section named in the plugin's own words is read from the release that is running, in the page's language. */
 async function directoryWordsOf(view: ActionView, list: DirectoryList, running: (release: RunningRelease) => Promise<RunningPluginText | null>) {
-  const named = list.sections.some(section => section.title_text), id = view.provider.plugin_id;
+  const named = list.tools || list.sections.some(section => section.title_text), id = view.provider.plugin_id;
   const release = named && id ? await running({ plugin_id: id, ...(view.provider.plugin_install_id ? { install_id: view.provider.plugin_install_id } : {}) }) : null;
-  const resolve = release && directoryWordResolver(release.reader);
-  return list.sections.map(({ title, title_text, rows }) => {
-    const ref = resolve && title_text && tryOwnedTextRef(title_text, pluginTextOwner(release!.manifest));
-    const words = title ?? (ref ? "key" in ref ? resolve(ref, "") : ref.literal : "");
+  const resolve = release ? directoryWordResolver(release.reader) : undefined;
+  const owner = release ? pluginTextOwner(release.manifest) : null;
+  const word = (label: TextRef) => resolveManifestText(owner, "", label, resolve);
+  const sections = list.sections.map(({ title, title_text, rows }) => {
+    const words = title ?? (title_text ? word(title_text) : "");
     return { ...(words ? { title: words } : {}), rows };
   });
+  if (!list.tools || !release) return { sections };
+  const { search, filters, add } = list.tools;
+  const tools: DirectoryTools<string> = {
+    ...(search && { search: word(search) }),
+    ...(filters && { filters: filters.map(({ id, label, choices }) => ({
+      id, label: word(label), choices: choices.map(choice => ({ value: choice.value, label: word(choice.label) })),
+    })) }),
+    ...(add && { add: { ...add, label: word(add.label) } }),
+  };
+  return { sections, tools };
 }
 
 /** The reference as the address carries it; an escape that does not decode is a reference that cannot be opened, not a failure of the Host. */

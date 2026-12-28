@@ -113,9 +113,9 @@ test("125-4b with no model the page says what cannot run and where to go on, in 
   await child.click(row(first.id));
   await child.waitFor("document.querySelector('.sch-open .sch-runs')");
   await fireScheduleDue(browser.homeDirectory, page.projectId, new Date(Date.parse(first.next_at!) + 1000));
-  // The run is listed while it is still under way (「正在办」); what is asked is how it ended.
-  await child.waitFor("document.querySelector('.sch-runs li')?.textContent.includes('没办成')", 20_000);
-  assert.match(await page.text(".sch-runs"), /没办成.*模型/u, "the row that was open says it failed, and why");
+  // The run is listed while it is still under way (「正在运行」); what is asked is how it ended.
+  await child.waitFor("document.querySelector('.sch-runs li')?.textContent.includes('执行失败')", 20_000);
+  assert.match(await page.text(".sch-runs"), /执行失败.*模型/u, "the row that was open says it failed, and why");
   assert.equal(await child.evaluate("window.__stayed"), true, "the page was not loaded again");
   assert.doesNotMatch(await page.text("[data-schedule-page]"), /capability|object_ref|schedule\.|[0-9a-f]{8}-[0-9a-f]{4}/u);
   // A change made elsewhere shows without taking away what is open.
@@ -165,7 +165,7 @@ test("R-46 the page lists what others in the project run by themselves, stops on
   await page.open();
   await child.waitFor("document.querySelectorAll('[data-schedule-row]').length === 2");
   const groups = () => child.evaluate<string[][]>("[...document.querySelectorAll('.sch-group')].map(group => [group.querySelector('h2').textContent, ...[...group.querySelectorAll('.sch-title')].map(title => title.textContent)])");
-  assert.deepEqual((await groups()).at(-1), ["一直在看", "行业动态"], "what watches all the time stands apart from what has a time");
+  assert.deepEqual((await groups()).at(-1), ["持续运行", "行业动态"], "what watches all the time stands apart from what has a time");
   await shot(page.browser, "list");
   const feedRow = `[data-schedule-row$=":${source.source_id}"]`;
   assert.match(await page.text(feedRow), /每 30 分钟.*行业动态.*订阅/u);
@@ -184,7 +184,7 @@ test("R-46 the page lists what others in the project run by themselves, stops on
   await shot(page.browser, "other");
   assert.equal(await child.evaluate(`document.querySelectorAll('.sch-open ${act("delete")}, .sch-open ${act("edit")}').length`), 0);
   await child.click(`.sch-open ${act("stop-other")}`);
-  await child.waitFor(`document.querySelector('${feedRow}')?.closest('.sch-group').querySelector('h2').textContent === '停着的' && !document.querySelector('.sch-open ${act("stop-other")}')`, 20_000);
+  await child.waitFor(`document.querySelector('${feedRow}')?.closest('.sch-group').querySelector('h2').textContent === '已停用' && !document.querySelector('.sch-open ${act("stop-other")}')`, 20_000);
   assert.deepEqual((await client.invoke(caller, automaticActions.read, {}) as { items: { id: string; state: string }[] }).items.map(item => [item.id, item.state]), [[own.id, "on"], [source.source_id, "off"]]);
 });
 

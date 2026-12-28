@@ -8,7 +8,6 @@ import {
   platformErrorKind,
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { HostPluginCaller } from "@molis-ai/molis-work-contracts/platform/app-host";
-import type { PluginInstanceRecord } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { type AgentCollaborationPort, type AgentContinuationStartAnswer, type AgentContinuationStartRequest } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import type { SkillRef, SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import type { AgentActionClient } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -21,7 +20,8 @@ import {
 } from "@molis-ai/molis-work-contracts/services/skills";
 import { hostLog, repeatingFailure } from "@molis-ai/molis-work-host-base";
 import { currentPluginInvocation } from "@molis-ai/molis-work-plugin-runtime";
-import type { AgentRoleSkillList, AgentRoundSkillCatalog, AgentSkillSource } from "@molis-ai/molis-work-service-agent-host";
+import { isAbortError } from "@molis-ai/molis-work-plugin-sdk";
+import type { AgentRoleSkillList, AgentRoundSkillCatalog } from "@molis-ai/molis-work-service-agent-host";
 import { attentionChanged } from "@molis-ai/molis-work-service-attention";
 
 // ── Who starts a continuation ────────────────────────────────────────────────────────────────────────────────────────
@@ -35,7 +35,7 @@ type Start = (request: AgentContinuationStartRequest) => Promise<AgentContinuati
  * asking again brings nobody to. Any other failure is a refusal the person sees, with the dictionary's words for it where it has some.
  */
 export function failedStart(error: unknown, { owner, project_id, session_id }: Pick<AgentContinuationStartRequest, "owner" | "project_id" | "session_id">): AgentContinuationStartAnswer {
-  const failure = (error ?? {}) as { code?: unknown; kind?: unknown; name?: unknown }, aborted = failure.name === "AbortError";
+  const failure = (error ?? {}) as { code?: unknown; kind?: unknown }, aborted = isAbortError(error);
   const code = typeof failure.code === "string" ? failure.code : aborted ? "actions.cancelled" : "agent.continuation_failed";
   const kind = aborted ? "cancelled" : failure.kind ?? platformErrorKind(code), reason = { code };
   if (kind === "forbidden" || kind === "cancelled" || code === "actions.plugin_unavailable" || code === "actions.host_closed") return { later: reason };
@@ -136,11 +136,6 @@ export function currentNamedSkills(caller: HostPluginCaller | undefined): { name
   if (!invocation || !("definition" in invocation) || !caller || invocation.install_id !== caller.install_id) return undefined;
   const named = invocation.caller.named_skills;
   return named && named.install_id === caller.install_id && named.action.capability_id === invocation.definition.capability_id ? { named: structuredClone(named), person: invocation.caller } : undefined;
-}
-
-/** The starting plugin's own installation as a `SkillSelection` names it, from its installation record. */
-export function ownSkillSource(record: PluginInstanceRecord): AgentSkillSource {
-  return { source: { kind: "plugin", plugin_id: record.plugin_id }, install_id: record.install_id };
 }
 
 export interface RoundSkillReaders {

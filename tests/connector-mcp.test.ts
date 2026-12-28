@@ -34,7 +34,8 @@ import { createPrologueNodeAdapter, AgentReviewQueue } from "@molis-ai/molis-wor
 import { ActionError, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, actionReachesAudience, bindActionClient, isIrreversible, type ActionDefinition, type ActionExecutionContext, type ActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import { capability, type CallPrincipal, type PermissionRevokedEvent, type PermissionScopeKey } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { formatMcpToolError } from "@molis-ai/molis-work-app-mcp";
-import { captureHostLog, runWithLocale, type HostLogEntry } from "@molis-ai/molis-work-host-base";
+import { runWithLocale } from "@molis-ai/molis-work-host-base";
+import { captureHostLog, type HostLogEntry } from "@molis-ai/molis-work-host-base/testing";
 import { catalogIntegrationManifest } from "@molis-ai/molis-work-integration-catalog";
 import { withHomeDatabase, withHomeTransaction } from "@molis-ai/molis-work-storage";
 import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
@@ -448,6 +449,29 @@ test("S-95 calls of different projects over one MCP connection renew its sign-in
     await other;
     assert.deepEqual([remote.stats().tokenRequestCount - sent, remote.stats().callCount], [1, 1]);
   } finally { release.resolve(); await remote.close(); rmSync(temp, { recursive: true, force: true }); }
+});
+
+test("P2-8 S-95 concurrent remote MCP renewals through symlinked Home paths share one refresh via homeKey", { skip: process.platform === "win32", timeout: 30_000 }, async () => {
+  const temp = await home(), aliasRoot = mkdtempSync(join(tmpdir(), "molis-mcp-alias-")), alias = join(aliasRoot, "home-link");
+  symlinkSync(temp, alias);
+  const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
+  let paused = false, clock = Date.now();
+  const remote = await fixture({ oauth: true, beforeToken: async () => { if (paused) { entered.resolve(); await release.promise; } } });
+  const host = createConnectorMcpHost({ testServers: { notion: { endpoint: remote.endpoint, auth: "oauth" as const } }, now: () => clock });
+  try {
+    const started = await host.startMcpConnection(temp, { serviceId: "notion", displayName: "Workspace", origin: callbackOrigin });
+    const { connectionId } = await host.completeMcpAuthorization(temp, { state: remote.authorize(started.authorizationUrl!), code: "valid-code", origin: callbackOrigin });
+    const sent = remote.stats().tokenRequestCount;
+    clock += 3_700_000; paused = true;
+    const one = host.callMcpConnectionTool(temp, connectionId, "echo", { message: "real" }, { session: { project: "p1", subject: "person" } });
+    await entered.promise;
+    const two = host.callMcpConnectionTool(alias, connectionId, "echo", { message: "link" }, { session: { project: "p2", subject: "person" } });
+    await new Promise(resolve => setTimeout(resolve, 50));
+    release.resolve();
+    await Promise.all([one, two]);
+    assert.equal(remote.stats().tokenRequestCount - sent, 1, "symlinked Home paths share the same renewal key");
+    assert.equal(remote.stats().callCount, 2);
+  } finally { release.resolve(); await remote.close(); rmSync(aliasRoot, { recursive: true, force: true }); rmSync(temp, { recursive: true, force: true }); }
 });
 
 test("D5-01 a refresh that discovers the authorization server again on an open MCP connection writes back its discovery only: an edit made since it opened is kept", async () => {
@@ -2140,7 +2164,7 @@ test("RAC2878 remote configurations and complete MCP method options preserve the
       assert.deepEqual(actual, { kind: "mcp", links, support: "in_app",
         login_ready: !original.stdio && original.auth !== "none" && !original.endpoint.includes("{") && original.registration !== "manual",
         mcp: { endpoint: original.endpoint, client_registration: original.registration ?? "dynamic",
-          note: "默认地址的认证方式：" + authentication + "。client_registration 仅描述 OAuth 客户端注册要求；Bearer 令牌在受保护表单填写。" },
+          note: "默认地址的认证方式：" + authentication + "。OAuth 客户端注册要求仅供参考；Bearer 令牌请在受保护表单中填写。" },
         note: [connectedNote, "在这里授权、发现工具并显式调用；服务商资格和许可仍需满足。"].filter(Boolean).join(" ") }, id);
       const method = registry.mcpOwner(id)!.method;
       if (original.stdio) {

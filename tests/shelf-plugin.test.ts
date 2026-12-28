@@ -206,7 +206,7 @@ test("F-modules-server-16/17 artifact_source dedupes across empty project_path w
       deleteCopy: id => store.deleteCopy(id), runJob: i => store.runJob(i), tryRecipe: i => store.tryRecipe(i), cancelJob: id => store.cancelJob(id),
       useAsMaterial: id => store.useAsMaterial(id), addClipboard: (b, e) => store.addClipboard(b, e),
       clipboardToMaterial: id => store.clipboardToMaterial(id), deleteClipboard: id => store.deleteClipboard(id),
-      writeCopy: (id, t, h) => store.writeCopy(id, t, h), readFile: id => store.readFile(id),
+      writeCopy: (id, t, h) => store.writeCopy(id, t, h), readFile: id => store.readFile(id), openFile: id => store.openFile(id),
     });
     const admitFolderHandler = handlers.find(h => h.capability_id === shelfActions.admitFolder.capability_id)!;
     const caller = { actor_id: "user", project_id: null, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: [], beforeEffect: async () => {} };
@@ -432,7 +432,7 @@ test("Shelf UI contribution paints stage folds and DropAgent command chrome", ()
   assert.match(workbench, /#icon-search/);
   assert.match(workbench, /#icon-copy/);
   assert.match(workbench, /data-shelf-drop/);
-  assert.match(workbench, /隐藏（列表拿掉，副本还在）/);
+  assert.match(workbench, /从列表隐藏（保留副本）/);
   assert.match(workbench, /试用示例\.pdf/);
   assert.match(workbench, /shelf-name__stem">试用示例<\/span><span class="shelf-name__ext">\.pdf/);
   assert.match(workbench, /aria-label="试用示例\.pdf"/);
@@ -440,7 +440,7 @@ test("Shelf UI contribution paints stage folds and DropAgent command chrome", ()
   assert.doesNotMatch(workbench, /shelf-cap/);
   assert.match(workbench, /剪贴板历史/);
   assert.match(workbench, /显示全部/);
-  assert.match(workbench, /单击选择，双击复制为当前/);
+  assert.match(workbench, /单击预览，双击复制到剪贴板/);
   assert.match(workbench, new RegExp(String.raw`data-work-surface="${SHELF_PLUGIN_ID.replace(".", "\\.")}"`));
   assert.match(workbench, /对照原文/);
   assert.match(workbench, /编辑副本/);
@@ -466,7 +466,7 @@ test("Shelf UI contribution paints stage folds and DropAgent command chrome", ()
   }
   assert.match(workbench, /data-shelf-multi aria-pressed="false">多选材料/);
   assert.match(workbench, /data-shelf="directory"[\s\S]*shelf-side-head[\s\S]*shelf-side-scroll[\s\S]*shelf-side-foot/);
-  assert.match(workbench, /shelf-side-foot[\s\S]*副本工作区[\s\S]*⌘V 粘贴当前/);
+  assert.match(workbench, /shelf-side-foot[\s\S]*副本工作区[\s\S]*⌘V 粘贴剪贴板内容/);
   assert.ok(clientSays("已选 {count} 份材料"));
   assert.equal(english("副本工作区"), "Working copies");
   assert.ok(clientSays("结束多选"));
@@ -525,7 +525,7 @@ test("Shelf UI contribution paints stage folds and DropAgent command chrome", ()
   assert.match(SHELF_STYLES, /\[aria-disabled="true"\]/);
   assert.match(SHELF_CLIENT_FACTORY_SCRIPT, /molis:surface-put/);
   assert.match(SHELF_CLIENT_FACTORY_SCRIPT, /data-shelf-act-rule/);
-  assert.ok(clientSays("整理做法"));
+  assert.ok(clientSays("管理快捷操作"));
   assert.match(SHELF_CLIENT_FACTORY_SCRIPT, /data-shelf-confirm-title/);
   assert.match(SHELF_CLIENT_FACTORY_SCRIPT, /is-fail/);
   assert.doesNotMatch(SHELF_CLIENT_FACTORY_SCRIPT, /others\.forEach/);
@@ -535,21 +535,21 @@ test("Shelf UI contribution paints stage folds and DropAgent command chrome", ()
   assert.doesNotMatch(SHELF_STYLES, /\[data-shelf="directory"\] \{[^}]*background: var\(--da-side\)/);
   assert.doesNotMatch(SHELF_STYLES, /shelf-settings-nav|shelf-settings-tab/);
   assert.match(SHELF_STYLES, /max-width: 640px/);
-  assert.equal(english("原材料已不在工作区，无法对照。"), "The source material is no longer in this workspace.");
+  assert.equal(english("源材料已不在工作区，无法对照。"), "The source is no longer in this workspace, so you can’t compare it with the result.");
   assert.match(SHELF_CLIENT_FACTORY_SCRIPT, /data-shelf-editor/);
   assert.match(SHELF_CLIENT_FACTORY_SCRIPT, /data-shelf-compare-pane/);
   assert.match(SHELF_CLIENT_FACTORY_SCRIPT, /\/edit/);
   assert.equal(english("正在编辑副本。原文件保持不变。"), "Editing a copy. The original stays unchanged.");
   assert.equal(english("将生成 pdf.md。原文件保持不变。"), "Creates pdf.md. Your original file stays unchanged.");
-  assert.equal(english("整理做法"), "Arrange recipes");
+  assert.equal(english("管理快捷操作"), "Manage quick actions");
   assert.equal(english("快捷键"), "Shortcuts");
-  assert.equal(english("打开 / 关闭置物架"), "Open / close Shelf");
-  assert.equal(english("按下…"), "Press…");
-  assert.equal(english("默认"), "Default");
-  assert.equal(english("这个组合被占用。"), "This shortcut is already in use.");
+  assert.equal(english("显示置物架 / 隐藏主窗口"), "Show Shelf / hide main window");
+  assert.equal(english("请按下快捷键…"), "Press shortcut…");
+  assert.equal(english("恢复默认"), "Restore default");
+  assert.equal(english("此快捷键已被占用。"), "This shortcut is already in use.");
   assert.match(SHELF_CLIENT_FACTORY_SCRIPT, /molis:shelf-notice/);
   assert.match(SHELF_CLIENT_FACTORY_SCRIPT, /molis:shelf-refresh/);
-  assert.ok(clientSays("原材料已不在工作区，无法对照。"));
+  assert.ok(clientSays("源材料已不在工作区，无法对照。"));
   assert.match(SHELF_STYLES, /--da-font: var\(--font\)/);
   assert.match(SHELF_STYLES, /--clay: var\(--mark-clay\)/);
   assert.match(SHELF_STYLES, /--da-panel: var\(--content-paper\)/);
@@ -1070,7 +1070,7 @@ test("P1-10 / data-15 Shelf removes 30/40/2000 shortcut caps, keeps >256 KiB UTF
       },
       { extract: extractMaterial },
     );
-    const out = await ai.generate(
+    const out = await drawShelf(() => ai.generate(
       {
         recipe: "translate",
         option_id: "zh",
@@ -1085,9 +1085,11 @@ test("P1-10 / data-15 Shelf removes 30/40/2000 shortcut caps, keeps >256 KiB UTF
         },
       },
       {},
-    );
+    ));
     assert.equal(out.truncated, true, "a truncated AI reply says so to whoever files it");
-    assert.ok(/Material coverage:|材料覆盖说明：|資料の適用範囲：/u.test(out.text) && /length limit|长度上限|長さの上限/u.test(out.text), "deliverable text must explicitly notify truncation");
+    assert.ok(out.text.startsWith("这是被截断的翻译前文"));
+    assert.ok(out.text.includes(drawShelf(() => t("shelf.ai.material-coverage-heading"))));
+    assert.ok(out.text.includes(drawShelf(() => t("shelf.ai.output-truncated"))), "deliverable text must explicitly notify truncation");
   });
 });
 

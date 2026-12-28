@@ -492,9 +492,9 @@ test("library versions an agent proposes as a Goal's inputs wait beside the othe
   const row = (version_uuid: string) => `document.querySelector('${link(version_uuid)}')?.closest("article")`;
   await goals.waitFor(`${row(wanted)}?.checkVisibility()`);
   const tags = (version_uuid: string) => goals.evaluate<string[]>(`[...${row(version_uuid)}.querySelectorAll(".goal-input-mode, button")].map(node => node.textContent)`);
-  assert.deepEqual(await tags(kept), ["固定的第 1 版", "移除"]);
-  assert.deepEqual(await tags(wanted), ["固定的第 1 版", "待确认", "认可这条输入", "移除"]);
-  assert.deepEqual(await tags(unwanted), ["固定的第 1 版", "待确认", "认可这条输入", "移除"]);
+  assert.deepEqual(await tags(kept), ["固定版本 v1", "移除"]);
+  assert.deepEqual(await tags(wanted), ["固定版本 v1", "待确认", "认可这条输入", "移除"]);
+  assert.deepEqual(await tags(unwanted), ["固定版本 v1", "待确认", "认可这条输入", "移除"]);
   assert.equal(await goals.evaluate(`document.querySelector('[data-goal-inputs] [data-workbench-item-id="/artifacts/versions/${handedIn}"]')`), null);
 
   const removeEdge = () => goals.evaluate<number>(`${row(wanted)}.querySelector("[data-placement-input-release]").getBoundingClientRect().right`);
@@ -502,7 +502,7 @@ test("library versions an agent proposes as a Goal's inputs wait beside the othe
   await goals.click(`[data-event-reader-root] article:has([data-workbench-item-id="/artifacts/versions/${wanted}"]) [data-placement-input-accept]`);
   await closedRow("输入3 份，1 份待确认");
   assert.equal(await removeEdge(), edge, "the button beside the one that went stays where it was");
-  assert.deepEqual(await tags(wanted), ["固定的第 1 版", "已确认", "移除"]);
+  assert.deepEqual(await tags(wanted), ["固定版本 v1", "已确认", "移除"]);
   assert.deepEqual(await links(), ([[kept, false], [wanted, false], [unwanted, true]] as const).toSorted());
 
   await goals.click(`[data-event-reader-root] article:has([data-workbench-item-id="/artifacts/versions/${unwanted}"]) [data-placement-input-release]`);
@@ -576,7 +576,7 @@ test("library versions an agent proposes as a Goal's deliverables wait for the p
   const row = (version_uuid: string) => `document.querySelector('${link(version_uuid)}')?.closest("article")`;
   await goals.waitFor(`${row(wanted)}?.checkVisibility()`);
   const tags = (version_uuid: string) => goals.evaluate<string[]>(`[...${row(version_uuid)}.querySelectorAll(".goal-input-mode, button")].map(node => node.textContent)`);
-  for (const version_uuid of [wanted, unwanted]) assert.deepEqual(await tags(version_uuid), ["固定的第 1 版", "待确认", "认可这份交付物", "移除"]);
+  for (const version_uuid of [wanted, unwanted]) assert.deepEqual(await tags(version_uuid), ["固定版本 v1", "待确认", "认可这份交付物", "移除"]);
   assert.equal(await goals.evaluate("document.querySelector('.artifact-embed')"), null, "a proposal is not drawn as handed in");
 
   const press = (version_uuid: string, button: "accept" | "release") => goals.click(`[data-goal-deliverables] article[data-version-uuid="${version_uuid}"] [data-placement-input-${button}]`);
@@ -588,7 +588,7 @@ test("library versions an agent proposes as a Goal's deliverables wait for the p
   await press(wanted, "accept");
   await closedRow("交付物已交付 1 份，1 份待确认");
   assert.equal(await removeEdge(), edge);
-  assert.deepEqual(await tags(wanted), ["固定的第 1 版", "已确认", "移除"]);
+  assert.deepEqual(await tags(wanted), ["固定版本 v1", "已确认", "移除"]);
   assert.deepEqual(await links(), ([[wanted, false], [unwanted, true]] as const).toSorted());
 
   await press(unwanted, "release");
@@ -892,7 +892,7 @@ test("what a form of a Goal holds comes back after another Goal and after a relo
   const unkept = "[...document.querySelectorAll('[data-failure-toast] button')].find(button => button.textContent === '重新保存')";
   const marked = "document.querySelector('[data-event-form=note]').hasAttribute('data-draft-kept')";
   const told = "document.querySelector('[data-failure-toast]').checkVisibility()";
-  await goals.waitFor(`${unkept} && document.querySelector('[data-failure-toast]').textContent.includes('写到一半的内容没能留住') && !${marked}`);
+  await goals.waitFor(`${unkept} && document.querySelector('[data-failure-toast]').textContent.includes('草稿保存失败，请先不要离开当前页面。') && !${marked}`);
   // Tried again in vain it is said again; kept after all, nothing is left lying over the form.
   await goals.evaluate(`void (window.firstTold = ${unkept})`);
   await goals.click("[data-failure-toast] [data-molis-failure-step]");

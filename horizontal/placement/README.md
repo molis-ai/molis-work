@@ -26,7 +26,7 @@ The contracts are in `@molis-ai/molis-work-contracts/services/placement` (system
 
 ## Wiring and boundaries
 
-A plugin that declares an object reader can be described and linked. A plugin that declares the move and copy protocol actions can move and copy. A plugin that declares a workflow content station `receive`, or an attach relation with both `list` and `create`, can be a destination for "convert". A station that declares `receive: "table"` is left out of the choices, and gets only content a caller hands over itself. Neither the Host nor this service needs to change.
+A plugin that declares an object reader can be described and linked. A plugin that declares the move and copy protocol actions can move and copy. A plugin can be a destination for "convert" by any one of these: a workflow content station `receive`; an entry for a passage (`intake` that takes text, with a `prepare` and without `effect: "proposes"`), offered where no station of the plugin already makes that kind of object; or an attach relation with both `list` and `create`. "Put it in…" on the card of something done offers the same list. A station that declares `receive: "table"` is left out of the choices, and gets only content a caller hands over itself. Neither the Host nor this service needs to change.
 
 Workspace dependencies: `@molis-ai/molis-work-contracts`, `@molis-ai/molis-work-plugin-sdk` and `@molis-ai/molis-work-sync-journal` (publishing between devices).
 

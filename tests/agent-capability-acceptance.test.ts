@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { ActionService } from "@molis-ai/molis-work-kernel";
+import { RESULT_READERS } from "@molis-ai/molis-work-contracts/text-range";
 import type { ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginAgentWork, PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
@@ -180,7 +181,7 @@ async function pluginRounds(t: TestContext) {
       const view = await f.finish(handle.ref);
       const offered = names(f.requests[offset]!);
       assert.deepEqual(offered, ["ask-user", "find-capabilities", "read-capability", "change-capability", "read-round-text",
-        ...(folder ? folderReads : [])].sort());
+        ...(folder ? [...folderReads, ...RESULT_READERS] : [])].sort());
       const outcomes = view.activity.map(step => [step.name, step.state]);
       assert.deepEqual(outcomes, [...(folder ? [["read", "completed"]] : []), ["read-capability", "completed"]]);
       results.push({ offered, outcomes });

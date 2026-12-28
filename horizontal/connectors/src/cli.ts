@@ -13,7 +13,7 @@ import {
 import { inheritableEnvironment } from "@molis-ai/molis-work-contracts/platform/local-process";
 import type { PluginCliMethodDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
 import { type ConnectorMethodOption, connectorErrors } from "@molis-ai/molis-work-contracts/services/connector-host";
-import { parseJson as parseJsonOr, redactSecrets } from "@molis-ai/molis-work-plugin-sdk";
+import { parseJson, redactSecrets } from "@molis-ai/molis-work-plugin-sdk";
 import { oauthPointerTokens } from "@molis-ai/molis-work-plugin-sdk/oauth";
 import {
   LOCAL_SEARCH_PATH_SYNTAX,
@@ -68,10 +68,6 @@ function valueAt(value: unknown, pointer: string): unknown {
   return value;
 }
 
-function parseJson(raw: string): unknown {
-  return parseJsonOr(raw, undefined);
-}
-
 function publicValue(value: unknown): string | undefined {
   if (typeof value === "number" && Number.isFinite(value)) return String(value);
   return accountText(value) ? value.trim() : undefined;
@@ -90,7 +86,7 @@ function lineValue(lines: string[], fields: readonly string[]): string | undefin
 }
 
 export async function cliIdentity(spec: PluginCliMethodDeclaration, raw: string, follow: (args: readonly string[]) => Promise<string>) {
-  const data = parseJson(raw);
+  const data = parseJson<unknown>(raw, undefined);
   const lines = raw.split(/\r?\n/u).map(line => line.trim()).filter(Boolean);
   const read = (fields: readonly string[]) => {
     if (fields[0]?.startsWith("line:")) return lineValue(lines, fields);
@@ -121,7 +117,7 @@ export async function cliIdentity(spec: PluginCliMethodDeclaration, raw: string,
   }
   if (shape.follow_up) {
     const { args, match, id } = shape.follow_up;
-    const rows = parseJson(await follow(args));
+    const rows = parseJson<unknown>(await follow(args), undefined);
     if (!Array.isArray(rows)) return null;
     const found = rows.filter(row => valueAt(row, match) === label);
     const key = found.length === 1 && publicValue(valueAt(found[0], id));
@@ -210,7 +206,7 @@ function safeValue(value: unknown): unknown {
 
 /** The client holds its own credentials. Refuse echoed secrets before releasing any service data. */
 function readData(raw: string, call: CliCall): unknown {
-  const data = parseJson(raw);
+  const data = parseJson<unknown>(raw, undefined);
   if (call.echoed(raw) || containsSecret(data === undefined ? raw : JSON.stringify(withoutReferenceNames(data))))
     throw new ConnectorCliError("CLI response contains credentials", { key: "common.error.invalid" });
   return data === undefined ? clean(raw) : safeValue(data);
@@ -524,12 +520,21 @@ export const connectorCliActions: {
   connect: ActionDefinition<InferActionInput<typeof authorizationInput>>;
 } = {
   prepare: { capability_id: "connectors.cli.prepare", operation: "command", action: { ...setupActionMetadata,
-    title: "准备官方 CLI 接入", description: "Prepare a connection request for an installed official CLI and return the person's sign-in page. If missing, ask them to install it using official instructions. Never install or download it for them. This step cannot sign in or accept credentials.",
+    title: "Prepare official CLI connection", description: "Prepare a connection request for an installed official CLI and return the person's sign-in page. If missing, ask them to install it using official instructions. Never install or download it for them. This step cannot sign in or accept credentials.",
     input_schema: cliSetupInput, output_schema: { type: "object" },
-    result_view: { summary: "接入请求已准备", title_pointer: "/setup/display_name", link: { label: "继续接入", href_template: "/settings/connections?setup={/authorization_id}" } },
+    result_view: {
+      summary: "CLI connection request is ready",
+      summary_text: { owner: "workbench", key: "workbench.action-result.connector-cli-prepared" },
+      title_pointer: "/setup/display_name",
+      link: {
+        label: "Continue setup",
+        label_text: { owner: "workbench", key: "workbench.action-result.continue-setup" },
+        href_template: "/settings/connections?setup={/authorization_id}",
+      },
+    },
   } },
   connect: { capability_id: "connectors.cli.connect", operation: "command", action: { ...setupActionMetadata, effect: "exec", external: true,
-    title: "验证 CLI 账号并完成接入", description: "After the person signs in through the official CLI, verify the real account against the original request and save the connection. Tool arguments cannot contain credentials.",
+    title: "Verify CLI account and connect", description: "After the person signs in through the official CLI, verify the real account against the original request and save the connection. Tool arguments cannot contain credentials.",
     scheduling: "concurrent", execution: { cost: "unknown" }, input_schema: authorizationInput, output_schema: { type: "object" },
   } },
 };
@@ -582,12 +587,21 @@ export const connectorLocalActions: {
   execute: ActionDefinition<InferActionInput<typeof authorizationInput>>;
 } = {
   prepare: { capability_id: "connectors.local.prepare", operation: "command", action: { ...setupActionMetadata,
-    title: "准备本地 MCP 接入或更新", description: "Inspect existing connections first. Prepare an installed program using its absolute executable path. Have the person install missing software themselves via official guidance. Never download or install it. Omit connection_id when creating and use the exact existing ID when updating. Exclude credentials from arguments and environment names. Only the person may provide them on the protected page. Return program, directory and steps without starting it.",
+    title: "Prepare local MCP setup or update", description: "Inspect existing connections first. Prepare an installed program using its absolute executable path. Have the person install missing software themselves via official guidance. Never download or install it. Omit connection_id when creating and use the exact existing ID when updating. Exclude credentials from arguments and environment names. Only the person may provide them on the protected page. Return program, directory and steps without starting it.",
     input_schema: localSetupInput, output_schema: { type: "object" },
-    result_view: { summary: "本地接入方案已准备", title_pointer: "/setup/display_name", link: { label: "继续接入", href_template: "/settings/connections?setup={/authorization_id}" } },
+    result_view: {
+      summary: "Local MCP setup is ready",
+      summary_text: { owner: "workbench", key: "workbench.action-result.connector-local-prepared" },
+      title_pointer: "/setup/display_name",
+      link: {
+        label: "Continue setup",
+        label_text: { owner: "workbench", key: "workbench.action-result.continue-setup" },
+        href_template: "/settings/connections?setup={/authorization_id}",
+      },
+    },
   } },
   execute: { capability_id: "connectors.local.execute", operation: "command", action: { ...setupActionMetadata, effect: "exec", external: true,
-    title: "验证并注册已准备的本地 MCP", description: "Start and verify only the explicitly approved local MCP plan with its exact program, arguments and directory. Accept only the plan ID. If missing, keep pending until the person installs it and retry that ID. Return a protected page for credentials. Register only after validation. Keep the prior connection on failed updates. No business tools run.",
+    title: "Verify and register prepared local MCP", description: "Start and verify only the explicitly approved local MCP plan with its exact program, arguments and directory. Accept only the plan ID. If missing, keep pending until the person installs it and retry that ID. Return a protected page for credentials. Register only after validation. Keep the prior connection on failed updates. No business tools run.",
     scheduling: "concurrent", execution: { cost: "unknown" }, input_schema: authorizationInput, output_schema: { type: "object" },
   } },
 };

@@ -10,15 +10,8 @@ import { createServer } from "node:http";
 import nodeTest from "node:test";
 import { createLocalWebAssets, htmlLang, pluginPackageText } from "@molis-ai/molis-work-app-local-host/testing";
 import { readText, runWithLocale, runWithRegisteredText } from "@molis-ai/molis-work-host-base";
-import {
-  pluginFrameServedStylesheet,
-  pluginOnDemandStylesheet,
-  pluginSurfaceClients,
-  renderCharacters,
-  pluginWorkbenchPacks,
-  renderPlatformFrameSurface, renderPluginFrameSurface,
-  type PlatformFramePack,
-} from "@molis-ai/molis-work-app-workbench";
+import { pluginFrameServedStylesheet, pluginWorkbenchPacks, renderPluginFrameSurface } from "@molis-ai/molis-work-app-workbench";
+import { pluginOnDemandStylesheet, pluginSurfaceClients, renderCharacters, renderPlatformFrameSurface, type PlatformFramePack } from "@molis-ai/molis-work-app-workbench/testing";
 import { parseConditionFrame, renderMolisWorkConditionsSpecimen } from "@molis-ai/molis-work-app-workbench/board";
 import { renderMolisWorkPluginBaseStylesheet, renderMolisWorkSettingsStylesheet, renderMolisWorkWorkbenchStylesheet } from "./workbench-renderer-fixture.js";
 import { sanitizePluginFrameStyleFeatures } from "@molis-ai/molis-work-contracts/platform/ui";

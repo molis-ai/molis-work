@@ -115,7 +115,7 @@ test("the write gate keeps explicit requests, a password included, holds instruc
   const mine = assistant(null);
   const kept = await keep(memory, mine, { text: "以后回答都用要点列表，每条一句", said: "以后回答都用要点列表，每条一句" });
   assert.equal(kept.outcome, "written");
-  assert.equal(kept.applies_text, "Only in the personal space");
+  assert.equal(kept.applies_text, "Only in the Personal Space");
   assert.equal(kept.memory!.source, "said");
   assert.match(kept.memory!.origin, /You said: "以后回答都用要点列表，每条一句"$/);
   assert.deepEqual(kept.memory!.evidence.map(item => item.text), ["以后回答都用要点列表，每条一句"]);
@@ -892,9 +892,10 @@ test("an exact repeat is a duplicate and a formatting-only restatement is a new 
   assert.deepEqual(await sources(), ["不，要发给他 · said", "不要发给他 · auto", "回复用英文 · auto", "回复用英文？ · said", "金额<1000要先问我 · said", "金额>1000要先问我 · auto"].sort());
   assert.deepEqual(await Promise.all(gates.map(async gate => (await undoable(gate.change_id)))), [true, true, true], "the gate's own writes can still be taken back");
 
-  const automaticText = "NSM是北极星指标", typedText = "NSM 是北极星指标。";
+  // Use words outside the generated ID alphabet so the entire ledger, including IDs, can be checked.
+  const automaticText = "复购率是北极星指标", typedText = "复购率 是北极星指标。";
   const spaced = await auto(automaticText);
-  const said = await memory.write(work(10), { text: "NSM 是北极星指标", said: typedText }, { originals: [typedText] });
+  const said = await memory.write(work(10), { text: "复购率 是北极星指标", said: typedText }, { originals: [typedText] });
   assert.deepEqual([said.outcome, said.memory!.memory_id, said.memory!.text, said.memory!.source], ["replaced", spaced.memory!.memory_id, typedText, "said"]);
   assert.equal(await undoable(spaced.change_id), false, "the automatic write was adopted");
   assert.deepEqual((await memory.history(person(), spaced.memory!.memory_id)).revisions.map(item => item.text), [automaticText, typedText]);
@@ -904,7 +905,9 @@ test("an exact repeat is a duplicate and a formatting-only restatement is a new 
   assert.deepEqual(exact.memory!.evidence.slice(0, 2), spaced.originals.map(source => ({ kind: "said", text: automaticText,
     ref: { kind: "memory-source", id: source.event_id, revision: source.version }, at: new Date(source.occurred_at_ms).toISOString() })),
   "both canonical original identities remain exact, with the words quoted");
-  assert.doesNotMatch(JSON.stringify(env.ledger().changes(LOCAL_PERSON_ACTOR_ID, 200)), /NSM/, "the ledger holds none of them");
+  const changes = env.ledger().changes(LOCAL_PERSON_ACTOR_ID, 200);
+  assert.ok(changes.some(change => change.memory_id === spaced.memory!.memory_id), "the ledger records the affected memory");
+  assert.doesNotMatch(JSON.stringify(changes), /复购率|北极星/u, "the ledger holds neither part of the original words");
   assert.deepEqual(exact.memory!.evidence.slice(2).map(one => [one.kind, one.text]), [["work", undefined], ["said", typedText]], "the work they were said in, and what the person typed since");
 
   const variants = ["Use short headings", "use short headings", "Use  short headings", "Use\r\nshort headings", "Use short headings."];

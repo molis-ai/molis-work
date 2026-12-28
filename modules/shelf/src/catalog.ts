@@ -11,7 +11,7 @@ import {
 import { assertNotBusy, CATALOG_VERSION, emptyShelfCatalog, noAi, readCurrentCatalog, type CatalogFile, type StoredItem } from "./catalog-shape.js";
 import { SHELF_PREFERENCE_FIELDS, shelfPreferenceKey, type ShelfAiPorts, type ShelfDeviceSettings, type ShelfItemRecord, type ShelfMaterialPorts, type ShelfPreferenceKey } from "./contract.js";
 import { assertShelfTextBuffer, removeShelfTree, safeInside, safeShelfChild, sha256, within } from "./copy-tree.js";
-import { jobFailureText, readShelfCopy, shelfErrors, shelfFileTooLarge } from "./errors.js";
+import { jobFailureText, openShelfCopy, readShelfCopy, shelfErrors, shelfFileTooLarge } from "./errors.js";
 import { createLocalShelfCollector, type ShelfGarbageCollectionResult } from "./file-gc.js";
 import { diskName, isEditableShelfItem, mimeFor, previewFor } from "./item-names.js";
 import { wordedUse } from "./material-use.js";
@@ -240,6 +240,12 @@ export function readChildCopy(access: CatalogAccess, itemId: string, relative: s
 /** A row without a copy: only the place of the original was kept, or the job behind it wrote no file. */
 const noCopy = (item: Pick<ShelfItemRecord, "reference_only">) => shelfErrors.missing_output("Shelf item has no copy",
   { key: item.reference_only ? "shelf.error.reference-only" : "shelf.error.no-output" });
+
+export function openCopyFile(access: CatalogAccess, itemId: string) {
+  const item = requireItem(access.read(), itemId);
+  if (!item.relative_path) throw noCopy(item);
+  return { item: publicItem(item), blob: openShelfCopy(access.files, item.relative_path) };
+}
 
 export function readCopyFile(access: CatalogAccess, itemId: string): { item: ShelfItemRecord; bytes: Buffer } {
   const item = requireItem(access.read(), itemId);

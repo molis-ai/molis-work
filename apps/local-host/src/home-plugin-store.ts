@@ -1,3 +1,4 @@
+import { CHANGE_UNDOS_HOME_TABLES } from "./change-undos.js";
 import { NOTIFICATION_HOME_TABLES } from "@molis-ai/molis-work-service-notifications";
 import { lstatSync, readdirSync } from "node:fs";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -5,13 +6,13 @@ import { CONTEXT_LEDGER_SCHEMA } from "@molis-ai/molis-work-module-context-ledge
 import { SERVER_DATABASE_BASELINE } from "@molis-ai/molis-work-module-local-collab";
 import {
   PermissionConsentLedger, PLUGIN_PRIVATE_STORAGE_SCHEMA_SQL, PLUGIN_RUNTIME_INSTALLS_SCHEMA_SQL,
-  SqlitePluginPrivateStorage, type PluginConsentLedger,
+  SqlitePluginPrivateStorage,
 } from "@molis-ai/molis-work-plugin-runtime";
-import { createPermissionService, PERMISSIONS_HOME_TABLES, type LocalPermissionService } from "@molis-ai/molis-work-service-permissions";
+import type { LocalPermissionService } from "@molis-ai/molis-work-service-permissions";
 import {
-  applySqliteBaseline, homeKey, homeSqlitePath, idempotentSqliteSchema, onHeldHomeSqliteReleased,
+  applySqliteBaseline, homeSqlitePath, idempotentSqliteSchema,
   openExistingHomeBlockDatabase, openHomeBlockDatabase, openSqliteConnection, readHomeSqliteSnapshot,
-  withHomeDatabase, type HomeStoreDeclaration, type HomeTables, type SqliteBaseline, type SqliteDatabase,
+  type HomeStoreDeclaration, type HomeTables, type SqliteBaseline, type SqliteDatabase,
 } from "@molis-ai/molis-work-storage";
 import { SKILL_TABLES_SQL, SKILL_WORK_TABLES_SQL } from "./agent-definitions/skill-settings.js";
 
@@ -75,9 +76,6 @@ CREATE TABLE IF NOT EXISTS assistant_settings (
 CREATE TABLE IF NOT EXISTS assistant_followups (
   followup_id TEXT PRIMARY KEY, actor_id TEXT NOT NULL, work_id TEXT NOT NULL, body TEXT NOT NULL
 );
-CREATE TABLE IF NOT EXISTS assistant_undos (
-  undo_id TEXT PRIMARY KEY, actor_id TEXT NOT NULL, work_id TEXT NOT NULL, body TEXT NOT NULL
-);
 CREATE TABLE IF NOT EXISTS assistant_usage (
   run_id TEXT PRIMARY KEY, actor_id TEXT NOT NULL, work_id TEXT NOT NULL, ended_at TEXT NOT NULL, input INTEGER, output INTEGER, cached INTEGER,
   input_source TEXT NOT NULL, output_source TEXT NOT NULL, cached_source TEXT NOT NULL
@@ -103,7 +101,7 @@ export const ASSISTANT_HOME_TABLES: HomeTables = {
 };
 
 /** Full standalone baseline (including `CONTEXT_LEDGER_SCHEMA` and the notifications) for `:memory:` / direct-DB AssistantStore construction. */
-export const ASSISTANT_STORE_BASELINE: SqliteBaseline = { version: 1, schema: `${ASSISTANT_TABLES_SCHEMA}${CONTEXT_LEDGER_SCHEMA}${NOTIFICATION_HOME_TABLES.schema}` };
+export const ASSISTANT_STORE_BASELINE: SqliteBaseline = { version: 1, schema: `${ASSISTANT_TABLES_SCHEMA}${CONTEXT_LEDGER_SCHEMA}${NOTIFICATION_HOME_TABLES.schema}${CHANGE_UNDOS_HOME_TABLES.schema}` };
 
 /**
  * The install table of a platform without a Home (a test's standalone library, a generated plugin's trial): in a file of its own
@@ -192,63 +190,17 @@ export function withReadOnlyHomePluginStore<T>(
   }
 }
 
-const standaloneConsentServices = new Map<string, { readonly service: LocalPermissionService; readonly stop: () => void }>();
-let readActivePermissionService: ((home: string) => LocalPermissionService | undefined) | undefined;
+let readHomePermissions: ((home: string) => LocalPermissionService) | undefined;
 
-/** Registered by `permission-host.ts` so `home-plugin-store.ts` stays an acyclic storage leaf. */
-export function registerActivePermissionServiceReader(reader: (home: string) => LocalPermissionService | undefined): void {
-  readActivePermissionService = reader;
+/** The Host supplies the same resolver for live and standalone calls, keeping this storage module acyclic. */
+export function registerHomePermissionServiceReader(reader: (home: string) => LocalPermissionService): void {
+  readHomePermissions = reader;
 }
 
-function resolveConsentPermissionService(home: string): LocalPermissionService {
-  const key = homeKey(home);
-  const live = readActivePermissionService?.(home);
-  if (live) {
-    const stale = standaloneConsentServices.get(key);
-    if (stale) { stale.stop(); standaloneConsentServices.delete(key); }
-    return live;
-  }
-  const existing = standaloneConsentServices.get(key);
-  if (existing) return existing.service;
-  let stopInvalidation: (() => void) | undefined;
-  const service = createPermissionService({
-    database: work => withHomeDatabase(home, PERMISSIONS_HOME_TABLES, library => work(library.writer)),
-    host: { enabled: () => true, holdsPermission: () => false, pathFloor: () => undefined },
-    invalidations: stale => {
-      stopInvalidation = onHeldHomeSqliteReleased(covers => {
-        if (!covers(home)) return;
-        stale();
-        const entry = standaloneConsentServices.get(key);
-        if (entry?.service === service) {
-          standaloneConsentServices.delete(key);
-          entry.stop();
-        }
-      });
-      return stopInvalidation;
-    },
+/** Opens a `PermissionConsentLedger` backed by this Home's Unified Permission Service (S-77). */
+export function homeConsentLedger(home: string): PermissionConsentLedger {
+  return new PermissionConsentLedger(() => {
+    if (!readHomePermissions) throw new Error("Home permission service is not registered");
+    return readHomePermissions(home);
   });
-  standaloneConsentServices.set(key, { service, stop: () => stopInvalidation?.() });
-  while (standaloneConsentServices.size > 64) {
-    const firstKey = standaloneConsentServices.keys().next().value!;
-    const removed = standaloneConsentServices.get(firstKey);
-    standaloneConsentServices.delete(firstKey);
-    removed?.stop();
-  }
-  return service;
-}
-
-/**
- * The Home's consent ledger, converged onto `UnifiedPermissionService` (`permission_grants` in `home.db`, batch 113 P3b).
- * When a Host is active for this Home, uses its live `LocalPermissionService` directly so revocations immediately notify
- * `onRevoked` (`C-09`); when invoked standalone against a Home directory, reads and writes the same `permission_grants` table.
- */
-export class HomeConsentLedger implements PluginConsentLedger {
-  private readonly ledger: PermissionConsentLedger;
-  constructor(private readonly home: string) {
-    this.ledger = new PermissionConsentLedger(() => resolveConsentPermissionService(this.home));
-  }
-  record: PluginConsentLedger["record"] = entry => this.ledger.record(entry);
-  consents: PluginConsentLedger["consents"] = pluginId => this.ledger.consents(pluginId);
-  consent: PluginConsentLedger["consent"] = consentId => this.ledger.consent(consentId);
-  revoke: PluginConsentLedger["revoke"] = (consentId, at) => this.ledger.revoke(consentId, at);
 }

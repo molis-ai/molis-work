@@ -15,7 +15,6 @@ import { CODING_RUN_UPDATED_EVENT, codingSync } from "./events.js";
 import { CODING_REVIEWER_ROLE, codingAgentManifest, type CodingRoleId } from "./roles.js";
 import { CODING_ACTIONS, codingOnboardingTake, codingCreateSessionAction, codingWriteDraft } from "./route-actions.js";
 import { codingExecutorActions } from "./executor-actions.js";
-import { CODING_TELL_JOB } from "./notices.js";
 import { codingArtifactPreview } from "./report.js";
 import { codingBackgroundTasks, CODING_DATABASE, toDirectoryEntries, type CodingSessionStore } from "./store.js";
 import { codingWorkEventsAction } from "./work-events.js";
@@ -175,32 +174,33 @@ export const codingManifest: PluginManifest = {
     reason_text: { key: "coding.dependency.git.reason" } }],
   permissions: [
     { permission: SEARCH_READ_PERMISSION, reason: "在引用面板中查找你当前有权查看的引用对象", reason_text: { key: "coding.permission.search-read.reason" } },
-    { permission: "goals:read", reason: "可选：读取已关联目标的当前约定、状态和固定来源", reason_text: { key: "coding.permission.goals-read.reason" } },
-    { permission: ACCEPTANCE_READ_PERMISSION, reason: "读取已关联目标在要求栏里的原话", reason_text: { key: "coding.permission.acceptance-read.reason" } },
-    { permission: "goals:write", reason: "可选：按你的确认把固定执行报告记录为原目标的进展", reason_text: { key: "coding.permission.goals-write.reason" } },
+    { permission: "goals:read", reason: "可选：读取已关联目标的当前约定、状态和固定版本来源", reason_text: { key: "coding.permission.goals-read.reason" } },
+    { permission: ACCEPTANCE_READ_PERMISSION, reason: "读取已关联目标的需求原文", reason_text: { key: "coding.permission.acceptance-read.reason" } },
+    { permission: "goals:write", reason: "可选：经你确认，将已保存的执行报告记为原目标的进展。", reason_text: { key: "coding.permission.goals-write.reason" } },
     { permission: "artifact:read", reason: "读取本项目已保存的执行报告、计划与变更集", reason_text: { key: "coding.permission.artifact-read.reason" } },
-    { permission: KNOWLEDGE_READ_PERMISSION, reason: "读取你为下一轮选定的项目资料", reason_text: { key: "coding.permission.knowledge-read.reason" } },
-    { permission: PROMPT_COMMANDS_READ_PERMISSION, reason: "可选：列出你自己在家目录 .molis/commands 与 .claude/commands 里写的命令；命令只是一段提示文字，不带任何权限", reason_text: { key: "coding.permission.prompt-commands-read.reason" } },
+    { permission: KNOWLEDGE_READ_PERMISSION, reason: "读取你为下一轮选择的项目资料", reason_text: { key: "coding.permission.knowledge-read.reason" } },
+    { permission: PROMPT_COMMANDS_READ_PERMISSION, reason: "可选：读取主目录下 .molis/commands 和 .claude/commands 中的自定义命令；命令仅为提示词文本，不附带任何权限", reason_text: { key: "coding.permission.prompt-commands-read.reason" } },
     { permission: SKILLS_READ_PERMISSION, reason: "列出能力库里供 Coding 使用的技能，并按本轮选择读取正文", reason_text: { key: "coding.permission.skills-read.reason" } },
+    { permission: "agent:run", reason: "让 AI 在项目里读写代码、运行任务，用你设置的模型", reason_text: { key: "coding.permission.agent-run.reason" } },
     // Web search and connected MCP servers name this service; a round reaches them through the platform, and what sends out asks first.
-    { permission: "connections:use", reason: "做事时使用你连接的账号和 MCP 服务，例如网页搜索；要对外发送时会先问你", reason_text: { key: "coding.permission.connections-use.reason" } },
+    { permission: "connections:use", reason: "通过你连接的账号和 MCP 服务发起请求，例如网页搜索。已授权的请求可能自动发出，需要你批准时会先询问。", reason_text: { key: "coding.permission.connections-use.reason" } },
     { permission: "storage:private", reason: "保存 Coding 对话的未发送草稿与对话设置", reason_text: { key: "coding.permission.storage-private.reason" } },
     // Coding drives Git's actions that run git or gh, so it holds vcs:run itself; with no `vcs` it has no git service of its own (batch 113
     // #2627, coordinator ruling 12-05, not the user's words).
-    { permission: PLUGIN_VCS_PERMISSION, reason: "让 Git 替你看项目仓库、建独立工作树并整合结果；git 由 Git 插件在你的电脑上运行", reason_text: { key: "coding.permission.vcs-run.reason" } },
-    { permission: AGENT_SIDE_PANEL_PERMISSION, reason: "做事时查看侧栏浏览器里的网页，操作前先问你，你长期允许的网站和应用除外；你打开「允许 AI 使用电脑」后，也能看和操作电脑上的应用", reason_text: { key: "coding.permission.side-panel.reason" } },
+    { permission: PLUGIN_VCS_PERMISSION, reason: "通过 Git 查看项目仓库、创建独立工作树并整合改动；git 命令由 Git 插件在本机执行", reason_text: { key: "coding.permission.vcs-run.reason" } },
+    { permission: AGENT_SIDE_PANEL_PERMISSION, reason: "执行任务时查看侧栏浏览器中的网页；操作前会先征求你的同意（已长期允许的网站和应用除外）。开启「允许 AI 使用电脑」后，也可查看和操作本机应用", reason_text: { key: "coding.permission.side-panel.reason" } },
     {
       permission: "artifact:write",
-      reason: "把变更集、报告与图发布为带来源和版本的项目成果",
+      reason: "将变更快照、执行报告与图表保存为带来源和版本的项目成果",
       reason_text: { key: "coding.permission.artifact-write.reason" },
     },
     { permission: "workspace:read", reason: "读取已关联项目目录里的目录与文本，用于任务中 @ 提到的文件与目录", reason_text: { key: "coding.permission.workspace-read.reason" } },
-    { permission: "materials:read", reason: "把你贴进来的图片存成这次对话的附件，随本轮发给模型", reason_text: { key: "coding.permission.materials-read.reason" } },
+    { permission: "sessions:history", reason: "执行任务时，参考归入这个项目的其他 AI 工具对话", reason_text: { key: "coding.permission.sessions-history.reason" } },
+    { permission: "materials:read", reason: "将添加或粘贴的图片保存为会话附件。带图发送时，图片会交给模型。", reason_text: { key: "coding.permission.materials-read.reason" } },
     { permission: "model:read", reason: "读取全局模型设置里可用的模型，供每一轮选用；不发起模型请求", reason_text: { key: "coding.permission.model-read.reason" } },
     // The round's model call is the Agent runtime's; `model:invoke` covers only Coding's two drafts (`coding.drafts.write`): the
     // commit message and the title of an untitled session. Turned off, only those two stop (PG-035).
     { permission: "model:invoke", reason: "可选：起草提交说明，并给未命名的对话起标题", reason_text: { key: "coding.permission.model-invoke.reason" } },
-    { permission: "notifications:write", reason: "停下来问你、一轮办完或没办成时告诉你", reason_text: { key: "coding.permission.notifications-write.reason" } },
   ],
   capabilities: {
     provides: [],
@@ -236,19 +236,14 @@ export const codingManifest: PluginManifest = {
   // Its sessions in the list of background work, as rows of the overview table in its own library (`overviewRows`, store.ts).
   overview_projection: { kinds: ["background_task"] },
   // What waits for an approval needs no kind here: the platform tells that for every plugin.
-  notifications: { channels: [
-    { channel_id: "asks", name: "问你一句", name_text: { key: "coding.notice.asks" }, description: "AI 停下来问你，或等你决定接不接着做", description_text: { key: "coding.notice.asks-about" }, recommended: "strong" },
-    { channel_id: "round-done", name: "这一轮办完了", name_text: { key: "coding.notice.round-done" }, description: "交给 Coding 的一轮办完了，或没办成停下了", description_text: { key: "coding.notice.round-done-about" }, recommended: "gentle" },
-  ] },
   // What runs on after the call that set it off, each stopping with the activation. PG-038: an accepted round is followed until it
   // settles (start-round.ts). `continue` is the platform's to run: a round the person queued begins (waits.ts). The session state and goal
   // titles are read and saved apart from the page's read-only queries (observation-job.ts).
   background: { jobs: [
-    { job_id: "follow", reason: "跟住已经开始的这一轮，直到它结束，把对话记下的状态改对", permissions: [] },
-    { job_id: CONTINUE_JOB, reason: "你排在别的对话后面的那一轮，轮到时把它开起来", permissions: ["artifact:read", "storage:private"] },
+    { job_id: "follow", reason: "持续跟踪已开始的执行轮次直至结束，并同步更新对话状态", permissions: [] },
+    { job_id: CONTINUE_JOB, reason: "在排队的等待条件满足时，自动启动下一轮执行", permissions: ["artifact:read", "storage:private"] },
     { job_id: "observe", reason: "独立读取并保存对话状态，页面查询保持只读", permissions: ["artifact:read", "storage:private"] },
     { job_id: "observe-goals", reason: "可选：在已授予 goals:read 时同步保存关联目标标题，供目录立即可读", permissions: ["storage:private", "goals:read"] },
-    { job_id: CODING_TELL_JOB, reason: "停下来问你、一轮办完或没办成时告诉你", permissions: ["notifications:write"] },
   ] },
   // Redeemed by this Runtime instance and bound to the person who owns the sessions; their routes forward to them.
   presentation: codingPresentation,

@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { actionErrorFromAvailability, requireSynchronous, type ActionAvailability, type ActionCallContext, type ActionExecutionContext, type WorkExecutorTelling } from "@molis-ai/molis-work-contracts/platform/actions";
+import { requireSynchronous, type ActionCallContext, type ActionExecutionContext, type WorkExecutorTelling } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { CharacterTaskSelection } from "@molis-ai/molis-work-contracts/modules/characters";
@@ -26,8 +26,8 @@ export interface HostedPorts {
   round(work: StoredWork, runId: string): Promise<Pick<AgentRunView, "phase" | "ended_at" | "turns" | "stop_category" | "model_failure">>;
   start(work: StoredWork, text: string, materials: AssistantMaterial[], context: AssistantContextSnapshot | null, intent: SendIntent, caller: { beforeStart(): Promise<void>; assertBeforeStart(): void }): Promise<AssistantSendResult>;
 }
-/** The project's default folder, held for the round; none when the project has none the Assistant may read. */
-export type HoldFolder = (project: string) => SendIntent["folder"];
+/** The project's default folder, held for the round; none when the project has none the Assistant may read, or `givenTo`, the plugin given what comes of it, may not read the project's files (decision 127). */
+export type HoldFolder = (project: string, givenTo?: string) => SendIntent["folder"];
 
 export type HostedState = "running" | "waiting" | "succeeded" | "failed";
 /** What a conversation's state says of its first round. One the Host cannot read now is not called over; one that ended on something only the person can check is, and says so (`problem`). */
@@ -63,7 +63,7 @@ export async function openHostedWork(ports: HostedPorts, request: HostedRequest,
   let handed = false, opened: string | undefined;
   try {
     const scopeTitle = await ports.projectTitle(project.project_id).catch(() => null);
-    let work = store.create({ actor_id: actorId, title: title.trim(), scope: project.project_id, origin: { surface, plugin_id: surface }, project_ref: project, ...request.mark, ...(scopeTitle ? { scope_title: scopeTitle } : {}) });
+    let work = store.create({ actor_id: actorId, title: title.trim(), scope: project.project_id, origin: { surface, plugin_id: surface }, project_ref: project, opened_by: surface, ...request.mark, ...(scopeTitle ? { scope_title: scopeTitle } : {}) });
     opened = work.work_id;
     work = await request.prepare?.(work) ?? work;
     const result = await ports.start(work, request.text, request.materials ?? [], request.context, { ...request.intent, handed: () => { handed = true; } },
@@ -140,14 +140,6 @@ export function answersPlugin(store: Pick<AssistantStore, "rounds">, { work_id, 
  * Host makes for a time or a scene, would reach through it everything the person's Assistant may do (C-11), so it is refused.
  */
 export const pressedByPerson = (caller: Pick<ActionCallContext, "principal" | "judgment_use">): boolean => caller.principal.kind === "human" && !caller.judgment_use;
-export const handing = { availability: (caller: ActionCallContext): ActionAvailability => caller.delegated_by && pressedByPerson(caller) ? { available: true }
-  : { available: false, code: "actions.forbidden", reason: "Only what the person started hands work over, through a plugin", text_key: "common.error.forbidden" } };
-/** The plugin that hands it over. */
-export function handingPlugin(caller: ActionExecutionContext, { availability }: { availability(caller: ActionCallContext): ActionAvailability } = handing): string {
-  const answer = availability(caller);
-  if (!answer.available) throw actionErrorFromAvailability(answer);
-  return caller.delegated_by!;
-}
 
 /** A piece of a plugin's work the Assistant, or one of the person's roles, is to do (`services.agents.start`). */
 export interface HostedWork {
@@ -199,7 +191,7 @@ export function hostedPlace(ports: HostedPlacePorts, holdFolder: HoldFolder): Ho
   const { store, actorId } = ports, there = (workId: string) => whenThere(() => store.get(actorId, workId));
   return {
     async start({ plugin_id, request_id, title, task, materials, role, pieces_of_work, caller_tells }, project, caller) {
-      const held = holdFolder(project.project_id);
+      const held = holdFolder(project.project_id, plugin_id);
       const { work_id } = await openHostedWork(ports, { kind: "handed", surface: plugin_id, request_id, title: title.trim(), text: task, project, context: null,
         mark: { handed_by: plugin_id, ...(pieces_of_work?.length ? { handed_for: pieces_of_work } : {}), ...(caller_tells?.length ? { caller_tells } : {}) },
         materials: materials.map((item, index) => ({ material_id: `handed-${index}`, kind: "text" as const, title: item.title, text: item.text, explicit: false })),

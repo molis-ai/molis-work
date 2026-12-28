@@ -1,6 +1,7 @@
 import type { ActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { SurfaceHomeDisplay } from "@molis-ai/molis-work-design-system";
 import { escapeHtml as escape } from "@molis-ai/molis-work-plugin-sdk/ui";
+import blockBridgeSource from "./project-home-block-bridge.js";
 
 /**
  * Custom page block `srcdoc` iframe renderer & bridge (batch 113 home cut 2, `a-ai-home-shape-proposal-1206.md` §2):
@@ -34,85 +35,6 @@ export interface CustomPageBlockHost {
   readData(query: unknown, signal: AbortSignal): Promise<unknown>;
   invokeAction(reference: ActionReference, input: unknown, signal: AbortSignal): Promise<unknown>;
   onCrash?(reason: string): void;
-}
-
-// The opaque document runs this function in its own realm via Function.prototype.toString(). Only the configuration is passed in.
-export function installBlockBridge(cfg: { challenge: string; assetId: string; origin: string }) {
-  let port: MessagePort | null = null;
-  let seq = 0;
-  const pending = new Map<number, { resolve(value: unknown): void; reject(error: Error): void }>();
-  const readyQueue: object[] = [];
-  const refreshListeners = new Set<(detail: CustomPageBlockRefreshDetail) => void>();
-  function rpc(type: string, payload: object) {
-    const id = ++seq;
-    const msg = { id, type, ...payload };
-    return new Promise((resolve, reject) => {
-      pending.set(id, { resolve, reject });
-      if (port) port.postMessage(msg);
-      else readyQueue.push(msg);
-    });
-  }
-  const hello = new MessageChannel();
-  hello.port1.onmessage = (event) => {
-    const data = event.data;
-    if (!data || data.type !== "molis-custom-block-connect" || !event.ports || !event.ports[0]) return;
-    hello.port1.onmessage = null;
-    hello.port1.close();
-    const channel = (port = event.ports[0]);
-    channel.onmessage = (msgEvent) => {
-      const msg = msgEvent.data;
-      if (!msg || typeof msg !== "object") return;
-      if (msg.type === "reply" && pending.has(msg.id)) {
-        const waiter = pending.get(msg.id)!;
-        pending.delete(msg.id);
-        if (msg.ok) waiter.resolve(msg.result);
-        else {
-          const err = new Error(msg.message || "Action failed");
-          Object.assign(err, {
-            code: msg.code || "actions.execution_failed",
-            ...(typeof msg.status === "number" ? { status: msg.status } : {}),
-            ...(typeof msg.callId === "string" ? { callId: msg.callId } : {}),
-            ...(msg.recovery !== undefined ? { recovery: msg.recovery } : {}),
-            ...(typeof msg.text_key === "string" ? { text_key: msg.text_key } : {}),
-            ...(msg.text_args && typeof msg.text_args === "object" ? { text_args: msg.text_args } : {}),
-            ...(typeof msg.text_owner === "string" ? { text_owner: msg.text_owner } : {}),
-          });
-          waiter.reject(err);
-        }
-      } else if (msg.type === "refresh") {
-        for (const fn of [...refreshListeners]) {
-          try { fn(msg.detail || { trigger: "manual" }); } catch { /* isolate block error */ }
-        }
-      } else if (msg.type === "theme" && msg.dataset) {
-        Object.assign(document.documentElement.dataset, msg.dataset);
-      }
-    };
-    channel.start();
-    while (readyQueue.length) channel.postMessage(readyQueue.shift());
-    const reportSize = () => {
-      const h = Math.max(120, document.documentElement.scrollHeight || document.body.scrollHeight || 160);
-      channel.postMessage({ type: "resize", height: h });
-    };
-    if (typeof ResizeObserver === "function") new ResizeObserver(reportSize).observe(document.documentElement);
-    reportSize();
-    channel.postMessage({ type: "ready" });
-  };
-  hello.port1.start();
-  window.parent.postMessage({ type: "molis-custom-block-hello", challenge: cfg.challenge }, cfg.origin, [hello.port2]);
-  Object.defineProperty(window, "molisCustomBlock", {
-    configurable: false,
-    writable: false,
-    value: Object.freeze({
-      assetId: cfg.assetId,
-      readData: (query: unknown) => rpc("readData", { query: query ?? {} }),
-      invokeAction: (reference: ActionReference, input: unknown) => rpc("invokeAction", { reference, input }),
-      onRefresh: (listener: (detail: CustomPageBlockRefreshDetail) => void) => {
-        if (typeof listener !== "function") return () => {};
-        refreshListeners.add(listener);
-        return () => { refreshListeners.delete(listener); };
-      },
-    }),
-  });
 }
 
 let cachedEncoder: TextEncoder | undefined;
@@ -152,7 +74,7 @@ function sanitizeBodyHtml(html: string): string {
 
 function buildCustomBlockBridge(challenge: string, assetId: string, origin: string): string {
   const cfg = JSON.stringify({ challenge, assetId, origin }).replaceAll("<", "\\u003c");
-  return `(${installBlockBridge})(${cfg});`;
+  return `(${blockBridgeSource})(${cfg});`;
 }
 
 const BASE_BLOCK_STYLE =

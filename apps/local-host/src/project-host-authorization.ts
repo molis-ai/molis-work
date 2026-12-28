@@ -4,6 +4,7 @@ import { assertStorageOwner, type StorageOwner } from "@molis-ai/molis-work-stor
 import { agentRuntimeDirectory } from "./agent-runtime-paths.js";
 import type { WorkspacePathCheck } from "./project-capabilities.js";
 import { catalogWorkspaceRoots, createHostPermissions, hostEnabledPlugins, recordEnabledPluginConsent, type EnabledPlugins, type HostPermissions, type HostPluginSources } from "./permission-host.js";
+import { workTakenBack } from "./partition-plugin-host.js";
 import { resolveConfiguredHome } from "./product-home.js";
 import { BUILDER_PLUGIN_ID, builderManifest } from "@molis-ai/molis-work-plugin-studio";
 
@@ -98,6 +99,7 @@ export class HostAuthorization {
     }
     assertStorageOwner(agentRuntimeDirectory(home), owner);
     const permissions = createHostPermissions(home, this.enabledPlugins(), { workspaceRoots: this.workspaceRootsFor(home) });
+    permissions.service.onChanged(changes => workTakenBack(home, changes));
     this.permissionHome = { home, permissions };
     // The Home bound now answers from here on; what the Host held in memory before it is let go.
     const homeless = this.homelessPermissions;

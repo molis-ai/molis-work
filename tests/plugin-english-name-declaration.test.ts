@@ -5,10 +5,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
 import { escapeHtml, inspectPluginLocales, t } from "@molis-ai/molis-work-plugin-sdk/ui";
-import {
-  islandEntries, pluginDirectoryFor, pluginMarketCards, pluginTabTitles, railEntries,
-  renderPickerExtend, renderPluginDirectoryData, renderPluginMarket, renderPluginRail, sanitizePluginDirectory, type PluginDirectoryEntry,
-} from "@molis-ai/molis-work-app-workbench";
+import { pluginTabTitles, renderPluginRail, sanitizePluginDirectory, type PluginDirectoryEntry } from "@molis-ai/molis-work-app-workbench";
+import { islandEntries, pluginDirectoryFor, pluginMarketCards, railEntries, renderPickerExtend, renderPluginDirectoryData, renderPluginMarket } from "@molis-ai/molis-work-app-workbench/testing";
 import { installHostUiText } from "@molis-ai/molis-work-app-local-host";
 import { pagePluginDirectory, runningPluginDirectory } from "@molis-ai/molis-work-app-local-host/testing";
 import { runWithLocale } from "@molis-ai/molis-work-host-base";
@@ -124,7 +122,7 @@ test("FSS-36 RAC-1725 RAC-1728 the built-in names, market summaries and tab name
       if (pluginMarketCards(directory).some(card => card.surface === key)) assert.ok(market.includes(`<h3>${name}</h3>`), id);
     }
     assert.equal(pluginMarketCards(directory).find(entry => entry.id === builtinPluginUuid("todo"))?.copy, locale === "en"
-      ? "Write down what needs doing, what’s for today, and who you’re waiting on." : "记下要做的事，分清今天、在等谁。");
+      ? "Track your to-dos, plan what’s due today, and follow up on items waiting on others." : "管理待办事项，查看今日安排、即将到期事项与等待他人回复的进展。");
     assert.equal(t.text("workbench.settings-navigation.expand-directory"), locale === "en" ? "Expand directory" : "展开目录");
   });
 });

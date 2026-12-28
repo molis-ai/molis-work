@@ -2,7 +2,8 @@ import { icon } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { ImConclusionHead, ImMessage } from "@molis-ai/molis-work-contracts/services/im";
 import type { Drafts, NoteSource } from "./drafts.js";
 import type { Sender } from "./outgoing.js";
-import { el, formatTime, wordsOf, type DiscussionState, type Room } from "./room.js";
+import type { Room } from "./room.js";
+import { el, formatTime, wordsOf, type DiscussionState } from "./room-state.js";
 
 /** What writing a conclusion needs from the discussion around it. */
 export interface NoteActions {
@@ -28,6 +29,8 @@ export interface Recorder {
   /** `settle`: it was open until now, and what is written settles it. */
   revise(message: ImMessage, settle?: boolean): void;
   resume(name: string): void;
+  /** Bring the open draft back into view without taking focus. */
+  reveal(): void;
   paint(): void;
   leave(): void;
   /** How many steps of the way back lead to the conclusion being written; none while it is itself in view. */
@@ -171,6 +174,7 @@ export function createNotes(state: DiscussionState, drafts: Drafts, actions: Not
     record: (message: ImMessage) => void start((it) => it.record(message)),
     revise: (message: ImMessage, settle = false) => void start((it) => it.revise(message, settle)),
     resume: (name: string) => void start((it) => it.resume(name)),
+    reveal: () => recorder?.reveal(),
     paint: () => recorder?.paint(),
     leave: () => recorder?.leave(),
     away: () => recorder?.away() ?? 0,

@@ -4,10 +4,12 @@ import { createServer } from "node:http";
 import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
+import os from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { fileURLToPath } from "node:url";
 import { completeServiceEnvironment, systemProxyEnvironment, type MachineSetup } from "@molis-ai/molis-work-service-runtime-host";
+import { loginProbeEnvironment } from "../horizontal/runtime-host/dist/login-environment.js";
 
 // One machine, one behavior: the local service goes by the person's own setup whoever started it. The desktop opened from the Dock, an
 // external AI tool, the system at login and a terminal each hand over something else; the service fills in what is missing (J-1, BLIND-02).
@@ -68,6 +70,39 @@ test("the system's proxy is used when nobody names one, and one the Host cannot 
   assert.deepEqual(systemProxyEnvironment("<dictionary> {\n  HTTPEnable : 0\n}"), {});
   assert.deepEqual(systemProxyEnvironment("<dictionary> {\n  SOCKSEnable : 1\n  SOCKSPort : 1080\n  SOCKSProxy : socks.corp\n}"), {}, "a SOCKS-only proxy would refuse every fetch");
   assert.deepEqual(systemProxyEnvironment("<dictionary> {\n  HTTPEnable : 1\n  HTTPPort : 80\n  HTTPProxy : bad host;rm\n}"), {});
+  // P2-8: IPv6 proxy hosts are bracketed for valid URLs, port 0 and >65535 are rejected, and malformed colon hosts are rejected.
+  assert.deepEqual(systemProxyEnvironment("<dictionary> {\n  HTTPEnable : 1\n  HTTPPort : 8080\n  HTTPProxy : ::1\n  HTTPSEnable : 1\n  HTTPSPort : 8443\n  HTTPSProxy : 2001:db8::1\n}"), {
+    HTTP_PROXY: "http://[::1]:8080",
+    HTTPS_PROXY: "http://[2001:db8::1]:8443",
+    NO_PROXY: "localhost,127.0.0.1,::1",
+  });
+  assert.deepEqual(systemProxyEnvironment("<dictionary> {\n  HTTPSEnable : 1\n  HTTPSPort : 8443\n  HTTPSProxy : [2001:db8::2]\n}"), {
+    HTTPS_PROXY: "http://[2001:db8::2]:8443",
+    NO_PROXY: "localhost,127.0.0.1,::1",
+  });
+  assert.deepEqual(systemProxyEnvironment("<dictionary> {\n  HTTPEnable : 1\n  HTTPPort : 0\n  HTTPProxy : proxy.corp\n}"), {});
+  assert.deepEqual(systemProxyEnvironment("<dictionary> {\n  HTTPEnable : 1\n  HTTPPort : 65536\n  HTTPProxy : proxy.corp\n}"), {});
+  assert.deepEqual(systemProxyEnvironment("<dictionary> {\n  HTTPEnable : 1\n  HTTPPort : 8080\n  HTTPProxy : not:an:ipv6\n}"), {});
+});
+
+test("P2-8 loginProbeEnvironment falls back cleanly when os.userInfo() throws (e.g. arbitrary container UID)", t => {
+  const prevUser = process.env.USER, prevLogname = process.env.LOGNAME;
+  process.env.USER = "container-user";
+  delete process.env.LOGNAME;
+  t.after(() => {
+    if (prevUser === undefined) delete process.env.USER; else process.env.USER = prevUser;
+    if (prevLogname === undefined) delete process.env.LOGNAME; else process.env.LOGNAME = prevLogname;
+  });
+  t.mock.method(os, "userInfo", () => { throw Object.assign(new Error("uv_os_get_passwd returned ENOENT"), { code: "ERR_SYSTEM_ERROR" }); });
+  const env = loginProbeEnvironment("/bin/sh");
+  assert.equal(env.USER, "container-user");
+  assert.equal(env.LOGNAME, "container-user");
+  assert.equal(env.SHELL, "/bin/sh");
+  delete process.env.USER;
+  const anonymous = loginProbeEnvironment("/bin/sh");
+  assert.equal(anonymous.USER, undefined);
+  assert.equal(anonymous.LOGNAME, undefined);
+  assert.equal(anonymous.SHELL, "/bin/sh");
 });
 
 test("the way out is taken whole from the first who names one, however they spell it", async () => {

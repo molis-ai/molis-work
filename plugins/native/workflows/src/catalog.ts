@@ -6,7 +6,6 @@ import {
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import { characterRefKey, type CharacterRoleCatalog } from "@molis-ai/molis-work-contracts/modules/characters";
 import type { PluginAgentRole } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { executorHandedActions } from "@molis-ai/molis-work-contracts/services/executor-handed";
 import { PRESENTATION_OVERVIEW_OUTPUT_TYPE } from "@molis-ai/molis-work-contracts/platform/presentation";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { refusalReason, WORKFLOWS_PLUGIN_ID } from "./errors.js";
@@ -125,12 +124,10 @@ export const ownerOf = (view: Pick<ActionView, "provider">): string => view.prov
  * judgment (a judge step names those), opening a page, a listing the platform itself reads (search, files, the composer's menu), Workflows' own
  * actions, and a deletion (the person's decision of 2026-12-21).
  */
-/** What another plugin hands work on the project's files over with, never picked by itself: an AI step that works with tools has the platform do that. */
-const HANDS_WORK_OVER: readonly string[] = Object.values(executorHandedActions).map(action => action.capability_id);
 export function isAbility(view: ActionView): boolean {
   const { action } = view;
   return action.audiences.includes("workflow") && action.kind !== "judgment" && action.kind !== "navigation" && action.effect !== "destructive"
-    && !HANDS_WORK_OVER.includes(view.capability_id) && !action.search_source && !action.file_source && !action.composer_source && !action.requires_trusted_decision && ownerOf(view) !== WORKFLOWS_PLUGIN_ID;
+    && !action.search_source && !action.file_source && !action.composer_source && !action.requires_trusted_decision && ownerOf(view) !== WORKFLOWS_PLUGIN_ID;
 }
 
 /** What answers the platform rather than a person: it reads an object for a page, offers what to do with a selection, or feeds a list of the platform's own. */

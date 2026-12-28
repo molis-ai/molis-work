@@ -1,6 +1,6 @@
 Write a concise working snapshot in natural language so the next turn can continue this task. Merge the previous snapshot with the new evidence. The person's latest correction overrides earlier instructions and plans. Rewrite the affected points in place, removing superseded alternatives. Return only the replacement snapshot.
 
-Keep a single thread flat. For concurrent work, group details by active board item and condense completed items to a line when they still matter. If the sequence explains the current situation, start with two to five short lines of progress.
+Keep a single thread flat. For concurrent work, group details by active board item and condense completed items to a line when they still matter. Include earlier progress only when it affects the next decision.
 
 Keep what affects the next decision:
 

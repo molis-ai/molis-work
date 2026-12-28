@@ -1654,7 +1654,7 @@ test("SLIM-17 A-12 C-11 S-composer-source-call parent-hosted picker keeps raw li
     await tick();
     assert.ok(requests.some(call => call.url.endsWith("/api/search/query") && (call.body as { query?: string }).query === typedMention));
     assert.equal(overlay3.querySelectorAll("[data-composer-picker-item]").length, 2);
-    assert.deepEqual(overlay3.querySelectorAll("[data-composer-picker-item]").map(button => button.children[1]?.textContent), ["Notes · Editorial", "Feed · Personal space"]);
+    assert.deepEqual(overlay3.querySelectorAll("[data-composer-picker-item]").map(button => button.children[1]?.textContent), ["Notes · Editorial", "Feed · Personal Space"]);
     overlay3.querySelector("[data-composer-picker-item='0']")!.click();
     const mentioned = await mentionPromise;
     assert.deepEqual(JSON.parse(JSON.stringify(mentioned)), {
@@ -1859,13 +1859,35 @@ test("BL-over-frame-room-content-sized the room a page reports leaves out clippi
   const html = box(null, 0);
   const sandbox: Record<string, unknown> = { document: { documentElement: html }, getComputedStyle: (node: Box) => node.css, innerHeight: 800 };
   runInNewContext(bundled, sandbox);
-  const { pageRoom } = sandbox.OverFrame as { pageRoom(element: unknown): number };
+  type Clip = { left: number; top: number; right: number; bottom: number };
+  const { pageRoom, overFrame } = sandbox.OverFrame as {
+    pageRoom(element: unknown, clip?: Clip): number;
+    overFrame(root: unknown, owner: unknown, holder: unknown, surface: unknown, box: unknown, sized: boolean, clip: Clip): boolean;
+  };
   // A full-height column whose list scrolls; in it a card that clips but is as tall as what it holds, and the area in the card.
   const app = box(html, 800, { display: "flex", flexDirection: "column" }, { height: "100%" });
   const list = box(app, 500, { overflowY: "auto", flexGrow: "1" });
   const card = box(list, 200, { overflowX: "hidden", overflowY: "hidden" });
   const area = box(card, 200);
   assert.equal(pageRoom(area), 500, "pressed low, the card that follows the area does not hold it low: the list's height is the room");
+  // The slot straddles the bottom of a scroller, then its top. Neither changes its layout height.
+  const bounds = { left: 0, top: 0, right: 800, bottom: 800 };
+  const parent = Object.assign(box(app, 260, { overflowY: "auto", flexGrow: "1" }), {
+    clientTop: 2, clientLeft: 0, getBoundingClientRect: () => ({ left: 0, top: 48 }),
+  });
+  const clip = { ...bounds };
+  assert.equal(pageRoom(box(parent, 200), clip), 260);
+  const root = { getBoundingClientRect: () => bounds, clientLeft: 0, clientTop: 0, scrollLeft: 0, scrollTop: 0 };
+  const holder = { style: {} as Css }, surface = { style: {} as Css };
+  const place = (y: number, limits = clip) => {
+    assert.equal(overFrame(root, { left: 0, top: 0, height: 800, width: 800 }, holder, surface,
+      { x: 30, y, width: 700, height: 200 }, true, limits), true);
+    return [holder.style.top, holder.style.height, surface.style.top, surface.style.height];
+  };
+  assert.deepEqual(place(200), ["200px", "110px", "0px", "200px"]);
+  assert.deepEqual(place(-10), ["50px", "140px", "-60px", "200px"]);
+  assert.deepEqual(place(90), ["90px", "200px", "0px", "200px"]);
+  assert.deepEqual(place(-10, { ...bounds, top: -100 }), ["0px", "190px", "-10px", "200px"], "the page cannot enlarge the frame");
   list.clientHeight = 700; sandbox.innerHeight = 900;
   assert.equal(pageRoom(area), 700, "the window grows and the room grows with the list");
   delete card.computedStyleMap;

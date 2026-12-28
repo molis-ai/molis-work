@@ -1,4 +1,5 @@
 import { ARTIFACT_ORIGINAL_INLINE_MAX_BYTES } from "@molis-ai/molis-work-contracts/modules/artifacts";
+import { isAbortError } from "@molis-ai/molis-work-plugin-sdk/browser";
 import {
   dispatchFileHandler,
   matchFileHandlers as matchFileHandlersRaw,
@@ -396,9 +397,7 @@ function handleRecordSelected(workspace: WorkItemLayoutWorkspace, detail: Record
   if (workspace.applying || !plugin || !itemId) return;
   const side = workspace.state.side.blocks.find((block) => block.kind === "pane" && block.id === paneTab);
   if (side) {
-    if (side.plugin === plugin && side.item && title && (side.item !== itemId || side.title !== title)) {
-      side.item = itemId;
-      side.title = title;
+    if (side.plugin === plugin && side.item && workspace.ops.selectSideRecord(workspace.state, side, itemId, title)) {
       workspace.sidePane!.restore();
       workspace.panes.persist();
     }
@@ -410,15 +409,19 @@ function handleRecordSelected(workspace: WorkItemLayoutWorkspace, detail: Record
   if (tab.itemId === itemId) {
     // A refresh may publish a new title for the same record. Only its own mounted tab can rename it.
     if (paneTab !== tab.id || !title || title === tab.title) return;
-  } else {
-    const existing = pane.tabs.find((item) => item.plugin === plugin && item.kind === "item" && item.itemId === itemId);
-    if (existing) {
-      if (tab.view === "work") existing.view = "work";
-      workspace.strip.activate(pane.id, existing.id);
-      return;
-    }
-    tab.itemId = itemId;
+    // The frame can send its title before it reports expansion. Applying the layout would select the record again.
+    tab.title = title;
+    workspace.strip.updateTitle(tab);
+    workspace.panes.persist();
+    return;
   }
+  const existing = pane.tabs.find((item) => item.plugin === plugin && item.kind === "item" && item.itemId === itemId);
+  if (existing) {
+    if (tab.view === "work") existing.view = "work";
+    workspace.strip.activate(pane.id, existing.id);
+    return;
+  }
+  tab.itemId = itemId;
   if (title) tab.title = title;
   workspace.panes.apply();
   workspace.panes.persist();
@@ -539,7 +542,7 @@ export function bindWorkItemLayouts(workspace: WorkItemLayoutWorkspace, activeIt
         if (workspace.currentWorkItemId !== itemId || generation !== itemSwitch) return;
         workspace.openingSource = false;
         workspace.panes.persist();
-        if ((error as { name?: string } | null)?.name === "AbortError") return;
+        if (isAbortError(error)) return;
         toastFailure(error, undefined, {
           retry: () => {
             if (workspace.currentWorkItemId === itemId && generation === itemSwitch)

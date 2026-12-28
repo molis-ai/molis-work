@@ -5,7 +5,7 @@ import { EditorState, NodeSelection, TextSelection } from "prosemirror-state";
 import { blocksFromMarkdown } from "./written-markdown.js";
 
 /** `localImages` writes the bytes of a picture kept in the document; `asSeen` leaves out the marks inside a line. */
-interface Writing { readonly localImages?: boolean; readonly asSeen?: boolean }
+interface Writing { readonly localImages?: boolean; readonly asSeen?: boolean; readonly draft?: boolean }
 
 function inlineToMarkdown(node: Node, writing: Writing): string {
   if (node.isText) {
@@ -49,7 +49,7 @@ function listToMarkdown(node: Node, indent: number, writing: Writing): string {
     lines.push(`${"  ".repeat(indent)}${marker}${first}`);
     for (let child = 1; child < item.childCount; child += 1) {
       const nested = blockToMarkdown(item.child(child), indent + 1, writing);
-      if (nested) lines.push(nested);
+      if (writing.draft || nested) lines.push(nested);
     }
   });
   return lines.join("\n");
@@ -112,7 +112,7 @@ function tableToMarkdown(node: Node, writing: Writing): string {
  * is only named, because its bytes are of no use to a reader of text; `localImages` writes them, for the file a person takes away.
  */
 export function nodesToMarkdown(nodes: readonly Node[], writing: Writing = {}): string {
-  return nodes.map((node) => blockToMarkdown(node, 0, writing)).filter((text) => text.trim()).join("\n\n");
+  return nodes.map((node) => blockToMarkdown(node, 0, writing)).filter((text) => writing.draft || text.trim()).join("\n\n");
 }
 
 /** A tag from pasted HTML, without the browser document. */
@@ -448,8 +448,11 @@ export function pastePlain(state: EditorState, raw: string) {
   return tr.setStoredMarks(marks);
 }
 
-/** A document as the Markdown file somebody takes away: a download, a version's preview, a workflow's step, a reply to a comment. */
-export const documentMarkdown = (body: unknown): string => nodesToMarkdown(nodeFromUnknown(body).content.content).trim();
+/** An unsaved draft keeps the writer's indentation, trailing whitespace and blank paragraphs. Exports trim the edges. */
+export function documentMarkdown(body: unknown, { draft = false } = {}): string {
+  const text = nodesToMarkdown(nodeFromUnknown(body).content.content, { draft });
+  return draft ? text : text.trim();
+}
 
 /**
  * A document as it is read, searched and quoted: its headings, lists and tables stay what they are, and a line holds the words a person sees

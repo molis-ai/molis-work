@@ -325,6 +325,10 @@ const MISWRITTEN = /* @__PURE__ */ new Set<string | undefined>(["TOOL_ARGUMENTS_
  * What an owner itself refuses is a failure, whatever kind it gives it. */
 export const isMiswrittenCall = ({ error_code }: Pick<AgentToolActivity, "error_code">): boolean => MISWRITTEN.has(error_code);
 
+/** A change of the AI's that the person can take back: `agent.conversation.undo` does, on their press. `what`: the thing it was done to, by its title. `detail`: why that did not work, in their words. */
+export interface AgentStepUndo { readonly undo_id: string; readonly title: string; readonly what?: string; readonly state: "available" | "undone" | "failed"; readonly detail?: string }
+export const AGENT_STEP_UNDO_SCHEMA = { type: "object", required: ["undo_id", "title", "state"], properties: { undo_id: { type: "string", minLength: 1 }, title: { type: "string" }, what: { type: "string" }, state: { enum: ["available", "undone", "failed"] }, detail: { type: "string" } } } as const;
+
 export interface AgentToolActivity {
   /** The exact attempt that started this child step, which may outlive this round. */
   child_run?: AgentRunRef;
@@ -344,6 +348,8 @@ export interface AgentToolActivity {
   subject?: { readonly kind: string; readonly id: string };
   /** Safe target summary (path, command, query). Never raw credentials. */
   target: string;
+  /** Run-local file identity for `file-change` steps, matching `turn_changes[].files[].file_number` without exposing unredacted paths. */
+  file_number?: number;
   /** The round used its desktop surface for this activity. */
   surface?: "desktop";
   state: AgentToolActivityState;
@@ -352,6 +358,8 @@ export interface AgentToolActivity {
    * that hands work out, what the board says (`by`), which nobody was asked about. Every page reads it here.
    */
   settled?: { readonly outcome: "completed" | "failed"; readonly at: string; readonly by?: "board" };
+  /** What this step changed that the person can take back, or has; of a step that started a sub-task, what that changed. Given as the round is read, never kept with it. */
+  undos?: readonly AgentStepUndo[];
   summary: string;
   /** The action owner's structured failure kind, recorded with the code, never extracted from the receipt's text. */
   error_kind?: import("../platform/action-errors-and-client.js").ActionErrorKind;

@@ -1,4 +1,4 @@
-import { assertJsonMatches, definePluginSyncErrors, isIsoTimestamp, isTimeZone, mergeOwnFields, recurrenceProblem, recurrenceTimingSchema, splitFields, sqlPlaceholders, type RecurrenceTiming } from "@molis-ai/molis-work-plugin-sdk";
+import { assertJsonMatches, definePluginSyncErrors, isIsoTimestamp, isTimeZone, mergeOwnFields, recurrenceProblem, recurrenceTimingSchema, splitRequiredFields, sqlPlaceholders, type RecurrenceTiming } from "@molis-ai/molis-work-plugin-sdk";
 import { exceedsCharacters } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import type { JsonSchema } from "@molis-ai/molis-work-contracts/platform/json";
 import type { PluginSyncCollectionDefinition } from "@molis-ai/molis-work-contracts/platform/plugin-sync";
@@ -15,9 +15,7 @@ function invalid(): never {
   throw syncError("invalid", "schedule.error.sync_record_invalid");
 }
 function requiredSplit<F extends string>(value: unknown, fields: readonly F[]): { fields: Record<F, unknown>; rest: Record<string, unknown> } {
-  const split = splitFields(value, fields, invalid);
-  for (const field of fields) if (!Object.hasOwn(split.fields, field)) invalid();
-  return split as { fields: Record<F, unknown>; rest: Record<string, unknown> };
+  return splitRequiredFields(value, fields, invalid);
 }
 type ScheduleExtras = {
   envelope?: Record<string, unknown>;

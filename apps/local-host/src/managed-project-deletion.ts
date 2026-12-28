@@ -5,10 +5,9 @@ import type { DeleteProjectInput as DeleteMolisWorkProjectInput, ProjectDeletion
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PermissionCaller } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { isPrefixedUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
-import type { RuntimeProjectBindingValidation } from "@molis-ai/molis-work-module-private-work-context";
 import {
   listProjectRoots, projectOutputContents, projectOutputDirectoryPath, recordedStagedProjectDirectoryPath,
-  removeProjectOutputDirectory, writeProjectRoot, type ProjectsModule, type StoredProjectDeletion,
+  removeProjectOutputDirectory, writeProjectRoot, type ProjectsModule, type RuntimeProjectBindingValidation, type StoredProjectDeletion,
 } from "@molis-ai/molis-work-module-projects";
 import type { CatalogCommit } from "./catalog-lookup.js";
 import { hostErrors } from "@molis-ai/molis-work-host-base";

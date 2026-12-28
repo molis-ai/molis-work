@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { goalsRenderers, testGoalUi as test, withGoalLocale } from "./goals-page-mount.js";
 import { type GoalsPolicyItem } from "@molis-ai/molis-work-plugin-goals";
-import { icon } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { icon, t } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 const base = { human_approval: true };
 const escapeHtml = (value: unknown) => String(value).replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
@@ -36,10 +36,10 @@ test("progress checks describe the resolved policy without writing it", () => {
 test("archived/read-only policy presentation has no writable forms and locale remains request-local", () => {
   const readOnly = withGoalLocale("en", () => renderer.renderPolicyEditor(item, { editGoal: false }));
   assert.match(readOnly, /Effective rules now/);
-  assert.match(readOnly, /You have the final confirmation/);
+  assert.ok(readOnly.includes(withGoalLocale("en", () => t.text("goals.policy-ui.have-final-confirmation"))));
   assert.doesNotMatch(readOnly, /data-policy-form|<input|<textarea/);
   const chinese = withGoalLocale("zh", () => renderer.renderPolicyEditor(item));
-  assert.match(chinese, /当前最终生效规则/);
+  assert.ok(chinese.includes(t.text("goals.policy-ui.effective-rules-now")));
   assert.doesNotMatch(chinese, /Effective rules now/);
 });
 

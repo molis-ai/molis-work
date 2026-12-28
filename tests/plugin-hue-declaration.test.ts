@@ -5,13 +5,8 @@ import test from "node:test";
 import { browserModule } from "./fixtures/workbench-browser-module.js";
 import { UI_VIEW_HUES } from "@molis-ai/molis-work-contracts/platform/ui";
 import * as designSystem from "@molis-ai/molis-work-design-system";
-import {
-  HOST_FRAMED_SURFACES,
-  clientPluginDirectory,
-  hostSurfaceDirectory,
-  renderPluginDirectoryData,
-  sanitizePluginDirectory,
-} from "@molis-ai/molis-work-app-workbench";
+import { HOST_FRAMED_SURFACES, sanitizePluginDirectory } from "@molis-ai/molis-work-app-workbench";
+import { clientPluginDirectory, hostSurfaceDirectory, renderPluginDirectoryData } from "@molis-ai/molis-work-app-workbench/testing";
 import { renderMolisWorkPrimitiveCatalog } from "@molis-ai/molis-work-app-workbench/board";
 import {
   renderMolisWorkArrivalStylesheet, renderMolisWorkSettingsStylesheet, renderMolisWorkWorkbenchClientScript, renderMolisWorkWorkbenchStylesheet,
@@ -83,7 +78,7 @@ test("RAC-707 the icon inventory on the board keeps the platform surfaces and th
   assert.match(board, /\.mw-catalog \[data-plugin-id\] \{ --plugin-tint: var\(--ink-soft\); \}/);
   const directory = [...pagePluginDirectory(), ...hostSurfaceDirectory()];
   const tabs = clientPluginDirectory(directory);
-  assert.ok(board.includes("<strong>成果库</strong><code>package</code>"), "the board pairs the platform surface with its glyph");
+  assert.ok(board.includes("<strong>成果</strong><code>package</code>"), "the board pairs the platform surface with its glyph");
   for (const { plugin_id: id, name } of directory) {
     const tab = tabs.find(entry => entry.id === id);
     assert.ok(tab && board.includes(`<strong>${name}</strong><code>${tab.icon}</code>`), name);

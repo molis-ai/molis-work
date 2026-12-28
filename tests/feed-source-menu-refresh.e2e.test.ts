@@ -418,7 +418,10 @@ test('91B-0b a spark opened beside Feed shows the requested body on first mount 
   await right.waitFor(editor);
   await b.reloadPage();
   await right.waitFor(editor);
+  // The two frames mount independently after a reload. Check both once Feed is ready too.
+  await child(b).clientReady();
   assert.equal(await child(b).evaluate("document.querySelector('[data-feed-search]')?.checkVisibility()"), true);
+  assert.equal(await right.evaluate(editor), true);
 });
 
 test('T405-17B5-UI-01: a real Feed refresh preserves retained menu focus and never takes focus back from the owner', { timeout: 120_000 }, async t => {
@@ -567,8 +570,125 @@ async function sourceArticle(b: Browser, name: string, title = name) {
   const { source } = await service.register({ kind: "web_query", query: name, name });
   const { item } = service.feed.ingestItem({ source, externalId: name, title, summary: name, body: name,
     occurredAt: new Date().toISOString(), attention: false });
-  return { name, source: source.source_id, item: item.item_id };
+  return { name, source: source.source_id, item: item.item_id, record: source };
 }
+
+// DGT-02
+test("Directory tools search and filter Feed without a second list beside the reader", { timeout: 90_000 }, async t => {
+  const b = await browser(t), plugin = builtinPluginUuid("feed");
+  const first = await sourceArticle(b, 'North & "West"', "晨报"), other = await sourceArticle(b, "South", "晚报");
+  await page(b, t, 1440, 900);
+  const view = child(b);
+  const group = `[data-dir-owner="${plugin}"]`;
+  const row = (item: string) => `[data-directory-plugin="${plugin}"][data-directory-row="${item}"]`;
+  await b.click("[data-directory-toggle]");
+  await b.waitFor(`document.querySelector('${row(first.item)}')?.checkVisibility()`);
+  await b.click(group + " [data-dir-search]");
+  await b.waitFor(`document.activeElement.matches('${group} [data-dir-query]')`);
+  // The response redraws the input while the person has selected a query to replace it.
+  await b.evaluate(`(() => {
+    const field = document.activeElement;
+    field.value = '晨报';
+    field.dispatchEvent(new Event('input', { bubbles: true }));
+    field.setSelectionRange(0, 2, 'backward');
+  })()`);
+  await b.waitFor(`document.querySelector('${row(first.item)} mark')?.textContent === '晨报' && !document.querySelector('${row(other.item)}')`);
+  assert.deepEqual(await b.evaluate("[document.activeElement.selectionStart, document.activeElement.selectionEnd, document.activeElement.selectionDirection]"),
+    [0, 2, "backward"]);
+  await b.command("Input.insertText", { text: "晚报" }, b.sessionId);
+  await b.waitFor(`!document.querySelector('${row(first.item)}') && document.querySelector('${row(other.item)}')?.checkVisibility()`);
+  assert.equal(await b.evaluate("document.activeElement.value"), "晚报");
+  assert.equal(await b.evaluate(`document.querySelector('${row(other.item)} mark')?.textContent`), "晚报");
+  await b.click(row(other.item));
+  const reading = `document.querySelector('[data-feed-detail="${other.item}"]')?.checkVisibility()`;
+  await view.waitFor(`${reading} && !document.querySelector('[data-feed-column]').checkVisibility()`);
+  await shot(b, "directory-reader");
+  await b.click(group + " [data-dir-close]");
+  await b.waitFor(`document.querySelector('${row(first.item)}')?.checkVisibility()`);
+  await b.click(group + " [data-dir-menu]");
+  await b.waitFor(`document.querySelector('${group} [data-dir-field="source"]')?.checkVisibility()`);
+  await shot(b, "directory-filter");
+  await b.click(group + ' [data-dir-field="source"]');
+  await b.click(group + ` [data-dir-value="${first.source}"]`);
+  await b.waitFor(`document.querySelector('${row(first.item)}') && !document.querySelector('${row(other.item)}')`);
+  await b.click(group + " [data-dir-menu]");
+  await b.click(group + ' [data-dir-value="saved"]');
+  const summary = new Intl.ListFormat("zh", { style: "narrow", type: "conjunction" }).format(["已保存", first.name]);
+  await b.waitFor(`document.querySelector('${group} [data-dir-edit]')?.title === ${JSON.stringify(summary)}`);
+  assert.equal(await b.evaluate(`document.querySelector('${group} [data-dir-edit]').textContent`), summary);
+  await b.click(group + ".mw-text-dir__summary [data-dir-clear]");
+  await b.waitFor(`document.querySelector('${row(other.item)}')?.checkVisibility()`);
+  await b.click(group + " [data-dir-menu]");
+  await b.click(group + ' [data-dir-value="saved"]');
+  await b.waitFor(`!document.querySelector('${row(first.item)}') && !document.querySelector('${row(other.item)}')
+    && document.querySelector('${group} [data-dir-edit]')?.checkVisibility()`);
+  assert.equal(await view.evaluate(reading), true);
+  await b.waitFor(`document.querySelector('${group}').closest('section').querySelector('.mw-text-dir__note')?.checkVisibility()`);
+  await shot(b, "directory-saved");
+  await b.click("[data-directory-toggle]");
+  await view.waitFor(`${reading} && document.querySelector('[data-feed-column]')?.checkVisibility()`);
+  await b.click("[data-directory-toggle]");
+  await b.click(group + " [data-dir-add]");
+  await view.waitFor("document.querySelector('[data-feed-choose-kind=\"source:custom-rss\"]')?.checkVisibility()");
+});
+
+test("Opening an unread result preserves the reading position and updates the count in the directory", { timeout: 90_000 }, async t => {
+  const b = await browser(t), plugin = builtinPluginUuid("feed");
+  const article = await sourceArticle(b, "研究库", "周五前确认第二版报价");
+  await page(b, t, 1440, 900);
+  const group = `[data-dir-owner="${plugin}"]`, row = `[data-directory-row="${article.item}"]`;
+  await b.click("[data-directory-toggle]");
+  await b.waitFor(`document.querySelector('${row}')?.checkVisibility()`);
+  await b.click(group + " [data-dir-menu]");
+  await b.click(group + ' [data-dir-value="unread"]');
+  const count = `document.querySelector('${group}.mw-text-dir__summary small')?.textContent`;
+  await b.waitFor(`${count} === "1 条"`);
+  await b.click(row);
+  await child(b).waitFor(`document.querySelector('[data-feed-detail="${article.item}"]')?.checkVisibility()`);
+  await b.waitFor(`${count} === "0 条" && document.querySelector('${row}')?.getAttribute('aria-current') === 'page'`);
+  await shot(b, "unread");
+  await b.click(group + " [data-dir-menu]");
+  await b.click(group + ' [data-dir-value="unread"]');
+  assert.equal(await b.evaluate(`document.querySelector('${row}')?.getAttribute("aria-current")`), "page");
+  await b.click(group + " [data-dir-search]");
+  await b.command("Input.insertText", { text: "报价" }, b.sessionId);
+  await b.waitFor(`!document.querySelector('${row}')`);
+  await b.click(group + ".mw-text-dir__summary [data-dir-clear]");
+  await b.waitFor(`document.querySelector('${row} mark')?.textContent === '报价'`);
+
+  // The installed plugin runs under its database permissions. Exercise a full page there as well.
+  const feed = createLocalFeedApplication(b.store.db, undefined, b.projectId!);
+  feed.ingestItem({ source: article.record, externalId: "later", title: "报价更新", summary: "", body: "",
+    occurredAt: new Date().toISOString(), attention: false });
+  const { groups } = await b.web.post<{ groups: { sections: { rows: { id: string; retained?: boolean }[] }[]; more: number }[] }>(
+    `/projects/${b.projectId}/api/directory/list`, {
+      plugins: [plugin], limit: 1, queries: [{ plugin, opened: article.item, filters: [{ id: "status", value: "unread" }] }],
+    });
+  assert.equal(groups[0]?.more, 1);
+  assert.deepEqual(groups[0]?.sections.flatMap(s => s.rows.map(r => [r.id, r.retained])), [[article.item, true]]);
+});
+
+test("Feed finds saved history after removing its source in both lists", { timeout: 90_000 }, async t => {
+  const b = await browser(t), plugin = builtinPluginUuid("feed");
+  const kept = await sourceArticle(b, "原订阅", "已保存的报价附件");
+  const feed = createLocalFeedApplication(b.store.db, undefined, b.projectId!);
+  feed.setDisposition(b.projectId!, kept.item, "saved");
+  feed.sources.retire(b.projectId!, kept.source, "retain_history");
+  await page(b, t, 1440, 900);
+  const view = child(b), group = `[data-dir-owner="${plugin}"]`;
+  await view.click("[data-feed-quick=saved]");
+  await view.waitFor(`document.querySelector('[data-feed-quick=saved]')?.getAttribute('aria-pressed') === 'true'
+    && document.querySelector('[data-feed-item-id="${kept.item}"][data-feed-entry-id]')?.checkVisibility()`);
+  await b.click("[data-directory-toggle]");
+  await b.waitFor(`document.querySelector('${group} [data-dir-menu]')?.checkVisibility()`);
+  await b.click(group + " [data-dir-menu]");
+  await b.click(group + ' [data-dir-value="saved"]');
+  await b.waitFor(`document.querySelector('${group}.mw-text-dir__summary small')?.textContent === "1 条"`);
+  const row = `[data-directory-plugin="${plugin}"][data-directory-row="${kept.item}"]`;
+  assert.equal(await b.evaluate(`document.querySelector('${row}')?.title`), "已保存的报价附件");
+  await b.click(row);
+  await view.waitFor(`document.querySelector('[data-feed-detail="${kept.item}"]')?.checkVisibility()`);
+});
 
 test("Feed reads the directory's article outside the current source and keeps it open when the directory closes", async t => {
   const b = await browser(t), plugin = builtinPluginUuid("feed");

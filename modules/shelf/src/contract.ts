@@ -92,14 +92,14 @@ export interface ShelfTextMaterial {
 export const SHELF_ADMIT_ACTION: ActionDefinition<InferActionInput<typeof admitInput>, { item: ShelfItemRecord }> = {
   capability_id: "shelf.items.admit", operation: "command",
   action: {
-    title: "放进置物架", description: "Place a copy of a file or text on the Shelf. Keep URLs in the text as links without fetching pages. The original stays unchanged.", kind: "operation", effect: "local_write",
+    title: "Add to Shelf", description: "Place a copy of a file or text on the Shelf. Keep URLs in the text as links without fetching pages. The original stays unchanged.", kind: "operation", effect: "local_write",
     title_text: { key: "shelf.action.items-admit.title" }, description_text: { key: "shelf.action.items-admit.description" },
-    scope: "home", scheduling: "concurrent", audiences: ["user", "workflow", "agent", "mcp"], permissions: ["shelf:read", "shelf:write", "materials:read"], subject_kinds: ["shelf_item"],
+    scope: "home", scheduling: "concurrent", audiences: ["user", "workflow", "agent", "mcp"], permissions: ["shelf:read", "shelf:write", "materials:read"], subject_kinds: ["shelf_item"], result_subject: { id: "item.item_id" },
     input_type: FILE_COPY_INTAKE_INPUT_TYPE, output_type: FILE_COPY_INTAKE_OUTPUT_TYPE,
     input_schema: admitInput,
     output_schema: {
       type: "object",
-      properties: { item: { type: "object", required: ["item_id", "group", "kind", "name", "mime", "size_bytes", "hidden", "status", "created_at"] } },
+      properties: { item: { type: "object", properties: { item_id: { type: "string" } }, required: ["item_id", "group", "kind", "name", "mime", "size_bytes", "hidden", "status", "created_at"] } },
       required: ["item"],
     },
     result_view: { summary: "Material received", title_pointer: "/item/name",
@@ -237,6 +237,7 @@ export type ShelfRecipeTone = "slate" | "blue" | "ochre" | "plum" | "clay";
 
 export interface ShelfRecipeChoice<Words = TextRef> {
   readonly id: string;
+  readonly hint?: Words;
   readonly title: Words;
 }
 

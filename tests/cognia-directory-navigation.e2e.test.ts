@@ -376,7 +376,7 @@ test("words not saved yet survive leaving by the directory and a reload, and go 
     await frame.waitFor(`Boolean(${button})`);
     await frame.evaluate(`${button}.click()`);
   };
-  await answer("继续写");
+  await answer("继续编辑");
   assert.equal(await frame.evaluate(value), "Half a thought");
   await answer("放弃修改");
   await frame.waitFor(`!${visible(body)} && ${shown(first)}`);

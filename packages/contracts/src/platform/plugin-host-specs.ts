@@ -58,8 +58,10 @@ export interface PluginActionDirectory {
    * User entry points receive localized display titles and descriptions. The model directory uses the declared semantics. `of` reads one
    * plugin's actions only, and among `dependencies` starts it first when it is asleep in this project: what falls due may need a plugin
    * nobody has open. One that is not enabled here is refused, never started.
+   * A plugin preparing a self-contained document through `directory` can request `title_locales` for display in the document.
+   * This adds only the display names of plugins already in the result, never their dictionaries or any additional actions.
    */
-  discover(of?: { readonly plugin_id: string }): Promise<readonly import("./actions.js").ActionView[]>;
+  discover(of?: { readonly plugin_id: string }, display?: { readonly provider_titles: "all-locales" }): Promise<readonly import("./actions.js").ActionView[]>;
   /** The one view of `reference` that `discover` would show, read without the whole directory. */
   discoverOne(reference: import("./actions.js").ActionReference): Promise<import("./actions.js").ActionView | undefined>;
   invoke<Output = unknown>(reference: import("./actions.js").ActionReference, input: unknown, control?: PluginExecutionControl): Promise<Output>;
@@ -155,7 +157,7 @@ export interface PluginHostServices {
   readonly imageGeneration?: import("./plugin-host-specs.js").PluginImageGenerationClient;
   /** Which of the Manifest's `local_tools` this machine has (PG-112); only for a plugin the Host runs itself that declares them, with `local-tools:read`. */
   readonly localTools?: import("./plugin-capability-specs.js").PluginLocalToolsClient;
-  /** Host material readers; each call asks the permission service for its service: materials:read, materials:original on the space's default, materials:fetch and materials:fetch_local only on a stored allow (batch 113 P3). */
+  /** Host material readers; each call asks the permission service for its service: materials:read on the space's default, materials:original only where the Manifest declares it, materials:fetch and materials:fetch_local only on a stored allow (batch 113 P3). */
   readonly materials?: PluginMaterialsClient;
   /** Requests through the accounts the person bound to the Manifest's connection slots, when it declares `connections:use` (S-57). */
   readonly connections?: import("./plugin-connections.js").PluginConnectionsClient;

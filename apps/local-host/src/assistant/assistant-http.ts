@@ -7,16 +7,13 @@ import { hostWorkTitler, AssistantService, type AssistantServicePorts } from "./
 import { ASSISTANT_ATTACHMENT_OWNER, assistantAttachmentImage, assistantAttachments, assertPinnedMaterialNotCredential, c03WorkspaceMaterialForbidden } from "./assistant-attachments.js";
 import { AGENT_BOARD_CHANGE_SCHEMA } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import type { AgentStartAuthority, AgentHost } from "@molis-ai/molis-work-service-agent-host";
-import { say, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { ASSISTANT_DUE_OWNER } from "./assistant-followups.js";
 import { attachPlatformDue, platformDueEntries } from "../partition-platform-services.js";
 import { assistantRunningRegistration } from "./assistant-running.js";
 import { assistantSearchRegistration } from "./assistant-search.js";
-import { ExecutorHandedWorks, executorHandedRegistration, handedWorksOf } from "./executor-handed.js";
-import { handedConversation } from "./handed-conversation.js";
 import { asHanded, hostedPlace, hostedPlaceOf, type HoldFolder } from "./assistant-hosted.js";
 import { assistantScheduledRegistration } from "./assistant-scheduled.js";
-import { holdRoundFolder, RUNTIME, workReference, assistantResolveRole, assistantRoleCatalog } from "./assistant-service-shared.js";
+import { pageEventText, holdRoundFolder, RUNTIME, workReference, assistantResolveRole, assistantRoleCatalog } from "./assistant-service-shared.js";
 import { pluginPageRequest } from "../plugin-page-authority.js";
 import { connectedAccountServices, spacePlugins } from "../plugin-directory.js";
 import { pluginInstallRecords } from "../plugin-install-records.js";
@@ -24,7 +21,7 @@ import { projectPluginRoles, scopedRoles } from "../plugin-local-tools-service.j
 import { assistantLineAcceptance } from "../acceptance-review.js";
 import { ASSISTANT_LINE_ACTIONS, assistantLineRegistration, assistantLineSource, personTaskTable, assistantRelatedRegistration, type RelatedWorksSource, assistantThreadRegistration, registerAssistantRuleActions } from "./assistant-line-actions.js";
 import { assistantWorkLineRegistration, readPersonPath } from "./assistant-work-line.js";
-import { putOffWaiting } from "../notifications/later.js";
+import { putOffWaiting } from "../notifications/http.js";
 import { waitingPlace } from "@molis-ai/molis-work-service-agent-host";
 import { AssistantTaskReports, type AssistantReportRounds } from "./assistant-task-reports.js";
 import { onAttentionChangeOf } from "@molis-ai/molis-work-service-attention";
@@ -37,7 +34,7 @@ import { randomUUID } from "node:crypto";
 import path from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { agentSubagentCommandSchema, type AgentSubagentCommand } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { AGENT_REVIEW_REMEMBER, agentSubagentCommandSchema, type AgentReviewRequest, type AgentSubagentCommand } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { ASSISTANT_INSTALL_ID, type AssistantControl, type AssistantTakeBack, type AssistantHandover, type AssistantPageCardInput, type AssistantSendInput } from "@molis-ai/molis-work-contracts/services/assistant";
 import { isDirectLocalPerson } from "@molis-ai/molis-work-contracts/platform/permissions";
@@ -60,7 +57,7 @@ import { ActionError, BACKGROUND_TASKS_OUTPUT_TYPE, bindActionClient, pinProvide
 import { MEMORY_WRITE_PERMISSION } from "@molis-ai/molis-work-contracts/services/memory";
 import { webEntryDoor, webEntryProvider, type WebEntryCall } from "../web-entry-actions.js";
 import { assistantCandidate } from "./assistant-memory-bridge.js";
-import { assistantRoundActions } from "./assistant-round-actions.js";
+import { assistantRoundActions, mayBeGiven } from "./assistant-round-actions.js";
 import { registerWorkAuthority } from "../agent-continuation-starts.js";
 import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import { SKILLS_PROVIDER_ID, skillCatalogActions as skillsContract } from "@molis-ai/molis-work-contracts/services/skills";
@@ -68,8 +65,10 @@ import { assistantSurroundings, assistantWorkConnections, prepareWorkConnectionA
 import { assistantErrors, whenThere } from "./assistant-errors.js";
 import { assistantAsksPerson } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { PersonNotifications } from "@molis-ai/molis-work-contracts/services/notifications";
-import { personNotifications } from "../notifications/list.js";
+import { personNotifications } from "../notifications/person-notices.js";
 import { assistantPermissionCaller } from "./assistant-work-permissions.js";
+import { onAndDeclares } from "../may-run-agents.js";
+import { WORKSPACE_READ_PERMISSION } from "../plugin-callers.js";
 import type { AssistantPersonDecision } from "./assistant-executor.js";
 import { workTakers } from "../work-takers.js";
 import { workPartition } from "./assistant-service-shared.js";
@@ -84,10 +83,6 @@ import { questionAnswer } from "@molis-ai/molis-work-plugin-sdk";
 import { questionErrors } from "../agent-question-card.js";
 import { cancelConnectorAuthorizationsForSession } from "@molis-ai/molis-work-service-connectors";
 import { assistantSetupMaterial } from "./assistant-round-materials.js";
-import { outsidePluginAction } from "@molis-ai/molis-work-plugin-runtime";
-import { startPartitionPeer } from "../partition-plugin-hosts.js";
-import { homePermissionServiceFor } from "../permission-host.js";
-import { unattendedGrant, unattendedTakenBack } from "../plugin-unattended.js";
 import { assistantTurnContext } from "./assistant-turn-context.js";
 import { handleAssistantActions, handleAssistantSurfaceHttp, memoryActions, questionDrafts, WEB_ACTOR } from "./assistant-http-routes.js";
 import { hasStorageBusinessFiles } from "@molis-ai/molis-work-storage";
@@ -208,7 +203,8 @@ export function assistantServiceFor(ports: AssistantHttpPorts): { service: Assis
   const terminals = new AssistantTerminals(ports.homeDirectory, store, WEB_ACTOR);
   const holdNamed = (project: string, id: string) => holdRoundFolder((partition, selected) => ports.localHost.assistantFolders(partition, selected), project, id);
   const chosenFolder = (project: string, id: string) => ports.localHost.assistantFolders(project, id)[0]?.access ? holdNamed(project, id) : undefined;
-  const defaultFolder: HoldFolder = project => {
+  const defaultFolder: HoldFolder = (project, givenTo) => {
+    if (givenTo !== undefined && !onAndDeclares(ports.homeDirectory, () => ports.localHost.permissions?.service, { plugin_id: givenTo, project_id: project }, WORKSPACE_READ_PERMISSION)) return undefined;
     const id = ports.localHost.assistantDefaultFolder(project);
     if (id === undefined) return undefined;
     const held = holdNamed(project, id);
@@ -241,6 +237,7 @@ export function assistantServiceFor(ports: AssistantHttpPorts): { service: Assis
         .catch(error => hostLog.warn("memory", "learning_not_queued", error));
     },
     defaultFolder, chosenFolder,
+    mayBeGiven: (plugin, project, view) => mayBeGiven(ports.localHost.permissions?.service, plugin, project, view),
     authority: async (given, origin, locale, namedSkills, autoSkills, categories, sent) => {
       const work = asHanded(store, given, { host: origin?.source === "host", goes_on_from: origin?.goes_on_from });
       return work.reply_target ? { manifest: ASSISTANT_AGENT, prompts: ASSISTANT_PROMPTS, authorizedDirectories: [], beforeDispatch: () => threads.authorize(work), assertBeforeDispatch: () => threads.assertAuthority(work) } : ({ ...assistantRoundActions(ports.localHost, work, () => store.disabledActions(WEB_ACTOR), (offer, views, signal) => service.offers.recordOffer(work, offer, views, undefined, () => signal?.throwIfAborted()),
@@ -325,25 +322,25 @@ export function assistantServiceFor(ports: AssistantHttpPorts): { service: Assis
   // and open workbench pages hear it on the single `/api/events` SSE stream (`platform` topic `"assistant"`).
   existing?.workChanges(); existing?.terminals.close();
   const stopStoreChanges = store.onChange((workId, reason) => { notifyAssistantChanged(); if (reason !== "removed" && reason !== "draft" && reason !== "subtasks") void announceAssistantWorkChanged(ports.homeDirectory, store, WEB_ACTOR, workId); });
+  // What a sub-task asks the person's yes for stands in the conversation that handed it out too, and no round of that one tells of it.
+  const askedBelow = ({ run, review_id }: AgentReviewRequest) => {
+    try {
+      const above = run && ports.agentHost.above(run.session_id), work = above && store.ofSession(WEB_ACTOR, above);
+      if (work) store.workChanged(work.work_id);
+    } catch (error) { hostLog.warn("assistant", "asked_below_not_told", error, { review_id }); }
+  };
+  const { reviews } = ports.agentHost, stopAskedBelow = [reviews.observe(askedBelow), reviews.observeSettlement(askedBelow)];
   // Deleting a project also stops the round its works still run and cancels their timed follow-ups, which only this service can do.
   const disposeProjectOwner = projectDeletedRegistrar(ports.homeDirectory).register({ id: "assistant", label: { key: "workbench.project-deletion.assistant" }, alive: () => ports.localHost.lifecycle() === "running",
     clear: async projectId => { await purgeAssistantProject(ports.homeDirectory, projectId, { stop: id => service.closeForProjectDeletion(id) }); } });
-  let letGoHanded = () => {}, letGoPlace = () => {};
-  const workChanges = () => { progressClosed = true; letGoHanded(); letGoPlace(); if (progressTimer !== undefined) { clearTimeout(progressTimer); progressTimer = undefined; } stopStoreChanges(); disposeProjectOwner(); };
+  let letGoPlace = () => {};
+  const workChanges = () => { progressClosed = true; letGoPlace(); if (progressTimer !== undefined) { clearTimeout(progressTimer); progressTimer = undefined; } stopStoreChanges(); for (const stop of stopAskedBelow) stop(); disposeProjectOwner(); };
   const entry = { home: ports.homeDirectory, service, store, threads, surroundings, terminals, reports: watchTaskReports(ports, taskTable, service.reports), workChanges };
   services.set(ports.localHost, entry);
   // The runtime looks at the background jobs these works follow with the work's own authority, from its first look on.
   registerWorkAuthority(ports.localHost, at => service.jobs.authority(at));
   const scheduledActions = assistantScheduledRegistration(() => service.scheduled, id => ports.projectReference(id), defaultFolder);
   letGoPlace = hostedPlaceOf.bind(ports.homeDirectory, hostedPlace(service.hosted, defaultFolder));
-  const handedWorks = new ExecutorHandedWorks({ homeDirectory: ports.homeDirectory, project: id => ports.projectReference(id),
-    person: (project, starts) => starts ? executorInputActions(ports.localHost, project, LOCAL_OWNER_PERMISSIONS, starts, starts.plugin_id) : bindLocalWebActions(ports.localHost, project, LOCAL_OWNER_PERMISSIONS),
-    awake: (project, pluginId) => outsidePluginAction(() => startPartitionPeer(ports.homeDirectory, project.project_id, pluginId)),
-    takenBack: (project, id, ended) => unattendedTakenBack(homePermissionServiceFor(ports.homeDirectory), project.project_id, id, ended),
-    standing: (project, pluginId, id) => unattendedGrant(homePermissionServiceFor(ports.homeDirectory), project.project_id, pluginId, id)?.createdAt ?? null,
-    conversation: async (project, pluginId, sessionId, runId) => { await ports.agentReady(); return handedConversation(ports.agentHost.adapter(RUNTIME), project.project_id, pluginId, sessionId, runId, WEB_ACTOR, owner => ports.agentHost.dispatches(owner)); } });
-  const executorActions = executorHandedRegistration(handedWorks);
-  letGoHanded = handedWorksOf.bind(ports.homeDirectory, handedWorks);
   const putOffs = (projectId: string) => store.notices.all.putOffs().filter(one => one.partition_id === projectId);
   const lineActions = assistantLineRegistration(() => assistantLineSource(store, async projectId => readPersonPath(freshPersonClient(await ports.projectReference(projectId)), putOffs(projectId)), service, WEB_ACTOR,
     () => undefined, assistantLineAcceptance(ports), async projectId => { await ports.agentReady(); return await ports.agentHost.adapter(RUNTIME).projectBoard?.inHand(projectId) ?? []; }));
@@ -352,8 +349,8 @@ export function assistantServiceFor(ports: AssistantHttpPorts): { service: Assis
   const threadActions = assistantThreadRegistration(threads), relatedActions = assistantRelatedRegistration(() => relatedSource(service)), searchedActions = assistantSearchRegistration(projectId => store.searched.entries(WEB_ACTOR, projectId)),
     runningActions = assistantRunningRegistration(() => service.followUps);
   try { registerAssistantRuleActions(ports.localHost.actionRegistry(), () => service, ports.homeDirectory,
-    { definitions: [...threadActions.definitions, ...relatedActions.definitions, ...searchedActions.definitions, ...runningActions.definitions, ...lineActions.definitions, ...workLineActions.definitions, ...scheduledActions.definitions, ...executorActions.definitions],
-      handlers: [...threadActions.handlers, ...relatedActions.handlers, ...searchedActions.handlers, ...runningActions.handlers, ...lineActions.handlers, ...workLineActions.handlers, ...scheduledActions.handlers, ...executorActions.handlers] }); }
+    { definitions: [...threadActions.definitions, ...relatedActions.definitions, ...searchedActions.definitions, ...runningActions.definitions, ...lineActions.definitions, ...workLineActions.definitions, ...scheduledActions.definitions],
+      handlers: [...threadActions.handlers, ...relatedActions.handlers, ...searchedActions.handlers, ...runningActions.handlers, ...lineActions.handlers, ...workLineActions.handlers, ...scheduledActions.handlers] }); }
   catch (error) { hostLog.warn("assistant", "rule_actions_registration_failed", error); }
   return entry;
 }
@@ -407,7 +404,7 @@ async function roleResolvers(ports: AssistantHttpPorts, project: LocalHostProjec
  * The person's notifications for the page, with `surface` in front. Reading the works is what notices a change of state, so a closed panel
  * still hears that a round finished; what the person already acted on in its plugin is not news any more. Whether something still waits for
  * them is asked where it waits: the approval queue, or the conversation itself. What is told of a part of a plugin's conversation stands until it is
- * taken down (`notifications/parts.ts`).
+ * taken down (`notifications/person-notices.ts`).
  */
 export async function assistantNotifications(ports: AssistantHttpPorts, surface: string | null): Promise<PersonNotifications> {
   const { service, store } = assistantServiceFor(ports);
@@ -448,7 +445,7 @@ const ofSdkSubtask = { type: "object", properties: { work_id: pageId, parent_run
 const ofSdkReview = { ...ofSdkSubtask, properties: { ...ofSdkSubtask.properties, item: pageId, body }, required: [...ofSdkSubtask.required, "item"] } as const;
 
 const ofReview = { ...ofItem, properties: { ...ofItem.properties, body: { type: "object", properties: {
-  decision: { enum: ["approve", "reject"] }, version: { type: "string", minLength: 1, maxLength: 200 }, note: { type: "string" }, remember: { enum: ["permanent"] }, folder: { type: "string", minLength: 1, maxLength: 200 }, subtask: body,
+  decision: { enum: ["approve", "reject"] }, version: { type: "string", minLength: 1, maxLength: 200 }, note: { type: "string" }, remember: { enum: AGENT_REVIEW_REMEMBER }, folder: { type: "string", minLength: 1, maxLength: 200 }, subtask: body,
 }, required: ["decision", "version"] } } } as const;
 
 const pagePartition = (entry: AssistantPageEntry) => of(entry).service.partitionOf(entry.ports.projectRef);
@@ -482,7 +479,11 @@ export const assistantPanelActions = {
     const { service, terminals } = of(entry), terminal_reading = !entry.page && !body.written_by && body.reask === undefined && body.subtask === undefined && typeof body.work_id === "string"
       ? await terminals.reading(body.work_id) : null;
     const typed = !body.written_by && body.reask === undefined && typeof body.text === "string" && typeof body.request_id === "string";
-    return service.send(pageBody<AssistantSendInput>(body), { ...folderAccess(entry), ...(session_handoff ? { session_handoff } : {}), ...(terminal_reading ? { terminal_reading } : {}), ...entry.language(), project_ref: await pagePartition(entry),
+    if (body.browser_returned !== undefined && (body.browser_returned !== true || entry.page || body.written_by !== "page" ||
+      typeof body.work_id !== "string" || body.board_go_on !== undefined || body.reask !== undefined || body.subtask !== undefined || body.session_handoff !== undefined))
+      throw assistantErrors.invalid("Invalid browser handback", { key: "common.error.invalid" });
+    return service.send(pageBody<AssistantSendInput>(body), { ...folderAccess(entry),
+      ...(body.browser_returned ? { page_event: { source: "browser-returned" as const } } : {}), ...(session_handoff ? { session_handoff } : {}), ...(terminal_reading ? { terminal_reading } : {}), ...entry.language(), project_ref: await pagePartition(entry),
       beforeStart: async () => { await control.beforeEffect(); }, assertBeforeStart: control.assertCurrent,
       ...(!entry.page && isDirectLocalPerson(caller) && (typed || body.board_go_on === true) ? { own_act: true as const } : {}),
       ...(typed ? { original_input: {
@@ -542,11 +543,11 @@ export const assistantPanelActions = {
     }),
   draft: panel("works.draft", "local_write", "保存输入草稿", ofWork,
     (entry, input) => {
-      const { draft, expected_draft_revision, held } = pageBody<{ draft: string; expected_draft_revision?: number; held?: Parameters<AssistantService["changeHeldDrafts"]>[1] }>(input.body);
+      const { draft, expected_draft_revision, base, held } = pageBody<{ draft: string; expected_draft_revision?: number; base?: string; held?: Parameters<AssistantService["changeHeldDrafts"]>[1] }>(input.body);
       const { service } = of(entry);
       if (held) return { work: service.changeHeldDrafts(input.work_id, held) };
       let saved = false;
-      const work = service.saveDraft(input.work_id, draft, expected_draft_revision, () => { saved = true; });
+      const work = service.saveDraft(input.work_id, draft, expected_draft_revision, base, () => { saved = true; });
       return { work, saved };
     }, false, true),
   rename: panel("works.rename", "local_write", "改工作名", ofWork,
@@ -638,10 +639,12 @@ export const assistantPanelActions = {
   redoCard: panel("works.cards.redo", "local_write", "重新准备一张操作卡", ofItem, async (entry, input, caller) => {
     // A stale card is prepared again only when asked: the request goes in as the page's words, nothing runs in its place.
     const control = assistantPermissionCaller(caller, entry.page);
-    const { service } = of(entry), card = service.offers.card(input.work_id, input.item);
-    return service.send({ work_id: input.work_id, request_id: randomUUID(), ...(card.run_id ? { written_by: "page" as const, goes_on_run: card.run_id } : {}), text: uiText.text("workbench.assistant-http.suggestion-title-did-not-run-why-read-latest",
-      { title: card.title, why: card.outcome ? say.text(card.outcome) : uiText.text("workbench.assistant-http.data-changed-after-was-suggested") }) },
-      { ...folderAccess(entry), ...entry.language(), project_ref: await pagePartition(entry), beforeStart: async () => { await control.beforeEffect(); }, assertBeforeStart: control.assertCurrent }, "page",
+    const { service } = of(entry), card = service.offers.cardToRefresh(input.work_id, input.item);
+    const page_event = { source: "refresh-offer" as const, title: card.title,
+      outcome: card.outcome ?? { owner: "workbench", key: "workbench.assistant-http.data-changed-after-was-suggested" } };
+    return service.send({ work_id: input.work_id, request_id: randomUUID(), written_by: "page", ...(card.run_id ? { goes_on_run: card.run_id } : {}),
+      text: pageEventText(page_event) }, { ...folderAccess(entry), ...entry.language(), page_event, project_ref: await pagePartition(entry),
+        beforeStart: async () => { await control.beforeEffect(); }, assertBeforeStart: control.assertCurrent }, "page",
       () => { caller.signal?.throwIfAborted(); return true; });
   }, true),
 };
@@ -724,10 +727,11 @@ async function answerQuestion(entry: AssistantPageEntry, workId: string, body: R
     // A questionnaire answer the Runtime refused: each question's reason goes beside its own field.
     if (error?.code !== "agent.answer_invalid") throw error;
     // Read back with the questions it answered, so each line can name the limit it crossed.
-    const asked = (await service.read(workId).catch(error => {
+    const now = await service.read(workId).catch(error => {
       if (!(error instanceof ActionError && error.code === "assistant.not_found")) hostLog.warn("assistant", "answer_context_read_failed", error);
       return undefined;
-    }))?.rounds.flatMap(round => round.awaiting_input).find(item => item.pending_id === body.pending_id)?.questions;
+    });
+    const asked = [...now?.rounds.flatMap(round => round.awaiting_input) ?? [], ...now?.delegated_questions ?? []].find(item => item.pending_id === body.pending_id)?.questions;
     throw assistantErrors.invalid("Questionnaire answers failed validation", { key: "workbench.assistant.error.answer-invalid" }, Array.isArray(error.problems) ? { errors: questionErrors(error.problems, readText, asked) } : undefined);
   });
   await control.beforeEffect(); control.assertCurrent();

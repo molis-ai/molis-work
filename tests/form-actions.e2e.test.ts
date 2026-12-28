@@ -188,11 +188,11 @@ for (const width of [1440,390]) test(`Form ${width}px: author, preview, historic
   await input('[data-form-ai-prompt]','本地问题');await click('[data-form-generate]');await idle();assert.equal(modelCalls,0);
   await input('[data-form-ai-prompt]','常用工具');await click('[data-form-generate-ai]');await idle();assert.equal(modelCalls,1);
   await waitFor("document.querySelector('[data-form-draft-ask] [data-ix-question]') && !document.querySelector('[data-form-draft-ask]').hidden");
-  assert.match(await evaluate<string>("document.querySelector('[data-form-draft-ask]').textContent"),/给谁填？[\s\S]*回答后接着生成题目/);
+  assert.match(await evaluate<string>("document.querySelector('[data-form-draft-ask]').textContent"),/给谁填？[\s\S]*提交回答后将继续生成题目/);
   await waitFor("document.activeElement?.closest('[data-form-draft-ask]')");
   await screenshot('draft-ask');
   await click('[data-form-draft-ask] [data-ix-action=answer]');
-  await waitFor("/这一题需要回答/.test(document.querySelector('[data-form-draft-ask]').textContent)");assert.equal(modelCalls,1,'an unanswered card does not reach the model');
+  await waitFor("/请回答此题/.test(document.querySelector('[data-form-draft-ask]').textContent)");assert.equal(modelCalls,1,'an unanswered card does not reach the model');
   await click('[data-form-draft-ask] [data-ix-option="0"]');await click('[data-form-draft-ask] [data-ix-action=answer]');
   await waitFor("document.querySelector('[data-form-draft-ask]').hidden");await idle();assert.equal(modelCalls,2);
   assert.equal(read().forms[0]!.questions.at(-1)!.title,'你最常用的工具是什么？');
@@ -240,7 +240,7 @@ for (const width of [1440,390]) test(`Form ${width}px: author, preview, historic
   const kept=read().forms[0]!.questions.filter(q=>q.type!=='rating');
   const removing=openFormStore(homeDirectory,projectId!);try{removing.update(id,{questions:kept});}finally{removing.close();}
   await click('[data-form-submit]');await idle();assert.equal(read().submissions.length,2);
-  assert.match(await evaluate<string>("document.querySelector('[data-form-note]').textContent"),/题目刚在别处改过，这份答案没有提交/);
+  assert.match(await evaluate<string>("document.querySelector('[data-form-note]').textContent"),/题目已在别处修改，本次答卷未提交/);
   assert.equal(await evaluate(`document.querySelector(${JSON.stringify(answer('text'))}).value`),'尚未提交的答案');
   await screenshot('conflict');
   // Reloading with unsent answers asks first: cancelling keeps them, confirming shows the other client's form.
@@ -260,7 +260,7 @@ for (const width of [1440,390]) test(`Form ${width}px: author, preview, historic
     db.prepare('INSERT INTO submissions (id,form_id,answers_json,submitted_at,form_version,questions_json,source) VALUES (?,?,?,?,?,?,?)').run('old-answer',id,
       JSON.stringify({'removed-question':'历史回答'}),'2025-01-01T00:00:00Z',1,JSON.stringify([{id:'removed-question',type:'text',title:'已删掉的题',required:false,order:0}]),'preview');
   }finally{db.close();}
-  assert.equal(await evaluate("document.querySelector('[data-form-artifact-bar]').textContent"),'存为固定版本');
+  assert.equal(await evaluate("document.querySelector('[data-form-artifact-bar]').textContent"),'保存为固定版本');
   const failedPinNote = "document.querySelector('[data-form-note].is-error:not([hidden])')?.textContent";
   const error = await evaluate<string>(failedPinNote);
   assert.ok(error, 'the editor shows the fixed-version failure');
@@ -461,8 +461,8 @@ test("91B-3 Form: the results keep the editor's column, the page stays open to t
   assert.equal(await evaluate(left), editorLeft);
   assert.ok(await evaluate<number>("document.querySelector('.mw-share__bar').getBoundingClientRect().width") > 600);
   const rows = (selector: string) => evaluate<string[]>(`[...document.querySelectorAll('${selector}')].map(row => row.innerText.replace(/\\s+/g, ' ').trim())`);
-  assert.deepEqual(await rows(".mw-share__rows li"), ["Morning 3 people 60%", "Evening 2 people 40%"]);
-  assert.deepEqual(await rows(".form-bars__rows li"), ["Window 3 people 60%", "Seats 5 people 100%"], "several answers a person: each option is of everyone, so they pass 100% together");
+  assert.deepEqual(await rows(".mw-share__rows li"), ["Morning 3 responses 60%", "Evening 2 responses 40%"]);
+  assert.deepEqual(await rows(".form-bars__rows li"), ["Window 3 responses 60%", "Seats 5 responses 100%"], "each option uses all five submissions as its denominator, even when a response selects both");
 
   // A request that is still out holds nothing else up: what is typed meanwhile is stored.
   await click("[data-form-tab=editor]");
@@ -657,9 +657,13 @@ test("123-2 Form: answers go into a table that is there or a new one, by themsel
   // A new table takes every answer so far and leaves the other one alone.
   await pick(words("form.table.new", { plugin: "数据表" }));
   await click("[data-form-table-new]");
-  await waitFor(`${choice}.selectedOptions[0].textContent === "报名表" && ${choice}.options.length === 3`, 20_000);
-  const { items } = await web.get<{ items: { id: string; row_count: number }[] }>(tables);
+  await waitFor(`${choice}.selectedOptions[0]?.textContent === "报名表" && ${choice}.options.length === 4`, 20_000);
+  const { items } = await web.get<{ items: { id: string; title: string; row_count: number }[] }>(tables);
   assert.deepEqual([items.length, items.find(item => item.id !== dataset.id)?.row_count, (await rows()).length], [2, 2, 3]);
+  assert.equal((await web.get<{ link: { item_id: string } }>(`${forms}/${form.id}/table`)).link.item_id, dataset.id);
+  assert.deepEqual(items.map(item => item.title).sort(), ["报名表", "放映会报名问卷 · " + words("form.result.response-word")].sort());
+  assert.deepEqual(await evaluate(`[...${choice}.options].map(option => option.textContent).sort()`),
+    [...items.map(item => item.title), words("form.table.none"), words("form.table.new", { plugin: "数据表" })].sort());
   assert.equal(await evaluate("document.querySelector('[data-form-table-automatic]').checked"), true, "the chosen table still takes new answers");
 });
 

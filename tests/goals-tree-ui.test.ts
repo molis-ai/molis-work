@@ -67,12 +67,12 @@ test("collection selection preserves requested/active precedence without default
   );
   const current = select();
   // SYS-09: cancellation has its own count and cannot inflate the blocked count.
-  assert.equal(current.collectionNote, "需要你决定 1 · 正在推进 2 · 可记录，尚不可完成 2 · 已取消 6");
-  assert.match(withGoalLocale("en", () => select().collectionNote), /Can record; not ready to close 2 · Canceled 6$/);
+  assert.equal(current.collectionNote, `需要你决定 1 · 进行中 2 · ${t.text("goals.state-execution-blocked.label")} 2 · 已取消 6`);
+  withGoalLocale("en", () => assert.ok(select().collectionNote.endsWith(`${t.text("goals.state-execution-blocked.label")} 2 · Canceled 6`)));
   const compact = renderer.renderGoalRefreshDirectory(model, current);
   const stage = renderer.renderGoalStageList(model, current);
   const chrome = renderer.renderTreeChrome(model);
-  assert.match(compact, /共 3 个目标/);
+  assert.ok(compact.includes(t.text("goals.tree-ui.count-suffix-goals", { count: 3, suffix: "" })));
   assert.match(chrome, /class="[^"]*tree-filter-trigger"[^>]*data-tree-filter-trigger/);
   assert.match(stage, /data-goal-stage-list/);
   assert.doesNotMatch(stage, /data-directory-panel/);
@@ -107,7 +107,7 @@ test("collection selection preserves requested/active precedence without default
   assert.equal(empty.selected, undefined);
   assert.equal(empty.selectedId, "");
   assert.equal(empty.title, "Molis Work");
-  assert.match(renderer.renderGoalRefreshDirectory({ ...model, goals: [] }, empty), /共 0 个目标/);
+  assert.ok(renderer.renderGoalRefreshDirectory({ ...model, goals: [] }, empty).includes(t.text("goals.tree-ui.count-suffix-goals", { count: 0, suffix: "" })));
   assert.deepEqual(model, before);
 });
 
@@ -163,7 +163,7 @@ test("tree dependencies preserve outgoing direction, archived results, missing t
   assert.match(html, /tree-relations-copy/);
   assert.doesNotMatch(html, /tree-relations-mark|tree-meta-line/);
   assert.match(html, /data-select-goal="archived"/);
-  assert.match(html, /已完成，不再挡住/);
+  assert.match(html, /已完成，不再阻塞/);
   assert.match(html, /data-select-goal="missing"/);
   assert.match(html, /dependency &quot;reason&quot; &lt;safe&gt;/);
   assert.doesNotMatch(html, /data-select-goal="upstream"|data-select-goal="inactive"/);
@@ -221,7 +221,7 @@ test("stage list keeps current, archive and trash collection folds", () => {
     ...view([]), active_goal_id: null, counts: { waiting_for_human: 0, executing: 0, execution_pending: 0, execution_blocked: 0, invalidated: 0 },
   }, undefined, false, false, t.text)));
   assert.match(english, />Current<\/strong>/);
-  assert.match(english, /No Goals yet/);
+  assert.match(english, /No goals yet/);
 });
 
 test("list rows show created date and creator avatar instead of Goal id", () => {

@@ -19,15 +19,17 @@ const ARTIFACT_FIVE = ["HOST_ARTIFACT_PRODUCERS", "artifactContinuers", "artifac
 
 const root = new URL("../", import.meta.url).pathname;
 
-function catalogNamesFrom(index: string): Set<string> {
+function catalogNamesFrom(...entries: string[]): Set<string> {
   const names = new Set<string>();
-  const source = ts.createSourceFile("index.ts", index, ts.ScriptTarget.Latest, true);
-  for (const node of source.statements) {
-    if (!ts.isExportDeclaration(node) || !node.moduleSpecifier || !ts.isStringLiteralLike(node.moduleSpecifier) || !CATALOG_MODULES.includes(node.moduleSpecifier.text)) continue;
-    assert.ok(node.exportClause && ts.isNamedExports(node.exportClause), "nothing of the catalog is exported unnamed");
-    for (const element of node.exportClause.elements) names.add(element.name.text);
+  for (const [idx, entryText] of entries.entries()) {
+    const source = ts.createSourceFile(`entry-${idx}.ts`, entryText, ts.ScriptTarget.Latest, true);
+    for (const node of source.statements) {
+      if (!ts.isExportDeclaration(node) || !node.moduleSpecifier || !ts.isStringLiteralLike(node.moduleSpecifier) || !CATALOG_MODULES.includes(node.moduleSpecifier.text)) continue;
+      assert.ok(node.exportClause && ts.isNamedExports(node.exportClause), "nothing of the catalog is exported unnamed");
+      for (const element of node.exportClause.elements) names.add(element.name.text);
+    }
   }
-  assert.ok(names.has("hostSurfaceDirectory") && names.has("pluginMarketCards"), "the catalog modules' names are read from the workbench entry");
+  assert.ok(names.has("hostSurfaceDirectory") && names.has("pluginMarketCards"), "the catalog modules' names are read from the workbench entries");
   return names;
 }
 
@@ -68,8 +70,8 @@ function checkNamespace(source: ts.SourceFile, namespace: ts.NamespaceImport, ch
   visit(source);
 }
 
-function assertHostImports(sources: Iterable<readonly [string, string]>, index: string): void {
-  const catalogNames = catalogNamesFrom(index);
+function assertHostImports(sources: Iterable<readonly [string, string]>, ...entries: string[]): void {
+  const catalogNames = catalogNamesFrom(...entries);
   const allowed = new Set([...RENDERING, ...ARTIFACT_FIVE]);
   for (const [file, text] of sources) {
     const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true);
@@ -116,6 +118,7 @@ function sourceFiles(directory: string): string[] {
 
 test("RAC-564 the Host takes no catalog or platform fact from the workbench: only shell rendering and the artifact types' five (A3 删)", () => {
   const index = readFileSync(join(root, "apps/workbench/src/index.ts"), "utf8");
+  const testing = readFileSync(join(root, "apps/workbench/src/testing.ts"), "utf8");
   const boardIndex = readFileSync(join(root, "apps/workbench/src/board/index.ts"), "utf8");
   const boardSource = ts.createSourceFile("board/index.ts", boardIndex, ts.ScriptTarget.Latest, true);
   for (const node of boardSource.statements) {
@@ -123,14 +126,15 @@ test("RAC-564 the Host takes no catalog or platform fact from the workbench: onl
     assert.ok(node.exportClause && ts.isNamedExports(node.exportClause), "board entry exports only named members");
     assert.ok(!/(?:plugin-catalog|builtin-plugins)\.js$/u.test(node.moduleSpecifier.text), "board entry exports no catalog facts");
   }
-  assertHostImports(sourceFiles(join(root, "apps/local-host/src")).map(file => [file.slice(root.length), readFileSync(file, "utf8")] as const), index);
+  assertHostImports(sourceFiles(join(root, "apps/local-host/src")).map(file => [file.slice(root.length), readFileSync(file, "utf8")] as const), index, testing);
 });
 
 // These are source variants of a real Host file, passed through the same assertion as the production source walk.
 const fixtureFile = "apps/local-host/src/workbench-renderer.ts";
 const fixtureSource = readFileSync(join(root, fixtureFile), "utf8");
 const fixtureIndex = readFileSync(join(root, "apps/workbench/src/index.ts"), "utf8");
-const checkVariant = (extra: string, index = fixtureIndex) => assertHostImports([[fixtureFile, `${fixtureSource}\n${extra}\n`]], index);
+const fixtureTesting = readFileSync(join(root, "apps/workbench/src/testing.ts"), "utf8");
+const checkVariant = (extra: string, index = fixtureIndex) => assertHostImports([[fixtureFile, `${fixtureSource}\n${extra}\n`]], index, fixtureTesting);
 
 test("RAC-564 named aliases, namespace rendering and A3 members, and import types remain allowed", () => {
   checkVariant(`
@@ -153,7 +157,7 @@ test("RAC-564 named aliases, namespace rendering and A3 members, and import type
 });
 
 test("RAC-564 catalog facts are rejected through every named alias, namespace member and type/export path", () => {
-  for (const name of catalogNamesFrom(fixtureIndex)) {
+  for (const name of catalogNamesFrom(fixtureIndex, fixtureTesting)) {
     if (RENDERING.includes(name) || ARTIFACT_FIVE.includes(name)) continue;
     for (const extra of [
       `import { ${name} as arbitraryAlias } from "${WORKBENCH}";`,

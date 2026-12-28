@@ -139,7 +139,7 @@ test("the built-in search says its free quota is used up, and stops saying so on
     assert.ok(refused instanceof ActionError);
     assert.deepEqual([refused.code, refused.kind, refused.text_key, refused.recovery],
       [WEB_SEARCH_QUOTA_EXHAUSTED, "unavailable", "workbench.connectors.error.search-free-quota", "reconnect"]);
-    for (const [locale, words] of [["zh", /免费额度用完了.*外部连接/u], ["en", /free quota.*External connections/u], ["ja", /無料枠.*外部接続/u]] as const) {
+    for (const [locale, words] of [["zh", /免费额度已用完.*外部连接/u], ["en", /free quota.*External connections/u], ["ja", /無料枠.*外部接続/u]] as const) {
       assert.match(runWithLocale(locale, () => readWorkbenchText(refused.text_key!)), words);
     }
     const system = { provider: { kind: "system" } } as Parameters<typeof actionClientFailure>[0];
@@ -154,7 +154,7 @@ test("the built-in search says its free quota is used up, and stops saying so on
     assert.deepEqual([spent.state, spent.default_unusable], ["quota_exhausted", true]);
     assert.ok(Number.isFinite(Date.parse(spent.refused_at!)));
     const settings = await search.settings();
-    assert.match(runWithLocale("en", () => renderWebSearchSentence(settings, [])), /is-needed.*used up its free quota.*data-state="quota_exhausted"/su, "Settings says why searches fail");
+    assert.match(runWithLocale("en", () => renderWebSearchSentence(settings, [])), /is-needed.*no free quota left.*data-state="quota_exhausted"/su, "Settings says why searches fail");
     assert.equal((await search.choose(WEB_SEARCH_BUILTIN_SOURCE)).default_source, WEB_SEARCH_BUILTIN_SOURCE, "it can still be chosen: the quota may come back");
 
     seen.text = JSON.stringify({ results: [{ url: "https://research.example/quota", title: "Free quota exhausted", snippet: "Free quota exhausted" }] });

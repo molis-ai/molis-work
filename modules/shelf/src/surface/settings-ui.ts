@@ -71,7 +71,7 @@ export function renderShelfSettings(model: ShelfSettingsUiModel): string {
   return `<section class="settings-document shelf-settings-document" data-shelf="settings" data-shelf-settings data-settings-panel="${SHELF_PLUGIN_ID}" aria-labelledby="shelf-settings-title">
     <header class="settings-heading">
       <div class="settings-heading-title">
-        <h1 id="shelf-settings-title">Shelf</h1>
+        <h1 id="shelf-settings-title">${uiText("shelf.directory.name")}</h1>
       </div>
       <p>${uiText("shelf.settings-ui.these-settings-only-change-how-shelf-works-device")}</p>
     </header>

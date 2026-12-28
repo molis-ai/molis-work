@@ -472,11 +472,19 @@ export function createEditorAi(popup: EditorPopup, options: PagesEditorMountOpti
       const actual: { command: string; style?: string; text?: string } = preset?.prepare ? await preset.prepare() : { command, style };
       if (request !== state.request) return;
       if (session && !session.canUseAi) throw new Error(t(options.translate, "pages.realtime.ai-unavailable"));
+      const runText = actual.command === "proofread" ? proofreadSourceText(view.state.doc)
+        : wholeDoc ? text : actual.text ?? text;
+      if (actual.command === "proofread" && !runText.trim()) {
+        if (token) { releasePagesFrozen(view, token); if (state.token === token) state.token = null; }
+        pop.innerHTML = `<p class="pages-pop-error">${escapeHtml(t(options.translate, "pages.editor.proofread-no-text"))}</p>`;
+        placePop(view.coordsAtPos(range?.from ?? view.state.selection.from), "below", preset?.title || t(options.translate, "pages.editor.write"));
+        return;
+      }
       const clearPresence = () => session?.aiPresence(false);
       session?.aiPresence(true);
       signal.addEventListener("abort", clearPresence, { once: true });
       try {
-        const result = await options.runAi({ command: actual.command, text: wholeDoc ? actual.command === "proofread" ? proofreadSourceText(view.state.doc) : text : actual.text ?? text, style: actual.style }, signal);
+        const result = await options.runAi({ command: actual.command, text: runText, style: actual.style }, signal);
         // Closed or replaced while the model worked: this result is no longer wanted.
         if (request !== state.request) return;
         showCandidate(view, actual.command, result, token, mode, preset?.okLabel);

@@ -4,7 +4,7 @@ import { mountTurnIndex } from "@molis-ai/molis-work-plugin-sdk/conversation-rea
 import { renderRichText } from "@molis-ai/molis-work-plugin-sdk/rich-text";
 import { sessionTitle, showFailure, el } from "../dom.js";
 import { isRoundDirectory, materialLabels, SESSION_WINDOW, SESSION_PAGE } from "../../words.js";
-import { jsonComparisonText, setContentHtml, svgIcon } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { isAbortError, jsonComparisonText, setContentHtml, svgIcon } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { controls, defaultWay, followMemory, showReviews, api, sessionPath, status, holdPlace, roundActive } from "./helpers.js";
 import { renderHome } from "./home.js";
 import { drawGoal } from "./goals.js";
@@ -207,8 +207,8 @@ export type ReadEnd = "read" | "failed" | "gone";
 /** A read that failed: the Host's refusal reaches the person, and an item that can no longer be read is announced to the workbench. */
 function failRead(page: Page, id: string, error: unknown): ReadEnd {
   const { root } = page;
-  const refused = error as { name?: string; code?: string; status?: number };
-  if (refused.name === "AbortError") return "gone";
+  if (isAbortError(error)) return "gone";
+  const refused = error as { code?: string; status?: number };
   const gone = refused.code === "coding.session_unknown" || refused.status === 403;
   if (gone && page.s.sessionOnShow) root.dispatchEvent(new CustomEvent("molis-work:item-unreadable", { bubbles: true, detail: { itemId: id } }));
   status(page, { error, steps: { retry: () => { if (page.s.current === id) void readCurrent(page); } } });

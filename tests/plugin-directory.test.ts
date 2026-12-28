@@ -19,10 +19,8 @@ import { ownerUnavailableCard } from "../apps/local-host/dist/web-project-settin
 import { homeSqlitePath, releaseHeldHomeSqlite } from "@molis-ai/molis-work-storage";
 import { writeFileSync } from "node:fs";
 import { seedDemoGoals } from "./fixtures/demo-seed.js";
-import {
-  clientPluginDirectory, hostSurfaceDirectory,
-  pluginDirectoryFor, railEntries, renderPluginDirectoryData, sanitizePluginDirectory, scriptJson, type PluginDirectoryEntry,
-} from "@molis-ai/molis-work-app-workbench";
+import { sanitizePluginDirectory, type PluginDirectoryEntry } from "@molis-ai/molis-work-app-workbench";
+import { clientPluginDirectory, hostSurfaceDirectory, pluginDirectoryFor, railEntries, renderPluginDirectoryData, scriptJson } from "@molis-ai/molis-work-app-workbench/testing";
 import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
 import { creatableKinds, UiHost } from "@molis-ai/molis-work-ui-host";
 import { defineWorkflowContentActions } from "@molis-ai/molis-work-plugin-sdk";
@@ -371,11 +369,13 @@ test("RAC-606 the page carries the directory for its scripts: a plugin that decl
   const html = renderMolisWorkWeb(view([installed("notes", { accepts_objects: true }), installed("plain")]));
   const parsed = JSON.parse(directoryData(html)) as Array<{ id: string; accepts_objects: boolean }>;
   // RAC-606-CLIENT-01: both Runtime entries and market fallbacks use exactly the fields the real script consumes.
-  // ＋ (07-S2, 口径 8) also reads a rail plugin's position (`order`, a number) and the personal mark (only ever true); the tab
+  // ＋ reads a rail entry's position (`order`); platform pages also accept direct links without a picker entry. The tab
   // workspace reads where opening a plugin lands in the side panel (`side`, `side_item`: a side tab key) from the same data, and
   // publishing the kinds it offers to projects (`publishes`, 111-3a), 「记一句」 the entry that keeps a sentence (`sentence_intake`).
   for (const entry of parsed as Array<Record<string, unknown>>) {
-    assert.deepEqual(Object.keys(entry).filter(key => !["order", "personal", "side", "side_item", "opening_view", "deep_link_aliases", "page_routes", "record_views", "search_row", "record_row", "style_features", "publishes", "sentence_intake"].includes(key)).sort(), ["accepts_objects", "icon", "id", "keep_alive_views"]);
+    assert.deepEqual(Object.keys(entry).filter(key => !["order", "platform", "side", "side_item", "opening_view", "deep_link_aliases", "page_routes", "record_views", "search_row", "record_row", "style_features", "publishes", "sentence_intake"].includes(key)).sort(), ["accepts_objects", "icon", "id", "keep_alive_views"]);
+    assert.equal(entry.platform, ["artifacts", "sessions", "memory"].includes(String(entry.id)) ? true : undefined);
+    if (entry.id === "memory") assert.equal(entry.order, undefined, "the new-tab plugin list omits Memory");
     assert.match(String(entry.id), /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/u);
     if ("opening_view" in entry) assert.equal(typeof entry.opening_view, "string");
     if ("order" in entry) assert.equal(typeof entry.order, "number");

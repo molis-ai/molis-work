@@ -1,7 +1,7 @@
 import { toldNow } from "./fixtures/told-now.js";
 import { assistantModule } from "./fixtures/assistant-browser-module.js";
 import { compactionAnswer, toolField } from "./fixtures/connector-assistant-model.js";
-import { runWithLocale } from "@molis-ai/molis-work-host-base";
+import { currentWebRequest, runWithLocale, withWebSessionRequest } from "@molis-ai/molis-work-host-base";
 import { declaredPrompts } from "./fixtures/agent-prompts.js";
 import { personalPartition, personalSpace } from "./fixtures/assistant-partition.js";
 import { inAssistantPage, noticeText } from "./fixtures/assistant-saved-text.js";
@@ -98,9 +98,9 @@ test("P1FX3-02 stopping the parent as the child settles still withdraws that chi
   assert.equal(host.reviews.receipt("other-round")?.status, "pending");
   // The note is the platform's notice, read in the page's language where it is shown.
   const readNotice = () => { const note = host.reviews.receipt(run.run_id)?.note; return note && typeof note !== "string" ? readReviewNotice(note, say.text) : note; };
-  assert.equal(inAssistantPage("en", readNotice), "The parent task stopped this delegated task.");
+  assert.equal(inAssistantPage("en", readNotice), "The parent task stopped this sub-task.");
   assert.equal(inAssistantPage("ja", readNotice), "親タスクがこのサブタスクを停止しました。");
-  assert.equal(inAssistantPage("zh", readNotice), "主任务已停止这个子任务。");
+  assert.equal(inAssistantPage("zh", readNotice), "主任务已停止此子任务。");
 });
 
 test("P1AH4-01 stopping the parent during a board read creates and dispatches no delegated work", async t => {
@@ -882,7 +882,7 @@ test("native slot: a mixed work held for the person still surfaces the pending q
     await until(async () => (await read()).rounds[1]?.phase === "completed", "parent considers parked question");
     assert.equal(f.parentBodies.length, 4);
     assert.ok(f.parentBodies[3]!.includes("核对哪个地区"));
-    assert.equal((await read()).rounds[1]!.awaiting_input.length, 1);
+    assert.equal((await read()).delegated_questions?.length, 1);
   } finally { ask.resolve(); await f.close(); }
 });
 
@@ -900,9 +900,9 @@ for (const restart of [false, true]) {
       // Held: no round of the Host's has taken the question to the parent.
       await until(() => childAsks(f, id), "the question");
       if (restart) { await f.restartHost(); await f.service.notices.attachSchedule(); }
-      assert.equal((await read()).rounds.at(-1)!.awaiting_input.length, 0, "the parent has not had its turn");
+      assert.equal((await read()).delegated_questions, undefined, "the parent has not had its turn");
       await f.service.send({ text: "怎么样了？", work_id: id, request_id: "native-person-asks-" + restart }, {});
-      const shown = await until(async () => (await read()).rounds[1]?.awaiting_input[0], "the person sees the question");
+      const shown = await until(async () => (await read()).delegated_questions?.[0], "the person sees the question");
       assert.equal(f.parentBodies.length, 3);
       assert.ok(f.parentBodies[2]!.includes("核对哪个地区"), "their round took it to the parent");
       assert.equal(shown.prompt, "核对哪个地区？");
@@ -939,7 +939,7 @@ for (const fact of [false, true]) {
       assert.ok(f.parentBodies[3]!.includes(fact ? "核对哪个地区" : "乙 1280"));
       if (!fact) { assert.ok(f.parentBodies[3]!.includes("甲 1250")); assert.equal(f.parentBodies.length, 4); return; }
       {
-        const shown = (await read()).rounds[1]!.awaiting_input;
+        const shown = (await read()).delegated_questions!;
         assert.equal(shown.length, 1);
         assert.equal(shown[0]!.delegated_from?.run_id, (await child()).child_run!.run_id);
       }
@@ -1054,7 +1054,7 @@ for (const source of ["known", "missing", "missing-restart", "personal", "parked
       }, "parent handles original child question");
       assert.equal(Boolean(pending), source !== "personal");
       assert.deepEqual(calls, [0]);
-      const shown = view.rounds.at(-1)!.awaiting_input;
+      const shown = view.delegated_questions ?? [];
       if (source === "personal") {
         assert.equal((await f.service.sdkSubtasks.read(work.work_id, (await child()).parent_run.run_id, (await child()).subagent_id)).conversation.questions.length, 1);
         return;
@@ -1065,7 +1065,7 @@ for (const source of ["known", "missing", "missing-restart", "personal", "parked
           await f.restartHost();
           await f.service.notices.attachSchedule();
           const restored = await f.service.read(work.work_id);
-          assert.equal(restored.rounds.at(-1)!.awaiting_input[0]?.pending_id, pending!.information.pending_id);
+          assert.equal(restored.delegated_questions![0]?.pending_id, pending!.information.pending_id);
         }
         assert.equal(shown[0]?.pending_id, pending!.information.pending_id);
         assert.equal(shown.length, 1);
@@ -1727,8 +1727,8 @@ for (const [fact, accepted] of [
     } else {
       assert.equal(childCalls, 1);
       assert.equal(view.work.state, "waiting-input");
-      assert.ok(parent.rounds[1]!.awaiting_input[0]?.pending_id);
-      assert.equal(parent.rounds[1]!.awaiting_input[0]!.pending_id, view.rounds.at(-1)!.awaiting_input[0]!.pending_id);
+      assert.ok(parent.delegated_questions?.[0]?.pending_id);
+      assert.equal(parent.delegated_questions![0]!.pending_id, view.rounds.at(-1)!.awaiting_input[0]!.pending_id);
     }
   } finally { ask.resolve(); finish.resolve(); await f.close(); }
 });
@@ -1799,7 +1799,7 @@ for (const path of ["brief", "material", "choice", "open-choice", "closed-choice
     }
     if (path === "missing") {
       script[3] = () => reply(undefined, "华东公开报价为三十元。");
-      const question = await until(async () => (await f.service.read(id)).rounds.at(-1)?.awaiting_input[0], "parent asks the person");
+      const question = await until(async () => (await f.service.read(id)).delegated_questions?.[0], "parent asks the person");
       assert.equal(question.prompt, "调研地区是哪里？");
       const same = (await f.service.read(child)).rounds.at(-1)!;
       assert.deepEqual(question.delegated_from, { work_id: child, run_id: same.run_id });
@@ -1810,7 +1810,7 @@ for (const path of ["brief", "material", "choice", "open-choice", "closed-choice
       await f.service.outcomes.answer(child, { run_id: same.run_id, pending_id: question.pending_id, pending_revision: question.pending_revision, text: region });
     }
     if (path === "closed-choice") {
-      const question = await until(async () => (await f.service.read(id)).rounds.at(-1)?.awaiting_input[0], "only exact labels are valid");
+      const question = await until(async () => (await f.service.read(id)).delegated_questions?.[0], "only exact labels are valid");
       assert.equal(requested?.information.choices?.[0]?.allow_other, false);
       assert.equal(question.pending_id, requested?.information.pending_id);
       assert.equal(question.delegated_from?.work_id, child);
@@ -1827,7 +1827,7 @@ for (const path of ["brief", "material", "choice", "open-choice", "closed-choice
     assert.equal(requested?.information.prompt, "调研地区是哪里？");
     assert.ok(childBodies[1]!.includes(region));
     assert.equal(childBodies[1]!.includes("answeredBy"), path !== "missing", "answer attributed to the actual responder");
-    assert.equal((await f.service.read(id)).rounds.at(-1)?.awaiting_input.length, 0);
+    assert.equal((await f.service.read(id)).delegated_questions, undefined);
     if (path !== "missing" && path !== "restart") assert.ok((await f.service.read(child)).rounds.at(-1)?.activity.some(step => step.answered_by_parent));
     assert.ok(!childBodies[1]!.includes("未经交办的内容"));
     await until(async () => (await f.service.read(id)).work.state === "completed", "parent finished clarification");
@@ -1859,7 +1859,7 @@ test("a question asked while the next round is being prepared reaches the parent
     await until(async () => (await f.service.read(child)).rounds.at(-1)?.awaiting_input[0], "child question");
     launch.resolve();
     await sent;
-    const shown = await until(async () => (await f.service.read(id)).rounds.at(-1)?.awaiting_input[0], "the parent had its turn, so the person is asked");
+    const shown = await until(async () => (await f.service.read(id)).delegated_questions?.[0], "the parent had its turn, so the person is asked");
     assert.equal(shown.delegated_from?.work_id, child);
     const round = f.store.rounds(id)[1]!, { asked_at } = (await f.service.read(child)).rounds.at(-1)!.awaiting_input[0]!.information!;
     assert.ok(round.started_at < asked_at, "asked after the round's start time was taken");
@@ -2165,7 +2165,7 @@ test("W2-18-HANDBACK-CURRENT-03: a hand-back refused after it took the continuat
     await until(async () => (await f.service.read(sent.work.work_id)).work.state === "completed", "parent finishes before child");
     f.flags.beforeStart = async () => { if (!refused && (await rootOf(f, sent.work.work_id)).continuation?.state === "claimed") { refused++; throw new Error("这一刻不能开始"); } };
     finishChild.resolve();
-    await until(() => toldNow(f.store.notices).some(notice => noticeText(notice).includes("没有自动接着做")), "the refused hand-back is told");
+    await until(() => toldNow(f.store.notices).some(notice => noticeText(notice).includes("未能自动继续")), "the refused hand-back is told");
     await new Promise(resolve => setTimeout(resolve, 500));
     assert.equal(refused, 1);
     assert.equal(f.store.rounds(sent.work.work_id).length, 1, "not started again by itself");
@@ -3163,7 +3163,7 @@ test("P1-6: a native child question prepared after material() and before startAg
     await until(async () => (await read()).rounds[2]?.phase === "completed", "Round 3 handback delivers the missed question");
     assert.ok(!f.parentBodies[3]!.includes("核对哪个地区"), "Round 2 had not received the question");
     assert.ok(f.parentBodies[4]!.includes("核对哪个地区"), "Round 3 received the question via delivery-receipt check");
-    assert.equal((await read()).rounds[2]!.awaiting_input.length, 1);
+    assert.equal((await read()).delegated_questions?.length, 1);
     // Sending another person turn while the question stays open and Work sibling 甲 is still running must NOT loop.
     await f.service.send({ work_id: id, text: "我稍后确认", request_id: "p1-6-person-r4" }, {});
     await until(async () => (await read()).rounds[3]?.phase === "completed", "Round 4 finished");
@@ -3202,4 +3202,67 @@ for (const speaks of [false, true]) test(`S-agent-handout a part of the Assistan
     const nodes = await f.adapter.collaboration!.boards!.read(f.store.get("web-user", work.work_id).taskboard_id!);
     assert.deepEqual(nodes.filter(({ node_id }) => node_id.startsWith("p-")).map(({ state }) => state), ["failed"]);
   } finally { hold.resolve(); await f.close(); }
+});
+
+for (const queued of [false, true]) {
+  test("full stop reaches a background child after the parent replied, " + (queued ? "queued" : "running"), { timeout: 60_000 }, async t => {
+    const held = Promise.withResolvers<void>();
+    let starts = 0;
+    const f = await delegationFixture(t, [sdkSurvey("stop-bg"), () => reply(undefined, "后台核对已开始。")], async (_, signal) => {
+      starts++;
+      signal?.addEventListener("abort", () => held.resolve(), { once: true });
+      await held.promise;
+      return reply(undefined, "核对完成。");
+    }, surveyChild);
+    try {
+      delegationLimit(f, queued ? 0 : 1);
+      const { work } = await f.service.send({ text: "启动后台核对", request_id: "req-stop-sdk-subagent" }, { project_ref: f.project });
+      const id = work.work_id, child = async () => (await f.service.sdkSubtasks.list(id))[0]!;
+      await until(async () => (await f.service.read(id)).rounds[0]?.phase === "completed", "parent finished");
+      const before = await child();
+      assert.ok(before.child_run);
+      assert.equal(!!before.queued, queued);
+      if (!queued) await until(async () => starts === 1, "child running");
+      await assert.rejects(f.service.archive(id, true), { code: "assistant.state", text_key: "workbench.assistant.error.archive-running" });
+      await f.service.control(id, { kind: "stop" });
+      await until(async () => (await child()).state === "cancelled", "SDK subagent stopped");
+      assert.equal(f.service.delegations.slots.waiting("subagent:" + before.child_run.session_id), false);
+      delegationLimit(f, 1);
+      await f.service.archive(id, true);
+      assert.equal((await f.service.read(id)).work.archived, true);
+      assert.equal(starts, queued ? 0 : 1);
+    } finally { held.resolve(); await f.close(); }
+  });
+}
+
+test("a queued dispatch wakes without the web request that released the previous slot", async t => {
+  const f = await delegationFixture(t, [], async () => assert.fail("no child should start"));
+  const slots = f.service.delegations.slots;
+  try {
+    delegationLimit(f, 1);
+    assert.ok(slots.reserve("previous"));
+    const seen: unknown[] = [];
+    slots.wait("waiting", { grant() { seen.push(currentWebRequest()); } });
+    const request = { headers: {} } as import("node:http").IncomingMessage;
+    withWebSessionRequest(request, () => {
+      slots.forget("previous");
+      assert.equal(currentWebRequest(), request);
+    });
+    assert.deepEqual(seen, [undefined]);
+  } finally { slots.forget("waiting"); await f.close(); }
+});
+
+test("a delegated work shows its original parent title in the reader's language", { timeout: 60_000 }, async t => {
+  const f = await delegationFixture(t, [survey("甲"), () => reply(undefined, "已分派。")], async () => reply(undefined, "甲完成"));
+  try {
+    const { work } = await f.service.send({ text: "分派核查事项", request_id: "req-locale" }, { project_ref: f.project });
+    const child = await until(async () => (await f.service.read(work.work_id)).delegated?.[0], "delegated work created");
+    const stored = f.store.get("web-user", child.work_id);
+    const title = stored.delegated_by!.title;
+    assert.equal(stored.origin?.title, title);
+    const origin = async () => (await f.service.read(child.work_id)).work.origin?.title;
+    const zh = await runWithLocale("zh", origin), en = await runWithLocale("en", origin);
+    assert.notEqual(zh, en);
+    assert.ok(zh?.includes(title) && en?.includes(title));
+  } finally { await f.close(); }
 });

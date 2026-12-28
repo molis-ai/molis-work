@@ -32,7 +32,7 @@ function waysIn(page: ShelfPage): string {
 function itemHtml(page: ShelfPage, item: Item, on: boolean, locked: boolean): string {
   const lock = locked ? ' aria-disabled="true"' : "";
   const failed = isFailed(item);
-  const line = item.group === "material" ? useOf(page, item) : undefined, note = line ? useNote(line) : "";
+  const line = item.group === "material" ? useOf(page, item) : undefined, note = item.output_truncated ? uiText.text("shelf.rows.incomplete") : line ? useNote(line) : "";
   const copyOp = hasFile(item) ? op("copy", uiText.text("shelf.rows.copy"), "copy") : "";
   return '<li class="shelf-row' + (on ? " is-on" : "") + (failed ? " is-failed" : "") + '" data-shelf-item="' + escapeAttr(item.item_id) + '" data-shelf-kind="' + escapeAttr(item.kind) + '" data-shelf-group="' + escapeAttr(item.group) + '" data-shelf-name="' + escapeAttr(item.name) + '" role="option" tabindex="-1" aria-label="' + escapeAttr(item.name) + '"' + (note ? ' aria-description="' + escapeAttr(note) + '"' : "") + ' aria-selected="' + String(on) + '" aria-keyshortcuts="m" data-shelf-entry>'
     + '<span class="shelf-glyph tone-' + toneForKind(item.kind, item.group) + '">' + glyphForKind(item.kind) + "</span>"

@@ -258,10 +258,6 @@
       "types": "./dist/services/assistant-budgets.d.ts",
       "import": "./dist/services/assistant-budgets.js"
     },
-    "./services/executor-handed": {
-      "types": "./dist/services/executor-handed.d.ts",
-      "import": "./dist/services/executor-handed.js"
-    },
     "./services/assistant-scheduled": {
       "types": "./dist/services/assistant-scheduled.d.ts",
       "import": "./dist/services/assistant-scheduled.js"
@@ -413,6 +409,10 @@
     "./platform/actions": {
       "types": "./dist/platform/actions.d.ts",
       "import": "./dist/platform/actions.js"
+    },
+    "./platform/action-errors-and-client": {
+      "types": "./dist/platform/action-errors-and-client.d.ts",
+      "import": "./dist/platform/action-errors-and-client.js"
     },
     "./modules/workspace-action-schemas": {
       "types": "./dist/modules/workspace-action-schemas.d.ts",

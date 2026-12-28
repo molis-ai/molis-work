@@ -1,0 +1,316 @@
+import type { Runtime } from "@prologue/sdk";
+import type { AgentSessionRef } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { agentErrors } from "../errors.js";
+import type { PrologueRuntimePort } from "./prologue.js";
+import { PROLOGUE_RUNTIME_ID } from "./prologue-adapter-capabilities.js";
+import type { ConversationBoards } from "./prologue-conversation-board.js";
+import type { PrologueEffects } from "./prologue-effects.js";
+import { withoutQueuedReminders } from "./prologue-execution-reminders.js";
+import type { createPrologueMcpLibrary } from "./prologue-mcp.js";
+import { originalInputIdByKey, readOriginalInput, resolveOriginalInput, sessionNotifier } from "./prologue-model-switch.js";
+import { answersTo, type RoundNetwork } from "./prologue-network.js";
+import type { RoundState } from "./prologue-node-kit.js";
+import { forgetKept } from "./prologue-pictures.js";
+import { acknowledgeWrites, checkHandoffWrite, type createPrologueRecovery, handoffWrites, parentsFirst, purgeConversations, queuedInput, readHandoffWrite } from "./prologue-recovery.js";
+import { sameSessionOwner, SESSION_INDEX_SCHEMA, type SessionIndex, type SessionIndexStore } from "./prologue-session-index.js";
+import { stageSupplement } from "./prologue-subagents.js";
+import { heldByWrite, unsettledBelow } from "./prologue-unknown-writes.js";
+import type { createWorkGraphs } from "./prologue-work-graphs.js";
+
+/** Narrow slice of `PortDeps` required by session creation, lifecycle, teardown, and status reads. */
+export interface SessionsPortDeps {
+  readonly runtime: Runtime;
+  readonly effects: PrologueEffects;
+  readonly state: RoundState;
+  readonly index: SessionIndexStore;
+  readonly network: RoundNetwork;
+  readonly mcpLibrary: ReturnType<typeof createPrologueMcpLibrary>;
+  readonly conversationBoards: ConversationBoards;
+  readonly workGraphs: ReturnType<typeof createWorkGraphs>;
+  readonly recovery: ReturnType<typeof createPrologueRecovery>;
+}
+
+const SETTLED_WAIT_CODES: ReadonlySet<string> = new Set([
+  "TASKBOARD_CONFLICT", "TASKBOARD_CONTINUATION_CONFLICT", "TASKBOARD_NOT_FOUND", "TASKBOARD_STALE_GENERATION",
+]);
+
+async function openIndexedSession(deps: SessionsPortDeps, ref: AgentSessionRef) {
+  if (ref.runtime_id !== PROLOGUE_RUNTIME_ID) throw agentErrors.session_unknown("Execution session belongs to another runtime", { key: "common.error.invalid" });
+  const index = await deps.index.read(ref.session_id);
+  const session = index && await deps.runtime.sessions.open(index.ref);
+  if (!index?.owner || !session || !["active", "archived"].includes(session.state)) throw agentErrors.session_unknown("Execution session missing or permanently closed", { key: "workbench.prologue.error.session-ended" });
+  return { index, session };
+}
+
+async function carriedHandoffEffects(deps: SessionsPortDeps, ref: AgentSessionRef, owner: SessionIndex["owner"]) {
+  const { index } = await openIndexedSession(deps, ref);
+  if (!sameSessionOwner(index.owner, owner)) throw agentErrors.history_scope("Handoff belongs to another owner", { key: "common.error.forbidden" });
+  return index.handoff_effects ?? [];
+}
+
+async function readSessionView(deps: SessionsPortDeps, ref: AgentSessionRef) {
+  const { index, session } = await openIndexedSession(deps, ref);
+  if (session.state !== "active" && session.state !== "archived") throw agentErrors.session_unknown("Execution session permanently closed", { key: "workbench.prologue.error.session-ended" });
+  return { owner: { ...index.owner }, view: { session: { ...ref }, state: session.state } };
+}
+
+/** This session and the earlier sessions it continued from (`Sk..S1`), stopping on any cycle or missing index. */
+async function conversationChain(deps: SessionsPortDeps, head: SessionIndex): Promise<SessionIndex[]> {
+  const chain: SessionIndex[] = [head], seen = new Set([head.ref.id]);
+  let current: SessionIndex | undefined = head;
+  while (current?.continues && !seen.has(current.continues)) {
+    seen.add(current.continues);
+    const prior = await deps.index.read(current.continues);
+    if (!prior) break;
+    chain.push(prior);
+    current = prior;
+  }
+  return chain;
+}
+
+/** Cancel every active wait across the given sessions synchronously (both board-step and session-scoped waits). */
+async function cancelSessionWaits(deps: SessionsPortDeps, sessionIds: Iterable<string>) {
+  const note = tryUiText("workbench.agent-host.board.closed-cancelled") ?? "This conversation ended and unfinished work was cancelled";
+  for (const sessionId of sessionIds) {
+    for (const wait of deps.runtime.waits.list({ session: sessionId, states: ["waiting"] })) {
+      await deps.runtime.waits.cancel(wait.ref.id, note).catch((error: unknown) => {
+        const code = (error as { code?: string })?.code ?? "";
+        if (SETTLED_WAIT_CODES.has(code) && deps.runtime.waits.get(wait.ref.id)?.state !== "waiting") return;
+        throw error;
+      });
+    }
+  }
+}
+
+/** Stop every live or queued descendant subagent belonging to this conversation chain (`C-09`). */
+async function stopConversationSubagents(deps: SessionsPortDeps, chain: readonly SessionIndex[]) {
+  const owners = new Set(chain.map(entry => entry.ref.id));
+  const childSessions = new Set<string>();
+  const cancelled = new Set<string>();
+  for (;;) {
+    const all = deps.runtime.subagents.list();
+    let expanded = true;
+    while (expanded) {
+      expanded = false;
+      for (const child of all) {
+        if (owners.has(child.parentSession.id) && !owners.has(child.session.id)) {
+          owners.add(child.session.id);
+          childSessions.add(child.session.id);
+          expanded = true;
+        }
+      }
+    }
+    const active = all.filter(child => owners.has(child.parentSession.id)
+      && !cancelled.has(child.ref.id)
+      && (child.state === "running" || child.queued !== undefined));
+    if (!active.length) break;
+    await cancelSessionWaits(deps, childSessions);
+    const isQueued = (child: typeof active[number]) =>
+      child.queued !== undefined || deps.state.childSlots.get(child.session.id)?.waiting() === true;
+    // Withdraw queued/waiting descendants from admission queues first so releasing an active sibling's slot cannot launch them.
+    for (const child of active) {
+      if (!isQueued(child)) continue;
+      const slot = deps.state.childSlots.get(child.session.id);
+      if (slot) {
+        deps.state.childSlots.delete(child.session.id);
+        slot.release();
+      }
+    }
+    const ordered = [...active].sort((a, b) => Number(isQueued(b)) - Number(isQueued(a)));
+    for (const child of ordered) {
+      cancelled.add(child.ref.id);
+      deps.state.childActionControllers.get(child.session.id)?.abort();
+      try {
+        await deps.runtime.subagents.cancel(child.ref);
+      } catch (error) {
+        const code = (error as { code?: string })?.code;
+        const current = deps.runtime.subagents.get(child.ref);
+        if (code === "SUBAGENT_NOT_RUNNING" && (!current || (current.state !== "running" && current.queued === undefined))) continue;
+        throw error;
+      } finally {
+        const slot = deps.state.childSlots.get(child.session.id);
+        if (slot) {
+          deps.state.childSlots.delete(child.session.id);
+          slot.release();
+        }
+      }
+    }
+  }
+  if (childSessions.size) await cancelSessionWaits(deps, childSessions);
+}
+
+/** The round running in the conversation and any surviving child subagents stop first; only then are its cells and waits cancelled (the board never stops a run). */
+async function endConversationSession(deps: SessionsPortDeps, ref: AgentSessionRef) {
+  const { index, session } = await openIndexedSession(deps, ref);
+  // A session the conversation went on from holds nothing any more: its board, goal and inputs are the later session's.
+  if (index.continued_by) return { cancelled: [] };
+  const chain = await conversationChain(deps, index);
+  const chainIds = chain.map(entry => entry.ref.id);
+  const ended = await deps.conversationBoards.end(ref.session_id, async () => {
+    for (const entry of chain) {
+      const run = deps.state.liveSessions.get(entry.ref.id), active = run ? deps.state.activeRuns.get(run) : undefined;
+      if (active?.live()) await active.stop?.();
+    }
+    await cancelSessionWaits(deps, chainIds);
+    await stopConversationSubagents(deps, chain);
+  });
+  await cancelSessionWaits(deps, chainIds);
+  if (session.state === "active") await session.closeObjective();
+  return ended;
+}
+
+function sessionsLifecyclePort(deps: SessionsPortDeps): NonNullable<PrologueRuntimePort["sessions"]["lifecycle"]> {
+  const read: NonNullable<PrologueRuntimePort["sessions"]["lifecycle"]>["read"] = ref => readSessionView(deps, ref);
+  const end = (ref: AgentSessionRef) => endConversationSession(deps, ref);
+  return {
+    async handoffWrites(ref) {
+      const { index } = await openIndexedSession(deps, ref);
+      return handoffWrites(deps.runtime, index.ref.id, index.handoff_effects ?? []);
+    },
+    async readHandoffWrites(ref, owner) {
+      const ids = await carriedHandoffEffects(deps, ref, owner);
+      return Promise.all(ids.map(id => readHandoffWrite(deps.runtime, id)));
+    },
+    async checkHandoffWrite(ref, owner, id) {
+      if (!(await carriedHandoffEffects(deps, ref, owner)).includes(id)) throw agentErrors.history_scope("Write outside this handoff", { key: "common.error.forbidden" });
+      return checkHandoffWrite(deps.runtime, id);
+    },
+    async handoff(ref, key, title, writes) {
+      const { index, session } = await openIndexedSession(deps, ref);
+      // Strip unread platform execution reminders before handoff so none migrate into the successor's queue.
+      await withoutQueuedReminders(index, session);
+      // An archived source can only replay. The SDK verifies the key and returns the original list, including settled writes.
+      const { sessionSuccessor: next, checkFirst } = await deps.runtime.handoffSession({ from: index.ref, idempotencyKey: key,
+        boards: [], ...(session.state === "active" && writes && { acknowledgeUnknown: await acknowledgeWrites(deps.runtime, writes) }) })
+        .catch(error => {
+          if (error?.code === "RUNTIME_IDEMPOTENCY_CONFLICT")
+            throw new ActionError("actions.conflict", "Session already handed off by another request", { text_key: "workbench.handoff.conflict" });
+          throw error;
+        });
+      const saved = await deps.index.read(next.id);
+      if (saved && !sameSessionOwner(index.owner, saved.owner)) throw agentErrors.session_unknown("Session successor owner changed", { key: "common.error.invalid" });
+      const ids = checkFirst.map(item => item.effect.id);
+      if (!saved) await deps.index.save({ schema: SESSION_INDEX_SCHEMA, ref: next, title, owner: index.owner, attempts: [], handoff_effects: ids, ...(index.step_pause_mode ? { step_pause_mode: index.step_pause_mode } : {}) });
+      deps.state.sessions.set(next.id, next);
+      return { runtime_id: PROLOGUE_RUNTIME_ID, session_id: next.id, checkFirst: ids };
+    },
+    async readOwner(ref) {
+      if (ref.runtime_id !== PROLOGUE_RUNTIME_ID || typeof ref.session_id !== "string" || !ref.session_id)
+        throw agentErrors.session_unknown("Original session reference belongs to another runtime", { key: "common.error.invalid" });
+      const saved = await deps.index.read(ref.session_id);
+      if (!saved) return undefined;
+      if (!saved.owner) throw agentErrors.session_unknown("Session index has no verifiable owner", { key: "common.error.invalid" });
+      return { ...saved.owner };
+    },
+    observeWrites(refs) {
+      if (refs.some(ref => ref.runtime_id !== PROLOGUE_RUNTIME_ID || typeof ref.session_id !== "string" || !ref.session_id))
+        throw agentErrors.session_unknown("Source session reference belongs to another runtime", { key: "common.error.invalid" });
+      return deps.effects.observeSessionWrites([...new Set(refs.map(ref => ref.session_id))]);
+    },
+    read,
+    async archive(ref) {
+      const { session } = await openIndexedSession(deps, ref);
+      await end(ref);
+      if (session.state !== "archived") await session.archive();
+      return (await read(ref)).view;
+    },
+    async unarchive(ref) {
+      const { index, session } = await openIndexedSession(deps, ref);
+      if (index.continued_by) throw agentErrors.session_busy("Conversation continues in a later session", { key: "workbench.handoff.closed" });
+      if (session.state !== "active") await session.restore();
+      return (await read(ref)).view;
+    },
+    end,
+    async remove(ref) {
+      const { index } = await openIndexedSession(deps, ref), ended = await end(ref);
+      // Those of the sessions it went on from are this conversation's as well.
+      for (let at: typeof index | undefined = index; at; at = at.continues && !index.continued_by ? await deps.index.read(at.continues) : undefined) await forgetKept(deps.runtime, at);
+      if (index.continued_by) return ended;
+      await deps.network.handDown(ref.session_id, (await deps.conversationBoards.open(ref.session_id)).id);
+      await deps.conversationBoards.remove(ref.session_id);
+      return ended;
+    },
+    async removeProject(projectId) {
+      const owned = parentsFirst(await deps.index.ownedBy(projectId));
+      // Every conversation still open ends and loses its board first; then all are purged in one batch, each sub-task
+      // without an index of its own along with the conversation that opened it.
+      for (const index of owned) {
+        const ref = { runtime_id: PROLOGUE_RUNTIME_ID, session_id: index.ref.id };
+        const session = await deps.runtime.sessions.open(index.ref);
+        if (!session || session.state === "purged") continue;
+        await end(ref);
+        if (!index.continued_by) await deps.conversationBoards.remove(index.ref.id);
+      }
+      for (const id of await purgeConversations(deps, owned)) { deps.state.sessions.delete(id); deps.state.sourceLinks.delete(id); }
+      await deps.conversationBoards.removeProject(projectId);
+      await deps.mcpLibrary.removeProject(projectId);
+    },
+  };
+}
+
+/** Sessions: created with their Host index, restored with their runs, read for their status only. */
+export function sessionsPort(deps: SessionsPortDeps): PrologueRuntimePort["sessions"] {
+  return {
+    lifecycle: sessionsLifecyclePort(deps),
+    create: (input, execution) => deps.effects.start(execution, async () => {
+      const session = await deps.runtime.sessions.create();
+      try { await deps.index.save({ schema: SESSION_INDEX_SCHEMA, ref: session.ref, title: input.title,
+        owner: { project_id: input.project_id, plugin_id: input.plugin_id, install_id: input.install_id, actor_id: input.actor_id }, attempts: [],
+        ...(input.role_id === undefined && input.directory === undefined ? {} : { next: { after: null, ...(input.role_id === undefined ? {} : { role_id: input.role_id }), ...(input.directory === undefined ? {} : { directory: input.directory }) } }),
+        ...(input.done_when === undefined ? {} : { done_when: input.done_when }), ...(input.asked_in === undefined ? {} : { branch_of: answersTo(deps.index, deps.conversationBoards.conversationOf, input.asked_in).flat() }), ...(deps.network.startsOffline(input.project_id) ? { network_off: true as const } : {}) }); }
+      catch (error) {
+        try {
+          // Only this unpublished Session is eligible: a durable owner index is the Session acceptance point.
+          if (!await deps.index.read(session.ref.id)) await deps.effects.detach(async () => session.purge(await session.previewPurge()));
+        } catch (cleanup) { throw new AggregateError([error, cleanup], "Session rejected and cleanup incomplete"); }
+        throw error;
+      }
+      deps.state.sessions.set(session.ref.id, session.ref);
+      return session;
+    }),
+    restore: id => deps.recovery.restore(id),
+    stageSupplement: (id, identity, facts, check) => stageSupplement(deps.index, id, identity, facts, check),
+    originalInput: (id, input) => resolveOriginalInput(deps.index, id, input),
+    readOriginalInput: ref => readOriginalInput(deps.index, ref),
+    notify: sessionNotifier(deps.runtime, deps.index, deps.effects),
+    async inputIdByKey(sessionId, key) {
+      const index = await deps.index.read(sessionId), session = index && await deps.runtime.sessions.open(index.ref);
+      return index && session ? originalInputIdByKey(index, session, key) : undefined;
+    },
+    async locateInput(sessionId, inputId) {
+      const index = await deps.index.read(sessionId);
+      if (!index) return undefined;
+      const session = await deps.runtime.sessions.open(index.ref);
+      const found = await session?.locateInput(inputId);
+      if (!found) return undefined;
+      if (found.state === "queued") return { state: "queued", input: queuedInput(index, found.input) };
+      return found.state === "withdrawn" ? { state: "withdrawn" }
+        : { state: "run", run: { session_id: sessionId, run_id: found.run.id } };
+    },
+    queued: id => deps.recovery.queued(id),
+    unsettledWrite: id => heldByWrite(deps.runtime, deps.index, id),
+    unsettledBelow: id => unsettledBelow(deps.runtime, { index: deps.index, handedOut: deps.workGraphs.port }, id),
+    async listOf(owner) {
+      const { found, damaged } = await deps.index.listOf(owner);
+      return { damaged, sessions: await Promise.all(found.map(async one => {
+        const { id: session_id, changed_at } = one;
+        if ("unreadable" in one) return [{ session_id, changed_at, unreadable: one.unreadable }];
+        const { index } = one;
+        // A sub-task's is its conversation's business, a part handed to a role is on the board it was handed out on, and one that went on in a later session is that one.
+        if (index.parent_run || index.continued_by || index.handed_from && !index.handed_from.taken_as) return [];
+        // One call of the plugin's (`one_call`) is no conversation: what came of it is that call's answer.
+        if (index.attempts.length && index.attempts.every(attempt => attempt.frozen.one_call)) return [];
+        try {
+          const state = (await deps.runtime.sessions.open(index.ref))?.state;
+          return state === "active" || state === "archived" ? [{ session_id, title: index.title, changed_at, ...(state === "archived" ? { archived: true as const } : {}) }] : [];
+        } catch (unreadable) { return [{ session_id, changed_at, unreadable }]; }
+      })).then(rows => rows.flat()) };
+    },
+    async readStatus(id) {
+      const saved = await deps.recovery.restore(id, true);
+      return saved ? { owner: saved.owner, recovery: saved.recovery, latest: saved.runs.at(-1), planned: saved.planned, goes_on_runs: saved.goes_on_runs } : undefined;
+    },
+  };
+}

@@ -54,8 +54,7 @@ function renderFeedStageDirectory(model: FeedUiModel): string {
   const total = entries.length;
   const rows = entries.map((entry) => renderFeedStageItem(entry, model)).join("");
   const details = entries.map((entry) => renderFeedStageDetailPane(entry, model)).join("");
-  // The column keeps Feed's own classes, not the platform's `plugin-stage-list` / `plugin-stage-chrome`: those hide a list once a
-  // record is open (one record, one page), and Feed keeps its list beside the article it is reading (DESIGN「Feed」).
+  // With no shared directory beside the page, a wide Feed keeps this list next to the reader.
   return `<div class="feed-column" data-feed-column>
     ${renderFeedColumnHead(model)}${renderFeedStageToolbar(model)}
     <div class="mw-stage-list mw-stage-tree" data-feed-list><div class="feed-stage-rows" role="list" aria-label="${uiText("feed.ui.messages")}" data-feed-rows>${rows}</div><div class="feed-list-empty mw-empty" data-feed-empty${total ? " hidden" : ""}><span class="mw-empty__mark">${p.icon("rss")}</span><strong data-feed-empty-title>${uiText(model.sources.length ? "feed.ui.messages-will-appear-here-after-first-pull" : "feed.ui.no-sources-yet")}</strong><button class="mw-btn mw-btn--secondary" type="button" data-feed-clear-filters hidden>${uiText("feed.ui.show-all")}</button><button class="mw-btn mw-btn--secondary" type="button" data-feed-add-toggle>${p.icon("plus")}${uiText("feed.ui.add-source")}</button></div></div>
@@ -248,7 +247,7 @@ function renderSourceRuns(source: FeedUiSource, p: FeedUiModel["primitives"]): s
     const kind = feedRunFailure(run), failure = kind ? uiText.text(RUN_FAILURE[kind]) : null;
     const state = run.phase === "running" ? "running" : failure ? "error" : "complete";
     const ringState = run.phase === "running" ? "syncing" : run.phase === "interrupted" ? "interrupted" : failure ? "failed" : "done";
-    const title = run.phase === "running" ? uiText.text("feed.ui.pulling") : run.phase === "interrupted" ? uiText.text("feed.ui.pull-interrupted") : failure ? uiText.text("feed.ui.pull-failed") : uiText.text("feed.ui.pull-completed");
+    const title = run.phase === "running" ? uiText.text("feed.ui.pulling") : run.phase === "interrupted" ? uiText.text("feed.ui.pull-interrupted") : failure ? uiText.text("feed.ui.pull-failed") : uiText.text(run.outcome === "partial" ? "feed.ui.pull-partial" : "feed.ui.pull-completed");
     const summary = run.phase === "running" ? uiText.text("feed.ui.started-waiting-source-answer") : failure ?? uiText.text("feed.ui.created-new-deduped-deduplicated", { created: run.created_count, deduped: run.deduped_count });
     return `<li data-run-state="${state}"><span>${renderStateRing({ state: ringState })}</span><div><strong>${title}</strong><p>${p.escape(summary)}</p></div><time>${p.formatDate(run.completed_at || run.started_at)}</time></li>`;
   }).join("")}</ol>${source.runs_next_cursor === null ? "" : `<button class="mw-btn mw-btn--secondary" type="button" data-feed-run-page="${p.escape(source.runs_next_cursor)}" data-feed-run-source="${p.escape(source.source_id)}">${uiText("feed.ui.show-more")}</button>`}` : `<div class="source-panel-empty">${p.icon("waiting")}<strong>${uiText("feed.ui.no-run-history-yet")}</strong></div>`;
@@ -426,7 +425,7 @@ function renderOutRulesSection(model: FeedUiModel, source: FeedUiSource): string
     <div class="feed-rule-actions"><button class="mw-btn mw-btn--secondary" type="button" data-feed-rule-preview-run>${p.icon("play")}${uiText("feed.ui.preview-recent-messages")}</button><button class="mw-btn mw-btn--primary" type="button" data-feed-out-rule-create>${uiText("feed.ui.save-enable")}</button></div>
     <p class="feed-rule-note">${uiText("feed.ui.preview-leaves-inbox-unchanged-enabled-rules-apply-new")}</p><p data-feed-rule-status role="status" hidden></p>
   </section>`;
-  return `<section class="feed-rules-panel" data-feed-out-rules="${id}"><div class="feed-section-heading"><h3>${uiText("feed.ui.capture-rules-2")}</h3><span>${uiText("feed.ui.count-count-4", { count: rules.length })}</span></div><p>${uiText("feed.ui.matching-messages-saved-exact-versions-choose-whether-add")}</p><div class="feed-source-list">${rows}</div>${form}${rules.length ? `<details class="feed-task-extra mw-disclosure"><summary>${uiText("feed.ui.apply-existing-messages")}</summary><p>${uiText("feed.ui.apply-enabled-rules-latest-20-messages-may-add")}</p><button class="mw-btn mw-btn--secondary" type="button" data-feed-out-rules-evaluate="${id}">${uiText("feed.ui.run-current-rules-latest-20-messages")}</button></details>` : ''}</section>`;
+  return `<section class="feed-rules-panel" data-feed-out-rules="${id}"><div class="feed-section-heading"><h3>${uiText("feed.ui.capture-rules-2")}</h3><span>${uiText("feed.ui.count-count-4", { count: rules.length })}</span></div><p>${uiText("feed.ui.matching-messages-saved-exact-versions-choose-whether-add")}</p><div class="feed-source-list">${rows}</div>${form}${rules.length ? `<details class="feed-task-extra mw-disclosure"><summary>${uiText("feed.ui.apply-existing-messages")}</summary><p id="feed-rule-scope-${id}">${uiText("feed.ui.apply-source-rules-scope")}</p><button class="mw-btn mw-btn--secondary" type="button" aria-describedby="feed-rule-scope-${id}" data-feed-out-rules-evaluate="${id}">${uiText("feed.ui.run-source-rules")}</button></details>` : ''}</section>`;
 }
 
 /** A rule whose judgment can no longer serve it (deleted, say) is pointed at another one here; the choices fill in once the catalog is read. */

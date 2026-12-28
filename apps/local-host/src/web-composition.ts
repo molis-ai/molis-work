@@ -3,6 +3,7 @@ import timers from "node:timers/promises";
 import type { WorkbenchRenderer, WorkbenchRendererPorts } from "@molis-ai/molis-work-app-workbench";
 import { PLATFORM_RECEIVE_STATION } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { HostSurfaceDriver } from "@molis-ai/molis-work-contracts/services/ui-surfaces";
+import { outsideCaller } from "./outside-caller.js";
 import { hostLog, runBackgroundWork } from "@molis-ai/molis-work-host-base";
 import { newCallId, withCallId } from "@molis-ai/molis-work-kernel";
 import { createBrowserSurfaceDriver, homeBrowser, lazyBrowserHost, locateBrowser } from "@molis-ai/molis-work-service-browser";
@@ -23,9 +24,8 @@ import { discussionProvider } from "./discussion-actions.js";
 import { createLocalImServer } from "./im-server.js";
 import { LOCAL_OWNER_PERMISSIONS, localWebActionContext } from "./local-web-actions.js";
 import { onPartitionReminder } from "./partition-plugin-scope.js";
-import { withPersonNotices } from "./notifications/person-notices.js";
-import { bringBackWhenDue } from "./notifications/later.js";
-import { tellReminder } from "./notifications/reminders.js";
+import { bringBackWhenDue } from "./notifications/http.js";
+import { tellReminder, withPersonNotices } from "./notifications/person-notices.js";
 import { createPeriodicTasks, type PeriodicTasks } from "./periodic-tasks.js";
 import type { PersonalAccountLease } from "./personal-auth.js";
 import type { MolisWorkProjectCatalog, MolisWorkProjectCatalogOptions } from "./project-catalog.js";
@@ -210,7 +210,6 @@ export function createWebStorageResources(options: {
   const projectExists = async (id: string) => Boolean(fixture && id === fixture.projectId)
     || await withCatalog({ homeDirectory: home }, catalog => projectOrNull(catalog, id) !== null);
   const unregister = registerBrowserSurfaces(localHost, {
-    siteDecisions: () => sites.list(),
     driverFor: async projectId => {
       if (!sites.enabled || !locateBrowser() || !await projectExists(projectId)) return null;
       let driver = drivers.get(projectId);
@@ -236,7 +235,8 @@ export function attachWebAssistant(closed: AbortSignal, home: string, assistant:
       await timers.setTimeout(15_000, undefined, { signal: closed, ref: false });
     }
   }).catch(error => { if (!closed.aborted) hostLog.warn("assistant", "background_failed", error); });
-  const look = <T>(fn: () => Promise<T>) => runWithMolisWorkHome(home, () => withCallId(newCallId(), () => runBackgroundWork(lastLocale(), fn)));
+  const look = <T>(fn: () => Promise<T>) => outsideCaller(() =>
+    runWithMolisWorkHome(home, () => withCallId(newCallId(), () => runBackgroundWork(lastLocale(), fn))));
   let pending = new Set<string>(), catchUp = false, scanning = false;
   const changed = async (project?: string) => {
     if (project === undefined) catchUp = true;

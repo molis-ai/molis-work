@@ -1,8 +1,9 @@
-import { rankWorkLineEvents, placedWorkLineEvent, toldOnce, workLineTasksBySubject, WORK_LINE_UNDER_WAY_STATES } from "@molis-ai/molis-work-contracts/services/mainline";
+import type { NotificationPutOff } from "@molis-ai/molis-work-contracts/services/notifications";
+import { eventSaid, stoppedForPerson, taskStopped, waitingMark, rankWorkLineEvents, placedWorkLineEvent, toldOnce, workLineTasksBySubject, WORK_LINE_UNDER_WAY_STATES } from "@molis-ai/molis-work-contracts/services/mainline";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { isDeepStrictEqual } from "node:util";
 import { ActionError, BACKGROUND_TASKS_OUTPUT_TYPE, TASK_SERVES_RELATION, WORK_EVENTS_INPUT_TYPE, WORK_EVENTS_OUTPUT_TYPE, assertWorkEventWindow, type ActionCallContext, type ActionClient, type ActionExecutionContext,
-  type ActionProvider, type ActionReference, type ActionSubject, type ActionView, type BackgroundTask, type BackgroundTaskAnswer, type BackgroundTaskCollection,
+  type ActionProvider, type ActionReference, type ActionSubject, type ActionSubjectContext, type ActionView, type BackgroundTask, type BackgroundTaskAnswer, type BackgroundTaskCollection,
   type BackgroundTaskCommand, type BackgroundTaskDecision, type BackgroundTaskPhrase, type OpenTarget, type RetainedActionAuthority,
   type TaskServesRole, type WorkEvent, type WorkEventCollection, type WorkEventWindow } from "@molis-ai/molis-work-contracts/platform/actions";
 import { STATE_RING_FAMILIES, type ReviewOwner, type ReviewReference, type StateRingState } from "@molis-ai/molis-work-contracts/platform/ui";
@@ -83,6 +84,9 @@ type SourceTaskRow = Omit<BackgroundTaskRow, "decisions"> & Pick<BackgroundTask,
 
 /** The Host owns the queue and the protected person entry, while mainline owns the read of the task and its provider. */
 export interface TaskReviewPorts {
+  /** Which of the approvals a row says it waits for are open, by the row's id. */
+  open(caller: ActionCallContext, provider: ActionProvider, tasks: readonly SourceTaskRow[]): Promise<ReadonlyMap<string, readonly string[]>>;
+  /** What they propose: for the person at their page, and empty for anybody else. */
   read(caller: ActionCallContext, provider: ActionProvider, tasks: readonly SourceTaskRow[]): Promise<ReadonlyMap<string, BackgroundTaskHeldReview[]>>;
   decide(caller: ActionExecutionContext, provider: ActionProvider, review: { id: string; sessionId: string; version: string; role: "approve" | "reject" },
     source: { authority: RetainedActionAuthority; checkTask(): Promise<void> }): Promise<unknown>;
@@ -157,7 +161,7 @@ export async function readBackgroundTasks(caller: ActionCallContext, client: Act
       const { rows } = read, told: MainlineIssue[] = read.partly ? issue("actions.output_invalid").issues : [];
       let reviewIssue: MainlineIssue | undefined;
       const projected = reviews && rows.some(row => row.held_reviews)
-        ? await untilCancelled(caller.signal, signal => reviews.read({ ...reader, signal }, view.provider, rows)).catch(error => {
+        ? await untilCancelled(caller.signal, async signal => ({ open: await reviews.open({ ...reader, signal }, view.provider, rows), shown: await reviews.read({ ...reader, signal }, view.provider, rows) })).catch(error => {
             caller.signal?.throwIfAborted();
             reviewIssue = { source, title: view.action.title, code: codeOf(error) };
             return undefined;
@@ -166,8 +170,8 @@ export async function readBackgroundTasks(caller: ActionCallContext, client: Act
       caller.signal?.throwIfAborted();
       const tasks = rows.map(({ held_reviews, ...row }) => {
         if (!held_reviews) return row;
-        const held = new Set(held_reviews.ids);
-        return { ...row, decisions: [...row.decisions.filter(decision => !held.has(decision.id)), ...projected?.get(row.id) ?? []] };
+        const held = new Set(held_reviews.ids), asks = projected?.open.get(row.id);
+        return { ...row, decisions: [...row.decisions.filter(decision => !held.has(decision.id)), ...projected?.shown.get(row.id) ?? []], ...(asks?.length ? { asks: [...asks] } : {}) };
       });
       return { tasks, issues: reviewIssue ? [...told, reviewIssue] : told };
     } catch (error) {
@@ -309,7 +313,7 @@ const inScope = (scope: ItemLineScope, subject: ActionSubject) => scope.subjects
 
 export async function readItemTasks(caller: ActionCallContext, client: ActionClient, directory?: readonly ActionView[]) {
   const { tasks } = toldOnce({ tasks: (await readBackgroundTasks(caller, client, directory)).tasks, events: [] });
-  return { tasks: tasks.map(task => ({ subject: task.subject, serves: task.carried_in ? [...task.serves, { kind: task.carried_in.kind, id: task.carried_in.id }] : task.serves, waiting: task.waiting, running: !task.waiting && WORK_LINE_UNDER_WAY_STATES.includes(task.state) })) };
+  return { tasks: tasks.map(task => ({ subject: task.subject, serves: task.carried_in ? [...task.serves, { kind: task.carried_in.kind, id: task.carried_in.id }] : task.serves, waiting: taskStopped(task), running: !taskStopped(task) && WORK_LINE_UNDER_WAY_STATES.includes(task.state) })) };
 }
 
 function suggestionOf(scope: ItemLineScope, window: WorkEventWindow, events: readonly WorkLineEvent[]): WorkLineEvent {
@@ -343,7 +347,7 @@ async function heldEvents(reader: ActionCallContext, client: ActionClient, scope
         if (!waiting && !due && !happened) return [];
         const placement = waiting ? "active" : happened && !due ? "occurred" : "today";
         return [{ event_id: `held:${entry.subject.id}`, subject: entry.subject, title: fieldText(roles.title) ?? entry.subject.id, summary: "", content: "", facts: [],
-          category: "personal", placement, occurred_at: happened ?? due ?? window.now, ...(due ? { scheduled_at: due } : {}), ...(mapping ? { state: mapping.ring } : {}),
+          category: "personal", placement, occurred_at: happened ?? due ?? window.now, ...(due ? { scheduled_at: due } : {}), ...(mapping ? { state: waiting && !stoppedForPerson(mapping.ring) ? "answer" as const : mapping.ring } : {}),
           needs_attention: waiting, open: null, id: JSON.stringify([view.provider.provider_id, view.capability_id, entry.subject.kind, entry.subject.id]),
           source: referenceOf(view), origin: { surface: "mainline", title: kind, icon: "item" } }];
       });
@@ -357,15 +361,18 @@ function timeRoles(declared: OwnedPresentationObject): { title?: string; due?: s
   return { title: role("title"), due: role("due_at"), happened: role("happened_at"), status: declared.status?.field };
 }
 
-export async function readWaiting(caller: ActionCallContext, client: ActionClient, window: WorkEventWindow): Promise<WaitingReadResult> {
-  const line = await readWorkLine(caller, client, window), { tasks, events } = toldOnce({ tasks: line.table.tasks, events: line.events });
-  const waitingTasks = tasks.filter(task => task.waiting), onLine = new Set(events.filter(event => !event.along_the_way).map(event => subjectKey(event.subject)));
-  const items: WaitingItem[] = events.filter(event => event.waiting).map(event => {
+/** `putOffs`: what the person put off here; it waits for them again when its day comes or it stands otherwise (`waitingMark`). `reviews`: as for the line, or a held approval reads otherwise here than where it was put off. */
+export async function readWaiting(caller: ActionCallContext, client: ActionClient, window: WorkEventWindow, putOffs: readonly Pick<NotificationPutOff, "object_id" | "mark">[] = [], reviews?: TaskReviewPorts): Promise<WaitingReadResult> {
+  const line = await readWorkLine(caller, client, window, undefined, reviews), { tasks, events } = toldOnce({ tasks: line.table.tasks, events: line.events });
+  const waitingTasks = tasks.filter(taskStopped), onLine = new Set(events.filter(event => !event.along_the_way).map(event => subjectKey(event.subject)));
+  const asksOf = (subject: ActionSubject) => tasks.filter(task => taskStopped(task) && [task.subject, ...task.serves].some(one => sameSubject(one, subject)));
+  const later = (subject: ActionSubject, said?: readonly string[]) => putOffs.some(one => one.object_id === subject.id && one.mark === waitingMark(asksOf(subject), said));
+  const items: WaitingItem[] = events.filter(event => event.waiting && !later(event.subject, eventSaid(event))).map(event => {
     const task = waitingTasks.find(candidate => candidate.serves.some(served => sameSubject(served, event.subject)));
-    return { subject: event.subject, source: task ? "task" : "event", event_id: event.id, ...(task ? { task: task.subject } : {}), since: task?.updated_at ?? event.occurred_at, open: event.open };
+    return { subject: event.subject, title: event.title, summary: event.summary || event.origin.title, source: task ? "task" : "event", event_id: event.id, ...(task ? { task: task.subject } : {}), since: task?.updated_at ?? event.occurred_at, open: event.open };
   });
   for (const task of waitingTasks) {
-    if (!task.serves.some(served => onLine.has(subjectKey(served)))) items.push({ subject: task.subject, source: "task", task: task.subject, since: task.updated_at, open: task.open });
+    if (!later(task.subject) && !task.serves.some(served => onLine.has(subjectKey(served)))) items.push({ subject: task.subject, title: task.title, summary: task.step?.text || task.origin.title, source: "task", task: task.subject, since: task.updated_at, open: task.open });
   }
   items.sort((a, b) => Date.parse(b.since) - Date.parse(a.since) || compareCodeUnits(subjectKey(a.subject), subjectKey(b.subject)));
   const bySubject = new Map<string, WaitingItem>();
@@ -438,7 +445,11 @@ function withArrangePermission(caller: ActionCallContext): ActionCallContext {
 }
 
 export async function openObject(caller: ActionCallContext, client: ActionClient, request: ObjectOpenRequest): Promise<ObjectOpenResult> {
-  const { context } = await resolveActionSubject(client, caller, request.subject);
-  const title = context.title.trim() || request.subject.id;
-  return { subject: context.subject, title, target: context.open ? { kind: "item", surface: context.open.surface, id: context.open.id, title, label: uiText.text("workbench.mainline.open") } : null };
+  return openedObject((await resolveActionSubject(client, caller, request.subject, undefined, undefined, "header")).context);
+}
+
+/** What an object is called and where it opens, from its owner's answer. */
+export function openedObject({ subject, title: named, open }: ActionSubjectContext): ObjectOpenResult {
+  const title = named.trim() || subject.id;
+  return { subject, title, target: open ? { kind: "item", surface: open.surface, id: open.id, title, label: uiText.text("workbench.mainline.open") } : null };
 }

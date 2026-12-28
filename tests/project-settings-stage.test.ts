@@ -263,7 +263,7 @@ test("project guidance keeps runtime notes on the title hint instead of the page
   assert.match(html, /id="guidance-title">项目说明/);
   assert.match(html, /settings-heading-title[\s\S]*id="guidance-title"/);
   assert.match(html, /class="mw-hint"/);
-  assert.match(html, /每次只把当前生效的说明发给 AI/);
+  assert.match(html, /每轮只把当前生效的说明放在任务前发给 AI。修改或停用从下一轮起生效。/);
   assert.doesNotMatch(html, /class="settings-footnote"/);
 });
 

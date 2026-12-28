@@ -154,7 +154,7 @@ export const WORKSPACE_FRAME_STYLES = `
   .mw-text-dir {
     display: flex; flex-direction: column; gap: 20px; min-width: 0; padding: 8px 12px 24px 26px; box-sizing: border-box; font-size: 13px;
     section { display: flex; flex-direction: column; align-items: flex-start; min-width: 0; }
-    button { position: relative; display: inline-flex; align-items: center; max-width: 100%; margin: 0; padding: 0; border: 0; border-radius: 5px; background: none; color: var(--muted); font: inherit; text-align: start; cursor: pointer; transition: color var(--dur-hover) var(--ease-quint); }
+    button:where(:not(.mw-menu__item)) { position: relative; display: inline-flex; align-items: center; max-width: 100%; margin: 0; padding: 0; border: 0; border-radius: 5px; background: none; color: var(--muted); font: inherit; text-align: start; cursor: pointer; transition: color var(--dur-hover) var(--ease-quint); }
     button > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     button:focus-visible { outline: var(--focus-stroke); outline-offset: 2px; }
     button:is(:hover, :focus-visible, [aria-current]), .mw-text-dir__group { color: var(--ink); }
@@ -162,7 +162,32 @@ export const WORKSPACE_FRAME_STYLES = `
     [aria-current]::before { content: ""; position: absolute; inset-inline-start: -12px; top: 50%; width: 5px; height: 5px; margin-top: -2.5px; border-radius: 50%; background: var(--accent); }
   }
   /* A group's items stand in under its name, past the glyph (14 + 7); those under a heading one step further. The dot of the current one keeps to its own row. */
-  .mw-text-dir section > .mw-text-dir__group ~ * { --in: 21px; margin-inline-start: var(--in); max-width: calc(100% - var(--in)); }
+  .mw-text-dir mark { background: var(--accent-soft); color: var(--accent); border-radius: 2px; }
+  .mw-text-dir__head, .mw-text-dir__tools, .mw-text-dir__query, .mw-text-dir__summary { min-width: 0; display: flex; align-items: center; }
+  .mw-text-dir__head { width: 100%; justify-content: space-between; gap: 4px; }
+  .mw-text-dir__head .mw-text-dir__group { min-width: 0; }
+  .mw-text-dir__tools { flex: none; }
+  .mw-text-dir .mw-text-dir__tool {
+    flex: none; width: 28px; height: 28px; justify-content: center;
+    svg { width: 15px; height: 15px; }
+    &:is(:hover, :focus-visible, [aria-expanded=true]) { background: var(--nav-hover); color: var(--ink); }
+    &[data-active] { color: var(--accent); }
+    &[data-active]::after { content: ""; position: absolute; width: 4px; height: 4px; top: 4px; right: 4px; border-radius: 50%; background: currentColor; }
+  }
+  .mw-text-dir .mw-text-dir__menu { width: min(230px, calc(100vw - 32px)); font-size: 13px; }
+  .mw-text-dir__menu .mw-menu__item > span:last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .mw-text-dir__query, .mw-text-dir__summary { width: 100%; margin-block: 2px; gap: 4px; }
+  .mw-text-dir__query input { min-width: 0; flex: 1; padding: 4px 0; font: inherit; border: 0; border-bottom: 1px solid var(--line); color: var(--ink); background: none; }
+  .mw-text-dir__query input::-webkit-search-cancel-button { display: none; }
+  .mw-text-dir__summary { font-size: 12px; color: var(--muted); }
+  .mw-text-dir__summary button[data-dir-edit] { min-width: 0; flex: 1; color: var(--accent); }
+  .mw-text-dir__summary small { font-size: inherit; white-space: nowrap; }
+  @media (pointer: coarse) {
+    .mw-text-dir .mw-text-dir__tool { width: 44px; height: 44px; }
+    .mw-text-dir__query input { min-height: 44px; font-size: 16px; }
+    .mw-text-dir__summary button[data-dir-edit], .mw-text-dir__menu .mw-menu__item { min-height: 44px; }
+  }
+  .mw-text-dir section > :is(.mw-text-dir__group, .mw-text-dir__head) ~ * { --in: 21px; margin-inline-start: var(--in); max-width: calc(100% - var(--in)); }
   .mw-text-dir section > .mw-text-dir__heading ~ :is(.mw-text-dir__row, .mw-text-dir__line):not([data-whole]) { --in: 33px; }
   .mw-text-dir .mw-text-dir__row > svg { flex: none; width: 14px; height: 14px; margin-inline-end: 1px; color: var(--hue-gray); }
   .mw-text-dir .mw-text-dir__row { gap: 6px; min-height: 26px; &[data-live] { color: var(--ink-soft); } &:is(:hover, :focus-visible, [aria-current]) { color: var(--ink); } }

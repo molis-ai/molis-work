@@ -5,6 +5,7 @@ import test from "node:test";
 import ts from "typescript";
 import { openBoardBrowser as openGoalBrowser } from "./board-browser.js";
 import { layoutFindings } from "./layout-audit.js";
+import { pageText } from "./page-text.js";
 import { renderInteractionNextSteps } from "@molis-ai/molis-work-design-system";
 import { browserBundle } from "./workbench-browser-module.js";
 import { assistantTextHtml } from "@molis-ai/molis-work-app-workbench";
@@ -139,7 +140,7 @@ const ROW_FIT = `(() => {
 const POPOVER_CONTENTS: Array<[string, string, string, string[]]> = [
   // K3: who does it, the mode and the Character are the composer's selects now (measured on the bar); the ＋ menu lists files and the `/` commands.
   ["the + menu", "[data-assistant-composer] [data-composer-add]", "[data-assistant-composer] .mw-composer__start [data-compose-menu]", ["[data-composer-files]", "[data-composer-command]"]],
-  ["the strip", "[data-assistant-composer] .mw-composer__input", "[data-assistant-context-strip]", [".assistant-strip-act[aria-label^='加入']", ".assistant-strip-act[aria-label^='不带上']"]],
+  ["the strip", "[data-assistant-composer] .mw-composer__input", "[data-assistant-context-strip]", [".assistant-strip-act[aria-label^='加入：']", ".assistant-strip-act[aria-label^='移除：']"]],
   ["the notices", "[data-bar-notices]", "[data-notifications]", ["[data-notice-open]", "[data-notice-more]", "[data-notice-mute]", "[data-notice-settings]"]],
   ["the plugin switcher", "[data-bar-menu=plugins]", "[data-plugin-panel]", ["[data-plugin-toggle]", "[data-plugin-find]"]],
   ["the project menu", "[data-bar-menu=projects]", "[data-project-panel]", ["[data-project-home]", "[data-directory-open=project-settings]"]],
@@ -573,9 +574,13 @@ function windowsOf(browser: Browser, scheme: "light" | "dark", touch: boolean) {
     await browser.click("[data-assistant-more]");
     await browser.click("[data-info-details-open]");
     // The default executor renders first. Wait for the actual plugin offer before choosing it.
-    const coding = `[...document.querySelectorAll('[data-assistant-panel] .assistant-segmented[aria-label="由谁来做"] .assistant-segment:enabled')].find(one => one.textContent.includes("Coding"))`;
-    await waitFor(`${coding}?.checkVisibility()`, 15_000);
-    await evaluate(`${coding}.click()`);
+    const who = pageText("zh")("workbench.assistant-island.who-does");
+    const coding = `[...document.querySelectorAll('[data-assistant-panel] .assistant-segmented[role=group]')]
+      .find(group => group.getAttribute("aria-label") === ${JSON.stringify(who)})?.querySelectorAll(".assistant-segment:enabled")`;
+    const offer = `[...(${coding} ?? [])].find(one => one.textContent.includes("Coding"))`;
+    await waitFor(`${offer}?.checkVisibility()`, 15_000);
+    await evaluate(`${offer}.click()`);
+    await waitFor(`${offer}?.getAttribute("aria-pressed") === "true"`);
     await waitFor("document.querySelector('[data-assistant-composer] [data-composer-receiver]')?.textContent.includes('Coding')");
     await browser.click("[data-assistant-panel-close]");
     await waitFor("document.querySelector('[data-assistant-panel]').hidden");

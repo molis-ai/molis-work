@@ -63,7 +63,7 @@ const LOW_LEVEL_MODEL_CALL_ALLOWLIST: Readonly<Record<string, { sites: readonly 
     reason: "Prologue 运行时与推理的宿主装配层，转发已由 AgentHost 或调用方解析的提示词",
   },
   "horizontal/models/src/host-complete-text.ts": {
-    sites: ["hostCompleteText -> send", "hostCompleteText -> hostTextGeneration", "hostTextForCommit -> hostTextGeneration", "hostHasTextModel -> hostTextGeneration", "completeTextRequest -> .completeTextResult"],
+    sites: ["hostCompleteText -> send", "hostCompleteText -> hostTextGeneration", "hostTextForCommit -> hostTextGeneration", "completeTextRequest -> .completeTextResult"],
     reason: "Host 文字模型的传输层，发送调用方已解析好的文字",
   },
   "horizontal/models/src/model-provider-setup.ts": {
@@ -176,8 +176,8 @@ test("RAC-194 a Plugin's prompts reach the register through its own Manifest, ea
       }
       // A platform module's methods are registered by their owner (`HOST_METHOD_OWNERS`), not declared in a Manifest (127-3).
       const hosted = HOST_METHOD_OWNERS.find(item => item.owner_id === owner)?.methods ?? [];
-      const methods = [...(manifest.agent?.skills ?? []), ...(manifest.methods ?? []), ...hosted];
-      const bodies = [...(definition.agent_skills ?? []), ...(definition.methods ?? []), ...hosted];
+      const methods = [...(manifest.methods ?? []), ...hosted];
+      const bodies = [...(definition.methods ?? []), ...hosted];
       assert.deepEqual(bodies.map(row => row.skill_id).sort(), methods.map(row => row.skill_id).sort(), `${owner}: method catalog`);
       const methodPath = join(directory, "methods");
       const filesOnDisk = existsSync(methodPath) ? readdirSync(methodPath, { recursive: true, encoding: "utf8" }).filter(name => name.endsWith(".md")).sort() : [];

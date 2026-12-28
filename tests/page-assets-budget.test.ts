@@ -131,6 +131,31 @@ test("Batch 100-2 route budgets permit normal growth inside ceilings and reject 
   assert.match(assetBudgetProblems({ ...BASE, "/assets/unlisted.js": 50 }, budgets).join("\n"), /\/assets\/unlisted\.js: unbudgeted asset route/);
 });
 
+test("Batch 100-2 a deferred character page and packaged clients share one cap even with space left in the frame", () => {
+  const budgets = sampleBudgets();
+  const character = PLATFORM_SURFACE_CLIENT_PATHS.characters;
+  const routes = { ...budgets.routes, pluginPacks: { ...budgets.routes.pluginPacks, assets: [character] } };
+  const atLimit = { ...BASE, [character]: 400 };
+  // 800 B of packaged script and 400 B of deferred script fit together. Moving a single byte
+  // from the frame keeps the overall payload unchanged but crosses the plugin route's cap.
+  assert.deepEqual(assetBudgetProblems(atLimit, { ...budgets, routes }), []);
+  const shifted = { ...atLimit, [character]: 401, "/desktop/pty-client.js": 499 };
+  const errors = assetBudgetProblems(shifted, { ...budgets, routes });
+  assert.equal(errors.length, 1);
+  assert.match(errors[0]!, /route "pluginPacks" total 1201 B exceeds budget 1200 B/);
+});
+
+test("Batch 100-2 fonts share a route ceiling even when the plugin payload shrinks", () => {
+  const budgets = sampleBudgets();
+  // The first font alone is larger than the script cap. Both fonts count towards the font route.
+  const atLimit = { ...BASE, "/assets/italic.woff2": 1000 };
+  assert.deepEqual(assetBudgetProblems(atLimit, budgets), []);
+  const shifted = { ...atLimit, "/assets/italic.woff2": 1001, "/assets/molis-work-plugins/alpha.js": 799 };
+  const errors = assetBudgetProblems(shifted, budgets);
+  assert.equal(errors.length, 1);
+  assert.match(errors[0]!, /route "fonts" total 4001 B exceeds budget 4000 B/);
+});
+
 test("Batch 100-2 budget schema validation rejects malformed page-asset-budgets.json and checks budgets on the working tree without ratchet locking", () => {
   for (const invalid of ["{", "[]", JSON.stringify({ ...sampleBudgets(), extra: 1 }), JSON.stringify(sampleBudgets({ maxSingleAssetBytes: 0 })), JSON.stringify(sampleBudgets({ routes: { bad: { maxBytes: 100 } } }))]) {
     assert.throws(() => parsePageAssetBudgets(invalid), /invalid|unknown|positive|must declare|expected/);

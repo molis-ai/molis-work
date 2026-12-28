@@ -3,9 +3,10 @@ import type { HostActionClients, HostActionDirectory, HostAuthorizationAccess, H
 import { activeLocale } from "@molis-ai/molis-work-host-base";
 import { projectActionLocaleReaders } from "../web-mcp-action-settings.js";
 import { resolveActionLibraryWords } from "../action-words.js";
-import { type ActionCallContext, type ActionView, type ExactActionReference, LOCAL_PERSON_ACTOR_ID, ActionError, exactBoundActionView, bindActionClient, exactActionView, workExecutorRoleOf, type ActionDefinition, type ActionNamedSkills, type BoundActionClient, type HostOfferedOriginalInput } from "@molis-ai/molis-work-contracts/platform/actions";
+import { type WorkExecutorTelling, type ActionCallContext, type ActionView, type ExactActionReference, LOCAL_PERSON_ACTOR_ID, ActionError, exactBoundActionView, bindActionClient, exactActionView, workExecutorRoleOf, type ActionDefinition, type ActionNamedSkills, type BoundActionClient, type HostOfferedOriginalInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference, HostPluginCaller } from "@molis-ai/molis-work-contracts/platform/app-host";
-import { actionKey, assistantRoundActions } from "./assistant-round-actions.js";
+import { assistantRoundActions } from "./assistant-round-actions.js";
+import { actionKey, dropUndos } from "../change-undos.js";
 import { assistantErrors } from "./assistant-errors.js";
 import { AssistantStore, ASSISTANT_STORE_NAME, type StoredWork, ASSISTANT_HOME_TABLES, readStoredWork } from "./assistant-store.js";
 import { openHomeSqliteDatabase, SQLITE_BUSY_TIMEOUT_MS, homeSqlitePath, openHomeBlockDatabase, registerHomeTables, homeTransaction } from "@molis-ai/molis-work-storage";
@@ -27,7 +28,7 @@ import { ASSISTANT_ATTACHMENT_OWNER } from "./assistant-attachments.js";
 import { assistantReceiptPrefix } from "./assistant-setting-records.js";
 import { AssistantRelations, identity } from "./assistant-relations.js";
 import { workConnectionsKey } from "./assistant-work-connections.js";
-import type { PromptUse } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import type { OwnedPrompt, PromptUse } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { currentPluginInvocation } from "@molis-ai/molis-work-plugin-runtime";
 import { SCHEDULED_REQUEST } from "./assistant-agent.js";
 import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
@@ -143,8 +144,7 @@ interface AssistantProjectLive {
 }
 
 /** Everything a work keeps under its id, the work last. Reported usage stays in the person's daily statistics. */
-const WORK_TABLES = ["assistant_rounds", "assistant_cards", "assistant_followups", "assistant_undos",
-  "assistant_unsettled", "assistant_observed", "assistant_requests", "assistant_works"] as const;
+const WORK_TABLES = ["assistant_rounds", "assistant_cards", "assistant_followups", "assistant_unsettled", "assistant_observed", "assistant_requests", "assistant_works"] as const;
 
 /** The conversation attachments a stored work or round names (uploaded files and pictures), by digest. */
 function namedAttachments(bodies: Iterable<string>, into = new Map<string, MaterialRef>()): Map<string, MaterialRef> {
@@ -187,6 +187,7 @@ export async function purgeAssistantProject(home: string, projectId: string, liv
         const id = identity(work);
         for (const related of relations.forWork(id)) relations.unlink(id, related.relation, related.object, "项目已删除");
         db.prepare("DELETE FROM assistant_settings WHERE actor_id=? AND key=?").run(work.actor_id, workConnectionsKey(work.work_id));
+        dropUndos(db, work.work_id);
         for (const table of WORK_TABLES) db.prepare(`DELETE FROM ${table} WHERE work_id = ?`).run(work.work_id);
       }
     }, "Assistant works");
@@ -201,10 +202,11 @@ export async function purgeAssistantProject(home: string, projectId: string, liv
 /** What one Assistant dispatch hands the executor beyond the action input: original text, named Skills or scheduled origin. */
 export interface ExecutorHanded {
   scheduled?: true;
+  pageInstruction?: OwnedPrompt;
   /** The pieces of work it is for (`StoredWork.handed_for`): what the executor changes meanwhile was changed for them. */
   pieces_of_work?: ActionCallContext["pieces_of_work"];
-  /** Work the person let run with nobody there begins it (S-unattended-work): nobody watches what its round does. */
-  alone?: true;
+  /** The plugin given what comes of it (`StoredWork.opened_by`): what it may not read is kept from the executor's rounds. */
+  answers_plugins?: ActionCallContext["answers_plugins"];
   roles?: { start(): TaskPromptDelivery | undefined; uses: readonly PromptUse[] };
   original?: Omit<HostOfferedOriginalInput, "action">;
   /** What the Assistant itself has a part do that another plugin took: its round there opens with these words, and they are not the person's (S-agent-handover). */
@@ -213,6 +215,8 @@ export interface ExecutorHanded {
   relayed?: RelayedWords;
   /** The delegating round's frozen named list (specs/archive/capability-pack/contract-design.md §2.3, `from: "host"`). */
   skills?: readonly SkillSelection[];
+  /** What whoever has the round started tells the person of it itself (`frozen.caller_tells`). */
+  tells?: readonly WorkExecutorTelling[];
   /** Told the Runtime conversation the round is about to begin in, before anything is given to it. */
   opened?(conversationId: string): void;
 }
@@ -225,11 +229,12 @@ interface ExecutorDelivery {
   capability_id: string;
   role: "run.start" | "run.control";
   scheduled?: typeof SCHEDULED_REQUEST;
-  alone?: true;
+  pageInstruction?: OwnedPrompt;
   task?: TaskPromptDelivery;
   supplement?: { text: string; roles: readonly PromptUse[] };
   relayed?: RelayedWords;
   opened?: ExecutorHanded["opened"];
+  tells?: ExecutorHanded["tells"];
 }
 
 type ExecutorCaller = ActionCallContext & { [delivery]?: ExecutorDelivery };
@@ -242,6 +247,12 @@ export function executorDelivery(caller?: HostPluginCaller) {
     && workExecutorRoleOf(invocation.definition.action) === stamp.role) return stamp;
 }
 
+/** The call that starts a round of work handed to a plugin: what whoever hands it over tells the person of it itself. The Host's to say, for this one call. */
+export function roundHanded(caller: ActionCallContext, { capability_id, install_id }: { readonly capability_id: string; readonly install_id: string }, tells: readonly WorkExecutorTelling[]): ActionCallContext {
+  const handed: ExecutorCaller = { ...caller, [delivery]: { install_id, role: "run.start", capability_id, tells } };
+  return handed;
+}
+
 /**
  * The person's client for one dispatch to the selected executor. The Host alone stamps, once each, what it hands over: a protected send's
  * personal original, or the words a page wrote for them, on the executor's steer (`run.control`), and the named Skills on its `run.start`, each bound to that executor's
@@ -250,7 +261,7 @@ export function executorDelivery(caller?: HostPluginCaller) {
 export function executorInputActions(host: HostPersonEntry, project: LocalHostProjectReference, permissions: readonly string[],
   handed: ExecutorHanded, pluginId: string): BoundActionClient {
   const original = handed.original && Object.freeze({ ...handed.original }), skills = handed.skills?.length ? structuredClone([...handed.skills]) : undefined;
-  const client = host.actionClient(project), current = localWebActionContext(host, project, permissions).then(caller => ({ ...caller, ...(handed.pieces_of_work?.length ? { pieces_of_work: handed.pieces_of_work } : {}) }));
+  const client = host.actionClient(project), current = localWebActionContext(host, project, permissions).then(caller => ({ ...caller, ...(handed.pieces_of_work?.length ? { pieces_of_work: handed.pieces_of_work } : {}), ...(handed.answers_plugins?.length ? { answers_plugins: handed.answers_plugins } : {}) }));
   const used = { original: false, start: false };
   /** The executor's own installation behind this action, found again in the directory: another plugin's action takes nothing. */
   const installOf = async (definition: ActionDefinition, refusal: string) => {
@@ -266,7 +277,7 @@ export function executorInputActions(host: HostPersonEntry, project: LocalHostPr
     discoverOne: async reference => client.discoverOne(await current, reference),
     invoke: async (definition, input, control, transport) => {
       const caller = await current, role = workExecutorRoleOf(definition.action);
-      if (role === "run.start" && (skills || handed.scheduled || handed.alone || handed.roles || handed.opened || handed.own_words !== undefined) && !used.start) {
+      if (role === "run.start" && (skills || handed.scheduled || handed.pageInstruction || handed.roles || handed.opened || handed.tells || handed.own_words !== undefined) && !used.start) {
         const install_id = await installOf(definition, "Round executor installation mismatch");
         if (used.start) throw new ActionError("actions.forbidden", "Executor already received this round", { text_key: "common.error.forbidden" });
         used.start = true;
@@ -275,7 +286,7 @@ export function executorInputActions(host: HostPersonEntry, project: LocalHostPr
           : { input_id: randomUUID(), text: handed.own_words, written_by: "host", occurred_at: new Date().toISOString(), install_id, action: exact(definition) };
         const context: ExecutorCaller = { ...caller, ...(named ? { named_skills: named } : {}), ...(written ? { original_input: written } : {}),
           [delivery]: { install_id, role, capability_id: definition.capability_id, task: handed.roles?.start(),
-            ...(handed.scheduled ? { scheduled: SCHEDULED_REQUEST } : {}), ...(handed.alone ? { alone: true as const } : {}), ...(handed.opened ? { opened: handed.opened } : {}) } };
+            ...(handed.scheduled ? { scheduled: SCHEDULED_REQUEST } : {}), ...(handed.pageInstruction ? { pageInstruction: handed.pageInstruction } : {}), ...(handed.opened ? { opened: handed.opened } : {}), ...(handed.tells ? { tells: handed.tells } : {}) } };
         return bindActionClient(client, () => context).invoke(definition, input, control, transport);
       }
       if (role !== "run.control" || (input as { kind?: string })?.kind !== "steer") return bindActionClient(client, () => caller).invoke(definition, input, control, transport);

@@ -233,7 +233,7 @@ test("Q02: a provider's prepare is used as it is, with no model; a sentence adde
 
   const none = await draftIntake({ target: target(), material: material({ said: "补一句" }), request_id: "req-9", prepared }, ports(), live);
   assert.deepEqual([none.basis, none.input, none.fallback?.reason], ["prepared", prepared.input, "unconfigured"], "without a model the sentence cannot be applied, and the provider's result still stands");
-  assert.match(none.fallback!.message, /先用原文的结果/u);
+  assert.match(none.fallback!.message, /未能补充草稿，已保留原有结果/u);
 });
 
 // ---- S-13: the material is data ---------------------------------------------------------------------------------

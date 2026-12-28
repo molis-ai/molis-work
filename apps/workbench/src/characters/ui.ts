@@ -1,8 +1,10 @@
 import { readFileSync } from "node:fs";
-import { icon, renderNote, renderSettingsSection, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { icon, renderNote, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { CHARACTER_IMPORT_RUNTIMES } from "@molis-ai/molis-work-contracts/modules/characters";
 import { externalTool } from "@molis-ai/molis-work-contracts/platform/external-tools";
 import type { AgentDisplayModel } from "../settings-view.js";
+import { creationDetail, creationOptions, scopeChoice } from "./creation.js";
+import { ROLE_CREATION_STYLES } from "./creation-styles.js";
 import { scriptJson } from "../plugin-directory.js";
 
 /**
@@ -19,18 +21,16 @@ export function renderMolisWorkCharactersClientScript(): string {
 export const CHARACTERS_SETTINGS_LOADER_SCRIPT = readFileSync(new URL("../../dist/characters-loader.js", import.meta.url), "utf8").trim();
 
 /**
- * The role page's arrangement (docs/design/role-scope, plan C): settings rows and sections, the right drawer, insets that open under
+ * Role settings (docs/design/role-scope, plan C): a roster, an in-place editor, insets that open under
  * what opened them, and the import and run dialogs. Every control is the board's; the source ladder and the note are its parts
  * (SOURCE_LADDER_STYLES). Tokens only.
  */
 export const CHARACTERS_STYLES = `
+  ${ROLE_CREATION_STYLES}
   .settings-content > .roles-page, .desktop-work-surface.roles-page { display: block; width: 100%; max-width: 760px; margin-inline: auto; }
   .desktop-work-surface.roles-page[hidden] { display: none; }
   .roles-page { container: plugin-stage / inline-size; }
   .roles-page .settings-heading p, .roles-hint { text-wrap: pretty; }
-  /* The page's empty list is a stage empty state: centred, its actions too (order audit, VUX-46). */
-  .roles-page .mw-empty { justify-items: center; text-align: center; }
-  .roles-page .mw-empty__actions { justify-content: center; }
   .roles-hint { margin: 4px 0 12px; color: var(--muted); font-size: 13px; line-height: 1.6; }
   .roles-page .mw-settings-section__head { flex-wrap: wrap; gap: 8px 12px; }
   .roles-page .mw-settings-section__head > h2 { margin: 0 auto 0 0; }
@@ -38,7 +38,7 @@ export const CHARACTERS_STYLES = `
   .roles-page .mw-settings-section__rows > .mw-alert { margin: 12px 0; }
   /* POLISH-30: what a section's card starts or ends with keeps clear of the card's edge. */
   .roles-page .mw-settings-section__rows > .roles-hint { margin: 0; padding: 12px 0 8px; }
-  .roles-page .mw-settings-section__rows > :is(.roles-builtin-list, .roles-inset, .mw-empty):last-child { margin-bottom: 0; padding-bottom: 8px; }
+  .roles-page .mw-settings-section__rows > :is(.roles-builtin-list, .roles-inset):last-child { margin-bottom: 0; padding-bottom: 8px; }
   .roles-page .mw-alert .mw-alert__actions { margin-top: 8px; }
   .roles-ladder { padding: 4px 0 12px; }
   /* The name and its facts keep a readable width; when the row's actions do not fit beside them, they wrap under it, right-aligned. */
@@ -87,13 +87,8 @@ export const CHARACTERS_STYLES = `
   @container plugin-stage (max-width: 760px) { .characters-row { grid-template-columns: minmax(0, 1fr) 14px; } .characters-row-meta { grid-column: 1; justify-content: flex-start; } .characters-row-chevron { grid-row: 1; grid-column: 2; } }
   .roles-link { color: var(--accent); font-size: 12px; text-underline-offset: 3px; }
   .roles-inline { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
-  dialog.roles-drawer { width: min(520px, 100vw); }
   .roles-drawer .mw-drawer__shell { display: flex; flex-direction: column; }
   .roles-drawer__head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-  .roles-drawer__title { display: flex; align-items: center; gap: 12px; min-width: 0; }
-  .roles-drawer__title .mw-avatar { flex: none; width: 40px; height: 40px; font-size: 15px; }
-  .roles-drawer__title h2 { margin: 0; font-size: 18px; overflow-wrap: anywhere; }
-  .roles-drawer__title p { margin: 2px 0 0; color: var(--muted); font-size: 12px; line-height: 1.5; }
   .roles-drawer__body { display: flex; flex-direction: column; gap: 20px; }
   .roles-dsec { display: grid; gap: 8px; min-width: 0; }
   .roles-dsec[hidden] { display: none; }
@@ -103,7 +98,6 @@ export const CHARACTERS_STYLES = `
   .roles-field[hidden] { display: none; }
   .roles-field__k { display: block; margin-bottom: 4px; color: var(--muted); font-size: 12px; }
   .roles-field :is(input, textarea) { width: 100%; }
-  .roles-field textarea { min-height: 140px; resize: vertical; line-height: 1.6; }
   .roles-drawer__notice { margin: 0; padding: 8px 20px; border-top: 1px solid var(--line); color: var(--red, var(--ink)); font-size: 12px; line-height: 1.5; overflow-wrap: anywhere; }
   .roles-drawer__notice[data-tone="info"] { color: var(--ink-soft); }
   .roles-drawer__notice:empty { display: none; }
@@ -184,7 +178,7 @@ export const renderCharacterSource = () => `<section class="roles-dsec" data-cha
 // 角色 is the Host's own page (CHR-1, decision #26) in two places (docs/design/role-scope, plan C): inside a project the settings
 // cover shows it as a stage surface (project settings › 角色: this project's default and members); Settings › 角色 draws it over the
 // personal space (the person's default and originals). The same browser program (src/browser/characters) fills both from one
-// catalog read; every edit opens the right drawer over the page and comes back to it.
+// catalog read. New and existing roles share an editor over the page and come back to it.
 export interface CharactersUiModel {
   route_prefix: string;
   /** `project`: this project's roles; `personal`: the person's own, read in the personal space. */
@@ -201,29 +195,39 @@ function renderDrawer(): string {
   return `<dialog class="mw-drawer mw-drawer--right roles-drawer" data-character-drawer aria-labelledby="roles-drawer-title">
     <form class="mw-form mw-drawer__shell" data-character-editor novalidate>
       <header class="mw-form__header roles-drawer__head" data-character-drawer-head></header>
-      <div class="mw-form__body mw-scroll roles-drawer__body">
-        <section class="roles-dsec" aria-labelledby="roles-way-title">
-          <div class="roles-dsec__head"><h3 id="roles-way-title">${uiText("workbench.roles.way")}</h3><span data-character-way-state></span></div>
-          <label class="roles-field" data-character-title-field><span class="roles-field__k">${uiText("workbench.characters.name")}</span><input class="mw-input" data-character-title autocomplete="off" placeholder="${uiText("workbench.roles.name-example")}"></label>
-          <label class="roles-field"><span class="mw-sr-only">${uiText("workbench.roles.way")}</span><textarea class="mw-input" data-character-instructions rows="7" placeholder="${uiText("workbench.roles.way-placeholder")}"></textarea></label>
-        </section>
-        <section class="roles-dsec" aria-labelledby="roles-tools-title">
-          <div class="roles-dsec__head"><h3 id="roles-tools-title">${uiText("workbench.roles.tools")}</h3><span data-character-tools-state></span></div>
-          <label class="mw-check-row"><input class="mw-check" type="checkbox" data-character-inherit checked><span>${uiText("workbench.characters.inherit-tools")}</span></label>
-          <label class="roles-field" data-character-tools-field hidden><span class="roles-field__k">${uiText("workbench.characters.limit-tools")}</span><input class="mw-input" data-character-tools placeholder="read-file, search" autocomplete="off" spellcheck="false"><small class="mw-field__hint">${uiText("workbench.characters.limit-tools-hint")}</small></label>
-          <label class="mw-check-row"><input class="mw-check" type="checkbox" data-character-actions-inherit checked><span>${uiText("workbench.characters.inherit-actions")}</span></label>
-          <div data-character-actions-field hidden><p class="mw-field__hint">${uiText("workbench.characters.limit-actions-hint")}</p><div data-character-actions-list></div></div>
-          <p class="mw-field__hint" data-character-actions-status role="status"></p>
-          <div class="roles-inline"><button class="mw-btn mw-btn--ghost mw-btn--sm" type="button" data-character-actions-refresh>${icon("refresh")}<span>${uiText("workbench.characters.refresh-directory")}</span></button><a class="roles-link" href="/settings/runtimes?client=agent%3Aprologue">${uiText("workbench.characters.manage-grants")}</a></div>
-          ${renderNote({ text: uiText.text("workbench.roles.narrow-only"), icon: "shield" })}
-        </section>
-        <section class="roles-dsec" aria-labelledby="roles-skills-title">
-          <div class="roles-dsec__head"><h3 id="roles-skills-title">${uiText("workbench.roles.skills")}</h3></div>
-          <p class="mw-field__hint">${uiText("workbench.characters.skills-hint")}</p>
-          <div data-character-skills-list></div>
-          <p class="mw-field__hint" data-character-skills-status role="status"></p>
-        </section>
-        ${renderCharacterSource()}
+      <div class="mw-form__body mw-scroll roles-drawer__body" data-character-drawer-body>
+        <div data-character-portrait aria-hidden="true"></div>
+        <div class="roles-script">
+          ${creationDetail()}
+          <section class="roles-dsec roles-compose" aria-labelledby="roles-way-title" data-character-compose>
+            <div class="roles-dsec__head"><h3 id="roles-way-title">${uiText("workbench.roles.way")}</h3></div>
+            <label class="roles-field" data-character-title-field><span class="roles-field__k">${uiText("workbench.characters.name")}</span><textarea class="mw-textarea roles-title-field" data-fit rows="1" data-character-title autocomplete="off" required placeholder="${uiText("workbench.roles.give-name")}"></textarea><span class="roles-pen">${icon("edit")}</span></label>
+            <div class="roles-follow" data-character-way-state></div>
+            <label class="roles-field roles-brief"><span class="mw-sr-only">${uiText("workbench.roles.way")}</span><textarea class="mw-textarea" data-fit data-character-instructions rows="1" placeholder="${uiText("workbench.roles.brief")}"></textarea></label>
+            <div class="roles-follow" data-character-tools-state></div>
+            ${creationOptions()}
+          </section>
+          <section class="roles-dsec" aria-labelledby="roles-tools-title" data-character-tools-section>
+            <div class="roles-dsec__head"><h3 id="roles-tools-title">${uiText("workbench.roles.tools")}</h3></div>
+            <div class="roles-ceiling">${renderNote({ text: uiText.text("workbench.roles.narrow-only"), icon: "shield" })}</div>
+            ${scopeChoice("tools")}
+            <label class="mw-check-row"><input class="mw-check" type="checkbox" data-character-inherit checked><span>${uiText("workbench.characters.inherit-tools")}</span></label>
+            <label class="roles-field" data-character-tools-field hidden><span class="roles-field__k">${uiText("workbench.characters.limit-tools")}</span><input class="mw-input" data-character-tools placeholder="read-file, search" autocomplete="off" spellcheck="false"><small class="mw-field__hint">${uiText("workbench.characters.limit-tools-hint")}</small></label>
+            ${scopeChoice("actions")}
+            <label class="mw-check-row"><input class="mw-check" type="checkbox" data-character-actions-inherit checked><span>${uiText("workbench.characters.inherit-actions")}</span></label>
+            <div data-character-actions-field hidden><p class="mw-field__hint">${uiText("workbench.characters.limit-actions-hint")}</p><div data-character-actions-list></div></div>
+            <p class="mw-field__hint" data-character-actions-status role="status"></p>
+            <div class="roles-inline"><button class="mw-btn mw-btn--ghost mw-btn--sm" type="button" data-character-actions-refresh>${icon("refresh")}<span>${uiText("workbench.characters.refresh-directory")}</span></button><a class="roles-link" href="/settings/runtimes?client=agent%3Aprologue">${uiText("workbench.characters.manage-grants")}</a></div>
+          </section>
+          <section class="roles-dsec" aria-labelledby="roles-skills-title" data-character-skills-section>
+            <div class="roles-dsec__head"><h3 id="roles-skills-title">${uiText("workbench.roles.skills")}</h3></div>
+            <p class="mw-field__hint">${uiText("workbench.characters.skills-hint")}</p>
+            <input type="search" class="mw-input" data-character-skill-search aria-label="${uiText("workbench.roles.find-skill")}" placeholder="${uiText("workbench.roles.find-skill")}">
+            <div class="mw-scroll" data-character-skills-list></div>
+            <p class="mw-field__hint" data-character-skills-status role="status"></p>
+          </section>
+          <div class="roles-source">${renderCharacterSource()}</div>
+        </div>
       </div>
       <p class="roles-drawer__notice" data-character-drawer-notice role="alert" aria-live="polite"></p>
       <footer class="mw-form__footer roles-drawer__foot" data-character-drawer-foot></footer>
@@ -237,12 +241,12 @@ export function renderCharacters(model: CharactersUiModel): string {
   const data = `data-characters data-character-scope="${personal ? "personal" : "project"}" data-character-api="${p.escape(model.route_prefix)}/api/platform/characters" data-character-runtime-names="${p.escape(RUNTIME_NAMES)}"`;
   const heading = `<header class="settings-heading"><div class="settings-heading-title"><h1 id="${personal ? "settings-title" : "roles-title"}">${uiText("workbench.characters.title")}</h1></div>
       <p>${uiText(personal ? "workbench.roles.about-personal" : "workbench.roles.about-project")}</p></header>`;
-  const builtin = personal ? renderSettingsSection({
-    title: uiText.text("workbench.characters.builtin"), id: "roles-builtin-title", className: "settings-section roles-builtin",
-    attrs: { "data-character-builtin": true, "data-character-builtin-api": "/api/agent-definitions/roles", "data-character-builtin-settings": "/settings/prompts" },
-    body: `<script type="application/json" data-agent-display-model="roles">${scriptJson(model.agent_display_model ?? {})}</script><p class="roles-hint">${uiText("workbench.characters.builtin-hint")}</p>
-      <div class="roles-builtin-list" data-character-builtin-list role="list"><p class="roles-hint mw-loading">${uiText("workbench.characters.loading")}</p></div>`,
-  }) : "";
+  const builtin = personal ? `<details class="roles-library" data-character-builtin data-character-builtin-api="/api/agent-definitions/roles" data-character-builtin-settings="/settings/prompts">
+    <summary>${uiText("workbench.characters.builtin")}${icon("chevron-down")}</summary>
+    <script type="application/json" data-agent-display-model="roles">${scriptJson(model.agent_display_model ?? {})}</script>
+    <p class="roles-hint">${uiText("workbench.characters.builtin-hint")}</p>
+    <div class="roles-builtin-list" data-character-builtin-list role="list"><p class="roles-hint mw-loading">${uiText("workbench.characters.loading")}</p></div>
+  </details>` : "";
   const body = `<style>${CHARACTERS_STYLES}</style>${heading}
     <div class="roles-body" data-character-body aria-busy="true"><p class="roles-hint mw-loading">${uiText("workbench.characters.loading")}</p></div>
     ${builtin}

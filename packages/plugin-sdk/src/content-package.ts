@@ -19,7 +19,7 @@ import { createHash } from "node:crypto";
 /** Files a code package can ship. The CLI reads the declared assets, Studio selects them from a build, and the Host checks the payload. */
 export function codePackageFiles(manifest: PluginManifest) {
   const prompts = (manifest.prompts ?? []).map(prompt => promptBodyPath(prompt.prompt_id));
-  const methods = [...(manifest.methods ?? []), ...(manifest.agent?.skills ?? [])].flatMap(method => [
+  const methods = (manifest.methods ?? []).flatMap(method => [
     ...(method.body ? [method.body] : []),
     ...(method.resources ?? []).map(resource => resource.path),
   ]);

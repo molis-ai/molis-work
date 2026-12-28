@@ -85,14 +85,14 @@ for (const end of ENDS) test(`CUI-26 ${end}: a doubtful step is checked by keybo
   const all = scenes("zh", end), page = await open(end, [drawn("zh", all.mixed)]);
   const strip = () => page.evaluate<{ count: number; state: string; words: string; buttons: string[]; focus: boolean }>(`(() => { const all = document.querySelectorAll('.mw-unsettled'), one = all[0];
     return { count: all.length, state: one.dataset.state, words: one.querySelector(':scope > span').textContent, buttons: [...one.querySelectorAll('button')].map(node => node.textContent), focus: one === document.activeElement || one.contains(document.activeElement) }; })()`);
-  assert.deepEqual({ ...await strip(), words: "" }, { count: 1, state: "open", words: "", buttons: ["核对"], focus: false });
+  assert.deepEqual({ ...await strip(), words: "" }, { count: 1, state: "open", words: "", buttons: ["核实状态"], focus: false });
   await page.evaluate("document.querySelector('[data-reading-check]').focus()");
   const top = await page.evaluate("document.querySelector('.mw-unsettled').getBoundingClientRect().top");
   for (const checked of ["checking", "settled"] as const) {
     await draw(page, [drawn("zh", { ...withBoardText("zh", () => readingChecked(say, end, checked)), asked: all.mixed.asked, answer: all.mixed.answer })]);
     const now = await strip();
     assert.deepEqual([now.count, now.state, now.focus], [1, checked, true], "the button in hand is gone, the focus is not lost");
-    assert.deepEqual(now.buttons, checked === "settled" && end === "coding" ? ["再推一次"] : [], "again only once it is known not to have happened");
+    assert.deepEqual(now.buttons, checked === "settled" && end === "coding" ? ["重新推送"] : [], "again only once it is known not to have happened");
   }
   assert.equal(await page.evaluate("document.querySelector('.mw-unsettled').getBoundingClientRect().top"), top);
   assert.equal(await page.evaluate("document.querySelectorAll('.mw-made__item[data-attention]').length"), 0, "never also a failure");

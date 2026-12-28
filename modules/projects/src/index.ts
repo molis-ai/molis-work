@@ -211,3 +211,11 @@ export {
 } from "./project-guidance.js";
 export { PROJECT_RUNTIME_SETTINGS_SCHEMA_SQL, ProjectRuntimeSettings } from "./runtime-settings.js";
 export { defaultInitialProjectPluginIds, type DefaultProjectPluginCatalogEntry } from "./project-service.js";
+export {
+  createRuntimeContextBindingTables, createRuntimeContextSetupRequestTable, createRuntimeContextSuggestionRejectionTable,
+} from "./runtime-bindings/context-bindings.js";
+export { createRuntimeProjectBindingValidation, type RuntimeProjectBindingValidation } from "./runtime-bindings/project-binding-validation.js";
+export {
+  createRuntimeContextModule, type RuntimeContextModuleOptions, type RuntimeProjectSetupPorts,
+} from "./runtime-bindings/runtime-context-module.js";
+export type { RuntimeProjectBindingPorts } from "./runtime-bindings/project-binding-commands.js";

@@ -1,4 +1,3 @@
-import type { WorkExecutorTelling } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { MaterialText } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { codingText } from "./words.js";
@@ -34,8 +33,6 @@ export interface CodingRound {
     readonly unavailable?: true;
   };
   readonly resumes?: "wait" | "parked_question_answered";
-  /** What whoever handed this work over tells the person of it themselves, and of what goes on from it. */
-  readonly caller_tells?: readonly WorkExecutorTelling[];
   /** The round runs in a Host worktree of its folder: what is named with @ is read there by the round itself, at its start and in a supplement. */
   readonly in_worktree?: true;
   /** The round goes on from an unfinished one; `line` is what the continuation says it picks up. */
@@ -115,7 +112,7 @@ export function goneOn(storage: Storage | undefined, { frozen, turns }: AgentRun
   if (!goes_on) return undefined;
   const words = codingText(answered ? "coding.turn.answer-received" : "coding.turn.wait-ended"), served = before?.replay?.reask ? undefined : before;
   const opening = turns.find(turn => turn.kind === "user" && !turn.steer)?.text;
-  return { request: served?.origin_task || words, origin_task: served?.origin_task || words, ...(served?.model_origin ? { model_origin: served.model_origin } : {}), resumes: answered ? "parked_question_answered" : "wait", ...(before?.caller_tells ? { caller_tells: before.caller_tells } : {}),
+  return { request: served?.origin_task || words, origin_task: served?.origin_task || words, ...(served?.model_origin ? { model_origin: served.model_origin } : {}), resumes: answered ? "parked_question_answered" : "wait",
     ...(directories?.execution.kind === "worktree" ? { in_worktree: true as const } : {}), replay: answered || !opening ? { unavailable: true } : { opening: { text: opening } } };
 }
 

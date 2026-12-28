@@ -21,7 +21,7 @@ import {
 import { CONNECTOR_PROVIDER_ID } from "@molis-ai/molis-work-contracts/services/connector-host";
 import { PLUGIN_CONNECTIONS_PERMISSION } from "@molis-ai/molis-work-contracts/platform/plugin-connections";
 import { PLUGIN_CONSENT_PERMISSIONS, PLUGIN_CONSENT_PROVIDER_ID } from "./installed-plugin-consent-actions.js";
-import { NOTIFICATIONS_PROVIDER, QUIET_ACTIONS } from "./notifications/quiet.js";
+import { NOTIFICATIONS_PROVIDER, QUIET_ACTIONS } from "./notifications/http.js";
 import { ASSISTANT_RULES_PROVIDER, ASSISTANT_FOLLOW_UP_ACTIONS, assistantThreadActions } from "./assistant/assistant-line-actions.js";
 import { FUNCTIONS_PROVIDER_ID, functionsActions, functionAuthoringActions, functionContextActions, functionNamesakeActions } from "@molis-ai/molis-work-module-judgment-rules";
 import { projectRuntimeSettingOwner, runtimeSettingsActions } from "./project-guidance-actions.js";
@@ -185,11 +185,35 @@ function localWebCaller(reference: LocalHostProjectReference | undefined, builti
   return { caller, sessionCurrent };
 }
 
+async function inspectLocalWebActionMetadata(
+  host: HostPersonEntry,
+  caller: ActionCallContext,
+  reference: LocalHostProjectReference | undefined,
+  lookupOne: ActionReference | undefined,
+  entry: LocalWebEntry,
+): Promise<readonly LocalActionMetadata[]> {
+  if (lookupOne && !entry.stage_read && host.inspectPreparedOneActionMetadata) {
+    let one: LocalActionMetadata | undefined;
+    try {
+      one = await host.inspectPreparedOneActionMetadata(caller, lookupOne, reference);
+    } catch (error) {
+      if (!lookupOne.provider_id && error instanceof ActionError && error.code === "actions.provider_ambiguous") {
+        return host.inspectPreparedActionMetadata(caller, reference);
+      }
+      throw error;
+    }
+    if (!one) return [];
+    if (!one.action.required_actions?.length && !one.action.required_roles?.length) return [one];
+  }
+  return host.inspectPreparedActionMetadata(caller, reference);
+}
+
 async function localWebActionContextWithCatalog(host: HostPersonEntry, reference: LocalHostProjectReference | undefined,
-  builtinPermissions: readonly string[], signal?: AbortSignal, entry: LocalWebEntry = {}): Promise<{ caller: ActionCallContext; catalog: readonly LocalActionMetadata[] }> {
+  builtinPermissions: readonly string[], signal?: AbortSignal, entry: LocalWebEntry = {},
+  lookupOne?: ActionReference): Promise<{ caller: ActionCallContext; catalog: readonly LocalActionMetadata[] }> {
   const { caller, sessionCurrent } = localWebCaller(reference, builtinPermissions, signal, entry);
   // Inspection activates the actual project providers. Metadata alone never supplies a grant.
-  const catalog = await host.inspectPreparedActionMetadata(caller, reference);
+  const catalog = await inspectLocalWebActionMetadata(host, caller, reference, lookupOne, entry);
   signal?.throwIfAborted();
   const repository = reference ? await host.withProject(reference, runtime => pluginInstallRecords(runtime.store.db)) : undefined;
   return { caller: localWebAuthority(host, reference, caller, sessionCurrent, catalog, repository, host.shelf?.records() ?? [], entry), catalog };
@@ -473,7 +497,8 @@ function boundLocalWebClient(host: HostPersonEntry, reference: LocalHostProjectR
   let context: Promise<{ caller: ActionCallContext; catalog: readonly LocalActionMetadata[] }> | undefined;
   // Provenance belongs to this authenticated entry; it grants no permissions and never comes from an action input.
   const asEntry = (caller: ActionCallContext): ActionCallContext => entry.user_action ? { ...caller, user_action: entry.user_action() } : caller;
-  const current = () => context ??= localWebActionContextWithCatalog(host, reference, builtinPermissions, entry.signal, entry)
+  const lookupOne = single && !entry.stage_read ? { capability_id: single.capability_id } : undefined;
+  const current = () => context ??= localWebActionContextWithCatalog(host, reference, builtinPermissions, entry.signal, entry, lookupOne)
     .then(snapshot => ({ caller: narrow(snapshot.caller), catalog: snapshot.catalog }))
     .catch(error => { context = undefined; throw error; });
   const entrance = (caller: ActionCallContext, action: ActionReference) => {

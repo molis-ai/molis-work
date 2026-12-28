@@ -1,6 +1,6 @@
 # Package boundary rules
 
-Status: current (confirmed in F1). There are **75 workspace packages** today: 74 runtime, plugin, core and tooling packages plus the development-only `tooling/design-board`.
+Status: current (confirmed in F1). The authoritative workspace package list lives in [`scripts/workspace-packages.mjs`](../../scripts/workspace-packages.mjs) (checked against §7 by `node scripts/gates/package-inventory.mjs --check`, including the development-only `tooling/design-board`).
 Fact owners and maturity of each package: [`docs/SSOT-MATRIX.md`](../SSOT-MATRIX.md). Layer, status and manual review records: [Current package inventory](#7-current-package-inventory). The red lines that need the user first are in [`AGENTS.md`](../../AGENTS.md), the safety floors in [Security invariants](SECURITY-INVARIANTS.md), and the five most frequent architecture choices and code governance in [Code quality and anti-corruption rules](CODE-QUALITY-AND-ANTICORRUPTION.md).
 
 ## 1. Dependency direction
@@ -260,92 +260,87 @@ This table carries on the records generated on 2026-10-26 from the #1295 closing
 
 | Package | Layer | Source files | Lines | Largest file | Public entries | Internal deps | Depended on by | Status | Planned depth | Review |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| `apps/desktop` | app | 5 | 478 | `shell.ts` 224 | 1 | 6 | 0 | in use | medium | reviewed |
-| `apps/local-host` | app | 429 | 126,912 | `agent-host-composition.ts` 1,010 | 2 | 49 | 1 | in use | deep | pending |
-| `apps/mcp` | app | 6 | 1,020 | `runtime-context-tools.ts` 269 | 1 | 2 | 1 | in use | medium | reviewed |
-| `apps/workbench` | app | 411 | 118,478 | `browser/shell/tab-workspace-menus.ts` 798 | 4 | 7 | 1 | in use | deep | reviewed |
-| `horizontal/account` | horizontal | 9 | 3,491 | `client.ts` 750 | 1 | 2 | 1 | in use | medium | pending |
-| `horizontal/agent-host` | horizontal | 91 | 32,917 | `adapters/prologue-work-graphs.ts` 827 | 2 | 5 | 4 | in use | deep | pending |
-| `horizontal/appearance` | horizontal | 3 | 572 | `index.ts` 244 | 1 | 5 | 1 | in use | shallow | pending |
-| `horizontal/blueprints` | horizontal | 3 | 946 | `adopt.ts` 501 | 1 | 4 | 1 | in use | shallow | pending |
-| `horizontal/browser` | horizontal | 15 | 2,204 | `browser-page.ts` 683 | 1 | 5 | 1 | in use | medium | pending |
-| `horizontal/computer` | horizontal | 11 | 2,528 | `computer-driver.ts` 574 | 2 | 4 | 1 | in use | medium | pending |
-| `horizontal/voice` | horizontal | 4 | 287 | `voice-input.ts` 178 | 1 | 1 | 1 | in use | shallow | pending |
-| `horizontal/code-intelligence` | horizontal | 5 | 1,324 | `code-intelligence.ts` 520 | 2 | 2 | 2 | in use | medium | pending |
-| `horizontal/connectors` | horizontal | 30 | 10,967 | `store-connections.ts` 792 | 2 | 13 | 2 | in use | medium | pending |
-| `horizontal/evaluation` | horizontal | 15 | 4,746 | `rules.ts` 627 | 2 | 3 | 1 | in use | medium | pending |
-| `horizontal/knowledge` | horizontal | 6 | 1,868 | `index.ts` 636 | 1 | 3 | 1 | in use | shallow | pending |
-| `horizontal/installer` | horizontal | 19 | 4,526 | `runtime-config-adapters.ts` 538 | 2 | 7 | 1 | in use | medium | pending |
-| `horizontal/mainline` | horizontal | 2 | 1,095 | `items.ts` 639 | 1 | 3 | 1 | in use | shallow | pending |
-| `horizontal/models` | horizontal | 11 | 3,281 | `managed-models.ts` 808 | 1 | 8 | 1 | in use | medium | pending |
-| `horizontal/materials` | horizontal | 21 | 4,017 | `ooxml-archive.ts` 542 | 2 | 6 | 1 | in use | medium | pending |
-| `horizontal/memory` | horizontal | 19 | 6,154 | `scope-commands.ts` 542 | 1 | 3 | 1 | in use | medium | reviewed |
-| `horizontal/observation` | horizontal | 13 | 3,957 | `management-actions.ts` 632 | 1 | 3 | 1 | in use | medium | pending |
-| `horizontal/permissions` | horizontal | 5 | 1,953 | `permission-service.ts` 704 | 1 | 4 | 2 | in use | medium | pending |
-| `horizontal/placement` | horizontal | 7 | 2,712 | `publishing.ts` 663 | 1 | 3 | 1 | in use | medium | reviewed |
-| `horizontal/attention` | horizontal | 5 | 675 | `reader.ts` 264 | 1 | 5 | 1 | in use | shallow | pending |
+| `apps/desktop` | app | 5 | 528 | `shell.ts` 275 | 1 | 6 | 0 | in use | medium | reviewed |
+| `apps/local-host` | app | 439 | 128,531 | `plugin-host-services.ts` 796 | 2 | 48 | 1 | in use | deep | pending |
+| `apps/mcp` | app | 6 | 1,011 | `runtime-context-tools.ts` 268 | 1 | 2 | 1 | in use | medium | reviewed |
+| `apps/workbench` | app | 554 | 136,106 | `browser/shell/initialization.ts` 799 | 5 | 7 | 1 | in use | deep | reviewed |
+| `horizontal/account` | horizontal | 9 | 3,527 | `client.ts` 750 | 1 | 2 | 2 | in use | medium | pending |
+| `horizontal/agent-host` | horizontal | 141 | 41,790 | `adapters/prologue-recovery.ts` 697 | 2 | 6 | 3 | in use | deep | pending |
+| `horizontal/appearance` | horizontal | 3 | 573 | `index.ts` 245 | 1 | 5 | 1 | in use | shallow | pending |
+| `horizontal/attention` | horizontal | 5 | 676 | `reader.ts` 265 | 1 | 5 | 1 | in use | shallow | pending |
+| `horizontal/blueprints` | horizontal | 7 | 1,772 | `store.ts` 434 | 1 | 4 | 1 | in use | shallow | pending |
+| `horizontal/browser` | horizontal | 20 | 2,800 | `page-cdp.ts` 471 | 2 | 5 | 1 | in use | medium | pending |
+| `horizontal/code-intelligence` | horizontal | 5 | 1,318 | `lsp-client.ts` 516 | 2 | 3 | 2 | in use | medium | pending |
+| `horizontal/computer` | horizontal | 11 | 2,402 | `computer-driver.ts` 578 | 2 | 4 | 1 | in use | medium | pending |
+| `horizontal/connectors` | horizontal | 32 | 11,499 | `store-connections.ts` 784 | 2 | 13 | 2 | in use | medium | pending |
+| `horizontal/evaluation` | horizontal | 17 | 4,134 | `rules.ts` 657 | 2 | 3 | 1 | in use | medium | pending |
+| `horizontal/installer` | horizontal | 19 | 4,549 | `runtime-config-adapters.ts` 540 | 2 | 7 | 1 | in use | medium | pending |
+| `horizontal/knowledge` | horizontal | 7 | 2,158 | `index.ts` 661 | 1 | 3 | 1 | in use | shallow | pending |
+| `horizontal/mainline` | horizontal | 4 | 1,309 | `items.ts` 791 | 1 | 3 | 1 | in use | shallow | pending |
+| `horizontal/materials` | horizontal | 21 | 4,327 | `ooxml-archive.ts` 598 | 2 | 5 | 2 | in use | medium | pending |
+| `horizontal/memory` | horizontal | 29 | 7,377 | `forgetting.ts` 494 | 1 | 3 | 2 | in use | medium | reviewed |
+| `horizontal/models` | horizontal | 14 | 3,428 | `host-complete-text.ts` 796 | 2 | 8 | 1 | in use | medium | pending |
 | `horizontal/notifications` | horizontal | 2 | 363 | `index.ts` 323 | 1 | 3 | 1 | in use | medium | pending |
-| `horizontal/plugin-studio` | horizontal | 9 | 2,036 | `build.ts` 465 | 2 | 3 | 2 | in use | medium | reviewed |
-| `horizontal/prompts` | horizontal | 3 | 739 | `index.ts` 528 | 1 | 4 | 3 | in use | shallow | pending |
-| `horizontal/runtime-host` | horizontal | 3 | 808 | `adapters/terminal-pty.ts` 633 | 1 | 1 | 6 | in use | shallow | reviewed |
-| `horizontal/scheduler` | horizontal | 1 | 369 | `index.ts` 369 | 1 | 3 | 1 | in use | medium | reviewed |
-| `horizontal/search` | horizontal | 4 | 1,654 | `search-sync.ts` 574 | 1 | 3 | 1 | in use | medium | reviewed |
-| `horizontal/sessions` | horizontal | 19 | 7,952 | `adapters/shared.ts` 759 | 1 | 5 | 1 | in use | medium | pending |
-| `horizontal/surfaces` | horizontal | 8 | 1,740 | `stores.ts` 520 | 1 | 2 | 1 | in use | medium | pending |
-| `modules/acceptance` | module | 3 | 886 | `replica.ts` 403 | 1 | 4 | 1 | in use | shallow | pending |
-| `modules/artifacts` | module | 14 | 3,285 | `artifact-actions.ts` 364 | 1 | 2 | 2 | in use | medium | pending |
-| `modules/characters` | module | 7 | 1,372 | `roles.ts` 386 | 1 | 4 | 1 | in use | shallow | reviewed |
+| `horizontal/observation` | horizontal | 13 | 3,962 | `management-actions.ts` 635 | 1 | 3 | 2 | in use | medium | pending |
+| `horizontal/permissions` | horizontal | 5 | 1,985 | `permission-service.ts` 736 | 1 | 4 | 2 | in use | medium | pending |
+| `horizontal/placement` | horizontal | 7 | 2,754 | `operations.ts` 697 | 1 | 3 | 1 | in use | medium | reviewed |
+| `horizontal/plugin-studio` | horizontal | 13 | 2,419 | `actions.ts` 540 | 2 | 5 | 2 | in use | medium | reviewed |
+| `horizontal/prompts` | horizontal | 3 | 737 | `index.ts` 528 | 1 | 4 | 3 | in use | shallow | pending |
+| `horizontal/runtime-host` | horizontal | 5 | 1,018 | `adapters/terminal-pty.ts` 573 | 1 | 2 | 6 | in use | shallow | reviewed |
+| `horizontal/scheduler` | horizontal | 1 | 702 | `index.ts` 702 | 1 | 3 | 1 | in use | medium | reviewed |
+| `horizontal/search` | horizontal | 4 | 1,645 | `search-sync.ts` 576 | 1 | 3 | 2 | in use | medium | reviewed |
+| `horizontal/sessions` | horizontal | 19 | 8,077 | `adapters/shared.ts` 759 | 1 | 5 | 1 | in use | medium | pending |
+| `horizontal/surfaces` | horizontal | 8 | 1,794 | `stores.ts` 520 | 1 | 2 | 1 | in use | medium | pending |
+| `horizontal/voice` | horizontal | 2 | 285 | `voice-input.ts` 280 | 1 | 2 | 1 | in use | shallow | pending |
+| `modules/acceptance` | module | 3 | 962 | `replica.ts` 438 | 1 | 4 | 1 | in use | shallow | pending |
+| `modules/artifacts` | module | 14 | 3,279 | `artifact-actions.ts` 366 | 1 | 2 | 2 | in use | medium | pending |
+| `modules/characters` | module | 7 | 1,529 | `roles.ts` 516 | 1 | 4 | 1 | in use | shallow | reviewed |
 | `modules/context-ledger` | module | 3 | 534 | `replication.ts` 196 | 1 | 1 | 1 | in use | shallow | reviewed |
-| `modules/judgment-rules` | module | 9 | 1,686 | `records.ts` 387 | 1 | 4 | 1 | in use | medium | reviewed |
-| `modules/local-collab` | module | 10 | 1,500 | `im/index.ts` 507 | 1 | 3 | 2 | in use | medium | reviewed |
-| `modules/private-work-context` | module | 5 | 1,198 | `context-bindings.ts` 409 | 1 | 2 | 1 | in use | medium | reviewed |
-| `modules/projects` | module | 12 | 2,937 | `project-guidance.ts` 548 | 1 | 3 | 1 | in use | medium | reviewed |
-| `modules/shelf` | module | 50 | 9,902 | `surface/styles.ts` 598 | 4 | 2 | 3 | in use | medium | reviewed |
-| `modules/sync-replication` | module | 17 | 3,750 | `sync-cycle.ts` 640 | 2 | 5 | 1 | in use | deep | pending |
-| `packages/contracts` | foundation | 156 | 41,120 | `platform/ui.ts` 980 | 126 | 0 | 74 | in use | deep | pending |
-| `packages/design-system` | foundation | 64 | 16,261 | `styles/craft-finish.ts` 1,074 | 9 | 2 | 4 | in use | deep | reviewed |
-| `packages/host-base` | foundation | 21 | 3,022 | `ui-error-words.ts` 521 | 2 | 6 | 10 | in use | medium | pending |
-| `packages/kernel` | foundation | 12 | 2,840 | `action-execution-context.ts` 435 | 1 | 2 | 5 | in use | deep | reviewed |
-| `packages/plugin-runtime` | foundation | 27 | 10,005 | `runtime-rules.ts` 702 | 2 | 2 | 4 | in use | deep | pending |
-| `packages/plugin-sdk` | foundation | 103 | 27,876 | `browser.ts` 794 | 25 | 1 | 68 | in use | medium | pending |
-| `packages/storage` | foundation | 19 | 5,878 | `adapters/file-secret-store.ts` 676 | 1 | 2 | 32 | in use | medium | reviewed |
-| `packages/sync-journal` | foundation | 4 | 1,064 | `replica.ts` 666 | 1 | 3 | 10 | in use | medium | pending |
-| `packages/test-kit` | foundation | 8 | 2,200 | `boundaries.ts` 762 | 4 | 3 | 0 | non-product | medium | reviewed |
-| `packages/ui-host` | foundation | 7 | 1,440 | `request-client.ts` 423 | 3 | 2 | 3 | in use | shallow | reviewed |
-| `plugins/native/coding` | plugin | 115 | 27,684 | `styles.ts` 845 | 4 | 2 | 1 | Runtime | deep | reviewed |
-| `plugins/native/cognia` | plugin | 19 | 3,276 | `browser/reading.ts` 385 | 2 | 2 | 0 | Runtime | medium | reviewed |
-| `plugins/native/dataset` | plugin | 17 | 3,080 | `store.ts` 645 | 3 | 2 | 0 | Runtime | medium | pending |
-| `plugins/native/diff` | plugin | 8 | 887 | `comparison.ts` 229 | 3 | 2 | 1 | Runtime | shallow | reviewed |
-| `plugins/native/feed` | plugin | 61 | 12,382 | `store/listener.ts` 799 | 4 | 2 | 0 | Runtime | deep | pending |
-| `plugins/native/form` | plugin | 18 | 3,742 | `store.ts` 668 | 3 | 2 | 0 | Runtime | medium | reviewed |
-| `plugins/native/git` | plugin | 25 | 5,867 | `operations.ts` 704 | 2 | 2 | 0 | Runtime | medium | reviewed |
-| `plugins/native/goals` | plugin | 104 | 29,001 | `browser/factory.ts` 782 | 6 | 2 | 0 | Runtime | deep | pending |
-| `plugins/native/images` | plugin | 21 | 3,593 | `service.ts` 551 | 3 | 2 | 0 | Runtime | medium | pending |
-| `plugins/native/inbox` | plugin | 15 | 3,375 | `actions.ts` 505 | 2 | 2 | 0 | Runtime | medium | pending |
-| `plugins/native/issues` | plugin | 16 | 2,502 | `browser/detail.ts` 494 | 2 | 2 | 0 | Runtime | shallow | reviewed |
-| `plugins/native/jelly` | plugin | 15 | 3,413 | `browser/client.ts` 593 | 3 | 2 | 0 | Runtime | medium | pending |
-| `plugins/native/lingguang` | plugin | 14 | 2,630 | `store.ts` 473 | 3 | 2 | 0 | Runtime | medium | reviewed |
-| `plugins/native/pages` | plugin | 67 | 20,593 | `styles.ts` 1,114 | 4 | 2 | 0 | Runtime | deep | pending |
-| `plugins/native/ppt` | plugin | 18 | 3,164 | `store.ts` 413 | 3 | 2 | 0 | Runtime | medium | pending |
-| `plugins/native/risk` | plugin | 13 | 2,452 | `browser/client.ts` 681 | 2 | 2 | 0 | Runtime | medium | pending |
-| `plugins/native/schedule` | plugin | 27 | 4,971 | `actions.ts` 445 | 2 | 2 | 0 | Runtime | medium | pending |
-| `plugins/native/todo` | plugin | 29 | 5,990 | `organize.ts` 597 | 3 | 2 | 0 | Runtime | medium | pending |
-| `plugins/native/work-brief` | plugin | 13 | 2,707 | `briefs.ts` 680 | 2 | 2 | 0 | Runtime | medium | reviewed |
-| `plugins/native/workflows` | plugin | 23 | 5,649 | `browser/flow.ts` 688 | 2 | 2 | 0 | Runtime | medium | pending |
-| `plugins/official-integrations/catalog` | plugin | 116 | 10,149 | `services/github/provider.ts` 646 | 2 | 2 | 0 | Runtime | medium | reviewed |
-| `tooling/design-board` | tooling | 22 | 8,428 | `catalog.ts` 651 | 1 | 6 | 0 | in use | medium | reviewed |
-| `tooling/plugin-cli` | tooling | 6 | 1,271 | `pack.ts` 660 | 1 | 4 | 0 | in use | shallow | reviewed |
-| `tooling/translation-check` | tooling | 3 | 1,710 | `scan.ts` 965 | 1 | 2 | 1 | in use | medium | pending |
+| `modules/judgment-rules` | module | 9 | 1,785 | `records.ts` 382 | 1 | 4 | 1 | in use | medium | reviewed |
+| `modules/local-collab` | module | 13 | 1,895 | `im/index.ts` 665 | 1 | 3 | 2 | in use | medium | reviewed |
+| `modules/projects` | module | 17 | 4,132 | `project-guidance.ts` 548 | 1 | 3 | 1 | in use | medium | reviewed |
+| `modules/shelf` | module | 57 | 10,840 | `surface/styles.ts` 630 | 4 | 3 | 3 | in use | medium | reviewed |
+| `modules/sync-replication` | module | 17 | 3,832 | `sync-cycle.ts` 692 | 2 | 5 | 1 | in use | deep | pending |
+| `packages/contracts` | foundation | 158 | 43,909 | `platform/ui.ts` 1,013 | 127 | 0 | 74 | in use | deep | pending |
+| `packages/design-system` | foundation | 72 | 17,232 | `styles/craft-finish.ts` 1,016 | 10 | 2 | 4 | in use | deep | reviewed |
+| `packages/host-base` | foundation | 15 | 3,262 | `ui-error-words.ts` 518 | 3 | 6 | 14 | in use | medium | pending |
+| `packages/kernel` | foundation | 12 | 2,863 | `action-execution-context.ts` 442 | 1 | 2 | 6 | in use | deep | reviewed |
+| `packages/plugin-runtime` | foundation | 26 | 9,866 | `runtime-rules.ts` 702 | 2 | 3 | 6 | in use | deep | pending |
+| `packages/plugin-sdk` | foundation | 130 | 31,126 | `host-declarations.ts` 733 | 28 | 1 | 69 | in use | medium | pending |
+| `packages/storage` | foundation | 19 | 5,989 | `sqlite-connection.ts` 686 | 1 | 2 | 32 | in use | medium | reviewed |
+| `packages/sync-journal` | foundation | 4 | 1,131 | `replica.ts` 738 | 1 | 3 | 12 | in use | medium | pending |
+| `packages/test-kit` | foundation | 8 | 2,302 | `boundaries.ts` 771 | 4 | 3 | 0 | non-product | medium | reviewed |
+| `packages/ui-host` | foundation | 7 | 1,458 | `request-client.ts` 431 | 3 | 2 | 4 | in use | shallow | reviewed |
+| `plugins/native/coding` | plugin | 117 | 25,149 | `store.ts` 705 | 4 | 2 | 1 | Runtime | deep | reviewed |
+| `plugins/native/cognia` | plugin | 20 | 3,696 | `store.ts` 459 | 2 | 2 | 0 | Runtime | medium | reviewed |
+| `plugins/native/dataset` | plugin | 22 | 3,970 | `store.ts` 780 | 3 | 2 | 0 | Runtime | medium | pending |
+| `plugins/native/diff` | plugin | 8 | 893 | `comparison.ts` 229 | 3 | 2 | 1 | Runtime | shallow | reviewed |
+| `plugins/native/feed` | plugin | 70 | 13,704 | `browser/workbench.ts` 557 | 4 | 2 | 0 | Runtime | deep | pending |
+| `plugins/native/form` | plugin | 20 | 4,186 | `store.ts` 703 | 3 | 2 | 0 | Runtime | medium | reviewed |
+| `plugins/native/git` | plugin | 45 | 10,355 | `vcs.ts` 527 | 2 | 2 | 0 | Runtime | medium | reviewed |
+| `plugins/native/goals` | plugin | 114 | 29,891 | `goal-styles.ts` 745 | 6 | 2 | 0 | Runtime | deep | pending |
+| `plugins/native/images` | plugin | 20 | 2,911 | `service.ts` 432 | 3 | 2 | 0 | Runtime | medium | pending |
+| `plugins/native/inbox` | plugin | 15 | 3,246 | `actions.ts` 541 | 2 | 2 | 0 | Runtime | medium | pending |
+| `plugins/native/issues` | plugin | 16 | 2,524 | `browser/detail.ts` 494 | 2 | 2 | 0 | Runtime | shallow | reviewed |
+| `plugins/native/jelly` | plugin | 16 | 3,744 | `browser/client.ts` 755 | 3 | 2 | 0 | Runtime | medium | pending |
+| `plugins/native/lingguang` | plugin | 14 | 2,655 | `store.ts` 479 | 3 | 2 | 0 | Runtime | medium | reviewed |
+| `plugins/native/pages` | plugin | 81 | 22,661 | `styles.ts` 1,119 | 4 | 2 | 0 | Runtime | deep | pending |
+| `plugins/native/ppt` | plugin | 26 | 4,704 | `store.ts` 605 | 3 | 2 | 0 | Runtime | medium | pending |
+| `plugins/native/risk` | plugin | 13 | 2,573 | `browser/client.ts` 761 | 2 | 2 | 0 | Runtime | medium | pending |
+| `plugins/native/schedule` | plugin | 14 | 1,847 | `browser/client.ts` 329 | 2 | 2 | 0 | Runtime | medium | pending |
+| `plugins/native/todo` | plugin | 37 | 7,335 | `organize.ts` 636 | 3 | 2 | 0 | Runtime | medium | pending |
+| `plugins/native/work-brief` | plugin | 14 | 2,853 | `briefs.ts` 699 | 2 | 2 | 0 | Runtime | medium | reviewed |
+| `plugins/native/workflows` | plugin | 34 | 6,227 | `browser/client.ts` 785 | 2 | 2 | 0 | Runtime | medium | pending |
+| `plugins/official-integrations/catalog` | plugin | 119 | 11,100 | `services/github/provider.ts` 586 | 2 | 2 | 0 | Runtime | medium | reviewed |
+| `tooling/design-board` | tooling | 25 | 8,675 | `catalog.ts` 621 | 1 | 6 | 0 | in use | medium | reviewed |
+| `tooling/plugin-cli` | tooling | 7 | 1,341 | `pack.ts` 549 | 2 | 4 | 1 | in use | shallow | reviewed |
+| `tooling/translation-check` | tooling | 3 | 1,715 | `scan.ts` 965 | 1 | 2 | 2 | in use | medium | pending |
 
 ## 8. End state of batch 113 and the five main chains
 
 Where each package went when batch 113 finished, with each package's single responsibility and fact owner, is written package by package in the [end-state package list](../../specs/slimming-and-unified-permissions/end-state-packages.md). Each batch 113 sub-PR is accepted against it, and `113-8` only reconciles (master spec §7.1). Section 7 is still the current inventory: when a package is removed or merged, the PR that does it changes that package's row in section 7 at the same time.
 
-**Package count:** batch 113 started with 75 workspace packages; there are now **76 workspace packages** (including `horizontal/notifications`, added in 125-3a, `horizontal/attention`, split out of `apps/local-host` on 2026-12-26 (user decision 2026-12-24), `horizontal/voice`, added in 120-2, `packages/sync-journal`, `tooling/translation-check` added in 127-4c, `horizontal/code-intelligence` split out of the Host in `62-4B-2a`, and `packages/host-base`, `horizontal/browser`, `horizontal/computer`, `horizontal/materials` and `horizontal/installer`, which `62-4B-2e` split out of `apps/local-host`, `horizontal/connectors`, which `62-4B-2f` split out of it, and `horizontal/models`, split out of it on 2026-12-23. `packages/plugin-sandbox`, `packages/im-ui`, `horizontal/home`, `horizontal/evidence`, `horizontal/connector-host`, `horizontal/person-settings`, `horizontal/automation-recommender`, `horizontal/kit`, `modules/attention-resumption` (its rules came back out as `horizontal/attention`), `apps/cli`, and `apps/server` were removed or merged into their sole consumers, and the official integrations were merged from 4 into 1; `BLIND-27` split the component board out of `packages/design-system/src/board` into the development-only tool package `tooling/design-board`, which hangs only on `devDependencies` and enters neither production nor desktop packaging).
-
-- **5 removed or moved into the Host or storage:** `packages/plugin-sandbox` (removed), `packages/im-ui` (removed), `horizontal/home` (removed), `horizontal/evidence` (merged into `packages/storage`), `horizontal/connector-host` (merged into `apps/local-host`).
-- **Small single-consumer packages merged (`BLIND-28` & Phase 2C B-01):** `horizontal/automation-recommender` and `horizontal/person-settings` were merged into `apps/local-host` (`67 → 65` packages). In Phase 2C B-01, the 4 thinnest single-consumer packages were folded into their sole runtime consumers (`70 → 66` packages): `horizontal/kit` (`apps/local-host/src/kit-catalog.ts`), `modules/attention-resumption`, `apps/cli` (`apps/local-host/src/cli-protocol.ts`), and `apps/server` (`apps/desktop/src/server.ts`).
-- **Development-only package isolated (`BLIND-27`):** the component board `packages/design-system/src/board` moved out into the development-only package `tooling/design-board` (`65 → 66` workspace packages; listed only in `devDependencies`, excluded from the production, Home and desktop payloads).
+**Package inventory:** the authoritative package list is [`scripts/workspace-packages.mjs`](../../scripts/workspace-packages.mjs), verified against §7 by `node scripts/gates/package-inventory.mjs --check` (`horizontal/attention` split out of `apps/local-host` on 2026-12-26 under user decision 2026-12-24; `tooling/design-board` is development-only, listed under `devDependencies` and excluded from production, Home and desktop payloads).
 - **Merging and runtime loading:**
   - The three official integration packages GitHub, Gmail and RSS were merged into `plugins/official-integrations/catalog` (done), and with Wave B2 (PR `#2754` / `#2756`) became a standard ExtensionHost integration package that is loaded dynamically at runtime (`apps/local-host` no longer imports it statically, so the static import reachability column of `package-inventory.mjs` shows "non-product");
   - The Skills that ship with the system all moved into the `plugins/content/` content package system (SLIM-09, done).

@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { format, installTextForTest, say, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import type { PullDetail, PullMessage, PullSummary, PullTalk } from "../plugins/native/git/src/pull-schemas.js";
-import { pagePack, withPageText } from "./fixtures/page-text.js";
+import type { PullDetail, PullMessage, PullSummary, PullTalk } from "../plugins/native/git/src/schemas.js";
+import { pagePack, pageText, withPageText } from "./fixtures/page-text.js";
 
 // The page's modules read the page's own words once, as they load.
 Object.assign(globalThis, { t: uiText, say, format });
@@ -19,56 +19,80 @@ const message = (more: Partial<PullMessage> = {}): PullMessage => ({ id: "c1", b
 const thread = (more: Partial<PullTalk["threads"][number]> = {}): PullTalk["threads"][number] => ({ id: "t1", comment_id: 77, can_reply: true, can_resolve: true, path: "src/order.ts", line: 8, original_line: 8, start_line: null, side: "after", resolved: false, outdated: false, hunk: "@@ -1,40 +1,41 @@\n a\n-b\n+c\n d", comments: [message()], comments_total: 1, ...more });
 const talk = (more: Partial<PullTalk> = {}): PullTalk => ({ head_sha: HEAD, read_at: null, threads: [thread()], comments: [], reviews: [], more: false, cut: false, ...more });
 const state = (more: Partial<State> = {}): State => ({ answer: { state: "ready", repository: { owner: "corner", name: "shop" }, viewer: "linwan", open: [summary()], open_total: 1, merged: [], read_at: "2026-12-23T01:00:00Z" }, failed: false, reading: false, connecting: false, rest: false, open: 18, detail: detail(), talk: talk(), detailFailed: false, talkFailed: false,
-  items: new Set(), files: new Set(), patches: new Map(), checks: new Map(), more: new Set(), card: null, sends: [], checking: null, trouble: null, posted: null, clock: 0, behind: false, review: NO_REVIEW, method: null, fixes: null, starting: null, fixTrouble: null, messages: new Map(), waits: null, switchable: true, ...more });
+  items: new Set(), files: new Set(), patches: new Map(), checks: new Map(), more: new Set(), card: null, sends: [], checking: null, trouble: null, posted: null, clock: 0, behind: false, review: NO_REVIEW, method: null, fixes: null, starting: null, startingWith: null, fixTrouble: null, messages: new Map(), waits: null, switchable: true, ...more });
 const drawn = (more: Partial<State> = {}) => withPageText("zh", ["git"], () => sectionHtml(state(more)));
 const words = (html: string) => html.replace(/<[^>]+>/gu, " ").replace(/\s+/gu, " ");
 
 test("the title of an open pull request counts exactly what is listed before its merge", () => {
   const html = drawn();
   assert.equal(withPageText("zh", ["git"], () => leftCount(state())), 3);
-  assert.match(words(html), /还差 3 件才能合并.*1 项检查没过 phone.*1 条讨论没处理 lixiang.*lixiang 还没同意.*1 项检查过了.*改动.*说明和提交 1 个提交没有有效签名/u);
+  assert.match(words(html), /合并前还剩 3 项待处理.*1 项检查未通过 phone.*1 条未处理讨论 lixiang.*lixiang 还没有批准.*1 项检查已通过.*改动.*说明与提交/u);
+  assert.ok(words(html).includes(pageText("zh", "git")("git.pulls.unsigned", { count: 1 })));
   // GitHub holds it back and nothing listed says why.
   const held = drawn({ detail: detail({ check_rows: [row("k2", "types", "passed")], checks: { total: 1, passed: 1, failed: 0, running: 0, skipped: 0 }, reviewers: [], standing: { turn: "wait", state: "waiting" } }), talk: talk({ threads: [] }) });
-  assert.match(words(held), /还差 1 件才能合并.*GitHub 还不让合并/u);
+  assert.match(words(held), /合并前还剩 1 项待处理.*GitHub 暂不允许合并/u);
   // Counted before the discussion is read as well, from what GitHub said with the pull request.
   assert.equal(withPageText("zh", ["git"], () => leftCount(state({ talk: null }))), 3);
   const unreadable = drawn({ detail: detail({ check_rows: [], checks: null, checks_unreadable: true, reviewers: [] }), talk: talk({ threads: [] }) });
-  assert.match(words(unreadable), /看不到检查 连接的账号没有读检查的权限/u, "not being allowed to read the checks is not having none");
+  assert.match(words(unreadable), /无法读取检查状态 已连接的账号缺少读取检查状态的权限/u, "not being allowed to read the checks is not having none");
+});
+
+test("a signature summary covers exactly the commits received, even for a partial or empty page", () => {
+  const signed = { ...detail().commits[0]!, signature: "verified" as const };
+  for (const locale of ["zh", "en", "ja"] as const) withPageText(locale, ["git"], () => {
+    const render = (commits: PullDetail["commits"]) => sectionHtml(state({ detail: detail({ commits, commits_total: 125 }) }));
+    for (const count of [0, 1, 2]) {
+      const html = render(Array.from({ length: count }, () => signed));
+      assert.equal(html.includes(uiText.text("git.pulls.signed", { count })), count > 0);
+      assert.ok(!html.includes(uiText.text("git.pulls.signed", { count: 125 })));
+    }
+    const mixed = render([signed, ...detail().commits]);
+    assert.ok(mixed.includes(uiText.text("git.pulls.unsigned", { count: 1 })));
+    assert.ok(!mixed.includes(uiText.text("git.pulls.signed", { count: 2 })));
+  });
 });
 
 test("a pull request that can be merged is said to be ready only by what was read", () => {
   const clean: Partial<PullDetail> = { reviewers: [], merge_state: "clean", can_merge: true, open_threads: 0, standing: { turn: "you", state: "ready" } }, passed: Partial<PullDetail> = { check_rows: [row("k2", "types", "passed")], checks: { total: 1, passed: 1, failed: 0, running: 0, skipped: 0 } };
   const said = (more: Partial<PullDetail>, rest: Partial<State> = {}) => words(drawn({ detail: detail({ ...clean, ...passed, ...more }), talk: talk({ threads: [] }), ...rest }));
-  assert.match(said({}), /检查都过了，没有没处理的讨论，和 main 没有冲突/u);
+  const text = pageText("zh", "git"), ready = text("git.pulls.ready", { base: "main" }), unchecked = text("git.pulls.ready-unchecked", { base: "main" });
+  assert.ok(said({}).includes(ready));
   for (const unknown of [{ check_rows: [], checks: null }, { check_rows: [], checks: null, checks_unreadable: true }]) {
-    assert.match(said(unknown), /没有没处理的讨论，和 main 没有冲突/u);
-    assert.doesNotMatch(said(unknown), /检查都过了/u);
+    assert.ok(said(unknown).includes(unchecked));
+    assert.ok(!said(unknown).includes(ready));
   }
-  for (const unread of [{ talk: null }, { talk: null, talkFailed: true }, { talkFailed: true }]) assert.doesNotMatch(said({}, unread), /没有没处理的讨论|没有要你处理/u);
+  for (const unread of [{ talk: null }, { talk: null, talkFailed: true }, { talkFailed: true }]) {
+    const html = said({}, unread);
+    for (const claim of [ready, unchecked, text("git.pulls.nothing-left")]) assert.ok(!html.includes(claim));
+  }
   // A review nobody requires is told, and does not stand before the merge.
   const optional = said({ reviewers: [{ name: "lixiang", state: "requested", current: true }] });
-  assert.match(optional, /检查都过了.*lixiang 还没同意/u);
-  assert.doesNotMatch(optional, /还差/u);
+  assert.ok(optional.includes(ready));
+  assert.match(optional, /lixiang 还没有批准/u);
+  assert.doesNotMatch(optional, /合并前还剩/u);
   const objected = { reviewers: [{ name: "lixiang", state: "changes_requested", current: true }] };
-  assert.match(said(objected), /检查都过了.*lixiang 要求修改/u);
-  assert.match(said({ ...objected, review: "changes_requested" }), /还差 1 件才能合并.*lixiang 要求修改/u);
+  assert.ok(said(objected).includes(ready));
+  assert.match(said(objected), /lixiang 要求修改/u);
+  assert.match(said({ ...objected, review: "changes_requested" }), /合并前还剩 1 项待处理.*lixiang 要求修改/u);
   // GitHub counts all the checks and lists a hundred.
-  assert.match(said({ checks: { total: 130, passed: 128, failed: 2, running: 0, skipped: 0 } }, { items: new Set(["checks"]) }), /2 项检查没过.*还有 2 项没过的没有列出/u);
+  const partial = said({ checks: { total: 130, passed: 128, failed: 2, running: 0, skipped: 0 } }, { items: new Set(["checks"]) });
+  assert.match(partial, /2 项检查未通过/u);
+  assert.ok(partial.includes(text("git.pulls.more-checks", { count: 2 })));
 });
 
 test("under a comment that begins with /molis stands what became of it, while the person lets their own be gone by", () => {
-  const taker = { title: "Coder", problem: null, here: true }, local = { head: HEAD, upstream: HEAD, behind: false, merging: false, remote: "origin" }, on = { on: true, since: "2026-12-23T00:00:00Z", taken: [] as { id: string; refused: string | null }[] };
+  const taker = { plugin_id: "coder", title: "Coder", problem: null, here: true }, local = { head: HEAD, upstream: HEAD, behind: false, merging: false, remote: "origin" }, on = { on: true, since: "2026-12-23T00:00:00Z", taken: [] as { id: string; refused: string | null }[] };
   const own = (more: Partial<PullMessage> = {}) => ({ ...message({ id: "n1", mine: true, author: "linwan", body: "/molis Shorter title", note: "own", at: "2026-12-23T02:00:00Z", ...more }), handled: false });
   const page = (comment: ReturnType<typeof own>, notes: Partial<typeof on> = {}, more: Partial<State> = {}, fixes: object[] = []) => {
-    const html = drawn({ items: new Set(["talk"]), detail: detail({ here: true }), talk: talk({ threads: [], comments: [comment] }), fixes: { taker, local, fixes, notes: { ...on, ...notes } } as never, ...more });
+    const html = drawn({ items: new Set(["talk"]), detail: detail({ here: true }), talk: talk({ threads: [], comments: [comment] }), fixes: { takers: [taker], local, fixes, notes: { ...on, ...notes } } as never, ...more });
     return [/data-pull-note="n1">([^<]*)</u.exec(html)?.[1] ?? null, html.includes('data-value="note:n1"')] as const;
   };
-  assert.deepEqual(page(own()), ["看到后会接着做。", false]);
-  assert.deepEqual(page(own({ at: "2026-12-22T00:00:00Z" })), ["打开之前写的，不会自己开工。", true]);
-  assert.deepEqual(page(own(), { taken: [{ id: "n1", refused: "要修的文件在 pickup 分支上，先切过去才能修。" }] }), ["没有照做：要修的文件在 pickup 分支上，先切过去才能修。", true]);
-  assert.deepEqual(page(own(), { taken: [{ id: "n1", refused: null }] }), ["没有开工。要它做，点「去修复」。", true], "this computer stopped right as it was to begin");
+  assert.deepEqual(page(own()), ["检测到后将自动开始处理。", false]);
+  assert.deepEqual(page(own({ at: "2026-12-22T00:00:00Z" })), ["发表于启用自动执行之前，不会自动运行。", true]);
+  assert.deepEqual(page(own(), { taken: [{ id: "n1", refused: "要修的文件在 pickup 分支上，先切过去才能修。" }] }), ["未执行：要修的文件在 pickup 分支上，先切过去才能修。", true]);
+  assert.deepEqual(page(own(), { taken: [{ id: "n1", refused: null }] }), ["未自动开始。如需处理，可点「去修复」。", true], "this computer stopped right as it was to begin");
   assert.deepEqual(page(own(), { on: false }), [null, true], "off, the person can still have it done by a press");
-  for (const [note, said] of [["stranger", /不是你本人写的/u], ["edited", /发出去以后改过/u], ["folded", /被折叠了/u], ["unseen", /看不见的内容/u], ["empty", /没写要做什么/u]] as const) {
+  for (const [note, said] of [["stranger", /非你本人发表/u], ["edited", /发表后被编辑过/u], ["folded", /已被折叠隐藏/u], ["unseen", /不可见的隐藏内容/u], ["empty", /未填写具体要求/u]] as const) {
     const [words, button] = page(own({ note, mine: note !== "stranger" }));
     assert.match(words!, said);
     assert.equal(button, false, note);
@@ -76,10 +100,10 @@ test("under a comment that begins with /molis stands what became of it, while th
   }
   assert.deepEqual(page(own(), {}, { detail: detail({ here: true, mine: false }) }), [null, false], "somebody else's pull request");
   // Begun, it is told as any other fix, with the way to commit it.
-  const fix = { id: "f1", kind: "note", target: "n1", head_sha: HEAD, executor: "Coder", state: "succeeded", doing: null, files: ["src/a.ts"], mixed: [], beside: [], left: ["src/a.ts"], commit: null, session: null };
-  const html = drawn({ items: new Set(["talk"]), detail: detail({ here: true }), talk: talk({ threads: [thread({ comments: [message(), own()] })] }), fixes: { taker, local, fixes: [fix], notes: { ...on, taken: [{ id: "n1", refused: null }] } } as never });
-  assert.match(words(html), /Shorter title.*Coder 改了 1 个文件/u);
-  assert.match(html, /data-fix-message="f1"[^>]*>按 PR 里的留话修改 a\.ts</u);
+  const fix = { id: "f1", kind: "note", target: "n1", head_sha: HEAD, executor: "Coder", state: "succeeded", doing: null, files: ["src/a.ts"], mixed: [], beside: [], left: ["src/a.ts"], commit: null, open: null };
+  const html = drawn({ items: new Set(["talk"]), detail: detail({ here: true }), talk: talk({ threads: [thread({ comments: [message(), own()] })] }), fixes: { takers: [taker], local, fixes: [fix], notes: { ...on, taken: [{ id: "n1", refused: null }] } } as never });
+  assert.match(words(html), /Shorter title.*Coder 修改了 1 个文件/u);
+  assert.match(html, /data-fix-message="f1"[^>]*>按 PR 评论修改 a\.ts</u);
   assert.equal(html.split('data-fix-message="f1"').length, 2, "in one place only");
 });
 
@@ -95,11 +119,11 @@ test("what others wrote and named reaches the page as text", () => {
 test("a failed check says why it failed, and a warning only when there is nothing else", () => {
   const check = { id: "k1", name: "phone", state: "failed" as const, title: null, summary: null, text: null, url: null, failed_steps: ["Run tests"], places: [{ path: ".github", line: 1, level: "warning", title: null, message: "Node is deprecated" }, { path: "a.spec.ts", line: 31, level: "failure", title: null, message: "too tall" }], places_total: 2 };
   const said = (value: State["checks"] extends Map<string, infer V> ? V : never) => words(drawn({ items: new Set(["checks"]), checks: new Map([["k1", value]]) }));
-  assert.match(said(check), /没过的步骤：Run tests\s+a\.spec\.ts:31 too tall/u);
+  assert.match(said(check), /失败步骤：Run tests\s+a\.spec\.ts:31 too tall/u);
   assert.doesNotMatch(said(check), /deprecated/u);
   assert.match(said({ ...check, failed_steps: [], places: [check.places[0]!] }), /Node is deprecated/u);
-  assert.match(said("failed"), /没能读到原因。 再试一次/u);
-  assert.match(said({ ...check, failed_steps: [], places: [] }), /没有写原因/u);
+  assert.match(said("failed"), /无法加载失败详情。 重试/u);
+  assert.match(said({ ...check, failed_steps: [], places: [] }), /未提供失败摘要/u);
 });
 
 test("a thread shows its last lines although GitHub cuts the hunk short of what its header counts", () => {
@@ -113,14 +137,18 @@ test("why nothing is listed is one line, and an empty repository is not a failur
   const repository = { owner: "corner", name: "shop" };
   const line = (answer: State["answer"], more: Partial<State> = {}) => words(drawn({ answer, open: null, detail: null, talk: null, ...more })).trim();
   assert.equal(line({ state: "none" }), "");
-  assert.match(line({ state: "connect", repository }), /连上 GitHub，就能在这里看 PR、检查和评论。 连接 GitHub/u);
+  assert.match(line({ state: "connect", repository }), /连接 GitHub 后，即可在此查看 PR、检查状态和评论。 连接 GitHub/u);
   assert.match(line({ state: "reconnect", repository, account: "linwan" }), /重新登录/u);
-  assert.match(line({ state: "denied", repository, account: "linwan" }), /linwan 看不到 corner\/shop/u);
+  assert.match(line({ state: "denied", repository, account: "linwan" }), /linwan 无权访问 corner\/shop/u);
   assert.match(line({ state: "elsewhere", host: "gitlab.example.com", alias: false }), /gitlab\.example\.com/u);
   assert.match(line({ state: "elsewhere", host: "github-work", alias: true }), /SSH 别名 github-work/u);
-  assert.match(line({ state: "ready", repository, viewer: "linwan", open: [], open_total: 0, merged: [], read_at: "2026-12-23T01:00:00Z" }), /现在没有 PR/u);
-  assert.match(line(null, { failed: true }), /没能读到 PR。改动照常能用。 再试一次/u);
-  assert.match(words(drawn({ failed: true })), /连不上 GitHub，这是 .+ 读到的。.*Pickup/u);
+  const text = pageText("zh", "git");
+  const empty = line({ state: "ready", repository, viewer: "linwan", open: [], open_total: 0, merged: [], read_at: "2026-12-23T01:00:00Z" });
+  assert.ok(empty.includes(text("git.pulls.empty")));
+  const failed = line(null, { failed: true });
+  assert.ok(!failed.includes(text("git.pulls.empty")));
+  assert.ok(failed.includes(text("git.pulls.failed")) && failed.includes(text("git.pulls.try-again")));
+  assert.match(words(drawn({ failed: true })), /无法连接 GitHub，以下为 .+ 读取的缓存内容。.*Pickup/u);
 });
 
 const offers = (html: string) => [...html.matchAll(/data-pull-do="([\w-]+)" data-value="([^"]*)"[^>]*?( disabled)?>/gu)].map(([, name, value, off]) => [name, value, !off] as const);
@@ -136,26 +164,29 @@ test("what can be written stands where it goes, one at a time, and not where the
   const send = { id: "s1", number: 18, kind: "reply" as const, target: "t1", problem: null, result: null, place_url: "https://github.com/corner/shop/pull/18", attempted_at: null };
   const lost = { ...talking, sends: [{ ...send, state: "unknown" as const }] };
   assert.deepEqual(offered(lost, "reply", "check-send"), [["check-send", "s1", true]], "nothing is sent again before it is known");
-  assert.match(words(drawn(lost)), /还不知道发出去没有/u);
+  const text = pageText("zh", "git");
+  assert.ok(words(drawn(lost)).includes(text("git.sends.unknown")));
   // Looked for and not clear: where to look, and the person's own word for it.
   const unsure = { ...talking, sends: [{ ...send, state: "unknown" as const, problem: "unsure" as const }] };
   assert.deepEqual(offered(unsure, "reply", "check-send", "absent-send"), [["check-send", "s1", true], ["absent-send", "s1", true]]);
-  assert.match(drawn(unsure), /href="https:\/\/github\.com\/corner\/shop\/pull\/18"[^>]*><span>去 GitHub 看/u);
-  assert.match(words(drawn({ ...talking, sends: [{ ...send, state: "sending" as const }] })), /还在发，GitHub 还没有答复。 去核对/u);
-  assert.match(words(drawn({ ...talking, sends: [{ ...send, state: "unknown" as const, problem: "soon" as const }] })), /可能还在路上。过十几秒再核对。 去核对/u);
+  assert.match(drawn(unsure), /href="https:\/\/github\.com\/corner\/shop\/pull\/18"[^>]*><span>前往 GitHub 查看/u);
+  assert.match(words(drawn({ ...talking, sends: [{ ...send, state: "sending" as const }] })), /正在发送，等待 GitHub 响应… 核对状态/u);
+  const soon = words(drawn({ ...talking, sends: [{ ...send, state: "unknown" as const, problem: "soon" as const }] }));
+  assert.ok(soon.includes(text("git.sends.soon")) && soon.includes(text("git.sends.check")));
   const refused = { ...talking, sends: [{ ...send, state: "waiting" as const, problem: "not-sent" as const }] };
   assert.deepEqual(offered(refused, "reply", "check-send"), [["reply", "t1", true]]);
-  assert.match(words(drawn(refused)), /没有发出去。写的还在/u);
+  assert.match(words(drawn(refused)), /未能发送，你的输入内容已保留/u);
   // Nothing was written to settle a thread, and a comment on a line is told of though its file is closed.
-  assert.match(words(drawn({ ...talking, sends: [{ ...send, kind: "settle" as const, state: "waiting" as const, problem: "refused" as const }] })), /GitHub 没有接受，什么都没变/u);
-  assert.match(words(drawn({ ...talking, sends: [{ ...send, kind: "line" as const, target: "src/order.ts:after:8", state: "unknown" as const }] })), /order\.ts:8.*还不知道发出去没有/u);
+  assert.match(words(drawn({ ...talking, sends: [{ ...send, kind: "settle" as const, state: "waiting" as const, problem: "refused" as const }] })), /GitHub 拒绝了此请求，未做任何更改/u);
+  const uncertain = words(drawn({ ...talking, sends: [{ ...send, kind: "line" as const, target: "src/order.ts:after:8", state: "unknown" as const }] }));
+  assert.ok(uncertain.includes("order.ts:8") && uncertain.includes(text("git.sends.unknown")));
   // While its card is open under the line, the discussion makes no second place for it.
   assert.doesNotMatch(drawn({ ...talking, card: { place: "line:src/order.ts:after:8", stage: "shown" }, sends: [{ ...send, kind: "line" as const, target: "src/order.ts:after:8", state: "sending" as const }] }), /data-pull-card/u);
   // A plain comment has no such state on GitHub: it is noted here, said so, and can be taken back. One's own needs no settling.
   const said = (handled: boolean) => drawn({ ...talking, talk: talk({ comments: [{ ...message({ id: "c1" }), handled }, { ...message({ id: "c2", mine: true }), handled: false }] }) });
   assert.deepEqual([false, true].map(handled => offers(said(handled)).filter(([name]) => name === "handle")), [[["handle", "c1", true]], [["handle", "c1", true]]]);
-  assert.match(words(said(true)), /只记在这台电脑上/u);
-  assert.doesNotMatch(words(said(false)), /只记在这台电脑上/u);
+  assert.match(words(said(true)), /仅记录在本机/u);
+  assert.doesNotMatch(words(said(false)), /仅记录在本机/u);
   // A thread the account may not answer, and a pull request that is over, offer nothing.
   assert.deepEqual(offered({ ...talking, talk: talk({ threads: [thread({ can_reply: false, can_resolve: false })] }) }, "reply", "settle"), []);
   assert.deepEqual(offered({ ...talking, detail: detail({ state: "merged", standing: { turn: "done", state: "merged" } }) }, "comment", "merge"), []);
@@ -173,58 +204,60 @@ test("a review asked of the person goes out only with something in it", () => {
   assert.deepEqual([can({}), can({ verdict: "changes" }), can({ verdict: "approve" }), can({ summary: "Fine" }), can({ notes: [note] }), can({ jot: { ...note, text: "being written" } }), can({ jot: { ...note, text: " " } })], [[false], [false], [true], [true], [true], [true], [false]]);
   // A note about an earlier commit is told where the review ends, and holds it back until the person has looked.
   const old = { ...note, commit: "b".repeat(40), text: "Too tall" }, html = drawn({ ...asked, review: { ...NO_REVIEW, verdict: "approve", notes: [note, old] } });
-  assert.match(words(html), /写完这几条以后有新提交.*order\.ts:4 Too tall 看这一行 放进总评 去掉/u);
+  assert.match(words(html), /保存这些评论后有新的提交.*order\.ts:4 Too tall 定位到此行 移至总评 删除/u);
   assert.deepEqual(offers(html).filter(([name]) => name === "review").map(([, , on]) => on), [false]);
 });
 
 test("what can be fixed is offered on one's own pull request where it can be done, and how it goes stands under it", () => {
-  const taker = { title: "Coder", problem: null, here: true }, local = { head: HEAD, upstream: HEAD, behind: false, merging: false, remote: "origin" }, fixes = (more: Partial<NonNullable<State["fixes"]>> = {}) => ({ taker, local, fixes: [], notes: { on: false, since: null, taken: [] }, ...more });
+  const taker = { plugin_id: "coder", title: "Coder", problem: null, here: true }, local = { head: HEAD, upstream: HEAD, behind: false, merging: false, remote: "origin" }, fixes = (more: Partial<NonNullable<State["fixes"]>> = {}) => ({ takers: [taker], local, fixes: [], notes: { on: false, since: null, taken: [] }, ...more });
   const open: Partial<State> = { items: new Set(["checks", "talk"]), detail: detail({ here: true }) }, starts = (more: Partial<State>) => offered({ ...open, ...more }, "fix").map(([, value, on]) => [value, on]);
   assert.deepEqual(starts({ fixes: fixes() }), [["check:phone", true], ["thread:t1", true]]);
   // Nobody who changes files is on, GitHub was not asked yet, or it is somebody else's: nothing of it is shown.
-  for (const none of [{ fixes: null }, { fixes: fixes({ taker: null }) }, { fixes: fixes(), detail: detail({ here: true, mine: false }) }]) assert.deepEqual(starts(none), []);
+  for (const none of [{ fixes: null }, { fixes: fixes({ takers: [] }) }, { fixes: fixes(), detail: detail({ here: true, mine: false }) }]) assert.deepEqual(starts(none), []);
   assert.deepEqual(starts({ fixes: fixes(), starting: "check:phone" }), [["thread:t1", false]], "one at a time");
-  for (const [more, said] of [[{ detail: detail({ here: false }) }, /先切过去才能修。 切到这个分支/u], [{ detail: detail({ here: true, rules: ["AGENTS.md"] }) }, /改了项目规则/u], [{ detail: detail({ here: true, files_total: 140 }) }, /改了 140 个文件，看不全/u], [{ fixes: fixes({ local: { ...local, head: "x", behind: true } }) }, /先拉取才能修/u], [{ fixes: fixes({ taker: { ...taker, here: false } }) }, /另一个文件夹/u]] as [Partial<State>, RegExp][]) {
+  for (const [more, said] of [[{ detail: detail({ here: false }) }, /请先切换到该分支。 切换到此分支/u], [{ detail: detail({ here: true, rules: ["AGENTS.md"] }) }, /修改了项目规则文件/u], [{ detail: detail({ here: true, files_total: 140 }) }, /共改动 140 个文件，无法完整检查/u], [{ fixes: fixes({ local: { ...local, head: "x", behind: true } }) }, /请先拉取更新后再修复/u], [{ fixes: fixes({ takers: [{ ...taker, here: false }] }) }, /其他文件夹/u]] as [Partial<State>, RegExp][]) {
     assert.deepEqual(starts({ fixes: fixes(), ...more }), []);
     assert.match(words(drawn({ ...open, fixes: fixes(), ...more })), said);
   }
-  const fix = { id: "f1", kind: "check" as const, target: "phone", head_sha: HEAD, executor: "Coder", state: "running" as const, doing: { kind: "change" as const, file: "src/<b>.ts" }, files: [], mixed: [], beside: [], left: [], commit: null, session: { kind: "coding_session", id: "s1" } };
+  const fix = { id: "f1", kind: "check" as const, target: "phone", head_sha: HEAD, executor: "Coder", state: "running" as const, doing: { kind: "change" as const, file: "src/<b>.ts" }, files: [], mixed: [], beside: [], left: [], commit: null, open: { surface: "coder", id: "s1" } };
   const going = drawn({ ...open, fixes: fixes({ fixes: [fix] }) });
-  assert.match(going, /Coder 在修 · 在改 &lt;b&gt;\.ts/u);
+  assert.match(going, /Coder 正在修复 · 修改 &lt;b&gt;\.ts/u);
   assert.deepEqual([starts({ fixes: fixes({ fixes: [fix] }) }), offers(going).filter(([name]) => name!.startsWith("fix-")).map(([name]) => name)], [[["thread:t1", true]], ["fix-stop", "fix-open"]]);
   const done = { ...fix, state: "succeeded" as const, doing: null, files: ["src/a.ts"], left: ["src/a.ts"] };
   const mixed = drawn({ ...open, fixes: fixes({ fixes: [{ ...done, mixed: ["src/a.ts"] }] }) });
-  assert.match(words(mixed), /Coder 改了 1 个文件.*a\.ts.*a\.ts 里原来就有别的没提交的修改/u);
+  assert.match(words(mixed), /Coder 修改了 1 个文件.*a\.ts.*a\.ts 原先已有其他未提交的修改/u);
   assert.doesNotMatch(mixed, /fix-ship/u, "what is the person's own is not committed as the fix");
   // Done: one press more commits and pushes it, with a message that is the person's to change; then the platform's card takes that place.
   const ships = (more: Partial<State>, one: object = {}) => { const html = drawn({ ...open, fixes: fixes({ fixes: [{ ...done, ...one }] }), ...more }); return [offers(html).filter(([name]) => name === "fix-ship" || name === "fix-card").map(([name, , on]) => [name, on]), /data-fix-message="f1"[^>]*>([^<]*)</u.exec(html)?.[1] ?? null, html.includes("data-pull-card")]; };
-  assert.deepEqual(ships({}), [[["fix-ship", true]], "修好「phone」", false]);
+  assert.deepEqual(ships({}), [[["fix-ship", true]], "修复检查「phone」", false]);
   assert.deepEqual(ships({ messages: new Map([["f1", "Wider <button>"]]) }), [[["fix-ship", true]], "Wider &lt;button&gt;", false]);
-  assert.match(words(drawn({ ...open, fixes: fixes({ fixes: [{ ...done, beside: ["pnpm-lock.yaml"] }] }) })), /pnpm-lock\.yaml 也变了，不知道是不是它改的，不会一起提交/u);
+  assert.match(words(drawn({ ...open, fixes: fixes({ fixes: [{ ...done, beside: ["pnpm-lock.yaml"] }] }) })), /pnpm-lock\.yaml 也发生了变化，无法确认是否属于本次修复，不会一并提交/u);
   const away = { detail: detail({ here: false, head: "pickup" }) };
   assert.deepEqual(ships(away), [[], null, false], "what is not committed goes along to another branch, and is not pushed there");
-  assert.match(words(drawn({ ...open, ...away, fixes: fixes({ fixes: [done] }) })), /这些改动属于 pickup 分支.*切过去才能提交并推送/u);
-  assert.deepEqual(ships({ waits: "other" }), [[["fix-ship", false]], "修好「phone」", false], "one review at a time");
+  assert.match(words(drawn({ ...open, ...away, fixes: fixes({ fixes: [done] }) })), /这些改动属于 pickup 分支.*请先切换到该分支再提交并推送/u);
+  assert.deepEqual(ships({ waits: "other" }), [[["fix-ship", false]], "修复检查「phone」", false], "one review at a time");
   assert.deepEqual(ships({ waits: "f1" }), [[["fix-card", true]], null, false], "its own card was put away and still waits");
   assert.deepEqual(ships({ waits: "f1", card: { place: "ship:f1", stage: "shown" } }), [[], null, true]);
   assert.deepEqual(ships({}, { left: [], commit: { id: "c".repeat(40), pushed: true } }), [[], null, false]);
-  const later: [{ left: string[]; commit?: { id: string; pushed: boolean } }, RegExp][] = [[{ left: [], commit: { id: "c".repeat(40), pushed: false } }, /已经提交（cccccccc），还没推上去/u], [{ left: [], commit: { id: "c".repeat(40), pushed: true } }, /已经提交并推上去了（cccccccc）/u], [{ left: [] }, /没有 Coder 改了还没提交的内容/u]];
+  const later: [{ left: string[]; commit?: { id: string; pushed: boolean } }, RegExp][] = [[{ left: [], commit: { id: "c".repeat(40), pushed: false } }, /已提交（cccccccc），还没有推送/u], [{ left: [], commit: { id: "c".repeat(40), pushed: true } }, /已提交并推送（cccccccc）/u]];
+  const undone = words(drawn({ ...open, fixes: fixes({ fixes: [{ ...done, left: [] }] }) }));
+  assert.ok(undone.includes(pageText("zh", "git")("git.fix.undone", { executor: "Coder" })));
   for (const [one, said] of later) {
     assert.match(words(drawn({ ...open, fixes: fixes({ fixes: [{ ...done, ...one }] }) })), said);
   }
   // A check is one of a commit: after a push, what was done about the last one is not told of this one, unless it is still to be committed.
   const before = { ...done, head_sha: "b".repeat(40) };
-  assert.doesNotMatch(drawn({ ...open, fixes: fixes({ fixes: [{ ...before, left: [], commit: { id: "c".repeat(40), pushed: true } }] }) }), /已经提交/u);
+  assert.doesNotMatch(drawn({ ...open, fixes: fixes({ fixes: [{ ...before, left: [], commit: { id: "c".repeat(40), pushed: true } }] }) }), /已提交/u);
   assert.deepEqual(ships({}, before)[0], [["fix-ship", true]]);
   // Where its own place is not on show, the check running again or the thread closed, it stands in a line of its own.
   const again = { ...open, items: new Set(["fixes"]), detail: detail({ here: true, check_rows: [row("k1", "phone", "running")], checks: { total: 1, passed: 0, failed: 0, running: 1, skipped: 0 } }) };
-  assert.match(words(drawn({ ...again, fixes: fixes({ fixes: [before] }) })), /1 处改好了，还没提交 a\.ts .*Coder 改了 1 个文件.*提交并推送/u);
-  assert.doesNotMatch(drawn({ ...again, fixes: fixes({ fixes: [{ ...before, left: [] }] }) }), /还没提交/u);
-  assert.match(words(drawn({ ...again, talk: talk({ threads: [thread({ resolved: true })] }), fixes: fixes({ fixes: [{ ...done, kind: "thread" as const, target: "t1" }] }) })), /1 处改好了，还没提交/u);
+  assert.match(words(drawn({ ...again, fixes: fixes({ fixes: [before] }) })), /1 项修复未提交 a\.ts .*Coder 修改了 1 个文件.*提交并推送/u);
+  assert.doesNotMatch(drawn({ ...again, fixes: fixes({ fixes: [{ ...before, left: [] }] }) }), /修复未提交/u);
+  assert.match(words(drawn({ ...again, talk: talk({ threads: [thread({ resolved: true })] }), fixes: fixes({ fixes: [{ ...done, kind: "thread" as const, target: "t1" }] }) })), /1 项修复未提交/u);
   // Jobs of two workflows can share a name: each is asked about, and told of, on its own.
   const twice = { ...open, detail: detail({ here: true, check_rows: [row("k1", "phone", "failed"), row("k4", "phone", "failed")], checks: { total: 2, passed: 0, failed: 2, running: 0, skipped: 0 } }) };
   assert.deepEqual(offered({ ...twice, fixes: fixes() }, "fix").map(([, value]) => value).slice(0, 2), ["check:phone", "check:phone\n#2"]);
-  assert.equal(words(drawn({ ...twice, fixes: fixes({ fixes: [{ ...fix, target: "phone\n#2" }] }) })).match(/Coder 在修/gu)?.length, 1);
+  assert.equal(words(drawn({ ...twice, fixes: fixes({ fixes: [{ ...fix, target: "phone\n#2" }] }) })).match(/Coder 正在修复/gu)?.length, 1);
 });
 
 test("what is answered about one pull request leaves the next one opened as it is", async () => {
@@ -256,6 +289,15 @@ test("a fix is committed and pushed on its own branch only, also where the page 
   };
   assert.deepEqual(await press("pickup"), [1, null, null, true]);
   for (const elsewhere of ["main", null]) assert.deepEqual(await press(elsewhere), [0, null, null, false], `on ${elsewhere}`);
+});
+
+test("the way to the conversation that fixes it opens it beside the page, whichever plugin has it", async () => {
+  const { fixing } = await import("../plugins/native/git/src/browser/pull-fixes.js"), opened: unknown[] = [];
+  const on = (open: object | null) => ({ page: { host: { openBeside: (...where: unknown[]) => { opened.push(where); } } }, state: { fixes: { fixes: [{ id: "f1", open }] } } }) as unknown as Parameters<typeof fixing>[0];
+  assert.equal(fixing(on({ surface: "coder", id: "s1" }), "fix-open", "f1", false), true);
+  assert.deepEqual(opened, [["coder", "s1"]]);
+  fixing(on(null), "fix-open", "f1", false);
+  assert.equal(opened.length, 1, "one whose conversation is gone opens nothing");
 });
 
 test("a note for a review is never dropped by writing another, by leaving it as it was, or by posting", async () => {

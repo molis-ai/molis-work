@@ -133,7 +133,7 @@ test("action field labels, booleans and lists localize via readText while preser
 
 test("Quiet time and repeat choices compile under strict validation and show localized labels without changing values", async () => {
   const { ASSISTANT_FOLLOW_UP_ACTIONS } = await import("../apps/local-host/dist/assistant/assistant-line-actions.js");
-  const { QUIET_ACTIONS } = await import("../apps/local-host/dist/notifications/quiet.js");
+  const { QUIET_ACTIONS } = await import("../apps/local-host/dist/notifications/http.js");
   const { compileActionSchema } = await import("@molis-ai/molis-work-kernel");
   const { pageTextForPacks, shippedPagePack } = await import("./fixtures/page-text-packs.js");
   const rule = QUIET_ACTIONS.add.action.input_schema;
@@ -156,9 +156,9 @@ test("Quiet time and repeat choices compile under strict validation and show loc
   const { kind, except } = rule.properties as Record<string, unknown>;
   const { repeat } = follow.properties as Record<string, unknown>;
   for (const [locale, weekly, pause, failed] of [
-    ["zh", "每周四", "暂停一会儿", "没办成"],
-    ["en", "Every Thursday", "Pause for a while", "Did not succeed"],
-    ["ja", "毎週木曜日", "しばらく止める", "うまくいかなかった"],
+    ["zh", "每周四", "临时静音", "未能完成"],
+    ["en", "Every Thursday", "Temporary mute", "Failed or interrupted"],
+    ["ja", "毎週木曜日", "一時ミュート", "未完了・中断"],
   ] as const) {
     const read = pageTextForPacks(locale, [shippedPagePack("workbench", locale)]);
     const restore = installTextForTest({ locale, packs: [shippedPagePack("workbench", locale)] });

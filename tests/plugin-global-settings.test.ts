@@ -30,7 +30,8 @@ import {
 } from "@molis-ai/molis-work-module-shelf";
 import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
 import { pluginInstallActions, pluginPagesFor, pluginPackageText } from "@molis-ai/molis-work-app-local-host/testing";
-import { captureHostLog, type HostLogEntry, runWithLocale, runWithRegisteredText, WebSessions } from "@molis-ai/molis-work-host-base";
+import { runWithLocale, runWithRegisteredText, WebSessions } from "@molis-ai/molis-work-host-base";
+import { captureHostLog, type HostLogEntry } from "@molis-ai/molis-work-host-base/testing";
 import { handlePluginSettingsPage } from "../apps/local-host/dist/web-catalog-settings.js";
 import { defineSettingsActions } from "@molis-ai/molis-work-plugin-sdk";
 import {
@@ -43,12 +44,9 @@ import {
 import { feedUiContribution } from "@molis-ai/molis-work-plugin-feed";
 import { inboxUiContribution } from "@molis-ai/molis-work-plugin-inbox";
 
-import {
-  WORKBENCH_UI_SLOTS,
-  createWorkbenchUiHost,
-  renderPlatformSettingsContribution,
-} from "@molis-ai/molis-work-app-workbench";
-import { findPluginSettingsNavItem, isHostGlobalSettingsSection, listPluginSettingsNavItems, pluginSettingsNavItemsFrom } from "@molis-ai/molis-work-app-workbench";
+import { createWorkbenchUiHost } from "@molis-ai/molis-work-app-workbench";
+import { WORKBENCH_UI_SLOTS, renderPlatformSettingsContribution } from "@molis-ai/molis-work-app-workbench/testing";
+import { findPluginSettingsNavItem, isHostGlobalSettingsSection, listPluginSettingsNavItems, pluginSettingsNavItemsFrom } from "@molis-ai/molis-work-app-workbench/testing";
 import { renderAppearanceSettingsDocument } from "../apps/workbench/dist/settings-appearance.js";
 import { renderSettingsDirectorySection } from "../apps/workbench/dist/settings-navigation.js";
 
@@ -354,8 +352,8 @@ test("Shelf settings page has the drop wheel and Molis appearance does not", () 
   assert.match(on, /data-shelf-hotkey-slot="toggle"/);
   assert.match(on, /data-shelf-hotkey-record/);
   assert.match(on, /data-shelf-hotkey-reset hidden/);
-  assert.match(on, /点右边的键再按下新组合/);
-  assert.match(on, /必须带 ⌃ ⌥ ⇧ 或 ⌘/);
+  assert.match(on, /点击右侧快捷键框，然后按下新组合键。全局快捷键必须包含 ⌃、⌥、⇧ 或 ⌘。/u);
+  assert.match(on, /面板内快捷键可不带修饰键。/u);
   assert.doesNotMatch(on, /Gmail|Inbox/);
   assert.doesNotMatch(off, /name="drop_wheel_enabled"[^>]*checked/);
   const appearance = renderAppearanceSettingsDocument({
@@ -403,7 +401,8 @@ for (const declared of [true, false]) {
       registration.manifest = parsed;
       const { installHostUiText } = await import("@molis-ai/molis-work-app-local-host");
       installHostUiText();
-      const { HOST_FRAMED_SURFACES, listPluginSettingsNavItems } = await import("@molis-ai/molis-work-app-workbench");
+      const { HOST_FRAMED_SURFACES } = await import("@molis-ai/molis-work-app-workbench");
+      const { listPluginSettingsNavItems } = await import("@molis-ai/molis-work-app-workbench/testing");
       const entry = HOST_FRAMED_SURFACES.find(item => item.manifest.plugin_uuid === SHELF_PLUGIN_ID);
       assert.equal(entry, registration, "the shell consumes the platform part's original registration object");
       assert.equal(entry.manifest, parsed, "the catalog consumes the parsed Manifest");

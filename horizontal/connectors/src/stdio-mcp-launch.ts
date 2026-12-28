@@ -1,6 +1,6 @@
 import { createRequire } from "node:module";
 import { isForbiddenDeclaredEnvKey } from "@molis-ai/molis-work-contracts/platform/local-process";
-import { SYSTEM_PROXY_ENV_NAMES } from "@molis-ai/molis-work-host-base/pinned-http";
+import { inheritedNetworkNames, SYSTEM_PROXY_ENV_NAMES } from "@molis-ai/molis-work-host-base/pinned-http";
 import type { PluginMcpStdioDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
 
 /** What a stdio server is started with: the connection's app credentials, the service origin, and a user token when it has one. */
@@ -31,7 +31,7 @@ const NETWORK_VARIABLES = SYSTEM_PROXY_ENV_NAMES;
 export function stdioMcpLaunch(declaration: PluginMcpStdioDeclaration, input: LocalMcpLaunchInput): StdioMcpLaunch {
   const entry = createRequire(import.meta.url).resolve(`${declaration.package}/${declaration.entry}`);
   const env: Record<string, string> = {};
-  for (const name of NETWORK_VARIABLES) {
+  for (const name of inheritedNetworkNames()) {
     const value = process.env[name];
     if (value) env[name] = value;
   }

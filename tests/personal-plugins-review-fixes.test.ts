@@ -19,11 +19,8 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
-import {
-  pluginWorkbenchPacks,
-  islandEntries,
-  railEntries,
-} from "@molis-ai/molis-work-app-workbench";
+import { pluginWorkbenchPacks } from "@molis-ai/molis-work-app-workbench";
+import { islandEntries, railEntries } from "@molis-ai/molis-work-app-workbench/testing";
 import {
   DEMO_PROJECT_ID,
 } from "@molis-ai/molis-work-app-local-host/testing";

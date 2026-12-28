@@ -9,16 +9,15 @@ import { createConclusionList } from "./conclusions.js";
 import { createNotes } from "./notes.js";
 import { createOutgoing, createSender, type Sender } from "./outgoing.js";
 import type { ImMessage } from "@molis-ai/molis-work-contracts/services/im";
+import { createRoom, type Room } from "./room.js";
 import {
-  createRoom,
   createState,
   imApi,
   projectId,
   titleOf,
   wordsOf,
   type DiscussionState,
-  type Room,
-} from "./room.js";
+} from "./room-state.js";
 import { createOwn } from "./own.js";
 import { createSteps, drawerFor, focusBox, onPhone, pane, setDrawer, showMessages, type Steps } from "./steps.js";
 import { sortDiscussionTopics as sortTopics } from "./topics.js";
@@ -306,7 +305,10 @@ function createDiscussion(discussionObjects?: DiscussionObjects) {
       bindDom();
       // The lists it was closed under do not stand in the way when it comes back.
       setDrawer(null);
-      if (pressed && !onPhone() && !state.note && !steps.open()) focusBox();
+      // A refusal can leave a short panel scrolled to the buttons. Return to the draft before
+      // refreshing, so a late answer never moves someone who has already scrolled elsewhere.
+      if (state.note) notes.reveal();
+      else if (pressed && !onPhone() && !steps.open()) focusBox();
       await show(pressed);
     },
     /** Opens it on one conversation, from wherever that was told of. */

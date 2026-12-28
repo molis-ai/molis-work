@@ -71,8 +71,31 @@ for(const lang of ['zh','en','ja']){
     assert.equal(c.element('notice').textContent,c.words.unavailable);
   });
 
+  test(`continuity shows the ${lang} availability and actual package omissions even if the download is canceled`,async()=>{
+    const c=await client(lang);
+    const artifact={title:'Shared',version:7,plugin_id:'not-for-display',availability:'unavailable',content:''};
+    c.fetch(()=>response({...projection,items:[],artifacts:[artifact]}));
+    await c.run("loadProject('a')");
+    assert.equal(c.element('scope').hidden,false);
+    assert.equal(c.element('items').innerHTML,'');
+    const preview=c.element('artifacts').innerHTML;
+    assert.ok(preview.includes(c.words['plugin-required'])&&!preview.includes(artifact.plugin_id));
+    const omitted={...artifact,content:{kind:'unavailable',reason:'too_large'}};
+    c.fetch(()=>response({artifacts:[omitted,{...artifact,content:{kind:'json'}}]}));
+    const lines:string[]=[];
+    c.element('notice').replaceChildren=(...children:{textContent:string}[])=>lines.push(...children.map(child=>child.textContent));
+    let requested=false;
+    Object.assign(c.context,{Blob,URL});
+    c.context.document.createElement=(tag:string)=>tag==='a'?{click:()=>{requested=true;}}:{};
+    await c.listeners.get('click')!({target:{closest:()=>({id:'export',dataset:{}})}});
+    assert.ok(requested);
+    assert.deepEqual(lines,[c.words['export-saved'],c.words['export-scope'],fillMessage(c.words['export-too-large'],{title:'Shared',version:7})]);
+  });
+
   test(`continuity preview uses the ${lang} sample member throughout`,async()=>{
     const c=await client(lang,'?preview');
+    assert.equal(c.element('scope').hidden,true);
+    assert.ok(c.element('items').innerHTML.includes(c.words['sync-hint']));
     const member=c.words['demo-member'];
     assert.equal(c.element('identity').textContent,member);
     assert.ok(c.element('members').innerHTML.includes(member));

@@ -787,7 +787,7 @@ import {
   PLATFORM_SETTINGS_HASHES,
   PLATFORM_SETTINGS_QUERY,
   SETTINGS_ADDRESS_DEFAULTS,
-} from "@molis-ai/molis-work-app-workbench";
+} from "@molis-ai/molis-work-app-workbench/testing";
 import vm from "node:vm";
 
 /** The `table` a script injected: `const NAME = {…};` read back out of its source. */

@@ -258,6 +258,7 @@ function wireIslandPanels(nodes: NonNullable<ReturnType<typeof queryIslandNodes>
   const { showError, showWorkError, adoptView, removed, snapshot, handoffFlight } = lifecycle;
   const follower = followWork({
     route: host.route, session, get: getWork, live: isLive, failed: showError, api, adoptView, snapshot,
+    reconnected: id => drafts.draftAdapters.get(id)?.reconnected?.(),
     changed: (...args) => renderer.renderLive(...args),
     board: state => { session.board = state; if (!state) records.reset(); layout.paintLayout(); records.render(); receipts.redraw(thread); board.draw(); const work = session.view?.work; if (state && work) { pathPanel.renderAttention(work); pathPanel.renderPath(work); info.paintSideDot(work); } },
     subtasks: () => { const view = session.view; if (!view || view.work.work_id !== session.curId) return; for (const round of view.rounds) if (round.activity.some(item => item.child_run)) conversation.renderRound(view.work, round); records.render(); board.draw(); pathPanel.renderPath(view.work); info.paintSum(); info.paintSideDot(view.work); },
@@ -345,11 +346,7 @@ function wireIslandPanels(nodes: NonNullable<ReturnType<typeof queryIslandNodes>
   const workItem = createWorkItem({ readText, compose, choices, targeting, store, scoped, showWork, session, editorState, heading, input });
   /** What is in the box goes along to another space: a new conversation's words do; a conversation's own draft, and a message whose fate is not known yet stay where they are. */
   const carries = () => !session.curId && !drafts.draftFor(null).sending;
-  const toastUnread = () => {
-    const text = readText("workbench.assistant-send.draft-unread");
-    if (host.showToast) host.showToast(text, true);
-    else window.molisToast?.(text, { tone: "error" });
-  };
+  const toastUnread = () => { host.showToast?.(readText("workbench.assistant-send.draft-unread"), true); };
   /** Turns the input to another space (the project list); words that go along come after what was already written there. */
   const carryTo = async (id: string) => {
     if (!carries()) { host.moveTo?.(id); input.focus({ preventScroll: true }); return; }
@@ -383,7 +380,9 @@ function wireIslandPanels(nodes: NonNullable<ReturnType<typeof queryIslandNodes>
     else { starters.setWords(last.text); messages.bringRound(last); }
     input.focus({ preventScroll: true });
   };
-  display.stepRow = nextRow && createStepRow({ hints: terminal.hints, hint: text => { if (Boolean(input.value) || composer.hasMaterials()) input.focus(); else void composer.say(text, {}); }, row: nextRow, settled, thread, readText, el, drawn: conversation.drawn, jumpTo: stripPanel.jumpTo, bindText: conversation.bindText, setReviewWord: reviews.setReviewWord, view: () => (session.view?.work.work_id === session.curId ? session.view : null), open: () => Boolean(panel && !panel.hidden), reply: (message) => threadReply.replyToThread(message), take: (message, unconfirmed) => messages.take(message, starters.setWords, unconfirmed),
+  display.stepRow = nextRow && createStepRow({ hints: terminal.hints, hint: text => { if (Boolean(input.value) || composer.hasMaterials()) input.focus(); else void composer.say(text, {}); }, row: nextRow, settled, thread, readText, el, drawn: conversation.drawn,
+    // A card the open step does not show stands in the conversation.
+    jumpTo: node => { if (!node.checkVisibility()) records.back(); stripPanel.jumpTo(node); }, bindText: conversation.bindText, setReviewWord: reviews.setReviewWord, view: () => (session.view?.work.work_id === session.curId ? session.view : null), open: () => Boolean(panel && !panel.hidden), reply: (message) => threadReply.replyToThread(message), take: (message, unconfirmed) => messages.take(message, starters.setWords, unconfirmed),
     other: (id) => { const object = session.view!.objects.find((one) => "open:" + one.subject.kind + ":" + one.subject.id === id), last = session.view!.rounds[session.view!.rounds.length - 1]; if (object) conversation.showObject(object); else if (id === "check") stripPanel.jumpTo("[data-unsettled], .assistant-problem"); else if (id.startsWith("work:")) switchTo(id.slice(5)); else if (id === "retry" && last) { if (editorState.sending || composer.checkingReceipt()) { host.showToast?.(readText("workbench.assistant-send.pending-request")); input.focus({ preventScroll: true }); } else void askAgain(last); } } });
   display.presentation = createPresentation({ island, panel, session, starters, input, signal: lifetime.signal, layout, reading, directory, glyph: kit.glyph, say: readText, refresh: () => { void listing.loadWorks(); }, render: () => renderer.render(), placeReferences: materials.sideContext.placeReferences });
   island.querySelector<HTMLElement>("[data-assistant-panel-close]")?.addEventListener("click", () => setPanel(false));

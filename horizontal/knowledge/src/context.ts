@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { actionErrorKind } from "@molis-ai/molis-work-plugin-sdk";
+import { isAbortError } from "@molis-ai/molis-work-plugin-sdk/execution";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import {
   ACTION_ERROR_TEXT_KEYS,
@@ -41,7 +42,7 @@ export const subjectKey = (subject: ActionSubject): string => JSON.stringify([su
 export const uniqueSubjects = (subjects: readonly ActionSubject[]): ActionSubject[] =>
   [...new Map(subjects.map(subject => [subjectKey(subject), subject])).values()];
 
-export const isAbortError = (error: unknown): boolean => error instanceof Error && error.name === "AbortError";
+export { isAbortError };
 
 export function throwIfAborted(access: KnowledgeAccess, error?: unknown): void {
   access.caller.signal?.throwIfAborted();

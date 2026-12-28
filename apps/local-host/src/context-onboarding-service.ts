@@ -3,14 +3,13 @@ import { randomUUID } from "node:crypto";
 import { realpath } from "node:fs/promises";
 import { isAbsolute, relative } from "node:path";
 import type { Readable } from "node:stream";
-import { ActionError, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, requireSynchronous, type ActionDefinition, type ActionExecutionContext, type BoundActionClient, type HostOfferedOriginalFile } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, assertCallerCurrent, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, type ActionDefinition, type ActionExecutionContext, type BoundActionClient, type HostOfferedOriginalFile } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isRecord } from "@molis-ai/molis-work-contracts/platform/json";
 import { fencedMaterials } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { dropHomeTable, existingHomeTable, homeSlot, homeTable, hostLog } from "@molis-ai/molis-work-host-base";
 import { ARTIFACTS_PLUGIN_ID } from "@molis-ai/molis-work-module-artifacts";
 import { withObservationSource } from "@molis-ai/molis-work-service-observation";
 import { SESSIONS_ORGANIZE } from "./agent-definitions/system-prompts.js";
-import { sessionReviewModel, type TextModelPort } from "./configured-text-port.js";
 import { draftMaterials } from "./model-draft.js";
 import {
   contextFailure, contextOnboardingErrors, diskFull, isStagedDigest, presentContextJourney, proposalOf, readStagedText,
@@ -26,9 +25,10 @@ import {
   adoptedReferences, bindSessionSelection, verifyAdoptedSessions, draftFromMaterials, draftPartition, handToTaker, importAdoptedMaterialsAndSummary, keepDrafts, linkChosenFolders, openCodeFolder, passFolders, readContextMaterials, verifySessionReview,
   type OnboardingCallerGuard, type SessionReadGuard,
 } from "./context-onboarding-adopt.js";
-import { editSessionReview, hasSessionSelection, selectSessionKeys, SESSION_PROPOSAL_SCHEMA, sessionReview } from "./context-onboarding-session-review.js";
+import { editSessionReview, hasSessionSelection, selectSessionKeys, SESSION_PROPOSAL_SCHEMA, sessionReview, sessionReviewModel, type TextModelPort } from "./context-onboarding-session-review.js";
 import { assertOnboardingWritable, completeMolisWorkOnboarding, type OnboardingMaterialKind, type OnboardingTaker } from "./onboarding.js";
 import { descriptionFromSummary, setProjectDescription } from "./project-arrival.js";
+import { readCatalogAccess } from "./team-spaces.js";
 import { webEntryDoor, webEntryProvider } from "./web-entry-actions.js";
 import type { PeriodicTasks } from "./periodic-tasks.js";
 import type { LocalWebCatalogRunner } from "./web-project-settings.js";
@@ -582,9 +582,13 @@ export async function adoptContextJourney(home: string, id: string, input: Recor
         await openCodeFolder(home, journey, targetProjectId, adoption.take.code_root, ports, writeGuard, persistAdoption);
       }
       await beforeWrite();
+      const access = await readCatalogAccess(home);
       await ports.withCatalog({ homeDirectory: home }, async catalog => {
         await beforeWrite();
         persistAdoption();
+        // Asked before the project is made, as wherever else plugins are switched on: who may make a project may not be who chooses its plugins.
+        const known = catalog.listPartitions().some(row => row.project_id === journey.project_id) ? catalog.projectPluginMembership(journey.project_id).plugins : [];
+        if ([...plugins, ...(made && adoption.take ? [adoption.take.plugin_id] : [])].some(id => !known.includes(id))) access.require("manageProjectPlugins");
         // A scene made its own project; only an empty start makes one here.
         if (made && !adoption.scene) await catalog.createProject({ display_name: adoption.title, actor_id: LOCAL_PERSON_ACTOR_ID, project_id: journey.project_id });
         assertCaller();
@@ -702,20 +706,24 @@ const journeySchema = { type: "string", minLength: 1, maxLength: 200, pattern: "
 const bodySchema = { type: "object", additionalProperties: true } as const;
 const actionScope = "home";
 
-/** The call a handler runs for is still the one it began with; asked after a wait, right before a write. */
-const assertCallerCurrent = (caller: ActionExecutionContext) => {
+/**
+ * The call a handler runs for is still the one it began with; asked after a wait, right before a write.
+ * Keeps onboarding's coded `ActionError("actions.cancelled")` on abort (shared `assertCallerCurrent` throws raw `AbortError`),
+ * then delegates the synchronous authority check to shared `assertCallerCurrent`.
+ */
+const assertOnboardingCallerCurrent = (caller: ActionExecutionContext) => {
   if (caller.signal?.aborted) throw new ActionError("actions.cancelled", "Onboarding request cancelled", { text_key: "common.error.cancelled" });
-  requireSynchronous(caller.assert_authority_current?.());
+  assertCallerCurrent(caller);
 };
 const checkCallerEffect = async (caller: ActionExecutionContext) => {
-  assertCallerCurrent(caller);
+  assertOnboardingCallerCurrent(caller);
   await caller.beforeEffect();
-  assertCallerCurrent(caller);
+  assertOnboardingCallerCurrent(caller);
 };
 const callerGuard = (caller: ActionExecutionContext): OnboardingCallerGuard => ({
   ...(caller.signal ? { signal: caller.signal } : {}),
   beforeEffect: () => checkCallerEffect(caller),
-  assertCurrent: () => assertCallerCurrent(caller),
+  assertCurrent: () => assertOnboardingCallerCurrent(caller),
 });
 
 export const contextOnboardingActions = {
@@ -727,7 +735,7 @@ export const contextOnboardingActions = {
     if (input.project_id) {
       await entry.ports.withCatalog({ homeDirectory: entry.home }, catalog => catalog.getProject(input.project_id!));
       await checkCallerEffect(caller);
-    } else assertCallerCurrent(caller);
+    } else assertOnboardingCallerCurrent(caller);
     return presentContextJourney(withContextJourneys(entry.home, store => store.create(input.id ?? "", input.project_id)));
   }),
   stageFile: contextOnboardingDoor.define({ capability_id: "onboarding.context.stage_file", scope: actionScope, effect: "local_write",
@@ -735,18 +743,18 @@ export const contextOnboardingActions = {
     input_schema: { type: "object", properties: { journey: journeySchema, path: { type: ["string", "null"], maxLength: 4096 } }, required: ["journey", "path"] } },
   async (entry, input, caller) => {
     if (!entry.body) throw new ActionError("actions.input_invalid", "Upload request contains no file", { text_key: "workbench.context-onboarding.error.choose-files" });
-    return stageContextFile(entry.home, input.journey, input.path, entry.body, () => assertCallerCurrent(caller));
+    return stageContextFile(entry.home, input.journey, input.path, entry.body, () => assertOnboardingCallerCurrent(caller));
   }),
   select: contextOnboardingDoor.define({ capability_id: "onboarding.context.select", scope: actionScope, effect: "local_write",
     title: "保存整理来源", description: "首次引导：保存这一轮的来源范围与预览。",
     input_schema: { type: "object", properties: { journey: journeySchema, body: bodySchema }, required: ["journey", "body"] } },
-  (entry, input, caller) => selectAuthorizedContextSources(entry.home, input.journey, { ...input.body }, entry.ports, caller.signal, () => assertCallerCurrent(caller), () => checkCallerEffect(caller))),
+  (entry, input, caller) => selectAuthorizedContextSources(entry.home, input.journey, { ...input.body }, entry.ports, caller.signal, () => assertOnboardingCallerCurrent(caller), () => checkCallerEffect(caller))),
   start: contextOnboardingDoor.define({ capability_id: "onboarding.context.start", scope: actionScope, effect: "local_write", metered: true,
     title: "开始整理", description: "首次引导：进入读取阶段并在后台整理这一轮的来源。",
     input_schema: { type: "object", properties: { journey: journeySchema }, required: ["journey"] } },
   // The round the start wrote, as it was then: the background job goes on with the same object (and may fail it at once), while the
   // answer is read only after the action returns.
-  (entry, input, caller) => { assertCallerCurrent(caller); return structuredClone(startContextJourney(entry.home, input.journey, entry.ports)); }),
+  (entry, input, caller) => { assertOnboardingCallerCurrent(caller); return structuredClone(startContextJourney(entry.home, input.journey, entry.ports)); }),
   say: contextOnboardingDoor.define({ capability_id: "onboarding.context.say", scope: actionScope, effect: "local_write", metered: true,
     title: "跟助理说想怎么摆", description: "整理会话：把本人说的话原样发给这一轮的助理；第一句话开出这一轮的对话。",
     input_schema: { type: "object", properties: { journey: journeySchema, body: { type: "object", properties: { text: { type: "string", minLength: 1 }, request_id: { type: "string", minLength: 1 } }, required: ["text", "request_id"] } }, required: ["journey", "body"] } },
@@ -758,19 +766,19 @@ export const contextOnboardingActions = {
   reopen: contextOnboardingDoor.define({ capability_id: "onboarding.context.reopen", scope: actionScope, effect: "local_write",
     title: "回到选择来源", description: "首次引导：这一轮回到选择阶段。",
     input_schema: { type: "object", properties: { journey: journeySchema }, required: ["journey"] } },
-  (entry, input, caller) => { assertCallerCurrent(caller); return reopenContextJourney(entry.home, input.journey); }),
+  (entry, input, caller) => { assertOnboardingCallerCurrent(caller); return reopenContextJourney(entry.home, input.journey); }),
   draft: contextOnboardingDoor.define({ capability_id: "onboarding.context.draft", scope: actionScope, effect: "local_write",
     title: "保存整理草稿", description: "首次引导：保存本人改过的摘要标题与正文。", draft: true,
     input_schema: { type: "object", properties: { journey: journeySchema, body: bodySchema }, required: ["journey", "body"] } },
   async (entry, input, caller) => {
     const round = withContextJourneys(entry.home, store => store.get(input.journey));
     if (round.session_keys) {
-      await verifySessionReview(entry.home, round, entry.ports, caller.signal, () => assertCallerCurrent(caller));
+      await verifySessionReview(entry.home, round, entry.ports, caller.signal, () => assertOnboardingCallerCurrent(caller));
       await checkCallerEffect(caller);
       if (!sameSessionReview(withContextJourneys(entry.home, store => store.get(input.journey)), round)) {
         throw new ActionError("actions.conflict", "Session review superseded", { text_key: "workbench.sessions.organize-changed" });
       }
-    } else assertCallerCurrent(caller);
+    } else assertOnboardingCallerCurrent(caller);
     return updateContextDraft(entry.home, input.journey, { ...input.body });
   }),
   adopt: contextOnboardingDoor.define({ capability_id: "onboarding.context.adopt", scope: actionScope, effect: "local_write",

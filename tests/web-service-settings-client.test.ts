@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import vm from "node:vm";
 import { createUiFailureView, createUiRequest, type UiFetchInit } from "@molis-ai/molis-work-ui-host";
-import { WEB_SERVICE_SETTINGS_SCRIPT } from "../apps/workbench/src/scripts/settings-bundles.js";
+import { WEB_SERVICE_SETTINGS_SCRIPT } from "@molis-ai/molis-work-app-workbench/testing";
 import { chinesePagePacks, pageTextForPacks, pageTextScriptForPacks } from "./fixtures/page-text-packs.js";
 
 // DOM ports exercise the shipped script, not a substitute for the native App test.
@@ -93,7 +93,7 @@ for (const scenario of ["restart", "timeout", "unowned"] as const) {
       assert.deepEqual(f.rereads, [f.button]);
       assert.equal(f.error.hidden, true);
     } else {
-      assert.equal(f.error.hidden, false); assert.match(f.error.textContent, /还没确认/);
+      assert.equal(f.error.hidden, false); assert.equal(f.error.textContent, "还未确认服务重启成功，请刷新诊断页检查状态，不要连续重复重启。");
       assert.equal(f.rereads.length, 0);
       assert.deepEqual(f.notices[1], { message: f.error.textContent, tone: "error" });
       assert.ok(f.notices.every(notice => notice.tone !== "success"));

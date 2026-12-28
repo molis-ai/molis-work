@@ -30,7 +30,7 @@ const ELLIPSIS = "overflow:hidden;text-overflow:ellipsis;white-space:nowrap";
 const PHONE = "(max-width:760px)";
 
 const SHEET_0 = /* @__PURE__ */ (() => `
-${PAGE}{--frame-gap:8px;--desktop-titlebar-height:52px;--bar-h:88px;--foot:var(--bar-h);--dock-h:var(--bar-h);--side-top:var(--frame-gap);--strip-safe:14px;--strip-keys:105px;--stage-start:0px;--stage-end:0px;--side-bottom:var(--bar-h);--tab-strip-h:0px;--out:40px;--page:var(--paper);background:var(--page)}
+${PAGE}{--frame-gap:8px;--desktop-titlebar-height:52px;--strip-tab-h:33px;--bar-h:88px;--foot:var(--bar-h);--dock-h:var(--bar-h);--side-top:calc((var(--desktop-titlebar-height) - var(--strip-tab-h))/2);--strip-safe:14px;--strip-keys:105px;--stage-start:0px;--stage-end:0px;--side-bottom:var(--bar-h);--tab-strip-h:0px;--out:40px;--page:var(--paper);background:var(--page)}
 @media ${PHONE}{${PAGE}{--out:12px;--desktop-titlebar-height:48px;--bar-h:124px;--foot:var(--dock-h);--side-sheet-h:min(52dvh,max(calc((100dvh - 172px)*.5),calc(100dvh - 332px)));--side-top:auto}}
 
 ${NATIVE_PAGE}{--strip-safe:var(--desktop-window-safe-inline-start,88px)}
@@ -58,7 +58,7 @@ ${PAGE} .tab-strip{
   box-sizing:border-box;min-width:0;height:auto;min-height:0;padding:0;gap:2px;overflow:visible;background:none;border:0;
   &>.tab-scroll{flex:0 1 auto;align-self:stretch;align-items:center;box-sizing:border-box;width:auto;height:auto;min-width:0;gap:3px;padding:0 2px}
   & :is(.tab-group,.tab-group>.tab-group-pages){align-self:stretch;align-items:center;height:auto;min-height:0;padding:0;gap:3px;border-radius:0;background:none;box-shadow:none}
-  & .tab-item{height:33px;padding:0 11px;border-radius:9px;background:none;box-shadow:none;color:var(--muted);font-size:13px}
+  & .tab-item{height:var(--strip-tab-h);padding:0 11px;border-radius:9px;background:none;box-shadow:none;color:var(--muted);font-size:13px}
   & .tab-item:hover{background:none;color:var(--ink)}
   & .tab-item .tab-item-icon{width:15px;height:15px;color:currentColor}
   & .tab-item .tab-item-trigger{gap:7px}
@@ -116,6 +116,7 @@ ${STAGE} .tab-workspace[data-split] .tab-sash.is-dragging>.tab-sash-handle{backg
 /* The directory: words on the same ground as the page beside it, with nothing between the two; it goes out at the bar as the page does. */
 ${PAGE} .workbench-directory{grid-column:1;grid-row:2;z-index:5;display:none;flex-direction:column;box-sizing:border-box;width:var(--tree-width,228px);min-width:0;min-height:0;margin-bottom:var(--foot);background:none}
 ${PAGE} .workbench-directory>*{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;mask-image:${FADE}}
+${PAGE} .workbench-directory>.assistant-directory{padding-bottom:var(--out)}
 @media not (forced-colors:active){${PAGE} .workbench-directory>*{scrollbar-width:none}}
 ${PAGE} .workbench-directory>[hidden]{display:none}
 ${PAGE} [data-directory="open"]>.workbench-directory{display:flex}
@@ -163,9 +164,18 @@ ${PAGE} [data-directory="over"]>.workbench-directory{display:flex}
   @keyframes directory-line{from{opacity:0;filter:blur(4px);transform:translateY(4px)}}
 }
 
-/* The right column is the one thing that floats: whole cards from the top of the window to the bar, a tone up in the dark. What scrolls
+/* The right column is the one thing that floats: whole cards from the top of the tabs to the bar, a tone up in the dark. What scrolls
    in a card goes out over the padding at its foot; a writing field or a plugin's own view keeps its foot whole. */
 @media (min-width:761px){
+  /* Keep the skin's first shadow (the hairline) inside the edge shared with the tabs. */
+  ${PAGE}:not([data-assistant-max]) .mw-side-column>.mw-side-block{
+    box-shadow:inset var(--sheet-shadow);
+    /* Full-bleed views can paint their own background over the inset edge. */
+    &[data-flush]>.mw-side-block__body{margin:0 1px 1px;border-end-start-radius:inherit;border-end-end-radius:inherit}
+    @media (pointer:fine){
+      &:not([data-folded])>header{height:auto;min-height:var(--strip-tab-h);margin-bottom:var(--frame-gap)}
+    }
+  }
   /* The maximized assistant keeps its own keys at the end of the strip, so a card opened over it starts under them. */
   html body.immersive-workbench[data-assistant-max]:not(.arrival-page){--side-top:var(--desktop-titlebar-height)}
   html body[data-side-open=true].immersive-workbench:not(.arrival-page,[data-assistant-max]) .workbench-header.immersive-titlebar{margin-right:calc(var(--stage-end) - var(--frame-gap))}
@@ -185,7 +195,7 @@ ${BAR} [data-bar-menu="publish"]{order:-1;animation:publish-circle var(--dur-mov
 /* A newer version of something published here waits to be looked at, behind the closed directory. */
 ${PAGE} .immersive-workspace[data-directory="closed"] [data-directory-toggle][data-news]::after{content:"";position:absolute;top:3px;right:3px;width:7px;height:7px;border-radius:50%;background:var(--accent);box-shadow:0 0 0 2px var(--page)}
 ${PAGE} [data-directory-toggle]{position:relative}
-${BAR} .mw-bar-tools{grid-column:3;grid-row:1;box-sizing:border-box;justify-content:flex-end;width:100%;min-width:0;padding:0 10px 11px 8px}
+${BAR} .mw-bar-tools{grid-column:3;grid-row:1;box-sizing:border-box;justify-content:flex-end;width:100%;min-width:0;padding:0 var(--frame-gap) 11px 10px}
 .mw-bar-tool__count{position:absolute;top:0;right:0;min-width:16px;height:16px;padding:0 4px;box-sizing:border-box;border-radius:8px;background:var(--accent);color:var(--paper);font-size:11px;font-weight:600;line-height:16px;text-align:center}
 .mw-bar-tool__count[hidden]{display:none}
 .side-tools-menu{position:fixed;inset:auto;margin:0}
@@ -294,7 +304,13 @@ ${BAR} .work-line[data-dialog-open] :is(.mw-bar-circles,.mw-bar-tools){opacity:0
 .jot__hint{display:block;margin-top:6px;color:var(--muted);font-size:12px;line-height:1.6}
 .project-panel-waiting{color:var(--amber)!important}
 .project-panel-waiting[hidden]{display:none}
-.project-panel-matters{display:flex;flex-direction:column;padding-inline-start:18px}
+.bar-panel[data-project-panel=matters]{width:364px;border-radius:18px}
+.project-panel-heading{display:flex;align-items:center;gap:6px;margin:6px 4px 3px}
+.project-panel-heading .mw-menu__item{min-width:0;gap:10px;font-size:17px;font-weight:650}
+.project-panel-heading .mw-menu__item[aria-current]:not(:hover,:focus-visible){background:none}
+.project-panel-heading .mw-menu__item>svg{width:19px;height:19px}
+.project-panel-heading .mw-btn{flex:none;color:var(--muted)}
+.project-panel-matters{display:flex;flex-direction:column;min-width:0}
 .mw-account-count{flex:none;min-width:18px;height:18px;padding:0 5px;box-sizing:border-box;border-radius:9px;background:var(--amber-soft);color:var(--amber);font-size:11px;font-weight:600;line-height:18px;text-align:center}
 .mw-account-count[hidden]{display:none}
 .mw-menu__item[data-dot]::after{content:"";flex:none;width:7px;height:7px;margin-inline-start:auto;border-radius:50%;background:var(--accent)}
@@ -375,7 +391,7 @@ ${BAR} .work-line[data-dialog-open] :is(.mw-bar-circles,.mw-bar-tools){opacity:0
   .bar-panel--plugins .plugin-rail-ops>.mw-btn{width:44px;min-width:44px;height:44px;min-height:44px}
   .bar-panel :is(.mw-menu__item,button,input){min-height:44px}
   ${PAGE} .tab-strip :is(.tab-item .tab-item-close,.tab-view-chip .tab-view-chip-close){width:44px;height:44px;flex:none;margin-right:0}
-  ${PAGE}{--strip-keys:144px}
+  ${PAGE}{--strip-keys:144px;--strip-tab-h:44px}
 }
 @media ${PHONE} and (pointer:coarse){${PAGE} .tab-workspace[data-split]{--strip-keys:44px}}
 /* The open page keeps its own editors, popovers and scroll position. Only the space it gets changes. */

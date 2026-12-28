@@ -161,7 +161,7 @@ export function recipeFor(page: ShelfPage, id: string): Recipe | null {
     ...recipe,
     label: named || text(recipe.label), short_title: named || text(recipe.short_title), blurb: text(recipe.blurb),
     choice_label: text(recipe.choice_label), choice_hint: recipe.choice_hint && text(recipe.choice_hint),
-    choices: recipe.choices.map(choice => ({ ...choice, title: text(choice.title) })),
+    choices: recipe.choices.map(choice => ({ ...choice, title: text(choice.title), hint: choice.hint && text(choice.hint) })),
   };
 }
 export const actIdFor = (recipe: string): string => recipe === "extract_text" ? "extract" : recipe;

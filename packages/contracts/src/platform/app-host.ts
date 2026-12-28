@@ -159,7 +159,7 @@ export interface HostPluginCaller {
   readonly install_id: string;
   readonly actor_id: string;
   readonly project_id: string | null;
-  readonly declaration: Pick<import("./plugin.js").PluginDefinition, "manifest" | "prompt_bodies" | "agent_skills">;
+  readonly declaration: Pick<import("./plugin.js").PluginDefinition, "manifest" | "prompt_bodies">;
   /** Installation lifetime, also usable by the original Agent after this call ends. */
   readonly assertActive: () => void;
   /** Aborted synchronously when this plugin activation stops or is disabled (`C-09`). */

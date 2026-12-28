@@ -1,7 +1,7 @@
 import { defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
 import { resolveHomeDirectory, applySqliteBaseline, onHeldHomeSqliteReleased, openHomeBlockDatabase } from "@molis-ai/molis-work-storage";
 import { listArg, textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { WORK_POLICIES } from "@molis-ai/molis-work-service-agent-host";
+import { changesFiles, WORK_POLICIES } from "@molis-ai/molis-work-service-agent-host";
 import { PROMPT_BASELINE, PromptRegister } from "@molis-ai/molis-work-service-prompts";
 import { AgentDeclarations, notRunning, SkillCaseStore, SkillSettingsStore } from "./skill-settings.js";
 import type { AgentManifest, AgentSkillDeclaration, AgentSkillDefinition } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
@@ -204,7 +204,7 @@ export class AgentDefinitions {
       if (owner.work_policies) for (const { owner_id, prompt_id } of WORK_POLICIES) prompt_keys.push(keyOf(owner_id, prompt_id));
       const edited = prompt_keys.some(key => this.prompts.edit(key) !== null);
       return { key: keyOf(owner.owner_id, `role:${role.role_id}`), owner_id: owner.owner_id, source: structuredClone(owner.source), role_id: role.role_id,
-        name: role.name, purpose: role.purpose, execution: role.execution, subagent: Boolean(role.subagent),
+        name: role.name, purpose: role.purpose, execution: role.execution, changes_files: (role.brings?.host_tools ?? []).some(changesFiles), subagent: Boolean(role.subagent),
         prompt_keys, edited };
     }));
   }

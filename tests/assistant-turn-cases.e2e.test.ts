@@ -45,7 +45,7 @@ test("CUI-26: a failed reminder is visible before a conflicting reply, with the 
   })()`);
   await waitFor("one('[data-round=case-1] .mw-made__item[data-attention]')");
   const visible = () => evaluate<string>("text('[data-round=case-1]')");
-  assert.match(await visible(), /安排提醒[\s\S]*新建提醒[\s\S]*没有完成/);
+  assert.match(await visible(), /安排提醒[\s\S]*新建提醒[\s\S]*执行失败/);
   assert.doesNotMatch(await visible(), /提醒已经设好了/);
   assert.equal(await evaluate("!!one('[data-made-open]') || one('.assistant-copy').checkVisibility()"), false);
   await shot(page, "case-receipt");
@@ -73,9 +73,9 @@ test("CUI-26: one done, one refused, one whose end nobody saw: each is said once
   await waitFor("one('.mw-made__item') && one('.mw-unsettled')");
   const read = () => evaluate(`({ line: text(".mw-process__line"), made: [...document.querySelectorAll("[data-assistant-thread] .mw-made__item")].map(row => row.innerText.replace(/\\s+/g, " ").trim()), open: text(".mw-unsettled"), red: !!one("[data-state=failed]") })`);
   const first = await read() as { line: string; made: string[]; open: string; red: boolean };
-  assert.match(first.line, /你拒绝了新建提醒，没有执行/);
+  assert.match(first.line, /已拒绝「新建提醒」，未执行/);
   assert.equal(first.made.length, 1); assert.match(first.made[0]!, /已更新 明早先找谁/);
-  assert.match(first.open, /「发送邮件」.*不能确认[\s\S]*核对/);
+  assert.match(first.open, /「发送邮件」.*未确认[\s\S]*核对/);
   assert.equal(first.red, false, "a refusal and a doubt are not failures");
   await shot(page, "case-mixed");
   for (const order of ["[2, 0, 1]", "[1, 2, 0]"]) {
@@ -86,7 +86,7 @@ test("CUI-26: one done, one refused, one whose end nobody saw: each is said once
   await evaluate(`(() => { three[2] = { ...three[2], settled: "completed" }; mixed([0, 1, 2]); })()`);
   await waitFor("!one('.mw-unsettled [data-check-step]')");
   const settled = await read() as typeof first;
-  assert.match(settled.open, /「发送邮件」已经做成，不用重做/);
+  assert.match(settled.open, /「发送邮件」已完成，无需重做/);
   assert.deepEqual([settled.made, settled.line], [first.made, first.line]);
   await evaluate(`sample.work.state = "completed"; sample.rounds.at(-1).phase = "completed"; snapshot()`); await settle(page);
   assert.equal(await evaluate("document.querySelector('[data-assistant-panel]').innerText.includes('办完了')"), false, "a round that is over is not a matter that is done");
@@ -105,7 +105,7 @@ test("CUI-27: two of one name differ in the list, one that is gone or cannot be 
   })()`);
   await waitFor("document.querySelectorAll('[data-assistant-thread] .mw-made__item').length === 3");
   assert.equal(await evaluate("!!one('[data-round=case-5] :is(.mw-process,.mw-made,.mw-unsettled)')"), false, "the last round did nothing and says nothing of what earlier ones made");
-  assert.deepEqual(await evaluate(`["gone", "shut"].map(id => { const row = [...document.querySelectorAll("[data-assistant-thread] .mw-made__item")].find(item => item.innerText.includes(id === "gone" ? "临时清单" : "内部说明")); return [!!row.querySelector("[data-made-open]"), row.innerText.includes(id === "gone" ? "已不存在" : "暂时读不到")]; })`), [[false, true], [false, true]]);
+  assert.deepEqual(await evaluate(`["gone", "shut"].map(id => { const row = [...document.querySelectorAll("[data-assistant-thread] .mw-made__item")].find(item => item.innerText.includes(id === "gone" ? "临时清单" : "内部说明")); return [!!row.querySelector("[data-made-open]"), row.innerText.includes(id === "gone" ? "已不存在" : "暂时无法读取")]; })`), [[false, true], [false, true]]);
   await click("[data-assistant-expand]");
   await waitFor("document.querySelector('[data-assistant-library-key]')?.checkVisibility()");
   await click("[data-assistant-library-key]");

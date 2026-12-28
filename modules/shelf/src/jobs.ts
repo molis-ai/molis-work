@@ -27,7 +27,7 @@ import { extractionNote, extractionText, markdownFromExtract, ocrMarkdown, resul
 import { diskName, previewFor, resultKind, resultMime, uniqueName } from "./item-names.js";
 import { assertEnoughUsed, noText, partialReason, unusableReason, wordedUse, type StoredMaterialUse } from "./material-use.js";
 import { itemReadable, readerName, unfit } from "./readable.js";
-import { tellRunProgress } from "./run-progress.js";
+import { routeJobId, tellRunProgress } from "./run-progress.js";
 import { normalizeShelfSettings, shortcutOutputName } from "./settings.js";
 
 /** What a run was asked to do, settled before it gets a row. */
@@ -163,7 +163,7 @@ async function extractLocally(run: Reading): Promise<string> {
   const parts: string[] = [], use: StoredMaterialUse[] = [];
   const read = async (item: StoredItem) => {
     const extracted = await materials.extract!({ file_name: readerName(item), blob: openShelfCopy(access.files, item.relative_path) },
-      { signal: lifetime.signal, pdfMode: "text", textFormat: "markdown", ...(item.kind === "image" && plan.optionId && plan.optionId !== "auto" ? { ocrLanguages: [plan.optionId] } : {}),
+      { signal: lifetime.signal, textFormat: "markdown", ...(item.kind === "image" && plan.optionId && plan.optionId !== "auto" ? { ocrLanguages: [plan.optionId] } : {}),
         limits: { maxBytes: MATERIAL_FILE_MAX_BYTES } });
     const lines = extracted.pages.flatMap(page => page.lines ?? (page.text ? [{ text: page.text, confidence: null }] : []));
     if (!extracted.text.trim() && !(item.kind === "image" && lines.length)) throw noText("Material has no extractable text");
@@ -243,8 +243,11 @@ function commitSuccess(run: RunContext, output: string, resultId: string): Promi
     run.assertCurrent?.();
     const catalog = access.from(writer);
     assertRunning(catalog, running.job_id);
+    // A redacted file may leave Shelf without its status panel. Keep the warning outside the copy itself.
+    const partialCopy = (plan.shortcut?.replaces ?? plan.spec.recipe) === "redact"
+      && (state.truncated || state.use?.some(line => !line.used || line.reason));
     const result = fileResult(writer, catalog, {
-      resultId, bytes: Buffer.from(output), outputName: plan.outputName, jobId: running.job_id,
+      resultId, bytes: Buffer.from(output), outputName: partialCopy ? "redacted.partial.md" : plan.outputName, jobId: running.job_id,
       sourceItemIds: running.item_ids, status: "done", state,
     });
     const finished: ShelfJobRecord = {
@@ -300,7 +303,7 @@ export async function runShelfJob(
   await assertOriginsUntouched(materials, plan.items, control?.signal);
   // C-09: re-verify authority after async original checks before the run gets its row.
   await beforeShelfEffect(control);
-  const jobId = newId("job"), controller = new AbortController();
+  const jobId = routeJobId() ?? newId("job"), controller = new AbortController();
   const underWay: ActiveShelfJob = { controller, item_ids: plan.items.map(item => item.item_id), paths: [] };
   // Known as under way before its row is written, so nobody takes that row for one a crash left behind.
   registerActiveJob(access.root, jobId, underWay);

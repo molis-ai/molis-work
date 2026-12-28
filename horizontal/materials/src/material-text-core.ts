@@ -97,6 +97,14 @@ export function extractMaterialHtml(source: string, markdown: boolean): { text: 
   return htmlText(source, { markdown, scripted: true, ...(markdown ? { article: { without: ["nav", "footer"] } } : {}) });
 }
 
+/** A web page's text in the encoding it says it is in, by its header or its own first lines; otherwise as any text file is read. */
+export function decodePageText(bytes: Uint8Array, contentType: string): string {
+  const named = /;\s*charset\s*=\s*["']?([\w.:-]+)/iu.exec(contentType)?.[1]
+    ?? /<meta[^>]+charset\s*=\s*["']?([\w.:-]+)/iu.exec(Buffer.from(bytes.subarray(0, 1024)).toString("latin1"))?.[1];
+  if (named) try { return new TextDecoder(named).decode(bytes); } catch { /* no encoding by that name */ }
+  return fileText(bytes) ?? new TextDecoder().decode(bytes);
+}
+
 export function decodeMaterialText(bytes: Uint8Array): string {
   const source = fileText(bytes);
   if (source !== null) return source;

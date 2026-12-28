@@ -15,7 +15,7 @@ import { perPartitionPlugins } from "../apps/local-host/dist/partition-plugin-ho
 import { DIFF_PLUGIN_ID } from "@molis-ai/molis-work-plugin-diff";
 import { prepareMemoryHome } from "../apps/local-host/dist/memory/memory-plugin-scene.js";
 import { installHostUiText, MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
-import { ASSISTANT_STORE_NAME, AssistantStore, ensurePreinstalled, HomeConsentLedger, existingPartitionPluginHost, openHomePluginStore, pagePluginDirectory, pluginPackageText, pluginInstallActions, pluginInstallRecords, PREINSTALLED_LIST, preinstallPlan } from "@molis-ai/molis-work-app-local-host/testing";
+import { ASSISTANT_STORE_NAME, AssistantStore, ensurePreinstalled, homeConsentLedger, existingPartitionPluginHost, openHomePluginStore, pagePluginDirectory, pluginPackageText, pluginInstallActions, pluginInstallRecords, PREINSTALLED_LIST, preinstallPlan } from "@molis-ai/molis-work-app-local-host/testing";
 
 installHostUiText();
 
@@ -59,7 +59,7 @@ test("129-6 a failed preinstall ledger write retries on the next launch, never a
   const home = await mkdtemp(join(tmpdir(), "preinstall-ledger-"));
   t.after(() => rm(home, { recursive: true, force: true }));
   prepareMemoryHome(home);
-  const ledger = new HomeConsentLedger(home), record = ledger.record;
+  const ledger = homeConsentLedger(home), record = ledger.record.bind(ledger);
   let attempts = 0;
   ledger.record = entry => {
     if (entry.plugin_id === DIFF_PLUGIN_ID) {
@@ -79,9 +79,11 @@ test("129-6 a failed preinstall ledger write retries on the next launch, never a
   };
   const first = open();
   assert.equal(attempts, 1);
+  assert.ok(first.pending_preinstall_consents?.some(grant => grant.subject === "before<-system.materials:before"));
   assert.deepEqual(ledger.consents(DIFF_PLUGIN_ID), [], "an installation alone does not authorize the default");
   const next = open();
   assert.equal(next.installation_generation, first.installation_generation);
+  assert.equal(next.pending_preinstall_consents, undefined, "the retry clears the pending grants");
   assert.equal(attempts, 2);
   const defaults = ledger.consents(DIFF_PLUGIN_ID);
   const before = defaults.find(row => row.subject === "before<-system.materials:before");

@@ -48,11 +48,13 @@ Repeat one subsection per screen:
 
 | Trigger | Result | Confirm / undo | While in progress | Focus destination |
 | --- | --- | --- | --- | --- |
-| Click "Delete" | Opens confirmation naming the item and impact | Undo toast after confirmation | Button shows busy state and ignores repeat clicks | Next item in list after close |
+| Click "Delete" | Opens confirmation naming the item and impact | Confirm the result and offer Undo only if supported | Button shows busy state and ignores repeat clicks | Next item in list after close |
 
 ## Copy
 
-| Location | Chinese | English | Notes |
+Use one column per supported locale. Record how completion is confirmed and whether a change can be undone.
+
+| Location | Locale 1 | Locale 2 | Notes |
 | --- | --- | --- | --- |
 | Empty state title | | | |
 | Delete confirmation | | | Includes item name |

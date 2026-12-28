@@ -9,6 +9,27 @@ import { person, serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { notifyPluginPage, pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 import { captureIndex } from "./fixtures/reading-index.js";
 
+/** Check the open list before a click can scroll anything into view. */
+async function openVersions(frame: Awaited<ReturnType<typeof pluginFrameBrowser>>, version: number) {
+  const choice = `.wb-pop--end [data-wb-act=version][data-wb-value="${version}"]`;
+  await frame.click("[data-wb-value=ver]");
+  await frame.waitFor(`document.querySelector('${choice}')?.checkVisibility() &&
+    document.querySelector('.wb-pop--end').getAnimations().every(animation => animation.playState === 'finished')`);
+  const layout = await frame.evaluate<{ inside: boolean; reachable: boolean }>(`(() => {
+    const button = document.querySelector('${choice}'), menu = button.closest('.wb-pop--end');
+    const panel = menu.getBoundingClientRect(), item = button.getBoundingClientRect();
+    const hit = document.elementFromPoint(item.left + item.width / 2, item.top + item.height / 2);
+    return {
+      inside: panel.left >= 0 && panel.right <= innerWidth && panel.top >= 0 && panel.bottom <= innerHeight
+        && item.left >= panel.left && item.right <= panel.right && item.top >= panel.top && item.bottom <= panel.bottom,
+      reachable: !button.disabled && item.width > 0 && item.height > 0 && button.contains(hit),
+      viewport: [innerWidth, innerHeight], panel: panel.toJSON(), item: item.toJSON(), hit: hit?.tagName
+    };
+  })()`);
+  assert.ok(layout.inside && layout.reachable, JSON.stringify(layout));
+  return choice;
+}
+
 test("PTOC-06 Work Brief keeps a draft across chapter and version changes and clips rows at the header", { timeout: 90_000 }, async t => {
   const home = await serveHomeRuntime(t);
   const project = await home.project("冬日市集", [WORK_BRIEF_PLUGIN_ID, RISK_PLUGIN_ID]);
@@ -38,7 +59,7 @@ test("PTOC-06 Work Brief keeps a draft across chapter and version changes and cl
     await page.command("Page.navigate", { url: home.origin + "/locale?lang=zh&next=" + encodeURIComponent(projectPath) });
     const toggle = ".mw-reading-index__toggle", list = ".mw-reading-index__list";
     const sections = () => frame.evaluate(`[...document.querySelectorAll('${list} button')].map(node => node.textContent)`);
-    const chapters = ["各来源", "现在怎么样", "要你处理", "和上次比", "下一步"];
+    const chapters = ["信息来源", "当前进展", "待处理事项", "与上一版相比", "下一步"];
     await frame.waitFor(`document.querySelector('${toggle}')?.checkVisibility()`);
     await page.wait("document.querySelector('[data-framed-area] .surface-slot-body')?.innerText.includes('北门临时封路')");
     await frame.click(toggle);
@@ -74,15 +95,16 @@ test("PTOC-06 Work Brief keeps a draft across chapter and version changes and cl
     await frame.click(toggle);
     await frame.click(list + " button:nth-child(2)");
     const editor = "document.querySelector('[data-wb-focus=editor]')";
-    const draft = () => frame.evaluate(`[${editor}.value, ${editor}.selectionStart, ${editor}.selectionEnd]`);
-    await frame.evaluate(`${editor}.setSelectionRange(2, 5)`);
-    await frame.click("[data-wb-value=ver]");
-    await frame.waitFor("document.querySelector('[data-wb-act=version]')");
+    const draft = () => frame.evaluate(`[${editor}.value, ${editor}.selectionStart, ${editor}.selectionEnd, ${editor}.selectionDirection]`);
+    const selected = ["改从东门进场，待确认。", 2, 5, "backward"];
+    await frame.evaluate(`${editor}.setSelectionRange(2, 5, "backward")`);
+    await openVersions(frame, 1);
     for (const type of ["rawKeyDown", "keyUp"]) await page.command("Input.dispatchKeyEvent", { type, key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
-    await frame.waitFor("!document.querySelector('.wb-pop')");
-    assert.deepEqual(await draft(), ["改从东门进场，待确认。", 2, 5]);
-    await frame.click("[data-wb-value=ver]");
-    await frame.click('[data-wb-act=version][data-wb-value="1"]');
+    await frame.waitFor("!document.querySelector('.wb-pop') && document.activeElement?.matches('[data-wb-value=ver][aria-expanded=false]')");
+    assert.deepEqual(await draft(), selected);
+    const previous = await openVersions(frame, 1);
+    assert.deepEqual(await draft(), selected);
+    await frame.click(previous);
     await frame.waitFor("document.querySelector('[data-wb-act=back]')");
     assert.deepEqual(await sections(), chapters.slice(0, 2));
     assert.equal(await frame.evaluate(editor), null);
@@ -90,13 +112,13 @@ test("PTOC-06 Work Brief keeps a draft across chapter and version changes and cl
     await frame.click("[data-wb-act=back]");
     await frame.waitFor("document.querySelector('#wb-next')");
     assert.deepEqual(await sections(), chapters);
-    assert.deepEqual(await draft(), ["改从东门进场，待确认。", 2, 5]);
+    assert.deepEqual(await draft(), selected);
     const unchanged = (await action.invoke(workBriefActions.get, {})).version;
     assert.equal(unchanged?.version, version.version);
     assert.equal(unchanged?.claims[0]?.text, version.claims[0]?.text);
     await frame.click("[data-wb-act=refresh]");
     await frame.waitFor("document.querySelector('.mw-frame__panel > .mw-alert') && !document.querySelector('[data-wb-act=refresh]').disabled");
-    assert.deepEqual(await draft(), ["改从东门进场，待确认。", 2, 5]);
+    assert.deepEqual(await draft(), selected);
     await frame.click("[data-wb-act=cancel-edit]");
     await frame.click(".wb-claim__edit");
     await frame.waitFor(`${editor}?.value === ${JSON.stringify(version.claims[0]!.text)}`);
@@ -194,14 +216,13 @@ test("129-2 Work Brief opens from the workbench, keeps references outside its fr
     await frame.click("[data-wb-act=save-claim]");
     await frame.waitFor("document.querySelector('.wb-claim__text')?.textContent.includes('Rescheduled for Friday')");
     assert.equal((await action.invoke(workBriefActions.get, {})).version?.claims[0]?.text, "Rescheduled for Friday");
-    await frame.click("[data-wb-value=ver]");
-    await frame.click(`[data-wb-act=version][data-wb-value="${version.version}"]`);
+    const previous = await openVersions(frame, version.version);
+    await frame.click(previous);
     await frame.waitFor("document.querySelector('[data-wb-act=back]')");
     assert.equal(await frame.evaluate("document.querySelector('.wb-claim__text').firstChild.textContent"), text);
     await frame.click("[data-wb-act=back]");
     await frame.waitFor("document.querySelector('.wb-claim__text')?.textContent.includes('Rescheduled for Friday')");
-    await frame.click("[data-wb-value=ver]");
-    await frame.waitFor("document.querySelector('.wb-pop--end [data-wb-act=version]')");
+    await openVersions(frame, version.version);
     await frame.evaluate("document.querySelector('.wb-pop--end [data-wb-act=version]').focus()");
     await escape();
     await frame.waitFor("!document.querySelector('.wb-pop') && document.activeElement?.matches('[data-wb-value=ver]')");

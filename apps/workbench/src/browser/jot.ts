@@ -1,7 +1,7 @@
 import { PERSONAL_SPACE_PROJECT_ID as PERSONAL } from "@molis-ai/molis-work-contracts/platform/partition-scope";
 import { PLATFORM_RECEIVE_STATION } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { SurfaceFocus } from "@molis-ai/molis-work-contracts/services/contextual";
-import { createImeGuard } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { createImeGuard, stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { readClientPluginDirectory, readClientPluginTitles } from "../client-directory.js";
 import { enablePlugin, readBase64, spacePlugins } from "./browser-utils.js";
@@ -42,7 +42,6 @@ const keep = (next: Draft) => {
   for (const show of fields) show();
 };
 
-const UNSURE = ["ui_host.outcome_unknown", "ui_host.invalid_response", "actions.outcome_unknown"];
 const api = /* @__PURE__ */ createContextApi(path => "/projects/" + encodeURIComponent(PERSONAL) + path);
 const card: ReturnType<typeof createPlacement>["card"] = (...args) =>
   (globalThis as unknown as { molisPlacement: ReturnType<typeof createPlacement> }).molisPlacement.card(...args);
@@ -154,7 +153,7 @@ function bindJot(form: HTMLFormElement, saved?: () => void) {
       tell(); jotReceipt(place, words, made.undo_token); saved?.();
     } catch (error) {
       if (signal.aborted) return;
-      if (UNSURE.includes((error as { code?: string }).code ?? "")) fail(t.text("workbench.jot.unsure"));
+      if (stepOf(error) === "check_result") fail(t.text("workbench.jot.unsure"));
       else fail(t.text("workbench.jot.kept"), error);
     } finally {
       submittingTo = undefined; saving = text.readOnly = to.disabled = false; form.removeAttribute("aria-busy"); show();

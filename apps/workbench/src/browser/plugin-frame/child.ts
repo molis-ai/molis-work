@@ -211,6 +211,7 @@ function bindChildMessages(ctx: {
     if (message.type === "refresh") refresh.receive({ trigger: message.trigger, ...(message.target ? { target: message.target } : {}) });
     else if (message.type === "refresh-revoke") refresh.revoke();
     else if (message.type === "state") {
+      document.documentElement.toggleAttribute("data-directory-beside", message.directoryBeside);
       const prior = document.documentElement.dataset.resolvedTerminalTheme;
       document.body.hidden = !message.visible; refresh.setVisible(message.visible); Object.assign(document.documentElement.dataset, message.theme);
       if (prior !== document.documentElement.dataset.resolvedTerminalTheme) dispatchEvent(new CustomEvent("molis-work:terminal-theme-change"));

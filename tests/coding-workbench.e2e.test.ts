@@ -160,7 +160,7 @@ test("QEA-186: Coding tools open real stages, preserve session tabs and read fix
     await waitFor(`!document.querySelector('[data-side-materials-tools]').hidden && (document.querySelector('[data-side-materials-window]')?.textContent ?? '').startsWith(${JSON.stringify(text)})`, 15_000);
     await click('[data-side-materials="pin"]');
     await click(`[data-side-materials-menu] [data-port="${port}"]`);
-    await waitFor(`(document.querySelector('[data-side-materials-held]:not([hidden]) span')?.textContent ?? '').includes(${JSON.stringify(port === "before" ? "对比前" : "对比后")})`, 10_000);
+    await waitFor(`(document.querySelector('[data-side-materials-held]:not([hidden]) span')?.textContent ?? '').includes(${JSON.stringify(port === "before" ? "修改前版本" : "修改后版本")})`, 10_000);
     // Escape in the side panel puts it away, as the person would before going back to the page under it.
     await evaluate("document.querySelector('[data-side-materials=pin]').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))");
     await waitFor("document.body.dataset.sideOpen === 'false'");
@@ -182,7 +182,7 @@ test("QEA-186: Coding tools open real stages, preserve session tabs and read fix
   const compared = await evaluate<string>(`document.querySelector('[data-companion="${DIFF_PLUGIN_ID}"] [data-companion-content]').textContent`);
   assert.match(compared, /first/); assert.match(compared, /second/, "Diff reads both versions fixed from the reader");
   const diffStage = await stage(DIFF_PLUGIN_ID);
-  assert.equal(diffStage.heading, "差异对比"); assert.deepEqual(diffStage.actions, ["打开资料", "刷新", "帮助"]);
+  assert.equal(diffStage.heading, "差异对比"); assert.deepEqual(diffStage.actions, ["打开项目资料", "刷新", "帮助"]);
   // A comparison takes the wide measure: two columns of code do not fit the one for reading.
   assert.ok(diffStage.inset >= 32 && diffStage.column <= 1152 && diffStage.contentLeft >= 32, JSON.stringify(diffStage));
   await capture("diff-desktop");
@@ -191,7 +191,7 @@ test("QEA-186: Coding tools open real stages, preserve session tabs and read fix
   await writeFile(join(workspace, "note.txt"), "second\n中文🙂\n");
   await command("Network.setBlockedURLs", { urls: [`${prefix}/api/plugins/${GIT_PLUGIN_ID}/state`] }, sessionId);
   await open(GIT_PLUGIN_ID);
-  await waitFor(`/连不上/.test(document.querySelector('[data-work-surface="${GIT_PLUGIN_ID}"] [data-git-status]').textContent) && !/fetch/i.test(document.querySelector('[data-work-surface="${GIT_PLUGIN_ID}"] [data-git-status]').textContent)`);
+  await waitFor(`document.querySelector('[data-work-surface="${GIT_PLUGIN_ID}"] [data-git-status]').textContent.includes("无法连接 Molis Work 服务，请稍后重试。") && !/fetch/i.test(document.querySelector('[data-work-surface="${GIT_PLUGIN_ID}"] [data-git-status]').textContent)`);
   await command("Network.setBlockedURLs", { urls: [] }, sessionId);
   // The page also reads again by itself when it hears of a change in the project; then the list is there and nothing is left to retry.
   await click(`[data-work-surface="${GIT_PLUGIN_ID}"] [data-git-status] button`).catch(async (error: unknown) => {
@@ -329,9 +329,12 @@ test("QEA-186: Coding tools open real stages, preserve session tabs and read fix
   await click(`${coding} [data-coding-results-open]`);
   await click(`${coding} [data-coding-results-close]`);
   await click(`${coding} [data-coding-home-open]`);
-  await click(`${coding} [data-coding-session]`);
+  // A session can take the bar before its first read and draft restore finish.
+  // Reopen the same conversation and wait for its usable box before opening another surface.
+  await click(`${coding} [data-coding-session="${first}"]`);
   await waitFor(`document.querySelector('${coding}').dataset.codingDetail === 'true'`);
-  await b.waitFor(CODING_TAKEN, 30_000);
+  await waitFor(`${CODING_ON_SHOW} === '${first}'`);
+  await b.waitFor(`${CODING_OPEN} && document.querySelector('${CODING_BOX}').value === 'first session draft'`, 30_000);
   // The drawer and the explicit main navigation, on a companion's page (Git's; Files', which this used, retired in batch 06).
   await open(GIT_PLUGIN_ID);
   await waitFor(`!document.querySelector('[data-work-surface="${GIT_PLUGIN_ID}"] [data-git-refresh]').disabled`);
@@ -390,7 +393,7 @@ test('received saved history is readable on a narrow new-device page without rev
  assert.doesNotMatch(saved,/尾部标记/);
  await frame.click('[data-saved-run] [data-reading-original] > summary',1,'center',30_000);
  assert.match(await frame.evaluate<string>("document.querySelector('[data-saved-run]').innerText"),/尾部标记/);
- for(const words of ['说明.md','修改','没通过','src/b.ts'])assert.ok(saved.includes(words),words+': '+saved);assert.doesNotMatch(saved,/assistant|completed|run-command|cut-9f|saved-source-run/);
+ for(const words of ['说明.md','修改','未通过','src/b.ts'])assert.ok(saved.includes(words),words+': '+saved);assert.doesNotMatch(saved,/assistant|completed|run-command|cut-9f|saved-source-run/);
  // What the model thought is there to open, never on show as part of the answer.
  const thought="document.querySelector('[data-coding-saved-history] details')";
  assert.deepEqual(await frame.evaluate(`[${thought}.open,${thought}.textContent.includes('先想清楚再答'),${thought}.textContent.includes('尾部标记'),${thought}.lastElementChild.checkVisibility()]`),[false,true,false,false],'what it thought is behind the line');

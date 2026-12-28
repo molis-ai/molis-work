@@ -181,7 +181,7 @@ test("RAC-633 a reader that leaves attached_to out is described as usual; one th
   const kept = await serviceOver(t, directory(views, [], { attached_to: [{ kind: "topic", id: "t2" }] })).describe(NOTE);
   const own = kept.associations.filter(item => item.type === "attached" && !item.removable);
   assert.equal(own.length, 1);
-  assert.match(own[0]!.label, /^话题「.*」 · .*里挂接$/);
+  assert.equal(own[0]!.label, "话题「第一个话题」 · 在笔记中关联");
   assert.equal(own[0]!.key, null);
 });
 
@@ -256,7 +256,7 @@ test("RAC-638 what a conversion made says which plugin keeps it, from the owner'
   const kept = await into();
   assert.equal(kept?.target.kind, "object");
   assert.deepEqual(kept?.target.kind === "object" ? kept.target.plugin : undefined, { plugin_id: "d0b39fa6-fa2b-4c6d-aec1-a2f880b55c87", title: "话题" });
-  assert.match(kept?.label ?? "", /^已建成 话题《第一个话题》/);
+  assert.equal(kept?.label, "已创建 话题《第一个话题》 · 项目「Q4」");
   // The keeper is gone (a disabled plugin): the end still shows, with no plugin to name.
   views.splice(views.findIndex(entry => entry.capability_id === "d0b39fa6-fa2b-4c6d-aec1-a2f880b55c87.read.topic"), 1);
   const gone = await into();
@@ -313,8 +313,8 @@ test("B-05 discoverConvertTargets deduplicates stations, skips ambiguous relatio
     ...owner("p-kind-b", "bucket", ["list", "create"], [], "rel-b"),
   ];
   const expected = [
-    { kind: "station", id: "docs", title: "Docs", icon: "file-text" },
-    { kind: "attach", id: "topic", title: "话题" },
+    { kind: "station", id: "docs", to: { station: "docs" }, title: "Docs", icon: "file-text" },
+    { kind: "attach", id: "topic", to: { attach_kind: "topic" }, title: "话题" },
   ];
   assert.deepEqual(discoverConvertTargets(views), expected);
   // A background task's `serves` relation is kept in another shape, which the mainline service calls itself: nothing is made into its target here.
@@ -322,6 +322,14 @@ test("B-05 discoverConvertTargets deduplicates stations, skips ambiguous relatio
   const tasks = serves.map(definition => view("p-task", "Tasks", definition.capability_id, definition.operation, definition.action));
   assert.deepEqual(discoverConvertTargets([...views, ...tasks]), expected);
   assert.deepEqual(discoverConvertTargets(views, { station: () => "文档", noun: list => list.action.placement_relation!.target!.kind === "topic" ? "主题" : undefined }).map(target => target.title), ["文档", "主题"]);
+
+  // An entry that takes a passage is a place too, unless the plugin's station already makes that kind of object, it only proposes, or it cannot fill itself in.
+  const entry = (provider: string, intake_id: string, item_kind: string, over: object = {}) => view(provider, provider, `${provider}.${intake_id}`, "command", { title: intake_id, description: intake_id, scope: "project", audiences: ["user"],
+    permissions: [], kind: "operation", effect: "local_write", subject_kinds: [item_kind], input_schema: {}, output_schema: {}, intake: { intake_id, item_kind, title: intake_id, verb: intake_id, describe: "", examples: ["x"], ...over } });
+  const entries = [entry("p-tasks", "task", "task"), entry("p-docs", "doc", "docs"), entry("p-goals", "plan", "plan", { effect: "proposes" }), entry("p-draft", "issue", "issue"), entry("p-files", "file", "file", { accepts: [{ kind: "file", hint: "", prepare: { capability_id: "x" } }] })];
+  const ready = { ready: (view: ActionView) => view.provider.provider_id !== "p-draft", input: async () => undefined };
+  assert.deepEqual(discoverConvertTargets([...views, ...entries], { intake: () => "任务" }, ready),
+    [expected[0], { kind: "intake", id: "p-tasks/task", to: { intake: { provider_id: "p-tasks", intake_id: "task" } }, title: "任务" }, expected[1]]);
 });
 
 test("B-05 prepareCarriedKeptVersions and carryObjectKeptVersions filter published personal versions, clear local refs, and enforce order", () => {

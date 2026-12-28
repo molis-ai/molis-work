@@ -2,7 +2,7 @@
 // usage by usage. These are the counts and reasons it words; the page itself is in connector-mcp-replacement.e2e.test.ts.
 import assert from "node:assert/strict";
 import test from "node:test";
-import { connectorSwitchLeft } from "@molis-ai/molis-work-app-workbench";
+import { connectorSwitchLeft } from "@molis-ai/molis-work-app-workbench/testing";
 
 const usage = (usage_id: string, provider_id = "system.connectors") => ({ usage_id, title: `用处 ${usage_id}`, source: { provider_id } });
 

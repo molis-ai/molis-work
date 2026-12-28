@@ -1,4 +1,4 @@
-import { afterPress, createFailureToast, pluginRequest, requiredQuery } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { afterPress, collectPages, createFailureToast, pluginRequest, requiredQuery } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type { RecurrenceEditor } from "@molis-ai/molis-work-plugin-sdk/recurrence-editor";
 import { mountPluginStage, renderButton, renderPageHead, t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { SearchEntry } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -111,8 +111,7 @@ export function createPage(host: WorkflowsHost, root: HTMLElement): WorkflowsPag
   const request = pluginRequest(host, { readRefusal: true, fallback: () => t.text("workflows.error.request") });
   const listEl = required(root, "[data-wf-list]"), view = required(root, "[data-wf-view]");
   return { host, root, listEl, yes: required(root, "[data-wf-yes]"), space: required(root, "[data-wf-workspace]"), view, pop: required(root, "[data-wf-pop]"),
-    // A select brings no click: its list opens on the press.
-    settled: afterPress(target => (listEl.contains(target) || view.contains(target)) && target.nodeName !== "SELECT", host.scope.signal),
+    settled: afterPress(target => listEl.contains(target) || view.contains(target), host.scope.signal),
     api: (path, body) => request(body === undefined ? "GET" : "POST", "/workflows" + path, body), failure: createFailureToast(root, host.scope),
     ui: { list: [], listCursor: null, loaded: false, flow: null, gaps: {}, auto: null, asking: null, timing: false, ai: false, run: null, past: false, runs: [], runsCursor: null, abilities: null, sources: [], objects: null, rest: [], seeking: false, rules: null, roles: null,
       menu: null, query: "", within: null, undo: null, asked: false, folds: {}, opened: null, busy: false },
@@ -132,12 +131,11 @@ export function mountWorkflows(root: HTMLElement): void {
 
 /** Every page of a list, for a picker that searches what it holds. */
 export async function everyPage<T, A extends Paged<T>>(page: WorkflowsPage, path: string): Promise<{ readonly items: T[]; readonly last: A }> {
-  const items: T[] = [];
-  let last: A, cursor: string | null = null;
-  do {
-    last = await page.api<A>(`${path}?page_size=1000${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`);
-    items.push(...last.items); cursor = last.next_cursor;
-  } while (cursor !== null);
+  let last!: A;
+  const items = await collectPages<T, A>(
+    cursor => page.api<A>(`${path}?page_size=1000${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`),
+    { onPage: answer => { last = answer; } },
+  );
   return { items, last };
 }
 

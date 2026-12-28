@@ -29,7 +29,7 @@ import { hostLog } from "@molis-ai/molis-work-host-base";
 import { webLanguage, type WebLocale } from "../web-locale.js";
 import type { PartitionId } from "@molis-ai/molis-work-contracts/platform/partition-scope";
 import { KNOWLEDGE_PROVIDER_ID, knowledgeActions, knowledgeCatalogText } from "@molis-ai/molis-work-contracts/services/knowledge";
-import { directEligible } from "./assistant-round-actions.js";
+import { directEligible, UNDONE_TITLE, undoneSince, undoneText } from "../change-undos.js";
 import { AGENT_QUESTION_UNAVAILABLE_KEYS, type AgentPendingQuestion } from "@molis-ai/molis-work-contracts/services/agent-interaction";
 import {
   connectorAuthorizationInitiator, connectorAuthorizationStatus, connectorManagementActions, pendingConnectorAuthorizationsForSession,
@@ -218,10 +218,9 @@ export class AssistantRoundMaterials {
     if (handled.length) dynamic.push(...chunked({ title: "Suggestion outcomes", told_once: true }, "cards",
       JSON.stringify(handled.map(({ title, status, outcome, updated_at }) => ({ title, status, outcome, at: updated_at })))));
     // Changes the person took back since (the base says what follows from that).
-    const undone = this.store.undos(this.actorId, work.work_id).filter(item => item.state === "undone" && !item.told);
+    const undone = undoneSince(this.store.undos(this.actorId, work.work_id), work.work_id);
     if (undone.length) {
-      dynamic.push(...chunked({ title: "Changes undone by the person", told_once: true }, "undone",
-        JSON.stringify(undone.map(({ action, undone_at }) => ({ action, undone_at })))));
+      dynamic.push(...chunked({ title: UNDONE_TITLE, told_once: true }, "undone", undoneText(undone)));
       told.undos = undone.map(item => item.undo_id);
     }
     // Sub-tasks the person took back since the last round (the work layer says this work finishes those parts itself).
@@ -358,7 +357,8 @@ export class AssistantRoundMaterials {
   private async objectBackground(work: StoredWork, object: { kind: string; id: string; version?: string | number }): Promise<string | { kept: string } | null | undefined> {
     const scope = await this.scopeDiscovery(work);
     if (!scope) return undefined;
-    const { actions, views: offered } = scope;
+    // Read as the person, and told to the plugin that opened the conversation: only what that plugin may read.
+    const { actions } = scope, offered = scope.views.filter(view => work.opened_by === undefined || this.ports.mayBeGiven?.(work.opened_by, workPartition(work), view) === true);
     const outcomeOf = (kind: string, id: string, name_only?: true) => readWorkSubject(workPartition(work), actions, offered, kind, id, { work_id: work.work_id, ...(name_only ? { name_only } : {}) })
       .catch((error: unknown) => { if (keptFromAi(error)) return "kept" as const; throw error; });
     const contextOf = (outcome: Awaited<ReturnType<typeof outcomeOf>>): ActionSubjectContext | null => typeof outcome === "string" ? null : outcome?.context ?? null;
@@ -369,7 +369,7 @@ export class AssistantRoundMaterials {
     if (!context) {
       const moved = await whereNow(work, actions, object);
       if (moved) return JSON.stringify({ title: moved.title, moved_to: moved.to });
-      return outcome === null && (!offered.length || findSubjectReaders(offered, object.kind).length) ? undefined : null;
+      return outcome === null && (!scope.views.length || findSubjectReaders(scope.views, object.kind).length) ? undefined : null;
     }
     const attached = (await Promise.all((context.attached_to ?? []).map(async item => contextOf(await outcomeOf(item.kind, item.id, true))?.title ?? item.id)));
     const others = (await this.link.related(identity(work).project_id, { kind: object.kind, id: object.id })).filter(row => row.work_id !== work.work_id);
@@ -397,10 +397,25 @@ export class AssistantRoundMaterials {
       if (!material.reference || !material.object || "material" in material.reference || "subject" in material.reference) { out.push(material.reference && "subject" in material.reference ? await readPickedPiece(actions, views, { ...material, reference: material.reference }) : material); continue; }
       const title = material.title;
       if (!opener) throw assistantErrors.unsupported("Cannot verify reference", { key: "workbench.assistant-reference.cannot-check", args: { title } });
-      const opened = await actions.invoke({ capability_id: opener.capability_id, provider_id: opener.provider.provider_id }, { hit_id: material.reference.hit_id })
-        .catch(() => ({ state: "unavailable" as const })) as
+      const as = { for_model: true as const, audit_actor_id: `assistant:${work.work_id}` };
+      const opened = await actions.invoke({ capability_id: opener.capability_id, provider_id: opener.provider.provider_id }, { hit_id: material.reference.hit_id }, as)
+        .catch((error: unknown) => {
+          if (keptFromAi(error)) throw unreadPick(title, error);
+          return { state: "unavailable" as const };
+        }) as
         { state: "ok"; subject: { kind: string; id: string }; title: string; revision: string } | { state: "missing" | "unavailable" };
       if (opened.state !== "ok") {
+        // When `search.open` refuses under `for_model`, check whether the subject itself is kept from AI so the person gets the clear refusal.
+        const owner = material.source?.plugin_id ? { plugin_id: material.source.plugin_id } : undefined;
+        await readWorkSubject(workPartition(work), actions, views, material.object.kind, material.object.id, { work_id: work.work_id }, owner)
+          .catch((error: unknown) => { if (keptFromAi(error)) throw unreadPick(title, error); });
+        if (!findSubjectReaders(views, material.object.kind, owner).length) {
+          const outline = views.find(view => view.capability_id === knowledgeActions.outline.capability_id && view.provider.provider_id === KNOWLEDGE_PROVIDER_ID && view.availability.available);
+          if (outline) {
+            await actions.invoke({ capability_id: outline.capability_id, provider_id: KNOWLEDGE_PROVIDER_ID }, { subject: { kind: material.object.kind, id: material.object.id } }, as)
+              .catch((error: unknown) => { if (keptFromAi(error)) throw unreadPick(title, error); });
+          }
+        }
         const moved = opened.state === "missing" ? await whereNow(work, actions, material.object) : null;
         if (moved) {
           throw assistantErrors.invalid("Referenced object moved", moved.to.kind === "personal" ? { key: "workbench.assistant-reference.moved-personal", args: { title } }

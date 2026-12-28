@@ -56,7 +56,7 @@ export async function askInQueue(queue: AgentReviewQueue, asking: Asking, questi
   const ended = () => takeBack(false), waiting = lasting && question.alone && { lasting, takeBack }, others = open.get(queue) ?? new Set<Waiting>();
   open.set(queue, others);
   const request = queue.request({ review_id, reference: { owner, id: review_id, version: reviewProposalVersion({ owner, id: review_id, run, document }) }, run, ..."operation" in by ? { operation: by.operation } : {}, project_id, plugin_id,
-    kind: document.kind, document, ...(lasting ? { remember_tool: true as const } : {}), requested_at: new Date().toISOString() });
+    kind: document.kind, document, requested_at: new Date().toISOString() });
   try {
     queue.registerDecisionHandler(review_id, async (decision, commit) => {
       const receipt = await commit();

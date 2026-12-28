@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { createHash, randomUUID } from "node:crypto";
-import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
@@ -9,6 +9,7 @@ import { pressReadLost } from "@molis-ai/molis-work-test-kit/browser";
 import { ARRANGEMENT_PROVIDER_ID, arrangementActions as tools } from "@molis-ai/molis-work-contracts/services/arrangement";
 import { withContextJourneys, type ContextJourney } from "../apps/local-host/dist/context-onboarding-store.js";
 import { addProjectPlugin, createProject } from "@molis-ai/molis-work-test-kit/local-host-http";
+import { pageText } from "./fixtures/page-text.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { packageAuthor } from "./fixtures/code-package.js";
 import { contentBundle } from "./fixtures/content-package.js";
@@ -122,7 +123,7 @@ test("FSS-37 118-2 a new person's first run: the opening, two questions, one sen
   assert.equal(await evaluate("document.querySelector('#cx-skip').hidden"), true, "the opening is no step of the guide");
   await press("Enter");
   await waitFor(on("language"));
-  assert.deepEqual(await evaluate(`[document.querySelectorAll('.mw-steps li').length, ${text("#cx-skip .arrival-skip__short")}, document.querySelector('#cx-skip').getAttribute('aria-label')]`), [7, "跳过", "跳过，直接进工作台"]);
+  assert.deepEqual(await evaluate(`[document.querySelectorAll('.mw-steps li').length, ${text("#cx-skip .arrival-skip__short")}, document.querySelector('#cx-skip').getAttribute('aria-label')]`), [7, "跳过", "跳过，直接进入工作台"]);
   assert.equal(await evaluate("getComputedStyle(document.activeElement).outlineStyle"), "none", "the step's own words take the focus without a frame around them");
   await everyWidth("language");
   await navigate(() => evaluate("setTimeout(() => document.querySelector('a[data-ui-language=en]').click())"));
@@ -298,7 +299,7 @@ test("118-2 what the person brings is told apart by kind, a password-like file i
   await press("Enter");
   await waitFor(on("materials"));
   assert.deepEqual(await evaluate("[...document.querySelectorAll('[data-group]')].map(node => [node.dataset.group, node.textContent.trim(), node.getAttribute('aria-pressed')])"),
-    [["kind:document", "3 份文稿", "true"], ["kind:table", "1 张表", "true"], ["kind:secret", "1 份可能包含密码的文件", "true"]]);
+    [["kind:document", "3 份文档", "true"], ["kind:table", "1 份表格", "true"], ["kind:secret", "1 份可能包含密码的文件", "true"]]);
   assert.equal(await evaluate(text("[data-action=read] [data-slot=button-label]")), "读取所选资料", "group count is not the number of selected files");
   await click("[data-group='kind:table']");
   await waitFor("document.querySelector('[data-group=\"kind:table\"]').getAttribute('aria-pressed') === 'false'");
@@ -344,7 +345,7 @@ test("118-2 a ready-made scene needs no model; a sentence does, and goes on wher
   await click("[data-where]"); await waitFor("document.querySelector('[data-where]').textContent === '个人空间'");
   await click("[data-where]"); await waitFor("document.querySelector('[data-where]').textContent === '新项目'");
   await press("Enter"); await enter(page);
-  assert.ok((await page.projects()).some(project => project.name === "常用的三样"));
+  assert.ok((await page.projects()).some(project => project.name === "文档、待办与日程"));
 });
 
 /** A ready-made scene someone else made, installed the way a person installs one. */
@@ -366,6 +367,29 @@ async function installScene({ web }: JourneyPage, scene: { uuid: string; name: s
   await web.post(`${trust}/confirm`, { preview_id, consent: true });
 }
 const PICKED = (uuid: string) => `[data-pack="${uuid}"]`;
+
+test("111-3a the personal home resumes the chosen scene after the WebView loses its welcome state", { timeout: 120_000 }, async t => {
+  const page = await openPage(t, { model: false });
+  if (!page) return;
+  const { go, waitFor, evaluate, click, press, navigate } = page;
+  const uuid = "14bc9380-ba41-495a-b87a-53a4ab9ff159";
+  await installScene(page, { uuid, name: "整理采购单", plugins: [pages], first: "检查交货日期" });
+  await go("/onboarding");
+  await waitFor(`${on("opening")} && document.querySelector('.opening')?.classList.contains('is-done')`);
+  await press("Enter"); await waitFor(on("language"));
+  await press("Enter"); await waitFor(on("appearance"));
+  await press("Enter"); await waitFor(on("ask"));
+  await click(PICKED(uuid)); await waitFor(on("plan"));
+  const journey = await evaluate("new URL(location.href).searchParams.get('journey')");
+  assert.ok(journey);
+  await evaluate("sessionStorage.clear(); localStorage.removeItem('molis-work:onboarding-intro')");
+  await go("/");
+  await waitFor("document.querySelector('[data-first-run-start]')?.checkVisibility()");
+  await navigate(() => click("[data-first-run-start]"));
+  await waitFor(on("plan"));
+  assert.deepEqual(await evaluate(`[new URL(location.href).searchParams.get('journey'), document.body.dataset.onboardingMode, ${text("#ob-first-word")}]`),
+    [journey, "first_run", "检查交货日期"]);
+});
 
 test("118-3 a ready-made scene asks its one thing without a model, keeps the answer as it was given, and goes where it says", { timeout: 180_000 }, async t => {
   const page = await openPage(t, { model: false });
@@ -417,6 +441,8 @@ test("118-3 a ready-made scene asks its one thing without a model, keeps the ans
 });
 
 const PLAN_WORDS = "document.querySelector('.ob-plan').textContent", CHOOSE = ".ob-plan [data-code-folder]";
+const zh = pageText("zh");
+const defaultCodeFolder = `${PLAN_WORDS}.includes(${JSON.stringify(zh("workbench.arrange.plan.code-folder", { folder: zh("workbench.arrange.talk.folder-pick") }))})`;
 /** Where the project's work goes by default, as its settings say. */
 const defaultFolder = async ({ evaluate, web }: JourneyPage) => {
   const at = (await evaluate<string>("location.pathname")).split("/")[2]!;
@@ -433,16 +459,16 @@ test("118-3 the code of a scene goes in the default folder, or in the person's o
   await installScene(page, { uuid, name: "写程序", plugins: [builtinPluginUuid("coding"), todo], first: "读一遍代码" });
   await go(NEW); await waitFor(on("ask"));
   await click(PICKED(uuid)); await waitFor(on("plan"));
-  assert.deepEqual(await evaluate(`[${text("#ob-first-word")}, ${PLAN_WORDS}.includes('代码放在默认文件夹里'), ${text("[data-where]")}]`), ["读一遍代码", true, "新项目"]);
+  assert.deepEqual(await evaluate(`[${text("#ob-first-word")}, ${defaultCodeFolder}, ${text("[data-where]")}]`), ["读一遍代码", true, "新项目"]);
   await everyWidth("scene-no-folder");
 
   await click(CHOOSE); await waitFor(on("plan"));
-  assert.equal(await evaluate(`${PLAN_WORDS}.includes('代码放在默认文件夹里')`), true, "the window was closed");
+  assert.equal(await evaluate(defaultCodeFolder), true, "the window was closed");
   const dir = await mkdtemp(join(tmpdir(), "molis-scene-code-")), folder = join(dir, "放映站"); t.after(() => rm(dir, { recursive: true, force: true }));
   await mkdir(folder); await writeFile(join(folder, "index.html"), "<h1>放映站</h1>\n");
   chooses(folder);
   await click(CHOOSE); await waitFor(`${on("plan")} && ${PLAN_WORDS}.includes('放映站')`);
-  assert.deepEqual(await evaluate(`[${text("#ob-first-word")}, ${PLAN_WORDS}.includes('代码放在默认文件夹里'), ${text("[data-take-next]")}]`), ["读一遍代码", false, "用 Coding 打开"]);
+  assert.deepEqual(await evaluate(`[${text("#ob-first-word")}, ${defaultCodeFolder}, ${text("[data-take-next]")}]`), ["读一遍代码", false, "用 Coding 打开"]);
   await everyWidth("scene-folder");
   // Out of the plan, the plugin takes no folder; back in it, it does.
   const coding = `[data-part="${builtinPluginUuid("coding")}"]`;
@@ -463,7 +489,7 @@ test("118-3 in the personal space the person's own folder takes the place of its
   chooses(dir);
   await go(NEW); await waitFor(on("ask")); await click(PICKED(uuid)); await waitFor(on("plan"));
   await click(CHOOSE); await waitFor(`${on("plan")} && !!document.querySelector('[data-take-next]')`);
-  const said = `${PLAN_WORDS}.includes('它也会成为个人空间的默认文件夹')`;
+  const said = `${PLAN_WORDS}.includes('同时设为个人空间的默认文件夹')`;
   assert.equal(await evaluate(said), false);
   await click("[data-where]"); await waitFor(`${on("plan")} && ${said}`);
   await evaluate("document.querySelector('[data-action=adopt]').click()"); await waitFor(`${on("adopting")} && !!document.querySelector('[data-action=land]')`, 20_000);
@@ -483,7 +509,7 @@ test("118-3 a plan of the Assistant's own choice takes a code folder too, stays 
   await go(NEW); await waitFor(on("ask"));
   await write("#ob-wish", "写个小工具，别放 Git"); await press("Enter");
   await waitFor(on("plan"), 20_000);
-  assert.deepEqual(await evaluate(`[${text("#ob-first-word")}, ${PLAN_WORDS}.includes('代码放在默认文件夹里')]`), ["先读一遍，再搭好目录", true]);
+  assert.deepEqual(await evaluate(`[${text("#ob-first-word")}, ${defaultCodeFolder}]`), ["先读一遍，再搭好目录", true]);
   await everyWidth("own-plan-no-folder");
   const dir = await mkdtemp(join(tmpdir(), "molis-own-plan-")), folder = join(dir, "小工具"), asked = model.bodies.length; t.after(() => rm(dir, { recursive: true, force: true }));
   await mkdir(folder); chooses(folder);
@@ -515,12 +541,16 @@ test("118-3 the coding scene is all set without a folder and without an account,
   const { go, waitFor, evaluate, click, press, everyWidth } = page;
   await go(NEW); await waitFor(on("ask"));
   await click(PICKED("4c8f1a27-93be-4d65-8a10-6e2b7f50c9d4")); await waitFor(on("plan"));
+  const firstTask = await evaluate<string>(text("#ob-first-word"));
+  const scene = JSON.parse(await readFile(new URL("../plugins/content/coding-project/locales/zh.json", import.meta.url), "utf8")) as { messages: Record<string, string> };
+  assert.ok(firstTask.trim());
+  assert.equal(firstTask, scene.messages["coding-project.task.input"], "the chosen scene supplies the first instruction");
   await press("Enter"); await waitFor(`${on("adopting")} && !!document.querySelector('[data-action=land]')`, 20_000);
   assert.deepEqual(await evaluate(`[${text("#ob-title")}, ${text(".ob-sub")}, ${text(".ob-continue [data-slot=button-label]")}, !!document.querySelector('.ob-ticks [data-state=failed], .cx-error')]`),
     ["工作台设置完成", "首条消息会填入输入框，确认后再发送。", "打开工作台", false]);
   await everyWidth("scene-coding-ready");
   await enter(page);
-  await waitFor("[...document.querySelectorAll('textarea')].some(field => field.value.startsWith('看一遍代码'))", 20_000);
+  await waitFor(`!sessionStorage.getItem('molis-work:first-task') && document.querySelector('[data-assistant-island] textarea')?.value === ${JSON.stringify(firstTask)}`, 20_000);
   assert.match(await evaluate<string>("location.pathname"), /^\/projects\/project-/u);
 });
 

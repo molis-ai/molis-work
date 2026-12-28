@@ -61,9 +61,6 @@ importers:
       '@molis-ai/molis-work-module-judgment-rules':
         specifier: workspace:*
         version: link:modules/judgment-rules
-      '@molis-ai/molis-work-module-private-work-context':
-        specifier: workspace:*
-        version: link:modules/private-work-context
       '@molis-ai/molis-work-module-projects':
         specifier: workspace:*
         version: link:modules/projects
@@ -351,9 +348,6 @@ importers:
       '@molis-ai/molis-work-module-local-collab':
         specifier: workspace:*
         version: link:../../modules/local-collab
-      '@molis-ai/molis-work-module-private-work-context':
-        specifier: workspace:*
-        version: link:../../modules/private-work-context
       '@molis-ai/molis-work-module-projects':
         specifier: workspace:*
         version: link:../../modules/projects
@@ -1061,15 +1055,6 @@ importers:
       '@molis-ai/molis-work-plugin-sdk':
         specifier: workspace:*
         version: link:../../packages/plugin-sdk
-      '@molis-ai/molis-work-storage':
-        specifier: workspace:*
-        version: link:../../packages/storage
-
-  modules/private-work-context:
-    dependencies:
-      '@molis-ai/molis-work-contracts':
-        specifier: workspace:*
-        version: link:../../packages/contracts
       '@molis-ai/molis-work-storage':
         specifier: workspace:*
         version: link:../../packages/storage
@@ -1928,7 +1913,7 @@ packages:
     engines: {node: '>= 10'}
 
   '@prologue/sdk@file:vendor/prologue-sdk/prologue-sdk-0.1.0-rc.4.tgz':
-    resolution: {integrity: sha512-Me1ChZ3tywd7HhxdKJZAPNPrCFldvz6m+90d4C9vLn9Z1xQUQRcKHYCzXU681z4NsIXQcxovT/7B4cFk+ZudxA==, tarball: file:vendor/prologue-sdk/prologue-sdk-0.1.0-rc.4.tgz}
+    resolution: {integrity: sha512-gW0qlVYxtKtfSCLzrc7zt3BqWKizx72bVm4hyEu7LB9mew5g79sRp8L8TrByeFIOCJBGavgWq6HxNw7QHPHG9w==, tarball: file:vendor/prologue-sdk/prologue-sdk-0.1.0-rc.4.tgz}
     version: 0.1.0-rc.4
     peerDependencies:
       '@tauri-apps/api': '>=2.0.0 <3.0.0'

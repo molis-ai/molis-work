@@ -114,8 +114,10 @@ test("Shelf Action -> registered instruction, closed to Settings > Prompts -> sh
   assert.deepEqual(saved.jobs[0].execution, JSON.parse(JSON.stringify(outcome.job.execution)));
 }));
 
+const mixedRedactionSource = "Sensitive name Casey Doe, casey@example.test, phone 555-0100, postal address 12 Example Lane, account number 24680, secret phrase blue flowers, USD 20, 2026-07-01 at 13:00 for 12 people.";
+
 test("each Shelf option sends one preamble, its selected instruction, the Agent's method and only the requested reply language", async () => fixture(async f => {
-  const { item } = await f.actions.invoke(a.admit, { text: "A source document", title: "source" });
+  const { item } = await f.actions.invoke(a.admit, { text: mixedRedactionSource, title: "internal-source-name" });
   const second = (await f.actions.invoke(a.admit, { text: "Another source", title: "second" })).item;
   const register = agentDefinitionsFor(f.home, builtinRegistrations).prompts;
   const prompts = shippedPrompts(createShelfPart());
@@ -151,7 +153,12 @@ test("each Shelf option sends one preamble, its selected instruction, the Agent'
       assert.ok(sent.startsWith(expected.join("\n\n")), `${recipe}/${option}`);
       for (const part of [shipped("shelf.preamble"), instruction, body]) assert.equal(sent.split(part).length, 2);
       assert.equal(sent.split(reply).length - 1, Number(follows));
-      if (recipe === "redact") for (const other of choices.filter(scope => scope !== option)) assert.ok(!sent.includes(shipped(`shelf.redact.${other}`)), `${option} sends no other scope`);
+      if (recipe === "redact") {
+        for (const other of choices.filter(scope => scope !== option)) assert.ok(!sent.includes(shipped(`shelf.redact.${other}`)), `${option} sends no other scope`);
+        const request = JSON.stringify(f.requests[count]!.messages);
+        assert.ok(request.includes(mixedRedactionSource), "the scope applies to the entire original");
+        assert.ok(!request.includes("internal-source-name"), "redaction does not send the original title");
+      }
       const receipt = register.uses(`${SHELF_PLUGIN_ID}/${id}`)[0]!;
       assert.ok(receipt.call_id);
       assert.equal(register.uses(`${MATERIALS_NOTICE.owner_id}/${MATERIALS_NOTICE.prompt_id}`)
@@ -172,7 +179,7 @@ const askedOf = (request: Request): Record<string, string> => {
 };
 
 test("the person's words take a built-in action's place where they run it from the Shelf, and nowhere else", async () => fixture(async f => {
-  const { item } = await f.actions.invoke(a.admit, { text: "A source document", title: "source" });
+  const { item } = await f.actions.invoke(a.admit, { text: mixedRedactionSource, title: "source" });
   const second = (await f.actions.invoke(a.admit, { text: "Another source", title: "second" })).item;
   const shipped = (id: string) => shippedPrompts(createShelfPart()).find(row => row.prompt_id === id)!.body;
   const reply = replyLanguageLine(replyLanguage("ja").name), bar = await f.actions.invoke(a.settings, {});
@@ -186,6 +193,8 @@ test("the person's words take a built-in action's place where they run it from t
   const cases = [
     { replaces: "translate", option_id: "ja", follows: false, name: "日本語", meaning: /^Translate into Japanese\.$/, file: "translated.md" },
     { replaces: "redact", option_id: "contact", follows: false, name: "連絡先", meaning: /^Redact contact details only/, file: "redacted.md" },
+    { replaces: "redact", option_id: "ids", follows: false, name: "金額・ID", meaning: /^Redact only sums of money, identity document numbers, account numbers/, file: "redacted-3.md" },
+    { replaces: "redact", option_id: "all", follows: false, name: "5 項目", meaning: /^Redact sensitive names, phone numbers, email addresses, secrets and sums of money/, file: "redacted-5.md" },
     { replaces: "summarize", option_id: "outline", follows: true, name: "アウトライン", meaning: /^An outline only/, file: "summary.md" },
     { replaces: "extract_structure", option_id: "json", follows: false, name: "全量 JSON", meaning: /one JSON object/, file: "extracted.json" },
     { replaces: "combine", option_id: "page", follows: true, name: "1 ページ", meaning: /^About one page/, file: "brief.md" },
@@ -204,6 +213,7 @@ test("the person's words take a built-in action's place where they run it from t
     assert.equal(asked.user_instruction, `MY WORDS FOR ${replaces}`);
     assert.deepEqual([asked.option, asked.choice_name], [option_id, name]);
     assert.match(asked.choice_requirement!, meaning);
+    if (replaces === "redact") assert.ok(JSON.stringify(mine.request.messages).includes(mixedRedactionSource));
     // The same action asked for by name, as an Agent, a Workflow or an MCP client does, is the built-in one.
     const theirs = await run({ recipe: replaces, item_ids, option_id });
     assert.ok(systemText(theirs.request).includes(method), replaces);

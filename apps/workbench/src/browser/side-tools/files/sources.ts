@@ -13,7 +13,8 @@ export interface FilesHost {
   readText: UiTextTool["text"];
   route(path: string): string;
   kit: MaterialsKit;
-  openRecord?(surface: string, id: string, title: string): void;
+  /** True only if this target is now in front, so a temporary reader can give the page its space back. */
+  openRecord?(surface: string, id: string, title: string): boolean;
 }
 
 export type CardStatus = Pick<KnowledgeCardRecord, "state" | "excluded"> & { changed: boolean };

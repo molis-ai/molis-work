@@ -14,7 +14,7 @@ import { SESSIONS_HISTORY_PERMISSION, SESSIONS_READ_PERMISSION } from "@molis-ai
 import { captureWebSessionAuthority, hostLog, readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import { readStorageSpace } from "@molis-ai/molis-work-storage";
 import { directoryEntryEnabled } from "@molis-ai/molis-work-ui-host";
-import { sessionReviewModel } from "./configured-text-port.js";
+import { sessionReviewModel } from "./context-onboarding-session-review.js";
 import { connectorLoginReady, listConnectorConnectionViews } from "@molis-ai/molis-work-service-connectors";
 import { draftPartition, verifySessionReview } from "./context-onboarding-adopt.js";
 import { contextOnboardingActions, contextOnboardingDoor, contextReferenceText, readContextJourney, sameSessionReview, type ContextOnboardingEntry, type ContextOnboardingPorts } from "./context-onboarding-service.js";
@@ -490,8 +490,12 @@ export function createLocalOnboardingHttp(ports: OnboardingHttpPorts) {
         "x-content-type-options": "nosniff",
         "referrer-policy": "same-origin",
       });
+      const journeyId = url.searchParams.get("journey");
+      const resuming = mode === "first_run" && !!homeDirectory && !!journeyId &&
+        withContextJourneys<boolean>(homeDirectory, store => store.latestIncomplete()?.id === journeyId);
       response.end(ports.renderOnboarding({
         mode,
+        resuming,
         ...(url.searchParams.get("project") ? { projectId: url.searchParams.get("project")! } : {}),
         currentVersion: status.current_version,
         controlToken,

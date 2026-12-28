@@ -8,6 +8,7 @@ import { join } from "node:path";
 import { withMolisWorkProjectCatalog as withCatalog } from "@molis-ai/molis-work-app-desktop";
 import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
 import { createChosen, dropDestinations, draftIntake, findTargets, makeConfirmed, putInto, handleContextualHttp, intakeKey, molisWorkHostProjectReference, undoCreated, type DraftPorts } from "@molis-ai/molis-work-app-local-host/testing";
+import { runWithLocale } from "@molis-ai/molis-work-host-base";
 import { ActionError, FRAGMENT_ANY_OBJECT, defineFragmentOffersAction, takesSelectedText, type ActionCallContext, type ActionReference, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { pagesActions } from "@molis-ai/molis-work-plugin-pages";
 import type { SurfaceFocus } from "@molis-ai/molis-work-contracts/services/contextual";
@@ -41,13 +42,13 @@ test("W4-1 Q02/Q04/Q08: 记成待办 and 记下灵光 are creation entries, made
     const directory = await actions.discover();
     // The offers queries only prepare now: the bar shows each entry once, as a creation entry.
     const fragmentTitles = fragmentCandidates(directory, focus("c0")).map(item => item.title);
-    assert.ok(!fragmentTitles.includes("记成待办") && !fragmentTitles.includes("记下灵光"), fragmentTitles.join(" / "));
+    assert.ok(!fragmentTitles.includes("添加为待办") && !fragmentTitles.includes("记下灵光"), fragmentTitles.join(" / "));
     const entries = contextualCandidates(directory, focus("c0")).filter(item => item.origin === "intake");
     const keyOf = (verb: string, at: SurfaceFocus) => contextualCandidates(directory, at).find(item => item.origin === "intake" && item.title === verb)!.key;
-    assert.ok(entries.some(item => item.title === "记成待办") && entries.some(item => item.title === "记下灵光"), entries.map(item => item.title).join(" / "));
+    assert.ok(entries.some(item => item.title === "添加为待办") && entries.some(item => item.title === "记下灵光"), entries.map(item => item.title).join(" / "));
     // Dragged (119-4): what the bar recommends first, another plugin's before the one the words come from, and which can be made by letting go.
     const drop = (at: SurfaceFocus, recommended: string[] = []) => dropDestinations(directory, at, undefined, recommended);
-    const dropped = drop(focus("c0")).find(item => item.title === "记成待办")!, own = { ...focus("c0"), plugin_id: dropped.plugin_id! };
+    const dropped = drop(focus("c0")).find(item => item.title === "添加为待办")!, own = { ...focus("c0"), plugin_id: dropped.plugin_id! };
     assert.equal(dropped.at_once, true, "its owner declared the undo");
     assert.equal(drop(own).at(-1)!.key, dropped.key);
     assert.equal(drop(own, [dropped.key])[0]!.key, dropped.key);
@@ -90,18 +91,18 @@ test("W4-1 Q02/Q04/Q08: 记成待办 and 记下灵光 are creation entries, made
     assert.deepEqual(await undoCreated(OWNER, unchangedReplay.undo_token!, actions), { undone: true });
     assert.equal((await listed()).items.some(item => item.id === unchanged.subject!.id), false, "an unedited replay still undoes its original creation");
 
-    // 记成待办: the same, by Todo's own revert.
-    const todo = await create("记成待办", focus("c3"), "req-todo");
+    // 添加为待办: the same, by Todo's own revert.
+    const todo = await create("添加为待办", focus("c3"), "req-todo");
     assert.deepEqual([todo.created, todo.draft.basis, todo.subject?.kind], [true, "prepared", "todo_item"]);
     const read = (id: string) => invoke<{ item: { id: string; title: string; revision: number; archived?: boolean; sources: { subject: { kind: string; id: string } | null }[] } }>("todo.items.get", { id }).then(out => out.item);
     const made = await read(todo.subject!.id);
     assert.equal(made.title, "下周三前完成新手引导改版，周五发给二十个老用户试用并收集反馈。", "the whole first line, as written");
     assert.deepEqual(made.sources.map(source => [source.subject?.kind, source.subject?.id]), [["pages_document", "doc-1"]], "the source keeps the document it came from");
-    assert.equal((await create("记成待办", focus("c3"), "req-todo")).subject?.id, made.id, "the same request makes it once");
+    assert.equal((await create("添加为待办", focus("c3"), "req-todo")).subject?.id, made.id, "the same request makes it once");
     await invoke("todo.items.update", { id: made.id, title: "改过的待办", expected_revision: made.revision });
     await assert.rejects(undoCreated(OWNER, todo.undo_token!, actions), { code: "todo.conflict" });
     assert.equal((await read(made.id)).title, "改过的待办", "still there, as edited");
-    const other = await create("记成待办", focus("c4", "约设计评审"), "req-todo-2");
+    const other = await create("添加为待办", focus("c4", "约设计评审"), "req-todo-2");
     await undoCreated(OWNER, other.undo_token!, actions);
     await assert.rejects(read(other.subject!.id), { code: "todo.not_found" }, "Todo's revert of a creation removes the todo");
   } finally {
@@ -309,7 +310,7 @@ test("W4-2-03: draft with the prepared document alone, or put the passage in Mar
   assert.deepEqual(plain.input, { markdown: text, request_id: draft.request_id });
 });
 
-test("W4-2-03 W4-2-04: 存为文档 is made at once by Pages, in Pages too, and taken back only while no one has changed it", { timeout: 60_000 }, async () => {
+test("W4-2-03 W4-2-04: 存为文档 is made at once by Pages, in Pages too, and taken back only while no one has changed it", { timeout: 60_000 }, async () => runWithLocale("zh", async () => {
   const { actions, invoke, close } = await openHost(["pages:read", "pages:write"]);
   try {
     const directory = await actions.discover();
@@ -324,7 +325,7 @@ test("W4-2-03 W4-2-04: 存为文档 is made at once by Pages, in Pages too, and 
     assert.deepEqual([made.created, made.draft.basis, made.subject?.kind], [true, "prepared", "pages_document"]);
     const document = await get(made.subject!.id);
     assert.equal(document.title, PASSAGE, "no heading above it: the passage's first line");
-    assert.deepEqual(paragraphs(document), [PASSAGE, "摘自『留存计划』"], "the passage as selected, then where it came from");
+    assert.deepEqual(paragraphs(document), [PASSAGE, "摘自「留存计划」"], "the passage as selected, then where it came from");
     const retried = await create("req-doc");
     assert.equal(retried.subject?.id, document.id, "the same request makes it once");
     assert.equal(retried.undo_token, undefined, "a retry made nothing, so it has nothing to take back");
@@ -361,7 +362,7 @@ test("W4-2-03 W4-2-04: 存为文档 is made at once by Pages, in Pages too, and 
     assert.ok(createdDirect.creation_token!.length >= 32);
     assert.equal((await invoke<{ creation_token?: string }>("pages.create", fields, 1)).creation_token, undefined);
   } finally { await close(); }
-});
+}));
 
 test("choosing the Goals split intake prepares an actionable proposal card with the original passage", { timeout: 60_000 }, async () => {
   const { actions, invoke, close } = await openHost(["goals:read", "goals:write", "attention:write", "model:invoke"]);

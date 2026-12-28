@@ -33,4 +33,4 @@ Use another shape when the material asks for one. A comparison of several player
 
 ## Deliver
 
-Write it as a document in this space, so the person can edit it; in Pages that is pages.create. As soon as it is saved, reply: in a sentence or two what the view is, which point is weakest, and which sources could not be read. Nothing else is done after saving. When they change the text, continue from their version.
+Deliver the draft where requested. For a preview, return the text without saving. When asked to save, update the named draft from the person's current version or create a new document as requested. Use the destination's available action and check its receipt before reporting a save. If saving is unavailable, return the draft and say so. After saving, briefly state the view, its weakest point and which sources could not be read. Take no further action.

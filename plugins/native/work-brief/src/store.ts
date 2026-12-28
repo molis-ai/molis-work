@@ -1,12 +1,13 @@
 import { ARTIFACT_REFERENCE_SCHEMA } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { ACTION_SUBJECT_SCHEMA, searchRevisionOf, type ActionAudience, type ActionSchema, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
-import { OVERVIEW_TABLE_SQL, type PartitionPluginDatabaseDeclaration, type PluginDatabaseReader, type PluginDatabaseTransaction, type PluginSqlRow, type PluginSyncDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { OVERVIEW_TABLE_SQL, type PartitionPluginDatabaseDeclaration, type PluginDatabase, type PluginDatabaseTransaction, type PluginSqlRow, type PluginSyncDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PluginFixedVersionsClient } from "@molis-ai/molis-work-contracts/platform/plugin-fixed-versions";
 import type { PluginSyncCollectionDefinition, SyncPortableRow, SyncTrackedTable } from "@molis-ai/molis-work-contracts/platform/plugin-sync";
 import { pageSize as validatePageSize, type InvalidateTopic, type Page, type PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { defineDirectoryListAction } from "@molis-ai/molis-work-contracts/platform/workbench-directory";
-import { arraySchema as array, createActionDefinition, defineErrorCodes, finishCursorPage, finishMappedPage, isIsoTimestamp, isRecord, mergeOwnFields, mergeRowExtras, nullableSchema, objectSchema as object, overviewRows, parseJsonTupleCursor, setOwnProperty, splitFields, sqlPlaceholders, type ActionShape, type OverviewRowsWriter } from "@molis-ai/molis-work-plugin-sdk";
+import { arraySchema as array, createActionDefinition, defineErrorCodes, finishCursorPage, finishMappedPage, isIsoTimestamp, isRecord, mergeOwnFields, mergeRowExtras, nullableSchema, objectSchema as object, overviewRows, parseJson, parseJsonTupleCursor, setOwnProperty, splitFields, sqlPlaceholders, type ActionShape, type OverviewRowsWriter } from "@molis-ai/molis-work-plugin-sdk";
+import { LOCALE_TAG } from "@molis-ai/molis-work-contracts/platform/ui";
 import { textRefProblems } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { BRIEF_KIND, BRIEF_LIMITS, WORK_BRIEF_PLUGIN_ID, briefFixed, emptyBriefBody, type BriefBody, type BriefChange, type BriefEdit, type BriefFixed, type BriefProposal, type BriefRecord, type BriefScope, type BriefVersion, type BriefVersionHead, type NextMark, type NextMarkState, type ProducedBy, type ProposalConflict } from "./model.js";
 
@@ -85,14 +86,6 @@ export const WORK_BRIEF_DATABASE: PartitionPluginDatabaseDeclaration = { deletio
     actor_id TEXT NOT NULL,
     at TEXT NOT NULL,
     PRIMARY KEY (brief_id, option_id)
-  );
-  CREATE TABLE brief_requests (
-    actor_id TEXT NOT NULL,
-    request_id TEXT NOT NULL,
-    request_hash TEXT NOT NULL,
-    result_json TEXT NOT NULL,
-    at TEXT NOT NULL,
-    PRIMARY KEY (actor_id, request_id)
   );
   CREATE TABLE brief_editor_versions (id TEXT PRIMARY KEY, version INTEGER NOT NULL);
   ${OVERVIEW_TABLE_SQL}
@@ -203,8 +196,7 @@ export const workBriefActions = {
 };
 
 const str = (value: unknown) => String(value ?? "");
-const parseStored = <T>(value: unknown, fallback: T): T => typeof value === "string" && value ? JSON.parse(value) as T : fallback;
-const pageSize = (request: PageRequest) => Math.min(validatePageSize(request.page_size, 20), Number.MAX_SAFE_INTEGER - 1);
+const pageSize = (request: PageRequest) => validatePageSize(request.page_size, 20);
 
 function briefPosition(cursor: string | null | undefined): [BriefScope, string, string] | null {
   return parseJsonTupleCursor(
@@ -234,8 +226,13 @@ export const briefSyncId = (scope: string, id: string) => scope === "home" ? "ho
 
 function headOf(row: PluginSqlRow, fixed: Record<string, BriefFixed>): BriefVersionHead {
   return { version: Number(row.version), base_version: row.base_version === null ? null : Number(row.base_version), as_of: str(row.as_of), created_at: str(row.created_at),
-    produced_by: parseStored<ProducedBy>(row.produced_by_json, { kind: "person" }), fixed: fixed[String(row.version)] ?? null };
+    produced_by: parseJson<ProducedBy>(row.produced_by_json, { kind: "person" }), fixed: fixed[String(row.version)] ?? null };
 }
+
+/** The library as a read sees it. */
+type BriefReader = Pick<PluginDatabase, "get" | "all" | "requests">;
+/** The platform's name for what a save is, among the requests that are done once. */
+const SAVE = "save";
 
 /**
  * Work Brief's rows in one partition's library, read through whichever connection the caller holds (the library for a read, a transaction
@@ -243,7 +240,7 @@ function headOf(row: PluginSqlRow, fixed: Record<string, BriefFixed>): BriefVers
  * was started for, stamped on the records it hands out.
  */
 export class BriefStore {
-  constructor(private readonly db: PluginDatabaseReader | PluginDatabaseTransaction, private readonly partitionId: string, private readonly fixed?: PluginFixedVersionsClient) {}
+  constructor(private readonly db: BriefReader | PluginDatabaseTransaction, private readonly partitionId: string, private readonly fixed?: PluginFixedVersionsClient) {}
 
   private get tx(): PluginDatabaseTransaction {
     if (!("run" in this.db)) throw workBriefErrors.unavailable("Cannot write through a brief reader", { key: "common.error.conflict" });
@@ -321,7 +318,7 @@ export class BriefStore {
   }
   version(brief: BriefRecord, version = brief.current_version): BriefVersion | null {
     const row = this.db.get("SELECT * FROM brief_versions WHERE brief_id = ? AND version = ?", [brief.brief_id, version]);
-    return row ? { brief_id: brief.brief_id, edition_id: str(row.edition_id), ...headOf(row, brief.fixed), ...parseStored<BriefBody>(row.body_json, emptyBriefBody()) } : null;
+    return row ? { brief_id: brief.brief_id, edition_id: str(row.edition_id), ...headOf(row, brief.fixed), ...parseJson<BriefBody>(row.body_json, emptyBriefBody()) } : null;
   }
 
   /**
@@ -357,8 +354,8 @@ export class BriefStore {
 
   proposal(briefId: string): BriefProposal | null {
     const row = this.db.get("SELECT * FROM brief_proposals WHERE brief_id = ?", [briefId]);
-    return row ? { proposal_id: str(row.id), base_version: Number(row.base_version), created_at: str(row.created_at), produced_by: parseStored<ProducedBy>(row.produced_by_json, { kind: "assistant" }),
-      body: parseStored<BriefBody>(row.body_json, emptyBriefBody()), conflicts: parseStored<ProposalConflict[]>(row.conflicts_json, []) } : null;
+    return row ? { proposal_id: str(row.id), base_version: Number(row.base_version), created_at: str(row.created_at), produced_by: parseJson<ProducedBy>(row.produced_by_json, { kind: "assistant" }),
+      body: parseJson<BriefBody>(row.body_json, emptyBriefBody()), conflicts: parseJson<ProposalConflict[]>(row.conflicts_json, []) } : null;
   }
   putProposal(briefId: string, proposal: BriefProposal): void {
     this.tx.run("INSERT INTO brief_proposals (id, brief_id, base_version, created_at, produced_by_json, body_json, conflicts_json) VALUES (?, ?, ?, ?, ?, ?, ?)",
@@ -368,7 +365,7 @@ export class BriefStore {
 
   marks(briefId: string): NextMark[] {
     return this.db.all("SELECT * FROM brief_next_marks WHERE brief_id = ? ORDER BY at, option_id", [briefId]).map(row => ({ option_id: str(row.option_id),
-      state: str(row.state) as NextMarkState, ...(row.card_json ? { card: parseStored<NextMark["card"]>(row.card_json, undefined) } : {}), actor_id: str(row.actor_id), at: str(row.at) }));
+      state: str(row.state) as NextMarkState, ...(row.card_json ? { card: parseJson<NextMark["card"]>(row.card_json, undefined) } : {}), actor_id: str(row.actor_id), at: str(row.at) }));
   }
   mark(briefId: string, mark: NextMark | { option_id: string; state: null }): void {
     this.tx.run("DELETE FROM brief_next_marks WHERE brief_id = ? AND option_id = ?", [briefId, mark.option_id]);
@@ -377,17 +374,10 @@ export class BriefStore {
       [briefId, mark.option_id, mark.state, mark.card ? JSON.stringify(mark.card) : null, mark.actor_id, mark.at]);
   }
 
-  /** A request already answered returns its answer; the same id with another body is refused, so a retry never lands a second version. */
-  answered<T>(actorId: string, requestId: string, hash: string): T | null {
-    const row = this.db.get("SELECT request_hash, result_json FROM brief_requests WHERE actor_id = ? AND request_id = ?", [actorId, requestId]);
-    if (!row) return null;
-    if (str(row.request_hash) !== hash) throw workBriefErrors.conflict("Request ID already used for another draft", { key: "common.error.conflict" }, { request_id: requestId });
-    return parseStored<T | null>(row.result_json, null);
-  }
-  answer(actorId: string, requestId: string, hash: string, result: unknown, at: string): void {
-    this.tx.run("INSERT INTO brief_requests (actor_id, request_id, request_hash, result_json, at) VALUES (?, ?, ?, ?, ?)",
-      [actorId, requestId, hash, JSON.stringify(result), at]);
-  }
+  /** Whether a save asked under this key was answered. */
+  wasAnswered(key: string): boolean { return this.db.requests.done(SAVE, key) !== null; }
+  /** A save asked for again returns its answer; the same key with another draft is refused, so a retry never lands a second version. */
+  answerOnce<T>(key: string, input: unknown, save: () => T): T { return this.tx.requests.once({ operation: SAVE, key, input }, save).value; }
 }
 
 // Replication schema and validation for synced brief records.
@@ -411,9 +401,12 @@ function splitObject<F extends string>(value: unknown, required: readonly F[]): 
   return split as { fields: Record<F, unknown>; rest: Record<string, unknown> };
 }
 
-function parseJson(value: unknown): unknown {
+const INVALID_SYNC_JSON = Symbol("invalid-brief-sync-json");
+function parseSyncJson(value: unknown): unknown {
   requireBriefSync(typeof value === "string");
-  try { return JSON.parse(value); } catch { throw workBriefErrors.invalid("Synced brief content is not JSON", { key: "common.error.invalid" }); }
+  const parsed = parseJson<unknown>(value, INVALID_SYNC_JSON);
+  if (parsed === INVALID_SYNC_JSON) throw workBriefErrors.invalid("Synced brief content is not JSON", { key: "common.error.invalid" });
+  return parsed;
 }
 
 const isText = (value: unknown, maximum = Number.POSITIVE_INFINITY): value is string => typeof value === "string" && [...value].length <= maximum;
@@ -439,13 +432,15 @@ function checkProducer(value: unknown): void {
 }
 
 function portableBody(raw: unknown, fromLocal: boolean): string {
-  const body = syncObject(parseJson(raw), ["sources", "claims", "attention", "next"]);
+  const body = syncObject(parseSyncJson(raw), ["sources", "claims", "attention", "next"]);
   for (const value of syncList(body.sources)) {
     const row = syncObject(value, ["plugin_id", "name", "read", "subjects", "turn"]);
     requireBriefSync(isId(row.plugin_id) && ["ok", "stale", "unreadable", "unauthorized", "none"].includes(String(row.read))
       && ["idle", "moving", "waiting", "blocked"].includes(String(row.turn)) && (row.read_at === undefined || isStamp(row.read_at)));
     requireBriefSync(textRefProblems(row.name, { owned: true }).length === 0
       && (row.summary === undefined || textRefProblems(row.summary, { owned: true }).length === 0));
+    if (row.names !== undefined) requireBriefSync(isRecord(row.names)
+      && Object.entries(row.names).every(([tag, name]) => LOCALE_TAG.test(tag) && isText(name)));
     for (const reference of syncList(row.subjects)) checkSubject(reference);
   }
   for (const value of syncList(body.claims)) {
@@ -550,7 +545,7 @@ function portableChildren(value: unknown, fromLocal: boolean) {
     const { fields: row, rest } = splitObject(entry, SYNC_CHILDREN.brief_versions);
     requireBriefSync(isVersion(row.version) && isUuid(row.edition_id) && (row.base_version === null || (isVersion(row.base_version) && Number(row.base_version) < Number(row.version)))
       && isStamp(row.created_at) && isStamp(row.as_of));
-    checkProducer(parseJson(row.produced_by_json));
+    checkProducer(parseSyncJson(row.produced_by_json));
     recordExtra("brief_versions", String(row.edition_id), rest);
     return { ...row, body_json: portableBody(row.body_json, fromLocal) } as SyncPortableRow;
   });
@@ -564,8 +559,8 @@ function portableChildren(value: unknown, fromLocal: boolean) {
   const proposals = syncList(data.brief_proposals, 1).map(entry => {
     const { fields: row, rest } = splitObject(entry, SYNC_CHILDREN.brief_proposals);
     requireBriefSync(isId(row.id) && isVersion(row.base_version) && isStamp(row.created_at));
-    checkProducer(parseJson(row.produced_by_json));
-    for (const conflict of syncList(parseJson(row.conflicts_json))) {
+    checkProducer(parseSyncJson(row.produced_by_json));
+    for (const conflict of syncList(parseSyncJson(row.conflicts_json))) {
       const { claim_id, mine, theirs } = syncObject(conflict, ["claim_id", "mine", "theirs"]);
       requireBriefSync(isId(claim_id) && (mine === null || isText(mine)) && (theirs === null || isText(theirs)));
     }
@@ -605,7 +600,7 @@ function portableBrief(value: unknown, key: BriefKey, spaceId: string, fromLocal
 /** The briefs of one partition's library: a key naming another partition is refused before anything is read or written. */
 export const briefCollection = (partition: string): PluginSyncCollectionDefinition => ({ statusScope: "library", tracking: SYNC_TRACKING, create(db, context) {
   const decode = (key: string): BriefKey => {
-    const value = parseJson(key);
+    const value = parseSyncJson(key);
     requireBriefSync(Array.isArray(value) && value.length === 3 && isId(value[0]) && value[1] === "brief" && isId(value[2]) && value[0] === partition);
     return { projectId: value[0], briefId: value[2] };
   };
@@ -669,7 +664,7 @@ export const briefCollection = (partition: string): PluginSyncCollectionDefiniti
       }
       const current = rows.brief_versions.find(entry => entry.version === record.current_version);
       if (record.scope === "home") writeBriefOverview(overview, { brief_id: briefId, title: String(record.title), updated_at: String(record.updated_at) },
-        { claims: current ? (syncObject(parseJson(current.body_json)).claims as { text: string }[]) : [] });
+        { claims: current ? (syncObject(parseSyncJson(current.body_json)).claims as { text: string }[]) : [] });
     },
   };
 } });

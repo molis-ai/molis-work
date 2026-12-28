@@ -1,7 +1,7 @@
 import { UI_HOST_CLIENT_CODES } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { AssistantWork } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { ComposerDraftAdapter, ComposerHeldMessage, InteractionValues } from "@molis-ai/molis-work-plugin-sdk/page-globals";
-import { stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { codeOf, statusOf, stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { workApiPath } from "./stage.js";
 import type { Host, Session, Api, Store, ReadText } from "./types.js";
 
@@ -22,15 +22,18 @@ export function beforeSendFailure(error: unknown, readText: ReadText): Error {
   return error instanceof Error ? error : new Error(readText("common.conversation.draft-unsaved"));
 }
 
+interface HeldMessage extends ComposerHeldMessage {
+  /** In a team space: what the box held before the person typed this held message. */
+  readonly base?: string;
+}
+
 /** One whole text of a new conversation, exactly as written, and the window it belongs to: that window's `draft`, or a held message. */
-interface Entry extends ComposerHeldMessage {
+interface Entry extends HeldMessage {
   /** The window that wrote it. Once that one is gone the next window takes it over. */
   readonly from: string;
   /** The tab that window was in: loaded again, it comes back to its own draft first. */
   readonly tab: string;
   readonly draft?: true;
-  /** In a team space: what the box held before the person typed. Leaving the team gives back only what was added to it. */
-  readonly base?: string;
 }
 /** The one list every window keeps its new conversation's entries in. Changes are applied in the order they were asked for. */
 interface EntryList {
@@ -43,6 +46,7 @@ export interface OpenWindows { readonly id: string; readonly tab: string; others
 
 export interface Draft extends Omit<ComposerDraftAdapter, "write"> {
   write(text: string): Promise<unknown>;
+  reconnected?(): void;
   savedEdit?: string;
   /** What the box last held for this draft: words not sent yet, without those of a send on its way. */
   left?: string;
@@ -52,8 +56,12 @@ export interface Draft extends Omit<ComposerDraftAdapter, "write"> {
   sending?: true;
   /** Records the current draft's recovery base before an in-flight send allows subsequent edits to overwrite it. */
   beginSend?(): void;
+  /** Recovery base for `text` in a team space, so `promote()` carries it onto the new work's draft. */
+  baseOf?(text: string): string | undefined;
+  /** Writes a promoted new-conversation draft with its explicit team recovery base. */
+  promoteWrite?(text: string, base: string | undefined): Promise<unknown>;
   /** The held messages this window kept or showed. */
-  ownHeld?(): Promise<ComposerHeldMessage[]>;
+  ownHeld?(): Promise<HeldMessage[]>;
   /** The held messages a new conversation brought along have left the shared list. */
   heldMoved?: Promise<unknown>;
   capture?(text: string, before?: string): Promise<unknown> | void;
@@ -239,10 +247,13 @@ function createNewDraft(list: EntryList, windows: OpenWindows, evidence: boolean
       const current = saved ?? (typed ? { text: typed.value, base: typed.base } : undefined);
       sendingBase = current ? { text: current.text, base: typed?.value === current.text ? typed.base : current.base } : undefined;
     },
+    baseOf(text) {
+      return evidence ? baseOf(text) : undefined;
+    },
     // A closed window's draft is still a draft of a new conversation: it waits for the next one.
     async ownHeld() {
       const now = await list.read(), others = await windows.others();
-      return now.filter(one => known.has(one.id) && !one.draft && !others.has(one.from)).map(asMessage);
+      return now.filter(one => known.has(one.id) && !one.draft && !others.has(one.from)).map(one => evidence ? asHeld(one) : asMessage(one));
     },
     held: {
       async read() {
@@ -271,6 +282,7 @@ function createNewDraft(list: EntryList, windows: OpenWindows, evidence: boolean
   return draft;
 }
 const asMessage = ({ id, text }: ComposerHeldMessage): ComposerHeldMessage => ({ id, text });
+const asHeld = ({ id, text, base }: HeldMessage): HeldMessage => ({ id, text, ...(base === undefined ? {} : { base }) });
 
 /** The Host kept a different draft. An explicit Send may consume only the submitted version. */
 class DraftChanged extends Error {
@@ -279,114 +291,185 @@ class DraftChanged extends Error {
 
 function createWorkDraft(
   id: string, options: Options, worksIn: Promise<void>,
-  going: Map<string, Flight>, later: Map<string, string>, writing: Map<string, { text: string; promise: Promise<number> }>,
-  before?: Draft["held"], delivered?: string,
+  going: Map<string, Flight>, later: Map<string, string>, writing: Map<string, { text: string; base?: string; promise: Promise<number> }>,
+  before?: { read(): Promise<HeldMessage[]>; drop(id: string): Promise<unknown> }, delivered?: string,
 ): Draft {
   const { workAddress, host, api, session } = options;
+  const evidence = Boolean(host.teamComposerDrafts);
   const path = workApiPath(id, "/draft");
   let edited = false;
   const current = () => session.works.find(row => row.work_id === id);
-  let interrupted: string | undefined;
+  // A rejected draft must survive a list refresh, but only an interrupted save can resume on reconnect.
+  let unsaved: { text: string; reason: "lost" } | { text: string; reason: "refused"; receipt: Promise<number> }
+    | { text: string; reason: "conflict"; revision: number } | undefined;
   // Keep the base through the edit timer, queued writes, a conflict and Send's prepare/restore.
-  let offlineEdit: { revision: number } | undefined;
+  let protectedRevision: number | undefined;
+  // Only receipts from this writer can advance a queued edit past the version it started from.
+  let confirmed = 0;
   let unowned: { text: string; revision: number } | undefined;
-  const protect = (revision = current()?.draft_revision) => {
-    if (!offlineEdit && revision !== undefined) offlineEdit = { revision };
+  let saved: { text: string; base: string | undefined } | undefined;
+  let previous: { text: string; base: string | undefined } | undefined;
+  let typed: { value: string; base: string } | undefined;
+  let sendingBase: { text: string; base: string | undefined } | undefined;
+  const known = new Map<string, HeldMessage>();
+  const protect = (revision: number | undefined) => {
+    if (protectedRevision === undefined && revision !== undefined) protectedRevision = Math.max(revision, confirmed);
   };
   const cleared = (revision: number) => {
-    if (offlineEdit) offlineEdit.revision = Math.max(offlineEdit.revision, revision);
+    confirmed = Math.max(confirmed, revision);
+    if (protectedRevision !== undefined) protectedRevision = Math.max(protectedRevision, confirmed);
   };
-  const syncCached = (saved: AssistantWork, guard: boolean) => {
+  const baseOf = (text: string): string | undefined => {
+    if (typed?.value === text) return typed.base;
+    if (saved?.text === text) return saved.base;
+    if (previous?.text === text) return previous.base;
+    if (sendingBase?.text === text) return sendingBase.base;
+    const fromKnown = [...known.values()].find(one => one.text === text)?.base;
+    if (fromKnown !== undefined) return fromKnown;
+    const cached = current()?.held_drafts as readonly HeldMessage[] | undefined;
+    return cached?.find(one => one.text === text)?.base;
+  };
+  const syncCached = (savedWork: AssistantWork, guard: boolean) => {
     const cached = current();
-    if (cached && guard && cached.draft_revision <= saved.draft_revision) {
-      cached.draft = saved.draft;
-      cached.draft_revision = saved.draft_revision;
-      cached.revision = Math.max(cached.revision, saved.revision);
+    if (cached && guard && cached.draft_revision <= savedWork.draft_revision) {
+      cached.draft = savedWork.draft;
+      cached.draft_revision = savedWork.draft_revision;
+      cached.revision = Math.max(cached.revision, savedWork.revision);
     }
   };
-  const write = (text: string) => {
+  const writeText = (text: string, fixed?: { readonly base: string | undefined }) => {
+    const base = evidence ? (fixed ? fixed.base : baseOf(text)) : undefined;
     const pending = writing.get(id), work = current();
-    if (!edited) {
-      if (pending?.text === text) return pending.promise;
-      if (!pending && unowned?.text === text) return Promise.resolve(unowned.revision);
-      if (!pending && work?.draft === text) return Promise.resolve(work.draft_revision);
+    if (!edited && !fixed) {
+      if (pending?.text === text && (!evidence || pending.base === base)) return pending.promise;
+      if (!pending && unowned?.text === text && (!evidence || (saved ? saved.text === text && saved.base === base : base === undefined))) return Promise.resolve(unowned.revision);
+      if (!pending && work?.draft === text && (!evidence || (saved ? saved.text === text && saved.base === base : base === undefined))) return Promise.resolve(work.draft_revision);
     }
     edited = false;
-    interrupted = undefined;
+    unsaved = undefined;
+    if (evidence) {
+      previous = saved;
+      saved = text ? { text, base } : undefined;
+    }
     if (going.has(id)) later.set(id, text);
     if (work) work.draft = text;
     const route = workAddress(path);
     const offline = globalThis.navigator?.onLine === false;
-    if (offline) protect();
-    const edit = offlineEdit;
+    const baseRevision = work?.draft_revision;
+    if (offline) protect(baseRevision);
     const save = async () => {
-      const expected = edit?.revision;
-      const result = await api<DraftResult>("", "POST", { draft: text, expected_draft_revision: expected }, route);
-      const saved = savedDraft(result, id, host.translate);
-      if (expected !== undefined && saved.draft !== text) throw new DraftChanged(expected);
+      // A preceding write can lose its acknowledgement while this edit waits in the queue.
+      const expected = protectedRevision;
+      const result = await api<DraftResult>("", "POST", { draft: text, ...(expected === undefined ? {} : { expected_draft_revision: expected }), ...(base === undefined ? {} : { base }) }, route);
+      const savedWork = savedDraft(result, id, host.translate);
+      if (expected !== undefined && savedWork.draft !== text) throw new DraftChanged(expected);
       // Identical text confirms durability, never ownership. The next Send must not consume another window's edit.
       unowned = !result.saved && expected !== undefined ? { text, revision: expected } : undefined;
-      if (result.saved) cleared(saved.draft_revision);
-      syncCached(saved, writing.get(id)?.promise === run);
-      return unowned?.revision ?? saved.draft_revision;
+      if (result.saved) cleared(savedWork.draft_revision);
+      syncCached(savedWork, writing.get(id)?.promise === run);
+      return unowned?.revision ?? savedWork.draft_revision;
     };
     const run: Promise<number> = pending ? pending.promise.then(save, save) : save();
-    const done = (failed: boolean) => {
+    const done = (failed: boolean, error?: unknown) => {
+      // Protect the whole queue even if a newer edit already owns its last position.
+      const lost = failed && (statusOf(error) === 0 && codeOf(error) === UI_HOST_CLIENT_CODES.outcomeUnknown
+        || (!codeOf(error) && (offline || globalThis.navigator?.onLine === false)));
+      if (lost) protect(baseRevision);
       if (writing.get(id)?.promise !== run) return;
-      if (failed && (offlineEdit || offline || globalThis.navigator?.onLine === false)) {
-        protect(work?.draft_revision);
-        if (!edited && offlineEdit) interrupted = text;
-      }
-      if (!failed && !edited) offlineEdit = undefined;
-      if (failed) edited = true;
+      if (failed) {
+        if (!edited) unsaved = error instanceof DraftChanged
+          ? { text, reason: "conflict", revision: error.revision }
+          : lost && protectedRevision !== undefined ? { text, reason: "lost" }
+          : { text, reason: "refused", receipt: run };
+        edited = true;
+      } else if (!edited) protectedRevision = undefined;
       writing.delete(id);
     };
-    writing.set(id, { text, promise: run });
-    void run.then(() => done(false), () => done(true));
+    writing.set(id, { text, ...(base === undefined ? {} : { base }), promise: run });
+    void run.then(() => done(false), error => done(true, error));
     return run;
   };
-  const changeHeld = async (held: { keep: ComposerHeldMessage } | { drop: string }) => {
-    const saved = savedDraft(await api("", "POST", { held }, workAddress(workApiPath(id, "/held-draft"))), id, host.translate);
+  // The delayed composer save can outlive a team capture's refusal. A new edit clears it; Send uses prepare.
+  const write = (text: string) => evidence && unsaved?.reason === "refused" && unsaved.text === text
+    ? unsaved.receipt : writeText(text);
+  const changeHeld = async (held: { keep: HeldMessage } | { drop: string }) => {
+    const savedWork = savedDraft(await api("", "POST", { held }, workAddress(workApiPath(id, "/held-draft"))), id, host.translate);
     const cached = session.works.find(row => row.work_id === id);
-    if (cached) cached.held_drafts = saved.held_drafts;
+    if (cached) cached.held_drafts = savedWork.held_drafts;
   };
   // A new conversation's held messages move here with its draft, before anything else is said about them. The one that was
   // delivered, and so began this conversation, is no longer waiting for anything.
   const heldMoved = before?.read().then(async messages => {
-    for (const keep of messages) { if (keep.id !== delivered) await changeHeld({ keep }); await before.drop(keep.id); }
+    for (const keep of messages) {
+      if (keep.id !== delivered) {
+        if (evidence) known.set(keep.id, keep);
+        await changeHeld({ keep });
+      }
+      await before.drop(keep.id);
+    }
   });
   const inOrder = ordered(heldMoved);
   return {
     serializesWrites: true,
     heldMoved,
     held: {
-      read: () => inOrder(async () => { await worksIn; return session.works.find(row => row.work_id === id)?.held_drafts ?? []; }),
-      keep: keep => inOrder(() => changeHeld({ keep })),
+      read: () => inOrder(async () => {
+        await worksIn;
+        const list = (session.works.find(row => row.work_id === id)?.held_drafts ?? []) as readonly HeldMessage[];
+        if (evidence) for (const one of list) known.set(one.id, one);
+        return list.map(asMessage);
+      }),
+      keep: message => {
+        const base = evidence ? (sendingBase?.text === message.text ? sendingBase.base : baseOf(message.text)) : undefined;
+        const one: HeldMessage = { ...asMessage(message), ...(base === undefined ? {} : { base }) };
+        if (sendingBase?.text === message.text) sendingBase = undefined;
+        if (evidence) known.set(one.id, one);
+        return inOrder(() => changeHeld({ keep: one }));
+      },
       // One offered here from a closed window's draft is still in the new conversation's list.
-      drop: drop => inOrder(async () => { await before?.drop(drop); await changeHeld({ drop }); }),
+      drop: drop => {
+        known.delete(drop);
+        return inOrder(async () => { await before?.drop(drop); await changeHeld({ drop }); });
+      },
     },
-    sent: async () => { interrupted = undefined; offlineEdit = undefined; unowned = undefined; edited = false; },
+    async sent() {
+      unsaved = undefined; protectedRevision = undefined; unowned = undefined; edited = false;
+      if (!evidence) return;
+      const was = sendingBase?.text;
+      sendingBase = undefined;
+      if (!later.has(id) && (was === undefined || saved?.text === was)) saved = typed = undefined;
+    },
     cleared,
     retryWrite() {
-      if (interrupted === undefined || writing.has(id)) return;
-      return write(interrupted).then(() => undefined);
+      if (!unsaved || unsaved.reason === "refused" || writing.has(id)) return;
+      // Reconnect can precede our own Send receipt. Only that confirmed clear can advance the failed edit's base.
+      if (unsaved.reason === "conflict" && (protectedRevision === undefined || protectedRevision <= unsaved.revision)) return;
+      return write(unsaved.text).then(() => undefined);
     },
     read: () => later.has(id) ? Promise.resolve(later.get(id)!) : going.has(id) ? Promise.resolve("")
-      : worksIn.then(() => writing.get(id)?.text ?? session.works.find((work) => work.work_id === id)?.draft ?? ""),
+      : worksIn.then(() => writing.get(id)?.text ?? unsaved?.text ?? current()?.draft ?? ""),
     async settle(revision: number) {
+      sendingBase = undefined;
       const result = await api<DraftResult>("", "POST", { draft: "", expected_draft_revision: revision }, workAddress(path));
-      const saved = savedDraft(result, id, host.translate);
-      if (result.saved) cleared(saved.draft_revision);
-      syncCached(saved, !writing.has(id));
+      const savedWork = savedDraft(result, id, host.translate);
+      if (result.saved) cleared(savedWork.draft_revision);
+      syncCached(savedWork, !writing.has(id));
     },
-    capture() {
-      edited = true; interrupted = undefined;
-      if (globalThis.navigator?.onLine === false) protect();
+    capture(text?: string, beforeText?: string) {
+      edited = true; unsaved = undefined;
+      if (globalThis.navigator?.onLine === false) protect(current()?.draft_revision);
+      if (!evidence || text === undefined) return;
+      if (!going.has(id)) sendingBase = undefined;
+      if (beforeText !== undefined) typed = { value: text, base: baseOf(beforeText) ?? beforeText };
+      else if (typed?.value !== text) typed = undefined;
+      return writeText(text);
     },
-    async prepare(text) {
-      try { return await write(text); }
+    async prepare(text: string) {
+      if (evidence) sendingBase = { text, base: baseOf(text) };
+      try { return await writeText(text); }
       catch (error) { if (error instanceof DraftChanged) return error.revision; throw error; }
     },
+    promoteWrite: (text, base) => writeText(text, { base }),
     write,
   };
 }
@@ -394,7 +477,7 @@ function createWorkDraft(
 export function createDrafts(options: Options) {
   const { newDraftKey, store, host, api, session, getDraft, input } = options;
   let worksArrived!: () => void; const worksIn = new Promise<void>((resolve) => { worksArrived = resolve; });
-  const going = new Map<string, Flight>(), later = new Map<string, string>(), writing = new Map<string, { text: string; promise: Promise<number> }>();
+  const going = new Map<string, Flight>(), later = new Map<string, string>(), writing = new Map<string, { text: string; base?: string; promise: Promise<number> }>();
   const draftAdapters = new Map<string, Draft>();
   const archived = new Map<string, Draft>();
   const retainForRestore = (id: string) => {
@@ -407,14 +490,22 @@ export function createDrafts(options: Options) {
     archived.delete(id);
   };
   let handedOver: Promise<unknown> | undefined;
-  const makeDraft = (id: string | null, before?: Draft["held"], delivered?: string): Draft => id
+  const makeDraft = (id: string | null, before?: { read(): Promise<HeldMessage[]>; drop(id: string): Promise<unknown> }, delivered?: string): Draft => id
     ? createWorkDraft(id, options, worksIn, going, later, writing, before, delivered)
     : createNewDraft(host.teamComposerDrafts ? teamList(newDraftKey(), host.route("/api/assistant/composer-draft"), api) : localList(newDraftKey(), store),
       options.windows, Boolean(host.teamComposerDrafts), handedOver);
   const draftFor = (id: string | null) => {
     const key = id || newDraftKey();
-    if (!draftAdapters.has(key)) draftAdapters.set(key, makeDraft(id));
-    return draftAdapters.get(key)!;
+    const existing = draftAdapters.get(key);
+    if (existing) return existing;
+    const draft = makeDraft(id);
+    // The first Send promotes this object in place. Its editor and subscription stay mounted.
+    draft.onReconnect = (retry, signal) => {
+      draft.reconnected = retry;
+      signal.addEventListener("abort", () => { if (draft.reconnected === retry) delete draft.reconnected; }, { once: true });
+    };
+    draftAdapters.set(key, draft);
+    return draft;
   };
   // Capture the person's edit before the view can close. A programmatic fill alone carries no recovery evidence.
   let beforeEdit: { draft: Draft | null; value: string } | undefined;
@@ -445,10 +536,12 @@ export function createDrafts(options: Options) {
     const key = newDraftKey(), adapter = draftAdapters.get(key);
     if (!adapter || draftAdapters.has(id)) return;
     if (adapter === getDraft()) noteLeft();
-    const next = adapter.left, saved = adapter.sent, { held, ownHeld } = adapter;
+    const next = adapter.left, nextBase = next ? adapter.baseOf?.(next) : undefined, saved = adapter.sent, { held, ownHeld } = adapter;
     draftAdapters.delete(key);
     delete adapter.capture;
     delete adapter.beginSend;
+    delete adapter.baseOf;
+    delete adapter.promoteWrite;
     delete adapter.savedEdit;
     delete adapter.left;
     delete adapter.sending;
@@ -457,7 +550,7 @@ export function createDrafts(options: Options) {
     // A mounted editor keeps hold of `held` itself: what it lets go of later must leave the conversation's list.
     Object.assign(adapter, work, held && { held: Object.assign(held, work.held) });
     draftAdapters.set(id, adapter);
-    const moved = (next ? adapter.write(next) : Promise.resolve()).then(() => saved?.()).catch(onFailure);
+    const moved = (next ? (work.promoteWrite ? work.promoteWrite(next, nextBase) : adapter.write(next)) : Promise.resolve()).then(() => saved?.()).catch(onFailure);
     handedOver = Promise.all([moved, work.heldMoved?.catch(() => undefined)]);
   };
   return { writing, draftFor, retainForRestore, restore, noteLeft, sending, promote, going, later, draftAdapters, worksArrived };

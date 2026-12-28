@@ -1,9 +1,9 @@
 import { compareHunks, renderDiff } from "@molis-ai/molis-work-plugin-sdk/diff-view";
 import { renderRichText } from "@molis-ai/molis-work-plugin-sdk/rich-text";
 import { escapeHtml as esc, icon, renderStateRing, type PluginIconName, type StateRingState } from "@molis-ai/molis-work-plugin-sdk/ui";
-import type { PullCheck, PullDetail, PullFile, PullMessage, PullsAnswer, PullSummary, PullTalk, PullThread } from "../pull-schemas.js";
+import { checkTarget } from "../changes.js";
+import type { PullCheck, PullDetail, PullFile, PullMessage, PullsAnswer, PullSummary, PullTalk, PullThread } from "../schemas.js";
 import { diffLabels } from "./diff.js";
-import { checkTarget } from "../pull-fix-block.js";
 import { fixNote, fixPart, notePart, shipPlace, type FixState } from "./pull-fix-view.js";
 import { baseName, commentActs, commentPart, lineSends, mergePart, rerunPart, reviewPart, threadActs, type WritesState } from "./pull-writes-view.js";
 
@@ -127,7 +127,9 @@ function body(state: PullsState): string {
   const settled = pull.check_rows.filter(check => check.state === "passed" || check.state === "skipped"), passed = settled.filter(check => check.state === "passed").length, discussion = state.talk ? state.talk.threads.length + state.talk.comments.length + state.talk.reviews.length : 0;
   const files = () => fileList(state, pull), filesSay = `${uiText("git.pulls.files", { count: pull.files_total })} · +${pull.additions} −${pull.deletions}`;
   const unsigned = pull.commits.filter(commit => commit.signature !== "verified").length;
-  const about = (words: boolean) => item(state, "about", icon("text"), uiText(words ? "git.pulls.about" : "git.pulls.commits"), unsigned ? uiText("git.pulls.unsigned", { count: unsigned }) : uiText("git.pulls.signed", { count: pull.commits_total }), () => (words ? description(state, pull) : "") + commits(pull), true);
+  const signatures = !pull.commits.length ? "" : unsigned ? uiText("git.pulls.unsigned", { count: unsigned })
+    : uiText("git.pulls.signed", { count: pull.commits.length });
+  const about = (words: boolean) => item(state, "about", icon("text"), uiText(words ? "git.pulls.about" : "git.pulls.commits"), signatures, () => (words ? description(state, pull) : "") + commits(pull), true);
   const rules = pull.rules.length ? note(uiText("git.pulls.rules", { files: format.list.text(pull.rules), base: pull.base })) : "";
   const quiet = [
     pull.checks_unreadable ? fact(ring("waiting"), uiText("git.pulls.checks-unreadable"), uiText("git.pulls.checks-unreadable-help")) : "",

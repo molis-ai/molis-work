@@ -3,7 +3,7 @@ import type { ActionSubject } from "@molis-ai/molis-work-contracts/platform/acti
 import type { UiPluginClientHost } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { AttentionStatus } from "@molis-ai/molis-work-contracts/modules/attention-resumption";
 import type { InboxStageData } from "../actions.js";
-import { compareInboxRows, inboxStageEntries } from "../projection.js";
+import { compareInboxRows, inboxSearchText, inboxStageEntries, inInboxView as inView, isActiveInboxStatus as isActive } from "../projection.js";
 import { INBOX_VIEWS, inboxEmptyState, inboxPrimitives as primitives, inboxViewCounts, renderInboxDetail, renderInboxStageRow, type InboxView, type InboxViewCounts } from "./workbench.js";
 
 const uiText = globalThis.t;
@@ -11,7 +11,7 @@ const ROW = "[data-inbox-row]";
 const DONE = "[data-inbox-done]";
 const targetOf = (event: Event) => event.target instanceof Element ? event.target : null;
 
-export type InboxHost = Pick<UiPluginClientHost<HTMLElement, HTMLDialogElement>, "root" | "scope" | "pluginRoute" | "route" | "view" | "openItem" | "openPlugin" | "surfaceFor" | "showToast" | "invokeAction" | "onRefresh">;
+export type InboxHost = Pick<UiPluginClientHost<HTMLElement, HTMLDialogElement>, "root" | "scope" | "pluginRoute" | "route" | "view" | "openItem" | "openPlugin" | "pluginTitle" | "recordSelected" | "surfaceFor" | "showToast" | "invokeAction" | "onRefresh">;
 
 export interface InboxState {
   /** The status the list shows (the view buttons over it). */
@@ -56,9 +56,7 @@ export interface InboxPage {
   batch(action: string, button: HTMLButtonElement): Promise<void>;
 }
 
-export const isActive = (status: string | undefined) => status === "open" || status === "in_progress";
-/** Whether a status belongs in a view. */
-export const inView = (status: string | undefined, view: InboxView) => view === "all" || (view === "open" ? isActive(status) : status === view);
+export { isActive, inView };
 export const keyOf = (row: HTMLElement) => row.dataset.inboxEntryKey ?? "";
 export const titleOf = (row: HTMLElement | null | undefined) => row?.dataset.frameAssetTitle ?? "";
 
@@ -69,8 +67,7 @@ export function focusFallback(page: InboxPage, at?: number): void {
   (row ?? page.q("[data-inbox-empty]:not([hidden]) [data-inbox-empty-go]:not([hidden])") ?? page.q('[data-inbox-view][aria-pressed="true"]'))?.focus({ preventScroll: true });
 }
 
-/** The words a row is found by: what it shows (its title, why it is here and where it is from), not its hidden fields. */
-const searchable = (row: HTMLElement) => [row.dataset.frameAssetTitle, row.dataset.frameReadingReason, row.dataset.frameReadingRelation].join("\n").toLocaleLowerCase();
+const searchable = (row: HTMLElement) => inboxSearchText(row.dataset.frameAssetTitle, row.dataset.frameReadingReason, row.dataset.frameReadingRelation);
 
 /**
  * The views over the list and the search (product-experience-polish §3.2, UXP-21): every view button carries how many of what
@@ -96,7 +93,7 @@ export function installViews(page: InboxPage): void {
   };
   /** The reading page's 「1 / 6」: where the open entry is among the rows shown. An entry the list does not show has no place in it. */
   const paintPager = () => {
-    const pager = page.q("[data-inbox-pager]"), position = page.q("[data-inbox-position]");
+    const pager = page.q("[data-inbox-detail]:not([hidden]) [data-inbox-pager]"), position = pager?.querySelector("[data-inbox-position]");
     if (!pager || !position) return;
     const shown = page.shownRows().map(keyOf);
     const at = state.selected ? shown.indexOf(state.selected) : -1;

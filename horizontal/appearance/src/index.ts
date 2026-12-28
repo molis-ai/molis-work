@@ -3,6 +3,7 @@ import { dirname, join } from "node:path";
 import { ActionError, bindActionHandler, type ActionExecutionContext, type ActionProviderRegistration } from "@molis-ai/molis-work-contracts/platform/actions";
 import { APPEARANCE_PROVIDER_ID, appearanceSelectionActions, type UiAppearanceApplied, type UiAppearanceApplyInput, type UiAppearanceSelection, type UiAppearanceView, type UiEnvironmentProblem } from "@molis-ai/molis-work-contracts/platform/ui";
 import { BASELINE_SPEC } from "@molis-ai/molis-work-design-system";
+import { isAbortError } from "@molis-ai/molis-work-plugin-sdk";
 import { resolveUiEnvironment, type UiEnvironmentInput } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { readStorageSpace, type VersionedFile } from "@molis-ai/molis-work-storage";
 import { appearanceErrors, builtinAppearance, type ResolvedAppearance } from "./builtins.js";
@@ -101,7 +102,7 @@ function display({ selection, appearance: { definition, skin, font, mono }, prob
 }
 
 const aborted = (error: unknown, caller: ActionExecutionContext) =>
-  (error instanceof Error && error.name === "AbortError") || (caller.signal?.aborted === true && error === caller.signal.reason);
+  isAbortError(error) || (caller.signal?.aborted === true && error === caller.signal.reason);
 
 /**
  * The Home's appearance choice (113 ⑩): read it, set it. Setting is idempotent and the last value written wins, so there is no revision,

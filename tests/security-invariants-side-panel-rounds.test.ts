@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { wasSetOffByItself } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { HostSurfaceDriver } from "@molis-ai/molis-work-contracts/services/ui-surfaces";
 import { boardWait, externalChecks, openStep, until, type OfferedTool } from "./fixtures/external-checks.js";
 
@@ -10,7 +11,7 @@ import { boardWait, externalChecks, openStep, until, type OfferedTool } from "./
 const panel = () => {
   const page: HostSurfaceDriver = { kind: "browser", project_id: null, async identity() { return "page"; }, async scope() { return "about:blank"; },
     async observe() { return new Uint8Array(); }, async perform() {}, async close() {}, masked: () => false };
-  return { surfaces: { driverFor: () => page, siteDecisions: () => [] }, given: (tools: readonly OfferedTool[]) => tools.some(tool => tool.name === "surface-observe") };
+  return { surfaces: { driverFor: () => page }, given: (tools: readonly OfferedTool[]) => tools.some(tool => tool.name === "surface-observe") };
 };
 
 test("S-surface-round a round that goes on by itself is given no more of the side panel than the one that waited had", { timeout: 60_000 }, async t => {
@@ -54,6 +55,15 @@ test("S-surface-round a round a plugin's own job starts gets no side panel, what
   f.authority.startedBy = "job";
   await f.start("插件自己的后台任务开始的一轮");
   assert.deepEqual(given, [true, false]);
+});
+
+test("S-agent-undo a round a plugin's own job starts is on record as one nobody was there to have done, also when it says it goes on from the person's", { timeout: 60_000 }, async t => {
+  const f = await externalChecks(t, () => ({ text: "好的。" })), { ref } = await f.start("本人开始的一轮");
+  Object.assign(f.authority, { startedBy: "job", nobody_there: true });
+  await f.start("插件自己的后台任务开始的一轮");
+  await f.start("它说是接着本人那一轮", { continued_from: ref });
+  const { rounds } = f.adapter.collaboration!.boards!.handouts.session(ref.session_id)!;
+  assert.deepEqual(rounds.map(round => wasSetOffByItself(round.pieces_of_work)), [false, true, true]);
 });
 
 test("S-surface-round while the platform has one session go on, a round the plugin starts in another gets no side panel", { timeout: 60_000 }, async t => {

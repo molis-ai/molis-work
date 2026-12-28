@@ -5,6 +5,7 @@ import test from "node:test";
 import { chinesePagePacks, pageTextForPacks, shippedPagePack, withPagePacks } from "./fixtures/page-text-packs.js";
 import { agentHostNoticeText } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { type PrologueUsageReceipt, savedAgentHistoryView } from "@molis-ai/molis-work-service-agent-host";
+import { createPrologueSavedHistory } from "../horizontal/agent-host/dist/adapters/prologue-recovery.js";
 import { confirmedSteps } from "../horizontal/agent-host/dist/adapters/prologue-unknown-writes.js";
 import {
   applyRunEvent,
@@ -246,6 +247,53 @@ test("CUI-26: a saved copy can distinguish two files with one safe name and a la
   }
 });
 
+test("P2-10 & P1-18: saved history export skips duplicate/empty turn-changes in fileNumbers and binds write_file_numbers", async () => {
+  const first = "src/sk-settings.ts", second = "src/sk-checkout.ts";
+  const rawEvents = [
+    { type: "tool-call", call: { id: "w0", name: "edit", input: { path: first } } },
+    { type: "tool-result", callId: "w0", name: "edit", outcome: "returned", text: "" },
+    { type: "tool-call", call: { id: "w1", name: "write", input: { path: first } } },
+    { type: "tool-result", callId: "w1", name: "write", outcome: "returned", text: "" },
+    { type: "turn-changes", turn: 1, changes: [{ path: first, byteLength: 4, digest: "d1", checkpointId: "cp1" }] },
+    // Duplicate turn-changes for turn 1 must be skipped identically to applyTurnChanges.
+    { type: "turn-changes", turn: 1, changes: [{ path: first, byteLength: 5, digest: "d1-dup", checkpointId: "cp1-dup" }] },
+    // Empty turn-changes must also be skipped identically to applyTurnChanges.
+    { type: "turn-changes", turn: 99, changes: [] },
+    { type: "tool-call", call: { id: "w2", name: "write", input: { path: second } } },
+    { type: "tool-result", callId: "w2", name: "write", outcome: "returned", text: "" },
+    { type: "turn-changes", turn: 2, changes: [{ path: second, byteLength: 6, digest: "d2", checkpointId: "cp2" }] },
+    { type: "completed" },
+  ];
+  const owner = { project_id: "p", plugin_id: "coding", actor_id: "person" };
+  const sessionRef = { kind: "session" as const, id: "s1", revision: 1 };
+  const savedIndex = {
+    schema: 1, ref: sessionRef, title: "Test", owner: { ...owner, install_id: "i1" },
+    attempts: [{ started_at: AT, task: "fix", run_id: "r1", frozen: { role_id: "builder", execution: "operate", model_id: "m", prompts: [], skills: [], mcp_tools: [], host_tools: [], text_materials: [], budget: null } }],
+  };
+  const fakeRuntime = {
+    listOpenWork: async () => ({ items: [], unavailable: [] }),
+    sessions: {
+      open: async () => ({
+        exportPackage: async () => buildExport({ sessionId: "s1", runs: [{ runId: "r1", events: rawEvents }] }),
+        replay: async () => rawEvents,
+        terminalRuns: async () => [{ kind: "run", id: "r1", revision: 1 }],
+      }),
+    },
+    effects: { openEffects: () => [], pendings: { readByOrigin: async () => [] } },
+    boards: { list: () => [] },
+  };
+  const fakeIndex = { read: async () => savedIndex };
+  const savedHistory = createPrologueSavedHistory(fakeRuntime as never, fakeIndex as never, { failures: async () => ({}), ends: async () => ({}) });
+  const exported = await savedHistory.read("s1", owner, () => {});
+  const view = savedAgentHistoryView(exported);
+  const run = view.runs[0]!;
+  const files = run.turn_changes!.flatMap(turn => turn.files);
+  assert.equal(files.length, 2, "duplicate and post-terminal turn-changes must not break saved history readback");
+  assert.notEqual(files[0]!.file_number, files[1]!.file_number);
+  const writes = run.activity.filter(item => item.activity_kind === "file-change");
+  assert.deepEqual(writes.map(item => item.file_number), [files[0]!.file_number, files[0]!.file_number, files[1]!.file_number]);
+});
+
 test("CUI-25: the history another device reads keeps what the model thought apart from what it answered, in order", () => {
   const run = savedRound([
     { type: "prompt", role: "user", source: "person", text: "修一下登录\n<envelope>内部载荷</envelope>", atMs: 1 }, { type: "prompt", role: "system", text: "SYSTEM RULES", atMs: 1 },
@@ -411,6 +459,15 @@ test("BL-100: exact pending origins close every matching call and leave another 
     // However the round was cut short: nobody knows what became of a command that was out. One that completed had all its answers.
     assert.equal(state.activity[2]!.state, ending === "completed" ? "started" : "unknown", ending);
     assert.equal(state.activity[2]!.ended_by, undefined);
+  }
+});
+
+test("reading the rest of a long text that was out as the round was cut short did not get done: nothing is left to check", () => {
+  for (const name of ["read-resource", "grep-resource", "read-round-text"]) {
+    const state = emptyPrologueStreamState();
+    apply(state, { type: "tool-call", call: { id: "reading", name } });
+    applyRunEvent(state, { type: "cancelled" }, AT);
+    assert.deepEqual([state.activity[0]!.state, state.activity[0]!.ended_by], ["failed", "round-ended"], name);
   }
 });
 

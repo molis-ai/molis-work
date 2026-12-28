@@ -23,7 +23,6 @@ import { rethrowIfCancelledOrDenied } from "./errors.js";
 import { checkCarried, checkPicks, codingMaterialKey, leftOutMentions, worktreeReads, worktreeSplit } from "./materials.js";
 import type { CodingExecution } from "./routes.js";
 import { checkRoundNotices, chosenEffort, chosenModel, text } from "./run-inputs.js";
-import { sessionNotices } from "./notices.js";
 import english from "../locales/en.json" with { type: "json" };
 import { KNOWLEDGE_CATALOG_RELATED, KNOWLEDGE_CATALOG_WHOLE_PIECES, KNOWLEDGE_PROVIDER_ID, knowledgeActions, knowledgeCatalogText, knowledgeCatalogWhole } from "@molis-ai/molis-work-contracts/services/knowledge";
 
@@ -50,10 +49,6 @@ const follow = (a: CodingActivation, execution: CodingExecution, sessionId: stri
   async function followRound(control: PluginJobControl, round: NonNullable<Parameters<typeof begin>[0]>) {
     const { run } = round;
     let since: string | null = null, shape = "";
-    // A call refused after its Run was accepted has nothing told in its name.
-    const notices = round.receipted ? sessionNotices(context, sessionId, () => execution.sessions.get(projectId, sessionId)) : undefined;
-    // The last round's end is old news once another starts.
-    await notices?.over();
     for (;;) {
       // As the installation (R8): the job's signal ends the wait, and its check drops an answer that arrives after the job lost its authority.
       const waited: { version: string; view: AgentRunView } = await context.services!.actions!.invoke(agent.waitRun, [session, run, since, 25_000],
@@ -72,7 +67,6 @@ const follow = (a: CodingActivation, execution: CodingExecution, sessionId: stri
           && current.runtime_session_id === session.session_id && current.state !== "queued"
           && (over || (!current.archived && current.updated_at === record.updated_at)));
       }
-      await notices?.asks(view);
       if (!over) continue;
       // Notification only: terminal does not mean every tool succeeded or that a file changed.
       // The activation-owned events client rejects publication after stop/revocation.
@@ -85,11 +79,6 @@ const follow = (a: CodingActivation, execution: CodingExecution, sessionId: stri
       if (view.phase !== "reconcile-required" && await openWait().catch(openWait).catch(() => undefined)) {
         const latest = execution.sessions.get(projectId, sessionId);
         await execution.sessions.setState(control.beforeEffect, projectId, sessionId, "queued", nextUpdatedAt(latest.updated_at));
-      } else if (notices) {
-        // Looked at after what it waits for: a round that took that up is the latest by then, and that the one before it ended is no news.
-        const goneOn = await context.services!.actions!.invoke(agent.readSession, [session], { signal: control.signal, beforeEffect: control.beforeEffect })
-          .then(({ latest_run }) => latest_run !== null && latest_run.ref.run_id !== run.run_id, () => control.signal.aborted);
-        if (!goneOn) await notices.ended(view);
       }
       try {
         if (round.receipted) await learnFrom(a, execution, codingJobWrite(control), view);
@@ -121,35 +110,56 @@ async function learnFrom({ context, projectId }: CodingActivation, execution: Co
 }
 
 /** The rounds of this session the platform started (`frozen.goes_on`), oldest first. Each is taken in after those before it, so the newest one kept says that all are. */
-export async function takeInRounds(a: CodingActivation, execution: CodingExecution, record: CodingSessionRecord, run_ids: readonly string[], beforeWrite: CodingBeforeWrite): Promise<void> {
+export async function takeInRounds(a: CodingActivation, execution: CodingExecution, record: CodingSessionRecord, run_ids: readonly string[],
+  beforeWrite: CodingBeforeWrite, check: (expected: CodingSessionRecord) => void): Promise<CodingSessionRecord> {
   const session_id = record.runtime_session_id!, missed: string[] = [];
-  for (const run_id of [...run_ids].reverse()) { if (readRound(a.context.services!.storage, { session_id, run_id })) break; missed.unshift(run_id); }
-  if (!missed.length) return;
+  const pending = a.takingIn.get(session_id);
+  for (const run_id of [...run_ids].reverse()) {
+    if (run_id !== pending?.run_id && readRound(a.context.services!.storage, { session_id, run_id })) break;
+    missed.unshift(run_id);
+  }
+  if (!missed.length) return record;
   const { latest_run } = await codingActions(a.context, beforeWrite).invoke(agent.readSession, [{ runtime_id: record.runtime_id, session_id }]);
-  for (const run_id of missed) await takeInRound(a, execution, record, { session_id, run_id }, latest_run?.ref.run_id === run_id, beforeWrite);
+  for (const run_id of missed) record = await takeInRound(a, execution, record, { session_id, run_id }, latest_run?.ref.run_id === run_id, beforeWrite, check);
+  return record;
 }
 
 /**
  * What Coding keeps of a round is written here whenever Coding sees it, however late: from the round's own record, and from what is kept of the round it goes on from.
  * The session's latest is followed from there as any other. One before it is over, and that it ended is no news: what is kept of a round that is over is kept at once.
  */
-async function takeInRound(a: CodingActivation, execution: CodingExecution, record: CodingSessionRecord, ref: AgentRunRef, latest: boolean, beforeWrite: CodingBeforeWrite): Promise<void> {
+async function takeInRound(a: CodingActivation, execution: CodingExecution, record: CodingSessionRecord, ref: AgentRunRef, latest: boolean,
+  beforeWrite: CodingBeforeWrite, check: (expected: CodingSessionRecord) => void): Promise<CodingSessionRecord> {
   const storage = a.context.services!.storage!, session = { runtime_id: record.runtime_id, session_id: ref.session_id };
   const run = await codingActions(a.context, beforeWrite).invoke(agent.readRun, [session, ref]), { directories, continued_from: from, provider_id, model_id } = run.frozen;
   const at = directories?.execution, workspace = at?.kind === "folder" ? at.workspace_id : directories?.default ?? "";
   // A worktree keeps its branch. Where the branch stood as the round began its commits still say, so nothing made at once goes uncounted.
   const branch = at?.kind === "worktree" ? from && readRoundStand(storage, from)?.branch : undefined;
   const stood = at?.kind === "folder" || branch ? await folderCommits(a, beforeWrite, workspace, branch, { as_of: run.started_at }) : undefined;
-  await beforeWrite(); beforeWrite.assert_current();
-  if (stood?.head_commit) saveRoundStand(storage, ref, { commit: stood.head_commit, ...(stood.branch ? { branch: stood.branch } : {}) });
-  saveRound(storage, ref, { ...goneOn(storage, run)!, ...goalTakenIn(a, record.session_id, run) });
+  await beforeWrite(); beforeWrite.assert_current(); check(record);
+  // Linking the Goal, saving the receipt and following the latest round can fail separately.
+  const pending = a.takingIn.get(ref.session_id);
+  if (pending?.run_id !== ref.run_id || !readRound(storage, ref)) {
+    if (stood?.head_commit) saveRoundStand(storage, ref, { commit: stood.head_commit, ...(stood.branch ? { branch: stood.branch } : {}) });
+    const resumed = goneOn(storage, run)!, goal = pending?.run_id === ref.run_id ? pending.goal : goalTakenIn(a, record.session_id, run);
+    a.takingIn.set(ref.session_id, { run_id: ref.run_id, goal });
+    saveRound(storage, ref, { ...resumed, ...goal });
+  }
+  if (latest) {
+    // A concurrent send or rename leaves the receipt in place. The next look checks whose turn is latest again.
+    const started = await execution.sessions.setState(beforeWrite, a.projectId, record.session_id, "running",
+      nextUpdatedAt(record.updated_at), () => check(record));
+    beforeWrite.assert_current(); check(started);
+    follow(a, execution, record.session_id, session, workspace, provider_id ? { provider_id, model_id } : null).begin(ref, true);
+    record = started;
+  }
+  a.takingIn.delete(ref.session_id);
   if (!latest) {
     await keepRoundCommits(a, beforeWrite, workspace, run);
     // Nothing is learnt from it then, and the ones after it are taken in all the same.
-    return learnFrom(a, execution, beforeWrite, run).catch(rethrowIfCancelledOrDenied);
+    await learnFrom(a, execution, beforeWrite, run).catch(rethrowIfCancelledOrDenied);
   }
-  await execution.sessions.roundStarted(beforeWrite, a.projectId, record.session_id, nextUpdatedAt(execution.sessions.get(a.projectId, record.session_id).updated_at), null);
-  follow(a, execution, record.session_id, session, workspace, provider_id ? { provider_id, model_id } : null).begin(ref, true);
+  return record;
 }
 
 /** A protected entry's exact raw words, before mentions; derived modes never create personal input. What the Host says it wrote itself stands however the task was put together from it, with materials say: it is nobody's personal input. */
@@ -318,6 +328,10 @@ export const startRound = async (a: CodingActivation, record: CodingSessionRecor
   // Validate the session's Goal and reask source before listing project knowledge.
   const goal = await resolveGoalContext(context, record.session_id, record.goal_id ?? null, beforeWrite);
   const text_materials: AgentTextMaterial[] = [];
+  // Only the verified check and its replays get these instructions. Quoted commands and role prompts carry no such request.
+  if (receipt.replay?.rerun_check) text_materials.push({
+    material_id: "rerun-check", title: "Previous check", instruction_prompt_id: "coding.rerun-check", text: "", this_round_only: true,
+  });
   if (plan) text_materials.push(planMaterial(plan));
   if (goal) text_materials.push(goal.material);
   if (typeof body.done_when === "string") text_materials.push(planTextMaterial({ material_id: "done-when", title: "What counts as done", text: body.done_when }));
@@ -373,7 +387,7 @@ export const startRound = async (a: CodingActivation, record: CodingSessionRecor
     // The Goal this round went by becomes the conversation's with it: a start that failed leaves the next one to say the Goal had changed.
     if (goal) { goal.link(); execution.goalTitles.remember(record.goal_id!, goal.snapshot.goal.title); }
     saveRound(context.services!.storage!, run.ref, { ...receipt, ...(goal?.changed ? { goal_changed: true as const } : {}),
-      ...(tree ? { in_worktree: true as const } : {}), ...(body.caller_tells === undefined ? {} : { caller_tells: body.caller_tells as CodingRound["caller_tells"] }) });
+      ...(tree ? { in_worktree: true as const } : {}) });
     receipted = true;
     return { run, ...(cleared_input_revision===undefined?{}:{cleared_input_revision}) };
   } finally {

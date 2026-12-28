@@ -64,7 +64,7 @@ export function workflowsTestPorts(store: WorkflowsStore, service: ActionClient,
       } },
     due: { register: entry => { auto.times.set(entry.entry_key, entry.due_at); return { ...entry, ...(auto.held && entry.work ? { held_until: auto.held } : {}) }; }, repeat: (entry_key, timing) => { auto.times.set(entry_key, timing); return { entry_key, due_at: "" }; }, watch: (entry_key, watch) => { auto.times.set(entry_key, watch); }, cancel: key => auto.times.delete(key),
       list: () => ({ items: [], next_cursor: null }), missed: page => ({ items: auto.missed.filter(one => one.entry_key === page?.entry_key), next_cursor: null }) },
-    notifications: auto.notifications ?? { send: async input => { auto.notices.push(input); return { notification_id: input.key, outcome: "new" }; }, settle: async ({ id }) => { auto.settled.push(id); } },
+    notifications: auto.notifications ?? { send: async input => { auto.notices.push(input); return { notification_id: input.key, outcome: "new" }; }, settle: async ({ id, key_prefix }) => { if (key_prefix === undefined) auto.settled.push(id); } },
   };
   const own = ownPartitionStores<WorkflowsStore>(run => run(store)), { heard } = options;
   const ports: WorkflowsActionPorts = { ...platform, ...own, ...(heard ? { write: async (run, more) => { const made = await own.write(run, more); await heard(); return made; } } : {}), fixedVersions: noFixedVersions,
@@ -93,7 +93,15 @@ export function workflowsTestPorts(store: WorkflowsStore, service: ActionClient,
       workers: async () => await agents.get(service)?.roles?.() ?? lent(await service.invoke(caller(), characterRoleActions.list, {}) as CharacterRoleCatalog),
     }),
     textModel: () => options.textModel ?? noWorkflowModel, moved: run => options.moved?.(run), report: async () => undefined,
-    agents: { read: async id => ({ open: null, ...await agents.get(service)!.read(id) }), stop: async id => { await agents.get(service)!.stop?.(id); } },
+    // As the platform answers it: with `after`, once the work stands otherwise.
+    agents: { read: async (id, change) => {
+      for (;;) {
+        const at = { open: null, ...await agents.get(service)!.read(String(id)) };
+        if (at.state !== change?.after) return at;
+        await new Promise(resolve => setTimeout(resolve, 5));
+        change.signal?.throwIfAborted();
+      }
+    }, stop: async id => { await agents.get(service)!.stop?.(String(id)); } },
     ...(options.complete ? { complete: options.complete } : {}) };
   return { ports, /** Waits until nothing is carried on any more. */ settled: async () => { while (running.size) await Promise.allSettled([...running]); } };
 }

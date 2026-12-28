@@ -3,22 +3,32 @@ import type { UiPageView } from "@molis-ai/molis-work-contracts/platform/ui";
 import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { checkPageGrant, isSafePositiveId, validBox } from "./port-rpc.js";
+import type { Rect } from "./card-cover.js";
 import type { FrameBox, FrameDown, FrameHost, FrameScope, FrameUp } from "./types.js";
 
 /* ─── Geometry, layout scheduler & child slot tracker ─── */
 
-export function overFrame(root: HTMLElement, owner: DOMRectReadOnly, holder: HTMLElement, inner: HTMLElement, box: FrameBox, sized = true): boolean {
+/** The column observes its descendants. Mark the movable page itself even when it starts in a main tab. */
+export function sideHostFrame(frame: HTMLIFrameElement) {
+  const outer = frame.ownerDocument.defaultView?.frameElement;
+  return outer?.matches("iframe[data-side-frame]") ? outer : frame;
+}
+
+export function overFrame(root: HTMLElement, owner: DOMRectReadOnly, holder: HTMLElement, inner: HTMLElement, box: FrameBox, sized = true, clip?: Rect): boolean {
   const bounds = root.getBoundingClientRect();
   const x = owner.left - bounds.left - root.clientLeft + root.scrollLeft;
   const y = owner.top - bounds.top - root.clientTop + root.scrollTop;
-  const left = Math.max(0, box.x), top = Math.max(0, box.y), right = Math.min(owner.width, box.x + box.width), bottom = Math.min(owner.height, box.y + box.height);
+  const left = Math.max(0, box.x, clip?.left ?? 0), top = Math.max(0, box.y, clip?.top ?? 0);
+  const right = Math.min(owner.width, box.x + box.width, clip?.right ?? owner.width);
+  const bottom = Math.min(owner.height, box.y + box.height, clip?.bottom ?? owner.height);
   Object.assign(holder.style, { left: x + left + "px", top: y + top + "px",
     width: Math.max(0, right - left) + "px", height: Math.max(0, bottom - top) + "px" });
   Object.assign(inner.style, { left: box.x - left + "px", top: box.y - top + "px", width: box.width + "px", ...sized ? { height: box.height + "px" } : {} });
   return right > left && bottom > top;
 }
 
-export function pageRoom(element: HTMLElement): number {
+// Room sizes the reservation. A framed area also needs the part of that space visible between fixed headers and footers.
+export function pageRoom(element: HTMLElement, clip?: Rect): number {
   const root = document.documentElement;
   const known = new Map<Element, boolean>();
   const keyword = (map: StylePropertyMapReadOnly, name: string) => String(map.get(name) ?? "auto");
@@ -48,6 +58,18 @@ export function pageRoom(element: HTMLElement): number {
   for (let node = element.parentElement; node && node !== root; node = node.parentElement) {
     const style = getComputedStyle(node);
     if (style.overflowX === "visible" && style.overflowY === "visible") continue;
+    if (clip) {
+      const bounds = node.getBoundingClientRect();
+      const left = bounds.left + node.clientLeft, top = bounds.top + node.clientTop;
+      if (style.overflowX !== "visible") {
+        clip.left = Math.max(clip.left, left);
+        clip.right = Math.min(clip.right, left + node.clientWidth);
+      }
+      if (style.overflowY !== "visible") {
+        clip.top = Math.max(clip.top, top);
+        clip.bottom = Math.min(clip.bottom, top + node.clientHeight);
+      }
+    }
     if (typeof node.computedStyleMap !== "function" || set(node)) { tallest = Math.min(tallest, node.clientHeight); continue; }
     const cap = style.maxHeight.endsWith("px") ? Number.parseFloat(style.maxHeight) : NaN;
     if (!Number.isFinite(cap)) continue;
@@ -138,7 +160,7 @@ function pageLayout(scope: FrameScope) {
   };
 }
 
-export type PlaceBox = FrameBox & { pending?: "measure" | "motion" };
+export type PlaceBox = FrameBox & { pending?: "measure" | "motion"; clip?: Rect };
 
 function mayMove(place: Element, { type, target, attributeName, previousSibling }: MutationRecord) {
   const before = (node: Node) => Boolean(node.compareDocumentPosition(place) & Node.DOCUMENT_POSITION_FOLLOWING);
@@ -147,10 +169,10 @@ function mayMove(place: Element, { type, target, attributeName, previousSibling 
   return target.contains(place) || target.parentElement?.contains(place) && before(target);
 }
 
-export function childPlaces(scope: FrameScope, report: (id: number, box: PlaceBox | null) => void, gone: (id: number) => void, kind?: "framed") {
+export function childPlaces(scope: FrameScope, report: (id: number, box: PlaceBox | null) => void, gone: (id: number) => void, kind?: "framed" | "surface-slot") {
   const places = new Map<number, { element: HTMLElement; last?: PlaceBox | null }>();
   const visible = new WeakSet<Element>();
-  const intersection = kind === "framed" ? new IntersectionObserver(entries => {
+  const intersection = kind ? new IntersectionObserver(entries => {
     for (const entry of entries) {
       if (entry.isIntersecting && entry.intersectionRatio > 0) visible.add(entry.target);
       else visible.delete(entry.target);
@@ -173,8 +195,9 @@ export function childPlaces(scope: FrameScope, report: (id: number, box: PlaceBo
         const inView = !intersection || visible.has(place.element);
         if (!inView && place.last?.inView === false && !resized.has(place.element)) continue;
         const box = place.element.getBoundingClientRect();
+        const clip = kind === "surface-slot" ? { left: 0, top: 0, right: innerWidth, bottom: innerHeight } : undefined;
         const value: PlaceBox | null = covered || !place.element.checkVisibility({ visibilityProperty: true }) || !box.width ? null
-          : { x: box.x, y: box.y, width: box.width, height: box.height, room: pageRoom(place.element),
+          : { x: box.x, y: box.y, width: box.width, height: box.height, room: pageRoom(place.element, clip), clip,
             ...inView ? {} : { inView: false }, ...intersection && moving ? { pending: "motion" } : {} };
         if (JSON.stringify(value) !== JSON.stringify(place.last)) { place.last = value; report(id, value); }
       }

@@ -1,6 +1,6 @@
 import { defineErrorCodes, type ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { pageSize as validatePageSize, type Page, type PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
-import { addLocalDays, finishCursorPage, isIsoTimestamp, isTimeZone, moveRecurrence, recurrenceDates, recurrenceIncludes, recurrenceProblem, sameRecurrenceDays, type RecurrenceRule } from "@molis-ai/molis-work-plugin-sdk";
+import { addLocalDays, finishCursorPage, hasErrorCodePrefix, isCalendarDate, isIsoTimestamp, isTimeZone, moveRecurrence, recurrenceDates, recurrenceIncludes, recurrenceProblem, sameRecurrenceDays, type RecurrenceRule } from "@molis-ai/molis-work-plugin-sdk";
 import type { JellySeriesPatch } from "./actions.js";
 import type { JellyItem, JellyOccurrence, JellyOccurrencePatch, JellySchedule, JellySeries } from "./contract.js";
 
@@ -19,8 +19,7 @@ export const jellyErrors = defineErrorCodes("jelly", {
 
 /** Whether a failure is Jelly's own (read by its code, not its class: another copy of the contracts makes another class). */
 export function isJellyFailure(error: unknown): error is ActionError {
-  const code = typeof error === "object" && error !== null ? (error as { code?: unknown }).code : undefined;
-  return typeof code === "string" && code.startsWith("jelly.");
+  return hasErrorCodePrefix(error, "jelly.");
 }
 
 type JellyRaiser = (message: string, text: { key: string; args?: Record<string, string | number> }, details?: Record<string, unknown>) => ActionError;
@@ -36,8 +35,7 @@ export function jellyAssert(condition: unknown, key: string, raise: JellyRaiser 
 export const JELLY_PAGE_SIZE = 100;
 
 export function pageSize(request: PageRequest): number {
-  // Leave room for the lookahead row in SQLite's LIMIT.
-  return Math.min(validatePageSize(request.page_size, JELLY_PAGE_SIZE), Number.MAX_SAFE_INTEGER - 1);
+  return validatePageSize(request.page_size, JELLY_PAGE_SIZE);
 }
 
 /** The caller reads one extra row to distinguish a full final page from a page with a successor. */
@@ -51,8 +49,7 @@ const DAY = 86_400_000;
 
 export function jellyDate(value: unknown): string {
   jellyAssert(typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value), "jelly.error.date-format");
-  const timestamp = Date.parse(`${value}T12:00:00.000Z`);
-  jellyAssert(Number.isFinite(timestamp) && new Date(timestamp).toISOString().slice(0, 10) === value && value >= "0001-01-01", "jelly.error.date-invalid");
+  jellyAssert(isCalendarDate(value) && value >= "0001-01-01", "jelly.error.date-invalid");
   return value;
 }
 export function jellyDaysBetween(start: string, end: string): number { return (Date.parse(`${jellyDate(end)}T12:00:00Z`) - Date.parse(`${jellyDate(start)}T12:00:00Z`)) / DAY; }

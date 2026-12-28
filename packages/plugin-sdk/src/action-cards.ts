@@ -3,7 +3,7 @@ import { ACTION_ERROR_TEXT_KEYS, isSharedRefusalTextKey, presentActionResult, ty
 import type { AgentActionOffer } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AssistantCard, AssistantCardChoice } from "@molis-ai/molis-work-contracts/services/assistant";
 import { type OwnedTextRef, type TextArg, type TextDateStyle, type TextRef } from "@molis-ai/molis-work-contracts/platform/ui";
-import { actionErrorBody, actionErrorKind, type ActionErrorBody } from "./errors.js";
+import { actionErrorBody, actionErrorKind, isAbortError, type ActionErrorBody } from "./errors.js";
 import { providerTextOwner, WORKBENCH_TEXT_OWNER } from "./ui/text-lookup.js";
 import { textArgs, tryOwnedTextRef, type TextOwner } from "./ui/text-lookup.js";
 import { recurrenceValueText } from "./ui/recurrence-text.js";
@@ -265,11 +265,6 @@ function preparedInput(card: ActionCard, values: Record<string, string>, refuse:
   return prepared;
 }
 
-/**
- * Platform codes after which the call may have landed: delivery was not confirmed, or the Host was replaced mid-call (it
- * does not resend), or the owner failed after its effect (W2-18-CARD-UNKNOWN-01).
- */
-const OUTCOME_UNKNOWN: ReadonlySet<string> = new Set(["actions.outcome_unknown", "actions.delivery_unknown", "actions.host_replaced"]);
 const CANCELLED_OR_REVOKED_CODES: ReadonlySet<string> = new Set(["actions.cancelled", "actions.forbidden", "actions.unauthenticated", "actions.plugin_disabled", "actions.stopped"]);
 
 /**
@@ -277,8 +272,8 @@ const CANCELLED_OR_REVOKED_CODES: ReadonlySet<string> = new Set(["actions.cancel
  * Such a call must not write a further business record (e.g. `status: "failed"`), and must propagate instead.
  */
 function isCancelledOrRevoked(error: unknown): boolean {
+  if (isAbortError(error)) return true;
   if (error && typeof error === "object") {
-    if ((error as { name?: unknown }).name === "AbortError") return true;
     const code = (error as { code?: unknown }).code;
     if (typeof code === "string" && CANCELLED_OR_REVOKED_CODES.has(code)) return true;
   }
@@ -295,11 +290,11 @@ function refusalWords({ text_key, text_args }: Pick<ActionErrorBody, "text_key" 
   return owner && tryOwnedTextRef({ key: text_key, ...(text_args && { args: textArgs(text_args) }) }, owner);
 }
 
-/** How a run that threw reads, by the failure's code and kind alone, never by its wording (specs/ai-interaction-experience D26). */
+/** How a run that threw reads, by the failure's next step and kind alone, never by its wording (specs/ai-interaction-experience D26). One whose next step is to look at the result may have been done (W2-18-CARD-UNKNOWN-01). */
 function settled(error: unknown, view: ActionView): Partial<ActionCard> {
   const failure = actionErrorBody(error), kind = actionErrorKind(error);
   const failure_code = failure.code, words = refusalWords(failure, view);
-  if (OUTCOME_UNKNOWN.has(failure_code)) return { status: "unknown", failure_code, outcome: words ?? said("common.action-card.unknown") };
+  if (failure.recovery === "check_result") return { status: "unknown", failure_code, outcome: words ?? said("common.action-card.unknown") };
   // The data moved on since the suggestion: say so, and let the person ask for a fresh one; never re-aim it quietly.
   if (kind === "conflict") return { status: "stale", failure_code, outcome: words ?? said("common.action-card.data-changed") };
   return { status: "failed", failure_code, outcome: words ?? said(ACTION_ERROR_TEXT_KEYS[kind]) };
@@ -451,7 +446,7 @@ export function actionCardView(card: ActionCard & { readonly run_id?: string | n
       const target = !editable && card.target?.title && value === card.target.id ? card.target.title : null;
       fields.push({ key, label: labelOf(key, properties[key]), value: target ?? (value !== undefined ? valueOf(key, value, properties[key]) : ""), editable, ...choices(properties[key], value, readText, readTitle) });
     }
-  } else fields.push({ key: "", label: readText("common.action-field.content") || "内容", value: actionFieldValue("", card.input, undefined, readText), editable: false });
+  } else fields.push({ key: "", label: readText("common.action-field.content") || "Content", value: actionFieldValue("", card.input, undefined, readText), editable: false });
   return { card_id: card.card_id, revision: card.revision, run_id: card.run_id ?? null, title: card.title, summary: card.summary, provider: card.provider,
     capability_title: card.capability_title, capability_id: card.reference.capability_id, provider_id: card.reference.provider_id, effect: card.effect, fields, missing: card.missing, status: actionCardStatus(card),
     ...(card.outcome ? { outcome: card.outcome } : {}), ...(card.presentation ? { presentation: card.presentation } : {}), ...(card.from ? { from: { ...card.from } } : {}), ...(card.source_object ? { source_object: { ...card.source_object } } : {}),

@@ -6,7 +6,8 @@ import { PAGES_PLUGIN_ID } from "@molis-ai/molis-work-plugin-pages";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { renderPaletteTokens, renderPluginTintBindings } from "../packages/design-system/dist/palette.js";
-import { railEntries, pluginMarketCards, renderPluginRail } from "@molis-ai/molis-work-app-workbench";
+import { renderPluginRail } from "@molis-ai/molis-work-app-workbench";
+import { railEntries, pluginMarketCards } from "@molis-ai/molis-work-app-workbench/testing";
 import { groupedGlobalSettingsSections } from "../apps/workbench/dist/settings-navigation.js";
 import { chinesePagePacks, pageTextForPacks, shippedPagePack, withPagePacks } from "./fixtures/page-text-packs.js";
 
@@ -39,9 +40,8 @@ const settingsSections = (shown?: readonly string[]) => inChinese(() => groupedG
 test("Characters' page is the Host's Settings › 角色 with the user glyph, not in navigation", () => {
   const artifacts = { id: "artifacts", surface: "artifacts", glyph: "package", group: "make", rail: null, platform: true };
   const sessions = { id: "sessions", surface: "sessions", glyph: "history", group: "make", rail: null, platform: true };
-  const memory = { id: "memory", surface: "memory", glyph: "note", group: "personal", rail: null, platform: true };
-  assert.deepEqual(inChinese(() => railEntries(["characters"], pagePluginDirectory())), [{ ...artifacts, label: "成果" }, { ...sessions, label: "外部会话" }, { ...memory, label: "记忆" }]);
-  assert.deepEqual(withPagePacks("en", [...packs, shippedPagePack("workbench", "en")], () => railEntries(["characters"], pagePluginDirectory())), [{ ...artifacts, label: "Artifacts" }, { ...sessions, label: "External Sessions" }, { ...memory, label: "Memory" }]);
+  assert.deepEqual(inChinese(() => railEntries(["characters"], pagePluginDirectory())), [{ ...artifacts, label: "成果" }, { ...sessions, label: "外部 AI 会话" }]);
+  assert.deepEqual(withPagePacks("en", [...packs, shippedPagePack("workbench", "en")], () => railEntries(["characters"], pagePluginDirectory())), [{ ...artifacts, label: "Artifacts" }, { ...sessions, label: "External AI sessions" }]);
   const sections = settingsSections(["characters"]);
   const pages = sections.filter((item) => item.id === "characters");
   assert.deepEqual(pages.map(({ label, icon, group, kind }) => ({ label, icon, group, kind })), [{ label: "角色", icon: "user", group: "AI", kind: "host" }]);

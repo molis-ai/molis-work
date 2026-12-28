@@ -963,11 +963,14 @@ test("R3-6c browser account script marks inline errors with data-error and shows
     const trigger = new TestElement("button"); trigger.setAttribute("data-unified-account-link", "");
     const status = new TestElement("p"); status.setAttribute("data-account-entry-status", "");
     entry.append(trigger, status);
-    // The login shell supplies these icon templates before the account bundle runs.
+    // The standalone entry supplies the marks, and the account client clones one for each method.
     for (const method of ["login", "email", "phone", "GOOGLE", "GITHUB"]) {
-      const mark = Object.assign(new TestElement("template"), { content: { firstElementChild: new TestElement("svg") } });
-      mark.setAttribute("data-login-mark", method);
-      entry.append(mark);
+      const template = Object.assign(new TestElement("template"), { content: new TestElement("fragment") });
+      template.setAttribute("data-login-mark", method);
+      const mark = new TestElement("svg");
+      mark.id = method;
+      template.content.append(mark);
+      entry.append(template);
     }
 
     const ctx: Record<string, unknown> = {
@@ -1032,6 +1035,10 @@ test("R3-6c browser account script marks inline errors with data-error and shows
   // Popup blocked -> data-error set + localized text; password mismatch -> data-error set; mode switch clears data-error.
   const interactive = await mountAccount({ methods: ["ACCOUNT_PASSWORD", "EMAIL_CODE", "GOOGLE"], popupReturnsNull: true });
   const googleBtn = interactive.social.querySelector('[data-method="GOOGLE"]')!;
+  assert.equal(googleBtn.hidden, false);
+  assert.equal(googleBtn.firstElementChild?.id, "GOOGLE");
+  assert.equal(googleBtn.title, pageText("en")("workbench.account.sign-in-with-google"));
+  assert.equal(interactive.social.querySelector('[data-method="GITHUB"]')!.hidden, true);
   googleBtn.click();
   await settle();
   assert.equal(interactive.message.hasAttribute("data-error"), true, "popup blocked sets data-error");

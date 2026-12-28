@@ -264,7 +264,7 @@ export class AssistantOffers {
           },
           receipt: {
             record: id => { if (checked) this.ports.personUndo?.(work, checked, { adoption_id: id }); },
-            clear: id => this.ports.store.saveUndo(this.ports.actorId, { undo_id: id, work_id: workId, remove: true }),
+            clear: id => this.ports.store.dropUndo(work, id),
           },
         };
       }
@@ -325,6 +325,13 @@ export class AssistantOffers {
   /** One card of a work, as the person sees it. */
   card(workId: string, cardId: string): AssistantCard {
     return cardView(this.ports.store.card(this.ports.store.get(this.ports.actorId, workId).work_id, cardId));
+  }
+
+  /** A second window can still show "prepare again" after the original card has changed. */
+  cardToRefresh(workId: string, cardId: string): AssistantCard {
+    const card = this.card(workId, cardId);
+    if (card.status !== "stale") throw REFUSALS.conflict();
+    return card;
   }
 
   /** The card drawn for the page, its moments in the zone the card's dates are checked in. */

@@ -136,6 +136,8 @@ export interface AttentionHandling {
 export interface PluginAttentionEntryRecord extends AttentionEntryRecord {
   /** The canonical object kind declared by this attention provider. */
   readonly object_kind?: string;
+  /** What its reason asks of the person, as its owner declared it (`reasons[].attention`); absent when the reason asks no one thing. */
+  readonly asks?: AttentionCategory;
   readonly owner_status: AttentionStatus;
   readonly handling: AttentionHandling | null;
 }

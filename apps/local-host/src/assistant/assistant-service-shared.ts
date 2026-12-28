@@ -30,7 +30,7 @@ import type { AssistantLandingPorts, ReadMaterial } from "./assistant-external-s
 import type { SentWithTurn } from "./assistant-turn-context.js";
 import { UUID_PATTERN } from "@molis-ai/molis-work-contracts/platform/uuid";
 import type { MaterialText } from "@molis-ai/molis-work-contracts/platform/model-prompts";
-import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { say, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
 
 /** What the Assistant's service and its collaborators share: the Host port, the runtime's name, and checks every one of them makes. */
@@ -51,6 +51,8 @@ export interface AssistantServicePorts extends AssistantLandingPorts, AssistantR
   attachments?: AssistantAttachmentPort;
   /** The person's own terminals in these conversations; absent where no page can show one. */
   terminals?: Pick<AssistantTerminals, "view">;
+  /** Whether what this action reads may go to the plugin that is given what comes of the conversation (decision 127). */
+  mayBeGiven?(plugin: string, project: string, view: ActionView): boolean;
   /** The default folder of a project or of the personal space, held for one round that names none; none where the Assistant may not read it. */
   defaultFolder?: import("./assistant-hosted.js").HoldFolder;
   /** A folder the person chose for an earlier round, held again for what goes on with that round; none where it cannot be used now. */
@@ -153,7 +155,15 @@ export interface AssistantCaller {
 }
 
 /** Direct sends may omit the page. An existing work supplies its binding, and new Home work resolves the personal space. */
+/** Captions are rendered in the reader's language. Only the event itself goes to a model. */
+export function pageEventText(event: import("./assistant-inputs.js").PageEvent): string {
+  return event.source === "browser-returned"
+    ? uiText.text("workbench.assistant-browser-handback.i-ve-handed-browser-back-look-page-again")
+    : uiText.text("workbench.assistant-http.suggestion-title-did-not-run-why-read-latest", { title: event.title, why: say.text(event.outcome) });
+}
+
 export type AssistantSendCaller = Omit<AssistantCaller, "project_ref"> & { project_ref?: LocalHostProjectReference; schedule_label?: string;
+  page_event?: import("./assistant-inputs.js").PageEvent;
   /**
    * The person themselves, in this conversation in the workbench: words they typed and sent, or their press of 「接着做」 on its board. Only then
    * does a Send go on with a work they stopped (S-stopped-work-reopen). Set by the panel's door, never read from HTTP input.

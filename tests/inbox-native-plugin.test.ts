@@ -108,7 +108,7 @@ test("Workbench registers the Inbox UI Contribution through the generic UI Host"
   assert.deepEqual(host.list()[0]!.surfaces!.map(surface => surface.target_slot_id), ["workbench.main"]);
   const workbench = renderInboxWorkbench(model());
   assert.match(workbench, /data-inbox-list/);
-  assert.match(workbench, /现在没有需要你介入的事项/);
+  assert.match(workbench, /目前没有需要你处理的事项/);
   assert.doesNotMatch(workbench, /data-inbox-judgment/);
   assert.doesNotMatch(workbench, /inbox-scene-bind/);
   assert.doesNotMatch(workbench, /Goal 待判断、来源故障|会出现在这里/);
@@ -181,18 +181,14 @@ test("Inbox lists Attention reason, related object, and next step without copyin
   assert.match(workbench, /到 Goals 完成判断，Inbox 不内嵌决定表单。/);
   assert.match(workbench, /data-inbox-action="done"/);
   assert.match(workbench, /data-inbox-action="dismissed"/);
-  // The reading page: why it is here, the title, the original and the facts in one column; its handling under the text, at the foot.
-  const detail = workbench.slice(workbench.indexOf('data-inbox-detail="entry-open"'));
-  assert.ok(
-    detail.indexOf("inbox-kicker") < detail.indexOf("<h1")
-    && detail.indexOf("<h1") < detail.indexOf("data-inbox-origin-slot")
-    && detail.indexOf("data-inbox-origin-slot") < detail.indexOf("inbox-facts")
-    && detail.indexOf("inbox-facts") < detail.indexOf("inbox-foot")
-    && detail.indexOf("inbox-foot") < detail.indexOf('data-inbox-action="done"'),
-    "Inbox reads kicker, title, original and facts, then the actions at the foot",
-  );
-  assert.match(detail, /data-inbox-action="dismissed"[^>]*>忽略<\/button><button class="mw-btn mw-btn--primary" type="button" data-inbox-action="done"/,
-    "ignoring is a neutral secondary beside the one primary, handling, on the right");
+  // The browser tests check the actions' positions and keyboard order. Check the information and choices for this entry here.
+  const detail = workbench.slice(workbench.indexOf('data-inbox-detail="entry-open"'), workbench.indexOf("</article>"));
+  assert.match(detail, /你手工加入/);
+  assert.match(detail, /GitHub/);
+  assert.match(detail, /data-inbox-origin-slot[^>]*data-origin-id="item-1"/);
+  assert.match(detail, /没有正文预览/);
+  assert.match(detail, /data-inbox-action="dismissed"/);
+  assert.match(detail, /data-inbox-action="done"/);
   assert.doesNotMatch(workbench, /当前状态|mw-presentation--chip/, "the status is not said again in the page, nor by a chip by the title");
   assert.doesNotMatch(workbench, /Inbox 只保存这条引用和进入原因/);
   assert.doesNotMatch(workbench, /data-feed-workbench|data-feed-detail=/);
@@ -231,14 +227,16 @@ test("Inbox separates preparation, verification and uncertain judgment without c
     } })],
   }));
   const html = render("ok");
-  assert.match(html, /建议：先核查，由你确认执行/);
+  assert.ok(html.includes(readText("inbox.ui.suggested-action-choose-whether-proceed", { action: readText("inbox.ui.verify-first") })));
   assert.match(html, /data-inbox-compose-mode="verify"/);
   assert.match(html, /data-inbox-compose-mode="compose"/);
   assert.match(html, /data-inbox-action="dismissed"/);
-  assert.match(render("needs_review"), /判断未完成，请人工复核或重试/);
+  assert.match(render("needs_review"), /未能完成自动判断，请手动查看或重试/);
   const english = runWithLocale("en", () => runWithRegisteredText(owner, () => render("ok")));
-  assert.match(english, /data-inbox-compose-mode="verify">Verify first<\/button>/);
-  assert.match(english, /data-inbox-compose-mode="compose">Create a document<\/button>/);
+  const verify = runWithLocale("en", () => runWithRegisteredText(owner, () => readText("inbox.ui.verify-first")));
+  const choice = (mode: string) => english.split("</button>").find(button => button.includes(`data-inbox-compose-mode="${mode}"`));
+  assert.ok(choice("verify")?.includes(verify));
+  assert.ok(choice("compose")?.includes("Create a document"));
 });
 
 test("W6 the suggested-rule summary draws its reason itself and never the unavailable placeholder", () => {
@@ -407,7 +405,7 @@ test("RAC-2511 RAC-2514 Inbox stage retains missing subjects and filters their r
   assert.deepEqual([...reached!], [records[0]!.entry_key]);
   const render = (value: typeof data) => inboxStageBody({ data: value }, "/projects/owner-stage", "zh");
   const html = render(data);
-  assert.match(html, /Readable owner item/); assert.match(html, /原消息内容已不可用/); assert.match(html, /原来源已不可用/); assert.match(html, /原目标已不可用/);
+  assert.match(html, /Readable owner item/); assert.match(html, /原消息内容已不可用/); assert.ok(html.includes(readText("inbox.ui.original-source-unavailable"))); assert.match(html, /原目标已不可用/);
   for (const entry of records) assert.ok(html.includes(`data-inbox-entry-key="${attentionEntryKey(entry)}"`));
   const custom = { ...record("outside", "review"), owner_plugin_uuid: builtinPluginUuid("pages"), object_kind: "document" };
   custom.entry_key = attentionEntryKey(custom);

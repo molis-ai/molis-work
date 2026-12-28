@@ -33,8 +33,8 @@ function mount() {
   const firstRun = document.body.dataset.onboardingMode === "first_run";
   const page = new Page(), progress = new Progress(), selection = new Selection(), choices = new Choices(), requests = journeyRequests(selection);
   const sources = createSelection(selection, native), saves = createSaves(selection), store = createUploadStore(selection, progress), sessions = createSessions(selection);
-  // Back from signing in (also in the desktop's outside browser, which has no record of it) the opening is behind the person.
-  const welcome = createWelcome(app, arrival, firstRun && !requests.params.has("oauth"));
+  // A resumed journey or sign-in return has already passed the opening, even in a fresh WebView.
+  const welcome = createWelcome(app, arrival, firstRun && !document.body.hasAttribute("data-resuming") && !requests.params.has("oauth"));
 
   const steps = {
     get ids(): readonly StepId[] { return firstRun && !selection.existing() ? ["language", "appearance", "ask", "materials", "model", "talk", "plan"] : ["ask", "materials", "model", "talk", "plan"]; },

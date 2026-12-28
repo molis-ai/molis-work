@@ -102,8 +102,8 @@ test("a queued survey leaves the conversation usable and returns one question an
   const card = "[data-assistant-thread] [data-question]";
   await browser.waitFor(`document.querySelector('${card} textarea')?.checkVisibility()`, 25_000);
   assert.equal(await browser.evaluate(`document.querySelectorAll('${card}').length`), 1);
-  const prompt = await waitWork(browser, id, view => !!view.rounds.at(-1)?.awaiting_input[0]?.delegated_from);
-  assert.equal(prompt.rounds.at(-1)!.awaiting_input[0]!.delegated_from!.work_id, queued.delegated![0]!.work_id);
+  const prompt = await waitWork(browser, id, view => !!view.delegated_questions?.length);
+  assert.equal(prompt.delegated_questions![0]!.delegated_from.work_id, queued.delegated![0]!.work_id);
   await browser.evaluate(`(() => { const n=document.querySelector('${card} textarea'); n.value='华东'; n.dispatchEvent(new Event('input',{bubbles:true})); })()`);
   await browser.click(card + " [data-ix-action=answer]");
   await browser.waitFor(`${thread}.innerText.includes('${result}') && !document.querySelector('${card} textarea')`, 25_000);

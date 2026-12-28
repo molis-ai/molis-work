@@ -47,36 +47,27 @@ export interface ContinuationKinds {
   state(next: DueContinuation): AgentContinuationView["state"] | undefined;
 }
 
-/** Why a start was refused: its code, and the dictionary's words for it. */
-type Refusal = Extract<AgentContinuationStartAnswer, { refused: unknown }>["refused"];
-
-/** The first and the longest pause before asking again about a session nothing will tell of. */
+/** The first and the longest pause before asking again about a session whose round was not told all it took up. */
 const AGAIN_MS = { first: 2_000, most: 30_000 };
 
 /**
  * The Host's side of a session going on by itself (specs/work-line/spec.md, result return; S-continuation-start). The composition root
  * serves one starter; until it does, or after it withdraws it, every ask is answered `later` and the continuation stays eligible.
  *
- * The runtime asks when a wait is over and its session is idle, and asks again only after that session's next round. So what waited for
- * the starter itself, for its owner to run again, for a send that never became a round, or for what the round that took it up was not told
- * is asked for from here, the same way and one session at a time. It could ask again by itself after a pause, but only for what it asked about and the
- * board has as still to go on; so that is done here for all of it, and the runtime is never told to.
+ * The runtime asks when a wait is over and its session is idle, asks again after a while where the answer says so, and keeps what was
+ * refused for the person with why. It has to be told when something else that decides changed (`waits.askAgain`): the starter or the owner is
+ * there again, or there is something new to go on from. Only what a round took up without being told all of it is asked for from here,
+ * since the board has that as taken up.
  */
 export function createContinuationStarts(ownerOf: SessionOwnerOf, standing: (sessionId: string) => Promise<Standing>, hasRun: (sessionId: string, runId: string) => Promise<boolean>) {
-  let starter: AgentContinuationStarter | undefined, due: ((sessionId?: string) => DueContinuation[]) | undefined, kinds: ContinuationKinds | undefined, closed = false;
+  let starter: AgentContinuationStarter | undefined, due: ((sessionId?: string) => DueContinuation[]) | undefined, kinds: ContinuationKinds | undefined, runtimeAsks: ((sessionId: string) => Promise<void>) | undefined, closed = false;
   const starting = new Map<string, DueContinuation>(), asking = new Map<string, AskedContinuation>();
-  /**
-   * What was asked about and is still to go on, by request key: the runtime, told "later", asks for it no more.
-   * - `later`: whoever has something new to go on from asks again (`again`).
-   * - `untold`: a round took it up without being told all of it. The board has it as taken up, so only this says that it is still to go on.
-   * - `refused`: the person's, with why. The runtime is told "later" all the same: its own word for a refusal closes the continuation to every
-   *   round but a new wait's, and this one stays ready for the person, for their next round, and for one more try after a restart.
-   */
-  const kept = new Map<string, { readonly next: DueContinuation; readonly why: "later" | "untold" | Refusal }>();
-  const refused = (key: string) => { const why = kept.get(key)?.why; return typeof why === "object" ? why : undefined; };
-  /** Taken up, or given up, since. */
-  const settled = (next: DueContinuation) => { const state = kinds!.state(next); return state === undefined || state === "started" || state === "cancelled"; };
-  const open = (sessionId?: string) => [...due?.(sessionId) ?? [], ...[...kept.values()].flatMap(({ next, why }) => why === "untold" && (sessionId === undefined || next.session_id === sessionId) ? [next] : [])];
+  /** What a round took up without being told all of it, by request key: only this says that it is still to go on. */
+  const untold = new Map<string, DueContinuation>();
+  /** The dictionary's words for why the runtime holds one, by request key, where whoever refused it gave some. */
+  const words = new Map<string, Pick<Extract<AgentContinuationStartAnswer, { refused: unknown }>["refused"], "text_key" | "text_args">>();
+  const of = (one: DueContinuation, sessionId?: string) => sessionId === undefined || one.session_id === sessionId;
+  const open = (sessionId?: string) => [...due?.(sessionId) ?? [], ...[...untold.values()].filter(one => of(one, sessionId))];
   /** By session, the start under way there: the wait it goes on from, and when it has ended. */
   const underway = new Map<string, { readonly wait_id: string; readonly ended: Promise<unknown> }>(), again = new Map<string, ReturnType<typeof setTimeout>>();
   // A stop ends the reply, not the sub-tasks at work, and the person was told that what those bring goes on (2026-12-22). What they queued is theirs, whatever came before it.
@@ -88,25 +79,17 @@ export function createContinuationStarts(ownerOf: SessionOwnerOf, standing: (ses
     underway.set(session_id, mine);
     try { return await done; } finally { if (underway.get(session_id) === mine) underway.delete(session_id); }
   };
-  const askLater = (sessionId: string, pause: number) => {
-    if (closed || again.has(sessionId)) return;
-    const timer = setTimeout(() => { again.delete(sessionId); void takeUp(sessionId, () => true, Math.min(AGAIN_MS.most, pause * 2), true); }, pause);
-    timer.unref?.(); again.set(sessionId, timer);
-  };
   /** `together`: the waits the runtime merged into this one ask, each of which the round takes up or, refused, is held for the person. */
-  const ask = async (next: DueContinuation, pause: number, together: readonly DueContinuation[] = []): Promise<AgentContinuationStartAnswer> => {
+  const ask = async (next: DueContinuation, together: readonly DueContinuation[] = []): Promise<AgentContinuationStartAnswer> => {
     if (!starter || closed) return { later: { code: "agent.continuation_no_starter" } };
     const session = next.session_id, all = [next, ...together];
-    /** `soon`: it is asked about again by itself, so one a round took up stays among those. */
-    const keep = (why: "later" | Refusal, soon = false) => { for (const one of all) kept.set(one.request_key, { next: one, why: soon && kept.get(one.request_key)?.why === "untold" ? "untold" : why }); };
     // What comes back next, or asks, asks again.
-    if (all.every(one => kinds?.gathering(one) === true)) { keep("later", true); return { later: { code: "agent.gathering" } }; }
+    if (all.every(one => kinds?.gathering(one) === true)) return { later: { code: "agent.gathering" } };
     const queued = kinds?.queued(next) === true;
     let owner, stands: Standing;
     try { [owner, stands] = await Promise.all([ownerOf(session), standing(session)]); }
-    catch { askLater(session, pause); return { later: { code: "agent.storage_busy" } }; }
-    if (kinds) for (const [key, one] of kept) if (one.why !== "untold" && settled(one.next)) kept.delete(key);
-    if (!owner) { keep({ code: "agent.continuation_unknown" }); return { refused: { code: "agent.continuation_unknown" } }; }
+    catch { return { later: { code: "agent.storage_busy", again: true } }; }
+    if (!owner) return { refused: { code: "agent.continuation_unknown" } };
     asking.set(session, { ...next, saw_pick: stands.picked });
     let answer: AgentContinuationStartAnswer;
     try {
@@ -120,30 +103,28 @@ export function createContinuationStarts(ownerOf: SessionOwnerOf, standing: (ses
     } finally { asking.delete(session); }
     // The runtime takes a round's id at its word and lets go of the wait: one this session never had would leave nothing to go on.
     if ("run" in answer && !await hasRun(session, answer.run.run_id).catch(() => true)) answer = { refused: { code: "agent.continuation_failed" } };
-    if ("run" in answer) for (const one of all) kept.delete(one.request_key);
-    else if ("refused" in answer) keep({ ...answer.refused, ...bounded(answer.refused) });
-    else keep("later", answer.later.again);
-    if ("later" in answer && answer.later.again) askLater(session, pause);
+    for (const { request_key } of all) {
+      if ("run" in answer) untold.delete(request_key);
+      if ("refused" in answer && answer.refused.text_key) words.set(request_key, answer.refused); else words.delete(request_key);
+    }
     return answer;
   };
-  /**
-   * Asks about what may go on now and was not asked for by the runtime: each still so once it is its session's turn. What the runtime is
-   * asking about this moment is looked at once it is answered. `timer`: nothing changed but the time, so what was refused stays the person's.
-   */
-  const takeUp = async (sessionId: string | undefined, of: (owner: { project_id: string; plugin_id: string; install_id: string }) => boolean, pause = AGAIN_MS.first, timer = false): Promise<void> => {
-    for (const one of starting.values()) if (sessionId === undefined || one.session_id === sessionId) askLater(one.session_id, pause);
-    for (const next of open(sessionId)) {
-      if (timer && refused(next.request_key)) continue;
-      try {
-        const owner = await ownerOf(next.session_id);
-        if (!owner || !of(owner)) continue;
-        await oneAtATime(next, async () => {
-          if (closed) return;
-          // Still being given back by the ask before this one, or gone: looked at once more, and then only if it is there.
-          if (!open(next.session_id).some(one => one.request_key === next.request_key)) askLater(next.session_id, pause);
-          else await ask(next, pause);
-        });
-      } catch { askLater(next.session_id, pause); }
+  /** Asks for one a round took up untold, until a round has it or it is refused. The runtime asks for it no more, so what can only be tried later is timed here. */
+  const askUntold = async (next: DueContinuation, pause = AGAIN_MS.first): Promise<void> => oneAtATime(next, async () => {
+    if (closed || !untold.has(next.request_key)) return;
+    const answer = await ask(next), session = next.session_id;
+    if ("refused" in answer) untold.delete(next.request_key);
+    if (!("later" in answer) || !answer.later.again || closed || again.has(session)) return;
+    const timer = setTimeout(() => { again.delete(session); for (const one of untold.values()) if (of(one, session)) void askUntold(one, Math.min(AGAIN_MS.most, pause * 2)); }, pause);
+    timer.unref?.(); again.set(session, timer);
+  });
+  /** Something that decides whether these may go on changed. A session whose record cannot be read is asked about all the same: the answer says to try again. */
+  const changed = async (theirs: (owner: { project_id: string; plugin_id: string; install_id: string }) => boolean, sessionId?: string): Promise<void> => {
+    for (const session of new Set([...open(sessionId), ...[...starting.values()].filter(one => of(one, sessionId))].map(one => one.session_id))) {
+      const owner = await ownerOf(session).catch(() => null);
+      if (closed || owner === undefined || owner !== null && !theirs(owner)) continue;
+      await runtimeAsks?.(session).catch(() => undefined);
+      for (const one of untold.values()) if (of(one, session)) await askUntold(one);
     }
   };
   return {
@@ -152,10 +133,11 @@ export function createContinuationStarts(ownerOf: SessionOwnerOf, standing: (ses
     underWay: (sessionId: string): string | undefined => underway.get(sessionId)?.wait_id,
     /** The continuations being started this moment, by request key, whoever asked: the runtime, which claimed it, or the Host. None of them can be given up any more. */
     get starting(): ReadonlySet<string> { return new Set([...starting.keys(), ...[...asking.values()].map(one => one.request_key)]); },
-    /** Why the start of this continuation was refused, when it was, in the dictionary's words where it has some. */
-    refusal: (key: string): { code: string; note?: string } | undefined => { const held = refused(key), note = held?.text_key && tryUiText(held.text_key, held.text_args); return held && { code: held.code, ...(note ? { note } : {}) }; },
-    /** Bound once the runtime exists: its rounds see which continuations are being started. */
+    /** Why the runtime holds this one, in the reader's language. */
+    wordsOf(key: string): string | undefined { const why = words.get(key); return why?.text_key && tryUiText(why.text_key, why.text_args); },
+    /** Bound once the runtime exists: it asks again as it is told to, and its rounds see which continuations are being started. */
     bind(runtime: Runtime): void {
+      runtimeAsks = session => runtime.waits.askAgain(session);
       STARTS.set(runtime, { claimed: starting, asked: asking, still: next => kinds?.state(next) === "claimed" || open(next.session_id).some(one => one.request_key === next.request_key),
         stopped: async next => holds(next, (await standing(next.session_id)).stopped) });
     },
@@ -163,21 +145,20 @@ export function createContinuationStarts(ownerOf: SessionOwnerOf, standing: (ses
     reads(dueNow: (sessionId?: string) => DueContinuation[], known: ContinuationKinds): void { due = dueNow; kinds = known; },
     serve(next: AgentContinuationStarter): () => void {
       starter = next;
-      void takeUp(undefined, () => true);
+      void changed(() => true);
       return () => { if (starter === next) starter = undefined; };
     },
     ownerRuns(owner: { project_id?: string; plugin_id: string; install_id: string }, sessionId?: string): void {
-      void takeUp(sessionId, one => (owner.project_id === undefined || one.project_id === owner.project_id) && one.plugin_id === owner.plugin_id && one.install_id === owner.install_id);
+      void changed(one => (owner.project_id === undefined || one.project_id === owner.project_id) && one.plugin_id === owner.plugin_id && one.install_id === owner.install_id, sessionId);
     },
     /**
      * A round took this continuation up and was not told all it brought, or it was put off and there is something new to go on from: the session is to go on
-     * once more, asked for the same way. One the runtime has still to ask about is left to that, once what comes close together has gathered.
+     * once more. One that is still ready is the runtime's to ask about, once what comes close together has gathered.
      */
     again(next: DueContinuation): void {
-      const why = kept.get(next.request_key)?.why;
-      if (why !== "later" && why !== "untold" && due?.(next.session_id).some(one => one.request_key === next.request_key)) return;
-      kept.set(next.request_key, { next, why: "untold" });
-      void oneAtATime(next, () => ask(next, AGAIN_MS.first)).catch(() => undefined);
+      if (due?.(next.session_id).some(one => one.request_key === next.request_key)) { void runtimeAsks?.(next.session_id).catch(() => undefined); return; }
+      untold.set(next.request_key, next);
+      void askUntold(next).catch(() => undefined);
     },
     /**
      * The runtime's own ask: it claimed the continuation, and a round started for it binds to that claim from now until the ask is answered,
@@ -185,7 +166,7 @@ export function createContinuationStarts(ownerOf: SessionOwnerOf, standing: (ses
      */
     async asked(next: DueContinuation, together: readonly DueContinuation[] = []): Promise<AgentContinuationStartAnswer> {
       starting.set(next.request_key, next);
-      try { return await oneAtATime(next, () => ask(next, AGAIN_MS.first, together)); } finally { starting.delete(next.request_key); }
+      try { return await oneAtATime(next, () => ask(next, together)); } finally { starting.delete(next.request_key); }
     },
     close(): void { closed = true; starter = undefined; for (const timer of again.values()) clearTimeout(timer); again.clear(); },
   };
@@ -240,14 +221,17 @@ export function createCollaborationHost(checks: DispatchChecks, starts: Continua
   return {
     /**
      * A continuation may go on by itself: the starter the composition root serves decides who starts it. The runtime asks only
-     * when the session has no round going or starting, and gives the claim back by the answer (`later` keeps it eligible; a refusal is kept here).
+     * when the session has no round going or starting, and gives the claim back by the answer. Refused is told as `held`: the runtime's own
+     * word for a refusal closes the continuation to every round but a new wait's, and this one stays ready for the person, for their next
+     * round, and for one more try after a restart.
      */
     async startContinuation({ continuation, scope, coalesced }) {
       const due = (one: Pick<Parameters<NonNullable<CollaborationHost["startContinuation"]>>[0], "continuation" | "scope">): DueContinuation => ({ session_id: one.continuation.target.session.id, request_key: one.continuation.requestKey,
         wait_id: one.continuation.wait.ref.id, taskboard_id: one.scope.board, node_id: one.scope.node });
       const answer = await starts.asked(due({ continuation, scope }), coalesced?.map(due));
       if ("run" in answer) return { run: { kind: "run", id: answer.run.run_id, revision: 1 } as ExactRef<"run"> };
-      return { later: bounded("refused" in answer ? answer.refused : answer.later) };
+      if ("later" in answer) return { later: { ...bounded(answer.later), ...(answer.later.again ? { again: true } : {}) } };
+      return { held: bounded(answer.refused) };
     },
     ...(checks.beforeChildDispatch && { beforeChildDispatch: checks.beforeChildDispatch }),
     async admitDispatch(request) {
@@ -281,6 +265,6 @@ export function createCollaborationHost(checks: DispatchChecks, starts: Continua
 
 /**
  * A reason the runtime records: the code, cut to the runtime's 64-character code (a longer one makes the whole answer unreadable to it,
- * `HOST_FAILED`). It carries no words: whoever shows the held continuation reads the code in its own language.
+ * `HOST_FAILED`). It carries no words: whoever shows the held continuation reads them in its own language (`wordsOf`).
  */
 const bounded = (reason: { code: string }) => ({ code: reason.code.slice(0, 64) });

@@ -598,6 +598,10 @@ type SQLOutputValue = null | number | bigint | string | Uint8Array<ArrayBuffer>;
 export interface ReplicaDatabase {
   exec(sql:string):unknown;
   prepare(sql:string):{get(...params:SQLInputValue[]):Record<string,SQLOutputValue>|undefined;all(...params:SQLInputValue[]):Record<string,SQLOutputValue>[];run(...params:SQLInputValue[]):unknown};
+  readonly isTransaction?: boolean;
+  readonly inTransaction?: boolean;
+  readonly isOpen?: boolean;
+  readonly open?: boolean | (() => void);
 }
 export interface AggregateReplicaContext {
   /** Current project membership, grants and policy generation. Null disables conflict index reuse. */

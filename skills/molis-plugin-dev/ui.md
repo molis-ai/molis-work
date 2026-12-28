@@ -89,6 +89,31 @@ Use this only when another surface needs to show a plugin-owned object.
 4. The list behind the input's status circle shows the `card` form of an event's object under its row, without its title, state and 「Open」, which the row already says. Put in `card` what the person needs to judge or act there: progress, a picture, the reason, one or two actions. Nothing extra needs to be registered for the circle itself: the row comes from the event or background task and the card comes from `presentation.objects`.
 5. If the object should be able to be one of the person's matters, declare its `item` actions in `presentation.objects[].item` (`defineItemCreateAction`, `defineItemCompleteAction`, `defineItemRelatedAction`, `defineItemNextAction`, plus optional `defineItemBelongingAction`) so the workbench can list, read and open it as a matter. Being put into a matter needs no declaration.
 
+## Figures, charts and pictures on other pages
+
+Declare `presentation.blocks` when people would want one of your figures, a chart or your pictures outside your own page. Say only what you give. The platform lists the looks it can take, the person picks one, and the platform draws it.
+
+| `gives` | What the read returns | Looks |
+| --- | --- | --- |
+| `value` | One figure, or `null`. Optional unit, `max`, and `previous` with a label such as "last week" | figure; progress when there is a `max` |
+| `series` | Named `points`, each a number or `null`. Optional day (`at`), `total`, unit, `reference` | columns, list; a line when every point has a day; shares and a total when you give the `total` |
+| `media` | `items`, each a `path` under your own GET routes and an `alt` | a wall, or one picture |
+
+```js
+const daily = definePresentationBlockAction("com.example.notes.presentation.daily", "series", "Notes made each day", ["storage:private"]);
+// Manifest: the action goes in `actions`, and
+// "presentation": { "objects": [], "blocks": [{ "id": "daily", "title": { "key": "notes.presentation.daily" }, "gives": "series", "capability_id": "com.example.notes.presentation.daily" }] }
+bindActionHandler(daily, () => ({ as_of: new Date().toISOString(), points: [{ name: { literal: "2026-12-27" }, at: "2026-12-27", value: 3 }] }));
+```
+
+- The read is free: a page asks for it each time it opens. Install refuses one that calls a model, sends anything out, charges or writes.
+- Give `null` for what you do not have. It is shown as missing, never as 0. Give `total` only when the points are parts of it and do not overlap.
+- `of: "<object kind>"` makes the block about one object the person picks (a table). The read then gets `subject`. Throw your `not_found` error when it is gone.
+- When one block has variants (which column to count by), return `choices` and the `choice` you answered. The person picks, and the next read gets `choice`.
+- Point `subject` at the object behind a point or picture, so a click opens it on your page.
+- Keep the block `id`. Where a person put the block is kept by it.
+- Check answers in your tests with `presentationBlockProblems` and `presentationBlockLooks` from `/presentation`. See the drawings at `/__ui/catalog?section=charts`. `examples/plugin-sample` declares one.
+
 ## Actions and Skills on composed surfaces
 
 A surface composed for the person can offer your actions and Skills with no further declaration. An action qualifies when it is available, its `audiences` include both `user` and `agent`, it has no `input_type` (which marks an internal platform protocol action rather than a surface action), and in a project scope it is not personal-only (`space: "personal"`) or a system meta-authoring capability. A Skill qualifies while it is enabled and the person can name it.
@@ -103,6 +128,7 @@ A model chooses by `title`, `description`, `effect` and `subject_kinds`. Say wha
 - Refresh in place and protect the edit as the Interaction section of the design guide (Skill `design-system`) requires. Use the page draft store and `formDraft` for submit-only fields, or `saveOnDraftFlush` for an editor's pending save through `@molis-ai/molis-work-plugin-sdk/page-drafts`. Scope drafts to the right object and test reload and language changes.
 - Where the Interaction section of the design guide (Skill `design-system`) keeps a confirmation (irreversible or external effects), use `await host.confirm({ title, body, confirmLabel, cancelLabel, tone: "danger" })` for a destructive action; cancel means no write. For a reversible change with real undo use `host.showToast(message, { undo })` (`action.undo` is auto-wired only by host surfaces; a custom plugin view that removes a confirmation modal must pass its own `undo` callback to `host.showToast`). Use host UI for dialogs, never `window.confirm`, `alert` or `prompt`. For voice dictation on a custom text field, call `window.molisDictate(field)` (the host attaches the mic control and writes confirmed speech back into the field).
 - Follow live Agent turn progress for your plugin's own sessions via `host.runs.follow` instead of polling `agent.run.wait` (subscribe with `host.scope.own`, and reconcile from the latest run snapshot on reconnect).
+- For a long document or multi-turn reading outline (design guide: "Find a place in a long read"), mount the shared outline with `mountReadingIndex(scroll, options)` from `@molis-ai/molis-work-plugin-sdk/ui` (`mode: "headings"` with optional `pane`/`go`, or `mode: "turns"` with `go` and `preview`), call `update(items)` when content changes, and register `destroy` with `host.scope.own`.
 
 ## Objects and host controls in your page
 

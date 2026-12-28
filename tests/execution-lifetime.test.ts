@@ -147,3 +147,49 @@ test("untilAborted resolves cleanly, rejects on abort without unhandled rejectio
     error => error === fallbackError,
   );
 });
+
+test("untilAborted rejects cleanly instead of throwing synchronously or hanging when reason or mapReason throws", async () => {
+  // 1. Pre-aborted signal with throwing mapReason rejects asynchronously rather than throwing synchronously.
+  const preMap = new AbortController();
+  preMap.abort(new Error("aborted"));
+  const mapBoom = new Error("mapReason-threw-pre");
+  let preMapPromise!: Promise<void>;
+  assert.doesNotThrow(() => {
+    preMapPromise = untilAborted(new Promise<void>(() => {}), preMap.signal, { mapReason: () => { throw mapBoom; } });
+  });
+  await assert.rejects(preMapPromise, error => error === mapBoom);
+
+  // 2. Pre-aborted signal with nullish reason and throwing fallback rejects asynchronously.
+  const fallbackBoom = new Error("fallback-threw-pre");
+  let preFallbackPromise!: Promise<void>;
+  assert.doesNotThrow(() => {
+    preFallbackPromise = untilAborted(
+      new Promise<void>(() => {}),
+      { aborted: true, reason: undefined } as unknown as AbortSignal,
+      () => { throw fallbackBoom; },
+    );
+  });
+  await assert.rejects(preFallbackPromise, error => error === fallbackBoom);
+
+  // 3. Mid-flight abort with throwing mapReason rejects the raced promise cleanly and removes its listener.
+  const midMap = new AbortController();
+  const midMapBoom = new Error("mapReason-threw-mid");
+  const racingMap = untilAborted(new Promise<void>(() => {}), midMap.signal, { mapReason: () => { throw midMapBoom; } });
+  assert.doesNotThrow(() => midMap.abort(new Error("cancel")));
+  await assert.rejects(racingMap, error => error === midMapBoom);
+  assert.equal(getEventListeners(midMap.signal, "abort").length, 0);
+
+  // 4. Mid-flight abort with nullish reason and throwing fallback rejects cleanly without hanging.
+  const midFallbackTarget = new EventTarget();
+  const midFallbackSignal = Object.assign(midFallbackTarget, { aborted: false, reason: undefined as unknown });
+  const midFallbackBoom = new Error("fallback-threw-mid");
+  const racingFallback = untilAborted(
+    new Promise<void>(() => {}),
+    midFallbackSignal as unknown as AbortSignal,
+    () => { throw midFallbackBoom; },
+  );
+  midFallbackSignal.aborted = true;
+  assert.doesNotThrow(() => midFallbackTarget.dispatchEvent(new Event("abort")));
+  await assert.rejects(racingFallback, error => error === midFallbackBoom);
+  assert.equal(getEventListeners(midFallbackTarget, "abort").length, 0);
+});

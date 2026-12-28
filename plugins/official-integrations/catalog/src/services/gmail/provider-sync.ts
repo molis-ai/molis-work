@@ -321,14 +321,17 @@ const PART_FIELDS = (depth: number): string => `partId,mimeType,filename,headers
 const MESSAGE_OUTLINE_FIELDS = `id,labelIds,snippet,internalDate,payload(${PART_FIELDS(5)})`;
 
 function buildMessagesListUrl(opts: { pageToken?: string; query?: string }): string {
-  const params = new URLSearchParams({ maxResults: String(FULL_SYNC_BATCH) });
+  const params = new URLSearchParams({ maxResults: String(FULL_SYNC_BATCH), fields: "nextPageToken,messages(id)" });
   if (opts.pageToken) params.set("pageToken", opts.pageToken);
   if (opts.query) params.set("q", opts.query);
   return `${MESSAGES_PATH}?${params.toString()}`;
 }
 
 function buildHistoryListUrl(opts: { startHistoryId: string; pageToken?: string; maxResults: number; historyTypes?: readonly string[] }): string {
-  const params = new URLSearchParams({ startHistoryId: opts.startHistoryId, maxResults: String(opts.maxResults) });
+  const params = new URLSearchParams({
+    startHistoryId: opts.startHistoryId, maxResults: String(opts.maxResults),
+    fields: "historyId,nextPageToken,history(id,messagesAdded(message(id)),labelsAdded(message(id)))",
+  });
   for (const historyType of opts.historyTypes ?? []) params.append("historyTypes", historyType);
   if (opts.pageToken) params.set("pageToken", opts.pageToken);
   return `${HISTORY_PATH}?${params.toString()}`;
@@ -390,7 +393,7 @@ async function listMailbox(ctx: GmailFetchContext, start: { historyId: string; e
   // Google no longer knows the page (the app was closed for long): the range is read from its start again, and what is here already stays one.
   if ("expired" in list) return Math.abs(Date.parse(nowIso(ctx.nowMs)) - Date.parse(from!.at)) < PAGE_KEPT_MS ? providerFailure("list", { httpStatus: 400, reason: "http" }) : runFullSync(ctx);
   if (list.nextPageToken !== undefined && list.nextPageToken === pageToken) return providerFailure("list", { reason: "malformed" });
-  const details = await fetchDetails({ ctx, ids: list.ids, accountEmail: start.emailAddress });
+  const details = await fetchDetails({ ctx, from: "listing", ids: list.ids, accountEmail: start.emailAddress });
   if (!details.ok) return details;
   const cursor = buildGmailLiveCursor({
     historyId: from?.historyId ?? start.historyId, at: nowIso(ctx.nowMs), provenance: "full_sync", scope: ctx.scope, accountEmail: start.emailAddress, listing: list.nextPageToken,
@@ -450,7 +453,7 @@ export async function runIncremental(ctx: GmailFetchContext, startCursor: GmailL
   }
   if (!completed) return providerFailure("history", { reason: "malformed" });
 
-  const details = await fetchDetails({ ctx, ids: completed.messageIds, accountEmail: profile.emailAddress });
+  const details = await fetchDetails({ ctx, from: "history", ids: completed.messageIds, accountEmail: profile.emailAddress });
   if (!details.ok) return details;
   const items: IntegrationProviderItem[] = [];
   for (const id of completed.messageIds) {
@@ -461,12 +464,22 @@ export async function runIncremental(ctx: GmailFetchContext, startCursor: GmailL
   return { ok: true, mode: "live", items, cursor: completed.candidateCursor, ...(completed.more ? { more: true } : {}) };
 }
 
-async function fetchDetails(opts: { ctx: GmailFetchContext; ids: string[]; accountEmail: string }): Promise<{ ok: true; byId: Map<string, IntegrationProviderItem>; raceSkipped: Set<string> } | ConnectorSyncFailure> {
+async function fetchDetails(opts: { ctx: GmailFetchContext; from: "listing" | "history"; ids: string[]; accountEmail: string }): Promise<{ ok: true; byId: Map<string, IntegrationProviderItem>; raceSkipped: Set<string> } | ConnectorSyncFailure> {
   const { ctx } = opts;
   const byId = new Map<string, IntegrationProviderItem>();
   const raceSkipped = new Set<string>();
   for (const id of opts.ids) {
     const read = { checkRouteId: id, skipStatuses: [404, 410] };
+    // Gmail applies the query to messages.list, but history.list covers the mailbox. Check labels before requesting any content.
+    if (opts.from === "history") {
+      const path = `${MESSAGES_PATH}/${encodeURIComponent(id)}?format=minimal&fields=id,labelIds`;
+      const current = await gmailGetJson(ctx, `https://${GMAIL_HOST}${path}`, "detail", read);
+      if (!current.ok) return current;
+      if ("skipped" in current) { raceSkipped.add(id); continue; }
+      const labels = getLabelIds(current.json);
+      if (!labels) return providerFailure("detail", { reason: "malformed" });
+      if (!gmailScopeMatchesLabels(ctx.scope, labels)) continue;
+    }
     // One mail larger than a read may hold keeps its summary and its files, and does not stop the ones after it.
     const result = await gmailGetJson(ctx, `https://${GMAIL_HOST}${buildMessageDetailUrl(id)}`, "detail", { ...read, tooLarge: async () => {
       const outline = await gmailGetJson(ctx, `https://${GMAIL_HOST}${buildMessageDetailUrl(id, true)}`, "detail", read);
@@ -474,6 +487,7 @@ async function fetchDetails(opts: { ctx: GmailFetchContext; ids: string[]; accou
     } });
     if (!result.ok) return result;
     if ("skipped" in result) { raceSkipped.add(id); continue; }
+    // A label can change between requests. Do not read further parts or import a message that no longer matches.
     const labelIds = getLabelIds(result.json);
     if (!labelIds) return providerFailure("detail", { reason: "malformed" });
     if (!gmailScopeMatchesLabels(ctx.scope, labelIds)) continue;

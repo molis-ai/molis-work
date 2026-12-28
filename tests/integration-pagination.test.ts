@@ -24,7 +24,7 @@ const gmailMessage = (id: string) => ({ id, internalDate: String(Date.parse(AT))
 
 test("W2-18-GMAIL-01 + W2-18-GMAIL-02: one large history record drains within one run; a detail failure keeps the committed batch and its exact offset", async () => {
   await withIntegrationHome(async home => {
-    const ids = Array.from({ length: 52 }, (_, index) => `m-${index + 1}`), reads: string[] = [];
+    const ids = Array.from({ length: 52 }, (_, index) => `m-${index + 1}`), reads: string[] = [], labelChecks: string[] = [];
     let fail = false, bootstrapped = false;
     const provider = () => createGmailProvider({ accessToken: "dummy-fixture-token", getNowMs: () => Date.parse(AT), fetchImpl: async url => {
       if (url.includes("/profile")) return json({ historyId: bootstrapped ? "200" : "100", emailAddress: "owner@example.com" });
@@ -33,7 +33,12 @@ test("W2-18-GMAIL-01 + W2-18-GMAIL-02: one large history record drains within on
         const start = new URL(url).searchParams.get("startHistoryId");
         return json({ historyId: "200", history: start === "200" ? [] : [{ id: "101", messagesAdded: ids.map(id => ({ message: { id } })) }] });
       }
-      const id = decodeURIComponent(new URL(url).pathname.split("/").at(-1)!); reads.push(id);
+      const id = decodeURIComponent(new URL(url).pathname.split("/").at(-1)!);
+      if (new URL(url).searchParams.get("format") === "minimal") {
+        labelChecks.push(id);
+        return json({ id, labelIds: ["INBOX", "UNREAD"] });
+      }
+      reads.push(id);
       return fail && id === "m-26" ? json({ error: "fixture failure" }, { status: 503 }) : json(gmailMessage(id));
     } });
     let chain = home.chain(provider());
@@ -44,11 +49,13 @@ test("W2-18-GMAIL-01 + W2-18-GMAIL-02: one large history record drains within on
     await assert.rejects(chain.sync.sync(source.source_id, { idempotencyKey: "gmail-record-failed" }), error => error instanceof ActionError && error.code === "feed.connector_failed");
     assert.deepEqual(chain.feed.sources.get(DEMO_PROJECT_ID, source.source_id).cursor, { ...gmailCursor, provenance: "history", position: { historyId: "101", offset: 25 } });
     assert.deepEqual(reads, ids.slice(0, 26));
+    assert.deepEqual(labelChecks.splice(0), reads);
     assert.equal(sourceItems(chain.feed, source.source_id).length, 25, "the batch read before the failure stays");
     home.reopen(); chain = home.chain(provider()); fail = false; reads.length = 0;
     const recovered = await chain.sync.sync(source.source_id, { idempotencyKey: "gmail-record-recovery" });
     assert.deepEqual([recovered.run.outcome, recovered.created], ["completed", 27]);
     assert.deepEqual(reads, ids.slice(25));
+    assert.deepEqual(labelChecks, reads);
     assert.equal((chain.feed.sources.get(DEMO_PROJECT_ID, source.source_id).cursor as { historyId: string }).historyId, "200");
     assert.equal("position" in (chain.feed.sources.get(DEMO_PROJECT_ID, source.source_id).cursor as Record<string, unknown>), false);
     assert.deepEqual(sourceItems(chain.feed, source.source_id).map(item => item.external_id).sort(), ids.map(id => `${source.source_id}:gmail-msg-${id}`).sort());

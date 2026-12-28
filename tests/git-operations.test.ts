@@ -411,6 +411,47 @@ test("the branch review distinguishes temporary switching from a checkout that r
   assert.equal(await readFile(ran, "utf8"), "checked\nchecked\n");
 });
 
+test("a copy of a credential path is refused on both sides even after the destination is edited", async t => {
+  const f = await isolatedRepository(t), context = workspaceContext(f.workspace), { workspace_id } = f.workspace;
+  t.after(() => context.vcs.close());
+  await f.git("config", "status.renames", "copies");
+  const source = path.join(f.root, ".env"), target = path.join(f.root, "copy.txt");
+  await writeFile(source, "fixture text\n");
+  await f.git("add", "-f", ".env");
+  await f.git("commit", "-qm", "fixture");
+  await writeFile(target, await readFile(source));
+  await writeFile(source, "revised fixture\n");
+  await f.git("add", ".env", "copy.txt");
+  await writeFile(target, "additional text\n");
+  const status = await f.git("status", "--porcelain=v1", "-z");
+  assert.ok(status.stdout.includes("CM copy.txt\0.env\0"));
+  for (const side of ["index", "worktree"] as const) {
+    const result = await readStatusOrDiff(context, { kind: "diff", workspace_id, side, path: ["copy.txt"] });
+    assert.equal(result.outcome, "denied");
+    await assert.rejects(prepareGitIndex(context, { workspace_id, action: side === "index" ? "unstage" : "stage", files: [{ path: ["copy.txt"] }] }),
+      { code: "git.read_failed", text_key: "common.error.forbidden" });
+  }
+  assert.equal((await f.git("status", "--porcelain=v1", "-z")).stdout, status.stdout);
+});
+
+test("unstaging a copy leaves the edited source staged", async t => {
+  const f = await isolatedRepository(t), context = workspaceContext(f.workspace), { workspace_id } = f.workspace;
+  t.after(() => context.vcs.close());
+  await f.git("config", "status.renames", "copies");
+  await writeFile(path.join(f.root, "copy.txt"), "base\n");
+  await writeFile(path.join(f.root, "nested", "a.txt"), "updated\n");
+  await f.git("add", "nested/a.txt", "copy.txt");
+  assert.ok((await f.git("status", "--porcelain=v1", "-z")).stdout.includes("C  copy.txt\0nested/a.txt\0"));
+  const preview = await readStatusOrDiff(context, { kind: "diff", workspace_id, side: "index", path: ["copy.txt"] });
+  assert.ok(preview.outcome === "diff");
+  const prepared = await prepareGitIndex(context, { workspace_id, action: "unstage", files: [{ path: ["copy.txt"], revision: preview.revision }] });
+  assert.deepEqual(prepared.files.map(file => file.path), ["copy.txt"]);
+  await prepared.execute(context.vcs.writer({ workspace_id, document: { shape: "file-changes", action_text: { owner: GIT_PLUGIN_ID, key: "git.review.unstage.action" }, files: prepared.files } }));
+  assert.equal((await f.git("show", ":nested/a.txt")).stdout, "updated\n");
+  assert.equal((await f.git("ls-files", "--", "copy.txt")).stdout, "");
+  assert.equal(await readFile(path.join(f.root, "copy.txt"), "utf8"), "base\n");
+});
+
 test("a worktree rename marked with intent-to-add stages both paths or neither", async t => {
   const f = await isolatedRepository(t), context = workspaceContext(f.workspace), { workspace_id } = f.workspace;
   t.after(() => context.vcs.close());

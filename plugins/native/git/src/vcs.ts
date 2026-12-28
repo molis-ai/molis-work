@@ -462,8 +462,10 @@ export async function readDiffs(context: GitReadContext, id: string, side: "inde
       if (!selected) failure("missing", "Selected change no longer appears in Git status", { key: "git.error.diff.selection-gone" });
       // A worktree rename (e.g. git add -N at the destination) compares against the old index entry.
       // A copy leaves the source alone, so unstaging it must never reset edits on the source.
-      if (selected.orig_path && selected.code[worktree ? 1 : 0] === "R") file.previous = parseFilePath([...selected.orig_path]);
-      for (const path of file.previous ? [file.name, file.previous.join("/")] : [file.name]) if (await vcs.isCredentialFile({ directory: folder(id), path })) {
+      const origin = selected.orig_path && parseFilePath([...selected.orig_path]);
+      if (origin && selected.code[worktree ? 1 : 0] === "R") file.previous = origin;
+      // Both sides can contain the source bytes, even when only the destination would be written.
+      for (const path of origin ? [file.name, origin.join("/")] : [file.name]) if (await vcs.isCredentialFile({ directory: folder(id), path })) {
         failure("denied", "Credential file cannot be read", { key: "common.error.forbidden" });
       }
     }));

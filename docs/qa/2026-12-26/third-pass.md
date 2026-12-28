@@ -67,7 +67,7 @@
 | 23 | 53 | [BL-b35-acceptance](../../../specs/backlog/BL-b35-acceptance.md) · 外部会话导入引导 | 部分通过 | 对照原有会话来源引导用例与本轮目录授权，目录授权无法验证导入。还需真实会话在新旧项目导入、继续读取和初始化 Coding。 |
 | 24 | 54 | [BL-b36-roles-acceptance](https://github.com/molis-ai/molis-work/blob/379af80682b6511619b0ff4cdf2b5c8ec92c4b02/specs/backlog/BL-b36-roles-acceptance.md) · 角色设置、生效与恢复 | 部分通过 | 原生新建、编辑角色，取消停用后仍可用，确认后停用，撤销恢复。浏览器另验原版及项目范围、键盘焦点和取消无写入。仍缺原版更新对比、跨项目跟随和实际新任务使用的默认角色。 |
 | 25 | 56 | [BL-b38-settings-adoption-acceptance](../../backlog-removed.md) · 逐项采用设置及撤销 | 代验通过 | 从项目设置预览四项，只采用设备和个人设置。等待回执时离开，重开能看到两项已生效。手改回看范围至 3 周再撤销，轮盘恢复，3 周保留并显示原因。 |
-| 26 | 57 | [BL-b40-governance-help-acceptance](../../../specs/backlog/BL-b40-governance-help-acceptance.md) · 按需帮助与治理事项 | 部分通过 | 复看引导、目录授权异常提示与角色停用文案，检查操作对象及影响范围。四项治理入口及各插件的按需帮助尚未全部实操。 |
+| 26 | 57 | [BL-b40-governance-help-acceptance](https://github.com/molis-ai/molis-work/blob/379af80682b6511619b0ff4cdf2b5c8ec92c4b02/specs/backlog/BL-b40-governance-help-acceptance.md) · 按需帮助与治理事项 | 部分通过 | 复看引导、目录授权异常提示与角色停用文案，检查操作对象及影响范围。四项治理入口及各插件的按需帮助尚未全部实操。 |
 | 27 | 58 | [BL-b41-acceptance](../../../specs/backlog/BL-b41-acceptance.md) · 技能选择、重新生成与保存 | 部分通过 | 核对本机技能包 7 项及设置层级 2 项，前轮已独立切换手动与自动。尚缺真实回复上换技能重做、本次不用及失败后继续。 |
 | 28 | 60 | [BL-b47-acceptance](https://github.com/molis-ai/molis-work/blob/379af80682b6511619b0ff4cdf2b5c8ec92c4b02/specs/backlog/BL-b47-acceptance.md) · 插件创作、安装、升级和恢复 | 部分通过 | 复查安装目录、信任清单和原有创作台构建与重装记录。仍需连续走完坏包修复、不同发布者同编号和设置导入。 |
 | 29 | 62 | [BL-b58-subtask-acceptance](../../../specs/backlog/BL-b58-subtask-acceptance.md) · 子任务对话与审批返回 | 部分通过 | 前轮有子任务对话和 48 组界面样本。本轮任务浮窗可以打开。仍需真实父子及兄弟对话切换、阅读位置和未知结果处置。 |

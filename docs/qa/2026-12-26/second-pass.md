@@ -102,7 +102,7 @@ node scripts/run-tests.mjs --fail-on-all-skipped tests/context-carry.e2e.test.ts
 | 25 | [BL-b35-acceptance](../../../specs/backlog/BL-b35-acceptance.md) · 外部会话导入引导 | 部分通过 | 会话来源引导的 25 项检查通过，覆盖项目选择与许可状态。新建项目和已有项目的真实外部会话导入、后续读取及 Coding 初始化仍待验。 |
 | 26 | [BL-b36-roles-acceptance](https://github.com/molis-ai/molis-work/blob/379af80682b6511619b0ff4cdf2b5c8ec92c4b02/specs/backlog/BL-b36-roles-acceptance.md) · 角色设置、生效与恢复 | 未通过 | 在桌面端新建角色，保留未保存修改、设为默认、覆盖和恢复跟随均可用。点击「更多 → 停用」后立即停用，未出现要求的就地确认。撤销能恢复。当前分支的停用处理也直接执行，仍需修复后复验。 |
 | 27 | [BL-b38-settings-adoption-acceptance](third-pass.md) · 逐项采用设置及撤销 | 部分通过 | 设置采用的 10 项归属检查、5 项保存检查和 3 项页面检查通过。尚未在同一实际项目依次采用多项、关闭续做、手改插件设置再撤销。 |
-| 28 | [BL-b40-governance-help-acceptance](../../../specs/backlog/BL-b40-governance-help-acceptance.md) · 按需帮助与治理事项 | 部分通过 | 首轮改了引导和权限等提示。本轮修正个人空间插件增删提示，中英日都检查了实际结果。四项治理操作和全产品按需帮助尚未逐一实操。 |
+| 28 | [BL-b40-governance-help-acceptance](https://github.com/molis-ai/molis-work/blob/379af80682b6511619b0ff4cdf2b5c8ec92c4b02/specs/backlog/BL-b40-governance-help-acceptance.md) · 按需帮助与治理事项 | 部分通过 | 首轮改了引导和权限等提示。本轮修正个人空间插件增删提示，中英日都检查了实际结果。四项治理操作和全产品按需帮助尚未逐一实操。 |
 | 29 | [BL-b41-acceptance](../../../specs/backlog/BL-b41-acceptance.md) · 技能选择、重新生成与保存 | 部分通过 | 桌面端导入本地技能，验证手动和自动两种设置互不影响。技能创作、保存和调用方选取有自动化证据。真实对话里换技能重做、这次不用和失败后继续仍待验。 |
 | 30 | [BL-b47-acceptance](https://github.com/molis-ai/molis-work/blob/379af80682b6511619b0ff4cdf2b5c8ec92c4b02/specs/backlog/BL-b47-acceptance.md) · 插件创作、安装、升级和恢复 | 部分通过 | 桌面端核对市场旁的创作台入口。浏览器实跑构建、预览、重置、安装单和重装保留。尚缺损坏包修复、两位发布者同编号和设置导入的连续操作。 |
 | 31 | [BL-b58-subtask-acceptance](../../../specs/backlog/BL-b58-subtask-acceptance.md) · 子任务对话与审批返回 | 部分通过 | 实测子任务对话 10 项。另在组件板逐个切到待回答、待审批、失败、中断，核对中英文、深浅色和 1440／1024／390 共 48 组。真实任务里的父子与兄弟往返、阅读位置及未知结果处置仍需复验。 |

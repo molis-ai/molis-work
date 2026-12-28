@@ -13,11 +13,11 @@ import { seedBoard } from "./fixtures/goal-application.js";
 import { withBody } from "./fixtures/artifacts.js";
 import { REVIEW_EVIDENCE, shouldSaveReviewScreenshots } from "./fixtures/review-evidence.js";
 
-async function openImport(t: Parameters<typeof openGoalBrowser>[0], language: "zh" | "en" = "zh") {
+async function openImport(t: Parameters<typeof openGoalBrowser>[0], language: "zh" | "en" | "ja" = "zh") {
   const b = await openGoalBrowser(t, "user", seedBoard, null, undefined, undefined, { chrome });
   if (!b) return null;
   const target = `/projects/${b.projectId}/`;
-  const entry = language === "en" ? `/locale?lang=en&next=${encodeURIComponent(target)}` : target;
+  const entry = language === "zh" ? target : `/locale?lang=${language}&next=${encodeURIComponent(target)}`;
   await b.navigate(() => b.command("Page.navigate", { url: b.origin + entry }, b.sessionId));
   await b.waitFor("Boolean(document.querySelector('[data-knowledge-import-dialog]'))", 15_000);
   await b.evaluate("document.dispatchEvent(new CustomEvent('molis:side-open', { detail: { tab: 'files' } }))");
@@ -358,6 +358,15 @@ test("QEA-25 online import offers Hide while waiting and retains the result on r
   } finally { await b.evaluate("window.__releaseOnline()"); }
   await b.idle();
   assert.match(await b.evaluate<string>("document.querySelector('[data-knowledge-import-status]').textContent"), /document transport unavailable/);
+  await b.click("[data-knowledge-import-submit]");
+  await b.waitFor("document.querySelector('[data-knowledge-import-dialog]').hasAttribute('aria-busy')");
+  await b.click("[data-knowledge-import-dialog] footer [data-knowledge-import-close]");
+  await b.evaluate("window.__releaseOnline()"); await b.idle();
+  await b.click("[data-knowledge-import-open]");
+  await b.waitFor("!document.querySelector('[data-knowledge-import-submit]').disabled");
+  assert.match(await b.evaluate<string>("document.querySelector('[data-knowledge-import-status]').textContent"), /document transport unavailable/);
+  await b.evaluate("document.querySelector('[data-knowledge-import-url]').dispatchEvent(new Event('input'))");
+  assert.equal(await b.evaluate("document.querySelector('[data-knowledge-import-status]').textContent"), "");
   assert.equal(b.records().length, 0);
 });
 
@@ -595,4 +604,90 @@ test("file drops mark the receiving area and a failed binary preview can be retr
   await b.click("[data-side-files-body] button");
   // A file the reader cannot show says so in place, once the retry has read it.
   await b.waitFor("document.querySelector('[data-side-files-body] .side-files-note')");
+});
+
+test("online document retry keeps the selected account, even if connection order changes", { timeout: 90_000 }, async t => {
+  const b = await openImport(t, "en"); if (!b) return;
+  await b.evaluate(`(() => {
+    const original = molisWorkRequest;
+    const offer = { source: "docs", service_id: "docs", label_ref: {owner: "workbench", key: "workbench.side-panel-files.online-document"} };
+    globalThis.importedFrom = [];
+    window.molisWorkRequest = Object.assign(async (url, init) => {
+      if (url.endsWith("/api/artifacts/import/sources")) {
+        const accounts = [["a","b"],["c","b","a"],["c"]][Math.min(2, importedFrom.length)];
+        return { offered: [offer], sources: { docs: true },
+          connections: accounts.map(id => ({ service_id: "docs", connection_id: id, display_name: "Workspace", account_label: id.toUpperCase(), state: "connected" })) };
+      }
+      if (url.endsWith("/api/artifacts/import")) {
+        importedFrom.push(init.body.connection_id);
+        if (importedFrom.length === 3) return { reused: true, title: "Atlas", warnings: [
+          {owner: "workbench", key: "common.import.warning-notion-snapshot"},
+          {owner: "workbench", key: "common.import.warning-notion-unknown-blocks"},
+        ] };
+        throw new Error("Fixture: document unavailable");
+      }
+      return original(url, init);
+    }, original);
+  })()`);
+  await b.click('[data-knowledge-import-dialog] input[value="online"]');
+  const select = "document.querySelector('[data-knowledge-import-connection]')";
+  const submit = "document.querySelector('[data-knowledge-import-submit]')";
+  await b.waitFor(`${select}.querySelector('option[value=b]') !== null`);
+  assert.deepEqual(await b.evaluate(`[${select}.value, ${submit}.disabled, new Set([...${select}.options].filter(el => el.value).map(el => el.text)).size]`), ["", true, 2]);
+  await b.evaluate(`${select}.value = 'b'; ${select}.dispatchEvent(new Event("change", {bubbles:true}));
+    document.querySelector('[data-knowledge-import-url]').value = 'https://docs.example.test/test'`);
+  for (let i = 0; i < 2; i++) { await b.click("[data-knowledge-import-submit]"); await b.idle(); }
+  const observed = await b.evaluate(`[importedFrom, ${select}.value, ${submit}.disabled]`);
+  t.diagnostic(JSON.stringify(observed));
+  assert.deepEqual(observed, [["b", "b"], "", true]);
+  await b.evaluate(`${select}.value = 'c'; ${select}.dispatchEvent(new Event("change", {bubbles:true}))`);
+  await b.waitFor(`!${submit}.disabled`);
+  await b.click("[data-knowledge-import-submit]"); await b.idle();
+  assert.deepEqual(await b.evaluate("importedFrom"), ["b", "b", "c"]);
+  const result = await b.evaluate<string>("document.querySelector('[data-knowledge-import-status]').textContent");
+  assert.ok(result.includes("Atlas"));
+  for (const key of ["common.import.warning-notion-snapshot", "common.import.warning-notion-unknown-blocks"]) {
+    const warning = await b.evaluate<string>(`globalThis.t.text(${JSON.stringify(key)})`);
+    assert.ok(warning && warning !== key && result.includes(warning), result);
+  }
+});
+
+for (const [language, width] of [["zh", 1440], ["en", 1024], ["ja", 390]] as const) test(`keyboard navigation reaches both local file pickers, then cancel (${language})`, { timeout: 90_000 }, async t => {
+  const b = await openImport(t, language); if (!b) return;
+  await b.command("Emulation.setDeviceMetricsOverride", { width, height: 800, deviceScaleFactor: 1, mobile: false }, b.sessionId);
+  assert.equal(await b.evaluate(`(() => {
+    const d = document.querySelector('[data-knowledge-import-dialog]'), box = d.getBoundingClientRect();
+    return box.left >= 0 && box.right <= innerWidth && d.scrollWidth <= d.clientWidth;
+  })()`), true);
+  await b.evaluate("document.querySelector('[data-knowledge-import-dialog] input[value=files]').focus()");
+  const visited = [];
+  for (let i = 0; i < 3; i++) {
+    for (const type of ["rawKeyDown", "keyUp"]) await b.command("Input.dispatchKeyEvent", { type, key: "Tab", code: "Tab", windowsVirtualKeyCode: 9 }, b.sessionId);
+    visited.push(await b.evaluate(`(() => {
+      const el = document.activeElement;
+      if (el.matches("footer [data-knowledge-import-close]")) return "cancel";
+      if (el.matches("input[type=file]")) return el.webkitdirectory ? "folder" : "file";
+      return el.tagName;
+    })()`));
+  }
+  assert.deepEqual(visited, ["file","folder","cancel"]);
+});
+
+test("cancelling a pending folder drop excludes its files from the next import", { timeout: 90_000 }, async t => {
+  const b = await openImport(t); if (!b) return;
+  await b.evaluate(`(() => {
+    const event = new Event("drop", { bubbles: true, cancelable: true });
+    const entry = { isFile: true, name: "old.txt", file: ok => { window.releaseFile = () => ok(new File(["old"], "old.txt")); } };
+    Object.defineProperty(event, "dataTransfer", { value: { types: ["Files"], items: [{ webkitGetAsEntry: () => entry }] } });
+    document.querySelector("[data-knowledge-import-drop]").dispatchEvent(event);
+  })()`);
+  await b.waitFor("typeof releaseFile === 'function'");
+  await b.click("[data-knowledge-import-dialog] footer [data-knowledge-import-close]");
+  await b.click("[data-knowledge-import-open]");
+  const file = join(b.homeDirectory, "new.txt"); await writeFile(file, "New batch.");
+  await b.pick([file]);
+  await b.waitFor("document.querySelector('[data-knowledge-import-picked] li')");
+  await b.evaluate("releaseFile(); new Promise(resolve => requestAnimationFrame(() => resolve(true)))");
+  await b.click("[data-knowledge-import-submit]"); await b.idle();
+  assert.deepEqual(b.records().map(row => row.title).sort(), ["new"]);
 });

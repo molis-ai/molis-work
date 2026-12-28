@@ -250,6 +250,7 @@ class ConnectorConnectionReadStore {
     protected readonly now = () => new Date(),
     protected readonly onChange?: (connectionId: string) => void,
     protected readonly onBindingChange?: (binding: ConnectorBindingKey) => void,
+    private readonly refreshRefused?: (connection: ConnectorConnectionRecord) => boolean,
   ) {}
 
   list(serviceId?: string): ConnectorConnectionRecord[] {
@@ -308,6 +309,13 @@ class ConnectorConnectionReadStore {
   }
 
   state(connection: ConnectorConnectionRecord): ConnectorConnectionState {
+    const state = this.configurationState(connection);
+    return state === "connected" && connection.auth_method === "oauth" && this.refreshRefused?.(connection)
+      ? "reauth_required" : state;
+  }
+
+  /** Whether the configuration is complete is separate from the service accepting its authorization. */
+  configurationState(connection: ConnectorConnectionRecord): ConnectorConnectionState {
     if (!connection.enabled || connection.disconnected_at) return "disconnected";
     if (this.addressChange(connection)) return "reauth_required";
     if (connection.auth_method === "none" || (connection.auth_method === "mcp" && !connection.credential_ref)) return "connected";

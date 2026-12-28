@@ -45,7 +45,7 @@ import {
 import { preflightMemoryHome } from "./memory/memory-plugin-scene.js";
 import { NATIVE_SESSION_FILE } from "./personal-auth.js";
 import { resolveConfiguredHome } from "./product-home.js";
-import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
+import { readWorkbenchText, runWithLocale } from "@molis-ai/molis-work-host-base";
 import { createMolisWorkLocalHost, type MolisWorkLocalHost } from "./project-host.js";
 import { namedDatabasePath, prepareLocalProjectStorage } from "./catalog-lookup.js";
 import { cliAccountUncertain, connectResidentAccount, type ResidentAccountConnection } from "./management-action-client.js";
@@ -86,17 +86,17 @@ function parseHomeFlags(args: string[], operation: keyof typeof HOME_ALLOWED_FLA
 
 /** Whole megabytes, rounded up, so a few bytes never read as nothing. */
 const megabytes = (bytes: number) => Math.ceil(bytes / (1024 * 1024));
-const originalsName = (target: string) => target.slice(target.lastIndexOf("/") + 1);
+const removalCommand = (target: string) => displayCommand(["molis-work", "home", "originals", "--remove", path.basename(target), "--home", path.dirname(target)]);
 
 function restoredMessage(result: HomeRestoreResult): string {
   const action = cliText("workbench.cli.home-rs-done");
   return `${action}\n${cliText("workbench.cli.home-rs-originals", { path: result.originals_directory, size: megabytes(result.originals_bytes),
-    name: originalsName(result.originals_directory) })}`;
+    command: removalCommand(result.originals_directory) })}`;
 }
 
 function originalsMessage(items: readonly HomeRestoreOriginals[]): string {
   if (!items.length) return cliText("workbench.cli.home-og-none");
-  return items.map(item => cliText("workbench.cli.home-og-item", { path: item.path, size: megabytes(item.bytes), name: item.name })).join("\n");
+  return items.map(item => cliText("workbench.cli.home-og-item", { path: item.path, size: megabytes(item.bytes), command: removalCommand(item.path) })).join("\n");
 }
 
 /** Closed arguments fail before acquiring a Home. */
@@ -172,7 +172,8 @@ function installStatusLabel(status: MolisWorkHomeInstallResult["status"]): strin
 }
 
 function displayCommand(args: string[]): string {
-  return args.map(value => (/^[0-9A-Za-z_./:+-]+$/.test(value) ? value : JSON.stringify(value))).join(" ");
+  // A command copied from the CLI must keep each argument intact, including spaces, quotes and dollar signs.
+  return args.map(value => /^[0-9A-Za-z_./:+-]+$/u.test(value) ? value : `'${value.replaceAll("'", `'"'"'`)}'`).join(" ");
 }
 
 function printInstallResult(result: MolisWorkHomeInstallResult): void {
@@ -429,7 +430,8 @@ function createLocalCliText(locale: WebLocale): CliTextFn {
 
 function runWithLocalCliLocale<T>(homeDirectory: string | undefined, args: readonly string[], run: (locale: WebLocale) => T): T {
   const locale = resolveLocalCliLocale(homeDirectory, args);
-  return withCliText(createLocalCliText(locale), () => run(locale));
+  // Installer and service receipts use the Host reader, while the CLI labels use cliText.
+  return runWithLocale(locale, () => withCliText(createLocalCliText(locale), () => run(locale)));
 }
 
 /**

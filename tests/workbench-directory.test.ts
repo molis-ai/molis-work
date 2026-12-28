@@ -49,6 +49,23 @@ test("the full title directory matches before counting and paging across section
   assert.equal(titleDirectory(source, { limit: 60 }).more, 8);
 });
 
+test("the title directory uses shared labels for search and each state, in the requested order", () => {
+  const tools = titleDirectory([], { limit: 1 }, { states: ["running", "waiting"] }).tools!;
+  const filter = tools.filters![0]!;
+  assert.deepEqual(filter.choices.map(choice => choice.value), ["all", "running", "waiting"]);
+  const controls = [tools.search!, filter.label, ...filter.choices.map(choice => choice.label)];
+  for (const locale of ["zh", "en", "ja"]) {
+    const pack = shippedPagePack("workbench", locale);
+    const labels = controls.map(ref => {
+      assert.ok("key" in ref && ref.key.startsWith("common.directory-list."));
+      const label = pack.messages[ref.key];
+      assert.ok(typeof label === "string" && label.trim(), locale + " " + ref.key);
+      return label;
+    });
+    assert.equal(new Set(labels).size, controls.length);
+  }
+});
+
 test("a directory is the person's own read with the platform's types and schemas", () => {
   const list = defineDirectoryListAction("notes.directory.list", ["notes:read"]);
   assert.deepEqual(inspectActionDeclarations([list], undefined), []);

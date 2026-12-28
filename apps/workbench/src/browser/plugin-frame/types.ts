@@ -301,7 +301,7 @@ export type FrameDown =
   | ConnectionNeedDown | LetterDown | SendCardDown | PackageInstallDown | ReturnDown | ComposerDown | SurfaceSlotDown
   | { type: "focus" } | FrameAnswer | ContextDown | { type: "state"; visible: boolean; directoryBeside: boolean; theme: Record<string, string> }
   | { type: "page-column-edge"; id: number; end: number }
-  | { type: "page-column"; center: number | null; width: number; gap: number }
+  | { type: "page-column"; center: number | null; width: number; gap: number; frame: number }
   | { type: "environment"; snapshot: AppearanceProjection["snapshot"]; skin_href: string | null }
   | { type: "page-data"; id: number; page?: UiPageView["initial"]; error?: FrameReadError }
   | { type: "copied"; id: number; error?: string }

@@ -286,7 +286,8 @@ test("final interaction texture keeps Light and Dark type readable on distinct s
   assert.doesNotMatch(workbench, /\.home-composer input \{[^}]*opacity: \.7/);
   assert.match(workbench, /\.frame-empty\.mw-empty \{[\s\S]*justify-content: center;[\s\S]*gap: 12px/);
   // The project list's names scroll in their own place, and the line under them stays one step above the captions.
-  assert.match(arrival, /\.credits \{ min-width: 0; min-height: 0; overflow: auto;/);
+  assert.match(arrival, /\.credits, \.credits-line \{ min-width: 0; overflow: auto;/);
+  assert.match(arrival, /\.credits \{ min-height: 0;/);
   assert.match(arrival, /\.chooser \.credits-say \{[^}]*color: var\(--ink-soft\)/);
 });
 

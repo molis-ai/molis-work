@@ -4,6 +4,7 @@ import test from 'node:test';
 import { DatabaseSync } from 'node:sqlite';
 import { ActionError } from '@molis-ai/molis-work-contracts/platform/actions';
 import { createSqliteReplica, initializeReplica, replicaSchemaSql, replicaMarkSql } from '@molis-ai/molis-work-sync-journal';
+import { syncNamespace } from '@molis-ai/molis-work-module-sync-replication';
 import { createSyncConflictState, defineErrorCodes } from '@molis-ai/molis-work-plugin-sdk';
 import { createSyncItemFixture } from './fixtures/sync-items.js';
 function replica(db:Parameters<typeof createSqliteReplica>[0],owner:Parameters<typeof createSqliteReplica>[1]){return createSqliteReplica(db,{...owner,conflictState:createSyncConflictState});}
@@ -66,6 +67,74 @@ test('S-127 PCSYNC-15/16 a comparison confirmed after a later local edit is refu
  assert.equal(owner.read('asset'),'new unique local edit');assert.equal(r.conflicts().length,1);assert.deepEqual(r.recoveries!(),[]);
  const current=r.inspectConflict!('asset')!;r.resolve('asset','remote',current.revision,current.state);
  assert.equal(owner.read('asset'),'remote content');assert.equal(r.inspectRecovery!(r.recoveries!()[0]!.id)!.local,'new unique local edit');
+});
+
+test('S-127 a local snapshot never offers an absent cloud version, even after restoring and uploading it', async t => {
+  let mutations = 0;
+  const f = createSyncItemFixture(t, async (_scope, commit) => { mutations++; return commit(); });
+  const namespace = syncNamespace(f.selection);
+  f.repair();
+  await f.client.run();
+  const original = '保留  两个空格\r\n📝';
+  f.edit('note', original);
+  const attempt = f.replica.next()!;
+  assert.equal(f.replica.reconcileRejectedUpload('note', attempt.operationId, null), true);
+  const local = f.client.recoveries(namespace)[0]!;
+  assert.equal(f.client.inspectRecovery(namespace, local.id).hasRemote, false);
+  await f.client.restoreRecovery(namespace, local.id, 'local', local.revision);
+  assert.deepEqual(f.events.map(item => item.value), [original]);
+  const history = f.client.recoveries(namespace), cursor = f.replica.cursor();
+  assert.equal(history.length, 2);
+  mutations = 0;
+  for (const row of history) {
+    const shown = f.client.inspectRecovery(namespace, row.id);
+    assert.equal(shown.hasRemote, false);
+    await assert.rejects(f.client.restoreRecovery(namespace, row.id, 'remote', row.revision), syncRefusal('sync.recovery_choice_invalid'));
+    assert.throws(() => f.replica.restoreRecovery!(row.id, 'remote', row.revision), syncRefusal('sync.recovery_choice_invalid'));
+  }
+  assert.equal(mutations, 0);
+  assert.equal(f.db.prepare("SELECT value FROM items WHERE key='note'").get()!.value, original);
+  assert.equal(f.replica.cursor(), cursor);
+  assert.equal(f.replica.next(), null);
+  assert.deepEqual(f.client.recoveries(namespace), history);
+  assert.deepEqual(f.events.map(item => item.value), [original]);
+});
+
+test('S-127 choosing a recorded cloud deletion removes the current copy and keeps the previous content', t => {
+  const db = new DatabaseSync(':memory:');
+  t.after(() => db.close());
+  db.exec(replicaSchemaSql());
+  initializeReplica(db);
+  db.exec("CREATE TABLE content(key TEXT PRIMARY KEY,value TEXT);INSERT INTO content VALUES ('note','原文');INSERT INTO replica_changes(key) VALUES ('note')");
+  const read = (key: string) => db.prepare('SELECT value FROM content WHERE key=?').get(key)?.value ?? null;
+  const r = replica(db, { authorize() {}, read, apply(key, value) {
+    if (value === null) db.prepare('DELETE FROM content WHERE key=?').run(key);
+    else db.prepare('INSERT OR REPLACE INTO content VALUES (?,?)').run(key, String(value));
+  } });
+  const deletion = { key: 'note', operationId: 'delete-note', revision: 1, base: 0, value: null };
+  r.receive(deletion);
+  const conflict = r.inspectConflict!('note')!;
+  r.resolve('note', 'local', 1, conflict.state);
+  const send = r.next()!;
+  r.acknowledge('note', send.operationId, 2);
+  const saved = r.inspectRecovery!(r.recoveries!()[0]!.id)!;
+  assert.equal(saved.hasRemote, true);
+  assert.equal(saved.remote, null);
+  assert.equal(read('note'), '原文');
+  const replace = db.prepare('UPDATE replica_resolutions SET remote_json=? WHERE id=?');
+  for (const malformed of [{ ...deletion, key: 'other' }, { ...deletion, value: undefined }]) {
+    replace.run(JSON.stringify(malformed), saved.id);
+    assert.throws(() => r.inspectRecovery!(saved.id), syncRefusal('sync.recovery_record_invalid'));
+    assert.throws(() => r.restoreRecovery!(saved.id, 'remote', saved.revision), syncRefusal('sync.recovery_record_invalid'));
+    assert.equal(read('note'), '原文');
+    assert.equal(r.next(), null);
+  }
+  replace.run(JSON.stringify(deletion), saved.id);
+  r.restoreRecovery!(saved.id, 'remote', saved.revision);
+  assert.equal(read('note'), null);
+  const pending = r.next()!;
+  assert.deepEqual([pending.key, pending.value, pending.base], ['note', null, 2]);
+  assert.equal(r.inspectRecovery!(r.recoveries!()[0]!.id)!.local, '原文');
 });
 
 const retainedScopeErrors = defineErrorCodes('retained_owner', { hidden: 'forbidden' });

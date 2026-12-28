@@ -1,3 +1,4 @@
+import { chinesePagePacks, pageTextForPacks } from "./fixtures/page-text-packs.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { applyRunEvent, emptyPrologueStreamState } from "@molis-ai/molis-work-service-agent-host/testing";
@@ -9,6 +10,7 @@ import { command, drawRound, ended, inWords, line, readRound, round, rows, step,
 // 134-5 (specs/conversation-execution-ui CUI-26, CUI-28; the plan's decisions ② and ③): what stands under Coding's answer. What it changed, what its
 // checks came to and what is not known are read from the round's own records, never from what a command printed or the model says.
 
+const say = pageTextForPacks("zh", chinesePagePacks("coding"));
 const checks = (activity: Parameters<typeof ended>[0], more: object = {}) => rows(ended(activity, more)).results;
 
 test("changed files are one row: how many, which, the lines they gained and lost, and the ways to look", () => {
@@ -184,7 +186,7 @@ test("P1-18: absolute/non-canonical paths normalize across activity and turn_cha
     write_checks: [{ call_id: "w1", exit_code: 1 }],
   });
   assert.deepEqual(roundChecks(run).edited, ["src/a.ts"]);
-  assert.deepEqual(rows(run).results, ["1 个文件的写后检查未通过"]);
+  assert.deepEqual(rows(run).results, [say("coding.round.write-checks-failed", { count: 1 })]);
 
   // Without frozen.directory (e.g. saved report), unique workspace-relative suffix still matches.
   const withoutRoot = ended([wrote("w1", "/other/work/src/../src//a.ts")], {
@@ -192,19 +194,19 @@ test("P1-18: absolute/non-canonical paths normalize across activity and turn_cha
     write_checks: [{ call_id: "w1", exit_code: 1 }],
   });
   assert.deepEqual(roundChecks(withoutRoot).edited, ["src/a.ts"]);
-  assert.deepEqual(rows(withoutRoot).results, ["1 个文件的写后检查未通过"]);
+  assert.deepEqual(rows(withoutRoot).results, [say("coding.round.write-checks-failed", { count: 1 })]);
 
   // Even when a path cannot match turn_changes at all, failed or cancelled write_checks are preserved.
   const unmatchedFailed = ended([wrote("w1", "alias/a.ts")], {
     turn_changes: [{ sequence: 20, turn: 1, files: [{ path: "real/a.ts", checkpoint_id: "cp1", byte_length: 10, digest: "d1" }] }],
     write_checks: [{ call_id: "w1", exit_code: 1 }],
   });
-  assert.deepEqual(rows(unmatchedFailed).results, ["1 个文件的写后检查未通过"]);
+  assert.deepEqual(rows(unmatchedFailed).results, [say("coding.round.write-checks-failed", { count: 1 })]);
   const unmatchedCancelled = ended([wrote("w1", "alias/a.ts")], {
     turn_changes: [{ sequence: 20, turn: 1, files: [{ path: "real/a.ts", checkpoint_id: "cp1", byte_length: 10, digest: "d1" }] }],
     write_checks: [{ call_id: "w1", cancelled: true }],
   });
-  assert.deepEqual(rows(unmatchedCancelled).results, ["1 个文件没有完整的写后检查记录"]);
+  assert.deepEqual(rows(unmatchedCancelled).results, [say("coding.round.unchecked-files", { count: 1 })]);
 });
 
 test("P1-18: a second unchecked edit to the same file in the same turn never reports all checks passed", () => {
@@ -214,7 +216,7 @@ test("P1-18: a second unchecked edit to the same file in the same turn never rep
     write_checks: [{ call_id: "w1", exit_code: 0 }],
   });
   assert.deepEqual(roundChecks(run).writes, { passed: 0, failed: 0, unknown: 0, unchecked: 1 });
-  assert.deepEqual(rows(run).results, ["1 个文件没有完整的写后检查记录"]);
+  assert.deepEqual(rows(run).results, [say("coding.round.unchecked-files", { count: 1 })]);
 });
 
 test("P1-18: colliding redacted paths with a leading no-op edit never overwrite a failed check with a later turn's unchecked edit", () => {
@@ -233,13 +235,13 @@ test("P1-18: colliding redacted paths with a leading no-op edit never overwrite 
 
   const liveRun = ended(stream.activity, { turn_changes: stream.turn_changes, write_checks: [{ call_id: "w1", exit_code: 1 }] });
   assert.deepEqual(roundChecks(liveRun).writes, { passed: 0, failed: 1, unknown: 0, unchecked: 1 });
-  assert.deepEqual(rows(liveRun).results, ["1 个文件的写后检查未通过", "1 个文件没有完整的写后检查记录"]);
+  assert.deepEqual(rows(liveRun).results, [say("coding.round.write-checks-failed", { count: 1 }), say("coding.round.unchecked-files", { count: 1 })]);
 
   // 2. Legacy saved history without activity.file_number still isolates Turn 1 vs Turn 2 by turn boundary.
   const legacyActivity = stream.activity.map(({ file_number: _strip, ...item }) => item);
   const legacyRun = ended(legacyActivity, { turn_changes: stream.turn_changes, write_checks: [{ call_id: "w1", exit_code: 1 }] });
   assert.deepEqual(roundChecks(legacyRun).writes, { passed: 0, failed: 1, unknown: 0, unchecked: 1 });
-  assert.deepEqual(rows(legacyRun).results, ["1 个文件的写后检查未通过", "1 个文件没有完整的写后检查记录"]);
+  assert.deepEqual(rows(legacyRun).results, [say("coding.round.write-checks-failed", { count: 1 }), say("coding.round.unchecked-files", { count: 1 })]);
 });
 
 test("decision ③: the commits a folder gained are counted, by name, and nobody is said to have made them", () => {
@@ -263,7 +265,7 @@ test("「核对」 asks about that one step, says in place what came of it, and 
   const run = ended([step("cut", "write", "b.ts", "started")], { phase: "reconcile-required" }), at = (answer?: "checking" | "no-word" | "completed" | "failed" | "not-dispatched") => readRound(run, { answers: new Map(answer ? [["cut", answer]] : []) }).unsettled[0]!;
   assert.deepEqual([at().state, at().action?.attrs], ["open", { "data-coding-check-step": "cut" }]);
   assert.equal(at("checking").state, "checking"); assert.equal(at("checking").action, undefined);
-  assert.match(at("no-word").text, /还未核实/); assert.deepEqual(at("no-word").action?.attrs, { "data-coding-check-step": "cut" }, "it can be asked again");
+  assert.equal(at("no-word").text, say("common.reading.no-word", { what: "写入 b.ts" })); assert.deepEqual(at("no-word").action?.attrs, { "data-coding-check-step": "cut" }, "it can be asked again");
   for (const [answer, words] of [["completed", "操作完成"], ["failed", "执行失败"], ["not-dispatched", "未执行"]] as const) {
     assert.equal(at(answer).state, "settled"); assert.match(at(answer).text, new RegExp(words)); assert.equal(at(answer).action, undefined);
   }

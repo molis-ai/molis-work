@@ -8,7 +8,7 @@ import { ownsView } from "./operations.js";
 import { checkCurrent, readFailureReason, surfaceErrors, viewRef, type SurfaceBlockPorts, type SurfacePlugin } from "./ports.js";
 import { startDeadline } from "./values.js";
 
-// The figures, charts and pictures plugins declare (`presentation.blocks`, decision 130), for whichever page puts them: listed from the
+// The figures, charts and pictures plugins declare (`presentation.blocks`, decision 132), for whichever page puts them: listed from the
 // declarations and read from their owners. Nothing here knows a plugin by name, or how a block is drawn.
 
 interface Found { readonly plugin: SurfacePlugin; readonly block: PresentationBlockDeclaration; readonly view: ActionView }

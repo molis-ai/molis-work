@@ -9,7 +9,7 @@ import type { DatasetStore, DatasetStores } from "./store.js";
 
 export const datasetPresentationValues = definePresentationValuesAction("dataset.presentation.values", ["dataset"], "数据表显示字段", ["dataset:read"]);
 
-/** How many rows say each thing in one column, and one figure of the table: what another page can put of a table (decision 130). */
+/** How many rows say each thing in one column, and one figure of the table: what another page can put of a table (decision 132). */
 export const datasetTallyBlock = definePresentationBlockAction("dataset.presentation.tally", "series", "数据表分组统计", ["dataset:read"], { of: "dataset" });
 export const datasetFigureBlock = definePresentationBlockAction("dataset.presentation.figure", "value", "数据表数字", ["dataset:read"], { of: "dataset" });
 

@@ -343,8 +343,9 @@ test("a record's own tab stays with it when another one is opened from its list,
     box.addEventListener("keydown", event => { if (event.key === "Enter") inPlace.push(event.target.closest("[data-goal-id]").dataset.goalId + (event.target.matches("button") ? " control" : "")); });
   })()`);
   const enter = async (selector: string, modifiers = 0) => {
-    await frame.evaluate(`(() => { window.focus(); document.querySelector('#own-rows ${selector}').focus(); })()`);
-    for (const type of ["keyDown", "keyUp"]) await browser.command("Input.dispatchKeyEvent", { type, key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, modifiers, ...(type === "keyDown" ? { text: "\r" } : {}) }, browser.sessionId);
+    await frame.evaluate(`document.querySelector('#own-rows ${selector}').focus()`, undefined, "person");
+    await frame.waitFor(`document.hasFocus() && document.activeElement.matches('#own-rows ${selector}')`);
+    for (const type of ["keyDown", "keyUp"]) await frame.frameCommand("Input.dispatchKeyEvent", { type, key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, modifiers, ...(type === "keyDown" ? { text: "\r" } : {}) });
   };
   const inPlace = () => frame.evaluate<string[]>("window.inPlace");
   const tabs = () => browser.evaluate<string[]>("[...document.querySelectorAll('[data-titlebar-tabs] [data-tab-kind=item]')].map(tab => tab.dataset.itemId + (tab.hasAttribute('aria-current') ? ' shown' : ''))");

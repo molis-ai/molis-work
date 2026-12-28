@@ -1,6 +1,6 @@
 {
   "revision": "2fca58b8709838753a6411eb7e5d6f653d23ccd8",
-  "generatedAt": "2026-12-28T10:54:42Z",
+  "generatedAt": "2026-12-28T11:09:51Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 5,
@@ -10822,6 +10822,10 @@
     {
       "number": 4506,
       "title": "Jelly · 统一随手记目录，列表与编辑器在正文互换"
+    },
+    {
+      "number": 4508,
+      "title": "换包到 Prologue bbefe8b6b4：压缩时记忆变了，那一轮接着做"
     }
   ]
 }

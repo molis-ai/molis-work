@@ -558,6 +558,7 @@ const molisWorkRequestMock = Object.assign(
 
 Object.assign(globalThis, {
   document: doc,
+  getComputedStyle: (node: FakeElement) => ({ getPropertyValue: (name: string) => node.style[name] ?? "" }),
   window: {
     setTimeout: globalThis.setTimeout.bind(globalThis),
     clearTimeout: globalThis.clearTimeout.bind(globalThis),
@@ -1208,6 +1209,7 @@ test("matter preview isolates slow reads and errors by item, and only accepting 
   resetEnv();
   const { createMatterContents } = await import("../apps/workbench/src/browser/matters/related.js");
   const page = Object.assign(doc.createElement("main"), { clientWidth: 1100 });
+  page.style["--side-panel-width"] = "209px";
   doc.body.append(page);
   const trigger = (id: string) => {
     const button = doc.createElement("button");

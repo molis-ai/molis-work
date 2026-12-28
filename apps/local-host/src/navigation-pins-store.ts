@@ -2,7 +2,8 @@ import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { PLUGIN_STATEMENT_SQLITE_VERSION } from "@molis-ai/molis-work-plugin-runtime";
 import { openExistingHomeBlockDatabase, openHomeBlockDatabase, type HomeTables } from "@molis-ai/molis-work-storage";
 import { directoryRegistry, placedDirectoryViews, type PluginDirectory } from "@molis-ai/molis-work-ui-host";
-import { hostLog } from "@molis-ai/molis-work-host-base";
+import { hostLog, readWorkbenchText } from "@molis-ai/molis-work-host-base";
+import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 const PIN_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/u;
 
@@ -162,9 +163,10 @@ export function developerMode(env: Readonly<Record<string, string | undefined>> 
  */
 export function sqliteVersionNotice(running: string | undefined = process.versions.sqlite, node: string = process.version): string | null {
   if (running === PLUGIN_STATEMENT_SQLITE_VERSION) return null;
-  return `提示：当前 Node（${node}）自带的 SQLite 是 ${running ?? "未知版本"}，插件语句检查审过的是 ${PLUGIN_STATEMENT_SQLITE_VERSION}。`
-    + "项目库用的就是这份 SQLite，版本不符时项目库里的插件语句都会被拒绝，数据不受影响。"
-    + "请用 Node 24.15.0 运行。";
+  return readWorkbenchText("workbench.web-launcher.sqlite-mismatch", undefined, textArgs({
+    node, running: running ?? readWorkbenchText("workbench.settings-update.unknown-version"),
+    reviewed: PLUGIN_STATEMENT_SQLITE_VERSION, required: "24.15.0",
+  }));
 }
 
 /**

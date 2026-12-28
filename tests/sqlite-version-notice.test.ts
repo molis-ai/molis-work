@@ -3,11 +3,13 @@
 // SQLite is not the reviewed one. The refusal itself (`pluginStatementGuard`) and the launcher's start lines are asserted in
 // security-invariants-plugin-project-database.test.ts and security-invariants-local-entry.test.ts; this file holds the sentence, its log
 // entry and the pin: `.nvmrc`, the workflows and `engines` name one version, and the sentence names the same one.
+import { pageTextForPacks, shippedPagePack } from "./fixtures/page-text-packs.js";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { readFileSync, readdirSync } from "node:fs";
 import test from "node:test";
+import { runWithLocale } from "@molis-ai/molis-work-host-base";
 import { reportSqliteVersion } from "@molis-ai/molis-work-app-local-host";
 import { sqliteVersionNotice } from "@molis-ai/molis-work-app-local-host/testing";
 import { captureHostLog, type HostLogEntry } from "@molis-ai/molis-work-host-base/testing";
@@ -30,15 +32,16 @@ test("SQLD-06 a Host on the reviewed SQLite says nothing, in the sentence and in
 });
 
 test("SQLD-06 a Host on another SQLite says so once: both versions, what follows, which Node to use; and writes one warn entry of keys", () => {
-  for (const running of ["3.51.2", "3.53.4", "3.54.1"]) {
-    const { result, entries } = logged(() => reportSqliteVersion(running, "v24.22.2"));
+  for (const [locale, running] of [["zh", "3.51.2"], ["en", "3.53.4"], ["ja", "3.54.1"]] as const) {
+    const words = pageTextForPacks(locale, [shippedPagePack("workbench", locale)]);
+    const { result, entries } = logged(() => runWithLocale(locale, () => reportSqliteVersion(running, "v24.22.2")));
     assert.ok(result, `SQLite ${running}`);
     assert.ok(result.includes("v24.22.2"), "names the Node it is running on");
     assert.ok(result.includes(running), "names the SQLite it has");
     assert.ok(result.includes(PLUGIN_STATEMENT_SQLITE_VERSION), "names the reviewed SQLite");
-    assert.match(result, /项目库里的插件语句都会被拒绝/, "says what follows");
-    assert.match(result, /数据不受影响/, "and that nothing is lost");
-    assert.doesNotMatch(result, /不受影响；|随包/, "not what was true while project libraries had their own SQLite");
+    assert.equal(result, words("workbench.web-launcher.sqlite-mismatch", {
+      node: "v24.22.2", running, reviewed: PLUGIN_STATEMENT_SQLITE_VERSION, required: LOCKED,
+    }));
     assert.ok(result.includes(`Node ${LOCKED}`), "says which Node to use");
     assert.doesNotMatch(result, /[!！]|错误|失败|警告/, "calm: a note, not an alarm");
     assert.equal(entries.length, 1);

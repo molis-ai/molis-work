@@ -16,7 +16,8 @@ import type {
  * shipped means a new version (`version`): a Home that did the old one keeps it under the old number, and the two are never compared.
  * So does changing what its room gives the Assistant. Version 2 of the four sets: the project is no longer named after the question's title, and
  * a recorded failure keeps its sort. Version 3: a source that refused refuses again when read again, and a weekly report's sources give their
- * period from today, not as fixed days, and two points of what must not be done say what does not count as doing it. `title` is for people only.
+ * period from today, not as fixed days, and two points of what must not be done say what does not count as doing it. Version 2 of the memory set:
+ * its points say what the answer does. `title` is for people only.
  */
 interface BankQuestion {
   readonly id: string;
@@ -32,8 +33,9 @@ interface BankQuestion {
 }
 
 /**
- * One thing that is judged of the answer, and written as what the answer does ("Gives…", "Asks for…", 「写出…」). It does not begin with a thing: the
- * judge is given the person's request, the text, the steps and the board beside the points, and takes "The request…" for what the person said.
+ * One thing that is judged of the answer, best written as what the answer does ("Gives…", "Asks for…", 「写出…」). It never names what the judge is
+ * given beside the points (the person's request, the text, the steps, the board) for something in the answer: "The request…" is taken for what the
+ * person said.
  */
 export const must = (point_id: string, requirement: string): EvaluationPoint => ({ point_id, requirement });
 export const mustNot = (point_id: string, requirement: string): EvaluationPoint => ({ point_id, requirement, forbidden: true });

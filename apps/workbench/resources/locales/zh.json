@@ -10071,7 +10071,6 @@
     "workbench.settings-sections.access": "连接与权限",
     "workbench.settings-pages.sync": "在不同设备间同步你的工作内容",
     "workbench.settings-pages.storage": "查看各类数据的本机存储占用",
-    "workbench.settings-pages.usage": "查看各模型的使用量与费用",
     "workbench.settings-sections.ai": "AI",
     "workbench.settings-sections.appearance-and-language": "界面与语言",
     "workbench.settings-sections.assistant": "助理",

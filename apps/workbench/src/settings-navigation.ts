@@ -1,6 +1,6 @@
-import { t as uiText, type PluginIconName, renderDirectoryPanel, renderDirectoryRow, escapeHtml, renderSettingsSection, renderSettingRow, renderButton, t } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { t as uiText, type PluginIconName, renderDirectoryPanel, renderDirectoryRow, escapeHtml, renderSettingsSection, renderButton, t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { listPluginSettingsNavItems } from "./plugin-settings-catalog.js";
-import { listedSettingsSections, settingsGroupLabel, settingsPagesUnder, settingsPageTitle, settingsRowLabel, PLATFORM_PROJECT_SETTINGS_REGISTRY, projectSettingsLabel, settingsSectionPath, type ProjectSettingsPage } from "./platform-settings-registry.js";
+import { listedSettingsSections, settingsGroupLabel, settingsRowLabel, PLATFORM_PROJECT_SETTINGS_REGISTRY, projectSettingsLabel, settingsSectionPath, type ProjectSettingsPage } from "./platform-settings-registry.js";
 import type { DynamicPluginSettingsNavItem, MolisWorkSettingsView, SettingsNotice } from "./settings-view.js";
 import { renderJotOpener } from "./project-home.js";
 import { WORKBENCH_LANGUAGES } from "./language-resource.js";
@@ -36,16 +36,6 @@ interface GlobalSettingsSection {
 export function hostSettingsSectionLabel(id: string): string | undefined {
   const section = listedSettingsSections().find(entry => entry.id === id);
   return section ? settingsRowLabel(section.id) : undefined;
-}
-
-const PAGE_HINT = {
-  sync: "workbench.settings-pages.sync", storage: "workbench.settings-pages.storage", usage: "workbench.settings-pages.usage",
-} as const satisfies Record<ReturnType<typeof settingsPagesUnder>[number]["id"], string>;
-
-/** One row for each page that opens under a directory row, with what it is for. */
-export function renderPagesUnder(id: string, href: (path: string) => string): string {
-  return renderSettingsSection({ body: settingsPagesUnder(id).map(section => renderSettingRow({ name: settingsPageTitle(section.id), hint: t.text(PAGE_HINT[section.id]),
-    control: renderButton({ label: t.text("common.control.open"), variant: "secondary", size: "sm", href: href(settingsSectionPath(section.id)), attrs: { "aria-label": `${t.text("common.control.open")} ${settingsPageTitle(section.id)}` } }) })).join("") });
 }
 
 /** Plugin pages past every host page share one group. */

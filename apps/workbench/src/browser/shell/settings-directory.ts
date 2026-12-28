@@ -1,16 +1,14 @@
 import {
-  PROJECT_ID_HASH_SECTION,
-  PROJECT_SETTINGS_QUERY_EXTRAS,
-  SETTINGS_ADDRESS_DEFAULTS,
-} from "../../platform-settings-registry.js";
-import { settingsContentOf } from "../../platform-settings-registry.js";
-import {
-  KIT_SETTINGS_SECTIONS,
+  KIT_SETTINGS_SECTION,
   MOVED_SETTINGS_ADDRESSES,
   PLATFORM_PROJECT_SETTINGS_REGISTRY,
   PLATFORM_SETTINGS_HASHES,
   PLATFORM_SETTINGS_QUERY,
+  PROJECT_ID_HASH_SECTION,
+  PROJECT_SETTINGS_QUERY_EXTRAS,
+  SETTINGS_ADDRESS_DEFAULTS,
   UNLISTED_SETTINGS_ROWS,
+  settingsContentOf,
 } from "../../platform-settings-registry.js";
 import type { DirectoryHost } from "./ports.js";
 
@@ -330,7 +328,7 @@ function createSettingsPanel(navRoot: HTMLElement, bodyRoot: HTMLElement, option
       return fromIndex >= 0 && toIndex >= 0 && toIndex < fromIndex ? "back" : "forward";
     },
     markNav: (section) => {
-      if (options.kind === "settings" && section && !KIT_SETTINGS_SECTIONS.includes(section))
+      if (options.kind === "settings" && section && section !== KIT_SETTINGS_SECTION)
         noteSettingsSection(section);
       navRows().forEach((button) => {
         const current = button.dataset.settingsSection === section;
@@ -758,7 +756,7 @@ export const createSettingsDirectory = (host: DirectoryHost) => {
       const peer = selected === "rules" ? "authorizations" : selected;
       if (peer && settingsRow(peer)) return openShell("settings", peer);
       const active = globalSettings?.getActive() || "";
-      openShell("settings", active && !KIT_SETTINGS_SECTIONS.includes(active) ? active : lastSettingsSection);
+      openShell("settings", active && active !== KIT_SETTINGS_SECTION ? active : lastSettingsSection);
     },
     openProj: (fromGlobal) => {
       const selected = fromGlobal && globalSettings?.selectedSection();

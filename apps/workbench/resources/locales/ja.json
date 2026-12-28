@@ -9941,7 +9941,6 @@
     "workbench.settings-sections.access": "接続と権限",
     "workbench.settings-pages.sync": "他のコンピューターと作業内容を同期する",
     "workbench.settings-pages.storage": "ローカル容量の使用状況を確認する",
-    "workbench.settings-pages.usage": "モデルごとの使用量と費用を確認する",
     "workbench.settings-sections.ai": "AI",
     "workbench.settings-sections.appearance-and-language": "画面と言語",
     "workbench.settings-sections.assistant": "アシスタント",

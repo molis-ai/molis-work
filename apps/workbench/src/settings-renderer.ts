@@ -11,7 +11,7 @@ import type { MolisWorkSettingsView } from "./settings-view.js";
 import type { createWorkbenchSettingsNavigation } from "./settings-navigation.js";
 import { renderAppearanceNotice, renderAppearanceSettingsDocument, renderRuntimePlanDialog, appearanceClientTag, appearanceHead, type WorkbenchAppearancePorts } from "./settings-appearance.js";
 import { findPluginSettingsNavItem } from "./plugin-settings-catalog.js";
-import { renderPagesUnder, renderSettingsSurface, groupedGlobalSettingsSections } from "./settings-navigation.js";
+import { renderSettingsSurface } from "./settings-navigation.js";
 import { renderCharacters } from "./characters/ui.js";
 import type { ProjectSettingsPagePorts } from "./project-settings-pages.js";
 import { renderConnectorsSettings } from "./settings-connectors.js";
@@ -87,7 +87,7 @@ const PLATFORM_SETTINGS_PAGES: Readonly<Record<PlatformSettingsPage, (page: Sett
   authorizations: ({ view, contextProject }) => renderAuthorizationSettings(view.projects, contextProject?.project_id ?? null, view.show_project_approval_rules),
   history: ({ capabilities }) => capabilities?.history() ?? "",
   projects: ({ view, primitives }) => renderProjectSettings(view, primitives),
-  update: ({ view, primitives: { settingsContextHref }, contextProject }) => renderUpdateSettings(view, renderPagesUnder("update", path => settingsContextHref(path, contextProject))),
+  update: ({ view, primitives: { settingsContextHref }, contextProject }) => renderUpdateSettings(view, path => settingsContextHref(path, contextProject)),
   diagnostics: ({ view, primitives }) => renderDiagnosticsSettings(view, primitives),
 };
 
@@ -98,10 +98,10 @@ export function createWorkbenchSettingsRenderer(primitives: SettingsRenderPrimit
 function renderMolisWorkSettings(view: MolisWorkSettingsView, controlToken = ""): string {
   const appearance = primitives.appearance?.current();
   const capabilities = view.capabilities ? createCapabilitiesRenderer(primitives, view.capabilities, view.context_project ?? null, view.projects) : undefined;
-  const pluginPage = findPluginSettingsNavItem(view.section);
   const declared = platformSettingsPage(view.section);
-  const title = declared && "title" in declared ? settingsPageTitle(declared.id)
-    : pluginPage?.label ?? view.dynamic_plugin_settings?.find(item => item.section_id === view.section)?.label ?? groupedGlobalSettingsSections().flatMap(group => group.sections).find(section => section.id === view.section)?.label ?? view.section;
+  const title = declared
+    ? "title" in declared ? settingsPageTitle(declared.id) : settingsRowLabel(declared.id)
+    : findPluginSettingsNavItem(view.section)?.label ?? view.dynamic_plugin_settings?.find(item => item.section_id === view.section)?.label ?? view.section;
   const contextProject = view.context_project ?? null;
   const settingsPath = settingsContextHref(`/settings/${encodeURIComponent(view.section)}`, contextProject);
   const returnHref = contextProject ? `/projects/${encodeURIComponent(contextProject.project_id)}/` : "/";

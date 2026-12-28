@@ -3,6 +3,7 @@ import type { ConnectorSettingsCardView, ConnectorSettingsConnection, MolisWorkS
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { scriptJson } from "./plugin-directory.js";
 import { renderPriceFields } from "./settings-models.js";
+import { settingsPageTitle, settingsSectionPath, UPDATE_SETTINGS_PAGES } from "./platform-settings-registry.js";
 import { retainedWords } from "./browser/settings/plugins/retained.js";
 import type { PluginRetainedKind } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
 
@@ -97,14 +98,22 @@ function runningSection(): string {
  * 设置 › 运行与更新 (运行 folded in by batch 113): the desktop's two running switches and the version in use. There is no way back to an
  * earlier version: the Home has no upgrade or rollback engine (zero migration, decision 70).
  */
-export function renderUpdateSettings(view: MolisWorkSettingsView, more = ""): string {
+export function renderUpdateSettings(view: MolisWorkSettingsView, href: (path: string) => string): string {
   const current = view.diagnostics.version ?? uiText.text("workbench.settings-update.unknown-version");
   const version = renderSettingsSection({ className: "settings-section", attrs: { "aria-label": uiText.text("workbench.settings-update.version") },
     body: renderSettingRow({ name: uiText.text("workbench.settings-update.current-version"), hint: "Molis Work", control: `<span class="setting-number">${escapeHtml(current)}</span>` }) });
+  const open = uiText.text("common.control.open");
+  const hints = { sync: uiText.text("workbench.settings-pages.sync"), storage: uiText.text("workbench.settings-pages.storage") };
+  const links = UPDATE_SETTINGS_PAGES.map(({ id }) => {
+    const name = settingsPageTitle(id);
+    return renderSettingRow({ name, hint: hints[id], control: renderButton({
+      label: open, variant: "secondary", size: "sm", href: href(settingsSectionPath(id)), attrs: { "aria-label": `${open} ${name}` },
+    }) });
+  });
   return `<section class="settings-document" aria-labelledby="settings-title" data-update-settings>
     <header class="settings-heading"><div class="settings-heading-title"><h1 id="settings-title" tabindex="-1">${uiText("workbench.settings-sections.running-and-updates")}</h1></div></header>
     <div hidden data-running-open>${renderButton({ label: uiText.text("workbench.settings-running.open"), variant: "secondary", size: "sm" })}</div>
-    ${runningSection()}${version}${more}
+    ${runningSection()}${version}${renderSettingsSection({ body: links.join("") })}
   </section>`;
 }
 

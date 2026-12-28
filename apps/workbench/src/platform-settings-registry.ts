@@ -154,7 +154,7 @@ type Declared = (typeof SECTIONS)[number];
 type SectionPage<S extends Declared> = S extends { readonly page: infer P extends string } ? P : S["id"];
 export type PlatformSettingsPage = SectionPage<Declared>;
 type SectionHelp<S extends Declared> = S extends { readonly help: infer H extends string } ? H : SectionPage<S>;
-export type PlatformSettingsHelpId = SectionHelp<Declared> | ProjectSettingsPage | "judgment-rules";
+export type PlatformSettingsHelpId = SectionHelp<Declared> | ProjectSettingsPage;
 /** A section with its own row in the directory. */
 export type ListedSettingsSection = Extract<Declared, { readonly row: unknown }>;
 
@@ -183,9 +183,9 @@ export const MOVED_SETTINGS_ADDRESSES: Readonly<Record<string, { readonly path: 
     .map(([from, query]) => [`/settings/${from}`, { path: settingsSectionPath(section.id), query }] as const))))();
 
 /** The page the bar's 能力包 key opens. While it is up, that key (not 设置) is the cover's opener, and 设置 does not reopen on it. */
-export const KIT_SETTINGS_SECTIONS: readonly string[] = ["kit"];
-/** The pages that open under one of the directory's rows, in their order. */
-export const settingsPagesUnder = (id: string) => SECTIONS.filter((section): section is Extract<Declared, { readonly under: string }> => "under" in section && section.under === id);
+export const KIT_SETTINGS_SECTION = "kit";
+/** The links shown below the running and update controls. */
+export const UPDATE_SETTINGS_PAGES = /* @__PURE__ */ (() => SECTIONS.filter(section => "under" in section && section.under === "update"))();
 
 /** The row the directory shows for a page it has no row for: pages reached from links. */
 export const UNLISTED_SETTINGS_ROWS: Readonly<Record<string, string>> = /* @__PURE__ */ (() => Object.fromEntries(PLATFORM_SETTINGS_REGISTRY

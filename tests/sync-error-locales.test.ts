@@ -5,6 +5,7 @@ import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test, { type TestContext } from 'node:test';
+import { PROJECTS_CONTRACT_ID } from '@molis-ai/molis-work-contracts/modules/projects';
 import { ActionError } from '@molis-ai/molis-work-contracts/platform/actions';
 import { SYNC_ERROR_TEXT_KEYS, SYNC_RESPONSE_ERROR_TEXT_KEYS, syncErrorTextKey } from '@molis-ai/molis-work-contracts/platform/sync-transport';
 import { expandPluginSyncSelection } from '@molis-ai/molis-work-plugin-sdk';
@@ -46,6 +47,18 @@ test('the sync Host translates a saved round and a live refusal in each request 
   await service.run();
 
   const origin = await serve(t, service, space.spaceId);
+  const catalog = syncNamespace({plugin_uuid:PROJECTS_CONTRACT_ID, collection_id:'projects'});
+  const other = syncNamespace({...selection, collection_id:'projects'});
+  const row = {key:'Review  📝',revision:4,deletedAt:1,expiresAt:2};
+  // A same-named plugin collection cannot turn an ordinary entry into a project or hide a cascade.
+  t.mock.method(service,'trash',async()=>({items:[
+    {...row,namespace:catalog,project:false}, {...row,namespace:other,project:true},
+  ],permanentCleanup:true,more:false,next:null}));
+  const trash = await fetch(origin+'/api/sync/trash',{headers:{'accept-language':'en'}});
+  assert.equal(trash.status,200);
+  assert.deepEqual(await trash.json(),{items:[
+    {...row,namespace:catalog,project:true}, {...row,namespace:other,project:false},
+  ],permanentCleanup:true,more:false,next:null});
   for (const [language, unavailable, disabled] of [
     ['zh', /1 个已选同步集合/, /已关闭或不存在/],
     ['en', /collections unavailable: 1/i, /disabled or missing/],

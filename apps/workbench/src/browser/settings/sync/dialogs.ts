@@ -158,10 +158,14 @@ export function dialogs(root: HTMLElement, error: HTMLElement, space: () => stri
     cancel.focus();
     return dialog;
   };
-  const confirmPermanent = (run: () => Promise<void>) =>
+  const confirmPermanent = (target: string, warning: string, run: () => Promise<void>) =>
     new Promise<boolean>((resolve) => {
       let confirmed = false;
-      const dialog = sheet("workbench.settings-sync.permanent-cleanup", node("p", "settings-muted", readText("workbench.settings-sync.confirm-permanent-cleanup")), [
+      const body = node("div");
+      const subject = node("code", "", target);
+      subject.style.cssText = "overflow-wrap:anywhere;white-space:pre-wrap";
+      body.append(subject, node("p", "", warning));
+      const dialog = sheet("workbench.settings-sync.permanent-cleanup", body, [
         [readText("workbench.settings-sync.confirm-cleanup"), async () => { await run(); confirmed = true; }],
       ]);
       dialog.addEventListener("close", () => resolve(confirmed), { once: true });
@@ -183,7 +187,7 @@ interface Project {
   project_id: string;
   display_name: string;
   recycled: boolean;
-  canChange?: boolean;
+  canChange: boolean;
 }
 export function bindProjects({ root, space, request, error }: SyncPage, { sheet, button }: Dialogs, refresh: () => Promise<void>) {
   root.querySelector<HTMLElement>("[data-sync-projects]")!.addEventListener("click", async () => {
@@ -209,26 +213,38 @@ export function bindProjects({ root, space, request, error }: SyncPage, { sheet,
             ),
           ),
           button(item.recycled ? "workbench.settings-sync-projects.restore-project" : "workbench.settings-sync-projects.move-trash", async () => {
+            if (change.disabled || !row.isConnected) return;
+            change.disabled = true;
             problem.hidden = true;
+            const path = "/" + encodeURIComponent(item.project_id) + "/recycle";
             try {
               if (space() !== spaceId) throw new Error(readText("workbench.settings-sync-projects.synchronization-state-changed"));
-              const next = await request<Project>(
-                "/" + encodeURIComponent(item.project_id) + "/recycle",
-                { recycled: !item.recycled, operation_id: operationId },
-                "POST",
-                "/api/settings/projects",
-              );
-              if (space() !== spaceId || !root.isConnected) return;
-              if (row.isConnected) renderRow(row, next);
-              void refresh();
+              await request<Project>(path, { recycled: !item.recycled, operation_id: operationId }, "POST", "/api/settings/projects");
             } catch (failure) {
+              change.disabled = false;
               showSyncError(problem, failure);
+              return;
             }
+            if (space() !== spaceId || !root.isConnected) return;
+            void refresh();
+            if (!row.isConnected) return;
+            // A replay returns its original receipt. Only a current read includes permission for the next action.
+            try {
+              const { items } = await request<{ items: Project[] }>(path, undefined, "GET", "/api/settings/projects");
+              if (space() !== spaceId || !root.isConnected || !row.isConnected) return;
+              const current = items.find((entry) => entry.project_id === item.project_id);
+              if (current) { renderRow(row, current); return; }
+            } catch {
+              if (space() !== spaceId || !root.isConnected || !row.isConnected) return;
+            }
+            problem.hidden = false;
+            problem.textContent = readText("workbench.settings-sync-projects.status-unknown");
+            row.replaceChildren(node("h3", "", item.display_name), problem);
           }),
           problem,
         );
         const change = row.querySelector("button")!;
-        change.disabled = item.canChange === false;
+        change.disabled = !item.canChange;
         if (change.disabled) change.title = readText("common.error.team-policy-denied");
       };
       for (const item of response.items) {
@@ -265,6 +281,7 @@ const FIELD_LABELS: Record<string, string> = {
   plugins: "workbench.settings-sync-comparison.plugin",
   events: "workbench.settings-sync-comparison.history",
   references: "workbench.settings-sync-comparison.relate",
+  images: "workbench.settings-sync-comparison.images",
   created_at: "workbench.settings-sync-comparison.created",
   updated_at: "workbench.settings-sync-comparison.updated",
 };
@@ -295,7 +312,16 @@ function collectComparisonChanges(local: unknown, remote: unknown) {
       const l = new Map(a.map((i) => [i.id, i]));
       const r = new Map(b.map((i) => [i.id, i]));
       if (l.size === a.length && r.size === b.length) {
-        for (const id of new Set([...l.keys(), ...r.keys()])) walk(l.get(id), r.get(id), [...path, id]);
+        // Match inserts and deletions by ID, but show each position if the shared images changed order.
+        const common = a.filter((image) => r.has(image.id));
+        if (b.filter((image) => l.has(image.id)).some((image, index) => image.id !== common[index].id)) {
+          for (let index = 0; index < Math.max(a.length, b.length); ++index) {
+            const label = readText("workbench.settings-sync-comparison.image-at", { position: globalThis.numberArg(index + 1, "decimal") });
+            walk(a[index], b[index], [...path, label]);
+          }
+        } else {
+          for (const id of new Set([...l.keys(), ...r.keys()])) walk(l.get(id), r.get(id), [...path, id]);
+        }
         return;
       }
     }
@@ -366,7 +392,10 @@ function comparisonTable(body: HTMLElement, view: Comparison, collection: Collec
         pre.style.cssText = "white-space:pre-wrap;overflow-wrap:anywhere";
         if (diff) pre.append(...diff[side]);
         cell.append(pre);
-        if (!diff && text.length > 2000) cell.append(button("workbench.settings-sync-comparison.expand-full-content", () => { pre.textContent = text; }));
+        if (!diff && text.length > 2000) {
+          const expand = button("workbench.settings-sync-comparison.expand-full-content", () => { pre.textContent = text; expand.remove(); });
+          cell.append(expand);
+        }
       }
       row.append(cell);
     }

@@ -35,6 +35,20 @@ function installSyncFixture(project = false) {
     globalThis.scenario = { device, row, sent:[], reads:[], failDevice:true, failSave:true, failMore:true, failRestore:true };
     const fallback = globalThis.molisWorkRequest;
     globalThis.molisWorkRequest = Object.assign(async (path, options) => {
+      if (path.startsWith("/api/settings/projects/")) {
+        const fixture = globalThis.scenario;
+        const project = {project_id:"p",display_name:"Review  📝",recycled:false,canChange:true};
+        if (path === "/api/settings/projects/recycle" && options.method === "GET") return {items:[project]};
+        if (path !== "/api/settings/projects/p/recycle") throw Error("unexpected project path "+path);
+        if (options.method === "POST") {
+          fixture.sent.push([path,structuredClone(options.body)]);
+          if (fixture.sent.length===1) throw Error("receipt missing");
+          return {...project,recycled:true,canChange:undefined};
+        }
+        fixture.reads.push(path);
+        if (fixture.failedStatus) throw Error("status interrupted");
+        return {items:[{...project,display_name:"Review  📝 新",canChange:false}]};
+      }
       if (!path.startsWith("/api/sync")) return fallback(path,options);
       const fixture = globalThis.scenario;
       if (path === "/api/sync") return status();
@@ -58,11 +72,12 @@ function installSyncFixture(project = false) {
         local,remote:{body:"remote",note:"new"},...fixture.sides};
       if (pathname === "/api/sync/history/keys") return {items:[{key}],more:false};
       if (pathname === "/api/sync/history") return {items:[{revision:2,createdAt:${timestamp},current:false}],more:false};
-      if (pathname === "/api/sync/history/version") return {key,revision:2,currentRevision:4,value:null,permanentCleanup:false};
+      if (pathname === "/api/sync/history/version") return {key,revision:2,currentRevision:4,value:null,permanentCleanup:fixture.purgeEnabled===true};
       if (pathname === "/api/sync/trash") {
         const next = searchParams.get("before");
         if (next && fixture.failMore) { fixture.failMore=false; throw Error("page interrupted"); }
-        return {items:[{namespace,key:next?"Later":key,revision:next?1:4,expiresAt:${timestamp}}],more:!next,next:next?null:4};
+        return {items:[{namespace,key:next?"Later":key,revision:next?1:4,expiresAt:${timestamp},project:${project}}],
+          more:!next,next:next?null:4,permanentCleanup:fixture.purgeEnabled===true};
       }
       throw Error("unexpected path "+path);
     },fallback);
@@ -155,6 +170,54 @@ test("sync settings keep the scope, retained copies, real deletion choices and t
     assert.ok(before.flat().every(value=>value.isWellFormed()));
     await click(body+" td button");
     assert.equal(await page.evaluate(`document.querySelector("${body} td pre").textContent===scenario.row.local.body`),true);
+    assert.equal(await page.evaluate(`document.querySelectorAll("${body} td button").length`),0);
+    await click(body+" details summary");
+    const exportTitle = text("workbench.settings-sync-comparison.export-complete-version");
+    const exported = await page.evaluate(`(async () => {
+      const create = URL.createObjectURL;
+      const click = HTMLAnchorElement.prototype.click;
+      let file, name;
+      try {
+        URL.createObjectURL = blob => { file = blob; return create.call(URL, blob); };
+        HTMLAnchorElement.prototype.click = function() { name = this.download; };
+        const buttons = [...document.querySelectorAll("${body} details button")];
+        buttons.find(button=>button.textContent===${JSON.stringify(exportTitle)}).click();
+        return [name,file.type,JSON.stringify(JSON.parse(await file.text()))===JSON.stringify(scenario.row.local)];
+      } finally {
+        URL.createObjectURL = create;
+        HTMLAnchorElement.prototype.click = click;
+      }
+    })()`);
+    assert.deepEqual(exported,["sync-local-4.json","application/json",true]);
+    await close(0);
+    await page.evaluate(`(() => {
+      const canvas = document.createElement("canvas");
+      canvas.width = canvas.height = 12;
+      const ctx = canvas.getContext("2d");
+      const images = ["red","blue"].map(id=>{
+        ctx.fillStyle = id;
+        ctx.fillRect(0,0,12,12);
+        return {id,mime_type:"image/png",data_base64:canvas.toDataURL().split(",")[1]};
+      });
+      scenario.sides = {local:{images},remote:{images:images.toReversed()}};
+    })()`);
+    await click("[data-sync-conflicts] button");
+    await dialogs(1);
+    const images = await page.evaluate(`[...document.querySelectorAll("${body} tr")].slice(1).map(row=>[
+      row.querySelector("th").textContent,
+      ...[...row.querySelectorAll("img")].map(img=>scenario.sides.local.images.find(x=>img.src.endsWith(x.data_base64))?.id),
+    ])`);
+    const position = (n:number)=>text("workbench.settings-sync-comparison.images")+" › "+text("workbench.settings-sync-comparison.image-at",{position:n});
+    assert.deepEqual(images,[[position(1),"red","blue"],[position(2),"blue","red"]]);
+    assert.ok((await comparisonText()).includes(text("workbench.settings-sync-comparison.changed-fields",{count:2})));
+    await capture("images");
+    await close(0);
+    await page.evaluate("scenario.sides.remote.images = scenario.sides.local.images.slice(1)");
+    await click("[data-sync-conflicts] button");
+    await dialogs(1);
+    assert.equal(await page.evaluate(`document.querySelectorAll("${body} td img").length`),1);
+    assert.ok((await comparisonText()).includes(text("workbench.settings-sync-comparison.changed-fields",{count:1})));
+    assert.ok((await comparisonText()).includes(text("workbench.settings-sync-comparison.not-present")));
     await close(0);
     await page.evaluate("scenario.sides={local_unsendable:true}");
     await click("[data-sync-conflicts] button");
@@ -211,8 +274,28 @@ test("sync settings keep the scope, retained copies, real deletion choices and t
     await dialogs(3);
     assert.deepEqual(await choices(),[text("workbench.settings-sync-history.restore-deletion"),text("common.control.cancel")]);
     assert.ok(String(await page.evaluate(`document.querySelector("${body}").textContent`)).includes(text("workbench.settings-sync-history.restore-deletion-warning")));
-    await close(2); await close(1); await close(0);
-
+    await close(2);
+    const purgeConfirmation = async (warning: string) => {
+      assert.equal(await page.evaluate(`document.querySelector("${body} code").textContent`),"Spring 📝");
+      assert.equal(await page.evaluate(`document.querySelector("${body} p").textContent`),warning);
+      assert.deepEqual(await choices(),[text("workbench.settings-sync.confirm-cleanup"),text("common.control.cancel")]);
+    };
+    const writes = await page.evaluate("scenario.sent.length");
+    await page.evaluate("scenario.purgeEnabled=true");
+    await click(body+" .sync-row button");
+    await dialogs(3);
+    await click("[data-sync-dialog][open]:last-of-type footer button:nth-child(2)");
+    await dialogs(4);
+    await purgeConfirmation(text("workbench.settings-sync.confirm-history-cleanup",{revision:2}));
+    await close(3); await close(2); await close(1); await close(0);
+    await click("[data-sync-trash]");
+    await dialogs(1);
+    await click(body+" section button:last-of-type");
+    await dialogs(2);
+    await purgeConfirmation(text("workbench.settings-sync.confirm-permanent-cleanup"));
+    await close(1); await close(0);
+    assert.equal(await page.evaluate("scenario.sent.length"),writes);
+    await page.evaluate("scenario.purgeEnabled=false");
     await click("[data-sync-trash]");
     await page.wait(`document.querySelector("${body} section")`);
     assert.equal(await page.evaluate(`document.querySelector("${body} section p").textContent`),text("workbench.settings-sync.keep-until",{time}));
@@ -239,5 +322,46 @@ test("sync settings keep the scope, retained copies, real deletion choices and t
     assert.ok(String(await page.evaluate(`document.querySelector("${body}").textContent`)).includes(text("workbench.settings-sync-projects.apply-recycled")));
     await close(0);
     assert.equal(await page.evaluate("scenario.sent.length"),0);
+
+    // An old receipt must not put an already restored project back in the trash on screen.
+    const row = body+" section";
+    await click("[data-sync-projects]");
+    await dialogs(1);
+    await click(row+" button");
+    await page.wait(`document.querySelector("${row} [role=alert]").textContent.includes("receipt missing")`);
+    await click(row+" button");
+    await page.wait(`scenario.sent.length===2 && document.querySelector("${row} h3").textContent==="Review  📝 新"`);
+    const attempts = await page.evaluate("scenario.sent") as [string,{operation_id:string,recycled:boolean}][];
+    assert.deepEqual(attempts[0],attempts[1]);
+    assert.ok(attempts[0][1].operation_id && attempts[0][1].recycled);
+    assert.equal(await page.evaluate(`document.querySelector("${row} p").textContent`),text("workbench.settings-sync-projects.ok"));
+    assert.equal(await page.evaluate(`document.querySelector("${row} button").disabled`),true);
+    await capture("project");
+    await close(0);
+    await page.evaluate("scenario.failedStatus=true");
+    await click("[data-sync-projects]");
+    await dialogs(1);
+    await click(row+" button");
+    await page.wait(`document.querySelector("${row} [role=alert]")?.checkVisibility()`);
+    assert.equal(await page.evaluate(`document.querySelector("${row} [role=alert]").textContent`),text("workbench.settings-sync-projects.status-unknown"));
+    assert.equal(await page.evaluate(`document.querySelectorAll("${row} button").length`),0);
+    assert.equal(await page.evaluate("scenario.sent.length"),3);
+    assert.equal(await page.evaluate("scenario.reads.filter(path=>path==='/api/settings/projects/p/recycle').length"),2);
+    await close(0);
+    await page.evaluate("scenario.purgeEnabled=true");
+    await click("[data-sync-trash]");
+    await dialogs(1);
+    await click(body+" section button:last-of-type");
+    await dialogs(2);
+    await purgeConfirmation(text("workbench.settings-sync.confirm-project-cleanup"));
+    await capture("purge-project");
+    assert.equal(await page.evaluate("scenario.sent.length"),3);
+    // Only the synthetic paired device receives the confirmed request.
+    await click("[data-sync-dialog][open]:last-of-type footer button:first-child");
+    await dialogs(1);
+    assert.deepEqual(await page.evaluate("scenario.sent.at(-1)"),["/api/sync/purge-trash",{
+      namespace:JSON.stringify([PROJECTS_CONTRACT_ID,"projects"]),key:"Spring 📝",revision:4,confirm:true,
+    }]);
+    await close(0);
   }
 });

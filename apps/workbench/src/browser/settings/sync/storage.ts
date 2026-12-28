@@ -29,6 +29,7 @@ interface Trash {
   items: {
     key: string;
     title?: string;
+    project: boolean;
     expiresAt: number;
     namespace: string;
     revision: number;
@@ -162,7 +163,11 @@ export function historyViews(
                           : [[readText(view.value === null ? "workbench.settings-sync-history.restore-deletion" : "workbench.settings-sync-history.restore-current"),
                             async () => { await act(() => request("/history/restore", { ...value, operationId }, "POST"), { propagate: true }); close(); }]];
                       if (view.permanentCleanup === true && actions.length)
-                        actions.push([readText("workbench.settings-sync.permanent-cleanup"), () => confirmPermanent(async () => { await act(() => request("/history/purge", { ...value, confirm: true }, "POST"), { propagate: true }); close(); })]);
+                        actions.push([readText("workbench.settings-sync.permanent-cleanup"), () => confirmPermanent(
+                          view.key,
+                          readText("workbench.settings-sync.confirm-history-cleanup", { revision: globalThis.numberArg(view.revision, "decimal") }),
+                          async () => { await act(() => request("/history/purge", { ...value, confirm: true }, "POST"), { propagate: true }); close(); },
+                        )]);
                       else if (view.permanentCleanup !== true)
                         body.append(node("p", "settings-muted", readText("workbench.settings-sync-history.permanent-cleanup-not-available-yet-retained-content-still")));
                       const preview = sheet("workbench.settings-sync-history.cloud-history", body, actions);
@@ -217,10 +222,14 @@ export function historyViews(
         );
         if (response.permanentCleanup === true) {
           const purge = button("workbench.settings-sync.permanent-cleanup", () =>
-            confirmPermanent(async () => {
-              await act(() => request("/purge-trash", { namespace, key, revision, confirm: true }, "POST"), { propagate: true });
-              if (space() === spaceId) remove();
-            }),
+            confirmPermanent(
+              key,
+              readText(item.project ? "workbench.settings-sync.confirm-project-cleanup" : "workbench.settings-sync.confirm-permanent-cleanup"),
+              async () => {
+                await act(() => request("/purge-trash", { namespace, key, revision, confirm: true }, "POST"), { propagate: true });
+                if (space() === spaceId) remove();
+              },
+            ),
           );
           purge.disabled = item.canPurge === false;
           if (purge.disabled) purge.title = readText("common.error.team-policy-denied");

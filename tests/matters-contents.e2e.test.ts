@@ -159,29 +159,57 @@ test("a linked folder belongs to one work item and remains available from that i
     await click("#mt-contents [data-ref-close]");
   });
 
-  await t.test("a work item still opens and reopens its own contents without a toolbar entry", async () => {
+  await t.test("a lightweight matter opens inline and reopens its own preview without a toolbar entry", async () => {
+    await selectMatter(browser, item.item_id, name);
+    const line = ".mt-face > .mt-line";
+    const heading = `.mt-face [data-stop=now] [data-mt-refs="${item.item_id}"]`;
+    const inline = `document.querySelector('.mt-face [data-mt-ask="${item.item_id}"]')?.checkVisibility()`;
+    const open = "document.querySelector('#mt-contents[data-pinned][open] [data-ref-add]')?.disabled === false";
+    const checkInline = async () => {
+      await waitFor(inline);
+      assert.equal(await evaluate("!!document.querySelector('[data-side-tool=item-contents]')"), false);
+      assert.equal(await evaluate("!!document.querySelector('[data-side-block=item-contents] [data-ic-add]')?.checkVisibility()"), false);
+      assert.equal(await evaluate("!!document.querySelector('#mt-contents[open]')"), false);
+      await settled();
+      await centered(line);
+    };
+    const showPreview = async () => {
+      await click(heading);
+      await waitFor(open);
+      assert.equal(await evaluate("document.querySelector('#mt-owner').textContent"), name);
+      assert.equal(await evaluate(inline), true);
+      await settled();
+      await centered(line);
+    };
+    await checkInline();
+    await showPreview();
+    await shot("11-matter");
+    await click("#mt-contents [data-ref-close]");
+    await checkInline();
+    await showPreview();
+    await browser.reloadPage();
+    await foldConversation(browser);
+    await checkInline();
+    await showPreview();
+    await shot("restored-item");
+    await click("#mt-contents [data-ref-close]");
+  });
+
+  await t.test("plugin matters keep the item name and add action in the shared right column", async () => {
+    const name = "检查周六放映会的入场路线";
+    const { item } = await web.post<{ item: { item_id: string } }>(api("items/create"), {
+      create_as: { kind: "todo_item", name }, request_id: "column-todo",
+    });
+    await evaluate("document.dispatchEvent(new Event('molis-work:plugins-changed'))");
+    await waitFor(`!!document.querySelector('[data-ml-pick="${item.item_id}"]')`);
     await selectMatter(browser, item.item_id, name);
     const opened = `document.querySelector('[data-side-block="item-contents"] [data-ic-add="${item.item_id}"]')?.checkVisibility()`;
     await waitFor(opened);
     assert.equal(await evaluate("!!document.querySelector('[data-side-tool=item-contents]')"), false);
-    await settled();
-    await centered(".ml-item-page-head");
-    await shot("11-matter");
-    await click('[data-side-block="item-contents"] [data-side-close]');
-    await waitFor(`!${opened} && document.querySelector('[data-item-page-contents]')?.checkVisibility()`);
-    await settled();
-    await centered(".ml-item-page-head");
-    await click("[data-item-page-contents]");
-    await waitFor(opened);
-
     await browser.reloadPage();
     await foldConversation(browser);
-    const reopen = "document.querySelector('[data-item-page-contents]')?.checkVisibility()";
-    await waitFor(`document.querySelector('.ml-item-page-head')?.checkVisibility() && (${opened} || ${reopen})`);
-    if (await evaluate(reopen)) await click("[data-item-page-contents]");
     await waitFor(opened);
     await settled();
-    await centered(".ml-item-page-head");
     const headerFits = () => evaluate(`(() => {
       const button = document.querySelector('[data-ic-add="${item.item_id}"]');
       const title = button.parentElement.querySelector('strong');
@@ -192,7 +220,7 @@ test("a linked folder belongs to one work item and remains available from that i
         && !!button.ariaLabel && button.title === button.ariaLabel;
     })()`);
     assert.ok(await headerFits(), "the item name and add action both fit in the restored column");
-    await shot("restored-item");
+    await shot("restored-plugin");
     await browser.setViewport(800, 860);
     await settled();
     assert.ok(await headerFits(), "the item name can wrap beside the add action in a narrow column");

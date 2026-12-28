@@ -22,7 +22,8 @@ export async function listChildren(port: Subagents, runs: readonly AgentRunRef[]
   return port.listForRuns ? port.listForRuns(runs) : (await Promise.all(runs.map(run => port.list(run)))).flat();
 }
 
-/** A background child can outlive the parent's last turn. Include all rounds, even when the parent already replied. */
+/** A background child can outlive the parent's last turn. Include all rounds, even when the parent already replied,
+ * skipping recovered `reconcile-required` children without a queued reservation (they have no live process to cancel). */
 export async function pendingChildren(host: AgentHost, members: readonly StoredWork[]) {
   const tasks = await Promise.all(members.map(async work => {
     if (!work.session_id || work.executor.kind !== "assistant" || work.archived || work.delegated_by?.taken_back_at) return [];
@@ -31,7 +32,7 @@ export async function pendingChildren(host: AgentHost, members: readonly StoredW
     await checkAssistantOwner(adapter, work);
     const session = await adapter.readSession(sessionRef(work));
     const children = await listChildren(port, session.runs);
-    return children.filter(child => child.state === "running" || child.queued || child.queue_unconfirmed || child.state === "reconcile-required")
+    return children.filter(child => child.state === "running" || child.queued || child.queue_unconfirmed)
       .map(child => ({ work, child, port }));
   }));
   return tasks.flat();

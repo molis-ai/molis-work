@@ -73,12 +73,19 @@ test("ASC-62 the first key: refused under its field, rate limited with when it c
   await setValue("[data-model-api-key]", throttled);
   assert.equal(await evaluate("document.querySelector('[data-model-key-error]')"), null);
   // A 429: the service's side, both causes, and when it checks again by itself; still nothing saved.
+  const started = await evaluate<number>("Date.now()");
   await click("[data-model-save-check]");
   await waitFor("!document.querySelector('[data-model-limited]').hidden", 30_000);
+  const ended = await evaluate<number>("Date.now()");
   const limited = await evaluate<{ title: string; body: string; step: string }>(`({ title: document.querySelector('[data-model-limited] strong').textContent,
     body: document.querySelector('[data-model-limited] p').textContent, step: document.querySelector('[data-connection-progress]').dataset.state })`);
   assert.match(limited.title, /请求过多或额度已用完/);
-  assert.match(limited.body, /服务暂时限流。保持此页面打开且不改配置，约 1 分钟后（[^）]+）会自动重查/);
+  // The request may span a minute boundary. Both labels must reflect the actual one-minute retry delay.
+  const expected = await evaluate<string[]>(`[${started}, ${ended}].map(at => globalThis.t.text(
+    "workbench.settings-models.services-side-not-something-typed-wrong-checks-again", {
+      minutes: 1, time: globalThis.t.text("common.generated.formatted", { value: { kind: "date", at: new Date(at + 60_000).toISOString(), style: "time" } })
+    }))`);
+  assert.ok(expected.includes(limited.body));
   assert.equal(limited.step, "hold");
   assert.equal(/还未保存/.test(limited.body), false, "what was kept is said once, on the status line");
   assert.deepEqual(await providers(), []);
@@ -290,6 +297,12 @@ test("Home 插件页打开模型设置，经过账号连接和关闭再打开都
   await waitFor("document.querySelector('[data-home-model-content] [data-connector-auth=model-api]')?.checkVisibility()");
   await click("[data-home-model-back]");
   const restored = field + "?.value === 'draft-input' && document.querySelector('[data-home-model-status]').hidden";
+  await waitFor(restored);
+  // Navigating to /settings/subscription inside the modal preserves unsaved model drafts on Back.
+  assert.equal(await open("/settings/subscription"), false);
+  await waitFor("document.querySelector('[data-home-model-content] [data-subscription-settings]')?.checkVisibility()");
+  assert.equal(await evaluate("location.pathname"), "/plugins/" + SHELF_PLUGIN_ID);
+  await click("[data-home-model-back]");
   await waitFor(restored);
   await click("[data-home-model-close]");
   await waitFor("!document.querySelector('[data-home-model-settings]').open");
@@ -899,6 +912,12 @@ test("Home reuses the model panel, recovers a detached credit read and revalidat
   await reopen(true);
   assert.equal(await evaluate("homeReads.length"), 3);
   await evaluate("finishHome(2)");
+  // Clicking the real Manage Subscription anchor stays inside the Home modal and reuses the model panel on Back.
+  await click("[data-home-model-content] [data-managed-subscribe]");
+  await waitFor("document.querySelector('[data-home-model-content] [data-subscription-settings]')?.checkVisibility()");
+  assert.equal(await evaluate("location.pathname"), "/plugins/" + SHELF_PLUGIN_ID);
+  await click("[data-home-model-back]");
+  await waitFor(loaded + " && homeCard.isConnected");
 });
 
 test("default and undo reconcile fallback without replacing an unfinished judgment key", async t => {

@@ -1,8 +1,9 @@
-import type {} from "@molis-ai/molis-work-plugin-sdk";
+import type { DirectoryPageQuery } from "@molis-ai/molis-work-plugin-sdk";
 import { isAbortError, pressOver } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { markRecordText } from "@molis-ai/molis-work-plugin-sdk/open-record";
 import type { UiPluginClientHost } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { RefreshEvent } from "@molis-ai/molis-work-contracts/platform/refresh";
+import { FEED_PLUGIN_ID } from "../constants.js";
 import { feedStage, feedSurface } from "./stage.js";
 import { feedSources } from "./sources.js";
 import { feedRules } from "./rule-authoring.js";
@@ -45,7 +46,7 @@ export interface FeedPage {
   refresh(notice?: RefreshEvent | "more"): Promise<void>;
   refreshSubject(kind: "feed_item" | "source", id: string): Promise<void>;
   flushMessages(): void;
-  select(id: string, intent?: string, panel?: string): void;
+  select(id: string, intent?: string, panel?: string, directory?: DirectoryPageQuery): void;
   error(error: unknown, element?: HTMLElement | null): void;
 }
 
@@ -127,6 +128,7 @@ function bindFeedEvents(
   rules: ReturnType<typeof feedRules>,
 ): void {
   const { root, scope } = host;
+  let itemTab = false;
   const unsubscribe = host.onRefresh?.(event => {
     if (event.signal.aborted) return;
     return page.refresh(event).catch(error => { if (!event.signal.aborted) page.error(error); });
@@ -143,11 +145,19 @@ function bindFeedEvents(
   });
   if (unbindRecord) scope.own(unbindRecord);
   page.listen("molis-work:select-item" as keyof HTMLElementEventMap, event => {
-    const detail = (event as CustomEvent<{ itemId?: string | null; view?: string; panel?: string; intent?: string }>).detail;
+    const detail = (event as CustomEvent<{ itemId?: string | null; view?: string; panel?: string; intent?: string; directory?: DirectoryPageQuery }>).detail;
     if (!detail) return;
     event.preventDefault();
     // A source opened from elsewhere (search, the running panel, a notification) is chosen as in the source menu, and names its tab.
     const source = page.all("[data-feed-task]").find(node => detail.itemId && node.dataset.feedTask === detail.itemId);
+    itemTab = typeof detail.itemId === "string" && !source;
+    if (detail.directory) {
+      const id = detail.directory.filters?.find(choice => choice.id === "source")?.value;
+      page.select(id ?? detail.view ?? "all", "open", "messages", detail.directory);
+      // The source is the tab's view. Restore it with the rest of the query on the next visit.
+      if (page.selection !== detail.view) host.openView({ surface: "workbench", id: page.selection, intent: "select" });
+      return;
+    }
     page.select(source ? detail.itemId! : detail.view ?? "all", detail.intent, detail.panel);
     if (source) host.recordSelected?.(detail.itemId!, source.querySelector("strong")?.textContent || "Feed");
     else if (typeof detail.itemId === "string") void stage.open(detail.itemId).catch(error => page.error(error));
@@ -159,6 +169,8 @@ function bindFeedEvents(
     void (async () => {
       if (await rules.click(target)) return;
       if (await sources.click(target, event)) { if (target.closest('button[data-feed-view="rules"]')) rules.hydrate(true); return; }
+      // Returning from a record tab must also move the workbench selection off that record.
+      if (itemTab && target.closest("[data-feed-collapse]")) { host.openPlugin(FEED_PLUGIN_ID); return; }
       await stage.click(target, event);
     })().catch(error => page.error(error));
   });
@@ -185,13 +197,14 @@ export default function feedClient(host: FeedHost): void {
   const [refresh, flushMessages, isRefreshBusy, setMessagesStale] = createFeedRefresh(host, page, stage, rules, refreshErrors, setDrawingSignal);
   page.refresh = refresh;
   page.flushMessages = flushMessages;
-  page.select = (id, intent = "restore", panel) => {
+  page.select = (id, intent = "restore", panel, directory) => {
     if (host.mount?.surface === "workbench" && !page.all("[data-feed-task]").some(node => node.dataset.feedTask === id)) id = "all";
     // A change of selection cancels this page's reads. The page document is the same whichever view is selected, so a
     // refresh it cancels reads again: a change announced from outside meanwhile is still drawn.
-    const changed = stage.syncPlace() || id !== page.selection;
+    const changed = stage.syncPlace() || id !== page.selection || Boolean(directory);
     const interruptedRefresh = changed && isRefreshBusy();
     if (changed) { page.change(); stage.resetPage(); stage.clearFocus(); }
+    if (directory) stage.showDirectory(directory);
     page.selection = id;
     if (panel) page.panel = panel;
     else if (intent !== "restore") page.panel = "messages";

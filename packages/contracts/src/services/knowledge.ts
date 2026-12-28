@@ -88,7 +88,7 @@ export interface KnowledgeListEntry {
 export interface KnowledgeListRequest { plugins?: string[]; kinds?: string[]; limit?: number; offset?: number; related_to?: string }
 /** Newest first, or with `related_to` those that hold some of its words first. `total`/`sources` count the authorized indexed catalog snapshot; returned bounded pieces additionally check current owner state, so a page may hold fewer than `limit`, or none, with more to come: go on from `next_cursor` (the next `offset`) until it is null. `more`: this is not all of it, because pages follow or a source is still being listed for the first time. */
 export interface KnowledgeListResponse { pieces: KnowledgeListEntry[]; total: number; sources: Array<{ plugin_id: string; plugin_title: string; count: number }>; more: boolean; next_cursor: number | null }
-/** One piece in a round's catalog (§6.4): its card's words and the subject to copy as it is, never its text. */
+/** One piece in a round's catalog (§6.4): its card's words and project ref, never its text. */
 export function knowledgeCatalogLine(piece: KnowledgeListEntry): string {
   const { ref, title, plugin_title, sections, brief } = piece;
   return JSON.stringify({ ref, title, plugin_title, sections, brief });
@@ -310,7 +310,7 @@ export interface KnowledgeCardsResponse { cards: KnowledgeCardRecord[]; total: n
 /** Edit a card; `adopt` takes organizing's suggestion for those fields instead (and they become organizing's again). */
 export interface KnowledgeEditRequest { subject: ActionSubject; title?: string; brief?: string; keywords?: string[]; adopt?: KnowledgeEditableField[] }
 export interface KnowledgeExcludeRequest { subject: ActionSubject; excluded: boolean }
-/** Organize these pieces again (all of the project's when none are named); `confirm_over_quota` allows one more day's worth. */
+/** Organize the selected pieces again. Omit subjects to retry failed or over-quota items. An empty selection does nothing. `confirm_over_quota` allows one more day's worth. */
 export interface KnowledgeOrganizeRequest { subjects?: ActionSubject[]; confirm_over_quota?: boolean }
 export interface KnowledgeOrganizeResponse { queued: number; quota: KnowledgeQuota }
 export interface KnowledgeReceiptsRequest { subject?: ActionSubject; limit?: number; offset?: number }
@@ -441,7 +441,7 @@ export const knowledgeManageActions = {
     output_schema: { type: "object", properties: { cards: { type: "array", items: cardRecord }, total: count, quota, model_ready: { type: "boolean" }, listing: { type: "boolean" } },
       required: ["cards", "total", "quota", "model_ready", "listing"] } } } as ActionDefinition<KnowledgeCardsRequest, KnowledgeCardsResponse>,
   edit: { capability_id: "knowledge.card.edit", operation: "command", action: { ...manage,
-    title: "Edit a material card", description: "Edit a card's title, summary or keywords, or accept suggested changes. Subsequent organization preserves edited fields.",
+    title: "Edit a material card", description: "Edit a card's title, summary or keywords, or accept suggested changes. Automatic updates resume for accepted fields. Other manual edits are preserved.",
     input_schema: inputSchemaFor<KnowledgeEditRequest>()({ type: "object", properties: { subject: ACTION_SUBJECT_SCHEMA, title: { type: "string", minLength: 1, pattern: "\\S" },
       brief: { type: "string" }, keywords, adopt: editable }, required: ["subject"] }),
     output_schema: cardRecord } } as ActionDefinition<KnowledgeEditRequest, KnowledgeCardRecord>,
@@ -450,7 +450,7 @@ export const knowledgeManageActions = {
     input_schema: inputSchemaFor<KnowledgeExcludeRequest>()({ type: "object", properties: { subject: ACTION_SUBJECT_SCHEMA, excluded: { type: "boolean" } }, required: ["subject", "excluded"] }),
     output_schema: cardRecord } } as ActionDefinition<KnowledgeExcludeRequest, KnowledgeCardRecord>,
   organize: { capability_id: "knowledge.organize", operation: "command", action: { ...manage,
-    title: "Reorganize materials", description: "Queue the selected materials, or all if unspecified, for the project's text model to regenerate cards and outlines. Preserve human edits. After today's allowance runs out, require confirmation for another day's worth.",
+    title: "Reorganize materials", description: "Queue the selected materials, or retry failed and over-quota materials if subjects is omitted. An empty list does nothing. Use the project's text model to regenerate cards and outlines. Preserve human edits. After today's allowance runs out, require confirmation for another day's worth.",
     input_schema: inputSchemaFor<KnowledgeOrganizeRequest>()({ type: "object", properties: { subjects: { type: "array", items: ACTION_SUBJECT_SCHEMA }, confirm_over_quota: { type: "boolean" } } }),
     output_schema: { type: "object", properties: { queued: count, quota }, required: ["queued", "quota"] } } } as ActionDefinition<KnowledgeOrganizeRequest, KnowledgeOrganizeResponse>,
   receipts: { capability_id: "knowledge.receipts", operation: "query", action: { ...manage, kind: "query" as const, effect: "read" as const,

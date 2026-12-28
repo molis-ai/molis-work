@@ -147,7 +147,7 @@ async function applySurfaceRefresh(
     let nextFocus: HTMLElement | null = focus instanceof HTMLElement && root.contains(focus) ? focus : null;
     const replacementFocus = nextFocus && feedFocusReplacement(nextFocus, next);
     nextFocus = preserveSourceConfigs(page, next, subjects, focus, nextFocus);
-    // The column head itself stays on the page: it says the same after every read, and the workbench's Help button lives in it. A press
+    // The source controls stay on the page: it says the same after every read, and the workbench's Help button lives in it. A press
     // under way there ends on the button it began on, and closing Help finds that button again.
     const head = page.q("[data-feed-source-header]"), nextHead = page.q("[data-feed-source-header]", next);
     preserveSourceChrome(page, next, head, nextHead);

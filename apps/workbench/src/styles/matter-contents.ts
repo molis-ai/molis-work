@@ -4,6 +4,7 @@ export const MATTER_CONTENT_STYLES = `
 .mt-canvas{display:flex;flex-direction:column;flex:1;min-height:0;container:mt-column/inline-size}
 [data-mt-room]>.mt-canvas{margin-inline-end:calc(var(--side-panel-width,320px) + 2 * var(--frame-gap,8px))}
 .mt-title>[data-mt-refs],.mt-list-ref,.mt-step-action,.mt-resource>[data-ref-open]{display:flex;align-items:center;gap:10px;border:0;background:none;color:inherit;font:inherit;text-align:start;cursor:pointer;border-radius:9px}
+.mt-canvas .mt-heading .mt-title{flex:1}
 .mt-title>[data-mt-refs]{padding:0;width:100%;letter-spacing:inherit;justify-content:space-between}
 .mt-title>[data-mt-refs]>span:first-child{min-width:0;overflow-wrap:anywhere}
 .mt-clip{display:inline-flex;align-items:center;justify-content:center;flex:none;width:46px;height:28px;border-radius:9px;color:var(--muted)}

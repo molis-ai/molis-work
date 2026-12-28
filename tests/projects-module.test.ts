@@ -378,3 +378,54 @@ test("113-B1 D-01 / Q5 default initial project plugins come from the UUID list t
   assert.deepEqual(projectsExports.defaultInitialProjectPluginIds(catalog, []), [], "no list means no defaults");
   assert.deepEqual(projectsExports.defaultInitialProjectPluginIds(catalog, ["00000000-0000-4000-8000-0000000000ff"]), [], "an unknown UUID is skipped");
 });
+
+test("P2-14 readSnapshot revision changes when a project plugin is switched off and back on", () => {
+  const directory = realpathSync(mkdtempSync(join(tmpdir(), "molis-work-projects-rev-")));
+  const db = openTestSqlite(":memory:");
+  try {
+    db.pragma("foreign_keys = ON");
+    createProjectsSchema(db);
+    const pages = builtinPluginUuid("pages"), goals = builtinPluginUuid("goals");
+    let sequence = 0;
+    const projects = new ProjectsModule({
+      db,
+      projects_directory: directory,
+      outputs_directory: join(directory, "outputs"),
+      now: () => `2026-12-26T00:00:${String(sequence).padStart(2, "0")}.000Z`,
+      id: (prefix) => `${prefix}-${++sequence}`,
+      plugins: { has: id => id === pages || id === goals, companions: () => [] },
+    });
+    const record = projects.lifecycle.prepareRecord({ display_name: "Revision Project" });
+    projects.lifecycle.register(record, "project.created", LOCAL_PERSON_ACTOR_ID);
+    projects.commands.addProjectPlugin({ project_id: record.project_id, plugin_id: pages, actor_id: LOCAL_PERSON_ACTOR_ID });
+    projects.commands.addProjectPlugin({ project_id: record.project_id, plugin_id: goals, actor_id: LOCAL_PERSON_ACTOR_ID });
+
+    const initial = projects.query.projectPluginMembershipWithRevision(record.project_id);
+    assert.equal(initial.switched_off, undefined);
+    assert.equal(projects.query.partitionPluginMembership(record.project_id).revision, initial.revision);
+
+    // Switching off a plugin updates disabled_at without changing plugins or latest_event_id; revision must flip.
+    assert.equal(projects.commands.setPartitionPluginDisabled(record.project_id, pages, LOCAL_PERSON_ACTOR_ID, true), true);
+    const oneOff = projects.query.projectPluginMembershipWithRevision(record.project_id);
+    assert.deepEqual(oneOff.plugins.slice().sort(), initial.plugins.slice().sort());
+    assert.deepEqual(oneOff.switched_off, [pages]);
+    assert.notEqual(oneOff.revision, initial.revision, "disabling a plugin must change readSnapshot revision");
+
+    assert.equal(projects.commands.setPartitionPluginDisabled(record.project_id, goals, LOCAL_PERSON_ACTOR_ID, true), true);
+    const twoOff = projects.query.projectPluginMembershipWithRevision(record.project_id);
+    assert.deepEqual(twoOff.switched_off, [pages, goals].sort());
+    assert.notEqual(twoOff.revision, oneOff.revision);
+    assert.notEqual(twoOff.revision, initial.revision);
+
+    // Re-enabling both plugins restores switched_off to empty and returns revision to the initial hash.
+    assert.equal(projects.commands.setPartitionPluginDisabled(record.project_id, pages, LOCAL_PERSON_ACTOR_ID, false), true);
+    assert.equal(projects.commands.setPartitionPluginDisabled(record.project_id, goals, LOCAL_PERSON_ACTOR_ID, false), true);
+    const restored = projects.query.projectPluginMembershipWithRevision(record.project_id);
+    assert.equal(restored.switched_off, undefined);
+    assert.notEqual(restored.revision, twoOff.revision);
+    assert.equal(restored.revision, initial.revision, "re-enabling all plugins must restore deterministic revision");
+  } finally {
+    db.close();
+    rmSync(directory, { recursive: true, force: true });
+  }
+});

@@ -34,9 +34,9 @@ export interface MattersHost {
   pluginTitle(surface: string): string;
   /** What is in front of the person now. */
   front(): { readonly surface: string; readonly id: string | null } | null;
-  openPage(): void;
+  openPage(): boolean;
   /** Hands the matter to the Assistant, in a new conversation that belongs to it. */
-  ask(words: string, itemId: string): void;
+  ask(words: string, itemId: string): Promise<boolean>;
   putIn(itemId: string, entries?: readonly MainlineContentEntryView[]): void;
   /** The column at the left, which the line may stand in. Lending it changes nothing the person keeps: given back, it is as they had it. */
   readonly column: { readonly list: HTMLElement | null; isOpen(): boolean; lend(on: boolean): void; changed(run: () => void): void };

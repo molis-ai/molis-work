@@ -1,6 +1,6 @@
 /** Plugin-frame subset of mw-* primitives shared by molis-work-plugin-base.css (102-1). */
 import { SELECT_MENU_STYLES } from "../select-menu-client.js";
-import { BUTTON_STYLES, FIELD_FOCUS, PRIMITIVE_PLUGIN_DIR, PRIMITIVE_PLUGIN_DIR_COMPACT } from "./controls.js";
+import { BUTTON_STYLES, FIELD_FOCUS, FIELD_FOCUS_FORCED_COLORS, PRIMITIVE_PLUGIN_DIR, PRIMITIVE_PLUGIN_DIR_COMPACT } from "./controls.js";
 
 /** Read out, not shown (`.mw-sr-only`): one rule for the workbench's primitives and for a page that does not load them (IM). */
 export const SR_ONLY_STYLES = `.mw-sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}`;
@@ -195,12 +195,16 @@ ${BUTTON_STYLES}
   :is(.mw-input-group, .mw-number):focus-within,
   .mw-input:focus-visible, .mw-textarea:focus-visible, .mw-select:focus-visible,
   .mw-input:focus, .mw-textarea:focus { ${FIELD_FOCUS}; background-color: var(--popover); }
-  :is(.mw-input, .mw-textarea, .mw-select) {
+  :is(.mw-input, .mw-textarea, .mw-select, .mw-select-picker__trigger) {
     &[aria-invalid="true"] {
       border-color: var(--red); background-color: color-mix(in srgb, var(--red) 6%, transparent);
       &:focus-visible { ${CONTAINED_FOCUS_DANGER}; border-color: var(--red); }
     }
     &:disabled { color: var(--faint); border-color: var(--control-border); background-color: transparent; }
+  }
+  :is(.mw-input-group, .mw-number):has([aria-invalid="true"]) {
+    border-color: var(--red); background-color: color-mix(in srgb, var(--red) 6%, transparent);
+    &:focus-within { ${CONTAINED_FOCUS_DANGER}; border-color: var(--red); }
   }
   .mw-input-group .mw-input, .mw-number .mw-input {
     border: 0; outline: 0; min-height: 26px; padding: 0; min-width: 0; background: transparent; box-shadow: none; border-radius: 0;
@@ -208,6 +212,10 @@ ${BUTTON_STYLES}
   .mw-input-group .mw-input:is(:hover, :focus, :focus-visible, [aria-invalid="true"]),
   .mw-number .mw-input:is(:hover, :focus, :focus-visible, [aria-invalid="true"]) {
     border: 0; outline: 0; background: transparent; box-shadow: none;
+  }
+  @media (forced-colors: active) {
+    :is(.mw-input, .mw-textarea, .mw-select, .mw-select-picker__trigger):not(.mw-input-group *, .mw-number *):focus-visible,
+    :is(.mw-input-group, .mw-number):not([data-plain-field]):focus-within { ${FIELD_FOCUS_FORCED_COLORS}; }
   }
 
   .mw-form, .frame-empty.mw-empty, .mw-inset-group, .mw-dir, .mw-dir__list, .mw-dir__body { display: flex; flex-direction: column; }

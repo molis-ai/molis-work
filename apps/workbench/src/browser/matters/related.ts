@@ -215,7 +215,7 @@ export function createMatterContents(host: MattersHost) {
         show(button, true);
         if (id && !event.detail) panel.querySelector<HTMLElement>("[data-ref-close]")?.focus();
       } else if (event.target instanceof Element) {
-        if (event.target.closest("[data-mt-face],[data-mt-way]")) close();
+        if (event.target.closest("[data-mt-face]")) close();
         else if (!narrow() && event.target.closest("[data-mt-start]")) {
           const now = page.querySelector<HTMLElement>("[data-stop=now] [data-mt-refs]");
           if (now && (!pinned || trigger !== now)) show(now, true);

@@ -336,11 +336,13 @@ test("a round whose role changes nothing hands on only to a role another plugin 
   assert.deepEqual([refused, b.taker.started.length], [["refused"], 3]);
 });
 
-for (const again of [false, true]) test(`what a round that changes nothing handed out and that waits for its turn${again ? ", called back," : ""} does not start once the person has it change things there`, { timeout: 60_000 }, async t => {
+for (const [again, able] of [[false, true], [true, true], [false, false]]) test(`what a round that changes nothing handed out and that waits for its turn${again ? ", called back," : ""} does not start once ${able ? "the person has it change things there" : "its plugin can take no work, and that is the reason given"}`, { timeout: 60_000 }, async t => {
   let part = "";
   const told: string[] = [], b = await bench(t, { assistant: [() => LOOK_AT(LOOKER), () => "让它看看。", ...(again ? [() => "看过了。", () => ({ name: "follow-up-delegated-work", input: { work_id: part, text: "再看看" } }), () => "再看看。"] : []), said => { told.push(said); return "没开始。"; }],
     maker: [() => "按钮是蓝的。", () => "别处也是。"] }, { role: { looks: true } });
   b.taker.looks = true;
+  const { notices } = b.store, raise = notices.raise.bind(notices), stuck: string[] = [];
+  t.mock.method(notices, "raise", (...args: Parameters<typeof raise>) => { if (args[0] === "stuck") stuck.push(JSON.stringify(args[2])); return raise(...args); });
   const slots = b.store.dispatchSlots("web-user"), full: string[] = [], fill = () => { full.push(...Array.from({ length: 1000 }, (_, at) => `other-${at}`).filter(one => slots.reserve(one))); };
   if (!again) fill();
   const id = await b.say("看看按钮");
@@ -353,11 +355,12 @@ for (const again of [false, true]) test(`what a round that changes nothing hande
   }
   const waiting = await until(async () => { const one = await b.part(id); return one?.state === "queued" ? one : undefined; }, "its place in line");
   await b.ended(id, again ? 3 : 1);
-  setTo(b, waiting.work_id, "make");
+  if (able) setTo(b, waiting.work_id, "make"); else { const { list } = b.takers; t.mock.method(b.takers, "list", async (...given: Parameters<typeof list>) => (await list(...given)).map(one => ({ ...one, roles: [] }))); }
   for (const one of full) slots.forget(one);
   await b.ended(id, again ? 4 : 2);
   assert.equal(b.taker.started.length, again ? 1 : 0);
   assert.match(told[0]!, /not-started/u, "whoever handed it out is told");
+  assert.match(stuck.join(), able ? /handout-looks/u : /handout-role.*Workshop/u, "and so is the person, with why");
 });
 
 test("naming somebody who is given the work, then or once called back, leaves nothing to say", { timeout: 90_000 }, async t => {

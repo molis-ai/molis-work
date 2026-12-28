@@ -170,8 +170,11 @@ export async function assertLooks(scene: DispatchScene, from: DispatchConversati
     const named = to.role === undefined ? undefined : await roleNamed(scene, from, to.role), { ref } = named ?? {};
     way = ref?.kind === "plugin" ? named!.works?.roles.find(({ role_id }) => role_id === ref.role_id) : undefined;
   } else if (to.part?.taken) {
-    const { taken, space } = to.part, { takers } = await placesOf(scene, from), { mode } = await scene.takers!.read(space, taken);
-    way = mode === null ? undefined : takers.find(({ plugin_id }) => plugin_id === taken.plugin_id)?.roles.find(one => one.mode === mode);
+    const { taken, space, title } = to.part, taker = (await placesOf(scene, from)).takers.find(({ plugin_id }) => plugin_id === taken.plugin_id);
+    // It can take no work now, whatever its conversation is set to.
+    if (!taker?.roles.length) throw refusal.gone(taker?.title ?? title);
+    const { mode } = await scene.takers!.read(space, taken);
+    way = mode === null ? undefined : taker.roles.find(one => one.mode === mode);
   }
   if (!way?.read_only) throw refusal.looks();
 }

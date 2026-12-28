@@ -339,7 +339,7 @@ export const CHART_STYLES = `
   .mw-columns__value {
     position: absolute; inset-block-end: calc(100% + 6px); inset-inline-start: 50%; translate: -50% 0; display: grid; justify-items: center;
     color: var(--ink); font-size: 12px; line-height: 16px; font-style: normal; font-weight: var(--weight-title, 600); white-space: nowrap;
-    opacity: 0; transition: opacity var(--dur-reveal) var(--ease-reveal);
+    opacity: 0; transition: opacity var(--dur-hover) var(--ease-quint);
     small { display: none; color: var(--muted); font-size: 12px; font-weight: var(--weight-body, 400); }
   }
   .mw-columns__plot > li:is([data-current="true"], [data-peak="true"], :hover, :focus-visible) .mw-columns__value { opacity: 1; }

@@ -301,7 +301,7 @@ export const PROJECT_HOME_STYLES = /* @__PURE__ */ (() => {
   .home-cell.is-tinted > .home-cell__body { padding: 14px 18px; border-radius: 14px; background: var(--mist, color-mix(in srgb, var(--ink) 4%, var(--paper))); }
   .home-cell:is(.is-untitled, .is-editing) .mw-first-page__section > h2 { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); }
   .home-edit { position: sticky; inset-block-start: -34px; z-index: 4; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 14px; min-block-size: 48px; padding-block: 8px; background: var(--paper); margin-inline: -16px; padding-inline: 16px; }
-  .home-edit.is-proposal { gap: 8px 14px; } .home-edit__why { flex: 1 1 260px; margin: 0; font-size: 14px; line-height: 22px; text-wrap: pretty; }
+  .home-edit.is-proposal { gap: 8px 14px; } .home-edit__why { flex: 1 1 260px; margin: 0; font-size: 13px; line-height: 22px; text-wrap: pretty; }
   .home-ask { margin-block-start: -18px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; > input { flex: 1 1 220px; } > [role="status"] { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); font-size: 13px; } }
   .home-ask__trouble { flex: 1 0 100%; margin: 0; font-size: 13px; line-height: 20px; color: var(--ink); }
   .home-ask__changes { flex: 1 0 100%; order: 3; display: flex; flex-wrap: wrap; gap: 6px; }
@@ -311,7 +311,7 @@ export const PROJECT_HOME_STYLES = /* @__PURE__ */ (() => {
   .home-draw__broke { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-block-start: 8px; color: var(--muted); font-size: 13px; line-height: 20px; }
   .home-draw__card { margin-block-start: 12px; }
   /* A card of several things: one line each, what can be done about it at the end of its line. */
-  .work-card { container-type: inline-size; min-inline-size: 0; font-size: 14px; line-height: 21px; }
+  .work-card { container-type: inline-size; min-inline-size: 0; font-size: 13px; line-height: 21px; }
   .assistant-work-card { margin-block: 4px 8px; padding: 10px 16px 12px; border-radius: 16px; background: var(--paper); box-shadow: var(--shadow-card, 0 0 0 1px var(--line)); }
   .work-card__head { > div { display: flex; align-items: baseline; gap: 10px; h3 { margin: 0; min-inline-size: 0; font-size: 15px; line-height: 24px; font-weight: var(--weight-title, 600); overflow-wrap: anywhere; } small { flex: none; margin-inline-start: auto; color: var(--muted); font-size: var(--type-note-size, 12px); } }
     > p { margin: 0 0 4px; color: var(--muted); font-size: 13px; line-height: 20px; text-wrap: pretty; } }
@@ -334,12 +334,12 @@ export const PROJECT_HOME_STYLES = /* @__PURE__ */ (() => {
   .home-edit__acts, .home-cell__fields { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
   .home-edit__acts { gap: 6px; }
   .home-cell__head { display: flex; align-items: center; gap: 4px; min-block-size: 32px; margin-block-end: 4px; }
-  .home-cell__title { flex: 0 1 auto; min-inline-size: 0; margin-inline-end: auto; display: flex; align-items: center; gap: 4px; padding: 4px 6px; margin-inline-start: -6px; border: 0; border-radius: 8px; background: none; color: var(--ink); font: inherit; font-size: 14px; line-height: 20px; font-weight: var(--weight-title, 600); text-align: start; overflow-wrap: anywhere; cursor: pointer; &:hover { background: var(--nav-hover); } }
-  .home-cell__title svg { flex: none; inline-size: 14px; block-size: 14px; color: var(--muted); transition: rotate 180ms var(--ease-quint); }
+  .home-cell__title { flex: 0 1 auto; min-inline-size: 0; margin-inline-end: auto; display: flex; align-items: center; gap: 4px; padding: 4px 6px; margin-inline-start: -6px; border: 0; border-radius: 8px; background: none; color: var(--ink); font: inherit; font-size: 13px; line-height: 20px; font-weight: var(--weight-title, 600); text-align: start; overflow-wrap: anywhere; cursor: pointer; &:hover { background: var(--nav-hover); } }
+  .home-cell__title svg { flex: none; inline-size: 14px; block-size: 14px; color: var(--muted); transition: rotate var(--dur-hover) var(--ease-quint); }
   .home-cell__title[aria-expanded="true"] svg { rotate: 180deg; }
   .home-cell__grip { flex: none; display: grid; place-items: center; inline-size: 26px; block-size: 32px; margin-inline-start: -30px; padding: 0; border: 0; border-radius: 8px; background: none; color: var(--muted); cursor: grab; touch-action: none; &:hover { color: var(--ink); background: var(--nav-hover); } }
   .home-cell__grip svg { inline-size: 14px; block-size: 14px; }
-  .home-cell.is-editing > .home-cell__body { opacity: .62; transition: opacity 180ms var(--ease-quint); }
+  .home-cell.is-editing > .home-cell__body { opacity: .62; transition: opacity var(--dur-hover) var(--ease-quint); }
   .home-cell.is-open > .home-cell__body { opacity: 1; }
   .home-cell__options { display: grid; gap: 10px; margin-block: 2px 12px; padding: 12px; border-radius: 12px; background: color-mix(in srgb, var(--ink) 4%, var(--paper)); }
   .home-cell__field { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-inline-size: 0; font-size: var(--type-note-size, 12px); > span:first-child { color: var(--muted); } }
@@ -357,7 +357,7 @@ export const PROJECT_HOME_STYLES = /* @__PURE__ */ (() => {
   .home-add__waiting { margin: 18px 0 0; color: var(--muted); font-size: var(--type-note-size, 12px); line-height: 18px; text-wrap: pretty; }
   .home-add__tile { display: grid; gap: 6px; inline-size: 116px; padding: 0; border: 0; background: none; color: var(--ink); font: inherit; font-size: var(--type-note-size, 12px); line-height: 18px; text-align: start; overflow-wrap: anywhere; align-content: start; cursor: pointer; }
   .home-add__mini { display: flex; align-items: center; justify-content: center; gap: 4px; block-size: 64px; padding: 10px 14px; border-radius: 11px; overflow: hidden; background: color-mix(in srgb, var(--ink) 4%, var(--paper));
-    b { font-size: 22px; font-weight: var(--weight-title, 600); letter-spacing: -.03em; } :is(s, q, u, em, i) { display: block; text-decoration: none; background: color-mix(in srgb, var(--ink) 34%, var(--paper)); }
+    b { font-size: 20px; font-weight: var(--weight-title, 600); letter-spacing: -.03em; } :is(s, q, u, em, i) { display: block; text-decoration: none; background: color-mix(in srgb, var(--ink) 34%, var(--paper)); }
     q { inline-size: 14px; block-size: var(--h); border-radius: 3px 3px 0 0; quotes: none; } u { flex: var(--g); block-size: 10px; &:first-child { background: color-mix(in srgb, var(--ink) 80%, var(--paper)); } &:last-child { background: color-mix(in srgb, var(--ink) 16%, var(--paper)); } }
     s { inline-size: var(--w, 100%); block-size: 4px; border-radius: 2px; } em { flex: 1; block-size: 34px; border-radius: 5px; background: color-mix(in srgb, var(--ink) 18%, var(--paper)); } i { inline-size: 60%; block-size: 4px; border-radius: 2px; background: linear-gradient(90deg, var(--ink) var(--w), var(--line) var(--w)); }
     svg { inline-size: 100%; block-size: 100%; path { fill: none; stroke: var(--ink); stroke-width: 2; vector-effect: non-scaling-stroke; } } }

@@ -430,6 +430,7 @@ export function assistantMemoryTrail(fact: AgentMemoryRecallFact, items: Readonl
       if (item) (context.status === "response-observed" ? used : uncertain).set(key, item);
     }
   }
+  for (const ref of fact.answered ?? []) { const item = view(ref); if (item) used.set(JSON.stringify([ref.memory_id, ref.version]), item); }
   for (const key of used.keys()) uncertain.delete(key);
   const omitted = fact.omitted.flatMap(ref => { const item = view(ref); return item ? [{ ...item, reason: "budget" as const }] : []; });
   // Memories were chosen but no model call was ever prepared with them: nothing says the model saw them.

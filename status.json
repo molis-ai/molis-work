@@ -1,6 +1,6 @@
 {
   "revision": "9290f68a8c722ed313a30bf7b0ccf53fcbf3ded8",
-  "generatedAt": "2026-12-28T15:52:11Z",
+  "generatedAt": "2026-12-28T16:01:22Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 6,
@@ -10340,6 +10340,10 @@
     {
       "number": 4527,
       "title": "修复登录页右上角语言菜单样式和下拉位置"
+    },
+    {
+      "number": 4530,
+      "title": "修复 Jelly 随手记等页面空态偏离窗口中线的问题"
     }
   ]
 }

@@ -235,7 +235,7 @@ export async function roundMaterials(deps: RunDeps, input: PrologueStartInput, i
   if (whole) {
     input.selectPrompt?.(WHOLE_GOAL);
     input.selectPrompt?.(MATERIALS_NOTICE);
-    blocks.push({ text: wholeGoalNote(whole.goal), name: OPENING.goal, label: "agent-goal" });
+    blocks.push({ text: wholeGoalNote(whole), name: OPENING.goal, label: "agent-goal" });
   } else if (goal?.state === "open") {
     input.selectPrompt?.(GOAL_OPEN);
     input.selectPrompt?.(MATERIALS_NOTICE);

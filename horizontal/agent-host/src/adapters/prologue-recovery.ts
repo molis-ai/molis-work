@@ -7,8 +7,7 @@ import { queuedForLater } from "./prologue-execution-reminders.js";
 import { projectHostInput, shownHostInput } from "./prologue-inputs.js";
 import { takenUpAnswer } from "./prologue-questions.js";
 import { readSdkRunEvents, savedRefusal } from "./prologue-refusals.js";
-import { AGENT_STOP_CATEGORIES, type AgentCapabilityWords, type AgentRecoveryReport, type AgentRunRef, type AgentStepOutcome, type AgentSavedHistoryRun, type AgentSavedHistoryView, type AgentHandoffWrite, type AgentSessionRef, type AgentStopCategory } from "@molis-ai/molis-work-contracts/services/agent-host";
-import type { AgentBoardGoal } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { AGENT_STOP_CATEGORIES, type AgentBoardGoal, type AgentCapabilityWords, type AgentRecoveryReport, type AgentRunRef, type AgentStepOutcome, type AgentSavedHistoryRun, type AgentSavedHistoryView, type AgentHandoffWrite, type AgentSessionRef, type AgentStopCategory } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AgentQueuedInput } from "@molis-ai/molis-work-contracts/services/agent-inputs";
 import type { PrologueRestoredSession, PrologueRuntimePort } from "./prologue.js";
 import type { PrologueAdapterPorts, RoundState, SettledStep } from "./prologue-node-kit.js";
@@ -637,7 +636,7 @@ export function conversationPort(deps: Pick<RunDeps, "runtime" | "index" | "stat
       const { session } = await open(ref), board = await boards.read(ref.session_id);
       if (goal.task_id && !board.nodes.some(node => node.id === goal.task_id)) throw agentErrors.collaboration_unknown("The goal's task is not on the conversation board", { key: "workbench.agent-host.error.step-missing" });
       const objective = await session.setObjective(goalObjective(goal, board, ref.session_id, await session.objective(), rules));
-      if (goal.with_open_steps) await wholeGoalChanged(ref.session_id, boardGoal(objective, board, ref.session_id)!.goal);
+      if (goal.with_open_steps) await wholeGoalChanged(ref.session_id, boardGoal(objective, board, ref.session_id)!);
     },
     async closeGoal(ref) {
       const { session } = await open(ref), whole = goalOf(await session.objective())?.with_open_steps;

@@ -48,15 +48,15 @@ export function goalOf(objective: Objective | undefined): AgentGoal | undefined 
 
 /**
  * The tasks a goal of the whole board (`with_open_steps`) is measured by, and how far they are. One holding others is judged by them, and
- * by itself only while they are all over and it is not. One that failed is still wanted until it is put down, or until the same part,
- * sent on after it, succeeded.
+ * by itself only while they are all over and it is not. One that failed is still wanted until it is put down; where the same part was
+ * sent on after it, the later step stands for it.
  */
 export function wholeGoal(board: Board, { set_at = "" }: GoalScope, session: string): { done: number; total: number; open: Node[]; stopped: number } {
   const since = Date.parse(set_at), over = (node: Node) => ENDED_CELL.includes(node.state);
   const within = boardOrder(board).filter(node => !followedOf(node) && !isWorkRoot(node, session) && !handedOver(node, board.ref.id)
     && !(over(node) && (node.endedAtMs ?? 0) <= since));
-  const madeUp = (node: Node) => { const part = partOfStep(node.id); return part !== undefined && within.some(one => partOfStep(one.id) === part && one.state === "succeeded" && one.endedAtMs! > node.endedAtMs!); };
-  const wanted = (node: Node) => !over(node) || node.state === "failed" && !node.abandoned && !madeUp(node);
+  const sentOn = (node: Node) => { const part = partOfStep(node.id); return part !== undefined && board.nodes.findLast(one => partOfStep(one.id) === part) !== node; };
+  const wanted = (node: Node) => !over(node) || node.state === "failed" && !node.abandoned && !sentOn(node);
   const under = (node: Node) => within.filter(one => one.parent === node.id && one.state !== "cancelled");
   const leaves = within.filter(node => !under(node).length), done = leaves.filter(node => node.state === "succeeded").length;
   const open = within.filter(node => wanted(node) && !under(node).some(wanted));
@@ -66,12 +66,12 @@ export function wholeGoal(board: Board, { set_at = "" }: GoalScope, session: str
 }
 
 /** Where a goal of the whole board stands now, whatever the last round made of it. `undefined`: this conversation has none. */
-export function boardGoal(objective: Objective | undefined, board: Board, session: string): { goal: AgentBoardGoal; open: readonly Node[] } | undefined {
+export function boardGoal(objective: Objective | undefined, board: Board, session: string): AgentBoardGoal | undefined {
   const goal = goalOf(objective);
   if (!goal?.with_open_steps) return undefined;
   const { done, total, open, stopped } = wholeGoal(board, scopeOf(objective!), session);
   const state = open.length ? goal.state === "stalled" ? "stalled" : "open" : done ? "met" : goal.state;
-  return { goal: { description: goal.description, state, done, total, open: open.map(node => node.id), stopped }, open };
+  return { description: goal.description, state, done, total, open: open.map(node => node.id), stopped };
 }
 
 const commandLine = ({ command, args = [] }: AgentDoneCheck) => [command, ...args].join(" ");
@@ -85,7 +85,7 @@ export const wholeGoalNote = (goal: AgentBoardGoal | null) => hostNote(WHOLE_GOA
  * count. A goal of the whole board is taken up so in other words too, until it is reached.
  */
 export function goalObjective(goal: AgentGoalInput, board: Board, session: string, held: Objective | undefined, { changed_files, checks_passed: checks, stuck_after }: AgentGoalRules = {}): Parameters<Session["setObjective"]>[0] {
-  const whole = goal.with_open_steps, there = whole && boardGoal(held, board, session)?.goal;
+  const whole = goal.with_open_steps, there = whole && boardGoal(held, board, session);
   const goesOn = whole ? there && there.state !== "met" : held?.description === goal.description && goalOf(held);
   const { before, set_at = new Date().toISOString() } = goesOn ? scopeOf(held!) : {};
   const files = changed_files && (changed_files.paths ?? []);

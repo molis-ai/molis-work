@@ -158,7 +158,7 @@ export function conversationBoardPort(runtime: Runtime, boards: ConversationBoar
       const { plugin, conversation: theirs, handed_on } = known.get(who.id)!;
       others.set(who.id, { ...(plugin ? { plugin } : {}), own: theirs === conversation, part: handed_on === board.ref.id });
     }
-    const goal = boardGoal(await objectiveOf(session), board, session)?.goal;
+    const goal = boardGoal(await objectiveOf(session), board, session);
     const view = conversationBoardView(runtime, board, session, others, id => { const owner = boards.owner(id); return owner?.kind === "conversation" ? owner.session : undefined; }, state?.unconfirmedQueues, await writesOf(board));
     return goal ? { ...view, goal } : view;
   };

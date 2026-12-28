@@ -9,6 +9,7 @@ import { SURFACES_PROVIDER_ID, type HomeBlock, type HomeLayout, type HomeLayoutS
 import { installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { shippedPagePack } from "./fixtures/page-text-packs.js";
 import { landingAt, widthAt } from "../apps/workbench/src/browser/home/arrange.js";
+import { createAsking } from "../apps/workbench/src/browser/home/asking.js";
 import { arrangedBlocks, changesBetween, placesOf, withoutChange } from "../apps/workbench/src/browser/home/proposal.js";
 import { goingHtml, goingTasks } from "../apps/workbench/src/browser/home/going.js";
 import { strokePath } from "../apps/workbench/src/browser/home/ink.js";
@@ -494,4 +495,28 @@ test("ui-04 production project-home.ts entry lazy-mounts custom_page blocks into
 
   handle.dispose();
   assert.equal(groups.querySelector("iframe.home-custom-block__frame"), null, "dispose() tears down mounted custom_page iframes");
+});
+
+test("121-3: a suggested arrangement is listed once however often it is drawn, and only what stood in it when the person agreed was taken", async () => {
+  const blocks: HomeBlock[] = [{ id: "a", kind: "text", body: "" }, { id: "b", kind: "text", body: "" }, { id: "c", kind: "text", body: "" }];
+  const said: string[] = [], saves: HomeBlock[][] = [], ids = (items: readonly { id: string }[]) => items.map(item => item.id).join(" ");
+  const answer = { blocks: [{ ref: "b1", width: 3 }, { ref: "b2", width: 3 }], in_order: false, away: ["b3"], why: "" };
+  const asking = createAsking({
+    records: () => ({ subject: (kind, id) => ({ kind, id }), interaction: list => ({ presented: items => said.push(`${list}: ${ids(items)}`), viewed: () => said.push("viewed"),
+      chosen: (item, index) => said.push(`took ${index} ${item.id}`), dismissed: () => said.push("dismissed") }) }),
+    read: async <Output>() => answer as Output, blocks: () => blocks, places: () => placesOf(blocks.map(block => ({ block, title: block.id, holds: "", empty: false })), []),
+    content: () => undefined, data: () => ({ items: [], project: "" }) as never, put: () => {}, save: next => { saves.push(next); }, reason: String, redraw: () => { asking?.proposal(); }, pressed: () => false, proposed: () => {},
+  });
+  await asking.arrange("排一下");
+  asking.proposal(); asking.proposal();
+  asking.leaveOut(0);
+  assert.deepEqual([said, saves.length], [["home-arrange: changed:a changed:b away:c"], 0], "drawn again and one left out: still one listing, nothing taken");
+  asking.agree();
+  assert.deepEqual(said.splice(0).slice(1), ["took 0 changed:b", "took 1 away:c"]);
+  assert.equal(saves.length, 1);
+  await asking.arrange("再排一下"); await asking.arrange("换一种"); asking.drop(); asking.drop();
+  assert.deepEqual(said.splice(0).filter(line => !line.startsWith("home-arrange")), ["dismissed", "dismissed"], "asked again, then closed: each suggestion is let go once");
+  await asking.arrange("排一下"); for (let left = 0; left < 3; left++) asking.leaveOut(0);
+  asking.dispose();
+  assert.deepEqual([said.at(-1), said.filter(line => line === "dismissed").length, saves.length], ["dismissed", 1, 1], "every change left out is a suggestion not taken");
 });

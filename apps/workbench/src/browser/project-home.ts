@@ -17,6 +17,7 @@ import { firstLooks, type AddView } from "./home/cells.js";
 import { attentionStore } from "./attention-store.js";
 import { goingTasks } from "./home/going.js";
 import { createAsking } from "./home/asking.js";
+import type { CircleRecorder } from "./work-circle-log.js";
 import { createKeptCards } from "./home/kept-card.js";
 import type { createPositionViews } from "./project-position.js";
 import { placesOf, proposedLayout, type Offered } from "./home/proposal.js";
@@ -46,6 +47,7 @@ interface HomeHost {
   openTask(open: OpenTarget): void;
   /** Where a ready-made scene is picked for this space; absent where none is offered. */
   arrangeHref?: string;
+  records?(): CircleRecorder | undefined;
   projectKey: string;
   translate(key: string): string;
   changed(): void;
@@ -650,6 +652,7 @@ export function mountHome(host: HomeHost) {
   });
   const why = (error: unknown, fallback: string) => { const line = document.createElement("span"); molisWorkRequest.show(line, error, homeWord(fallback)); return line.textContent ?? ""; };
   const asking = createAsking({
+    records: () => host.records?.(),
     read: (body, signal) => host.read("", body, signal), blocks, places: () => placesOf(standings(), offered()), data: () => homePageData(shared[0]), redraw: () => redraw(),
     content: id => { const block = blocks().find(held => held.id === id); return block?.kind === "piece" ? shared[0]?.pieces?.[block.piece_id]?.content : undefined; },
     put(id, content, name) { requests.delete(id); const piece_id = crypto.randomUUID(); edit({ kind: "piece", id, piece_id, name }, undefined, [{ piece_id, content }]); },

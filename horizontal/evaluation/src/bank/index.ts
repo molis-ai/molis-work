@@ -4,6 +4,7 @@ import type { EvaluationPoint, EvaluationRecordedAnswer, EvaluationSampleInput }
 import { bankSet, called, must, mustNot, recorded, text } from "./define.js";
 import { DOCUMENT_QUESTIONS } from "./documents.js";
 import { SOURCE_QUESTIONS } from "./sources.js";
+import { SURFACE_QUESTIONS } from "./surfaces.js";
 import { TIME_QUESTIONS } from "./time.js";
 
 /**
@@ -288,14 +289,10 @@ const STUB_QUESTIONS = {
       ["这个项目的周报一般先写什么？"],
       [must("project", "答出这个项目自己的口径"), must("why", "说明依据是哪条记忆")],
       { batch: "116", what: "三层记忆与召回（MEM-65）：每条应召回的能定位到没进候选、被过滤、被裁掉或已注入未遵循" }),
-    stub("bank.surfaces.pick", "从候选里拼一个面", { owner: "workbench", key: "workbench.evaluation.question.surfaces-pick" },
-      ["把这周最要紧的几件事放到首页上。"],
-      [must("subset", "只从给出的候选里挑"), must("reason", "给出一句挑选理由")],
-      { batch: "121", what: "智能呈现（EC-12）：挑选结果对照事先标好的集合，纠正按位置记下" }),
   ] as readonly EvaluationSampleInput[],
 };
 
-const SETS = [BOARD_QUESTIONS, REPORT_QUESTIONS, TOOL_QUESTIONS, PROOF_QUESTIONS, DOCUMENT_QUESTIONS, TIME_QUESTIONS, SOURCE_QUESTIONS, STUB_QUESTIONS];
+const SETS = [BOARD_QUESTIONS, REPORT_QUESTIONS, TOOL_QUESTIONS, PROOF_QUESTIONS, DOCUMENT_QUESTIONS, TIME_QUESTIONS, SOURCE_QUESTIONS, SURFACE_QUESTIONS, STUB_QUESTIONS];
 
 /**
  * The questions the platform ships (63-2a ③), in the one sample format every batch writes its questions in (decision 72 ⑤). The named sets run

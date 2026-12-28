@@ -250,6 +250,7 @@ function mountHomeAndDeferred(
     settingsHref: (section) => route("/settings/" + section),
     ...(project.project_id && project.project_id !== PERSONAL_SPACE_PROJECT_ID ? { arrangeHref: "/onboarding?mode=new-project&project=" + encodeURIComponent(project.project_id) } : {}),
     offers: (offerHost) => createHomeOffers({ ...offerHost, records: refs.workRecords ?? undefined }),
+    records: () => refs.workRecords ?? undefined,
     projectKey: project.project_id,
     translate: readText,
     receipt: showToast,

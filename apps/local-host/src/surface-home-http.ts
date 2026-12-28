@@ -7,7 +7,7 @@ import { ActionError, LOCAL_PERSON_ACTOR_ID, READ_ONLY_EFFECTS, actionResultSubj
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { PRESENTATION_FORM_KINDS } from "@molis-ai/molis-work-contracts/platform/presentation";
 import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
-import { HOME_PLATFORM_BLOCKS, SURFACES_PROVIDER_ID, homeLayoutActions, type HomeBlock, surfaceCompositionActions, type HomeLayoutSave, type HomeLayoutState, type HomeCardItem, type HomeViewOffer, type HomePiece, type HomePieceContent, type SurfaceBlockRequest, type SurfaceHomeEnable, type SurfacePluginCard } from "@molis-ai/molis-work-contracts/services/surface-composition";
+import { HOME_PLATFORM_BLOCKS, SURFACES_PROVIDER_ID, homeLayoutActions, type HomeBlock, surfaceCompositionActions, type HomeLayoutSave, type HomeLayoutState, type HomeCardItem, type HomePiece, type HomePieceContent, type SurfaceBlockRequest, type SurfaceHomeEnable, type SurfacePluginCard } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import type { HomeArrangeAsk, HomeDrawAsk, HomeFiguresAnswer, HomeLayoutAnswer, HomeOffersAnswer, SurfaceHomeDisplay } from "@molis-ai/molis-work-design-system";
 import { canonicalJsonText, isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import { createHomeLayouts, startSurfaceRead } from "@molis-ai/molis-work-service-surfaces";
@@ -38,7 +38,7 @@ import { composeSurface, displayValues, preparePositionPlacement, projectSurface
 import { createHomeAssist, draftHomeAction, homePageActions } from "./surface-home-assist.js";
 import { HOME_PICTURE_PATH, homePicture, keepHomePicture, readHomePictureBody, releaseHomePictures, sendHomePicture } from "./surface-home-pictures.js";
 import { readLocalWebBody, sendLocalWebJson, sendLocalWebRefusal, writeLocalJson } from "./web-http.js";
-import { projectRoutePrefix, readProjectUi, type ProjectRequestContext } from "./web-project-context.js";
+import { projectRoutePrefix, type ProjectRequestContext } from "./web-project-context.js";
 
 // --- Recent events read ---
 
@@ -676,7 +676,9 @@ export function projectSurfaceHome(host: LocalHost<MolisWorkProjectRuntime>, own
           sample.assertCurrent();
           const words = grantSurfaceHomeText(sample, display, context.textScope);
           const layout = intent.slice ? undefined : await layoutCall<Record<string, never>>(homeLayoutActions.read, {}).catch(error => { words.release(); throw error; });
-          try { deliverCurrent({ ...display, ...(words.text.length ? { surface_text: words.text } : {}), ...(layout ? { layout, ...shownPieces(layout) } : {}) }); }
+          // What the plugins running here draw themselves comes with the whole page: where one stands, and how tall, is known before its frame is.
+          const views = intent.slice ? {} : { views: context.catalog.entries.flatMap(entry => entry.homeViews) };
+          try { deliverCurrent({ ...display, ...views, ...(words.text.length ? { surface_text: words.text } : {}), ...(layout ? { layout, ...shownPieces(layout) } : {}) }); }
           catch (error) { words.release(); throw error; }
         } else if (intent.kind === "correct") {
           deliverCurrent(await correctSurfacePosition(sample, context, { kind: "home" }, sample.description.groups, intent.correction, displayValues(sample, client, caller, transport)));
@@ -697,12 +699,6 @@ const HOME_SURFACE_CLICK_PATH = HOME_SURFACE_PATH + "/click";
 export const isSurfaceHomePath = (pathname: string) => pathname === HOME_SURFACE_PATH || pathname === HOME_SURFACE_CLICK_PATH || pathname === HOME_PICTURE_PATH;
 /** An arrangement carries what the person drew and what was made for them, so it may be far larger than a click. */
 const HOME_BODY_BYTES = 8 * 1024 * 1024;
-
-/** Every `home` view of the plugins running here, by the title each has in the page's language. */
-async function homeViewOffers(context: ProjectRequestContext): Promise<HomeViewOffer[]> {
-  const { directory } = await readProjectUi(context);
-  return directory.flatMap(({ plugin_id, ui }) => ui.views.filter(view => view.slot === "home").map(({ view_id, title, home_height }) => ({ plugin_id, view_id, title, height: home_height ?? "medium" })));
-}
 
 export async function handleSurfaceHomeHttp(context: ProjectRequestContext): Promise<boolean> {
   const { request, response, url, localHost, hostReference, options } = context;
@@ -740,10 +736,8 @@ export async function handleSurfaceHomeHttp(context: ProjectRequestContext): Pro
       sendLocalWebJson(response, 200, { released: true }); return true;
     }
     const intent = homeIntent(body, click);
-    // What the plugins here draw themselves comes with the whole page: where one stands, and how tall, is known before its frame is.
-    const views = intent.kind === "read" && !intent.slice ? { views: await homeViewOffers(context) } : {};
     const delivered = await withPositionOfferWindow(scope, intent.kind === "click" && isPlacementKind(intent.target.kind), window =>
-      localHost.surfaceHome(hostReference, intent, projectRoutePrefix(options), disconnected.signal, result => sendLocalWebJson(response, 200, intent.kind === "read" ? { ...result as object, ...views } : result), window));
+      localHost.surfaceHome(hostReference, intent, projectRoutePrefix(options), disconnected.signal, result => sendLocalWebJson(response, 200, result), window));
     if (!delivered) throw new ActionError("actions.unavailable", "Project not open", { text_key: "workbench.local.error.open-project" });
   } catch (error) {
     if (!response.destroyed) sendLocalWebRefusal(response, error);

@@ -95,6 +95,36 @@ test("91B-3 Lingguang: several sparks are picked in the list, a failed save is r
   assert.deepEqual(await evaluate("[...document.querySelectorAll('[data-lingguang-one]')].map(part => part.checkVisibility())"), [false, false, false, false]);
   await click("[data-lingguang-back]");
 
+  await waitFor(`document.querySelector('${row(lamp)}')?.checkVisibility()`);
+  await click(row(lamp));
+  await waitFor(seen("[data-lingguang-body]"));
+  await browser.click("[data-directory-toggle]");
+  await browser.waitFor(`document.querySelector('[data-dir-owner="${id}"] [data-dir-search]')?.checkVisibility()`);
+  await evaluate(`{
+    const request = window.molisWorkRequest;
+    window.molisWorkRequest = Object.assign(async (url, init) => {
+      if (init?.method === "POST" && String(url).endsWith("/sparks/${lamp.id}")) {
+        window.molisWorkRequest = request;
+        await new Promise(resolve => window.releaseSparkSave = resolve);
+      }
+      return request(url, init);
+    }, request);
+  }`);
+  const rename = async (text: string) => {
+    await click("[data-lingguang-title]");
+    await evaluate("document.querySelector('[data-lingguang-title]').select()");
+    await frameCommand("Input.insertText", { text });
+    await waitFor(`document.querySelector('[data-lingguang-title]').value === ${JSON.stringify(text)}`);
+  };
+  await rename("Lamp");
+  await browser.click(`.mw-text-dir__group[data-directory-place="${id}"]`);
+  await waitFor("typeof window.releaseSparkSave === 'function'");
+  await rename("The lamp at dusk");
+  await evaluate("window.releaseSparkSave()");
+  await waitFor(`document.querySelector('${row(lamp)}')?.checkVisibility() && !${seen("[data-lingguang-body]")}`);
+  assert.equal((await api("/sparks/" + lamp.id)).spark.title, "The lamp at dusk");
+  await browser.click("[data-directory-toggle]");
+
   // A save that failed says so beside the title and goes again from there; the words stay in the field.
   await waitFor(`document.querySelector('${row(lamp)}')?.checkVisibility()`);
   await click(row(lamp));

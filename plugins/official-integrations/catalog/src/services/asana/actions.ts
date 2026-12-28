@@ -49,15 +49,17 @@ const read = serviceAction("asana.task.read", {
   account: { ...account, scopes: ["tasks:read", "stories:read"] }, effect: "read",
   input: objectSchema({ task: segment, cursor }, ["task"]),
   output: objectSchema({ ...detail.properties, comments: arraySchema(comment), next_cursor: cursor }),
-}, async ({ task }, { request, cursor }) => {
+}, async ({ task }, { request, cursor, refuse }) => {
   const path = "/api/1.0/tasks/" + encodeURIComponent(task);
   const offset = cursor.read();
   const { data: { data: { gid, name, completed, notes } } } = await request(path + "?opt_fields=name,completed,notes",
     { response: objectSchema({ data: detail }) });
+  if (gid !== task) return refuse("upstream");
   const params = new URLSearchParams({ opt_fields: "resource_subtype,text", limit: "100" });
   if (offset) params.set("offset", offset);
   const { data } = await request(path + "/stories?" + params, { response: objectSchema({ data: arraySchema(story) }) });
   const next = Reflect.get(data, "next_page");
+  if (next != null && (!isRecord(next) || typeof next.offset !== "string" || !next.offset || next.offset === offset)) return refuse("upstream");
   return { gid, name, completed, notes,
     comments: data.data.filter(row => row.resource_subtype === "comment_added").map(({ gid, text }) => ({ gid, text })),
     next_cursor: isRecord(next) && typeof next.offset === "string" ? cursor.next(next.offset) : null };
@@ -103,7 +105,11 @@ const update = serviceAction("asana.task.update", {
   input: objectSchema({ data: { ...objectSchema({
     actions: { ...arraySchema({ ...edit, additionalProperties: false }), minItems: 1, maxItems: 1 },
   }), additionalProperties: false } }), output: receipt,
-}, deliver);
+}, async (input, call) => {
+  const saved = await deliver(input, call);
+  if (input.data.actions[0]!.relative_path !== "/tasks/" + saved.gid) return call.refuse();
+  return saved;
+});
 
 const post = objectSchema({
   method: { type: "string", const: "post" }, relative_path: { type: "string", pattern: "^/tasks/[0-9]+/stories$" },

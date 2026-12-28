@@ -12,7 +12,7 @@ const metadata = objectSchema({ ...hit.properties, ".tag": str });
 const file = objectSchema({ id: str, name: str, path_display: str });
 const post = { path: "/2/files/search_v2", fixed: {}, parameters: ["query"], cursor_path: "/2/files/search/continue_v2" };
 const search = serviceAction("dropbox.file.search", {
-  title: "Search Dropbox files", description: "Find files by name or content. Dropbox returns up to 10,000 matches including folders.",
+  title: "Search Dropbox files", description: "Find files by name or content. Folders count toward Dropbox's 10,000-match limit. Only files are returned.",
   title_text: { key: "dropbox.file.search" }, description_text: { key: "dropbox.file.search.description" },
   account: { ...account, scopes: ["files.metadata.read"], post }, effect: "read", finds: true, result_items: { list: "items", id: "id", title: "name" },
   input: objectSchema({ query: str, cursor }, ["query"]), output: objectSchema({ items: arraySchema(hit), next_cursor: cursor }),

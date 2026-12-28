@@ -59,9 +59,10 @@ const rename = serviceAction("google-drive.file.rename", {
   title_text: { key: "google-drive.file.rename" }, description_text: { key: "google-drive.file.rename.description" },
   account: { ...account, scopes, send: patch }, effect: "external_send",
   input: objectSchema({ fileId: segment, name: str }), output: file,
-}, async ({ name }, { request }) => {
+}, async ({ fileId, name }, { request, refuse }) => {
   const { data } = await request(patch.path, { method: patch.method, headers: { "content-type": "application/json" },
     body: JSON.stringify({ name }), response: file });
+  if (data.id !== fileId) return refuse();
   return { id: data.id, name: data.name, mimeType: data.mimeType };
 });
 

@@ -21,17 +21,18 @@ const search = serviceAction("outlook.message.search", {
 });
 
 const address = objectSchema({ address: str });
-const letter = objectSchema({ id: str, subject: text, receivedDateTime: str, from: objectSchema({ emailAddress: address }),
-  body: objectSchema({ content: text }) }, ["id", "subject", "receivedDateTime", "body"]);
+const letter = objectSchema({ ...message.properties, from: objectSchema({ emailAddress: address }),
+  body: objectSchema({ content: text }) }, [...message.required, "body"]);
 const thread = serviceAction("outlook.thread.read", {
   title: "Read an Outlook conversation", description: "Read Outlook messages by conversation ID without attachments.",
   title_text: { key: "outlook.thread.read" }, description_text: { key: "outlook.thread.read.description" },
   account: mail, effect: "read", input: objectSchema({ conversationId: str, cursor }, ["conversationId"]),
   output: objectSchema({ items: arraySchema(objectSchema({ id: str, subject: text, receivedDateTime: str, from: text, body: text })), next_cursor: cursor }),
 }, async ({ conversationId }, call) => {
-  const params = graphQuery(call, { $filter: `conversationId eq '${conversationId.replaceAll("'", "''")}'`, $select: "id,subject,receivedDateTime,from,body" });
+  const params = graphQuery(call, { $filter: `conversationId eq '${conversationId.replaceAll("'", "''")}'`, $select: "id,conversationId,subject,receivedDateTime,from,body" });
   const response = objectSchema({ value: arraySchema(letter), "@odata.nextLink": str }, ["value"]);
   const { data } = await call.request(`/v1.0/me/messages?${params}`, { headers: { prefer: 'outlook.body-content-type="text"' }, response });
+  if (data.value.some(message => message.conversationId !== conversationId)) return call.refuse("upstream");
   return { items: data.value.map(({ id, subject, receivedDateTime, from, body }) =>
     ({ id, subject, receivedDateTime, from: from?.emailAddress.address ?? "", body: body.content })), next_cursor: graphNext(call, data["@odata.nextLink"]) };
 });

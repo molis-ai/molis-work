@@ -34,8 +34,9 @@ const get = serviceAction("google-calendar.event.read", {
   title: "Read a Google Calendar event", description: "Read an event by ID in the primary Google calendar.",
   title_text: { key: "google-calendar.event.read" }, description_text: { key: "google-calendar.event.read.description" },
   account: read, effect: "read", input: objectSchema({ eventId: segment }), output: event,
-}, async ({ eventId }, { request }) => {
+}, async ({ eventId }, { request, refuse }) => {
   const { data } = await request(`${path}/${encodeURIComponent(eventId)}?fields=${fields}`, { response: event });
+  if (data.id !== eventId) return refuse("upstream");
   return details(data);
 });
 
@@ -59,10 +60,11 @@ const update = serviceAction("google-calendar.event.update", {
   title_text: { key: "google-calendar.event.update" }, description_text: { key: "google-calendar.event.update.description" },
   account: { ...account, scopes, send: patch }, effect: "external_send",
   input: objectSchema({ eventId: segment, ...fieldsToWrite }, ["eventId"]), output: receipt,
-}, async ({ eventId: _, ...changes }, { request, refuse }) => {
+}, async ({ eventId, ...changes }, { request, refuse }) => {
   if (!Object.keys(changes).length) return refuse("invalid");
   const { data } = await request(patch.path, { method: patch.method, headers: { "content-type": "application/json" },
     body: JSON.stringify(changes), response: receipt });
+  if (data.id !== eventId) return refuse();
   return { id: data.id, htmlLink: data.htmlLink };
 });
 

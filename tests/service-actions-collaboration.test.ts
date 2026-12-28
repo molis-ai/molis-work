@@ -86,6 +86,20 @@ test("Confluence worker keeps search and reviewed JSON writes on the authorized 
     base + "/api/v2/pages/42", base + "/api/v2/footer-comments"]);
 });
 
+test("reading a known design or page rejects another object's content", async t => {
+  const { call, oauth } = await setup(t);
+  const identity = { accountId: "editor", displayName: "Editor" };
+  const connectionId = await oauth("confluence", identity);
+  await oauth("confluence", identity, { connectionId, additionalScopes: ["read:page:confluence"] });
+  await oauth("canva", { team_user: { user_id: "user", team_id: "team" } });
+  const sent = oauthNetwork(t, url => Response.json(url.startsWith("https://api.canva.com/")
+    ? { design: { id: "another", created_at: 1, updated_at: 2 } }
+    : { id: "another", title: "Notes", spaceId: "1", version: { number: 2 }, body: { storage: { value: "Draft" } } }));
+  await assert.rejects(call("canva.design.read", { design_id: "mine" }), { code: "service.upstream" });
+  await assert.rejects(call("confluence.page.read", { page_id: "mine" }), { code: "service.upstream" });
+  assert.equal(sent.length, 2);
+});
+
 test("Slack worker separates bot channel grants from user search and refuses Slack errors in HTTP 200", async t => {
   const { home, call, oauth, token } = await setup(t);
   const bot = await oauth("slack", { ok: true, team_id: "T1", user_id: "U1", user: "Ada" });
@@ -152,8 +166,9 @@ test("Teams worker reads a chat with an opaque cursor and ignores the origin and
   const connectionId = await oauth("teams", identity);
   const post = { id: "123", createdDateTime: "2026-10-01T12:00:00Z", body: { contentType: "text", content: "Working on it" } };
   const path = "https://graph.microsoft.com/v1.0/chats/19%3Atest%40thread.v2/messages";
+  const returned = { ...post, body: { ...post.body, extra: "other" }, attachments: [{ url: "private" }] };
   const sent = oauthNetwork(t, url => Response.json(url === path
-    ? { value: [post], "@odata.nextLink": "https://another.example.org/other?$skiptoken=next%2Bpage" } : { value: url.includes("/channels/") ? [post] : [] }));
+    ? { value: [returned], "@odata.nextLink": "https://another.example.org/other?$skiptoken=next%2Bpage" } : { value: url.includes("/channels/") ? [returned] : [] }));
   await assert.rejects(call("teams.channel.messages", { team_id: "team", channel_id: "channel" }), { code: "service.scope_required" });
   const chat = { chat_id: "19:test@thread.v2" };
   const page = await call("teams.chat.messages", chat) as { items: unknown[]; next_cursor: string };
@@ -328,9 +343,10 @@ for (const [service, origin] of [["feishu", "https://open.feishu.cn"], ["lark", 
       assert.equal(init.headers.authorization, "Bearer tenant-token");
       const ok = (data: unknown) => Response.json({ code: 0, data });
       switch (url.slice(origin.length)) {
-        case "/open-apis/im/v1/chats": return ok({ items: [group], has_more: true, page_token: "page+2" });
+        case "/open-apis/im/v1/chats": return ok({ items: [{ ...group, owner_id: "private" }], has_more: true, page_token: "page+2" });
         case "/open-apis/im/v1/chats?page_token=page%2B2": return ok({ items: [], has_more: false });
-        case "/open-apis/im/v1/messages?container_id_type=chat&container_id=oc_1&sort_type=ByCreateTimeDesc&page_size=50": return ok({ items: [message], has_more: false });
+        case "/open-apis/im/v1/messages?container_id_type=chat&container_id=oc_1&sort_type=ByCreateTimeDesc&page_size=50":
+          return ok({ items: [{ ...message, extra: "private", body: { ...message.body, extra: "private" } }], has_more: false });
         case "/open-apis/docx/v1/documents/doc/raw_content": return ok({ content: "A  B" });
         case "/open-apis/im/v1/messages?receive_id_type=chat_id":
           assert.deepEqual(JSON.parse(init.body), { receive_id: group.chat_id, ...text });
@@ -578,27 +594,33 @@ test("P1-76: collaboration path-segment parameters reject traversal values befor
   assert.deepEqual(sent, []);
 });
 
-test("P1-80 feishu/lark and wechat reads map expired token codes to service.reauth_required", async t => {
+test("P1-80 Feishu, Lark and WeCom reads distinguish access, token and rate errors", async t => {
   const { call, token } = await setup(t);
   for (const [service, origin] of [["feishu", "https://open.feishu.cn"], ["lark", "https://open.larksuite.com"]] as const) {
     token(service, "application:fixture-secret");
-    for (const expired of [99991661, 99991663]) {
+    for (const [providerCode, code] of [[99991661, "service.reauth_required"], [99991663, "service.reauth_required"],
+      [99991679, "service.forbidden"], [99991672, "service.scope_required"]] as const) {
       oauthNetwork(t, url => {
         assert.equal(new URL(url).origin, origin);
         if (url.endsWith("/internal")) return Response.json({ code: 0, tenant_access_token: "expired-token" });
-        return Response.json({ code: expired });
+        return Response.json({ code: providerCode });
       });
-      await assert.rejects(call(`${service}.chat.list`, {}), { code: "service.reauth_required" }, `${service} ${expired}`);
-      await assert.rejects(call(`${service}.document.read`, { document_id: "doc" }), { code: "service.reauth_required" }, `${service} doc ${expired}`);
+      await assert.rejects(call(`${service}.chat.list`, {}), { code }, `${service} ${providerCode}`);
+      await assert.rejects(call(`${service}.document.read`, { document_id: "doc" }), { code }, `${service} doc ${providerCode}`);
     }
   }
   token("wechat", "corporation:fixture-secret");
-  for (const errcode of [40001, 40014, 42001]) {
+  for (const errcode of [40001, 40014, 41001, 42001, 45009]) {
     oauthNetwork(t, url => {
       const { pathname } = new URL(url);
       if (pathname === "/cgi-bin/gettoken") return Response.json({ errcode: 0, access_token: "expired-token" });
       return Response.json({ errcode });
     });
-    await assert.rejects(call("wechat.member.read", { userid: "u1" }), { code: "service.reauth_required" }, `wechat ${errcode}`);
+    const code = errcode === 45009 ? "service.rate_limited" : "service.reauth_required";
+    await assert.rejects(call("wechat.member.read", { userid: "u1" }), { code }, `wechat ${errcode}`);
   }
+  oauthNetwork(t, url => new URL(url).pathname === "/cgi-bin/gettoken"
+    ? Response.json({ errcode: 0, access_token: "valid-token" })
+    : Response.json({ errcode: 0, userid: "u2", name: "Another member" }));
+  await assert.rejects(call("wechat.member.read", { userid: "u1" }), { code: "service.upstream" });
 });

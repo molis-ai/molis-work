@@ -1,4 +1,4 @@
-import { arraySchema, nullableSchema, objectSchema, serviceAction, type ServiceCall } from "@molis-ai/molis-work-plugin-sdk";
+import { arraySchema, nullableSchema, objectSchema, serviceAction, type InferActionInput, type ServiceCall } from "@molis-ai/molis-work-plugin-sdk";
 import { graphNext, graphQuery } from "../microsoft-graph.js";
 import type { ServiceActions } from "../../service-actions.js";
 import { cursor, definite_failures, idReceiptSchema as receipt, segment, str } from "../action-helpers.js";
@@ -23,14 +23,24 @@ const channels = serviceAction("teams.channel.list", {
   title_text: { key: "teams.channel.list" }, description_text: { key: "teams.channel.list.description" },
   account: { ...account, scopes: ["Channel.ReadBasic.All"] }, effect: "read", result_items: { list: "items", id: "id", title: "displayName" },
   input: objectSchema({ team_id: segment, cursor }, ["team_id"]), output: objectSchema({ items: arraySchema(channel), next_cursor: cursor }),
-}, ({ team_id }, call) => list(`/v1.0/teams/${encodeURIComponent(team_id)}/channels`, channel, call));
+}, async ({ team_id }, call) => {
+  const page = await list(`/v1.0/teams/${encodeURIComponent(team_id)}/channels`, channel, call);
+  return { ...page, items: page.items.map(({ id, displayName }) => ({ id, displayName })) };
+});
 
 const chats = serviceAction("teams.chat.list", {
   title: "List Teams chats", description: "List the Teams chats of the selected account.",
   title_text: { key: "teams.chat.list" }, description_text: { key: "teams.chat.list.description" },
   account: { ...account, scopes: ["Chat.Read"] }, effect: "read", result_items: { list: "items", id: "id", title: "topic" },
   input: objectSchema({ cursor }, []), output: objectSchema({ items: arraySchema(chat), next_cursor: cursor }),
-}, (_, call) => list("/v1.0/me/chats", chat, call));
+}, async (_, call) => {
+  const page = await list("/v1.0/me/chats", chat, call);
+  return { ...page, items: page.items.map(({ id, chatType, webUrl, topic }) => ({ id, chatType, webUrl, ...(topic !== undefined && { topic }) })) };
+});
+
+function messageFields({ id, createdDateTime, body }: InferActionInput<typeof message>) {
+  return { id, createdDateTime, body: { content: body.content, contentType: body.contentType } };
+}
 
 const channelMessages = serviceAction("teams.channel.messages", {
   title: "Read Teams channel messages", description: "Read top-level messages in a Teams channel.",
@@ -39,7 +49,7 @@ const channelMessages = serviceAction("teams.channel.messages", {
   input: objectSchema({ team_id: segment, channel_id: segment, cursor }, ["team_id", "channel_id"]), output: objectSchema({ items: arraySchema(channelMessage), next_cursor: cursor }),
 }, async ({ team_id, channel_id }, call) => {
   const page = await list(`/v1.0/teams/${encodeURIComponent(team_id)}/channels/${encodeURIComponent(channel_id)}/messages`, message, call);
-  return { ...page, items: page.items.map(item => ({ ...item, channelId: channel_id })) };
+  return { ...page, items: page.items.map(item => ({ ...messageFields(item), channelId: channel_id })) };
 });
 
 const chatMessages = serviceAction("teams.chat.messages", {
@@ -49,7 +59,7 @@ const chatMessages = serviceAction("teams.chat.messages", {
   input: objectSchema({ chat_id: segment, cursor }, ["chat_id"]), output: objectSchema({ items: arraySchema(chatMessage), next_cursor: cursor }),
 }, async ({ chat_id }, call) => {
   const page = await list(`/v1.0/chats/${encodeURIComponent(chat_id)}/messages`, message, call);
-  return { ...page, items: page.items.map(item => ({ ...item, chatId: chat_id })) };
+  return { ...page, items: page.items.map(item => ({ ...messageFields(item), chatId: chat_id })) };
 });
 
 const writer = { ...account, methods: ["oauth", "token"] } as const;

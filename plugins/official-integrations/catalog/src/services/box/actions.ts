@@ -45,7 +45,7 @@ const upload = serviceAction("box.file.upload", {
 }, async (_, { request, refuse }) => {
   const { data } = await request(create.path, { method: create.method, response: objectSchema({ entries: arraySchema(file) }) });
   const entry = data.entries[0];
-  if (!entry) return refuse();
+  if (!entry || data.entries.length !== 1) return refuse();
   return { id: entry.id, name: entry.name };
 });
 
@@ -55,9 +55,10 @@ const rename = serviceAction("box.file.rename", {
   title_text: { key: "box.file.rename" }, description_text: { key: "box.file.rename.description" },
   account: { ...account, scopes: ["root_readwrite"], send }, effect: "external_send",
   input: objectSchema({ fileId, name: str }), output: file,
-}, async ({ name }, { request }) => {
+}, async ({ fileId, name }, { request, refuse }) => {
   const { data } = await request(send.path, { method: send.method, headers: { "content-type": "application/json" },
     body: JSON.stringify({ name }), response: file });
+  if (data.id !== fileId) return refuse();
   return { id: data.id, name: data.name };
 });
 

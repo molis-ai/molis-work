@@ -29,9 +29,10 @@ const rename = serviceAction("onedrive.file.rename", {
   title_text: { key: "onedrive.file.rename" }, description_text: { key: "onedrive.file.rename.description" },
   account: { ...account, scopes, send }, effect: "external_send",
   input: objectSchema({ itemId: segment, name: str }), output: file,
-}, async ({ name }, { request }) => {
+}, async ({ itemId, name }, { request, refuse }) => {
   const { data } = await request(send.path, { method: send.method, headers: { "content-type": "application/json" },
     body: JSON.stringify({ name }), response: file });
+  if (data.id !== itemId) return refuse();
   return { id: data.id, name: data.name, webUrl: data.webUrl };
 });
 

@@ -12,12 +12,14 @@ const projects = serviceAction("supabase.project.list", {
   account: { ...account, scopes: ["projects:read"] }, effect: "read", result_items: { list: "items", id: "ref", title: "name" },
   input: objectSchema({ organization: { ...str, pattern: "^[a-z0-9-]+$" }, cursor }, ["organization"]),
   output: objectSchema({ items: arraySchema(project), next_cursor: cursor }),
-}, async ({ organization }, { request, cursor }) => {
-  const url = `/v1/organizations/${organization}/projects?offset=${cursor.read() ?? "0"}`;
+}, async ({ organization }, { request, cursor, refuse }) => {
+  const offset = cursor.read() ?? "0";
+  const url = `/v1/organizations/${organization}/projects?offset=${offset}`;
   const { data } = await request(url, { response: objectSchema({
     projects: arraySchema(project), pagination: objectSchema({ count, offset: count }),
   }) });
   const next = data.pagination.offset + data.projects.length;
+  if (String(data.pagination.offset) !== offset || (next < data.pagination.count && !data.projects.length)) return refuse("upstream");
   return { items: data.projects.map(({ ref, name, region, status }) => ({ ref, name, region, status })),
     next_cursor: next < data.pagination.count ? cursor.next(String(next)) : null };
 });

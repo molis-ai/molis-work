@@ -47,10 +47,11 @@ const read = serviceAction("github.issue.read", {
   account, effect: "read",
   input: objectSchema({ ...repo, number: { type: "integer", minimum: 1 }, cursor }, ["owner", "repository", "number"]),
   output: objectSchema({ ...detail.properties, body: cursor, comments: arraySchema(comment), next_cursor: cursor }),
-}, async ({ owner, repository, number }, { request, cursor }) => {
+}, async ({ owner, repository, number }, { request, cursor, refuse }) => {
   const path = `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repository)}/issues/${number}`;
   const page = Number(cursor.read() ?? "1");
   const { data } = await request(path, { response: detail });
+  if (data.number !== number) return refuse("upstream");
   const { data: comments, hasNext } = await request(path + "/comments?page=" + page, { response: arraySchema(comment) });
   const { title, html_url, state, node_id, repository_url } = data;
   const body = Reflect.get(data, "body");
@@ -65,9 +66,10 @@ const readFile = serviceAction("github.file.read", {
   title_text: { key: "github.file.read" }, description_text: { key: "github.file.read.help" },
   account, effect: "read",
   input: objectSchema({ ...repo, path: { ...arraySchema(segment), minItems: 1 }, ref: str }, ["owner", "repository", "path"]), output: file,
-}, async ({ owner, repository, path, ref }, { request }) => {
+}, async ({ owner, repository, path, ref }, { request, refuse }) => {
   const route = `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repository)}/contents/${path.map(encodeURIComponent).join("/")}`;
   const { data: { path: filename, sha, content, encoding } } = await request(route + (ref ? "?ref=" + encodeURIComponent(ref) : ""), { response: file });
+  if (filename !== path.join("/")) return refuse("upstream");
   return { path: filename, sha, content, encoding };
 });
 
@@ -93,9 +95,10 @@ const closeIssue = serviceAction("github.issue.close", {
   title_text: { key: "github.issue.close" }, description_text: { key: "github.issue.close.help" },
   account: { ...account, scopes: ["repo"], send: close }, effect: "external_send",
   input: objectSchema({ ...repo, number: { type: "integer", minimum: 1 }, state: { type: "string", const: "closed" } }), output: receipt,
-}, async ({ state }, { request }) => {
+}, async ({ number, state }, { request, refuse }) => {
   const { data } = await request(close.path, { method: close.method, headers: { "content-type": "application/json" },
-    body: JSON.stringify({ state }), response: objectSchema({ node_id: str, state: { type: "string", const: "closed" } }) });
+    body: JSON.stringify({ state }), response: objectSchema({ node_id: str, number: count, state: { type: "string", const: "closed" } }, ["node_id", "state"]) });
+  if (data.number !== undefined && data.number !== number) return refuse();
   return { id: data.node_id };
 });
 
@@ -107,7 +110,7 @@ const reopenIssue = serviceAction("github.issue.reopen", {
     query: { type: "string", const: "mutation($id:ID!){result:reopenIssue(input:{issueId:$id}){record:issue{id}}}" },
     variables: { ...objectSchema({ id: str }), additionalProperties: false },
   }), output: receipt,
-}, deliver);
+}, (input, call) => deliver(input, call, input.variables.id));
 
 const closePullRequest = serviceAction("github.pull.close", {
   title: "GitHub · Close pull request", description: "Close the GitHub pull request identified by its node ID.",
@@ -117,7 +120,7 @@ const closePullRequest = serviceAction("github.pull.close", {
     query: { type: "string", const: "mutation($id:ID!){result:closePullRequest(input:{pullRequestId:$id}){record:pullRequest{id}}}" },
     variables: { ...objectSchema({ id: str }), additionalProperties: false },
   }), output: receipt,
-}, deliver);
+}, (input, call) => deliver(input, call, input.variables.id));
 
 const reopenPullRequest = serviceAction("github.pull.reopen", {
   title: "GitHub · Reopen pull request", description: "Reopen the GitHub pull request identified by its node ID.",
@@ -127,6 +130,6 @@ const reopenPullRequest = serviceAction("github.pull.reopen", {
     query: { type: "string", const: "mutation($id:ID!){result:reopenPullRequest(input:{pullRequestId:$id}){record:pullRequest{id}}}" },
     variables: { ...objectSchema({ id: str }), additionalProperties: false },
   }), output: receipt,
-}, deliver);
+}, (input, call) => deliver(input, call, input.variables.id));
 
 export default { actions: [search, pulls, ...pullReads, ...pullWrites, read, readFile, create, closeIssue, reopenIssue, closePullRequest, reopenPullRequest], additional_scopes: ["repo"], scope_upgrade: "incremental" } satisfies ServiceActions;

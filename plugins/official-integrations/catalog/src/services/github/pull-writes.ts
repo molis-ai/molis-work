@@ -83,8 +83,9 @@ const settling = (id: string, help: string, title: string, description: string, 
   const document = `mutation($thread_id:ID!){result:${mutation}(input:{threadId:$thread_id}){record:thread{id}}}`;
   return serviceAction(id, { ...described(id, help, title, description), ...press(key), effect: "external_send", input: objectSchema({ thread_id: { ...str, title: "Thread", ...word("github.field.thread"), ...settled } }), output: receipt,
     account: { service_id: "github", methods: ["oauth", "token"], scopes: ["repo"], send: { method: "POST", path: "/graphql", graphql: document, definite_failures: refused } } },
-  async (variables, { request }) => {
+  async (variables, { request, refuse }) => {
     const { data } = await request("/graphql", { method: "POST", headers: jsonContentTypeHeader, body: JSON.stringify({ query: document, variables }), response: objectSchema({ data: objectSchema({ result: objectSchema({ record: receipt }) }) }) });
+    if (data.data.result.record.id !== variables.thread_id) return refuse();
     return { id: data.data.result.record.id };
   });
 };

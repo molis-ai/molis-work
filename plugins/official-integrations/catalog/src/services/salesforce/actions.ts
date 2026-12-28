@@ -10,6 +10,12 @@ const base = "/services/data/v60.0";
 const record = objectSchema({ Id: str });
 const select = (fields: readonly string[]) => [...new Set(["Id", ...fields])].join(",");
 
+/** The short form is case-sensitive. The API may return the corresponding 18-character ID. */
+function sameRecord(asked: string, received: string) {
+  if (asked.length === 18 && received.length === 18) return asked.toLowerCase() === received.toLowerCase();
+  return (received.length === 15 || received.length === 18) && asked.slice(0, 15) === received.slice(0, 15);
+}
+
 const search = serviceAction("salesforce.record.search", {
   title: "Search records", description: "Search one Salesforce object by keyword and select fields by API name. Salesforce returns at most 250 records for most searches and 2,000 for some. When the list ends exactly there, more is true and the rest cannot be read: narrow the search.",
   title_text: { key: "salesforce.record.search" }, description_text: { key: "salesforce.record.search.description" },
@@ -32,9 +38,11 @@ const read = serviceAction("salesforce.record.read", {
   title: "Read a record", description: "Read a Salesforce record by object API name and record ID.",
   title_text: { key: "salesforce.record.read" }, description_text: { key: "salesforce.record.read.description" },
   account, effect: "read", input: objectSchema({ object: name, id, fields }, ["object", "id"]), output: record,
-}, async ({ object, id, fields }, { request }) => {
+}, async ({ object, id, fields }, { request, refuse }) => {
   const query = fields ? "?" + new URLSearchParams({ fields: select(fields) }) : "";
-  return (await request(`${base}/sobjects/${object}/${id}${query}`, { response: record })).data;
+  const { data } = await request(`${base}/sobjects/${object}/${id}${query}`, { response: record });
+  if (!sameRecord(id, data.Id)) return refuse("upstream");
+  return data;
 });
 
 // A single CRM record in an sObject collection keeps the approved destination and fields in the JSON body.
@@ -63,7 +71,11 @@ function save(method: "POST" | "PATCH", title: string, description: string) {
     const { data: [result] } = await request(send.path, { method, headers: { "content-type": "application/json" },
       body: JSON.stringify(input), response: results });
     if (!result.success) return refuse(result.errors[0]?.statusCode);
-    if (!("id" in result) || typeof result.id !== "string" || !result.id) return refuse();
+    if (result.errors.length || !("id" in result) || typeof result.id !== "string" || !result.id) return refuse();
+    if (!create) {
+      const row = input.records[0]!;
+      if (!("Id" in row) || typeof row.Id !== "string" || !sameRecord(row.Id, result.id)) return refuse();
+    }
     return { id: result.id };
   });
 }

@@ -35,10 +35,11 @@ const read = serviceAction("gitlab.issue.read", {
   account, effect: "read",
   input: objectSchema({ project: segment, kind: { type: "string", enum: ["issues", "merge_requests"] }, iid: id, cursor }, ["project", "kind", "iid"]),
   output: objectSchema({ ...item.properties, description: cursor, comments: arraySchema(note), next_cursor: cursor }),
-}, async ({ project, kind, iid }, { request, cursor }) => {
+}, async ({ project, kind, iid }, { request, cursor, refuse }) => {
   const path = `${projectPath(project)}/${kind}/${iid}`;
   const page = Number(cursor.read() ?? "1");
   const { data } = await request(path, { response: item });
+  if (data.iid !== iid) return refuse("upstream");
   const { data: notes, hasNext } = await request(path + "/notes?page=" + page, { response: arraySchema(note) });
   const { id, title, state, web_url } = data;
   const description = Reflect.get(data, "description");
@@ -53,9 +54,10 @@ const readFile = serviceAction("gitlab.file.read", {
   title: "GitLab · Read a repository file", description: "Read a GitLab file as Base64 at the specified ref.",
   title_text: { key: "gitlab.file.read" }, description_text: { key: "gitlab.file.read.help" },
   account, effect: "read", input: objectSchema({ project: segment, path: { ...str, pattern: "^(?![.]{1,2}$).+" }, ref: str }), output: file,
-}, async ({ project, path, ref }, { request }) => {
+}, async ({ project, path, ref }, { request, refuse }) => {
   const url = projectPath(project) + "/repository/files/" + encodeURIComponent(path) + "?ref=" + encodeURIComponent(ref);
   const { data: { file_path, content, encoding, blob_id } } = await request(url, { response: file });
+  if (file_path !== path) return refuse("upstream");
   return { file_path, content, encoding, blob_id };
 });
 

@@ -5450,9 +5450,9 @@
     "workbench.authorization.review-omitted": "Show earlier approvals ({count})",
     "workbench.authorization.perm-lead": "Review ongoing permissions and how they were granted. Revoking one stops operations that depend on it immediately. Work already handed to another plugin may continue.",
     "workbench.authorization.scope-label": "Scope",
-    "workbench.authorization.scope-all": "All",
+    "workbench.authorization.scope-all": "All grants",
     "workbench.authorization.scope-device": "This device",
-    "workbench.authorization.scope-home": "All spaces",
+    "workbench.authorization.scope-home": "Across spaces",
     "workbench.authorization.sum-total": {
       "plural_arg": "count",
       "forms": {

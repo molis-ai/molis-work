@@ -378,3 +378,27 @@ test("ASC-71 the account, other-account and key steps all say what will use the 
     }
   }
 });
+
+test("the card describes the method known at this step, including replacement of a pasted key", () => {
+  const target = { kind: "slot", slot_id: "files" } as const;
+  const base = { note: "", danger: false, busy: false, answered: false, accounts: [] };
+  const service_title = "Files & Docs", label = "A < B";
+  for (const locale of ["zh", "en", "ja"] as const) {
+    const say = pageTextForPacks(locale, [shippedPagePack("workbench", locale)]);
+    const ask = { ...base, stage: "ask", read: { service_title, connection: null } } as const;
+    const plugin = connectionNeedHtml(say, "Feed", { ...ask, target });
+    const prepared = connectionNeedHtml(say, "Feed", ask);
+    assert.notEqual(plugin, prepared, "the plugin does not know which method the host will prepare");
+    const rendered = (auth_method: string) => connectionNeedHtml(say, "Feed", {
+      ...base, target, stage: "expired", read: { service_title, connection: { label, auth_method } },
+    });
+    const token = rendered("token"), oauth = rendered("oauth");
+    assert.notEqual(token, oauth, "a key update does not sign in through the browser");
+    for (const html of [token, oauth]) assert.ok(html.includes(escapeHtml(label)), locale);
+    const login = escapeHtml(say("workbench.connection-need-card.sign-again-account", { account: label }));
+    assert.ok(oauth.includes(login));
+    assert.ok(!token.includes(login));
+    const key = connectionNeedHtml(say, "Feed", { ...ask, stage: "key", target });
+    assert.ok(key.includes(escapeHtml(say("common.control.save"))), locale);
+  }
+});

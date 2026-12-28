@@ -346,6 +346,10 @@ for (const fromHome of [true, false]) test(`§7 AUT-06: ${fromHome ? "Home confi
     `${from}/api/assistant/works/${first.work_id}/cards/${card.card_id}/run`, { revision: card.revision, values: { adopt: [linear.value], never: [], skill_state: "auto" } });
   await assert.rejects(run(base(other)), { code: "assistant.scope" });
   if (!fromHome) await assert.rejects(run(""), { code: "assistant.scope" });
+  const path = (fromHome ? "" : base(project)) + `/api/assistant/works/${first.work_id}/cards/${card.card_id}/run`;
+  const values = { adopt: [linear.value], never: [], skill_state: "auto" };
+  await assert.rejects(fixture.web.post(path, { revision: [card.revision], values }), { code: "assistant.invalid" });
+  await assert.rejects(fixture.web.post(path, { revision: card.revision, values: [] }), { code: "assistant.invalid" });
   const ran = await run(fromHome ? "" : base(project));
   assert.equal(ran.status, "done", JSON.stringify(ran));
   assert.ok(ran.presentation?.pending_connection?.authorization_id, "the result carries the connection to finish in the card");

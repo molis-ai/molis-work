@@ -1,3 +1,6 @@
+import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { ActionCard } from "./action-cards.js";
+
 /**
  * What an action card's controls hold, read back as the strings its input takes (specs/ai-interaction-experience H2, D26):
  * kept once, for every keeper of cards and the card that draws them.
@@ -59,20 +62,43 @@ export function instantIn(day: string, time: string, zone: string | undefined): 
   return Number.isFinite(at) && wallClockIn(at, zone).utc === wanted ? new Date(at).toISOString() : null;
 }
 
+/** Read only a control's own field (or one child) on the trusted, stored input. */
+function original(input: unknown, key: string): unknown {
+  let value = input;
+  for (const part of key.split(".")) {
+    if (!value || typeof value !== "object" || !Object.hasOwn(value, part)) return undefined;
+    value = (value as Record<string, unknown>)[part];
+  }
+  return value;
+}
+
 /**
  * What a card's controls hold, as the strings its input takes: a pick by its value, a day as it is, a moment as the exact
  * instant it names in the person's zone. A moment that names none is sent as written, so the input's check says what is wrong.
  */
-export function cardInputValues(values: unknown, zone: string | undefined): Record<string, string> {
+export function cardInputValues(values: unknown, zone: string | undefined, card?: Pick<ActionCard, "input" | "input_schema">): Record<string, string> {
   if (!values || typeof values !== "object" || Array.isArray(values)) return {};
   return Object.fromEntries(Object.entries(values as Record<string, unknown>).map(([key, value]) => {
     if (typeof value === "string") return [key, value];
-    // Several picks of a field that takes several go as their list; one pick, or none, as the one value.
-    if (Array.isArray(value)) return [key, value.length > 1 ? JSON.stringify(value.map(String)) : String(value[0] ?? "")];
+    // An array of one is still a list. Its only string might itself look like a JSON list.
+    const declared = (card?.input_schema.properties as Record<string, { type?: unknown }> | undefined)?.[key];
+    const picks = (items: unknown[]) => {
+      if (items.some(item => typeof item !== "string") || (items.length > 1 && declared && declared.type !== "array")) {
+        throw new ActionError("actions.input_invalid", "Invalid card selection", { text_key: "common.error.invalid" });
+      }
+      return declared?.type === "array" || items.length > 1 ? JSON.stringify(items) : String(items[0] ?? "");
+    };
+    if (Array.isArray(value)) return [key, picks(value)];
     const held = (value ?? {}) as { date?: unknown; time?: unknown; picked?: unknown };
     if (typeof held.date === "string" && typeof held.time === "string") {
+      // The controls show minutes only. An unchanged time keeps its seconds and its side of a clock change.
+      const stored = original(card?.input, key);
+      if (typeof stored === "string" && Number.isFinite(Date.parse(stored))) {
+        const shown = wallClockIn(Date.parse(stored), zone);
+        if (held.date === shown.day && held.time === shown.time) return [key, stored];
+      }
       return [key, held.date.trim() || held.time.trim() ? instantIn(held.date, held.time, zone) ?? `${held.date} ${held.time}`.trim() : ""];
     }
-    return [key, Array.isArray(held.picked) ? String(held.picked[0] ?? "") : ""];
+    return [key, Array.isArray(held.picked) ? picks(held.picked) : ""];
   }));
 }

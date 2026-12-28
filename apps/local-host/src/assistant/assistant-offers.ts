@@ -46,7 +46,7 @@ interface OfferPorts {
   /** `round`: the turn a pressed card was suggested in, whose page and materials its action may still read. */
   authority(work: StoredWork, round?: SentWithTurn): Promise<AgentStartAuthority>;
   /** The background jobs works follow: a card that starts one shows it running until it ends. */
-  readonly jobs: Pick<AssistantJobs, "follow" | "claimForCard" | "linkCard">;
+  readonly jobs: Pick<AssistantJobs, "follow" | "claimForCard" | "settleLinkedCard">;
   createWork(title: string, scope: PartitionId | undefined, context: AssistantContextSnapshot, caller: OfferCaller): Promise<StoredWork>;
   /** The person's own actions in a work's scope: the only way a card the Host placed for the person runs. */
   personActions?(work: StoredWork, decision?: AssistantPersonDecision): Promise<PersonActions>;
@@ -220,7 +220,7 @@ export class AssistantOffers {
     const work = this.ports.store.get(this.ports.actorId, workId);
     const card = this.ports.store.card(work.work_id, cardId);
     // What the card's controls hold (a pick, a day, a moment in the person's zone), as the strings the input takes.
-    const values = cardInputValues(input.values, this.ports.timeZone);
+    const values = cardInputValues(input.values, this.ports.timeZone, card);
     // Only the SDK decides whether to refuse. Explain a missing answer with the card's own questions, never the SDK's message.
     const refuse = (reason: ActionCardRefusal) => {
       if (reason !== "invalid") return REFUSALS[reason]();
@@ -229,18 +229,20 @@ export class AssistantOffers {
         return assistantErrors.invalid("Card answers missing", { key: "workbench.assistant.error.card-questions", args: { questions: listArg(questions) } });
       return assistantErrors.invalid("Card field cannot be changed", { key: "workbench.assistant.error.card-fields" });
     };
+    let job: Awaited<ReturnType<AssistantJobs["follow"]>> = null;
     const storeFor = (assertCurrent?: () => void) => {
       let claimed = false;
       return {
         update: (current: StoredCard, expected: number, patch: Partial<StoredCard>) => {
           if (!claimed) assertCurrent?.();
-          const updated = this.ports.store.updateCard(current, expected, patch);
+          // Starting a retry drops the previous step. A handoff and the step that can settle it must survive a restart together.
+          const updated = this.ports.store.updateCard(current, expected, patch.status === "running"
+            ? { ...patch, job_step: patch.started_work && job ? job : undefined } : patch);
           if (patch.status === "running") claimed = true;
           return updated;
         },
       };
     };
-    let job: Awaited<ReturnType<AssistantJobs["follow"]>> = null;
     if (card.runs_as === "person") {
       // The Host's card for the person: their own actions, and its result (with the undo it declares) kept on the work.
       let currentDecision = decision;
@@ -291,7 +293,7 @@ export class AssistantOffers {
           return job !== null && this.ports.jobs.claimForCard(claimed, job);
         },
       });
-      return cardView(job && ran.status === "running" ? await this.ports.jobs.linkCard(ran, job) : ran);
+      return cardView(ran.job_step && ran.status === "running" ? await this.ports.jobs.settleLinkedCard(ran) : ran);
     }
     const validate = decision ? async () => { await decision.beforeEffect(); decision.assertCurrent(); } : undefined;
     const review = decision ? { beforeEffect: () => decision.beforeEffect(), assertCurrent: () => { decision.signal?.throwIfAborted(); decision.assertCurrent(); } } : undefined;
@@ -309,7 +311,7 @@ export class AssistantOffers {
         return {
           discover: () => client.discover(),
           ...(client.discoverOne ? { discoverOne: client.discoverOne } : {}),
-          check: (view, prepared) => { assertActionInput(view.action.input_schema, prepared); },
+          check: (view, prepared) => assertActionInput(view.action.input_schema, prepared),
           invoke: async (reference, prepared) => { await validate?.(); return client.invoke(reference, prepared, decision?.signal, undefined, review); },
         };
       },
@@ -318,8 +320,8 @@ export class AssistantOffers {
         return job !== null && this.ports.jobs.claimForCard(claimed, job);
       },
     });
-    // Shown running for its job: linked now, so the job's end (even one that came first) settles it.
-    return cardView(job && ran.status === "running" ? await this.ports.jobs.linkCard(ran, job) : ran);
+    // A job that ended before the card was linked settles it now.
+    return cardView(ran.job_step && ran.status === "running" ? await this.ports.jobs.settleLinkedCard(ran) : ran);
   }
 
   /** One card of a work, as the person sees it. */

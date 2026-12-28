@@ -733,6 +733,35 @@ class MiniElement {
   getClientRects() { return []; }
 }
 
+test("a card with the same words uses the new revision on the next click", async () => {
+  const thread = new MiniElement("div"), input = new MiniElement("textarea");
+  const work = { ...assistantWorkFixture, work_id: "card-owner" };
+  const session = { signal: new AbortController().signal, works: [work], curId: work.work_id, view: { work, rounds: [], objects: [], cards: [], reviews: [] } };
+  const globals = {
+    document: Object.assign(new EventTarget(), { activeElement: null, body: new MiniElement("body"), createElement: (tag: string) => new MiniElement(tag) }),
+    ResizeObserver: class { observe() {} unobserve() {} disconnect() {} }, window: listener, HTMLElement: MiniElement, Element: MiniElement, AbortController, CustomEvent, crypto, location: new URL("http://localhost/"), t,
+  };
+  const attempts: number[] = [];
+  let run: (id: string, button: MiniElement) => Promise<void> = async () => assert.fail("the card must be mounted");
+  const conv = assistantModule("conversation", globals).createConversation({
+    paintJump: noop, reaskQuestion: noop, showError: noop, reviews: {}, adoptView: () => true, poll: noop, render: noop, reload: noop, input,
+    showWorkError: (_work: string, error: unknown) => { throw error; }, connection: { connectionCard: noop },
+    api: async (_url: string, _method: string, body: { revision: number }) => { attempts.push(body.revision); return { card_id: "one", status: "failed" }; },
+    readText: t.text, redoWithSkills: noop, when: noop, getWork: () => work, receipts: {}, thread,
+    host: { route: String, interaction: (_node: MiniElement, options: { onAction: typeof run }) => {
+      run = options.onAction;
+      return { read: () => ({}), destroy: noop };
+    } },
+    kit: { glyph: () => new MiniElement("svg") }, session, reading: noop,
+  });
+  const draw = (revision: number) => conv.placeCard(thread, work, { card_id: "one", revision, html: "<button>Retry</button>", status: "failed" }, (node: MiniElement) => thread.append(node));
+  draw(2);
+  await run("run", new MiniElement("button"));
+  draw(4);
+  await run("run", new MiniElement("button"));
+  assert.deepEqual(attempts, [2, 4]);
+});
+
 test("91-3: conversation re-render keeps the fold button right after its user supplement bubble, before the receipt", () => {
   const doc = Object.assign(new EventTarget(), {
     activeElement: null,

@@ -114,8 +114,13 @@ export function cardsRoutes(a: CodingActivation): PluginRouteBinding[] {
   };
   return [
     a.route("coding.card-run", async (request, _api, execution, beforeWrite) => {
-      const record = selected(a, request, execution), body = bodyOf(request), zone = zoneOf(body.time_zone), held = await card(request, record, beforeWrite);
-      return { card: await runActionCard(held, { revision: Number(body.revision), values: cardInputValues(body.values, zone) }, codingCardPorts(a.context, record, held, beforeWrite, zone)) };
+      const record = selected(a, request, execution), body = bodyOf(request), zone = zoneOf(body.time_zone), { revision, values } = body;
+      if (typeof revision !== "number" || !Number.isSafeInteger(revision) || revision < 1 ||
+          values !== undefined && (!values || typeof values !== "object" || Array.isArray(values))) {
+        throw codingErrors.invalid("Invalid card confirmation", { key: "common.error.invalid" });
+      }
+      const held = await card(request, record, beforeWrite);
+      return { card: await runActionCard(held, { revision, values: cardInputValues(values, zone, held) }, codingCardPorts(a.context, record, held, beforeWrite, zone)) };
     }),
     a.route("coding.card-dismiss", async (request, _api, execution, beforeWrite) => {
       const record = selected(a, request, execution), held = await card(request, record, beforeWrite);

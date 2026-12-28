@@ -634,7 +634,14 @@ export const assistantPanelActions = {
     return { ok: true };
   }, false, true),
   runCard: panel("works.cards.run", "local_write", "执行一张操作卡", ofItem,
-    async (entry, input, caller) => of(entry).service.offers.runCard(input.work_id, input.item, { revision: Number(input.body.revision), values: input.body.values }, cardDecision(entry, caller))),
+    async (entry, input, caller) => {
+      const { revision, values } = input.body;
+      if (typeof revision !== "number" || !Number.isSafeInteger(revision) || revision < 1 ||
+          values !== undefined && (!values || typeof values !== "object" || Array.isArray(values))) {
+        throw assistantErrors.invalid("Invalid card confirmation", { key: "workbench.assistant.error.card-refresh" });
+      }
+      return of(entry).service.offers.runCard(input.work_id, input.item, { revision, values }, cardDecision(entry, caller));
+    }),
   dismissCard: panel("works.cards.dismiss", "local_write", "收起一张操作卡", ofItem, (entry, input) => of(entry).service.offers.dismissCard(input.work_id, input.item)),
   redoCard: panel("works.cards.redo", "local_write", "重新准备一张操作卡", ofItem, async (entry, input, caller) => {
     // A stale card is prepared again only when asked: the request goes in as the page's words, nothing runs in its place.

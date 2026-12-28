@@ -308,7 +308,7 @@ function createCardRenderer(
         if (to && thread.contains(to)) { releaseScroll(); to.focus({ preventScroll: true }); to.scrollIntoView({ block: "nearest" }); }
         else to?.focus();
       } catch (error) { showWorkError(work.work_id, error); lock(false); if (hadFocus && button.isConnected) button.focus(); }
-    } });
+    } }, JSON.stringify([work.work_id, card.card_id, card.revision, card.html]));
     if (node.querySelector<HTMLElement>("[data-assistant-adoption-confirm]")) host.records?.watchCard(node, work.work_id, card.card_id, card.revision);
     const pending = node.querySelector<HTMLElement>("[data-assistant-connection]");
     if (pending) connection.connectionCard(pending, work, card);

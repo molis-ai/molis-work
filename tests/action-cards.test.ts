@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { ActionError, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
-import { actionCardStatus, actionCardView, actionErrorFromResponse, dismissActionCard, draftActionCard, runActionCard, sweepActionCard, type ActionCard, type ActionCardPorts, type CardAuthority } from "@molis-ai/molis-work-plugin-sdk";
+import { actionCardStatus, actionCardView, cardInputValues, actionErrorFromResponse, dismissActionCard, draftActionCard, runActionCard, sweepActionCard, type ActionCard, type ActionCardPorts, type CardAuthority } from "@molis-ai/molis-work-plugin-sdk";
 import { createTextReader } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { assertActionInput } from "@molis-ai/molis-work-kernel";
 import { offerWords } from "../horizontal/agent-host/dist/adapters/prologue-gateway-review.js";
@@ -301,4 +301,165 @@ test("runActionCard prefers CardAuthority.discoverOne without listing the full d
   const fallbackRan = await runActionCard(fallbackCard, { revision: 1, values: {} }, fallbackPorts);
   assert.equal(fallbackRan.status, "done");
   assert.equal(discoverCalls, 1);
+});
+
+test("D27: a click needs the actual revision number before anything can run", async () => {
+  const k = keeper();
+  const card = await k.draft({ title: "Draft" });
+  for (const revision of [[1], true, "1", "1e0"]) {
+    await assert.rejects(runActionCard(card, { revision: revision as never, values: {} }, k.ports), refused("conflict"));
+  }
+  assert.deepEqual(k.cards.get(card.card_id), card);
+  assert.equal(k.invoked.length, 0);
+});
+
+test("D27: an unreadable target blocks execution until its version can be checked", async () => {
+  const k = keeper();
+  const card = await k.draft({ todo_item_id: "t1", title: "Report" }, { editable: ["todo_item_id", "title"] });
+  const unavailable = { ...k.ports, readSubject: async () => null };
+  assert.deepEqual(await sweepActionCard(card, unavailable), card, "a temporary read failure is not a deletion");
+  await assert.rejects(runActionCard(card, { revision: 1, values: {} }, unavailable), refused("revoked"));
+  assert.equal(k.invoked.length, 0);
+  assert.equal(k.cards.get(card.card_id), card);
+  const result = await runActionCard(card, { revision: 1, values: { title: "Updated" } }, k.ports);
+  assert.equal(result.status, "done");
+  assert.deepEqual(k.invoked, [{ todo_item_id: "t1", title: "Updated" }]);
+});
+
+test("D27: an edit cannot retarget the original suggestion", async () => {
+  const k = keeper();
+  const card = await k.draft({ todo_item_id: "t1", title: "Report" }, { editable: ["todo_item_id", "title"] });
+  await assert.rejects(runActionCard(card, { revision: 1, values: { todo_item_id: "t2" } }, k.ports), refused("invalid"));
+  assert.equal(k.invoked.length, 0);
+  const fields = actionCardView(card).fields;
+  assert.equal(fields.find(f => f.key === "todo_item_id")?.editable, false);
+  assert.equal(fields.find(f => f.key === "title")?.editable, true);
+});
+
+test("D26: a failure following a background job cannot confirm the action or offer a plain retry", async () => {
+  const k = keeper();
+  const card = await k.draft({ title: "Report" });
+  const result = await runActionCard(card, { revision: 1, values: {} }, {
+    ...k.ports, started: async () => { throw new Error("Job status not available"); },
+  });
+  assert.equal(result.status, "unknown");
+  assert.deepEqual(result.outcome, { owner: "workbench", key: "common.action-card.unknown" });
+  assert.equal(result.presentation, undefined);
+  assert.equal(await runActionCard(result, { revision: result.revision, values: {} }, k.ports), result);
+  assert.equal(k.invoked.length, 1);
+});
+
+test("C-09: revocation while following a job leaves only the claim", async () => {
+  const k = keeper();
+  const card = await k.draft({ title: "Report" });
+  const stopped = new ActionError("actions.forbidden", "Revoked", { text_key: "" });
+  await assert.rejects(runActionCard(card, { revision: 1, values: {} }, {
+    ...k.ports, started: async () => { throw stopped; },
+  }), (e: unknown) => e === stopped);
+  const kept = k.cards.get(card.card_id)!;
+  assert.deepEqual([kept.revision, kept.status, actionCardStatus(kept)], [2, "running", "unknown"]);
+  assert.equal(k.invoked.length, 1);
+});
+
+test("C-09: a retry cancelled after the claim is no longer linked to the previous attempt", async () => {
+  const k = keeper();
+  const offered = await k.draft({ title: "Export" });
+  const first = await runActionCard(offered, { revision: 1, values: {} }, { ...k.ports, started: async () => true });
+  const failed = k.ports.store.update(first, first.revision, { status: "failed" });
+  const cancelled = new DOMException("Cancelled", "AbortError");
+  k.reply = async () => { throw cancelled; };
+  await assert.rejects(runActionCard(failed, { revision: failed.revision, values: {} }, k.ports), (error: unknown) => error === cancelled);
+  const current = k.cards.get(failed.card_id)!;
+  assert.equal(current.started_work, undefined);
+  assert.equal(actionCardStatus(current), "unknown");
+});
+
+test("unchanged card fields keep the displayed occurrence of a repeated time and the exact stored seconds", async () => {
+  const k = keeper(), datetime = { type: "string", format: "date-time" }, zone = "America/New_York";
+  k.view = view({ action: { ...view().action, input_schema: { type: "object", properties: {
+    title: { type: "string" }, at: datetime, details: { type: "object", properties: { at: datetime } },
+  } } } });
+  const input = { title: "Stand-up", at: "2026-11-01T01:30:17.452-05:00", details: { at: "2026-11-02T12:45:21.000Z" } };
+  const controls = { at: { date: "2026-11-01", time: "01:30" }, "details.at": { date: "2026-11-02", time: "07:45" } };
+  for (const edit of [false, true]) {
+    const card = await k.draft(input, { editable: ["at", "details"] });
+    const values = cardInputValues(edit ? { ...controls, at: { ...controls.at, time: "02:30" } } : controls, zone, card);
+    await runActionCard(card, { revision: 1, values }, { ...k.ports, timeZone: zone });
+    assert.deepEqual(k.invoked.at(-1), edit ? { ...input, at: "2026-11-01T07:30:00.000Z" } : input);
+  }
+});
+
+test("one multiple-choice value that looks like a list never silently selects other choices", async () => {
+  const k = keeper(), literal = '["first","second"]';
+  k.view = view({ action: { ...view().action, input_schema: { type: "object", properties: {
+    title: { type: "string" }, many: { type: "array", items: { type: "string" } }, one: { type: "string" },
+  } } } });
+  const options = [literal, "first", "second"].map(value => ({ label: value, value }));
+  for (const many of [[literal], ["first", "second"], []]) {
+    const card = await k.draft({ title: "Keep choices", many: [], one: "first" }, { editable: ["many", "one"], choices: { one: options, many: options } });
+    const values = cardInputValues({ many, one: [literal] }, "UTC", card);
+    await runActionCard(card, { revision: 1, values }, k.ports);
+    assert.deepEqual(k.invoked.at(-1), { title: "Keep choices", many, one: literal });
+  }
+});
+
+test("a missing child asks once, reads the declared control and runs with its siblings intact", async () => {
+  const k = keeper();
+  k.view = view({ action: { ...view().action, input_schema: { type: "object", properties: {
+    title: { type: "string" }, meta: { type: "object", properties: { due: { type: "string", format: "date" }, note: { type: "string" } } },
+  } } } });
+  const card = await k.draft({ title: "Report", meta: { note: "keep" } }, { missing: [{ field: "meta.due", question: "When is it due?" }] });
+  const shown = actionCardView(card).fields.filter(item => item.editable);
+  assert.deepEqual(shown.map(item => [item.key, item.input]), [["meta.due", "date"]]);
+  await assert.rejects(runActionCard(card, { revision: 1, values: {} }, k.ports), refused("invalid"));
+  await runActionCard(card, { revision: 1, values: { "meta.due": "2026-10-18" } }, k.ports);
+  assert.deepEqual(k.invoked, [{ title: "Report", meta: { note: "keep", due: "2026-10-18" } }]);
+});
+
+test("a single-choice control rejects multiple or non-text picks even if they resemble a listed value", async () => {
+  const k = keeper();
+  const card = await k.draft({ title: "first" }, { editable: ["title"], choices: {
+    title: ["first", "second", '["first","second"]', "7"].map(value => ({ label: value, value })),
+  } });
+  for (const title of [["first", "second"], { picked: ["first", "second"] }, [7]]) {
+    assert.throws(() => cardInputValues({ title }, "UTC", card), { code: "actions.input_invalid" });
+  }
+});
+
+test("an elapsed nested date or moment makes the card stale on refresh and at confirmation", async () => {
+  const k = keeper();
+  const dates = { due: { type: "string", format: "date" }, at: { type: "string", format: "date-time" } };
+  k.view = view({ action: { ...view().action, input_schema: { type: "object", properties: {
+    title: { type: "string" }, meta: { type: "object", properties: dates },
+  } } } });
+  const later = { ...k.ports, now: () => new Date("2026-10-16T00:00:00Z") };
+  for (const meta of [{ due: "2026-10-15" }, { at: "2026-10-15T14:30:00Z" }]) {
+    const draft = () => k.draft({ title: "Meeting", meta });
+    assert.equal((await sweepActionCard(await draft(), later)).status, "stale");
+    assert.equal((await runActionCard(await draft(), { revision: 1, values: {} }, later)).status, "stale");
+  }
+  assert.deepEqual(k.invoked, []);
+});
+
+test("D27: a subject identifier stays fixed without a snapshot, across validation too", async () => {
+  const k = keeper(undefined, {});
+  const card = await k.draft({ todo_item_id: "t1", title: "Report" }, { editable: ["todo_item_id", "title"] });
+  assert.equal(card.target, undefined);
+  const authority = await k.ports.authority();
+  const checked = { ...k.ports, authority: async () => ({ ...authority, check: () => ({ todo_item_id: "t2", title: "updated" }) }) };
+  await assert.rejects(runActionCard(card, { revision: 1, values: { title: "updated" } }, checked), refused("invalid"));
+  assert.equal(k.invoked.length, 0);
+  assert.equal(actionCardView(card).fields.find(field => field.key === "todo_item_id")?.editable, false);
+  const fresh = await k.draft({ title: "Report" }, { missing: [{ field: "todo_item_id", question: "Which item?" }] });
+  assert.equal(actionCardView(fresh).fields.find(field => field.key === "todo_item_id")?.editable, true);
+  await runActionCard(fresh, { revision: 1, values: { todo_item_id: "t2" } }, k.ports);
+  assert.deepEqual(k.invoked, [{ title: "Report", todo_item_id: "t2" }]);
+});
+
+test("D27: validation while drafting cannot substitute another object, including when the given identifier was marked missing", async () => {
+  const k = keeper();
+  for (const missing of [[], [{ field: "todo_item_id", question: "Which item?" }]]) {
+    await assert.rejects(draftActionCard("card", { reference, title: "Update", summary: "Report", input: { todo_item_id: "t1", title: "Report" }, missing },
+      [view()], { ...k.ports, check: () => ({ todo_item_id: "t2", title: "Report" }) }), refused("invalid"));
+  }
 });

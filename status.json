@@ -1,6 +1,6 @@
 {
-  "revision": "41168fa05e941b7781f88b457a827b65175fb736",
-  "generatedAt": "2026-12-28T21:25:20Z",
+  "revision": "7e0c7aeb3af05101361d6fcca5a07be6b7ed4303",
+  "generatedAt": "2026-12-28T21:50:30Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 5,
@@ -6806,18 +6806,17 @@
       "prs": [
         "4482",
         "4494",
-        "4495",
         "4507",
+        "4495",
         "4525"
       ],
       "openPrs": [
         "4495",
-        "4507",
         "4525"
       ],
       "parts": [],
       "who": "yijunw0212",
-      "note": "开放 PR：#4495 lane/116-4-matters、#4507 lane/116-4-open-cards、#4525 lane/116-4-card-directory。此前样稿定稿、实现方案和决定 130。产品代码还没开始；题库和旧做法的基线在下一个 PR。；记忆题库和现有召回的三遍基线。产品行为不变；下一步是打开卡片和切换召回。",
+      "note": "开放 PR：#4495 lane/116-4-matters、#4525 lane/116-4-card-directory。此前样稿定稿、实现方案和决定 130。产品代码还没开始；题库和旧做法的基线在下一个 PR。；记忆题库和现有召回的三遍基线。产品行为不变；下一步是打开卡片和切换召回。；打开卡片由 SDK 交付正文、对话内持续有效、过程行可展开。下一步是切换召回，方案 §9 第 1–3 问待定。",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []
@@ -8981,7 +8980,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/41168fa05e941b7781f88b457a827b65175fb736/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/7e0c7aeb3af05101361d6fcca5a07be6b7ed4303/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10121,10 +10120,6 @@
       "title": "切换模型后按本次回执显示上下文用量和估算状态"
     },
     {
-      "number": 4454,
-      "title": "简报首屏区分汇总保存与请助理撰写"
-    },
-    {
       "number": 4462,
       "title": "最大化助理对话时保留发送目标"
     },
@@ -10139,10 +10134,6 @@
     {
       "number": 4496,
       "title": "窄窗优先保留正在操作的主区和设置页"
-    },
-    {
-      "number": 4498,
-      "title": "决定 131：旧对话按事情分段压缩，改决定 81 的整份替换"
     },
     {
       "number": 4501,
@@ -10175,10 +10166,6 @@
     {
       "number": 4530,
       "title": "修复 Jelly 随手记等页面空态偏离窗口中线的问题"
-    },
-    {
-      "number": 4533,
-      "title": "fix(workbench): 将外部 AI 会话移至个人菜单，成果移至项目菜单"
     },
     {
       "number": 4534,

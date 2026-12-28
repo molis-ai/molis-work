@@ -207,14 +207,13 @@ function readWorkCards(db: DatabaseSync, workId: string, latestPersonProvider: s
   return rows.map(row => JSON.parse(String(row.body)) as StoredCard);
 }
 
-function roundWithAttachmentRefs(round: StoredRound): StoredRound {
-  const materials = round.materials.map(item => {
-    if (!item.file_attachment) return item;
-    const { text: _text, ...reference } = item;
-    return reference;
-  });
-  return { ...round, materials };
-}
+/** A file's text stays with the file: here is only which one it is. */
+const attachmentRefs = (materials: readonly AssistantMaterial[]): AssistantMaterial[] => materials.map(item => {
+  if (!item.file_attachment) return item;
+  const { text: _text, ...reference } = item;
+  return reference;
+});
+const roundWithAttachmentRefs = (round: StoredRound): StoredRound => ({ ...round, materials: attachmentRefs(round.materials) });
 
 export function readStoredWork(body: unknown): StoredWork {
   const work = JSON.parse(String(body)) as StoredWork;
@@ -518,7 +517,8 @@ export class AssistantStore extends AssistantStoreEntries {
 
   private readonly adding = new Map<string, NonNullable<StoredRound["added"]>>();
   /** What came with words the person sent into a running round, or that wait for the one after it. */
-  addToRound(workId: string, runId: string, added: NonNullable<StoredRound["added"]>[number]): void {
+  addToRound(workId: string, runId: string, { materials, ...more }: NonNullable<StoredRound["added"]>[number]): void {
+    const added = { ...more, materials: attachmentRefs(materials) };
     const round = this.round(workId, runId);
     if (!round) { this.adding.set(runId, [...this.adding.get(runId) ?? [], added]); return; }
     this.db.prepare("UPDATE assistant_rounds SET body=? WHERE work_id=? AND run_id=?").run(JSON.stringify({ ...round, added: [...round.added ?? [], added] }), workId, runId);

@@ -99,7 +99,8 @@ export class DispatchStarts {
   readonly #kept = new Map<string, () => void>();
   /**
    * A part that has to be alone where it works (`alone_in`) is, until the board says that its step is over, whatever became of it. A step the person
-   * goes on with there themselves is theirs and keeps nobody out. `there`: it was begun before the Host started.
+   * goes on with there themselves is theirs and keeps nobody out. The board outlives the plugin that handed the part out, and so does this. `there`: it
+   * was begun before that plugin, or the Host, started.
    */
   keepAlone(boards: AgentConversationBoardPort, board: string, { part_id, node_id, alone_in }: Pick<AgentHandout, "part_id" | "node_id" | "alone_in">, there = false): void {
     if (alone_in === undefined) return;
@@ -110,12 +111,6 @@ export class DispatchStarts {
     // A board that is gone, or cannot be read, keeps nobody waiting for good.
     const off = boards.watch(board, nodes => { if (nodes) look(nodes); else boards.read(board).then(look, over); });
     this.#kept.set(part_id, off);
-  }
-
-  close(): void {
-    for (const off of this.#kept.values()) off();
-    this.#kept.clear();
-    this.slots.detach(this);
   }
 
   /** After a restart: receipts are read even with no room at all. Only a step that never started needs a place. */

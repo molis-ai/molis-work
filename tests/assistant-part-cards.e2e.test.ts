@@ -91,11 +91,12 @@ test("@ lists whom the Assistant can hand to, the name stands in the person's wo
   const WORDS = "把登录页按钮改成蓝色，别的都别动";
   const steps = { assistant: [{ name: "delegate-work", input: { title: "登录页按钮", brief: "只改 button.css", acceptance: "按钮是蓝色的", role: `plugin:${CODING_PLUGIN_ID}/builder` } }, "交给 Coding 了。", "改好了，我核对过。", "这件我来说就行。"], coding: ["按钮改成蓝色了。"] };
   // It is done only after the round that handed it out: what it brings back begins one of its own.
-  const handed = Promise.withResolvers<void>(); t.after(() => handed.resolve());
+  const handed = Promise.withResolvers<void>(), told: string[] = []; t.after(() => handed.resolve());
   const home = await codingProductHost(t, async request => {
     const tools = request.tools?.map(tool => tool.name) ?? [];
     if (!tools.length) return cogniaModelResponse("{}");
     const who = tools.includes("check-delegated-work") ? "assistant" : "coding", next = steps[who].shift() ?? "好的。";
+    if (who === "assistant") told.push(JSON.stringify(request.messages));
     if (who === "coding") await handed.promise;
     return typeof next === "string" ? cogniaModelResponse(next) : cogniaScriptedResponse(next);
   }, { memoryExtractAside: true });
@@ -133,7 +134,7 @@ test("@ lists whom the Assistant can hand to, the name stands in the person's wo
     await shot("card-wide");
     const [{ work_id } = assert.fail("no work")] = (await home.web.get<{ items: { work_id: string }[] }>(`/projects/${project}/api/assistant/works`)).items;
     const read = () => home.web.get<AssistantWorkView>(`/projects/${project}/api/assistant/works/${work_id}`);
-    assert.deepEqual((await read()).rounds[0]!.hand_to, [{ id: `plugin:${CODING_PLUGIN_ID}`, title: "Coding" }]);
+    assert.match(told[0]!.replaceAll("\\", ""), /"source":"named","named":\[\{"title":"Coding","roles":\[\{"id":"plugin:/u, "the Assistant is told whom by id");
     // The first of its answers, by its number.
     await page.evaluate(`document.querySelector(${JSON.stringify(card)}).focus()`);
     await page.command("Input.dispatchKeyEvent", { type: "keyDown", key: "1", code: "Digit1", text: "1" });

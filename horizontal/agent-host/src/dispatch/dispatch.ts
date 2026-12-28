@@ -47,7 +47,7 @@ export class Dispatches {
 
   close(): void {
     this.returns.close();
-    this.starts.close();
+    this.scene.slots.detach(this.starts);
   }
 
   /**

@@ -57,7 +57,7 @@ export interface DelegationPorts {
   /** Start (or add to) a round of a part this work hands out. `request` makes the start happen once. */
   dispatch(work: StoredWork, event: Extract<DelegationEvent, { source: "delegation" }>, materials: AssistantMaterial[], request: string, stillCurrent: () => boolean): Promise<unknown>;
   answer: import("./assistant-outcomes.js").AssistantOutcomes["answer"];
-  takenBack: import("./assistant-round-materials.js").AssistantRoundMaterials["takenBack"];
+  givenText: import("./assistant-round-materials.js").AssistantRoundMaterials["givenText"];
   /** Tell the person, once per key. */
   notify(work: StoredWork, text: NoticeContent["text"], key: string): void;
   subtaskReports?: { read: import("./assistant-work-subtasks.js").AssistantSubtaskReports["read"]; kick(workId: string): void; attach(): void };
@@ -67,6 +67,12 @@ export interface DelegationPorts {
 function assistantScene(ports: DelegationPorts, { hear, stopping, ended }: { hear(part: DispatchConversation): void; readonly stopping: Set<string>; ended(part: DispatchConversation): Promise<void> }): DispatchScene {
   const { store, actorId, takers } = ports, workOf = (id: string) => whenThere(() => store.get(actorId, id));
   const work = (of: Pick<DispatchConversation, "id">) => store.get(actorId, of.id);
+  /** A round is recorded a moment after the runtime took it. */
+  const recorded = (id: string, run: string) => new Promise<void>(resolve => {
+    const done = () => { off(); clearTimeout(timer); resolve(); }, look = () => { if (store.round(id, run)) done(); };
+    const off = store.onChange(changed => { if (changed === id) look(); }), timer = setTimeout(done, 10_000);
+    look();
+  });
   const above = ({ handed_on }: Pick<DispatchConversation, "handed_on">) => handed_on ? store.list(actorId, { archived: "any", root_taskboard_id: handed_on, limit: 1 })[0] : undefined;
   // What a part in another plugin has done is in the runtime's own record, whoever started it: read in the tick a check asks it in.
   let boards: AgentConversationBoardPort | undefined;
@@ -139,18 +145,22 @@ function assistantScene(ports: DelegationPorts, { hear, stopping, ended }: { hea
     },
     async original(parent) {
       if (!parent.session_id) return undefined;
-      const adapter = (await host()).adapter(RUNTIME), rounds = store.rounds(parent.id), latest = rounds.at(-1);
+      const ref = { runtime_id: RUNTIME, session_id: parent.session_id }, adapter = (await host()).adapter(RUNTIME), current = (await adapter.readSession(ref)).latest_run?.ref.run_id;
+      // Its first tool can run before the round is recorded: the one before it is not what this is for.
+      if (current !== undefined) await recorded(parent.id, current);
+      const kept = store.rounds(parent.id), rounds = current === undefined || kept.at(-1)?.run_id === current ? kept : [];
       type Given = Required<AgentHandoutOriginal>;
       const said: Array<Given["said"][number]> = [], materials: Array<Given["materials"][number]> = [], skills = new Map<string, Given["skills"][number]>(), left_out: string[] = [];
       const brought = async (input_id: string, text: string, run_id: string, given: readonly ReadMaterial[], key?: string) => {
         said.push({ input_id, text });
         for (const material of given) {
-          const { title, text: words, method } = material;
+          const { title, method } = material;
           if (method?.kind === "skill") skills.set(JSON.stringify(method.ref), { input_id, title: method.name ?? title, ref: method.ref });
           if (!material.explicit || method) continue;
           // What the Host read of their terminal, and an external session, are the Assistant's alone (S-assistant-terminal); what was lent to an earlier round is over with it.
-          const goes = words && material.kind !== "image" && !material.terminal && !isExternalSessionMaterial(material) && (run_id === latest?.run_id || !afterItsRound(material, () => ({})).this_round_only) && !await ports.takenBack(work(parent), material);
-          if (goes) materials.push({ input_id, title, text: words, at: JSON.stringify([run_id, key ?? null, material.material_id]) });
+          const goes = material.kind !== "image" && !material.terminal && !isExternalSessionMaterial(material) && (run_id === current || !afterItsRound(material, () => ({})).this_round_only);
+          const words = goes ? await ports.givenText(work(parent), material) : undefined;
+          if (words) materials.push({ input_id, title, text: words, at: JSON.stringify([run_id, key ?? null, material.material_id]) });
           else if (!material.terminal) left_out.push(title);
         }
       };
@@ -173,8 +183,9 @@ function assistantScene(ports: DelegationPorts, { hear, stopping, ended }: { hea
       const given = await Promise.all((original?.materials ?? []).map(async ({ at }, index): Promise<AssistantMaterial> => {
         const [run_id, key, material_id] = JSON.parse(at) as [string, string | null, string], round = from && store.round(from.work_id, run_id);
         const kept = (key === null ? round?.materials : round?.added?.find(one => one.key === key)?.materials)?.find(one => one.material_id === material_id);
-        if (!kept || await ports.takenBack(from!, kept)) throw assistantErrors.not_found("What the person attached is no longer there", { key: "workbench.assistant-source.unavailable" });
-        return { ...kept, material_id: `given-${index + 1}` };
+        const text = kept && await ports.givenText(from!, kept);
+        if (!text) throw assistantErrors.not_found("What the person attached is no longer there", { key: "workbench.assistant-source.unavailable" });
+        return { ...kept, text, material_id: `given-${index + 1}` };
       }));
       // The texts a part is handed go whole: the part's round splits a long one into parts.
       return ports.dispatch(child, { source: "delegation", ...(original ? { person_said: original.said.map(({ text }) => text) } : {}), brief, ...(acceptance === undefined ? {} : { acceptance, requirements: scene?.requirements as readonly ListedRequirement[] | undefined ?? [] }) },

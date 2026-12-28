@@ -289,9 +289,12 @@ export class AssistantRoundMaterials {
       if (delegates) semiStatic.push(delegates);
       if (named?.length) {
         const rows = listed?.catalog && catalogueRoles(listed.catalog, listed.places), parts = await this.link.delegations.dispatches.parts(conversationOf(work));
+        // Why one can take nothing now is asked for only where there is such a one.
+        const idle = rows && named.some(({ id }) => !rows.some(({ role, available }) => available && namesRole(id, characterRefKey(role.ref)))) ? await this.ports.takers?.list(workPartition(work), true).catch(() => undefined) : undefined;
         dynamic.push(planTextMaterial({ told_once: true, material_id: "named", title: "Whom the person named", text: JSON.stringify({ source: "named", named: named.map(({ id, title }) => {
           const roles = rows && rows.flatMap(({ role, available, changes_files }) => available && namesRole(id, characterRefKey(role.ref)) ? [{ id: characterRefKey(role.ref), title: role.title, ...(changes_files ? { changes_files } : {}) }] : []);
-          return { title, ...(roles ? { roles } : {}), parts: parts.flatMap(({ part, handout, state }) => namesRole(id, handout.role) && !part.taken_back && !part.gone ? [{ work_id: part.id, title: part.title, role: handout.role, state }] : []) };
+          const problem = roles?.length === 0 && idle?.find(({ plugin_id }) => id === `plugin:${plugin_id}`)?.idle?.problem;
+          return { title, ...(roles ? { roles } : {}), ...(problem ? { problem } : {}), parts: parts.flatMap(({ part, handout, state }) => namesRole(id, handout.role) && !part.taken_back && !part.gone ? [{ work_id: part.id, title: part.title, role: handout.role, state }] : []) };
         }) }) }));
       }
       semiStatic.push(...(methods ? [] : [unreadDirectory("methods")]), ...(listed === undefined ? [unreadDirectory("roles")] : []));
@@ -321,15 +324,20 @@ export class AssistantRoundMaterials {
     };
   }
 
-  /** Whether what the person sent is taken back since: kept from AI, archived, or gone. One that only cannot be read just now, or that nobody reads again, is not. */
-  async takenBack(work: StoredWork, { object, file_attachment }: ReadMaterial): Promise<boolean> {
-    if (object && this.ports.keptFromAi?.(workPartition(work), object)) return true;
+  /**
+   * The text of what the person sent, to go along with a part now: a file's as it is kept. None for one that is kept from AI, archived or gone, or
+   * that nobody can vouch for just now: given to somebody else, it could not be taken back. An object no plugin reads again stands as they sent it.
+   */
+  async givenText(work: StoredWork, material: ReadMaterial): Promise<string | undefined> {
+    const { object, file_attachment, text } = material;
+    if (object && this.ports.keptFromAi?.(workPartition(work), object)) return undefined;
     const [ref] = file_attachment ? [file_attachment] : object ? quoting([object]).quotes! : [];
-    if (!ref) return false;
-    try { await this.stands(work)(ref); return false; } catch (error) { if (saysNothing(error)) return false; }
-    if (file_attachment || agentPickReadsMaterials(ref) || ref.subject.kind === CONVERSATION_ATTACHMENT_SUBJECT_KIND) return true;
-    const offered = (await this.scopeDiscovery(work))?.views ?? [];
-    return !offered.length || findSubjectReaders(offered, ref.subject.kind).length > 0;
+    if (ref) try { await this.stands(work)(ref); } catch (error) {
+      if (saysNothing(error) || file_attachment || agentPickReadsMaterials(ref) || ref.subject.kind === CONVERSATION_ATTACHMENT_SUBJECT_KIND) return undefined;
+      const offered = (await this.scopeDiscovery(work))?.views ?? [];
+      if (!offered.length || findSubjectReaders(offered, ref.subject.kind).length) return undefined;
+    }
+    return text || file_attachment && await this.ports.attachments?.read(file_attachment, { as: "text" }).then(kept => kept?.text || undefined, () => undefined);
   }
 
   /** `offered`: what can be read here now, empty when that could not be found out. */

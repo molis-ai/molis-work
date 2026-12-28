@@ -9,7 +9,7 @@ import { githubIntegrationManifest } from "@molis-ai/molis-work-integration-cata
 import { noteChangedObjects } from "@molis-ai/molis-work-kernel";
 import { GOALS_PLUGIN_ID } from "@molis-ai/molis-work-plugin-goals";
 import { TODO_PLUGIN_ID } from "@molis-ai/molis-work-plugin-todo";
-import { ASSISTANT_WORK_LINE_ACTIONS } from "../apps/local-host/dist/assistant/assistant-work-line.js";
+import { ASSISTANT_WORK_LINE_ACTIONS } from "../horizontal/assistant/dist/assistant-work-line.js";
 import { observationHome, person } from "./fixtures/observation-home.js";
 import { openTestHome } from "./fixtures/test-home.js";
 import { typedActionClient } from "./fixtures/typed-actions.js";

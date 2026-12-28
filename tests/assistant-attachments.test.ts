@@ -29,11 +29,11 @@ import { answeringTitles } from "./fixtures/background-calls.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 import { testPermissionService, withTestPermissions } from "./fixtures/test-permissions.js";
-import { AssistantMaterialAccess } from "../apps/local-host/dist/assistant/assistant-attachments.js";
-import { readComposerMaterials } from "../apps/local-host/dist/assistant/assistant-attachments.js";
-import { earlierAttachments } from "../apps/local-host/dist/assistant/assistant-earlier-attachments.js";
-import { composeAssistantInput } from "../apps/local-host/dist/assistant/assistant-inputs.js";
-import { formatSentMaterialBlock, sourceMaterials } from "../apps/local-host/dist/assistant/assistant-external-sessions.js";
+import { AssistantMaterialAccess } from "../horizontal/assistant/dist/assistant-attachments.js";
+import { readComposerMaterials } from "../horizontal/assistant/dist/assistant-attachments.js";
+import { earlierAttachments } from "../horizontal/assistant/dist/assistant-earlier-attachments.js";
+import { composeAssistantInput } from "../horizontal/assistant/dist/assistant-inputs.js";
+import { formatSentMaterialBlock, sourceMaterials } from "../horizontal/assistant/dist/assistant-external-sessions.js";
 import { pageText } from "./fixtures/page-text.js";
 import { assistantModule } from "./fixtures/assistant-browser-module.js";
 

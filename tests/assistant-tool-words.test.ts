@@ -12,10 +12,10 @@ import { nameCapabilitySteps } from "../horizontal/agent-host/dist/adapters/prol
 import { identityKey } from "../horizontal/agent-host/dist/adapters/prologue-action-invocation.js";
 import { GUARDED_TOOL_NAMES } from "../horizontal/agent-host/dist/adapters/internal-ids.js";
 import { PrologueRunStore, type RunRecord } from "../horizontal/agent-host/dist/adapters/prologue-run-store.js";
-import { roundDiagnostics } from "../apps/local-host/src/assistant/assistant-present.js";
-import { presentActivity } from "../apps/local-host/src/assistant/assistant-service.js";
+import { roundDiagnostics } from "../horizontal/assistant/src/assistant-present.js";
+import { presentActivity } from "../horizontal/assistant/src/assistant-service.js";
 import { roundDirectory } from "@molis-ai/molis-work-service-agent-host";
-import { roundMaterialId } from "../apps/local-host/src/assistant/assistant-external-sessions.js";
+import { roundMaterialId } from "../horizontal/assistant/src/assistant-external-sessions.js";
 import { assistantModule } from "./fixtures/assistant-browser-module.js";
 
 // The panel translates a tool name or leaves it out.

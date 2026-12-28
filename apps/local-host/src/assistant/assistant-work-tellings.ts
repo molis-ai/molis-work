@@ -4,9 +4,7 @@ import { hostLog } from "@molis-ai/molis-work-host-base";
 import { currentCallId } from "@molis-ai/molis-work-kernel";
 import { liveObservation } from "../observation-live.js";
 import { runningProjectPlatforms } from "../periodic-tasks.js";
-import { identity } from "./assistant-relations.js";
-import { workPartition } from "./assistant-service-shared.js";
-import type { AssistantStore } from "./assistant-store.js";
+import { identity, workPartition, type AssistantStore } from "@molis-ai/molis-work-service-assistant";
 
 /**
  * An Assistant work changed (created, a round, a state or a link): each object it relates to hears `host.assistant.work.changed@1`, sent

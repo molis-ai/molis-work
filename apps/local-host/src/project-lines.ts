@@ -4,7 +4,7 @@ import { ActionError, type ActionDefinition, type ActionSubject, type BoundActio
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { mainlineActions, type WorkItem } from "@molis-ai/molis-work-contracts/services/mainline";
 import { hostLog, runWithLocale } from "@molis-ai/molis-work-host-base";
-import { readPersonPath } from "./assistant/assistant-work-line.js";
+import { readPersonPath } from "@molis-ai/molis-work-service-assistant";
 import { bindLocalWebActions, LOCAL_OWNER_PERMISSIONS } from "./local-web-actions.js";
 import { withPersonNotices } from "./notifications/person-notices.js";
 import type { PeriodicTasks } from "./periodic-tasks.js";

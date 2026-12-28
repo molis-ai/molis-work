@@ -197,6 +197,7 @@ export const WORKSPACE_PACKAGES = [
       "@molis-ai/molis-work-service-account",
       "@molis-ai/molis-work-service-agent-host",
       "@molis-ai/molis-work-service-appearance",
+      "@molis-ai/molis-work-service-assistant",
       "@molis-ai/molis-work-service-attention",
       "@molis-ai/molis-work-service-blueprints",
       "@molis-ai/molis-work-service-runtime-host",
@@ -219,7 +220,6 @@ export const WORKSPACE_PACKAGES = [
     extraDependencies: {
       esbuild: "^0.28.2",
       ws: "^8.23.1",
-      "@xterm/xterm": "^6.0.0",
       "@adeptify/search-evidence-layer": "file:../../vendor/search-evidence-layer/adeptify-search-evidence-layer-0.4.1.tgz"
     }
   }),
@@ -624,6 +624,33 @@ export const WORKSPACE_PACKAGES = [
       "@molis-ai/molis-work-storage",
       "@molis-ai/molis-work-sync-journal"
     ]
+  }),
+  // 117-2: the Assistant's conversations, rounds, hand-outs and records. What it needs of the Host is handed over in
+  // apps/local-host/src/assistant, where its page routes, what the Host vouches for and what is told of its works stay.
+  entry("horizontal/assistant", "@molis-ai/molis-work-contracts/services/assistant", {
+    maturity: "production",
+    capabilities: [
+      "assistant.conversations.v1",
+      "assistant.delegation.v1",
+      "assistant.work-line.v1"
+    ],
+    extraWorkspaceDependencies: [
+      "@molis-ai/molis-work-host-base",
+      "@molis-ai/molis-work-kernel",
+      "@molis-ai/molis-work-plugin-runtime",
+      "@molis-ai/molis-work-plugin-sdk",
+      "@molis-ai/molis-work-service-agent-host",
+      "@molis-ai/molis-work-service-attention",
+      "@molis-ai/molis-work-service-connectors",
+      "@molis-ai/molis-work-service-materials",
+      "@molis-ai/molis-work-service-memory",
+      "@molis-ai/molis-work-service-notifications",
+      "@molis-ai/molis-work-service-permissions",
+      "@molis-ai/molis-work-service-prompts",
+      "@molis-ai/molis-work-storage"
+    ],
+    // Reads what the person's own terminal shows.
+    extraDependencies: { "@xterm/xterm": "^6.0.0" }
   }),
   // 125-3a: what the person is told, whoever says it; who says what and when, and the pages, stay with the Host and the workbench.
   entry("horizontal/notifications", "@molis-ai/molis-work-contracts/services/notifications", {

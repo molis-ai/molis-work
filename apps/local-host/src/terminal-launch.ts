@@ -1,4 +1,4 @@
-import type { LoginTerminals } from "./assistant/assistant-terminal.js";
+import type { LoginTerminals } from "@molis-ai/molis-work-service-assistant";
 import { createHash } from "node:crypto";
 import { realpath, stat } from "node:fs/promises";
 import { basename, isAbsolute, join, relative, resolve } from "node:path";

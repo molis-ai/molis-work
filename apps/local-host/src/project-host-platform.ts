@@ -25,7 +25,7 @@ import type { AgentHostComposition } from "./agent-host-composition.js";
 import { agentReviewProvider } from "./agent-review-http.js";
 import { assistantDelegationProvider } from "./assistant/assistant-delegation-actions.js";
 import { assistantPanelProvider } from "./assistant/assistant-http.js";
-import { assistantSettingsProvider } from "./assistant/assistant-setting-records.js";
+import { assistantSettingsProvider } from "@molis-ai/molis-work-service-assistant";
 import { modelSettingsProvider } from "@molis-ai/molis-work-service-models";
 import type { SharedAssistantStore } from "./assistant/assistant-host-store.js";
 import { authorizationManagementProvider } from "./authorization-management.js";

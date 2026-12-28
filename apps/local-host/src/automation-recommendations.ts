@@ -9,7 +9,7 @@ import {
   type AutomationOfferResult, type AutomationReport, type AutomationReportSaveResult, type AutomationSuggestion,
 } from "@molis-ai/molis-work-contracts/services/automation-recommender";
 import { listArg, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import type { HostCardInput } from "./assistant/assistant-offers.js";
+import type { HostCardInput } from "@molis-ai/molis-work-service-assistant";
 import {
   changeOfferRecord, offersQuiet, readOfferRecord, setOffersQuiet,
   type AutomationRecommender, type AutomationScanPorts, type OfferedItem,

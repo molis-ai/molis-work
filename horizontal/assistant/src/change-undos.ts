@@ -12,7 +12,7 @@ import { assistantErrors, savedFailure, type SavedFailure } from "./assistant-er
  */
 export const CHANGE_UNDOS_HOME_TABLES: HomeTables = {
   block: "home",
-  owner: "apps/local-host",
+  owner: "horizontal/assistant",
   schema: `CREATE TABLE IF NOT EXISTS change_undos (
     undo_id TEXT PRIMARY KEY, actor_id TEXT NOT NULL, conversation_id TEXT NOT NULL, project_id TEXT NOT NULL, body TEXT NOT NULL
   );

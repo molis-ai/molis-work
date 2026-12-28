@@ -9,7 +9,7 @@ import { DatabaseSync } from "node:sqlite";
 import { createPrologueNodeAdapter, AgentHost, AgentReviewQueue } from "@molis-ai/molis-work-service-agent-host";
 import { installHostUiText } from "@molis-ai/molis-work-app-local-host";
 import { AssistantService, AssistantStore, LocalHost, assistantBackgroundTasks, assistantRoundActions } from "@molis-ai/molis-work-app-local-host/testing";
-import { assistantReviewDisplay } from "../apps/local-host/dist/assistant/assistant-present.js";
+import { assistantReviewDisplay } from "../horizontal/assistant/dist/assistant-present.js";
 import { assistantReviewHtml } from "@molis-ai/molis-work-app-workbench";
 import { renderTaskDecision } from "../apps/workbench/dist/work-line-parts.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";

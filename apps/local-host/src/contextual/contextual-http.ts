@@ -21,7 +21,7 @@ import type { PluginTextReader } from "@molis-ai/molis-work-ui-host";
 import { resolveActionLibraryWords } from "../action-words.js";
 import { platformPrompt, promptRevision } from "../agent-definitions/instructions.js";
 import { CONTEXTUAL_NEXT, CONTEXTUAL_SURFACE } from "../agent-definitions/system-prompts.js";
-import { directEligible } from "../assistant/change-undos.js";
+import { directEligible } from "@molis-ai/molis-work-service-assistant";
 import { draftIntake, draftPorts, draftSeveral, type DraftInput, type DraftMaterial, type DraftPorts, type DraftTarget } from "../drafting/draft-service.js";
 import { askJudgment } from "../judgment-model.js";
 import { onHomePermissionRevoked } from "../permission-host.js";

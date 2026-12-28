@@ -1,4 +1,4 @@
-import { type AssistantProjectLive, purgeAssistantWorks } from "./assistant-purge.js";
+import { type AssistantProjectLive, purgeAssistantWorks, assistantRoundActions, actionKey, assistantErrors, AssistantStore, ASSISTANT_STORE_NAME, type StoredWork, ASSISTANT_HOME_TABLES, workPartition, AssistantRelations, assertPersonDecisionProject, type AssistantPersonDecision, type PersonActions, type ExecutorHanded } from "@molis-ai/molis-work-service-assistant";
 import { HostAssistantStore, relationsLedger } from "./assistant-host-store.js";
 import { randomUUID } from "node:crypto";
 import type { HostActionClients, HostActionDirectory, HostAuthorizationAccess, HostHomeParts, HostPersonEntry, HostPluginReach, HostProjects } from "../project-host-ports.js";
@@ -7,13 +7,7 @@ import { projectActionLocaleReaders } from "../web-mcp-action-settings.js";
 import { resolveActionLibraryWords } from "../action-words.js";
 import { type WorkExecutorTelling, type ActionCallContext, type ActionView, type ExactActionReference, LOCAL_PERSON_ACTOR_ID, ActionError, exactBoundActionView, bindActionClient, exactActionView, workExecutorRoleOf, type ActionDefinition, type ActionNamedSkills, type BoundActionClient, type HostOfferedOriginalInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference, HostPluginCaller } from "@molis-ai/molis-work-contracts/platform/app-host";
-import { assistantRoundActions } from "./assistant-round-actions.js";
-import { actionKey } from "./change-undos.js";
-import { assistantErrors } from "./assistant-errors.js";
-import { AssistantStore, ASSISTANT_STORE_NAME, type StoredWork } from "./assistant-store.js";
-import { ASSISTANT_HOME_TABLES } from "./assistant-tables.js";
 import { openHomeSqliteDatabase, homeSqlitePath, openHomeBlockDatabase, registerHomeTables } from "@molis-ai/molis-work-storage";
-import { workPartition } from "./assistant-service-shared.js";
 import { ASSISTANT_PLUGIN_ID, ASSISTANT_INSTALL_ID } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { PrologueNodeAdapterOptions, RelayedWords, TaskPromptDelivery } from "@molis-ai/molis-work-service-agent-host";
 import {
@@ -24,13 +18,11 @@ import { activePermissionService } from "../permission-host.js";
 import { existsSync } from "node:fs";
 import { CONTEXT_LEDGER_HOME_TABLES } from "@molis-ai/molis-work-module-context-ledger";
 import { ProjectDeletedDeferred } from "../project-deleted-hooks.js";
-import { AssistantRelations } from "./assistant-relations.js";
 import type { OwnedPrompt, PromptUse } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { currentPluginInvocation } from "@molis-ai/molis-work-plugin-runtime";
 import { localWebActionContext } from "../local-web-actions.js";
 import { AUTOMATION_ADOPTION_PROVIDER_ID } from "@molis-ai/molis-work-contracts/services/automation-recommender";
 import { withAutomationCardDecision } from "../automation-adoption.js";
-import { assertPersonDecisionProject, type AssistantPersonDecision, type PersonActions, type ExecutorHanded } from "./assistant-executor.js";
 
 const metadataCaller = (reference: LocalHostProjectReference): ActionCallContext => ({
   actor_id: LOCAL_PERSON_ACTOR_ID, project_id: reference.project_id, audience: "agent", principal: { kind: "assistant" }, permissions: [],

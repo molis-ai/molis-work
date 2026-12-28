@@ -247,6 +247,7 @@ export type FrameUp =
   | { type: "material-paste"; id: number }
   | { type: "native-file-pick"; id: number; query: string; credential?: string }
   | { type: "skill-pick"; reply: string; consumer: SkillPickConsumer; picks: import("@molis-ai/molis-work-contracts/services/skills").SkillPick[]; index: number | null; box: { x: number; y: number; width: number; height: number }; credential?: string }
+  | { type: "knowledge-pick-cancel"; request_id: string }
   | { type: "knowledge-pick"; request_id: string; selected: Array<{ ref: MaterialRef; title: string }>; max?: number; credential?: string }
   | { type: "terminal"; id: number; command: UiTerminalCommand }
   | { type: "download"; id: number; files: readonly { filename: string; mime: string; bytes: ArrayBuffer }[]; credential?: string }

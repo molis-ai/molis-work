@@ -274,7 +274,7 @@ function createFrameMessageRouter(d: MessageRouterDeps, slot: ReturnType<typeof 
     if (message.type === "voice-open" || message.type === "voice-box" || message.type === "voice-inserted" || message.type === "voice-close") { h.voice(message); return; }
     if (message.type === "composer-picker-open" || message.type === "composer-picker-close") { h.composerSourcePicker(message); return; }
     if (message.type.startsWith("composer-")) { h.composer(message as Extract<FrameUp, { type: `composer-${string}` }>); return; }
-    if (message.type === "knowledge-pick") { h.pickMaterials(message); return; }
+    if (message.type === "knowledge-pick" || message.type === "knowledge-pick-cancel") { h.pickMaterials(message); return; }
     if (message.type === "skill-pick") { h.pickSkill(message); return; }
     if (message.type === "download" || message.type === "print") { h.output(message); return; }
     if (["ui", "link", "navigate-own", "replace-own-url"].includes(message.type) && (!root.isConnected || !visible())) return;

@@ -454,7 +454,7 @@ export function pageNew(port: MessagePort, scope: FrameScope, frame: HTMLIFrameE
 
 /* ─── Project materials picker ─── */
 
-type MaterialPickUp = Extract<FrameUp, { type: "knowledge-pick" }>;
+type MaterialPickUp = Extract<FrameUp, { type: "knowledge-pick" | "knowledge-pick-cancel" }>;
 type MaterialPicked = Extract<FrameDown, { type: "knowledge-picked" }>;
 type MaterialItem = MaterialPicked["items"][number];
 
@@ -469,37 +469,61 @@ const shapedMaterial = (value: unknown): value is MaterialItem => {
 
 /** The project materials picker for a plugin frame (specs/batch-06-shared-tools/materials-ui-contract §3). */
 export function pageMaterialsPicker(port: MessagePort, scope: FrameScope, pageId: string, route: (path: string) => string, toast: (text: string) => void, consumeGesture: FrameGestureCheck = fallbackGestureCheck) {
-  let open: { id: string; asked: string; stop: AbortController } | null = null, sequence = 0;
+  let open: { id: string; asked: string; stop: AbortController; checking: boolean } | null = null, sequence = 0;
   const reply = (detail: Omit<MaterialPicked, "type">) => { if (scope.alive) port.postMessage({ type: "knowledge-picked", ...detail } satisfies FrameDown); };
-  const end = () => { const was = open; open = null; was?.stop.abort(); };
+  // The request still owns the answer while the Host checks the selected references.
+  const end = () => {
+    const was = open;
+    if (!was) return;
+    open = null;
+    was.stop.abort();
+    reply({ request_id: was.asked, outcome: "cancelled", items: [] });
+  };
   scope.own(end);
   scope.whenVisible(() => end);
-  const readable = async (item: MaterialItem): Promise<boolean> => {
-    const file = item.ref.subject.kind === "workspace_file" || item.ref.pin.mode !== "current";
+  const readable = async (item: MaterialItem, signal: AbortSignal): Promise<boolean> => {
+    const file = item.ref.subject.kind === "workspace_file" || item.ref.subject.kind === "workspace_folder" || item.ref.pin.mode !== "current";
+    if (!file && item.ref.range) return false;
     const [reference, input] = file
       ? [{ capability_id: "materials.read" }, { ref: item.ref, mode: "head" }]
       : [{ capability_id: "knowledge.read" }, { subject: item.ref.subject, max_lines: 1 }];
     try {
-      await molisWorkRequest(route("/api/host/plugin-page-actions"), { body: { reference, input }, headers: { "x-molis-plugin-page": pageId }, scope });
+      await molisWorkRequest(route("/api/host/plugin-page-actions"), { body: { reference, input }, headers: { "x-molis-plugin-page": pageId }, scope, signal });
       return true;
     } catch { return false; }
   };
   scope.listen(document, "molis-work:knowledge-picked", event => {
     const detail = (event as CustomEvent<{ request_id?: string; outcome?: string; items?: unknown[] }>).detail, asked = open;
-    if (!asked || detail?.request_id !== asked.id) return;
-    open = null;
-    if (detail.outcome !== "confirmed") { reply({ request_id: asked.asked, outcome: detail.outcome === "unavailable" ? "unavailable" : "cancelled", items: [] }); return; }
-    const items = (detail.items ?? []).filter(shapedMaterial);
+    if (!asked || asked.checking || detail?.request_id !== asked.id) return;
+    if (detail.outcome !== "confirmed") {
+      open = null;
+      reply({ request_id: asked.asked, outcome: detail.outcome === "unavailable" ? "unavailable" : "cancelled", items: [] });
+      return;
+    }
+    asked.checking = true;
+    let items: MaterialItem[];
+    try {
+      if (!Array.isArray(detail.items) || !detail.items.every(shapedMaterial)) return end();
+      items = structuredClone(detail.items);
+    } catch { return end(); }
     void (async () => {
-      const allowed = (await Promise.all(items.map(async item => (await readable(item) ? item : null)))).filter((item): item is MaterialItem => item !== null);
-      if (!scope.alive || !scope.visible) return;
+      const checked = await Promise.all(items.map(item => readable(item, asked.stop.signal)));
+      if (open !== asked) return;
+      if (!scope.alive || !scope.visible) return end();
+      open = null;
+      const allowed = items.filter((_, index) => checked[index]);
       if (allowed.length < items.length) toast(globalThis.t.text("workbench.materials-picker.unread-n", { count: items.length - allowed.length }));
-      reply({ request_id: asked.asked, outcome: "confirmed", items: allowed });
+      // Only a deliberate empty selection can clear a plugin's existing choices.
+      reply({ request_id: asked.asked, outcome: items.length && !allowed.length ? "cancelled" : "confirmed", items: allowed });
     })();
   });
   return (message: MaterialPickUp): void => {
     const asked = typeof message.request_id === "string" && message.request_id.length <= 200 ? message.request_id : "";
     if (!asked) return;
+    if (message.type === "knowledge-pick-cancel") {
+      if (open?.asked === asked) end();
+      return;
+    }
     end();
     const selected = Array.isArray(message.selected) ? message.selected.filter(shapedMaterial) : [];
     const max = Number.isSafeInteger(message.max) && message.max! > 0 ? message.max : undefined;
@@ -508,25 +532,49 @@ export function pageMaterialsPicker(port: MessagePort, scope: FrameScope, pageId
       return;
     }
     const stop = new AbortController(), id = "frame:" + pageId + ":" + ++sequence;
-    open = { id, asked, stop };
+    open = { id, asked, stop, checking: false };
     document.dispatchEvent(new CustomEvent("molis-work:knowledge-pick", { detail: { request_id: id, selected, max, signal: stop.signal } }));
   };
 }
 
 export function childMaterialsPicker(port: MessagePort, scope: FrameScope, takeCredential?: TakeInteractionCredential): void {
   document.documentElement.dataset.knowledgePicker = "1";
+  // Reusing a caller's id must not make a new picker accept an earlier answer.
+  let sequence = 0;
+  let active: { token: string; id: string; detach(): void } | undefined;
+  const settle = (outcome: MaterialPicked["outcome"], items: MaterialItem[]) => {
+    const was = active;
+    if (!was) return;
+    active = undefined;
+    was.detach();
+    document.dispatchEvent(new CustomEvent("molis-work:knowledge-picked", { detail: { request_id: was.id, outcome, items } }));
+  };
+  const cancel = () => {
+    if (!active) return;
+    port.postMessage({ type: "knowledge-pick-cancel", request_id: active.token } satisfies FrameUp);
+    settle("cancelled", []);
+  };
+  scope.own(() => { active?.detach(); active = undefined; });
   scope.listen(document, "molis-work:knowledge-pick", event => {
-    const detail = (event as CustomEvent<{ request_id?: unknown; selected?: unknown; max?: unknown }>).detail;
+    const detail = (event as CustomEvent<{ request_id?: unknown; selected?: unknown; max?: unknown; signal?: AbortSignal }>).detail;
     if (typeof detail?.request_id !== "string") return;
+    const token = String(++sequence), signal = detail.signal;
+    cancel();
+    if (token !== String(sequence)) {
+      document.dispatchEvent(new CustomEvent("molis-work:knowledge-picked", { detail: { request_id: detail.request_id, outcome: "cancelled", items: [] } }));
+      return;
+    }
+    active = { token, id: detail.request_id, detach: () => signal?.removeEventListener("abort", cancel) };
+    if (signal?.aborted) return settle("cancelled", []);
+    signal?.addEventListener("abort", cancel, { once: true });
     let selected: MaterialItem[] = [];
-    try { selected = structuredClone(Array.isArray(detail.selected) ? detail.selected : []) as MaterialItem[]; } catch { selected = []; }
+    try { selected = structuredClone(Array.isArray(detail.selected) ? detail.selected : []); } catch { return settle("unavailable", []); }
     const credential = takeCredential?.();
-    port.postMessage({ type: "knowledge-pick", request_id: detail.request_id, selected, ...(typeof detail.max === "number" ? { max: detail.max } : {}), ...(credential ? { credential } : {}) } satisfies FrameUp);
+    port.postMessage({ type: "knowledge-pick", request_id: token, selected, ...(typeof detail.max === "number" ? { max: detail.max } : {}), ...(credential ? { credential } : {}) } satisfies FrameUp);
   });
-  port.addEventListener("message", (event: MessageEvent<FrameDown>) => {
-    if (event.data.type !== "knowledge-picked") return;
-    const { request_id, outcome, items } = event.data;
-    document.dispatchEvent(new CustomEvent("molis-work:knowledge-picked", { detail: { request_id, outcome, items } }));
+  scope.listen(port, "message", event => {
+    const message = (event as MessageEvent<FrameDown>).data;
+    if (message.type === "knowledge-picked" && active?.token === message.request_id) settle(message.outcome, message.items);
   });
 }
 
@@ -546,9 +594,10 @@ const pickConsumer = (value: unknown): value is string => value === "assistant" 
 /** The 「依据」 panel for a plugin frame (specs/prologue-strategies/skill.md §10). */
 export function pageSkillPicks(port: MessagePort, scope: FrameScope, frame: HTMLElement, pageId: string, consumeGesture: FrameGestureCheck = fallbackGestureCheck) {
   const asked = new Map<string, string>(); let sequence = 0;
+  scope.whenVisible(() => () => asked.clear());
   scope.listen(document, "molis:skill-redo", event => {
     const detail = (event as CustomEvent<{ reply?: string; named?: Array<{ ref: SkillSelection; name: string }> }>).detail, reply = detail?.reply === undefined ? undefined : asked.get(detail.reply);
-    if (reply === undefined || !scope.alive) return;
+    if (reply === undefined || !scope.alive || !scope.visible) return;
     asked.delete(detail.reply!);
     port.postMessage({ type: "skill-redo", reply, named: Array.isArray(detail.named) ? detail.named : [] } satisfies FrameDown);
   });
@@ -601,7 +650,7 @@ export function childWorkspaces(port: MessagePort, scope: FrameScope, takeCreden
     setReadWrite: async workspaceId => { await call("set_read_write", workspaceId); },
     readInstructions: async () => {
       const instructions = (await call("read_instructions", "on")).instructions;
-      if (!instructions) throw new Error("Instructions unavailable");
+      if (!instructions) throw new Error(uiText.text("common.workspaces.workspace-operation-failed"));
       return instructions;
     },
   };
@@ -616,21 +665,27 @@ export function pageWorkspaces(port: MessagePort, scope: FrameScope, pageId: str
   const dialogs = pageDialogs(scope, uiText.text, true);
   let adding = false;
   return async (message: Extract<FrameUp, { type: "workspace" }>): Promise<void> => {
-    let ownsAdd = false;
+    let ownsAdd = false, submitted = false;
     const visible = new AbortController();
     let stop = () => {};
     try {
       if (!["add", "set_read_write", "read_instructions"].includes(message.operation) || typeof message.value !== "string" || (message.operation === "add") !== !message.value.trim() || message.value.length > 4096)
         throw new Error(uiText.text("common.workspaces.workspace-operation-failed"));
       scope.assertCurrent();
-      if (adding || !scope.visible || !consumeGesture(message.credential)) throw new Error(uiText.text("common.workspaces.click-drag-file-again"));
+      if (adding || !scope.visible || !consumeGesture(message.credential)) throw new Error(uiText.text("common.workspaces.retry-folder-action"));
       adding = ownsAdd = true;
       stop = scope.whenVisible(() => () => visible.abort());
       let revision: string | undefined, value = message.value;
       const calledOff = () => port.postMessage({ type: "workspace-result", id: message.id } satisfies FrameDown);
-      await checkPageGrant(route, pageId, scope);
+      const current = () => {
+        scope.assertCurrent();
+        if (visible.signal.aborted || !scope.visible) throw new Error(uiText.text("common.workspaces.cancelled"));
+      };
+      await checkPageGrant(route, pageId, scope, { signal: visible.signal });
+      current();
       if (message.operation === "set_read_write") {
-        const read = await molisWorkRequest<DirectoriesRead>(route("/api/project-settings/directories"), { method: "GET", scope, fallback: uiText.text("common.workspaces.couldn-t-read-project-s-folders") });
+        const read = await molisWorkRequest<DirectoriesRead>(route("/api/project-settings/directories"), { method: "GET", scope, signal: visible.signal, fallback: uiText.text("common.workspaces.couldn-t-read-project-s-folders") });
+        current();
         revision = read.revision;
         const folder = read.directories.find(item => item.workspace_id === message.value);
         if (!folder) throw new Error(uiText.text("common.workspaces.folder-no-longer-one-project-s-folders"));
@@ -638,16 +693,19 @@ export function pageWorkspaces(port: MessagePort, scope: FrameScope, pageId: str
         if (!await dialogs.confirm(uiText.text("common.workspaces.allow-plugin-make-folder-read-write", { plugin, project, folder: folder.display_name }))) throw new Error(uiText.text("common.workspaces.cancelled"));
       } else if (message.operation === "read_instructions") {
         if (message.value !== "on") throw new Error(uiText.text("common.workspaces.workspace-operation-failed"));
-        const read = await molisWorkRequest<DirectoriesRead>(route("/api/project-settings/directories"), { method: "GET", scope, fallback: uiText.text("common.workspaces.couldn-t-read-project-s-folders") });
+        const read = await molisWorkRequest<DirectoriesRead>(route("/api/project-settings/directories"), { method: "GET", scope, signal: visible.signal, fallback: uiText.text("common.workspaces.couldn-t-read-project-s-folders") });
+        current();
         revision = read.revision;
         const chosen = read.directories.find(item => item.default);
         if (!chosen || !await dialogs.confirm(uiText.text("common.workspaces.allow-plugin-read-instructions", { plugin, project, folder: chosen.display_name }))) throw new Error(uiText.text("common.workspaces.cancelled"));
       } else {
         const picked = await molisWorkRequest<{ path?: string }>(route("/api/workspaces/pick"), { body: {}, scope, signal: visible.signal, fallback: uiText.text("common.workspaces.unable-link-workspace") });
+        current();
         if (!picked.path || !await dialogs.confirm(uiText.text("common.workspaces.allow-plugin-link-folder-project-project-path", { plugin, project, path: picked.path }))) { calledOff(); return; }
         value = picked.path;
       }
-      scope.assertCurrent(); if (!scope.visible) throw new Error(uiText.text("common.workspaces.cancelled"));
+      current();
+      submitted = true;
       const result = await molisWorkRequest<{ workspace?: { workspace_id: string }; instructions?: UiPageInstructionSettings }>(route("/api/host/plugin-page-workspaces"), {
         body: { operation: message.operation, value, expected_revision: revision },
         headers: { "x-molis-context-page": pageId }, scope, signal: visible.signal, fallback: uiText.text("common.workspaces.unable-link-workspace"),
@@ -655,10 +713,11 @@ export function pageWorkspaces(port: MessagePort, scope: FrameScope, pageId: str
         if (error?.code === "actions.conflict") error.message = uiText.text("common.workspaces.folders-changed-elsewhere");
         throw error;
       });
-      scope.assertCurrent(); port.postMessage({ type: "workspace-result", id: message.id, workspace: result.workspace, instructions: result.instructions } satisfies FrameDown);
+      current(); port.postMessage({ type: "workspace-result", id: message.id, workspace: result.workspace, instructions: result.instructions } satisfies FrameDown);
     } catch (error) {
       if (scope.alive) port.postMessage({ type: "workspace-result", id: message.id,
-        error: errorMessage(error),
+        error: !visible.signal.aborted ? errorMessage(error)
+          : submitted ? uiText.text("common.workspaces.check-folder-settings") : uiText.text("common.workspaces.cancelled"),
         ...(error && typeof error === "object" && "status" in error && typeof error.status === "number" ? { status: error.status } : {}),
       } satisfies FrameDown);
     } finally { stop(); if (ownsAdd) adding = false; }

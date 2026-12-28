@@ -10419,7 +10419,7 @@
     "workbench.settings-models.check-key-rejected": "Key refused",
     "workbench.settings-models.check-permission-denied": "Key can’t use this model",
     "workbench.settings-models.check-quota-exhausted": "Quota exhausted",
-    "workbench.settings-models.check-now": "Check now",
+    "workbench.settings-models.check-now": "Check and save now",
     "workbench.settings-models.check-provider-failed": "Provider returned an error",
     "workbench.settings-models.check-rate-limited": "Too many requests or quota exhausted",
     "workbench.settings-models.check-request-refused": "The service refused the request. Check the model name.",
@@ -10517,8 +10517,10 @@
     "workbench.settings-models.name-api-key": "{name} API key",
     "workbench.settings-models.name-format-chosen-still-needed-base-url-api": "{name}: the format is chosen. Still needed: Base URL, API key and model ID.",
     "workbench.settings-models.name-refused-key-may-have-expired-been-copied": "{name} rejected the key. It may have expired or been copied incompletely. Nothing was saved. Try another key.",
-    "workbench.settings-models.name-refused-key-uses-now-may-have-expired": "{name} rejected the current key. It may have expired or been revoked. Nothing was saved; try a new key.",
-    "workbench.settings-models.name-refused-new-key-current-key-keeps-working": "{name} rejected the new key. The previous key is unchanged. The new key wasn’t saved and remains in the form.",
+    "workbench.settings-models.name-refused-key-uses-now-may-have-expired": "{name} rejected the current key. It may have expired or been revoked. Try a new key.",
+    "workbench.settings-models.name-refused-new-key-current-key-keeps-working": "{name} rejected the new key. The previous key is unchanged. The key you entered is still in the form.",
+    "workbench.settings-models.name-refused-selected-key": "{name} rejected the key for the selected connection. Choose another connection or enter a new key.",
+    "workbench.settings-models.name-refused-without-key": "{name} rejected the request sent without a key. If this service requires a key, turn off this option and enter one.",
     "workbench.settings-models.name-runs-computer-still-needed-model-id": "{name} runs on this computer: address and format are filled in, no API key needed. Still needed: model ID.",
     "workbench.settings-models.name-says-too-many-requests-out-credit": "{name} reported too many requests or an exhausted quota",
     "workbench.settings-models.new-api-key": "New API key",
@@ -10570,11 +10572,12 @@
       }
     },
     "workbench.settings-models.services-api-address-change-here-when-switch-proxy": "This service’s API address; change it here when you switch to a proxy or your own deployment.",
+    "workbench.settings-models.recheck-manually": "No more automatic retries. You can check and save manually later.",
     "workbench.settings-models.services-side-not-something-typed-wrong-checks-again": {
       "plural_arg": "minutes",
       "forms": {
-        "one": "The service is rate limiting requests. Keep this page open and settings unchanged to retry automatically in about {minutes} minute ({time}).",
-        "other": "The service is rate limiting requests. Keep this page open and settings unchanged to retry automatically in about {minutes} minutes ({time})."
+        "one": "Keep this page open and leave the settings unchanged to retry once in about {minutes} minute ({time}). If the check succeeds, your settings will be saved.",
+        "other": "Keep this page open and leave the settings unchanged to retry once in about {minutes} minutes ({time}). If the check succeeds, your settings will be saved."
       }
     },
     "workbench.settings-models.start-common-provider": "Start from a common provider",

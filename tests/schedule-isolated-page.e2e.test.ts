@@ -61,6 +61,7 @@ test("125-4b the page sets a repeating time, changes it, turns it off and on, an
   await child.waitFor("document.activeElement?.getAttribute('name') === 'instructions' && document.activeElement.hasAttribute('aria-invalid')");
   await child.evaluate("(()=>{const {elements}=document.querySelector('[data-schedule-form]');elements.instructions.value='把这周的进展写成三句话。';elements.title.value='周报';})()");
   await shot(browser, "form");
+  await child.click(".sch-repeat > summary");
   await child.click('[data-rec="unit"][data-value="month"]');
   await child.waitFor("document.querySelector('select[data-rec=\"on\"]')");
   await child.evaluate("(()=>{const on=document.querySelector('select[data-rec=\"on\"]');on.value='last';on.dispatchEvent(new Event('change',{bubbles:true}));})()");

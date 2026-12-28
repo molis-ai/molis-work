@@ -4,7 +4,7 @@
   "locale": "en",
   "messages": {
     "schedule.directory.name": "Schedule",
-    "schedule.directory.summary": "Manage everything this project runs automatically in one place: schedule the Assistant to run on time, and view or stop automatic tasks from other plugins.",
+    "schedule.directory.summary": "Schedule one-time or recurring assistant tasks. View and stop tasks scheduled by other plugins.",
     "schedule.list.empty-title": "No automatic tasks yet",
     "schedule.list.empty-body": "Describe when and what to do. The Assistant will run it automatically.",
     "schedule.list.more": "Show more",
@@ -48,7 +48,6 @@
     "schedule.action.turn-on": "Turn on",
     "schedule.action.delete": "Delete",
     "schedule.action.cancel": "Cancel",
-    "schedule.form.new-title": "Add automatic task",
     "schedule.form.instructions": "Task instructions",
     "schedule.form.instructions-placeholder": "For example, summarize this week’s progress in three sentences and flag any missing information.",
     "schedule.form.instructions-hint": "Sent to the Assistant exactly as written.",

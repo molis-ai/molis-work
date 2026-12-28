@@ -1,3 +1,4 @@
+import { recurrenceTimingText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { recurrenceReadAction, type RecurrenceReading } from "@molis-ai/molis-work-contracts/platform/recurrence";
 import type { UiPluginClientHost } from "@molis-ai/molis-work-contracts/platform/ui";
 import { isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
@@ -162,6 +163,8 @@ export function createScheduleEditor(
 
   const clearEditor = () => { editorLife?.abort(); editor = undefined; };
   const saveable = () => {
+    const timing = panel.querySelector<HTMLElement>("[data-schedule-timing]");
+    if (timing && state.draft?.mode === "repeat") timing.textContent = recurrenceTimingText(state.draft.repeat);
     const button = panel.querySelector<HTMLButtonElement>('[data-schedule-act="save"]');
     if (button && !button.hasAttribute("data-loading")) button.disabled = state.draft?.mode === "repeat" && editor?.usable() === false;
   };

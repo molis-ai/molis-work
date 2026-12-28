@@ -97,7 +97,7 @@
     "images.result.title": "Results",
     "images.result.you-can-use-it-in-a-project": "Saved to Shelf for use in projects",
     "images.service.connect": "Set up image model",
-    "images.service.connect-help": "Add an image service in Settings › Models to use it in Personal Space and projects. The key stays on this device.",
+    "images.service.connect-help": "Add an image service in Settings › Models to use it in Personal Space and projects. The app encrypts your key and stores it on this device. When you generate an image, it sends the key to the selected provider for authentication. The plugin can’t read the key.",
     "images.service.connect-title": "Add an image model first",
     "images.service.manage": "Image model settings",
     "images.service.model": "Image model",

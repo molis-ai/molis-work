@@ -96,7 +96,7 @@
     "images.result.title": "生成結果",
     "images.result.you-can-use-it-in-a-project": "シェルフに保存しました。プロジェクトで使えます",
     "images.service.connect": "画像モデルを設定",
-    "images.service.connect-help": "「設定 › モデル設定」で画像生成サービスを追加すると、個人スペースとプロジェクトで使えます。キーはこの端末にのみ保存されます。",
+    "images.service.connect-help": "「設定 › モデル設定」で画像生成サービスを追加すると、個人スペースとプロジェクトで使えます。キーはこの端末に暗号化して保存されます。画像の生成時には、認証のために選択したサービスにキーが送信されます。プラグインはキーを読み取れません。",
     "images.service.connect-title": "まず画像モデルを追加してください",
     "images.service.manage": "画像モデルの設定",
     "images.service.model": "画像モデル",

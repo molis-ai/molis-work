@@ -54,7 +54,7 @@ The Images collection tracks changes by job ID in the partition. The Host uses i
 - Depends on: `@molis-ai/molis-work-contracts`, `@molis-ai/molis-work-plugin-sdk`. Direction: depend only on contracts, the SDK and declared Module/Service/UI packages; do not import another plugin's implementation (section 1 of the [package boundary rules](../../../docs/system/PACKAGE-BOUNDARIES.md)).
 - Invariants:
   - Returning to the generation history clears the current job declared by this page and does not cancel an accepted server-side job.
-  - The key and the address of a service stay with the platform; lists, jobs and downloads never contain them.
+  - The platform encrypts the key on this device and sends it to the selected service to authenticate generation requests. The plugin receives neither the key nor the service address in lists, jobs or downloads.
   - A failure, timeout or restart does not call again automatically. "Stop waiting" stops only the request on this machine and does not guarantee the vendor stops charging.
   - When a generation has already been sent, renaming the service or changing its models still stores the original image in that job, and the job keeps the parameters from generation time. Both the file and the job submit re-check this call's grant and that the key is still in the same use (`authorization_id`). Cancellation, revocation, or a service or key switched off, removed or replaced blocks late results and failure records.
   - One Home has one execution process. Each partition's instance is managed by that partition's supervisor, and the plugin neither builds its own process lock nor opens the database.

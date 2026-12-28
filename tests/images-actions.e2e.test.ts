@@ -393,6 +393,9 @@ test("91B-3 Images: setting a service up in the model settings comes first when 
   // Nothing to generate with yet: setting a service up is what the page says, where it is seen without scrolling, and it leads to the model settings.
   const connect = "[data-images-directory-model-empty] a[href='/settings/models']";
   await waitFor(seen(connect));
+  const help = pageText("en", "images")("images.service.connect-help");
+  assert.equal(await evaluate("document.querySelector('[data-images-directory-model-empty] p').innerText"), help);
+  assert.equal(await evaluate("document.querySelector('[data-images-model-empty] p').textContent"), help);
   assert.equal(await evaluate(seen("[data-images-history-empty]")), false);
   assert.ok(await evaluate(`document.querySelector(${JSON.stringify(connect)}).getBoundingClientRect().bottom < innerHeight`));
 

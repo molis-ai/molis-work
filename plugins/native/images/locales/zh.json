@@ -96,7 +96,7 @@
     "images.result.title": "生成结果",
     "images.result.you-can-use-it-in-a-project": "已存入置物架，可在项目中使用",
     "images.service.connect": "前往设置生图模型",
-    "images.service.connect-help": "在「设置 › 模型设置」中添加生图服务后，可在个人空间和项目中使用。密钥只保存在本机。",
+    "images.service.connect-help": "在「设置 › 模型设置」中添加生图服务后，可在个人空间和项目中使用。密钥加密保存在本机。生成图片时，系统会将密钥发送给所选服务商验证身份。插件无法读取密钥。",
     "images.service.connect-title": "请先添加生图模型",
     "images.service.manage": "生图模型设置",
     "images.service.model": "生图模型",

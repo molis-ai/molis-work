@@ -21,7 +21,7 @@ export interface AgentGoalInput {
   task_id?: string;
   /**
    * Measure it by the whole board, leaving out only what had already ended when it was set: a task still open then counts like one added
-   * later. It stays for the conversation's later rounds once reached, and opens again when something is added; in other words, it goes on
+   * later. Each of the board's own tasks is one thing and ends by a report of its own; what stands under one does not count. It stays for the conversation's later rounds once reached, and opens again when something is added; in other words, it goes on
    * from where it stands. The board says how far it is (`AgentConversationBoardView.goal`).
    */
   with_open_steps?: true;

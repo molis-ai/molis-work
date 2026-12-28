@@ -99,6 +99,47 @@ test("完成条件: written while the first message is still on its way, it is t
   assert.deepEqual([begun.goal, begun.rounds[0]?.turns[0]?.text], ["周报发出去", "写周报"]);
 });
 
+test("完成条件: words belong to the conversation they were written for: left behind while its first message goes, they are not the next one's, and a page's own request leaves the draft's alone", { timeout: 90_000 }, async t => {
+  const browser = await sendBrowser(t);
+  if (!browser) return;
+  const { evaluate, waitFor, click, setViewport, command, sessionId } = browser, field = "document.querySelector('#info-goal-words')", box = "document.querySelector('[data-assistant-composer] textarea')";
+  const type = async (into: string, text: string) => { await evaluate(`${into}.focus(); ${into}.select()`); await command("Input.insertText", { text }, sessionId); };
+  await setViewport(1440, 900);
+  const other = await seedWork(browser, "另一条对话");
+  await openWork(browser, other);
+  const fresh = async () => { await evaluate("document.querySelector('[data-assistant-new]').click()"); await evaluate(`${field}.checkVisibility() || document.querySelector("[data-assistant-side-toggle]").click()`); await waitFor(`${field}.checkVisibility()`); };
+  await fresh();
+  // The first message is held; everything else goes through.
+  await evaluate(`(() => { const through = window.molisWorkUiTransport; window.sends = []; window.gate = Promise.resolve(); window.hold = () => { gate = new Promise(resolve => { window.letGo = resolve; }); };
+    window.molisWorkUiTransport = (input, init) => { if (!new URL(input, location.href).pathname.endsWith("/api/assistant/send")) return through?.(input, init);
+      const sent = { body: JSON.parse(init.body) }; sends.push(sent); return gate.then(() => through?.(input, init) ?? fetch(input, init)).then(async answer => { sent.work = (await answer.clone().json()).work?.work_id; return answer; }); }; })()`);
+  await type(field, "甲要三个数字");
+  await type(box, "写甲");
+  await evaluate("hold(); document.querySelector('[data-assistant-composer] [data-composer-send]').click()");
+  await waitFor("sends.length === 1");
+  await type(field, "甲要四个数字");
+  // Gone to another conversation, and on to a new one, before the answer is there.
+  await openWork(browser, other);
+  await fresh();
+  await waitFor(`${field}.value === ""`);
+  await evaluate("letGo(); gate = Promise.resolve()");
+  await waitFor("sends[0].work");
+  const goalOf = async (at: number, words: string) => { const id = await evaluate<string>(`sends[${at}].work`); for (let i = 0; i < 100 && (await readWork(browser, id)).goal !== words; i++) await new Promise(resolve => setTimeout(resolve, 50)); return (await readWork(browser, id)).goal; };
+  assert.equal(await goalOf(0, "甲要四个数字"), "甲要四个数字", "with what was typed while it was on its way");
+  await fresh();
+  await waitFor(`${field}.value === ""`);
+  // Something a page asks for begins a conversation of its own: the draft here keeps its words.
+  await type(field, "乙要两页");
+  await type(box, "写乙");
+  await evaluate(`(() => { const key = document.createElement("button"); key.dataset.pageAsks = ""; key.textContent = "让助理看"; key.style.cssText = "position:fixed;left:2px;top:2px;z-index:99999";
+    key.onclick = () => window.dispatchEvent(new CustomEvent("molis:assistant-message", { detail: { message_id: "m-1", purpose: "delegate", source: { surface: "todo", title: "待办" }, text: "整理本周的待办" } })); document.body.append(key); })()`);
+  await click("[data-page-asks]");
+  await waitFor("sends[1]?.work");
+  assert.equal(await goalOf(1, ""), "");
+  await fresh();
+  await waitFor(`${field}.value === "乙要两页"`);
+});
+
 test("完成条件: going to another conversation by the keyboard, with the field never left, keeps what was typed for the one it was typed in", { timeout: 90_000 }, async t => {
   const browser = await sendBrowser(t);
   if (!browser) return;

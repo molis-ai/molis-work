@@ -21,16 +21,12 @@ export function createGoal({ island, session, targeting, api, readText, host, ad
   /** What the person has in the field and is not kept yet, and for which conversation. `sent`: it is on its way. */
   let typed: { readonly of: string | null; readonly words: string; sent?: boolean } | undefined;
   /** Undefined: this conversation keeps none, or it is not read yet. */
-  const kept = () => session.curId === null ? targeting.nextGoal ?? "" : session.view?.work.work_id === session.curId ? session.view.goal : undefined;
+  const kept = () => session.curId === null ? targeting.nextGoal?.words ?? "" : session.view?.work.work_id === session.curId ? session.view.goal : undefined;
   const allOver = () => { const tasks = verified(session.board) ? boardOf(session.board)?.tasks : undefined; return Boolean(tasks?.length && tasks.every(task => OVER.has(task.state))); };
   const paint = () => {
     if (!box || !field) return;
-    if (typed && typed.of !== session.curId) {
-      const left = typed;
-      // The conversation they typed it for has begun meanwhile. Else another one came to the front with the field never left.
-      if (left.of === null && session.justSent?.work === session.curId) typed = { of: session.curId, words: left.words };
-      else { typed = undefined; void keep(left); }
-    }
+    // Another conversation came to the front with the field never left: what stands in it is the last one's.
+    if (typed && typed.of !== session.curId) { const left = typed; typed = undefined; void keep(left); }
     const now = kept();
     box.hidden = now === undefined && !typed;
     if (now !== undefined && !typed && field.value !== now) { field.value = now; window.molisFit?.(field); }
@@ -50,7 +46,7 @@ export function createGoal({ island, session, targeting, api, readText, host, ad
   };
   field?.addEventListener("input", () => {
     typed = { of: session.curId, words: field.value };
-    if (session.curId === null) targeting.nextGoal = field.value.trim() || undefined;
+    if (session.curId === null) (targeting.nextGoal ??= { words: "" }).words = field.value;
   }, { signal });
   field?.addEventListener("change", () => { if (typed) void keep(typed); }, { signal });
   /** From the board's own line: the field, wherever 信息 is. */
@@ -58,5 +54,11 @@ export function createGoal({ island, session, targeting, api, readText, host, ad
     if (!layout.sideOpen()) layout.setSide(true);
     field?.scrollIntoView({ block: "nearest" }); field?.focus();
   };
-  return { paint, open, write: (of: string, words: string) => keep({ of, words }) };
+  /** The conversation the words were typed for has begun meanwhile. The person may still be in the field. */
+  const write = (of: string, words: string) => {
+    const entry = { of, words };
+    if (typed?.of === null && typed.words === words) typed = entry;
+    return keep(entry);
+  };
+  return { paint, open, write };
 }

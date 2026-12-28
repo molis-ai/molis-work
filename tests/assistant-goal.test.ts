@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import test from "node:test";
-import { bench, HAND, until, type Call } from "./fixtures/assistant-bench.js";
+import { bench, HAND, until, type Call, type Reply } from "./fixtures/assistant-bench.js";
 
 // 「完成条件」 (117-2, decision 129): one line the person may write. The conversation keeps it, its board says how far it is, and the Assistant
 // goes on until it is reached, whoever does the steps.
@@ -76,6 +76,28 @@ test("a part the person takes back is not waited for, and the board says it was 
   await b.service.takeBack(work_id, { subtask: (await b.service.readSubtask(work_id)).binding!, request_id: randomUUID() });
   await until(async () => (await goal(b, id)).state === "met", "it to be reached");
   assert.deepEqual(await goal(b, id), { state: "met", done: 1, total: 1, open: 0, stopped: 1 });
+});
+
+for (const how of ["stopped", "taken back"] as const) test(`a sub-task of the Assistant's own the person has ${how} is left out and said so, and what waited for it is theirs to say`, { timeout: 90_000 }, async t => {
+  const held = Promise.withResolvers<void>(), pressed: string[] = [];
+  const mine: Reply[] = [() => ({ name: HAND.name, input: { title: "按钮", brief: "蓝色。", acceptance: "按钮是蓝色的" } }), said => ({ name: "board-read", input: { board: at(said).board } }),
+    said => ({ name: "board-plan", input: { nodes: [{ id: "发布", title: "发布", dependsOn: [/p-[0-9a-f]{8}-[0-9a-f]{3}/u.exec(said)![0]] }] } }), () => "在等按钮。",
+    plan("改字号"), report("改字号", "running"), report("改字号", "succeeded"), () => "字号好了。还要发布吗？", said => { pressed.push(said); return "还要发布吗？"; }];
+  // Both answer from here, and only the one that handed it out has done so.
+  let first = true;
+  const turn: Reply = async said => { if (first || said.includes(HAND.name)) { first = false; return mine.shift()!(said); } await held.promise; return "好了。"; };
+  const b = await bench(t, { assistant: Array.from({ length: 12 }, () => turn), maker: Array.from({ length: 3 }, () => turn) });
+  t.after(() => held.resolve());
+  const id = await b.send("按钮改蓝再发布", { goal: "都发出去" });
+  const { work_id } = await until(() => b.part(id), "the part");
+  await b.ended(id, 1);
+  await until(async () => (await b.part(id))!.state === "running", "it to run");
+  const subtask = (await b.service.readSubtask(work_id)).binding!;
+  if (how === "stopped") await b.service.control(work_id, { kind: "stop", subtask, request_id: randomUUID() } as never); else await b.service.takeBack(work_id, { subtask, request_id: randomUUID() });
+  await until(async () => (await goal(b, id)).stopped === 1, "it to be left out");
+  await b.say("顺便把字号改大", id);
+  await b.ended(id, 2);
+  assert.deepEqual([await goal(b, id), pressed.length], [{ state: "open", done: 1, total: 2, open: 1, stopped: 1 }, 0]);
 });
 
 test("only a new conversation takes it with a message, and a part of another one keeps none", { timeout: 90_000 }, async t => {

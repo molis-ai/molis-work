@@ -1,4 +1,4 @@
-import { chmodSync, closeSync, constants as fsConstants, fchmodSync, fstatSync, lstatSync, mkdirSync, openSync, readFileSync } from 'node:fs';
+import { chmodSync, closeSync, constants as fsConstants, fstatSync, lstatSync, mkdirSync, openSync, readFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { constants } from 'node:sqlite';
 import type { PluginSqlValue } from '@molis-ai/molis-work-contracts/platform/plugin';
@@ -146,30 +146,24 @@ export function assertSafeSqlitePath(
 }
 
 /**
- * Pre-creates or validates a SQLite file at `0600` using `O_NOFOLLOW` and `fchmodSync` BEFORE SQLite opens it,
- * so symlinks are never followed and closing this descriptor never drops SQLite's advisory locks on POSIX.
+ * Only open a file descriptor for a newly created database. On POSIX, closing a second descriptor
+ * of an existing database drops this process's locks, including a live writer's reservation.
  */
 export function prepareOwnerOnlySqliteFile(file: string): void {
   let fd: number;
   try {
-    fd = openSync(file, fsConstants.O_CREAT | fsConstants.O_RDWR | fsConstants.O_NOFOLLOW, 0o600);
+    fd = openSync(file, fsConstants.O_CREAT | fsConstants.O_EXCL | fsConstants.O_RDWR | fsConstants.O_NOFOLLOW, 0o600);
   } catch (error) {
-    if ((error as NodeJS.ErrnoException | null)?.code === "ELOOP") throw linkedFileError();
-    throw error;
-  }
-  try {
-    const stat = fstatSync(fd);
+    const code = (error as NodeJS.ErrnoException | null)?.code;
+    if (code === "ELOOP") throw linkedFileError();
+    if (code !== "EEXIST") throw error;
+    const stat = lstatSync(file);
+    if (stat.isSymbolicLink()) throw linkedFileError();
     if (!stat.isFile()) throw nonRegularFileError();
-    if ((stat.mode & 0o077) !== 0) {
-      try {
-        fchmodSync(fd, 0o600);
-      } catch {
-        // Mode is best-effort on this volume.
-      }
-    }
-  } finally {
-    closeSync(fd);
+    if ((stat.mode & 0o077) !== 0) chmodSync(file, 0o600);
+    return;
   }
+  closeSync(fd);
 }
 
 /**
@@ -177,7 +171,7 @@ export function prepareOwnerOnlySqliteFile(file: string): void {
  * `fcntl` advisory locks held by SQLite) and without following symlinks.
  */
 export function narrowSqliteSidecarsOwnerOnly(file: string): void {
-  for (const suffix of ["", "-wal", "-shm"] as const) {
+  for (const suffix of SQLITE_SIDECAR_SUFFIXES) {
     const target = file + suffix;
     let stat;
     try {

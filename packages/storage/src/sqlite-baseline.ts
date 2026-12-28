@@ -1,8 +1,6 @@
-import { closeSync, constants, existsSync, fstatSync, openSync, readSync, statSync } from "node:fs";
+import { existsSync, statSync } from "node:fs";
 import { join, resolve, sep } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { pathToFileURL } from "node:url";
-import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { rollbackPreservingError } from "@molis-ai/molis-work-plugin-sdk";
 import { resetSecretStoreCache } from "./adapters/file-secret-store.js";
 import { closeHomeLibraryPools } from "./partition-library.js";
@@ -10,6 +8,7 @@ import { canonicalHomePath } from "./path-containment.js";
 import { bindDatabaseSpace, ensureStorageSpace, readDatabaseSpace, readStorageSpace } from "./space.js";
 import {
   describeSqliteSchema,
+  readSqliteStore,
   SQLITE_BUSY_TIMEOUT_MS,
   sqliteCreations,
   sqliteStoreLabel,
@@ -104,22 +103,7 @@ export function openHomeSqliteFile(path: string, options: { readOnly?: boolean; 
 /** A second connection for query services. SQLite itself rejects writes and does not create missing files. */
 export function openReadOnlyHomeSqlite(homeDirectory: string, storeName: string): DatabaseSync {
   const dbPath = homeSqlitePath(homeDirectory, storeName);
-  assertSafeSqlitePath(homeDirectory, dbPath);
-  let fd: number | undefined;
-  try {
-    fd = openSync(dbPath, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
-    if (!fstatSync(fd).isFile()) {
-      throw new ActionError("actions.forbidden", "Storage target is not a regular file", { kind: "forbidden", text_key: "common.error.forbidden" });
-    }
-  } catch (error) {
-    const code = (error as NodeJS.ErrnoException | null)?.code;
-    if (code === "ELOOP") {
-      throw new ActionError("actions.forbidden", "Storage file is a link", { kind: "forbidden", text_key: "workbench.storage.error.linked-file" });
-    }
-    if (code !== "ENOENT") throw error;
-  } finally {
-    if (fd !== undefined) closeSync(fd);
-  }
+  statExistingSafeSqliteFile(homeDirectory, dbPath);
   return new DatabaseSync(dbPath, { readOnly: true });
 }
 
@@ -208,43 +192,12 @@ export function assertExistingHomeSpace(db: SqliteBaselineDatabase, path: string
   }
 }
 
-const SQLITE_HEADER_MAGIC = Buffer.from("SQLite format 3\0", "ascii");
-
-/** A cleanly closed WAL store would gain `-wal`/`-shm` sidecars if opened normally and refused; pre-check it with `immutable=1`. */
-function isClosedWalStore(path: string): boolean {
-  for (const suffix of SQLITE_SIDECAR_SUFFIXES) assertNotSymbolicLink(path + suffix);
-  if (["-wal", "-shm", "-journal"].some(suffix => existsSync(path + suffix))) return false;
-  let fd: number | undefined;
-  try {
-    fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW);
-    if (!fstatSync(fd).isFile()) {
-      throw new ActionError("actions.forbidden", "Storage target is not a regular file", { kind: "forbidden", text_key: "common.error.forbidden" });
-    }
-    const header = Buffer.alloc(20);
-    const bytes = readSync(fd, header, 0, 20, 0);
-    return bytes === 20 && header.subarray(0, 16).equals(SQLITE_HEADER_MAGIC) && (header[18] === 2 || header[19] === 2);
-  } catch (error) {
-    if (error instanceof ActionError) throw error;
-    if ((error as NodeJS.ErrnoException | null)?.code === "ELOOP") {
-      throw new ActionError("actions.forbidden", "Storage file is a link", { kind: "forbidden", text_key: "workbench.storage.error.linked-file" });
-    }
-    return false;
-  } finally {
-    if (fd !== undefined) closeSync(fd);
-  }
-}
-
-/** Pre-checks `C-11` space ownership via `immutable=1` on a cleanly closed WAL file so refusals leave zero `-wal`/`-shm` sidecars on disk. */
+/** Check a store with no sidecars before a normal WAL open could create them. Use SQLite for the
+ * read so a plain file descriptor cannot drop another connection's process-wide locks. */
 export function assertExistingHomeSpacePreflight(path: string, home?: string, allowUnbound = false): void {
-  if (!isClosedWalStore(path)) return;
-  const uri = pathToFileURL(path);
-  uri.searchParams.set("immutable", "1");
-  const db = new DatabaseSync(uri, { readOnly: true });
-  try {
-    assertExistingHomeSpace(db, path, home, allowUnbound);
-  } finally {
-    db.close();
-  }
+  for (const suffix of SQLITE_SIDECAR_SUFFIXES) assertNotSymbolicLink(path + suffix);
+  if (SQLITE_SIDECAR_SUFFIXES.some(suffix => suffix && existsSync(path + suffix))) return;
+  readSqliteStore(path, db => assertExistingHomeSpace(db, path, home, allowUnbound));
 }
 
 /** Opens an existing Home SQLite store read-only (`C-11` checked); returns `undefined` if missing or empty without creating files. */

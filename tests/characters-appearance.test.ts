@@ -38,10 +38,8 @@ test("Characters navigation and work surface receive the one neutral tint every 
 const settingsSections = (shown?: readonly string[]) => inChinese(() => groupedGlobalSettingsSections(shown).flatMap((group) => group.sections));
 
 test("Characters' page is the Host's Settings › 角色 with the user glyph, not in navigation", () => {
-  const artifacts = { id: "artifacts", surface: "artifacts", glyph: "package", group: "make", rail: null, platform: true };
-  const sessions = { id: "sessions", surface: "sessions", glyph: "history", group: "make", rail: null, platform: true };
-  assert.deepEqual(inChinese(() => railEntries(["characters"], pagePluginDirectory())), [{ ...artifacts, label: "成果" }, { ...sessions, label: "外部 AI 会话" }]);
-  assert.deepEqual(withPagePacks("en", [...packs, shippedPagePack("workbench", "en")], () => railEntries(["characters"], pagePluginDirectory())), [{ ...artifacts, label: "Artifacts" }, { ...sessions, label: "External AI sessions" }]);
+  assert.deepEqual(inChinese(() => railEntries(["characters"], pagePluginDirectory())), []);
+  assert.deepEqual(withPagePacks("en", [...packs, shippedPagePack("workbench", "en")], () => railEntries(["characters"], pagePluginDirectory())), []);
   const sections = settingsSections(["characters"]);
   const pages = sections.filter((item) => item.id === "characters");
   assert.deepEqual(pages.map(({ label, icon, group, kind }) => ({ label, icon, group, kind })), [{ label: "角色", icon: "user", group: "AI", kind: "host" }]);

@@ -130,6 +130,8 @@ export interface PrologueStreamState {
   /** The round's own record, which the gateway adds to while it runs. */
   capability_words?: CapabilityWords;
   step_subjects?: StepSubjects;
+  /** Memories a look-up of the round answered with itself (`AgentMemoryRecallFact.answered`). */
+  memories_answered?: NonNullable<AgentRunView["memory_recalled"]>["answered"];
   skill_reads: AgentRunSkillRead[];
   /** While the Run sleeps on its own: when it wakes. */
   sleeping_until?: string;
@@ -257,6 +259,7 @@ export interface RoundDesk {
   readonly skill_read_pages?: SkillReadPages;
   readonly capability_words?: CapabilityWords;
   readonly step_subjects?: StepSubjects;
+  readonly memories_answered?: NonNullable<AgentRunView["memory_recalled"]>["answered"];
   readonly pictures?: AgentRunView["pictures"];
   /** The model the person last switched the round to, with its provider: asked for until the round's own events say it was taken. */
   readonly switched_to?: { readonly provider_id: string; readonly model_id: string };
@@ -274,6 +277,7 @@ export function runStreamState(promptIncludesCache: boolean, desk: RoundDesk, fr
   if (desk.skill_read_pages) state.skill_read_pages = desk.skill_read_pages;
   if (desk.capability_words) state.capability_words = desk.capability_words;
   if (desk.step_subjects) state.step_subjects = desk.step_subjects;
+  if (desk.memories_answered) state.memories_answered = desk.memories_answered;
   if (desk.pictures?.length) state.pictures = desk.pictures;
   if (desk.switched_to) { state.model_requested = desk.switched_to.model_id; state.model_requested_provider = desk.switched_to.provider_id; }
   if (frozen?.text_materials.length) state.material_reads = roundMaterialReads(frozen);
@@ -342,7 +346,7 @@ export function withRunFacts(state: PrologueStreamState, ended: boolean, view: A
     // Entries and fact collections are replaced rather than changed in place (see `replaceActivity`), so published views share them safely.
     ...(view.frozen.host_tools.includes(SUBMIT_RESULT_TOOL) && state.submission?.accepted && state.submission.input
       ? { submitted_result: state.submission.input } : {}),
-    ...(state.memory_recalled ? { memory_recalled: state.memory_recalled } : {}),
+    ...(state.memory_recalled ? { memory_recalled: state.memories_answered?.length ? { ...state.memory_recalled, answered: [...state.memories_answered] } : state.memory_recalled } : {}),
     ...turnChangeFacts(state),
     ...(state.offers.length ? { offers: state.offers } : {}),
     ...(state.skill_reads.length ? { skill_reads: state.skill_reads } : {}),

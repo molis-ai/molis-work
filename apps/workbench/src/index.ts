@@ -37,7 +37,7 @@ export {
   type ChooserArrival,
 } from "./arrival/shell.js";
 export { PROJECT_LINE_ROWS, projectLineRunning, renderProjectLine, type ProjectLine, type ProjectLineRow } from "./arrival/project-line.js";
-export { placeOf as matterPlaceOf } from "./matters-words.js";
+export { otherMatter, placeOf as matterPlaceOf } from "./matters-words.js";
 export type { CapabilitiesView, CapabilitySection } from "./settings-capability-library.js";
 export { renderMcpAccessRows, type McpAccessModel, type McpAccessEntry } from "./settings-runtimes.js";
 export type { MolisWorkWebView, PreparedStageView } from "./document-shell.js";

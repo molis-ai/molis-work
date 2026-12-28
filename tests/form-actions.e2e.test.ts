@@ -335,6 +335,8 @@ test("Form keeps generated questions when a discard confirmation is still open a
   await waitFor("document.querySelector('[data-question-title]')?.value === 'Which tools do you use?'");
   assert.equal(await evaluate(`document.querySelector('${discard}').checkVisibility()`), false);
   await click("[data-form-confirm] [data-confirm-ok]");
+  await waitFor("document.querySelector('[data-form-confirm] [role=alert]')?.checkVisibility()");
+  await click("[data-form-confirm] [value=cancel]");
   await waitFor(idle);
   assert.equal(await evaluate(publish), true);
   await click("[data-form-back]");

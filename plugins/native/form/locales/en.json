@@ -51,6 +51,7 @@
     "form.empty.hint": "Create a form and add questions to start collecting. People can respond on this computer or open an exported offline fill-in page in their browser and send back a response file.",
     "form.empty.title": "No forms yet",
     "form.error.changed": "This form was updated. Reload it and check the changes before trying again.",
+    "form.error.discard-changed": "The form was kept because it changed, received a response or was linked to a table. Review the latest version.",
     "form.error.choice-invalid": "Choose from the options for “{title}”. Select each option only once.",
     "form.error.conflict": "This form changed elsewhere. Your edits are still on this page. Copy anything you want to keep before reloading.",
     "form.error.date-invalid": "Enter a valid date.",

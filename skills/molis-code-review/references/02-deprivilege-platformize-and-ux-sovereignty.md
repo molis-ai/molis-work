@@ -8,7 +8,7 @@
 
 - **只有一种插件，运行笼与装配 100% 同轨（决定 95）**：
   - 删 Manifest `kind`、按声明开口子，自带、创作台与外装插件全部走同一套运行笼、独立分区 WAL 库与懒加载 `srcdoc` iframe（细则见[第五分册](05-plugin-platform.md)）；**服务归平台、账号归用户、插件只声明**（卸载插件不删用户账号，仍有账号在用时保留服务）；用同一份插件的随包与外装两条路对照检验，差异只能收窄。
-  - 历史特权归零由 `G2` 门禁持续死守（见 [`tooling/gates/README.md#g1-g5`](../../../tooling/gates/README.md#g1-g5)）；评审聚焦人工盲区：`project_plugin_exclusions`、平台遍历分区用 `listPartitions()` 而非 `listProjects()`，以及 `Goals` 仅作普通可选插件。
+  - 历史特权归零由 `G2` 门禁持续死守（见 [`tooling/gates/README.md#g1-g5`](../../../tooling/gates/README.md#g1-g5)）；评审聚焦人工盲区：平台遍历分区用 `listPartitions()` 而非 `listProjects()`，以及 `Goals` 仅作普通可选插件。
 - **必须特殊的能力一律归纯平台，绝不披插件皮搞特权**：
   - `Shelf`（`modules/shelf` / `system.shelf`）、成果库（`system.artifacts`）、角色（`system.characters`）、个人助理（`system.assistant`）、电脑操作（`system.computer`）、外部会话治理（`system.sessions`，见 `docs/horizontal/sessions.md`）与插件创作台（`horizontal/plugin-studio`）是否作为纯平台部件清晰收敛，不混用插件钩子？
 - **清查 `sweep-11` 四条反特权硬规范（无 CI 计数门禁，全靠审查把关）**：

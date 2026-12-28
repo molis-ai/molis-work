@@ -368,7 +368,14 @@ export function pluginSyncDatabase(db: ReplicaDatabase, namespace: string): Repl
   const sql = (value: string) => value.replace(/\breplica_/gu, namespace + '_replica_')
     .replace(/\baggregate_editor_versions\b/gu, namespace + '_aggregate_editor_versions')
     .replace(/\bsync_context\b/gu, namespace + '_context');
-  return { exec: text => db.exec(sql(text)), prepare: text => db.prepare(sql(text)) };
+  return {
+    get isTransaction() { return db.isTransaction; },
+    get inTransaction() { return db.inTransaction; },
+    get isOpen() { return db.isOpen; },
+    get open() { return typeof db.open === 'boolean' ? db.open : undefined; },
+    exec: text => db.exec(sql(text)),
+    prepare: text => db.prepare(sql(text)),
+  };
 }
 
 /**

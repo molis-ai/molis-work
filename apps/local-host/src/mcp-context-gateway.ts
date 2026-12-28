@@ -7,7 +7,7 @@ import type { ProjectGuidanceView } from "@molis-ai/molis-work-contracts/modules
 import { ActionError, bindActionClient, isResumeSummaryAction, type ActionCallContext, type ActionReference, type ActionView, type BoundActionClient, type ResumeSummary, type ResumeSummaryInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { MolisWorkRuntimeConnection, MolisWorkRuntimeContextHost, RuntimeProjectApplicationApi, RuntimeProjectConnectionState } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
-import { gatewayActionErrorResponse, type GatewayActionErrorOptions } from "@molis-ai/molis-work-host-base";
+import { gatewayActionErrorResponse, readWorkbenchText, type GatewayActionErrorOptions } from "@molis-ai/molis-work-host-base";
 import { currentCallId, markCallRecorded, newCallId, withCallId } from "@molis-ai/molis-work-kernel";
 import { actionErrorFromResponse } from "@molis-ai/molis-work-plugin-sdk";
 import { projectGuidancePrompt } from "@molis-ai/molis-work-service-prompts";
@@ -158,6 +158,7 @@ export function localMcpContextTools(host: Pick<HostAuthorizationAccess, "permis
   return createMcpRuntimeContextHandlers({
     ...ports,
     createError: createPresentationError,
+    readText: (key, runtime) => readWorkbenchText(key, lastUsedLocale(runtime.homeDirectory ?? resolveConfiguredHome())),
     actorFor: (runtime, call) => runtimeConnectionIdentity(runtime, call).actor_id,
     authorizeBinding(projectId, runtime, call) {
       const identity = runtimeConnectionIdentity(runtime, call);

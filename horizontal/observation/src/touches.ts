@@ -1,0 +1,53 @@
+import type { DatabaseSync } from "node:sqlite";
+import type { ActionCallContext, ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { ObjectTouch, ObjectTouches } from "@molis-ai/molis-work-contracts/services/relations";
+import { authorizeObservationScope, authorizeObservationUse, coverageScopeFilter, readingPlugins, recordsScopeFilter } from "./access.js";
+import { readStoredSettings } from "./management-state.js";
+import { observationErrors } from "./queries.js";
+import { SIMULATED_SOURCE_CLASSES } from "./read-actions.js";
+import type { ObservationEnvironment } from "./records.js";
+import type { ObservationWriter } from "./writer.js";
+
+/** What a record names beside the objects: the action called and the plugin that read. */
+const ABOUT_THE_RECORD: ReadonlySet<string> = new Set(["action", "plugin"]);
+const SESSION = "agent_session";
+
+/**
+ * What was done to which objects in the caller's project since a moment, for finding how matters bear on each other (122-3). Three kinds of
+ * record say it, read here as one: a command that ended well (its objects, S-observation-records), the files an AI round wrote and the
+ * materials it was given; a round that began says that its conversation went on. Only what came back with a new version was changed: a command
+ * that names none may have put the object somewhere or marked it. A read, a failure, a refusal and a simulated run are none; neither is a call
+ * nobody can be named for (a plugin's own, a workflow's). It is read under the same rules as any other read of the records, always for the `assistant` use, which the person can turn
+ * off: then `missing` says so and nothing is read. A call with a plugin behind it is refused.
+ */
+export async function readObjectTouches({ env, writer }: { readonly env: ObservationEnvironment; readonly writer: ObservationWriter }, caller: ActionCallContext, since: string): Promise<ObjectTouches> {
+  if (readingPlugins(caller).length) throw observationErrors.forbidden("What happened to the project's objects is not given to plugins", { key: "common.error.forbidden" });
+  const off: ObjectTouches = { touches: [], missing: [{ code: "off" }] };
+  const allowed = (db: DatabaseSync): boolean => {
+    try { return authorizeObservationUse(caller, "assistant", readStoredSettings(db)) === "assistant"; }
+    catch (error) { if ((error as { code?: unknown }).code === "observation.use_disabled") return false; throw error; }
+  };
+  if (!writer.withDatabaseForAction(allowed)) return off;
+  const scope = await authorizeObservationScope(env, caller, { use: "assistant" });
+  return writer.withDatabaseForAction((db): ObjectTouches => {
+    if (!allowed(db)) return off;
+    const records = recordsScopeFilter(scope), gaps = coverageScopeFilter(scope), simulated = SIMULATED_SOURCE_CLASSES.map(() => "?").join(", ");
+    const rows = (fact: string, more: string) => db.prepare(`SELECT seq, fact, subjects, occurred_at, audience, runtime_session_id FROM records
+      WHERE ${records.sql} AND fact = ? AND occurred_at >= ? AND outcome = 'succeeded' AND source_class NOT IN (${simulated}) ${more}`)
+      .all(...records.params, fact, since, ...SIMULATED_SOURCE_CLASSES) as { seq: number; fact: string; subjects: string; occurred_at: string; audience: string; runtime_session_id: string | null }[];
+    const found = [...rows("action.call", "AND json_extract(detail, '$.operation') = 'command' AND json_array_length(subjects) > 1"), ...rows("agent.changes", ""), ...rows("agent.materials", ""), ...rows("agent.run", "AND stage = 'started'")];
+    const touches = found.sort((a, b) => a.occurred_at < b.occurred_at ? -1 : a.occurred_at > b.occurred_at ? 1 : a.seq - b.seq).flatMap((row): ObjectTouch[] => {
+      const subjects = JSON.parse(row.subjects) as (ActionSubject & { version?: string | number })[];
+      const session = row.runtime_session_id ?? (row.fact === "action.call" ? undefined : subjects.find(({ kind }) => kind === SESSION)?.id);
+      if (session === undefined && row.audience !== "user") return [];
+      const about = subjects.filter(({ kind }) => !ABOUT_THE_RECORD.has(kind) && (kind !== SESSION || row.fact === "agent.run"));
+      return about.map(({ kind, id, version }) => ({ at: row.occurred_at, ...(session === undefined ? {} : { session }), did: row.fact === "agent.materials" ? "used" : version === undefined ? "other" : "changed",
+        subject: { kind, id }, ...(version === undefined ? {} : { version: String(version) }) }));
+    });
+    const stored = readStoredSettings(db);
+    const lost = db.prepare(`SELECT state, reason, MIN(started_at) AS started_at, MAX(ended_at) AS ended_at FROM coverage_gaps WHERE ${gaps.sql} AND ended_at >= ?
+      AND owner IN ('service:gateway', 'service:agent', 'observation') AND (state IN ('lost', 'expired') OR reason = 'recording_paused') GROUP BY state, reason`).all(...gaps.params, since) as { state: string; started_at: string; ended_at: string }[];
+    return { touches, missing: [...(stored.paused ? [{ code: "paused" as const, ...(stored.paused_at ? { from: stored.paused_at } : {}) }] : []),
+      ...lost.map(gap => ({ code: gap.state === "expired" ? "expired" as const : gap.state === "lost" ? "lost" as const : "paused" as const, from: gap.started_at, to: gap.ended_at }))] };
+  });
+}

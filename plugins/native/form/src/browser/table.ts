@@ -63,7 +63,9 @@ export function createTableLink(page: FormPage) {
   /** A choice belongs to the form it was made on, whichever is open when its turn comes. A refused one leaves things as they were. */
   const change = (run: (id: string) => Promise<void>) => {
     const id = page.sel?.id;
-    if (id) void page.work.inTurn(async () => { if (page.sel?.id === id) await run(id); }).catch((error: unknown) => { paint(answers); showFailure(page, error); });
+    if (id && shownFor === id) void page.work.inTurn(async () => { if (page.sel?.id === id && shownFor === id) await run(id); }).catch((error: unknown) => {
+      if (page.sel?.id === id) { paint(answers); showFailure(page, error); }
+    });
   };
 
   choice.addEventListener("change", () => {
@@ -80,15 +82,26 @@ export function createTableLink(page: FormPage) {
   /** One new table per ask: the same ask sent again after a failure is the same request, under the name it was first given. */
   const asks = new Map<string, { readonly request_id: string; readonly title: string }>();
   return {
+    reset() {
+      asked += 1;
+      status = null;
+      shownFor = "";
+      answers = 0;
+      box.hidden = true;
+      automatic.checked = false;
+      choice.replaceChildren();
+      line.textContent = "";
+    },
     load,
     async fill() {
+      if (shownFor !== page.sel?.id) return;
       await page.request("POST", formPath(page.sel!.id, "/table/fill"), {});
       await load();
     },
     /** A new table of every answer so far, made by the plugin chosen in the list. */
     async make() {
       const target = station(), form = page.sel;
-      if (!target || !form) return;
+      if (!target || !form || shownFor !== form.id) return;
       const ask = JSON.stringify([form.id, target.provider_id]);
       const sent = asks.get(ask) ?? { request_id: crypto.randomUUID(), title: formTitle(form) + " · " + uiText.text("form.result.response-word") };
       asks.set(ask, sent);

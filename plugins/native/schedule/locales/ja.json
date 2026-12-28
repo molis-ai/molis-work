@@ -91,6 +91,8 @@
     "schedule.permission.schedule-read.reason": "このスペースの定時タスクを読み取ります",
     "schedule.permission.schedule-write.reason": "定時タスクを作成、編集、停止、削除します",
     "schedule.permission.agent-run.reason": "指定時刻にアシスタントが新しい会話を開き、読み取り専用で指示どおりにタスクを実行します。",
+    "schedule.permission.workspace-read.reason": "定時タスクの実行時に、アシスタントがこのプロジェクトのフォルダ内のファイルを読み取れるようにします。",
+    "schedule.permission.sessions-history.reason": "定時タスクの実行時に、アシスタントが他の AI ツールでの会話のうち、このプロジェクトに紐づけられた会話の原文を参照できるようにします。",
     "schedule.permission.work-records-read.reason": "定時タスクの実行時に、アシスタントがこのプロジェクトの作業記録を読み取れるようにします。週報の作成などに使います。",
     "schedule.permission.model-read.reason": "利用可能なモデルが選択されているか確認します",
     "schedule.permission.actions-invoke.reason": "指定時刻にアシスタントにタスクの実行を依頼します",

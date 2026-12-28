@@ -88,10 +88,10 @@ test("C-05 only a person's own call is direct: not one a plugin handed in, not o
 
 test("platform capabilities fall under the reserved prefixes; permissions plugins already declare do not", () => {
   for (const name of [capability.dirWrite("d1"), capability.workspaceAuto, capability.mcpTool("github", "create_issue"), capability.spaceUse("all"),
-    capability.assetEdit("skill", "s1"), capability.localNetwork, capability.operateSurface]) {
+    capability.assetEdit("skill", "s1"), capability.localNetwork, capability.operateSurface, "sessions:read", "sessions:manage", "sessions:control", "sessions:history:all"]) {
     assert.ok(isReservedCapability(name), name);
   }
-  for (const name of ["workspace:read", "surface:browser", "vcs:run", "review:git-worktree", "actions:invoke", "storage:private"]) {
+  for (const name of ["workspace:read", "surface:browser", "vcs:run", "review:git-worktree", "actions:invoke", "storage:private", "sessions:history"]) {
     assert.equal(isReservedCapability(name), false, name);
   }
 });

@@ -85,6 +85,8 @@ export const workflowsManifest: PluginManifest = {
     { permission: "feed:read", reason: "在工作流读取「订阅」内容时访问相关消息", reason_text: { key: "workflows.permission.feed-read.reason" } },
     { permission: "model:invoke", reason: "在 AI 处理步骤中调用已配置的文字模型生成内容", reason_text: { key: "workflows.permission.model-invoke.reason" } },
     { permission: "agent:run", reason: "让助理或所选角色在对话中使用工具执行步骤", reason_text: { key: "workflows.permission.agent-run.reason" } },
+    { permission: "workspace:read", reason: "允许工作流步骤读取当前项目文件夹中的文件。", reason_text: { key: "workflows.permission.workspace-read.reason" } },
+    { permission: "sessions:history", reason: "允许工作流步骤查阅来自其他 AI 工具、已归入当前项目的对话原文。", reason_text: { key: "workflows.permission.sessions-history.reason" } },
     { permission: "notifications:write", reason: "当自动运行的工作流等待处理、意外中断或自动运行关闭时发送通知", reason_text: { key: "workflows.permission.notifications-write.reason" } },
     { permission: "connections:use", reason: "读取你已连接账号中的内容（例如查找邮件）", reason_text: { key: "workflows.permission.connections-use.reason" } },
   ],

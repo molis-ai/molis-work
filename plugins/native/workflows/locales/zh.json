@@ -253,6 +253,8 @@
     "workflows.path.yes": "符合",
     "workflows.permission.actions-delegate.reason": "按本次运行获得的权限执行步骤和判断规则；自动运行仅限你已授权的范围",
     "workflows.permission.agent-run.reason": "让助理或所选角色在对话中使用工具执行步骤",
+    "workflows.permission.workspace-read.reason": "允许工作流步骤读取当前项目文件夹中的文件。",
+    "workflows.permission.sessions-history.reason": "允许工作流步骤查阅来自其他 AI 工具、已归入当前项目的对话原文。",
     "workflows.permission.artifact-write.reason": "将所选内容保存为「成果」中的固定版本",
     "workflows.permission.connections-use.reason": "读取你已连接账号中的内容（例如查找邮件）",
     "workflows.permission.feed-read.reason": "在工作流读取订阅内容时访问相关消息",

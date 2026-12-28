@@ -26,8 +26,8 @@ export interface HostedPorts {
   round(work: StoredWork, runId: string): Promise<Pick<AgentRunView, "phase" | "ended_at" | "turns" | "stop_category" | "model_failure">>;
   start(work: StoredWork, text: string, materials: AssistantMaterial[], context: AssistantContextSnapshot | null, intent: SendIntent, caller: { beforeStart(): Promise<void>; assertBeforeStart(): void }): Promise<AssistantSendResult>;
 }
-/** The project's default folder, held for the round; none when the project has none the Assistant may read. */
-export type HoldFolder = (project: string) => SendIntent["folder"];
+/** The project's default folder, held for the round; none when the project has none the Assistant may read, or `givenTo`, the plugin given what comes of it, may not read the project's files (decision 127). */
+export type HoldFolder = (project: string, givenTo?: string) => SendIntent["folder"];
 
 export type HostedState = "running" | "waiting" | "succeeded" | "failed";
 /** What a conversation's state says of its first round. One the Host cannot read now is not called over; one that ended on something only the person can check is, and says so (`problem`). */
@@ -191,7 +191,7 @@ export function hostedPlace(ports: HostedPlacePorts, holdFolder: HoldFolder): Ho
   const { store, actorId } = ports, there = (workId: string) => whenThere(() => store.get(actorId, workId));
   return {
     async start({ plugin_id, request_id, title, task, materials, role, pieces_of_work, caller_tells }, project, caller) {
-      const held = holdFolder(project.project_id);
+      const held = holdFolder(project.project_id, plugin_id);
       const { work_id } = await openHostedWork(ports, { kind: "handed", surface: plugin_id, request_id, title: title.trim(), text: task, project, context: null,
         mark: { handed_by: plugin_id, ...(pieces_of_work?.length ? { handed_for: pieces_of_work } : {}), ...(caller_tells?.length ? { caller_tells } : {}) },
         materials: materials.map((item, index) => ({ material_id: `handed-${index}`, kind: "text" as const, title: item.title, text: item.text, explicit: false })),

@@ -160,7 +160,7 @@ function renderProjectPanel(
   manageHref = "/",
   firstRun = false,
 ): string {
-  const all = projects.length ? projects : currentProject ? [currentProject] : [];
+  const all = currentProject ? [currentProject, ...projects.filter(project => project.project_id !== currentProject.project_id)] : projects;
   const personal = { project_id: "personal", display_name: uiText.text("workbench.settings-navigation.personal-space") };
   const row = (project: Pick<WebProjectNavigation, "project_id" | "display_name">) => {
     const path = `/projects/${encodeURIComponent(project.project_id)}/`, words = `${icon(project.project_id === "personal" ? "home" : "folder")}<span>${escapeHtml(project.display_name)}</span>`;
@@ -171,7 +171,8 @@ function renderProjectPanel(
     }
     // The space being worked in: a press goes to its home, out of any one matter. The personal space has no matters to leave.
     if (project.project_id === "personal") return `<button class="mw-menu__item" type="button" data-work-surface-open="home" aria-current="true">${words}</button>`;
-    return `<button class="mw-menu__item" type="button" data-project-home aria-current="true">${words}<small class="project-panel-waiting" data-project-waiting hidden></small></button>`
+    return `<div class="project-panel-heading"><button class="mw-menu__item" type="button" data-project-home aria-current="true">${words}<small class="project-panel-waiting" data-project-waiting hidden></small></button>`
+      + renderButton({ variant: "ghost", size: "sm", icon: "maximize", iconOnly: true, label: uiText.text("workbench.matters.whole-line"), attrs: { "data-mainline-all": "" } }) + `</div>`
       + `<div class="project-panel-matters" data-project-matters data-settings-href="${path}settings"></div>`;
   };
   const settings = currentProject ? `<a class="mw-menu__item" href="/projects/${encodeURIComponent(currentProject.project_id)}/settings" data-directory-open="project-settings">${icon("tune")}<span>${uiText("workbench.settings-navigation.project-settings")}</span></a>` : "";

@@ -6,7 +6,7 @@ import type { AssistantPendingReview, AssistantRound, AssistantWorkView } from "
 import type { AgentRunView, AgentStopCategory } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { MEMORY_PROVIDER_ID, memoryActions, type MemoryListResponse } from "@molis-ai/molis-work-contracts/services/memory";
 import type { EvaluationAnswerEnd, EvaluationRecordedAnswer, EvaluationRecordedCapability, EvaluationSampleView } from "@molis-ai/molis-work-contracts/services/evaluation";
-import { EvaluationBenchFailure, collectTaskWork, externalEffectOf, memoriesGiven, type EvaluationBenchResult } from "@molis-ai/molis-work-service-evaluation";
+import { EvaluationBenchFailure, collectTaskWork, externalEffectOf, memoriesGiven, recallFailed, type EvaluationBenchResult } from "@molis-ai/molis-work-service-evaluation";
 import { hostLog } from "@molis-ai/molis-work-host-base";
 import { openSqliteConnection } from "@molis-ai/molis-work-storage";
 import { assistantServiceFor } from "../assistant/assistant-http.js";
@@ -125,11 +125,9 @@ function oneModel({ provider, model, api_key }: RoomModel): Models {
 
 /**
  * What a round's recall asks the room's model with. It looks for a model in the Home, where this one is not: without it every recall would fail,
- * and the questions about memory would say nothing of how well it chooses. The key goes the way a development Host takes one from its
- * environment, and stays in this process's memory; a released Host takes none that way. Goes with the recall that asks a model (116-4).
+ * and the questions about memory would say nothing of how well it chooses. Goes with the recall that asks a model (116-4).
  */
-const recallText = (home: string, { provider, model, api_key }: RoomModel): typeof hostTextGeneration => () => hostTextGeneration({ homeDirectory: home, env: {
-  MOLIS_WORK_TEXT_API_KEY: api_key || "keyless", MOLIS_WORK_TEXT_BASE_URL: provider.base_url, MOLIS_WORK_TEXT_MODEL: model.model_id, MOLIS_WORK_TEXT_API_FORMAT: provider.api_format } });
+const recallText = (home: string, given: RoomModel): typeof hostTextGeneration => () => hostTextGeneration({ homeDirectory: home, given });
 
 const withModel = (withCatalog: LocalWebCatalogRunner, models: Models): LocalWebCatalogRunner => (options, operation) => withCatalog(options, catalog =>
   operation(new Proxy(catalog, { get: (target, name) => {
@@ -250,6 +248,9 @@ export async function answerInRoom(home: string, sample: EvaluationSampleView, m
     for (const step of task.setup ?? []) {
       await host.actionClient(reference).invoke(await host.localPersonContext(reference, signal), { capability_id: step.capability_id, provider_id: step.provider_id }, step.input);
     }
+    // The records name a memory by its ID. Its words are read before the question, so that one it has the Assistant change or forget is named too.
+    const kept = new Map(task.setup?.length ? (await host.actionClient(reference).invoke(await host.localPersonContext(reference, signal),
+      { capability_id: memoryActions.list.capability_id, provider_id: MEMORY_PROVIDER_ID }, {}) as MemoryListResponse).items.map(item => [item.memory_id, item.text]) : []);
 
     const { service } = assistantServiceFor({ localHost: host, homeDirectory: home, agentHost: system.agentHost, agentReady: () => system.ready, projectReference: referenceOf,
       projectTitle: async () => PROJECT_NAME });
@@ -295,14 +296,11 @@ export async function answerInRoom(home: string, sample: EvaluationSampleView, m
     host.observation!.layer.flush();
     const homeCaller = await host.localPersonContext(undefined, signal);
     const work = await collectTaskWork(host.homeActionClient(), homeCaller, () => host.homeActionClient(), sample, project);
-    // The records name a memory by its ID; its words are read while the Home still has them.
-    const given = memoriesGiven(work), kept = new Map(given.length ? (await host.actionClient(reference).invoke(await host.localPersonContext(reference, signal),
-      { capability_id: memoryActions.list.capability_id, provider_id: MEMORY_PROVIDER_ID }, {}) as MemoryListResponse).items.map(item => [item.memory_id, item.text]) : []);
     const stopped = run?.stop_category ? { stopped: { category: run.stop_category, ...(run.model_failure ? { model_failure: run.model_failure } : {}) } } : {};
     return {
       work, model: { provider_id: model.provider.provider_id, model_id: model.model.model_id, api_format: model.provider.api_format },
       answer: { reply: replyOf(last, view.delegated_questions), ended, board: (board?.tasks ?? []).map(({ id, title, state, parent, after }) => ({ id, title, state, ...(parent ? { parent } : {}), ...(after?.length ? { after } : {}) })),
-        memories: given.map(memory_id => ({ memory_id, ...(kept.has(memory_id) ? { text: kept.get(memory_id)! } : {}) })), took_ms, ...stopped },
+        ...(recallFailed(work) ? { recall_failed: true } : {}), memories: memoriesGiven(work).map(memory_id => ({ memory_id, ...(kept.has(memory_id) ? { text: kept.get(memory_id)! } : {}) })), took_ms, ...stopped },
     };
   } finally {
     // A Home slow to close on a busy computer takes away neither the answer in hand nor the error that ended the question: the question's process

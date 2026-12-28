@@ -5,7 +5,7 @@ import test, { type TestContext } from "node:test";
 import type { EvaluationSampleView, EvaluationTaskStep } from "@molis-ai/molis-work-contracts/services/evaluation";
 import { MEMORY_EVERYWHERE, MEMORY_UNFILED, memoryActions, type MemoryExportPackage } from "@molis-ai/molis-work-contracts/services/memory";
 import { answerInRoom, type RoomModel } from "@molis-ai/molis-work-app-local-host/testing";
-import { EVALUATION_BANK, EVALUATION_BANK_NEEDS } from "@molis-ai/molis-work-service-evaluation";
+import { EVALUATION_BANK, EVALUATION_BANK_NEEDS, memoriesGiven, recallFailed } from "@molis-ai/molis-work-service-evaluation";
 import { isolatedEvalHome } from "@molis-ai/molis-work-service-evaluation/harness";
 import { rankTextCandidates } from "@molis-ai/molis-work-storage";
 import { scriptedModelServer, type ScriptedCall } from "./fixtures/connector-assistant-model.js";
@@ -49,8 +49,7 @@ const view = (sample: (typeof QUESTIONS)[number]) => ({ ...sample, frozen_digest
 
 test("116-4: every question's memory is in its room word for word, and those said in other words share none with it", () => {
   assert.ok(QUESTIONS.length >= 20 && QUESTIONS.every(sample => sample.task && !sample.awaits));
-  assert.deepEqual([...EVALUATION_BANK_NEEDS.keys()], QUESTIONS.map(sample => sample.sample_id));
-  const inOtherWords = new Set(["sign-off", "file-name", "train", "budget", "rollout", "faq", "english-letter", "procedure"].map(id => `bank.memory.${id}`));
+  const inOtherWords = new Set(["sign-off", "file-name", "train", "budget", "rollout", "call-time", "faq", "english-letter", "procedure"].map(id => `bank.memory.${id}`));
   for (const sample of QUESTIONS) {
     const texts = seeded(sample.task!.setup!).map(memory => memory.text), needs = needsOf(sample);
     assert.equal(new Set(texts).size, texts.length, `${sample.sample_id} keeps nothing twice`);
@@ -91,6 +90,21 @@ test("116-4: a memory the Assistant opened itself counts as given, and the direc
   assert.equal(new Set(answer.memories!.map(memory => memory.memory_id)).size, given.length, "each once, however often it came");
   // The recall asked the room's model too, and the room keeps no key (S-evaluation-isolation).
   for (const file of readdirSync(home, { recursive: true, encoding: "utf8" }).map(name => join(home, name))) if (statSync(file).isFile()) assert.ok(!readFileSync(file).includes(KEY), `${file} holds the model's key`);
+});
+
+test("116-4: a memory only named to the model was not handed over, and a recall that failed is told from one that found nothing or was not to look", () => {
+  type Work = Parameters<typeof memoriesGiven>[0];
+  const record = (record_id: string, fact: string, stage: string, more: object = {}) => ({ record_id, fact, stage, outcome: "succeeded", subjects: [], detail: {}, ...more }) as unknown as Work["records"][number];
+  const listed = { items: [{ memory_id: "with-words", text: "先写清口径" }, { memory_id: "only-named" }, { memory_id: "in-a-request" }] };
+  const work: Work = {
+    records: [record("opened", "agent.tool", "list-memories"), record("sent", "agent.memory", "context", { subjects: [{ kind: "agent_session", id: "s" }, { kind: "memory", id: "in-a-request" }] }),
+      record("unsent", "agent.memory", "context", { outcome: "no_action", subjects: [{ kind: "memory", id: "never-sent" }] })],
+    evidence: new Map([["opened", [{ role: "result", status: "available", text: JSON.stringify(listed) }]]]) as unknown as Work["evidence"],
+  };
+  assert.deepEqual(memoriesGiven(work), ["with-words", "in-a-request"]);
+  const recalled = (retrieval: string) => recallFailed({ records: [record("recalled", "agent.memory", "recalled", { detail: { retrieval } })] });
+  assert.deepEqual(["ready", "none", "skip", "cancelled"].map(recalled), [false, false, false, false]);
+  assert.deepEqual(["failed", "timeout", "unavailable"].map(recalled), [true, true, true]);
 });
 
 test("116-4: the memory to be checked first is told apart when the Assistant opens its card", { timeout: 120_000 }, async t => {

@@ -1,5 +1,5 @@
 export { EVALUATION_HOME_TABLES } from "./schema.js";
-export { memoriesGiven } from "./observation-bridge.js";
+export { memoriesGiven, recallFailed } from "./observation-bridge.js";
 export { forgetPluginQuestions } from "./store.js";
 export {
   EvaluationBenchFailure,

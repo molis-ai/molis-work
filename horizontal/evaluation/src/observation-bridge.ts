@@ -270,18 +270,22 @@ const parsedEvidence = (item: ObservationEvidenceItemView | undefined): unknown 
 };
 
 /**
- * The memories whose words the model was handed, by ID, in the order they came: those in a request of its that was answered, and those it
- * was given back when it opened its memories itself. A directory of cards has nobody's words in it.
+ * The memories whose words the model was handed, by ID, in the order they came: those in a request of its that was answered, and those whose
+ * words came back when it opened its memories itself. One only named there has its words in a request, or was never handed over.
  */
 export function memoriesGiven({ records, evidence }: { readonly records: readonly ObservationQueriedRecord[]; readonly evidence: ReadonlyMap<string, readonly ObservationEvidenceItemView[]> }): readonly string[] {
   const opened = (record: ObservationQueriedRecord): readonly string[] => {
     const result = parsedEvidence(evidence.get(record.record_id)?.find(item => item.role === "result")) as { readonly items?: unknown } | undefined;
-    return Array.isArray(result?.items) ? result.items.flatMap((item: { readonly memory_id?: unknown }) => typeof item?.memory_id === "string" ? [item.memory_id] : []) : [];
+    return Array.isArray(result?.items) ? result.items.flatMap((item: { readonly memory_id?: unknown; readonly text?: unknown }) => typeof item?.memory_id === "string" && typeof item.text === "string" ? [item.memory_id] : []) : [];
   };
   return [...new Set(records.filter(record => record.outcome === "succeeded").flatMap(record =>
     record.fact === "agent.memory" && record.stage === "context" ? record.subjects.flatMap(subject => subject.kind === "memory" ? [subject.id] : [])
       : record.fact === "agent.tool" && record.stage === "list-memories" ? opened(record) : []))];
 }
+
+/** Whether looking for memories failed for one of these rounds. One that was not to look (`skip`), or was stopped with its round, did not fail. */
+export const recallFailed = ({ records }: { readonly records: readonly ObservationQueriedRecord[] }): boolean => records.some(({ fact, stage, detail }) =>
+  fact === "agent.memory" && stage === "recalled" && (detail.retrieval === "failed" || detail.retrieval === "timeout" || detail.retrieval === "unavailable"));
 
 const recordedOf = (view: ActionView, answers: readonly EvaluationRecordedAnswer[]): EvaluationRecordedCapability => ({
   capability_id: view.capability_id, provider_id: view.provider.provider_id, provider_title: view.provider.title, title: view.action.title, description: view.action.description ?? view.action.title,

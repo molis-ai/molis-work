@@ -1,6 +1,6 @@
 import { LOCAL_PERSON_ACTOR_ID, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import {
-  EVALUATION_SETS, evaluationActions, type EvaluationAnswer, type EvaluationPointResult, type EvaluationRoundDetail, type EvaluationRoundScope, type EvaluationRoundView, type EvaluationRunView,
+  EVALUATION_SAMPLE_PURPOSES, EVALUATION_SETS, evaluationActions, type EvaluationAnswer, type EvaluationPointResult, type EvaluationRoundQuestion, type EvaluationRoundDetail, type EvaluationRoundScope, type EvaluationRoundView, type EvaluationRunView,
 } from "@molis-ai/molis-work-contracts/services/evaluation";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { EVALUATION_BANK, EVALUATION_BANK_NEEDS } from "@molis-ai/molis-work-service-evaluation";
@@ -22,7 +22,8 @@ export function parseQuestionsScope(value: string): EvaluationRoundScope | undef
 export interface QuestionsJudge { readonly modelId: string; readonly baseUrl: string; readonly apiFormat: WorkloadModelConfig["apiFormat"]; readonly apiKey: string }
 
 /** One time a question was done: what two ways of doing it are compared by. The Home it is on record in is deleted, so it goes along here. */
-interface QuestionRun extends Pick<EvaluationRunView, "run_id" | "sample_id" | "usage">, Partial<Pick<EvaluationAnswer, "reply" | "ended" | "memories" | "took_ms">> {
+interface QuestionRun extends Pick<EvaluationRunView, "run_id" | "sample_id" | "sample_version" | "usage">, Partial<Pick<EvaluationAnswer, "reply" | "ended" | "memories" | "recall_failed" | "took_ms">> {
+  readonly purpose: EvaluationRunView["sample_purpose"];
   readonly verdict: EvaluationRunView["effective_verdict"];
   readonly points: readonly EvaluationPointResult[];
   /** What the Assistant did, by name and in order: whether it opened its memories itself shows here. */
@@ -30,12 +31,21 @@ interface QuestionRun extends Pick<EvaluationRunView, "run_id" | "sample_id" | "
   /** The memories the question cannot do without, and whether the model was handed each. A question that says nothing of memories has none of this. */
   readonly needs?: readonly { readonly text: string; readonly given: boolean }[];
 }
-interface QuestionsReport extends EvaluationRoundDetail { readonly runs: readonly QuestionRun[] }
+interface QuestionsReport extends EvaluationRoundDetail {
+  /** The questions right and wrong, those to tune on, to validate with and to hold out each on their own: they are never counted together. */
+  readonly by_purpose: ReturnType<typeof talliesOf>;
+  readonly runs: readonly QuestionRun[];
+}
 
-function questionRun({ run_id, sample_id, usage, effective_verdict, answer, expectation_results }: EvaluationRunView): QuestionRun {
+const talliesOf = (questions: readonly EvaluationRoundQuestion[]) => EVALUATION_SAMPLE_PURPOSES.flatMap(purpose => {
+  const own = questions.filter(question => question.purpose === purpose), count = (verdict: EvaluationRoundQuestion["verdict"]) => own.filter(question => question.verdict === verdict).length;
+  return own.length ? [{ purpose, total: own.length, passed: count("passed"), failed: count("failed"), unknown: count("unknown") }] : [];
+});
+
+function questionRun({ run_id, sample_id, sample_version, sample_purpose, usage, effective_verdict, answer, expectation_results }: EvaluationRunView): QuestionRun {
   const needs = EVALUATION_BANK_NEEDS.get(sample_id);
-  return { run_id, sample_id, verdict: effective_verdict, usage, points: expectation_results.flatMap(result => result.judge?.points ?? []),
-    ...(answer ? { reply: answer.reply, ended: answer.ended, did: answer.steps.map(step => step.action), memories: answer.memories, took_ms: answer.took_ms } : {}),
+  return { run_id, sample_id, sample_version, purpose: sample_purpose, verdict: effective_verdict, usage, points: expectation_results.flatMap(result => result.judge?.points ?? []),
+    ...(answer ? { reply: answer.reply, ended: answer.ended, did: answer.steps.map(step => step.action), memories: answer.memories, recall_failed: answer.recall_failed, took_ms: answer.took_ms } : {}),
     ...(needs && answer?.memories ? { needs: needs.map(text => ({ text, given: answer.memories!.some(memory => memory.text === text) })) } : {}) };
 }
 
@@ -68,7 +78,7 @@ export async function runQuestionsInHome(home: string, model: WorkloadModelConfi
       if (detail.round.state !== "running") {
         const runs: QuestionRun[] = [];
         for (const run_id of detail.questions.flatMap(question => question.run_ids)) runs.push(questionRun(await call<EvaluationRunView>(evaluationActions.runsGet as ActionDefinition<never, EvaluationRunView>, { run_id })));
-        return { ...detail, runs };
+        return { ...detail, by_purpose: talliesOf(detail.questions), runs };
       }
       await new Promise(resolve => setTimeout(resolve, 1_000));
     }
@@ -79,18 +89,19 @@ export async function runQuestionsInHome(home: string, model: WorkloadModelConfi
 }
 
 /** What one run took and, where it matters, whether it was handed what it needs: a wrong answer that never got it is another fault than one that did. */
-function renderRun({ verdict, usage, took_ms, memories = [], needs }: QuestionRun): string {
+function renderRun({ verdict, usage, took_ms, memories = [], recall_failed, needs }: QuestionRun): string {
   const missing = needs?.filter(need => !need.given).length, given = `${memories.length} ${memories.length === 1 ? "memory" : "memories"} given`;
   return `      ${verdict}: ${usage.model_requests} model ${usage.model_requests === 1 ? "request" : "requests"}, ${usage.input_tokens} + ${usage.output_tokens} tokens in + out, ${took_ms === undefined ? "no time on record" : `${(took_ms / 1_000).toFixed(1)} s`}`
-    + (needs ? `; ${given}, ${!needs.length ? "none needed" : missing ? "not the one it needs" : "with the one it needs"}` : memories.length ? `; ${given}` : "");
+    + (recall_failed ? "; looking for memories failed" : "") + (needs ? `; ${given}, ${!needs.length ? "none needed" : missing ? "not the one it needs" : "with the one it needs"}` : memories.length ? `; ${given}` : "");
 }
 
 export function renderQuestions(detail: QuestionsReport): string {
-  const { round } = detail, tally = (t: { total: number; passed: number; failed: number; unknown: number }) => `${t.passed}/${t.total} right, ${t.failed} wrong, ${t.unknown} cannot tell`;
+  const { round } = detail, tallies = (questions: readonly EvaluationRoundQuestion[], indent: string) =>
+    talliesOf(questions).map(({ purpose, total, passed, failed, unknown }) => `${indent}${purpose}: ${passed}/${total} right, ${failed} wrong, ${unknown} cannot tell`);
   return [
     `Round ${round.round_id}: ${round.state}${round.stopped_by ? ` (${round.stopped_by})` : ""}, model ${round.model.provider_id}/${round.model.model_id}, done ${round.times}x`,
-    `All: ${tally(round.tally)}; ${round.usage.model_requests} model requests, ${round.usage.input_tokens + round.usage.output_tokens} tokens${round.usage.requests_without_usage ? ` (+${round.usage.requests_without_usage} unreported)` : ""}`,
-    ...detail.sets.map(set => `  ${set.set_id}: ${tally(set.tally)}`),
+    `All: ${round.usage.model_requests} model requests, ${round.usage.input_tokens + round.usage.output_tokens} tokens${round.usage.requests_without_usage ? ` (+${round.usage.requests_without_usage} unreported)` : ""}`,
+    ...detail.sets.flatMap(({ set_id }) => [`  ${set_id}`, ...tallies(detail.questions.filter(question => question.set_id === set_id), "    ")]),
     ...detail.questions.flatMap(question => [`  [${question.verdict ?? "-"}] ${question.sample_id} (${question.purpose})${question.unknown_reasons.length ? ` ${question.unknown_reasons.join(",")}` : ""}`,
       ...detail.runs.filter(run => run.sample_id === question.sample_id).map(renderRun)]),
   ].join("\n") + "\n";

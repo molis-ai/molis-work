@@ -2951,6 +2951,7 @@
     "workbench.evaluation.question.memory-train": "列車の予約に座席の希望を書く",
     "workbench.evaluation.question.memory-budget": "予算をいつもの 3 段階で示す",
     "workbench.evaluation.question.memory-rollout": "公開を自分の手順で進める",
+    "workbench.evaluation.question.memory-call-time": "集合時間をいつもの余裕に合わせて決める",
     "workbench.evaluation.question.memory-faq": "略語から正式名称のメモリを思い出す",
     "workbench.evaluation.question.memory-english-letter": "英語の依頼でも中国語のメモリを使う",
     "workbench.evaluation.question.memory-procedure": "正式名称から略語のメモリを思い出す",

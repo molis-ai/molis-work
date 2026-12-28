@@ -2,6 +2,7 @@ import { everyMemoryAsked, judgeAnswer, judgedIn, startStandInModelServer, type 
 import type { ModelApiFormat } from "@molis-ai/molis-work-contracts/services/models";
 import type { LocalWebCatalogRunner } from "@molis-ai/molis-work-app-local-host/testing";
 import { withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
+import { MODEL_PROVIDER_TEMPLATES } from "@molis-ai/molis-work-service-models/testing";
 import { runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
 
 export const DEFAULT_GEMINI_BASE_URL = "https://generativelanguage.googleapis.com/v1beta/openai";
@@ -38,7 +39,9 @@ export interface IsolatedModelProviderInput {
 }
 
 export async function configureIsolatedModelProvider(input: IsolatedModelProviderInput): Promise<void> {
-  const origin = new URL(input.baseUrl).origin;
+  const origin = new URL(input.baseUrl).origin, address = input.baseUrl.replace(/\/+$/u, "");
+  // What the settings page fills in for this model at this address, such as that it thinks unless told not to.
+  const known = MODEL_PROVIDER_TEMPLATES.find(one => one.base_url === address && one.api_format === input.apiFormat)?.models.find(model => model.model_id === input.modelId);
   await runWithMolisWorkHome(input.home, () =>
     input.withCatalog({ homeDirectory: input.home }, (catalog) => {
       const connection = withConnectorConnections(input.home, (store) => {
@@ -60,7 +63,7 @@ export async function configureIsolatedModelProvider(input: IsolatedModelProvide
         api_format: input.apiFormat,
         credential_ref: connection.credential_ref,
         enabled: true,
-        models: [{ model_id: input.modelId, enabled: true, ...(input.maxOutputTokens ? { max_output_tokens: input.maxOutputTokens } : {}) }],
+        models: [{ ...known, model_id: input.modelId, enabled: true, ...(input.maxOutputTokens ? { max_output_tokens: input.maxOutputTokens } : {}) }],
       });
     }),
   );

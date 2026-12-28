@@ -5113,7 +5113,7 @@
     "workbench.cross-space.search-spaces": "搜索项目",
     "workbench.cross-space.allowed": "已允许",
     "workbench.cross-space.auto-new": "自动包含所有现有和新建项目",
-    "workbench.cross-space.auto-new-hint": "开启后，所有项目都可互通。要单独选择项目，请关闭此项，恢复之前的勾选。",
+    "workbench.cross-space.auto-new-hint": "开启后，个人空间可与所有项目互通。关闭此项会恢复之前勾选的项目。",
     "workbench.cross-space.refs-note": "你在项目中手动引用的成果或文件夹无需在此勾选，可在「设置 › 权限与授权」中查看。",
     "workbench.cross-space.revoked-space": "已撤销「{name}」的跨空间访问权限。",
     "workbench.cross-space.still-allowed-space": "「{name}」仍可跨空间访问。请关闭「自动包含所有现有和新建项目」，再检查勾选状态。",

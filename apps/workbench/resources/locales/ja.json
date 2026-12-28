@@ -5098,7 +5098,7 @@
     "workbench.cross-space.search-spaces": "プロジェクトを検索",
     "workbench.cross-space.allowed": "許可済み",
     "workbench.cross-space.auto-new": "既存のプロジェクトと今後作成するプロジェクトをすべて含める",
-    "workbench.cross-space.auto-new-hint": "オンにするとすべてのプロジェクトが対象になります。オフにすると以前の選択に戻り、個別に変更できます。",
+    "workbench.cross-space.auto-new-hint": "オンにすると個人スペースがすべてのプロジェクトと連携します。オフにすると以前の選択に戻ります。",
     "workbench.cross-space.refs-note": "プロジェクト内で手動参照した成果物やフォルダーはここでチェックする必要はありません。「設定 › 権限と許可」に表示されます。",
     "workbench.cross-space.revoked-space": "「{name}」のスペース間アクセス許可を取り消しました。",
     "workbench.cross-space.still-allowed-space": "「{name}」は引き続き利用できます。「既存のプロジェクトと今後作成するプロジェクトをすべて含める」をオフにし、選択状態を確認してください。",

@@ -5537,7 +5537,7 @@
     "workbench.cross-space.search-spaces": "Search projects",
     "workbench.cross-space.allowed": "Allowed",
     "workbench.cross-space.auto-new": "Include all current and future projects",
-    "workbench.cross-space.auto-new-hint": "This includes every project. Turn it off to restore your previous selection and choose individual projects.",
+    "workbench.cross-space.auto-new-hint": "Personal Space shares access with every project. Turn this off to restore your previous selection.",
     "workbench.cross-space.refs-note": "Artifacts and folders you reference directly in a project don’t need to be checked here. View them in Settings › Permissions.",
     "workbench.cross-space.revoked-space": "Revoked cross-space access for “{name}”.",
     "workbench.cross-space.still-allowed-space": "“{name}” still has cross-space access. Turn off “Include all current and future projects” and check the selection again.",

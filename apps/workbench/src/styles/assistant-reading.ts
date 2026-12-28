@@ -54,6 +54,9 @@ export const ASSISTANT_READING_STYLES = `${CONVERSATION_READING_STYLES}
   ${ROUND} > [data-entry="after"] { display:grid; gap:6px }
   ${ROUND} .assistant-change-name { margin:6px 0 4px; color:var(--muted); font-size:12px }
   ${ROUND} .mw-process__detail :is(.assistant-memory,.assistant-memory-omitted) { margin:0 0 4px; font-size:12px; white-space:pre-wrap; overflow-wrap:anywhere }
+  /* A memory may be several paragraphs: here its first two lines say which one it is, and pressing it opens all of it. */
+  ${ROUND} .mw-process__detail .assistant-memory { align-items:baseline }
+  ${ROUND} .assistant-memory-open { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden; white-space:normal }
   ${ROUND} .assistant-round-time { justify-content:center; margin:12px 0 4px }
   ${ROUND} .assistant-round-time::before,${ROUND} .assistant-round-time::after { content:none }
   /* Gone back to from the list: the words that were looked for are the ones seen. */

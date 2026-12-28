@@ -41,6 +41,12 @@ export function fitsModelInput(contextTokens: number | undefined, outputTokens: 
   return messages.reduce((tokens, text) => tokens + counter.count(text).tokens, reserve) < window;
 }
 
+/**
+ * How much of a round's memories the runtime carries: a tenth of the window. It takes them out for nothing but the person, so a conversation that
+ * opened more than its window holds could send nothing again. What has no room is in the look-up's own answer, which is shortened as any other is.
+ */
+export const memoryTokens = (window: number | undefined): number => Math.floor((window ?? DEFAULT_CONTEXT_WINDOW_TOKENS) / 10);
+
 type CompactionContext = Pick<NonNullable<AgentRunView["frozen"]["model_context"]>, "window_tokens" | "compact_at_percent">;
 
 /**

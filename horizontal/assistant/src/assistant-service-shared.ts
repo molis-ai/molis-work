@@ -17,7 +17,7 @@ import type { UiLanguageTag } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { AssistantRoundFactPorts } from "./assistant-round-materials.js";
 import type { SkillSelection, RoleMaterial, ScopedRole } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import type { SkillBodyReadResult, SkillCatalogEntry, SkillUse } from "@molis-ai/molis-work-contracts/services/skills";
-import type { StoredWork } from "./assistant-store.js";
+import type { StoredRound, StoredWork } from "./assistant-store.js";
 import type { AssistantTerminals, TerminalReading } from "./assistant-terminal.js";
 import { assistantErrors, assistantFailureWords } from "./assistant-errors.js";
 import type { AssistantPersonDecision, PersonActions, ExecutorHanded } from "./assistant-executor.js";
@@ -190,7 +190,7 @@ export function checkText(value: unknown, field: "message" | "title"): string {
 
 /** What a round is given as marked data, and what in it is told only once (marked told after the round has started). */
 export interface RoundMaterials {
-  deliveredJobs?: string[];
+  receipts?: Pick<StoredRound, "delivered_jobs" | "delivered_cards" | "delivered_takebacks">;
   /** What its sub-tasks handed back, by receipt: kept once the round has started. */
   handedBack?: import("@molis-ai/molis-work-service-agent-host").HandedBackNow;
   assertResults?: () => void;

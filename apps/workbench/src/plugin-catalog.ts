@@ -3,7 +3,7 @@ import { directoryRegistry as registryFor, placedDirectoryViews, stageOnlyDirect
 import { type PluginMarketCategory } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { UiViewGroup, UiViewRail } from "@molis-ai/molis-work-contracts/platform/ui";
 import { HOST_FRAMED_SURFACES } from "./host-surfaces.js";
-import { PLATFORM_NAVIGATION, PLATFORM_PICKER, platformNavigationLabel } from "./platform-surfaces.js";
+import { PLATFORM_NAVIGATION, platformNavigationLabel } from "./platform-surfaces.js";
 import { sanitizePluginDirectory, type PluginDirectory } from "./plugin-directory.js";
 import { drawCatalogText } from "./plugin-text.js";
 
@@ -35,8 +35,6 @@ export interface RailEntry {
   group: UiViewGroup | null;
   /** The view's place in the rail apart from its group: `core` (initial pinned seed) or `extend` (a way to extend the workbench); null is an ordinary tool. */
   rail: UiViewRail | null;
-  /** True only for the platform's own non-plugin navigation pages (`artifacts`, `sessions`), which are not project plugin members. */
-  platform?: true;
 }
 
 /**
@@ -78,24 +76,11 @@ function railEntry({ id, entry, view }: PlacedDirectoryView): RailEntry {
 }
 
 function railFrom(registry: DirectoryRegistry): RailEntry[] {
-  const placed = placedDirectoryViews(registry, "navigator");
-  const orders = placed.map(({ view }) => view.order);
-  const entries = placed.map(railEntry);
-  // The platform's own pages take their declared place among the plugins' (one registration, platform-surfaces.ts).
-  for (const { id, glyph, picker: { group, order } } of PLATFORM_PICKER) {
-    // After the plugins' views of the same order: a page of the platform's never takes a place by comparing identities.
-    const at = orders.findIndex(item => item > order);
-    const pos = at < 0 ? entries.length : at;
-    orders.splice(pos, 0, order);
-    entries.splice(pos, 0, { id, surface: id, label: platformNavigationLabel(id), glyph, group, rail: null, platform: true });
-  }
-
   // Installed plugins with only a stage open there; a directory or island view already represents its plugin (ui-host's one rule).
-  entries.push(...stageOnlyDirectoryViews(registry).map(railEntry));
-  return entries;
+  return [...placedDirectoryViews(registry, "navigator"), ...stageOnlyDirectoryViews(registry)].map(railEntry);
 }
 
-/** Platform navigation and the enabled Plugins' views, in their declared order. Platform entries are never project members. */
+/** Enabled plugins' views in their declared order. */
 export function railEntries(enabled: readonly ProjectPluginId[], directory: PluginDirectory = []): RailEntry[] {
   return railFrom(registryFor(directory, enabled));
 }
@@ -228,7 +213,7 @@ export function pluginTabTitles(market: PluginDirectory = []): Record<string, st
   return Object.fromEntries([
     ...[...market, ...hosted].map(entry => [entry.plugin_id, entry.name]),
     ...[...navigationEntries(enabled, market), ...hostSurfaceTabs(hosted)].map(entry => [entry.surface, entry.label]),
-    ...PLATFORM_NAVIGATION.filter(entry => !("picker" in entry)).map(({ id }) => [id, platformNavigationLabel(id)]),
+    ...PLATFORM_NAVIGATION.map(({ id }) => [id, platformNavigationLabel(id)]),
   ]);
 }
 

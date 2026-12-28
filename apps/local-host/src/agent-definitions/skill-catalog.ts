@@ -61,7 +61,16 @@ const workConnections = new AsyncLocalStorage<WorkConnections>();
 export const withWorkSkillConnections = <T>(work: WorkConnections, read: () => T): T => workConnections.run(work, read);
 
 export async function homeCategoryAccounts(home: string): Promise<CategoryAccounts> {
+  return (await categoryAccountReader(home))();
+}
+
+/** Recheck the live accounts of these declared services synchronously when committing the person's answer. */
+export async function categoryAccountReader(home: string): Promise<() => CategoryAccounts> {
   const directory = (await runWithLocale("en", () => homeConnectorDirectory(home))).filter(item => item.categories?.length);
+  return () => currentAccounts(home, directory);
+}
+
+function currentAccounts(home: string, directory: Awaited<ReturnType<typeof homeConnectorDirectory>>): CategoryAccounts {
   if (!directory.length) return new Map();
   const connections = listConnectorConnectionViews(home).filter(row => row.enabled && row.state === "connected");
   const accounts = new Map<string, CategoryAccount[]>();
@@ -92,8 +101,10 @@ export const isAccountQuestionId = (id: string | undefined): boolean => id !== u
 export function accountQuestion(category: string, accounts: readonly CategoryAccount[]) {
   const ordered = [...accounts].sort((left, right) => left.connection_id.localeCompare(right.connection_id));
   const names = ordered.map(accountName);
+  // Number the whole list when names repeat. A person's own name can already end in “ · 1”.
+  const numbered = new Set(names).size !== names.length;
   const choices = ordered.map((row, index) => ({ connection_id: row.connection_id,
-    label: names.indexOf(names[index]!) === names.lastIndexOf(names[index]!) ? names[index]! : `${names[index]} · ${index + 1}` }));
+    label: numbered ? `${names[index]} · ${index + 1}` : names[index]! }));
   const revision = createHash("sha256").update(JSON.stringify([category, choices])).digest("hex").slice(0, 20);
   return { id: `connection_${revision}`, choices };
 }

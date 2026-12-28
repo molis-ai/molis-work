@@ -4,7 +4,7 @@ import type { AgentQuestion, AgentQuestionAnswer } from "@molis-ai/molis-work-co
 import { SKILLS_PROVIDER_ID, skillCatalogActions } from "@molis-ai/molis-work-contracts/services/skills";
 import { CONNECTOR_PROVIDER_ID } from "@molis-ai/molis-work-contracts/services/connector-host";
 import { connectorManagementActions, connectorRecordActions, listConnectorSettingsCards, type ManagedConnectorView } from "@molis-ai/molis-work-service-connectors";
-import { accountQuestion, homeCategoryAccounts, isAccountQuestionId, withWorkSkillConnections } from "../agent-definitions/skill-catalog.js";
+import { accountQuestion, categoryAccountReader, homeCategoryAccounts, isAccountQuestionId, withWorkSkillConnections } from "../agent-definitions/skill-catalog.js";
 import { assistantErrors, assistantFailureWords, unavailableWords } from "./assistant-errors.js";
 import type { AssistantStore, StoredWork } from "./assistant-store.js";
 import { connectionNeedHtml, type ConnectionNeedView } from "@molis-ai/molis-work-app-workbench";
@@ -89,17 +89,22 @@ export async function prepareWorkConnectionAnswer(home: string, store: Choices, 
     || answer?.question !== question.index || answer.indexes?.length !== 1 || answer.other !== undefined || answer.value !== undefined) {
     throw assistantErrors.invalid("Account selection required for this work", { key: "workbench.assistant.error.account-required" });
   }
-  const accounts = await homeCategoryAccounts(home);
+  const readAccounts = await categoryAccountReader(home);
+  const accounts = readAccounts();
   const matched = [...accounts].map(([category, candidates]) => ({ category, current: accountQuestion(category, candidates) }))
     .find(row => row.current.id === question.id);
   if (!matched) throw assistantErrors.stale("Account choices changed", { key: "workbench.assistant.error.accounts-changed" });
   const { category, current } = matched;
-  const option = question.options.find(row => row.index === answer.indexes![0]);
-  const choice = current.choices.find(row => row.label === option?.label);
-  if (!choice || !isDeepStrictEqual(current.choices.map(row => row.label), question.options.map(row => row.label))) {
+  // The question id binds the ordered connection ids and labels. Option indexes belong to the question, not to the connection list.
+  const position = question.options.findIndex(row => row.index === answer.indexes![0]);
+  const choice = current.choices[position];
+  if (!choice || new Set(question.options.map(row => row.index)).size !== question.options.length
+    || !isDeepStrictEqual(current.choices.map(row => row.label), question.options.map(row => row.label))) {
     throw assistantErrors.stale("Account choices changed", { key: "workbench.assistant.error.accounts-changed" });
   }
   return () => {
+    if (accountQuestion(category, readAccounts().get(category) ?? []).id !== current.id)
+      throw assistantErrors.stale("Account choices changed", { key: "workbench.assistant.error.accounts-changed" });
     const chosen = choicesOf(store, work), prior = chosen[category];
     if (prior === choice.connection_id) return;
     if (prior && current.choices.some(row => row.connection_id === prior))

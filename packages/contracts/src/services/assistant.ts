@@ -1,7 +1,7 @@
 import type { ActionRecovery } from "../platform/action-errors-and-client.js";
 import type { RecurrenceTiming } from "../platform/recurrence.js";
 import type { Page } from "../platform/refresh.js";
-import type { AssistantSubtaskBinding, AssistantMemoryCandidate, AssistantRoundMemory, AssistantCard, AssistantPreparedCard, AssistantActivity, AssistantPendingReview, AssistantRoundResult } from "./assistant-parts.js";
+import type { AssistantSubtaskBinding, AssistantMemoryCandidate, AssistantRoundMemory, AssistantCard, AssistantWorkCard, AssistantPreparedCard, AssistantActivity, AssistantPendingReview, AssistantRoundResult } from "./assistant-parts.js";
 import type { CharacterChoiceRef, CharacterRoleRef } from "../modules/characters.js";
 import type { ModelThinking } from "./models.js";
 import type { MaterialRef } from "../platform/project-materials.js";
@@ -17,6 +17,7 @@ import type { MemoryChange, MemoryConversation, MemorySpaces } from "./memory.js
 
 export type { AssistantRoundChange, AssistantStreamFrame } from "./assistant-parts.js";
 export type { AssistantTakeBack, AssistantSubtaskBinding, AssistantSubtaskAnswer, AssistantSubtaskResumeAnswer, AssistantSubtaskReview, AssistantSdkSubtaskReview, AssistantRequestResult } from "./assistant-parts.js";
+export type { AssistantWorkCard, AssistantWorkCardItem } from "./assistant-parts.js";
 export type { AssistantMemory, AssistantMemoryCandidate, AssistantRoundMemory } from "./assistant-parts.js";
 export type { AssistantCard, AssistantCardChoice, AssistantPreparedCard } from "./assistant-parts.js";
 export { assistantChildActivity, type AssistantChanges, type AssistantActivity, type AssistantActivityFailure, type AssistantRoundResult } from "./assistant-parts.js";
@@ -544,6 +545,8 @@ export interface AssistantWorkView {
   /** What its sub-tasks, and the helpers of its own rounds, ask that is the person's to answer. No round of this work waits for it: each is answered where it was asked (`delegated_from`). */
   delegated_questions?: AssistantDelegatedQuestion[];
   cards: AssistantCard[];
+  /** The cards of several things, each with the round it answered. */
+  work_cards?: AssistantWorkCard[];
   /** The objects this work started from, used, produced and handed to, as their owners have them now: a page of them, then any other that a round shown here made or was given. */
   objects: AssistantWorkObject[];
   /** Continue reading the work’s related objects from their owners. */

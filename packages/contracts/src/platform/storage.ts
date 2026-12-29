@@ -47,13 +47,3 @@ export interface SpaceAssetRef {
   assetId: string;
   projectId?: string;
 }
-
-/** Existing local journal wire fields; the producing Module retains fact ownership. */
-export interface StoredModuleEvent {
-  seq: number;
-  type: string;
-  object_type: string;
-  object_id: string;
-  payload: Record<string, unknown>;
-  at: string;
-}

@@ -69,8 +69,8 @@ function groupInstallations(plugins: readonly SurfacePlugin[]) {
 const READ_AHEAD = 20;
 /** How many objects of one plugin the home reads: the rows the person asked for, and one more for each they took off the page. */
 function wantedOf(layout: HomeLayout | null | undefined, owner: string): number {
-  const block = layout?.blocks.find(entry => entry.kind === "plugin" && entry.plugin_id === owner), count = block?.kind === "plugin" ? block.count ?? 0 : 0;
-  return Math.max(READ_AHEAD, count) + (layout?.row_overrides?.filter(entry => entry.hidden).length ?? 0);
+  const counts = layout?.blocks.flatMap(block => block.kind === "plugin" && block.plugin_id === owner ? [block.count ?? 0] : []) ?? [];
+  return Math.max(READ_AHEAD, ...counts) + (layout?.row_overrides?.filter(entry => entry.hidden).length ?? 0);
 }
 
 async function readOverviews(read: ComposeRead, home: SurfaceHomePorts, groups: ReadonlyMap<string, HomePlugin[]>, considered: Set<ActionView>) {

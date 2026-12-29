@@ -16,6 +16,8 @@ interface Options {
   kit: Pick<ReturnType<typeof createSideKit>, "surfaceName" | "objectGlyph">;
   showObject(object: Pick<AssistantWorkObject, "subject" | "title" | "open">): void;
   fold(): void;
+  /** What the conversation's objects say may no longer be so. */
+  objectsChanged(): void;
   /** A plugin's own conversation, in front. */
   openThere: AssistantTaskPage["openSession"];
   adoptView(id: string, view: View): boolean; reload(): Promise<void>; render(): void;
@@ -46,7 +48,7 @@ export function createTurnActs(options: Options) {
       listed?.destroy(); listed = undefined; listedWork = id; signature = "";
       if (id) {
         const path = "/api/assistant" + workApiPath(id, "/surfaces");
-        listed = host.positions!.objects!(thread, (body, signal) => host.positionRead!(path, body, signal), { source: () => ({}), onNavigate: options.fold });
+        listed = host.positions!.objects!(thread, (body, signal) => host.positionRead!(path, body, signal), { source: () => ({}), onNavigate: options.fold, onChange: options.objectsChanged });
       }
     }
     const next = listed ? JSON.stringify((session.view!.objects ?? []).map(object => [object.subject, object.relation, object.current_revision, object.state])) : "";
@@ -173,7 +175,10 @@ export function createTurnActs(options: Options) {
   bindDiffFolds(thread, { signal: session.signal });
   session.signal.addEventListener("abort", () => { changes.dispose(); listed?.destroy(); menu.remove(); }, { once: true });
 
-  return { sync, peek, open, canPeek: here,
+  /** An object in one line, for a card that holds it among other things. */
+  const row = async (subject: Subject) => { sync(); return await listed?.row(subject) ?? null; };
+
+  return { sync, peek, open, row, canPeek: here,
     clear: () => { listed?.clear(); if (menu.matches(":popover-open")) menu.hidePopover(); },
     reading: (reports: ReadonlyMap<string, readonly string[]>): ReadingContext => ({ objects: session.view?.objects ?? [], surface: kit.surfaceName, glyph: kit.objectGlyph, asked, askedByCard: run => session.view?.unsettled_writes?.filter(one => one.run_id === run).length ?? 0, goesOn: run => session.view?.rounds.at(-1)?.run_id === run && answeredSince(session)?.run_id === run, undone: (run, subject) => session.view?.undoable?.filter(one => one.state === "undone" && one.made?.run_id === run && sameSubject(one.made, subject)).length ?? 0, reports, dismissedAiRead }) };
 }

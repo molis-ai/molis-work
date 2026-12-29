@@ -62,6 +62,17 @@ test("untitled tables keep their identity across pages and take their display na
   }
 });
 
+test("a project with no table yet has a home: the overview says there is none and still has a revision", async t => {
+  const { invoke } = await fixture(t);
+  const empty = await invoke("overview");
+  assert.deepEqual([empty.items, empty.summary.key], [[], "dataset.presentation.summary-none"]);
+  assert.notEqual(empty.revision, "");
+  await invoke("create", { title: "报名" });
+  const one = await invoke("overview");
+  assert.equal(one.items.length, 1);
+  assert.notEqual(one.revision, empty.revision);
+});
+
 test("BCDR-02 Dataset cursors survive a removed anchor and a newer table; every snapshot can be restored", async t => {
   const home = await mkdtemp(join(tmpdir(), "dataset-pages-"));
   const store = openDatasetStore(home, "a");

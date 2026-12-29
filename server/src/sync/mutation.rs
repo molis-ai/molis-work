@@ -158,13 +158,12 @@ pub(super) async fn commit_batch(
             && m.namespace == super::team_assets::CATALOG
             && m.base == 0
             && m.payload != "null"
+            && !team.allows("work.plugin.manage")
         {
-            if !team.allows("work.plugin.manage") {
-                statements.push(db.prepare("INSERT INTO team_project_cas(ok) SELECT
+            statements.push(db.prepare("INSERT INTO team_project_cas(ok) SELECT
                   json_extract(?2,'$.plugins')=coalesce((SELECT plugins FROM team_project_template WHERE space=?1),'[]')
                   OR EXISTS(SELECT 1 FROM sync_receipts WHERE space=?1 AND namespace=?3 AND operation=?4 AND fingerprint=?5)")
                   .bind(&[space.into(),m.payload.as_str().into(),m.namespace.into(),m.operation.into(),m.fingerprint.as_str().into()])?);
-            }
         }
         statements.push(change_store::prepare_insert(db, space, m)?);
         if let Some(team) = team

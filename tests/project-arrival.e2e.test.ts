@@ -593,14 +593,13 @@ test("a live project shows its running indicator beside the name when nothing is
     await chooser.open("/", "hold");
     await chooser.settled();
     const row = `document.getElementById(${JSON.stringify("row-" + chooser.projectId)})`;
-    const bounds = await chooser.evaluate<{ visible: boolean; fits: boolean; count: boolean }>(`(() => {
+    assert.deepEqual(await chooser.evaluate<{ visible: boolean; fits: boolean; count: boolean }>(`(() => {
       const row = ${row}, icon = row.querySelector('[data-running] svg');
       const box = icon.getBoundingClientRect(), parent = row.getBoundingClientRect();
       return { visible: icon.checkVisibility() && box.width > 0 && box.height > 0,
         fits: box.left >= parent.left && box.right <= parent.right && box.top >= parent.top && box.bottom <= parent.bottom,
         count: row.querySelector('[data-waiting]').checkVisibility() };
-    })()`);
-    assert.deepEqual(bounds, { visible: true, fits: true, count: false }, String(width));
+    })()`), { visible: true, fits: true, count: false }, String(width));
   }
 });
 

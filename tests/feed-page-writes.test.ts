@@ -582,6 +582,93 @@ test("rebuilding a deleted judgment retries the pressed description, never the n
   await settle();
 });
 
+async function naturalRulePage(t: TestContext, delay: "update" | "preview" = "update") {
+  const { section, description, natural, save, preview, results } = captureComposer();
+  const functions = new Map<string, string>();
+  const pending = Promise.withResolvers<void>();
+  const previews: string[] = [];
+  const page = await feedPage(t, [section], async (ref, input) => {
+    const id = String(input.function_key ?? input.id);
+    const fn = { id, function_key: id };
+    switch (ref.capability_id) {
+      case "functions.authoring.create": functions.set(id, ""); break;
+      case "functions.authoring.update": {
+        const { instructions } = input.patch as { instructions: string };
+        functions.set(id, instructions);
+        if (delay === "update" && instructions === "B") await pending.promise;
+        break;
+      }
+      case "functions.authoring.preview":
+        previews.push(functions.get(id)!);
+        if (delay === "preview" && functions.get(id) === "B") await pending.promise;
+        return { function: { ...fn, last_preview: { outcome: "ok", holds: true } } };
+      default: throw new Error("Unexpected authoring action " + ref.capability_id);
+    }
+    return { function: fn };
+  });
+  const edit = (value: string) => {
+    description.value = value;
+    page.root.dispatch("input", { target: description });
+  };
+  const tryRule = async (value: string) => {
+    await page.click(natural);
+    edit(value);
+    await page.click(preview);
+    page.underWay("POST", "/out-rules/preview").answer({ samples: [{ item_id: "a", title: "Entry", input: "Entry" }] });
+    await settle();
+  };
+  const saveRule = async () => {
+    await page.click(save);
+    const request = page.underWay("POST", "/out-rules");
+    const { name, judgment } = request.body as { name: string; judgment: { capability_id: string } };
+    return { request, name, instructions: () => functions.get(judgment.capability_id.slice("functions.rule.".length)) };
+  };
+  await tryRule("A");
+  assert.equal(results.hidden, false);
+  assert.deepEqual(previews, ["A"]);
+  return { page, pending, edit, tryRule, saveRule, functions, results, previews };
+}
+
+for (const delay of ["update", "preview"] as const) for (const receipt of ["late", "lost"]) {
+  test("a " + receipt + " Feed " + delay + " reply cannot bind the next save to the wrong instructions", async t => {
+    const { page, pending, edit, tryRule, saveRule, functions, results, previews } = await naturalRulePage(t, delay);
+    await tryRule("B");
+    assert.ok([...functions.values()].includes("B"), "the update took effect before its reply");
+    if (receipt === "late") {
+      await page.moveOn();
+      await page.click(page.root.querySelector('[data-feed-task="source-1"]')!);
+    } else {
+      pending.reject(new Error("Lost reply"));
+      await settle();
+    }
+    edit("A");
+    const enabled = await saveRule();
+    assert.equal(enabled.name, "A");
+    assert.equal(enabled.instructions(), "A");
+    enabled.request.answer({});
+    pending.resolve();
+    await settle();
+    assert.equal(results.hidden, true);
+    const requested = delay === "update" ? ["A"] : ["A", "B"];
+    assert.deepEqual(previews, requested, "saving does not call the model again");
+    await tryRule("C");
+    assert.deepEqual(previews, [...requested, "C"]);
+    assert.equal(enabled.instructions(), "A", "another preview cannot update the enabled judgment");
+  });
+}
+
+test("a missing Feed save reply cannot make a new preview change the enabled judgment", async t => {
+  const { saveRule, functions, tryRule, previews } = await naturalRulePage(t);
+  const enabled = await saveRule();
+  assert.equal(functions.size, 1, "saving reuses the confirmed preview");
+  assert.equal(enabled.instructions(), "A");
+  enabled.request.refuse(new Error("Lost reply"));
+  await settle();
+  await tryRule("C");
+  assert.deepEqual(previews, ["A", "C"]);
+  assert.equal(enabled.instructions(), "A");
+});
+
 test("a different judgment selection drops the previous preview without calling a model again", async t => {
   const { section, preview, status, results } = captureComposer();
   const composer = preview.parent!;

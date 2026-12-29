@@ -255,7 +255,7 @@ export const scheduleManifest: PluginManifest = {
     { channel_id: "done", name: "任务完成", name_text: { key: "schedule.notification.kind-done" }, description: "定时任务执行完成时通知你", description_text: { key: "schedule.notification.kind-done-about" }, recommended: "gentle" },
     { channel_id: "failed", name: "任务失败或错过执行时间", name_text: { key: "schedule.notification.kind-failed" }, description: "任务执行失败或错过执行时间时通知你", description_text: { key: "schedule.notification.kind-failed-about" }, recommended: "gentle" },
   ] },
-  ui: { locales: { default: "zh", available: ["zh", "en", "ja"], text_prefix: "schedule" },
+  ui: { style_features: ["recurrence-editor"], locales: { default: "zh", available: ["zh", "en", "ja"], text_prefix: "schedule" },
     help: {
       default_topic: "page",
       topics: [{

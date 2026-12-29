@@ -167,7 +167,7 @@ export const todoManifest: PluginManifest = {
   ],
   agent: todoAgentManifest,
   methods: todoSkills.map(({ body: _body, ...declared }) => ({ ...declared, tools: [...declared.tools], body: skillBodyPath(declared.skill_id) })),
-  ui: { locales: { default: "zh", available: ["zh", "en", "ja"], text_prefix: "todo" },
+  ui: { style_features: ["recurrence-editor"], locales: { default: "zh", available: ["zh", "en", "ja"], text_prefix: "todo" },
     help: {
       default_topic: "page",
       topics: [{

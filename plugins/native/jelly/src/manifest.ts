@@ -97,7 +97,7 @@ export const jellyManifest: PluginManifest = {
   presentation: jellyPresentation,
   mainline: { refresh: { interval_ms: 60_000, revalidate_on_visible: true } },
   sync: jellySync,
-  ui: { style_features: ["list-stage"], locales: { default: "zh", available: ["zh", "en", "ja"], text_prefix: "jelly" },
+  ui: { style_features: ["list-stage", "recurrence-editor"], locales: { default: "zh", available: ["zh", "en", "ja"], text_prefix: "jelly" },
     help: {
       default_topic: "page",
       topics: [{

@@ -1,4 +1,4 @@
-/** Put the index beside the scroller in a positioned column. Include the base and only the modes on that surface. */
+/** Put the index beside the scroller in a positioned column. For a heading index declare `heading-index` in the plugin’s `ui.style_features`. */
 export const READING_INDEX_STYLES = {
   base: `
   .mw-reading-index {

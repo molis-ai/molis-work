@@ -1,10 +1,7 @@
-import { READING_INDEX_STYLES } from "@molis-ai/molis-work-plugin-sdk/ui";
-
 /**
- * The brief page's style sheet; the client bundle carries it minified (tooling/minify-styles.mjs). Controls, cards, notices and marks
- * are the design system's `mw-*`; this only places them, with the design system's semantic variables.
+ * The brief lays out the design system's controls, cards, notices and marks using its semantic variables.
  */
-export const WORK_BRIEF_STYLES = READING_INDEX_STYLES.base + READING_INDEX_STYLES.headings + `
+export const WORK_BRIEF_STYLES = `
 [data-work-brief=workbench] [hidden]{display:none!important}
 .wb-reader{position:absolute;inset:0;display:flex;flex-direction:column;background:var(--paper);color:var(--ink)}
 .wb{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;padding-block:16px 72px;padding-inline:var(--mw-page-insets,20px)}

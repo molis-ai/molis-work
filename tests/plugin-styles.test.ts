@@ -371,7 +371,7 @@ test("91B-0a plugin frames, the workbench and the catalog each get one pair of d
 });
 
 test("Ruling A4 P1-12 opt-in notices, charts, composition, and resting-state style_features serve identical CSS to external & builtin frames while plugin-base stays <86 KB and free of .mw-catalog*", async () => {
-  const optIn = ["notices", "charts", "composition", "resting-state"] as const;
+  const optIn = ["notices", "charts", "composition", "heading-index", "recurrence-editor", "resting-state"] as const;
   assert.deepEqual(sanitizePluginFrameStyleFeatures([...optIn, "notices"]), [...optIn]);
 
   // 1. Base plugin iframe CSS stays free of dev .mw-catalog* rules (as do PRIMITIVE_STYLES / PRIMITIVE_PLUGIN_STYLES) and <86 KB minified when served.

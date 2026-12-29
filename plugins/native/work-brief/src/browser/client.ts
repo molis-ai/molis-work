@@ -9,9 +9,6 @@ import { patch } from "./patch.js";
 
 const uiText = globalThis.t;
 
-/** The style sheet, minified: the package's build script defines it (`--define:WORK_BRIEF_CSS`, from src/styles.ts). */
-declare const WORK_BRIEF_CSS: string;
-
 /** The actions the page calls, as Work Brief's Manifest declares them. */
 const ALLOWED_ACTIONS = new Set([
   "work-brief.briefs.get",
@@ -40,10 +37,6 @@ function briefPage(host: WorkBriefHost, render: (page: BriefPage) => void): Brie
   root.dataset.workSurfaceLabel = uiText.text("work-brief.view.brief");
   root.innerHTML = `<div class="wb-reader"><div class="wb mw-layout-primitives" data-work-brief-body aria-live="polite">${loadingLine()}</div></div>`;
   const body = root.querySelector<HTMLElement>("[data-work-brief-body]")!;
-  const style = document.createElement("style");
-  style.textContent = WORK_BRIEF_CSS;
-  root.appendChild(style);
-  scope.own(() => style.remove());
   const showFailureToast = createFailureToast(root, scope);
   let resumeRefresh: (() => void) | undefined;
   const page: BriefPage = {

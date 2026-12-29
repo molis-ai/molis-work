@@ -2,7 +2,7 @@
 /**
  * The one editor of how something repeats, for every page that lets a person set it (batch 125, `docs/design/whole-product` 125-1): the rule
  * in a sentence, each part of it under that, and the next three dates. The page gives it a box and a value and reads the value back; where
- * the box sits and what "Done" does stay the page's. Its styles are `RECURRENCE_EDITOR_STYLES` (`/ui`), sent with the page that uses it.
+ * the box sits and what "Done" does stay the page's. Declare `recurrence-editor` in `ui.style_features`.
  */
 import { RECURRENCE_MAX_COUNT, type RecurrenceDay, type RecurrenceReading, type RecurrenceRule } from "@molis-ai/molis-work-contracts/platform/recurrence";
 import { composing } from "./browser.js";

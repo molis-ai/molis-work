@@ -132,6 +132,8 @@ function renderReader(label: string, list: string, detail: string, reading: bool
 
 A plugin's front page starts with `renderPageHead` from `@molis-ai/molis-work-plugin-sdk/ui` ([DESIGN.md](../design/DESIGN.md#composition)): `title` and `count`, `search`, `actions` (icon buttons, then one primary button), `views` for how the list is cut, and `more: { id, items, help: true }` for the menu at the end; `help` puts the help declared in the Manifest there instead of a button of its own. Its styles are in the sheet every frame gets.
 
+For the SDK heading index, declare `heading-index` in `ui.style_features`. For the repeat schedule picker, declare `recurrence-editor`. The frame loads these shared styles before your own stylesheet.
+
 When you use the list container or the multi-select bar, add `style_features: ["list-stage"]` to the Manifest's `ui` so the page frame loads the styles of these two components. This page needs no directory declaration. The component shows content by pane width and `view`; opening and going back hook into the page's existing navigation. For continuous sorting you may use `mode: "split"`; a narrow window still needs the current `view`. Only the separate `renderStageDetailBar`, if you choose it, produces its back button. When multi-select is supported, reuse the selection count the page already computes; the batch bar and the list do not keep separate copies.
 
 ### A full directory in the page

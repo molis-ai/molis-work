@@ -66,7 +66,7 @@ export const workBriefManifest: PluginManifest = {
     produces: [briefPublication.produces],
     consumes: [],
   },
-  ui: { locales: { default: "zh", available: ["zh", "en", "ja"], text_prefix: "work-brief" },
+  ui: { style_features: ["heading-index"], locales: { default: "zh", available: ["zh", "en", "ja"], text_prefix: "work-brief" },
     help: {
       default_topic: "page",
       topics: [{

@@ -156,7 +156,7 @@ export const feedManifest: PluginManifest = {
         ],
       }],
     },
-    style_features: ["keep-edits", "settings-document", "source-ladder"],
+    style_features: ["heading-index", "keep-edits", "settings-document", "source-ladder"],
     search_row: { selector: "[data-feed-task-toggle]", id_dataset: "feedTaskToggle" },
     record_row: { selector: "[data-feed-entry-id]", id_dataset: "feedEntryId" },
     contributions: [FEED_UI_CONTRIBUTION_ID],

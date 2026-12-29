@@ -271,7 +271,7 @@ function written(page: CogniaPage): Words {
     const field = data.get(name);
     return field === null || field === base[name].replaceAll("\r\n", "\n").replaceAll("\r", "\n") ? base[name] : String(field);
   };
-  return { title: value("title"), body: value("body"), domain: String(data.get("domain_id") ?? "") };
+  return { title: value("title"), body: value("body"), domain: String(data.get("domain_id") ?? base.domain) };
 }
 const changed = (now: Words, base: Words): boolean => now.title !== base.title || now.body !== base.body || now.domain !== base.domain;
 export const unsaved = (page: CogniaPage): boolean => Boolean(page.editing) && changed(written(page), page.editing!.base);
@@ -282,7 +282,7 @@ function follow(page: CogniaPage): void {
   q<HTMLButtonElement>(page, "[data-cognia-save]").disabled = page.editing.saving || !!page.editing.restoring || !dirty || !now.title.trim();
   publishContext(page, dirty);
   // DraftStore also calls follow while it is bringing the words back. The freshly drawn sheet must not clear their version.
-  if (!page.editing.restoring) markRead(page, page.editing, now);
+  if (page.editing.restoring !== "draft") markRead(page, page.editing, now);
 }
 
 /**
@@ -304,7 +304,9 @@ function clearRead(page: CogniaPage, id: string | null): void {
 function markRead(page: CogniaPage, editing: Editing, now: Words, saved?: Material): void {
   const { base, id } = editing, key = readKey(id);
   const { value } = page.drafts.entry<ReadBase>(key);
-  const revision = now.title !== base.title || now.body !== base.body ? editing.revision : undefined;
+  // While opening the earlier text, a move changes only the picker in the draft.
+  const textChanged = now.title !== base.title || now.body !== base.body;
+  const revision = editing.restoring === "version" ? value?.revision : textChanged ? editing.revision : undefined;
   const domain = now.domain === base.domain ? undefined : { from: base.domain, to: now.domain };
   if (!saved && value?.revision === revision && value?.domain?.from === domain?.from && value?.domain?.to === domain?.to) return;
   if (!revision && !domain) { clearRead(page, id); return; }
@@ -320,22 +322,25 @@ async function standOnRead(page: CogniaPage, editing: Editing, material: Materia
   try {
     const { value } = await page.drafts.read<ReadBase>(readKey(editing.id));
     if (page.editing !== editing) return;
+    if (editing.restoring === "draft") {
+      const picker = part<HTMLSelectElement>(editorForm(page), "[name=domain_id]");
+      if (value?.domain) {
+        const { from, to } = value.domain;
+        if (to && !page.state.domains.some(domain => domain.id === to)) notice(page, uiText.text("cognia.error.domain-not-found"));
+        else {
+          picker.value = to;
+          editing.base = { ...editing.base, domain: from };
+        }
+      }
+      picker.disabled = false;
+      editing.restoring = "version";
+    }
     if (restored && material && value?.revision) {
       if (!firstSheet.has(value)) firstSheet.set(value, editing.base);
       const version = value.revision === material.revision ? material : (await readMaterial(page, material.id, value.revision, page.host.scope.signal)).material;
       if (page.editing !== editing) return;
       editing.base = { ...editing.base, title: value.title ?? version.title, body: value.body ?? version.body };
       editing.revision = value.revision;
-    }
-    // A slow version read or a retry must not replace a newer selection.
-    const picker = part<HTMLSelectElement>(editorForm(page), "[name=domain_id]");
-    if (value?.domain && picker.value === editing.base.domain) {
-      const { from, to } = value.domain;
-      if (to && !page.state.domains.some(domain => domain.id === to)) notice(page, uiText.text("cognia.error.domain-not-found"));
-      else {
-        picker.value = to;
-        editing.base = { ...editing.base, domain: from };
-      }
     }
   } catch (error) {
     if (page.editing !== editing) return;
@@ -346,7 +351,7 @@ async function standOnRead(page: CogniaPage, editing: Editing, material: Materia
     } });
     return;
   }
-  editing.restoring = false;
+  editing.restoring = undefined;
   follow(page);
 }
 
@@ -386,13 +391,15 @@ export async function openEditor(page: CogniaPage, material: Material | null): P
   const shown = pending?.left ?? (stored && firstSheet.get(stored)) ?? base;
   part<HTMLTextAreaElement>(sheet, "[name=title]").value = shown.title;
   if (text) part<HTMLTextAreaElement>(sheet, "[name=body]").value = shown.body;
-  part<HTMLSelectElement>(sheet, "[name=domain_id]").value = pending?.left?.domain ?? base.domain;
+  const picker = part<HTMLSelectElement>(sheet, "[name=domain_id]");
+  picker.value = pending?.left?.domain ?? base.domain;
+  picker.disabled = !pending;
   const kept = keepWords(page, id, sheet);
   if (pending) {
     pending.kept = kept;
     pending.reopenedNew = id === null;
   }
-  page.editing = pending ?? { id, revision: material?.revision, kept, base, saving: false, restoring: true, follow: () => follow(page) };
+  page.editing = pending ?? { id, revision: material?.revision, kept, base, saving: false, restoring: "draft", follow: () => follow(page) };
   openSheet(page, "editor");
   named(page);
   notice(page, "");

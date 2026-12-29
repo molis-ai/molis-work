@@ -6,45 +6,22 @@ import { buildSync } from "esbuild";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { createIsolatedPluginHarness } from "@molis-ai/molis-work-test-kit";
 import { COGNIA_DATABASE, CogniaStore, cogniaActions, cogniaManifest, createCogniaActionHandlers, type Material } from "@molis-ai/molis-work-plugin-cognia";
+import { MiniElement } from "./fixtures/mini-element.js";
 import { memoryPluginDatabase } from "./fixtures/plugin-database.js";
 import { emptyFixedVersions } from "./fixtures/published-object.js";
 import { pageTextForPacks, shippedPagePack } from "./fixtures/page-text-packs.js";
 
 const settle = () => new Promise<void>(resolve => setImmediate(resolve));
-type Listener = (event: unknown) => void;
 
-// The two textareas and domain picker of the real editor. Redrawing them leaves the form's listeners in place.
-class Element {
-  readonly dataset: Record<string, string> = {};
-  readonly listeners = new Map<string, Set<Listener>>();
-  readonly fields: Element[] = [];
-  readonly tagName: string;
-  form?: Element;
-  disabled = false;
-  name = "";
-  value = "";
-  constructor(tag = "div") { this.tagName = tag.toUpperCase(); }
-  focus() {} setSelectionRange() {} setAttribute() {} toggleAttribute() {}
-  contains() { return false; }
-  addEventListener(type: string, fn: Listener, options?: { signal?: AbortSignal }) {
-    const list = this.listeners.get(type) ?? new Set();
-    list.add(fn);
-    this.listeners.set(type, list);
-    options?.signal?.addEventListener("abort", () => list.delete(fn));
-  }
-  emit(type: string, target: Element = this) {
-    for (const fn of this.listeners.get(type) ?? []) fn({ target, type, preventDefault() {} });
-  }
-  dispatchEvent(event: Event) { (this.form ?? this).emit(event.type, this); }
-  replaceChildren() { this.fields.length = 0; }
-  set innerHTML(value: string) {
-    this.replaceChildren();
-    for (const [, tag, name] of value.matchAll(/<(textarea|select)\b[^>]* name="([^"]+)"/gu)) this.appendChild(new Element(tag)).name = name!;
-  }
-  appendChild(field: Element) { this.fields.push(field); field.form = this; return field; }
-  querySelectorAll() { return this.fields.filter(field => field.tagName === "TEXTAREA"); }
-  querySelector(key: string): Element | null {
-    return this.fields.find(field => key === "[name=" + field.name + "]" || key === field.tagName.toLowerCase()) ?? null;
+// The draft SDK reads textarea names both from the rendered form and from programmatically created fields.
+class Element extends MiniElement {
+  constructor(tag = "div") { super(tag); }
+  appendChild(field: Element) { this.append(field); return field; }
+  get name() { return this.getAttribute("name") ?? ""; }
+  set name(value: string) { this.setAttribute("name", value); }
+  override set innerHTML(html: string) {
+    super.innerHTML = html;
+    for (const field of this.querySelectorAll("textarea[name]")) Object.assign(field, { name: field.getAttribute("name"), setSelectionRange() {} });
   }
 }
 
@@ -76,7 +53,10 @@ function mount(t: TestContext, locale = "zh") {
     t: Object.assign(word, { text: word }), navigator: { platform: "Mac" }, window: {}, CSS: { escape: (key: string) => key },
     document: { activeElement: null, createElement: (tag: string) => new Element(tag), hasFocus: () => false },
     Event, HTMLElement: Element, AbortController, AbortSignal, URLSearchParams,
-    FormData: class { constructor(private readonly sheet: Element) {} get(name: string) { return this.sheet.querySelector("[name=" + name + "]")?.value ?? null; } },
+    FormData: class {
+      constructor(private readonly sheet: Element) {}
+      get(name: string) { return this.sheet.querySelector("[name=" + name + "]:enabled")?.value ?? null; }
+    },
     molisWorkRequest: { show(_el: unknown, error: unknown, _fallback: unknown, steps: { retry?: () => void } = {}) {
       errors.push(error); if (steps.retry) retries.push(steps.retry);
     } },
@@ -90,16 +70,12 @@ function mount(t: TestContext, locale = "zh") {
     settleRecheck(page: object, button: object, refresh: () => Promise<void>): Promise<void>;
   };
   const sheet = new Element("form"), root = new Element(), button = new Element("button");
-  function control(label: string) {
-    const node = new Element("button");
-    node.appendChild(new Element(label));
-    return node;
-  }
-  const controls: Record<string, Element> = {
-    "[data-cognia-editor]": sheet, "[data-cognia-save]": button, "[data-cognia-action=edit-material]": control("span"),
-    ".plugin-stage-back": control("span"), ".cognia-sources": control("small"),
-  };
-  root.querySelector = key => controls[key] ?? new Element();
+  root.innerHTML = '<button data-cognia-action="edit-material"><span></span></button><button class="plugin-stage-back"><span></span></button><div class="cognia-sources"><small></small></div>';
+  sheet.setAttribute("data-cognia-editor", "");
+  button.setAttribute("data-cognia-save", "");
+  root.append(sheet, button);
+  const find = root.querySelector.bind(root);
+  root.querySelector = key => find(key) ?? new Element();
   const local = new Map<string, string>();
   const storage = {
     read: async (key: string) => local.get(key) ?? null,
@@ -111,7 +87,7 @@ function mount(t: TestContext, locale = "zh") {
   };
   const gate = Promise.withResolvers<void>();
   let nextWrite: Promise<void> | undefined;
-  let hold = true, fail = false, readStatus = 0;
+  let hold = true, fail = false, readStatus: number | Promise<number> = 0;
   const writes: Material[] = [];
   const page = {
     root, seq: 0, trail: [], outline: { update() {} }, listSettled() {}, picks: new Set(), asks: [],
@@ -125,7 +101,10 @@ function mount(t: TestContext, locale = "zh") {
       const id = key.split("/")[2]?.split("?")[0];
       if (input && "seen" in input) return boundActions.invoke(cogniaActions.settleRecheck, { ...input, id: id! });
       if (key.startsWith("/rechecks")) return store.rechecks({}, {});
-      if (readStatus && key.includes("?revision=")) throw Object.assign(new Error("Cannot read earlier version"), { status: readStatus });
+      if (key.includes("?revision=")) {
+        const status = await readStatus;
+        if (status) throw Object.assign(new Error("Cannot read earlier version"), { status });
+      }
       if (!input) return store.detail(id!, Number(key.split("?revision=")[1]) || undefined);
       if (fail) { fail = false; throw new Error("Save failed"); }
       if (nextWrite) { const wait = nextWrite; nextWrite = undefined; await wait; }
@@ -152,7 +131,7 @@ function mount(t: TestContext, locale = "zh") {
       const row = { dataset: { cogniaRecheck: item.id, seen: JSON.stringify(seen) } };
       await editor.settleRecheck(page, { closest: () => row }, () => editor.reload(page));
     },
-    refuseVersion(status: number) { readStatus = status; },
+    versionStatus(status: number | Promise<number>) { readStatus = status; },
     async open(id?: string) {
       page.state.domains = store.domains();
       page.cur = id ? store.detail(id) : null;
@@ -160,8 +139,13 @@ function mount(t: TestContext, locale = "zh") {
       await settle();
     },
     read: (key: string) => field(key)?.value,
-    write(key: string, value: string) { field(key).value = value; field(key).dispatchEvent(new Event(key === "domain_id" ? "change" : "input", { bubbles: true })); },
-    async save() { assert.equal(button.disabled, false); sheet.emit("submit"); await settle(); },
+    write(key: string, value: string) {
+      const node = field(key);
+      assert.equal(node.disabled, false);
+      node.value = value;
+      node.dispatchEvent({ type: key === "domain_id" ? "change" : "input" });
+    },
+    async save() { assert.equal(button.disabled, false); sheet.dispatchEvent({ type: "submit" }); await settle(); },
     fail() { fail = true; }, async release() { gate.resolve(); await settle(); },
     leave: () => editor.fold(page), back: () => editor.leaveEditor(page, false), discard: () => editor.leaveEditor(page, true),
   };
@@ -363,24 +347,41 @@ test("D6 Cognia retries only the missing version without sending the recovered t
   p.write("domain_id", draft.id);
   p.reload();
   const current = p.store.updateMaterial(id, { title: "Renamed", body: "Start\nElsewhere" });
-  p.refuseVersion(503);
+  const held = Promise.withResolvers<number>(), during = p.store.createDomain("Notes");
+  p.versionStatus(held.promise);
+  const opening = p.open(id);
+  await settle();
+  assert.deepEqual([p.read("domain_id"), p.button.disabled], [draft.id, true]);
+  p.write("domain_id", during.id);
+  await settle();
+  await p.back();
+  p.reload();
+  p.versionStatus(503);
   await p.open(id);
+  held.resolve(0);
+  await opening;
+  assert.equal(p.read("domain_id"), during.id);
   assert.equal(p.read("body"), "Draft");
   assert.equal(p.button.disabled, true);
   assert.equal(p.retries.length, 1);
   p.write("body", "Draft continued");
   p.write("domain_id", selected.id);
-  p.refuseVersion(403);
+  p.versionStatus(403);
   p.retries[0]!();
   await settle();
   assert.equal(p.button.disabled, true);
   assert.equal(p.read("body"), "Draft continued");
+  await p.back();
+  p.reload();
+  await p.open(id);
   assert.deepEqual(p.store.read(id), current);
-  p.refuseVersion(0);
+  assert.deepEqual(p.errors.map(error => (error as { status: number }).status), [503, 403, 403]);
+  p.versionStatus(0);
   p.retries.at(-1)!();
   await settle();
   assert.equal(p.button.disabled, false);
   assert.equal(p.writes.length, 0);
+  assert.equal(p.read("domain_id"), selected.id);
   await p.save();
   await p.release();
   assert.equal(p.store.read(id).body, "Draft continued\nElsewhere");

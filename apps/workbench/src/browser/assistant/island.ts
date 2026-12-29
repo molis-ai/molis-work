@@ -282,7 +282,8 @@ function wireIslandPanels(nodes: NonNullable<ReturnType<typeof queryIslandNodes>
   const board = taskBoard({ openDoneWhen: doneWhen.open, source: task => receipts.source(thread, task), api, terminal, island, panel, thread, side, host, session, layout, records, say: readText, retry: follower.refresh, signal: lifetime.signal });
   const subtasks = { ...children, openSubtask: records.openChild };
   const pathPanel = createSidePath({ terminal, readText, blocks, switchTo, ringState, stateLabel, poll, subtasks, subtaskPhaseLabel, reload: refresh, session, api, adoptView, host, kit, WAITING });
-  const memories = notedAnswers({ conversation: () => lifetime.signal.aborted ? null : session.curId, reload: refresh, find: id => session.view?.memory_changes?.find(one => one.change_id === id),
+  const memories = notedAnswers({ conversation: () => lifetime.signal.aborted ? null : session.curId, kept: () => session.view?.memory_changes,
+    reload: () => { renderer.render(); return refresh(); },
     post: (path, body) => molisWorkRequest(workRoute(session.view!.work.scope.project_id, session, host.route, "/api/memory" + path), { body }) });
   memories.listen(thread, lifetime.signal);
   // Changed on the memory page, in the block beside the conversation or where else it is on show, the line under the answer says what is so now.

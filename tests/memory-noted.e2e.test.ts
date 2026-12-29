@@ -53,6 +53,7 @@ test("the Assistant says under its latest answer what it kept, and it is taken b
   await wide(390);
   await waitFor(`${high(round)} <= 24`); // Narrow, long words still keep to one line, and are read whole behind it.
   await shot(take, "assistant-noted-open-390"); await wide(1440);
+  await evaluate("performance.clearResourceTimings()");
   await click(`${round} [data-memory-noted="undo"]`);
   await waitFor(`${said(round)} === "已撤销，没有记录"`);
   assert.equal(await evaluate(`document.querySelector(${JSON.stringify(`${round} ${LINE} details`)}).open`), true, "it stays open where the person is");
@@ -62,6 +63,11 @@ test("the Assistant says under its latest answer what it kept, and it is taken b
   await waitFor(`${said(round)}?.startsWith("已记录")`);
   await click(`${round} [data-memory-noted="everywhere"]`);
   await waitFor(`document.querySelector(${JSON.stringify(`${round} .memory-noted`)})?.innerText.includes("适用于所有空间")`);
+  const paths = await evaluate<string[]>(`performance.getEntriesByType("resource").map(r => new URL(r.name).pathname).filter(p => p.includes("/api/memory/forget"))`);
+  const start = "/projects/" + page.projectId + "/api/memory/forget";
+  assert.equal(paths.length, 2);
+  assert.equal(paths[0], start);
+  assert.ok(paths[1]!.startsWith(start + "/") && paths[1]!.endsWith("/undo"));
   const second = await say("好", first.work.work_id);
   await waitWork(page, first.work.work_id, view => view.work.state === "completed" && view.rounds.at(-1)!.run_id === second.run_id);
   await waitFor(`document.querySelector('[data-round="${second.run_id}"] .assistant-msg--assistant')?.checkVisibility()`);

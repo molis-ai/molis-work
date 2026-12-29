@@ -72,14 +72,25 @@ test("taken back, the same line brings it back until its minute is over; an answ
     window: { setTimeout: (run: () => void) => { timers.push(run); } } }) as Noted;
   // Forgotten, the service gives none of its words any more.
   const one = change("a", ["river"]), gone = change("a", null, { text: "" }), shown = (now: MemoryKept) => acts(draw(visible([now], ""), place));
-  const { takeBack, keepAfterAll } = notedAnswers({ conversation: () => "river", find: () => one, reload: async () => { reloads++; },
+  const lastRead = [one];
+  let painted = "";
+  const { takeBack, keepAfterAll } = notedAnswers({ conversation: () => "river", kept: () => lastRead, reload: async () => {
+    reloads++;
+    painted = draw(visible(lastRead, ""), place);
+    if (over) throw new Error("read offline");
+  },
     post: async path => { sent.push(path); if (fail) throw new Error("offline"); return { forget_id: "gone-1", until: new Date(Date.now() + (over ? -1 : 60_000)).toISOString() }; } });
   await takeBack(one);
   assert.deepEqual([shown(gone), reloads, told, sent], [["again"], 1, ["molis-work:memory-changed"], ["/forget"]]);
   assert.equal(line(draw([gone], place)), "已撤销，没有记录"); assert.match(words(draw([gone], place)), /通知里别用感叹号/u, "which one can come back is still said");
   fail = true; await assert.rejects(keepAfterAll(one), /offline/); assert.deepEqual(shown(gone), ["again"]);
   fail = false; await keepAfterAll(one); assert.equal(sent.at(-1), "/forget/gone-1/undo"); assert.deepEqual(shown(one), ["everywhere", "undo"]);
-  over = true; await takeBack(one); timers.at(-1)!(); assert.deepEqual(shown(gone), [], "its minute is over");
+  over = true;
+  await assert.rejects(takeBack(one), /read offline/);
+  timers.at(-1)!();
+  assert.equal(painted, "", "neither the words nor the old actions reappear if both reads failed");
+  assert.deepEqual(shown(gone), [], "its minute is over");
+  over = false;
   assert.equal(draw(visible([gone], ""), place), "", "the forgotten words are no longer shown either");
   await takeBack(change("b", ["river"], { kind: "auto_replaced" })); assert.equal(sent.at(-1), "/changes/change-b/undo", "what replaced an older one goes back to it");
 });
@@ -98,7 +109,7 @@ for (const late of ["first timer", "restore receipt", "another conversation"]) {
     let work = "river";
     const line = (id: string) => acts(draw(visible([change(id, null)], ""), place));
     const { takeBack, keepAfterAll } = notedAnswers({
-      conversation: () => work, find: () => one, reload: async () => { reads.push(work); },
+      conversation: () => work, kept: () => [one], reload: async () => { reads.push(work); },
       post: async path => {
         requests.push(path);
         if (path.endsWith("/undo")) {

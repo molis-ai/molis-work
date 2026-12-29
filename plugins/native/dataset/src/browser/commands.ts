@@ -480,6 +480,8 @@ export function installCommands(page: DatasetPage): void {
       return;
     }
     if (target === el.filterInput) {
+      // A pending result already belongs to the old text, even if this clears the filter back to the rows on screen.
+      s.pageSeq++;
       clearTimeout(finding);
       finding = setTimeout(() => {
         const query = el.filterInput.value.trim();

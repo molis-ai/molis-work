@@ -251,7 +251,29 @@ test("Dataset builds its empty table in the frame, takes a paste and filters the
   assert.equal(await evaluate("document.querySelector('[data-column-name]').value"), "=Total");
   assert.equal(await evaluate("document.querySelector('[data-dataset-row] [data-cell]').value"), "'@team");
   assert.equal(await evaluate("[...document.querySelectorAll('[data-dataset-restore-quotes]')].some(input => input.checked)"), false);
+  // Clear the field before the earlier no-matches reply arrives.
+  await evaluate(`(() => {
+    const request = window.molisWorkRequest;
+    window.molisWorkRequest = Object.assign(async (url, init) => {
+      const reply = await request(url, init);
+      if (new URL(url, "http://plugin.invalid").searchParams.get("query") === "ZZ") {
+        window.molisWorkRequest = request;
+        await new Promise(resolve => { window.returnRows = resolve; });
+      }
+      return reply;
+    }, request);
+  })()`);
   await click("[data-dataset-filter]");
+  await frameCommand("Input.insertText", { text: "ZZ" });
+  await waitFor("typeof window.returnRows === 'function'");
+  await evaluate(`(async () => {
+    const filter = document.querySelector("[data-dataset-filter]");
+    filter.value = "";
+    filter.dispatchEvent(new Event("input", { bubbles: true }));
+    window.returnRows();
+    await new Promise(requestAnimationFrame);
+  })()`);
+  assert.equal(await evaluate("document.querySelectorAll('[data-dataset-row]').length"), 8);
   await frameCommand("Input.insertText", { text: "ZZ" });
   await waitFor("document.querySelector('[data-dataset-filter-empty]').checkVisibility()");
   assert.equal(await evaluate("document.querySelector('[data-dataset-filter-empty]').textContent"), "没有匹配的行");

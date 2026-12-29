@@ -33,9 +33,14 @@ export function installRows(page: DatasetPage): void {
     for (;;) {
       await page.save();
       if (!current()) return false;
-      const next = await page.readRows(id, place, query);
-      if (!current()) return false;
-      if (page.unsaved() || s.saveRun) continue;
+      const read = s.read;
+      const next = await page.readRows(id, place, query).catch(error => {
+        if (current()) page.showFailure(error);
+        return null;
+      });
+      if (!next || !current()) return false;
+      // A save or refresh can finish entirely while these rows are in transit.
+      if (s.read !== read || page.unsaved() || s.saveRun) continue;
       s.query = query;
       s.read = next;
       page.remember(next, true);

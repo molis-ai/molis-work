@@ -1816,6 +1816,7 @@
     "workbench.memory-page.empty": "No memories yet",
     "workbench.memory-page.empty-body": "Ask the Assistant to remember something by saying “Please remember…”. You can also edit card names and descriptions.",
     "workbench.memory-page.erase": "Erase selected text",
+    "workbench.memory-page.erase-changed": "This memory changed. Select the text to erase again.",
     "workbench.memory-page.erase-do": "Erase",
     "workbench.memory-page.erase-for-good": "The selected text will also be permanently erased from this memory’s history. This can’t be undone. The original conversation won’t change.",
     "workbench.memory-page.erase-how": "Select the text to erase. All matching occurrences in this memory will be erased. Preview the result below.",

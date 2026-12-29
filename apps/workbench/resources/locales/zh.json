@@ -1720,6 +1720,7 @@
     "workbench.memory-page.empty": "还没有记忆",
     "workbench.memory-page.empty-body": "想让助理记住某件事，可在对话中说「请记住……」。你也可以编辑卡片的名称和说明。",
     "workbench.memory-page.erase": "擦除部分内容",
+    "workbench.memory-page.erase-changed": "记忆内容已更新，请重新选择要擦除的文字。",
     "workbench.memory-page.erase-do": "确认擦除",
     "workbench.memory-page.erase-for-good": "选中的文字也将从此记忆的历史版本中永久擦除，无法撤销。原对话保持不变。",
     "workbench.memory-page.erase-how": "点击选择要擦除的词句。此记忆中所有相同的文字都将被擦除，下方为擦除后的预览。",

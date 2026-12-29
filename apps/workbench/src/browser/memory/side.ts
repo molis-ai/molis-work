@@ -40,7 +40,7 @@ interface Shown {
   tidied?: MemoryTidied;
   failure?: unknown;
   /** The words picked for erasing, by their place in the text. */
-  erasing?: Set<number>;
+  erasing?: { text: string; picked: Set<number> };
   /** The list of cards is open under 「放在」. */
   placing?: boolean;
   dating?: boolean;
@@ -114,7 +114,7 @@ function renderOneMemory(board: MemoryBoard, at: Shown & { target: { view: "one"
   if (store.leaving(id)) return `<p class="memory-words is-leaving">${e(row!.text)}</p><p class="memory-hint">${e(say("workbench.memory-page.forgotten"))}</p><div class="memory-actions">${act(say("common.control.undo"), "take-back", id)}</div>`;
   // Just noted, it may be on no list read so far.
   if (!row) return store.reading ? `<p class="memory-hint" role="status">${e(say("workbench.memory-page.reading"))}</p>` : `<p class="memory-hint" role="alert">${e(say("workbench.memory-page.gone"))}</p>`;
-  if (at.erasing) return eraseHtml(row.text, at.erasing);
+  if (at.erasing) return eraseHtml(at.erasing.text, at.erasing.picked);
   // Past its day it takes no change but a new day.
   const over = isOver(row), cards = cardsById(board), on = onCards(row, cards), said = item?.evidence.find(one => one.kind === "said"), ref = said?.ref && typeof said.ref === "object" ? said.ref : item?.evidence.find(one => typeof one.ref === "object" && one.ref?.kind === "work")?.ref;
   const from = guessed(row) ? say("workbench.memory-page.from-guess") : row.source === "auto" ? say("workbench.memory-page.from-noted") : row.source === "imported" ? say("workbench.memory-page.from-imported") : say("workbench.memory-page.from-you");
@@ -247,14 +247,15 @@ function createMemoryActions(ctx: SideContext): Record<string, (arg: string, but
     "put-back": id => void change({ memory_id: id, action: "enable" }, say("workbench.memory-page.put-back-done")),
     "save-again": name => { const mine = kept(name), field = root.querySelector<HTMLElement>(`[data-memory-edit="${name}"]`); if (mine && field) void save(name, (field.textContent ?? "").trim() || mine.text, field.dataset.was ?? ""); },
     "save-not": name => { unsaved.delete(writtenAt(target(), name)); paint(); },
-    erase: () => { const shown = getShown(); if (shown) { shown.erasing = new Set(); paint(); root.querySelector<HTMLElement>(".memory-pieces button")?.focus(); } },
-    pick: at => { const one = target(), picked = getShown()?.erasing, row = one?.view === "one" ? store.row(one.id) : undefined; if (!picked || !row) return;
-      const back = pickedWith(row.text, picked, Number(at));
+    erase: () => { const shown = getShown(), row = shown?.target.view === "one" && store.row(shown.target.id);
+      if (shown && row) { shown.erasing = { text: row.text, picked: new Set() }; paint(); root.querySelector<HTMLElement>(".memory-pieces button")?.focus(); } },
+    pick: at => { const choice = getShown()?.erasing; if (!choice) return;
+      const { text, picked } = choice, back = pickedWith(text, picked, Number(at));
       if (back.length) for (const word of back) picked.delete(word); else picked.add(Number(at));
       paint(); },
     "erase-not": () => { const shown = getShown(); if (shown) { shown.erasing = undefined; paint(); root.querySelector<HTMLElement>('[data-memory-act="erase"]')?.focus(); } },
-    "erase-do": () => { const one = target(), shown = getShown(), row = one?.view === "one" ? store.row(one.id) : undefined; if (!row || !shown?.erasing?.size) return;
-      const passage = passages(row.text, shown.erasing); void change({ memory_id: row.memory_id, action: "erase", passage }).then(result => {
+    "erase-do": () => { const one = target(), choice = getShown()?.erasing, row = one?.view === "one" ? store.row(one.id) : undefined; if (!row || !choice?.picked.size) return;
+      const passage = passages(choice.text, choice.picked); void change({ memory_id: row.memory_id, action: "erase", passage }).then(result => {
         if (!result) return;
         // What is left is a memory of its own: the one with the words in it is gone, with every version of it.
         window.molisToast?.(say("workbench.memory-page.erased"));
@@ -402,7 +403,19 @@ export function mountMemorySide(root: HTMLElement): (target: SideTarget, along?:
     if (shown && JSON.stringify(shown.target) !== JSON.stringify(next)) tellUnsaved(shown.target);
     shown = { target: next }; paint(); root.scrollTop = 0; if (!store.reading && (!store.board || next.view === "one" && !store.row(next.id))) void store.load(); if (next.view !== "category") void load();
   };
-  store.watch(() => { if (!shown) return; const one = shown.target; if (one.view === "one" && shown.item && store.row(one.id)?.text !== shown.item.text) void load(); settled(paint); });
+  store.watch(() => {
+    if (!shown) return;
+    if (shown.target.view === "one") {
+      const row = store.row(shown.target.id);
+      // The press may finish before the next paint. Positions only belong to the text that was previewed.
+      if (shown.erasing && row?.text !== shown.erasing.text) {
+        shown.erasing = undefined;
+        if (row) window.molisToast?.(say("workbench.memory-page.erase-changed"), { tone: "warning" });
+      }
+      if (shown.item && row?.text !== shown.item.text) void load();
+    }
+    settled(paint);
+  });
   // What a conversation was given and what is noted from it changes while it is beside it.
   document.addEventListener("molis-work:memory-changed", event => { if (!ours(event) && shown && shown.target.view !== "category") void load(); });
   return show;

@@ -209,3 +209,46 @@ test("batch restore follows individual receipts, expiry and duplicate presses", 
   assert.equal(notices.at(-1), t.text("workbench.memory-page.restore-batch", { restored: 1, expired: 1, unknown: 0 }));
   assert.equal(store.undoBatches().size, 0);
 });
+
+for (const changed of [true, false]) test(`erase keeps the chosen words until a different text is received (refreshed: ${changed})`, async () => {
+  const document = Object.assign(new EventTarget(), { documentElement: { lang: "en" } });
+  const events = new Map<string, (event: unknown) => void>(), notices: string[] = [], writes: string[][] = [];
+  const root = {
+    addEventListener: (name: string, fn: (event: unknown) => void) => events.set(name, fn),
+    querySelector: () => null, contains: () => false, innerHTML: "", scrollTop: 0,
+  };
+  let text = "red green blue";
+  const realm = {
+    ...globals(), document,
+    window: Object.assign(new EventTarget(), { molisToast: (message: string) => notices.push(message) }),
+    molisWorkRequest: async (path: string, init?: { body: { passage: string[] } }) => {
+      const row = { memory_id: "m", spaces: ["*"], state: "active", text, cards: [], character: null };
+      if (path === "/api/memory/board") return { rows: [row], projects: [], characters: [], categories: [], waiting: [] };
+      if (path === "/api/memory/items/m") return { item: { ...row, evidence: [], version: 1 } };
+      assert.equal(path, "/api/memory/erase");
+      writes.push([...init!.body.passage]);
+      return { change: { undoable: false } };
+    },
+    molisMemorySide: undefined as typeof import("../apps/workbench/src/browser/memory/side.js").mountMemorySide | undefined,
+  };
+  browserModule("memory/entry", realm);
+  const show = realm.molisMemorySide!(root as unknown as HTMLElement);
+  show({ view: "one", id: "m" });
+  await setImmediate();
+  const press = (memoryAct: string, memoryArg = "") => events.get("click")!({ target: { closest: () => ({ dataset: { memoryAct, memoryArg } }) } });
+  const refresh = async () => { document.dispatchEvent(new CustomEvent("molis-work:memory-changed")); await setImmediate(); };
+  press("erase"); press("pick", "2");
+  await refresh();
+  assert.ok(root.innerHTML.includes("••••") && !notices.length);
+  text = "red yellow green blue";
+  if (changed) await refresh();
+  // A press may still be down when another window's changes arrive.
+  press("erase-do"); await setImmediate();
+  if (changed) {
+    assert.deepEqual(writes, []);
+    assert.ok(root.innerHTML.includes(text));
+    assert.deepEqual(notices, [t.text("workbench.memory-page.erase-changed")]);
+    press("erase"); press("pick", "4"); press("erase-do"); await setImmediate();
+  }
+  assert.deepEqual(writes, [["green"]]);
+});

@@ -357,6 +357,26 @@ test("words refused while the press that leads away is still down: the person is
   assert.deepEqual(await f.page.evaluate("window.__told"), [say("not-saved", { why })]);
 });
 
+test("a different memory text invalidates the erase preview before confirmation", { timeout: 120_000 }, async t => {
+  const f = await opened(t), kept = await f.write("red green blue"), next = "red yellow green blue";
+  await f.open(); await f.show(kept.memory_id);
+  const pick = async () => {
+    await f.page.click(f.beside("erase"));
+    await f.page.click('.memory-pieces button[aria-label="green"]');
+    await f.until(`${f.at(".memory-pieces")}.textContent.includes("••••")`);
+  };
+  await pick();
+  await f.own.invoke(memoryActions.change, { memory_id: kept.memory_id, action: "update", text: next });
+  await f.page.evaluate('document.dispatchEvent(new CustomEvent("molis-work:memory-changed"))');
+  await f.until(`!${f.at(f.beside("erase-do"))} && ${f.at('[data-side-memory] [data-memory-edit="text"]')}?.textContent === ${JSON.stringify(next)}`);
+  assert.equal((await f.stored())[0]!.text, next);
+  await pick();
+  assert.equal(await f.page.evaluate(`${f.at(".memory-pieces")}.textContent`), "red yellow •••• blue");
+  await f.page.click(f.beside("erase-do"));
+  await f.until(`${f.at('[data-side-memory] [data-memory-edit="text"]')}?.textContent === "red yellow •••• blue"`);
+  assert.equal((await f.stored())[0]!.text, "red yellow •••• blue");
+});
+
 test("some words erased are gone from every version, shown first as they will be", { timeout: 120_000 }, async t => {
   // The same digits stand in a longer number too: they go there as well, and the person sees that before agreeing.
   const f = await opened(t), kept = await f.write("露台侧门的密码是 2580，备用 25809"), after = "露台侧门的密码是 ••••，备用 ••••9";

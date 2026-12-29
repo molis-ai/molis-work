@@ -1725,6 +1725,7 @@
     "workbench.memory-page.empty": "まだメモリがありません",
     "workbench.memory-page.empty-body": "アシスタントに記憶させたいことは「…を覚えて」と伝えてください。カードの名前や説明も編集できます。",
     "workbench.memory-page.erase": "一部の内容を消去",
+    "workbench.memory-page.erase-changed": "メモリの内容が更新されました。消去する文字を選び直してください。",
     "workbench.memory-page.erase-do": "消去する",
     "workbench.memory-page.erase-for-good": "選択した文字はこのメモリの過去の版からも完全に消去され、元に戻せません。元の会話は変わりません。",
     "workbench.memory-page.erase-how": "消去する語句を選択してください。このメモリ内の同じ文字列がすべて消去されます。下に消去後のプレビューを表示します。",

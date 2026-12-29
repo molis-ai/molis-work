@@ -139,6 +139,8 @@
     "inbox.permission.actions-delegate.reason": "按你的权限读取订阅消息、查询判断规则并生成文稿",
     "inbox.permission.connections-use.reason": "整理成文稿时，读取你已连接来源账号中的原文",
     "inbox.next.title": "收件箱下一步建议",
+    "inbox.next.trigger": "事项进入收件箱，或你要求重新判断时",
+    "inbox.next.description": "根据事项内容推荐下一步并保存建议，由你选择；不会自动执行。",
     "inbox.next.rule.title": "建议收件箱事项的下一步",
     "inbox.next.rule.description": "根据收件箱事项的原文推荐可用操作，由你决定是否执行。",
     "inbox.actions.stage-read.title": "读取收件箱页面",

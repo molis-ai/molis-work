@@ -440,6 +440,8 @@
     "feed.actions.rules-slots-change.title": "更换判断规则或停用捕捉规则",
     "feed.actions.rules-slots-change.description": "让一条捕捉规则改用某条判断规则，或停用这条捕捉规则。已有消息不会重新判断。",
     "feed.capture.title": "消息筛选",
+    "feed.capture.trigger": "来源产生或更新消息时，或你处理已有消息时",
+    "feed.capture.description": "判断符合捕捉规则的消息，建议操作或加入收件箱。",
     "feed.capture.rule.title": "是否加入收件箱",
     "feed.capture.rule.description": "根据消息及相关资料，建议是否加入收件箱。",
     "feed.actions.artifacts-preview.title": "预览捕捉到的消息",

@@ -86,7 +86,7 @@ const WL_SHEET_0 = /* @__PURE__ */ (() => `
 .work-stack-object .mw-preview-card:has(>p:empty){display:none}
 .work-stack-object .mw-presentation{display:grid;gap:8px;border-radius:0;background:none;box-shadow:none;overflow:visible}
 .work-stack-body:has(>.work-stack-object .mw-presentation--card)>.work-stack-ask:not([data-asks]){display:none}
-.work-stack-object:not(:has(.mw-presentation:not(.mw-presentation--chip),[data-home-position-error])),[data-work-stack-when]:empty{display:none}
+.work-stack-object:not(.mt-card-slot,:has(.mw-presentation:not(.mw-presentation--chip),[data-home-position-error])),[data-work-stack-when]:empty{display:none}
 .work-stack-foot{display:flex;align-items:center;justify-content:flex-end;gap:12px}
 .work-stack-acts{display:flex;gap:6px;margin-inline-end:auto}
 .work-stack-open{flex:none;display:inline-flex;align-items:center;gap:1px;min-height:26px;padding:0 2px;border:0;border-radius:6px;background:none;color:var(--muted);font:inherit;font-size:12px;white-space:nowrap;cursor:pointer;transition:color ${WL_HOVER}}

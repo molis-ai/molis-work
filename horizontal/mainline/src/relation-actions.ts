@@ -4,6 +4,7 @@ import type { ObjectTouches, Relation, RelationDecideRequest, RelationDecideResu
 import { actionErrorKind, errorCode, resolveActionSubject, sha256Json } from "@molis-ai/molis-work-plugin-sdk";
 import { calledDone, readMainline, withMainlineStore, type MainlineItemPorts } from "./items.js";
 import { dropLink, other, readLinks, writeLink, type StoredLink } from "./links.js";
+import { type Intent, keepIntent, type KeptIntent, readIntents } from "./intents.js";
 import { type BareRelation, pairOf, relationsAmong, type FoundRelation, type RelationConversation } from "./relations.js";
 import { dropSuggestion, type KeptSuggestion, type NewSuggestion, passageOf, type Quoted, readPassage, readSuggestions, type SaidPart, subjectKey as keyOf, type Suggestion, writeSuggestions } from "./suggestions.js";
 
@@ -11,8 +12,8 @@ import { dropSuggestion, type KeptSuggestion, type NewSuggestion, passageOf, typ
 export interface RelationPlaces { readonly session: string; readonly conversation?: ActionSubject; readonly places: readonly { readonly subject?: ActionSubject; readonly item_id?: string }[] }
 /** What the Host gives for finding relations. Each is asked for the caller's own project, and only for the person or their Assistant. */
 export interface RelationPorts {
-  /** What was done to which object since then, from the work records, under their own rules. */
-  touches(caller: ActionCallContext, since: string): Promise<ObjectTouches>;
+  /** What was done to which object since then, from the work records, under their own rules. `about`: to this one only, which is far less to read. */
+  touches(caller: ActionCallContext, since: string, about?: ActionSubject): Promise<ObjectTouches>;
   /**
    * Each of these conversations and then those it works for, the nearest first. `kinds`: the object kinds that are conversations. No plugin is
    * woken for it.
@@ -24,6 +25,8 @@ export interface RelationPorts {
   waits(caller: ActionCallContext): Promise<readonly { readonly session: string; readonly after: string }[]>;
 }
 
+/** What a round that begins is recorded with. */
+const SESSION_KIND = "agent_session", NO_MATTER = "";
 /** The work line looks as far back. */
 const LOOK_BACK_MS = 30 * 24 * 3_600_000;
 const relationId = ({ kind, code, a, b, rests_on }: FoundRelation): string => sha256Json([kind, code, a, b, ...rests_on]).slice(0, 40);
@@ -53,14 +56,21 @@ function belongsTo(chain: readonly RelationPlaces[], itemsOf: (at: RelationPlace
   return { root: root ?? chain.at(-1)!.session, ...(item_id === undefined ? {} : { item_id }) };
 }
 
-/** Every relation that stands now, for one caller's project, with what the person settled left out: an order they made stands for its pair. */
-async function standing(caller: ActionCallContext, ports: MainlineItemPorts, relations: RelationPorts, since: string): Promise<{ matters: Matters; found: FoundRelation[]; missing: ObjectTouches["missing"] }> {
-  const matters = mattersOf(caller, ports);
-  if (matters.open.size < 2) return { matters, found: [], missing: [] };
+/**
+ * Every relation that stands now, for one caller's project, with what the person settled left out: an order they made stands for its pair. `asked`:
+ * what conversations stopped for before a change and have not made yet; `past`: those of them where the conversation went on to something else.
+ */
+async function standing(caller: ActionCallContext, ports: MainlineItemPorts, relations: RelationPorts, since: string, about?: Intent): Promise<{ matters: Matters; found: FoundRelation[]; missing: ObjectTouches["missing"]; asked: readonly KeptIntent[]; past: ReadonlySet<string>; mine?: { root: string; item_id: string } }> {
+  const matters = mattersOf(caller, ports), kept = withMainlineStore(ports, caller, store => readIntents(store.scope, since));
+  if (matters.open.size < (about ? 1 : 2) && !kept.length) return { matters, found: [], missing: [], asked: [], past: new Set() };
   const [{ touches, missing }, waits] = await Promise.all([relations.touches(caller, since), relations.waits(caller)]);
+  // Made since, it is no longer about to be. One that only went on may still be answered: the person may have said so in the conversation.
+  const asked = kept.filter(one => !touches.some(({ session, subject, at, did }) => session === one.session && at > one.at && did === "changed" && keyOf(subject) === keyOf(one.subject)));
+  const past = new Set(asked.flatMap(one => touches.some(({ session, subject, at }) => session === one.session && at > one.at && subject.kind === SESSION_KIND) ? [one.relation_id] : []));
+  const wants: (Intent & { past?: boolean })[] = [...asked.filter(one => !(about && one.session === about.session && keyOf(one.subject) === keyOf(about.subject))).map(one => ({ ...one, past: past.has(one.relation_id) })), ...(about ? [about] : [])];
   const holders = new Map<string, string[]>(), finished = new Map<string, string[]>(), users = new Map<string, Set<string>>();
   for (const [item_id, held] of matters.things) for (const subject of held) { const by = matters.open.has(item_id) ? holders : finished; by.set(keyOf(subject), [...by.get(keyOf(subject)) ?? [], item_id]); }
-  for (const { subject, session } of touches) if (session !== undefined) users.set(keyOf(subject), (users.get(keyOf(subject)) ?? new Set()).add(session));
+  for (const { subject, session } of [...touches, ...wants]) if (session !== undefined) users.set(keyOf(subject), (users.get(keyOf(subject)) ?? new Set()).add(session));
   // Only a thing that two of them have or used can relate anything: whose conversation the others are is not asked. Once one was changed after an AI
   // was given it, whoever did anything since is: a sub-task may be how that conversation went on.
   const shared = [...users].filter(([key, by]) => by.size + (holders.get(key)?.length ?? 0) > 1), given = new Set<string>();
@@ -83,12 +93,17 @@ async function standing(caller: ActionCallContext, ports: MainlineItemPorts, rel
   const rootOf = (session: string): string => whose.get(session) ?? session;
   const done = touches.map(touch => touch.session === undefined ? touch : { ...touch, session: rootOf(touch.session) }), changers = new Map<string, Set<string>>();
   for (const { did, subject, session } of done) if (did === "changed") changers.set(keyOf(subject), (changers.get(keyOf(subject)) ?? new Set()).add(session ?? ""));
+  for (const { subject, session } of wants) changers.set(keyOf(subject), (changers.get(keyOf(subject)) ?? new Set()).add(rootOf(session)));
   // Whether it is still under way matters only where two of them changed one thing.
   const clashing = new Set([...changers.values()].flatMap(by => by.size > 1 ? [...by] : [])), active = await relations.underWay(caller, [...clashing].flatMap(root => [...of.get(root)?.parts ?? []]));
   const conversations = new Map([...of].map(([root, { parts, ...one }]): [string, RelationConversation] => [root, { ...one, unfinished: [...parts].some(part => active.has(part)) }]));
-  const found = relationsAmong({ matters: [...matters.things].flatMap(([item_id, things]) => matters.open.has(item_id) ? [{ item_id, things }] : []), conversations, waits: waits.map(({ session, after }) => ({ session: rootOf(session), after: rootOf(after) })),
-    touches: done, ignored: subject => subject.kind === WORK_ITEM_KIND || kinds.has(subject.kind) });
-  return { matters, found, missing };
+  // One without an open matter of its own stands as one for as long as it is asked about: it has to be put in one first.
+  const loose = about && !matters.open.has(conversations.get(rootOf(about.session))?.item_id ?? NO_MATTER) ? rootOf(about.session) : undefined;
+  if (loose !== undefined) conversations.set(loose, { ...conversations.get(loose), item_id: NO_MATTER, unfinished: true });
+  const found = relationsAmong({ matters: [...(loose === undefined ? [] : [{ item_id: NO_MATTER, things: [] }]), ...[...matters.things].flatMap(([item_id, things]) => matters.open.has(item_id) ? [{ item_id, things }] : [])], conversations, waits: waits.map(({ session, after }) => ({ session: rootOf(session), after: rootOf(after) })),
+    touches: done, wants: wants.map(one => ({ ...one, session: rootOf(one.session) })), ignored: subject => subject.kind === WORK_ITEM_KIND || kinds.has(subject.kind) });
+  const mine = about && rootOf(about.session);
+  return { matters, found, missing, asked, past, ...(mine === undefined ? {} : { mine: { root: mine, item_id: conversations.get(mine)?.item_id ?? NO_MATTER } }) };
 }
 
 /** One of the person's own calls or their Assistant's, never one with a plugin behind it: what the person is doing is not told to a plugin here (S-plugin-context). */
@@ -101,24 +116,25 @@ interface Candidate { readonly relation_id: string; readonly link?: StoredLink; 
 
 /**
  * What stands now, the most pressing first. An order the person made comes before anything else between the same two, and until the second one is
- * done nothing else is said of them. What an assistant read comes after what the platform saw happen.
+ * done nothing else is said of them. What an assistant read comes after what the platform saw happen. `all`: what is left out for that as well, and
+ * what a conversation asked before it went on to something else: whoever was told of one by its id may still ask for it, and answer it.
  */
 async function candidatesNow(caller: ActionCallContext, client: ActionClient, ports: MainlineItemPorts, relations: RelationPorts) {
   assertNoPlugin(caller);
   const now = ports.now?.() ?? new Date().toISOString(), since = new Date(Date.parse(now) - LOOK_BACK_MS).toISOString();
-  const { matters, found, missing } = await standing(caller, ports, relations, since), settled = new Set(matters.links.map(link => link.relation_id));
+  const { matters, found, missing, asked, past } = await standing(caller, ports, relations, since), settled = new Set(matters.links.map(link => link.relation_id));
   const linked = new Set([...matters.links.flatMap(({ first, relation }) => first === null ? [] : [relation.a, relation.b]), ...matters.suggestions.flatMap(({ a, b }) => [a, b])]), { done } = await calledDone(caller, client, ports, [...linked].flatMap(id => matters.items.get(id) ?? []));
   const open = (id: string) => matters.open.has(id) && !done.has(id);
   const ordered = matters.links.filter(({ first, relation }) => first !== null && matters.items.has(first) && open(other(relation, first))), pairs = new Set(ordered.map(({ relation }) => pairOf(relation)));
-  const candidates: Candidate[] = [...ordered.map(link => ({ relation_id: link.relation_id, link, one: link.relation })),
-    ...found.map(one => ({ relation_id: relationId(one), one })).filter(({ relation_id, one }) => !settled.has(relation_id) && !pairs.has(pairOf(one))),
-    ...matters.suggestions.filter(said => !settled.has(said.relation_id) && !pairs.has(pairOf(said)) && open(said.a) && open(said.b))
+  const all: Candidate[] = [...ordered.map(link => ({ relation_id: link.relation_id, link, one: link.relation })),
+    ...found.map(one => ({ relation_id: relationId(one), one })).filter(({ relation_id }) => !settled.has(relation_id)),
+    ...matters.suggestions.filter(said => !settled.has(said.relation_id) && open(said.a) && open(said.b))
       .map((said): Candidate => ({ relation_id: said.relation_id, said, one: { kind: said.kind, code: "read", a: said.a, b: said.b, evidence: [] } }))];
-  return { matters, open, candidates, since, missing };
+  return { matters, open, all, candidates: all.filter(({ link, relation_id, one }) => link || !pairs.has(pairOf(one)) && !(past.has(relation_id) && one.evidence.some(({ did }) => did === "wants"))), asked: asked.filter(one => !settled.has(one.relation_id)), past, since, missing };
 }
 
 export async function findRelations(caller: ActionExecutionContext, client: ActionClient, ports: MainlineItemPorts, relations: RelationPorts, request: RelationsFindRequest): Promise<RelationsFindResult> {
-  const { matters, open, candidates, since, missing } = await candidatesNow(caller, client, ports, relations), pairs = new Map<string, Candidate[]>();
+  const { matters, open, all, candidates, asked, past, since, missing } = await candidatesNow(caller, client, ports, relations), pairs = new Map<string, Candidate[]>();
   if (request.item_id !== undefined && !matters.items.has(request.item_id)) throw mainlineErrors.item_missing("Mainline item not found", { key: "workbench.mainline.error.item-missing" });
   for (const candidate of candidates) {
     const { a, b, subject } = candidate.one;
@@ -131,7 +147,14 @@ export async function findRelations(caller: ActionExecutionContext, client: Acti
     for (const candidate of between) { const relation = await tell(candidate, open, names); if (relation) return [relation]; }
     return [];
   }));
-  return { relations: told.flat(), since, missing: [...missing, ...(names.failed() ? [{ code: "unread" as const }] : [])] };
+  const wanted = new Set(request.also), also = (await Promise.all(all.filter(({ relation_id }) => wanted.has(relation_id)).map(one => tell(one, open, names)))).flatMap(one => one ?? []);
+  // Asked before a change, and nothing is in its way now: whoever is in the way of it would stop it again. Where a part of the records since it was asked is not there, that is not known.
+  const over = asked.filter(({ relation_id, at }) => wanted.has(relation_id) && missing.every(({ to }) => to !== undefined && to <= at) && !past.has(relation_id) && !all.some(one => one.relation_id === relation_id)), { found: whose } = over.length ? await relations.conversations(caller, over.map(({ session }) => session)) : { found: new Map<string, readonly RelationPlaces[]>() };
+  const free = (await Promise.all(over.map(async one => {
+    const by = whose.get(one.session)?.find(at => at.session === one.session)?.conversation;
+    return by && (caller.principal?.kind === "human" || await names.quietly(by)) && !await standsInTheWay(caller, client, ports, relations, since, one) ? [{ relation_id: one.relation_id, by }] : [];
+  }))).flat();
+  return { ...(request.also ? { also, free } : {}), relations: told.flat(), since, missing: [...missing, ...(names.failed() ? [{ code: "unread" as const }] : [])] };
 }
 
 type Names = ReturnType<typeof namesFor>;
@@ -203,7 +226,7 @@ async function chosenOf(item: string, caller: ActionExecutionContext, client: Ac
 }
 
 export async function decideRelation(caller: ActionExecutionContext, client: ActionClient, ports: MainlineItemPorts, relations: RelationPorts, request: RelationDecideRequest, taskTable?: Parameters<typeof readMainline>[4]): Promise<RelationDecideResult> {
-  const { matters, open, candidates } = await candidatesNow(caller, client, ports, relations), candidate = candidates.find(({ relation_id }) => relation_id === request.relation_id);
+  const { matters, open, all } = await candidatesNow(caller, client, ports, relations), candidate = all.find(({ relation_id }) => relation_id === request.relation_id);
   const names = namesFor(caller, client, matters), one = candidate && await tell(candidate, open, names), first = request.choice === "first" ? request.first : null;
   if (!one && names.failed()) throw mainlineErrors.source_unavailable("What the relation is about cannot be read now", { key: "workbench.mainline.error.relation-unread" });
   const orders = one !== undefined && one.state !== "fact" && (one.kind === "contention" || one.kind === "order") && (first === one.a.item_id || first === one.b.item_id);
@@ -261,7 +284,7 @@ async function keepSuggestions(caller: ActionExecutionContext, client: ActionCli
   return withMainlineStore(ports, caller, store => { const open = new Set(store.read().groups.flatMap(group => group.items.map(entry => entry.item_id))); return writeSuggestions(store.scope, said, new Set(readLinks(store.scope).map(link => link.relation_id)), id => before.get(id), item => open.has(item), ports.now?.() ?? new Date().toISOString(), () => store.moved()); });
 }
 
-const quoteMissing = (which: string) => new ActionError("actions.input_invalid", `The quote of ${which} is not in that thing, or its mark is not in the quote. Copy both word for word from what you read`, { text_key: "common.error.invalid" });
+const quoteMissing = (which: string) => mainlineErrors.quote_missing(`The quote of ${which} is not in that thing, or its mark is not in the quote`, { key: "common.error.invalid" });
 
 export async function suggestRelation(caller: ActionExecutionContext, client: ActionClient, ports: MainlineItemPorts, request: RelationSuggestRequest): Promise<RelationSuggestResult> {
   assertNoPlugin(caller);
@@ -304,4 +327,45 @@ export async function withdrawRelation(caller: ActionExecutionContext, ports: Ma
   await caller.beforeEffect();
   if (!withMainlineStore(ports, caller, store => dropSuggestion(store.scope, relation_id, () => store.moved()))) throw mainlineErrors.relation_changed("Nothing was suggested under this id", { key: "workbench.mainline.error.relation-changed" });
   return { relation_id };
+}
+
+/** What stands in the way of this conversation changing this thing now: the order the person made (`link`), or else what they have not answered (`one`). */
+async function standsInTheWay(caller: ActionExecutionContext, client: ActionClient, ports: MainlineItemPorts, relations: RelationPorts, since: string, about: Intent): Promise<{ matters: Matters; mine: { root: string; item_id: string }; link?: StoredLink | undefined; one?: FoundRelation | undefined } | undefined> {
+  const { matters, found, mine } = await standing(caller, ports, relations, since, about), key = keyOf(about.subject);
+  if (!mine) return undefined;
+  // Between two conversations: what the person changed themself, this one reads again and goes on.
+  const clashes = found.filter(({ code, subject: about, rests_on }) => code === "both_change" && about && keyOf(about) === key && rests_on.includes(mine.root) && !rests_on.includes(""));
+  const orders = matters.links.filter(({ first, relation: { a, b } }) => first !== null && (a === mine.item_id || b === mine.item_id));
+  // An order they made about this thing holds until the first one is done, also while its conversation rests.
+  const behind = orders.filter(({ first, relation }) => first !== mine.item_id && matters.open.has(first!) && (relation.subject !== undefined && keyOf(relation.subject) === key || clashes.some(one => pairOf(one) === pairOf(relation))));
+  const unanswered = clashes.filter(one => matters.links.every(link => link.relation_id !== relationId(one)) && !orders.some(({ relation }) => pairOf(relation) === pairOf(one)));
+  const { done } = await calledDone(caller, client, ports, [...new Set([...behind.map(({ first }) => first!), ...unanswered.map(one => other(one, mine.item_id))])].flatMap(id => matters.items.get(id) ?? []));
+  const link = behind.find(({ first }) => !done.has(first!)), one = link ? undefined : unanswered.find(clash => !done.has(other(clash, mine.item_id)));
+  return link || one ? { matters, mine, link, one } : undefined;
+}
+
+/**
+ * What is in the way of a change a conversation is about to make: another one of the person's is changing the same thing, for another matter, and has
+ * something under way, or the person put that matter first and it is not done. `unplaced`: this conversation is in no open matter, so neither can go
+ * first. Otherwise `relation_id` is what the person is asked, kept as asked for, or with `first` the order they made. The names are left out where the
+ * caller may not read them. Every one of the others has to have been answered: that one may go on says nothing of the next.
+ */
+export type InTheWay = { readonly unplaced: true } | { readonly relation_id: string; readonly first: boolean; readonly thing?: string; readonly other?: string; /** What the person is asked could not be kept; it is in the way all the same. */ readonly unkept?: unknown };
+export async function inTheWay(caller: ActionExecutionContext, client: ActionClient, ports: MainlineItemPorts, relations: RelationPorts, subject: ActionSubject): Promise<InTheWay | undefined> {
+  const session = caller.runtime_session_id;
+  if (pluginBehind(caller) || !session || subject.kind === WORK_ITEM_KIND) return undefined;
+  const at = ports.now?.() ?? new Date().toISOString(), since = new Date(Date.parse(at) - LOOK_BACK_MS).toISOString(), intent: Intent = { session, subject: { kind: subject.kind, id: subject.id }, at };
+  // Most changes are of a thing nobody else touched: only then is there anything more to look at.
+  if (!(await relations.touches(caller, since, intent.subject)).touches.some(one => one.did === "changed" && one.session !== undefined && one.session !== session)) return undefined;
+  const way = await standsInTheWay(caller, client, ports, relations, since, intent);
+  if (!way) return undefined;
+  const { matters, mine, link, one } = way;
+  if (mine.item_id === NO_MATTER) return { unplaced: true };
+  const relation_id = link?.relation_id ?? relationId(one!), names = namesFor(caller, client, matters), [thing, title] = await Promise.all([names.of(subject), names.matter(link?.first ?? other(one!, mine.item_id))]);
+  let unkept: unknown;
+  if (!link) {
+    await caller.beforeEffect();
+    try { withMainlineStore(ports, caller, store => keepIntent(store.scope, { ...intent, relation_id }, since, () => store.moved())); } catch (error) { unkept = error; }
+  }
+  return { relation_id, first: link !== undefined, ...(unkept === undefined ? {} : { unkept }), ...(thing === undefined ? {} : { thing }), ...(title === undefined ? {} : { other: title }) };
 }

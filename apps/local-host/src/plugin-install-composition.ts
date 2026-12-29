@@ -6,7 +6,7 @@ import type { PluginPackageExport } from "@molis-ai/molis-work-contracts/service
 import { SKILL_AUTHORED_PLUGIN_UUIDS } from "@molis-ai/molis-work-contracts/services/skills";
 import { hostLog } from "@molis-ai/molis-work-host-base";
 import { completeContentPackagePayload } from "@molis-ai/molis-work-plugin-sdk";
-import { offeredCapabilities } from "@molis-ai/molis-work-plugin-runtime";
+import { offeredCapabilities, parsePluginPackage } from "@molis-ai/molis-work-plugin-runtime";
 import type { LocalPermissionService } from "@molis-ai/molis-work-service-permissions";
 import { projectDirectoryWords } from "@molis-ai/molis-work-ui-host";
 import { homeAgentDefinitions } from "./agent-definitions/instructions.js";
@@ -30,6 +30,7 @@ import { projectCompanions } from "./plugin-registry.js";
 import { trialConsent } from "./plugin-trial.js";
 import { readPartitionMembership } from "./project-plugin-state.js";
 import { PluginPackageStore } from "./plugin-package-store.js";
+import { readKeptPackage } from "./plugin-package.js";
 import { controlPackageInProject, endTrialInProject, installationPresentationCatalog, installedHomePlugins, installedPluginsInProject, installPackageInProject, personalSpacePlugins, type ProjectPluginHost, reloadInstalledPackageInProject, repairInstalledPackage } from "./project-plugin-ports.js";
 import { scopeInstallations } from "./scope-installations.js";
 import { declarationText, directoryWordResolver } from "./ui-text-provider.js";
@@ -134,12 +135,29 @@ export function pluginTrialRenewalOf(localHost: object): PluginInstallService["r
   return renew;
 }
 
+const roomInstalls = new WeakMap<object, (projectId: string, bundle: unknown) => Promise<void>>();
+
+/**
+ * Puts a package into a project of a room with nobody pressing. Only a room takes one that way (S-studio-sandbox-contained): its Home is empty,
+ * temporary and nobody's. The person's own Host is never one, and there installing stays the person's act on the sheet (S-84).
+ */
+export function pluginRoomInstallOf(host: { readonly room: true }): (projectId: string, bundle: unknown) => Promise<void> {
+  const install = roomInstalls.get(host);
+  if (host.room !== true || !install) throw new ActionError("actions.forbidden", "Only a room takes a package without the person", { text_key: "common.error.forbidden" });
+  return install;
+}
+
 /** The install provider over the Home: its ledger, its kept packages, and the project the plugin is installed in. */
 export function pluginInstallProviderFor(home: string, source: ProjectPluginHost,
   completion: HostCompleteText | null | undefined, systemSkillsDirectory: string | undefined,
   permissions: LocalPermissionService): ActionProviderRegistration {
   const service = pluginInstallServiceFor(home, source, permissions);
   if (source.localHost) renewals.set(source.localHost, input => service.renewTrial(input));
+  if (source.localHost) roomInstalls.set(source.localHost, async (projectId, given) => {
+    const bundle = parsePluginPackage(given), pkg = readKeptPackage(bundle.payload);
+    await recordInstallConsent(permissions, pkg.manifest, projectId, { principal: { kind: "human", entry: "workbench" }, project_id: projectId });
+    await installPackageInProject(source, projectId, new PluginPackageStore(home).save(bundle, pkg));
+  });
   const provider = pluginInstallProvider(service, skillImportFor(home, source, service), skillAuthoringFor(home, source, service, completion, permissions));
   // The AI kit's pack headers and a content package's export come from the install records and packages this provider owns (§4.6, §4.9).
   return { ...provider, definitions: [...provider.definitions, pluginsKitReport, pluginPackageExport],

@@ -20,6 +20,7 @@ import {
 import { effectiveStudioSettings, PLUGIN_STUDIO_HOME_TABLES, PLUGIN_STUDIO_PERMISSIONS, PLUGIN_STUDIO_PROVIDER_ID, pluginStudioActionProvider, readStudioSettings, renderStudioSandboxPreviewSrcdoc, STUDIO_LEAD, StudioDrafts, type StudioSandboxCall, type StudioSandboxPreview, type StudioSandboxReport } from "@molis-ai/molis-work-plugin-studio";
 import { ownerFilesRoot } from "../apps/local-host/dist/plugin-owner-files.js";
 import { simulatedPrincipal } from "./fixtures/principals.js";
+import { declaredAction } from "./fixtures/studio-manifest.js";
 import { registerEmptySkillCatalog, studioProbeRounds, studioProbeRuntime } from "./fixtures/studio-probe-runtime.js";
 import { act, finish, handTo, openStep, saidIn, studioWorld } from "./fixtures/studio-world.js";
 import { openTestHome } from "./fixtures/test-home.js";
@@ -108,7 +109,7 @@ test("S-studio-sandbox-contained: a round reads the development Skills of its ow
   await createProject("w");
   const drafts = new StudioDrafts(home, () => ownerFilesRoot(home, PERSONAL_SPACE_PROJECT_ID)), { build_uuid, title } = await drafts.create("Own");
   await rounds.send({ draft: { build_uuid, title, directory: realpathSync(drafts.folders(build_uuid).draft), settings: role_id => effectiveStudioSettings(readStudioSettings(home).settings, role_id) },
-    session_id: null, task: "Start", person: true, locale: "en" });
+    session_id: null, task: "Start", files: [], person: true, locale: "en" });
   const { client } = probe.starts[0]!.role!.action_gateway!, skills = (capability_id: string) => ({ provider_id: "system.skills", capability_id: `skills.${capability_id}` }) as never;
   const { skills: all } = await host.homeActionClient().invoke({ ...person, permissions: ["skills:read"] }, skills("catalog.list"), { view: "model" }) as { skills: SkillCatalogEntry[] };
   const mine = all.filter(({ ref }) => STUDIO_LEAD.skills.includes(ref.skill_id)), other = all.find(({ ref }) => !STUDIO_LEAD.skills.includes(ref.skill_id))!;
@@ -137,7 +138,8 @@ test("S-studio-sandbox-contained: a sandboxed plugin gets only its Manifest's pe
     writeFileSync(join(folders.draft, "manifest.json"), JSON.stringify({
       plugin_uuid: draft.plugin_uuid, name: "Probe", publisher: { publisher_id: "studio", signature: "studio-draft" },
       entrypoints: [{ deployment: "local", entrypoint: "./index.mjs" }], permissions: [{ permission: "ui:register", reason: "views" }],
-      capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] } }));
+      capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
+      actions: ["probe.services", "probe.network", "probe.storage", "probe.rank"].map(id => declaredAction(id)) }));
     writeFileSync(join(folders.draft, "src/index.ts"), `export default { start(context: any) { return { views: [], actions: [
       { capability_id: "probe.services", version: 1, handle() { return Object.keys(context.services ?? {}).sort(); } },
       { capability_id: "probe.network", version: 1, handle() { context.requireGrant("network:fetch"); return "reached"; } },
@@ -150,7 +152,7 @@ test("S-studio-sandbox-contained: a sandboxed plugin gets only its Manifest's pe
     const report: StudioSandboxReport = await sandbox.start(where);
     assert.equal(report.ok, true, JSON.stringify(report.problems));
     const services: StudioSandboxCall = await sandbox.invoke(where, { capability_id: "probe.services", input: {} });
-    assert.deepEqual(services.output, ["interaction", "retrieval", "storage", "ui"], "no connection, secret, model, sync or partition service");
+    assert.deepEqual(services.output, ["actions", "due", "interaction", "notifications", "retrieval", "storage", "ui"], "no connection, secret, sync or partition service, and no model for a plugin that did not declare one");
     assert.deepEqual((await sandbox.invoke(where, { capability_id: "probe.rank", input: {} })).output, [1]);
     for (const capability of ["probe.network", "probe.storage"]) {
       const refused = await sandbox.invoke(where, { capability_id: capability, input: {} });
@@ -181,7 +183,7 @@ test("S-studio-sandbox-contained: sandbox_preview guards client.mjs (C-01), isol
       plugin_uuid: draft.plugin_uuid, name: "Preview Probe", publisher: { publisher_id: "studio" },
       entrypoints: [{ deployment: "local", entrypoint: "./index.mjs" }],
       permissions: [{ permission: "ui:register", reason: "preview" }],
-      capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
+      capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [declaredAction("probe.echo")],
     }));
     writeFileSync(join(folders.draft, "src/index.ts"), `export default { start() { return { views: [], actions: [
       { capability_id: "probe.echo", version: 1, handle(_caller: any, input: any) { return { echoed: input.text ?? "ok" }; } },

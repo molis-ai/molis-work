@@ -396,6 +396,12 @@ export interface UiHelpDeclaration {
 
 // ── ui-installs.ts ──
 
+/**
+ * What a page may show inside itself: an object of the current project on its own surface, or a plugin that is still being made, running in
+ * its sandbox. `sandbox` is the signed address the Studio's actions answered with (`preview_url`, `view_url`); the shell opens no other.
+ */
+export type UiEmbedTarget = { readonly surface: string; readonly itemId: string; readonly title?: string } | { readonly sandbox: string; readonly title?: string };
+
 // What a plugin page may ask about installing a package (`UiPluginClientHost.packageInstall`), published through the
 // `platform/ui` subpath. The preview, the person's choices, the keys they type and every write stay with the trusted shell and Host.
 

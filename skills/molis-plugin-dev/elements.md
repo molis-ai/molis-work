@@ -184,7 +184,7 @@ Pending operations, receipts, person-authored input provenance, and read-only pr
 
 ## Platform services and `system.*` actions
 
-`PluginHostServices` (`@molis-ai/molis-work-contracts/platform/plugin`) is the complete set of Host services passed in `context.services` to `start(context)`. Studio's isolated test sandbox provides `storage`, `interaction` and `retrieval`. It adds `ui` when `ui:register` is granted and `database` when the Manifest declares `databases.partition`. Installed services depend on the Manifest and granted permissions.
+`PluginHostServices` (`@molis-ai/molis-work-contracts/platform/plugin`) is the complete set of Host services passed in `context.services` to `start(context)`. Studio's isolated test sandbox provides `storage`, `interaction`, `retrieval`, `actions`, `notifications` and `due`. It adds `ui` when `ui:register` is granted, `database` when the Manifest declares `databases.partition` and `model` when it declares `model:read` or `model:invoke`. Notices and due entries are only kept there: nobody is told and no time comes. Any other service is there once the plugin is installed. Installed services depend on the Manifest and granted permissions.
 
 | Group | `PluginHostServices` fields |
 | --- | --- |

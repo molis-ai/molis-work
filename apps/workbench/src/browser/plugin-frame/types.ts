@@ -229,7 +229,7 @@ export type FrameUp =
   | { type: "review-layout"; id: number; box: {x: number; y: number; width: number; height: number} | null }
   | { type: "review-close"; id: number }
   | { type: "workspace"; id: number; operation: "add" | "set_read_write" | "read_instructions"; value: string; credential?: string }
-  | { type: "embed-open"; id: number; target: { surface: string; itemId: string; title?: string } }
+  | { type: "embed-open"; id: number; target: import("@molis-ai/molis-work-contracts/platform/ui").UiEmbedTarget }
   | { type: "embed-layout"; id: number; box: {x: number; y: number; width: number; height: number} | null }
   | { type: "embed-close"; id: number }
   | { type: "open-record-result"; id: number; shown: boolean }

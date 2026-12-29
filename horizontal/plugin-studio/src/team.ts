@@ -31,7 +31,7 @@ export interface StudioMember {
 }
 
 /** What a member who writes in the draft holds. */
-const WRITES = { host_tools: [...CONVERSATION_HOST_TOOLS, ...WRITE_FILES, ...SUBAGENT_HOST_TOOLS], actions: [...READS, "plugin_builder.build", ...SANDBOX] } as const;
+const WRITES = { host_tools: [...CONVERSATION_HOST_TOOLS, ...WRITE_FILES, ...SUBAGENT_HOST_TOOLS], actions: [...READS, "plugin_builder.build", "plugin_builder.tables.place", ...SANDBOX] } as const;
 
 export const STUDIO_MEMBERS: readonly StudioMember[] = [
   { role_id: "designer", name: "Designer", execution: "operate", prompt_id: "plugin-studio-designer", ...WRITES,
@@ -59,7 +59,7 @@ export const studioMember = (role_id: string): StudioMember | undefined => STUDI
 /** What the creation assistant itself may use: a part it hands out never holds a tool it does not. */
 export const STUDIO_LEAD: Pick<StudioMember, "host_tools" | "actions" | "skills"> = {
   host_tools: WRITES.host_tools,
-  actions: [...READS, "plugin_builder.requirements.save", "plugin_builder.plan.save", "plugin_builder.build", ...SANDBOX],
+  actions: [...READS, "plugin_builder.requirements.save", "plugin_builder.plan.save", "plugin_builder.build", "plugin_builder.tables.place", ...SANDBOX],
   skills: ["plugin-overview", "plugin-manifest", "plugin-authoring", "plugin-views", "plugin-text-and-appearance", "plugin-examples"],
 };
 

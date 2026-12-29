@@ -20,6 +20,7 @@ import {
 } from "@molis-ai/molis-work-service-models";
 import { outlivesCall } from "./extension-host/marshal.js";
 import type { PluginPlatformHome } from "./home-side.js";
+import { modelRoundLocale } from "./product-home.js";
 import { pluginModelStructure, pluginModelValue } from "./plugin-callers.js";
 import { pluginPrompts } from "./plugin-instructions.js";
 import { readTeamAiAccess, teamPluginModelHome } from "./team-ai.js";
@@ -54,12 +55,12 @@ export async function withPluginModelImages<T>(dispatch: PluginModelDispatch, ru
  * Prologue inference and the one path every other caller of the Host's text model takes. The action's id stays with the Host. The receipt carries the model request handles (104-1).
  */
 export function pluginModelFor(home: PluginPlatformHome | null | undefined, definition: PluginDefinition, context: PluginStartContext,
-  assertActive: () => void): PluginModelClient | undefined {
+  assertActive: () => void, register = home?.directory): PluginModelClient | undefined {
   if (!home) return undefined;
   const gate = { keepRetry: outlivesCall, install_id: context.install_id, installation_generation: context.installation_generation, assertActive, requireGrant: (permission: string) => context.requireGrant(permission) };
   return Object.freeze(createPluginModelClient(
     definition.manifest,
-    createPluginModelPort(home, () => pluginPrompts(definition), () => declaredMethods(definition.manifest.methods ?? [], definition.methods ?? []).methods),
+    createPluginModelPort(home, () => pluginPrompts(definition), () => declaredMethods(definition.manifest.methods ?? [], definition.methods ?? []).methods, register),
     gate,
   ));
 }
@@ -109,9 +110,10 @@ function completePluginModelCall(
   prompt: PromptCall,
   dispatch: PluginModelDispatch,
   declared: () => readonly PromptDefinition[],
-  methods?: () => readonly Pick<AgentSkillRegistration, "skill_id" | "body">[],
+  methods: (() => readonly Pick<AgentSkillRegistration, "skill_id" | "body">[]) | undefined,
+  register: string,
 ) {
-  const sent = resolved(home.directory, owner, prompt, dispatch, declared(), methods?.());
+  const sent = resolved(home.directory, register, owner, prompt, dispatch, declared(), methods?.());
   // Track errors thrown by the plugin's own `onText` callback so they are never vouched as Host refusals or read as provider reasons.
   let callbackFailure: { cause: unknown } | undefined;
   const callOnText = (delta: string) => {
@@ -218,12 +220,14 @@ function completePluginModelCall(
 /**
  * The Host's model for one Home. What the Host was built with decides first, read when a call needs it and never kept: a function
  * stands in for the model (tests), `null` says there is none; otherwise the Home's own configuration, as for every other caller.
+ * `register` is the Home whose register the plugin's prompts are in: this one's, unless the plugin runs in a sandbox with a register of its own.
  * A call sends only prompts the calling definition declares, with the bodies its package ships. The register also keeps other installations' and not-running ones (PG-051 Q1 b), which are not this one's to send.
  */
 export function createPluginModelPort(
   home: PluginPlatformHome,
   declared: () => readonly PromptDefinition[],
   methods?: () => readonly Pick<AgentSkillRegistration, "skill_id" | "body">[],
+  register: string = home.directory,
 ): PluginModelPort {
   return {
     choices: () => {
@@ -257,7 +261,7 @@ export function createPluginModelPort(
         return state.available && label ? { ...state, runtime_label: label, ...(vision === undefined ? {} : { vision }) } : state;
       });
     },
-    complete: (owner, prompt, dispatch) => completePluginModelCall(home, owner, prompt, dispatch, declared, methods),
+    complete: (owner, prompt, dispatch) => completePluginModelCall(home, owner, prompt, dispatch, declared, methods, register),
   };
 }
 
@@ -276,6 +280,7 @@ function pluginExecution(receipts: readonly HostTextReceipt[], last: PrologueExe
 /** What the call sends: the plugin's own prompt as the person left it with the reply language, after the instructions named by `system`; and its data. */
 function resolved(
   home: string,
+  register: string,
   owner: string,
   prompt: PromptCall,
   { system, material_notice_offsets }: PluginModelDispatch,
@@ -283,7 +288,8 @@ function resolved(
   declared_methods?: readonly Pick<AgentSkillRegistration, "skill_id" | "body">[],
 ): PreparedPrompt {
   try {
-    return preparePrompt(home, {
+    return preparePrompt(register, {
+      ...(register === home ? {} : { locale: modelRoundLocale(home) }),
       owner_id: owner,
       prompt_id: prompt.prompt_id,
       data: prompt.data,

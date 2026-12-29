@@ -11,7 +11,8 @@ import { escapeHtml, frameUiLanguage, NO_FAVICON_LINK, safeJsonScriptLiteral } f
 import { renderStudioSandboxPreviewSrcdoc, type StudioSandboxCall, studioSandboxPreviewSources } from "@molis-ai/molis-work-plugin-studio";
 import { checkedReference } from "../plugin-action-query.js";
 import { resolveOpenView } from "../plugin-page-authority.js";
-import { previewContribution, type SandboxPageFile, STUDIO_SANDBOX_PARTITION, type StudioSandboxPreviewMeta, studioSandboxPreviewHandle } from "./sandbox.js";
+import { previewContribution, type SandboxPageFile, type StudioSandboxPreviewMeta, studioSandboxPreviewHandle } from "./sandbox.js";
+import { STUDIO_SANDBOX_PARTITION } from "./sandbox-space.js";
 import { codeClientRequest, codeStyleRequest } from "../project-plugin-http.js";
 import { projectHomeStageLocation } from "../project-plugin-stages.js";
 import { projectTextPacks } from "../ui-text-provider.js";

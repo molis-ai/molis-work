@@ -352,12 +352,27 @@ export function pageModal(scope: FrameScope, frame: HTMLIFrameElement, visible: 
 type EmbedMessage = Extract<FrameUp, { type: "embed-open" | "embed-layout" | "embed-close" }>;
 type EmbedTarget = Extract<EmbedMessage, { type: "embed-open" }>["target"];
 type EmbedMount = NonNullable<FrameHost["mountObject"]>;
-type EmbedEntry = { holder: HTMLDivElement; place: string; box: FrameBox | null; object?: ReturnType<EmbedMount> };
+type EmbedEntry = { holder: HTMLDivElement; place: string; box: FrameBox | null; object?: Pick<ReturnType<EmbedMount>, "root" | "ready" | "dispose" | "setVisible"> };
 
 const embeddedViews = new WeakMap<HTMLElement, { open(target: EmbedTarget, view?: string): void; unavailable(itemId?: string): void }>();
 export const embeddedView = (root: HTMLElement) => embeddedViews.get(root);
 
-function resolveEmbedTarget({ surface, itemId, title = "" }: EmbedTarget) {
+/** The sandbox's own pages and nothing else of the workbench: a draft's preview, or what QA looks at, each at its signed address. */
+const SANDBOX_VIEW = /^\/studio-(?:sandbox\/[0-9a-f-]{36}\?i=[0-9a-f-]{36}&k=[0-9a-f]{64}|qa\/[0-9a-f-]{36}\/view\?v=[0-9a-f-]{36}&k=[0-9a-f]{64})$/u;
+
+/** A draft's sandbox page in a frame of its own. It is served by the Host, which holds the draft's code in a frame with no origin (S-studio-sandbox-contained). */
+function sandboxView(holder: HTMLElement, address: string, title: string): NonNullable<EmbedEntry["object"]> {
+  const root = document.createElement("div"), frame = document.createElement("iframe");
+  root.dataset.sandboxView = "";
+  frame.title = title; frame.referrerPolicy = "no-referrer";
+  frame.style.cssText = "display:block;width:100%;height:100%;border:0;background:var(--surface)";
+  const ready = new Promise<boolean>(resolve => { frame.addEventListener("load", () => resolve(true), { once: true }); });
+  frame.src = address;
+  root.append(frame); holder.append(root);
+  return { root, ready, setVisible() {}, dispose() { frame.removeAttribute("src"); root.remove(); } };
+}
+
+function resolveEmbedTarget({ surface, itemId, title = "" }: Extract<EmbedTarget, { surface: string }>) {
   if (typeof surface !== "string" || !WORK_SURFACE.test(surface)
     || typeof itemId !== "string" || !itemId || itemId.length > 1000 || typeof title !== "string" || title.length > 1000) return;
   const target = document.querySelector<HTMLElement>('[data-work-surface="' + CSS.escape(surface) + '"]:not([data-surface-host])');
@@ -409,7 +424,27 @@ export function pageEmbeds(port: MessagePort, scope: FrameScope, root: HTMLEleme
     while (occupied.has(prefix + index)) index++;
     return prefix + index;
   };
+  const openSandbox = async (id: number, { sandbox, title = "" }: Extract<EmbedTarget, { sandbox: string }>) => {
+    if (typeof sandbox !== "string" || !SANDBOX_VIEW.test(sandbox) || typeof title !== "string" || title.length > 1000) { failed(id); return; }
+    const entry: EmbedEntry = { holder: document.createElement("div"), place: freePlace(), box: null }, current = () => entries.get(id) === entry;
+    entries.set(id, entry);
+    try {
+      await checkPageGrant(route, pageId, scope);
+      scope.assertCurrent(); if (!current()) return;
+      const { holder } = entry;
+      holder.dataset.pluginEmbedded = "sandbox";
+      holder.style.cssText = "position:absolute;overflow:hidden;z-index:1";
+      holder.hidden = true;
+      root.append(holder);
+      const object = entry.object = sandboxView(holder, sandbox, title);
+      object.root.style.cssText = "position:absolute;overflow:hidden;background:var(--surface)";
+      layout();
+      await object.ready;
+      if (scope.alive && current()) port.postMessage({ type: "embedded", id } satisfies FrameDown);
+    } catch { if (current()) failed(id); }
+  };
   const open = async (id: number, target: EmbedTarget, previous?: EmbedEntry, view?: string) => {
+    if (target && "sandbox" in target) { if (!previous) await openSandbox(id, target); return; }
     const next = target && resolveEmbedTarget(target);
     if (!next || !mountObject) { if (!previous) failed(id); return; }
     const entry: EmbedEntry = previous ? { ...previous } : { holder: document.createElement("div"), place: freePlace(), box: null };

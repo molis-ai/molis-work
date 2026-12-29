@@ -44,7 +44,7 @@ export const OBSERVATION_COVERAGE_PLAN: readonly CoveragePlanEntry[] = [
   // `.continue`, `.get`, `.control`; the rounds themselves are the Agent Host's runs, recorded as every round is), its plan (`plugin_builder.plan.save`, `.get`,
   // `.choose`), earlier builds and source (`plugin_builder.builds.list`, `.restore`, `plugin_builder.files.read`, `.attach`), what it uses
   // (`plugin_builder.capabilities.find`, `plugin_builder.uses.read`), its requirement list and QA
-  // (`plugin_builder.requirements.save`, `.get`, `plugin_builder.qa.record`, `.person`, `.browser.look`, `.browser.act`, `.browser.download`) and its sandbox
+  // (`plugin_builder.requirements.save`, `.get`, `plugin_builder.qa.record`, `.person`, `.browser.look`, `.browser.act`, `.browser.download`, `.watch`), the person's tables (`plugin_builder.tables.place`, `.move`) and its sandbox
   // (`plugin_builder.sandbox.test`, `.invoke`, `.reset`; the sandboxed plugin's own calls are feedback inside that action, not the person's records).
   // Author advisories are part of the build result.
   // A plugin's evidence holds (`services.evidence`, batch 109-1, in place of a plugin's own content-ledger actions) are part of its own

@@ -27,6 +27,10 @@ export const studioErrors = defineErrorCodes("plugin_builder", {
   /** The Host's catalog is not there (a forwarding CLI, a Host without a Home). */
   catalog_unavailable: "unavailable",
   attachments_unavailable: "unavailable",
+  /** The person's table did not go into the plugin as it is: `details.reason` says what its actions did not keep to. */
+  import_failed: "invalid",
+  /** The draft is not installed where the person tries it. */
+  not_installed: "not_found",
   /** There is no build to package yet, or it has no Manifest or no plugin entry: build the draft first. */
   package_unbuilt: "not_found",
   /** A build replaced the one being packaged; packaging again reads the new one. */

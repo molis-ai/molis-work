@@ -14,6 +14,7 @@ import { studioErrors, type StudioBuildMessage, type StudioBuildResult } from ".
 import type { StudioAgentPort, StudioDraftWork } from "./agent.js";
 import { StudioDrafts, type StudioDraft, type StudioKeptBuild } from "./drafts.js";
 import { StudioPlans, type StudioPlanChoice, type StudioPlanContent, type StudioPlanState } from "./plan.js";
+import { ImportProblem, placeOneMore, placeSheet, type StudioImport, type StudioImported, StudioImports } from "./tables.js";
 import { studioUses, type StudioCapability, type StudioCatalogPort, type StudioUses } from "./uses.js";
 import type { StudioAttachmentPort } from "./attachments.js";
 import { listDraftFiles, readDraftFile, type StudioDraftFile } from "./files.js";
@@ -39,6 +40,23 @@ export interface StudioSandboxProblem {
   readonly code: string;
   readonly text: string;
   readonly stack?: string;
+  /** What exactly, for the team: names out of the plugin's own code. */
+  readonly detail?: string;
+}
+
+/** What would have gone out or told the person something, now or at a time it set. The sandbox does none of it: it writes down what it was. */
+export type StudioSandboxKept = { readonly plugin_uuid: string } & (
+  | { readonly kind: "send"; readonly capability_id: string; readonly input: unknown }
+  | { readonly kind: "notice"; readonly title: string; readonly body?: string }
+  | { readonly kind: "due"; readonly entry_key: string; readonly due_at: string });
+
+/** A plugin the draft works with, running beside it in the sandbox on an empty library of its own. */
+export interface StudioSandboxPeer {
+  readonly plugin_uuid: string;
+  readonly name: string;
+  readonly ok: boolean;
+  readonly actions: readonly string[];
+  readonly problem?: StudioSandboxProblem;
 }
 
 export interface StudioSandboxReport {
@@ -48,6 +66,10 @@ export interface StudioSandboxReport {
   readonly problems: readonly StudioSandboxProblem[];
   readonly actions: readonly { readonly capability_id: string }[];
   readonly views: readonly string[];
+  readonly beside?: readonly StudioSandboxPeer[];
+  /** What the draft would call and nothing here offers: what rests on it cannot be tried in the sandbox. */
+  readonly absent?: readonly string[];
+  readonly placed?: readonly StudioSandboxPlaced[];
 }
 
 export interface StudioSandboxCall {
@@ -55,6 +77,8 @@ export interface StudioSandboxCall {
   readonly output?: unknown;
   readonly error?: StudioSandboxProblem;
   readonly invalidated: readonly unknown[];
+  /** Everything this sandbox kept so far instead of sending it. */
+  readonly kept?: readonly StudioSandboxKept[];
 }
 
 export interface StudioSandboxPreview {
@@ -71,17 +95,35 @@ export interface StudioSandboxPreview {
   readonly views: readonly string[];
 }
 
+/** A sheet of the person's that was put into the sandbox when it started, or why it could not be. */
+export interface StudioSandboxPlaced { readonly sheet: string; readonly given: number; readonly kept?: number; readonly problem?: string }
+/** What becomes of the data the person has when the draft's latest build takes the installed one's place. */
+export interface StudioRehearsal { readonly ok: boolean; readonly problems: readonly StudioSandboxProblem[] }
+
 /** One sandbox of a draft: the draft's own, or the one of a member's conversation, so that what one of them tests never clears another's. */
 export interface StudioSandboxRef { readonly build_uuid: string; readonly conversation?: string }
-export interface SandboxDraftRef extends StudioSandboxRef { readonly plugin_uuid: string; readonly build: string; readonly locale: string | null }
+export interface SandboxDraftRef extends StudioSandboxRef { readonly plugin_uuid: string; readonly build: string; readonly locale: string | null;
+  /** The actions of others the draft's plan names; the sandbox brings the plugins that offer them, and those its Manifest requires. */
+  readonly needs?: readonly string[];
+  /** The person's tables that go into it. */
+  readonly tables?: StudioSandboxTables }
+/** `call` runs an action of the plugin in the sandbox. `place` puts every row in at a start; `oneMore` tries one more. Neither throws for what the plugin does wrong: `place` says it. */
+export interface StudioSandboxTables {
+  place(call: (capability_id: string, input: unknown) => Promise<StudioSandboxCall>, signal?: AbortSignal): Promise<readonly StudioSandboxPlaced[]>;
+  oneMore(call: (capability_id: string, input: unknown) => Promise<StudioSandboxCall>): Promise<string | null>;
+}
 
 export interface StudioSandboxPort {
   start(draft: SandboxDraftRef, signal?: AbortSignal): Promise<StudioSandboxReport>;
-  invoke(draft: SandboxDraftRef, call: { readonly capability_id: string; readonly input: unknown }, signal?: AbortSignal): Promise<StudioSandboxCall>;
+  invoke(draft: SandboxDraftRef, call: { readonly capability_id: string; readonly provider_id?: string; readonly input: unknown }, signal?: AbortSignal): Promise<StudioSandboxCall>;
   preview(draft: SandboxDraftRef, signal?: AbortSignal): Promise<StudioSandboxPreview>;
+  /** Starts the installed copy in a sandbox of its own with the person's tables, puts the draft's latest build in its place on the same data, and says what no longer works. */
+  rehearse(draft: SandboxDraftRef, signal?: AbortSignal): Promise<StudioRehearsal>;
   reset(sandbox: StudioSandboxRef): Promise<void>;
   /** The build that sandbox runs now; null while it runs none. */
   running(sandbox: StudioSandboxRef): string | null;
+  /** What it kept so far instead of sending it. */
+  kept(sandbox: StudioSandboxRef, locale: string | null): readonly StudioSandboxKept[];
   /** Every sandbox of a draft that is deleted. */
   clear(buildUuid: string): Promise<void>;
 }
@@ -94,6 +136,8 @@ export interface StudioQaStep {
   readonly keys?: readonly string[];
 }
 
+/** The page as QA sees it, and what the sandbox kept so far instead of sending it. */
+export interface StudioQaPage { readonly page: string; readonly kept?: readonly StudioSandboxKept[] }
 type QaPageCall = { readonly locale: string | null; readonly signal?: AbortSignal };
 
 /** The browser QA looks at a draft's page with (Host: apps/local-host/src/plugin-studio/qa-browser.ts). `address`: the running sandbox's preview. */
@@ -102,6 +146,8 @@ export interface StudioQaBrowserPort {
   act(sandbox: StudioSandboxRef, address: string, step: StudioQaStep, call: QaPageCall): Promise<string>;
   /** Gets the fixed browser this computer has none of. */
   download(signal?: AbortSignal): Promise<{ readonly name: string; readonly version: string }>;
+  /** Where the person can watch QA's page of this draft; null while it has none open. */
+  viewOf(buildUuid: string): string | null;
   /** Closes one conversation's page, or without one every page of the draft. */
   clear(sandbox: StudioSandboxRef): Promise<void>;
 }
@@ -123,7 +169,10 @@ const warning = {
     type: "object", properties: { ...message.properties, path: { type: "string" }, message: OWNED_TEXT_REF_SCHEMA }, required: ["code", "file", "path", "message"],
   }],
 } as const;
-const problem = { type: "object", properties: { code: { type: "string" }, text: { type: "string" }, stack: { type: "string" } }, required: ["code", "text"] } as const;
+const problem = { type: "object", properties: { code: { type: "string" }, text: { type: "string" }, stack: { type: "string" }, detail: { type: "string" } }, required: ["code", "text"] } as const;
+const kept = { type: "array", items: { type: "object", properties: { kind: { enum: ["send", "notice", "due"] }, plugin_uuid: { type: "string" }, capability_id: { type: "string" }, input: {}, title: { type: "string" }, body: { type: "string" }, entry_key: { type: "string" }, due_at: { type: "string" } }, required: ["kind", "plugin_uuid"] } } as const;
+const imported = { type: "object", properties: { sheet: { type: "string" }, given: { type: "integer" }, kept: { type: "integer" } }, required: ["sheet", "given", "kept"] } as const;
+const qaPageOutput = { type: "object", properties: { page: { type: "string" }, kept }, required: ["page"] } as const;
 const settingsView = {
   type: "object",
   properties: { settings: { type: "object" }, updated_at: { type: ["string", "null"] }, effective: { type: "object" }, prompt: { type: "string" } },
@@ -270,26 +319,38 @@ export const pluginStudioActions = {
     { type: "object", properties: { build_uuid: idString, version: idString, findings: { type: "array", minItems: 1, items: { type: "object", properties: {
       requirement_id: idString, result: { enum: [...STUDIO_QA_RESULTS] }, evidence: { type: "string", minLength: 1, pattern: "\\S" }, carried_from: idString }, required: ["requirement_id", "result", "evidence"] } } },
     required: ["build_uuid", "version", "findings"] }, qaState),
-  qaLook: define<{ page: string }>(TEAM, STUDIO_RUN, { scheduling: "concurrent" })("plugin_builder.qa.browser.look", "query", "Look at the sandbox page",
-    "Open the draft's latest build in QA's own browser, in the caller's sandbox, and return the page's text and controls with a token for each control. It returns no picture, so how something looks cannot be judged from it.",
-    buildUuid, { type: "object", properties: { page: { type: "string" } }, required: ["page"] }),
-  qaAct: define<{ page: string }>(TEAM, STUDIO_RUN, { scheduling: "concurrent" })("plugin_builder.qa.browser.act", "local_write", "Use the sandbox page",
+  qaLook: define<StudioQaPage>(TEAM, STUDIO_RUN, { scheduling: "concurrent" })("plugin_builder.qa.browser.look", "query", "Look at the sandbox page",
+    "Open the draft's latest build in QA's own browser, in the caller's sandbox, and return the page's text and controls with a token for each control. It returns no picture, so how something looks cannot be judged from it. `kept` lists what the draft would have sent or told the person; nothing goes out.",
+    buildUuid, qaPageOutput),
+  qaAct: define<StudioQaPage>(TEAM, STUDIO_RUN, { scheduling: "concurrent" })("plugin_builder.qa.browser.act", "local_write", "Use the sandbox page",
     "Click a control, type into a field (replacing what it holds) or press keys on the draft's sandbox page, then return the page as it is afterwards. Take node from the last look: every look and step gives new tokens. Only sandbox data changes.",
     { type: "object", properties: { build_uuid: idString, action: { enum: ["click", "type", "press"] }, node: idString, text: { type: "string" }, keys: { type: "array", items: idString, minItems: 1 } }, required: ["build_uuid", "action"] },
-    { type: "object", properties: { page: { type: "string" } }, required: ["page"] }),
+    qaPageOutput),
+  qaWatch: define<{ view_url: string | null }>(PERSON_ONLY, STUDIO_READ)("plugin_builder.qa.watch", "query", "Watch QA at work",
+    "Give the address the person can watch QA's page of this draft at while QA uses it, or null while QA has none open. The picture is for the person alone: no model is given it and it is not kept.",
+    buildUuid, { type: "object", properties: { view_url: { type: ["string", "null"] } }, required: ["view_url"] }),
   qaBrowserDownload: define<{ name: string; version: string }>(PERSON_ONLY, STUDIO_RUN, { scheduling: "concurrent" })("plugin_builder.qa.browser.download", "local_write", "Download a browser for checking pages",
     "When this computer has no Chrome or Edge, download one fixed version from its publisher, verify its checksum and keep it for checking draft pages.",
     { type: "object", properties: {} }, { type: "object", properties: { name: { type: "string" }, version: { type: "string" } }, required: ["name", "version"] }),
   qaCheck: inPersonalSpace(defineGoalCheckAction("plugin_builder.qa.check", [])),
   sandboxTest: define<StudioSandboxReport>(EVERY_CALLER, STUDIO_RUN, { scheduling: "concurrent" })("plugin_builder.sandbox.test", "local_write", "Test a build in the sandbox",
-    "Clear the caller's isolated sandbox of this draft, install its latest build there and start it. Return startup status, registered actions and views and full errors with stacks. The sandbox uses an empty database and has no access to the person's data.",
+    "Clear the caller's isolated sandbox of this draft, install its latest build there and start it. Return startup status, registered actions and views and full errors with stacks. `beside` lists the installed plugins this draft works with, started next to it, each with its actions; `absent` lists actions the draft would call that nothing here offers. Every database starts empty but for the tables the person gave this draft (`placed`), and none of the person's other data is reached.",
     buildUuid, { type: "object", properties: {
       ok: { type: "boolean" }, version: { type: "string" }, problems: { type: "array", items: problem }, actions: { type: "array", items: { type: "object" } }, views: { type: "array", items: { type: "string" } },
+      beside: { type: "array", items: { type: "object", properties: { plugin_uuid: { type: "string" }, name: { type: "string" }, ok: { type: "boolean" }, actions: { type: "array", items: { type: "string" } }, problem }, required: ["plugin_uuid", "name", "ok", "actions"] } },
+      absent: { type: "array", items: { type: "string" } },
+      placed: { type: "array", items: { type: "object", properties: { sheet: { type: "string" }, given: { type: "integer" }, kept: { type: "integer" }, problem: { type: "string" } }, required: ["sheet", "given"] } },
     }, required: ["ok", "problems", "actions", "views"] }),
+  tablesPlace: define<StudioImported>(TEAM, STUDIO_RUN, { scheduling: "concurrent" })("plugin_builder.tables.place", "local_write", "Put a table into the plugin",
+    "Put a sheet of a file the person gave into the draft's latest build, in the caller's sandbox, and remember it: from then on every sandbox of this draft starts with it, and the installed plugin gets it too. The platform reads the sheet and hands its rows, title row included, to the plugin's own actions; never copy figures yourself. `take` is an action that accepts { import_id, rows: [{ row, cells }] }, a cell being null or { kind: text|number|date|boolean|error, text }, dates as YYYY-MM-DD; it keeps each row under import_id and row, so that a row handed over twice is kept once. `progress` is a query that accepts { import_id } and answers { next_row, kept }: the first row not taken yet, and how many entries it keeps of this import. Returns how many rows were given and how many entries were kept; compare them with the sheet.",
+    { type: "object", properties: { build_uuid: idString, attachment: MATERIAL_REF_SCHEMA, sheet: idString, take: idString, progress: idString }, required: ["build_uuid", "attachment", "take", "progress"] }, imported),
+  tablesMove: define<{ sheets: StudioImported[] }>(PERSON_ONLY, STUDIO_RUN, { scheduling: "concurrent" })("plugin_builder.tables.move", "local_write", "Put my tables into the installed plugin",
+    "Put the tables the person gave this draft into its installed plugin, as they are in the sandbox. Called again, it goes on from where it stopped and doubles nothing.",
+    buildUuid, { type: "object", properties: { sheets: { type: "array", items: imported } }, required: ["sheets"] }),
   sandboxInvoke: define<StudioSandboxCall>(EVERY_CALLER, STUDIO_RUN, { scheduling: "concurrent" })("plugin_builder.sandbox.invoke", "local_write", "Run a sandbox action",
-    "Run one of the draft's own actions in its isolated sandbox, starting it first if needed. Return the result or error and refresh targets emitted by this call. Only the sandbox database is used.",
-    { type: "object", properties: { build_uuid: idString, capability_id: idString, input: {} }, required: ["build_uuid", "capability_id"] },
-    { type: "object", properties: { ok: { type: "boolean" }, output: {}, error: problem, invalidated: { type: "array" } }, required: ["ok", "invalidated"] }),
+    "Run one of the draft's own actions in its isolated sandbox, starting it first if needed. With plugin_uuid, run an action of a plugin listed in `beside` instead, for example to give the draft something to read. Return the result or error and refresh targets emitted by this call. Only sandbox databases are used. Nothing is sent, nobody is told and no set time comes: `kept` lists what would have been.",
+    { type: "object", properties: { build_uuid: idString, capability_id: idString, plugin_uuid: idString, input: {} }, required: ["build_uuid", "capability_id"] },
+    { type: "object", properties: { ok: { type: "boolean" }, output: {}, error: problem, invalidated: { type: "array" }, kept }, required: ["ok", "invalidated"] }),
   sandboxPreview: define<StudioSandboxPreview>(EVERY_CALLER, STUDIO_RUN, { scheduling: "concurrent" })("plugin_builder.sandbox.preview", "local_write", "Preview a sandbox interface",
     "Run the latest build in the draft's isolated sandbox and return the sandbox-only srcdoc preview URL and signed script URL. Route preview actions exclusively to the sandbox. Keep real data untouched.",
     buildUuid, { type: "object", properties: {
@@ -311,6 +372,8 @@ export interface StudioSettingsView {
 export interface PluginStudioPorts {
   agent?(): StudioAgentPort | undefined;
   sandbox?(): StudioSandboxPort | undefined;
+  /** The draft's installed copy in the personal space, called as `caller`. */
+  installed?(): { call(caller: ActionExecutionContext, pluginUuid: string, capabilityId: string, input: unknown): Promise<unknown> } | undefined;
   browser?(): StudioQaBrowserPort | undefined;
   catalog?(): StudioCatalogPort | undefined;
   attachments?(): StudioAttachmentPort | undefined;
@@ -397,7 +460,7 @@ function parseSessionControl(caller: ActionExecutionContext, given: SessionContr
 /** The Studio's provider for one Home. */
 export function pluginStudioActionProvider(home: string, personalPartitionRoot: () => string, ports: PluginStudioPorts = {}): ActionProviderRegistration {
   const drafts = new StudioDrafts(home, personalPartitionRoot);
-  const qa = new StudioQa(home), plans = new StudioPlans(home);
+  const qa = new StudioQa(home), plans = new StudioPlans(home), imports = new StudioImports(home);
   const inLine = createDraftSerializer();
   const requirePort = <T>(getter: (() => T | undefined) | undefined, unavailable: () => Error): T => {
     const port = getter?.();
@@ -414,10 +477,44 @@ export function pluginStudioActionProvider(home: string, personalPartitionRoot: 
     const speaker = ports.agent?.()?.speaker();
     return speaker?.build_uuid === buildId ? speaker : undefined;
   };
+  /** One of the person's sheets as the platform reads it, now. */
+  const sheetOf = async (buildId: string, { ref, sheet }: Pick<StudioImport, "ref" | "sheet">, signal?: AbortSignal) => {
+    const found = (await attachments().tables(buildId, ref, signal))?.find(({ name }) => name === sheet);
+    if (!found) throw studioErrors.import_failed(`The file has no sheet ${sheet}`, { key: "workbench.plugin-studio.error.import-failed" }, { reason: "sheet" });
+    return found;
+  };
+  /** A sandbox call as an import makes it: what the plugin refuses ends the import, in its own words. */
+  const orThrow = (call: (capability_id: string, input: unknown) => Promise<StudioSandboxCall>) => async (capability_id: string, input: unknown) => {
+    const { ok, output, error } = await call(capability_id, input);
+    if (!ok) throw new Error(`${capability_id}: ${error?.text ?? "failed"} (${error?.code ?? "action-failed"})`);
+    return output;
+  };
+  const reasonOf = (error: unknown) => error instanceof Error ? error.message : String(error);
+  const tablesOf = (buildId: string): { tables?: StudioSandboxTables } => {
+    const items = imports.of(buildId);
+    return !items.length ? {} : { tables: {
+      place: (call, signal) => Promise.all(items.map(async (item): Promise<StudioSandboxPlaced> => {
+        let given = 0;
+        try {
+          const sheet = await sheetOf(buildId, item, signal);
+          given = sheet.rows.length;
+          return await placeSheet(sheet, item, orThrow(call), signal ? { signal } : {});
+        } catch (error) { signal?.throwIfAborted(); return { sheet: item.sheet, given, problem: reasonOf(error) }; }
+      })),
+      oneMore: async call => {
+        for (const item of items) {
+          try { await placeOneMore(await sheetOf(buildId, item), item, orThrow(call)); }
+          catch (error) { return reasonOf(error); }
+        }
+        return null;
+      },
+    } };
+  };
   /** The sandbox the caller works in: a member's own, or the draft's for everyone else. */
   const sandboxed = (caller: ActionExecutionContext, buildId: string): SandboxDraftRef => {
     const item = drafts.get(buildId), conversation = speakerIn(item.build_uuid)?.member?.session_id;
-    return { build_uuid: item.build_uuid, plugin_uuid: item.plugin_uuid, build: drafts.folders(item.build_uuid).build, locale: caller.locale ?? null, ...(conversation ? { conversation } : {}) };
+    const needs = (plans.state(item.build_uuid).plan?.uses ?? []).flatMap(use => "capability_id" in use ? [use.capability_id] : []);
+    return { build_uuid: item.build_uuid, plugin_uuid: item.plugin_uuid, build: drafts.folders(item.build_uuid).build, locale: caller.locale ?? null, needs, ...tablesOf(item.build_uuid), ...(conversation ? { conversation } : {}) };
   };
   const stateOf = (buildId: string) => qa.state(buildId, drafts.version(buildId));
   /** The creation assistant's own round, begun with a message: the team never moves its own goal, nor the plan it works to. */
@@ -440,6 +537,10 @@ export function pluginStudioActionProvider(home: string, personalPartitionRoot: 
       throw studioErrors.qa_browser_page(preview.problems.map(({ text }) => text).join("\n") || "The draft has no page: src/client.ts is missing", { key: "workbench.plugin-studio.error.qa-browser-page" }, { problems: preview.problems });
     }
     return { own, address: preview.preview_url, call: { locale: caller.locale ?? null, ...(caller.signal ? { signal: caller.signal } : {}) } };
+  };
+  const qaView = (own: SandboxDraftRef, page: string): StudioQaPage => {
+    const kept = sandbox().kept(own, own.locale);
+    return { page, ...(kept.length ? { kept } : {}) };
   };
   const callOf = (caller: ActionExecutionContext) => ({ locale: caller.locale ?? null, ...(caller.call_id ? { call_id: caller.call_id } : {}),
     beforeEffect: async () => { await caller.beforeEffect(); }, ...(caller.signal ? { signal: caller.signal } : {}) });
@@ -617,12 +718,13 @@ export function pluginStudioActionProvider(home: string, personalPartitionRoot: 
     }),
     defineAction(pluginStudioActions.qaLook, async (caller, input) => {
       const { own, address, call } = await qaPage(caller, drafts.get(input.build_uuid).build_uuid);
-      return { page: await browser().look(own, address, call) };
+      return qaView(own, await browser().look(own, address, call));
     }),
+    defineAction(pluginStudioActions.qaWatch, (_caller, input) => ({ view_url: ports.browser?.()?.viewOf(drafts.get(input.build_uuid).build_uuid) ?? null })),
     defineAction(pluginStudioActions.qaAct, async (caller, input) => {
       const { build_uuid, ...step } = input, { own, address, call } = await qaPage(caller, drafts.get(build_uuid).build_uuid);
       await caller.beforeEffect();
-      return { page: await browser().act(own, address, step, call) };
+      return qaView(own, await browser().act(own, address, step, call));
     }),
     defineAction(pluginStudioActions.qaBrowserDownload, async caller => {
       await caller.beforeEffect();
@@ -650,9 +752,38 @@ export function pluginStudioActionProvider(home: string, personalPartitionRoot: 
       caller.signal?.throwIfAborted();
       return sandbox().start(sandboxed(caller, input.build_uuid), caller.signal);
     }),
+    defineAction(pluginStudioActions.tablesPlace, async (caller, input) => {
+      const { build_uuid } = drafts.get(input.build_uuid), ref = input.attachment as MaterialRef, sheets = await attachments().tables(build_uuid, ref, caller.signal);
+      const sheet = input.sheet === undefined ? sheets?.length === 1 ? sheets[0] : undefined : sheets?.find(({ name }) => name === input.sheet);
+      const failed = (reason: string, message: string) => studioErrors.import_failed(message, { key: "workbench.plugin-studio.error.import-failed" }, { reason });
+      if (!sheet) throw failed("sheet", sheets?.length ? `Name one of its sheets: ${sheets.map(({ name }) => name).join(", ")}` : "The file is not a table");
+      await caller.beforeEffect();
+      const own = sandboxed(caller, build_uuid), item: StudioImport = { ref, sheet: sheet.name, take: input.take, progress: input.progress };
+      let placed: StudioImported;
+      try {
+        placed = await placeSheet(sheet, item, orThrow((capability_id, given) => sandbox().invoke(own, { capability_id, input: given }, caller.signal)), { twice: true, ...(caller.signal ? { signal: caller.signal } : {}) });
+      } catch (error) { caller.signal?.throwIfAborted(); throw failed(error instanceof ImportProblem ? error.reason : "refused", reasonOf(error)); }
+      await caller.beforeEffect();
+      imports.keep(build_uuid, item, callGuard(caller).assertCurrent);
+      return placed;
+    }),
+    defineAction(pluginStudioActions.tablesMove, async (caller, input) => {
+      const { build_uuid, plugin_uuid } = drafts.get(input.build_uuid), port = requirePort(ports.installed, () => studioErrors.not_installed("Installed plugins cannot be reached", { key: "common.error.unavailable" }));
+      const sheets: StudioImported[] = [];
+      for (const item of imports.of(build_uuid)) {
+        const sheet = await sheetOf(build_uuid, item, caller.signal);
+        try {
+          sheets.push(await placeSheet(sheet, item, async (capability_id, given) => { await caller.beforeEffect(); return port.call(caller, plugin_uuid, capability_id, given); }, caller.signal ? { signal: caller.signal } : {}));
+        } catch (error) {
+          if (!(error instanceof ImportProblem)) throw error;
+          throw studioErrors.import_failed(error.message, { key: "workbench.plugin-studio.error.import-failed" }, { reason: error.reason });
+        }
+      }
+      return { sheets };
+    }),
     defineAction(pluginStudioActions.sandboxInvoke, async (caller, input) => {
       caller.signal?.throwIfAborted();
-      return sandbox().invoke(sandboxed(caller, input.build_uuid), { capability_id: input.capability_id, input: input.input ?? {} }, caller.signal);
+      return sandbox().invoke(sandboxed(caller, input.build_uuid), { capability_id: input.capability_id, ...(input.plugin_uuid === undefined ? {} : { provider_id: input.plugin_uuid }), input: input.input ?? {} }, caller.signal);
     }),
     defineAction(pluginStudioActions.sandboxPreview, async (caller, input) => {
       caller.signal?.throwIfAborted();

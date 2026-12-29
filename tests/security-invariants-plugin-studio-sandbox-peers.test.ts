@@ -1,0 +1,211 @@
+import assert from "node:assert/strict";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import test, { type TestContext } from "node:test";
+import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { PluginPackageBundle } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { placeOneMore, placeSheet, PLUGIN_STUDIO_PERMISSIONS, PLUGIN_STUDIO_PROVIDER_ID, StudioDrafts, type StudioDraft, type StudioSandboxCall, type StudioSandboxReport } from "@molis-ai/molis-work-plugin-studio";
+import { pluginRoomInstallOf, pluginStudioSandboxFor } from "@molis-ai/molis-work-app-local-host/testing";
+import { withPersonNotices } from "../apps/local-host/dist/notifications/person-notices.js";
+import { ownerFilesRoot } from "../apps/local-host/dist/plugin-owner-files.js";
+import { connectionsProbe } from "./fixtures/connections-runtime.js";
+import { serveHomeRuntime } from "./fixtures/home-runtime.js";
+import { person } from "./fixtures/home-sandbox.js";
+import { simulatedPrincipal } from "./fixtures/principals.js";
+import { declaredAction } from "./fixtures/studio-manifest.js";
+
+// S-studio-sandbox-contained, batch 114-2 (the person's decision of 2026-12-26): the sandbox may ask the person's model and bring the installed
+// plugins a draft works with. What it brings runs beside the draft on an empty library, never the installed copy; what would leave is only kept.
+
+const SIGN_IN = `export default { start({ services }: any) { const db = services.database; return { actions: [
+  { capability_id: "signin.add", async handle(_caller: any, input: any) { await db.transaction((tx: any) => tx.run("INSERT INTO people (name) VALUES (?)", [input.name])); return { added: input.name }; } },
+  { capability_id: "signin.list", handle() { return { people: db.all("SELECT name FROM people ORDER BY id").map((row: any) => row.name) }; } },
+] }; } };\n`;
+const signInManifest = {
+  permissions: [{ permission: "storage:private", reason: "names" }, { permission: "signin:read", reason: "names" }, { permission: "signin:write", reason: "names" }],
+  databases: { partition: { version: 1, schema: "CREATE TABLE IF NOT EXISTS people (id INTEGER PRIMARY KEY, name TEXT NOT NULL)", read_permission: "signin:read", write_permission: "signin:write" } },
+  actions: [declaredAction("signin.add", { permissions: ["signin:write"] }), declaredAction("signin.list", { query: true, permissions: ["signin:read"] })],
+};
+
+const WEEKLY = `export default { start({ services }: any) { return { actions: [
+  { capability_id: "weekly.read", async handle(_caller: any, input: any) { return services.actions.dependencies.invoke({ capability_id: input.of ?? "signin.list" }, {}); } },
+  { capability_id: "weekly.write", async handle(_caller: any, input: any) { return { text: (await services.model.complete({ prompt_id: "weekly", data: input.about })).text }; } },
+  { capability_id: "weekly.send", handle() { throw new Error("the code that sends must not run"); } },
+  { capability_id: "weekly.remind", async handle() {
+    services.due.register({ entry_key: "monday", due_at: "2031-01-06T09:00:00.000Z" });
+    const { outcome } = await services.notifications.send({ channel_id: "ready", key: "one", title: "The report is ready" });
+    return { outcome };
+  } },
+] }; } };\n`;
+const weeklyManifest = {
+  permissions: ["storage:private", "actions:invoke", "model:invoke", "notifications:write"].map(permission => ({ permission, reason: "the weekly report" })),
+  requires: [{ capability_id: "signin.list", optional: true, reason: "who came" }, { capability_id: "todo.items.list", optional: true, reason: "what is left" }, { capability_id: "nobody.offers", optional: true, reason: "nothing" }],
+  notifications: { channels: [{ channel_id: "ready", name: "Ready", description: "The report is ready", recommended: "gentle" }] },
+  prompts: [{ prompt_id: "weekly", kind: "instruction", class: "editable", reply_language: "follow", title: { literal: "Weekly" }, purpose: { literal: "Writes the week up" } }],
+  actions: [
+    declaredAction("weekly.read", { permissions: ["actions:invoke"], scheduling: "concurrent" }), declaredAction("weekly.write", { permissions: ["model:invoke"], scheduling: "concurrent" }),
+    declaredAction("weekly.send", { effect: "external_send", scheduling: "concurrent" }), declaredAction("weekly.remind", { permissions: ["notifications:write"], scheduling: "concurrent" }),
+  ],
+};
+
+/** Keeps what it is handed: each row once, or (`careless`) every time. `column` and `extra` are what a later version does to its table. */
+const expenses = ({ careless = false, columns = "amount TEXT NOT NULL", keep = "INSERT OR IGNORE INTO rows (import_id, row, amount) VALUES (?, ?, ?)", read = "amount" } = {}) => ({
+  code: `export default { start({ services }: any) { const db = services.database; return { actions: [
+    { capability_id: "expenses.take", async handle(_caller: any, { import_id, rows }: any) { await db.transaction((tx: any) => { for (const { row, cells } of rows) {
+      tx.run("INSERT OR IGNORE INTO seen (import_id, row) VALUES (?, ?)", [import_id, row]);
+      if (row > 1 && cells[1]) tx.run(${JSON.stringify(keep)}, [import_id, ${careless ? "row + Math.random()" : "row"}, cells[1].text]);
+    } }); return { ok: true }; } },
+    { capability_id: "expenses.progress", handle(_caller: any, { import_id }: any) {
+      return { next_row: (db.get("SELECT MAX(row) AS last FROM seen WHERE import_id = ?", [import_id])?.last ?? 0) + 1, kept: db.get("SELECT COUNT(*) AS kept FROM rows WHERE import_id = ?", [import_id]).kept };
+    } },
+    { capability_id: "expenses.list", handle() { return { amounts: db.all("SELECT ${read} AS amount FROM rows ORDER BY row").map((one: any) => one.amount) }; } },
+  ] }; } };\n`,
+  manifest: {
+    permissions: [{ permission: "storage:private", reason: "rows" }, { permission: "expenses:read", reason: "rows" }, { permission: "expenses:write", reason: "rows" }],
+    databases: { partition: { version: 1, read_permission: "expenses:read", write_permission: "expenses:write",
+      schema: `CREATE TABLE IF NOT EXISTS seen (import_id TEXT NOT NULL, row REAL NOT NULL, PRIMARY KEY (import_id, row)); CREATE TABLE IF NOT EXISTS rows (import_id TEXT NOT NULL, row REAL NOT NULL, ${columns}, PRIMARY KEY (import_id, row))` } },
+    actions: [declaredAction("expenses.take", { permissions: ["expenses:write"] }), { ...declaredAction("expenses.progress", { query: true, permissions: ["expenses:read"] }), },
+      declaredAction("expenses.list", { query: true, permissions: ["expenses:read"] })],
+  },
+});
+const TABLE = "What,Amount\nTrain,120.50\n\"Dinner, with a client\",88\nTaxi,36.4\n";
+
+async function world(t: TestContext) {
+  const asked: string[] = [], maker = connectionsProbe("sandboxmaker");
+  const f = await serveHomeRuntime(t, { pluginFixtures: { project: [maker.definition] }, completeText: async prompt => { asked.push(prompt); return "Two people came."; } });
+  const personal = await f.personal(), drafts = new StudioDrafts(f.home, () => ownerFilesRoot(f.home, PERSONAL_SPACE_PROJECT_ID));
+  const studio = <T>(capability: string, input: Record<string, unknown>, team = false) => f.host.homeActionClient().invoke(
+    { ...person(null), ...(team ? { audience: "agent" as const, principal: simulatedPrincipal("agent"), user_action: undefined } : {}), permissions: [...PLUGIN_STUDIO_PERMISSIONS] }, { provider_id: PLUGIN_STUDIO_PROVIDER_ID, capability_id: `plugin_builder.${capability}` }, input) as Promise<T>;
+  const built = async (title: string, code: string, manifest: object, prompts: Record<string, string> = {}, again?: StudioDraft): Promise<StudioDraft> => {
+    const draft = again ?? await drafts.create(title), folder = drafts.folders(draft.build_uuid).draft;
+    writeFileSync(join(folder, "manifest.json"), JSON.stringify({ plugin_uuid: draft.plugin_uuid, name: title, publisher: { publisher_id: "studio" }, entrypoints: [{ deployment: "local", entrypoint: "./index.mjs" }],
+      capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, ...manifest }));
+    writeFileSync(join(folder, "src/index.ts"), code);
+    mkdirSync(join(folder, "prompts"), { recursive: true });
+    for (const [id, body] of Object.entries(prompts)) writeFileSync(join(folder, "prompts", `${id}.md`), body);
+    const build = await drafts.build(draft.build_uuid);
+    assert.deepEqual(build.errors, []);
+    return draft;
+  };
+  const install = async (bundle: PluginPackageBundle) => {
+    const base = `/projects/${PERSONAL_SPACE_PROJECT_ID}`, answer = async <T>(response: Response) => { assert.equal(response.status, 200, await response.clone().text()); return await response.json() as T; };
+    const { page_id } = await answer<{ page_id: string }>(await f.request(base + "/api/host/plugin-pages", { method: "POST", body: { plugin_id: maker.id } }));
+    const sheet = (body: unknown) => f.request(base + "/api/host/plugin-page-install", { method: "POST", headers: { "x-molis-context-page": page_id }, body });
+    const { preview_id } = await answer<{ preview_id: string }>(await sheet({ operation: "preview", bundle }));
+    await answer(await sheet({ operation: "confirm", preview_id }));
+  };
+  const client = f.host.actionClient(personal.reference), caller = person(PERSONAL_SPACE_PROJECT_ID);
+  const installed = (plugin: string, capability_id: string, input: unknown = {}) => client.invoke({ ...caller, permissions: ["signin:read", "signin:write", "expenses:read", "expenses:write"] }, { capability_id, provider_id: plugin }, input);
+  const run = (draft: StudioDraft, capability_id: string, input: unknown = {}, plugin_uuid?: string) =>
+    studio<StudioSandboxCall>("sandbox.invoke", { build_uuid: draft.build_uuid, capability_id, input, ...(plugin_uuid ? { plugin_uuid } : {}) });
+  return { f, asked, drafts, studio, built, install, installed, run };
+}
+
+test("S-studio-sandbox-contained: a plugin the draft works with runs beside it on an empty library, and the installed copy is neither read nor written", { timeout: 180_000 }, async t => {
+  const h = await world(t), signIn = await h.built("Sign in", SIGN_IN, signInManifest);
+  await h.install((await h.drafts.package(signIn.build_uuid)).bundle);
+  await h.installed(signIn.plugin_uuid, "signin.add", { name: "A real person" });
+
+  const weekly = await h.built("Weekly", WEEKLY, weeklyManifest, { weekly: "Write the week up in one sentence." });
+  const report = await h.studio<StudioSandboxReport>("sandbox.test", { build_uuid: weekly.build_uuid });
+  assert.equal(report.ok, true, JSON.stringify(report.problems));
+  assert.equal(report.beside?.length, 2, JSON.stringify(report.beside));
+  assert.ok(report.beside.every(({ ok }) => ok), JSON.stringify(report.beside));
+  assert.deepEqual(report.beside.find(({ plugin_uuid }) => plugin_uuid === signIn.plugin_uuid)?.actions, ["signin.add", "signin.list"]);
+  assert.deepEqual(report.absent, ["nobody.offers"], "what nothing here offers is said, so nobody records it as tried");
+
+  assert.deepEqual((await h.run(weekly, "weekly.read")).output, { people: [] }, "the person's own names are not in the sandbox");
+  assert.equal((await h.run(weekly, "signin.add", { name: "Made up" }, signIn.plugin_uuid)).ok, true);
+  assert.deepEqual((await h.run(weekly, "weekly.read")).output, { people: ["Made up"] });
+  assert.deepEqual(await h.installed(signIn.plugin_uuid, "signin.list"), { people: ["A real person"] }, "and nothing the sandbox did reached them");
+
+  // What the app ships runs beside it as it does installed, with every service of its own.
+  assert.partialDeepStrictEqual((await h.run(weekly, "weekly.read", { of: "todo.items.list" })).output, { items: [], total: 0 });
+
+  // Nothing but what runs in it: neither the platform's own actions nor another installed plugin's.
+  for (const of of ["nobody.offers", "schedule.tasks.list", "memory.list", "plugins.install.confirm"]) assert.equal((await h.run(weekly, "weekly.read", { of })).ok, false, of);
+  assert.equal((await h.run(weekly, "plugins.install.confirm", {}, "system.plugins")).error?.code, "actions.forbidden");
+
+  // A package goes into the room with nobody pressing; into the person's own Home it never does.
+  assert.throws(() => pluginRoomInstallOf(h.f.host as never), { code: "actions.forbidden" });
+  assert.throws(() => pluginRoomInstallOf({ room: true }), { code: "actions.forbidden" });
+
+  await h.studio("sandbox.reset", { build_uuid: weekly.build_uuid });
+  assert.deepEqual((await h.run(weekly, "weekly.read")).output, { people: [] }, "a reset empties what stands beside the draft too");
+});
+
+test("S-studio-sandbox-contained: the sandbox asks the person's model with the draft's own words, and what would go out or tell them something is only kept", { timeout: 180_000 }, async t => {
+  const h = await world(t), weekly = await h.built("Weekly", WEEKLY, weeklyManifest, { weekly: "Write the week up in one sentence." });
+  const written = await h.run(weekly, "weekly.write", { about: "Two came on Monday" });
+  assert.deepEqual(written.output, { text: "Two people came." }, JSON.stringify(written.error));
+  assert.equal(h.asked.length, 1);
+  assert.match(h.asked[0]!, /Two came on Monday/);
+
+  const sent = await h.run(weekly, "weekly.send", { to: "someone@example.test", text: "Hello" });
+  assert.equal(sent.error?.code, "plugin_builder.sandbox_not_sent");
+  assert.deepEqual(sent.kept, [{ kind: "send", plugin_uuid: weekly.plugin_uuid, capability_id: "weekly.send", input: { to: "someone@example.test", text: "Hello" } }]);
+
+  const told = await h.run(weekly, "weekly.remind");
+  assert.equal(told.ok, true, JSON.stringify(told.error));
+  assert.deepEqual(told.kept?.slice(1), [
+    { kind: "due", plugin_uuid: weekly.plugin_uuid, entry_key: "monday", due_at: "2031-01-06T09:00:00.000Z" },
+    { kind: "notice", plugin_uuid: weekly.plugin_uuid, title: "The report is ready" },
+  ]);
+  assert.equal(withPersonNotices(h.f.home, false, ({ all }) => all.current().length) ?? 0, 0, "nobody was told");
+});
+
+test("S-studio-sandbox-contained: the person's table goes into the sandbox and into the plugin they installed as it is, once however often it is handed over", { timeout: 180_000 }, async t => {
+  const h = await world(t), first = expenses(), draft = await h.built("Expenses", first.code, first.manifest), build_uuid = draft.build_uuid;
+  const { attachment, sheets } = await h.studio<{ attachment: { ref: object }; sheets: { name: string; rows: number }[] }>("files.attach", { build_uuid, file_name: "november.csv", data_base64: Buffer.from(TABLE).toString("base64") });
+  assert.deepEqual(sheets.map(({ rows }) => rows), [4]);
+  const place = () => h.studio<{ given: number; kept: number }>("tables.place", { build_uuid, attachment: attachment.ref, take: "expenses.take", progress: "expenses.progress" }, true);
+
+  // A plugin that takes a row twice would double the person's figures: it is found out here, and nothing is remembered.
+  const careless = expenses({ careless: true });
+  await h.built("Expenses", careless.code, careless.manifest, {}, draft);
+  await assert.rejects(place(), { code: "plugin_builder.import_failed", details: { reason: "repeats" } });
+  assert.equal((await h.studio<StudioSandboxReport>("sandbox.test", { build_uuid })).placed, undefined);
+
+  await h.built("Expenses", first.code, first.manifest, {}, draft);
+  await h.studio("sandbox.reset", { build_uuid });
+  assert.partialDeepStrictEqual(await place(), { given: 4, kept: 3 });
+  const amounts = { amounts: ["120.50", "88", "36.4"] };
+  assert.deepEqual((await h.run(draft, "expenses.list")).output, amounts);
+  // From here on every sandbox of the draft starts with it.
+  assert.partialDeepStrictEqual((await h.studio<StudioSandboxReport>("sandbox.test", { build_uuid })).placed, [{ given: 4, kept: 3 }]);
+  assert.deepEqual((await h.run(draft, "expenses.list")).output, amounts);
+
+  await assert.rejects(h.studio("tables.move", { build_uuid }), "not installed yet");
+  await h.install((await h.drafts.package(build_uuid)).bundle);
+  for (let time = 0; time < 2; time += 1) assert.partialDeepStrictEqual(await h.studio("tables.move", { build_uuid }), { sheets: [{ given: 4, kept: 3 }] });
+  assert.deepEqual(await h.installed(draft.plugin_uuid, "expenses.list"), amounts);
+  await assert.rejects(h.studio("tables.move", { build_uuid }, true), { code: "actions.forbidden" }, "only the person puts anything into what they use");
+});
+
+test("S-studio-sandbox-contained: before a new version takes the installed one's place, it is tried on data the installed one made, and the installed one's own data stays out of it", { timeout: 180_000 }, async t => {
+  const h = await world(t), first = expenses(), draft = await h.built("Expenses", first.code, first.manifest), build_uuid = draft.build_uuid;
+  const { attachment } = await h.studio<{ attachment: { ref: object } }>("files.attach", { build_uuid, file_name: "november.csv", data_base64: Buffer.from(TABLE).toString("base64") });
+  await h.studio("tables.place", { build_uuid, attachment: attachment.ref, take: "expenses.take", progress: "expenses.progress" }, true);
+  await h.install((await h.drafts.package(build_uuid)).bundle);
+  const sandbox = pluginStudioSandboxFor(h.f.home), sheet = { name: "november", rows: [{ row: 1, cells: [{ kind: "text", text: "What" }, { kind: "text", text: "Amount" }] }, { row: 2, cells: [{ kind: "text", text: "Train" }, { kind: "number", text: "120.50" }] }] } as never;
+  const item = { ref: attachment.ref, sheet: "november", take: "expenses.take", progress: "expenses.progress" } as never;
+  const orThrow = (call: (id: string, input: unknown) => Promise<StudioSandboxCall>) => async (id: string, input: unknown) => { const { ok, output, error } = await call(id, input); if (!ok) throw new Error(error?.text); return output; };
+  const rehearse = async () => sandbox.rehearse({ build_uuid, plugin_uuid: draft.plugin_uuid, build: h.drafts.folders(build_uuid).build, locale: "en", tables: {
+    place: async call => [await placeSheet(sheet, item, orThrow(call))], oneMore: async call => placeOneMore(sheet, item, orThrow(call)).then(() => null, (error: Error) => error.message) } });
+  assert.deepEqual(await rehearse(), { ok: true, problems: [] });
+
+  const details = async (change: Parameters<typeof expenses>[0]) => {
+    const next = expenses(change);
+    await h.built("Expenses", next.code, next.manifest, {}, draft);
+    const { ok, problems } = await rehearse();
+    assert.equal(ok, false);
+    return problems.map(({ code, detail }) => `${code}: ${detail}`).join("\n");
+  };
+  // The column it reads was never there; the one it no longer fills must still be filled.
+  const renamed = await details({ columns: "total TEXT NOT NULL", keep: "INSERT OR IGNORE INTO rows (import_id, row, total) VALUES (?, ?, ?)", read: "total" });
+  assert.match(renamed, /schema-undone: rows\.total is not there/);
+  assert.match(renamed, /schema-undone: rows\.amount must still be filled/);
+  assert.match(renamed, /read-failed: expenses\.list/);
+  assert.match(await details({ columns: "amount TEXT NOT NULL, who TEXT NOT NULL", keep: "INSERT OR IGNORE INTO rows (import_id, row, amount, who) VALUES (?, ?, ?, 'me')" }), /schema-undone: rows\.who is not there/);
+  assert.deepEqual(await h.installed(draft.plugin_uuid, "expenses.list"), { amounts: [] }, "what the person uses was not touched");
+});

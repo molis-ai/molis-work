@@ -8,7 +8,7 @@ import { assistantPersonActions } from "./assistant/assistant-action-policy.js";
 import {
   ActionError, PERSONAL_SPACE_PROJECT_ID,
   type ActionCallContext, type ActionClient, type ActionExecutionContext, type ActionProviderRegistration, type ActionReference,
-  LOCAL_PERSON_ACTOR_ID,
+  LOCAL_PERSON_ACTOR_ID, requireSynchronous,
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { refuseCall, type CallReports } from "@molis-ai/molis-work-kernel";
@@ -223,7 +223,14 @@ export function buildHostPlatformProviders(parts: {
       modelSettingsProvider(home),
       syncStatusActionsProvider(home),
       pluginStudioActionProvider(home, () => ownerFilesRoot(home, PERSONAL_SPACE_PROJECT_ID), { agent: () => pluginStudioRoundsFor(localHost), browser: () => pluginStudioQaBrowserFor(home), sandbox: () => pluginStudioSandboxFor(home),
-        catalog: () => studioCatalog, attachments: () => studioAttachments }),
+        catalog: () => studioCatalog, attachments: () => studioAttachments,
+        // As the person, in their own space, for what only the person asks of the Studio (`plugin_builder.tables.move`).
+        installed: () => ({ call: async (caller, plugin, capability_id, input) => {
+          const reference = await resolveProject(PERSONAL_SPACE_PROJECT_ID);
+          if (!reference) throw new ActionError("actions.scope_mismatch", "The personal space is not open", { text_key: "common.error.unavailable" });
+          const own = await localWebActionContext(localHost, reference, LOCAL_OWNER_PERMISSIONS, caller.signal, { assertCurrent: () => { requireSynchronous(caller.assert_authority_current?.()); } });
+          return localHost.actionClient(reference).invoke(own, { capability_id, provider_id: plugin }, input);
+        } }) }),
       skillCatalogProviderFor(home, plugins, options.systemSkillsDirectory, options.completeText),
       pluginConsentProvider(homeConsentLedger(home), home),
       pluginInstallProviderFor(home, plugins, options.completeText, options.systemSkillsDirectory, localHost.permissions!.service),

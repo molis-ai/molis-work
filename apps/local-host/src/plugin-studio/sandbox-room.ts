@@ -1,0 +1,136 @@
+import { mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { join } from "node:path";
+import { ActionError, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
+import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { hostLog } from "@molis-ai/molis-work-host-base";
+import { type HostCompleteText, hostTextGeneration, textModelRequired } from "@molis-ai/molis-work-service-models";
+import type { PluginPlatformHome } from "../home-side.js";
+import { molisWorkHostProjectReference } from "../host-project-reference.js";
+import { pluginRoomInstallOf } from "../plugin-install-composition.js";
+import { PluginPackageStore } from "../plugin-package-store.js";
+import { preinstalledPackageOf } from "../preinstalled-packages.js";
+import { MolisWorkProjectCatalog } from "../project-catalog.js";
+import type { RoomHost } from "../room-host.js";
+import { installHostUiText } from "../ui-text-provider.js";
+import type { LocalWebCatalogRunner } from "../web-project-settings.js";
+
+/** An installed plugin as a draft's sandbox takes it along: which one, and the exact contents it is installed with. */
+export interface InstalledPackageRef { readonly manifest: PluginManifest; readonly package_digest: string }
+
+/** One of them, running in the room, or why it does not. */
+export interface RoomPlugin {
+  readonly manifest: PluginManifest;
+  readonly problem?: unknown;
+  call(capability_id: string, input: unknown, signal?: AbortSignal): Promise<unknown>;
+}
+
+/** How long the room stands empty before it is taken down: a build that is tested again and again finds it standing. */
+const EMPTY_MS = 5 * 60_000;
+
+interface Opened { readonly host: RoomHost; readonly home: string; readonly withCatalog: LocalWebCatalogRunner }
+
+/**
+ * Where the plugins a draft works with run while it is tried (S-studio-sandbox-contained): a Host like the person's own, in a Home that is
+ * empty and temporary. There they have every service they have when installed, and nothing of the person's: no account, no secret, no file, no
+ * data. Each sandbox gets a project of its own in it, so what one of them does never shows in another. There is one room for a Home; it is
+ * made when a draft first needs a plugin beside it.
+ */
+export class SandboxRoom {
+  #opened: Promise<Opened> | undefined;
+  #using = 0;
+  #empty: NodeJS.Timeout | undefined;
+  #closed = false;
+
+  /** `folder`: the sandbox's own temporary folder, which only this user can enter. */
+  constructor(private readonly person: PluginPlatformHome, private readonly folder: () => string) {}
+
+  /** A new project with these plugins in it. One that cannot be there says why; the others are. */
+  async project(packages: readonly InstalledPackageRef[], signal?: AbortSignal): Promise<{ readonly plugins: readonly RoomPlugin[]; close(): void }> {
+    clearTimeout(this.#empty);
+    this.#using += 1;
+    let left = false;
+    const close = () => {
+      if (left) return;
+      left = true;
+      this.#using -= 1;
+      if (this.#using || this.#closed) return;
+      this.#empty = setTimeout(() => { void this.#takeDown(); }, EMPTY_MS);
+      this.#empty.unref();
+    };
+    try {
+      const opened = await (this.#opened ??= this.#open().catch(error => { this.#opened = undefined; throw error; }));
+      signal?.throwIfAborted();
+      const { host, withCatalog, home } = opened;
+      const reference = await withCatalog({ homeDirectory: home }, async catalog => {
+        const { project_id } = await catalog.createProject({ display_name: "Sandbox", actor_id: LOCAL_PERSON_ACTOR_ID });
+        return molisWorkHostProjectReference({ projectId: project_id, databasePath: catalog.getProject(project_id).database_path });
+      });
+      const plugins: RoomPlugin[] = [];
+      for (const { manifest, package_digest } of packages) {
+        const call: RoomPlugin["call"] = async (capability_id, input, asked) =>
+          host.actionClient(reference).invoke(await host.localPersonContext(reference, asked), { capability_id, provider_id: manifest.plugin_uuid }, input);
+        try {
+          await this.#add(opened, reference, manifest.plugin_uuid, package_digest);
+          await this.#answers(opened, reference, manifest);
+          plugins.push({ manifest, call });
+        } catch (error) { plugins.push({ manifest, call, problem: error }); }
+        signal?.throwIfAborted();
+      }
+      return { plugins, close };
+    } catch (error) { close(); throw error; }
+  }
+
+  async close(): Promise<void> {
+    this.#closed = true;
+    clearTimeout(this.#empty);
+    await this.#takeDown();
+  }
+
+  async #open(): Promise<Opened> {
+    if (this.#closed) throw new ActionError("actions.host_closed", "The sandbox is closed", { text_key: "common.error.unavailable" });
+    // The Host makes the Studio, which makes this: the Host's own class is asked for when a room is opened, not as the modules load.
+    const { RoomHost } = await import("../room-host.js");
+    installHostUiText();
+    const home = realpathSync(mkdtempSync(join(this.folder(), "room-"))), { person } = this, given = person.completeText();
+    // What they ask a model goes to the person's own, as the draft's does: all they hold is what the draft was given.
+    const completeText: HostCompleteText | null = given === undefined ? async (prompt, options) => {
+      const generate = hostTextGeneration({ homeDirectory: person.directory });
+      if (!generate) throw textModelRequired();
+      return (await generate(prompt, options)).value;
+    } : given;
+    const host = new RoomHost({ homeDirectory: home, completeText }, new Set(), action =>
+      new ActionError("plugin_builder.sandbox_not_sent", `Nothing leaves the sandbox: ${action.capability_id}`, { kind: "unavailable", text_key: "workbench.plugin-studio.error.sandbox-not-sent" }));
+    try {
+      return { host, home, withCatalog: host.configurePersonalPlanning(home, host.ensureWebCatalog(home, options => MolisWorkProjectCatalog.open(options)).withCatalog) };
+    } catch (error) {
+      await host.close().catch(() => undefined);
+      rmSync(home, { recursive: true, force: true });
+      throw error;
+    }
+  }
+
+  /** What the app ships is in the room already. Anything else is put there with the contents the person has. */
+  async #add({ host, home, withCatalog }: Opened, reference: LocalHostProjectReference, plugin_id: string, package_digest: string): Promise<void> {
+    const join = () => withCatalog({ homeDirectory: home }, catalog => { catalog.addProjectPlugin({ project_id: reference.project_id, plugin_id, actor_id: LOCAL_PERSON_ACTOR_ID }); });
+    if (preinstalledPackageOf(plugin_id, package_digest) || new PluginPackageStore(home).record(plugin_id)?.package_digest === package_digest) return join();
+    const bundle = JSON.parse(new PluginPackageStore(this.person.directory).keptText(plugin_id, package_digest)) as never;
+    await pluginRoomInstallOf(host)(reference.project_id, bundle);
+  }
+
+  /** A plugin starts when it is first asked for something; one that cannot says so here, before the draft counts on it. */
+  async #answers({ host }: Opened, reference: LocalHostProjectReference, { plugin_uuid, actions }: PluginManifest): Promise<void> {
+    const person = await host.localPersonContext(reference), offered = await host.actionClient(reference).discover(person);
+    if (actions?.length && !offered.some(({ provider }) => provider.plugin_id === plugin_uuid)) {
+      throw new ActionError("actions.plugin_unavailable", `${plugin_uuid} did not start in the sandbox`, { text_key: "common.error.plugin-unavailable" });
+    }
+  }
+
+  async #takeDown(): Promise<void> {
+    const opened = await this.#opened?.catch(() => undefined);
+    if (!opened || this.#using && !this.#closed) return;
+    this.#opened = undefined;
+    await opened.host.close().catch(error => hostLog.warn("plugin-studio", "sandbox_room_close_failed", error));
+    rmSync(opened.home, { recursive: true, force: true });
+  }
+}

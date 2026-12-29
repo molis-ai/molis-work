@@ -4,7 +4,7 @@ import { pluginRouteBase } from "@molis-ai/molis-work-contracts/platform/plugin"
 import type { FormKind, PresentationBlockLook } from "@molis-ai/molis-work-contracts/platform/presentation";
 import type { ShellEventFrame } from "@molis-ai/molis-work-contracts/platform/shell-events";
 import { homeBlocks } from "@molis-ai/molis-work-contracts/services/home-blocks";
-import type { HomeBlock, HomeLayoutSave, HomePictureKept, SurfaceBlockOffer, SurfaceBlockResult, SURFACES_PROVIDER_ID } from "@molis-ai/molis-work-contracts/services/surface-composition";
+import type { HomeBlock, HomeLayoutSave, HomePictureKept, SurfaceBlockOffer, SURFACES_PROVIDER_ID } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import type { HomeFiguresAnswer, HomeLayoutAnswer, HomeOffersAnswer, SurfaceHomeDisplay, SurfaceHomeRowDisplay } from "@molis-ai/molis-work-design-system";
 import { escapeHtml, icon, renderAlert, renderBadge, renderButton, renderPopover, renderStatusMark, say, t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { positionMenuKey } from "./browser-utils.js";
@@ -18,6 +18,7 @@ import { blockSubject, firstLooks, type AddView } from "./home/cells.js";
 import { troubleHtml } from "./home/pieces.js";
 import { attentionStore } from "./attention-store.js";
 import { goingTasks } from "./home/going.js";
+import { createHomeFigures } from "./home/figures.js";
 import { createAsking } from "./home/asking.js";
 import { createAskingBox, ideasFor, type AskingTarget } from "./home/asking-box.js";
 import type { CircleRecorder } from "./work-circle-log.js";
@@ -458,7 +459,11 @@ export function mountHome(host: HomeHost) {
   let base: HomeLayoutSave["layout"] | null = null, needsCheck = false, conflict: string | null = null;
   const choices = new Map<string, string | null>();
   let notice = "";
-  const figures = new Map<string, SurfaceBlockResult>(), figureReads = new Map<string, { want: string; turn: number }>();
+  const life = new AbortController();
+  const figures = createHomeFigures({
+    read: async figures => (await withAnswerWords(await host.read<HomeFiguresAnswer>("", { figures }, life.signal), host.keepWords, life.signal)).figures,
+    redraw: () => redraw(),
+  });
   let turns = 0, undone = false, sourcesOpen = false, finding: AbortController | null = null;
   /** What went wrong, by the name it has on the page, for the words and the way on the Host gives it. */
   const faults = new Map<string, unknown>();
@@ -493,7 +498,7 @@ export function mountHome(host: HomeHost) {
     clearDraft(); waiting.length = 0; later.length = 0; drop();
   }
   function drop() {
-    disposeBlocks(); releaseHomeText(host, shared[0]); shared[0] = null;
+    figures.clear(); disposeBlocks(); releaseHomeText(host, shared[0]); shared[0] = null;
     controls.clear(); corrections.clear(); groups.replaceChildren(); margin.replaceChildren(); version?.replaceChildren();
   }
   const cancel = (release: boolean) => {
@@ -501,11 +506,16 @@ export function mountHome(host: HomeHost) {
     abortSlices(); shared[1]?.abort(); shared[1] = null; clicking?.abort(); clicking = null;
     closePeek(); placement.close(false); needsRead = true; if (release) drop();
   };
-  function paint(result: SurfaceHomeDisplay) {
+  // Read from the layout actually drawn, including queued edits after a failed save and previews the person can still dismiss.
+  function readFigures(refresh?: (plugin: string, id: string) => boolean) {
+    if (visible() && shared[0]) void figures.sync((editing && asking.proposal()?.blocks) || blocks(), refresh);
+  }
+  function paint(result: SurfaceHomeDisplay, refresh = false) {
+    readFigures(refresh ? () => true : undefined);
     const firstRun = root.querySelector<HTMLElement>("[data-first-run]");
     const page = renderHome(result, controls, { since: visit.begin(), going, readAt: new Date().toISOString(), showAll, opened,
       layout: result.layout?.layout ?? null, canUndo: result.layout?.can_undo ?? false, add: { offers, picking, said: own.said() }, unsaved: Boolean(unsaved), undone, sourcesOpen,
-      cells: { editing, open: openCell, figures, media: (plugin, path) => mediaAddress(host, plugin, path),
+      cells: { editing, open: openCell, figures: figures.values, media: (plugin, path) => mediaAddress(host, plugin, path),
         picture: asset => pictureAddress(host, asset), frame: (plugin, id) => (host.routePrefix ?? "") + `/home-view/${encodeURIComponent(plugin)}/${encodeURIComponent(id)}`, pen: own.pen, drawings: own.drawings, drawing: asking.drawing },
       asking: { busy: asking.arranging() !== null, ...(asking.trouble() ? { trouble: asking.trouble()!.reason, fault: asking.trouble()!.fault } : {}) }, proposal: asking.proposal(),
       beside: besideDrawn, starting: Boolean(firstRun && !firstRun.hidden),
@@ -534,7 +544,7 @@ export function mountHome(host: HomeHost) {
   }
   const repaint = (next: SurfaceHomeDisplay) => { paint(next); primary.apply(); corrections.afterPaint(); };
   const [applySlices, dirtySlices, clearDirtySlices, abortSlices, disposeSlices] = createHomeSliceApplier(
-    host, visible, shared, checkPeekChanged, refreshPeekOffers, refreshBlocks, plugin => { void readFigures(owner => owner === plugin); cards.refresh(); }, repaint,
+    host, visible, shared, checkPeekChanged, refreshPeekOffers, refreshBlocks, plugin => { readFigures(owner => owner === plugin); cards.refresh(); }, repaint,
     error => { if (unsafeError(error)) denied(); caption("workbench.home.refresh-failed", "refresh", error); }, () => void rereadLayout());
   const releases = [bindPersonalTasks(root), bindJotLine(root), bindFirstRun(root, () => { if (shared[0]) { paint(shared[0]); primary.apply(); } })];
   const onHomeRefresh = (event: Event) => { if ((event as CustomEvent).detail.trigger === "manual") void sync(true); else void applySlices(); };
@@ -557,10 +567,11 @@ export function mountHome(host: HomeHost) {
       const before = sameShown(shared[0], result);
       checkPeekChanged(shared[0], result);
       releaseHomeTextBut(host, shared[0], result); shared[0] = result; needsRead = false; clearDirtySlices(verify);
-      if (!before) { placement.close(false); paint(result); }
+      if (!before) { placement.close(false); paint(result, true); }
       else { corrections.rendering(result); const read = margin.querySelector(".mw-first-page__margin-head small"); if (read) read.textContent = homeReadAt(new Date().toISOString()); }
       for (const step of later.splice(0)) step();
-      refreshBlocks({ trigger: "manual" }); void readFigures(() => true); if (before) cards.refresh();
+      refreshBlocks({ trigger: "manual" });
+      if (before) { readFigures(() => true); cards.refresh(); }
       primary.apply(); corrections.afterPaint(); refreshPeekOffers(true);
       caption(receipt ? "workbench.home.open-failed" : undefined, receipt ? "open-result" : undefined);
     } catch (error) {
@@ -605,7 +616,6 @@ export function mountHome(host: HomeHost) {
         showFailure(error); redraw();
       },
     });
-    void readFigures();
     if (layoutMoved && !shared[3]) await rereadLayout();
   };
   // The person's changes are made one after another, each on what the one before it left, so a quick second one is never dropped.
@@ -663,7 +673,6 @@ export function mountHome(host: HomeHost) {
     else {
       redraw();
       caption(result ? "workbench.home.layout.saved" : undefined);
-      void readFigures();
     }
     if (changedRows) await sync();
     if (layoutMoved) await rereadLayout();
@@ -698,31 +707,11 @@ export function mountHome(host: HomeHost) {
     going = now; if (visible()) redraw();
   };
 
-  // Figures are read after the page itself, so a slow one never holds the page up, and again when their plugin says something changed.
-  async function readFigures(of?: (plugin: string, id: string) => boolean): Promise<void> {
-    const want = (block: Extract<HomeBlock, { kind: "figure" }>) => JSON.stringify([block.plugin_id, block.block_id, block.subject?.id, block.choice]);
-    const asked = (asking.proposal()?.blocks ?? blocks()).flatMap(block => block.kind === "figure" && !block.hidden && (of ? of(block.plugin_id, block.id) : figureReads.get(block.id)?.want !== want(block))
-      ? [{ id: block.id, want: want(block), block: { plugin_id: block.plugin_id, block_id: block.block_id, ...(block.subject ? { subject: block.subject } : {}), ...(block.choice ? { choice: block.choice } : {}) } }] : []);
-    if (!asked.length || !visible()) return;
-    // The last question about a block is the one its answer is taken from: a slow earlier one says what the block no longer asks.
-    const until = life.signal, turn = ++turns, fresh = new Set(asked.filter(({ id, want }) => figureReads.get(id)?.want !== want).map(({ id }) => id)), mine = (id: string) => figureReads.get(id)?.turn === turn;
-    for (const { id, want } of asked) figureReads.set(id, { want, turn });
-    try {
-      const answer = await withAnswerWords(await host.read<HomeFiguresAnswer>("", { figures: asked.map(({ id, block }) => ({ id, block })) }, until), host.keepWords, until);
-      if (until.aborted || !shared[0]) return;
-      for (const { id } of asked) if (answer.figures[id] && mine(id)) figures.set(id, answer.figures[id]);
-    } catch {
-      if (until.aborted) return;
-      for (const { id } of asked) if (mine(id) && (fresh.has(id) || !figures.has(id))) figures.set(id, { state: "unreadable" });
-    }
-    redraw();
-  }
   async function readOffers(): Promise<void> {
     try { offers = (await withAnswerWords(await host.read<HomeOffersAnswer>("", { available: true }, life.signal), host.keepWords, life.signal)).blocks; }
     catch (error) { if (life.signal.aborted) return; offers = []; caption("workbench.home.refresh-failed", undefined, error); }
     if (editing) redraw();
   }
-  const life = new AbortController();
   document.addEventListener("molis-work:attention", heard, { signal: life.signal });
   const unbindArranging = bindArranging(groups, { edit, blocks() {
     // What has nothing to show takes no room, so it is no step on the way either.
@@ -751,7 +740,7 @@ export function mountHome(host: HomeHost) {
     else if (field.dataset.homeCellCaption) own.caption(field.dataset.homeCellCaption, field.value);
     else if (named) edit({ kind: "set", id: named, change: { name: field.value.trim() || null } });
     else if (written) edit({ kind: "set", id: written, change: { body: field.value } });
-    else if (variant) { edit({ kind: "set", id: variant, change: { choice: field.value } }); void readFigures(); }
+    else if (variant) edit({ kind: "set", id: variant, change: { choice: field.value } });
   }
 
   /** Puts something on the page and opens its look and size, so what was just added is what the next change is about. */
@@ -761,7 +750,6 @@ export function mountHome(host: HomeHost) {
     if (!block) return;
     openCell = added.length === 1 ? block.id : null; picking = null;
     edit({ kind: "add", blocks: added, before }, added.length === 1 ? `[data-home-cell="${CSS.escape(block.id)}"] .home-cell__name` : undefined, pieces);
-    if (block.kind === "figure") void readFigures((_plugin, id) => id === block.id);
     groups.querySelector(`[data-home-cell="${CSS.escape(block.id)}"]`)?.scrollIntoView({ block: "nearest" });
   }
   const own = createOwnContent(groups, {
@@ -819,7 +807,7 @@ export function mountHome(host: HomeHost) {
     put(id, content, name) { const piece_id = crypto.randomUUID(); edit({ kind: "piece", id, piece_id, name }, undefined, [{ piece_id, content }]); },
     save: next => edit({ kind: "all", blocks: proposedLayout(next, []).blocks }, '[data-home-control="layout:undo"]'),
     reason: error => why(error, "workbench.home.ask.failed"), fault: faultOf,
-    proposed() { void readFigures(); showProposal(); },
+    proposed: showProposal,
     returned: (request, blockId) => box.giveBack(blockId ? "draw:" + blockId : "arrange", request),
     asks: id => groups.querySelector(`[data-home-asked="${CSS.escape(id)}"]`)?.scrollIntoView({ block: "nearest" }),
     // A press inside the frame puts the page's focus on it. What was pressed elsewhere is no press of this block.
@@ -838,7 +826,7 @@ export function mountHome(host: HomeHost) {
   // A picture, or a line of figures, that stands for something of its owner's opens it there.
   groups.addEventListener("click", event => {
     const at = event.target instanceof Element ? event.target.closest<HTMLElement>("[data-presentation-open]") : null;
-    const subject = at && !at.closest(".work-card") ? blockSubject(figures.get(at.closest<HTMLElement>("[data-home-cell]")?.dataset.homeCell ?? ""), Number(at.dataset.presentationOpen)) : undefined;
+    const subject = at && !at.closest(".work-card") ? blockSubject(figures.values.get(at.closest<HTMLElement>("[data-home-cell]")?.dataset.homeCell ?? ""), Number(at.dataset.presentationOpen)) : undefined;
     if (subject) host.positions()?.open(subject);
   });
   margin.addEventListener("toggle", event => { if (event.target instanceof HTMLDetailsElement) sourcesOpen = event.target.open; }, { capture: true, signal: life.signal });

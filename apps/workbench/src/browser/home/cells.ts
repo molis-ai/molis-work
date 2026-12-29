@@ -1,6 +1,7 @@
 import type { PresentationBlockLook } from "@molis-ai/molis-work-contracts/platform/presentation";
 import type { HomeBlock, HomePieceContent, HomeViewOffer, SurfaceBlockOffer, SurfaceBlockResult } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import { activeUiLocale, escapeHtml as e, format, icon, presentationBlockSubject, renderButton, renderPresentationBlock, renderSwitch, say } from "@molis-ai/molis-work-plugin-sdk/ui";
+import type { HomeFigure } from "./figures.js";
 import { HOME_WIDTHS, isRemovable, widthOf } from "./layout.js";
 import { pieceTools, troubleHtml, type PieceView } from "./pieces.js";
 
@@ -14,7 +15,7 @@ export interface CellView extends PieceView {
   editing: boolean;
   /** The block whose look and size are open. */
   open: string | null;
-  figures: ReadonlyMap<string, SurfaceBlockResult>;
+  figures: ReadonlyMap<string, HomeFigure>;
   /** Turns a plugin's own path into one this page may load a picture from. */
   media(pluginId: string, path: string): string;
   /** The document of what a plugin draws itself. */
@@ -41,7 +42,7 @@ const FIGURE_STATES = {
 } as const;
 
 /** Which of its variants the figures are, in their owner's words: without it two sums of one table look the same. */
-export function variantOf(read: SurfaceBlockResult | undefined, plugin: string): string {
+export function variantOf(read: HomeFigure | undefined, plugin: string): string {
   const chosen = read?.state === "ok" ? read.answer.choices?.find(({ id }) => id === read.answer.choice)?.label : undefined;
   return chosen ? variantName(chosen, plugin) : "";
 }
@@ -50,11 +51,11 @@ const variantName = (label: object, plugin: string): string => say.text({ ...lab
 /** A plugin's figures or pictures. One that cannot be shown says why in its place, so the page keeps its shape. */
 export function figureHtml(block: Extract<HomeBlock, { kind: "figure" }>, title: string, view: CellView): string {
   const read = view.figures.get(block.id);
-  if (!read) return `<p class="mw-first-page__quiet">${e(word(FIGURE_STATES.reading))}</p>`;
+  if (!read || read.state === "loading") return `<p class="mw-first-page__quiet">${e(word(FIGURE_STATES.reading))}</p>`;
   return figureBody(read, block.plugin_id, block.look, { title, titled: true, media: path => view.media(block.plugin_id, path) });
 }
 /** The object behind one picture or line of figures, where its owner names one. */
-export const blockSubject = (read: SurfaceBlockResult | undefined, place: number) => read?.state === "ok" ? presentationBlockSubject(read.gives, read.answer, place) : undefined;
+export const blockSubject = (read: HomeFigure | undefined, place: number) => read?.state === "ok" ? presentationBlockSubject(read.gives, read.answer, place) : undefined;
 /** The same wherever a block stands; `titled` when its title is already over it. */
 export function figureBody(read: SurfaceBlockResult, plugin: string, look: PresentationBlockLook | undefined, shown: { title: string; titled?: boolean; media(path: string): string }): string {
   const options = { ...shown, locale: activeUiLocale() };
@@ -78,8 +79,9 @@ function options(block: HomeBlock, blocks: readonly HomeBlock[], view: CellView,
   const read = view.figures.get(block.id), answer = read?.state === "ok" ? read : undefined;
   const looks = block.kind === "plugin" ? choice(word("workbench.home.cell.look"), "form", block, [["", word("workbench.home.layout.style.auto")], ["row", word("workbench.home.look.list")], ["card", word("workbench.home.look.card")]], block.form ?? "")
     : answer && answer.looks.length > 1 ? choice(word("workbench.home.cell.look"), "look", block, answer.looks.map(look => [look, lookName(look)] as const), block.kind === "figure" && block.look && answer.looks.includes(block.look) ? block.look : answer.looks[0]!) : "";
-  const variants = answer?.answer.choices ? `<label class="home-cell__field"><span>${e(word("workbench.home.cell.variant"))}</span><select class="mw-select" data-home-cell-variant="${e(block.id)}">${answer.answer.choices.map(({ id, label }) =>
-    `<option value="${e(id)}"${id === (block.kind === "figure" && block.choice || answer.answer.choice) ? " selected" : ""}>${e(variantName(label, (block as { plugin_id: string }).plugin_id))}</option>`).join("")}</select></label>` : "";
+  const choices = read?.state === "loading" ? read.choices : answer?.answer.choices;
+  const variants = block.kind === "figure" && choices ? `<label class="home-cell__field"><span>${e(word("workbench.home.cell.variant"))}</span><select class="mw-select" data-home-cell-variant="${e(block.id)}">${choices.map(({ id, label }) =>
+    `<option value="${e(id)}"${id === (block.choice || answer?.answer.choice) ? " selected" : ""}>${e(variantName(label, block.plugin_id))}</option>`).join("")}</select></label>` : "";
   const count = rows === undefined ? "" : choice(word("workbench.home.cell.count"), "count", block, [...new Set([3, rows, 8])].sort((a, b) => a - b).map(value => [value, String(value)] as const), rows);
   const framed = block.kind !== "piece" || piece?.kind !== "picture" ? "" : choice(word("workbench.home.picture.height"), "height", block, [["", word("workbench.home.picture.height-own")], ["short", word("workbench.home.picture.height-short")], ["medium", word("workbench.home.picture.height-medium")], ["tall", word("workbench.home.picture.height-tall")]], block.height ?? "")
     + (block.height ? choice(word("workbench.home.picture.fit"), "whole", block, [["", word("workbench.home.picture.fit-fill")], ["true", word("workbench.home.picture.fit-whole")]], block.whole ? "true" : "") : "");

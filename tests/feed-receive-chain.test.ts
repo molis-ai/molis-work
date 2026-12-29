@@ -303,7 +303,9 @@ for (const change of ["account", "scope", "missing", "revoked", "during"] as con
     assert.equal(f.missing(), 1);
     assert.deepEqual([f.rows(), f.history(), f.items()], before);
     assert.equal(f.calls.adapted.length, change === "during" ? 2 : 1);
-    await assert.rejects(f.sync("original"));
+    await assert.rejects(f.sync("original"), change === "revoked" || change === "during"
+      ? { code: "actions.forbidden", text_key: "common.error.forbidden" }
+      : { code: "listener.delivery_failed", text_key: "feed.error.delivery-scope" });
     assert.equal(f.calls.polls, 1, "the same operation cannot ask the provider again after a failed check");
     assert.deepEqual([f.rows(), f.history(), f.items()], before);
   });

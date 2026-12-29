@@ -151,7 +151,7 @@ function loadClient(): Promise<FeedClient> {
 /** The page's words stay their keys, so an assertion names which sentence was said and not how it reads. */
 const words = { text: (key: string, args?: Record<string, unknown>) => args ? key + " " + JSON.stringify(args) : key };
 
-async function feedPage(t: TestContext, controls: Node[]) {
+async function feedPage(t: TestContext, controls: Node[], invokeAction: (ref: { capability_id: string }, input: Record<string, unknown>) => Promise<unknown> = async () => ({})) {
   const sent: Sent[] = [], toasts: string[] = [], named: string[][] = [];
   const reads = { count: 0, failures: 0 }, opened: Array<{ id: string; panel: string }> = [];
   const molisWorkRequest = Object.assign((url: string, options: { method?: string; body?: unknown; signal?: AbortSignal }) => new Promise((resolve, reject) => {
@@ -201,13 +201,15 @@ async function feedPage(t: TestContext, controls: Node[]) {
     route: (path: string) => path, pluginRoute: (path: string) => path, mount: { surface: "workbench" }, placeKey: "tab-1", search: "",
     showToast: (message: string) => void toasts.push(message), invalidate: () => {}, openView: (view: { id: string; panel: string }) => void opened.push(view), openItem: () => {}, openPlugin: () => {}, recordSelected: (...record: string[]) => void named.push(record),
     connectionSlot: async () => null, connectionNeed: () => need.promise, confirm: async () => true,
-    invokeAction: async () => ({}), actionAvailability: async () => ({ available: true }),
+    invokeAction, actionAvailability: async () => ({ available: true }),
   };
-  (await loadClient())(host);
+  const mount = await loadClient();
+  mount(host);
   await settle();
   const event = (target: Node, extra: Record<string, unknown> = {}) => ({ target, preventDefault: () => {}, ...extra });
   return {
     root, sent, toasts, reads, need, named, opened,
+    remount: (controls: Node[]) => mount({ ...host, root: new Node("div", {}, controls) }),
     click: async (target: Node) => { root.dispatch("click", event(target)); await settle(); },
     submit: async (form: Node) => { root.dispatch("submit", event(form)); await settle(); },
     /** The person opens another source: the page lets go of every read it was making for the one before. */
@@ -464,6 +466,149 @@ test("a settings part that fails after the person moved on says which part was n
   schedule.refuse(new Error("not allowed"));
   await settle();
   assert.deepEqual(page.toasts, ["feed.sources.details-saved-schedule-not-saved not allowed"]);
+});
+
+function captureComposer() {
+  const name = new Node("input", { "data-feed-out-rule-name": "" });
+  const keyword = new Node("input", { "data-feed-out-rule-contains": "" });
+  const description = new Node("textarea", { "data-feed-rule-instructions": "" });
+  const natural = new Node("button", { "data-feed-rule-mode": "natural" });
+  const treatment = new SelectNode({ "data-feed-out-rule-admission": "" }, ["suggest", "inbox"], "suggest");
+  const preview = new Node("button", { "data-feed-rule-preview-run": "" });
+  const results = new Node("div", { "data-feed-rule-preview": "", hidden: "" });
+  const save = new Node("button", { "data-feed-out-rule-create": "" });
+  const status = new Node("p", { "data-feed-rule-status": "", hidden: "" });
+  const composer = new Node("section", { "data-feed-rule-composer": "" }, [name, keyword, description, natural, treatment, preview, results, save, status]);
+  const section = new Node("section", { "data-feed-out-rules": "source-1" }, [composer]);
+  return { name, keyword, description, natural, treatment, preview, results, save, status, section };
+}
+
+test("editing a capture keyword clears its old preview and does not run again until asked", async t => {
+  const { section, keyword, preview, results, status, save } = captureComposer();
+  const page = await feedPage(t, [section]);
+  const run = async (contains: string) => {
+    await page.click(preview);
+    const request = page.underWay("POST", "/out-rules/preview");
+    assert.deepEqual(request.body, { source_id: "source-1", contains });
+    request.answer({ samples: [{ item_id: "a", title: "Release", input: "Release", matched: contains === "Release" }] });
+    await settle();
+    assert.equal(results.hidden, false);
+    assert.equal(status.hidden, false);
+  };
+  keyword.value = "Release";
+  await run(keyword.value);
+  keyword.value = "Bug";
+  page.root.dispatch("input", { target: keyword });
+  assert.equal(results.hidden, true);
+  assert.equal(status.hidden, true);
+  assert.equal(page.sent.length, 1);
+  await run(keyword.value);
+  await page.click(save);
+  page.underWay("POST", "/out-rules").answer({});
+  await settle();
+  assert.equal(keyword.value, "");
+  assert.equal(results.hidden, true);
+  assert.equal(status.hidden, true);
+});
+
+test("a capture rule receipt keeps the next keyword, treatment and restorable draft after a round trip", async t => {
+  const { section, name, keyword, treatment, save } = captureComposer();
+  const page = await feedPage(t, [section]);
+  keyword.value = "old";
+  await page.click(save);
+  const first = page.underWay("POST", "/out-rules");
+  await page.moveOn();
+  await page.click(page.root.querySelector('[data-feed-task="source-1"]')!);
+  name.value = "Second draft";
+  keyword.value = "  New  words ";
+  treatment.value = "inbox";
+  page.root.dispatch("input", { target: keyword });
+  page.root.dispatch("change", { target: treatment });
+  first.answer({});
+  await settle();
+  assert.deepEqual([name.value, keyword.value, treatment.value], ["Second draft", "  New  words ", "inbox"]);
+  const restored = captureComposer();
+  page.remount([restored.section]);
+  assert.deepEqual([restored.name.value, restored.keyword.value, restored.treatment.value], ["Second draft", "  New  words ", "inbox"]);
+  assert.equal(page.sent.length, 1);
+  await page.click(save);
+  const next = page.underWay("POST", "/out-rules");
+  assert.deepEqual(next.body, { name: "Second draft", contains: "New  words", source_id: "source-1", admission: "inbox", judgment: null });
+  next.answer({});
+  await settle();
+  assert.equal(keyword.value, "");
+});
+
+test("rebuilding a deleted judgment retries the pressed description, never the next draft", async t => {
+  const { section, natural, description, save } = captureComposer();
+  const delayed = Promise.withResolvers<never>();
+  const updates: string[] = [], created: unknown[] = [];
+  const page = await feedPage(t, [section], async (ref, input) => {
+    if (ref.capability_id === "functions.authoring.create") created.push(input.function_key);
+    else {
+      assert.equal(ref.capability_id, "functions.authoring.update");
+      updates.push((input.patch as { instructions: string }).instructions);
+      if (updates.length === 1) return delayed.promise;
+    }
+    return { function: { id: "fn-" + created.length, function_key: created.at(-1) } };
+  });
+  await page.click(natural);
+  const original = "First\n  rule", later = "Second\n  rule";
+  description.value = original;
+  page.root.dispatch("input", { target: description });
+  await page.click(save);
+  assert.deepEqual(updates, [original]);
+  await page.moveOn();
+  await page.click(page.root.querySelector('[data-feed-task="source-1"]')!);
+  description.value = later;
+  page.root.dispatch("input", { target: description });
+  delayed.reject(Object.assign(new Error("Gone"), { code: "functions.not_found" }));
+  await settle();
+  assert.deepEqual(updates, [original, original]);
+  const first = page.underWay("POST", "/out-rules");
+  assert.equal((first.body as { name: string }).name, original);
+  first.answer({});
+  await settle();
+  assert.equal(description.value, later);
+  const restored = captureComposer();
+  page.remount([restored.section]);
+  assert.equal(restored.description.value, later);
+  assert.equal(page.sent.length, 1);
+  await page.click(save);
+  assert.deepEqual(updates, [original, original, later]);
+  assert.notEqual(created[2], created[1], "the new draft must not update the judgment used by the enabled rule");
+  assert.equal(created.length, 3);
+  page.underWay("POST", "/out-rules").answer({});
+  await settle();
+});
+
+test("a different judgment selection drops the previous preview without calling a model again", async t => {
+  const { section, preview, status, results } = captureComposer();
+  const composer = preview.parent!;
+  const existing = new Node("button", { "data-feed-rule-mode": "existing" });
+  const refs = ["one", "two"].map(capability_id => JSON.stringify({ provider_id: "provider", capability_id }));
+  const select = new SelectNode({ "data-feed-out-rule-function-key": "" }, refs, refs[0]!);
+  composer.append(existing, select);
+  const page = await feedPage(t, [section]);
+  await page.click(existing);
+  // The page keeps the currently selected option while refreshing the catalog.
+  page.underWay("GET", "/out-rules/judgments");
+  await page.click(preview);
+  page.underWay("POST", "/out-rules/preview").answer({ samples: [{ item_id: "a", title: "Entry", input: "Entry", matched: true }] });
+  await settle();
+  const judge = page.underWay("POST", "/out-rules/preview-judgment");
+  assert.deepEqual(judge.body, { judgment: JSON.parse(refs[0]!), item_id: "a" });
+  judge.answer({ status: "ok", suggested_behavior_ids: [] });
+  await settle();
+  assert.equal(results.hidden, false);
+  const sent = page.sent.length;
+  select.value = refs[1]!;
+  page.root.dispatch("change", { target: select });
+  assert.equal(status.hidden, true);
+  assert.equal(results.hidden, true);
+  assert.equal(page.sent.length, sent);
+  section.hidden = true;
+  await page.moveOn();
 });
 
 test("running the rules over a source's messages goes through every page after the person moved on", async t => {

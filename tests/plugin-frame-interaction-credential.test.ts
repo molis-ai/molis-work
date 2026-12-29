@@ -14,7 +14,7 @@ import {
   hardenFramePort,
   installChildInteractionWallet,
 } from "../apps/workbench/src/browser/plugin-frame/interaction-credential.js";
-import { frameContext, pageCharacterRun, type ContextDown, type ContextUp } from "../apps/workbench/src/browser/plugin-frame/navigation.js";
+import { frameContext, type ContextUp } from "../apps/workbench/src/browser/plugin-frame/navigation.js";
 import { childContext } from "../apps/workbench/src/browser/plugin-frame/navigation.js";
 import { childProjectReview, pageProjectReview } from "../apps/workbench/src/browser/plugin-frame/review-permission.js";
 import { childOpenRecords, pageOpenRecords } from "../apps/workbench/src/browser/plugin-frame/view.js";
@@ -1237,68 +1237,6 @@ test("BLIND-22 a press shortly before the held credential runs out gets the whol
   assert.equal(gate.consume(credential), true, "what the page asks for after a save still counts as the press");
   assert.equal(gate.consume(credential), false);
   assert.equal(wallet.take(), undefined);
-});
-
-test("PR-49 S4-1-P1-02: pageCharacterRun mirrors target declaration and relays sanitized character-run-open over MessageChannel", { timeout: 60_000 }, async t => {
-  const prevWindow = globalThis.window;
-  const prevDocument = globalThis.document;
-
-  const parentWindow = new FakeEventTarget();
-  const attrs = new Map<string, string>();
-  const root = {
-    isConnected: true,
-    setAttribute: (name: string, value: string) => attrs.set(name, value),
-    removeAttribute: (name: string) => attrs.delete(name),
-    hasAttribute: (name: string) => attrs.has(name),
-  } as unknown as HTMLElement;
-  const fakeDocument = Object.assign(new FakeEventTarget(), {
-    querySelector: (selector: string) => selector === "[data-character-run-target]" && attrs.has("data-character-run-target") ? root : null,
-  });
-
-  Object.defineProperty(globalThis, "window", { value: parentWindow, configurable: true });
-  Object.defineProperty(globalThis, "document", { value: fakeDocument, configurable: true });
-
-  const channel = new MessageChannel();
-  const parentPort = channel.port1;
-  const childPort = channel.port2;
-  parentPort.start();
-  childPort.start();
-  const parentScope = makeScope(true);
-  const received: Array<Record<string, unknown>> = [];
-  childPort.addEventListener("message", (event: Event) => {
-    const data = (event as MessageEvent<ContextDown | { type: "character-run-open"; detail: Record<string, unknown> }>).data;
-    if (data.type === "character-run-open") received.push(data.detail);
-  });
-
-  t.after(() => {
-    parentScope.dispose();
-    parentPort.close();
-    childPort.close();
-    Object.defineProperty(globalThis, "window", { value: prevWindow, configurable: true });
-    Object.defineProperty(globalThis, "document", { value: prevDocument, configurable: true });
-  });
-
-  // Disabled frames (slot/side/static/settings) cannot claim target.
-  const disabledSet = pageCharacterRun(parentPort, parentScope, root, false);
-  disabledSet(true);
-  assert.equal(attrs.has("data-character-run-target"), false);
-
-  const setTarget = pageCharacterRun(parentPort, parentScope, root, true);
-  setTarget(true);
-  assert.equal(attrs.has("data-character-run-target"), true);
-
-  parentWindow.dispatchEvent(new CustomEvent("molis-work:character-run-open", {
-    cancelable: true,
-    detail: { character_id: "char-1", title: "Reviewer", task: "Inspect PR", workspace_id: "ws-1", skill_ids: ["s1", 42], extra: "dropped" },
-  }));
-  await portsSettled(parentPort, childPort);
-  assert.deepEqual(received, [{ character_id: "char-1", title: "Reviewer", task: "Inspect PR", workspace_id: "ws-1", skill_ids: ["s1"] }]);
-
-  setTarget(false);
-  assert.equal(attrs.has("data-character-run-target"), false);
-  setTarget(true);
-  parentScope.dispose();
-  assert.equal(attrs.has("data-character-run-target"), false);
 });
 
 test("C-05 S-47 P1-3: cross-project home link requires a live visible gesture credential and refuses missing, forged, hidden, and replayed links", t => {

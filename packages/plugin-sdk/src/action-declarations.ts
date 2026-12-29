@@ -464,7 +464,9 @@ function judgmentUseProblems(u: unknown, seen: Set<string>, ruleKeys: Set<string
   if (!isText(u.title) || !isText(u.description) || !isText(u.trigger) || !isStrings(u.subject_kinds)) {
     problems.push(`Judgment use ${u.use_id} lacks a title, trigger, description or subject kinds`);
   }
-  if (u.title_text !== undefined && !validActionTextRef(u.title_text)) problems.push(`Judgment use ${u.use_id} title_text must be a single-line text reference without args`);
+  for (const field of ["title_text", "trigger_text", "description_text"]) {
+    if (u[field] !== undefined && !validActionTextRef(u[field])) problems.push(`Judgment use ${u.use_id} ${field} must be a single-line text reference without args`);
+  }
   const optionKeys = judgmentOptionKeys(u);
   if (!optionKeys) problems.push(`Judgment use ${u.use_id} requires two or more worded options, or the subject-offers source`);
   return [...problems, ...defaultRuleProblems(u, optionKeys, ruleKeys)];

@@ -32,7 +32,14 @@ export const contextOnboardingErrors = defineErrorCodes("onboarding.context", {
 });
 
 /** A ready-made scene or a saved setup (`sceneIdOf`), and what the person answered to the one thing it asks: null once they left it, absent while it is still to be asked. */
-export interface ScenePick { scene_id: string; answer?: AgentQuestionAnswer | null }
+export interface ScenePick {
+  scene_id: string;
+  answer?: AgentQuestionAnswer | null;
+  /** Only the person's edits. Until they edit a field, the template supplies it in the current language. */
+  title?: string;
+  first_task?: string;
+  personal?: boolean;
+}
 
 /** Only structured facts go into a journey. Its reader supplies the language, even when resuming after a restart. */
 export interface ContextFailure {
@@ -307,7 +314,7 @@ class ContextJourneyStore {
       ORDER BY updated_at DESC, rowid DESC LIMIT 1`).get(projectId ?? null, projectId ?? null) as { body: string } | undefined;
     if (!row) return null;
     const j = JSON.parse(row.body) as ContextJourney;
-    return { id: j.id, phase: j.phase, updated_at: j.updated_at, title: j.adoption?.title ?? proposalOf(j)?.title ?? j.wish?.trim() ?? j.summary?.title ?? null };
+    return { id: j.id, phase: j.phase, updated_at: j.updated_at, title: j.adoption?.title ?? (j.pick?.personal ? undefined : j.pick?.title) ?? proposalOf(j)?.title ?? j.wish?.trim() ?? j.summary?.title ?? null };
   }
   /** Only the two most recent pointers for this project. Reopened (cancelled) selections never resume on their own. */
   sessionJourneys(projectId: string) {

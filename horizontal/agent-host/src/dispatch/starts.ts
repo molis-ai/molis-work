@@ -27,7 +27,7 @@ export async function handoutPermits(scene: DispatchScene, parent: DispatchConve
       if (!issuer.stoppedByPerson()) { issuer.assertCurrent(); issuer.assertSettled?.(); }
     } else { also?.(); for (const one of [issuer, recipient]) { one?.assertCurrent(); one?.assertSettled?.(); } }
     const current = scene.conversation(part.id), origin = scene.conversation(parent.id), handout = handoutOf(boards, origin, part);
-    if (scene.slots.closed || !origin || !current || !handout || origin.gone || current.gone || current.taken_back || origin.session_id !== parent.session_id
+    if (scene.slots.closed || !origin || !current || !handout || origin.archived || current.archived || current.taken_back || origin.session_id !== parent.session_id
       || current.handed_on !== origin.board || part.session_id && part.session_id !== current.session_id || origin.space !== current.space
       || handout.parent_version !== issuer.version || recipient && (renewed ?? handout.child_version) !== recipient.version) throw changed();
   };
@@ -45,7 +45,11 @@ export class DispatchStarts {
   }
   /** Its input is nobody's to send any more. `unstarted`: nothing of it ran, and why. */
   private drop(boards: AgentConversationBoardPort, parent: DispatchConversation, part: DispatchConversation, check?: () => void, unstarted?: AgentHandout["unstarted"]) {
-    return this.update(boards, parent, part, ({ pending: _taken, ...rest }) => ({ ...rest, ...(unstarted ? { unstarted } : {}) }), check);
+    return this.update(boards, parent, part, ({ pending: _over, ...rest }) => ({ ...rest, ...(unstarted ? { unstarted } : {}) }), check);
+  }
+  /** A round has what the start on that step carried, and nothing else of what the part is owed (`AgentHandout.unheard`). */
+  private async took(boards: AgentConversationBoardPort, parent: DispatchConversation, part: DispatchConversation, node_id: string, check?: () => void) {
+    await this.update(boards, parent, part, ({ pending: _taken, unheard = [], ...rest }) => { const left = unheard.filter(one => one.node_id !== node_id); return { ...rest, ...(left.length ? { unheard: left } : {}) }; }, check);
   }
 
   /** The check a round of a part runs under. Only an explicit new send of the person's may use their fresh permission of the part, never a queued or resumed round. */
@@ -88,6 +92,7 @@ export class DispatchStarts {
     if (this.slots.reserve(part.id)) {
       try { await scene.start(part, input, handoutRequest(step.node_id), check); }
       catch (error) { this.slots.forget(part.id); throw error; }
+      if (handout.unheard) await this.took(boards, parent, part, step.node_id);
       return;
     }
     const cell = (await boards.read(parent.board)).find(node => node.node_id === step.node_id);
@@ -126,7 +131,8 @@ export class DispatchStarts {
       const sent = this.scene.startOf(part, handoutRequest(pending.node_id), step?.attempt_run);
       // The process died between the round and this input's removal. The round keeps the input: only the ordinary recovery of a
       // run applies from here, wherever a restart put the step.
-      if (sent === "this" || step && !step.attempted && !openSteps([step]).length) { await this.drop(boards, parent, part); return; }
+      if (sent === "this") { await this.took(boards, parent, part, pending.node_id); return; }
+      if (step && !step.attempted && !openSteps([step]).length) { await this.drop(boards, parent, part); return; }
       if (!step || step.generation !== pending.generation || step.session_id !== part.session_id || step.attempted || sent !== "none" || step.state !== "ready") throw changed();
       this.enqueue(id, pending);
     } catch (error) {
@@ -172,9 +178,13 @@ export class DispatchStarts {
     if (this.slots.closed) return;
     const part = scene.conversation(id), parent = part && scene.parentOf(part);
     if (!part || !parent?.board || parent.session_id !== parent_session) { this.slots.forget(id); return; }
-    const { adapter, boards } = await parentBoards(this.scene, parent), handout = handoutOf(boards, parent, part);
+    const { adapter, boards } = await parentBoards(this.scene, parent);
+    // Its input as it is now that its turn has come: read after whatever is still being written of it, which may be what the person said meanwhile (`pass_on`).
+    await this.update(boards, parent, part, now => now);
+    const handout = handoutOf(boards, parent, part);
     if (this.slots.closed) return;
-    if (handout?.pending?.node_id !== node_id) { this.slots.forget(id); return; }
+    const input = handout?.pending;
+    if (!handout || input?.node_id !== node_id) { this.slots.forget(id); return; }
     const read = async () => (await boards.read(parent.board!)).find(node => node.node_id === node_id);
     const step = await read(), held = await scene.holdParent(parent), guard = await handoutPermits(scene, parent, part, { also: held, giverOnly: part.taken !== undefined });
     const check = () => {
@@ -190,7 +200,7 @@ export class DispatchStarts {
     const sent = scene.startOf(part, request, step.attempt_run);
     if (step.attempted || sent !== "none") {
       if (sent !== "this") throw changed();
-      await inHandoutEffect(adapter, effect, () => this.drop(boards, parent, part, check));
+      await inHandoutEffect(adapter, effect, () => this.took(boards, parent, part, node_id, check));
       this.slots.forget(id);
       return;
     }
@@ -199,15 +209,15 @@ export class DispatchStarts {
       if (part.taken) {
         // It has not gone while it waited for its turn: the person's yes, whether that plugin still takes it, and for a round that may change nothing whether it only
         // looks there, are looked at now. A no ends it here.
-        if (pending.looks) await assertLooks(scene, parent, { part });
+        if (input.looks) await assertLooks(scene, parent, { part });
         const may = await holdPermit(scene, parent, { plugin_id: part.taken.plugin_id, once: handout.let_once === true }), there = await handoutPermits(scene, parent, part, { also: held });
-        await scene.start(part, pending, request, () => { check(); may(); there(); });
+        await scene.start(part, input, request, () => { check(); may(); there(); });
       } else {
         if (part.role) {
           const catalog = await scene.roles?.(parent) ?? null;
           dispatchRole(catalog, part.role.id); assertAssignedRole(catalog, part.role);
         }
-        await scene.start(part, pending, request, check);
+        await scene.start(part, input, request, check);
       }
     } catch (error) {
       // A revoked authority cannot close the step or send a fresh notice. An uncertain dispatch cannot be repeated.
@@ -226,7 +236,7 @@ export class DispatchStarts {
       return;
     }
     // The round has the input now. A stop that came in meanwhile ends that run like any other.
-    await this.drop(boards, parent, part);
+    await this.took(boards, parent, part, node_id);
   }
 
   /**

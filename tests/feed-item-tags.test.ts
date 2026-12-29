@@ -92,6 +92,15 @@ test("a web search is the source, and only a person can add its internal name as
     assert.deepEqual(item.tags, []);
     assert.ok(!renderPersistedFeedItemDetail(item).includes("web_query"));
 
+    const entry = { source, externalId: "direct-web", title: "Screening", summary: "First draft", occurredAt: null, attention: false } as const;
+    const direct = data.service.feed.ingestItem(entry);
+    assert.deepEqual(direct.item.tags, []);
+    data.service.feed.ingestItem({ ...entry, refresh: true, title: "Outdoor screening" });
+    const updated = data.service.feed.getFeedItem(DEMO_PROJECT_ID, direct.item.item_id);
+    assert.equal(updated.title, "Outdoor screening");
+    assert.deepEqual(updated.tags, []);
+    assert.ok(!renderPersistedFeedItemDetail(updated).includes("web_query"));
+
     const personal = data.service.feed.ingestItem({
       source, externalId: "human-web-tags", title: "Opening night", summary: "Plan the screening",
       tags: ["web_query", "週末"], occurredAt: "2026-09-15T00:00:00.000Z", attention: false,

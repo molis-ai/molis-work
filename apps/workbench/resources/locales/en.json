@@ -8425,6 +8425,9 @@
     "workbench.immersive-shell.workspace-tabs": "Open tabs",
     "workbench.import.choose-source": "Choose a document source",
     "workbench.import.drop-failed": "Couldn’t read the dropped files or folders. Check your access and select them again.",
+    "workbench.import.drop-incomplete": "The list marks files and folders that couldn’t be read in full.",
+    "workbench.import.drop-unreadable": "Couldn’t finish reading. Check that you can open it, then select it again.",
+    "workbench.import.dropped-item": "Dropped item {n}",
     "workbench.import.no-files": "No files in this selection can be imported.",
     "workbench.import.connection-state-cannot-be-loaded": "Couldn’t load connection status",
     "workbench.import.count-count-chosen": {

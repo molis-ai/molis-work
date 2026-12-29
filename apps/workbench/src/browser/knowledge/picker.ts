@@ -421,25 +421,42 @@ type ImportBatch = { kind: "files" | "online"; phase: "running" | "stopping" };
 
 const wanted = (path: string) => !path.split("/").some((segment, index, all) => index < all.length - 1 ? isSkippedFolder(segment) : segment.startsWith("."));
 
-async function dropped(items: DataTransferItemList): Promise<PickedFile[]> {
-  const out: PickedFile[] = [];
+async function dropped(items: DataTransferItemList) {
+  const files: PickedFile[] = [], unreadable: string[] = [];
   const walk = async (entry: FileSystemEntry, prefix: string): Promise<void> => {
-    if (!wanted(prefix + entry.name + (entry.isDirectory ? "/" : ""))) return;
-    if (entry.isFile) {
-      const file = await new Promise<File>((resolve, reject) => (entry as FileSystemFileEntry).file(resolve, reject));
-      out.push({ file, path: prefix + file.name });
-      return;
-    }
-    const reader = (entry as FileSystemDirectoryEntry).createReader();
-    for (;;) {
-      const batch = await new Promise<FileSystemEntry[]>((resolve, reject) => reader.readEntries(resolve, reject));
-      if (!batch.length) break;
-      for (const child of batch) await walk(child, prefix + entry.name + "/");
+    const path = prefix + entry.name + (entry.isDirectory ? "/" : "");
+    if (!wanted(path)) return;
+    try {
+      if (entry.isFile) {
+        const file = await new Promise<File>((resolve, reject) => (entry as FileSystemFileEntry).file(resolve, reject));
+        files.push({ file, path: prefix + file.name });
+        return;
+      }
+      const reader = (entry as FileSystemDirectoryEntry).createReader();
+      for (;;) {
+        const batch = await new Promise<FileSystemEntry[]>((resolve, reject) => reader.readEntries(resolve, reject));
+        if (!batch.length) break;
+        for (const child of batch) await walk(child, path);
+      }
+    } catch {
+      // A failed entry does not invalidate the files already read or its siblings.
+      unreadable.push(path);
     }
   };
-  const roots = [...items].map(item => item.webkitGetAsEntry()).filter((entry): entry is FileSystemEntry => entry !== null);
+  // Collect every handle during the drop event, before the first asynchronous read.
+  const roots: FileSystemEntry[] = [];
+  let position = 0;
+  for (const item of items) {
+    if (item.kind === "string") continue;
+    position++;
+    let entry: FileSystemEntry | null;
+    try { entry = item.webkitGetAsEntry(); }
+    catch { entry = null; }
+    if (entry) roots.push(entry);
+    else unreadable.push(globalThis.t.text("workbench.import.dropped-item", { n: position }));
+  }
   for (const entry of roots) await walk(entry, "");
-  return out;
+  return { files, unreadable };
 }
 
 async function bodyOf(file: File): Promise<Record<string, unknown>> {
@@ -458,8 +475,14 @@ async function bodyOf(file: File): Promise<Record<string, unknown>> {
 const note = (mark: HTMLElement | null | undefined, text: string) => { if (mark) { mark.textContent = text; mark.title = text; } };
 const importReceipt = (saved: Imported, result: string) =>
   [result, ...saved.warnings.map(warning => globalThis.say.text(warning))].join("\n");
-function bindFileSelection(root: HTMLElement, dialog: HTMLDialogElement, take: (items: PickedFile[]) => void, open: () => void, rejected: () => void): () => void {
-  let generation = 0;
+function bindFileSelection(
+  root: HTMLElement,
+  dialog: HTMLDialogElement,
+  take: (items: PickedFile[], unreadable?: string[], overlapping?: boolean) => void,
+  open: () => void,
+  rejected: () => void,
+): () => void {
+  let generation = 0, completed = 0;
   const $ = <T extends Element = HTMLElement>(selector: string) => dialog.querySelector<T>(selector)!;
   for (const selector of ["[data-knowledge-import-pick]", "[data-knowledge-import-folder]"]) {
     const input = $<HTMLInputElement>(selector);
@@ -476,9 +499,13 @@ function bindFileSelection(root: HTMLElement, dialog: HTMLDialogElement, take: (
       if (!event.dataTransfer?.items.length || !event.dataTransfer.types.includes("Files")) return;
       event.preventDefault();
       if (opens && !dialog.open) open();
-      const ticket = generation;
-      void dropped(event.dataTransfer.items).then(items => {
-        if (ticket === generation) take(items);
+      const ticket = generation, previous = completed;
+      void dropped(event.dataTransfer.items).then(({ files, unreadable }) => {
+        if (ticket !== generation) return;
+        // Concurrent drops belong to the same selection. Keep both sets of unreadable entries.
+        const overlapping = completed !== previous;
+        completed++;
+        take(files, unreadable, overlapping);
       }, () => { if (ticket === generation) rejected(); });
     });
   };
@@ -556,6 +583,7 @@ export function bindKnowledgeImport(root: HTMLElement): void {
   const status = $("[data-knowledge-import-status]"), pickedList = $("[data-knowledge-import-picked]");
   const submit = $<HTMLButtonElement>("[data-knowledge-import-submit]"), cancel = $<HTMLButtonElement>("footer [data-knowledge-import-close]");
   let picked: PickedFile[] = [], active: ImportBatch | null = null, onlineResult = "";
+  let unreadable: string[] = [];
   const address = $<HTMLInputElement>("[data-knowledge-import-url]");
   const kind = () => (dialog.querySelector<HTMLInputElement>("input[name=kind]:checked")?.value ?? "files");
   function controls() {
@@ -578,23 +606,43 @@ export function bindKnowledgeImport(root: HTMLElement): void {
       active = null;
       if (batchKind === "online" && kind() !== "online") drawPicked();
       if (kind() === "online") status.textContent = onlineResult;
+      else if (batchKind === "files" && unreadable.length) status.textContent += "\n" + uiText.text("workbench.import.drop-incomplete");
       controls();
       root.querySelector<HTMLButtonElement>("[data-side-files-action=refresh]")?.click();
     }
   }
+  // Keep failures after the selectable files. The running import owns one row per queued file.
+  const showUnreadable = (into: HTMLElement | DocumentFragment, paths: string[]) => {
+    for (const path of paths) {
+      const row = el("li", "is-failed"), name = el("span", "", path);
+      name.title = path;
+      row.append(name, el("small", "", uiText.text("workbench.import.drop-unreadable")));
+      into.append(row);
+    }
+  };
   const drawPicked = () => {
     const selection = document.createDocumentFragment();
     for (const item of picked) { const row = el("li"); row.append(el("span", "", item.path), el("small")); selection.append(row); }
+    showUnreadable(selection, unreadable);
     pickedList.replaceChildren(selection);
     if (kind() !== "online") submit.disabled = !!active || !picked.length;
     status.textContent = picked.length ? uiText.text("workbench.import.count-count-chosen", { count: picked.length }) : "";
+    if (unreadable.length) status.textContent += picked.length
+      ? "\n" + uiText.text("workbench.import.drop-incomplete")
+      : uiText.text("workbench.import.drop-failed");
   };
-  const take = (items: PickedFile[]) => {
+  const take = (items: PickedFile[], failed: string[] = [], overlapping = false) => {
     const eligible = items.filter(item => wanted(item.path));
     picked = [...picked, ...eligible];
+    if (active?.kind === "files") {
+      unreadable = [...unreadable, ...failed];
+      showUnreadable(pickedList, failed);
+      return;
+    }
+    unreadable = overlapping ? [...unreadable, ...failed] : failed;
     if (active || kind() === "online") return;
     drawPicked();
-    if (!eligible.length) status.textContent = uiText.text("workbench.import.no-files");
+    if (!eligible.length && !unreadable.length) status.textContent = uiText.text("workbench.import.no-files");
   };
   const switchKind = async () => {
     const online = kind() === "online";
@@ -630,7 +678,7 @@ export function bindKnowledgeImport(root: HTMLElement): void {
     ? exclusive("online", importOnline)
     : exclusive("files", batch => runFileImportBatch(base, batch, picked, () => picked, next => { picked = next; }, pickedList, status, drawPicked))));
   cancel.addEventListener("click", () => {
-    if (!active) { cancelDrops(); picked = []; clearResult(); drawPicked(); dialog.close(); return; }
+    if (!active) { cancelDrops(); picked = []; unreadable = []; clearResult(); drawPicked(); dialog.close(); return; }
     if (active.kind === "online") { dialog.close(); return; }
     active.phase = "stopping"; controls();
     status.textContent = uiText.text("workbench.import.stopping");

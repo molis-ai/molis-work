@@ -186,6 +186,6 @@ test("S-42 a conversation that asks about each change asks about a check at ever
   await round.written(ref);
   const before = await text(join(round.project, "ran.txt"));
   await round.adapter.sessionLifecycle!.end(round.session);
-  const last = await round.until(async () => { const [row] = (await round.checks()).checks; return row?.last?.state === "not-run" && row.last; }, "the end of the conversation");
+  const last = await round.until(async () => { const [row] = (await round.checks()).checks; return row?.last?.state === "not-run" ? row.last : undefined; }, "the end of the conversation");
   assert.deepEqual([last.reason, await text(join(round.project, "ran.txt"))], ["nobody-to-ask", before]);
 });

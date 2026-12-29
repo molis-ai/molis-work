@@ -6,7 +6,7 @@ import type {} from "@molis-ai/molis-work-plugin-sdk";
 import { afterPress, isAbort, requiredQuery } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { DraftStore, type FormDraft } from "@molis-ai/molis-work-plugin-sdk/page-drafts";
 import { createPageWork, type PageWork } from "@molis-ai/molis-work-plugin-sdk/page-work";
-import { dateArg, escapeHtml as esc, mountReadingIndex, renderButton, type PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { escapeHtml as esc, formatDirectoryDate, mountReadingIndex, renderButton, type PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { AnswerFlags, Domain, Draft, DraftSummary, ImportEntry, Link, Material, Preview, Receipt, Recheck, Reference, Source } from "../types.js";
 
 const uiText = globalThis.t;
@@ -237,8 +237,4 @@ export const filterValue = (page: CogniaPage, name: "search" | "domain" | "sourc
 export const domainName = (page: CogniaPage, id: string | null): string => page.state.domains.find(domain => domain.id === id)?.name ?? "";
 
 /** The time of day for today, the day otherwise. */
-export function whenOf(iso: string): string {
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return "";
-  return uiText.text("common.generated.formatted", { value: dateArg(iso, date.toDateString() === new Date().toDateString() ? "time" : "month-day") });
-}
+export const whenOf = (iso: string): string => formatDirectoryDate(iso, uiText, { clockToday: true });

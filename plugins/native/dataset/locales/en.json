@@ -184,6 +184,16 @@
     "dataset.cap.placement-remove.title": "Remove table from original location",
     "dataset.cap.presentation-values.title": "Table summary",
     "dataset.cap.presentation-values.description": "Read a table’s title, description, row and column counts, and update time for display on other pages.",
+    "dataset.cap.presentation-overview.title": "Tables for the home page",
+    "dataset.cap.presentation-overview.description": "Read the most recently edited tables for the home page. Changes nothing and calls no model.",
+    "dataset.presentation.summary": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "{count} table",
+        "other": "{count} tables"
+      }
+    },
+    "dataset.presentation.summary-none": "No tables yet",
     "dataset.cap.presentation-tally.title": "Table counts by group",
     "dataset.cap.presentation-tally.description": "Count how many rows of a table say each thing in one column, for display on other pages.",
     "dataset.cap.presentation-figure.title": "Table figure",

@@ -24,7 +24,7 @@ function mountLingguangWorkbench(root: HTMLElement): void {
         <p data-placement-target></p>
         <button class="mw-btn mw-btn--primary" type="button" data-lingguang-capture>${icon("plus")}<span>${uiText("lingguang.empty.capture")}</span></button>
       </div>
-      <p class="lingguang-placement-line" data-placement-target></p>
+      <p class="mw-placement-line" data-placement-target></p>
       <div data-lingguang-rows role="listbox" aria-multiselectable="true" aria-label="${uiText("lingguang.page.title")}"></div>
       <button type="button" class="mw-btn mw-btn--ghost" data-lingguang-more hidden>${uiText("lingguang.list.more")}</button>
       ${renderSelectionBar({ count: "", label: uiText.text("lingguang.list.picked"), clearLabel: uiText.text("lingguang.action.clear"), hidden: true, attrs: { "data-lingguang-selection": "" },

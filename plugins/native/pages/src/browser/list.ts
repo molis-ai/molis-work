@@ -1,4 +1,4 @@
-import { afterPress, composing, fixedVersionCell, stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { afterPress, composing, fixedVersionCell, showListFailure } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { formatDirectoryDate } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { chosen, closeMove, openMove, paintPicked, reportFocus, togglePicked } from "./context.js";
 import { ICON, make } from "./dom.js";
@@ -405,27 +405,7 @@ const paintList = (page: PagesPage) => {
 };
 
 /** The list could not be read: an error box with a retry in its place. */
-export function listFailed(page: PagesPage, error: unknown, loadList: () => Promise<void>): void {
-  const { empty, rowsEl } = page;
-  empty.hidden = true;
-  const box = document.createElement("div");
-  box.className = "mw-empty mw-empty--error";
-  box.setAttribute("role", "alert");
-  box.innerHTML = `<span class="mw-empty__mark">${ICON("circle-alert")}</span><strong></strong><p></p><button class="mw-btn mw-btn--secondary" type="button"></button>`;
-  const text = box.querySelector("p")!, retry = box.querySelector("button")!;
-  box.querySelector("strong")!.textContent = uiText.text("pages.list.unreadable");
-  const show = (failure: unknown) => {
-    molisWorkRequest.show(text, failure, uiText.text("pages.list.try-later"), { retry: reload });
-    retry.hidden = Boolean(stepOf(failure));
-    retry.disabled = false;
-  };
-  const reload = async () => {
-    retry.disabled = true;
-    try { await loadList(); box.remove(); }
-    catch (next) { show(next); }
-  };
-  retry.textContent = uiText.text("pages.action.retry");
-  retry.addEventListener("click", reload);
-  show(error);
-  rowsEl.replaceChildren(box);
-}
+export const listFailed = (page: PagesPage, error: unknown, load: () => Promise<void>): void => showListFailure(page.rowsEl, error, {
+  empty: page.empty, title: uiText.text("pages.list.unreadable"), hint: uiText.text("pages.list.try-later"), retryLabel: uiText.text("pages.action.retry"),
+  signal: page.lifetime?.signal, load,
+});

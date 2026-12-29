@@ -51,6 +51,14 @@
     "notes.checklist.title": "Note checklist",
     "notes.checklist.pending": "Show pending only",
     "notes.checklist.done": "All notes are done.",
+    "notes.glance.title": "Notes at a glance",
+    "notes.glance.count": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "{count} note",
+        "other": "{count} notes"
+      }
+    },
     "notes.detail.title": "Current note",
     "notes.detail.select": "Select a note in the main view.",
     "notes.detail.loading": "Loading note…",

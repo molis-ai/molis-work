@@ -71,8 +71,12 @@ test("PPT actions share records, typed slides, colors and export", async t => {
   // A project named in the input is dropped before the handler: the presentation is made in the caller's own project, which b cannot read.
   const claimed = (await f.bound.invoke(actions.create, { project_id: "b" } as never)).presentation;
   assert.equal((await invoke("get", { id: claimed.id })).presentation.id, claimed.id);
-  await invoke("delete", { id: claimed.id });
+  await f.bound.invoke(actions.delete, { id: claimed.id, discard_version: claimed.version });
+  await assert.rejects(f.bound.invoke(actions.get, { id: claimed.id }), { code: "ppt.not_found" });
+  const createdVersion = presentation.version;
   presentation = (await invoke("update", { id, slides, color_primary: "#B34D32", color_background: "#FCFCFB", color_text: "#292A2E" })).presentation;
+  await assert.rejects(f.bound.invoke(actions.delete, { id, discard_version: createdVersion }), { code: "ppt.conflict" });
+  assert.equal((await f.bound.invoke(actions.get, { id })).presentation.version, presentation.version);
   assert.deepEqual(presentation.slides.map(slideContent),slides); assert.equal(presentation.color_primary,"#b34d32");
   const originalVersion=presentation.version;
   for (const [patch,code] of [[{color_primary:"red"},"actions.input_invalid"],[{slides:[]},"actions.input_invalid"],[{slides:[{id:"same"},{id:"same"}]},"ppt.invalid"],[{slides:[{bullets:[3]}]},"actions.input_invalid"]] as const) {

@@ -4,14 +4,18 @@ import { attentionSurfaceEntries, type AttentionPartition } from "@molis-ai/moli
 import { SurfaceCompositionService, type SurfaceComposePorts } from "@molis-ai/molis-work-service-surfaces";
 import type { SurfaceHomeDisplay } from "@molis-ai/molis-work-design-system";
 import { keepWhileReading, replaceHomeSlice } from "../apps/workbench/src/browser/home-slice.js";
-import { blockName, renderHome, renderPositionGroup } from "../apps/workbench/src/browser/project-home-render.js";
+import { newPen } from "../apps/workbench/src/browser/home/pieces.js";
+import { renderHome, renderPositionGroup } from "../apps/workbench/src/browser/project-home-render.js";
 import { pageTextForPacks, shippedPagePack, withPagePacks } from "./fixtures/page-text-packs.js";
 import { testPluginUuid } from "./fixtures/plugin-uuids.js";
 
 const owner = testPluginUuid("example.waiting");
 const when = "2026-11-08T08:00:00Z";
 const display = { owners: {}, rows: [] };
-const view = { since: null, readAt: when, settingsHref: () => "#" };
+const view = { since: null, readAt: when, settingsHref: () => "#", cells: {
+  editing: false, open: null, figures: new Map(), drawings: new Map(), pen: newPen(),
+  picture: () => "", media: () => "", frame: () => "", drawing: () => undefined, request: () => undefined,
+} };
 const empty: SurfaceHomeDisplay = { composed_by: "rules", corrections_revision: "0", revision: "r", groups: [], display };
 const clock = { from: when, to: when, now: when };
 
@@ -80,7 +84,9 @@ for (const locale of ["zh", "en", "ja"]) {
     const page = renderHome({ ...empty, groups: [{ kind: "plugin", owner_plugin_id: owner, state: "ok", items: [] }] }, new Map(), view);
     assert.ok(!page.margin.includes(text("workbench.home.no-sources")));
     assert.ok(renderHome(empty, new Map(), view).margin.includes(text("workbench.home.no-sources")));
-    assert.ok(!blockName({ kind: "plugin", plugin_id: owner }, {}).includes(owner));
+    const missing = renderHome({ ...empty, groups: [{ kind: "plugin", owner_plugin_id: owner, state: "unreadable", items: [] }] }, new Map(), view);
+    assert.ok(missing.margin.includes(text("workbench.home.plugin-name-unavailable")));
+    assert.ok(!missing.margin.replace(/<[^>]*>/gu, "").includes(owner));
   }));
 }
 

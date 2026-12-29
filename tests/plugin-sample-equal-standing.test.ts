@@ -295,7 +295,7 @@ test("PEQ-05: in a project the sample's declarations are the person's to use, an
   }
   const settings = await call<{ values: { key: string; value: unknown; source: string }[] }>("settings.read", { keys: ["greeting"] });
   assert.deepEqual(settings.values.map(({ key, value, source }) => ({ key, value, source })), [{ key: "greeting", value: "Hello", source: "provider_default" }]);
-  // Decision 130: a page shows what the sample declares, asking the platform and not the sample by name.
+  // Decision 132: a page shows what the sample declares, asking the platform and not the sample by name.
   const surfaces = async <O>(definition: { capability_id: string }, input: unknown) =>
     await home.host.actionClient(project.reference).invoke({ ...person, permissions: [...person.permissions, "dataset:read", "images:read"] }, { capability_id: definition.capability_id, provider_id: SURFACES_PROVIDER_ID }, input) as O;
   const { blocks } = await surfaces<{ blocks: SurfaceBlockOffer[] }>(surfaceCompositionActions.blocks, {});

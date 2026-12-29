@@ -1,5 +1,5 @@
 import type { Page, RefreshEvent } from "@molis-ai/molis-work-contracts/platform/refresh";
-import { afterPress, fixedVersionCell, isAbort, svgIcon } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { createRecordList, isAbort, showListFailure } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { itemsAfterSave, itemsForSave } from "@molis-ai/molis-work-plugin-sdk/merge";
 import { saveOnDraftFlush } from "@molis-ai/molis-work-plugin-sdk/page-drafts";
 import { createSaveWatcher, fieldAfterSave } from "@molis-ai/molis-work-plugin-sdk/page-work";
@@ -13,43 +13,6 @@ const DECK_FIELDS = ["title", "description", "color_primary", "color_background"
 const content = (slide: Slide) => JSON.stringify([slide.title.trim(), slide.bullets, slide.notes, slide.image ?? null, slide.chart ?? null, slide.copy_of ?? null]);
 const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 const sameSlide = (a: Slide, b: Slide) => content(a) === content(b);
-
-function fixedCell(record: DirectoryEntry): HTMLSpanElement {
-  return fixedVersionCell(record.fixed_ordinal, record.fixed_ordinal ? uiText.text("ppt.fixed.label", { version: record.fixed_ordinal }) : "");
-}
-
-function paintDirectoryRows(page: PptPage): void {
-  const { el, s } = page;
-  el.empty.hidden = s.directory.records.length > 0;
-  el.bench.querySelector<HTMLButtonElement>("[data-ppt-more]")!.hidden = s.directory.next === null;
-  if (s.directory.records.some(record => record.fixed_ordinal)) el.rowsEl.dataset.hasFixed = "";
-  else delete el.rowsEl.dataset.hasFixed;
-  el.rowsEl.replaceChildren();
-  s.directory.records.forEach((record) => {
-    const item = document.createElement("article");
-    item.className = "mw-stage-item creative-artifact-row";
-    const row = document.createElement("button");
-    row.type = "button";
-    row.className = "mw-stage-entry directory-list-row" + (s.selected?.id === record.id ? " is-selected" : "");
-    row.dataset.pptId = record.id;
-    row.setAttribute("aria-selected", String(s.selected?.id === record.id));
-    const leading = document.createElement("span");
-    leading.className = "mw-stage-leading";
-    const title = document.createElement("strong");
-    title.title = deckTitle(record.title);
-    title.textContent = deckTitle(record.title);
-    leading.append(title);
-    row.append(
-      leading,
-      textCell("plugin-stage-meta", firstLine(record.description)),
-      textCell("plugin-stage-fact", uiText.text("ppt.slides.count", { count: (record.slides || []).length })),
-      textCell("plugin-stage-meta", formatDirectoryDate(record.updated_at, uiText)),
-      fixedCell(record),
-    );
-    item.append(row);
-    el.rowsEl.append(item);
-  });
-}
 
 async function readListPage(page: PptPage, more: boolean, signal: AbortSignal): Promise<void> {
   const { directory } = page.s;
@@ -126,22 +89,22 @@ async function refreshDirectory(page: PptPage, { signal, target }: RefreshEvent)
 export function installList(page: PptPage): void {
   const { el, s } = page;
 
-  // A row drawn again under a press takes the click with it: the rows wait for the press to end.
-  const settled = afterPress(target => el.rowsEl.contains(target), page.host.scope.signal);
-  const drawRows = () => {
-    const top = el.list.scrollTop || 0;
-    paintDirectoryRows(page);
-    el.list.scrollTop = top;
-  };
-  page.renderList = () => settled(drawRows);
-
-  page.markSelected = (id) => {
-    el.list.querySelectorAll<HTMLElement>("[data-ppt-id]").forEach((row) => {
-      const on = row.dataset.pptId === id;
-      row.classList.toggle("is-selected", on);
-      row.setAttribute("aria-selected", String(on));
-    });
-  };
+  const rows = createRecordList<DirectoryEntry>({
+    list: el.list, rows: el.rowsEl, empty: el.empty, idKey: "pptId", signal: page.host.scope.signal,
+    records: () => s.directory.records, selected: () => s.selected?.id,
+    row: record => ({
+      title: deckTitle(record.title),
+      cells: [
+        textCell("plugin-stage-meta", firstLine(record.description)),
+        textCell("plugin-stage-fact", uiText.text("ppt.slides.count", { count: (record.slides || []).length })),
+        textCell("plugin-stage-meta", formatDirectoryDate(record.updated_at, uiText)),
+      ],
+      fixed: version => uiText.text("ppt.fixed.label", { version }),
+    }),
+    drawn: () => { el.bench.querySelector<HTMLButtonElement>("[data-ppt-more]")!.hidden = s.directory.next === null; },
+  });
+  page.renderList = rows.render;
+  page.markSelected = rows.markSelected;
 
   page.remember = (record) => {
     s.selected = record;
@@ -159,25 +122,9 @@ export function installList(page: PptPage): void {
   page.refresh = event => s.directory.read(() => refreshDirectory(page, event)).then(page.checkCharts);
 
   // A list that cannot be read says so where the list is, with a way to try again (the note lives in the editor).
-  page.listFailed = (error) => {
-    if (isAbort(error)) return;
-    el.empty.hidden = true;
-    const box = document.createElement("div");
-    box.className = "mw-empty mw-empty--error";
-    box.setAttribute("role", "alert");
-    box.innerHTML = `<span class="mw-empty__mark">${svgIcon("circle-alert")}</span><strong></strong><p></p>`;
-    const hint = box.querySelector("p")!;
-    box.querySelector("strong")!.textContent = uiText.text("ppt.list.failed-title");
-    const show = (failure: unknown) => molisWorkRequest.show(hint, failure, uiText.text("ppt.list.failed-hint"), { retry });
-    const retry = () => {
-      if (!box.isConnected) return;
-      const button = hint.querySelector<HTMLButtonElement>("[data-molis-failure-step]");
-      if (button) button.disabled = true;
-      void page.loadList().then(() => box.remove(), next => { if (box.isConnected && !isAbort(next)) show(next); });
-    };
-    show(error);
-    el.rowsEl.replaceChildren(box);
-  };
+  page.listFailed = error => showListFailure(el.rowsEl, error, {
+    empty: el.empty, title: uiText.text("ppt.list.failed-title"), hint: uiText.text("ppt.list.failed-hint"), signal: page.host.scope.signal, load: () => page.loadList(),
+  });
 }
 
 /** The slides on the page that differ from the ones in `before`: the person's edits since then (new ones included). */
@@ -233,6 +180,8 @@ function applyColors(page: PptPage, record: Ppt): void {
 function adopt(page: PptPage, read: Ppt, sent: Ppt, saved: Ppt): void {
   const { el, s } = page;
   const before = page.liveRecord(), next = afterSave(read, sent, before, saved);
+  // Pictures and charts can be saved without first editing a text field.
+  el.bench.removeAttribute("data-stage-new");
   // What the save kept from elsewhere reaches the fields the person is not typing in.
   if (next.title !== before.title) { el.titleInput.value = next.title; window.molisFit?.(el.titleInput); }
   if (next.description !== before.description) { el.descriptionInput.value = next.description; window.molisFit?.(el.descriptionInput); }
@@ -358,6 +307,7 @@ export function installEditor(page: PptPage): void {
 
   page.fillEditor = (record) => {
     if (s.selected && s.selected.id !== record.id) { s.closePicker?.(); page.closeOutline(); }
+    page.el.bench.removeAttribute("data-stage-new");
     resetEditorState(page);
     s.selected = s.read = record;
     if (!record.slides.some((slide) => slide.id === s.slideKey)) s.slideKey = record.slides[0]?.id || "";
@@ -389,6 +339,7 @@ export function installEditor(page: PptPage): void {
     s.autosave = null;
     s.slideKey = "";
     el.workspace.querySelector("[data-ppt-kept]")?.toggleAttribute("data-draft-kept", true);
+    el.bench.removeAttribute("data-stage-new");
     el.bench.setAttribute("data-expanded", "false");
     el.workspace.hidden = true;
     page.markSelected("");
@@ -407,6 +358,7 @@ export function installEditor(page: PptPage): void {
     const seq = s.editorSeq;
     // Any fresh edit clears a previous save failure (413, transient network error, conflict) so the editor never deadlocks.
     if (s.saveError) s.saveError = null;
+    page.el.bench.removeAttribute("data-stage-new");
     s.editRev += 1;
     saveWatcher.markDirty();
     if (s.selected) page.paintStatus(s.selected);

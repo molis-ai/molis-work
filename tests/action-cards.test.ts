@@ -4,7 +4,7 @@ import { ActionError, type ActionView } from "@molis-ai/molis-work-contracts/pla
 import { actionCardStatus, actionCardView, cardInputValues, actionErrorFromResponse, dismissActionCard, draftActionCard, runActionCard, sweepActionCard, type ActionCard, type ActionCardPorts, type CardAuthority } from "@molis-ai/molis-work-plugin-sdk";
 import { createTextReader } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { assertActionInput } from "@molis-ai/molis-work-kernel";
-import { offerWords } from "../horizontal/agent-host/dist/adapters/prologue-gateway-review.js";
+import { offerCard, offerWords } from "../horizontal/agent-host/dist/adapters/prologue-gateway-review.js";
 import { pagePack } from "./fixtures/page-text.js";
 
 /** A stored outcome as the Chinese page reads it. */
@@ -462,4 +462,17 @@ test("D27: validation while drafting cannot substitute another object, including
     await assert.rejects(draftActionCard("card", { reference, title: "Update", summary: "Report", input: { todo_item_id: "t1", title: "Report" }, missing },
       [view()], { ...k.ports, check: () => ({ todo_item_id: "t2", title: "Report" }) }), refused("invalid"));
   }
+});
+
+test("a card of several things takes objects, actions and figures by what each names, and refuses a shape that is none of them whole", () => {
+  const card = { title: "周六还差什么", summary: "人还差两位。" }, object = { subject_kind: "todo_item", subject_id: "t1" }, action = { capability_id: "todo.items.create", provider_id: "p", title: "记下", summary: "加一条" };
+  assert.deepEqual(offerCard({ ...card, items: [object, { ...action, input: { title: "x" } }, { plugin_id: "d", block_id: "tally", ...object }, action] }, key => key), { ...card, items: [
+    { kind: "object", subject: { kind: "todo_item", id: "t1" } },
+    { kind: "action", offer: { title: "记下", summary: "加一条", reference: { capability_id: "todo.items.create", provider_id: "p" }, input: { title: "x" } } },
+    { kind: "figure", plugin_id: "d", block_id: "tally", subject: { kind: "todo_item", id: "t1" } },
+    { kind: "action", offer: { title: "记下", summary: "加一条", reference: { capability_id: "todo.items.create", provider_id: "p" }, input: {} } }] });
+  for (const items of [[object], [object, {}], [object, "t1"], [object, { block_id: "tally" }], [object, { capability_id: "todo.items.create" }], "t1"])
+    assert.throws(() => offerCard({ ...card, items }, key => key), { code: "actions.input_invalid" }, JSON.stringify(items));
+  assert.equal(offerCard({ ...card, items: Array(9).fill(object) }, key => key).items.length, 9, "how many it holds is the person's to say");
+  assert.throws(() => offerCard({ ...card, ...action, items: [object, object] }, key => key), { code: "actions.input_invalid" }, "one suggestion and a card at once says neither");
 });

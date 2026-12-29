@@ -169,16 +169,6 @@ export function pathLabel(path: readonly string[]): string {
   return path.join("/");
 }
 
-/**
- * Identity for map keys and comparisons.
- *
- * The separator is a newline, which `parseFilePath` refuses inside a segment,
- * so two different paths can never collide on one key.
- */
-export function pathKey(path: readonly string[]): string {
-  return path.join("\n");
-}
-
 /* ------------------------------------------------------------------ *
  * File snapshots and selections
  * ------------------------------------------------------------------ */

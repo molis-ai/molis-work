@@ -113,6 +113,54 @@ test("a chart adopts new figures only on refresh and the final version keeps wha
   await shot("finalized");
 });
 
+test("a presentation changed elsewhere during discard is kept and the dialog reports the conflict", { timeout: 90_000 }, async t => {
+  const b = await slides(t);
+  if (!b) return;
+  const { frame, web, projectId } = b;
+  await b.open();
+  await frame.click("[data-ppt-back]");
+  await frame.click(".mw-page-head [data-ppt-new]");
+  await frame.waitFor("document.querySelector('[data-stage-discard-new]')?.checkVisibility()");
+  const id = await frame.evaluate<string>("document.querySelector('[data-ppt-id][aria-selected=true]').dataset.pptId");
+  const url = `/projects/${projectId}/api/plugins/${PPT}/ppt/${id}`;
+  const { presentation: original } = await web.get<{ presentation: { version: number } }>(url);
+  await frame.click("[data-stage-discard-new]");
+  await frame.waitFor("document.querySelector('[data-ppt-confirm]').open");
+  await web.post(url, { title: "项目进展" });
+  // The editor has already adopted the other writer's change by the time the person confirms.
+  await frame.waitFor("document.querySelector('[data-ppt-title]').value === '项目进展' && !document.querySelector('[data-stage-discard-new]').checkVisibility()");
+  await frame.click("[data-ppt-confirm] [data-confirm-ok]");
+  await frame.waitFor("document.querySelector('[data-ppt-confirm] [role=alert]')?.checkVisibility()");
+  await frame.click("[data-ppt-confirm] [value=cancel]");
+  await frame.waitFor("!document.querySelector('[data-ppt-confirm]').open");
+  // The same confirmation could already have been in flight when the external write committed.
+  await assert.rejects(web.post(url + "/delete", { discard_version: original.version }), { status: 409, code: "ppt.conflict" });
+  assert.equal((await web.get<{ presentation: { title: string } }>(url)).presentation.title, "项目进展");
+});
+
+test("a picture as the first edit keeps the deck and retires the discard action", { timeout: 90_000 }, async t => {
+  const b = await slides(t);
+  if (!b) return;
+  const { frame, choose, deckId } = b;
+  await b.open();
+  await frame.click("[data-ppt-back]");
+  await frame.click(".mw-page-head [data-ppt-new]");
+  const discard = "document.querySelector('[data-stage-discard-new]').checkVisibility()";
+  const image = "document.querySelector('.ppt-card .ppt-picture')?.naturalWidth === 640";
+  await frame.waitFor(discard);
+  await frame.click("[data-ppt-image-pick]");
+  await frame.waitFor("document.querySelector('[data-ppt-picture-document]').options.length === 2");
+  await choose("[data-ppt-picture-document]", "观影指南");
+  await frame.waitFor("document.querySelector('.ppt-picture-choice[aria-checked=true] img')?.complete");
+  await frame.click("[data-ppt-picture-dialog] [type=submit]");
+  await frame.waitFor(image);
+  assert.equal(await frame.evaluate(discard), false);
+  await frame.click("[data-ppt-back]");
+  await frame.click(`[data-ppt-id]:not([data-ppt-id="${deckId}"])`);
+  await frame.waitFor(image);
+  assert.equal(await frame.evaluate(discard), false);
+});
+
 test("a picture comes from a document or this computer, shows on the card and on stage, and leaves with its remove button", { timeout: 240_000 }, async t => {
   const b = await slides(t);
   if (!b) return;

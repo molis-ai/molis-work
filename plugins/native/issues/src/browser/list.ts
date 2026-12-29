@@ -1,6 +1,6 @@
 import type { IssueListResult } from "../store.js";
 import { afterPress, isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
-import { dateArg, escapeHtml as esc } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { dateArg, escapeHtml as esc, formatDirectoryDate } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { issueNoteText } from "./note.js";
 import type { IssuesPage, IssueSummary, Pending } from "./types.js";
 
@@ -31,7 +31,7 @@ export function installList(page: IssuesPage): void {
     const time = dateArg(iso, "time");
     return minutes < 1 ? t.text("issues.when.now") : minutes < 60 ? t.text("issues.when.minutes-ago", { count: minutes })
       : date.getTime() >= today ? t.text("issues.when.today", { time }) : date.getTime() >= yesterday.getTime() ? t.text("issues.when.yesterday", { time })
-      : t.text("issues.when.date", { date: dateArg(iso, "month-day") });
+      : formatDirectoryDate(iso, t);
   };
   // A saved row is a record that opens on its own (`ui.search_row`, the object tabs); a capture's row opens only here.
   const row = (id: string, title: string, meta: string, wait?: Wait) =>

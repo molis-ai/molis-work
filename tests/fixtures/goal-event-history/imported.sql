@@ -651,6 +651,21 @@ CREATE TABLE home_layouts_replica_outbox (key TEXT PRIMARY KEY, through_seq INTE
 CREATE TABLE home_layouts_replica_reasserts (key TEXT PRIMARY KEY, through_seq INTEGER NOT NULL, held INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE home_layouts_replica_resolutions (id INTEGER PRIMARY KEY AUTOINCREMENT, key TEXT NOT NULL, choice TEXT NOT NULL, local_json TEXT NOT NULL, remote_json TEXT NOT NULL);
 CREATE TABLE home_layouts_replica_state (id INTEGER PRIMARY KEY CHECK(id=1), device TEXT NOT NULL, cursor INTEGER NOT NULL DEFAULT 0, applying INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE home_pieces (
+    actor_id TEXT NOT NULL,
+    piece_id TEXT NOT NULL,
+    content_json TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    PRIMARY KEY (actor_id, piece_id)
+  );
+CREATE TABLE home_pieces_replica_changes (seq INTEGER PRIMARY KEY AUTOINCREMENT, key TEXT NOT NULL);
+CREATE TABLE home_pieces_replica_conflicts (key TEXT PRIMARY KEY, event TEXT NOT NULL, reason TEXT NOT NULL, waiting INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE home_pieces_replica_extras (key TEXT PRIMARY KEY, json TEXT NOT NULL);
+CREATE TABLE home_pieces_replica_heads (key TEXT PRIMARY KEY, revision INTEGER NOT NULL);
+CREATE TABLE home_pieces_replica_outbox (key TEXT PRIMARY KEY, through_seq INTEGER NOT NULL, operation TEXT NOT NULL);
+CREATE TABLE home_pieces_replica_reasserts (key TEXT PRIMARY KEY, through_seq INTEGER NOT NULL, held INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE home_pieces_replica_resolutions (id INTEGER PRIMARY KEY AUTOINCREMENT, key TEXT NOT NULL, choice TEXT NOT NULL, local_json TEXT NOT NULL, remote_json TEXT NOT NULL);
+CREATE TABLE home_pieces_replica_state (id INTEGER PRIMARY KEY CHECK(id=1), device TEXT NOT NULL, cursor INTEGER NOT NULL DEFAULT 0, applying INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE idempotency_records (
           project_id TEXT NOT NULL REFERENCES project_root(project_id) ON DELETE CASCADE,
           actor_id TEXT NOT NULL,
@@ -1103,6 +1118,7 @@ CREATE INDEX guidance_entries_project_idx ON guidance_entries(project_id, positi
 CREATE INDEX guidance_proposals_project_idx ON guidance_proposals(project_id, created_at, proposal_id);
 CREATE INDEX guidance_revisions_project_idx ON guidance_revisions(project_id, guidance_id, revision DESC);
 CREATE INDEX home_layouts_replica_changes_key ON home_layouts_replica_changes(key);
+CREATE INDEX home_pieces_replica_changes_key ON home_pieces_replica_changes(key);
 CREATE INDEX input_bindings_active_goal_idx ON input_bindings(goal_id, created_at, binding_id) WHERE state != 'inactive';
 CREATE INDEX listener_deliveries_recovery_idx
       ON listener_deliveries(source_id, state, updated_at, raw_event_id);
@@ -1168,6 +1184,9 @@ CREATE TRIGGER artifacts_sync_identity_update AFTER UPDATE ON artifacts WHEN NEW
 CREATE TRIGGER artifacts_sync_version_delete AFTER DELETE ON artifact_versions WHEN OLD.visibility='library' AND (SELECT project_id FROM artifacts WHERE artifact_id=OLD.artifact_id AND visibility='library') IS NOT NULL AND NOT EXISTS (SELECT 1 FROM artifacts WHERE artifact_id=OLD.artifact_id AND visibility='library' AND kept_by_owner=1) AND OLD.content_kind='reference' AND OLD.content_ref IS NOT NULL AND OLD.content_ref<>OLD.version_uuid AND OLD.content_ref NOT GLOB 'unavailable://*' BEGIN INSERT INTO artifacts_replica_changes(key) SELECT json_array((SELECT project_id FROM artifacts WHERE artifact_id=OLD.artifact_id AND visibility='library'),'artifact',OLD.artifact_id) WHERE (SELECT applying FROM artifacts_replica_state WHERE id=1)=0 AND (1=1); END;
 CREATE TRIGGER artifacts_sync_version_insert AFTER INSERT ON artifact_versions WHEN NEW.visibility='library' AND (SELECT project_id FROM artifacts WHERE artifact_id=NEW.artifact_id AND visibility='library') IS NOT NULL AND NOT EXISTS (SELECT 1 FROM artifacts WHERE artifact_id=NEW.artifact_id AND visibility='library' AND kept_by_owner=1) AND NEW.content_kind='reference' AND NEW.content_ref IS NOT NULL AND NEW.content_ref<>NEW.version_uuid AND NEW.content_ref NOT GLOB 'unavailable://*' AND EXISTS (SELECT 1 FROM artifact_versions v WHERE v.artifact_id=NEW.artifact_id AND v.visibility='library' AND v.supersedes_version IS NULL AND v.content_kind='reference' AND v.content_ref IS NOT NULL AND v.content_ref<>v.version_uuid AND v.content_ref NOT GLOB 'unavailable://*') BEGIN INSERT INTO artifacts_replica_changes(key) SELECT json_array((SELECT project_id FROM artifacts WHERE artifact_id=NEW.artifact_id AND visibility='library'),'artifact',NEW.artifact_id) WHERE (SELECT applying FROM artifacts_replica_state WHERE id=1)=0 AND (1=1); END;
 CREATE TRIGGER artifacts_sync_version_update AFTER UPDATE ON artifact_versions WHEN NEW.visibility='library' AND (SELECT project_id FROM artifacts WHERE artifact_id=NEW.artifact_id AND visibility='library') IS NOT NULL AND NOT EXISTS (SELECT 1 FROM artifacts WHERE artifact_id=NEW.artifact_id AND visibility='library' AND kept_by_owner=1) AND NEW.content_kind='reference' AND NEW.content_ref IS NOT NULL AND NEW.content_ref<>NEW.version_uuid AND NEW.content_ref NOT GLOB 'unavailable://*' AND EXISTS (SELECT 1 FROM artifact_versions v WHERE v.artifact_id=NEW.artifact_id AND v.visibility='library' AND v.supersedes_version IS NULL AND v.content_kind='reference' AND v.content_ref IS NOT NULL AND v.content_ref<>v.version_uuid AND v.content_ref NOT GLOB 'unavailable://*') BEGIN INSERT INTO artifacts_replica_changes(key) SELECT json_array((SELECT project_id FROM artifacts WHERE artifact_id=NEW.artifact_id AND visibility='library'),'artifact',NEW.artifact_id) WHERE (SELECT applying FROM artifacts_replica_state WHERE id=1)=0 AND (1=1); END;
+CREATE TRIGGER home_pieces_delete AFTER DELETE ON home_pieces BEGIN INSERT INTO home_pieces_replica_changes(key) SELECT json_array((SELECT project_id FROM project_root),'home_pieces',OLD.piece_id) WHERE (SELECT applying FROM home_pieces_replica_state WHERE id=1)=0 AND ((SELECT count(*) FROM project_root)=1); END;
+CREATE TRIGGER home_pieces_insert AFTER INSERT ON home_pieces BEGIN INSERT INTO home_pieces_replica_changes(key) SELECT json_array((SELECT project_id FROM project_root),'home_pieces',NEW.piece_id) WHERE (SELECT applying FROM home_pieces_replica_state WHERE id=1)=0 AND ((SELECT count(*) FROM project_root)=1); END;
+CREATE TRIGGER home_pieces_update AFTER UPDATE ON home_pieces BEGIN INSERT INTO home_pieces_replica_changes(key) SELECT json_array((SELECT project_id FROM project_root),'home_pieces',NEW.piece_id) WHERE (SELECT applying FROM home_pieces_replica_state WHERE id=1)=0 AND ((SELECT count(*) FROM project_root)=1); END;
 CREATE TRIGGER process_items_sync_identity_delete AFTER DELETE ON artifacts WHEN OLD.visibility='internal' AND OLD.kept_by_owner=0 BEGIN INSERT INTO process_items_replica_changes(key) SELECT json_array(OLD.project_id,'process_item',OLD.artifact_id) WHERE (SELECT applying FROM process_items_replica_state WHERE id=1)=0 AND (1=1); END;
 CREATE TRIGGER process_items_sync_identity_insert AFTER INSERT ON artifacts WHEN NEW.visibility='internal' AND NEW.kept_by_owner=0 BEGIN INSERT INTO process_items_replica_changes(key) SELECT json_array(NEW.project_id,'process_item',NEW.artifact_id) WHERE (SELECT applying FROM process_items_replica_state WHERE id=1)=0 AND (1=1); END;
 CREATE TRIGGER process_items_sync_identity_update AFTER UPDATE ON artifacts WHEN NEW.visibility='internal' AND NEW.kept_by_owner=0 BEGIN INSERT INTO process_items_replica_changes(key) SELECT json_array(NEW.project_id,'process_item',NEW.artifact_id) WHERE (SELECT applying FROM process_items_replica_state WHERE id=1)=0 AND (1=1); END;

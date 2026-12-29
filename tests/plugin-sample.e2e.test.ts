@@ -878,7 +878,7 @@ test("clean developer projects use the packed public SDK from the CLI scaffold t
     assert.equal(repositoryResult.installation.state, "uninstalled");
     assert.equal(repositoryResult.health.ok, true);
     assert.equal(repositoryResult.poll.ok, true);
-    assert.deepEqual(repositoryResult.pages, ["workbench", "checklist", "detail"].map(surface => ({
+    assert.deepEqual(repositoryResult.pages, ["workbench", "checklist", "detail", "glance"].map(surface => ({
       contribution_id: sampleManifest.ui.contributions[0], surface,
     })));
 

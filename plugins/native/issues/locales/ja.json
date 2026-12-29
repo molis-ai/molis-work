@@ -112,7 +112,6 @@
     "issues.via.assistant": "自動整理",
     "issues.via.manual": "手動記録",
     "issues.via.mcp": "外部クライアント",
-    "issues.when.date": "{date}",
     "issues.when.minutes-ago": {
       "plural_arg": "count",
       "forms": {

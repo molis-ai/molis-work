@@ -1,3 +1,4 @@
+import { PLACEMENT_LINE_STYLES } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { PAGES_TONES } from "./schema-attrs.js";
 
 const CALLOUT_TONE_RULES = PAGES_TONES.map((tone) => `
@@ -110,7 +111,7 @@ const PAGES_BAR_STYLES = `
 
 /** The outer block already supplies a title, close button and sheet. The plugin owns the inset and scroll area. */
 
-const PAGES_BASE_STYLES = `
+const PAGES_BASE_STYLES = `${PLACEMENT_LINE_STYLES}
   .pages-peer-selection { background: var(--hue-cyan-soft); }
   .pages-peer-caret { position: relative; display: inline-block; width: 0; height: 1em; border-inline-start: 2px solid var(--hue-cyan); vertical-align: baseline; pointer-events: none; }
   .pages-peer-caret::before { content: attr(aria-label); position: absolute; inset-block-end: 100%; inset-inline-start: -2px; white-space: nowrap; background: var(--hue-cyan-soft); color: var(--ink); font-size: 11px; padding-inline: .3em; }
@@ -381,8 +382,6 @@ const PAGES_BASE_STYLES = `
   :is([data-pages-star-editor], .pages-star).is-on { color: var(--ink); svg { fill: currentColor; } }
   .plugin-stage-list .mw-empty { max-width: min(100%, 30em); padding: 8px 8px 16px; }
   .pages-search-empty { margin: 0 0 12px; font-size: 12px; color: var(--muted); }
-  .pages-placement-line { margin: 2px 0 10px; }
-  [data-pages-empty]:not([hidden]) ~ .pages-placement-line { display: none; }
   .pages-doc-row {
     display: flex; align-items: center; border-radius: 8px;
     transition: background-color 130ms var(--ease-quint),

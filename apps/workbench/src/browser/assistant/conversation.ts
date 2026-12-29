@@ -17,6 +17,7 @@ import { answerSources, materialKindLabel } from "./side-context.js";
 import type { createSideKit } from "./side-kit.js";
 import { el, keyed, placer, setText, workApiPath } from "./stage.js";
 import type { TerminalPane } from "./terminal.js";
+import { createWorkCards } from "./work-cards.js";
 import type { Api, Card, Host, Put, Question, ReadText, RecordElement, Review, Round, Session, StableReply, Subject, View } from "./types.js";
 
 // CUI-03 and D-41 measure the laid out message, independent of script or line count.
@@ -194,6 +195,10 @@ interface Options {
   reading: (reports: ReadonlyMap<string, readonly string[]>) => ReadingContext;
   /** A thing that came with a message: looked at or opened, as the person chose for this project. */
   openGiven: (subject: Subject, trigger: HTMLElement) => Promise<void> | void;
+  /** The objects of the conversation, for a card that holds several of them. */
+  objects: Parameters<typeof createWorkCards>[0]["objects"];
+  inPartition: (project: string, path: string) => string;
+  fold: () => void;
   /** Sends a new message that asks for this material to be opened. */
   readAgain: (material: AssistantMaterial, title: string) => void;
   when: (iso: string) => string;
@@ -324,7 +329,7 @@ function createCardRenderer(
     [...parent.children as HTMLCollectionOf<HTMLElement>].forEach((child) => { if (child.dataset.card && !shown.some((card) => card.card_id === child.dataset.card)) child.remove(); });
     shown.forEach((card) => placeCard(parent, work, card, put));
   };
-  return { pageCard, placeCard, renderCards };
+  return { pageCard, placeCard, renderCards, renderCard };
 }
 
 function renderRoundHeader(
@@ -575,7 +580,9 @@ export function createConversation(options: Options) {
       paintReading(line, renderUnsettled({ state: "settled", happened: at.step.settled === "completed", text: settledWords(at.step.settled as "completed" | "failed", at.step.target), action: goOnAction() })); put(line);
     }
   };
-  const { pageCard, placeCard, renderCards } = createCardRenderer(options, drawn, () => scrollOwner()?.release());
+  const { pageCard: ofPage, placeCard, renderCards, renderCard } = createCardRenderer(options, drawn, () => scrollOwner()?.release());
+  const workCards = createWorkCards({ session, api, host, readText, renderCard, render: options.render, fold: options.fold, showWorkError, inPartition: options.inPartition, objects: options.objects });
+  const pageCard = (card: Card) => !workCards.holds(card) && ofPage(card);
   const renderRound = (work: AssistantWork, round: Round, live = false) => {
     const node = keyed(thread, "data-round", round.run_id, () => el("section", "assistant-round")), put = placer(node);
     const { update, opening, entries, reports } = collectRoundEntries(node, round, session.view);
@@ -644,12 +651,13 @@ export function createConversation(options: Options) {
     if (taken) put(taken);
     slot("after", parts.after); slot("memory", memoryAck(run, session.view, session.project?.title));
     putQuestions(node, work, round.awaiting_input, () => round.run_id, put);
-    renderCards(node, work, (session.view?.cards || []).filter((card) => card.run_id === round.run_id && !pageCard(card)), put);
+    renderCards(node, work, (session.view?.cards || []).filter((card) => card.run_id === round.run_id && !workCards.holds(card) && !pageCard(card)), put);
+    workCards.render(node, work, round.run_id, put);
     return node;
   };
   const reset = () => {
     if (!session.signal.aborted && session.works.some(work => work.work_id === session.curId)) flushQuestions();
     releaseQuestions(); receipts.release(thread); connection.reset(); sources.reset(); clearBubble(); folds.reset(); session.justSent = undefined;
   };
-  return { reset, dispose: () => { reset(); pending.clear(); sources.dispose(); scrollOwner()?.dispose(); }, refreshSources: sources.refresh, saveRound, forgetQuestions, pending, removeReview, showObject, bindReviewCode, scrollOwner, nearBottom, pageCard, placeCard, appendReply, renderRound, putReviews, putBelow, putUnsettled, openOnItsPage, materialTitle, materialGlyph, materialWhere: (round: Round, index: number) => sources.location(round, index), sidePanelHere, readBack: sources.readBack, EXPIRED_IMAGE, releaseQuestions, drawn, bindText };
+  return { reset, dispose: () => { reset(); pending.clear(); workCards.dispose(); sources.dispose(); scrollOwner()?.dispose(); }, refreshSources: sources.refresh, refreshWorkCards: workCards.refresh, saveRound, forgetQuestions, pending, removeReview, showObject, bindReviewCode, scrollOwner, nearBottom, pageCard, placeCard, appendReply, renderRound, putReviews, putBelow, putUnsettled, openOnItsPage, materialTitle, materialGlyph, materialWhere: (round: Round, index: number) => sources.location(round, index), sidePanelHere, readBack: sources.readBack, EXPIRED_IMAGE, releaseQuestions, drawn, bindText };
 }

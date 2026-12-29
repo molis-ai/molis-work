@@ -1,16 +1,12 @@
-export const PPT_STYLES = `
+import { RECORD_LIST_STYLES } from "@molis-ai/molis-work-plugin-sdk/ui";
+
+export const PPT_STYLES = `${RECORD_LIST_STYLES}
   [data-ppt=workbench] { --plugin-tint: var(--ink-soft); }
-  .creative-artifact-row { display: flex; align-items: center; min-width: 0; }
-  body.immersive-workbench .creative-artifact-row > .mw-stage-entry { flex: 1 1 auto; min-width: 0; width: auto; }
   /* The facts of a row stand under each other from deck to deck: what it is about, how many slides, when, the fixed version. */
   @container plugin-stage (min-width: 761px) {
     body.immersive-workbench [data-ppt-rows] .mw-stage-entry { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) 4.5rem 4.5rem; }
     body.immersive-workbench [data-ppt-rows][data-has-fixed] .mw-stage-entry { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) 4.5rem 4.5rem 7rem; }
   }
-  [data-ppt-rows]:not([data-has-fixed]) .mw-entry-status[aria-hidden] { display: none; }
-  [data-ppt-rows] .mw-stage-entry .mw-entry-status { justify-self: start; }
-  .ppt-placement-line { margin: 2px 0 10px; }
-  [data-ppt-empty]:not([hidden]) ~ .ppt-placement-line { display: none; }
   .plugin-stage-list .mw-empty { max-width: min(100%, 30em); padding: 8px 8px 16px; }
 
   [data-ppt-stage-workspace] > .plugin-stage-detail-bar { position: relative; min-width: 0; max-width: 100%; flex-wrap: wrap; }
@@ -41,6 +37,8 @@ export const PPT_STYLES = `
   [data-ppt=workbench] textarea.mw-input { resize: none; line-height: 1.5; }
   .ppt-field { display: grid; gap: 8px; font-size: 12px; color: var(--muted); }
 
+  .ppt-style > summary { width: fit-content; cursor: pointer; }
+  .ppt-style[open] > summary svg { transform: rotate(180deg); }
   .ppt-colors { display: flex; flex-wrap: wrap; gap: 12px 24px; margin-block-start: 12px; font-size: 12px; color: var(--muted); }
   .ppt-color-field { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
   .ppt-swatches { display: flex; flex-wrap: wrap; gap: 8px; }

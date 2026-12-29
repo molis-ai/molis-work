@@ -7,6 +7,7 @@
     "ppt.action.delete": "Delete",
     "ppt.action.new": "New presentation",
     "ppt.action.reload": "Reload",
+    "ppt.action.discard-new": "Discard…",
     "ppt.actions.invalid-outline": "The model returned an invalid slide outline. Its full reply follows.",
     "ppt.actions.model-unavailable-permission": "You don’t have permission to create outlines with AI.",
     "ppt.actions.pages-unavailable": "No document source is available. Check your access or paste the text directly.",
@@ -41,6 +42,7 @@
     "ppt.empty.hint": "Create a presentation to edit slides one by one or generate them from text or a document.",
     "ppt.empty.title": "No presentations yet",
     "ppt.error.color-invalid": "Enter a six-digit color code, such as #336699.",
+    "ppt.error.discard-changed": "The presentation has changed and was kept. Review the latest version.",
     "ppt.error.conflict": "This presentation changed elsewhere. Copy the edits you want to keep, then reload and save.",
     "ppt.error.destination-conflict": "The destination has a different copy of this presentation. It wasn’t overwritten.",
     "ppt.error.fixed-required": "Choose a fixed version of the presentation you can open.",
@@ -309,6 +311,7 @@
     "ppt.chart.detached-refresh": "This chart isn’t linked to a table and can’t be refreshed. Choose new data.",
     "ppt.final.changed": "The presentation changed elsewhere. Review the latest content before saving a fixed version.",
     "ppt.slide.visual-gone": "The image or chart on “{title}” was removed elsewhere. Your text has been kept.",
-    "ppt.error.seen-changed": "The presentation changed after it was read. Reload it before saving a fixed version."
+    "ppt.error.seen-changed": "The presentation changed after it was read. Reload it before saving a fixed version.",
+    "ppt.style.colors": "Colors"
   }
 }

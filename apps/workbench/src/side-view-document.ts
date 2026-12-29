@@ -10,7 +10,7 @@ import { CONTROL_CLIENT_SCRIPT as UI_REQUEST_CLIENT_SCRIPT } from "./browser-ass
 import { ACCOUNT_REGISTRATION_BODY, renderWorkbenchDocument } from "./document-shell.js";
 import { renderLanguageHead } from "./language-resource.js";
 import { pluginSurfaceClients } from "./plugin-workbench.js";
-import { hostSurfaceDirectory, pluginDirectoryFor, sideEntries } from "./plugin-catalog.js";
+import { hostSurfaceDirectory, panelEntries, pluginDirectoryFor, sideEntries } from "./plugin-catalog.js";
 import { pluginSideTab, type SideTab } from "./side-panel.js";
 import { knowledgeClientTag } from "./settings-capability-tabs.js";
 import { appearanceClientTag, appearanceHead, renderAppearanceNotice, type WorkbenchAppearance } from "./settings-appearance.js";
@@ -60,6 +60,8 @@ export interface SideViewDocumentInput {
   readonly accountRegistration?: boolean;
   readonly projectPluginId: string;
   readonly viewId: string;
+  /** The side panel, or a block of the home: the same document, on another of the plugin's declared places. */
+  readonly slot?: "side" | "home";
   readonly projectId: string;
   readonly routePrefix: string;
   readonly enabled: readonly ProjectPluginId[];
@@ -79,8 +81,8 @@ export function sideViewPlaceKey(plugin: string, view: string): string {
 
 export function renderSideViewDocument(input: SideViewDocumentInput): string | null {
   const directory = pluginDirectoryFor(input.directory);
-  const view = sideEntries(input.enabled, directory).find(entry => entry.plugin_id === input.projectPluginId && entry.view_id === input.viewId);
-  if (!view) return renderSideEnableDocument(input, directory);
+  const slot = input.slot ?? "side", view = panelEntries(slot, input.enabled, directory).find(entry => entry.plugin_id === input.projectPluginId && entry.view_id === input.viewId);
+  if (!view) return slot === "side" ? renderSideEnableDocument(input, directory) : null;
   const source = input.resolve?.(view);
   if (!source) return null;
   const registered = pluginSurfaceClients().find(entry => entry.plugin_id === view.plugin_id);
@@ -95,7 +97,7 @@ export function renderSideViewDocument(input: SideViewDocumentInput): string | n
     installed: source?.projection ? { owner: view.plugin_id, page: source.projection } : undefined,
   });
   const sideConfig = { routePrefix: input.routePrefix, projectId: input.projectId, surfaceClient: { ...pluginFrameDeclarations(directory.find(entry => entry.plugin_id === view.plugin_id)?.ui), ...surfaceClient,
-    placeKey: sideViewPlaceKey(view.plugin_id, view.view_id) } };
+    placeKey: slot === "side" ? sideViewPlaceKey(view.plugin_id, view.view_id) : `home:${view.plugin_id}/${view.view_id}` } };
   return renderWorkbenchDocument({
     lang: input.lang,
     title: `${view.title} · Molis Work`,

@@ -195,14 +195,17 @@ export function captureRuntimeStageOwner(
     installation: identity, packaged: hasPackage(record), producer: JSON.stringify([scope, identity.install_id, identity.installation_generation, identity.manifest_digest, grants]), view, assertCurrent };
 }
 
+/** The places beside the main stage a plugin may draw in: the side panel, its settings page, and the person's home. */
+export type PanelSlot = "side" | "settings" | "home";
+
 /** Auxiliary views bind their own live contribution, including plugins without a main stage. */
-export function runtimePanelView(platform: Parameters<typeof captureRuntimeStageOwner>[0], entry: StageEntry, slot: "side" | "settings", viewId: string) {
+export function runtimePanelView(platform: Parameters<typeof captureRuntimeStageOwner>[0], entry: StageEntry, slot: PanelSlot, viewId: string) {
   const declaration = entry.manifest.ui.views?.find(view => view.view_id === viewId && view.slot === slot);
   if (!declaration) return;
   const contribution = viewContributionId(entry.manifest, declaration);
   const owner = captureRuntimeStageOwner(platform, "project", entry, contribution);
   if (!owner || slot === "settings" && owner.view.descriptor.kind !== "settings-page") return;
-  const target_slot_id = slot === "side" ? "workbench.side" : "workbench.settings";
+  const target_slot_id = `workbench.${slot}` as const;
   const panels = owner.view.descriptor.surfaces?.filter(item => item.target_slot_id === target_slot_id && item.format === "declarative-html") ?? [];
   const surface = panels.find(item => item.surface_id === viewId) ?? (panels.length === 1 ? panels[0] : undefined);
   if (surface) return { owner, mount: { contribution_id: contribution, surface: surface.surface_id, target_slot_id } };

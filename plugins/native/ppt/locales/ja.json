@@ -7,6 +7,7 @@
     "ppt.action.delete": "削除",
     "ppt.action.new": "新規プレゼンテーション",
     "ppt.action.reload": "再読み込み",
+    "ppt.action.discard-new": "作成を取り消す…",
     "ppt.actions.invalid-outline": "モデルの回答がスライドのアウトライン形式に合いませんでした。以下が回答の全文です。",
     "ppt.actions.model-unavailable-permission": "AI でアウトラインを作成する権限がありません。",
     "ppt.actions.pages-unavailable": "利用できる文書の提供元がありません。アクセス権を確認するか、文章を直接貼り付けてください。",
@@ -41,6 +42,7 @@
     "ppt.empty.hint": "プレゼンテーションを新規作成すると、スライドを 1 枚ずつ編集したり、テキストや文書から作成したりできます。",
     "ppt.empty.title": "プレゼンテーションがまだありません",
     "ppt.error.color-invalid": "色は #336699 のような形式で指定してください。",
+    "ppt.error.discard-changed": "プレゼンテーションが変更されたため、削除しませんでした。最新の内容を確認してください。",
     "ppt.error.conflict": "このプレゼンテーションは別の場所で更新されました。残したい変更をコピーしてから、再読み込みして保存してください。",
     "ppt.error.destination-conflict": "移動先に内容の異なる同じプレゼンテーションがあるため、上書きしませんでした。",
     "ppt.error.fixed-required": "このプレゼンテーションの固定版のうち、開けるものを選んでください。",
@@ -282,6 +284,7 @@
     "ppt.chart.detached-refresh": "このグラフはデータ表と連携していないため更新できません。データを選び直してください。",
     "ppt.final.changed": "別の場所でプレゼンテーションが更新されました。固定版を保存する前に最新の内容を確認してください。",
     "ppt.slide.visual-gone": "「{title}」の画像またはグラフは別の場所で取り外されました。入力した文章はそのまま残っています。",
-    "ppt.error.seen-changed": "読み込んだあとにプレゼンテーションが変更されました。読み込み直してから固定版を保存してください。"
+    "ppt.error.seen-changed": "読み込んだあとにプレゼンテーションが変更されました。読み込み直してから固定版を保存してください。",
+    "ppt.style.colors": "配色"
   }
 }

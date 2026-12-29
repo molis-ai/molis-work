@@ -56,6 +56,7 @@ async function createDeck(page: PptPage): Promise<void> {
   if (page.s.editRev !== left && !await leaveDeck(page)) return;
   page.s.slideKey = payload.presentation.slides[0]?.id || "";
   page.fillEditor(payload.presentation);
+  page.el.bench.setAttribute("data-stage-new", "");
   page.placed({ verb: "created", title: deckTitle(payload.presentation.title), object: { kind: "presentation", id: payload.presentation.id } });
 }
 
@@ -160,16 +161,21 @@ async function exportDeck(page: PptPage, button: HTMLElement): Promise<void> {
   await downloadExport(page, seq, open, new Blob([exported.content], { type: exported.mime_type }), exported.filename, uiText.text("ppt.export.json-format"));
 }
 
-async function deleteDeck(page: PptPage): Promise<void> {
-  const { s } = page, seq = s.editorSeq, id = s.selected?.id;
-  if (!id) return;
-  const same = () => seq === s.editorSeq && s.selected?.id === id;
+async function deleteDeck(page: PptPage, found: HTMLElement): Promise<void> {
+  const { s } = page, seq = s.editorSeq, deck = s.selected;
+  if (!deck) return;
+  const discard = found.hasAttribute("data-stage-discard-new");
+  const same = () => seq === s.editorSeq && s.selected?.id === deck.id && (!discard || page.el.bench.hasAttribute("data-stage-new"));
   const deleted = await page.ask(uiText.text("ppt.dialog.delete-confirm", { title: deckTitle(page.el.titleInput.value) }), uiText.text("ppt.action.delete"), async () => {
-    if (!same()) return;
-    clearTimeout(s.saveTimer);
-    if (s.saveRun) await s.saveRun.catch(() => {});
-    if (!same()) return;
-    try { await page.request("POST", deckUrl(page, id, "/delete"), {}); }
+    if (same()) {
+      clearTimeout(s.saveTimer);
+      if (s.saveRun) await s.saveRun.catch(() => {});
+    }
+    if (!same()) {
+      if (discard) throw new Error(uiText.text("ppt.error.discard-changed"));
+      return;
+    }
+    try { await page.request("POST", deckUrl(page, deck.id, "/delete"), discard ? { discard_version: deck.version } : {}); }
     catch (error) {
       if (same() && page.unsaved() && !s.saveError) void page.save().catch(page.showSaveFailure);
       throw error;

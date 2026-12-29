@@ -1,7 +1,7 @@
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import type { PlacementDescription } from "@molis-ai/molis-work-contracts/services/placement";
-import { afterPress, isAbort, svgIcon, textCell } from "@molis-ai/molis-work-plugin-sdk/browser";
-import { bindListboxSelection, dateArg } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { afterPress, isAbort, showListFailure, textCell } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { bindListboxSelection, formatDirectoryDate } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { sparkSummaryText } from "../contract.js";
 import type { Failure, LingguangPage, Spark, SparkSummary } from "./page.js";
 
@@ -15,15 +15,6 @@ const previewOf = (record: SparkSummary) => {
   if (record.summary && record.summary === sparkSummaryText(record.title)) return "";
   return record.summary || uiText.text("lingguang.list.no-body");
 };
-
-function whenOf(iso: string): string {
-  if (!iso) return "";
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return "";
-  const now = new Date();
-  const sameDay = date.getFullYear() === now.getFullYear() && date.getMonth() === now.getMonth() && date.getDate() === now.getDate();
-  return uiText.text("common.generated.formatted", { value: dateArg(date.toISOString(), sameDay ? "time" : "month-day") });
-}
 
 function fateLabel(description: PlacementDescription): string {
   const derived = (description.associations || []).filter(item => item.type === "derived_into");
@@ -96,7 +87,7 @@ export function installList(page: LingguangPage): void {
     fate.dataset.lingguangFate = record.id;
     fate.textContent = s.fates.get(record.id) || "";
     fate.hidden = !fate.textContent;
-    row.append(leading, snippet, fate, textCell("plugin-stage-meta", whenOf(record.created_at)));
+    row.append(leading, snippet, fate, textCell("plugin-stage-meta", formatDirectoryDate(record.created_at, uiText, { clockToday: true })));
     item.append(row);
     return item;
   };
@@ -149,25 +140,9 @@ export function installList(page: LingguangPage): void {
 export function installLoad(page: LingguangPage): void {
   const { el, s, request, api } = page;
   // A list that cannot be read says so where the list is, with a way to try again (the note lives in the editor).
-  page.listFailed = error => {
-    if (!page.life.alive || isAbort(error)) return;
-    el.empty.hidden = true;
-    const box = document.createElement("div");
-    box.className = "mw-empty mw-empty--error";
-    box.setAttribute("role", "alert");
-    box.innerHTML = `<span class="mw-empty__mark">${svgIcon("circle-alert")}</span><strong></strong><p></p>`;
-    const hint = box.querySelector("p")!;
-    box.querySelector("strong")!.textContent = uiText.text("lingguang.list.failed-title");
-    const show = (failure: unknown) => molisWorkRequest.show(hint, failure, uiText.text("lingguang.list.failed-hint"), { retry });
-    const retry = () => {
-      if (!page.life.alive || !box.isConnected) return;
-      const button = hint.querySelector<HTMLButtonElement>("[data-molis-failure-step]");
-      if (button) button.disabled = true;
-      void page.loadList().then(() => { if (page.life.alive) box.remove(); }, next => { if (page.life.alive && box.isConnected && !isAbort(next)) show(next); });
-    };
-    show(error);
-    el.rowsEl.replaceChildren(box);
-  };
+  page.listFailed = error => showListFailure(el.rowsEl, error, {
+    empty: el.empty, title: uiText.text("lingguang.list.failed-title"), hint: uiText.text("lingguang.list.failed-hint"), signal: page.life.signal, load: () => page.loadList(),
+  });
 
   // A selection and a record request for the same spark share the answer, including the editor read.
   let opening: { id: string; place: string; shown: Promise<boolean> } | undefined;

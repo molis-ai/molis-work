@@ -2,6 +2,8 @@
 
 ## 工作台与新版项目首页联验（2026-12-28）
 
+合并前复查还要求原生插件工厂保留可直接核对的完整字典键，共用控件继续在原顺序、独立的全局作用域中安装。用 `tests/plugin-global-settings.test.ts`、`tests/shelf-plugin.test.ts` 及 `tests/ui-request-client-pages.test.ts` 检查构建产物。连接目录按 [#4538 的分工](../assistant-service-connections/spec.md)核对，模型密钥仅归模型设置。
+
 合入新版首页后，隔离构建 `c09baac4723` 的工作台入口为 1,611,285 字节，总计 2,893,781 字节，分别超过原上限 36,285 和 66,639 字节。沿用构建期的字符串合并，让同一程序里共用的点分前缀只写一次，把工作台在当前文档中用到的浏览器对象作为参数传入。保留每个属性和完整字典键的运行值、启动顺序、公开名称、严格模式与各入口独立作用域。只处理正常编译得到的字面量，不在浏览器里解释代码。预算、计量脚本、页面路由和授权流程保持原样。
 
 除下文的构建和资源检查外，用 `tests/goals-workbench-registration.test.ts` 检查发出的工作台程序，用 `tests/workbench-ux-regressions.test.ts` 核对压缩前后的运行值，用隔离浏览器和桌面 App 复测项目、首页、登录和设置。

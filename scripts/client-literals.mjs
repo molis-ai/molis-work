@@ -6,7 +6,7 @@ import { isMainScript } from './script-paths.mjs';
 /** Replace repeated values and public property names inside one scope. A computed key
  * leaves the receiver, access order and spelling intact. __proto__ in an object literal
  * is a prototype setter, so it must never become a computed key. */
-function poolScope(scope, { byBytes, members, names, edits, valueLiteral }) {
+function poolScope(scope, { byBytes, members, sharePrefixes, names, edits, valueLiteral }) {
   const groups = new Map();
   function collect(node) {
     // Keep small self-contained IIFEs (including shared controls) independent of their enclosing page.
@@ -41,7 +41,7 @@ function poolScope(scope, { byBytes, members, names, edits, valueLiteral }) {
   // Share the namespace of distinct dotted strings. Only value expressions can
   // become a concatenation. Property names and directives must stay literal.
   const prefixes = new Map();
-  if (byBytes && members && !ts.isSourceFile(scope)) {
+  if (byBytes && members && sharePrefixes) {
     for (const [value, uses] of groups) {
       const end = value.lastIndexOf('.') + 1;
       if (end < 10 || end === value.length || !uses.every(use => use.value)) continue;
@@ -122,13 +122,13 @@ function expressionString(node) {
 }
 
 /** Keep global bindings and function parameter defaults outside the new declarations. */
-export function poolClientLiterals(source, { byBytes = false, members = false } = {}) {
+export function poolClientLiterals(source, { byBytes = false, members = false, sharePrefixes = false } = {}) {
   const file = ts.createSourceFile('client.js', source, ts.ScriptTarget.Latest, true, ts.ScriptKind.JS);
   const names = identifierNames(file);
   const edits = [];
   function visit(node) {
     if (ts.isFunctionLike(node) && node.body && ts.isBlock(node.body) && node.getWidth() >= (byBytes ? 1000 : 10000)) {
-      poolScope(node.body, { byBytes, members, names, edits, valueLiteral: expressionString });
+      poolScope(node.body, { byBytes, members, sharePrefixes, names, edits, valueLiteral: expressionString });
     } else {
       ts.forEachChild(node, visit);
     }
@@ -138,12 +138,12 @@ export function poolClientLiterals(source, { byBytes = false, members = false } 
 }
 
 /** Preinstalled modules share keys across the entire module when they are packaged. */
-export function compactClientScript(source, members = true) {
+export function compactClientScript(source, members = true, { sharePrefixes = true } = {}) {
   const minify = script => transformSync(script, {
     loader: 'js', target: 'es2022', charset: 'utf8', minifyWhitespace: true, minifyIdentifiers: true, minifySyntax: true, legalComments: 'none',
   }).code;
   const script = minify(source);
-  const pooled = minify(poolClientLiterals(script, { byBytes: true, members }));
+  const pooled = minify(poolClientLiterals(script, { byBytes: true, members, sharePrefixes }));
   return Buffer.byteLength(pooled) < Buffer.byteLength(script) ? pooled : script;
 }
 
@@ -151,7 +151,8 @@ export function compactClientScript(source, members = true) {
 export function compactClientFactory(source) {
   const start = '(host) => {\n', end = '}\n';
   if (!source.startsWith(start) || !source.endsWith(end)) throw new Error('Expected a plugin client factory');
-  return start + compactClientScript(source.slice(start.length, -end.length)) + end;
+  // Native factories are also inspected for their complete dictionary references.
+  return start + compactClientScript(source.slice(start.length, -end.length), true, { sharePrefixes: false }) + end;
 }
 
 if (isMainScript(import.meta.url)) {

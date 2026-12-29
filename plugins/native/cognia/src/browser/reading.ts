@@ -5,7 +5,7 @@ import { canEditMaterial } from "../types.js";
 import { reload } from "./list.js";
 import { renderBody, renderLink, renderReferences } from "./markdown.js";
 import { domainName, domainOptions, draftFacts, filterValue, libraryUrl, notice, noticeFailure, originOf, ownSource, part, q, whenOf, type CogniaPage, type Detail, type Draft, type Editing, type Link, type Material, type Place, type Words } from "./page.js";
-import { hideProof, navigation, peek, position, restore } from "./navigation.js";
+import { hideProof, navigation, peek, position, restore, updateOutline } from "./navigation.js";
 import { paintRechecks } from "./recheck.js";
 
 const uiText = globalThis.t;
@@ -207,23 +207,6 @@ export async function openDraft(page: CogniaPage, id: string, from?: Place[]): P
   paint(page, `<article class="cognia-page"><h1 class="cognia-title" data-cognia-heading tabindex="-1">${esc(draft.title)}</h1>${metaLine([uiText("cognia.draft.by-ai"), esc(draftFacts({ mode: draft.mode, cited: draft.references.length })),
     esc(draft.replaces ? uiText.text(draft.replaces_changed ? "cognia.draft.replaces-changed" : "cognia.draft.replaces") : domain ? uiText.text("cognia.draft.saves-to", { name: domain }) : uiText.text("cognia.draft.saves-unfiled")), esc(whenOf(draft.created_at))])}${draft.references.length ? "" : uncitedNote(Boolean(draft.replaces))}`
     + `<div class="cognia-body">${renderBody(draft.body, draft, draft.references)}</div></article>${aside(renderReferences(draft.references))}`, false);
-}
-
-/** The reader already removed the repeated title and rendered Markdown. Never interpret the raw text again. */
-function updateOutline(page: CogniaPage): void {
-  const reading = q(page, "[data-cognia-reading]");
-  const body = reading.querySelector(".cognia-body");
-  if (!body) { page.outline.update([]); return; }
-  const headings = [...body.querySelectorAll<HTMLElement>("h3,h4,h5,h6")];
-  const first = headings.reduce((level, node) => Math.min(level, Number(node.tagName[1])), 6);
-  const sidebar = reading.querySelector<HTMLElement>(".cognia-aside");
-  const sections = headings.map(target => ({
-    target, title: target.textContent.trim(), level: Math.min(3, Number(target.tagName[1]) - first + 1),
-  }));
-  const links = sidebar ? [...sidebar.querySelectorAll<HTMLElement>("section > h2")].map(target => ({
-    target, title: target.textContent, level: 1, sidebar,
-  })) : [];
-  page.outline.update([...sections, ...links].filter(item => item.title));
 }
 
 function paint(page: CogniaPage, html: string, refresh: boolean): void {

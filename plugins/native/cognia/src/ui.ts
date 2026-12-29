@@ -57,7 +57,9 @@ body.immersive-workbench .plugin-stage-shell[data-expanded=false] > .plugin-stag
 
 /* A row: what it is (a check when pointed at), its name, where it came from, its domain and when. A search adds the sentence it found. */
 body.immersive-workbench .plugin-stage-shell[data-expanded=false] .plugin-stage-list.cognia-list .cognia-row {
-  display: grid; grid-template-columns: 16px auto 1fr auto; gap: 4px 10px; align-items: center; height: auto; min-height: 44px; padding: 14px 0; border-radius: 0; border-top: 1px solid var(--line);
+  &:not(.cognia-running) { display: grid; grid-template-columns: 16px auto 1fr auto; }
+  &.cognia-running { display: flex; flex-wrap: wrap; }
+  gap: 4px 10px; align-items: center; height: auto; min-height: 44px; padding: 14px 0; border-radius: 0; border-top: 1px solid var(--line);
   > .cognia-lead, > .mw-state-ring { grid-area: 1 / 1; }
   .cognia-name { grid-area: 1 / 2 / auto / 4; strong { font-size: 15px; line-height: 22px; font-weight: 600; } }
   > .cognia-origin, > .cognia-filed { display: block; grid-row: 3; font-size: 12px; max-width: 30cqi; color: var(--muted); }
@@ -85,14 +87,14 @@ body.immersive-workbench .plugin-stage-shell[data-expanded=false] .plugin-stage-
 .cognia-row[data-fresh] { animation: cognia-land 1.6s var(--ease-quint) both; }
 @keyframes cognia-land { 0%, 40% { background: var(--nav-active); } }
 body.immersive-workbench .plugin-stage-shell .cognia-list .cognia-running {
-  display: flex; flex-wrap: wrap; cursor: default; &:hover { background: transparent; }
+  cursor: default; &:hover { background: transparent; }
   > .mw-state-ring { margin-inline: 1px; }
   > .cognia-name { flex: 0 1 auto; max-width: 50%; &:has(+ .mw-btn) { flex: 1; max-width: none; } }
   > .mw-btn { margin-block: -4px; }
 }
 .cognia-ask-say { flex: 1; min-width: 0; font-size: 12px; line-height: 18px; color: var(--muted); }
 .cognia-ask-why { flex-basis: 100%; margin: 0; padding-left: 28px; font-size: 12px; line-height: 18px; color: var(--red); overflow-wrap: anywhere; }
-.cognia-ask-reply { flex-basis: 100%; max-height: 12rem; margin: 4px 0 4px 28px; padding: 12px; overflow: auto; border-radius: 8px; background: var(--surface-soft); color: var(--ink); font: 12px/1.7 var(--font-mono, ui-monospace, monospace); white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
+.cognia-ask-reply { flex: 0 0 calc(100% - 28px); min-width: 0; max-height: 12rem; margin: 4px 0 4px 28px; padding: 12px; overflow: auto; border-radius: 8px; background: var(--surface-soft); color: var(--ink); font: 12px/1.7 var(--font-mono, ui-monospace, monospace); white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
 .cognia-more { align-self: center; margin-top: 12px; }
 .cognia-loading { padding: 24px 12px; font-size: 13px; color: var(--muted); }
 body.immersive-workbench .cognia-list > [data-cognia-empty] > .mw-empty { margin-inline: auto; padding-top: 12vh; }

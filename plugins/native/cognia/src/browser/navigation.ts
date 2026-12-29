@@ -68,6 +68,23 @@ export function installReader(page: CogniaPage): void {
   });
 }
 
+/** The reader already removed the repeated title and rendered Markdown. Never interpret the raw text again. */
+export function updateOutline(page: CogniaPage): void {
+  const reading = q(page, "[data-cognia-reading]");
+  const body = reading.querySelector(".cognia-body");
+  if (!body) { page.outline.update([]); return; }
+  const headings = [...body.querySelectorAll<HTMLElement>("h3,h4,h5,h6")];
+  const first = headings.reduce((level, node) => Math.min(level, Number(node.tagName[1])), 6);
+  const sidebar = reading.querySelector<HTMLElement>(".cognia-aside");
+  const sections = headings.map(target => ({
+    target, title: target.textContent.trim(), level: Math.min(3, Number(target.tagName[1]) - first + 1),
+  }));
+  const links = sidebar ? [...sidebar.querySelectorAll<HTMLElement>("section > h2")].map(target => ({
+    target, title: target.textContent, level: 1, sidebar,
+  })) : [];
+  page.outline.update([...sections, ...links].filter(item => item.title));
+}
+
 export function hideProof(page: CogniaPage): void {
   const panel = q(page, "#cognia-proof");
   panel.hidden = true;
@@ -83,9 +100,16 @@ export function peek(page: CogniaPage, anchor?: HTMLElement, number?: string): v
   const sheet = pane(page), view = position(page), button = q(page, ".cognia-sources");
   for (const mark of sheet.querySelectorAll<HTMLElement>(".cognia-cite")) mark.setAttribute("aria-pressed", String(!close && selected === mark.dataset.cite));
   if (close) {
+    const width = sheet.clientWidth;
+    const unchanged = previous && Math.abs(previous.at - view.top) < 2;
     hideProof(page);
+    // An explicit return to the same line takes precedence over the index's normal resize anchor.
+    if (unchanged && width !== sheet.clientWidth && !page.editing && q(page, "[data-cognia-action=raw]").getAttribute("aria-pressed") !== "true") {
+      page.outline.update([]);
+      updateOutline(page);
+    }
     (previous?.anchor.isConnected ? previous.anchor : button).focus({ preventScroll: true });
-    restore(page, previous && Math.abs(previous.at - view.top) < 2 ? { ...view, top: previous.view.top } : view);
+    restore(page, unchanged ? { ...view, top: previous.view.top } : view);
     return;
   }
   panel.hidden = false;

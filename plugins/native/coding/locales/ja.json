@@ -751,7 +751,7 @@
     "coding.meter.compactions-value": {
       "plural_arg": "calls",
       "forms": {
-        "other": "{calls} 回 · {tokens} トークン"
+        "other": "リクエスト {calls} 回 · {tokens} トークン"
       }
     },
     "coding.meter.compaction-cost": "ターン間の整理には料金情報が返されなかったため、費用は各ターンのみ集計しています。",

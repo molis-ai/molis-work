@@ -8,6 +8,7 @@ import { blockKey, editLayout, homeBlocks, homeButton, layoutWord, rowOverridesO
 type Request = { change: "save"; layout: HomeLayout } | { change: "read" | "undo" | "reset" };
 type EditStep = {
   kind: "edit"; edit: LayoutEdit; block?: string; focus?: string; shown?: string;
+  sizeError?: string;
   uncertain?: { before: HomeLayout | null; sent: HomeLayout };
 };
 type Step = EditStep | { kind: "reset" | "undo" | "done" };
@@ -64,6 +65,21 @@ function changeFor(step: Step, display: SurfaceHomeDisplay): Request | null {
   const edit = "index" in step.edit ? { ...step.edit, index: blocks.findIndex(block => blockKey(block) === step.block) } : step.edit;
   const layout = editLayout(blocks, edit, rowOverridesOf(current));
   return layout ? { change: "save", layout } : null;
+}
+
+/** The host refused this write before dispatch. Retry with the corrected field, never its oversized predecessor. */
+function takeCorrections(step: EditStep, queue: Step[]) {
+  const edit = step.edit;
+  const block = edit.kind === "add-text" ? "text:" + edit.block_id : step.block;
+  for (let i = 0; i < queue.length;) {
+    const next = queue[i];
+    if (next?.kind !== "edit" || next.edit.kind !== "text") break;
+    if (next.block !== block) { i++; continue; }
+    if (edit.kind === "text" && edit.field === next.edit.field) edit.value = next.edit.value;
+    else if (edit.kind === "add-text" && edit.draft) edit.draft[next.edit.field] = next.edit.value;
+    else { i++; continue; }
+    queue.splice(i, 1);
+  }
 }
 
 /** Reconcile the field the person saw with the latest read, including a lost save receipt. */
@@ -123,7 +139,8 @@ export function bindHomeLayout(groups: HTMLElement, status: HTMLElement, host: E
     const reread = retry === "read";
     const message = reread ? "workbench.home.layout.read-failed" : "workbench.home.layout.save-failed";
     const button = reread ? "workbench.home.layout.reload" : "workbench.home.layout.retry";
-    status.innerHTML = "<p>" + escapeHtml(layoutWord(message)) + "</p>" + homeButton("layout:retry", layoutWord(button));
+    const sizeError = !reread && queue[0]?.kind === "edit" && queue[0].sizeError;
+    status.innerHTML = "<p>" + escapeHtml(sizeError || layoutWord(message)) + "</p>" + homeButton("layout:retry", layoutWord(button));
   };
 
   // A concurrent edit or reset may have replaced this text. Keep its fields
@@ -167,6 +184,7 @@ export function bindHomeLayout(groups: HTMLElement, status: HTMLElement, host: E
       return resume();
     }
     if (!step && !moved && !reread) return;
+    if (step?.kind === "edit" && step.sizeError) takeCorrections(step, queue);
     const resolution = step?.kind === "edit" ? resolveEdit(step, current.layout?.layout ?? null) : "apply";
     const change = resolution !== "apply" ? null : step ? changeFor(step, current) : { change: "read" as const };
     if (!change) {
@@ -211,7 +229,8 @@ export function bindHomeLayout(groups: HTMLElement, status: HTMLElement, host: E
       if (pending.signal.aborted) return;
       if (host.unsafeError(error)) { host.drop(); host.readFailed(error); }
       else if (!confirmed && change.change === "save" && step?.kind === "edit") {
-        queue.unshift({ ...step, uncertain: { before: current.layout?.layout ?? null, sent: change.layout } });
+        const sizeError = (error as { code?: unknown } | null)?.code === "actions.input_too_large" ? molisWorkRequest.text(error) : undefined;
+        queue.unshift({ ...step, sizeError, uncertain: sizeError ? undefined : { before: current.layout?.layout ?? null, sent: change.layout } });
         retry = "save";
         tell(failed);
       } else if (adjusting || queue.length) {

@@ -330,3 +330,51 @@ test("a layout retry also protects a later edit to a field changed in another wi
   assert.deepEqual(await b.evaluate("Array.from(document.querySelectorAll('.home-text-block'), block => Array.from(block.children, child => child.textContent))"),
     [["第一行\n第二行", "本窗口的新正文"], ["第一行\n第二行", "别处的正文"]]);
 });
+
+test("Home retries a rejected oversized field with the corrected text, keeping other changes", { timeout: 90_000 }, async t => {
+  const b = await openGoalBrowser(t, "user", undefined, null);
+  if (!b) return;
+  const home = b.origin + "/projects/" + b.projectId + "/";
+  const navigate = () => b.navigate(() => b.command("Page.navigate", { url: home }, b.sessionId));
+  const ctl = (key: string) => '[data-home-control="' + key + '"]';
+  const body = "[data-home-layout-body]", title = "[data-home-layout-title]";
+  const enter = (text: string) => b.command("Input.insertText", { text }, b.sessionId);
+  await navigate();
+  await b.waitFor("document.querySelector('[data-home-groups]')?.childElementCount > 0", 25_000);
+  await b.click(ctl("adjust"));
+  await b.click(ctl("layout:add-text"));
+  await b.waitFor("document.querySelector('[data-home-layout-body]')");
+  await b.evaluate(`(() => {
+    const send = window.fetch;
+    window.saves = [];
+    window.fetch = async (url, init) => {
+      const reply = await send(url, init);
+      if (String(url).endsWith("/api/host/surface-home") && typeof init?.body === "string" && JSON.parse(init.body).layout?.change === "save") {
+        const result = await reply.clone().json();
+        saves.push({ status: reply.status, message: result.error });
+      }
+      return reply;
+    };
+  })()`);
+  await b.click(body);
+  const original = "字".repeat(22_000);
+  await enter(original);
+  await b.click(title);
+  const retry = ctl("layout:retry");
+  await b.waitFor(`document.querySelector('${retry}')`);
+  assert.equal(await b.evaluate("saves[0].status"), 413);
+  assert.equal(await b.evaluate("document.querySelector('[data-home-layout-body]').value"), original);
+  const hint = await b.evaluate("document.querySelector('[data-home-status] p')?.textContent");
+  await enter("周三");
+  await b.click(body);
+  await b.evaluate("document.activeElement.select()");
+  await enter("逐项核对");
+  await b.click(ctl("layout:done"));
+  await b.click(retry);
+  await b.waitFor(`saves.length >= 2 && (!document.querySelector('[data-home-adjust-bar]') || document.querySelector('${retry}'))`);
+  assert.deepEqual(await b.evaluate("saves.map(save => save.status)"), [413, 200, 200]);
+  assert.equal(hint, await b.evaluate("saves[0].message"));
+  await navigate();
+  await b.waitFor("document.querySelector('.home-text-block p')", 25_000);
+  assert.deepEqual(await b.evaluate("Array.from(document.querySelector('.home-text-block').children, item => item.textContent)"), ["周三", "逐项核对"]);
+});

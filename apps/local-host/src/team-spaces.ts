@@ -13,14 +13,14 @@ import {
   type PartitionLibrary, type StorageOwner,
 } from "@molis-ai/molis-work-storage";
 import { agentRuntimeDirectory } from "./agent-runtime-paths.js";
-import { ASSISTANT_STORE_NAME, recoverAssistantDrafts } from "./assistant/assistant-store.js";
+import { ASSISTANT_STORE_NAME, recoverAssistantDrafts } from "@molis-ai/molis-work-service-assistant";
 import { cloudServiceEndpoint, revokeCachedTeamIm, withExistingImCache } from "./cloud-im-client.js";
-import { homeBinding } from "@molis-ai/molis-work-host-base";
+import { homeBinding, insertedText } from "@molis-ai/molis-work-host-base";
 import type { PersonalAccountLease, WebAccountSession } from "./personal-auth.js";
 import { personalDocumentOptions } from "./personal-space.js";
 import { openPluginOwnerFiles } from "./plugin-owner-files.js";
 import { ACCOUNT_SPACES_DIRECTORY, TEAM_REPLICAS_DIRECTORY } from "./product-home.js";
-import { heldDraftTexts, insertedText, pendingPublications, recoverPageDrafts, type TeamDraft } from "./team-page-drafts.js";
+import { heldDraftTexts, pendingPublications, recoverPageDrafts, type TeamDraft } from "./team-page-drafts.js";
 
 export type { TeamDraft };
 

@@ -5,13 +5,13 @@ import { changesFiles, WORK_POLICIES } from "@molis-ai/molis-work-service-agent-
 import { PROMPT_BASELINE, PromptRegister } from "@molis-ai/molis-work-service-prompts";
 import { AgentDeclarations, notRunning, SkillCaseStore, SkillSettingsStore } from "./skill-settings.js";
 import type { AgentManifest, AgentSkillDeclaration, AgentSkillDefinition } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
-import type { OwnedPrompt, PromptDefinition, PromptUse } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import type { OwnedPrompt, PromptDefinition } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { activeLocale, dropHomeTablesWhere, existingHomeTable, homeSlot, homeTable, hostLog, readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import { cloneAgentRegistration, promptWords, agentDisplayModel } from "./display-words.js";
 import { promptErrors } from "@molis-ai/molis-work-contracts/services/prompts";
 import type {
   AgentDefinitionRegistration, AgentDefinitionSource, AgentRoleRegistration, AgentRoleView, AgentDefinitionsDiagnostics,
-  AgentSkillRegistration, AgentSkillView,
+  AgentSkillRegistration, AgentSkillView, OfferedRoleView, RoleMaterial,
 } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 
 /** The Home SQLite handle, as the storage package opens it (the App boundary does not import `node:sqlite`). */
@@ -24,37 +24,6 @@ import { AGENT_DEFINITIONS_BASELINE, AGENT_DEFINITIONS_HOME_TABLES } from "../ho
 export { AGENT_DEFINITIONS_BASELINE, AGENT_DEFINITIONS_HOME_TABLES };
 
 export const agentDefinitionsErrors = defineErrorCodes("agent_definitions", { not_found: "not_found", invalid: "invalid" });
-
-/**
- * A role one installation of a running Plugin offers, named by the Plugin's id (its `plugin_uuid`) and the role's id. The installation
- * stays inside the Host: it only tells which project or Home install row the role belongs to.
- */
-export interface OfferedRoleView {
-  install_id: string;
-  owner_id: string;
-  source: AgentDefinitionSource;
-  role_id: string;
-  name: string;
-  purpose: string;
-  /** The tools it declares; absent where it says nothing of them. */
-  host_tools?: string[];
-  /** False for the remembered declaration of an installation that does not run now (`offeredRoles` with `stopped`). */
-  offered: boolean;
-}
-
-/** An offered role's material as one read gives it: its own prompt, in the person's version when they edited it. */
-export interface RoleMaterial {
-  plugin_id: string;
-  role_id: string;
-  prompt_id: string;
-  effective: "default" | "user";
-  user_revision: number | null;
-  body: string;
-  /** What it declares beside its words (`AgentRoleRegistration.brings`). */
-  brings: NonNullable<AgentRoleRegistration["brings"]>;
-  /** The selected edition, to attribute only when its body is actually dispatched. */
-  use: PromptUse;
-}
 
 const keyOf = (ownerId: string, id: string) => `${ownerId}/${id}`;
 

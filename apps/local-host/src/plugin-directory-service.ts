@@ -14,7 +14,7 @@ import { dateArg, localDate, textArgs } from "@molis-ai/molis-work-plugin-sdk/ui
 import type { LocalPermissionService } from "@molis-ai/molis-work-service-permissions";
 import { homeSlot, homeTable, readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import { resolveHomeDirectory } from "@molis-ai/molis-work-storage";
-import { assistantWords } from "./assistant/assistant-errors.js";
+import { assistantWords } from "@molis-ai/molis-work-service-assistant";
 import { pickLocalDirectory } from "./directory-picker.js";
 import { withPersonNotices } from "./notifications/person-notices.js";
 import { hasHomePermissionStore, homePermissionServiceFor } from "./permission-host.js";

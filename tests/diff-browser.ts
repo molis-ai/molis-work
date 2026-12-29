@@ -14,6 +14,7 @@ export async function shownDiff(locale: "zh" | "en" | "ja", view: DiffView, pinn
     setAttribute() {}, addEventListener() {}, replaceChildren() {}, querySelector: () => null, querySelectorAll: () => [],
   };
   const root = { dataset: {}, setAttribute() {}, innerHTML: "", querySelector: (selector: string) =>
+    selector === "[data-companion-list]" ? { scrollTop: 0 } :
     selector === "[data-companion-refresh]" ? refresh : selector === "[data-companion-content]" ? body : selector === "[data-companion-status]" ? note : selector === "[data-diff-sources]" ? sources : null };
   const request = Object.assign(async () => JSON.parse(JSON.stringify({ view, sources: pinned })), { show: (_node: unknown, error: unknown) => rendered.reject(error) });
   const context = createContext({ window: {}, setTimeout, clearTimeout, document: { documentElement: { lang: locale }, createTextNode: (text: string) => text }, molisWorkRequest: request });

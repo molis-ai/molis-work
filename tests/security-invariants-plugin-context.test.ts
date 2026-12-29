@@ -22,7 +22,7 @@ import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
 import { actionPermission, assistantRoundActions } from "@molis-ai/molis-work-app-local-host/testing";
 import { subagentExecution } from "@molis-ai/molis-work-service-agent-host";
 import { PLUGIN_PACKAGE_FILES, type PluginDefinition, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { lineOrder, readPersonPath } from "../apps/local-host/dist/assistant/assistant-work-line.js";
+import { lineOrder, readPersonPath } from "../horizontal/assistant/dist/assistant-work-line.js";
 import { pluginContextProvider } from "../apps/local-host/dist/plugin-context-provider.js";
 import { readPluginContextSettings, switchPluginContext } from "../apps/local-host/dist/plugin-context-settings-http.js";
 import { ownersOf } from "./fixtures/isolated-host.js";

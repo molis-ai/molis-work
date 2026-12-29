@@ -3,7 +3,7 @@ import { roundOver } from "./prologue-round-over.js";
 import type { OwnedPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { composePrompt } from "@molis-ai/molis-work-service-prompts";
 import { createSameModelCompactor, isTerminalEventType, type ContextCompactor, type ModelTarget, type Runtime, type TerminalRunState, type ExactRef, type DynamicTool } from "@prologue/sdk";
-import { COMPACTION } from "../run-prompts.js";
+import { COMPACTION_PAGE, COMPACTION_STRETCH } from "../run-prompts.js";
 import type { TrackTextRun } from "./prologue-inference.js";
 import { pushUniqueReceipt, stopNotSubmitted, stopSdkRun } from "./prologue-common.js";
 import { appliedSupplements, steerNotice } from "./prologue-subagents.js";
@@ -40,13 +40,26 @@ export interface CompactionConnection {
   pending?: ModelTarget;
 }
 
-/** Freeze the Manifest's emphasis with the role. Resolve the round's effective target for each snapshot. */
+const SUMMARIES = { stretch: COMPACTION_STRETCH, page: COMPACTION_PAGE };
+type Summary = keyof typeof SUMMARIES;
+/** Every summary `compactor` writes goes through `around`. */
+export function aroundSummaries(compactor: ContextCompactor, around: <Request extends Pick<Parameters<ContextCompactor>[0], "reportUsage">, Text>(
+  request: Request, write: (request: Request) => Promise<Text>, summary: Summary) => Promise<Text>): ContextCompactor {
+  const { limits, stretch, page } = compactor.segments!;
+  // Of a conversation that is written matter by matter no summary of the whole is asked for. The runtime's type wants one: it is the page's.
+  return Object.assign<ContextCompactor, Pick<ContextCompactor, "segments">>(request => around(request, async one => compactor(one), "page"), { segments: { limits,
+    stretch: request => around(request, async one => stretch(one), "stretch"), page: request => around(request, async one => page(one), "page") } });
+}
+
+/** Freeze the Manifest's emphasis with the role. Resolve the round's effective target for each summary. */
 export function createPrologueCompactor(input: {
   runtime: Pick<Runtime, "sessions">;
   connection: CompactionConnection;
   prompt: string;
   /** Cold calls take this limit. Same-prefix calls inherit it from the round, including after a model switch. */
   maxOutputTokens?: number;
+  /** The person has thinking off for the model it starts on: a cold call to that one does not think either. Another model may refuse the field. */
+  thinking?: "disabled";
   /** How long one cold call may take. Absent: the runtime's own limit. */
   timeoutMs?: number;
   selectPrompt?(prompt: OwnedPrompt): void;
@@ -92,24 +105,31 @@ export function createPrologueCompactor(input: {
       },
     };
   };
-  // On either path the SDK rejects a snapshot cut at the output limit and charges its usage to the round.
+  // On either path the SDK rejects a summary cut at the output limit and charges its usage to the round.
+  const [stretch, page] = [COMPACTION_STRETCH, COMPACTION_PAGE].map(({ body }) => composePrompt(body, input.prompt));
+  const first = input.connection.current;
   const compact = createSameModelCompactor({
     sessions,
     target: () => input.connection.current,
-    prompt: composePrompt(COMPACTION.body, input.prompt),
+    prompt: page!,
+    segments: { stretch: stretch!, page: page! },
     maxOutputTokens: input.maxOutputTokens,
+    get params() {
+      const { protocol, endpoint, model } = input.connection.current;
+      return input.thinking && protocol === first.protocol && endpoint === first.endpoint && model === first.model ? { thinking: input.thinking } : undefined;
+    },
     ...(input.timeoutMs === undefined ? {} : { timeoutMs: input.timeoutMs }),
   });
-  return request => {
-    input.selectPrompt?.(COMPACTION);
-    return compact(request).catch(error => {
+  return aroundSummaries(compact, (request, write, summary) => {
+    input.selectPrompt?.(SUMMARIES[summary]);
+    return write(request).catch(error => {
       if (error?.code === "CANCELLED") throw Object.assign(error, { text_key: "workbench.assistant-stop.compaction-cancelled" });
       if (error?.code === "CONTEXT_COMPACTION_INVALID" || error?.code === "MODEL_OUTPUT_TRUNCATED") {
         throw Object.assign(error, { text_key: "workbench.assistant-stop.compaction-failed" });
       }
       throw error;
     });
-  };
+  });
 }
 
 /** A round from the moment the SDK started it to its end: attached to the live state, watched, reminded, controlled, and let go. */

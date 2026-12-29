@@ -42,10 +42,13 @@ export function createKeptCards(port: KeptCardPort) {
       try {
         if (run) {
           await port.read({ run: of }, life.signal);
+          if (life.signal.aborted) return;
           pressed.delete(id); card.view.close(id);
           // Kept with the card, so it says so after the page was left, and on the person's other devices.
           const done_at = new Date().toISOString();
-          port.put(block, { ...card.content, items: card.content.items.map((item, at) => item.kind === "action" && (at === place || actionId(item) === id) ? { ...item, done_at } : item) });
+          // The person can rearrange the card while waiting. Its old position may now hold a different action.
+          const current = card.content.items.find(item => item.kind === "action" && actionId(item) === id);
+          if (current) port.put(block, { ...card.content, items: card.content.items.map(item => item === current ? { ...item, done_at } : item) });
         }
         else pressed.set(id, { state: "asked", card: await port.read<HomeActionCard>({ prepare: of }, life.signal) });
       } catch (error) {

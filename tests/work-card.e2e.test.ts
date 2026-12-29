@@ -107,3 +107,52 @@ test("a round puts an object, a figure and an action on one card; the card shows
   const found = await b.evaluate(`molisWorkRequest("/projects/${project}/api/assistant/works/${sent}/work-cards/${made.work_cards![0]!.card_id}/find", { method: "POST", body: {} })`) as { kept?: string };
   assert.equal(found.kept, undefined);
 });
+
+test("a kept card records a delayed result only on the action the person ran, even after reordering", { timeout: 120_000 }, async t => {
+  const b = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { projectPlugins: ["todo"] });
+  if (!b) return;
+  const project = b.projectId!, ref = molisWorkHostProjectReference({ databasePath: b.databasePath, projectId: project });
+  const me = await b.localHost!.localPersonContext(ref), client = b.localHost!.actionClient(ref);
+  const capability_id = todoActions.create.capability_id;
+  const provider_id = (await client.discover(me)).find(action => action.capability_id === capability_id)!.provider.provider_id;
+  const path = "/projects/" + project + "/api/host/surface-home";
+  const items = ["准备门票", "准备名牌"].map(title => ({ kind: "action", title, summary: "", reference: { provider_id, capability_id }, input: { title } }));
+  await b.web.post(path, { layout: { change: "save", layout: { blocks: [{ id: "tasks", kind: "piece", piece_id: "original" }] },
+    pieces: [{ piece_id: "original", content: { kind: "card", items } }] } });
+  await b.setViewport(1440, 900);
+  await b.navigate(() => b.command("Page.navigate", { url: b.origin + "/projects/" + project }, b.sessionId));
+  const kept = '[data-home-card-slot="tasks"]', first = kept + " .work-card__item:first-child", last = kept + " .work-card__item:last-child";
+  await b.waitFor("document.querySelector('" + first + "')?.textContent.includes('准备门票')", 25_000);
+  await b.click(first + ' [data-work-card-act^="see:"]');
+  const run = first + ' [data-ix-action="run"]';
+  await b.waitFor("document.querySelector('" + run + "')", 15_000);
+  // The Host already did the work. Delay just the reply until a different row stands in its original place.
+  await b.evaluate(`(() => {
+    const request = window.fetch.bind(window);
+    window.deliver = Promise.withResolvers();
+    window.fetch = async (input, init) => {
+      const reply = await request(input, init);
+      if (String(input).endsWith("/api/host/surface-home") && typeof init?.body === "string" && JSON.parse(init.body).run?.piece_id === "original") {
+        window.received = reply.ok;
+        await window.deliver.promise;
+      }
+      return reply;
+    };
+  })()`);
+  try {
+    await b.click(run);
+    await b.waitFor("window.received", 15_000);
+    await b.click(kept + ' [data-work-card-act="change"]');
+    await b.click(last + ' [data-work-card-act^="up:"]');
+    await b.waitFor("document.querySelector('" + first + "')?.textContent.includes('准备名牌')");
+  } finally { await b.evaluate("window.deliver.resolve()"); }
+  const saved = await untilSetup(async () => {
+    const page = await b.web.post<HomeLayoutState & { pieces: Record<string, HomePiece> }>(path, { layout: { change: "read" } });
+    const block = page.layout?.blocks.find(one => one.id === "tasks"), card = block?.kind === "piece" && page.pieces[block.piece_id]?.content;
+    if (!card || card.kind !== "card" || !card.items.some(item => item.kind === "action" && item.done_at)) return;
+    return card.items.flatMap(item => item.kind === "action" ? [[item.title, Boolean(item.done_at)]] : []);
+  }, "the kept card to save the result");
+  assert.deepEqual(saved, [["准备名牌", false], ["准备门票", true]]);
+  const rows = await typedActionClient(client).invoke(me, todoActions.list, { view: "all" });
+  assert.deepEqual(rows.items.map((item: { title: string }) => item.title), ["准备门票"]);
+});

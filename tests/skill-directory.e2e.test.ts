@@ -305,4 +305,29 @@ test("SDIR-06 SDIR-07 SDIR-08 a skill wall becomes a reading list on demand and 
   await page.wait("document.querySelector('.kit-detail .mw-prose strong')?.textContent === 'Check'");
   await page.click(".kit-detail [data-list-up]");
   assert.equal(await page.evaluate("document.querySelector('[data-kit-search]').value"), "Iris review");
+
+  // SDIR-05 Clicking a mention moves focus back from the menu before attaching the skill.
+  const field = "[data-assistant-composer] textarea", chip = ".assistant-context-strip .assistant-strip-chip";
+  await go("/projects/personal/", field);
+  await page.wait("document.readyState === 'complete' && document.querySelector('[data-bar-you]')?.checkVisibility()");
+  const draft = "Review the report. ";
+  await page.fill(field, draft);
+  const pick = async (name: string) => {
+    await page.command("Input.insertText", { text: "@" });
+    await page.command("Input.insertText", { text: "Iris" });
+    const row = `[...document.querySelectorAll('[data-composer-mention]')].find(el => el.textContent.includes(${JSON.stringify(name)}))`;
+    await page.wait(`(${row})?.checkVisibility()`);
+    const index = await page.evaluate<string>(`(${row}).dataset.composerMention`);
+    await page.click(`[data-composer-mention="${index}"]`);
+    assert.ok(await page.evaluate(`document.activeElement.matches('${field}') && document.activeElement.value === ${JSON.stringify(draft)}`));
+  };
+  const names = () => page.evaluate<string[]>(`[...document.querySelectorAll("${chip} .assistant-strip-label")].filter(el => el.checkVisibility()).map(el => el.textContent)`);
+  await pick(skills[0]!.name);
+  await pick(skills[1]!.name);
+  await pick(skills[0]!.name);
+  const added = await names();
+  assert.equal(added.length, 2);
+  for (const [i, skill] of skills.entries()) assert.ok(added[i]!.includes(skill.name));
+  await page.click(chip + " .assistant-strip-act");
+  assert.deepEqual(await names(), [added[1]]);
 });

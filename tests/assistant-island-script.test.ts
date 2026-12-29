@@ -461,6 +461,7 @@ test("SDIR-05 @ skills uses the slash attachment identity, preserves multiple pi
   let partition = "personal", painted = 0;
   const document = { ...listener, querySelectorAll: () => [], documentElement: { dataset: {} } };
   const files: { method: { ref: { install_id: string; skill_id: string } }; explicit: boolean }[] = [];
+  const tray = { files, materialRevision: 0 };
   const skill = (id: string, invocable = true, state = "manual") => ({ kind: "skill", skill: { user_invocable: invocable, state, name: "Review " + id,
     description: "Read a report", pack: { title: "Research" }, ref: { install_id: partition, skill_id: id } } });
   const menu = assistantModule("catalog", { document, crypto }).createCatalog({
@@ -468,17 +469,25 @@ test("SDIR-05 @ skills uses the slash attachment identity, preserves multiple pi
     choices: { selectedPartition: () => partition, partitionApi: async () => ({
       methods: [skill("first"), skill("second", true, "auto"), skill("hidden", false), skill("off", true, "off")],
     }) },
-    starters: { startersFor: () => [] }, materials: { paintMats: () => painted++ }, tray: { files },
+    starters: { startersFor: () => [] }, materials: { paintMats: () => painted++ }, tray,
   });
   const signal = new AbortController().signal;
   const rows = await menu.mentions("review", signal);
   assert.equal(rows.length, 2);
+  // Closing a clicked menu refocuses the field and starts a refresh before the chosen row runs.
+  const refresh = menu.readCatalog();
   rows[0].pick(); rows[1].pick(); menu.commands()[0].run();
   assert.deepEqual(files.map(file => file.method.ref.skill_id), ["first", "second"]);
   assert.ok(files.every(file => file.explicit && file.method.ref.install_id === "personal"));
+  await refresh;
   files.shift();
+  const reopened = await menu.mentions("review", signal);
+  tray.materialRevision++;
+  reopened[0].pick();
+  assert.equal(files.length, 1);
+  const previous = await menu.mentions("review", signal);
   partition = "other";
-  rows[0].pick();
+  previous[0].pick();
   assert.equal(files.length, 1);
   assert.equal(painted, 3);
   assert.equal((await menu.mentions("second", signal)).length, 1);

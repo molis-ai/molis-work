@@ -119,17 +119,19 @@ export function createCatalog({ choices, compose, tray, materials, starters, inp
   });
   // @ and / attach the same per-message reference. Never reuse an open menu after changing space or draft.
   async function mentions(query: string, signal: AbortSignal): Promise<ComposerChoiceMention[]> {
-    const partition = choices.selectedPartition();
+    const partition = choices.selectedPartition(), revision = tray.materialRevision;
+    const sameDraft = () => revision === tray.materialRevision && partition === choices.selectedPartition();
     if (!catalogReady() || unread) await readCatalog();
-    if (signal.aborted || partition !== choices.selectedPartition() || !catalogReady()) return [];
-    const stamp = catalogSeq, needle = query.trim().toLocaleLowerCase();
+    if (signal.aborted || !sameDraft() || !catalogReady()) return [];
+    // A click refocuses the editor and starts a refresh before pick. Only a replaced catalog invalidates the displayed rows.
+    const displayed = rows, needle = query.trim().toLocaleLowerCase();
     const result: ComposerChoiceMention[] = [];
-    for (const row of rows) {
+    for (const row of displayed) {
       if (row.kind !== "skill" || !row.skill.user_invocable || row.skill.state === "off") continue;
       const command = skillCommand(row.skill);
       if (needle && ![command.label, command.hint, command.slash].some(text => text.toLocaleLowerCase().includes(needle))) continue;
       result.push({ title: row.skill.name, hint: row.skill.pack.title, group: command.slash, icon: command.icon,
-        pick() { if (stamp === catalogSeq && partition === choices.selectedPartition()) command.run(); } });
+        pick() { if (displayed === rows && sameDraft()) command.run(); } });
     }
     // Keep room for folders and search hits when the person has typed only @.
     if (!needle) result.splice(6);

@@ -32,6 +32,10 @@ export interface BoardNow {
   readonly goesOn?: "there" | "here";
 }
 
+// Board listeners may make a fresh controller on every event. The pending form belongs to this board and opening only.
+interface PendingChange { hand: BoardHand; moved?: boolean }
+const pending = /* @__PURE__ */ new WeakMap<HTMLElement, PendingChange>();
+const replaced = /* @__PURE__ */ new WeakMap<BoardHand, string>();
 const NEW_STEP = "+";
 const ENDED: ReadonlySet<AgentBoardTask["state"]> = /* @__PURE__ */ new Set(["done", "failed", "skipped"]);
 
@@ -111,8 +115,16 @@ const toNewStep = (place: HTMLElement) => {
  * `tasks`: the board as it is now, left out while it takes no changes. Any other round under way than the one that is over took the change along.
  */
 export function keepHand(place: HTMLElement, hand: BoardHand, tasks: readonly AgentBoardTask[] | undefined, now: BoardNow): void {
+  const editing = pending.get(place);
+  if (editing && editing.hand !== hand) pending.delete(place);
   hand.now = now;
   if (now.round !== undefined && now.round !== hand.over) delete hand.over;
+  // A rename can confirm before the board shows the replacement. The old snapshot cannot say it has already gone.
+  const previous = replaced.get(hand);
+  if (previous && tasks) {
+    if (!tasks.some(task => task.id === hand.at) && tasks.some(task => task.id === previous && task.changeable)) return;
+    replaced.delete(hand);
+  }
   if (hand.at === undefined || hand.busy || tasks && (hand.at === NEW_STEP || tasks.find(task => task.id === hand.at)?.changeable)) return;
   const area = place.querySelector<HTMLTextAreaElement>(".mw-step-change__words textarea");
   if (area && area.value.trim() && area.value !== area.defaultValue) hand.words = area.value;
@@ -155,7 +167,20 @@ export function boardHand(place: HTMLElement, hand: BoardHand, does: { change(ch
   const send = async (change: AgentBoardChange, field?: HTMLFormElement | HTMLSelectElement) => {
     const back = () => { if (field instanceof HTMLSelectElement) for (const one of Array.from(field.options)) one.selected = one.defaultSelected; };
     if (hand.busy) { back(); return; }
-    const held = place.contains(document.activeElement), left = change.kind === "remove" ? above(change.node) : undefined;
+    const left = change.kind === "remove" ? above(change.node) : undefined;
+    const request: PendingChange = { hand };
+    pending.set(place, request);
+    const current = () => pending.get(place) === request;
+    const area = field instanceof HTMLFormElement ? field.querySelector("textarea") : null;
+    const title = area?.value;
+    const live = () => place.querySelector<HTMLTextAreaElement>(".mw-step-change__words textarea");
+    // A redraw can replace the field. Typing and then returning to the same words is still a new draft.
+    let draft: string | undefined;
+    const input = (event: Event) => {
+      if (current() && !request.moved && event.target instanceof HTMLTextAreaElement && event.target === live()) draft = event.target.value;
+    };
+    if (area) place.addEventListener("input", input);
+    const newer = () => draft ?? (area && area.value !== title ? area.value : undefined);
     // As the person made it: another round may be under way by the time the answer is here.
     const shown = hand.now?.round ?? "";
     hand.busy = true;
@@ -163,28 +188,50 @@ export function boardHand(place: HTMLElement, hand: BoardHand, does: { change(ch
     about(change.kind === "add" ? NEW_STEP : change.node);
     try {
       const { node, told } = await does.change(change);
+      if (!current()) return;
       // Other words make it another step, in the same place.
       if (change.kind !== "add") about(change.kind === "remove" ? left : node);
-      if (field instanceof HTMLFormElement) {
-        const area = field.querySelector("textarea")!;
-        area.value = "";
-        globalThis.window?.molisFit?.(area);
+      const words = newer();
+      if (!request.moved) {
+        if (words !== undefined) {
+          hand.words = words;
+          if (change.kind === "rename" && change.node !== node) {
+            replaced.set(hand, change.node);
+            hand.at = node;
+          }
+        } else {
+          const clear = area && (live() ?? area);
+          if (clear) { clear.value = ""; globalThis.window?.molisFit?.(clear); }
+          if (change.kind !== "add" && change.kind !== "order" && change.kind !== "assign") delete hand.at;
+          delete hand.words;
+        }
       }
-      // A step whose order or hand changed stays open for the next change; the line for a new step stays for the next one.
-      if (change.kind !== "add" && change.kind !== "order" && change.kind !== "assign") delete hand.at;
-      delete hand.words;
-      hand.said = { text: t.text(told ? "common.board.told" : "common.board.saved") };
+      const saved = t.text(told ? "common.board.told" : "common.board.saved");
+      hand.said = { text: !request.moved && words?.trim() ? saved + " " + t.text("common.board.newer") : saved };
       if (told) delete hand.over; else hand.over = shown;
     } catch (error) {
+      if (!current()) return;
       refuse(error);
-      back();
       // What the person wrote is kept, whatever went wrong. Where the step had begun meanwhile it can still be asked for as a new one.
-      if (change.kind === "rename") hand.words = change.title;
-      if ((error as { code?: unknown }).code === "agent.board_step_started") { hand.at = NEW_STEP; about(NEW_STEP); }
+      if (!request.moved) {
+        back();
+        if (change.kind === "rename" || change.kind === "add") hand.words = newer() ?? change.title;
+        if ((error as { code?: unknown }).code === "agent.board_step_started") { hand.at = NEW_STEP; about(NEW_STEP); }
+      }
     } finally {
+      if (area) place.removeEventListener("input", input);
       delete hand.busy;
-      does.redraw();
-      if (hand.at === NEW_STEP) toNewStep(place); else if (held && hand.at === undefined) land();
+      if (current()) {
+        pending.delete(place);
+        const held = !request.moved && place.contains(document.activeElement);
+        const focus = held && area && live() === document.activeElement ? document.activeElement as HTMLTextAreaElement : null;
+        does.redraw();
+        if (focus && hand.words !== undefined) {
+          const next = live();
+          if (next && next !== focus) { next.focus({ preventScroll: true }); next.setSelectionRange(focus.selectionStart, focus.selectionEnd); }
+        } else if (held && hand.at === NEW_STEP) toNewStep(place);
+        else if (held && hand.at === undefined) land();
+      }
     }
   };
   /** The way on stays until a round runs: one that could not start is asked for again. */
@@ -198,6 +245,9 @@ export function boardHand(place: HTMLElement, hand: BoardHand, does: { change(ch
   const part = (event: Event, selector: string) => event.target instanceof Element ? event.target.closest<HTMLElement>(selector) : null;
   const stepOf = (element: Element) => element.closest<HTMLElement>("[data-step]")?.dataset.step ?? "";
   const move = (at: string | undefined) => {
+    const request = pending.get(place);
+    if (request) request.moved = true;
+    replaced.delete(hand);
     const left = hand.at, held = place.contains(document.activeElement);
     if (at === undefined) delete hand.at; else hand.at = at;
     delete hand.words;

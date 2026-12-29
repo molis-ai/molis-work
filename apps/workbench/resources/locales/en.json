@@ -3569,6 +3569,7 @@
     "common.board.note": "Summary of what happened or why it couldn’t finish (optional)",
     "common.board.told": "Updated. The AI working on this task has been notified.",
     "common.board.saved": "Changes saved.",
+    "common.board.newer": "Your later edits haven’t been submitted.",
     "common.board.paused": "AI is paused. Select “Continue” to resume.",
     "common.board.overtaken": "You can’t edit a step that has already started, finished, or been removed. Your text is kept so you can add it as a new step.",
     "common.board.go-on": "Continue",

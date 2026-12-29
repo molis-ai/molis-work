@@ -3329,6 +3329,7 @@
     "common.board.note": "处理经过或未完成原因（可选）",
     "common.board.told": "已更新，并已通知正在执行任务的 AI。",
     "common.board.saved": "已保存修改。",
+    "common.board.newer": "你后来输入的文字还没提交。",
     "common.board.paused": "AI 已暂停，选择「继续执行」即可恢复。",
     "common.board.overtaken": "此步骤已开始、完成或被移除，无法编辑。你输入的内容已保留，可另行添加为新步骤。",
     "common.board.go-on": "继续执行",

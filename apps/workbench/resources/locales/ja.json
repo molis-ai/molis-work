@@ -3334,6 +3334,7 @@
     "common.board.note": "対応内容や完了できなかった理由（任意）",
     "common.board.told": "変更しました。作業中の AI にも伝えました。",
     "common.board.saved": "変更を保存しました。",
+    "common.board.newer": "その後に入力した内容はまだ送信していません。",
     "common.board.paused": "AI は一時停止中です。「続行」で再開します。",
     "common.board.overtaken": "このステップはすでに開始・完了・取り外しされているため編集できません。入力内容は残っているため、新しいステップとして追加できます。",
     "common.board.go-on": "続行",

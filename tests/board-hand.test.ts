@@ -268,3 +268,102 @@ test("the head of a step's record says who did it, what changed with its lines, 
   assert.match(mixed, /修改了 1 个文件[^]*此步骤的部分操作在其他插件中完成，此处无法显示。/);
   assert.match(renderStepWork({ who: "AI", failure: "读不到这一步做了什么。" }), /读不到这一步做了什么。[^]*data-step-work-again[^]*重试/);
 });
+
+class StepForm extends Part {}
+class StepWords extends EventTarget {
+  defaultValue = "";
+  value = "";
+  focused = 0;
+  focus() { this.focused++; }
+  setSelectionRange() {}
+}
+Object.assign(globalThis, { HTMLFormElement: StepForm, HTMLTextAreaElement: StepWords });
+
+const submitted = "  本人提交的\n第一版 ", later = "继续填写\n  第二版  ";
+function pendingEdit(at: "+" | "write") {
+  const hand: BoardHand = { at }, sent: AgentBoardChange[] = [];
+  const answer = Promise.withResolvers<{ node: string; told: boolean }>();
+  const field = Object.assign(new StepWords(), { value: submitted });
+  const place = Object.assign(new EventTarget(), { contains: () => false, querySelector: (selector: string) => selector.includes("textarea") ? field : null }) as unknown as HTMLElement;
+  const form = Object.assign(new StepForm([at === "+" ? "[data-step-new]" : "[data-step-words]"], { dataset: { step: at } }), { querySelector: () => field });
+  const controls = () => boardHand(place, hand, {
+    change: change => { sent.push(change); return answer.promise; },
+    goOn: () => assert.fail("a receipt cannot restart the AI"),
+    redraw() {}, explain: (error: unknown) => (error as Error).message,
+  });
+  const submit = () => controls().submit({ target: form, preventDefault() {} } as unknown as Event);
+  const edit = (value: string) => {
+    field.value = value;
+    place.dispatchEvent(Object.defineProperty(new Event("input"), "target", { value: field }));
+  };
+  const open = (task: string) => controls().click({ target: new Part(["[data-step-change]"], { dataset: { task } }) } as unknown as Event);
+  submit();
+  return { place, hand, field, sent, answer, submit, edit, open };
+}
+
+test("an add receipt clears only the submitted input, even if the next draft ends with identical words", async () => {
+  for (const next of [later, submitted, "", undefined]) {
+    const { field, hand, sent, answer, edit, submit } = pendingEdit("+");
+    submit();
+    if (next !== undefined) { edit(later); edit(next); }
+    answer.resolve({ node: "added", told: false });
+    await setImmediate();
+    assert.deepEqual(sent, [{ kind: "add", title: submitted }]);
+    assert.equal(field.value, next ?? "");
+    assert.equal(hand.said?.text.includes(t.text("common.board.newer")), Boolean(next));
+    if (next) assert.ok(renderBoardFoot(hand, tasks).includes(next));
+  }
+});
+
+test("a rename receipt keeps subsequent words with its exact replacement even before the new board arrives", async () => {
+  const { place, hand, sent, answer, edit } = pendingEdit("write");
+  edit(later);
+  answer.resolve({ node: "updated", told: true });
+  await setImmediate();
+  keepHand(place, hand, tasks, {});
+  const updated = ["same-title", "updated"].map(id => task(id, "queued", { changeable: true, title: submitted }));
+  keepHand(place, hand, updated, {});
+  assert.deepEqual([hand.at, hand.words], ["updated", later]);
+  assert.ok(hand.said?.text.includes(t.text("common.board.newer")));
+  keepHand(place, hand, updated.map(item => ({ ...item, changeable: undefined })), {});
+  assert.equal(hand.at, "+");
+  assert.ok(renderBoardFoot(hand, updated).includes(later));
+  assert.deepEqual(sent, [{ kind: "rename", node: "write", title: submitted }]);
+});
+
+test("an unsuccessful step edit leaves the latest input, with no success notice and no second request", async () => {
+  for (const step of ["write", "+"] as const) {
+    const { hand, sent, answer, edit } = pendingEdit(step);
+    edit(later);
+    answer.reject(new Error("offline"));
+    await setImmediate();
+    assert.deepEqual([hand.at, hand.words, hand.said], [step, later, { text: "offline", problem: true }]);
+    assert.ok(board(hand).includes(later));
+    assert.equal(sent.length, 1);
+  }
+});
+
+test("a late rename never writes into or dismisses another editor, even when reopening the same step", async () => {
+  for (const ok of [true, false]) for (const current of ["ship", "write"]) {
+    const { hand, sent, answer, open } = pendingEdit("write");
+    open("ship");
+    if (current === "write") open("write");
+    hand.words = later;
+    if (ok) answer.resolve({ node: "updated", told: false });
+    else answer.reject(new Error("offline"));
+    await setImmediate();
+    assert.deepEqual([hand.at, hand.words], [current, later]);
+    assert.ok(board(hand).includes(later));
+    assert.equal(sent.length, 1);
+  }
+});
+
+test("a late add receipt cannot clear or focus the next conversation's field", async () => {
+  const { place, field, answer, sent } = pendingEdit("+");
+  const other: BoardHand = { at: "+", words: later };
+  keepHand(place, other, tasks, {});
+  field.value = later;
+  answer.resolve({ node: "added", told: false });
+  await setImmediate();
+  assert.deepEqual([field.value, field.focused, sent.length], [later, 0, 1]);
+});

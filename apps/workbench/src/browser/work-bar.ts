@@ -546,7 +546,9 @@ export function installWorkBar(host: WorkBarHost): WorkBarHandle | undefined {
     if (prevItem !== activeItemId) {
       delete document.body.dataset.workLineScope; cards.setItem(activeItemId); paged = ""; pressing = ""; followed = false;
       try { focused = sessionStorage.getItem(focusKey()) ?? ""; } catch { focused = ""; }
-      restoreScopeLine(); queueMicrotask(follow); list.setParkedItem(activeItemId);
+      // Restoring the active matter can arrive after the open menu has already read the whole project.
+      if (!lineIsWhole()) restoreScopeLine();
+      queueMicrotask(follow); list.setParkedItem(activeItemId);
     }
     paintScopeToggle(scopeGroup, activeItemId); list.draw(); cardStack.paint();
     if (stood.size !== behind.size || [...stood].some(key => !behind.has(key))) tellMatters();

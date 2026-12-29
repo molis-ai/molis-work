@@ -100,8 +100,8 @@ async function openChooser(t: TestContext, line = keptLine()) {
   const open = async (path = "/", mode: "pass" | "hold" | "fail" = "pass") => {
     await briefs(mode);
     await navigate(() => command("Page.navigate", { url: origin + path }, sessionId));
-    // The initial line is server-rendered. The chooser sets the letters after it binds the arrow keys.
-    await waitFor("document.querySelector('#row-personal .credit-letter')");
+    // Only the chooser binds the arrow keys and adds letters. Project pages wait for their own surface.
+    if (path === "/") await waitFor("document.querySelector('#row-personal .credit-letter')");
   };
   const settled = () => waitFor("document.querySelector('#chooser-line :is(.credits-say, .mt-line)') && !document.querySelector('#chooser-line [aria-busy=true]')", 20_000);
   return { ...browser, projectId: projectId!, others, press, view, briefs, open, settled, homeDirectory, remember, openInHost };

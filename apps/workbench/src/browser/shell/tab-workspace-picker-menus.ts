@@ -6,6 +6,8 @@ export type MenusWorkspace = Pick<
   | "tabMenu"
   | "state"
   | "panes"
+  | "panesEl"
+  | "showToast"
   | "strip"
   | "tabMenuAnchor"
   | "pluginGroups"

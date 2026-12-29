@@ -738,6 +738,7 @@ export function createTabWorkspace(host: TabHost): TabWorkspaceHandle {
   });
   workspace.sidePane = createSidePane({
     ops,
+    showToast: workspace.showToast,
     getState: () => workspace.state,
     save: () => {
       if (workspace.state.solo) workspace.panes.apply();

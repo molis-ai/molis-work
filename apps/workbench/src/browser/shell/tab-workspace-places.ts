@@ -1,6 +1,7 @@
 import type { DirectoryPageQuery } from "@molis-ai/molis-work-contracts/platform/workbench-directory";
 import { editable, historyShortcut } from "../browser-utils.js";
 import type { Pane, Tab, Workspace } from "./ports.js";
+import { beforeTabChange } from "./tab-draft-save.js";
 
 type PlacesWorkspace = Workspace;
 
@@ -129,7 +130,9 @@ function visitWorkspacePlace(
   }
 }
 
-function closeTabBackInWorkspace(workspace: PlacesWorkspace, paneId: string, tabId?: string) {
+async function closeTabBackInWorkspace(workspace: PlacesWorkspace, paneId: string, tabId?: string) {
+  const ready = beforeTabChange(workspace, state => workspace.ops.closeTab(state, paneId, tabId!));
+  if (ready && !(await ready)) return false;
   const pane = workspace.panes.paneById(paneId);
   const plugin = pane?.tabs.find((tab) => tab.id === tabId && tab.kind === "plugin")?.plugin || "";
   let back = null;

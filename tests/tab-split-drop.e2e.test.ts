@@ -319,6 +319,41 @@ test("IM-14 clicking a document tab resumes editing at its previous caret withou
   await frame.waitFor("document.querySelector('.ProseMirror p').textContent === 'Programme draft for our next meeting.'");
 });
 
+test("PTG-05 closing a document waits for the title to be stored and leaves failed edits open", sandboxTimeout, async t => {
+  const start = await openProgramme(t);
+  if (!start) return;
+  const { b, id } = start;
+  const selector = focused + ` [data-pane-tab="${id}"] > iframe[data-plugin-frame="${pages}"]`;
+  const frame = await pluginFrameBrowser(t, b, pages, undefined, selector);
+  await frame.waitFor("document.querySelector('[data-pages-title]')?.value === 'Programme'");
+  const item = await b.evaluate<string>(`document.querySelector('${currentItem}').dataset.itemId`);
+  const path = `/projects/${b.projectId}/api/plugins/${pages}/pages/${item}`;
+  const stored = async () => (await b.web.get<{ document: { title: string } }>(path)).document.title;
+  const close = `[data-tab-id="${id}"] [data-tab-close]`;
+  await b.evaluate(`(() => {
+    const original = window.fetch;
+    window.fetch = function(input, init) {
+      if (new URL(input instanceof Request ? input.url : input, location.href).pathname === ${JSON.stringify(path)}
+        && (init?.method || input.method) === "POST") return Promise.resolve(Response.json({}, {status:503}));
+      return original.call(this, input, init);
+    };
+    window.restoreSave = () => { window.fetch = original; };
+  })()`);
+  await frame.evaluate(`(() => {
+    const title = document.querySelector('[data-pages-title]');
+    title.value = "Programme  修订";
+    title.dispatchEvent(new InputEvent('input', { bubbles: true }));
+  })()`);
+  await b.click(close);
+  await frame.waitFor("!document.body.inert && document.querySelector('[data-pages-editor-status]').dataset.mwState === 'failed'");
+  assert.equal(await stored(), "Programme");
+  assert.equal(await frame.evaluate("document.querySelector('[data-pages-title]').value"), "Programme  修订");
+  await b.evaluate("restoreSave()");
+  await b.click(close);
+  await b.waitFor(`!document.querySelector('${close}')`);
+  assert.equal(await stored(), "Programme  修订");
+});
+
 test("PTG-11 switching tabs after returning from the side panel keeps the main pane visible without moveBefore", sandboxTimeout, async t => {
   const start = await openProgramme(t, true);
   if (!start) return;

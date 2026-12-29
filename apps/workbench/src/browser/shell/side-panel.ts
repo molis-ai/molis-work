@@ -17,6 +17,7 @@ import {
 import { bindSideMessages } from "./side-messages.js";
 import { createBarTools } from "./bar-menus.js";
 import { requestTransfer } from "./spatial-transfer.js";
+import { saveClosingPages, sideRootOf } from "./tab-draft-save.js";
 
 /** A block coming into the column rises in from the right, as in the prototype. */
 const RISE: Keyframe[] = [
@@ -367,8 +368,20 @@ function reopenSideBlock(c: SideCtx, record: ClosedTab) {
 }
 
 function closeSideBlock(c: SideCtx, key: string) {
-  const tab = sideBlockOf(c, key),
-    record = tab && c.host.ops.closeSide(c.host.getState(), tab.id);
+  const tab = sideBlockOf(c, key);
+  if (!tab) return false;
+  const root = tab.kind === "pane" && !c.host.gone?.(tab) && !c.host.removed?.(tab.plugin) && sideRootOf(tab.id);
+  if (root && globalThis.molisWorkAccountTransition) {
+    void saveClosingPages(c.host.getState, [root], c.host.showToast).then(saved => {
+      if (saved && sideBlockOf(c, key) === tab) finishCloseSideBlock(c, key, tab);
+    });
+    return true;
+  }
+  return finishCloseSideBlock(c, key, tab);
+}
+
+function finishCloseSideBlock(c: SideCtx, key: string, tab: Tab) {
+  const record = c.host.ops.closeSide(c.host.getState(), tab.id);
   if (!record) return false;
   const held = c.views.block(key)?.contains(document.activeElement);
   drawSidePanel(c, undefined, "dismiss");

@@ -48,6 +48,12 @@
 
 验收用 `pnpm --filter @molis-ai/molis-work-app-workbench run build`，运行 `node --import tsx --test tests/tab-split-drop.test.ts tests/tab-workspace-ops.test.ts tests/tab-reorder.test.ts` 和 `node scripts/machine-slot.mjs run browser --label tab-drop -- node --import tsx --test tests/tab-split-drop.e2e.test.ts`。用隔离 Home 核对深浅主题、不同宽度、重复拖动、取消与恢复，原生 macOS 及本人审美验收分别记录。
 
+### 关页与合并时的草稿
+
+本人关掉条目、自动组、手动组或从主区移到右侧的页面时，先等待即将移除的页保存。跨栏拖组、合并分栏、主区与右侧互移遇到同一对象的已有副本时，保留目标副本，也先保存将被移除的来源页。文档标题输入后立即关页也要保存最后一次输入。用现有标签规则预演范围，复用上述草稿协议，不另存正文。仍保留挂载的页、无关组、常驻工具不参加。失去授权或对象已删除时遵循原来的移除规则，不为保存而恢复访问。
+
+整组保存成功才执行一次关闭或合并，沿用原有撤销和焦点规则。保存失败、超时或还有未保留的输入时提示并留在原处，重试沿用原动作。等待时换了目标、组成员变化、离开当前项目或页面被替换时不提交旧操作。验收在上述构建后运行 `node scripts/run-tests.mjs tests/tab-draft-save.test.ts tests/tab-workspace-ops.test.ts`，另在 GitHub 验证工作台关闭、分组和文档读回。
+
 ## 视觉
 
 - 标签条放在桌面（`--desk`）上。普通标签透明，悬停 `--nav-hover`；当前标签是纸面（`--paper`）加 `--lift-1`，与 `DESIGN.md` 的当前标签一致。

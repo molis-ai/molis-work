@@ -294,6 +294,7 @@ export interface SideOps {
 }
 export interface SideHost {
   ops: SideOps;
+  showToast?: ShowToast;
   getState(): Pick<WorkspaceState, "side" | "exclusive">;
   save?(): void;
   remember?: (record: ClosedTab, reopen: () => boolean) => void;

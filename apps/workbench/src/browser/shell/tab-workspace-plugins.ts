@@ -1,14 +1,9 @@
-import { accountTransition } from "../account-transition.js";
+import { beforeTabChange, sideRootOf } from "./tab-draft-save.js";
 import type { Pane, Tab, Workspace } from "./ports.js";
 import { requestTransfer } from "./spatial-transfer.js";
 import { openHomeDestination, type SurfaceSelection } from "./tab-workspace-places.js";
 
 type OpeningsWorkspace = Workspace;
-
-const sideRootOf = (id: string) =>
-  document.querySelector<HTMLElement>(
-    '#side-panel [data-side-pane-tab="' + CSS.escape(id) + '"] > [data-work-surface]',
-  );
 
 const openSettingsPageEvent = (plugin: string, scope = "global") =>
   document.dispatchEvent(new CustomEvent("molis-work:open-settings-section", { detail: { section: plugin, scope } }));
@@ -226,37 +221,6 @@ function projectOwnSurfaceView(
   return true;
 }
 
-async function canReopenSurface(workspace: OpeningsWorkspace, pendingMoves: WeakSet<HTMLElement>, node: HTMLElement) {
-  if (pendingMoves.has(node)) return false;
-  pendingMoves.add(node);
-  const { state } = workspace,
-    pane = workspace.ops.focused(state),
-    { activeTabId, viewPlugin } = pane,
-    key = node.dataset.paneTab,
-    parent = node.parentElement;
-  try {
-    const saved = await accountTransition()
-      .saveBeforeMove(node)
-      .catch(() => false);
-    if (
-      !node.isConnected ||
-      node.parentElement !== parent ||
-      node.dataset.paneTab !== key ||
-      workspace.state !== state ||
-      state.exclusive ||
-      workspace.ops.focused(state) !== pane ||
-      pane.activeTabId !== activeTabId ||
-      pane.viewPlugin !== viewPlugin
-    )
-      return false;
-    if (!saved)
-      workspace.showToast?.(globalThis.t.text("common.parent.draft-could-not-be-saved-return-page-try"), true);
-    return saved;
-  } finally {
-    pendingMoves.delete(node);
-  }
-}
-
 function jumpToSurfaceRecord(
   workspace: OpeningsWorkspace,
   recordRoot: () => HTMLElement | null,
@@ -306,17 +270,14 @@ function jumpToSurfaceRecord(
   if (current()) root.dispatchEvent(new CustomEvent("molis-work:select-item", { detail: { itemId, quiet } }));
 }
 
-function createColumnMoveActions(workspace: OpeningsWorkspace, pendingMoves: WeakSet<HTMLElement>) {
+function createColumnMoveActions(workspace: OpeningsWorkspace) {
   return {
     async moveToSide(paneId: string, tabId?: string) {
       const tab = workspace.ops.movable(workspace.state, paneId, tabId);
       if (!tab) return;
-      if (!workspace.panes.canMove) {
-        const node = workspace.panesEl.querySelector<HTMLElement>(
-          '[data-tab-pane-body] > [data-pane-tab="' + CSS.escape(tab.id) + '"]',
-        );
-        if (node && !(await canReopenSurface(workspace, pendingMoves, node))) return;
-      }
+      const ready = beforeTabChange(workspace, state => workspace.ops.moveToSide(state, paneId, tab.id),
+        workspace.panes.canMove ? undefined : tab.id);
+      if (ready && !(await ready)) return;
       const moved = workspace.ops.moveToSide(workspace.state, paneId, tab.id);
       if (!moved) return;
       workspace.column = "side";
@@ -327,7 +288,9 @@ function createColumnMoveActions(workspace: OpeningsWorkspace, pendingMoves: Wea
     },
     async moveToMain(tabId: string) {
       const source = sideRootOf(tabId);
-      if (source && !workspace.panes.canMove && !(await canReopenSurface(workspace, pendingMoves, source))) return;
+      const ready = beforeTabChange(workspace, state => workspace.ops.moveToMain(state, tabId),
+        workspace.panes.canMove ? undefined : tabId);
+      if (ready && !(await ready)) return;
       const tab = workspace.ops.moveToMain(workspace.state, tabId);
       if (!tab) return;
       const node = workspace.panes.canMove && tab.id === tabId && source;
@@ -792,7 +755,7 @@ export function createOpenings(workspace: OpeningsWorkspace) {
         pane?.activeTabId === tab &&
         openHomeDestination(workspace, navActions, result, pane, false);
     },
-    ...createColumnMoveActions(workspace, new WeakSet<HTMLElement>()),
+    ...createColumnMoveActions(workspace),
     ...createViewAndRecordActions(workspace),
   };
 }

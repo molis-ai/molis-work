@@ -1,10 +1,10 @@
-import { ActionError, type ActionCallContext, type ActionClient, type ActionExecutionContext, type ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, type ActionCallContext, type ActionClient, type ActionExecutionContext, type ActionSubject, requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
 import { mainlineErrors, WORK_ITEM_KIND } from "@molis-ai/molis-work-contracts/services/mainline";
 import type { ObjectTouches, Relation, RelationDecideRequest, RelationDecideResult, RelationPart, RelationsFindRequest, RelationsFindResult, RelationSuggestRequest, RelationSuggestResult, RelationUndoRequest, RelationWithdrawRequest } from "@molis-ai/molis-work-contracts/services/relations";
 import { sha256Json } from "@molis-ai/molis-work-plugin-sdk";
 import { calledDone, readMainline, withMainlineStore, type MainlineItemPorts } from "./items.js";
 import { dropLink, other, pluginBehind, readLinks, writeLink, type StoredLink } from "./links.js";
-import { assertNoPlugin, type JoinedProjects, type Matters, mattersOf, type MatterText, type Names, namesFor, type RelationPlaces, type RelationPorts } from "./matter-text.js";
+import { assertNoPlugin, assertStillJoined, type JoinedProjects, type Matters, mattersOf, type MatterText, type Names, namesFor, type RelationPlaces, type RelationPorts } from "./matter-text.js";
 import { dismissAcross, findAcross, placesFor, projectsOf, quotesAcross } from "./relations-across.js";
 import { type Intent, keepIntent, type KeptIntent, readIntents } from "./intents.js";
 import { type BareRelation, pairOf, relationsAmong, type FoundRelation, type RelationConversation } from "./relations.js";
@@ -196,14 +196,18 @@ async function keepSuggestions(caller: ActionExecutionContext, client: ActionCli
   }
   if (joined && matters.across.length) {
     const at = await placesFor({ caller, client, matters }, joined, ports, matters.across);
-    for (const one of matters.across) { const quotes = await quotesAcross(one, at); if (quotes) before.set(one.relation_id, quotes); }
+    for (const one of matters.across) { const quotes = await quotesAcross(caller, one, at); if (quotes) before.set(one.relation_id, quotes); }
   }
-  // Of a project the person took out meanwhile nothing is kept (C-09).
-  const still = await joined?.still(), left = (one: Pick<NewSuggestion, "parts">) => still !== undefined && projectsOf(one).some(project => !still.has(project));
-  for (const one of matters.across) if (left(one)) before.set(one.relation_id, "gone");
   await caller.beforeEffect();
-  const theirs = new Set(joined?.open.flatMap(project => still!.has(project.project.project_id) ? [...mattersOf(project.caller, ports).open] : []));
-  return withMainlineStore(ports, caller, store => { const open = new Set([...theirs, ...store.read().groups.flatMap(group => group.items.map(entry => entry.item_id))]); return writeSuggestions(store.scope, said.filter(one => !left(one)), new Set(readLinks(store.scope).map(link => link.relation_id)), id => before.get(id), item => open.has(item), ports.now?.() ?? new Date().toISOString(), () => store.moved()); });
+  if (joined) {
+    // The last thing asked before it is written. What was said earlier of a project that is not joined any more goes.
+    const still = await joined.still();
+    for (const one of matters.across) if (projectsOf(one).some(project => !still.has(project))) before.set(one.relation_id, "gone");
+    await assertStillJoined(joined);
+    caller.signal?.throwIfAborted(); requireSynchronous(caller.assert_authority_current?.());
+  }
+  const theirs = new Set(joined?.open.flatMap(project => [...mattersOf(project.caller, ports).open]));
+  return withMainlineStore(ports, caller, store => { const open = new Set([...theirs, ...store.read().groups.flatMap(group => group.items.map(entry => entry.item_id))]); return writeSuggestions(store.scope, said, new Set(readLinks(store.scope).map(link => link.relation_id)), id => before.get(id), item => open.has(item), ports.now?.() ?? new Date().toISOString(), () => store.moved()); });
 }
 
 const quoteMissing = (which: string) => mainlineErrors.quote_missing(`The quote of ${which} is not in that thing, or its mark is not in the quote`, { key: "common.error.invalid" });
@@ -240,7 +244,8 @@ export async function keepRead(caller: ActionExecutionContext, client: ActionCli
     });
     return parts.length === 2 && (parts[0]!.project === undefined || parts[0]!.project !== parts[1]!.project) ? [{ kind, words: words.trim(), a: a.item_id, b: b.item_id, parts: [parts[0]!, parts[1]!], quotes: [a.quote, b.quote] }] : [];
   });
-  if (!said.length) return 0;
+  // With nothing new, what was kept of other projects is still held against how they are now.
+  if (!said.length) { if (joined) await keepSuggestions(caller, client, ports, [], joined); return 0; }
   // What else is told between the same two is read first: keeping them is the last thing done, so that stopped before it nothing is kept.
   const { relations: told } = await findRelations(caller, client, ports, relations, {}), kept = await keepSuggestions(caller, client, ports, said, joined);
   const now = new Set(kept.flatMap(({ relation_id, replaced }) => [relation_id, ...replaced])), before = new Set(told.flatMap(({ relation_id, a, b }) => now.has(relation_id) ? [] : [pairOf({ a: a.item_id, b: b.item_id })]));

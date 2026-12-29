@@ -566,7 +566,11 @@ export function createMatters(host: MattersHost) {
   /** Only the page has them, from when it is first drawn. */
   let links: LinkScene | undefined;
   const front = () => links ??= createLinkScene({ linked, view: (one, on) => sceneView(one, on, namesIn(one.relation, id => itemName(view(), id))), order: answers.order, unset: answers.unset, pass: answers.pass, thing: answers.thing,
-    asked: () => state.opens, over: () => host.toast(t.text("workbench.matters.link-over")),
+    asked: () => state.opens, over: () => {
+      // That it cannot be looked at now is not that it is over.
+      const { found } = relations.read(), asleep = asleepWords(found);
+      host.toast(asleep.length ? asleep.join("") : t.text(found?.missing.some(({ code }) => code === "unread") ? "workbench.matters.rel-unread" : "workbench.matters.link-over"));
+    },
     gone: was => { if (state.wanted && state.wanted === was?.relation.relation_id) { state.wanted = ""; draw(); } } });
 
   const chooser = () => projects ??= createAwayScene({ view: on => away.scene(on), join: away.join,

@@ -104,9 +104,9 @@ export const RELATIONS_COMPARING = "compare";
 /**
  * `checked`: how many matters were read. `compared`: whether two of them had something in them to compare; else no model was asked. `found`: how many
  * relations this check found are told now. `unread`: the matters something of which could not be read just now, or is not given to a model; without a name where that could not be read either.
- * In the personal space the open ones of the projects joined to it are read as well: `projects` are those, `asleep` the joined ones that are not open and were left as they are, `refused` those that did not answer.
+ * In the personal space the open ones of the projects joined to it are read as well: `projects` are those, `asleep` the joined ones that are not open and were left as they are, `refused` those that did not answer, `withheld` those where the person does not let their Assistant read.
  */
-export interface RelationsCheckResult { checked: number; compared: boolean; found: number; unread: { item_id: string; title?: string; project?: RelationProject }[]; projects?: RelationProject[]; asleep?: RelationProject[]; refused?: RelationProject[] }
+export interface RelationsCheckResult { checked: number; compared: boolean; found: number; unread: { item_id: string; title?: string; project?: RelationProject }[]; projects?: RelationProject[]; asleep?: RelationProject[]; refused?: RelationProject[]; withheld?: RelationProject[] }
 
 const id = { type: "string", minLength: 1, maxLength: 200 } as const, at = { type: "string", minLength: 1, maxLength: 64 } as const;
 const project = { type: "object", properties: { project_id: id, title: { type: "string" } }, required: ["project_id", "title"] } as const, projects = { type: "array", items: project } as const;
@@ -154,5 +154,5 @@ export const relationActions = {
   check: { capability_id: "relations.check", operation: "command", action: { ...settles, audiences: ["user" as const], execution: { cost: "metered" as const }, permissions: [MAINLINE_ARRANGE_PERMISSION, "model:invoke"],
     title: "Check how work items are related", description: "Have the assistant read what is in the open work items and suggest how they bear on each other. In the personal space, also in those of the joined projects that are open, to read only. Uses the text model once. Runs only when the person asks for it.",
     input_schema: inputSchemaFor<Record<string, never>>()({ type: "object", properties: {} } as const),
-    output_schema: { type: "object", properties: { checked: { type: "integer" }, compared: { type: "boolean" }, found: { type: "integer" }, unread: { type: "array", items: { ...matter, required: ["item_id"] } }, projects, asleep: projects, refused: projects }, required: ["checked", "compared", "found", "unread"] } } } as ActionDefinition<Record<string, never>, RelationsCheckResult>,
+    output_schema: { type: "object", properties: { checked: { type: "integer" }, compared: { type: "boolean" }, found: { type: "integer" }, unread: { type: "array", items: { ...matter, required: ["item_id"] } }, projects, asleep: projects, refused: projects, withheld: projects }, required: ["checked", "compared", "found", "unread"] } } } as ActionDefinition<Record<string, never>, RelationsCheckResult>,
 };

@@ -16,9 +16,11 @@ export function createMatterCheck(host: MattersHost, relations: ReturnType<typeo
   const again = { do: "check", label: t.text("workbench.matters.check-again") } as const;
   const listed = (titles: readonly string[]) => titles.length > 3 ? t.text("workbench.matters.across-count", { n: titles.length }) : listArg(titles.map(title => t.text("workbench.matters.away-title", { title })));
   /** In the personal space the open projects joined to it are read as well, and those that are not open are left. */
-  const about = (): Pick<MatterCheckView, "words" | "more"> => {
+  const about = (): Pick<MatterCheckView, "words" | "more" | "action"> => {
     const live = away.joinedBy(true), asleep = away.joinedBy(false);
-    return { words: live.length ? t.text("workbench.matters.across-about", { projects: listed(live) }) : t.text("workbench.matters.check-about", { n: open() }), ...(asleep.length ? { more: t.text("workbench.matters.across-left", { projects: listed(asleep) }).trimStart() } : {}) };
+    // Nothing that is open to hold against anything else: then only why is said.
+    if (open() < 2 && live.length + Math.min(1, open()) < 2) return { words: t.text("workbench.matters.across-left", { projects: listed(asleep) }).trimStart() };
+    return { words: live.length ? t.text("workbench.matters.across-about", { projects: listed(live) }) : t.text("workbench.matters.check-about", { n: open() }), ...(asleep.length ? { more: t.text("workbench.matters.across-left", { projects: listed(asleep) }).trimStart() } : {}), action: { do: "check", label: t.text("workbench.matters.check-run") } };
   };
   const nameOf = (id: string): string => { const its = away.nameOf(id); return its ? t.text("workbench.matters.across-named", { project: its.project, name: its.title }) : host.view.read().mainline.items.some(item => item.item_id === id) ? itemName(host.view.read(), id) : ""; };
   return {
@@ -31,12 +33,13 @@ export function createMatterCheck(host: MattersHost, relations: ReturnType<typeo
       if (going) {
         const stop = { do: "stop", label: t.text("workbench.matters.check-stop") } as const;
         return going.at === RELATIONS_COMPARING ? { state: "going", words: t.text("workbench.matters.check-comparing", { n: going.of }), action: stop }
+          : going.at && !nameOf(going.at) ? { state: "going", words: t.text("workbench.matters.across-reading", { at: going.index, n: going.of }), action: stop }
           : going.at ? { state: "going", words: t.text("workbench.matters.check-reading", { at: going.index, n: going.of }), name: nameOf(going.at), action: stop } : { state: "going", words: t.text("workbench.matters.check-starting"), action: stop };
       }
-      if (!done) return { state: "idle", ...about(), action: { do: "check", label: t.text("workbench.matters.check-run") } };
-      const { at, result: { checked, compared, found, unread, asleep = [], refused = [] } } = done, said = { when: dayWords(at), n: checked }, known = host.view.read();
+      if (!done) return { state: "idle", ...about() };
+      const { at, result: { checked, compared, found, unread, asleep = [], refused = [], withheld = [] } } = done, said = { when: dayWords(at), n: checked }, known = host.view.read();
       const named = unread.flatMap(({ item_id, project, title = known.resolved[item_id]?.state === "ok" ? itemName(known, item_id) : undefined }) => title === undefined ? [] : [project ? t.text("workbench.matters.across-named", { project: project.title, name: title }) : t.text("workbench.matters.read-in", { thing: title })]);
-      const left = [...(asleep.length ? [t.text("workbench.matters.across-asleep-then", { projects: listed(asleep.map(({ title }) => title)) })] : []), ...(refused.length ? [t.text("workbench.matters.across-refused", { projects: listed(refused.map(({ title }) => title)) })] : [])].join("").trimStart();
+      const left = [...(asleep.length ? [t.text("workbench.matters.across-asleep-then", { projects: listed(asleep.map(({ title }) => title)) })] : []), ...(refused.length ? [t.text("workbench.matters.across-refused", { projects: listed(refused.map(({ title }) => title)) })] : []), ...(withheld.length ? [t.text("workbench.matters.across-withheld", { projects: listed(withheld.map(({ title }) => title)) })] : [])].join("").trimStart();
       // One whose name the page cannot read either is only counted.
       const names = listArg([...named, ...(named.length < unread.length ? [t.text("workbench.matters.check-unread-n", { n: unread.length - named.length })] : [])]);
       // What it found may be answered by now: then only that it was done is still so.

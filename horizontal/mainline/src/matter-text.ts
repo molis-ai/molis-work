@@ -1,5 +1,5 @@
 import { ActionError, type ActionCallContext, type ActionClient, type ActionExecutionContext, type ActionSubject, type ActionSubjectContext, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
-import { WORK_ITEM_KIND, type WorkItem } from "@molis-ai/molis-work-contracts/services/mainline";
+import { mainlineErrors, WORK_ITEM_KIND, type WorkItem } from "@molis-ai/molis-work-contracts/services/mainline";
 import type { ObjectTouches, RelationProject } from "@molis-ai/molis-work-contracts/services/relations";
 import { actionErrorKind, resolveActionSubject } from "@molis-ai/molis-work-plugin-sdk";
 import { calledDone, type MainlineItemPorts, withMainlineStore } from "./items.js";
@@ -33,8 +33,13 @@ export interface RelationPorts {
 }
 /** `caller`: the person, in that project, to look only. */
 export interface MatterProject { readonly project: RelationProject; readonly caller: ActionExecutionContext; readonly client: ActionClient }
-/** `refused`: open, and it did not answer. `still`: which of them are joined as it is asked. */
-export interface JoinedProjects { readonly open: readonly MatterProject[]; readonly asleep: readonly RelationProject[]; readonly refused: readonly RelationProject[]; still(): Promise<ReadonlySet<string>> }
+/** `refused`: open, and it did not answer. `withheld`: the person does not let their Assistant read there. `still`: which of the others are joined as it is asked. */
+export interface JoinedProjects { readonly open: readonly MatterProject[]; readonly asleep: readonly RelationProject[]; readonly refused: readonly RelationProject[]; readonly withheld: readonly RelationProject[]; still(): Promise<ReadonlySet<string>> }
+/** Throws once one of those that are read, or said to be left out, is not joined any more: the check stops there, and nothing of it is kept or told (C-09). */
+export async function assertStillJoined({ open, asleep, refused, still }: JoinedProjects): Promise<void> {
+  const now = await still();
+  if ([...open.map(({ project }) => project), ...asleep, ...refused].some(({ project_id }) => !now.has(project_id))) throw mainlineErrors.relation_changed("A project that was read is not joined any more", { key: "workbench.mainline.error.check-left" });
+}
 
 /** `things`: what each matter has in it, a finished one's too. `across`: what was suggested of matters that are not all of this project. */
 export interface Matters { readonly items: ReadonlyMap<string, WorkItem>; readonly open: ReadonlySet<string>; readonly things: ReadonlyMap<string, readonly ActionSubject[]>; readonly links: readonly StoredLink[]; readonly suggestions: readonly Suggestion[]; readonly across: readonly Suggestion[] }

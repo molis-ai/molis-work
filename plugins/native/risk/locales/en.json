@@ -139,7 +139,7 @@
     "risk.review.left": "Risk closed, but its review couldn’t be paused and may still run. Check it in Scheduled tasks.",
     "risk.review.month-next": "Next month",
     "risk.review.month-previous": "Previous month",
-    "risk.review.no-result": "The last review produced no conclusion.",
+    "risk.review.no-result": "The last review result is unavailable.",
     "risk.review.none": "No review scheduled. When due, the Assistant runs a one-time read-only review in the background and suggests next steps without changing this risk.",
     "risk.review.none-closed": "Risk closed. No scheduled review was found.",
     "risk.review.pause": "Pause",
@@ -218,7 +218,7 @@
     "risk.actions.search-entries.description": "List risks in this space in batches to update the search index. Read-only.",
     "risk.actions.subject-read.title": "Read risk details and links",
     "risk.actions.subject-read.description": "Reads a risk’s current text, version, and links for accurate reference.",
-    "risk.review.open": "Open conversation",
+    "risk.review.open": "Open review conversation",
     "risk.review.running": "Reviewing now"
   }
 }

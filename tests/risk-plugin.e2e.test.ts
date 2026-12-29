@@ -1,9 +1,15 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { RISK_PLUGIN_ID as id } from "@molis-ai/molis-work-plugin-risk";
+import { molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host/testing";
+import { bindActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
+import { RISK_PLUGIN_ID as id, RISK_WRITE, riskActions, riskReviewActions } from "@molis-ai/molis-work-plugin-risk";
 import { openGoalBrowser } from "./fixtures/goal-browser.js";
+import { person } from "./fixtures/home-runtime.js";
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 import { openRiskDatabase } from "./fixtures/plugin-home-stores.js";
+import { recordingTextModel } from "./fixtures/recording-text-model.js";
+import { fireScheduleDue } from "./fixtures/schedule-runtime.js";
+import { until } from "./fixtures/workbench-audit-browser.js";
 
 test("Risk opens a saved risk in the side panel, edits it there and expands the same record on the stage", { timeout: 90_000 }, async t => {
   const browser = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { projectPlugins: ["risk"] });
@@ -31,8 +37,29 @@ test("Risk opens a saved risk in the side panel, edits it there and expands the 
     browser.waitFor(`${hostToast}?.classList.contains('is-visible') && !${hostToast}.classList.contains('is-error') && ${hostToast}.dataset.mwState === 'done' && ${hostToast}.textContent.includes(${JSON.stringify(recordedText)})`, 10_000),
   ]);
   assert.equal(await stage.evaluate("document.querySelector('.rk-toasts, .mw-toast')"), null);
-  await stage.click("[data-rk-act=back]");
+  // The host transports reads as POST. Losing the list response should offer a retry, never another create.
+  const pattern = { patterns: [{ urlPattern: "*/api/host/plugin-page-actions*" }] };
+  const off = browser.on("Fetch.requestPaused", (event, session) => {
+    const { postData } = event.request as { postData?: string };
+    const list = postData && JSON.parse(postData).reference?.capability_id === "risk.list";
+    const method = list ? "Fetch.failRequest" : "Fetch.continueRequest";
+    const params = { requestId: event.requestId, ...(list ? { errorReason: "ConnectionFailed" } : {}) };
+    void (session && session !== sessionId ? stage.frameCommand(method, params) : command(method, params, sessionId));
+  });
+  const retry = "[data-rk-failure=overview] button";
+  try {
+    await command("Fetch.enable", pattern, sessionId);
+    await stage.frameCommand("Fetch.enable", pattern);
+    await stage.click("[data-rk-act=back]");
+    await stage.waitFor(`document.querySelector('${retry}')?.checkVisibility()`);
+  } finally {
+    off();
+    await command("Fetch.disable", {}, sessionId);
+    await stage.frameCommand("Fetch.disable", {});
+  }
+  await stage.click(retry);
   await stage.waitFor(`document.querySelector('[data-risk-id]')?.innerText.includes(${JSON.stringify(title)})`);
+  assert.equal(await stage.evaluate("document.querySelectorAll('[data-risk-id]').length"), 1);
   const item = await stage.evaluate<string>("document.querySelector('[data-risk-id]').dataset.riskId");
   assert.ok(item);
   await open(url + "&openItem=" + encodeURIComponent(item));
@@ -170,4 +197,33 @@ test("91B-2 Risk: the list stands still and steps back, a row opens behind, and 
   assert.match(await stage.evaluate<string>("document.querySelector('.rk-review-at').textContent"), /14:30/u);
   assert.equal(await stage.evaluate("document.querySelectorAll('[data-rk-section=review] svg[data-ring-family=running]').length"), 0,
     "a scheduled review waits for its time; it does not spin");
+});
+
+test("RISK-06 a completed review whose reply stays private opens its actual conversation", { timeout: 120_000 }, async t => {
+  const reply = "承运商已确认周五送达。";
+  const b = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, {
+    projectPlugins: ["risk", "schedule"],
+    prepareHome: async home => { await recordingTextModel(t, home, () => reply); },
+  });
+  assert.ok(b?.projectId && b.localHost);
+  const project = b.projectId, reference = molisWorkHostProjectReference({ projectId: project, databasePath: b.databasePath });
+  const client = bindActionClient(b.localHost.actionClient(reference),
+    () => person([...RISK_WRITE, "schedule:read", "schedule:write"], project));
+  const { risk } = await client.invoke(riskActions.create, { title: "交期", statement: "展板可能晚到", impact: "high", likelihood: "medium" });
+  const risk_id = risk.risk_id, due = Date.now() + 3_600_000;
+  await client.invoke(riskReviewActions.schedule, { risk_id, at: new Date(due).toISOString() });
+  assert.deepEqual(await fireScheduleDue(b.homeDirectory, project, new Date(due + 1000)), { invoked: 1, failed: 0, skipped: 0 });
+  const current = async () => (await client.invoke(riskReviewActions.get, { risk_id })).review;
+  const review = await until(current, value => value?.state === "done", "the review finished");
+  assert.ok(review?.work_id && !review.failed);
+  assert.equal(review.result, null, "S-observation-records 14 keeps the answer out of the calling plugin");
+  const stage = await pluginFrameBrowser(t, b, id);
+  await b.navigate(() => b.command("Page.navigate", { url: b.origin + "/projects/" + project + "/?openPlugin=" + id }, b.sessionId));
+  await stage.waitFor("document.querySelector('[data-risk-id]')?.checkVisibility()");
+  await stage.click("[data-risk-id]");
+  await stage.waitFor("document.querySelector('[data-rk-work]')?.checkVisibility()");
+  assert.equal(await stage.evaluate("document.querySelector('[data-rk-section=review]').innerText.includes(globalThis.t.text('risk.review.no-result'))"), false);
+  await stage.click("[data-rk-work]");
+  await b.waitFor(`document.querySelector('[data-assistant-head]')?.dataset.about === ${JSON.stringify(review.work_id)}
+    && document.querySelector('[data-assistant-thread]')?.innerText.includes(${JSON.stringify(reply)})`, 20_000);
 });

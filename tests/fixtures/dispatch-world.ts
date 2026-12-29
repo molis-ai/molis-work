@@ -2,6 +2,7 @@
  * One Home with the runtime and one running installation that is neither the Assistant nor Coding, whose Agent hands parts of its work out:
  * to a role of the space, or to another plugin that takes work. The model's replies are the test's.
  */
+import { cpSync, existsSync } from "node:fs";
 import { cp, mkdtemp, realpath, rename, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -127,10 +128,12 @@ export async function world(t: TestContext, script: { parent: Array<(body: Body)
     get host() { return host; }, get adapter() { return adapter; }, get dispatches() { return dispatches; }, authority, asks(more: Partial<AgentStartRequest>) { asks = more; }, holds(more: Partial<AgentStartAuthority>) { extra = more; }, choose(yes: boolean) { chosen = yes; }, subtasks: () => withParts(adapter.subagents, adapter, dispatches),
     /** `cards`: they are put up anew too, by what is kept. */
     async restart(cards = false) { closeScenes(); await adapter.close(); slots.close(); slots = placesOf(); if (cards) queue = new AgentReviewQueue({ permissions: queue.permissions }); await open(); },
+    /** What is on disk now is what the next `kill` finds. */
+    killedNow() { cpSync(join(home, "runtime"), join(home, "then"), { recursive: true }); },
     /** Killed, not closed, and opened again: what is on disk is what was there at that moment. */
     async kill() {
       const runtime = join(home, "runtime"), then = join(home, "then");
-      await cp(runtime, then, { recursive: true });
+      if (!existsSync(then)) await cp(runtime, then, { recursive: true });
       closeScenes(); await adapter.close(); slots.close(); slots = placesOf();
       await rm(runtime, { recursive: true, force: true }); await rename(then, runtime);
       await open();

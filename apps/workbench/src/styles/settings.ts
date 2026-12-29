@@ -115,12 +115,6 @@ export const SETTINGS_STYLES = `
   .settings-connection-section > header { display: flex; align-items: start; justify-content: space-between; gap: 24px; }
   .settings-connection-section h2 { margin: 0; font-size: 17px; letter-spacing: -.02em; }
   .settings-connection-section header p { margin: 4px 0 0; color: var(--muted); font-size: 12px; line-height: 1.5; }
-  .settings-connection-list { display: grid; gap: 8px; }
-  .settings-connection-row { display: grid; grid-template-columns: 40px minmax(0, 1fr) auto auto; align-items: center; gap: 12px; padding: 12px 16px; border: 1px solid var(--line); border-radius: var(--r-card, 12px); background: var(--paper); }
-  :root[data-resolved-theme="dark"] .settings-connection-row { box-shadow: inset 0 1px 0 var(--edge-highlight); }
-  .settings-connection-row__identity { min-width: 0; display: grid; gap: 4px; }
-  .settings-connection-row__identity strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; font-weight: 500; }
-  .settings-connection-row__identity small { color: var(--muted); font-size: 11px; }
   .settings-connection-row__actions { grid-column: 2 / -1; display: flex; align-items: center; flex-wrap: wrap; gap: 8px; border-top: 1px solid var(--line); padding-top: 12px; }
   .settings-connection-result, .settings-connection-tool { grid-column: 1 / -1; min-width: 0; }
   .settings-connection-output { max-height: 360px; max-width: 100%; overflow: auto; padding: 16px; border: 1px solid var(--line); border-radius: 8px; font: 12px/1.6 var(--font-mono, monospace); white-space: pre-wrap; overflow-wrap: anywhere; background: var(--rail); }
@@ -269,8 +263,6 @@ export const SETTINGS_STYLES = `
   @media (max-width: 760px) {
     .settings-connection-section > header { align-items: stretch; flex-direction: column; }
     .settings-connection-section > header .mw-btn { align-self: flex-start; }
-    .settings-connection-row { grid-template-columns: 40px minmax(0, 1fr) auto; }
-    .settings-connection-row > .mw-btn { grid-column: 2 / -1; justify-self: start; }
     .settings-connection-row__actions { grid-column: 1 / -1; }
     .settings-shell { min-height: 0; height: 100%; grid-template-columns: 1fr; grid-template-rows: auto minmax(0, 1fr); }
     .settings-navigation { overflow-x: auto; overflow-y: hidden; padding: 8px 8px; flex-direction: row; }

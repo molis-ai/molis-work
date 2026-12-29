@@ -331,9 +331,6 @@ const CONNECTOR_EXPERIENCE_BODY_1 = /* @__PURE__ */ (() => `  .settings-connecto
   [data-connectors-settings] :is([data-protocol-result], .settings-connector-feedback, .settings-connection-result) > :last-child { margin-bottom: 0; }
   [data-connectors-settings] .settings-connection-result > ul { display: grid; gap: 8px; padding-left: 16px; font-size: 13px; }
   [data-connectors-settings] .settings-connection-result:focus { outline: none; }
-  [data-connectors-settings] .settings-connection-row { background: transparent; padding: 16px 0; border-radius: 0; border-width: 0 0 1px; }
-  [data-connectors-settings] .settings-connection-row__identity strong { font-size: 15px; white-space: normal; overflow-wrap: anywhere; }
-  [data-connectors-settings] .settings-connection-row__identity small { font-size: 12px; overflow-wrap: anywhere; }
   [data-connectors-settings] .settings-connection-row__actions { border-top: 0; padding-top: 4px; }
   @media (max-width: 760px) {
     [data-connectors-settings] .mw-btn:not(.mw-settings-help-btn), [data-connectors-settings] summary { min-height: 44px; }
@@ -341,8 +338,6 @@ const CONNECTOR_EXPERIENCE_BODY_1 = /* @__PURE__ */ (() => `  .settings-connecto
     .settings-connector-copy--line { align-items: center; flex-direction: row; }
     .settings-connector-alternative > summary small { display: block; margin: 4px 0 8px 16px; }
     [data-connectors-settings] .settings-connector-steps > li { padding-left: 24px; }
-    [data-connectors-settings] .settings-connection-row { grid-template-columns: 40px minmax(0, 1fr); }
-    [data-connectors-settings] .settings-connection-row > .settings-state { grid-column: 2; justify-self: start; }
     .connection-facts .mw-card__panel { padding: 0 12px; }
     .settings-connection-switch, .settings-connection-manage { padding: 12px; }
   }

@@ -29,7 +29,7 @@ function restoredSessionRecords(restored: PrologueRestoredSession, readCall?: Pr
     const view: AgentRunView = { ref: saved.ref, frozen: saved.frozen, started_at: saved.started_at, ended_at: endedAt,
       phase, turns: [], activity: [], usage: state.usage, awaiting_input: [],
       ...(saved.original_input ? { original_input: structuredClone(saved.original_input) } : {}),
-      ...(saved.memory_context ? { memory_spaces: [...saved.memory_context.spaces], memory_scene: saved.memory_context.current_scene } : {}) };
+      ...(saved.memory_context ? { memory_spaces: [...saved.memory_context.spaces], memory_scene: saved.memory_context.current_scene, ...(saved.memory_context.carried ? { memory_carried: [...saved.memory_context.carried] } : {}) } : {}) };
     records.push({ view, state, control, unsubscribe: () => {}, listeners: new Set(), timingReady: true,
       ...(saved.memory_context ? { memory_context: saved.memory_context } : {}) });
     session.runs.push(saved.ref);
@@ -40,8 +40,8 @@ function restoredSessionRecords(restored: PrologueRestoredSession, readCall?: Pr
 type SavedRun = PrologueRestoredSession["runs"][number];
 
 /** One interpretation of persisted progress for the directory, the full history, and a history read on another device (which has no setup of the round). */
-export function restorePrologueRun(saved: Omit<SavedRun, "frozen"> & { frozen: Pick<SavedRun["frozen"], "model_context" | "skills" | "text_materials" | "action_tools"> }, readCall?: Parameters<typeof closeInterruptedPrologueStream>[1], actions = false) {
-  const state = runStreamState(saved.frozen.model_context?.prompt_includes_cache ?? false, saved, saved.frozen);
+export function restorePrologueRun(saved: Omit<SavedRun, "frozen"> & { frozen: Pick<SavedRun["frozen"], "skills" | "text_materials" | "action_tools"> }, readCall?: Parameters<typeof closeInterruptedPrologueStream>[1], actions = false) {
+  const state = runStreamState(saved, saved.frozen);
   state.turns.push({ turn_id: "user-1", kind: "user", text: saved.task, at: saved.started_at, sequence: 0 });
   const isSubmitted = submittedOpening(saved.task_opening ?? saved.task);
   let endedAt: string | null = null;
@@ -133,7 +133,7 @@ export interface RunRecord {
   stale?: boolean;
   /** Inline internal-ID sanitizer for live person-facing replies of rounds that act through actions (`D-61` / `D18`). */
   sanitizeReply?: (text: string) => string;
-  memory_context?: Pick<import("@molis-ai/molis-work-contracts/services/agent-host").AgentRecalledMemory, "consumer" | "usage" | "spaces" | "current_scene">;
+  memory_context?: Pick<import("@molis-ai/molis-work-contracts/services/agent-host").AgentRecalledMemory, "consumer" | "usage" | "spaces" | "current_scene"> & { /** Given again because an earlier round opened them (`pinned`): this round did not look them up. */ carried?: string[] };
 }
 
 /**

@@ -262,7 +262,7 @@
     "feed.ui.loading-account-connections": "正在读取账号连接…",
     "feed.ui.loading-item": "正在载入消息…",
     "feed.ui.manage-account-connectors": "在「外部连接」管理账号",
-    "feed.ui.manage-ai-connection": "管理 AI 连接",
+    "feed.ui.open-model-settings": "打开模型设置",
     "feed.ui.match": "匹配方式",
     "feed.ui.match-phrase-title-summary-tags-body": "在标题、摘要、标签、正文和附件名中查找这段文字，不区分大小写。",
     "feed.ui.matching-messages-saved-exact-versions-choose-whether-add": "规则会记录匹配消息当时的标题、摘要、来源等信息，不包含正文和附件。你可以选择是否自动加入收件箱。",

@@ -1,6 +1,6 @@
 import { readStorageSpace } from "@molis-ai/molis-work-storage";
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { MOVED_SETTINGS_ADDRESSES, type WebProjectNavigation } from "@molis-ai/molis-work-app-workbench";
+import type { WebProjectNavigation } from "@molis-ai/molis-work-app-workbench";
 import { PROJECT_WORKSPACE_PROVIDER_ID, partitionPluginActions } from "@molis-ai/molis-work-contracts/modules/projects";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/partition-scope";
@@ -80,7 +80,7 @@ function projectPluginSetter({ localHost, composition, serverOptions }: CatalogR
 /** The catalog's addresses, in the order they are tried; an entry answers the request or says false and the next one tries. */
 export const CATALOG_ROUTES: readonly WebRoute<CatalogRequestContext>[] = [
   { id: "settings-address", handle: ({ request, response, url, serverOptions, composition }) => redirectSettingsAddress(request, response, url, serverOptions.homeDirectory,
-    () => composition.projectSettings.settingsProjects(serverOptions.homeDirectory), MOVED_SETTINGS_ADDRESSES) },
+    () => composition.projectSettings.settingsProjects(serverOptions.homeDirectory)) },
   { id: "project-lines", handle: ({ request, response, url, serverOptions, localHost, composition }) =>
     serverOptions.homeDirectory ? handleProjectLinesHttp(request, response, url, localHost, serverOptions.homeDirectory, composition.withCatalog) : false },
   { id: "search", handle: ({ request, response, url, localHost }) => handleSearchHttp(request, response, url,

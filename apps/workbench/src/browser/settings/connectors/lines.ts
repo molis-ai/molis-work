@@ -2,15 +2,18 @@ import type { ConnectionPage } from "./page.js";
 
 /** The lines of the page: what has stopped, 「⋯」 and its few actions, and the dialogs they open (settings-connection-lines.ts). */
 export function bindLines(context: ConnectionPage) {
-  const { box, api, busy, connectionPath, usagesOf, usageWords, openService, openItem, panelFor, byData, reload, readPage, editAddress, glue } = context;
+  const { box, api, busy, connectionPath, displayUsages, usageWords, openService, openItem, panelFor, byData, reload, readPage, editAddress, glue } = context;
   const lineOf = (node: Element) => node.closest<HTMLElement>("[data-connection-line]")!;
 
   /** What stopped is a detail of the sentence: when it cannot be read, the sentence already says the rest. */
   const sayStopped = async (line: HTMLElement) => {
-    const uses = await usagesOf(line.dataset.connectionLine!).then((read) => usageWords(read).uses, () => "");
-    if (!uses || !line.isConnected) return;
+    const read = await displayUsages(line.dataset.connectionLine!).catch(() => null);
+    if (!read || !line.isConnected) return;
+    const { uses } = usageWords(read);
     const time = line.dataset.lineStopped;
-    line.querySelector<HTMLElement>("[data-line-words]")!.textContent = time
+    line.querySelector<HTMLElement>("[data-line-words]")!.textContent = !uses
+      ? time ? globalThis.t.text("workbench.connection-lines.expired-at", { time }) : globalThis.t.text("workbench.connection-lines.expired")
+      : time
       ? globalThis.t.text("workbench.connection-lines.expired-at-stopped", { time, uses })
       : globalThis.t.text("workbench.connection-lines.expired-stopped", { uses });
   };
@@ -30,10 +33,15 @@ export function bindLines(context: ConnectionPage) {
     if (!menu.matches(".connection-more") || (event as ToggleEvent).newState !== "open") return;
     const line = lineOf(menu), said = menu.querySelector<HTMLElement>("[data-line-usages]")!;
     asking(line, null);
+    said.textContent = globalThis.t.text("workbench.connection-lines.reading");
+    const warning = menu.querySelector<HTMLElement>("[data-remove-words]")!;
+    warning.textContent = globalThis.t.text("workbench.connection-lines.remove-words");
     try {
-      const { uses, words, partly } = usageWords(await usagesOf(line.dataset.connectionLine!));
+      const read = await displayUsages(line.dataset.connectionLine!);
+      if (!read) return;
+      const { uses, words, partly } = usageWords(read);
       said.textContent = uses || partly ? words : globalThis.t.text("workbench.connection-lines.unused");
-      menu.querySelector<HTMLElement>("[data-remove-words]")!.textContent = glue(
+      warning.textContent = glue(
         partly ? globalThis.t.text("workbench.connection-lines.uses-maybe-more") : null,
         uses ? globalThis.t.text("workbench.connection-lines.remove-words-uses", { uses }) : globalThis.t.text("workbench.connection-lines.remove-words"),
       );
@@ -120,8 +128,6 @@ export function bindLines(context: ConnectionPage) {
   box.addEventListener("click", (event) => {
     const target = event.target as Element, button = target.closest<HTMLButtonElement>("[data-line-act]");
     if (button) return press(button, event);
-    const open = target.closest<HTMLElement>("[data-source-dialog-open]");
-    if (open) return box.querySelector<HTMLDialogElement>('[data-source-dialog="' + open.dataset.sourceDialogOpen + '"]')!.showModal();
     if (target.closest("[data-source-dialog-close]")) return target.closest("dialog")!.close();
     if (target.matches("dialog.connection-detail")) (target as HTMLDialogElement).close();
   });
@@ -140,4 +146,11 @@ export function bindLines(context: ConnectionPage) {
     });
   };
   box.addEventListener("connection-checked", (event) => void reread('[data-connection-line="' + CSS.escape((event as CustomEvent<string>).detail) + '"]'));
+  // A slot change affects both accounts. Read only what is already visible.
+  return (id?: string | null) => {
+    if (!id) return;
+    context.forgetUsages(id);
+    const line = byData("[data-connection-line]", "connectionLine", id);
+    if (line?.dataset.lineStopped !== undefined) void sayStopped(line);
+  };
 }

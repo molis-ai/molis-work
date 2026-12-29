@@ -7,7 +7,10 @@ interface DetailState {
 }
 
 /** An older reply cannot resurrect a removed material, or replace a newer permission error. */
-export function createDetailReader(host: Pick<MattersHost, "call" | "toast">, state: DetailState, redraw: () => void) {
+export function createDetailReader(host: {
+  read(id: string): Promise<{ entries: readonly MainlineContentEntryView[] }>;
+  toast: MattersHost["toast"];
+}, state: DetailState, redraw: () => void) {
   const reading = new Map<string, symbol>();
   return {
     clear() { reading.clear(); state.things.clear(); state.failed.clear(); },
@@ -16,7 +19,7 @@ export function createDetailReader(host: Pick<MattersHost, "call" | "toast">, st
       reading.set(id, token);
       if (state.failed.delete(id)) redraw();
       try {
-        const read = await host.call<{ entries: MainlineContentEntryView[] }>("/api/mainline/items/contents/view", { item_id: id });
+        const read = await host.read(id);
         if (reading.get(id) !== token) return;
         state.things.set(id, read.entries);
       } catch (error) {

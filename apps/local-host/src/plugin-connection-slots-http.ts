@@ -18,7 +18,7 @@ import { pluginInstallRecords } from "./plugin-install-records.js";
 import { homeConnectionSlot } from "./plugin-local-tools-service.js";
 import { pluginPageRequest } from "./plugin-page-authority.js";
 import { pluginTextOwner, resolveManifestText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { drawPluginText } from "./ui-text-provider.js";
+import { drawPluginText, pluginDisplayName } from "./ui-text-provider.js";
 import { readLocalWebBody, sendLocalWebJson as sendJson, sendLocalWebRefusal } from "./web-http.js";
 import type { WebRequestContext } from "./web-routing.js";
 
@@ -121,7 +121,7 @@ export async function pluginSlotRows(host: HostPersonEntry, reference: LocalHost
     for (const slot of manifest.connections?.slots ?? []) {
       if (slot.binding === "per_record") continue;
       const { connection } = await actions.invoke(connectorPluginSlotActions.read, { install_id: record.install_id, plugin_id: record.plugin_id, slot_id: slot.slot_id });
-      rows.push({ install_id: record.install_id, plugin_id: record.plugin_id, plugin_name: manifest.name, slot_id: slot.slot_id, service_id: slot.service_id,
+      rows.push({ install_id: record.install_id, plugin_id: record.plugin_id, plugin_name: pluginDisplayName(manifest, null), slot_id: slot.slot_id, service_id: slot.service_id,
         reason: slotReason(manifest, slot), connection_id: connection?.connection_id ?? null, tenant: Boolean(declaredRequestService(slot.service_id, home)?.tenant) });
     }
   }

@@ -1,0 +1,47 @@
+仓库	提交	PR	地址	主题	变更文件数	触及证据文件的事项
+molis-work	5d4a209a0b0989c4601595241efb6cac43f26a77	4126	https://github.com/molis-ai/molis-work/pull/4126	test(desktop): 分开计量夹具加载、入口握手和首次信号后的退出时间 (#4126)	3	—
+molis-work	09051c1375be807de7a313b00cfac328abfcfc63	4120	https://github.com/molis-ai/molis-work/pull/4120	fix(agent-host): 按持久接手关系继承断网，续接与继承共用会话写队列 (#4120)	5	W01,X01,X03
+molis-work	300642933420dd16efb8dea570b91b8e6c1e29f5	4096	https://github.com/molis-ai/molis-work/pull/4096	121-2 · 智能呈现：批准、恢复和动作卡合成一套 (#4096)	96	—
+molis-work	068e13dee63fd350d30ead53cede8bc575e92ce3	4128	https://github.com/molis-ai/molis-work/pull/4128	记忆卡保存期间保留续写和焦点，再次提交更新原卡 (#4128)	3	—
+molis-work	4d02d72769456c6943f9c50a774c610c62474019	4122	https://github.com/molis-ai/molis-work/pull/4122	动作建议完整保留问题与可编辑项，超出容量时整条拒绝 (#4122)	3	—
+molis-work	c53194c5632dc1585d45245e1627c97ea30414e1	4119	https://github.com/molis-ai/molis-work/pull/4119	团队审批先核对专用卡，再投票并按约定人数执行 (#4119)	3	—
+molis-work	72a3895f0329240603be8945c4c564f779e4baf2	4137	https://github.com/molis-ai/molis-work/pull/4137	目标页：没发出去的表单，换目标再回来或刷新网页都还在 (#4137)	14	—
+molis-work	f87b036c06b5e871aaf36e4d1cc30c35d7e2549f	4075	https://github.com/molis-ai/molis-work/pull/4075	停用的插件能从市场加回来；装插件的两张确认单说一样的话；试跑不缺服务 (#4075)	34	—
+molis-work	adeda1a8e83df3bb2ddbff9af15b6f62a962486b	4106	https://github.com/molis-ai/molis-work/pull/4106	平台能力收敛 · 用量只记一处，继续子任务和派出时一样，投递停住当场告诉人 (#4106)	55	W05,W06,W09,W10,X01,X03,X05,X06,X07
+molis-work	46f75071582783aa66c52a8b64838fbc9745d712	4108	https://github.com/molis-ai/molis-work/pull/4108	找定义：TypeScript 的语言服务能起来了，隔离照样不联网、不读项目 (#4108)	8	—
+molis-work	e379c83167efb1b574b6f9aba777aaabbf264584	4123	https://github.com/molis-ai/molis-work/pull/4123	待办按引文所在消息推算日期，日期有歧义时留待确认 (#4123)	6	—
+molis-work	9b0a5d669eb819699275007fe352d2d669d808cf	4141	https://github.com/molis-ai/molis-work/pull/4141	fix(assistant): 从预览打开原件时让文档显示在对话前面 (#4141)	6	—
+molis-work	e5d0a70eb5608eadf5130608718344845a457e75	4150	https://github.com/molis-ai/molis-work/pull/4150	docs(skill): distill audit blind spots into molis-code-review references (#4150)	3	—
+molis-work	10abc350c6baf768ba7d8562c6da39496593edcb	4152	https://github.com/molis-ai/molis-work/pull/4152	审查技能：结合实际操作核对三语文案和模型指令 (#4152)	3	—
+molis-work	fa84bdfab4c35fbce39d92740efb686cca7527f3	4127	https://github.com/molis-ai/molis-work/pull/4127	包边界收口、审查修复与全仓能力目录暴露收口 (#4127)	185	P01,W03,W04,W07,W09,W10,X01,X03,X05,X07
+molis-work	2579f5f30dcce4be020c511fd7964d1dbb87772e	4158	https://github.com/molis-ai/molis-work/pull/4158	115-2A · 抹掉记忆的工具一直列着，不是本人开的那一轮里一用就拒绝 (#4158)	9	W06,X07
+molis-work	334dd4fcbb2a36d8158e1bf8e2b0c567b80e1149	4142	https://github.com/molis-ai/molis-work/pull/4142	115-2A · 先回来一个就先接着做；那一轮没做成或被停，剩下的做完也还会接 (#4142)	17	W08,X01,X02,X05,X07
+molis-work	4faf7872a86a68f5a94cfc7b9047fa028843623b	4154	https://github.com/molis-ai/molis-work/pull/4154	新建目标的对话框和移入回收站的原因，刷新网页后都还在 (#4154)	8	—
+molis-work	ac0c88c4f992e4db186f1fe8a9b0e05f8c323200	4155	https://github.com/molis-ai/molis-work/pull/4155	输入框获得光标时改成一条深灰细线，个人助理的高亮不变 (#4155)	27	—
+molis-work	18dc312418e50574ab9f329634e5fb71bff55696	4159	https://github.com/molis-ai/molis-work/pull/4159	侧栏卡片测试按下前核对实际落点，覆盖测量后移位 (#4159)	1	—
+molis-work	101c6ab246f609880627a0fc83ef2e7b06a3873d	4156	https://github.com/molis-ai/molis-work/pull/4156	115-2A · 「评审者」能跑检查命令，Coding 写死的「独立评审」删掉 (#4156)	44	X05,X07
+molis-work	02eaaf72307d107935c9948d18090aa4016bd871	4167	https://github.com/molis-ai/molis-work/pull/4167	115-2A · 助理里来问的帮手也接得上；Coding 不把还在等的那一轮说成做完了 (#4167)	8	W02,W08,X01,X02,X05,X07
+molis-work	6e2d19840d0b97b7b6ac7dc5e56f11f192d8c64c	4098	https://github.com/molis-ai/molis-work/pull/4098	124-7 · GitHub Blog 预设直接读取新域名的 RSS，保留同源检查 (#4098)	1	—
+molis-work	6bb118f2057e8f492eab8f72933880939578573f	4112	https://github.com/molis-ai/molis-work/pull/4112	Gmail 在会话和首次导入时补读分开存放的正文 (#4112)	6	—
+molis-work	0349313aa44d2ccad625abc37e7186b1af8d2a17	4114	https://github.com/molis-ai/molis-work/pull/4114	搜索服务返回错误时保留上一次成功记录 (#4114)	2	—
+molis-work	08d920641b5a00faaacbed046259ff35d89b9558	4130	https://github.com/molis-ai/molis-work/pull/4130	修正子任务顶部渐隐与键盘焦点、账号区号字号 (#4130)	2	—
+molis-work	b0952841f762cfce17e2f5ff0e059fe231a8a732	4113	https://github.com/molis-ai/molis-work/pull/4113	评测实验按题核对试次和用量后再比较成本 (#4113)	4	—
+molis-work	ed180121b162b8fadc667829ac790680c6e288f2	4115	https://github.com/molis-ai/molis-work/pull/4115	信息流转目标中断后，保存再试复用已建目标 (#4115)	3	—
+molis-work	902b48b8e2a7e4cabe9dfd5ffe60a6873918374a	4092	https://github.com/molis-ai/molis-work/pull/4092	124-7 · 资料与外部连接整体验收 (#4092)	18	—
+molis-work	e9902d41108086463972a26a31f7a15286e9c9ae	4111	https://github.com/molis-ai/molis-work/pull/4111	评测实验表分开显示答错和无法判断的题数 (#4111)	3	—
+molis-work	be77fb05e664df6655ef34c31f2485e8e3de1e46	4143	https://github.com/molis-ai/molis-work/pull/4143	评测历史对照打开决定旧判分的那次回答 (#4143)	2	—
+molis-work	48940bcda37edf4617e711c857f2cbe4a80d2a6f	4125	https://github.com/molis-ai/molis-work/pull/4125	评测开始前不再把历史题数当成本次题数 (#4125)	7	—
+molis-work	a77d1ff05e6e8e620c5bbcb1665eb5407be49ca2	4136	https://github.com/molis-ai/molis-work/pull/4136	压缩工作台、项目选择页和插件资源，补齐漏计并保持总预算 (#4136)	13	—
+molis-work	fd2ee99079083b9b0c713256c55ae9e11e6f2130	4169	https://github.com/molis-ai/molis-work/pull/4169	docs(roadmap): 121-4A 统一项目首页、Work Brief、助理对话与插件的智能 UI (#4169)	10	—
+molis-work	b0388ece5fbfd62e8d6d80c6e83fca41ef0464b5	4157	https://github.com/molis-ai/molis-work/pull/4157	fix(assistant): 网络恢复后自动补存草稿，不覆盖另一窗口的新版 (#4157)	12	W01,W06,W07,W10,X05
+molis-work	0051f527992ca3030008ec6a7897030325b4b3a6	4170	https://github.com/molis-ai/molis-work/pull/4170	派活共用名额那份用例跟上「Coding 不再自带子角色」：动手做的那一轮派通用帮手 (#4170)	1	—
+molis-work	87efe4259f32428498735a5666883ee5e0160668	4140	https://github.com/molis-ai/molis-work/pull/4140	修复主链轮询/静态缓存问题并清理零调用死代码与重复 JSON 辅助 (#4140)	41	P01,X06
+molis-work	b349c85cad31c19e80ed5b85501740dc694cd53e	4144	https://github.com/molis-ai/molis-work/pull/4144	124-7 · Gmail 读取完整的等价正文，补齐后停止下载 (#4144)	3	—
+molis-work	8674d9705e48fcce56e09e3038f34dd933db9e4a	4145	https://github.com/molis-ai/molis-work/pull/4145	124-7 · 三家搜索拒绝整批不可用的非空结果 (#4145)	2	—
+molis-prologue	c3065671a9efd18d58f722d05097fd082ad9bd11	288	https://github.com/molis-ai/molis-prologue/pull/288	App 点名只读路径，一次回复之后一起检查 (#288)	36	P01,W10,X03,X04
+molis-prologue	9334d28de66562bd9b67938e5c9c8ab0e65315ff	289	https://github.com/molis-ai/molis-prologue/pull/289	长任务：摘要不再存成工具调用，补话不再断掉一轮，说不清的写不挡收口 (#289)	23	P02,X03,X06
+molis-prologue	9b7fdf8403d2c1a3179eba74da61cbec7e07de10	291	https://github.com/molis-ai/molis-prologue/pull/291	为原生应用提供模型专用宿主和一次性图片引用 (#291)	21	X03
+molis-prologue	f74249d288e8dab1132079bbd93720efdf7789dd	292	https://github.com/molis-ai/molis-prologue/pull/292	长任务：点错角色先听 App 说，截图可以给看得懂图的模型看 (#292)	19	P03
+molis-prologue	0934d9ba0860292a5add1b19821f8d5203d863d0	290	https://github.com/molis-ai/molis-prologue/pull/290	长任务：说过的话下一轮还在原处，不再重新付钱 (#290)	30	W10
+molis-prologue	9de057dc9e41757cfe4b9885a9f48dba03483bb5	293	https://github.com/molis-ai/molis-prologue/pull/293	这一跑挂的资料中途收回：接着做，从下一次请求起不带它 (#293)	16	P04,X03,X06
+molis-prologue	a89454233c371a1b5cb8aa7a1e83cabc883c6cdc	294	https://github.com/molis-ai/molis-prologue/pull/294	App 的工具说清读自哪份资料：收回后，读过的几段一起拿掉 (#294)	22	P01,P03,W10

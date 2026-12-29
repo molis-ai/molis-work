@@ -166,14 +166,15 @@ export async function endStep(runtime: Runtime, input: Parameters<AgentConversat
       // Its own wait goes first: whoever sees the step ended finds nothing of it that would still go on.
       for (const wait of runtime.waits.list({ board: ref.id, node: node.id, states: ["waiting"] })) await runtime.waits.cancel(wait.ref.id, input.note);
       if (input.failed) {
+        await letGoOfNext(runtime, ref.id, node.id, input.note, now);
         // What waited, or waits for its turn, cannot be said to have failed: it is under way first.
         const free = runtime.boards.get(ref).nodes.find(one => one.id === node.id)!;
-        if (free.state === "ready") await runtime.boards.transition({ ref, nodeId: node.id, to: "running", scope: { node: node.id, generation: free.generation } });
+        if (free.state === "ready" || free.state === "waiting") await runtime.boards.transition({ ref, nodeId: node.id, to: "running", scope: { node: node.id, generation: free.generation } });
       }
       await runtime.boards.report({ ref, expectedVersion: runtime.boards.get(ref).version, nodeId: node.id, by: undefined, note: input.note, atMs: now(), to: input.failed ? "failed" : "cancelled",
         ...(input.actor_id ? { human: { kind: "human", id: input.actor_id }, override: true } : holder ? { session: holder } : {}) });
       return;
-    } catch (error) { if (codeOf(error) !== "TASKBOARD_CONFLICT" || tries >= 2) throw error; }
+    } catch (error) { if (!NOT_OURS.includes(codeOf(error)) || tries >= 2) throw error; }
   }
 }
 
@@ -203,6 +204,31 @@ async function placeWorkStep(runtime: Runtime, ref: ExactRef<"task-board">, sess
 }
 
 /**
+ * A part that did not get done goes on from nothing: what its step waits for, and what it could go on from by now, goes before the step ends. The runtime
+ * leaves both as a round fails, for the helpers it sent off, and gives back a moment later what that round had taken up. Left there, the next round of a step
+ * that has ended would be asked for and held for the person. Only for a step no round stands on. Cut off before the step's end is written, it is `letGo`,
+ * and is ended as the Host next starts.
+ */
+async function letGoOfWaits(runtime: Runtime, graph: string, nodeId: string, note: string, now: () => number, withdrawn: () => boolean): Promise<void> {
+  for (const wait of runtime.waits.list({ board: graph, node: nodeId, states: ["waiting"] })) {
+    if (withdrawn()) return;
+    await runtime.waits.cancel(wait.ref.id, note);
+  }
+  if (!withdrawn()) await letGoOfNext(runtime, graph, nodeId, note, now);
+}
+
+/** What a step could go on from by now goes: handed to its own holder, it is a generation on. A step that is called off lets go of that itself, one that fails does not. */
+async function letGoOfNext(runtime: Runtime, graph: string, nodeId: string, note: string, now: () => number): Promise<void> {
+  const step = nodeIn(runtime, graph, nodeId), next = step?.continuation;
+  if (step && next && ["armed", "eligible", "claimed"].includes(next.state))
+    await runtime.boards.handOver({ ref: boardRef(graph), nodeId, from: step.assignee, to: step.assignee, scope: { node: nodeId, generation: step.generation }, note, atMs: now() });
+}
+
+/** A step its own holder has let go of (`letGoOfNext`): one generation on from its last round. One the person has begun again is `ready` until its round stands on it. */
+const letGo = (step: Node, last: Node["attempts"][number]) => step.assignee?.kind === "session" && step.assignee.id === last.session.id
+  && step.generation === last.generation + 1 && (step.state === "waiting" || step.state === "running");
+
+/**
  * End a part's step as the round on it ended, reported by the session that holds it at `generation`. The SDK settles
  * the round's attempt on the same step at the same moment, so a conflict is read again: only a step that ended or
  * moved on meanwhile is left alone.
@@ -215,14 +241,22 @@ async function endStepAs(runtime: Runtime, graph: string, nodeId: string, genera
   };
   for (let tries = 0; ; tries++) {
     if (withdrawn()) return;
-    const node = runtime.boards.get(ref).nodes.find(one => one.id === nodeId);
+    let node = runtime.boards.get(ref).nodes.find(one => one.id === nodeId);
     if (!node || ENDED.includes(node.state) || node.generation !== generation || node.assignee?.kind !== "session") return;
     // Its round is over, so the steps under this one that it planned, or a helper handed back to it, and did not finish are nobody's: an
     // unfinished one would hold this one open.
     for (const under of runtime.boards.get(ref).nodes) if (under.parent === nodeId && !ENDED.includes(under.state) && under.assignee?.kind === "session"
-      && !under.attempts.some(one => one.state === "running" || one.state === "dispatching"))
+      && !stoodOn(under))
       await endStepAs(runtime, graph, under.id, under.generation, "cancelled", note, now, assertCurrent);
     try {
+      if (type !== "completed" && !stoodOn(node)) {
+        await letGoOfWaits(runtime, graph, nodeId, note, now, withdrawn);
+        if (withdrawn()) return;
+        node = nodeIn(runtime, graph, nodeId);
+        // Handed to its own holder, it is the same step a generation on. A round that has begun on it meanwhile ends it itself.
+        if (!node || ENDED.includes(node.state) || node.assignee?.kind !== "session" || stoodOn(node)) return;
+        generation = node.generation;
+      }
       // When a round finishes normally after a step under its own failed without being put down, one it planned or one a helper of its had,
       // that one is put down before this step is reported done, so the board does not refuse it (TASKBOARD_CONFLICT) and leave it open for good.
       if (type === "completed") {
@@ -233,8 +267,8 @@ async function endStepAs(runtime: Runtime, graph: string, nodeId: string, genera
           }
         }
       }
-      // A step handed back to the work's session by a restart is ready again: under way first, then ended.
-      if (node.state === "ready") {
+      // A step handed back to the work's session by a restart is ready again, and one that waited is left waiting: under way first, then ended.
+      if (node.state === "ready" || type !== "completed" && node.state === "waiting") {
         if (withdrawn()) return;
         await runtime.boards.transition({ ref, nodeId, to: "running", scope: { node: nodeId, generation } });
       }
@@ -253,6 +287,8 @@ async function terminalStateOfRun(runtime: Runtime, session: ExactRef<"session">
   if (!opened || !terminal) return undefined;
   return (await opened.replay(terminal)).map(event => event.type).reverse().find(isTerminalEventType);
 }
+
+const stoodOn = (step: Node) => step.attempts.some(one => one.state === "running" || one.state === "dispatching");
 
 const nodeIn = (runtime: Runtime, graph: string, id: string) => runtime.boards.get(boardRef(graph)).nodes.find(one => one.id === id);
 
@@ -295,7 +331,7 @@ async function reconcileWorkSteps({ runtime, index, boards, now, isWorkGraph, vi
         let check: (() => void) | undefined;
         if (verify) {
           const step = view(ref.id, found.node);
-          if (step.parent !== ROOT && !isPartStep(step.node_id) || !(step.session_id === last.session.id && step.generation === last.generation
+          if (step.parent !== ROOT && !isPartStep(step.node_id) || !(step.session_id === last.session.id && step.generation === last.generation || letGo(found.node, last)
             || step.session_id === owner.session && step.settled_session === last.session.id)) continue;
           check = await verify(ref.id, owner.session, step, { session_id: last.session.id, run_id: run.id });
           if (!check) continue;
@@ -305,6 +341,8 @@ async function reconcileWorkSteps({ runtime, index, boards, now, isWorkGraph, vi
         if (verify && !await new Promise<boolean>(resolve => { whenStepSettled(runtime, ref.id, id, run.id, resolve); })) break;
         const node = at()?.node;
         if (!node || node.attempts.some(one => one.state === "running" || one.state === "dispatching") || node.attempts.at(-1)?.state !== "settled" || waitsOn(type, node)) continue;
+        // Let go of after a round that ended well, it is being ended for another reason (`endStep`): that round does not say how.
+        if (verify && type === "completed" && letGo(node, last)) continue;
         if (check && type !== "completed" && type !== "failed") {
           // Its round was told to stop, and the word of that is kept: the part is stopped, whoever said so (S-subtask-stop-record). Cut off by anything else (the
           // app closed, its project went to sleep, its plugin was updated), it did not get done.
@@ -331,8 +369,8 @@ async function endCutOffHelpers({ runtime, now, failed }: Pick<ReconcileContext,
     const { authority } = child;
     if (!authority || child.state !== "cancelled" || child.queued || child.unstartedRun === child.run.id) continue;
     const node = boardNode(runtime, authority.board.id, authority.node), last = node?.attempts.at(-1);
-    if (!node || ENDED.includes(node.state) || node.generation !== authority.generation || node.assignee?.kind !== "session" || node.assignee.id !== child.session.id
-      || last?.run?.id !== child.run.id || last.state !== "settled") continue;
+    if (!node || ENDED.includes(node.state) || node.assignee?.kind !== "session" || node.assignee.id !== child.session.id
+      || last?.run?.id !== child.run.id || last.state !== "settled" || node.generation !== authority.generation && !letGo(node, last)) continue;
     await endStep(runtime, { taskboard_id: authority.board.id, node_id: node.id, failed: true,
       note: tryUiText("workbench.agent-host.work.turn-ended-reconciled", { state: "cancelled" }) ?? "This turn ended: cancelled (recorded after restart)" }, now)
       .catch(error => { failed(error, authority.board.id, node.id); });
@@ -494,8 +532,8 @@ export function createWorkGraphs(runtime: Runtime, index: SessionIndexStore, boa
       const end = () => void isWorkGraph(at.board.id).then(work => work || isPartStep(at.node) ? endStepAs(runtime, at.board.id, at.node, at.generation, type, tryUiText("workbench.agent-host.work.turn-ended", { state: type }) ?? `This turn ended: ${type}`, now, assertCurrent) : undefined)
         .catch(error => { if (!NOT_OURS.includes(codeOf(error))) failed(error, at.board.id, at.node); });
       const decide = () => { if (!waitsOn(type, step())) end(); };
-      // The runtime arms the wait for a helper the round left running right before it settles the attempt: only then is it known.
-      if (type !== "completed" || !runtime.subagents.list().some(child => child.authority?.board.id === at.board.id && child.parentSession.id === step()?.assignee?.id)) return decide();
+      // The runtime arms the wait for what the round's helpers bring right before it settles the attempt, after a round that failed too: only then is it known.
+      if (!runtime.subagents.list().some(child => child.authority?.board.id === at.board.id && child.parentSession.id === step()?.assignee?.id)) return decide();
       whenStepSettled(runtime, at.board.id, at.node, run.id, there => { if (there) decide(); });
     },
     async reconcile() { await endCutOffHelpers(reconcileCtx); await reconcileWorkSteps(reconcileCtx); },

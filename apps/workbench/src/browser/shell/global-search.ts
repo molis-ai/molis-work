@@ -1,4 +1,5 @@
 import { MEMORY_EVERYWHERE, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/partition-scope";
+import { EXTERNAL_SESSION_SURFACE } from "@molis-ai/molis-work-contracts/services/sessions";
 import type {
   SearchHit,
   SearchOpenResponse,
@@ -91,6 +92,18 @@ function buildLocalGroups(query: string): PaletteGroup[] {
       globalThis.t.text("workbench.global-search.plugin-market"),
       "market",
       '[data-plugin-id="market"]',
+    ],
+    [
+      "artifacts",
+      globalThis.t.text("workbench.artifacts.navigation-name"),
+      "artifacts " + globalThis.t.text("workbench.artifacts.navigation-hint"),
+      "[data-project-panel] [data-work-surface-open=artifacts]",
+    ],
+    [
+      EXTERNAL_SESSION_SURFACE,
+      globalThis.t.text("workbench.sessions.navigation-name"),
+      EXTERNAL_SESSION_SURFACE + " " + globalThis.t.text("workbench.sessions.navigation-hint"),
+      `#mw-account-menu [data-work-surface-open=${EXTERNAL_SESSION_SURFACE}]`,
     ],
   ]
     .filter(

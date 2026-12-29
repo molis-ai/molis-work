@@ -1,4 +1,4 @@
-import type { MemoryBoard, MemoryBoardRow, MemoryCandidate, MemoryCardChange, MemoryCardChangeResult, MemoryChangeResult, MemoryForgetting } from "@molis-ai/molis-work-contracts/services/memory";
+import type { MemoryBoard, MemoryBoardRow, MemoryCandidate, MemoryCardChange, MemoryCardChangeResult, MemoryChangeResult, MemoryForgetting, MemoryItem } from "@molis-ai/molis-work-contracts/services/memory";
 
 /** The 「记忆」 page and the block beside it look at the same memories, so they share one reading of them (116-3). */
 export const say: typeof globalThis.t.text = (key, args) => globalThis.t.text(key, args);
@@ -39,6 +39,14 @@ export const store = {
     reading = run;
     changed();
     return run;
+  },
+  /** The detail can arrive even when the list could not be read. Keep both on the latest known text. */
+  receive(item: MemoryItem): void {
+    const row = store.row(item.memory_id);
+    if (row && row.version < item.version) {
+      const { version, text, source, basis, state, state_reason, expires_at } = item;
+      store.patch(item.memory_id, { version, text, source, basis, state, state_reason, expires_at });
+    }
   },
   /** A change the page knows the outcome of already, shown before the next reading. */
   patch(id: string, next: Partial<MemoryBoardRow>): void {
@@ -147,14 +155,7 @@ export async function applyChange(body: Change, done?: string): Promise<MemoryCh
   const before = ["update", "restore", "renew", "enable"].includes(body.action) && store.row(body.memory_id);
   const result = await send<MemoryChangeResult>(body.action === "erase" ? "/erase" : "/change", body), undo = result.change.undoable ? result.change.change_id : undefined;
   const saved = result.memory;
-  if (before && board && saved?.memory_id === body.memory_id) {
-    const row = store.row(body.memory_id);
-    if (row && row.version < saved.version) {
-      const current = { ...row, version: saved.version, text: saved.text, source: saved.source, basis: saved.basis,
-        state: saved.state, state_reason: saved.state_reason, expires_at: saved.expires_at };
-      board = { ...board, rows: board.rows.map(one => one === row ? current : one) };
-    }
-  }
+  if (before && saved?.memory_id === body.memory_id) store.receive(saved);
   void store.load();
   tellElsewhere();
   if (done) window.molisToast?.(done, undo ? { undo: async () => { await undoChange(undo); } } : {});

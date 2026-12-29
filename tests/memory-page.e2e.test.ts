@@ -23,6 +23,15 @@ const TALK = "system.assistant/conversation", NOTICES = `${TALK}/notices`;
 let shared: Promise<{ dir: string; harness: ChromeHarness }> | undefined;
 after(async () => { const one = await shared?.catch(() => undefined); if (one) try { await one.harness.close(); } finally { await rm(one.dir, { recursive: true, force: true }); } });
 
+function refuseFirstUpdate(t: TestContext) {
+  const change = MemoryService.prototype.change, updates: string[] = [];
+  t.mock.method(MemoryService.prototype, "change", async function(this: MemoryService, ...args: Parameters<MemoryService["change"]>) {
+    if (args[1].action === "update" && updates.push(args[1].text) === 1) throw new Error("The store is not there");
+    return change.apply(this, args);
+  });
+  return updates;
+}
+
 async function opened(t: TestContext) {
   const executable = locateTestChrome(); assert.ok(executable, "Chrome is required for the memory page");
   shared ??= (async () => { const dir = await mkdtemp(join(tmpdir(), "memory-page-chrome-")); return { dir, harness: await ChromeHarness.start(dir, { executable }) }; })();
@@ -128,17 +137,15 @@ test("one memory is changed beside the page: its words where they stand, where i
   // Escape puts the words back and sends nothing.
   await reword("写到一半"); await f.press("Escape");
   assert.equal(await f.page.evaluate(`${f.at(field)}.textContent`), "通知先写时间");
-  const change = MemoryService.prototype.change; let refuse = true;
-  t.mock.method(MemoryService.prototype, "change", async function(this: MemoryService, ...args: Parameters<MemoryService["change"]>) {
-    if (args[1].action === "update" && refuse) { refuse = false; throw new Error("The store is not there"); }
-    return change.apply(this, args);
-  });
+  const updates = refuseFirstUpdate(t);
   await reword("通知先写时间和 <入口>"); await f.press("Enter");
   await f.until(`${f.at(f.beside("save-again"))}`);
   assert.deepEqual([await f.page.evaluate(`${f.at(field)}.textContent`), (await f.stored())[0]!.text], ["通知先写时间和 <入口>", "通知先写时间"]);
-  await f.page.click(f.beside("save-again"));
+  await reword("通知先写日期和 <入口>"); await f.page.click(f.beside("save-again"));
   await f.until(`!${f.at(f.beside("save-again"))} && ${f.at(f.row(kept.memory_id))}?.textContent.includes("<入口>")`);
-  assert.deepEqual([(await f.stored())[0]!.text, (await f.stored())[0]!.source], ["通知先写时间和 <入口>", "manual"], "reworded by the person, it is theirs");
+  assert.deepEqual(updates, ["通知先写时间和 <入口>", "通知先写日期和 <入口>"]);
+  const [saved] = await f.stored();
+  assert.deepEqual([saved!.text, saved!.source], ["通知先写日期和 <入口>", "manual"], "reworded by the person, it is theirs");
   assert.equal(await f.page.evaluate(`${f.at(f.beside("forget", kept.memory_id))}.checkVisibility()`), false);
   assert.equal(await f.page.evaluate('document.querySelector("[data-setting=scope] summary").textContent.includes("河岸放映会")'), true);
   await f.expand("scope");
@@ -169,7 +176,7 @@ test("one memory is changed beside the page: its words where they stand, where i
   assert.equal(await expiry(), new Date("2099-03-01T23:59:59").toISOString(), "to the end of that day where the person is");
   // The block is put back by a reload with what it showed.
   await f.page.command("Page.reload");
-  await f.until(`document.readyState === "complete" && ${f.at(field)}?.textContent === "通知先写时间和 <入口>"`);
+  await f.until(`document.readyState === "complete" && ${f.at(field)}?.textContent === "通知先写日期和 <入口>"`);
   const previous = f.beside("go-back", String(kept.version));
   await f.until(`${f.at(previous)}?.closest("li").textContent.includes(${JSON.stringify(say("restore-no-expiry"))})`);
   assert.equal(await expiry(), new Date("2099-03-01T23:59:59").toISOString());
@@ -330,8 +337,7 @@ test("what changes elsewhere is on the page; nothing the person wrote or can tak
 
   // Reworded, then another one is opened before the answer: refused, it is said, and the words are there again.
   await f.show(first.memory_id);
-  const change = MemoryService.prototype.change; let refuse = true;
-  t.mock.method(MemoryService.prototype, "change", async function(this: MemoryService, ...args: Parameters<MemoryService["change"]>) { if (args[1].action === "update" && refuse) throw new Error("The store is not there"); return change.apply(this, args); });
+  const updates = refuseFirstUpdate(t);
   await f.page.evaluate(`(() => { const node = ${f.at(field)}; node.focus(); getSelection().selectAllChildren(node); })()`); await f.page.command("Input.insertText", { text: "第一条，写长了" });
   await f.page.click(f.row(second.memory_id) + " .memory-row__open");
   await f.until(`${f.at(field)}?.textContent === "第二条" && document.querySelector('.mw-toast.is-visible.is-error')?.textContent`);
@@ -340,10 +346,11 @@ test("what changes elsewhere is on the page; nothing the person wrote or can tak
   const why = await f.page.evaluate<string>(`${f.at(field + " + [role=alert]")}.textContent`);
   assert.ok(why.trim());
   assert.ok(notice.includes(say("not-saved", { why })), notice);
-  refuse = false; await f.page.click(f.beside("save-again")); await f.until(`${f.at(f.row(first.memory_id))}?.textContent.includes("写长了")`);
+  await f.page.click(f.beside("save-again")); await f.until(`${f.at(f.row(first.memory_id))}?.textContent.includes("写长了")`);
   // What it said before is there to go back to.
   await f.until(`${side}.textContent.includes(${JSON.stringify(say("earlier"))})`); await f.page.click(f.beside("go-back")); await f.until(`${f.at(field)}?.textContent === "第一条"`);
 
+  assert.deepEqual(updates, ["第一条，写长了", "第一条，写长了"]);
   // A card half written is still there after something else is pressed.
   await f.page.click('[data-memory-page] [data-memory-act="add-card"]'); await f.page.evaluate(`${f.at('[data-memory-add] [name="name"]')}.focus()`); await f.page.command("Input.insertText", { text: "排班" });
   await f.page.click(f.row(second.memory_id) + " .memory-row__open"); await f.until(`${f.at(field)}?.textContent === "第二条"`);
@@ -362,7 +369,7 @@ test("what changes elsewhere is on the page; nothing the person wrote or can tak
 test("words refused while the press that leads away is still down: the person is told once they are elsewhere, and only once", { timeout: 120_000 }, async t => {
   const f = await opened(t), first = await f.write("第一条"), second = await f.write("第二条"), field = '[data-side-memory] [data-memory-edit="text"]';
   await f.open(); await f.show(first.memory_id);
-  t.mock.method(MemoryService.prototype, "change", async () => { throw new Error("The store is not there"); });
+  const updates = refuseFirstUpdate(t);
   await f.page.evaluate(`(() => { const node = ${f.at(field)}; node.focus(); getSelection().selectAllChildren(node); window.__told = []; const toast = window.molisToast; window.molisToast = (text, ...rest) => { if (rest[0]?.tone === "error") window.__told.push(text); return toast(text, ...rest); }; })()`);
   await f.page.command("Input.insertText", { text: "第一条，写长了" });
   const at = await f.page.evaluate<{ x: number; y: number }>(`(() => { const box = ${f.at(f.row(second.memory_id) + " .memory-row__open")}.getBoundingClientRect(); return { x: box.x + 20, y: box.y + box.height / 2 }; })()`);
@@ -376,6 +383,12 @@ test("words refused while the press that leads away is still down: the person is
   await f.page.click(f.row(first.memory_id) + " .memory-row__open"); await f.until(`${f.at(f.beside("save-again"))} && ${f.at(field)}.textContent === "第一条，写长了"`);
   await f.page.click(f.row(second.memory_id) + " .memory-row__open"); await f.until(`${f.at(field)}?.textContent === "第二条"`);
   assert.deepEqual(await f.page.evaluate("window.__told"), [say("not-saved", { why })]);
+  await f.show(first.memory_id);
+  await f.page.click(field); await f.page.command("Input.insertText", { text: "这次也不保存" });
+  await f.page.click(f.beside("save-not"));
+  await f.until(`${f.at(field)}?.textContent === "第一条"`);
+  assert.equal((await f.stored()).find(one => one.memory_id === first.memory_id)!.text, "第一条");
+  assert.deepEqual(updates, ["第一条，写长了"]);
 });
 
 test("a different memory text invalidates the erase preview before confirmation", { timeout: 120_000 }, async t => {
@@ -386,6 +399,8 @@ test("a different memory text invalidates the erase preview before confirmation"
     await f.page.click('.memory-pieces button[aria-label="green"]');
     await f.until(`${f.at(".memory-pieces")}.textContent.includes("••••")`);
   };
+  await pick(); await f.page.click(f.beside("erase-not"));
+  await f.until(`document.activeElement?.matches('[data-setting="manage"] summary') && document.activeElement.checkVisibility()`);
   await pick();
   await f.own.invoke(memoryActions.change, { memory_id: kept.memory_id, action: "update", text: next });
   await f.page.evaluate('document.dispatchEvent(new CustomEvent("molis-work:memory-changed"))');

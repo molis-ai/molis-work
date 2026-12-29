@@ -243,12 +243,17 @@ async function memoryViews(request: (path: string, init?: { body: { text: string
 const memoryRow = (text: string) => ({ memory_id: "m", version: 1, spaces: ["*"], state: "active", text, cards: [], character: null });
 const boardOf = (text: string) => ({ rows: [memoryRow(text)], projects: [], characters: [], categories: [], waiting: [] });
 
-for (const changed of [true, false]) test(`erase keeps the chosen words until a different text is received (refreshed: ${changed})`, async () => {
+for (const changed of ["board", "detail", null]) test(`erase keeps the chosen words until a different text is received (refreshed: ${changed})`, async () => {
   const writes: string[][] = [];
-  let text = "red green blue";
+  const original = "red green blue";
+  let text = original;
   const { root, notices, press, refresh } = await memoryViews(async (path, init) => {
-    if (path === "/api/memory/board") return boardOf(text);
-    if (path === "/api/memory/items/m") return { item: { ...memoryRow(text), evidence: [], version: 1 } };
+    if (path === "/api/memory/board") {
+      if (changed === "detail" && text !== original) throw new Error("offline");
+      return boardOf(text);
+    }
+    if (path === "/api/memory/items/m") return { item: { ...memoryRow(text), evidence: [], version: text === original ? 1 : 2 } };
+    if (path.endsWith("/history")) return { revisions: [] };
     assert.equal(path, "/api/memory/erase");
     writes.push([...init!.body.passage]);
     return { change: { undoable: false } };
@@ -310,12 +315,12 @@ for (const latest of ["draft", "receipt", "original"]) test(`a late memory edit 
   const late = Promise.withResolvers<void>();
   const rejected = latest === "draft", next = latest === "original" ? "old" : "later";
   let text = "old";
-  const { root, page, edit } = await memoryViews(async (path, init) => {
+  const { root, page, edit, press } = await memoryViews(async (path, init) => {
     if (path === "/api/memory/board") { if (text !== "old") throw new Error("offline"); return boardOf(text); }
     if (path === "/api/memory/items/m") return { item: { ...memoryRow(text), evidence: [], version: 1 } };
     assert.equal(path, "/api/memory/change");
     const first = init!.body.text === "earlier";
-    if (rejected && !first) throw new Error("not saved");
+    if (rejected && !first && init!.body.text === next) throw new Error("not saved");
     text = init!.body.text;
     const memory = { ...memoryRow(text), evidence: [], version: first ? 2 : 3 };
     if (first) await late.promise;
@@ -328,6 +333,11 @@ for (const latest of ["draft", "receipt", "original"]) test(`a late memory edit 
   assert.ok(root.innerHTML.includes(next));
   assert.equal(root.innerHTML.includes(t.text("workbench.memory-page.save-again")), rejected);
   assert.ok(page.innerHTML.includes(text));
+  if (rejected) {
+    edit(text, "not for saving"); press("save-not", "text"); await setImmediate();
+    assert.equal(text, "earlier");
+    assert.ok(root.innerHTML.includes(text) && !root.innerHTML.includes("not for saving"));
+  }
 });
 
 for (const visit of ["same", "elsewhere", "back", "closed", "retry"]) test("an erase receipt follows only the original open memory: " + visit, async () => {

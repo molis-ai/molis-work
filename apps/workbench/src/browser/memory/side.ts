@@ -261,7 +261,7 @@ interface SideContext {
 }
 
 function createMemoryActions(ctx: SideContext): Record<string, (arg: string, button: HTMLElement) => void> {
-  const { root, unsaved, getShown, target, writtenAt, kept, load, paint, editCard, guideInFront, after, save } = ctx;
+  const { root, unsaved, getShown, target, writtenAt, load, paint, editCard, guideInFront, after } = ctx;
   return {
     open: id => openSide({ view: "one", id }), "take-back": id => void takeBack(id), reload: () => void store.load(), "read-one": () => void load(),
     "go-back": version => { const one = target(); if (one?.view === "one") void change({ memory_id: one.id, action: "restore", version: Number(version) }, say("workbench.memory-page.went-back")).then(() => load()); },
@@ -290,7 +290,6 @@ function createMemoryActions(ctx: SideContext): Record<string, (arg: string, but
       if (project) void read<{ item: MemoryItem }>("/items/" + encodeURIComponent(row.memory_id)).then(({ item }) => molisWorkRequest<{ reference: string }>(project + "/api/contextual/draft-reference/issue", { body: { purpose: "project-guidance", text: JSON.stringify([row.memory_id, item.version]) } }))
         .then(({ reference }) => { location.assign(project + "/settings/guidance?draft_ref=" + encodeURIComponent(reference)); }, error => { window.molisToast?.(molisWorkRequest.text(error), { tone: "error" }); }); },
     "put-back": id => void change({ memory_id: id, action: "enable" }, say("workbench.memory-page.put-back-done")),
-    "save-again": name => { const mine = kept(name), field = root.querySelector<HTMLElement>(`[data-memory-edit="${name}"]`); if (mine && field) void save(name, (field.textContent ?? "").trim() || mine.text, field.dataset.was ?? ""); },
     "save-not": name => { unsaved.delete(writtenAt(target(), name)); paint(); },
     erase: () => { const shown = getShown(), row = shown?.target.view === "one" && store.row(shown.target.id);
       if (shown && row) { shown.erasing = { text: row.text, picked: new Set() }; paint(); root.querySelector<HTMLElement>(".memory-pieces button")?.focus(); } },
@@ -298,7 +297,7 @@ function createMemoryActions(ctx: SideContext): Record<string, (arg: string, but
       const { text, picked } = choice, back = pickedWith(text, picked, Number(at));
       if (back.length) for (const word of back) picked.delete(word); else picked.add(Number(at));
       paint(); },
-    "erase-not": () => { const shown = getShown(); if (shown) { shown.erasing = undefined; paint(); root.querySelector<HTMLElement>('[data-memory-act="erase"]')?.focus(); } },
+    "erase-not": () => { const shown = getShown(); if (shown) { shown.erasing = undefined; paint(); root.querySelector<HTMLElement>('[data-setting="manage"] summary')?.focus(); } },
     "erase-do": () => { const at = getShown(), choice = at?.erasing, row = at?.target.view === "one" ? store.row(at.target.id) : undefined; if (!row || !choice?.picked.size) return;
       const passage = passages(choice.text, choice.picked); void change({ memory_id: row.memory_id, action: "erase", passage }).then(result => {
         if (!result) return;
@@ -349,29 +348,35 @@ function bindMemorySideEvents(ctx: SideContext): void {
     if (memorySwitch === "reader" && one?.view === "card") void send<{ readers: MemoryCardReader[] }>("/card-readers", { card_id: one.id, reader: memoryArg, opens: field.checked })
       .then(({ readers }) => { if (getShown()?.target === one) { getShown()!.readers = readers; paint(); } }, error => { field.checked = !field.checked; window.molisToast?.(molisWorkRequest.text(error), { tone: "error" }); });
   });
-  // Words are saved when the person leaves them, or with Enter; Escape puts them back.
+  actions["save-again"] = name => {
+    const field = root.querySelector<HTMLElement>(`[data-memory-edit="${name}"]`);
+    if (field && kept(name)?.why !== undefined) finish(field, true);
+  };
   root.addEventListener("keydown", event => {
     const field = (event.target as Element).closest<HTMLElement>("[data-memory-edit]");
     if (!field || composing(event)) return;
-    if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); field.blur(); }
+    if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); finish(field, true); field.blur(); }
     if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); field.textContent = field.dataset.was ?? ""; field.blur(); }
   });
   root.addEventListener("focusout", event => {
     const field = (event.target as Element).closest<HTMLElement>("[data-memory-edit]");
     // Drawn anew under the person's hands, it is not them leaving it.
-    if (!field?.isConnected) return;
+    if (field?.isConnected) finish(field, false);
+  });
+  function finish(field: HTMLElement, submit: boolean) {
     const name = field.dataset.memoryEdit!, last = kept(name);
     const next = (field.textContent ?? "").trim(), was = baseline(field.dataset.was ?? "", last);
     if (next === was.trim()) {
       if (last?.why !== undefined) { unsaved.delete(writtenAt(target(), name)); settled(paint); }
       return;
     }
-    if (next === last?.text) return;
     if (!next && name !== "keeps" && name !== "open_when") { field.textContent = was; return; }
+    // Blur precedes a click on Discard or Retry. Keep a failed draft until the person chooses.
+    if (last?.why !== undefined && !submit) { last.text = next; return; }
     // While the answer is pending, typing the original words again is also an edit.
     field.dataset.was = next;
     void save(name, next, was);
-  });
+  }
 }
 
 /** The block beside the page (and beside any conversation): one memory, one card, one category, or what a conversation was given. */
@@ -394,7 +399,10 @@ export function mountMemorySide(root: HTMLElement): (target: SideTarget, along?:
     const one = at.target;
     try {
       if (one.view === "one") {
-        const path = "/items/" + encodeURIComponent(one.id), { item } = await read<{ item: MemoryItem }>(path); if (mine === turn) at.item = item;
+        const path = "/items/" + encodeURIComponent(one.id), { item } = await read<{ item: MemoryItem }>(path);
+        if (mine !== turn) return;
+        at.item = item;
+        store.receive(item);
         const { revisions } = item.version > 1 ? await read<MemoryHistoryResponse>(path + "/history") : { revisions: [] };
         if (mine === turn) at.earlier = revisions.filter((one, index) => one.text && one.snapshot_available && one.text !== item.text && one.text !== revisions[index + 1]?.text).reverse().slice(0, 5);
       }

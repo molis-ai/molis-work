@@ -177,8 +177,8 @@ function renderFormBody(
       : tryStopped ? stoppedBox
       : result ? `<div class="ev-box" aria-live="polite"><div class="ev-row">${mark(result.verdict)}<strong>${esc(readText(result.verdict === "passed" ? "workbench.settings-evaluation.tried-right" : result.verdict === "failed" ? "workbench.settings-evaluation.tried-failed" : "workbench.settings-evaluation.tried-cannot-tell"))}</strong></div>
         <p class="ev-low ev-small">${esc(readText("workbench.settings-evaluation.tried-next"))}</p></div>` : ""}
-    <div class="ev-row ev-wrap ev-actions">${tryDone ? renderButton({ label: readText("workbench.settings-evaluation.done"), attrs: { "data-ev-side-close": "" } })
-      : tryStopped ? `${renderButton({ label: readText("workbench.settings-evaluation.save-and-try"), attrs: { "data-ev-save": "try" }, disabled: busy })}${renderButton({ variant: "secondary", label: readText("workbench.settings-evaluation.done"), attrs: { "data-ev-side-close": "" } })}`
+    <div class="ev-row ev-wrap ev-actions">${tryDone ? renderButton({ label: readText("workbench.settings-evaluation.close"), attrs: { "data-ev-side-close": "" } })
+      : tryStopped ? `${renderButton({ label: readText("workbench.settings-evaluation.save-and-try"), attrs: { "data-ev-save": "try" }, disabled: busy })}${renderButton({ variant: "secondary", label: readText("workbench.settings-evaluation.close"), attrs: { "data-ev-side-close": "" } })}`
       : `${renderButton({ label: readText("workbench.settings-evaluation.save-and-try"), attrs: { "data-ev-save": "try" }, disabled: busy })}${renderButton({ variant: "secondary", label: readText("workbench.settings-evaluation.just-save"), attrs: { "data-ev-save": "" }, disabled: busy })}`}
       <span class="ev-gap"></span>${editing && !deleting ? renderButton({ variant: "danger-outline", label: readText("workbench.settings-evaluation.delete"), attrs: { "data-ev-delete": "" }, disabled: busy }) : ""}</div>
     ${editing && deleting ? `<div class="ev-box ev-small" role="alert"><p>${esc(readText("workbench.settings-evaluation.delete-what", { title: editing.title }))}</p><div class="ev-row ev-wrap">

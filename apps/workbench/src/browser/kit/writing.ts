@@ -242,12 +242,19 @@ export function editorTurns(
     w.running = caseId; w.runFailure = undefined; w.side = "try"; if (w.tab !== "edit") w.tab = "try";
     draw();
     const tried = JSON.stringify(sentFields(w.fields));
+    // Saving this example replaces the row, even if its ID stays the same.
+    const current = () => view.workshop === w && w.cases.includes(known);
     try {
       const trial = await runTrial(project, w, caseFieldsOf(known));
-      if (view.workshop === w) w.trial = { case_id: caseId, ...trial, fields: tried };
-    } catch (cause) { w.runFailure = { cause }; }
+      if (current()) w.trial = { case_id: caseId, ...trial, fields: tried };
+    } catch (cause) { if (current()) w.runFailure = { cause, case_id: caseId }; }
     finally { w.running = undefined; }
-    if (view.workshop === w) draw(w.runFailure ? "sk-side" : "sk-replay");
+    if (view.workshop === w) drawCase(w, !current() ? undefined : w.runFailure ? "sk-side" : "sk-replay");
+  }
+
+  function clearTrial(w: Workshop, caseId: string) {
+    if (w.trial?.case_id === caseId) w.trial = undefined;
+    if (w.runFailure?.case_id === caseId) w.runFailure = undefined;
   }
 
   async function saveCase(w: Workshop): Promise<void> {
@@ -268,13 +275,17 @@ export function editorTurns(
       const at = previous ? w.cases.indexOf(previous) : -1;
       if (at >= 0) w.cases[at] = kept; else w.cases.push(kept);
       if (w.saveFailure?.cases && !w.cases.some(item => item.local)) w.saveFailure = undefined;
-      if (w.trial && w.trial.case_id === form.case_id) w.trial = undefined;
+      if (form.case_id) clearTrial(w, form.case_id);
       if (JSON.stringify(form) === sent) w.caseForm = undefined;
       else form.case_id = kept.case_id;
     } catch (cause) {
       if (view.workshop !== w || w.caseForm !== form) return;
       w.caseErrors = { title: { cause } };
     } finally { w.savingCase = false; }
+    drawCase(w, w.caseForm ? "sk-case" : "sk-side");
+  }
+
+  function drawCase(w: Workshop, focus?: WritingFocus) {
     const active = c.root.ownerDocument?.activeElement;
     if (w.caseForm && active?.matches("[data-sk-case]") && c.root.contains(active)) {
       const field = active as HTMLInputElement | HTMLTextAreaElement;
@@ -283,7 +294,7 @@ export function editorTurns(
       const current = c.root.querySelector<HTMLInputElement | HTMLTextAreaElement>(`[data-sk-case="${field.dataset.skCase}"]`);
       current?.focus();
       current?.setSelectionRange(selectionStart, selectionEnd);
-    } else draw(w.caseForm ? "sk-case" : "sk-side");
+    } else draw(focus);
   }
 
   async function dropCase(w: Workshop, caseId: string): Promise<void> {
@@ -292,7 +303,7 @@ export function editorTurns(
     if (!known.local && w.skill_id) await removeCase(project, w.scope, w.skill_id, caseId);
     w.cases = w.cases.filter(item => item.case_id !== caseId);
     if (w.saveFailure?.cases && !w.cases.some(item => item.local)) w.saveFailure = undefined;
-    if (w.trial?.case_id === caseId) w.trial = undefined;
+    clearTrial(w, caseId);
     if (view.workshop === w) draw("sk-side");
   }
 

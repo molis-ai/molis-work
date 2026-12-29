@@ -127,7 +127,7 @@ export interface Workshop {
   cases: CaseRow[];
   trial?: { case_id: string; result: SkillTrial; fromSource: boolean; fields: string };
   running?: string;
-  runFailure?: KitFailure;
+  runFailure?: KitFailure & { case_id: string };
   caseForm?: CaseForm;
   unfinishedCase?: boolean;
   savingCase?: boolean;

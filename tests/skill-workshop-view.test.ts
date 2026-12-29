@@ -297,3 +297,69 @@ test("Blank or reverted examples leave the Skill ready to save without writing a
     assert.equal(ui.requests.length, 1);
   }
 });
+
+for (const edit of ["same", "other", "rejected"] as const) for (const failed of [false, true]) {
+  test("A Skill trial stays with its saved example after " + edit + " edit, trial failure " + failed, async () => {
+    const ui = await existingSkill();
+    const w = ui.workshop;
+    await ui.click("sk-case-cancel");
+    w.cases.push({ ...example, case_id: "first" }, { ...example, case_id: "other" });
+    const item = edit === "other" ? "other" : "first";
+    await ui.click("sk-case-edit", item);
+    w.fields.body += " with sources";
+    const tick = () => new Promise<void>(resolve => setImmediate(resolve));
+    const pending = ui.click("sk-run", "first");
+    await tick();
+    assert.equal(ui.requests[0]!.path, "/projects/p/api/skills/trial");
+    assert.deepEqual((ui.requests[0]!.body as { case: unknown }).case, example);
+    const expected = "B  only\nwith names";
+    w.caseForm!.expected = expected;
+    const saving = ui.saveCase();
+    assert.equal(ui.requests[1]!.path, "/projects/p/api/skills/cases/put");
+    assert.deepEqual(ui.requests[1]!.body, { scope: "project", skill_id: "first", case_id: item, ...example, expected });
+    if (edit === "rejected") ui.requests[1]!.answer.reject(new Error("Save failed"));
+    else ui.requests[1]!.answer.resolve({ ...example, case_id: item, expected });
+    await saving;
+    const result = { cells: [{ consumer: "assistant", side: "editing", output: example.expected, verdict: "match", differences: [] }] };
+    if (failed) ui.requests[0]!.answer.reject(new Error("Trial failed"));
+    else ui.requests[0]!.answer.resolve(result);
+    await pending;
+    assert.equal(w.running, undefined);
+    assert.equal(ui.requests.length, 2);
+    assert.equal(w.cases[0]?.expected, edit === "same" ? expected : example.expected);
+    assert.equal(w.caseForm?.expected, edit === "rejected" ? expected : undefined);
+    assert.equal(Boolean(w.runFailure), failed && edit !== "same");
+    assert.deepEqual(w.trial?.result, failed || edit === "same" ? undefined : result);
+    if (edit !== "same") return;
+    const again = ui.click("sk-run", "first");
+    await tick();
+    assert.deepEqual((ui.requests[2]!.body as { case: unknown }).case, { ...example, expected });
+    const next = { cells: [{ ...result.cells[0], output: expected }] };
+    ui.requests[2]!.answer.resolve(next);
+    await again;
+    assert.deepEqual(w.trial?.result, next);
+    assert.equal(w.runFailure, undefined);
+    assert.equal(ui.requests.length, 3);
+  });
+}
+
+test("A new saved example clears its own earlier Skill trial failure", async () => {
+  const ui = await existingSkill();
+  const w = ui.workshop;
+  await ui.click("sk-case-cancel");
+  w.cases.push({ ...example, case_id: "first" }, { ...example, case_id: "other" });
+  w.fields.body += " with sources";
+  const pending = ui.click("sk-run", "first");
+  await new Promise(resolve => setImmediate(resolve));
+  ui.requests[0]!.answer.reject(new Error("Trial failed"));
+  await pending;
+  assert.ok(w.runFailure);
+  for (const item of ["other", "first"]) {
+    await ui.click("sk-case-edit", item);
+    w.caseForm!.expected = "B";
+    const saving = ui.saveCase();
+    ui.requests.at(-1)!.answer.resolve({ ...example, case_id: item, expected: "B" });
+    await saving;
+    assert.equal(Boolean(w.runFailure), item !== "first");
+  }
+});

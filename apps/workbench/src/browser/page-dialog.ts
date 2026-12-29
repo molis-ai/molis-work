@@ -95,6 +95,7 @@ export function openPageDialog(options: UiConfirmOptions, hooks: PageDialogHooks
       dismiss();
     });
     dialog.addEventListener("keydown", event => {
+      if (inputEl && (event.isComposing || event.keyCode === 229)) return;
       if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
         event.preventDefault();
         form.requestSubmit(accept);

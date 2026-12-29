@@ -1,6 +1,6 @@
 import { isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { escapeHtml as esc, icon, renderButton, renderStateRing } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { COGNIA_LIMITS, SKIP_REASON, fileType, ignoredPath } from "../types.js";
+import { COGNIA_LIMITS, SKIP_REASON } from "../types.js";
 import { clearFilters, reload } from "./list.js";
 import { SKIP_REASON_KEY, STATUS_KEY, cancelButton, dialogFailure, domainOptions, draw, filterValue, grantDirectory, localPath, noticeFailure, part, q, type CogniaPage, type ImportEntry, type Preview, type Receipt, type Source } from "./page.js";
 import { fold } from "./reading.js";
@@ -22,11 +22,19 @@ const ORDER = Object.keys(STATUS_KEY) as ImportEntry["status"][];
 const name = (source: Pick<Source, "name">): string => uiText.text("cognia.import.named", { name: source.name });
 let now: Importing = { choice: { domain: "", wiki: false }, control: null, preview: null, dropped: null, only: "" };
 
-function skipReason(path: string, size: number, total: number): string {
-  const type = fileType(path);
+/** The build supplies only the supported file limits and excluded folders. The host checks each upload again. */
+declare const COGNIA_PICKER: { limits: Record<string, number>; skip: string[] };
+
+export function ignoredPath(path: string): boolean {
+  return path.split("/").some(part => part.startsWith(".") || COGNIA_PICKER.skip.includes(part));
+}
+
+export function skipReason(path: string, size: number, total: number): string {
   if (ignoredPath(path)) return SKIP_REASON.hidden;
-  if (!type) return SKIP_REASON.unsupported;
-  if (size > type.limit || total + size > COGNIA_LIMITS.batch_bytes) return SKIP_REASON.tooLarge;
+  const dot = path.lastIndexOf(".");
+  const limit = dot > Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\")) + 1 && COGNIA_PICKER.limits[path.slice(dot).toLowerCase()];
+  if (!limit) return SKIP_REASON.unsupported;
+  if (size > limit || total + size > COGNIA_LIMITS.batch_bytes) return SKIP_REASON.tooLarge;
   return "";
 }
 

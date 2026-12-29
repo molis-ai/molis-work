@@ -34,7 +34,6 @@ import { editLayout, HOME_WIDTHS, rowOverridesOf, widthOf, type BlockChange, typ
 import { changedWidths, inserted, resized, without, type Placed } from "./home/rows.js";
 import { homeButton, homeReadAt, homeWord, isPlacementControl, layoutWord, renderHome, renderHomePeek, subjectKey, type HomeControl } from "./project-home-render.js";
 import { createPositionCorrections, createPositionPeek, reconcileSurfaceRows, withAnswerWords } from "./project-position.js";
-import { subscribeShellEvents } from "./shell-event-stream.js";
 
 (globalThis as { molisWorkMainline?: { installRenderers: typeof installRenderers } }).molisWorkMainline?.installRenderers({
   escapeHtml, icon, renderAlert, renderBadge, renderButton, renderPopover, renderStatusMark, t,
@@ -316,7 +315,7 @@ function createHomeSliceApplier(
     } catch (error) { if (!sliceRead?.signal.aborted && visible()) onError(error); }
     finally { applying = false; sliceRead = undefined; sliceKey = undefined; if (pendingSlices.size) void apply(); }
   };
-  const stream = subscribeShellEvents({ frame(frame) {
+  const stream = globalThis.molisWorkSubscribeShellEvents!({ frame(frame) {
     const display = state[0];
     if (frame.kind === "directory") {
       if (visible() && (frame.partition_id === null || frame.partition_id === host.projectKey)) refreshOffers();

@@ -22,7 +22,7 @@ import { UI_REQUEST_CLIENT_SCRIPT } from "@molis-ai/molis-work-ui-host";
 import { person, serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { setServiceSwitch } from "./fixtures/runtime-grants.js";
 import { pageText, pageTextScript } from "./fixtures/page-text.js";
-import { settingsModule } from "./fixtures/workbench-browser-module.js";
+import { browserModule, settingsModule } from "./fixtures/workbench-browser-module.js";
 import { hostTextProblems, molisWorkHostProjectReference, pluginPagesFor, pluginSyncNamespace } from "@molis-ai/molis-work-app-local-host/testing";
 import { openSqliteConnection, pluginLibraryFile } from "@molis-ai/molis-work-storage";
 import { partitionRoot } from "@molis-ai/molis-work-module-projects";
@@ -1455,7 +1455,6 @@ test("WBR-11 what other plugins and drafts wrote is shown as text: markup in a t
     TextEncoder,
     FormData,
     Headers,
-    molisWorkSubscribeShellEvents: () => ({ close() {} }),
     CSS: { escape: (v: string) => v },
     requestAnimationFrame: (cb: () => void) => setTimeout(cb, 0),
     cancelAnimationFrame: clearTimeout,
@@ -1471,6 +1470,7 @@ test("WBR-11 what other plugins and drafts wrote is shown as text: markup in a t
     console,
   });
   vm.runInContext(pageTextScript("zh", "work-brief", "risk"), homeCtx);
+  browserModule("shell/subscribe", homeCtx);
   vm.runInContext(homeBundle, homeCtx);
   const homeView = vm.runInContext("molisWorkHomeView", homeCtx) as { mountHome(h: Record<string, unknown>): { sync(invalidate?: boolean): Promise<void>; dispose?(): void } };
   const mountedHome = homeView.mountHome({

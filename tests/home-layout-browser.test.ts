@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import vm from "node:vm";
+import { browserModule } from "./fixtures/workbench-browser-module.js";
 import { buildSync } from "esbuild";
 import type { BackgroundTaskRow } from "@molis-ai/molis-work-contracts/services/mainline";
 import type { ShellEventFrame } from "@molis-ai/molis-work-contracts/platform/shell-events";
@@ -396,6 +397,7 @@ test("ui-04 production project-home.ts entry lazy-mounts custom_page blocks into
     clearTimeout,
     console,
   });
+  browserModule("shell/subscribe", ctx);
   vm.runInContext(homeBundle, ctx);
 
   const homeDisplay = {

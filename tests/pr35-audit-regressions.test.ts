@@ -9,6 +9,7 @@ import type { SurfaceHomeDisplay } from "@molis-ai/molis-work-design-system";
 import type { SkillCatalogEntry } from "@molis-ai/molis-work-contracts/services/skills";
 import { installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { shippedPagePack } from "./fixtures/page-text-packs.js";
+import { subscribeShellEvents } from "../apps/workbench/src/browser/shell-event-stream.js";
 import { mountHome } from "../apps/workbench/src/browser/project-home.js";
 import { mountSkillPicks } from "../apps/workbench/src/browser/skill-picks.js";
 import { mount as mountGuidance } from "../apps/workbench/src/browser/settings/project/guidance.js";
@@ -329,6 +330,7 @@ function installFakeDom(t: test.TestContext) {
   setGlobal("matchMedia", () => ({ matches: true }));
   setGlobal("t", { text: (key: string, params?: Record<string, unknown>) => key + (params ? ":" + JSON.stringify(params) : "") });
   setGlobal("window", globalThis);
+  setGlobal("molisWorkSubscribeShellEvents", subscribeShellEvents);
   setGlobal("sessionStorage", { getItem: () => null, setItem() {}, removeItem() {} });
   setGlobal("localStorage", { getItem: () => null, setItem() {}, removeItem() {} });
   setGlobal("molisWorkRequest", Object.assign(async () => ({}), { show() {}, text: (e: unknown) => String(e) }));

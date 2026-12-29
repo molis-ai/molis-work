@@ -690,6 +690,7 @@ test("project-home computes starting from visible [data-first-run] rather than m
       molisShellStreams: new Map([[JSON.stringify(["molis-work-events", undefined, "/api/events"]), { readers: new Set(), rendered: new Set(), catchUp() {}, start() {}, stop() {}, reconnect() {} }]]),
     });
     realm.globalThis = realm;
+    browserModule("shell/subscribe", realm);
     const { mountHome } = browserModule("project-home", realm) as {
       mountHome(host: Record<string, unknown>): { sync(invalidate?: boolean): Promise<void>; dispose(): void };
     };

@@ -49,6 +49,7 @@ function openOverview(locale = "zh") {
   };
   const pack = shippedPack("apps/workbench/resources/locales/" + locale + ".json");
   browserModule("appearance-view", realm).installLanguageText(locale, [pack]);
+  browserModule("shell/subscribe", realm);
   const { bindPersonalTasks } = browserModule("project-home-panels", realm);
   const stop = bindPersonalTasks({ querySelector: () => panel });
   const frame = (frame: ShellEventFrame) => { for (const reader of [...readers]) reader.frame(frame); };

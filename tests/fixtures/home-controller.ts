@@ -3,13 +3,14 @@ import { setImmediate } from "node:timers/promises";
 import { type TestContext } from "node:test";
 import { fileURLToPath } from "node:url";
 import vm from "node:vm";
+import { browserBundle } from "./workbench-browser-module.js";
 import { buildSync } from "esbuild";
 import type { AgentSteerMode } from "@molis-ai/molis-work-contracts/services/agent-inputs";
 import type { HomeBlock, HomeLayout, HomePiece, HomePictureKept, SurfaceBlockRequest, SurfaceBlockResult } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import type { HomeDrawAsk, HomeDrawing, SurfaceHomeDisplay } from "@molis-ai/molis-work-design-system";
 import { pageTextForPacks, shippedPagePack } from "./page-text-packs.js";
 
-const bundle = buildSync({
+const bundle = browserBundle("browser/shell/subscribe") + ";\n" + buildSync({
   stdin: {
     contents: 'export { mountHome } from "./project-home.js"; export { barReceivers } from "./plugin-frame/bar-receivers.js"; export { installLanguageText } from "./appearance-view.js";',
     resolveDir: fileURLToPath(new URL("../../apps/workbench/src/browser", import.meta.url)), loader: "ts",

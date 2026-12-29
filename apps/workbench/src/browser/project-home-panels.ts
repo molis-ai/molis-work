@@ -4,7 +4,7 @@ import type { ToastOptions } from "./shell/ports.js";
 import type { SurfaceHomeDisplay } from "@molis-ai/molis-work-design-system";
 import { icon, t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { homeNamedWord, homeWord, type HomeControl } from "./project-home-render.js";
-import { subscribeShellEvents } from "./shell-event-stream.js";
+import type { subscribeShellEvents } from "./shell-event-stream.js";
 
 // ---- personal space first-run card (decision 63 ③ / UXP-09) ------------------------------------------------------------------------
 
@@ -81,7 +81,7 @@ export function bindPersonalTasks(root: HTMLElement): () => void {
       reading = true;
       let result: OverviewReadResult;
       try {
-        stream ??= subscribeShellEvents({
+        stream ??= globalThis.molisWorkSubscribeShellEvents!({
           frame(frame) {
             if (signal.aborted || !panel.open) return;
             if (frame.kind === "reset" || (frame.kind === "platform" && frame.topic === "overview")) void load(null).catch(showError);

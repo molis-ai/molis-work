@@ -145,9 +145,9 @@ const HANDLERS: readonly Handler[] = [collapseClick, putClick, retryClick, sourc
 /** Clicks outside the directory run through the handlers in turn; the first that takes it ends the turn. */
 export async function benchClick(page: ShelfPage, event: Event): Promise<void> {
   if (page.directory.contains(event.target as Node)) return;
-  if (closest(event, "[data-shelf-more-menu] :is(button, a)")) {
-    page.bench.querySelector<HTMLElement>("[data-shelf-more-menu]:popover-open")?.hidePopover();
-  }
-  for (const handler of HANDLERS) if (await handler(page, event)) return;
+  const command = closest(event, "[data-shelf-more-menu] :is(button, a)");
+  // Send opens the destination picker at the command's bounds. Keep it visible until the handler dispatches.
+  for (const handler of HANDLERS) if (await handler(page, event)) break;
+  if (command) page.bench.querySelector<HTMLElement>("[data-shelf-more-menu]:popover-open")?.hidePopover();
 }
 

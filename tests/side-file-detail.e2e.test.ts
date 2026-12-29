@@ -41,6 +41,19 @@ test("opening the same presentation in its own tool leaves a single readable det
   await b.waitFor(`!${preview}.checkVisibility() && ${frame}.checkVisibility()`);
   assert.equal(await b.evaluate(width), 320);
   await captureIndex(b, "side-file-reading");
+  await shelf.click("[data-shelf-more]");
+  const send = '[data-shelf-put=""]';
+  const press = await shelf.point(send);
+  const rowHeight = await shelf.evaluate<number>(`document.querySelector('${send}').getBoundingClientRect().height`);
+  await shelf.click(send);
+  const destinations = "document.querySelector('.mw-carry-ways:popover-open')";
+  await b.waitFor(`${destinations}?.querySelector('[role=menuitem]')?.checkVisibility()`);
+  const menu = await b.evaluate<{ top: number; bottom: number }>(`${destinations}.getBoundingClientRect().toJSON()`);
+  assert.ok(menu.bottom >= press.y && menu.top <= press.y + rowHeight,
+    `destinations should open beside Send at ${press.y}, got ${menu.top}–${menu.bottom}`);
+  for (const type of ["rawKeyDown", "keyUp"])
+    await b.command("Input.dispatchKeyEvent", { type, key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 }, b.sessionId);
+  await b.waitFor(`!${destinations}`);
   await b.click("[data-side-block=files] [data-side-fold]");
   await b.waitFor(`${preview}.checkVisibility() && !${frame}.checkVisibility()`);
   await b.click("[data-side-files-action=back]");

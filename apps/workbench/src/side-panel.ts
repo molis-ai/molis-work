@@ -561,6 +561,9 @@ export function renderSidePanel(primitives: SidePanelPrimitives, pluginTabs: rea
 export const SIDE_PANEL_STYLES = String.raw`
 html body.immersive-workbench .mw-side-column{position:fixed;z-index:10;top:var(--side-top);right:var(--frame-gap);bottom:var(--side-bottom);width:var(--side-panel-width,320px)}
 html body.immersive-workbench .mw-side-column[hidden]{display:none}
+@media(width > 760px){
+  body.immersive-workbench[data-side-open=true]>.mw-env-badge{right:calc(var(--side-panel-width,320px) + var(--frame-gap,8px) + 16px)}
+}
 .mw-side-column .mw-side-block{min-height:230px}
 .mw-side-column .mw-side-block[data-folded]{min-height:46px}
 .mw-side-column .mw-side-block[hidden]{display:none}

@@ -1,0 +1,15 @@
+/* 122-3 ⑤ 样稿：个人空间。只加这几样，其余来自产品和已定稿的事项页（links.css）。 */
+.pp-of{flex:none;margin-left:10px;color:var(--muted);font-size:13px;white-space:nowrap}.mt-row:has(.pp-of)>span[data-mt-text]{flex:0 1 auto}.mt-row:has(.pp-of)>small{margin-left:auto}
+.mt-lead .pp-lead{color:var(--ink-soft);font-weight:var(--weight-control)}
+.pp-kept{margin:14px 0 0 38px;color:var(--muted);font-size:13px;line-height:1.6}.mt-group .pp-kept{margin:4px 0 0 26px}.mt-tick[data-none]>i{visibility:hidden}
+.pp-foot{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 14px;margin:20px 0 0 38px;color:var(--muted);font-size:13px;line-height:1.6}.pp-foot b{display:inline-block;color:var(--ink-soft);font-weight:var(--weight-control)}
+@container matters (min-width:641px){.mt-group~.pp-foot{margin-left:138px}}@container matters (max-width:640px){.mt-group~.pp-foot{margin-left:26px}}
+:is(.pp-foot,.pp-kept){transition:opacity var(--dur-arrive) var(--ease-quint)}
+[data-open] .mt-face{visibility:visible}
+.lk-side .pp-small{color:var(--muted);font-size:13px;line-height:1.6;margin:0 0 2px}.lk-side .pp-first{margin:0 0 14px;color:var(--ink);font-size:22px;font-weight:460;line-height:1.4;letter-spacing:.02em}
+.lk-when svg{width:13px;height:13px;margin-right:5px;vertical-align:-2px;fill:none;stroke:currentColor}
+.lk-name[data-in] .lk-word{color:color-mix(in srgb,var(--ink) 78%,var(--paper))}.lk-name[data-in][data-on] .lk-word{color:var(--ink)}
+.lk-strands g[data-p] path{stroke-dasharray:1;stroke-dashoffset:1;transition:stroke-dashoffset 900ms var(--ease-quint)}.lk-strands g[data-p][data-on] path{stroke-dashoffset:0}
+.lk-strands{transition:opacity var(--dur-arrive) var(--ease-quint)}.lk-strands[data-leave]{opacity:0}
+.lk-scene[data-leave] .lk-name{opacity:0;transition:opacity var(--dur-move) var(--ease-quint)}
+@media (prefers-reduced-motion:reduce){.lk-strands g[data-p] path{transition:none}}

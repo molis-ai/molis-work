@@ -1,0 +1,56 @@
+/* 122-3 ⑥ 样稿：助理提出的关联、圆钮、对话。页面、按钮、字色、发丝线都来自产品现有样式（mt-*、work-*、assistant-*），这里只补新增的几样。 */
+.notice-list,.notice-banner,[data-toast],[data-notice]{display:none!important}
+.system-work-surface[data-system-owner=matters]{position:relative}
+.sg-layer{position:absolute;inset:0;z-index:3;overflow:hidden;pointer-events:none}.sg-layer>.mt-scene{pointer-events:auto}
+.sg-threads{position:absolute;inset:0;width:100%;height:100%;overflow:visible;color:var(--ink);fill:none;stroke-linecap:round;pointer-events:none}
+
+/* 平时：后一件那一行右端的一句话，前面一枚助理图标，说明这条是助理读出来的 */
+.mt-link>svg{width:13px;height:13px;margin-inline-end:6px;vertical-align:-2px;color:var(--muted)}
+.mt-stop>div:has(>.mt-link){display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;column-gap:24px}
+.mt-stop>div>.mt-link{max-width:220px;margin:0}.mt-stop:has(.mt-link) .mt-ref-line{width:fit-content;max-width:100%}
+
+/* 点开：左边两个名字，对面各自写着什么。名字下面是出处，右边大字是要对照的那几个字，下面是原句 */
+.sg-side{position:absolute;right:var(--mt-scene-end);width:var(--mt-scene-side)}
+.sg-by{margin:0;color:var(--muted);font-size:13px;line-height:1.6}
+.sg-says{position:absolute;left:0;right:0;transition:color var(--dur-arrive) var(--ease-quint)}
+.sg-mark{display:block;color:color-mix(in srgb,var(--ink) 50%,var(--paper));font-size:22px;font-weight:460;line-height:1.4;letter-spacing:.02em;transition:color var(--dur-arrive) var(--ease-quint)}
+.sg-quote{margin:6px 0 0;color:var(--muted);font-size:15px;line-height:1.75;text-wrap:pretty;transition:color var(--dur-arrive) var(--ease-quint)}
+.sg-quote b{font-weight:560}
+.sg-says[data-on] .sg-mark{color:var(--ink)}.sg-says[data-on] .sg-quote{color:var(--ink-soft)}.sg-says[data-on] .sg-quote b{color:var(--ink)}
+.sg-end{position:absolute;left:0;right:0}.sg-end>p{margin:0;color:var(--muted);font-size:13px;line-height:1.7}.sg-end .mt-scene-acts{margin-top:14px}
+.sg-done{position:absolute;left:0;right:0;opacity:0;visibility:hidden;transition:opacity var(--dur-arrive) var(--ease-quint)}.sg-done strong{display:block;font-size:22px;font-weight:460;line-height:1.4;letter-spacing:.02em}.sg-done p{margin:6px 0 0;color:var(--ink-soft);font-size:15px;line-height:1.75}
+[data-settled] .sg-done{opacity:1;visibility:visible}[data-settled] :is(.sg-by,.sg-says,.sg-end){opacity:0;visibility:hidden;transition:opacity var(--dur-move) var(--ease-quint),visibility var(--dur-move)}
+.mt-scene-name small{max-width:250px}
+
+/* 页尾：检查 */
+.sg-foot{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 14px;margin:22px 0 0 38px;color:var(--muted);font-size:13px;line-height:1.6;transition:opacity var(--dur-arrive) var(--ease-quint)}
+.sg-foot button{padding:0;border:0;background:none;color:var(--ink-soft);font:inherit;cursor:pointer}.sg-foot button:hover{color:var(--ink)}.sg-foot button:focus-visible{outline:var(--focus-stroke);outline-offset:4px;border-radius:6px}
+.sg-foot b{color:var(--ink);font-weight:var(--weight-control,500)}
+[data-linked-open] .sg-foot{opacity:0}
+[data-reading] .mt-stop:not([data-stop=now],[data-read-now]){opacity:.5}
+.mt-stop{transition:opacity var(--dur-arrive) var(--ease-quint)}
+
+/* 圆钮和对话里：同一条，缩小一档，同样的线 */
+.sg-mini{position:relative;display:grid;grid-template-columns:minmax(0,auto) 84px minmax(0,1fr);gap:14px 0;align-items:start}
+.sg-mini>svg{grid-area:1/2/span 2/auto;width:84px;height:100%;color:var(--ink);fill:none;stroke-linecap:round;overflow:visible}
+.sg-mini>span{grid-column:1;max-width:150px;color:var(--ink);font-size:13.5px;line-height:1.55}.sg-mini>div{grid-column:3;min-width:0}
+.sg-mini b{display:block;color:var(--ink);font-size:15px;font-weight:500;line-height:1.4}.sg-mini button.sg-src{display:block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin-top:1px;padding:0;border:0;background:none;color:var(--muted);font:inherit;font-size:12.5px;line-height:1.6;text-align:start;cursor:pointer}.sg-src:hover{color:var(--ink)!important}
+.sg-mini small{display:block;color:var(--muted);font-size:12.5px;line-height:1.6}
+.work-stack-body>.sg-mini{flex:1 0 100%;margin:4px 0 2px}
+.work-stack-body>.sg-over{color:var(--ink-soft);font-size:13px;line-height:1.7}
+.sg-talk{max-width:560px;margin:14px 0 4px}.sg-talk .sg-mini>span{font-size:14px}.sg-talk .mt-scene-acts{margin-top:14px}.sg-talk .sg-over{margin:0;color:var(--ink-soft);font-size:14px;line-height:1.75}.sg-talk .mw-btn{min-height:34px}
+.sg-over button{margin-inline-start:12px;padding:0;border:0;background:none;color:var(--ink);font:inherit;cursor:pointer;text-decoration:underline;text-underline-offset:3px}
+.sg-reply{padding:4px 2px 2px;font-size:15px;line-height:1.75}.sg-reply p{margin:0 0 8px}
+
+@media (prefers-reduced-motion:no-preference){
+  [data-enter] :is(.sg-by,.sg-end){animation:sg-in var(--dur-arrive) var(--ease-quint) backwards;animation-delay:520ms}
+  [data-enter] .sg-says{animation:sg-in 620ms var(--ease-quint) backwards;animation-delay:calc(340ms + var(--at)*130ms)}
+  [data-enter] .mt-scene-name small{animation:sg-in var(--dur-arrive) var(--ease-quint) backwards;animation-delay:300ms}
+  .sg-foot>[data-new]{animation:sg-in var(--dur-arrive) var(--ease-quint) backwards}
+}
+@keyframes sg-in{from{opacity:0;transform:translateX(-8px)}}
+@media (max-width:760px){
+  .mt-stop>div:has(>.mt-link){display:block}.mt-link{max-width:100%}.sg-foot{margin-left:30px}
+  .sg-scene[data-narrow] .mt-scene-name{position:absolute;left:var(--mt-scene-x);margin:0}
+  .sg-mini{grid-template-columns:minmax(0,auto) 44px minmax(0,1fr)}.sg-mini>svg{width:44px}.sg-mini>span{max-width:104px}
+}

@@ -117,7 +117,7 @@ function mount(t: TestContext, locale = "zh") {
     root, seq: 0, trail: [], outline: { update() {} }, listSettled() {}, picks: new Set(), asks: [],
     host: { scope: { alive: true, signal: new AbortController().signal }, pluginRoute: () => "", confirm: async () => true,
       showToast: (message: string, options?: { undo?: () => void }) => toast.push({ message, ...options }) },
-    state: { domains: [], materials: [], rechecks: [] as ReturnType<CogniaStore["rechecks"]>["items"], sources: [], drafts: [] },
+    state: { domains: [] as ReturnType<CogniaStore["domains"]>, materials: [], rechecks: [] as ReturnType<CogniaStore["rechecks"]>["items"], sources: [], drafts: [] },
     work: { track: (fn: () => unknown) => fn(), press: (_el: unknown, fn: () => unknown) => fn() },
     drafts: {} as object, editing: null as { follow(): void } | null, cur: null as ReturnType<CogniaStore["detail"]> | null, fixedRevision: undefined as number | undefined,
     async api(key: string, input?: { title: string; body: string } | { seen: { material_id: string; revision: number }[]; settled: boolean }) {
@@ -153,24 +153,85 @@ function mount(t: TestContext, locale = "zh") {
       await editor.settleRecheck(page, { closest: () => row }, () => editor.reload(page));
     },
     refuseVersion(status: number) { readStatus = status; },
-    async open(id?: string) { page.cur = id ? store.detail(id) : null; await editor.openEditor(page, page.cur?.material ?? null); await settle(); },
+    async open(id?: string) {
+      page.state.domains = store.domains();
+      page.cur = id ? store.detail(id) : null;
+      await editor.openEditor(page, page.cur?.material ?? null);
+      await settle();
+    },
     read: (key: string) => field(key)?.value,
-    write(key: string, value: string) { field(key).value = value; field(key).dispatchEvent(new Event("input", { bubbles: true })); },
+    write(key: string, value: string) { field(key).value = value; field(key).dispatchEvent(new Event(key === "domain_id" ? "change" : "input", { bubbles: true })); },
     async save() { assert.equal(button.disabled, false); sheet.emit("submit"); await settle(); },
     fail() { fail = true; }, async release() { gate.resolve(); await settle(); },
-    leave: () => editor.fold(page), discard: () => editor.leaveEditor(page, true),
+    leave: () => editor.fold(page), back: () => editor.leaveEditor(page, false), discard: () => editor.leaveEditor(page, true),
   };
+}
+
+test("Cognia keeps a domain-only draft on Back and a later unfiled choice while saving", async t => {
+  const p = mount(t), first = p.store.createDomain("Field notes"), next = p.store.createDomain("Reports");
+  const { id } = p.store.createMaterial({ title: "Survey", body: "Start", domain_id: first.id });
+  await p.open(id);
+  p.write("domain_id", next.id);
+  await settle();
+  await p.back();
+  assert.equal(p.toast.length, 1);
+  assert.equal(p.store.read(id).domain_id, first.id);
+  await p.open(id);
+  assert.equal(p.read("domain_id"), next.id);
+  p.reload();
+  p.store.updateMaterial(id, { title: "New survey", body: "More", domain_id: first.id });
+  await p.open(id);
+  assert.equal(p.read("domain_id"), next.id);
+  await p.save();
+  p.write("domain_id", "");
+  p.leave();
+  await p.release();
+  const current = p.store.read(id);
+  assert.deepEqual([current.title, current.body, current.domain_id], ["New survey", "More", next.id]);
+  p.reload();
+  await p.open(id);
+  assert.equal(p.read("domain_id"), "");
+  await p.discard();
+  assert.deepEqual(p.drafts(), []);
+  await p.open(id);
+  assert.equal(p.read("domain_id"), next.id);
+  assert.equal(p.writes.length, 1);
+});
+
+test("Cognia reverting a restored domain change preserves a later move by another writer", async t => {
+  const p = mount(t), first = p.store.createDomain("Field notes"), later = p.store.createDomain("Archive");
+  const { id } = p.store.createMaterial({ title: "Survey", body: "Start", domain_id: first.id });
+  await p.open(id);
+  p.write("domain_id", "");
+  p.reload();
+  p.store.updateMaterial(id, { title: "Survey", body: "Start", domain_id: later.id });
+  await p.open(id);
+  assert.equal(p.read("domain_id"), "");
+  p.write("domain_id", first.id);
+  await settle();
+  assert.equal(p.button.disabled, true);
+  assert.deepEqual(p.drafts(), []);
+  p.write("body", "Updated");
+  await p.save();
+  await p.release();
+  assert.equal(p.store.read(id).domain_id, later.id);
+  assert.equal(p.store.read(id).body, "Updated");
+});
+
+/** The write reached the library. The editor is still waiting for its receipt until release(). */
+async function startFirstSave(p: ReturnType<typeof mount>, id?: string) {
+  await p.open(id);
+  p.write("title", "First");
+  p.write("body", "Sent");
+  await p.save();
+  assert.equal(p.writes.length, 1);
 }
 
 for (const create of [true, false]) {
   const kind = create ? "new" : "existing";
   test("Cognia " + kind + " material: an old receipt does not erase new typing after leaving and returning", async t => {
     const p = mount(t), id = create ? undefined : p.store.createMaterial({ title: "Original", body: "Start" }).id;
-    await p.open(id);
-    p.write("title", "First");
-    p.write("body", "Sent");
-    await p.save();
-    assert.equal(p.writes.length, 1);
+    await startFirstSave(p, id);
     p.leave();
     await p.open(id);
     p.write("title", "Second");
@@ -190,10 +251,7 @@ for (const create of [true, false]) {
 
   test("Cognia " + kind + " material: returning without edits leaves no extra copy after success", async t => {
     const p = mount(t), id = create ? undefined : p.store.createMaterial({ title: "Original", body: "Start" }).id;
-    await p.open(id);
-    p.write("title", "First");
-    p.write("body", "Sent");
-    await p.save();
+    await startFirstSave(p, id);
     p.leave();
     await p.open(id);
     await p.release();
@@ -209,11 +267,9 @@ for (const create of [true, false]) {
 
 for (const leave of [true, false]) {
   test("Cognia new material keeps later typing on the saved material " + (leave ? "after leaving" : "in place"), async t => {
-    const p = mount(t);
-    await p.open();
-    p.write("title", "First");
-    p.write("body", "Sent");
-    await p.save();
+    const p = mount(t), next = p.store.createDomain("Reports");
+    await startFirstSave(p);
+    p.write("domain_id", next.id);
     p.write("body", "Sent\ncontinued");
     if (leave) p.leave();
     await p.release();
@@ -221,9 +277,12 @@ for (const leave of [true, false]) {
     p.reload();
     await p.open();
     assert.equal(p.read("title"), "");
+    assert.equal(p.read("domain_id"), "");
     await p.open(p.writes[0]!.id);
     assert.equal(p.read("body"), "Sent\ncontinued");
+    assert.equal(p.read("domain_id"), next.id);
     await p.save();
+    assert.equal(p.writes[1]!.domain_id, next.id);
     assert.equal(p.writes[1]!.id, p.writes[0]!.id);
     assert.equal(p.writes[1]!.body, "Sent\ncontinued");
     assert.deepEqual(p.errors, []);
@@ -232,10 +291,7 @@ for (const leave of [true, false]) {
 
 test("Cognia dropping later edits is final even when the save receipt is still on its way", async t => {
   const p = mount(t);
-  await p.open();
-  p.write("title", "First");
-  p.write("body", "Sent");
-  await p.save();
+  await startFirstSave(p);
   p.write("body", "Not kept");
   await p.discard();
   await p.release();
@@ -301,8 +357,10 @@ for (const change of ["no other edit", "after saving", "before saving", "before 
 
 test("D6 Cognia retries only the missing version without sending the recovered text", async t => {
   const p = mount(t), { id } = p.store.createMaterial({ title: "Original", body: "Start" });
+  const draft = p.store.createDomain("Research"), selected = p.store.createDomain("Report");
   await p.open(id);
   p.write("body", "Draft");
+  p.write("domain_id", draft.id);
   p.reload();
   const current = p.store.updateMaterial(id, { title: "Renamed", body: "Start\nElsewhere" });
   p.refuseVersion(503);
@@ -311,6 +369,7 @@ test("D6 Cognia retries only the missing version without sending the recovered t
   assert.equal(p.button.disabled, true);
   assert.equal(p.retries.length, 1);
   p.write("body", "Draft continued");
+  p.write("domain_id", selected.id);
   p.refuseVersion(403);
   p.retries[0]!();
   await settle();
@@ -325,20 +384,26 @@ test("D6 Cognia retries only the missing version without sending the recovered t
   await p.save();
   await p.release();
   assert.equal(p.store.read(id).body, "Draft continued\nElsewhere");
+  assert.equal(p.store.read(id).domain_id, selected.id);
   assert.equal(p.store.read(id).title, "Renamed");
   assert.deepEqual(p.drafts(), []);
 });
 
 test("D6 Cognia returning to the same page after an edit elsewhere preserves both versions", async t => {
   const p = mount(t), { id } = p.store.createMaterial({ title: "Original", body: "Start" });
+  const removed = p.store.createDomain("Temp"), active = p.store.createDomain("Archive");
   await p.open(id);
   p.write("body", "Draft");
+  p.write("domain_id", removed.id);
   p.leave();
-  p.store.updateMaterial(id, { title: "Renamed", body: "Start\nElsewhere" });
+  p.store.deleteDomain(removed.id);
+  p.store.updateMaterial(id, { title: "Renamed", body: "Start\nElsewhere", domain_id: active.id });
   await p.open(id);
   assert.equal(p.read("body"), "Draft");
+  assert.equal(p.read("domain_id"), active.id, "a missing choice must not silently unfile the material");
   await p.save();
   await p.release();
+  assert.equal(p.store.read(id).domain_id, active.id);
   assert.equal(p.store.read(id).body, "Draft\nElsewhere");
   assert.equal(p.store.read(id).title, "Renamed");
   assert.deepEqual(p.drafts(), []);

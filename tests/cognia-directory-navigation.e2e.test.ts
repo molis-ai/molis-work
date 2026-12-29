@@ -248,6 +248,7 @@ test("Cognia opens the editable current version from the directory while reading
     { title: original.title, body: "New river measurements", domain_id: null });
   assert.equal(latest.id, original.id);
   assert.equal(latest.revision, original.revision + 1);
+  const { domain } = await browser.web.post<{ domain: { id: string } }>(library + "/domains", { name: "River studies" });
 
   const frame = await enter();
   await frame.waitFor(visible(row(report)));
@@ -255,8 +256,11 @@ test("Cognia opens the editable current version from the directory while reading
   await frame.waitFor(visible(edit));
   await frame.click(edit);
   await frame.waitFor(visible(body));
-  const extra = "Early field notes";
+  const extra = "Early field notes", picker = "[data-cognia-editor] select[name=domain_id]";
   await frame.evaluate(`(() => {
+    const domain = document.querySelector('${picker}');
+    domain.value = ${JSON.stringify(domain.id)};
+    domain.dispatchEvent(new Event("change", { bubbles: true }));
     const field = document.querySelector('${body}');
     field.value += "\\n\\n${extra}";
     field.setSelectionRange(3, 8);
@@ -278,6 +282,7 @@ test("Cognia opens the editable current version from the directory while reading
   await frame.waitFor(`${visible(body)} && ${visible(open)}`);
   await frame.click("#cognia-proof header button");
   assert.deepEqual(await frame.evaluate(cursor), [3, 8, true], "opening a fixed version keeps the draft and its selection");
+  assert.equal(await frame.evaluate(`document.querySelector('${picker}').value`), domain.id);
   await frame.click(back);
   await frame.waitFor(shown(report));
   assert.equal((await frame.evaluate<string>(reading)).includes(extra), false);

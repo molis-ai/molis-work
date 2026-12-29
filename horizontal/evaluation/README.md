@@ -25,6 +25,7 @@ The public entry is [src/index.ts](src/index.ts).
 | [src/bank/documents.ts](src/bank/documents.ts) | Documents and data (123-6). Seven questions cover counting, adding missing entries, checking versions, distinguishing an empty list from a failed lookup, and saying what a refused read leaves unknown. |
 | [src/bank/memory.ts](src/bank/memory.ts) | Using memory (116-4). Twenty-one questions in rooms seeded with the person's memories, and the memories each cannot do without (`EVALUATION_BANK_NEEDS`). |
 | [src/bank/sources.ts](src/bank/sources.ts) | Sources and connections (124-7). Recorded lookups, attachments, changes to cited material, conversion, denied access and uncertain delivery. |
+| [src/bank/surfaces.ts](src/bank/surfaces.ts) | Arranging the home from a conversation (121-3). Three questions cover picking what matters from what is offered, saying that something is not offered, and changing only what was asked. |
 | [src/bank/time.ts](src/bank/time.ts) | Calendar, to-dos and reminders (125-5). Six questions cover telling a calendar entry, a timer and a to-do apart, repeats on month ends and quarters, waits on two people of one name, and a missed time that was not made up. |
 
 A holdout (`holdout_ood`) question stays one only while nothing has been tuned on it: once its result has been used to change a prompt or the code, it becomes a `tuning` question under a new version, and a fresh one takes its place.

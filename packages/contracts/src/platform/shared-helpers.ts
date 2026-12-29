@@ -50,7 +50,7 @@ export type BlueprintSource =
 
 export type BlueprintPartOrigin = { source: BlueprintSource; part_id: string };
 
-const nonEmptyString = { type: "string", minLength: 1 } as const;
+export const nonEmptyString = { type: "string", minLength: 1 } as const;
 export const blueprintDraftSourceSchema = objectSchema({
   kind: { const: "draft" },
   draft_id: nonEmptyString,

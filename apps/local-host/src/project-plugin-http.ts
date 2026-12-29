@@ -408,9 +408,9 @@ export async function handleInstalledPluginHttp(request: IncomingMessage, respon
     assertStageInstallation("project", current(), expected ?? installedStageIdentity("project", record));
     const platform = installed.platformFor(pluginId);
     const entry = manifest && { manifest };
-    const side = url.searchParams.get("side"), settings = url.searchParams.get("settings");
-    const viewId = side ?? settings, slot = settings !== null ? "settings" : "side";
-    if (settings !== null && (side !== null || !projection))
+    const settings = url.searchParams.get("settings"), named = (["side", "home", "settings"] as const).filter(name => url.searchParams.has(name));
+    const slot = named[0] ?? "side", viewId = named.length ? url.searchParams.get(slot) : null;
+    if (named.length > 1 || settings !== null && !projection)
       throw new ActionError("actions.input_invalid", "Invalid page surface", { text_key: "common.error.invalid" });
     const panel = entry && viewId !== null ? runtimePanelView(platform, entry, slot, viewId) : undefined;
     const owner = viewId === null ? entry && captureRuntimeStageOwner(platform, "project", entry) : panel?.owner;

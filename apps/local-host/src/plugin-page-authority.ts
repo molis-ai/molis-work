@@ -1,3 +1,4 @@
+import type { PanelSlot } from "./project-plugin-stages.js";
 import { stageObjectAction } from "@molis-ai/molis-work-app-workbench";
 import { PLUGIN_PAGE_PRESS_HEADER, type UiSurfaceDescriptor } from "@molis-ai/molis-work-contracts/platform/ui";
 import { runRefreshAction } from "./shell-events.js";
@@ -87,7 +88,7 @@ export function pageMountSelection(owner: RuntimeStageOwner, mount: UiSurfaceDes
   const { manifest } = owner.entry, { descriptor } = owner.view;
   const { surface_id: surface, target_slot_id } = mount;
   const reader = stageObjectAction(manifest);
-  const slot = target_slot_id === "workbench.side" ? "side" : undefined;
+  const slot = target_slot_id === "workbench.side" ? "side" : target_slot_id === "workbench.home" ? "home" : undefined;
   const candidates = (manifest.ui.views ?? []).filter(view => view.slot === slot
     && (view.contribution_id ?? manifest.plugin_uuid + "." + view.view_id) === descriptor.contribution_id);
   const selected = slot ? candidates.find(view => view.view_id === surface) ?? (candidates.length === 1 ? candidates[0] : undefined)
@@ -101,7 +102,7 @@ export function pageMountSelection(owner: RuntimeStageOwner, mount: UiSurfaceDes
   return { view_id: viewId ?? selected?.view_id, surfaceSlotSource, objectPresentation };
 }
 
-export function installedPageSelection(record: PluginInstanceRecord, project_id: string | null, current: () => PluginInstanceRecord | null | undefined, owner: RuntimeStageOwner, panel?: { view_id: string; surface: string; slot: "side" | "settings" }): PageSelection {
+export function installedPageSelection(record: PluginInstanceRecord, project_id: string | null, current: () => PluginInstanceRecord | null | undefined, owner: RuntimeStageOwner, panel?: { view_id: string; surface: string; slot: PanelSlot }): PageSelection {
   const release = installedPageRelease(record);
   const selected = panel ?? projectHomeStageLocation(owner.entry.manifest, owner.view);
   const slot = panel ? `workbench.${panel.slot}` : "workbench.main";

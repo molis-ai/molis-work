@@ -132,10 +132,13 @@ export function mountPagesWorkbench(root: HTMLElement): void {
             <label class="pages-more-field" data-pages-team-control hidden>${uiText("pages.realtime.id")}
               <input class="mw-input" data-pages-share-id readonly>
             </label>
-            <label class="pages-more-field">${uiText("pages.goal.attach")}
-              <select class="mw-select pages-folder-select" data-pages-goal aria-label="${uiText("pages.goal.attach")}"></select>
-            </label>
-            <hr>
+            <div data-pages-goal-field hidden>
+              <label class="pages-more-field">${uiText("pages.goal.attach")}
+                <select class="mw-select pages-folder-select" data-pages-goal aria-label="${uiText("pages.goal.attach")}"></select>
+              </label>
+              <button class="mw-menu__item" type="button" data-pages-goals-retry hidden>${uiText("pages.goal.retry")}</button>
+              <hr>
+            </div>
             <button class="mw-menu__item" type="button" data-pages-extract>${icon("sparkles")}${uiText("pages.action.extract")}</button>
             <button class="mw-menu__item" type="button" data-pages-promote>${icon("upload")}${uiText("pages.version.save")}</button>
             <button class="mw-menu__item" type="button" data-pages-save-template>${icon("library")}${uiText("pages.template.save")}</button>

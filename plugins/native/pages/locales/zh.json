@@ -13,6 +13,7 @@
     "pages.editor.toggle-title": "折叠标题",
     "pages.template.sprint-retro.example": "具体发生了什么？对工作有哪些影响？",
     "pages.goal.unavailable": "已关联的目标暂时无法读取",
+    "pages.goal.retry": "无法加载目标列表，重试",
     "pages.goal.untitled": "未命名目标",
     "pages.star.group": "已收藏",
     "pages.error.project-changed": "当前空间已切换，请回到原空间再试。",

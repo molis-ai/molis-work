@@ -95,13 +95,8 @@ export function fillGoalSelect(page: PagesPage) {
   const { goalSelect } = page;
   if (!goalSelect) return;
   const current = page.pendingGoalId ?? page.sel?.goal_id ?? "";
-  const visible = hasGoalSurface(page) || page.goals.length > 0;
-  const field = goalSelect.closest?.("label");
-  if (field) {
-    field.hidden = !visible;
-    const divider = field.nextElementSibling;
-    if (divider?.tagName === "HR") (divider as HTMLElement).hidden = !visible;
-  }
+  const field = page.el("[data-pages-goal-field]");
+  if (field) field.hidden = !hasGoalSurface(page);
   goalSelect.replaceChildren();
   const none = document.createElement("option");
   none.value = "";
@@ -123,26 +118,42 @@ export function fillGoalSelect(page: PagesPage) {
   goalSelect.value = current;
 }
 
-interface GoalsAnswer { readonly goals?: readonly { readonly goal?: { readonly goal_id?: string; readonly title?: string }; readonly goal_id?: string; readonly title?: string }[] }
+interface GoalsAnswer { readonly goals: readonly { readonly goal?: { readonly goal_id?: string; readonly title?: string }; readonly goal_id?: string; readonly title?: string }[] }
 
-export async function loadGoals(page: PagesPage, onLoaded?: () => void) {
-  if (!hasGoalSurface(page)) {
-    page.goals = [];
+/** A retry reads only this project's choices. The selection belongs to whichever document is open when they arrive. */
+export function bindGoals(page: PagesPage) {
+  const retry = page.el<HTMLButtonElement>("[data-pages-goals-retry]");
+  const project = page.host.projectId();
+  const current = () => !page.lifetime?.signal?.aborted && page.host.projectId() === project;
+  let loading = false;
+  async function read() {
+    if (loading || !current() || !hasGoalSurface(page)) return;
+    loading = true;
+    retry?.setAttribute("aria-disabled", "true");
+    let goals: PagesPage["goals"] | undefined;
+    try {
+      const payload = await page.host.invokeAction<GoalsAnswer>({ capability_id: "goals.collection.read" }, {});
+      goals = payload.goals.map((item) => ({
+        id: item.goal?.goal_id || item.goal_id || "",
+        title: item.goal?.title || item.title || "",
+      })).filter((item) => item.id);
+    } catch {
+      // A failed read leaves the last choices intact. An empty list replaces them.
+    } finally {
+      loading = false;
+      retry?.setAttribute("aria-disabled", "false");
+    }
+    if (!current()) return;
+    if (goals) page.goals = goals;
     fillGoalSelect(page);
-    onLoaded?.();
-    return;
+    if (retry) {
+      if (goals && document.activeElement === retry) page.goalSelect?.focus();
+      retry.hidden = Boolean(goals);
+    }
+    reportFocus(page);
   }
-  try {
-    const payload = await page.host.invokeAction<GoalsAnswer>({ capability_id: "goals.collection.read" }, {});
-    page.goals = (payload.goals || []).map((item) => ({
-      id: item.goal?.goal_id || item.goal_id || "",
-      title: item.goal?.title || item.title || "",
-    })).filter((item) => item.id);
-  } catch {
-    page.goals = [];
-  }
-  fillGoalSelect(page);
-  onLoaded?.();
+  retry?.addEventListener("click", read);
+  void read();
 }
 
 /** What the Assistant sees when the person turns to it: the open document, its version, and edits not yet saved. */

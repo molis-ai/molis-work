@@ -13,6 +13,7 @@
     "pages.editor.toggle-title": "Toggle heading",
     "pages.template.sprint-retro.example": "What happened, and how did it affect the work?",
     "pages.goal.unavailable": "Linked goal unavailable",
+    "pages.goal.retry": "Couldn’t load goals. Retry",
     "pages.goal.untitled": "Untitled goal",
     "pages.star.group": "Favorites",
     "pages.error.project-changed": "The space changed. Return to the original space and try again.",

@@ -775,7 +775,11 @@ test("Pages 卸载时断开 ResizeObserver 并停止捕获 document scroll 回�
 });
 
 /** A mounted Pages page over stored documents: the frame elements it finds, an editor whose body is one string, and its timers in hand. */
-async function openStage(t: TestContext, documents: Map<string, Stored>, options: { refuse?(id: string, method: string): Response | undefined; confirm?: string } = {}) {
+async function openStage(t: TestContext, documents: Map<string, Stored>, options: {
+  refuse?(id: string, method: string): Response | undefined;
+  confirm?: string;
+  goals?: { enabled: boolean; read(): Promise<unknown> };
+} = {}) {
   const parts = new Map<string, FakeNode>(), posts: Array<{ path: string; body: Record<string, unknown> }> = [], timers = new Map<number, () => void>();
   const workbench = element(), windowEvents = new EventTarget(), unreadable: string[] = [], questions: string[] = [], downloads: Array<{ name: string; blob: Blob }> = [];
   const part = (selector: string) => parts.get(selector) ?? parts.set(selector, element()).get(selector)!;
@@ -816,7 +820,8 @@ async function openStage(t: TestContext, documents: Map<string, Stored>, options
       if (!id) return json({ items: [...documents.values()], next_cursor: null });
       const current = documents.get(id);
       if (!current) return json({ error: "missing", code: "pages.not_found" }, 404);
-      if (method === "POST") documents.set(id, { ...current, ...(body.title !== undefined ? { title: body.title.trim() } : {}), ...(body.body !== undefined ? { body: body.body } : {}), version: current.version + 1 });
+      if (method === "POST") documents.set(id, { ...current, ...(body.title !== undefined ? { title: body.title.trim() } : {}), ...(body.body !== undefined ? { body: body.body } : {}),
+        ...(body.goal_id !== undefined ? { goal_id: body.goal_id } : {}), version: current.version + 1 });
       return json({ document: documents.get(id) });
     },
   });
@@ -832,6 +837,11 @@ async function openStage(t: TestContext, documents: Map<string, Stored>, options
   };
   part("[data-pages-leave]").querySelector = part as unknown as FakeNode["querySelector"];
   mountPagesClient(pagesHost(life, { root: workbench, projectId: () => project, confirmBox,
+    surfaceFor: (kind: string) => kind === "goal" && options.goals?.enabled ? { plugin_id: "goals" } : null,
+    invokeAction: async ({ capability_id }: { capability_id: string }) => {
+      assert.equal(capability_id, "goals.collection.read");
+      return options.goals!.read();
+    },
     download: async (blob: Blob, name: string) => { downloads.push({ name, blob }); return true; } }));
   await flush();
   return {
@@ -847,6 +857,118 @@ async function openStage(t: TestContext, documents: Map<string, Stored>, options
 
 interface Stored { id: string; title: string; body: string; goal_id: string; fixed_ordinal: number; version: number }
 const stored = (...ids: string[]) => new Map(ids.map(id => [id, { id, title: id, body: id + " stored", goal_id: "", fixed_ordinal: 0, version: 1 }]));
+
+test("retrying a failed goal list keeps the linked goal and unsaved edits, then offers current goals only", async t => {
+  const documents = stored("A");
+  documents.get("A")!.goal_id = "V1";
+  const response = Promise.withResolvers<unknown>();
+  let reads = 0;
+  const stage = await openStage(t, documents, { goals: { enabled: true, async read() {
+    if (++reads < 3) throw new Error("unavailable");
+    return response.promise;
+  } } });
+  await stage.press("button[data-page-id]", { pageId: "A" });
+  await stage.press("[data-pages-more]");
+  const retry = stage.part("[data-pages-goals-retry]"), goal = stage.part("[data-pages-goal]");
+  assert.equal(reads, 1);
+  assert.equal(retry.hidden, false);
+  assert.equal(goal.value, "V1");
+  assert.equal(goal.children.at(-1)?.disabled, true);
+  stage.typeTitle("计划  第二版 ");
+  stage.write("第一行\n第二行");
+  await retry.listeners.click({});
+  assert.equal(reads, 2);
+  assert.equal(retry.hidden, false);
+  assert.equal(goal.value, "V1");
+  const loading = retry.listeners.click({});
+  await flush();
+  const repeated = retry.listeners.click({});
+  stage.write("第一行\n第二行\n继续写");
+  response.resolve({ goals: [{ goal: { goal_id: "V1", title: "原目标" } }, { goal: { goal_id: "V2", title: "另一个目标" } }],
+    archived_goals: [{ goal: { goal_id: "V3", title: "已归档" } }] });
+  await Promise.all([loading, repeated]);
+  assert.equal(reads, 3);
+  assert.equal(retry.hidden, true);
+  assert.equal(goal.value, "V1");
+  assert.deepEqual(goal.children.map(option => [option.value, option.textContent, option.disabled]),
+    [["", words("pages.goal.none"), false], ["V1", "原目标", false], ["V2", "另一个目标", false]]);
+  assert.equal(stage.title.value, "计划  第二版 ");
+  assert.equal(stage.body(), "第一行\n第二行\n继续写");
+  assert.equal(stage.posts.length, 0);
+  goal.value = "V2";
+  goal.listeners.change({});
+  await flush();
+  assert.equal(stage.posts.length, 1);
+  assert.equal(documents.get("A")?.goal_id, "V2");
+  assert.equal(documents.get("A")?.body, stage.body());
+  assert.equal(documents.get("A")?.title, "计划  第二版");
+});
+
+test("a goal retry does not undo a pending unlink or retry a failed save", async t => {
+  const documents = stored("A");
+  documents.get("A")!.goal_id = "V1";
+  let reads = 0, saves = 0;
+  const stage = await openStage(t, documents, {
+    goals: { enabled: true, async read() {
+      if (++reads === 1) throw new Error("unavailable");
+      return { goals: [{ goal: { goal_id: "V1", title: "原目标" } }] };
+    } },
+    refuse(id, method) {
+      if (id === "A" && method === "POST") { saves++; return json({ error: "保存失败" }, 500); }
+    },
+  });
+  await stage.press("button[data-page-id]", { pageId: "A" });
+  const goal = stage.part("[data-pages-goal]");
+  goal.value = "";
+  goal.listeners.change({});
+  await flush();
+  const note = stage.part("[data-pages-note]");
+  assert.equal(note.hidden, false);
+  const error = note.textContent;
+  await stage.part("[data-pages-goals-retry]").listeners.click({});
+  assert.equal(reads, 2);
+  assert.equal(saves, 1);
+  assert.equal(note.hidden, false);
+  assert.equal(note.textContent, error);
+  assert.equal(goal.value, "");
+  assert.equal(goal.children.at(-1)?.textContent, "原目标");
+  assert.equal(documents.get("A")?.goal_id, "V1");
+});
+
+test("a goal retry finishes against the currently open document", async t => {
+  const documents = stored("A", "B");
+  documents.get("B")!.goal_id = "B-goal";
+  const response = Promise.withResolvers<unknown>();
+  let reads = 0;
+  const stage = await openStage(t, documents, { goals: { enabled: true, async read() {
+    if (++reads === 1) throw new Error("unavailable");
+    return response.promise;
+  } } });
+  await stage.press("button[data-page-id]", { pageId: "A" });
+  const loading = stage.part("[data-pages-goals-retry]").listeners.click({});
+  await flush();
+  await stage.press("button[data-page-id]", { pageId: "B" });
+  stage.write("只属于 B");
+  response.resolve({ goals: [{ goal: { goal_id: "B-goal", title: "B 的目标" } }] });
+  await loading;
+  assert.equal(reads, 2);
+  assert.equal(stage.part("[data-pages-goal]").value, "B-goal");
+  assert.equal(stage.part("[data-pages-goal]").children.at(-1)?.textContent, "B 的目标");
+  assert.equal(stage.body(), "只属于 B");
+  assert.equal(stage.posts.length, 0);
+});
+
+for (const enabled of [true, false]) test("an empty goal list needs no retry, Goals enabled: " + enabled, async t => {
+  let reads = 0;
+  const stage = await openStage(t, stored("A"), { goals: { enabled, async read() { reads++; return { goals: [] }; } } });
+  await stage.press("button[data-page-id]", { pageId: "A" });
+  await stage.press("[data-pages-more]");
+  assert.equal(reads, enabled ? 1 : 0);
+  assert.equal(stage.part("[data-pages-goals-retry]").hidden, true);
+  assert.equal(stage.part("[data-pages-goal-field]").hidden, !enabled);
+  assert.deepEqual(stage.part("[data-pages-goal]").children.map(option => option.value), [""]);
+  assert.equal(stage.posts.length, 0);
+});
 
 test("a queued draft stays with its original project and expires on unmount", async t => {
   const stage = await openStage(t, stored("A"));

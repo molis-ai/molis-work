@@ -1,7 +1,7 @@
 import { composing } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { newDocument, openSaveTemplate, openTemplates, templateClick } from "./templates.js";
 import { openVersionDiff, openWordExport } from "./versions.js";
-import { clearPicked, closeCreate, closeMore, closeMove, loadGoals, openMove, pickedRecords, reportFocus, toggleCreate, toggleMore, togglePicked } from "./context.js";
+import { bindGoals, clearPicked, closeCreate, closeMore, closeMove, openMove, pickedRecords, toggleCreate, toggleMore, togglePicked } from "./context.js";
 import { assertReadable, closeEditor, createPage, draftOf, exportDocument, loadList, openDocument, persist, printDocument, publishPage, queueSave, readDocuments, remember, saveOpen, setCreationToken, storeDocument, toggleStar } from "./document.js";
 import { deleteDocument, leaveDocument } from "./leaving.js";
 import { ask, askName, clearListNote, noteFailure } from "./notes.js";
@@ -479,5 +479,5 @@ export function bindEvents(page: PagesPage) {
     if (!page.workspace.hidden) noteFailure(page, error, uiText.text("pages.error.request"));
     listFailed(page, error, () => loadList(page));
   });
-  void loadGoals(page, () => reportFocus(page));
+  bindGoals(page);
 }

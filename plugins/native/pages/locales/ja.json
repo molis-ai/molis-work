@@ -13,6 +13,7 @@
     "pages.editor.toggle-title": "折りたたみの見出し",
     "pages.template.sprint-retro.example": "何が起き、作業にどのような影響がありましたか？",
     "pages.goal.unavailable": "関連付けた目標を読み込めません",
+    "pages.goal.retry": "目標を読み込めません。再試行",
     "pages.goal.untitled": "無題の目標",
     "pages.star.group": "お気に入り",
     "pages.error.project-changed": "スペースが切り替わりました。元のスペースに戻ってやり直してください。",

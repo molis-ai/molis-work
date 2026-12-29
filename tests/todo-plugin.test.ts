@@ -1,3 +1,4 @@
+import { MiniElement } from "./fixtures/mini-element.js";
 import { releasePage } from "./fixtures/release-pages.js";
 import { pageTextForPacks } from "./fixtures/page-text-packs.js";
 import { runInNewContext } from "node:vm";
@@ -111,7 +112,7 @@ test("Todo status history and notifications keep the reader's language and Undo 
     error.retry();
     await new Promise<void>(resolve => setImmediate(resolve));
     assert.deepEqual([reads, section.hidden, error.hidden], [2, true, true]);
-    undo.matchedSelectors.add("[data-todo-undo]");
+    undo.dataset.todoUndo = "";
     await todoBrowser.runCommand(page, undo);
     assert.deepEqual(writes, ["POST " + path + "/status", "POST /revert"]);
     assert.equal(store.get(item.id, access).status, "open");
@@ -515,41 +516,20 @@ function todoBrowserPage(locale: "zh" | "en" | "ja" = "zh") {
   const fakeClearTimeout = (id?: number) => { if (id !== undefined) timers.delete(id); };
   const shownFailures: unknown[] = [];
 
-  class NodeStub {
-    value = ""; textContent = ""; innerHTML = ""; className = ""; hidden = true; disabled = false; checked = false;
+  class NodeStub extends MiniElement {
+    constructor(tag?: string) { super(tag ?? "div"); this.hidden = !tag; }
     retry?: () => void;
     readonly validity = { valid: true };
-    readonly ownerDocument = { createElement: (): NodeStub => new NodeStub() };
+    readonly ownerDocument = { createElement: (tag: string): NodeStub => new NodeStub(tag) };
     setSelectionRange() {}
-    dataset: Record<string, string> = {};
-    attrs: Record<string, string> = {};
-    style: Record<string, string> = {};
-    readonly classes = new Set<string>();
-    readonly classList = {
-      add: (c: string) => this.classes.add(c),
-      remove: (c: string) => this.classes.delete(c),
-      toggle: (c: string, force?: boolean) => { const on = force ?? !this.classes.has(c); if (on) this.classes.add(c); else this.classes.delete(c); return on; },
-    };
-    readonly listeners = new Map<string, Array<(event: unknown) => void>>();
+    blur() {}
     readonly nodes = new Map<string, NodeStub>();
-    firstElementChild: NodeStub | null = null;
-    setAttribute(k: string, v: string) { this.attrs[k] = v; }
-    removeAttribute(k: string) { delete this.attrs[k]; }
-    toggleAttribute() {}
-    append() {} replaceChildren() {} focus() {} blur() {} scrollIntoView() {}
-    getBoundingClientRect() { return { left: 0, top: 0, right: 0, bottom: 0, width: 0, height: 0 }; }
-    matches(sel: string) { return sel.split(",").some((part) => this.matchedSelectors.has(part.trim())); }
-    closest() { return null; }
-    contains() { return false; }
-    matchedSelectors = new Set<string>();
-    querySelector(sel: string): NodeStub {
+    override querySelector(sel: string): NodeStub {
       queried.push(sel);
+      const child = super.querySelector(sel);
+      if (child) return child as NodeStub;
       if (!this.nodes.has(sel)) this.nodes.set(sel, new NodeStub());
       return this.nodes.get(sel)!;
-    }
-    querySelectorAll() { return []; }
-    addEventListener(type: string, fn: (event: unknown) => void) {
-      (this.listeners.get(type) ?? this.listeners.set(type, []).get(type)!).push(fn);
     }
   }
 
@@ -563,7 +543,7 @@ function todoBrowserPage(locale: "zh" | "en" | "ja" = "zh") {
     CSS: { escape: cssEscape }, HTMLTextAreaElement: NodeStub, Element: NodeStub,
     AbortController, CustomEvent, Event, crypto, URLSearchParams,
     clearTimeout: fakeClearTimeout,
-    document: { createElement: () => new NodeStub() },
+    document: bench.ownerDocument,
     window: {
       setTimeout: fakeSetTimeout,
       clearTimeout: fakeClearTimeout,
@@ -585,7 +565,7 @@ function todoBrowserPage(locale: "zh" | "en" | "ja" = "zh") {
     installDetail: (page: Record<string, unknown>) => void;
     installQuick: (page: Record<string, unknown>) => void;
     installReview: (page: Record<string, unknown>) => void;
-    runCommand: (page: Record<string, unknown>, button: NodeStub) => Promise<void>;
+    runCommand: (page: Record<string, unknown>, button: MiniElement) => Promise<void>;
   };
 
   const host = {
@@ -619,16 +599,16 @@ test("Todo browser client guards AbortError, cleans up scope listeners/timers, e
   (page.showFailure as (err: unknown) => void)(abortError);
   (page.detailFailure as (err: unknown) => void)(abortError);
   assert.equal(el.note.hidden, true, "AbortError must leave note bar hidden");
-  assert.equal(el.note.classes.has("is-error"), false, "AbortError must not add .is-error to note bar");
+  assert.equal(el.note.classList.contains("is-error"), false, "AbortError must not add .is-error to note bar");
   assert.equal(el.detailNote.hidden, true, "AbortError must leave detailNote hidden");
-  assert.equal(el.detailNote.classes.has("is-error"), false, "AbortError must not add .is-error to detailNote");
+  assert.equal(el.detailNote.classList.contains("is-error"), false, "AbortError must not add .is-error to detailNote");
   assert.equal(shownFailures.length, 0, "AbortError must not invoke molisWorkRequest.show");
 
   // Non-abort error DOES show failure and adds .is-error.
   const realError = new Error("network failed");
   (page.showFailure as (err: unknown) => void)(realError);
   assert.equal(el.note.hidden, false);
-  assert.equal(el.note.classes.has("is-error"), true);
+  assert.equal(el.note.classList.contains("is-error"), true);
   assert.equal(shownFailures.length, 1);
 
   // 2. Quick-add IME composition guard: Enter while composing (isComposing or WebKit keyCode 229) calls preventDefault; normal Enter does not.
@@ -661,7 +641,7 @@ test("Todo browser client guards AbortError, cleans up scope listeners/timers, e
   state.noteView = { key: "today", id: trickyId };
   state.items = [{ id: trickyId }];
   const viewBtn = new NodeStub();
-  viewBtn.matchedSelectors.add("[data-todo-note-view]");
+  viewBtn.dataset.todoNoteView = "";
   await todoBrowser.runCommand(page, viewBtn);
   assert.equal(queried.includes(`[data-todo-row="${cssEscape(trickyId)}"]`), true, "commands.ts must CSS.escape target.id");
 
@@ -721,7 +701,7 @@ test("Todo browser client guards AbortError, cleans up scope listeners/timers, e
   assert.equal(el.undoButton.hidden, false);
   assert.equal((state.undo as { change_id: string }).change_id, "finish");
   const undo = new NodeStub();
-  undo.matchedSelectors.add("[data-todo-undo]");
+  undo.dataset.todoUndo = "";
   await todoBrowser.runCommand(page, undo);
   await todoBrowser.runCommand(page, undo);
   assert.deepEqual(writes, ["POST /items/new/status ", "POST /revert finish"]);
@@ -732,7 +712,7 @@ test("Todo browser client guards AbortError, cleans up scope listeners/timers, e
 
   // An earlier archive's refresh must not replace a newer note or return to its editor.
   const archive = new NodeStub();
-  archive.matchedSelectors.add("[data-todo-archive]");
+  archive.dataset.todoArchive = "";
   const reading = Promise.withResolvers<void>(), refresh = Promise.withResolvers<void>();
   state.selected = { id: "a", title: "A" };
   page.post = async () => ({ item: { id: "a", archived_at: "2026-01-01" }, change_id: "archive" });
@@ -753,7 +733,7 @@ test("Todo browser client guards AbortError, cleans up scope listeners/timers, e
   // Opening a different item during confirmation cannot make that item the target of the deletion.
   let deleted = "";
   const remove = new NodeStub();
-  remove.matchedSelectors.add("[data-todo-delete]");
+  remove.dataset.todoDelete = "";
   state.selected = { id: "initial", title: "First" };
   page.post = async (target: { id: string }) => { deleted = target.id; };
   page.ask = async (_message: string, _label: string, run: () => Promise<void>) => {
@@ -808,106 +788,33 @@ test("P2-5 Todo completeRow/stepOut guard host.scope.alive across pause/waitForM
   }).outputFiles[0]!.text;
   const word = pageText("zh", "todo");
 
-  class MiniEl extends EventTarget {
-    hidden = false;
-    disabled = false;
-    isConnected = true;
-    innerHTML = "";
-    textContent = "";
+  class MotionElement extends MiniElement {
     focused = 0;
-    dataset: Record<string, string> = {};
-    attrs = new Map<string, string>();
-    classes = new Set<string>();
-    children: MiniEl[] = [];
-    parent: MiniEl | null = null;
     animations: Array<{ finished: Promise<void> }> = [];
-    classList = {
-      add: (...names: string[]) => { for (const n of names) this.classes.add(n); },
-      remove: (...names: string[]) => { for (const n of names) this.classes.delete(n); },
-      toggle: (name: string, force?: boolean) => { const on = force ?? !this.classes.has(name); if (on) this.classes.add(name); else this.classes.delete(name); return on; },
-      contains: (name: string) => this.classes.has(name),
-    };
-    constructor(readonly role?: string) {
-      super();
-      if (role) this.attrs.set("role", role);
-    }
-    appendChild(child: MiniEl) { child.parent = this; this.children.push(child); return child; }
-    remove() {
-      this.isConnected = false;
-      if (this.parent) this.parent.children = this.parent.children.filter(c => c !== this);
-      this.parent = null;
-    }
-    getAttribute(name: string) { return this.attrs.get(name) ?? null; }
-    setAttribute(name: string, value: string) { this.attrs.set(name, value); }
-    removeAttribute(name: string) { this.attrs.delete(name); }
-    hasAttribute(name: string) { return this.attrs.has(name); }
-    focus() { this.focused += 1; }
+    override focus() { this.focused++; }
     getAnimations() { return this.animations; }
-    contains(other: unknown): boolean {
-      let cur = other as MiniEl | null;
-      while (cur) { if (cur === this) return true; cur = cur.parent; }
-      return false;
-    }
-    matches(selector: string): boolean {
-      return selector.split(",").map(s => s.trim()).some(part => {
-        if (part === ":disabled") return this.disabled;
-        if (part === "[aria-disabled=true]") return this.attrs.get("aria-disabled") === "true";
-        if (part === "[hidden]") return this.hidden;
-        if (part === "[inert]") return this.attrs.has("inert");
-        if (part === '[role="listbox"]') return this.attrs.get("role") === "listbox";
-        if (part === '[role="option"]') return this.attrs.get("role") === "option";
-        if (part === "[data-todo-row]") return "todoRow" in this.dataset;
-        if (part === "[data-todo-done]") return "todoDone" in this.dataset;
-        if (part === '[data-todo-batch-action="clear"]') return this.dataset.todoBatchAction === "clear";
-        const rowMatch = /^\[data-todo-row="([^"]+)"\]$/u.exec(part);
-        if (rowMatch) return this.dataset.todoRow === rowMatch[1];
-        return false;
-      });
-    }
-    closest(selector: string): MiniEl | null {
-      let cur: MiniEl | null = this;
-      while (cur) { if (cur.matches(selector)) return cur; cur = cur.parent; }
-      return null;
-    }
-    querySelector(selector: string): MiniEl | null { return this.querySelectorAll(selector)[0] ?? null; }
-    querySelectorAll(selector: string): MiniEl[] {
-      const out: MiniEl[] = [];
-      const walk = (node: MiniEl) => {
-        for (const child of node.children) {
-          if (child.matches(selector)) out.push(child);
-          walk(child);
-        }
-      };
-      walk(this);
-      return out;
-    }
   }
 
   const setup = (opts: { still?: boolean; onLoad?: () => Promise<void> } = {}) => {
     let alive = true;
     const controller = new AbortController();
-    const rowsEl = new MiniEl("listbox");
-    const row1 = new MiniEl("option");
-    row1.dataset = { todoRow: "t1", todoStatus: "open" };
-    const done1 = new MiniEl();
-    done1.dataset = { todoDone: "t1" };
-    row1.appendChild(done1);
-    const row2 = new MiniEl("option");
-    row2.dataset = { todoRow: "t2", todoStatus: "open" };
-    const done2 = new MiniEl();
-    done2.dataset = { todoDone: "t2" };
-    row2.appendChild(done2);
-    rowsEl.appendChild(row1);
-    rowsEl.appendChild(row2);
-
-    const batchBar = new MiniEl();
+    const rowsEl = new MotionElement("div");
+    rowsEl.setAttribute("role", "listbox");
+    const addRow = (id: string) => {
+      const row = new MotionElement("div"), done = new MotionElement("button");
+      row.setAttribute("role", "option");
+      row.dataset.todoRow = done.dataset.todoDone = id;
+      row.dataset.todoStatus = "open";
+      row.append(done);
+      rowsEl.append(row);
+      return row;
+    };
+    const row1 = addRow("t1"), row2 = addRow("t2");
+    const batchBar = new MotionElement("div"), clearBtn = new MotionElement("button"), bench = new MotionElement("body");
     batchBar.hidden = true;
-    const clearBtn = new MiniEl();
-    clearBtn.dataset = { todoBatchAction: "clear" };
-    batchBar.appendChild(clearBtn);
-    const bench = new MiniEl();
-    bench.appendChild(rowsEl);
-    bench.appendChild(batchBar);
+    clearBtn.dataset.todoBatchAction = "clear";
+    batchBar.append(clearBtn);
+    bench.append(rowsEl, batchBar);
 
     const reflowCalls: unknown[] = [];
     const notes: string[] = [];
@@ -946,9 +853,9 @@ test("P2-5 Todo completeRow/stepOut guard host.scope.alive across pause/waitForM
 
     const mod = runInNewContext(script + "\ntodoComplete", {
       t: { text: word },
-      Element: MiniEl,
-      HTMLElement: MiniEl,
-      HTMLButtonElement: MiniEl,
+      Element: MotionElement,
+      HTMLElement: MotionElement,
+      HTMLButtonElement: MotionElement,
       window: {
         molisReflow: (box: unknown, change: () => void) => { reflowCalls.push(box); change(); },
       },
@@ -1052,18 +959,15 @@ test("P2-5 Todo completeRow/stepOut guard host.scope.alive across pause/waitForM
     picked.add("t2");
     (s.page.paintPicks as () => void)();
     assert.equal(s.batchBar.hidden, false);
-    const esc = Object.assign(new Event("keydown", { cancelable: true }), { key: "Escape", isComposing: false, keyCode: 0, altKey: false, ctrlKey: false, metaKey: false, shiftKey: false });
-    Object.defineProperty(esc, "target", { value: s.clearBtn });
-    s.batchBar.dispatchEvent(esc);
+    const esc = { type: "keydown", target: s.clearBtn, key: "Escape", isComposing: false, keyCode: 0, altKey: false, ctrlKey: false, metaKey: false, shiftKey: false };
+    s.clearBtn.dispatchEvent(esc);
     assert.equal(picked.size, 0);
     assert.equal(s.batchBar.hidden, true);
     assert.equal(s.row2.focused, 1, "Escape on Todo batch bar restores focus to first picked row");
 
     picked.add("t1");
     (s.page.paintPicks as () => void)();
-    const click = Object.assign(new Event("click", { cancelable: true }), { button: 0 });
-    Object.defineProperty(click, "target", { value: s.clearBtn });
-    s.batchBar.dispatchEvent(click);
+    s.clearBtn.click();
     assert.equal(picked.size, 0);
     assert.equal(s.batchBar.hidden, true);
     assert.equal(s.row1.focused, 1, "Clear button click on Todo batch bar restores focus to first picked row");

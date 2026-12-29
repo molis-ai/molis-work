@@ -6,7 +6,7 @@
  */
 import { openAssetBlobStore } from '@molis-ai/molis-work-storage';
 import { withPendingPluginEnable } from './plugin-instructions.js';
-import { ActionError, asActionError, requireSynchronous } from '@molis-ai/molis-work-contracts/platform/actions';
+import { ActionError, asActionError, requireSynchronous, errorCode } from '@molis-ai/molis-work-contracts/platform/actions';
 import { pluginErrors, type PluginManifest, type PluginDefinition, type PluginInstanceRecord } from '@molis-ai/molis-work-contracts/platform/plugin';
 import type { PluginRetainedItem, PluginUninstallTarget } from '@molis-ai/molis-work-contracts/platform/plugin-trust';
 import { discardPartitionLibraries } from './partition-plugin-assembly.js';
@@ -427,7 +427,7 @@ async function changeInstalledVersion(c: InstalledLifecycleContext, release: Ins
         c.recoveryErrors.delete(pluginId);
       });
     } catch (error) {
-      if ((error as { code?: unknown })?.code === 'actions.provider_replaced') throw error;
+      if (errorCode(error) === 'actions.provider_replaced') throw error;
       if (!same(moved)) throw error;
       const failures: unknown[] = [];
       if (earlier) {

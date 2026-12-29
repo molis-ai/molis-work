@@ -331,7 +331,7 @@ function deckOf(row: AgentReviewRow): string | undefined {
 }
 
 /** One choice a round's card offers (105-1b scheme D). Nothing is chosen in advance; `later` and the note line are the client's. */
-type DeckChoice = "approve" | "always" | "files" | "skip" | "fix";
+type DeckChoice = "approve" | "always" | "files" | "no-more" | "skip" | "fix";
 interface DeckOption { readonly value: DeckChoice; readonly title: string; readonly description: string; readonly recommended?: boolean; readonly danger?: boolean; readonly attrs: string }
 
 /** A round's comment goes back to the round: the kinds that already took a refusal's reason (W5-01-CODING-48). */
@@ -465,6 +465,8 @@ function deckOptions(row: AgentReviewRow, readable: boolean, p: AgentReviewPrimi
       attrs: `data-agent-review-approve="${id}" data-agent-review-remember="files"` }] : [],
     ...row.decisions.reject.available ? [{ value: "skip" as const, title: word(handing ? "workbench.agent-review.hand-no" : "workbench.agent-review.deck-skip"),
       description: word(handing ? of_plugin ? "workbench.agent-review.hand-no-work-desc" : "workbench.agent-review.hand-no-desc" : takesNote(row) ? "workbench.agent-review.deck-skip-desc" : "workbench.agent-review.deck-skip-plain"), attrs: `data-agent-review-reject="${id}"` }] : [],
+    ...canApprove && keep.includes("conversation") ? [{ value: "no-more" as const, title: word("workbench.agent-review.step-no-more"), description: word("workbench.agent-review.step-no-more-desc"),
+      attrs: `data-agent-review-approve="${id}" data-agent-review-remember="conversation"` }] : [],
   ];
   return { options, fallback: options.find(option => option.recommended)?.value ?? null };
 }

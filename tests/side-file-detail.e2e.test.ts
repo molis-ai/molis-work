@@ -14,7 +14,7 @@ test("opening the same presentation in its own tool leaves a single readable det
   await b.navigate(() => b.command("Page.navigate", { url: `${b.origin}/projects/${b.projectId}/` }, b.sessionId));
   await b.waitFor("document.querySelector('.mw-bar-circles') && document.querySelector('[data-directory]')");
   const add = (slide: string) => {
-    const body = { filename: "年度工作总结-展览与教育项目-修订版.pptx", mime: "application/octet-stream", bytes_base64: Buffer.from(pptx(slide)).toString("base64") };
+    const body = { filename: "年度工作总结-展览与教育项目-修订版.pptx", mime: "application/octet-stream", bytes_base64: Buffer.from(pptx(slide, ["Education programme"])).toString("base64") };
     return b.evaluate<string>(`molisWorkRequest('/api/platform/shelf/items', { body: ${JSON.stringify(body)} }).then(({item}) => item.item_id)`);
   };
   const first = await add("West gallery opens in March"), second = await add("East gallery opens in April");
@@ -40,6 +40,20 @@ test("opening the same presentation in its own tool leaves a single readable det
   await shelf.waitFor("document.querySelector('[data-shelf-document]')?.innerText.includes('West gallery opens in March')");
   await b.waitFor(`!${preview}.checkVisibility() && ${frame}.checkVisibility()`);
   assert.equal(await b.evaluate(width), 320);
+  await shelf.waitFor("document.querySelector('[data-shelf-page]').innerText === '1 / 2'");
+  await shelf.click("[data-shelf-next]");
+  await shelf.waitFor("document.querySelector('[data-shelf-document]')?.innerText.includes('Education programme')");
+  await shelf.click("[data-shelf-prev]");
+  await shelf.waitFor("document.querySelector('[data-shelf-document]')?.innerText.includes('West gallery opens in March')");
+  assert.equal(await shelf.evaluate(`(() => {
+    const files = [...document.querySelectorAll('[data-shelf-list=materials] [data-shelf-item]')];
+    const open = files.findIndex(item => item.getAttribute('aria-expanded') === 'true');
+    const preview = document.querySelector('[data-shelf-stage-workspace]').getBoundingClientRect();
+    return files.length >= 2 && open >= 0 && files.every((item, index) => {
+      const box = item.getBoundingClientRect();
+      return box.top >= 0 && box.bottom <= innerHeight && (index <= open ? box.bottom <= preview.top : box.top >= preview.bottom);
+    });
+  })()`), true, "the preview leaves the two files in order and within reach");
   await captureIndex(b, "side-file-reading");
   await shelf.click("[data-shelf-more]");
   const send = '[data-shelf-put=""]';

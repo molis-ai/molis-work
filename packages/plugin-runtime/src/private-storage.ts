@@ -19,6 +19,7 @@ import {
   type PluginInstance,
 } from "./action-scope.js";
 import { qualifyRuntimeTable } from "./repository.js";
+import { declaredPermissions } from "./install-rules.js";
 
 export interface PluginPrivateStorageDatabase {
   exec(sql: string): unknown;
@@ -72,9 +73,7 @@ export class SqlitePluginPrivateStorage {
       get: key => {
         authorize(key);
         assertPluginReadCurrent(context);
-        const row = this.db.prepare(`SELECT item_value FROM ${this.table} WHERE install_id = ? AND item_key = ?`)
-          .get(installId, key) as { item_value: string } | undefined;
-        return row?.item_value ?? null;
+        return this.readValue(installId, key);
       },
       set: (key, value) => {
         authorizeWrite(key);
@@ -85,8 +84,7 @@ export class SqlitePluginPrivateStorage {
       },
       delete: key => {
         authorizeWrite(key);
-        return Number(this.db.prepare(`DELETE FROM ${this.table} WHERE install_id = ? AND item_key = ?`)
-          .run(installId, key).changes) > 0;
+        return this.deleteValue(installId, key);
       },
       compareAndSet: (key, expected, value) => {
         authorizeWrite(key);
@@ -98,6 +96,14 @@ export class SqlitePluginPrivateStorage {
         return compareAndSetPrivateValue(this.db, installId, key, expected, value, this.table);
       },
     };
+  }
+
+  private readValue(installId: string, key: string): string | null {
+    return (this.db.prepare(`SELECT item_value FROM ${this.table} WHERE install_id = ? AND item_key = ?`).get(installId, key) as { item_value: string } | undefined)?.item_value ?? null;
+  }
+
+  private deleteValue(installId: string, key: string): boolean {
+    return Number(this.db.prepare(`DELETE FROM ${this.table} WHERE install_id = ? AND item_key = ?`).run(installId, key).changes) > 0;
   }
 
   /** Trusted owners writing an already scoped value inside their own transaction. */
@@ -114,13 +120,12 @@ export class SqlitePluginPrivateStorage {
     if (!/^system\.[a-z][a-z0-9_.-]*$/u.test(systemId)) throw pluginErrors.storage_denied("Only system providers can use this private store", { key: "common.error.invalid" });
     const key = (value: string) => { if (typeof value !== "string" || value.length === 0) throw pluginErrors.storage_input_invalid("Private storage key must be a nonempty string", { key: "common.error.invalid" }); return value; };
     return {
-      get: item => (this.db.prepare(`SELECT item_value FROM ${this.table} WHERE install_id = ? AND item_key = ?`).get(systemId, key(item)) as { item_value: string } | undefined)?.item_value ?? null,
+      get: item => this.readValue(systemId, key(item)),
       set: (item, value) => {
         if (typeof value !== "string") throw pluginErrors.storage_input_invalid("Private storage value must be a string", { key: "common.error.invalid" });
-        this.db.prepare(`INSERT INTO ${this.table} (install_id, item_key, item_value) VALUES (?, ?, ?)
-          ON CONFLICT (install_id, item_key) DO UPDATE SET item_value = excluded.item_value`).run(systemId, key(item), value);
+        this.saveValue(systemId, key(item), value);
       },
-      delete: item => Number(this.db.prepare(`DELETE FROM ${this.table} WHERE install_id = ? AND item_key = ?`).run(systemId, key(item)).changes) > 0,
+      delete: item => this.deleteValue(systemId, key(item)),
     };
   }
 
@@ -167,7 +172,7 @@ export function authorizedBlob(blob: BlobSource | null, current: () => void): Bl
  */
 export function createPluginOwnerFilesClient(manifest: PluginManifest, declaration: PluginOwnerFilesDeclaration,
   port: PluginOwnerFilesWriter, gate: PluginOwnerFilesGate, rootPath?: string): { client: PluginOwnerFilesClient } {
-  const permissions = new Set(manifest.permissions.map(item => item.permission));
+  const permissions = new Set(declaredPermissions(manifest));
   const permit = (permission: string) => {
     gate.assertActive();
     for (const required of ["storage:private", permission]) {

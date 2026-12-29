@@ -3,7 +3,7 @@ import type {
 } from "@molis-ai/molis-work-contracts/modules/attention-resumption";
 import type { ContextEdge, ContextEdgeInput, ContextEdgeQuery, ContextScope, ObjectRef } from "@molis-ai/molis-work-contracts/modules/context-ledger";
 import type { ProjectReplicaDefinition, ProjectReplicaRow, ProjectReplicaRows } from "@molis-ai/molis-work-contracts/platform/sync-transport";
-import { parseJson } from "@molis-ai/molis-work-plugin-sdk";
+import { parseJson, isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import {
   FEED_CONTENT_REPLICA_ID, FEED_ITEM_PROVIDERS, feedErrors,
   type FeedAttentionReason, type FeedItemDisposition, type FeedItemPage, type FeedItemProvider,
@@ -296,7 +296,7 @@ function invalidReplica(): never {
 }
 function assertJsonObject(value: unknown): void {
   const parsed = JSON.parse(String(value));
-  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) invalidReplica();
+  if (!isRecord(parsed)) invalidReplica();
 }
 function assertStringFields(row: ProjectReplicaRow, keys: readonly string[]): void {
   if (keys.some(k => typeof row[k] !== "string")) invalidReplica();
@@ -308,7 +308,7 @@ function assertIgnoredShape(row: ProjectReplicaRow): void {
   if (!Array.isArray(kept)) invalidReplica();
   for (const entry of kept) {
     const obj = entry as Record<string, unknown>;
-    if (!obj || typeof obj !== "object" || Array.isArray(obj) || !isReplicaId(obj.entry_id) || !isReplicaId(obj.reason) || !["open", "in_progress"].includes(String(obj.status)) || !obj.detail || typeof obj.detail !== "object" || Array.isArray(obj.detail)) invalidReplica();
+    if (!isRecord(obj) || !isReplicaId(obj.entry_id) || !isReplicaId(obj.reason) || !["open", "in_progress"].includes(String(obj.status)) || !isRecord(obj.detail)) invalidReplica();
   }
 }
 function validateFeedReplica(rows: ProjectReplicaRows): void {

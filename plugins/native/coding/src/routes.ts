@@ -1,5 +1,5 @@
 import { type ActionHandlerBinding, type ActionLocale, ActionError, actionErrorFromAvailability } from "@molis-ai/molis-work-contracts/platform/actions";
-import { actionErrorResponse, isCodedFailure, cardInputValues, dismissActionCard, isTimeZone, runActionCard, mergePromptCommands } from "@molis-ai/molis-work-plugin-sdk";
+import { actionErrorResponse, isCodedFailure, cardInputValues, dismissActionCard, isTimeZone, runActionCard, mergePromptCommands, isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import type { PluginRouteBinding, PluginStartContext, PluginRouteRequest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { codingMemoryLearning } from "./start-round.js";
 import { codingCharacters, type CodingCharacters } from "./characters.js";
@@ -49,7 +49,7 @@ export interface CodingExecution {
 const problemsOf = (error: unknown) => {
   const { problems, questions, details } = error as { problems?: unknown; questions?: unknown; details?: unknown };
   if (Array.isArray(problems)) return { details: { problems, ...(Array.isArray(questions) ? { questions } : {}) } };
-  if (details && typeof details === "object" && !Array.isArray(details)) {
+  if (isRecord(details)) {
     return { details: Array.isArray(questions) ? { ...details, questions } : details };
   }
   return {};

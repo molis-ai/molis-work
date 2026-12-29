@@ -1,4 +1,4 @@
-import { composing, isAbort, openAgentWork, placeOverlay, readStoredJson, statusOf, writeStoredJson } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { composing, isAbort, openAgentWork, placeOverlay, readStoredJson, statusOf, writeStoredJson, isCraftStill } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { withItemBack } from "@molis-ai/molis-work-plugin-sdk/merge";
 import type { Page as Paged, RefreshEvent } from "@molis-ai/molis-work-contracts/platform/refresh";
@@ -43,7 +43,7 @@ function drawOpen(page: WorkflowsPage): void {
   openSend(page);
   settleStart(page, handsOf(page));
   page.asks = asks;
-  if (came) page.view.querySelector(thing ? `[data-wf-item="${CSS.escape(thing.item)}"]` : `[data-wf-step="${CSS.escape(step!.step_id)}"]`)?.scrollIntoView({ block: "center", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+  if (came) page.view.querySelector(thing ? `[data-wf-item="${CSS.escape(thing.item)}"]` : `[data-wf-step="${CSS.escape(step!.step_id)}"]`)?.scrollIntoView({ block: "center", behavior: isCraftStill() ? "auto" : "smooth" });
 }
 
 /** What the Assistant is told this page shows. */

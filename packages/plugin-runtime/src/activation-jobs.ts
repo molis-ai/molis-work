@@ -1,3 +1,4 @@
+import { isThenable } from "@molis-ai/molis-work-contracts/platform/action-errors-and-client";
 import { AsyncLocalStorage } from "node:async_hooks";
 import {
   ActionError,
@@ -46,7 +47,7 @@ import {
   workBehind,
 } from "./action-scope.js";
 import { enclosingPluginsOf, forModelOf } from "./install-rules.js";
-import { platformRefusal } from "./lifecycle.js";
+import { platformRefusal, pluginStopped } from "./lifecycle.js";
 
 export const backgroundErrors = defineErrorCodes("plugin", {
   background_action_required: "forbidden", background_undeclared: "forbidden", background_job_origin: "forbidden", background_job_unchecked: "forbidden",
@@ -188,7 +189,7 @@ export function createActivationJobs(gate: ActivationJobGate) {
   };
   /** `platform`: work the platform gives the activation, which needs no declaration; without one it holds no permission of the plugin's. */
   const keep = (job: string, work: (control: PluginJobControl) => Promise<void>, platform?: true): PluginKeptJob => {
-    if (closed) throw platformRefusal(new ActionError("actions.plugin_unavailable", "Plugin background execution is closed", { text_key: "common.error.plugin-unavailable" }));
+    if (closed) throw pluginStopped("Plugin background execution is closed");
     gate.assertActive();
     const declaration = gate.declarations.find(item => item.job_id === job) ?? (platform && { permissions: [] });
     if (!declaration) throw backgroundErrors.background_undeclared(`Background job ${job} is not declared`, { key: "common.error.forbidden" });
@@ -207,7 +208,7 @@ export function createActivationJobs(gate: ActivationJobGate) {
       if (!running || closed) throw new ActionError("actions.expired", "The background job has ended", { text_key: "common.error.conflict" });
       controller.signal.throwIfAborted();
       gate.assertActive();
-      if (gate.activation && !pluginActivationOpen(gate.activation)) throw platformRefusal(new ActionError("actions.plugin_unavailable", "The plugin instance stopped", { text_key: "common.error.plugin-unavailable" }));
+      if (gate.activation && !pluginActivationOpen(gate.activation)) throw pluginStopped();
       gate.assertInstallationCurrent();
       assertPluginPermissionChecks(permission_checks);
       for (const permission of declaration.permissions) gate.requireGrant(permission);
@@ -265,7 +266,7 @@ export function createActivationJobs(gate: ActivationJobGate) {
       const state = { open: true }, close = () => { state.open = false; };
       let result: T;
       try { result = window.run(state, run); } catch (error) { close(); throw error; }
-      if (typeof (result as { then?: unknown } | null | undefined)?.then === "function") void (result as PromiseLike<unknown>).then(close, close);
+      if (isThenable(result)) void result.then(close, close);
       else close();
       return result;
     },
@@ -295,7 +296,7 @@ export function createActivationJobs(gate: ActivationJobGate) {
     },
     close() {
       closed = true;
-      for (const controller of jobs.keys()) controller.abort(platformRefusal(new ActionError("actions.plugin_unavailable", "The plugin instance stopped", { text_key: "common.error.plugin-unavailable" })));
+      for (const controller of jobs.keys()) controller.abort(pluginStopped());
       jobs.clear();
       dropSubscriptionIfIdle();
     },
@@ -326,7 +327,7 @@ export function createPluginBackgroundClient(gate: PluginInstance & {
   const jobs = gate.jobs
     ? createActivationJobs({ ...gate.jobs, install_id: gate.install_id, installation_generation: gate.installation_generation, assertActive: gate.assertActive, requireGrant: gate.requireGrant }) : undefined;
   const assertActive = () => {
-    if (closed) throw platformRefusal(new ActionError("actions.plugin_unavailable", "Plugin background execution is closed", { text_key: "common.error.plugin-unavailable" }));
+    if (closed) throw pluginStopped("Plugin background execution is closed");
     gate.assertActive();
   };
   return { client: Object.freeze({
@@ -437,7 +438,7 @@ export function createPluginBackgroundClient(gate: PluginInstance & {
     return jobs?.drainProject(projectId);
   }, close() {
     closed = true;
-    for (const controller of active.keys()) controller.abort(platformRefusal(new ActionError("actions.plugin_unavailable", "The plugin instance stopped", { text_key: "common.error.plugin-unavailable" })));
+    for (const controller of active.keys()) controller.abort(pluginStopped());
     active.clear();
     jobs?.close();
   } };

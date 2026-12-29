@@ -17,7 +17,7 @@ function shelfClient(host: ShelfHost): void {
   const bar = bench.querySelector<HTMLElement>("[data-shelf-bar]");
   if (!stage || !preview || !bar) return;
   const page: ShelfPage = {
-    host, lifetime, directory, bench, stage, preview, bar, reading,
+    host, lifetime, directory, bench, stage, preview, bar, reading, tab: "materials", slideNumbers: new Map(),
     stageWorkspace: bench.querySelector<HTMLElement>("[data-shelf-stage-workspace]"),
     fileInput: bench.querySelector<HTMLInputElement>("[data-shelf-file]"),
     search: bench.querySelector<HTMLInputElement>("[data-shelf-search]"),

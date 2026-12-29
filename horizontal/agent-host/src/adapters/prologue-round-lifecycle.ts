@@ -30,7 +30,7 @@ import { writeForWaiting } from "./prologue-wakes.js";
 import type { SelectPrompt } from "../model-dispatch.js";
 import { TOOL_PROMPTS, toolReply } from "../gateway-prompts.js";
 import { goalAbles } from "./prologue-board-view.js";
-import { assertJsonMatches } from "@molis-ai/molis-work-plugin-sdk";
+import { assertJsonMatches, errorCode } from "@molis-ai/molis-work-plugin-sdk";
 import { SUBMIT_RESULT_TOOL, type AgentRoleDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import { createHash } from "node:crypto";
 
@@ -143,6 +143,7 @@ export async function attachStartedRound(deps: RunDeps, input: PrologueStartInpu
         at.exactPermissions.set(id, { ref, control });
       } } : {}), mcp: at.mcp, signal: at.actionController.signal, ...(input.goal_check ? { checkGoal: input.goal_check } : {}),
     ables: goalAbles(input.provenance.frozen.execution, input.character.tools),
+    asked: input.original_input?.written_by === "person",
     assertAuthority, steer: steerNotice(deps.index, input.session_id, started.control, assertAuthority) });
   if (at.stepBoard) deps.stepBoards.follow(at.stepBoard, { session_id: session.ref.id, run_id: started.run.ref.id });
   // A round is live in its conversation until it ends, wherever it works. What a main round covers in a folder is its conversation's scope; a subtask's is its parent's.
@@ -191,6 +192,7 @@ function roundEnded(deps: RunDeps, at: RoundLifecycle, type: TerminalRunState): 
   else if (stoppedByPerson) deps.workGraphs.ended(started.run.ref, type, at.stoppedByPerson);
   if (state.liveSessions.get(session.ref.id) === started.run.ref.id) {
     state.liveSessions.delete(session.ref.id);
+    for (const notify of state.viewChanges) notify(session.ref.id);
     // Whoever queued behind this conversation waits on its project cell, which goes once nothing else is in hand. A round
     // stopped or withdrawn leaves that cell as it was: what it had in hand waits for the person's next step (S-18, C-09).
     if (current) forWaiting("project-cell", () => deps.conversationBoards.project.ended(session.ref.id));
@@ -337,7 +339,7 @@ export function roundReminders(deps: RunDeps, input: PrologueStartInput, switche
     withdraw: async steerId => {
       if ((await started.control.withdrawSteer(steerId)).outcome === "withdrawn") return;
       await session.withdrawQueuedInput(steerId).catch((error: unknown) => {
-        if ((error as { code?: string }).code !== "SESSION_INPUT_NOT_QUEUED") throw error;
+        if (errorCode(error) !== "SESSION_INPUT_NOT_QUEUED") throw error;
       });
     },
   });

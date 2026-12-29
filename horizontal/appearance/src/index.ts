@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { ActionError, bindActionHandler, type ActionExecutionContext, type ActionProviderRegistration } from "@molis-ai/molis-work-contracts/platform/actions";
 import { APPEARANCE_PROVIDER_ID, appearanceSelectionActions, type UiAppearanceApplied, type UiAppearanceApplyInput, type UiAppearanceSelection, type UiAppearanceView, type UiEnvironmentProblem } from "@molis-ai/molis-work-contracts/platform/ui";
 import { BASELINE_SPEC } from "@molis-ai/molis-work-design-system";
-import { isAbortError } from "@molis-ai/molis-work-plugin-sdk";
+import { isAbortError, errorCode } from "@molis-ai/molis-work-plugin-sdk";
 import { resolveUiEnvironment, type UiEnvironmentInput } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { atomicWriteFileSync, readStorageSpace, type VersionedFile } from "@molis-ai/molis-work-storage";
 import { appearanceErrors, builtinAppearance, type ResolvedAppearance } from "./builtins.js";
@@ -52,7 +52,7 @@ export function createLocaleMemory<Locale extends string>(home: string, options:
     let text: string | undefined;
     try { text = readFileSync(file, "utf8"); }
     catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "ENOENT") { options.readFailed(file, error); return null; }
+      if (errorCode(error) !== "ENOENT") { options.readFailed(file, error); return null; }
     }
     let found: Remembered<Locale> = { locale: null };
     // A damaged file is an empty record, which the next explicit language change replaces.

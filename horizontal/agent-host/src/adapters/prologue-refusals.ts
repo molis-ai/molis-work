@@ -1,5 +1,5 @@
 import { ACTION_ERROR_TEXT_KEYS, ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import { actionErrorKind, canonicalJsonText, redactSecrets } from "@molis-ai/molis-work-plugin-sdk";
+import { actionErrorKind, canonicalJsonText, redactSecrets, errorCode } from "@molis-ai/molis-work-plugin-sdk";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { ExactRef, Runtime } from "@prologue/sdk";
 import { isDeepStrictEqual } from "node:util";
@@ -24,7 +24,7 @@ export function savedRefusal(error: unknown): SavedRefusal {
       ...(error.text_args ? { text_args: error.text_args } : {}),
     };
   }
-  const code = error && typeof error === "object" && "code" in error ? error.code : undefined;
+  const code = errorCode(error);
   return { code: typeof code === "string" ? code : "actions.execution_failed" };
 }
 

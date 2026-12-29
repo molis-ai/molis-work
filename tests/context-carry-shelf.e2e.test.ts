@@ -157,6 +157,7 @@ test("text on the Shelf goes into the document beside it as text, shown there fi
   await side.evaluate("window.dispatchEvent(new CustomEvent('molis:shelf-refresh'))");
   await side.waitFor("document.querySelector('[data-shelf-list=results] [data-shelf-entry]')");
   const result = await side.evaluate<string>("document.querySelector('[data-shelf-list=results] [data-shelf-entry]').dataset.shelfName");
+  await side.click("[data-shelf-tab=results]");
   await side.click("[data-shelf-list=results] [data-shelf-entry] .shelf-name");
   await click("[data-shelf-put=page]");
   await right.waitFor(confirm);

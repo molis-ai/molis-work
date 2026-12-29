@@ -1,5 +1,5 @@
 import { fileText } from "@molis-ai/molis-work-plugin-sdk/file-text";
-import { defineErrorCodes, type ActionError, type ActionErrorText } from "@molis-ai/molis-work-contracts/platform/actions";
+import { defineErrorCodes, type ActionError, type ActionErrorText, errorCode } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { MaterialExtraction, MaterialFormat, MaterialLimits } from "@molis-ai/molis-work-contracts/services/materials";
 import { htmlText } from "@molis-ai/molis-work-plugin-sdk/html-text";
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
@@ -57,8 +57,7 @@ export const materialErrors = defineErrorCodes("material", {
 
 /** Whether a failure is the extractor's own (read by its code, not its class: another copy of the contracts makes another class). */
 export function isMaterialFailure(error: unknown): error is ActionError {
-  const code = typeof error === "object" && error !== null ? (error as { code?: unknown }).code : undefined;
-  return typeof code === "string" && code.startsWith("material.");
+  return errorCode(error)?.startsWith("material.") ?? false;
 }
 
 /**

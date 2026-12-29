@@ -1,3 +1,4 @@
+import { formatLocalDate } from "@molis-ai/molis-work-contracts/platform/local-date";
 import { RUN_MISSED_GRACE_MS } from "@molis-ai/molis-work-contracts/platform/actions";
 import { recurrenceReadAction, type RecurrenceReading } from "@molis-ai/molis-work-contracts/platform/recurrence";
 import { isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
@@ -178,8 +179,7 @@ export function settleStart(page: WorkflowsPage, hands: StartHands): void {
 
 async function placeEditor(page: WorkflowsPage, box: HTMLElement): Promise<void> {
   const { host, ui } = page, life = new AbortController(), signal = AbortSignal.any([host.scope.signal, life.signal]), read = { capability_id: recurrenceReadAction.capability_id };
-  const today = new Date(), day = [today.getFullYear(), today.getMonth() + 1, today.getDate()].map(part => String(part).padStart(2, "0")).join("-");
-  const value = ui.flow!.start?.time ?? { rule: { unit: "day" as const, every: 1 }, start: day, time: "09:00", time_zone: null };
+  const value = ui.flow!.start?.time ?? { rule: { unit: "day" as const, every: 1 }, start: formatLocalDate(), time: "09:00", time_zone: null };
   const mount = (sentence: boolean) => mountRecurrenceEditor(box, { value, signal, onChange: () => { const done = page.view.querySelector<HTMLButtonElement>('[data-wf="when-done"]'); if (done && page.timing) done.disabled = !page.timing.editor.usable(); },
     ...(sentence ? { read: (text: string) => host.invokeAction<RecurrenceReading>(read, { text, start: value.start }) } : {}) });
   // Whether a sentence can be read decides if its line is drawn, so it is known before the editor opens; until then the place is taken.

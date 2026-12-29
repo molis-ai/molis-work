@@ -1,4 +1,4 @@
-import { bindActionHandler, defineSelfRunningAction, type ActionDefinition, type ActionHandlerBinding, type InferActionInput, type SelfRunning } from "@molis-ai/molis-work-contracts/platform/actions";
+import { bindActionHandler, defineSelfRunningAction, type ActionDefinition, type ActionHandlerBinding, type InferActionInput, type SelfRunning, assertCallerCurrent } from "@molis-ai/molis-work-contracts/platform/actions";
 import { createActionDefinition } from "@molis-ai/molis-work-plugin-sdk";
 import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import { assistantErrors } from "./assistant-errors.js";
@@ -41,7 +41,7 @@ export function assistantRunningRegistration(followUps: () => AssistantFollowUps
     bindActionHandler(assistantRunningActions.stop, async ({ followup_id }, caller) => {
       const project = here(caller.project_id);
       if (!followUps().running(project).some(({ followUp }) => followUp.followup_id === followup_id)) throw assistantErrors.not_found("Follow-up missing from this project", { key: "workbench.assistant.error.schedule-gone" });
-      await caller.beforeEffect(); caller.signal?.throwIfAborted(); caller.assert_authority_current?.();
+      await caller.beforeEffect(); assertCallerCurrent(caller);
       await followUps().remove(followup_id);
       return { stopped: true as const };
     }),

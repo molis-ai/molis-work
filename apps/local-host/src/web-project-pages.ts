@@ -1,3 +1,4 @@
+import { installedRecord } from "@molis-ai/molis-work-plugin-runtime";
 import { projectDirectoryActions } from "@molis-ai/molis-work-contracts/modules/projects";
 import { assistantRoundOpen, ASSISTANT_INSTALL_ID } from "@molis-ai/molis-work-contracts/services/assistant";
 import { characterRoleActions } from "@molis-ai/molis-work-contracts/modules/characters";
@@ -339,7 +340,7 @@ function draftWords(home: string, journey: ContextJourney, host: HostActionClien
   const partitionId = draftPartition(journey);
   const partitionPlatform = existingPartitionPluginHost(home)?.platform(owner, partitionId);
   const record = partitionPlatform
-    ? partitionPlatform.installRecords.list().find(item => item.plugin_id === owner && item.state !== "uninstalled")
+    ? installedRecord(partitionPlatform.installRecords.list(), owner)
     : host.shelf?.installation(owner);
   const sourceProjectId = partitionPlatform ? partitionId : null;
   if (!record || record.plugin_id !== owner || record.state !== "running") return [];

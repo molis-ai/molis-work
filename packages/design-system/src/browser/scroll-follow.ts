@@ -1,3 +1,4 @@
+import { isCraftStill } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type { FollowState as State, ScrollFollower as Follower } from "@molis-ai/molis-work-plugin-sdk/page-globals";
 import { FOLLOW_COOLDOWN_MS, FOLLOW_INPUT_WINDOW_MS, FOLLOW_NEAR_PX, followDistance } from "../micro-rules.js";
 
@@ -140,8 +141,7 @@ function molisFollow(scroller: HTMLElement, options: { onChange?: (state: State)
         return;
       }
       if (cooldownTimer) { clearTimeout(cooldownTimer); cooldownTimer = 0; }
-      const instant = () => matchMedia("(prefers-reduced-motion: reduce)").matches
-        || document.documentElement.hasAttribute("data-craft-still")
+      const instant = () => isCraftStill()
         || Boolean(navigator.webdriver);
       const land = () => {
         frame = 0;
@@ -176,8 +176,7 @@ function molisFollow(scroller: HTMLElement, options: { onChange?: (state: State)
       frame = requestAnimationFrame(land);
     },
     toLatest() {
-      const still = matchMedia("(prefers-reduced-motion: reduce)").matches
-        || document.documentElement.hasAttribute("data-craft-still")
+      const still = isCraftStill()
         || Boolean(navigator.webdriver);
       const animate = state === DETACHED && !still;
       follower.resume();

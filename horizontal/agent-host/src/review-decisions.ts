@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
-import { canonicalJsonText, isIsoTimestamp, isRecord, sha256Json } from "@molis-ai/molis-work-plugin-sdk";
+import { canonicalJsonText, isIsoTimestamp, isRecord, sha256Json, sha256CanonicalJson } from "@molis-ai/molis-work-plugin-sdk";
 import { AGENT_REVIEW_KINDS, type AgentReviewRequest, type ReviewDecisionRecord, type ReviewReference, mcpToolEffect, type AgentMcpToolFacts, type AgentReviewWords, type AgentToolReviewField } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { agentErrors } from "./errors.js";
 import { resolve } from "node:path";
@@ -53,7 +53,6 @@ export function reviewDecisionKey(reference: Pick<ReviewReference, "owner" | "id
   return reviewProposalVersion({ owner: reference.owner, id: reference.id });
 }
 
-const object = (value: unknown): value is Record<string, unknown> => Boolean(value && typeof value === "object" && !Array.isArray(value));
 
 const text = (value: unknown): value is string => typeof value === "string" && value.length > 0;
 
@@ -61,10 +60,10 @@ const revision = (value: unknown): boolean => typeof value === "number" && Numbe
 
 const date = (value: unknown): boolean => text(value) && isIsoTimestamp(value);
 
-const delegation = (value: unknown): boolean => object(value) && text(value.id) && revision(value.revision) && text(value.work_epoch) && text(value.grantor_id);
+const delegation = (value: unknown): boolean => isRecord(value) && text(value.id) && revision(value.revision) && text(value.work_epoch) && text(value.grantor_id);
 
 function source(value: unknown): boolean {
-  if (!object(value)) return false;
+  if (!isRecord(value)) return false;
   if (value.kind === "person") return text(value.actor_id);
   if (value.kind === "delegation") return delegation(value.delegation);
   if (value.kind === "policy") return text(value.owner) && text(value.id) && revision(value.revision) && text(value.set_by) && date(value.set_at);
@@ -72,26 +71,26 @@ function source(value: unknown): boolean {
 }
 
 function reference(value: unknown): value is ReviewReference {
-  return object(value) && text(value.id) && text(value.version) && object(value.owner)
+  return isRecord(value) && text(value.id) && text(value.version) && isRecord(value.owner)
     && value.owner.kind === "agent-review"
     && [value.owner.project_id, value.owner.plugin_id, value.owner.install_id].every(text);
 }
 
 function decision(value: unknown): value is ReviewDecisionRecord {
-  return object(value) && reference(value.reference) && ["approve", "reject"].includes(String(value.decision))
+  return isRecord(value) && reference(value.reference) && ["approve", "reject"].includes(String(value.decision))
     && text(value.actor_id) && date(value.decided_at) && (value.note === null || typeof value.note === "string") && source(value.source)
-    && (value.source && object(value.source) && value.source.kind === "person" ? value.source.actor_id === value.actor_id : true);
+    && (value.source && isRecord(value.source) && value.source.kind === "person" ? value.source.actor_id === value.actor_id : true);
 }
 
 function presentation(value: unknown, record: ReviewDecisionRecord): value is AgentReviewRequest {
-  return object(value) && value.review_id === record.reference.id && isDeepStrictEqual(value.reference, record.reference)
+  return isRecord(value) && value.review_id === record.reference.id && isDeepStrictEqual(value.reference, record.reference)
     && value.project_id === record.reference.owner.project_id && value.plugin_id === record.reference.owner.plugin_id
     && date(value.requested_at)
-    && object(value.document) && value.document.kind === value.kind
+    && isRecord(value.document) && value.document.kind === value.kind
     // A plugin's declared operation is drawn as one of the two platform shapes, whatever kind it declared (batch 109-2).
     && (AGENT_REVIEW_KINDS as readonly string[]).includes(String(value.kind))
-    && (value.run === null ? object(value.operation) && text(value.operation.operation_id)
-      : object(value.run) && text(value.run.session_id) && text(value.run.run_id));
+    && (value.run === null ? isRecord(value.operation) && text(value.operation.operation_id)
+      : isRecord(value.run) && text(value.run.session_id) && text(value.run.run_id));
 }
 
 export const REVIEW_DECISION_SCHEMA_VERSION = 1;
@@ -108,7 +107,7 @@ export class ReviewDecisionStore {
   }
 
   #saved(value: unknown, key: string, owner: Pick<ReviewReference, "owner" | "id">): SavedDecision {
-    if (!object(value) || value.schema !== REVIEW_DECISION_SCHEMA_VERSION || !text(value.submission_id) || !text(value.write_id) || !decision(value.record)
+    if (!isRecord(value) || value.schema !== REVIEW_DECISION_SCHEMA_VERSION || !text(value.submission_id) || !text(value.write_id) || !decision(value.record)
       || reviewDecisionKey(value.record.reference) !== key || !isDeepStrictEqual(value.record.reference.owner, owner.owner)
       || value.record.reference.id !== owner.id || !presentation(value.request, value.record)) throw agentErrors.review_unreadable("Stored review decision is unreadable", { key: "workbench.agent-review.error.decision-unreadable" });
     return { schema: REVIEW_DECISION_SCHEMA_VERSION, submission_id: value.submission_id, write_id: value.write_id, record: structuredClone(value.record), request: structuredClone(value.request) };
@@ -276,7 +275,7 @@ function requiredShape(root: Record<string, unknown>) {
 export function mcpToolTarget(facts: AgentMcpToolFacts) {
   const { server, tool, connection_identity: identity } = facts;
   const required = requiredShape(facts.input_schema);
-  const digest = createHash("sha256").update(canonicalJsonText([identity, required], "null")).digest("hex");
+  const digest = sha256CanonicalJson([identity, required]);
   return { key: capability.mcpTool(server, `${tool}#${digest}`), resolved: required.resolved };
 }
 
@@ -409,5 +408,5 @@ export function reviewField(key: keyof typeof FIELD_KEYS, body: FieldBody): Agen
  * records it, and running the suggestion later compares it with the action as the directory offers it then.
  */
 export function actionDigest(view: Pick<ActionView, "action" | "operation">): string {
-  return createHash("sha256").update(canonicalJsonText({ operation: view.operation, action: view.action })!).digest("hex");
+  return sha256CanonicalJson({ operation: view.operation, action: view.action }, "omit");
 }

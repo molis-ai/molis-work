@@ -1,3 +1,4 @@
+import { createKeyedQueue } from "@molis-ai/molis-work-plugin-sdk";
 import type { ExactRef, Runtime } from "@prologue/sdk";
 import type { AgentFollowedSession, AgentFollowedSessionsCapability, AgentFollowedState, AgentFollowingConversation } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { ENDED_CELL, type ConversationBoards } from "./prologue-conversation-board.js";
@@ -19,14 +20,9 @@ const RACED: readonly unknown[] = ["TASKBOARD_CONFLICT", "TASKBOARD_STALE_GENERA
 
 /** The tasks that stand for sessions of other tools (115-6). The cell is the only record that a session is followed. */
 export function followedSessionsPort(runtime: Runtime, boards: ConversationBoards, index: SessionIndexStore): AgentFollowedSessionsCapability {
-  const queues = new Map<string, Promise<unknown>>();
+  const queue = createKeyedQueue();
   /** A session's changes land in the order they were told. */
-  const inTurn = <T>({ session_key }: AgentFollowedSession, work: () => Promise<T>): Promise<T> => {
-    const next = (queues.get(session_key) ?? Promise.resolve()).then(work, work), settled = next.then(() => undefined, () => undefined);
-    queues.set(session_key, settled);
-    void settled.then(() => { if (queues.get(session_key) === settled) queues.delete(session_key); });
-    return next;
-  };
+  const inTurn = <T>({ session_key }: AgentFollowedSession, work: () => Promise<T>): Promise<T> => queue.run(session_key, work);
   /** The task on the conversation's board, and the one the project's board mirrors it with. */
   const cells = (session: AgentFollowedSession) => runtime.boards.assignedTo(followedRef(session)).flatMap(({ ref, nodes }) => nodes.map(node => ({ ref, id: node.id })));
   const move = async (ref: ExactRef<"task-board">, id: string, to: State, note: string) => {

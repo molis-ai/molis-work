@@ -80,7 +80,7 @@ export const AUTOMATION_STYLES = `
 `;
 
 /** The glyphs the side pane draws for kinds of things and states, rendered once from the shared icon set. */
-const ASSISTANT_GLYPHS: readonly PluginIconName[] = ["file", "note", "image", "zap", "check", "circle", "clock", "flag", "undo", "edit", "alert", "circle-alert", "sparkles", "package",
+const ASSISTANT_GLYPHS: readonly PluginIconName[] = ["home", "file", "note", "image", "zap", "check", "circle", "clock", "flag", "undo", "edit", "alert", "circle-alert", "sparkles", "package",
   "code", "idea", "inbox", "target", "database", "workflow", "upload", "bell", "paperclip", "text", "status-waiting", "x",
   "question", "shield", "terminal", "external", "eye", "search", "list", "refresh", "folder", "git-branch", "link", "user", "message",
   "sidebar", "back", "arrow", "panel", "pin", "pin-off", "more", "archive", "chevron-down"];

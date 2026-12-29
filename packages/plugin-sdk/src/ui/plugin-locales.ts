@@ -271,8 +271,10 @@ const localizedDeclarationFields = (manifest: DirectoryWordManifest) => [
   ]),
   ...(manifest.memory?.reads ?? []).flatMap(({ provider_id, category_id, reason_text }) =>
     reason_text === undefined ? [] : [[`要读的记忆分类 ${provider_id}/${category_id} 的 reason_text`, reason_text] as const]),
-  ...(manifest.judgment_uses ?? []).flatMap(({ use_id, title_text, options, default_rule }) => [
+  ...(manifest.judgment_uses ?? []).flatMap(({ use_id, title_text, trigger_text, description_text, options, default_rule }) => [
     ...(title_text === undefined ? [] : [[`judgment use ${use_id} title_text`, title_text] as const]),
+    ...(trigger_text === undefined ? [] : [[`judgment use ${use_id} trigger_text`, trigger_text] as const]),
+    ...(description_text === undefined ? [] : [[`judgment use ${use_id} description_text`, description_text] as const]),
     ...(options ?? []).flatMap(option => option.title_text === undefined ? [] : [[`judgment use ${use_id} ${option.key}.title_text`, option.title_text] as const]),
     ...(default_rule?.name_text === undefined ? [] : [[`judgment use ${use_id} default_rule.name_text`, default_rule.name_text] as const]),
     ...(default_rule?.description_text === undefined ? [] : [[`judgment use ${use_id} default_rule.description_text`, default_rule.description_text] as const]),

@@ -14,7 +14,6 @@ export interface PieceView {
   /** What the assistant is doing for a block it draws. */
   drawing(blockId: string): Drawing | undefined;
   /** What the person has written for it so far. */
-  request(blockId: string): string | undefined;
 }
 
 /** The caption stands under the picture and is its text for whoever cannot see it, so it is read out once. */
@@ -45,10 +44,10 @@ export function pieceTools(block: Extract<HomeBlock, { kind: "piece" }>, piece: 
       act(word("workbench.home.picture.replace"), "own:replace:" + of)}</div>`;
   }
   if (piece?.kind === "page") {
-    const asked = view.drawing(block.id), making = asked?.state === "making", made = Boolean(piece.html), label = made ? word("workbench.home.draw.change") : word("workbench.home.draw.what");
-    return `<div class="home-draw"><textarea class="mw-input home-cell__text" rows="2" data-home-draw="${e(block.id)}" aria-label="${e(label)}" placeholder="${e(made ? word("workbench.home.draw.change-hint") : word("workbench.home.draw.what-hint"))}"${making ? " readonly" : ""}>${e(making ? asked.request : view.request(block.id) ?? asked?.request ?? "")}</textarea>${
-      making ? `<span role="status"><span class="mw-spinner" aria-hidden="true"></span>${e(word("workbench.home.draw.making"))}</span>${act(word("workbench.home.ask.stop"), "ask:stop:" + of)}`
-        : renderButton({ label: made ? word("workbench.home.draw.change-do") : word("workbench.home.draw.do"), variant: "primary", size: "sm", icon: "sparkles", attrs: { "data-home-control": "ask:draw:" + of } })}${
+    const asked = view.drawing(block.id);
+    return `<div class="home-draw">${asked?.state === "making"
+      ? `<span role="status"><span class="mw-spinner" aria-hidden="true"></span>${e(word("workbench.home.draw.making"))}</span>${act(word("workbench.home.ask.stop"), "ask:stop:" + of)}`
+      : `<p class="mw-first-page__quiet">${e(word(piece.html ? "workbench.home.draw.change-below" : "workbench.home.draw.what-below"))}</p>`}${
       asked?.state === "failed" ? troubleHtml(asked.reason ?? "", asked.fault) : ""}</div>`;
   }
   if (piece?.kind !== "ink") return "";

@@ -129,7 +129,7 @@ export function renderMolisWorkSettingsStylesheet(): string {
 const PLUGIN_FRAME_MICRO_STYLES = `${SHOW_MORE_STYLES}${MEDIA_ZOOM_STYLES}${FOLLOW_STYLES}${OVERFLOW_FADE_STYLES}${FIELD_FIT_STYLES}${COPY_FEEDBACK_STYLES}${NUMBER_STYLES}${STREAM_TEXT_STYLES}${TIP_STYLES}${HIDDEN_SCROLLBAR_STYLES}`;
 
 /**
- * Dedicated lightweight (<84 KB minified) base stylesheet for opaque plugin `srcdoc` frames (102-1).
+ * Dedicated lightweight (<86 KB minified) base stylesheet for opaque plugin `srcdoc` frames (102-1).
  * Uses CSS Cascade Layers (`@layer`) for reset, tokens, and foundation defaults while keeping stage,
  * shared primitives (including fields, severity, calendar, layout shell, and diff view), stage finish,
  * and platform control invariants unlayered so specificity resolves identically against unlayered plugin
@@ -143,17 +143,6 @@ export function renderMolisWorkPluginBaseStylesheet(): string {
 ${PLUGIN_STAGE_LAYER_STYLES}${PLACEMENT_SLOT_STYLES}${PRIMITIVE_PLUGIN_STYLES}${PLUGIN_COSS_CONTROL_STYLES}${PLUGIN_FRAME_MICRO_STYLES}${DIFF_VIEW_STYLES}${CODE_TOKEN_STYLES}${PLUGIN_STAGE_FINISH_STYLES}${RESTING_STATE_STYLES}
 .appearance-notice.mw-toast { position: fixed; inset-inline: 0; margin-inline: auto; bottom: 22px; z-index: 31; max-width: min(38em, calc(100vw - 24px)); }
 html[data-craft-still] { *, *::before, *::after { transition-duration: 0s !important; transition-delay: 0s !important; } :is(dialog[open], .mw-check, .mw-radio, [data-craft-new], [data-just-opened], [data-just-opened] > *, .is-arriving, .is-arriving *) { animation: none !important; } }
-body .mw-toggle-group {
-  display: inline-flex; gap: 3px; padding: 3px; border: 0; border-radius: 11px; background: var(--control-fill); box-shadow: inset 0 0 0 1px var(--line);
-  > :is(button, a) {
-    min-height: 26px; padding: 0 12px; border: 0; border-radius: 8px; background: transparent; color: var(--muted);
-    font-size: 12px; font-weight: var(--weight-control); box-shadow: none;
-    &:hover { color: var(--ink); background: transparent; }
-  }
-  > :is([aria-current="true"], [aria-current="page"], [aria-pressed="true"], .is-current, .is-active) {
-    color: var(--ink); background: var(--paper); box-shadow: var(--lift-1), inset 0 1px 0 var(--edge-highlight);
-  }
-}
 body.immersive-workbench .mw-select-picker__trigger:focus-visible { ${FIELD_FOCUS}; }
 body.immersive-workbench .mw-select-picker__trigger[aria-invalid="true"]:focus-visible { outline: 2px solid var(--red); outline-offset: 1px; border-color: var(--red); box-shadow: none; }
 @media (forced-colors: active) { body.immersive-workbench .mw-select-picker__trigger:not(.mw-input-group *, .mw-number *):focus-visible { ${FIELD_FOCUS_FORCED_COLORS}; } }`;
@@ -168,7 +157,6 @@ body.immersive-workbench .mw-select-picker__trigger[aria-invalid="true"]:focus-v
     }
   }
   sheet = sheet
-    .replace(/  \.mw-toggle-group \{ display: inline-flex;[^\n]*\}\n?/, "")
     .replaceAll("width='16' height='16' viewBox='0 0 24 24'", "viewBox='0 0 24 24'")
     .replace(/ui-monospace,\s*SFMono-Regular,\s*Menlo,\s*monospace/g, "var(--font-mono)")
     .replace(/(--[\w-]+):([^;{}]+)/g, (_, name: string, value: string) => `${name}:${value.trim().replace(/,\s+/g, ",")}`)

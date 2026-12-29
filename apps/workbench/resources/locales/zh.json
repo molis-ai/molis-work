@@ -1672,6 +1672,7 @@
     "workbench.memory-page.add-it": "添加",
     "workbench.memory-page.add-not": "取消",
     "workbench.memory-page.ai-adds": "允许 AI 自动添加记忆",
+    "workbench.memory-page.manage": "管理记忆",
     "workbench.memory-page.all": "全部记忆",
     "workbench.memory-page.always": "不设期限",
     "workbench.memory-page.anyone": "不限角色",

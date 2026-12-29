@@ -14,7 +14,7 @@ import { codingModule } from "./coding-piece.js";
 import { codingFixtureRoutes } from "./fixtures/coding-surface.js";
 import { memoryPluginDatabase } from "./fixtures/plugin-database.js";
 import { chinesePagePacks, pageTextForPacks, pageTextScriptForPacks, shippedPagePack } from "./fixtures/page-text-packs.js";
-import type { PromptCommands } from "../plugins/native/coding/src/browser/main/prompt-commands.js";
+import type { PromptCommands } from "../plugins/native/coding/dist/browser/main/prompt-commands.js";
 
 const row = (text = "First $ARGUMENTS", origin = "project") => ({
   name: "example", description: "Review", text, takes_arguments: true, origin, location: ".molis/commands", path: "example.md", argument_hint: null,

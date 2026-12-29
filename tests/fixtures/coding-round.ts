@@ -1,7 +1,7 @@
 import { agentToolActivityKind } from "@molis-ai/molis-work-service-agent-host/testing";
-import type { RunView } from "../../plugins/native/coding/src/browser/main/shapes.js";
-import { createRoundReading, type ReadContext } from "../../plugins/native/coding/src/page/round-reading.js";
-import { codingTimelineWords } from "../../plugins/native/coding/src/page/timeline-words.js";
+import type { RunView } from "../../plugins/native/coding/dist/browser/main/shapes.js";
+import { createRoundReading, type ReadContext } from "../../plugins/native/coding/dist/page/round-reading.js";
+import { codingTimelineWords } from "../../plugins/native/coding/dist/page/timeline-words.js";
 import { pageTextForPacks, shippedPagePack, withPagePacks } from "./page-text-packs.js";
 
 /** Rounds of Coding as the page reads them, with the shipped words: what the line says, and the rows under the answer. */

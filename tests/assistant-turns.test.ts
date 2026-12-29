@@ -7,7 +7,7 @@ import { UI_TEXT_UNAVAILABLE } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { compactionActivityWords, presentActivity, roundDiagnostics, spokenTurns } from "../horizontal/assistant/dist/assistant-present.js";
 import { runDevelopmentText, runWithLocale, textScope } from "@molis-ai/molis-work-host-base";
 import { drawRound } from "./fixtures/coding-round.js";
-import { createCodingExecutionReport } from "../plugins/native/coding/src/report.js";
+import { createCodingExecutionReport } from "../plugins/native/coding/dist/report.js";
 import { pageTextForPacks, shippedPagePack, withPagePacks } from "./fixtures/page-text-packs.js";
 
 const turn = (kind: AgentTurnView["kind"], text: string): AgentTurnView => ({ kind, text, turn_id: crypto.randomUUID(), at: null });

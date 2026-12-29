@@ -235,6 +235,7 @@ test("CUI-01: one live Assistant stream appends to the same reply; a reread neve
   const quoted = "[retained assistant run:demo]";
   text.write(quoted);
   await waitFor(`${answer}?.textContent === ${JSON.stringify(quoted)}`);
+  assert.equal(await evaluate(`${answer}.hasAttribute('data-streamed') && !${user}.querySelector('.mw-fresh')`), true);
   text.write("\n\n" + prelude);
   await waitFor(`${answer}?.querySelector('strong')?.textContent === '周五已上线。'`);
   await evaluate(`(() => {
@@ -264,6 +265,7 @@ test("CUI-01: one live Assistant stream appends to the same reply; a reread neve
   await waitFor(`${answer}?.textContent.includes("最新的核验记录来自值班表。")`);
   assert.equal(count(path + "/stream"), 2);
   assert.equal(await evaluate(`${answer}.textContent.startsWith(${JSON.stringify(quoted)})`), true);
+  assert.equal(await evaluate(`${answer}.hasAttribute('data-streamed') || !!${answer}.querySelector('.mw-fresh')`), false, "a snapshot restores a still-running reply without replaying it");
   // The last work streams on reload even while the dock is closed. Open it before using its keyboard controls.
   await openWork(browser, id);
   await evaluate(`Object.defineProperty(navigator.clipboard, 'writeText', {

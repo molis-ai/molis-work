@@ -309,6 +309,11 @@ const ASK_WORD = {
   done: "workbench.work-line.asked-done",
 } as const;
 
+export function openEventTarget(host: Pick<WorkBarHost, "openItem" | "openSurface">, target: NonNullable<WorkLineEvent["open"]>): void {
+  if (target.kind === "surface" || !target.id) host.openSurface(target.surface);
+  else host.openItem(target.surface, target.id, target.title, target.view);
+}
+
 export type PositionViews = ReturnType<typeof createPositionViews>;
 export type EventCardOpen = LineEventPress & { composed: boolean };
 export interface EventCardHandle { update(): void; destroy(): void }
@@ -382,7 +387,7 @@ function mountEventCard(
   slot.addEventListener("click", pressed => {
     const target = pressed.target instanceof Element ? pressed.target : null, event = line.event(card.subject);
     if (!event) return;
-    if (target?.closest("[data-event-open]") && event.open) { if (event.open.kind === "surface" || !event.open.id) host.openSurface(event.open.surface); else host.openItem(event.open.surface, event.open.id, event.open.title); }
+    if (target?.closest("[data-event-open]") && event.open) openEventTarget(host, event.open);
     else if (target?.closest("[data-event-receive-more]") && !shelf) { choosing = !choosing; paint(); }
     else if (target?.closest("[data-event-receive]") && !shelf && request) {
       choosing = false;

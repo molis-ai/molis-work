@@ -52,7 +52,9 @@ export interface WorkEvent {
    * It is worth the person's look: a day that came, a message, a source that could not be read. It counts as waiting for them only when `state` says it
    * has stopped until they do something (`stoppedForPerson`).
    */
-  needs_attention: boolean; open: OpenTarget | null;
+  needs_attention: boolean;
+  /** The work line can select a specific item in the source's own view. The subject still identifies the underlying object. */
+  open: (OpenTarget & { view?: string }) | null;
   /** Something settled or noted about its subject along the way, not the subject itself: the line of matters tells it among what happened, a list of what is done leaves it out. */
   along_the_way?: true;
 }
@@ -75,7 +77,7 @@ const WORK_EVENT_STATES: readonly StateRingState[] = /* @__PURE__ */ STATE_RING_
 export const WORK_EVENT_SCHEMA = { type: "object", properties: { event_id: workEventId, event_kind: workEventId, subject: ACTION_SUBJECT_SCHEMA, occurred_at: workEventInstant, scheduled_at: workEventInstant, state: { enum: WORK_EVENT_STATES },
   placement: { enum: ["occurred", "active", "today"] }, category: { enum: ["personal", "organization"] }, title: workEventId, summary: workEventText, content: workEventText,
   facts: { type: "array", items: { type: "array", items: workEventText, minItems: 2, maxItems: 2 } }, needs_attention: { type: "boolean" }, along_the_way: { const: true }, planned: { const: true },
-  open: { anyOf: [{ type: "null" }, OPEN_TARGET_SCHEMA] } },
+  open: { anyOf: [{ type: "null" }, { ...OPEN_TARGET_SCHEMA, properties: { ...OPEN_TARGET_SCHEMA.properties, view: workEventToken } }] } },
   required: ["event_id", "subject", "occurred_at", "placement", "category", "title", "summary", "content", "facts", "needs_attention", "open"] };
 export const WORK_EVENT_SOURCE_SCHEMA = { type: "object", properties: { surface: workEventToken, title: workEventId, icon: workEventToken }, required: ["surface", "title", "icon"] };
 export const WORK_EVENT_COLLECTION_SCHEMA = { type: "object", properties: { revision: { type: "string" }, source: WORK_EVENT_SOURCE_SCHEMA, events: { type: "array", items: WORK_EVENT_SCHEMA } }, required: ["source", "events"] };

@@ -20,7 +20,7 @@ import { lineIsWhole } from "./attention-store.js";
 import type { MattersLine } from "./matters/ports.js";
 import { NOTIFICATION_LATER_CHANGED } from "@molis-ai/molis-work-contracts/services/notifications";
 import { createPutOffs, waitingOf } from "./notifications/put-offs.js";
-import { installAcceptance, installEventCards, type EventCardHandle, type EventCardOpen, type PositionViews } from "./work-acceptance.js";
+import { installAcceptance, installEventCards, openEventTarget, type EventCardHandle, type EventCardOpen, type PositionViews } from "./work-acceptance.js";
 import { inFront, requestTransfer } from "./shell/spatial-transfer.js";
 import type { CircleRecorder, CircleSubject } from "./work-circle-log.js";
 import { installLists, installStack, installWorkLineLayout, type StackItem } from "./work-line-layout.js";
@@ -35,7 +35,7 @@ export interface WorkBarHost {
   route(path: string): string;
   openEvent(event: { subject: ActionSubject; title: string; mark: string; owner: string }, quiet?: boolean): void;
   toNow(quiet?: boolean): void;
-  openItem(surface: string, id: string, title: string): void;
+  openItem(surface: string, id: string, title: string, view?: string): void;
   openSurface(surface: string): void;
   openObject?(subject: ActionSubject): Promise<boolean>;
   positions?(): PositionViews | null | undefined;
@@ -177,8 +177,7 @@ function paintWaiting(waiting: number): void {
 }
 
 function openEventPage(host: WorkBarHost, event: WorkLineEvent): void {
-  const to = event.open;
-  if (to) { if (to.kind === "surface" || !to.id) host.openSurface(to.surface); else host.openItem(to.surface, to.id, to.title); return; }
+  if (event.open) return openEventTarget(host, event.open);
   document.dispatchEvent(new CustomEvent("molis-work:system-view-open", { detail: { owner: EVENT_PAGES, id: JSON.stringify([event.subject.kind, event.subject.id]), title: event.title }, cancelable: true }));
 }
 

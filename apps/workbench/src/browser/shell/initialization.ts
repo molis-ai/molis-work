@@ -155,7 +155,7 @@ function mountWorkLineAndSearch(
     positions: () => refs.projectPositions,
     records: () => refs.workRecords ?? undefined,
     positionRead: (path, body, signal) => molisWorkRequest(route(path), { body, signal }),
-    openItem: (plugin, id, title) => tw?.openItem(plugin, id, title),
+    openItem: (plugin, id, title, view) => tw?.openItem(plugin, id, title, view),
     openSurface: (plugin) => navigation.openSurfaceEntry(plugin),
   });
   bindPluginNotifications({ projectId: project.project_id });

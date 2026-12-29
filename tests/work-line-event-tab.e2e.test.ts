@@ -12,6 +12,10 @@ import { openTodoStore } from "./fixtures/plugin-home-stores.js";
 import { CODING_BOX, CODING_OPEN } from "./fixtures/coding-composer.js";
 import { codingSessions, noEffect } from "./fixtures/coding-sessions.js";
 import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
+import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
+import { typedActionClient } from "./fixtures/typed-actions.js";
+import { JELLY_PLUGIN_ID, jellyActions } from "@molis-ai/molis-work-plugin-jelly";
+import { addLocalDays } from "@molis-ai/molis-work-plugin-sdk";
 
 const chrome = sharedGoalChrome();
 import { recordingTextModel } from "./fixtures/recording-text-model.js";
@@ -188,6 +192,30 @@ async function openInList(browser: EventBrowser, row: string) {
   await browser.waitFor(`document.querySelector(${JSON.stringify(card + " [data-work-stack-open]")})?.checkVisibility()`);
   await browser.click(`${card} [data-work-stack-open]`);
 }
+
+test("JPRV-05 the upcoming event opens the rescheduled date even when a note shares its ID", { timeout: 90_000 }, async t => {
+  const browser = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { chrome, projectPlugins: ["jelly"], requireChrome: true });
+  assert.ok(browser?.localHost && browser.projectId);
+  const { localHost, projectId, databasePath, command, sessionId, origin } = browser;
+  const client = typedActionClient(localHost.actionClient(molisWorkHostProjectReference({ projectId, databasePath })));
+  const caller = { ...person(projectId), permissions: ["jelly:read", "jelly:write"] };
+  const original = addLocalDays(today(), 2), moved = addLocalDays(original, 1);
+  const { series } = await client.invoke(caller, jellyActions.createSeries, { series: {
+    title: "每周核对", start_date: original, rule: { unit: "day", every: 7 },
+  } });
+  await client.invoke(caller, jellyActions.updateSeries, { id: series.id, scope: "onlyThis", original_date: original, patch: { start_date: moved, title: "周会改期" } });
+  const id = series.id + "@" + original;
+  const { note } = await client.invoke(caller, jellyActions.saveNote, { id, body: "单独的笔记" });
+  const stage = await pluginFrameBrowser(t, browser, JELLY_PLUGIN_ID);
+  await browser.setViewport(1440, 900);
+  await browser.navigate(() => command("Page.navigate", { url: `${origin}/projects/${projectId}/` }, sessionId));
+  const row = `[data-work-lists] [data-work-event*="jelly:${id}"]`;
+  await browser.waitFor(`document.querySelector(${JSON.stringify(row)})`, 20_000);
+  await openEvent(browser, row);
+  await stage.waitFor("document.querySelector('[data-jelly-form] [name=start_date]')?.checkVisibility()");
+  assert.deepEqual(await stage.evaluate("['start_date', 'title'].map(name => document.querySelector('[data-jelly-form]').elements.namedItem(name).value)"), [moved, "周会改期"]);
+  assert.deepEqual((await client.invoke(caller, jellyActions.note, { id })).note, note);
+});
 
 const press = (selector: string) => `document.querySelector(${JSON.stringify(selector)}).click()`;
 /** The page in front, at the top: its tab, and the key that closes it (which goes back to a new conversation, WLN-07). */

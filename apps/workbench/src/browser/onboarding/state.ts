@@ -223,6 +223,8 @@ export class Choices {
 export type At = "ask" | "materials" | "model" | "talk" | "plan";
 export class Page {
   busy = false;
+  /** Counts edits, including typing the original words back while a press is waiting. */
+  wishEdits = 0;
   error: Problem = "";
   loadError: unknown = "";
   at: At = "ask";
@@ -263,19 +265,22 @@ export function journeyRequests(selection: Selection) {
 }
 export type Requests = ReturnType<typeof journeyRequests>;
 
+export const sameJourney = (current: Journey | null, origin: Pick<Journey, "id" | "project_id">) =>
+  current?.id === origin.id && current.project_id === origin.project_id;
+
 /** The selection is snapshotted now, then written after the preceding save. Nothing is written once the round has moved on. */
 export function createSaves(selection: Selection) {
   let queue: Promise<unknown> = Promise.resolve(), inputTimer = 0;
 
   function save() {
     clearTimeout(inputTimer); inputTimer = 0;
-    const journey = selection.journey!, { id, wish, pick } = journey;
+    const journey = selection.journey!, { id, project_id, wish, pick } = journey;
     if (journey.phase !== "selecting") return queue;
     const sources = journey.sources.map(({ references, issues, error, skipped, held_secrets, reused_references, reading, ...source }) => structuredClone(source));
     const body = { sources, auto_start: journey.auto_start === true, previewed: journey.previewed === true, ...(wish ? { wish } : {}), ...(pick ? { pick: { ...pick } } : {}) };
     const next = queue.catch(() => {}).then(async () => {
       const saved = await api<Journey>(contextPath + "/" + id + "/selection", body);
-      if (selection.journey?.id !== id) return saved;
+      if (!sameJourney(selection.journey, { id, project_id })) return saved;
       for (const kept of saved.sources) {
         const source = selection.source(kept.kind);
         if (source) Object.assign(source, { references: kept.references, reused_references: kept.reused_references, held_secrets: kept.held_secrets, staged_digests: kept.staged_digests });

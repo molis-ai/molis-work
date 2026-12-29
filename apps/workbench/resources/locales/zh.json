@@ -7021,6 +7021,7 @@
     "workbench.arrange.ask.first": "想从什么任务开始？简单描述一下，我来为你推荐项目设置。",
     "workbench.arrange.ask.new": "这个新项目想用来做什么？简单描述一下，我来为你推荐设置。",
     "workbench.arrange.ask.add": "想为「{name}」添加什么功能或内容？",
+    "workbench.arrange.ask.changed": "你改了需求，这次没有发送。核对后请再点「开始」。",
     "workbench.arrange.ask.example": "例如，筹备周六的放映会",
     "workbench.arrange.ask.hint": "也可以附上参考资料，支持文件夹、邮件或网页内容。",
     "workbench.arrange.ask.tidy": "已查看「{name}」当前的项目设置。你想如何调整？",

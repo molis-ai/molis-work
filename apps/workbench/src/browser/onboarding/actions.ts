@@ -167,7 +167,14 @@ function handleDatasetPress(
   else if (data.setupTrim) void flow.setups.trim(data.setupTrim);
   else if (data.setupCopy) void flow.setups.copy(data.setupCopy);
   else if (data.setupDelete) void flow.setups.remove(data.setupDelete);
-  else if (data.wish) { selection.journey!.wish = data.wish; void run(() => flow.begin()); }
+  else if (data.wish) {
+    const wish = data.wish;
+    void run(() => {
+      if (selection.journey!.wish) return;
+      selection.journey!.wish = wish; render();
+      return flow.begin();
+    });
+  }
   else if (data.group) { toggleGroup(host, data.group); void run(() => saves.save()); }
   else if (data.secret) void run(() => flow.decideSecret(data.secret!, data.decision as "strip" | "exclude"));
   else if ("mailDays" in data) void run(() => change(() => { const mail = source("mail"); invalidateSource(mail); mail.days = mail.days === 7 ? 30 : 7; }));
@@ -267,7 +274,7 @@ export function bindActions(host: ActionHost) {
   host.frame.addEventListener("input", event => {
     const field = event.target as HTMLElement & { value: string }, journey = selection.journey;
     if (!journey) return;
-    if (field.id === "ob-wish") { journey.wish = field.value; if (journey.phase === "selecting") later(); render(); }
+    if (field.id === "ob-wish") { page.wishEdits++; journey.wish = field.value; if (journey.phase === "selecting") later(); render(); }
     else if (field.dataset.sourceField) {
       const page_ = sourceOps.source("browser"), key = field.dataset.sourceField as "text" | "url";
       invalidateSource(page_); page_[key] = field.value; later();

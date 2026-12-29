@@ -6976,6 +6976,7 @@
     "workbench.arrange.ask.first": "何から始めますか？簡単に入力すると、プロジェクト設定を提案します。",
     "workbench.arrange.ask.new": "新しいプロジェクトの目的を入力してください。合わせた設定を提案します。",
     "workbench.arrange.ask.add": "「{name}」に何を追加しますか？",
+    "workbench.arrange.ask.changed": "入力内容が変わったため、送信していません。確認して、もう一度「始める」を押してください。",
     "workbench.arrange.ask.example": "例：土曜の上映会の準備",
     "workbench.arrange.ask.hint": "フォルダー、メール、ウェブページなどの参考資料も添付できます。",
     "workbench.arrange.ask.tidy": "「{name}」の現在のプロジェクト設定を確認しました。どのように整理しますか？",

@@ -7607,6 +7607,7 @@
     "workbench.arrange.ask.first": "What would you like to start with? Describe it briefly and I’ll suggest a project setup.",
     "workbench.arrange.ask.new": "What is this new project for? Describe it briefly and I’ll suggest a setup.",
     "workbench.arrange.ask.add": "What would you like to add to “{name}”?",
+    "workbench.arrange.ask.changed": "Your request changed and was not sent. Review it and select Start again.",
     "workbench.arrange.ask.example": "For example, getting ready for Saturday’s screening",
     "workbench.arrange.ask.hint": "You can also attach reference materials such as a folder, email, or web page text.",
     "workbench.arrange.ask.tidy": "I’ve reviewed the current setup of “{name}”. How would you like to adjust it?",

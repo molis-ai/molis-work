@@ -9,7 +9,7 @@ import { heldOf } from "./materials.js";
 import { say, type Render } from "./parts.js";
 import type { PlanHost } from "./plan.js";
 import { directory, included, invalidateSource, type Sessions } from "./selection.js";
-import { api, contextPath, keepFailure, native, type Journey, type Problem, type Requests, type Saves, type SourceKind, type Space, type Talk } from "./state.js";
+import { api, contextPath, keepFailure, native, sameJourney, type Journey, type Problem, type Requests, type Saves, type SourceKind, type Space, type Talk } from "./state.js";
 import { answersOf, canGoOn, lastRound, packQuestions, questionOf, type Asking, type TalkHost } from "./talk.js";
 import { stageFiles, type Directories, type UploadStore } from "./uploads.js";
 
@@ -103,9 +103,11 @@ function createFlowConversation(
   /** Sources change only while the round is being chosen. Going back to them keeps the conversation and what was read. */
   async function reopen(): Promise<boolean> {
     if (journeyOf().phase === "selecting") return true;
-    const { wish, project_title, sources: read } = journeyOf();
-    selection.journey = { ...await api<Journey>(requests.endpoint("reopen"), {}), project_title };
-    if (wish) journeyOf().wish = wish;
+    const { id, project_id, project_title, sources: read } = journeyOf();
+    const latest = await api<Journey>(requests.endpoint("reopen"), {});
+    if (!sameJourney(selection.journey, { id, project_id }) || !sameJourney(latest, { id, project_id })) return false;
+    const { wish } = journeyOf();
+    selection.journey = { ...latest, project_title, ...(wish !== undefined ? { wish } : {}) };
     for (const kind of sources.kinds) if (!selection.source(kind)) journeyOf().sources.push(read.find(one => one.kind === kind) ?? { kind, selected: false, days: 30 });
     return true;
   }
@@ -179,7 +181,11 @@ function createFlowConversation(
   }
   async function begin() {
     page.error = "";
-    if (journeyOf().phase === "failed") await reopen();
+    const { id, project_id, wish } = journeyOf(), edits = page.wishEdits;
+    const current = () => sameJourney(selection.journey, { id, project_id });
+    const edited = () => page.wishEdits !== edits || journeyOf().wish !== wish;
+    const review = () => { page.at = "ask"; page.error = say("workbench.arrange.ask.changed"); };
+    if (journeyOf().phase === "failed" && !await reopen()) return;
     const journey = journeyOf();
     // Their own words take the place of the scene picked before, and of where it was to go. In a conversation the Host drops it as it takes them.
     const same = !journey.pick && proposal() && saidWish();
@@ -192,8 +198,11 @@ function createFlowConversation(
     delete journey.pick;
     if (same) journey.previewed = true;
     await saves.save();
+    if (!current()) return;
+    if (edited()) { review(); await saves.flush(); return; }
     if (!selection.picked().length) return same ? adoption.openPlan() : onward();
     await toMaterials();
+    if (current() && edited()) { review(); journeyOf().previewed = false; await saves.save(); }
   }
   async function choosePack(id: string) {
     if (!await reopen()) return;

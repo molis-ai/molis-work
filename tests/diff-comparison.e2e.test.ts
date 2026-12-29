@@ -73,13 +73,36 @@ test("129-2 Diff opens the two pinned versions, escapes file content and refresh
         el.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2));
     })(${element})`;
     await frame.evaluate(line + ".scrollIntoView({ block: 'center', behavior: 'instant' })");
+    // The general frame helper centers targets before pressing them. A sticky control is already visible.
+    const pressLayout = async (toggle: string) => {
+      const point = await frame.evaluate<{ x: number; y: number }>(`(() => {
+        const box = document.querySelector('${toggle}').getBoundingClientRect();
+        return { x: box.left + box.width / 2, y: box.top + box.height / 2 };
+      })()`);
+      const offset = await page.evaluate<{ x: number; y: number }>(`(() => {
+        const box = document.querySelector('iframe[data-plugin-frame="${DIFF_PLUGIN_ID}"]').getBoundingClientRect();
+        return { x: box.left, y: box.top };
+      })()`);
+      for (const type of ["mousePressed", "mouseReleased"]) {
+        await page.command("Input.dispatchMouseEvent", { type, x: offset.x + point.x, y: offset.y + point.y, button: "left", clickCount: 1 });
+      }
+    };
     for (const mode of ["split", "unified"]) {
       const toggle = `[data-diff-layout="${mode}"]`;
       assert.ok(await frame.evaluate(inView(`document.querySelector('${toggle}')`)), "the layout control stays within reach");
-      await frame.click(toggle);
+      await pressLayout(toggle);
       await frame.waitFor(`document.querySelector('.mw-diff')?.dataset.mode === '${mode}'`);
       assert.ok(await frame.evaluate(inView(line)), "the revised fee stays in view in " + mode);
     }
+    await pressLayout('[data-diff-layout="split"]');
+    await frame.waitFor("!!document.querySelector('.mw-diff-split')");
+    for (const [width, mode] of [[390, "unified"], [1440, "split"]] as const) {
+      await page.viewport(width, 900);
+      await frame.waitFor(`document.querySelector('.mw-diff')?.dataset.mode === '${mode}'`);
+      assert.ok(await frame.evaluate(inView(line)), "the same change stays visible at width " + width);
+    }
+    await pressLayout('[data-diff-layout="unified"]');
+    await frame.waitFor("!document.querySelector('.mw-diff-split')");
     await writeFile(file, "Live only\n");
     await frame.evaluate("document.querySelector('[data-companion-list]').scrollTop = 0");
     // Reading again brings the same fixed content, so what is on show stays as it is, with the reader's place in it.

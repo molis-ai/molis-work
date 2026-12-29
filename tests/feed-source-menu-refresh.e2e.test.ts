@@ -603,17 +603,34 @@ test("Feed keeps actions above a long read, and moves one command into More when
     })()`), "Back, Save and More stay on screen at " + width);
   }
   await view.waitFor(`${find(inbox)}?.closest('[data-feed-more]') && !${find(inbox)}.checkVisibility()`);
-  await view.click(`${article} ${more}`);
+  // The normal frame click centers the target by scrolling. Press the sticky controls where they already appear.
+  const pressInPlace = async (selector: string) => {
+    const frame = await b.evaluate<{ x: number; y: number }>(`document.querySelector('iframe[data-plugin-frame="${builtinPluginUuid("feed")}"]').getBoundingClientRect().toJSON()`);
+    const point = await view.evaluate<{ x: number; y: number } | null>(`(() => {
+      const control = ${find(selector)}, box = control.getBoundingClientRect();
+      const x = box.left + box.width / 2, y = box.top + box.height / 2;
+      return control.contains(document.elementFromPoint(x, y)) ? { x, y } : null;
+    })()`);
+    assert.ok(point, selector + " must be reachable without scrolling");
+    const at = { x: frame.x + point.x, y: frame.y + point.y, button: "left", clickCount: 1 };
+    await b.command("Input.dispatchMouseEvent", { type: "mousePressed", ...at }, b.sessionId);
+    await b.command("Input.dispatchMouseEvent", { type: "mouseReleased", ...at }, b.sessionId);
+  };
+  const position = () => view.evaluate<number>(`${find(more)}.closest('[data-feed-item-slot]').scrollTop`);
+  const reading = await position();
+  assert.ok(reading > 0, "narrowing the pane keeps the article scrolled");
+  await pressInPlace(more);
   await view.waitFor(`${find(inbox)}?.checkVisibility() && ${find("[data-feed-action=archive]")}?.checkVisibility()`);
-  await view.evaluate(`${find(more)}.focus()`);
+  assert.equal(await position(), reading, "opening More preserves the reading position");
   for (const [key, windowsVirtualKeyCode, selector] of [["ArrowDown", 40, inbox], ["Escape", 27, more]] as const) {
     for (const type of ["keyDown", "keyUp"]) await b.command("Input.dispatchKeyEvent", { type, key, code: key, windowsVirtualKeyCode }, b.sessionId);
     await view.waitFor(`document.activeElement === ${find(selector)}`);
+    assert.equal(await position(), reading, key + " preserves the reading position");
   }
   assert.equal(await view.evaluate(`${find(inbox)}.checkVisibility()`), false);
-  await view.click(`${article} ${save}`);
+  await pressInPlace(save);
   await view.waitFor(`${find("[data-feed-receipt=saved]")} && !${find(save)} && ${find(inbox)}?.checkVisibility()`);
-  assert.ok(await view.evaluate(`${find(inbox)}.closest('[data-feed-item-slot]').scrollTop > 0`), "saving preserves the reading position");
+  assert.equal(await position(), reading, "saving preserves the reading position");
   await view.click(`${article} [data-feed-collapse]`);
   await view.waitFor(`document.activeElement?.dataset.feedEntryId === '${item.item_id}'`);
 });

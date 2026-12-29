@@ -101,7 +101,7 @@ test("S-plugin-trial a better version from the same source takes its place and t
   // Each of these is something the person has not agreed to.
   const more: Array<[string, Change]> = [
     ["permission", asksFor("network:api.example.test")],
-    ["this_computer", (_files, manifest) => ({ ...manifest, local_access: { network: true, reason: "Go online" } } as PluginManifest)],
+    ["this_computer", (_files, manifest) => ({ ...manifest, local_access: { network: true, reason_text: { literal: "Go online" } } } as PluginManifest)],
     ["background_job", (_files, manifest) => ({ ...manifest, background: { jobs: [{ job_id: "tidy", reason: "Tidy up", permissions: ["storage:private"] }] } })],
     ["needs", (_files, manifest) => ({ ...manifest, requires: [{ capability_id: "todo.create", optional: true, reason: "Make a todo" }] } as PluginManifest)],
   ];
@@ -133,24 +133,33 @@ test("S-plugin-trial taken back is taken back: no agreement, or one taken back a
   const h = await trialHome(t);
   await h.agree(h.version("1"));
   const before = h.record().package_digest;
-  // Given again within the same renewal is still taken back for what was under way.
-  let asked = 0;
-  const again = () => {
-    if (++asked !== 2) return;
-    const [grant] = h.agreement(), caller = person(PERSONAL_SPACE_PROJECT_ID);
-    h.service().revokeSync(caller, grant!.grantId);
-    h.service().applySync(caller, [{ kind: "store", input: { scope: grant!.scope, subjectKey: grant!.subjectKey, capability: grant!.capability, origin: "explicit_grant", coverage: grant!.coverage } }]);
-  };
-  await assert.rejects(h.renew(h.version("2"), { assertCurrent: again }), refused("plugin.trial_renewal_denied"));
-  assert.ok(asked >= 2);
-  assert.deepEqual([h.record().package_digest, h.record().state], [before, "running"]);
+  // Given again within the same renewal is still taken back for what was under way, wherever in it that happens: before the change, once the
+  // running version has been stopped for it, and when the new one already runs.
+  let reached = 0;
+  for (let step = 2; ; step++) {
+    let asked = 0;
+    const again = () => {
+      if (++asked !== step) return;
+      const [grant] = h.agreement(), caller = person(PERSONAL_SPACE_PROJECT_ID);
+      h.service().revokeSync(caller, grant!.grantId);
+      h.service().applySync(caller, [{ kind: "store", input: { scope: grant!.scope, subjectKey: grant!.subjectKey, capability: grant!.capability, origin: "explicit_grant", coverage: grant!.coverage } }]);
+    };
+    const outcome = await h.renew(h.version("2"), { assertCurrent: again }).then(({ status }) => status, (error: ActionError) => error.code);
+    // Past its last look the change is made, and nothing was taken back by then.
+    if (asked < step) { assert.equal(outcome, "replaced"); break; }
+    assert.deepEqual([outcome, h.record().package_digest, h.record().state], ["plugin.trial_renewal_denied", before, "running"], `taken back at look ${step}`);
+    assert.equal(await h.notes("notes.add", { text: `after look ${step}` }), true, "it still works");
+    reached = step;
+  }
+  assert.ok(reached >= 4, `it looks again while the change is under way (${reached})`);
+  const now = h.record().package_digest;
   await h.takeBack();
-  await assert.rejects(h.renew(h.version("2")), refused("plugin.trial_renewal_denied"));
-  assert.deepEqual([h.record().package_digest, h.record().state], [before, "running"]);
-  // The person can still put it in place themselves, and that does not turn the agreement on again.
-  assert.deepEqual((await h.agree(h.version("2"))).trial, { state: "goes_on", renews: false });
-  assert.equal(h.agreement().length, 0);
   await assert.rejects(h.renew(h.version("3")), refused("plugin.trial_renewal_denied"));
+  assert.deepEqual([h.record().package_digest, h.record().state], [now, "running"]);
+  // The person can still put it in place themselves, and that does not turn the agreement on again.
+  assert.deepEqual((await h.agree(h.version("3"))).trial, { state: "goes_on", renews: false });
+  assert.equal(h.agreement().length, 0);
+  await assert.rejects(h.renew(h.version("4")), refused("plugin.trial_renewal_denied"));
 });
 
 test("S-plugin-trial only its own source renews it, only while it is on, and only over the version that was compared", slow, async t => {

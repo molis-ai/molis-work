@@ -3,7 +3,7 @@ import { lstatSync, readFileSync } from "node:fs";
 import { cp, lstat, mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { PLUGIN_PACKAGE_FILES, type PluginManifest, type PluginPackageBundle, type PluginPackageFile } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { codePackageFiles, parseJson, parsePluginPackageManifest, isRecord } from "@molis-ai/molis-work-plugin-sdk";
+import { codePackageFiles, parseJson, parsePluginManifest, parsePluginPackageManifest, isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { ensurePlatformOwnerFilesBase, withHomeDatabase, type HomeTables } from "@molis-ai/molis-work-storage";
 import { buildDraft, studioErrors, type StudioBuildInput, type StudioBuildResult } from "./build.js";
@@ -302,6 +302,13 @@ export class StudioDrafts {
   version(buildUuid: string): string | null {
     const report = parseJson<Partial<StudioBuildResult> | null>(readFileOrNull(join(this.folders(buildUuid).build, "build-result.json")), null);
     return report?.ok === true && typeof report.version === "string" ? report.version : null;
+  }
+
+  /** The Manifest of the latest build that worked; null when there is none, or it does not parse. */
+  manifest(buildUuid: string): PluginManifest | null {
+    if (this.version(buildUuid) === null) return null;
+    const written = parseJson<unknown>(readFileOrNull(join(this.folders(buildUuid).build, PLUGIN_PACKAGE_FILES.manifest)), null);
+    try { return isRecord(written) ? parsePluginManifest({ ...written, plugin_uuid: this.get(buildUuid).plugin_uuid }) : null; } catch { return null; }
   }
 
   private exists(buildUuid: string): boolean {

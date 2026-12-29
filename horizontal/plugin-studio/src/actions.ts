@@ -12,6 +12,7 @@ import { studioErrors, type StudioBuildMessage, type StudioBuildResult } from ".
 import type { StudioAgentPort, StudioDraftWork } from "./agent.js";
 import { StudioDrafts, type StudioDraft, type StudioKeptBuild } from "./drafts.js";
 import { StudioPlans, type StudioPlanChoice, type StudioPlanContent, type StudioPlanState } from "./plan.js";
+import { studioUses, type StudioCapability, type StudioCatalogPort, type StudioUses } from "./uses.js";
 import { listDraftFiles, readDraftFile, type StudioDraftFile } from "./files.js";
 import { StudioQa, STUDIO_PERSON_RESULTS, STUDIO_QA_RESULTS, studioQaVerdict, type StudioQaState } from "./qa.js";
 import { effectiveStudioSettings, readStudioSettings, resetStudioSettings, saveStudioSettings, studioStandardsText, type EffectiveStudioSettings, type PluginStudioAdvancedSettings } from "./settings.js";
@@ -233,6 +234,15 @@ export const pluginStudioActions = {
   planChoose: define<StudioPlanState>(PERSON_ONLY, STUDIO_WRITE)("plugin_builder.plan.choose", "local_write", "Pick from the plan",
     "Record what the person picked: a way, the pages to leave for later and another word for a rule. Replaces what they had picked. Only what the plan offers now can be picked.",
     { type: "object", properties: { build_uuid: idString, option: idString, later: { type: "array", uniqueItems: true, items: idString }, rules: { type: "object", additionalProperties: { type: "string" } } }, required: ["build_uuid"] }, planState),
+  capabilitiesFind: define<{ providers?: { provider_id: string; provider: string; actions: number }[]; actions?: Partial<StudioCapability>[] }>(TEAM, STUDIO_READ)("plugin_builder.capabilities.find", "query", "Look up what a plugin can use",
+    "Look up the actions the platform and the installed plugins offer, which the finished plugin could call. With nothing else, list who offers actions. With provider_id, list that one's actions. With capability_ids, return those actions with their input schemas. Reading here never runs one, and a draft cannot call them: the plugin declares them in requires and calls them once it is installed.",
+    { type: "object", properties: { build_uuid: idString, provider_id: idString, capability_ids: { type: "array", minItems: 1, maxItems: 20, items: idString } }, required: ["build_uuid"] },
+    { type: "object", properties: { providers: { type: "array", items: { type: "object" } }, actions: { type: "array", items: { type: "object" } } } }),
+  usesRead: define<StudioUses>(EVERY_CALLER, STUDIO_READ)("plugin_builder.uses.read", "query", "See what a draft uses",
+    "List what the plugin uses of the platform and of other plugins, with why, whether the person is asked for it on installing and whether it is offered now. It comes from the plan until there is a build, then from the package, and from the installed copy once there is one.", buildUuid,
+    { type: "object", required: ["from", "uses"], properties: { from: { enum: ["plan", "package", "installed"] }, uses: { type: "array", items: { type: "object", required: ["kind", "id", "asked", "state", "available"], properties: {
+      kind: { enum: ["permission", "action"] }, id: { type: "string" }, title: { type: "string" }, provider: { type: "string" }, reason: { type: "string" }, without: { type: "string" },
+      asked: { type: "boolean" }, state: { enum: ["planned", "written", "added", "on", "off"] }, available: { type: "boolean" } } } } } }),
   buildsList: define<{ builds: StudioKeptBuild[] }>(EVERY_CALLER, STUDIO_READ)("plugin_builder.builds.list", "query", "List a draft's builds",
     "List the draft's builds that worked, the latest first: when each was made, what the person had said and which views and actions it has.", buildUuid,
     { type: "object", properties: { builds: { type: "array", items: keptBuild } }, required: ["builds"] }),
@@ -295,6 +305,7 @@ export interface PluginStudioPorts {
   agent?(): StudioAgentPort | undefined;
   sandbox?(): StudioSandboxPort | undefined;
   browser?(): StudioQaBrowserPort | undefined;
+  catalog?(): StudioCatalogPort | undefined;
 }
 
 /** What each round of a draft opens with, as things are now. */
@@ -388,6 +399,7 @@ export function pluginStudioActionProvider(home: string, personalPartitionRoot: 
   const sandbox = () => requirePort(ports.sandbox, () => studioErrors.sandbox_unavailable("Studio sandbox service unavailable", { key: "common.error.unavailable" }));
   const browser = () => requirePort(ports.browser, () => studioErrors.sandbox_unavailable("Studio QA browser unavailable", { key: "common.error.unavailable" }));
   const agent = () => requirePort(ports.agent, () => studioErrors.agent_unavailable("Studio agent service unavailable", { key: "common.error.unavailable" }));
+  const catalog = () => requirePort(ports.catalog, () => studioErrors.catalog_unavailable("Studio catalog unavailable", { key: "common.error.unavailable" }));
   /** The round of this draft the call is made in, if it is made in one. */
   const speakerIn = (buildId: string) => {
     const speaker = ports.agent?.()?.speaker();
@@ -460,6 +472,13 @@ export function pluginStudioActionProvider(home: string, personalPartitionRoot: 
     defineAction(pluginStudioActions.planSave, async (caller, { build_uuid: id, ...content }) => {
       const { build_uuid } = drafts.get(id);
       leadInTurn(build_uuid, "The plan");
+      // What it would use is looked up as it is saved: a name nothing here has would be a promise nobody can keep.
+      const offered = ports.catalog?.(), uses = (content as StudioPlanContent).uses;
+      if (offered && uses.length) {
+        const known = new Set((await offered.actions({ locale: caller.locale ?? null, ...(caller.signal ? { signal: caller.signal } : {}) })).map(one => one.capability_id));
+        const unknown = uses.flatMap(use => "permission" in use ? offered.permission(use.permission) ? [] : [use.permission] : known.has(use.capability_id) ? [] : [use.capability_id]);
+        if (unknown.length) throw studioErrors.uses_unknown(`Neither the platform nor an installed plugin offers: ${unknown.join(", ")}. Look it up with plugin_builder.capabilities.find or leave it out.`, { key: "workbench.plugin-studio.error.uses-unknown" }, { unknown });
+      }
       await caller.beforeEffect();
       return plans.save(build_uuid, content as StudioPlanContent, callGuard(caller).assertCurrent);
     }),
@@ -470,6 +489,20 @@ export function pluginStudioActionProvider(home: string, personalPartitionRoot: 
       const state = plans.choose(build_uuid, chosen as StudioPlanChoice, callGuard(caller).assertCurrent);
       if (!state) throw studioErrors.plan_changed("The plan does not offer that, or no longer", { key: "workbench.plugin-studio.error.plan-changed" }, { build_uuid });
       return state;
+    }),
+    defineAction(pluginStudioActions.capabilitiesFind, async (caller, input) => {
+      if (!speakerIn(drafts.get(input.build_uuid).build_uuid)) throw studioErrors.requirements_locked("Only the draft's own team looks this up", { key: "common.error.forbidden" });
+      const actions = await catalog().actions({ locale: caller.locale ?? null, ...(caller.signal ? { signal: caller.signal } : {}) });
+      if (input.capability_ids) return { actions: actions.filter(one => input.capability_ids!.includes(one.capability_id)) };
+      if (input.provider_id) return { actions: actions.filter(one => one.provider_id === input.provider_id).map(({ input_schema: _schema, provider: _provider, provider_id: _id, ...one }) => one) };
+      const providers = new Map<string, { provider_id: string; provider: string; actions: number }>();
+      for (const { provider_id, provider } of actions) providers.set(provider_id, { provider_id, provider, actions: (providers.get(provider_id)?.actions ?? 0) + 1 });
+      return { providers: [...providers.values()] };
+    }),
+    defineAction(pluginStudioActions.usesRead, async (caller, input) => {
+      const item = drafts.get(input.build_uuid), port = catalog();
+      return studioUses(plans.state(item.build_uuid).plan, drafts.manifest(item.build_uuid), port.installed(item.plugin_uuid),
+        { permission: name => port.permission(name), actions: await port.actions({ locale: caller.locale ?? null, ...(caller.signal ? { signal: caller.signal } : {}) }) });
     }),
     defineAction(pluginStudioActions.buildsList, (_caller, input) => ({ builds: drafts.builds(input.build_uuid) })),
     // In line with what is sent to the draft, and with its team stopped: nobody writes into the folder while it is swapped.

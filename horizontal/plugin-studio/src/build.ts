@@ -24,6 +24,10 @@ export const studioErrors = defineErrorCodes("plugin_builder", {
   file_missing: "not_found",
   /** The person can only pick what the plan offers, as it is now. */
   plan_changed: "conflict",
+  /** The plan names something neither the platform nor an installed plugin offers. */
+  uses_unknown: "invalid",
+  /** The Host's catalog is not there (a forwarding CLI, a Host without a Home). */
+  catalog_unavailable: "unavailable",
   /** There is no build to package yet, or it has no Manifest or no plugin entry: build the draft first. */
   package_unbuilt: "not_found",
   /** A build replaced the one being packaged; packaging again reads the new one. */

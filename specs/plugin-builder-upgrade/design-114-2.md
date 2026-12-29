@@ -55,7 +55,7 @@
 `plugin_builder.` 下新增 `plan.get`、`plan.save`（创作助理，且本人说过话的那一轮）、`plan.choose`（本人）、`uses.read`、`builds.list`、`builds.restore`（本人）、`files.read`、`qa.person`（本人）；`session.send` 多收附件，并自己判断是开新一轮还是插进当前一轮。平台侧 `plugins.install.preview` / `.confirm` 多收 `trial`，新增 `plugins.trial.keep`（本人，只从外壳画的确认处来）。
 
 - **自动换上不登记成动作**：动作目录没有「只有宿主能调」这一类。它是 `PluginInstallService` 的内部方法，和确认安装共用后半段；创作台的宿主部分把包交进来，平台不认识创作台。
-- **查能力目录**用平台现成的 `find-capabilities`，只给小队打开「看」。
+- **查能力目录**是创作台自己的只读动作 `plugin_builder.capabilities.find`。平台的 `find-capabilities` 列出来的，这一轮都能调；要它只列不让调，得给每一条改可用状态，不如单开一个只回名字、用途和入参的查询。
 - **对话**用平台现成的部件，页面里加一层转接到创作台自己的动作，页面能碰到的东西不变多。
 
 ## 流程

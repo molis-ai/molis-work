@@ -20,6 +20,7 @@ export {
   PLUGIN_STUDIO_STANDARDS_PROMPT_ID, STUDIO_LEAD, STUDIO_MEMBERS, studioMember, type StudioMember,
 } from './team.js';
 export { StudioQa, studioQaVerdict, type StudioPersonFinding, type StudioQaFinding, type StudioQaResult, type StudioQaState, type StudioRequirement, type StudioRequirementState } from './qa.js';
+export { studioUses, type StudioCapability, type StudioCatalogPort, type StudioUse, type StudioUses } from './uses.js';
 export { renderStudioSandboxPreviewSrcdoc, studioSandboxPreviewSources, type SandboxPreviewSrcdocOptions } from './preview-html.js';
 export {
   PLUGIN_STUDIO_PERMISSIONS, PLUGIN_STUDIO_PROVIDER_ID, PLUGIN_STUDIO_READ_PERMISSION, PLUGIN_STUDIO_RUN_PERMISSION, PLUGIN_STUDIO_WRITE_PERMISSION,

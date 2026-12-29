@@ -1,3 +1,4 @@
+import { isNonBlankText, isRecord } from "./json.js";
 import { JUDGMENT_MISMATCHES, judgmentMismatchTextKey, type JudgmentUse, type JudgmentUseReference } from "./judgment-uses.js";
 import type { ActionSchema, ActionExecutionPolicy, ActionDelegationDeclaration, ActionDelegationSource, ActionPersonEntry, ActionResultView, SubjectOfferChoice } from "./action-types-meta.js";
 import type { EffectClass, CallPrincipal } from "./permissions.js";
@@ -986,23 +987,21 @@ export function actionPermissionDeclarations(definitions: readonly ActionDefinit
     .map(permission => ({ permission, reason, ...(reasonText === undefined ? {} : { reason_text: reasonText }) }));
 }
 
-function object(v: unknown): v is Record<string, unknown> { return !!v && typeof v === "object" && !Array.isArray(v); }
-function text(v: unknown): v is string { return typeof v === "string" && v.trim().length > 0; }
-function id(v: unknown): v is string { return text(v) && /^[a-zA-Z0-9][a-zA-Z0-9_.:-]*$/u.test(v); }
+export function isActionId(v: unknown): v is string { return isNonBlankText(v) && /^[a-zA-Z0-9][a-zA-Z0-9_.:-]*$/u.test(v); }
 /**
  * A provider id is only ever matched exactly against the directory, and the platform makes ids that follow no one alphabet: an external
  * MCP server's is `system.connectors#mcp:<connection>` or `<plugin_id>#mcp:<server>`, with the server's own id in it. What is refused is
  * what no provider can be named: a blank id, a control character, or one longer than any the platform makes.
  */
 const PROVIDER_ID_LIMIT = 512;
-function providerId(v: unknown): v is string { return typeof v === "string" && v.trim().length > 0 && v.length <= PROVIDER_ID_LIMIT && !/\p{Cc}/u.test(v); }
+export function isActionProviderId(v: unknown): v is string { return isNonBlankText(v) && v.length <= PROVIDER_ID_LIMIT && !/\p{Cc}/u.test(v); }
 
 /** Exact selections do not grant permission; the action service checks live authority, so a wider provider id reaches no new provider. */
 export type ExactActionReference = ActionReference & { readonly provider_id: string };
 export function parseExactActionReferences(value: unknown): ExactActionReference[] {
   if (!Array.isArray(value)) throw new ActionError("actions.reference_invalid", "An action selection must be an array", { text_key: "common.error.invalid" });
   const refs = value.map(item => {
-    if (!object(item) || !id(item.capability_id) || !providerId(item.provider_id)) {
+    if (!isRecord(item) || !isActionId(item.capability_id) || !isActionProviderId(item.provider_id)) {
       throw new ActionError("actions.reference_invalid", "An action selection requires its exact identity and provider", { text_key: "common.error.invalid" });
     }
     return { capability_id: item.capability_id, provider_id: item.provider_id };

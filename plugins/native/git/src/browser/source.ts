@@ -443,7 +443,10 @@ export function installSource(page: GitPage): void {
   const messageIme = createImeGuard();
   messageIme.bind(message, lifetime.signal);
   lifetime.listen(q("[data-git-commit]"), "click", event => commit(asButton(event)));
-  lifetime.listen(message, "input", () => paintFoot(page));
+  lifetime.listen(message, "input", () => {
+    if (page.handing?.folder === page.workspace) page.handing.typed = true;
+    paintFoot(page);
+  });
   lifetime.listen(message, "keydown", event => {
     const key = event as KeyboardEvent;
     if (key.key !== "Enter" || !(key.metaKey || key.ctrlKey) || messageIme.isActive(key)) return;

@@ -35,38 +35,50 @@ function expect(page: GitPage, folder: string): void {
   page.directoryItem = undefined; page.reopen = null;
   leavePull(page);
   if (inItem(page)) home(page);
-  page.handing = folder;
+  page.handing = { folder, taking: false, picked: false, typed: false };
 }
 
 /** Once the folder is read. What was handed over is given once, so what the person picks or writes after it stays theirs. */
 export async function takeHandover(page: GitPage): Promise<void> {
-  const folder = page.handing;
-  if (folder === null || page.workspace !== folder || !page.view) return;
-  page.handing = null;
-  const end = begin(page);
+  const hand = page.handing;
+  if (!hand || hand.taking || page.workspace !== hand.folder || !page.view) return;
+  hand.taking = true;
+  const { folder } = hand, end = begin(page);
+  const current = () => page.lifetime.alive && page.handing === hand && page.workspace === folder;
   try {
     const { handed } = await request<{ handed: CommitHandover | null }>(page, "/commits/taken", "POST", { workspace_id: folder });
-    if (handed && page.workspace === folder) await fill(page, handed);
+    if (handed && current()) await fill(page, handed, hand);
   } catch (error) {
-    if (page.lifetime.alive && page.workspace === folder) sayFailure(page, target => molisWorkRequest.show(target, error, uiText.text("git.handed.unread"), { retry: () => { page.handing = folder; void takeHandover(page); } }));
-  } finally { end(); }
+    if (current()) sayFailure(page, target => molisWorkRequest.show(target, error, uiText.text("git.handed.unread"), { retry: () => {
+      if (page.workspace !== folder || page.handing) return;
+      page.handing = { ...hand, taking: false };
+      void takeHandover(page);
+    } }));
+  } finally {
+    if (page.handing === hand) page.handing = null;
+    end();
+  }
 }
 
-async function fill(page: GitPage, { paths, message }: CommitHandover): Promise<void> {
+async function fill(page: GitPage, { paths, message }: CommitHandover, hand: NonNullable<GitPage["handing"]>): Promise<void> {
   const { workspace } = page;
   const wanted = new Set(paths), of = (kind: "changes" | "staged") => new Set(page.changeRows.filter(row => row.kind === kind).map(row => row.path.join("/")).filter(path => wanted.has(path)));
   // A row that is not in the list cannot be picked: the pages it may be on are read first.
   for (let cursor = page.changesCursor, before = null as string | null; cursor !== null && cursor !== before && new Set([...of("changes"), ...of("staged")]).size < wanted.size; cursor = page.changesCursor) {
     before = cursor;
     await moreChanges(page);
-    if (!page.lifetime.alive || page.workspace !== workspace) return;
+    if (!page.lifetime.alive || page.workspace !== workspace || page.handing !== hand) return;
+  }
+  if (hand.picked) {
+    tell(page, uiText.text("git.handed.selection-kept"));
+    return;
   }
   const open = of("changes"), staged = [...of("staged")].filter(path => !open.has(path));
   page.picks.staged.clear(); page.picks.changes.clear();
   for (const path of open) page.picks.changes.add(changeId(path.split("/"), "worktree"));
   paint(page);
   if (!open.size && !staged.length) { tell(page, uiText.text("git.handed.none")); return; }
-  const written = Boolean(page.message.value.trim());
+  const written = hand.typed || Boolean(page.message.value.trim());
   page.handedMessage = page.draft = message;
   if (!written && message && !page.waiting) useDraft(page);
   const count = open.size, total = wanted.size;

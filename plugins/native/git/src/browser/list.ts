@@ -187,6 +187,7 @@ function quiet(page: GitPage, say: (status: HTMLElement) => void, help = "", fol
 
 /** The previous folder's list and controls must disappear before a new folder can answer a request. */
 function leaveFolder(page: GitPage, say?: (status: HTMLElement) => void): void {
+  if (page.handing?.folder === page.workspace) page.handing = null;
   quiet(page, say ?? (status => { status.textContent = uiText.text("git.list.reading"); }));
   page.workspace = ""; page.workspaceName = ""; page.landed = new Set();
   page.picks.staged.clear(); page.picks.changes.clear(); page.unshown.clear();
@@ -268,12 +269,20 @@ export function settlePlace(page: GitPage): void {
 
 export function installList(page: GitPage): void {
   const { lifetime } = page;
-  const pick = (kind: "staged" | "changes") => bindListboxSelection(page.q(`[data-git-group="${kind}"]`).querySelector<HTMLElement>("[role=listbox]")!, {
-    signal: lifetime.signal, selected: page.picks[kind], checkbox: ".mw-check",
-    keyOf: row => row.dataset.gitPath ?? "",
-    open: key => { const item = rowOf(page, key); if (item) void openRowItem(page, item, { source: rowElement(page, key) }); },
-    onChange: () => paintPicks(page),
-  });
+  const pick = (kind: "staged" | "changes") => {
+    // The selection helper reports both a person's choice and a redraw after reading files.
+    let drawing = false;
+    const redraw = bindListboxSelection(page.q(`[data-git-group="${kind}"]`).querySelector<HTMLElement>("[role=listbox]")!, {
+      signal: lifetime.signal, selected: page.picks[kind], checkbox: ".mw-check",
+      keyOf: row => row.dataset.gitPath ?? "",
+      open: key => { const item = rowOf(page, key); if (item) void openRowItem(page, item, { source: rowElement(page, key) }); },
+      onChange: () => {
+        if (!drawing && page.handing?.folder === page.workspace) page.handing.picked = true;
+        paintPicks(page);
+      },
+    });
+    return () => { drawing = true; try { redraw(); } finally { drawing = false; } };
+  };
   refreshers.set(page, [pick("staged"), pick("changes")]);
   const conflicts = page.q('[data-git-group="conflicts"]');
   const openFrom = (event: Event) => {

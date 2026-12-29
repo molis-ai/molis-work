@@ -1,21 +1,23 @@
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
-import { branchId } from "../plugins/native/git/src/changes.js";
+import { branchId, handoverId } from "../plugins/native/git/src/changes.js";
+import { pageText } from "./fixtures/page-text.js";
 import { mountGitClientHarness, waitUntil } from "./fixtures/git-client.js";
 
-async function list(t: TestContext, action: "stage" | "unstage") {
+async function list(t: TestContext, action: "stage" | "unstage", locale: "zh" | "ja" | "en" = "zh") {
   const kind = action === "stage" ? "changes" : "staged";
+  let next: string | null = null;
   const page = mountGitClientHarness(t, (path, _method, _body, query) => {
     const workspace_id = query.get("workspace_id") ?? "first", workspace = { workspace_id, name: workspace_id };
     if (path === "/git/state") return {
       workspace, elsewhere: workspace_id === "second", view: { phase: "ready", counts: { conflicts: 0, changes: 0, staged: 0, [kind]: 2 } },
-      items: ["same", workspace_id].map(label => ({ path: [label], label, kind, code: kind === "staged" ? "M " : " M" })), next_cursor: null, handed: [],
+      items: ["same", workspace_id].map(label => ({ path: [label], label, kind, code: kind === "staged" ? "M " : " M" })), next_cursor: next, handed: [],
     };
     if (path === "/git/summary") return { workspace, summary: { head_commit: "c".repeat(40), revision: workspace_id, branch: "main", branches: ["main"], merging: false, staged: [], conflicted: [], upstream: null, remotes: [] } };
     if (path === "/git/operations") return { workspace, items: [], next_cursor: null };
     if (path === "/git/pulls") return { state: "not-connected" };
     assert.fail(path);
-  });
+  }, { locale });
   const button = page.q(`[data-git-all="${action}"]`), message = page.q("[data-git-commit-message]");
   const rows = () => page.root.querySelectorAll("[data-git-path]");
   const pick = (index = 0) => rows()[index]!.querySelector(".mw-check")!.click();
@@ -26,7 +28,16 @@ async function list(t: TestContext, action: "stage" | "unstage") {
   page.blocked.add(post);
   page.setVisible(true);
   await ready("first");
-  return { ...page, button, message, pick, picked, ready, open, post };
+  const take = "POST /git/commits/taken";
+  const receive = (more = false) => {
+    if (more) next = "page2";
+    page.blocked.add(take);
+    page.root.dispatchEvent({ type: "molis-work:select-item", detail: { itemId: handoverId("first"), intent: "open" } });
+    return waitUntil(() => page.pending.has(take), "files requested");
+  };
+  const answer = (name = "first") => page.pending.get(take)![0]!.resolve({ handed: { paths: [name], message: "Handed over" } });
+  const status = () => page.q("[data-git-sc-status]").textContent;
+  return { ...page, button, message, pick, picked, ready, open, post, receive, answer, status };
 }
 
 for (const action of ["stage", "unstage"] as const) {
@@ -82,3 +93,67 @@ for (const action of ["stage", "unstage"] as const) {
     assert.deepEqual(bodies.get(post)![0]!.files, [{ path: ["first"] }]);
   });
 }
+
+for (const locale of ["zh", "en", "ja"] as const) test(`new picks win over files that arrive later (${locale})`, async t => {
+  const { receive, answer, pick, picked, status, message, count, button, bodies, post } = await list(t, "stage", locale);
+  await receive();
+  pick();
+  message.value = "Mine\n🟢"; message.dispatchEvent({ type: "input" });
+  answer();
+  await waitUntil(() => status() !== "", "handover settled");
+  assert.deepEqual(picked(), ["same"]);
+  assert.equal(message.value, "Mine\n🟢");
+  assert.ok(status().includes(pageText(locale, "git")("git.handed.selection-kept")));
+  assert.equal(count(post), 0);
+  button.click();
+  assert.deepEqual(bodies.get(post)![0]!.files, [{ path: ["same"] }]);
+});
+
+test("clearing the last pick and the message during a handover leaves both empty", async t => {
+  const { receive, answer, pick, picked, message, status, post, count } = await list(t, "stage");
+  await receive();
+  pick(); pick();
+  for (const value of ["Mine", ""]) { message.value = value; message.dispatchEvent({ type: "input" }); }
+  answer();
+  await waitUntil(() => status() !== "", "handover settled");
+  assert.deepEqual(picked(), []);
+  assert.equal(message.value, "");
+  assert.equal(count(post), 0);
+});
+
+test("a manually cleared message stays empty when untouched file picks arrive", async t => {
+  const { receive, answer, picked, message, status } = await list(t, "stage");
+  await receive();
+  for (const value of ["Mine", ""]) { message.value = value; message.dispatchEvent({ type: "input" }); }
+  answer();
+  await waitUntil(() => status() !== "", "handover settled");
+  assert.deepEqual(picked(), ["first"]);
+  assert.equal(message.value, "");
+});
+
+test("a selection made while looking for a handed file on the next page survives", async t => {
+  const { receive, answer, blocked, pending, pick, picked, message, status } = await list(t, "stage");
+  await receive(true);
+  const read = "GET /git/state";
+  blocked.add(read);
+  answer("late");
+  await waitUntil(() => pending.has(read), "looking on the next page");
+  pick();
+  pending.get(read)![0]!.resolve({ workspace: { workspace_id: "first" }, items: [{ path: ["late"], label: "late", kind: "changes", code: " M" }], next_cursor: null });
+  await waitUntil(() => status() !== "", "handover settled");
+  assert.deepEqual(picked(), ["same"]);
+  assert.equal(message.value, "");
+});
+
+test("returning to a folder cannot revive an earlier handover", async t => {
+  const { receive, answer, pick, picked, open, ready, message, count, post } = await list(t, "stage");
+  await receive();
+  open("second"); await ready("second");
+  open("first"); await ready("first");
+  pick();
+  answer();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(picked(), ["same"]);
+  assert.equal(message.value, "");
+  assert.equal(count(post), 0);
+});

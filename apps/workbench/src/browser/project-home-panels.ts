@@ -1,4 +1,6 @@
 import type { OverviewReadResult } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { SurfaceHomeStart, SurfaceInstallationRef } from "@molis-ai/molis-work-contracts/services/surface-composition";
+import type { ToastOptions } from "./shell/ports.js";
 import type { SurfaceHomeDisplay } from "@molis-ai/molis-work-design-system";
 import { icon, t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { homeNamedWord, homeWord, type HomeControl } from "./project-home-render.js";
@@ -161,13 +163,19 @@ interface StartHost {
   root: HTMLElement;
   read<Output>(suffix: string, body: unknown, signal?: AbortSignal): Promise<Output>;
   navigationFrom(): (result: unknown) => boolean;
-  receipt(message: string): void;
+  receipt(message: string, options?: Pick<ToastOptions, "action" | "duration">): void;
   close(): void;
 }
-type StartResult = { kind: "stage" | "settings" | "peek" | "enabled" } | { kind: "invoked"; stage?: unknown; retry_open?: HomeControl["target"] };
+type StartStage = { kind: "stage"; owner_plugin_id: string; installation: SurfaceInstallationRef };
+type StartResult = StartStage | { kind: "invoked"; stage?: StartStage; retry_open?: HomeControl["target"] };
+type StartEntry = { owner_plugin_id: string; target: SurfaceHomeStart };
+const sameInstallation = (a: SurfaceInstallationRef, b: SurfaceInstallationRef) =>
+  a.scope === b.scope && a.install_id === b.install_id && a.installation_generation === b.installation_generation && a.manifest_digest === b.manifest_digest;
 
 export function mountStartEntries(host: StartHost) {
-  const root = host.root, controls = new Map<string, HomeControl>();
+  const root = host.root, controls = new Map<string, StartEntry>();
+  const project = root.ownerDocument.body.dataset.projectId;
+  const current = () => project && root.isConnected && root.ownerDocument.body.dataset.projectId === project;
   let reading = 0, clicking: AbortController | null = null;
   const clear = () => {
     root.querySelectorAll("[data-rail-start]").forEach(node => {
@@ -210,23 +218,41 @@ export function mountStartEntries(host: StartHost) {
     } catch { /* The start page is whole without them: the entries are an addition to each row. */ }
   }
   function close() { reading++; clear(); }
-  async function start(button: HTMLElement) {
-    const control = controls.get(button.dataset.railStart ?? "");
-    if (!control || clicking) return;
-    const navigate = host.navigationFrom(), request = clicking = new AbortController();
-    host.close();
+  // The result refers to what the start actually created. Opening it reads that object again, never the start action.
+  function offer(control: HomeControl) {
+    host.receipt(homeWord("workbench.home.open-failed"), {
+      duration: "long", action: { label: homeWord("workbench.home.open-result"), onClick: () => void run(control) },
+    });
+  }
+  async function run(control: HomeControl) {
+    const { owner_plugin_id, target } = control;
+    if (clicking || !current() || (target.kind !== "invoke" && target.kind !== "form" && target.kind !== "open_result")) return;
+    const retry = target.kind === "open_result", navigate = host.navigationFrom(), request = clicking = new AbortController();
+    const open = (stage: StartStage) => stage.owner_plugin_id === owner_plugin_id && sameInstallation(target.installation, stage.installation) && navigate(stage);
+    if (!retry) host.close();
     try {
       const result = await host.read<StartResult>("/click", control, request.signal);
-      if (result.kind === "stage" && !navigate(result)) host.receipt(homeWord("workbench.home.navigation-failed"));
-      else if (result.kind === "invoked" && !(result.stage && navigate(result.stage))) host.receipt(homeWord(result.retry_open ? "workbench.home.open-failed" : "workbench.home.created"));
-    } catch { host.receipt(homeWord("workbench.home.navigation-failed")); }
-    finally { if (clicking === request) clicking = null; }
+      if (!current()) return;
+      if (result.kind === "stage" && open(result)) return;
+      if (retry) { offer(control); return; }
+      if (result.kind !== "invoked") { host.receipt(homeWord("workbench.home.navigation-failed")); return; }
+      if (result.stage && open(result.stage)) return;
+      const next = result.retry_open;
+      if (next?.kind === "open_result" && sameInstallation(target.installation, next.installation)) offer({ owner_plugin_id, target: next });
+      else host.receipt(homeWord("workbench.home.created"));
+    } catch {
+      if (current()) {
+        if (retry) offer(control);
+        else host.receipt(homeWord("workbench.home.navigation-failed"));
+      }
+    } finally { if (clicking === request) clicking = null; }
   }
   root.addEventListener("click", event => {
     const button = event.target instanceof Element ? event.target.closest<HTMLElement>("[data-rail-start]") : null;
     if (!button) return;
     event.stopPropagation();
-    void start(button);
+    const start = controls.get(button.dataset.railStart ?? "");
+    if (start) void run(start);
   });
   return { open, close };
 }

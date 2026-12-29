@@ -13010,7 +13010,7 @@
     "common.error.account-credential-store": "本机凭据存储暂时不可用，请检查系统钥匙串或凭据存储权限后再试。",
     "common.error.account-changed": "账号或空间状态已变化。请刷新页面，核对当前账号和空间后再继续。",
     "common.error.account-not-ready": "暂时无法使用当前账号的空间，请稍后重试。",
-    "common.error.account-switching": "账号操作尚未完成，请稍候。",
+    "common.error.account-switching": "账号操作仍在进行，请稍候。",
     "common.error.account-page-expired": "页面会话已过期，请刷新页面后重试。",
     "common.error.account-local-only-disabled": "当前安装使用已登录账号空间，不能切换匿名工作区。",
     "common.error.sync-unavailable": "同步暂时不可用，请稍后重试。",

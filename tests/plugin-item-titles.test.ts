@@ -1,12 +1,14 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { runInNewContext } from "node:vm";
 import test, { type TestContext } from "node:test";
 import { setImmediate } from "node:timers/promises";
 import { UI_ITEM_TITLE_LIMIT } from "@molis-ai/molis-work-contracts/platform/ui";
 import { t, installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { SCHEDULE_PLUGIN_ID } from "../plugins/native/schedule/src/shared.js";
+import { SCHEDULE_PLUGIN_ID } from "@molis-ai/molis-work-plugin-schedule";
 import { FEED_PLUGIN_ID } from "../plugins/native/feed/src/constants.js";
-import { chinesePagePacks } from "./fixtures/page-text-packs.js";
+import { chinesePagePacks, pageTextScriptForPacks } from "./fixtures/page-text-packs.js";
+import { pageClientScript } from "./fixtures/page-client-script.js";
 import { itemTabs } from "./fixtures/plugin-item-tabs.js";
 import { scheduleBench } from "./fixtures/schedule-bench.js";
 
@@ -52,8 +54,11 @@ async function schedule(ctx: TestContext, host: object = {}) {
   const root = new Box(), panel = new Box();
   const parts = new Map(["page", "main", "head", "new", "list", "slot"].map(name => ["[data-schedule-" + name + "]", new Box()]));
   const page = parts.get("[data-schedule-page]")!, list = parts.get("[data-schedule-list]")!;
-  pageGlobals(ctx, "schedule", { HTMLElement: Box, window: {}, document: { createElement: () => panel } });
-  const { scheduleClient } = await import("../plugins/native/schedule/src/browser/client.js");
+  const packs = chinesePagePacks("schedule");
+  ctx.after(installTextForTest({ locale: "zh", packs }));
+  const scheduleClient = runInNewContext(pageTextScriptForPacks("zh", packs) + "\n" + pageClientScript("schedule"), {
+    HTMLElement: Box, window: {}, document: { documentElement: {}, createElement: () => panel }, crypto, AbortController, setTimeout, clearTimeout, queueMicrotask,
+  }) as (host: object) => void;
   const bridge = itemTabs(SCHEDULE_PLUGIN_ID), now = new Date().toISOString();
   const sources = ["Announcements", sourceLimit, "来源" + sourceLimit].map((title, index) => ({
     id: "s" + index, title, source: { provider_id: FEED_PLUGIN_ID }, origin: { title: "Sources" }, when: { every_minutes: 30 }, next_at: null,
@@ -67,7 +72,7 @@ async function schedule(ctx: TestContext, host: object = {}) {
       return ref.capability_id === "schedule.others.read" ? { items: sources, issues: [] } : { item: items.find(item => item.id === input.id) };
     },
     ...host,
-  } as unknown as Parameters<typeof scheduleClient>[0]);
+  });
   await setImmediate();
   return { ...bridge, page, list, panel, sources, items };
 }

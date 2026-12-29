@@ -283,6 +283,7 @@ export function conversationDirectory(opts: DirectoryOptions) {
           for (const id of items) matches.add(id); if (more) paint();
         });
       } catch (err) { if (request.signal.aborted) return; searchError = err; }
+      if (request.signal.aborted) return;
       searchRequest = undefined; rows.removeAttribute("aria-busy"); paint();
     }, 200);
   };
@@ -295,6 +296,7 @@ export function conversationDirectory(opts: DirectoryOptions) {
       await readCursorPages<AssistantWork>(cursor => api("/works?archived=true" + (cursor ? "&cursor=" + encodeURIComponent(cursor) : ""), "GET", undefined, undefined, request.signal),
         items => { if (request.signal.aborted) return false; history!.push(...items); });
     } catch (reason) { if (request.signal.aborted) return; history = []; historyError = reason; }
+    if (request.signal.aborted) return;
     historyRequest = undefined; paint();
   };
   const find = (on: boolean) => { create.hidden = on; input.hidden = !on; search.replaceChildren(glyph(on ? "x" : "search")); search.setAttribute("aria-expanded", String(on)); if (!on) { clearSearch(); input.value = ""; paint(); } };

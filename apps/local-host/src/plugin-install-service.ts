@@ -94,6 +94,8 @@ export interface PluginInstallPorts {
   installInProject(projectId: string, release: InstalledRelease, assertCurrent?: () => void, complete?: () => void, beforeInstall?: () => void, trial?: PluginTrialSource | null): Promise<void>;
   /** The person's agreement that better versions of what they are trying come by themselves (`plugin-trial.ts`). */
   trials?: TrialConsent;
+  /** Whether something of the plugin's is being waited for now: a version nobody pressed for takes its place once nothing is. */
+  underWay?(pluginId: string): Promise<{ readonly ended: Promise<void> } | undefined>;
   /** The installation goes on as it is, no longer a trial. */
   endTrial?(projectId: string, record: PluginInstanceRecord, assertCurrent: () => void): Promise<void>;
   /** Starts it again in this project, or with `everywhere` in every open one, so it runs with what it now holds. */
@@ -705,6 +707,7 @@ export class PluginInstallService {
       preview: (bundle, trial) => buildInstallPreview(ports, { bundle: bundle as Record<string, unknown>, trial }, who),
       install: (held, assertOpen) => confirmHeld(ports, held, undefined, assertOpen),
       installRelease: release => ports.installInProject(who.project_id, release),
+      underWay: async pluginId => ports.underWay?.(pluginId),
     }, input);
   }
 

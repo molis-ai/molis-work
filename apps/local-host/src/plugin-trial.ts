@@ -143,6 +143,8 @@ export interface TrialRenewalPorts<Held> {
   preview(bundle: unknown, source: PluginTrialSource): Promise<Held & Previewed>;
   install(held: Held, assertOpen: () => void): Promise<unknown>;
   installRelease(release: InstalledRelease): Promise<void>;
+  /** Something of the plugin's is being waited for; `ended` resolves as soon as one such call is over. */
+  underWay(pluginId: string): Promise<{ readonly ended: Promise<void> } | undefined>;
 }
 
 const failedVersion = (failure: unknown): ActionError => failure instanceof ActionError ? failure
@@ -150,10 +152,22 @@ const failedVersion = (failure: unknown): ActionError => failure instanceof Acti
 
 const WORKING: ReadonlySet<PluginInstanceRecord["state"]> = new Set(["running", "crashed"]);
 
+/**
+ * Replacing a plugin ends whatever runs in it, and this time nobody chose the moment: what the person is in the middle of finishes first. It is
+ * waited for with the installation let go, so that switching it off or uninstalling it meanwhile is never held up by it.
+ */
 export async function renewTrial<Held>(ports: TrialRenewalPorts<Held>, input: TrialRenewal): Promise<TrialRenewalResult> {
+  const consented = ports.consent.watch(input.plugin_id, input.source);
+  for (;;) {
+    const result = await attempt(ports, input, consented);
+    if (!("ended" in result)) return result;
+    await result.ended;
+  }
+}
+
+async function attempt<Held>(ports: TrialRenewalPorts<Held>, input: TrialRenewal, consented: () => void): Promise<TrialRenewalResult | { readonly ended: Promise<void> }> {
   const { plugin_id, source, expected } = input, { packages } = ports;
   return packages.withInstallation(plugin_id, async () => {
-    const consented = ports.consent.watch(plugin_id, source);
     const changed = () => new ActionError("actions.provider_changed", "The plugin on trial changed", { text_key: "workbench.installed.error.changed" });
     /** Asked before the change and again at every step of it: the trial, the agreement and the work behind it all still stand. */
     const stands = () => {
@@ -174,6 +188,8 @@ export async function renewTrial<Held>(ports: TrialRenewalPorts<Held>, input: Tr
     if (held.digest === prior.package_digest) return { status: "replaced", package_digest: held.digest };
     const added = trialAdditions(before.packaged.manifest, held.pkg.manifest, held.view);
     if (added.length) return { status: "asks_more", added };
+    const calls = await ports.underWay(plugin_id);
+    if (calls) return calls;
     stands();
     try {
       await ports.install(held, stands);

@@ -1,7 +1,6 @@
 import { lstat, readdir, readFile, realpath } from "node:fs/promises";
 import { join } from "node:path";
 import { inside } from "@molis-ai/molis-work-plugin-cli/bundle";
-import { studioErrors } from "./build.js";
 
 // The draft's source as the person reads it. Only regular files inside the draft's real folder are listed or opened; a link is neither (C-03).
 
@@ -22,11 +21,9 @@ export async function listDraftFiles(root: string): Promise<StudioDraftFile[]> {
   return found.sort((left, right) => left.path < right.path ? -1 : 1);
 }
 
-/** One of the files the list names, whatever the caller wrote: a path that is not on it opens nothing. */
-export async function readDraftFile(root: string, path: string): Promise<string> {
-  const missing = () => studioErrors.file_missing("No such file in the draft", { key: "workbench.plugin-studio.error.file-missing" }, { path });
-  if (!(await listDraftFiles(root)).some(file => file.path === path)) throw missing();
+/** The text of one of the files the list names; null for anything else, whatever the caller wrote. */
+export async function readDraftFile(root: string, path: string): Promise<string | null> {
+  if (!(await listDraftFiles(root)).some(file => file.path === path)) return null;
   const base = await realpath(root), real = await realpath(join(root, path)).catch(() => null);
-  if (real === null || !inside(base, real)) throw missing();
-  return readFile(real, "utf8").catch(() => { throw missing(); });
+  return real === null || !inside(base, real) ? null : readFile(real, "utf8").catch(() => null);
 }

@@ -530,7 +530,11 @@ export function pluginStudioActionProvider(home: string, personalPartitionRoot: 
     })),
     defineAction(pluginStudioActions.filesRead, async (_caller, input) => {
       const { draft: root } = drafts.folders(drafts.get(input.build_uuid).build_uuid);
-      return { files: await listDraftFiles(root), ...(input.path === undefined ? {} : { text: await readDraftFile(root, input.path) }) };
+      const files = await listDraftFiles(root);
+      if (input.path === undefined) return { files };
+      const text = await readDraftFile(root, input.path);
+      if (text === null) throw studioErrors.file_missing("No such file in the draft", { key: "workbench.plugin-studio.error.file-missing" }, { path: input.path });
+      return { files, text };
     }),
     defineAction(pluginStudioActions.qaPerson, async (caller, input) => {
       const { build_uuid } = drafts.get(input.build_uuid), { version, requirements } = stateOf(build_uuid);

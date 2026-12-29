@@ -30,7 +30,7 @@ test("S-studio-sandbox-contained: the plan is saved by the creation assistant in
   assert.deepEqual([state.plan!.options.map(({ title }) => title), state.chosen], [["By trip", "By month"], {}]);
   // Nobody picks for the person, whatever they say they are.
   for (const audience of ["agent", "mcp", "workflow"] as const) {
-    await assert.rejects(world.call("plan.choose", { build_uuid: draft, option: "o1" }, { ...world.person, audience, principal: simulatedPrincipal(audience, `${audience}:x`), permissions: [...PLUGIN_STUDIO_PERMISSIONS] }), audience);
+    await assert.rejects(world.call("plan.choose", { build_uuid: draft, option: "o1" }, { ...world.person, audience, principal: simulatedPrincipal(audience, `${audience}:x`), permissions: [...PLUGIN_STUDIO_PERMISSIONS] }), { code: "actions.forbidden" }, audience);
   }
   await assert.rejects(world.call("plan.choose", { build_uuid: draft, option: "o9" }), { code: "plugin_builder.plan_changed" });
   assert.deepEqual((await world.call<StudioPlanState>("plan.choose", { build_uuid: draft, option: "o2" })).chosen, { option: "o2" });
@@ -70,7 +70,7 @@ test("S-studio-sandbox-contained: going back to an earlier build stops the team 
   const { builds } = await world.call<{ builds: StudioKeptBuild[] }>("builds.list", { build_uuid: draft });
   assert.deepEqual(builds.map(({ words, version }) => [words, version === first]), [["Change it", false], ["Make it", true]]);
   // Only the person goes back.
-  await assert.rejects(world.call("builds.restore", { build_uuid: draft, version: first }, { ...world.person, audience: "mcp", principal: simulatedPrincipal("mcp", "mcp:x") }));
+  await assert.rejects(world.call("builds.restore", { build_uuid: draft, version: first }, { ...world.person, audience: "mcp", principal: simulatedPrincipal("mcp", "mcp:x") }), { code: "actions.forbidden" });
   const back = await world.call<StudioBuildResult>("builds.restore", { build_uuid: draft, version: first });
   assert.deepEqual([back.ok, back.version], [true, first]);
   release();

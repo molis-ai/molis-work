@@ -134,6 +134,32 @@ test("S-plugin-trial a version that does not start costs nothing: the one before
   assert.equal((await h.renew(h.version("3"))).status, "replaced", "the next version is not held back by the failed one");
 });
 
+test("S-plugin-trial what the person is in the middle of finishes before the version under it is replaced", slow, async t => {
+  const h = await trialHome(t);
+  // Adding a note takes a while here, as asking a model or another service does.
+  // It says that it runs beside other calls, or everything of the space would wait in line behind it, whatever a renewal does.
+  const takesTime: Change = (files, manifest) => { for (const { action } of manifest.actions ?? []) (action as { scheduling?: string }).scheduling = "concurrent"; files["index.mjs"] = files["index.mjs"]!.replace("handle: (_caller, input) => {", "handle: async (_caller, input) => {\n        await new Promise(done => setTimeout(done, 1500));"); };
+  await h.agree(h.version("1", takesTime));
+  await h.notes("notes.list");
+  const add = (text: string) => h.notes("notes.add", { text }).then(value => ({ value }), (error: unknown) => ({ error }));
+  const adding = add("in the middle");
+  await new Promise(resolve => setTimeout(resolve, 300));
+  assert.equal((await h.renew(h.version("2", takesTime))).status, "replaced");
+  assert.deepEqual(await adding, { value: true });
+  assert.deepEqual(await h.notes("notes.list"), [{ id: "1", text: "in the middle" }]);
+  // While it waits, switching the plugin off is not held up, and what the person switched off is not replaced.
+  const again = add("switched off under it"), before = h.record().package_digest;
+  await new Promise(resolve => setTimeout(resolve, 300));
+  const renewing = h.renew(h.version("3", takesTime)).then(({ status }) => status, (error: ActionError) => error.code);
+  await new Promise(resolve => setTimeout(resolve, 200));
+  const asked = Date.now(), off = await h.f.request(h.home + "/api/plugin-trust/installed/disable", { method: "POST", body: { plugin_id: ID } });
+  assert.equal(off.status, 200, await off.clone().text());
+  assert.ok(Date.now() - asked < 900, `switched off after ${Date.now() - asked} ms`);
+  assert.equal(await renewing, "plugin.state_invalid");
+  assert.equal(h.record().package_digest, before);
+  await again;
+});
+
 test("S-plugin-trial taken back is taken back: no agreement, or one taken back and given again meanwhile, replaces nothing", slow, async t => {
   const h = await trialHome(t);
   await h.agree(h.version("1"));

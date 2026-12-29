@@ -38,6 +38,7 @@ export function createTestSourcePull(options: SourcePullPortOptions = {}): TestS
         return runWithLocale("zh", () => connector.pullConfigured(request, run(options)));
       },
       async open() { throw new Error("unexpected account"); },
+      async verifyDelivery() { throw new Error("unexpected account"); },
       async adapt() { throw new Error("unexpected account"); },
       async accounts() { return {}; },
     },

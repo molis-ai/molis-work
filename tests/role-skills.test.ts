@@ -218,7 +218,8 @@ test("P1-04: AssistantService.send({ auto_skills: false }) omits role-skills fro
   const selected = await service.send({ text: "查看会议记录", request_id: "scene-skills" }, { project_ref: h.reference });
   await until(async () => (await service.read(selected.work.work_id)).work.state === "completed", "scene skills round");
   const selectedSkills = wireMaterials(requests.at(-1)!).find(item => item.material_id === "role-skills");
-  assert.ok(!normalRoleSkills.text.includes(extra.id) && selectedSkills?.text.includes(extra.id), "the next round sees the selected method");
+  assert.ok(selectedSkills, "the round includes its assembled skills");
+  assert.ok(!normalRoleSkills.text.includes(extra.id) && selectedSkills.text.includes(extra.id), "the next round sees the selected method");
   assert.ok(!selectedSkills.text.includes(extra.body), "the method body stays on demand");
 
   // Round with auto_skills: false in a fresh work: role-skills is omitted from frozen materials and model context.

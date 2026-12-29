@@ -61,10 +61,18 @@ test("SDIR-06 SDIR-07 a skill wall becomes a reading list on demand and assignme
   await page.click('[data-kit-act="state-filter"][data-kit-v="manual"]');
   assert.ok(await page.evaluate("!!document.querySelector('.kit-row') && [...document.querySelectorAll('.kit-row')].every(row => row.querySelector('[data-mode=manual]'))"));
   const moving = await page.evaluate(`(() => {
-    document.querySelector(".kit-row").click();
-    return document.getAnimations().some(a => a.id === "kit-title" && a.effect.target.textContent === document.querySelector(".kit-rail [aria-current] strong").textContent);
+    const card = document.querySelector(".kit-row");
+    const start = card.querySelector("strong").getBoundingClientRect().top;
+    card.click();
+    const title = document.querySelector(".kit-rail [aria-current] strong");
+    const flight = document.getAnimations().find(a => a.id === "kit-title" && a.effect.target.textContent === title.textContent);
+    if (!flight) return false;
+    const halfway = flight.effect.getTiming().duration / 2;
+    for (const effect of document.querySelector("[data-kit-body]").getAnimations({ subtree: true })) effect.currentTime = halfway;
+    const y = flight.effect.target.getBoundingClientRect().top;
+    return getComputedStyle(title).opacity === "0" && y < start && y > title.getBoundingClientRect().top;
   })()`);
-  assert.equal(moving, true, "the selected title travels into the directory");
+  assert.equal(moving, true, "the title only appears once while travelling to the directory");
   await page.click("[data-kit-act=up]");
   assert.equal(await page.evaluate("document.querySelector('.kit-states [aria-pressed=true]').dataset.kitV"), "manual");
   await page.click('[data-kit-act="state-filter"][data-kit-v="all"]');

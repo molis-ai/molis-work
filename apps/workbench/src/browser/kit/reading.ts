@@ -26,7 +26,14 @@ export function changeReading(body: HTMLElement, draw: () => void, next: boolean
   const still = document.documentElement.hasAttribute("data-craft-still") || matchMedia("(prefers-reduced-motion: reduce)").matches;
   const before = !still && Boolean(rail) !== next ? titles(body, rail) : undefined;
   const retained = rail?.scrollTop ?? 0;
-  body.querySelector(".kit-motion")?.remove();
+  const previous = body.querySelector(".kit-motion");
+  if (previous) {
+    previous.remove();
+    // A second click can reuse the rail before the first transition has finished.
+    for (const effect of rail?.getAnimations({ subtree: true }) ?? []) {
+      if (effect.id === "kit-reveal") effect.cancel();
+    }
+  }
   draw();
   const current = body.querySelector<HTMLElement>(".kit-rail");
   const active = current?.querySelector<HTMLElement>("[aria-current]");
@@ -46,6 +53,7 @@ export function changeReading(body: HTMLElement, draw: () => void, next: boolean
     const layer = document.createElement("div");
     layer.className = "kit-motion";
     layer.setAttribute("aria-hidden", "true");
+    const arrival = duration * .85;
     for (const [key, { box, title }] of titles(body, current)) {
       const start = before.get(key)?.box;
       if (!start) continue;
@@ -55,12 +63,14 @@ export function changeReading(body: HTMLElement, draw: () => void, next: boolean
       Object.assign(copy.style, { left: box.left - frame.left + "px", top: box.top - frame.top + "px", width: box.width + "px",
         fontSize: style.fontSize, lineHeight: style.lineHeight, fontWeight: style.fontWeight });
       layer.append(copy);
+      // Only the moving copy is visible until it reaches the title's final position.
+      title.animate([{ opacity: 0 }, { opacity: 0 }], { id: "kit-reveal", duration: arrival });
       copy.animate([{ transform: `translate(${start.left - box.left}px,${start.top - box.top}px) scale(${next ? 1.2 : .84})` },
-        { transform: "none" }], { id: "kit-title", duration, easing });
+        { transform: "none" }], { id: "kit-title", duration: arrival, easing });
     }
     body.append(layer);
     const remove = () => layer.remove();
-    void layer.animate([{ opacity: 1 }, { opacity: .95, offset: .5 }, { opacity: 0 }], { duration }).finished.then(remove, remove);
+    void layer.animate([{ opacity: 1 }, { opacity: 0 }], { duration: arrival, easing: "step-end", fill: "forwards" }).finished.then(remove, remove);
     const list = current ?? body.querySelector(".kit-rows");
     list?.animate([{ opacity: 0 }, { opacity: 1 }], { duration: duration * .55, delay: duration * .42, easing, fill: "backwards" });
   }

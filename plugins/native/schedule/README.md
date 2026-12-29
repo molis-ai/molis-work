@@ -6,9 +6,9 @@ Package name: `@molis-ai/molis-work-plugin-schedule`. An internal workspace pack
 
 ## A typical call
 
-The page or the Assistant calls `schedule.tasks.create` with `at` or `repeat`. Schedule stores the task and registers it with `services.due`. When it is due, the platform wakes this plugin in the relevant partition (`onDue`). Schedule invokes `assistant.scheduled.run` and saves the conversation ID. The page reads the status and latest reply from the Assistant. Editing a time or repeat rule re-enables an inactive task. Editing only the name or instructions leaves its state unchanged.
+The workbench calls `schedule.tasks.create_on_page` with a request ID and either `at` or `repeat`. The Assistant and other approved callers use `schedule.tasks.create`. Schedule stores the task and registers it with `services.due`. When it is due, the platform wakes this plugin in the relevant partition (`onDue`). Schedule invokes `assistant.scheduled.run` and saves the conversation ID. The page reads the status and latest reply from the Assistant. Editing a time or repeat rule re-enables an inactive task. Editing only the name or instructions leaves its state unchanged.
 
-For a task described in one sentence, `schedule.sentence.read` uses the default text model to suggest a name, instructions, and time. The page previews them for confirmation before calling `schedule.tasks.create`. With no model, the page opens the form directly. If the model returns a missing, invalid or conflicting time, the form retains the task text for manual scheduling.
+For a task described in one sentence, `schedule.sentence.read` uses the default text model to suggest a name, instructions, and time. The page previews them for confirmation before calling `schedule.tasks.create_on_page`. With no model, the page opens the form directly. If the model returns a missing, invalid or conflicting time, the form retains the task text for manual scheduling.
 
 `schedule.others.read` delegates to `automatic.read` with the caller’s permissions. It lists workflows, recurring source updates and conversation follow-ups. Owners can offer `automatic.stop` through `schedule.others.stop`. Edit or restart a task in the plugin that owns it. The page delegates project-wide pauses to `automatic.hold` through `schedule.others.hold`.
 
@@ -37,7 +37,7 @@ Workspace dependencies: `@molis-ai/molis-work-contracts`, `@molis-ai/molis-work-
 
 ## Development requirements
 
-- Owns: what is to be done and when (`schedule_tasks`), one row for each time that came (`schedule_runs`), and the notices still to be handed over (`schedule_pending_notifications`).
+- Owns: what is to be done and when (`schedule_tasks`), local creation receipts (`schedule_creations`), one row for each time that came (`schedule_runs`), and the notices still to be handed over (`schedule_pending_notifications`).
 - Does not own: the clock, repeat arithmetic, the conversation a time opened, the times other plugins keep, people's reminders.
 - Public entry: `@molis-ai/molis-work-plugin-schedule` (`src/index.ts`, exported through `dist`; do not import deeply into `src/`); contract `@molis-ai/molis-work-contracts/platform/plugin`.
 - Depends on: `@molis-ai/molis-work-contracts`, `@molis-ai/molis-work-plugin-sdk`. This package uses Runtime services through contracts and does not import another plugin's implementation ([package boundary rules](../../../docs/system/PACKAGE-BOUNDARIES.md) section 1).
@@ -48,7 +48,8 @@ Workspace dependencies: `@molis-ai/molis-work-contracts`, `@molis-ai/molis-work-
   - What Schedule would not hear of otherwise (a missed time, a run cut off) is caught by the platform's reserved refresh (`OVERVIEW_REFRESH_ENTRY_KEY`), kept for just after the first of them.
   - A missed time (`RUN_MISSED_GRACE_MS`, 10 minutes) is never made up. It is read from the registry (`services.due.missed`) and shown among the runs; nothing about it is stored here.
   - The person is told under two kinds (`notifications.channels`): `done` and `failed`, which takes in a missed time. How a conversation ended is told by the Assistant under these kinds (`tell` of `assistant.scheduled.run`); one that never opened, and the times missed since a task last ran, as one notice, are told here.
-  - A failure is stored as the dictionary key its owner sent, when Schedule may name that key (`pluginMayNameTextKey`); other words are not kept. Every failure of its own is an `ActionError` with the code `schedule.invalid` or `schedule.not_found`.
+  - A failure is stored as the dictionary key its owner sent, when Schedule may name that key (`pluginMayNameTextKey`); other words are not kept. Invalid task data and missing tasks use `schedule.invalid` and `schedule.not_found`. A missing or spent creation token returns `actions.missing`. A task that changed, ran or missed a run returns `actions.conflict`.
+  - Only the person who created a task on the page can undo it with `schedule.tasks.discard`. The first create returns a one-use token. A retry returns the current task without another token. The local token and revision stay on this device. Editing the task, starting a run or missing one prevents undo. A refused undo never falls through to permanent deletion.
   - The page asks for confirmation before permanently deleting a task (C-08). Deletion clears run history and pending notifications. The Assistant retains conversations already opened.
   - There is no limit on how many tasks are kept, nor on how far ahead a time may be.
 - Personal-space sync can carry tasks. On the receiving device they arrive turned off; the registry's entries and the runs are not copied.

@@ -6,7 +6,7 @@ import type { AgentActionReviewControl, AgentDelegatedWork, AgentDelegation, Age
 import { agentErrors } from "../errors.js";
 import { boardsOf, checked, endedAs, followUps, handoutChanged, handoutOf, handoutRequest, inHandoutEffect, lastEnded, newPartStep, openSteps, partSteps, permissionOf, personsOwn, personStep, standsAs, theirOwn, unstartedOf } from "./parts.js";
 import type { DispatchConversation, DispatchScene } from "./port.js";
-import { holdPermit, openThere, permitAgain, permitFor, placeOf, roleNamed } from "./hand-over.js";
+import { assertLooks, holdPermit, openThere, permitAgain, permitFor, placeOf, roleNamed } from "./hand-over.js";
 import { DispatchReturns, partReply } from "./returns.js";
 import { writesOf } from "./part-writes.js";
 import { DispatchStarts } from "./starts.js";
@@ -172,8 +172,8 @@ export class Dispatches {
     throw refusal.missing();
   }
 
-  /** The tools a round of `parent` hands work out with. One that was handed out itself hands nothing on. */
-  tools(parent: DispatchConversation): AgentDelegation | undefined {
+  /** The tools a round of `parent` hands work out with. One that was handed out itself hands nothing on. `looks`: the round may change nothing (`AgentDelegation.looking`). */
+  tools(parent: DispatchConversation, looks?: true): AgentDelegation | undefined {
     if (parent.handed_on) return undefined;
     const { scene, starts, returns } = this;
     // Its board is opened just before its first round, after these tools were given to it.
@@ -202,7 +202,7 @@ export class Dispatches {
         ...(question ? { information: question.information } : {}), ...(reply?.text ? { reply: reply.text } : {}), ...(writes.length ? { writes } : {}),
         follow_ups: followUps(steps), ...facts?.shown, ...(part.taken_back ? { taken_back: true } : {}) };
     };
-    return {
+    const tools: AgentDelegation = {
       ...(scene.facts ? { itemized: true as const } : {}),
       ...(scene.takers ? { permit: async (input, signal) => {
         if ("work_id" in input) {
@@ -242,7 +242,7 @@ export class Dispatches {
         try {
           assertCurrent();
           await starts.assign(from, part, { node_id, part_id: part.id, title: input.title, acceptance: input.acceptance, role: part.role?.id ?? null, ...(original ? { told_inputs: original.said.map(({ input_id }) => input_id) } : {}), ...(instruction_run ? { instruction_run, instruction_session: session_id } : {}), ...(there && permit?.once ? { let_once: true as const } : {}), ...(alone_in ? { alone_in } : {}), ...(input.call_id ? { calls: [{ ...(instruction_run ? { run_id: instruction_run } : {}), call_id: input.call_id, node_id }] } : {}) },
-            { node_id, title: part.title, under }, { ...(original ? { original } : {}), brief: input.brief, acceptance: input.acceptance, materials: input.materials ?? [], ...(kept ? { scene: kept } : {}) }, assertCurrent);
+            { node_id, title: part.title, under }, { ...(original ? { original } : {}), brief: input.brief, acceptance: input.acceptance, materials: input.materials ?? [], ...(kept ? { scene: kept } : {}), ...(looks ? { looks } : {}) }, assertCurrent);
         } catch (error) {
           // A part that never started leaves nothing behind, also where the round was stopped meanwhile: that takes back what nobody began, and lets nothing out (C-09).
           if (scene.startOf(part, handoutRequest(node_id)) !== "none") throw error;
@@ -318,7 +318,7 @@ export class Dispatches {
         const node_id = steps.length ? `${handout.node_id}.f${used + 1}` : handout.node_id;
         try {
           const called = scene.latestRun(from), run_id = called ? { run_id: called } : {};
-          await starts.assign(from, part, { ...handout, ...(original ? { told_inputs: [...handout.told_inputs ?? [], ...original.said.map(({ input_id }) => input_id)] } : {}), ...(call_id ? { calls: [...handout.calls ?? [], { ...run_id, call_id, node_id }] } : {}), ...(leave?.once ? { let_once: true as const } : {}), ...(called ? { called_by: { session_id, run_id: called } } : {}) }, { node_id, under, title: part.title }, { ...(original ? { original } : {}), brief: text, materials: [] }, assertCurrent);
+          await starts.assign(from, part, { ...handout, ...(original ? { told_inputs: [...handout.told_inputs ?? [], ...original.said.map(({ input_id }) => input_id)] } : {}), ...(call_id ? { calls: [...handout.calls ?? [], { ...run_id, call_id, node_id }] } : {}), ...(leave?.once ? { let_once: true as const } : {}), ...(called ? { called_by: { session_id, run_id: called } } : {}) }, { node_id, under, title: part.title }, { ...(original ? { original } : {}), brief: text, materials: [], ...(looks ? { looks } : {}) }, assertCurrent);
         } catch (error) {
           if (scene.startOf(part, handoutRequest(node_id)) === "none") await inHandoutEffect(adapter, NO_CHECK, () => boards.end({ taskboard_id: board, node_id, note: "Follow-up failed to start", if_ready: true }));
           throw error;
@@ -332,6 +332,14 @@ export class Dispatches {
         return view(scene.conversation(id) ?? part, boards.handouts.of(session_id).find(one => one.part_id === id) ?? handout, await boards.read(board));
       },
     };
+    if (!looks) return scene.takers ? { ...tools, looking: () => this.tools(parent, true)! } : tools;
+    const may = (to: { readonly role: string | undefined } | { readonly work_id: string }) => assertLooks(scene, now(), "role" in to ? to : { part: scene.conversation(to.work_id) });
+    return { ...tools, looks,
+      permit: async (input, signal) => { await may(input); return tools.permit!(input, signal); },
+      start: async (input, signal) => { await may({ role: input.role }); return tools.start(input, signal); },
+      follow_up: async (id, ...more) => { await may({ work_id: id }); return tools.follow_up(id, ...more); },
+      inform: async (id, ...more) => { await may({ work_id: id }); return tools.inform!(id, ...more); },
+      stop: async (id, signal) => { await may({ work_id: id }); return tools.stop(id, signal); } };
   }
 }
 

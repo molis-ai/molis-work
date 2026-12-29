@@ -750,6 +750,10 @@ export interface AgentDelegation {
    */
   permit?(input: AgentHandoutInput & { role: string; folder?: string } | { work_id: string; text: string }, signal?: AbortSignal): Promise<AgentHandoutPermit | undefined>;
   stop(workId: string, signal?: AbortSignal): Promise<AgentDelegatedWork>;
+  /** The same for a round whose role changes nothing: a part goes only to a role another plugin declares to read only, and is told more, answered or stopped only while it works so there. Absent, such a round hands nothing on. */
+  looking?(): AgentDelegation;
+  /** It is that one (`looking`). */
+  readonly looks?: true;
 }
 
 /**

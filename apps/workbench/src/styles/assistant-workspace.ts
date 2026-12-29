@@ -135,7 +135,7 @@ html body.immersive-workbench[data-assistant-max] {
     & [data-assistant-block=references] .assistant-tile { display:grid; align-items:center; grid-template-columns:18px minmax(0,1fr); gap:0 8px; padding:5px 0; box-shadow:none }
     & [data-assistant-block=references] .assistant-glyph { grid-row:span 2 }
     & [data-assistant-block=references] .assistant-item-sub { grid-column:2 }
-    & [data-assistant-block=references] .assistant-glyph { color:var(--accent); background:none; width:18px }
+    & [data-assistant-block=references] .assistant-glyph { color:var(--accent-strong); background:none; width:18px }
     & [data-assistant-block=references] .assistant-item-title { font-weight:500; font-size:13px }
     & [data-assistant-block=references] .assistant-item-sub { font-size:11px }
     &[data-layout=drawer][data-side=open] .assistant-side { position:absolute; inset:0 0 calc(-1 * var(--talk-foot)) auto; width:min(330px,94%); margin:0; padding:12px 21px 24px; border-radius:18px 0 0 18px; background:var(--paper); box-shadow:var(--lift-3) }
@@ -172,7 +172,7 @@ html body.immersive-workbench[data-assistant-max] {
   & .assistant-panel[data-posting] ~ .talk-unsent, & [data-assistant-island][data-receiver=page] > .talk-unsent { display:none }
   & .talk-unsent p { flex:0 1 auto; min-width:0; margin:0; padding-top:4px; text-align:center; overflow-wrap:anywhere }
   & .talk-unsent .mw-failure-actions { display:contents }
-  & .talk-unsent .mw-btn { display:inline-flex; min-height:20px; padding:0 5px; border:0; color:var(--accent); background:none; box-shadow:none; font-size:13px; font-weight:500 }
+  & .talk-unsent .mw-btn { display:inline-flex; min-height:20px; padding:0 5px; border:0; color:var(--accent-strong); background:none; box-shadow:none; font-size:13px; font-weight:500 }
   & .talk-unsent .mw-btn:hover { background:var(--nav-hover) }
   & .talk-unsent [data-molis-call-id] { display:flex; margin:4px auto 0; color:var(--muted); font-weight:400 }
   & .talk-unsent:not([data-diagnostics]) [data-molis-call-id] { display:none }

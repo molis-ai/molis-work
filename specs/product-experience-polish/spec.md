@@ -44,6 +44,7 @@
    - 扩展 `host.showToast(message, options?)` 至唯一宿主 `.mw-toast` 队列（继承 `placement.ts` 控件避让逻辑，底距统一 `calc(var(--helm-h) + 14px)`），淘汰 `settings-plugins`、`account-menu`、`issues`、`workflows`、`work-brief` 与灵光 `.lingguang-note` 等各自独立实现；
    - 三档规范时长与无障碍：纯确认 `2800ms`（`role="status"`）、含撤销或后续动作 `6500ms`（悬停或聚焦暂停倒计时）、错误态 `role="alert"` + 单次 `mw-toast-nudge` 轻颤且不因单行 `nowrap` 截断；每次触发必清前序计时器。
 4. **统一五态自动保存模型与复制／回滚原语**：
+   - 第 91 批委托复验发现，组件板的自动保存示例在公共控件脚本载入前没有绑定。反馈页要等依赖就绪再初始化。勾上模拟失败并编辑后应显示失败、保留原文和重试入口，取消模拟并重试后应显示已保存。用 `tests/catalog-workspace.e2e.test.ts` 从实际页面复验。只改开发组件板，业务保存逻辑不变。
    - 在 `packages/plugin-sdk` 提供统一自动保存状态渲染：`idle`（静默隐退，常态不刷绿也不占位）→ `dirty`（中性灰「未保存」）→ `saving`（超 `250ms` 显微环「保存中…」）→ `saved`（轻闪 `640ms` 后 `2s` 淡回静默）→ `failed`（红色常驻 + 保留草稿 + 就地 `mw-btn--link`「重试」）。
    - 修复 `packages/design-system/src/browser/copy-feedback.ts` 硬编码中文默认值 `"已复制" / "复制失败"`，改为经 `globalThis.t` 读取双语键；提供 `optimisticToggle` 乐观开关失败回滚助手（失败自动弹回原值 + 解除禁用 + 区块内就地 `role="alert"`）。
 5. **共享控件与生成插件渲染器收口**：

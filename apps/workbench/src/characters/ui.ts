@@ -85,7 +85,7 @@ export const CHARACTERS_STYLES = `
 
   .characters-group-label { margin: 12px 10px 4px; font-size: 12px; font-weight: 500; color: var(--muted); }
   @container plugin-stage (max-width: 760px) { .characters-row { grid-template-columns: minmax(0, 1fr) 14px; } .characters-row-meta { grid-column: 1; justify-content: flex-start; } .characters-row-chevron { grid-row: 1; grid-column: 2; } }
-  .roles-link { color: var(--accent); font-size: 12px; text-underline-offset: 3px; }
+  .roles-link { color: var(--accent-strong); font-size: 12px; text-underline-offset: 3px; }
   .roles-inline { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
   .roles-drawer .mw-drawer__shell { display: flex; flex-direction: column; }
   .roles-drawer__head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }

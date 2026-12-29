@@ -269,6 +269,91 @@ test("S-agent-handover S-character-role-scope C-11 under a role that only reads,
   assert.deepEqual([(await runs()).length, (await h.parts(id)).length, (await h.read(id)).reviews], [1, 1, []]);
 });
 
+test("S-agent-handout S-13 what the person says while Coding is at work on a part goes into that round as they wrote it, and is kept there as passed on, not as said by them there", { timeout: 300_000 }, async t => {
+  const WORDS = "按钮别用蓝色，\n用「绿色」  ", working = Promise.withResolvers<void>(), held = Promise.withResolvers<void>();
+  t.after(() => held.resolve());
+  let part = "", heard = "";
+  const h = await chain(t, { assistant: [() => hand(), () => "交给 Coding 了。", () => ({ name: "follow-up-delegated-work", input: { work_id: part } }), said => { assert.match(said, /What the person said is with it now/u); return "转过去了。"; }, () => "都好了。"],
+    coding: [() => { working.resolve(); return held.promise.then(() => "先看到这里。"); }, said => { heard = said; return "按你说的改了。"; }] });
+  const id = await h.say("把登录页按钮改成蓝色");
+  await h.card(id);
+  assert.equal((await h.decide(id, "approve")).status, 200);
+  await working.promise;
+  await h.settled(id, 1);
+  part = (await h.parts(id))[0]!.work_id;
+  await h.say(WORDS, id);
+  await h.settled(id, 2);
+  held.resolve();
+  await h.settled(id, 3);
+  assert.equal(heard.replaceAll("\\", "").split(WORDS.replace("\n", "n")).length - 1, 1, "word for word, and once");
+  const [session] = await h.sessions(), { runs } = await h.api<{ runs: AgentRunView[] }>(`/api/plugins/${CODING}/sessions/${session!.session_id}`);
+  assert.deepEqual(runs.map(run => run.turns.filter(turn => turn.steer).map(({ text, steer }) => [text, steer!.source, steer!.original])), [[[WORDS, "host", undefined]]]);
+  assert.deepEqual([(await h.read(id)).reviews, (await h.parts(id)).length], [[], 1], "nothing more is asked, and it is the same part");
+});
+
+/** The person begins a round of their own in that Coding conversation, on Coding's page. */
+const theirsInCoding = (h: Awaited<ReturnType<typeof chain>>, session: string, text: string) => h.api(`/api/plugins/${CODING}/sessions/${session}/runs`,
+  { task: text, original_input: { input_id: randomUUID(), text }, intent: "execute", workspace_id: h.f.workspaceId, provider_id: "fixture", model_id: "fixture-model" });
+
+test("S-agent-handout what the person said for a part, and Coding was stopped before it read, is not carried into the round they begin there themselves", { timeout: 300_000 }, async t => {
+  const working = Promise.withResolvers<void>(), held = Promise.withResolvers<void>();
+  t.after(() => held.resolve());
+  let part = "";
+  const h = await chain(t, { assistant: [() => hand(), () => "交给 Coding 了。", () => ({ name: "follow-up-delegated-work", input: { work_id: part } }), () => "转过去了。"], coding: [() => { working.resolve(); return held.promise.then(() => "没人听见。"); }] });
+  const id = await h.say("把登录页按钮改成蓝色");
+  await h.card(id);
+  assert.equal((await h.decide(id, "approve")).status, 200);
+  await working.promise;
+  await h.settled(id, 1);
+  part = (await h.parts(id))[0]!.work_id;
+  await h.say("WORDS 按钮别用蓝色", id);
+  await h.settled(id, 2);
+  const { session_id } = (await h.sessions())[0]!, there = () => h.api<{ session: { queued_inputs?: unknown[] }; runs: AgentRunView[] }>(`/api/plugins/${CODING}/sessions/${session_id}`);
+  await h.api(`/api/plugins/${CODING}/sessions/${session_id}/control`, { run_id: (await there()).runs[0]!.ref.run_id, kind: "stop" });
+  await until(async () => (await there()).runs[0]!.phase === "stopped");
+  assert.deepEqual((await there()).session.queued_inputs ?? [], [], "nor does it wait there");
+  await theirsInCoding(h, session_id, "THEIRS 另外看看标题");
+  // Their own round holds the hand-out tools too.
+  const theirs = await until(async () => [...h.seen.assistant, ...h.seen.coding].map(({ messages }) => JSON.stringify(messages)).find(said => said.includes("THEIRS")));
+  assert.equal(theirs.includes("WORDS"), false);
+});
+
+test("S-agent-handout what the person says for a part goes into no round they have going on in Coding themselves, also while the part waits for its helper", { timeout: 300_000 }, async t => {
+  const held = Promise.withResolvers<void>(), mine = Promise.withResolvers<void>(), running = Promise.withResolvers<void>();
+  t.after(() => { held.resolve(); mine.resolve(); });
+  let part = "", answer = "", passed = false;
+  // Their own round holds the hand-out tools too, so what it says is told by its words.
+  const coding = (said: string): string | Promise<string> => {
+    if (said.includes("MIX_THE_PAINT") && !said.includes("登录页按钮改成蓝色")) return held.promise.then(() => "调好了。");
+    if (said.includes("THEIRS") && !said.includes("标题好了")) { running.resolve(); return mine.promise.then(() => "标题好了。"); }
+    return said.includes("调好了") ? "蓝色好了。" : "先等颜料。";
+  };
+  const either: Reply = said => {
+    if (said.includes("THEIRS")) return coding(said);
+    if (!said.includes("WORDS")) return "收到。";
+    if (!passed) { passed = true; return { name: "follow-up-delegated-work", input: { work_id: part } }; }
+    answer ||= said;
+    return "知道了。";
+  };
+  const h = await chain(t, { assistant: [() => hand(), ...Array.from({ length: 8 }, () => either)],
+    coding: [() => ({ name: "delegate-work", input: { subagent: { instruction: "MIX_THE_PAINT", idempotencyKey: "paint", background: true } } }), ...Array.from({ length: 8 }, () => coding)] });
+  const id = await h.say("把登录页按钮改成蓝色");
+  await h.card(id);
+  assert.equal((await h.decide(id, "approve")).status, 200);
+  await h.settled(id, 1);
+  part = (await h.parts(id))[0]!.work_id;
+  const { session_id } = (await h.sessions())[0]!, runs = async () => (await h.api<{ runs: AgentRunView[] }>(`/api/plugins/${CODING}/sessions/${session_id}`)).runs;
+  await until(async () => (await runs()).at(-1)?.phase === "completed");
+  await theirsInCoding(h, session_id, "THEIRS 另外看看标题");
+  await running.promise;
+  await h.say("WORDS 用绿色", id);
+  await h.settled(id, 2);
+  assert.match(answer, /What they said is kept for it as they wrote it/u);
+  mine.resolve();
+  await until(async () => (await runs())[1]?.phase === "completed");
+  assert.equal(JSON.stringify((await runs()).map(run => run.turns)).includes("WORDS"), false);
+});
+
 type Grant = { owner: string; id: string; expected: string; title: string; actor: string; project_id: string | null; changes: string[] };
 
 test("S-agent-handover C-08 a no hands nothing over, and 「以后都行」 stands for this project alone, is listed in Settings with who hands out, and is asked for again once taken back", { timeout: 300_000 }, async t => {

@@ -18,7 +18,8 @@ async function twoMatters(t: import("node:test").TestContext) {
   const guide = f.note("guide", OPENS), page = f.note("page", ENTERS);
   await f.put(guide, entry); await f.put(page, signup);
   const differ = (more: Partial<RelationSuggestRequest> = {}): RelationSuggestRequest => ({ kind: "affected", words: "开放时间不一致", a: { item_id: entry, subject: guide, quote: OPENS, mark: "18:30" }, b: { item_id: signup, subject: page, quote: ENTERS, mark: "18:00" }, ...more });
-  const kept = () => withHomeDatabase(f.home, MAINLINE_HOME_TABLES, ({ writer }) => JSON.stringify(writer.prepare("SELECT * FROM mainline_suggestions").all())) ?? "";
+  /** Without when it was found: a time of day may read like the times in the two sentences. */
+  const kept = () => withHomeDatabase(f.home, MAINLINE_HOME_TABLES, ({ writer }) => JSON.stringify(writer.prepare("SELECT relation_id, item_a, item_b, said FROM mainline_suggestions").all())) ?? "";
   return { ...f, entry, signup, guide, page, differ, kept };
 }
 

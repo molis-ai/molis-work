@@ -1,7 +1,7 @@
-import { createHash, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { AGENT_WORK_KIND, type PluginAgentClient, type PluginAgentRole } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { createPartitionStores } from "@molis-ai/molis-work-plugin-sdk";
+import { createPartitionStores, sha256Json } from "@molis-ai/molis-work-plugin-sdk";
 import { visibleCharacters, visibleText } from "@molis-ai/molis-work-plugin-sdk/visible-text";
 import { cutWithEllipsis } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { gitErrors, gitRefusal, gitSays, vcsUnavailable } from "./errors.js";
@@ -211,7 +211,7 @@ export function gitPullFixes(platform: GitPlatform, pulls: ReturnType<typeof git
       const allowed = ({ branch, local }: Folder): void => { const block = branch === now.branch ? fixBlock(pull, { taker: shownAs(taker, workspaceId), local }) : "branch"; if (block) throw refuse(REFUSED[block]); };
       allowed(now);
       if (!pull.mine || pull.state !== "open") throw refuse("git.fix.error.gone");
-      const id = createHash("sha256").update(JSON.stringify([repository, number, asked.kind, asked.target])).digest("hex").slice(0, 40), works = await Promise.all(stores().read(store => store.all(repository, number)).map(workOf)), last = works.find(one => one.row.id === id);
+      const id = sha256Json([repository, number, asked.kind, asked.target]).slice(0, 40), works = await Promise.all(stores().read(store => store.all(repository, number)).map(workOf)), last = works.find(one => one.row.id === id);
       if (last && (last.work.state === "running" || last.work.state === "waiting")) return told(last, works, workspaceId, now);
       const { task, title, text } = await materialOf(workspaceId, pull, asked);
       const written = works.flatMap(one => one.wrote).filter(file => !file.mixed), request_id = randomUUID();

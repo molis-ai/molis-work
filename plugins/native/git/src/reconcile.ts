@@ -1,3 +1,4 @@
+import { sha256Json } from "@molis-ai/molis-work-plugin-sdk";
 import { createHash } from "node:crypto";
 import type { PluginReviewField, PluginReviewReconcileAnswer } from "@molis-ai/molis-work-contracts/platform/plugin-reviews";
 import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
@@ -117,7 +118,7 @@ export async function inspectOperation(context: GitReadContext, workspaceId: str
   const pushed = push !== undefined && push.addresses === 1 && wanted !== null && there === wanted;
   const fields = [...await standingFields(context, workspaceId, now, locked, start?.head), ...(push ? remoteField(push, there, wanted) : [])];
   return {
-    revision: createHash("sha256").update(JSON.stringify([workspaceId, now.digest, locked, there === undefined ? "unread" : there])).digest("hex"),
+    revision: sha256Json([workspaceId, now.digest, locked, there === undefined ? "unread" : there]),
     matches_before: start !== undefined && !locked && now.digest === start.digest && (push === undefined || push.addresses === 1 && there === push.tip),
     matches_after: start !== undefined && !locked && await asIntended(context, workspaceId, start, now, pushed),
     fields,

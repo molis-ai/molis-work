@@ -2,7 +2,7 @@ import { catalogueRoles, isSkillSource, pickedTextMaterial, promptBody, saysArch
 import type { AssistantBudgets } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
 import { type AssistantServicePorts, conversationOf, keptFromAi, readWorkSubject, type RoundMaterials, whereNow, workPartition } from "./assistant-service-shared.js";
 import { earlierAttachments } from "./assistant-earlier-attachments.js";
-import { firstDayOfWeek, localDate, zonedTimestamp, questionDraftMaterial } from "@molis-ai/molis-work-plugin-sdk";
+import { firstDayOfWeek, localDate, zonedTimestamp, questionDraftMaterial, actionReferenceOf } from "@molis-ai/molis-work-plugin-sdk";
 import { methodKey, roundMaterialId, type MethodHandoff, landingMaterials, formatPageContextLines, formatSentMaterialBlock, afterItsPage, afterItsRound, type Stood, isExternalSessionObject, type ReadMaterial, chunked, quoting } from "./assistant-external-sessions.js";
 import { agentPickReadsMaterials, agentTextMaterialContent, planTextMaterial, unreadMaterial, type AgentTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { findSubjectReaders, PERSONAL_SPACE_PROJECT_ID, type ActionSubjectContext, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -434,7 +434,7 @@ export class AssistantRoundMaterials {
       const title = material.title;
       if (!opener) throw assistantErrors.unsupported("Cannot verify reference", { key: "workbench.assistant-reference.cannot-check", args: { title } });
       const as = { for_model: true as const, audit_actor_id: `assistant:${work.work_id}` };
-      const opened = await actions.invoke({ capability_id: opener.capability_id, provider_id: opener.provider.provider_id }, { hit_id: material.reference.hit_id }, as)
+      const opened = await actions.invoke(actionReferenceOf(opener), { hit_id: material.reference.hit_id }, as)
         .catch((error: unknown) => {
           if (keptFromAi(error)) throw unreadPick(title, error);
           return { state: "unavailable" as const };

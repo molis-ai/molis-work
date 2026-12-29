@@ -1,3 +1,4 @@
+import { actionReferenceOf } from "@molis-ai/molis-work-plugin-sdk";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { bindActionClient, requireSynchronous, type ActionCallContext, type WorkExecutorRole } from "@molis-ai/molis-work-contracts/platform/actions";
 import { fencedMaterialText } from "@molis-ai/molis-work-contracts/platform/model-prompts";
@@ -57,7 +58,7 @@ export function workTakers({ localHost, homeDirectory, project }: WorkTakerPorts
       });
     },
     standing: (space, plugin_id) => there(space, plugin_id, async ({ provider: { roles, title, session_kind } }, { caller }) => {
-      const start = roles["run.start"], reference = { capability_id: start.capability_id, provider_id: start.provider.provider_id };
+      const start = roles["run.start"], reference = actionReferenceOf(start);
       return { title, session_kind, version: JSON.stringify([plugin_id, start.provider.plugin_install_id ?? null]), stoppedByPerson: () => false,
         assertCurrent: () => { requireSynchronous(caller.assert_authority_current?.(reference, start.action.permissions), "The taker's check must be synchronous"); } };
     }),

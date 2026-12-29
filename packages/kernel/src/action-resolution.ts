@@ -115,14 +115,7 @@ export function requireResolvedAction(resolution: ActionResolution): HostCapabil
 
 export function resolutionError(resolution: Exclude<ActionResolution, { kind: "found" }>): ActionError {
   if (resolution.kind === "ambiguous") return ambiguityError(resolution.candidates);
-  return actionErrorFromAvailability({
-    available: false,
-    code: resolution.code,
-    reason: resolution.reason,
-    ...(resolution.error_kind !== undefined ? { kind: resolution.error_kind } : {}),
-    ...(resolution.text_key !== undefined ? { text_key: resolution.text_key } : {}),
-    ...(resolution.text_args !== undefined ? { text_args: resolution.text_args } : {}),
-  });
+  return actionErrorFromAvailability(resolutionAvailability(resolution));
 }
 
 /**
@@ -156,10 +149,6 @@ export function resolutionAvailability(resolution: Exclude<ActionResolution, { k
       ...(resolution.text_args && { text_args: resolution.text_args }) };
 }
 
-export function actionKey(reference: ActionReference): string {
-  return `${reference.capability_id}`;
-}
-
 /**
  * One caller's directory looked up as `resolveAction` resolves the registry (batch 113 W1-f): a reference naming its provider finds that
  * row; one naming none finds the only row of that identity, and several providers name none of them (`actions.provider_ambiguous`).
@@ -173,11 +162,11 @@ export function actionDirectoryLookup(directory: readonly ActionView[]): (refere
     if (!byKey) {
       byKey = new Map();
       for (const row of directory) {
-        const rows = byKey.get(actionKey(row));
-        if (rows) rows.push(row); else byKey.set(actionKey(row), [row]);
+        const rows = byKey.get(row.capability_id);
+        if (rows) rows.push(row); else byKey.set(row.capability_id, [row]);
       }
     }
-    const rows = byKey.get(actionKey(reference)) ?? [];
+    const rows = byKey.get(reference.capability_id) ?? [];
     if (reference.provider_id !== undefined) {
       return rows.find(row => row.provider.provider_id === reference.provider_id)
         ?? rows.reduce<ActionView | undefined>((first, row) => !first || row.provider.provider_id < first.provider.provider_id ? row : first, undefined);

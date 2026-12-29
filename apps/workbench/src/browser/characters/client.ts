@@ -425,7 +425,7 @@ class RolesPage {
     this.roster = new RoleRoster(this.body);
     this.actions = characterActionClient({ q: find, request: this.request, changed: () => this.drawer.changed() });
     this.skills = characterSkillClient({ q: find, changed: () => this.drawer.changed() });
-    this.drawer = new RoleDrawer({ q, scope: this.scope, storage: "molis.characters.drafts:" + this.api, request: this.request, actions: this.actions, skills: this.skills, catalog: () => this.catalog,
+    this.drawer = new RoleDrawer({ q, scope: this.scope, api: this.api, request: this.request, actions: this.actions, skills: this.skills, catalog: () => this.catalog,
       reload: () => this.load(), note: text => this.note(text), failure: error => this.failure(error), landed: key => { this.ui.add = false; this.flash(key); },
       imported: (record, runnable) => { this.importing = record; this.imports.render(record); q("use-section").hidden = !runnable; } });
     this.imports = characterImportClient({ q, runtimeNames: JSON.parse(root.dataset.characterRuntimeNames ?? "{}") as Record<string, string>, request: this.request,
@@ -479,8 +479,7 @@ class RolesPage {
       fallback: say("workbench.characters.request-failed") });
 
   private noticeTarget(): { box: HTMLElement; inDrawer: boolean } {
-    const drawer = this.root.querySelector<HTMLDialogElement>("[data-character-drawer]");
-    const inner = drawer?.open ? drawer.querySelector<HTMLElement>("[data-character-drawer-notice]") : null;
+    const inner = this.root.querySelector<HTMLElement>("[data-character-drawer]:not([hidden]) [data-character-drawer-notice]");
     return inner ? { box: inner, inDrawer: true } : { box: this.q("notice"), inDrawer: false };
   }
 

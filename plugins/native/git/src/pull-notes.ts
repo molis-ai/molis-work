@@ -1,10 +1,9 @@
-import { createHash } from "node:crypto";
 import { ActionError, type ActionExecutionContext, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import { unattendedWorkId } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { PluginDatabase, PluginDatabaseTransaction, UnattendedUse } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { TrustedReviewOffer } from "@molis-ai/molis-work-contracts/services/project-approvals";
 import type { TextRef } from "@molis-ai/molis-work-contracts/platform/ui";
-import { createPartitionStores } from "@molis-ai/molis-work-plugin-sdk";
+import { createPartitionStores, sha256Json } from "@molis-ai/molis-work-plugin-sdk";
 import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { gitActions } from "./action-definitions.js";
 import { bestTaker, GITHUB_SLOT, pullId } from "./changes.js";
@@ -24,7 +23,7 @@ interface Watch { readonly on: boolean; readonly since: string; readonly version
 interface Row { readonly comment_id: string; readonly repository: string; readonly number: number; /** Why nothing was begun; none while it is being begun and once it was. */ readonly refused: GitReadText | null; /** The person knows how it ended. */ readonly told: boolean }
 type Note = { readonly id: string; readonly at: string };
 
-const versionOf = (account: string, executor: string): string => createHash("sha256").update(JSON.stringify([account, executor])).digest("hex").slice(0, 40);
+const versionOf = (account: string, executor: string): string => sha256Json([account, executor]).slice(0, 40);
 const notesIn = ({ comments, threads }: PullTalk): Note[] => [...comments, ...threads.filter(thread => !thread.resolved).flatMap(thread => thread.comments)].filter(message => message.note === "own");
 
 const watchIn = (db: PluginDatabaseTransaction): Watch | null => { const row = db.get("SELECT watch FROM git_note_watch WHERE one = 1", []); return row ? JSON.parse(String(row.watch)) as Watch : null; };

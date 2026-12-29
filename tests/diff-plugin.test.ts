@@ -21,16 +21,21 @@ import {
 } from "@molis-ai/molis-work-plugin-diff";
 import { pageClientScript } from "./fixtures/page-client-script.js";
 import { pageTextScript } from "./fixtures/page-text.js";
-import { compareHunks, compareTexts, countChangedLines, parseUnifiedDiff, renderDiff } from "@molis-ai/molis-work-plugin-sdk/diff-view";
+import { compareHunks, compareTexts, countChangedLines, hunkRows, parseUnifiedDiff, renderDiff } from "@molis-ai/molis-work-plugin-sdk/diff-view";
 import {
   DIFF_STEP_BUDGET,
   alignSplitRows,
-  reconstructSides,
+  joinLines,
   splitLines,
   textDiffRow,
 } from "@molis-ai/molis-work-plugin-sdk";
 import { person } from "./fixtures/home-runtime.js";
 import { diffPageText } from "./fixtures/diff-page-text.js";
+
+/** Both sides rebuilt from the steps, so a round trip can be asserted. */
+const reconstructSides = (ops: ReturnType<typeof compareTexts>["ops"]) => ({
+  before: joinLines(ops.filter(op => op.kind !== "insert").map(op => op.line)), after: joinLines(ops.filter(op => op.kind !== "delete").map(op => op.line)),
+});
 
 const WS = { workspace_id: "ws-1", name: "项目" };
 
@@ -268,7 +273,7 @@ test("hunk 头声明的行数必须和实际行数对得上", () => {
 test("缺尾换行的标记不算任何一侧的一行", () => {
   const hunks = parseUnifiedDiff("@@ -1 +1 @@\n-old\n\\ No newline at end of file\n+new\n");
   assert.equal(hunks.length, 1);
-  assert.deepEqual(countChangedLines(hunks), { added: 1, removed: 1 });
+  assert.deepEqual(countChangedLines(hunkRows(hunks)), { added: 1, removed: 1 });
 });
 
 test("diff 头之前的文件名行被忽略：路径只认变更集声明的那个", () => {

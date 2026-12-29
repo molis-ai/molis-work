@@ -4,33 +4,16 @@ import { isLoopbackHttpUrl } from "@molis-ai/molis-work-contracts/platform/loopb
 import { isPluginConnectionRecordKey } from "@molis-ai/molis-work-contracts/platform/plugin-connections";
 import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { type ConnectorAddressFacts, type ConnectorConnectionAuthMethod, type ConnectorConnectionRecord, type ConnectorConnectionState, type ConnectorConnectionView, connectorErrors } from "@molis-ai/molis-work-contracts/services/connector-host";
-import { rollbackPreservingError } from "@molis-ai/molis-work-plugin-sdk";
-import { homeTransaction, type openHomeSqliteDatabase, type HomeDatabaseResult } from "@molis-ai/molis-work-storage";
+import { homeTransaction, runImmediateTransaction, type openHomeSqliteDatabase, type HomeDatabaseResult } from "@molis-ai/molis-work-storage";
 import { HOST_CORE_CONNECTION_SERVICES } from "./integration-declarations.js";
 
 export type ConnectorsDatabase = ReturnType<typeof openHomeSqliteDatabase>;
 type Database = Pick<ConnectorsDatabase, "prepare" | "exec">;
 type Row = Record<string, unknown>;
 
-let nextConnectorSavepoint = 0;
-
-/** Runs `work` as one write: all of it or none (uses a nested SAVEPOINT when `db` is already inside a transaction). */
+/** Runs `work` as one write: all of it or none (nests when `db` is already inside a transaction). */
 export function inConnectorTransaction<T>(db: ConnectorsDatabase, work: () => T): T {
-  if (db.isTransaction) {
-    const savepoint = `molis_conn_sp_${++nextConnectorSavepoint}`;
-    db.exec(`SAVEPOINT ${savepoint}`);
-    try {
-      const result = work();
-      db.exec(`RELEASE SAVEPOINT ${savepoint}`);
-      return result;
-    } catch (error) {
-      rollbackPreservingError(error, () => {
-        if (db.isOpen && db.isTransaction) db.exec(`ROLLBACK TO SAVEPOINT ${savepoint}; RELEASE SAVEPOINT ${savepoint}`);
-      });
-      throw error;
-    }
-  }
-  return homeTransaction(db, work as () => HomeDatabaseResult<T>, "Connections");
+  return db.isTransaction ? runImmediateTransaction(db, work) : homeTransaction(db, work as () => HomeDatabaseResult<T>, "Connections");
 }
 
 // The `scope_id` a plugin's connection slot binding lives under in `connector_bindings` (S-57 and its X2 extension):

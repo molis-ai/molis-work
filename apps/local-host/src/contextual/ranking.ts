@@ -1,3 +1,4 @@
+import { actionReferenceOf, sha256Json } from "@molis-ai/molis-work-plugin-sdk";
 import { isRecord } from "@molis-ai/molis-work-contracts/platform/json";
 import { fencedMaterials, internalPrompt, type OwnedPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { createHash, randomUUID } from "node:crypto";
@@ -31,8 +32,8 @@ const INTENT_ORDER: readonly FragmentIntent[] = FRAGMENT_INTENTS.map(intent => i
 
 /** Fixed identity that fits a judgment's 64-character option key; titles and the fragment itself are not identity. */
 export function fragmentCandidateKey(source: { provider_id: string; capability_id: string }, choice: FragmentOfferChoice): string {
-  return "frag." + createHash("sha256").update(JSON.stringify([source.provider_id, source.capability_id,
-    choice.offer_id, choice.action.capability_id])).digest("hex").slice(0, 58);
+  return "frag." + sha256Json([source.provider_id, source.capability_id,
+    choice.offer_id, choice.action.capability_id]).slice(0, 58);
 }
 
 /** The granularity a declared choice is matched against; page- and object-level focus is served by subject offers. */
@@ -64,7 +65,7 @@ export function fragmentCandidates(directory: readonly ActionView[], focus: Surf
   const targets = new Map(directory.map(view => [JSON.stringify([view.provider.provider_id, view.capability_id]), view]));
   return directory.filter(view => view.action.input_type === FRAGMENT_OFFERS_INPUT_TYPE && view.action.output_type === FRAGMENT_OFFERS_OUTPUT_TYPE
     && (view.action.subject_kinds.includes(focus.object.kind) || view.action.subject_kinds.includes(FRAGMENT_ANY_OBJECT))).flatMap(view => {
-    const source = { capability_id: view.capability_id, provider_id: view.provider.provider_id };
+    const source = actionReferenceOf(view);
     return (view.action.fragment_offer_choices ?? []).flatMap(choice => {
       const fit = fits(choice, focus);
       return fit ? [{ choice, whole: fit === "whole" }] : [];
@@ -433,7 +434,7 @@ export const isDestination = (candidate: Pick<ContextualCandidate, "origin">): b
 
 /** Fixed identity that fits a judgment's 64-character option key; the words and the landing are not identity. */
 function destinationKey(kind: "intake" | "attach", view: ActionView, id: string): string {
-  return `${kind}.` + createHash("sha256").update(JSON.stringify([view.provider.provider_id, view.capability_id, id])).digest("hex").slice(0, 57);
+  return `${kind}.` + sha256Json([view.provider.provider_id, view.capability_id, id]).slice(0, 57);
 }
 
 const placeOf = (focus: SurfaceFocus): SurfacePlace => focus.place ?? "main";
@@ -451,7 +452,7 @@ function candidateAvailability(state: ActionAvailability, effect: EffectClass): 
 }
 
 function candidateOf(kind: "intake" | "attach", view: ActionView, declared: { title: string; verb: string; describe: string; effect?: "creates" | "proposes" }, id: string, own: boolean, position?: SurfaceLanding["position"]): ContextualCandidate {
-  const reference = { capability_id: view.capability_id, provider_id: view.provider.provider_id };
+  const reference = actionReferenceOf(view);
   return { key: destinationKey(kind, view, id), offer_id: id, title: declared.verb, intent: "capture", apply: "record", hint: declared.describe,
     source: reference, action: reference, provider_title: view.provider.title, ...candidateAvailability(view.availability, view.action.effect),
     origin: kind, ...(position ? { position } : {}), ...(declared.effect === "proposes" ? { always_card: true as const } : {}), ...(own ? { own: true as const } : {}) };

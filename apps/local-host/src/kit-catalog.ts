@@ -1,3 +1,4 @@
+import { actionReferenceOf } from "@molis-ai/molis-work-plugin-sdk";
 import { isDeepStrictEqual } from "node:util";
 import { ActionError, type ActionCallContext, type ActionClient, type ActionDefinition, type ActionSchema, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { CHARACTER_PLUGIN_ID } from "@molis-ai/molis-work-contracts/modules/characters";
@@ -93,7 +94,7 @@ export async function gatherKit(caller: ActionCallContext, client: KitClient, sy
           return;
         }
         controller.signal.addEventListener("abort", stop, { once: true });
-        client.invoke({ ...caller, signal: controller.signal }, { capability_id: view.capability_id, provider_id: view.provider.provider_id }, {})
+        client.invoke({ ...caller, signal: controller.signal }, actionReferenceOf(view), {})
           .then(answer => resolve(answer as KitReport), reject);
       });
       caller.signal?.throwIfAborted();

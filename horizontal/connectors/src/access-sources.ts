@@ -25,7 +25,7 @@ import {
   type PluginConnectorPort,
   createSourceAccountClient,
 } from "@molis-ai/molis-work-plugin-runtime";
-import { createExecutionLifetime } from "@molis-ai/molis-work-plugin-sdk";
+import { createExecutionLifetime, sameActionReference } from "@molis-ai/molis-work-plugin-sdk";
 import { formatDate } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { PrologueNodeAdapterOptions } from "@molis-ai/molis-work-service-agent-host";
 import { withObservationSource } from "@molis-ai/molis-work-service-observation";
@@ -704,7 +704,7 @@ export function connectorReadyChecker(read: ReadConnections): Checker {
         const account = check.account, wanted = expected.expected_account;
         if (!account || (wanted.account_id ? account.account_id !== wanted.account_id : account.login !== wanted.login)) return pending(readWorkbenchText("workbench.connectors.ready.account-mismatch"));
       }
-      if (!expected.required_actions.every(ref => status.capabilities.entries.some(entry => entry.capability_id === ref.capability_id && entry.provider_id === ref.provider_id && entry.available))) return pending(readWorkbenchText("workbench.connectors.ready.capabilities-missing"));
+      if (!expected.required_actions.every(ref => status.capabilities.entries.some(entry => sameActionReference(entry, ref) && entry.available))) return pending(readWorkbenchText("workbench.connectors.ready.capabilities-missing"));
       return { status: "satisfied", source, note: readWorkbenchText("workbench.connectors.ready.satisfied") };
     } };
 }

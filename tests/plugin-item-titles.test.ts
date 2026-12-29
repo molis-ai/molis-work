@@ -80,3 +80,50 @@ test("Schedule reports the current task to its tab after switching to a long tit
     assert.deepEqual(selected.at(-1), [task.id, task.title === over ? t.text("schedule.search.task-kind") : task.title]);
   }
 });
+
+test("Opening a workflow reports its id to the tab without shortening the displayed name", async ctx => {
+  const parts = new Map<string, Box>(), rendered: string[] = [], failures: unknown[] = [];
+  class Box extends EventTarget {
+    childNodes = [];
+    dataset = {};
+    innerHTML = "";
+    before() {}
+    setAttribute() {}
+    replaceChildren() {}
+    matches() { return false; }
+    querySelectorAll() { return []; }
+    querySelector(selector: string): Box | null { return parts.get(selector) ?? null; }
+  }
+  const root = new Box();
+  for (const name of ["list", "yes", "workspace", "view", "pop"]) parts.set("[data-wf-" + name + "]", new Box());
+  const flows = [...titles, ""].map((title, index) => ({ workflow_id: "flow" + index, steps: [], title, revision: 1 }));
+  const request = async (url: string) => {
+    const workflow = flows.find(item => url === "/workflows/" + item.workflow_id);
+    return workflow ? { workflow, gaps: {}, auto: null, ai_available: false }
+      : { items: url.startsWith("/workflows?") ? flows : [], next_cursor: null, objects: [], roles: null };
+  };
+  pageGlobals(ctx, "workflows", {
+    HTMLElement: Box, window: new EventTarget(), MutationObserver: class { observe() {} disconnect() {} },
+    sessionStorage: { getItem: () => null, setItem() {} },
+    document: Object.assign(new EventTarget(), { createElement: () => ({ set innerHTML(text: string) { rendered.push(text); }, content: new Box() }) }),
+    molisWorkRequest: Object.assign(request, { toast: (_root: unknown, error: unknown) => failures.push(error) }),
+  });
+  const { workflowsClient } = await import("../plugins/native/workflows/src/browser/client.js");
+  const { WORKFLOWS_PLUGIN_ID } = await import("../plugins/native/workflows/src/errors.js");
+  const bridge = itemTabs(WORKFLOWS_PLUGIN_ID);
+  workflowsClient({
+    root, ...bridge, pluginId: WORKFLOWS_PLUGIN_ID, route: String, pluginRoute: String,
+    scope: { signal: new AbortController().signal, own() {}, alive: true, visible: true },
+    reviews: { async show() {} }, returns: { async arrived() { return null; } },
+  } as unknown as Parameters<typeof workflowsClient>[0]);
+  await setImmediate();
+  for (const { workflow_id, title } of [...flows, flows[0]!]) {
+    rendered.length = 0;
+    root.dispatchEvent(new CustomEvent("molis-work:select-item", { detail: { itemId: workflow_id } }));
+    await setImmediate();
+    assert.deepEqual(failures, []);
+    if (title) assert.ok(rendered.some(html => html.includes("data-wf-title") && html.includes(title)));
+    const label = title === over ? t.text("workflows.definition.artifact") : title || t.text("workflows.flow.untitled");
+    assert.deepEqual(bridge.selected.at(-1), [workflow_id, label]);
+  }
+});

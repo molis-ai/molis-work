@@ -1,6 +1,7 @@
 import { composing, isAbort, openAgentWork, placeOverlay, readStoredJson, statusOf, writeStoredJson, isCraftStill } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { withItemBack } from "@molis-ai/molis-work-plugin-sdk/merge";
+import { UI_ITEM_TITLE_LIMIT } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { Page as Paged, RefreshEvent } from "@molis-ai/molis-work-contracts/platform/refresh";
 import type { RunView } from "../actions.js";
 import type { StepGaps } from "../uses.js";
@@ -51,7 +52,10 @@ function tell({ root, host, ui }: WorkflowsPage): void {
   root.setAttribute("data-assistant-context", JSON.stringify({ plugin_id: host.pluginId, surface_title: t.text("workflows.directory.name"),
     ...(ui.flow ? { object: { kind: "workflow", id: ui.flow.workflow_id, version: String(ui.flow.revision), title: ui.flow.title } } : {}) }));
   // A tab opened with only an id is named after what it shows.
-  if (ui.flow) host.recordSelected?.(ui.flow.workflow_id, ui.flow.title || t.text("workflows.flow.untitled"));
+  if (ui.flow) {
+    const title = ui.flow.title || t.text("workflows.flow.untitled");
+    host.recordSelected?.(ui.flow.workflow_id, title.length <= UI_ITEM_TITLE_LIMIT ? title : t.text("workflows.definition.artifact"));
+  }
 }
 
 function show(page: WorkflowsPage, open: boolean): void {

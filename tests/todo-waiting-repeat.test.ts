@@ -153,6 +153,26 @@ test("repeat: moving this one, finishing early or late, and putting a reminder o
   assert.deepEqual([next.due_date, next.remind_at], ["2027-01-08", local("2027-01-08", "09:00").toISOString()], "missed Fridays are not made up, and the reminder is at nine again");
 });
 
+test("repeat: changing the interval keeps the remaining count, changing the count sets a fresh limit", async t => {
+  const f = fixture(t);
+  const rule = { unit: "day" as const, every: 1, count: 3, until: "2026-12-31" };
+  const makeSecond = async () => {
+    const first = (await f.me.invoke(actions.create, { title: "回访", due_date: "2026-12-17", repeat: rule })).item;
+    return (await f.me.invoke(actions.status, { id: first.id, status: "done" })).next!;
+  };
+  const second = await makeSecond();
+  await f.me.invoke(actions.update, { id: second.id, repeat: { ...rule, every: 2 } });
+  const last = (await f.me.invoke(actions.status, { id: second.id, status: "done" })).next!;
+  assert.equal(last.due_date, "2026-12-20");
+  assert.equal((await f.me.invoke(actions.status, { id: last.id, status: "done" })).next, null);
+
+  const changed = await makeSecond();
+  await f.me.invoke(actions.update, { id: changed.id, repeat: { ...rule, count: 2 } });
+  const next = (await f.me.invoke(actions.status, { id: changed.id, status: "done" })).next!;
+  assert.equal(next.due_date, "2026-12-19");
+  assert.equal((await f.me.invoke(actions.status, { id: next.id, status: "done" })).next, null);
+});
+
 test("repeat: it ends where the rule does, keeps the day of the month, and refuses a rule that never falls", async t => {
   const f = fixture(t);
   const twice = (await f.me.invoke(actions.create, { title: "两次", due_date: "2026-12-31", repeat: { unit: "month", every: 1, day: { on: "date", date: 31 }, count: 3 } })).item;

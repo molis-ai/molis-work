@@ -150,7 +150,7 @@
     "work-brief.presentation.waiting": "{count} 项待处理",
     "work-brief.project-deletion.data": "简报、历史版本与编辑记录",
     "work-brief.proposal.apply": "按所选合并",
-    "work-brief.proposal.body": "逐处选择保留哪种写法。放弃草稿会保留当前简报。",
+    "work-brief.proposal.body": "逐处选择保留哪种写法。合并时，其余正文、待处理事项和下一步都采用新草稿。放弃草稿会保留当前简报。",
     "work-brief.proposal.conflict": "两种写法不同",
     "work-brief.proposal.discard": "放弃此草稿",
     "work-brief.proposal.done": "已合并并保存为新版本",

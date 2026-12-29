@@ -28,12 +28,15 @@ const storedDraft = (): Draft => {
 };
 const fields = /* @__PURE__ */ new Set<() => void>();
 let draft: Draft | undefined;
+const readShared = () => {
+  draft = storedDraft();
+  for (const show of fields) show();
+};
 const unsaved = () => {
   if (draft) return draft;
   addEventListener("storage", event => {
     if (event.key !== DRAFT) return;
-    draft = storedDraft();
-    for (const show of fields) show();
+    readShared();
   });
   return draft = storedDraft();
 };
@@ -162,9 +165,13 @@ function bindJot(form: HTMLFormElement, saved?: () => void) {
       const before = unsaved().sent;
       const sent = before?.plugin === place.plugin && before.words === words ? before : { id: newRequestId(), plugin: place.plugin, words };
       picked = place.plugin; store(LAST, place.plugin); keep({ text: unsaved().text, sent });
+      const shared = stored(DRAFT);
       const made = await api.create({ focus: focusOf(words), intake_id: place.intake, plugin_id: place.plugin, request_id: sent.id });
       if (!made.created) { fail(t.text("workbench.jot.needs-more", { plugin: place.name })); return; }
-      keep({ text: unsaved().text.trim() === words ? "" : unsaved().text });
+      // The receipt can arrive before another window's storage event, even for identical words.
+      if (stored(DRAFT) !== shared) readShared();
+      const current = unsaved();
+      if (current.sent?.id === sent.id) keep({ text: current.text.trim() === words ? "" : current.text });
       tell(); jotReceipt(place, words, made.undo_token); saved?.();
     } catch (error) {
       if (signal.aborted) return;

@@ -676,6 +676,7 @@ test("jot.ts preserves the visible destination plugin when Enter submits before 
   const requests: Array<{ path: string; method?: string; body?: Record<string, unknown> }> = [];
   const cards: Array<unknown[]> = [];
 
+  let hold: Promise<void> | undefined;
   class FakeOption {
     text: string;
     value: string;
@@ -750,7 +751,7 @@ test("jot.ts preserves the visible destination plugin when Enter submits before 
           return { projects: [{ project_id: "personal", revision: "rev-1", plugins: [todoPlugin] }] };
         }
         if (path === "/api/settings/projects/personal/plugins") return {};
-        if (path === "/projects/personal/api/contextual/create") return { created: true, draft: {} };
+        if (path === "/projects/personal/api/contextual/create") { await hold; return { created: true, draft: {} }; }
         return {};
       },
       { show(node: { textContent: string }, error: unknown) { node.textContent = String(error); } },
@@ -760,13 +761,14 @@ test("jot.ts preserves the visible destination plugin when Enter submits before 
 
   const mod = browserModule("jot", realm);
   const dispose = mod.bindJotLine(rootEl);
+  const enter = () => textEl.dispatchEvent(Object.assign(new Event("keydown"), { key: "Enter", keyCode: 13 }));
   try {
     assert.equal(toEl.value, extPlugin, "initial visible select target before load is extPlugin");
     // Focus triggers load(), user types and hits Enter before spacePlugins resolves.
     formEl.dispatchEvent(new Event("focusin"));
     textEl.value = "买放映机灯泡";
     textEl.dispatchEvent(new Event("input"));
-    textEl.dispatchEvent(Object.assign(new Event("keydown"), { key: "Enter", shiftKey: false, isComposing: false, keyCode: 13, preventDefault() {} }));
+    enter();
 
     // spacePlugins finishes reporting only todoPlugin enabled in personal space.
     spaceDeferred.resolve({ projects: [{ project_id: "personal", revision: "rev-1", plugins: [todoPlugin] }] });
@@ -780,6 +782,28 @@ test("jot.ts preserves the visible destination plugin when Enter submits before 
     assert.equal(createCall?.body?.plugin_id, extPlugin, "sentence is saved into the visible target plugin, not jumped");
     assert.equal(createCall?.body?.intake_id, "ext.note");
     assert.equal(cards.length, 1);
+    for (const words of ["约会场", "订椅子"]) {
+      const reply = Promise.withResolvers<void>();
+      hold = reply.promise;
+      toEl.value = extPlugin;
+      textEl.value = "订椅子";
+      textEl.dispatchEvent(new Event("input"));
+      enter();
+      await flush();
+      assert.equal(requests.at(-1)?.body?.plugin_id, extPlugin);
+      const key = "molis.jot-draft", id = crypto.randomUUID();
+      const later = { text: words, sent: { id, words, plugin: todoPlugin } };
+      storage.set(key, JSON.stringify(later));
+      if (words === "约会场") winTarget.dispatchEvent(Object.assign(new Event("storage"), { key }));
+      reply.resolve();
+      await flush();
+      assert.deepEqual([textEl.value, toEl.value], [words, todoPlugin]);
+      assert.deepEqual(JSON.parse(storage.get(key) ?? "null"), later);
+      enter();
+      await flush();
+      assert.equal(requests.at(-1)?.body?.request_id, id);
+      assert.equal(storage.has(key), false);
+    }
   } finally {
     dispose();
   }

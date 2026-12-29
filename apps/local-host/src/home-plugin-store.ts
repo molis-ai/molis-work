@@ -1,5 +1,4 @@
-import { ASSISTANT_TABLES_SCHEMA } from "./assistant/assistant-tables.js";
-import { CHANGE_UNDOS_HOME_TABLES } from "./assistant/change-undos.js";
+import { ASSISTANT_TABLES_SCHEMA, CHANGE_UNDOS_HOME_TABLES } from "@molis-ai/molis-work-service-assistant";
 import { NOTIFICATION_HOME_TABLES } from "@molis-ai/molis-work-service-notifications";
 import { lstatSync, readdirSync } from "node:fs";
 import { isPrefixedUuid } from "@molis-ai/molis-work-contracts/platform/uuid";

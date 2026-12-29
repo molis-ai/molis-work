@@ -1,9 +1,7 @@
 import { assistantCitedMaterials } from "@molis-ai/molis-work-app-workbench";
 import { agentContinuationStarts } from "../agent-continuation-starts.js";
 import { replyLanguage } from "../product-home.js";
-import { AssistantService, type AssistantServicePorts } from "./assistant-service.js";
-import type { AssistantHostParts } from "./assistant-service-shared.js";
-import type { AssistantStore } from "./assistant-store.js";
+import { AssistantService, type AssistantServicePorts, type AssistantHostParts, type AssistantStore } from "@molis-ai/molis-work-service-assistant";
 
 const HOST_PARTS: AssistantHostParts = {
   replyLanguage,

@@ -47,6 +47,6 @@ CREATE INDEX IF NOT EXISTS assistant_requests_by_work ON assistant_requests(acto
 
 export const ASSISTANT_HOME_TABLES: HomeTables = {
   block: "home",
-  owner: "apps/local-host",
+  owner: "horizontal/assistant",
   schema: ASSISTANT_TABLES_SCHEMA,
 };

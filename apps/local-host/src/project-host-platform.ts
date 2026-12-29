@@ -1,4 +1,3 @@
-import { assistantRefused } from "./assistant/assistant-round-actions.js";
 import { SESSIONS_HISTORY_PERMISSION, SESSIONS_READ_PERMISSION } from "@molis-ai/molis-work-contracts/services/sessions";
 import { spaceName } from "./personal-space.js";
 import { bindLocalWebProjectAiActions, LOCAL_OWNER_PERMISSIONS, localWebActionContext } from "./local-web-actions.js";
@@ -27,7 +26,7 @@ import type { AgentHostComposition } from "./agent-host-composition.js";
 import { agentReviewProvider } from "./agent-review-http.js";
 import { assistantDelegationProvider } from "./assistant/assistant-delegation-actions.js";
 import { assistantPanelProvider } from "./assistant/assistant-http.js";
-import { assistantSettingsProvider } from "./assistant/assistant-setting-records.js";
+import { assistantRefused, assistantSettingsProvider } from "@molis-ai/molis-work-service-assistant";
 import { modelSettingsProvider } from "@molis-ai/molis-work-service-models";
 import type { SharedAssistantStore } from "./assistant/assistant-host-store.js";
 import { authorizationManagementProvider } from "./authorization-management.js";

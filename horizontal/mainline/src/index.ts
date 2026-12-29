@@ -18,7 +18,6 @@ import { actionReferenceOf, compareCodeUnits, isProjectReadQuery, isRecord as re
 
 export { readAutomatic, stopAutomatic } from "./automatic.js";
 export { decideRelation, findRelations, inTheWay, type InTheWay, keepRead, readMatterTexts, suggestRelation, undoRelation, withdrawRelation, type RelationPlaces, type MatterText, type RelationPorts } from "./relation-actions.js";
-export { pluginBehind } from "./links.js";
 export { MAINLINE_HOME_TABLES, completeItem, completeObject, convertItem, createItem, createMainlineService, detachItem, editGroups, holdsBind, holdsCandidates, holdsCreate, holdsList, holdsRelease,
   moveItem, readContents, readItemSubject, readMainline, removeItem, renameItem, restoreItem, setFirst, switchItem, type ItemDeclaration, type MainlineItemPorts, type MainlineService } from "./items.js";
 

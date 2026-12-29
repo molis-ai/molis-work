@@ -60,11 +60,15 @@ export function namePicker(store: Store, say: ReadText, slot: () => string, list
     /** Those that stand in these words, in their order. A name that is the start of a longer one counts only where it stands alone. */
     named(words: string): AssistantNamed[] {
       let rest = words;
-      return kept().sort((one, other) => other.title.length - one.title.length).filter(({ title }) => {
-        const stands = rest.includes("@" + title);
-        rest = rest.replaceAll("@" + title, "\n");
-        return stands;
-      }).sort((one, other) => words.indexOf("@" + one.title) - words.indexOf("@" + other.title));
+      const first = new Map<string, { at: number; name: AssistantNamed }>();
+      for (const name of kept().sort((one, other) => other.title.length - one.title.length)) {
+        const label = "@" + name.title, at = rest.indexOf(label);
+        if (at < 0) continue;
+        // Mask the whole pick without moving any later ones. A role may have been picked under two names.
+        rest = rest.replaceAll(label, "\n".repeat(label.length));
+        if (at < (first.get(name.id)?.at ?? Infinity)) first.set(name.id, { at, name });
+      }
+      return [...first.values()].sort((one, other) => one.at - other.at).map(one => one.name);
     },
     async choices(query: string, signal: AbortSignal): Promise<ComposerChoiceMention[]> {
       const at = slot();

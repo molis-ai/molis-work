@@ -8,6 +8,8 @@
 
 2026-12-27 起不再从「给谁」（「发给」）里选 Character（[决定 129](../post-anticorruption-roadmap/reference/decisions.md#decision-129)）：对话始终由助理负责，在话里 @ 谁就由助理转交给谁。本书里写「在「给谁」里选 Character」的地方以这条为准。
 
+助理输入框按本人在当前空间点选、发送时仍留在话里的 @ 名字转交。接收人按各自的名字在原文里首次独立出现的顺序排列。长名字里的开头不另算一次短名字。同一角色改名前后各选过一次，按同一编号只列一次，原话里的两处名字都保留。删除提及不转交给那个人，同名也不增加接收人。宿主仍拒绝重复编号，授权及确认方式不变。用 `tests/assistant-name-order.test.ts` 核对菜单选择、恢复草稿与实际发送内容。
+
 > [!NOTE]
 > **2026-12-01 后续裁决覆写（第 113 批总规范 §5.9 第 31～32 条 & [决定 78](../post-anticorruption-roadmap/reference/decisions.md#decision-78)）**：① **已删除助理「主对话（`AssistantWork.main`）」特例**——没有打开对话时说话自动新开一条对话；中途换角色是在同一条对话里换；系统触发的无来源后台任务办完自动新开汇报对话并通知；② **闲聊不上事项线**——只有有在办任务、等你确认或未完后台任务的对话才上事项线，办完即落出（对话页签保留）；③ **对话仅三态（`active | archived | deleted`）**，无「已关闭」状态，结束统一走 `agent.conversation.end@1`；④ 项目常驻板（`molis-project:<id>`）界面并入项目首页（[`121-3`](../post-anticorruption-roadmap/reference/batches/121.md#batch-121-item-3)）与主线工作线（[`122-2/3`](../post-anticorruption-roadmap/reference/batches/122.md#batch-122-item-2)），不另建第三张列表。文中「主对话」相关描述以此为准。
 

@@ -825,6 +825,22 @@ test("F-horiz-runtime-21: manual cleanup invalidates read fold cache so an immed
   assert.equal(readRecords(f.db()).length, 1);
 });
 
+test("manual cleanup cannot remove records when the project closes during final authorization", async t => {
+  let seen = false, open = true;
+  const f = createFixture(t, { readableProjects: async () => { seen = true; return open ? ["p1"] : []; } });
+  const at = Date.parse("2026-10-10T12:00:00Z");
+  f.layer.observed(agent(), writeAction, exitDone(at, at, {}, { ok: true }));
+  f.layer.flush();
+  const initial = readRecords(f.db());
+  assert.equal(initial.length, 1);
+  seen = false;
+  const caller = person({ validate_authority: () => { if (seen) open = false; } });
+  await assert.rejects(f.service.invoke(caller, observationActions.cleanupApply, {
+    time_range: "before_30d", project_id: "p1",
+  }), { code: "observation.forbidden" });
+  assert.deepEqual(readRecords(f.db()), initial);
+});
+
 test("F-horiz-runtime-22: cleanup.apply re-checks beforeEffect and cancellation after awaiting readableProjects", async t => {
   for (const mode of ["abort", "revoke"] as const) {
     const entered = Promise.withResolvers<void>();

@@ -203,6 +203,39 @@ test("cleanup waits for a preview matching the current selection and retries a f
   assert.equal(await page.evaluate("applied.length === 1 && JSON.stringify(applied[0]) === JSON.stringify(lastScope)"), true);
 });
 
+test("work record dates distinguish the same month and day in different years", async t => {
+  const home = await serveHomeRuntime(t);
+  const observation = home.host.observation;
+  assert.ok(observation);
+  const key = "observation.retention";
+  const { values } = await home.web.post<{ values: { revision: string }[] }>("/api/observation/preferences/read", { keys: [key] });
+  await home.web.post("/api/observation/preferences/write", {
+    key, layer: "personal", change: { set: "keep" }, expected_revision: values[0]!.revision, request_id: crypto.randomUUID(),
+  });
+  const old = (ago: number) => new Date(new Date().getFullYear() - ago, 4, 6, 12).toISOString();
+  const earlier = old(3), later = old(2);
+  const sink = observation.sink("agent").bind({ kind: "background", actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, entry: "agent" });
+  for (const occurred_at of [earlier, later]) sink.record({ fact: "agent.usage", outcome: "succeeded", occurred_at });
+  observation.layer.flush();
+  await home.web.post("/api/observation/cleanup/apply", { time_range: "custom", since: later, until: later });
+  const { recording } = await home.web.post<ObservationSettingsView>("/api/observation/settings", {});
+  assert.deepEqual([recording.earliest_record_at, recording.complete_since], [earlier, later]);
+
+  const browser = await ChromeHarness.start(home.home, { executable: requiredHeadlessTestBrowser() });
+  t.after(() => browser.close());
+  const page = await browser.page();
+  await page.command("Page.navigate", { url: home.origin + "/settings/work-records" });
+  await page.wait("document.querySelector('[data-wr-use]')");
+  const date = (at: string) => page.evaluate<string>(`t.text("common.generated.formatted", { value: { kind: "date", at: ${JSON.stringify(at)}, style: "date" } })`);
+  const panel = () => page.evaluate<string>("document.querySelector('[data-wr-panel]').textContent");
+  const earliest = await date(earlier), latest = await date(later);
+  assert.ok((await panel()).includes(earliest) && (await panel()).includes(latest));
+  await page.click('[data-wr-tab="space"]');
+  assert.ok((await panel()).includes(earliest));
+  await page.click('[data-wr-tab="gaps"]');
+  assert.ok((await page.evaluate<string>("document.querySelector('[data-wr-open^=gap-]').closest('li').textContent")).includes(latest));
+});
+
 test("cleanup loses the reply after deletion and the dialog offers only a fresh preview", async t => {
   const home = await serveHomeRuntime(t);
   const browser = await ChromeHarness.start(home.home, { executable: requiredHeadlessTestBrowser() });

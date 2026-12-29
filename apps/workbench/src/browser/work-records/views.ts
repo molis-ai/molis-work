@@ -11,7 +11,7 @@ import type {
   ObservationSpaceView,
 } from "@molis-ai/molis-work-contracts/services/observation";
 import { renderCategoryBar, renderKindMark, type MwKindMarkHue } from "@molis-ai/molis-work-design-system/work-records";
-import { addLocalDays, escapeHtml as esc, icon, localDate, renderBadge, renderButton, renderSettingRow, renderSettingsSection, type AttrValue, type PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { addLocalDays, escapeHtml as esc, formatDirectoryDate, icon, localDate, renderBadge, renderButton, renderSettingRow, renderSettingsSection, type AttrValue, type PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 export interface WorkRecordsProject {
   readonly project_id: string;
@@ -59,6 +59,7 @@ export const todayStr = (offsetDays = 0): string => addLocalDays(localDate(), -o
 
 const fmtDate = (iso: string | null | undefined, style: "month-day" | "datetime" = "month-day"): string => {
   if (!iso) return "";
+  if (style === "month-day") return formatDirectoryDate(iso, globalThis.t);
   const d = new Date(iso);
   return Number.isFinite(d.getTime()) ? globalThis.t.text("common.generated.formatted", { value: { kind: "date", at: d.toISOString(), style } }) : String(iso);
 };

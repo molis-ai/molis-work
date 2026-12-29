@@ -98,6 +98,17 @@ export function formatNumber(value: number, locale: Locale, style: TextNumberSty
   return new Intl.NumberFormat(locale, NUMBER_OPTIONS[style]).format(value);
 }
 
+/** Keep ordinary four-place USD receipts ungrouped. Show extra digits for costs smaller than the last displayed place. */
+export function formatCostAmount(amount: number, locale: Locale, minimumFractionDigits: 2 | 4 = 2): string {
+  const magnitude = Math.abs(amount);
+  const tiny = magnitude > 0 && magnitude < 10 ** -minimumFractionDigits;
+  if (!tiny && minimumFractionDigits === 4) return amount.toFixed(4);
+  const maximumFractionDigits = tiny ? Math.min(18, 2 - Math.floor(Math.log10(magnitude))) : minimumFractionDigits;
+  const options: Intl.NumberFormatOptions = { minimumFractionDigits, maximumFractionDigits };
+  if (tiny && magnitude < 1e-17) options.notation = "scientific";
+  return new Intl.NumberFormat(locale, options).format(amount);
+}
+
 /** A list the way the language joins one, with its own separator ("A、B、C", "A, B, C"). */
 export function formatList(items: readonly string[], locale: Locale): string {
   return new Intl.ListFormat(locale, { style: "narrow", type: "conjunction" }).format(items);

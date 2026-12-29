@@ -1,5 +1,5 @@
 import { ActionError, defineErrorCodes, pluginMayNameTextKey } from "@molis-ai/molis-work-contracts/platform/actions";
-import { t, tryUiText, t as uiText, type MwComposerAiLabels, runStateText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { formatCostAmount, t, tryUiText, t as uiText, type MwComposerAiLabels, runStateText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { CodingSessionState } from "./projection.js";
 import { agentUsageFieldCoverage, STOPPED_ROUND_MATERIAL_PREFIX, type AgentFrozenSkill, type AgentRunUsage, type AgentStopCategory } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { skillSelectionKey } from "@molis-ai/molis-work-plugin-sdk/skill-ref";
@@ -195,7 +195,7 @@ export function codingUsageSummary(usage: AgentRunUsage, readText: (text: string
     if (coverage === "unknown") return readText("coding.usage-line.unknown", { label });
     const qualifier = coverage === "partial-estimated" ? readText("coding.usage-line.partial-estimated") : coverage === "partial" ? readText("coding.usage-line.partial")
       : coverage === "estimated" ? readText("coding.usage-line.estimated") : usage.unavailable_reason ? readText("coding.usage-line.recorded") : "";
-    return `${label} ${key === "cost_usd" ? `$${value!.toFixed(4)}` : value!}${qualifier}`;
+    return `${label} ${key === "cost_usd" ? `$${formatCostAmount(value!, "en-US", 4)}` : value!}${qualifier}`;
   });
   if (usage.unavailable_reason) {
     const reasons = { unreported: "common.agent.usage.unreported", partial: "common.agent.usage.partial",

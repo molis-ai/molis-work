@@ -7,7 +7,7 @@ import type {
   ObservationSummaryGroup,
   ObservationSummaryInput,
 } from "@molis-ai/molis-work-contracts/services/observation";
-import { activeUiIntlLocale, addLocalDays, dateArg, escapeHtml, listArg, localDate, numberArg } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { activeUiIntlLocale, addLocalDays, dateArg, escapeHtml, formatCostAmount, listArg, localDate, numberArg } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { runBusy } from "../../browser-utils.js";
 import { invalidateUsage, watchUsage } from "../../work-records/usage-consent.js";
 import { priceOf } from "../models/entry.js";
@@ -68,11 +68,7 @@ export function label(names: Names, by: Activity | "project", key: string): stri
 
 /** Currency stays visible, even when several currencies share a symbol. Don't round tiny nonzero costs down to zero. */
 export function money(currency: string, amount: number): string {
-  const magnitude = Math.abs(amount);
-  const digits = magnitude && magnitude < 0.01 ? Math.min(18, 2 - Math.floor(Math.log10(magnitude))) : 2;
-  const options: Intl.NumberFormatOptions = { minimumFractionDigits: 2, maximumFractionDigits: digits };
-  if (magnitude && magnitude < 1e-17) options.notation = "scientific";
-  return text("workbench.settings-usage.amount", { currency, value: new Intl.NumberFormat(activeUiIntlLocale(), options).format(amount) });
+  return text("workbench.settings-usage.amount", { currency, value: formatCostAmount(amount, activeUiIntlLocale()) });
 }
 export const amounts = (rows: readonly { currency: string; amount: number }[]) => list(rows.map((row) => money(row.currency, row.amount)));
 export const estimated = (value: string) => text("workbench.settings-usage.estimate", { value });

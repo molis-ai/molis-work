@@ -4,7 +4,7 @@ import type { PluginUuid } from "../platform/plugin-identity.js";
 import { UUID_PATTERN } from "../platform/uuid.js";
 import { NEXT_CURSOR_SCHEMA, PAGE_REQUEST_PROPERTIES, type Page, type PageRequest } from "../platform/refresh.js";
 import type { TextRef } from "../platform/ui.js";
-import { inputSchemaFor, type ActionDefinition, type ActionMetadata, type ActionSchema, type FlatUnion } from "../platform/actions.js";
+import { inputSchemaFor, type ActionDefinition, type ActionSchema, type FlatUnion } from "../platform/actions.js";
 import { MATERIAL_ORIGIN_ANSWER_SCHEMA, MATERIAL_ORIGIN_QUERY_SCHEMA, MATERIAL_ORIGIN_SCHEMA, MATERIAL_REF_SCHEMA, type MaterialOriginAnswer, type MaterialOriginQuery, type MaterialRef, type RecentMaterial } from "../platform/project-materials.js";
 
 // ── projects-errors.ts ──
@@ -219,6 +219,8 @@ export interface ChangeDirectoriesInput {
 
 export interface ProjectDirectories {
   project_id: string;
+  /** Only on the add receipt, and only for a membership this request created in this project. */
+  added_workspace_id?: string;
   /**
    * Every folder of the project, each read or read-write; exactly one is `default` (at first the default location the owner creates with
    * the project). The same folder may be linked to several projects at once, each with its own access (batch 113 D-10).
@@ -435,7 +437,7 @@ const folderPath = { type: "string", minLength: 1, maxLength: 4096 } as const, f
 /** The provider for directories, project plugin membership, and recent materials, registered by the Host. */
 export const PROJECT_WORKSPACE_PROVIDER_ID = "system.project-workspaces";
 
-const PROJECT_DIRECTORIES_SCHEMA: ActionSchema = { type: "object", properties: {
+const PROJECT_DIRECTORIES_SCHEMA = { type: "object", properties: {
   project_id: { type: "string" },
   directories: { type: "array", items: { type: "object", properties: { ...WORKSPACE_SCHEMA.properties,
     access: { enum: ["read", "read_write"] }, default: { type: "boolean" },
@@ -446,7 +448,7 @@ const PROJECT_DIRECTORIES_SCHEMA: ActionSchema = { type: "object", properties: {
   instructions: { type: "object", properties: { off: { type: "boolean" }, trusted: { type: "boolean" }, why_not: { enum: ["default_output", "off", "not_chosen"] } },
     required: ["off", "trusted"] },
   revision: { type: "string" },
-}, required: ["project_id", "directories", "source_links", "instructions", "revision"] };
+}, required: ["project_id", "directories", "source_links", "instructions", "revision"] } satisfies ActionSchema;
 
 const expectedRevision = { type: "string", minLength: 1, maxLength: 200 } as const;
 const closedInput = <const P extends Readonly<Record<string, unknown>>>(properties: P) =>
@@ -454,9 +456,9 @@ const closedInput = <const P extends Readonly<Record<string, unknown>>>(properti
 /** A directory change as it arrives: what it names, and the revision it was read at. */
 type Revised<Input> = Input & { expected_revision?: string };
 /** A change to this project's directories: the local user's, who stands for the confirmation. */
-const directoryCommand = <Input>(id: string, title: string, description: string, input_schema: ActionSchema, effect: ActionMetadata["effect"] = "local_write"): ActionDefinition<Revised<Input>, ProjectDirectories> => ({
-  capability_id: id, operation: "command", action: { title, description, kind: "operation", effect, scope: "project", audiences: ["user"], permissions: ["projects:settings"],
-    subject_kinds: ["project"], input_schema, output_schema: PROJECT_DIRECTORIES_SCHEMA, output_type: "project.directories" },
+const directoryCommand = <Input>(id: string, title: string, description: string, input_schema: ActionSchema, output_schema: ActionSchema = PROJECT_DIRECTORIES_SCHEMA): ActionDefinition<Revised<Input>, ProjectDirectories> => ({
+  capability_id: id, operation: "command", action: { title, description, kind: "operation", effect: "local_write", scope: "project", audiences: ["user"], permissions: ["projects:settings"],
+    subject_kinds: ["project"], input_schema, output_schema, output_type: "project.directories" },
 });
 
 const directoryAccess = { enum: ["read", "read_write"] } as const;
@@ -482,7 +484,8 @@ export const projectDirectoryActions = {
   } as ActionDefinition<Record<string, never>, ProjectDirectories>,
   add: directoryCommand<AddDirectory>("projects.directories.add", "Link a folder",
     "Link a local folder to this project with read and write access by default or read-only access on request. A folder can be shared by several projects. Reject unverifiable paths.",
-    inputSchemaFor<Revised<AddDirectory>>()({ type: "object", properties: { workspace_path: folderPath, access: directoryAccess, expected_revision: expectedRevision }, required: ["workspace_path"] })),
+    inputSchemaFor<Revised<AddDirectory>>()({ type: "object", properties: { workspace_path: folderPath, access: directoryAccess, expected_revision: expectedRevision }, required: ["workspace_path"] }),
+    { ...PROJECT_DIRECTORIES_SCHEMA, properties: { ...PROJECT_DIRECTORIES_SCHEMA.properties, added_workspace_id: folderId } }),
   // The folder stays on disk and can be added again, so the `remove` in the id does not make this irreversible.
   remove: directoryCommand<DirectoryRef>("projects.directories.remove", "Unlink a folder", "Unlink a project folder without touching its files. Choose a different default working folder before unlinking the current one.",
     inputSchemaFor<Revised<DirectoryRef>>()(closedInput({ workspace_id: folderId }))),

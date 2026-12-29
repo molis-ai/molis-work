@@ -242,11 +242,10 @@ export function bindProjectDirectories(root: HTMLElement): void {
     submit.disabled = true;
     // The path stays in the field when the folder is refused, so it can be corrected. Choosing the folder is the person's consent: nothing
     // asks again (D-16), and the line that says it was added offers to take it back in one click.
-    const known = new Set(state?.directories.map(item => item.workspace_id));
     if (await change({ change: "add", input: { workspace_path: path } }, answer => fill(say.added, { name: names.folderNamed(answer, { workspace_path: path }, path) })) === "done") {
       form.reset();
-      const added = state?.directories.find(item => !known.has(item.workspace_id));
-      if (added) status.append(" ", undoAddButton(say.undo, added.workspace_id));
+      const added = state?.added_workspace_id;
+      if (added && state?.directories.some(item => item.workspace_id === added)) status.append(" ", undoAddButton(say.undo, added));
     }
     submit.disabled = false;
   });

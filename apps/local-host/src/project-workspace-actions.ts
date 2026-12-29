@@ -146,6 +146,8 @@ export function projectWorkspaceActionProvider(
           throw error;
         }
         after = await withCatalog(caller, catalog => catalog.projectDirectories(projectId));
+        const added = committed.after.added_workspace_id;
+        if (added && after.directories.some(item => item.workspace_id === added)) after = { ...after, added_workspace_id: added };
       }
       if (!caller.signal?.aborted) {
         for (const workspaceId of touched(committed.before, after)) await announce(workspaceId);

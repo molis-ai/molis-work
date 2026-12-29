@@ -947,6 +947,82 @@ function mockMatterDom(t: import("node:test").TestContext) {
   return { noop, provide };
 }
 
+const linkedDirectory = (name: string) => ({
+  workspace_id: name, canonical_path: "/folders/" + name, display_name: name,
+  access: "read_write", default: name === "output", state: "ok", realpath_verified: true,
+});
+const directoryList = (...names: string[]) => ({
+  project_id: "p", directories: ["output", ...names].map(linkedDirectory),
+  source_links: [], instructions: { off: false, trusted: false, why_not: "default_output" },
+  revision: "v" + names.length, page: { default_output_id: "output", default_output_made: true },
+});
+
+async function directoryPanel(t: import("node:test").TestContext) {
+  const { provide } = mockMatterDom(t);
+  const { renderProjectDirectoriesSection } = await import("../apps/workbench/src/project-settings-folds.js");
+  const { bindProjectDirectories } = await import("../apps/workbench/src/browser/project-directories.js");
+  const html = renderProjectDirectoriesSection(sdkUi.t.text, "/projects/p");
+  doc.body.innerHTML = html;
+  const root = doc.querySelector("[data-project-directories]")!;
+  for (const template of root.querySelectorAll("template[data-pd]")) {
+    const selector = "template[data-pd=" + template.dataset.pd + "]";
+    provide(template.content.firstElementChild!, {
+      cloneNode: () => parseSimpleHtml(doc, html)[0]!.querySelector(selector)!.content.firstElementChild,
+    });
+  }
+  const field = root.querySelector("[name=path]")!;
+  const form = root.querySelector("[data-directories-add]")!;
+  const status = root.querySelector("[data-directories-status]")!;
+  const submit = () => form.dispatchEvent(new FakeEvent("submit"));
+  const edit = (value: string) => {
+    if (field.disabled || Reflect.get(field, "readOnly")) return;
+    field.focus();
+    field.value = value;
+    field.dispatchEvent(new FakeEvent("input"));
+  };
+  provide(form, { reset: () => { field.value = ""; }, requestSubmit: submit });
+  const calls: { url: string; body: unknown; reply: PromiseWithResolvers<unknown> }[] = [];
+  requestHandler = async (url, init) => {
+    const reply = Promise.withResolvers<unknown>();
+    calls.push({ url, body: init?.body, reply });
+    return reply.promise;
+  };
+  bindProjectDirectories(document.querySelector<HTMLElement>("[data-project-directories]")!);
+  return { root, field, form, status, edit, submit, calls };
+}
+
+test("project directories undo removes only this addition when the earlier window's folder sorts first", async t => {
+  const page = await directoryPanel(t);
+  page.calls[0]!.reply.resolve(directoryList());
+  await flush();
+  page.edit("/folders/B");
+  page.submit();
+  page.calls[1]!.reply.resolve({ ...directoryList("A", "B"), added_workspace_id: "B" });
+  await flush();
+  assert.equal(page.field.value, "");
+  assert.equal(page.status.textContent, "Linked “B”. Undo");
+  page.status.querySelector("button")!.click();
+  assert.deepEqual(page.calls[2]!.body, { change: "remove", input: { workspace_id: "B", expected_revision: "v2" } });
+  page.calls[2]!.reply.resolve(directoryList("A"));
+  await flush();
+  assert.ok(page.root.querySelector("[data-directories-list] [data-directory-row=A]"));
+  assert.ok(!page.root.querySelector("[data-directories-list] [data-directory-row=B]"));
+  assert.ok(!page.status.querySelector("button"));
+});
+
+test("project directories do not offer undo when another window already linked the same folder", async t => {
+  const page = await directoryPanel(t);
+  page.calls[0]!.reply.resolve(directoryList());
+  await flush();
+  page.edit("/folders/B");
+  page.submit();
+  page.calls[1]!.reply.resolve(directoryList("B"));
+  await flush();
+  assert.ok(!page.status.querySelector("button"));
+  assert.ok(page.root.querySelector("[data-directories-list] [data-directory-row=B]"));
+  assert.equal(page.calls.length, 2);
+});
+
 async function projectNames(t: import("node:test").TestContext) {
   const { provide } = mockMatterDom(t);
   const { renderProjectSettings } = await import("../apps/workbench/src/project-settings-pages.js");

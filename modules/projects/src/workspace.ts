@@ -307,7 +307,12 @@ export class ProjectWorkspaceService {
     return this.repository.transaction(() => {
       const current = this.directories(projectId), change = input.change;
       switch (change.kind) {
-        case "add": this.link(projectId, actorId, change.workspace_path, "explicit"); break;
+        case "add": {
+          const linked = this.link(projectId, actorId, change.workspace_path, "explicit");
+          const after = this.directories(projectId);
+          if (linked?.created) after.added_workspace_id = linked.workspace_id;
+          return after;
+        }
         case "remove": this.remove(current, change.workspace_id, projectId, actorId); break;
         case "set_access": this.checkAccess(current, change.workspace_id, change.access, projectId, actorId); break;
         case "set_default": this.setDefault(current, change.target, projectId, actorId); break;

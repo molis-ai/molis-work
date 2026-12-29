@@ -131,7 +131,7 @@ interface RecentMaterial {
 | 动作 | 输入与效果 |
 | --- | --- |
 | `projects.directories.get@1` | 无参数，读取以上配置。 |
-| `projects.directories.add@1` | 通过 `workspace_path` 关联文件夹，可选 `access`，本人添加默认可读写。 |
+| `projects.directories.add@1` | 通过 `workspace_path` 关联文件夹，可选 `access`，本人添加默认可读写。仅本次在该项目建立新关联时，回执带 `added_workspace_id`。 |
 | `projects.directories.remove@1` | 通过 `workspace_id` 解除关联，磁盘文件保留。移除默认工作目录前先选另一个。 |
 | `projects.directories.set_access@1` | 通过 `workspace_id` 和 `access` 改权限。默认工作目录不能改为只读。 |
 | `projects.directories.set_default@1` | 选择可读写目录、关联新文件夹或设回默认位置。旧文件保留原处（WMD-09）。 |
@@ -141,6 +141,8 @@ interface RecentMaterial {
 | `projects.directories.set_instructions@1` | 用布尔值 `off` 控制默认工作目录下仓库说明的读取。实际信任状态由宿主核定。 |
 
 `set_default` 和 `map_source` 共用 `DirectoryTarget`。目标三选一，已有目录用 `workspace_id`，本机路径用 `workspace_path`，项目自带的默认位置用 `default_output: true`。最后一种允许文件夹尚未创建。
+
+**撤销添加。** 两个窗口同时添加不同目录时，从旧列表与新列表比较，可能把另一窗口先加的关联撤掉。目录服务沿用同一事务中建立关联的结果。设置页只用本次回执中仍在列表的确切目录编号提供「撤销」。重复添加、确认原有关联或单纯刷新都不应让人误撤原有关联。只解除本项目的关联，文件保持原状。目录读写权限和观察版本规则不变。用 `tests/project-directories.test.ts`、`tests/pr34-settings-failures.test.ts` 验证交错添加、同一目录重复添加和真正撤销后的结果。
 
 - 建项目时先关联自带的默认位置，文件夹等首次写入或执行才创建。
 - **没选文件夹就用默认工作目录，不拦也不先问（用户 2026-12-23）。** 默认位置还没建（`not_created`）时，读的地方当空文件夹，开工的地方先建好再用，都不当成「没有文件夹」。只有 `missing` 才是真的不在了。助理也一样：本人自己发的话没选文件夹，这一轮就在默认文件夹里做，写文件逐笔批准（S-assistant-round-folder）。助理接着做的（自己接着，或本人按下重新问、重做、交还浏览器）跟着上一轮：上一轮在默认文件夹就用现在的默认文件夹，上一轮是本人选的就还用那个，直到本人再说话；用不了时说出来，不换到别处；和上一轮不是同一个时，对话里写明，助理也知道。要用本人已有的文件夹时，界面留一个能换的入口。

@@ -237,6 +237,30 @@ test("SSC-03 a folder is linked once, in several projects, may be made the defau
   });
 });
 
+test("SSC-03 only the newly linked folder in this project is offered for undo across revisions", () => {
+  withHome(env => {
+    const project_id = env.create("Team"), another = env.create("Personal");
+    const a = folder(env, "A first"), b = folder(env, "B second");
+    const read = () => env.projects.query.projectDirectories(project_id);
+    const expected_revision = read().revision;
+    const addFromEarlierRead = () => env.projects.commands.changeDirectories({
+      project_id, actor_id: LOCAL_PERSON_ACTOR_ID, change: { kind: "add", workspace_path: b }, expected_revision,
+    });
+    change(env, another, { kind: "add", workspace_path: b });
+    change(env, project_id, { kind: "add", workspace_path: a });
+    const added = addFromEarlierRead();
+    const directory = read().directories.find(item => item.canonical_path === b)!;
+    assert.equal(added.added_workspace_id, directory.workspace_id);
+    assert.equal(addFromEarlierRead().added_workspace_id, undefined);
+    assert.equal(read().added_workspace_id, undefined);
+    const removed = change(env, project_id, { kind: "remove", workspace_id: added.added_workspace_id });
+    assert.equal(removed.added_workspace_id, undefined);
+    assert.deepEqual(read().directories.filter(item => !item.default).map(item => item.canonical_path), [a]);
+    assert.equal(env.projects.query.projectDirectories(another).directories.find(item => !item.default)?.canonical_path, b);
+    assert.ok(existsSync(a) && existsSync(b));
+  });
+});
+
 test("SSC-03 removing a folder: the default directory is not removed until another is chosen; any other folder goes", () => {
   withHome(env => {
     const id = env.create("甲");

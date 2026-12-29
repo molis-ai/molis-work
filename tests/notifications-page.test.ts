@@ -48,6 +48,7 @@ function openPage(t: { after(run: () => void): void }, options: { front?: string
   });
   const location = options.location ?? new URL("http://localhost/projects/p/");
   const session = { signal: lifetime.signal, project: { id: options.projectId ?? "p" }, curId: null as string | null, urgentWorks: new Set<string>(), unreadWorks: new Set<string>() };
+  const lookups: string[] = [], messages: unknown[] = [];
   let refreshes = 0;
   document.addEventListener("molis-work:attention-refresh", () => refreshes++);
   const { createNotifications, settingsPathOf } = browserModule("notifications/state", {
@@ -57,12 +58,15 @@ function openPage(t: { after(run: () => void): void }, options: { front?: string
     molisWorkDiscussion: { showingPlace: options.showingPlace ?? (() => false) },
     MutationObserver: class { constructor(changed: () => void) { rootChanged = changed; } observe() {} disconnect() {} },
     ...(options.system ? { molisWorkSystemNotices: { state: async () => "on", pressed: async () => null, onPressed: async () => () => {}, ...options.system } } : {}),
-    molisWorkRequest: async (_path: string, { body }: { body: Record<string, unknown> }) => { if (body) sent.push(structuredClone(body)); return options.answer?.(body) ?? {}; },
+    molisWorkRequest: async (path: string, { body }: { body: Record<string, unknown> }) => {
+      if (body) sent.push(structuredClone(body)); else lookups.push(path);
+      return options.answer?.(body) ?? {};
+    },
   });
-  const page = createNotifications({ host: { openItem: (...to: unknown[]) => { opened.push(to); } }, session, panel, openWork() {}, openDiscussion: options.openDiscussion ?? (() => {}), standsOpen: (id: string) => id === place.object, openOnItsPage() {}, changed() {}, putAway: () => undefined });
+  const page = createNotifications({ host: { openItem: (...to: unknown[]) => { opened.push(to); }, showToast(message: unknown) { messages.push(message); } }, session, panel, openWork() {}, openDiscussion: options.openDiscussion ?? (() => {}), standsOpen: (id: string) => id === place.object, openOnItsPage() {}, changed() {}, putAway: () => undefined });
   t.after(() => lifetime.abort());
   const read = (items: PersonNotification[] | null, started = performance.now()) => document.dispatchEvent(new CustomEvent("molis-work:attention", { detail: { started, notifications: items && { items, put_off: [] } } }));
-  return { page, read, you, count, tile, plugins, discussion, settings, card, askedCard: asked, reviewCard: review, key, panel, session, sent, opened, place, document, lifetime, settingsPathOf,
+  return { page, read, lookups, messages, you, count, tile, plugins, discussion, settings, card, askedCard: asked, reviewCard: review, key, panel, session, sent, opened, place, document, lifetime, settingsPathOf,
     /** Another app comes in front of the desktop's window, or it is in front again. */
     windowActive(active: boolean) { root.dataset.windowActive = String(active); rootChanged(); }, asked: 0, get refreshes() { return refreshes; } };
 }
@@ -231,6 +235,91 @@ test("a notification pressed outside the app opens once it is known here, or fro
   pressed = old.notification_id; press(); await settled(); await settled();
   home.read([one]); await settled(); await settled();
   assert.deepEqual(home.opened.at(-1), [TODO, "t2", "Tickets"], "seen meanwhile, somewhere else");
+});
+
+test("an older notification is looked up by its own id, with different feedback for absence and a failed read", async t => {
+  const old = reminder({ unseen: false }), other = reminder(), offline = new Error("Offline");
+  for (const result of ["gone", "offline", "found"]) {
+    const home = openPage(t, {
+      system: { pressed: async () => old.notification_id },
+      answer: () => {
+        if (result === "offline") throw offline;
+        return { items: result === "found" ? [old] : [] };
+      },
+    });
+    await settled();
+    home.read([other]);
+    await settled();
+    assert.deepEqual(home.lookups, ["/api/notifications?notification_id=" + old.notification_id]);
+    assert.deepEqual(home.opened, result === "found" ? [[TODO, "t1", ""]] : []);
+    assert.deepEqual(home.messages, result === "gone" ? [pageText("zh")("workbench.notification.no-longer-listed")] : result === "offline" ? [offline] : []);
+    assert.deepEqual(home.sent, []);
+  }
+});
+
+test("an empty check for a second system click does not cancel the one being opened", async t => {
+  const one = reminder(), pending = Promise.withResolvers<string>();
+  let first = true, press = () => {};
+  const home = openPage(t, {
+    system: { pressed: async () => { if (!first) return null; first = false; return pending.promise; }, onPressed: async listener => { press = listener; return () => {}; } },
+  });
+  await settled();
+  press();
+  await settled();
+  pending.resolve(one.notification_id);
+  await settled();
+  home.read([one]);
+  assert.deepEqual(home.opened, [[TODO, "t1", ""]]);
+});
+
+test("a delayed read of an earlier notification cannot reopen it over the next selection", async t => {
+  const older = reminder({ unseen: false, open: { surface: TODO, id: "older", project_id: "p" } });
+  const current = reminder();
+  let id: string | null = older.notification_id, press = () => {};
+  const read = Promise.withResolvers<{ items: PersonNotification[] }>();
+  const home = openPage(t, {
+    system: { pressed: async () => { const value = id; id = null; return value; }, onPressed: async listener => { press = listener; return () => {}; } },
+    answer: body => body ? {} : read.promise,
+  });
+  await settled();
+  home.read([current]);
+  id = current.notification_id;
+  press();
+  await settled();
+  home.read([current]);
+  assert.deepEqual(home.opened, [[TODO, "t1", ""]]);
+  read.resolve({ items: [older] });
+  await settled();
+  assert.deepEqual(home.opened, [[TODO, "t1", ""]]);
+  assert.deepEqual(home.sent, [{ state: "seen", notification_id: current.notification_id }]);
+});
+
+test("a late seen receipt cannot leave for a different project after the next click or after disposal", async t => {
+  const first = reminder({ open: { surface: "discussion", id: "thread", project_id: "another" } });
+  const next = reminder();
+  for (const dispose of [false, true]) {
+    const location = new URL("http://localhost/projects/p/"), pending = Promise.withResolvers<void>();
+    let id: string | null = first.notification_id, press = () => {};
+    const home = openPage(t, {
+      location,
+      system: { pressed: async () => { const value = id; id = null; return value; }, onPressed: async listener => { press = listener; return () => {}; } },
+      answer: body => body?.notification_id === first.notification_id ? pending.promise : {},
+    });
+    await settled();
+    home.read([first, next]);
+    assert.deepEqual(home.sent, [{ state: "seen", notification_id: first.notification_id }]);
+    if (dispose) home.lifetime.abort();
+    else {
+      id = next.notification_id;
+      press();
+      await settled();
+      home.read([{ ...first, unseen: false }, next]);
+      assert.deepEqual(home.opened, [[TODO, "t1", ""]]);
+    }
+    pending.resolve();
+    await settled();
+    assert.equal(location.pathname, "/projects/p/");
+  }
 });
 
 test("a seen mark that cannot be kept is not asked again at once", async t => {

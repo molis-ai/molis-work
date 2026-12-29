@@ -123,6 +123,8 @@ test("the earlier ones come newest first, a page at a time, without what was put
   assert.deepEqual(first.items.map(row => row.content.text), ["4", "2"]);
   const second = all.earlier(first.next_cursor, 2);
   assert.deepEqual([second.items.map(row => row.content.text), second.next_cursor], [["1"], null]);
+  assert.deepEqual(all.earlier(null, 2, ids[0]!).items.map(row => row.content.text), ["1"], "a direct lookup reaches a later page");
+  assert.deepEqual(all.earlier(null, 2, ids[2]!).items, [], "a removed notification stays out of a direct lookup");
   all.putBack(ids[2]!);
   assert.deepEqual(all.earlier(null, 2).items.map(row => row.content.text), ["4", "3"]);
 });

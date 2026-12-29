@@ -17150,6 +17150,7 @@
     "workbench.notification.group-new": "New",
     "workbench.notification.group-earlier": "Earlier",
     "workbench.notification.older": "Show earlier notifications",
+    "workbench.notification.no-longer-listed": "This notification is no longer in the list.",
     "workbench.notification.none": "No notifications",
     "workbench.notification.none-about": "Choose how each type of notification alerts you in Notification settings.",
     "workbench.notification.put-away": "Restore hidden items in “Needs your attention”",

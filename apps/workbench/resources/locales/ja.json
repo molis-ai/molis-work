@@ -15687,6 +15687,7 @@
     "workbench.notification.group-new": "新着",
     "workbench.notification.group-earlier": "以前",
     "workbench.notification.older": "さらに前の通知を表示",
+    "workbench.notification.no-longer-listed": "この通知は一覧にありません。",
     "workbench.notification.none": "通知はありません",
     "workbench.notification.none-about": "通知ごとの知らせ方は通知の設定で変更できます。",
     "workbench.notification.put-away": "「確認待ち」で非表示にした項目を元に戻す",

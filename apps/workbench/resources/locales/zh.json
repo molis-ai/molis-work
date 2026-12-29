@@ -15822,6 +15822,7 @@
     "workbench.notification.group-new": "最新",
     "workbench.notification.group-earlier": "较早",
     "workbench.notification.older": "加载更早通知",
+    "workbench.notification.no-longer-listed": "通知列表里已找不到这一条。",
     "workbench.notification.none": "没有通知",
     "workbench.notification.none-about": "可在通知设置中调整各类通知的提醒方式。",
     "workbench.notification.put-away": "恢复「待你查看」中已隐藏的条目",

@@ -273,7 +273,10 @@ export async function handleNotificationsHttp(request: IncomingMessage, response
       sendLocalWebJson(response, 200, shown);
       return true;
     }
-    if (request.method === "GET") { sendLocalWebJson(response, 200, earlierNotifications(ports.home, url.searchParams.get("cursor"))); return true; }
+    if (request.method === "GET") {
+      sendLocalWebJson(response, 200, earlierNotifications(ports.home, url.searchParams.get("cursor"), url.searchParams.get("notification_id")));
+      return true;
+    }
     const call = { host: ports.host, request, entry: { home: ports.home, pages: ports.pages, placeOf: ports.placeOf }, signal: responseAbortSignal(response), assertCurrent: control.assertCurrent };
     const body = await readLocalWebBody(request), change = CHANGES.find(([field]) => Object.hasOwn(body, field));
     if (!change) throw new ActionError("actions.input_invalid", "Unknown notification change", { text_key: "common.error.invalid" });

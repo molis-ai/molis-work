@@ -80,9 +80,9 @@ export function personNotifications(home: string, surface: string | null, stillW
   }) ?? { items: [], put_off: [] };
 }
 
-export function earlierNotifications(home: string, cursor: string | null): { items: readonly PersonNotification[]; next_cursor: string | null } {
+export function earlierNotifications(home: string, cursor: string | null, notificationId: string | null = null): { items: readonly PersonNotification[]; next_cursor: string | null } {
   return withPersonNotices(home, false, ({ all }) => {
-    const page: NotificationPage<StoredNotice["content"]> = all.earlier(cursor, EARLIER_PAGE);
+    const page: NotificationPage<StoredNotice["content"]> = all.earlier(cursor, EARLIER_PAGE, notificationId);
     return { items: shown(home, page.items, () => ({})).filter(notice => notice.level !== "silent"), next_cursor: page.next_cursor };
   }) ?? { items: [], next_cursor: null };
 }

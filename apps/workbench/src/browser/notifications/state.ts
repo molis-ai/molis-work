@@ -62,7 +62,8 @@ export function createNotifications({ host, session, panel, openWork, openDiscus
   let read: PersonNotifications = { items: [], put_off: [] }, taken: unknown, lost = false, changedAt = -1;
   let seeing = false, tried = "", failures = 0, retryAt = 0;
   const listed = new Set<string>(), offered = new Set<string>();
-  let pressed: string | null = null;
+  // The shell can report a click after a newer one. An empty check is not a new choice.
+  let pressed: string | null = null, sequence = 0, navigation = 0;
   let ui: ReturnType<Awaited<ReturnType<typeof loadNotifications>>["createNotificationsView"]> | undefined;
   const here = () => session.project?.id ?? PERSONAL_SPACE_PROJECT_ID;
   const refresh = () => document.dispatchEvent(new CustomEvent("molis-work:attention-refresh"));
@@ -139,7 +140,8 @@ export function createNotifications({ host, session, panel, openWork, openDiscus
     } else if (stays) globalThis.molisWorkOpenPlugin?.(surface);
     else location.assign(objectLink(project, { surface }));
   };
-  const go = (notice: Notice) => {
+  const go = (notice: Notice, choice = ++sequence) => {
+    pressed = null; navigation = choice;
     const kept = notice.unseen ? seen(notice).catch(() => { /* It stays unseen, and is seen the next time it is looked at. */ }) : Promise.resolve();
     paint();
     const settings = settingsPathOf(notice.settings_path, session.project?.id);
@@ -148,7 +150,8 @@ export function createNotifications({ host, session, panel, openWork, openDiscus
     else if (notice.open) {
       const to = notice.open;
       // Leaving this page ends its requests: what was seen is kept first.
-      if (isHere(to)) openPlace(to); else void kept.then(() => openPlace(to));
+      if (isHere(to)) openPlace(to);
+      else void kept.then(() => { if (choice === navigation && !signal.aborted) openPlace(to); });
     }
   };
 
@@ -211,13 +214,24 @@ export function createNotifications({ host, session, panel, openWork, openDiscus
   };
   /** Goes to the one the person pressed outside the app, once it is known here. One already seen elsewhere is among the earlier ones. */
   const goToPressed = async () => {
-    const id = pressed; pressed = null;
+    const id = pressed, choice = navigation; pressed = null;
     if (id === null) return;
     const is = (one: Notice) => one.notification_id === id;
-    const notice = read.items.find(is) ?? (await molisWorkRequest<{ items: readonly Notice[] }>(API, { signal })).items.find(is);
-    if (notice && !signal.aborted) go(notice);
+    try {
+      const notice = read.items.find(is) ?? (await molisWorkRequest<{ items: readonly Notice[] }>(API + "?notification_id=" + encodeURIComponent(id), { signal })).items.find(is);
+      if (choice !== navigation || signal.aborted) return;
+      if (notice) go(notice, choice);
+      else host.showToast?.(globalThis.t.text("workbench.notification.no-longer-listed"));
+    } catch (failure) {
+      if (choice === navigation && !signal.aborted) host.showToast?.(failure, true);
+    }
   };
-  const askPressed = () => void system?.pressed().then(id => { if (id !== null && !signal.aborted) { pressed = id; refresh(); } }, () => { /* The window is in front, and it is in the list. */ });
+  const askPressed = () => {
+    const choice = ++sequence;
+    void system?.pressed().then(id => {
+      if (id !== null && choice > navigation && !signal.aborted) { navigation = choice; pressed = id; refresh(); }
+    }, () => { /* The window is in front, and it is in the list. */ });
+  };
 
   const page: NotificationsPage = {
     signal, here, items: () => read.items, paused: () => read.paused, lost: () => lost, inFront, change, go, putAway,
@@ -234,7 +248,7 @@ export function createNotifications({ host, session, panel, openWork, openDiscus
     const fresh = notifications !== undefined && notifications !== taken && !(Number(next.started) < changedAt);
     if (notifications !== undefined) taken = notifications;
     if (fresh) { lost = notifications === null; if (notifications) read = notifications; }
-    seeInFront(); paint(); if (fresh) { void offerBanners(); if (notifications) void goToPressed().catch(() => { /* The same. */ }); }
+    seeInFront(); paint(); if (fresh) { void offerBanners(); if (notifications) void goToPressed(); }
   }, { signal });
   document.addEventListener("molis-work:place-changed", () => queueMicrotask(look), { signal });
   document.addEventListener("molis-work:attention-unreachable", () => { lost = true; ui?.update(); }, { signal });

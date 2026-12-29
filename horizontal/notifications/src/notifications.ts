@@ -132,11 +132,13 @@ export class Notifications<Content extends object> {
   }
 
   /** What was seen or is no longer news, newest first, while its words are kept. */
-  earlier(cursor: string | null, size: number): NotificationPage<Content> {
+  earlier(cursor: string | null, size: number, notificationId: string | null = null): NotificationPage<Content> {
     const place = pageCursor(["text", "text"], "person", ["notifications.earlier"]), after = place.decode(cursor);
-    const rows = this.db.prepare(`SELECT * FROM notifications WHERE ${LISTED} AND state IN ('new', 'seen') AND NOT ${CURRENT}
+    // Opening a system banner can land beyond the first page. Narrow the same list before paging.
+    const only = notificationId === null ? "" : " AND notification_id = ?";
+    const rows = this.db.prepare(`SELECT * FROM notifications WHERE ${LISTED} AND state IN ('new', 'seen') AND NOT ${CURRENT}${only}
       AND (? IS NULL OR (arrived_at, notification_id) < (?, ?)) ORDER BY arrived_at DESC, notification_id DESC LIMIT ?`)
-      .all(this.#ago(NOTIFICATION_FRESH_MS), after?.[0] ?? null, after?.[0] ?? null, after?.[1] ?? null, size + 1);
+      .all(this.#ago(NOTIFICATION_FRESH_MS), ...(notificationId === null ? [] : [notificationId]), after?.[0] ?? null, after?.[0] ?? null, after?.[1] ?? null, size + 1);
     const last = rows.length > size ? rows[size - 1]! : undefined;
     return { items: this.#records(rows.slice(0, size)), next_cursor: last ? place.encode(String(last.arrived_at), String(last.notification_id)) : null };
   }

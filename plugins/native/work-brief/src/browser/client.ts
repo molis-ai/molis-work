@@ -117,6 +117,21 @@ async function loadVersions(page: BriefPage, more = false, signal = page.scope.s
   }
 }
 
+/** Only an unchanged edit of the same proposal can keep a choice. A deletion is an edit too. */
+function reviewChoices(state: BriefPageState, head: BriefView): BriefPageState["picks"] {
+  const picks: BriefPageState["picks"] = new Map();
+  if (!head.proposal) return picks;
+  const same = state.head?.brief?.brief_id === head.brief?.brief_id && state.head?.proposal?.proposal_id === head.proposal.proposal_id;
+  const edits = new Map(head.edits.map(edit => [edit.claim_id, edit.edit_id]));
+  for (const { claim_id } of head.proposal.conflicts) {
+    const editId = edits.get(claim_id);
+    if (!editId) continue;
+    const previous = same ? state.picks.get(claim_id) : undefined;
+    picks.set(claim_id, previous?.editId === editId ? previous : { editId, changed: same });
+  }
+  return picks;
+}
+
 /** Read the saved brief first. The comparison and any open historical version follow under the same read lifetime. */
 async function loadHead(page: BriefPage, options: { quiet?: boolean; finishWrite?: boolean; signal?: AbortSignal } = {}): Promise<boolean> {
   const { state } = page, signal = options.signal ?? page.scope.signal;
@@ -134,11 +149,7 @@ async function loadHead(page: BriefPage, options: { quiet?: boolean; finishWrite
     if (options.finishWrite) state.busy = "";
     if (state.old && (!head.version || state.old.brief?.brief_id !== head.brief?.brief_id)) state.old = null;
     if (state.delta && state.delta.version !== head.brief?.current_version) state.delta = null;
-    const previous = state.head?.proposal, proposal = head.proposal;
-    state.picks = previous && proposal && previous.proposal_id === proposal.proposal_id ? new Map([...state.picks].filter(([id]) => {
-      const was = previous.conflicts.find(conflict => conflict.claim_id === id);
-      return was && proposal.conflicts.some(conflict => conflict.claim_id === id && conflict.mine === was.mine && conflict.theirs === was.theirs);
-    })) : new Map();
+    state.picks = reviewChoices(state, head);
     // The same version read again keeps its comparison on show until the new one arrives, so an unchanged brief is not repainted.
     const shown = state.head;
     state.head = shown?.changes && shown.brief?.brief_id === head.brief?.brief_id && shown.version?.version === head.version?.version ? { ...head, changes: shown.changes } : head;
@@ -309,9 +320,12 @@ async function write<O>(page: BriefPage, capability: string, input: Record<strin
     return selection === page.state.selection && !page.scope.signal.aborted ? answer : null;
   }
   catch (error) {
-    if (codeOf(error) !== "work_brief.conflict") throw error;
+    const code = codeOf(error), proposal = capability === "work-brief.proposals.resolve";
+    // This page checked every choice before sending. A missing choice now means the set changed, or the draft itself was replaced.
+    if (code !== "work_brief.conflict" && !(proposal && (code === "work_brief.invalid" || code === "work_brief.not_found"))) throw error;
     if (selection === page.state.selection && await loadHead(page, { quiet: true, finishWrite: true })) {
-      page.toast(uiText.text("work-brief.conflict.reread"), true);
+      const changed = proposal && [...page.state.picks.values()].some(pick => pick.changed);
+      page.toast(uiText.text(changed ? "work-brief.proposal.reread" : "work-brief.conflict.reread"), true);
     }
     return null;
   }
@@ -382,7 +396,10 @@ async function saveClaim(page: BriefPage, claimId: string, value: string | null)
 async function resolve(page: BriefPage, discard: boolean): Promise<void> {
   const brief = briefOf(page), proposal = page.state.head?.proposal;
   if (!brief || !proposal) return;
-  const choices = proposal.conflicts.map(conflict => ({ claim_id: conflict.claim_id, take: page.state.picks.get(conflict.claim_id) }));
+  const choices = proposal.conflicts.map(({ claim_id }) => {
+    const choice = page.state.picks.get(claim_id);
+    return { claim_id, take: choice?.take, expected_edit_id: choice?.editId };
+  });
   if (!discard && choices.some(choice => !choice.take)) { page.toast(uiText.text("work-brief.proposal.pick-all"), true); return; }
   const answer = await write<BriefSaved>(page, "work-brief.proposals.resolve", { brief_id: brief.brief_id, proposal_id: proposal.proposal_id, ...(discard ? { discard: true } : { choices }) });
   if (!answer) return;
@@ -454,6 +471,7 @@ function ask(page: BriefPage): void {
 
 async function onAct(page: BriefPage, action: string, value: string): Promise<void> {
   const { state } = page;
+  if (state.busy && (action === "pick" || action === "resolve" || action === "discard")) return;
   switch (action) {
     case "pop":
       state.pop = state.pop === value ? "" : value;
@@ -470,7 +488,14 @@ async function onAct(page: BriefPage, action: string, value: string): Promise<vo
     case "edit-claim": state.editing = { id: value }; state.pop = ""; page.render(); return;
     case "cancel-edit": state.pop = ""; closeLayer(page); return;
     case "remove-claim": await saveClaim(page, value, null); return;
-    case "pick": { const at = value.indexOf(":"), take = value.slice(0, at), claimId = value.slice(at + 1); if (claimId && (take === "mine" || take === "theirs")) state.picks.set(claimId, take); page.render(); return; }
+    case "pick": {
+      const at = value.indexOf(":"), take = value.slice(0, at), claimId = value.slice(at + 1);
+      const pick = state.picks.get(claimId);
+      if (!pick || (take !== "mine" && take !== "theirs")) return;
+      state.picks.set(claimId, { editId: pick.editId, changed: false, take });
+      page.render();
+      return;
+    }
     case "resolve": await resolve(page, false); return;
     case "discard": await resolve(page, true); return;
     case "run-next": case "hand-next": case "skip-next": case "undo-next": await nextStep(page, action, value); return;
@@ -494,7 +519,9 @@ export function mountWorkBrief(host: WorkBriefHost): void {
       if (button.matches("button[type=submit]")) return;
       event.preventDefault();
       if (button.getAttribute("aria-disabled") === "true" || (button as HTMLButtonElement).disabled) return;
-      page.run(() => onAct(page, button.dataset.wbAct ?? "", button.dataset.wbValue ?? ""));
+      page.run(async () => {
+        if (body.contains(button)) await onAct(page, button.dataset.wbAct ?? "", button.dataset.wbValue ?? "");
+      });
       return;
     }
   });

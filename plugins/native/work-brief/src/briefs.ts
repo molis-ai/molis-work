@@ -250,14 +250,16 @@ async function checkedDraft(draft: Draft, current: BriefVersion | null, views: r
 }
 
 /** Where a draft and the person's own changes disagree, sentence by sentence; an edit the draft already agrees with is not a conflict. */
-function conflictsOf(store: BriefStore, briefId: string, claims: readonly Claim[]): { conflicts: ProposalConflict[]; agreed: string[] } {
+function conflictsOf(store: BriefStore, briefId: string, claims: readonly Claim[]) {
   const drafted = new Map(claims.map(claim => [claim.claim_id, claim.text]));
-  const conflicts: ProposalConflict[] = [], agreed: string[] = [];
+  const conflicts: ProposalConflict[] = [], agreed: string[] = [], editIds = new Map<string, string>();
   for (const edit of store.edits(briefId)) {
     const theirs = drafted.get(edit.claim_id) ?? null;
-    if (theirs === edit.text) agreed.push(edit.claim_id); else conflicts.push({ claim_id: edit.claim_id, mine: edit.text, theirs });
+    if (theirs === edit.text) { agreed.push(edit.claim_id); continue; }
+    conflicts.push({ claim_id: edit.claim_id, mine: edit.text, theirs });
+    editIds.set(edit.claim_id, edit.edit_id);
   }
-  return { conflicts, agreed };
+  return { conflicts, agreed, editIds };
 }
 
 const cardSubjects = (card: ActionCard | undefined): ActionSubject[] => card?.target ? [copyBriefSubject(card.target)] : [];
@@ -454,6 +456,9 @@ async function resolveBrief(ports: BriefPorts, { brief_id, proposal_id, discard,
     const taken = new Map((choices ?? []).map(choice => [choice.claim_id, choice.take]));
     if (taken.size !== (choices?.length ?? 0) || taken.size !== proposal.conflicts.length || proposal.conflicts.some(conflict => !taken.has(conflict.claim_id)))
       throw workBriefErrors.invalid("Choices must cover exactly the proposal conflicts", { key: "work-brief.proposal.pick-all" }, { conflicts: proposal.conflicts.map(conflict => conflict.claim_id) });
+    // The proposal keeps its ID as the person edits. Each choice must still refer to the edit they saw, even after undoing a change.
+    if (choices?.some(choice => choice.expected_edit_id !== open.editIds.get(choice.claim_id)))
+      throw workBriefErrors.conflict("A choice no longer refers to the reviewed edit", { key: "work-brief.error.changed" }, { brief_id });
     const current = store.version(brief) ?? emptyBriefBody();
     let claims = proposal.body.claims;
     for (const conflict of proposal.conflicts) {

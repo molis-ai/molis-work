@@ -170,7 +170,8 @@
     },
     "work-brief.project-deletion.data": "ブリーフ、各版、編集履歴",
     "work-brief.proposal.apply": "選んだ内容で統合",
-    "work-brief.proposal.body": "競合する箇所ごとに残す文を選んでください。統合すると、その他の本文、要対応の項目、次のステップには新しい下書きの内容が反映されます。下書きを破棄すると、現在のブリーフがそのまま残ります。",
+    "work-brief.proposal.body": "統合すると、差異が表示されていない本文、要対応の項目、次のステップには新しい下書きの内容が反映されます。下書きを破棄すると、現在のブリーフがそのまま残ります。",
+    "work-brief.proposal.changed": "この文が更新されました。残す文を選んでください。",
     "work-brief.proposal.conflict": "残す文を選択",
     "work-brief.proposal.discard": "この下書きを破棄",
     "work-brief.proposal.done": "新しい版として統合しました",
@@ -178,13 +179,15 @@
     "work-brief.proposal.keep": "自分の内容を残す",
     "work-brief.proposal.mine": "あなたの編集",
     "work-brief.proposal.pick-all": "変更箇所ごとにどちらか一方を選んでください。",
+    "work-brief.proposal.ready": "内容を確認してから下書きを統合してください",
     "work-brief.proposal.removed": "（この文なし）",
+    "work-brief.proposal.reread": "まだ統合していません。印の付いた文を確認してください。ほかの選択は残っています。",
     "work-brief.proposal.take": "新しい下書きを使う",
     "work-brief.proposal.theirs": "新しい下書き",
     "work-brief.proposal.title": {
       "plural_arg": "count",
       "forms": {
-        "other": "新しい下書きがあなたの編集と {count} か所で競合しています"
+        "other": "あと {count} か所で残す文を選んでください"
       }
     },
     "work-brief.read.none": "まとめられる項目はまだありません",

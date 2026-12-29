@@ -41,8 +41,8 @@ export interface BriefPageState {
   selection: number;
   /** An empty id adds a sentence. Existing sentences have nonempty ids. */
   editing: { id: string } | null;
-  /** The person's picks for a waiting proposal, by claim id. */
-  picks: Map<string, "mine" | "theirs">;
+  /** The edit on screen and the person's choice for it, by claim id. */
+  picks: Map<string, { editId: string; changed: boolean; take?: "mine" | "theirs" }>;
   /** What the last refresh reported, until the page is left or refreshed again. */
   delta: { changed: boolean; version: number; changes: BriefChange[] } | null;
   busy: "" | "refresh" | "write" | "claim";
@@ -193,7 +193,11 @@ function banner(page: BriefPage, view: BriefView): string {
     return `${renderAlert({ tone: "info", title: uiText.text("work-brief.old.title", { version: shown.version, time: when(shown.as_of) }), body: uiText.text(shown.fixed ? "work-brief.old.body-fixed" : "work-brief.old.body"),
       actions: [actOptions(uiText.text("work-brief.old.back"), "back")] })}<div class="wb-thennow">${toggle}</div>`;
   }
-  if (view.proposal) return renderAlert({ tone: "warning", title: uiText.text("work-brief.proposal.title", { count: view.proposal.conflicts.length }), body: uiText.text("work-brief.proposal.body") });
+  if (view.proposal) {
+    const count = view.proposal.conflicts.filter(conflict => !state.picks.get(conflict.claim_id)?.take).length;
+    return renderAlert({ tone: count ? "warning" : "info", title: count ? uiText.text("work-brief.proposal.title", { count }) : uiText.text("work-brief.proposal.ready"),
+      body: uiText.text("work-brief.proposal.body") });
+  }
   if (state.delta) return renderAlert({ tone: "info", rise: true, title: uiText.text("work-brief.delta.title"),
     body: !state.delta.changed ? uiText.text("work-brief.delta.none")
       : state.delta.changes.length ? uiText.text("work-brief.delta.some", { count: state.delta.changes.length, version: state.delta.version })
@@ -258,8 +262,10 @@ function claimHtml(page: BriefPage, claim: Claim, index: number, names: Map<stri
 }
 
 function conflictBlock(page: BriefPage, claimId: string, mine: string | null, theirs: string | null): string {
-  const pick = page.state.picks.get(claimId), removed = uiText.text("work-brief.proposal.removed");
-  return `<div class="wb-conflict"><p class="wb-conflict__title">${icon("circle-alert")}<span>${esc(uiText.text("work-brief.proposal.conflict"))}</span></p>
+  const choice = page.state.picks.get(claimId), pick = choice?.take, removed = uiText.text("work-brief.proposal.removed");
+  // A press that began on the old wording must not end on its replacement.
+  const key = JSON.stringify([page.state.head?.proposal?.proposal_id, claimId, choice?.editId]);
+  return `<div class="wb-conflict" data-wb-key="${esc(key)}"><p class="wb-conflict__title">${icon("circle-alert")}<span>${esc(uiText.text(choice?.changed ? "work-brief.proposal.changed" : "work-brief.proposal.conflict"))}</span></p>
     <div class="wb-conflict__pair">${renderPreviewCard({ title: uiText.text("work-brief.proposal.mine"), body: mine ?? removed })}${renderPreviewCard({ title: uiText.text("work-brief.proposal.theirs"), body: theirs ?? removed })}</div>
     <div class="wb-actions">${act(uiText.text("work-brief.proposal.keep"), "pick", { variant: pick === "mine" ? "primary" : "secondary", value: `mine:${claimId}`, disabled: Boolean(page.state.busy), attrs: { "aria-pressed": String(pick === "mine") } })}${
       act(uiText.text("work-brief.proposal.take"), "pick", { variant: pick === "theirs" ? "primary" : "secondary", value: `theirs:${claimId}`, disabled: Boolean(page.state.busy), attrs: { "aria-pressed": String(pick === "theirs") } })}</div></div>`;
@@ -269,8 +275,8 @@ function conflictBlock(page: BriefPage, claimId: string, mine: string | null, th
 function proposalFoot(page: BriefPage, proposal: BriefProposal, version: BriefVersion): string {
   const placed = new Set(version.claims.map(claim => claim.claim_id));
   const loose = proposal.conflicts.filter(conflict => !placed.has(conflict.claim_id)).map(conflict => conflictBlock(page, conflict.claim_id, conflict.mine, conflict.theirs)).join("");
-  const ready = proposal.conflicts.every(conflict => page.state.picks.has(conflict.claim_id));
-  return `${loose}<div class="wb-actions">${act(uiText.text("work-brief.proposal.discard"), "discard", { variant: "ghost", disabled: Boolean(page.state.busy) })}${
+  const ready = proposal.conflicts.every(conflict => page.state.picks.get(conflict.claim_id)?.take);
+  return `${loose}<div class="wb-actions" data-wb-key="${esc(proposal.proposal_id)}">${act(uiText.text("work-brief.proposal.discard"), "discard", { variant: "ghost", disabled: Boolean(page.state.busy) })}${
     act(uiText.text("work-brief.proposal.apply"), "resolve", { variant: "primary", disabled: !ready || Boolean(page.state.busy) })}</div>`;
 }
 

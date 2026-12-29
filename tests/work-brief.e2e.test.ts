@@ -314,7 +314,7 @@ test("Work Brief keeps the submitted sentence intact until a slow save returns, 
   } finally { await browser.close(); }
 });
 
-test("Work Brief keeps edits separate by sentence, including a plus sign and an inherited property name as ids", { timeout: 90_000 }, async t => {
+test("WBR-05 Work Brief keeps edits separate by sentence, including a plus sign and an inherited property name as ids", { timeout: 90_000 }, async t => {
   const home = await serveHomeRuntime(t);
   const project = await home.project("来月の予定", [WORK_BRIEF_PLUGIN_ID]);
   const action = bindActionClient(home.host.actionClient(project.reference), () => person([...WORK_BRIEF_WRITE], project.project_id));
@@ -360,15 +360,38 @@ test("Work Brief keeps edits separate by sentence, including a plus sign and an 
     assert.equal(await frame.evaluate(disabled), true, "the second sentence still needs a choice");
     await frame.click('[data-wb-value="mine:__proto__"]');
     await frame.waitFor("!" + disabled);
+    // Hold the first request until another window has changed this sentence and put the same wording back.
+    await frame.click('[data-wb-value="theirs:+"]');
     await page.evaluate(`(() => {
       const request = window.molisWorkRequest;
+      let first = true;
       window.molisWorkRequest = Object.assign(async (url, options) => {
         if (options?.body?.reference?.capability_id !== "work-brief.proposals.resolve") return request(url, options);
+        if (first) {
+          first = false;
+          await new Promise(resolve => { window.submitMerge = () => { delete window.submitMerge; resolve(); }; });
+          return request(url, options);
+        }
         const reply = await request(url, options);
         await new Promise(resolve => { window.finishMerge = () => { delete window.finishMerge; resolve(); }; });
         return reply;
       }, request);
     })()`);
+    await frame.click("[data-wb-act=resolve]");
+    await page.wait("typeof window.submitMerge === 'function'");
+    try {
+      await action.invoke(workBriefActions.edit, { brief_id, claim_id: "+", text: "木曜に発送" });
+      await action.invoke(workBriefActions.edit, { brief_id, claim_id: "+", text: draft });
+    } finally { await page.evaluate("window.submitMerge()"); }
+    await frame.waitFor(`document.querySelector('[data-wb-key="+"] .wb-conflict__title')?.innerText.includes(${JSON.stringify(words("work-brief.proposal.changed"))})`);
+    assert.equal(await frame.evaluate(disabled), true);
+    assert.deepEqual(await frame.evaluate(`[...document.querySelectorAll('[data-wb-act=pick][aria-pressed=true]')].map(button => button.dataset.wbValue)`), ["mine:__proto__"]);
+    const reread = await action.invoke(workBriefActions.get, { brief_id });
+    assert.equal(reread.proposal?.proposal_id, waiting.proposal?.proposal_id);
+    assert.equal(reread.version!.version, current.version + 2);
+    assert.equal(reread.version!.claims[0]?.text, draft);
+    await frame.click('[data-wb-value="mine:+"]');
+    await frame.waitFor("!" + disabled);
     await frame.click("[data-wb-act=resolve]");
     await page.wait("typeof window.finishMerge === 'function'");
     try {

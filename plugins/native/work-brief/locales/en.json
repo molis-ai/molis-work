@@ -180,7 +180,8 @@
     },
     "work-brief.project-deletion.data": "Briefs, their versions, and edits",
     "work-brief.proposal.apply": "Merge as chosen",
-    "work-brief.proposal.body": "Choose which wording to keep for each conflict. Merging uses the draft for the rest of the text, items for review and next steps. Discard the draft to keep the current brief.",
+    "work-brief.proposal.body": "Merging uses the draft for the rest of the text, items for review and next steps. Discard the draft to keep the current brief.",
+    "work-brief.proposal.changed": "This sentence changed. Choose which wording to keep.",
     "work-brief.proposal.conflict": "Choose the wording to keep",
     "work-brief.proposal.discard": "Discard this draft",
     "work-brief.proposal.done": "Merged into a new version",
@@ -188,14 +189,16 @@
     "work-brief.proposal.keep": "Keep mine",
     "work-brief.proposal.mine": "Your edit",
     "work-brief.proposal.pick-all": "Choose one version for each difference.",
+    "work-brief.proposal.ready": "Review the draft before merging",
     "work-brief.proposal.removed": "(not in this version)",
+    "work-brief.proposal.reread": "Nothing was merged. Review the marked sentences. Your other choices are still selected.",
     "work-brief.proposal.take": "Use draft",
     "work-brief.proposal.theirs": "New draft",
     "work-brief.proposal.title": {
       "plural_arg": "count",
       "forms": {
-        "one": "The new draft conflicts with your edits in {count} place",
-        "other": "The new draft conflicts with your edits in {count} places"
+        "one": "Choose the wording for {count} more sentence",
+        "other": "Choose the wording for {count} more sentences"
       }
     },
     "work-brief.read.none": "No items to summarize yet",

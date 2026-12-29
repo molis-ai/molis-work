@@ -8,6 +8,7 @@
 - 打开已归档或回收站后，其他窗口可能移走最后一个目标，或加入第一条。首次页面的空列表说明位于列表外，刷新只替换列表内部。由目标插件在首次绘制和刷新时共用同一段列表内容。空列表的标题、说明和返回入口跟随列表变化，文档区只显示选中的目标。保留现有草稿保护、滚动和选择逻辑，不修改宿主或公共协议。
 - 打开目标时，平台可能暂时读不到完成要求。沿用目标文档已有的 `acceptance: null` 表示读取失败，正常返回的空清单才表示没有要求。摘要、进度、要求、规则和表单提示使用这一区分。保留原有的待决定、阻塞或已完成状态，保留查看验收、表单草稿和明确收尾的路径，不改变判断权限和验收规则。
 - 本人在平台上补充的要求也可以绑定目标记录模板。要求面板按当前目标配置里的绑定找到表单，沿用现有入口的顺序和可写范围。
+- 恢复收尾草稿时，交付物列表可能晚于理由和勾选记录返回。若有尚未恢复的选择，暂缓提交并保留草稿，读取失败时沿用“核对交付物”按钮重试。列表返回后显示可用的选择，提示已找不到的项，由本人决定提交或重新选择。无选择时仍可先提交、稍后再关联，不更改本人显式收尾、拒绝提议或固定版本回执未知时的规则。
 
 ## 验收标准
 
@@ -15,7 +16,8 @@
 2. **GREV-02** 归档与回收站从空到有、再变为空时，首次页面与刷新结果在列表中显示对应语言的空列表提示。列表有内容时不显示该提示，未选中目标时文档区没有正文。保留用户输入的标题、结果和未提交的草稿。
 3. **GREV-03** 对于有、无本地要求关联的目标，读取失败时三种语言均告知暂时无法读取，不能声称要求已满足或还没添加。重新读取成功后，空清单仍可以添加要求，有内容时恢复本人写的原文、当前状态和进度。需要本人决定时仍先显示问题。
 4. **GREV-04** 在平台新加要求并绑定记录模板后，目标的要求面板可打开对应模板，未绑定的要求仍以普通文字显示。保留从目标创建的要求与模板的绑定。
+5. **GREV-05** 带有交付物选择的草稿，加载中和失败后都不写交付物、不提交收尾、不清草稿。核对成功后保留理由和仍可用的选择。本人可继续提交、取消勾选或在资料已找不到时直接收尾。无交付物选择时，加载失败仍可提交。重试读取不自动写入。
 
 ## 验证
 
-在隔离 Home 构建后运行 `node scripts/run-tests.mjs --jobs 2 --verbose --fail-on-all-skipped tests/goal-event-imported-requirements.test.ts tests/workbench-goals-collection-i18n.test.ts tests/goals-requirements-display.test.ts tests/goals-document-ui.test.ts tests/goals-policy-ui.test.ts tests/goal-event-create-flow.test.ts`，并核对目标列表与草稿用例。浏览器实操另由专用测试环境验证。
+在隔离 Home 构建后运行 `node scripts/run-tests.mjs --jobs 2 --verbose --fail-on-all-skipped tests/goal-event-imported-requirements.test.ts tests/workbench-goals-collection-i18n.test.ts tests/goals-requirements-display.test.ts tests/goals-document-ui.test.ts tests/goals-policy-ui.test.ts tests/goal-event-create-flow.test.ts tests/goals-closure-proposal-drafts.test.ts`，并核对目标列表与草稿用例。浏览器实操另由专用测试环境验证。

@@ -536,6 +536,7 @@ function createGoalSandbox(options: {
     MutationObserver: class { observe() {} disconnect() {} },
     FormData: FakeFormData,
     CSS: { escape: (v: string) => v },
+    Event: class { constructor(public type: string) {} },
     CustomEvent: class { constructor(public type: string, public detail?: unknown) {} },
     matchMedia: () => ({ matches: false }),
     requestAnimationFrame: (cb: () => void) => { queueMicrotask(cb); return 1; },
@@ -568,6 +569,7 @@ function mountEventDocumentClient(options: {
   paneHtml: string;
   fetchImpl: typeof fetch;
   projectReview?: unknown;
+  onDraftClear?: () => void;
   onReload?: () => Promise<boolean | null>;
 }) {
   const { pane, ctx, wait, clickCapture } = createGoalSandbox(options);
@@ -583,7 +585,7 @@ function mountEventDocumentClient(options: {
     showStatus: (msg: string) => statuses.push(msg),
     showError: (msg: string) => errors.push(msg),
     projectReview: options.projectReview,
-    drafts: { save() {}, clear() {}, async restore() { return null; }, async restorePlans() {} },
+    drafts: { save() {}, clear() { options.onDraftClear?.(); }, async restore() { return null; }, async restorePlans() {} },
     reloadDocument: async () => options.onReload ? options.onReload() : true,
   });
   client.bindGoalEventDocument();
@@ -628,6 +630,100 @@ test("GREV-04 the requirement opens its own report template whether added here o
       assert.deepEqual(forms.map(form => form.dataset.typeId), [type]);
       forms[0]!.querySelector("[data-event-back]")!.click();
     }
+  }
+});
+
+test("GREV-05 a restored deliverable selection survives a slow or failed read and only an explicit submit closes the goal", async t => {
+  const home = await openTestHome(t);
+  const project = await home.createProject("Deliverables", ["goals", "pages"].map(builtinPluginUuid));
+  const prefix = "/projects/" + project.project_id;
+  const store = new LocalProjectDatabase(project.database_path);
+  t.after(() => store.close());
+  const app = goalApplicationFor(store, project.project_id);
+  const page = await home.web.post<{ document: { id: string } }>(prefix + "/api/plugins/" + builtinPluginUuid("pages") + "/pages",
+    { title: "交付稿", markdown: "最终版本" });
+  const subject = { kind: "pages_document", id: page.document.id };
+  const words = pageTextForPacks("zh", chinesePagePacks("goals"));
+  for (const choice of ["pin", "uncheck", "removed", "none"]) {
+    const { goal: { goal_id } } = await home.web.post<{ goal: { goal_id: string } }>(prefix + "/api/plugins/" + GOALS_PLUGIN_ID + "/goals",
+      { title: "目标 " + choice, outcome: "交付结果", idempotency_key: "create-" + choice });
+    if (choice === "pin" || choice === "uncheck") app.goalInputs.register({
+      binding_id: "draft-" + choice, project_id: project.project_id, goal_id,
+      input_name: "交付稿", source_type: GOAL_PLUGIN_OBJECT_SOURCE, source_ref: goalPluginObjectRef(subject),
+      snapshot_digest: null, state: "confirmed", reason: "Fixture", created_by: "web-user", created_at: new Date().toISOString(),
+    });
+    const stage = await readGoalsStage(home.origin + prefix, { route_kind: "document", goal_id, view: "current" });
+    const paneHtml = goalParts(stage, project.project_id, "Deliverables", "zh").document();
+    assert.ok(paneHtml);
+    const slowRead = Promise.withResolvers<Response>();
+    t.after(() => slowRead.resolve(new Response("{}", { status: 503 })));
+    const writes: string[] = [];
+    let reads = 0, cleared = 0;
+    const mounted = mountEventDocumentClient({ origin: home.origin, controlToken: home.controlToken, routePrefix: prefix, paneHtml,
+      onDraftClear: () => { cleared++; },
+      fetchImpl: async (input, init) => {
+        const url = new URL(String(input));
+        if (url.pathname.endsWith("/api/artifacts/versions") && ++reads === 1) return slowRead.promise;
+        if (init?.method === "POST") writes.push(url.pathname.split("/").at(-1)!);
+        return fetch(input, init);
+      },
+    });
+    t.after(mounted.dispose);
+    const form = mounted.pane.querySelector('[data-event-form="closure"]')!;
+    const box = form.querySelector("[data-closure-deliverables]")!;
+    const submit = form.querySelector('[type="submit"]')!;
+    const retry = box.querySelector("[data-reconcile-deliverables]")!;
+    const status = box.querySelector("[data-deliverable-read-status]")!;
+    const reason = form.querySelector('[name="reason"]')!;
+    reason.value = "保留这个理由";
+    form.querySelector('[name="kind"]')!.value = "complete";
+    // formDrafts.restore leaves the ticks here until the async list can apply them (tested in goals-closure-proposal-drafts).
+    const ticks = JSON.stringify([{ name: "deliverable-pin", value: JSON.stringify(subject), checked: true, proposed: false }]);
+    if (choice !== "none") box.dataset.ticks = ticks;
+    mounted.pane.querySelector('[data-event-form-open="closure"]')!.click();
+    await mounted.wait(() => reads === 1, "waiting for library read");
+    const trySubmit = async () => {
+      form.dispatchEvent({ type: "submit" });
+      await mounted.wait(() => !form.hasAttribute("aria-busy"), "submit attempt settled");
+    };
+    const stillWaiting = async () => {
+      await trySubmit();
+      assert.deepEqual(writes, []);
+      assert.equal(cleared, 0);
+      assert.equal(submit.disabled, true);
+      assert.equal(box.dataset.ticks, ticks);
+      assert.equal(reason.value, "保留这个理由");
+    };
+    if (choice !== "none") await stillWaiting();
+    slowRead.resolve(new Response("{}", { status: 503 }));
+    if (choice === "none") {
+      await mounted.wait(() => box.textContent.includes(words("goals.event-document-deliverables.results-library-cannot-be-read-right-now-can")), "read failure without a selection");
+    } else {
+      await mounted.wait(() => !retry.hidden && !retry.disabled, "retry after read failure");
+      assert.equal(status.hidden, false);
+      await stillWaiting();
+      retry.click();
+      await mounted.wait(() => retry.hidden && !submit.disabled, "selection restored after retry");
+      assert.equal(box.dataset.ticks, undefined);
+      if (choice === "removed") {
+        assert.equal(status.hidden, false);
+        assert.ok(status.textContent.includes(words("goals.event-document-deliverables.selection-unavailable")));
+        assert.equal(box.querySelector('input[name="deliverable-pin"]'), null);
+      } else {
+        const tick = box.querySelector('input[name="deliverable-pin"]')!;
+        assert.equal(tick.checked, true);
+        if (choice === "uncheck") tick.checked = false;
+      }
+    }
+    assert.deepEqual(writes, []);
+    assert.equal(cleared, 0);
+    assert.equal(reason.value, "保留这个理由");
+    assert.equal(submit.disabled, false);
+    await trySubmit();
+    assert.deepEqual(writes, choice === "pin" ? ["deliverables", "event-close"] : ["event-close"]);
+    assert.equal(cleared, 1);
+    const linked = await home.web.get<{ items: unknown[] }>(prefix + "/api/plugins/" + GOALS_PLUGIN_ID + "/goals/" + goal_id + "/deliverables");
+    assert.equal(linked.items.length, choice === "pin" ? 1 : 0);
   }
 });
 

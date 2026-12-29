@@ -348,6 +348,8 @@ export function createEventSubmission(
   const submitForm = async (form: HTMLFormElement) => {
     if (form.getAttribute("aria-busy") === "true" || form.dataset.writeReceipt) return;
     const article = root(), currentGoal = goalId(), kind = form.dataset.eventForm || "";
+    // A restored selection has no checkbox yet. Keep both the draft and its clear button until the list is ready.
+    if (kind === "closure" && form.querySelector("[data-closure-deliverables][data-ticks]")) return;
     if (kind === "closure") reading.hold = "";
     const status = form.querySelector<HTMLElement>("[data-form-status]");
     const conflict = article?.querySelector<HTMLElement>("[data-event-conflict]") ?? null;

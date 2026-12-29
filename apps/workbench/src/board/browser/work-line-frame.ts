@@ -101,8 +101,6 @@ function installWorkLineGallery(board: HTMLElement): void {
     const sync = () => {
       board.toggleAttribute("data-notes", host.hasAttribute("data-show-notes"));
       board.toggleAttribute("data-all", gallery.dataset.gallery === "all");
-      if (host.dataset.uiSkin) document.body.dataset.uiSkin = host.dataset.uiSkin;
-      else delete document.body.dataset.uiSkin;
       for (const selected of board.querySelectorAll<HTMLElement>('[data-wl-choice][aria-pressed=true]')) {
         select(selected.closest("[data-wl-specimen]")!, selected.dataset.wlChoice!);
       }
@@ -110,7 +108,7 @@ function installWorkLineGallery(board: HTMLElement): void {
     sync();
     const watch = new MutationObserver(sync);
     watch.observe(gallery, { attributes: true, attributeFilter: ["data-gallery"] });
-    watch.observe(host, { attributes: true, attributeFilter: ["data-show-notes", "data-ui-skin"] });
+    watch.observe(host, { attributes: true, attributeFilter: ["data-show-notes"] });
     window.addEventListener("pagehide", event => { if (!event.persisted) watch.disconnect(); });
   }
 

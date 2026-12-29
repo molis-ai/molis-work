@@ -156,3 +156,5 @@ export async function mentionSearchHits(
   } while (cursor);
   return hits;
 }
+
+export { CATEGORY_LABEL_KEYS } from "./styles/category-colors.js";

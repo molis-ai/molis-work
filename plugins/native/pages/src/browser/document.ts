@@ -16,7 +16,7 @@ import { leaveDocument, retrySave } from "./leaving.js";
 import { materializeShared, readTeamPage } from "./shared.js";
 import type { CreatedPagesDocument } from "../action-schema.js";
 import type { PagesAiResult } from "../schema-attrs.js";
-import { escapeHtml } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { escapeHtml, STANDALONE_PAGE_COLORS } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 const uiText = globalThis.t;
 
@@ -517,7 +517,7 @@ const htmlDocument = (page: PagesPage, rawTitle: string, body: unknown) => {
   // The exported/printed page keeps the language the page is shown in; the frame's `lang` already follows the language switch.
   const lang = escapeHtml(document.documentElement.lang || "");
   return '<!doctype html><html lang="' + lang + '"><head><meta charset="utf-8"><title>' + title
-    + "</title><style>body{max-width:760px;margin:40px auto;padding:0 20px;font:15px/1.7 -apple-system,BlinkMacSystemFont,'PingFang SC',sans-serif;color:#222}:lang(ja) body{font-family:-apple-system,BlinkMacSystemFont,'Hiragino Sans','Hiragino Kaku Gothic ProN','Yu Gothic UI','Yu Gothic','Meiryo','Noto Sans JP',sans-serif}h1,h2,h3,p,figcaption,strong,li{white-space:pre-wrap;overflow-wrap:anywhere}img{max-width:100%}table{border-collapse:collapse}td,th{border:1px solid #ccc;padding:4px 8px}</style></head><body><h1>"
+    + "</title><style>" + STANDALONE_PAGE_COLORS + "@media screen{body{background:var(--page)}}body{max-width:760px;margin:40px auto;padding:0 20px;font:15px/1.7 -apple-system,BlinkMacSystemFont,'PingFang SC',sans-serif;color:var(--ink)}:lang(ja) body{font-family:-apple-system,BlinkMacSystemFont,'Hiragino Sans','Hiragino Kaku Gothic ProN','Yu Gothic UI','Yu Gothic','Meiryo','Noto Sans JP',sans-serif}h1,h2,h3,p,figcaption,strong,li{white-space:pre-wrap;overflow-wrap:anywhere}img{max-width:100%}table{border-collapse:collapse}td,th{border:1px solid var(--line-strong);padding:4px 8px}</style></head><body><h1>"
     + title + "</h1>" + page.Editor.toHTML(body) + "</body></html>";
 };
 

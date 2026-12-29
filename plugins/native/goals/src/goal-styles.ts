@@ -57,7 +57,7 @@ export const GOALS_DETAIL_STYLES = `
   body.immersive-workbench .goal-node-workspace .goal-info-status > p { margin: 0; }
   body.immersive-workbench .goal-node-workspace .goal-info-status > .goal-progress-fact { flex-basis: 100%; color: var(--ink-soft); }
   body.immersive-workbench .goal-node-workspace .goal-info-status .overview-timestamp { color: var(--muted); font-size: 12px; }
-  body.immersive-workbench .goal-node-workspace .goal-info-status .mw-btn--link { height: auto; min-height: 0; margin: 0; padding: 0; color: var(--accent); font-size: 13px; }
+  body.immersive-workbench .goal-node-workspace .goal-info-status .mw-btn--link { height: auto; min-height: 0; margin: 0; padding: 0; color: var(--accent-strong); font-size: 13px; }
   .goal-doc-resume { margin-top: 16px; }
   .goal-doc-facts { margin: 14px 0 0; padding: 0; }
   body.immersive-workbench .goal-node-workspace .goal-doc-facts > .goal-info-requirements,
@@ -280,7 +280,7 @@ export const GOALS_EVENT_DOCUMENT_STYLES = `
   .goal-event-document .timeline-dot i { width: 6px; height: 6px; border: 1px solid var(--muted); background: var(--paper); border-radius: 50%; margin-top: 8px; z-index: 1; }
   .goal-event-document .timeline-mark { z-index:1; display:grid; place-items:center; width:18px; height:18px; border-radius:5px; background:var(--paper); border:1px solid var(--line); font:12px/1 var(--font); color:var(--muted); }
   .goal-event-document .timeline-entry.is-result .timeline-mark { color:var(--green); }
-  .goal-event-document .timeline-entry.is-decision .timeline-mark { color:var(--blue); }
+  .goal-event-document .timeline-entry.is-decision .timeline-mark { color:var(--accent-strong); }
   .goal-event-document .timeline-entry.is-problem .timeline-mark { color:var(--ink-soft); }
   .goal-event-document .timeline-type { display:inline-block; font-weight: 400; padding:1px 4px; background:var(--control-fill); border-radius:4px; }
   .goal-event-document .timeline-actor { margin-left:4px; }
@@ -468,7 +468,7 @@ export const GOALS_MOMENTUM_STYLES = `
     grid-template-columns: 22px minmax(0, 1fr);
     gap: 12px;
   }
-  .goal-focus-outcome > span { color: var(--blue); padding-top: 4px; }
+  .goal-focus-outcome > span { color: var(--accent-strong); padding-top: 4px; }
   .goal-focus-outcome > span svg { width: 16px; height: 16px; }
   .goal-focus-outcome small { color: var(--muted); font-size: 11px; font-weight: 400; }
   .goal-focus-outcome p { max-width: 70ch; margin: 4px 0 0; color: var(--ink); font-size: 17px; line-height: 1.55; letter-spacing: -.015em; white-space: pre-wrap; }

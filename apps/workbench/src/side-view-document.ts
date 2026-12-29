@@ -142,8 +142,8 @@ function renderSideEnableDocument(input: SideViewDocumentInput, directory: Plugi
     body_attributes: { "data-project-id": input.projectId, "data-route-prefix": input.routePrefix, "data-side-view": `${input.projectPluginId}/${input.viewId}`, "data-side-enable": entry.plugin_id, ...(input.accountRegistration ? { inert: true, "data-account-registering": true } : {}) },
     body_html: `${renderIconSprite()}<main class="side-view side-enable" data-side-view-root><p>${escapeHtml(input.translate("workbench.side-view.enable-personal", { plugin: entry.name }))}</p>
       <div class="side-enable-actions"><button class="mw-btn mw-btn--primary" type="button" data-side-enable-confirm>${escapeHtml(input.translate("workbench.side-view.enable-confirm"))}</button></div>
-      <p class="side-enable-error" role="alert" data-side-enable-error hidden></p></main>
-    <script>${UI_REQUEST_CLIENT_SCRIPT}${MICRO_INTERACTION_CLIENT_SCRIPT}${FEEDBACK_CLIENT_SCRIPT}${STATE_RING_CLIENT_SCRIPT}</script>
+      <p class="side-enable-error" role="alert" data-side-enable-error hidden></p></main>${renderAppearanceNotice(input.appearance)}
+    <script>${UI_REQUEST_CLIENT_SCRIPT}${MICRO_INTERACTION_CLIENT_SCRIPT}${FEEDBACK_CLIENT_SCRIPT}${STATE_RING_CLIENT_SCRIPT}${input.appearance ? DEVICE_PREFERENCES_CLIENT_SCRIPT : ""}</script>${appearanceClientTag(input.appearance)}
     <script>${homeToolKeysScript(homePluginKeys(directory))}${SIDE_ENABLE}(${space}, ${id});</script>`,
   });
 }
@@ -166,7 +166,10 @@ export function renderPluginDocumentShell(input: {
     + renderIconSprite() + renderPluginFrameSurface({
       id: input.plugin_id, title: input.title, hidden: false, pluginId: input.plugin_id, mount: input.mount, producer: input.producer, packaged: true,
     }, { query: input.query })
-    + '<script>' + UI_REQUEST_CLIENT_SCRIPT + MICRO_INTERACTION_CLIENT_SCRIPT + COPY_FEEDBACK_CLIENT_SCRIPT + FEEDBACK_CLIENT_SCRIPT + CRAFT_FINISH_CLIENT_SCRIPT + REFLOW_CLIENT_SCRIPT + STATE_RING_CLIENT_SCRIPT + '</script><script src="/assets/molis-work-plugin-frame.js"></script><script>'
+    + renderAppearanceNotice(input.appearance)
+    + '<script>' + UI_REQUEST_CLIENT_SCRIPT + MICRO_INTERACTION_CLIENT_SCRIPT + COPY_FEEDBACK_CLIENT_SCRIPT + FEEDBACK_CLIENT_SCRIPT + CRAFT_FINISH_CLIENT_SCRIPT + REFLOW_CLIENT_SCRIPT + STATE_RING_CLIENT_SCRIPT
+    + (input.appearance ? DEVICE_PREFERENCES_CLIENT_SCRIPT : "") + '</script>' + appearanceClientTag(input.appearance)
+    + '<script src="/assets/molis-work-plugin-frame.js"></script><script>'
     + PLUGIN_DOCUMENT + "(" + literal({ pack, project: input.project_id, route: input.route_prefix, page: input.page })
     + ", (" + UI_CLIENT_LIFECYCLE_FACTORY_SCRIPT + ")());</script></body></html>";
 }

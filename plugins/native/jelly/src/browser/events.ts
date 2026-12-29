@@ -1,6 +1,6 @@
 import { composing as isComposingEvent, type ImeGuard } from "@molis-ai/molis-work-plugin-sdk/browser";
-import { addLocalDays, localDate } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { blankNote, call, TONE_COLORS, toneOf, type Draft, type JellyHost, type JellyOccurrence, type JellyState, type NoteEditor, type Tone } from "./util.js";
+import { addLocalDays, CATEGORY_COLORS, CATEGORY_COLOR_IDS, localDate } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { blankNote, call, type Draft, type JellyHost, type JellyOccurrence, type JellyState, type NoteEditor } from "./util.js";
 import { period } from "./views.js";
 
 /** What the page's controls need from the page (`mountJelly`): its state, how it draws, and the changes it makes. */
@@ -171,7 +171,10 @@ function handleClick(page: JellyPage, target: HTMLElement, openNew: (day?: strin
     return run(async () => { await saveNote(state.note); paint(); });
   }
   const colour = at("[data-jelly-colour]");
-  if (colour) return run(() => saveCategory(colour.dataset.jellyCategory!, { color: TONE_COLORS[colour.dataset.jellyColour as Tone] ?? TONE_COLORS[toneOf("")] }));
+  if (colour) {
+    const tone = CATEGORY_COLOR_IDS.find(id => id === colour.dataset.jellyColour);
+    if (tone) return run(() => saveCategory(colour.dataset.jellyCategory!, { color: CATEGORY_COLORS[tone] }));
+  }
   const removeCategory = at("[data-jelly-category-delete]");
   if (removeCategory) return run(() => deleteCategory(removeCategory.dataset.jellyCategoryDelete!));
   const act = at("[data-jelly-act]")?.dataset.jellyAct;
@@ -221,7 +224,7 @@ function handleSubmit(page: JellyPage, event: Event): void {
     const input = form.elements.namedItem("name") as HTMLInputElement, name = input.value.trim();
     if (name) page.run(async () => {
       await call(page.host, "jelly.category.save", {
-        name, color: TONE_COLORS[(["blue", "green", "amber", "purple", "teal", "red"] as const)[page.state.categories.length % 6]!],
+        name, color: CATEGORY_COLORS[CATEGORY_COLOR_IDS[Math.max(0, page.state.categories.length - 1) % CATEGORY_COLOR_IDS.length]!],
       });
       if (input.value.trim() === name) input.value = "";
       await page.refresh();

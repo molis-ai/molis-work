@@ -32,7 +32,7 @@ export function pendingSubtaskReceipt(cause: unknown, message = "Check the origi
 /** Only a refusal from the question or execution owner frees a submitted request for another attempt. */
 export function controlRefused(error: unknown): boolean {
   if (!(error instanceof ActionError)) return false;
-  if (error.code === "agent.answer_invalid" || error.code === "agent.pending_not_open") return true;
+  if (error.code === "agent.answer_invalid" || error.code === "agent.pending_not_open" || error.code === "agent.message_closed") return true;
   const refused = error.details as { answer_accepted?: boolean; control_accepted?: boolean } | undefined;
   return error.code === "assistant.state" && (refused?.answer_accepted === false || refused?.control_accepted === false);
 }

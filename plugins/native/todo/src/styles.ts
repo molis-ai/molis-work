@@ -160,6 +160,7 @@ export const TODO_STYLES = `
   .todo-meta:empty { display: none; }
   .todo-meta-part--due { color: var(--ink-soft); }
   .todo-trail { grid-column: 2; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 4px; }
+  .todo-row[data-todo-status="done"]:not(:hover, .is-current) { background: var(--green-soft); }
   .todo-row[data-todo-status="done"] .todo-title { text-decoration: line-through; text-decoration-color: var(--faint); }
 
   .todo-review { display: flex; flex-direction: column; gap: 14px; }
@@ -244,7 +245,7 @@ export const TODO_STYLES = `
   .todo-acts > [hidden] { display: none; }
   /* The status chip can be pressed, so it has a wash and an arrow; its colour follows the status. */
   .todo-state { height: 28px; min-height: 28px; padding: 0 6px 0 8px; gap: 6px; border-radius: var(--r-control); font-size: 13px; cursor: pointer; transition: background-color var(--dur-move) var(--ease-quint), color var(--dur-move) var(--ease-quint); }
-  .todo-state:hover, .todo-state[aria-expanded="true"] { background: color-mix(in srgb, var(--status-tone, var(--ink)) 16%, transparent); }
+  .todo-state:hover, .todo-state[aria-expanded="true"] { background: var(--status-bg, var(--rail)); box-shadow: inset 0 0 0 1px var(--status-tone); }
   .todo-state:focus-visible { outline: var(--focus-stroke); outline-offset: 1px; }
   .todo-state > svg:last-child { width: 12px; height: 12px; opacity: .7; }
   .todo-state > .mw-state-ring { margin: 0; }
@@ -302,7 +303,7 @@ export const TODO_STYLES = `
   .todo-source { display: grid; min-width: 0; overflow-wrap: anywhere; gap: 6px; padding: 12px 14px; border-radius: var(--r-card); background: var(--paper); box-shadow: inset 0 0 0 1px var(--line), var(--lift-1); font-size: 13px; color: var(--ink-soft); }
   .todo-source-head { display: flex; align-items: center; gap: 8px; min-width: 0; }
   .todo-source-head > :is(strong, .mw-btn--link) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; color: var(--ink); }
-  .todo-source-head > .mw-btn--link { color: var(--accent); }
+  .todo-source-head > .mw-btn--link { color: var(--accent-strong); }
   .todo-source-head > time { flex: none; margin-left: auto; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
   .todo-source p { margin: 0; }
   .todo-source blockquote { margin: 0; padding: 2px 0 2px 10px; border-left: 2px solid var(--line-strong); white-space: pre-wrap; }

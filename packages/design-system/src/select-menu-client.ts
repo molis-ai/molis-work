@@ -7,11 +7,12 @@ export const SELECT_MENU_STYLES = `
   }
   .mw-input-group { .mw-select-picker { width: auto; flex: none; } .mw-select-picker__trigger { width: auto; min-width: 8rem; } }
   .mw-select-picker__trigger {
-    display: flex; align-items: center; justify-content: flex-start;
+    display: flex; align-items: center;
     width: 100%; text-align: left; cursor: pointer; appearance: none;
-    &:not(.mw-select) {
-      padding-right: 22px;
-      background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' fill='none' stroke='%236d6d76' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m4 6 4 4 4-4'/%3E%3C/svg%3E") right 4px center/12px no-repeat;
+    &:not(.mw-select) { padding-right: 22px; }
+    &::after {
+      content: ""; position: absolute; right: 8px; width: 14px; height: 14px;
+      background: var(--muted); mask: url("/assets/mw-chevron-mask.svg");
     }
   }
   .mw-select-picker__menu {

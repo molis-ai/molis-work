@@ -7,7 +7,7 @@ import type { PrologueRuntimePort } from "./prologue.js";
 import { PROLOGUE_RUNTIME_ID } from "./prologue-adapter-capabilities.js";
 import type { ConversationBoards } from "./prologue-conversation-board.js";
 import type { PrologueEffects } from "./prologue-effects.js";
-import { withoutQueuedReminders } from "./prologue-execution-reminders.js";
+import { queuedForLater } from "./prologue-execution-reminders.js";
 import type { createPrologueMcpLibrary } from "./prologue-mcp.js";
 import { originalInputIdByKey, readOriginalInput, resolveOriginalInput, sessionNotifier } from "./prologue-model-switch.js";
 import { answersTo, type RoundNetwork } from "./prologue-network.js";
@@ -184,7 +184,7 @@ function sessionsLifecyclePort(deps: SessionsPortDeps): NonNullable<PrologueRunt
     async handoff(ref, key, title, writes) {
       const { index, session } = await openIndexedSession(deps, ref);
       // Strip unread platform execution reminders before handoff so none migrate into the successor's queue.
-      await withoutQueuedReminders(index, session);
+      await queuedForLater(index, session);
       // An archived source can only replay. The SDK verifies the key and returns the original list, including settled writes.
       const { sessionSuccessor: next, checkFirst } = await deps.runtime.handoffSession({ from: index.ref, idempotencyKey: key,
         boards: [], ...(session.state === "active" && writes && { acknowledgeUnknown: await acknowledgeWrites(deps.runtime, writes) }) })

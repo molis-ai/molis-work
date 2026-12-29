@@ -303,14 +303,17 @@ test("ui-04 production project-home.ts entry lazy-mounts custom_page blocks into
   };
 
   const loc = { origin: "http://127.0.0.1:4310", pathname: "/projects/proj-1/", search: "", hash: "", href: "http://127.0.0.1:4310/projects/proj-1/" };
-  const win = Object.assign(new EventTarget(), { location: loc, history: { replaceState() {}, pushState() {} } });
+  const themeValues = new Map([["--ink", "#241905"], ["--accent", "#937b64"], ["--line", "none"], ["--private", "#001100"]]);
+  const win = Object.assign(new EventTarget(), {
+    location: loc, history: { replaceState() {}, pushState() {} },
+  });
   const doc = Object.assign(new EventTarget(), {
     documentElement: { lang: "en", dataset: { theme: "light", resolvedTheme: "light", uiSkin: "paper" } },
     hidden: false,
     activeElement: null,
     location: loc,
     defaultView: win,
-    body: null as unknown as MiniEl,
+    body: null as MiniEl | null,
     querySelector: () => null,
     querySelectorAll: () => [],
     createElement(tag: string) {
@@ -388,8 +391,8 @@ test("ui-04 production project-home.ts entry lazy-mounts custom_page blocks into
     TextEncoder,
     btoa,
     crypto,
-    CSS: { escape: (v: string) => v },
-    getComputedStyle: () => ({ getPropertyValue: () => "", fontFamily: "sans-serif", colorScheme: "light" }),
+    CSS: { escape: (v: string) => v, supports: (key: string, value: string) => key === "color" && value.startsWith("#") },
+    getComputedStyle: () => ({ getPropertyValue: (name: string) => themeValues.get(name) ?? "", fontFamily: "sans-serif", colorScheme: "light" }),
     t: textFn,
     molisText: {
       locale: () => "en",
@@ -478,12 +481,28 @@ test("ui-04 production project-home.ts entry lazy-mounts custom_page blocks into
   assert.doesNotMatch(iframe.srcdoc, /unsafe-inline|unsafe-eval/u);
   assert.doesNotMatch(iframe.srcdoc, /alert\(1\)/u);
 
+  // Run the shipped inline bridge as an isolated document. The first paint
+  // receives public color roles only, before a MessagePort reply can arrive.
+  const applied = new Map<string, string>();
+  const documentElement = { style: { setProperty: (name: string, value: string) => applied.set(name, value) } };
+  const script = iframe.srcdoc.split("<script>")[1]!.split("</script>")[0]!;
+  vm.runInNewContext(script, {
+    document: { documentElement }, window: { addEventListener() {}, parent: { postMessage() {} } },
+    MessageChannel: class { port1 = { start() {} }; port2 = {}; },
+  });
+  assert.deepEqual(applied, new Map([
+    ["--ink", "#241905"], ["--accent", "#937b64"], ["--mist", "color-mix(in srgb, #241905 4%, transparent)"],
+    ["--font", "sans-serif"], ["--scheme", "light"],
+  ]));
+
   // Repainting with the same asset keeps the mounted iframe intact (reconcileSurfaceRows preserves [data-home-custom-slot]).
   await handle.sync();
   assert.equal(groups.querySelector("iframe.home-custom-block__frame"), iframe, "same custom_page asset keeps its live iframe across repaints");
 
   // The assistant, another tab or another device arranged the home: the open page draws that before it can save its old copy over it.
-  const readers = [...(win as unknown as { molisShellStreams: Map<string, { readers: Set<{ frame(frame: ShellEventFrame): void }> }> }).molisShellStreams.values()].flatMap(stream => [...stream.readers]);
+  const shell: EventTarget & { molisShellStreams?: Map<string, { readers: Set<{ frame(frame: ShellEventFrame): void }> }> } = win;
+  assert.ok(shell.molisShellStreams);
+  const readers = [...shell.molisShellStreams.values()].flatMap(stream => [...stream.readers]);
   const arrangedElsewhere = (seq: number) => { for (const reader of readers) reader.frame({ kind: "invalidate", plugin_uuid: SURFACES_PROVIDER_ID, partition_id: "proj-1", topics: ["home"], seq }); };
   arrangedElsewhere(1);
   await waitUntil(() => layoutReads.length === 1);

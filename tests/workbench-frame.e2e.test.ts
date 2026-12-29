@@ -898,6 +898,8 @@ test("when undo expires the current plugin tab keeps focus and Tab reaches its c
   await b.click(`[data-titlebar-tabs] [data-plugin="${PAGES}"] [data-tab-close]`);
   const current = `[data-titlebar-tabs] [data-plugin="${TODO}"][aria-current]`;
   const focused = `document.activeElement.matches('${current} .tab-item-trigger')`;
+  // Closing now waits for the page to save. Check focus as soon as the close actually completes.
+  await b.waitFor(`!document.querySelector('[data-titlebar-tabs] [data-plugin="${PAGES}"] [data-tab-close]')`);
   assert.ok(await b.evaluate(focused));
   assert.ok(await b.evaluate("document.querySelector('[data-tab-undo]')?.checkVisibility()"));
   await b.waitFor("!document.querySelector('[data-tab-undo]')");

@@ -503,7 +503,7 @@ export function mountHome(host: HomeHost) {
     holdingText = null; unsaved = null; base = null; needsCheck = false; conflict = null; choices.clear(); notice = "";
   }
   function denied() {
-    clearDraft(); waiting.length = 0; later.length = 0; drop();
+    asking.cancelAll(); clearDraft(); waiting.length = 0; later.length = 0; drop();
   }
   function drop() {
     figures.clear(); disposeBlocks(); releaseHomeText(host, shared[0]); shared[0] = null;
@@ -526,8 +526,8 @@ export function mountHome(host: HomeHost) {
     const page = renderHome(result, controls, { since: visit.begin(), going, readAt: new Date().toISOString(), showAll, opened,
       layout: result.layout?.layout ?? null, canUndo: result.layout?.can_undo ?? false, add: { offers, picking, said: own.reconcile() }, pending: unsaved ? "save" : needsCheck ? "read" : null, undone, sourcesOpen,
       cells: { editing, open: openCell, figures: figures.values, media: (plugin, path) => mediaAddress(host, plugin, path),
-        picture: asset => pictureAddress(host, asset), frame: (plugin, id) => (host.routePrefix ?? "") + `/home-view/${encodeURIComponent(plugin)}/${encodeURIComponent(id)}`, pen: own.pen, drawings: own.drawings, drawing: asking.drawing, staysHere: id => result.stays_here?.includes(id) ?? false },
-      asking: { busy: asking.arranging() !== null, ...(asking.trouble() ? { trouble: asking.trouble()!.reason, fault: asking.trouble()!.fault } : {}) }, proposal: asking.proposal(),
+        picture: asset => pictureAddress(host, asset), frame: (plugin, id) => (host.routePrefix ?? "") + `/home-view/${encodeURIComponent(plugin)}/${encodeURIComponent(id)}`, pen: own.pen, drawings: own.drawings, drawing: asking.drawing, queued: asking.queued, returned: box.returned, staysHere: id => result.stays_here?.includes(id) ?? false },
+      asking: { busy: asking.arranging() !== null, queued: asking.queued(), returned: box.returned("arrange"), ...(asking.trouble() ? { trouble: asking.trouble()!.reason, fault: asking.trouble()!.fault } : {}) }, proposal: asking.proposal(),
       beside: besideDrawn, starting: Boolean(firstRun && !firstRun.hidden),
       personal: host.projectKey === PERSONAL_SPACE_PROJECT_ID, settingsHref: section => host.settingsHref?.(section) ?? "#", arrangeHref: host.arrangeHref }, corrections.rendering(result));
     standings = page.standings; keepFocus(groups, () => keepTyping(groups, () => reconcileSurfaceRows(groups, page.column, rowMarkup))); syncBlocks(result); cards.sync(groups, id => result.pieces?.[id]?.content); margin.innerHTML = page.margin;
@@ -859,7 +859,7 @@ export function mountHome(host: HomeHost) {
       const open = openCell === null ? undefined : blocks().find(block => block.id === openCell), piece = open?.kind === "piece" ? shared[0].pieces?.[open.piece_id]?.content : undefined;
       if (open && piece?.kind === "page") {
         const label = homeWord(piece.html ? "workbench.home.draw.change" : "workbench.home.draw.what");
-        return { key: "draw:" + open.id, name: open.name || homeWord("workbench.home.draw.this"), icon: "sparkles", label, placeholder: homeWord(piece.html ? "workbench.home.draw.change-hint" : "workbench.home.draw.what-hint"), ideas: [], running: asking.drawing(open.id)?.state === "making" };
+        return { key: "draw:" + open.id, name: open.name || homeWord("workbench.home.draw.this"), icon: "sparkles", label, placeholder: homeWord(piece.html ? "workbench.home.draw.change-hint" : "workbench.home.draw.what-hint"), ideas: [], running: asking.drawing(open.id)?.state === "making", saving: asking.drawing(open.id)?.saving, queued: asking.queued(open.id) };
       }
       const suggested = asking.proposal();
       return { key: "arrange", name: homeWord("workbench.home.layout.title"), icon: "home", label: homeWord(suggested ? "workbench.home.ask.more" : "workbench.home.ask.label"),
@@ -901,7 +901,7 @@ export function mountHome(host: HomeHost) {
     // What is being drawn, and what came of it, is said by the block's own tools while they are open, and under it everywhere else.
     const drawing = editing && openCell === block.id ? undefined : asking.drawing(block.id);
     const reason = asking.crashed(block.id, block.piece_id), card = asking.card(block.id), unsure = asking.unsure(block.id), id = encodeURIComponent(block.id);
-    return (!drawing ? "" : drawing.state === "failed" ? troubleHtml(drawing.reason ?? "", drawing.fault) : `<p class="mw-first-page__quiet" role="status">${escapeHtml(homeWord("workbench.home.draw.making"))}</p>`)
+    return (!drawing ? "" : drawing.state === "failed" ? troubleHtml(drawing.reason ?? "", drawing.fault) : `<p class="mw-first-page__quiet" role="status">${escapeHtml(homeWord(drawing.saving ? "workbench.home.draw.saving" : "workbench.home.draw.making"))}</p>`)
       + (reason === undefined || asking.drawing(block.id)?.state === "making" ? "" : `<div class="home-draw__broke" role="status"><span>${escapeHtml(homeWord("workbench.home.draw.broke"))}</span><span>${escapeHtml(homeWord("workbench.home.ask.cost"))}</span>${renderButton({ label: homeWord("workbench.home.draw.fix"), variant: "secondary", size: "sm", attrs: { "data-home-control": "ask:fix:" + id } })}</div>`)
       + (unsure ? `<p class="home-ask__trouble" role="alert">${escapeHtml(unsure)}</p>` : "")
       + (card ? `<div class="home-draw__card" role="group" aria-live="polite" data-home-asked="${escapeHtml(block.id)}"${card.running ? ' aria-busy="true" inert' : ""}>${card.card.html}${card.failed ? `<p class="home-ask__trouble" role="alert">${escapeHtml(card.failed)}</p>` : ""}</div>` : "");
@@ -1013,6 +1013,8 @@ export function mountHome(host: HomeHost) {
     if (key.startsWith("cell:open:")) { own.flush(); const id = decoded(key)[2]!; openCell = openCell === id ? null : id; redraw(); groups.querySelector<HTMLElement>(`[data-home-control="${CSS.escape(key)}"]`)?.focus({ preventScroll: true }); return; }
     if (key.startsWith("add:")) return addOffered(key);
     const changed = layoutEditOf(key);
+    // A removal must also retire the queue before a pending save can release the next model request.
+    if (changed?.kind === "remove") asking.stop(changed.id);
     if (changed) return edit(changed, `[data-home-control="${CSS.escape(key)}"]`);
     if (key.startsWith("more:") || key.startsWith("less:")) { const block = key.slice(5); if (key.startsWith("more:")) opened.add(block); else opened.delete(block); if (!shared[0]) return; repaint(shared[0]); groups.querySelector<HTMLElement>(`[data-home-control="${CSS.escape((key.startsWith("more:") ? "less:" : "more:") + block)}"]`)?.focus({ preventScroll: true }); return; }
     if (key.startsWith("going:")) { const open = going.find(task => task.id === decoded(key)[1])?.open; if (open) host.openTask(open); return; }

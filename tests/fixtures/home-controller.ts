@@ -64,7 +64,7 @@ export async function homeController(t: TestContext, locale = "en", text?: HomeL
     createElement: (tag: string) => tag === "input" ? pick : tag === "template" ? { content: new Node(), set innerHTML(html: string) { column = html; } } : new Node(),
   });
   const home = vm.runInNewContext(bundle + "\nhome", {
-    window, document: doc, location, innerWidth: 1200, HTMLElement: Node, Element: Node, Node, HTMLInputElement: Input, HTMLSelectElement: Select, HTMLTextAreaElement: Area,
+    window, document: doc, navigator: { platform: "MacIntel" }, location, innerWidth: 1200, HTMLElement: Node, Element: Node, Node, HTMLInputElement: Input, HTMLSelectElement: Select, HTMLTextAreaElement: Area,
     molisWorkRequest: { show: (at: Node, _error: unknown, text: string) => Object.assign(at, { textContent: text }) },
     createImageBitmap: async (file: File) => { await source.decode(file); return { width: 60, height: 30, close: () => released.push(file.name) }; },
     MutationObserver: Observer, IntersectionObserver: Observer, crypto, CustomEvent, AbortController, AbortSignal, DOMException, URL, URLSearchParams, TextEncoder, TextDecoder,
@@ -72,7 +72,7 @@ export async function homeController(t: TestContext, locale = "en", text?: HomeL
   }) as {
     barReceivers: { front(): { options: {
       notice?(): { text: string; tone: "info" | "readonly" } | null;
-      submit(input: { text: string; delivery?: AgentSteerMode }): Promise<unknown>;
+      submit(input: { text: string; delivery?: AgentSteerMode }): Promise<{ state: string; message?: string }>;
       delivery?(): Record<AgentSteerMode, { available: boolean }>;
       draft: { adapter: { read(): Promise<string>; write(words: string): Promise<void> } };
     } } | null };
@@ -87,7 +87,7 @@ export async function homeController(t: TestContext, locale = "en", text?: HomeL
   const status = () => elements.get("[data-home-status]")!.innerHTML;
   const requests: string[] = [], saves: HomeLayout[] = [];
   const source = {
-    save: async () => {}, wait: async () => {},
+    save: async () => {}, reload: async () => {}, wait: async () => {},
     draw: async (_ask: HomeDrawAsk, _signal: AbortSignal): Promise<HomeDrawing> => { throw new Error("Unexpected draw"); },
     decode: async (_file: File) => {},
     keep: async (file: File, _signal: AbortSignal): Promise<HomePictureKept> => ({ asset: file.name, media_type: file.type }),
@@ -117,6 +117,7 @@ export async function homeController(t: TestContext, locale = "en", text?: HomeL
         requests.push(choice);
         return { figures: { fig: await source.read(choice) } };
       }
+      await source.reload();
       return { slot: { kind: "home" }, groups: [], corrections_revision: 0, pieces: { ...pieces }, layout: { layout, can_undo: true }, display: { owners: {}, rows: [] }, ...rows };
     },
   });
@@ -167,6 +168,7 @@ export async function homeController(t: TestContext, locale = "en", text?: HomeL
   if (!rows) { click("adjust"); await setImmediate(); click("cell:open:" + (text?.blocks[0]?.id ?? "fig")); }
   const refresh = async () => { await handle.sync(); await setImmediate(); };
   return {
+    pluginsChanged: () => doc.dispatchEvent(new CustomEvent("molis-work:plugins-changed", { detail: {} })),
     receiver: () => home.barReceivers.front()?.options, click, choose, file, caption, picture, piece, released, receipts, source, requests, saves, refresh, write, status, calls, html: () => column, word: pageTextForPacks(locale, [words, dataset]),
     away: (other: HomeLayout) => { before = layout; layout = other; }, saved: () => Array.from(layout.blocks).filter(b => b.kind === "text"),
   };

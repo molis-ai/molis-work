@@ -303,6 +303,7 @@ export const PROJECT_HOME_STYLES = /* @__PURE__ */ (() => {
   .home-edit { position: sticky; inset-block-start: -34px; z-index: 4; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 14px; min-block-size: 48px; padding-block: 8px; background: var(--paper); margin-inline: -16px; padding-inline: 16px; }
   .home-edit.is-proposal { gap: 8px 14px; } .home-edit__why { flex: 1 1 260px; margin: 0; font-size: 13px; line-height: 22px; text-wrap: pretty; }
   .home-ask { margin-block-start: -18px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; > input { flex: 1 1 220px; } > [role="status"] { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); font-size: 13px; } }
+  .home-ask__returned { flex: 1 0 100%; min-inline-size: 0; font-size: 13px; line-height: 20px; summary { cursor: pointer; } p { white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; } }
   .home-ask__trouble { flex: 1 0 100%; margin: 0; font-size: 13px; line-height: 20px; color: var(--ink); }
   .home-ask__changes { flex: 1 0 100%; order: 3; display: flex; flex-wrap: wrap; gap: 6px; }
   .home-ask__change { display: inline-flex; align-items: center; gap: 2px; padding: 2px 2px 2px 10px; border-radius: 999px; background: color-mix(in srgb, var(--ink) 6%, var(--paper)); font-size: 13px; line-height: 20px; overflow-wrap: anywhere;

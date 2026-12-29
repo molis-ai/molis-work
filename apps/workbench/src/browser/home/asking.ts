@@ -11,14 +11,14 @@ import { arrangedBlocks, changesBetween, withoutChange, type Places, type Propos
 // A drawn block may ask to change something; what would run is shown and run here, on the person's own press.
 
 export interface Proposal { before: readonly HomeBlock[]; blocks: HomeBlock[]; why: string; changes: ProposedChange[] }
-export interface Drawing { request: string; state: "making" | "failed"; reason?: string; fault?: string }
+export interface Drawing { request: string; saving?: boolean; state: "making" | "failed"; reason?: string; fault?: string }
 
 /** The workbench's recorder of what a list showed and what was taken from it (docs/horizontal/observation.md). */
 type ChoiceLog = ReturnType<CircleRecorder["interaction"]>;
 const SUGGESTED = "home-arrange";
 
 interface Turn { request: string; previous: string[]; queue: string[]; abort: AbortController }
-interface PendingDrawing extends Drawing, Turn { piece: string; repair: boolean; saving?: boolean }
+interface PendingDrawing extends Drawing, Turn { piece: string; repair: boolean }
 
 // A home request has one model call. The next boundary is the end of that call. Do not interrupt a write already in progress.
 function start(request: string, active?: Turn, mode?: AgentSteerMode, queue: string[] = []): Turn | undefined {
@@ -115,7 +115,7 @@ export function createAsking(port: AskingPort) {
 
   async function arrange(request: string, mode?: AgentSteerMode, queue?: string[]) {
     const mine = start(request, arranging ?? undefined, mode, queue);
-    if (!mine) return;
+    if (!mine) { port.redraw(); return; }
     arranging = mine;
     const places = port.places(), standing = suggested;
     trouble = null; port.redraw();
@@ -167,8 +167,8 @@ export function createAsking(port: AskingPort) {
     const held = port.content(blockId), block = port.blocks().find(block => block.id === blockId);
     if (held?.kind !== "page" || block?.kind !== "piece") return;
     const active = drawings.get(blockId);
-    const turn = start(request, active?.state === "making" ? active : undefined, active?.saving ? "after-run" : mode, queue);
-    if (!turn) return;
+    const turn = start(request, active?.state === "making" ? active : undefined, mode, queue);
+    if (!turn) { port.redraw(); return; }
     const mine: PendingDrawing = { ...turn, state: "making", piece: block.piece_id, repair: problem !== undefined };
     const current = () => drawings.get(blockId) === mine && !mine.abort.signal.aborted && !life.signal.aborted;
     drawings.set(blockId, mine); port.redraw();
@@ -217,8 +217,20 @@ export function createAsking(port: AskingPort) {
     crashed(blockId: string, asset: string) { const held = crashed.get(blockId); return held?.asset === asset ? held.reason : undefined; },
     card: (blockId: string) => cards.get(blockId),
     unsure: (blockId: string) => unsure.get(blockId),
+    queued: (blockId?: string) => Boolean((blockId ? drawings.get(blockId) : arranging)?.queue.length),
+    cancelAll() {
+      stopArranging();
+      for (const id of drawings.keys()) stopDrawing(id);
+    },
     arrange, draw, take, reconcileDrawings,
-    stop(blockId?: string) { if (blockId) stopDrawing(blockId); else stopArranging(); port.redraw(); },
+    stop(blockId?: string) {
+      const writing = blockId && drawings.get(blockId);
+      if (writing && writing.saving) {
+        if (writing.queue.length) port.returned(writing.queue.splice(0).join("\n"), blockId);
+      } else if (blockId) stopDrawing(blockId);
+      else stopArranging();
+      port.redraw();
+    },
     /** Leaves one change out of the suggestion; the last one leaves nothing to agree to. */
     leaveOut(index: number) {
       const change = proposal()?.changes[index];

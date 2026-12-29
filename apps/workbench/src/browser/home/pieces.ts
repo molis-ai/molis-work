@@ -13,6 +13,8 @@ export interface PieceView {
   pen: InkPen;
   /** What the assistant is doing for a block it draws. */
   drawing(blockId: string): Drawing | undefined;
+  queued?(blockId: string): boolean;
+  returned?(key: string): readonly string[] | undefined;
   /** Whether this piece goes to none of the person's other devices. */
   staysHere(pieceId: string): boolean;
 }
@@ -38,6 +40,10 @@ const press = (label: string, name: string, on: boolean) =>
   `<button type="button" class="mw-toggle${on ? " is-current" : ""}" data-home-control="${e(name)}" aria-pressed="${on}">${e(label)}</button>`;
 
 /** The tools of what is in the block, over its look and size. */
+export function requestHistory(requests?: readonly string[]): string {
+  return requests?.length ? `<details class="home-ask__returned"><summary>${e(word("workbench.home.ask.returned"))}</summary>${requests.map(text => `<p>${e(text)}</p>`).join("")}</details>` : "";
+}
+
 export function pieceTools(block: Extract<HomeBlock, { kind: "piece" }>, piece: HomePieceContent | undefined, view: PieceView): string {
   const of = encodeURIComponent(block.id);
   if (piece?.kind === "picture") {
@@ -45,11 +51,12 @@ export function pieceTools(block: Extract<HomeBlock, { kind: "piece" }>, piece: 
       act(word("workbench.home.picture.replace"), "own:replace:" + of)}</div>`;
   }
   if (piece?.kind === "page") {
-    const asked = view.drawing(block.id);
+    const asked = view.drawing(block.id), queued = view.queued?.(block.id);
+    const stop = asked?.saving && !queued ? "" : act(word(asked?.saving ? "workbench.home.ask.cancel-queue" : "workbench.home.ask.stop"), "ask:stop:" + of);
     return `<div class="home-draw">${asked?.state === "making"
-      ? `<span role="status"><span class="mw-spinner" aria-hidden="true"></span>${e(word("workbench.home.draw.making"))}</span>${act(word("workbench.home.ask.stop"), "ask:stop:" + of)}`
+      ? `<span role="status"><span class="mw-spinner" aria-hidden="true"></span>${e(word(asked.saving ? "workbench.home.draw.saving" : "workbench.home.draw.making"))}</span>${stop}${queued ? `<span role="status">${e(word("workbench.home.ask.queued"))}</span>` : ""}`
       : `<p class="mw-first-page__quiet">${e(word(piece.html ? "workbench.home.draw.change-below" : "workbench.home.draw.what-below"))}</p>`}${
-      asked?.state === "failed" ? troubleHtml(asked.reason ?? "", asked.fault) : ""}${view.staysHere(block.piece_id) ? `<p class="mw-first-page__quiet">${e(word("workbench.home.draw.stays-here"))}</p>` : ""}</div>`;
+      asked?.state === "failed" ? troubleHtml(asked.reason ?? "", asked.fault) : ""}${requestHistory(view.returned?.("draw:" + block.id))}${view.staysHere(block.piece_id) ? `<p class="mw-first-page__quiet">${e(word("workbench.home.draw.stays-here"))}</p>` : ""}</div>`;
   }
   if (piece?.kind !== "ink") return "";
   const { pen } = view;

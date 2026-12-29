@@ -151,3 +151,61 @@ test("a failed save leaves the drawing to retry and returns unsent words without
   const kept = view.piece("web");
   assert.ok(kept?.kind === "page" && kept.html === answer.html);
 });
+
+test("a delivery while reloading after a plugin change stays in the field and does not redirect the old request", async t => {
+  const view = await drawing(t), held = Promise.withResolvers<void>();
+  view.source.reload = () => held.promise;
+  view.pluginsChanged(); await setImmediate();
+  await view.draft.write("New direction");
+  const result = await view.field.submit({ text: "New direction", delivery: "interrupt" });
+  assert.equal(result.state, "failed");
+  assert.ok(result.message);
+  held.resolve(); await setImmediate();
+  view.reply.resolve(answer); await setImmediate();
+  assert.deepEqual([view.sent, view.calls, await view.draft.read()], [[request], ["save"], "New direction"]);
+});
+
+test("removal while saving never starts the next model call even if the block is brought back", async t => {
+  const view = await drawing(t), save = Promise.withResolvers<void>();
+  view.source.save = () => save.promise;
+  await view.field.submit({ text: "Wait for the save", delivery: "after-run" });
+  view.reply.resolve(answer); await setImmediate();
+  view.click("cell:remove:web");
+  save.resolve(); await setImmediate();
+  view.click("layout:undo"); await setImmediate();
+  assert.deepEqual(view.calls, ["save", "save", "undo"]);
+  assert.deepEqual(view.sent, [request]);
+  assert.equal(await view.draft.read(), "Wait for the save");
+});
+
+test("the completed generation cannot be interrupted while saving, only the queue can be cancelled", async t => {
+  const view = await drawing(t), save = Promise.withResolvers<void>();
+  view.source.save = () => save.promise;
+  view.reply.resolve(answer); await setImmediate();
+  assert.equal(view.field.delivery?.().interrupt.available, false);
+  assert.ok(view.html().includes(view.word("workbench.home.draw.saving")));
+  assert.ok(!view.html().includes("ask:stop:web"));
+  await view.field.submit({ text: "Wait for the save", delivery: "after-run" });
+  assert.ok(view.html().includes(view.word("workbench.home.ask.queued")));
+  assert.equal((await view.field.submit({ text: "Redirect", delivery: "interrupt" })).state, "failed");
+  view.click("ask:stop:web");
+  save.resolve(); await setImmediate();
+  assert.deepEqual([view.sent, view.calls, await view.draft.read()], [[request], ["save"], "Wait for the save"]);
+  const kept = view.piece("web");
+  assert.ok(kept?.kind === "page" && kept.html === answer.html);
+});
+
+for (const end of ["stop", "elsewhere", "error"]) test(end + " keeps unfinished messages readable separately from a new draft", async t => {
+  const view = await drawing(t);
+  await view.field.submit({ text: "<Later>  please", delivery: "after-run" });
+  await view.draft.write("My next draft");
+  if (end === "stop") view.click("ask:stop:web");
+  if (end === "elsewhere") { view.away(layout("updated")); await view.refresh(); }
+  if (end === "error") view.reply.reject(new Error("Offline")); else view.reply.resolve(answer);
+  await setImmediate();
+  assert.equal(await view.draft.read(), "My next draft");
+  assert.ok(view.html().includes(request));
+  assert.ok(view.html().includes("&lt;Later&gt;  please"));
+  assert.deepEqual(view.sent, [request]);
+  assert.deepEqual(view.calls, []);
+});

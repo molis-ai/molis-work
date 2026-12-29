@@ -8,7 +8,8 @@ import test, { type TestContext } from "node:test";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { activateConnectorConnection, withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
 import { ConnectorProtocolStore, pluginSlotScope } from "@molis-ai/molis-work-service-connectors/testing";
-import { createFileSecretStore, homeSqlitePath, readSecretsFileMeta, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
+import { createFileSecretStore, homeSqlitePath, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
+import { storedSecretRefs } from "./fixtures/secret-refs.js";
 import { startService } from "./fixtures/integration-plugins.js";
 
 type Completion = Parameters<typeof activateConnectorConnection>[1];
@@ -131,17 +132,18 @@ test("S-69 token activation leaves no account or credential when pinning the ten
   await startService(home, serviceId);
   const activation: Completion = { kind: "token", input: { serviceId, displayName: "Original", token: `${tenant(serviceId)}|${beforeToken}` } };
   const accounts = () => withConnectorConnections(home, store => store.list(serviceId));
-  const rows = accounts(), entries = runWithMolisWorkHome(home, readSecretsFileMeta).entryCount;
+  const rows = accounts(), entries = storedSecretRefs(home);
   const db = new DatabaseSync(homeSqlitePath(home, "home"));
   try {
     db.exec("CREATE TRIGGER refuse_pin BEFORE INSERT ON connector_connection_targets BEGIN SELECT RAISE(ABORT,'fixture refuses pin'); END");
     assert.throws(() => activateConnectorConnection(home, activation), /fixture refuses pin/u);
     assert.deepEqual(accounts(), rows);
-    assert.equal(runWithMolisWorkHome(home, readSecretsFileMeta).entryCount, entries);
+    assert.deepEqual(storedSecretRefs(home), entries);
     db.exec("DROP TRIGGER refuse_pin");
     const saved = activateConnectorConnection(home, activation);
     assert.equal(snapshot(home, saved.connection_id).origin, tenant(serviceId));
     assert.equal(accounts().length, rows.length + 1);
+    assert.ok(storedSecretRefs(home).length > entries.length);
   } finally { db.close(); }
 });
 

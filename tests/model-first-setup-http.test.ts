@@ -14,7 +14,8 @@ import { startModelStandIn } from "./fixtures/model-stand-in.js";
 import { type HostTextOptions } from "@molis-ai/molis-work-service-models";
 import { hostCompleteText, MINIMAX_ANTHROPIC_BASE_URL, MODEL_PROVIDER_TEMPLATES, modelProviderTemplate } from "@molis-ai/molis-work-service-models/testing";
 import { withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
-import { homeSqlitePath, readSecretsFileMeta, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
+import { homeSqlitePath } from "@molis-ai/molis-work-storage";
+import { storedSecretRefs } from "./fixtures/secret-refs.js";
 
 /**
  * First-time model setup, through the production routes: the templates the settings page offers, and the one connectivity
@@ -349,8 +350,7 @@ test("a model key is not left available for another site when its address cannot
     const request = form(url, [{ model_id: "m", enabled: true }], { api_key: goodKey, check_connection: false });
     const keys = () => withConnectorConnections(home, store => store.list("model-api"));
     const before = keys(), initial = (await providers()).providers;
-    const entries = () => runWithMolisWorkHome(home, readSecretsFileMeta).entryCount;
-    const count = entries();
+    const entries = storedSecretRefs(home);
     const db = new DatabaseSync(homeSqlitePath(home, "home"));
     try {
       db.exec("CREATE TRIGGER refuse_pin BEFORE INSERT ON connector_connection_targets BEGIN SELECT RAISE(ABORT,'fixture refuses pin'); END");
@@ -359,11 +359,12 @@ test("a model key is not left available for another site when its address cannot
       assert.equal(failed.text.includes(goodKey), false);
       assert.deepEqual((await providers()).providers, initial);
       assert.deepEqual(keys(), before);
-      assert.equal(entries(), count);
+      assert.deepEqual(storedSecretRefs(home), entries);
       db.exec("DROP TRIGGER refuse_pin");
       assert.equal((await save("pin-test", request)).status, 200);
       const saved = await connections();
       assert.equal(saved.length, 1);
+      assert.ok(storedSecretRefs(home).length > entries.length);
       assert.equal(withConnectorConnections(home, store => store.targetOrigin(saved[0]!.connection_id)), new URL(url).origin);
     } finally { db.close(); }
   });

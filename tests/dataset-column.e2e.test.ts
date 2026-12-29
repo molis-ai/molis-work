@@ -277,6 +277,21 @@ test("Dataset builds its empty table in the frame, takes a paste and filters the
   await frameCommand("Input.insertText", { text: "ZZ" });
   await waitFor("document.querySelector('[data-dataset-filter-empty]').checkVisibility()");
   assert.equal(await evaluate("document.querySelector('[data-dataset-filter-empty]').textContent"), "没有匹配的行");
+  await evaluate(`(() => { const filter = document.querySelector("[data-dataset-filter]");
+    filter.value = ""; filter.dispatchEvent(new Event("input", { bubbles: true })); })()`);
+  await waitFor("document.querySelectorAll('[data-dataset-row]').length === 8");
+
+  // DPRV-03 The host still receives Undo when the column name alone is longer than its toast.
+  const name = "数".repeat(4001);
+  await click("[data-column-name]");
+  await evaluate("document.querySelector('[data-column-name]').select()");
+  await frameCommand("Input.insertText", { text: name });
+  await click("[data-column-remove]");
+  await waitFor("document.querySelector('[data-dataset-table-empty]').checkVisibility()");
+  await browser.waitFor("document.querySelector('[data-toast-action]')?.checkVisibility()");
+  await browser.click("[data-toast-action]");
+  await waitFor("document.querySelector('[data-column-name]')?.value === " + JSON.stringify(name));
+  assert.equal(await evaluate("document.querySelector('[data-dataset-row] [data-cell]').value"), "'@team");
 });
 
 test("91B-3 Dataset: the table stays open to typing while a column is being named, a failed save is retried in place and everything keeps one axis", { timeout: 100_000 }, async t => {

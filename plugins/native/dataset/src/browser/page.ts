@@ -11,6 +11,9 @@ export const datasetUrl = (page: DatasetPage, id: string, tail = "") => `${page.
 
 export const uiText = globalThis.t;
 
+/** The workbench accepts the whole toast, including its Undo, only up to 4000 UTF-16 units. */
+export const toastText = (message: string, short: () => string) => message.length <= 4000 ? message : short();
+
 function appendReply(note: HTMLElement, reply: string | undefined): void {
   if (reply === undefined) return;
   const original = document.createElement("span");

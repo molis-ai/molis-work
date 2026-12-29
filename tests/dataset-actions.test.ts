@@ -1443,6 +1443,79 @@ for (const acceptLanguage of ["zh", "en", "ja"] as const) {
   });
 }
 
+for (const acceptLanguage of ["zh", "en", "ja"] as const) {
+  test("DPRV-03 Dataset " + acceptLanguage + " keeps Undo for long names and explains skipped Undo with a long title", { timeout: 45_000 }, async t => {
+    const f = await mountDatasetClient(t, { acceptLanguage });
+    const words = pageTextForPacks(acceptLanguage, [shippedPagePack("dataset", acceptLanguage)]);
+    const prefix = "重要📋";
+    const limit = prefix + "x".repeat(4000 - words("dataset.column.removed", { name: prefix }).length);
+    const title = "📝".repeat(2001), csv = "项目," + limit + "," + limit + "y\n春季,300,200";
+    const db = openDatasetStore(f.testHome.home, f.project.project_id);
+    try { db.importCsv(f.a.id, csv); db.update(f.a.id, { title }); } finally { db.close(); }
+    const ready = () => f.bench.getAttribute("aria-busy") === "false";
+    const columns = () => f.bench.querySelectorAll("[data-column-name]");
+    f.bench.querySelector(`[data-dataset-id="${f.a.id}"]`)!.click();
+    await f.wait(() => ready() && columns().length === 3, "open table");
+    for (const index of [1, 2]) {
+      const original = columns()[index]!.value;
+      assert.equal(words("dataset.column.removed", { name: original }).length, 3999 + index);
+      f.bench.querySelectorAll("[data-column-remove]")[index]!.click();
+      await f.wait(() => f.readStored(f.a.id).columns.length === 2, "column removed");
+      const { text, undo } = f.toasts.at(-1)!;
+      assert.ok(text.length <= 4000, "the entire message and its Undo reach the workbench");
+      assert.equal(text, index === 1 ? words("dataset.column.removed", { name: original }) : words("dataset.column.removed-at", { n: index + 1 }));
+      undo!();
+      await f.wait(() => columns().length === 3, "column restored");
+      assert.equal(toCsv(f.readStored(f.a.id)), csv);
+      assert.equal(columns()[index]!.value, original);
+    }
+    f.bench.querySelector("[data-dataset-csv]")!.value = "项目\n夏季";
+    f.bench.querySelector("[data-dataset-import]")!.click();
+    await f.wait(() => ready() && f.toasts.length === 3, "replacement");
+    const input = f.bench.querySelector("[data-dataset-title]")!;
+    input.value = title + "a";
+    input.dispatchEvent({ type: "input" });
+    f.toasts.at(-1)!.undo!();
+    await f.wait(() => ready() && f.toasts.length === 4, "stale Undo");
+    assert.equal(f.toasts.at(-1)!.text, words("dataset.undo.changed-table"));
+    assert.equal(f.readStored(f.a.id).title, title + "a");
+    assert.equal(toCsv(f.readStored(f.a.id)), "项目\n夏季");
+  });
+}
+
+test("DPRV-03 an unanswered column request for a long title remains visible after switching tables", async t => {
+  const release = Promise.withResolvers<void>();
+  t.after(() => release.resolve());
+  let pending = false;
+  const f = await mountDatasetClient(t, { intercept: async (url, init, next) => {
+    const path = new URL(url, "http://localhost").pathname;
+    if (path.endsWith("/generate-ai-column")) {
+      pending = true;
+      await release.promise;
+      throw new Error("reply lost");
+    }
+    const result = await next();
+    if (init.method !== "POST" && path.endsWith("/datasets")) return { ...result as object, ai_available: true };
+    return result;
+  } });
+  const title = "📄".repeat(2001);
+  const db = openDatasetStore(f.testHome.home, f.project.project_id);
+  try { db.update(f.a.id, { title }); } finally { db.close(); }
+  const find = (key: string) => f.bench.querySelector("[data-dataset-" + key + "]")!;
+  f.bench.querySelector(`[data-dataset-id="${f.a.id}"]`)!.click();
+  await f.wait(() => find("title").value === title, "first table");
+  find("ai-prompt").value = "日期";
+  find("generate-ai").click();
+  await f.wait(() => pending, "column request");
+  f.bench.querySelector(`[data-dataset-id="${f.b.id}"]`)!.click();
+  await f.wait(() => find("title").value === f.b.title, "second table");
+  release.resolve();
+  await f.wait(() => f.toasts.length === 1, "check original table");
+  assert.equal(f.toasts[0]!.text, pageTextForPacks("zh", chinesePagePacks("dataset"))("dataset.ai.check-table"));
+  assert.equal(f.readStored(f.a.id).title, title);
+  assert.deepEqual(f.readStored(f.b.id), f.b);
+});
+
 for (const failedRead of ["/rows", "/versions", "/datasets"]) {
   test("Dataset keeps the CSV receipt and Undo when a subsequent read fails at " + failedRead, { timeout: 45_000 }, async t => {
     const release = Promise.withResolvers<void>();

@@ -3,7 +3,7 @@ import { numberArg } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { DatasetTaken } from "../actions.js";
 import type { DatasetTable } from "../contract.js";
 import { editedCells } from "./editor.js";
-import { datasetUrl, uiText } from "./page.js";
+import { datasetUrl, toastText, uiText } from "./page.js";
 import type { Dataset, DatasetPage, Removal } from "./types.js";
 
 /** Shows what a write to the open table left, once the page has not read that far itself. */
@@ -30,7 +30,10 @@ export function offerPutBack(page: DatasetPage, open: Dataset, kind: "column" | 
     cells: column ? Object.fromEntries(draft.rows.map(item => [item.id, item.cells?.[id] ?? ""])) : {},
     typed: s.read ? editedCells(s.read, draft).filter(cell => column ? cell.column_id === id : cell.row_id === id) : [],
   };
-  page.host.showToast(column ? uiText.text("dataset.column.removed", { name: column.name }) : uiText.text("dataset.row.removed", { row: numberArg(open.at.start + at + 1, "decimal") }), {
+  const message = column
+    ? toastText(uiText.text("dataset.column.removed", { name: column.name }), () => uiText.text("dataset.column.removed-at", { n: numberArg(at + 1, "decimal") }))
+    : uiText.text("dataset.row.removed", { row: numberArg(open.at.start + at + 1, "decimal") });
+  page.host.showToast(message, {
     undo: () => void putBack(page, removal).catch((error: unknown) => page.showFailure(error)),
   });
 }

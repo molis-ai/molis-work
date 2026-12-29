@@ -3,7 +3,7 @@ import { isAbort, statusOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { fileText } from "@molis-ai/molis-work-plugin-sdk/file-text";
 import { DATASET_TABLE_BODY_BYTES, datasetContent } from "../contract.js";
 import { datasetDisplayTitle } from "../display-title.js";
-import { datasetUrl, uiText } from "./page.js";
+import { datasetUrl, toastText, uiText } from "./page.js";
 import * as grid from "./table.js";
 import { catchUp } from "./undo.js";
 import type { Dataset, DatasetPage, Failure, Place } from "./types.js";
@@ -125,7 +125,7 @@ async function generateColumn(page: DatasetPage, withModel: boolean): Promise<vo
   try { payload = await page.request<Reply>("POST", datasetUrl(page, table.id, withModel ? "/generate-ai-column" : "/generate-column"), { prompt }, undefined, key); }
   catch (error) {
     if (s.selected?.id === table.id || isAbort(error)) throw error;
-    page.host.showToast(uiText.text("dataset.ai.failed-elsewhere", { title: datasetDisplayTitle(table) }), true);
+    page.host.showToast(toastText(uiText.text("dataset.ai.failed-elsewhere", { title: datasetDisplayTitle(table) }), () => uiText.text("dataset.ai.check-table")), true);
     return;
   }
   s.columnAsks.delete(ask);
@@ -185,7 +185,7 @@ async function takeVersion(page: DatasetPage, id: string, versionId: string | un
     const reply = await page.request<Replaced>("POST", datasetUrl(page, id, "/rollback"), { version_id: versionId, ...(undoOf === undefined ? {} : { undo_of: undoOf }) });
     page.scope.assertCurrent();
     if (reply.undo_skipped) {
-      page.host.showToast(uiText.text("dataset.undo.changed", { title: datasetDisplayTitle(reply.dataset) }));
+      page.host.showToast(toastText(uiText.text("dataset.undo.changed", { title: datasetDisplayTitle(reply.dataset) }), () => uiText.text("dataset.undo.changed-table")));
       await catchUp(page, reply.dataset);
       return null;
     }

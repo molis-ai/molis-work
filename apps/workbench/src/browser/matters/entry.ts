@@ -3,7 +3,7 @@ import { createDetailReader, readPosition, keepPosition } from "./details.js";
 import { keepNote, shareNote } from "../decision-note.js";
 import { format, icon, t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { afterPress } from "@molis-ai/molis-work-plugin-sdk/browser";
-import type { WorkPath, WorkPathNow } from "@molis-ai/molis-work-contracts/services/mainline";
+import type { MainlineResult, WorkPath, WorkPathNow } from "@molis-ai/molis-work-contracts/services/mainline";
 import {
   renderAwayFoot, renderAwayGroups, renderMatterList, renderMatterEdit, renderMattersEmpty, renderMattersFailed, renderMattersHead, renderMattersLoading,
   renderPath, renderPathRail, renderPathStrip,
@@ -604,7 +604,17 @@ export function createMatters(host: MattersHost) {
     draw();
   };
   const change = async (to: string, body: Record<string, unknown>, focus?: string): Promise<boolean> => {
-    try { await host.call(to, body); await host.view.refresh(); unpressed(() => draw(focus)); return true; }
+    try {
+      let applied = true;
+      if (to === "/api/mainline/items/complete") {
+        const { mainline } = await host.call<MainlineResult>(to, body);
+        applied = mainline.items.some(item => item.item_id === body.item_id);
+        if (!applied) host.toast(t.text("workbench.mainline.error.item-missing"), true);
+      } else await host.call(to, body);
+      await host.view.refresh();
+      unpressed(() => draw(focus));
+      return applied;
+    }
     catch (error) { host.toast(error, true); unpressed(() => draw(focus)); return false; }
   };
   const ports = (): ListPorts => ({

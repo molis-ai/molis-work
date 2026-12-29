@@ -1046,6 +1046,31 @@ for (const renamed of [false, true]) {
   });
 }
 
+for (const missing of [true, false]) {
+  test("MLC-06 the matters page confirms completion from the write, missing=" + missing, async t => {
+    const writes: Record<string, unknown>[] = [];
+    const { show, undo, errors } = await matterPage(t, async (path, body) => {
+      assert.equal(path, "/api/mainline/items/complete");
+      writes.push(body);
+      return { mainline: { items: missing ? [] : [{ item_id: "one" }] } };
+    });
+    const root = await show();
+    root.querySelector("[data-mt-done]")!.click();
+    await flush();
+    assert.deepEqual(writes, [{ item_id: "one", completed: true }]);
+    if (missing) {
+      assert.deepEqual(errors, [sdkUi.t.text("workbench.mainline.error.item-missing")]);
+      assert.equal(undo.length, 0);
+    } else {
+      assert.deepEqual(errors, []);
+      assert.equal(undo[0]?.message, sdkUi.t.text("workbench.mainline.completed-toast", { name: "Agenda" }));
+      undo[0]!.run();
+      await flush();
+      assert.deepEqual(writes[1], { item_id: "one", completed: false });
+    }
+  });
+}
+
 const SAMPLE_WORK = {
   work_id: "w-1",
   revision: 1,

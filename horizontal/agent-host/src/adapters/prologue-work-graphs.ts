@@ -297,14 +297,17 @@ async function cutOffByClosing(runtime: Runtime, session: ExactRef<"session">, r
  * What a helper of the runtime's was at when the app closed. The runtime stops its round as it closes and hands its step back to the conversation that sent it off,
  * where it would read as under way with nobody at it. As with a part, being cut off is not being stopped: it did not get done. The deepest first, since a step
  * under one that ends has to have ended. A step a killed app left is the runtime's own to give back, and a helper that had not begun starts once there is room.
+ * Killed between the end of the round and the handing back, the step is still the helper's, and the runtime does not look at it again: it ends here as well.
  */
 async function endCutOffHelpers({ runtime, now, failed }: Pick<ReconcileContext, "runtime" | "now" | "failed">): Promise<void> {
   for (const child of [...runtime.subagents.list()].reverse()) {
     const { authority } = child;
     if (!authority || child.state !== "cancelled" || child.queued || child.unstartedRun === child.run.id) continue;
     const node = boardNode(runtime, authority.board.id, authority.node), last = node?.attempts.at(-1);
-    if (!node || ENDED.includes(node.state) || node.assignee?.kind !== "session" || node.assignee.id !== child.parentSession.id
-      || last?.run?.id !== child.run.id || last.state !== "settled" || node.generation !== last.generation + 1) continue;
+    if (!node || ENDED.includes(node.state) || node.assignee?.kind !== "session" || last?.run?.id !== child.run.id || last.state !== "settled") continue;
+    const cutOff = node.assignee.id === child.session.id ? node.generation === last.generation || letGo(node, last)
+      : node.assignee.id === child.parentSession.id && node.generation === last.generation + 1;
+    if (!cutOff) continue;
     try {
       if (!await cutOffByClosing(runtime, child.runSession ?? child.session, child.run)) continue;
       await endStep(runtime, { taskboard_id: authority.board.id, node_id: node.id, failed: true,

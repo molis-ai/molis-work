@@ -110,8 +110,12 @@ test("Inbox can recreate a task after its creation is undone in the task history
     try { return store.list({ actor: "user", actorId: "test" }).filter(item => item.title === title).map(item => item.id); }
     finally { store.close(); }
   };
-  const returnToInbox = async () => {
+  const openList = async () => {
     await b.navigate(() => command("Page.navigate", { url: `${origin}/projects/${projectId}/?openPlugin=${inboxId}` }, sessionId));
+    await inbox.waitFor("document.querySelector('[data-inbox-view=open]')?.checkVisibility()");
+  };
+  const returnToInbox = async () => {
+    await openList();
     await inbox.waitFor(`document.querySelector('${row}')?.checkVisibility()`);
     await inbox.click(row);
     await inbox.waitFor(`document.querySelector('${control} [data-context-create]')?.checkVisibility()`);
@@ -134,7 +138,30 @@ test("Inbox can recreate a task after its creation is undone in the task history
   assert.deepEqual(tasks(), []);
   await returnToInbox();
   assert.deepEqual(tasks(), [], "reloading the source never recreates it");
-  assert.notEqual(await create(), first);
+  const second = await create();
+  assert.notEqual(second, first);
+
+  // Handling the source must not turn a narrow menu into a way to create a second task.
+  await inbox.click(`[data-inbox-detail="${key}"] [data-inbox-action=done]`);
+  await inbox.waitFor(`document.querySelector('${row}')?.dataset.inboxStatus === 'done'`);
+  await b.setViewport(390, 844);
+  await openList();
+  await inbox.click("[data-inbox-view=done]");
+  const showMore = async (entry: string) => {
+    await inbox.click(`[data-inbox-row][data-inbox-entry-key="${entry}"] .inbox-title`);
+    await inbox.click(`[data-inbox-detail="${entry}"] [data-inbox-more]`);
+    await inbox.waitFor("document.querySelector('[data-inbox-overflow]:popover-open [data-inbox-original-choice]')?.checkVisibility()");
+  };
+  const [other] = seeded.find(([, status]) => status === "done")!;
+  await showMore(keys.get(other)!.key);
+  await inbox.waitFor("document.activeElement?.hasAttribute('data-inbox-original-choice')");
+  assert.equal(await inbox.evaluate("document.querySelector('[data-inbox-overflow]:popover-open [data-context-intake]')?.checkVisibility() ?? false"), false);
+  await inbox.click("[data-inbox-detail]:not([hidden]) [data-inbox-collapse]");
+  await showMore(key);
+  await inbox.waitFor(`document.querySelector('${control} [data-context-created]')?.checkVisibility()`);
+  await inbox.click(control);
+  await todo.waitFor("document.querySelector('[data-todo-history-fold]')?.checkVisibility()");
+  assert.deepEqual(tasks(), [second]);
 });
 
 test("91B-2 Inbox: views and search share their counts, the list picks by keyboard, handling takes effect at once with undo, the reading page moves on, and a refused write leaves it as it was", { timeout: 150_000 }, async t => {
@@ -193,6 +220,23 @@ test("91B-2 Inbox: views and search share their counts, the list picks by keyboa
   await click("[data-inbox-view=open]");
   await waitFor(`document.querySelectorAll('[data-inbox-row]:not([hidden])').length === 4`);
 
+  // In explicit multi-select, a plain click picks a row. Select all stays within this search and clearing writes nothing.
+  await click("[data-inbox-multi]");
+  await click("[data-inbox-row]:not([hidden]) .inbox-title");
+  const picked = () => evaluate<string[]>("[...document.querySelectorAll('[data-inbox-row][aria-selected=true]')].map(row => row.dataset.frameAssetTitle)");
+  assert.deepEqual(await picked(), [first]);
+  assert.equal(await evaluate("document.querySelector('[data-inbox-row]:not([hidden]) [data-inbox-pick]').checked"), true);
+  await search(second);
+  assert.deepEqual(await picked(), []);
+  await click("[data-inbox-batch-action=all]");
+  assert.deepEqual(await picked(), [second]);
+  await click("[data-inbox-batch-action=clear]");
+  assert.deepEqual(await picked(), []);
+  await search("");
+  await click("[data-inbox-multi]");
+  assert.equal(handled(first), "open");
+  assert.equal(handled(second), "open");
+
   // Picking: Space, Shift+↓, ⌘/Ctrl+A, Esc; picking writes nothing.
   await evaluate("document.querySelector('[data-inbox-row]:not([hidden])').focus()");
   await press(" ", "Space", 32);
@@ -229,7 +273,7 @@ test("91B-2 Inbox: views and search share their counts, the list picks by keyboa
   assert.deepEqual(await shownTitles(), order);
   assert.equal(handled(first), "open");
 
-  // UXP-06 (Inbox). After undo, Enter restores focus to the title. Actions sit below it and the message fills the pane to the bottom.
+  // UXP-06 (Inbox). After undo, Enter restores focus to the title. Actions stay above the title and the message fills the pane to the bottom.
   await click("[data-inbox-view=open]");
   await evaluate("document.querySelector('[data-inbox-row]:not([hidden])').focus()");
   await press("Enter", "Enter", 13);
@@ -245,16 +289,20 @@ test("91B-2 Inbox: views and search share their counts, the list picks by keyboa
     const boxes = buttons.map(button => button.getBoundingClientRect());
     return {
       primary: [...document.querySelectorAll('.mw-btn--primary')].filter(button => button.checkVisibility()).map(button => button.dataset.inboxAction),
-      order: buttons.map(button => button.dataset.inboxAction || button.dataset.contextIntake || button.getAttribute('aria-haspopup')),
+      order: buttons.map(button => button.dataset.inboxAction || button.dataset.contextIntake || (button.matches('[data-inbox-more]') ? 'more' : button.getAttribute('aria-haspopup'))),
       fullTitle: heading.width > 0 && ['left', 'right', 'width'].every(edge => Math.abs(heading[edge] - column[edge]) < 1),
-      aligned: Math.abs(boxes[0].left - heading.left) < 1 && boxes.every((box, i) => box.top === boxes[0].top && (!i || box.left >= boxes[i - 1].right)),
-      aboveMessage: boxes.every(box => box.top >= heading.bottom && box.bottom <= message.top),
+      aligned: Math.abs(boxes.at(-1).right - heading.right) < 1 && boxes.every((box, i) => box.top === boxes[0].top && (!i || box.left >= boxes[i - 1].right)),
+      aboveMessage: boxes.every(box => box.top >= detail.getBoundingClientRect().top && box.bottom <= message.top && message.top <= heading.top),
       noFooter: !detail.querySelector('footer') && Math.abs(message.bottom - detail.getBoundingClientRect().bottom) < 1,
     };
-  })()`), { primary: ["done"], order: ["done", "todo", "menu", "dismissed"], fullTitle: true, aligned: true, aboveMessage: true, noFooter: true });
+  })()`), { primary: ["done"], order: ["todo", "menu", "done", "more"], fullTitle: true, aligned: true, aboveMessage: true, noFooter: true });
   assert.equal(await evaluate("document.activeElement?.tagName"), "H1");
+  await press("ArrowDown", "ArrowDown", 40);
+  await waitFor(openDetail(second));
+  await press("ArrowUp", "ArrowUp", 38);
+  await waitFor(openDetail(first));
   // Escape closes just the AI menu and leaves focus on its trigger. The next press can still return to the list.
-  await click(`${detail} [aria-haspopup=menu]`);
+  await click(`${detail} .inbox-ai`);
   await waitFor("document.activeElement?.dataset.inboxComposeMode === 'compose'");
   await press("ArrowDown", "ArrowDown", 40);
   assert.equal(await evaluate("document.activeElement?.dataset.inboxComposeMode"), "verify");
@@ -296,6 +344,7 @@ test("91B-2 Inbox: views and search share their counts, the list picks by keyboa
     void (session && session !== sessionId ? frameCommand("Fetch.failRequest", answer) : command("Fetch.failRequest", answer, sessionId));
   });
   try {
+    await click(`${detail} [data-inbox-more]`);
     await click(`${detail} [data-inbox-action=dismissed]`);
     await waitFor(`!document.querySelector('${detail} [data-inbox-action-status]').hidden && document.querySelector('${detail} [data-inbox-action-status]').textContent.trim()`);
     assert.equal(await evaluate(openDetail(first)), true);

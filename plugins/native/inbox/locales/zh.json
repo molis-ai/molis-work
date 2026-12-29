@@ -225,7 +225,10 @@
     "inbox.note.failed-count": "有 {count} 条更新失败：{reason}",
     "inbox.batch.label": "已选的事项",
     "inbox.batch.count": "已选 {count} 条",
-    "inbox.batch.clear": "取消选择",
+    "inbox.batch.select": "多选",
+    "inbox.batch.cancel": "取消多选",
+    "inbox.batch.all": "全选",
+    "inbox.batch.clear": "清空",
     "inbox.pager.previous": "上一条",
     "inbox.pager.next": "下一条",
     "inbox.pager.position": "第 {index} 条，共 {total} 条",
@@ -236,7 +239,10 @@
     "inbox.ui.ai-actions": "AI 处理",
     "inbox.ui.message-summary": "消息摘要",
     "inbox.ui.no-preview": "没有正文预览",
-    "inbox.ui.original-actions": "原消息操作",
+    "inbox.ui.inbox-list": "收件箱列表",
+    "inbox.ui.original-actions": "展开原消息",
+    "inbox.ui.collapse-original": "收起原消息",
+    "inbox.ui.open-in-plugin": "在{plugin}中打开",
     "inbox.ui.open-todo": "查看已建待办"
   }
 }

@@ -225,6 +225,9 @@
     "inbox.note.failed-count": "{count} 件を更新できませんでした：{reason}",
     "inbox.batch.label": "選択した項目",
     "inbox.batch.count": "{count} 件を選択中",
+    "inbox.batch.select": "複数選択",
+    "inbox.batch.cancel": "選択を終了",
+    "inbox.batch.all": "すべて選択",
     "inbox.batch.clear": "選択を解除",
     "inbox.pager.previous": "前の項目",
     "inbox.pager.next": "次の項目",
@@ -236,7 +239,10 @@
     "inbox.ui.ai-actions": "AI で処理",
     "inbox.ui.message-summary": "メッセージの概要",
     "inbox.ui.no-preview": "プレビューはありません",
-    "inbox.ui.original-actions": "元のメッセージの操作",
+    "inbox.ui.inbox-list": "受信箱の一覧",
+    "inbox.ui.original-actions": "元のメッセージを表示",
+    "inbox.ui.collapse-original": "元のメッセージを閉じる",
+    "inbox.ui.open-in-plugin": "{plugin} で開く",
     "inbox.ui.open-todo": "作成した ToDo を見る"
   }
 }

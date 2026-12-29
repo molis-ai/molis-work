@@ -120,6 +120,7 @@ class ImportView {
   private readonly preview: HTMLElement;
   private readonly runDialog: HTMLDialogElement;
   private candidate: Candidate | null = null;
+  private scanned?: { runtime: string; config: string; project: string };
   private editing: CharacterRecord | null = null;
   private pending = false;
   private selection: Selection = { rule_paths: [], skill_ids: [] };
@@ -141,6 +142,8 @@ class ImportView {
     const { host, q } = this;
     q("rescan").onclick = () => this.open(true);
     q("scan").onclick = () => void this.scan();
+    q("import-runtime").addEventListener("change", () => this.count());
+    for (const field of ["import-config", "import-project"]) q(field).addEventListener("input", () => this.count());
     q("import-close").onclick = () => { if (!this.pending) this.dialog.close(); };
     this.dialog.addEventListener("cancel", event => { if (this.pending) event.preventDefault(); });
     q("import-confirm").onclick = () => void this.importSelected();
@@ -150,10 +153,24 @@ class ImportView {
     q("run-native").onclick = () => void this.runNative();
   }
 
-  private count(): void {
+  private location() {
+    return {
+      runtime: this.q<HTMLSelectElement>("import-runtime").value,
+      config: this.q<HTMLInputElement>("import-config").value.trim(),
+      project: this.q<HTMLInputElement>("import-project").value.trim(),
+    };
+  }
+
+  private count(): boolean {
+    const { runtime, config, project } = this.location();
+    const current = this.scanned?.runtime === runtime && this.scanned.config === config && this.scanned.project === project;
+    this.q("sources").hidden = this.preview.hidden = this.q("import-notice").hidden = !current;
+    this.q("import-changed").hidden = current;
     const confirm = this.q<HTMLButtonElement>("import-confirm"), { rule_paths, skill_ids } = this.selection;
-    confirm.disabled = this.pending || !this.candidate || !(rule_paths.length + skill_ids.length);
-    confirm.textContent = globalThis.t.text(this.editing ? "workbench.characters.update-counts" : "workbench.characters.import-counts", { rules: rule_paths.length, skills: skill_ids.length });
+    confirm.disabled = !current || this.pending || !this.candidate || !(rule_paths.length + skill_ids.length);
+    confirm.textContent = globalThis.t.text(this.editing ? "workbench.characters.update-counts" : "workbench.characters.import-counts",
+      current && this.candidate ? { rules: rule_paths.length, skills: skill_ids.length } : { rules: 0, skills: 0 });
+    return !confirm.disabled;
   }
 
   private addRow(name: string, path: string, kind: keyof Selection, key: string, description: string, body: HTMLElement): void {
@@ -227,10 +244,11 @@ class ImportView {
   private async scan(): Promise<void> {
     if (this.pending) return;
     const uiText = globalThis.t, { q } = this;
+    this.scanned = this.location();
     this.pending = true; this.candidate = null; this.preview.replaceChildren(); q("sources").replaceChildren();
     q("import-notice").textContent = uiText.text("workbench.characters.scanning"); q<HTMLButtonElement>("scan").disabled = true; this.count();
     try {
-      const runtime = q<HTMLSelectElement>("import-runtime").value, config = q<HTMLInputElement>("import-config").value.trim(), project = q<HTMLInputElement>("import-project").value.trim();
+      const { runtime, config, project } = this.scanned;
       if (config && !runtime) throw new Error(uiText.text("workbench.characters.choose-before-config"));
       const { candidates } = await this.host.request<{ candidates: Candidate[] }>("POST", "/imports/discover",
         { ...(runtime ? { runtime_id: runtime } : {}), ...(config ? { config_root: config } : {}), ...(project ? { project_root: project } : {}) });
@@ -257,7 +275,7 @@ class ImportView {
 
   private async importSelected(): Promise<void> {
     const uiText = globalThis.t, { host, q, candidate } = this;
-    if (this.pending || !candidate) return;
+    if (!candidate || !this.count()) return;
     this.pending = true; this.count();
     try {
       const existing = this.editing ? { existing: { character_id: this.editing.character_id } } : {};

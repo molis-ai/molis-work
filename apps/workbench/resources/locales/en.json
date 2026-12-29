@@ -6533,6 +6533,7 @@
     "workbench.characters.import-counts": "Import role · Rules: {rules} · Skills: {skills}",
     "workbench.characters.import-local": "Import from this computer",
     "workbench.characters.import-location": "Choose a location or include project rules",
+    "workbench.characters.import-location-changed": "The tool or folder changed. Scan again before importing.",
     "workbench.characters.import-originals": "Rules and attachments stay unchanged. Importing doesn’t run Skill scripts or copy sign-in information.",
     "workbench.characters.import-title": "Import a role from this computer",
     "workbench.characters.imported-content": "Imported content",

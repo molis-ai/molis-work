@@ -127,7 +127,7 @@ export const CHARACTERS_STYLES = `
   .characters-dialog textarea { width: 100%; min-height: 110px; }
   .characters-dialog p { font-size: 12px; color: var(--muted); }
   .characters-dialog pre { white-space: pre-wrap; overflow-wrap: anywhere; font-family: inherit; line-height: 1.65; max-height: 45vh; overflow: auto; }
-  .characters-sources { display: flex; flex-wrap: wrap; gap: 8px; }
+  .characters-sources:not([hidden]) { display: flex; flex-wrap: wrap; gap: 8px; }
   .characters-sources button { white-space: normal; text-align: left; }
   .characters-sources button[aria-pressed="true"] { border-color: var(--accent); background: var(--nav-active); }
   .characters-import-item { padding: 12px 0; border-top: 1px solid var(--line); }
@@ -159,6 +159,7 @@ export const renderCharacterImport = () => `
       <button class="mw-btn mw-btn--secondary" type="button" data-character-scan>${uiText("workbench.characters.rescan")}</button>
       <div class="characters-sources" data-character-sources aria-label="${uiText("workbench.characters.found-local-agents")}"></div>
       <div data-character-import-preview></div><p class="characters-hint" role="status" data-character-import-notice></p>
+      <p class="characters-hint" role="status" data-character-import-changed hidden>${uiText("workbench.characters.import-location-changed")}</p>
     </section><footer class="mw-form__footer"><button class="mw-btn mw-btn--secondary" type="button" data-character-import-close>${uiText("common.control.cancel")}</button><button class="mw-btn mw-btn--primary" type="button" data-character-import-confirm disabled>${uiText("workbench.characters.import")}</button></footer></div>
   </dialog>
   <dialog class="mw-dialog mw-dialog--form characters-dialog" data-character-run-dialog aria-labelledby="character-run-heading">

@@ -4432,3 +4432,115 @@ test("Inline kit prompt rechecks saved text on return and keeps the draft throug
   assert.deepEqual(ui.writes[1]!.body, { body: "Currently saved" });
   assert.equal(opens, 3);
 });
+
+async function roleImportPage(t: import("node:test").TestContext) {
+  const { noop } = mockMatterDom(t);
+  const { renderCharacters } = await import("../apps/workbench/src/characters/ui.js");
+  doc.body.innerHTML = renderCharacters({ route_prefix: "", scope: "personal", primitives: { escape: sdkUi.escapeHtml } });
+  const api = "/api/platform/characters";
+  const scans: Array<{ body: unknown; pending: PromiseWithResolvers<unknown> }> = [];
+  const imports: Array<{ body: unknown; pending: PromiseWithResolvers<unknown> }> = [];
+  const reads: string[] = [];
+  let offline = false;
+  requestHandler = async (url, init) => {
+    if (url === api + "/actions") return { actions: [] };
+    if (url === "/api/skills/list") return { skills: [] };
+    if (url === "/api/agent-definitions/roles") return { roles: [] };
+    if (url === api + "/roles") {
+      reads.push(url);
+      if (offline) throw new Error("Offline");
+      const role = { ref: { kind: "personal", character_id: "r" }, title: "Reader", state: "active",
+        use: { projects: 0, changed: 0 }, availability: { available: true }, origin: null, host_tools: null };
+      return { originals: imports.length ? [role] : [], members: [], plugin_roles: [], defaults: { personal: null, project: null },
+        effective: { kind: "assistant", source: "assistant" } };
+    }
+    if (url !== api + "/imports/discover" && url !== api + "/imports") throw new Error("Unexpected request " + url);
+    const pending = Promise.withResolvers<unknown>();
+    (url === api + "/imports" ? imports : scans).push({ body: structuredClone(init?.body), pending });
+    return pending.promise;
+  };
+  const { mountCharacters } = browserModule("characters/client", {
+    document: doc, window: { addEventListener: noop, dispatchEvent: noop }, Element: FakeElement, HTMLElement: FakeElement, CSS, crypto, AbortController,
+    structuredClone, requestAnimationFrame, sessionStorage, matchMedia, getComputedStyle, HTMLInputElement, CustomEvent,
+    setTimeout, clearTimeout, t: sdkUi.t, format: sdkUi.format, molisWorkRequest: molisWorkRequestMock,
+  });
+  mountCharacters();
+  await flush();
+  const part = (name: string) => doc.querySelector("[data-character-" + name + "]")!;
+  const change = (name: string, value: string) => {
+    const input = part("import-" + name);
+    input.value = value;
+    input.dispatchEvent(new FakeEvent(name === "runtime" ? "change" : "input"));
+  };
+  const complete = async (id: string) => {
+    const snapshot = { config_root: "/virtual/" + id, runtime_id: "codex",
+      rules: [{ scope: "global", path: "guide.md", content: "Keep  both" }], skills: [] };
+    scans.at(-1)!.pending.resolve({ candidates: [{ candidate_id: id, label: "Example " + id, executable: null, snapshot, warnings: [] }] });
+    await flush();
+  };
+  doc.querySelector("[data-roles-act=import]")!.click();
+  await flush();
+  return { part, change, complete, scans, imports, reads, offline: (value: boolean) => { offline = value; } };
+}
+
+for (const when of ["during", "after"]) test("Role import checks the source changed " + when + " scanning and sends only the new preview", async t => {
+  const ui = await roleImportPage(t);
+  if (when === "after") await ui.complete("A");
+  ui.change("project", " /virtual/B ");
+  if (when === "during") await ui.complete("A");
+  assert.equal(ui.part("import-project").value, " /virtual/B ");
+  assert.equal(ui.part("import-confirm").disabled, true);
+  assert.equal(ui.part("import-preview").hidden, true);
+  assert.equal(ui.part("sources").hidden, true);
+  assert.equal(ui.part("import-changed").hidden, false);
+  assert.equal(ui.part("import-changed").textContent, "The tool or folder changed. Scan again before importing.");
+  ui.part("import-confirm").click();
+  await flush();
+  assert.equal(ui.imports.length, 0);
+  assert.equal(ui.scans.length, 1);
+  ui.change("project", "");
+  assert.equal(ui.part("import-preview").hidden, false);
+  assert.equal(ui.part("import-confirm").disabled, false);
+  assert.equal(ui.part("import-changed").hidden, true);
+  ui.change("runtime", "codex");
+  assert.equal(ui.part("import-confirm").disabled, true);
+  ui.change("config", "/virtual/config");
+  ui.change("project", " /virtual/B ");
+  ui.part("scan").click();
+  await flush();
+  assert.deepEqual(ui.scans.map(s => s.body), [{}, { runtime_id: "codex", config_root: "/virtual/config", project_root: "/virtual/B" }]);
+  await ui.complete("B");
+  assert.ok(ui.part("import-preview").textContent.includes("Example B"));
+  assert.equal(ui.part("import-confirm").disabled, false);
+  ui.change("config", "/virtual/other");
+  assert.equal(ui.part("import-confirm").disabled, true);
+  ui.change("config", "/virtual/config");
+  ui.part("import-confirm").click();
+  await flush();
+  assert.deepEqual(ui.imports.map(i => i.body), [{ candidate_id: "B", selection: { rule_paths: ["guide.md"], skill_ids: [] } }]);
+  ui.imports[0]!.pending.reject(new Error("Failed"));
+  await flush();
+  assert.equal(ui.part("import-dialog").open, true);
+  assert.equal(ui.part("import-notice").textContent, "Failed");
+  assert.equal(ui.part("import-confirm").disabled, false);
+  ui.part("import-close").click();
+  assert.equal(ui.part("import-dialog").open, false);
+  assert.equal(ui.imports.length, 1);
+});
+
+test("Role import keeps a manually cleared rule if the source is changed and then restored", async t => {
+  const ui = await roleImportPage(t);
+  await ui.complete("A");
+  const rule = ui.part("import-preview").querySelector("input")!;
+  rule.checked = false;
+  Reflect.get(rule, "onchange")();
+  assert.equal(ui.part("import-confirm").disabled, true);
+  ui.change("project", "/virtual/new");
+  ui.change("project", "  ");
+  assert.equal(ui.part("import-preview").hidden, false);
+  assert.equal(rule.checked, false);
+  assert.equal(ui.part("import-confirm").disabled, true);
+  ui.part("import-confirm").click();
+  assert.equal(ui.imports.length, 0);
+  assert.equal(ui.scans.length, 1);
+});

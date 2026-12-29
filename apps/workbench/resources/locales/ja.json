@@ -6004,6 +6004,7 @@
     "workbench.characters.import-counts": "ロールを取り込む · ルール {rules} / スキル {skills}",
     "workbench.characters.import-local": "この端末から取り込む",
     "workbench.characters.import-location": "場所を指定またはプロジェクトルールを含める",
+    "workbench.characters.import-location-changed": "ツールまたはフォルダーが変わりました。再スキャンしてから取り込んでください。",
     "workbench.characters.import-originals": "ルールと添付ファイルは原文のまま保持します。取り込み時にスキルのスクリプトを実行したり、ログイン情報をコピーしたりすることはありません。",
     "workbench.characters.import-title": "この端末からロールを取り込む",
     "workbench.characters.imported-content": "取り込み内容",

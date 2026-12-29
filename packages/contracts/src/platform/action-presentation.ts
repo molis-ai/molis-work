@@ -5,7 +5,6 @@ import type { SurfacePlace } from "../services/contextual.js";
 import { NEXT_CURSOR_SCHEMA, OMITTED_SCHEMA, PAGE_REQUEST_PROPERTIES, type PageRequest } from "./refresh.js";
 
 export type { ActionSubject, EntityRef } from "./action-types-meta.js";
-export { ENTITY_REF_SCHEMA } from "./action-types-meta.js";
 
 // ── action-field-presentation.ts ──
 
@@ -60,11 +59,6 @@ const COMMON_FIELD_LABELS = {
   page_id: "Page", message_id: "Message", team_id: "Team", fields: "What changes", properties: "Properties", table: "Table",
   records: "Records", in_reply_to: "In reply to", thread_id: "Conversation", threadId: "Conversation",
 } as const satisfies Record<CommonActionField, string>;
-
-/** The stable `common.action-field.*` key for a common schema field name, or `undefined` when it is not a common field. */
-export function actionFieldLabelKey(key: string): string | undefined {
-  return isCommonActionField(key) ? COMMON_ACTION_FIELD_KEYS[key] : undefined;
-}
 
 /** What a schema says of one input field for a person. `title_text` is a word of the declaring plugin's own dictionary; `title` stands in where it cannot be read. */
 export interface ActionFieldWords { readonly title?: string; readonly title_text?: TextRef; readonly description?: string }

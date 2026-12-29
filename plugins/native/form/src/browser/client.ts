@@ -8,7 +8,7 @@ import { usesOptions } from "../pagination.js";
 import type { FormQuestionType, FormRecord } from "../contract.js";
 import { formDraft } from "./draft.js";
 import {
-  addOptionRow, bringIn, clearCopyMark, closeEditor, fillEditor, fillOptions, listFailed,
+  addOptionRow, bringIn, clearCopyMark, closeEditor, fillEditor, fillOptions, formList, listFailed,
   loadList, paintModel, questionsFromDom, queueSave, refreshForm, renderQuestion, rereadForm, save, showSaveFailure,
 } from "./editor.js";
 import { openFillPage } from "./fill-page.js";
@@ -324,7 +324,7 @@ function mountFormWorkbench(root: HTMLElement): void {
         <p>${uiText("form.empty.hint")}</p>
         <p data-placement-target></p>
       </div>
-      <p class="form-placement-line" data-placement-target></p>
+      <p class="mw-placement-line" data-placement-target></p>
       <div data-form-rows></div>
       <button type="button" class="mw-btn mw-btn--secondary mw-btn--sm" data-form-more hidden>${uiText("form.list.more")}</button>
     </div>
@@ -506,7 +506,7 @@ export function formClient(host: FormClientHost): void {
   const { root: bench } = host;
   mountFormWorkbench(bench);
   const request = formRequest(host);
-  const page = formPage(host, request, bench);
+  const page = formPage(host, request, bench, formList);
   page.draft = formDraft({ host, request, ask: page.one("[data-form-draft-ask]")!, prompt: page.aiPrompt,
     button: page.one<HTMLButtonElement>("[data-form-generate-ai]")!, form: () => page.sel, available: () => page.aiAvailable, done: (record, prompt) => generated(page, record, prompt),
     note: (text, isError) => draftNote(page, text, isError), failure: (error, steps) => showFailure(page, error, { steps, scope: "draft" }),

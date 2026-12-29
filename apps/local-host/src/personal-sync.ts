@@ -19,7 +19,7 @@ import {
   personalConfigRegistrations, personalDocumentRegistrations,
 } from "./personal-config-sync.js";
 import { platformChanged } from "./platform-sync-catalog.js";
-import { isPlatformSyncSelection, PLATFORM_SYNC_COLLECTIONS, projectApprovalSyncSelection, publishingSyncSelection } from "./platform-sync-catalog.js";
+import { homeLayoutsSyncSelection, homePiecesSyncSelection, isPlatformSyncSelection, PLATFORM_SYNC_COLLECTIONS, projectApprovalSyncSelection, publishingSyncSelection } from "./platform-sync-catalog.js";
 import { fixedVersionsCollection, withPluginSyncAuthority } from "./plugin-sync-database.js";
 import { assertPartitionPluginSyncSettled, assertProjectSyncChildren, type ProjectDeletionService } from "./project-deletion-service.js";
 import { projectPluginJudge } from "./project-plugin-state.js";
@@ -392,7 +392,7 @@ export async function createPersonalSync(home: string, space: StorageSpace, leas
   });
   for (const registration of configuration) await registration.refresh();
   const projectConfiguration = new Set(PLATFORM_SYNC_COLLECTIONS
-    .filter(row => row.owner === "surfaces" || row.owner === "home-layouts" || row.owner === "attention").map(row => syncNamespace(row.selection)));
+    .filter(row => row.owner === "surfaces" || row.owner === "home-layouts" || row.owner === "home-pieces" || row.owner === "attention").map(row => syncNamespace(row.selection)));
   // Enablement is partition metadata beside the catalog record, not content inside the partition: a recycle keeps its rows and holds its
   // records until restore (canUpload), so a received recycle hides nothing unsynced and never waits on it.
   children = [approvals, guidance, acceptance, publishing, ...versions, ...plugins,
@@ -407,7 +407,9 @@ export async function createPersonalSync(home: string, space: StorageSpace, leas
   service = new LocalPersonalSync({
     home, spaceId: space.spaceId, ...destination, authority: { ...lease, assertCurrent: check }, registrations: staticRegistrations,
     // A plugin's fixed versions, and where they were published, are parts of 成果及固定版本: the person makes that one choice, never one each.
-    follows: selection => selection.collection_id === fixedVersionsCollection.id || syncNamespace(selection) === syncNamespace(publishingSyncSelection) ? artifactSyncSelection : null,
+    follows: selection => selection.collection_id === fixedVersionsCollection.id || syncNamespace(selection) === syncNamespace(publishingSyncSelection) ? artifactSyncSelection
+      // An arrangement is no use without what stands in it, so what the person put on their home goes and stays with it.
+      : syncNamespace(selection) === syncNamespace(homePiecesSyncSelection) ? homeLayoutsSyncSelection : null,
     ...(discover ? {
       discover: async () => {
         await runtimeAuthority.refresh();

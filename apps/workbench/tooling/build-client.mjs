@@ -207,15 +207,16 @@ const frameControls = [
   CRAFT_FINISH_CLIENT_SCRIPT, REFLOW_CLIENT_SCRIPT, SCROLL_FOLLOW_CLIENT_SCRIPT,
   SHOW_MORE_CLIENT_SCRIPT, STREAM_TEXT_CLIENT_SCRIPT, STATE_RING_CLIENT_SCRIPT,
   SELECT_MENU_CLIENT_SCRIPT, MEDIA_ZOOM_CLIENT_SCRIPT, DROP_ZONE_CLIENT_SCRIPT,
-  COMPOSER_LOADER_CLIENT_SCRIPT, OVERFLOW_FADE_CLIENT_SCRIPT, FIELD_FIT_CLIENT_SCRIPT,
+  "installComposerLoader();", OVERFLOW_FADE_CLIENT_SCRIPT, FIELD_FIT_CLIENT_SCRIPT,
   ROVING_FOCUS_CLIENT_SCRIPT, FLOATING_DETAILS_CLIENT_SCRIPT, TIP_CLIENT_SCRIPT,
   ON_DEMAND_HELP_CLIENT_SCRIPT,
 ].join("");
 const frameProgram = `
   import { startFrame } from "./src/browser/plugin-frame/entry.ts";
+  import { installComposerLoader, createTypedDateInteraction, createReceiptClient } from "@molis-ai/molis-work-design-system/browser";
   startFrame({
     lifecycle: (${UI_CLIENT_LIFECYCLE_FACTORY_SCRIPT}),
-    toolbar: (${CONTEXT_TOOLBAR_CLIENT_SCRIPT}), interaction: (${INTERACTION_CLIENT_SCRIPT_TYPED_DATES}), receipts: (${INPUT_RECEIPTS_CLIENT_SCRIPT}),
+    toolbar: (${CONTEXT_TOOLBAR_CLIENT_SCRIPT}), interaction: createTypedDateInteraction, receipts: createReceiptClient,
     installControls() { ${frameControls} }
   });
 `;

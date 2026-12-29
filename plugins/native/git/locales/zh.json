@@ -68,6 +68,8 @@
     "git.help.scope": "Git 只操作项目关联的仓库。在 Git 页点击暂存、取消暂存、提交或撤回提交，操作会立即生效。只能撤回最近一次未推送的提交，首次提交和合并提交除外。推送或创建 PR 前，请核对目标仓库并确认。",
     "git.help.title": "Git",
     "git.help.what": "查看当前项目文件夹的分支和文件改动，暂存并提交，或与远端同步。连接 GitHub 后还可以创建和评审 PR。",
+    "git.history.empty": "还没有操作记录。",
+    "git.history.failed": "暂时无法读取操作记录。",
     "git.history.older": "查看更早的记录",
     "git.history.title": "操作记录",
     "git.host.conflicts": "有 {count} 个文件存在冲突：{files}。请在 Git 面板逐个解决并提交，或中止本次合并。",

@@ -44,7 +44,7 @@ export function rememberForm(page: GitPage, messageEdited = false): void {
 export function resetEditors(page: GitPage): void {
   page.formDraft = null; page.conflictDraft = null;
   page.lastPrepared = null; page.committed = null; page.waiting = null; page.indexAttempt = null; page.summary = null;
-  page.records = []; page.operationsCursor = null;
+  page.records = []; page.recordsReady = false; page.operationsCursor = null;
   page.conflictText.value = "";
   page.scStatus.replaceChildren();
   page.heard.textContent = "";

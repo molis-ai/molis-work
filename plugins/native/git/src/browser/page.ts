@@ -73,7 +73,7 @@ export interface GitHooks {
   paintPullRequest(): void;
   openReview(source?: HTMLElement | null, back?: Place): Promise<void>;
   /** Reads what became of the operation asked for last. */
-  refreshPrepared(): Promise<void>;
+  refreshPrepared(only?: "history"): Promise<void>;
   stageFiles(action: "stage" | "unstage", paths: readonly (readonly string[])[] | null, item?: Selected): Promise<void>;
   prepare(operation: { action: string } & Record<string, unknown>, title: string, source?: HTMLElement | null, revision?: string): Promise<void>;
   clearOutcome(): void;
@@ -140,6 +140,7 @@ export interface GitPage {
   committed: NonNullable<OperationRecord["committed"]> & { readonly message: string } | null;
   directoryItem?: ReturnType<typeof readChangeId>;
   records: OperationRecord[];
+  recordsReady: boolean;
   operationsCursor: string | null;
   operationsTicket: number;
   summary: SourceSummary | null;
@@ -177,7 +178,7 @@ export function createPage(host: GitHost, lifetime: GitLifetime): GitPage {
     drafts: null, formDraft: null, conflictDraft: null, viewSignal: undefined, initialRead: true, working: 0, whenIdle: () => {}, opener: null,
     folder: undefined, elsewhere: false, workspace: "", workspaceName: "", generation: 0, resultSelection: { kind: "list" }, reopen: null, view: null,
     changeRows: [], changesCursor: null, picks: { staged: new Set(), changes: new Set() }, landed: new Set(), unshown: new Set(), nextStep: null, committed: null,
-    records: [], operationsCursor: null, operationsTicket: 0, summary: null, draft: "", handing: null, handedTo: null, handedMessage: "", busy: false, lastPrepared: null, afterRead: null, asked: null, waiting: null, inPlace: null, indexAttempt: null,
+    records: [], recordsReady: false, operationsCursor: null, operationsTicket: 0, summary: null, draft: "", handing: null, handedTo: null, handedMessage: "", busy: false, lastPrepared: null, afterRead: null, asked: null, waiting: null, inPlace: null, indexAttempt: null,
     comparison: null, layout: "unified", conflictSides: { ours: ":ours", theirs: ":theirs" },
   };
 }

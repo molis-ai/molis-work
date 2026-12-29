@@ -86,6 +86,8 @@
     "git.help.scope": "Git only works with repositories linked to this project. Staging, unstaging, committing locally, and undoing a commit take effect as soon as you click. You can undo only the latest unpushed commit, excluding initial and merge commits. Check the destination before approving a push or pull request.",
     "git.help.title": "Git",
     "git.help.what": "Review branches and file changes in this project folder, stage and commit files, or sync with a remote. Connect GitHub to create and review pull requests.",
+    "git.history.empty": "No operations yet.",
+    "git.history.failed": "Couldn’t load the operation history.",
     "git.history.older": "Show older records",
     "git.history.title": "History",
     "git.host.conflicts": {

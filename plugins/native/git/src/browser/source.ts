@@ -5,7 +5,7 @@ import { escapeHtml, icon } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { changeId, LOCAL_PRESS, readChangeId } from "../changes.js";
 import { openConflict, paintIndexAction, paintResolve } from "./diff.js";
 import { forgetUnsentOperation, loadForm, reconcileEdits, rememberForm, rememberOperation } from "./form-drafts.js";
-import { drawHistory, recordTitle, recordWords } from "./history.js";
+import { drawHistory, drawRecent, recordTitle, recordWords } from "./history.js";
 import { followingOf, home, openNext, openPlace, openRowItem, paint, paintPicks, refresh, rowOf, settlePlace } from "./list.js";
 import { active, begin, bindPopover, currentResult, inFolder, inItem, linked, noteFailure, placeOf, readHistory, request, reviewAsked, sayFailure, sayRefusal, selectResult, showReviews, tell, unsettledOutcome, wasRefused, type GitPage, type Place, type Prepared } from "./page.js";
 import { hasPull } from "./pulls.js";
@@ -69,6 +69,7 @@ async function loadOperations(page: GitPage, epoch: number): Promise<OperationRe
     await reconcileEdits(page, records);
     if (!current()) return null;
     page.records = [...value.items];
+    page.recordsReady = true;
     page.operationsCursor = value.next_cursor;
     const own = prepared ? records.find(record => record.review_id === prepared.reviewId) : undefined;
     const waits = prepared && (!own || unsettledOutcome(own.outcome)) ? { reviewId: prepared.reviewId, title: prepared.title, outcome: own?.outcome ?? "pending" } : null;
@@ -79,7 +80,11 @@ async function loadOperations(page: GitPage, epoch: number): Promise<OperationRe
     if (own.outcome !== "unknown") page.lastPrepared = null;
     return own;
   } catch (error) {
-    if (current() && !isAbort(error) && prepared) tell(page, uiText.text("git.op.no-receipt", { op: prepared.title }));
+    if (current() && !isAbort(error)) {
+      page.recordsReady = false;
+      drawHistory(page);
+      if (prepared) tell(page, uiText.text("git.op.no-receipt", { op: prepared.title }));
+    }
     return null;
   }
 }
@@ -286,14 +291,17 @@ export async function ask(...[page, operation, title, source, revision = page.su
   return refused;
 }
 
-export async function refreshPrepared(page: GitPage): Promise<void> {
+export async function refreshPrepared(page: GitPage, only?: "history"): Promise<void> {
   const prepared = page.lastPrepared, epoch = page.generation;
-  if (!prepared) return refresh(page);
+  if (!prepared && !only) return refresh(page);
   const end = begin(page);
   try {
     const record = await loadOperations(page, epoch);
     if (!active(page, epoch) || page.busy) return;
-    if (!record) { paintFoot(page); return; }
+    if (!prepared || !record) {
+      if (only) { drawRecent(page); paintSource(page); } else paintFoot(page);
+      return;
+    }
     await refresh(page, arrival(page, prepared, record));
   } finally { end(); }
 }

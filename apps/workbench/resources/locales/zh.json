@@ -9045,6 +9045,7 @@
     "workbench.project-settings.copied": "已复制",
     "workbench.project-settings.could-not-change-runtime": "未能切换默认 AI 工具",
     "workbench.project-settings.could-not-create-project": "项目创建失败",
+    "workbench.project-settings.created": "已创建项目「{name}」",
     "workbench.project-settings.could-not-delete-project": "项目删除失败",
     "workbench.project-settings.could-not-open-settings-section": "无法打开此设置页",
     "workbench.project-settings.could-not-rename-project": "项目重命名失败",

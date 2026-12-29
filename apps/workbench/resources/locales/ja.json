@@ -8920,6 +8920,7 @@
     "workbench.project-settings.copied": "コピーしました",
     "workbench.project-settings.could-not-change-runtime": "既定のAIツールを切り替えられませんでした",
     "workbench.project-settings.could-not-create-project": "プロジェクトを作成できませんでした",
+    "workbench.project-settings.created": "プロジェクト「{name}」を作成しました",
     "workbench.project-settings.could-not-delete-project": "プロジェクトを削除できませんでした",
     "workbench.project-settings.could-not-open-settings-section": "この設定セクションを開けませんでした",
     "workbench.project-settings.could-not-rename-project": "プロジェクト名を変更できませんでした",

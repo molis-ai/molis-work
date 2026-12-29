@@ -422,12 +422,14 @@ export function bindIdentity(scope: SettingsContainer) {
 // Every project on this machine (/settings/projects): a list to pick one, its settings beside it, and 新建项目.
 function manager(scope: SettingsContainer, address = { hash: location.hash }) {
   const projectManager = findPage(scope, "[data-project-manager]");
+  let selection = 0;
   if (projectManager && projectManager.dataset.bound !== "1") {
     projectManager.dataset.bound = "1";
     const ownPage = scope === document || scope === document.querySelector("body.settings-page .settings-content");
     const radios = [...projectManager.querySelectorAll<HTMLInputElement>('input[name="project-focus"]')];
     const panes = projectManager.querySelectorAll<HTMLElement>("[data-project-pane]");
     const showPane = (value: string) => {
+      selection++;
       panes.forEach((pane) => {
         const hide = pane.dataset.projectPane !== value;
         if (hide && !pane.hidden) resetEmbeds(pane);
@@ -460,25 +462,40 @@ function manager(scope: SettingsContainer, address = { hash: location.hash }) {
   const createForm = scope.querySelector<HTMLFormElement>("[data-project-create]")!;
   if (!createForm || createForm.dataset.bound === "1") return;
   createForm.dataset.bound = "1";
+  const name = createForm.querySelector<HTMLInputElement>('input[name="display_name"]')!;
+  let edits = 0;
+  name.addEventListener("input", () => { edits++; });
   createForm.addEventListener("submit", async (event) => {
     event.preventDefault();
-    const values = new FormData(createForm);
     const error = createForm.querySelector<HTMLElement>(".settings-form-error")!;
     const submit = createForm.querySelector<HTMLButtonElement>("button[type=submit]")!;
     if (submit.disabled) return;
+    const selected = selection, edited = edits, submitted = name.value;
+    const visible = () => name.isConnected && name.checkVisibility({ visibilityProperty: true });
     submit.disabled = true;
     error.hidden = true;
+    let result: { project_path: string; project: { display_name: string } };
     try {
-      const result = await molisWorkRequest<{ project_path: string }>("/api/settings/projects", {
-        body: { display_name: String(values.get("display_name") || "").trim() },
+      result = await molisWorkRequest<typeof result>("/api/settings/projects", {
+        body: { display_name: submitted.trim() },
         fallback: globalThis.t.text("workbench.project-settings.could-not-create-project"),
       });
-      location.assign(result.project_path);
     } catch (caught) {
       molisWorkRequest.show(error, caught);
       error.hidden = false;
       submit.disabled = false;
+      if (!visible()) window.molisToast?.(molisWorkRequest.text(caught), { tone: "error" });
+      return;
     }
+    const open = () => location.assign(result.project_path);
+    const unchanged = edited === edits && name.value === submitted;
+    if (unchanged && selection === selected && visible()) return open();
+    if (unchanged) name.value = "";
+    submit.disabled = false;
+    void followProjects().catch(() => undefined);
+    window.molisToast?.(globalThis.t.text("workbench.project-settings.created", { name: result.project.display_name }), {
+      tone: "success", action: { label: globalThis.t.text("common.control.open"), onClick: open },
+    });
   });
 }
 

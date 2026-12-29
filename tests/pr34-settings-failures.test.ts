@@ -966,6 +966,9 @@ async function projectNames(t: import("node:test").TestContext) {
       writes.push([url, init.body]);
       const save = Promise.withResolvers<string>();
       saves.push(save);
+      if (url === "/api/settings/projects") {
+        return { project: { project_id: "new", display_name: await save.promise }, project_path: "/projects/new/" };
+      }
       return { project: { project_id: "a", display_name: await save.promise } };
     }
     const read = Promise.withResolvers<string>();
@@ -1002,8 +1005,142 @@ async function projectNames(t: import("node:test").TestContext) {
     input.dispatchEvent(new FakeEvent("input"));
   };
   const submit = () => form("a").dispatchEvent(new FakeEvent("submit"));
-  return { main, form, field, submit, type, saves, reads, writes };
+  return { main, form, field, submit, type, saves, reads, writes, provide };
 }
+
+async function createProject(t: import("node:test").TestContext, locale = "en") {
+  const page = await projectNames(t);
+  const { pageTextForPacks, shippedPagePack } = await import("./fixtures/page-text-packs.js");
+  const text = pageTextForPacks(locale, [shippedPagePack("workbench", locale)]);
+  const opened: string[] = [];
+  const receipts: { message: string; action?: { label: string; onClick(): void } }[] = [];
+  page.provide(globalThis, { t: { text } });
+  page.provide(location, { assign: (url: string) => opened.push(url) });
+  page.provide(window, { molisToast: (message: string, options: { action?: { label: string; onClick(): void } }) =>
+    receipts.push({ message, action: options.action }) });
+  const form = page.main.querySelector("[data-project-create]")!;
+  const input = form.querySelector("input")!;
+  page.provide(input, { checkVisibility: () => input.isConnected && !input.closest("[hidden]") });
+  const select = (id: string) => {
+    const radio = page.main.querySelector("[name=project-focus][value=" + id + "]")!;
+    radio.checked = true;
+    radio.dispatchEvent(new FakeEvent("change"));
+  };
+  const edit = (name: string) => {
+    if (input.disabled || Reflect.get(input, "readOnly")) return;
+    input.focus();
+    input.value = name;
+    input.dispatchEvent(new FakeEvent("input"));
+  };
+  const submit = () => form.dispatchEvent(new FakeEvent("submit"));
+  select("create");
+  edit(" A  計画 ");
+  submit();
+  return { ...page, select, input, edit, submit, opened, receipts, error: form.querySelector(".settings-form-error")! };
+}
+
+for (const [locale, message, label] of [
+  ["zh", "已创建项目「A  計画」", "打开"],
+  ["en", "Created project “A  計画”", "Open"],
+  ["ja", "プロジェクト「A  計画」を作成しました", "開く"],
+] as const) {
+  test("project creation keeps the next draft and offers to open only the created project " + locale, async t => {
+    const page = await createProject(t, locale);
+    page.edit("Second  draft");
+    page.submit();
+    page.saves[0]!.resolve("A  計画");
+    await flush();
+    assert.deepEqual(page.opened, []);
+    assert.equal(page.input.value, "Second  draft");
+    assert.equal(doc.activeElement, page.input);
+    assert.equal(page.receipts[0]?.message, message);
+    assert.equal(page.receipts[0]?.action?.label, label);
+    page.reads[0]!.reject(new Error("menu unavailable"));
+    await flush();
+    assert.equal(page.error.hidden, true);
+    assert.deepEqual(page.writes, [["/api/settings/projects", { display_name: "A  計画" }]]);
+    page.receipts[0]!.action!.onClick();
+    assert.deepEqual(page.opened, ["/projects/new/"]);
+  });
+}
+
+test("project creation refreshes the menu without replacing an existing project's draft or taking focus", async t => {
+  const page = await createProject(t);
+  page.select("b");
+  page.type("b", "B  unsaved");
+  page.saves[0]!.resolve("A  計画");
+  await flush();
+  assert.deepEqual(page.opened, []);
+  assert.equal(page.input.value, "");
+  page.type("b", "B  still editing");
+  page.reads[0]!.resolve("A  計画");
+  await flush();
+  assert.equal(doc.querySelector(".project-panel-list")!.textContent, "A  計画");
+  assert.equal(page.field("b").value, "B  still editing");
+  assert.equal(doc.activeElement, page.field("b"));
+  assert.equal(page.main.querySelector("[data-project-pane=b]")!.hidden, false);
+  assert.equal(page.writes.length, 1);
+});
+
+for (const move of ["edit-back", "switch-back", "leave"]) {
+  test("project creation does not navigate after " + move, async t => {
+    const page = await createProject(t);
+    if (move === "edit-back") {
+      page.edit("Next");
+      page.edit(" A  計画 ");
+    } else if (move === "switch-back") {
+      page.select("b");
+      page.select("create");
+    } else page.main.hidden = true;
+    page.saves[0]!.resolve("A  計画");
+    await flush();
+    assert.deepEqual(page.opened, []);
+    assert.equal(page.input.value, move === "edit-back" ? " A  計画 " : "");
+    assert.equal(page.receipts.length, 1);
+    page.reads[0]!.resolve("A  計画");
+    await flush();
+  });
+}
+
+test("project creation keeps the current name on refusal and opens directly after an explicit retry", async t => {
+  const page = await createProject(t);
+  page.edit("Second");
+  page.saves[0]!.reject(new Error("creation denied"));
+  await flush();
+  assert.equal(page.input.value, "Second");
+  assert.equal(page.error.hidden, false);
+  assert.equal(page.error.textContent, "creation denied");
+  assert.equal(page.reads.length, 0);
+  assert.deepEqual(page.opened, []);
+  page.submit();
+  page.saves[1]!.resolve("Second");
+  await flush();
+  assert.equal(page.error.hidden, true);
+  assert.deepEqual(page.writes, [
+    ["/api/settings/projects", { display_name: "A  計画" }],
+    ["/api/settings/projects", { display_name: "Second" }],
+  ]);
+  assert.deepEqual(page.opened, ["/projects/new/"]);
+  assert.deepEqual(page.receipts, []);
+});
+
+test("project creation refusal after switching leaves both drafts and tells the person without navigating", async t => {
+  const page = await createProject(t);
+  page.select("b");
+  page.type("b", "B revised");
+  page.saves[0]!.reject(new Error("creation denied"));
+  await flush();
+  assert.equal(page.receipts[0]?.message, "creation denied");
+  assert.equal(page.receipts[0]?.action, undefined);
+  assert.equal(page.field("b").value, "B revised");
+  assert.equal(doc.activeElement, page.field("b"));
+  page.select("create");
+  assert.equal(page.input.value, " A  計画 ");
+  assert.equal(page.error.hidden, false);
+  assert.equal(page.reads.length, 0);
+  assert.equal(page.writes.length, 1);
+  assert.deepEqual(page.opened, []);
+});
 
 test("project rename keeps later edits during saving and menu refresh, including a switch to another project", async t => {
   const { main, field, submit, type, saves, reads, writes } = await projectNames(t);

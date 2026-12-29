@@ -9778,6 +9778,7 @@
     "workbench.project-settings.copied": "Copied",
     "workbench.project-settings.could-not-change-runtime": "Could not change the default AI tool",
     "workbench.project-settings.could-not-create-project": "Could not create the project",
+    "workbench.project-settings.created": "Created project “{name}”",
     "workbench.project-settings.could-not-delete-project": "Could not delete the project",
     "workbench.project-settings.could-not-open-settings-section": "Couldn’t open this settings section",
     "workbench.project-settings.could-not-rename-project": "Couldn’t rename the project",

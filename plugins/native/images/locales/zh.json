@@ -106,6 +106,7 @@
     "images.service.model": "生图模型",
     "images.service.unavailable": "所选模型不可用，请重新选择。",
     "images.service.option-unavailable": "当前不可用",
+    "images.service.size-changed": "这个模型的尺寸设置已变。请重新选择模型。",
     "images.service.choose-another": "请选择其他生图模型。",
     "images.status.cancel": "停止本机等待",
     "images.status.cancel-warning": "停止等待后，服务商可能仍会生成图片或计费。",

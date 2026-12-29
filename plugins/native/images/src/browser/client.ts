@@ -82,7 +82,9 @@ async function submit(page: ImagesPage): Promise<void> {
   if (model.api_format === "openai-images" && el.size.value.trim()) body.size = el.size.value.trim();
   const fingerprint = JSON.stringify(body);
   const prior = s.pending?.fingerprint === fingerprint ? s.pending : null;
-  s.pending = prior ?? { request_id: crypto.randomUUID(), fingerprint, model: selection };
+  const choice = { ...selection, api_format: model.api_format };
+  if (s.model) s.model = choice;
+  s.pending = prior ?? { request_id: crypto.randomUUID(), fingerprint, model: choice };
   const pending = s.pending, version = s.draftVersion;
   const current = () => page.life.alive && currentContext === page.projectId() && s.submitting === pending;
   const release = () => {
@@ -234,7 +236,7 @@ function reuse(page: ImagesPage, id: string): void {
   el.prompt.value = s.originalPrompt;
   el.size.value = job.size || "";
   el.ratio.value = job.aspect_ratio || "";
-  s.model = job.connection_id ? { provider_id: job.connection_id, model_id: job.model } : null;
+  s.model = job.connection_id && job.api_format ? { provider_id: job.connection_id, model_id: job.model, api_format: job.api_format } : null;
   s.pending = null;
   s.ownSize = false;
   syncModel(page);

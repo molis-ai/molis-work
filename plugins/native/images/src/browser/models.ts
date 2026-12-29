@@ -56,8 +56,11 @@ export function syncModel(page: ImagesPage): void {
   // A pick that is gone keeps its place in the list, so nothing else is taken instead of it.
   el.model.querySelector("[data-images-model-gone]")?.remove();
   const missing = !none && !model;
-  page.field("model-reselect").hidden = !missing;
+  const reselect = page.field("model-reselect");
+  reselect.hidden = !missing;
   if (missing) {
+    const changed = s.models.some(item => sameModel(item, s.model ?? s.pending?.model));
+    reselect.textContent = changed ? uiText.text("images.service.size-changed") : uiText.text("images.service.choose-another");
     const gone = new Option(uiText.text("images.service.option-unavailable"), "", true, true);
     gone.disabled = true;
     gone.dataset.imagesModelGone = "";
@@ -80,8 +83,10 @@ function paintModels(page: ImagesPage): void {
 /** The person picks another model: kept with the draft, and sent by its own ids. */
 export function pickModel(page: ImagesPage): void {
   const [provider_id, model_id] = JSON.parse(page.el.model.value) as [string, string];
+  const model = page.s.models.find(item => sameModel(item, { provider_id, model_id }));
+  if (!model) return;
   page.s.draftVersion++;
-  page.s.model = { provider_id, model_id };
+  page.s.model = { provider_id, model_id, api_format: model.api_format };
   page.s.ownSize = false;
   syncModel(page);
   page.saveDraft();

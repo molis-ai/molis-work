@@ -4,6 +4,7 @@ import { isAbort, pluginRequest, readStoredJson, requiredQuery, writeStoredJson 
 import type { FormDraft } from "@molis-ai/molis-work-plugin-sdk/page-drafts";
 import { createPageWork, type PageWork } from "@molis-ai/molis-work-plugin-sdk/page-work";
 import { dateArg } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { isImageModelApiFormat } from "@molis-ai/molis-work-contracts/services/models";
 import type { PluginImageModelSelection } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { GeneratedImage, ImageJob, ImageModel } from "../contract.js";
 
@@ -25,13 +26,15 @@ export interface ImagesHost extends Pick<UiPluginClientHost<HTMLElement, HTMLDia
 /** One request to the Images routes; `path` follows `/api/plugins/9be7b865-e8f0-45b5-9a69-56d79237ad94`. */
 export type ImagesRequest = <T>(method: "GET" | "POST" | "DELETE", path: string, body?: Record<string, unknown>, signal?: AbortSignal, key?: string) => Promise<T>;
 
-/** A submission that may have reached the Host: its key, so a repeat of the same words reuses the same job. */
-interface Pending { request_id: string; fingerprint: string; model: PluginImageModelSelection }
+type ModelChoice = PluginImageModelSelection & Pick<ImageModel, "api_format">;
 
-type DraftModel = { provider_id?: unknown; model_id?: unknown } | null;
-const readSelection = (model?: DraftModel): PluginImageModelSelection | null =>
-  typeof model?.provider_id === "string" && model.provider_id && typeof model.model_id === "string" && model.model_id
-    ? { provider_id: model.provider_id, model_id: model.model_id } : null;
+/** A submission that may have reached the Host: its key, so a repeat of the same words reuses the same job. */
+interface Pending { request_id: string; fingerprint: string; model: ModelChoice }
+
+type DraftModel = { provider_id?: unknown; model_id?: unknown; api_format?: unknown } | null;
+const readSelection = (model?: DraftModel): ModelChoice | null =>
+  typeof model?.provider_id === "string" && model.provider_id && typeof model.model_id === "string" && model.model_id && isImageModelApiFormat(model.api_format)
+    ? { provider_id: model.provider_id, model_id: model.model_id, api_format: model.api_format } : null;
 
 /** What the browser keeps of an unfinished composition (sessionStorage, per project). */
 export interface Draft {
@@ -61,7 +64,7 @@ export interface ImagesState {
   /** Whether they were read: until they are, nothing says there are none. */
   modelsRead: "" | "read" | "failed";
   /** The model the person picked here; null follows their default. */
-  model: PluginImageModelSelection | null;
+  model: ModelChoice | null;
   /** The person writes the size or ratio in their own words instead of picking one of the model's. */
   ownSize: boolean;
   jobs: ImageJob[];
@@ -203,7 +206,9 @@ export function createPage(host: ImagesHost, life: Scope, root: HTMLElement): Im
     },
     pickedModel() {
       const choice = s.model ?? s.pending?.model;
-      return choice ? s.models.find(item => sameModel(item, choice)) : s.models.find(item => item.is_default) ?? s.models[0];
+      if (!choice) return s.models.find(item => item.is_default) ?? s.models[0];
+      // The same model ID can switch from sizes to aspect ratios. Dropping a size would create a new paid request.
+      return s.models.find(item => sameModel(item, choice) && (!s.pending || item.api_format === choice.api_format));
     },
     saveDraft() {
       writeStoredJson(`molis-work-images-draft:${s.context}`, {

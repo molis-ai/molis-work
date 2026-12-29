@@ -144,6 +144,9 @@ async function providerFixture(t: TestContext, generate: ImageGeneration, hooks:
   const client = runtime.client();
   return { runtime, binding, files: ports.ownerFiles!, db: { committed: () => writes },
     pickDefault(modelId: string) { models = models.map(model => ({ ...model, is_default: model.model_id === modelId })); },
+    useFormat(api_format: PluginImageModel["api_format"]) {
+      models = models.map(model => model.model_id === request.model.model_id ? { ...model, api_format } : model);
+    },
     storedJob: (id: string) => ports.database!.get("SELECT * FROM jobs WHERE id = ?", [id]),
     async start(input = request) {
       const { job } = await client.invoke(actions.start, { request_id: randomUUID(), model: input.model, prompt: input.prompt,
@@ -207,9 +210,10 @@ for (const change of ["rename", "cancel", "revoke", "rekey-before-file"] as cons
 // `ui_host.invalid_response`, Images retains `pending: { request_id, fingerprint }` in sessionStorage, and an explicit
 // retry sends the exact same request_id + body -> 1 persisted job, 1 provider call, and pending clears on confirmation.
 test("RAC-143: accepted Images POST with malformed JSON keeps its pending key; retry confirms one job and one provider call", t => retryImage(t));
-test("Images: a new default model cannot replace an unconfirmed generation on refresh or reload", t => retryImage(t, true));
+test("Images: a new default model cannot replace an unconfirmed generation on refresh or reload", t => retryImage(t, "default"));
+test("Images: a model switching from size to aspect ratio cannot resubmit an unconfirmed generation", t => retryImage(t, "format"));
 
-async function retryImage(t: TestContext, changeDefault = false) {
+async function retryImage(t: TestContext, change?: "default" | "format") {
   const send = t.mock.fn<ImageGeneration>(async () => [{ bytes: PNG, mime: "image/png" }]);
   const f = await providerFixture(t, send);
   const client = f.runtime.client();
@@ -225,7 +229,7 @@ async function retryImage(t: TestContext, changeDefault = false) {
     setAttribute(k: string, v: string): void; getAttribute(k: string): string | null; removeAttribute(k: string): void;
     addEventListener(type: string, fn: (e: unknown) => void): void;
     removeEventListener(type: string, fn: (e: unknown) => void): void;
-    replaceChildren(...children: unknown[]): void; append(...children: unknown[]): void;
+    prepend(...children: Node[]): void; replaceChildren(...children: unknown[]): void; append(...children: unknown[]): void;
     insertBefore(child: Node, before: Node | null): Node; replaceWith(next: Node): void; remove(): void;
     querySelector(sel: string): Node | null; querySelectorAll(sel: string): Node[];
     closest(sel: string): Node | null; setCustomValidity(msg: string): void;
@@ -247,7 +251,7 @@ async function retryImage(t: TestContext, changeDefault = false) {
       removeAttribute(k) { delete node.attrs[k]; },
       addEventListener(type, fn) { (node.listeners[type] ||= []).push(fn); },
       removeEventListener(type, fn) { node.listeners[type] = (node.listeners[type] || []).filter(x => x !== fn); },
-      replaceChildren() { children.length = 0; }, append() {},
+      prepend(...nodes) { children.unshift(...nodes); }, replaceChildren() { children.length = 0; }, append() {},
       insertBefore(child) { children.push(child); return child; }, replaceWith() {}, remove() {},
       querySelector() { return null; }, querySelectorAll() { return []; },
       closest() { return null; }, setCustomValidity() {},
@@ -308,7 +312,7 @@ async function retryImage(t: TestContext, changeDefault = false) {
     removeEventListener() {},
     setTimeout: (fn: () => void) => { void fn; return 0; },
     clearTimeout() {},
-    Option: class { constructor(readonly text: string) {} },
+    Option: class { dataset = {}; constructor(readonly text: string) {} },
     document: {
       documentElement: makeNode(),
       querySelector: () => null,
@@ -372,6 +376,10 @@ async function retryImage(t: TestContext, changeDefault = false) {
     for (let tick = 0; tick < 25; tick++) await new Promise(resolve => setImmediate(resolve));
   };
 
+  if (change === "format") {
+    const select = getNode("[data-images-model]");
+    for (const listener of select.listeners.change ?? []) listener({ target: select });
+  }
   await submitForm();
   const words = pageText("zh", "images");
   const note = getNode("[data-images-note]").textContent;
@@ -384,7 +392,23 @@ async function retryImage(t: TestContext, changeDefault = false) {
     "the real shared molisWorkRequest JSON parser raises ui_host.invalid_response");
   assert.equal(getNode("[data-images-generate]").disabled, false, "generate button unlocks for explicit retry");
 
-  if (changeDefault) {
+  if (change === "format") {
+    const read = () => refresh({ signal: life.signal, trigger: "manual" });
+    f.useFormat("gemini-images");
+    await read();
+    assert.equal(getNode("[data-images-generate]").disabled, true, "the old choice cannot silently drop the size");
+    assert.equal(getNode("[data-images-model-reselect]").hidden, false);
+    await open();
+    await submitForm();
+    assert.equal(posts.length, 1, "reloading and submitting an incompatible selection sends nothing");
+    assert.equal(JSON.parse(storage.get(draftKey)!).pending.request_id, storedAfterFirst.pending.request_id);
+    assert.equal(getNode("[data-images-size]").value, request.size);
+    f.useFormat("openai-images");
+    await read();
+    assert.equal(getNode("[data-images-generate]").disabled, false);
+    assert.equal(getNode("[data-images-model-reselect]").hidden, true);
+  }
+  if (change === "default") {
     f.pickDefault("gemini-image");
     const read = () => refresh({ signal: life.signal, trigger: "manual" });
     const selection = () => JSON.parse(getNode("[data-images-model]").value);
@@ -413,7 +437,7 @@ async function retryImage(t: TestContext, changeDefault = false) {
   assert.equal(send.mock.callCount(), 1, "the image provider was called exactly once");
   const storedAfterRetry = JSON.parse(storage.get(draftKey) ?? "{}") as { pending?: unknown };
   assert.equal(storedAfterRetry.pending, null, "confirmed success clears the pending request");
-  if (changeDefault) {
+  if (change === "default") {
     assert.equal(getNode("[data-images-pending-note]").hidden, true);
     assert.deepEqual(JSON.parse(getNode("[data-images-model]").value), ["studio", "gemini-image"], "a confirmed job releases the default");
   }

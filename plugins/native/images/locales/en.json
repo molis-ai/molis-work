@@ -107,6 +107,7 @@
     "images.service.model": "Image model",
     "images.service.unavailable": "Selected model unavailable. Choose another.",
     "images.service.option-unavailable": "Unavailable",
+    "images.service.size-changed": "This model’s size settings have changed. Select a model again.",
     "images.service.choose-another": "Choose another image model.",
     "images.status.cancel": "Stop waiting on this device",
     "images.status.cancel-warning": "The provider may still generate the image or charge you after you stop waiting.",

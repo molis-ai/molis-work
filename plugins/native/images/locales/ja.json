@@ -106,6 +106,7 @@
     "images.service.model": "画像モデル",
     "images.service.unavailable": "選択したモデルは利用できません。別のモデルを選んでください。",
     "images.service.option-unavailable": "現在利用できません",
+    "images.service.size-changed": "このモデルのサイズ設定が変わりました。モデルを選び直してください。",
     "images.service.choose-another": "別の画像モデルを選んでください。",
     "images.status.cancel": "このコンピューターでの待機を停止",
     "images.status.cancel-warning": "待機を停止しても、提供元では生成や課金が続く場合があります。",

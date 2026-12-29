@@ -7,6 +7,7 @@ import test from "node:test";
 import type { ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { HomePlace } from "@molis-ai/molis-work-design-system";
 import { createHomeAssist, homePageActions, inputShape } from "../apps/local-host/dist/surface-home-assist.js";
+import { AssistantOffers } from "../apps/local-host/dist/assistant/assistant-offers.js";
 
 // Asking the assistant about the home (decision 132): it picks from what the page lists and draws one block. The answer is a proposal: an
 // unknown ref, a look a place does not have or an answer of the wrong shape changes nothing (what the page makes of it: home-layout-browser).
@@ -70,4 +71,12 @@ test("a drawn block is told what an action takes in short, and only of plugins t
   assert.deepEqual(drawn, { name: "看板", html: "<p>1</p>", css: "", js: "" });
   assert.match(model.asked[0]!, /todo\.set/u);
   assert.doesNotMatch(model.asked[0]!, /shelf\.set/u);
+});
+
+test("a card kept from a conversation brings along what may have been done, and nothing the person put away", () => {
+  const states = ["ready", "running", "unknown", "stale", "dismissed", "done"], at = "2026-12-29T00:00:00.000Z";
+  const store = { get: () => ({ work_id: "w" }), workCards: () => [{ card_id: "k", revision: 1, title: "周六", items: states.map(card_id => ({ kind: "action", card_id })) }],
+    card: (_work: string, status: string) => ({ title: status, summary: "", reference: { capability_id: "c", provider_id: "p" }, input: {}, status, updated_at: at }) };
+  const { content } = new AssistantOffers({ actorId: "me", store } as never).homeCard("w", "k");
+  assert.deepEqual(content.items.map(item => { const { title, unsure, done_at } = item as Extract<typeof item, { kind: "action" }>; return [title, unsure ?? done_at]; }), [["ready", undefined], ["running", true], ["unknown", true], ["done", at]]);
 });

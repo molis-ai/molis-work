@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
 import type { HomeBlock, HomeCardItem, HomePieceContent } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import { installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { AssistantOffers } from "../apps/local-host/dist/assistant/assistant-offers.js";
 import { createAsking, type AskingPort } from "../apps/workbench/src/browser/home/asking.js";
 import { strokeNear } from "../apps/workbench/src/browser/home/ink.js";
 import { createKeptCards, type KeptCardPort } from "../apps/workbench/src/browser/home/kept-card.js";
@@ -92,14 +91,6 @@ test("an action set going on a kept card goes on when the page is left, and the 
   const moved = keptPage(run, card);
   await moved.press(one); await moved.arrange([1, 0]); end.resolve({ output: null }); await turn();
   assert.deepEqual(moved.puts.at(-1)!.items.map(item => [(item as Action).title, Boolean((item as Action).done_at)]), [["记一笔", false], ["订场地", true]], "the place it had is another action's now");
-});
-
-test("a card kept from a conversation brings along what may have been done, and nothing the person put away", () => {
-  const states = ["ready", "running", "unknown", "stale", "dismissed", "done"], at = "2026-12-29T00:00:00.000Z";
-  const store = { get: () => ({ work_id: "w" }), workCards: () => [{ card_id: "k", revision: 1, title: "周六", items: states.map(card_id => ({ kind: "action", card_id })) }],
-    card: (_work: string, status: string) => ({ title: status, summary: "", reference: { capability_id: "c", provider_id: "p" }, input: {}, status, updated_at: at }) };
-  const { content } = new AssistantOffers({ actorId: "me", store } as never).homeCard("w", "k");
-  assert.deepEqual(content.items.map(item => { const { title, unsure, done_at } = item as Action; return [title, unsure ?? done_at]; }), [["ready", undefined], ["running", true], ["unknown", true], ["done", at]]);
 });
 
 function asking(read: (body: Record<string, unknown>) => Promise<unknown>, more: Partial<AskingPort> = {}) {

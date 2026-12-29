@@ -201,6 +201,25 @@ test("a missed task cannot be undone after the list forgets it, even when the fi
   assert.equal(bench.works.size, 0);
 });
 
+test("past the grace period, undo cannot beat the next timer scan on restart or disable", async t => {
+  const bench = await scheduleBench(t);
+  const make = (request_id: string, timing: object) => bench.call<{ item: { id: string }; creation_token: string }>(
+    scheduleActions.createOnPage, { title: "简报", instructions: "整理本周进度", request_id, ...timing });
+  const once = await make("once", { at: "2026-12-14T03:00:00Z" });
+  const recurring = await make("daily", { repeat: daily("11:00") });
+  const boundary = await make("boundary", { at: "2026-12-14T03:00:01Z" });
+  const undo = (task: typeof once) => bench.call(scheduleActions.discard, { id: task.item.id, creation_token: task.creation_token });
+  bench.set("2026-12-14T03:10:01Z");
+  await bench.start();
+  assert.deepEqual(await undo(boundary), { discarded: true }, "exactly ten minutes is still within grace");
+  for (const task of [once, recurring]) await assert.rejects(undo(task), refused("actions.conflict", "schedule.error.discard-changed"));
+  bench.due.clearInstall("schedule-install", PROJECT);
+  await bench.start();
+  for (const task of [once, recurring]) await assert.rejects(undo(task), refused("actions.conflict", "schedule.error.discard-changed"));
+  assert.equal((await bench.list()).items.length, 2);
+  assert.equal(bench.works.size, 0);
+});
+
 test("an occurrence skipped during a hold does not spend a creation receipt", async t => {
   const bench = await scheduleBench(t);
   const task = await bench.call<{ item: { id: string }; creation_token: string }>(scheduleActions.createOnPage,

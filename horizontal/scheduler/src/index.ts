@@ -131,6 +131,12 @@ const readyAt = (entry: Pick<DueEntryRecord, "due_at" | "held_until">): string =
 // until release, without advertising a wake. One-time work with held_until is still handed over.
 type RepeatSlot = Pick<DueEntryRecord, "due_at" | "held_until">;
 const VISIBLE = "(repeat_json IS NULL OR held_until IS NULL)";
+// A delayed scan (for instance during wake backoff) must not leave a missed entry undoable.
+// Use the same effective time, hold exclusions and strict grace boundary as dueNow.
+const UNSCANNED_MISS = `EXISTS (SELECT 1 FROM due_entries e
+  WHERE e.install_id = due_unmissed.install_id AND e.partition_id = due_unmissed.partition_id
+    AND e.source = 'plugin' AND e.entry_key = due_unmissed.entry_key AND ${VISIBLE} AND ${READY} < ?)`;
+const missedBefore = (now: Date) => new Date(now.getTime() - RUN_MISSED_GRACE_MS).toISOString();
 const isInterval = (repeat: DueRepeat): repeat is DueInterval => "every_minutes" in repeat;
 /** Its first time after `after`. */
 function nextTime(repeat: DueRepeat, after: number): string | null {
@@ -346,8 +352,8 @@ export class DueRegistry {
   isUnmissed(owner: DueEntryOwner, entryKey: string): boolean {
     checkOwner(owner);
     checkKey(entryKey);
-    return !!this.db.prepare("SELECT 1 FROM due_unmissed WHERE install_id = ? AND partition_id = ? AND entry_key = ?")
-      .get(owner.install_id, owner.partition_id, entryKey);
+    return !!this.db.prepare(`SELECT 1 FROM due_unmissed WHERE install_id = ? AND partition_id = ? AND entry_key = ? AND NOT ${UNSCANNED_MISS}`)
+      .get(owner.install_id, owner.partition_id, entryKey, missedBefore(this.now()));
   }
 
   private stopTracking(owner: DueEntryOwner, entryKey: string): void {
@@ -429,6 +435,7 @@ export class DueRegistry {
     const sql = partitionId === undefined ? "install_id = ?" : "install_id = ? AND partition_id = ?";
     const parameters = partitionId === undefined ? [installId] : [installId, partitionId];
     return this.write(() => {
+      this.db.prepare(`DELETE FROM due_unmissed WHERE ${sql} AND ${UNSCANNED_MISS}`).run(...parameters, missedBefore(this.now()));
       for (const table of ["due_done", "due_watches", "due_watch_changes"]) this.db.prepare(`DELETE FROM ${table} WHERE ${sql}`).run(...parameters);
       return Number(this.db.prepare(`DELETE FROM due_entries WHERE ${sql}`).run(...parameters).changes);
     });

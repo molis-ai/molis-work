@@ -288,6 +288,8 @@ test("91B-3 PPT: the deck stays open to typing during a write, a failed save is 
   await waitFor("document.querySelectorAll('[data-slide-select]').length === 7");
   assert.equal(await evaluate(title + ".value"), "Costs and dates");
   assert.equal(await evaluate("document.activeElement === document.querySelector('.ppt-slide-row.is-selected [data-slide-select]')"), true, "the focus goes to the slide being written");
+  assert.equal(await evaluate("document.querySelector('[data-ppt-color-primary]').checkVisibility()"), false);
+  await click(".ppt-style > summary");
   await click("[data-ppt-color-primary] [data-ppt-swatch]:nth-child(3)");
   assert.deepEqual(await evaluate("[...document.querySelectorAll('[data-ppt-color-primary] [data-ppt-swatch]')].map(swatch => getComputedStyle(swatch.querySelector('svg')).opacity)"), ["0", "0", "1", "0", "0"]);
   const bar = await evaluate<number>("(bar => bar.scrollWidth - bar.clientWidth)(document.querySelector('[data-ppt-stage-workspace] > .plugin-stage-detail-bar'))");

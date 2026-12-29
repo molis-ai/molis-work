@@ -20,6 +20,7 @@ const platform = new Set([
   'system.appearance/appearance',
   'system.surfaces/surfaces',
   'system.home-layouts/home_layouts',
+  'system.home-pieces/home_pieces',
   'system.prompt-overrides/prompt_overrides',
   'system.blueprints/blueprints',
   'system.judgment-rules/judgment_rules',

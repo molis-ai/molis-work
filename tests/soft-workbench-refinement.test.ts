@@ -195,8 +195,8 @@ test("font sizes stay on the type scale", () => {
     for (const match of css.matchAll(/([^{};]*)\{[^{}]*?font-size\s*:\s*(\d+(?:\.\d+)?)px/g)) {
       const size = Number(match[2]);
       if (scale.has(size)) continue;
-      // Above the scale only for content itself: a Pages document title and the onboarding greeting word.
-      if (size > 30 && /pages-title|ob-greeting/.test(match[1]!)) continue;
+      // Above the scale only for content itself: a Pages document title, the onboarding greeting word and the one number a figure is.
+      if (size > 30 && /pages-title|ob-greeting|mw-figure/.test(match[1]!)) continue;
       // 16px keeps iOS from zooming into a form field.
       if (size === 16 && /input|textarea|select|mw-input|mw-textarea|composer-input/.test(match[1]!)) continue;
       assert.fail(`${name}: ${size}px in ${match[1]!.trim().slice(-120)}`);

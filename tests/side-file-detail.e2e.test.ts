@@ -68,15 +68,19 @@ test("opening the same presentation in its own tool leaves a single readable det
   for (const type of ["rawKeyDown", "keyUp"])
     await b.command("Input.dispatchKeyEvent", { type, key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 }, b.sessionId);
   await b.waitFor(`!${destinations}`);
-  await b.click("[data-side-block=files] [data-side-fold]");
+  await openSideTool(b, "files");
   await b.waitFor(`${preview}.checkVisibility() && !${frame}.checkVisibility()`);
   await b.click("[data-side-files-action=back]");
-  await b.waitFor(`${frame}.checkVisibility()`);
+  await b.waitFor(`!${preview}.checkVisibility() && ${width} === ${chosen}`);
   await b.click(row(second));
   await b.waitFor(`${preview}.checkVisibility() && ${preview}.innerText.includes('PPTX')`);
-  assert.ok(await b.evaluate(`${frame}.checkVisibility()`), "different files with identical names can be compared");
+  assert.ok(await b.evaluate(`!${frame}.checkVisibility()`), "only the requested file is visible");
   await b.click("[data-side-files-action=back]");
-  assert.equal(await b.evaluate(width), 320, "the other presentation is still open");
+  await b.waitFor(`${width} === ${chosen}`);
+  await b.click("[data-side-block=files] [data-side-switch]");
+  await b.click("[data-side-panel] [data-choice='1']");
+  await b.waitFor(`${frame}.checkVisibility() && ${width} === 320`);
+  await shelf.waitFor("document.querySelector('[data-shelf-document]')?.innerText.includes('West gallery opens in March')");
   await shelf.click("[data-shelf-collapse]");
   await b.waitFor(`${width} === ${chosen}`);
 });

@@ -145,7 +145,7 @@ export async function colleague(t: TestContext, page: Page) {
 
 export const numbered = (label: string, count: number) => Array.from({ length: count }, (_, index) => `${label} ${index + 1}`);
 
-export const side = "[data-discussion-messages]", fold = "[data-side-block=discussion] [data-side-fold]";
+export const side = "[data-discussion-messages]";
 
 /** Reads what a person sees: the first message in view, how far it sits from the top edge, and the last one fully in view. */
 export const view = (page: Page, stream: string) => page.evaluate<{ first: string; offset: number; last: string; lastId: string }>(`(() => {

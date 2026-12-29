@@ -1,6 +1,6 @@
 {
-  "revision": "d1a77fc82128bd9780785d05fcb3f53e9fdb2e80",
-  "generatedAt": "2026-12-29T15:58:16Z",
+  "revision": "a90259b1838c015143da81c3c7bf453a0cc9477c",
+  "generatedAt": "2026-12-29T16:07:34Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 3,
@@ -9069,7 +9069,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/d1a77fc82128bd9780785d05fcb3f53e9fdb2e80/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/a90259b1838c015143da81c3c7bf453a0cc9477c/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10124,24 +10124,16 @@
       "title": "逐包精简 4 · 合同、内核、SDK 共用对象检查和摘要计算"
     },
     {
-      "number": 4594,
-      "title": "122-3 ⑥ 助理读了内容提出事项关联：后台和事项页"
+      "number": 4603,
+      "title": "122-3 ⑥ 圆钮和对话里的事项关联，动手前先停下问"
     },
     {
       "number": 4618,
       "title": "docs(skill): 补齐历史治理 5 项通用审查原则，校准决定口径并精简 molis-code-review 重复条款"
     },
     {
-      "number": 4630,
-      "title": "编程任务右栏对齐标题，长命令随可用宽度换行"
-    },
-    {
       "number": 4631,
       "title": "问题记录右栏收紧录入区，标题和操作各留空间"
-    },
-    {
-      "number": 4632,
-      "title": "文档批注右栏用两行显示上下文标题，留出回复区"
     },
     {
       "number": 4633,

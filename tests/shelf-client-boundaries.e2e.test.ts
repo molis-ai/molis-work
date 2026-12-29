@@ -404,6 +404,7 @@ test("Shelf isolated client boundaries use production UI and real file HTTP", { 
     for (const name of ["混合目录", "外部.txt", "不可读.txt"]) assert.equal(names.filter(n => n === name).length, 1);
     await evaluate(`document.querySelector('[data-shelf-item="${folder.item_id}"] .shelf-glyph').click()`);
     await waitFor(`document.querySelector('[data-shelf-child="empty.txt"]')`);
+    assert.equal(await evaluate(`getComputedStyle(document.querySelector('[data-shelf-child="empty.txt"]')).paddingLeft`), "24px");
     await evaluate(`document.querySelector('[data-shelf-child="empty.txt"]').click()`);
     await waitFor("document.querySelector('[data-shelf-preview]').textContent.includes('这份文件是空的。')");
   });
@@ -447,10 +448,14 @@ test("Shelf retries the initial read, then selects a visible range and returns t
   await waitFor("selected() === 3");
   await evaluate("key('a',{ctrlKey:true})");
   assert.equal(await evaluate("selected()"), 14);
-  await evaluate("key('Escape');key('Home');key('End')");
+  const headerPositions = `["[data-shelf-search]", "[data-shelf-tab=materials]"].map(s => document.querySelector(s).getBoundingClientRect().top)`;
+  await evaluate("key('Escape');key('Home')");
+  const beforeScroll = await evaluate(headerPositions);
+  await evaluate("key('End')");
   assert.equal(await evaluate("selected() === 0 && document.activeElement === rows().at(-1)"), true);
   const scroll = await evaluate<number>("document.querySelector('.shelf-side-scroll').scrollTop");
   assert.ok(scroll > 0);
+  assert.deepEqual(await evaluate(headerPositions), beforeScroll);
   await evaluate("key('Enter')");
   await waitFor("document.querySelector('[data-shelf-collapse]') === document.activeElement");
   await waitFor("document.querySelector('[data-shelf-stage-shell]').dataset.expanded === 'true' && document.querySelector('[data-shelf-stage-workspace]').checkVisibility() && document.querySelector('[data-shelf-search]').checkVisibility() && rows().at(-1).getBoundingClientRect().bottom <= document.querySelector('[data-shelf-stage-workspace]').getBoundingClientRect().top");

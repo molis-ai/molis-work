@@ -471,7 +471,6 @@ export const SHELF_STYLES = `
     .shelf-facts dt { flex: none; min-width: 34px; color: var(--da-muted); }
     .shelf-facts dd { margin: 0; color: var(--da-text); }
     .shelf-actor { margin: 12px 0 0; font-size: 12px; color: var(--da-muted); }
-    .shelf-row.is-child { padding-left: 24px; }
     .shelf-stage.is-run [data-shelf-back] { display: none; }
     .shelf-drawer-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 12px; }
     .shelf-run-line { font-size: 12px; color: var(--da-muted); }

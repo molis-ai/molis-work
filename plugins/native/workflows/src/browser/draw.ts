@@ -3,7 +3,7 @@ import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { RunStep, WorkflowRun } from "../run.js";
 import { asText, isInternalHref, itemIdOf, OPEN_RUN_STATES, valueAt, type EachStep, type JudgeStep, type ReviewStep, type RunState, type WorkflowStep } from "../shape.js";
 import { definitionAt, laneSteps, numberOf } from "../tree.js";
-import { abilityFor, type Ui, type WorkflowsPage } from "./page.js";
+import { abilityFor, reviewKey, type Ui, type WorkflowsPage } from "./page.js";
 import { button, note, problem, when } from "./parts.js";
 import { pickerHtml } from "./picker.js";
 import { startHtml } from "./start.js";
@@ -94,9 +94,11 @@ function letterHtml(ui: Ui, run: WorkflowRun, index: number): string {
 /** A send that waits: the place where the platform draws what would go out, for the person to read, change and send (`openSend`). The page never draws it itself. */
 const sendPlace = (ui: Ui, run: WorkflowRun, step: RunStep): string => `${step.problem ? `<p class="wf-warn" role="alert">${words(step.problem)}</p>` : ""}<div class="wf-send" data-wf-send="${esc([run.run_id, step.step_id, ...(run.outer ? [ui.run!.items[run.outer.step.step_id]!.findIndex(one => one.id === run.outer!.item.id)] : [])].join(":"))}"${run.outer ? ` data-step="${esc(run.outer.step.step_id)}" data-item="${esc(run.outer.item.id)}"` : ""} data-version="${esc(step.send?.version ?? 0)}"></div>`;
 
-function reviewCard(run: WorkflowRun, step: RunStep, definition: ReviewStep): string {
-  const { text } = written(step.output);
-  return `<div class="wf-card" role="group" aria-label="${t("workflows.step.review")}"><textarea class="mw-input" data-fit data-wf-read="${esc(definition.step_id)}"${run.outer ? ` data-item="${esc(run.outer.item.id)}"` : ""} aria-label="${t("workflows.value.text")}">${esc(asText(text))}</textarea>
+function reviewCard(page: WorkflowsPage, run: WorkflowRun, step: RunStep, definition: ReviewStep): string {
+  const key = reviewKey(run.run_id, step.step_id, run.outer?.item.id, step.again), edit = page.reviews.get(key);
+  const text = edit?.text ?? asText(written(step.output).text);
+  return `<div class="wf-card" role="group" aria-label="${t("workflows.step.review")}"><textarea class="mw-input" data-fit data-wf-read="${esc(definition.step_id)}" data-wf-review="${esc(key)}"${run.outer ? ` data-item="${esc(run.outer.item.id)}"` : ""}${edit?.pending ? " readonly" : ""} aria-label="${t("workflows.value.text")}">
+${esc(text)}</textarea>
     <div class="wf-go">${button(t("workflows.review.go-on"), "read", at(run, step), "primary")}${run.outer ? skip(run) : button(t("workflows.review.end"), "stop", {}, "ghost")}</div></div>`;
 }
 
@@ -147,7 +149,7 @@ function result(page: WorkflowsPage, run: WorkflowRun, index: number): string {
   if (step.state === "done") return doneResult(page, run, index);
   if (step.conversation && (step.state === "running" || step.state === "waiting")) return problem(step.state === "waiting" ? t("workflows.work.waiting") : t("workflows.work.running"), step.open ? talk(run, step) : "");
   if (step.state === "running") return definition.type === "ai" ? `<div class="wf-box wf-text wf-writing" aria-live="off"><span></span></div>` : note(t("workflows.result.working"), "data-working");
-  if (step.state === "waiting" && here) return definition.type === "ability" ? sendPlace(page.ui, run, step) : definition.type === "review" ? reviewCard(run, step, definition) : definition.type === "judge" ? lookCard(run, step, definition) : "";
+  if (step.state === "waiting" && here) return definition.type === "ability" ? sendPlace(page.ui, run, step) : definition.type === "review" ? reviewCard(page, run, step, definition) : definition.type === "judge" ? lookCard(run, step, definition) : "";
   if (step.state === "checking") return `<div class="wf-box wf-unsure" role="group"><b>${step.send ? t("workflows.check.sent-title") : t("workflows.check.done-title")}</b><p>${step.send ? t("workflows.check.sent-hint") : t("workflows.check.done-hint")}</p>${letterHtml(page.ui, run, index)}
     ${here ? `<div class="wf-go">${button(step.send ? t("workflows.check.was-sent") : t("workflows.check.was-done"), "settled", at(run, step))}${button(step.send ? t("workflows.check.not-sent") : t("workflows.check.not-done"), "again", at(run, step))}</div>` : ""}</div>`;
   // Nothing went wrong: it is the person's to begin, and is done as them. In a run of the workflow's own that is this step alone.
@@ -329,6 +331,7 @@ function redraw(view: HTMLElement, html: string): void {
     const place = next.querySelector(key);
     // The very node stays: moving it keeps its selection, which writing its text again would lose.
     if (place && (!typing.isContentEditable || place.getAttribute("contenteditable") === typing.getAttribute("contenteditable"))) {
+      if (typing instanceof HTMLTextAreaElement && place instanceof HTMLTextAreaElement) typing.readOnly = place.readOnly;
       const marker = document.createComment("");
       place.replaceWith(marker);
       const range = selectionIn(typing);
@@ -346,10 +349,10 @@ function redraw(view: HTMLElement, html: string): void {
 
 const attribute = (name: string, value: string) => `[${name}="${CSS.escape(value)}"]`;
 function keyOf(element: HTMLElement): string | undefined {
-  const { wf, step, item, about, wfAsk, wfRead, after, inside, answer, run } = element.dataset;
+  const { wf, step, item, about, wfAsk, wfReview, after, inside, answer, run } = element.dataset;
   if (element.hasAttribute("data-wf-title")) return "[data-wf-title]";
   if (wfAsk) return attribute("data-wf-ask", wfAsk);
-  if (wfRead) return attribute("data-wf-read", wfRead) + (item ? attribute("data-item", item) : "");
+  if (wfReview) return attribute("data-wf-review", wfReview);
   if (!wf) return undefined;
   return attribute("data-wf", wf) + (step ? attribute("data-step", step) : "") + (about ? attribute("data-about", about) : "") + (after ? attribute("data-after", after) : "") + (inside ? attribute("data-inside", inside) : "") + (item ? attribute("data-item", item) : "") + (answer ? attribute("data-answer", answer) : "") + (run ? attribute("data-run", run) : "");
 }

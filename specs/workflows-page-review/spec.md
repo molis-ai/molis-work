@@ -12,6 +12,14 @@
 - AI 写作和交办会调用模型。其他动作和判断规则按当前提供方及动作编号匹配目录中明确声明的按量计费信息。普通比较、人工核对和未声明计费的动作不据此提示，也不承诺免费。
 - 换步骤时同步更新提示，查看历史运行时不套用当前步骤。用中文、英文、日文检查手动和自动入口，覆盖同名动作、嵌套步骤及移除计费步骤。只读目录，不为预览试运行或请求模型。
 
+## WFPRV-02 确认时保留本人核对的文字
+
+本人点「确认并继续」时只提交当时看到的文字。原页面在等待回执或刷新列表时仍可输入，已提交的步骤完成后会直接替换输入框，后写的内容随之消失。
+
+- 等待确认回执和重新显示结果时，只将此次核对框设为只读，重复点击不再次提交。同一工作流其他条目的核对框可继续编辑。
+- 在同一页面按运行、步骤、条目和第几次处理区分未提交的文字。切换条目再回来、刷新和失败重试都保留本人输入。已确认的内容以执行记录为准，旧回执不改动后来打开的核对项。重新处理同一条目时，显示本次实际产出的文字。
+- 保留判断步骤原有的「已看过」操作。临时草稿只在当前页面保留，不保存到工作流定义，也不改变执行或发送的条件。
+
 ## 验证
 
-运行 `pnpm --filter @molis-ai/molis-work-plugin-workflows run build` 和 `node scripts/run-tests.mjs --fail-on-all-skipped tests/workflows-start-cost.test.ts`。页面实机检查交给有专用测试浏览器的环境。
+运行 `pnpm --filter @molis-ai/molis-work-plugin-workflows run build` 和 `node scripts/run-tests.mjs --fail-on-all-skipped tests/workflows-start-cost.test.ts tests/workflows-review-edit.test.ts`。页面实机检查交给有专用测试浏览器的环境。

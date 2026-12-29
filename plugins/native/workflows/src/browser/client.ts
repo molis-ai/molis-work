@@ -11,7 +11,7 @@ import { isStepValue, namesOnly, resultName, TEST_OPERATORS, type AbilityStep, t
 import type { RunSummary, WorkflowSummary } from "../store.js";
 import { changeInside, changeList, changeOne, flatSteps, insideOf, listsIn, stepsBefore } from "../tree.js";
 import { drawFirstStep, drawFlow, drawList as drawRows, foldKey, isLive, isOver, needsPerson, sameSteps } from "./draw.js";
-import { abilityFor, createPage, loadAbilities, loadObjects, seekObjects, loadRules, mountWorkflows, type Menu, type WorkflowsHost, type WorkflowsPage } from "./page.js";
+import { abilityFor, createPage, loadAbilities, loadObjects, seekObjects, loadRules, mountWorkflows, reviewKey, type Menu, type WorkflowsHost, type WorkflowsPage } from "./page.js";
 import { answersMenu, doingMenu, howMenu, moreMenu, onlyMenu, otherwiseMenu, outMenu, passMenu, pickerHtml, pickerRows, startMenu, stepMenu, valueMenu, whoMenu } from "./picker.js";
 import { settleStart, startPressed, type StartHands } from "./start.js";
 import { answersLeft, heldBy, listFor } from "./words.js";
@@ -430,12 +430,19 @@ function enterGroup(page: WorkflowsPage, group: WorkflowsPage["ui"]["within"]): 
 
 // ── Running ──
 
-async function act(page: WorkflowsPage, run: () => Promise<RunView | undefined>): Promise<void> {
+async function act(page: WorkflowsPage, run: () => Promise<RunView | undefined>, review?: HTMLTextAreaElement): Promise<void> {
   const { ui } = page, nav = page.nav;
-  if (ui.busy) return;
+  if (ui.busy || review?.readOnly) return;
+  const key = review?.dataset.wfReview;
+  if (review && key) {
+    review.readOnly = true;
+    page.reviews.set(key, { text: review.value, pending: true });
+  }
   ui.busy = true;
+  let accepted = false;
   try {
     const answer = await run();
+    accepted = true;
     // A run just started is shown in place of one of before; an answer about that one leaves it on the page.
     if (answer && nav === page.nav) { ui.past &&= answer.run.run_id === ui.run?.run.run_id; ui.run = answer; }
   } catch (error) {
@@ -452,6 +459,11 @@ async function act(page: WorkflowsPage, run: () => Promise<RunView | undefined>)
       const shown = nav === page.nav ? ui.run?.run : undefined, moved = shown && (ui.runs.find(one => one.run_id === shown.run_id)?.updated_at !== shown.updated_at || Object.keys(ui.run!.items).length > 0);
       const read = moved ? await readRun(page, shown.run_id).catch(() => null) : null;
       if (nav === page.nav) ui.run = laterRun(ui.run, read);
+    }
+    // Keep only this review read-only until the old controls leave the page, including while the list is read.
+    if (review && key) {
+      if (accepted) page.reviews.delete(key);
+      else { review.readOnly = false; page.reviews.set(key, { text: review.value }); }
     }
     // Another workflow may be open by now: it can be started again.
     if (ui.flow) { draw(page); readItem(page); }
@@ -510,7 +522,8 @@ function readItem(page: WorkflowsPage): void {
   }, error => { if (nav === page.nav && ui.opened === opened) page.failure(error); });
 }
 
-const answer = (page: WorkflowsPage, body: Record<string, unknown>) => act(page, () => page.api<RunView>(`/runs/${encodeURIComponent(page.ui.run!.run.run_id)}/answer`, body));
+const answer = (page: WorkflowsPage, body: Record<string, unknown>, review?: HTMLTextAreaElement) =>
+  act(page, () => page.api<RunView>(`/runs/${encodeURIComponent(page.ui.run!.run.run_id)}/answer`, body), review);
 
 /**
  * Hands the platform the place of a send that waits. The platform reads what would go out, and only the person's press on its card sends (C-08); the
@@ -554,7 +567,7 @@ function askAssistant(page: WorkflowsPage, flow: Workflow): void {
     object: { kind: "workflow", id: flow.workflow_id, title: flow.title || t.text("workflows.page.untitled"), version: String(flow.revision) } } }));
 }
 
-function pressed(page: WorkflowsPage, button: HTMLElement): unknown {
+export function pressed(page: WorkflowsPage, button: HTMLElement): unknown {
   const { ui } = page, { wf, step = "", item } = button.dataset, menu = ui.menu, about = { step, ...(item === undefined ? {} : { item }) };
   /** The run a step stands in: the whole, or the small one of the thing that is open. */
   const place = item === undefined ? ui.run?.run : openedItem(page);
@@ -577,7 +590,15 @@ function pressed(page: WorkflowsPage, button: HTMLElement): unknown {
     case "each-answer": return run(answer(page, { ...about, answer: button.dataset.answer }));
     case "each-fold": { const key = foldKey(step, item); ui.folds = { ...ui.folds, [key]: !ui.folds[key] }; return drawRun(page); }
     case "item": return openItem(page, step, item!);
-    case "read": return run(answer(page, { ...about, answer: "read", text: page.view.querySelector<HTMLTextAreaElement>(`[data-wf-read="${CSS.escape(step)}"]${item === undefined ? "" : `[data-item="${CSS.escape(item)}"]`}`)?.value ?? "" }));
+    case "read": {
+      const current = place?.steps.find(one => one.step_id === step);
+      if (!ui.run || current?.state !== "waiting") return;
+      const field = button.closest(".wf-card")?.querySelector<HTMLTextAreaElement>("[data-wf-read]");
+      if (field && field.dataset.wfReview !== reviewKey(ui.run.run.run_id, step, item, current.again)) return;
+      // A judgment with no way on asks only whether it was seen. There is no text to edit.
+      if (!field && !current.verdict) return;
+      return run(answer(page, { ...about, answer: "read", text: field?.value ?? "" }, field ?? undefined));
+    }
     case "undo-step": case "undo-step-again": return run(act(page, () => page.api<RunView>(`/runs/${encodeURIComponent(ui.run!.run.run_id)}/undo-step`, { ...about, ...(wf === "undo-step-again" ? { again: true } : {}) })));
     case "open-made": { const made = place?.steps.find(one => one.step_id === step)?.subject; if (made) page.host.openItem(made.owner, made.id); return; }
     case "talk": { const open = place?.steps.find(one => one.step_id === step)?.open; if (open) openAgentWork(page.host, open); return; }
@@ -750,8 +771,13 @@ function decided(step: JudgeStep, how: Pick<JudgeStep, "uses" | "rule" | "test">
   return { step_id: step.step_id, type: "judge", ...how, ...(step.paths ? { paths: kept ? step.paths : step.paths.map(path => ({ ...path, when: [] })) } : how.rule ? { pass: [] } : {}), ...(step.otherwise ? { otherwise: step.otherwise } : {}) };
 }
 
-function typed(page: WorkflowsPage, target: HTMLElement): void {
+export function typed(page: WorkflowsPage, target: HTMLElement): void {
   const { ui } = page;
+  if (target.dataset.wfReview) {
+    const field = target as HTMLTextAreaElement;
+    if (!field.readOnly) page.reviews.set(target.dataset.wfReview, { text: field.value });
+    return;
+  }
   if (target.matches("[data-wf-query]")) { ui.query = (target as HTMLInputElement).value; refreshPicker(page); if (ui.query.trim() && ui.rest.length) void seekObjects(page, () => refreshPicker(page)); return; }
   if (target.matches("[data-wf-title]")) { const title = target.textContent ?? "", flow = ui.flow = { ...ui.flow!, title }; drawList(page); later(page, () => save(page, flow.workflow_id, { title })); return; }
   const ask = target.dataset.wfAsk;

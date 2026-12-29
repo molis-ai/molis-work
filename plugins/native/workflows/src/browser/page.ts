@@ -108,7 +108,11 @@ export interface WorkflowsPage {
   /** Fields to retry after a failed save. An empty patch retries only the subsequent read. */
   retry?: { id: string; patch: { title?: string; steps?: readonly WorkflowStep[]; start?: WorkflowStart | null } };
   typed: { timer: ReturnType<typeof setTimeout>; run: () => void } | null;
+  /** Edits kept on this page while the person looks at another item or waits for confirmation. */
+  readonly reviews: Map<string, { readonly text: string; readonly pending?: true }>;
 }
+
+export const reviewKey = (run: string, step: string, item?: string, again = 0) => JSON.stringify([run, step, item, again]);
 
 export const required = requiredQuery(selector => `Workflows page: ${selector} is missing`);
 
@@ -120,7 +124,7 @@ export function createPage(host: WorkflowsHost, root: HTMLElement): WorkflowsPag
     api: (path, body) => request(body === undefined ? "GET" : "POST", "/workflows" + path, body), failure: createFailureToast(root, host.scope),
     ui: { list: [], listCursor: null, loaded: false, flow: null, gaps: {}, auto: null, asking: null, timing: false, ai: false, run: null, past: false, runs: [], runsCursor: null, abilities: null, sources: [], objects: null, rest: [], seeking: false, rules: null, roles: null,
       menu: null, query: "", within: null, undo: null, asked: false, folds: {}, opened: null, busy: false },
-    nav: 0, asks: null, saving: Promise.resolve(), typed: null };
+    nav: 0, asks: null, saving: Promise.resolve(), typed: null, reviews: new Map() };
 }
 
 export function mountWorkflows(root: HTMLElement): void {

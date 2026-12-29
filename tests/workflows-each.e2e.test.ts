@@ -51,6 +51,11 @@ test("on its page a step is done for each thing: the old ones are asked about, e
   assert.equal(await evaluate(`${row(first)}.querySelector('[data-wf=fold]').ariaExpanded`), "true", "what was written for this one opens");
   // What the person writes for one stays with that one.
   await evaluate(`(() => { const box = ${row(first)}.querySelector('[data-wf-read]'); box.value = "只给林夏的话"; box.dispatchEvent(new Event("input", { bubbles: true })); return true; })()`);
+  await click('[data-wf-item="2"] .wf-item__row');
+  await waitFor(`!${row(first)}.querySelector('[data-wf-read]')`);
+  await click(`[data-wf-item="${first}"] .wf-item__row`);
+  await waitFor(`${row(first)}?.querySelector('[data-wf-read]')`);
+  assert.equal(await evaluate(`${row(first)}.querySelector('[data-wf-read]').value`), "只给林夏的话");
   await click("[data-wf=read]");
   await browser.waitFor("document.querySelector('[data-send-area] [data-send-field=\"0\"]')?.value === '给林夏的回信'", 20_000);
   assert.ok(await evaluate("document.documentElement.scrollWidth <= document.documentElement.clientWidth"), "nothing slides sideways at a phone's width");

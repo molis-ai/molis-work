@@ -29,7 +29,7 @@ export interface MattersHost {
   call<T = unknown>(path: string, body: Record<string, unknown>): Promise<T>;
   toast(message: unknown, error?: boolean): void;
   undoable(message: string, undo: () => void): void;
-  openPlace(place: { readonly kind?: string; readonly surface: string; readonly id: string | null; readonly title: string }): void;
+  openPlace(place: { readonly kind?: string; readonly surface: string; readonly id: string | null; readonly title: string; readonly view?: string }): void;
   /** `beside`: next to what is in front, which stays. */
   openObject(subject: ActionSubject, beside?: boolean): Promise<boolean>;
   pluginTitle(surface: string): string;

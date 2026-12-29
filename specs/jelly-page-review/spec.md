@@ -22,6 +22,8 @@
 
 在项目列表和个人空间的跨项目事项里，日程原本只留下编号。若随手记恰好同号，点击日程可能进入笔记。项目近况沿用事项原本给出的打开视图，项目已休眠时也能打开对应日期。打开地址和已移到右栏的标签都要遵循这次的选择。明确指定视图和标题时，标签使用目标的标题，即使它恰好与编号相同。只用于本人点击定位，助理仍只收到原有字段。未提供视图时不改变已有选择，也不从标题或内容猜测。
 
+本项目的项目菜单和事项页同样保留原目标。查看后续安排时只预览，点击打开才把原插件、当次编号、原标题和明确指定的视图一同交给工作台。没有视图的待办等仍按原入口打开。
+
 ## 验收标准
 
 1. **JPRV-01** 月历选中月末、相邻月份的可见日期或跨年日期，切到周历、列表，再回月历。核对所加载范围覆盖选中的当天，列表从选中日算起共十四天。运行 `node scripts/run-tests.mjs --fail-on-all-skipped tests/jelly-local-day.test.ts`。在 CI 用 `tests/jelly-actions.e2e.test.ts` 核对宽窄页面与三种语言下的实际选中日期和列表标题。
@@ -33,3 +35,4 @@
 7. **JPRV-07** 运行 `node scripts/run-tests.mjs --fail-on-all-skipped tests/jelly-directory-list.test.ts` 和 `node scripts/run-tests.mjs --fail-on-all-skipped --test-name-pattern='JPRV-07|workbench-directory-http' tests/jelly-repeat-change.test.ts tests/workbench-directory.test.ts`。从真实目录行和事项线双向打开同一编号，核对主栏复用、布局重载、移日及已删除的目标。另核对目录裁剪、展示、点击与其他插件没有指定视图时的行为。
 8. **JPRV-08** 运行 `node scripts/run-tests.mjs --fail-on-all-skipped --test-name-pattern='JPRV-08|JPRV-07' tests/jelly-repeat-change.test.ts tests/tab-workspace-view.test.ts`。把同编号笔记移入右栏，再从事项线打开对应日程，确认页面读取、标题和恢复后的视图。反向点击笔记，再核对重复点开、折叠后再开、未挂载的右栏、移回主栏和其他插件已保存的视图。
 9. **JPRV-09** 用 `tests/elsewhere-matters.test.ts`、`tests/project-line.test.ts` 和 `tests/jelly-repeat-change.test.ts` 核对同号日程和笔记、跨项目回读、目录链接、已有右栏标签与助理视图。沿用项目读取范围，不唤醒休眠项目。
+10. **JPRV-10** 用 `tests/pr34-settings-failures.test.ts` 从项目菜单预览一条后续安排再点击打开。核对传给标签页的是当次日程和原标题，未指定视图的待办照常打开。

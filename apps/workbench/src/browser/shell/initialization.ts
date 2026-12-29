@@ -340,7 +340,7 @@ function mountHomeAndDeferred(
   return { interaction, receipts };
 }
 
-function mountMainlineWidgets(
+export function mountMainlineWidgets(
   page: Shell,
   refs: ShellRefs,
   barMenus: ReturnType<typeof createBarMenus>,
@@ -375,7 +375,7 @@ function mountMainlineWidgets(
               if (place.surface === "discussion") void globalThis.molisWorkDiscussion?.openPlace(place.id ?? "");
               else if (place.surface === "assistant" && place.id) refs.assistantIsland?.openEvent({ subject: { kind: "assistant_work", id: place.id }, title: place.title, mark: "", owner: "" });
               else if (place.kind === "surface" || !place.id) navigation.openSurfaceEntry(place.surface);
-              else tw?.openItem(place.surface, place.id, place.title);
+              else tw?.openItem(place.surface, place.id, place.title, place.view);
             },
             pluginTitle: (surface) => tw?.pluginTitle(surface) ?? "",
             front: () => {

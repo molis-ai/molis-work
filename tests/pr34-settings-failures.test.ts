@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
+import { browserModule } from "./fixtures/workbench-browser-module.js";
 
 // Minimal in-memory DOM + globalThis stubs installed before importing browser modules
 // (several modules capture `globalThis.t` at module-evaluation time).
@@ -1030,6 +1031,45 @@ async function matterPage(t: import("node:test").TestContext, answer?: (path: st
   };
   const timeline = (state: "loading" | "error" | "ready") => { line.state = state; lineChanged(); };
   return { matters, show, opened, errors, undo, timeline };
+}
+
+for (const calendar of [true, false]) {
+  test("JPRV-10 previewing an upcoming " + (calendar ? "event" : "to-do") + " in the project menu opens the chosen item only on request", async t => {
+    const { noop } = mockMatterDom(t);
+    const { createMatters } = await import("../apps/workbench/src/browser/matters/entry.js");
+    const opened: unknown[][] = [];
+    let ports!: Pick<Parameters<typeof createMatters>[0], "openPlace" | "line" | "column" | "pluginTitle">;
+    const { mountMainlineWidgets } = browserModule("shell/initialization", {
+      TextEncoder, TextDecoder, MutationObserver, document: doc,
+      molisWorkMainline: { mountMainlineSwitcher(owner: { matters: typeof ports }) { ports = owner.matters; } },
+    });
+    const surface = calendar ? "schedule" : "tasks", title = "Plan  #2 🟢";
+    const subject = { kind: calendar ? "jelly_item" : "todo_item", id: calendar ? "series" : "one" };
+    const open = { kind: "item", surface, id: "one", title, ...(calendar && { view: "calendar" }) };
+    const at = new Date(Date.now() + 86_400_000).toISOString();
+    const event = { id: "evt", subject, title, summary: "", wing: "now", placement: "today", occurred_at: at, scheduled_at: at,
+      needs_attention: false, waiting: false, origin: { surface, icon: "file-text", title: surface }, open, tasks: { running: 0, waiting: 0, refs: [] } };
+    const line = { read: () => ({ state: "ready", events: [event], tasks: [], putOffs: [] }), whole: noop, changed: noop, questions: () => "" };
+    mountMainlineWidgets({ project: { project_id: "proj" }, editing: { showToast: noop },
+      tabWorkspace: { openItem: (...args: unknown[]) => opened.push(args), pluginTitle: () => surface } }, {}, {}, noop, { matters: line });
+    const view = { mainline: { revision: "r1", current: null, items: [], groups: [], completed: [], completed_total: 0, first: null, orders: [] },
+      resolved: {}, subject_items: {}, task_items: {}, sources: [{ kind: subject.kind, complete: !calendar }], makes: [], counts: { groups: {}, items: {} } };
+    const matters = createMatters({ ...ports, projectId: "proj", front: () => null, heard: noop, call: async () => ({}),
+      view: { read: () => view, state: () => "ready", changed: noop, refresh: noop } } as never);
+    const menu = doc.createElement("div");
+    doc.body.append(menu);
+    matters.menu(menu as never);
+    await flush();
+    menu.querySelector("[data-mt-ahead]")!.click();
+    await flush();
+    assert.equal(opened.length, 0);
+    menu.querySelector("[data-mt-revisit]")!.click();
+    await flush();
+    assert.equal(opened.length, 1);
+    assert.deepEqual(opened[0]!.slice(0, 3), [surface, "one", title]);
+    assert.equal(opened[0]![3], calendar ? "calendar" : undefined);
+    matters.menu(null);
+  });
 }
 
 test("MLC-06 a failed first timeline read offers retry and reveals the same matter when it recovers", async t => {

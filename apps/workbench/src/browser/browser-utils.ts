@@ -23,6 +23,22 @@ export const readBase64 = (file: File) => new Promise<string>((resolve, reject) 
   reader.readAsDataURL(file);
 });
 
+/** Find an already lowercased fragment. Text excerpts and DOM ranges use UTF-16 offsets in the original, even when a letter such as İ expands. */
+export function matchInOriginal(text: string, needle: string): [number, number] | undefined {
+  const lower = text.toLowerCase();
+  const at = lower.indexOf(needle);
+  if (at < 0) return;
+  const end = at + needle.length;
+  if (lower.length === text.length) return [at, end];
+  let start = 0, original = 0, folded = 0;
+  for (const letter of text) {
+    if (folded <= at) start = original;
+    original += letter.length;
+    folded += letter.toLowerCase().length;
+    if (folded >= end) return [start, original];
+  }
+}
+
 /** The project tabs and the maximized assistant on the chooser use the same navigation keys. */
 export const editable = (node: HTMLElement) =>
   node?.nodeType === 1 &&

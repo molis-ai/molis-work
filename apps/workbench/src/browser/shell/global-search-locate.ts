@@ -2,6 +2,7 @@ import type { SearchOpenTarget } from "@molis-ai/molis-work-contracts/platform/a
 import type { SearchHit, SearchQueryResponse } from "@molis-ai/molis-work-contracts/services/search";
 import { searchHitCaption } from "@molis-ai/molis-work-design-system/browser";
 import { escapeHtml } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { matchInOriginal } from "../browser-utils.js";
 import type { SearchHost } from "./ports.js";
 
 export type SearchDestination = SearchOpenTarget & { owner: string };
@@ -246,22 +247,6 @@ const claimHighlight = (state: LocatorState, owner: number) => {
   state.owner = owner;
   return () => state.owner === owner;
 };
-
-// A DOM Range counts UTF-16 units in the original node. Lowercasing can expand a letter, for example İ.
-function matchInOriginal(text: string, needle: string): [number, number] | undefined {
-  const lower = text.toLowerCase();
-  const at = lower.indexOf(needle);
-  if (at < 0) return;
-  const end = at + needle.length;
-  if (lower.length === text.length) return [at, end];
-  let start = 0, original = 0, folded = 0;
-  for (const letter of text) {
-    if (folded <= at) start = original;
-    original += letter.length;
-    folded += letter.toLowerCase().length;
-    if (folded >= end) return [start, original];
-  }
-}
 
 function highlightMatchInRoot(state: LocatorState, root: HTMLElement, needle: string, mine: number): boolean {
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);

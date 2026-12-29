@@ -1,6 +1,7 @@
 import type { ImMessage, ImSearchPage, ImThread } from "@molis-ai/molis-work-contracts/services/im";
 import { composing } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { cutTail } from "@molis-ai/molis-work-plugin-sdk/whole-units";
+import { matchInOriginal } from "../../browser-utils.js";
 import type { Reading } from "./reading.js";
 import type { Room } from "./room.js";
 import {
@@ -41,7 +42,7 @@ const anyFound = (state: DiscussionState) =>
 
 /** A long message starts a little before the words that were looked for. */
 function excerpt(body: string, text: string): string {
-  const at = body.toLowerCase().indexOf(text.toLowerCase());
+  const at = matchInOriginal(body, text.toLowerCase())?.[0] ?? -1;
   return at > 60 ? "…" + cutTail(body, body.length - at + 30) : body;
 }
 

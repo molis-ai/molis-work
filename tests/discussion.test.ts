@@ -65,6 +65,33 @@ class FakeNode {
 
 const settle = async () => { for (let i = 0; i < 5; i += 1) await new Promise(resolve => setImmediate(resolve)); };
 
+test("search results keep the entire match and its original case in long messages and quotes", () => {
+  installHostUiText();
+  for (const locale of ["zh", "en", "ja"] as const) runWithLocale(locale, () => {
+    const results = Object.assign(new FakeNode(), { closest: () => null });
+    const document = {
+      createElement: () => new FakeNode(),
+      querySelector: (selector: string) => selector === "[data-discussion-search-results]" ? results : null,
+    };
+    const { createTrail } = browserModule("side-tools/discussion/trail", { t, document, format: { date: () => "" } });
+    const context = "材料の確認".repeat(6), long = "İstanbul ".repeat(32) + context + "DrAfT";
+    const short = "İ".repeat(32) + "draft";
+    const items = [
+      { id: "message", body: long },
+      { id: "quote", body: "Check this", excerpts: [{ text: long }] },
+      { id: "short", body: short },
+    ];
+    const search = { text: "draft", items, answered: true };
+    createTrail({ trail: [], threads: [], search }).paint();
+    const expected = "…" + context + "DrAfT";
+    assert.deepEqual(results.children.map(row => [row.dataset.discussionResult, row.lastElementChild?.textContent]), [
+      ["message", expected], ["quote", t.text("workbench.discussion.excerpt-only", { text: expected })], ["short", short],
+    ]);
+    assert.equal(items[0]!.body, long);
+    assert.equal(items[1]!.excerpts![0]!.text, long);
+  });
+});
+
 /** Mount the shipped bundle and exercise its public API and rendered controls, independent of local symbol names. */
 async function openDiscussion(body: string, search?: () => Promise<unknown>, bridge?: Partial<DiscussionObjectBridge>, more: [string, FakeNode][] = []) {
   installHostUiText();

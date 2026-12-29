@@ -484,12 +484,13 @@ test("F-plugins-rest-w2-10: Diff client resets stale change_index to 0 when a ne
       await late;
       return { view: { phase: "ready", group: "change-set", files: [], rows: [], message: "stale" } };
     }
-    const unavailable = singleFile && url.endsWith("change_index=1");
+    const params = new URL(url, "https://work.test").searchParams;
+    const unavailable = singleFile && params.get("change_index") === "1";
     const files = (singleFile ? ["only.ts"] : ["a.ts", "b.ts"]).map(path => ({ path, kind: "modified", added_lines: 1, removed_lines: 0 }));
-    return { view: {
+    return { sources: [{ group: "change-set", ready: true, pinned: ["changeset"] }], view: {
       phase: unavailable ? "unavailable" : "ready", group: "change-set", files,
       message: unavailable ? "unavailable" : "", mode: "unified",
-      rows: unavailable ? [] : [{ kind: "insert", after_number: 1, text: singleFile ? "only.ts diff" : url }],
+      rows: unavailable ? [] : [{ kind: "insert", after_number: 1, text: files[Number(params.get("change_index"))]!.path + " diff" }],
     } };
   };
   const factory = runInNewContext(pageTextScript("zh", "diff") + "\n" + pageClientScript("diff"), {
@@ -514,16 +515,19 @@ test("F-plugins-rest-w2-10: Diff client resets stale change_index to 0 when a ne
   fileBtn.dataset.changeIndex = "1";
   listeners.get("click")?.({ target: fileBtn });
   await new Promise(resolve => setImmediate(resolve));
+  assert.ok(body.innerHTML.includes("b.ts diff"));
   singleFile = true;
   listeners.get("click")?.({ target: reload });
   await new Promise(resolve => setImmediate(resolve));
   await new Promise(resolve => setImmediate(resolve));
-  assert.deepEqual(requested, ["/state?change_index=0", "/state?change_index=1", "/state?change_index=1", "/state?change_index=0"]);
+  const second = "/state?change_index=1&group=change-set";
+  const first = "/state?change_index=0&group=change-set";
+  assert.deepEqual(requested, ["/state?change_index=0", second, second, first]);
   assert.ok(body.innerHTML.includes("only.ts diff"));
   const current = body.innerHTML;
   const signal = new AbortController().signal;
   await deliver({ trigger: "invalidated", target: { topics: ["view:comparison"] }, signal });
-  assert.equal(requested.at(-1), "/state?change_index=0");
+  assert.equal(requested.at(-1), first);
   const held = Promise.withResolvers<void>(), revoked = new AbortController();
   late = held.promise;
   const pending = deliver({ trigger: "invalidated", signal: revoked.signal });

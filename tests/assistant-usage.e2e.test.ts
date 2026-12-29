@@ -7,6 +7,35 @@ import { OPEN_DETAILS } from "./fixtures/assistant-current-work.js";
 import { pageText } from "./fixtures/page-text.js";
 import { openTestHome } from "./fixtures/test-home.js";
 
+test("Assistant settings distinguish an empty day from a completed round without usage data", async t => {
+  if (!process.env.MOLIS_WORK_TEST_CHROME) return t.skip("A dedicated test browser is required");
+  const home = await openTestHome(t);
+  const project = await home.createProject("Missing usage");
+  const store = home.host.assistantStore!();
+  const browser = await ChromeHarness.start(home.home, { executable: requiredHeadlessTestBrowser() });
+  assert.ok(browser);
+  t.after(() => browser.close());
+  const page = await browser.page();
+  const today = "document.querySelector('[data-assistant-usage-today]')?.innerText";
+  const check = async (rounds: number) => {
+    for (const locale of ["zh", "en", "ja"] as const) {
+      const text = pageText(locale);
+      const expected = rounds === 0 ? text("workbench.settings-assistant.no-usage-today")
+        : [text("workbench.assistant-usage.rounds", { count: rounds }), text("workbench.settings-assistant.usage-not-reported")].join(" · ");
+      await page.evaluate("window.leavingUsagePage = true");
+      await page.command("Page.navigate", { url: home.origin + "/locale?lang=" + locale + "&next=%2Fsettings%2Fassistant" });
+      await page.wait(`!window.leavingUsagePage && ${today} === ${JSON.stringify(expected)}`);
+    }
+  };
+  await check(0);
+  const work = store.create({ actor_id: LOCAL_PERSON_ACTOR_ID, title: "No receipt", scope: project.project_id, project_ref: project.reference, origin: null });
+  store.usage.record(LOCAL_PERSON_ACTOR_ID, {
+    work_id: work.work_id, run_id: "unreported", ended_at: new Date().toISOString(), input: 0, output: 0, cached_input: 0,
+    coverage: { input: "unknown", output: "unknown", cached_input: "unknown" },
+  });
+  await check(1);
+});
+
 test("Assistant settings show today's reported tokens, while work details show the selected work's usage", async t => {
   if (!process.env.MOLIS_WORK_TEST_CHROME) return t.skip("A dedicated test browser is required");
   const home = await openTestHome(t);

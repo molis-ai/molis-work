@@ -294,17 +294,18 @@ interface SessionQueue {
 const LEFT_AS_IS: ReadonlySet<string> = new Set(["SESSION_INPUT_NOT_QUEUED", "SESSION_NOT_ACTIVE"]);
 
 /**
- * The session's queue without the platform's reminders. A reminder a round put in a model call it never got the answer to goes back
- * to the queue when that round ends (stopped, failed, or closed after the Home stopped under it); it is the platform's note to that
- * round, not the person's input, so it is taken back wherever the queue is listed or carried into a new round. It is known by the
- * Host's record of the input (`SupplementContext.reminder`, joined by its key and exact text), never by its wording (decision 90).
+ * The session's queue without what was for one round alone: the platform's reminders, and what the Host sent to a round under way and to no other
+ * (`SupplementContext.this_round`). What a round never read, or put in a model call it never got the answer to, goes back to the queue when that round
+ * ends (stopped, failed, or closed after the Home stopped under it); it is no input for a later one, so it is taken back wherever the queue is listed or
+ * carried into a new round. It is known by the Host's record of the input (joined by its key and exact text), never by its wording (decision 90).
  * A session that takes no change (an archived conversation) keeps it, but it is still left out of what is listed or carried.
  */
-export async function withoutQueuedReminders(index: Pick<SessionIndex, "supplements">, session: SessionQueue): Promise<QueuedInput[]> {
+export async function queuedForLater(index: Pick<SessionIndex, "supplements">, session: SessionQueue): Promise<QueuedInput[]> {
   const kept: QueuedInput[] = [];
   if (typeof session.inputQueue !== "function") return kept;
   for (const input of (await session.inputQueue()).queued) {
-    if (input.source !== "app" || !input.key || !index.supplements?.[supplementIdentity(input.key, input.text)]?.reminder) { kept.push(input); continue; }
+    const context = input.source === "app" && input.key ? index.supplements?.[supplementIdentity(input.key, input.text)] : undefined;
+    if (!context?.reminder && !context?.this_round) { kept.push(input); continue; }
     await session.withdrawQueuedInput?.(input.inputId).catch((error: unknown) => {
       if (!LEFT_AS_IS.has(errorCode(error) ?? "")) throw error;
     });

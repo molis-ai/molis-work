@@ -449,7 +449,6 @@ function mountAssistantAndSurfaces(
     openItem: (plugin, id, title) => tw?.openItem(plugin, id, title),
     pluginTitle: (plugin) => tw?.pluginTitle(plugin)!,
     project: { id: project.project_id, title: project.display_name },
-    onExecutors: (partitionId, offers) => refs.pluginWorkbench?.syncExecutors?.(partitionId, offers),
     teamComposerDrafts: document.body.hasAttribute("data-team-composer-drafts"),
   });
   // A space that was just set up opens with its first task written in the input. Sending it stays the person's.
@@ -753,7 +752,6 @@ export function mountShell(ui: ShellUi) {
     saveUiState: docs.saveUiState,
     setMobileView: editing.setMobileView,
     openPlugin: (plugin) => tw?.openPlugin(plugin),
-    executors: () => refs.assistantIsland?.executors?.() ?? null,
   });
   bindNavigation();
   installVoicePort();

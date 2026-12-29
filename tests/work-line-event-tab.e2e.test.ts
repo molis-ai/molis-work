@@ -697,9 +697,8 @@ test("an event pressed as the line changes still opens: its row stays until the 
   await waitFor(`${ABOUT} === '给王总回电话'`);
 });
 
-// WLN-03, WLN-40, B36F-04: 「发给」 lists the project's real Characters and the line's events. The chosen member has its own draft
-// and is sent as a stable reference to start a new conversation with it.
-test("WLN-03 WLN-40: 「发给」 lists the Assistant, the Characters and the line's events; a Character chosen there is whom the conversation is with, with a draft of its own, and the next Send starts a conversation with it", { timeout: 150_000 }, async t => {
+// WLN-03, B36F-04: 「发给」 lists where the words go, the Assistant or an event of the line, never who does the work (decision 129).
+test("WLN-03: 「发给」 lists the Assistant and the line's events, and no Character: who does it is said with @; an event chosen there is what the conversation is about, with a draft of its own", { timeout: 150_000 }, async t => {
   const browser = await openGoalBrowser(t, true, undefined, null, undefined, undefined, { chrome });
   if (!browser) return;
   const { command, sessionId, navigate, origin, projectId, homeDirectory, evaluate, waitFor } = browser;
@@ -708,13 +707,7 @@ test("WLN-03 WLN-40: 「发给」 lists the Assistant, the Characters and the li
   store.close();
   const characters = openCharacters(homeDirectory, "web-user");
   t.after(() => characters.close());
-  const original = characters.service.create({ title: "严格的编辑", instructions: "先核对文章结构", host_tools: [] });
-  const member = characters.service.roles.addMember(projectId!, original.character_id);
-  const editor = { kind: "project", member_id: member.current.member_id };
-  await command("Page.addScriptToEvaluateOnNewDocument", { source: `window.__sent = []; (() => { const real = window.fetch; window.fetch = async function (input, init) {
-    const url = new URL(typeof input === 'string' ? input : input.url, location.href);
-    if (/\\/api\\/assistant\\/send$/.test(url.pathname) && init && typeof init.body === 'string') window.__sent.push(JSON.parse(init.body));
-    return real.apply(this, arguments); }; })();` }, sessionId);
+  characters.service.roles.addMember(projectId!, characters.service.create({ title: "严格的编辑", instructions: "先核对文章结构", host_tools: [] }).character_id);
   await command("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false }, sessionId);
   await command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] }, sessionId);
   await navigate(() => command("Page.navigate", { url: `${origin}/projects/${projectId}/` }, sessionId));
@@ -724,7 +717,7 @@ test("WLN-03 WLN-40: 「发给」 lists the Assistant, the Characters and the li
   const rows = `[...${MENU}.querySelectorAll('[role=menuitemradio]')].map(item => item.getAttribute('aria-checked') + ':' + item.querySelector('[data-slot=menu-item-label] > span').textContent)`;
   const open = async () => {
     await openReceiver(browser);
-    await waitFor(`${MENU}.textContent.includes('严格的编辑')`, 15_000);
+    await waitFor(`${MENU}.textContent.includes('给王总回电话')`, 15_000);
   };
   const pick = (label: string) => evaluate(`[...${MENU}.querySelectorAll('[role=menuitemradio]')].find(item => item.textContent.includes(${JSON.stringify(label)})).click()`);
 
@@ -732,10 +725,11 @@ test("WLN-03 WLN-40: 「发给」 lists the Assistant, the Characters and the li
   await open();
   assert.deepEqual(await evaluate(`[...${MENU}.querySelectorAll('.mw-menu__label')].map(node => node.textContent)`), ["现在", "事项线上的事件"]);
   const listed = await evaluate<string[]>(rows);
-  assert.deepEqual(listed.slice(0, 2), ["true:助理", "false:严格的编辑"]);
+  assert.equal(listed[0], "true:助理");
+  assert.ok(!listed.some(row => row.includes("严格的编辑")));
   const onLine = await evaluate<string[]>("[...document.querySelectorAll('[data-work-lists] [data-work-event]:not([data-work-line-retry]) .work-event-name')].map(node => node.textContent)");
   // POLISH-40: an event that waits for the person is a card of the stack and in no list; the menu names it all the same.
-  const named = listed.slice(2).map(row => row.slice(row.indexOf(":") + 1));
+  const named = listed.slice(1).map(row => row.slice(row.indexOf(":") + 1));
   assert.ok(onLine.length > 0 && onLine.every(name => named.includes(name)), "every event of the lists is offered");
   assert.ok(listed.some(row => row === "false:给王总回电话"));
   assert.equal(await evaluate(`${MENU}.scrollWidth <= ${MENU}.clientWidth && [...${MENU}.querySelectorAll('[role=menuitemradio]')].every(item => item.getBoundingClientRect().height >= 32)`), true);
@@ -751,27 +745,15 @@ test("WLN-03 WLN-40: 「发给」 lists the Assistant, the Characters and the li
   await open();
   assert.ok((await evaluate<string[]>(rows)).includes("true:给王总回电话"), "the menu ticks what the tag shows");
 
-  // WLN-40: a Character chosen here is who the box speaks to: its name in the conversation's line and in the tag, a draft of its own.
-  await pick("严格的编辑");
-  await waitFor(`${ABOUT} === '严格的编辑' && ${TAG}.textContent.includes('严格的编辑')`);
-  await evaluate(type("帮我改改周报开头"));
-  await open();
-  assert.deepEqual((await evaluate<string[]>(rows)).slice(0, 2), ["false:助理", "true:严格的编辑"]);
+  // Each keeps what was written to it.
+  await evaluate(type("带上合同再打"));
   await pick("助理");
   await waitFor(`${ABOUT} === ${NEW_TITLE} && ${INPUT}.value === ''`);
   await evaluate(type("今天有什么要办"));
-  await open(); await pick("严格的编辑");
-  await waitFor(`${ABOUT} === '严格的编辑' && ${INPUT}.value === '帮我改改周报开头'`);
+  await open(); await pick("给王总回电话");
+  await waitFor(`${ABOUT} === '给王总回电话' && ${INPUT}.value === '带上合同再打'`);
   await open(); await pick("助理");
   await waitFor(`${ABOUT} === ${NEW_TITLE} && ${INPUT}.value === '今天有什么要办'`);
-
-  // The Send to the Character starts a conversation with it: that Character, no work named and no event.
-  await open(); await pick("严格的编辑");
-  await waitFor(`${ABOUT} === '严格的编辑' && ${INPUT}.value === '帮我改改周报开头'`);
-  await evaluate("document.querySelector('[data-assistant-composer] [data-composer-send]').click()");
-  await waitFor("window.__sent.length > 0");
-  const [sent] = await evaluate<Array<{ text: string; character?: unknown; work_id?: string; for_event?: unknown }>>("window.__sent");
-  assert.deepEqual([sent!.text, sent!.character, sent!.work_id, sent!.for_event], ["帮我改改周报开头", editor, undefined, undefined]);
   assert.equal(await evaluate("document.documentElement.scrollWidth <= window.innerWidth"), true, "no sideways scroll");
 });
 

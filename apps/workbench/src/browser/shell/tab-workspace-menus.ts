@@ -1,5 +1,6 @@
+import { CATEGORY_LABEL_KEYS } from "@molis-ai/molis-work-design-system/browser";
 import type { CarryDetail } from "../contextual/carry-source.js";
-import type { Group, LayoutNode, Pane, Tab, Workspace } from "./ports.js";
+import type { Group, LayoutNode, Pane, Tab } from "./ports.js";
 import {
   fillAllTabsMenu,
   fillPlusMenu,
@@ -47,27 +48,6 @@ function placePopoverMenu(menu: HTMLElement, anchor: HTMLElement, start: boolean
   if (placed.maxHeight != null) menu.style.maxHeight = placed.maxHeight + "px";
   menu.style.top = placed.top + "px";
   menu.style.left = placed.left + "px";
-}
-
-function groupColorLabel(readText: Workspace["readText"], color: string) {
-  switch (color) {
-    case "blue":
-      return readText("workbench.tab-workspace-menus.blue");
-    case "red":
-      return readText("workbench.tab-workspace-menus.red");
-    case "yellow":
-      return readText("workbench.tab-workspace-menus.yellow");
-    case "green":
-      return readText("workbench.tab-workspace-menus.green");
-    case "pink":
-      return readText("workbench.tab-workspace-menus.pink");
-    case "purple":
-      return readText("workbench.tab-workspace-menus.purple");
-    case "cyan":
-      return readText("workbench.tab-workspace-menus.cyan");
-    default:
-      return readText("workbench.tab-workspace-menus.gray");
-  }
 }
 
 function fillTabMenu(
@@ -183,14 +163,16 @@ function fillGroupMenu(
   });
   workspace.tabMenu.append(name);
   const colors = document.createElement("div");
-  colors.className = "workspace-tab-menu-colors";
+  colors.className = "workspace-tab-menu-colors mw-color-grid";
   workspace.ops.GROUP_COLORS.forEach((color) => {
     const swatch = document.createElement("button");
     swatch.type = "button";
     swatch.setAttribute("role", "menuitem");
     swatch.dataset.tabMenuAction = "color-" + color;
-    swatch.title = groupColorLabel(workspace.readText, color);
-    swatch.style.setProperty("--group-color", workspace.GROUP_COLOR[color]);
+    swatch.className = "mw-color-dot";
+    swatch.title = workspace.readText(CATEGORY_LABEL_KEYS[color]);
+    swatch.setAttribute("aria-label", swatch.title);
+    swatch.style.setProperty("--category", workspace.GROUP_COLOR[color]);
     if (group.color === color) swatch.setAttribute("aria-current", "true");
     swatch.addEventListener("click", () => {
       workspace.tabMenu.hidePopover();

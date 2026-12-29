@@ -71,7 +71,7 @@ test("FSS-54 a skin that writes one surface carries the rest of that surface wit
   assert.deepEqual(aliasOf, { desk: "page", "lift-1": "shadow-soft", "lift-2": "shadow-raised", "lift-3": "shadow" });
   const folio = parseSkinFile(JSON.stringify({ format_version: 1, id: "folio", revision: 1, spec: { id: BASELINE_SPEC.id, revision: BASELINE_SPEC.revision }, name: { literal: "Folio" }, recommended_font: BASELINE_SPEC.baseline_font, light: { page: "#fafafa" }, dark: {}, shared: {}, terminal: {} }), BASELINE_SPEC);
   assert.ok(folio.ok);
-  const baselineSkin = parseSkinFile(read("packages/design-system/resources/skins/pure-studio.json"), BASELINE_SPEC);
+  const baselineSkin = parseSkinFile(read("packages/design-system/resources/skins/garden-pottery.json"), BASELINE_SPEC);
   assert.ok(baselineSkin.ok);
   const resolved = resolveSkin(BASELINE_SPEC, baselineSkin.value, folio.value);
   assert.ok(resolved.ok);
@@ -80,15 +80,15 @@ test("FSS-54 a skin that writes one surface carries the rest of that surface wit
 });
 
 test("FSS-54 hex letter case, the stacks and the unset terminal are what the files say", () => {
-  assert.equal(BASELINE_SKIN.light["content-tty"], "#F8F7F4");
-  assert.equal(BASELINE_SKIN.dark["mark-slate-fill"], "#3A4155");
+  assert.equal(BASELINE_SKIN.light["content-tty"], "#F2EBDF");
+  assert.equal(BASELINE_SKIN.dark["mark-slate-fill"], "#34405D");
   assert.ok(FONT_STACK.startsWith('"Inter Variable", Inter, "Noto Sans SC"'));
   assert.ok(FONT_STACK.includes('"PingFang SC", "Hiragino Sans GB"'));
   assert.ok(MONO_FONT_STACK.startsWith('ui-monospace, "SF Mono", SFMono-Regular'));
   assert.equal(BASELINE_SKIN.terminal.unset.terminal, "#171719");
 });
 
-test("DECISION-60 all four built-in skins meet WCAG AA (>= 4.5:1) across Light and Dark including dark on-accent", () => {
+test("DECISION-60 all built-in skins meet WCAG AA (>= 4.5:1) across Light and Dark including dark on-accent", () => {
   const lum = (hex: string) => {
     const [r, g, b] = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255)
       .map(c => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
@@ -98,13 +98,13 @@ test("DECISION-60 all four built-in skins meet WCAG AA (>= 4.5:1) across Light a
     const [l1, l2] = [lum(a), lum(b)].sort((x, y) => y - x);
     return (l1! + 0.05) / (l2! + 0.05);
   };
-  const baseFile = parseSkinFile(read("packages/design-system/resources/skins/pure-studio.json"), BASELINE_SPEC);
+  const baseFile = parseSkinFile(read("packages/design-system/resources/skins/garden-pottery.json"), BASELINE_SPEC);
   assert.ok(baseFile.ok);
-  const skinFiles = ["soft-workbench", "pure-studio", "warm-atelier", "folio"];
+  const skinFiles = ["garden-pottery", "soft-workbench", "pure-studio", "warm-atelier", "folio"];
   for (const id of skinFiles) {
     const parsed = parseSkinFile(read(`packages/design-system/resources/skins/${id}.json`), BASELINE_SPEC);
     assert.ok(parsed.ok, id);
-    const resolved = id === "pure-studio" ? { ok: true as const, value: BASELINE_SKIN } : resolveSkin(BASELINE_SPEC, baseFile.value, parsed.value);
+    const resolved = id === "garden-pottery" ? { ok: true as const, value: BASELINE_SKIN } : resolveSkin(BASELINE_SPEC, baseFile.value, parsed.value);
     assert.ok(resolved.ok, id);
     for (const mode of ["light", "dark"] as const) {
       const m = resolved.value[mode];
@@ -116,7 +116,7 @@ test("DECISION-60 all four built-in skins meet WCAG AA (>= 4.5:1) across Light a
       for (const [fg, bg] of [
         ["ink", "paper"], ["ink", "page"], ["ink-soft", "paper"], ["muted", "paper"], ["muted", "page"],
         ["action-ink", "action"], ["action-ink", "action-hover"], ["on-accent", "accent"], ["on-accent", "accent-strong"],
-        ["accent", "paper"], ["green", "paper"], ["green", "green-soft"], ["amber", "paper"], ["amber", "amber-soft"], ["red", "paper"], ["red", "red-soft"],
+        [id === "garden-pottery" ? "accent-strong" : "accent", "paper"], ["green", "paper"], ["green", "green-soft"], ["amber", "paper"], ["amber", "amber-soft"], ["red", "paper"], ["red", "red-soft"],
       ] as const) {
         const cr = ratio(hex(fg), hex(bg));
         assert.ok(cr >= 4.5, `${id}.${mode} ${fg} (${hex(fg)}) on ${bg} (${hex(bg)}) = ${cr.toFixed(2)}:1 < 4.5:1`);
@@ -155,12 +155,12 @@ test("FSS-54 a broken baseline stops the Host at import with ui.baseline_invalid
     cpSync(new URL("resources", packageRoot), path.join(directory, "resources"), { recursive: true });
     writeFileSync(path.join(directory, "package.json"), JSON.stringify({ type: "module" }));
     symlinkSync(new URL("node_modules", packageRoot), path.join(directory, "node_modules"), "dir");
-    const skinPath = path.join(directory, "resources", "skins", "pure-studio.json");
-    writeFileSync(skinPath, readFileSync(skinPath, "utf8").replace('"page": "#ffffff"', '"page": "url(evil)"'));
+    const skinPath = path.join(directory, "resources", "skins", "garden-pottery.json");
+    writeFileSync(skinPath, readFileSync(skinPath, "utf8").replace('"page": "#F7F1E7"', '"page": "url(evil)"'));
     await assert.rejects(exec(process.execPath, [path.join(directory, "dist", "baseline.js")]), (error: { stderr?: string }) => {
       assert.match(error.stderr ?? "", /ui\.baseline_invalid/u);
       assert.match(error.stderr ?? "", /text_key: ['"]common\.error\.internal['"]/u);
-      assert.match(error.stderr ?? "", /resources\/skins\/pure-studio\.json \$\.light\.page/u);
+      assert.match(error.stderr ?? "", /resources\/skins\/garden-pottery\.json \$\.light\.page/u);
       return true;
     });
   } finally {

@@ -831,6 +831,8 @@ test("S07 file_handlers (host-03): side-panel-files click, artifact preview open
         fileStream = opts.signal;
         return new Promise<void>(resolve => opts.signal?.addEventListener("abort", () => resolve(), { once: true }));
       }
+      // Nobody here takes work.
+      if (url.includes("/api/assistant/names")) return [];
       if (url.includes("/api/host/plugin-page-actions")) {
         actionRequests.push({ url, body: opts.body, headers: opts.headers ?? {} });
         return { ok: true, invoked: (opts.body as { reference?: { capability_id?: string } })?.reference?.capability_id };

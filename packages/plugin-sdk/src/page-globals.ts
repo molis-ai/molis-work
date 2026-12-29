@@ -213,6 +213,12 @@ export interface ComposerCommonOptions {
    * `prompt` is the whole prompt that will be sent, drawn folded under the box; `remove` takes the command off. Null draws none.
    */
   chip?: () => ComposerChip | null;
+  /**
+   * What the person could say here, each sent as their own words with one press: the first line inside the box, only while nothing is
+   * written or attached and no turn runs (user 2026-12-14: in the box, never a row over it). Up to three short ones, about what is on the
+   * page now. A send that fails leaves the words in the input. Call `refresh("lines")` when they change.
+   */
+  suggestions?: () => readonly string[];
   /** A named group alongside system search. Only choosing a row invokes it, with no text insertion. */
   mentionChoices?: (query: string, signal: AbortSignal) => Promise<readonly ComposerChoiceMention[]>;
   /**

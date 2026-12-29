@@ -43,7 +43,7 @@ test("W2-18-A4-VIEW-01 a work's view holds exactly the AssistantWork fields, wha
   const project_ref = { project_id: "p1", storage_key: "p1" };
   const plain = store.create({ actor_id: "web-user", title: "整理周报", scope: "p1", origin: null, project_ref });
   storeBody(plain.work_id, { handed_back_run: "run-1", hand_back_held: true, some_later_key: { kept: "no" }, taskboard_id: "graph-plain",
-    pending_handover: true, question_drafts: { q1: { a: 1 } }, thread_round: { provider_id: "x" } });
+    question_drafts: { q1: { a: 1 } }, thread_round: { provider_id: "x" } });
   const view = service.saveDraft(plain.work_id, "草稿");
   assert.deepEqual(Object.keys(view).sort(), REQUIRED, "no stored key outside the contract, and no absent optional field written as undefined");
   assert.equal(view.draft, "草稿");
@@ -65,11 +65,9 @@ test("W2-18-A4-VIEW-01 a work's view holds exactly the AssistantWork fields, wha
   assert.deepEqual(full.delegated_by, { work_id: parent.work_id, title: "季度计划", acceptance: "列出三项" }, "which work asked, never the graph's own ids");
   assert.deepEqual([full.reply_target, full.scope_title, full.character], [reply_target, "个人", character]);
 
-  // B36F-02: a retired selection projects only the recovery marker.
+  // B36F-02: a stored role nobody can read is not shown as one.
   storeBody(part.work_id, { character: { artifact_id: "a1", version: 2, title: "分析师" } });
-  const needsChoice = service.saveDraft(part.work_id, "");
-  assert.deepEqual(Object.keys(needsChoice).sort(), [...REQUIRED, "character_selection_required", "delegated_by", "reply_target", "scope_title"].sort());
-  assert.equal(needsChoice.character_selection_required, true);
+  assert.deepEqual(Object.keys(service.saveDraft(part.work_id, "")).sort(), [...REQUIRED, "delegated_by", "reply_target", "scope_title"].sort());
 });
 
 // Decision 91: nothing the person did is dropped from a work. Its rounds are read a page at a time, and every half-written answer stays.

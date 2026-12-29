@@ -2,7 +2,8 @@ import type { ExactRef, Runtime } from "@prologue/sdk";
 import type { AgentRunRef, AgentStepContinuationReviewDocument } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { hostStarting } from "./prologue-collaboration.js";
-import { endStep, handedOutUnder, isWorkPart, isWorkRoot } from "./prologue-work-graphs.js";
+import { isWorkPart, isWorkRoot } from "./prologue-board-nodes.js";
+import { endStep, handedOutUnder } from "./prologue-work-graphs.js";
 import { personsOwn, unsent } from "../dispatch/parts.js";
 import { planOfCell, type SessionIndex, type SessionIndexStore } from "./prologue-session-index.js";
 import { askPerson } from "./prologue-person-asks.js";
@@ -312,10 +313,10 @@ const helperStep = (runtime: Runtime, id: string) => {
  * gets its step once it starts, so until then it goes by its title; one asked for more goes by its own (`workTitle`).
  */
 async function nextStep(runtime: Runtime, boards: ConversationBoards, index: SessionIndex, run: string, tool: string | undefined,
-  input: { node?: string; id?: string; title?: string; state?: string; idempotencyKey?: string; instruction?: string; work_id?: string; pending_id?: string; facts?: unknown },
+  input: { node?: string; id?: string; title?: string; state?: string; idempotencyKey?: string; instruction?: string; work_id?: string; text?: unknown; pending_id?: string; facts?: unknown },
   workTitle: (workId: string) => Promise<string | undefined>): Promise<AgentStepContinuationReviewDocument | undefined> {
-  // An answer to what a work asked begins nothing: that step is under way.
-  if (tool === REPORT_STEP && input.state !== "running" || input.pending_id !== undefined || input.facts !== undefined) return undefined;
+  // An answer to what a work asked begins nothing, nor do the person's words passed on to one at work: that step is under way.
+  if (tool === REPORT_STEP && input.state !== "running" || input.pending_id !== undefined || input.facts !== undefined || tool === DELEGATION_TOOLS.follow && input.text === undefined) return undefined;
   // A part's round stands on the board of the work that handed it out, and its steps are there.
   const at = runtime.boards.attemptOf({ kind: "run", id: run, revision: 1 }), { nodes } = at ? runtime.boards.get(at.board) : await boards.read(index.ref.id);
   const held = nodes.find(node => node.id === at?.node && !ENDED_CELL.includes(node.state)), cell_id = input.node ?? input.id ?? input.idempotencyKey ?? input.work_id ?? input.title, step = nodes.find(node => node.id === cell_id);
@@ -332,9 +333,10 @@ async function nextStep(runtime: Runtime, boards: ConversationBoards, index: Ses
 /**
  * A conversation set to ask before each next step (`step_pause_mode`): once a step is finished, the round stands still at the next one until
  * the person answers in the review queue. A yes lets it continue subsequent steps after that finished step until a newer step finishes;
- * a no, a stopped round or a closed queue does not, and the round takes up none.
+ * a no, a stopped round or a closed queue does not, and the round takes up none. A yes may also end the asking for this conversation, as when
+ * the person switches it off.
  */
-export function registerStepPause(deps: { readonly runtime: Runtime; readonly index: Pick<SessionIndexStore, "read">; readonly conversationBoards: ConversationBoards;
+export function registerStepPause(deps: { readonly runtime: Runtime; readonly index: Pick<SessionIndexStore, "read" | "update">; readonly conversationBoards: ConversationBoards;
   readonly state: Pick<RoundState, "heldSteps" | "activeRuns" | "personAsks" | "stepLets" | "gatewayRuns">; readonly queue: AgentReviewQueue }): void {
   const { runtime, index, conversationBoards, state } = deps;
   // Per round, the finished step the person said yes after: what the round takes up next under that yes is not asked again.
@@ -344,6 +346,7 @@ export function registerStepPause(deps: { readonly runtime: Runtime; readonly in
   const ask = async (saved: SessionIndex, run: AgentRunRef, document: AgentStepContinuationReviewDocument) => {
     let letBegin: (() => void) | undefined;
     return (await askPerson(deps, saved.owner, run, { about: "step", document, target: document.next.title,
+      noMore: () => index.update(run.session_id, held => { delete held.step_pause_mode; }),
       standing: async takeBack => {
         state.stepLets.set(run.session_id, letBegin = () => takeBack(true));
         // Switched off while the question was being put: nobody would take it back.

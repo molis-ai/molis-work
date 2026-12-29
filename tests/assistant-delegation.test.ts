@@ -2483,7 +2483,6 @@ for (const scenario of ["live observer", "restore read fails", "natural finish a
     if (outage) {
       const guard = { beforeEffect() {}, assertCurrent() {} };
       assert.equal((await f.service.checkSubtaskRequest(work_id, request_id)).state, "unknown", "a GET does not mutate or notify");
-      await assert.rejects(f.service.dispatcher.handover(work_id, { to: { kind: "plugin", plugin_id: "test-executor" } }), { code: "assistant.state" });
       assert.equal(f.store.get("web-user", work_id).executor.kind, "assistant");
       assert.equal((await f.service.subtaskReports.checkStop(parent.work.work_id, request_id, guard)).state, "unknown");
       const revoked = new ActionError("assistant.scope", "Permission was withdrawn", { text_key: "" });
@@ -3064,24 +3063,6 @@ test("what a part brings still has the work go on after the person stopped the o
     await rounds(3);
     assert.match(f.parentBodies.at(-1)!, /第 2 段文字/u);
   } finally { for (const one of held) one.resolve(); await f.close(); }
-});
-
-test("a part the person gave to someone else is no longer the work's to call back", { timeout: 60_000 }, async t => {
-  let part = "";
-  const f = await delegationFixture(t, [
-    () => reply({ name: "delegate-work", input: { title: "起草结论", brief: "起草一段结论。", acceptance: "一段话" } }), () => reply(undefined, "交出去了。"),
-    () => {
-      f.store.update("web-user", part, null, { executor: { kind: "plugin", plugin_id: "test-executor", title: "对方", session_id: null } }, false);
-      return reply({ name: "follow-up-delegated-work", input: { work_id: part, text: "再改改" } });
-    }, () => reply(undefined, "那就等对方。"),
-  ], async () => reply(undefined, "草稿。"));
-  try {
-    const { work } = await f.service.send({ text: "起草结论", request_id: "given-away" }, { project_ref: f.project });
-    part = (await until(async () => (await f.service.read(work.work_id)).delegated?.[0], "handed out")).work_id;
-    await until(async () => { const { rounds } = await f.service.read(work.work_id); return rounds.length === 2 && rounds[1]!.phase === "completed"; }, "told it is not its own any more");
-    assert.match(f.parentBodies.at(-1)!, /agent\.handout_invalid.*The person gave this task to someone else/u);
-    assert.equal(f.store.rounds(part).length, 1);
-  } finally { await f.close(); }
 });
 
 test("CUI-23: a child question wakes the parent without claiming the child ended", { timeout: 60_000 }, async t => {

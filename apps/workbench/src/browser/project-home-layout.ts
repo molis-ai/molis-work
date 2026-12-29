@@ -4,6 +4,14 @@ import { rowOverridesOf } from "./home/layout.js";
 
 const proposedLayout = (blocks: HomeBlock[], rows: readonly HomeRowOverride[]): HomeLayout => rows.length ? { blocks, row_overrides: [...rows] } : { blocks };
 
+/** Keep only new content still referenced after editing, discarding or merging the layout. */
+export function layoutSave(layout: HomeLayout, pieces?: HomeLayoutSave["pieces"]): HomeLayoutSave {
+  if (!pieces?.length) return { layout };
+  const ids = new Set(layout.blocks.flatMap(block => block.kind === "piece" ? [block.piece_id] : []));
+  const kept = pieces.filter(piece => ids.has(piece.piece_id));
+  return kept.length ? { layout, pieces: kept } : { layout };
+}
+
 /** Remember explicit fields as well as the decision. Typing the initial wording again is still a new edit. */
 export interface TextChoice { fields?: readonly string[]; copy?: string | null }
 type Recovered =
@@ -31,7 +39,7 @@ function copyFields(target: HomeBlock, source: HomeBlock, fields: readonly strin
 /** The person discarded what was visible at the click. Overlay only later typing on the freshly read page.
  * Keep the original values of those fields for the usual conflict check, including blocks removed in the meantime. */
 export function textAfterDiscard(
-  before: HomeLayout | null, draft: HomeLayout, latest: HomeLayout | null, plugins: readonly string[], typed: ReadonlyMap<string, TextChoice>,
+  before: HomeLayout | null, shown: HomeLayout | null, draft: HomeLayout, latest: HomeLayout | null, plugins: readonly string[], typed: ReadonlyMap<string, TextChoice>,
 ): { base: HomeLayout; layout: HomeLayout } {
   const original = new Map(homeBlocks(before, plugins).map(block => [block.id, block]));
   const baseline = new Map(homeBlocks(latest, plugins).map(block => [block.id, block]));
@@ -39,8 +47,11 @@ export function textAfterDiscard(
   for (const [index, block] of draft.blocks.entries()) {
     const id = block.id, fields = typed.get(id)?.fields;
     if (!fields) continue;
-    const prior = original.get(id), current = baseline.get(id);
-    const old: HomeBlock = prior?.kind === "text" ? prior : { id, kind: "text", body: "" };
+    // A caption entered after discarding a replacement is about the picture still on screen when the person typed.
+    const picture = block.kind === "piece" && fields.includes("piece_id");
+    const prior = picture ? shown?.blocks.find(item => item.id === id) : original.get(id), current = baseline.get(id);
+    const old: HomeBlock = picture ? { id, kind: "piece", piece_id: block.piece_id }
+      : prior?.kind === "text" ? prior : { id, kind: "text", body: "" };
     if (!current) {
       order.splice(index, 0, id);
       baseline.set(id, old);
@@ -78,11 +89,15 @@ export function recoverLayout(
   for (const [index, block] of wanted.entries()) {
     const { id } = block, prior = was.get(id), found = merged.get(id);
     const choice = choices.get(id);
+    // Editing a caption creates another immutable piece. A replacement or a different caption changes that same field.
+    const piece = block.kind === "piece" && choice?.fields?.includes("piece_id")
+      ? draft.pieces?.find(item => item.piece_id === block.piece_id)?.content : undefined;
+    const caption = piece?.kind === "picture" ? piece.alt : undefined;
     // A choice is about this draft. A later undo elsewhere cannot turn either decision into an edit of the original.
     if (choice?.copy !== undefined) {
       // A title can be kept as text without recreating the figure, picture or plugin it belonged to.
       if (choice.copy) merged.set(choice.copy, block.kind === "text" ? { ...block, id: choice.copy }
-        : { id: choice.copy, kind: "text", name: block.name, body: "" });
+        : { id: choice.copy, kind: "text", ...(caption === undefined || choice.fields?.includes("name") ? { name: block.name } : {}), body: caption ?? "" });
       continue;
     }
     if (!prior && !found) { merged.set(id, block); continue; }
@@ -94,7 +109,7 @@ export function recoverLayout(
       return !same(now, Reflect.get(prior, key)) && !same(now, Reflect.get(block, key));
     });
     if (!found || competing) {
-      if (block.kind !== "text" && !(block.name && edits.length === 1 && edits[0] === "name")) return { kind: "check" };
+      if (block.kind !== "text" && !caption && !(block.name && edits.length === 1 && edits[0] === "name")) return { kind: "check" };
       return { kind: "text", id, position: index + 1, removed: !found };
     }
     merged.set(id, copyFields(found, block, edits));
@@ -121,7 +136,5 @@ export function recoverLayout(
   }
   for (const [id, cell] of merged) if (!placed.has(id)) blocks.push(cell);
   if (same(rows, savedRows) && blocks.length === current.length && blocks.every((block, i) => !differences(block, current[i]!).length)) return { kind: "saved" };
-  const ids = new Set(blocks.flatMap(block => block.kind === "piece" ? [block.piece_id] : []));
-  const pieces = draft.pieces?.filter(piece => ids.has(piece.piece_id));
-  return { kind: "save", value: { layout: proposedLayout(blocks, rows), ...(pieces?.length ? { pieces } : {}) } };
+  return { kind: "save", value: layoutSave(proposedLayout(blocks, rows), draft.pieces) };
 }

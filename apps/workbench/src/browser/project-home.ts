@@ -28,7 +28,7 @@ import type { CircleRecorder } from "./work-circle-log.js";
 import { createKeptCards } from "./home/kept-card.js";
 import type { createPositionViews } from "./project-position.js";
 import { placesOf, type Offered } from "./home/proposal.js";
-import { recoverLayout, textAfterDiscard, type TextChoice } from "./project-home-layout.js";
+import { layoutSave, recoverLayout, textAfterDiscard, type TextChoice } from "./project-home-layout.js";
 import { createOwnContent } from "./home/own-content.js";
 import { editLayout, HOME_WIDTHS, rowOverridesOf, widthOf, type BlockChange, type BlockWidths, type LayoutEdit } from "./home/layout.js";
 import { changedWidths, inserted, resized, without, type Placed } from "./home/rows.js";
@@ -518,8 +518,10 @@ export function mountHome(host: HomeHost) {
     put(id, content) { const piece_id = crypto.randomUUID(); edit({ kind: "piece", id, piece_id }, undefined, [{ piece_id, content }]); },
     reason: error => why(error, "workbench.home.refresh-failed"), failed: error => host.receipt(why(error, "workbench.home.refresh-failed")),
   });
-  function clearDraft() {
-    holdingText = null; unsaved = null; base = null; needsCheck = false; conflict = null; choices.clear(); notice = "";
+  function clearDraft(saving = false) {
+    holdingText = null; unsaved = null; base = null; needsCheck = false; conflict = null; notice = "";
+    // Until the receipt arrives, remember which fields were edited, but never apply a copy or discard twice.
+    for (const [id, choice] of choices) if (!saving || choice.copy !== undefined) choices.delete(id);
   }
   function denied() {
     reloadAfterDrawing = false; asking.cancelAll(); clearDraft(); waiting.length = 0; later.length = 0; drop();
@@ -602,22 +604,30 @@ export function mountHome(host: HomeHost) {
     // A plugin refresh has retired the entire view. Wait for the save before reading it again.
     if (drawingWrite && !shared[0]) { reloadAfterDrawing = true; return; }
     abortSlices(); shared[1]?.abort();
-    const request = shared[1] = new AbortController(), revision = drawingRevision;
+    const request = shared[1] = new AbortController(), revision = drawingRevision, startingLayout = shared[0]?.layout;
     if (!shared[0]) caption("workbench.home.loading");
     try {
       const verify = dirtySlices(); shared[2] = crypto.randomUUID();
       const read = await host.read<SurfaceHomeDisplay>("", { recent_reader: shared[2], ...(verify.length ? { verify } : {}) }, request.signal);
       if (request.signal.aborted || shared[1] !== request || !visible()) { releaseHomeText(host, read); return; }
-      let result = withUnsaved(keepWhileReading(shared[0], read));
+      let result = keepWhileReading(shared[0], read);
       if (result.surface_text?.length) await host.words(result.surface_text, request.signal).catch(() => undefined);
+      const held = pressing;
+      if (editing && held) await new Promise<void>(resolve => held.push(resolve));
       if (request.signal.aborted || shared[1] !== request || !visible()) { releaseHomeText(host, read); return; }
       // A refresh can still show the original page while its replacement is being saved. The write returns the
       // authoritative layout and all its pieces. A read started before that receipt must not replace them either.
       const shown = shared[0], pending = drawingWrite;
-      if (shown && (revision !== drawingRevision || pending && result.layout?.layout?.blocks.some(block =>
+      if (shown && (holdingText || shown.layout !== startingLayout || revision !== drawingRevision || pending && result.layout?.layout?.blocks.some(block =>
         block.id === pending.block_id && block.kind === "piece" && block.piece_id === pending.piece_id))) {
         result = { ...result, layout: shown.layout, pieces: shown.pieces, stays_here: shown.stays_here };
       }
+      // A full refresh can carry the same layout change as a notice. Compare typing before replacing its editor.
+      if (shown && editing && !unsaved && !needsCheck && !shared[3] && focusedEdit() && JSON.stringify(shown.layout) !== JSON.stringify(result.layout)) {
+        holdingText = "refresh";
+        if (!reviewRefresh(result.layout?.layout ?? null, true, null)) clearDraft();
+      }
+      result = withUnsaved(result);
       const before = sameShown(shared[0], result);
       checkPeekChanged(shared[0], result);
       releaseHomeTextBut(host, shared[0], result); shared[0] = result; needsRead = false; clearDirtySlices(verify);
@@ -725,6 +735,12 @@ export function mountHome(host: HomeHost) {
     } else return false;
     return true;
   }
+  function reviewRefresh(latest: HomeLayoutSave["layout"] | null, moved: boolean, submitted: ReturnType<typeof recoverLayout> | null) {
+    const typedIn = finishTyping(moved);
+    // A block put away elsewhere loses its editor. Keep unfinished words here until the person saves.
+    const hidden = typedIn && latest?.blocks.some(block => block.id === typedIn && block.hidden);
+    return review(typedIn && unsaved ? recoverLayout(base, unsaved, latest, plugins(), choices) : submitted, !!hidden);
+  }
   /** Notices and retries compare edits with what the person saw. Never repeat an undo or reset without a receipt. */
   async function readLayout(mode: "refresh" | "retry" | "discard") {
     const refresh = mode === "refresh", discard = mode === "discard";
@@ -760,16 +776,13 @@ export function mountHome(host: HomeHost) {
     if (!typed) {
       // Save only the fields the person left. Check the focused field too, without submitting unfinished typing.
       result = recover();
-      const typedIn = finishTyping(moved);
-      // A block put away elsewhere loses its editor. Keep unfinished words here until the person saves.
-      const hidden = typedIn && layout.layout?.blocks.some(block => block.id === typedIn && block.hidden);
-      if (review(typedIn ? recover() : result, !!hidden)) { redraw(); return; }
+      if (reviewRefresh(layout.layout, moved, result)) { redraw(); return; }
     } else {
       finishTyping();
       const edited = submitted !== unsaved;
       if (unsaved && discard && edited) {
-        const kept = textAfterDiscard(base, unsaved.layout, layout.layout, plugins(), typed);
-        base = kept.base; unsaved = { layout: kept.layout }; needsCheck = false;
+        const kept = textAfterDiscard(base, before.layout?.layout ?? null, unsaved.layout, layout.layout, plugins(), typed);
+        base = kept.base; unsaved = layoutSave(kept.layout, unsaved.pieces); needsCheck = false;
         choices.clear(); for (const [id, choice] of typed) choices.set(id, choice);
         shared[0] = withUnsaved(read);
       }
@@ -785,7 +798,7 @@ export function mountHome(host: HomeHost) {
       if (layoutChanged(shared[0], layout, pieces, stays_here)) { shared[0] = read; redraw(); }
     } else {
       shared[0] = read;
-      clearDraft();
+      clearDraft(result?.kind === "save");
       if (result?.kind === "superseded" && submitted) superseded(submitted);
       else if (result?.kind === "save") await arrange({ change: "save", ...result.value });
       else {
@@ -812,32 +825,42 @@ export function mountHome(host: HomeHost) {
     return change.kind === "set" && width && cells.some(cell => cell.id === change.id) ? { kind: "widths", ...widths(resized(cells, change.id, width)) } : change;
   };
   type Pieces = NonNullable<HomeLayoutSave["pieces"]>;
-  const edit = (change: LayoutEdit, focus?: string, adding: Pieces | (() => Pieces | undefined) = [], stands?: (taken: boolean) => void) => void inTurn(() => {
-    // The page is not in front: what came of a wait (a drawing the assistant finished, a picture) is put there when it is again.
-    if (!shared[0]) { if (stands) stands(false); else later.push(() => edit(change, focus, adding)); return; }
-    const layout = editLayout(blocks(), change, rowOverridesOf(shared[0]?.layout?.layout));
-    if (!layout) { stands?.(true); return; }
-    const added = typeof adding === "function" ? adding() : adding;
-    if (!added) return;
-    // What an earlier change brought and could not save goes with this one, where the page still shows it.
-    const named = new Set(layout.blocks.flatMap(block => block.kind === "piece" ? [block.piece_id] : []));
-    const pieces = [...unsaved?.pieces ?? [], ...added].filter(piece => named.has(piece.piece_id));
-    if (unsaved || needsCheck) {
-      // The preceding save may have failed while this edit waited in the queue.
-      if (change.kind === "set" && ("body" in change.change || "name" in change.change)) rememberFields(change.id, change.change);
-      unsaved = { layout, ...(pieces.length ? { pieces } : {}) };
-      shared[0] = withUnsaved(shared[0]); redraw();
-      if (focus) groups.querySelector<HTMLElement>(focus)?.focus({ preventScroll: true });
-      stands?.(true);
-      return;
+  // A late answer can remove a cell or replace its picture. Capture typing on the displayed item before applying that answer.
+  function edit(change: LayoutEdit & { caption?: true }, focus?: string, adding: Pieces | (() => Pieces | undefined) = [], stands?: (taken: boolean) => void) {
+    const writing = change.kind === "piece" && change.caption ? { id: change.id, key: "piece_id" }
+      : change.kind === "set" && ("body" in change.change || "name" in change.change) ? { id: change.id, key: "body" in change.change ? "body" : "name" } : null;
+    const capture = holdingText && writing;
+    if (capture) apply(); else void inTurn(apply);
+    function apply() {
+      // The page is not in front: what came of a wait (a drawing the assistant finished, a picture) is put there when it is again.
+      if (!shared[0]) { if (stands) stands(false); else later.push(() => edit(change, focus, adding)); return; }
+      const layout = editLayout(blocks(), change, rowOverridesOf(shared[0]?.layout?.layout));
+      if (!layout) { stands?.(true); return; }
+      const added = typeof adding === "function" ? adding() : adding;
+      if (!added) return;
+      // What an earlier change brought and could not save goes with this one, where the page still shows it.
+      const draft = layoutSave(layout, [...unsaved?.pieces ?? [], ...added]);
+      if (writing) for (const edits of holdingText instanceof Map ? [choices, holdingText] : [choices]) {
+        const fields = new Set(edits.get(writing.id)?.fields);
+        edits.set(writing.id, { fields: [...fields.add(writing.key)] });
+      }
+      if (capture || unsaved || needsCheck) {
+        if (!unsaved && !needsCheck) base = shared[0].layout?.layout ?? null;
+        unsaved = draft;
+        shared[0] = withUnsaved(shared[0]);
+        if (!capture) redraw();
+        if (focus) groups.querySelector<HTMLElement>(focus)?.focus({ preventScroll: true });
+        stands?.(true);
+        return;
+      }
+      let drawn = false;
+      const drawnFrom = change.kind === "piece" && added[0]?.content.kind === "page" && blocks().find(block => block.id === change.id);
+      const replacing = drawnFrom && drawnFrom.kind === "piece" ? { block_id: drawnFrom.id, piece_id: drawnFrom.piece_id, ...(!drawnFrom.name ? { suggest_name: true as const } : {}) } : undefined;
+      const saved = arrange({ change: "save", ...draft, ...(replacing ? { replacing } : {}) }, focus, () => { drawn = true; });
+      stands?.(drawn);
+      return saved;
     }
-    let drawn = false;
-    const drawnFrom = change.kind === "piece" && added[0]?.content.kind === "page" && blocks().find(block => block.id === change.id);
-    const replacing = drawnFrom && drawnFrom.kind === "piece" ? { block_id: drawnFrom.id, piece_id: drawnFrom.piece_id, ...(!drawnFrom.name ? { suggest_name: true as const } : {}) } : undefined;
-    const saved = arrange({ change: "save", layout, ...(replacing ? { replacing } : {}), ...(pieces.length ? { pieces } : {}) }, focus, () => { drawn = true; });
-    stands?.(drawn);
-    return saved;
-  });
+  }
   const redraw = () => { if (shared[0]) repaint(shared[0]); };
   // What is under way is read by the page once, for everyone who shows some of it.
   const heard = () => {
@@ -872,37 +895,23 @@ export function mountHome(host: HomeHost) {
   }, { signal: life.signal });
   function finishTyping(capture = true) {
     if (!holdingText) return;
-    const id = capture && document.activeElement instanceof HTMLTextAreaElement ? commitTyping() : undefined;
+    const id = capture ? commitTyping() : undefined;
     holdingText = null;
     return id;
   }
-  function rememberFields(id: string, change: BlockChange) {
-    for (const edits of holdingText instanceof Map ? [choices, holdingText] : [choices]) {
-      const fields = [...new Set([...(edits.get(id)?.fields ?? []), ...Object.keys(change)])];
-      edits.set(id, { fields });
-    }
-  }
-  // A late answer can remove this cell or give its id back to another window's text. Record edits against the text still on screen.
-  function changeText(id: string, change: BlockChange) {
-    const step = { kind: "set" as const, id, change };
-    const shown = shared[0];
-    if (!holdingText || !shown) return edit(step);
-    const layout = editLayout(blocks(), step, rowOverridesOf(shown.layout?.layout));
-    if (!layout) return;
-    if (!unsaved && !needsCheck) base = shown.layout?.layout ?? null;
-    rememberFields(id, change);
-    // This is now a mixed draft: recovery will merge each edited field, not just the drawing.
-    unsaved = { layout, ...(unsaved?.pieces ? { pieces: unsaved.pieces } : {}) };
-    shared[0] = withUnsaved(shown);
+  const cellField = (field: EventTarget | null): field is HTMLInputElement | HTMLTextAreaElement =>
+    (field instanceof HTMLTextAreaElement || field instanceof HTMLInputElement)
+    && field.matches("[data-home-cell-body], [data-home-cell-name], [data-home-cell-caption]");
+  function focusedEdit() {
+    const field = document.activeElement;
+    return cellField(field) && groups.contains(field) && field.value !== field.defaultValue ? field : undefined;
   }
   /** What is half written where the person still is goes with the page when it leaves: it would be gone on the way back. */
   function commitTyping() {
-    const field = document.activeElement;
-    if (field && groups.contains(field) && (field instanceof HTMLTextAreaElement || field instanceof HTMLInputElement) && field.value !== field.defaultValue
-      && field.matches("[data-home-cell-body], [data-home-cell-name], [data-home-cell-caption]")) {
-      fieldChanged(field);
-      return field.dataset.homeCellName ?? field.dataset.homeCellBody;
-    }
+    const field = focusedEdit();
+    if (!field) return;
+    fieldChanged(field);
+    return field.dataset.homeCellName ?? field.dataset.homeCellBody ?? field.dataset.homeCellCaption;
   }
   // Pressing a control takes the focus from a field, which then says what was typed; drawing the page there and then would take the control from
   // under the press. The change waits for the press to end, and is made before what the press asks for.
@@ -913,7 +922,7 @@ export function mountHome(host: HomeHost) {
   for (const end of ["pointerup", "pointercancel"]) document.addEventListener(end, () => { if (pressing) setTimeout(pressed); }, { capture: true, signal: life.signal });
   groups.addEventListener("change", event => {
     const { target } = event;
-    if (pressing && !(holdingText && target instanceof HTMLTextAreaElement)) pressing.push(() => fieldChanged(target));
+    if (pressing && !(holdingText && cellField(target))) pressing.push(() => fieldChanged(target));
     else fieldChanged(target);
   });
   function fieldChanged(field: EventTarget | null) {
@@ -922,8 +931,8 @@ export function mountHome(host: HomeHost) {
     const { homeCellToggle: toggle, homeCellOf: of, homeCellName: named, homeCellVariant: variant, homeCellBody: written } = field.dataset;
     if (toggle && of && field instanceof HTMLInputElement) edit({ kind: "set", id: of, change: { [toggle]: (toggle === "untitled" ? !field.checked : field.checked) || null } as BlockChange });
     else if (field.dataset.homeCellCaption) own.caption(field.dataset.homeCellCaption, field.value);
-    else if (named) changeText(named, { name: field.value.trim() || null });
-    else if (written) changeText(written, { body: field.value });
+    else if (named) edit({ kind: "set", id: named, change: { name: field.value.trim() || null } });
+    else if (written) edit({ kind: "set", id: written, change: { body: field.value } });
     else if (variant) edit({ kind: "set", id: variant, change: { choice: field.value } });
   }
 
@@ -942,9 +951,9 @@ export function mountHome(host: HomeHost) {
       const made = contents.map(({ width, content }) => ({ piece: { piece_id: crypto.randomUUID(), content }, block: { id: crypto.randomUUID(), ...(width ? { width } : {}) } }));
       addAll(made.map(({ piece, block }) => ({ ...block, kind: "piece" as const, piece_id: piece.piece_id })), before, made.map(({ piece }) => piece));
     },
-    put(id, current, stands) {
+    put(id, current, { caption, stands } = {}) {
       const piece_id = crypto.randomUUID();
-      edit({ kind: "piece", id, piece_id }, undefined, () => {
+      edit({ kind: "piece", id, piece_id, caption }, undefined, () => {
         const content = current();
         return content && [{ piece_id, content }];
       }, stands);

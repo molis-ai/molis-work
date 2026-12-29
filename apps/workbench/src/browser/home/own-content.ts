@@ -22,7 +22,7 @@ export interface OwnContentPort {
   saved(pieceId: string): HomePieceContent | undefined;
   add(contents: readonly { width?: HomeBlock["width"]; content: HomePieceContent }[], before: string | null): void;
   /** Resolve against the picture on the page when this edit reaches the front of the queue. Returning nothing cancels this edit. */
-  put(blockId: string, content: () => HomePieceContent | undefined, stands?: (taken: boolean) => void): void;
+  put(blockId: string, content: () => HomePieceContent | undefined, options?: { caption?: true; stands?(taken: boolean): void }): void;
   keep(file: File, signal: AbortSignal): Promise<HomePictureKept>;
   /** What went wrong, in the Host's own words. */
   reason(error: unknown): string;
@@ -70,7 +70,7 @@ export function createOwnContent(groups: HTMLElement, port: OwnContentPort) {
   function flush() {
     clearTimeout(resting); resting = undefined;
     // It is drawn from here until the page has it, so nothing on it goes missing in between.
-    for (const [id, drawn] of [...drawings]) port.put(id, () => drawn, taken => { if (taken && drawings.get(id) === drawn) drawings.delete(id); });
+    for (const [id, drawn] of [...drawings]) port.put(id, () => drawn, { stands(taken) { if (taken && drawings.get(id) === drawn) drawings.delete(id); } });
   }
   function draw(id: string, strokes: InkContent["strokes"]) {
     drawings.set(id, { ...inkOf(id), strokes });
@@ -149,7 +149,7 @@ export function createOwnContent(groups: HTMLElement, port: OwnContentPort) {
       if (target) port.put(blockId, () => {
         const held = at(target);
         if (held && held.alt !== alt) return { ...held, alt };
-      });
+      }, { caption: true });
     },
     /** The controls of a picture and of a drawing; `false` for any other. */
     act(key: string): boolean {

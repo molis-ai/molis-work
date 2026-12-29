@@ -16,7 +16,7 @@ import {
   type ExternalSessionHistoryInput,
   type ExternalSessionHistoryOutput,
 } from "@molis-ai/molis-work-contracts/services/sessions";
-import { redactSecrets } from "@molis-ai/molis-work-plugin-sdk";
+import { redactSecrets, createKeyedQueue } from "@molis-ai/molis-work-plugin-sdk";
 import type { SessionControl } from "./control.js";
 import type { SessionsPorts } from "./ports.js";
 import { assertPersonalCaller, nowIso, titleLine, type SessionsCaller } from "./runtime-view.js";
@@ -30,7 +30,7 @@ type ReadHistory = (input: ExternalSessionHistoryInput, caller: SessionsCaller) 
  * stopped once, a receiver is started once. Whoever receives answers for its own work; here is only whether it took it.
  */
 export class SessionHandoffs {
-  private readonly turns = new Map<string, Promise<unknown>>();
+  private readonly turns = createKeyedQueue();
 
   constructor(private readonly store: SessionsStore, private readonly ports: SessionsPorts, private readonly control: SessionControl, private readonly history: ReadHistory) {
     control.onEnded(sessionKey => { void this.inTurn(sessionKey, () => this.stopped(sessionKey)).catch(() => { /* the handoff says itself that nobody took it, or the store is closed */ }); });
@@ -43,12 +43,7 @@ export class SessionHandoffs {
   }
 
   /** Two windows, or a stop and a press, act on one session one after the other, so a handoff starts its receiver once. */
-  private inTurn<T>(sessionKey: string, work: () => Promise<T>): Promise<T> {
-    const next = (this.turns.get(sessionKey) ?? Promise.resolve()).then(work, work), settled = next.then(() => undefined, () => undefined);
-    this.turns.set(sessionKey, settled);
-    void settled.then(() => { if (this.turns.get(sessionKey) === settled) this.turns.delete(sessionKey); });
-    return next;
-  }
+  private inTurn<T>(sessionKey: string, work: () => Promise<T>): Promise<T> { return this.turns.run(sessionKey, work); }
 
   async read(input: ExternalSessionHandoffReadInput, caller: SessionsCaller): Promise<ExternalSessionHandoffReadOutput> {
     const { session } = await this.control.checked(input.session_key, caller);

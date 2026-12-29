@@ -5,7 +5,7 @@ import { MAX_TIMER_MS } from "@molis-ai/molis-work-contracts/platform/timer";
 import { ActionError, defineErrorCodes, requireSynchronous, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isPromptCall, promptCallData, validMaterialNotices, type MaterialNotices, type MaterialText, type PromptCall } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { pluginErrors, type PluginManifest, type PluginModelClient, type PluginModelAvailability, type PluginModelRequest, type PluginModelResult, type PluginModelRetry, type PluginModelSchemaOutput, type PluginModelSelection, type PluginModelImage, type PluginModelChoice, type PluginModelFailure } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { currentPluginAction, holdPluginResult, inPluginInstance, type PluginActionScope, type PluginInstance } from "./action-scope.js";
+import { currentPluginAction, holdPluginResult, inPluginInstance, type PluginActionScope, type PluginInstance, joinedSignal } from "./action-scope.js";
 
 /** Sending a request to the model: the action declares it, the installation holds it. */
 const MODEL_INVOKE = "model:invoke";
@@ -104,7 +104,7 @@ export function createPluginModelClient(manifest: PluginManifest, port: PluginMo
   };
   function protections(scope: PluginActionScope, requestSignal?: AbortSignal) {
     const { caller } = scope;
-    const signal = AbortSignal.any([scope.signal ?? caller.signal, requestSignal].filter(item => item !== undefined));
+    const signal = joinedSignal(scope.signal ?? caller.signal, requestSignal);
     const validateAuthority = (activeScope: PluginActionScope = scope) => {
       if (activeScope === scope) signal.throwIfAborted();
       else { (activeScope.signal ?? activeScope.caller.signal)?.throwIfAborted(); requestSignal?.throwIfAborted(); }
@@ -126,14 +126,6 @@ export function createPluginModelClient(manifest: PluginManifest, port: PluginMo
     });
     return { signal, validateCall, guarded, hold };
   }
-  /** Either permission that lets the plugin read the list, if the permission service lets the installation use it now. */
-  const requireRead = () => {
-    let refusal: unknown;
-    for (const permission of [MODEL_READ, MODEL_INVOKE]) {
-      try { gate.requireGrant(permission); return; } catch (error) { refusal = error; }
-    }
-    throw refusal ?? platformRefusal(pluginErrors.grant_denied(`Plugin lacks both ${MODEL_READ} and ${MODEL_INVOKE} grants`, { key: "workbench.plugin-runtime.error.permission-required" }));
-  };
   // Retain only the Host binding and the trusted identity, never the original action, prompt, answer or its authority.
   function retryFor(activation: PluginInstance | undefined, identity: ReturnType<typeof retryIdentity>, validateHost: () => void,
     recheckRecipient?: (signal: AbortSignal) => Promise<void>): PluginModelRetry {
@@ -167,7 +159,7 @@ export function createPluginModelClient(manifest: PluginManifest, port: PluginMo
   }
   return Object.freeze({
     choices(): readonly PluginModelChoice[] {
-      gate.assertActive(); requireRead();
+      gate.assertActive(); requireModelRead(gate);
       const scope = currentPluginAction();
       if (scope && !inPluginInstance(scope, gate)) throw pluginModelErrors.model_action_required("Cannot read another plugin's model service", { key: "common.error.forbidden" });
       scope?.signal?.throwIfAborted();
@@ -175,7 +167,7 @@ export function createPluginModelClient(manifest: PluginManifest, port: PluginMo
     },
     availability(selection?: PluginModelSelection): PluginModelAvailability {
       try { gate.assertActive(); } catch { return { available: false, code: "actions.provider_stopped", reason: "Plugin instance stopped", text_key: "common.error.unavailable" }; }
-      try { requireRead(); } catch { return { available: false, code: "actions.plugin_permission", reason: "Plugin lacks model access", text_key: "common.error.forbidden" }; }
+      try { requireModelRead(gate); } catch { return { available: false, code: "actions.plugin_permission", reason: "Plugin lacks model access", text_key: "common.error.forbidden" }; }
       return port.availability(selectedModel(selection));
     },
     async complete(prompt: PromptCall, request: PluginModelRequest = {}): Promise<PluginModelResult> {
@@ -244,6 +236,15 @@ export function createPluginModelClient(manifest: PluginManifest, port: PluginMo
       return answer.json_invalid || !("value" in answer) ? { ...result, json_invalid: true as const } : { ...result, value: answer.value };
     },
   });
+}
+
+/** Reading what models there are takes either grant; of the two, only those `declared` accepts are asked for. */
+export function requireModelRead(gate: Pick<PluginModelGate, "requireGrant">, declared: (permission: string) => boolean = () => true): void {
+  let refusal: unknown;
+  for (const permission of [MODEL_READ, MODEL_INVOKE].filter(declared)) {
+    try { gate.requireGrant(permission); return; } catch (error) { refusal = error; }
+  }
+  throw refusal ?? platformRefusal(pluginErrors.grant_denied(`Plugin lacks both ${MODEL_READ} and ${MODEL_INVOKE} grants`, { key: "workbench.plugin-runtime.error.permission-required" }));
 }
 
 /** Two equal installation ids alone do not identify the same project, principal or delegation. */

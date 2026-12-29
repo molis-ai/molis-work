@@ -19,9 +19,8 @@ import {
   type PluginProjectsClient,
 } from "@molis-ai/molis-work-contracts/platform/plugin";
 import {
-  platformRefusal,
   type PluginActiveInstance,
-  type PluginContributionSource,
+  type PluginContributionSource, pluginStopped
 } from "./lifecycle.js";
 
 /**
@@ -164,7 +163,7 @@ export function endPluginActivation(activation: PluginInstance): void {
   activationCalls.delete(activation);
   // A listener that throws is reported by the event target itself and does not stop the abort or the end.
   if (calls) {
-    const reason = platformRefusal(new ActionError("actions.plugin_unavailable", "The plugin instance stopped", { text_key: "common.error.plugin-unavailable" }));
+    const reason = pluginStopped();
     calls.current.abort(reason);
     for (const grant of calls.grants.values()) grant.abort(reason);
     for (const listener of [...calls.listeners]) try { listener(); } catch { /* Each listener isolates its own refusal. */ }
@@ -534,6 +533,15 @@ export function pluginActionBeforeEffect(before: () => Promise<void>, checked: {
     checked.passed = true;
   };
 }
+
+/** What a service runs before each of its effects: `current` on both sides of the action's own check. A job has no such check. */
+export function effectWithin(scope: PluginInvocationScope, current: () => void): () => Promise<void> {
+  return async () => { current(); if ("definition" in scope) await scope.caller.beforeEffect(); current(); };
+}
+
+/** One signal that aborts with the first of those given; what is missing is left out. */
+export const joinedSignal = (...signals: readonly (AbortSignal | undefined)[]): AbortSignal =>
+  AbortSignal.any(signals.filter(signal => signal !== undefined));
 
 /**
  * Notes that the call passed its last authority check (`PluginActionScope.checked`). Only the Host says so, and only once something

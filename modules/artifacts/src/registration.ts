@@ -1,3 +1,4 @@
+import { sameArtifactType } from "@molis-ai/molis-work-contracts/platform/plugin-wiring";
 import type {
   ArtifactConsumerType,
   ArtifactConsumptionCompatibility,
@@ -31,7 +32,7 @@ export function versionConsumptionCompatibility(
   const reference = { version_uuid: artifact.version_uuid };
   if (artifact.lifecycle_state === "archived") return { artifact: reference, consumable: false, reason: "artifact_archived" };
   if (artifact.availability === "unavailable") return { artifact: reference, consumable: false, reason: "artifact_unavailable" };
-  const compatible = supportedTypes.some(type => type.artifact_type_id === artifact.artifact_type_id && type.schema_version === artifact.schema_version);
+  const compatible = supportedTypes.some(type => sameArtifactType(type, artifact));
   return { artifact: reference, consumable: compatible, reason: compatible ? "compatible_consumer" : "consumer_missing" };
 }
 

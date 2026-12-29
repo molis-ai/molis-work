@@ -1,10 +1,10 @@
-import { createHash, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { ActionError, requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginSyncCollection, SyncApprovalOutcomeDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin-sync";
 import type { ProjectReplicaRow, ProjectReplicaRows } from "@molis-ai/molis-work-contracts/platform/sync-transport";
 import type { OwnedTextRef, ReviewDecisionReference, ReviewEvidence, ReviewRequirement, ReviewRequest, ReviewTarget } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { ApprovalRuleOwner, ProjectReviewCoverage, ProjectTrustedDecision, ReviewPresentation, TrustedReviewCommand } from "@molis-ai/molis-work-contracts/services/project-approvals";
-import { canonicalJsonText, isIsoTimestamp, isRecord, compareCodeUnits } from "@molis-ai/molis-work-plugin-sdk";
+import { canonicalJsonText, isIsoTimestamp, isRecord, compareCodeUnits, sha256CanonicalJson } from "@molis-ai/molis-work-plugin-sdk";
 import { PLATFORM_TEXT_OWNER, storedTextRefOf, tryOwnedTextRef, type TextOwner } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { sqliteErrorName, type SqliteDatabase } from "@molis-ai/molis-work-storage";
 
@@ -196,7 +196,7 @@ export function decisionOwnerMatches(record: ProjectTrustedDecision, owner: Plug
 }
 
 const fingerprint = (input: TrustedReviewCommand, actorId: string, frozenChoice: unknown) =>
-  createHash("sha256").update(canonicalJsonText([input.reference, input.choice_id, input.note ?? null, actorId, frozenChoice], "null")).digest("hex");
+  sha256CanonicalJson([input.reference, input.choice_id, input.note ?? null, actorId, frozenChoice]);
 
 const isValidPersonSource = (actorId: string, source: ProjectTrustedDecision["source"]) =>
   source.kind === "person" && actorId === source.actor_id && Boolean(actorId.trim())
@@ -375,7 +375,7 @@ function outcomeOf(kind: string, declaration: SyncApprovalOutcomeDeclaration, co
   if (typeof subject !== "string" || !subject || rows.some(row => row[declaration.subject_column] !== subject)) throw invalidOutcome();
   const stable = rows.map(row => Object.fromEntries(columns.map(column => [column, row[column] ?? null])))
     .sort((a, b) => compareCodeUnits(canonicalJsonText(a)!, canonicalJsonText(b)!));
-  return { kind, id: subject, digest: "sha256:" + createHash("sha256").update(canonicalJsonText(["approval-outcome", 1, kind, stable])!).digest("hex") };
+  return { kind, id: subject, digest: "sha256:" + sha256CanonicalJson(["approval-outcome", 1, kind, stable], "omit") };
 }
 
 /** The collection of a Manifest's sync declaration that says where its approved decisions leave their results, if any. */

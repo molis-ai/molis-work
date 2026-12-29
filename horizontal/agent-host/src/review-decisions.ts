@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
-import { canonicalJsonText, isIsoTimestamp, isRecord, sha256Json } from "@molis-ai/molis-work-plugin-sdk";
+import { canonicalJsonText, isIsoTimestamp, isRecord, sha256Json, sha256CanonicalJson } from "@molis-ai/molis-work-plugin-sdk";
 import { AGENT_REVIEW_KINDS, type AgentReviewRequest, type ReviewDecisionRecord, type ReviewReference, mcpToolEffect, type AgentMcpToolFacts, type AgentReviewWords, type AgentToolReviewField } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { agentErrors } from "./errors.js";
 import { resolve } from "node:path";
@@ -275,7 +275,7 @@ function requiredShape(root: Record<string, unknown>) {
 export function mcpToolTarget(facts: AgentMcpToolFacts) {
   const { server, tool, connection_identity: identity } = facts;
   const required = requiredShape(facts.input_schema);
-  const digest = createHash("sha256").update(canonicalJsonText([identity, required], "null")).digest("hex");
+  const digest = sha256CanonicalJson([identity, required]);
   return { key: capability.mcpTool(server, `${tool}#${digest}`), resolved: required.resolved };
 }
 
@@ -405,5 +405,5 @@ export function reviewField(key: keyof typeof FIELD_KEYS, body: FieldBody): Agen
  * records it, and running the suggestion later compares it with the action as the directory offers it then.
  */
 export function actionDigest(view: Pick<ActionView, "action" | "operation">): string {
-  return createHash("sha256").update(canonicalJsonText({ operation: view.operation, action: view.action })!).digest("hex");
+  return sha256CanonicalJson({ operation: view.operation, action: view.action }, "omit");
 }

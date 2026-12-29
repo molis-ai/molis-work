@@ -1,10 +1,10 @@
 export { DEFAULT_GOAL_POLICY, type GoalApprovalRules, goalApprovalBindings, goalApprovalHistory, bindLibraryPartition, knownLibraryPartition, libraryPartition } from "./repository.js";
 import type { GoalRecord, CreateGoalInput } from "../contract/goals.js";
 import { goalErrors } from "./errors.js";
-import { randomUUID, createHash } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { sqliteJson, GoalsRepository } from "./repository.js";
 import type { ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
-import { canonicalJsonText } from "@molis-ai/molis-work-plugin-sdk";
+import { sha256CanonicalJson } from "@molis-ai/molis-work-plugin-sdk";
 
 /** The goal a write may land on: it exists in the project's board and is neither in the trash nor archived. */
 export function requireWritableGoal(context: GoalsCommandContext, projectId: string, goalId: string): GoalRecord {
@@ -131,7 +131,7 @@ export class GoalsCommandContext {
 }
 
 export function requestHash(value: unknown): string {
-  return createHash("sha256").update(canonicalJsonText(value)!).digest("hex");
+  return sha256CanonicalJson(value, "omit");
 }
 
 export function unique<T>(values: T[]): T[] {

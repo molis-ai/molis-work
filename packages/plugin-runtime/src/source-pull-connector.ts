@@ -30,7 +30,7 @@ import {
   holdPluginResult,
   inPluginInstance,
   pluginInvocationReadOnly,
-  type PluginInstance,
+  type PluginInstance, effectWithin, joinedSignal
 } from "./action-scope.js";
 import { slotTarget, type PluginConnectionTarget } from "./connections-service.js";
 
@@ -180,9 +180,9 @@ export function createPluginConnectorSourceClient(manifest: PluginManifest, port
         if (Object.values(limits).some(n => typeof n !== "number" || !Number.isSafeInteger(n) || n <= 0)) throw errors.source_pull_connector_request_invalid("Source limits must be positive integers", { key: "common.error.invalid" });
         const checked = { ...configuration(value), record_key: value.record_key, operation_id: value.operation_id,
           cursor: plainCursor(value.cursor), limits: { ...manifest.limits?.source_pull, ...limits } };
-        const signal = AbortSignal.any([scope.signal, options?.signal].filter((item): item is AbortSignal => item !== undefined));
+        const signal = joinedSignal(scope.signal, options?.signal);
         const current = currentFor(scope, permissions, signal);
-        const beforeEffect = async () => { current(); if ("definition" in scope) await scope.caller.beforeEffect(); current(); };
+        const beforeEffect = effectWithin(scope, current);
         await beforeEffect();
         const receipt = await port.pullConfigured(checked, { signal, current, beforeEffect,
           authorize(permission) { enter([permission], true); permissions.push(permission); current();
@@ -198,9 +198,9 @@ export function createPluginConnectorSourceClient(manifest: PluginManifest, port
       }
       const checked = checkedPull(request), slot = slotOf(checked.slot_id), scope = enter(both, true);
       const target = slotTarget(manifest, gate, slot, checked.record_key, scope.caller.project_id);
-      const signal = AbortSignal.any([scope.signal, options?.signal].filter((item): item is AbortSignal => item !== undefined));
+      const signal = joinedSignal(scope.signal, options?.signal);
       const current = currentFor(scope, both, signal);
-      const beforeEffect = async () => { current(); if ("definition" in scope) await scope.caller.beforeEffect(); current(); };
+      const beforeEffect = effectWithin(scope, current);
       await beforeEffect();
       const receipt = await port.pull(target, { integration_id: checked.integration_id, cursor: checked.cursor, ...(checked.intent ? { intent: checked.intent } : {}),
         ...(checked.settings ? { settings: checked.settings } : {}) }, { signal, current, beforeEffect, retainProvider: validate => holdPluginResult(scope, validate) });
@@ -217,9 +217,9 @@ export function createPluginConnectorSourceClient(manifest: PluginManifest, port
       }
       const permissions = [...both, files.write_permission], slot = slotOf(value.slot_id), scope = enter(permissions, true);
       const target = slotTarget(manifest, gate, slot, value.record_key, scope.caller.project_id);
-      const signal = AbortSignal.any([scope.signal, options?.signal].filter((item): item is AbortSignal => item !== undefined));
+      const signal = joinedSignal(scope.signal, options?.signal);
       const current = currentFor(scope, [...permissions, "storage:private"], signal);
-      const beforeEffect = async () => { current(); if ("definition" in scope) await scope.caller.beforeEffect(); current(); };
+      const beforeEffect = effectWithin(scope, current);
       await beforeEffect();
       const { byte_length } = await port.saveAttachment(target, { integration_id: integration(value.integration_id), item_id: value.item_id as string, attachment_id: value.attachment_id as string,
         ...(value.settings === undefined ? {} : { settings: checkedSettings(value.settings) }) }, { signal, current, beforeEffect, retainProvider: validate => holdPluginResult(scope, validate) },
@@ -365,9 +365,9 @@ export function createPluginSourcePullClient(manifest: PluginManifest, port: Plu
     client.pull = async (request: SourcePullRequest, options: SourcePullOptions): Promise<SourcePullResult> => {
       if (!options || typeof options.hold !== "function") throw errors.source_pull_hold_invalid("A hold is required before writing source content", { key: "common.error.invalid" });
       const { checked, scope, permission } = entered(request, true);
-      const signal = AbortSignal.any([scope.signal, options.signal].filter((item): item is AbortSignal => item !== undefined));
+      const signal = joinedSignal(scope.signal, options.signal);
       const current = currentFor(scope, permission, signal);
-      const beforeEffect = async () => { current(); if ("definition" in scope) await scope.caller.beforeEffect(); current(); };
+      const beforeEffect = effectWithin(scope, current);
       await beforeEffect();
       const result = await port.pull(checked, {
         signal, current, beforeEffect,

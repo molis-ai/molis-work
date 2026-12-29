@@ -268,3 +268,27 @@ export function createInFlightCoalescer<Result, Key extends string = string>(): 
     },
   };
 }
+
+/** Work under one key runs one after another, in the order it was asked for; different keys do not wait for each other. */
+export interface KeyedQueue {
+  busy(key: string): boolean;
+  /** Runs `work` once everything asked for earlier under `key` has ended, whether that succeeded or failed, and answers with its result. By then
+   * the key is free again, unless more was asked for meanwhile. */
+  run<T>(key: string, work: () => T | PromiseLike<T>): Promise<T>;
+  /** Resolves when the work now queued under `key`, or under every key, has ended. Never rejects. */
+  settled(key?: string): Promise<void>;
+}
+
+export function createKeyedQueue(): KeyedQueue {
+  const tails = new Map<string, Promise<void>>();
+  return {
+    busy: key => tails.has(key),
+    run<T>(key: string, work: () => T | PromiseLike<T>): Promise<T> {
+      const result = (tails.get(key) ?? Promise.resolve()).then(work);
+      const tail = result.then(() => undefined, () => undefined);
+      tails.set(key, tail);
+      return result.finally(() => { if (tails.get(key) === tail) tails.delete(key); });
+    },
+    async settled(key) { await (key === undefined ? Promise.all(tails.values()) : tails.get(key)); },
+  };
+}

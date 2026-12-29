@@ -1,6 +1,6 @@
 {
-  "revision": "c2e82a1ef1ce3ffabe81a6886620409fce17f160",
-  "generatedAt": "2026-12-29T20:22:34Z",
+  "revision": "523b6f7d4f9b3c64a033af85c220794541c370a8",
+  "generatedAt": "2026-12-29T20:32:47Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 4,
@@ -9077,7 +9077,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/c2e82a1ef1ce3ffabe81a6886620409fce17f160/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/523b6f7d4f9b3c64a033af85c220794541c370a8/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10158,10 +10158,6 @@
     {
       "number": 4658,
       "title": "Cognia 在正文旁核对出处，返回后保留原段落、选区与草稿"
-    },
-    {
-      "number": 4659,
-      "title": "记忆右栏拖到最窄时完整显示来源日期和卡片路径"
     }
   ]
 }

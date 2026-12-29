@@ -29,7 +29,7 @@ export {
 export {
   bindManagedAccount, isManagedModelId, MANAGED_PROVIDER_ID, managedAccountLease, managedSpaceOf,
   localManagedSettingsView, type ManagedSettingsOptions, type ManagedSettingsView,
-  managedPreferences, managedSettingsView, readManagedPreferences, saveManagedPreferences, type ManagedModelId, type ManagedTrack,
+  managedInferenceLease, managedSettingsView, readManagedPreferences, saveManagedPreferences, type ManagedModelId, type ManagedTrack,
 } from "./managed-models.js";
 export {
   judgmentAvailable, judgmentConnection, judgmentModelOptions, judgmentModelStatus, readJudgmentTargets, type JudgmentTarget,

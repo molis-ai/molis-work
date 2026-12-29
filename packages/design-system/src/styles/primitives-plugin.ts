@@ -1,4 +1,5 @@
 /** Plugin-frame subset of mw-* primitives shared by molis-work-plugin-base.css (102-1). */
+import { BASELINE_SKIN } from "../baseline.js";
 import { SELECT_MENU_STYLES } from "../select-menu-client.js";
 import { BUTTON_STYLES, FIELD_FOCUS, FIELD_FOCUS_FORCED_COLORS, PRIMITIVE_PLUGIN_DIR, PRIMITIVE_PLUGIN_DIR_COMPACT } from "./controls.js";
 
@@ -98,7 +99,7 @@ export const ON_DEMAND_HELP_PLUGIN_STYLES = `
   .mw-fact-row__icon { width: 22px; height: 22px; border-radius: 6px; display: inline-grid; place-items: center; flex: none; background: var(--rail); color: var(--ink-soft); svg { width: 14px; height: 14px; } }
   .mw-fact-row--ok .mw-fact-row__icon { background: var(--green-soft); color: var(--green); }
   .mw-fact-row--warn { .mw-fact-row__icon { background: var(--amber-soft); color: var(--amber); } .mw-fact-row__detail { color: var(--amber); } }
-  .mw-fact-row--out { .mw-fact-row__icon { background: color-mix(in srgb, var(--hue-pink) 14%, transparent); color: var(--hue-pink); } .mw-fact-row__detail { color: var(--hue-pink); } }
+  .mw-fact-row--out { .mw-fact-row__icon { background: var(--hue-pink-soft); color: var(--hue-pink); } .mw-fact-row__detail { color: var(--hue-pink); } }
   .mw-fact-row__body { flex: 1; min-width: 0; overflow-wrap: anywhere; }
   .mw-fact-row__detail { display: block; margin-top: 1px; }
   .mw-help-content { gap: 14px; line-height: 1.65; max-width: 60ch; }
@@ -142,11 +143,11 @@ export const ON_DEMAND_HELP_SHELL_STYLES = `
   .mw-settings-help-bar{display:flex;justify-content:flex-end;margin-bottom:8px}
 `.replace(/\n\s*/g, "");
 
-const CHEVRON_STROKE = { light: "#6d6d76", dark: "#94949c", mask: "black" };
 
-/** Shared chevron geometry with the original select colours and the black disclosure mask. */
-export function selectChevronSvg(variant: keyof typeof CHEVRON_STROKE): string {
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="${CHEVRON_STROKE[variant]}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>`;
+/** Native selects use the shipped ink until the picker mounts its skin-aware mask. */
+export function selectChevronSvg(variant: "light" | "dark" | "mask"): string {
+  const stroke = variant === "mask" ? "black" : BASELINE_SKIN[variant].muted;
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="${stroke}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>`;
 }
 
 const CONTAINED_FOCUS_COMPACT = "outline: var(--focus-stroke); outline-offset: var(--focus-stroke-inset); box-shadow: none";
@@ -154,7 +155,7 @@ const CONTAINED_FOCUS_DANGER = "outline: 2px solid var(--red); outline-offset: 1
 
 export const PRIMITIVE_PLUGIN_CORE_HEAD = `
   ${STATE_RING_STYLES}${NOTE_STYLES}${ON_DEMAND_HELP_PLUGIN_STYLES}
-  :where(a:not([class])) { color: var(--accent); text-underline-offset: 3px; &:hover { color: var(--accent-strong); } }
+  :where(a:not([class])) { color: var(--accent-strong); text-underline-offset: 3px; &:hover { text-decoration-thickness: 2px; } }
   ${SR_ONLY_STYLES}
 
 ${BUTTON_STYLES}
@@ -170,16 +171,15 @@ ${BUTTON_STYLES}
   }
   .mw-input[type="search"] { &::-webkit-search-decoration, &::-webkit-search-cancel-button { appearance: none; } }
   .mw-textarea { min-height: 72px; padding: 8px 12px; resize: vertical; height: auto; }
-  .mw-select {
-    padding-right: 32px;
-    background: var(--paper) url("/assets/mw-chevron.svg") right 8px center/14px no-repeat;
+  .mw-select { padding-right: 32px; }
+  select.mw-select {
+    background: var(--paper) var(--chevron, url("/assets/mw-chevron.svg")) right 8px center/14px no-repeat;
   }
-  /* Dark theme's generic select rule resets repeat, position and size with its background shorthand. */
   html[data-resolved-theme="dark"] .mw-select {
     background-repeat: no-repeat; background-position: right 8px center; background-size: 14px 14px;
-    background-image: url("/assets/mw-chevron-dark.svg");
+    --chevron: url("/assets/mw-chevron-dark.svg");
   }
-  :is(.mw-input, .mw-textarea)::placeholder { color: var(--muted); }
+  :is(input, textarea, .mw-input, .mw-textarea)::placeholder { color: var(--muted); opacity: 1; }
   ${SELECT_MENU_STYLES}
   /* Search and other grouped fields wear the same paper-bordered surface as a single field. */
   .mw-input-group {
@@ -225,12 +225,12 @@ ${BUTTON_STYLES}
   .mw-badge, .mw-menu__shortcut, .mw-signal, .mw-inset-row__end, .mw-dir-row__count, .mw-date-input { font-variant-numeric: tabular-nums; }
   .mw-menu__item > [data-slot="menu-item-label"], .mw-menu__item--described > [data-slot="menu-item-label"] > span, .mw-inset-row__title, [data-mw-select-label], .mw-help-card__title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .mw-fieldset, .mw-check-group, .mw-radio-group { border: 0; padding: 0; display: grid; gap: 8px; }
-  .mw-popover, .mw-menu, .mw-number, .mw-preview-card, .mw-card, .mw-table-wrap, .mw-inset-group { background: var(--paper); }
+  .mw-number, .mw-preview-card, .mw-card, .mw-table-wrap, .mw-inset-group { background: var(--paper); }
 
   .mw-check-row { display: flex; align-items: flex-start; gap: 8px; font-size: 13px; color: var(--ink); cursor: pointer; }
   .mw-check, .mw-radio {
     appearance: none; width: 16px; height: 16px; margin: 4px 0 0; padding: 0; flex: none;
-    border: 1px solid color-mix(in srgb, var(--ink) 22%, transparent); background: var(--paper); color: var(--action-ink);
+    border: 1px solid var(--control-ring); background: var(--paper); color: var(--action-ink);
     &:hover:not(:disabled) { border-color: color-mix(in srgb, var(--control-input) 60%, var(--ink)); }
     &:checked { border-color: var(--action); background: var(--action); }
     &:disabled { opacity: .42; }
@@ -241,18 +241,17 @@ ${BUTTON_STYLES}
     position: relative; display: inline-grid; width: 36px; height: 22px; flex: none;
     input {
       appearance: none; position: absolute; inset: 0; margin: 0; opacity: 0; z-index: 1; cursor: pointer; background: transparent; border: 0; box-shadow: none;
-      &:hover:not(:disabled) + .mw-switch__track { border-color: var(--control-input); }
+      &:hover:not(:disabled) + .mw-switch__track { border-color: var(--ink-soft); }
       &:checked + .mw-switch__track { background: var(--action); border-color: var(--action); &::after { transform: translateX(14px); background: var(--action-ink); } }
     }
     &:has(input:disabled) { opacity: .42; }
   }
   .mw-switch__track {
     display: block; width: 36px; height: 22px; border-radius: 99px;
-    background: color-mix(in srgb, var(--ink) 16%, var(--paper)); border: 1px solid transparent;
+    background: var(--control-fill); border: 1px solid var(--control-ring);
     transition: background-color var(--dur-hover) var(--ease-quint), border-color var(--dur-hover) var(--ease-quint);
-    &::after { content: ""; position: absolute; top: 2px; left: 2px; width: 18px; height: 18px; border-radius: 50%; background: var(--paper); box-shadow: var(--lift-1); transition: transform var(--dur-hover) var(--ease-quint); }
+    &::after { content: ""; position: absolute; top: 2px; left: 2px; width: 18px; height: 18px; border-radius: 50%; background: var(--ink-soft); box-shadow: var(--lift-1); transition: transform var(--dur-hover) var(--ease-quint); }
   }
-  html[data-resolved-theme="dark"] .mw-switch__track::after { background: var(--ink); }
 
   .mw-field, .mw-form label:not(.mw-check-row) { display: grid; gap: 4px; font-size: 13px; color: var(--ink-soft); }
   .mw-field__label { display: flex; align-items: baseline; gap: 8px; color: var(--ink); }
@@ -284,27 +283,27 @@ ${BUTTON_STYLES}
   .mw-badge, .mw-status {
     gap: 4px; min-height: 18px; padding: 0 8px;
     border: 0; border-radius: 999px; font-size: 11px; line-height: 1; white-space: nowrap;
-    background: color-mix(in srgb, var(--status-tone, var(--ink)) 10%, transparent);
+    background: var(--status-bg, var(--rail));
     color: var(--status-tone, var(--ink-soft));
   }
   .mw-status { min-width: 0; svg { width: calc(1em + 2px); height: calc(1em + 2px); flex: none; } > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; padding-block: .2em; margin-block: -.2em; } }
   .mw-status--plain { min-height: 0; padding: 0; background: transparent; border-radius: 0; }
   .mw-status--idle, .mw-badge--neutral { --status-tone: var(--tone-idle); }
-  .mw-status--progress, .mw-badge--info { --status-tone: var(--tone-progress); }
-  .mw-status--attention, .mw-badge--warning { --status-tone: var(--tone-attention); }
-  .mw-status--hold { --status-tone: var(--tone-hold); }
-  .mw-status--blocked, .mw-badge--danger { --status-tone: var(--tone-blocked); }
-  .mw-status--done, .mw-badge--success { --status-tone: var(--tone-done); }
+  .mw-status--progress, .mw-badge--info { --status-tone: var(--tone-progress); --status-bg: var(--hue-blue-soft); }
+  .mw-status--attention, .mw-badge--warning { --status-tone: var(--tone-attention); --status-bg: var(--amber-soft); }
+  .mw-status--hold { --status-tone: var(--tone-hold); --status-bg: var(--hue-cyan-soft); }
+  .mw-status--blocked, .mw-badge--danger { --status-tone: var(--tone-blocked); --status-bg: var(--red-soft); }
+  .mw-status--done, .mw-badge--success { --status-tone: var(--tone-done); --status-bg: var(--green-soft); }
   .mw-status--quiet { --status-tone: var(--tone-quiet); }
 
   .mw-alert {
     display: grid; gap: 4px; padding: 12px 16px; border: 1px solid transparent; border-radius: 10px;
     background: var(--control-fill); color: var(--ink); font-size: 13px; line-height: 1.6;
-    p { margin: 0; color: var(--ink-soft); }
+    p { margin: 0; color: inherit; }
   }
   .mw-alert--danger { background: var(--red-soft); border-color: color-mix(in srgb, var(--red) 16%, transparent); }
-  .mw-alert--success { background: color-mix(in srgb, var(--green) 12%, var(--paper)); }
-  .mw-alert--warning { background: color-mix(in srgb, var(--amber) 14%, var(--paper)); }
+  .mw-alert--success { background: var(--green-soft); }
+  .mw-alert--warning { background: var(--amber-soft); }
 `;
 
 export const PRIMITIVE_PLUGIN_CORE_MID = `
@@ -348,7 +347,7 @@ export const PRIMITIVE_PLUGIN_KBD = `
 
 export const PRIMITIVE_PLUGIN_DIALOG = `
   dialog:is(.mw-dialog, .mw-sheet) {
-    padding: 0; border: 0; background: var(--paper); color: var(--ink); box-shadow: var(--shadow);
+    padding: 0; border: 0; background: var(--popover); color: var(--ink); box-shadow: var(--shadow);
     &::backdrop { background: var(--scrim); }
   }
   dialog.mw-dialog {
@@ -380,7 +379,7 @@ export const PRIMITIVE_PLUGIN_MENU = `
   .mw-dialog__close { flex: none; }
 
   .mw-popover, .mw-menu {
-    min-width: 180px; padding: 6px; border: 0; border-radius: var(--radius-surface);
+    background: var(--popover); min-width: 180px; padding: 6px; border: 0; border-radius: var(--radius-surface);
     box-shadow: var(--shadow), inset 0 1px 0 var(--edge-highlight); color: var(--ink);
   }
   .mw-menu {
@@ -505,7 +504,7 @@ export const PRIMITIVE_PLUGIN_CALENDAR = `
       width: 26px; height: 26px; margin: 0 auto; border: 0; border-radius: 50%; background: transparent; color: inherit; font: inherit; cursor: pointer;
       &:hover { background: var(--nav-hover); color: var(--ink); }
     }
-    td[aria-current="date"]:not(.is-selected) :is(.mw-calendar__day, span) { color: var(--accent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 45%, transparent); }
+    td[aria-current="date"]:not(.is-selected) :is(.mw-calendar__day, span) { color: var(--accent-strong); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 45%, transparent); }
     td.is-selected :is(.mw-calendar__day, span) { background: var(--action); color: var(--action-ink); box-shadow: var(--lift-1); }
   }
   .mw-calendar--compact { width: 200px; }
@@ -513,7 +512,7 @@ export const PRIMITIVE_PLUGIN_CALENDAR = `
   .mw-calendar__grid { width: 100%; table-layout: fixed; border-collapse: collapse; text-align: center; font-size: 11px; th { height: 24px; color: var(--muted); } }
   .mw-calendar__outside { color: var(--faint); }
   .mw-date-picker { display: grid; gap: 8px; width: min(252px, 100%); position: relative; }
-  .mw-date-picker__popup { display: none; position: absolute; top: calc(100% + 6px); z-index: 8; padding: 12px; border: 0; border-radius: 14px; background: var(--paper); box-shadow: var(--shadow); &.is-open { display: grid; } }
+  .mw-date-picker__popup { display: none; position: absolute; top: calc(100% + 6px); z-index: 8; padding: 12px; border: 0; border-radius: 14px; background: var(--popover); box-shadow: var(--shadow); &.is-open { display: grid; } }
 `;
 
 export const PRIMITIVE_PLUGIN_PREVIEW = `

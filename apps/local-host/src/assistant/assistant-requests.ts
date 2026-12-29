@@ -2,7 +2,7 @@ import type { openHomeSqliteDatabase } from "@molis-ai/molis-work-storage";
 import type { AssistantSendResult, AssistantRequestResult, AssistantWorkState } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { AgentRunRef } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { assistantErrors } from "./assistant-errors.js";
-import { characterSelectionView } from "./assistant-service-shared.js";
+import { storedCharacter } from "./assistant-service-shared.js";
 import { attentionChanged } from "@molis-ai/molis-work-service-attention";
 import { createHash } from "node:crypto";
 import { subjectKeyOf, type PermissionCaller } from "@molis-ai/molis-work-contracts/platform/permissions";
@@ -12,9 +12,8 @@ type DatabaseSync = ReturnType<typeof openHomeSqliteDatabase>;
 
 function storedResult(body: string): AssistantRequestResult {
   const result = JSON.parse(body) as AssistantRequestResult;
-  if (result.work.character === undefined) return result;
-  const { character, ...work } = result.work;
-  return { ...result, work: { ...work, ...characterSelectionView(character, work.executor) } };
+  const { character: kept, ...work } = result.work, character = storedCharacter(kept);
+  return { ...result, work: { ...work, ...(character ? { character } : {}) } };
 }
 
 /** The existing Send ledger: claiming writes; checking never creates or repeats a Send. */

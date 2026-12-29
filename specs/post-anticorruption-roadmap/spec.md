@@ -154,7 +154,7 @@
 | [38](reference/batches/38.md) | [插件配置采用](reference/batches/38.md#batch-38-item-1) |
 | [39](reference/batches/39.md) | [授权、人审与统一管理页](reference/batches/39.md#batch-39-item-1) |
 |  | [可信决定回平台](reference/batches/39.md#batch-39-item-2) |
-| [40](reference/batches/40.md) | [配置、工作交接与使用治理](reference/batches/40.md#batch-40-item-1)（[#2204](https://github.com/molis-ai/molis-work/pull/2204)，PFG-19、PF-A12～15；本人验收 [BL-b40-governance-help-acceptance](../backlog/BL-b40-governance-help-acceptance.md)） |
+| [40](reference/batches/40.md) | [配置、工作交接与使用治理](reference/batches/40.md#batch-40-item-1)（[#2204](https://github.com/molis-ai/molis-work/pull/2204)，PFG-19、PF-A12～15；委托验收通过，见 [BL-b40-governance-help-acceptance](../../docs/qa/2026-12-27/eighth-pass.md)） |
 |  | [全产品文案与按需帮助](reference/batches/40.md#batch-40-item-2)（[#2204](https://github.com/molis-ai/molis-work/pull/2204)，VUX-51～56／58～59、ONB-47～48 入口与事实；VUX-57 准备返回接续归 45-1） |
 | [41](reference/batches/41.md) | [Skill 选用](reference/batches/41.md#batch-41-item-1) |
 |  | [规划方法变成技能](reference/batches/41.md#batch-41-item-2) |
@@ -181,7 +181,7 @@
 | [46](reference/batches/46.md) | [情境 W4 创建与准备声明（W4-3～W4-7，Lucide 顶栏槽、懒加载守 `context-toolbar` 上限与当前分区候选隔离）](reference/batches/46.md#batch-46-item-1)（单 PR 等 45 合入后推进） （**→ [`119-2`](reference/batches/119.md#batch-119-item-2)**，[决定 73](reference/decisions.md#decision-73)） |
 |  | [通用任务引导与个人场景保存／复制复用（接 45-1 补问往返与 `zh`/`en`/`ja` 三语）](reference/batches/46.md#batch-46-item-2) （**→ [`118-4`](reference/batches/118.md#batch-118-item-4)**，[决定 73](reference/decisions.md#decision-73)） |
 | [47](reference/batches/47.md) | [正式插件交付的平台前置](reference/batches/47.md#batch-47-item-1)（#2239、#2264 已合入） · [BL-586](../../docs/backlog-removed.md) |
-|  | [状态机登记与只读查询](reference/batches/47.md#batch-47-item-2)（#2239、#2264 已合入，本人验收见 [BL-b47-acceptance](../backlog/BL-b47-acceptance.md)） |
+|  | [状态机登记与只读查询](reference/batches/47.md#batch-47-item-2)（#2239、#2264 已合入，委托验收通过，见 [BL-b47-acceptance](../../docs/qa/2026-12-27/eighth-pass.md)） |
 | [48](reference/batches/48.md) | [新插件创作试用路径 → 并入 114](reference/batches/48.md)（2026-11-29，[决定 71](reference/decisions.md#decision-71)） |
 | [49](reference/batches/49.md) | [个人同步核心 → SRV-2](reference/batches/49.md#batch-49-item-1) |
 | [50](reference/batches/50.md) | [团队关键协作 → SRV-3](reference/batches/50.md#batch-50-item-1) |
@@ -330,7 +330,7 @@
 |  | [`111-2` · 全量有业务对象插件一次完成发布声明（按资产 UUID 只读显示、另存成本插件对象；U8，统一 `ExtensionHost` 同一路径）](reference/batches/111.md#batch-111-item-2) |
 |  | [`111-3` · 工作台界面定样落地（空间切换、「待发布」与项目引用，确认与占用页按需加载）、G1～G5 全量焊死、清空临时白名单与文档收尾](reference/batches/111.md#batch-111-item-3) |
 | [112](reference/batches/112.md) | [`112-1` · 彻底删除 `jelly-whisper` 音视频转写与 626 MB 模型下载链（结清 `BL-122`/`BL-398`），图文提取器改名 `molis-material` 并补日文 OCR](reference/batches/112.md#batch-112-item-1)（2026-11-25 用户专项新增，拆 2 个正交并行 PR；已随 [#2337](https://github.com/molis-ai/molis-work/pull/2337) `d866aa2b57` 合入，2026-11-26） |
-|  | [`112-2` · Jelly 彻底瘦身（日历日程＋纯文本/Markdown 极简随手记，砍除私有 AI 拆解/独立模型台/进展页/块级复杂结构）与标准 SQLite 关系分表重构](reference/batches/112.md#batch-112-item-2)（已随 [#2338](https://github.com/molis-ai/molis-work/pull/2338) `17face2867` 合入，2026-11-26；平台模型退役见 [#2342](https://github.com/molis-ai/molis-work/pull/2342)，本人验收见 [BL-b112-acceptance](../backlog/BL-b112-acceptance.md)） |
+|  | [`112-2` · Jelly 彻底瘦身（日历日程＋纯文本/Markdown 极简随手记，砍除私有 AI 拆解/独立模型台/进展页/块级复杂结构）与标准 SQLite 关系分表重构](reference/batches/112.md#batch-112-item-2)（已随 [#2338](https://github.com/molis-ai/molis-work/pull/2338) `17face2867` 合入，2026-11-26；平台模型退役见 [#2342](https://github.com/molis-ai/molis-work/pull/2342)，委托验收通过，见 [BL-b112-acceptance](../../docs/qa/2026-12-27/eighth-pass.md)） |
 | [113](reference/batches/113.md) | [`113-1`（PR0）· 路线书、需求图、双仓开发规范与 Skill 防线前移同步](reference/batches/113.md#batch-113-item-1)（**全批 `113-1`～`113-8` 已合入 `main`，且 `113.1` 按[决定 87](reference/decisions.md#decision-87) 完成 Wave 0–3 审校整改收口，解锁 `110-1`**；[决定 70](reference/decisions.md#decision-70)、[总规范](../slimming-and-unified-permissions/spec.md)）。 |
 |  | [`113-2`（PR1）· 形式主义门禁、版本/Schema 校验脚本与冗余 CI 前置解绑](reference/batches/113.md#batch-113-item-2)（已合入；`pnpm health:check` 收为 **8 项真护栏**，保留 `roadmap-board-sync.yml`） |
 |  | [`113-3`（PR2）· 统一长期权限服务层、行为即授权、跨时间收口与目录两层模型](reference/batches/113.md#batch-113-item-3)（已合入；`113.1` 补清 `assistant-authority.ts`、回退 `U-01`/`U-03` 并按 `#74` 放开个人空间外部代码包） |

@@ -21,11 +21,11 @@ export async function askPerson({ state, queue }: { readonly state: Pick<RoundSt
 export function askHandout(index: Pick<SessionIndexStore, "read">, state: Pick<RoundState, "activeRuns" | "personAsks">, queue: AgentReviewQueue): NonNullable<AgentCollaborationPort["askHandout"]> {
   // The plugins a round was told no for, for as long as it runs: it does not ask again.
   const refused = new WeakMap<object, Set<string>>();
-  return async (run, { title, document, hands_to, lasting }) => {
-    const saved = await index.read(run.session_id), round = state.activeRuns.get(run.run_id);
-    if (!saved || !round || refused.get(round)?.has(hands_to.plugin_id)) return undefined;
+  return async (run, { title, document, hands_to, lasting, later }) => {
+    const saved = await index.read(run.session_id), round = state.activeRuns.get(run.run_id), asked = later ? `${hands_to.plugin_id}:later` : hands_to.plugin_id;
+    if (!saved || !round || refused.get(round)?.has(asked)) return undefined;
     const { yes, decision, kept } = await askPerson({ state, queue }, saved.owner, run, { about: "hand", document, target: title, ...(lasting ? { lasting: handWorkPermission(saved.owner, hands_to), ...(document.folders ? {} : { alone: true as const }) } : {}) });
-    if (!yes) { refused.set(round, (refused.get(round) ?? new Set()).add(hands_to.plugin_id)); return undefined; }
+    if (!yes) { refused.set(round, (refused.get(round) ?? new Set()).add(asked)); return undefined; }
     // One the card did not offer was refused as the answer came (`executeRespondOne`): without one, it is the one the card showed.
     const folder = decision?.folder ?? document.folders?.chosen;
     // Without a decision of its own it was let on another card, for good (`askInQueue`): it holds as long as that does.

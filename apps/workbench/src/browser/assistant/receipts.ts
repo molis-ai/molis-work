@@ -20,15 +20,8 @@ export function requireSendReceipt(value: unknown, readText: ReadText, submissio
   }
 }
 
-// History includes former executors. Only the current session can receive
-// the person's supplement or queue withdrawal.
-const carries = (round: Round, executor: View["work"]["executor"]["kind"]) => (round.executor ?? "assistant") === executor;
-export function inputRound(view: View) {
-  for (let i = view.rounds.length - 1; i >= 0; i--) {
-    const round = view.rounds[i]!;
-    if (carries(round, view.work.executor.kind)) return round;
-  }
-}
+/** The round that takes the person's supplement or a queued message taken back: the latest one. */
+export const inputRound = (view: View) => view.rounds.at(-1);
 
 export const createReceipts = ({
   readText, shared, api, work, tasks, openStep, drawBoard, reload, check,
@@ -96,11 +89,10 @@ export const createReceipts = ({
       block?.remove(); block = null; drawn = ""; reads = "[]";
     },
     /** The receipt under one of the person's supplements, placed after it; none for anything else. The thread is its surface. */
-    line(thread: HTMLElement, node: HTMLElement, put: Put, turn: InputReceiptTurn, round: Round, executor: View["work"]["executor"]["kind"]) {
-      const active = carries(round, executor);
+    line(thread: HTMLElement, node: HTMLElement, put: Put, turn: InputReceiptTurn, round: Round) {
       const key = "receipt:" + turn.turn_id, run_id = round.run_id;
       const line = shared.line(thread, turn, { run_id, awaiting_input: round.awaiting_input, openStep,
-        added: (read_by) => { const listed = tasks(); return listed && stepsAddedOn(run_id, read_by, listed).map(({ id, title, state }) => ({ id, title, state: words[state] })); } }, active ? act(round) : undefined);
+        added: (read_by) => { const listed = tasks(); return listed && stepsAddedOn(run_id, read_by, listed).map(({ id, title, state }) => ({ id, title, state: words[state] })); } }, act(round));
       const drawn = [...node.children].find((child) => (child as HTMLElement).dataset.entry === key);
       if (!line) { drawn?.remove(); return; }
       // A note drawn again is a new node for the same turn: it replaces the one already there rather than adding another.

@@ -58,9 +58,8 @@ export async function followAssistantWork(response: ServerResponse, ports: Assis
       access.check();
       const live = store.get(work.actor_id, workId);
       if (live.archived !== work.archived || live.scope.project_id !== projectId) throw assistantErrors.scope("The original work is no longer available.", { key: "workbench.assistant-stream.closed" });
-      // Handing this same work to another executor changes the stream owner.
-      // Close the old stream; the authorised work itself remains open.
-      if (live.session_id !== work.session_id || live.executor.kind !== work.executor.kind) {
+      // Its session was opened since: this stream is not that one's. Close it; the authorised work itself remains open.
+      if (live.session_id !== work.session_id) {
         finish("end");
         signal.throwIfAborted();
       }

@@ -300,9 +300,10 @@ function renderPanelDialog(options: { id: string; title: string; body: string; a
 }
 
 export function renderConnectorsSettings(
-  view: Pick<MolisWorkSettingsView, "connectors" | "connector_connections" | "connector_setup" | "plugin_slots" | "context_project" | "plugin_directory" | "web_search">,
-  primitives: ConnectorsSettingsPrimitives,
+  view: Pick<MolisWorkSettingsView, "connectors" | "connector_connections" | "local_connections" | "connector_setup" | "plugin_slots" | "context_project" | "plugin_directory" | "web_search">,
+  controls: ConnectorsSettingsPrimitives,
 ): string {
+  const primitives = { ...controls, localConnections: view.local_connections };
   const { escapeHtml: e } = primitives;
   const directory = view.connectors ?? [];
   // A protected one-time authorization is separate from browsing or managing the person's services.

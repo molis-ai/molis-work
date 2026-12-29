@@ -81,3 +81,41 @@ test("GREV-03 a failed acceptance read never announces completion or an empty li
   assert.ok(section(pending, "data-current-summary", "</div>").includes(question));
   assert.ok(section(pending, "data-current-summary", "</div>").includes('data-event-form-open="decision"'));
 });
+
+test("GREV-06 child progress counts only completed goals and keeps cancelled and archived rows dimmed", async t => {
+  const { actions, read, render } = await projectOf(t);
+  const parent_goal_id = "PRINT", children = ["PROOF", "POSTER", "LABEL"];
+  await actions.invoke(goalsActions.create, { goal_id: parent_goal_id, title: "Print", idempotency_key: "print" });
+  for (const goal_id of children) await actions.invoke(goalsActions.create, {
+    goal_id, parent_goal_id, title: goal_id, outcome: "Printed", idempotency_key: "add-" + goal_id,
+  });
+  for (const [goal_id, kind] of [["PROOF", "complete"], ["POSTER", "cancel"]] as const) {
+    const state = await actions.invoke(goalsActions.state, { goal_id });
+    const closed = await actions.invoke(goalsActions.close, { goal_id, kind, reason: "Plan updated", result: "Proof delivered",
+      expected_config_version: state.config.version, expected_agreement_version: state.agreement.version, idempotency_key: "close-" + goal_id });
+    assert.equal(closed.work_status, kind === "complete" ? "completed" : "cancelled");
+  }
+  const verify = async (done: number, dimmed: string[]) => {
+    const page = await read(parent_goal_id);
+    for (const locale of ["zh", "en", "ja"]) withGoalLocale(locale, () => {
+      const html = render(page, locale);
+      const list = section(html, 'aria-labelledby="goal-children-PRINT"', "</section>");
+      const summary = section(list, "<small>", "</small>");
+      const expected = done ? text("goals.event-document-ui.child-count-done", { count: children.length, done }) : String(children.length);
+      assert.equal(summary.slice("<small>".length), expected);
+      assert.ok(section(html, 'class="child-progress ', "</header>").includes(
+        text("goals.goal-state-explanation.done-total-child-goals-complete-each-goal-closes", { done, total: children.length })));
+      for (const id of children) {
+        const row = section(list, 'data-goal-open="' + id + '"', "</a>");
+        assert.equal(row.includes("data-dimmed"), dimmed.includes(id), id);
+      }
+    });
+  };
+  await verify(1, ["PROOF", "POSTER"]);
+  for (const archived of [true, false]) {
+    for (const goal_id of children) await actions.invoke(goalsActions.archive, { goal_id, archived, idempotency_key: "archive-" + archived + goal_id });
+    await verify(1, archived ? children : ["PROOF", "POSTER"]);
+  }
+  await actions.invoke(goalsActions.resume, { goal_id: "PROOF", reason: "Revise the print", idempotency_key: "revise" });
+  await verify(0, ["POSTER"]);
+});

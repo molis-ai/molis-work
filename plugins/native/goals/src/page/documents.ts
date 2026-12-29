@@ -377,10 +377,13 @@ export function createGoalsDocuments<TView extends GoalsPageView>(
   function goalPlace(item: WebGoalView, view: TView) {
     const up = item.relations.find((relation) => relation.type === "part_of" && relation.state === "active" && relation.from_goal_id === item.goal.goal_id);
     const parent = up ? findGoalTreeItem(view, up.to_goal_id) : null;
-    const children = sortGoalTreeItems(partOfChildViews(item.goal.goal_id, view)).map((child) => ({
-      goal_id: child.goal.goal_id, title: child.goal.title, status_html: renderVisibleGoalStatus(child),
-      done: goalWorkSatisfied(child) || child.display_status === "cancelled" || Boolean(child.goal.archived_at),
-    }));
+    const children = sortGoalTreeItems(partOfChildViews(item.goal.goal_id, view)).map((child) => {
+      const done = goalWorkSatisfied(child);
+      return {
+        goal_id: child.goal.goal_id, title: child.goal.title, status_html: renderVisibleGoalStatus(child), done,
+        dimmed: done || child.display_status === "cancelled" || Boolean(child.goal.archived_at),
+      };
+    });
     return { parent: parent ? { goal_id: parent.goal.goal_id, title: parent.goal.title } : null, children };
   }
 

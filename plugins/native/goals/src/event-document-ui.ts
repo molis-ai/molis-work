@@ -69,7 +69,7 @@ export function renderGoalEventDocument(
   const childList = children.length
     ? `<section class="goal-doc-section goal-doc-children" aria-labelledby="goal-children-${goalId}"><header><h2 id="goal-children-${goalId}">${uiText("goals.event-document-ui.child-goals")}</h2><small>${children.some((child) => child.done)
       ? uiText("goals.event-document-ui.child-count-done", { count: children.length, done: children.filter((child) => child.done).length })
-      : children.length}</small></header><ul>${children.map((child) => `<li><a href="#" class="goal-doc-child" data-goal-open="${escapeHtml(child.goal_id)}"${child.done ? " data-dimmed" : ""}><span>${escapeHtml(child.title)}</span>${child.status_html}</a></li>`).join("")}</ul></section>`
+      : children.length}</small></header><ul>${children.map((child) => `<li><a href="#" class="goal-doc-child" data-goal-open="${escapeHtml(child.goal_id)}"${child.dimmed ? " data-dimmed" : ""}><span>${escapeHtml(child.title)}</span>${child.status_html}</a></li>`).join("")}</ul></section>`
     : "";
   const bound = (item.input_bindings ?? []).filter((binding) => binding.state !== "inactive" && [GOAL_PLUGIN_OBJECT_SOURCE, GOAL_MATERIAL_SNAPSHOT_SOURCE].includes(binding.source_type));
   // What the assistant or a workflow linked waits for the person, so the closed row says how many do.

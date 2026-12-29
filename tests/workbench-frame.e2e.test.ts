@@ -14,6 +14,14 @@ const PAGES = builtinPluginUuid("pages"), TODO = builtinPluginUuid("todo");
 const settled = "new Promise(resolve => setTimeout(() => requestAnimationFrame(() => Promise.allSettled(document.getAnimations().filter(a => a.timeline === document.timeline && a.effect?.getTiming().iterations !== Infinity).map(a => a.finished)).then(() => requestAnimationFrame(() => resolve(true)))), 60))";
 type Box = { left: number; top: number; right: number; bottom: number; width: number; height: number };
 
+async function pressKey(b: NonNullable<Awaited<ReturnType<typeof openGoalBrowser>>>, key: string, modifiers = 0) {
+  const code = { Escape: 27, Home: 36, ArrowLeft: 37, ArrowRight: 39, ArrowDown: 40, ArrowUp: 38, Tab: 9, Enter: 13 }[key] ?? 0;
+  const event = { key, code: key, windowsVirtualKeyCode: code, modifiers };
+  const down = key === "Enter" && !modifiers ? { type: "keyDown", text: "\r", unmodifiedText: "\r" } : { type: "rawKeyDown" };
+  await b.command("Input.dispatchKeyEvent", { ...event, ...down }, b.sessionId);
+  await b.command("Input.dispatchKeyEvent", { ...event, type: "keyUp" }, b.sessionId);
+}
+
 async function open(t: TestContext, width = 1440, height = 900, extra: string[] = []) {
   const b = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { chrome, projectPlugins: ["pages", "todo", ...extra] });
   if (!b) return null;
@@ -25,13 +33,7 @@ async function open(t: TestContext, width = 1440, height = 900, extra: string[] 
   await b.navigate(() => b.command("Page.navigate", { url: `${b.origin}/projects/${b.projectId}/` }, b.sessionId));
   await b.waitFor("document.querySelector('.mw-bar-circles') && document.querySelector('[data-directory]')");
   const box = (selector: string) => b.evaluate<Box>(`(() => { const r = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return { left: r.left, top: r.top, right: r.right, bottom: r.bottom, width: r.width, height: r.height }; })()`);
-  const key = async (key: string, modifiers = 0) => {
-    const code = { Escape: 27, ArrowDown: 40, ArrowUp: 38, Tab: 9, Enter: 13 }[key] ?? 0;
-    const event = { key, code: key, windowsVirtualKeyCode: code, modifiers };
-    const down = key === "Enter" && !modifiers ? { type: "keyDown", text: "\r", unmodifiedText: "\r" } : { type: "rawKeyDown" };
-    await b.command("Input.dispatchKeyEvent", { ...event, ...down }, b.sessionId);
-    await b.command("Input.dispatchKeyEvent", { ...event, type: "keyUp" }, b.sessionId);
-  };
+  const key = (key: string, modifiers = 0) => pressKey(b, key, modifiers);
   const plugin = async (id: string) => {
     await b.click('[data-bar-menu="plugins"]');
     await b.click(`[data-bar-panel="plugins"] [data-plugin-id="${id}"]`);
@@ -269,7 +271,7 @@ test("the floating directory keeps focus out of an open side panel and Escape le
   if (!b) return;
   const toggle = "[data-directory-toggle]";
   await b.click("[data-side-tool]:not([hidden])");
-  const sideFocus = () => b.evaluate<boolean[]>(`['[data-side-block]:not([hidden]) [data-side-fold]', '.side-panel-divider'].map(selector => {
+  const sideFocus = () => b.evaluate<boolean[]>(`['[data-side-block]:not([hidden]) [data-side-switch]', '.side-panel-divider'].map(selector => {
     const node = document.querySelector(selector);
     node.focus();
     return document.activeElement === node;
@@ -573,7 +575,7 @@ test("a restored tool never covers the main editor on a narrow screen until expl
   await b.waitFor("document.querySelector('[data-side-panel]').hidden");
 });
 
-test("the side column follows the visible tools until resized and resumes on double-click", sandboxTimeout, async t => {
+test("the 320px column leaves the tool strip alone and double-click restores the independent width", sandboxTimeout, async t => {
   const b = await open(t, 1440, 900, ["lingguang"]);
   if (!b) return;
   const divider = ".side-panel-divider";
@@ -586,21 +588,26 @@ test("the side column follows the visible tools until resized and resumes on dou
         return { left, right, more: button.hasAttribute('data-side-more') };
       })`);
     const column = await b.box("[data-side-panel]");
-    assert.equal(await b.evaluate("Number(document.querySelector('.side-panel-divider').getAttribute('aria-valuenow'))"), column.width);
+    assert.equal(await b.evaluate("Number(document.querySelector('.side-panel-divider').getAttribute('aria-valuenow'))"), column.width || 320);
+    assert.equal(column.width === 0, await b.evaluate("document.querySelector('[data-side-panel]').hidden"));
     return { column, first: buttons[0]!, last: buttons.at(-1)! };
   };
   const aligned = async () => {
     const { column, first, last } = await measure();
-    assert.equal(column.left, first.left);
+    assert.equal(column.width, 320);
+    assert.ok(column.left < first.left);
     assert.equal(column.right, last.right);
-    return { column, last };
+    return { column, first, last };
   };
+  const original = await measure();
   await b.click(files);
   const wide = await aligned();
+  assert.deepEqual([wide.first, wide.last], [original.first, original.last]);
   await b.setViewport(800, 900);
   const narrow = await aligned();
   assert.equal(narrow.last.more, true, "More takes the last visible slot");
-  assert.ok(narrow.column.width < wide.column.width, "the tools in the menu take no width");
+  assert.ok(narrow.last.right - narrow.first.left < wide.last.right - wide.first.left, "fewer tools fit");
+  assert.equal(narrow.column.width, wide.column.width);
   const search = await b.box("[data-side-files-filter]");
   assert.ok(search.width >= 44 && search.left >= narrow.column.left && search.right <= narrow.column.right);
 
@@ -630,18 +637,23 @@ test("narrow tools leave the browser address and discussion controls reachable",
   const url = b.origin + "/locale?lang=ja&next=" + encodeURIComponent(`/projects/${b.projectId}/`);
   await b.navigate(() => b.command("Page.navigate", { url }, b.sessionId));
   await b.waitFor("document.querySelector('.side-tools-menu')");
-  await openSideTool(b, "browser");
-  await openSideTool(b, "discussion");
-  const controls = ["[data-browser-address]", "[data-browser-action=sites]", "[data-browser-action=give]",
-    "[data-discussion-topics-toggle]", "[data-discussion-find]", "[data-side-block=discussion] [data-side-close]"];
-  for (const width of [1180, 800]) {
+  const tools = {
+    browser: ["[data-browser-address]", "[data-browser-action=sites]", "[data-browser-action=give]"],
+    discussion: ["[data-discussion-topics-toggle]", "[data-discussion-find]", "[data-side-block=discussion] [data-side-close]"],
+  };
+  for (const width of [1180, 800]) for (const [tool, controls] of Object.entries(tools)) {
     await b.setViewport(width, 900);
+    await openSideTool(b, tool);
+    await b.click(".side-panel-divider");
+    await pressKey(b, "Home");
+    assert.equal(await b.evaluate("document.querySelector('[data-side-panel]').getBoundingClientRect().width"), 209);
     await b.evaluate(settled);
     const clipped: string[] = await b.evaluate(`${JSON.stringify(controls)}.filter(selector => {
       const node = document.querySelector(selector), r = node.getBoundingClientRect();
       return r.width < (node.matches("input") ? 44 : 24) || !node.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
     })`);
     assert.deepEqual(clipped, [], "controls within the column at " + width);
+    if (tool !== "browser") continue;
     await b.click("[data-browser-address]");
     assert.equal(await b.evaluate("document.activeElement.matches('[data-browser-address]')"), true);
   }
@@ -662,29 +674,28 @@ test("a tab moved to the side has room for both an existing card and a new one",
     uiForTest.sendCard(place, { action: 'letters.send', request_id: 'missing' }).catch(() => {});
   })()`);
   const retry = `document.querySelector('[data-send-area] [data-framed-control="again"]')?.checkVisibility()`;
+  await openSideTool(b, "files");
+  await b.click(".side-panel-divider");
+  await pressKey(b, "Home");
+  await pressSideTool(b, "files");
   await ask();
   await b.waitFor(retry);
   await moveTabToSide(b);
   await b.waitFor("document.querySelector('[data-side-pane-tab] iframe[data-plugin-frame]')?.checkVisibility()");
   const width = "document.querySelector('[data-side-panel]').getBoundingClientRect().width";
-  const auto = await b.evaluate<number>(`(() => {
-    const tools = [...document.querySelectorAll('[data-side-tools] > button')].filter(button => button.getClientRects().length);
-    return tools.at(-1).getBoundingClientRect().right - tools[0].getBoundingClientRect().left;
-  })()`);
-  assert.ok(auto < 280);
+  const auto = 209;
   for (const existing of [true, false]) {
     if (!existing) await ask();
     await b.waitFor(width + " === 320 && " + retry);
     const handle = ".side-panel-divider";
     await b.click(handle);
-    await b.command("Input.dispatchKeyEvent", { type: "rawKeyDown", key: "ArrowRight", code: "ArrowRight", windowsVirtualKeyCode: 39 }, b.sessionId);
-    await b.command("Input.dispatchKeyEvent", { type: "keyUp", key: "ArrowRight", code: "ArrowRight", windowsVirtualKeyCode: 39 }, b.sessionId);
+    await pressKey(b, "ArrowRight");
     await child.evaluate("document.getElementById('request').remove()");
     await b.waitFor(width + " === " + auto + " && !document.querySelector('[data-send-area]')");
   }
 });
 
-test("several blocks stand beside the work, the oldest folds for room, and the page they stand beside is not loaded again", sandboxTimeout, async t => {
+test("tools switch in one full-height panel without moving the main tab or reloading the side document", sandboxTimeout, async t => {
   const b = await open(t);
   if (!b) return;
   await b.plugin(PAGES);
@@ -697,42 +708,37 @@ test("several blocks stand beside the work, the oldest folds for room, and the p
   const record = "Object.defineProperty(Navigator.prototype, 'webdriver', { get: () => false }); window.motions = []; const play = Element.prototype.animate; Element.prototype.animate = function (frames, options) { if (options && options.id) window.motions.push(options.id); return play.call(this, frames, options); };";
   await b.command("Page.addScriptToEvaluateOnNewDocument", { source: record }, b.sessionId);
   await b.evaluate(record + " document.documentElement.removeAttribute('data-craft-still');");
-  const open4 = tools.slice(0, 4), state = () => b.evaluate<{ key: string; folded: boolean; top: number; bottom: number }[]>("[...document.querySelectorAll('[data-side-block]:not([hidden])')].map(node => { const r = node.getBoundingClientRect(); return { key: node.dataset.sideBlock, folded: node.hasAttribute('data-folded'), top: r.top, bottom: r.bottom }; })");
-  for (const tool of open4) await b.click(`[data-side-tool="${tool}"]`);
-  await b.settle();
-  const blocks = await state(), bar = await b.box("[data-work-state]");
-  assert.deepEqual(blocks.map(block => block.key), open4, "in the order they were opened");
-  assert.deepEqual(blocks.map(block => block.folded), [true, false, false, false], "untouched longest first");
-  for (const [at, block] of blocks.entries()) {
-    assert.ok(block.bottom <= bar.top, `${block.key} ends above the bar`);
-    if (at) assert.ok(block.top >= blocks[at - 1]!.bottom, `${block.key} stands under the one before`);
+  const open4 = tools.slice(0, 4);
+  const selected = () => b.evaluate<string[]>("[...document.querySelectorAll('[data-side-block]:not([hidden])')].map(node => node.dataset.sideBlock)");
+  for (const tool of open4) {
+    await b.click(`[data-side-tool="${tool}"]`);
+    await b.settle();
+    assert.deepEqual(await selected(), [tool]);
+    assert.deepEqual(await b.evaluate("[...document.querySelectorAll('[data-side-tool][aria-pressed=true]')].map(node => node.dataset.sideTool)"), [tool]);
+    const block = await b.box(`[data-side-block="${tool}"]`);
+    assert.equal(block.bottom, (await b.box("[data-side-panel]")).bottom);
+    assert.ok(block.bottom <= (await b.box("[data-work-state]")).top);
   }
   assert.ok((await b.box("[data-tab-pane-body]")).right < (await b.box("[data-side-panel]")).left, "the work gave way");
   const column = await b.box("[data-side-panel]");
   assert.deepEqual(await b.box(tab), before, "opening the column leaves the selected tab in place");
   assert.equal(column.top, before.top, "the column starts at the top of the selected tab");
-  assert.equal(blocks[0]!.top, before.top, "the first card keeps that edge even when folded");
+  assert.equal((await b.box("[data-side-block]:not([hidden])")).top, before.top);
   assert.ok((await b.box("[data-layout-open]")).right <= column.left, "the split key stands clear of them");
-  assert.ok(await b.evaluate(`(() => { const r = document.querySelector('[data-side-block="${open4[0]}"] [data-side-fold]').getBoundingClientRect(); return document.elementFromPoint(r.left + 4, r.top + r.height / 2)?.closest('[data-side-block]') !== null; })()`), "the top strip leaves the first card to the pointer");
+  assert.ok(await b.evaluate(`(() => { const r = document.querySelector('[data-side-block]:not([hidden]) [data-side-switch]').getBoundingClientRect(); return document.elementFromPoint(r.left + 4, r.top + r.height / 2)?.closest('[data-side-block]') !== null; })()`), "the top strip leaves the first card to the pointer");
   assert.deepEqual(await b.evaluate("window.motions.filter(id => id === 'mw-give-way').length"), 1, "the sheet glided aside once, as the column came");
 
-  // A name opens its block again and the next oldest folds in its place.
-  await b.click(`[data-side-block="${open4[0]}"] [data-side-fold]`);
+  await b.click("[data-side-block]:not([hidden]) [data-side-switch]");
+  await b.key("ArrowDown");
+  await b.key("Enter");
   await b.settle();
-  assert.deepEqual((await state()).map(block => block.folded), [false, true, false, false]);
-
-  // Everything comes back as it was after a reload; the tool puts its own block away and the last one takes the column with it.
+  assert.deepEqual(await selected(), [open4[2]]);
   await b.reloadPage();
-  await b.waitFor("document.querySelectorAll('[data-side-block]:not([hidden])').length === 4");
+  await b.waitFor(`document.querySelector('[data-side-block="${open4[2]}"]')?.checkVisibility()`);
   await b.settle();
-  assert.deepEqual(await b.evaluate("window.motions.filter(id => id === 'mw-give-way')"), [], "the column restored with the page stands in its place");
-  for (const [at, tool] of open4.entries()) {
-    await b.click(`[data-side-tool="${tool}"]`);
-    await b.settle();
-    const [first] = await state();
-    assert.equal(first?.key, open4[at + 1], "the next card is now first");
-    if (first) assert.equal(first.top, before.top, "the next card takes the same top edge");
-  }
+  assert.deepEqual(await selected(), [open4[2]]);
+  assert.deepEqual(await b.evaluate("window.motions.filter(id => id === 'mw-give-way')"), [], "the column restored without another animation");
+  await b.click(`[data-side-tool="${open4[2]}"]`);
   await b.waitFor("document.querySelector('[data-side-panel]').hidden");
   assert.equal(await b.evaluate("document.body.dataset.sideOpen"), "false");
   assert.deepEqual(await b.evaluate("window.motions.filter(id => id === 'mw-give-way').length"), 1, "and glides back as the last block goes");
@@ -763,7 +769,7 @@ test("a block whose page comes late takes the focus only while the person is sti
   assert.equal(await b.evaluate(`document.activeElement === ${frame}`), false, "the late page leaves the focus where the person went");
   await press(fourth.key);
   await b.settle();
-  assert.deepEqual(await b.evaluate("[...document.querySelectorAll('[data-side-block]:not([hidden])')].map(node => node.hasAttribute('data-folded'))"), [true, false, false, false], "coming late is not being touched");
+  assert.deepEqual(await b.evaluate("[...document.querySelectorAll('[data-side-block]:not([hidden])')].map(node => node.dataset.sideBlock)"), [fourth.key], "coming late is not being touched");
 
   // Words being written stay in the input they were begun in; with nothing done meanwhile, the page takes the focus as it comes.
   await press(first.key);
@@ -771,7 +777,7 @@ test("a block whose page comes late takes the focus only while the person is sti
   for (const writing of [true, false]) {
     held = Promise.withResolvers();
     await b.reloadPage();
-    await b.waitFor("document.querySelectorAll('[data-side-block]:not([hidden])').length === 3");
+    await b.waitFor("document.querySelector('[data-side-panel]').hidden");
     await press(first.key);
     if (writing) await b.evaluate("document.querySelector('[data-assistant-composer] textarea').focus()");
     await arrive();
@@ -903,7 +909,7 @@ test("a split stands in the top strip: each pane's tabs over its own sheet, clea
   const tab = await b.box("[data-tab-pane].is-focused .tab-item[aria-current]");
   const card = await b.box('[data-side-block="files"]');
   assert.equal(card.top, tab.top, "a single card lines up with the top row of split tabs");
-  const title = await b.box('[data-side-block="files"] [data-side-fold]');
+  const title = await b.box('[data-side-block="files"] [data-side-switch]');
   assert.ok(Math.abs(title.top + title.height / 2 - tab.top - tab.height / 2) <= 1, "the card name and tab share a center line");
   const pages = await pluginFrameBrowser(t, b, PAGES);
   const todo = await pluginFrameBrowser(t, b, TODO);

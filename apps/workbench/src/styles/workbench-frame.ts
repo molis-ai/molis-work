@@ -178,7 +178,7 @@ ${PAGE} [data-directory="over"]>.workbench-directory{display:flex}
   @keyframes directory-line{from{opacity:0;filter:blur(4px);transform:translateY(4px)}}
 }
 
-/* The right column is the one thing that floats: whole cards from the top of the tabs to the bar, a tone up in the dark. What scrolls
+/* The right column is the one thing that floats: one view from the top of the tabs to the bar, a tone up in the dark. What scrolls
    in a card goes out over the padding at its foot; a writing field or a plugin's own view keeps its foot whole. */
 @media (min-width:761px){
   /* Keep the skin's first shadow (the hairline) inside the edge shared with the tabs. */
@@ -187,7 +187,7 @@ ${PAGE} [data-directory="over"]>.workbench-directory{display:flex}
     /* Full-bleed views can paint their own background over the inset edge. */
     &[data-flush]>.mw-side-block__body{margin:0 1px 1px;border-end-start-radius:inherit;border-end-end-radius:inherit}
     @media (pointer:fine){
-      &:not([data-folded])>header{height:auto;min-height:var(--strip-tab-h);margin-bottom:var(--frame-gap)}
+      &>header{height:auto;min-height:var(--strip-tab-h);margin-bottom:var(--frame-gap)}
     }
   }
   /* The maximized assistant keeps its own keys at the end of the strip, so a card opened over it starts under them. */
@@ -606,4 +606,13 @@ export const GLOBAL_SEARCH_CONTENT_STYLES = `
 
 /** The background tasks running or waiting, listed in their tab of the right side (side-panel.ts `.side-tasks`). */
 export const BACKGROUND_TASKS_STYLES = `
+.background-task{display:grid;gap:4px;padding:10px 8px;border-radius:9px;text-decoration:none;color:var(--ink)}
+.background-task:hover{background:var(--nav-hover)}
+.background-task-head,.background-task-command{display:flex;align-items:baseline;gap:8px}
+.background-task-title,.background-task-command code{flex:1;min-width:0;font-weight:500}
+.background-task time,.background-task-detail,.background-task-command{font-size:12px;color:var(--muted)}
+.background-task time{white-space:nowrap}
+.background-task-detail{display:grid;gap:2px}
+.background-task-command{padding:0 8px;flex-wrap:wrap}
+.background-task-detail[role=alert]:not(:empty){padding:0 8px;color:var(--red)}
 `;

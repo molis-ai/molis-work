@@ -47,7 +47,7 @@ export const SHELF_STYLES = `
   [data-shelf-stage-shell][hidden], [data-shelf-stage-shell][data-shelf] [hidden] { display: none; }
   [data-shelf-stage-shell] > [data-shelf="directory"] {
     position: relative; flex: 1; display: flex; flex-direction: column;
-    min-height: 0; overflow: hidden; padding: 6px 8px 0; background: var(--paper); color: var(--da-text);
+    min-height: 0; overflow: hidden; padding: 2px 8px 0; background: var(--paper); color: var(--da-text);
   }
   [data-shelf-stage-shell] .plugin-stage-workspace {
     position: relative; flex: none; display: flex; flex-direction: column; min-width: 0; min-height: 0;
@@ -88,6 +88,12 @@ export const SHELF_STYLES = `
       content: ""; position: absolute; bottom: 0; inset-inline: 0; height: 2px; border-radius: 2px; background: currentColor;
     }
     .shelf-tabs [data-shelf-multi] { margin-left: auto; font-size: 12px; }
+    @container shelf (min-width: 265px) and (max-width: 420px) {
+      .shelf-stage-chrome { margin-inline: 4px; }
+      .shelf-tabs { gap: 0 12px; }
+      .shelf-row:not([aria-expanded=true]) .shelf-name__stem { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; overflow-wrap: anywhere; }
+      .shelf-row .shelf-name__ext { align-self: end; }
+    }
   }
   [data-shelf] .shelf-side-op {
     position: relative; display: grid; place-items: center; width: 30px; height: 30px; flex: none;

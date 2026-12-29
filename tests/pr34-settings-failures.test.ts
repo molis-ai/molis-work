@@ -743,6 +743,7 @@ async function openAttachForm(
   t: import("node:test").TestContext,
   locale: string,
   read: (project: string, cursor?: string) => Promise<unknown>,
+  names?: () => Promise<unknown>,
 ) {
   const controls = mockPlacementForm(t);
   const { bindToTarget } = await import("../apps/workbench/src/browser/shell/placement-attach-dialogs.js");
@@ -754,12 +755,15 @@ async function openAttachForm(
     t: text, here: () => "home", panel: () => ({}), dirty() {}, draw() {},
     card(title: string, _detail: unknown, actions: Action[]) { cards.push({ title, actions }); },
     async api(path: string, body: { project_id: string; cursor?: string }) {
-      if (path === "spaces") return { spaces: [...placementSpaces, { kind: "project", project_id: "home", title: "Home" }] };
+      if (path === "spaces") return names ? names() : { spaces: [...placementSpaces, { kind: "project", project_id: "home", title: "Home" }] };
       if (path === "attach-targets") return read(body.project_id, body.cursor);
       writes.push({ path, body });
     },
   } as never, {
-    title: "Meeting notes", object: placementObject, associations: [{ type: "used_in", target: { kind: "project", project_id: "two" } }],
+    title: "Meeting notes", object: placementObject, associations: [
+      { type: "used_in", target: { kind: "project", project_id: "two" } },
+      { type: "attached", target: { kind: "attached", project_id: "home", object: { kind: "goal", id: "old" } } },
+    ],
   } as never);
   const button = (key: string) => controls.form().querySelectorAll("button").find(button => button.textContent === text(key));
   return { ...controls, text, cards, writes, button };
@@ -814,6 +818,68 @@ for (const locale of ["zh", "en", "ja"]) {
     assert.deepEqual(page.writes, [{ path: "attach", body: {
       object: placementObject, project_id: "home", target: { kind: "goal", id: "b" }, mode: "fixed",
     } }]);
+  });
+}
+
+test("UXP-13 attachment: the target owner reports links added or removed since the detail was opened", async t => {
+  const page = await openAttachForm(t, "zh", async project => {
+    const response = attachPage([project === "home" ? "old" : "new"]);
+    response.kinds[0]!.targets[0]!.current = project === "two";
+    return response;
+  });
+  const linked = page.text("workbench.placement.already-linked");
+  const rows = page.form().querySelectorAll('input[name="target"]').map(input => input.closest("label")!.textContent);
+  assert.deepEqual(rows.filter(row => row.includes(linked)).map(row => row.includes("new  # | 🔵")), [true]);
+  assert.deepEqual(page.writes, []);
+});
+
+test("UXP-13 attachment: recovering missing locations keeps an explicit choice between same-name targets", async t => {
+  const loaded = Promise.withResolvers<unknown>();
+  let attempts = 0;
+  const reads: string[] = [];
+  const page = await openAttachForm(t, "ja", async project => {
+    reads.push(project);
+    return attachPage(["same"]);
+  }, async () => {
+    if (!attempts++) throw makeError("offline");
+    return loaded.promise;
+  });
+  assert.ok(page.form().textContent.includes(page.text("workbench.placement.location-unavailable")));
+  assert.ok(!page.form().querySelectorAll('input[name="target"]').some(input => input.checked));
+  await page.submit();
+  assert.deepEqual(page.writes, []);
+  page.button("common.control.retry")!.click();
+  page.select("two|goal|same");
+  page.select("fixed");
+  loaded.resolve({ spaces: [...placementSpaces, { kind: "project", project_id: "home", title: "Home" }] });
+  await flush();
+  assert.deepEqual(reads, ["home", "two"]);
+  assert.ok(!page.form().textContent.includes(page.text("workbench.placement.location-unavailable")));
+  const selected = page.form().querySelectorAll('input[name="target"]').filter(input => input.checked);
+  assert.equal(selected.length, 1);
+  assert.ok(selected[0]!.closest("label")!.textContent.includes(page.text("workbench.placement.project-name", { name: "two" })));
+  await page.submit();
+  assert.deepEqual(page.writes, [{ path: "attach", body: {
+    object: placementObject, project_id: "two", target: { kind: "goal", id: "same" }, mode: "fixed",
+  } }]);
+});
+
+for (const explicit of [false, true]) {
+  test("UXP-13 attachment: a second identical label clears only the untouched default, explicit=" + explicit, async t => {
+    const page = await openAttachForm(t, "en", async (project, cursor) => {
+      if (project !== "home") return attachPage([]);
+      const response = attachPage([cursor ? "second" : "first"], cursor ? null : "p2");
+      response.kinds[0]!.targets[0]!.title = "Roadmap";
+      return response;
+    });
+    if (explicit) page.select("home|goal|first");
+    page.button("workbench.placement.load-more")!.click();
+    await flush();
+    assert.equal(page.form().querySelectorAll('input[name="target"]').length, 2);
+    await page.submit();
+    assert.deepEqual(page.writes, explicit ? [{ path: "attach", body: {
+      object: placementObject, project_id: "home", target: { kind: "goal", id: "first" },
+    } }] : []);
   });
 }
 

@@ -13,6 +13,7 @@ import {
   ghostButton,
   inputModeFieldset,
   openPlacementDialog,
+  titledNode,
   type PlacementCtx,
 } from "./placement-dialog-dom.js";
 
@@ -271,21 +272,22 @@ export async function bindToTarget(env: PlacementCtx, view?: PlacementDescriptio
       .map((link) => link.target.project_id),
     here(),
   ].filter((id, index, all) => id && all.indexOf(id) === index);
-  let spaces: PlacementSpaceView[] = [];
+  const lifetime = new AbortController();
+  const readNames = async () => (await api<{ spaces: PlacementSpaceView[] }>("spaces", undefined, null, lifetime.signal)).spaces;
+  let spaces: PlacementSpaceView[] | undefined;
   try {
-    spaces = (await api<{ spaces: PlacementSpaceView[] }>("spaces")).spaces || [];
+    spaces = await readNames();
   } catch {
-    spaces = [];
+    // A project list can fail even though its targets are readable. Offer a retry alongside them.
   }
   const nameOf = (projectId: string) => {
-    const space = spaces.find((entry) => entry.project_id === projectId);
+    const space = spaces?.find((entry) => entry.project_id === projectId);
     return !space
       ? ""
       : space.kind === "personal"
         ? readText("workbench.placement.personal-space")
         : readText("workbench.placement.project-name", { name: space.title });
   };
-  const lifetime = new AbortController();
   const initial = await loadInitialAttachTargets(env, view!, home, places, lifetime.signal);
   if (!initial) return;
   const { found, continuations, add, load, failed } = initial;
@@ -299,29 +301,36 @@ export async function bindToTarget(env: PlacementCtx, view?: PlacementDescriptio
     return;
   }
   const key = (target: Target) => [target.project_id, target.kind, target.id].join("|");
-  const bound = new Set(
-    view!.associations
-      .filter(
-        (link): link is typeof link & { target: Extract<typeof link.target, { kind: "attached" }> } =>
-          link.type === "attached",
-      )
-      .map((link) => [link.target.project_id, link.target.object.kind, link.target.object.id].join("|")),
-  );
   const several = places.length > 1,
     kinds = failed.size > 0 || new Set([...found.map((t) => t.kind), ...continuations.map((p) => p.target_kind)]).size > 1;
-  const row = (target: Target) =>
-    choiceRow(
-      "target",
-      key(target),
-      kinds ? target.noun + " · " + target.title : target.title,
-      [
-        several ? nameOf(target.project_id) : "",
-        bound.has(key(target)) ? readText("workbench.placement.already-linked") : "",
-      ]
-        .filter(Boolean)
-        .join(" · "),
-      target === found[0],
-    );
+  const title = (target: Target) => kinds ? target.noun + " · " + target.title : target.title;
+  const detail = (target: Target) => [
+    several ? nameOf(target.project_id) : "",
+    target.current ? readText("workbench.placement.already-linked") : "",
+  ].filter(Boolean).join(" · ");
+  const showNames: (() => void)[] = [];
+  let defaultChoice: HTMLInputElement | undefined;
+  const row = (target: Target) => {
+    const first = found[0]!;
+    const label = choiceRow("target", key(target), title(target), detail(target), target === first);
+    if (target === first) {
+      const input = label.querySelector("input")!;
+      defaultChoice = input;
+      const chose = () => { defaultChoice = undefined; };
+      input.addEventListener("click", chose);
+      input.addEventListener("change", chose);
+    } else if (defaultChoice?.checked && title(target) === title(first) && detail(target) === detail(first)) {
+      // The same label may arrive on a later page. Clear only an untouched default.
+      defaultChoice.checked = false;
+    }
+    if (several && !spaces) showNames.push(() => {
+      const text = label.querySelector("span")!;
+      text.querySelector("small")?.remove();
+      const line = detail(target);
+      if (line) text.append(titledNode("small", line));
+    });
+    return label;
+  };
   const more = ghostButton(readText("workbench.placement.load-more"));
   more.hidden = !continuations.length;
   more.onclick = async () => {
@@ -345,15 +354,34 @@ export async function bindToTarget(env: PlacementCtx, view?: PlacementDescriptio
     }
   };
   const body: HTMLElement[] = [...found.map(row), more, inputModeFieldset(readText)];
-  if (failed.size) {
+  const offerRetry = (message: string, reload: () => Promise<void>) => {
     const note = domNode("div", undefined, "placement-dialog-note");
     const retry = ghostButton(readText("common.control.retry"));
     note.setAttribute("role", "status");
-    note.append(domNode("span", readText("workbench.placement.targets-unread")), retry);
+    retry.setAttribute("aria-label", retry.textContent + " · " + message);
+    note.append(domNode("span", message), retry);
     body.unshift(note);
     retry.onclick = async () => {
       if (retry.disabled) return;
       retry.disabled = true;
+      try {
+        await reload();
+        if (!lifetime.signal.aborted) note.remove();
+      } catch (error) {
+        if (!lifetime.signal.aborted) card(message, error, [], "error");
+      } finally {
+        retry.disabled = false;
+      }
+    };
+  };
+  if (several && !spaces) {
+    offerRetry(readText("workbench.placement.location-unavailable"), async () => {
+      spaces = await readNames();
+      if (!lifetime.signal.aborted) for (const show of showNames) show();
+    });
+  }
+  if (failed.size) {
+    offerRetry(readText("workbench.placement.targets-unread"), async () => {
       for (const project of failed.keys()) {
         try {
           const added = await load(project);
@@ -366,10 +394,8 @@ export async function bindToTarget(env: PlacementCtx, view?: PlacementDescriptio
         }
       }
       more.hidden = !continuations.length;
-      retry.disabled = false;
-      if (!failed.size) note.remove();
-      else card(readText("workbench.placement.couldn-t-read-targets"), failed.values().next().value, [], "error");
-    };
+      if (failed.size) throw failed.values().next().value;
+    });
   }
   const where =
     home === PERSONAL_SPACE_PROJECT_ID

@@ -6,9 +6,9 @@ import { runBackgroundWork } from "@molis-ai/molis-work-host-base";
 import { isAbortError } from "@molis-ai/molis-work-plugin-sdk/execution";
 import type { AgentHost, AgentStartAuthority } from "@molis-ai/molis-work-service-agent-host";
 import type { MemoryService } from "@molis-ai/molis-work-service-memory";
-import { changeIdentity } from "../change-undos.js";
-import { WorkExecutor, type ExecutorControl } from "../work-executor.js";
-import type { ExecutorHanded } from "./assistant-action-policy.js";
+import { changeIdentity } from "./change-undos.js";
+import { WorkExecutor, type ExecutorControl } from "./work-executor.js";
+import type { ExecutorHanded } from "./assistant-executor.js";
 import { ASSISTANT_DELEGATED_ROLE_ID, ASSISTANT_ROLE_ID, assistantRoleOf } from "./assistant-agent.js";
 import type { AssistantContinuations } from "./assistant-continuations.js";
 import type { AssistantDelegations } from "./assistant-delegation.js";
@@ -20,13 +20,13 @@ import type { AssistantMemoryBridge } from "./assistant-memory-bridge.js";
 import type { AssistantNotices } from "./assistant-notices.js";
 import { doubtfulStep } from "./assistant-present.js";
 import type { AssistantRoundMaterials } from "./assistant-round-materials.js";
-import { assertSendCurrent, conversationOf, ownerOf, RUNTIME, sessionRef, type AssistantServicePorts } from "./assistant-service-shared.js";
+import { assertSendCurrent, conversationOf, ownerOf, RUNTIME, sessionRef, type AssistantServicePorts, type AssistantHostParts } from "./assistant-service-shared.js";
 import type { AssistantStore, StoredRound, StoredWork } from "./assistant-store.js";
 import type { AssistantWorkReads } from "./assistant-work-reads.js";
 
 export { reportTurn } from "./assistant-dispatch-rounds.js";
 
-export type AssistantDispatchLinks = Pick<AssistantWorkReads, "summary"> & Pick<AssistantRoundMaterials, "roundMaterials"> & Pick<AssistantMemoryBridge, "memoryForRound" | "keepRemembering"> & Pick<AssistantNotices, "notice"> & { continuations: Pick<AssistantContinuations, "waiting" | "withdraw" | "watch">; delegations: Pick<AssistantDelegations, "dispatches" | "slots"> };
+export type AssistantDispatchLinks = Pick<AssistantHostParts, "replyLanguage"> & Pick<AssistantWorkReads, "summary"> & Pick<AssistantRoundMaterials, "roundMaterials"> & Pick<AssistantMemoryBridge, "memoryForRound" | "keepRemembering"> & Pick<AssistantNotices, "notice"> & { continuations: Pick<AssistantContinuations, "waiting" | "withdraw" | "watch">; delegations: Pick<AssistantDelegations, "dispatches" | "slots"> };
 
 /**
  * Who runs a work's rounds and how one starts: the Assistant's own round, or, for a part another plugin took, one in that

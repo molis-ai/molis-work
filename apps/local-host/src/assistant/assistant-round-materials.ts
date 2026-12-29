@@ -25,12 +25,11 @@ import { skillSelectionKey } from "@molis-ai/molis-work-plugin-sdk/skill-ref";
 import { describeObjects } from "./assistant-present.js";
 import type { AssistantWorkReads } from "./assistant-work-reads.js";
 import type { AssistantMemoryBridge } from "./assistant-memory-bridge.js";
-import type { KnowledgeDispatchControl, PreparedKnowledgeCatalog } from "../knowledge-actions.js";
-import { hostLog } from "@molis-ai/molis-work-host-base";
-import { webLanguage, type WebLocale } from "../web-locale.js";
+import { hostLog, platformLanguage } from "@molis-ai/molis-work-host-base";
+import type { UiLanguageTag } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { PartitionId } from "@molis-ai/molis-work-contracts/platform/partition-scope";
-import { KNOWLEDGE_PROVIDER_ID, knowledgeActions, knowledgeCatalogText } from "@molis-ai/molis-work-contracts/services/knowledge";
-import { directEligible, UNDONE_TITLE, undoneSince, undoneText } from "../change-undos.js";
+import { KNOWLEDGE_PROVIDER_ID, knowledgeActions, knowledgeCatalogText, type KnowledgeDispatchControl, type PreparedKnowledgeCatalog } from "@molis-ai/molis-work-contracts/services/knowledge";
+import { directEligible, UNDONE_TITLE, undoneSince, undoneText } from "./change-undos.js";
 import { AGENT_QUESTION_UNAVAILABLE_KEYS, type AgentPendingQuestion } from "@molis-ai/molis-work-contracts/services/agent-interaction";
 import {
   connectorAuthorizationInitiator, connectorAuthorizationStatus, connectorManagementActions, pendingConnectorAuthorizationsForSession,
@@ -150,9 +149,9 @@ function assistantMethods(methods: readonly AssistantMethod[], materials: readon
 const WEEKDAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"] as const;
 
 /** The day of the week in the round's zone, and the day the person's language starts its week on (unknown without one). */
-function dayOfWeek(now: Date, zone: string, locale: WebLocale | undefined): { weekday: string; week_starts_on?: string } {
+function dayOfWeek(now: Date, zone: string, locale: UiLanguageTag | undefined): { weekday: string; week_starts_on?: string } {
   const today = new Date(`${localDate(now, zone)}T00:00:00Z`).getUTCDay() || 7;
-  return { weekday: WEEKDAYS[today - 1]!, ...(locale ? { week_starts_on: WEEKDAYS[firstDayOfWeek(webLanguage(locale)?.intl ?? locale) - 1]! } : {}) };
+  return { weekday: WEEKDAYS[today - 1]!, ...(locale ? { week_starts_on: WEEKDAYS[firstDayOfWeek(platformLanguage(locale)?.intl ?? locale) - 1]! } : {}) };
 }
 
 type AssistantRoundMaterialsLinks = Pick<AssistantWorkReads, "workObjects" | "related" | "methods" | "readRole" | "readSkills"> & Pick<AssistantMemoryBridge, "memoryTools" | "memoryUnread" | "remembering"> & { jobs: Pick<AssistantJobs, "material">; delegations: Pick<AssistantDelegations, "dispatches"> };

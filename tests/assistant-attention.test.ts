@@ -16,7 +16,7 @@ installHostUiText();
 import { installHostUiText } from "@molis-ai/molis-work-app-local-host";
 import { LocalHost } from "@molis-ai/molis-work-app-local-host/testing";
 import { AssistantStore } from "@molis-ai/molis-work-app-local-host/testing";
-import { AssistantService } from "../apps/local-host/dist/assistant/assistant-service.js";
+import { HostAssistantService as AssistantService } from "../apps/local-host/dist/assistant/assistant-host-service.js";
 import { assistantRoundActions } from "@molis-ai/molis-work-app-local-host/testing";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { ASSISTANT_FOLLOW_UP_ACTIONS, registerAssistantRuleActions } from "../apps/local-host/dist/assistant/assistant-line-actions.js";
@@ -100,7 +100,7 @@ test("RAC-1602 RAC-1603: adding a timed round outside a work and removing anothe
     const actions = new ActionService();
     const store = new AssistantStore(new DatabaseSync(":memory:"));
     const service = new AssistantService(store, { personalSpace, host: async () => { throw new Error("not used"); }, authority: async () => { throw new Error("not used"); } }, "web-user");
-    registerAssistantRuleActions(actions, () => service, home);
+    registerAssistantRuleActions(actions, () => service);
     const person = { actor_id: "web-user", project_id: null, audience: "agent" as const, principal: { kind: "assistant" as const }, permissions: [] };
     // RAC-1602: a person, or an MCP client, calls "add a timed round" outside a work; the handler refuses before touching the service.
     const addError = await actions.invoke(person, ASSISTANT_FOLLOW_UP_ACTIONS.add, { text: "提醒我看一眼", at: new Date(Date.now() + 3_600_000).toISOString(), label: "一小时后" })

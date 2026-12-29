@@ -5,7 +5,7 @@ import { mainlineItemActions, WORK_ITEM_KIND } from "@molis-ai/molis-work-contra
 import type { RelationsFindRequest, RelationSuggestRequest } from "@molis-ai/molis-work-contracts/services/relations";
 import { openHomeBlockDatabase } from "@molis-ai/molis-work-storage";
 import { decideRelation, findRelations, suggestRelation, undoRelation, withdrawRelation } from "@molis-ai/molis-work-service-mainline";
-import { ASSISTANT_HOME_TABLES } from "../../apps/local-host/dist/assistant/assistant-store.js";
+import { ASSISTANT_HOME_TABLES } from "../../apps/local-host/dist/assistant/assistant-tables.js";
 import { relationCheck, type RelationCheckPorts } from "../../apps/local-host/dist/relation-check.js";
 import { relationPorts } from "../../apps/local-host/dist/relation-ports.js";
 import { mainlineRig, NOTES_PLUGIN_ID, notesPlugin } from "./mainline-items-plugin.js";

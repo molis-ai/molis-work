@@ -4,8 +4,8 @@ import { assistantScheduledActions, type AssistantScheduledRunInput, type Assist
 import { assistantErrors, whenThere } from "./assistant-errors.js";
 import { hostedOutcome, openHostedWork, type HoldFolder, type HostedPorts } from "./assistant-hosted.js";
 import { workPartition } from "./assistant-service-shared.js";
-import { declaredChannel } from "../notifications/plugins.js";
-import { AGENT_RUN_PERMISSION } from "../plugin-callers.js";
+import { declaredChannel } from "@molis-ai/molis-work-service-notifications";
+import { AGENT_RUN_PERMISSION } from "@molis-ai/molis-work-contracts/platform/plugin";
 
 export interface ScheduledWorks {
   run(input: AssistantScheduledRunInput, project: LocalHostProjectReference, caller: ActionExecutionContext, holdFolder: HoldFolder): Promise<{ work_id: string }>;

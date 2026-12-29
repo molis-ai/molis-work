@@ -1,3 +1,4 @@
+export { declaredAndHeld, handedOver } from "./handed-over.js";
 export { approvalRequiresPerson, PROJECT_APPROVALS_JOURNAL, PROJECT_APPROVALS_SCHEMA_SQL, projectApprovalReplica, projectApprovalRules } from "./project-approvals.js";
 export {
   approvalOutcomeCollection, approvalOutcomesFromFacts, assertApprovalOutcomeHistory, decisionOwnerMatches, PLUGIN_CONSUMED_DECISIONS_SCHEMA_SQL,

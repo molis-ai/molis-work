@@ -5,7 +5,7 @@ import type { MainlineContentEntryView, MainlineViewResponse } from "../mainline
 
 /** What waits on the person and what is under way, as this window last read it: the bar at the bottom, its cards and this page show the one state. */
 export interface MattersLine {
-  read(): { readonly events: readonly WorkLineEvent[]; readonly tasks: readonly BackgroundTaskRow[]; readonly putOffs: readonly NotificationPutOff[]; readonly ready: boolean };
+  read(): { readonly events: readonly WorkLineEvent[]; readonly tasks: readonly BackgroundTaskRow[]; readonly putOffs: readonly NotificationPutOff[]; readonly state: "loading" | "ready" | "error" };
   /** The tasks that ask the person something they put off: they do not count as waiting for them now. */
   quiet(): readonly BackgroundTaskRow[];
   /** What stopped for the person with no task behind it, but for what they put off. */

@@ -2,7 +2,7 @@ import { materialErrors, materialWorkerRefusal } from "./material-text-core.js";
 import { badDocument, isCompoundFile } from "./office-binary/compound-file.js";
 import { extractBinaryOffice } from "./office-binary/index.js";
 import { archiveOverLimit, OFFICE_ARCHIVE_LIMITS, OoxmlExtractionError } from "./ooxml-archive.js";
-import { checkOfficeArchive, extractOoxmlText } from "./ooxml-extract.js";
+import { checkOfficeArchive, extractOoxmlText, readPresentationSlide } from "./ooxml-extract.js";
 import { readFileSync } from "node:fs";
 import { parentPort, workerData } from "node:worker_threads";
 import { parseOffice, type OfficeParserConfig } from "officeparser";
@@ -35,13 +35,17 @@ async function readOffice(bytes: Buffer, declared: string, plain: boolean): Prom
     decompressionLimits: { maxUncompressedBytes: OFFICE_ARCHIVE_LIMITS.maxExpandedBytes, maxZipEntries: OFFICE_ARCHIVE_LIMITS.maxEntries },
   });
   const converted = await ast.to("md", { generateIds: false, includeFormatting: false, mdConfig: { fallbackToHtml: false, dialect: "github" } });
-  // The Markdown generator always writes the document's metadata as YAML front matter; the title is the import's, the rest is noise.
-  return String(converted.value).replace(/^---\n[\s\S]*?\n---\n+/u, "").replace(/^(?:---\n+)+/u, "").trim();
+  // OfficeParser omits the YAML block for an untitled deck. A slide divider is followed by a blank
+  // line, not a metadata field. Treating the next divider as the closing fence loses slide one.
+  return String(converted.value).replace(/^---\n(?=[^\n:]+: )[\s\S]*?\n---\n+/u, "").replace(/^(?:---\n+)+/u, "").trim();
 }
 
 try {
   const bytes = typeof workerData.path === "string" ? readFileSync(workerData.path) : Buffer.from(workerData.bytes as Uint8Array);
-  parentPort!.postMessage({ result: { text: await readOffice(bytes, workerData.type, workerData.plain === true) } });
+  const result = workerData.slide && workerData.type === "pptx" && !isCompoundFile(bytes)
+    ? readPresentationSlide(bytes, workerData.slide)
+    : { text: await readOffice(bytes, workerData.type, workerData.plain === true) };
+  parentPort!.postMessage({ result });
 } catch (error) {
   parentPort!.postMessage(materialWorkerRefusal(!(error instanceof OoxmlExtractionError) ? error
     : archiveOverLimit(error) ? materialErrors.too_large("Office archive exceeds its limits", { key: "workbench.material.error.split" })

@@ -8,7 +8,7 @@ import { mainlineItemActions, WORK_ITEM_KIND } from "@molis-ai/molis-work-contra
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { ASSISTANT_CONVERSATION_ACTIONS, ASSISTANT_WORK_LINE_ACTIONS, answeredNotes, assistantWorkLineRegistration, keepMade, lineOrder, matterEvidence, readPersonPath, workItemOf, type AssistantWorkLineSource } from "../apps/local-host/dist/assistant/assistant-work-line.js";
 import { AssistantOutcomes } from "../apps/local-host/dist/assistant/assistant-outcomes.js";
-import { directEligible } from "../apps/local-host/dist/change-undos.js";
+import { directEligible } from "../apps/local-host/dist/assistant/change-undos.js";
 import { BACKGROUND_PLUGIN_ID, backgroundPlugin, type BackgroundPlugin } from "./fixtures/home-background-plugin.js";
 import { mainlineRig, notesPlugin } from "./fixtures/mainline-items-plugin.js";
 

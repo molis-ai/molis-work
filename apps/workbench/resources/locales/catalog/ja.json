@@ -1158,7 +1158,7 @@
     "workbench.catalog-board.wb.fn-cap-overflow-end": "収まらない · 右に続きあり",
     "workbench.catalog-board.wb.fn-cap-overflow-mid": "中央へスクロール · 両端フェード",
     "workbench.catalog-board.wb.fn-cap-rtl": "右から左",
-    "workbench.catalog-board.wb.fn-cap-stream-2": "ストリーミング文字 · 2px（採用）",
+    "workbench.catalog-board.wb.fn-cap-stream-2": "文字が流れるように表示 · 320 ミリ秒",
     "workbench.catalog-board.wb.fn-cap-stream-6": "ストリーミング文字 · 6px（上限比較）",
     "workbench.catalog-board.wb.fn-copy-fail": "コピー（失敗）",
     "workbench.catalog-board.wb.fn-copy-ok": "コピー",

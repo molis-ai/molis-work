@@ -174,6 +174,33 @@ test("91B-3 Diff: the change pinned last is shown, the others are one press away
     assert.equal(await evaluate("document.documentElement.scrollWidth <= innerWidth"), true);
     await page.viewport(1440, 900);
     await waitFor("!!document.querySelector('.mw-diff-split')");
+
+    // Every third line changes. The 43rd line is unchanged but has 14 extra rows above it in one column.
+    const sample = (side: string) => Array.from({ length: 120 }, (_, i) => (i % 3 === 1 ? side : "same") + " row " + (i + 1));
+    await pin(sample("before"), "before");
+    await pin(sample("after"), "after");
+    await click("[data-companion-refresh]");
+    await waitFor("document.querySelectorAll('.mw-diff-split > li').length === 120 && document.querySelector('.mw-diff-split').textContent.includes('after row 2')");
+    const pane = "document.querySelector('[data-companion-list]')";
+    const marker = "[...document.querySelectorAll('.mw-diff-after')].find(cell => cell.textContent === '43').parentElement";
+    const offset = `${marker}.getBoundingClientRect().top - ${pane}.getBoundingClientRect().top`;
+    await evaluate(`new Promise(done => {
+      ${pane}.addEventListener('scroll', () => done(true), { once: true });
+      ${pane}.scrollTop += ${offset} + 5;
+    })`);
+    const stayed = async () => {
+      assert.ok((await evaluate<string>(`${marker}.textContent`)).includes("same row 43"));
+      assert.ok(Math.abs(await evaluate<number>(offset) + 5) <= 1);
+    };
+    await stayed();
+    await page.viewport(390, 844);
+    await waitFor("document.querySelectorAll('.mw-diff-rows > li').length === 160");
+    await stayed();
+    await page.viewport(1440, 900);
+    await waitFor("document.querySelectorAll('.mw-diff-split > li').length === 120");
+    await stayed();
+    await evaluate(`${pane}.scrollTop = 0`);
+
     // In one column already, nothing is redrawn when the room goes: the choice that no longer fits goes all the same.
     await click("[data-diff-layout=unified]");
     await waitFor("!document.querySelector('.mw-diff-split')");

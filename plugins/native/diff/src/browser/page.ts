@@ -29,6 +29,35 @@ const HELD = { snapshots: "diff.sides.held-snapshots", "change-set": "diff.sides
 const waitingForSnapshots = (view: DiffView): boolean => view.phase === "waiting" && (view.group === null || view.group === "snapshots");
 const readySources = (state: StateAnswer): readonly DiffSource[] => (state.sources ?? []).filter(source => source.ready);
 const comparisonKey = (answer: StateAnswer | undefined): string => JSON.stringify([answer?.view.group, answer?.view.before, answer?.view.after]);
+
+/** A resize can wrap the title and the old columns before we redraw. Remember the line as the reader scrolls. */
+function readingLine(body: HTMLElement, pane: HTMLElement) {
+  if (!pane.scrollTop) return;
+  const list = body.querySelector(".mw-diff-rows");
+  if (!list) return;
+  const top = pane.getBoundingClientRect().top;
+  const box = list.getBoundingClientRect();
+  if (box.top >= top || box.bottom <= top) return;
+  const at = (y: number) => document.elementsFromPoint(box.left + box.width / 2, y + 0.5).find(node => node.parentElement === list);
+  const first = at(top);
+  const row = first?.classList.contains("mw-diff-fold") ? at(first.getBoundingClientRect().bottom) : first;
+  if (!row) return;
+  const after = row.querySelector(".mw-diff-after")?.textContent;
+  const number = after || row.querySelector(".mw-diff-before")?.textContent;
+  if (number) return { number, side: after ? ".mw-diff-after" : ".mw-diff-before", offset: row.getBoundingClientRect().top - top };
+}
+
+/** A replacement takes two rows in one column and one row side by side. Keep the line in view even if it now wraps less. */
+function restoreLine(body: HTMLElement, pane: HTMLElement, line: NonNullable<ReturnType<typeof readingLine>>) {
+  for (const cell of body.querySelectorAll(line.side)) {
+    if (cell.textContent !== line.number) continue;
+    const rect = cell.parentElement!.getBoundingClientRect();
+    const offset = line.offset <= -rect.height ? 0 : line.offset;
+    pane.scrollTop += rect.top - pane.getBoundingClientRect().top - offset;
+    break;
+  }
+}
+
 /** The shown change as a patch to paste elsewhere; empty when the two sides are the same. */
 const patchOf = (view: DiffView): string => view.after ? unifiedPatch(view.rows, { path: view.after.path, created: view.created, removed: view.removed }) : "";
 
@@ -107,6 +136,9 @@ export function diffPage(host: Host): void {
   let read = 0, view: AbortSignal | undefined, index = 0, chosen: DiffInputGroup | undefined;
   let layout: DiffMode = readStoredText(LAYOUT_KEY) === "split" ? "split" : "unified", shown: (StateAnswer & { index: number }) | undefined, drawn = "", tools: HTMLElement | undefined;
   const opened = new Set<string>();
+  const pane = root.querySelector<HTMLElement>("[data-companion-list]");
+  let line: ReturnType<typeof readingLine>, drawnMode: DiffMode | undefined;
+  if (pane) lifetime.listen(pane, "scroll", () => { line = readingLine(body, pane); });
 
   const narrow = () => window.innerWidth < SPLIT_FROM;
   const paintTools = () => {
@@ -122,8 +154,12 @@ export function diffPage(host: Host): void {
     const switcher = renderSources(readySources(shown).map(source => source.group), shown.view.group);
     if (sources.innerHTML !== switcher) sources.innerHTML = switcher;
     sources.hidden = !switcher;
-    const html = drawComparison(shown.view, narrow() ? "unified" : layout, shown.sources);
+    const mode = narrow() ? "unified" : layout;
+    const html = drawComparison(shown.view, mode, shown.sources);
     if (html === drawn) { paintTools(); return; }
+    if (!drawn) line = undefined;
+    const switching = drawnMode !== mode;
+    drawnMode = mode;
     drawn = html;
     body.innerHTML = html;
     body.querySelectorAll<HTMLElement>("[data-change-index]").forEach(button => {
@@ -139,6 +175,7 @@ export function diffPage(host: Host): void {
     }
     paintTools();
     bar.append(tools);
+    if (switching && line && pane) restoreLine(body, pane, line);
   };
 
   const load = (refreshSignal?: AbortSignal): Promise<void> => work.track(async () => {

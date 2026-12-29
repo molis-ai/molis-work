@@ -274,21 +274,27 @@ async function loadCalendar(ctx: EntryCtx, signal: AbortSignal): Promise<void> {
   }
 }
 
-async function openEntry(ctx: EntryCtx, id: string): Promise<void> {
-  const { state, host } = ctx;
-  const entry = state.occurrences.find((occurrence) => occurrence.id === id);
-  if (!entry) return;
-  state.draft = buildDraft(entry, state.selected);
-  if (entry.series_id) {
-    const { series } = await call<{ series: JellySeries }>(host, "jelly.item.get", { id: entry.series_id });
-    if (series && state.draft?.occurrence?.id === id) {
-      const untouched = written(state.draft) === state.draft.opened;
-      state.draft.series = series;
-      state.draft.rule = series.rule;
-      state.draft.zone = series.time_zone;
-      if (untouched) state.draft.opened = written(state.draft);
+export function createEntryOpener(state: Pick<JellyState, "occurrences" | "selected" | "draft" | "tab">,
+  signal: AbortSignal, read: (id: string) => Promise<{ series?: JellySeries }>) {
+  let opening = 0;
+  async function openEntry(id: string): Promise<void> {
+    const request = ++opening;
+    const entry = state.occurrences.find(occurrence => occurrence.id === id);
+    if (!entry || state.draft) return;
+    const draft = buildDraft(entry, state.selected);
+    if (entry.series_id) {
+      // An empty rule on a saved series means the person chose to stop it. Never publish a draft while its rule is still unknown.
+      const { series } = await read(entry.series_id);
+      if (request !== opening || signal.aborted || state.tab !== "calendar" || state.draft) return;
+      if (!series) throw new Error(uiText.text("jelly.error.series-missing"));
+      draft.series = series;
+      draft.rule = series.rule;
+      draft.zone = series.time_zone;
+      draft.opened = written(draft);
     }
+    state.draft = draft;
   }
+  return { openEntry, draftFor: (entry: JellyOccurrence | null, day = state.selected) => { opening++; return buildDraft(entry, day); } };
 }
 
 function repeatRequest(draft: Draft): string {
@@ -602,7 +608,7 @@ function createEntryOps(deps: Omit<EntryCtx, "calendarSeq" | "adding" | "pending
   const ctx: EntryCtx = { ...deps, calendarSeq: 0, adding: false, pendingToggles: 0, toggling: new Set() };
   return {
     loadCalendar: (signal: AbortSignal) => loadCalendar(ctx, signal),
-    openEntry: (id: string) => openEntry(ctx, id),
+    ...createEntryOpener(ctx.state, ctx.host.scope.signal, id => call(ctx.host, "jelly.item.get", { id })),
     saveEntry: () => saveEntry(ctx),
     undo: (rows: JellyRestoreReceipt) => undoRows(ctx, rows),
     deleteEntry: (entry: JellyOccurrence) => deleteEntry(ctx, entry),
@@ -756,7 +762,7 @@ export function mountJelly(host: JellyHost): void {
     paint: painter.paint, paintStatus: notes.paintStatus,
     loadNotes: notes.loadNotes, reloadNote: notes.reloadNote, queueSave: notes.queueSave,
     saveNote: notes.saveNote, openNote: notes.openNote, deleteNote: notes.deleteNote,
-    draftFor: (entry, day = state.selected) => buildDraft(entry, day),
+    draftFor: entries.draftFor,
     openEntry: entries.openEntry, readForm: () => readDraftForm(state.draft, view),
     saveEntry: () => work.press(view.querySelector<HTMLButtonElement>("[data-jelly-save]"), entries.saveEntry),
     closePanel: painter.closePanel, openRepeat: () => repeat.open(painter.refuse), closeRepeat: repeat.close, changePicked: entries.changePicked, deleteEntry: entries.deleteEntry, toggleDone: entries.toggleDone,

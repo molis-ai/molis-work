@@ -6,6 +6,8 @@ import test, { type TestContext } from "node:test";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { createJellyActionHandlers, jellyManifest, jellyActions as a } from "@molis-ai/molis-work-plugin-jelly";
 import { createIsolatedPluginHarness } from "@molis-ai/molis-work-test-kit";
+import { createEntryOpener } from "../plugins/native/jelly/src/browser/client.js";
+import type { Draft } from "../plugins/native/jelly/src/browser/util.js";
 import { openJellyStore } from "./fixtures/plugin-home-stores.js";
 
 function calendar(t: TestContext) {
@@ -114,4 +116,37 @@ test("a failure to save the single occurrence also rolls back the earlier cut an
   ]);
   const { item } = await call.invoke(a.stopSeries, { ...request, patch: {} });
   assert.deepEqual((await reopen()).map(row => row.id), [series.id + "@" + start, item.id]);
+});
+
+test("JRE-01 a pending or failed series read never makes an editable single entry, and a late read cannot replace another draft", async t => {
+  const { call, reopen } = calendar(t);
+  const { series } = await call.invoke(a.createSeries, { series: { title: "排班", start_date: start, time_zone: "Asia/Tokyo", rule: daily } });
+  const occurrences = await reopen();
+  const state = { tab: "calendar" as const, selected: start, occurrences: [...occurrences], draft: null as Draft | null };
+  let gate = Promise.withResolvers<void>();
+  const page = createEntryOpener(state, t.signal, async id => {
+    await gate.promise;
+    return call.invoke(a.item, { id });
+  });
+  const draft = () => state.draft;
+  const first = page.openEntry(occurrences[0]!.id);
+  gate.reject(new Error("read failed"));
+  await assert.rejects(first, /read failed/);
+  assert.equal(draft(), null, "repainting after failure cannot expose a form that stops the series");
+  gate = Promise.withResolvers<void>();
+  const late = gate, pending = page.openEntry(occurrences[0]!.id);
+  assert.equal(draft(), null, "a refresh during the read cannot expose a half-loaded entry");
+  gate = Promise.withResolvers<void>();
+  gate.resolve();
+  await page.openEntry(occurrences[1]!.id);
+  const active = draft();
+  assert.ok(active);
+  assert.deepEqual(active.rule, series.rule);
+  assert.equal(active.zone, "Asia/Tokyo");
+  active.title = "未保存的标题";
+  late.resolve();
+  await pending;
+  assert.equal(draft()?.title, "未保存的标题");
+  assert.equal(draft()?.occurrence?.id, occurrences[1]!.id);
+  assert.deepEqual(await reopen(), occurrences);
 });

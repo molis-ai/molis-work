@@ -8,3 +8,9 @@
 - 复用 SDK 的日期、请求、写入通知及原有提示，不加弹窗、不改授权。失败保留草稿。没有引入新库表、外部服务和迁移。
 
 用 pnpm --filter @molis-ai/molis-work-plugin-jelly run build 和 node scripts/run-tests.mjs tests/jelly-repeat-change.test.ts 验证。覆盖跨窗口编辑、请求重放、首日不匹配、提交失败、冲突及重开数据库。CI 的 tests/jelly-actions.e2e.test.ts 核对定时单次日程改重复前的时区和保存后的实际发生日。
+
+## 页面打开重复日程的验收
+
+1. **JRE-01** 日历里的一次日程只有在读到所属系列和规则后才能编辑。原先规则读取中或失败后，刷新会把半成品画成「不重复」，保存标题就会截断系列。打开失败时沿用已有错误提示，允许重开。较晚返回的读取不能覆盖后来打开的另一份草稿。只有本人在已读的系列里选择停止，保存才调用停止操作。不新增确认、不更改权限、动作或存储。
+
+用 `node scripts/run-tests.mjs --fail-on-all-skipped tests/jelly-repeat-change.test.ts` 在隔离日历上核对加载中、读取失败、重开、切换及明确停止后的撤销。

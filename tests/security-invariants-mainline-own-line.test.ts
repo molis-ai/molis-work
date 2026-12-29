@@ -2,6 +2,9 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, bindActionClient, defineItemCreateAction, type ActionCallContext, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import { MAINLINE_ARRANGE_PERMISSION, MAINLINE_PLACE_PERMISSION, MAINLINE_READ_PERMISSION, WORK_ITEM_KIND, mainlineActions, mainlineItemActions } from "@molis-ai/molis-work-contracts/services/mainline";
+import { elsewhereActions } from "@molis-ai/molis-work-contracts/services/project-line";
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
+import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { mainlineRig, notesPlugin } from "./fixtures/mainline-items-plugin.js";
 
 // S-mainline-own-line: a mainline is one person's in one project. Whose it is and which project come from the call, never from its input;
@@ -39,6 +42,29 @@ test("S-mainline-own-line another person's and another project's items are not f
     assert.deepEqual((await caller.invoke(mainlineItemActions.holdsCandidates, { subject: { kind: "note", id: "n1" } })).items, [], `${why}: my item is no candidate`);
   }
   assert.deepEqual((await me.invoke(mainlineItemActions.read, {})).mainline, mainline, "nothing of mine changed");
+});
+
+test("S-mainline-own-line another project's line is read from outside only in the personal space, by the person or their own Assistant, for the projects they joined", { timeout: 90_000 }, async t => {
+  const home = await serveHomeRuntime(t), todo = builtinPluginUuid("todo"), space = await home.personal(), a = await home.project("A", [todo]), b = await home.project("B", [todo]);
+  for (const { reference, project_id } of [a, b]) await home.host.actionClient(reference).invoke(person(project_id, { permissions: ["todo:read", "todo:write"] }), { capability_id: "todo.items.create" } as never, { title: `SECRET-${project_id}`, due_date: "2020-01-02", request_id: "one" } as never);
+  await home.web.post("/api/settings/personal/cross-space", { enabled: true, project_id: a.project_id, project_enabled: true });
+  const read = (reference: typeof a.reference, change: Partial<ActionCallContext>, input: object = {}) => home.host.actionClient(reference).invoke(person(reference.project_id, change), elsewhereActions.read, input);
+  const assistant: Partial<ActionCallContext> = { audience: "agent", principal: { kind: "assistant" }, audit_actor_id: "assistant:work-1" }, PLUGIN = "5b0c9f3e-6d1f-4c55-9a41-7f3f0a2f9e13";
+  await read(space.reference, {}, { all: true, fresh: true });
+  for (const [who, change] of [["the person", {}], ["their Assistant", assistant]] as const) {
+    const told = JSON.stringify(await read(space.reference, change));
+    assert.deepEqual([told.includes(`SECRET-${a.project_id}`), told.includes(b.project_id)], [true, false], `${who}: the joined one, and nothing of the other`);
+  }
+  const refused: [string, typeof a.reference, Partial<ActionCallContext>, object?][] = [
+    ["from an ordinary project", b.reference, {}], ["the Assistant in an ordinary project", b.reference, assistant],
+    ["the Assistant asking for those that are not joined", space.reference, assistant, { all: true }],
+    ["another person", space.reference, { actor_id: "someone-else" }], ["an Agent that is not their Assistant", space.reference, { audience: "agent", principal: { kind: "assistant" }, audit_actor_id: "agent:one" }],
+    ["a workflow", space.reference, { audience: "workflow", principal: { kind: "workflow" } as never }], ["an outside tool", space.reference, { audience: "mcp", principal: { kind: "mcp" } as never }],
+    ["the Assistant working for a plugin", space.reference, { ...assistant, answers_plugins: [PLUGIN] }], ["a plugin that hands the person's call on", space.reference, { enclosing_plugins: [PLUGIN] }], ["the person's judgment", space.reference, { judgment_use: "x" as never }],
+  ];
+  for (const [who, reference, change, input] of refused) await assert.rejects(read(reference, change, input), (error: unknown) => error instanceof ActionError && !JSON.stringify([error.message, error]).includes("SECRET"), who);
+  await home.web.post("/api/settings/personal/cross-space", { project_id: a.project_id, project_enabled: false });
+  assert.doesNotMatch(JSON.stringify(await read(space.reference, assistant, { fresh: true })), /SECRET/, "taken out, it is gone from the next answer");
 });
 
 test("S-mainline-own-line whose mainline it is comes from the call: an owner or project in the input is dropped", { timeout: 60_000 }, async t => {

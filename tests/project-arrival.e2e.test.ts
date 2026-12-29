@@ -1,4 +1,4 @@
-import type { ProjectLine } from "@molis-ai/molis-work-app-workbench";
+import type { ProjectLine } from "@molis-ai/molis-work-contracts/services/project-line";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -38,12 +38,12 @@ const lineFailure = zh("workbench.project-arrival-http.can-t-read-project-summar
 const hoursAgo = (hours: number) => new Date(Date.now() - hours * 3_600_000).toISOString();
 /** What was kept of the seeded project when it was last open: every kind of row, and one title longer than its place. */
 const FRONT = "确认周六入场指引，时间和入口都改了";
-const keptLine = (): ProjectLine => ({ read_at: hoursAgo(1), waiting: 2, past: { title: "开发者排好了两个场次", at: hoursAgo(26) },
-  now: { title: FRONT, reason: { code: "asked", who: "编辑", since: hoursAgo(3) }, said: "", matter: "河岸放映会", open: { surface: builtinPluginUuid("goals"), id: "guide", title: "入场指引" }, source: { icon: "document", title: "Pages" } },
+const keptLine = (): ProjectLine => ({ read_at: hoursAgo(1), waiting: 2, yours: 2, past: { title: "开发者排好了两个场次", at: hoursAgo(26) },
+  now: { title: FRONT, subjects: [], reason: { code: "asked", who: "编辑", since: hoursAgo(3) }, said: "", matter: "河岸放映会", open: { surface: builtinPluginUuid("goals"), id: "guide", title: "入场指引" }, source: { icon: "document", title: "Pages" } },
   rows: [
-    { title: "给报名页加场次选择，同时核对每一场的人数上限和候补规则，改完要再通知一遍志愿者", way: { code: "waiting", reason: { code: "asked", who: "开发者", since: hoursAgo(50) } }, open: null },
-    { title: "场地方在回：露台能用到几点", way: { code: "running", who: "助理" }, open: null },
-    { title: "放映后收反馈", way: { code: "dated", at: hoursAgo(-48) }, open: null },
+    { title: "给报名页加场次选择，同时核对每一场的人数上限和候补规则，改完要再通知一遍志愿者", subjects: [], way: { code: "waiting", reason: { code: "asked", who: "开发者", since: hoursAgo(50) } }, open: null },
+    { title: "场地方在回：露台能用到几点", subjects: [], way: { code: "running", who: "助理" }, open: null },
+    { title: "放映后收反馈", subjects: [], way: { code: "dated", at: hoursAgo(-48) }, open: null },
   ] });
 
 /** The seeded project (with goals), three empty ones, and the chooser's own memory of when each was opened. */
@@ -584,7 +584,7 @@ test("the personal space opens from the list with one click", { timeout: 60_000 
 
 test("a live project shows its running indicator beside the name when nothing is waiting", { timeout: 90_000 }, async t => {
   const line = keptLine();
-  const chooser = await openChooser(t, { ...line, waiting: 0, now: null, rows: line.rows.filter(row => row.way.code === "running") });
+  const chooser = await openChooser(t, { ...line, waiting: 0, yours: 0, now: null, rows: line.rows.filter(row => row.way.code === "running") });
   if (!chooser) return;
   await chooser.openInHost(chooser.projectId);
   chooser.remember();

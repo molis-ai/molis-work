@@ -1,6 +1,7 @@
 import { clockInstant, nextRecurrenceDates, recurrenceIncludes, recurrenceProblem, wallClockIn, type RecurrenceRule } from "@molis-ai/molis-work-plugin-sdk";
 import { addDays, todoErrors, type TodoFields } from "./action-schema.js";
 import type { TodoItem, TodoRepeat } from "./contract.js";
+import { repeatPlan } from "./shared.js";
 
 const daysBetween = (from: string, to: string) => Math.round((Date.parse(`${to}T12:00:00Z`) - Date.parse(`${from}T12:00:00Z`)) / 86_400_000);
 
@@ -15,13 +16,16 @@ const remindOf = (remindAt: string | null, on: string): TodoRepeat["remind"] => 
 
 /** Starts a rule on a todo. A date the caller gave with it stands; otherwise the todo moves to the first date the rule falls on. */
 export function startRepeat(item: TodoItem, given: NonNullable<TodoFields["repeat"]>, dated: boolean, day: string): TodoItem {
-  const rule = given as RecurrenceRule, field = dateField(item), from = item[field] ?? day, problem = recurrenceProblem(rule, from);
-  if (problem === "until") throw todoErrors.invalid("The repeat ends before it starts", { key: "todo.error.repeat-until-before-start" });
+  const field = dateField(item), date = item[field] ?? day;
+  const { rule, start, from } = repeatPlan(item.repeat, given as RecurrenceRule, date);
+  const problem = recurrenceProblem(rule, start);
+  if (problem === "until" || (rule.until !== undefined && rule.until < date)) throw todoErrors.invalid("The repeat ends before it starts", { key: "todo.error.repeat-until-before-start" });
   if (problem === "never") throw todoErrors.invalid("The repeat never falls on a date", { key: "todo.error.repeat-never" });
   if (problem) throw todoErrors.invalid("Repeat rule cannot be used", { key: "todo.error.repeat-invalid" });
-  const stands = dated || recurrenceIncludes(rule, from, from);
-  const on = stands ? from : nextRecurrenceDates(rule, from, from < day ? day : from, 1)[0]?.date ?? from;
-  return { ...item, [field]: on, repeat: { rule, start: from, on, remind: remindOf(item.remind_at, on) } };
+  if (from && item.repeat) return rule.until === item.repeat.rule.until ? item : { ...item, repeat: { ...item.repeat, rule } };
+  const stands = dated || recurrenceIncludes(rule, start, start);
+  const on = stands ? start : nextRecurrenceDates(rule, start, start < day ? day : start, 1)[0]?.date ?? start;
+  return { ...item, [field]: on, repeat: { rule, start, on, remind: remindOf(item.remind_at, on) } };
 }
 
 /** A reminder set ahead of time is the one each next todo starts with. Once it has gone off, changing it only puts this one off. */

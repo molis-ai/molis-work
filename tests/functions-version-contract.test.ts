@@ -186,7 +186,12 @@ test("D-16 a trial is optional, and an edit during the model call means its resu
   assert.equal(rules.get(record.id).last_preview, null, "a trial of what the rule no longer says is not kept");
   // A rename leaves what the rule decides as it was, so the trial stays.
   const renamed = await invoke(authoring.preview, { id: record.id, input: "Third" });
-  assert.equal(rules.update(record.id, { name: "Renamed" }).last_preview?.input, renamed.last_preview?.input);
+  const current = rules.update(record.id, { name: "Renamed" });
+  assert.equal(current.last_preview?.input, renamed.last_preview?.input);
+  await assert.rejects(invoke(authoring.preview, { id: record.id, input: "Fourth", expected_updated_at: renamed.updated_at }),
+    { code: "functions.version_conflict" });
+  assert.equal(trials(), 3, "a stale preview cannot call the model, even when the wording did not change");
+  assert.deepEqual(rules.get(record.id), current);
 });
 
 test("AIC-15: a sample that is gone is sample_not_found, not the rule being gone", async t => {

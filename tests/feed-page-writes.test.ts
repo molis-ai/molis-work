@@ -596,7 +596,7 @@ test("a capture rule receipt keeps the next keyword, treatment and restorable dr
 /** Authoring replies can arrive late or get lost after the real rule service has committed. */
 async function naturalRulePage(t: TestContext, { delay, hold = "B", locale }: { delay?: "get" | "update" | "preview" | "ask"; hold?: string; locale?: string } = {}) {
   const editor = captureComposer(), pending = Promise.withResolvers<void>();
-  const updates: string[] = [], created: string[] = [], asked: JudgmentQuestion[] = [];
+  const updates: string[] = [], created: string[] = [], asked: JudgmentQuestion[] = [], trials: unknown[] = [];
   const home = mkdtempSync(join(tmpdir(), "feed-rule-preview-"));
   const service = createFunctionsService({ home, provider: createJudgmentProvider({ available: () => true, ask: async request => {
     const [key] = Object.keys(request.questions);
@@ -610,6 +610,7 @@ async function naturalRulePage(t: TestContext, { delay, hold = "B", locale }: { 
   });
   t.after(actions.registerProvider(functionsActionProvider({ read: run => run(service), run: run => run(service), modelAvailable: () => true, holdEdit: () => () => true })));
   const page = await feedPage(t, [editor.section], async (ref, input) => {
+    if (ref.capability_id === "functions.authoring.preview") trials.push(structuredClone(input));
     const { function: record } = await actions.invoke({ actor_id: FEED_PLUGIN_ID, project_id: PERSONAL_SPACE_PROJECT_ID, audience: "plugin",
       principal: { kind: "plugin", plugin_uuid: FEED_PLUGIN_ID }, permissions: ["functions:manage", "functions:invoke"] },
       ref, structuredClone(input)) as { function: JudgmentRuleRecord };
@@ -636,7 +637,7 @@ async function naturalRulePage(t: TestContext, { delay, hold = "B", locale }: { 
     return { request, name, instructions: () => service.getByKey(key)?.instructions };
   };
   const previews = () => asked.map(question => question.instructions);
-  return { ...editor, page, pending, edit, tryRule, saveRule, service, asked, previews, created, updates };
+  return { ...editor, page, pending, edit, tryRule, saveRule, service, asked, previews, trials, created, updates };
 }
 
 for (const locale of ["zh", "en", "ja"]) {
@@ -746,19 +747,30 @@ test("leaving during the judgment lookup stops a preview before changing the rul
   assert.deepEqual(previews(), ["A"]);
 });
 
-for (const change of ["edit", "delete"]) test("a judgment " + change + " during preview stops the batch without another model call", async t => {
-  const { page, tryRule, service, description, results, pending, previews, status } = await naturalRulePage(t, { delay: "ask" });
+for (const [change, delay] of [["edit", "ask"], ["delete", "ask"], ["edit", "preview"]] as const) test(
+  "a judgment " + change + (delay === "ask" ? " during the model call" : " after the first result was sent") + " stops the batch without another model call", async t => {
+  const { page, tryRule, service, description, results, pending, previews, trials, status } = await naturalRulePage(t, { delay });
   await tryRule("B", ["one", "two"]);
-  const { id } = service.list()[0]!;
+  const { id, updated_at, last_preview } = service.list()[0]!;
+  assert.equal(last_preview?.input, delay === "preview" ? "one" : undefined);
   if (change === "edit") service.update(id, { instructions: "External" });
   else service.delete(id);
   pending.resolve();
   await settle();
   assert.deepEqual(previews(), ["B"]);
+  const samples = delay === "ask" ? ["one"] : ["one", "two"];
+  assert.deepEqual(trials, samples.map(input => ({ id, input, expected_updated_at: updated_at })));
   assert.equal(page.sent.length, 1);
   assert.equal(results.hidden, true);
   assert.equal(status.hidden, false);
   assert.equal(description.value, "B");
+  if (change === "edit") {
+    assert.equal(service.get(id).last_preview, null);
+    await tryRule("B");
+    assert.deepEqual(previews(), ["B", "B"]);
+    assert.equal(results.hidden, false);
+    assert.equal(service.get(id).instructions, "External");
+  }
 });
 
 test("a missing Feed save reply cannot make a new preview change the enabled judgment", async t => {

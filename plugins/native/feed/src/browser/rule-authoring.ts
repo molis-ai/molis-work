@@ -230,7 +230,7 @@ export function feedRules(page: FeedPage, reread: SourceReadback) {
           let matched = sample.matched, review = false;
           if (rule.mode === "natural") {
             const { id, updated_at } = saved.judgment!;
-            const current = (await action<{ function: JudgmentRuleRecord }>("preview", { id, input: sample.input })).function;
+            const current = (await action<{ function: JudgmentRuleRecord }>("preview", { id, input: sample.input, expected_updated_at: updated_at })).function;
             if (current.updated_at !== updated_at) throw new Error(uiText.text("common.error.conflict"));
             review = current.last_preview?.outcome !== "ok";
             matched = !review && current.last_preview?.holds === true;

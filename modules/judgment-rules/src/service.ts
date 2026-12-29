@@ -213,9 +213,15 @@ export class FunctionsService {
 
   delete(id: string): JudgmentRuleRecord { return deleteRule(this.db, id); }
 
-  async preview(id: string, input: string, signal?: AbortSignal, beforeSave?: () => Promise<void>, projectId?: string): Promise<JudgmentRuleRecord> {
+  async preview(id: string, input: string, context: {
+    expected_updated_at?: string; signal?: AbortSignal; before_save?: () => Promise<void>; project_id?: string;
+  } = {}): Promise<JudgmentRuleRecord> {
+    const { signal, before_save: beforeSave, project_id: projectId, expected_updated_at } = context;
     const stored = requireRule(this.db, id);
     const current = activeRule(this.options, stored, projectId);
+    if (expected_updated_at !== undefined && current.updated_at !== expected_updated_at) {
+      throw functionsErrors.version_conflict("Rule changed before preview", { key: "common.error.conflict" });
+    }
     const result = await evaluateRule(this.provider, current, input, signal, projectId);
     const preview: JudgmentRulePreviewRecord = {
       input: input.trim(), outcome: outcomeOf(result), primitive: result.primitive, choice: result.choice, holds: result.holds, probability: result.probability,

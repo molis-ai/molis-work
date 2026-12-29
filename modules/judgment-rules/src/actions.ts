@@ -80,7 +80,8 @@ export const functionAuthoringActions = {
   get: defineAuthoring<RecordResult>()("get", "读取判断定义", "Read a decision rule by stable record ID with its definition, samples and last test result.", objectSchema({ id }, ["id"]), recordResult, "query", false, true),
   create: defineAuthoring<RecordResult>()("create", "新建判断规则", "Save a rule, effective immediately without automatic binding. To undo deletion supply the full definition with its original key and optional samples. Existing references reconnect. Refuse a key already in use.", createInput, recordResult, "local_write", false, true),
   update: defineAuthoring<RecordResult>()("update", "保存判断规则", "Update the decision rule. Saving takes effect immediately and the latest save wins.", objectSchema({ id, patch: patchSchema }, ["id", "patch"]), recordResult, "local_write", false, true),
-  preview: defineAuthoring<RecordResult>()("preview", "试跑判断", "Run the decision service on this input. Keep the result with the rule if it still matches its current version. Do not execute recommended business actions. Testing is optional and does not activate the rule.", objectSchema({ id, input: { type: "string", minLength: 1 } }, ["id", "input"]), recordResult, "local_write", true, true),
+  preview: defineAuthoring<RecordResult>()("preview", "试跑判断", "Run the decision service on this input. Supply the rule's updated_at as expected_updated_at to stop before the model call if the rule has changed. Keep the result only if it still matches the rule. Do not execute recommended business actions. Testing is optional and does not activate the rule.",
+    objectSchema({ id, input: { type: "string", minLength: 1 }, expected_updated_at: text }, ["id", "input"]), recordResult, "local_write", true, true),
   delete: defineAuthoring<RecordResult>()("delete", "删除判断规则", "Delete the rule and return its complete definition. Its uses show it as deleted until it is created again from that definition under the original key, which takes the deletion back.", objectSchema({ id }, ["id"]), recordResult, "local_write", false, false,
     { ...agentsOnly, undo: { capability_id: "functions.authoring.create", input: { definition: "function", samples: "function.samples" } } }),
   addSample: defineAuthoring<RecordResult>()("sample.add", "添加试跑样本", "Save an input and optional label as a sample. To undo removal pass the complete sample instead.", addSampleInput, recordResult, "local_write"),
@@ -250,7 +251,9 @@ function functionAuthoringHandlers(ports: FunctionsActionPorts): ActionHandlerBi
         }
       }) }));
     }),
-    bindActionHandler(functionAuthoringActions.preview, (args, caller) => ports.run(async service => ({ function: await service.preview(args.id, args.input, caller.signal, caller.beforeEffect, caller.project_id ?? undefined) })),
+    bindActionHandler(functionAuthoringActions.preview, (args, caller) => ports.run(async service => ({ function: await service.preview(args.id, args.input, {
+      expected_updated_at: args.expected_updated_at, signal: caller.signal, before_save: caller.beforeEffect, project_id: caller.project_id ?? undefined,
+    }) })),
       { availability: () => modelAvailability(ports) }),
     bindActionHandler(functionAuthoringActions.delete, (args, caller) => { mayChange(args.id, caller); return ports.read(service => ({ function: service.delete(args.id) })); }),
     bindActionHandler(functionNamesakeActions.list, () => ports.read(service => ({ rules: service.namesakes() }))),

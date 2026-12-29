@@ -28,7 +28,7 @@ export const functionsErrors = defineErrorCodes("functions", {
   sample_not_found: "not_found",
   /** What the rule is for changed while it was being checked; loading the latest is not enough, it has to be checked again. */
   conflict: "conflict",
-  /** The rule changed since the binding read its `config_hash`; the binding is confirmed again. */
+  /** The rule changed since the caller read it for a batch preview or binding. */
   version_conflict: "conflict",
   /** The model's answer does not answer the rule, or the rule changed under it. A model that could not be asked keeps its own code. */
   provider_failed: "upstream",

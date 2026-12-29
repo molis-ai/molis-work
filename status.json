@@ -1,6 +1,6 @@
 {
-  "revision": "ec079abae1b00ef28eae08967fcdeaffe44811a1",
-  "generatedAt": "2026-12-29T15:14:56Z",
+  "revision": "41f1341c4ac58f13241ec13287bedefb7a4a4921",
+  "generatedAt": "2026-12-29T15:23:20Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 3,
@@ -9071,7 +9071,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/ec079abae1b00ef28eae08967fcdeaffe44811a1/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/41f1341c4ac58f13241ec13287bedefb7a4a4921/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10134,20 +10134,8 @@
       "title": "助理新会话在短窗中滚动附件，给编辑和发送留出空间"
     },
     {
-      "number": 4615,
-      "title": "移除 AI 对话旧渐显动画，同步设计工具包"
-    },
-    {
-      "number": 4616,
-      "title": "收件箱｜统一阅读页顶部操作，支持窄窗收纳和列表多选"
-    },
-    {
       "number": 4618,
       "title": "docs(skill): 补齐历史治理 5 项通用审查原则，校准决定口径并精简 molis-code-review 重复条款"
-    },
-    {
-      "number": 4623,
-      "title": "测试：盖住「开启插件」的用例只数开启请求，修偶发失败"
     },
     {
       "number": 4626,

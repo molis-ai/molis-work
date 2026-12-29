@@ -619,6 +619,7 @@ export const DIFF_VIEW_STYLES = `
   /* Cut at the front: the file's own name is at the end. */
   .mw-diff-path { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; direction:rtl; text-align:left; font:12px/1.5 var(--font-mono); }
   .mw-diff-sides { flex-wrap:wrap; margin:0 0 12px; }
+  .mw-diff-sides:has(.mw-diff-tools > .mw-toggle-group:not([hidden])) { position:sticky; top:0; z-index:2; background:var(--paper); }
   .mw-diff-about {
     flex:1 1 9rem; min-width:0;
     .mw-diff-path { margin:0; color:var(--ink); font-size:13px; font-weight:600; }

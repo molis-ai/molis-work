@@ -1,6 +1,6 @@
 {
-  "revision": "8730e2aa472e827388e4cc4a836ffac51bec63ad",
-  "generatedAt": "2026-12-29T05:16:15Z",
+  "revision": "af70d69b05390e2d3892e2a0bd172d3d0b0303a8",
+  "generatedAt": "2026-12-29T05:21:25Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 4,
@@ -6834,14 +6834,15 @@
       "group": "active",
       "prs": [
         "4296",
-        "4413"
+        "4413",
+        "4456"
       ],
       "openPrs": [
-        "4413"
+        "4456"
       ],
       "parts": [],
       "who": "yijunw0212",
-      "note": "开放 PR：#4413 lane/117-2-hand-to。此前第 1 片：别的插件要本人批准或回答的事直接出现在主对话里并在这里答。剩余：@ 与转交、纠正与追加、删旧路、完成条件与「后面不用问了」、公用归位、宿主能力传入、建包、收尾。",
+      "note": "开放 PR：#4456 lane/117-2-read-only-role。此前第 1 片：别的插件要本人批准或回答的事直接出现在主对话里并在这里答。剩余：@ 与转交、纠正与追加、删旧路、完成条件与「后面不用问了」、公用归位、宿主能力传入、建包、收尾。；第 2 片：@ 谁就由助理转交给谁，原话、技能和附件原样带过去，任务板写明谁在负责，同一文件夹排队。剩余：纠正与追加、删旧路、完成条件与「后面不用问了」、公用归位、宿主能力传入、建包、收尾。",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []
@@ -8981,7 +8982,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/8730e2aa472e827388e4cc4a836ffac51bec63ad/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/af70d69b05390e2d3892e2a0bd172d3d0b0303a8/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10164,10 +10165,6 @@
     {
       "number": 4581,
       "title": "把「花园与陶器」设为默认皮肤，统一组件板、工作台和插件的浅深配色"
-    },
-    {
-      "number": 4583,
-      "title": "校正项目成员版本、评测代理和窄窗目录的测试条件"
     },
     {
       "number": 4584,

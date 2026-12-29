@@ -1025,6 +1025,32 @@ test("project guidance can still start from the selected memory and reports a ch
   assert.equal(shownCalls.length, 1);
 });
 
+test("project guidance leaves Escape to the input method until composition ends", async t => {
+  const { edit, editor, finish, content, reason, writes } = await guidanceEditor(t);
+  await finish();
+  Object.assign(edit, { nodeType: 1 });
+  edit.click();
+  content.value = "文字";
+  reason.value = "選択中";
+  const escape = (fields: object) => Object.assign(new FakeEvent("keydown"), { key: "Escape" }, fields);
+  const outer: FakeEvent[] = [];
+  editor.parentElement!.addEventListener("keydown", event => outer.push(event));
+  for (const [field, key] of [[content, escape({ isComposing: true })], [reason, escape({ keyCode: 229 })]] as const) {
+    field.focus();
+    field.dispatchEvent(key);
+    assert.equal(key.defaultPrevented, false);
+    assert.equal(doc.activeElement, field);
+    assert.equal(editor.hidden, false);
+    assert.equal(content.value, "文字");
+    assert.equal(reason.value, "選択中");
+  }
+  assert.equal(outer.length, 0);
+  reason.dispatchEvent(escape({}));
+  assert.equal(editor.hidden, true);
+  assert.equal(doc.activeElement, edit);
+  assert.deepEqual(writes, []);
+});
+
 test("MLC-06 an open project chooser updates a renamed suffix and keeps the project selected", async t => {
   const { noop, provide } = mockMatterDom(t);
   const make = doc.createElement.bind(doc);

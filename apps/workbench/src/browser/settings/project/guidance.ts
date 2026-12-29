@@ -1,4 +1,4 @@
-import { isCraftStill } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { composing, isCraftStill } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type {
   AddProjectGuidanceResult,
   ProjectGuidanceEntryRecord as Entry,
@@ -236,6 +236,7 @@ function bindGuidanceControls(ctx: GuidanceCtx, state: ProjectGuidanceView, clos
   editor.querySelectorAll<HTMLElement>("[data-guidance-editor-close]").forEach((button) => button.addEventListener("click", closeEditor));
   editor.addEventListener("keydown", (event) => {
     if (event.key !== "Escape") return;
+    if (composing(event)) return event.stopPropagation();
     event.preventDefault();
     closeEditor();
   });

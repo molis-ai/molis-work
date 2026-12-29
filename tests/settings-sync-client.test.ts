@@ -366,6 +366,65 @@ test('PCSYNC-16 paging remains available when a sync finishes before or after a 
   }
 });
 
+test('PCSYNC-16 sync refresh keeps an available project filter and retries it without showing unrelated rows', async () => {
+  for (const action of ['refresh','rename','removed','space','other','in flight']) {
+    const root = Object.assign(new Element(), { querySelectorAll: () => [] });
+    const { realm, find } = syncDialogs(), status = conflictStatus('Notes');
+    const fresh = status.collections[0]!, requests: string[] = [], late = Promise.withResolvers<unknown>();
+    let update!: () => void;
+    const page = (title: string) => ({ conflicts: [{ key: title, title, reason: 'changed' }], nextConflict: null });
+    const issue = Object.assign(async (path: string) => {
+      if (path === '/api/sync' || path === '/api/sync/run') return structuredClone(status);
+      requests.push(new URL(path,'http://localhost').searchParams.get('partition')!);
+      if (requests.length === 1) return action === 'in flight' ? late.promise : page('Before');
+      if (requests.length === 2 && action === 'refresh') throw Error('Offline');
+      return page('After');
+    }, { show(error: Element, failure: Error) { error.textContent = failure.message; } });
+    browserModule('settings/sync/entry', { ...realm, t: { text: pageText('en') }, molisWorkRequest: issue,
+      document: { ...realm.document, querySelectorAll: () => [] },
+      molisWorkSubscribeShellEvents({ frame }: { frame: (value: object) => void }) {
+        update = () => frame({ kind: 'platform', topic: 'sync' });
+      },
+    }).mount(root);
+    await settle();
+    const conflicts = root.querySelector('[data-sync-conflicts]');
+    const select = () => conflicts.children.at(-2)!.children[0]!, body = () => conflicts.children.at(-1)!;
+    select().value = 'a';
+    select().listeners.get('change')!();
+    await settle();
+    if (action === 'in flight') root.querySelector('[data-sync-run]').listeners.get('click')!();
+    else {
+      fresh.conflicts[0]!.title = 'Another project';
+      if (action === 'rename') fresh.title = 'New name';
+      if (action === 'space') status.policy.spaceId = 'another';
+      if (action === 'other') fresh.selection.plugin_uuid = 'Other';
+      if (action === 'removed') fresh.partitions[0] = { id: 'new', title: 'Alpha' };
+      update();
+    }
+    await settle();
+    if (['removed','space','other'].includes(action)) {
+      assert.deepEqual(requests,['a']);
+      assert.equal(select().value,'');
+      assert.ok(find(body(),'Notes · Another project'));
+      continue;
+    }
+    assert.equal(select().value,'a');
+    assert.deepEqual(requests,['a','a']);
+    assert.equal(find(body(),'Notes · Another project'),undefined);
+    if (action === 'refresh') {
+      assert.ok(find(body(),'Offline'));
+      find(body(),pageText('en')('common.control.retry'))!.listeners.get('click')!();
+      await settle();
+      assert.deepEqual(requests,['a','a','a']);
+    }
+    late.resolve(page('Old'));
+    await settle();
+    assert.ok(find(body(),fresh.title + ' · After'));
+    assert.equal(find(body(),'Notes · Old'),undefined);
+    assert.equal(body().hidden,false);
+  }
+});
+
 test('PCSYNC-20 a late project list cannot reopen a dismissed trash dialog or replace the latest result', async () => {
   const root = new Element(), text = pageText('en');
   const first = Promise.withResolvers<unknown>(), second = Promise.withResolvers<unknown>();

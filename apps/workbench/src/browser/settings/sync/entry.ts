@@ -23,7 +23,9 @@ import { bindStorage, historyViews } from "./storage.js";
 interface ConflictGroup {
   signature: string;
   nodes: HTMLElement[];
-  displayedPartition?: string;
+  space: string;
+  partition?: string;
+  pending?: { generation: number; reload: () => Promise<void> };
 }
 const mounted = new WeakMap<HTMLElement, () => Promise<void>>();
 interface SyncCtx {
@@ -130,13 +132,13 @@ function buildConflictGroup(ctx: SyncCtx, data: Available, collection: Collectio
   const ns = namespace(collection.selection);
   const rows = group.nodes;
   const partitions = collection.partitions || [], space = data.policy.spaceId;
-  let body: HTMLElement | undefined, partition = "", pageRead = 0;
+  let body: HTMLElement | undefined, pageRead = 0;
   const live = (token: number, generation: number) =>
     ctx.root.isConnected && ctx.conflictGroups.get(ns) === group && token === pageRead &&
     ctx.actionGeneration === generation && ctx.state?.policy?.spaceId === space;
   const queryPage = (cursor?: Cursor | null) => {
     const query = new URLSearchParams({ namespace: ns });
-    if (partition) query.set("partition", partition);
+    if (group.partition) query.set("partition", group.partition);
     if (cursor) { query.set("after", cursor.key); query.set("waiting", String(cursor.waiting)); query.set("snapshot", cursor.snapshot); }
     return ctx.request<ConflictPage | Unavailable>("/conflicts?" + query);
   };
@@ -185,33 +187,36 @@ function buildConflictGroup(ctx: SyncCtx, data: Available, collection: Collectio
     const partitionBody = (body = node("div", ""));
     label.append(filter);
     rows.push(label, body);
-    body.append(...pageNodes(collection));
-    filter.addEventListener("change", async () => {
+    const loadPartition = async () => {
+      if (ctx.conflictGroups.get(ns) !== group || !ctx.root.isConnected) return;
       // Discard an older full-page read, but leave other collections independent.
       ctx.readGeneration++;
       const token = ++pageRead, generation = ctx.actionGeneration;
-      partition = filter.value;
-      partitionBody.hidden = true;
+      group.pending = { generation, reload: loadPartition };
+      group.partition = filter.value;
+      partitionBody.replaceChildren(node("p", "settings-muted mw-loading", readText("workbench.settings-sync.loading")));
       try {
         const page = await queryPage();
         if (!live(token, generation)) return;
         if (page.available === false) return ctx.render(page);
         const items = pageNodes(page);
         partitionBody.replaceChildren(...(items.length ? items : [node("p", "settings-muted", readText("workbench.agent-question-card.no-matches"))]));
-        group.displayedPartition = partition;
       } catch (failure) {
         if (live(token, generation)) {
-          partition = filter.value = group.displayedPartition || "";
-          ctx.error.hidden = false;
-          molisWorkRequest.show(ctx.error, failure, globalThis.t.text("workbench.settings-sync.sync-temporarily-unavailable"));
+          const error = node("p", "settings-form-error", null, { role: "alert" });
+          molisWorkRequest.show(error, failure, readText("workbench.settings-sync.sync-temporarily-unavailable"), { retry: loadPartition });
+          partitionBody.replaceChildren(error);
+          if (!stepOf(failure)) partitionBody.append(ctx.dialogViews.button("common.control.retry", loadPartition));
         }
       } finally {
-        if (pageRead === token) {
-          partitionBody.hidden = false;
-          if (!live(token, generation)) partition = filter.value = group.displayedPartition || "";
-        }
+        if (live(token, generation)) group.pending = undefined;
       }
-    });
+    };
+    filter.addEventListener("change", loadPartition);
+    if (group.partition) {
+      filter.value = group.partition;
+      void loadPartition();
+    } else body.append(...pageNodes(collection));
   } else rows.push(...pageNodes(collection));
   for (const item of collection.failures || []) {
     const row = node("section", "settings-section");
@@ -270,10 +275,11 @@ function renderSyncLists(ctx: SyncCtx, data: Available, draft: Map<string, boole
   const rebuild = ctx.structure !== shape;
   ctx.structure = shape;
   const conflicts = ctx.root.querySelector<HTMLElement>("[data-sync-conflicts]")!;
+  const previousGroups = ctx.conflictGroups;
   if (rebuild) {
     ctx.collectionInputs.length = 0;
     ctx.collectionCounts.length = 0;
-    ctx.conflictGroups.clear();
+    ctx.conflictGroups = new Map();
     conflicts.replaceChildren();
   }
   const selected = renderCollectionFields(ctx, data, draft, rebuild);
@@ -281,10 +287,13 @@ function renderSyncLists(ctx: SyncCtx, data: Available, draft: Map<string, boole
   for (const collection of data.collections) {
     const ns = namespace(collection.selection);
     const signature = JSON.stringify([collection.conflicts, collection.nextConflict, collection.partitions, collection.failures, selected.has(ns), data.policy.revision]);
-    const old = ctx.conflictGroups.get(ns);
-    if (old?.signature === signature) { previous = old.nodes.at(-1) || previous; continue; }
-    for (const element of old?.nodes || []) element.remove();
-    const group: ConflictGroup = { signature, nodes: [] };
+    const old = previousGroups.get(ns);
+    if (!rebuild && old?.signature === signature) { previous = old.nodes.at(-1) || previous; continue; }
+    if (!rebuild) for (const element of old?.nodes || []) element.remove();
+    const group: ConflictGroup = { signature, nodes: [], space: data.policy.spaceId };
+    const partitions = collection.partitions || [];
+    if (old?.space === group.space && old.partition && partitions.length > 1 && partitions.some(p => p.id === old.partition))
+      group.partition = old.partition;
     ctx.conflictGroups.set(ns, group);
     buildConflictGroup(ctx, data, collection, group);
     if (group.nodes.length) {
@@ -499,6 +508,9 @@ export function mount(root: HTMLElement) {
       ctx.busy = false;
       for (const el of disabled) if (el.isConnected) el.disabled = false;
       disabled.length = 0;
+      // A write invalidated an in-flight project filter. Only re-read if the group survived.
+      for (const { pending } of ctx.conflictGroups.values())
+        if (pending && pending.generation !== ctx.actionGeneration) void pending.reload();
     }
   };
   const page: SyncPage = { root, error, space, request, act };

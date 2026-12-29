@@ -321,7 +321,8 @@ export class BriefStore {
   }
   version(brief: BriefRecord, version = brief.current_version): BriefVersion | null {
     const row = this.db.get("SELECT * FROM brief_versions WHERE brief_id = ? AND version = ?", [brief.brief_id, version]);
-    return row ? { brief_id: brief.brief_id, edition_id: str(row.edition_id), ...headOf(row, brief.fixed), ...parseJson<BriefBody>(row.body_json, emptyBriefBody()) } : null;
+    // Retain extensions in body_json, but only the version row and local pins supply the header.
+    return row ? { ...parseJson<BriefBody>(row.body_json, emptyBriefBody()), brief_id: brief.brief_id, edition_id: str(row.edition_id), ...headOf(row, brief.fixed) } : null;
   }
 
   /**

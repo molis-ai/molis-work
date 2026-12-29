@@ -302,6 +302,11 @@ test("Decision 105: Work Brief keeps unknown extra fields on envelope, brief, ch
   const outer = unwrap(initial.value);
   const base = outer.value;
   const rawBrief = JSON.stringify(base.brief).slice(1);
+  const bodyExtras = {
+    brief_id: "other-brief", edition_id: RISK_ID, version: 27, base_version: 26,
+    as_of: "2000-01-01T00:00:00Z", created_at: "2000-01-01T00:00:00Z",
+    produced_by: { kind: "task", subject: { kind: "risk", id: RISK_ID } }, fixed: { version_uuid: RISK_ID },
+  };
   const enriched = JSON.parse(JSON.stringify({
     ...base,
     envelope_tag: "wb-v2",
@@ -311,6 +316,7 @@ test("Decision 105: Work Brief keeps unknown extra fields on envelope, brief, ch
       future_table: [{ id: "ft-1", note: "future" }],
       brief_versions: base.children.brief_versions.map(row => {
         const body = JSON.parse(String(row.body_json)) as Record<string, unknown>;
+        Object.assign(body, bodyExtras);
         body.future_body_tag = "kept-body";
         (body.claims as Record<string, unknown>[])[0]!.future_claim_tag = "kept-claim";
         return { ...row, body_json: JSON.stringify(body), version_meta: "kept-version" };
@@ -325,6 +331,12 @@ test("Decision 105: Work Brief keeps unknown extra fields on envelope, brief, ch
   b.withReplica(replica => replica.receive(firstEvent));
   assert.deepEqual(b.withReplica(replica => replica.conflicts()), []);
   assert.equal(({} as Record<string, unknown>).polluted, undefined, "__proto__ stays data, never a prototype");
+  // Body extensions survive sync but do not identify a version, its author or a pinned copy.
+  const restored = await call<BriefView>(target, workBriefActions.get, { brief_id: briefId });
+  assert.ok(restored.version && saved.version);
+  for (const key of Object.keys(bodyExtras) as Array<keyof typeof bodyExtras>) {
+    assert.deepEqual(restored.version[key], saved.version[key], key);
+  }
 
   await call(target, workBriefActions.edit, { brief_id: briefId, claim_id: saved.version!.claims[0]!.claim_id, text: "Target edit" });
   const up = b.withReplica(replica => replica.next());
@@ -341,6 +353,9 @@ test("Decision 105: Work Brief keeps unknown extra fields on envelope, brief, ch
   assert.equal(sentVersion.version_meta, "kept-version");
   const sentBody = JSON.parse(String(sentVersion.body_json)) as { future_body_tag: string; claims: Array<{ future_claim_tag: string; text: string }> };
   assert.equal(sentBody.future_body_tag, "kept-body");
+  for (const [key, value] of Object.entries(bodyExtras)) {
+    assert.deepEqual(Reflect.get(sentBody, key), value, key);
+  }
   assert.equal(sentBody.claims[0]!.future_claim_tag, "kept-claim");
   assert.equal(sent.children.brief_next_marks[0]!.mark_meta, "kept-mark");
 

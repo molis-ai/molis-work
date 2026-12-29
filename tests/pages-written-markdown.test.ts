@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { blocksFromMarkdown, nodesToMarkdown, pagesNodeJSON, pagesSchema } from "@molis-ai/molis-work-plugin-pages";
 import { toMarkdown } from "../plugins/native/pages/dist/editor-browser.js";
+import { convertImportContent } from "../plugins/native/pages/dist/import-content.js";
+import { documentMarkdown } from "../plugins/native/pages/dist/markdown.js";
 
 // Text pasted, drafted by a model or handed over by a workflow goes through the converter a file import uses, with nothing in it dropped.
 
@@ -52,6 +54,30 @@ test("the Markdown file a person downloads holds the pictures kept in the docume
   assert.equal(toMarkdown({ type: "doc", ...pagesNodeJSON(doc) }), `${picture}\n\n> ${picture}\n\n- 甲\n  ${picture}\n`);
   const text = nodesToMarkdown(doc.content.content);
   assert.equal(text, "![封面]\n\n> ![封面]\n\n- 甲\n  ![封面]");
+});
+
+test("table cell breaks survive Markdown download, draft sharing and file import without splitting rows", () => {
+  const body = only("doc", [only("table", [
+    only("table_row", [only("table_header", [p({ type: "text", text: "记录" })]), only("table_header", [p({ type: "text", text: "日期" })])]),
+    only("table_row", [
+      only("table_cell", [
+        p({ type: "text", text: "甲|乙" }, { type: "hard_break" }, { type: "text", text: "丙\r\n\r丁\n戊" }),
+        p({ type: "text", text: "末行" }),
+      ]),
+      only("table_cell", [p({ type: "text", text: "周一" })]),
+    ]),
+  ])]);
+  const expected = "| 记录 | 日期 |\n| --- | --- |\n| 甲\\|乙<br>丙<br><br>丁<br>戊<br>末行 | 周一 |";
+  const file = toMarkdown(body);
+  assert.equal(file, expected + "\n");
+  assert.equal(documentMarkdown(body, { draft: true }), expected);
+  const imported = convertImportContent({ name: "记录.md", format: "markdown", content: file });
+  const table = pagesSchema.nodeFromJSON(imported.body).child(0);
+  assert.equal(table.childCount, 2);
+  const row = table.child(1), cell = row.child(0);
+  assert.equal(row.childCount, 2);
+  assert.equal(row.child(1).textContent, "周一");
+  assert.equal(cell.textBetween(0, cell.content.size, "\n", "\n"), "甲|乙\n丙\n\n丁\n戊\n末行");
 });
 
 test("toMarkdown strips internal links, comment marks and internal attributes while keeping external links and pictures", () => {

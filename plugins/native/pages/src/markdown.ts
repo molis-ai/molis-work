@@ -101,7 +101,8 @@ function tableToMarkdown(node: Node, writing: Writing): string {
     const cells: string[] = [];
     row.forEach((cell) => {
       const text = childrenOf(cell).map(child => inlineToMarkdown(child, writing)).join("<br>");
-      cells.push(text.replaceAll("|", "\\|").replaceAll("\n", " "));
+      // Keep a hard break or a pasted newline inside its cell, like the boundary between two paragraphs.
+      cells.push(text.replaceAll("|", "\\|").replace(/\r\n?|\n/gu, "<br>"));
     });
     rows.push(`| ${cells.join(" | ")} |`);
   });

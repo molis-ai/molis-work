@@ -90,6 +90,11 @@ export async function homeController(t: TestContext, locale = "en", text?: HomeL
   const block: HomeBlock = { kind: "figure", id: "fig", plugin_id: dataset.owner, block_id: "figure", subject: { kind: "dataset", id: "invoices" }, choice: "rows" };
   let layout: HomeLayout = text ?? { blocks: [block] }, before = layout;
   const pieces = Object.fromEntries(initial.map(piece => [piece.piece_id, piece]));
+  // The Host returns only pieces referenced by the current layout. An ordinary save already sent its pieces.
+  const shown = () => {
+    const attached = layout.blocks.flatMap(b => b.kind === "piece" && pieces[b.piece_id] ? [[b.piece_id, pieces[b.piece_id]]] : []);
+    return attached.length ? { pieces: Object.fromEntries(attached) } : {};
+  };
   const calls: string[] = [];
   const html = () => elements.get("[data-home-bar]")!.innerHTML + column;
   const status = () => elements.get("[data-home-status]")!.innerHTML;
@@ -110,10 +115,9 @@ export async function homeController(t: TestContext, locale = "en", text?: HomeL
       if (body.layout) {
         calls.push(body.layout.change);
         if (body.layout.change !== "save") await source.wait();
-        if (body.layout.change === "read") return { layout, can_undo: true, pieces: { ...pieces } };
         if (body.layout.change === "reset") [before, layout] = [layout, { blocks: [] }];
         else if (body.layout.change === "undo") [before, layout] = [layout, before];
-        else {
+        else if (body.layout.change !== "read") {
           assert.equal(body.layout.change, "save");
           saves.push(body.layout.layout); replacements.push(body.layout.replacing); await source.save();
           if (body.layout.reviewed_layout !== undefined && JSON.stringify(body.layout.reviewed_layout) !== JSON.stringify(layout))
@@ -121,14 +125,14 @@ export async function homeController(t: TestContext, locale = "en", text?: HomeL
           before = layout; layout = body.layout.layout;
           for (const piece of body.layout.pieces ?? []) pieces[piece.piece_id] = { ...piece, created_at: "2026-12-27T08:00:00.000Z" };
         }
-        return { layout, can_undo: true, pieces: { ...pieces } };
+        return { layout, can_undo: true, ...(body.layout.change === "save" && !body.layout.replacing ? {} : shown()) };
       }
       if (body.figures) {
         const choice = body.figures[0]!.block.choice!;
         requests.push(choice);
         return { figures: { fig: await source.read(choice) } };
       }
-      const snapshot = { slot: { kind: "home" }, groups: [], corrections_revision: 0, pieces: { ...pieces }, layout: { layout, can_undo: true }, display: { owners: {}, rows: [] }, ...rows };
+      const snapshot = { slot: { kind: "home" }, groups: [], corrections_revision: 0, ...shown(), layout: { layout, can_undo: true }, display: { owners: {}, rows: [] }, ...rows };
       await source.reload();
       return snapshot;
     },

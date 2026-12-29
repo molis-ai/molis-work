@@ -1,5 +1,6 @@
 import { homeBlocks, replaceHomePage } from "@molis-ai/molis-work-contracts/services/home-blocks";
 import type { HomeBlock, HomeLayout, HomeLayoutSave, HomeRowOverride } from "@molis-ai/molis-work-contracts/services/surface-composition";
+import type { SurfaceHomeDisplay } from "@molis-ai/molis-work-design-system";
 import { rowOverridesOf } from "./home/layout.js";
 
 const proposedLayout = (blocks: HomeBlock[], rows: readonly HomeRowOverride[]): HomeLayout => rows.length ? { blocks, row_overrides: [...rows] } : { blocks };
@@ -39,7 +40,7 @@ function copyFields(target: HomeBlock, source: HomeBlock, fields: readonly strin
 /** The person discarded what was visible at the click. Overlay only later typing on the freshly read page.
  * Keep the original values of those fields for the usual conflict check, including blocks removed in the meantime. */
 export function textAfterDiscard(
-  before: HomeLayout | null, shown: HomeLayout | null, draft: HomeLayout, latest: HomeLayout | null, plugins: readonly string[], typed: ReadonlyMap<string, TextChoice>,
+  before: HomeLayout | null, shown: Pick<SurfaceHomeDisplay, "layout" | "pieces">, draft: HomeLayout, latest: HomeLayout | null, plugins: readonly string[], typed: ReadonlyMap<string, TextChoice>,
 ): { base: HomeLayout; layout: HomeLayout } {
   const original = new Map(homeBlocks(before, plugins).map(block => [block.id, block]));
   const baseline = new Map(homeBlocks(latest, plugins).map(block => [block.id, block]));
@@ -47,9 +48,17 @@ export function textAfterDiscard(
   for (const [index, block] of draft.blocks.entries()) {
     const id = block.id, fields = typed.get(id)?.fields;
     if (!fields) continue;
-    // A caption entered after discarding a replacement is about the picture still on screen when the person typed.
     const picture = block.kind === "piece" && fields.includes("piece_id");
-    const prior = picture ? shown?.blocks.find(item => item.id === id) : original.get(id), current = baseline.get(id);
+    const initial = original.get(id), current = baseline.get(id);
+    let prior = initial;
+    if (picture) {
+      // A caption alone also creates a new piece. Accept the unchanged original only if it shows the same picture.
+      prior = shown.layout?.layout?.blocks.find(item => item.id === id);
+      if (prior?.kind === "piece" && initial?.kind === "piece" && current?.kind === "piece" && current.piece_id === initial.piece_id) {
+        const visible = shown.pieces?.[prior.piece_id]?.content, first = shown.pieces?.[initial.piece_id]?.content;
+        if (visible?.kind === "picture" && first?.kind === "picture" && visible.asset === first.asset) prior = initial;
+      }
+    }
     const old: HomeBlock = picture ? { id, kind: "piece", piece_id: block.piece_id }
       : prior?.kind === "text" ? prior : { id, kind: "text", body: "" };
     if (!current) {

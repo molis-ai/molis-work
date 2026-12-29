@@ -596,7 +596,7 @@ export function mountHome(host: HomeHost) {
   const onHomeRefresh = (event: Event) => { if ((event as CustomEvent).detail.trigger === "manual") void sync(true); else void applySlices(); };
   root.addEventListener("molis-work:view-refresh", onHomeRefresh);
 
-  let drawingWrite: HomeLayoutSave["replacing"], drawingRevision = 0, reloadAfterDrawing = false;
+  let drawingWrite: HomeLayoutSave["replacing"], layoutRevision = 0, reloadAfterDrawing = false;
   async function sync(invalidate = false) {
     needsRead = true;
     if (!visible()) return;
@@ -604,7 +604,7 @@ export function mountHome(host: HomeHost) {
     // A plugin refresh has retired the entire view. Wait for the save before reading it again.
     if (drawingWrite && !shared[0]) { reloadAfterDrawing = true; return; }
     abortSlices(); shared[1]?.abort();
-    const request = shared[1] = new AbortController(), revision = drawingRevision, startingLayout = shared[0]?.layout;
+    const request = shared[1] = new AbortController(), revision = layoutRevision, startingLayout = shared[0]?.layout;
     if (!shared[0]) caption("workbench.home.loading");
     try {
       const verify = dirtySlices(); shared[2] = crypto.randomUUID();
@@ -615,15 +615,15 @@ export function mountHome(host: HomeHost) {
       const held = pressing;
       if (editing && held) await new Promise<void>(resolve => held.push(resolve));
       if (request.signal.aborted || shared[1] !== request || !visible()) { releaseHomeText(host, read); return; }
-      // A refresh can still show the original page while its replacement is being saved. The write returns the
-      // authoritative layout and all its pieces. A read started before that receipt must not replace them either.
+      // A fresh layout can omit pieces the editor still needs until a save succeeds. A drawing replaces
+      // just one page, so a refresh that already shows a different page can still retire it.
       const shown = shared[0], pending = drawingWrite;
-      if (shown && (holdingText || shown.layout !== startingLayout || revision !== drawingRevision || pending && result.layout?.layout?.blocks.some(block =>
-        block.id === pending.block_id && block.kind === "piece" && block.piece_id === pending.piece_id))) {
+      const saving = pending ? result.layout?.layout?.blocks.some(block =>
+        block.id === pending.block_id && block.kind === "piece" && block.piece_id === pending.piece_id) : shared[3];
+      if (shown && (holdingText || unsaved || saving || shown.layout !== startingLayout || revision !== layoutRevision)) {
         result = { ...result, layout: shown.layout, pieces: shown.pieces, stays_here: shown.stays_here };
-      }
-      // A full refresh can carry the same layout change as a notice. Compare typing before replacing its editor.
-      if (shown && editing && !unsaved && !needsCheck && !shared[3] && focusedEdit() && JSON.stringify(shown.layout) !== JSON.stringify(result.layout)) {
+      } else if (shown && editing && !needsCheck && !shared[3] && focusedEdit() && JSON.stringify(shown.layout) !== JSON.stringify(result.layout)) {
+        // A full refresh can carry the same layout change as a notice. Compare typing before replacing its editor.
         holdingText = "refresh";
         if (!reviewRefresh(result.layout?.layout ?? null, true, null)) clearDraft();
       }
@@ -679,7 +679,7 @@ export function mountHome(host: HomeHost) {
       superseded(change) { if (writing?.state !== "failed") superseded(change); },
       sync: () => sync(), repaint, drop: denied, undone(back) { return undone = back && !undone; }, ...(drawn ? { drawn } : {}),
       settled(layout) {
-        if (drawingWrite) { drawingRevision++; drawingWrite = undefined; }
+        if (change.change === "save") { layoutRevision++; drawingWrite = undefined; }
         finishTyping();
         if (unsaved && review(recoverLayout(base, unsaved, layout, plugins(), choices), true)) { redraw(); return false; }
         const held = unsaved;
@@ -781,7 +781,7 @@ export function mountHome(host: HomeHost) {
       finishTyping();
       const edited = submitted !== unsaved;
       if (unsaved && discard && edited) {
-        const kept = textAfterDiscard(base, before.layout?.layout ?? null, unsaved.layout, layout.layout, plugins(), typed);
+        const kept = textAfterDiscard(base, before, unsaved.layout, layout.layout, plugins(), typed);
         base = kept.base; unsaved = layoutSave(kept.layout, unsaved.pieces); needsCheck = false;
         choices.clear(); for (const [id, choice] of typed) choices.set(id, choice);
         shared[0] = withUnsaved(read);

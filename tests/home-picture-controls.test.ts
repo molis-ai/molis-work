@@ -58,20 +58,23 @@ for (const change of ["removed", "replaced", "hidden", "replaced during Done", "
   assert.deepEqual(view.calls, refresh ? ["read", "save"] : ["read", "read", "save"]);
 });
 
-for (const failed of ["title", "replacement"]) test("abandoning a failed " + failed + " keeps only the caption entered during the reread", async t => {
+for (const [failed, current, copy] of [
+  ["title", "original", false], ["caption", "original", false], ["caption", "reworded", true], ["replacement", "original", true],
+] as const) test("abandoning a failed " + failed + " keeps only the new caption on rereading the " + current + " picture", async t => {
   const view = await pictures(t);
   view.source.save = async () => { throw new Error("Offline"); };
   if (failed === "replacement") await view.select("B.png");
-  else { view.write("first", "discarded", { title: true }); await setImmediate(); }
+  else { view.write("first", "discarded", { title: failed === "title", caption: failed === "caption" }); await setImmediate(); }
   view.source.save = async () => {};
+  if (current !== "original") view.away({ blocks: [{ kind: "piece", id: "first", piece_id: current }] });
   view.click("layout:abandon");
   view.caption("first", note, true); await setImmediate();
   assert.ok(view.html().includes(note) && !view.html().includes("discarded"));
   assert.deepEqual(view.calls, ["save", "read"]);
-  view.click(failed === "replacement" ? "layout:save-new" : "layout:retry"); await setImmediate();
-  assert.deepEqual(view.picture("first"), { asset: "original", alt: failed === "replacement" ? "Original original" : note });
+  view.click(copy ? "layout:save-new" : "layout:retry"); await setImmediate();
+  assert.deepEqual(view.picture("first"), { asset: "original", alt: copy ? "Original " + current : note });
   assert.equal(view.block("first")?.name, undefined);
-  assert.deepEqual(view.saved().map(b => b.body), failed === "replacement" ? [note] : []);
+  assert.deepEqual(view.saved().map(b => b.body), copy ? [note] : []);
 });
 
 test("a caption still belongs to the same picture after a second failed save", async t => {
@@ -178,10 +181,44 @@ test("a superseded decode releases its bitmap and never uploads", async t => {
   assert.equal(view.picture("first").asset, "B.png");
 });
 
-for (const before of [true, false]) test("a caption queued " + (before ? "before" : "after") + " a replacement changes only the caption", async t => {
+async function savingTitle(t: TestContext) {
   const view = await pictures(t), pending = Promise.withResolvers<void>();
   view.source.save = () => pending.promise;
   view.write("first", "Photo", { title: true });
+  return { view, pending };
+}
+
+for (const receipt of ["pending", "failed", "saved"]) test("a refresh keeps both fields while typing a caption with the title " + receipt, async t => {
+  const { view, pending } = await savingTitle(t), held = Promise.withResolvers<void>();
+  view.caption("first", note, true);
+  if (receipt !== "saved") view.away({ blocks: [] });
+  view.source.reload = () => held.promise;
+  const refreshing = view.refresh();
+  if (receipt !== "pending") { pending.resolve(); await setImmediate(); }
+  held.resolve(); await refreshing;
+  assert.equal(view.focused(), note);
+  assert.ok(view.html().includes("Photo"));
+  if (receipt === "pending") {
+    pending.resolve(); await setImmediate();
+    assert.equal(view.focused(), note);
+  }
+  view.pressDone(); view.click("layout:done"); await setImmediate();
+  if (receipt === "saved") {
+    assert.deepEqual(view.picture("first"), { asset: "original", alt: note });
+    assert.equal(view.block("first")?.name, "Photo");
+    assert.deepEqual(view.calls, ["save", "save"]);
+    return;
+  }
+  view.click("layout:retry"); await setImmediate();
+  assert.deepEqual(view.calls, ["save", "read"]);
+  view.click("layout:save-new"); await setImmediate();
+  assert.deepEqual(view.saved().map(b => [b.name, b.body]), [["Photo", note]]);
+  assert.equal(view.block("first"), undefined);
+  assert.deepEqual(view.calls, ["save", "read", "read", "save"]);
+});
+
+for (const before of [true, false]) test("a caption queued " + (before ? "before" : "after") + " a replacement changes only the caption", async t => {
+  const { view, pending } = await savingTitle(t);
   if (before) view.caption("first", note);
   await view.select("B.png");
   if (!before) view.caption("first", note);
@@ -191,9 +228,7 @@ for (const before of [true, false]) test("a caption queued " + (before ? "before
 });
 
 test("a replacement already queued must yield to the last actual choice", async t => {
-  const view = await pictures(t), pending = Promise.withResolvers<void>();
-  view.source.save = () => pending.promise;
-  view.write("first", "Photo", { title: true });
+  const { view, pending } = await savingTitle(t);
   await view.select("A.png");
   await view.finishFirst();
   await view.select("B.png");

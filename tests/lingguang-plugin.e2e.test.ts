@@ -152,6 +152,9 @@ test("Lingguang attaches only the current idea after a brainstorm on another ide
   await frameCommand("Input.insertText", { text: "Private question for the first idea" });
   await click("[data-lingguang-chat] [type=submit]");
   await waitFor(`document.querySelector('[data-lingguang-messages] [data-role=assistant] p')?.textContent === ${JSON.stringify(answer)}`);
+  await visible("[data-lingguang-chat] .lingguang-hint");
+  assert.equal(await evaluate("document.querySelector('[data-lingguang-chat] .lingguang-hint').textContent"), pageText("en", "lingguang")("lingguang.chat.scope"));
+  assert.equal(await evaluate("document.querySelector('.lingguang-talk-start').checkVisibility()"), false);
   await click("[data-lingguang-text]");
   await visible("[data-lingguang-body]");
   await click("[data-lingguang-back]");
@@ -218,6 +221,14 @@ test("Lingguang edits one field at a time and keeps multiline instructions when 
     await waitFor("!!window.handedOff");
     assert.deepEqual(await evaluate("[window.handedOff.text, window.handedOff.materials.map(item => item.text)]"), ["", [saved.title + "\n" + saved.body]]);
     assert.equal(await evaluate(field("ask-input") + ".value"), request);
+    await click("[data-lingguang-brainstorm-current]");
+    await waitFor(field("chat-input") + ".checkVisibility()");
+    const notice = await evaluate(`(() => {
+      const input = ${field("chat-input")}, description = document.getElementById(input.getAttribute("aria-describedby"));
+      const r = description.getBoundingClientRect(), send = input.form.querySelector('[type=submit]').getBoundingClientRect();
+      return [description.textContent, description.checkVisibility(), r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= send.top, send.bottom <= innerHeight];
+    })()`);
+    assert.deepEqual(notice, [pageText(locale, "lingguang")("lingguang.chat.scope"), true, true, true]);
     await click("[data-lingguang-back]");
     await waitFor(`document.querySelector('${row}')?.checkVisibility()`);
   }

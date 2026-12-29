@@ -81,7 +81,8 @@ function mountLingguangWorkbench(root: HTMLElement): void {
           <p class="lingguang-hint lingguang-talk-start">${uiText("lingguang.chat.start")}</p>
         </div>
         <form class="lingguang-chat-form" data-lingguang-chat>
-          <textarea class="mw-textarea" data-lingguang-chat-input data-fit rows="1" aria-label="${uiText("lingguang.chat.input")}" placeholder="${uiText("lingguang.chat.input")}"></textarea>
+          <p class="lingguang-hint" id="lingguang-chat-scope">${uiText("lingguang.chat.scope")}</p>
+          <textarea class="mw-textarea" data-lingguang-chat-input data-fit rows="1" aria-describedby="lingguang-chat-scope" aria-label="${uiText("lingguang.chat.input")}" placeholder="${uiText("lingguang.chat.input")}"></textarea>
           <button class="mw-btn mw-btn--secondary" type="button" data-lingguang-chat-stop hidden>${uiText("lingguang.chat.stop")}</button>
           <button class="mw-btn mw-btn--primary" type="submit">${uiText("lingguang.chat.send")}</button>
         </form>

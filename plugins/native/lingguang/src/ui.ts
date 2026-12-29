@@ -87,6 +87,7 @@ export const LINGGUANG_STYLES = `${PLACEMENT_LINE_STYLES}
   }
   .lingguang-chat-form {
     display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 8px; flex: none; padding-block: 8px 24px; padding-inline: var(--lingguang-edge);
+    > .lingguang-hint { grid-column: 1 / -1; overflow-wrap: anywhere; }
     .mw-textarea { min-height: 36px; --fit-max: 200px; padding-block: 7px; line-height: 20px; }
     .mw-btn { min-height: 36px; }
   }

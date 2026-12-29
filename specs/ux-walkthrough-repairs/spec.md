@@ -205,6 +205,14 @@
 
 用 `node scripts/run-tests.mjs --test-name-pattern='Cognia recheck|a conclusion said to be unaffected' tests/cognia-editor.test.ts tests/cognia-store.test.ts` 核对同一来源连续更新、另一来源同批核对、重复撤销、列表重读和长标题提示。
 
+### 知识库导入预览
+
+按[知识库原约定](../archive/cognia-plugin/spec.md)，确认导入前显示新建或沿用来源、预览实际采用的领域和格式、各文件的角色与处理结果。已有来源的设置可能与刚选的不同，显示预览里的值。跳过的文件按原原因显示。原目录授权、来源匹配、提交、取消与更新规则不变。
+
+只在本人可读的预览里，由同一项目的预览事务补充来源是否已存在和当时的领域名。复用原有格式与角色，不把展示信息写回文件或数据库，不增发给模型和其他调用方。领域改名后仍按原编号导入。领域移除后沿用原有预览失效提示，不能把资料改投别的领域。
+
+用 `node scripts/run-tests.mjs --test-name-pattern='Cognia import preview|uploaded and directory imports' tests/cognia-actions.test.ts tests/cognia-workbench.test.ts tests/cognia-http.test.ts` 核对三语、沿用与新建、领域变更、原文、角色、不同项目及调用方。CI 的 `tests/cognia-review.e2e.test.ts` 覆盖选目录和拖放时的实际显示。
+
 ### 知识库保存时的草稿
 
 新建资料或保存新版，只提交按下保存时的文字。等待回执时仍可续写。全程留在表单、或离开后没有再打开新建表单，续写的内容属于刚保存的资料。经目录离开后再进「新建资料」并输入的新文字，留在独立的新建草稿里，不附到先前的资料。重进后未再输入时，成功保存的内容不留一份副本。原资料按编号保留草稿。失败时可继续写和重试，迟到的失败不能让重试误提交另一份资料。本人明确放弃的草稿不再恢复。

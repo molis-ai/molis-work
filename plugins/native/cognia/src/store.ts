@@ -155,8 +155,10 @@ const CHANGED_CITATIONS = `WITH adopted AS (SELECT body, json_extract(body, '$.s
     AND (? IS NULL OR now.id = ?) AND (? IS NULL OR (c.updated_at, c.id) < (?, ?))
   ORDER BY c.updated_at DESC, c.id DESC, a.key`;
 
-function requireDomain(db: CogniaSql, id: string): void {
-  requireCognia(listDomains(db).some(d => d.id === id), "Domain not found", { key: "cognia.error.domain-not-found" }, cogniaErrors.not_found);
+function requireDomain(db: CogniaSql, id: string): Domain {
+  const domain = listDomains(db).find(d => d.id === id);
+  requireCognia(domain, "Domain not found", { key: "cognia.error.domain-not-found" }, cogniaErrors.not_found);
+  return domain;
 }
 function resolveDomain(db: CogniaSql, id: string | null | undefined): string | null {
   if (!id) return null;
@@ -281,11 +283,13 @@ export class CogniaStore {
     const material = this.read(id, revision);
     return { material, bytes: Buffer.from(versionData(this.db, material), "base64") };
   }
-  preview(input: ImportInput & Required<Pick<ImportInput, "locator">>): Preview {
+  preview(input: ImportInput & Required<Pick<ImportInput, "locator">>, showDestination = false): Preview {
     const existing = input.source_id ? this.userSource(stringField(input.source_id, "Invalid source id", { key: "common.error.invalid" })) : directorySource(this.db, input.locator);
     requireCognia(!existing || existing.locator === input.locator, "Source locator mismatch", { key: "cognia.error.source-folder-mismatch" });
+    const domainId = existing ? existing.domain_id : input.domain_id;
+    const domain = domainId ? requireDomain(this.db, domainId) : null;
     const source: Source = existing ?? { id: randomUUID(), name: stringField(input.name, "A source needs a name", { key: "cognia.error.source-name-required" }),
-      kind: input.kind, locator: input.locator, domain_id: resolveDomain(this.db, input.domain_id) };
+      kind: input.kind, locator: input.locator, domain_id: domain?.id ?? null };
     const preview: SavedPreview = { id: randomUUID(), source, entries: [], files: [], expires_at: Date.now() + 30 * 60_000 };
     const seen = new Set<string>(); let total = 0;
     for (const file of input.files) {
@@ -314,7 +318,9 @@ export class CogniaStore {
     }
     this.db.run("DELETE FROM cognia_previews WHERE expires_at < ? AND receipt IS NULL", [Date.now()]);
     this.db.run("INSERT INTO cognia_previews VALUES (?,?,?,NULL)", [preview.id, JSON.stringify(preview), preview.expires_at]);
-    const { files: _, ...visible } = preview; return visible;
+    const { files: _, ...visible } = preview;
+    if (showDestination) visible.destination = { existing_source: !!existing, domain_name: domain?.name ?? null };
+    return visible;
   }
   cancelPreview(id: string): void { this.db.run("DELETE FROM cognia_previews WHERE id=? AND receipt IS NULL", [id]); }
   commit(id: string): Receipt {

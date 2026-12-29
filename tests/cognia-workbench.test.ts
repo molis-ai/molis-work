@@ -140,6 +140,45 @@ test("Cognia reader URL-encodes revision query values and localizes assistant su
 });
 
 for (const locale of ["zh", "en", "ja"] as const) {
+  test("Cognia import preview shows the destination and file roles from the preview in " + locale, async () => {
+    const word = pageText(locale, "cognia");
+    const { openImport, chooseFolder } = pageModule<{
+      openImport(page: object): void;
+      chooseFolder(page: object): Promise<void>;
+    }>('export { openImport, chooseFolder } from "./importing.ts";', {
+      AbortController, AbortSignal, t: Object.assign(word, { text: word }), navigator: { platform: "Mac" },
+      molisWorkRequest: async () => ({ status: "picked", grant_id: "picked", root: "/example" }),
+    });
+    const domain = { id: "next", name: "Chosen here" }, selected = { value: "" }, wiki = { checked: true };
+    const dialog = { innerHTML: "", open: true, focus() {}, classList: { toggle() {} },
+      querySelector: (key: string) => key === "[name=domain_id]" ? selected : key === "[name=wiki]" ? wiki : null };
+    const fields = { domain_name: "Original  资料", existing_source: true };
+    const source = { id: "old", name: "Example", locator: "local:/example", domain_id: "original", kind: "markdown" };
+    const entries = [{ path: "index.md", role: "material", status: "new" }, { path: "table.xls", status: "skipped", reason: "unsupported" }];
+    const page = {
+      dialog, state: { domains: [domain], sources: [] }, host: { route: (url: string) => url, scope: { signal: new AbortController().signal } },
+      root: { querySelector: () => ({ value: domain.id }) },
+      async api(path: string, body: { domain_id: string; kind: string }) {
+        assert.deepEqual([path, body.domain_id, body.kind], ["/import/preview", domain.id, "llm-wiki"]);
+        return { preview: { id: "preview", source, destination: fields, entries } };
+      },
+    };
+    openImport(page);
+    await chooseFolder(page);
+    assert.ok(dialog.innerHTML.includes(fields.domain_name));
+    assert.ok(!dialog.innerHTML.includes(domain.name));
+    assert.ok(dialog.innerHTML.includes("Markdown"));
+    assert.ok(dialog.innerHTML.includes(word("cognia.role.material")));
+    assert.ok(dialog.innerHTML.includes(word("cognia.skip.unsupported")));
+    Object.assign(source, { id: "new", domain_id: domain.id, kind: "llm-wiki" });
+    Object.assign(fields, { domain_name: domain.name, existing_source: false });
+    entries[0]!.role = "index";
+    openImport(page);
+    await chooseFolder(page);
+    assert.ok(dialog.innerHTML.includes(domain.name) && dialog.innerHTML.includes("LLM Wiki"));
+    assert.ok(dialog.innerHTML.includes(word("cognia.role.index")));
+  });
+
   test("VUX-56 " + locale + " asking after setup and rechecking explain model use before a choice", () => {
     const word = pageText(locale, "cognia");
     const { renderAskLine, paintRechecks } = pageModule<{

@@ -213,6 +213,17 @@ test("RAC-43 and directory_preview@3: the mounted library previews the chosen ro
   await frame.waitFor("document.querySelector('[data-cognia-dialog-content]')?.textContent.includes('review.md')");
   const shown = await frame.evaluate<string>("document.querySelector('[data-cognia-dialog]').textContent");
   assert.ok(shown.includes(root), shown);
+  for (const width of [1440, 390]) {
+    await browser.setViewport(width, 900);
+    await frame.waitFor(`(() => {
+      const note = document.querySelector('[data-cognia-dialog] .mw-form__header p');
+      const role = document.querySelector('.cognia-files li em');
+      return note?.checkVisibility() && note.scrollWidth <= note.clientWidth && note.textContent.includes('Markdown')
+        && note.textContent.includes(globalThis.t.text('cognia.domain.unfiled')) && role?.checkVisibility()
+        && role.textContent.includes(globalThis.t.text('cognia.role.material'));
+    })()`);
+  }
+  await browser.setViewport(1440, 900);
   assert.equal(picks, 1);
   const list = `/projects/${projectId}/api/plugins/${COGNIA_PLUGIN_ID}/library`;
   assert.deepEqual((await web.get<{ items: Material[] }>(list)).items, [], "looking at a folder brings nothing in");
@@ -252,7 +263,10 @@ test("a folder dropped on the page is looked at before it comes in, one of the s
     assert.equal(await evaluate("document.querySelector('[data-cognia=workbench]').hasAttribute('data-dropping')"), false);
   };
   const files = "[...document.querySelectorAll('.cognia-files li')].map(row => [row.querySelector('span').textContent, row.dataset.status])";
+  const destination = "document.querySelector('[data-cognia-dialog] .mw-form__header p')?.innerText";
   await drop();
+  const newSource = await evaluate<string>(destination);
+  assert.ok(newSource?.includes("Markdown"));
   assert.deepEqual(await evaluate(files), [["rules/exit.md", "new"], [".git", "skipped"], ["table.xls", "skipped"]]);
   assert.equal(await evaluate("document.querySelector('.cognia-same')"), null);
   assert.deepEqual((await library()).items, [], "looking at a folder brings nothing in");
@@ -265,10 +279,14 @@ test("a folder dropped on the page is looked at before it comes in, one of the s
   await writeFile(join(folder, "rules", "exit.md"), "# Exit\nKeep 1.6 metres free.");
   await drop();
   assert.deepEqual(await evaluate(`[document.querySelector('[data-cognia-action=import-as][aria-pressed=true]').dataset.update, ${files}[0]]`), ["true", ["rules/exit.md", "update"]]);
+  const existing = await evaluate<string>(destination);
+  assert.ok(existing?.includes("Markdown") && existing !== newSource);
   await click("[data-cognia-action=import-as][data-update=false]");
   await waitFor("document.querySelector('.cognia-files li')?.dataset.status === 'new'");
+  assert.equal(await evaluate(destination), newSource);
   await click("[data-cognia-action=import-as][data-update=true]");
   await waitFor("document.querySelector('.cognia-files li')?.dataset.status === 'update'");
+  assert.equal(await evaluate(destination), existing);
   // Closing the dialog once the folder is on its way in neither takes it back nor brings the dialog up again: a message says it came.
   await evaluate(`{
     const request = window.molisWorkRequest;

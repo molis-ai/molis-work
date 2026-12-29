@@ -1,5 +1,6 @@
 import { OWN_SOURCES, ownSource, UNFILED } from "./filters.js";
 import { ActionError, actionAvailabilityForCaller, actionAvailabilityReason, bindActionHandler, defineFileEntriesAction, defineSearchEntriesAction, defineSubjectContextAction, modelReadsAction, searchText, type ActionCallContext, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding, type ActionSchema, type BoundActionClient, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
+import { isDirectHuman } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { PluginModelAvailability } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PluginFixedVersionsClient } from "@molis-ai/molis-work-contracts/platform/plugin-fixed-versions";
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
@@ -10,7 +11,7 @@ import { cutCharacters } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { COGNIA_MODEL_REQUIRED, generateCogniaDraft, type CogniaAiPorts, type CogniaDraftResult } from "./ai.js";
 import { excerptOf } from "./content.js";
 import type { CogniaStore, CogniaStores } from "./store.js";
-import { COGNIA_LIMITS, COGNIA_PLUGIN_ID, SKIP_REASON, cogniaErrors, requireCognia, type Domain, type Draft, type DraftSummary, type ImportFile, type Material, type MaterialVersion, type Preview, type Receipt, type Recheck, type Source, type SourceKind } from "./types.js";
+import { COGNIA_LIMITS, COGNIA_PLUGIN_ID, SKIP_REASON, SOURCE_FORMAT, cogniaErrors, requireCognia, type Domain, type Draft, type DraftSummary, type ImportFile, type Material, type MaterialVersion, type Preview, type Receipt, type Recheck, type Source, type SourceKind } from "./types.js";
 
 const text = { type: "string" } as const;
 const id = { type: "string", minLength: 1, maxLength: 500 } as const;
@@ -37,7 +38,8 @@ const skipReason = { enum: Object.values(SKIP_REASON) } as const;
 const fileSchema = object({ path: { ...id, maxLength: 1000 }, data: text, reason: skipReason }, ["path"]);
 const filesSchema = { ...array(fileSchema), maxItems: 1000 } as const;
 const entrySchema = object({ path: text, status: { enum: ["new", "update", "unchanged", "kept", "skipped"] }, reason: skipReason, role, bytes: integer }, ["path", "status"]);
-const previewSchema = object({ id, source: sourceSchema, entries: array(entrySchema), expires_at: integer });
+const previewSchema = object({ id, source: sourceSchema, entries: array(entrySchema), expires_at: integer,
+  destination: object({ existing_source: { type: "boolean" }, domain_name: nullable(text) }) }, ["id", "source", "entries", "expires_at"]);
 const receiptSchema = object({ id, source_id: id, added: integer, updated: integer, unchanged: integer, kept: integer, skipped: integer, material_ids: array(id), entries: array(entrySchema) });
 const materialInput = { title: { ...text, minLength: 1, pattern: "\\S" }, body: { ...text, description: `Full material text, up to ${COGNIA_LIMITS.text_bytes} bytes in UTF-8.` }, domain_id: nullable(text) } as const;
 const importFields = { kind: kindSchema, name: { ...text, minLength: 1 }, source_id: id, domain_id: nullable(text) } as const;
@@ -91,7 +93,7 @@ function publicationHandlers(fixed: PluginFixedVersionsClient, stores: CogniaSto
     }),
     ...sourcePub.bind(fixed, {
       snapshot: id => stores.read(store => { const record = store.userSource(id); return { title: record.name, kind: record.kind }; }),
-      preview: value => ({ media_type: "text/plain", text: value.title + "\n" + ({ obsidian: "Obsidian", markdown: "Markdown", "llm-wiki": "LLM Wiki" } as const)[value.kind] }),
+      preview: value => ({ media_type: "text/plain", text: value.title + "\n" + SOURCE_FORMAT[value.kind] }),
       save: (value, _caller, id) => stores.write(store => savedRef(id, store.copySource(id, value.title, value.kind).name)),
     }),
     ...materialPub.bind(fixed, {
@@ -252,7 +254,9 @@ export function createCogniaActionHandlers(ports: CogniaActionPorts): ActionHand
       return { ...versioned(store.updateMaterial(input.id, input)), previous };
     })),
     bindActionHandler(cogniaActions.deleteMaterial, (input) => ports.write(store => { store.deleteMaterial(input.id); return { deleted: true }; })),
-    bindActionHandler(cogniaActions.preview, (input) => ports.write(store => ({ preview: store.preview({ ...input, locator: input.locator ?? "upload" }) }))),
+    bindActionHandler(cogniaActions.preview, (input, caller) => ports.write(store => ({
+      preview: store.preview({ ...input, locator: input.locator ?? "upload" }, caller.audience === "user" && isDirectHuman(caller)),
+    }))),
     bindActionHandler(cogniaActions.scan, (input, caller) => ports.scan(input.grant_id, input.path, caller.signal)),
     bindActionHandler(cogniaActions.previewDirectory, async (input, caller) => {
       const scanned = await invokeNested(ports.actions, cogniaActions.scan, { grant_id: input.grant_id, path: input.path }, caller);

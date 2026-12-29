@@ -30,6 +30,7 @@ export function fileType(path: string) {
 }
 
 export type SourceKind = "obsidian" | "llm-wiki" | "markdown";
+export const SOURCE_FORMAT: Record<SourceKind, string> = { obsidian: "Obsidian", markdown: "Markdown", "llm-wiki": "LLM Wiki" };
 export interface Domain { id: string; name: string }
 export interface Source { id: string; name: string; kind: SourceKind; locator: string; domain_id: string | null }
 export interface ImportFile { path: string; data?: string; reason?: ImportSkipReason }
@@ -54,7 +55,11 @@ export interface MaterialVersion { material_id: string; revision: number }
 export interface Recheck { id: string; title: string; updated_at: string; sources: (MaterialVersion & { title: string; current_revision: number })[] }
 /** `kept`: the material was changed here, so the source's version did not replace it. */
 export interface ImportEntry { path: string; status: "new" | "update" | "unchanged" | "kept" | "skipped"; reason?: ImportSkipReason; role?: Material["role"]; bytes?: number }
-export interface Preview { id: string; source: Source; entries: ImportEntry[]; expires_at: number }
+export interface Preview {
+  id: string; source: Source; entries: ImportEntry[]; expires_at: number;
+  /** For the person's preview only, at the time the source was resolved. */
+  destination?: { existing_source: boolean; domain_name: string | null };
+}
 export interface Receipt { id: string; source_id: string; added: number; updated: number; unchanged: number; kept: number; skipped: number; material_ids: string[]; entries: ImportEntry[] }
 export interface Link { target: string; label: string; status: "resolved" | "missing" | "ambiguous" | "external" | "unsafe"; material_id?: string }
 

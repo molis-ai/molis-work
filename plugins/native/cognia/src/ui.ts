@@ -198,7 +198,7 @@ body.immersive-workbench .cognia-list > [data-cognia-empty] > .mw-empty { margin
   .mw-select-picker__trigger { min-height: 28px; padding-block: 2px; }
 }
 
-dialog.cognia-dialog { &:focus { outline: 0; } &.is-wide { width: min(640px, calc(100vw - 32px)); } .mw-form__header p { overflow-wrap: anywhere; } }
+dialog.cognia-dialog { &:focus { outline: 0; } &.is-wide { width: min(640px, calc(100vw - 32px)); } .mw-form__header p { overflow-wrap: anywhere; white-space: pre-wrap; } }
 .cognia-dialog-error { margin: 0; padding: 0 24px; font-size: 13px; line-height: 20px; color: var(--red); overflow-wrap: anywhere; }
 .cognia-drop {
   display: grid; justify-items: center; gap: 4px; padding: 32px 16px 28px; border-radius: var(--r-card, 12px); background: var(--surface-soft); text-align: center;

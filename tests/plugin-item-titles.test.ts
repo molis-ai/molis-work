@@ -8,6 +8,7 @@ import { SCHEDULE_PLUGIN_ID } from "../plugins/native/schedule/src/shared.js";
 import { FEED_PLUGIN_ID } from "../plugins/native/feed/src/constants.js";
 import { chinesePagePacks } from "./fixtures/page-text-packs.js";
 import { itemTabs } from "./fixtures/plugin-item-tabs.js";
+import { scheduleBench } from "./fixtures/schedule-bench.js";
 
 const atLimit = "🧭".repeat(UI_ITEM_TITLE_LIMIT / 2), over = atLimit + "末";
 const sourceLimit = "📑".repeat(UI_ITEM_TITLE_LIMIT / 2);
@@ -26,17 +27,25 @@ function pageGlobals(ctx: TestContext, plugin: string, globals: Record<string, u
   Object.assign(globalThis, installed);
 }
 
-async function schedule(ctx: TestContext) {
+async function schedule(ctx: TestContext, host: object = {}) {
   class Box extends EventTarget {
     dataset = {};
     innerHTML = "";
     querySelector(selector: string): Box | null { return parts.get(selector) ?? null; }
+    querySelectorAll() { return []; }
+    async submit(fields: Record<string, string>) {
+      const elements = { namedItem: (name: string) => name in fields ? { value: fields[name] } : null };
+      parts.set("form", Object.assign(new Box(), { elements }));
+      if (!("sentence" in fields)) return page.click({ scheduleAct: "save" });
+      this.dispatchEvent(new Event("submit", { cancelable: true }));
+      await setImmediate();
+    }
     setAttribute() {}
     closest() { return null; }
     remove() {}
     append() {}
     async click(dataset: Record<string, string>) {
-      this.dispatchEvent(Object.defineProperty(new Event("click"), "target", { value: { closest: () => ({ dataset }) } }));
+      this.dispatchEvent(Object.defineProperty(new Event("click"), "target", { value: { closest: () => ({ dataset, matches: () => false }) } }));
       await setImmediate();
     }
   }
@@ -57,6 +66,7 @@ async function schedule(ctx: TestContext) {
     async invokeAction(ref: { capability_id: string }, input: { id: string }) {
       return ref.capability_id === "schedule.others.read" ? { items: sources, issues: [] } : { item: items.find(item => item.id === input.id) };
     },
+    ...host,
   } as unknown as Parameters<typeof scheduleClient>[0]);
   await setImmediate();
   return { ...bridge, page, list, panel, sources, items };
@@ -80,6 +90,54 @@ test("Schedule reports the current task to its tab after switching to a long tit
     assert.ok(list.innerHTML.includes(task.title));
     assert.deepEqual(selected.at(-1), [task.id, task.title === over ? t.text("schedule.search.task-kind") : task.title]);
   }
+});
+
+for (const from of ["form", "sentence"]) test(`Schedule returns to the original task after a lost reply and a refused rename (${from})`, async ctx => {
+  const bench = await scheduleBench(ctx), keys: string[] = [], notices: [string, boolean][] = [];
+  const once = { date: "2027-05-01", time: "09:00" }, instructions = "整理每周进展";
+  bench.world.modelReady = from === "sentence";
+  const readData = async () => ({ data: await bench.list() });
+  const { page, panel, selected } = await schedule(ctx, {
+    view: { initial: await readData(), readData },
+    actionAvailability: async () => ({ available: false }), readRefusal: () => "",
+    showToast: (message: string, options?: { undo?: unknown }) => notices.push([message, !!options?.undo]),
+    async invokeAction(ref: { capability_id: string }, input: { request_id: string; title: string }) {
+      if (ref.capability_id === "schedule.others.read") return { items: [], issues: [] };
+      if (ref.capability_id === "schedule.tasks.get") return bench.call(ref, input);
+      if (ref.capability_id === "schedule.sentence.read") return { title: "周报", instructions, once, repeat: null, unclear: null };
+      assert.equal(ref.capability_id, "schedule.tasks.create_on_page");
+      keys.push(input.request_id);
+      if (input.title === "月报") throw new Error("Rename refused");
+      const answer = await bench.call(ref, input);
+      if (keys.length === 1) throw new Error("Reply lost");
+      return answer;
+    },
+  });
+  const submit = (title: string) => panel.submit({ title, instructions, ...once });
+  const create = async () => {
+    await page.click({ scheduleAct: "new" });
+    if (from === "sentence") {
+      await panel.submit({ sentence: "明年五月一日九点整理每周进展" });
+      await page.click({ scheduleAct: "yes" });
+    } else {
+      await page.click({ scheduleMode: "once" });
+      await submit("周报");
+    }
+  };
+  await create();
+  const [first] = (await bench.list()).items;
+  assert.equal(first?.title, "周报");
+  if (from === "sentence") await page.click({ scheduleAct: "by-hand" });
+  await submit("月报");
+  await submit("周报");
+  assert.deepEqual((await bench.list()).items.map(item => item.id), [first.id]);
+  assert.deepEqual(selected.at(-1), [first.id, "周报"]);
+  assert.notEqual(keys[1], keys[0]);
+  assert.equal(keys[2], keys[0]);
+  await create();
+  assert.notEqual(keys[3], keys[0]);
+  assert.deepEqual(notices, [[t.text("schedule.new.recovered"), false], [t.text("schedule.new.done"), true]]);
+  assert.deepEqual([bench.entries().length, bench.works.size], [2, 0]);
 });
 
 test("Opening a workflow reports its id to the tab without shortening the displayed name", async ctx => {

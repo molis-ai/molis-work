@@ -181,6 +181,8 @@ export function createScheduleEditor(
   let editorLife: AbortController | undefined;
   let readable = false;
   let unfinished = "";
+  // Remember each unconfirmed submission on this form, including when a sentence becomes an editable draft.
+  const attempts = new WeakMap<object, Map<string, string>>();
 
   const clearEditor = () => { editorLife?.abort(); editor = undefined; };
   const saveable = () => {
@@ -209,6 +211,8 @@ export function createScheduleEditor(
     const available = await host.actionAvailability({ capability_id: recurrenceReadAction.capability_id }).then(answer => answer.available, () => false);
     if (sentence !== state.sentence || prior !== state.draft || open !== state.open || host.scope.signal.aborted) return;
     readable = available;
+    const pending = sentence && attempts.get(sentence);
+    if (!item && pending) attempts.set(draft, pending);
     Object.assign(state, { draft, sentence: null }, item ? {} : { open: null, detail: null });
     paint();
     panel.querySelector<HTMLElement>("[name=instructions]")?.focus();
@@ -248,14 +252,13 @@ export function createScheduleEditor(
     readForm();
     if (sentence) await write(null, draftFrom(sentence.text, sentence.text === text ? sentence.read : null));
   };
-  // A second press after a lost answer names the same submission, until the person edits it or opens a new form.
-  const attempts = new WeakMap<object, { fields: string; id: string }>();
   const create = (input: Record<string, unknown>): Promise<CreatedOnPage> => {
     const form = state.draft ?? state.sentence!;
-    const fields = JSON.stringify(input), previous = attempts.get(form);
-    const id = previous?.fields === fields ? previous.id : crypto.randomUUID();
-    attempts.set(form, { fields, id });
-    return call<CreatedOnPage>("schedule.tasks.create_on_page", { ...input, request_id: id });
+    const pending = attempts.get(form) ?? new Map<string, string>();
+    const fields = JSON.stringify(input), request_id = pending.get(fields) ?? crypto.randomUUID();
+    pending.set(fields, request_id);
+    attempts.set(form, pending);
+    return call<CreatedOnPage>("schedule.tasks.create_on_page", { ...input, request_id });
   };
   async function added({ item, creation_token }: CreatedOnPage): Promise<void> {
     unfinished = "";

@@ -321,7 +321,7 @@ export function skillActions(c: WritingContext, edit: EditorTyping) {
     } finally { undeleting = false; }
   }
 
-  async function open(name: string, entry: SkillEntry): Promise<void> {
+  async function open(name: string, entry: SkillEntry, origin: HTMLElement): Promise<void> {
     if (name === "au-auto") { await setState(project, entry.skill, "auto"); await c.reload(); return say(readText("workbench.skill-authoring.now-auto", { n: entry.name })); }
     if (name === "skill-delete") {
       const confirmed = await globalThis.molisWorkPageConfirm({
@@ -339,14 +339,24 @@ export function skillActions(c: WritingContext, edit: EditorTyping) {
       draw("detail");
       return say(readText("workbench.skill-authoring.deleted", { n: source.name }), "success", { label: readText("workbench.skill-authoring.restore-content"), attrs: act("au-undelete") });
     }
-    if (name === "skill-edit") {
-      const scope = entry.skill.pack.scope, skillId = entry.skill.ref.skill_id;
-      const [source, cases] = await Promise.all([readSource(project, entry.skill), listCases(project, scope, skillId)]);
-      const fields = fieldsOfSource(source);
-      return edit.opened({ scope, kind: "own", skill_id: skillId, fields, live: fields, name: entry.name, cases });
+    // Both edit and copy can finish after the person has left the originating detail.
+    const current = () => origin.isConnected && view.item === entry.key && !view.asking && !view.workshop;
+    let next: Parameters<EditorTyping["opened"]>[0];
+    try {
+      if (name === "skill-edit") {
+        const scope = entry.skill.pack.scope, skillId = entry.skill.ref.skill_id;
+        const [source, cases] = await Promise.all([readSource(project, entry.skill), listCases(project, scope, skillId)]);
+        const fields = fieldsOfSource(source);
+        next = { scope, kind: "own", skill_id: skillId, fields, live: fields, name: entry.name, cases };
+      } else {
+        const copy = await readSourceFields(project, c.pageScope, { ref: entry.skill.ref });
+        next = { scope: c.pageScope, kind: "copy", fields: copy.fields, live: copy.fields, source: copy.source, name: copy.source.name };
+      }
+    } catch (cause) {
+      if (current()) throw cause;
+      return;
     }
-    const copy = await readSourceFields(project, c.pageScope, { ref: entry.skill.ref });
-    return edit.opened({ scope: c.pageScope, kind: "copy", fields: copy.fields, live: copy.fields, source: copy.source, name: copy.source.name });
+    if (current()) edit.opened(next);
   }
 
   async function start(name: string, value: string | undefined, origin: HTMLElement): Promise<boolean> {
@@ -360,7 +370,7 @@ export function skillActions(c: WritingContext, edit: EditorTyping) {
     const entry = c.skillOf(value);
     if (!entry) return true;
     (origin as HTMLButtonElement).disabled = true;
-    try { await open(name, entry); return true; } finally { if (origin.isConnected) (origin as HTMLButtonElement).disabled = false; }
+    try { await open(name, entry, origin); return true; } finally { if (origin.isConnected) (origin as HTMLButtonElement).disabled = false; }
   }
 
   function decorate(box: HTMLElement, entry: SkillEntry): void {
@@ -468,9 +478,9 @@ export function skillWriting(page: WritingPage) {
   }
 
   function leaving(name: string): true | Promise<boolean> {
-    if (name.startsWith("au-") || name.startsWith("sk-") || name.startsWith("skill-")) return true;
+    if (name.startsWith("au-") || name.startsWith("sk-") || (name.startsWith("skill-") && name !== "skill-new")) return true;
     const asking = view.asking, workshop = view.workshop;
-    const leaveAsking = Boolean(asking && !asking.busy), leaveWorkshop = Boolean(workshop && !workshop.saving);
+    const leaveAsking = Boolean(asking && (!asking.busy || name === "skill-new")), leaveWorkshop = Boolean(workshop && !workshop.saving);
     if (!leaveAsking && !leaveWorkshop) return true;
     const dirty = (leaveAsking && hasText(asking!.intent)) || (leaveWorkshop && workshopDirty(workshop!));
     const clear = () => {
@@ -478,7 +488,10 @@ export function skillWriting(page: WritingPage) {
       if (leaveWorkshop && view.workshop === workshop && !workshop!.saving) view.workshop = undefined;
     };
     if (!dirty) { clear(); return true; }
-    return confirmDiscard().then(ok => { if (!ok) return false; clear(); return true; });
+    return confirmDiscard().then(ok => {
+      if (!ok || view.asking !== asking || view.workshop !== workshop) return false;
+      clear(); return true;
+    });
   }
 
   return {

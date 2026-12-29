@@ -59,3 +59,94 @@ test("a replay shows the estimate before the action and keeps the baseline that 
     ]);
   }
 });
+
+function writingPage() {
+  const text = pageTextForPacks("en", [shippedPagePack("workbench", "en")]);
+  const requests: Array<{ path: string; body: unknown; answer: PromiseWithResolvers<unknown> }> = [];
+  let discard = false;
+  let confirmations = 0;
+  const client = browserModule("kit/writing", {
+    t: { text }, crypto,
+    molisWorkPageConfirm: async () => { confirmations++; return discard; },
+    molisWorkRequest: (path: string, { body }: { body: unknown }) => {
+      const answer = Promise.withResolvers<unknown>();
+      requests.push({ path, body: structuredClone(body), answer });
+      return answer.promise;
+    },
+  });
+  const view: import("../apps/workbench/src/browser/kit/view.js").View = {
+    query: "", kind: "all", group: "all", detail: true, item: "first",
+  };
+  const entry = { key: "first", kind: "skill", name: "First",
+    skill: { ref: { install_id: "notes", skill_id: "first" }, pack: { scope: "project", authored_here: true } } };
+  const writing = client.skillWriting({
+    root: new EventTarget(), project: "p", view,
+    kit: () => ({ catalog: { entries: [entry] }, byKey: new Map([[entry.key, entry]]) }),
+    async load() {}, draw() {}, fail(cause: unknown) { throw cause; }, say() {}, show() {},
+  });
+  const click = async (name: string, value?: string, origin = { isConnected: true }) => {
+    if (await writing.leaving(name)) await writing.run(name, value, origin);
+  };
+  return { view, writing, click, requests, confirm: () => { discard = true; }, confirmations: () => confirmations };
+}
+
+test("New Skill asks before replacing the written intent or the edited draft", async () => {
+  const ui = writingPage();
+  await ui.click("skill-new");
+  await ui.click("skill-new");
+  assert.equal(ui.confirmations(), 0);
+  ui.view.asking!.intent = "Summarize  the meeting\nwith names";
+  await ui.click("skill-new");
+  assert.equal(ui.view.asking?.intent, "Summarize  the meeting\nwith names");
+  ui.confirm();
+  await ui.click("skill-new");
+  assert.equal(ui.view.asking?.intent, "");
+  assert.equal(ui.confirmations(), 2);
+  const edit = writingPage();
+  await edit.click("skill-new");
+  await edit.click("au-self");
+  edit.view.workshop!.fields.body = "Names\n\n原文";
+  await edit.click("skill-new");
+  assert.equal(edit.view.workshop?.fields.body, "Names\n\n原文");
+  assert.equal(edit.view.asking, undefined);
+  edit.confirm();
+  await edit.click("skill-new");
+  assert.equal(edit.view.workshop, undefined);
+  assert.deepEqual([...ui.requests, ...edit.requests], []);
+});
+
+test("A previous Skill edit or copy cannot replace a newer draft with a late read", async () => {
+  for (const action of ["skill-edit", "skill-copy"]) for (const failure of [false, true]) {
+    const ui = writingPage();
+    const origin = { isConnected: true };
+    const pending = ui.writing.run(action, "first", origin);
+    assert.ok(ui.requests.length);
+    await ui.click("skill-new");
+    origin.isConnected = false;
+    await ui.click("au-self");
+    ui.view.workshop!.fields.body = "Keep  my words";
+    const fields = { name: "First", description: "Summarize", body: "Prior contents", applies_to: "assistant" };
+    for (const { path, answer } of ui.requests) {
+      if (failure) answer.reject(new Error("Read interrupted"));
+      else if (path.endsWith("/cases/list")) answer.resolve({ cases: [] });
+      else answer.resolve(action === "skill-copy" ? { source: { name: "First" }, fields } : fields);
+    }
+    await pending;
+    assert.equal(ui.view.workshop?.fields.body, "Keep  my words");
+    assert.equal(ui.view.workshop?.kind, "new");
+  }
+});
+
+test("An active Skill read still opens the selected text and reports a real read failure", async () => {
+  const fields = { name: "First", description: "Summarize", body: "Prior contents", applies_to: "assistant" };
+  const ui = writingPage();
+  const pending = ui.writing.run("skill-edit", "first", { isConnected: true });
+  for (const { path, answer } of ui.requests) answer.resolve(path.endsWith("/cases/list") ? { cases: [] } : fields);
+  await pending;
+  assert.equal(ui.view.workshop?.fields.body, "Prior contents");
+  const copy = writingPage();
+  const opening = copy.writing.run("skill-copy", "first", { isConnected: true });
+  copy.requests[0]!.answer.reject(new Error("Offline"));
+  await assert.rejects(opening, { message: "Offline" });
+  assert.equal(copy.view.workshop, undefined);
+});

@@ -272,6 +272,21 @@ test("91B-2 Inbox: views and search share their counts, the list picks by keyboa
   await waitFor(`${openDetail(first)} && document.querySelector('[data-inbox-detail]:not([hidden]) [data-inbox-position]').textContent === '1 / 4'`);
   assert.equal(handled(first), "open");
 
+  // IPRV-04. After stepping away and back, the second entry is the person's own choice.
+  const step = (by: number) => click(`[data-inbox-detail]:not([hidden]) [data-inbox-step="${by}"]`);
+  await click(`${detail} [data-inbox-action=done]`);
+  await waitFor(openDetail(second));
+  await toastSays(`已处理「${first}」`);
+  await step(1);
+  await waitFor(openDetail(order[2]!));
+  await step(-1);
+  await waitFor(openDetail(second));
+  await b.click("[data-toast-action]");
+  await waitFor(`${openDetail(second)} && document.querySelector('[data-inbox-detail]:not([hidden]) [data-inbox-position]').textContent === '2 / 4'`);
+  assert.equal(handled(first), "open");
+  await step(-1);
+  await waitFor(openDetail(first));
+
   // Inbox refuses: nothing moves, the page says why, and the entry still waits.
   const pattern = { patterns: [{ urlPattern: "*/entries/*/status*" }] };
   await command("Fetch.enable", pattern, sessionId);

@@ -277,6 +277,7 @@ function interactiveFixture() {
         if (part === "[data-inbox-detail]") return "inboxDetail" in this.dataset;
         if (part === "[data-inbox-open-feed]") return "inboxOpenFeed" in this.dataset;
         if (part === "[data-inbox-action]") return "inboxAction" in this.dataset;
+        if (part === "[data-inbox-step]") return "inboxStep" in this.dataset;
         if (part === "[data-inbox-done]") return "inboxDone" in this.dataset;
         if (part === "[data-inbox-batch-count]") return "inboxBatchCount" in this.dataset;
         if (part === "[data-inbox-batch-action]") return "inboxBatchAction" in this.dataset;
@@ -337,7 +338,10 @@ function interactiveFixture() {
       const done = new FakeEl();
       done.dataset = { inboxAction: "done", inboxEntryKey: key, inboxRevision: "1" };
       detail.appendChild(done);
-      return { row, mark, detail, done };
+      const previous = new FakeEl(), next = new FakeEl();
+      previous.dataset.inboxStep = "-1"; next.dataset.inboxStep = "1";
+      detail.appendChild(previous); detail.appendChild(next);
+      return { row, mark, detail, done, previous, next };
     });
 
     const bar = new FakeEl();
@@ -681,6 +685,61 @@ test("IPRV-01 Late Inbox undo does not open over another entry chosen while it w
   assert.equal(first!.row.hidden, false);
   assert.equal(third!.detail.hidden, false);
   assert.equal(first!.detail.hidden, true);
+});
+
+test("IPRV-04 undo returns to the handled detail only while its automatic advance is still current", async () => {
+  const { mountInteractive, drain } = interactiveFixture();
+  for (const action of ["stay", "next", "back", "during-undo", "list"]) {
+    const writes: string[] = [], saving = Promise.withResolvers<void>();
+    const m = mountInteractive({ still: true, entryKeys: ["e1", "e2", "e3"], onRefreshEntries: readFailed,
+      onWrite: async (key, status, revision) => {
+        writes.push(key + "/" + status);
+        if (status === "open") await saving.promise;
+        return { status, revision };
+      } });
+    const [first, second, third] = m.rows;
+    if (action === "list") m.clickTarget(m.list, first!.mark);
+    else {
+      m.clickTarget(m.list, first!.row);
+      m.clickTarget(m.root, first!.done);
+    }
+    await drain();
+    const undo = m.undo();
+    assert.ok(undo);
+    if (action === "list") m.clickTarget(m.list, second!.row);
+    assert.equal(second!.detail.hidden, false);
+    if (action === "during-undo") undo();
+    if (action !== "stay" && action !== "list") {
+      m.clickTarget(m.root, second!.next);
+      assert.equal(third!.detail.hidden, false);
+      if (action !== "next") m.clickTarget(m.root, third!.previous);
+    }
+    if (action !== "during-undo") undo();
+    saving.resolve();
+    await drain();
+    assert.deepEqual(writes, ["e1/done", "e1/open"]);
+    assert.equal(first!.row.hidden, false);
+    const current = m.rows.filter(row => !row.detail.hidden).map(row => row.detail.dataset.inboxDetail);
+    assert.deepEqual(current, [action === "stay" ? "e1" : action === "next" ? "e3" : "e2"], action);
+  }
+});
+
+test("IPRV-04 handling still succeeds after leaving and reopening the same entry, without advancing it", async () => {
+  const { mountInteractive, drain } = interactiveFixture();
+  const saving = Promise.withResolvers<{ status: string; revision: number }>();
+  const m = mountInteractive({ still: true, onWrite: () => saving.promise, onRefreshEntries: readFailed });
+  const [first, second] = m.rows;
+  m.clickTarget(m.list, first!.row);
+  m.clickTarget(m.root, first!.done);
+  m.clickTarget(m.root, first!.next);
+  assert.equal(second!.detail.hidden, false);
+  m.clickTarget(m.root, second!.previous);
+  assert.equal(first!.detail.hidden, false);
+  saving.resolve({ status: "done", revision: 1 });
+  await drain();
+  assert.equal(first!.row.hidden, true);
+  assert.equal(first!.detail.hidden, false);
+  assert.ok(m.undo());
 });
 
 test("IPRV-02 Long titles can still open the document, original message and material without changing their words", async () => {

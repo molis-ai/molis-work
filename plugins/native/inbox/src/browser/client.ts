@@ -492,6 +492,7 @@ export function inboxClient(host: InboxHost): void {
   let itemTab = false;
   const page: InboxPage = {
     host, root, state, q, all, rows, rowOf, shownRows: () => rows().filter(row => !row.hidden),
+    get selectionEpoch() { return epoch; },
     write: async (key: string, status: AttentionStatus, revision?: number) => {
       const { entry } = await molisWorkRequest<{ entry: InboxActionEntry }>(host.pluginRoute("/entries/" + encodeURIComponent(key) + "/status"),
         { scope, method: "POST", body: { status, ...(revision && revision > 0 ? { seen_revision: revision } : {}) } });

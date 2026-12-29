@@ -38,6 +38,7 @@ interface Outcome {
   readonly applied: Change[];
   readonly saved: InboxActionEntry[];
   readonly errors: unknown[];
+  advancedTo?: { key: string; epoch: number };
 }
 const outcome = (): Outcome => ({ keys: [], applied: [], saved: [], errors: [] });
 
@@ -120,15 +121,16 @@ async function finish(page: InboxPage, inFlight: Set<string>, result: Outcome, u
   // The frame accepts at most 4000 UTF-16 units for the entire toast. Use the count instead of cutting a title.
   let words = message(done);
   if (words.length > 4000 && done && applied.length === 1) words = message(uiText.text(many, { count: 1 }));
-  const undo = !undoing && applied.length ? () => { void takeBackChanges(page, inFlight, applied); } : undefined;
+  const { advancedTo } = result;
+  const undo = !undoing && applied.length ? () => { void takeBackChanges(page, inFlight, applied, advancedTo); } : undefined;
   if (words) page.host.showToast(words, { ...(count || refreshFailed ? { tone: "error" as const } : {}), ...(undo ? { undo } : {}) });
   return applied;
 }
 
 /** Undo only the revision that the person handled. Returning to an open entry must not replace a later selection. */
-async function takeBackChanges(page: InboxPage, inFlight: Set<string>, changes: readonly Change[]): Promise<void> {
+async function takeBackChanges(page: InboxPage, inFlight: Set<string>, changes: readonly Change[], advancedTo?: Outcome["advancedTo"]): Promise<void> {
   const { host, state } = page;
-  const selected = state.selected, result = outcome();
+  const result = outcome();
   for (const change of changes) {
     if (!host.scope.alive) return;
     if (inFlight.has(change.key) || !stillShowing(page.rowOf(change.key), change)) {
@@ -149,7 +151,8 @@ async function takeBackChanges(page: InboxPage, inFlight: Set<string>, changes: 
   if (!host.scope.alive) return;
   page.applyView(); page.paintPicks();
   const restored = await finish(page, inFlight, result, true);
-  if (restored.length === 1 && selected && selected === state.selected) page.open(restored[0]!.key, true);
+  if (restored.length === 1 && advancedTo?.key === state.selected && advancedTo.epoch === page.selectionEpoch)
+    page.open(restored[0]!.key, true);
 }
 
 /**
@@ -194,7 +197,7 @@ export function installHandle(page: InboxPage): void {
     if (!host.scope.alive || !key || !to || inFlight.has(key)) return;
     const row = page.rowOf(key), status = button.closest<HTMLElement>("[data-inbox-detail]")?.querySelector<HTMLElement>("[data-inbox-action-status]");
     if (!row) return;
-    const change = changeFor(row, to, button), result = outcome();
+    const change = changeFor(row, to, button), result = outcome(), at = page.selectionEpoch;
     inFlight.add(key);
     try {
       if (status) status.hidden = true;
@@ -206,10 +209,13 @@ export function installHandle(page: InboxPage): void {
       }
       if (!host.scope.alive) return;
       if (settle(page, result, change, entry)) {
-        const advance = to !== "open" && state.selected === key;
+        const advance = to !== "open" && state.selected === key && at === page.selectionEpoch;
         const next = advance ? nextWaiting(page, key) : "";
         page.applyView(); page.paintPicks();
-        if (advance) { if (next) page.open(next, true); else page.collapse(true); }
+        if (next) {
+          page.open(next, true);
+          result.advancedTo = { key: next, epoch: page.selectionEpoch };
+        } else if (advance) page.collapse(true);
       }
       await finish(page, inFlight, result);
     } finally { inFlight.delete(key); }

@@ -29,6 +29,8 @@ export interface InboxPage {
   readonly host: InboxHost;
   readonly root: HTMLElement;
   readonly state: InboxState;
+  /** Changes on leaving an entry or hiding the page, even when the person returns to the same entry. */
+  readonly selectionEpoch: number;
   q<T extends HTMLElement = HTMLElement>(selector: string, within?: ParentNode): T | null;
   all<T extends HTMLElement = HTMLElement>(selector: string, within?: ParentNode): T[];
   /** Every row, in the list's order. */

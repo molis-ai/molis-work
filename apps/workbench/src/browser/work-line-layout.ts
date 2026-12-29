@@ -465,7 +465,7 @@ export function installStack({ state, stack, pop, overview }: Pick<FootParts, "s
         { issues: read.issues(), alone: !waiting.length && !settled, done, later: read.later?.() }));
     });
     seat(all.find(one => one.id === front), inside); log.drawn(all);
-    if (again && !pop.contains(document.activeElement) || lost && !lost.isConnected) {
+    if (!pop.contains(document.activeElement) && (again || lost && !lost.isConnected)) {
       // An answer on its way is not a place for the focus: its card is, or no key would reach the list.
       const back = again ? pop.querySelector<HTMLElement>(again) : null;
       (back && !back.hasAttribute("disabled") && back || back?.closest(".work-stack-card")?.querySelector<HTMLElement>(".work-stack-head") || pop.querySelector<HTMLElement>(".work-stack-card[data-open] .work-stack-head") || firstRow() || state).focus({ preventScroll: true });

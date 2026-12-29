@@ -256,6 +256,8 @@ flowchart LR
 
 ### 8.2 输入框里的「在办」圆钮
 
+**修改答复时保留选区。** 本人选中「改一下」里的文字时，后台进度刷新不能把下一次输入从替换选区变成插入，也不能把焦点挪到卡片标题。按 VUX-36 复用原输入框，确需重画时仅在同一问题、同一版本恢复草稿、焦点、双向选区和输入框内滚动位置。换题、版本更新、取消和提交后不得带入旧内容。由 `tests/work-bar-after-press.test.ts` 验证后台刷新前后的替换结果。
+
 **2026-12-21 一骏确认的方向。** [输入框最左边的状态圆](../work-line/spec.md#workbench-entry-layout)是所有插件和 AI 共用的入口。点开第一层就能看懂发生了什么、和我有什么关系、现在能做什么。不同内容可以用不同的智能 UI。由 [121-2c](../post-anticorruption-roadmap/reference/batches/121.md#batch-121-item-2) 负责。以下是接入和交互要求，具体排布、卡片密度与短动作需补可点样稿验证。
 
 **为什么要改。** 目前[卡叠](../../apps/workbench/src/work-line-parts.ts)主要套用同一种卡，部分事项要点进详情才看得到内容。进入[助理对话](../../apps/workbench/src/browser/assistant/work-objects.ts)后，圆钮又跟着本对话的任务板走。用户在写东西或等 AI 做事时，仍需从原位看到其他来源需要自己关注的事。

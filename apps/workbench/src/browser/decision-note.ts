@@ -26,16 +26,24 @@ export function shareNote(field: HTMLTextAreaElement, other: ParentNode | null):
   if (copy && noteKey(copy) === key) { copy.value = field.value; given.set(copy, field.value); }
 }
 
-/** Draw `root` again and keep the words being written into a decision's field, with the caret. A field that comes back later has them again. */
+/** Keep the draft by question. Only restore a selection when its focused field was actually replaced. */
 export function keepNote(root: ParentNode, paint: () => void): void {
-  const field = fieldOf(root), had = field ? { key: noteKey(field), value: field.value, written: field.value !== (given.get(field) ?? ""), focus: document.activeElement === field, at: field.selectionStart } : null;
-  if (had?.key && had.written) { if (had.value) drafts.set(had.key, had.value); else drafts.delete(had.key); }
+  const field = fieldOf(root), before = field && noteKey(field);
+  const selection = field && document.activeElement === field
+    ? { start: field.selectionStart, end: field.selectionEnd, direction: field.selectionDirection, top: field.scrollTop } : null;
+  if (before && field && field.value !== (given.get(field) ?? "")) {
+    if (field.value) drafts.set(before, field.value); else drafts.delete(before);
+  }
   paint();
   const now = fieldOf(root), key = now && noteKey(now);
-  if (!now || !key) return;
+  if (!now || !key || now === field) return;
   const words = drafts.get(key);
   if (words) { now.value = words; given.set(now, words); }
-  if (had?.focus && had.key === key) { now.focus(); now.setSelectionRange(had.at, had.at); }
+  if (selection && before === key && !now.disabled) {
+    now.focus({ preventScroll: true });
+    now.setSelectionRange(selection.start, selection.end, selection.direction);
+    now.scrollTop = selection.top;
+  }
 }
 
 /** The words were sent, or the person gave them up: no field brings them back. */

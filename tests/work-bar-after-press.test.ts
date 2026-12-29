@@ -197,6 +197,52 @@ function stackOf(env: ReturnType<typeof createWorkBarVm>, signal: AbortSignal) {
     shown: () => [...stack.innerHTML.matchAll(/\[(card-\d)(:open)?\]/gu)].map(match => match[1]! + (match[2] ?? "")).join(" ") };
 }
 
+for (const repaint of [false, true]) test("VUX-36 typing over a backwards selection after a stack update " +
+  (repaint ? "with a replacement field" : "in the original field"), () => {
+  const env = createWorkBarVm(), life = new AbortController();
+  try {
+    const { stack, list, heads, answered } = stackOf(env, life.signal);
+    list.open();
+    const card = heads.get("card-1")!.head.parent!;
+    const ask = new FakeElement(env.doc, "[data-task-decision]");
+    Object.assign(ask.dataset, { task: "report", taskDecision: "when", reviewVersion: "4" });
+    card.append(ask);
+    const edit = () => Object.assign(new FakeElement(env.doc, "[data-decision-note]"), {
+      value: "", selectionStart: 0, selectionEnd: 0, selectionDirection: "none", scrollTop: 0,
+      setSelectionRange(start: number, end: number, direction = "none") {
+        this.selectionStart = start; this.selectionEnd = end; this.selectionDirection = direction;
+      },
+    });
+    let field = edit();
+    ask.append(field);
+    field.value = "请在周五之前  提交";
+    field.focus();
+    field.setSelectionRange(2, 4, "backward");
+    field.scrollTop = 23;
+    if (repaint) {
+      const original = Object.getOwnPropertyDescriptor(FakeElement.prototype, "innerHTML")!;
+      Object.defineProperty(stack, "innerHTML", {
+        get: original.get,
+        set(value: string) {
+          original.set!.call(this, value);
+          Object.defineProperty(field, "isConnected", { value: false });
+          env.doc.activeElement = null;
+          ask.children.length = 0;
+          field = edit();
+          ask.append(field);
+        },
+      });
+      answered("card-3");
+    }
+    list.paint();
+    assert.ok(env.doc.activeElement === field);
+    const after = field.value.slice(0, field.selectionStart) + "下周一" + field.value.slice(field.selectionEnd);
+    assert.equal(after, "请在下周一之前  提交");
+    assert.equal(field.selectionDirection, "backward");
+    assert.equal(field.scrollTop, 23);
+  } finally { life.abort(); }
+});
+
 test("the circle's list passes a stable callback to afterPress, so queued updates coalesce and what the person opened is never rolled back", () => {
   const env = createWorkBarVm(), life = new AbortController();
   try {

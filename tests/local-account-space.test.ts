@@ -9,6 +9,7 @@ import {forwardMcpContext} from '../apps/local-host/dist/mcp-context-gateway.js'
 import {completeInstallationLogin} from './fixtures/installation-login.js';
 import {ensureStorageSpace, personalStorageSpace, teamStorageSpace} from '@molis-ai/molis-work-storage';
 import {PERSONAL_SPACE_PROJECT_ID} from '@molis-ai/molis-work-contracts/platform/actions';
+import type {TeamSpaceStatus} from '@molis-ai/molis-work-contracts/platform/storage';
 import {withMolisWorkProjectCatalog} from '@molis-ai/molis-work-app-desktop';
 import {projectPluginRevision} from '@molis-ai/molis-work-test-kit/local-host-http';
 import {pagesSyncSelection, personalSyncFixture} from './fixtures/personal-sync-coordinator.js';
@@ -245,8 +246,14 @@ test('An unavailable team or failed personal Home never strands the device works
     assert.equal(url.pathname, '/v1/team/status');
     assert.equal(new Headers(init?.headers).get('x-molis-team-id'), teamId);
     if (!active) return Response.json({error:'TEAM_SEAT_UNCONFIRMED'}, {status:503});
-    return Response.json({teamId, role:'MEMBER', active:true, syncEnabled:true, readOnly:false, seatAssigned:true,
-      usedBytes:0, limitBytes:1000, abilities:{createProject:false, deleteProject:false, restoreProject:false, purgeProject:false, manageProjectPlugins:false}});
+    return Response.json({
+      teamId, role:'MEMBER', active:true, syncEnabled:true, readOnly:false, seatAssigned:true,
+      membershipId:'m-alice', workbenchEpoch:0, projectEpoch:'1'.repeat(64),
+      projectTemplate:{revision:0, plugins:[]}, projectAccess:[],
+      usedBytes:0, limitBytes:1000, planCode:null, creditBalance:null,
+      abilities:{createProject:false, deleteProject:false, restoreProject:false, purgeProject:false,
+        manageProjectPlugins:false, invokeAI:false, manageAI:false},
+    } satisfies TeamSpaceStatus);
   }) as typeof fetch);
   await signIn('alice', {device:true});
   const deviceProject = await create();

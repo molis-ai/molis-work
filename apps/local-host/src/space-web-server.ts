@@ -20,6 +20,8 @@ import {
   createSpaceContext, dispatchNativeAccountCallback, dispatchPersonalSurface,
   refuseTeamWrite, spaceChangedError, type SelectedSpace, type SpaceContext, type SpaceWebSurface,
 } from "./space-web-context.js";
+import { handleTeamWorkbench } from "./team-workbench-http.js";
+import { handleTeamProjects } from "./team-project-http.js";
 import { handleTeamAiHttp } from "./team-ai.js";
 import { handleTeamMemoryHttp } from "./team-memory-http.js";
 import { accountSpace } from "./team-spaces.js";
@@ -175,12 +177,12 @@ async function handleSpaceSyncRoute(ctx: SpaceContext, selected: SelectedSpace, 
 }
 
 function isTeamOrSpacesRoute(pathname: string): boolean {
-  return pathname === "/api/team-ai" || pathname === "/api/team-memory" || pathname.startsWith("/api/team-memory/") || pathname === "/api/spaces";
+  return pathname === "/api/team-workbench" || pathname === "/api/team-projects" || pathname === "/api/team-ai" || pathname === "/api/team-memory" || pathname.startsWith("/api/team-memory/") || pathname === "/api/spaces";
 }
 
 /** Signed in already: a request with no session got no further than the sign-in page. */
 async function handleSpaceTeamAndSpacesRoute(ctx: SpaceContext, selected: SelectedSpace, token: string, request: IncomingMessage, response: ServerResponse, url: URL): Promise<void> {
-  if (url.pathname === "/api/team-ai" || url.pathname === "/api/team-memory" || url.pathname.startsWith("/api/team-memory/")) {
+  if (url.pathname === "/api/team-workbench" || url.pathname === "/api/team-projects" || url.pathname === "/api/team-ai" || url.pathname === "/api/team-memory" || url.pathname.startsWith("/api/team-memory/")) {
     const page = webSurfaceSession();
     if (selected.space.kind !== "team" || !selected.space.teamId || !page || !webRequestAuthenticated(request, token)) { refuseLocalWebRequest(response); return; }
     if (!authorizeLocalWebRequest(request, response, url, token, ctx.mutations)) return;
@@ -194,15 +196,26 @@ async function handleSpaceTeamAndSpacesRoute(ctx: SpaceContext, selected: Select
       },
     };
     authority.assertCurrent();
-    if (url.pathname === "/api/team-ai") await handleTeamAiHttp(request, response, authority, ctx.home, entry.home, page);
+    if (url.pathname === "/api/team-workbench") {
+      await handleTeamWorkbench(request,response,url,authority,entry.home,() => entry.teamStatus?.() ?? null);
+      if (request.method === "POST" && response.statusCode === 200 && valid()) ctx.notifySyncChange(selected.space.spaceId);
+    } else if (url.pathname === "/api/team-projects") {
+      await handleTeamProjects(request, response, url, authority);
+      if (request.method === "POST" && response.statusCode === 200 && valid()) {
+        await ctx.refreshTeam(lease);
+        if (valid()) ctx.notifySyncChange(selected.space.spaceId);
+      }
+    }
+    else if (url.pathname === "/api/team-ai") await handleTeamAiHttp(request, response, authority, ctx.home, entry.home, page);
     else await handleTeamMemoryHttp(request, response, url, { ...authority, home: entry.home });
     return;
   }
   if (!authorizeLocalWebRequest(request, response, url, token, ctx.mutations)) return;
   if (request.method !== "GET") { sendLocalWebJson(response, 405, { error: "Method not allowed" }); return; }
-  if (url.searchParams.get("view") === "teams") {
+  const view = url.searchParams.get("view");
+  if (view === "teams" || view === "directory") {
     if (!webRequestAuthenticated(request, token)) { refuseLocalWebRequest(response); return; }
-    sendLocalWebJson(response, 200, await ctx.teamSpaces(selected));
+    sendLocalWebJson(response, 200, await ctx.teamSpaces(selected, view === "directory"));
     return;
   }
   sendLocalWebJson(response, 200, { current: selected.space, spaces: [ctx.local, accountSpace(selected.session!.auth.accountLease())] });

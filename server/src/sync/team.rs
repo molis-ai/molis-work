@@ -76,7 +76,9 @@ pub(crate) struct Team {
     pub id: String,
     pub access: TeamAccess,
     pub(super) entitlement: TenantEntitlement,
-    role: String,
+    pub(crate) role: String,
+    pub(crate) membership: String,
+    pub(crate) member_version: i64,
     grants: Value,
 }
 
@@ -100,6 +102,13 @@ impl Team {
         // The second check starts from a cleared record; needing a third means access is changing right now.
         for _ in 0..2 {
             if let Some(team) = Self::check(env, auth, user, id.clone(), &method, path).await? {
+                if let Some(expected) = auth.project_epoch.as_ref() {
+                    require(
+                        team.project_epoch() == *expected,
+                        409,
+                        "TEAM_PROJECT_CHANGED",
+                    )?;
+                }
                 return Ok(team);
             }
         }
@@ -140,12 +149,13 @@ impl Team {
             }
         };
         let role = member["myRole"].as_str().ok_or(AUTH_ERROR)?.to_owned();
-        let (entitlement, policy) = futures_util::join!(
+        let (entitlement, seat, policy) = futures_util::join!(
             billing::tenant(env, auth.bearer(), &id),
+            billing::assignment(env, auth.bearer(), &id, user, user),
             auth_data(env, auth, "")
         );
         if matches!(entitlement, Err(Failure(403, "TEAM_SEAT_REVOKED"))) {
-            access.revoke(&db, &[MEMBER]).await?;
+            access.bind_seat(&db, "").await?;
         }
         let entitlement = entitlement.map_err(|error| {
             if error == billing::SEAT_UNCONFIRMED
@@ -157,6 +167,12 @@ impl Team {
                 error
             }
         })?;
+        if !access
+            .bind_seat(&db, &seat?.ok_or(billing::SEAT_UNCONFIRMED)?)
+            .await?
+        {
+            return Ok(None);
+        }
         let mut policy = policy?;
         let grants = policy["grants"].take();
         let mut denied: Vec<_> = grants
@@ -167,6 +183,9 @@ impl Team {
             .collect();
         if !matches!(role.as_str(), "OWNER" | "ADMIN") {
             denied.push("policy.manage");
+        }
+        if role != "OWNER" {
+            denied.push("project.owner");
         }
         if entitlement.read_only() {
             denied.push(WRITE);
@@ -181,6 +200,11 @@ impl Team {
         Ok(Some(Self {
             id,
             role,
+            membership: member["membershipId"]
+                .as_str()
+                .ok_or(AUTH_ERROR)?
+                .to_owned(),
+            member_version: member["membershipVersion"].as_i64().ok_or(AUTH_ERROR)?,
             entitlement,
             grants,
             access,
@@ -242,6 +266,8 @@ impl Team {
                 "restoreProject": self.allows("work.sync.restore") && self.allows("work.project.create"),
                 "purgeProject": self.allows("work.sync.purge") && self.allows("work.project.delete"),
                 "manageProjectPlugins": self.allows("work.plugin.manage"),
+                "invokeAI": self.allows("work.ai.invoke") && self.entitlement.active,
+                "manageAI": self.allows("work.ai.policy"),
             },
             "limitBytes": self.entitlement.limit, "usedBytes": quota["usedBytes"], "planCode": self.entitlement.plan,
             "creditBalance": credits, "authConsoleUrl": format!("{auth_url}/console"), "billingConsoleUrl": format!("{auth_url}/console")})

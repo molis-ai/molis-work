@@ -13,7 +13,7 @@ import { finishSteps } from "./fixtures/board-report.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { codingProductHost, type CodingProviderRequest } from "./fixtures/coding-product-host.js";
 import { cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
-import { memorySelectionAnswer } from "./fixtures/memory-selection-answer.js";
+import { OPENS_UNFILED } from "./fixtures/memory-card-opening.js";
 import { asked, changeMemoryPrefsByPage } from "./fixtures/memory-prefs.js";
 import { until } from "./fixtures/prologue-reviewed-tool.js";
 
@@ -125,8 +125,6 @@ test("P1-5 & P2-1: a queued clone helper starting after the parent round ends ke
   const firstRequests: CodingProviderRequest[] = [], secondRequests: CodingProviderRequest[] = [];
   let delegated = 0;
   const f = await codingProductHost(t, async request => {
-    const selection = memorySelectionAnswer(request);
-    if (selection) return cogniaScriptedResponse({ name: "submit_answer", input: selection });
     const toolNames = request.tools?.map(tool => tool.name) ?? [];
     if (!toolNames.length || (toolNames.length === 1 && toolNames[0] === "submit_answer")) return cogniaScriptedResponse(undefined, "{}");
     const said = JSON.stringify(request.messages);
@@ -136,8 +134,7 @@ test("P1-5 & P2-1: a queued clone helper starting after the parent round ends ke
       return cogniaScriptedResponse(undefined, "First helper done.");
     }
     if (said.includes("SECOND_MARCH_HELPER") && !said.includes("WRITE_MARCH_REPORT")) {
-      secondRequests.push(request);
-      return cogniaScriptedResponse(undefined, "Second helper saw the March rule.");
+      return secondRequests.push(request) === 1 ? cogniaScriptedResponse(OPENS_UNFILED) : cogniaScriptedResponse(undefined, "Second helper saw the March rule.");
     }
     if (!said.includes("WRITE_MARCH_REPORT")) return cogniaScriptedResponse(undefined, "Nothing to do.");
     if (said.includes("Second helper saw the March rule")) return cogniaScriptedResponse(undefined, "All reported.");
@@ -177,13 +174,13 @@ test("P1-5 & P2-1: a queued clone helper starting after the parent round ends ke
   holdFirst.resolve();
   const next = await until(async () => { const all = await runs(); return all[1]?.ended_at ? all : undefined; });
   assert.deepEqual(next.map(run => run.phase), ["completed", "completed"]);
-  assert.equal(secondRequests.length, 1);
+  assert.equal(secondRequests.length, 2);
   const systemBlocks = (req: CodingProviderRequest | undefined) => Array.isArray(req?.system) ? req.system.map(part => part.text ?? "") : [req?.system ?? ""];
   const firstBlocks = systemBlocks(firstRequests[0]), secondBlocks = systemBlocks(secondRequests[0]);
   assert.ok((firstBlocks[0] ?? "").length > 0, "first helper received its frozen instructions from attachChildTail");
   assert.equal(secondBlocks[0], firstBlocks[0], "queued helper starting after parent round ends keeps identical attachChildTail static instructions");
   assert.match(secondBlocks.join("\n"), /## Task board/, "queued helper keeps task-board instructions from attachChildTail");
-  assert.match(JSON.stringify(secondRequests[0]), /VERIFY_TAX_LEDGER_2026/, "outliving clone helper recalls project memory after parent round ends without memory_read_changed");
+  assert.match(JSON.stringify(secondRequests[1]), /VERIFY_TAX_LEDGER_2026/, "outliving clone helper looks project memory up after parent round ends without memory_read_changed");
 });
 
 test("P1-5: narrowing a work delegation after the parent round ends stops an actively running outliving Assistant helper", { timeout: 180_000 }, async t => {

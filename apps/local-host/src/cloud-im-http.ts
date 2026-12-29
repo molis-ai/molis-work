@@ -229,7 +229,7 @@ export async function cloudImHttp(
       throw cloudImFailure(403);
     }
     let link = client.cache((c) => c.link(id));
-    if (get && op === "/state" && client.teamId && !link) {
+    if (get && op === "/state" && client.teamId && (!link || link.revoked && link.tenant === client.teamId && link.remote === id)) {
       await client.bind(id, project.title, client.teamId, id);
       link = client.cache(c => c.link(id));
     }

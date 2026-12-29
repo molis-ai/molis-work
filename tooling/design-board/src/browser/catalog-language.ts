@@ -32,38 +32,38 @@ function surfaceHex(element: Element, context: CanvasRenderingContext2D): string
 
 function measureSwatches(context: CanvasRenderingContext2D): void {
   const css = document.querySelector<HTMLButtonElement>(".mw-board-format [aria-pressed=true]")?.value === "CSS";
-  for (const button of all<HTMLButtonElement>("#palette [data-color]")) {
+  const swatches = all<HTMLButtonElement>("#palette [data-color]").map(button => ({ button, hex: surfaceHex(button, context) }));
+  for (const { button, hex } of swatches) {
     const sample = button.closest(".mw-swatch")!;
-    const hex = surfaceHex(button, context);
     const variable = `var(${button.dataset.color})`;
     const value = css ? variable : hex;
     button.dataset.catalogName = value;
     button.title = say("workbench.catalog-board.studio.copy", { value });
     button.setAttribute("aria-label", `${sample.querySelector("strong")!.textContent} · ${button.title}`);
-    if (button.getAttribute("aria-pressed") === "true") showPaint(button, context);
     if (!button.previousElementSibling) {
       sample.querySelector("code")!.textContent = value;
       sample.querySelector("[data-color-note]")!.textContent = css ? hex : variable;
     }
   }
+  const shown = swatches.find(({ button }) => button.getAttribute("aria-pressed") === "true");
+  if (shown) showPaint(shown.button, shown.hex, context);
 }
 
-function showPaint(button: HTMLElement, context: CanvasRenderingContext2D): void {
+function showPaint(button: HTMLElement, hex: string, context: CanvasRenderingContext2D): void {
   const palette = button.closest<HTMLElement>("#palette")!;
   const token = button.dataset.color!;
   const sample = button.closest(".mw-swatch")!;
-  const hex = surfaceHex(button, context);
   const value = button.dataset.catalogName!;
   const copy = palette.querySelector<HTMLButtonElement>("[data-color-copy]")!;
   palette.style.setProperty("--swatch", `var(${token})`);
+  // These surfaces are mixed from the swatch just set.
+  const inks = all(".mw-ink-example > div", palette).map(ink => ({ ink, hex: surfaceHex(ink, context) }));
   palette.querySelector("[data-color-role]")!.textContent = sample.querySelector("strong")!.textContent;
   palette.querySelector("[data-color-reference]")!.textContent = value === hex ? token : hex;
   copy.dataset.catalogName = value;
   copy.title = button.title;
   copy.querySelector("span")!.textContent = value;
-  for (const sample of all(".mw-ink-example > div", palette)) {
-    sample.querySelector("code")!.textContent = surfaceHex(sample, context);
-  }
+  for (const { ink, hex } of inks) ink.querySelector("code")!.textContent = hex;
 }
 
 function wirePalette() {
@@ -79,7 +79,7 @@ function wirePalette() {
     if (!paint) return;
     select(paint);
     const context = document.createElement("canvas").getContext("2d");
-    if (context) showPaint(paint, context);
+    if (context) showPaint(paint, surfaceHex(paint, context), context);
   });
   const filters = all("[data-family]", palette);
   const families = all(".mw-catalog__specimens > figure", palette);
@@ -95,18 +95,22 @@ function wirePalette() {
 
 const paintSelector = "button[data-color]";
 
-/** Each cell says what it measures now, so a theme, a skin or a changed token is checked by looking at the board. */
+/**
+ * Each cell says what it measures now, so a theme, a skin or a changed token is checked by looking at the board. Everything is
+ * read before anything is written: a read after a write makes the browser work out the whole board's styles again, once per cell.
+ */
 function measureContrast(): void {
   const context = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
   if (!context) return;
-  for (const sample of all(".mw-craft-radius")) {
-    sample.querySelector("small")!.textContent = getComputedStyle(sample).borderTopLeftRadius;
-  }
-  measureSwatches(context);
-  for (const cell of all("[data-lang-contrast]")) {
+  const radii = all(".mw-craft-radius").map(sample => ({ sample, radius: getComputedStyle(sample).borderTopLeftRadius }));
+  const contrasts = all("[data-lang-contrast]").map(cell => {
     const style = getComputedStyle(cell);
     const [light, dark] = [luminance(channels(context, style.color)), luminance(channels(context, style.backgroundColor))].sort((a, b) => b - a);
-    const ratio = (light! + .05) / (dark! + .05);
+    return { cell, ratio: (light! + .05) / (dark! + .05) };
+  });
+  measureSwatches(context);
+  for (const { sample, radius } of radii) sample.querySelector("small")!.textContent = radius;
+  for (const { cell, ratio } of contrasts) {
     cell.querySelector("small")!.textContent = ratio.toFixed(1) + " : 1";
     cell.toggleAttribute("data-lang-low", ratio < 4.5);
   }

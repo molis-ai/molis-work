@@ -44,12 +44,12 @@ test("a Character's memory is used only in work that Character carries: not by a
   assert.deepEqual(texts((await service.recall(work(null), query)).items), ["Q4 plan 的周报先写风险", "周报用要点列表"], "work no Character carries never gets it");
   assert.deepEqual(texts((await service.recall(work(writer, "project-q1"), query)).items), ["周报用要点列表"], "the same Character in another project: neither the project's nor its Q4 memories");
 
-  // The Host binds the spaces and the Character; the SDK recalls current entries when the Run starts.
-  const run = await service.forRun({ ...work(writer), consumer: "agent" }, query);
+  // The Host binds the spaces and the Character, and names the cards; the words are read when one is opened.
+  const run = await service.forRun({ ...work(writer), consumer: "agent" }, {});
   assert.ok(run);
-  assert.deepEqual(run.pinned, [], "the Host recipe does not pre-read and pin a stale body");
+  assert.deepEqual(run.pinned, [], "what a round starts with is only what its conversation opened");
   assert.deepEqual([run.spaces, run.character_id, run.scopes], [["*", "project-q4"], writer.id, [memoryStorePlace(LOCAL_PERSON_ACTOR_ID)]]);
-  assert.equal(run.task, true);
+  assert.deepEqual(run.directory, { cards: [], unfiled: true });
 
   // The person sees it in the project's memories, named with its Character; not in another project.
   const listed = (await service.list(personIn("project-q4"))).items.find(item => item.character_id);

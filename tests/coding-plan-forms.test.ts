@@ -185,3 +185,21 @@ test("Coding B6: an untouched field follows the saved reason, an unsent draft st
   assert.equal(notes.value, verdict.notes);
   assert.deepEqual(posts, [{ action: "needs-work", notes: "A newer thought", taskboard_id: "board", board_version: 4 }]);
 });
+
+for (const locale of ["zh", "en", "ja"]) test("Coding B7: an unknown outcome waits for reconciliation before acceptance — " + locale, async () => {
+  const { slot, node, words, reload, posts } = await report(locale, true);
+  const state = () => slot("detail").querySelectorAll("p").map(node => node.textContent);
+  assert.ok(state().includes(words("coding.board.state.unknown-outcome")));
+  assert.ok(!state().includes(words("coding.step.state.succeeded")));
+  assert.ok(slot("accept").disabled);
+  assert.ok(!slot("reject").disabled);
+  slot("accept").click();
+  assert.equal(posts.length, 0);
+  node.unknown_outcome = false;
+  await reload();
+  assert.ok(state().includes(words("coding.step.state.succeeded")));
+  assert.ok(!slot("accept").disabled);
+  slot("accept").click();
+  await setImmediate();
+  assert.deepEqual(posts, [{ action: "accepted", notes: "Earlier reason", taskboard_id: "board", board_version: 4 }]);
+});

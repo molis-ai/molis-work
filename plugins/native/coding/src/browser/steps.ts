@@ -37,7 +37,7 @@ export function stepReports(ports: StepPorts): StepReports {
   const update = () => {
     const run = data?.runs.find(item => item.ref.run_id === runId), ended = run && isTerminalOrReconcilingAgentPhase(run.phase);
     const available = Boolean(ended && node?.reports.length && !entry?.board_error && !data?.recovery_required && !data?.checkpoint_busy);
-    accept.disabled = busy || !available || node?.state !== "succeeded";
+    accept.disabled = busy || !available || node?.state !== "succeeded" || Boolean(node.unknown_outcome);
     reject.disabled = busy || !available;
     reload.disabled = busy;
     rework.disabled = busy || verdict?.status !== "needs-work";
@@ -48,7 +48,7 @@ export function stepReports(ports: StepPorts): StepReports {
     if (!plan || !board) throw new Error(uiText.text("coding.step.unreadable"));
     const planned = plan.content.steps[Number(step.id.replace("step-", "")) - 1];
     const shown = step.inserted ? { title: step.title || step.id, acceptance: step.inserted.acceptance ?? "" } : planned ?? { title: step.title || step.id, acceptance: "" };
-    detail.append(el("p", uiText.text("coding.step.run", { run: runId, revision: found.revision })), el("h3", shown.title), ...(shown.acceptance ? [el("p", uiText.text("coding.step.acceptance", { acceptance: shown.acceptance }))] : []), el("p", stateText(step.state)));
+    detail.append(el("p", uiText.text("coding.step.run", { run: runId, revision: found.revision })), el("h3", shown.title), ...(shown.acceptance ? [el("p", uiText.text("coding.step.acceptance", { acceptance: shown.acceptance }))] : []), el("p", step.unknown_outcome ? uiText.text("coding.board.state.unknown-outcome") : stateText(step.state)));
     // Who holds the step now, and who made each report (a handover says so).
     if (step.owner) {
       const owner = stepActorText(readText, step.owner);

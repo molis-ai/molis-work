@@ -192,6 +192,30 @@ test("完成条件: going to another conversation by the keyboard, with the fiel
   assert.deepEqual([(await readWork(browser, second)).done_when, (await readWork(browser, first)).done_when], ["写了一半", ""]);
 });
 
+test("完成条件: words that could not be kept stand in the field again as the person comes back, and are kept then", { timeout: 90_000 }, async t => {
+  const browser = await sendBrowser(t);
+  if (!browser) return;
+  const { evaluate, waitFor, setViewport, command, sessionId } = browser, field = "document.querySelector('#info-done-when-words')";
+  await setViewport(1440, 900);
+  const first = await seedWork(browser, "第一条对话"), second = await seedWork(browser, "第二条对话");
+  await openWork(browser, first);
+  await evaluate(`${field}.checkVisibility() || document.querySelector("[data-assistant-side-toggle]").click()`);
+  await waitFor(`${field}.checkVisibility()`);
+  await evaluate(`(() => { const reach = window.molisWorkUiTransport ?? fetch; window.refused = 0; window.down = true;
+    window.molisWorkUiTransport = (input, init) => window.down && new URL(input, location.href).pathname.endsWith("/done-when") ? (window.refused++, Promise.reject(new TypeError("offline"))) : reach(input, init); })()`);
+  await evaluate(`${field}.focus()`);
+  await command("Input.insertText", { text: "按钮是蓝色的" }, sessionId);
+  await evaluate(`${field}.blur()`);
+  await waitFor("window.refused === 1");
+  await openWork(browser, second);
+  await waitFor(`window.refused === 2 && ${field}.value === ""`);
+  await evaluate("window.down = false");
+  await openWork(browser, first);
+  await waitFor(`${field}.value === "按钮是蓝色的"`);
+  for (let i = 0; i < 100 && !(await readWork(browser, first)).done_when; i++) await new Promise(resolve => setTimeout(resolve, 50));
+  assert.deepEqual([(await readWork(browser, first)).done_when, (await readWork(browser, second)).done_when], ["按钮是蓝色的", ""]);
+});
+
 test("「后面不用问了」 on the card that asks before a step is the third answer, also by its number, and is taken back from the word that says so", { timeout: 90_000 }, async t => {
   const browser = await replayWork(t, "project");
   if (!browser) return;

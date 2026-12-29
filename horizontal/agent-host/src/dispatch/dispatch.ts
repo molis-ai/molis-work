@@ -157,25 +157,31 @@ export class Dispatches {
     }));
   }
 
+  /** The helper a round of `from` sent off under that id, with that round. */
+  async #helper(from: DispatchConversation, id: string) {
+    if (!from.session_id) return undefined;
+    const { adapter } = await boardsOf(this.scene), { runs } = await adapter.readSession({ runtime_id: "prologue", session_id: from.session_id });
+    // Newest first: it is mostly the latest round's.
+    for (const run of [...runs].reverse()) {
+      const child = (await adapter.subagents?.list(run))?.find(one => one.subagent_id === id);
+      if (child) return { run, child };
+    }
+    return undefined;
+  }
+
   /**
    * A helper that ended is sent on once more: the same one, in its own conversation, where it worked and with what it might use, told what it
    * was handed and what falls short. The runtime counts how often it was, and checks that it is still that round's.
    */
   async #callBack(from: DispatchConversation, id: string, text: string, assertCurrent: () => void): Promise<AgentDelegatedWork> {
-    const { scene } = this, { adapter } = await boardsOf(scene), port = adapter.subagents;
-    const { runs } = await adapter.readSession({ runtime_id: "prologue", session_id: from.session_id! });
-    // Newest first: it is mostly the latest round's.
-    for (const run of [...runs].reverse()) {
-      const child = (await port?.list(run))?.find(one => one.subagent_id === id);
-      if (!child) continue;
-      const { child_run, budget } = child, title = cutHead(child.task.split("\n")[0] ?? "", 60);
-      if (!child_run || child.state === "running") throw refusal.running();
-      if (budget && budget.attempt >= budget.max_attempts) throw refusal.followUps(budget.max_attempts - 1);
-      const result = await scene.callBack(from, run, id, { kind: "retry", child_run, request_id: `called-back-${child_run.run_id}`, source: "check-failed", reason: text }, assertCurrent);
-      if (result.state !== "applied") throw refusal.gone();
-      return { work_id: id, title, state: "running", follow_ups: budget?.attempt ?? 1 };
-    }
-    throw refusal.missing();
+    const helper = await this.#helper(from, id);
+    if (!helper) throw refusal.missing();
+    const { run, child } = helper, { child_run, budget } = child, title = cutHead(child.task.split("\n")[0] ?? "", 60);
+    if (!child_run || child.state === "running") throw refusal.running();
+    if (budget && budget.attempt >= budget.max_attempts) throw refusal.followUps(budget.max_attempts - 1);
+    const result = await this.scene.callBack(from, run, id, { kind: "retry", child_run, request_id: `called-back-${child_run.run_id}`, source: "check-failed", reason: text }, assertCurrent);
+    if (result.state !== "applied") throw refusal.gone();
+    return { work_id: id, title, state: "running", follow_ups: budget?.attempt ?? 1 };
   }
 
   /** The person's yes for what a later round of this conversation is to hand to other plugins (`permitAhead`). */
@@ -401,7 +407,13 @@ export class Dispatches {
       },
     };
     if (!looks) return scene.takers ? { ...tools, looking: () => this.tools(parent, true)! } : tools;
-    const may = (to: { readonly role: string | undefined } | { readonly work_id: string }) => assertLooks(scene, now(), "role" in to ? to : { part: scene.conversation(to.work_id) });
+    const may = async (to: { readonly role: string | undefined } | { readonly work_id: string }) => {
+      if ("role" in to) return assertLooks(scene, now(), to);
+      const part = scene.conversation(to.work_id);
+      // A helper is the round's own work, not something handed on: one that only reads itself goes on as it began. One sent off before the role came may do more.
+      if (!part && (await this.#helper(now(), to.work_id))?.child.execution === "read-only") return;
+      return assertLooks(scene, now(), { part });
+    };
     return { ...tools, looks,
       permit: async (input, signal) => { await may(input); return tools.permit!(input, signal); },
       start: async (input, signal) => { await may({ role: input.role }); return tools.start(input, signal); },

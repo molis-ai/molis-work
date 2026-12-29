@@ -7,7 +7,7 @@ import { agentRoundOver, isTerminalAgentPhase, stoppedByPerson, type AgentAction
 import { ActionError, pinProvider, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { CharacterRoleCatalog } from "@molis-ai/molis-work-contracts/modules/characters";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
-import { ASSISTANT_PLUGIN_ID, type AssistantNamed, type AssistantCharacterRef, type AssistantMaterial, type AssistantSubtaskBinding, type AssistantWork, type AssistantWorkState, type AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
+import { ASSISTANT_PLUGIN_ID, type AssistantNamed, type AssistantCharacterRef, type AssistantMaterial, type AssistantPartInLine, type AssistantSubtaskBinding, type AssistantWork, type AssistantWorkState, type AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
 import { ACCEPTANCE_PROVIDER_ID, acceptanceActions as acceptanceContract, type AcceptanceView } from "@molis-ai/molis-work-contracts/modules/acceptance";
 import type { NoticeContent } from "@molis-ai/molis-work-service-notifications";
 import { ASSISTANT_DELEGATED_ROLE_ID } from "./assistant-agent.js";
@@ -434,6 +434,14 @@ export class AssistantDelegations {
 
   /** Whether an accepted part still waits for its turn to start, as the page shows it. */
   async waitsForTurn(work: StoredWork): Promise<boolean> { return Boolean(work.delegated_by && (await this.dispatches.handout(conversationOf(work)))?.pending); }
+
+  /** What such a part will begin with and what it waits for; none for one that does not wait. */
+  async inLine(work: StoredWork): Promise<AssistantPartInLine | undefined> {
+    const pending = work.delegated_by && (await this.dispatches.handout(conversationOf(work)))?.pending;
+    if (!pending) return undefined;
+    const ahead = this.slots.behind(work.work_id), title = ahead === undefined ? undefined : whenThere(() => this.ports.store.get(this.ports.actorId, ahead))?.title;
+    return { ...(pending.original ? { person_said: pending.original.said.map(({ text }) => text) } : {}), brief: pending.brief, ...(ahead === undefined ? {} : { behind: title ? { title } : {} }) };
+  }
 
   /**
    * The person takes a sub-task back into the work that delegated it: it stops if still running (what it made stays

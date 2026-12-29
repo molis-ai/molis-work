@@ -61,6 +61,7 @@ test("S-voice-input: a plugin's field is dictated into only on the person's pres
   await browser.evaluate(`voice.tell({ type: "text", text: "，再说" })`);
   await browser.waitFor(`${strip}?.querySelector("[data-voice-act=insert]")`);
   assert.equal(await child.evaluate("document.getElementById('voice-field').value"), "改过");
+  await child.evaluate("document.getElementById('voice-field').setSelectionRange(0, 2, 'forward')");
   await browser.click(".mw-voice--strip [data-voice-act=insert]");
   await child.waitFor("document.getElementById('voice-field').value === '改过，再说'");
 

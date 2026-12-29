@@ -106,6 +106,28 @@ test("VOICE-02: words that come back to a changed draft wait for the person, and
   assert.equal(await c.text(), "甲<b>说的话</b>乙");
 });
 
+test("manual insertion keeps every selected word at either end of a selection", { timeout: 120_000 }, async t => {
+  const c = await open(t); if (!c) return;
+  await c.type("周末看展");
+  for (const direction of ["backward", "forward"] as const) {
+    const before = await c.text();
+    await c.page.evaluate("voice.sent.length = 0");
+    await c.record(); await c.act("finish");
+    await c.tell({ type: "transcribing", route: DEVICE });
+    await c.type("。");
+    const edited = await c.text();
+    assert.equal(edited.length, before.length + 1);
+    await c.tell({ type: "text", text: "一起" });
+    await c.page.wait("document.querySelector('[data-voice-act=insert]')");
+    await c.page.evaluate(`document.querySelector(${JSON.stringify(c.field)}).setSelectionRange(2, 4, "${direction}")`);
+    await c.act("insert");
+    const at = direction === "backward" ? 2 : 4;
+    assert.equal(await c.text(), edited.slice(0, at) + "一起" + edited.slice(at));
+    assert.equal(await c.page.evaluate("voice.open"), 0);
+    assert.equal(await c.sendable(), true);
+  }
+});
+
 test("VOICE-03: a failure keeps the recording for another try; Escape lets everything go and leaves the draft", { timeout: 120_000 }, async t => {
   const c = await open(t); if (!c) return;
   await c.type("原稿");

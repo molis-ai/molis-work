@@ -11,6 +11,7 @@
     "workbench.assistant-send.keep-draft": "已保留当前草稿。输入框和附件都为空时，可以取回上一轮内容。",
     "workbench.assistant-send.draft-unconfirmed": "草稿保存状态未确认，消息未发送。重试时会先保存草稿。",
     "workbench.assistant-send.draft-closed": "问题已结束。此处的改动没有保存，请先核对已保存的回答。",
+    "workbench.assistant-send.answer-edited": "你刚改了回答，这次没有提交。请核对后再提交。",
     "workbench.assistant-send.show-saved": "查看已保存的回答",
     "workbench.assistant-send.show-local": "查看未保存的改动",
     "workbench.assistant-send.queue-changed": "工作已交接，未能撤回这条补充消息。请刷新后查看排队中的消息。",

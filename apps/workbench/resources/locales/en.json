@@ -11,6 +11,7 @@
     "workbench.assistant-send.keep-draft": "Your current draft is unchanged. You can restore the previous message when the message field and attachment list are empty.",
     "workbench.assistant-send.draft-unconfirmed": "Draft save unconfirmed. Your message wasn’t sent. Retrying saves the draft first.",
     "workbench.assistant-send.draft-closed": "This question has closed. Your changes here were not saved. Check the saved answer.",
+    "workbench.assistant-send.answer-edited": "Your answer changed before it was sent. Review it and submit again.",
     "workbench.assistant-send.show-saved": "View saved answer",
     "workbench.assistant-send.show-local": "View unsaved changes",
     "workbench.assistant-send.queue-changed": "The work changed hands. This input was not withdrawn. Refresh to check the queue.",

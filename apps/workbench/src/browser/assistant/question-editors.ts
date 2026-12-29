@@ -152,7 +152,7 @@ function mountQuestionCard(
   const target = { run_id, pending_id: question.pending_id, pending_revision: question.pending_revision };
   const draft = restored?.draft ?? questionDraft(path, target, submitDraft);
   const current = () => !session.signal.aborted && session.curId === work.work_id && card.isConnected && card.ix === client;
-  let timer = 0, showingLocal = false;
+  let timer = 0, showingLocal = false, edits = 0, recheck = false;
   const stop = () => { clearTimeout(timer); timer = 0; };
   const client: InteractionClient = drawn(card, question.html, {
     onAction: async (action, button) => {
@@ -162,16 +162,27 @@ function mountQuestionCard(
       finally { button.disabled = showingLocal; }
     },
     // The existing card autosave pause only coalesces typing. A transition or an explicit submission saves now.
-    onChange: () => { stop(); timer = window.setTimeout(flush, 600); },
+    onChange: () => { edits++; stop(); timer = window.setTimeout(flush, 600); },
     onSubmit: async () => {
       const button = card.querySelector<HTMLButtonElement>("[type=submit]");
       if (!button || button.dataset.loading !== undefined || !current() || question.answerable === false) return;
-      const values = client.read();
+      const values = client.read(), submitted = edits, focused = document.activeElement;
+      if (recheck && !retry.isConnected) { note.textContent = initial; delete note.dataset.tone; }
+      recheck = false;
       button.disabled = true; button.dataset.loading = ""; button.prepend(Object.assign(el("span", "mw-spinner"), { ariaHidden: "true" }));
       try {
         const write = flush();
         if (write) await write;
         if (!current()) return;
+        // Saving the draft can take long enough for another edit, even one back to the same words.
+        if (submitted !== edits || client.composing) {
+          if (!retry.isConnected) {
+            recheck = true; note.dataset.tone = "error";
+            note.textContent = readText("workbench.assistant-send.answer-edited");
+          }
+          return;
+        }
+        if (group) group.disabled = true;
         const next = await api("", "POST", { ...target, values }, path + "/answer");
         // A sub-task's question went back to it: this conversation hears of that only with its next round, so it is read again now.
         if (original) { if (current()) { await refresh(); poll(); } }
@@ -179,9 +190,16 @@ function mountQuestionCard(
       } catch (cause) {
         const error = cause as Problem;
         if (!current()) return;
+        if (group) group.disabled = false;
         if (error.body?.details?.errors) client.showErrors(error.body.details.errors, { focus: true });
         else if (!retry.isConnected) showError(error);
-      } finally { button.disabled = false; delete button.dataset.loading; button.querySelector<HTMLElement>(".mw-spinner")?.remove(); }
+      } finally {
+        button.disabled = false; delete button.dataset.loading; button.querySelector<HTMLElement>(".mw-spinner")?.remove();
+        if (current()) {
+          if (group) group.disabled = false;
+          if (focused instanceof HTMLElement && card.contains(focused) && document.activeElement === document.body) focused.focus({ preventScroll: true });
+        }
+      }
     },
   }, key);
   // D37. People can read their original answers and ask again, but a closed form cannot accept edits.

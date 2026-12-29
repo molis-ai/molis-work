@@ -1,4 +1,4 @@
-import { actionReferenceOf } from "@molis-ai/molis-work-plugin-sdk";
+import { actionReferenceOf, isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import { randomBytes } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import {
@@ -10,11 +10,7 @@ import {
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { fencedMaterials } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { AgentSessionLifecycleCapability } from "@molis-ai/molis-work-contracts/services/agent-host";
-import {
-  KNOWLEDGE_CARD_STATES, KNOWLEDGE_PROVIDER_ID, KNOWLEDGE_READ_PERMISSION,
-  knowledgeActions, knowledgeManageActions,
-  type KnowledgeCardState, type KnowledgeCardsResponse,
-} from "@molis-ai/molis-work-contracts/services/knowledge";
+import { KNOWLEDGE_CARD_STATES, KNOWLEDGE_PROVIDER_ID, KNOWLEDGE_READ_PERMISSION, knowledgeActions, knowledgeManageActions, type KnowledgeCardState, type KnowledgeCardsResponse, type PreparedKnowledgeCatalog } from "@molis-ai/molis-work-contracts/services/knowledge";
 import { searchSourceKey, type SearchIndexPort } from "@molis-ai/molis-work-contracts/services/search";
 import { outsidePluginAction } from "@molis-ai/molis-work-plugin-runtime";
 import { localizeActionErrorResponse, outsideWebSessionRequest } from "@molis-ai/molis-work-host-base";
@@ -36,12 +32,9 @@ import { dispatchNativePluginJsonHttp } from "./native-plugin-http.js";
 import { runBackgroundWorkIn } from "./product-home.js";
 import type { HostPersonEntry } from "./project-host-ports.js";
 
-import {
-  prepareKnowledgeDispatch,
-  type KnowledgeCatalogAccess, type KnowledgeDispatchControl, type PreparedKnowledgeCatalog,
-} from "./knowledge-dispatch.js";
+import { prepareKnowledgeDispatch, type KnowledgeCatalogAccess } from "./knowledge-dispatch.js";
 
-export { prepareKnowledgeDispatch, type KnowledgeCatalogAccess, type KnowledgeDispatchControl, type PreparedKnowledgeCatalog };
+export { prepareKnowledgeDispatch, type KnowledgeCatalogAccess };
 
 // ---- Knowledge host & model writers ----
 
@@ -100,7 +93,7 @@ export function knowledgeModelWriter(homeDirectory: string, projectId: string | 
 function keptCard(result: { structured?: unknown; value: string }): KnowledgeDraft {
   const value = result.structured as Partial<Record<keyof KnowledgeDraft, unknown>> | undefined;
   const written = (field: unknown) => typeof field === "string" && field.trim().length > 0;
-  if (value && typeof value === "object" && !Array.isArray(value) && (written(value.title) || written(value.brief))) return value as KnowledgeDraft;
+  if (isRecord(value) && (written(value.title) || written(value.brief))) return value as KnowledgeDraft;
   return { title: "", brief: result.value.trim(), unstructured_reply: true };
 }
 

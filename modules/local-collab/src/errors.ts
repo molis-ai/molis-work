@@ -1,6 +1,6 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { ACTION_ERROR_TEXT_KEYS, type ActionError, type ActionErrorOptions } from "@molis-ai/molis-work-contracts/platform/actions";
-import { actionErrorKind, actionErrorResponse } from "@molis-ai/molis-work-plugin-sdk";
+import { actionErrorKind, actionErrorResponse, isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 type Words = { text_key: string; text_args?: ActionErrorOptions["text_args"] };
@@ -108,7 +108,7 @@ export function readJsonBody(request: IncomingMessage, options: JsonBodyOptions)
       if (finished) return;
       try {
         const parsed: unknown = JSON.parse(Buffer.concat(chunks).toString("utf8"));
-        if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error("object required");
+        if (!isRecord(parsed)) throw new Error("object required");
         finished = true;
         resolve(parsed as Record<string, unknown>);
       } catch {

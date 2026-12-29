@@ -19,6 +19,7 @@
  *
  * Bundled alone into `dist/extension-host-process/worker.js`: nothing but Node's built-ins and the files of this directory.
  */
+import { isThenable } from "@molis-ai/molis-work-contracts/platform/action-errors-and-client";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { syncBuiltinESMExports } from "node:module";
 import { pathToFileURL } from "node:url";
@@ -34,8 +35,6 @@ import { Peer } from "./peer.js";
 const handleTokens = new WeakMap<object, string>();
 sendHandlesAs(value => handleTokens.get(value));
 
-const isThenable = (value: unknown): value is PromiseLike<unknown> => !!value && (typeof value === "object" || typeof value === "function")
-  && typeof (value as { then?: unknown }).then === "function";
 
 /** The Host's `actions.async_required`, raised here: the Host rebuilds it as its own error from the code. */
 function asyncRequired(value: PromiseLike<unknown>, message: string): Error {

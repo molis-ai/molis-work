@@ -1,3 +1,4 @@
+import { createKeyedQueue } from "@molis-ai/molis-work-plugin-sdk";
 import type { UnwokenReport } from "./prologue-wakes.js";
 import { type ExactRef, type Runtime, type HeldWait, type SubagentHandle } from "@prologue/sdk";
 import type { AgentConversationBoardPort, AgentSubagentReturn } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
@@ -5,24 +6,14 @@ import { askedForFacts } from "@molis-ai/molis-work-contracts/services/agent-int
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { calledBy, personsOwn, WAITS_FOR_PARTS } from "../dispatch/parts.js";
 import { agentErrors } from "../errors.js";
+import { ENDED, type Node } from "./prologue-board-nodes.js";
 import type { ContinuationStarts, DueContinuation } from "./prologue-collaboration.js";
 import { projectQuestion } from "./prologue-questions.js";
 import { projectPeerNotice } from "./prologue-recovery.js";
 import { readSdkRunEvents } from "./prologue-refusals.js";
 import type { SessionIndexStore } from "./prologue-session-index.js";
 
-export type Board = ReturnType<Runtime["boards"]["get"]>;
-
-export type Node = Board["nodes"][number];
-
-export const JOB = "job.";
-
-/** The work's own step: its rounds stand on it while the work goes on. */
-export const ROOT = "work";
-
 export const OVER: readonly Node["state"][] = ["succeeded", "failed", "cancelled", "needs-reconciliation"];
-
-export const ENDED: readonly string[] = ["succeeded", "failed", "cancelled"];
 
 const NOT_NOW: readonly unknown[] = ["TASKBOARD_CONFLICT", "TASKBOARD_CONTINUATION_CONFLICT", "WAIT_ALREADY_ARMED", "TASKBOARD_STALE_GENERATION"];
 
@@ -244,15 +235,15 @@ async function armHelpersWait(runtime: Runtime, index: Pick<SessionIndexStore, "
 
 /**
  * Whether the runtime ends a wait for helpers itself with what is there now: it does once none is at work, and as one asks. It looks at the last question of each,
- * and not again at one it went on for, nor at one from before the time the wait names (one left for the person as the round failed or was stopped). What else is a reason to go on before all is back it does not know (`waitsForOthers`).
+ * and not again at one it went on for, nor at one it has left for the person, which the wait names while that helper is still out. What else is a reason to go on before all is back it does not know (`waitsForOthers`).
  */
 function stepWaitEndsItself(runtime: Runtime, graph: string, wait: StepWait): boolean {
   const back = backIn(wait), heard = heardOf(runtime, graph, wait.scope.node, wait.session.id), out = partsOf(graph, wait).filter(id => !back.includes(id));
+  const forPerson = wait.observations.flatMap(seen => seen.status === "pending" && seen.source?.ref ? [seen.source.ref] : []);
   const left = helpersOf(runtime, graph, wait.session.id).filter(child => out.includes(child.authority!.node) && (child.state === "running" || child.queued));
   return !left.length || left.some(child => {
     const last = runtime.effects.pendings.openOf(child.session.id).filter(one => one.kind !== "effect-approval").sort((a, b) => b.preparedAtMs - a.preparedAtMs)[0];
-    const on = wait.on.find(one => one.kind === "node" && one.node === child.authority!.node), since = on?.kind === "node" ? on.asks?.since ?? 0 : 0;
-    return last !== undefined && last.preparedAtMs >= since && !heard.includes(last.ref.id);
+    return last !== undefined && !forPerson.includes(last.ref.id) && !heard.includes(last.ref.id);
   });
 }
 
@@ -303,13 +294,7 @@ async function holdWorkGraphWaits(runtime: Runtime, root: string, input: Paramet
  */
 export function createWorkWaits(runtime: Runtime, root: string, again: ContinuationStarts["again"], index: Pick<SessionIndexStore, "read">, together: RoundsTogether, unwoken?: UnwokenReport) {
   // One change of a step's wait at a time: two parts handed out at once would each cancel the wait the other armed.
-  const queues = new Map<string, Promise<void>>();
-  const serially = (graph: string, change: () => Promise<void>) => {
-    const next = (queues.get(graph) ?? Promise.resolve()).then(change), settled = next.catch(() => undefined);
-    queues.set(graph, settled);
-    void settled.finally(() => { if (queues.get(graph) === settled) queues.delete(graph); });
-    return next;
-  };
+  const { run: serially } = createKeyedQueue();
   /** The Host's wait ended on a part nobody could say anything of, and all it was for has an end now: the person looked at that one. The runtime asks for such a continuation no more. */
   const lookedAt = (graph: string, { continuation }: Node): boolean => {
     const wait = continuation?.state === "needs-reconciliation" ? runtime.waits.get(continuation.wait.ref.id) : undefined;

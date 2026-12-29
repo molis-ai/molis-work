@@ -321,7 +321,7 @@ function assistantStrip(makeComposer: (realm: Realm) => Composer = idleComposer)
   const setPanel = (open: boolean) => { panel.open = open; };
   const session = { signal: new AbortController().signal, works: [], eventTabs: [], curId: null, curEvent: null };
   const heading = assistantModule("head", globals).createHead({
-    session, readText, display, host: {}, targeting: {}, thread: { addEventListener: noop },
+    session, readText, display, host: {}, targeting: { nextDoneWhen: { another: noop } }, thread: { addEventListener: noop },
     island: { dataset: {}, querySelector: () => null }, askAssistant: () => composer.askAssistant(),
     showWork: () => begun.push("left the work in front"), render: () => begun.push("a new conversation"),
   });

@@ -11,7 +11,7 @@ import {
   realpathSync,
   type Stats,
 } from "node:fs";
-import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, errorCode } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isRecord, sha256Json } from "@molis-ai/molis-work-plugin-sdk";
 import { describeSqliteSchema, openSqliteConnection, sqliteErrorName, sqliteVersionRefusal, type SqliteDatabase } from "./sqlite-connection.js";
 
@@ -260,7 +260,7 @@ const readJson = (path: string, maximumBytes = MAXIMUM_BYTES): unknown => JSON.p
  */
 export function entryAt(path: string): Stats | undefined {
   try { return lstatSync(path, { throwIfNoEntry: false }); }
-  catch (error) { if ((error as { code?: unknown }).code === "ENOTDIR") return undefined; throw error; }
+  catch (error) { if (errorCode(error) === "ENOTDIR") return undefined; throw error; }
 }
 
 /** Anything else in the way counts as there, so the read finds out what it is. */

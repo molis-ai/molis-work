@@ -6,7 +6,7 @@ import type { PluginReviewField } from "@molis-ai/molis-work-contracts/platform/
 import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { AgentPluginReviewDocument } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { EXTERNAL_SESSION_SURFACE } from "@molis-ai/molis-work-contracts/services/sessions";
-import { redactSecrets } from "@molis-ai/molis-work-plugin-sdk";
+import { redactSecrets, errorCode } from "@molis-ai/molis-work-plugin-sdk";
 import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { hostErrors, hostLog } from "@molis-ai/molis-work-host-base";
 import { askInQueue } from "@molis-ai/molis-work-service-agent-host";
@@ -83,7 +83,7 @@ async function compared(change: SessionFileChange, folder: string | null): Promi
 /** An ordinary text file inside the folder as it is, null when there is none, undefined when that cannot be said, or when it is where keys are kept (its real place decides). */
 async function textNow(folder: string, at: string): Promise<string | null | undefined> {
   try {
-    const root = await realpath(folder), file = await realpath(path.join(root, at)).catch(error => { if ((error as NodeJS.ErrnoException).code === "ENOENT") return null; throw error; });
+    const root = await realpath(folder), file = await realpath(path.join(root, at)).catch(error => { if (errorCode(error) === "ENOENT") return null; throw error; });
     if (isCredentialPath(file ?? path.join(root, at))) return undefined;
     if (file === null) return null;
     const found = await stat(file);

@@ -1,5 +1,5 @@
 import type { SupplementContext } from "../material-instructions.js";
-import { isIsoTimestamp, sha256Json } from "@molis-ai/molis-work-plugin-sdk";
+import { isIsoTimestamp, sha256Json, errorCode, createKeyedQueue } from "@molis-ai/molis-work-plugin-sdk";
 import { createHash, randomUUID } from "node:crypto";
 import type { ExactRef, PurgePreview, ModelEvent, SessionOpeningReader } from "@prologue/sdk";
 import type { AgentHandedBack, AgentHandout, AgentHandoutPending, AgentHandoutsPort } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
@@ -171,6 +171,13 @@ export interface SessionIndexStore {
 export const claimsRun = (index: Pick<SessionIndex, "attempts" | "forked_from">, runId: string) =>
   index.attempts.some(attempt => attempt.run_id === runId) || Boolean(index.forked_from?.inherited.includes(runId));
 
+/**
+ * A session put away, or taken up again, while it was being read refuses that reading, though it can be read before and after: it is read once
+ * more, as it stands then. One that takes no reading at all refuses again.
+ */
+export const readAsItStands = <T>(read: () => Promise<T>): Promise<T> =>
+  read().catch((error: { code?: string }) => { if (error.code !== "SESSION_NOT_ACTIVE") throw error; return read(); });
+
 /** What the cells of a conversation's confirmed plan are named under on its board: `plan-<revision>.<step>`. */
 export const planPrefix = (revision: number) => `plan-${revision}`;
 
@@ -195,7 +202,7 @@ export function sameSessionOwner(a: SessionIndex["owner"], b: SessionIndex["owne
 export function createSessionIndexStore(host: NodeHost, appId: string): SessionIndexStore {
   const indexKind = `molis-agent-index-${createHash("sha256").update(appId).digest("hex").slice(0, 24)}`;
   const indexes = new Map<string, { value: SessionIndex; version: number }>();
-  const indexUpdates = new Map<string, Promise<void>>();
+  const indexUpdates = createKeyedQueue();
   const save = async (value: SessionIndex): Promise<void> => {
     const bytes = new TextEncoder().encode(JSON.stringify(value));
     try {
@@ -207,7 +214,7 @@ export function createSessionIndexStore(host: NodeHost, appId: string): SessionI
     } catch (error) {
       // The local store did not take this write (it was closed under it, or could not complete it): nothing was written, and
       // the caller hears the Host's own word for it rather than the SDK's.
-      if ((error as { code?: string }).code === "STORAGE_UNAVAILABLE") throw agentErrors.capability_unavailable("Local storage did not commit the session record", { key: "workbench.prologue.error.session-unsaved" });
+      if (errorCode(error) === "STORAGE_UNAVAILABLE") throw agentErrors.capability_unavailable("Local storage did not commit the session record", { key: "workbench.prologue.error.session-unsaved" });
       throw error;
     } finally { bytes.fill(0); }
   };
@@ -238,18 +245,12 @@ export function createSessionIndexStore(host: NodeHost, appId: string): SessionI
   // Start and control may overlap at a terminal boundary. Always update the
   // latest index under the same session queue; an old control closure must not
   // replace later attempts with the snapshot it captured when its run started.
-  const update = async (id: string, change: (index: SessionIndex) => void | Promise<void>): Promise<void> => {
-    const previous = indexUpdates.get(id) ?? Promise.resolve();
-    const next = previous.catch(() => {}).then(async () => {
-      const index = await read(id);
-      if (!index) throw new Error("Cannot update a missing session index");
-      await change(index);
-      await save(index);
-    });
-    indexUpdates.set(id, next);
-    try { await next; }
-    finally { if (indexUpdates.get(id) === next) indexUpdates.delete(id); }
-  };
+  const update = (id: string, change: (index: SessionIndex) => void | Promise<void>): Promise<void> => indexUpdates.run(id, async () => {
+    const index = await read(id);
+    if (!index) throw new Error("Cannot update a missing session index");
+    await change(index);
+    await save(index);
+  });
   const peek = (id: string) => {
     const held = indexes.get(id)?.value;
     if (held) return structuredClone({ ref: held.ref, owner: held.owner, title: held.title, ...(held.parent_run ? { parent_run: held.parent_run } : {}), ...(held.handed_from ? { handed_from: held.handed_from } : {}),

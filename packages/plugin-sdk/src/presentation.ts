@@ -22,7 +22,7 @@ const refused = (part: string) => new ActionError("actions.input_invalid", `Inva
 
 /** An object with only these keys. A key outside the contract is refused, so a reference cannot claim an owner, a project or an installation. */
 function closed(value: unknown, part: string, keys: readonly string[]): Record<string, unknown> {
-  if (typeof value !== "object" || value === null || Array.isArray(value)) throw refused(part);
+  if (!isRecord(value)) throw refused(part);
   const record = value as Record<string, unknown>;
   if (Object.keys(record).some(key => !keys.includes(key))) throw refused(part);
   return record;

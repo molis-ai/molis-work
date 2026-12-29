@@ -1,3 +1,4 @@
+import { untilAborted } from "@molis-ai/molis-work-plugin-sdk/execution";
 import type {
   AccountCallControl,
   AccountEnvelope,
@@ -267,18 +268,9 @@ export interface AccountRefreshJob {
 
 export async function raceWithControl<T>(promise: Promise<T>, control: AccountCallControl): Promise<T> {
   checkAccountControl(control);
-  let stop: (() => void) | undefined;
-  const cancelled = new Promise<never>((_resolve, reject) => {
-    stop = () => reject(accountFail.cancelled());
-    control.signal?.addEventListener("abort", stop, { once: true });
-  });
-  try {
-    const result = await Promise.race([promise, cancelled]);
-    checkAccountControl(control);
-    return result;
-  } finally {
-    if (stop) control.signal?.removeEventListener("abort", stop);
-  }
+  const result = await (control.signal ? untilAborted(promise, control.signal, { mapReason: () => accountFail.cancelled() }) : promise);
+  checkAccountControl(control);
+  return result;
 }
 
 /**

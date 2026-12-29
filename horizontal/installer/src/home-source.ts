@@ -1,4 +1,4 @@
-import { sha256Json } from "@molis-ai/molis-work-plugin-sdk";
+import { sha256Json, errorCode } from "@molis-ai/molis-work-plugin-sdk";
 import { createHash } from "node:crypto";
 import { promises as fs } from "node:fs";
 import { createRequire } from "node:module";
@@ -197,7 +197,7 @@ export async function removedByOverrides(sourceDirectory: string): Promise<Set<s
   let text: string;
   try { text = await fs.readFile(path.join(sourceDirectory, "pnpm-workspace.yaml"), "utf8"); }
   catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+    if (errorCode(error) !== "ENOENT") throw error;
     const release = JSON.parse(await fs.readFile(path.join(sourceDirectory, "package.json"), "utf8")) as { "molis-work"?: { removed_dependencies?: unknown } };
     const listed = release["molis-work"]?.removed_dependencies;
     return new Set(Array.isArray(listed) ? listed.filter((pair): pair is string => typeof pair === "string" && /^[^>\s]+>[^>\s]+$/u.test(pair)) : []);
@@ -282,7 +282,7 @@ async function walkAncestorPackageJson(start: string, name: string, candidateOf:
       const metadata = JSON.parse(await fs.readFile(candidate, "utf8")) as { name?: unknown };
       if (metadata.name === name) return await fs.realpath(candidate);
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "ENOENT" && !(error instanceof SyntaxError)) throw error;
+      if (errorCode(error) !== "ENOENT" && !(error instanceof SyntaxError)) throw error;
     }
     const parent = path.dirname(directory);
     if (parent === directory) return null;

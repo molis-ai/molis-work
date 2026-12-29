@@ -1,3 +1,4 @@
+import { isCraftStill } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/partition-scope";
 import { readRefusedResponse } from "@molis-ai/molis-work-ui-host";
 import { pluginsOn, toastFailure } from "../browser-utils.js";
@@ -362,7 +363,7 @@ function bindMarketEvents(m: MarketCtx, loadMarket: () => Promise<void> | null, 
       card?.focus({ preventScroll: true });
       card?.scrollIntoView({
         block: "nearest",
-        behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth",
+        behavior: isCraftStill() ? "auto" : "smooth",
       });
       return;
     }

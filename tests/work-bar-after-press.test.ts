@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { createContext, runInContext } from "node:vm";
+import type { MattersLine } from "../apps/workbench/src/browser/matters/ports.js";
 import { pageTextScript } from "./fixtures/page-text.js";
 import { assistantModule } from "./fixtures/assistant-browser-module.js";
 
@@ -148,6 +149,7 @@ function createWorkBarVm() {
     sessionStorage: { getItem: () => null, setItem() {} },
     molisWorkRequest: async () => ({}),
     CustomEvent,
+    queueMicrotask,
     CSS: { escape: (v: string) => v },
     setTimeout: win.setTimeout,
     clearTimeout: win.clearTimeout,
@@ -163,7 +165,7 @@ function createWorkBarVm() {
   const { installStack, installLists, installWorkBar } = context.workBarExports as {
     installStack(parts: Record<string, unknown>, read: Record<string, unknown>): { paint(prefer?: string): void; close(give?: boolean): void; open(): void; answered(id: string, title: string, role: "approve" | "reject" | "revise"): void; };
     installLists(parts: Record<string, unknown>, read: Record<string, unknown>): { draw(fresh?: (event: { id: string }) => boolean): void; show(tab: string, give?: boolean): void };
-    installWorkBar(host: Record<string, unknown>): { conversation(now: { unread?: true }): void } | undefined;
+    installWorkBar(host: Record<string, unknown>): { conversation(now: { unread?: true }): void; matters: MattersLine } | undefined;
   };
   /** Runs what is due within `ms`; everything without it. */
   const flushTimers = (within = Infinity) => {
@@ -427,6 +429,31 @@ function conversationBar() {
   assert.ok(bar);
   return { env, bar, dialog, dot, column };
 }
+
+test("restoring the active matter keeps the project menu ready until it returns to the matter's own line", () => {
+  const { env, bar } = conversationBar();
+  const line = bar.matters;
+  env.doc.dispatch("molis-work:attention", { detail: { tasks: { tasks: [], issues: [] } } });
+  line.whole(true);
+  assert.equal(line.read().state, "ready");
+  env.doc.dispatch("molis-work:work-item-changed", { detail: { item_id: "restored" } });
+  assert.equal(line.read().state, "ready", "the open menu still reads the same project");
+  line.whole(false);
+  assert.equal(line.read().state, "loading", "the restored matter needs its own read");
+});
+
+test("a failed first read tells the matters menu to offer retry, a failed refresh keeps the line", () => {
+  const { env, bar } = conversationBar();
+  const line = bar.matters;
+  const states: string[] = [];
+  line.changed(() => states.push(line.read().state));
+  env.doc.dispatch("molis-work:attention-unreachable", { detail: {} });
+  assert.equal(states.at(-1), "error");
+  env.doc.dispatch("molis-work:attention", { detail: { tasks: { tasks: [], issues: [] } } });
+  assert.equal(states.at(-1), "ready");
+  env.doc.dispatch("molis-work:attention-unreachable", { detail: {} });
+  assert.equal(line.read().state, "ready");
+});
 
 test("something new to read stays marked on the bar until its box is opened, whatever else it hears of the conversation", () => {
   const { bar, dot } = conversationBar();

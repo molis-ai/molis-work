@@ -1,7 +1,7 @@
 import { lstatSync, mkdirSync, realpathSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { PROJECTS_CONTRACT_ID } from "@molis-ai/molis-work-contracts/modules/projects";
-import { ActionError, defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, defineErrorCodes, errorCode } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ProjectCopyOwner } from "@molis-ai/molis-work-contracts/services/placement";
 import { createProjectCopyJournal, executeProjectCopy, previewProjectCopy, type ProjectCopyPreviewView, type ProjectCopyReceipt, type ProjectCopySource } from "@molis-ai/molis-work-service-placement";
 import { createAtomicFileDocument, readStorageSpace } from "@molis-ai/molis-work-storage";
@@ -30,7 +30,7 @@ export function openProjectCopyJournal(home: string, targetSpaceId: string, auth
     const stat = lstatSync(directory);
     if (!stat.isDirectory() || stat.isSymbolicLink()) throw copyJournalErrors.copy_space_refused("Invalid copy receipt directory", { key: "common.error.forbidden" });
   } catch (error) {
-    if (error && typeof error === "object" && "code" in error && error.code === "ENOENT") { check(); mkdirSync(directory, { mode: 0o700 }); }
+    if (errorCode(error) === "ENOENT") { check(); mkdirSync(directory, { mode: 0o700 }); }
     else throw error;
   }
   if (realpathSync(directory) !== join(realpathSync(root), "placement")) throw copyJournalErrors.copy_space_refused("Copy receipts are outside the target space", { key: "common.error.forbidden" });
@@ -55,7 +55,7 @@ function readExistingProjectCopyJournal(home: string, targetSpaceId: string, aut
   let dirStat;
   try { dirStat = lstatSync(directory); }
   catch (error) {
-    if (error && typeof error === "object" && "code" in error && error.code === "ENOENT") return null;
+    if (errorCode(error) === "ENOENT") return null;
     throw error;
   }
   if (!dirStat.isDirectory() || dirStat.isSymbolicLink() || realpathSync(directory) !== join(realpathSync(root), "placement")) {
@@ -63,7 +63,7 @@ function readExistingProjectCopyJournal(home: string, targetSpaceId: string, aut
   }
   try { lstatSync(file); }
   catch (error) {
-    if (error && typeof error === "object" && "code" in error && error.code === "ENOENT") return null;
+    if (errorCode(error) === "ENOENT") return null;
     throw error;
   }
   return createProjectCopyJournal(createAtomicFileDocument(file, check), targetSpaceId, check);

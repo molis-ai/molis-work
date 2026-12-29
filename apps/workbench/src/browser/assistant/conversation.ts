@@ -471,10 +471,15 @@ function createReplyBindings(options: Pick<Options, "terminal" | "session" | "ho
   let lastBubble: { id: string; node: HTMLElement } | undefined;
   const drawReply = (bubble: HTMLElement, round: Round, turn: Round["turns"][number], live: boolean, stable?: StableReply) => {
     const html = turn.html ?? "", same = displayed.get(bubble) === html;
+    const reveal = live && (round.phase === "running" || round.phase === "starting") && turn === round.turns.at(-1);
     lastBubble = { node: bubble, id: turn.turn_id };
-    if (bubble.dataset.text === turn.text && same) return false;
+    if (bubble.dataset.text === turn.text && same) {
+      // A final snapshot often repeats the last delta. Settle its ink without rebinding the reply.
+      if (!reveal && bubble.hasAttribute("data-streamed") && bubble.querySelector(".mw-fresh")) window.molisStreamText?.(bubble, html, { grow: growCode });
+      return false;
+    }
     bubble.dataset.text = turn.text;
-    if (window.molisStreamText) window.molisStreamText(bubble, html, { reveal: live && !document.hidden, grow: growCode, stable }); else bubble.innerHTML = html;
+    if (window.molisStreamText) window.molisStreamText(bubble, html, { reveal, grow: growCode, stable }); else bubble.innerHTML = html;
     bindText(bubble); if (round.materials.length) sources.markers(bubble, round); displayed.set(bubble, html);
     return true;
   };
@@ -484,7 +489,7 @@ function createReplyBindings(options: Pick<Options, "terminal" | "session" | "ho
     appendReply(work: AssistantWork, round: Round, stable: StableReply) {
       const last = round.turns.at(-1);
       if (!lastBubble?.node.isConnected || last?.kind !== "assistant" || last.turn_id !== lastBubble.id || lastBubble.node.dataset.replyId !== work.work_id + ":" + round.run_id + ":" + last.turn_id) return false;
-      drawReply(lastBubble.node, round, last, true, stable); return true;
+      drawReply(lastBubble.node, round, last, work.state === "running", stable); return true;
     },
   };
 }
@@ -530,7 +535,14 @@ export function createConversation(options: Options) {
     // One a sub-task asks is decided in that sub-task, whose own view comes back: this conversation is read again.
     const asks = review.delegated_from?.work_id;
     if (!mounted) {
-      mounted = reviews.mountWorkReview(card, review, { current: () => card.isConnected, decide: (decision, version, more) => api("/works/" + encodeURIComponent(asks ?? work.work_id) + "/reviews/" + encodeURIComponent(review.review_id), "POST", { decision, version, ...more }), refresh: next => { if (asks) void refresh().then(poll); else if (adoptView(work.work_id, next)) poll(); }, error: (error) => showWorkError(work.work_id, error) });
+      mounted = reviews.mountWorkReview(card, review, { current: () => card.isConnected, decide: async (decision, version, more) => {
+        const works = "/works/" + encodeURIComponent(asks ?? work.work_id), next = await api<View>(works + "/reviews/" + encodeURIComponent(review.review_id), "POST", { decision, version, ...more });
+        // The same switch as in 信息: undoing it turns it on again.
+        if (more.remember === "conversation" && next.ask_each_step === false) window.molisToast?.(globalThis.t.text("workbench.assistant-review.step-no-more-now"), { undo: async () => {
+          try { const back = await api<View>(works + "/ask-each-step", "POST", { on: true }); if (!asks) adoptView(work.work_id, back); } catch (error) { showWorkError(work.work_id, error); }
+        } });
+        return next;
+      }, refresh: next => { if (asks) void refresh().then(poll); else if (adoptView(work.work_id, next)) poll(); }, error: (error) => showWorkError(work.work_id, error) });
       mountedReviews.set(card, mounted);
     } else mounted.update(review);
   };

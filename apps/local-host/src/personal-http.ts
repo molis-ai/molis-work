@@ -1,6 +1,6 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, errorCode } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AccountCallControl, AccountView } from "@molis-ai/molis-work-contracts/services/account";
 import { readErrorWord, WEB_PAGE_SESSION_HEADER, webPageToken, type CommonErrorKey, type WebSessionConnection } from "@molis-ai/molis-work-host-base";
 import { accountErrors } from "@molis-ai/molis-work-service-account";
@@ -102,7 +102,7 @@ export function createPersonalAccountProtocol(current: () => InstallationLogin |
         check(); if (origin !== login.auth.config.productOrigin) throw accountErrors.forbidden("Account product origin mismatch", { key: "common.error.forbidden" });
         const control: AccountCallControl = { signal, authority: check, assertCurrent: () => { check(); if (signal.aborted) throw accountErrors.cancelled("Installation login cancelled", { key: "common.error.cancelled" }); } };
         try { const result = await operation(login.auth.sessions, control); control.assertCurrent(); return result; }
-        catch (error) { if (error instanceof Error && "code" in error && error.code === "account.forbidden") throw error; control.assertCurrent(); throw error; }
+        catch (error) { if (errorCode(error) === "account.forbidden") throw error; control.assertCurrent(); throw error; }
       };
       if (request.method === "GET" && url.pathname === "/api/account/auth/login/opening") {
         check();

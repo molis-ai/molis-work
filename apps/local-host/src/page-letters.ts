@@ -1,10 +1,9 @@
-import { createHash } from "node:crypto";
 import {
-  ActionError, bindActionHandler, requireSynchronous, type ActionCallContext, type ActionClient, type ActionDefinition, type ActionProviderRegistration, type ExactActionReference, type InferActionInput,
+  ActionError, bindActionHandler, type ActionCallContext, type ActionClient, type ActionDefinition, type ActionProviderRegistration, type ExactActionReference, type InferActionInput, assertCallerCurrent
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { TRUSTED_REVIEW_OWNER_DRAFT_INPUT_SCHEMA, type TrustedReviewOffer } from "@molis-ai/molis-work-contracts/services/project-approvals";
-import { canonicalJsonText } from "@molis-ai/molis-work-plugin-sdk";
+import { canonicalJsonText, sha256CanonicalJson } from "@molis-ai/molis-work-plugin-sdk";
 import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { hostLog, readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import { withHomeDatabase } from "@molis-ai/molis-work-storage";
@@ -106,12 +105,12 @@ export function lettersProvider(home: string, host: HostProjects, clientFor: (ca
         return {
           request: { summary: readWorkbenchText("workbench.letter-card.decision", undefined, textArgs({ to, subject })), requirements: [], approver: { kind: "person" }, expires_at: null,
             choices: [{ id: "send", label: { key: "workbench.letter-card.send" }, accepts: [], returns: [], availability: { available: true } }] },
-          target: { subject: { kind: LETTER_KIND, id: request_id }, version: createHash("sha256").update(canonicalJsonText(command, "null")).digest("hex") },
+          target: { subject: { kind: LETTER_KIND, id: request_id }, version: sha256CanonicalJson(command) },
           commands: { send: command },
         };
       }),
       bindActionHandler(letterActions.send, async (input, caller) => {
-        const check = () => { caller.signal?.throwIfAborted(); requireSynchronous(caller.assert_authority_current?.()); };
+        const check = () => { assertCallerCurrent(caller); };
         await caller.beforeEffect();
         check();
         const bound = projectReviewForSystemWrite(caller, caller.project_id!, LETTERS_PROVIDER_ID), project = await resolveProject(caller.project_id!), own = inHand.get(input.request_id);

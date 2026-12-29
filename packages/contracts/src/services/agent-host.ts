@@ -14,7 +14,7 @@ export type { AgentDelegationActionChoice, AgentDelegationCandidate, AgentDelega
   AgentDelegationNarrowInput, AgentDelegationUpdateInput, AgentDelegationModeInput, AgentDelegationToken, AgentDelegationProjection,
   AgentDelegationPreparation } from "./agent-delegation-types.js";
 export type {AgentSavedHistoryRun,AgentSavedHistoryView} from './agent-delegation-types.js';
-export type { AgentBoardTaskState, AgentBoardHolder, AgentBoardAttempt, AgentBoardStepWork, AgentBoardTask, AgentConversationBoardView, AgentConversationBoardFrame,
+export type { AgentBoardDoneWhen, AgentBoardTaskState, AgentBoardHolder, AgentBoardAttempt, AgentBoardStepWork, AgentBoardTask, AgentConversationBoardView, AgentConversationBoardFrame,
   AgentConversationBoardCapability, AgentFollowedSession, AgentFollowedState, AgentFollowingConversation, AgentFollowedSessionsCapability } from "./agent-host-runtime.js";
 // Declared by domain in the agent-host-*.ts files beside this one (W5-09); this subpath exports all of them.
 export { agentRoundOver, endedOnUnknownWrite, AGENT_RUNTIME_CAPABILITIES, AGENT_STOP_CATEGORIES, defaultAgentRuntime, hostsAgentSessions, isTerminalAgentPhase, isTerminalOrReconcilingAgentPhase, resolveProjectRuntime, stoppedByPerson } from "./agent-host-runtime.js";
@@ -122,6 +122,7 @@ export type {
   AgentStepUndo,
   AgentToolActivity,
   AgentCapabilityWords,
+  CapabilityStepReader,
   AgentActivityKind,
   AgentRunSkillRead,
   AgentTokenCount,
@@ -144,7 +145,7 @@ export type {
 } from "./agent-host-run-view.js";
 export { AGENT_ACTIVITY_KINDS, AGENT_USAGE_COVERAGE_FIELDS, agentUsageFieldCoverage, capabilityStepName, combineAgentUsageCoverage, isMiswrittenCall, AGENT_HOST_NOTICES, AGENT_PEER_NOTICES, agentHostNoticeText, agentRoundMessages, isAgentHostNotice, isAgentPeerNotice } from "./agent-host-run-view.js";
 export { agentRunForOthers, agentRunPatch, applyAgentRunFrame, freezeAgentRunView, PLUGIN_RUN_PICTURE_PATH } from "./agent-host-run-view.js";
-export { AGENT_REVIEW_KINDS, AGENT_REVIEW_REMEMBER, type AgentReviewRemember, readReviewWords } from "./agent-host-reviews.js";
+export { AGENT_REVIEW_KINDS, AGENT_REVIEW_REMEMBER, type AgentReviewRemember, readReviewWords, refusedAsUnreadable } from "./agent-host-reviews.js";
 export type { AgentRunListTail, AgentRunStreamFrame } from "./agent-host-run-view.js";
 export type {
   AgentReviewKind,

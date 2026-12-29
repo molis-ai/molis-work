@@ -774,7 +774,7 @@ function carriedDataset(record: PlacementRecord): { title: string; description: 
     const row = parse(text) as { id?: unknown; note?: unknown; snapshot_json?: unknown; created_at?: unknown } | null;
     if (!row || typeof row.id !== "string" || !row.id || typeof row.note !== "string" || typeof row.snapshot_json !== "string" || typeof row.created_at !== "string") throw invalid();
     const snapshot = parse(row.snapshot_json) as DatasetRecord | null;
-    if (!snapshot || typeof snapshot !== "object" || Array.isArray(snapshot)) throw invalid();
+    if (!isRecord(snapshot)) throw invalid();
     normalizeRows(snapshot.rows, normalizeColumns(snapshot.columns));
     return { id: row.id, note: row.note, snapshot, created_at: row.created_at };
   });

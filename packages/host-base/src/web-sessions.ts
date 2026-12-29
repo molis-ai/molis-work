@@ -3,9 +3,10 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { loopbackHost } from "@molis-ai/molis-work-contracts/platform/loopback";
+import { outsidePluginAction } from "@molis-ai/molis-work-plugin-runtime";
 
 /** Whether `actual` is the Home's control token, compared in constant time. */
-export function controlTokenMatches(expected: string, actual: unknown): boolean {
+export function secretMatches(expected: string, actual: unknown): boolean {
   if (typeof actual !== "string" || !actual) return false;
   const expectedBytes = Buffer.from(expected);
   const actualBytes = Buffer.from(actual);
@@ -124,16 +125,9 @@ export class WebSessions {
     const candidates = origin ? this.read(request, origin) : [];
     const proof = request.headers[WEB_PAGE_SESSION_HEADER], scope = webPageScope(expected);
     let session = proof === undefined ? candidates.find(value => value.scope === scope) ?? candidates[0] ?? null
-      : candidates.find(value => controlTokenMatches(value.proof, proof)) ?? null;
-    let url: URL;
-    try {
-      const rawUrl = request.url ?? "/";
-      url = new URL(rawUrl, "http://localhost");
-      if (url.origin !== "http://localhost" && !rawUrl.startsWith("http://") && !rawUrl.startsWith("https://")) {
-        requestSessions.set(request, { owner: this, session: null, candidates: [], expected, statusRead: false });
-        return;
-      }
-    } catch {
+      : candidates.find(value => secretMatches(value.proof, proof)) ?? null;
+    const rawUrl = request.url ?? "/", url = URL.parse(rawUrl, "http://localhost");
+    if (!url || (url.origin !== "http://localhost" && !rawUrl.startsWith("http://") && !rawUrl.startsWith("https://"))) {
       requestSessions.set(request, { owner: this, session: null, candidates: [], expected, statusRead: false });
       return;
     }
@@ -157,9 +151,7 @@ export class WebSessions {
     requestSessions.set(request, context);
     if (!session && webRequestAuthenticated(request, expected)) {
       // Capture the credential's current lifetime at admission, before an async handler can outlive its caller.
-      let caller = this.nativeCallers.get(scope);
-      if (!caller) this.nativeCallers.set(scope, caller = new AbortController());
-      context.nativeCaller = caller.signal;
+      context.nativeCaller = this.nativeCallerSignal(expected);
     }
     if (response && session && !url.pathname.startsWith("/api/personal/") && url.pathname !== "/account/callback") {
       const cancel = () => { if (!response.writableEnded) response.destroy(); };
@@ -174,7 +166,7 @@ export class WebSessions {
   }
   accepts(context: Pick<RequestSession, "session" | "expected">, proof: unknown, statusRead = false): boolean {
     const session = context.session;
-    return !!session && this.valid(session) && (statusRead || session.scope === webPageScope(context.expected)) && controlTokenMatches(session.proof, proof);
+    return !!session && this.valid(session) && (statusRead || session.scope === webPageScope(context.expected)) && secretMatches(session.proof, proof);
   }
   /** Use moves a session's end to now + TTL: only a session still valid, of the current scope and of this proof, so nothing ended comes back. */
   renew(context: Pick<RequestSession, "session" | "expected">, proof: unknown): boolean {
@@ -221,7 +213,7 @@ export function webRequestAuthenticated(request: IncomingMessage, control: strin
   const context = requestSessions.get(request), proof = request.headers[WEB_PAGE_SESSION_HEADER];
   if (proof !== undefined) return !!context && context.expected === control && context.owner.accepts(context, proof, context.statusRead);
   if (request.headers["sec-fetch-site"] !== undefined || request.headers.cookie?.includes(COOKIE_PREFIX)) return false;
-  return controlTokenMatches(control, request.headers["x-molis-work-control-token"]);
+  return secretMatches(control, request.headers["x-molis-work-control-token"]);
 }
 
 /** Verify the request against the control credential captured by WebSessions.bind. */
@@ -255,7 +247,7 @@ export function handleWebSessionHttp(request: IncomingMessage, response: ServerR
 /** Socket authority retains the original session; expiry/revocation closes it and never adopts a successor. */
 export function webSocketAuthority(request: IncomingMessage, control: string, proof: unknown): { valid(): boolean; signal?: AbortSignal; hold?(connection: WebSessionConnection): void } | null {
   const context = requestSessions.get(request);
-  const session = context?.candidates.find(value => controlTokenMatches(value.proof, proof));
+  const session = context?.candidates.find(value => secretMatches(value.proof, proof));
   const selected = context && session ? { ...context, session } : null;
   if (selected?.expected === control && selected.owner.accepts(selected, proof)) {
     if (request.headers.origin !== selected.session.origin) return null;
@@ -266,7 +258,7 @@ export function webSocketAuthority(request: IncomingMessage, control: string, pr
         requestUses.get(request)?.(connection);
       } };
   }
-  if (request.headers.cookie?.includes(COOKIE_PREFIX) || request.headers["sec-fetch-site"] !== undefined || !controlTokenMatches(control, proof)) return null;
+  if (request.headers.cookie?.includes(COOKIE_PREFIX) || request.headers["sec-fetch-site"] !== undefined || !secretMatches(control, proof)) return null;
   const signal = context?.nativeCaller ?? (context?.expected === control ? context.owner.nativeCallerSignal(control) : undefined);
   return signal ? { valid: () => !signal.aborted, signal } : { valid: () => true };
 }
@@ -329,6 +321,11 @@ export function currentWebRequest(): IncomingMessage | undefined { return curren
 
 /** Leave any inherited HTTP request's web session when starting host-owned background work (search/knowledge refresh). */
 export function outsideWebSessionRequest<T>(operation: () => T): T { return currentRequest.exit(operation); }
+
+/** Autonomous work gets neither the page request nor the action that happened to wake it. */
+export function outsideCaller<T>(run: () => T): T {
+  return outsidePluginAction(() => outsideWebSessionRequest(run));
+}
 
 /** Prepared workbench actions belong to an actual page session, never the bare control credential. */
 export function webSurfaceSession(): AbortSignal | undefined {

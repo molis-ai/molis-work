@@ -7,93 +7,14 @@ import { agentErrors } from "../errors.js";
 import { TOOL_PROMPTS, toolReply } from "../gateway-prompts.js";
 import type { ContinuationStarts } from "./prologue-collaboration.js";
 import type { ConversationBoards } from "./prologue-conversation-board.js";
-import { followedOf } from "./prologue-followed-cell.js";
 import { answersTo } from "./prologue-network.js";
 import type { RoundState } from "./prologue-node-kit.js";
 import { planOfCell, sameSessionOwner, type SessionIndexStore } from "./prologue-session-index.js";
-import {
-  boardNode,
-  boardRef,
-  codeOf,
-  createWorkWaits,
-  ENDED,
-  helpersOf,
-  JOB,
-  ROOT,
-  roundsTogether,
-  subagentReturn,
-  type Board,
-  type Node,
-  type RoundsTogether,
-} from "./prologue-work-waits.js";
+import { addedByPerson, ENDED, isWorkPart, isWorkRoot, type Node, ROOT, toldToStop } from "./prologue-board-nodes.js";
+import { boardNode, boardRef, codeOf, createWorkWaits, helpersOf, roundsTogether, subagentReturn, type RoundsTogether } from "./prologue-work-waits.js";
 import { createPrologueWaits, createWorkJobs, followedJobOf, goesOnFrom } from "./prologue-wait-views.js";
 
 export { createPrologueWaits, createWorkWaits, followedJobOf, goesOnFrom, roundsTogether, subagentReturn, type RoundsTogether };
-
-/** The Host's coordination cell owns hand-back waits and the lifetimes of
- * rounds. It is not an independent task, even during a direct answer. */
-export const isWorkRoot = (node: Node, session: string) => node.id === ROOT && !node.parent && !node.addedIn?.modelCall
-  && node.assignee?.kind === "session" && node.assignee.id === session;
-
-/** A step the person added, or put in the place of one they reworded (prologue-board-changes.ts names it so). */
-export const addedByPerson = (node: Node) => /^(?:plan-\d+\.)?user-/u.test(node.id) && !node.addedIn?.modelCall;
-
-/** A part the Host handed to a session of its own: a step right under a work's root, or one named as a hand-out under a plugin's own step. A step the person added is the conversation's own. */
-const isPart = (node: Node) => (node.parent === ROOT || isPartStep(node.id)) && !node.addedIn?.modelCall && !addedByPerson(node);
-
-/** A part this session was handed. It ends as its round ends. */
-export const isWorkPart = (node: Node, session: string) => isPart(node)
-  && node.assignee?.kind === "session" && node.assignee.id === session;
-
-/**
- * This session has a part out with another one, on its own board. The Host waits for it again and again, a moment without an open wait included.
- * On the board of the conversation that handed it a part itself, the other parts are not its to wait for.
- */
-export const hasPartOut = (nodes: readonly Node[], session: string) => !nodes.some(node => isWorkPart(node, session))
-  && nodes.some(node => isPart(node) && node.assignee?.kind === "session" && node.assignee.id !== session && !ENDED.includes(node.state));
-
-/** Whether a step was handed over from another board. One that stands where a reworded step stood points at that one, on this same board. */
-export const handedOver = (node: Node, board: string) => node.from !== undefined && node.from.board !== board;
-
-/** Steps that are no work of the conversation's own: the Host keeps them (the root, a part, a background job's line, a queued round), or they stand for work done elsewhere. */
-export const hostKept = (node: Node, session: string, board: string) => isWorkRoot(node, session) || isWorkPart(node, session) || followedOf(node) !== undefined
-  || handedOver(node, board) || node.id.startsWith(JOB) || node.id.startsWith("queue-");
-
-/** A step put in the place of another that stayed after all, because someone had taken it up: it still waits for that one, nothing was put in its own place, and nobody reads of it. */
-export const neverStood = (board: Board, node: Node) => node.state === "cancelled" && node.from?.board === board.ref.id && node.dependsOn.includes(node.from.node)
-  && !board.nodes.some(one => one.from?.board === board.ref.id && one.from.node === node.id);
-
-/** Whether a step still holds others: one whose steps were all taken off is a step like any other. */
-export const holdsOthers = (board: Board, id: string) => board.nodes.some(one => one.parent === id && one.state !== "cancelled");
-
-/**
- * Whether the person may change this step (115-2A): nobody has begun it, a blocked one included, or they hold it themselves; it holds no
- * other step; and it is this conversation's to do, a role's or nobody's yet. `own`: whether a session is this conversation's.
- */
-export function openToPerson(board: Board, node: Node, session: string, own: (session: string) => boolean): boolean {
-  const who = node.assignee;
-  return (["not-started", "ready", "blocked"].includes(node.state) || who?.kind === "human" && !ENDED.includes(node.state))
-    && !node.attempts.some(attempt => attempt.state === "dispatching" || attempt.state === "running")
-    && (who?.kind !== "session" || own(who.id)) && !hostKept(node, session, board.ref.id) && !holdsOthers(board, node.id);
-}
-
-/**
- * The board's steps in the order they are done: what a step waits for, and what holds it, come before it; the board's own order says the
- * rest, where a reworded step keeps the place of the one it replaced.
- */
-export function boardOrder(board: Board): Node[] {
-  const at = new Map(board.nodes.map((node, index) => [node.id, index])), byId = new Map(board.nodes.map(node => [node.id, node]));
-  const rank = (node: Node): number => { const before = node.from?.board === board.ref.id ? byId.get(node.from.node) : undefined; return before ? rank(before) : at.get(node.id)!; };
-  const left = [...board.nodes].sort((a, b) => rank(a) - rank(b) || at.get(a.id)! - at.get(b.id)!), ordered: Node[] = [];
-  const pending = new Set(left.map(node => node.id));
-  while (left.length) {
-    const next = left.findIndex(node => ![node.parent, ...node.dependsOn].some(id => id !== undefined && pending.has(id)));
-    const [node] = left.splice(Math.max(0, next), 1);
-    pending.delete(node!.id);
-    ordered.push(node!);
-  }
-  return ordered;
-}
 
 /** What the session holding this step handed out under it, to a helper or a role, that failed and was not put down. One a helper took over from a plan or from the person is that plan's. */
 export const handedOutUnder = (runtime: Runtime, graph: string, held: Node): Node[] => {
@@ -346,10 +267,10 @@ async function reconcileWorkSteps({ runtime, index, boards, now, isWorkGraph, vi
         if (check && type !== "completed" && type !== "failed") {
           // Its round was told to stop, and the word of that is kept: the part is stopped, whoever said so (S-subtask-stop-record). Cut off by anything else (the
           // app closed, its project went to sleep, its plugin was updated), it did not get done.
-          const { stop_intent, stop_category } = (await index.read(last.session.id))?.attempts.find(attempt => attempt.run_id === run.id) ?? {};
+          const stopped = toldToStop((await index.read(last.session.id))?.attempts.find(attempt => attempt.run_id === run.id) ?? {});
           check();
           await endStep(runtime, { taskboard_id: ref.id, node_id: node.id, note: tryUiText("workbench.agent-host.work.turn-ended", { state: type }) ?? `This turn ended: ${type}`,
-            ...(stop_intent === "stopped" && stop_category === undefined ? {} : { failed: true as const }) }, now);
+            ...(stopped ? {} : { failed: true as const }) }, now);
           continue;
         }
         await endStepAs(runtime, ref.id, node.id, node.generation, type, tryUiText("workbench.agent-host.work.turn-ended-reconciled", { state: type }) ?? `This turn ended: ${type} (recorded after restart)`, now, check);
@@ -358,22 +279,29 @@ async function reconcileWorkSteps({ runtime, index, boards, now, isWorkGraph, vi
   }
 }
 
+/** The runtime's own closing ended this run; any other cancellation was somebody's (S-subtask-stop-record). */
+async function cutOffByClosing(runtime: Runtime, session: ExactRef<"session">, run: ExactRef<"run">): Promise<boolean> {
+  const opened = await runtime.sessions.open(session), terminal = opened ? (await opened.terminalRuns()).find(one => one.id === run.id) : undefined;
+  return !!opened && !!terminal && (await opened.replay(terminal)).some(event => event.type === "cancelled" && event.reason === "shutdown");
+}
+
 /**
- * What a helper of the runtime's was at when the app closed. The runtime stops its round as it closes and hands its step back a moment later, which closing
- * no longer lets it write: the step would read as under way for good, and the conversation that waits for it would never go on. As with a part, being cut
- * off is not being stopped: it did not get done. The deepest first, since a step under one that ends has to have ended. A step a killed app left is the
- * runtime's own to give back, and a helper that had not begun starts once there is room.
+ * What a helper of the runtime's was at when the app closed. The runtime stops its round as it closes and hands its step back to the conversation that sent it off,
+ * where it would read as under way with nobody at it. As with a part, being cut off is not being stopped: it did not get done. The deepest first, since a step
+ * under one that ends has to have ended. A step a killed app left is the runtime's own to give back, and a helper that had not begun starts once there is room.
  */
 async function endCutOffHelpers({ runtime, now, failed }: Pick<ReconcileContext, "runtime" | "now" | "failed">): Promise<void> {
   for (const child of [...runtime.subagents.list()].reverse()) {
     const { authority } = child;
     if (!authority || child.state !== "cancelled" || child.queued || child.unstartedRun === child.run.id) continue;
     const node = boardNode(runtime, authority.board.id, authority.node), last = node?.attempts.at(-1);
-    if (!node || ENDED.includes(node.state) || node.assignee?.kind !== "session" || node.assignee.id !== child.session.id
-      || last?.run?.id !== child.run.id || last.state !== "settled" || node.generation !== authority.generation && !letGo(node, last)) continue;
-    await endStep(runtime, { taskboard_id: authority.board.id, node_id: node.id, failed: true,
-      note: tryUiText("workbench.agent-host.work.turn-ended-reconciled", { state: "cancelled" }) ?? "This turn ended: cancelled (recorded after restart)" }, now)
-      .catch(error => { failed(error, authority.board.id, node.id); });
+    if (!node || ENDED.includes(node.state) || node.assignee?.kind !== "session" || node.assignee.id !== child.parentSession.id
+      || last?.run?.id !== child.run.id || last.state !== "settled" || node.generation !== last.generation + 1) continue;
+    try {
+      if (!await cutOffByClosing(runtime, child.runSession ?? child.session, child.run)) continue;
+      await endStep(runtime, { taskboard_id: authority.board.id, node_id: node.id, failed: true,
+        note: tryUiText("workbench.agent-host.work.turn-ended-reconciled", { state: "cancelled" }) ?? "This turn ended: cancelled (recorded after restart)" }, now);
+    } catch (error) { failed(error, authority.board.id, node.id); }
   }
 }
 

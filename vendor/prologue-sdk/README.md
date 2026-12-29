@@ -1,6 +1,17 @@
 # Prologue SDK 构建来源
 
-## 当前包 · 官方 main `bbefe8b6b4`（2026-12-28，压缩时记忆变了，那一轮接着做）
+## 当前包 · 官方 main `aa92d8fc3c`（2026-12-28，旧对话按事情分段压缩）
+
+`prologue-sdk-0.1.0-rc.4.tgz` 共 **2,141,487 字节**，SHA-256 为 `a019ec58d8dfe33eb3d0db7a2bd093bfcedb4c24ed408bf4f046bdd977a1f361`。官方提交为 `aa92d8fc3c0708bbbd38717e35d673857e654fe4`，树为 `107eface8ca6218c77f6470f33200ca825a53731`。用户于 2026-12-28 同意合入 #313 并换包。相对 `bbefe8b6b4` 多十二个首父提交：
+
+- [#313](https://github.com/molis-ai/molis-prologue/pull/313)、[#307](https://github.com/molis-ai/molis-prologue/pull/307)：旧对话按事情分段压缩，每段只写一次，另有一页「现在的情况」；超过上限时从最早的一步步收短。存档记下每份摘要的位置和来源，收回一份资料只作废用到它的那几份。
+- [#308](https://github.com/molis-ai/molis-prologue/pull/308)、[#309](https://github.com/molis-ai/molis-prologue/pull/309)、[#311](https://github.com/molis-ai/molis-prologue/pull/311)、[#312](https://github.com/molis-ai/molis-prologue/pull/312)：派出去的任务按原来那次尝试接着等，不再靠时间推测；帮手自己拆步、转交都不提前叫醒；帮手会问到自己头上的问题留给本人。
+- [#300](https://github.com/molis-ai/molis-prologue/pull/300)、[#303](https://github.com/molis-ai/molis-prologue/pull/303)、[#304](https://github.com/molis-ai/molis-prologue/pull/304)：关机时归还已撤回子任务的步骤，说明是关机打断的，已经结束的一轮等它存好。
+- [#299](https://github.com/molis-ai/molis-prologue/pull/299)、[#298](https://github.com/molis-ai/molis-prologue/pull/298)、[#301](https://github.com/molis-ai/molis-prologue/pull/301)：用量预览只增不减，护栏拦下的一轮回放时照样认得，两种宿主读 `Retry-After` 一致。
+
+两份独立的官方 `git archive` 使用 Node 24.15.0 和 pnpm 11.9.0 离线构建，两份逐字节一致。来源表累计记录 244 个 Prologue 提交。上一份 `bbefe8b6b4` 包（2,105,851 字节）可按 Git blob `e9a31e3a9634b0ec1669e59fb109fddc9ade57cd` 取回。[构建记录](prologue-sdk-0.1.0-rc.4.tgz.provenance.json) · [来源历史](patch-history.json)
+
+## 上一份 · 官方 main `bbefe8b6b4`（2026-12-28，压缩时记忆变了，那一轮接着做）
 
 `prologue-sdk-0.1.0-rc.4.tgz` 共 **2,105,851 字节**，SHA-256 为 `4f9fb8b63c82906bc416c4edd360c97e091590adb833fd44fb234f19b4819028`。官方提交为 `bbefe8b6b43f0d5a270b4d1274f75aa3c260a062`，树为 `4f1db5b8158132282fb92ed6bda7a30929cc2238`。用户于 2026-12-28 同意合入 #306 并换包。相对 `741bac5c7c` 多两个首父提交：
 

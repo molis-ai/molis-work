@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
 import { createRequire } from "node:module";
 import test from "node:test";
-import { TerminalScreen } from "../apps/local-host/dist/terminal-text.js";
+import { TerminalScreen } from "../horizontal/assistant/dist/terminal-text.js";
 
 // Made up, and put together here so that no scanner takes them for real ones.
 const edge = (word: string) => `-----${word} OPENSSH ${"PRIVATE"} KEY-----`;

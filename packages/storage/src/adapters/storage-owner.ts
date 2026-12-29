@@ -1,7 +1,7 @@
 import { closeSync, lstatSync, mkdirSync, openSync, readdirSync, realpathSync, type Stats } from "node:fs";
 import { isAbsolute, join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { ActionError, defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, defineErrorCodes, errorCode } from "@molis-ai/molis-work-contracts/platform/actions";
 
 const errors = defineErrorCodes("storage.owner", {
   busy: "conflict", invalid: "invalid", closed: "invalid", borrowed: "conflict",
@@ -42,7 +42,7 @@ function directoryIdentity(directory: string): { path: string; stat: Stats } | u
   let supplied: Stats;
   try { supplied = lstatSync(resolve(directory)); }
   catch (error) {
-    if (error instanceof Error && "code" in error && error.code === "ENOENT") return undefined;
+    if (errorCode(error) === "ENOENT") return undefined;
     throw invalid();
   }
   try {
@@ -69,7 +69,7 @@ function prepareDirectory(directory: string) {
   const file = join(root.path, ownerFile);
   try { closeSync(openSync(file, "wx", 0o600)); }
   catch (error) {
-    if (!(error instanceof Error && "code" in error && error.code === "EEXIST")) throw invalid();
+    if (errorCode(error) !== "EEXIST") throw invalid();
   }
   return { ...root, file, fileIdentity: lockIdentity(file) };
 }

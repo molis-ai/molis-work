@@ -8,7 +8,7 @@ import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 
 import { plainSegment, projectDatabasePath } from "./project-paths.js";
 import type { ProjectsSqliteDatabase, Row } from "./sqlite.js";
-import { sqliteTableExists } from "@molis-ai/molis-work-plugin-sdk";
+import { sqliteTableExists, errorCode } from "@molis-ai/molis-work-plugin-sdk";
 
 /** What default-location helpers need of a connection: the catalog's, or the upgrade step's. */
 interface ProjectOutputDatabase {
@@ -76,7 +76,7 @@ export function prepareProjectOutputDirectory(outputsDirectory: string, projectI
     try {
       found = lstatSync(at);
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+      if (errorCode(error) !== "ENOENT") throw error;
       if (!make) return false;
       mkdirSync(at, { mode: 0o700 });
       found = lstatSync(at);

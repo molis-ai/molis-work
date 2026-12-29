@@ -67,7 +67,7 @@ The old `src/desktop/` and `src/web/desktop-shell.ts` are removed; callers use `
 
 More code notes:
 
-- Every terminal on this machine is started and recorded by one launcher, `apps/local-host/src/terminal-launch.ts`: a plugin's (`plugin-terminal-service.ts` adds the plugin's own authority), an imported Character run in an external tool (`character-runs.ts`), and the person's own terminal in an Assistant conversation (`assistant/assistant-terminal.ts`, S-assistant-terminal).
+- Every terminal on this machine is started and recorded by one launcher, `apps/local-host/src/terminal-launch.ts`: a plugin's (`plugin-terminal-service.ts` adds the plugin's own authority), an imported Character run in an external tool (`character-runs.ts`), and the person's own terminal in an Assistant conversation (`horizontal/assistant/src/assistant-terminal.ts`, S-assistant-terminal).
 - The terminal client in `apps/workbench/src/terminal/index.ts` connects to `apps/local-host/src/pty-socket.ts`. The PTY is managed by `horizontal/runtime-host`.
 - Native desktop text: **never add a language boolean switch (such as the retired `ENGLISH: AtomicBool`)**, and never show people internal words or developer commands such as `宿主`, `Runtime payload` or `pnpm install:local`.
 - The service environment allowlist is `ALLOWED` in `runtime_env.rs`. The 5-minute window for a chosen file is `ADMIT_TTL` in `selected_file.rs`. The one HTTP client to the local service is `loopback_http.rs`. The secret store is `packages/storage/src/adapters/file-secret-store.ts`.

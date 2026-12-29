@@ -9,7 +9,7 @@ import {
 import { isCredentialPath } from "@molis-ai/molis-work-contracts/platform/credential-paths";
 import { EXTERNAL_TOOLS, externalTool } from "@molis-ai/molis-work-contracts/platform/external-tools";
 import { SKILL_RESOURCE_FOLDERS } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
-import { readSkillFrontmatter } from "@molis-ai/molis-work-plugin-sdk";
+import { readSkillFrontmatter, isRecord, errorCode } from "@molis-ai/molis-work-plugin-sdk";
 import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { hostSearchPathNow } from "@molis-ai/molis-work-service-runtime-host";
 import { isPathWithin } from "@molis-ai/molis-work-storage";
@@ -120,7 +120,7 @@ export class CharacterScan {
       if (length !== stat.size) throw characterErrors.invalid("File changed during import", { key: "workbench.characters.error.file-changed" });
       this.totalBytes += length;
       return bytes.subarray(0, length);
-    } catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") this.warnRead(path, error); return null; }
+    } catch (error) { if (errorCode(error) !== "ENOENT") this.warnRead(path, error); return null; }
     finally { if (fd !== undefined) closeSync(fd); }
   }
 
@@ -132,7 +132,7 @@ export class CharacterScan {
 
   readonly entries = (path: string): string[] => {
     try { return readdirSync(this.safeReal(path)).sort(); }
-    catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") this.warnRead(path, error, true); return []; }
+    catch (error) { if (errorCode(error) !== "ENOENT") this.warnRead(path, error, true); return []; }
   };
 
   addRule(path: string, scope: "global" | "project") {
@@ -247,7 +247,7 @@ export function installedPluginSkillRoots(source: PluginSources): string[] {
   const json = (path: string): Record<string, unknown> | null => {
     if (!existsSync(path)) return null;
     try { const body = text(path); if (body === null) return null; const value: unknown = JSON.parse(body);
-      if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("invalid object");
+      if (!isRecord(value)) throw new Error("invalid object");
       return value as Record<string, unknown>;
     } catch { warn(readWorkbenchText("workbench.characters.import.plugin.index-invalid", undefined, textArgs({ path }))); return null; }
   };

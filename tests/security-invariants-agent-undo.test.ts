@@ -8,7 +8,7 @@ import { molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-ho
 import type { ActionCallContext, ActionView, ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentReviewRequest, AgentRunRef, AgentRunView, AgentStepUndo } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { agentConversationActions } from "@molis-ai/molis-work-contracts/services/agent-conversations";
-import { actionKey, directEligible } from "../apps/local-host/dist/change-undos.js";
+import { actionKey, directEligible } from "../horizontal/assistant/dist/change-undos.js";
 import { RoundChanges, takeBack, undoneFor, undoReader } from "../apps/local-host/dist/plugin-changes.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { codingProductHost } from "./fixtures/coding-product-host.js";

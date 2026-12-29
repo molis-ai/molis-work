@@ -112,7 +112,7 @@ test("rejects the Host's ./testing entry from production sources: another packag
 
   assert.ok(refused({ importer, target, specifier: `${target.name}/testing`, sourceFile: "apps/desktop/src/web-host.ts" }));
   assert.ok(refused({ importer: target, specifier: "./testing.js", sourceFile: "apps/local-host/src/index.ts" }));
-  assert.ok(refused({ importer: target, specifier: "../testing.js", sourceFile: "apps/local-host/src/assistant/assistant-store.ts" }));
+  assert.ok(refused({ importer: target, specifier: "../testing.js", sourceFile: "apps/local-host/src/assistant/assistant-http.ts" }));
   // The Host's own entry is what production code takes; another package's `./testing` reports `testing-entry-import` rather than `host-testing-entry-import`.
   assert.ok(!refused({ importer, target, specifier: target.name, sourceFile: "apps/desktop/src/web-host.ts" }));
   assert.ok(!refused({ importer: target, specifier: "./index.js", sourceFile: "apps/local-host/src/testing.ts" }));

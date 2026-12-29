@@ -1,3 +1,4 @@
+import { portTypeKey } from "@molis-ai/molis-work-contracts/platform/plugin-wiring";
 import { ActionError, defineErrorCodes, LOCAL_PERSON_ACTOR_ID, objectLink } from "@molis-ai/molis-work-contracts/platform/actions";
 import { SYSTEM_MATERIALS_SOURCE } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import type { StorageSpace } from "@molis-ai/molis-work-contracts/platform/storage";
@@ -339,14 +340,14 @@ function libraryBinding(): FixedVersionBinding {
 }
 export const artifactSyncSelection = libraryBinding().selection;
 
-const SYSTEM_TYPES = new Set(SYSTEM_MATERIALS_SOURCE.process_items.map(type => `${type.artifact_type_id}@${type.schema_version}`));
+const SYSTEM_TYPES = new Set(SYSTEM_MATERIALS_SOURCE.process_items.map(type => portTypeKey(type.artifact_type_id, type.schema_version)));
 
 /** Nothing may claim the platform materials source for only part of a line, or for a type it does not write. */
 function assertSystemMaterialsProducer(item: PortableProcessItem): void {
   const system = (producer: string) => producer === SYSTEM_MATERIALS_SOURCE.plugin_id;
   const claimed = system(item.identity.producer_plugin_id);
   if (item.versions.some(version => system(version.producer_plugin_id) !== claimed
-    || (claimed && !SYSTEM_TYPES.has(`${version.artifact_type_id}@${version.schema_version}`)))) {
+    || (claimed && !SYSTEM_TYPES.has(portTypeKey(version.artifact_type_id, version.schema_version))))) {
     throw versionErrors.version_sync_invalid("Process item claimed a platform source", { key: "workbench.personal.error.original-kept" });
   }
 }

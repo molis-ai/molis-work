@@ -1,10 +1,11 @@
+import type { LoginTerminals } from "@molis-ai/molis-work-service-assistant";
 import { sha256Json } from "@molis-ai/molis-work-plugin-sdk";
 import { realpath, stat } from "node:fs/promises";
 import { basename, isAbsolute, join, relative, resolve } from "node:path";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { EXTERNAL_SESSION_NATIVE_ID_PATTERN, externalTool, externalToolIdsWith } from "@molis-ai/molis-work-contracts/platform/external-tools";
 import { homeBinding, hostLog } from "@molis-ai/molis-work-host-base";
-import { localSearchPath, type MolisWorkPtyHost, resolveLocalExecutable } from "@molis-ai/molis-work-service-runtime-host";
+import { localSearchPath, type MolisWorkPtyHost, resolveLocalExecutable, resolveLoginShell } from "@molis-ai/molis-work-service-runtime-host";
 import type { SqliteDatabase } from "@molis-ai/molis-work-storage";
 import { assertPassiveProjectAvailable } from "./directory-access.js";
 import { pluginCatalogFor } from "./home-side.js";
@@ -437,4 +438,16 @@ export async function folderInside(rootPath: string, path: string | undefined, c
   const folder = await stat(target).catch(missing); check();
   if (!folder.isDirectory()) throw new ActionError("actions.input_invalid", "Terminal working path is not a directory", { text_key: "workbench.plugin-terminal.error.not-a-folder" });
   return target;
+}
+
+/** This Home's login shells for a part of the platform that gives the person one of their own (`LoginTerminals`). */
+export function loginTerminals(home: string): LoginTerminals {
+  return {
+    shell: resolveLoginShell,
+    panelOf: terminalPanelId,
+    open: async (owner, key, title, check) => (await openTerminal({ home, owner, key, subject: null, title, program: { command: resolveLoginShell(), args: ["-l"] }, check,
+      directory: async () => folderInside(await projectTerminalFolder(home, owner.project_id, undefined, check), undefined, check) })).panelId,
+    close: (owner, key, check) => closeTerminal(home, owner, key, check),
+    running: () => hosts.get(home)?.host,
+  };
 }

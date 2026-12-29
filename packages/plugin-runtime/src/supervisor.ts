@@ -15,14 +15,14 @@ import type { TextArgs } from "@molis-ai/molis-work-contracts/platform/ui";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { currentPluginInstance, pluginActivationOpen } from "./action-scope.js";
 import { buildEventContract, type PluginEventContract } from "./events.js";
-import { defaultGrants } from "./install-rules.js";
+import { defaultGrants, declaredPermissions, installedRecord, sameRelease } from "./install-rules.js";
 import {
   isPluginRaised,
   platformDefinition,
   pluginManifestDigest,
   type PluginActiveInstance,
   type PluginContributionSource,
-  type PluginHostLifecycle,
+  type PluginHostLifecycle, boundedErrorCode
 } from "./lifecycle.js";
 import {
   resolvePluginActivation,
@@ -54,10 +54,6 @@ interface PluginEnableControl {
 }
 
 const enableReplaced = () => new ActionError("actions.provider_replaced", "Plugin installation or enablement changed", { text_key: "workbench.plugin-runtime.error.installation-changed" });
-const sameRelease = (record: PluginInstanceRecord, original: PluginInstanceRecord) =>
-  record.install_id === original.install_id && record.installation_generation === original.installation_generation
-    && record.plugin_id === original.plugin_id
-    && record.package_digest === original.package_digest && record.manifest_digest === original.manifest_digest;
 
 /** An installation whose registered content differs from what it runs (decision 70: same UUID, other content; no version order). */
 export interface PluginUpgradeCandidate { plugin_id: string; install_id: string }
@@ -85,20 +81,12 @@ export interface PluginSupervisorReport {
   diagnostics: PluginResolutionDiagnostic[];
 }
 
-function safeCode(error: unknown): string {
-  if (error && typeof error === "object" && "code" in error) {
-    const code = (error as { code?: unknown }).code;
-    if (typeof code === "string" && /^[a-z][a-z0-9_.]{1,63}$/u.test(code)) return code;
-  }
-  return "plugin.start_failed";
-}
-
 type StoredState = Omit<PluginSupervisorState, "message">;
 type Failure = { code: string; text_key: string; text_args?: PluginSupervisorState["text_args"] };
 
 /** A plugin's own start or load failure (`isPluginRaised`) keeps only a shared key: its other words have no reader once it stopped. */
 function failureOf(error: unknown): Failure {
-  const code = safeCode(error);
+  const code = boundedErrorCode(error, "plugin.start_failed");
   return error instanceof ActionError && error.text_key && (!isPluginRaised(error) || isSharedRefusalTextKey(error.text_key))
     ? { code, text_key: error.text_key, ...(error.text_args && { text_args: { ...error.text_args } }) }
     : { code, text_key: "workbench.project-plugin-stages.start-failed" };
@@ -344,7 +332,7 @@ async function startAllPlugins(s: SupervisorState, entries: readonly PluginSuper
     catch (error) {
       // A Plugin whose event declarations and validators disagree never runs and never matches a subscription; its siblings are unaffected.
       s.entries.delete(pluginId); s.activeEntries.delete(pluginId);
-      setFailed(s, pluginId, s.runtime.list().find(record => record.plugin_id === pluginId && record.state !== "uninstalled")?.install_id ?? null, failureOf(error));
+      setFailed(s, pluginId, installedRecord(s.runtime.list(), pluginId)?.install_id ?? null, failureOf(error));
     }
   }
   const resolution = resolvePluginActivation({ manifests: admitted.map((entry) => entry.definition.manifest), offered: s.offered });
@@ -394,7 +382,7 @@ async function upgradePlugin(
   let candidateContract: PluginEventContract;
   try { candidateContract = buildEventContract(entry.definition); }
   catch (error) { return refuse(s.states.get(pluginId)?.install_id ?? null, failureOf(error)); }
-  const current = s.runtime.list().find(record => record.plugin_id === pluginId && record.state !== "uninstalled");
+  const current = installedRecord(s.runtime.list(), pluginId);
   if (!current) return refuse(null, { code: "plugin.definition_missing", text_key: "workbench.plugin-runtime.error.not-installed" });
   const off = current.state === "disabled";
   if (!prior && !off) return refuse(null, unknownPlugin);
@@ -405,7 +393,7 @@ async function upgradePlugin(
     assertCurrent?.();
     const move = () => s.runtime.upgrade({ install_id: current.install_id, definition: entry.definition, deployment: entry.deployment ?? "local", ...(grants ? { grants } : {}), assertCurrent });
     const moved = (async () => {
-      const nextGrants = grants ?? entry.definition.manifest.permissions.map(permission => permission.permission);
+      const nextGrants = grants ?? declaredPermissions(entry.definition.manifest);
       const receipt = off ? await move() : await startingWith(s, pluginId, nextGrants, move);
       if (!off && s.revoked.has(pluginId)) await rollbackPlugin(s, pluginId, receipt.install.install_id);
       return receipt;
@@ -583,7 +571,7 @@ export class PluginSupervisor implements PluginHostLifecycle {
   installation(pluginId: string) {
     const s = this.#s;
     if (!isEnabled(s, pluginId)) return undefined;
-    const record = s.runtime.list().find(item => item.plugin_id === pluginId && item.state !== "uninstalled");
+    const record = installedRecord(s.runtime.list(), pluginId);
     return record ? { install_id: record.install_id, installation_generation: record.installation_generation, manifest_digest: record.manifest_digest,
       running: record.state === "running" && s.runtime.contribution(record.install_id) !== null,
       holds: (permission: string) => s.runtime.holds(record.install_id, permission) } : undefined;
@@ -601,7 +589,7 @@ export class PluginSupervisor implements PluginHostLifecycle {
   upgradeCandidates(): PluginUpgradeCandidate[] {
     const records = this.#s.runtime.list(), candidates: PluginUpgradeCandidate[] = [];
     for (const [pluginId, entry] of this.#s.entries) {
-      const current = records.find(record => record.plugin_id === pluginId && record.state !== "uninstalled");
+      const current = installedRecord(records, pluginId);
       if (!current || definitionKey(current) === definitionKey(entry.definition)) continue;
       candidates.push({ plugin_id: pluginId, install_id: current.install_id });
     }

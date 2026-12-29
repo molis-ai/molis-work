@@ -1,5 +1,5 @@
 import type { AssetBlobInfo, AssetOwner, AssetUuid } from "@molis-ai/molis-work-contracts/platform/asset-ref";
-import { compareCodeUnits } from "@molis-ai/molis-work-contracts/platform/json";
+import { compareCodeUnits, isRecord } from "@molis-ai/molis-work-contracts/platform/json";
 import { SYNC_BLOB_MAX_BYTES, type SyncBlobReference, type SyncBlobSource, type SyncContentCodec } from "@molis-ai/molis-work-contracts/platform/sync-transport";
 import { artifactErrors } from "./errors.js";
 import { canonicalArtifactJson, isLibraryBodyMediaType, isLibraryKeptVersion, keptOriginalOf, LIBRARY_BODY_MEDIA_TYPE, libraryBodyAsset, libraryOriginalAsset, normalizeArtifactPayload, sha256Hex, withLibraryLine, type LibraryAsset } from "./library-bodies.js";
@@ -14,7 +14,7 @@ const foreignBody = () => artifactErrors.hash_mismatch("Synced library body does
 const invalidPayload = () => artifactErrors.payload_invalid("Invalid synced artifact payload", { key: "common.error.invalid" });
 
 function object(value: unknown): Record<string, unknown> {
-  if (!value || typeof value !== "object" || Array.isArray(value)) throw invalidPayload();
+  if (!isRecord(value)) throw invalidPayload();
   return value as Record<string, unknown>;
 }
 

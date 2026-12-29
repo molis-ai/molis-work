@@ -157,6 +157,8 @@ function filterMarketCatalog(m: MarketCtx) {
       return [item];
     }),
   );
+  const total = market.querySelector<HTMLElement>("[data-market-installed-count]");
+  if (total) total.textContent = String(installed.childElementCount);
   market.querySelector<HTMLElement>("[data-market-installed]")!.hidden =
     installed.childElementCount === 0 || Boolean(query);
   let count = 0;
@@ -356,12 +358,12 @@ function bindMarketEvents(m: MarketCtx, loadMarket: () => Promise<void> | null, 
     }
     const installedItem = target.closest<HTMLElement>("[data-market-focus]");
     if (installedItem) {
-      market
-        .querySelector<HTMLElement>('[data-market-plugin="' + installedItem.dataset.marketFocus + '"]')
-        ?.scrollIntoView({
-          block: "nearest",
-          behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth",
-        });
+      const card = market.querySelector<HTMLElement>('[data-market-plugin="' + installedItem.dataset.marketFocus + '"]');
+      card?.focus({ preventScroll: true });
+      card?.scrollIntoView({
+        block: "nearest",
+        behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth",
+      });
       return;
     }
     const upgrade = target.closest<HTMLButtonElement>("[data-market-upgrade]");

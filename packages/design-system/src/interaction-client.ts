@@ -470,10 +470,13 @@ export function assembleInteractionClient(fieldsFactory: typeof interactionField
 /** What a TypeScript consumer calls. */
 export const createInteractionClient = (root: HTMLElement, host: InteractionClientHost = {}): InteractionClient =>
   assembleInteractionClient(interactionFields, interactionCalendar, interactionReferences, interactionAnswers, root, host, createImeGuard);
+const typedDates = () => ({ click: () => false, key: () => false, focusOut() {}, close() {} });
+export const createTypedDateInteraction = (root: HTMLElement, host: InteractionClientHost = {}): InteractionClient =>
+  assembleInteractionClient(interactionFields, typedDates, interactionReferences, interactionAnswers, root, host, createImeGuard);
 /** The same client as a script expression, for a browser factory that cannot import: `(…)(root, host)`. */
-export const INTERACTION_CLIENT_SCRIPT = `((fields, calendar, refs, answers, assemble, tail) => (root, host) => assemble(fields, calendar, refs, answers, root, host, tail))(${interactionFields.toString()}, ${interactionCalendar.toString()}, ${interactionReferences.toString()}, ${interactionAnswers.toString()}, ${assembleInteractionClient.toString()}, ${createImeGuard.toString()})`;
+export const INTERACTION_CLIENT_SCRIPT = /* @__PURE__ */ (() => `((fields, calendar, refs, answers, assemble, tail) => (root, host) => assemble(fields, calendar, refs, answers, root, host, tail))(${interactionFields.toString()}, ${interactionCalendar.toString()}, ${interactionReferences.toString()}, ${interactionAnswers.toString()}, ${assembleInteractionClient.toString()}, ${createImeGuard.toString()})`)();
 /**
  * The same client without the calendar popover (about a third of the script), for a page whose cards draw no calendar:
  * a date is typed, its weekday still shows. A page takes the full script in the change that opens a calendar on it.
  */
-export const INTERACTION_CLIENT_SCRIPT_TYPED_DATES = `((fields, refs, answers, assemble, tail) => (root, host) => assemble(fields, () => ({ click: () => false, key: () => false, focusOut() {}, close() {} }), refs, answers, root, host, tail))(${interactionFields.toString()}, ${interactionReferences.toString()}, ${interactionAnswers.toString()}, ${assembleInteractionClient.toString()}, ${createImeGuard.toString()})`;
+export const INTERACTION_CLIENT_SCRIPT_TYPED_DATES = /* @__PURE__ */ (() => `((fields, refs, answers, assemble, tail) => (root, host) => assemble(fields, ${typedDates.toString()}, refs, answers, root, host, tail))(${interactionFields.toString()}, ${interactionReferences.toString()}, ${interactionAnswers.toString()}, ${assembleInteractionClient.toString()}, ${createImeGuard.toString()})`)();

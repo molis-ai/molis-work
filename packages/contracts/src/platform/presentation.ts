@@ -6,11 +6,6 @@ import { TEXT_REF_SCHEMA, type TextRef } from "./ui-surface-types.js";
 
 export { type AttentionState, type FieldRole, type FormKind, HOME_PLATFORM_BLOCKS, type HomePlatformBlock, type OwnedPresentationObject, PRESENTATION_ATTENTION_STATES, PRESENTATION_BLOCK_GIVES, PRESENTATION_BLOCK_LOOKS, type PresentationBlockDeclaration, type PresentationBlockGives, type PresentationBlockLook, PRESENTATION_FIELD_ROLES, PRESENTATION_FORM_KINDS, type PresentationDeclaration, type PresentationField, type PresentationItemSource, type PresentationObject, type PresentationObjectAction, type PresentationOverviewDeclaration, type PresentationStartForm, type PresentationStatusMapping, SURFACE_SLOT_KINDS, type SurfaceSlotKind } from "./plugin-role-state-specs.js";
 
-/** A `judgment` value: the owner's call on the thing. `reason` may be a `literal`: a sentence the owner writes (a-section §2.4). */
-export interface PresentationJudgment {
-  readonly label: TextRef;
-  readonly reason?: TextRef;
-}
 /** A `held_in` value: whether the thing is the project's or the person's own, given by the owner from its real relation. Not `scope`. */
 export type PresentationHeldIn = "project" | "personal";
 
@@ -151,7 +146,7 @@ const PRESENTATION_LEDE_SCHEMA = { type: "object", required: ["label", "sentence
 /** Fixed by the platform: the action a declaration's `overview` names carries exactly these two schemas (SSC-18). */
 export const PRESENTATION_OVERVIEW_INPUT_SCHEMA = { type: "object", properties: PAGE_REQUEST_PROPERTIES } as const;
 export const PRESENTATION_OVERVIEW_OUTPUT_SCHEMA = { type: "object", required: ["summary", "items", "next_cursor", "start"], properties: {
-  revision: { type: "string" },
+  revision: { type: "string", minLength: 1 },
   summary: TEXT_REF_SCHEMA,
   items: { type: "array", items: ACTION_SUBJECT_SCHEMA }, next_cursor: NEXT_CURSOR_SCHEMA, total: { type: "integer", minimum: 0 },
   start: { type: "array", items: ACTION_TARGET },
@@ -237,6 +232,8 @@ export type PresentationBlockAnswer = PresentationBlockAnswers[PresentationBlock
 export interface PresentationBlockInput { subject?: ActionSubject; choice?: string }
 export const PRESENTATION_BLOCK_INPUT_SCHEMA = { type: "object", properties: { subject: ACTION_SUBJECT_SCHEMA, choice: { type: "string", minLength: 1 } } } as const;
 
+/** Asked by a page for a block it holds; not a button of its own. */
+export const PRESENTATION_BLOCK_INPUT_TYPE = "molis.presentation.block.request.v1";
 export const PRESENTATION_BLOCK_OUTPUT_TYPES = {
   value: "molis.presentation.block.value.v1", series: "molis.presentation.block.series.v1", media: "molis.presentation.block.media.v1",
 } as const satisfies Record<PresentationBlockGives, string>;
@@ -267,8 +264,8 @@ const blockInput = (about: boolean): ActionDefinition<PresentationBlockInput>["a
 /** The read behind one block: free, local and without a model, because a page asks for it each time it opens. */
 export function definePresentationBlockAction<const G extends PresentationBlockGives>(capabilityId: string, gives: G, title: string, permissions: readonly string[],
   options: { readonly of?: string; readonly scope?: "project" | "home" } = {}): ActionDefinition<PresentationBlockInput, PresentationBlockAnswers[G]> {
-  return { capability_id: capabilityId, operation: "query", action: { title, kind: "query", scope: options.scope ?? "project", effect: "read", scheduling: "concurrent", audiences: ["user", "plugin"],
+  return { capability_id: capabilityId, operation: "query", action: { title, kind: "query", scope: options.scope ?? "project", effect: "read", scheduling: "concurrent", audiences: ["user", "plugin", "agent"],
     description: "Read the current figures or pictures of one display block with the caller's permissions. No changes or model calls.", permissions: [...permissions],
-    subject_kinds: options.of ? [options.of] : [], execution: { cost: "none" }, output_type: PRESENTATION_BLOCK_OUTPUT_TYPES[gives],
+    subject_kinds: options.of ? [options.of] : [], execution: { cost: "none" }, input_type: PRESENTATION_BLOCK_INPUT_TYPE, output_type: PRESENTATION_BLOCK_OUTPUT_TYPES[gives],
     input_schema: blockInput(options.of !== undefined), output_schema: PRESENTATION_BLOCK_OUTPUT_SCHEMAS[gives] } };
 }

@@ -2,7 +2,7 @@ import "./fixtures/host-provisions.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  actionFieldChoiceKey, actionFieldChoiceTextRef, actionFieldInput, actionFieldItemsSchema, actionFieldLabel, actionFieldLabelKey, actionFieldLabelSource, actionFieldOptions, actionFieldValue, actionSchemaForModel, COMMON_ACTION_FIELD_KEYS,
+  actionFieldChoiceKey, actionFieldChoiceTextRef, actionFieldInput, actionFieldItemsSchema, actionFieldLabel, actionFieldLabelSource, actionFieldOptions, actionFieldValue, actionSchemaForModel, COMMON_ACTION_FIELD_KEYS,
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import { actionCardView, type ActionCard } from "@molis-ai/molis-work-plugin-sdk";
 import { recurrenceTimingSchema } from "@molis-ai/molis-work-plugin-sdk";
@@ -42,11 +42,10 @@ test("a day or a moment is picked: the standard formats, through a nullable wrap
 test("action field labels, booleans and lists localize via readText while preserving defaultKey and fallback", () => {
   assert.equal(Object.keys(COMMON_ACTION_FIELD_KEYS).length, 70);
   assert.equal(new Set(Object.values(COMMON_ACTION_FIELD_KEYS)).size, 58);
-  assert.equal(actionFieldLabelKey("goal_id"), undefined);
-  assert.equal(actionFieldLabelKey("due_date"), "common.action-field.due-date");
-  assert.equal(actionFieldLabelKey("expected_revision"), "common.action-field.expected-version");
-  assert.equal(actionFieldLabelKey("expected_version"), "common.action-field.expected-version");
-  assert.equal(actionFieldLabelKey("unknown_custom_field"), undefined);
+  assert.equal(COMMON_ACTION_FIELD_KEYS.due_date, "common.action-field.due-date");
+  assert.equal(COMMON_ACTION_FIELD_KEYS.expected_revision, "common.action-field.expected-version");
+  assert.equal(COMMON_ACTION_FIELD_KEYS.expected_version, "common.action-field.expected-version");
+  for (const own of ["goal_id", "unknown_custom_field"]) assert.equal(actionFieldLabelSource(own).defaultKey, undefined, own);
 
   const enWords: Record<string, string> = {
     "common.action-field.title": "Title",

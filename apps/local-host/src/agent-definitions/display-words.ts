@@ -185,6 +185,7 @@ const SOURCE_TITLES: Readonly<Record<string, string>> = {
   evaluation: "workbench.agent-evaluation.source-title",
   projects: "workbench.agent-projects.source-title",
   computer: "workbench.agent-computer.source-title",
+  surfaces: "workbench.agent-surfaces.source-title",
   "plugin-studio": "workbench.provider.plugin-studio",
 } as const;
 

@@ -1,3 +1,4 @@
+import type { HomeLayoutState } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import { newsWaits } from "./assistant-notices.js";
 import type { HostPersonEntry } from "../project-host-ports.js";
 import { projectDeletedRegistrar } from "../project-deleted-hooks.js";
@@ -247,7 +248,8 @@ export function assistantServiceFor(ports: AssistantHttpPorts): { service: Assis
       (view, input, output, step) => service.outcomes.recordResult(work, view, input, output, origin?.source !== "card", step), service.delegation(work),
       (view, call, step) => service.dispatcher.trackUnsettled(work, view, call, step), service.memory.memoryTools(work, origin?.source === "host"), () => store.confirmAlways(WEB_ACTOR),
       view => service.dispatcher.noteDispatched(work, view), sent && assistantTurnContext(work, sent), locale, namedSkills, service.delivery(work), autoSkills, (key, automatic) => store.policies.hold(WEB_ACTOR, key, automatic),
-      assistantWorkConnections(ports.homeDirectory, store, work, categories), sent?.files && { owner: ASSISTANT_ATTACHMENT_OWNER, refs: sent.files }),
+      assistantWorkConnections(ports.homeDirectory, store, work, categories), sent?.files && { owner: ASSISTANT_ATTACHMENT_OWNER, refs: sent.files },
+      (card, find, signal) => service.offers.recordWorkCard(work, card, find, () => signal?.throwIfAborted())),
       attachmentImage: assistantAttachmentImage(servicePorts.attachments!),
       assertMemories: (round, ids) => assertMemories(ports.localHost, { project_id: workPartition(work), consumer: "assistant", ...round }, ids),
       openedMemories: ({ session_id }, ids) => openedMemories(ports.localHost, session_id, ids),
@@ -646,6 +648,21 @@ export const assistantPanelActions = {
   runCard: panel("works.cards.run", "local_write", "执行一张操作卡", ofItem,
     async (entry, input, caller) => of(entry).service.offers.runCard(input.work_id, input.item, { revision: Number(input.body.revision), values: input.body.values }, cardDecision(entry, caller))),
   dismissCard: panel("works.cards.dismiss", "local_write", "收起一张操作卡", ofItem, (entry, input) => of(entry).service.offers.dismissCard(input.work_id, input.item)),
+  arrangeWorkCard: panel("works.work-cards.arrange", "local_write", "改一张卡上放什么", ofItem, (entry, input) => of(entry).service.offers.arrangeWorkCard(input.work_id, input.item, { revision: Number(input.body.revision), items: input.body.items })),
+  /** Onto the home of the space the work is in, as the person: the same references, and each action by what it would do. */
+  keepWorkCard: panel("works.work-cards.keep", "local_write", "把一张卡留在首页", ofItem, async (entry, input, caller) => {
+    const control = assistantPermissionCaller(caller, entry.page), card = of(entry).service.offers.homeCard(input.work_id, input.item);
+    await control.beforeEffect();
+    let kept: string | undefined;
+    await entry.ports.localHost.surfaceHome(await pagePartition(entry), { kind: "keep", block_id: input.item, name: card.title, content: card.content }, "", caller.signal ?? new AbortController().signal, block => { kept = (block as { block_id: string }).block_id; });
+    if (!kept) throw assistantErrors.state("Project not open", { key: "workbench.local.error.open-project" });
+    return card.kept(kept);
+  }),
+  findWorkCard: panel("works.work-cards.find", "local_write", "看留下的卡还在不在首页", ofItem, async (entry, input, caller) => {
+    let blocks: readonly { id: string }[] = [];
+    await entry.ports.localHost.surfaceHome(await pagePartition(entry), { kind: "layout", change: "read" }, "", caller.signal ?? new AbortController().signal, state => { blocks = (state as HomeLayoutState).layout?.blocks ?? []; });
+    return of(entry).service.offers.findWorkCard(input.work_id, input.item, block => blocks.some(one => one.id === block));
+  }),
   redoCard: panel("works.cards.redo", "local_write", "重新准备一张操作卡", ofItem, async (entry, input, caller) => {
     // A stale card is prepared again only when asked: the request goes in as the page's words, nothing runs in its place.
     const control = assistantPermissionCaller(caller, entry.page);
@@ -691,6 +708,10 @@ async function panelWrite(parts: readonly string[], body: Readonly<Record<string
   if (parts.length === 4) { const one = named<Panel<typeof ofItem>>({ undo: a.undo, reviews: a.review }, parts[2]); return one && run(one.definition, { work_id, item, body }); }
   if (parts.length === 5 && parts[2] === "cards") {
     const card = named<Panel<typeof ofItem>>({ run: a.runCard, dismiss: a.dismissCard, redo: a.redoCard }, parts[4]);
+    return card && run(card.definition, { work_id, item, body });
+  }
+  if (parts.length === 5 && parts[2] === "work-cards") {
+    const card = named<Panel<typeof ofItem>>({ arrange: a.arrangeWorkCard, keep: a.keepWorkCard, find: a.findWorkCard }, parts[4]);
     return card && run(card.definition, { work_id, item, body });
   }
   return undefined;

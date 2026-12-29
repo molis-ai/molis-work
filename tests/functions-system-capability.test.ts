@@ -9,7 +9,7 @@ import { setImmediate as settle } from "node:timers/promises";
 import { createContext, runInContext } from "node:vm";
 import { browserModule } from "./fixtures/workbench-browser-module.js";
 import { pageTextScript } from "./fixtures/page-text.js";
-import { HOME_CONTINUE_OPTION_ID, HOME_DOCK_USE_ID, SYSTEM_HOME_DOCK_FUNCTION_KEY, filterSuggestedOptionIds, mapJudgmentChoice } from "@molis-ai/molis-work-contracts/modules/functions";
+import { HOME_DOCK_USE_ID, SYSTEM_HOME_DOCK_FUNCTION_KEY, filterSuggestedOptionIds, mapJudgmentChoice } from "@molis-ai/molis-work-contracts/modules/functions";
 import { FEED_ARCHIVE_OPTION_ID, FEED_CAPTURE_USE_ID, FEED_OPEN_OPTION_ID, FEED_PROMOTE_OPTION_ID, FEED_SAVE_OPTION_ID, INBOX_ADMIT_OPTION_ID, SYSTEM_INBOX_ADMIT_FUNCTION_KEY, defaultFeedCaptureOptionIds, visibleFeedDispositionIds } from "@molis-ai/molis-work-plugin-feed";
 import { INBOX_DONE_OPTION_ID, INBOX_DISMISS_OPTION_ID, INBOX_NEXT_USE_ID, SYSTEM_INBOX_NEXT_FUNCTION_KEY } from "@molis-ai/molis-work-plugin-inbox";
 import {
@@ -75,16 +75,16 @@ async function publishChoice(
 test("filterSuggestedOptionIds keeps registered Choice keys and drops talk plus unknowns", () => {
   assert.deepEqual(
     filterSuggestedOptionIds(
-      [HOME_CONTINUE_OPTION_ID, INBOX_DONE_OPTION_ID],
-      [HOME_CONTINUE_OPTION_ID, INBOX_DONE_OPTION_ID],
-      HOME_CONTINUE_OPTION_ID,
+      ["home.continue", INBOX_DONE_OPTION_ID],
+      ["home.continue", INBOX_DONE_OPTION_ID],
+      "home.continue",
     ),
-    [HOME_CONTINUE_OPTION_ID],
+    ["home.continue"],
   );
   assert.deepEqual(
     filterSuggestedOptionIds(
-      [HOME_CONTINUE_OPTION_ID],
-      [HOME_CONTINUE_OPTION_ID],
+      ["home.continue"],
+      ["home.continue"],
       "not-a-behavior",
     ),
     [],
@@ -127,7 +127,7 @@ test("historical judgments retain original object, project and use", async () =>
       const write = (useId: string, project: string, result: string) => functions.recordUseJudgment({ function_key: "old-rule",
         subject: { kind: "inbox_entry", id: "same-object", project_id: project }, use_id: useId, outcome: "ok", suggested_behavior_ids: [result], error_code: null });
       const inbox = write(INBOX_NEXT_USE_ID, "first", INBOX_DONE_OPTION_ID);
-      const home = write(HOME_DOCK_USE_ID, "first", HOME_CONTINUE_OPTION_ID);
+      const home = write(HOME_DOCK_USE_ID, "first", "home.continue");
       const foreign = write(INBOX_NEXT_USE_ID, "other", INBOX_DISMISS_OPTION_ID);
       assert.deepEqual(functions.latestJudgment("inbox_entry", "same-object", "first", INBOX_NEXT_USE_ID), inbox);
       assert.deepEqual(functions.latestJudgment("inbox_entry", "same-object", "first", HOME_DOCK_USE_ID), home);

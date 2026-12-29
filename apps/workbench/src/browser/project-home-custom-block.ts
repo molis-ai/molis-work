@@ -1,10 +1,10 @@
 import type { ActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { SurfaceHomeDisplay } from "@molis-ai/molis-work-design-system";
+import type { HomePageData, SurfaceHomeDisplay } from "@molis-ai/molis-work-design-system";
 import { escapeHtml as escape } from "@molis-ai/molis-work-plugin-sdk/ui";
 import blockBridgeSource from "./project-home-block-bridge.js";
 
 /**
- * Custom page block `srcdoc` iframe renderer & bridge (batch 113 home cut 2, `a-ai-home-shape-proposal-1206.md` §2):
+ * The frame of a block the assistant drew for the home, and its bridge (decision 132):
  * - Runs inside an opaque `srcdoc` iframe (`sandbox="allow-scripts allow-forms"`, hash-only `script-src`, zero `unsafe-eval` / `unsafe-inline`).
  * - Content is treated purely as data and never concatenated into the host DOM (C-05, C-10).
  * - Exposes only the 3-capability bridge on `window.molisCustomBlock`: `readData`, `invokeAction`, `onRefresh`.
@@ -72,13 +72,21 @@ function sanitizeBodyHtml(html: string): string {
   return parsed.body.innerHTML;
 }
 
-function buildCustomBlockBridge(challenge: string, assetId: string, origin: string): string {
-  const cfg = JSON.stringify({ challenge, assetId, origin }).replaceAll("<", "\\u003c");
+function buildCustomBlockBridge(challenge: string, assetId: string, origin: string, tokens: Readonly<Record<string, string>>): string {
+  const cfg = JSON.stringify({ challenge, assetId, origin, tokens }).replaceAll("<", "\\u003c");
   return `(${blockBridgeSource})(${cfg});`;
 }
 
 const BASE_BLOCK_STYLE =
-  "html,body{margin:0;padding:0;background:transparent;color:var(--ink)}body{font:inherit}[hidden]{display:none!important}";
+  "html,body{margin:0;padding:0;background:transparent;color:var(--ink)}html{color-scheme:var(--scheme,light)}body{font:14px/1.6 var(--font)}*,::before,::after{box-sizing:border-box}[hidden]{display:none!important}";
+const TOKENS = ["--ink", "--muted", "--line", "--accent", "--amber", "--red"] as const;
+/** The page's colors as they are now: the frame has none of its own, and light and dark must agree with what is around it. */
+function pageTokens(): Record<string, string> {
+  const style = getComputedStyle(document.body), root = getComputedStyle(document.documentElement);
+  const ink = style.getPropertyValue("--ink").trim(), paper = style.getPropertyValue("--paper").trim();
+  return { ...Object.fromEntries(TOKENS.map(name => [name, style.getPropertyValue(name).trim()])), "--mist": `color-mix(in srgb, ${ink || "currentColor"} 4%, ${paper || "transparent"})`, "--font": style.fontFamily,
+    "--scheme": document.documentElement.dataset.resolvedTheme === "dark" ? "dark" : root.colorScheme === "dark" ? "dark" : "light" };
+}
 
 /**
  * Builds an isolated opaque `srcdoc` document for a custom page block (C-05/C-10):
@@ -90,8 +98,10 @@ export async function buildCustomPageBlockSrcdoc(options: {
   readonly challenge: string;
   readonly lang?: string;
   readonly themeDataset?: Readonly<Record<string, string | undefined>>;
+  /** The page's own colors and type, by the names a block may use. */
+  readonly tokens?: Readonly<Record<string, string>>;
 }): Promise<{ html: string; csp: string; scriptHashes: string[] }> {
-  const bridge = escapeInlineScript(buildCustomBlockBridge(options.challenge, options.asset.asset_id, options.origin));
+  const bridge = escapeInlineScript(buildCustomBlockBridge(options.challenge, options.asset.asset_id, options.origin, options.tokens ?? {}));
   const userJs = options.asset.js.trim() ? escapeInlineScript(options.asset.js) : "";
   const scripts = userJs ? [bridge, userJs] : [bridge];
   const scriptHashes = await Promise.all(scripts.map(sha256CspHash));
@@ -124,6 +134,7 @@ export async function mountCustomPageBlock(options: {
   const built = await buildCustomPageBlockSrcdoc({
     asset: options.asset, origin: location.origin, challenge, lang: document.documentElement.lang || navigator.language,
     themeDataset: { theme: document.documentElement.dataset.theme, resolvedTheme: document.documentElement.dataset.resolvedTheme, uiSkin: document.documentElement.dataset.uiSkin },
+    tokens: pageTokens(),
   });
   options.signal?.throwIfAborted();
   const iframe = document.createElement("iframe");
@@ -133,9 +144,9 @@ export async function mountCustomPageBlock(options: {
   iframe.setAttribute("title", options.asset.title || options.asset.asset_id);
   iframe.dataset.homeCustomFrame = options.asset.asset_id;
 
-  const channel = new MessageChannel(), abort = new AbortController();
-  let disposed = false, connected = false;
-  channel.port1.onmessage = async (event: MessageEvent<Record<string, unknown>>) => {
+  const abort = new AbortController();
+  let disposed = false, channel: MessageChannel | null = null;
+  const answer = async (port: MessagePort, event: MessageEvent<Record<string, unknown>>) => {
     if (disposed) return;
     const msg = event.data;
     if (!msg || typeof msg !== "object") return;
@@ -143,16 +154,17 @@ export async function mountCustomPageBlock(options: {
       iframe.style.height = `${Math.max(120, Math.ceil(msg.height))}px`;
       return;
     }
+    if (msg.type === "failed") { options.host.onCrash?.(String(msg.message)); return; }
     if ((msg.type === "readData" || msg.type === "invokeAction") && typeof msg.id === "number") {
       try {
         const result = msg.type === "readData"
           ? await options.host.readData(msg.query, abort.signal)
           : await options.host.invokeAction(msg.reference as ActionReference, msg.input, abort.signal);
-        if (!disposed) channel.port1.postMessage({ type: "reply", id: msg.id, ok: true, result });
+        if (!disposed) port.postMessage({ type: "reply", id: msg.id, ok: true, result });
       } catch (error) {
         if (!disposed) {
           const failure = (error ?? {}) as { code?: string; message?: string; status?: number; callId?: string; recovery?: unknown; text_key?: string; text_args?: Record<string, unknown>; text_owner?: string };
-          channel.port1.postMessage({
+          port.postMessage({
             type: "reply", id: msg.id, ok: false, code: failure.code ?? "actions.execution_failed",
             message: error instanceof Error ? error.message : String(error),
             ...(typeof failure.status === "number" ? { status: failure.status } : {}),
@@ -166,21 +178,22 @@ export async function mountCustomPageBlock(options: {
       }
     }
   };
-  channel.port1.start();
 
+  // Every load of the frame says hello, and a frame that was moved in the page loads again: the last one to say it is the one that is spoken to.
   const onHello = (event: MessageEvent<{ type?: string; challenge?: string }>) => {
-    if (disposed || connected || !event.isTrusted || event.source !== iframe.contentWindow || event.origin !== "null"
+    if (disposed || !event.isTrusted || event.source !== iframe.contentWindow || event.origin !== "null"
       || event.data?.type !== "molis-custom-block-hello" || event.data.challenge !== challenge || event.ports.length !== 1) return;
-    connected = true;
-    window.removeEventListener("message", onHello);
-    const reply = event.ports[0]!;
-    try { reply.postMessage({ type: "molis-custom-block-connect" }, [channel.port2]); }
+    channel?.port1.close();
+    const line = channel = new MessageChannel(), reply = event.ports[0]!;
+    line.port1.onmessage = said => void answer(line.port1, said);
+    line.port1.start();
+    try { reply.postMessage({ type: "molis-custom-block-connect" }, [line.port2]); }
     finally { reply.close(); }
   };
   const themeObserver = new MutationObserver(() => {
-    if (disposed || !connected) return;
+    if (disposed || !channel) return;
     try {
-      channel.port1.postMessage({ type: "theme", dataset: { theme: document.documentElement.dataset.theme, resolvedTheme: document.documentElement.dataset.resolvedTheme, uiSkin: document.documentElement.dataset.uiSkin } });
+      channel.port1.postMessage({ type: "theme", tokens: pageTokens(), dataset: { theme: document.documentElement.dataset.theme, resolvedTheme: document.documentElement.dataset.resolvedTheme, uiSkin: document.documentElement.dataset.uiSkin } });
     } catch { /* ignore */ }
   });
   themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme", "data-resolved-theme", "data-ui-skin"] });
@@ -191,7 +204,7 @@ export async function mountCustomPageBlock(options: {
     window.removeEventListener("message", onHello);
     options.signal?.removeEventListener("abort", dispose);
     abort.abort(); themeObserver.disconnect();
-    try { channel.port1.close(); } catch { /* ignore */ }
+    try { channel?.port1.close(); } catch { /* ignore */ }
     iframe.remove();
   };
   window.addEventListener("message", onHello);
@@ -201,51 +214,48 @@ export async function mountCustomPageBlock(options: {
   return {
     iframe, csp: built.csp,
     dispatchRefresh(detail = { trigger: "manual" }) {
-      if (disposed || !connected) return;
+      if (disposed || !channel) return;
       try { channel.port1.postMessage({ type: "refresh", detail }); } catch { /* ignore */ }
     },
     dispose,
   };
 }
 
-/** Lazy viewport-mounted controller for `custom_page` home blocks (ui-04, C-05/C-10). */
+/** What a block, and the assistant drawing one, reads of the page: each object once, by the names its plugin gives the values. */
+export function homePageData(display: SurfaceHomeDisplay | null): HomePageData {
+  return { items: display?.display.rows.flatMap(row => {
+    if (!("values" in row.read) || row.read.state !== "ok" && row.read.state !== "stale") return [];
+    const values = { ...row.read.values }, title = row.declaration.fields.find(field => field.role === "title")?.key;
+    return [{ plugin: display.display.owners[row.owner]?.name ?? row.owner, plugin_id: row.owner, kind: row.subject.kind, id: row.subject.id, title: title && typeof values[title] === "string" ? values[title] as string : "", values }];
+  }) ?? [] };
+}
+
+/** Lazy viewport-mounted controller for the blocks the assistant drew (C-05/C-10). */
 export function createCustomBlockController(
   groups: HTMLElement,
-  readDisplay: (signal: AbortSignal) => Promise<SurfaceHomeDisplay>,
-  readCustomPage: ((assetId: string, signal: AbortSignal) => Promise<CustomPageBlockAsset | null>) | undefined,
-  invokeCustomAction: ((reference: ActionReference, input: unknown, signal: AbortSignal) => Promise<unknown>) | undefined,
-  getDisplay: () => SurfaceHomeDisplay | null,
-  releaseText: (old: SurfaceHomeDisplay | null) => void,
+  ports: {
+    display(): SurfaceHomeDisplay | null;
+    /** What a block asks to have done. The page shows the person what would run and runs it only on their press. */
+    invoke(blockId: string, reference: ActionReference, input: unknown, signal: AbortSignal): Promise<unknown>;
+    crashed(blockId: string, assetId: string, reason: string): void;
+  },
 ) {
   type MountedSlot = [string, HTMLElement, AbortController, MountedCustomPageBlock?];
-  type PendingSlot = [string, string, string, HTMLElement, CustomPageBlockAsset?];
+  type PendingSlot = [string, string, HTMLElement, CustomPageBlockAsset];
   const mounted = new Map<string, MountedSlot>(), pending = new Map<Element, PendingSlot>();
   let observer: IntersectionObserver | null = null;
-  const sig = (asset: CustomPageBlockAsset | undefined, assetId: string) =>
-    asset ? JSON.stringify([asset.asset_id, asset.title, asset.html, asset.css, asset.js]) : `remote:${assetId}`;
-  const blockHost = (): CustomPageBlockHost => ({
-    async readData(query, signal) {
-      if (query && typeof query === "object" && (query as { refresh?: unknown }).refresh === true) {
-        const fresh = await readDisplay(signal);
-        try { return { groups: fresh.groups, rows: fresh.display.rows, owners: fresh.display.owners }; }
-        finally { releaseText(fresh); }
-      }
-      const cur = getDisplay();
-      return { groups: cur?.groups ?? [], rows: cur?.display.rows ?? [], owners: cur?.display.owners ?? {} };
-    },
-    invokeAction(reference, input, signal) {
-      if (invokeCustomAction) return invokeCustomAction(reference, input, signal);
-      const err = new Error("Custom block action invocation is not enabled on this host") as Error & { code?: string; text_key?: string };
-      err.code = "actions.forbidden"; err.text_key = "common.error.forbidden";
-      return Promise.reject(err);
-    },
+  // The page keeps what it has read current by itself, so a block reads that and never sends the plugins a question of its own.
+  const blockHost = (blockId: string, assetId: string): CustomPageBlockHost => ({
+    readData: async () => homePageData(ports.display()),
+    invokeAction: (reference, input, signal) => ports.invoke(blockId, reference, input, signal),
+    onCrash: reason => ports.crashed(blockId, assetId, reason),
   });
   const disposeOne = (blockId: string) => {
     const existing = mounted.get(blockId);
     if (!existing) return;
     mounted.delete(blockId); existing[2].abort(); existing[3]?.dispose();
   };
-  const activate = ([blockId, assetId, signature, slot, inlineAsset]: PendingSlot) => {
+  const activate = ([blockId, signature, slot, asset]: PendingSlot) => {
     const current = mounted.get(blockId);
     if (current && current[1] === slot && current[0] === signature) return;
     disposeOne(blockId);
@@ -253,9 +263,8 @@ export function createCustomBlockController(
     mounted.set(blockId, record);
     void (async () => {
       try {
-        const asset = inlineAsset ?? (readCustomPage ? await readCustomPage(assetId, abort.signal) : null);
-        if (!asset || abort.signal.aborted || mounted.get(blockId) !== record || !slot.isConnected) return;
-        const block = await mountCustomPageBlock({ container: slot, asset, host: blockHost(), signal: abort.signal });
+        if (abort.signal.aborted || mounted.get(blockId) !== record || !slot.isConnected) return;
+        const block = await mountCustomPageBlock({ container: slot, asset, host: blockHost(blockId, asset.asset_id), signal: abort.signal });
         if (abort.signal.aborted || mounted.get(blockId) !== record) { block.dispose(); return; }
         record[3] = block;
       } catch { if (mounted.get(blockId) === record) mounted.delete(blockId); }
@@ -274,18 +283,19 @@ export function createCustomBlockController(
     return observer;
   };
   const syncBlocks = (result: SurfaceHomeDisplay) => {
-    const liveIds = new Set<string>(), assets = result.custom_pages ?? {};
+    const liveIds = new Set<string>(), pieces = result.pieces ?? {};
     for (const section of groups.querySelectorAll<HTMLElement>("[data-home-custom-block]")) {
       const blockId = section.dataset.homeCustomBlock, assetId = section.dataset.homeCustomAsset;
       const slot = section.querySelector<HTMLElement>("[data-home-custom-slot]");
       if (!blockId || !assetId || !slot) continue;
-      const asset = Object.hasOwn(assets, assetId) ? assets[assetId] : undefined;
-      if (!asset && !readCustomPage) continue;
+      const piece = Object.hasOwn(pieces, assetId) ? pieces[assetId]!.content : undefined;
+      if (piece?.kind !== "page") continue;
       liveIds.add(blockId);
-      const signature = sig(asset, assetId), existing = mounted.get(blockId);
+      // A piece never changes once written, so its id says whether the frame on the page is still the right one.
+      const signature = assetId, existing = mounted.get(blockId), asset = { asset_id: assetId, title: slot.dataset.homeCustomTitle ?? "", html: piece.html, css: piece.css, js: piece.js };
       if (existing && existing[1] === slot && existing[0] === signature) continue;
       if (existing) disposeOne(blockId);
-      const item: PendingSlot = [blockId, assetId, signature, slot, asset];
+      const item: PendingSlot = [blockId, signature, slot, asset];
       const obs = ensureObserver();
       if (obs) { pending.set(slot, item); obs.observe(slot); } else activate(item);
     }

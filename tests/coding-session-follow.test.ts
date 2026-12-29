@@ -42,7 +42,9 @@ for (const mode of ["normal", "reconcile-required", "stop", "cancel-receipt", "r
   await sessions.setRuntimeSession(noEffect, DEMO_PROJECT_ID, "s", "sdk", new Date().toISOString());
   const finalPhase = mode === "reconcile-required" ? "reconcile-required" : "completed";
   const finalSessionState = mode === "reconcile-required" ? "reconcile-required" : "done";
-  const phases = ["running", "awaiting-review", finalPhase];
+  const count = watchSelfRefresh(t, root, DEMO_PROJECT_ID);
+  const questionRefreshes: number[] = [];
+  const phases = mode === "normal" ? ["running", "awaiting-input", "awaiting-input", "awaiting-input", "awaiting-input", "awaiting-review", finalPhase] : ["running", "awaiting-review", finalPhase];
   const seenStates: string[] = [];
   let waits = 0;
   let waitSignal: AbortSignal | undefined, releaseWait: (() => void) | undefined;
@@ -79,11 +81,16 @@ for (const mode of ["normal", "reconcile-required", "stop", "cancel-receipt", "r
       assert.equal(since, waits ? `v${waits}` : null, "each wait continues from the version the last one returned");
       waitSignal = options?.signal;
       if (stop) await new Promise<void>(resolve => { releaseWait = resolve; });
-      // Each wait answers with the next phase, as the Host does when the run's view changes.
+      // Each wait answers with the next published view, even when the phase stays the same.
       await new Promise(resolve => setTimeout(resolve, 20));
       // The test looks at the record as itself, not as the Coding call this answer is for (each read is checked against its caller, BL-943).
       seenStates.push(outsidePluginAction(() => sessions.get(DEMO_PROJECT_ID, "s").state));
+      if (phases[waits - 1] === "awaiting-input") questionRefreshes.push(await count("4195638c-0ef3-4d89-9f95-e97baad5e8c8"));
       const phase = phases[Math.min(waits, phases.length - 1)]!; waits++;
+      // Same count: replace the question, revise the replacement, then grow only the live text.
+      if (phase === "awaiting-input") return { version: `v${waits}`, view: { ...view(phase),
+        awaiting_input: [{ pending_id: waits === 2 ? "first" : "second", pending_revision: waits >= 4 ? 2 : 1, kind: "questionnaire", prompt: "Which file?", options: [], allows_free_text: true }],
+        turns: [{ kind: "assistant", text: waits === 5 ? "More" : "M" }] } } as Output;
       return { version: `v${waits}`, view: view(phase) } as Output;
     }
     throw new Error(`Unexpected capability ${definition.capability_id}`);
@@ -100,7 +107,6 @@ for (const mode of ["normal", "reconcile-required", "stop", "cancel-receipt", "r
     // The platform's first web route announces the project as opened (BL-521), which makes Git read again once; open it
     // before the revisions below are taken, so they measure what the follower does.
     await fetch(`http://127.0.0.1:${address.port}/api/plugins/920e5488-c8d1-41dc-a336-5bcfd3581a69/state`);
-    const count = watchSelfRefresh(t, root, DEMO_PROJECT_ID);
     const beforeGit = await count("920e5488-c8d1-41dc-a336-5bcfd3581a69");
     const body = { task: "改一个文件", intent: "execute", workspace_id: "work", provider_id: "p", model_id: "m" };
     if (interruptedReceipt) {
@@ -146,7 +152,13 @@ for (const mode of ["normal", "reconcile-required", "stop", "cancel-receipt", "r
       if (Date.now() > deadline) throw new Error(`still ${sessions.get(DEMO_PROJECT_ID, "s").state} after ${waits} waits`);
       await new Promise(resolve => setTimeout(resolve, 20));
     }
-    assert.deepEqual(seenStates, [interruptedReceipt ? "idle" : "running", "running", "waiting-approval"], "the session follows the round through review to its final observed state");
+    if (mode === "normal") {
+      const [first, replaced, revised, streamed] = questionRefreshes;
+      assert.ok(replaced! > first!, "a replacement question tells the page to read again");
+      assert.ok(revised! > replaced!, "a new revision tells the page to read again");
+      assert.equal(streamed, revised, "only live text grew");
+    }
+    assert.deepEqual(seenStates, [interruptedReceipt ? "idle" : "running", "running", ...(mode === "normal" ? Array(4).fill("waiting-answer") : []), "waiting-approval"], "the session follows the round through review to its final observed state");
     const settled = waits;
     // The session is done before the follower has checked for open waits and requested learning.
     while (mode === "normal" && learningAdmissions === 0) {

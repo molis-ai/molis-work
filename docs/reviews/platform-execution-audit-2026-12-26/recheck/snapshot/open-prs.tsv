@@ -1,0 +1,32 @@
+仓库	PR	阶段	Head	主题	文件数	与4161同文件数	与定位表同文件数	触及证据文件的事项	地址
+molis-ai/molis-work	4134	开放	401c8dd4ead4bb74f75e055226240a8bdbb59cd7	12-24 全仓审查整改：Coding 说一句就改，讨论只在右边，设置 11 行，「自动」一页，Git 点了就做	1841	0	55	P01,W01,W02,W03,W05,W06,W07,W08,W10,W11,X01,X02,X03,X04,X05,X06,X07	https://github.com/molis-ai/molis-work/pull/4134
+molis-ai/molis-work	4129	开放	b21d41942005e653008896ca23ed0bc4c0bbc2a1	Feed 转目标中断后，切换语言重试仍保留原目标和来源	7	0	0		https://github.com/molis-ai/molis-work/pull/4129
+molis-ai/molis-work	4138	开放	ee376b8f26e37e609d291bbe9d2664f9fe9a066c	refactor(structure): clear anti-fragmentation barrels/thin classes/micro-files and sync guardrails/docs	85	0	2	W01,W03,W06,W07,W10,X05	https://github.com/molis-ai/molis-work/pull/4138
+molis-ai/molis-work	4162	开放	013af33c743aaaa894d050d09a0dd76168ee374d	115-2A · 等的时候本人改的目标，自己接着做的那一轮就用新的	37	0	5	W02,X04,X05,X06,X07	https://github.com/molis-ai/molis-work/pull/4162
+molis-ai/molis-work	4147	开放	81844eaaf10bb257367e04cf9c0d71107775b5b2	124-7 · 按请求计算评测用量缺报数，补报后重新汇总	6	0	0		https://github.com/molis-ai/molis-work/pull/4147
+molis-ai/molis-work	4146	开放	f356bfd3f6268ce693a2ba930efd4bbafec3a374	124-7 · 逐题核对评测次数，避免删掉失败试次后获得准入	2	0	0		https://github.com/molis-ai/molis-work/pull/4146
+molis-ai/molis-work	4168	草稿	cd4b4540c4418a8b332153ba30675aee153b0eec	115-2A · 换上新的 Prologue：说过的话下一轮不再重新付钱，截图给看得懂图的模型	40	0	4	P01,W06,X06,X07	https://github.com/molis-ai/molis-work/pull/4168
+molis-ai/molis-work	4172	开放	79871f608d4c03b600f7e3e1ad4d690c7cd704ed	在设置中管理订阅与积分，按任务对账并优化模型设置	38	0	4	W06,X03,X05,X07	https://github.com/molis-ai/molis-work/pull/4172
+molis-ai/molis-work	4171	开放	d5ce90527277695de62d151ac544c05dce2df40e	test(workbench): 等主窗口和侧栏都命中按钮再移动指针，保留原按下时间	1	0	0		https://github.com/molis-ai/molis-work/pull/4171
+molis-ai/molis-work	4164	草稿	2f0779e4bf9cab1b98933833b168e23ac527e409	复验 87 项待办并移出 24 项，改进引导、助理标志与插件提示	84	0	0		https://github.com/molis-ai/molis-work/pull/4164
+molis-ai/molis-work	4166	开放	6edb9ba03bda253cf685ebc279b15316aff48597	feat(ui): Pages、Cognia、Work Brief 与对话共用阅读目录	39	0	0		https://github.com/molis-ai/molis-work/pull/4166
+molis-ai/molis-work	4165	开放	e9bd1b645f774f2862663172a7a6211ceda60317	修复跨空间草稿回填和命令误计，明确助理的操作回执	23	0	2	W06	https://github.com/molis-ai/molis-work/pull/4165
+molis-ai/molis-work	4160	开放	657b4d2f6504d33c37a5d475fc4894e74b16d9ad	feat(workbench): 在对话左侧按轮预览和跳转，助理与原件可并排阅读	21	0	0		https://github.com/molis-ai/molis-work/pull/4160
+molis-ai/molis-work	4131	开放	bad64b8ccd2fbb3b8e72594f3a879d9b6787707e	12-24 全仓审查 1/4：Coding 说一句就改，讨论只在右边，设置收成 11 行，插件用中文名	1614	0	51	P01,W01,W02,W03,W05,W06,W07,W08,W10,W11,X01,X02,X03,X04,X05,X06,X07	https://github.com/molis-ai/molis-work/pull/4131
+molis-ai/molis-work	4133	开放	0da31fc9ab31f6b7401180717780c4957c8ee9e0	12-24 全仓审查 3/4：本人在 Git 页点的暂存、提交到本机直接做，能撤回	1799	0	55	P01,W01,W02,W03,W05,W06,W07,W08,W10,W11,X01,X02,X03,X04,X05,X06,X07	https://github.com/molis-ai/molis-work/pull/4133
+molis-ai/molis-work	4132	开放	ca686c89a60e1a5f7631c8cdeb4c80af5cbe37fc	12-24 全仓审查 2/4：会自己跑的事都在「自动」一页，状态只有一种说法	1780	0	55	P01,W01,W02,W03,W05,W06,W07,W08,W10,W11,X01,X02,X03,X04,X05,X06,X07	https://github.com/molis-ai/molis-work/pull/4132
+molis-ai/molis-work	4163	开放	dcd466f2e66aa6eaeaf80cb13857f440fa25e60c	修正中英日文案与操作反馈，统一模型指令和 Skill 的调用方式	501	0	10	W01,W02,W06,W07,W10,X01,X03,X04,X05,X07	https://github.com/molis-ai/molis-work/pull/4163
+molis-ai/molis-work	4135	开放	21ac95555a6d35a6667b0a2b42cc9f94486181a5	平台能力收敛：等待、停下、通知、授权记录、模型重试、本机程序、读回长结果，各归一条路	225	0	31	P01,W01,W03,W05,W06,W08,W09,W10,W11,X01,X02,X03,X05,X06,X07	https://github.com/molis-ai/molis-work/pull/4135
+molis-ai/molis-work	4161	开放	1fb1b43d74314ce2ef44e16f2424677ee2eaea1b	归档 Work 与 Prologue 平台执行逻辑分叉审查及阶段一证据	19	本项	0		https://github.com/molis-ai/molis-work/pull/4161
+molis-ai/molis-work	4153	草稿	40b74dc9a16638a4717d467d1afae9d52cd0187d	114-2 · 新创作台界面与写新插件主链（原型）	7	0	0		https://github.com/molis-ai/molis-work/pull/4153
+molis-ai/molis-work	4151	开放	e5eedf0277fcd7aedf8bf3c82f6268f70a2b2406	115-3 · 检查与 Hooks 的定样与范围（决定 127）	6	0	0		https://github.com/molis-ai/molis-work/pull/4151
+molis-ai/molis-work	4149	开放	71727ea46ed38afd772ada16f9e4159140e976bc	124-7 · 评测的耗时和用量统一按每题显示	2	0	0		https://github.com/molis-ai/molis-work/pull/4149
+molis-ai/molis-work	4148	开放	4ab1e8c6acc6a37b243ce59dfec22393689fba38	124-7 · 评测缓存命中率按成对数据计算，区分缺报与零命中	6	0	0		https://github.com/molis-ai/molis-work/pull/4148
+molis-ai/molis-work	4139	开放	63e90c37aa3eb55367c731c1183a88e3bb846b16	refactor: split 9 P1 giant units into cohesive 200-600L modules	30	0	5	W06,W10,X01,X06	https://github.com/molis-ai/molis-work/pull/4139
+molis-ai/molis-work	4094	草稿	b70b1e241578f645bd9958c26744e6baea24d678	134-6 · 个人助理与 Coding 连续操作和实物验收（负责人 Codex）	0	0	0		https://github.com/molis-ai/molis-work/pull/4094
+molis-ai/molis-work	3790	开放	78358890a2a5c075db3fd855c70af45274b8259f	fix: 修复 2026-12-21 日评复核确认的 P1/P2 缺陷与文档/Skill 收口	85	0	9	W01,W03,W06,W07,W08,W10,X01,X02,X03,X04,X05	https://github.com/molis-ai/molis-work/pull/3790
+molis-ai/molis-work	2260	开放	3df5fe61253d18bb0d5e8efb6061fe7ace37b4cc	fix(sync): 完成个人同步全组合与附件回归（M1-B3）	9	0	0		https://github.com/molis-ai/molis-work/pull/2260
+molis-ai/molis-work	2668	草稿	97695ae85f73e32e3bb63dbea084ef02334d7495	按 Billing 个人套餐权益统一 Work 同步额度与 D1 原子计量	58	0	0		https://github.com/molis-ai/molis-work/pull/2668
+molis-ai/molis-work	2319	草稿	1a5b7b9f8f92be6bb69f930bf24983273b5b9c07	CI 试验：同一提交对照安全与产品回归的分片配比	3	0	0		https://github.com/molis-ai/molis-work/pull/2319
+molis-ai/molis-work	2317	草稿	164f058b5134a8bcdf395db74b9bd63763f47b69	CI 草稿：入队前自动核对最终提交的全量回归凭据	4	0	0		https://github.com/molis-ai/molis-work/pull/2317
+molis-ai/molis-prologue	295	草稿	18d31fe9e55ba541ef57173299d646d1f8c708b8	整理对话时，摘要写的是模型看过的内容，不是「在哪份资源」	5	0	0		https://github.com/molis-ai/molis-prologue/pull/295

@@ -310,7 +310,7 @@
     "feed.ui.loading-account-connections": "Loading account connections…",
     "feed.ui.loading-item": "Loading message…",
     "feed.ui.manage-account-connectors": "Manage account in External connections",
-    "feed.ui.manage-ai-connection": "Manage AI connection",
+    "feed.ui.open-model-settings": "Open model settings",
     "feed.ui.match": "Match by",
     "feed.ui.match-phrase-title-summary-tags-body": "Look for this text in the title, summary, tags, body or attachment names, ignoring case.",
     "feed.ui.matching-messages-saved-exact-versions-choose-whether-add": "Rules record details such as the title, summary, and source at the time of a match. The saved record excludes message bodies and attachments. Choose whether to add matches to Inbox automatically.",

@@ -515,9 +515,14 @@ test("Web and Desktop share one project workbench; Desktop only adds native chro
     assert.doesNotMatch(browser, /data-directory-open="workspaces"/);
     const pluginStrip = browserMarkup.split("data-plugin-strip")[1]?.split("</nav>")[0];
     assert.ok(pluginStrip);
-    for (const plugin of [GOALS_PLUGIN_ID, builtinPluginUuid("inbox"), builtinPluginUuid("feed"), "artifacts"]) {
+    for (const plugin of [GOALS_PLUGIN_ID, builtinPluginUuid("inbox"), builtinPluginUuid("feed")]) {
       assert.match(pluginStrip, new RegExp(`data-work-surface-open="${plugin}"`));
     }
+    // The current space opens its library from the project menu, including standalone workbenches.
+    const projects = browserMarkup.split("data-project-panel")[1]?.split("data-bar-panel=")[0];
+    assert.ok(projects);
+    assert.equal(projects.split('data-work-surface-open="artifacts"').length - 1, 1, "one artifact library in the project menu");
+    assert.doesNotMatch(pluginStrip, /data-work-surface-open="artifacts"|data-plugin-id="artifacts"/);
     assert.doesNotMatch(pluginStrip, new RegExp(String.raw`data-plugin-id="${SHELF_PLUGIN_ID.replace(".", "\\.")}"`), "Shelf is a platform part, a tab of the side panel, not an entry of the switcher");
     assert.match(pluginStrip, new RegExp(String.raw`data-work-surface-open="${GOALS_PLUGIN_ID}"[\s\S]*data-work-surface-open="${builtinPluginUuid("inbox")}"`));
     assert.doesNotMatch(pluginStrip, /返回项目目录/);

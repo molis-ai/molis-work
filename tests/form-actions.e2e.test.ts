@@ -124,11 +124,12 @@ for (const width of [1440,390]) test(`Form ${width}px: author, preview, historic
   await command('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'reduce'}]},sessionId);
   await navigate(()=>command('Page.navigate',{url:`${origin}/projects/${projectId}/?openPlugin=${FORM_PLUGIN_ID}`},sessionId));await open();
   await click('[data-form-new]');await idle();const id=read().forms[0]!.id;
+  assert.equal(await evaluate("document.querySelector('[data-form-publish]').checkVisibility()"),false);
   await input('[data-form-title]','实际问卷');await saved();
   // Each question is created by the real editor, including stable option IDs.
   for(const type of ['text','singleChoice','multiChoice','dropdown','rating','date']){
-    await evaluate(`(()=>{const node=document.querySelector('[data-form-question-type]');node.value=${JSON.stringify(type)};node.dispatchEvent(new Event('change',{bubbles:true}));})()`);
-    await click('[data-form-add-question]');await idle();
+    await click(`[data-form-add-question="${type}"]`);await idle();
+    assert.equal(await evaluate("document.querySelector('[data-form-publish]').checkVisibility()"),true);
     await input('[data-form-question]:last-child [data-question-title]',type==='text'?'原始问题':type);
     if(type==='text')await click('[data-form-question]:last-child [data-question-required]');
     if(['singleChoice','multiChoice','dropdown'].includes(type)){
@@ -302,6 +303,54 @@ test('Form unavailable model keeps local question creation usable',{timeout:45_0
   assert.match(await evaluate<string>("document.querySelector('[data-form-ai-reason]').textContent"),/模型/);
   await evaluate("document.querySelector('[data-form-ai-prompt]').value='手工问题'");await click('[data-form-generate]');
   await waitFor("document.querySelector('[data-question-title]')?.value === '手工问题'");
+  assert.equal(await evaluate("document.querySelector('[data-stage-discard-new]').checkVisibility()"), false);
+  assert.equal(await evaluate("document.querySelector('[data-form-publish]').checkVisibility()"), true);
+});
+
+test("Form keeps generated questions when a discard confirmation is still open and resets collection on switching forms", { timeout: 120_000 }, async t => {
+  let release!: () => void;
+  const held = new Promise<void>(resolve => { release = resolve; });
+  const browser = await openGoalBrowser(t, "user", undefined, async () => {
+    await held;
+    return JSON.stringify({ status: "done", questions: [{ title: "Which tools do you use?", type: "text" }] });
+  }, undefined, undefined, { chrome, projectPlugins: ["form"] });
+  if (!browser?.projectId) return;
+  t.after(() => release());
+  const { origin, projectId, sessionId, command, navigate } = browser;
+  const { waitFor, click, evaluate, frameCommand } = await pluginFrameBrowser(t, browser, FORM_PLUGIN_ID);
+  const discard = "[data-stage-discard-new]";
+  const publish = "document.querySelector('[data-form-publish]').checkVisibility()";
+  const idle = "document.querySelector('[data-form=workbench]').getAttribute('aria-busy') === 'false'";
+  await browser.setViewport(1440, 900);
+  await navigate(() => command("Page.navigate", { url: `${origin}/projects/${projectId}/?openPlugin=${FORM_PLUGIN_ID}` }, sessionId));
+  await click("[data-form-new]");
+  await waitFor(`document.querySelector('${discard}')?.checkVisibility() && !document.querySelector('[data-form-generate-ai]').disabled`);
+  await click("[data-form-ai-prompt]");
+  await frameCommand("Input.insertText", { text: "A short survey about tools" });
+  await click("[data-form-generate-ai]");
+  await waitFor("document.querySelector('[data-form-generate-ai]').disabled");
+  await click(discard);
+  await waitFor("document.querySelector('[data-form-confirm]').open");
+  release();
+  await waitFor("document.querySelector('[data-question-title]')?.value === 'Which tools do you use?'");
+  assert.equal(await evaluate(`document.querySelector('${discard}').checkVisibility()`), false);
+  await click("[data-form-confirm] [data-confirm-ok]");
+  await waitFor("document.querySelector('[data-form-confirm] [role=alert]')?.checkVisibility()");
+  await click("[data-form-confirm] [value=cancel]");
+  await waitFor(idle);
+  assert.equal(await evaluate(publish), true);
+  await click("[data-form-back]");
+  await waitFor(`${idle} && document.querySelector('[data-form-id]')?.checkVisibility()`);
+  const first = await evaluate<string>("document.querySelector('[data-form-id]').dataset.formId");
+  await click("[data-form-new]");
+  await waitFor(`${idle} && document.querySelector('${discard}').checkVisibility()`);
+  assert.equal(await evaluate(publish), false, "a new form does not inherit the last one's collection button");
+  await click(discard);
+  await click("[data-form-confirm] [data-confirm-ok]");
+  await waitFor(`${idle} && document.querySelectorAll('[data-form-id]').length === 1`);
+  await click(`[data-form-id="${first}"]`);
+  await waitFor("document.querySelector('[data-question-title]')?.value === 'Which tools do you use?'");
+  assert.equal(await evaluate(publish), true, "the persisted question is ready to collect after reopening");
 });
 
 test("BSH-01 Form reads its only fixed version after losing the committed HTTP response", { timeout: 45_000 }, async t => {

@@ -42,10 +42,8 @@ export function recommendedMethod(card: ConnectorSettingsCardView): ConnectorMet
   return undefined;
 }
 
-type Translate = (text: string, values?: Record<string, string | number>) => string;
-
 /** How a method connects, in the page's language. */
-export function methodLabel(method: ConnectorMethodOption, _L: Translate): string {
+function methodLabel(method: ConnectorMethodOption): string {
   if (method.kind === "oauth") return loginReady(method) ? uiText.text("workbench.settings-connector-guide.sign-account") : uiText.text("workbench.settings-connector-guide.authorize-own-app");
   if (method.kind === "mcp") return uiText.text("workbench.settings-connector-guide.connect-official-tools");
   if (method.kind === "cli") return uiText.text("workbench.settings-connector-guide.use-client-mac");
@@ -58,7 +56,7 @@ export function requestGuideVariant(method: ConnectorMethodOption): "main" | "fu
 }
 
 /** What a connector is for: the sentence its declaration gives for it, else its summary (its words are its own; specs/font-and-skin-system FSS-36). */
-export function connectorPurpose(card: ConnectorSettingsCardView, _readText: Translate): string {
+export function connectorPurpose(card: ConnectorSettingsCardView): string {
   return card.card?.purpose ?? card.summary;
 }
 
@@ -198,7 +196,7 @@ export function renderConnectorConnect(card: ConnectorSettingsCardView, p: Conne
  * service's other methods, the new connection's name, and its other official links.
  */
 export function renderConnectorWays(card: ConnectorSettingsCardView, p: ConnectorPrimitives): string {
-  const { readText, escapeHtml: e } = p;
+  const { escapeHtml: e } = p;
   if (card.availability === "placeholder") return "";
   const recommended = recommendedMethod(card);
   const own = recommended && (recommended.oauth || recommended.mcp && recommended.kind === "mcp") ? recommended : undefined;
@@ -207,7 +205,7 @@ export function renderConnectorWays(card: ConnectorSettingsCardView, p: Connecto
   const extra = (card.setup_links ?? []).filter(l => !used.has(l.url));
   const way = (summary: string, note: string, body: string, kind: string) => `<details class="settings-connector-alternative" data-method-choice="${kind}"><summary>${e(summary)}<small>${e(note)}</small></summary>${body}</details>`;
   return `${own ? way(uiText.text(own.oauth ? "workbench.settings-connector-guide.use-own-app" : "workbench.settings-connector-guide.server-address-authorization-settings"), uiText.text(own.oauth ? "workbench.settings-connector-guide.when-company-requires-its-own-registered-app" : "workbench.settings-connector-guide.change-address-fill-app-details-service-asks"), renderMethodGuide(card, own, p, undefined, undefined, "own"), own.kind) : ""}
-    ${others.map(m => way(methodLabel(m, readText), uiText.text(m.kind === "mcp" ? "workbench.settings-connector-guide.tool-calls" : m.kind === "cli" ? "workbench.settings-connector-guide.requires-official-client" : m.kind === "oauth" ? "workbench.settings-connector-guide.use-own-app-2" : "workbench.settings-connector-guide.get-credentials-official-console"), renderMethodGuide(card, m, p), m.kind)).join("")}
+    ${others.map(m => way(methodLabel(m), uiText.text(m.kind === "mcp" ? "workbench.settings-connector-guide.tool-calls" : m.kind === "cli" ? "workbench.settings-connector-guide.requires-official-client" : m.kind === "oauth" ? "workbench.settings-connector-guide.use-own-app-2" : "workbench.settings-connector-guide.get-credentials-official-console"), renderMethodGuide(card, m, p), m.kind)).join("")}
     <label class="settings-connector-field"><span>${uiText("workbench.settings-connector-guide.name-new-connection-optional")}</span><input class="mw-input" data-connector-new-name placeholder="${e(connectorName(card))}" autocomplete="off"></label>
     ${card.outbound_note ? `<p>${e(card.outbound_note)}</p>` : ""}${extra.length ? officialLinks(extra, p) : ""}`;
 }
@@ -256,7 +254,9 @@ export function renderConnectorRequest(request: ConnectorSetupView | null, cards
         ${request.presentation?.authorization_url ? `<a class="mw-btn mw-btn--secondary" href="${e(request.presentation.authorization_url)}" target="_blank" rel="noopener noreferrer">${uiText("workbench.settings-connector-request.reopen-official-authorization-page")}</a>` : ""}
         ${request.presentation?.user_code ? `<p>${e(uiText.text("workbench.settings-connector-request.enter-device-code-name-code", { name: connectorName(card), code: request.presentation.user_code }))}</p>` : ""}</div>` : ""}
       <footer class="settings-connector-actions settings-connector-request__footer">${prepared || pending ? `<button class="mw-btn mw-btn--ghost" data-setup-cancel>${uiText("workbench.settings-connector-request.cancel-connection-request")}</button>` : ""}
-      <a class="mw-btn mw-btn--secondary" href="/settings/connections">${uiText("workbench.settings-connector-request.view-all-connections")}</a></footer>
+      ${card.connector_id === "model-api"
+        ? `<a class="mw-btn mw-btn--secondary" href="/settings/models">${uiText("common.recovery.open-model-settings")}</a>`
+        : `<a class="mw-btn mw-btn--secondary" href="/settings/connections">${uiText("workbench.settings-connector-request.view-all-connections")}</a>`}</footer>
       </div>
     </section>
   </section>`;

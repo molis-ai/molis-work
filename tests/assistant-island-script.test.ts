@@ -2255,6 +2255,7 @@ test("P2-12: Matters rail and strip distinguish data-mt-back from data-mt-go, ke
       addEventListener: (type: string, fn: EventListener) => win.addEventListener(type, fn),
       requestAnimationFrame: win.requestAnimationFrame,
       matchMedia: win.matchMedia,
+      ResizeObserver: class { observe() {} disconnect() {} },
     },
   );
 
@@ -2270,6 +2271,7 @@ test("P2-12: Matters rail and strip distinguish data-mt-back from data-mt-go, ke
       completed: [],
       completed_total: 0,
       first: null,
+      orders: [],
     },
     resolved: {
       i1: {
@@ -2327,6 +2329,7 @@ test("P2-12: Matters rail and strip distinguish data-mt-back from data-mt-go, ke
     openObject: async () => {},
     openPage: noop,
     putIn: noop,
+    heard: noop,
     ask: noop,
     toast: noop,
     undoable: noop,

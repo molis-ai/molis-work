@@ -565,10 +565,10 @@ export function createOpenObject(page: {
   readText: typeof globalThis.t.text;
   editing: { showToast: ShowToast };
   navigation: { openSurfaceEntry(surface: string): void };
-  tabWorkspace: { openItem(plugin: string, id: string, title?: string): void } | null;
+  tabWorkspace: { openItem(plugin: string, id: string, title?: string): void; openBeside(plugin: string, id?: string, title?: string): void } | null;
 }) {
   // An object named by reference (an address written by objectLink, a result named on a card): its owner's reader says where it opens (the object-open action).
-  const openObject = (subject: { kind: string; id: string }) =>
+  const openObject = (subject: { kind: string; id: string }, beside = false) =>
     molisWorkRequest<{ target?: { kind: string; surface: string; id?: string; title: string } }>(
       page.route("/api/mainline/open"),
       { body: { subject } },
@@ -579,9 +579,11 @@ export function createOpenObject(page: {
           page.editing.showToast(page.readText("workbench.initialization.object-has-no-page"));
           return false;
         }
-        if (to.kind === "surface" || !to.id) page.navigation.openSurfaceEntry(to.surface);
         // The 成果库 names a version by its path, and its tabs by that path in this project.
-        else page.tabWorkspace?.openItem(to.surface, to.surface === "artifacts" ? page.route(to.id) : to.id, to.title);
+        const id = to.kind === "surface" || !to.id ? undefined : to.surface === "artifacts" ? page.route(to.id) : to.id;
+        if (beside) page.tabWorkspace?.openBeside(to.surface, id, to.title);
+        else if (id === undefined) page.navigation.openSurfaceEntry(to.surface);
+        else page.tabWorkspace?.openItem(to.surface, id, to.title);
         return true;
       })
       .catch((error) => {

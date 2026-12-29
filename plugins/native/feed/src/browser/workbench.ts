@@ -1,3 +1,4 @@
+import { connectionSettingsPath } from "@molis-ai/molis-work-contracts/platform/plugin-connections";
 import type { FeedAttachmentView } from "../attachments.js";
 import { attentionEntryKey } from "@molis-ai/molis-work-contracts/platform/plugin-attention";
 import { objectLink, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -255,10 +256,8 @@ function renderSourceRuns(source: FeedUiSource, p: FeedUiModel["primitives"]): s
 }
 
 function connectorSettingsHref(model: FeedUiModel, connectorId?: string): string {
-  const params = new URLSearchParams(connectorId ? { connector: connectorId } : {});
   const project = /^\/projects\/([^/]+)$/u.exec(model.route_prefix)?.[1];
-  if (project) params.set("project", decodeURIComponent(project));
-  return `/settings/connectors${params.size ? `?${params.toString()}` : ""}`;
+  return connectionSettingsPath(connectorId, project ? decodeURIComponent(project) : undefined);
 }
 
 /** Which search a web query goes through: the person's one choice in Settings, never a setting of this source. */
@@ -419,7 +418,7 @@ function renderOutRulesSection(model: FeedUiModel, source: FeedUiSource): string
     ${describing ? "" : `<p class="feed-rule-note" data-feed-rule-elsewhere>${uiText("feed.ui.described-rules-live-in-personal-space")} <a href="${objectLink(PERSONAL_SPACE_PROJECT_ID, { surface: FEED_PLUGIN_ID })}">${uiText("feed.ui.set-up-in-personal-space")}</a></p>`}
     <label><span>${uiText("feed.ui.rule-name")}</span><input data-feed-out-rule-name placeholder="${uiText("feed.ui.e-g-product-feedback-follow-up")}"></label>
     <label data-feed-rule-field="keyword"><span>${uiText("feed.ui.message-contains")}</span><input data-feed-out-rule-contains placeholder="${uiText("feed.ui.e-g-bug")}"><small>${uiText("feed.ui.match-phrase-title-summary-tags-body")}</small></label>
-    ${describing ? `<label data-feed-rule-field="natural" hidden><span>${uiText("feed.ui.which-messages-deserve-attention")}</span><textarea data-feed-rule-instructions rows="4" placeholder="${uiText("feed.ui.e-g-reports-login-problems-failed-payments-lost")}"></textarea><small>${uiText("feed.ui.ai-judges-messages-description-trial-runs-use-model")} <a href="/settings/connections?connector=model-api">${uiText("feed.ui.manage-ai-connection")}</a></small></label>` : ""}
+    ${describing ? `<label data-feed-rule-field="natural" hidden><span>${uiText("feed.ui.which-messages-deserve-attention")}</span><textarea data-feed-rule-instructions rows="4" placeholder="${uiText("feed.ui.e-g-reports-login-problems-failed-payments-lost")}"></textarea><small>${uiText("feed.ui.ai-judges-messages-description-trial-runs-use-model")} <a href="/settings/models">${uiText("feed.ui.open-model-settings")}</a></small></label>` : ""}
     <div data-feed-rule-field="existing" hidden>${renderCaptureJudgmentSelect(model, "data-feed-out-rule-function-key")}<p>${uiText("feed.ui.reuse-rule-preview-its-results-here")}</p></div>
     ${renderAdmissionSelect(model, "data-feed-out-rule-admission")}
     <div class="feed-rule-preview" data-feed-rule-preview hidden aria-live="polite"></div>

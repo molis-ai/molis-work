@@ -37,7 +37,8 @@ export const GOAL_CANVAS_STYLES = `
   body.immersive-workbench .goal-stage-list .tree-toggle,
   body.immersive-workbench .goal-stage-list .tree-guide { flex: none; width: 16px; height: 28px; min-height: 28px; padding: 0; display: grid; place-items: center; border: 0; background: transparent; color: var(--muted); }
   .goal-stage-list .tree-toggle svg { width: 12px; height: 12px; }
-  body.immersive-workbench .goal-canvas-shell .goal-stage-list .tree-children {
+  body.immersive-workbench .goal-canvas-shell .goal-stage-list .tree-children,
+  body.immersive-workbench .goal-collection-shell .goal-stage-list .tree-children {
     margin: 0;
     margin-inline: 0;
     padding: 0;

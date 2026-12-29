@@ -94,7 +94,7 @@ test("Personal and project pages open from their menus in both spaces and stay o
       assert.equal(await f.page.evaluate(`${tab}?.title`), say("title"), "the active tab keeps its name without a removed-plugin warning");
     }
     await f.page.click("[data-bar-menu=projects]");
-    if (space === f.project.project_id) await f.page.click("[data-project-more]");
+    await f.page.click("[data-project-more]");
     const artifacts = "[data-project-panel] [data-work-surface-open=artifacts]";
     await f.until(`${f.at(artifacts)}?.checkVisibility()`);
     await f.page.click(artifacts);

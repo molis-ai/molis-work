@@ -167,8 +167,8 @@ function renderProjectPanel(
   const manage = `<a class="mw-menu__item" href="${manageHref}"${firstRun ? " data-first-run-after hidden" : ""}>${icon("grid")}<span>${uiText("workbench.settings-navigation.all-projects")}</span></a>`;
   const settings = currentProject ? `<a class="mw-menu__item" href="${linkTo(currentProject.project_id)}settings" data-directory-open="project-settings">${icon("tune")}<span>${uiText("workbench.settings-navigation.project-settings")}</span></a>` : "";
   const save = currentProject ? `<button class="mw-menu__item" type="button" data-setup-save-open>${icon("columns")}<span>${uiText("workbench.setups.open")}</span></button>` : "";
-  const artifacts = renderMenuItem({ label: library.label, iconName: "package", attrs: { ...library.attrs, role: false } });
   if (!currentProject) {
+    const artifacts = renderMenuItem({ label: library.label, iconName: "package", attrs: { ...library.attrs, role: false } });
     const home = `<div class="project-panel-personal">${projectLink(personal)}${renderJotOpener()}</div>`;
     return `<p class="bar-panel__label">${uiText("workbench.settings-navigation.projects")}</p><div class="project-panel-list">${home}${choices.map(projectLink).join("")}</div><hr>${artifacts}${search}${create}${manage}`;
   }
@@ -192,13 +192,14 @@ function renderProjectPanel(
   const picker = `<div class="project-picker" data-project-picker hidden>
       <div class="project-picker-find"><label>${icon("search")}<input class="mw-input" type="search" data-project-find aria-label="${find}" placeholder="${find}" autocomplete="off"></label>${create}</div>
       <div class="project-picker-items">${choose}<p role="status" data-project-empty hidden>${uiText("workbench.global-search.no-matching-items")}</p></div>${manage}</div>`;
-  const home = `<button class="mw-menu__item" type="button" data-project-home>${icon(own ? "home" : "folder")}<span>${own ? escapeHtml(personal.display_name) : uiText("workbench.project-home.project-home")}</span></button>`;
+  const homeLabel = own ? escapeHtml(personal.display_name) : uiText("workbench.project-home.project-home");
+  const home = `<div class="project-actions-space"><button class="mw-menu__item" type="button" data-project-home title="${homeLabel}" aria-label="${homeLabel}">${icon("home")}<span>${name}</span></button>${renderButton({ ...library, variant: "ghost", size: "sm" })}</div>`;
   const tidy = own ? "" : `<a class="mw-menu__item" href="/onboarding?mode=new-project&amp;project=${encodeURIComponent(id)}&amp;tidy">${icon("rows")}<span>${uiText("workbench.arrange.tidy-menu")}</span></a>`;
   return `<div class="project-panel-list">
     <nav class="project-strip"${choices.length === 2 ? " data-pair" : ""} aria-label="${switcher}">${adjacent(-1)}<button type="button" data-project-choose aria-label="${switcher} · ${name}" title="${name}" aria-expanded="false"><span>${name}</span>${icon("chevron-down")}</button>${adjacent(1)}</nav>
     ${picker}<div class="project-panel-matters" data-project-matters data-settings-href="${linkTo(id)}settings"></div>
     </div><div class="project-actions mw-menu" data-project-actions role="group" aria-label="${uiText("workbench.project-menu.more")}" hidden>
-    ${home}${artifacts}${renderJotOpener()}${search}<hr>${settings}${tidy}${save}${own ? "" : "<hr>" + projectLink(personal)}</div>`;
+    ${home}${renderJotOpener()}${search}<hr>${settings}${tidy}${save}${own ? "" : "<hr>" + projectLink(personal)}</div>`;
 }
 
 function renderSettingsNavigation(

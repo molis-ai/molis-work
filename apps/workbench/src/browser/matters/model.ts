@@ -276,7 +276,7 @@ function projectLaterView(step: WorkPathAhead, { view, detail }: PathProjectionI
   const { title, note, when } = aheadRow(step, view), id = step.item_id;
   const deferred = step.way.code === "put_off";
   const actions = deferred || placeOf(step) ? renderButton({ variant: "secondary", size: "sm",
-    label: t.text(deferred ? "workbench.project-menu.resume" : "workbench.matters.go-look"), attrs: { "data-mt-revisit": step.key } }) : "";
+    label: t.text(deferred ? "workbench.project-menu.resume" : "workbench.matters.go-look"), attrs: { [deferred ? "data-mt-resume" : "data-mt-revisit"]: step.key } }) : "";
   return {
     key: "ahead:" + step.key, state: "now", ...laterTime(step), lead: when ?? "", why: deferred ? step.title === title ? "" : step.title : note ?? "",
     title, canPutOff: false, actions,

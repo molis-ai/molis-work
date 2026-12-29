@@ -341,6 +341,10 @@ ${BAR} .work-line[data-dialog-open] :is(.mw-bar-circles,.mw-bar-tools){opacity:0
 .project-picker-items p{margin:16px;text-align:center;color:var(--muted);font-size:14px}
 .project-picker-items .mw-menu__item>span{white-space:normal;overflow-wrap:anywhere;text-wrap:pretty}
 .project-actions.mw-menu{position:absolute;box-sizing:border-box;z-index:5;inset:auto 12px 50px auto;max-width:calc(100% - 24px);width:228px;max-height:calc(100% - 61px);overflow:auto;overscroll-behavior:contain;padding:5px;border-radius:13px;background:var(--popover);box-shadow:var(--lift-3)}
+.project-actions-space{display:flex;align-items:center;gap:4px}
+.project-actions-space [data-project-home]{min-width:0}
+.project-actions-space [data-project-home] span{min-width:0;${ELLIPSIS}}
+.project-actions-space .mw-btn{flex:none}
 .project-actions.mw-menu .mw-menu__item,.project-actions .project-panel-jot{min-height:34px}
 .project-actions .project-panel-jot{width:100%;margin:0;padding:6px 10px;gap:10px;border-radius:10px;color:var(--ink);font-size:13px;font-weight:500}
 .project-actions .project-panel-jot svg{width:16px;height:16px;color:var(--muted)}
@@ -352,7 +356,7 @@ ${BAR} .work-line[data-dialog-open] :is(.mw-bar-circles,.mw-bar-tools){opacity:0
 }
 @media ${PHONE},(pointer:coarse){
   .bar-panel[data-project-panel=matters]{height:434px;padding:8px 8px 0}
-  .project-strip :is(a,button),.project-actions.mw-menu :is(.mw-menu__item,.project-panel-jot),.project-picker :is(.mw-input,.mw-menu__item){min-height:44px}
+  .project-strip :is(a,button),.project-actions.mw-menu :is(.mw-menu__item,.project-panel-jot,.mw-btn),.project-picker :is(.mw-input,.mw-menu__item){min-height:44px}
   .project-actions.mw-menu{bottom:57px;max-height:calc(100% - 66px)}
   .project-picker-find .mw-input{font-size:16px}
 }

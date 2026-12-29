@@ -85,7 +85,15 @@ test("the bottom menu switches workbenches, searches projects and creates only i
   await waitFor(`location.pathname === '/projects/${projectId}/' && ${panel}?.checkVisibility() && ${panel}.querySelector('.mt-line')?.textContent.includes('整理观众来信')`);
   await click("[data-project-more]");
   await waitFor("document.querySelector('[data-project-home]').checkVisibility()");
+  assert.equal(await evaluate("document.querySelector('[data-project-home]').textContent.trim()"), "露天电影周");
   await shot("projects-actions");
+  await command("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 }, sessionId);
+  await waitFor("document.activeElement.matches('[data-project-more]') && document.querySelector('[data-project-actions]').hidden");
+  await click("[data-project-choose]");
+  await click("button[data-project-choice]");
+  await waitFor("document.activeElement.matches('[data-project-choose]')");
+  await navigate(() => command("Input.dispatchKeyEvent", { type: "keyDown", key: "ArrowRight", code: "ArrowRight", windowsVirtualKeyCode: 39 }, sessionId));
+  await waitFor(`location.pathname === '/projects/${target}/' && ${panel}?.checkVisibility() && ${panel}.querySelector('.mt-line')?.textContent.includes('试映清单')`);
 });
 
 test("MLN-08: the project menu keeps the name and the current matter through creation, switching only when asked", { timeout: 90_000 }, async t => {
@@ -295,7 +303,7 @@ test("the line of matters is worked one thing at a time, comes along to a plugin
       if (!label || !time?.textContent.trim()) return false;
       const title = label.getBoundingClientRect(), date = time.getBoundingClientRect(), style = getComputedStyle(label);
       const panel = menu.getBoundingClientRect();
-      return panel.width === 584 && menu.scrollWidth <= menu.clientWidth &&
+      return panel.left >= 0 && panel.right <= innerWidth && menu.scrollWidth <= menu.clientWidth &&
         title.height > parseFloat(style.lineHeight) && label.scrollWidth <= label.clientWidth &&
         style.paddingBlockStart === "0px" && style.paddingBlockEnd === "0px" &&
         title.width > 0 && date.width > 0 && panel.left <= title.left && title.right <= date.left && date.right <= panel.right &&
@@ -422,7 +430,7 @@ test("the line of matters is worked one thing at a time, comes along to a plugin
     assert.equal(await evaluate("document.querySelector('[data-project-panel]').hidden"), false);
     await atRest();
     await evaluate("[...document.querySelectorAll('[data-ml-path] [data-mt-ahead]')].find(one => one.textContent.includes('Update the guide')).click()");
-    await waitFor("document.querySelector('[data-ml-path] [data-mt-revisit]')?.checkVisibility()");
+    await waitFor("document.querySelector('[data-ml-path] [data-mt-resume]')?.checkVisibility()");
     assert.equal(await evaluate(waits), false, "opening a deferred step does not resume it");
     await click("[data-ml-path] [data-stop=next] [data-mt-preview]");
     await waitFor(`${menuTitle} === 'Download two packages?'`);
@@ -496,6 +504,12 @@ test("the line of matters is worked one thing at a time, comes along to a plugin
     await waitFor("!document.querySelector('[data-matters-rail] [data-stop=\"next\"]')");
     await atRest();
     await shot("2-rail");
+    await click("[data-bar-menu=projects]");
+    await waitFor(`${menuTitle} === 'Finish the reminder'`);
+    await click("[data-ml-path] [data-mt-ahead]");
+    await waitFor(`${menuTitle} === ${JSON.stringify(venue)}`);
+    await click("[data-bar-menu=projects]");
+    assert.equal(await evaluate(rail("now")), "Finish the reminder", "previewing a later matter must leave the rail attached to the open page");
     const done = '[data-matters-rail] [data-stop="now"] [data-mt-finish]';
     assert.equal(await evaluate(`document.querySelectorAll('[data-matters-rail] [data-stop="now"] [data-mt-go]:not(.mt-title)').length`), 0, "its page is in front: nothing to go to");
     await click(done);

@@ -1,36 +1,41 @@
 import type { UiPageContribution } from "@molis-ai/molis-work-contracts/platform/ui";
 import { definePrimaryPageContribution } from "@molis-ai/molis-work-plugin-sdk";
+import { RECORD_LIST_STYLES } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 export const DATASET_UI_CONTRIBUTION_ID = "io.molis.work.native.dataset.ui.v1";
 
 export const datasetUiContribution: UiPageContribution = definePrimaryPageContribution(DATASET_UI_CONTRIBUTION_ID, "Dataset");
 
-export const DATASET_STYLES = `
+export const DATASET_STYLES = `${RECORD_LIST_STYLES}
   [data-dataset=workbench] { --plugin-tint: var(--ink-soft); }
-  .creative-artifact-row { display: flex; align-items: center; min-width: 0; }
-  body.immersive-workbench .creative-artifact-row > .mw-stage-entry { flex: 1 1 auto; min-width: 0; width: auto; }
   /* The facts of a row stand under each other from table to table: what it is about, its size, when, the fixed version. */
   @container plugin-stage (min-width: 761px) {
     body.immersive-workbench [data-dataset-rows] .mw-stage-entry { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) 7rem 4.5rem; }
     body.immersive-workbench [data-dataset-rows][data-has-fixed] .mw-stage-entry { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) 7rem 4.5rem 7rem; }
   }
-  [data-dataset-rows]:not([data-has-fixed]) .mw-entry-status[aria-hidden] { display: none; }
-  [data-dataset-rows] .mw-stage-entry .mw-entry-status { justify-self: start; }
-  .dataset-stage-chrome { pointer-events: auto; }
-  .dataset-placement-line { margin: 2px 0 10px; }
-  [data-dataset-empty]:not([hidden]) ~ .dataset-placement-line { display: none; }
   .plugin-stage-list .mw-empty { max-width: min(100%, 30em); padding: 8px 8px 16px; }
 
-  [data-dataset-stage-workspace] > .plugin-stage-detail-bar { position: relative; min-width: 0; max-width: 100%; flex-wrap: wrap; }
-  .plugin-stage-detail-bar [data-dataset-editor-status] { flex: none; white-space: nowrap; .mw-btn--link { min-height: 0; margin-inline-start: 6px; padding: 0; } }
+  [data-dataset-stage-workspace] > .plugin-stage-detail-bar {
+    position: relative; min-width: 0; max-width: 100%; flex-wrap: wrap;
+    /* A failed save can take another line below the title and location, clear of the fixed-version button. */
+    > .plugin-stage-about:has([data-mw-state="failed"]) { flex-wrap: wrap; }
+  }
+  .plugin-stage-detail-bar [data-dataset-editor-status] {
+    flex: none;
+    &[data-mw-state="failed"] { order: 1; max-width: 100%; flex-wrap: wrap; white-space: normal; line-height: 1.5; }
+    .mw-btn--link {
+      min-height: var(--control-h); margin-inline-start: 6px;
+      @media (pointer: coarse) { min-width: 44px; min-height: 44px; }
+    }
+  }
   .dataset-note { margin: 0; font-size: 12px; line-height: 1.6; color: var(--muted); &.is-error { color: var(--red); } }
-  .dataset-status-note { flex: none; inline-size: min(100% - 48px, var(--measure-wide)); max-block-size: 40vh; margin: 4px auto 8px; overflow: auto; }
+  .dataset-status-note { flex: none; max-block-size: 40vh; margin-block: 4px 8px; margin-inline: var(--mw-wide-insets, max(24px, (100% - var(--measure-wide)) / 2)); overflow: auto; }
   .dataset-ai-reply { display: block; color: var(--ink); white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
 
   /* One axis for the title, the table and what is done with it. The scroller keeps the full width. */
   .dataset-workspace {
     display: flex; flex-direction: column; gap: 16px; flex: 1; min-height: 0; overflow: auto;
-    padding: 24px max(24px, calc((100% - var(--measure-wide)) / 2)) 48px; container: dataset-sheet / size;
+    padding-block: 24px 48px; padding-inline: var(--mw-wide-insets, max(24px, (100% - var(--measure-wide)) / 2)); container: dataset-sheet / size;
     > * { flex-shrink: 0; min-width: 0; }
   }
   /* Written straight onto the page: a field shows its ground under the pointer and its edge while it is being written in. */
@@ -98,7 +103,7 @@ export const DATASET_STYLES = `
     .mw-input { font-size: 13px; font-weight: var(--weight-control, 500); color: var(--ink); letter-spacing: 0; }
   }
   .dataset-col-tools {
-    position: absolute; z-index: 3; inset-block-start: calc(100% + 4px); inset-inline-start: 0; display: flex; align-items: center; gap: 2px; padding: 2px; border-radius: 10px; background: var(--paper); box-shadow: var(--lift-2, 0 6px 20px rgb(0 0 0 / .12)), 0 0 0 1px var(--line);
+    position: absolute; z-index: 3; inset-block-start: calc(100% + 4px); inset-inline-start: 0; display: flex; align-items: center; gap: 2px; padding: 2px; border-radius: 10px; background: var(--popover); box-shadow: var(--lift-3);
     visibility: hidden; opacity: 0; transition: opacity var(--dur-hover) var(--ease-quint);
   }
   .dataset-col-head:is(:focus-within, :has([aria-expanded="true"])) .dataset-col-tools { visibility: visible; opacity: 1; }

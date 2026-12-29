@@ -1,33 +1,21 @@
 import { isDeepStrictEqual } from "node:util";
 import { requireSynchronous, type ActionDefinition, type ActionExecutionContext, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
-import type {
-  AgentMemoryCapability, AgentMemoryExecutionControl, AgentMemoryFormationResult,
-  AgentMemorySourceRef, AgentMemorySourceSnapshot, AgentRuntimeAdapter,
-  AgentScheduledTask, AgentSessionWriteObservation,
-} from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { AgentMemoryCapability, AgentMemoryExecutionControl, AgentMemoryFormationResult, AgentMemorySourceRef, AgentRuntimeAdapter, AgentScheduledTask, AgentSessionWriteObservation } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
 import {
   memoryLearningActions, type MemoryLearningOwnedSource,
   type MemoryLearningRequest as PluginMemoryLearningRequest, type MemoryLearningTaskRequest,
 } from "@molis-ai/molis-work-contracts/services/memory";
 import { currentPluginAction, currentPluginInvocation } from "@molis-ai/molis-work-plugin-runtime";
-import { memoryErrors, type MemoryBackendPort, type MemoryCaller, type MemoryLearned, type MemoryService, type MemoryServicePorts } from "@molis-ai/molis-work-service-memory";
-import { assistantMemorySources, assistantMemorySourceWork } from "../assistant/assistant-memory-bridge.js";
+import { memoryErrors, type MemoryBackendPort, type MemoryCaller, type MemoryLearned, type MemoryService, type MemoryServicePorts, memoryInputSnapshots, readMemoryInputSource, saidAt, type AssistantMemorySourceWork, type AssistantMemorySourcePort, type MemoryLearningRequest } from "@molis-ai/molis-work-service-memory";
 import { verifiedCaller } from "../plugin-callers.js";
 import type { PluginPlatform } from "../plugin-platform.js";
 import type { HostActionDirectory, HostPluginReach, HostProjects } from "../project-host-ports.js";
 import { runningPluginPlatform } from "../project-plugin-state.js";
 import { controlledMemoryService, prologueMemoryBackend } from "./memory-effect.js";
-import { memoryInputSnapshots, readMemoryInputSource, saidAt } from "./memory-plugin-scene.js";
 
-export interface MemoryLearningRequest {
-  caller: MemoryCaller;
-  said: string[];
-  sources?: readonly AgentMemorySourceSnapshot[];
-  /** What the person said before in the same conversation: read for what the new messages mean, and drawn on already. */
-  earlier?: readonly AgentMemorySourceSnapshot[];
-}
+
 export interface MemoryLearningResult {
   ran: boolean;
   reason: string;
@@ -49,22 +37,25 @@ export async function learnFromWork(service: MemoryService, request: MemoryLearn
 }
 
 /** The existing queue's one learning invocation, with fresh owner checks through each actual SDK write. */
-export async function learnFromQueuedWork(home: string, task: Pick<AgentScheduledTask, "key" | "session_id" | "payload">, input: {
+export async function learnFromQueuedWork(task: Pick<AgentScheduledTask, "key" | "session_id" | "payload">, input: {
   adapter: AgentRuntimeAdapter;
   service: MemoryService;
   ports: ConstructorParameters<typeof MemoryService>[0];
   backend(control: AgentMemoryExecutionControl): MemoryBackendPort;
   alive(): boolean;
   projectExists?(id: string): Promise<boolean | null>;
+  assistantSources?: Pick<AssistantMemorySourcePort, "sourceWork" | "queuedSources">;
 }): Promise<MemoryLearningResult> {
-  const originals = await assistantMemorySources(home, input.adapter, task);
+  const assistantSources = input.assistantSources;
+  if (!assistantSources) return { ran: false, reason: "Original inputs are invalid or could not be verified; nothing was extracted.", learned: [] };
+  const originals = await assistantSources.queuedSources(input.adapter, task, () => !input.alive());
   if (!originals) return { ran: false, reason: "Original inputs are invalid or could not be verified; nothing was extracted.", learned: [] };
   const { caller, said } = originals.request;
-  const binding = formationSourceBinding(home, input.adapter, caller);
+  const binding = formationSourceBinding(input.adapter, caller, undefined, assistantSources.sourceWork);
   const assertCurrent = () => {
     binding.assert_current();
     if (!input.alive() || !input.service.worthLearning(caller, said) || !caller.session_id
-      || assistantMemorySourceWork(home, caller.actor_id, caller.session_id)?.project_id !== caller.project_id)
+      || assistantSources.sourceWork(caller.actor_id, caller.session_id)?.project_id !== caller.project_id)
       throw memoryErrors.forbidden("Work or learning authorization expired", { key: "workbench.memory.error.learning-changed" });
   };
   const stillWanted = async () => {
@@ -86,8 +77,8 @@ export async function learnFromQueuedWork(home: string, task: Pick<AgentSchedule
 }
 
 /** Bind only the union selected by Memory; this is identity preparation, never an authorization snapshot. */
-export function formationSourceBinding(home: string, adapter: AgentRuntimeAdapter, caller: MemoryCaller,
-  ownedCheck?: (sources: readonly MemoryLearningOwnedSource[]) => void) {
+export function formationSourceBinding(adapter: AgentRuntimeAdapter, caller: MemoryCaller,
+  ownedCheck?: (sources: readonly MemoryLearningOwnedSource[]) => void, assistantSourceWork?: AssistantMemorySourceWork) {
   let owned: readonly MemoryLearningOwnedSource[] = [], assistant: readonly { session_id: string; project_id: string | null }[] = [];
   const observations: AgentSessionWriteObservation[] = [], observed = new Set<string>();
   let closed = false;
@@ -98,7 +89,7 @@ export function formationSourceBinding(home: string, adapter: AgentRuntimeAdapte
       if (!ownedCheck) throw memoryErrors.forbidden("Source call does not own the plugin check", { key: "common.error.forbidden" });
       ownedCheck(owned);
     }
-    for (const source of assistant) if (assistantMemorySourceWork(home, caller.actor_id, source.session_id)?.project_id !== source.project_id)
+    for (const source of assistant) if (!assistantSourceWork || assistantSourceWork(caller.actor_id, source.session_id)?.project_id !== source.project_id)
       throw memoryErrors.forbidden("Assistant source for memory formation expired", { key: "workbench.memory.error.source-unavailable" });
   };
   const bind = async (refs: readonly AgentMemorySourceRef[]) => {
@@ -109,7 +100,7 @@ export function formationSourceBinding(home: string, adapter: AgentRuntimeAdapte
     if (!lifecycle?.observeWrites || !adapter.withEffect) throw memoryErrors.unavailable("Source session write observation is unavailable", { key: "common.error.unavailable" });
     const added = [...new Set(identities.map(identity => identity!.session_id))].filter(id => !observed.has(id));
     if (added.length) {
-      observations.push(lifecycle.observeWrites(added.map(session_id => ({ session_id, runtime_id: adapter.descriptor.runtime_id }))));
+      observations.push(lifecycle.observeWrites(added.map(session_id => ({ session_id, runtime_id: adapter.descriptor.runtime_id })), { goes_on: true }));
       for (const id of added) observed.add(id);
     }
     const nextOwned: MemoryLearningOwnedSource[] = [], nextAssistant: Array<{ session_id: string; project_id: string | null }> = [];
@@ -141,10 +132,11 @@ interface PluginLearningPayload {
   session_id: string; run_id: string; sources: AgentMemorySourceRef[];
 }
 interface PluginLearningPorts {
-  home: string; localHost: HostActionDirectory & HostPluginReach & HostProjects; service: MemoryService; ports: MemoryServicePorts;
+  localHost: HostActionDirectory & HostPluginReach & HostProjects; service: MemoryService; ports: MemoryServicePorts;
   adapter(): AgentRuntimeAdapter; store(): Promise<AgentMemoryCapability>; ready(): Promise<void>;
   alive(): boolean; attachQueue(): void; projectReference?(projectId: string): Promise<LocalHostProjectReference>;
   projectExists?(projectId: string): Promise<boolean | null>;
+  assistantSourceWork?: AssistantMemorySourceWork;
 }
 
 const asObject = (value: unknown): Record<string, unknown> | null => value !== null && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : null;
@@ -304,7 +296,7 @@ export function pluginMemoryLearning(input: PluginLearningPorts) {
     const assertCurrent = pluginLearningAuthority(input, context, owner), check = pluginLearningSourceCheck(context), original = await pluginLearningOriginals(input.adapter(), payload);
     if (!original || !isDeepStrictEqual(payload.sources, original.sources.map(({ event_id, version }) => ({ event_id, version }))))
       throw memoryErrors.forbidden("Original input for the learning task cannot be verified", { key: "workbench.memory.error.source-unavailable" });
-    const binding = formationSourceBinding(input.home, input.adapter(), original.caller, check);
+    const binding = formationSourceBinding(input.adapter(), original.caller, check, input.assistantSourceWork);
     try {
       const current = () => {
         assertCurrent(); requireSynchronous(scope.caller.assert_authority_current?.());

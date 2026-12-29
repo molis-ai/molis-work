@@ -9,7 +9,8 @@ import type { UiRequestFailure } from "@molis-ai/molis-work-contracts/platform/u
 import { closedPermissions } from "../../closed-permissions.js";
 import { connectorMarkFallback as connectorMark } from "./connector-mark.js";
 import { retainedWords } from "./retained.js";
-import { bindInstall, pluginPage, restoreChoices, type Plugin, type PluginList, type Preview } from "./page.js";
+import { bindInstall } from "./install.js";
+import { pluginPage, restoreChoices, type Plugin, type PluginList, type Preview } from "./page.js";
 interface Outcome {
   name: string;
   index: number;
@@ -270,9 +271,12 @@ function buildPluginControls(ctx: PluginTrustCtx, plugin: Plugin) {
   return box;
 }
 
-function buildInstalledPluginRow(ctx: PluginTrustCtx, plugin: Plugin, act?: typeof ctx.page.homeApi) {
+function buildInstalledPluginRow(ctx: PluginTrustCtx, installed: Plugin, act?: typeof ctx.page.homeApi) {
   const { projectApi, $, el, button, error, fail, homeApi, permissions, jobs, artifactReads } = ctx.page;
   const readText = globalThis.t.text;
+  const plugin = installed.manifest_available ? installed : {
+    ...installed, name: readText("workbench.settings-plugins.name-unavailable", { id: installed.plugin_id }),
+  };
   const box = el("details", "settings-advanced plugin-trust-item"), summary = el("summary"), copy = el("span", "setting-copy");
   const compact = isServiceOnly(plugin), status = el("span", compact ? "settings-muted" : ""), state = serviceStatusOf(plugin);
   status.append(pluginWord(el("span"), PLUGIN_STATE[plugin.state] ? PLUGIN_STATE[plugin.state] : state ? SERVICE_STATE[state] : "common.text.unavailable"));

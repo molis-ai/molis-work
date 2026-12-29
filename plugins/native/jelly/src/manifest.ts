@@ -27,6 +27,9 @@ const ACTION_TEXT = {
   "jelly.item.update": ["jelly.cap.item-update.title", "jelly.cap.item-update.description"],
   "jelly.item.discard": ["jelly.cap.item-discard.title", "jelly.cap.item-discard.description"],
   "jelly.item.delete": ["jelly.cap.item-delete.title", "jelly.cap.item-delete.description"],
+  "jelly.item.repeat": ["jelly.cap.item-repeat.title", "jelly.cap.item-repeat.description"],
+  "jelly.series.stop": ["jelly.cap.series-stop.title", "jelly.cap.series-stop.description"],
+  "jelly.series.resume": ["jelly.cap.series-resume.title", "jelly.cap.series-resume.description"],
   "jelly.series.create": ["jelly.cap.series-create.title", "jelly.cap.series-create.description"],
   "jelly.series.update": ["jelly.cap.series-update.title", "jelly.cap.series-update.description"],
   "jelly.series.delete": ["jelly.cap.series-delete.title", "jelly.cap.series-delete.description"],
@@ -34,6 +37,9 @@ const ACTION_TEXT = {
   "jelly.category.save": ["jelly.cap.category-save.title", "jelly.cap.category-save.description"],
   "jelly.category.delete": ["jelly.cap.category-delete.title", "jelly.cap.category-delete.description"],
   "jelly.note.save": ["jelly.cap.note-save.title", "jelly.cap.note-save.description"],
+  "jelly.note.create": ["jelly.cap.note-create.title", "jelly.cap.note-create.description"],
+  "jelly.note.discard": ["jelly.cap.note-discard.title", "jelly.cap.note-discard.description"],
+  "jelly.fragment.offers": ["jelly.cap.fragment-offers.title", "jelly.cap.fragment-offers.description"],
   "jelly.note.delete": ["jelly.cap.note-delete.title", "jelly.cap.note-delete.description"],
   "jelly.restore": ["jelly.cap.restore.title", "jelly.cap.restore.description"],
   "jelly.search.entries": ["jelly.cap.search-entries.title", "jelly.cap.search-entries.description"],
@@ -45,10 +51,10 @@ const ACTION_TEXT = {
 } as const;
 
 const PERMISSION_REASONS = {
-  "artifact:write": { reason: "将所选内容固定为可发布的版本", key: "jelly.permission.artifact-write.reason" },
-  "storage:private": { reason: "在本地保存你的 Jelly 日程、分类和随手记", key: "jelly.permission.storage-private.reason" },
+  "artifact:write": { reason: "将所选内容保存为可供发布的只读固定版本", key: "jelly.permission.artifact-write.reason" },
+  "storage:private": { reason: "在本机保存你的 Jelly 日程、分类和随手记", key: "jelly.permission.storage-private.reason" },
   "jelly:read": { reason: "读取你的 Jelly 日程、分类和随手记", key: "jelly.permission.jelly-read.reason" },
-  "jelly:write": { reason: "新建、修改或删除你的 Jelly 日程、分类和随手记", key: "jelly.permission.jelly-write.reason" },
+  "jelly:write": { reason: "新建、编辑或删除你的 Jelly 日程、分类和随手记", key: "jelly.permission.jelly-write.reason" },
 } as const;
 
 export const jellyManifest: PluginManifest = {
@@ -58,7 +64,7 @@ export const jellyManifest: PluginManifest = {
   publisher: { publisher_id: "molis" },
   entrypoints: [{ deployment: "local", entrypoint: "./index.mjs" }],
   permissions: localizeManifestPermissions([
-    { permission: "artifact:write", reason: "将所选内容固定为可发布的版本" },
+    { permission: "artifact:write", reason: "将所选内容保存为可供发布的只读固定版本" },
     { permission: "storage:private", reason: "本机日程、分类和随手记" },
     ...JELLY_ACTION_PERMISSIONS.map(permission => ({ permission, reason: "按每项能力的授权读写个人日程和随手记" })),
   ], PERMISSION_REASONS),
@@ -102,5 +108,5 @@ export const jellyManifest: PluginManifest = {
           { id: "scope", heading: { key: "common.help.section-scope" }, body: { key: "jelly.help.scope" } },
         ],
       }],
-    }, search_row: { selector: "[data-jelly-id]", id_dataset: "jellyId" }, contributions: [JELLY_UI_CONTRIBUTION_ID], views: [{ view_id: "jelly", slot: "navigator", title: "Jelly", contribution_id: JELLY_UI_CONTRIBUTION_ID, icon: "calendar", order: 34, group: "personal", accepts_objects: true, refresh: { revalidate_on_visible: true } }] },
+    }, search_row: { selector: "[data-jelly-id]", id_dataset: "jellyId" }, contributions: [JELLY_UI_CONTRIBUTION_ID], views: [{ view_id: "jelly", slot: "navigator", title: "Jelly", title_text: { key: "jelly.directory.name" }, contribution_id: JELLY_UI_CONTRIBUTION_ID, icon: "calendar", order: 34, group: "personal", accepts_objects: true, refresh: { revalidate_on_visible: true } }] },
 };

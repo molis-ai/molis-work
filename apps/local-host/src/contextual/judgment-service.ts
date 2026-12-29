@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { sha256Json } from "@molis-ai/molis-work-plugin-sdk";
 import type { ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import type {
   ContextualCandidate, ContextualJudgeRequest, ContextualJudgeResponse, ContextualJudgment, SurfaceFocus,
@@ -7,6 +7,7 @@ import {
   contextualDigest, contextualCandidates, judgedCandidates, judgmentQuestions, judgmentState, placesToJudge, planContextualLayout, privateObjectKinds, readContextualJudgment, type JudgmentQuestions, type JudgmentWording,
 } from "./ranking.js";
 import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
+import { untilAborted } from "@molis-ai/molis-work-plugin-sdk/execution";
 
 /**
  * Host side of context-driven interaction (specs/archive/contextual-interaction §4, §5, §8). Candidates come from the caller's
@@ -15,8 +16,8 @@ import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
  */
 
 /** Asks its questions about one piece of material. The answer body is `{ answers: { next, surface, place? } }`: each a picked `choice`, or `probabilities` over the options. */
-export interface ContextualEvaluate {
-  (input: { state: string; questions: JudgmentQuestions; signal: AbortSignal; recordUse(): void }): Promise<{ readonly body: unknown; readonly model?: string }>;
+export interface ContextualEvaluate<Caller> {
+  (input: { state: string; questions: JudgmentQuestions; caller: Caller; signal: AbortSignal; recordUse(): void }): Promise<{ readonly body: unknown; readonly model?: string }>;
 }
 
 export interface ContextualJudgmentPorts<Caller> {
@@ -25,7 +26,7 @@ export interface ContextualJudgmentPorts<Caller> {
   /** Whether the person keeps this object from AI. */
   keptFromAi?(caller: Caller, subject: { readonly kind: string; readonly id: string }): boolean;
   /** Absent means there is no Home, so no model. */
-  readonly evaluate?: ContextualEvaluate;
+  readonly evaluate?: ContextualEvaluate<Caller>;
   /** Whether a model is there to ask right now; false reads as “unconfigured”, not a failure. */
   configured?(): boolean;
   /** Preferences and conventions for this context, through `memory.recall`; absent or failing is not an error. */
@@ -69,31 +70,10 @@ function callerIdentity(caller: unknown): string {
   return "";
 }
 
-function raceSignal<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
-  if (signal.aborted) {
-    void work.catch(() => undefined);
-    return Promise.reject(signal.reason);
-  }
-  return new Promise<T>((resolve, reject) => {
-    const onAbort = () => reject(signal.reason);
-    signal.addEventListener("abort", onAbort, { once: true });
-    work.then(
-      value => {
-        signal.removeEventListener("abort", onAbort);
-        resolve(value);
-      },
-      error => {
-        signal.removeEventListener("abort", onAbort);
-        reject(error);
-      },
-    );
-  });
-}
-
 /** Cache entries are isolated by caller directory (Home, project scope, actor) and all judgment-relevant context fields. */
 function judgmentCacheKey(request: ContextualJudgeRequest, caller: unknown, personal: boolean, privateLanding: boolean): string {
   const { focus, landing, recent } = request;
-  return createHash("sha256").update(JSON.stringify({
+  return sha256Json({
     caller: callerIdentity(caller),
     personal, privateLanding,
     focus: {
@@ -123,7 +103,7 @@ function judgmentCacheKey(request: ContextualJudgeRequest, caller: unknown, pers
         }
       : null,
     recent: recent ?? null,
-  })).digest("hex");
+  });
 }
 
 function judgmentResponse(
@@ -184,7 +164,7 @@ export function createContextualJudgmentService<Caller>(ports: ContextualJudgmen
         if (ports.recall && !personal && !privateLanding) {
           const recallSignal = AbortSignal.any([controller.signal, AbortSignal.timeout(ports.recallMs ?? 400)]);
           try {
-            const recalled = await raceSignal(ports.recall(request.focus, caller, recallSignal), recallSignal);
+            const recalled = await untilAborted(ports.recall(request.focus, caller, recallSignal), recallSignal);
             if (recalled.state === "off") screened.push(readWorkbenchText("workbench.contextual.screened.memory-off"));
             else memory = recalled.items;
           } catch { screened.push(readWorkbenchText("workbench.contextual.screened.memory-unavailable")); }
@@ -196,12 +176,12 @@ export function createContextualJudgmentService<Caller>(ports: ContextualJudgmen
         screened.push(...cleaned.notes);
         const digest = contextualDigest(cleaned.text);
         const started = now();
-        let evaluation: Awaited<ReturnType<ContextualEvaluate>>;
+        let evaluation: Awaited<ReturnType<ContextualEvaluate<Caller>>>;
         try {
           // Words from a person's own space are not sent, so there is nothing to tell a place by.
           const places = personal ? [] : placesToJudge(candidates, request.focus), prepared = ports.wording.text(request.focus, { place: places.length > 0 });
           evaluation = await ports.evaluate({ state: cleaned.text, questions: judgmentQuestions(candidates, request.focus, prepared.words, places),
-            signal: controller.signal, recordUse: prepared.recordUse });
+            caller, signal: controller.signal, recordUse: prepared.recordUse });
         } catch {
           return judgmentResponse(request, candidates, null, { digest, screened, fallback: controller.signal.aborted ? "aborted" : "failed" });
         }

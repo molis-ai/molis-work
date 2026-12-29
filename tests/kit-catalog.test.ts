@@ -7,16 +7,17 @@ import { KIT_REPORT_INPUT_TYPE, KIT_REPORT_OUTPUT_TYPE, type KitEntry, type KitR
 import { kitCatalogActions, type KitCatalog } from "@molis-ai/molis-work-contracts/services/kit";
 import { skillCatalogActions, type SkillBodyReadResult, type SkillCatalogEntry } from "@molis-ai/molis-work-contracts/services/skills";
 import { pluginManifestDigest } from "@molis-ai/molis-work-plugin-runtime";
-import { gatherKit, molisWorkHostProjectReference, pluginAgentRegistration, pluginControlActions, pluginInstallActions, PluginPackageStore, readHomePluginInstallations } from "@molis-ai/molis-work-app-local-host";
+import { gatherKit, molisWorkHostProjectReference, pluginAgentRegistration, pluginControlActions, pluginInstallActions, PluginPackageStore, readHomePluginInstallations } from "@molis-ai/molis-work-app-local-host/testing";
 import { runWithLocale } from "@molis-ai/molis-work-host-base";
-import { AGENT_TOOLS } from "@molis-ai/molis-work-service-agent-host";
+import { AGENT_TOOLS, SURFACE_TOOLS } from "@molis-ai/molis-work-service-agent-host";
 import { charactersActions } from "@molis-ai/molis-work-module-characters";
+import { PLUGIN_STUDIO_AGENT, PLUGIN_STUDIO_AGENT_OWNER } from "@molis-ai/molis-work-plugin-studio";
 import { workbenchDisplayReader, workbenchPlatformText } from "../apps/local-host/dist/ui-text-provider.js";
 import { CONTENT_PLUGIN_ID, MEETING_NOTES, contentBundle } from "./fixtures/content-package.js";
 import { kitHost } from "./fixtures/kit-host.js";
 import { packageAuthor } from "./fixtures/code-package.js";
 
-// The AI kit (specs/capability-pack/contract-design.md §4, §7): `kit.catalog.list@1` over a real Host, real owners and a real content
+// The AI kit (specs/archive/capability-pack/contract-design.md §4, §7): `kit.catalog.list@1` over a real Host, real owners and a real content
 // package; packs are gathered on every call from the owners' reports, nothing is stored.
 
 const CODING = "4195638c-0ef3-4d89-9f95-e97baad5e8c8";
@@ -40,8 +41,27 @@ test("XD-01 CPK-01 CPK-02 CPK-13: plugin packs, Molis Work's own and your charac
   assert.equal(assistant.pack, "system:builtin");
   const assistantRow = builtin.roles.find(row => row.role === assistant.key)!;
   assert.ok(assistantRow.prompts.length > 0, "the assistant's own prompts hang under it");
-  assert.deepEqual(entriesOf(kit, builtin.tools).map(tool => tool.kind === "tool" && tool.ref.tool).sort(), AGENT_TOOLS.map(tool => tool.name).sort());
+  assert.deepEqual(entriesOf(kit, builtin.tools).map(tool => tool.kind === "tool" && tool.ref.tool).sort(), [...AGENT_TOOLS.map(tool => tool.name), ...SURFACE_TOOLS].sort());
   assert.ok(entriesOf(kit, builtin.tools).every(tool => tool.pack === "system:builtin" && tool.usage.kind === "not_counted"));
+  // Surface runtime tools are included in system:builtin with accurate write flags.
+  for (const name of SURFACE_TOOLS) {
+    const surfaceTool = entriesOf(kit, builtin.tools).find(row => row.kind === "tool" && row.ref.tool === name);
+    assert.ok(surfaceTool && surfaceTool.kind === "tool", `expected ${name} in system:builtin`);
+    assert.equal(surfaceTool.tool.origin, "runtime");
+    assert.equal(surfaceTool.tool.writes, name === "surface-act");
+  }
+  // Built-in Plugin Studio roles report their declared host_tools accurately (never zeroed to []).
+  for (const declared of PLUGIN_STUDIO_AGENT.roles) {
+    const studioRole = kit.entries.find(row => row.kind === "role" && row.ref.kind === "plugin" && row.ref.owner_id === PLUGIN_STUDIO_AGENT_OWNER && row.ref.role_id === declared.role_id);
+    assert.ok(studioRole && studioRole.kind === "role", `expected built-in Studio role ${declared.role_id}`);
+    assert.equal(studioRole.pack, "system:builtin");
+    assert.ok((declared.host_tools?.length ?? 0) > 0, `${declared.role_id} declares host_tools`);
+    assert.deepEqual(studioRole.role.host_tools, [...(declared.host_tools ?? [])]);
+    assert.deepEqual(studioRole.declares.tools, [...(declared.host_tools ?? [])]);
+  }
+  const qaRole = kit.entries.find(row => row.kind === "role" && row.ref.kind === "plugin" && row.ref.owner_id === PLUGIN_STUDIO_AGENT_OWNER && row.ref.role_id === "qa");
+  assert.ok(qaRole && qaRole.kind === "role");
+  assert.equal(qaRole.role.host_tools.includes("write") || qaRole.role.host_tools.includes("edit-file"), false, "QA reports read-only file tools");
   // Coding's pack: its roles, each with the prompts it names, and the tools its roles name; stamped from its install record.
   const coding = packOf(kit, CODING);
   assert.equal(coding.kind, "plugin");
@@ -166,7 +186,7 @@ test("an English reader sees where each prompt is used and each platform source'
   assert.equal(new Set(roleLinks.map(row => row.manage!.label)).size, 1, "one name for the place");
   assert.doesNotMatch(roleLinks[0]!.manage!.label, /\p{Script=Han}/u);
   assert.ok(prompts.some(row => row.where.includes("Coding commit message")), "a plugin's place, in its own words");
-  assert.ok(prompts.some(row => row.source.kind === "system" && row.source.title === "External sessions" && row.where.includes("Adding external sessions to a project")),
+  assert.ok(prompts.some(row => row.source.kind === "system" && row.source.title === "External AI sessions" && row.where.includes("“Organize sessions” in External AI sessions")),
     "a platform source's name and place");
   assert.equal(prompts.some(row => row.ref.owner_id === "system.shelf"), false, "what a Shelf recipe does is changed in Settings > Shelf, not here");
   assert.ok(prompts.filter(row => row.reporter.provider_id === "system.agent-definitions").every(row => row.reporter.title === "Prompts and roles"),

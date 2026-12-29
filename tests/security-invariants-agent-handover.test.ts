@@ -8,18 +8,21 @@ import { existsSync, readFileSync } from "node:fs";
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
-import { workExecutorRoleOf } from "@molis-ai/molis-work-contracts/platform/actions";
+import { workExecutorRoleOf, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { agentHostCapabilities, agentRoundMessages, type AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { PersonNotifications } from "@molis-ai/molis-work-contracts/services/notifications";
 import { heldForPerson, openWait } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
-import { ASSISTANT_PLUGIN_ID, type AssistantSendResult, type AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
-import { ensureSystemAgentService, molisWorkHostProjectReference, PLUGIN_INSTALL_PERMISSIONS, pluginControlActions } from "@molis-ai/molis-work-app-local-host";
+import { ASSISTANT_PLUGIN_ID, type AssistantPendingReview, type AssistantSendResult, type AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
+import { ensureSystemAgentService, molisWorkHostProjectReference, PLUGIN_INSTALL_PERMISSIONS, pluginControlActions, pluginInstallActions } from "@molis-ai/molis-work-app-local-host/testing";
+import { SKILLS_PERMISSIONS, skillCatalogActions, type SkillCatalogEntry } from "@molis-ai/molis-work-contracts/services/skills";
 import { codingManifest } from "@molis-ai/molis-work-plugin-coding";
 import type { PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { finishSteps } from "./fixtures/board-report.js";
+import { packageAuthor } from "./fixtures/code-package.js";
+import { CONTENT_PLUGIN_ID, contentBundle } from "./fixtures/content-package.js";
 import { mailDesk } from "./fixtures/mail-desk.js";
-import { existingPartitionPluginHost } from "@molis-ai/molis-work-app-local-host";
+import { existingPartitionPluginHost } from "@molis-ai/molis-work-app-local-host/testing";
 import { withPersonNotices } from "../apps/local-host/dist/notifications/person-notices.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { codingProductHost, type CodingProviderRequest } from "./fixtures/coding-product-host.js";
@@ -31,12 +34,12 @@ import { endPartsOfTurnedOff } from "../apps/local-host/dist/plugin-subagent-rec
 import { mayWork } from "../apps/local-host/dist/may-run-agents.js";
 import { keepPluginUp } from "../apps/local-host/dist/partition-plugin-hosts.js";
 import { workTakers } from "../apps/local-host/dist/work-takers.js";
-import { assistantBackgroundTasks } from "../apps/local-host/dist/assistant/assistant-line-actions.js";
-import { WorkExecutor } from "../apps/local-host/dist/work-executor.js";
+import { assistantBackgroundTasks } from "../horizontal/assistant/dist/assistant-line-actions.js";
+import { WorkExecutor } from "../horizontal/assistant/dist/work-executor.js";
 import { executorInputActions } from "../apps/local-host/dist/assistant/assistant-action-policy.js";
 import { LOCAL_OWNER_PERMISSIONS } from "../apps/local-host/dist/local-web-actions.js";
 import { openCharacters } from "./fixtures/characters-store.js";
-import { assistantStoreFor } from "../apps/local-host/dist/assistant/assistant-store.js";
+import { assistantStoreFor } from "../apps/local-host/dist/assistant/assistant-host-store.js";
 import { currentPluginInvocation, runInPluginAction } from "@molis-ai/molis-work-plugin-runtime";
 import { keptFor } from "../horizontal/agent-host/dist/dispatch/kept.js";
 import { roundOfPart } from "../horizontal/agent-host/dist/dispatch/parts.js";
@@ -183,7 +186,7 @@ for (const gap of [0, 400]) test(`S-agent-handover the person lets a part go to 
   const stopped = await h.read(id);
   assert.deepEqual([stopped.rounds[0]!.phase, stopped.unsettled_writes, stopped.reviews], ["stopped", undefined, []]);
   await h.say("再交一次", id);
-  assert.equal((await h.card(id)).summary, "把「登录页标题」交给 Coding 做");
+  assert.equal((await h.card(id)).summary, "将「登录页标题」交给 Coding 处理");
 });
 
 test("S-agent-handover the Assistant's AI hands a part to Coding: asked once, done in Coding, its approval answered from here, the result back, and called back once", { timeout: 300_000 }, async t => {
@@ -197,8 +200,8 @@ test("S-agent-handover the Assistant's AI hands a part to Coding: asked once, do
   coding: [said => { assert.ok(said.includes(NOTE) && said.includes("字号不变"), "what the card showed is what it is told"); return paint("blue"); }, () => "按钮改成蓝色了。", said => { assert.match(said, /再深一点/u); return paint("navy"); }, () => "改成深蓝了。"] });
   const id = await h.say("把登录页按钮改成蓝色");
   const card = await h.card(id);
-  assert.deepEqual([card.kind, card.hand_over, card.remember_tool, card.summary], ["tool-operation", {}, true, "把「登录页按钮」交给 Coding 做"]);
-  assert.deepEqual(card.fields.map(({ label, value }) => [label, value]), [["由谁做", "Coding"], ["怎么做", "执行"], ["在哪个文件夹", "work"], ["要做的事", "把登录页按钮改成蓝色"], ["做到什么算完", "按钮是蓝色的\n- 字号不变"], ["一起交过去的 · 备注", `${NOTE}\n${"很长的说明。".repeat(40)}`]]);
+  assert.deepEqual([card.kind, card.hand_over, card.decisions.keep, card.summary], ["tool-operation", {}, ["permanent"], "将「登录页按钮」交给 Coding 处理"]);
+  assert.deepEqual(card.fields.map(({ label, value }) => [label, value]), [["负责方", "Coding"], ["处理方式", "直接改"], ["目标文件夹", "work"], ["你的原话", "把登录页按钮改成蓝色"], ["任务内容", "把登录页按钮改成蓝色"], ["完成条件", "按钮是蓝色的\n- 字号不变"], ["随附材料 · 备注", `${NOTE}\n${"很长的说明。".repeat(40)}`]]);
   assert.deepEqual([await h.sessions(), await h.parts(id)], [[], []], "nothing exists before the yes");
   // The work line has no second card with fewer words: it says what is asked and leads to this one.
   const waiting = await h.read(id), [row] = assistantBackgroundTasks([{ work: assistantStoreFor(h.f.home)().get("web-user", id), state: waiting.work.state, reviews: waiting.reviews }]);
@@ -208,6 +211,12 @@ test("S-agent-handover the Assistant's AI hands a part to Coding: asked once, do
   const part = await until(async () => (await h.parts(id))[0]);
   const asks = await h.card(part.work_id);
   assert.equal(asks.kind, "command");
+  // The conversation that handed it out shows the same card and whose it is. It is decided in the part: under this conversation's own id it is refused.
+  const above = (await h.read(id)).delegated_reviews as Array<AssistantPendingReview & { html: string }>;
+  assert.deepEqual(above.map(one => [one.review_id, one.delegated_from, one.permission_available]), [[asks.review_id, { work_id: part.work_id }, undefined]]);
+  assert.match(above[0]!.html, /Coding 处理「登录页按钮」时需要你确认/u);
+  assert.equal((await h.f.call(h.project_id, `/api/assistant/works/${id}/reviews/${encodeURIComponent(asks.review_id)}`, { version: asks.version, decision: "approve" }, "zh")).status, 403);
+  assert.equal(existsSync(join(h.f.directory, "button.css")), false);
   const [session] = await h.sessions();
   assert.equal(session!.title, "登录页按钮");
   assert.equal((await h.decide(part.work_id, "approve")).status, 200);
@@ -229,6 +238,120 @@ test("S-agent-handover the Assistant's AI hands a part to Coding: asked once, do
   assert.deepEqual(there.runs.map(run => run.phase), ["completed", "completed"]);
   assert.equal(there.runs[0]!.frozen.directory?.canonical_path, h.f.directory);
   assert.ok(!h.seen.coding[0]!.tools!.some(tool => tool.name === "check-delegated-work"), "it may use a helper and hands nothing on");
+});
+
+test("S-agent-handover S-character-role-scope C-11 under a role that only reads, the Assistant hands Coding what is only looked at: nothing goes to a role that may change things, nor back into a conversation the person has since set to", { timeout: 300_000 }, async t => {
+  const READER = `plugin:${CODING}/reader`, look = (role?: string): Call => hand({ title: "看登录页", brief: "登录页按钮现在是什么颜色", acceptance: "说出颜色", role });
+  const refused = (said: string) => assert.match(said.slice(said.lastIndexOf('[{"content":')), /changes nothing, so a part goes only to a role marked `read_only`/u);
+  let part = "", session = "";
+  const seen = Promise.withResolvers<void>();
+  const h = await chain(t, { assistant: [
+    () => hand(), said => { refused(said); return look(READER); }, () => "让 Coding 看看。", () => "是红的。",
+    () => ({ name: "follow-up-delegated-work", input: { work_id: part, text: "顺手改成蓝色" } }), said => { refused(said); return "这段对话只看不改。"; }],
+  coding: [(_said, { tools }) => { assert.deepEqual(tools!.filter(({ name }) => ["write", "edit", "run-command", "change-capability", "delegate-work"].includes(name)), [], "nothing there changes anything"); return seen.promise.then(() => "按钮是红的。"); }] });
+  const say = async (text: string, more: object = {}) => (await h.api<AssistantSendResult>("/api/assistant/send", { text, request_id: randomUUID(), scope: h.project_id, ...more })).work.work_id;
+  const id = await say("@Coding 登录页按钮现在什么颜色", { character: { kind: "plugin", plugin_id: CODING, role_id: "reader" } });
+  const card = await h.card(id);
+  assert.deepEqual([card.summary, card.fields.find(({ label }) => label === "处理方式")?.value], ["将「看登录页」交给 Coding 处理", "只看不改"], "the first is refused without asking the person");
+  assert.equal((await h.decide(id, "approve")).status, 200);
+  await h.settled(id, 1);
+  seen.resolve();
+  await h.settled(id, 2);
+  part = (await h.parts(id))[0]!.work_id;
+  session = (await h.sessions())[0]!.session_id;
+  const runs = async () => (await h.api<{ runs: AgentRunView[] }>(`/api/plugins/${CODING}/sessions/${session}`)).runs;
+  assert.deepEqual((await runs()).map(run => [run.phase, run.frozen.execution]), [["completed", "read-only"]]);
+  // The person has it change things there from now on: that is theirs to do, and no way round the role here.
+  await h.f.host.actionClient(molisWorkHostProjectReference({ databasePath: h.f.project.database_path, projectId: h.project_id })).invoke({ actor_id: "web-user", project_id: h.project_id, audience: "user", principal: { kind: "human", entry: "workbench" },
+    permissions: ["artifact:read", "artifact:write", "storage:private"] }, executorRoles.find(role => role.capability_id.endsWith("session.update"))!, { session_id: session, mode: "execute" });
+  await say("改成蓝色吧", { work_id: id });
+  await h.settled(id, 3);
+  assert.deepEqual([(await runs()).length, (await h.parts(id)).length, (await h.read(id)).reviews], [1, 1, []]);
+});
+
+test("S-agent-handout S-13 what the person says while Coding is at work on a part goes into that round as they wrote it, and is kept there as passed on, not as said by them there", { timeout: 300_000 }, async t => {
+  const WORDS = "按钮别用蓝色，\n用「绿色」  ", working = Promise.withResolvers<void>(), held = Promise.withResolvers<void>();
+  t.after(() => held.resolve());
+  let part = "", heard = "";
+  const h = await chain(t, { assistant: [() => hand(), () => "交给 Coding 了。", () => ({ name: "follow-up-delegated-work", input: { work_id: part } }), said => { assert.match(said, /What the person said is with it now/u); return "转过去了。"; }, () => "都好了。"],
+    coding: [() => { working.resolve(); return held.promise.then(() => "先看到这里。"); }, said => { heard = said; return "按你说的改了。"; }] });
+  const id = await h.say("把登录页按钮改成蓝色");
+  await h.card(id);
+  assert.equal((await h.decide(id, "approve")).status, 200);
+  await working.promise;
+  await h.settled(id, 1);
+  part = (await h.parts(id))[0]!.work_id;
+  await h.say(WORDS, id);
+  await h.settled(id, 2);
+  held.resolve();
+  await h.settled(id, 3);
+  assert.equal(heard.replaceAll("\\", "").split(WORDS.replace("\n", "n")).length - 1, 1, "word for word, and once");
+  const [session] = await h.sessions(), { runs } = await h.api<{ runs: AgentRunView[] }>(`/api/plugins/${CODING}/sessions/${session!.session_id}`);
+  assert.deepEqual(runs.map(run => run.turns.filter(turn => turn.steer).map(({ text, steer }) => [text, steer!.source, steer!.original])), [[[WORDS, "host", undefined]]]);
+  assert.deepEqual([(await h.read(id)).reviews, (await h.parts(id)).length], [[], 1], "nothing more is asked, and it is the same part");
+});
+
+/** The person begins a round of their own in that Coding conversation, on Coding's page. */
+const theirsInCoding = (h: Awaited<ReturnType<typeof chain>>, session: string, text: string) => h.api(`/api/plugins/${CODING}/sessions/${session}/runs`,
+  { task: text, original_input: { input_id: randomUUID(), text }, intent: "execute", workspace_id: h.f.workspaceId, provider_id: "fixture", model_id: "fixture-model" });
+
+test("S-agent-handout what the person said for a part, and Coding was stopped before it read, is not carried into the round they begin there themselves", { timeout: 300_000 }, async t => {
+  const working = Promise.withResolvers<void>(), held = Promise.withResolvers<void>();
+  t.after(() => held.resolve());
+  let part = "";
+  const h = await chain(t, { assistant: [() => hand(), () => "交给 Coding 了。", () => ({ name: "follow-up-delegated-work", input: { work_id: part } }), () => "转过去了。"], coding: [() => { working.resolve(); return held.promise.then(() => "没人听见。"); }] });
+  const id = await h.say("把登录页按钮改成蓝色");
+  await h.card(id);
+  assert.equal((await h.decide(id, "approve")).status, 200);
+  await working.promise;
+  await h.settled(id, 1);
+  part = (await h.parts(id))[0]!.work_id;
+  await h.say("WORDS 按钮别用蓝色", id);
+  await h.settled(id, 2);
+  const { session_id } = (await h.sessions())[0]!, there = () => h.api<{ session: { queued_inputs?: unknown[] }; runs: AgentRunView[] }>(`/api/plugins/${CODING}/sessions/${session_id}`);
+  await h.api(`/api/plugins/${CODING}/sessions/${session_id}/control`, { run_id: (await there()).runs[0]!.ref.run_id, kind: "stop" });
+  await until(async () => (await there()).runs[0]!.phase === "stopped");
+  assert.deepEqual((await there()).session.queued_inputs ?? [], [], "nor does it wait there");
+  await theirsInCoding(h, session_id, "THEIRS 另外看看标题");
+  // Their own round holds the hand-out tools too.
+  const theirs = await until(async () => [...h.seen.assistant, ...h.seen.coding].map(({ messages }) => JSON.stringify(messages)).find(said => said.includes("THEIRS")));
+  assert.equal(theirs.includes("WORDS"), false);
+});
+
+test("S-agent-handout what the person says for a part goes into no round they have going on in Coding themselves, also while the part waits for its helper", { timeout: 300_000 }, async t => {
+  const held = Promise.withResolvers<void>(), mine = Promise.withResolvers<void>(), running = Promise.withResolvers<void>();
+  t.after(() => { held.resolve(); mine.resolve(); });
+  let part = "", answer = "", passed = false;
+  // Their own round holds the hand-out tools too, so what it says is told by its words.
+  const coding = (said: string): string | Promise<string> => {
+    if (said.includes("MIX_THE_PAINT") && !said.includes("登录页按钮改成蓝色")) return held.promise.then(() => "调好了。");
+    if (said.includes("THEIRS") && !said.includes("标题好了")) { running.resolve(); return mine.promise.then(() => "标题好了。"); }
+    return said.includes("调好了") ? "蓝色好了。" : "先等颜料。";
+  };
+  const either: Reply = said => {
+    if (said.includes("THEIRS")) return coding(said);
+    if (!said.includes("WORDS")) return "收到。";
+    if (!passed) { passed = true; return { name: "follow-up-delegated-work", input: { work_id: part } }; }
+    answer ||= said;
+    return "知道了。";
+  };
+  const h = await chain(t, { assistant: [() => hand(), ...Array.from({ length: 8 }, () => either)],
+    coding: [() => ({ name: "delegate-work", input: { subagent: { instruction: "MIX_THE_PAINT", idempotencyKey: "paint", background: true } } }), ...Array.from({ length: 8 }, () => coding)] });
+  const id = await h.say("把登录页按钮改成蓝色");
+  await h.card(id);
+  assert.equal((await h.decide(id, "approve")).status, 200);
+  await h.settled(id, 1);
+  part = (await h.parts(id))[0]!.work_id;
+  const { session_id } = (await h.sessions())[0]!, runs = async () => (await h.api<{ runs: AgentRunView[] }>(`/api/plugins/${CODING}/sessions/${session_id}`)).runs;
+  await until(async () => (await runs()).at(-1)?.phase === "completed");
+  await theirsInCoding(h, session_id, "THEIRS 另外看看标题");
+  await running.promise;
+  await h.say("WORDS 用绿色", id);
+  await h.settled(id, 2);
+  assert.match(answer, /What they said is kept for it as they wrote it/u);
+  mine.resolve();
+  await until(async () => (await runs())[1]?.phase === "completed");
+  assert.equal(JSON.stringify((await runs()).map(run => run.turns)).includes("WORDS"), false);
 });
 
 type Grant = { owner: string; id: string; expected: string; title: string; actor: string; project_id: string | null; changes: string[] };
@@ -259,7 +382,7 @@ test("S-agent-handover C-08 a no hands nothing over, and 「以后都行」 stan
   assert.equal((await h.sessions()).length, 2, "it is let for good here: nothing is asked");
   const { origin, controlToken, web } = h.f, GRANTS = "/api/settings/authorizations", page = await fetch(origin + GRANTS, { headers: { origin, "x-molis-work-control-token": controlToken } });
   const row = (await page.json() as { entries: Grant[] }).entries.find(entry => entry.owner === "plugin-handover")!;
-  assert.deepEqual([row.title, row.actor, row.project_id, row.changes], ["把活交给 Coding", "助理", h.project_id, ["revoke"]]);
+  assert.deepEqual([row.title, row.actor, row.project_id, row.changes], ["将工作交给 Coding", "助理", h.project_id, ["revoke"]]);
   await web.post(GRANTS, { owner: row.owner, id: row.id, expected: row.expected, kind: "revoke" });
   assert.deepEqual(await h.grants(), []);
   const fourth = await say();
@@ -271,7 +394,7 @@ test("S-agent-handover C-08 a no hands nothing over, and 「以后都行」 stan
 
 test("S-agent-handover C-11 S-51 the six actions are closed to every Agent, and a plugin that is off takes nothing", { timeout: 300_000 }, async t => {
   const h = await chain(t, { assistant: [() => ({ name: "change-capability", input: { id: "coding.executor.session.open", provider: CODING, input: { title: "绕过去" } } }), said => { assert.doesNotMatch(said, /runtime_session_id/u); return "没有这个能力。"; },
-    () => hand(), said => { assert.match(said, /handout_unknown/u); return "Coding 现在接不了。"; }], coding: [] });
+    () => hand(), said => { assert.match(said, /handout_invalid: The selected role is unavailable/u); return "Coding 现在接不了。"; }], coding: [] });
   const first = await h.say("自己去开一个 Coding 会话");
   await h.settled(first, 1);
   assert.deepEqual([await h.sessions(), (await h.read(first)).reviews], [[], []]);
@@ -285,31 +408,59 @@ test("S-agent-handover C-11 S-51 the six actions are closed to every Agent, and 
   assert.deepEqual([(await h.read(second)).reviews, await h.parts(second)], [[], []], "nobody is asked for what cannot be done, and it is not done here instead");
 });
 
-for (const whose of ["the Assistant's AI handed over", "the person gave it"] as const) test(`S-agent-handover once Coding is turned off, what ${whose} and it finished long ago keeps no conversation from being stopped, put away or deleted with its project`, { timeout: 180_000 }, async t => {
-  const given = whose === "the person gave it", replying = Promise.withResolvers<void>(), reply = Promise.withResolvers<string>(), done = Promise.withResolvers<string>();
+test("S-agent-handover C-08 a follow-up that is to hand work to Coding asks the person while they are there: let for good, it goes there when due with nobody asked; a no leaves it to be asked then", { timeout: 300_000 }, async t => {
+  const follow = (more: object): Call => ({ name: "change-capability", input: { capability_id: "assistant.followups.add", provider_id: "system.assistant.rules", input: { text: "再把按钮改一次", label: "再改一次", hands_to: [BUILDER], ...more } } });
+  const h = await chain(t, { assistant: [() => follow({ after_seconds: 86_400 }), said => { assert.match(said.slice(-1200), /asks_then[^\]]*Coding/u); return "设好了，到时候再问你。"; },
+    () => follow({ after_seconds: 3 }), said => { assert.doesNotMatch(said, /asks_then/u); return "设好了。"; }, () => hand(), () => "到点交出去了。", () => "收到。"], coding: [() => "改好了。"] });
+  const first = await h.say("明天再改一次按钮");
+  // Setting it is asked about like any other change; then whether it may hand work there.
+  const set = async (id: string) => { const card = await h.card(id); assert.equal((await h.decide(id, "approve")).status, 200); return until(async () => (await h.read(id)).reviews.find(one => one.review_id !== card.review_id)); };
+  const later = JSON.stringify(await set(first));
+  assert.match(later, /再把按钮改一次/u, "what it is to hand over is on the card");
+  assert.match(later, /到点后/u, "and that it is for later");
+  assert.equal((await h.read(first)).scheduled?.length, 1, "it is set, whatever they say to that");
+  assert.equal((await h.decide(first, "reject")).status, 200);
+  await h.settled(first, 1);
+  const second = await h.say("过一会儿再改一次按钮");
+  await set(second);
+  assert.equal((await h.decide(second, "approve", { remember: "permanent" })).status, 200);
+  await until(async () => (await h.parts(second))[0]?.state === "completed");
+  const { rounds, reviews } = await h.read(second);
+  assert.match(rounds[1]!.text, /再把按钮改一次/u);
+  assert.deepEqual([reviews, (await h.sessions()).length, await h.parts(first)], [[], 1, []]);
+});
+
+test("S-agent-handover stopping at the question about what a follow-up will hand over leaves it set, and nothing says it is not", { timeout: 300_000 }, async t => {
+  let told = "";
+  const h = await chain(t, { assistant: [() => ({ name: "change-capability", input: { capability_id: "assistant.followups.add", provider_id: "system.assistant.rules", input: { text: "再把按钮改一次", label: "再改一次", hands_to: [BUILDER], after_seconds: 86_400 } } }), said => { told = said; return "明天会再改一次。"; }], coding: [] });
+  const id = await h.say("明天再改一次按钮"), first = await h.card(id);
+  assert.equal((await h.decide(id, "approve")).status, 200);
+  await until(async () => (await h.read(id)).reviews.find(one => one.review_id !== first.review_id));
+  await h.api(`/api/assistant/works/${id}/control`, { kind: "stop" });
+  await until(async () => { const { work, scheduled } = await h.read(id); return work.state === "stopped" && scheduled?.length === 1; });
+  await h.say("设好了吗？", id);
+  const view = await until(async () => { const now = await h.read(id); return now.rounds.length === 2 && now.rounds[1]!.phase === "completed" ? now : undefined; });
+  assert.deepEqual([view.scheduled?.length, view.work.state, view.unsettled_writes], [1, "completed", undefined]);
+  assert.match(told.replaceAll("\\", ""), /"capability_id":"assistant\.followups\.add"\},"state":"completed"/u);
+});
+
+test("S-agent-handover once Coding is turned off, what the Assistant's AI handed over and it finished long ago keeps no conversation from being stopped, put away or deleted with its project", { timeout: 180_000 }, async t => {
+  const replying = Promise.withResolvers<void>(), reply = Promise.withResolvers<string>(), done = Promise.withResolvers<string>();
   t.after(() => reply.resolve("太晚了。"));
-  const h = await chain(t, given ? { assistant: [], coding: [] } : { assistant: [() => hand(), () => "交给 Coding 了。", () => "收到。", () => { replying.resolve(); return reply.promise; }], coding: [() => done.promise] });
-  let id: string;
-  if (given) {
-    id = (await h.api<AssistantSendResult>("/api/assistant/send", { text: "把登录页按钮改成蓝色", request_id: randomUUID(), scope: h.project_id, executor: { kind: "plugin", plugin_id: CODING } })).work.work_id;
-    await h.settled(id, 1);
-  } else {
-    id = await h.say("把登录页按钮改成蓝色");
-    await h.card(id);
-    await h.decide(id, "approve");
-    await h.settled(id, 1);
-    done.resolve("按钮改成蓝色了。");
-    await h.settled(id, 2);
-  }
+  const h = await chain(t, { assistant: [() => hand(), () => "交给 Coding 了。", () => "收到。", () => { replying.resolve(); return reply.promise; }], coding: [() => done.promise] });
+  const id = await h.say("把登录页按钮改成蓝色");
+  await h.card(id);
+  await h.decide(id, "approve");
+  await h.settled(id, 1);
+  done.resolve("按钮改成蓝色了。");
+  await h.settled(id, 2);
   const client = h.f.host.actionClient(molisWorkHostProjectReference({ databasePath: h.f.project.database_path, projectId: h.project_id }));
   await client.invoke({ actor_id: "web-user", project_id: h.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [...PLUGIN_INSTALL_PERMISSIONS], user_action: { source: "management", conversation_ref: "off", message_ref: "off" } }, { capability_id: pluginControlActions.disable.capability_id }, { plugin_id: CODING });
-  if (!given) {
-    await h.say("再写一段长的", id);
-    await replying.promise;
-    await h.api(`/api/assistant/works/${id}/control`, { kind: "stop" });
-    await until(async () => (await h.read(id)).rounds.at(-1)!.phase === "stopped");
-    assert.deepEqual((await h.parts(id)).map(part => part.state), ["completed"], "what was done there stands");
-  }
+  await h.say("再写一段长的", id);
+  await replying.promise;
+  await h.api(`/api/assistant/works/${id}/control`, { kind: "stop" });
+  await until(async () => (await h.read(id)).rounds.at(-1)!.phase === "stopped");
+  assert.deepEqual((await h.parts(id)).map(part => part.state), ["completed"], "what was done there stands");
   await h.api(`/api/assistant/works/${id}/archive`, { archived: true });
   const { origin, controlToken } = h.f, idempotency_key = randomUUID();
   const left = async () => {
@@ -517,6 +668,7 @@ test("S-agent-handover an approval is told in the name of whoever's work asks fo
   assert.equal(started.status, 200, JSON.stringify(started.body));
   const [theirs] = await told();
   assert.deepEqual([theirs!.from, theirs!.work_id, theirs!.open?.surface], ["Coding", undefined, CODING]);
+  assert.equal((await h.read(id)).delegated_reviews, undefined, "and is not shown as a card of the part");
 });
 
 test("S-agent-handover C-09 whatever takes a plugin's AI its work here, asleep or not, ends what it handed out, and turned off also what it had taken, and it is not started for a part any more", { timeout: 300_000 }, async t => {
@@ -632,7 +784,7 @@ for (const how of ["works", "asks", "waits for its turn", "waits for something o
 });
 
 const helper = (instruction: string) => ({ name: "delegate-work", input: { subagent: { instruction, idempotencyKey: instruction, background: true } } });
-test("S-agent-handover S-executor-handed C-09 no round of a part in another plugin starts by itself once the work it is for was taken back, and the person's own there does", { timeout: 120_000 }, async t => {
+test("S-agent-handover S-agent-works C-09 no round of a part in another plugin starts by itself once the work it is for was taken back, and the person's own there does", { timeout: 120_000 }, async t => {
   const held = Promise.withResolvers<void>();
   t.after(() => held.resolve());
   let working = false;
@@ -658,7 +810,7 @@ test("S-agent-handover S-executor-handed C-09 no round of a part in another plug
   assert.deepEqual([w.worked.length, (await w.dispatches.parts(w.session.session_id))[0]!.works_for], [2, undefined], "what they start themselves is theirs, and goes on by itself when its helper is back");
 });
 
-test("S-agent-handover S-executor-handed C-09 what a part waits for is asked about for the work it is for, whatever the person said there meanwhile: taken back, it does not go on", { timeout: 120_000 }, async t => {
+test("S-agent-handover S-agent-works C-09 what a part waits for is asked about for the work it is for, whatever the person said there meanwhile: taken back, it does not go on", { timeout: 120_000 }, async t => {
   const held = Promise.withResolvers<void>();
   t.after(() => held.resolve());
   const w = await world(t, { parent: [() => step, () => handOut(MAKER), () => "Handed over."], part: [() => helper("CHECK_THE_FIGURES: find the sources"), ...Array.from({ length: 4 }, () => async (body: Body) => {
@@ -678,7 +830,7 @@ test("S-agent-handover S-executor-handed C-09 what a part waits for is asked abo
   assert.deepEqual([(await w.rounds(id)).length, w.worked], [2, [from, from]]);
 });
 
-test("S-agent-handover S-executor-handed C-09 a part for another plugin that waited for its turn while the work was taken back never runs", { timeout: 120_000 }, async t => {
+test("S-agent-handover S-agent-works C-09 a part for another plugin that waited for its turn while the work was taken back never runs", { timeout: 120_000 }, async t => {
   const w = await world(t, { parent: [() => step, () => handOut(MAKER), () => "Handed over.", ...Array.from({ length: 4 }, () => (body: Body) => finishSteps(body.messages as never) ?? "I stop here.")], part: [] }, { taker: true, limit: 0 });
   const { ref: from } = await w.start("WRITE_THE_REPORT");
   await answer(w, "approve");
@@ -688,7 +840,7 @@ test("S-agent-handover S-executor-handed C-09 a part for another plugin that wai
   assert.deepEqual([w.taker.started, w.seen.part.length, (await w.subtasks().list(from))[0]!.error_code], [[], 0, "agent.delegation_ended"]);
 });
 
-for (const [who, role] of [["a role", undefined], ["another plugin", MAKER]] as const) test(`S-agent-handout S-agent-handover S-executor-handed C-09 what ${who} did is called back only while the work it is for may go on, also after the person went on with it, and with room for it at once`, { timeout: 120_000 }, async t => {
+for (const [who, role] of [["a role", undefined], ["another plugin", MAKER]] as const) test(`S-agent-handout S-agent-handover S-agent-works C-09 what ${who} did is called back only while the work it is for may go on, also after the person went on with it, and with room for it at once`, { timeout: 120_000 }, async t => {
   let id = "", codes = "";
   const again = [() => ({ name: "board-open", input: { id: "again", title: "Again", onFailure: "block-for-human" } }), () => ({ name: "follow-up-delegated-work", input: { work_id: id, text: "April is missing." } }), (body: Body) => { codes = last(body); return "Sent back."; }];
   const w = await world(t, { parent: [() => step, () => handOut(role), () => "Handed out.", ...Array.from({ length: 4 }, () => (body: Body) => finishSteps(body.messages as never) ?? "Ready.")], part: [() => "March is right.", () => "May as well.", () => "April too."] }, { taker: true });
@@ -750,7 +902,7 @@ test("S-agent-handover the AI does not choose among folders: the card asks, begi
   const w = await world(t, { parent: [() => step, () => inFolder("attic"), body => { assert.match(last(body), /handout_invalid/u); return inFolder("docs"); }, () => inFolder("docs"), () => handOut(MAKER), () => "Handed over."], part: [() => "One.", () => "Two.", () => "Three."] }, { taker: true });
   w.taker.folders = [{ workspace_id: "main", name: "main" }, { workspace_id: "docs-id", name: "docs" }];
   const { ref } = await w.start("WRITE_THE_REPORT");
-  const asked = async (chosen: string) => { const { document, remember_tool } = await card(w); assert.ok(document.kind === "tool-operation"); assert.deepEqual([document.folders, document.fields.some(field => field.key === "hand-folder")], [{ chosen, items: w.taker.folders }, false]); return remember_tool === true; };
+  const asked = async (chosen: string) => { const { document, review_id } = await card(w); assert.ok(document.kind === "tool-operation"); assert.deepEqual([document.folders, document.fields.some(field => field.key === "hand-folder")], [{ chosen, items: w.taker.folders }, false]); return (await w.queue.decisions(review_id)).keep?.includes("permanent") === true; };
   assert.ok(await asked("docs-id"));
   await assert.rejects(answer(w, "approve", { folder: "attic" }), { code: "agent.answer_invalid" });
   assert.deepEqual([w.queue.list(OWNER.project_id, "pending").length, w.taker.opened], [1, []], "the card is still theirs to answer");
@@ -775,6 +927,32 @@ test("S-agent-handover C-08 the card shows all that goes there, a text by its ti
   await answer(w, "approve");
   await w.ended(ref);
   await until(async () => w.seen.part.length);
+});
+
+test("S-agent-handover S-13 S-skill-delegation C-08 what the person wrote, attached and named goes along as theirs: the card says it word for word as it is sent, apart from what the Assistant wrote, and it opens no round of the person's there", { timeout: 300_000 }, async t => {
+  const WORDS = "按钮改成蓝色，\n  「别的」都别动\t！", SPEC = "圆角 4px", h = await chain(t, { assistant: [() => hand({ materials: [{ title: "备注", text: NOTE }] }), () => "交给 Coding 了。"], coding: [() => "改好了。"] });
+  const person: ActionCallContext = { actor_id: "web-user", project_id: h.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, user_action: { source: "management", conversation_ref: "named-skill", message_ref: "confirm" }, permissions: ["artifact:read", "artifact:write", "storage:private", ...PLUGIN_INSTALL_PERMISSIONS, ...SKILLS_PERMISSIONS] };
+  const client = h.f.host.actionClient(molisWorkHostProjectReference({ databasePath: h.f.project.database_path, projectId: h.project_id })), own = <T>({ capability_id }: { capability_id: string }, input: object) => client.invoke(person, { capability_id }, input) as Promise<T>;
+  await own(pluginInstallActions.confirm, { preview_id: (await own<{ preview_id: string }>(pluginInstallActions.preview, { bundle: contentBundle(packageAuthor()) })).preview_id, consent: true });
+  const { ref, name } = (await own<{ skills: SkillCatalogEntry[] }>(skillCatalogActions.list, {})).skills.find(row => row.pack.plugin_id === CONTENT_PLUGIN_ID)!;
+  // Only a Skill the person named may be read at all.
+  await own(skillCatalogActions.setState, { scope: "project", install_id: ref.install_id, skill_id: ref.skill_id, state: "manual" });
+  const { work: { work_id: id } } = await h.api<AssistantSendResult>("/api/assistant/send", { text: WORDS, request_id: randomUUID(), scope: h.project_id,
+    materials: [{ material_id: "spec", kind: "text", title: "规范", text: SPEC, explicit: true }, { material_id: "skill", kind: "method", title: name, explicit: true, method: { kind: "skill", ref } }] });
+  const card = await h.card(id), fields = card.fields.map(({ label, value }) => [label, value]);
+  for (const row of [["你的原话", WORDS], ["任务内容", "把登录页按钮改成蓝色"], ["点名的技能", name], ["你附上的 · 规范", SPEC], ["随附材料 · 备注", NOTE]]) assert.ok(fields.some(field => JSON.stringify(field) === JSON.stringify(row)), JSON.stringify([row, fields]));
+  await h.decide(id, "approve");
+  await until(async () => (await h.parts(id))[0]?.state === "completed");
+  const [session] = await h.sessions(), [run] = (await h.api<{ runs: AgentRunView[] }>(`/api/plugins/${CODING}/sessions/${session!.session_id}`)).runs;
+  assert.deepEqual(run!.frozen.skills.map(skill => [skill.ref, skill.named]), [[ref, true]]);
+  assert.equal(run!.original_input?.written_by, "host", "their words are told in it, and do not open it");
+  const [first] = h.seen.coding, raw = (first!.messages as Array<{ content: string | Array<{ text?: string }> }>).map(({ content }) => typeof content === "string" ? content : content.map(part => part.text ?? "").join("\n")).join("\n");
+  assert.deepEqual(JSON.parse(/"person_said":(\[[^\n]*?\])\}/u.exec(raw)![1]!), [WORDS], "their words alone are said to be theirs");
+  const given = JSON.parse(/"materials":(\[.*\])\}$/mu.exec(raw)![1]!) as Array<{ source: string; title: string; text: string }>;
+  assert.deepEqual(given.map(({ source, title, text }) => [source, title, text]), [["person", "规范", SPEC], ["assistant", "备注", NOTE]], "what they attached is told apart from what the Assistant sends");
+  assert.ok(!first!.tools!.some(tool => ["surface-list", "surface-act", "check-delegated-work"].includes(tool.name)), "no side panel, and it hands nothing on");
+  const [part] = await h.parts(id);
+  assert.deepEqual((await h.read(part!.work_id)).rounds.map(round => [round.written_by, round.person_said]), [["host", [WORDS]]]);
 });
 
 test("S-agent-handover C-08 a no stands for the round it was said in: asked again there, it is the same no without a card, and the next round may ask again", { timeout: 120_000 }, async t => {
@@ -1005,27 +1183,145 @@ for (const how of ["works", "waits for its turn", "waits for something of its ow
   const { part_id } = (await w.parts())[0]!, shown = async () => (await w.subtasks().list(from))[0]!;
   if (own) await until(async () => openWait((await w.adapter.collaboration!.read(OWNER.project_id, part_id))[0]));
   else if (how !== "waits for its turn") await until(async () => w.seen.part.length);
-  if (how === "needs a check") t.mock.method(w.takers, "read", async () => ({ session_id: `made:${part_id}`, title: "", mode: null, runs: [], runtime_session_id: part_id, recovery: null, for_caller: null, state: "needs-check" }) as never);
+  if (how === "needs a check") t.mock.method(w.takers, "read", async () => ({ session_id: `made:${part_id}`, title: "", mode: null, runs: [], runtime_session_id: part_id, recovery: null, state: "needs-check" }) as never);
   const at_work = await shown();
   assert.deepEqual([OVER.includes(at_work.state), at_work.state === "reconcile-required", at_work.queued ?? false], [false, how === "needs a check", how === "waits for its turn"]);
   t.mock.restoreAll();
   assert.equal((await w.subtasks().command!(from, part_id, { kind: "stop", ...(at_work.child_run ? { child_run: at_work.child_run } : {}), request_id: "stop" } as never, { actor_id: OWNER.actor_id, by_person: true, execution: {} } as never)).state, "applied");
   await until(async () => OVER.includes((await shown()).state));
   assert.equal(openWait((await w.adapter.collaboration!.read(OWNER.project_id, part_id))[0]), undefined);
+  if (!own) return;
+  // The work is stopped, not one reply of it: the helper it had looking in the background is too, and nothing of it begins there again.
+  await until(async () => (await w.adapter.subagents!.list((await w.rounds(part_id))[0]!.ref)).every(helper => OVER.includes(helper.state)));
+  held.resolve();
+  await new Promise(resolve => setTimeout(resolve, 500));
+  assert.deepEqual([(await w.rounds(part_id)).length, (await w.adapter.subagents!.list((await w.rounds(part_id))[0]!.ref)).map(helper => helper.state)], [1, ["cancelled"]]);
+});
+
+for (const when of ["while it answers", "once it has answered"] as const) test(`S-agent-handover a part Coding does is stopped ${when} with the helper it has in the background: Coding's own stop ends one reply, this one the work`, { timeout: 180_000 }, async t => {
+  const held = Promise.withResolvers<string>(), writing = Promise.withResolvers<string>(), answers = when === "while it answers";
+  t.after(() => { held.resolve(""); writing.resolve(""); });
+  let helping = 0, writes = 0;
+  const later = (_said: string, request: CodingProviderRequest) => request.tools?.some(tool => tool.name === "delegate-work") ? (writes++, answers ? writing.promise : "帮手在看。") : (helping++, held.promise);
+  const h = await chain(t, { assistant: [() => hand(), ...Array.from({ length: 4 }, () => () => "交给 Coding 了。")], coding: [(_said, request) => ({ name: "delegate-work", input: { subagent: {
+    character: /molis-child-[0-9a-f-]{36}/u.exec(JSON.stringify(request.system))?.[0], tools: ["read"], instruction: "HELPER: 看看按钮在哪儿", background: true, idempotencyKey: "look" } } }), ...Array.from({ length: 6 }, () => later)] });
+  const id = await h.say("把登录页按钮改成蓝色");
+  await h.card(id);
+  assert.equal((await h.decide(id, "approve")).status, 200);
+  const { work_id: part } = await until(async () => (await h.parts(id))[0]);
+  await until(async () => helping === 1 && writes === 1);
+  const adapter = ensureSystemAgentService(h.f.host, h.f.home).agentHost.adapter("prologue");
+  const { runtime_session_id: session_id } = (await h.api<{ sessions: { runtime_session_id: string }[] }>(`/api/plugins/${CODING}/state`)).sessions[0]!, rounds = async () => (await adapter.readSession({ runtime_id: "prologue", session_id })).runs;
+  const run = (await rounds())[0]!, helpers = async () => (await adapter.subagents!.list(run)).map(one => one.state);
+  if (!answers) await until(async () => (await adapter.read(run)).ended_at);
+  assert.deepEqual(await helpers(), ["running"]);
+  await h.api(`/api/assistant/works/${part}/control`, { kind: "stop" });
+  await until(async () => (await helpers())[0] === "cancelled", helpers);
+  held.resolve("在第三行。"); writing.resolve("改好了。");
+  await new Promise(resolve => setTimeout(resolve, 500));
+  assert.equal((await rounds()).length, 1, "nothing of it began there again");
+});
+
+test("S-agent-handover a command a part has going in the background ends as the part is stopped", { timeout: 180_000 }, async t => {
+  const writing = Promise.withResolvers<string>();
+  t.after(() => writing.resolve(""));
+  let replied = 0;
+  const h = await chain(t, { assistant: [() => hand(), ...Array.from({ length: 4 }, () => () => "交给 Coding 了。")],
+    coding: [() => ({ name: "start-command", input: { executable: "node", argv: ["-e", "setInterval(() => {}, 1000)"] } }), ...Array.from({ length: 6 }, () => () => (replied++, writing.promise))] });
+  const id = await h.say("把登录页按钮改成蓝色");
+  await h.card(id);
+  assert.equal((await h.decide(id, "approve")).status, 200);
+  const { work_id: part } = await until(async () => (await h.parts(id))[0]);
+  await h.card(part);
+  assert.equal((await h.decide(part, "approve")).status, 200);
+  await until(async () => replied === 1);
+  const adapter = ensureSystemAgentService(h.f.host, h.f.home).agentHost.adapter("prologue");
+  const { runtime_session_id: session_id } = (await h.api<{ sessions: { runtime_session_id: string }[] }>(`/api/plugins/${CODING}/state`)).sessions[0]!, rounds = async () => (await adapter.readSession({ runtime_id: "prologue", session_id })).runs;
+  const commands = async () => (await adapter.background!.read(h.project_id, session_id)).map(one => one.state);
+  assert.deepEqual(await commands(), ["running"]);
+  await h.api(`/api/assistant/works/${part}/control`, { kind: "stop" });
+  await until(async () => !(await commands()).includes("running"), commands);
+  writing.resolve("好了。");
+  await new Promise(resolve => setTimeout(resolve, 500));
+  assert.equal((await rounds()).length, 1);
+});
+
+test("S-agent-handover a part stopped while it answers is stopped with the helper it has in the background", { timeout: 120_000 }, async t => {
+  const held = Promise.withResolvers<void>(), writing = Promise.withResolvers<void>();
+  t.after(() => { held.resolve(); writing.resolve(); });
+  const w = await world(t, { parent: [() => step, () => handOut(MAKER), () => "Handed over."], part: [() => helper("CHECK_THE_FIGURES: find the sources"),
+    ...Array.from({ length: 3 }, () => async (body: Body) => { if (body.tools!.some(tool => tool.name === "delegate-work")) { await writing.promise; return "Too late."; } await held.promise; return "Sources listed."; })] }, { taker: true });
+  const { ref: from } = await w.start("WRITE_THE_REPORT");
+  await answer(w, "approve");
+  await w.ended(from);
+  const { part_id } = (await w.parts())[0]!, first = async () => (await w.rounds(part_id))[0]!, helpers = async () => (await w.adapter.subagents!.list((await first()).ref)).map(one => one.state);
+  await until(async () => w.seen.part.length === 3);
+  assert.deepEqual(await helpers(), ["running"]);
+  const { child_run } = (await w.subtasks().list(from))[0]!;
+  assert.equal((await w.subtasks().command!(from, part_id, { kind: "stop", child_run, request_id: "stop" } as never, { actor_id: OWNER.actor_id, by_person: true, execution: {} } as never)).state, "applied");
+  await until(async () => (await helpers())[0] === "cancelled");
+  held.resolve(); writing.resolve();
+  await new Promise(resolve => setTimeout(resolve, 500));
+  assert.deepEqual([(await first()).phase, (await w.rounds(part_id)).length, openWait((await w.adapter.collaboration!.read(OWNER.project_id, part_id))[0])], ["stopped", 1, undefined]);
 });
 
 test("S-agent-handover a round that begins there while it is looked at is seen: a conversation that goes on from its wait is never taken for one that is over, nor left running by a stop", async () => {
   const [one, two] = ["one", "two"].map(run_id => ({ session_id: "there", run_id })), wait = { wait_id: "w", session_id: "there", by: "agent", state: "waiting", reason: "", mode: "any", conditions: [] };
   // Whatever is asked first sees it wait after its first round; by the next question it has gone on.
-  const looked = () => { let looks = 0; return {
+  const looked = () => { let looks = 0, over = false; return {
     collaboration: { boards: { handouts: { load: async () => {}, session: () => undefined } }, read: async () => looks++ ? [{ session_id: "there" }] : [{ session_id: "there", wait }], control: async () => ({}) },
-    readSession: async () => ({ recovery: null, latest_run: looks++ ? { ref: two, phase: "running" } : { ref: one, phase: "completed" } }),
+    readSession: async () => ({ recovery: null, latest_run: looks++ ? { ref: two, phase: over ? "stopped" : "running" } : { ref: one, phase: "completed" } }),
+    observe: (_run: unknown, listener: (view: object) => void) => { over = true; listener({ phase: "stopped", ended_at: "2026-12-26T00:00:00.000Z" }); return () => {}; },
     withEffect: async (_control: unknown, work: () => unknown) => work() } as never; };
   assert.deepEqual(await openThere(looked(), "space", "there"), { run: two });
   assert.equal(await standingThere(looked(), "space", "there"), "running");
   const stopped: string[] = [], takers = { control: async (_space: string, _taken: unknown, run_id: string) => { stopped.push(run_id); } };
   assert.equal(await stopThere(looked(), { takers, actor_id: "web-user" }, { space: "space", session_id: "there" }, mayPutAway, "part"), "round");
   assert.deepEqual(stopped, ["two"]);
+});
+
+test("S-agent-handover what a round came to wait for as it was stopped goes as well, and so does a round that began for it meanwhile: nothing of the part begins again once it is stopped", async () => {
+  const waitOf = (wait_id: string) => ({ wait_id, session_id: "there", by: "agent", state: "waiting", reason: "", mode: "any", conditions: [] }), stopped: string[] = [], cancelled: string[] = [];
+  let going: string | undefined = "one", waits: string[] = [];
+  const adapter = {
+    collaboration: { boards: { handouts: { load: async () => {}, session: () => undefined } }, read: async () => [{ session_id: "there", ...(waits.length ? { wait: waitOf(waits[0]!) } : {}) }],
+      control: async (_space: string, { wait_id }: { wait_id: string }) => { cancelled.push(wait_id); waits = waits.filter(one => one !== wait_id); } },
+    readSession: async () => ({ recovery: null, latest_run: { ref: { session_id: "there", run_id: going ?? "none" }, phase: going ? "running" : "stopped" } }),
+    // The first leaves a wait as it ends. The second began for something that came back meanwhile.
+    observe: ({ run_id }: { run_id: string }, listener: (view: object) => void) => { setImmediate(() => { going = run_id === "one" ? "two" : undefined; if (run_id === "one") waits = ["left"]; listener({ phase: "stopped", ended_at: "2026-12-26T00:00:00.000Z" }); }); return () => {}; },
+    withEffect: async (_control: unknown, work: () => unknown) => work() } as never;
+  const takers = { control: async (_space: string, _taken: unknown, run_id: string) => { stopped.push(run_id); } };
+  assert.equal(await stopThere(adapter, { takers, actor_id: "web-user" }, { space: "space", session_id: "there" }, mayPutAway, "part"), "round");
+  assert.deepEqual([stopped, cancelled, waits, going], [["one", "two"], ["left"], [], undefined]);
+});
+
+test("S-agent-handover a stop that was taken is carried through: what it changes itself keeps none of what the round left going, and what is left undone is said", async () => {
+  let going = true, waits = ["before"], sure = true;
+  const cancelled: string[] = [], ended: string[] = [], run = { session_id: "there", run_id: "one" };
+  const adapter = {
+    collaboration: { boards: { handouts: { load: async () => {}, session: () => undefined } }, control: async (_space: string, { wait_id }: { wait_id: string }) => { cancelled.push(wait_id); waits = waits.filter(one => one !== wait_id); },
+      read: async () => [{ session_id: "there", ...(waits.length ? { wait: { wait_id: waits[0]!, session_id: "there", by: "agent", state: "waiting", reason: "", mode: "any", conditions: [] } } : {}) }] },
+    readSession: async () => ({ recovery: null, owner: { actor_id: "web-user" }, runs: [run], latest_run: { ref: run, phase: going ? "running" : "stopped" } }),
+    observe: (_run: unknown, listener: (view: object) => void) => { setImmediate(() => { going = false; waits = ["left"]; listener({ phase: "stopped", ended_at: "2026-12-26T00:00:00.000Z" }); }); return () => {}; },
+    background: { read: async () => [{ task_id: "server", run_id: "one", state: "running" }], stop: async (_project: string, id: string) => { ended.push(id); } },
+    withEffect: async (control: { assert_current(): void }, work: () => unknown) => { control.assert_current(); return work(); } } as never;
+  // The work this part belongs to is written to as its round ends, so what was read of it before the stop is no more.
+  const control = { beforeEffect: async () => {}, assertCurrent: () => { if (!sure) throw new Error("Work changed before stop"); } }, takers = { control: async () => { sure = false; } };
+  assert.equal(await stopThere(adapter, { takers, actor_id: "web-user" }, { space: "space", session_id: "there" }, control, "part"), "round");
+  assert.deepEqual([cancelled, ended], [["before", "left"], ["server"]]);
+});
+
+test("S-agent-handover whose stop it was stays known where the round was told to stop and what it left could not be ended, and is forgotten where it could not be told", async () => {
+  const there = (over = false) => ({ collaboration: { boards: { handouts: { load: async () => {}, session: () => undefined } }, read: async () => [], control: async () => ({}) },
+    readSession: async () => ({ recovery: null, owner: { actor_id: "web-user" }, runs: [{ session_id: "there", run_id: "one" }], latest_run: { ref: { session_id: "there", run_id: "one" }, phase: over ? "stopped" : "running" } }),
+    observe: (_run: unknown, listener: (view: object) => void) => { over = true; listener({ phase: "stopped", ended_at: "2026-12-26T00:00:00.000Z" }); return () => {}; },
+    background: { read: async () => { throw new Error("The list cannot be read"); } }, withEffect: async (_control: unknown, work: () => unknown) => work() } as never);
+  const marked = new Set<string>(), mark = ({ run_id }: { run_id: string }) => { marked.add(run_id); return () => { marked.delete(run_id); }; }, at = { space: "space", session_id: "there" };
+  await assert.rejects(stopThere(there(), { takers: { control: async () => {} }, actor_id: undefined }, at, mayPutAway, "part", mark), /cannot be read/u);
+  assert.deepEqual([...marked], ["one"]);
+  marked.clear();
+  await assert.rejects(stopThere(there(), { takers: { control: async () => { throw new Error("It does not answer"); } }, actor_id: undefined }, at, mayPutAway, "part", mark), /does not answer/u);
+  assert.deepEqual([...marked], []);
 });
 
 test("S-agent-handover C-09 a part whose round is cut off while a letter of it is out ends on not knowing: stopping it waits for nothing more, and there is nothing left to stop", async () => {
@@ -1119,7 +1415,7 @@ test("S-agent-handover C-09 whoever handed a part out is up while a round of it 
   const [question] = (await w.rounds(part_id))[0]!.awaiting_input;
   await w.takers.control(OWNER.project_id, { plugin_id: TAKER, session_id: `made:${part_id}` }, (await w.rounds(part_id))[0]!.ref.run_id, { kind: "answer", pending_id: question!.pending_id, pending_revision: question!.pending_revision ?? 1, text: "March" }, () => {});
   await until(async () => { const all = await w.rounds(); return all.length === 2 && all[1]!.ended_at; });
-  assert.deepEqual([w.giver.woken, w.told.get(part_id), [...new Set(w.toldEver.map(([, what]) => what))], w.giver.up, w.taker.up], [2, undefined, ["asks"], 0, 0]);
+  assert.deepEqual([w.giver.woken, w.told.get(part_id), [...new Set(w.toldEver.flatMap(([id, what]) => id === part_id ? [what] : []))], w.giver.up, w.taker.up], [2, undefined, ["asks"], 0, 0]);
   assert.deepEqual(w.failures, []);
 });
 
@@ -1385,7 +1681,7 @@ for (const [who, role] of WHO) for (const speaks of [false, true]) test(`S-agent
 for (const [who, role] of WHO) test(`S-agent-handout S-continuation-start C-09 once the person stopped all it had handed out, a conversation is theirs to go on with and does not read as at work, also after a restart: from ${who}`, { timeout: 120_000 }, async t => {
   const held = Promise.withResolvers<void>();
   t.after(() => held.resolve());
-  const w = await world(t, { parent: [() => step, () => handOut(role), () => "Handed over.", ...Array.from({ length: 5 }, () => (body: Body) => finishSteps(body.messages as never) ?? "I do it myself.")], part: [async () => { await held.promise; return "Too late."; }] }, { taker: true, answered: true });
+  const w = await world(t, { parent: [() => step, () => handOut(role), () => "Handed over.", ...Array.from({ length: 5 }, () => (body: Body) => finishSteps(body.messages as never) ?? "I do it myself.")], part: [async () => { await held.promise; return "Too late."; }] }, { taker: true });
   const { ref } = await w.start("WRITE_THE_REPORT");
   if (role) await answer(w, "approve");
   await w.ended(ref);
@@ -1432,8 +1728,9 @@ for (const spoke of [false, true]) test(`S-agent-handout S-continuation-start C-
   await w.adapter.collaboration!.control(OWNER.project_id, { kind: "cancel-wait", wait_id: wait.wait_id }, OWNER.actor_id);
   held.resolve();
   await until(async () => (await stepsOf(w))[0] === "succeeded");
-  await new Promise(resolve => setTimeout(resolve, 2_500));
-  assert.deepEqual([(await w.rounds()).length, told.length], [before, 0]);
+  await w.restart();
+  assert.equal(openWait((await w.adapter.collaboration!.read(OWNER.project_id, w.session.session_id))[0]), undefined);
+  assert.deepEqual([(await w.rounds()).length, told.length, w.answers.length], [before, 0, 0]);
   await w.ended((await w.start("WRITE_THE_REPORT: go on.")).ref);
   assert.match(told[0]!, /March is right/u);
   assert.deepEqual(w.failures, []);
@@ -1442,7 +1739,7 @@ for (const spoke of [false, true]) test(`S-agent-handout S-continuation-start C-
 test("S-agent-handout S-continuation-start C-09 a conversation whose part may not go back to it, with nobody having stopped anything, waits for the person and does not say that they stopped it", { timeout: 120_000 }, async t => {
   const held = Promise.withResolvers<void>();
   t.after(() => held.resolve());
-  const w = await world(t, { parent: [() => step, () => handOut(), () => "Handed over.", ...Array.from({ length: 5 }, () => (body: Body) => finishSteps(body.messages as never) ?? "I do it myself.")], part: [async () => { await held.promise; return "March is right."; }] }, { answered: true });
+  const w = await world(t, { parent: [() => step, () => handOut(), () => "Handed over.", ...Array.from({ length: 5 }, () => (body: Body) => finishSteps(body.messages as never) ?? "I do it myself.")], part: [async () => { await held.promise; return "March is right."; }] });
   await w.ended((await w.start("WRITE_THE_REPORT")).ref);
   await until(async () => w.seen.part.length);
   w.choose(false); held.resolve();

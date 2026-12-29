@@ -1,4 +1,4 @@
-import { pagePluginDirectory } from "@molis-ai/molis-work-app-local-host";
+import { pagePluginDirectory } from "@molis-ai/molis-work-app-local-host/testing";
 import { PAGE_REGISTRATIONS } from "./fixtures/shipped-registrations.js";
 // Security invariants S-01 .. S-08 (docs/system/SECURITY-INVARIANTS.md): the local control entry of the web host.
 // Every test asserts the REFUSAL itself on the production single-Home core or the real installation launcher:
@@ -26,7 +26,8 @@ import { buildSync } from "esbuild";
 import { WebSocket } from "ws";
 import { desktopWorkbenchRendererPorts } from "@molis-ai/molis-work-app-desktop";
 import { renderHomePluginPage } from "@molis-ai/molis-work-app-workbench";
-import { MolisWorkLocalHost, PLUGIN_INSTALL_PERMISSIONS, createLocalHostWorkbenchRenderer, htmlLang, installHostUiText, pluginInstallActions, readUiLocale, UI_LOCALE_RELATIVE_PATH } from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost, createLocalHostWorkbenchRenderer, installHostUiText } from "@molis-ai/molis-work-app-local-host";
+import { PLUGIN_INSTALL_PERMISSIONS, htmlLang, pluginInstallActions, readUiLocale, UI_LOCALE_RELATIVE_PATH } from "@molis-ai/molis-work-app-local-host/testing";
 import { readText, runWithLocale } from "@molis-ai/molis-work-host-base";
 import { LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { BROWSER_SOCKET_PATH } from "@molis-ai/molis-work-contracts/services/browser";

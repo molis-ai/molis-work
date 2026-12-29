@@ -53,9 +53,9 @@ export const INTERACTION_QUESTION_STYLES = `
 .mw-ix-head > .mw-btn { margin: -4px -6px 0 0; }
 .mw-ix-badge { flex: none; display: inline-flex; align-items: center; gap: 6px; margin-top: 2px; padding: 1px 8px 1px 7px; border-radius: 999px; background: var(--rail); color: var(--ink-soft); font-size: 11px; line-height: 18px; white-space: nowrap; }
 .mw-ix-badge:empty { display: none; }
-.mw-ix-badge[data-tone="waiting"] { background: color-mix(in srgb, var(--amber) 13%, transparent); color: var(--ink); }
-.mw-ix-badge[data-tone="done"] { background: color-mix(in srgb, var(--green) 12%, transparent); color: var(--ink); }
-.mw-ix-badge[data-tone="failed"] { background: color-mix(in srgb, var(--red) 11%, transparent); color: var(--ink); }
+.mw-ix-badge[data-tone="waiting"] { background: var(--amber-soft); color: var(--ink); }
+.mw-ix-badge[data-tone="done"] { background: var(--green-soft); color: var(--ink); }
+.mw-ix-badge[data-tone="failed"] { background: var(--red-soft); color: var(--ink); }
 /* Leave room for the title, a translated status and the collapse target before putting them side by side. */
 @container mw-ix (max-width: 330px) {
   .mw-ix-question > .mw-ix-head:has(> .mw-ix-badge:not(:empty, [hidden])) { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 0; overflow-wrap: anywhere; }
@@ -126,8 +126,8 @@ ${naturalFold(".mw-ix-ask__more", '.mw-ix-ask__line:not([aria-expanded="true"]) 
   :is(.mw-ix-ask__answer, .mw-ix-ask__answer > svg) { transition: none; }
 }
 .mw-ix-banner { display: grid; gap: 8px; padding: 10px 12px; border-radius: var(--r-control, 8px); background: var(--rail); color: var(--ink); }
-.mw-ix-banner[data-tone="waiting"] { background: color-mix(in srgb, var(--amber) 12%, var(--paper)); }
-.mw-ix-banner[data-tone="failed"] { background: color-mix(in srgb, var(--red) 10%, var(--paper)); }
+.mw-ix-banner[data-tone="waiting"] { background: var(--amber-soft); }
+.mw-ix-banner[data-tone="failed"] { background: var(--red-soft); }
 .mw-ix-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .mw-ix-actions--end { justify-content: flex-end; }
 .mw-ix-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px; padding-top: 12px; box-shadow: inset 0 1px 0 var(--line); }
@@ -225,7 +225,7 @@ export const INTERACTION_OPERATION_STYLES = `
 .mw-ix-target, .mw-ix-impact { display: inline-flex; align-items: start; gap: 6px; max-width: 100%; min-height: 24px; padding: 2px 8px; border-radius: 8px; font-size: 12px; line-height: 18px; }
 .mw-ix-target { justify-self: start; background: var(--accent-soft); color: var(--ink-soft); }
 .mw-ix-target strong { color: var(--ink); font-weight: var(--weight-control, 500); }
-.mw-ix-impact { background: color-mix(in srgb, var(--amber) 11%, transparent); color: var(--ink-soft); }
+.mw-ix-impact { background: var(--amber-soft); color: var(--ink); }
 .mw-ix-target svg, .mw-ix-impact svg { width: 13px; height: 13px; margin-top: 3px; flex: none; }
 .mw-ix-target svg { color: var(--accent); }
 .mw-ix-impact svg { color: var(--amber); }
@@ -237,7 +237,7 @@ export const INTERACTION_OPERATION_STYLES = `
 .mw-ix-status[data-tone="waiting"] { color: var(--ink); }
 .mw-ix-status .mw-spinner { width: 20px; height: 20px; color: var(--accent); }
 /* What the operation came to: drawn only by this card, so it travels with it. */
-.mw-ix-result { display: grid; grid-template-columns: 28px minmax(0, 1fr); gap: 12px; padding: 12px 14px; border-radius: var(--r-row, 10px); background: color-mix(in srgb, var(--green) 7%, var(--paper)); outline: 0; }
+.mw-ix-result { display: grid; grid-template-columns: 28px minmax(0, 1fr); gap: 12px; padding: 12px 14px; border-radius: var(--r-row, 10px); background: var(--green-soft); outline: 0; }
 .mw-ix-result:not([hidden]) { animation: craft-rise var(--dur-arrive) var(--ease-quint); }
 .mw-ix-result__mark { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; background: var(--green-soft); color: var(--green); }
 .mw-ix-result__mark > svg { width: 16px; height: 16px; }
@@ -299,14 +299,14 @@ export const INTERACTION_TRACE_STYLES = `
 .mw-ix-evidence dt { color: var(--faint); }
 .mw-ix-evidence dd { margin: 0; color: var(--ink-soft); overflow-wrap: anywhere; }
 /* Takes the label's width without adding to it: a value refreshed in the background never moves the control under the label. */
-.mw-ix-refreshed { width: 0; min-width: 100%; color: var(--accent); font-size: 11px; font-weight: var(--weight-body, 400); }
+.mw-ix-refreshed { width: 0; min-width: 100%; color: var(--accent-strong); font-size: 11px; font-weight: var(--weight-body, 400); }
 /* A question the field raises before it changes. */
 .mw-ix-notice { display: grid; gap: 8px; width: 100%; padding: 10px 12px; border-radius: var(--r-control, 8px); background: var(--accent-soft); color: var(--ink); font-size: 12px; }
 .mw-ix-notice:not([hidden]) { animation: craft-rise var(--dur-move) var(--ease-quint); }
 .mw-ix-answered { display: grid; gap: 8px; justify-items: start; }
 .mw-ix-version { display: inline-flex; padding: 0 6px; border-radius: var(--r-tag, 6px); background: var(--control-fill); color: var(--ink-soft); font-size: 11px; line-height: 18px; }
 .mw-ix-target .mw-ix-version:not([data-changed]) { background: var(--paper); }
-.mw-ix-version[data-changed] { background: color-mix(in srgb, var(--amber) 16%, transparent); color: var(--ink); }
+.mw-ix-version[data-changed] { background: var(--amber-soft); color: var(--ink); }
 .mw-ix-into { display: inline-flex; align-items: center; gap: 4px; height: 26px; padding: 0 8px; border-radius: var(--r-tag, 6px); background: var(--accent-soft); color: var(--ink); font-size: 12px; white-space: nowrap; }
 .mw-ix-into svg { width: 12px; height: 12px; }
 @media (prefers-reduced-motion: reduce) {
@@ -534,7 +534,6 @@ export const INTERACTION_TEXTURE_STYLES = `
     background: color-mix(in srgb, var(--plugin-tint, var(--ink)) 10%, transparent);
   }
   body.immersive-workbench .mw-empty > svg { color: var(--plugin-tint, var(--muted)); }
-  body.immersive-workbench .plugin-stage-chrome .tree-create svg { color: var(--plugin-tint, var(--muted)); }
 
   /* Floating surfaces have no outline: the one floating lift separates them in Light, and in Dark that lift is a
    * light edge (see --shadow) with a top highlight, so they read as the third layer.
@@ -561,11 +560,11 @@ export const INTERACTION_TEXTURE_STYLES = `
   /* No scrollbar is drawn; the edge fade says where more is. */
   ${HIDDEN_SCROLLBAR_STYLES}
 
-  /* Fields answer focus with a 1px --ink stroke inside the control, never an outer halo. */
+  /* Fields answer focus with the thin grey line on their own edge, never an outer halo. */
   body :is(input, select, textarea):not([type="checkbox"], [type="radio"], [type="range"], .mw-slider, .mw-input, .mw-textarea, .mw-select, [data-plain-field]):focus-visible {
     outline: var(--focus-stroke);
     outline-offset: var(--focus-stroke-inset);
-    border-color: var(--ink);
+    border-color: var(--control-ring);
     box-shadow: none;
   }
   body :is(input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not(.mw-slider):not(.mw-input), select:not(.mw-select), textarea:not(.mw-textarea)) {
@@ -582,18 +581,18 @@ export const INTERACTION_TEXTURE_STYLES = `
   body[data-desktop-shell="true"] .mw-object-status {
     border-color: transparent;
     border-radius: 6px;
-    background: color-mix(in srgb, var(--mw-object-status-tone, var(--muted)) 11%, transparent);
+    background: var(--status-bg, var(--rail));
     color: var(--mw-object-status-tone);
     font-size: 12px;
     font-weight: 400;
     letter-spacing: 0;
   }
   .mw-object-status svg {  flex: none; }
-  .mw-object-status--in_progress { --mw-object-status-tone: var(--tone-progress); }
-  .mw-object-status--waiting_user { --mw-object-status-tone: var(--tone-attention); }
-  .mw-object-status--waiting { --mw-object-status-tone: var(--tone-hold); }
-  .mw-object-status--blocked { --mw-object-status-tone: var(--tone-blocked); }
-  .mw-object-status--completed { --mw-object-status-tone: var(--tone-done); }
+  .mw-object-status--in_progress { --mw-object-status-tone: var(--tone-progress); --status-bg: var(--hue-blue-soft); }
+  .mw-object-status--waiting_user { --mw-object-status-tone: var(--tone-attention); --status-bg: var(--amber-soft); }
+  .mw-object-status--waiting { --mw-object-status-tone: var(--tone-hold); --status-bg: var(--hue-cyan-soft); }
+  .mw-object-status--blocked { --mw-object-status-tone: var(--tone-blocked); --status-bg: var(--red-soft); }
+  .mw-object-status--completed { --mw-object-status-tone: var(--tone-done); --status-bg: var(--green-soft); }
   .mw-object-status--archived { --mw-object-status-tone: var(--tone-quiet); }
 
   .mw-dir-row[data-settings-section="appearance"] { --plugin-tint: var(--tone-attention); }

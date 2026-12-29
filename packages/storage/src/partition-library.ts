@@ -1,3 +1,5 @@
+import { isThenable } from "@molis-ai/molis-work-contracts/platform/action-errors-and-client";
+import { AsyncLocalStorage } from "node:async_hooks";
 import { statSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -9,6 +11,7 @@ import { canonicalHomePath, isPathInsideRoot } from "./path-containment.js";
 import { bindDatabaseSpace, ensureStorageSpace } from "./space.js";
 import { SQLITE_BUSY_TIMEOUT_MS } from "./sqlite-connection.js";
 import { assertSafeSqlitePath, narrowSqliteSidecarsOwnerOnly, prepareOwnerOnlySqliteFile } from "./sqlite-owner-boundary.js";
+import { sqliteTableExists } from "@molis-ai/molis-work-plugin-sdk";
 
 
 /**
@@ -146,6 +149,9 @@ export function closeHomeLibraryPools(home: string): void {
   for (const key of new Set([resolve(home), canonicalHomePath(home)])) for (const pool of homePools.get(key) ?? []) pool.closeAll();
 }
 
+/** Outside every call: a timer keeps the call it was set in alive for as long as it waits, and a stopped plugin with it (BL-359). */
+const outsideCalls = AsyncLocalStorage.snapshot();
+
 interface Entry<C> {
   readonly connection: C;
   leases: number;
@@ -176,10 +182,10 @@ export function createLibraryPool<K extends string, C extends { close(): void }>
 
   const scheduleIdleClose = (key: K, entry: Entry<C>): void => {
     if (entry.timer !== undefined) clearTimeout(entry.timer);
-    const timer = setTimeout(() => {
+    const timer = outsideCalls(() => setTimeout(() => {
       entry.timer = undefined;
       if (entry.leases === 0 && entries.get(key) === entry) closeEntry(key, entry);
-    }, idleMs);
+    }, idleMs));
     timer.unref();
     entry.timer = timer;
   };
@@ -222,9 +228,9 @@ export function createLibraryPool<K extends string, C extends { close(): void }>
         lease.release();
         throw error;
       }
-      if (typeof (result as { then?: unknown } | null)?.then === "function") {
+      if (isThenable(result)) {
         const settle = () => lease.release();
-        (result as PromiseLike<unknown>).then(settle, settle);
+        result.then(settle, settle);
       } else {
         lease.release();
       }
@@ -416,6 +422,11 @@ export function fixedVersionOf(row: Record<string, unknown>): PluginFixedVersion
   };
 }
 
+/** Whether `molis_fixed_versions` exists in this library. */
+export function hasFixedVersionsTable(db: { prepare(sql: string): { get(...parameters: string[]): unknown } }): boolean {
+  return sqliteTableExists(db, FIXED_VERSIONS_TABLE);
+}
+
 export function fixedVersionRows(db: FixedVersionsDatabase) {
   return {
     get(versionUuid: string): PluginFixedVersion | null {
@@ -440,6 +451,21 @@ export function fixedVersionRows(db: FixedVersionsDatabase) {
       db.prepare(`INSERT INTO ${FIXED_VERSIONS_TABLE} (${FIXED_VERSION_COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
         version.version_uuid, version.object_kind, version.object_id, version.ordinal, version.source_revision, version.artifact_type_id,
         version.schema_version, version.title, version.media_type, version.sha256, version.size, version.fixed_at, version.fixed_by, version.withdrawn_at, version.local_refs_json);
+    },
+    /** Remove one or more fixed versions (when an object and its kept versions move to another partition). */
+    remove(versionUuids: string | readonly string[]): void {
+      const list = typeof versionUuids === "string" ? [versionUuids] : versionUuids;
+      if (list.length === 0) return;
+      const statement = db.prepare(`DELETE FROM ${FIXED_VERSIONS_TABLE} WHERE version_uuid = ?`);
+      for (const versionUuid of list) statement.run(versionUuid);
+    },
+    /** Record the first local withdrawal timestamp; subsequent calls leave the initial withdrawal timestamp intact. */
+    withdrawFirst(versionUuid: string, withdrawnAt: string): void {
+      db.prepare(`UPDATE ${FIXED_VERSIONS_TABLE} SET withdrawn_at = ? WHERE version_uuid = ? AND withdrawn_at IS NULL`).run(withdrawnAt, versionUuid);
+    },
+    /** Monotonically advance `withdrawn_at` during replica convergence without ever reopening or backdating a withdrawal. */
+    mergeWithdrawnAt(versionUuid: string, withdrawnAt: string): void {
+      db.prepare(`UPDATE ${FIXED_VERSIONS_TABLE} SET withdrawn_at = ? WHERE version_uuid = ? AND (withdrawn_at IS NULL OR withdrawn_at < ?)`).run(withdrawnAt, versionUuid, withdrawnAt);
     },
     /**
      * Numbers an object's versions by when they were fixed, then by UUID, after versions fixed apart came together (another device's, or ones

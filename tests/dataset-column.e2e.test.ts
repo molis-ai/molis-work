@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { MATERIALS_NOTICE } from "@molis-ai/molis-work-contracts/platform/model-prompts";
-import { homePrompts, replyLanguage } from "@molis-ai/molis-work-app-local-host";
-import { captureHostLog, type HostLogEntry } from "@molis-ai/molis-work-host-base";
+import { homePrompts, replyLanguage } from "@molis-ai/molis-work-app-local-host/testing";
+import { captureHostLog, type HostLogEntry } from "@molis-ai/molis-work-host-base/testing";
 import { REPLY_LANGUAGE, composePrompt, replyLanguageLine } from "@molis-ai/molis-work-service-prompts";
 import { allowedEditor } from "./fixtures/agent-prompts.js";
 import { cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
@@ -154,7 +154,67 @@ test("Dataset retries an oversized naming request by reference, preserving the e
   assert.doesNotMatch(JSON.stringify(calls), /候选列名|完了日|PRIVATE_TABLE|PRIVATE_COLUMN|PRIVATE_CELL|fixture-local-model-key/u);
 });
 
-test("Dataset builds its empty table in the frame, confirms a paste and filters the imported rows", { timeout: 90_000 }, async t => {
+test("Dataset retires discard on a saved column, a history entry or a model reply during confirmation", { timeout: 120_000 }, async t => {
+  let release!: () => void;
+  const held = new Promise<void>(resolve => { release = resolve; });
+  const b = await openGoalBrowser(t, "user", seedBoard, undefined, undefined, undefined, {
+    projectPlugins: ["dataset"], requireChrome: true,
+    prepareHome: async home => {
+      await recordingTextModel(t, home, async () => { await held; return cogniaScriptedResponse({ name: "submit_answer", input: { name: "Due date" } }); });
+    },
+  });
+  assert.ok(b);
+  t.after(() => release());
+  const { origin, projectId, command, sessionId, navigate, web } = b;
+  const { click, waitFor, frameCommand, evaluate } = await pluginFrameBrowser(t, b, DATASET_PLUGIN_ID);
+  await b.setViewport(1440, 900);
+  await navigate(() => command("Page.navigate", { url: `${origin}/projects/${projectId}/?openPlugin=${DATASET_PLUGIN_ID}` }, sessionId));
+  await b.surfaceReady(DATASET_PLUGIN_ID);
+  const idle = "document.querySelector('[data-dataset=workbench]').getAttribute('aria-busy') === 'false'";
+  const discard = "document.querySelector('[data-stage-discard-new]').checkVisibility()";
+  const fresh = async () => {
+    await click('[data-dataset="directory"] .mw-page-head [data-dataset-new]');
+    await waitFor(`${idle} && ${discard} && document.querySelector('[data-dataset-table-empty]').checkVisibility()`);
+    return evaluate<string>("document.querySelector('[data-dataset-id][aria-selected=true]').dataset.datasetId");
+  };
+  const type = async (selector: string, text: string) => {
+    await click(selector);
+    await frameCommand("Input.insertText", { text });
+  };
+  const column = (name: string) => waitFor(`document.querySelector('[data-column-name]')?.value === ${JSON.stringify(name)}`);
+  await fresh();
+  await click(".dataset-assist summary");
+  await type("[data-dataset-ai-prompt]", "Customer");
+  await click("[data-dataset-generate]");
+  await column("Customer");
+  assert.equal(await evaluate(discard), false);
+  await click("[data-dataset-back]");
+  await fresh();
+  await type("[data-dataset-version-note]", "Before the import");
+  await click("[data-dataset-snapshot]");
+  await waitFor("document.querySelector('.dataset-version-note')?.textContent === 'Before the import'");
+  assert.equal(await evaluate(discard), false);
+  await click("[data-dataset-back]");
+  const id = await fresh();
+  if (!await evaluate("document.querySelector('.dataset-assist').open")) await click(".dataset-assist summary");
+  await type("[data-dataset-ai-prompt]", "When it is due");
+  await waitFor("!document.querySelector('[data-dataset-generate-ai]').disabled");
+  await click("[data-dataset-generate-ai]");
+  await waitFor(`!(${idle})`);
+  await click("[data-stage-discard-new]");
+  await waitFor("document.querySelector('[data-dataset-confirm]').open");
+  release();
+  await column("Due date");
+  assert.equal(await evaluate(discard), false);
+  await click("[data-dataset-confirm] [data-confirm-ok]");
+  await waitFor("document.querySelector('[data-dataset-confirm] [role=alert]')?.checkVisibility()");
+  await click("[data-dataset-confirm] [value=cancel]");
+  await waitFor(idle);
+  const { dataset } = await web.get<{ dataset: DatasetRecord }>(`/projects/${projectId}/api/plugins/${DATASET_PLUGIN_ID}/datasets/${id}`);
+  assert.equal(dataset.columns[0]?.name, "Due date");
+});
+
+test("Dataset builds its empty table in the frame, takes a paste and filters the imported rows", { timeout: 90_000 }, async t => {
   const browser = await openGoalBrowser(t, "user", seedBoard, null, undefined, undefined, { projectPlugins: ["dataset"], requireChrome: true });
   assert.ok(browser, "A dedicated Chrome is required");
   const { origin, projectId, command, sessionId, navigate } = browser;
@@ -162,7 +222,7 @@ test("Dataset builds its empty table in the frame, confirms a paste and filters 
   const next = encodeURIComponent(`/projects/${projectId}/?openPlugin=${DATASET_PLUGIN_ID}`);
   await navigate(() => command("Page.navigate", { url: `${origin}/locale?lang=zh&next=${next}` }, sessionId));
   await browser.surfaceReady(DATASET_PLUGIN_ID);
-  await click('[data-dataset="directory"] .tree-create[data-dataset-new]');
+  await click('[data-dataset="directory"] .mw-page-head [data-dataset-new]');
   await waitFor("document.querySelector('[data-dataset-table-empty] .dataset-ghost')?.checkVisibility()");
   assert.equal(await evaluate("document.querySelector('.dataset-identity [data-dataset-description]').placeholder"), "说明（可选）");
   for (const button of ["add-column", "import-file", "paste-open"]) {
@@ -171,16 +231,15 @@ test("Dataset builds its empty table in the frame, confirms a paste and filters 
   assert.equal(await evaluate("!!document.querySelector('[data-dataset-column-name],[data-dataset-column-type]')"), false);
   await click("[data-dataset-paste-open]");
   await waitFor("document.activeElement.matches('[data-dataset-csv]')");
-  assert.equal(await evaluate("document.querySelector('.dataset-panel summary span').textContent"), "导入 CSV（会覆盖当前表）");
+  assert.equal(await evaluate("document.querySelector('.dataset-panel summary span').textContent"), "导入 CSV（替换当前表，可撤销）");
   await frameCommand("Input.insertText", { text: "列\nA\nB\nC\nD\nE\nF\nG\nH" });
   await click("[data-dataset-import]");
-  await waitFor("document.querySelector('[data-dataset-confirm]').open");
-  await click("[data-dataset-confirm] [data-confirm-ok]");
   await waitFor("document.querySelector('input[type=search][data-dataset-filter]').checkVisibility()");
+  assert.equal(await evaluate("document.querySelector('[data-dataset-confirm]').open"), false, "an import is undone, not confirmed first");
   await click("[data-dataset-filter]");
   await frameCommand("Input.insertText", { text: "ZZ" });
   await waitFor("document.querySelector('[data-dataset-filter-empty]').checkVisibility()");
-  assert.equal(await evaluate("document.querySelector('[data-dataset-filter-empty]').textContent"), "没有匹配的格子");
+  assert.equal(await evaluate("document.querySelector('[data-dataset-filter-empty]').textContent"), "没有匹配的行");
 });
 
 test("91B-3 Dataset: the table stays open to typing while a column is being named, a failed save is retried in place and everything keeps one axis", { timeout: 100_000 }, async t => {
@@ -309,8 +368,33 @@ test("123-2 Dataset: a long table is edited a page at a time, its sums follow, a
   await waitFor(`${status}.dataset.mwState === 'failed'`);
   assert.equal(await evaluate(status + ".textContent"), words("dataset.save.unconfirmed") + words("dataset.save.check"));
   assert.equal(await evaluate(`document.querySelector('${first}').value`), "9");
+  const checkAction = async (width: number, touch: boolean) => {
+    // The isolated plugin can have a separate input target from the surrounding workbench.
+    const emulation = { enabled: touch, maxTouchPoints: 1 };
+    await command("Emulation.setTouchEmulationEnabled", emulation, sessionId);
+    await frameCommand("Emulation.setTouchEmulationEnabled", emulation);
+    await waitFor(`matchMedia("(pointer: coarse)").matches === ${touch}`);
+    const blocked = await evaluate(`(() => {
+      const line = ${status}, about = line.closest('.plugin-stage-about').getBoundingClientRect();
+      const button = line.querySelector('[data-save-retry]'), box = button.getBoundingClientRect();
+      const hit = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
+      if (button.contains(hit) && (!${touch} || Math.min(box.width, box.height) >= 44) &&
+          box.left >= Math.max(0, about.left) && box.right <= Math.min(innerWidth, about.right) &&
+          line.scrollWidth <= line.clientWidth + 1 && box.top >= 0 && box.bottom <= innerHeight) return null;
+      return { box: box.toJSON(), about: about.toJSON(), hit: hit?.outerHTML.slice(0, 160) };
+    })()`);
+    assert.equal(blocked, null, `the save check stays within its column and can be pressed at ${width}px`);
+  };
+  await checkAction(600, false);
+  await browser.setViewport(390, 900);
+  await waitFor("innerWidth <= 390");
+  await checkAction(390, true);
+  await browser.setViewport(600, 900);
+  await waitFor("innerWidth > 390");
+  await checkAction(600, false);
   await click("[data-save-retry]");
-  await waitFor(`${foot}.includes('532')`);
+  await waitFor(`${foot}.includes('532') && !${status}.querySelector('[data-save-retry]')`);
+  assert.equal(await evaluate(`document.querySelector('${first}').value`), "9");
   assert.equal(await evaluate("window.saves"), 1);
   await evaluate("window.loseAnswer = false");
 

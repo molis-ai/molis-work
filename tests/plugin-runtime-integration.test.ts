@@ -32,10 +32,10 @@ import {
 } from "@molis-ai/molis-work-integration-catalog";
 import { advanceReadCheckGeneration, currentReadCheckGeneration, MemoryPluginEventsRepository, MemoryPluginRuntimeRepository, MemoryPluginWiringRepository, platformRefusal, PluginEventBus, PluginInputGraph, PluginRouteRouter, PluginRuntime, PluginSupervisor, SqlitePluginRuntimeRepository, readInstalledManifest, readPluginRuntimeRecords, PLUGIN_RUNTIME_INSTALLS_SCHEMA_SQL } from "@molis-ai/molis-work-plugin-runtime";
 
-import { DEMO_PROJECT_ID, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
+import { DEMO_PROJECT_ID, seedDemoBoard } from "@molis-ai/molis-work-app-local-host/testing";
 import { libraryBodyUuid } from "@molis-ai/molis-work-module-artifacts";
-import { LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
-import { installRecordsOf } from "./fixtures/plugin-installations.js";
+import { LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host/testing";
+import { installDatabaseFor, installRecordsOf, recordInstallation } from "./fixtures/plugin-installations.js";
 import { testPluginUuid } from "./fixtures/plugin-uuids.js";
 import { feedDatabaseOf } from "./fixtures/feed-library.js";
 
@@ -56,6 +56,32 @@ test("PCSYNC-20 passive installation inspection works query-only and never repai
     repository.save({ ...record, state: "disabled" });db.pragma("query_only = ON");
     assert.deepEqual(readPluginRuntimeRecords(db), [{ ...record, state: "disabled" }]);
   } finally { db.close(); }
+});
+
+test("in-memory projects keep plugin installations in memory and separate from one another", () => {
+  const first = openTestSqlite(":memory:"), second = openTestSqlite(":memory:");
+  try {
+    const installs = installDatabaseFor(first);
+    assert.equal(installDatabaseFor(first), installs);
+    assert.equal((installs.prepare("PRAGMA database_list").get() as { file: string }).file, "");
+    recordInstallation(first, githubIntegrationManifest);
+    assert.equal(installRecordsOf(first).list().length, 1);
+    assert.deepEqual(installRecordsOf(second).list(), []);
+    assert.equal(first.prepare("SELECT name FROM sqlite_master WHERE name = 'plugin_runtime_installs'").get(), undefined);
+  } finally { first.close(); second.close(); }
+});
+
+test("a standalone file still finds its own plugin installations after reopen", () => {
+  const dir = mkdtempSync(join(tmpdir(), "molis-install-library-")), file = join(dir, "library.db");
+  try {
+    const first = openTestSqlite(file);
+    try { recordInstallation(first, githubIntegrationManifest); } finally { first.close(); }
+    const reopened = openTestSqlite(file), other = openTestSqlite(join(dir, "other.db"));
+    try {
+      assert.deepEqual(installRecordsOf(reopened).list().map(one => one.plugin_id), [githubIntegrationManifest.plugin_uuid]);
+      assert.deepEqual(installRecordsOf(other).list(), []);
+    } finally { reopened.close(); other.close(); }
+  } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
 test("a present installation table with missing columns reports the database failure", () => {
@@ -724,7 +750,6 @@ test("revoke withdraws enablement until enable, including delivery, routes, and 
       artifact_type_id: "audit.project",
       schema_version: 1,
       producer_plugin_id: producerId,
-      producer_binding_signature: "sig",
       owner_actor_id: "actor",
       content_kind: "reference",
       payload: null,

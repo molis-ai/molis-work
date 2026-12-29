@@ -8,7 +8,7 @@ import { ActionService } from "@molis-ai/molis-work-kernel";
 import { registerHomeTables } from "@molis-ai/molis-work-storage";
 import { simulatedPrincipal } from "./fixtures/principals.js";
 import {
-  effectiveStudioSettings, PLUGIN_STUDIO_HOME_TABLES, PLUGIN_STUDIO_PROVIDER_ID, pluginStudioActionProvider, renderStudioStandardsPrompt,
+  effectiveStudioSettings, PLUGIN_STUDIO_HOME_TABLES, PLUGIN_STUDIO_PERMISSIONS, PLUGIN_STUDIO_PROVIDER_ID, pluginStudioActionProvider, renderStudioStandardsPrompt,
   STUDIO_LEAD, STUDIO_STANDARDS, type PluginStudioAdvancedSettings, type StudioSettingsView,
 } from "@molis-ai/molis-work-plugin-studio";
 
@@ -80,7 +80,7 @@ test("SLIM-17 saving takes any shape and reads it back as saved; nothing is refu
   try {
     const service = new ActionService();
     service.registerProvider(pluginStudioActionProvider(home, () => join(home, "projects", "personal")));
-    const person: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, audience: "user", principal: simulatedPrincipal("user"), permissions: [] };
+    const person: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, audience: "user", principal: simulatedPrincipal("user"), permissions: [...PLUGIN_STUDIO_PERMISSIONS] };
     const call = (capability: string, input: Record<string, unknown>) =>
       service.invoke(person, { provider_id: PLUGIN_STUDIO_PROVIDER_ID, capability_id: capability }, input) as Promise<StudioSettingsView>;
 

@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { AgentRunRef, AgentSubagentConversation } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { CODING_PLUGIN_ID } from "@molis-ai/molis-work-plugin-coding";
+import { CODING_PLUGIN_ID, SESSION_WINDOW } from "@molis-ai/molis-work-plugin-coding";
 import { ChromeHarness } from "@molis-ai/molis-work-test-kit/browser";
 import { requiredHeadlessTestBrowser } from "./fixtures/dedicated-headless-browser.js";
-import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
-import { CODING_BOX, CODING_OPEN } from "./fixtures/coding-composer.js";
+import { observePluginFrames, pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
+import { CODING_BOX, CODING_ON_SHOW, CODING_OPEN } from "./fixtures/coding-composer.js";
 import { codingProductHost } from "./fixtures/coding-product-host.js";
 import { cogniaModelResponse, cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 import { asideReply } from "./fixtures/background-calls.js";
@@ -23,12 +23,10 @@ test("129-2 Coding reopens a saved session and returns from its child conversati
     const coordinator = request.tools?.some(tool => tool.name === "delegate-work");
     if (!coordinator) return cogniaModelResponse(childResult);
     if (dispatched) return cogniaModelResponse("Build, test and publish.\n\n".repeat(55) + "The checklist was reviewed.\n\n```ts\n" + snippet + "\n```");
-    const character = JSON.stringify(request.system).match(/molis-child-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/)?.[0];
-    assert.ok(character);
     dispatched = true;
     return cogniaScriptedResponse({ name: "delegate-work", input: { subagent: {
       instruction: "Report the number of steps in the release checklist: build, test, publish.",
-      character, tools: ["read", "search", "context-remaining"], idempotencyKey: "release-checklist",
+      tools: ["read", "search", "context-remaining"], idempotencyKey: "release-checklist",
     } } });
   }, { memoryExtractAside: true });
   const project = home.project.project_id, api = "/api/plugins/" + CODING_PLUGIN_ID;
@@ -54,19 +52,39 @@ test("129-2 Coding reopens a saved session and returns from its child conversati
       evaluate: <T = unknown>(expression: string) => page.evaluate<T>(expression) };
     const frame = await pluginFrameBrowser(t, host, CODING_PLUGIN_ID);
     const next = "/projects/" + project + "/?openPlugin=" + CODING_PLUGIN_ID;
-    await page.command("Page.navigate", { url: home.origin + "/locale?lang=en&next=" + encodeURIComponent(next) });
     const link = '[data-coding-session="' + session.session_id + '"]';
+    // Deliver the real list read while the person is pressing a button drawn from the directory.
+    observePluginFrames(home.server).observePageClient(CODING_PLUGIN_ID, `
+      const request = window.molisWorkRequest;
+      const held = new Promise(resolve => { window.releaseList = resolve; });
+      window.molisWorkRequest = Object.assign(async (url, options) => {
+        const result = await request(url, options);
+        if (new URL(url, "http://plugin.invalid").pathname.endsWith("/state")) {
+          window.stateHeld = true;
+          await held;
+          requestAnimationFrame(() => { window.listDelivered = true; });
+        }
+        return result;
+      }, request);
+    `);
+    await page.command("Page.navigate", { url: home.origin + "/locale?lang=en&next=" + encodeURIComponent(next) });
     await frame.waitFor(`(window.firstSession = document.querySelector(${JSON.stringify(link)}))?.checkVisibility()`, 30_000);
-    assert.equal(await frame.evaluate("window.firstSession.querySelector('.coding-session-title').textContent"), title);
+    assert.equal(await frame.evaluate("window.firstSession.textContent"), title);
     assert.equal(await frame.evaluate("!!document.querySelector('[data-coding-session] review')"), false);
-    assert.equal(await frame.evaluate("document.querySelectorAll('[data-coding-directory]').length"), 1);
-    assert.equal(await frame.evaluate("!!document.querySelector('[data-coding-files-face]')"), true);
     assert.equal(await page.evaluate("!!document.querySelector('[data-coding-workbench]')"), false);
-    await frame.click(link);
+    await frame.waitFor("window.stateHeld", 30_000);
+    const press = { ...await frame.point(link), button: "left", clickCount: 1 };
+    try {
+      await page.command("Input.dispatchMouseEvent", { type: "mousePressed", ...press });
+      assert.equal(await frame.evaluate("window.firstSession.matches(':active')"), true);
+      await frame.evaluate("window.releaseList()");
+      await frame.waitFor("window.listDelivered");
+      assert.equal(await frame.evaluate("window.firstSession.matches(':active')"), true, "the read must not interrupt the press");
+    } finally { await page.command("Input.dispatchMouseEvent", { type: "mouseReleased", ...press }); }
     await page.wait(CODING_OPEN, { timeoutMs: 30_000 });
-    await frame.waitFor(`document.querySelector(${JSON.stringify(link + '[aria-current=true] time')})?.title`, 30_000);
+    await frame.waitFor(`${CODING_ON_SHOW} === ${JSON.stringify(session.session_id)}`, 30_000);
     assert.equal(await frame.evaluate(`window.firstSession === document.querySelector(${JSON.stringify(link)})`), true,
-      "the first full directory refresh must preserve the row the person clicked");
+      "the first full read of the list must preserve the row the person clicked");
     // The way to a subtask's conversation is among the round's steps, under its step.
     const open = "[data-coding-process] [data-coding-child-conversation]";
     await frame.waitFor(`Boolean(document.querySelector('${open}'))`, 30_000);
@@ -130,40 +148,108 @@ test("129-2 Coding reopens a saved session and returns from its child conversati
 });
 
 // specs/product-experience-polish UXP-17: a conversation is a record of its own: ⌘/Ctrl- or middle-click opens it in a tab behind, once.
-test("⌘-click and middle-click open a conversation in a tab behind the one being read; a plain click goes to it", { timeout: 180_000 }, async t => {
-  const { page, frame, id, another } = await openConversation(t, () => cogniaModelResponse("好的。"));
+test("⌘-click and middle-click open a conversation in a tab behind the list; a plain click goes to it", { timeout: 180_000 }, async t => {
+  const { page, frame, another } = await openConversation(t, () => cogniaModelResponse("好的。"));
   const other = await another("Another one"), row = `document.querySelector('[data-coding-session="${other}"]')`;
   const tabs = () => page.evaluate<number>(`document.querySelectorAll('[data-titlebar-tabs] .tab-item[data-item-id="${other}"]').length`);
-  const reading = () => frame.evaluate<string | undefined>("document.querySelector('[data-coding-session][aria-current=true]')?.dataset.codingSession");
+  await frame.evaluate("document.querySelector('[data-coding-home-open]').click()");
   await page.evaluate("window.dispatchEvent(new Event('focus'))");
-  await frame.waitFor(row, 30_000);
+  await frame.waitFor(`${row} && ${CODING_ON_SHOW} === ""`, 30_000);
   assert.equal(await tabs(), 0);
   for (const [name, how] of [["click", { metaKey: true }], ["click", { ctrlKey: true }], ["auxclick", { button: 1 }]] as const) {
     await frame.evaluate(`${row}.dispatchEvent(new MouseEvent(${JSON.stringify(name)},${JSON.stringify({ bubbles: true, cancelable: true, ...how })}))`);
     await page.wait(`document.querySelector('[data-titlebar-tabs] .tab-item[data-item-id="${other}"]')`, { timeoutMs: 30_000 });
-    assert.deepEqual([await tabs(), await reading()], [1, id], "one tab behind, and the conversation being read stays");
+    assert.deepEqual([await tabs(), await frame.evaluate(CODING_ON_SHOW)], [1, ""], "one tab behind, and the list stays");
   }
   await frame.click(`[data-coding-session="${other}"]`, 1, "center", 30_000);
-  await frame.waitFor(`${row}?.getAttribute('aria-current')==='true'`, 30_000);
+  await frame.waitFor(`${CODING_ON_SHOW} === ${JSON.stringify(other)}`, 30_000);
   assert.equal(await tabs(), 1, "the tab already open is the one gone to");
 });
 
-test("a conversation moved to the right column still opens another from its list; another Coding opens beside the one being read", { timeout: 180_000 }, async t => {
+test("a conversation moved to the right column stays there while its list opens another in the main area; another Coding opens beside the one being read", { timeout: 180_000 }, async t => {
   const { page, frame, id, another, at } = await openConversation(t, () => cogniaModelResponse("好的。")), other = await another("Another one");
   const tab = (item: string) => `document.querySelector('[data-titlebar-tabs] .tab-item[data-item-id="${item}"]')`;
-  await page.evaluate("window.dispatchEvent(new Event('focus'))");
-  await frame.waitFor(`document.querySelector('[data-coding-session="${other}"]')`, 30_000);
   await page.evaluate(`(()=>{const node=${tab(id)},at=node.getBoundingClientRect();node.dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true,clientX:at.left+8,clientY:at.top+8}));})()`);
   const move = "[...document.querySelectorAll('[role=menuitem], .tab-menu button')].find(node=>node.checkVisibility()&&node.textContent.includes('移到右侧'))";
   await page.wait(move, { timeoutMs: 30_000 }); await page.evaluate(move + ".click()");
   const side = await at("[data-side-pane-tab]"), row = `[data-coding-session="${other}"]`;
   await side.waitFor("document.querySelector('[data-coding-workbench]')", 60_000);
-  await side.evaluate("document.querySelector('[data-coding-directory-back]')?.click()");
-  await side.waitFor(`document.querySelector('${row}')?.checkVisibility()`, 30_000);
-  await side.click(row, 1, "center", 30_000);
+  await side.waitFor("document.querySelector('[data-coding-home-open]')?.checkVisibility()", 30_000);
+  // The page takes the column's width: the one it had in the main area would leave most of it cut off.
+  assert.equal(await side.evaluate("innerWidth"), await page.evaluate(`document.querySelector('[data-side-pane-tab] iframe[data-plugin-frame]').parentElement.clientWidth`));
+  await side.evaluate("document.querySelector('[data-coding-home-open]').click()");
+  // The list is the plugin's own page: it opens in the main area, and the conversation beside it stays.
+  await frame.waitFor(`document.querySelector('${row}')?.checkVisibility()`, 30_000);
+  assert.equal(await side.evaluate(CODING_ON_SHOW), id);
+  await frame.click(row, 1, "center", 30_000);
   await page.wait(tab(other), { timeoutMs: 30_000 });
   // Beside, Coding opens as it starts: which conversation is then chosen there.
   await frame.waitFor("document.querySelector('[data-coding-open-beside]')", 60_000);
   await frame.evaluate("document.querySelector('[data-coding-open-beside]').click()");
   await page.wait("document.querySelectorAll('[data-tab-pane]').length===2", { timeoutMs: 30_000 });
+});
+
+test("Coding lets the person accept a retried helper on both sides of the conversation window", { timeout: 150_000 }, async t => {
+  let round = 0, retry = false;
+  const handed = new Set<number>();
+  const { home, id, open, start, another, frame } = await openConversation(t, request => {
+    if (!request.tools?.some(tool => tool.name === "delegate-work") && JSON.stringify(request.messages).includes("CHECK_REPORT")) {
+      return retry ? cogniaModelResponse("Report checked.")
+        : Response.json({ type: "error", error: { type: "invalid_request_error", message: "The first attempt was refused" } }, { status: 400 });
+    }
+    if ((round === 1 || round === SESSION_WINDOW + 1) && !handed.has(round)) {
+      handed.add(round);
+      return cogniaScriptedResponse({ name: "delegate-work", input: { subagent: {
+        instruction: "CHECK_REPORT part " + round, tools: ["read"], idempotencyKey: "report-" + round,
+      } } });
+    }
+    return cogniaModelResponse(("Report part " + round + ".\n").repeat(20));
+  });
+  // Read the first helper through the earlier page and the last through the ordinary refresh.
+  await open(await another("Elsewhere"));
+  const parents: AgentRunRef[] = [];
+  for (round = 1; round <= SESSION_WINDOW + 1; round++) {
+    const ref = await start("Review report part " + round);
+    assert.equal((await home.ended(ref)).phase, "completed");
+    if (handed.has(round)) parents.push(ref);
+  }
+  const session = "/api/plugins/" + CODING_PLUGIN_ID + "/sessions/" + id;
+  type Child = AgentSubagentConversation["child"] & { verdict?: { status: string } };
+  const readSession = () => home.call<{ subagents: { run_id: string; children: Child[] }[] }>(home.project.project_id, session);
+  const view = await readSession();
+  const children = parents.map(ref => view.body.subagents.find(group => group.run_id === ref.run_id)!.children[0]!);
+  assert.deepEqual(children.map(child => child.state), ["failed", "failed"]);
+  await open(id);
+  await frame.waitFor("document.querySelector('[data-coding-earlier]') || document.querySelectorAll('[data-coding-subagents] details[data-child] > summary').length >= 2", 30_000);
+  await frame.evaluate("document.querySelector('[data-coding-earlier]')?.click()", undefined, "person");
+  await frame.click("[data-coding-results-open]", 1, "center", 30_000);
+  retry = true;
+  for (const child of children.toReversed()) {
+    const row = '[data-coding-subagents] details[data-child="' + child.subagent_id + '"]';
+    await frame.click(row + " > summary", 1, "center", 30_000);
+    await frame.click(row + " > button:not([data-coding-child-conversation])", 1, "center", 30_000);
+    await frame.waitFor(`document.querySelector('${row} textarea[data-feedback]') && document.querySelector('${row} > button:not([data-coding-child-conversation]):enabled')`, 20_000);
+    const read = await home.call<AgentSubagentConversation>(home.project.project_id, session + "/runs/" + child.parent_run.run_id + "/subagents/" + child.subagent_id + "/conversation");
+    assert.equal(read.body.child.state, "completed");
+    assert.notEqual(read.body.child.child_run!.run_id, child.child_run!.run_id);
+    const heading = `document.querySelector('${row} > summary')?.textContent`, done = await frame.evaluate(heading);
+    // The Host records the verdict, but the reply for the older round never reaches the page.
+    if (child === children[0]) await frame.evaluate(`(() => {
+      const send = window.molisWorkRequest;
+      window.molisWorkRequest = Object.assign(async (url, options) => {
+        const result = await send(url, options);
+        if (options?.body?.action === "accepted") {
+          window.molisWorkRequest = send;
+          window.lostVerdict = true;
+          throw new Error("The verdict response was lost.");
+        }
+        return result;
+      }, send);
+    })()`);
+    await frame.click(row + " > button:not([data-coding-child-conversation])", 1, "center", 30_000);
+    await frame.waitFor(`${heading} && ${heading} !== ${JSON.stringify(done)}`, 20_000);
+    const result = (await readSession()).body.subagents.find(group => group.run_id === child.parent_run.run_id);
+    assert.equal(result?.children.find(one => one.subagent_id === child.subagent_id)?.verdict?.status, "accepted");
+  }
+  assert.equal(await frame.evaluate("window.lostVerdict"), true);
 });

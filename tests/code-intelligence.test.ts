@@ -1,3 +1,4 @@
+import { codingWithChild } from "./fixtures/coding-child.js";
 import { offeredChild } from "./fixtures/agent-prompts.js";
 // Code intelligence on the Host side (specs/coding-plugin/next-requirements.md A4/A4-1，用户 2026-11-12 定宿主侧):
 // the executor behind the official coding pack's `coding.find-symbol`，按文件类型按需起语言服务器、会话结束关闭。
@@ -136,7 +137,7 @@ test("A4-1 只读本轮的目录；没有登记的服务器就明确拒绝", { t
 });
 
 test("A4-1 可选的 language-servers.json 写坏了：只关代码智能并说明原因，不打死 Agent", async () => {
-  const { codeIntelligenceConfig } = await import("@molis-ai/molis-work-app-local-host");
+  const { codeIntelligenceConfig } = await import("@molis-ai/molis-work-app-local-host/testing");
   const dir = mkdtempSync(join(tmpdir(), "molis-language-servers-broken-"));
   try {
     // No file: the built-in servers found on this machine still answer (A4-2, batch 35); nothing is downloaded.
@@ -269,15 +270,12 @@ test("A4-1 软链根目录归一相对路径，目录外 URI 只报文件名不�
   }
 });
 
-test("A4-1 Coding 全部 6 个主角色开放 find-symbol，目录模式子角色沿系统工具上限不挂会话包工具且分派不升级越界", { timeout: 45_000 }, async (t) => {
-  for (const roleId of ["reader", "planner", "reviewer", "writers", "builder", "writer"]) {
+test("A4-1 Coding 全部 5 个主角色开放 find-symbol，目录模式子角色沿系统工具上限不挂会话包工具且分派不升级越界", { timeout: 45_000 }, async (t) => {
+  for (const roleId of ["reader", "planner", "reviewer", "builder"]) {
     const role = codingAgentManifest.roles.find((entry) => entry.role_id === roleId);
     assert.ok(role?.host_tools?.includes("find-symbol"), `${roleId} declares find-symbol`);
   }
-  const childRoles = codingAgentManifest.subagents?.roles ?? [];
-  for (const childId of ["coding-reviewer", "coding-builder"]) {
-    assert.equal(childRoles.find((entry) => entry.role_id === childId)?.host_tools?.includes("find-symbol"), false, `${childId} stays within system tools`);
-  }
+  assert.equal(codingAgentManifest.subagents, undefined, "it declares no child role of its own");
 
   const home = workspace();
   const runtimeDir = mkdtempSync(join(tmpdir(), "molis-coding-child-symbol-"));
@@ -330,12 +328,12 @@ test("A4-1 Coding 全部 6 个主角色开放 find-symbol，目录模式子角�
     if (parentStep === 5) return callTool(symbolTool, { path: "src/a.ts", symbol: "greet" }, "parent-sym-1");
     if (parentStep === 6) {
       parentSymbolResult = JSON.stringify(body.messages);
-      const reviewer = offeredChild(body.system, tools => tools.includes("run-command"));
-      assert.ok(reviewer, "the reviewer's character ref is published in the system prompt");
+      const checker = offeredChild(body.system, tools => tools.includes("run-command"));
+      assert.ok(checker, "the child's character ref is published in the system prompt");
       return callTool("dispatch-subagent", {
         instruction: "CHILD_READ_CHECK: inspect src/a.ts.",
         tools: ["read"],
-        character: reviewer,
+        character: checker,
         idempotencyKey: "child-check",
         maxTurns: 2,
       }, "parent-dispatch-1");
@@ -360,7 +358,7 @@ test("A4-1 Coding 全部 6 个主角色开放 find-symbol，目录模式子角�
     const directory = { canonical_path: home.root, realpath_verified: true };
     const session = await adapter.createSession({ ...owner, title: "Parent symbol + child" });
     const handle = await host.start("prologue", { ...owner, session, directory, role_id: "builder", task: "Locate greet and dispatch a child." }, {
-      manifest: codingAgentManifest,
+      manifest: codingWithChild(),
       prompts: codingPrompts,
       authorizedDirectories: [home.root],
     });
@@ -558,5 +556,73 @@ test("M5 语言服务器：无默认 15s 请求墙钟，AbortSignal 仅取消在
     try { directChild.kill("SIGKILL"); } catch { /* already exited */ }
     await intelligence.close();
     home.close();
+  }
+});
+
+test("P1-10: LspClient.close() bails out immediately when server exits on shutdown and clears fallback timer on exit", { timeout: 15_000 }, async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "molis-lsp-fast-exit-"));
+  const script = join(dir, "fast-exit-lsp.mjs");
+  writeFileSync(script, [
+    'const mode = process.argv[2];',
+    'const send = (msg) => { const b = Buffer.from(JSON.stringify({ jsonrpc: "2.0", ...msg }), "utf8"); process.stdout.write(`Content-Length: ${b.length}\\r\\n\\r\\n`); process.stdout.write(b); };',
+    'let buf = Buffer.alloc(0);',
+    'process.stdin.on("data", (chunk) => {',
+    '  buf = Buffer.concat([buf, chunk]);',
+    '  for (;;) {',
+    '    const end = buf.indexOf("\\r\\n\\r\\n");',
+    '    if (end < 0) return;',
+    '    const len = Number(/Content-Length: (\\d+)/i.exec(buf.subarray(0, end).toString("ascii"))?.[1]);',
+    '    const start = end + 4;',
+    '    if (buf.length < start + len) return;',
+    '    const msg = JSON.parse(buf.subarray(start, start + len).toString("utf8"));',
+    '    buf = buf.subarray(start + len);',
+    '    if (msg.method === "initialize") { send({ id: msg.id, result: { capabilities: {} } }); continue; }',
+    '    if (msg.method === "shutdown") {',
+    '      if (mode === "exit-on-shutdown") process.exit(0);',
+    '      send({ id: msg.id, result: null });',
+    '      if (mode === "reply-then-exit") process.exit(0);',
+    '      continue;',
+    '    }',
+    '    if (msg.method === "exit") process.exit(0);',
+    '  }',
+    '});',
+  ].join("\n"));
+
+  const activeTimeouts = () => process.getActiveResourcesInfo().filter((resource) => resource === "Timeout").length;
+  const startServer = async (mode: string) => {
+    const child = spawn(process.execPath, [script, mode], { cwd: dir, stdio: ["pipe", "pipe", "pipe"] });
+    const client = connectLanguageServer(child, 5_000);
+    await client.request("initialize", { processId: null, rootUri: null, capabilities: {} });
+    return { child, client };
+  };
+
+  try {
+    for (const mode of ["exit-on-shutdown", "reply-then-exit", "exit-on-exit"]) {
+      const { child, client } = await startServer(mode);
+      try {
+        const before = activeTimeouts();
+        const startedAt = performance.now();
+        await client.close();
+        const elapsedMs = performance.now() - startedAt;
+        assert.equal(client.alive, false, `${mode}: client must be marked dead after close`);
+        assert.ok(elapsedMs < 500, `${mode}: close() hung for ${elapsedMs.toFixed(1)}ms instead of bailing out immediately`);
+        assert.ok(activeTimeouts() <= before, `${mode}: close() leaked Timeout handles (${before} -> ${activeTimeouts()})`);
+      } finally {
+        try { child.kill("SIGKILL"); } catch { /* already exited */ }
+      }
+    }
+
+    // Deterministic check under frozen timers: close() resolves on OS exit without ever firing the 1500ms fallback timer.
+    const { child, client } = await startServer("exit-on-shutdown");
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    try {
+      await client.close();
+      assert.equal(client.alive, false);
+    } finally {
+      t.mock.timers.reset();
+      try { child.kill("SIGKILL"); } catch { /* already exited */ }
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
   }
 });

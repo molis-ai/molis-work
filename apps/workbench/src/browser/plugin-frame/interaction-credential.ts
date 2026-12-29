@@ -18,6 +18,8 @@ export interface FrameInteractionGate {
   readonly claimSecret: string;
   /** Verify and consume a parent-issued single-use credential (never falls back to parent userActivation). */
   consume: FrameGestureCheck;
+  /** A press inside the frame that nothing has used yet, however long ago: it allows one question on the shell's own card, never an act. */
+  takeUnusedPress(): boolean;
   /** Handle a child's authenticated `interaction-claim` after verifying frame focus and bootstrap secret. */
   onClaim(secret?: unknown, claimId?: unknown): void;
   /** Immediately revoke any outstanding credential for this frame. */
@@ -83,7 +85,7 @@ export function createFrameInteractionGate(options: {
   let lastMintedPointerEnterAt = 0;
   let deferredClaim: { readonly claimId: string; readonly expiresAt: number } | null = null, mintedAt = -Infinity;
   /** The active credential is for a press inside the frame, not for the focus that entered it. */
-  let fromPress = false;
+  let fromPress = false, unusedPress = false;
 
   const isFrameLive = () => scope.alive && scope.visible && !frame.hidden && frame.isConnected;
   const hasParentActivation = () => Boolean(navigator.userActivation?.isActive);
@@ -98,6 +100,7 @@ export function createFrameInteractionGate(options: {
     if (!isFrameLive()) return;
     deferredClaim = null;
     fromPress = press;
+    unusedPress ||= press;
     mintedAt = now();
     const issued = issuer.issue(claimId !== undefined ? { claimId } : undefined);
     port.postMessage({
@@ -159,14 +162,14 @@ export function createFrameInteractionGate(options: {
       if (checkOptions?.requireFocus && document.activeElement !== frame) return false;
       if (credential !== undefined) {
         if ((fromPress || !checkOptions?.requirePress) && issuer.consume(credential)) {
-          deferredClaim = null;
+          deferredClaim = null; unusedPress = false;
           return true;
         }
         if (document.activeElement === frame && typeof credential === "string"
           && credential.startsWith(INTERACTION_CLAIM_PREFIX)) {
           const claimId = credential.slice(INTERACTION_CLAIM_PREFIX.length);
           if (deferredClaim && now() <= deferredClaim.expiresAt && deferredClaim.claimId === claimId) {
-            deferredClaim = null;
+            deferredClaim = null; unusedPress = false;
             issuer.revokeAll();
             return true;
           }
@@ -174,6 +177,11 @@ export function createFrameInteractionGate(options: {
         return false;
       }
       return false;
+    },
+    takeUnusedPress(): boolean {
+      const unused = unusedPress;
+      unusedPress = false;
+      return unused;
     },
     onClaim(secret?: unknown, claimId?: unknown): void {
       if (!isFrameLive()) return;
@@ -188,7 +196,7 @@ export function createFrameInteractionGate(options: {
       }
       deferredClaim = null;
       // The child's secret came with a trusted press or key: whichever credential stands for it now is a press.
-      fromPress = true;
+      fromPress = unusedPress = true;
       if (issuer.hasActive()) {
         // Parent may have preemptively minted an unbound token on pointerdown/blur before the child's
         // async reply arrived; attach the child's correlated claimId without extending TTL or stockpiling.

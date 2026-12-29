@@ -15,13 +15,18 @@ export interface WorkspaceFileQuery {
    * `services.actions`): the person, the Agent, workflows, MCP clients and a generated
    * (sandbox) plugin, which calls as the plugin audience without that identity, are all refused.
    */
-  kind: "directory" | "text" | "bytes";
-  /** Optional byte budget for this caller's single file read. */
+  /**
+   * `text` is the file's own UTF-8 text, exact enough to write back. `words` is what the file says, for reading alone: a text in whatever encoding
+   * it was saved, or the words the platform's document reader finds in a PDF or an Office file (scanned pages recognized).
+   */
+  kind: "directory" | "text" | "words" | "bytes";
+  /** Optional byte budget for this caller's single file read; a document read for its words has the document reader's own. */
   max_bytes?: number;
 }
 export type WorkspaceFileResult =
   | { outcome: "directory"; entries: readonly { name: string; path: readonly string[]; kind: "file" | "directory" | "other" }[]; truncated: boolean }
-  | { outcome: "text"; text: string; fingerprint: string; mode?: GitFileMode }
+  /** Only for `words`: `truncated`, the document says more than was read out of it; `issues`, how it was read and what is missing, in the reader's language. */
+  | { outcome: "text"; text: string; fingerprint: string; mode?: GitFileMode; truncated?: true; issues?: readonly string[] }
   /** The file's bytes, base64. */
   | { outcome: "bytes"; data: string; bytes: number; fingerprint: string }
   | { outcome: "too-large"; bytes: number; limit: number }
@@ -162,16 +167,6 @@ export function resolveWorkspaceFileSubject(subject: { id: string }, directories
 /** Display only. Never feed this back into anything that resolves a path. */
 export function pathLabel(path: readonly string[]): string {
   return path.join("/");
-}
-
-/**
- * Identity for map keys and comparisons.
- *
- * The separator is a newline, which `parseFilePath` refuses inside a segment,
- * so two different paths can never collide on one key.
- */
-export function pathKey(path: readonly string[]): string {
-  return path.join("\n");
 }
 
 /* ------------------------------------------------------------------ *
@@ -403,8 +398,7 @@ export interface CodingFileChange {
   added_lines: number;
   removed_lines: number;
   /**
-   * Original immutable review text. Multiple edits to one path stay separate. A file a subtask brought back is the approved and
-   * confirmed integration of its result: its texts are that file's before and after there; a `deleted` file's `after_text` is empty.
+   * Original immutable review text. Multiple edits to one path stay separate. A `deleted` file's `after_text` is empty.
    */
   review: {
     review_id: string;
@@ -429,8 +423,8 @@ export interface CodingChangeSet {
   applied: boolean;
   origin: { session_id: string; runtime_session_id: string; workspace_id: string; workspace_name: string };
   /**
-   * This set covers original text reviews, and the files a confirmed integration of this round's subtasks brought back (added,
-   * modified or deleted); commands and external effects are separate receipts, and what they may have changed stays unlisted.
+   * This set covers original text reviews; commands and external effects are separate receipts, and what they may have changed
+   * stays unlisted.
    */
   coverage: "text-reviews";
 }
@@ -440,15 +434,15 @@ export function parseCodingChangeSet(value: unknown): CodingChangeSet {
     || typeof value.run_id !== "string" || !value.run_id || typeof value.applied !== "boolean"
     || !Array.isArray(value.files)) throw workspaceArtifactErrors.invalid_payload("Invalid frozen change set", { key: "common.error.invalid" });
   const files = value.files.map((file): CodingFileChange => {
-    if (!isRecord(file) || typeof file.path !== "string" || !["added", "modified", "deleted"].includes(String(file.kind))
+    if (!isRecord(file) || typeof file.path !== "string" || typeof file.kind !== "string" || !["added", "modified", "deleted"].includes(file.kind)
       || !Number.isSafeInteger(file.added_lines) || Number(file.added_lines) < 0
       || !Number.isSafeInteger(file.removed_lines) || Number(file.removed_lines) < 0) throw workspaceArtifactErrors.invalid_payload("Invalid frozen file change", { key: "common.error.invalid" });
     parseFilePath(file.path.split("/"));
     const review = file.review;
     if (!isRecord(review) || typeof review.review_id !== "string" || !review.review_id
       || !(review.before_text === null || typeof review.before_text === "string") || typeof review.after_text !== "string"
-      || !["pending", "approved", "rejected", "cancelled"].includes(String(review.decision))
-      || !["applied", "failed", "unknown", "not-applied"].includes(String(review.execution))) throw workspaceArtifactErrors.invalid_payload("Invalid original file review", { key: "common.error.invalid" });
+      || typeof review.decision !== "string" || !["pending", "approved", "rejected", "cancelled"].includes(review.decision)
+      || typeof review.execution !== "string" || !["applied", "failed", "unknown", "not-applied"].includes(review.execution)) throw workspaceArtifactErrors.invalid_payload("Invalid original file review", { key: "common.error.invalid" });
     return structuredClone(file) as unknown as CodingFileChange;
   });
   const origin = value.origin;
@@ -489,10 +483,10 @@ export const workspaceReadActions = {
       }, required: ["workspace_id", "path"] }), ["plugin"]),
   } as ActionDefinition<{ workspace_id: string; path: readonly string[] }, WorkspaceSymbols>,
   file: { capability_id: "projects.workspace.files.read", operation: "query",
-    action: /* @__PURE__ */ workspaceRead("Read a project workspace file", "List a directory or read text in a linked project workspace using a relative path. Use kind=directory or text. Whole-file bytes for image or PDF previews require a host-run plugin with workspace:read. People, built-in agents, workflows, MCP clients and generated sandbox plugins receive actions.forbidden for bytes. Read only.",
+    action: /* @__PURE__ */ workspaceRead("Read a project workspace file", "List a directory or read a file in a linked project workspace using a relative path. Use kind=directory, kind=text for a UTF-8 text file, or kind=words for what a PDF, an Office file or a text in another encoding says. Whole-file bytes for image or PDF previews require a host-run plugin with workspace:read. People, built-in agents, workflows, MCP clients and generated sandbox plugins receive actions.forbidden for bytes. Read only.",
       /* @__PURE__ */ inputSchemaFor<WorkspaceFileQuery>()({ type: "object", properties: { workspace_id: { type: "string", minLength: 1, title: "Working folder" }, path: { type: "array", items: { type: "string", minLength: 1 }, maxItems: 256, title: "Path" },
         max_bytes: { type: "integer", minimum: 0, maximum: Number.MAX_SAFE_INTEGER },
-        kind: { enum: ["directory", "text", "bytes"], title: "Read a directory, text or a whole file. Only host-run plugins may request bytes." } }, required: ["workspace_id", "path", "kind"] })),
+        kind: { enum: ["directory", "text", "words", "bytes"], title: "Read a directory, a UTF-8 text, the words of any document, or a whole file. Only host-run plugins may request bytes." } }, required: ["workspace_id", "path", "kind"] })),
   } as ActionDefinition<WorkspaceFileQuery, WorkspaceFileResult>,
 } as const;
 

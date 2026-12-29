@@ -30,9 +30,9 @@ test("a push that failed on Git's page is among the notifications, opens the bra
   await frame.waitFor("document.querySelector('[data-git-failed]')?.checkVisibility()", 30_000);
   await shot("1-on-the-page");
   await list();
-  await browser.waitFor(`${notices}.some(text => text.includes("「main」没有推上去"))`, 30_000);
+  await browser.waitFor(`${notices}.some(text => text.includes("「main」推送失败"))`, 30_000);
   const [said] = (await browser.evaluate<string[]>(notices)).filter(text => text.includes("main"));
-  assert.match(said!, /origin 没有接受这次推送/u);
+  assert.match(said!, /origin 拒绝了本次推送/u);
   assert.doesNotMatch(said!, /SECRET-LINE/u);
   assert.equal(await browser.evaluate("document.querySelector('.notice-banner') !== null"), false, "no banner over the page it failed on");
   await shot("2-in-the-list");

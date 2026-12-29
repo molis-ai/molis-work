@@ -7,7 +7,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { definePluginSyncErrors, syncFailureCode, syncReasonText, manifestAdvisories, parsePluginManifest, parsePluginSyncDeclaration, expandPluginSyncSelection } from "@molis-ai/molis-work-plugin-sdk";
+import { definePluginSyncErrors, syncFailureCode, syncReasonText, manifestAdvisories, parsePluginManifest, parsePluginSyncDeclaration } from "@molis-ai/molis-work-plugin-sdk";
 import {parseSpaceSyncPolicy,parseSyncRound,validateProjectReplicaJournal,validateSyncSections,createProjectReplicaJournal} from "@molis-ai/molis-work-module-sync-replication";
 import { ensureStorageSpace, personalStorageSpace } from "@molis-ai/molis-work-storage";
 import { partitionLibraryFile } from "./fixtures/plugin-home-stores.js";
@@ -50,9 +50,7 @@ test("sync declarations are optional, validated, immutable and dependency-aware"
     { id: "attachments", title: "附件", schema_version: 1, requires: [] },
     { id: "history", title: "历史", schema_version: 1, requires: [] },
   ] };
-  assert.deepEqual(expandPluginSyncSelection(declaration, ["documents"]), ["attachments", "documents"]);
-  assert.deepEqual(expandPluginSyncSelection(declaration, []), []);
-  assert.throws(() => expandPluginSyncSelection(declaration, ["unknown"]), hasCode("sync.invalid"));
+  assert.throws(() => parsePluginSyncDeclaration({ ...declaration, collections: [{ ...declaration.collections[0], requires: ["unknown"] }] }), hasCode("sync.invalid"));
   assert.ok(Object.isFrozen(parsePluginSyncDeclaration(declaration).collections));
   // Rejected → allowed (decision 70: no strict-key lock, no install refusal on non-safety grounds). Unknown keys install,
   // are left out of the parsed result, and are named by a build-time advisory instead; cascade_children is one of them.

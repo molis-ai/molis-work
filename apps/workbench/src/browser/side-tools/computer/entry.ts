@@ -340,12 +340,12 @@ function mountComputer() {
   const say = (text: string) => {
     if (live) live.textContent = text || "";
   };
-  const sayError = (error: unknown) => {
+  const sayError = (error: unknown, fallback?: string) => {
     if (live)
       molisWorkRequest.show(
         live,
         error,
-        readText("workbench.side-panel-computer.computer-helper-unavailable-right-now"),
+        fallback ?? readText("workbench.side-panel-computer.computer-helper-unavailable-right-now"),
       );
   };
   const visible = () => shown && document.visibilityState === "visible";
@@ -376,6 +376,7 @@ function mountComputer() {
     const target = event.target as Element;
     const review = target.closest<HTMLElement>("[data-computer-review]");
     if (review) {
+      if (!event.isTrusted) return;
       if (review.dataset.computerReview === "approve-once") void decide("approve", { lifespan: "once" });
       else if (review.dataset.computerReview === "approve-permanent") void decide("approve", { remember: "permanent" });
       else void decide("reject");

@@ -13,7 +13,7 @@ function failed(script: HTMLScriptElement) {
   }
 }
 
-// The task picker may already have brought in the role bundle without its terminal.
+// The role bundle can be on the page already, without its terminal.
 function load() {
   if (!document.querySelector("[data-characters]")) return;
   if (!("molisPageTerminal" in globalThis) && !document.querySelector('script[src$="/desktop/pty-client.js"]')) {

@@ -9,7 +9,7 @@ import {
   type ActionProviderRegistration,
   type ActionReference,
 } from "@molis-ai/molis-work-contracts/platform/actions";
-import { assertDirectLocalPerson } from "@molis-ai/molis-work-plugin-sdk";
+import { assertDirectLocalPerson, createKeyedQueue } from "@molis-ai/molis-work-plugin-sdk";
 import {
   EVALUATION_PROVIDER_ID,
   evaluationActions,
@@ -38,7 +38,7 @@ import {
 import { OBSERVATION_SERVICE_PREFIXES } from "@molis-ai/molis-work-contracts/services/observation";
 import { defineAction } from "@molis-ai/molis-work-plugin-sdk";
 import { forgetHomeProject } from "@molis-ai/molis-work-storage";
-import { EVALUATION_BANK, EVALUATION_BANK_TITLES } from "./bank/index.js";
+import { EVALUATION_BANK, EVALUATION_BANK_EXPECTATION_TEXTS, EVALUATION_BANK_TITLES } from "./bank/index.js";
 import { compareEvaluationRuns, scoreExperiment, summarizeEvaluationMetrics } from "./comparison-and-metrics.js";
 import {
   assertEvaluationUse,
@@ -189,14 +189,14 @@ async function commitWithHold<T>(
 export class EvaluationService {
   private readonly store: EvaluationStore;
   private readonly collectingRuns = new Set<EvaluationSampleView>();
-  private readonly sampleWrites = new Map<string, Promise<void>>();
+  private readonly sampleWrites = createKeyedQueue();
   private readonly scenarios = new Map<string, EvaluationReplayScenario>();
   private readonly rounds: EvaluationRounds;
 
   constructor(private readonly options: EvaluationServiceOptions) {
     this.store = new EvaluationStore(options.home);
     this.rounds = new EvaluationRounds({
-      store: this.store, bank: EVALUATION_BANK, titles: EVALUATION_BANK_TITLES, bench: () => options.bench?.(),
+      store: this.store, bank: EVALUATION_BANK, titles: EVALUATION_BANK_TITLES, expectationTexts: EVALUATION_BANK_EXPECTATION_TEXTS, bench: () => options.bench?.(),
       nowIso: () => this.nowIso(), platformVersion: () => options.platformVersion ?? "unknown",
       doQuestion: async (input, signal) => {
         if (!options.person) throw evaluationErrors.bench_unavailable("No one to do a round for", { key: "workbench.evaluation.error.bench-unavailable" });
@@ -215,13 +215,7 @@ export class EvaluationService {
   private nowIso(): string { return (this.options.now ? this.options.now() : new Date()).toISOString(); }
 
   /** A sample can be deleted while a replay is collecting evidence. Serialize only its final writes. */
-  private async writeSample<T>(id: string, operation: () => Promise<T>): Promise<T> {
-    const next = (this.sampleWrites.get(id) ?? Promise.resolve()).then(operation);
-    const settled = next.then(() => {}, () => {});
-    this.sampleWrites.set(id, settled);
-    try { return await next; }
-    finally { if (this.sampleWrites.get(id) === settled) this.sampleWrites.delete(id); }
-  }
+  private writeSample<T>(id: string, operation: () => Promise<T>): Promise<T> { return this.sampleWrites.run(id, operation); }
 
   async putSample(caller: ActionExecutionContext, input: EvaluationSampleInput): Promise<EvaluationSamplePutOutput> {
     assertPersonCaller(caller);
@@ -312,11 +306,12 @@ export class EvaluationService {
   /** Scored once, from what the runs hold now: later clean-up or a new judge does not change what this change was decided on. */
   async recordExperiment(caller: ActionExecutionContext, input: EvaluationExperimentRecordInput): Promise<EvaluationExperimentView> {
     assertPersonCaller(caller);
-    const score = scoreExperiment(this.store.getRuns(input.baseline_run_ids), this.store.getRuns(input.candidate_run_ids));
+    const baseline_run_ids = [...new Set(input.baseline_run_ids)], candidate_run_ids = [...new Set(input.candidate_run_ids)];
+    const score = scoreExperiment(this.store.getRuns(baseline_run_ids), this.store.getRuns(candidate_run_ids));
     await confirmCaller(caller);
     const view: EvaluationExperimentView = {
       experiment_id: `evalexp-${randomUUID()}`, title: input.title, hypothesis: input.hypothesis, changes: input.changes, project_id: input.project_id ?? null,
-      baseline_run_ids: input.baseline_run_ids, candidate_run_ids: input.candidate_run_ids, ...score, decision: "undecided", created_at: this.nowIso(),
+      baseline_run_ids, candidate_run_ids, ...score, decision: "undecided", created_at: this.nowIso(),
     };
     this.store.putExperiment(view);
     return view;

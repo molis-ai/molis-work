@@ -5,7 +5,7 @@ import { openGoalBrowser } from "./fixtures/goal-browser.js";
 import { recordingTextModel } from "./fixtures/recording-text-model.js";
 import { roundSourceTexts } from "./fixtures/round-parts.js";
 import type { AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
-import { assistantStepRow } from "@molis-ai/molis-work-app-local-host";
+import { assistantStepRow } from "@molis-ai/molis-work-app-local-host/testing";
 import { assistantTextHtml } from "@molis-ai/molis-work-app-workbench";
 import { pageText } from "./fixtures/page-text.js";
 import { replayWork } from "./fixtures/assistant-stream-replay.js";
@@ -116,9 +116,22 @@ test("CUI-11/19: two identically named originals remain distinct, return to the 
     const before = await evaluate<number>("selected.getBoundingClientRect().top");
     await click(dialog + " button:last-child");
     await waitFor(`${look(passage)}?.textContent === ${JSON.stringify(line)} && document.activeElement === ${look(back)}`);
-    assert.equal(await evaluate(`(() => { const target = ${look(passage)}, box = ${look("[data-side-files-body]")}.getBoundingClientRect();
-      const r = target.getBoundingClientRect(); return r.top >= box.top && r.top < box.bottom && r.right > 0
-        && target.contains(document.elementFromPoint(r.left + 3, r.top + r.height / 2)); })()`), true);
+    // The reader centers the passage on the next frame. An inline highlight can wrap: the centre of
+    // its union rectangle may be line spacing, so check the actual text on every line.
+    const highlight = await evaluate<{ hits: boolean[]; unionHit: boolean; lines: number[][] }>(`new Promise(resolve => requestAnimationFrame(() => {
+      const target = ${look(passage)}, box = ${look("[data-side-files-body]")}.getBoundingClientRect();
+      const hit = r => target.contains(document.elementFromPoint(r.left + Math.min(3, r.width / 2), r.top + r.height / 2));
+      const rows = [...target.getClientRects()].filter(r => r.width && r.height);
+      resolve({
+        unionHit: hit(target.getBoundingClientRect()),
+        lines: rows.map(r => [r.left, r.top, r.right, r.bottom]),
+        hits: rows.map(r => r.left >= Math.max(0, box.left) && r.right <= Math.min(innerWidth, box.right) &&
+          r.top >= Math.max(0, box.top) && r.bottom <= Math.min(innerHeight, box.bottom) && hit(r) &&
+          target.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)))
+      });
+    }))`);
+    t.diagnostic(`citation ${width}: ${JSON.stringify(highlight)}`);
+    assert.ok(highlight.hits.length > 0 && highlight.hits.every(Boolean), "each highlighted line is visible and reachable");
     assert.equal(await evaluate(`(() => { const input = ${look(input)}, r = input.getBoundingClientRect();
       return input.contains(document.elementFromPoint(r.left + 12, r.top + r.height / 2)); })()`), true);
     if (width === 1440) {

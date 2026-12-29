@@ -5,7 +5,7 @@ import test from "node:test";
 import { ActionError, defineFragmentOffersAction, type ActionView, type FragmentOfferChoice } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { SurfaceFocus, SurfaceLanding } from "@molis-ai/molis-work-contracts/services/contextual";
 import { fragmentCandidates, judgmentState } from "../apps/local-host/dist/contextual/ranking.js";
-import { createContextualJudgmentService, readJudgeRequest, readLanding } from "@molis-ai/molis-work-app-local-host";
+import { createContextualJudgmentService, readJudgeRequest, readLanding } from "@molis-ai/molis-work-app-local-host/testing";
 
 /** W1-3 (context-program §18): where the thing in hand is, where it can be put, and what the Host reads of both. */
 const focusBody = (over: Record<string, unknown> = {}) => ({

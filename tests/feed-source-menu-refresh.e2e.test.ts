@@ -1,6 +1,6 @@
 import { copyTabBeside, openGlobalSearch } from "./fixtures/workbench-bar.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
-import { molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
+import { molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host/testing";
 import { searchActions } from "@molis-ai/molis-work-contracts/services/search";
 import { observePageRefresh } from "./fixtures/plugin-frame-browser.js";
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
@@ -41,7 +41,10 @@ async function page(b: Browser, t: TestContext, width = 390, height = 640) {
   b.observePageClient(builtinPluginUuid("feed"), `window.t403Reads={total:0,pending:0,holdNext:false,held:false};
     ${observePageRefresh}
       t403Reads.host=host;const read=host.view.readData;host.view.readData=async(...args)=>{
-        const hold=t403Reads.holdNext;t403Reads.holdNext=false;t403Reads.total++;t403Reads.pending++;
+        const item=t403Reads.holdItem && !args[0]?.object && JSON.parse(args[0]?.input?.filter || "{}").item_id;
+        const hold=t403Reads.holdNext || (item && item===t403Reads.holdItem);
+        if(hold){t403Reads.holdNext=false;t403Reads.holdItem=null;t403Reads.heldItem=item;}
+        t403Reads.total++;t403Reads.pending++;
         const released=hold?new Promise(resolve=>t403Reads.release=resolve):null;
         try{const page=await read(...args);if(hold){t403Reads.held=true;await released;}return page;}
         finally{t403Reads.pending--;if(hold){t403Reads.held=false;t403Reads.release=null;}}
@@ -202,7 +205,7 @@ for (const plugin of ['feed', 'inbox'] as const) {
   test(`${plugin} keeps its list after a failed refresh, reports the error and can refresh again`, async t => {
     const b = await browser(t), id = builtinPluginUuid(plugin);
     const frame = await pluginFrameBrowser(t, b, id);
-    const selector = plugin === 'feed' ? '[data-feed-column]' : '[data-inbox-list]';
+    const selector = plugin === 'feed' ? '[data-feed-list]' : '[data-inbox-list]';
     b.observePageClient(id, `${observePageRefresh}
       const read = host.view.readData;
       window.failRead = false;
@@ -418,7 +421,10 @@ test('91B-0b a spark opened beside Feed shows the requested body on first mount 
   await right.waitFor(editor);
   await b.reloadPage();
   await right.waitFor(editor);
+  // The two frames mount independently after a reload. Check both once Feed is ready too.
+  await child(b).clientReady();
   assert.equal(await child(b).evaluate("document.querySelector('[data-feed-search]')?.checkVisibility()"), true);
+  assert.equal(await right.evaluate(editor), true);
 });
 
 test('T405-17B5-UI-01: a real Feed refresh preserves retained menu focus and never takes focus back from the owner', { timeout: 120_000 }, async t => {
@@ -567,8 +573,328 @@ async function sourceArticle(b: Browser, name: string, title = name) {
   const { source } = await service.register({ kind: "web_query", query: name, name });
   const { item } = service.feed.ingestItem({ source, externalId: name, title, summary: name, body: name,
     occurredAt: new Date().toISOString(), attention: false });
-  return { name, source: source.source_id, item: item.item_id };
+  return { name, source: source.source_id, item: item.item_id, record: source };
 }
+
+test("Feed keeps actions above a long read, and moves one command into More when the pane narrows", { timeout: 90_000 }, async t => {
+  const b = await browser(t);
+  const service = createLocalFeedSourceService(b.store.db, b.projectId!);
+  const { source } = await service.register({ kind: "web_query", query: "运输安排", name: "展务组" });
+  const body = ["取件", "装卸", "签收"].map(part =>
+    "## " + part + "\n\n" + Array.from({ length: 20 }, (_, i) => part + "时核对第 " + (i + 1) + " 箱的运单编号。").join("\n\n")).join("\n\n");
+  const { item } = service.feed.ingestItem({ source, externalId: "long", title: "运输与交接", summary: "", body, occurredAt: new Date().toISOString(), attention: false });
+  await page(b, t, 1440, 880);
+  const view = child(b);
+  await view.click(`[data-feed-entry-id="${item.item_id}"]`);
+  const article = `[data-feed-detail="${item.item_id}"]`, find = (selector: string) => `document.querySelector('${article} ${selector}')`;
+  const more = "[data-feed-more] > summary", save = "[data-feed-action=save]", inbox = "[data-feed-action=inbox]";
+  await view.waitFor(`t403Reads.pending===0 && document.querySelector('${article}')?.dataset.feedDetailRead==='read' && ${find(inbox)}?.checkVisibility() && ${find(".mw-reading-index__toggle")}?.checkVisibility()`);
+  await view.click(`${article} .mw-reading-index__toggle`);
+  await view.click(`${article} .mw-reading-index__list button:nth-child(3)`);
+  await view.waitFor(`document.activeElement.textContent === '装卸' && document.activeElement.closest('[data-feed-item-slot]').scrollTop > 0`);
+  assert.ok(await view.evaluate(`document.activeElement.getBoundingClientRect().top >= ${find(".feed-reader-bar")}.getBoundingClientRect().bottom`), "the bar doesn't cover the selected section");
+  for (const width of [600, 500, 390]) {
+    await b.setViewport(width, 760, false);
+    await view.waitFor(`innerWidth <= ${width} && ${find(save)}?.checkVisibility() && ${find(more)}?.checkVisibility()`);
+    if (width === 500) {
+      assert.ok(await view.evaluate(`(() => {
+        const back = ${find("[data-feed-collapse]")};
+        return back.querySelector("svg").checkVisibility() && !back.querySelector("span").checkVisibility()
+          && back.getAttribute("aria-label")?.trim().length > 0;
+      })()`), "With the chapter index beside it, Back keeps its icon and accessible name without taking space for a label");
+    }
+    assert.ok(await view.evaluate(`(() => {
+      const back = ${find("[data-feed-collapse]")}.getBoundingClientRect(), save = ${find(save)}.getBoundingClientRect(), more = ${find(more)}.getBoundingClientRect();
+      return back.left >= 0 && back.right <= save.left && save.right <= more.left && more.right <= innerWidth &&
+        save.top >= 0 && save.top < 60 && document.querySelectorAll('${article} ${inbox}').length === 1 && document.documentElement.scrollWidth <= innerWidth;
+    })()`), "Back, Save and More stay on screen at " + width);
+  }
+  await view.waitFor(`${find(inbox)}?.closest('[data-feed-more]') && !${find(inbox)}.checkVisibility()`);
+  // The normal frame click centers the target by scrolling. Press the sticky controls where they already appear.
+  const pressInPlace = async (selector: string) => {
+    const frame = await b.evaluate<{ x: number; y: number }>(`document.querySelector('iframe[data-plugin-frame="${builtinPluginUuid("feed")}"]').getBoundingClientRect().toJSON()`);
+    const point = await view.evaluate<{ x: number; y: number } | null>(`(() => {
+      const control = ${find(selector)}, box = control.getBoundingClientRect();
+      const x = box.left + box.width / 2, y = box.top + box.height / 2;
+      return control.contains(document.elementFromPoint(x, y)) ? { x, y } : null;
+    })()`);
+    assert.ok(point, selector + " must be reachable without scrolling");
+    const at = { x: frame.x + point.x, y: frame.y + point.y, button: "left", clickCount: 1 };
+    await b.command("Input.dispatchMouseEvent", { type: "mousePressed", ...at }, b.sessionId);
+    await b.command("Input.dispatchMouseEvent", { type: "mouseReleased", ...at }, b.sessionId);
+  };
+  const position = () => view.evaluate<number>(`${find(more)}.closest('[data-feed-item-slot]').scrollTop`);
+  const reading = await position();
+  assert.ok(reading > 0, "narrowing the pane keeps the article scrolled");
+  await pressInPlace(more);
+  await view.waitFor(`${find(inbox)}?.checkVisibility() && ${find("[data-feed-action=archive]")}?.checkVisibility()`);
+  assert.equal(await position(), reading, "opening More preserves the reading position");
+  for (const [key, windowsVirtualKeyCode, selector] of [["ArrowDown", 40, inbox], ["Escape", 27, more]] as const) {
+    for (const type of ["keyDown", "keyUp"]) await b.command("Input.dispatchKeyEvent", { type, key, code: key, windowsVirtualKeyCode }, b.sessionId);
+    await view.waitFor(`document.activeElement === ${find(selector)}`);
+    assert.equal(await position(), reading, key + " preserves the reading position");
+  }
+  assert.equal(await view.evaluate(`${find(inbox)}.checkVisibility()`), false);
+  await pressInPlace(save);
+  await view.waitFor(`${find("[data-feed-receipt=saved]")} && !${find(save)} && ${find(inbox)}?.checkVisibility()`);
+  assert.equal(await position(), reading, "saving preserves the reading position");
+  await view.click(`${article} [data-feed-collapse]`);
+  await view.waitFor(`document.activeElement?.dataset.feedEntryId === '${item.item_id}'`);
+});
+
+// DGT-05
+test("Feed shows the full directory in the page, then replaces it with the article and comes back", { timeout: 90_000 }, async t => {
+  const b = await browser(t), plugin = builtinPluginUuid("feed");
+  const { item, source } = await sourceArticle(b, "研究库", "周一确认仓库交货日期");
+  const service = createLocalFeedSourceService(b.store.db, b.projectId!);
+  const { source: second } = await service.register({ kind: "web_query", query: "项目动态", name: "项目动态" });
+  const at = Date.now();
+  for (const [index, title] of ["同步会议纪要", "新一版交付计划", "打样进展", "客户反馈", "确认装箱清单", "核对三月预算"].entries()) {
+    service.feed.ingestItem({ source: second, externalId: String(index), title, summary: title, body: title,
+      occurredAt: new Date(at - (index + 1) * 60_000).toISOString(), attention: false });
+  }
+  await page(b, t, 1800, 1054);
+  const view = child(b);
+  const row = `[data-directory-plugin="${plugin}"][data-directory-row="${item}"]`;
+  const list = "document.querySelector('[data-slot=directory-page][data-feed-list]')";
+  const all = `${list}?.checkVisibility() && [...document.querySelectorAll('[data-feed-entry-id]')].filter(item => item.checkVisibility()).length === 7`;
+  const article = `document.querySelector('[data-feed-detail="${item}"]')?.checkVisibility()`;
+  await view.waitFor(all);
+  await b.click("[data-directory-toggle]");
+  await b.waitFor(`document.querySelector('${row}')?.checkVisibility()`);
+  // The sidebar offers only a sample. All seven messages, even the older one, fit in the full page.
+  assert.equal(await b.evaluate(`document.querySelectorAll('[data-directory-plugin="${plugin}"][data-directory-row]').length`), 6);
+  await view.waitFor(all);
+  assert.deepEqual(await view.evaluate(`(() => {
+    const list = ${list}, search = list.querySelector('[data-feed-search]');
+    return [list.offsetWidth === document.querySelector('[data-feed-workbench]').clientWidth,
+      getComputedStyle(list).overflowY, getComputedStyle(list).overscrollBehaviorY,
+      getComputedStyle(search).borderTopWidth, getComputedStyle(search).boxShadow, getComputedStyle(search).backgroundColor,
+      search.closest('.mw-input-group')?.checkVisibility(), list.innerText.includes("核对三月预算")];
+  })()`), [true, "auto", "contain", "0px", "none", "rgba(0, 0, 0, 0)", true, true]);
+  await shot(b, "directory-before-reading");
+  await view.click("[data-feed-search]");
+  await b.command("Input.insertText", { text: "没有这个关键词" }, b.sessionId);
+  await view.waitFor("document.querySelector('[data-feed-no-results]')?.checkVisibility() && !document.querySelector('[data-feed-empty-title]').checkVisibility()");
+  await view.click("[data-feed-clear-filters]");
+  await view.waitFor(all);
+  const press = async (key: string, keyCode: number) => {
+    const params = { key, code: key, windowsVirtualKeyCode: keyCode };
+    // Activating a native button with Enter requires the carriage return.
+    await b.command("Input.dispatchKeyEvent", { type: "keyDown", ...params, ...(key === "Enter" && { text: "\r", unmodifiedText: "\r" }) }, b.sessionId);
+    await b.command("Input.dispatchKeyEvent", { type: "keyUp", ...params }, b.sessionId);
+  };
+  await view.evaluate(`document.querySelector('[data-feed-entry-id="${item}"]').focus()`);
+  await view.waitFor(`document.activeElement.matches('[data-feed-entry-id="${item}"]')`);
+  await press("Enter", 13);
+  await view.waitFor(`${article} && !${list}.checkVisibility()
+    && document.querySelector('[data-feed-detail="${item}"][data-feed-detail-read=read]')
+    && document.activeElement.matches('[data-feed-entry-detail="${item}"] [data-feed-collapse]')`);
+  const frameLeft = await b.evaluate<number>(`document.querySelector('iframe[data-plugin-frame="${plugin}"]').getBoundingClientRect().left`);
+  const center = await view.evaluate<number>(`(() => {
+    const box = document.querySelector('[data-feed-detail="${item}"]').getBoundingClientRect();
+    return (box.left + box.right) / 2;
+  })()`);
+  assert.ok(frameLeft > 0 && Math.abs(frameLeft + center - 900) <= 1, "the article stays on the window axis with the directory open");
+  await shot(b, "directory-in-place");
+  await press("Escape", 27);
+  await view.waitFor(`${all} && document.activeElement.matches('[data-feed-entry-id="${item}"]')`);
+  await b.click(row);
+  await view.waitFor(`${article} && !${list}.checkVisibility()`);
+  await view.click(`[data-feed-detail="${item}"] [data-open-source-record]`);
+  await view.waitFor(`${list}?.checkVisibility() && document.querySelector('[data-feed-task-toggle="${source}"]')?.getAttribute("aria-current") === "page"`);
+  await view.click("[data-feed-view=settings]");
+  await view.waitFor(`document.querySelector('[data-feed-task-config="${source}"] [data-source-settings]')?.checkVisibility()`);
+  assert.equal(await view.evaluate(`${list}.checkVisibility()`), false);
+  await view.click("[data-feed-sources-close]");
+  await b.click("[data-directory-toggle]");
+  await view.waitFor(`${list}?.checkVisibility() && document.querySelector('[data-feed-rail-toggle]')?.checkVisibility()`);
+});
+
+// DGT-02
+test("Directory tools search and filter Feed without a second list beside the reader", { timeout: 90_000 }, async t => {
+  const b = await browser(t), plugin = builtinPluginUuid("feed");
+  const first = await sourceArticle(b, 'North & "West"', "晨报"), other = await sourceArticle(b, "South", "晚报");
+  await page(b, t, 1440, 900);
+  const view = child(b);
+  const group = `[data-dir-owner="${plugin}"]`;
+  const row = (item: string) => `[data-directory-plugin="${plugin}"][data-directory-row="${item}"]`;
+  await b.click("[data-directory-toggle]");
+  await b.waitFor(`document.querySelector('${row(first.item)}')?.checkVisibility()`);
+  await view.waitFor("document.querySelector('[data-feed-list]')?.checkVisibility()");
+  await b.click(group + " [data-dir-search]");
+  await b.waitFor(`document.activeElement.matches('${group} [data-dir-query]')`);
+  // The response redraws the input while the person has selected a query to replace it.
+  await b.evaluate(`(() => {
+    const field = document.activeElement;
+    field.value = '晨报';
+    field.dispatchEvent(new Event('input', { bubbles: true }));
+    field.setSelectionRange(0, 2, 'backward');
+  })()`);
+  await b.waitFor(`document.querySelector('${row(first.item)} mark')?.textContent === '晨报' && !document.querySelector('${row(other.item)}')`);
+  assert.deepEqual(await b.evaluate("[document.activeElement.selectionStart, document.activeElement.selectionEnd, document.activeElement.selectionDirection]"),
+    [0, 2, "backward"]);
+  await b.command("Input.insertText", { text: "晚报" }, b.sessionId);
+  await b.waitFor(`!document.querySelector('${row(first.item)}') && document.querySelector('${row(other.item)}')?.checkVisibility()`);
+  assert.equal(await b.evaluate("document.activeElement.value"), "晚报");
+  assert.equal(await b.evaluate(`document.querySelector('${row(other.item)} mark')?.textContent`), "晚报");
+  await b.click(row(other.item));
+  const reading = `document.querySelector('[data-feed-detail="${other.item}"]')?.checkVisibility()`;
+  await view.waitFor(`${reading} && !document.querySelector('[data-feed-list]').checkVisibility()`);
+  await shot(b, "directory-reader");
+  await b.click(group + " [data-dir-close]");
+  await b.waitFor(`document.querySelector('${row(first.item)}')?.checkVisibility()`);
+  await b.click(group + " [data-dir-menu]");
+  await b.waitFor(`document.querySelector('${group} [data-dir-field="source"]')?.checkVisibility()`);
+  await shot(b, "directory-filter");
+  await b.click(group + ' [data-dir-field="source"]');
+  await b.click(group + ` [data-dir-value="${first.source}"]`);
+  await b.waitFor(`document.querySelector('${row(first.item)}') && !document.querySelector('${row(other.item)}')`);
+  await b.click(group + " [data-dir-menu]");
+  await b.click(group + ' [data-dir-value="saved"]');
+  const summary = new Intl.ListFormat("zh", { style: "narrow", type: "conjunction" }).format(["已保存", first.name]);
+  await b.waitFor(`document.querySelector('${group} [data-dir-edit]')?.title === ${JSON.stringify(summary)}`);
+  assert.equal(await b.evaluate(`document.querySelector('${group} [data-dir-edit]').textContent`), summary);
+  await b.click(group + ".mw-text-dir__summary [data-dir-clear]");
+  await b.waitFor(`document.querySelector('${row(other.item)}')?.checkVisibility()`);
+  await b.click(group + " [data-dir-menu]");
+  await b.click(group + ' [data-dir-value="saved"]');
+  await b.waitFor(`!document.querySelector('${row(first.item)}') && !document.querySelector('${row(other.item)}')
+    && document.querySelector('${group} [data-dir-edit]')?.checkVisibility()`);
+  assert.equal(await view.evaluate(reading), true);
+  await b.waitFor(`document.querySelector('${group}').closest('section').querySelector('.mw-text-dir__note')?.checkVisibility()`);
+  await shot(b, "directory-saved");
+  await b.click("[data-directory-toggle]");
+  await view.waitFor(`${reading} && !document.querySelector('[data-feed-list]').checkVisibility()`);
+  await b.click("[data-directory-toggle]");
+  await b.click(group + " [data-dir-add]");
+  await view.waitFor("document.querySelector('[data-feed-choose-kind=\"source:custom-rss\"]')?.checkVisibility()");
+});
+
+// DGT-06
+test("Feed opens the complete filtered page from the directory and reaches messages beyond both page sizes", { timeout: 120_000 }, async t => {
+  const b = await browser(t), plugin = builtinPluginUuid("feed");
+  const service = createLocalFeedSourceService(b.store.db, b.projectId!);
+  const { source } = await service.register({ kind: "web_query", query: "供应商", name: "采购" });
+  const at = Date.now();
+  for (let i = 0; i <= 200; i++) {
+    const title = "交期确认 " + i;
+    service.feed.ingestItem({ source, externalId: String(i), title, summary: title, body: title,
+      occurredAt: new Date(at - i * 60_000).toISOString(), attention: false });
+  }
+  // None of the articles mention the new source name. Both searches must match its current name before paging.
+  await service.update(source.source_id, { name: "物流动态" });
+  await sourceArticle(b, "通知", "另一个来源的消息");
+  await page(b, t, 1440, 900);
+  const view = child(b);
+  await b.click("[data-directory-toggle]");
+  const group = `[data-dir-owner="${plugin}"]`, more = `[data-directory-more][data-directory-place="${plugin}"]`;
+  await b.waitFor(`document.querySelector('${group} [data-dir-search]')?.checkVisibility()`);
+  await b.click(group + " [data-dir-search]");
+  await b.command("Input.insertText", { text: "物流" }, b.sessionId);
+  await b.click(group + " [data-dir-menu]");
+  await b.click(group + ' [data-dir-value="unread"]');
+  await b.waitFor(`document.querySelector('${more}')?.checkVisibility()
+    && document.querySelectorAll('[data-directory-plugin="${plugin}"][data-directory-row]').length === 60`);
+  await b.click(more);
+  const visible = "[...document.querySelectorAll('[data-feed-entry-id]')].filter(row => row.checkVisibility())";
+  await view.waitFor(`document.querySelector('[data-feed-search]')?.value === '物流'
+    && document.querySelector('[data-feed-quick=unread]')?.ariaPressed === 'true'
+    && ${visible}.length === 200 && ${visible}.every(row => row.dataset.feedEntryTitle.startsWith('交期确认'))
+    && document.querySelector('[data-feed-page]')?.checkVisibility()`);
+  await view.evaluate("document.querySelector('[data-feed-page]').scrollIntoView({ block: 'center' })");
+  await view.click("[data-feed-page]");
+  await view.waitFor(`${visible}.length === 201 && !document.querySelector('[data-feed-page]').checkVisibility()`);
+  const last = '[data-feed-entry-title="交期确认 200"]';
+  await view.evaluate(`document.querySelector('${last}').scrollIntoView({ block: "center" })`);
+  // Hold the read-mark refresh past Back. Its single row must not replace the full list or reset its scroll.
+  const position = await view.evaluate<number>("document.querySelector('[data-feed-list]').scrollTop");
+  assert.ok(position > 0);
+  const itemId = await view.evaluate<string>(`document.querySelector('${last}').dataset.feedItemId`);
+  await view.evaluate(`t403Reads.holdItem = ${JSON.stringify(itemId)}`);
+  await view.click(last);
+  await view.waitFor("t403Reads.held && document.querySelector('[data-feed-detail-read=read] h1')?.innerText === '交期确认 200'");
+  assert.equal(await view.evaluate("t403Reads.heldItem"), itemId);
+  await view.click("[data-feed-entry-detail]:not([hidden]) [data-feed-collapse]");
+  await view.waitFor("document.querySelector('[data-feed-list]')?.checkVisibility()");
+  await view.evaluate("t403Reads.release()");
+  await view.waitFor(`t403Reads.pending === 0 && document.querySelector('[data-feed-search]')?.value === '物流'
+    && document.querySelector('[data-feed-list]').scrollTop > 0 && ${visible}.length === 200`);
+  assert.equal(await view.evaluate(`(() => {
+    const list = document.querySelector('[data-feed-list]').getBoundingClientRect();
+    const previous = document.querySelector('[data-feed-entry-title="交期确认 199"]').getBoundingClientRect();
+    return previous.top >= list.top && previous.bottom <= list.bottom;
+  })()`), true);
+});
+
+test("Opening an unread result preserves the reading position and updates the count in the directory", { timeout: 90_000 }, async t => {
+  const b = await browser(t), plugin = builtinPluginUuid("feed");
+  const article = await sourceArticle(b, "研究库", "周五前确认第二版报价");
+  await page(b, t, 1440, 900);
+  const group = `[data-dir-owner="${plugin}"]`, row = `[data-directory-row="${article.item}"]`;
+  await b.click("[data-directory-toggle]");
+  await b.waitFor(`document.querySelector('${row}')?.checkVisibility()`);
+  await b.click(group + " [data-dir-menu]");
+  await b.click(group + ' [data-dir-value="unread"]');
+  const count = `document.querySelector('${group}.mw-text-dir__summary small')?.textContent`;
+  await b.waitFor(`${count} === "1 条"`);
+  await b.click(row);
+  await child(b).waitFor(`document.querySelector('[data-feed-detail="${article.item}"]')?.checkVisibility()`);
+  await b.waitFor(`${count} === "0 条" && document.querySelector('${row}')?.getAttribute('aria-current') === 'page'`);
+  await shot(b, "unread");
+  await b.click(group + " [data-dir-menu]");
+  await b.click(group + ' [data-dir-value="unread"]');
+  assert.equal(await b.evaluate(`document.querySelector('${row}')?.getAttribute("aria-current")`), "page");
+  await b.click(group + " [data-dir-search]");
+  await b.command("Input.insertText", { text: "报价" }, b.sessionId);
+  await b.waitFor(`!document.querySelector('${row}')`);
+  await b.click(group + ".mw-text-dir__summary [data-dir-clear]");
+  await b.waitFor(`document.querySelector('${row} mark')?.textContent === '报价'`);
+
+  // The installed plugin runs under its database permissions. Exercise a full page there as well.
+  const feed = createLocalFeedApplication(b.store.db, undefined, b.projectId!);
+  const { item: later } = feed.ingestItem({ source: article.record, externalId: "later", title: "报价更新", summary: "", body: "",
+    occurredAt: new Date().toISOString(), attention: false });
+  const { groups } = await b.web.post<{ groups: { sections: { rows: { id: string; retained?: boolean }[] }[]; more: number }[] }>(
+    `/projects/${b.projectId}/api/directory/list`, {
+      plugins: [plugin], limit: 1, queries: [{ plugin, opened: article.item, filters: [{ id: "status", value: "unread" }] }],
+    });
+  assert.equal(groups[0]?.more, 1);
+  assert.deepEqual(groups[0]?.sections.flatMap(s => s.rows.map(r => [r.id, r.retained])), [[article.item, true]]);
+
+  // Back from a directory item returns to the plugin tab. A read row then leaves the unread group.
+  const next = `[data-directory-row="${later.item_id}"]`;
+  await b.click(group + " [data-dir-menu]");
+  await b.click(group + ' [data-dir-value="unread"]');
+  await b.waitFor(`${count} === "1 条" && document.querySelector('${next}')?.checkVisibility()`);
+  await b.click(next);
+  await b.waitFor(`${count} === "0 条" && document.querySelector('${next}')?.getAttribute("aria-current") === "page"`);
+  await child(b).click(`[data-feed-entry-detail="${later.item_id}"] [data-feed-collapse]`);
+  await child(b).waitFor("document.querySelector('[data-feed-list]')?.checkVisibility()");
+  await b.waitFor(`${count} === "0 条" && !document.querySelector('${next}')`);
+});
+
+test("Feed finds saved history after removing its source in both lists", { timeout: 90_000 }, async t => {
+  const b = await browser(t), plugin = builtinPluginUuid("feed");
+  const kept = await sourceArticle(b, "原订阅", "已保存的报价附件");
+  const feed = createLocalFeedApplication(b.store.db, undefined, b.projectId!);
+  feed.setDisposition(b.projectId!, kept.item, "saved");
+  feed.sources.retire(b.projectId!, kept.source, "retain_history");
+  await page(b, t, 1440, 900);
+  const view = child(b), group = `[data-dir-owner="${plugin}"]`;
+  await view.click("[data-feed-quick=saved]");
+  await view.waitFor(`document.querySelector('[data-feed-quick=saved]')?.getAttribute('aria-pressed') === 'true'
+    && document.querySelector('[data-feed-item-id="${kept.item}"][data-feed-entry-id]')?.checkVisibility()`);
+  await b.click("[data-directory-toggle]");
+  await b.waitFor(`document.querySelector('${group} [data-dir-menu]')?.checkVisibility()`);
+  await b.click(group + " [data-dir-menu]");
+  await b.click(group + ' [data-dir-value="saved"]');
+  await b.waitFor(`document.querySelector('${group}.mw-text-dir__summary small')?.textContent === "1 条"`);
+  const row = `[data-directory-plugin="${plugin}"][data-directory-row="${kept.item}"]`;
+  assert.equal(await b.evaluate(`document.querySelector('${row}')?.title`), "已保存的报价附件");
+  await b.click(row);
+  await view.waitFor(`document.querySelector('[data-feed-detail="${kept.item}"]')?.checkVisibility()`);
+});
 
 test("Feed reads the directory's article outside the current source and keeps it open when the directory closes", async t => {
   const b = await browser(t), plugin = builtinPluginUuid("feed");
@@ -589,6 +915,11 @@ test("Feed reads the directory's article outside the current source and keeps it
   const detail = `document.querySelector('[data-feed-detail="${other.item}"]')`;
   await view.waitFor(`${detail}?.checkVisibility()`);
   assert.ok(await view.evaluate(`${detail}.innerText.includes('South')`));
+  await view.click(`[data-feed-entry-detail="${other.item}"] [data-feed-collapse]`);
+  await view.waitFor(`document.querySelector('[data-feed-list]')?.checkVisibility()
+    && document.querySelector('[data-feed-entry-id="${first.item}"]')?.checkVisibility()
+    && !document.querySelector('[data-feed-entry-id="${other.item}"]')?.checkVisibility()`);
+  await shot(b, "directory-phone");
 });
 
 test("Global search opens the selected source in its owner's declared record view", { timeout: 90_000 }, async t => {
@@ -640,7 +971,7 @@ test("Global search opens the selected source in its owner's declared record vie
   assert.equal(await b.evaluate(notice), false);
 });
 
-test("91B-2 Feed: the list stays beside the article, opening turns the row's ring to read, and 忽略 steps the row out and is undone from the workbench's toast", { timeout: 120_000 }, async t => {
+test("91B-2 Feed: the article takes the page, opening turns the row's ring to read, and 忽略 steps the row out and is undone from the workbench's toast", { timeout: 120_000 }, async t => {
   const b = await browser(t);
   const service = createLocalFeedSourceService(b.store.db, b.projectId!);
   const { source } = await service.register({ kind: "web_query", query: "reading", name: "Reading" });
@@ -654,14 +985,15 @@ test("91B-2 Feed: the list stays beside the article, opening turns the row's rin
   await view.waitFor(`document.querySelector('${row(second!)}')?.checkVisibility()`);
   assert.equal(await view.evaluate(`document.querySelector('${row(second!)} svg.mw-state-ring').dataset.mwState`), "unread");
 
-  // Opening marks the article read, and the row's ring says so in place; the list and its search stay beside the article.
+  // Opening marks the article read, and the row's ring says so in place; the record takes the full area until the list returns.
   await view.click(row(second!));
   await view.waitFor(`document.querySelector('[data-feed-detail="${second}"]')?.checkVisibility()
     && document.querySelector('${row(second!)} svg.mw-state-ring')?.dataset.mwState === 'read'`);
-  assert.equal(await view.evaluate(`[document.querySelector('[data-feed-search]'), document.querySelector('${row(first!)}'), document.querySelector('${row(third!)}')].every(node => node.checkVisibility())`), true,
-    "the column keeps its search and rows while an article is open");
+  assert.equal(await view.evaluate(`[document.querySelector('[data-feed-search]'), document.querySelector('${row(first!)}'), document.querySelector('${row(third!)}')].every(node => !node.checkVisibility())`), true,
+    "the page shows one article without a second column");
 
   // 忽略 asks nothing: the row leaves where it stood, the count follows and the keyboard lands on the row that took its place.
+  await view.click(`[data-feed-detail="${second}"] [data-feed-more] > summary`);
   await view.click(`[data-feed-detail="${second}"] [data-feed-action=archive]`);
   await view.waitFor(`!document.querySelector('${row(second!)}') && document.activeElement?.matches('${row(third!)}') && document.querySelector('[data-feed-detail="${second}"]')?.checkVisibility() === false`);
   assert.equal(await view.evaluate("[...document.querySelectorAll('[data-feed-entry-id]')].filter(node => node.checkVisibility()).length"), 2);
@@ -693,10 +1025,13 @@ test("91B-2 Feed: a saved message that is ignored and then undone from the toast
   await view.click(row);
   const ignore = `[data-feed-detail="${kept}"] [data-feed-action=archive]`;
   // Opening also writes the read mark. Check that it kept the saved disposition before exercising the separate ignore/undo operation.
-  await view.waitFor(`document.querySelector('${ignore}')?.checkVisibility()
+  const more = `[data-feed-detail="${kept}"] [data-feed-more] > summary`;
+  await view.waitFor(`document.querySelector('${more}')?.checkVisibility()
     && document.querySelector('${row}')?.dataset.feedEntryRead === 'read'
     && document.querySelector('${row}')?.dataset.feedEntryStatus === 'saved'`);
   assert.equal(disposition(), "saved");
+  await view.click(more);
+  await view.waitFor(`document.querySelector('${ignore}')?.checkVisibility()`);
   await view.click(ignore);
   const toast = "document.querySelector('[data-toast]')";
   await b.waitFor(`${toast}?.textContent.includes('已忽略「Kept note」') && ${toast}.querySelector('[data-toast-action]')`, 10_000);

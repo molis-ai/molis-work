@@ -1,7 +1,7 @@
 import type { PromptPageSelection } from "@molis-ai/molis-work-service-prompts";
 import { MODEL_FAILURE_TEXT_KEYS, MODEL_PROVIDER_REASONS, modelFailureRecovery, type ImageModelApiFormat, type ModelProviderCheckReason } from "@molis-ai/molis-work-contracts/services/models";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { asActionError, type ActionErrorKind, type ActionRecovery } from "@molis-ai/molis-work-contracts/platform/actions";
+import { asActionError, type ActionErrorKind, type ActionRecovery, errorCode } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentOnDemandTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { TextRange } from "@molis-ai/molis-work-contracts/text-range";
 import { checkLocalStructure, listBuiltInProtocols, type ExactRef, type JsonSchema, type ModelAttemptReceipt, type ModelEvent, type TerminalRunState, type UsageReceipt } from "@prologue/sdk";
@@ -85,8 +85,6 @@ export interface PrologueTextInput extends PrologueCredentialInput {
   thinking_off?: true;
   /** When true, cancelling mid-stream after text has arrived returns the paid partial text with `kept: "cancelled"` (unless authority/credential was revoked). */
   keep_partial_on_cancel?: boolean;
-  /** Gateway metadata is captured only for managed model calls. */
-  managed_response_metadata?: boolean;
 }
 
 export interface PrologueInputImage {
@@ -142,6 +140,8 @@ interface PrologueTranscriptionInput extends PrologueCredentialInput {
   /** ISO 639-1, when known. */
   language?: string;
   signal?: AbortSignal;
+  /** What this one request used, once it was sent, whatever became of it. */
+  onUsage?(usage: PrologueUsageReceipt): void;
 }
 
 interface PrologueImageOutputLimits { max_images: number; max_image_bytes: number; max_total_bytes: number }
@@ -301,7 +301,7 @@ export function isDispatchRefusal(error: unknown): error is Error { return error
  * provider or network hint. Returns undefined for model and provider failures, which consumers explain themselves.
  */
 export function inferenceServiceUnavailableReason(error: unknown): string | undefined {
-  const code = typeof error === "object" && error !== null && "code" in error ? String((error as { code: unknown }).code) : "";
+  const code = errorCode(error) ?? "";
   if (code === "agent.storage_busy") return tryUiText("workbench.agent-host.error.storage-busy") ?? code;
   if (code === "agent.inference.unbound" || code === "agent.inference.closed" || code === "agent.inference.home_in_use") return tryUiText("workbench.agent-host.error.service-unavailable") ?? code;
   return undefined;

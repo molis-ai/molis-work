@@ -1,3 +1,5 @@
+import { isAbortError } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { objectsOf } from "../home/objects.js";
 import type { SearchReferencesResponse } from "@molis-ai/molis-work-contracts/services/search";
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/partition-scope";
 import { SKILL_LIMITS } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
@@ -17,7 +19,6 @@ import { createSettingsReturn } from "../return-trips.js";
 import { mountFiles } from "../side-tools/files/entry.js";
 import {
   createBarMenus,
-  createBarTools,
   createImmersiveNavigation,
   mountPluginPanel,
   trackWindowActive,
@@ -38,6 +39,7 @@ import { createDeferredClients } from "./plugin-clients.js";
 import { workRecordsFactory } from "./plugin-event-recovery.js";
 import { bindPluginRestart, createMembership, createOpenObject } from "./plugin-membership.js";
 import { createPluginWorkbench } from "./plugin-workbench.js";
+import { subscribeShellEvents } from "../shell-event-stream.js";
 import { installVoicePort } from "../voice-port.js";
 import type { DeferredHost, Records, Route, ShellUi } from "./ports.js";
 import { createSettingsDirectory } from "./settings-directory.js";
@@ -116,11 +118,24 @@ function mountWorkLineAndSearch(
   refs: ShellRefs,
   ui: ShellUi,
   itemTabs: string[],
-  openObject: (subject: { kind: string; id: string }) => Promise<boolean>,
+  openObject: (subject: { kind: string; id: string }, beside?: boolean) => Promise<boolean>,
 ) {
   const { route, readText, project, editing, navigation, documents, tabWorkspace: tw } = page;
   const { showToast } = editing;
   const ai = () => refs.assistantIsland;
+  // What is in front in the focused pane: an object's tab, a surface's own page, or a system view; null under a cover.
+  const front = () => {
+    const tabs = tw?.state?.(),
+      pane =
+        tabs && !tabs.exclusive ? tabs.panes.find((entry) => entry.id === tabs.focusedPaneId) || tabs.panes[0] : null;
+    if (!pane) return null;
+    const tab = pane.tabs.find((entry) => entry.id === pane.activeTabId);
+    return tab
+      ? tab.kind === "system"
+        ? { owner: tab.owner!, id: tab.itemId! }
+        : { surface: tab.plugin, id: tab.itemId || "" }
+      : { surface: pane.viewPlugin || "", id: "" };
+  };
   const workLine = globalThis.molisWorkHomeView?.installWorkBar({
     route,
     openObject,
@@ -136,19 +151,7 @@ function mountWorkLineAndSearch(
     attention: () => ai()?.attention() || [],
     openAttention: (from, only) => ai()?.openAttention(from, only as Subject[]),
     placeName: () => project.display_name || "",
-    // What is in front in the focused pane: an object's tab, a surface's own page, or a system view; null under a cover.
-    front: () => {
-      const tabs = tw?.state?.(),
-        pane =
-          tabs && !tabs.exclusive ? tabs.panes.find((entry) => entry.id === tabs.focusedPaneId) || tabs.panes[0] : null;
-      if (!pane) return null;
-      const tab = pane.tabs.find((entry) => entry.id === pane.activeTabId);
-      return tab
-        ? tab.kind === "system"
-          ? { owner: tab.owner!, id: tab.itemId! }
-          : { surface: tab.plugin, id: tab.itemId || "" }
-        : { surface: pane.viewPlugin || "", id: "" };
-    },
+    front,
     positions: () => refs.projectPositions,
     records: () => refs.workRecords ?? undefined,
     positionRead: (path, body, signal) => molisWorkRequest(route(path), { body, signal }),
@@ -164,7 +167,17 @@ function mountWorkLineAndSearch(
   refs.materialsStage = mountMaterialsStage({ route, kit: materialsKit });
   // The side panel's file tab opens a file in its plugin the way system search does (specs/archive/side-panel P3): an
   // object's tab where the surface opens objects by id, else the record in the plugin's list.
-  mountFiles({ readText, route, kit: materialsKit, openRecord: fileOpener(itemTabs, () => tw) });
+  const openFileRecord = fileOpener(itemTabs, () => tw);
+  mountFiles({
+    readText, route, kit: materialsKit,
+    openRecord(plugin, id, title) {
+      openFileRecord(plugin, id, title);
+      const at = front();
+      if (at?.surface !== plugin || (itemTabs.includes(plugin) && at.id !== id)) return false;
+      if (document.body.hasAttribute("data-assistant-max")) ai()?.dialog(false);
+      return true;
+    },
+  });
   refs.workRecords = workRecordsFactory({
     route,
     current: () => {
@@ -200,7 +213,7 @@ function mountHomeAndDeferred(
   ui: ShellUi,
   barMenus: ReturnType<typeof createBarMenus>,
   api: DeferredHost["api"],
-  openObject: (subject: { kind: string; id: string }) => Promise<boolean>,
+  openObject: (subject: { kind: string; id: string }, beside?: boolean) => Promise<boolean>,
 ) {
   const { route, readText, project, editing, tabWorkspace: tw } = page;
   const { showToast } = editing;
@@ -228,21 +241,26 @@ function mountHomeAndDeferred(
     globalThis.molisWorkSurfaceText?.keep(route("/api/ui/locales"), text, signal) ?? Promise.resolve();
   refs.projectHome = globalThis.molisWorkHomeView?.mountHome({
     shown: () => refs.pageLifetime!.visible,
-    read: (suffix, body, signal) =>
-      molisWorkRequest(route("/api/host/surface-home" + suffix), { method: "POST", body, signal }),
+    read: (suffix, body, signal, readOnly) =>
+      molisWorkRequest(route("/api/host/surface-home" + suffix), { method: "POST", body, signal, readOnly }),
     navigationFrom: (source) => tw?.homeNavigationFrom(source) ?? (() => false),
     market: () => tw?.setExclusive("market"),
     picker: () => setTimeout(() => barMenus.open("plugins")),
     write: () => refs.assistantIsland?.toNow(),
+    openTask: (open) => { if (open.kind === "surface" || !open.id) page.navigation.openSurfaceEntry(open.surface); else tw?.openItem(open.surface, open.id, open.title); },
     settingsHref: (section) => route("/settings/" + section),
     ...(project.project_id && project.project_id !== PERSONAL_SPACE_PROJECT_ID ? { arrangeHref: "/onboarding?mode=new-project&project=" + encodeURIComponent(project.project_id) } : {}),
     offers: (offerHost) => createHomeOffers({ ...offerHost, records: refs.workRecords ?? undefined }),
+    records: () => refs.workRecords ?? undefined,
     projectKey: project.project_id,
     translate: readText,
     receipt: showToast,
     changed: positionChanged,
     offerApi: (path, method, body, signal) => molisWorkRequest(route(path), { method, body, signal }),
     routePrefix: route(""),
+    objects: (kind, query, signal) => objectsOf(route, kind, query, signal),
+    positions: () => refs.projectPositions,
+    keepPicture: (file, signal) => molisWorkRequest(route("/api/host/surface-home/picture"), { method: "POST", file, signal }),
     headers: () => molisWorkControlHeaders(),
     words: (text, signal) =>
       globalThis.molisWorkSurfaceText?.install(route("/api/ui/locales"), text, signal) ?? Promise.resolve(),
@@ -296,7 +314,6 @@ function mountHomeAndDeferred(
       openItem: (...args) => tw?.openItem(...args),
       openBeside: (...args) => tw?.openBeside(...args),
       openPlugin: (...args) => tw?.openPlugin(...args),
-      setItemView: (plugin, view, paneId) => tw?.setItemView!(plugin, view!, paneId),
       focusPane: (paneId) => tw?.focusPane?.(paneId),
       hideDirectory: () => refs.immersiveNavigation?.hideDirectory(),
       showToast,
@@ -317,7 +334,7 @@ function mountHomeAndDeferred(
           ),
         )
         .catch((error) => {
-          if ((error as { name?: string } | null)?.name !== "AbortError") showToast(error, true);
+          if (!isAbortError(error)) showToast(error, true);
         });
   });
   return { interaction, receipts };
@@ -327,12 +344,12 @@ function mountMainlineWidgets(
   page: Shell,
   refs: ShellRefs,
   barMenus: ReturnType<typeof createBarMenus>,
-  openObject: (subject: { kind: string; id: string }) => Promise<boolean>,
+  openObject: (subject: { kind: string; id: string }, beside?: boolean) => Promise<boolean>,
   workLine: ReturnType<typeof globalThis.molisWorkHomeView.installWorkBar> | undefined,
 ) {
   const { route, project, editing, navigation, tabWorkspace: tw } = page;
   const { showToast } = editing;
-  if (!project.project_id || project.project_id === "personal") return;
+  if (!project.project_id) return;
   let mainlineSwitcherHandle: ReturnType<typeof globalThis.molisWorkMainline.mountMainlineSwitcher> | null = null;
   const workItemContentsHandle = globalThis.molisWorkMainline?.mountWorkItemContents?.({
     route,
@@ -341,19 +358,6 @@ function mountMainlineWidgets(
     openBeside: (plugin, id, title) => tw?.openBeside(plugin, id!, title),
     openObject,
     refreshMainline: () => mainlineSwitcherHandle?.refresh?.(true) ?? Promise.resolve(null),
-  });
-  globalThis.molisWorkMainline?.mountWorkItemPage?.({
-    route,
-    showToast,
-    openSurface: (surface) => navigation.openSurfaceEntry(surface),
-    openItem: (plugin, id, title) => tw?.openItem(plugin, id, title),
-    startAssistant: () => refs.assistantIsland?.toNow(),
-    openContents: () =>
-      document.dispatchEvent(
-        new CustomEvent("molis:side-open", { detail: { tab: "item-contents", focus: true }, cancelable: true }),
-      ),
-    refreshMainline: () => mainlineSwitcherHandle?.refresh?.(true) ?? Promise.resolve(null),
-    openPickObject: (itemId) => workItemContentsHandle?.openPickObject?.(itemId),
   });
   mainlineSwitcherHandle = globalThis.molisWorkMainline?.mountMainlineSwitcher?.({
     projectId: project.project_id,
@@ -378,8 +382,19 @@ function mountMainlineWidgets(
               const { plugin, item } = tw?.front() ?? { plugin: null, item: null };
               return plugin ? { surface: plugin, id: item } : null;
             },
-            ask: (words, itemId) => void refs.assistantIsland?.matter(words, itemId),
-            putIn: (itemId) => workItemContentsHandle?.openPickObject?.(itemId),
+            ask: async (words, itemId) => refs.assistantIsland?.matter(words, itemId) ?? false,
+            putIn: (itemId, entries) => workItemContentsHandle?.openPickObject?.(itemId, entries),
+            heard: (run) =>
+              void subscribeShellEvents({
+                frame(frame) {
+                  if (
+                    frame.kind === "reset" ||
+                    (frame.kind === "invalidate" &&
+                      (frame.partition_id === null || frame.partition_id === page.project.project_id))
+                  )
+                    run();
+                },
+              }),
             column: {
               list: document.querySelector<HTMLElement>("[data-directory-list]"),
               isOpen: () => page.workspace.dataset.directory === "open" && page.treePane.dataset.desktopDirectory === "root",
@@ -398,7 +413,7 @@ function mountAssistantAndSurfaces(
   ui: ShellUi,
   barMenus: ReturnType<typeof createBarMenus>,
   itemTabs: string[],
-  openObject: (subject: { kind: string; id: string }) => Promise<boolean>,
+  openObject: (subject: { kind: string; id: string }, beside?: boolean) => Promise<boolean>,
   workLine: ReturnType<typeof globalThis.molisWorkHomeView.installWorkBar> | undefined,
   shared: {
     interaction: ReturnType<typeof mountHomeAndDeferred>["interaction"];
@@ -428,12 +443,12 @@ function mountAssistantAndSurfaces(
     linePlace: (subject) => workLine?.place(subject),
     lineCard: workLine ? (slot, card) => workLine.card(slot, card as Parameters<typeof workLine.card>[1]) : undefined,
     lineConversation: (now) => workLine?.conversation(now),
+    goHome: (block) => { refs.navigation?.openSurfaceEntry("home"); refs.projectHome?.show(block); },
     lineAttention: () => workLine?.conversation({}),
     openBeside: (plugin, id, title) => tw?.openBeside(plugin, id, title),
     openItem: (plugin, id, title) => tw?.openItem(plugin, id, title),
     pluginTitle: (plugin) => tw?.pluginTitle(plugin)!,
     project: { id: project.project_id, title: project.display_name },
-    onExecutors: (partitionId, offers) => refs.pluginWorkbench?.syncExecutors?.(partitionId, offers),
     teamComposerDrafts: document.body.hasAttribute("data-team-composer-drafts"),
   });
   // A space that was just set up opens with its first task written in the input. Sending it stays the person's.
@@ -489,7 +504,7 @@ function mountAssistantAndSurfaces(
     project: project.project_id || null,
     card: (...args) => placement.card(...args),
   });
-  // Batch 37-2 mainline switcher, lightweight item First Page, and right-sidebar 「这件事的东西」.
+  // The mainline switcher, the shared Matters page and the optional contents sidebar.
   mountMainlineWidgets(page, refs, barMenus, openObject, workLine);
 }
 
@@ -737,7 +752,6 @@ export function mountShell(ui: ShellUi) {
     saveUiState: docs.saveUiState,
     setMobileView: editing.setMobileView,
     openPlugin: (plugin) => tw?.openPlugin(plugin),
-    executors: () => refs.assistantIsland?.executors?.() ?? null,
   });
   bindNavigation();
   installVoicePort();
@@ -748,7 +762,6 @@ export function mountShell(ui: ShellUi) {
     startEntries: () => refs.projectStarts,
   });
   globalThis.molisWorkHomeView?.mountJotPanel(barMenus);
-  createBarTools();
   trackWindowActive();
   installSpatialTransfer();
   refs.directory = mountDirectory(page, () => page.publishing?.directory ?? refs.references);

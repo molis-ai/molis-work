@@ -5,25 +5,34 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import test from "node:test";
 import { promisify } from "node:util";
+import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { CODING_CHANGESET_TYPE } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
+import { CODING_PLUGIN_ID } from "@molis-ai/molis-work-plugin-coding";
 import { DIFF_PLUGIN_ID } from "@molis-ai/molis-work-plugin-diff";
 import { GIT_PLUGIN_ID } from "@molis-ai/molis-work-plugin-git";
 import { ChromeHarness } from "@molis-ai/molis-work-test-kit/browser";
 import { requiredHeadlessTestBrowser } from "./fixtures/dedicated-headless-browser.js";
-import { serveHomeRuntime } from "./fixtures/home-runtime.js";
+import { pinnedArtifact } from "./fixtures/artifacts.js";
+import { partitionInstallation, serveHomeRuntime } from "./fixtures/home-runtime.js";
+import { diffPageText } from "./fixtures/diff-page-text.js";
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 import { setProjectDefaultFolder } from "./fixtures/project-directories-http.js";
 
 test("129-2 Diff opens the two pinned versions, escapes file content and refreshes without reading live edits", { timeout: 120_000 }, async t => {
   const home = await serveHomeRuntime(t);
-  const { project_id } = await home.project("Shipping notes", [DIFF_PLUGIN_ID]);
+  const project = await home.project("Shipping notes", [DIFF_PLUGIN_ID, CODING_PLUGIN_ID]);
+  const { project_id } = project;
   const prefix = "/projects/" + project_id, directory = join(home.home, "shipping-notes");
   await mkdir(directory);
   const { workspace_id } = await setProjectDefaultFolder(home.web, project_id, directory);
   const file = join(directory, "notes.txt");
   const before = "Ship on Friday\n";
-  await writeFile(file, before);
+  const fees = (rate: string) => Array.from({ length: 480 }, (_, i) =>
+    i % 8 === 0 || (i >= 80 && i < 144) ? `  fee-${i} ${rate}\n` : `Item ${i}\n`).join("");
+  const original = before + fees("old");
+  await writeFile(file, original);
   await home.web.post(prefix + "/api/materials/capture", { workspace_id, path: ["notes.txt"],
-    fingerprint: createHash("sha256").update(before).digest("hex"), port: "before" });
+    fingerprint: createHash("sha256").update(original).digest("hex"), port: "before" });
   const browser = await ChromeHarness.start(home.home, { executable: requiredHeadlessTestBrowser() });
   assert.ok(browser);
   try {
@@ -34,25 +43,72 @@ test("129-2 Diff opens the two pinned versions, escapes file content and refresh
     const next = prefix + "/?openPlugin=" + DIFF_PLUGIN_ID;
     await page.command("Page.navigate", { url: home.origin + "/locale?lang=en&next=" + encodeURIComponent(next) });
     await frame.waitFor("document.querySelector('[data-phase=waiting]')?.textContent.includes('Before')", 30_000);
+    const instructions = await frame.evaluate<string>("document.querySelector('[data-phase=waiting]').innerText");
     assert.equal(await page.evaluate("!!document.querySelector('[data-companion-content]')"), false);
     const materials = '[data-coding-companion=workbench][data-companion="' + DIFF_PLUGIN_ID + '"] [data-companion-open=materials]';
-    assert.equal(await frame.evaluate(`document.querySelector(${JSON.stringify(materials)})?.textContent.trim()`), "Open materials");
+    assert.equal(await frame.evaluate(`document.querySelector(${JSON.stringify(materials)})?.textContent.trim()`), "Open project materials");
     assert.doesNotMatch(await frame.evaluate<string>("document.body.innerText"), /diff\.stage\./);
     const after = 'Ship <em>on Monday</em> </script><script>window.ran=true</script>';
-    await writeFile(file, after + "\n");
+    await writeFile(file, after + "\n" + fees("new"));
     await frame.click(materials);
     await page.wait("document.querySelector('[data-side-files-root]')?.checkVisibility()");
     assert.equal(await page.evaluate("document.body.dataset.desktopSurface"), DIFF_PLUGIN_ID);
     await page.click('[data-side-file] span[title="notes.txt"]');
     await page.wait(`document.querySelector('[data-side-materials-window]')?.textContent.includes(${JSON.stringify(after)})`);
     await page.click("[data-side-materials=pin]");
+    for (const selector of ["[data-side-materials=pin]", "[data-side-materials-menu] [data-port=after]"]) {
+      const item = await page.evaluate<string>(`document.querySelector(${JSON.stringify(selector)}).innerText.trim()`);
+      assert.ok(item && instructions.includes(item), `the missing version is found under ${item}`);
+    }
     await page.click("[data-side-materials-menu] [data-port=after]");
     await frame.waitFor("document.querySelector('[data-phase=ready] .mw-diff-rows')", 30_000);
     const rows = "document.querySelector('.mw-diff-rows').textContent";
     assert.ok(await frame.evaluate(rows + ".includes('Ship on Friday')"));
     assert.ok(await frame.evaluate(rows + ".includes(" + JSON.stringify(after) + ")"));
     assert.equal(await frame.evaluate("!!(window.ran || document.querySelector('.mw-diff-rows :is(em,script)'))"), false);
+    const line = (fee: string) => `[...document.querySelectorAll('.mw-diff-rows code')].find(el => el.textContent.includes('${fee}'))`;
+    const inView = (element: string) => `(el => {
+      const r = el.getBoundingClientRect();
+      return r.top >= 0 && r.bottom <= innerHeight && r.height > 0 &&
+        el.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2));
+    })(${element})`;
+    // The general frame helper centers targets before pressing them. A sticky control is already visible.
+    const pressLayout = async (toggle: string) => {
+      const point = await frame.evaluate<{ x: number; y: number }>(`(() => {
+        const box = document.querySelector('${toggle}').getBoundingClientRect();
+        return { x: box.left + box.width / 2, y: box.top + box.height / 2 };
+      })()`);
+      const offset = await page.evaluate<{ x: number; y: number }>(`(() => {
+        const box = document.querySelector('iframe[data-plugin-frame="${DIFF_PLUGIN_ID}"]').getBoundingClientRect();
+        return { x: box.left, y: box.top };
+      })()`);
+      for (const type of ["mousePressed", "mouseReleased"]) {
+        await page.command("Input.dispatchMouseEvent", { type, x: offset.x + point.x, y: offset.y + point.y, button: "left", clickCount: 1 });
+      }
+    };
+    // A run of replacements keeps the two versions far apart in unified mode.
+    for (const fee of ["fee-112 old", "fee-112 new", "fee-240 new"]) {
+      const current = line(fee);
+      await frame.evaluate(current + ".scrollIntoView({ block: 'center', behavior: 'instant' })");
+      for (const mode of ["split", "unified"]) {
+        const toggle = `[data-diff-layout="${mode}"]`;
+        assert.ok(await frame.evaluate(inView(`document.querySelector('${toggle}')`)), "the layout control stays within reach");
+        await pressLayout(toggle);
+        await frame.waitFor(`document.querySelector('.mw-diff')?.dataset.mode === '${mode}'`);
+        assert.ok(await frame.evaluate(inView(current)), fee + " stays in view in " + mode);
+      }
+    }
+    await pressLayout('[data-diff-layout="split"]');
+    await frame.waitFor("!!document.querySelector('.mw-diff-split')");
+    for (const [width, mode] of [[390, "unified"], [1440, "split"]] as const) {
+      await page.viewport(width, 900);
+      await frame.waitFor(`document.querySelector('.mw-diff')?.dataset.mode === '${mode}'`);
+      assert.ok(await frame.evaluate(inView(line("fee-240 new"))), "the same change stays visible at width " + width);
+    }
+    await pressLayout('[data-diff-layout="unified"]');
+    await frame.waitFor("!document.querySelector('.mw-diff-split')");
     await writeFile(file, "Live only\n");
+    await frame.evaluate("document.querySelector('[data-companion-list]').scrollTop = 0");
     // Reading again brings the same fixed content, so what is on show stays as it is, with the reader's place in it.
     await frame.evaluate(`(() => { const original = window.molisWorkRequest; window.reads = 0; window.firstRows = document.querySelector('.mw-diff-rows');
       window.molisWorkRequest = Object.assign(async (...input) => { const answer = await original(...input); window.reads += 1; return answer; }, original); })()`);
@@ -61,6 +117,27 @@ test("129-2 Diff opens the two pinned versions, escapes file content and refresh
     assert.equal(await frame.evaluate("window.firstRows.isConnected"), true);
     assert.ok(await frame.evaluate(rows + ".includes(" + JSON.stringify(after) + ")"));
     assert.equal(await frame.evaluate(rows + ".includes('Live only')"), false);
+
+    // Same file and proposal twice, then the identical text once applied. The active row and receipt follow the selected occurrence.
+    const { platform } = await partitionInstallation(home.host, project, CODING_PLUGIN_ID);
+    const { artifact } = await home.host.withProject(project.reference, ({ processItems }) => processItems.commands.registerVersion({
+      ...pinnedArtifact("Review notes"), project_id, actor_id: LOCAL_PERSON_ACTOR_ID, artifact_id: "review-notes", version: 1,
+      artifact_type_id: CODING_CHANGESET_TYPE, schema_version: 1, producer: { plugin_id: CODING_PLUGIN_ID },
+      content: { kind: "inline", payload: { scope: "run-frozen", run_id: "r", applied: false, coverage: "text-reviews",
+        origin: { session_id: "s", runtime_session_id: "r", workspace_id, workspace_name: "Shipping notes" },
+        files: [false, false, true].map((applied, i) => ({ path: "draft.txt", kind: "added", added_lines: 1, removed_lines: 0,
+          review: { review_id: String(i), before_text: null, after_text: before, decision: applied ? "approved" : "rejected", execution: applied ? "applied" : "not-applied" } })) } },
+    }));
+    platform.wiring.publish({ plugin_id: CODING_PLUGIN_ID, port: "changeset", reference: { version_uuid: artifact.version_uuid } });
+    await frame.click("[data-companion-refresh]");
+    const read = diffPageText("en");
+    const selected = (index: number, status: string) => `document.querySelector('[data-change-index][aria-current=true]')?.dataset.changeIndex === '${index}' && document.body.innerText.includes(${JSON.stringify(read(status))})`;
+    await frame.waitFor(selected(0, "diff.review.rejected"));
+    await frame.click('[data-change-index="1"]');
+    await frame.waitFor(selected(1, "diff.review.rejected"));
+    await frame.click('[data-change-index="2"]');
+    await frame.waitFor(selected(2, "diff.review.applied"));
+    assert.equal(await frame.evaluate(`document.body.innerText.includes(${JSON.stringify(read("diff.review.rejected"))})`), false);
   } finally { await browser.close(); }
 });
 
@@ -96,6 +173,21 @@ test("91B-3 Diff: the change pinned last is shown, the others are one press away
     await waitFor(group("git-change-set"), 30_000);
     assert.deepEqual(await words("[data-diff-source]"), ["File versions", "Git change"]);
     assert.deepEqual(await words(".mw-diff-sides .mw-diff-path, .mw-diff-sides .mw-diff-counts"), ["till.txt", "+1 −1"]);
+    await page.click("[data-directory-toggle]");
+    const fromDirectory = (source: string) => `[data-directory-plugin="${DIFF_PLUGIN_ID}"][data-directory-row="${source}"]`;
+    await page.wait(`document.querySelector('${fromDirectory("snapshots")}')?.checkVisibility()`);
+    await page.click(fromDirectory("snapshots"));
+    await waitFor(group("snapshots"));
+    await page.click(fromDirectory("git-change-set"));
+    await waitFor(group("git-change-set"));
+    await page.click("[data-directory-toggle]");
+    await click("[data-mw-open-directory]");
+    await waitFor("document.querySelectorAll('[data-page-directory-row]').length === 2");
+    assert.deepEqual(await words("[data-page-directory-row]"), ["File versions", "Git change"]);
+    await click('[data-page-directory-row="0"]');
+    await waitFor(group("snapshots"));
+    await click("[data-diff-source=git-change-set]");
+    await waitFor(group("git-change-set"));
     await click("[data-diff-source=snapshots]");
     await waitFor(group("snapshots"));
     assert.deepEqual(await words(".mw-diff-sides .mw-diff-path, .mw-diff-sides .mw-diff-counts"), ["hours.txt", "+2 −1"]);

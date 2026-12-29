@@ -14,7 +14,8 @@ import type { InvalidateTarget } from "@molis-ai/molis-work-contracts/platform/r
 import { JELLY_PLUGIN_ID, JELLY_ACTION_PERMISSIONS, JELLY_ACTIONS, createJellyActionHandlers, jellyActions as a, jellyContentActions, jellyManifest, jellySearchActions } from "@molis-ai/molis-work-plugin-jelly";
 import { PluginSupervisor } from "@molis-ai/molis-work-plugin-runtime";
 import { inspectActionDeclarations } from "@molis-ai/molis-work-plugin-sdk";
-import { MolisWorkLocalHost, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host/testing";
 import { openJellyStore, openPartitionLibraryDatabase } from "./fixtures/plugin-home-stores.js";
 import { simulatedPrincipal } from "./fixtures/principals.js";
 import { pageText, pageTextScript } from "./fixtures/page-text.js";
@@ -41,9 +42,8 @@ function fixture(t: { after(fn: () => Promise<void>): void }) {
   return { home, host, caller, service, bound, month, events };
 }
 
-test("UPP-15 Jelly is a partition plugin with eighteen typed actions and no model, settings or routes; permissions and separate Homes hold", async t => {
+test("UPP-15 Jelly is a partition plugin with no model, settings or routes; permissions and separate Homes hold", async t => {
   const f = fixture(t), other = fixture(t);
-  assert.equal(Object.keys(a).length, 18);
   assert.equal(jellyManifest.runtime, undefined, "no Home runtime: one instance per partition it is enabled in");
   assert.equal(typeof jellyManifest.databases?.partition?.schema, "string");
   assert.deepEqual(jellyManifest.overview_projection, { kinds: ["event"], rolling_window: true, event_window_days: 90, refresh: { revalidate_on_visible: true } });

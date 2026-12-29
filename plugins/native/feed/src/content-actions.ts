@@ -3,17 +3,21 @@ import {
   defineArtifactPreviewAction, defineSearchEntriesAction, defineSubjectContextAction, defineWorkEventsAction,
   defineWorkflowContentActions, retainActionAuthority, searchRevisionOf, searchText, withinWorkEventWindow,
   type ActionAudience, type ActionCallContext, type ActionSubject, type ActionSubjectContext,
-  type KeptVersionReader, type SearchEntry, type WorkEvent, type WorkflowPayload,
+  type KeptVersionReader, type SearchEntry, type SelfRunning, type WorkEvent, type WorkflowPayload,
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import { DEFAULT_CONNECTION_SERVICE_CATEGORY } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
 import { defineDirectoryListAction } from "@molis-ai/molis-work-contracts/platform/workbench-directory";
-import { actionErrorKind, bindDirectoryListHandler, bindSearchEntriesHandler, subjectContextPage, workflowStartPage } from "@molis-ai/molis-work-plugin-sdk";
+import { actionErrorKind, bindDirectoryListHandler, bindSearchEntriesHandler, defineSelfRunningAction, subjectContextPage, workflowStartPage } from "@molis-ai/molis-work-plugin-sdk";
 import { safeExternalHref, t as uiText, tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
+import { feedDirectory } from "./directory.js";
 import type { FeedApplication } from "./application.js";
 import { FEED_CAPTURE_ARTIFACT_TYPE_ID, FEED_PLUGIN_ID, HAND_IN_SOURCES, isHandInSource } from "./constants.js";
 import { categoryForSource, feedDisplayTitle, feedItemBody, feedItemWhole, withAddress, type FeedHydrate, type ServiceCategoryMap } from "./helpers.js";
 import { throwIfCallRefused } from "./out-rules.js";
+import { sourceDeletedAt, sourceStuck } from "./contract/sources.js";
+import { FEED_SOURCES_PERMISSION, feedSourceActions } from "./source-actions.js";
+import { nextPullAt } from "./source-plan.js";
 import type { FeedSourceRecord } from "./projection.js";
 import { feedAttachmentNames, feedTextLeftOut } from "./projection.js";
 
@@ -51,9 +55,7 @@ function createFeedHomeEventsHandler(
     for (const source of feed.sources.list(board)) {
       const category = categoryForSource(byService, source);
       sourceCategories.set(source.source_id, category);
-      const needsAttention = source.status === "disconnected" || source.status === "error" || source.last_error_code === "feed.auth_required"
-        || (source.last_outcome === "failed" && !!source.last_error_code);
-      if (!needsAttention || faults.has(source.source_id)) continue;
+      if (!sourceStuck(source) || faults.has(source.source_id)) continue;
       const disconnected = source.status === "disconnected" || source.last_error_code === "feed.auth_required";
       events.push({
         event_id: `auth:${source.source_id}`, subject: { kind: "source", id: source.source_id }, occurred_at: source.updated_at,
@@ -65,7 +67,7 @@ function createFeedHomeEventsHandler(
           [uiText.text("feed.work-event.fact-state"), uiText.text(disconnected ? "feed.ui.disconnected" : "feed.work-event.sync-failed")],
           [uiText.text("feed.work-event.fact-attached"), uiText.text("feed.work-event.feed-sources")],
         ],
-        needs_attention: true,
+        state: disconnected ? "reauth" : "failed", needs_attention: true,
         open: { kind: "group", surface: FEED_PLUGIN_ID, id: source.source_id, title: source.name, label: uiText.text("feed.ui.view-source") },
       });
     }
@@ -97,7 +99,7 @@ function createFeedHomeEventsHandler(
         open: { kind: "item", surface: FEED_PLUGIN_ID, id: item.item_id, title: feedDisplayTitle(item), label: uiText.text("feed.work-event.open-item") },
       });
     }
-    return { source: { surface: FEED_PLUGIN_ID, title: "Feed", icon: "rss" }, events };
+    return { source: { surface: FEED_PLUGIN_ID, title: uiText.text("feed.directory.name"), icon: "rss" }, events };
   });
 }
 
@@ -117,10 +119,12 @@ export const feedContentActions = defineWorkflowContentActions({
   read_permissions: ["feed:read"], write_permissions: ["feed:write"], receive_scheduling: "concurrent",
 });
 export const feedDirectoryListAction = defineDirectoryListAction("feed.directory.list", ["feed:read"]);
+/** The sources fetched by themselves, for the one table of what runs by itself in the project. */
+export const feedRunningAction = defineSelfRunningAction("feed.sources.running", "自动拉取的来源", [FEED_SOURCES_PERMISSION]);
 export const feedSubjectAction = defineSubjectContextAction("feed.subject.read", "feed_item", "Feed item", ["feed:read"]);
 export const feedSourceSubjectAction = defineSubjectContextAction("feed.source.subject.read", "source", "feed source", ["feed:read"]);
 export const feedSearchEntriesAction = defineSearchEntriesAction("feed.search.entries",
-  [{ kind: "feed_item", title: "Feed 材料", surface: FEED_PLUGIN_ID, glyph: "inbox", watchable: true }, { kind: "source", title: "来源", surface: FEED_PLUGIN_ID, glyph: "inbox", watchable: true }],
+  [{ kind: "feed_item", title: "Feed item", title_text: { key: "feed.search.item-kind" }, surface: FEED_PLUGIN_ID, glyph: "inbox", watchable: true }, { kind: "source", title: "Feed source", title_text: { key: "feed.source.artifact" }, surface: FEED_PLUGIN_ID, glyph: "inbox", watchable: true }],
   "Feed items and sources", ["feed:read"]);
 
 export function createFeedContentHandlers(
@@ -131,8 +135,12 @@ export function createFeedContentHandlers(
   return [
     createFeedHomeEventsHandler(feed, board, hydrate, categories, readSubject),
     ...bindWorkflowContentHandlers(feedContentActions, {
-      list: (request, caller) => workflowStartPage([...feed.reads.items(board)]
-        .map(item => ({ item_id: item.item_id, title: feedDisplayTitle(item), caption: item.source_label || item.source_kind || "Feed", at: item.imported_at })), request, 100, caller),
+      list: (request, caller) => {
+        const page = workflowStartPage([...feed.reads.items(board)]
+          .map(item => ({ item_id: item.item_id, title: feedDisplayTitle(item), caption: item.source_label || item.source_kind || "Feed", at: item.imported_at })), request, 100, caller);
+        const dates = feed.reads.publishedDates(page.items.map(item => item.item_id));
+        return { ...page, items: page.items.map(item => { const published_at = dates.get(item.item_id); return published_at ? { ...item, published_at } : item; }) };
+      },
       read: async ({ item_id }): Promise<WorkflowPayload> => {
         const item = await hydrate(feed.getFeedItem(board, item_id));
         return { title: item.title, body: feedItemWhole(item), url: item.url ?? null, source: item.source_label || item.source_kind || "Feed", source_ref: { kind: "feed_item", id: item.item_id } };
@@ -147,11 +155,15 @@ export function createFeedContentHandlers(
         }, retainActionAuthority(caller, feedContentActions.receive)).then(({ item }) => ({ subject: { kind: "feed_item", id: item.item_id }, title: item.title }));
       },
     }),
-    bindDirectoryListHandler(feedDirectoryListAction, () => feed.sources.stored(board).map(source => ({
-      title: source.name,
-      rows: feed.reads.page(board, { source_id: source.source_id, status: "active", sort: "newest", offset: 0, limit: 5 })
-        .map(item => ({ id: item.item_id, title: feedDisplayTitle(item) })),
-    }))),
+    bindDirectoryListHandler(feedDirectoryListAction, (_caller, input) => feedDirectory(feed, board, input)),
+    bindActionHandler(feedRunningAction, () => ({ items: feed.sources.stored(board).flatMap((source): SelfRunning[] => {
+      if (source.schedule.mode !== "interval" || !source.schedule.enabled || sourceDeletedAt(source)) return [];
+      const title = source.name.trim() || source.source_id, next_at = nextPullAt(source, Date.now()), stuck = sourceStuck(source);
+      return [{ id: source.source_id, title, when: { every_minutes: source.schedule.interval_minutes }, next_at, state: stuck ? "waiting" : next_at ? "on" : "off",
+        ...(source.last_sync_at ? { last: { at: source.last_sync_at, state: source.last_outcome === "failed" ? "failed" : "done" } } : {}),
+        open: { kind: "item", surface: FEED_PLUGIN_ID, id: source.source_id, title, label: uiText.text("feed.directory.name") },
+        ...(next_at ? { stop: { action: { capability_id: feedSourceActions.stop.capability_id }, input: { source_id: source.source_id } } } : {}) }];
+    }) })),
     bindSearchEntriesHandler(feedSearchEntriesAction, () => {
       const items = [...feed.reads.items(board)].filter(item => item.disposition !== "archived").map((item): SearchEntry => {
         const summary = searchText([item.summary, item.source_label, item.author, ...(item.tags ?? [])].filter(Boolean).join(" · "), 1000);
@@ -168,7 +180,7 @@ export function createFeedContentHandlers(
     }),
     bindActionHandler(feedSubjectAction, async (input, caller) => {
       const item = await hydrate(feed.getFeedItem(board, input.subject_id));
-      if (item.disposition === "archived") throw new ActionError("actions.subject_unavailable", "Feed material is archived", { text_key: "feed.error.material-archived" });
+      if (item.disposition === "archived") throw new ActionError("actions.subject_unavailable", "Feed material is archived", { kind: "conflict", text_key: "feed.error.material-archived" });
       return subjectContextPage({
         subject: { kind: "feed_item", id: item.item_id }, revision: String(item.revision), title: feedDisplayTitle(item), content: withAddress(item, [feedItemBody(item), feedTextLeftOut(item), feedAttachmentNames(item)].filter(Boolean).join("\n\n")),
         ...(item.linked_goal_id ? { attached_to: [{ kind: "goal", id: item.linked_goal_id }] } : {}), open: { surface: FEED_PLUGIN_ID, id: item.item_id },

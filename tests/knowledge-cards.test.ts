@@ -91,6 +91,8 @@ test("K1: the organizer distinguishes a partial set of section anchors from a co
   assert.equal(sent.sections.at(-1)?.anchor, "h60");
   assert.equal(sent.material?.length, body.length);
   assert.equal(card(f, "p1").state, "ready");
+  // The person sees the piece's contents to its end: the sections past the model's stand there by their titles.
+  assert.deepEqual(card(f, "p1").outline.filter(note => !note.summary).map(note => note.title), ["Chapter 61", "Chapter 62", "Chapter 63", "Chapter 64"]);
 });
 
 test("Decision 91: the production organizer reads the end of a long source on demand and only its final answer becomes a card", { timeout: 30_000 }, async t => {
@@ -119,7 +121,7 @@ test("Decision 91: the production organizer reads the end of a long source on de
   try {
     const generate = hostTextGeneration({ homeDirectory: f.home, env: { MOLIS_WORK_TEXT_API_KEY: "fixture-only", MOLIS_WORK_TEXT_API_FORMAT: "openai-chat-completions",
       MOLIS_WORK_TEXT_BASE_URL: endpoint.replace(/\/chat\/completions$/u, ""), MOLIS_WORK_TEXT_MODEL: "local-reader" }, resolveInference: async () => adapter.inference });
-    writer = knowledgeModelWriter(f.home, generate)!;
+    writer = knowledgeModelWriter(f.home, "a", generate)!;
     await f.indexAll();
     await f.organizer.kick("a");
     const saved = card(f, "p1");
@@ -485,7 +487,7 @@ test("decision 70: a card the model wrote out of shape, cut off or in prose is k
       configuredModel: "fixture", reportedModels: [], usage: [], validateResult() {} };
   };
   // A fresh Home, so the instruction is the registered default (no person's edits to read).
-  const f = await fixture(t, { writer: input => knowledgeModelWriter(f.home, generate as never)!(input) });
+  const f = await fixture(t, { writer: input => knowledgeModelWriter(f.home, "a", generate as never)!(input) });
   await f.indexAll();
   reply = '{"title":"试用说明整理","brief":"十月内部试用的手册，每人一个账';
   await f.organizer.kick("a");
@@ -725,4 +727,99 @@ test("organizing continues after a busy day when the project has no configured q
   assert.ok(f.written.length > 0);
   assert.equal(after.used_pieces, 5_000 + f.written.length);
   assert.equal(card(f, "p1").state, "ready");
+});
+
+test("PMAT-43 excluding a short piece while the model prepares prevents dispatch", async t => {
+  const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
+  let sent = 0;
+  const f = await fixture(t, { writer: async (input, _signal, beforeDispatch) => {
+    entered.resolve(); await release.promise;
+    beforeDispatch?.(); sent++;
+    return { title: input.title, brief: "too late" };
+  } });
+  f.goals.clear(); await f.indexAll();
+  const work = f.organizer.kick("a");
+  try {
+    await entered.promise;
+    f.manage.exclude(owner, { subject: { kind: "page", id: "p1" }, excluded: true });
+  } finally { release.resolve(); await work; }
+  assert.deepEqual([sent, card(f, "p1").excluded, card(f, "p1").brief], [0, true, ""]);
+});
+
+test("PMAT-43 excluding a piece during its availability check skips the writer and quota", async t => {
+  const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
+  const f = await fixture(t, { sourceState: async () => {
+    entered.resolve(); await release.promise; return "active";
+  } });
+  f.goals.clear(); await f.indexAll();
+  const work = f.organizer.kick("a");
+  try {
+    await entered.promise;
+    f.manage.exclude(owner, { subject: { kind: "page", id: "p1" }, excluded: true });
+  } finally { release.resolve(); await work; }
+  assert.deepEqual([f.written.length, f.organizer.quota("a").used_pieces], [0, 0]);
+});
+
+test("PMAT-16 an empty selection does not retry every failed item", async t => {
+  const f = await fixture(t, { writer: async () => { throw new Error("failed"); } });
+  f.goals.clear(); await f.indexAll(); await f.organizer.kick("a");
+  assert.equal(card(f, "p1").state, "failed");
+  assert.equal(f.manage.organize(owner, { subjects: [] }).queued, 0);
+  await f.organizer.idle("a");
+  assert.equal(f.organizer.quota("a").used_pieces, 1);
+  assert.equal(f.manage.organize(owner, {}).queued, 1);
+  await f.organizer.idle("a");
+});
+
+test("PMAT-07 stale adoption cannot return someone's newer title to automatic editing", async t => {
+  const f = await fixture(t);
+  f.goals.clear(); await f.indexAll(); await f.organizer.kick("a");
+  const subject = card(f, "p1").subject;
+  f.manage.edit(owner, { subject, title: "Original edit" });
+  f.manage.organize(owner, { subjects: [subject] }); await f.organizer.idle("a");
+  assert.ok(card(f, "p1").suggestion?.title);
+  f.manage.edit(owner, { subject, title: "New edit" });
+  assert.throws(() => f.manage.edit(owner, { subject, adopt: ["title"] }), (error: unknown) =>
+    error instanceof ActionError && error.code === "knowledge.revision_changed");
+  f.manage.organize(owner, { subjects: [subject] }); await f.organizer.idle("a");
+  assert.equal(card(f, "p1").title, "New edit");
+  assert.deepEqual(card(f, "p1").edited, ["title"]);
+});
+
+test("decision 70 a plain reply preserves paragraphs and spacing for review", async t => {
+  const reply = "Heading\n\nTwo  spaces\n\tIndented";
+  const f = await fixture(t, { writer: async () => ({ title: "", brief: reply, unstructured_reply: true }) });
+  f.goals.clear(); await f.indexAll(); await f.organizer.kick("a");
+  assert.equal(card(f, "p1").brief, reply);
+});
+
+test("PMAT-43 final dispatch of short text rechecks exclusion without adding any read tool", async t => {
+  let writer: KnowledgeWriter;
+  const f = await fixture(t, { writer: (...args) => writer(...args) });
+  f.goals.clear(); await f.indexAll();
+  let prepared = 0, dispatched = 0, tools = 0;
+  const generate = async (_prompt: string, request: { beforeDispatch(): Promise<void>; assertDispatchCurrent?(): void; readText?: unknown }) => {
+    await request.beforeDispatch(); prepared++;
+    if (request.readText) tools++;
+    f.manage.exclude(owner, { subject: { kind: "page", id: "p1" }, excluded: true });
+    request.assertDispatchCurrent?.(); dispatched++;
+    return { value: "late" };
+  };
+  writer = knowledgeModelWriter(f.home, "a", generate as never)!;
+  await f.organizer.kick("a");
+  assert.deepEqual({ prepared, dispatched, tools }, { prepared: 1, dispatched: 0, tools: 0 });
+});
+
+test("an inactive owner cannot mark a replacement from another source missing", async t => {
+  const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
+  const f = await fixture(t, { sourceState: async () => {
+    entered.resolve(); await release.promise; return "archived";
+  } });
+  f.goals.clear(); await f.indexAll();
+  const work = f.organizer.kick("a");
+  try {
+    await entered.promise;
+    f.cards.put({ ...card(f, "p1"), source_key: "replacement" });
+  } finally { release.resolve(); await work; }
+  assert.deepEqual([card(f, "p1").state, f.written.length], ["pending", 0]);
 });

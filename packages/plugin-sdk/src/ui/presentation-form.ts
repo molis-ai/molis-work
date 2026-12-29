@@ -10,7 +10,7 @@ import { icon, PLUGIN_ICON_NAMES, type PluginIconName } from "./state-ring.js";
 import { formatDate, formatNumber } from "./message-format.js";
 import { renderMenu, renderMenuItem, renderPreviewCard } from "./feedback.js";
 import { stateRingFamily, type StateRingState } from "./state-ring.js";
-import { ownerFormatLocale, say } from "./text.js";
+import { ownerFormatLocale, say } from "#ui-text";
 import { tryOwnedTextRef } from "./text-lookup.js";
 import { sentTextOwner } from "./text-lookup.js";
 import { isRecord } from "../json-value.js";
@@ -116,10 +116,14 @@ function formStart(form: FormKind, state: PresentationFormValues["read"]["state"
   return `<div class="mw-presentation mw-presentation--${escapeHtml(form)}" data-presentation-read="${escapeHtml(state)}" style="--presentation-hue:var(--hue-${color});--presentation-soft:var(--hue-${color}-soft)">`;
 }
 
+/** What stands where something the caller may not see, that is gone or that cannot be read would be. */
+export function presentationUnavailableMark(read: ReadUnavailable, locale: string | null): string {
+  return renderStatusMark({ label: say.text(platformWord(PRESENTATION_KEYS[read]), { locale }), state: unavailableRing[read] });
+}
+
 function unavailable(form: FormKind, read: ReadUnavailable, values: PresentationFormValues): string {
-  const label = say.text(platformWord(PRESENTATION_KEYS[read]), { locale: values.locale });
   const owner = values.ownerDisplay;
-  return `${formStart(form, read, owner.hue)}<div class="mw-presentation__unavailable">${ownerTile(owner, false)}<span>${escapeHtml(owner.name)}</span>${renderStatusMark({ label, state: unavailableRing[read] })}</div></div>`;
+  return `${formStart(form, read, owner.hue)}<div class="mw-presentation__unavailable">${ownerTile(owner, false)}<span>${escapeHtml(owner.name)}</span>${presentationUnavailableMark(read, values.locale)}</div></div>`;
 }
 
 function isReadTime(at: string | undefined): at is string {

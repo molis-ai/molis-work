@@ -5,6 +5,7 @@
 // Skills, the checks of the installation and its generation, the digests) is the catalog slice's (08-7), with the rest of SKC-05 to SKC-09.
 import assert from "node:assert/strict";
 import test from "node:test";
+import { CHARACTER_ROLE_CONTENT_SCHEMA } from "@molis-ai/molis-work-contracts/modules/characters";
 import { ActionService, assertActionInput } from "@molis-ai/molis-work-kernel";
 import { inspectActionDeclarations } from "@molis-ai/molis-work-plugin-sdk";
 import { ActionError, type ActionCallContext, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -12,7 +13,7 @@ import { SKILL_LIMITS } from "@molis-ai/molis-work-contracts/platform/plugin-age
 import { PLUGIN_INSTALL_WRITE } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
 import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import {
-  SKILL_REF_SCHEMA, SKILL_READ_REFUSALS, SKILL_SETTINGS_LOCKED_REASONS, SKILL_UNAVAILABLE_REASONS, SKILLS_MANAGE_PERMISSION, SKILLS_PROVIDER_ID,
+  SKILL_READ_REFUSALS, SKILL_SETTINGS_LOCKED_REASONS, SKILL_UNAVAILABLE_REASONS, SKILLS_MANAGE_PERMISSION, SKILLS_PROVIDER_ID,
   SKILLS_READ_PERMISSION, skillCatalogActions, skillErrors, skillImportActions, type SkillCatalogEntry,
 } from "@molis-ai/molis-work-contracts/services/skills";
 
@@ -65,14 +66,14 @@ test("the catalog and import declarations match the design and do not wait for a
   assert.equal(SKILLS_PROVIDER_ID, "system.skills");
 });
 
-test("who may call each: the catalog and its reads are the person's, a plugin's and an Agent's; settings and import only the person's", () => {
+test("who may call each: the catalog and its reads are the person's, a plugin's, an Agent's and MCP's; settings and import only the person's", () => {
   const { service } = serving();
   const offered = (caller: ActionCallContext) => service.discover(caller).map(view => view.capability_id).sort();
   assert.deepEqual(offered(person), declared.map(definition => definition.capability_id).sort());
   const reads = ["skills.body.read", "skills.catalog.list", "skills.resource.read"];
   assert.deepEqual(offered(context("plugin")), reads);
   assert.deepEqual(offered(agent), reads);
-  assert.deepEqual(offered(context("mcp")), []);
+  assert.deepEqual(offered(context("mcp")), reads);
   assert.deepEqual(offered(context("workflow")), []);
 });
 
@@ -87,9 +88,9 @@ test("only the person with skill management permission may open the directory pi
   assert.deepEqual(calls, ["skills.import.directory.select"]);
 });
 
-test("SKC-05: an Agent or a plugin cannot change a state or import, whatever permission it holds; the same input from the person reaches the provider", async () => {
+test("SKC-05: an Agent, plugin or MCP client cannot change a state or import, whatever permission it holds; the same input from the person reaches the provider", async () => {
   const { service, calls } = serving(capability => capability === "skills.settings.set" ? entry : { preview_id: "pv", package: { plugin_id: "x", installed: false }, applies_to: "both", candidates: [], installed_skills: [] });
-  for (const caller of [context("agent"), context("plugin")]) {
+  for (const caller of [context("agent"), context("plugin"), context("mcp")]) {
     await assert.rejects(service.invoke(caller, reference(skillCatalogActions.setState), setInput), code("actions.forbidden"));
     await assert.rejects(service.invoke(caller, reference(skillImportActions.preview), { source: { kind: "runtime", runtime_id: "codex" } }), code("actions.forbidden"));
   }
@@ -195,10 +196,11 @@ test("SKC-07: one catalog for the Assistant and Coding, ordered by who a Skill w
 });
 
 test("UUID-09 a Skill identity contains its owner UUID and Skill ID alone", () => {
+  const skillRef = CHARACTER_ROLE_CONTENT_SCHEMA.properties.skills.items;
   const identity = { source: { kind: "plugin", plugin_id: "4cddea9a-0357-4f5d-8ab9-f37d41f2ea30" }, skill_id: "meeting-notes" };
-  assert.deepEqual(assertActionInput(SKILL_REF_SCHEMA, identity), identity);
+  assert.deepEqual(assertActionInput(skillRef, identity), identity);
   for (const extra of [{ plugin_version: "1.0.0" }, { publisher_signature: "claimed" }]) {
-    assert.deepEqual(assertActionInput(SKILL_REF_SCHEMA, { ...identity, source: { ...identity.source, ...extra } }), identity);
+    assert.deepEqual(assertActionInput(skillRef, { ...identity, source: { ...identity.source, ...extra } }), identity);
   }
 });
 

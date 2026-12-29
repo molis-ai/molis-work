@@ -34,6 +34,8 @@ test("the directory lists kept sparks in creation order, including an idle conve
   }],
   });
   assert.deepEqual(await boundActions.invoke(lingguangActions.directoryList, { limit: 2 }), {
-    sections: [{ rows: [{ id: blank.id, title: "未命名灵光", kind: "lingguang_spark" }, { id: first.id, title: "Revised idea", kind: "lingguang_spark" }] }], more: 0,
+    tools: { page: "directory", search: { key: "common.directory-list.search" },
+      add: { label: { key: "lingguang.intake.capture.verb" }, target: "intake", id: "capture" } },
+    sections: [{ rows: [{ id: blank.id, title: "未命名想法", kind: "lingguang_spark" }, { id: first.id, title: "Revised idea", kind: "lingguang_spark" }] }], more: 0,
   });
 });

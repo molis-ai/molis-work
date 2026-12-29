@@ -7,7 +7,8 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
 import { runInNewContext } from "node:vm";
-import { htmlLang, installHostUiText, localeSetCookie, pluginPackageText, resolveWebLocale, safeNextPath } from "@molis-ai/molis-work-app-local-host";
+import { installHostUiText, resolveWebLocale } from "@molis-ai/molis-work-app-local-host";
+import { htmlLang, localeSetCookie, pluginPackageText, safeNextPath } from "@molis-ai/molis-work-app-local-host/testing";
 import { runWithLocale, runWithRegisteredText } from "@molis-ai/molis-work-host-base";
 import { createWorkbenchLocale } from "@molis-ai/molis-work-app-workbench";
 import { createGoalStateExplainer, type GoalPresentationState } from "@molis-ai/molis-work-plugin-goals";
@@ -111,9 +112,9 @@ test("switching language lands on the address asked for, its query unchanged", a
 
 test("RAC-1317 market relationships format the actual plugin names", () => runWithLocale("en", () => {
   const words = [
-    ["workbench.plugin-workbench.removing-also-removes-list", "Removing also removes: Author’s plugin"],
+    ["workbench.plugin-workbench.removing-also-removes-list", "Also removes: Author’s plugin"],
     ["workbench.plugin-workbench.plugins-that-depend-not-added-list", "Plugins that depend on it are not added with it: Author’s plugin"],
-    ["workbench.immersive-shell.plugins-that-depend-not-added-list", "; plugins that depend on it are not added with it: Author’s plugin"],
+    ["workbench.immersive-shell.plugins-that-depend-not-added-list", ". These plugins depend on it but won’t be added: Author’s plugin"],
   ];
   for (const [key, expected] of words) assert.equal(t.text(key!, { list: "Author’s plugin" }), expected);
   assert.equal(t.text(SETTINGS), "Settings");
@@ -151,7 +152,7 @@ test("every translator call in the product source has a registered English word"
 
 test("FSS-36 Goal work states have complete explanations and keep concise Chinese labels", () => {
   const states: [GoalPresentationState, string][] = [
-    ["waiting_for_human", "需要你决定"], ["executing", "正在推进"], ["execution_blocked", "可记录，尚不可完成"], ["execution_pending", "可记录"],
+    ["waiting_for_human", "需要你决定"], ["executing", "进行中"], ["execution_blocked", "存在未决问题"], ["execution_pending", "待推进"],
     ["satisfied", "已完成"], ["invalidated", "已取消"], ["trashed", "回收站"], ["archived", "已归档"],
   ];
   for (const [state, label] of states) {
@@ -231,7 +232,7 @@ test("VUX-40 the Pause control is a verb and the paused state is a state in the 
   for (const [locale, verb, state] of [["en", "Pause", "Paused"], ["zh", "暂停", "已暂停"], ["ja", "一時停止", "一時停止中"]] as const) runWithLocale(locale, () => {
     for (const read of [t.text, browserWords(locale)]) {
       assert.equal(read("workbench.assistant-dock.pause"), verb);
-      assert.equal(read("workbench.assistant-island.paused"), state);
+      assert.equal(read("common.run-state.paused"), state);
     }
   });
 });

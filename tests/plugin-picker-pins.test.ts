@@ -1,10 +1,10 @@
-import { pagePluginDirectory } from "@molis-ai/molis-work-app-local-host";
+import { pagePluginDirectory } from "@molis-ai/molis-work-app-local-host/testing";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { WORKBENCH_TEXT_OWNER, installTextForTest, parseLocalePack } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { renderPickerExtend, renderPluginRail } from "../apps/workbench/dist/immersive-shell.js";
-import { extendPluginIds, pluginMarketCards } from "@molis-ai/molis-work-app-workbench";
+import { extendPluginIds, pluginMarketCards } from "@molis-ai/molis-work-app-workbench/testing";
 import { testPluginUuid } from "./fixtures/plugin-uuids.js";
 
 import { builtinPluginUuid, BUILDER_PLUGIN_ID, SHELF_PLUGIN_ID } from "./fixtures/builtin-plugin-uuids.js";
@@ -105,9 +105,7 @@ test("Ruling A5: an installed external plugin opens beside and carries the exact
   assert.match(own.entry, new RegExp(`data-work-surface-open="${testPluginUuid("app-notes")}"`));
   assert.match(own.beside, new RegExp(`data-rail-beside="${testPluginUuid("app-notes")}"`));
   assert.match(own.toggle, new RegExp(`data-plugin-toggle="${testPluginUuid("app-notes")}"[^>]*data-state="added"`));
-  // Platform surfaces (Artifacts, Sessions) remain non-plugin entries without a membership toggle.
-  assert.equal(tileOf(html, "artifacts").toggle, "");
-  assert.equal(tileOf(html, "sessions").toggle, "");
+  assert.deepEqual([...html.matchAll(/data-plugin-tile="([^"]+)"/g)].map(match => match[1]), [testPluginUuid("app-notes")]);
 });
 
 test("names and glyphs come out escaped", () => {

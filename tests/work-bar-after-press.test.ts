@@ -3,7 +3,9 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { createContext, runInContext } from "node:vm";
+import type { MattersLine } from "../apps/workbench/src/browser/matters/ports.js";
 import { pageTextScript } from "./fixtures/page-text.js";
+import { assistantModule } from "./fixtures/assistant-browser-module.js";
 
 /**
  * Minimal event-target / element tree for testing `afterPress` with real `installStack` and `installLists`
@@ -135,6 +137,7 @@ function createWorkBarVm() {
   });
   const context = createContext({
     window: win,
+    performance: { timeOrigin: 1200 },
     document: doc,
     addEventListener: win.addEventListener.bind(win),
     removeEventListener: win.removeEventListener.bind(win),
@@ -146,6 +149,7 @@ function createWorkBarVm() {
     sessionStorage: { getItem: () => null, setItem() {} },
     molisWorkRequest: async () => ({}),
     CustomEvent,
+    queueMicrotask,
     CSS: { escape: (v: string) => v },
     setTimeout: win.setTimeout,
     clearTimeout: win.clearTimeout,
@@ -161,7 +165,7 @@ function createWorkBarVm() {
   const { installStack, installLists, installWorkBar } = context.workBarExports as {
     installStack(parts: Record<string, unknown>, read: Record<string, unknown>): { paint(prefer?: string): void; close(give?: boolean): void; open(): void; answered(id: string, title: string, role: "approve" | "reject" | "revise"): void; };
     installLists(parts: Record<string, unknown>, read: Record<string, unknown>): { draw(fresh?: (event: { id: string }) => boolean): void; show(tab: string, give?: boolean): void };
-    installWorkBar(host: Record<string, unknown>): { conversation(now: { unread?: true; discussion?: boolean | null }): void } | undefined;
+    installWorkBar(host: Record<string, unknown>): { conversation(now: { unread?: true }): void; matters: MattersLine } | undefined;
   };
   /** Runs what is due within `ms`; everything without it. */
   const flushTimers = (within = Infinity) => {
@@ -256,7 +260,7 @@ test("121-2: what was answered in the circle's list says so in its place, the ne
     answered("card-2");
     list.paint();
     assert.equal(shown(), "card-1:open card-3");
-    assert.match(stack.innerHTML, /work-stack-done[^]*card-2[^]*Agreed/u);
+    assert.match(stack.innerHTML, /work-stack-done[^]*card-2[^]*Approved/u);
     list.close();
     list.open();
     assert.doesNotMatch(stack.innerHTML, /work-stack-done/u);
@@ -384,7 +388,7 @@ test("what waits for a press waits for a finger's click too, which comes some tu
   assert.equal(drawn, 3, "a mouse's click has come by then");
 });
 
-test("conversation preserves unread when discussion state is unchanged", () => {
+function conversationBar() {
   const env = createWorkBarVm();
   const barEl = new FakeElement(env.doc, "[data-work-bar]");
   const line = new FakeElement(env.doc, "[data-work-line]");
@@ -416,16 +420,110 @@ test("conversation preserves unread when discussion state is unchanged", () => {
 
   const bar = env.installWorkBar({
     route: (p: string) => p,
+    dialog(open: boolean) { dialog.hidden = !open; },
     openEvent() {},
     toNow() {},
     openItem() {},
     openSurface() {},
   });
   assert.ok(bar);
-  bar.conversation({ discussion: false });
-  assert.equal(dot.hidden, true, "no unread while discussion has nothing new");
-  bar.conversation({ discussion: false, unread: true });
-  assert.equal(dot.hidden, true, "discussion dot stays off while bar is on discussion");
-  bar.conversation({ discussion: null });
-  assert.equal(dot.hidden, false, "unread flag was not dropped when discussion stayed unchanged");
+  return { env, bar, dialog, dot, column };
+}
+
+test("restoring the active matter keeps the project menu ready until it returns to the matter's own line", () => {
+  const { env, bar } = conversationBar();
+  const line = bar.matters;
+  env.doc.dispatch("molis-work:attention", { detail: { tasks: { tasks: [], issues: [] } } });
+  line.whole(true);
+  assert.equal(line.read().state, "ready");
+  env.doc.dispatch("molis-work:work-item-changed", { detail: { item_id: "restored" } });
+  assert.equal(line.read().state, "ready", "the open menu still reads the same project");
+  line.whole(false);
+  assert.equal(line.read().state, "loading", "the restored matter needs its own read");
+});
+
+test("a failed first read tells the matters menu to offer retry, a failed refresh keeps the line", () => {
+  const { env, bar } = conversationBar();
+  const line = bar.matters;
+  const states: string[] = [];
+  line.changed(() => states.push(line.read().state));
+  env.doc.dispatch("molis-work:attention-unreachable", { detail: {} });
+  assert.equal(states.at(-1), "error");
+  env.doc.dispatch("molis-work:attention", { detail: { tasks: { tasks: [], issues: [] } } });
+  assert.equal(states.at(-1), "ready");
+  env.doc.dispatch("molis-work:attention-unreachable", { detail: {} });
+  assert.equal(line.read().state, "ready");
+});
+
+test("something new to read stays marked on the bar until its box is opened, whatever else it hears of the conversation", () => {
+  const { bar, dot } = conversationBar();
+  bar.conversation({});
+  assert.equal(dot.hidden, true, "nothing new to read");
+  bar.conversation({ unread: true });
+  assert.equal(dot.hidden, false, "something new to read");
+  bar.conversation({});
+  assert.equal(dot.hidden, false, "a change that brings nothing new does not take the mark away");
+});
+
+test("a delayed document press cannot close an answer that was reopened after the press", () => {
+  const { env, dialog } = conversationBar();
+  env.doc.dispatch("molis:assistant-open", { timeStamp: 30, detail: { work_id: "example" } });
+  dialog.hidden = false;
+  env.win.dispatch("molis:surface-interaction", { detail: 1220 });
+  assert.equal(dialog.hidden, false, "the page was pressed before the open request");
+  env.win.dispatch("molis:surface-interaction", { detail: 1240 });
+  assert.equal(dialog.hidden, true, "a new press in the document closes the floating answer");
+});
+
+test("working on a page leaves the paired answer in sight, but still dismisses a floating one", () => {
+  const { env, dialog, column } = conversationBar();
+  const workspace = new FakeElement(env.doc, ".immersive-workspace[data-workspace]");
+  const stage = new FakeElement(env.doc, ".immersive-plugin-stage"), toggle = new FakeElement(env.doc, "[data-assistant-pair]");
+  workspace.append(stage); env.doc.body.append(workspace); dialog.append(toggle);
+  const win = Object.assign(env.win, { innerWidth: 1280 });
+  const doc = Object.assign(env.doc, { getElementById: () => null });
+  const style = { setProperty() {}, removeProperty() {} };
+  Object.assign(doc.body, { style, classList: { contains: () => false } });
+  Object.assign(dialog, { style, getBoundingClientRect() { return { width: 600, left: 340, right: 940 }; } });
+  const observer = class { observe() {} disconnect() {} };
+  const { createLayout } = assistantModule("strip", { document: doc, window: win, MutationObserver: observer, ResizeObserver: observer });
+  const life = new AbortController(), noop = () => {};
+  dialog.hidden = false;
+  const layout = createLayout({ island: dialog, panel: dialog, side: column, display: { drawerOpen: false },
+    signal: life.signal, wide: () => false, conversation: () => ({ id: "a" }), changed: noop, paintStrip: noop, syncComposer: noop });
+  layout.paintLayout();
+  assert.equal(toggle.hidden, false);
+  toggle.dispatch("click");
+  env.win.dispatch("molis:surface-interaction");
+  assert.equal(dialog.hidden, false, "the editor can be used without losing the answer");
+  // Opening the directory changes the layout after the press, before the deferred outside click runs.
+  const directory = new FakeElement(doc, ".immersive-titlebar", "[data-directory-toggle]");
+  const clickDirectory = (state: "open" | "closed") => {
+    win.dispatch("pointerdown", { target: directory });
+    doc.dispatch("pointerdown", { target: directory });
+    win.dispatch("pointerup", { target: directory, pointerType: "mouse" });
+    win.dispatch("click", { target: directory });
+    workspace.dataset.directory = state;
+    layout.paintLayout();
+    env.flushTimers();
+  };
+  clickDirectory("open");
+  assert.equal(toggle.hidden, true);
+  assert.equal(dialog.hidden, false, "the press started beside the document");
+  clickDirectory("closed");
+  assert.equal(toggle.getAttribute("aria-pressed"), "true");
+  assert.equal(dialog.hidden, false, "the original answer is still open when the directory closes");
+  layout.setSide(true);
+  assert.equal(layout.sideOpen(), true, "references can still open in the drawer");
+  win.innerWidth = 600; win.dispatch("resize");
+  assert.equal(toggle.hidden, true);
+  win.dispatch("molis:surface-interaction");
+  assert.equal(dialog.hidden, true, "a small pane returns to the normal floating panel");
+  dialog.hidden = false; win.innerWidth = 1280; win.dispatch("resize");
+  win.dispatch("molis:surface-interaction");
+  assert.equal(dialog.hidden, false, "the person's layout comes back with the space");
+  toggle.dispatch("click");
+  win.dispatch("molis:surface-interaction");
+  assert.equal(dialog.hidden, true, "leaving the paired layout restores dismissal");
+  life.abort();
 });

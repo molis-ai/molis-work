@@ -1,7 +1,6 @@
 // W6-02 rest (specs/archive/repository-anti-corruption/slices/w6-02-lifecycle-rest.md; RAC-1095–RAC-1098): the lifecycle walk of
 // tests/fixtures/shipped-lifecycle.ts, for the former personal plugins 问题 (Issues), 知识库 (Cognia) and 图片 (Images). Since batch
-// 108 each runs as its own instance in each partition it is added to, with that partition's library (Images' generation services are
-// the person's, in person settings). Each thing is made through the plugin's own route and read back from
+// 108 each runs as its own instance in each partition it is added to, with that partition's library. Each thing is made through the plugin's own route and read back from
 // its list; the walk then removes the plugin from the project and adds it back, takes a required permission away and gives it back,
 // upgrades the installation and uninstalls it, with a restart after.
 import test from "node:test";
@@ -14,11 +13,16 @@ const PERSONAL: Record<string, Shipped> = {
   cognia: { key: "cognia", plugin_id: "1057ecf4-58a6-4c70-9d49-8f55c16483f6", scope: "project", joins: true,
     write: (web, routes, title) => web.post(`${routes}/library/materials`, { title, body: "材料" }),
     titles: async (web, routes) => titlesOf((await web.get<{ items: Array<{ title: string }> }>(`${routes}/library`)).items) },
-  // What the walk writes of Images is a generation service (the person's own setting); the name is what the list shows. Images takes
-  // only HTTPS services (decision 98); the walk never calls this one, and the reserved `.example` name would reach nothing if it did.
+  // What the walk writes of Images is a generation, listed by its words. The person's image service is saved in the model settings first;
+  // it is at a reserved `.example` name that reaches nothing, so the generation fails and stays as a record.
   images: { key: "images", plugin_id: "9be7b865-e8f0-45b5-9a69-56d79237ad94", scope: "project", joins: true,
-    write: (web, routes, name) => web.post(`${routes}/connections`, { name, api_format: "openai-images", base_url: "https://images.fixture.example/v1", model: "fixture" }),
-    titles: async (web, routes) => (await web.get<{ connections: Array<{ name: string }> }>(`${routes}/connections`)).connections.map(connection => connection.name) },
+    write: async (web, routes, prompt) => {
+      process.env.MOLIS_WORK_SECRET_BACKEND ??= "file";
+      await web.post("/api/settings/models/lifecycle-images", { display_name: "Lifecycle images", base_url: "https://images.fixture.example/v1", api_format: "openai-images", enabled: true,
+        api_key: "fixture-image-key", models: [{ model_id: "fixture", enabled: true }] });
+      return web.post(`${routes}/jobs`, { request_id: prompt, prompt });
+    },
+    titles: async (web, routes) => (await web.get<{ items: Array<{ prompt: string }> }>(`${routes}/jobs`)).items.map(job => job.prompt) },
 };
 
 const walked = "added, removed and added back in a project, revoked, upgraded and uninstalled";

@@ -10,14 +10,8 @@ import {
   VISUAL_FOUNDATION_CLIENT_SCRIPT,
   VISUAL_FOUNDATION_STYLES,
 } from "@molis-ai/molis-work-design-system";
-import {
-  WORKBENCH_UI_SLOTS,
-  createWorkbenchUiHost,
-  HOST_FRAMED_SURFACES,
-  pluginWorkbenchPacks,
-  renderWorkbenchDocument,
-  renderStagePage,
-} from "@molis-ai/molis-work-app-workbench";
+import { createWorkbenchUiHost, HOST_FRAMED_SURFACES, pluginWorkbenchPacks, renderStagePage } from "@molis-ai/molis-work-app-workbench";
+import { WORKBENCH_UI_SLOTS, renderWorkbenchDocument } from "@molis-ai/molis-work-app-workbench/testing";
 import { renderMolisWorkPrimitiveCatalog } from "@molis-ai/molis-work-app-workbench/board";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
 import { installHostUiText } from "@molis-ai/molis-work-app-local-host";

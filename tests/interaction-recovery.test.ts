@@ -3,7 +3,7 @@ import test from "node:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { QUESTION_CARD_TYPES, hostReferenceKinds } from "@molis-ai/molis-work-app-local-host";
+import { QUESTION_CARD_TYPES, hostReferenceKinds } from "@molis-ai/molis-work-app-local-host/testing";
 import { AgentReviewQueue, createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
 import type { AgentPendingQuestion } from "@molis-ai/molis-work-contracts/services/agent-interaction";
 import { questionAnswer } from "@molis-ai/molis-work-plugin-sdk";

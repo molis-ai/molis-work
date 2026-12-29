@@ -1,12 +1,13 @@
+import { loginTerminals } from "../apps/local-host/dist/terminal-launch.js";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
 import test, { type TestContext } from "node:test";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { AssistantStore } from "@molis-ai/molis-work-app-local-host";
+import { AssistantStore } from "@molis-ai/molis-work-app-local-host/testing";
 import type { AssistantSendResult, AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
 import { WebSocket } from "ws";
-import { AssistantTerminals } from "../apps/local-host/dist/assistant/assistant-terminal.js";
+import { AssistantTerminals } from "../horizontal/assistant/dist/assistant-terminal.js";
 import { connectorAssistantModel } from "./fixtures/connector-assistant-model.js";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { plainShell } from "./fixtures/plain-shell.js";
@@ -175,7 +176,7 @@ test("S-assistant-terminal ⑤ · ending asks while something runs, and putting 
 });
 
 test("S-assistant-terminal ⑤ · what ends is the terminal it was asked about, not one opened meanwhile", { timeout: 60_000 }, async t => {
-  const f = await open(t), store = new AssistantStore(new DatabaseSync(":memory:")), terminals = new AssistantTerminals(f.home, store, "me"); t.after(() => terminals.close());
+  const f = await open(t), store = new AssistantStore(new DatabaseSync(":memory:")), terminals = new AssistantTerminals(loginTerminals(f.home), store, "me"); t.after(() => terminals.close());
   const work = store.create({ actor_id: "me", title: "t", scope: f.project.project_id, origin: null, project_ref: f.project.reference }), id = work.work_id;
   const control = (beforeEffect = async () => {}) => ({ beforeEffect, assertCurrent() {} });
   await terminals.open(id, control());

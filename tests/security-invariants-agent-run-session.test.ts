@@ -8,7 +8,8 @@ import { mkdtemp, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
-import { composeAgentHost, MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { composeAgentHost } from "@molis-ai/molis-work-app-local-host/testing";
 import { connectorSetupAction, withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
 import { connectorSetupExecuteAction } from "@molis-ai/molis-work-service-connectors/testing";
 import { LOCAL_PERSON_ACTOR_ID, type ActionDefinition, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -49,7 +50,7 @@ function sessionKeeper() {
   const contexts: PluginStartContext[] = [];
   const definition: PluginDefinition = { manifest: { prompts: declarationsOf([agentPrompt("builder", "Work in the project's workspace.", { layer: "role" })]), plugin_uuid: "1de31119-d2a9-4268-92ac-e409894cf685",
     name: "Round sessions", publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
-    permissions: [], capabilities: { provides: [] },
+    permissions: [{ permission: "agent:run", reason: "Work in its sessions" }, { permission: "workspace:read", reason: "Work in the project's folder" }], capabilities: { provides: [] },
     artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
     agent: { roles: [{ role_id: "builder", name: "Builder", execution: "operate", prompts: ["builder"], host_tools: ["read-file"] }] } },
     prompt_bodies: bodiesOf([agentPrompt("builder", "Work in the project's workspace.", { layer: "role" })]),

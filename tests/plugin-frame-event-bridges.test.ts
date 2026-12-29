@@ -121,6 +121,8 @@ test("PR-49 S4-2-P1-01: Goals dialogs and lifecycle close modals, unlock buttons
     querySelectorAll: () => [trashCancel],
   };
   const trashForm = {
+    dataset: {} as Record<string, string>,
+    querySelector: () => null,
     elements: { namedItem: (name: string) => name === "reason" ? trashReason : null },
     setAttribute() {},
   };
@@ -186,11 +188,14 @@ test("PR-49 S4-2-P1-01: Goals dialogs and lifecycle close modals, unlock buttons
     const restored: string[] = [];
     const navigated: string[] = [];
     const selected: string[] = [];
+    const kept: string[] = [];
+    const draft = (what: string) => (form: unknown) => { kept.push(what + (form === createForm ? " create" : " trash " + trashForm.dataset.trashGoal)); };
 
     const dialogs = dialogsClient({
       dialog: createDialog as unknown as HTMLDialogElement,
       form: createForm as unknown as HTMLFormElement,
       route: path => "/projects/p1" + path,
+      drafts: { save: draft("save"), clear: draft("clear"), restore: async form => { draft("restore")(form); } },
       refreshBoard: force => { refreshed.push(force); },
       updateRelationPreviews() {},
       clearCollectionUiState() {},
@@ -202,10 +207,20 @@ test("PR-49 S4-2-P1-01: Goals dialogs and lifecycle close modals, unlock buttons
       restored: id => { restored.push(id); },
     });
 
-    // 1. Create goal closes dialog, resets form, re-enables submit, refreshes in place, and selects the created Goal.
+    // 0. A key that has made another Goal is given up, and what is written stays to be sent as a new one.
     dialogs.bindGoalCreateEvents();
+    const answer = globalThis.molisWorkRequest;
+    Object.assign(globalThis, { molisWorkRequest: Object.assign(async () => { throw Object.assign(new Error("reused"), { code: "goals.request.idempotency_key_reused", status: 409 }); }, { show() {} }) });
+    createForm.dataset.idempotencyKey = "earlier";
+    await createSubmitHandler?.({ preventDefault() {} });
+    assert.deepEqual([createForm.dataset.idempotencyKey, createDialogOpen, createFormReset, createError.hidden], [undefined, true, false, false]);
+    assert.deepEqual(kept.splice(0), ["save create", "save create"]);
+    Object.assign(globalThis, { molisWorkRequest: answer });
+
+    // 1. Create goal closes dialog, resets form, re-enables submit, refreshes in place, and selects the created Goal.
     await createSubmitHandler?.({ preventDefault() {} });
     assert.equal(createDialogOpen, false);
+    assert.deepEqual(kept.splice(0), ["save create", "clear create"]);
     assert.equal(createSubmit.disabled, false);
     assert.equal(createFormReset, true);
     assert.deepEqual(refreshed, [true]);
@@ -230,6 +245,7 @@ test("PR-49 S4-2-P1-01: Goals dialogs and lifecycle close modals, unlock buttons
       { preventDefault() {} } as unknown as Event,
     );
     assert.equal(trashDialogOpen, false);
+    assert.deepEqual(kept, ["restore trash G-1", "clear trash G-1"]);
     assert.equal(trashSubmit.disabled, false);
     assert.equal(trashCancel.disabled, false);
     assert.deepEqual([...restored], ["G-1"]);
@@ -319,7 +335,6 @@ test("PR-49 S4-2-P1-13: Feed source detail button uses data-open-source-record i
 test("B-07 S-30: shelfSurfaceBridge and shelfSettingsBridge grant capabilities strictly to system.shelf and allowlist Tauri commands", async () => {
   const invoked: string[] = [];
   let prefsRefreshed = 0;
-  const dispatched: string[] = [];
   class MockCustomEvent {
     readonly type: string;
     readonly init?: { detail?: unknown };
@@ -330,7 +345,7 @@ test("B-07 S-30: shelfSurfaceBridge and shelfSettingsBridge grant capabilities s
   }
   const realm: Record<string, unknown> = {
     CustomEvent: MockCustomEvent,
-    window: { dispatchEvent: (event: MockCustomEvent) => { dispatched.push(event.type); } },
+    window: { dispatchEvent: () => { throw new Error("the settings bridge sends nothing into the page"); } },
     __TAURI__: { core: { invoke: async (name: string) => { invoked.push(name); return { status: name }; } } },
     molisWorkRefreshShelfPreferences: async () => { prefsRefreshed += 1; },
   };
@@ -352,7 +367,7 @@ test("B-07 S-30: shelfSurfaceBridge and shelfSettingsBridge grant capabilities s
 
   const settings = shelfSettingsBridge("system.shelf");
   assert.equal(settings?.globalName, "molisShelfSettingsBridge");
-  assert.deepEqual(Object.keys(settings?.methods ?? {}), ["invoke", "refreshPreferences", "notifyRefresh"]);
+  assert.deepEqual(Object.keys(settings?.methods ?? {}), ["invoke", "refreshPreferences"]);
 
   assert.deepEqual(await settings!.methods!.invoke!("shelf_hotkey_status"), { status: "shelf_hotkey_status" });
   assert.deepEqual(await settings!.methods!.invoke!("shelf_setup_status"), { status: "shelf_setup_status" });
@@ -363,9 +378,6 @@ test("B-07 S-30: shelfSurfaceBridge and shelfSettingsBridge grant capabilities s
 
   await settings!.methods!.refreshPreferences!();
   assert.equal(prefsRefreshed, 1);
-
-  settings!.methods!.notifyRefresh!();
-  assert.deepEqual(dispatched, ["molis:shelf-refresh"]);
 });
 
 test("B-07 S-30: generic plugin-frame parent bridge rejects forged, uninjected, prototype-key, and disposed calls while relaying allowlisted events", async () => {
@@ -571,7 +583,7 @@ test("B-07 S-30: settings/plugins/frames injects shelfSettingsBridge only for no
 
   assert.equal(mounted.length, 3);
   assert.equal(mounted[0]!.bridge?.globalName, "molisShelfSettingsBridge");
-  assert.deepEqual(Object.keys(mounted[0]!.bridge?.methods ?? {}), ["invoke", "refreshPreferences", "notifyRefresh"]);
+  assert.deepEqual(Object.keys(mounted[0]!.bridge?.methods ?? {}), ["invoke", "refreshPreferences"]);
   assert.equal(mounted[1]!.bridge, undefined, "static settings frames never receive a host bridge");
   assert.equal(mounted[2]!.bridge, undefined, "non-shelf settings frames never receive the shelf settings bridge");
 });
@@ -685,7 +697,7 @@ test("B-07 S-30: child startChild installs surfaceBridge only when configured, e
       pluginId: "probe", surface: "probe", bundle: "probe-bundle", origin: "http://127.0.0.1:4173",
       projectId: "proj-1", projectTitle: "Proj", routePrefix: "/projects/proj-1", side: false,
       placeKey: "tab-1", itemTab: null, mount: null, subjectSurfaces: {}, pluginTitles: {},
-      bar: false, nativeFiles: false, shortcuts: [], stage: { title: "''", description: "''" },
+      bar: false, nativeFiles: false, shortcuts: [],
       storage: { localStorage: {}, sessionStorage: {} },
       text: { language: { tag: "zh", html_lang: "zh-CN", direction: "ltr", intl: "zh-CN" }, owner: "probe", packs: [shippedPagePack("workbench", "zh")] },
       ...(bridge ? { bridge } : {}),

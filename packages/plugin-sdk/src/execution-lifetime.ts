@@ -90,6 +90,38 @@ export function createExecutionLifetime(options: ExecutionLifetimeOptions = {}):
   };
 }
 
+/**
+ * Races `pending` against `signal`: rejects immediately if `signal` is already aborted or aborts before `pending` settles,
+ * attaches a no-op rejection handler to `pending` so late rejections after abort never trigger `unhandledRejection`, and removes
+ * the abort listener on settlement.
+ *
+ * Pass a function as `reason` for a fallback used only when `signal.reason` is nullish, or `{ mapReason }` to transform any
+ * `signal.reason` when aborted.
+ */
+export function untilAborted<T>(
+  pending: Promise<T>,
+  signal: AbortSignal,
+  reason?: (() => unknown) | { readonly mapReason: (reason: unknown) => unknown },
+): Promise<T> {
+  pending.catch(() => undefined);
+  const abortRejection = () => {
+    try {
+      if (typeof reason === "function") return signal.reason ?? reason();
+      if (reason) return reason.mapReason(signal.reason);
+      return signal.reason;
+    } catch (error) {
+      return error;
+    }
+  };
+  if (signal.aborted) return Promise.reject(abortRejection());
+  let onAbort!: () => void;
+  const aborted = new Promise<never>((_resolve, reject) => {
+    onAbort = () => reject(abortRejection());
+    signal.addEventListener("abort", onAbort, { once: true });
+  });
+  return Promise.race([pending, aborted]).finally(() => signal.removeEventListener("abort", onAbort));
+}
+
 /** Per-caller guards for joining an in-flight coalesced operation (C-09 / C-11). */
 export interface InFlightCaller {
   /** Synchronous authorization / authority check run before joining or starting work and again before returning. */
@@ -235,4 +267,44 @@ export function createInFlightCoalescer<Result, Key extends string = string>(): 
       return entries.size;
     },
   };
+}
+
+/** Work under one key runs one after another, in the order it was asked for; different keys do not wait for each other. */
+export interface KeyedQueue {
+  busy(key: string): boolean;
+  /** Runs `work` once everything asked for earlier under `key` has ended, whether that succeeded or failed, and answers with its result. By then
+   * the key is free again, unless more was asked for meanwhile. */
+  run<T>(key: string, work: () => T | PromiseLike<T>): Promise<T>;
+  /** Resolves when the work now queued under `key`, or under every key, has ended. Never rejects. */
+  settled(key?: string): Promise<void>;
+}
+
+export function createKeyedQueue(): KeyedQueue {
+  const tails = new Map<string, Promise<void>>();
+  return {
+    busy: key => tails.has(key),
+    run<T>(key: string, work: () => T | PromiseLike<T>): Promise<T> {
+      const result = (tails.get(key) ?? Promise.resolve()).then(work);
+      const tail = result.then(() => undefined, () => undefined);
+      tails.set(key, tail);
+      return result.finally(() => { if (tails.get(key) === tail) tails.delete(key); });
+    },
+    async settled(key) { await (key === undefined ? Promise.all(tails.values()) : tails.get(key)); },
+  };
+}
+
+/** An answer's body read whole. Past `maxBytes` the rest is not asked for any more and `tooLarge` is thrown; a failed read throws as it is. */
+export async function readBoundedBody(response: Pick<Response, "body">, maxBytes: number, tooLarge: () => Error): Promise<Uint8Array> {
+  const reader = response.body?.getReader();
+  if (!reader) return new Uint8Array();
+  const parts: Uint8Array[] = [];
+  let size = 0;
+  try {
+    for (let part = await reader.read(); !part.done; part = await reader.read()) {
+      size += part.value.byteLength;
+      if (size > maxBytes) throw tooLarge();
+      parts.push(part.value);
+    }
+  } finally { void reader.cancel().catch(() => undefined); }
+  return Buffer.concat(parts, size);
 }

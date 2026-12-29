@@ -62,20 +62,20 @@
   },
   "interpolation": [
     {
-      "key": "它现在有 {count} 项关联，移动后都保留。",
+      "key": "当前有 {count} 项关联。如果目标项目已有这份内容的链接，移动后会直接显示原件。",
       "vars": {
         "count": 1
       },
-      "en": "It has 1 link; they all stay after the move.",
-      "zh": "它现在有 1 项关联，移动后都保留。"
+      "en": "There is 1 link. If the destination project already links to this item, it will show the original instead.",
+      "zh": "当前有 1 项关联。如果目标项目已有这份内容的链接，移动后会直接显示原件。"
     },
     {
-      "key": "它现在有 {count} 项关联，移动后都保留。",
+      "key": "当前有 {count} 项关联。如果目标项目已有这份内容的链接，移动后会直接显示原件。",
       "vars": {
         "count": 3
       },
-      "en": "It has 3 links; they all stay after the move.",
-      "zh": "它现在有 3 项关联，移动后都保留。"
+      "en": "There are 3 links. If the destination project already links to this item, it will show the original instead.",
+      "zh": "当前有 3 项关联。如果目标项目已有这份内容的链接，移动后会直接显示原件。"
     },
     {
       "key": "第 {revision} 版 · 更新于 {time}",

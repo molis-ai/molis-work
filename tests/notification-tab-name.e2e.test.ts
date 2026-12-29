@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
 import type { ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
-import { molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
+import { molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host/testing";
 import { scheduleActions, type ScheduleItem } from "@molis-ai/molis-work-plugin-schedule";
 import { withPersonNotices } from "../apps/local-host/dist/notifications/person-notices.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";

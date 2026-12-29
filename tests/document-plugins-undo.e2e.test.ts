@@ -8,6 +8,7 @@ import type { FormRecord } from "@molis-ai/molis-work-plugin-form/contract";
 import { PAGES_PLUGIN_ID } from "@molis-ai/molis-work-plugin-pages";
 import { PPT_PLUGIN_ID } from "@molis-ai/molis-work-plugin-ppt";
 import type { PptRecord } from "@molis-ai/molis-work-plugin-ppt/contract";
+import { pageText } from "./fixtures/page-text.js";
 import { seedBoard } from "./fixtures/goal-application.js";
 import { openGoalBrowser } from "./fixtures/goal-browser.js";
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
@@ -154,7 +155,7 @@ test("a removed slide, a removed question, a removed column or row, a merged Cog
     await click("[data-cognia-save]");
     await eventually(body, "mine one\ntwo\nfrom the assistant\n", "both changes are kept");
     await waitFor("document.querySelector('[data-cognia-reading]').innerText.includes('from the assistant')");
-    await undo("both changes are kept");
+    await undo(pageText("en", "cognia")("cognia.edit.merged"));
     await eventually(body, "mine one\ntwo\n", "only the person's own is left");
     await waitFor("!document.querySelector('[data-cognia-reading]').innerText.includes('from the assistant')");
     assert.ok((await evaluate<string>("document.querySelector('[data-cognia-reading]').innerText")).includes("mine one"));
@@ -171,7 +172,7 @@ test("a removed slide, a removed question, a removed column or row, a merged Cog
     await click(`[data-pages-folder-delete="${folder.id}"]`);
     await eventually(filed, "", "the folder is gone at once, without a question, and its document is unfiled");
     await waitFor(`!document.querySelector('[data-pages-folder-delete="${folder.id}"]')`);
-    await undo("Deleted the folder “Trip”");
+    await undo(pageText("en", "pages")("pages.folder.deleted", { title: folder.title }));
     await eventually(filed, folder.id, "the folder is back with its document in it");
     await waitFor(`!!document.querySelector('[data-pages-folder-delete="${folder.id}"]')`);
   });
@@ -183,9 +184,19 @@ test("a removed slide, a removed question, a removed column or row, a merged Cog
     await navigate(() => command("Page.navigate", { url: `${origin}/locale?lang=en&next=${encodeURIComponent(`/projects/${projectId}/`)}` }, sessionId));
     await browser.waitFor("!!document.querySelector('[data-tab-panes]') && !!globalThis.molisWorkMainline");
     await selectMatter(browser, item.item_id, "Autumn fair");
-    await browser.click(`[data-item-page-remove="${item.item_id}"]`);
+    const en = pageText("en");
+    const remove = async () => {
+      const button = `[data-mt-menu="${item.item_id}"]`;
+      await browser.waitFor(`document.querySelector('${button}')?.checkVisibility()`);
+      await browser.click(button);
+      const choice = `[...document.querySelectorAll('[data-choice]')].find(one => one.textContent.startsWith(${JSON.stringify(en("workbench.mainline.remove-item"))}))`;
+      await browser.waitFor(`!!${choice}`);
+      await browser.evaluate(`${choice}.click()`);
+    };
+    await browser.waitFor(`!!document.querySelector('[data-stop=now] [data-mt-ask="${item.item_id}"]')`);
+    await remove();
     await eventually(items, [], "the item is off the mainline at once, without a question");
-    await browser.waitFor("document.querySelector('.placement-toast')?.textContent.includes('Removed from mainline')");
+    await browser.waitFor(`document.querySelector('.placement-toast')?.textContent.includes(${JSON.stringify(en("workbench.mainline.removed-toast"))})`);
     await browser.click(".placement-toast .mw-toast__action");
     await eventually(items, [[item.item_id, "Autumn fair"]], "the same item is back");
     // From the page of all matters too, where a matter's own menu takes it off.
@@ -194,11 +205,9 @@ test("a removed slide, a removed question, a removed column or row, a merged Cog
     await browser.click("[data-mainline-all]");
     await browser.waitFor("!!document.querySelector('[data-mt-face=all]')");
     await browser.click("[data-mt-face=all]");
-    await browser.waitFor(`!!document.querySelector('[data-mt-menu="${item.item_id}"]')`);
-    await browser.click(`[data-mt-menu="${item.item_id}"]`);
-    await browser.evaluate("[...document.querySelectorAll('[data-choice]')].at(-1).click()");
+    await remove();
     await eventually(items, [], "removed at once");
-    await browser.waitFor("document.querySelector('.placement-toast')?.textContent.includes('Removed from mainline')");
+    await browser.waitFor(`document.querySelector('.placement-toast')?.textContent.includes(${JSON.stringify(en("workbench.mainline.removed-toast"))})`);
     await browser.click(".placement-toast .mw-toast__action");
     await eventually(items, [[item.item_id, "Autumn fair"]], "and back again");
   });

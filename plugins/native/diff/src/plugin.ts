@@ -1,9 +1,12 @@
+import { isUsableVersion } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import type { FixedVersionRecord } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { bindActionHandler, type ActionCallContext, type ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginContribution, PluginDefinition, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { CODING_CHANGESET_TYPE, DIFF_CHANGESET_SCHEMA_VERSION, DIFF_CHANGESET_TYPE, parseCodingChangeSet } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
-import { bindPluginActionRoute, compareTexts, defineErrorCodes, isActionError } from "@molis-ai/molis-work-plugin-sdk";
-import { chooseSnapshots, compareChangeSet, compareRunChangeSet, compareSnapshots, emptyDiff, type DiffInputGroup, type DiffSource, type DiffView } from "./comparison.js";
+import { t } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { bindTitleDirectoryHandler, bindPluginActionRoute, compareTexts, defineErrorCodes, isActionError } from "@molis-ai/molis-work-plugin-sdk";
+import { isAbortError } from "@molis-ai/molis-work-plugin-sdk/execution";
+import { SOURCE_KEY, chooseSnapshots, compareChangeSet, compareRunChangeSet, compareSnapshots, emptyDiff, type DiffInputGroup, type DiffSource, type DiffView } from "./comparison.js";
 import { diffActions, diffManifest, diffUiContribution, type DiffStateInput } from "./manifest.js";
 
 /** What Diff refuses because the request does not fit the current state: the person reads the message and corrects the request (400). */
@@ -54,6 +57,11 @@ export function createDiffPlugin(ports: DiffPluginPorts = {}): PluginDefinition 
 
 function diffActionHandlers(context: PluginStartContext): ActionHandlerBinding[] {
   return [
+    bindTitleDirectoryHandler(diffActions.directoryList, () => [{
+      rows: sourcesOf(context).filter(source => source.ready).map(({ group }) => ({
+        id: group, title: t.text(SOURCE_KEY[group]), opens: "collection" as const,
+      })),
+    }]),
     bindActionHandler(diffActions.state, async (input, caller) => ({ view: viewFor(caller, await readState(context, input)), ...(input.reference ? {} : { sources: sourcesOf(context) }) })),
     bindActionHandler(diffActions.compare, ({ before, after }) => compareTexts(before, after)),
   ];
@@ -104,7 +112,7 @@ async function compareRecord(context: PluginStartContext, record: FixedVersionRe
 }
 async function readGuarded(onError: () => unknown, task: () => Promise<DiffView>): Promise<DiffView> {
   try { return await task(); } catch (error) {
-    if ((error as { name?: string } | null)?.name === "AbortError") throw error;
+    if (isAbortError(error)) throw error;
     if (isActionError(error) && error.kind && error.kind !== "invalid") throw error;
     throw onError();
   }
@@ -116,7 +124,7 @@ async function readState(context: PluginStartContext, input: DiffStateInput): Pr
     return readGuarded(() => diffErrors.invalid("Cannot read the pinned diff", { key: "diff.error.choose-change" }), async () => {
       const record = context.services?.artifacts?.read(reference);
       if (!record || ![DIFF_CHANGESET_TYPE, CODING_CHANGESET_TYPE].includes(record.artifact_type_id) || record.schema_version !== (record.artifact_type_id === DIFF_CHANGESET_TYPE ? DIFF_CHANGESET_SCHEMA_VERSION : 1)
-        || record.availability !== "available" || record.lifecycle_state !== "active") throw diffErrors.invalid("Pinned diff is unavailable or incompatible", { key: "diff.error.choose-change" });
+        || !isUsableVersion(record)) throw diffErrors.invalid("Pinned diff is unavailable or incompatible", { key: "diff.error.choose-change" });
       return compareRecord(context, record, record.artifact_type_id === CODING_CHANGESET_TYPE, input.change_index);
     });
   }

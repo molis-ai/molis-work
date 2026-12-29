@@ -1,8 +1,9 @@
 import { createHash } from "node:crypto";
 import { PAGE_REQUEST_PROPERTIES, type Page, type PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
-import { ActionError, collectPagesSync, finishMappedPage, isRecord, mergeUnseenItems, ObjectChanges, pageWindow, sha256Json, spreadsheetCell, stampItems } from "@molis-ai/molis-work-plugin-sdk";
+import { ActionError, collectPagesSync, finishMappedPage, isRecord, madeOnce, mergeUnseenItems, ObjectChanges, pageWindow, sha256Json, spreadsheetCell, stampItems, fromSpreadsheetCell } from "@molis-ai/molis-work-plugin-sdk";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { sameCarriedRecord, type WorkflowAppendColumn, type WorkflowAppendInput, type PlacementExport, type PlacementRecord } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { PluginRequestWriter } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type {
   DatasetColumn,
   DatasetColumnInput,
@@ -67,6 +68,7 @@ export interface DatasetSql {
   get(sql: string, parameters?: readonly DatasetSqlValue[]): Readonly<Record<string, unknown>> | null | undefined;
   all(sql: string, parameters?: readonly DatasetSqlValue[]): readonly Readonly<Record<string, unknown>>[];
   run(sql: string, parameters?: readonly DatasetSqlValue[]): { changes: number | bigint };
+  readonly requests: PluginRequestWriter;
 }
 
 /** Where the actions read and write: reads run on their own; a write waits for the call's authority and is one transaction. */
@@ -218,10 +220,13 @@ export class DatasetStore {
     const rows = stored.map(row => ({ ...row, cells: { ...row.cells, ...Object.fromEntries(back.flatMap(column => column.cells[row.id] === undefined ? [] : [[column.id, column.cells[row.id]!]])) } }));
     const held = this.records.heldItems(id, returning.flatMap(row => row.source_item_key ?? []));
     // From the last place to the first, so a place counted in the stored rows still holds.
-    for (const { order, source_item_key: key, ...row } of [...returning].sort((a, b) => b.order - a.order)) {
-      if (here.has(row.id)) continue;
+    for (const { order, source_item_key: rawKey, ...row } of [...returning].sort((a, b) => b.order - a.order)) {
+      if (!row.id.trim() || here.has(row.id)) continue;
+      here.add(row.id);
+      const key = rawKey?.trim() && !held.has(rawKey) ? rawKey : undefined;
+      if (key) held.add(key);
       // The item may have been added again meanwhile: a table names each item once.
-      rows.splice(this.records.countBefore(id, order), 0, { ...row, ...(key === undefined || held.has(key) ? {} : { source_item_key: key }) });
+      rows.splice(this.records.countBefore(id, order), 0, { ...row, ...(key ? { source_item_key: key } : {}) });
     }
     this.records.replace(id, columns, stampItems(stored, rows, version, sameRow));
   }
@@ -306,7 +311,7 @@ export class DatasetStore {
   putRecord(record: PlacementRecord, requestId: string, targetId?: string): DatasetRecord {
     const carried = carriedDataset(record);
     if (targetId === undefined) {
-      return this.once("copy:" + requestId, () => createWith(this, carried.title, { description: carried.description, columns: carried.columns, rows: carried.rows }));
+      return this.once("copy", requestId, null, () => createWith(this, carried.title, { description: carried.description, columns: carried.columns, rows: carried.rows }));
     }
     return this.atomically(() => {
       const columns = normalizeColumns(carried.columns), rows = normalizeRows(carried.rows, columns);
@@ -344,7 +349,7 @@ export class DatasetStore {
 
   /** A CSV delivery with a stable source updates its bound table in the current project. */
   receiveCsv(requestId: string, title: string, csv: string, sourceKey?: string): DatasetRecord {
-    return this.once("receive:" + requestId, () => {
+    return this.once("receive", requestId, { title, csv, source_key: sourceKey ?? null }, () => {
       const table = sourceKey && csv.trimStart().startsWith("{") ? parseKeyedTable(csv) : null;
       const parsed = table ?? parseCsv(csv);
       if (parsed.columns.length === 0) throw datasetErrors.invalid("The incoming CSV has no header", { key: "dataset.error.csv-header-required" });
@@ -365,7 +370,7 @@ export class DatasetStore {
   }
 
   createOnce(title: string, requestId?: string): DatasetRecord {
-    return requestId ? this.once("create:" + requestId, () => this.create({ title })) : this.create({ title });
+    return this.once("create", requestId, { title }, () => this.create({ title }));
   }
 
   /** Start a new editable table. Column positions, including duplicate names, decide where each cell goes. */
@@ -376,25 +381,20 @@ export class DatasetStore {
       const rows = content.rows.map(cells => ({ cells: Object.fromEntries(columns.map((column, j) => [column.id, cells[j]!])) }));
       return createWith(this, content.title, { description: content.description, columns, rows });
     };
-    return requestId ? this.once("continue:" + requestId, make, versionUuid) : this.atomically(make);
+    return this.once("continue", requestId, { version_uuid: versionUuid }, make);
   }
 
-  private once(requestId: string, make: () => DatasetRecord, versionUuid: string | null = null): DatasetRecord {
-    return this.atomically(() => {
-      const prior = this.db.get("SELECT dataset_id, version_uuid FROM dataset_receipts WHERE request_id = ?", [requestId]);
-      if (prior) {
-        if (prior.version_uuid !== versionUuid) throw datasetErrors.conflict("The copy request was already used for a different version", { key: "common.error.conflict" });
-        return this.get(String(prior.dataset_id));
-      }
-      const made = make();
-      this.db.run("INSERT INTO dataset_receipts (request_id, dataset_id, version_uuid, created_at) VALUES (?, ?, ?, ?)", [requestId, made.id, versionUuid, new Date().toISOString()]);
-      return made;
-    });
+  private once(operation: string, key: string | undefined, input: unknown, make: () => DatasetRecord): DatasetRecord {
+    return this.atomically(() => madeOnce(this.db.requests, { operation, key, input }, make, id => this.get(id)));
   }
 
-  delete(id: string): void {
+  delete(id: string, discardVersion?: number): void {
     this.atomically(() => {
-      this.get(id);
+      const current = this.get(id);
+      if (discardVersion !== undefined && (current.version !== discardVersion
+        || this.db.get("SELECT 1 FROM dataset_versions WHERE dataset_id = ? LIMIT 1", [id]))) {
+        throw datasetErrors.conflict("Cannot discard a changed table", { key: "dataset.error.discard-changed" });
+      }
       clearDatasetChildren(this.db, id);
       this.db.run("DELETE FROM datasets WHERE id = ?", [id]);
       this.changes.gone("dataset", id);
@@ -416,24 +416,38 @@ export class DatasetStore {
   importCsv(id: string, csv: string): DatasetRecord {
     const parsed = parseCsv(csv);
     if (parsed.columns.length === 0) throw datasetErrors.invalid("The CSV import has no header", { key: "dataset.error.csv-header-required" });
-    return this.update(id, parsed);
+    return this.update(id, { columns: parsed.columns, rows: parsed.rows.map(row => ({ ...row, cells: Object.fromEntries(Object.entries(row.cells).map(([column, value]) => [column, fromSpreadsheetCell(value)])) })) });
+  }
+
+  /**
+   * Runs a write that takes the place of what the table holds (an import, a rollback, a whole rewrite) and first keeps what was there as
+   * a version. `when: "lost"` keeps one only if a row or column of it is gone afterwards. A table with nothing in it keeps none.
+   */
+  replacing(id: string, run: () => DatasetRecord, when: "always" | "lost" = "always"): { dataset: DatasetRecord; replaced_version_id?: string } {
+    return this.atomically(() => {
+      const before = this.get(id), dataset = run();
+      const gone = (were: readonly { id: string }[], now: readonly { id: string }[]) => { const kept = new Set(now.map(one => one.id)); return were.some(one => !kept.has(one.id)); };
+      const keep = when === "always" ? before.columns.length > 0 : gone(before.columns, dataset.columns) || gone(before.rows, dataset.rows);
+      return { dataset, ...(keep ? { replaced_version_id: this.keepVersion(before, "").id } : {}) };
+    });
   }
 
   saveVersion(id: string, note?: string): DatasetVersionRecord {
-    return this.atomically(() => {
-    // A snapshot keeps the table's content: the merge stamps belong to the live table, and a rollback stamps what it puts back.
-    const snapshot = datasetSnapshot(this.get(id));
+    return this.atomically(() => this.keepVersion(this.get(id), (note ?? "").trim()));
+  }
+
+  /** A snapshot keeps the table's content: the merge stamps belong to the live table, and a rollback stamps what it puts back. */
+  private keepVersion(table: DatasetRecord, note: string): DatasetVersionRecord {
     const record: DatasetVersionRecord = {
       id: crypto.randomUUID(),
-      dataset_id: id,
-      note: (note ?? "").trim(),
-      snapshot,
+      dataset_id: table.id,
+      note,
+      snapshot: datasetSnapshot(table),
       created_at: new Date().toISOString(),
     };
     this.db.run("INSERT INTO dataset_versions (id, dataset_id, note, snapshot_json, created_at) VALUES (?, ?, ?, ?, ?)",
       [record.id, record.dataset_id, record.note, JSON.stringify(record.snapshot), record.created_at]);
     return record;
-    });
   }
 
   versionPage(id: string, page: PageRequest): Page<DatasetVersionRecord> {
@@ -760,7 +774,7 @@ function carriedDataset(record: PlacementRecord): { title: string; description: 
     const row = parse(text) as { id?: unknown; note?: unknown; snapshot_json?: unknown; created_at?: unknown } | null;
     if (!row || typeof row.id !== "string" || !row.id || typeof row.note !== "string" || typeof row.snapshot_json !== "string" || typeof row.created_at !== "string") throw invalid();
     const snapshot = parse(row.snapshot_json) as DatasetRecord | null;
-    if (!snapshot || typeof snapshot !== "object" || Array.isArray(snapshot)) throw invalid();
+    if (!isRecord(snapshot)) throw invalid();
     normalizeRows(snapshot.rows, normalizeColumns(snapshot.columns));
     return { id: row.id, note: row.note, snapshot, created_at: row.created_at };
   });

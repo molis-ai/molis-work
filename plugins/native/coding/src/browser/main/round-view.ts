@@ -1,8 +1,8 @@
 import { isTerminalOrReconcilingAgentPhase, type AgentSavedHistoryRun } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { bindDiffFolds } from "@molis-ai/molis-work-plugin-sdk/browser";
-import { bindReadingChanges, paintReading, setOriginalReply } from "@molis-ai/molis-work-plugin-sdk/conversation-reading";
+import { bindReadingChanges, bindTakeBack, paintReading, setOriginalReply } from "@molis-ai/molis-work-plugin-sdk/conversation-reading";
 import { renderStateRing, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import type { RoundOutcomes } from "../../recovery.js";
+import type { RoundOutcomes } from "../../rounds.js";
 import { createRoundReading, roundMenuHtml, spell, type ReadContext, type ReadRun, type StepAnswer } from "../../page/round-reading.js";
 import { codingTimelineWords } from "../../page/timeline-words.js";
 import { shownChildStep } from "../../shown-round.js";
@@ -12,13 +12,14 @@ import { subtaskDescription } from "../subagents.js";
 import { api, sessionPath, status } from "./helpers.js";
 import type { Page } from "./page.js";
 import { notePrep, prepOf, type RoundPrep } from "./prep-fold.js";
+import { waitsForCommit } from "../../round-checks.js";
 import { paintDiffs } from "./results-index.js";
 import { replyInHand } from "./run-entries.js";
 import type { ActivityView, RunView } from "./shapes.js";
 import { changeTally } from "./workspace.js";
 
 /** Where a round stands in its session (`drawRun`): whether it is the newest, and what may be gone on from. */
-export interface RoundStand extends Pick<ReadContext, "goesOn" | "planOpen" | "asked" | "answered"> { readonly last: boolean }
+export interface RoundStand extends Pick<ReadContext, "goesOn" | "planOpen" | "commits" | "asked" | "answered"> { readonly last: boolean }
 
 /** The parts of a round this draws, each kept from its first word to its last: before the answer, under it, and at the reading end while it goes on. */
 interface RoundParts { readonly process: HTMLElement; readonly after: HTMLElement; readonly now: HTMLElement }
@@ -80,7 +81,7 @@ export function createRoundView(page: Page) {
     return drawParts(block, run, nodes, stand, prep);
   }
   /** Draws a saved copy of another device's round, with nothing in it to press. */
-  const drawSaved = (block: HTMLElement, run: AgentSavedHistoryRun, nodes: readonly HTMLElement[]): RoundParts => drawParts(block, run, nodes, { last: false, goesOn: false, planOpen: false }, undefined, true);
+  const drawSaved = (block: HTMLElement, run: AgentSavedHistoryRun, nodes: readonly HTMLElement[]): RoundParts => drawParts(block, run, nodes, { last: false, goesOn: false, planOpen: false, commits: false }, undefined, true);
 
   function drawParts(block: HTMLElement, run: Omit<ReadRun, "turns"> & Pick<RunView, "activity" | "turns">, nodes: readonly HTMLElement[], stand: RoundStand, prep: RoundPrep | undefined, passive = false): RoundParts {
     const parts = partsOf(block), { activity, children } = stepsOf(run), over = isTerminalOrReconcilingAgentPhase(run.phase);
@@ -144,7 +145,7 @@ export function createRoundView(page: Page) {
   function fillMenu(button: HTMLElement) {
     const run = page.s.allRuns.find(one => one.ref.run_id === button.dataset.codingRoundMore);
     if (!run) return;
-    menu.innerHTML = roundMenuHtml(run, typeof page.host.offerCommitDraft === "function");
+    menu.innerHTML = roundMenuHtml(run, waitsForCommit(run, page.s.allRuns));
     for (const other of page.root.querySelectorAll(`[popovertarget="${menu.id}"]`)) if (other !== button) { other.removeAttribute("popovertarget"); other.removeAttribute("data-anchored-menu"); }
     button.setAttribute("data-anchored-menu", ""); button.setAttribute("popovertarget", menu.id);
   }
@@ -168,7 +169,9 @@ export function createRoundView(page: Page) {
       failed: error => molisWorkRequest.text(error, uiText.text("coding.reading.changes-failed")), empty: uiText.text("coding.change.reader.no-text-review") },
   });
   bindDiffFolds(turns, { signal: lifetime.signal });
-  lifetime.own(() => { changes.dispose(); menu.remove(); });
+  const takeBack = bindTakeBack(turns, { host: page.host, failed: error => status(page, { error }), settled: () => { void page.s.ports.refresh(); },
+    session: () => page.s.runtimeId && page.s.runtimeSessionId ? { runtime_id: page.s.runtimeId, session_id: page.s.runtimeSessionId } : null });
+  lifetime.own(() => { changes.dispose(); takeBack.dispose(); menu.remove(); });
 
   return { draw, drawSaved, tick, explainFailure: reading.explainFailure };
 }

@@ -2,7 +2,7 @@ import { assistantChildActivity, folderQuestion, type AssistantActivity, type As
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ASSISTANT_REPLY_KIND } from "@molis-ai/molis-work-contracts/services/contextual";
 import { paintReading, setOriginalReply, takenPictures, type PictureData } from "@molis-ai/molis-work-plugin-sdk/conversation-reading";
-import { renderUnsettled } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { escapeHtml, renderUnsettled } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { InteractionClient, InteractionClientHost } from "@molis-ai/molis-work-plugin-sdk/page-globals";
 import { createAssistantCodeGrow } from "../../scripts/client/assistant-code-grow.js";
 import { createMaterialTitle } from "./attachments.js";
@@ -17,6 +17,7 @@ import { answerSources, materialKindLabel } from "./side-context.js";
 import type { createSideKit } from "./side-kit.js";
 import { el, keyed, placer, setText, workApiPath } from "./stage.js";
 import type { TerminalPane } from "./terminal.js";
+import { createWorkCards } from "./work-cards.js";
 import type { Api, Card, Host, Put, Question, ReadText, RecordElement, Review, Round, Session, StableReply, Subject, View } from "./types.js";
 
 // CUI-03 and D-41 measure the laid out message, independent of script or line count.
@@ -176,7 +177,7 @@ function pendingMessages(thread: HTMLElement, session: Session, say: ReadText, s
 
 interface Options {
   paintJump: (state: "following" | "detached") => void;
-  reaskQuestion: (work: AssistantWork, round: Round, question: Question) => Promise<void>;
+  reaskQuestion: (work: AssistantWork, run_id: string, question: Question) => Promise<void>;
   showError: (error: unknown) => void;
   reviews: ReturnType<typeof createReview>;
   adoptView: (id: string, view: View, surfaceProblem?: boolean) => boolean;
@@ -194,6 +195,10 @@ interface Options {
   reading: (reports: ReadonlyMap<string, readonly string[]>) => ReadingContext;
   /** A thing that came with a message: looked at or opened, as the person chose for this project. */
   openGiven: (subject: Subject, trigger: HTMLElement) => Promise<void> | void;
+  /** The objects of the conversation, for a card that holds several of them. */
+  objects: Parameters<typeof createWorkCards>[0]["objects"];
+  inPartition: (project: string, path: string) => string;
+  fold: () => void;
   /** Sends a new message that asks for this material to be opened. */
   readAgain: (material: AssistantMaterial, title: string) => void;
   when: (iso: string) => string;
@@ -324,7 +329,7 @@ function createCardRenderer(
     [...parent.children as HTMLCollectionOf<HTMLElement>].forEach((child) => { if (child.dataset.card && !shown.some((card) => card.card_id === child.dataset.card)) child.remove(); });
     shown.forEach((card) => placeCard(parent, work, card, put));
   };
-  return { pageCard, placeCard, renderCards };
+  return { pageCard, placeCard, renderCards, renderCard };
 }
 
 function renderRoundHeader(
@@ -338,7 +343,8 @@ function renderRoundHeader(
   if (update) { node.setAttribute("aria-label", round.text); node.setAttribute("aria-description", when(round.started_at)); }
   else if (view && view.rounds.indexOf(round) > 0) { const stamp = keyed(node, "data-entry", "time", () => el("p", "assistant-round-time")); setText(stamp, when(round.started_at)); put(stamp); }
   if (round.executor === "plugin") { const tag = keyed(node, "data-entry", "executor", () => el("p", "assistant-round-executor")); const carrier = getWork(); setText(tag, carrier && carrier.executor.kind === "plugin" ? globalThis.t.text("workbench.assistant-conversation.carried-name", { name: carrier.executor.title }) : globalThis.t.text("workbench.assistant-conversation.carried-executor-plugin")); put(tag); }
-  else if (round.character) { const tag = keyed(node, "data-entry", "executor", () => el("p", "assistant-round-executor")); setText(tag, globalThis.t.text("workbench.assistant-conversation.carried-named", { title: round.character.title })); put(tag); }
+  // The Assistant answers for its own conversation whichever role it follows; a part is that role's.
+  else if (round.character && getWork()?.delegated_by) { const tag = keyed(node, "data-entry", "executor", () => el("p", "assistant-round-executor")); setText(tag, globalThis.t.text("workbench.assistant-conversation.carried-named", { title: round.character.title })); put(tag); }
   let carried: HTMLElement | null = null, sourcesChanged = false;
   // The default folder goes without saying, except where the conversation was in another one before.
   const chosen = round.folder?.default && !round.folder.before ? undefined : round.folder;
@@ -373,13 +379,13 @@ function createAttachmentChips(
   sources: ReturnType<typeof answerSources>, openGiven: (material: AssistantMaterial, trigger: HTMLElement) => void,
   readAgain: (material: AssistantMaterial, title: string) => void, canAsk: () => boolean,
 ) {
-  const materialGlyph = (material: Pick<AssistantMaterial, "kind" | "title" | "object">) => material.kind === "image" ? "image" : material.kind === "method" || material.kind === "capability" ? "zap" : material.kind === "selection" || material.kind === "text" ? "text"
+  const materialGlyph = (material: Pick<AssistantMaterial, "kind" | "title" | "object">) => material.kind === "image" ? "image" : material.kind === "method" ? "zap" : material.kind === "selection" || material.kind === "text" ? "text"
     : material.object ? kit.objectGlyph({ subject: { kind: material.object.kind } }) : FILE_GLYPH.find(([pattern]) => pattern.test(material.title))?.[1] ?? "file";
   const materialTitle = createMaterialTitle(readText);
   const attachmentChip = (material: AssistantMaterial, round: Round) => {
     const title = materialTitle(material);
     const icon = materialGlyph(material), named = material.object;
-    const readable = !material.expired && material.kind !== "method" && material.kind !== "capability" && (!named || !!material.citation);
+    const readable = !material.expired && material.kind !== "method" && (!named || !!material.citation);
     const chip = el(readable || named ? "button" : "span", "assistant-attachment" + (material.draft ? " is-draft" : ""));
     if (readable || named) (chip as HTMLButtonElement).type = "button";
     if (readable) sources.bind(chip, round, round.materials.indexOf(material));
@@ -465,10 +471,15 @@ function createReplyBindings(options: Pick<Options, "terminal" | "session" | "ho
   let lastBubble: { id: string; node: HTMLElement } | undefined;
   const drawReply = (bubble: HTMLElement, round: Round, turn: Round["turns"][number], live: boolean, stable?: StableReply) => {
     const html = turn.html ?? "", same = displayed.get(bubble) === html;
+    const reveal = live && (round.phase === "running" || round.phase === "starting") && turn === round.turns.at(-1);
     lastBubble = { node: bubble, id: turn.turn_id };
-    if (bubble.dataset.text === turn.text && same) return false;
+    if (bubble.dataset.text === turn.text && same) {
+      // A final snapshot often repeats the last delta. Settle its ink without rebinding the reply.
+      if (!reveal && bubble.hasAttribute("data-streamed") && bubble.querySelector(".mw-fresh")) window.molisStreamText?.(bubble, html, { grow: growCode });
+      return false;
+    }
     bubble.dataset.text = turn.text;
-    if (window.molisStreamText) window.molisStreamText(bubble, html, { reveal: live && !document.hidden, grow: growCode, stable }); else bubble.innerHTML = html;
+    if (window.molisStreamText) window.molisStreamText(bubble, html, { reveal, grow: growCode, stable }); else bubble.innerHTML = html;
     bindText(bubble); if (round.materials.length) sources.markers(bubble, round); displayed.set(bubble, html);
     return true;
   };
@@ -478,7 +489,7 @@ function createReplyBindings(options: Pick<Options, "terminal" | "session" | "ho
     appendReply(work: AssistantWork, round: Round, stable: StableReply) {
       const last = round.turns.at(-1);
       if (!lastBubble?.node.isConnected || last?.kind !== "assistant" || last.turn_id !== lastBubble.id || lastBubble.node.dataset.replyId !== work.work_id + ":" + round.run_id + ":" + last.turn_id) return false;
-      drawReply(lastBubble.node, round, last, true, stable); return true;
+      drawReply(lastBubble.node, round, last, work.state === "running", stable); return true;
     },
   };
 }
@@ -500,7 +511,7 @@ export function createConversation(options: Options) {
   const nearBottom = () => scrollOwner()?.state !== "detached";
   const sources = answerSources(thread, session, host, api, readText, () => scrollOwner()?.release());
   const showObject = (object: Pick<AssistantWorkObject, "subject" | "title" | "open">) => {
-    const origin = thread.closest("[data-max]") && sidePanelHere() ? sources.objectOrigin() : undefined;
+    const origin = thread.closest("[data-max], [data-pair-requested]") && sidePanelHere() ? sources.objectOrigin() : undefined;
     if (sidePreview({ subject: object.subject, title: object.title, open: object.open, origin })) return;
     if (object.open && host.openItem) host.openItem(object.open.surface, object.open.id, object.title);
     else if (object.open) openOnItsPage(object.open, object.title, session.view?.work.scope.project_id || "personal");
@@ -521,17 +532,33 @@ export function createConversation(options: Options) {
   const mountedReviews = new WeakMap<HTMLElement, ReturnType<typeof reviews.mountWorkReview>>();
   const renderReview = (card: HTMLElement, work: AssistantWork, review: Review) => {
     let mounted = mountedReviews.get(card);
+    // One a sub-task asks is decided in that sub-task, whose own view comes back: this conversation is read again.
+    const asks = review.delegated_from?.work_id;
     if (!mounted) {
-      mounted = reviews.mountWorkReview(card, review, { current: () => card.isConnected, decide: (decision, version, more) => api("/works/" + encodeURIComponent(work.work_id) + "/reviews/" + encodeURIComponent(review.review_id), "POST", { decision, version, ...more }), refresh: next => { if (adoptView(work.work_id, next)) poll(); }, error: (error) => showWorkError(work.work_id, error) });
+      mounted = reviews.mountWorkReview(card, review, { current: () => card.isConnected, decide: async (decision, version, more) => {
+        const works = "/works/" + encodeURIComponent(asks ?? work.work_id), next = await api<View>(works + "/reviews/" + encodeURIComponent(review.review_id), "POST", { decision, version, ...more });
+        // The same switch as in 信息: undoing it turns it on again.
+        if (more.remember === "conversation" && next.ask_each_step === false) window.molisToast?.(globalThis.t.text("workbench.assistant-review.step-no-more-now"), { undo: async () => {
+          try { const back = await api<View>(works + "/ask-each-step", "POST", { on: true }); if (!asks) adoptView(work.work_id, back); } catch (error) { showWorkError(work.work_id, error); }
+        } });
+        return next;
+      }, refresh: next => { if (asks) void refresh().then(poll); else if (adoptView(work.work_id, next)) poll(); }, error: (error) => showWorkError(work.work_id, error) });
       mountedReviews.set(card, mounted);
     } else mounted.update(review);
   };
   /** What the person has to decide stands under the line of the round that needs it, with nothing it did not ask for in between. Without a round it stands at the end. */
   const putReviews = (parent: HTMLElement, work: AssistantWork, round: Round | null, put: Put) => {
-    const here = (session.view?.reviews ?? []).filter(review => round ? review.run_id === round.run_id : !session.view!.rounds.some(one => one.run_id === review.run_id));
+    const here = [...(session.view?.reviews ?? []).filter(review => round ? review.run_id === round.run_id : !session.view!.rounds.some(one => one.run_id === review.run_id)),
+      ...(round ? [] : session.view?.delegated_reviews ?? [])];
     for (const card of [...parent.children] as HTMLElement[]) if (card.dataset.review && !here.some(review => review.review_id === card.dataset.review)) removeReview(card);
     for (const review of here) { const card = keyed(parent, "data-review", review.review_id, () => el("div", "assistant-card assistant-card--review")); renderReview(card, work, review); put(card); }
   };
+  const putQuestions = (parent: HTMLElement, work: AssistantWork, asked: Question[], runOf: (question: Question) => string, put: Put) => {
+    for (const card of [...parent.children] as HTMLElement[]) if (card.dataset.question && !asked.some(({ pending_id }) => pending_id === card.dataset.question)) { releaseQuestions(card); card.remove(); }
+    for (const question of asked) { const card = keyed(parent, "data-question", question.pending_id, () => el("div")); renderQuestion(card, work, runOf(question), question); put(card); }
+  };
+  /** What the person has to say to what works below this conversation, at its end: it stays where it is whatever this conversation goes on with. */
+  const putBelow = (parent: HTMLElement, work: AssistantWork | null, put: Put) => putQuestions(parent, work!, work ? session.view?.delegated_questions ?? [] : [], question => question.delegated_from!.run_id, put);
   const sayOfWrite = async (card: HTMLElement, work: AssistantWork, action: string) => {
     const row = card.querySelector<HTMLElement>(".assistant-card-actions")!, press = (busy: boolean) => { row.ariaBusy = String(busy); for (const one of row.querySelectorAll("button")) one.ariaDisabled = String(busy); };
     if (row.ariaBusy === "true") return;
@@ -566,7 +593,9 @@ export function createConversation(options: Options) {
       paintReading(line, renderUnsettled({ state: "settled", happened: at.step.settled === "completed", text: settledWords(at.step.settled as "completed" | "failed", at.step.target), action: goOnAction() })); put(line);
     }
   };
-  const { pageCard, placeCard, renderCards } = createCardRenderer(options, drawn, () => scrollOwner()?.release());
+  const { pageCard: ofPage, placeCard, renderCards, renderCard } = createCardRenderer(options, drawn, () => scrollOwner()?.release());
+  const workCards = createWorkCards({ session, api, host, readText, renderCard, render: options.render, fold: options.fold, showWorkError, inPartition: options.inPartition, objects: options.objects });
+  const pageCard = (card: Card) => !workCards.holds(card) && ofPage(card);
   const renderRound = (work: AssistantWork, round: Round, live = false) => {
     const node = keyed(thread, "data-round", round.run_id, () => el("section", "assistant-round")), put = placer(node);
     const { update, opening, entries, reports } = collectRoundEntries(node, round, session.view);
@@ -616,7 +645,7 @@ export function createConversation(options: Options) {
         const more = [...node.children].find((child): child is HTMLElement => child instanceof HTMLElement && child.dataset.entry === "fold:" + entry.key);
         if (more) put(more);
       }
-      receipts.line(thread, node, put, turn, round, work.executor.kind);
+      receipts.line(thread, node, put, turn, round);
       if (kind === "user" && turn.steer) putTerminal(turn.steer.key);
       if (kind === "assistant") {
         const keys = keyed(node, "data-entry", "copy:" + turn.turn_id, () => {
@@ -634,15 +663,16 @@ export function createConversation(options: Options) {
     const taken = takenPictures(node, round.pictures ?? [], ({ picture_id }) => api<{ image: PictureData }>(workApiPath(work.work_id, `/rounds/${encodeURIComponent(round.run_id)}/pictures/${encodeURIComponent(picture_id)}`), "GET", undefined, undefined, session.signal).then(({ image }) => image));
     if (taken) put(taken);
     slot("after", parts.after); slot("memory", memoryAck(run, session.view, session.project?.title));
-    const pendingQuestions = round.awaiting_input || [];
-    [...node.children as HTMLCollectionOf<HTMLElement>].forEach((card) => { if (card.dataset.question && !pendingQuestions.some((q) => q.pending_id === card.dataset.question)) { releaseQuestions(card); card.remove(); } });
-    pendingQuestions.forEach((question) => { const card = keyed(node, "data-question", question.pending_id, () => el("div")); renderQuestion(card, work, round, question); put(card); });
-    renderCards(node, work, (session.view?.cards || []).filter((card) => card.run_id === round.run_id && !pageCard(card)), put);
+    const missed = session.view?.rounds.at(-1)?.run_id === round.run_id ? session.view.not_handed : undefined;
+    slot("not-handed", missed?.length ? `<p class="assistant-muted">${escapeHtml(globalThis.t.text("workbench.assistant-name.not-handed", { who: globalThis.format.list.text(missed.map(one => one.title)) }))}</p>` : "");
+    putQuestions(node, work, round.awaiting_input, () => round.run_id, put);
+    renderCards(node, work, (session.view?.cards || []).filter((card) => card.run_id === round.run_id && !workCards.holds(card) && !pageCard(card)), put);
+    workCards.render(node, work, round.run_id, put);
     return node;
   };
   const reset = () => {
     if (!session.signal.aborted && session.works.some(work => work.work_id === session.curId)) flushQuestions();
     releaseQuestions(); receipts.release(thread); connection.reset(); sources.reset(); clearBubble(); folds.reset(); session.justSent = undefined;
   };
-  return { reset, dispose: () => { reset(); pending.clear(); sources.dispose(); scrollOwner()?.dispose(); }, refreshSources: sources.refresh, saveRound, forgetQuestions, pending, removeReview, showObject, bindReviewCode, scrollOwner, nearBottom, pageCard, placeCard, appendReply, renderRound, putReviews, putUnsettled, openOnItsPage, materialTitle, materialGlyph, materialWhere: (round: Round, index: number) => sources.location(round, index), sidePanelHere, readBack: sources.readBack, EXPIRED_IMAGE, releaseQuestions, drawn, bindText };
+  return { reset, dispose: () => { reset(); pending.clear(); workCards.dispose(); sources.dispose(); scrollOwner()?.dispose(); }, refreshSources: sources.refresh, refreshWorkCards: workCards.refresh, saveRound, forgetQuestions, pending, removeReview, showObject, bindReviewCode, scrollOwner, nearBottom, pageCard, placeCard, appendReply, renderRound, putReviews, putBelow, putUnsettled, openOnItsPage, materialTitle, materialGlyph, materialWhere: (round: Round, index: number) => sources.location(round, index), sidePanelHere, readBack: sources.readBack, EXPIRED_IMAGE, releaseQuestions, drawn, bindText };
 }

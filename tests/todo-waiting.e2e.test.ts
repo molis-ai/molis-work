@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { dateArg } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { pageText } from "./fixtures/page-text.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
 import { mailbox } from "./fixtures/letter-mailbox.js";
@@ -33,7 +35,7 @@ test("125-2 waits by person: the drafted letter goes out only on the person's ow
   await browser.navigate(() => command("Page.navigate", { url: `${origin}/projects/${projectId}/?openPlugin=${TODO}` }, sessionId));
   await page.waitFor("document.querySelectorAll('.todo-person').length === 2", 30_000);
   assert.deepEqual(await page.evaluate("[...document.querySelectorAll('.todo-person')].map(head => head.innerText.replace(/\\s+/gu, ' ').trim())"),
-    ["场 等场地方 邮件 2 件 最久 3 天 几件一起催", "陈 等陈默 1 件 最久 1 天 催一下"]);
+    ["场 等待 场地方 邮件 2 项 最长等待 3 天 合并跟进", "陈 等待 陈默 1 项 最长等待 1 天 发送跟进"]);
   assert.deepEqual(await page.evaluate("[...document.querySelectorAll('[data-todo-row]')].map(row => row.querySelector('.todo-title').textContent + ' ' + row.querySelector('.todo-days').textContent)"),
     ["露台借用时间 3 天", "电源在哪一侧 2 天", "片尾名单 1 天"]);
 
@@ -76,10 +78,12 @@ test("125-2 waits by person: the drafted letter goes out only on the person's ow
   await until(() => sent.length, count => count === 1, "one letter goes out");
   assert.match(sent[0]!, /To: terrace@venue\.example/u);
   assert.equal(Buffer.from(sent[0]!.split("\r\n\r\n")[1]!, "base64").toString(), "您好，露台周六几点能进？电源在哪一侧？");
-  await page.waitFor("document.querySelector('[data-todo-side]').hidden && document.querySelector('[data-todo-note-text]').textContent === '记下了，催过场地方'");
+  await page.waitFor("document.querySelector('[data-todo-side]').hidden && document.querySelector('[data-todo-note-text]').textContent === '已记录对 场地方 的跟进'");
   for (const id of [hours, power]) assert.deepEqual([item(id).waiting!.follow_up_on, Boolean(item(id).waiting!.nudged_at), item(id).waiting!.contact, item(id).remind_at], [day(2), true, contact, null]);
   assert.equal(item(credits).waiting!.nudged_at, null);
-  assert.match(await page.evaluate<string>("document.querySelector('.todo-person-nudged').textContent"), /催过了；.*还没回再提醒你/u);
+  const nudged = await page.evaluate<string>("document.querySelector('.todo-person-nudged').textContent");
+  const followUp = pageText("zh", "todo")("todo.person.nudged-until", { when: "", date: dateArg(day(2), "month-day") });
+  assert.ok(nudged.endsWith(followUp) && nudged.length > followUp.length, "shows both the relative nudge time and the follow-up date");
   assert.equal(await page.evaluate(`document.querySelector('[data-todo-nudge="mail:${contact.address}"]')`), null, "nudged, and the day to look again is still ahead");
   await page.click(".todo-dock [data-todo-undo]");
   await page.waitFor(`document.querySelector('[data-todo-nudge="mail:${contact.address}"]')`);
@@ -93,12 +97,66 @@ test("125-2 waits by person: the drafted letter goes out only on the person's ow
   await browser.evaluate(`(() => { const to = document.querySelector('${CARD} [data-letter="to"]'); to.value = "chen@riverside.example"; to.dispatchEvent(new Event("input", { bubbles: true })); })()`);
   await steady();
   await browser.click(SEND);
-  await browser.waitFor(`document.querySelector('${CARD} [data-letter-note]').textContent === '正在发…'`);
+  await browser.waitFor(`document.querySelector('${CARD} [data-letter-note]').textContent === '正在发送…'`);
   await page.click("[data-todo-side-close]");
   await browser.waitFor(`!document.querySelector('${CARD}')`);
   release();
   await until(() => item(credits).waiting!.contact?.address, address => address === "chen@riverside.example", "the nudge is written down");
   assert.equal(sent.length, 2);
+});
+
+test("an existing to-do previews the remaining dates after the first of three is done", { timeout: 120_000 }, async t => {
+  const browser = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { chrome, projectPlugins: ["todo"] });
+  if (!browser) return;
+  const { homeDirectory, projectId, origin, command, sessionId } = browser;
+  const store = openTodoStore(homeDirectory, undefined, projectId!);
+  t.after(() => store.close());
+  const rule = { unit: "day" as const, every: 1, count: 3, until: day(8) };
+  const first = store.create({ title: "复核交付", due_date: day(0), repeat: rule }, access).item;
+  const second = store.setStatus(first.id, "done", access).next!;
+  const page = await pluginFrameBrowser(t, browser, TODO);
+  await browser.navigate(() => command("Page.navigate", { url: `${origin}/projects/${projectId}/?openPlugin=${TODO}` }, sessionId));
+  const row = `[data-todo-row="${second.id}"] .todo-title`;
+  await page.waitFor(`document.querySelector('${row}')?.checkVisibility()`);
+  await page.click(row);
+  await page.waitFor("document.querySelector('[data-todo-repeat-here]')?.checkVisibility()");
+  const dates = "[...document.querySelectorAll('.mw-rec-next time')].map(el => el.dateTime)";
+  const remaining = [day(1), day(2)];
+  const change = (field: "until" | "end" | "every", value: string) => page.evaluate(`(() => {
+    const control = document.querySelector('[data-rec="${field}"]');
+    control.value = "${value}";
+    control.dispatchEvent(new Event("change", { bubbles: true }));
+  })()`);
+  const edit = async (field: "until" | "end", value: string, before: string[], after: string[]) => {
+    await page.click("[data-todo-repeat-here]");
+    await page.waitFor("document.querySelector('[data-repeat-done]')?.checkVisibility()");
+    assert.deepEqual(await page.evaluate(dates), before);
+    await change(field, value);
+    assert.deepEqual(await page.evaluate(dates), after);
+    await page.click("[data-repeat-done]");
+    await page.waitFor("document.querySelector('[data-todo-side]').hidden");
+    const saved = store.find(second.id)!.repeat!;
+    assert.deepEqual([saved.start, saved.rule.count, saved.rule.until], [day(0), 3, field === "until" ? value : undefined]);
+  };
+  await edit("until", day(1), remaining, [day(1)]);
+  await edit("until", day(7), [day(1)], remaining);
+  await edit("end", "count", remaining, remaining);
+  await page.click("[data-todo-repeat-here]");
+  await page.waitFor("document.querySelector('[data-repeat-done]')?.checkVisibility()");
+  assert.deepEqual(await page.evaluate(dates), remaining);
+  await change("every", "2");
+  assert.deepEqual(await page.evaluate(dates), [day(1), day(3)]);
+  const title = await page.evaluate<string>("document.querySelector('[data-rec-title]').textContent");
+  assert.ok(title.includes(pageText("zh", "todo")("common.recurrence.count", { count: 2 })), title);
+  assert.equal(await page.evaluate("document.querySelector('[data-rec=count]').value"), "3");
+  await change("every", "1");
+  assert.deepEqual(await page.evaluate(dates), remaining);
+  await page.click("[data-repeat-done]");
+  await page.waitFor("document.querySelector('[data-todo-side]').hidden");
+  assert.equal(store.find(second.id)?.repeat?.start, day(0));
+  const last = store.setStatus(second.id, "done", access).next!;
+  assert.equal(last.due_date, day(2));
+  assert.equal(store.setStatus(last.id, "done", access).next, null);
 });
 
 test("125-2 a to-do repeats by the shared editor; done, it says when the next one is, and what is done unfolds under the page", { timeout: 120_000 }, async t => {
@@ -122,7 +180,7 @@ test("125-2 a to-do repeats by the shared editor; done, it says when the next on
   await page.waitFor("document.querySelector('[data-todo-side]').hidden && document.querySelector('[data-todo-repeat-value]').textContent === '每天'");
   await page.click("[data-todo-back]");
   await page.click(`[data-todo-row="${id}"] [data-todo-done]`);
-  await page.waitFor("/^已完成「周报」，下一次/u.test(document.querySelector('[data-todo-note-text]').textContent) && document.querySelectorAll('[data-todo-row]').length === 1");
+  await page.waitFor("/^已完成「周报」，已创建下一次待办/u.test(document.querySelector('[data-todo-note-text]').textContent) && document.querySelectorAll('[data-todo-row]').length === 1");
   const next = store(value => value.list(access).find(entry => entry.status === "open")!);
   assert.deepEqual([next.due_date, next.repeat?.rule.unit, next.id === id], [day(1), "day", false]);
   await page.click("[data-todo-closed-fold]");

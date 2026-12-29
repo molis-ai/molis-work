@@ -1,3 +1,4 @@
+import { type KeyedQueue } from "@molis-ai/molis-work-plugin-sdk";
 import { setImmediate } from "node:timers/promises";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { OVERVIEW_REFRESH_ENTRY_KEY, type PluginDueReminder, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -7,14 +8,15 @@ import { installIdentity, registerPluginOffHere, resolveActionProviderId } from 
 import { ownedTextRef, pluginTextOwner, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { DueEntryRecord } from "@molis-ai/molis-work-service-scheduler";
 import type { OverviewLibrary } from "@molis-ai/molis-work-service-search";
-import { onAttentionChangeOf } from "./attention-reader.js";
+import { onAttentionChangeOf } from "@molis-ai/molis-work-service-attention";
 import { partitionReachesPlugin, pluginReachDirectory } from "./effective-plugin-manifests.js";
 import { sweepHomeExtensionHosts } from "./extension-host/extension-host.js";
+import { onHostWake } from "./host-endpoint.js";
 import { isHomePluginStoreRefusal, openHomePluginStore } from "./home-plugin-store.js";
 import { hostLog, resolveActionErrorText } from "@molis-ai/molis-work-host-base";
 import { hasPackage, isAvailableInstallState } from "./installed-release.js";
 import { storedPluginFailureText } from "./installed-stage-identity.js";
-import { declaredChannel } from "./notifications/plugins.js";
+import { declaredChannel } from "@molis-ai/molis-work-service-notifications";
 import {
   ATTENTION_OVERVIEW_SOURCE, attentionOverviewLibrary, forgetInstallationPlatformRecords,
   type OverviewInstallation, partitionIdsOnDisk, PartitionPlatformServices, partitionOverviewLibraries,
@@ -31,6 +33,7 @@ import { assertPersonalSpaceAuthority } from "./personal-space.js";
 import { closePartitionLibraries } from "./plugin-home-database-client.js";
 import { notePartitionInstalls, pluginInstallRecords } from "./plugin-install-records.js";
 import { ACTIONS_DELEGATE_PERMISSION } from "./plugin-callers.js";
+import { platformChanged } from "./platform-sync-catalog.js";
 import { bindDeclaredDefaults, type PartitionPluginEntry, type PluginPlatform, type PluginPlatformEntry } from "./plugin-platform.js";
 import { sweepDeletedOriginals } from "./plugin-sync-database.js";
 import { forgetPreinstalled } from "./preinstall-reconcile.js";
@@ -143,7 +146,8 @@ export interface PartitionHostState {
   sweep: NodeJS.Timeout | undefined;
   originalsSweptAt: number;
   stopAttentionMarks: (() => void) | undefined;
-  readonly rounds: Map<string, Promise<void>>;
+  stopZoneWatch: (() => void) | undefined;
+  readonly rounds: KeyedQueue;
   readonly releasing: Map<string, number>;
   readonly peers: Map<string, PartitionPeers>;
   /** Installs and enables under way: how many hold the instance, and who is told when the last lets go. */
@@ -355,9 +359,15 @@ export function startPartitionServices(state: PartitionHostState, opener: Partit
   state.stopAttentionMarks ??= onAttentionChangeOf(partitionId => {
     if (partitionId !== null) try { state.host.services?.overview.markDirty(partitionId, ATTENTION_OVERVIEW_SOURCE); } catch { /* the next sync or restore marks it again */ }
   });
+  const sweepWorkers = () => {
+    void sweepHomeExtensionHosts(state.host.home, Date.now() - PARTITION_PLUGIN_IDLE_MS)
+      // What the plugins say of "today" and "next" was told in the old zone: the pages showing it read again.
+      .then(moved => { if (moved) platformChanged(state.host.home, "overview"); }).catch(() => {});
+  };
+  state.stopZoneWatch ??= onHostWake(sweepWorkers);
   state.sweep ??= setInterval(() => {
     void state.host.assembly.sweep().catch(() => {});
-    void sweepHomeExtensionHosts(state.host.home, Date.now() - PARTITION_PLUGIN_IDLE_MS).catch(() => {});
+    sweepWorkers();
     if (Date.now() - state.originalsSweptAt >= DELETED_ORIGINALS_MS) void sweepKeptOriginals(state, assertOwner).catch(() => {});
   }, SWEEP_MS);
   state.sweep.unref?.();
@@ -698,11 +708,7 @@ export async function releasePartition(state: PartitionHostState, partitionId: s
     state.open.delete(partitionId);
     for (const lease of opened?.leases.values() ?? []) lease.release();
     for (const withdraw of opened?.off.values() ?? []) withdraw();
-    let waited: Promise<void> | undefined;
-    for (let pending = state.rounds.get(partitionId); pending && pending !== waited && !state.open.has(partitionId); pending = state.rounds.get(partitionId)) {
-      waited = pending;
-      await pending.catch(() => {});
-    }
+    while (state.rounds.busy(partitionId) && !state.open.has(partitionId)) await state.rounds.settled(partitionId);
     for (const key of [...state.failures.keys()]) if ((JSON.parse(key) as string[])[1] === partitionId) state.failures.delete(key);
     for (const key of [...state.incompleteStarts.keys()]) if ((JSON.parse(key) as string[])[1] === partitionId) state.incompleteStarts.delete(key);
     await state.host.assembly.stopPartition(partitionId);
@@ -720,6 +726,8 @@ export async function releasePartition(state: PartitionHostState, partitionId: s
 export async function closePartitionHost(state: PartitionHostState, onDrop: () => void): Promise<void> {
   state.stopAttentionMarks?.();
   state.stopAttentionMarks = undefined;
+  state.stopZoneWatch?.();
+  state.stopZoneWatch = undefined;
   if (state.host.closed) return;
   state.host.closed = true;
   if (state.sweep) clearInterval(state.sweep);

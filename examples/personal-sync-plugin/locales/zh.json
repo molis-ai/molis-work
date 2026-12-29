@@ -4,10 +4,10 @@
   "locale": "zh",
   "messages": {
     "syncnotes.name": "个人同步笔记样例",
-    "syncnotes.permission.storage-private": "保存笔记和原子同步日志",
+    "syncnotes.permission.storage-private": "保存笔记和同步日志",
     "syncnotes.action.read.title": "读取个人笔记",
     "syncnotes.action.read.description": "读取当前用户个人空间中的完整笔记与附件。",
     "syncnotes.action.change.title": "保存个人笔记",
-    "syncnotes.action.change.description": "保存或删除个人笔记，并与同步日志原子提交。"
+    "syncnotes.action.change.description": "保存或删除个人笔记，并将变更同步记录到同步日志。"
   }
 }

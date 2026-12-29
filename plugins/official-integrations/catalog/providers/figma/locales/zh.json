@@ -3,10 +3,10 @@
   "owner": "3979422d-6ed6-45c1-9c65-6ab98eeb183b",
   "locale": "zh",
   "messages": {
-    "figma.connection.auth-help": "使用 Figma Personal Access Token 验证账号。需要读取设计内容时，请连接官方 MCP。",
+    "figma.connection.auth-help": "用 Figma 个人访问令牌验证账号。权限允许时可读取文件结构和评论。若要使用更多设计工具，请连接官方 MCP。",
     "figma.connection.inbound": "MCP 读取设计内容",
     "figma.connection.summary": "设计稿与标注。",
-    "figma.connection.token-label": "Figma Personal Access Token",
+    "figma.connection.token-label": "Figma 个人访问令牌",
     "figma.connection.token-placeholder": "figu_… 或 figd_…",
     "figma.connection.purpose": "连接官方设计工具，让 AI 读取和处理你授权的设计稿。",
     "figma.guide.mcp-link": "查看 Figma 官方 MCP",

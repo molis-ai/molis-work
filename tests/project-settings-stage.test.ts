@@ -49,7 +49,7 @@ test("user settings left nav is grouped single-line categories", () => {
   assert.match(html, />界面与语言</);
   assert.match(html, />外部 AI 工具</);
   assert.doesNotMatch(html, />规划方法</);
-  assert.match(html, />诊断</);
+  assert.match(html, />开发与诊断</);
   assert.match(html, new RegExp(String.raw`href="\/settings\/${SHELF_PLUGIN_ID.replace(".", "\\.")}"[^>]*>[\s\S]*Shelf`));
   const navigation = html.slice(html.indexOf('class="settings-navigation'), html.indexOf("</nav>"));
   assert.doesNotMatch(navigation, /Gmail|Inbox|规划方法/);
@@ -263,7 +263,7 @@ test("project guidance keeps runtime notes on the title hint instead of the page
   assert.match(html, /id="guidance-title">项目说明/);
   assert.match(html, /settings-heading-title[\s\S]*id="guidance-title"/);
   assert.match(html, /class="mw-hint"/);
-  assert.match(html, /每次只把当前生效的说明发给 AI/);
+  assert.match(html, /每轮只把当前生效的说明放在任务前发给 AI。修改或停用从下一轮起生效。/);
   assert.doesNotMatch(html, /class="settings-footnote"/);
 });
 

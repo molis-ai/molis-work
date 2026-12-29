@@ -16,7 +16,7 @@ import { assertSensitiveReadable, createShelfSearchHandlers, isDirectShelfHuman,
 const text = { type: "string" } as const;
 // Records are owned by the Shelf store; the contract names what callers rely on without freezing every display field.
 const record = (required: readonly string[]) => ({ type: "object", required });
-const item = record(["item_id", "group", "kind", "name", "mime", "size_bytes", "hidden", "status", "created_at"]);
+const item = { ...record(["item_id", "group", "kind", "name", "mime", "size_bytes", "hidden", "status", "created_at"]), properties: { item_id: id } };
 const job = record(["job_id", "recipe", "status", "item_ids", "created_at"]);
 const listed = { ...item, properties: { item_id: id, name: text } };
 const itemId = object({ item_id: id });
@@ -52,13 +52,26 @@ const ACTION_TEXT = {
   "material.save": ["shelf.action.material-save.title", "shelf.action.material-save.description"],
 } as const;
 
+/** What a command makes is a new item; one made out of another also names that one, which stays as it is. */
+const MAKES = { result_subject: { id: "item.item_id" } } as const, OF_ONE = { input_subject: { id: "item_id" } } as const;
+/** What it answers with is no item: a clipboard entry, a job, or nothing, since the item it names is out of the Shelf. */
+const NO_ITEM = { result_subject: false } as const;
+type ShelfNamed = Pick<ActionDefinition["action"], "input_subject" | "result_subject">;
+/** Which item each command makes or acts on. No version is told, so an item's own edits are not taken for somebody else's. */
+const NAMED: Partial<Record<keyof typeof ACTION_TEXT, ShelfNamed>> = {
+  "items.admit-folder": MAKES, "items.capture": MAKES, "sample.seed": MAKES, "clipboard.material": MAKES, "items.use-material": { ...MAKES, ...OF_ONE },
+  "items.original": OF_ONE, "items.edit": OF_ONE, "items.hide": { ...OF_ONE, ...NO_ITEM }, "items.delete": { ...OF_ONE, ...NO_ITEM },
+  "jobs.generate": { ...OF_ONE, result_subject: { id: "result.item_id" } }, "jobs.extract": { ...OF_ONE, result_subject: { id: "result.item_id" } },
+  "jobs.cancel": NO_ITEM, "clipboard.add": NO_ITEM, "clipboard.delete": NO_ITEM, "material.save": { ...OF_ONE, ...NO_ITEM },
+};
+
 const define = <O>() => <const S extends ActionSchema>(name: keyof typeof ACTION_TEXT, title: string, description: string, operation: ActionShape, input: S,
   output: ActionSchema, permissions: readonly string[], audiences: readonly ActionAudience[], resultView?: ActionResultView) => {
   const [titleKey, descriptionKey] = ACTION_TEXT[name];
   // The existing HTTP surface never serialized Shelf: recipes run for minutes while the panel keeps reading and cancelling.
   return createActionDefinition<InferActionInput<S>, O>(`shelf.${name}`, operation, { title, description,
     title_text: { key: titleKey }, description_text: { key: descriptionKey },
-    scope: "home", scheduling: "concurrent", audiences, permissions, subject_kinds: ["shelf_item"], input_schema: input, output_schema: output, ...(resultView ? { result_view: resultView } : {}),
+    scope: "home", scheduling: "concurrent", audiences, permissions, subject_kinds: ["shelf_item"], ...NAMED[name], input_schema: input, output_schema: output, ...(resultView ? { result_view: resultView } : {}),
     // The shelf is the person's one Home-wide store, not a space's: a plugin working in a space never reads or changes it (batch 113 P3).
     space: "home" });
 };
@@ -77,50 +90,50 @@ const AI_RECIPES = [...METHOD_RECIPES, "shortcut"] as const;
 export type { ShelfAdmitActionInput };
 export interface ShelfTextView { item_id: string; title: string; text: string; content_hash: string; fingerprint: string }
 export const shelfActions = {
-  snapshot: define<ShelfSnapshot>()("snapshot", "读取置物架面板",
-    "读取置物架全部状态，含剪贴板历史、设备设置与本机目录，仅供本机界面使用", "query", object({}), { type: "object", required: ["materials", "results", "clipboard"] }, read, LOCAL),
-  list: withResultItems(define<{ materials: ShelfItemRecord[]; results: ShelfItemRecord[]; running_jobs: ShelfJobRecord[] }>()("items.list", "Shelf 材料列表",
+  snapshot: define<ShelfSnapshot>()("snapshot", "Read Shelf panel",
+    "Read the full Shelf state, including clipboard history, device settings, and local folders, for the local UI only.", "query", object({}), { type: "object", required: ["materials", "results", "clipboard"] }, read, LOCAL),
+  list: withResultItems(define<{ materials: ShelfItemRecord[]; results: ShelfItemRecord[]; running_jobs: ShelfJobRecord[] }>()("items.list", "List Shelf materials",
     "List materials, results and running Shelf jobs, excluding clipboard history and device settings.", "query", object({}),
     object({ materials: { type: "array", items: listed }, results: { type: "array", items: listed }, running_jobs: { type: "array", items: job } }), read, SHARED), { list: "materials", id: "item_id", title: "name" }),
-  readText: define<ShelfTextView>()("items.read", "读取 Shelf 文字",
+  readText: define<ShelfTextView>()("items.read", "Read Shelf text",
     "Read the full current text of one material. Extract text first for images, PDFs and other non-text documents.", "query", itemId,
     object({ item_id: id, title: text, text, content_hash: text, fingerprint: text }), read, SHARED),
-  file: define<{ name: string; mime: string; bytes_base64: string }>()("items.file", "读取 Shelf 原文件",
-    "读取置物架副本或文件夹内文件的原始字节", "query", object({ item_id: id, child: { type: "string", maxLength: 1000 } }, ["item_id"]),
+  file: define<{ name: string; mime: string; bytes_base64: string }>()("items.file", "Read original Shelf file",
+    "Read raw bytes of a Shelf copy or a file inside a Shelf folder.", "query", object({ item_id: id, child: { type: "string", maxLength: 1000 } }, ["item_id"]),
     object({ name: text, mime: text, bytes_base64: text }), read, LOCAL),
   // Defined in the Shelf contract, so another plugin invokes this very definition.
   admit: SHELF_ADMIT_ACTION,
   // Version 2 names no original folder: a folder has no 原件已变 check, and only the platform keeps a path (`original`).
-  admitFolder: define<{ item: ShelfItemRecord }>()("items.admit-folder", "放进文件夹",
-    "把本机界面选中的整个文件夹复制进置物架，最多 32 MB", "local_write",
+  admitFolder: define<{ item: ShelfItemRecord }>()("items.admit-folder", "Add folder to Shelf",
+    "Copy an entire folder selected in the local UI into the Shelf (up to 32 MB).", "local_write",
     object({ name: { type: "string", minLength: 1 }, entries: { type: "array", minItems: 1, items: object({ relative: { type: "string", minLength: 1, maxLength: 1000 },
       bytes_base64: text, mime: { type: "string", maxLength: 200 } }, ["relative", "bytes_base64"]) }, sensitive: { type: "boolean" } }, ["name", "entries"]),
     object({ item }), write, LOCAL),
-  capture: define<ShelfWebsiteReceipt>()("items.capture", "抓取网页放进 Shelf",
+  capture: define<ShelfWebsiteReceipt>()("items.capture", "Save web page to Shelf",
     "Save web page content as a material. Workbench links can point to the local computer or intranet. Keep the link if the site returns no usable content.", "local_write",
     object({ url: { type: "string", minLength: 1, maxLength: 4096 } }), object({ item, status: { type: "integer" } }, ["item"]), [...write, "materials:fetch", "materials:fetch_local"], SHARED),
-  original: define<{ registered: true }>()("items.original", "登记原件",
-    "把本机界面这次放进来的文件登记为这份副本的原件，处理前先核对原件没变；路径只由平台保存", "local_write",
+  original: define<{ registered: true }>()("items.original", "Register original file",
+    "Register the file added from the local UI as the original for this copy so changes are checked before processing; only the platform stores the path.", "local_write",
     itemId, object({ registered: { const: true } }), [...read, "materials:original"], LOCAL),
-  sample: define<{ item: ShelfItemRecord }>()("sample.seed", "放一份示例", "在置物架放入示例材料", "local_write", object({}), object({ item }), write, LOCAL),
-  hide: define<{ hidden: true }>()("items.hide", "从 Shelf 收起", "Hide an item from the list. Its copy remains available for later intake.", "local_write", itemId, object({ hidden: { const: true } }), write, SHARED),
-  delete: define<{ deleted: true }>()("items.delete", "删除 Shelf 副本", "Delete a Shelf copy. The original stays intact. A copy in use by a running job cannot be deleted.", "destructive", itemId, object({ deleted: { const: true } }), [...write, "materials:original"], SHARED),
-  useAsMaterial: define<{ item: ShelfItemRecord }>()("items.use-material", "结果转为材料", "Copy a result into a new material for another processing step.", "local_write", itemId, object({ item }), write, SHARED),
-  edit: define<{ item: ShelfItemRecord; content_hash: string }>()("items.edit", "修改 Shelf 文字", "Edit the text copy without changing the original. Previous bytes are retained. The optional expected_content_hash is advisory and cannot prevent an intervening edit.", "local_write",
+  sample: define<{ item: ShelfItemRecord }>()("sample.seed", "Add sample material", "Add a sample material to the Shelf.", "local_write", object({}), object({ item }), write, LOCAL),
+  hide: define<{ hidden: true }>()("items.hide", "Hide from Shelf", "Hide an item from the list. Its copy remains available for later intake.", "local_write", itemId, object({ hidden: { const: true } }), write, SHARED),
+  delete: define<{ deleted: true }>()("items.delete", "Delete Shelf copy", "Delete a Shelf copy. The original stays intact. A copy in use by a running job cannot be deleted.", "destructive", itemId, object({ deleted: { const: true } }), [...write, "materials:original"], SHARED),
+  useAsMaterial: define<{ item: ShelfItemRecord }>()("items.use-material", "Use result as material", "Copy a result into a new material for another processing step.", "local_write", itemId, object({ item }), write, SHARED),
+  edit: define<{ item: ShelfItemRecord; content_hash: string }>()("items.edit", "Edit Shelf text", "Edit the text copy without changing the original. Previous bytes are retained. The optional expected_content_hash is advisory and cannot prevent an intervening edit.", "local_write",
     object({ item_id: id, text, expected_content_hash: { type: "string", pattern: "^[a-f0-9]{64}$" } }, ["item_id", "text"]), object({ item, content_hash: text }), write, SHARED),
-  generate: jobDefinition("jobs.generate", "用 AI 处理 Shelf 材料", "Process Shelf materials with the configured model. This may incur model costs. No terminal command is run.", jobInput(AI_RECIPES), "metered", [...write, "model:invoke", "materials:read", "materials:original"]),
-  extract: jobDefinition("jobs.extract", "在本机提取 Shelf 文字", "Extract text from a PDF, image, Office file or web page file locally, without network access or a model call.", jobInput(["extract_text"]), "none", [...write, "materials:read", "materials:original"]),
-  tryRecipe: metered(define<ShelfRecipeTrial>()("recipe.try", "拿材料试一下做法", "用编辑中的说明处理选中的材料，只把结果显示在本机界面，不建条目、不留作业记录；会调用模型", "query",
+  generate: jobDefinition("jobs.generate", "Process Shelf materials with AI", "Process Shelf materials with the configured model. This may incur model costs. No terminal command is run.", jobInput(AI_RECIPES), "metered", [...write, "model:invoke", "materials:read", "materials:original"]),
+  extract: jobDefinition("jobs.extract", "Extract Shelf text locally", "Extract text from a PDF, image, Office file or web page file locally, without network access or a model call.", jobInput(["extract_text"]), "none", [...write, "materials:read", "materials:original"]),
+  tryRecipe: metered(define<ShelfRecipeTrial>()("recipe.try", "Test quick action with materials", "Run the instructions being edited on the selected materials and show the result only in the local UI without creating an item or job record; invokes the model.", "query",
     tryInput(ITEM_KINDS, METHOD_RECIPES), object({ text, material_use: { type: "array", items: record(["item_id", "source", "used"]) }, output_truncated: { const: true } }, ["text", "material_use"]),
     [...read, "model:invoke", "materials:read", "materials:original"], LOCAL)),
-  cancelJob: define<{ job: ShelfJobRecord }>()("jobs.cancel", "取消 Shelf 任务", "Stop a running job and mark it canceled. Return an already finished job unchanged.", "local_write", object({ job_id: id }), object({ job }), write, SHARED),
-  settings: define<ShelfDeviceSettings>()("settings.read", "读取 Shelf 设置", "读取本机快捷键、动作排序与模型选择", "query", object({}), { type: "object" }, read, LOCAL),
-  clip: define<{ clip: ShelfClipboardRecord | null }>()("clipboard.add", "记录剪贴板",
-    "记录本机剪贴板；密码等标记为隐藏的内容不会保存", "local_write",
+  cancelJob: define<{ job: ShelfJobRecord }>()("jobs.cancel", "Cancel Shelf job", "Stop a running job and mark it canceled. Return an already finished job unchanged.", "local_write", object({ job_id: id }), object({ job }), write, SHARED),
+  settings: define<ShelfDeviceSettings>()("settings.read", "Read Shelf settings", "Read local shortcuts, quick action order, and model selection.", "query", object({}), { type: "object" }, read, LOCAL),
+  clip: define<{ clip: ShelfClipboardRecord | null }>()("clipboard.add", "Record clipboard entry",
+    "Record the local clipboard; items marked concealed such as passwords are not saved.", "local_write",
     clipInput,
     object({ clip: { anyOf: [record(["clip_id", "kind", "body"]), { type: "null" }] } }), write, LOCAL),
-  deleteClip: define<{ deleted: true }>()("clipboard.delete", "删除剪贴板记录", "删除一条剪贴板历史", "destructive", object({ clip_id: id }), object({ deleted: { const: true } }), write, LOCAL),
-  clipToMaterial: define<{ item: ShelfItemRecord }>()("clipboard.material", "剪贴板放进 Shelf", "把一条剪贴板历史放进置物架", "local_write", object({ clip_id: id }), object({ item }),
+  deleteClip: define<{ deleted: true }>()("clipboard.delete", "Delete clipboard entry", "Delete one clipboard history entry.", "destructive", object({ clip_id: id }), object({ deleted: { const: true } }), write, LOCAL),
+  clipToMaterial: define<{ item: ShelfItemRecord }>()("clipboard.material", "Add clipboard entry to Shelf", "Add one clipboard history entry to the Shelf.", "local_write", object({ clip_id: id }), object({ item }),
     [...write, "materials:read", "materials:fetch", "materials:fetch_local"], LOCAL),
   searchEntries: shelfSearchEntriesAction,
   subject: shelfSubjectAction,
@@ -165,6 +178,7 @@ export interface ShelfActionPorts {
   writeCopy(itemId: string, text: string, expectedContentHash?: string): ShelfItemRecord | Promise<ShelfItemRecord>;
   findItem?(itemId: string): ShelfItemRecord | undefined;
   readFile(itemId: string): { item: ShelfItemRecord; bytes: Buffer };
+  openFile: import("../service.js").ShelfService["openFile"];
   extract?: ShelfMaterialPorts["extract"];
 }
 
@@ -302,7 +316,7 @@ export function createShelfActionHandlers(ports: ShelfActionPorts): ActionHandle
     bindActionHandler(shelfActions.clip, async input => ({ clip: await ports.addClipboard(input.text, { concealed: input.concealed === true, types: input.types ?? [] }) })),
     bindActionHandler(shelfActions.deleteClip, async input => { await ports.deleteClipboard(input.clip_id); return { deleted: true as const }; }),
     bindActionHandler(shelfActions.clipToMaterial, async (input, caller) => ({ item: await ports.clipboardToMaterial(input.clip_id, captureControl(caller)) })),
-    ...createShelfSearchHandlers(() => ports.snapshot(), itemId => ports.readFile(itemId), ports.extract),
+    ...createShelfSearchHandlers(() => ports.snapshot(), itemId => ports.readFile(itemId), itemId => ports.openFile(itemId), ports.extract),
   ];
 }
 
@@ -313,14 +327,14 @@ const defineProject = <O>() => <const S extends ActionSchema>(name: keyof typeof
   const [titleKey, descriptionKey] = ACTION_TEXT[name];
   return createActionDefinition<InferActionInput<S>, O>(`shelf.${name}`, operation, { title, description,
     title_text: { key: titleKey }, description_text: { key: descriptionKey },
-    scheduling: "concurrent", audiences: LOCAL, permissions, subject_kinds: ["shelf_item"], input_schema: input, output_schema: output });
+    scheduling: "concurrent", audiences: LOCAL, permissions, subject_kinds: ["shelf_item"], ...NAMED[name], input_schema: input, output_schema: output });
 };
 const material = object({ title: text, text, content_hash: text, source: { type: "object", required: ["item_id"] } });
 export const shelfProjectActions = {
-  previewMaterial: defineProject<ShelfMaterialPreview>()("material.preview", "预览要存到项目资料的文字",
-    "预览将从 Shelf 存到当前项目资料的完整文字与指纹", "query", itemId, object({ payload: material, fingerprint: text }), read),
-  saveMaterial: defineProject<{ reference: ArtifactReference; version: number; title: string }>()("material.save", "存到项目资料",
-    "按已预览的指纹把 Shelf 文字存进当前项目的资料（成果库里的一份导入文档，项目里的 Agent 都能找到）；内容变化时拒绝", "local_write",
+  previewMaterial: defineProject<ShelfMaterialPreview>()("material.preview", "Preview text for Project materials",
+    "Preview the full text and fingerprint to save from the Shelf to the current Project materials.", "query", itemId, object({ payload: material, fingerprint: text }), read),
+  saveMaterial: defineProject<{ reference: ArtifactReference; version: number; title: string }>()("material.save", "Save to Project materials",
+    "Save Shelf text into the current Project materials using the previewed fingerprint (stored as an imported document in Artifacts so project Agents can find it); rejected if content changed.", "local_write",
     object({ item_id: id, expected_fingerprint: { type: "string", minLength: 1 } }),
     object({ reference: ARTIFACT_REFERENCE_SCHEMA, version: { type: "integer", minimum: 1 }, title: text }), [...read, "artifacts:read", "artifacts:write", "actions:invoke"]),
 };

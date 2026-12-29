@@ -1,8 +1,8 @@
-import { escapeHtml, format, icon, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { escapeHtml, format, formatDirectoryDate, icon, renderButton, renderMenu, renderMenuItem, renderDirectoryPage, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { InboxJudgmentSummary, InboxStageData } from "../actions.js";
 import type { UiPageData } from "@molis-ai/molis-work-contracts/platform/ui";
 import { INBOX_COMPOSE_OPTION_ID, INBOX_DISMISS_OPTION_ID, INBOX_DONE_OPTION_ID, INBOX_VERIFY_OPTION_ID } from "../identity.js";
-import { inboxOrigin, inboxStageEntries, isActiveInboxStatus, type InboxUiEntry } from "../projection.js";
+import { INBOX_VIEWS, INBOX_VIEW_KEYS, type InboxView, inboxOrigin, inboxStageEntries, isActiveInboxStatus, type InboxUiEntry } from "../projection.js";
 
 export interface InboxUiPrimitives {
   escape(value: unknown): string;
@@ -19,13 +19,7 @@ export interface InboxUiModel {
   readonly locale?: string;
 }
 
-/** The views over the list (product-experience-polish §3.2): what is still to handle, what was handled, what was ignored, and all of it. */
-export const INBOX_VIEWS = ["open", "done", "dismissed", "all"] as const;
-export type InboxView = typeof INBOX_VIEWS[number];
-/** A view's name is the status it shows, in the words the rows use for it. */
-export const INBOX_VIEW_KEYS: Readonly<Record<InboxView, string>> = {
-  open: "inbox.projection.open", done: "inbox.projection.completed", dismissed: "inbox.projection.ignored", all: "inbox.ui.view-all",
-};
+export { INBOX_VIEWS, INBOX_VIEW_KEYS, type InboxView } from "../projection.js";
 
 export type InboxViewCounts = Record<InboxView, number>;
 
@@ -65,14 +59,9 @@ export function inboxEmptyState(view: InboxView, query: string, counts: InboxVie
 }
 
 /** A time as a list shows it: the hour today, the day otherwise. */
-function compactDate(at: string): string {
-  const moment = new Date(at), now = new Date();
-  if (Number.isNaN(moment.getTime())) return "";
-  if (moment.toDateString() === now.toDateString()) return format.date(at, "time");
-  return format.date(at, moment.getFullYear() === now.getFullYear() ? "month-day" : "date");
-}
+const compactDate = (at: string): string => formatDirectoryDate(at, uiText, { clockToday: true });
 
-export const inboxPrimitives: InboxUiPrimitives = { escape: escapeHtml, icon, text: uiText.text, formatDate: compactDate };
+export const inboxPrimitives: InboxUiPrimitives = { escape: escapeHtml, icon, get text() { return uiText.text; }, formatDate: compactDate };
 
 export function inboxStageBody(page: UiPageData<unknown>, routePrefix: string, locale: string): string {
   const data = page.data as InboxStageData | undefined;
@@ -95,18 +84,19 @@ export function renderInboxWorkbench(model: InboxUiModel): string {
   const rows = model.entries.map((entry) => renderInboxStageRow(entry, p)).join("");
   const details = model.entries.map((entry) => renderInboxDetail(entry, p)).join("");
   return `
-    <div class="plugin-stage-list inbox-list" data-inbox-list>
-      <header class="inbox-chrome">
-        <nav class="mw-toggle-group inbox-views" data-slot="toggle-group" data-overflow-fade aria-label="${uiText("inbox.ui.views-label")}">
-          ${INBOX_VIEWS.map((view) => `<button class="mw-toggle${view === "open" ? " is-current" : ""}" type="button" data-inbox-view="${view}" aria-pressed="${view === "open"}"><span>${uiText(INBOX_VIEW_KEYS[view])}</span><small class="mw-num" data-inbox-view-count>${counts[view]}</small></button>`).join("")}
-        </nav>
-        <div class="inbox-tools" data-help-slot>
-          <label class="mw-input-group inbox-search">${p.icon("search")}<input class="mw-input" type="search" data-inbox-search autocomplete="off" placeholder="${uiText("inbox.ui.search")}" aria-label="${uiText("inbox.ui.search")}"></label>
-          <button class="mw-btn mw-btn--ghost mw-btn--icon-only" type="button" data-context-new="inbox" data-craft-tip aria-haspopup="dialog" aria-label="${uiText("inbox.ui.new-from-sentence")}">${p.icon("sparkles")}</button>
-          <button class="mw-btn mw-btn--ghost inbox-compose-trigger" type="button" data-inbox-compose-open="" aria-haspopup="dialog" title="${uiText("inbox.ui.write-materials-pages")}">${p.icon("note")}<span>${uiText("inbox.ui.write-materials-pages")}</span></button>
-          ${renderMore(model, p)}
-        </div>
-      </header>
+    ${renderDirectoryPage({
+      className: "inbox-list", attrs: { "data-inbox-list": true },
+      head: { title: uiText.text("inbox.directory.name"),
+        search: { label: uiText.text("inbox.ui.search"), attrs: { "data-inbox-search": "" } },
+        actions: renderButton({ label: uiText.text("inbox.batch.select"), variant: "ghost", attrs: { "data-inbox-multi": "", "aria-pressed": "false" } })
+          + renderButton({ label: uiText.text("inbox.ui.new-from-sentence"), icon: "sparkles", iconOnly: true, variant: "ghost", attrs: { "data-context-new": "inbox", "data-craft-tip": "", "aria-haspopup": "dialog" } }),
+        more: { id: "inbox-page-more", help: true, items: renderMenuItem({ label: uiText.text("inbox.ui.write-materials-pages"), iconName: "note", attrs: { "data-inbox-compose-open": "", "aria-haspopup": "dialog" } }) + renderJudgment(model, p) },
+      },
+      views: { label: uiText.text("inbox.ui.views-label"), countAttrs: { "data-inbox-view-count": true },
+        choices: INBOX_VIEWS.map(view => ({ label: uiText.text(INBOX_VIEW_KEYS[view]), active: view === "open",
+          attrs: { "data-inbox-view": view }, count: counts[view] })),
+      },
+      body: `
       ${model.partial ? `<p class="inbox-partial" role="status">${uiText("inbox.ui.partial-load")}</p>` : ""}
       <div class="mw-empty inbox-empty" data-inbox-empty${empty ? "" : " hidden"}>
         <span class="mw-empty__mark">${p.icon("inbox")}</span>
@@ -120,23 +110,16 @@ export function renderInboxWorkbench(model: InboxUiModel): string {
       <div class="inbox-rows" data-inbox-rows role="listbox" aria-multiselectable="true" aria-label="${uiText("inbox.directory.name")}">${rows}</div>
       <div class="inbox-dock">
         <div class="inbox-batch" data-inbox-batch role="toolbar" aria-label="${uiText("inbox.batch.label")}" hidden>
-          <strong class="mw-num" data-inbox-batch-count></strong>
-          <button class="mw-btn mw-btn--ghost" type="button" data-inbox-batch-action="done">${p.icon("check")}<span>${uiText("inbox.ui.mark-handled")}</span></button>
-          <button class="mw-btn mw-btn--ghost" type="button" data-inbox-batch-action="dismissed">${uiText("inbox.ui.ignore")}</button>
-          <button class="mw-btn mw-btn--ghost" type="button" data-inbox-batch-action="open">${uiText("inbox.ui.reopen")}</button>
+          <strong class="mw-num" data-inbox-batch-count aria-live="polite"></strong>
+          <button class="mw-btn mw-btn--ghost" type="button" data-inbox-batch-action="all">${uiText("inbox.batch.all")}</button>
           <button class="mw-btn mw-btn--ghost" type="button" data-inbox-batch-action="clear">${uiText("inbox.batch.clear")}</button>
+          <button class="mw-btn mw-btn--secondary" type="button" data-inbox-batch-action="open">${uiText("inbox.ui.reopen")}</button>
+          <button class="mw-btn mw-btn--ghost" type="button" data-inbox-batch-action="dismissed">${uiText("inbox.ui.ignore")}</button>
+          <button class="mw-btn mw-btn--primary" type="button" data-inbox-batch-action="done">${p.icon("check")}<span>${uiText("inbox.ui.mark-handled")}</span></button>
         </div>
-      </div>
-    </div>
+      </div>`,
+    })}
     <div class="plugin-stage-workspace inbox-detail" data-inbox-stage-workspace hidden>
-      <header class="inbox-bar">
-        <button class="mw-btn mw-btn--ghost mw-btn--sm inbox-back" type="button" data-inbox-collapse title="${uiText("inbox.ui.back-inbox-list")}">${p.icon("chevron-left")}<span>${uiText("inbox.directory.name")}</span></button>
-        <div class="inbox-pager" data-inbox-pager role="group" hidden>
-          <button class="mw-btn mw-btn--ghost mw-btn--icon-only mw-btn--sm" type="button" data-inbox-step="-1" aria-label="${uiText("inbox.pager.previous")}" title="${uiText("inbox.pager.previous")}">${p.icon("chevron-up")}</button>
-          <span class="mw-num" data-inbox-position></span>
-          <button class="mw-btn mw-btn--ghost mw-btn--icon-only mw-btn--sm" type="button" data-inbox-step="1" aria-label="${uiText("inbox.pager.next")}" title="${uiText("inbox.pager.next")}">${p.icon("chevron-down")}</button>
-        </div>
-      </header>
       ${details}
     </div>
     <dialog class="mw-dialog mw-dialog--form inbox-compose-dialog" data-inbox-compose aria-labelledby="inbox-compose-title">
@@ -148,6 +131,7 @@ export function renderInboxWorkbench(model: InboxUiModel): string {
           <label>${uiText("inbox.ui.document-title")}<input class="mw-input" name="title" placeholder="${uiText("inbox.client.research-draft")}" autocomplete="off"></label>
           <label>${uiText("inbox.ui.instructions")}<textarea class="mw-textarea" data-fit name="instructions" required rows="4" placeholder="${uiText("inbox.ui.example-write-ai-product-observation-separating-facts-inferences")}"></textarea></label>
           <p role="status" data-inbox-compose-status></p>
+          <div data-inbox-drafts></div>
           <section data-inbox-compose-results aria-label="${uiText("inbox.ui.decision-history")}"></section>
         </div>
         <footer class="mw-form__footer"><button class="mw-btn mw-btn--secondary" type="button" data-inbox-compose-close>${uiText("inbox.ui.continue-later")}</button><button class="mw-btn mw-btn--primary" type="submit" data-inbox-compose-submit>${uiText("inbox.ui.generate-document")}</button></footer>
@@ -156,20 +140,17 @@ export function renderInboxWorkbench(model: InboxUiModel): string {
 }
 
 /**
- * 「···」: the next-step rule, which is occasional, so it stays out of the page (product-experience-polish §3.2): which rule judges
+ * In the head's menu: the next-step rule, which is occasional, so it stays out of the page (product-experience-polish §3.2): which rule judges
  * (or that none does), where to set it, and asking it again for the first 20 entries still waiting.
  */
-function renderMore(model: InboxUiModel, p: InboxUiPrimitives): string {
+function renderJudgment(model: InboxUiModel, p: InboxUiPrimitives): string {
   const judgment = model.judgment;
   if (!judgment) return "";
   const rule = p.escape([judgment.name || uiText.text("inbox.ui.no-rule-selected"), judgment.name ? judgment.reason : null].filter(Boolean).join(" · "));
-  return `<details class="inbox-more">
-    <summary class="mw-btn mw-btn--ghost mw-btn--icon-only" aria-label="${uiText("inbox.ui.suggested-next-step")}" title="${uiText("inbox.ui.suggested-next-step")}">${p.icon("more")}</summary>
-    <div class="mw-menu inbox-more-menu" role="menu" aria-label="${uiText("inbox.ui.suggested-next-step")}">
-      <button class="mw-menu__item mw-menu__item--described" type="button" role="menuitem" data-inbox-functions><span data-slot="menu-item-label"><span>${uiText("inbox.ui.configure-judgment-rule")}</span></span><small class="mw-menu__desc" data-inbox-rule>${rule}</small></button>
-      <button class="mw-menu__item" type="button" role="menuitem" data-rule-available="${judgment.available}" data-inbox-evaluate${judgment.available && model.entries.some((entry) => isActiveInboxStatus(entry.status)) ? "" : " disabled"}><span data-slot="menu-item-label"><span>${uiText("inbox.ui.update-suggestions-first-20-open-items")}</span></span></button>
-    </div>
-  </details>`;
+  return `<div class="inbox-more" role="group" aria-label="${uiText("inbox.ui.suggested-next-step")}">
+    <button class="mw-menu__item mw-menu__item--described" type="button" role="menuitem" data-inbox-functions>${icon("zap")}<span data-slot="menu-item-label"><span>${uiText("inbox.ui.configure-judgment-rule")}</span></span><small class="mw-menu__desc" data-inbox-rule>${rule}</small></button>
+    <button class="mw-menu__item" type="button" role="menuitem" data-rule-available="${judgment.available}" data-inbox-evaluate${judgment.available && model.entries.some((entry) => isActiveInboxStatus(entry.status)) ? "" : " disabled"}>${icon("refresh")}<span data-slot="menu-item-label"><span>${uiText("inbox.ui.update-suggestions-first-20-open-items")}</span></span></button>
+  </div>`;
 }
 
 /** An id for a part of an entry's row or page: the key is the owner's, so it is encoded to stay one id token. */
@@ -198,44 +179,72 @@ export function renderInboxStageRow(entry: InboxUiEntry, p: InboxUiPrimitives): 
   return `<div class="mw-stage-item inbox-row" role="option" aria-selected="false" tabindex="-1"${active ? "" : " hidden"} aria-labelledby="${p.escape(`${rowId("title", entry)} ${rowId("meta", entry)} ${rowId("trail", entry)}`)}"${active ? "" : " data-dimmed"} data-inbox-row data-inbox-entry-key="${key}" data-inbox-status="${p.escape(entry.status)}" data-inbox-revision="${entry.revision}" data-inbox-subject-type="${p.escape(entry.subject_type)}" data-inbox-subject-id="${p.escape(entry.subject_id)}" data-inbox-reason="${p.escape(entry.reason)}" data-rank="${entry.attention_rank}" data-updated-at="${p.escape(entry.updated_at)}"${entry.open?.kind === "feed" && entry.available && active ? " data-inbox-material" : ""} data-frame-asset="inbox" data-frame-subject-kind="inbox_entry" data-frame-asset-id="${key}" data-frame-asset-title="${p.escape(entry.title)}" data-frame-asset-caption="${p.escape(entry.reason_label)}" data-frame-reading-reason="${p.escape(entry.reason_label)}" data-frame-reading-relation="${p.escape(entry.relation_label)}" data-frame-reading-next="${p.escape(entry.next_action)}" data-frame-reading-status="${p.escape(entry.status_label)}" data-craft-land="inbox:${key}">
     <span class="inbox-drag" data-frame-drag-slot aria-hidden="true"></span>
     <button class="inbox-done${entry.status === "done" ? " is-done" : ""}" type="button" tabindex="-1" data-inbox-done aria-label="${p.escape(label)}" title="${p.escape(label)}">${p.icon(mark)}</button>
+    <input type="checkbox" data-inbox-pick tabindex="-1" aria-labelledby="${p.escape(rowId("title", entry))}" />
     <span class="mw-stage-entry directory-list-row inbox-entry">
       <strong class="inbox-title" id="${p.escape(rowId("title", entry))}" title="${p.escape(entry.title)}">${p.escape(entry.title)}</strong>
-      <span class="inbox-meta" id="${p.escape(rowId("meta", entry))}">${decision ? "" : `<span>${p.escape(entry.reason_label)}</span>`}<span>${p.escape(entry.relation_label)}</span></span>
+      <span class="inbox-meta" id="${p.escape(rowId("meta", entry))}">${sourceName(entry, p)}${decision ? "" : `<span>${p.escape(entry.reason_label)}</span>`}</span>
       <span class="inbox-trail" id="${p.escape(rowId("trail", entry))}">${renderStatusTags(entry, p, " inbox-closed-tag")}<time datetime="${p.escape(entry.updated_at)}">${p.escape(p.formatDate(entry.updated_at))}</time></span>
     </span>
   </div>`;
 }
 
-/**
- * The reading page of one entry: why it is here, the original (the owner's card in the origin slot) and what is known about it, in
- * one centred column; the ways to handle it under the text, held at the foot of the page. Handling it is the one primary action.
- */
+function sourceName(entry: InboxUiEntry, p: InboxUiPrimitives): string {
+  const symbol = entry.open?.kind === "feed" ? "rss" : entry.subject_type === "goal_decision" ? "target" : "inbox";
+  return `<span class="inbox-source">${p.icon(symbol)}<span>${p.escape(entry.relation_label)}</span></span>`;
+}
+
+/** One reading column inside the pane the workbench leaves us, whatever the state of its directory. */
 export function renderInboxDetail(entry: InboxUiEntry, p: InboxUiPrimitives): string {
   const origin = inboxOrigin(entry);
   const key = p.escape(entry.entry_key);
   const active = isActiveInboxStatus(entry.status);
-  const kicker = `<span>${p.escape(entry.reason_label)}</span><span>${p.escape(entry.relation_label)}</span><time datetime="${p.escape(entry.updated_at)}">${p.escape(p.formatDate(entry.updated_at))}</time>${renderStatusTags(entry, p)}`;
+  const message = entry.open?.kind === "feed" && entry.available;
+  const slot = `<div class="inbox-origin" data-inbox-origin-slot data-origin-kind="${p.escape(origin.kind)}" data-origin-id="${p.escape(origin.id)}"></div>`;
   return `<article class="inbox-reading" data-inbox-detail="${key}" data-inbox-subject-type="${p.escape(entry.subject_type)}" aria-labelledby="${p.escape(rowId("heading", entry))}" hidden>
+    <div class="inbox-col">
+      <header class="inbox-bar">
+        <div class="inbox-nav">
+          <button class="mw-btn mw-btn--link inbox-back" type="button" data-inbox-collapse aria-label="${uiText("inbox.ui.back-inbox-list")}" title="${uiText("inbox.ui.back-inbox-list")}">${p.icon("chevron-left")}<span>${uiText("inbox.ui.inbox-list")}</span></button>
+          <div class="inbox-pager" data-inbox-pager role="group" hidden>
+            <button class="mw-btn mw-btn--ghost mw-btn--icon-only mw-btn--sm" type="button" data-inbox-step="-1" aria-label="${uiText("inbox.pager.previous")}" title="${uiText("inbox.pager.previous")}">${p.icon("chevron-up")}</button>
+            <span class="mw-num" data-inbox-position></span>
+            <button class="mw-btn mw-btn--ghost mw-btn--icon-only mw-btn--sm" type="button" data-inbox-step="1" aria-label="${uiText("inbox.pager.next")}" title="${uiText("inbox.pager.next")}">${p.icon("chevron-down")}</button>
+          </div>
+        </div>
+        <div class="inbox-actions" role="group" aria-label="${uiText("inbox.ui.handle")}">
+          ${todoButton(entry, p)}
+          ${message && active ? renderMaterialActions(entry, p) : ""}
+          ${active
+            ? `<button class="mw-btn mw-btn--primary" type="button" data-inbox-action="done" data-inbox-entry-key="${key}" data-inbox-revision="${entry.revision}">${p.icon("check")}<span>${uiText("inbox.ui.mark-handled")}</span></button>`
+            : `<button class="mw-btn mw-btn--secondary" type="button" data-inbox-action="open" data-inbox-entry-key="${key}" data-inbox-revision="${entry.revision}">${uiText("inbox.ui.reopen")}</button>`}
+          ${renderMoreActions(entry)}
+        </div>
+      </header>
+      <p class="mw-action-status inbox-action-status" data-inbox-action-status role="status" hidden></p>
+    </div>
     <div class="inbox-scroll">
       <div class="inbox-col">
-        <p class="inbox-kicker">${kicker}</p>
         <h1 id="${p.escape(rowId("heading", entry))}" tabindex="-1">${p.escape(entry.title)}</h1>
-        <div class="inbox-origin" data-inbox-origin-slot data-origin-kind="${p.escape(origin.kind)}" data-origin-id="${p.escape(origin.id)}"></div>
-        <dl class="inbox-facts" aria-label="${uiText("inbox.ui.processing-context")}">
-          <div><dt>${uiText("inbox.ui.why-entered-inbox")}</dt><dd>${p.escape(entry.reason_label)}</dd></div>
-          <div><dt>${uiText("inbox.ui.related-object")}</dt><dd>${p.escape(entry.relation_label)}</dd></div>
-          <div><dt>${uiText("inbox.ui.next")}</dt><dd>${p.escape(entry.next_action)}</dd></div>
-        </dl>
+        <p class="inbox-kicker">
+          ${sourceName(entry, p)}
+          <span>${p.escape(entry.reason_label)}</span>
+          <time datetime="${p.escape(entry.updated_at)}">${p.escape(format.date(entry.updated_at, "month-day-time"))}</time>
+          ${renderStatusTags(entry, p) || `<span class="inbox-pending">${p.icon("circle")}${p.escape(entry.status_label)}</span>`}
+        </p>
+        ${message ? `${entry.summary ? `<p class="inbox-summary" aria-label="${uiText("inbox.ui.message-summary")}">${p.escape(entry.summary)}</p>` : `<p class="inbox-no-preview">${uiText("inbox.ui.no-preview")}</p>`}
+          <div class="inbox-source-line">
+            <details class="inbox-source-tools">
+              <summary>${p.icon("chevron-down")}<span>${uiText("inbox.ui.original-actions")}</span><span>${uiText("inbox.ui.collapse-original")}</span></summary>
+              ${slot}
+            </details>
+            ${openButton(entry, p)}
+          </div>`
+          : `${openButton(entry, p)}${slot}`}
+        ${!message || entry.reason === "artifact_out_failed" ? `<p class="inbox-guidance">${p.escape(entry.next_action)}</p>` : ""}
         ${renderNextSuggestion(entry, p)}
         <section class="inbox-results" data-inbox-entry-results="${key}" aria-label="${uiText("inbox.ui.processed-result")}"></section>
       </div>
     </div>
-    <footer class="inbox-foot"><div class="inbox-foot-in">
-      ${openButton(entry, p)}${entry.open?.kind === "feed" && entry.available && active ? renderMaterialActions(entry, p) : ""}${todoButton(entry, p)}
-      <span class="inbox-foot-gap"></span>
-      ${resultActions(entry, p)}
-      <p class="mw-action-status inbox-action-status" data-inbox-action-status role="status" hidden></p>
-    </div></footer>
   </article>`;
 }
 
@@ -245,23 +254,33 @@ export function renderInboxDetail(entry: InboxUiEntry, p: InboxUiPrimitives): st
  * not handle the entry.
  */
 function todoButton(entry: InboxUiEntry, p: InboxUiPrimitives): string {
-  return `<button class="mw-btn mw-btn--secondary" type="button" data-context-intake="todo" data-context-id="${p.escape(entry.entry_key)}" data-context-title="${p.escape(entry.title)}">${p.icon("list")}<span>${uiText("inbox.ui.make-todo")}</span></button>`;
-}
-
-/** Secondary on the left, the one primary on the right: ignoring sits beside handling, both neutral but for the primary. */
-function resultActions(entry: InboxUiEntry, p: InboxUiPrimitives): string {
-  const key = p.escape(entry.entry_key);
-  if (!isActiveInboxStatus(entry.status)) {
-    return `<button class="mw-btn mw-btn--secondary" type="button" data-inbox-action="open" data-inbox-entry-key="${key}" data-inbox-revision="${entry.revision}">${uiText("inbox.ui.reopen")}</button>`;
-  }
-  return `<button class="mw-btn mw-btn--secondary" type="button" data-inbox-action="dismissed" data-inbox-entry-key="${key}" data-inbox-revision="${entry.revision}">${uiText("inbox.ui.ignore")}</button>`
-    + `<button class="mw-btn mw-btn--primary" type="button" data-inbox-action="done" data-inbox-entry-key="${key}" data-inbox-revision="${entry.revision}">${p.icon("check")}<span>${uiText("inbox.ui.mark-handled")}</span></button>`;
+  return `<button class="mw-btn mw-btn--secondary" type="button" data-context-intake="todo" data-context-id="${p.escape(entry.entry_key)}" data-context-title="${p.escape(entry.title)}">${p.icon("clipboard")}<span data-context-create>${uiText("inbox.ui.make-todo")}</span><span data-context-created hidden>${uiText("inbox.ui.open-todo")}</span></button>`;
 }
 
 function renderMaterialActions(entry: InboxUiEntry, p: InboxUiPrimitives): string {
-  const choices = [["compose", uiText("inbox.ui.create-document")], ["verify", uiText("inbox.ui.verify-first")]] as const;
-  return choices.map(([mode, label]) =>
-    `<button class="mw-btn mw-btn--secondary" type="button" data-inbox-compose-open="${p.escape(entry.entry_key)}" data-inbox-compose-mode="${mode}">${label}</button>`).join("");
+  const id = rowId("materials", entry);
+  const choices = [["compose", uiText.text("inbox.ui.create-document"), "note"], ["verify", uiText.text("inbox.ui.verify-first"), "search"]] as const;
+  const items = choices.map(([mode, label, iconName]) => renderMenuItem({
+    label, iconName, attrs: { "data-inbox-compose-open": entry.entry_key, "data-inbox-compose-mode": mode, "aria-haspopup": "dialog" },
+  })).join("");
+  return `<button class="mw-btn mw-btn--secondary inbox-ai" id="${p.escape(id)}-button" type="button" data-anchored-menu popovertarget="${p.escape(id)}" aria-controls="${p.escape(id)}" aria-haspopup="menu" aria-expanded="false">${p.icon("sparkles")}<span>${uiText("inbox.ui.ai-actions")}</span>${p.icon("chevron-down")}</button>`
+    + renderMenu({ items, labelledBy: `${id}-button`, className: "mw-anchored-menu", attrs: { id, popover: "auto", "data-inbox-material-actions": true } });
+}
+
+function renderMoreActions(entry: InboxUiEntry): string {
+  const id = rowId("more", entry);
+  const label = uiText.text("common.presentation.more");
+  const original = entry.open?.kind === "feed" && entry.available ? renderMenuItem({
+    label: uiText.text("inbox.ui.view-original-message"), iconName: "arrow", attrs: { "data-inbox-original-choice": entry.open.item_id },
+  }) : "";
+  const ignore = isActiveInboxStatus(entry.status) ? renderMenuItem({
+    label: uiText.text("inbox.ui.ignore"), iconName: "x",
+    attrs: { "data-inbox-action": "dismissed", "data-inbox-entry-key": entry.entry_key, "data-inbox-revision": entry.revision },
+  }) : "";
+  return renderButton({ label, variant: "ghost", icon: "more", iconOnly: true, attrs: {
+    id: `${id}-button`, title: label, "data-inbox-more": true, "data-anchored-menu": true, popovertarget: id,
+    "aria-controls": id, "aria-haspopup": "menu", "aria-expanded": "false", hidden: !original && !ignore,
+  } }) + renderMenu({ items: original + ignore, labelledBy: `${id}-button`, className: "mw-anchored-menu", attrs: { id, popover: "auto", "data-inbox-overflow": true } });
 }
 
 function suggestedActionLabel(id: string): string {
@@ -284,10 +303,6 @@ function renderNextSuggestion(entry: InboxUiEntry, p: InboxUiPrimitives): string
   return `<p class="inbox-next-suggestion"><span>${p.escape(label)}</span> <small>${p.escape(p.formatDate(judgment.created_at))}${earlier}</small><button class="mw-btn mw-btn--link" type="button" data-inbox-evaluate="${p.escape(entry.entry_key)}">${uiText("inbox.ui.evaluate-again")}</button></p>`;
 }
 
-/**
- * The way to the original. A Feed message is opened from its own card in the origin slot; this button stands in only while that
- * card cannot be shown (client.ts shows it when the slot does not mount).
- */
 function openButton(entry: InboxUiEntry, p: InboxUiPrimitives): string {
   if (!entry.open || !entry.available) {
     return `<button class="mw-btn mw-btn--secondary" type="button" disabled aria-disabled="true">${uiText("inbox.ui.original-object-unavailable")}</button>`;
@@ -296,7 +311,7 @@ function openButton(entry: InboxUiEntry, p: InboxUiPrimitives): string {
     return `<button class="mw-btn mw-btn--secondary" type="button" data-inbox-open-original="${p.escape(entry.open.surface)}" data-original-id="${p.escape(entry.open.id)}">${uiText("inbox.work-event.open-item")}</button>`;
   }
   if (entry.open.kind === "feed") {
-    return `<button class="mw-btn mw-btn--secondary" type="button" data-inbox-open-feed="${p.escape(entry.open.item_id)}" hidden>${p.icon("rss")}<span>${uiText("inbox.ui.view-original-message")}</span></button>`;
+    return `<button class="mw-btn mw-btn--link" type="button" data-inbox-open-feed="${p.escape(entry.open.item_id)}"><span data-inbox-open-label>${uiText("inbox.ui.view-original-message")}</span>${p.icon("arrow")}</button>`;
   }
   if (entry.open.kind === "source") {
     return `<button class="mw-btn mw-btn--secondary" type="button" data-feed-task-config-open="${p.escape(entry.open.source_id)}">${p.icon("settings")}<span>${uiText("inbox.ui.handling-task-configuration")}</span></button>`;

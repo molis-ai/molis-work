@@ -30,17 +30,19 @@ function renderKeyOf(turn: TurnView, run: RunView, writing: boolean, cites: stri
 /** How each reply being written is drawn, so each update parses only its open end; a finished reply is drawn whole and forgets it. */
 const writers = new WeakMap<HTMLElement, { readonly cites: string; readonly write: (text: string) => string }>();
 
-/** Puts a turn's words in its node: a writer split as its own card, otherwise sanitized Markdown (streamed while it is being written). */
+/** Puts a turn's words in its node as sanitized Markdown, streamed while it is being written. */
 function drawText(page: Page, node: HTMLElement, run: RunView, turn: TurnView, writing: boolean, cites: string) {
-  const { growCode, writerDirectories } = page.refs;
-  if (writerDirectories.renderTurn(node, run, turn)) return;
+  const { growCode } = page.refs;
   // An answer's links to the lines its round addressed become markers (CUI-11); no other turn cites.
   const options = turn.kind === "assistant" ? citationOptions(page, run) : {};
   if (!writing) writers.delete(node);
   else if (writers.get(node)?.cites !== cites) writers.set(node, { cites, write: writtenHtml(options) });
   const html = turnHtml(turn, writers.get(node)?.write ?? (text => renderRichText(text, options)));
   if (html && window.molisStreamText) {
-    window.molisStreamText(node, contentHtml(html, node.ownerDocument), { reveal: turn.kind === "assistant" && writing && !document.hidden, grow: (kept, next) => kept instanceof HTMLElement && next instanceof HTMLElement && growCode(kept, next) });
+    // A session can open on a running round. Its existing turns are history until the follow stream adds text.
+    const reveal = turn.kind === "assistant" && writing &&
+      (page.s.live?.run_id === run.ref.run_id || page.s.freshRuns?.has(run.ref.run_id));
+    window.molisStreamText(node, contentHtml(html, node.ownerDocument), { reveal, grow: (kept, next) => kept instanceof HTMLElement && next instanceof HTMLElement && growCode(kept, next) });
   } else {
     setContentHtml(node, html);
   }

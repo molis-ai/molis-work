@@ -1,6 +1,7 @@
 import type { UiPageReviewQuery } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { AgentReviewReceipt } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { createImeGuard } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { FRAMED_AREA_STEADY_MS } from "../plugin-frame/card-cover.js";
 import type { FrameScope } from "../plugin-frame/types.js";
 import { deckAnswers } from "./answers.js";
 import type { ReviewDecision } from "./decisions.js";
@@ -17,6 +18,8 @@ export interface AgentReviewHost {
   decide?(input: ReviewDecision, signal: AbortSignal): Promise<{ receipt: AgentReviewReceipt }>;
   permission?(trigger: HTMLElement, id: string, version: string): Promise<boolean>;
   confirm(message: string): Promise<boolean>;
+  /** A press on a card is the answer here, with no second word asked: one on a card that has just come under the pointer, as another went, is not taken. */
+  readonly pressAnswers?: true;
   onDecision(result: { receipt: AgentReviewReceipt | null; error: string | null }): void;
 }
 type Refs = readonly { readonly run_id: string }[];
@@ -31,10 +34,25 @@ export interface ReviewList {
   showing(): { readonly control: ReviewControl; alive(): boolean; current(): boolean };
   refresh(): Promise<void>;
 }
-interface Mounted { readonly lifetime: FrameScope; key: string; ticket: number; more: number; control: ReviewControl; again(): Promise<void> }
+interface Mounted { readonly lifetime: FrameScope; key: string; ticket: number; more: number; control: ReviewControl; again(): Promise<void>;
+  /** The cards the last redraw put in another place, or put in for the first time beside others. */
+  slid: { readonly at: number; readonly ids: ReadonlySet<string> } }
 
 const RECOVERY = "[data-agent-review-inspect],[data-review-said],[data-review-recheck],[data-review-confirm-not],[data-review-acknowledge],[data-review-undo-not]";
-const rowOf = (node: Element) => node.closest<HTMLElement>("[data-agent-review-item]")!;
+const ROW = "[data-agent-review-item]";
+const SUMMARY = "[data-deck-summary]";
+const rowOf = (node: Element) => node.closest<HTMLElement>(ROW)!;
+const summaryId = (deck: HTMLElement) => `deck-summary\u001f${deckRun(deck)}`;
+const placeId = (node: HTMLElement): string | null => {
+  if (node.hasAttribute("data-agent-review-item")) return cardId(node);
+  const deck = node.closest<HTMLElement>("[data-agent-review-deck]");
+  return deck ? summaryId(deck) : null;
+};
+const placesOf = (root: HTMLElement) => new Map(
+  all(root, `${ROW},${SUMMARY}`)
+    .filter(node => node.getClientRects().length)
+    .flatMap(node => { const id = placeId(node); return id ? [[id, node.getBoundingClientRect().top] as const] : []; }),
+);
 const feedbackOf = (row: HTMLElement) => row.querySelector<HTMLTextAreaElement>("[data-agent-review-feedback]");
 /** The line under a card that says what went wrong there; one per place, `mark` its attribute. */
 const errorLine = (place: HTMLElement, mark: string, className = "") => {
@@ -64,10 +82,12 @@ export function agentReviews(host: AgentReviewHost): ShowReviews {
   const recover = async (button: HTMLButtonElement, list: ReviewList) => {
     const row = rowOf(button), review_id = cardId(row), holder = row.querySelector<HTMLElement>("[data-review-recovery]")!;
     if (busy.has(review_id)) return;
-    const { control, current } = list.showing(), on = (name: string) => button.hasAttribute("data-review-" + name);
+    const { control, alive, current } = list.showing(), on = (name: string) => button.hasAttribute("data-review-" + name);
+    const mutating = Boolean(button.dataset.reviewSaid || on("undo-not") || on("confirm-not") || on("acknowledge"));
     const tell = (body: object) => requests.ask<ReviewRecoveryReply>("/api/agent/reviews/recovery", control, { review_id, ...body });
     busy.add(review_id); button.disabled = true;
     try {
+      if (mutating && (!await host.confirm(button.textContent + "\n" + row.textContent) || !alive())) return;
       let reply: ReviewRecoveryReply;
       if (button.hasAttribute("data-agent-review-inspect")) reply = await requests.ask("/api/agent/reviews/recovery?review_id=" + encodeURIComponent(review_id), control);
       else if (button.dataset.reviewSaid) reply = await tell({ action: button.dataset.reviewSaid });
@@ -143,7 +163,7 @@ export function agentReviews(host: AgentReviewHost): ShowReviews {
   };
 
   const mount = (root: HTMLElement, lifetime: FrameScope, control: ReviewControl): Mounted => {
-    const state: Mounted = { lifetime, key: "", ticket: 0, more: 0, control, again: async () => {} };
+    const state: Mounted = { lifetime, key: "", ticket: 0, more: 0, control, again: async () => {}, slid: { at: 0, ids: new Set() } };
     const list: ReviewList = { container: root, refresh: () => state.again(), showing() {
       const { control, key } = state, alive = () => isCurrent(state, control);
       return { control, alive, current: () => alive() && key === state.key };
@@ -179,13 +199,19 @@ export function agentReviews(host: AgentReviewHost): ShowReviews {
       const pressed = event.target as Element, at = <T extends HTMLElement = HTMLButtonElement>(selector: string) => pressed.closest<T>(selector);
       if (at("[data-review-more]")) { state.more += 50; void state.again(); return; }
       if (!event.isTrusted || !state.control.lifetime.visible) return;
+      const deck = deckOf(pressed);
+      const card = pressed.closest<HTMLElement>(ROW) ?? deck?.querySelector<HTMLElement>(`${ROW}:not([hidden])`) ?? null;
+      const slid = card
+        ? state.slid.ids.has(cardId(card))
+        : deck !== null && (state.slid.ids.has(summaryId(deck)) || all(deck, ROW).some(item => state.slid.ids.has(cardId(item))));
+      if (host.pressAnswers && (event as MouseEvent).detail && slid && event.timeStamp - state.slid.at < FRAMED_AREA_STEADY_MS) return;
       const permission = at("[data-agent-review-permission]");
       if (permission && host.permission) {
         const row = rowOf(permission);
         void host.permission(permission, cardId(row), row.dataset.agentReviewVersion!).then(changed => { if (changed && list.showing().current()) void state.again(); });
         return;
       }
-      const deck = deckOf(pressed), recovery = at(RECOVERY), tier = at("[data-agent-review-tier-off]"), answer = at("[data-agent-review-approve],[data-agent-review-reject]");
+      const recovery = at(RECOVERY), tier = at("[data-agent-review-tier-off]"), answer = at("[data-agent-review-approve],[data-agent-review-reject]");
       if (deck) answers.click(pressed, deck);
       else if (recovery) void recover(recovery, list);
       else if (tier) void turnTierOff(tier, list);
@@ -221,11 +247,14 @@ export function agentReviews(host: AgentReviewHost): ShowReviews {
       if (!stands()) return;
       root.hidden = reply.reviews.length === 0;
       root.querySelector("[data-review-load-error]")?.remove();
-      if (root.dataset.reviewHtml !== reply.html) redrawList(root, reply.html, memory, decks.hydrate);
+      const drawn = root.dataset.reviewHtml, stood = placesOf(root);
+      if (drawn !== reply.html) redrawList(root, reply.html, memory, decks.hydrate);
       root.dataset.reviewHtml = reply.html;
       all(root, "[data-agent-review-item]").forEach(syncActions);
       all(root, "[data-agent-review-deck]").forEach(decks.hydrate);
       offerOlder(root, query.limit === 0 ? 0 : reply.omitted);
+      const ids = drawn === reply.html || !stood.size ? [] : [...placesOf(root)].filter(([id, top]) => stood.get(id) !== top).map(([id]) => id);
+      if (ids.length) shown.slid = { at: performance.now(), ids: new Set(ids) };
     } catch (error) {
       if (!stands()) return;
       root.hidden = false;

@@ -114,17 +114,6 @@ async function syncLaunchersAndManifest(
   return launchers;
 }
 
-async function removeObsoleteSelections(configDirectory: string, removedPaths: string[], preservedPaths: string[]): Promise<void> {
-  const obsolete = path.join(configDirectory, "postinstall-project-selections");
-  const state = await lstatOrNull(obsolete);
-  if (state?.isDirectory()) {
-    try { await fs.rm(obsolete, { recursive: true, force: true }); removedPaths.push(obsolete); }
-    catch { preservedPaths.push(obsolete); }
-  } else if (state) {
-    preservedPaths.push(obsolete);
-  }
-}
-
 async function installProgram(
   host: InstallerHost, homeDirectory: string, writer: StorageOwner, source: InspectedSource, options: MolisWorkHomeInstallOptions,
 ): Promise<MolisWorkHomeInstallResult> {
@@ -190,7 +179,6 @@ async function installProgram(
       await fs.rm(promoted.backupDirectory, { recursive: true, force: true });
     }
 
-    await removeObsoleteSelections(configDirectory, removedPaths, preservedPaths);
     const status: MolisWorkHomeInstallStatus = releaseChanged
       ? existingRelease === "refreshable" ? "refreshed" : refreshing || promoted?.backupDirectory ? "repaired" : previousInstall ? "upgraded" : "installed"
       : writtenPaths.length > 0 ? "repaired" : "unchanged";

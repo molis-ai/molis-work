@@ -6,15 +6,14 @@
  * selection stay. A change made while the last one is still moving starts from where things are seen, not where they were
  * going, so it never jumps or queues. Reduced motion (and still pages) only runs the change.
  */
-import { motionCurve, motionDuration } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { motionCurve, motionDuration, isCraftStill } from "@molis-ai/molis-work-plugin-sdk/browser";
 
 const ID = "mw-reflow";
-const still = () => document.documentElement.hasAttribute("data-craft-still") || matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 const GROW: Keyframe[] = [{ opacity: 0, transform: "scale(.94)" }, { opacity: 1, transform: "none" }];
 
 const reflow = (list: Element, change: () => void, { enter = GROW }: { readonly enter?: Keyframe[] } = {}) => {
-  if (still() || !list.isConnected) {
+  if (isCraftStill() || !list.isConnected) {
     change();
     return;
   }

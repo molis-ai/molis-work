@@ -22,7 +22,7 @@ export type { UiSlotDescriptor } from "./ui-core-types.js";
 export type { UiHelpDeclaration, UiHelpSectionDeclaration, UiHelpTopicDeclaration } from "./ui-core-types.js";
 export type { ReviewOwner, ReviewReference, ReviewDelegationReference, ReviewDecisionSource, ReviewDecisionAvailability, ReviewDecisionRecord, ReviewDecisionReference, TrustedReviewDecisionRecord, ReviewTarget, ReviewEvidence, ReviewRequirement, ReviewRequest } from "./placement-review-types.js";
 export type { UiPageInstructionSettings, UiPageWorkspaces } from "./ui-core-types.js";
-export { UI_HOST_CLIENT_CODES, type UiHostClientCode } from "./ui-core-types.js";
+export { UI_HOST_CLIENT_CODES } from "./ui-core-types.js";
 
 /** The platform's own receiver of 「放到…」 on the work line, first in every list: the Shelf, by its identity as a platform part. No plugin's
  * station may take it. It lives here, not in services/mainline, so that the page drawing the line does not load the mainline action table. */
@@ -121,7 +121,6 @@ export interface UiStageArtifact {
     readonly title: string;
     readonly version: number;
     readonly type_title: string;
-    readonly personal: boolean;
     readonly created_at: string;
     readonly notice: string;
     readonly unavailable_reason?: string;
@@ -307,6 +306,8 @@ export interface UiPageMessages {
   send(message: UiPageMessage): void;
   listen(receive: (message: UiPageMessage) => void): () => void;
 }
+/** A file a page made, under the name it is saved as. */
+export interface UiPageFile { readonly blob: Blob; readonly filename: string }
 /** Export content created by this page, or load media through its installation-bound request channel. */
 export interface UiPageFiles<Element = unknown> {
   /** Desktop handoff of files inside this installation's declared owner directory. Paths must be relative. */
@@ -321,8 +322,16 @@ export interface UiPageFiles<Element = unknown> {
   copyText(text: string): Promise<void>;
   /** Text the person enters into the trusted workbench paste field. */
   pickMaterialText?(): Promise<string | null>;
-  download(blob: Blob, filename: string): Promise<void>;
-  printDocument(html: string): void;
+  /**
+   * Saves a file for the press that asked for it. A press lasts five seconds: when making the file took longer, the workbench keeps the
+   * file and asks for one more press on its own card, and this waits for that. `true` once the browser has the file, `false` when the
+   * person closed the card, so say a file was exported only after `true`. Rejects when no press in this page asked for it.
+   */
+  download(blob: Blob, filename: string): Promise<boolean>;
+  /** Several files for one press, as `download` saves one. */
+  downloadAll(files: readonly UiPageFile[]): Promise<boolean>;
+  /** Opens the browser's print dialog for the press that asked for it; waits, answers and rejects as `download` does. */
+  printDocument(html: string): Promise<boolean>;
   loadMedia(element: Element, path: string): void;
 }
 
@@ -335,10 +344,15 @@ export type UiContributionKind = "primary-page" | "embedded" | "overlay" | "sett
  * These are exactly the regions the Workbench has today: the directory column,
  * the tabbed work area, the global settings directory, the personal island
  * above the project card, and the side panel beside the work (specs/archive/side-panel),
- * where a `side` view becomes one tab. A new region is a shell change first and a
+ * where a `side` view becomes one tab, and the person's home, where a `home` view is a block they may put there
+ * (decision 132). A new region is a shell change first and a
  * slot second, never a slot a Plugin can target before anywhere exists to put it.
  */
-export const UI_VIEW_SLOTS = ["navigator", "stage", "settings", "island", "side"] as const;
+export const UI_VIEW_SLOTS = ["navigator", "stage", "settings", "island", "side", "home"] as const;
+
+/** How tall a `home` view stands: the person sets how wide, and the page around it scrolls. */
+export const UI_HOME_VIEW_HEIGHTS = ["short", "medium", "tall"] as const;
+export type UiHomeViewHeight = (typeof UI_HOME_VIEW_HEIGHTS)[number];
 
 export type UiViewSlot = (typeof UI_VIEW_SLOTS)[number];
 
@@ -433,6 +447,10 @@ export const PLUGIN_ROUTE_OWNER_HEADER = "x-molis-route-owner";
 
 /** Header naming the URL field of an authenticated workbench paste. It carries no caller identity. */
 export const MATERIAL_PASTED_FIELD_HEADER = "x-molis-work-pasted-field";
+/** A plugin's page says of its own request that the person has just pressed for it. It is only a claim: the frame takes it off and sends the press's credential to the shell instead. */
+export const PAGE_PRESS_HEADER = "x-molis-work-press";
+/** The shell's word to the Host that it checked that credential: the person pressed inside this very page. No frame can set it. */
+export const PLUGIN_PAGE_PRESS_HEADER = "x-molis-plugin-page-press";
 
 /**
  * A page the plugin answers at a GET path of the project (T-116, PG-060), declared as data so that the Host matches it with one matcher
@@ -731,6 +749,8 @@ export interface UiPluginClientHost<Element = unknown, Dialog = Element, Media =
   /** True for a page in the workbench side panel. Placement confers no access. */
   readonly side: boolean;
   openView(selection: UiViewSelection): void;
+  /** Opt into the workbench's full title directory in this page. Use the page's own directory.list action. */
+  bindDirectoryPage?(options: { capability_id: string; title: string; nativeList?: boolean }): void;
   /** Views declaring refresh register their handler at mount and release the subscription with the view. */
   onRefresh(handler: (event: RefreshEvent) => void | Promise<void>): () => void;
   /** Invalidate this plugin's own views or aggregate slices, skipping the originating page. */
@@ -786,13 +806,12 @@ export interface UiPluginClientHost<Element = unknown, Dialog = Element, Media =
   openPlugin(surface: string, view?: string, panel?: string): void;
   /**
    * Show something of this page going elsewhere (`send`) or arriving here (`pull`), drawn by the shell above every page
-   * (spatial transfer, specs/spatial-transfer). Presentation only: it grants, records and changes nothing, and is skipped when
+   * (spatial transfer, specs/archive/spatial-transfer). Presentation only: it grants, records and changes nothing, and is skipped when
    * motion is reduced or the page is hidden. Platform actions this page starts through the host (placing, opening beside or
    * behind, handing to the Assistant, the Shelf) show one by themselves, from what the person pressed; mark the whole card with
    * `data-mw-transfer-source` for the picture to be the card. Call it for a move of the page's own (a card to another column).
    */
   readonly transfer: UiPageTransfer<Element>;
-  setItemView?(view: string | undefined): void;
   recordGone?(itemId: string): void;
   recordSelected?(itemId: string, title: string): void;
   setTitle?(title: string): void;

@@ -8,7 +8,7 @@ import test, { type TestContext } from "node:test";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { awaitPluginEffect } from "@molis-ai/molis-work-plugin-runtime";
 import type { PluginDatabase, PluginDatabaseDeclaration, PluginDefinition, PluginHostServices, PluginManifest, PluginRouteRequest } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { pluginSyncDatabaseDeclaration, pluginSyncNamespace, createPluginPlatform, DEMO_PROJECT_ID, LocalProjectDatabase, partitionPluginScope, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
+import { pluginSyncDatabaseDeclaration, pluginSyncNamespace, createPluginPlatform, DEMO_PROJECT_ID, LocalProjectDatabase, partitionPluginScope, seedDemoBoard } from "@molis-ai/molis-work-app-local-host/testing";
 import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
 import { partitionDatabasePath } from "@molis-ai/molis-work-module-projects";
 import {

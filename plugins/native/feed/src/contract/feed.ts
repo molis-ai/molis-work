@@ -15,12 +15,20 @@ export interface FeedItemPage {
   item_id?: string;
   after_id?: string;
   search?: string;
+  /** Current source names matching search, resolved by the owner before paging. */
+  matchingSourceIds?: string[];
   status?: FeedItemDisposition | "active" | "all";
   unread?: boolean;
   since?: string;
   provider?: string;
   source_label?: string;
   sort?: "newest" | "oldest" | "title" | "source" | "id";
+}
+
+export interface FeedDirectoryPage extends FeedItemPage {
+  /** Without a query only the first few articles of each source are offered. */
+  countMatches: boolean;
+  keepInUnread?: string;
 }
 
 export interface FeedMaterialRecord {
@@ -126,10 +134,13 @@ export interface IngestFeedItemInput {
 
 export interface FeedQuery {
   list(projectId: string, page: FeedItemPage): FeedItemRecord[];
+  directory(page: FeedDirectoryPage): { items: { item_id: string; title: string; read_at: string | null }[]; total: number };
   get(projectId: string, itemId: string, materials?: { cursor?: string | null; limit: number }): FeedItemRecord;
   materials(projectId: string, itemId: string, cursor: string | null, limit: number): FeedMaterialRecord[];
   hasVersion(sourceId: string, externalId: string, hash: string): boolean;
   /** Messages per source and label, `ignored` of them ignored. */
+  /** When each item's source says it was published, for those of the given items that keep such a date. */
+  publishedDates(itemIds: readonly string[]): ReadonlyMap<string, string>;
   facets(): { source_id: string; label: string; count: number; ignored: number }[];
   exists(itemId: string): boolean;
   countBySource(sourceId: string): number;

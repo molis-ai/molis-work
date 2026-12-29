@@ -4,11 +4,10 @@ import { PRESENTATION_FORM_KINDS, type PresentationValues, type PresentationValu
 import type { UiViewSelection } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { SurfaceDescription, SurfaceGroup, SurfaceInstallationRef, SurfaceItem, SurfacePluginCard } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import type { SurfaceHomeDisplay, SurfaceHomeRowDisplay, SurfaceHomeText } from "@molis-ai/molis-work-design-system";
-import { actionErrorKind, canonicalJsonText, isRecord } from "@molis-ai/molis-work-plugin-sdk";
+import { actionErrorKind, canonicalJsonText, isRecord, sameActionReference, actionReferenceOf } from "@molis-ai/molis-work-plugin-sdk";
 import { isPresentationOverviewReader, isPresentationValuesReader, presentationFormFields } from "@molis-ai/molis-work-plugin-sdk/presentation";
 import { presentationFormWords } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { readSurfaceSubject, readSurfaceValues, type SurfaceSubjectSummary } from "@molis-ai/molis-work-service-surfaces";
-import { sameReference } from "./contextual/contextual-service.js";
 import { assertStageInstallation, installedStagePath, sameInstalledRelease } from "./installed-stage-identity.js";
 import { pluginPagesFor } from "./plugin-page-authority.js";
 import type { pluginRouteControl } from "./plugin-actions-client.js";
@@ -17,7 +16,6 @@ import { objectStageLocation, type HomeDirectoryEntry, type withSurfaceSample } 
 export type HomeReadSample = Awaited<ReturnType<typeof withSurfaceSample<SurfaceDescription>>>;
 type ReadValues = (view: ActionView, input: PresentationValuesInput, signal: AbortSignal) => Promise<PresentationValues>;
 const key = ({ kind, id }: ActionSubject) => JSON.stringify([kind, id]);
-export const homeReference = (view: Pick<ActionView, "capability_id" | "provider">) => ({ capability_id: view.capability_id, provider_id: view.provider.provider_id });
 export const homeChanged = () => new ActionError("actions.provider_changed", "Home content changed", { text_key: "workbench.surfaces.error.home-changed" });
 
 /** Dispatch asks once at admission; the original command asks again at beforeEffect. An allowed effect can outlive its reply. */
@@ -27,11 +25,11 @@ export function observeSurfaceCommand(caller: ActionCallContext, reference: Acti
     ...caller,
     async validate_authority(target: ActionReference) {
       await caller.validate_authority?.(target);
-      if (sameReference(target, reference)) { effectChecked ||= admitted; admitted = true; }
+      if (sameActionReference(target, reference)) { effectChecked ||= admitted; admitted = true; }
     },
     assert_authority_current(target?: ActionReference, permissions?: readonly string[]) {
       requireSynchronous(caller.assert_authority_current?.(target, permissions));
-      if (effectChecked && target && sameReference(target, reference)) effectAllowed = true;
+      if (effectChecked && target && sameActionReference(target, reference)) effectAllowed = true;
     },
   };
   return { caller: observed, mayHaveWritten(error: unknown) {
@@ -59,7 +57,7 @@ export async function invokeObservedSurfaceAction(
     },
   }, () => ({ ...caller, user_action: { source: "web", conversation_ref: `web:${caller.project_id}`, message_ref: messageRef } }));
   try {
-    const result = await click.invoke({ ...action, ...homeReference(action) }, input, control);
+    const result = await click.invoke({ ...action, ...actionReferenceOf(action) }, input, control);
     returned = true;
     afterReturn();
     return result;
@@ -151,7 +149,7 @@ function fallbackRow(item: SurfaceItem, { entry, proof }: NonNullable<ReturnType
   };
 }
 
-async function displayRows(sample: HomeReadSample, items: readonly SurfaceItem[], signal: AbortSignal, invoke: ReadValues, peek = false) {
+async function displayRows(sample: HomeReadSample, items: readonly SurfaceItem[], signal: AbortSignal, invoke: ReadValues, peek = false, late?: Set<string>) {
   const routes = items.flatMap(item => {
     const route = !displayedFallback(sample, item) && displayedRoute(sample, item);
     const form = route && presentationFormFields(route.object, peek ? "peek" : item.form);
@@ -162,7 +160,7 @@ async function displayRows(sample: HomeReadSample, items: readonly SurfaceItem[]
   if (routes.length) {
     if (!deadline) throw homeChanged();
     const current = () => { signal.throwIfAborted(); sample.assertCurrent(); };
-    const answers = await readSurfaceValues(routes, { values: invoke }, deadline, current);
+    const answers = await readSurfaceValues(routes, { values: invoke }, deadline, current, late);
     for (const route of routes) {
       const id = key(route.subject), result = answers.get(id);
       if (result?.denied || result?.item?.state === "forbidden" || result?.item?.state === "deleted") throw homeChanged();
@@ -196,7 +194,12 @@ export async function projectHomeDisplay(sample: HomeReadSample, signal: AbortSi
     ...group.items.map(item => item.owner_plugin_id)]));
   const owners = Object.fromEntries(catalog.entries.filter(entry => ids.has(entry.plugin.plugin_id)).map(entry => [entry.plugin.plugin_id, entry.display]));
   const shell_keys = Object.fromEntries(catalog.entries.filter(entry => ids.has(entry.plugin.plugin_id) && entry.route).map(entry => [entry.plugin.plugin_id, entry.route!.shell]));
-  const rows = await displayRows(sample, [...new Map(description.groups.flatMap(group => group.items).map(item => [key(item.subject), item])).values()], signal, invoke);
+  const reading = new Set<string>();
+  const rows = (await displayRows(sample, [...new Map(description.groups.flatMap(group => group.items).map(item => [key(item.subject), item])).values()], signal, invoke, false, reading))
+    .filter(row => !reading.has(key(row.subject)));
+  // What a row says is still on its way: its group says so, and the page takes the rows when they come.
+  const groups = surfaceActionGroups(sample, description.groups).map(group => group.state === "ok" && group.items.some(item => reading.has(key(item.subject)))
+    ? { ...group, state: "reading" as const } : group);
   const slice_partitions: Record<string, (string | null)[]> = {};
   for (const { plugin } of catalog.entries) if (ids.has(plugin.plugin_id)) {
     (slice_partitions[plugin.plugin_id] ??= []).push(plugin.scope === "home" ? null : catalog.partition);
@@ -206,7 +209,7 @@ export async function projectHomeDisplay(sample: HomeReadSample, signal: AbortSi
     const source = homeCardSource(sample, id);
     if (source) overview_partitions[id] = source.scope === "home" ? null : catalog.partition;
   }
-  return { ...description, slice_partitions, overview_partitions, groups: [...surfaceActionGroups(sample, description.groups)], ...(sample.position ? { position: sample.position } : {}), display: { owners, shell_keys, rows } };
+  return { ...description, slice_partitions, overview_partitions, groups, ...(sample.position ? { position: sample.position } : {}), display: { owners, shell_keys, rows } };
 }
 
 /** Keep private unreadable subjects out of the response, including disabled counts and stale handles. */
@@ -286,7 +289,7 @@ export async function openHomeObject(sample: Pick<HomeReadSample, "catalog" | "r
   const current = () => { requireSynchronous(transport.assert_authority_current?.()); sample.assertCurrent(); };
   current();
   const read = bindActionClient(client, () => ({ ...caller, query_only: true, allowed_effects: narrowAllowedEffects(caller.allowed_effects, READ_ONLY_EFFECTS) }));
-  const result = await read.invoke<{ subject_id: string }, ActionSubjectContext>({ ...reader, ...homeReference(reader) }, { subject_id: subject.id },
+  const result = await read.invoke<{ subject_id: string }, ActionSubjectContext>({ ...reader, ...actionReferenceOf(reader) }, { subject_id: subject.id },
     { ...transport, assert_authority_current: current });
   current();
   if (result.subject.kind !== subject.kind || result.subject.id !== subject.id) throw homeChanged();
@@ -310,7 +313,7 @@ export async function rereadSurfaceFallback(reader: ActionView, subject: ActionS
   current();
   try {
     proof = await readSurfaceSubject(reader, subject, (view, input, signal, assertCurrent) =>
-      read.invoke({ ...view, ...homeReference(view) }, input, { ...control, signal, assert_authority_current: assertCurrent }), control.signal ?? new AbortController().signal, current);
+      read.invoke({ ...view, ...actionReferenceOf(view) }, input, { ...control, signal, assert_authority_current: assertCurrent }), control.signal ?? new AbortController().signal, current);
   } catch (error) {
     current();
     if (control.signal?.aborted || actionErrorKind(error) === "cancelled") throw new ActionError("actions.cancelled", "Read cancelled", { text_key: "common.error.cancelled" });
@@ -384,6 +387,23 @@ export function grantSurfaceRowText(row: SurfaceHomeRowDisplay, scope: SurfaceTe
   const { add, list } = collectSources();
   add(row.owner, row.installation, rowPosition(row), rowWords(row));
   return grantSources(list(), scope);
+}
+
+/** The words of figures and offers: the owner's keys wherever they stand, a figure's own answer included, whose words nothing has bound yet. */
+export function grantSurfaceFigureText(entries: readonly HomeDirectoryEntry[], shown: readonly { owner: string; shown: unknown }[], scope: SurfaceTextScope): SurfaceTextGrants {
+  const { add, list } = collectSources();
+  const wordsIn = (value: unknown, into: Set<string>) => {
+    if (Array.isArray(value)) for (const item of value) wordsIn(item, into);
+    else if (isRecord(value)) {
+      if (typeof value.key === "string") into.add(value.key);
+      for (const child of Object.values(value)) wordsIn(child, into);
+    }
+    return into;
+  };
+  for (const { owner, shown: value } of shown) {
+    add(owner, entries.find(entry => entry.plugin.plugin_id === owner && entry.record.state === "running")?.installation, "figures:" + owner, wordsIn(value, new Set()));
+  }
+  return grantSources(list(), { ...scope, once: true });
 }
 
 function grantSources(sources: readonly TextSource[], scope: SurfaceTextScope): SurfaceTextGrants {

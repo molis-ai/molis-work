@@ -89,9 +89,9 @@ test("the More menu has a heading in every UI language for all ordered intents a
 test("fragment offers: declarations are checked at registration; the real Pages declaration passes", () => {
   assert.deepEqual(inspectActionDeclarations([pagesActions.fragmentOffers], undefined), []);
   const bad = defineFragmentOffersAction("x.fragment.offers", ["doc"], "x", [], [choice("a", "understand", "x.run"), choice("a", "question", "x.run")]);
-  assert.match(inspectActionDeclarations([bad], undefined).join("\n"), /片段动作选项/);
+  assert.match(inspectActionDeclarations([bad], undefined).join("\n"), /fragment offer choices/);
   const unknownIntent = defineFragmentOffersAction("y.fragment.offers", ["doc"], "y", [], [{ ...choice("b", "understand", "y.run"), intent: "invent" as never }]);
-  assert.match(inspectActionDeclarations([unknownIntent], undefined).join("\n"), /片段动作选项/);
+  assert.match(inspectActionDeclarations([unknownIntent], undefined).join("\n"), /fragment offer choices/);
   assert.equal(new Set(PAGES_FRAGMENT_CHOICES.map(item => item.offer_id)).size, PAGES_FRAGMENT_CHOICES.length);
 });
 
@@ -624,7 +624,7 @@ test("judgment service screens what leaves the machine and records it; recall of
   }).judge({ pane_id: "p", focus: focus({ targets: [{ kind: "text_range", role: "paragraph", text: "密钥 sk-abcdef0123456789 不该发出去" }] }) }, "me");
   assert.ok(!sent.includes("sk-abcdef"));
   assert.ok(out.receipt.screened.includes("去掉了形似密钥的内容"));
-  assert.ok(out.receipt.screened.some(item => item.startsWith("记忆")));
+  assert.ok(out.receipt.screened.some(item => item.includes("记忆")));
   assert.match(out.receipt.state_digest!, /^[0-9a-f]{16}$/);
 });
 
@@ -952,7 +952,7 @@ test("real platform offers: search looks up a selected word; 灵光 prepares a s
   assert.equal(input.body, "新手引导要在第一周内让用户完成一次有价值的操作，这是留存的关键。\n竞品普遍提供十四天试用。", "body stays verbatim without appending 出自：...");
   assert.deepEqual(input.source, { kind: "pages_document", id: "d1", title: "留存分析" });
   assert.deepEqual(spark!.editable, ["title", "body"]);
-  assert.match(spark!.summary!, /记下一条/);
+  assert.match(spark!.summary!, /Save to Lingguang:/);
 });
 
 for (const locale of ["zh", "en", "ja"] as const) test("Lingguang and Todo fragment offers localize titles, summaries and reasons in " + locale, async () => withPageText(locale, ["lingguang", "todo"], async () => {
@@ -978,6 +978,15 @@ for (const locale of ["zh", "en", "ja"] as const) test("Lingguang and Todo fragm
   }
   assert.ok(spark.summary!.includes("Follow up"));
   assert.ok(todo.summary!.includes("Spec"));
+  const title = "Confirm Friday's quote";
+  const object = { kind: "inbox_entry", id: "inbox-quote", title };
+  const whole = await todoOfferHandler.handle({ actor_id: "user", project_id: "p1", audience: "user", permissions: [] } as never, {
+    ...fragment, fragment: { ...fragment.fragment, object, targets: [{ kind: "text_range", text: title }] },
+  }) as { offers: Array<{ summary?: string; input: { sources: Array<{ title: string; subject: { id: string } }> } }> };
+  const [offer] = whole.offers;
+  assert.equal(offer!.summary, title, "the same title is shown just once");
+  assert.equal(offer!.input.sources[0]!.title, title);
+  assert.equal(offer!.input.sources[0]!.subject.id, object.id);
 }));
 
 test("a surface that opens one kind is named from the plugins' search sources; an ambiguous surface is not, and its items are named by whose owner reads them", async () => {

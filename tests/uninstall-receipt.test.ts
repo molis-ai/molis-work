@@ -8,7 +8,7 @@ import type { ProjectRecord } from "@molis-ai/molis-work-contracts/modules/proje
 import { withCallId } from "@molis-ai/molis-work-kernel";
 import type { MolisWorkUninstallService } from "@molis-ai/molis-work-service-installer";
 import { hostInstaller } from "@molis-ai/molis-work-app-local-host";
-import { captureHostLog, type HostLogEntry } from "@molis-ai/molis-work-host-base";
+import { captureHostLog, type HostLogEntry } from "@molis-ai/molis-work-host-base/testing";
 
 async function fixture(t: TestContext) {
   const directory = await fs.mkdtemp(join(tmpdir(), "molis-work-uninstall-receipt-"));
@@ -18,7 +18,7 @@ async function fixture(t: TestContext) {
   const userFile = join(home, "projects", "user.data");
   await fs.writeFile(userFile, "existing private user data\n");
   const projects: ProjectRecord[] = [
-    { project_id: "user", display_name: "User", database_path: userFile, source: "created", data_class: "user", created_at: "2026-10-24", updated_at: "2026-10-24" },
+    { project_id: "user", display_name: "User", database_path: userFile, created_at: "2026-10-24", updated_at: "2026-10-24" },
   ];
   const primary = new Error("Private service stop failure");
   const privateValue = "private-receipt-material-do-not-log";
@@ -31,10 +31,11 @@ async function fixture(t: TestContext) {
   const webServiceManager = hostInstaller.webService({ homeDirectory: home, userHomeDirectory: directory, platform: "linux" });
   t.mock.method(webServiceManager, "prepare", async () => ({ status: "ready", plan_id: "web-plan-1", detection: { plist_path: join(home, "web.plist"), running: false } }) as never);
   t.mock.method(webServiceManager, "confirm", async () => { state.removals++; throw primary; });
+  const catalog: { projects: ProjectRecord[]; conflict: string | null } = { projects, conflict: null };
   const service = hostInstaller.uninstall({
     homeDirectory: home,
     projects: {
-      inspect: async () => ({ projects, conflict: null }),
+      inspect: async () => catalog,
     },
     runtimeIntegrationService: hostInstaller.runtimeIntegrations({
       homeDirectory: home, userHomeDirectory: directory,
@@ -57,7 +58,7 @@ async function fixture(t: TestContext) {
   const unchanged = async () => {
     assert.equal(await fs.readFile(userFile, "utf8"), "existing private user data\n");
   };
-  return { home, service, state, primary, receiptFailure, privateValue, unchanged };
+  return { home, service, state, catalog, primary, receiptFailure, privateValue, unchanged };
 }
 
 async function failedStep(service: MolisWorkUninstallService): Promise<ActionError> {
@@ -154,3 +155,20 @@ test("RAC-114: an initial receipt write refusal propagates before any uninstall 
   assert.deepEqual(entries, []);
   await item.unchanged();
 });
+
+for (const change of ["unreadable", "replaced"] as const) {
+  test(`uninstall confirmation refuses a catalog that is ${change} before writing a receipt or removing services`, async t => {
+    const item = await fixture(t);
+    const plan = await item.service.prepare();
+    assert.equal(plan.status, "ready");
+    if (change === "unreadable") item.catalog.conflict = "catalog unavailable";
+    else item.catalog.projects[0]!.project_id = "replacement";
+    await assert.rejects(item.service.confirm({ plan_id: plan.plan_id, decision: "confirmed" }), {
+      code: "installer.uninstall.plan_stale", text_key: "workbench.installer.error.uninstall-plan-stale",
+    });
+    assert.equal(item.state.removals, 0);
+    assert.deepEqual(item.state.writes, []);
+    await assert.rejects(fs.stat(item.service.receiptPath), { code: "ENOENT" });
+    await item.unchanged();
+  });
+}

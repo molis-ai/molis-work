@@ -1,4 +1,4 @@
-import { createLocalWebCoreFactory, createLocalWebServerFactory, singleHomeWebServer, TERMINAL_RUNTIMES, terminalRuntimeRecipe, type WebServerOptions } from "@molis-ai/molis-work-app-local-host";
+import { createLocalWebCoreFactory, createLocalWebServerFactory, singleHomeWebServer, TERMINAL_RUNTIMES, terminalRuntimeRecipe, type SpaceWebSurface, type WebServerOptions } from "@molis-ai/molis-work-app-local-host";
 import { localSearchPath, resolveLocalExecutable } from "@molis-ai/molis-work-service-runtime-host";
 import { openMolisWorkProjectCatalog, withMolisWorkProjectCatalog } from "./host-adapters.js";
 import { desktopWorkbenchRendererPorts, NATIVE_DESKTOP_BOOTSTRAP_SCRIPT } from "./shell.js";
@@ -24,7 +24,7 @@ export function createDesktopWebHost(assets: { ptyClientFilePath(): string }) {
 }
 
 /** One Home's web core, driven by a listener that hands it requests and upgrades (`createSpaceWebServer`, `singleHomeWebServer`). */
-export function createDesktopHomeCore(assets: { ptyClientFilePath(): string }) {
+export function createDesktopHomeCore(assets: { ptyClientFilePath(): string }): (options?: WebServerOptions) => SpaceWebSurface {
   return createLocalWebCoreFactory(desktopWebPlatform(assets));
 }
 

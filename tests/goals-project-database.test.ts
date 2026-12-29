@@ -6,7 +6,7 @@ import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import { GOALS_DATABASE, GOALS_PLUGIN_ID, goalsManifest } from "@molis-ai/molis-work-plugin-goals";
 import { ActionError, actionPermissionDeclarations } from "@molis-ai/molis-work-contracts/platform/actions";
-import { LocalProjectDatabase, partitionPluginScope } from "@molis-ai/molis-work-app-local-host";
+import { LocalProjectDatabase, partitionPluginScope } from "@molis-ai/molis-work-app-local-host/testing";
 import { parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
 import { materializeGoalEventHistory } from "./goal-event-history-fixture.js";
 import { GoalProjectApplication } from "./fixtures/goal-application.js";

@@ -2,7 +2,7 @@ import { gfm, micromark } from "./parsers/markdown.js";
 import { CONTENT_TAGS, NON_TEXT_TAGS } from "./browser.js";
 import { parseEvents, TangledMarkdownError, type MarkdownEvents } from "./rich-text/parse.js";
 import { tagAt, VOID_TAGS, type HtmlTag } from "./rich-text/raw-html.js";
-import { withoutShapeless } from "./visible-characters.js";
+import { visibleCharacters, withoutShapeless } from "./visible-characters.js";
 
 export { visibleCharacters } from "./visible-characters.js";
 
@@ -86,21 +86,66 @@ function characterOf(reference: string): string {
 }
 const decoded = (text: string): string => text.replace(REFERENCE, characterOf);
 
+const hasVisibleText = (text: string): boolean => visibleCharacters(text).trim().length > 0;
+const isZeroDimension = (val: string | undefined): boolean =>
+  val !== undefined && /^(?:0+(?:\.0*)?|\.0+)(?:[a-z]+|%)?$/iu.test(val.trim());
+
+/**
+ * Whether a Markdown token inside a link label renders visible characters (never raw Markdown
+ * delimiters such as `*`, `_`, `~`, or `` ` ``). Shared by Pass 1 and Pass 2 so reference
+ * reachability and link stripping always agree.
+ */
+function tokenHasVisibleLinkContent(type: string, serialized: string): boolean {
+  switch (type) {
+    case "data":
+    case "codeTextData":
+    case "characterEscapeValue":
+    case "autolinkProtocol":
+    case "autolinkEmail":
+    case "literalAutolinkHttp":
+    case "literalAutolinkWww":
+    case "literalAutolinkEmail":
+      return hasVisibleText(serialized);
+    case "characterReference":
+      return hasVisibleText(characterOf(serialized));
+    default:
+      return false;
+  }
+}
+
+const NON_VISIBLE_META = new Set(["resource", "reference", "definition", "gfmFootnoteDefinitionLabel", "codeFencedFence"]);
+
 /** Reads the HTML of a text piece by piece: an element opened in one piece may be closed in a later one, with Markdown between them. */
 class HtmlReader {
   readonly hidden: HiddenText[];
+  readonly #out: { text: string };
   /** The element whose content is not shown, how many of its name are open, and what it has held so far. */
   #inside: { readonly name: string; depth: number; text: string; fallback: string } | null = null;
-  readonly #links: string[] = [];
-  constructor(hidden: HiddenText[]) { this.hidden = hidden; }
+  readonly #links: Array<{ readonly href: string; bracketIndex: number; hasText: boolean }> = [];
+  constructor(hidden: HiddenText[], out: { text: string }) { this.hidden = hidden; this.#out = out; }
 
   get unseen(): boolean { return this.#inside !== null; }
+  /** Mark open HTML `<a>` elements as having visible content when non-empty visible content is rendered inside them. */
+  markVisible(): void {
+    if (!this.#inside && this.#links.length) {
+      for (const link of this.#links) link.hasText = true;
+    }
+  }
   /** Something that is not HTML, between two pieces. Kept with what is hidden while an unseen element is open. */
   between(text: string): void { if (this.#inside) this.#inside.text += text; }
 
-  read(html: string): string {
-    let shown = "", at = 0;
-    const say = (text: string) => { if (this.#inside) this.#inside.text += text; else shown += text; };
+  read(html: string): boolean {
+    let at = 0, emittedVisible = false;
+    const say = (text: string) => {
+      if (this.#inside) this.#inside.text += text;
+      else {
+        if (hasVisibleText(text)) {
+          emittedVisible = true;
+          this.markVisible();
+        }
+        this.#out.text += text;
+      }
+    };
     while (at < html.length) {
       const next = html.indexOf("<", at);
       if (next < 0) { say(decoded(html.slice(at))); break; }
@@ -119,11 +164,25 @@ class HtmlReader {
       at = tag.end;
       this.#tag(tag, say);
     }
-    return shown;
+    return emittedVisible;
   }
 
-  /** The end of the text closes what is still open. */
-  end(): void { if (this.#inside) this.#close(); }
+  /** The end of the text closes what is still open, including unclosed `<a>` links whose `href` was never closed into visible Markdown. */
+  end(): void {
+    if (this.#inside) this.#close();
+    while (this.#links.length) {
+      const link = this.#links.pop()!;
+      this.#removeBracket(link.bracketIndex);
+      this.#note("attribute", link.href);
+    }
+  }
+
+  #removeBracket(at: number): void {
+    if (at >= 0 && at < this.#out.text.length && this.#out.text[at] === "[") {
+      this.#out.text = this.#out.text.slice(0, at) + this.#out.text.slice(at + 1);
+      for (const other of this.#links) if (other.bracketIndex > at) other.bracketIndex -= 1;
+    }
+  }
 
   #note(kind: HiddenText["kind"], text: string): void {
     if (this.#inside) this.#inside.text += text;
@@ -146,19 +205,32 @@ class HtmlReader {
     if (closing) {
       if (!KNOWN_HTML_TAGS.has(name)) this.#note("element", `</${name}>`);
       for (const [attribute, val] of attributes) this.#note("attribute", val || attribute);
-      if (name === "a" && this.#links.length) say(`](${this.#links.pop()})`);
+      if (name === "a" && this.#links.length) {
+        const link = this.#links.pop()!;
+        if (link.hasText) this.#out.text += `](${link.href})`;
+        else {
+          this.#removeBracket(link.bracketIndex);
+          this.#note("attribute", link.href);
+        }
+      }
       return;
     }
+    const seenAttributes = new Set<string>();
     const value = (wanted: string) => attributes.find(([attribute]) => attribute === wanted)?.[1];
-    const styles = attributes.filter(([attribute]) => attribute === "style").map(([, val]) => ({ raw: val, ...cssWithoutComments(val) }));
-    const unseenStyle = !VOID_TAGS.has(name) && styles.some(entry => UNSEEN_STYLE.test(entry.css));
+    const firstStyle = value("style");
+    const parsedStyle = firstStyle !== undefined ? { raw: firstStyle, ...cssWithoutComments(firstStyle) } : undefined;
+    const unseenStyle = !VOID_TAGS.has(name) && parsedStyle !== undefined && UNSEEN_STYLE.test(parsedStyle.css);
     if (!KNOWN_HTML_TAGS.has(name)) this.#note("element", `<${name}>`);
-    let styleIndex = 0;
     for (const [attribute, val] of attributes) {
+      // HTML5 ignores duplicate attributes; every repeated attribute carries unseen text.
+      if (seenAttributes.has(attribute)) {
+        this.#note("attribute", val || attribute);
+        continue;
+      }
+      seenAttributes.add(attribute);
       if (attribute === "style") {
-        const entry = styles[styleIndex++]!;
-        if (unseenStyle && UNSEEN_STYLE.test(entry.css)) {
-          for (const comment of entry.comments) this.#note("comment", comment);
+        if (unseenStyle && parsedStyle) {
+          for (const comment of parsedStyle.comments) this.#note("comment", comment);
         } else if (val.trim()) {
           this.#note("attribute", val);
         }
@@ -169,15 +241,24 @@ class HtmlReader {
       else this.#note("attribute", val || attribute);
     }
     if (!VOID_TAGS.has(name) && (NOT_SHOWN.has(name) || value("hidden") !== undefined || unseenStyle)) {
-      const hiding = styles.filter(entry => UNSEEN_STYLE.test(entry.css)).map(entry => entry.raw.trim()).filter(Boolean).join("; ");
+      const hiding = unseenStyle && parsedStyle ? parsedStyle.raw.trim() : "";
       this.#inside = { name, depth: 1, text: "", fallback: hiding };
       return;
     }
     if (name === "br") say("\n");
-    else if (name === "img") { const src = value("src") ?? ""; say(`![](${isLayoutAttribute("img", "src", src) ? src : ""})`); }
-    else if (name === "a") {
+    else if (name === "img") {
+      const src = value("src") ?? "";
+      if (isZeroDimension(value("width")) || isZeroDimension(value("height"))) {
+        this.#note("picture", src || "<img width=0>");
+      } else {
+        say(`![](${isLayoutAttribute("img", "src", src) ? src : ""})`);
+      }
+    } else if (name === "a") {
       const href = value("href") ?? "";
-      if (isLayoutAttribute("a", "href", href)) { this.#links.push(href); say("["); }
+      if (isLayoutAttribute("a", "href", href)) {
+        this.#links.push({ href, bracketIndex: this.#out.text.length, hasText: false });
+        this.#out.text += "[";
+      }
     }
   }
 }
@@ -191,37 +272,168 @@ export function visibleText(source: string): VisibleText {
   // Not read is not shown: what it says cannot be told apart from what it hides.
   try { events = parseEvents(marked, [gfm()]); }
   catch (error) { if (error instanceof TangledMarkdownError) return { text: "", hidden: [{ kind: "element", text: marked.trim() }] }; throw error; }
-  // A footnote's label and a link's are two sets of names: `^` marks the first here, and no link's label can start with it.
-  // A link/image label only resolves a definition for shortcut (`[ok]`) and collapsed (`[ok][]`) references, never for inline (`[ok](url)`) or full (`[ok][r]`) ones.
-  const used = new Set<string>(), defined = new Set<string>();
-  const links: { label?: string; resolved: boolean }[] = [];
+
+  // Pass 1: build the reference reachability graph from visible body only, excluding hidden HTML blocks, extra table cells,
+  // empty-text links, and duplicate definitions. Then BFS from visible roots so unreferenced chained definitions stay hidden.
+  const roots = new Set<string>(), defRefs = new Map<string, Set<string>>(), firstDefs = new Set<string>();
+  const defStack: Array<{ readonly label: string; readonly active: boolean }> = [];
+  const pass1Out = { text: "" }, pass1Html = new HtmlReader([], pass1Out);
+  const links: Array<{ readonly isImage: boolean; label?: string; resolved: boolean; inLabel: boolean; visible: boolean; target?: string }> = [];
+  let p1Columns = 0, p1Cell = 0, p1ExtraCell = false;
+  const noteRef = (target: string) => {
+    if (!target || pass1Html.unseen || p1ExtraCell) return;
+    if (!defStack.length) { roots.add(target); return; }
+    if (!defStack.every(def => def.active)) return;
+    const from = defStack.at(-1)!.label;
+    let edges = defRefs.get(from);
+    if (!edges) { edges = new Set<string>(); defRefs.set(from, edges); }
+    edges.add(target);
+  };
   for (const [kind, token, context] of events) {
-    if (token.type === "link" || token.type === "image") {
-      if (kind === "enter") links.push({ resolved: false });
-      else { const ended = links.pop(); if (ended && !ended.resolved && ended.label !== undefined) used.add(ended.label); }
+    const type = token.type as string;
+    if (type === "table" && kind === "enter") { p1Columns = 0; p1Cell = 0; p1ExtraCell = false; continue; }
+    if (type === "tableRow" && kind === "enter") { p1Cell = 0; p1ExtraCell = false; continue; }
+    if (type === "tableHeader" && kind === "enter") { p1Columns += 1; continue; }
+    if (type === "tableData") {
+      if (kind === "enter") { p1Cell += 1; p1ExtraCell = p1Cell > p1Columns; }
+      else p1ExtraCell = false;
+      continue;
+    }
+    if (p1ExtraCell) continue;
+    if (type === "definition" || type === "gfmFootnoteDefinition") {
+      if (kind === "enter") {
+        const whole = marked.slice(token.start.offset, token.end.offset);
+        const own = labelled(/^\[((?:\\.|[^\]\\])*)\]/u.exec(whole)?.[1] ?? "");
+        const active = !pass1Html.unseen && !firstDefs.has(own);
+        if (!pass1Html.unseen) firstDefs.add(own);
+        defStack.push({ label: own, active });
+      } else defStack.pop();
+      continue;
+    }
+    if ((type === "htmlFlow" || type === "htmlText") && kind === "enter") {
+      const emittedVisible = pass1Html.read(context.sliceSerialize(token));
+      const top = links.at(-1);
+      if (emittedVisible && top && !top.isImage && top.inLabel) top.visible = true;
+      continue;
+    }
+    if (type === "link" || type === "image") {
+      if (kind === "enter") {
+        const parent = links.at(-1);
+        if (type === "image" && parent && !parent.isImage && parent.inLabel && !pass1Html.unseen) parent.visible = true;
+        links.push({ isImage: type === "image", resolved: false, inLabel: false, visible: type === "image" });
+      } else {
+        const ended = links.pop();
+        if (ended && ended.visible) {
+          if (ended.target !== undefined) noteRef(ended.target);
+          else if (!ended.resolved && ended.label !== undefined) noteRef(ended.label);
+        }
+      }
+      continue;
+    }
+    if (type === "label") {
+      const top = links.at(-1);
+      if (top) top.inLabel = kind === "enter";
       continue;
     }
     if (kind !== "enter") continue;
-    if (token.type === "labelText") { const top = links.at(-1); if (top && top.label === undefined) top.label = labelled(context.sliceSerialize(token)); }
-    else if (token.type === "resource") { const top = links.at(-1); if (top) top.resolved = true; }
-    else if (token.type === "referenceString") { used.add(labelled(context.sliceSerialize(token))); const top = links.at(-1); if (top) top.resolved = true; }
-    else if (token.type === "gfmFootnoteCall") used.add(labelled(context.sliceSerialize(token).slice(1, -1)));
+    if (type === "labelText") {
+      const top = links.at(-1);
+      if (top && top.label === undefined) top.label = labelled(context.sliceSerialize(token));
+    } else if (type === "resource") {
+      const top = links.at(-1);
+      if (top) top.resolved = true;
+    } else if (type === "referenceString") {
+      const top = links.at(-1);
+      if (top) {
+        top.resolved = true;
+        top.target = labelled(context.sliceSerialize(token));
+      } else noteRef(labelled(context.sliceSerialize(token)));
+    } else if (type === "gfmFootnoteCall") {
+      noteRef(labelled(context.sliceSerialize(token).slice(1, -1)));
+    } else if (links.at(-1)?.inLabel && !links.at(-1)!.isImage && !pass1Html.unseen && tokenHasVisibleLinkContent(type, context.sliceSerialize(token))) {
+      links.at(-1)!.visible = true;
+    }
+  }
+  const used = new Set<string>(), queue = [...roots];
+  for (let i = 0; i < queue.length; i++) {
+    const label = queue[i]!;
+    if (used.has(label)) continue;
+    used.add(label);
+    for (const next of defRefs.get(label) ?? []) if (!used.has(next)) queue.push(next);
   }
 
-  const html = new HtmlReader(hidden);
-  let text = "", at = 0, picture = 0;
-  const upTo = (offset: number) => { const between = marked.slice(at, offset); if (html.unseen) html.between(between); else text += between; at = offset; };
-  const replace = (token: { start: { offset: number }; end: { offset: number } }, words: string) => { upTo(token.start.offset); if (html.unseen) html.between(words); else text += words; at = token.end.offset; };
+  const defined = new Set<string>();
+  const out = { text: "" };
+  const html = new HtmlReader(hidden, out);
+  let at = 0, picture = 0;
+  const write = (piece: string) => {
+    if (html.unseen) html.between(piece);
+    else out.text += piece;
+  };
+  const upTo = (offset: number) => {
+    if (offset <= at) return;
+    write(marked.slice(at, offset));
+    at = offset;
+  };
+  const replace = (token: { start: { offset: number }; end: { offset: number } }, words: string) => {
+    upTo(token.start.offset);
+    write(words);
+    at = token.end.offset;
+  };
   /** Takes a token out whole, and says what it held. */
-  const take = (token: { start: { offset: number }; end: { offset: number } }, kind: HiddenText["kind"], words: string) => { const unseen = html.unseen; replace(token, unseen ? words : ""); if (!unseen && words.trim()) hidden.push({ kind, text: words.trim() }); };
-  let columns = 0, cell = 0;
+  const take = (token: { start: { offset: number }; end: { offset: number } }, kind: HiddenText["kind"], words: string) => {
+    const unseen = html.unseen;
+    replace(token, unseen ? words : "");
+    if (!unseen && words.trim()) hidden.push({ kind, text: words.trim() });
+  };
+  const mdLinks: Array<{ readonly startOffset: number; readonly textStart: number; inLabel: boolean; hasVisible: boolean }> = [];
+  let columns = 0, cell = 0, nonVisibleMeta = 0;
   for (const [kind, token, context] of events) {
-    if (token.type === "image") { picture += kind === "enter" ? 1 : -1; continue; }
+    const type = token.type as string;
+    if (NON_VISIBLE_META.has(type)) nonVisibleMeta += kind === "enter" ? 1 : -1;
+    if (type === "image") {
+      if (kind === "enter" && !html.unseen && token.start.offset >= at) {
+        if (!picture && mdLinks.at(-1)?.inLabel) mdLinks.at(-1)!.hasVisible = true;
+        if (!picture && nonVisibleMeta === 0) html.markVisible();
+      }
+      picture += kind === "enter" ? 1 : -1;
+      continue;
+    }
+    if (type === "link") {
+      if (kind === "enter") {
+        if (!html.unseen && token.start.offset >= at) {
+          upTo(token.start.offset);
+          mdLinks.push({ startOffset: token.start.offset, textStart: out.text.length, inLabel: false, hasVisible: false });
+        }
+      } else if (mdLinks.at(-1)?.startOffset === token.start.offset) {
+        const link = mdLinks.pop()!;
+        if (!link.hasVisible) {
+          upTo(token.end.offset);
+          const emitted = out.text.slice(link.textStart);
+          out.text = out.text.slice(0, link.textStart);
+          if (emitted.trim()) hidden.push({ kind: "attribute", text: emitted.trim() });
+        }
+      }
+      continue;
+    }
+    if (type === "label" && !picture && mdLinks.length) {
+      const top = mdLinks.at(-1)!;
+      if (kind === "enter" && token.start.offset >= at) top.inLabel = true;
+      else if (kind === "exit" && top.inLabel) top.inLabel = false;
+      continue;
+    }
     // What was taken out as a whole has nothing more to say.
     if (kind !== "enter" || token.start.offset < at) continue;
     const words = context.sliceSerialize(token);
+    if (!html.unseen && !picture) {
+      const visibleToken = tokenHasVisibleLinkContent(type, words);
+      if (visibleToken && mdLinks.at(-1)?.inLabel) mdLinks.at(-1)!.hasVisible = true;
+      if (nonVisibleMeta === 0 && (visibleToken || type === "codeFlowValue" && hasVisibleText(words) || type === "thematicBreak")) {
+        html.markVisible();
+      }
+    }
     // The table extension's token names are not among the types this package sees.
-    switch (token.type as string) {
+    switch (type) {
       case "definition": case "gfmFootnoteDefinition": {
         const whole = marked.slice(token.start.offset, token.end.offset), own = labelled(/^\[((?:\\.|[^\]\\])*)\]/u.exec(whole)?.[1] ?? "");
         // The first of a name counts; a page drops the others, and any nothing refers to.
@@ -238,7 +450,8 @@ export function visibleText(source: string): VisibleText {
       case "codeFencedFenceMeta": take(token, "attribute", decoded(words)); break;
       case "htmlFlow": case "htmlText": {
         upTo(token.start.offset);
-        text += html.read(words);
+        const emittedVisible = html.read(words);
+        if (emittedVisible && !picture && mdLinks.at(-1)?.inLabel) mdLinks.at(-1)!.hasVisible = true;
         at = token.end.offset;
         break;
       }
@@ -250,7 +463,7 @@ export function visibleText(source: string): VisibleText {
       case "resourceTitle": case "definitionTitle":
         replace(token, "");
         // The space between the address and its title goes with the title.
-        if (!html.unseen) text = text.trimEnd();
+        if (!html.unseen) out.text = out.text.trimEnd();
         if (!html.unseen) hidden.push({ kind: "title", text: decoded(words.slice(1, -1)) });
         break;
       case "characterReference": replace(token, characterOf(words)); break;
@@ -259,5 +472,5 @@ export function visibleText(source: string): VisibleText {
   upTo(marked.length);
   html.end();
   // Line by line: a pattern for the space before a line's end starts over at every space of a long run.
-  return { text: withoutShapeless(text, hidden).split("\n").map(line => line.trimEnd()).join("\n").replace(/\n{3,}/gu, "\n\n").trim(), hidden };
+  return { text: withoutShapeless(out.text, hidden).split("\n").map(line => line.trimEnd()).join("\n").replace(/\n{3,}/gu, "\n\n").trim(), hidden };
 }

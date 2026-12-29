@@ -1,9 +1,11 @@
 import "./fixtures/own-home.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
-import { projectActionAvailability } from "@molis-ai/molis-work-app-local-host";
+import { pageText } from "./fixtures/page-text.js";
+import { projectActionAvailability, rememberUiLocale } from "@molis-ai/molis-work-app-local-host/testing";
 import { ActionError, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { openMolisWorkProjectCatalog, withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { CATALOG_SCHEMA_VERSION, LocalProjectDatabase, MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { CATALOG_SCHEMA_VERSION, LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host/testing";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
@@ -165,7 +167,7 @@ it("a management call that names no database fails instead of using a path under
       const named = path.join(directory, "named", "project.db");
       process.env.MOLIS_WORK_DATABASE = named;
       await assert.rejects(
-        () => management.callTool("molis_work_v1_review_decide", { project_id: "no-default" }),
+        () => management.callTool("molis_work_v1_review_request", { project_id: "no-default", request_id: "r" }),
         (error: unknown) => error instanceof ActionError && error.code === "mcp.not_found" && error.text_key === "workbench.mcp-access.project-gone",
       );
       assert.equal(fs.existsSync(named), false, "the named path was not created");
@@ -217,9 +219,9 @@ it("a management call that names no project_id runs as database:<path>, and a la
       };
       const before = facts();
       // The protected request must name the project it runs in.
-      await assert.rejects(() => management.callTool("molis_work_v1_review_decide", { database_path: project.database_path }),
+      await assert.rejects(() => management.callTool("molis_work_v1_review_request", { database_path: project.database_path, request_id: "r" }),
         { code: "actions.scope_mismatch" });
-      await assert.rejects(() => management.callTool("molis_work_v1_review_decide", { database_path: project.database_path, project_id: project.project_id }),
+      await assert.rejects(() => management.callTool("molis_work_v1_review_request", { database_path: project.database_path, project_id: project.project_id, request_id: "r" }),
         (error: unknown) => error instanceof ActionError && error.code === "host.project_identity_conflict" && error.text_key === "common.error.invalid"
           // The other raise site of this code is "Project already bound to another storage location": this one is the same storage key under another project.
           && error.message.includes("Storage key maps to different projects"));
@@ -465,11 +467,17 @@ it("SRB-16 context_unbind reports a directory relation the person made as kept a
       assert.equal((await call(inBrought, "molis_work_v1_context_bind", { project_id: project.project_id })).result.isError, false);
       assert.deepEqual(person(project.project_id).sort(), [["person-workspace", [project.project_id]], ["tool-workspace", []]]);
 
-      const refusedUnbind = payload(await call(inOwn, "molis_work_v1_context_unbind", arguments_));
-      assert.equal(refusedUnbind.changed, false);
-      assert.equal(refusedUnbind.unbound_project, null);
-      assert.equal(refusedUnbind.kept?.code, "work.context.person_relation_kept");
-      assert.deepEqual(person(project.project_id).sort(), [["person-workspace", [project.project_id]], ["tool-workspace", []]]);
+      // Removing a tool-set default can succeed while the person's folder link remains.
+      assert.equal((await call(inOwn, "molis_work_v1_context_bind", arguments_)).result.isError, false);
+      for (const [index, locale] of (["ja", "en", "zh"] as const).entries()) {
+        rememberUiLocale(home, locale);
+        const result = payload(await call(inOwn, "molis_work_v1_context_unbind", arguments_));
+        assert.equal(result.changed, index === 0, "only the first call removes the default");
+        assert.deepEqual(result.unbound_project, result.changed ? { project_id: project.project_id, display_name: project.display_name } : null);
+        assert.equal(result.kept?.code, "work.context.person_relation_kept");
+        assert.deepEqual(person(project.project_id).sort(), [["person-workspace", [project.project_id]], ["tool-workspace", []]]);
+        assert.equal(result.kept?.message, pageText(locale)("workbench.private-work-context.error.person-kept"));
+      }
 
       const removed = payload(await call(inBrought, "molis_work_v1_context_unbind", arguments_));
       assert.equal(removed.changed, true);

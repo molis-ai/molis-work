@@ -1,6 +1,6 @@
 import type { IssueListResult } from "../store.js";
 import { afterPress, isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
-import { dateArg, escapeHtml as esc } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { dateArg, escapeHtml as esc, formatDirectoryDate } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { issueNoteText } from "./note.js";
 import type { IssuesPage, IssueSummary, Pending } from "./types.js";
 
@@ -31,7 +31,7 @@ export function installList(page: IssuesPage): void {
     const time = dateArg(iso, "time");
     return minutes < 1 ? t.text("issues.when.now") : minutes < 60 ? t.text("issues.when.minutes-ago", { count: minutes })
       : date.getTime() >= today ? t.text("issues.when.today", { time }) : date.getTime() >= yesterday.getTime() ? t.text("issues.when.yesterday", { time })
-      : t.text("issues.when.date", { date: dateArg(iso, "month-day") });
+      : formatDirectoryDate(iso, t);
   };
   const excerpt = (item: Pending) => item.text.trim().split("\n", 1)[0] || t.text("issues.list.screenshots", { count: item.images.length });
   // A saved row is a record that opens on its own (`ui.search_row`, the object tabs); a capture's row opens only here.
@@ -65,6 +65,9 @@ export function installList(page: IssuesPage): void {
       el.list.children[index]?.append(detail);
     });
     page.$("more").hidden = !state.next;
+    const count = el.list.closest("[data-issue-root]")?.querySelector<HTMLElement>("[data-issue-count]");
+    // How many there are is known once the last of them is read.
+    if (count) count.textContent = state.next || !state.rows.length ? "" : String(state.rows.length);
     if (focused) (el.list.querySelector<HTMLElement>(`[data-issue-id="${CSS.escape(focused)}"]`) ?? el.desc).focus({ preventScroll: true });
     // What was just written, or just became a record, lands once where it now is.
     if (state.fresh) window.molisCraft?.land(el.list.querySelector(`[data-issue-id="${CSS.escape(state.fresh)}"]`));

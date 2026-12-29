@@ -1,6 +1,7 @@
 import { inputSchemaFor } from "../platform/action-types-meta.js";
 import type { ActionDefinition, ExactActionReference } from "../platform/actions.js";
 import type { AgentBoardChange, AgentBoardChangeResult, AgentBoardStepWork, AgentRunRef } from "./agent-host-runtime.js";
+import type { AgentHandoutOriginal } from "./agent-host-start.js";
 import type { AgentPendingQuestion } from "./agent-interaction.js";
 
 /** What was last seen of one condition: not yet, yes (with grounds), it failed, or it could not be told. */
@@ -50,7 +51,7 @@ export interface AgentCollaborationWait {
   deadline_at?: string;
   conditions: AgentCollaborationCondition[];
   state: AgentCollaborationWaitState;
-  /** The person went on before it was over: nothing it waited for is counted as done. */
+  /** The person had it go on before all it waited for was back; `conditions` says what was. Absent when it went on by itself for what was back or asks. */
   continued?: true;
   created_at: string;
   settled_at?: string;
@@ -216,7 +217,7 @@ export interface AgentCollaborationPort {
    * stands for that round: asked again in it, it is given back without a card. With `lasting`, the card also offers to let this conversation's
    * plugin hand work to that one for good, kept (`capability.handWork`) before the answer is given back.
    */
-  askHandout?(run: AgentRunRef, question: { title: string; document: import("./agent-host-reviews.js").AgentToolOperationReviewDocument; hands_to: { plugin_id: string; title: string }; lasting: boolean }):
+  askHandout?(run: AgentRunRef, question: { title: string; document: import("./agent-host-reviews.js").AgentToolOperationReviewDocument; hands_to: { plugin_id: string; title: string }; lasting: boolean; /** It is about a round to come: a no to it is none to handing over now. */ later?: true }):
     Promise<{ folder?: string; lasting: boolean } | undefined>;
 }
 
@@ -269,12 +270,16 @@ export interface AgentHandoutPending {
   accepted_at: string;
   /** The conversation that handed it out, as it was then: work that moved to another one is not started for it. */
   parent_session: string;
+  /** What goes along as the person gave it; its brief is the Agent's. */
+  original?: AgentHandoutOriginal;
   brief: string;
   /** What counts as done, on the first start: a follow-up only says what to change. */
   acceptance?: string;
   materials: Array<{ title: string; text: string }>;
   /** What the scene wants back when it starts the part, as it gave it (JSON). */
   scene?: Record<string, unknown>;
+  /** A round that may change nothing gave it (`AgentDelegation.looking`): it starts only where nothing is changed. */
+  looks?: true;
 }
 
 /** What a conversation handed to another one, kept with the conversation that did (`SessionIndex.handed_out`). */
@@ -291,15 +296,28 @@ export interface AgentHandout {
   instruction_run?: string;
   /** The session that round was in: the conversation may have gone on in a fresh one since (`agent.conversation.continue`). */
   instruction_session?: string;
+  /** What of the person's own it was given so far (`AgentHandoutOriginal.said`): it is not told the same again. */
+  told_inputs?: readonly string[];
   /** The round that last called it back: what it does since is for that one. */
   called_by?: AgentRunRef;
   /** The model's calls that handed it out and called it back since, each with its round and the step it made: what became of a call is what became of that step. */
   calls?: ReadonlyArray<{ readonly run_id?: string; readonly call_id: string; readonly node_id: string }>;
+  /**
+   * What of the person's own it was given and may not have read: put into that round (`run_id`), or carried by the start on that step (`node_id`) until it is
+   * known to have been taken; with neither, it is kept for the part, as nothing could take it in. What was not read goes along with the next call-back.
+   */
+  unheard?: readonly { readonly run_id?: string; readonly node_id?: string; readonly original: AgentHandoutOriginal }[];
+  /** The steps of it that carried words of the person's it had not been given: those were asked for by them, and do not count against how often it may be called back. */
+  asked_for?: readonly string[];
+  /** The steps of it that whoever handed it out stopped itself. Of any other that was stopped, the person stopped it. */
+  stopped?: readonly string[];
   /** The two permissions it was handed out under. A later grant of either never takes it up. */
   parent_version: string;
   child_version: string;
   /** It works in another plugin, and the person let it go there this one time: following it up needs no other yes. */
   let_once?: true;
+  /** It changes files in another plugin: that plugin and the folder, where one part at a time is at work. */
+  alone_in?: string;
   pending?: AgentHandoutPending;
   /** This step of it ended before anything ran on it, and not by the person: whoever handed it out withdrew it, or it could not be started (`failure`: why, for the person to read). */
   unstarted?: { node_id: string; failure?: AgentUnstartedReason };

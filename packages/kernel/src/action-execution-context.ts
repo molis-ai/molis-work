@@ -128,9 +128,14 @@ export function callerSees(c: ActionCallContext): (descriptor: HostCapabilityDes
   return descriptor => !!descriptor.action && !!descriptor.action_provider && visibleAction(descriptor as ActionDefinition, descriptor.action_provider, c);
 }
 
+/** Whether an action is for this caller at all: a known actor, in the provider's project, of a session and audience it is declared for. */
+export function reachesCaller(action: ActionDefinition["action"], provider: ActionProvider, c: ActionCallContext): boolean {
+  return !!c.actor_id && (!provider.project_id || provider.project_id === c.project_id) && actionReachesSession(action, c) && actionReachesAudience(action, c.audience);
+}
+
 export function visibleAction(d: ActionDefinition, provider: ActionProvider, c: ActionCallContext): boolean {
-  return (!c.query_only || (d.operation === "query" && d.action.effect === "read" && d.action.execution?.cost !== "metered")) && !!c.actor_id && (!provider.project_id || provider.project_id === c.project_id)
-    && actionReachesSession(d.action, c) && actionReachesAudience(d.action, c.audience) && (pluginPrincipalCall(c) || d.action.permissions.every(p => c.permissions.includes(p)))
+  return (!c.query_only || (d.operation === "query" && d.action.effect === "read" && d.action.execution?.cost !== "metered")) && reachesCaller(d.action, provider, c)
+    && (pluginPrincipalCall(c) || d.action.permissions.every(p => c.permissions.includes(p)))
     && (!c.allowed_actions || allowedAction(c.allowed_actions, d, provider));
 }
 
@@ -245,7 +250,8 @@ function prepareSubjectStateResult(execution: ActionExecutionContext, definition
 interface Authority {
   readonly actor_id: string;
   readonly project_id: string;
-  readonly entry: ActionUserAction;
+  /** The person's act on a workbench page: no other entry decides. */
+  readonly entry: ActionUserAction & { readonly source: "web" };
   readonly action: ExactActionReference;
   readonly input: unknown;
   attachExecution?(execution: ActionExecutionContext): void;
@@ -278,7 +284,7 @@ function freezeInput(value: unknown): unknown {
 export async function withTrustedDecision<T>(authority: Authority, dispatch: (submitted: () => boolean) => Promise<T>): Promise<T> {
   if (pending.getStore()) throw refused();
   const { entry, actor_id, project_id } = authority;
-  if (!actor_id || !project_id || (entry.source !== "web" && entry.source !== "management")) throw refused();
+  if (!actor_id || !project_id || entry.source !== "web") throw refused();
   requireSynchronous(authority.assertCurrent(), "Decision authority check must be synchronous");
   const claim = { authority: { ...authority, action: { ...authority.action }, input: structuredClone(authority.input) },
     entryHandler: runningHandlerContext(), used: false, submitted: false };
@@ -404,7 +410,7 @@ export function registerActionExecution({ registeredDefinition, providerSignal, 
         return checkInputAuthority?.deliver ? requireSynchronous(checkInputAuthority.deliver(answer), "Input authority delivery must be synchronous") : answer;
       };
       // The call is settled by whoever dispatched it (ActionService.invoke / invokeSync), where refusals before this point are seen too.
-      const result = runActionHandler(context, execution, () => executing, () => handler.handle(execution, checkDecision ? checkDecision.input : input));
+      const result = runActionHandler(context, execution, provider.plugin_install_id, () => executing, () => handler.handle(execution, checkDecision ? checkDecision.input : input));
       if (handler.execution === "sync") {
         try { return checked(requireSynchronous(result, "Synchronous action returned a promise")); }
         finally { executing = false; checkInputAuthority?.dispose?.(); run?.dispose(); clock?.dispose(); }

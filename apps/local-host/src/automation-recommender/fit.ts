@@ -1,14 +1,14 @@
-import { createHash, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { fencedMaterials } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { AgentOnDemandTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
 import {
   AUTOMATION_CATEGORIES, type AutomationCategory, type AutomationEvidence, type AutomationGap,
   type AutomationNext, type AutomationReport, type AutomationSuggestion,
 } from "@molis-ai/molis-work-contracts/services/automation-recommender";
-import { isRecord } from "@molis-ai/molis-work-plugin-sdk";
+import { isRecord, sha256Json } from "@molis-ai/molis-work-plugin-sdk";
 import { preparePrompt, promptFingerprint, promptRequest } from "../agent-definitions/instructions.js";
 import { AUTOMATION_FIT } from "../agent-definitions/system-prompts.js";
-import { hostTextGeneration, type HostTextGeneration, hostTextOrigin, observeHostTextUsage } from "@molis-ai/molis-work-service-models";
+import { hostTextGeneration, type HostTextGeneration } from "@molis-ai/molis-work-service-models";
 import { modelRoundLocale } from "../product-home.js";
 import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
 
@@ -106,10 +106,8 @@ export function modelAutomationFit(home: string, generation: () => HostTextGener
     async judge(question, request) {
       const fence = `MATERIALS_${randomUUID().replaceAll("-", "")}`;
       const prompt = preparePrompt(home, { material_notice_offsets: [0], ...AUTOMATION_FIT, data: fencedMaterials(fitMaterials(question), fence) });
-      const onReceipt = observeHostTextUsage(home, hostTextOrigin(), AUTOMATION_FIT.prompt_id);
       const result = await generate(prompt.user, promptRequest(prompt, {
         structured: { name: "automation_fit", schema: FIT_SCHEMA }, maxOutputTokens: "model-window",
-        ...(onReceipt ? { onReceipt } : {}),
         ...(question.projectDocuments.size ? { onContextOverflow: () => {
           const text_materials: AgentOnDemandTextMaterial[] = [];
           const refs = fitMaterials(question, (entry, ref, text) => {
@@ -149,7 +147,7 @@ export function matchProjectAutomation(evidence: readonly AutomationEvidence[], 
     else if (verdict?.fits && !verdict.already_configured) matches = verdict.evidence.flatMap(key => byKey.get(key) ?? []);
     else continue;
     if (!matches.length) continue;
-    const id = createHash("sha256").update(JSON.stringify([candidate.category, candidate.key, ...candidate.service ? [["service", candidate.service]] : []])).digest("hex");
+    const id = sha256Json([candidate.category, candidate.key, ...candidate.service ? [["service", candidate.service]] : []]);
     const group = byCategory.get(candidate.category) ?? [];
     if (group.some(item => item.id === id)) continue;
     const { category, title, effect, requirements, risk, next } = candidate;

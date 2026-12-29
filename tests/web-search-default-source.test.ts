@@ -5,9 +5,8 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import {
-  createSourcePullPort, DEMO_PROJECT_ID, ExtensionHost, homeIntegrationRegistry, IntegrationRegistry, MolisWorkLocalHost, pluginInstallActions,
-} from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { createSourcePullPort, DEMO_PROJECT_ID, existingPartitionPluginHost, ExtensionHost, homeIntegrationRegistry, IntegrationRegistry, pluginInstallActions } from "@molis-ai/molis-work-app-local-host/testing";
 import { homeConnectorDirectory, withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, type ActionAudience } from "@molis-ai/molis-work-contracts/platform/actions";
 import { WEB_SEARCH_BUILTIN_SOURCE, WEB_SEARCH_QUOTA_EXHAUSTED, type WebSearchSettingsView, type WebSearchQueryResponse } from "@molis-ai/molis-work-contracts/services/web-search";
@@ -140,7 +139,7 @@ test("the built-in search says its free quota is used up, and stops saying so on
     assert.ok(refused instanceof ActionError);
     assert.deepEqual([refused.code, refused.kind, refused.text_key, refused.recovery],
       [WEB_SEARCH_QUOTA_EXHAUSTED, "unavailable", "workbench.connectors.error.search-free-quota", "reconnect"]);
-    for (const [locale, words] of [["zh", /免费额度用完了.*外部连接/u], ["en", /free quota.*External connections/u], ["ja", /無料枠.*外部接続/u]] as const) {
+    for (const [locale, words] of [["zh", /免费额度已用完.*外部连接/u], ["en", /free quota.*External connections/u], ["ja", /無料枠.*外部接続/u]] as const) {
       assert.match(runWithLocale(locale, () => readWorkbenchText(refused.text_key!)), words);
     }
     const system = { provider: { kind: "system" } } as Parameters<typeof actionClientFailure>[0];
@@ -155,7 +154,7 @@ test("the built-in search says its free quota is used up, and stops saying so on
     assert.deepEqual([spent.state, spent.default_unusable], ["quota_exhausted", true]);
     assert.ok(Number.isFinite(Date.parse(spent.refused_at!)));
     const settings = await search.settings();
-    assert.match(runWithLocale("en", () => renderWebSearchSentence(settings, [])), /is-needed.*used up its free quota.*data-state="quota_exhausted"/su, "Settings says why searches fail");
+    assert.match(runWithLocale("en", () => renderWebSearchSentence(settings, [])), /is-needed.*no free quota left.*data-state="quota_exhausted"/su, "Settings says why searches fail");
     assert.equal((await search.choose(WEB_SEARCH_BUILTIN_SOURCE)).default_source, WEB_SEARCH_BUILTIN_SOURCE, "it can still be chosen: the quota may come back");
 
     seen.text = JSON.stringify({ results: [{ url: "https://research.example/quota", title: "Free quota exhausted", snippet: "Free quota exhausted" }] });
@@ -518,6 +517,58 @@ test("Brave and DeepSeek are asked the way their own APIs say", async t => {
   });
 });
 
+test("ASC-55: only an actual search answer records a last use, even when it has no results", async t => {
+  await withHome(t, async (home, seen, answer, search) => {
+    const input = { query: "lunar tides" };
+    const hit = { title: "Tides", url: "https://example.com/tides" };
+    const error = { code: "TEMPORARY_FAILURE" };
+    for (const service of ["brave-search", "tavily", "deepseek-search"]) {
+      const id = connect(home, service, `${service}-test-key`);
+      await search.choose(id);
+      const packet = (results: unknown) => service === "brave-search" ? { web: { results } } : { results };
+      const empty: unknown[] = [packet([])];
+      if (service === "brave-search") empty.push({ type: "search" }, { query: { original: input.query }, web: null });
+      for (const payload of empty) {
+        answer(() => Response.json(payload));
+        const response = await search.query(input, "user");
+        assert.deepEqual(response.results, []);
+        assert.equal((await search.settings()).last_use?.used_at, response.searched_at);
+      }
+      const last = (await search.settings()).last_use;
+      assert.equal(last?.source_id, id);
+      assert.equal(last?.audience, "user");
+      for (const [name, payload] of [
+        ["an explicit failure", { error }],
+        ["an error alongside empty results", { ...packet([]), error }],
+        ["an object instead of a list", packet({ items: [hit] })],
+        ["a null result list", packet(null)],
+        ["only malformed rows", packet([null, {}, { error }])],
+        ["only unusable links", packet([{ title: "Missing host", url: "https://" }, { title: "Not web", url: "file:///tides" }])],
+        ["missing result data", {}],
+      ] as const) {
+        await t.test(`${service} rejects an HTTP 200 with ${name}`, async () => {
+          const sent = seen.length;
+          answer(() => Response.json(payload));
+          await assert.rejects(search.query(input), { code: "connector.web_search.provider", text_key: "workbench.connectors.error.search-failed" });
+          const after = await search.settings();
+          assert.deepEqual(after.last_use, last);
+          assert.equal(after.default_source, id);
+          assert.equal(seen.length, sent + 1, "no other source is tried");
+        });
+      }
+      answer(() => Response.json(packet([null, { title: "No web address", url: "file:///tides" }, hit])));
+      const recovered = await search.query(input);
+      assert.deepEqual(recovered.results, [{ ...hit, snippet: "" }]);
+      assert.equal((await search.settings()).last_use?.audience, "agent");
+      const capitalized = { title: "Tides", url: "HTTPS://example.com/Tides?q=Utc" };
+      answer(() => Response.json(packet([capitalized])));
+      const next = await search.query(input, "user");
+      assert.deepEqual(next.results, [{ ...capitalized, snippet: "" }]);
+      assert.equal((await search.settings()).last_use?.used_at, next.searched_at);
+    }
+  });
+});
+
 test("ASC-55: a default that cannot be used stops the search with its reason; nothing is sent and the default is not swapped", async t => {
   await withHome(t, async (home, seen, _answer, search) => {
     const id = connect(home, "tavily", "tvly-test-key");
@@ -566,6 +617,57 @@ test("ASC-55 SCAF-07: 401 marks a source as needing repair, and a search keeps t
     assert.equal((await search.settings()).default_source, WEB_SEARCH_BUILTIN_SOURCE, "and the new default stands for later searches");
   });
 });
+
+for (const change of ["choose", "replace", "disable", "cancel"] as const) {
+  test(`ASC-55: a search keeps its original account while the provider wakes (${change})`, async t => {
+    await withHome(t, async (home, seen, _answer, search) => {
+      const first = connect(home, "tavily", "tvly-test-key");
+      const second = connect(home, "deepseek-search", "sk-test-key");
+      await search.choose(first);
+      const host = existingPartitionPluginHost(home)!;
+      const owners = host.declaring(one => one.kind === "web_search" && one.service_id === "tavily");
+      assert.ok(owners.length);
+      const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
+      const hold = host.assembly.hold.bind(host.assembly);
+      t.mock.method(host.assembly, "hold", async (plugin: string, partition: string) => {
+        if (owners.includes(plugin)) {
+          entered.resolve();
+          await release.promise;
+        }
+        return hold(plugin, partition);
+      });
+      const stop = new AbortController(), reason = new Error("cancelled before dispatch");
+      const running = search.query({ query: "early" }, "agent", undefined, stop.signal);
+      try {
+        await Promise.race([entered.promise, running.then(() => assert.fail("search did not hold its provider"))]);
+        assert.equal(seen.length, 0);
+        if (change === "choose") await search.choose(second);
+        if (change === "replace") withConnectorConnections(home, store => store.replaceToken(first, "tvly-replacement-key"));
+        if (change === "disable") withConnectorConnections(home, store => store.setEnabled(first, false));
+        if (change === "cancel") stop.abort(reason);
+      } finally { release.resolve(); }
+      if (change !== "choose") {
+        if (change === "cancel") await assert.rejects(running, error => error === reason);
+        else await assert.rejects(running, { code: change === "replace" ? "connector.web_search.changed" : "connector.web_search.source_unusable" });
+        assert.equal(seen.length, 0);
+        assert.equal((await search.settings()).last_use, null);
+        if (change === "replace") {
+          assert.equal((await search.query({ query: "retry" })).source.source_id, first);
+          assert.deepEqual(seen.map(row => row.headers.authorization), ["Bearer tvly-replacement-key"]);
+        }
+        return;
+      }
+      assert.equal((await running).source.source_id, first);
+      const after = await search.settings();
+      assert.equal(after.default_source, second);
+      assert.equal(after.last_use?.source_id, first);
+      assert.equal((await search.query({ query: "later" })).source.source_id, second);
+      assert.deepEqual(seen.map(row => [new URL(row.url).hostname, row.headers.authorization]),
+        [["api.tavily.com", "Bearer tvly-test-key"], ["api.deepseek.com", "Bearer sk-test-key"]]);
+      assert.deepEqual(seen.map(row => (row.body as { query: string }).query), ["early", "later"]);
+    });
+  });
+}
 
 test("SCAF-07: DeepSeek's query limit is checked in Unicode characters before dispatch", async t => {
   await withHome(t, async (home, seen, _answer, search) => {
@@ -650,7 +752,7 @@ test("C-04 D-19 default web search reports the SOCKS-only setting without sendin
   await withBuiltin(t, {}, async (seen, search) => {
     process.env.ALL_PROXY = "socks5h://proxy.example:1080";
     await assert.rejects(search.query({ query: "interview evidence" }), {
-      name: "ActionError", code: "material.source.unavailable", text_key: "common.error.socks-proxy",
+      name: "ActionError", code: "network.proxy.unavailable", text_key: "common.error.socks-proxy",
     });
     assert.equal(seen.connections, 0);
     assert.equal((await search.settings()).last_use, null);

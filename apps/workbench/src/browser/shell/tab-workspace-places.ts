@@ -1,3 +1,4 @@
+import type { DirectoryPageQuery } from "@molis-ai/molis-work-contracts/platform/workbench-directory";
 import { editable, historyShortcut } from "../browser-utils.js";
 import type { Pane, Tab, Workspace } from "./ports.js";
 
@@ -24,7 +25,7 @@ const sideButton = (event: MouseEvent) => event.button === 3 || event.button ===
 const openLayer = () =>
   [
     ...document.querySelectorAll<HTMLDetailsElement>(
-      "dialog[open], :popover-open:not(.mw-transfer-stage), details[open][data-layer-open], [data-bar-panel]:not([hidden]), #mw-account-menu:not([hidden]), [data-work-lists]:not([hidden]), [data-work-pop]:not([hidden]), [data-work-task-float]:not(:empty), [data-compose-menu]:not([hidden]), [data-assistant-look]:not([hidden]), [data-notifications]:not([hidden]), [data-assistant-works]:not([hidden]), [data-assistant-panel]:not([hidden]), [data-cover-layer]:not([hidden]), form[aria-busy=true]",
+      "[data-workspace][data-directory=over], dialog[open], :popover-open:not(.mw-transfer-stage), details[open][data-layer-open], [data-bar-panel]:not([hidden]), #mw-account-menu:not([hidden]), [data-work-lists]:not([hidden]), [data-work-pop]:not([hidden]), [data-work-task-float]:not(:empty), [data-compose-menu]:not([hidden]), [data-assistant-look]:not([hidden]), [data-notifications]:not([hidden]), [data-assistant-works]:not([hidden]), [data-assistant-panel]:not([hidden]), [data-cover-layer]:not([hidden]), form[aria-busy=true]",
     ),
   ].some(
     (node) =>
@@ -273,7 +274,7 @@ function createPlaceCoverUi(workspace: PlacesWorkspace) {
   return { coverLabel, coverGlyph, coverKindOf, markCoverOpeners, leaveCoverDirectory };
 }
 
-function announceWorkspacePlace(workspace: PlacesWorkspace, historyId: (pane: Pane) => string | null) {
+function announceWorkspacePlace(workspace: PlacesWorkspace, historyId: (pane: Pane) => string | null, restoringItem: boolean) {
   const pane = workspace.ops.focused(workspace.state);
   const next = {
     paneId: pane?.id || "",
@@ -288,7 +289,7 @@ function announceWorkspacePlace(workspace: PlacesWorkspace, historyId: (pane: Pa
     return;
   const previous = workspace.announcedPlace;
   workspace.announcedPlace = next;
-  document.dispatchEvent(new CustomEvent("molis-work:place-changed", { detail: { ...next, previous } }));
+  document.dispatchEvent(new CustomEvent("molis-work:place-changed", { detail: { ...next, previous, restoringItem } }));
 }
 
 function stepWorkspaceHistory(
@@ -356,7 +357,8 @@ export function createPlaces(workspace: PlacesWorkspace) {
   const goHistory = (delta: number) =>
     stepWorkspaceHistory(workspace, openCover, closeCover, leaveCoverDirectory, delta);
   const leavePlugin = (plugin: string) => leaveWorkspacePlugin(workspace, plugin, openCover, leaveCoverDirectory);
-  const announcePlace = () => announceWorkspacePlace(workspace, historyId);
+  let restoringItem = false;
+  const announcePlace = () => announceWorkspacePlace(workspace, historyId, restoringItem);
   const returnTab = (id: string, surface: string) => {
     const matches = (tab: Tab) => tab.id === id && tab.plugin === surface;
     const side = workspace.state.side.blocks.find((tab) => tab.kind === "pane" && matches(tab));
@@ -383,6 +385,16 @@ export function createPlaces(workspace: PlacesWorkspace) {
     closeTabBack: (paneId: string, tabId?: string) => closeTabBackInWorkspace(workspace, paneId, tabId),
     rememberTab,
     announcePlace,
+    // Only applying the saved place is a restore. A press while its source is loading is still a new visit.
+    restoreItem(apply: () => void) {
+      const previous = restoringItem;
+      restoringItem = true;
+      try {
+        apply();
+      } finally {
+        restoringItem = previous;
+      }
+    },
     syncHistoryButtons,
     markCoverOpeners,
     coverGlyph,
@@ -628,6 +640,7 @@ export function bindPlaceShortcuts(workspace: ShortcutsWorkspace) {
 }
 
 export interface SurfaceSelection {
+  directory?: DirectoryPageQuery;
   surface?: string;
   id?: string;
   panel?: string;
@@ -705,14 +718,11 @@ export function openHomeDestination(
   home = true,
 ) {
   const result = reply as HomeDestination;
-  if (
-    !result ||
-    !pane ||
-    workspace.state.exclusive ||
-    pane !== workspace.ops.focused(workspace.state) ||
-    (home && workspace.ops.shownPlugin(pane) !== "home")
-  )
-    return false;
+  const atOrigin = () =>
+    !workspace.state.exclusive &&
+    pane === workspace.ops.focused(workspace.state) &&
+    (!home || workspace.ops.shownPlugin(pane) === "home");
+  if (!result || !pane || !atOrigin()) return false;
   if (home && result.kind === "settings" && result.section === "plugins") {
     actions.openSettingsPageEvent(result.section);
     return true;
@@ -722,7 +732,10 @@ export function openHomeDestination(
     if (!target || typeof target.id !== "string") return false;
     if (target.surface === "settings") return actions.openSettingsPageEvent(target.id), true;
     if (target.surface === "project-settings") return actions.openSettingsPageEvent(target.id, "project"), true;
-    if (target.surface === "assistant") return actions.openItem(target.surface, target.id, target.title), true;
+    if (target.surface === "assistant" && target.id) {
+      document.dispatchEvent(new CustomEvent("molis:assistant-open", { detail: { work_id: target.id, atOrigin } }));
+      return true;
+    }
     return false;
   }
   if (

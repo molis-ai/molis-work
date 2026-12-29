@@ -1,3 +1,4 @@
+import { fileText } from "@molis-ai/molis-work-plugin-sdk/file-text";
 import type { SurfaceFocus } from "@molis-ai/molis-work-contracts/services/contextual";
 import { linkedPage } from "./carry-web.js";
 
@@ -62,10 +63,8 @@ function shelved(entry: Entry | undefined, { id, title }: Thing): OnShelf {
   return {
     id, name, why, named: !!entry && !entry.sensitive, image: kind === "image" || mime.startsWith("image/"), words: !!entry?.words, file,
     text: once(async () => {
-      const bytes = await (await file()).arrayBuffer();
-      let said = "\0";
-      try { said = new TextDecoder("utf-8", { fatal: true }).decode(bytes); } catch { /* Text of another encoding, which would come out as gibberish. */ }
-      if (said.includes("\0")) throw new Stays(text("workbench.shelf.error.convert-to-text"));
+      const said = fileText(new Uint8Array(await (await file()).arrayBuffer()));
+      if (said === null) throw new Stays(text("workbench.shelf.error.convert-to-text"));
       return said;
     }),
   };

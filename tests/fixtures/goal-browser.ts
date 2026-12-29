@@ -11,9 +11,10 @@ import { armPress, ChromeHarness, locateTestChrome, PRESS_ATTEMPTS, pressLanding
 import { addProjectPlugin, LocalHostHttpClient } from "@molis-ai/molis-work-test-kit/local-host-http";
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { HostCompleteText } from "@molis-ai/molis-work-service-models";
-import { DEMO_PROJECT_ID, MolisWorkLocalHost, projectActionAvailability, recordProjectEnabledConsentAtHome, type LocalWebCatalogRunner, type WebServerOptions, BUILTIN_PLUGIN_IDS } from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost, type WebServerOptions, BUILTIN_PLUGIN_IDS } from "@molis-ai/molis-work-app-local-host";
+import { DEMO_PROJECT_ID, projectActionAvailability, recordProjectEnabledConsentAtHome, type LocalWebCatalogRunner } from "@molis-ai/molis-work-app-local-host/testing";
 import { catalogFixtureBoard, openFixtureBoard, seedDemoGoals } from "./demo-seed.js";
-import { LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
+import { LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host/testing";
 import { createSingleHomeTestWebServer } from "./local-web-core.js";
 import { boardSnapshot } from "./goal-application.js";
 
@@ -319,6 +320,7 @@ export async function openGoalBrowser(t: TestContext, catalogMode: boolean | "em
     const opener = await evaluate<string | null>(`(() => {
       const node = document.querySelector(${JSON.stringify(selector)});
       const panel = node?.closest('[data-bar-panel]');
+      if (node?.closest('[data-project-actions][hidden]')) return '[data-project-more]';
       if (panel?.hidden) return '[data-bar-menu="' + panel.dataset.barPanel + '"]';
       if (node?.closest('#mw-account-menu[hidden]')) return '[data-bar-you]';
       if (node?.closest('[data-work-pop][hidden]')) return '[data-work-state]';

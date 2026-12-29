@@ -60,16 +60,16 @@ test("S-57 the SDK reads connection slots only with the permission and valid ser
   // 统筹 12-05 ruling (not the user's words), decision 70: connections:use alone, with no slots, loads; it gives no services.connections
   // (below). Was: refused with plugin.declaration_invalid.
   assert.equal(parsePluginManifest(manifest({})).connections, undefined);
-  refused(manifest({ connections: { slots: [] } }), /至少要声明一项/);
+  refused(manifest({ connections: { slots: [] } }), /must declare at least one entry/);
   // Wave B2 (Decision 70): closed CONNECTOR_REQUEST_SERVICES table retired; open valid service_id syntax is accepted statically while
   // runtime `createPluginConnectionsPort` enforces Manifest-declared origins + C-04 and refuses malformed ids statically.
   assert.equal(parsePluginManifest(manifest({ connections: { slots: [{ ...slot, service_id: "example-mail" }] } })).connections?.slots[0]?.service_id, "example-mail");
   refused(manifest({ connections: { slots: [{ ...slot, service_id: "Example_Mail" }] } }), /service_id/);
   refused(manifest({ connections: { slots: [{ ...slot, slot_id: "GitHub" }] } }), /slot_id/);
-  refused(manifest({ connections: { slots: [slot, slot] } }), /重复/);
-  refused(manifest({ connections: { slots: [{ ...slot, origin: "https://evil.example" } as never] } }), /不认这些字段/);
+  refused(manifest({ connections: { slots: [slot, slot] } }), /repeated/);
+  refused(manifest({ connections: { slots: [{ ...slot, origin: "https://evil.example" } as never] } }), /does not accept these fields/);
   refused(manifest({ connections: { slots: [{ ...slot, reason: " " }] } }), /reason/);
-  refused(manifest({ connections: { slots: [slot], origins: ["https://evil.example"] } as never }), /不认这些字段/);
+  refused(manifest({ connections: { slots: [slot], origins: ["https://evil.example"] } as never }), /does not accept these fields/);
 });
 
 test("S-57 the Host gives the service only to a plugin whose Manifest declares connections:use with its slots", async t => {
@@ -200,7 +200,7 @@ test("S-57 RAC-653 the connections page lists a plugin's installation slot and t
   const { install } = await grantConnections(host, space, probe); await grantConnections(host, space, records);
   const connection = withConnectorConnections(home, store => store.createToken({ serviceId: "github", displayName: "Work GitHub", token: BEARER_VALUE }));
   // The page opened in the project lists the installations that run there (batch 109-3: none runs on the Home's own).
-  const page = async () => { const response = await request(`/settings/connectors?project=${space.project_id}`); assert.equal(response.status, 200); return response.text(); };
+  const page = async () => { const response = await request(`/settings/connections?project=${space.project_id}`); assert.equal(response.status, 200); return response.text(); };
   const listed = await page();
   assert.ok(listed.includes(`&quot;install_id&quot;:&quot;${install.install_id}&quot;`), "the installation slot is listed");
   assert.ok(!listed.includes("connectionspickerrecords"), "a per_record slot is chosen where its plugin shows the record, not here");
@@ -230,7 +230,7 @@ test("S-57 RAC-657 the connections page tells the truth about a tenant's service
   const pinned = activateConnectorConnection(home, { kind: "token", input: { serviceId: "jira", displayName: "Acme Jira", token: `acme.atlassian.net|me@example.com|${BEARER_VALUE}` } });
   const old = withConnectorConnections(home, store => store.createToken({ serviceId: "jira", displayName: "Old Jira", token: `acme.atlassian.net|me@example.com|${BEARER_VALUE}` }));
   // The page opened in the project lists the installations that run there (batch 109-3: none runs on the Home's own).
-  const page = async () => { const response = await request(`/settings/connectors?project=${space.project_id}`); assert.equal(response.status, 200); return response.text(); };
+  const page = async () => { const response = await request(`/settings/connections?project=${space.project_id}`); assert.equal(response.status, 200); return response.text(); };
   const listed = await page();
   // This plugin's own row: Git lists its place for a GitHub account on the same page.
   const own = listed.split('data-plugin-slot="').find(row => row.startsWith("{") && row.slice(0, row.indexOf('"')).includes(probe.id)) ?? "";

@@ -1,26 +1,18 @@
 export const TODO_STYLES = `
   [data-todo=workbench] { --plugin-tint: var(--ink-soft); }
   [data-todo=workbench] .todo-list { display: flex; flex-direction: column; gap: 10px; padding-bottom: 12px; }
-  /* The header is in the flow (several rows), so the space the shell keeps for its single-row chrome is not needed. */
-  body.immersive-workbench .plugin-stage-shell[data-todo=workbench] > .todo-list.plugin-stage-list { padding-top: 16px; }
   /* The page: its name and how much is in it, the views under them, then the parts (docs/design/whole-product, 125-1 \`todos\`). */
-  body.immersive-workbench .plugin-stage-shell[data-todo=workbench] > .todo-list.plugin-stage-list { --todo-pad: max(24px, calc((100% - 874px) / 2)); padding-inline: var(--todo-pad); }
-  .todo-chrome { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 12px; min-width: 0; }
-  .todo-heading { display: flex; align-items: baseline; gap: 10px; margin: 0; font-size: 24px; font-weight: var(--weight-title, 600); line-height: 1.3; }
-  .todo-heading > span { color: var(--muted); font-size: 13px; font-weight: 400; font-variant-numeric: tabular-nums; }
-  .todo-chrome > .todo-views { grid-column: 1 / -1; grid-row: 2; justify-self: start; }
-  .todo-chrome .todo-views { display: flex; flex-wrap: wrap; gap: 2px; max-width: 100%; }
-  .todo-chrome .todo-views .mw-toggle { flex: auto; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .todo-views { display: flex; flex-wrap: wrap; gap: 2px; max-width: 100%; }
+  .todo-views .mw-toggle { flex: auto; white-space: nowrap; font-variant-numeric: tabular-nums; }
   @container plugin-stage (max-width: 520px) {
-    .todo-chrome .todo-views { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); width: 100%; }
-    .todo-chrome .todo-views .mw-toggle { min-height: 36px; padding-inline: 4px; white-space: normal; overflow-wrap: anywhere; }
+    .todo-views { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); width: 100%; }
+    .todo-views .mw-toggle { min-height: 36px; padding-inline: 4px; white-space: normal; overflow-wrap: anywhere; }
     .todo-review-toggle { grid-column: 1 / -1; }
   }
   @media (pointer: coarse) {
-    .todo-chrome .todo-views .mw-toggle { min-height: 44px; min-width: 44px; }
+    .todo-views .mw-toggle { min-height: 44px; min-width: 44px; }
   }
-  .todo-chrome-tools { display: flex; align-items: center; gap: 8px; min-width: 0; }
-  .todo-search { width: 200px; max-width: 100%; }
+  .todo-list > .mw-page-head { margin-block-end: 6px; }
   [data-todo-scope].is-current { background: var(--nav-active); color: var(--ink); }
 
   /* Jotting is quiet, as on the project home: one soft well, its edge only while writing; what was read from the words lands beneath. */
@@ -28,7 +20,7 @@ export const TODO_STYLES = `
     display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 0 4px;
     padding: 4px; border-radius: var(--r-card, 12px); background: var(--control-fill);
     transition: background-color var(--dur-hover) var(--ease-quint), box-shadow var(--dur-hover) var(--ease-quint);
-    &:has(> .todo-quick-input:focus) { background: var(--paper); box-shadow: 0 0 0 1.35px color-mix(in srgb, var(--accent) 50%, transparent); }
+    &:has(> .todo-quick-input:focus) { background: var(--paper); box-shadow: inset 0 0 0 1px var(--control-ring); }
     > .todo-quick-input { &, &:hover, &:focus { padding-inline: 12px 4px; border-color: transparent; background: none; box-shadow: none; } }
   }
   .todo-quick-meta { display: contents; > .mw-btn { grid-area: 1 / 3; } > [data-todo-quick-draft] { grid-column: 2; } }
@@ -92,8 +84,13 @@ export const TODO_STYLES = `
   .todo-side { position: absolute; inset: 12px 12px auto auto; z-index: 4; box-sizing: border-box; display: flex; flex-direction: column; width: var(--todo-side-w); max-height: calc(100% - 24px); margin: 0; border-radius: var(--r-card); background: var(--paper); box-shadow: var(--lift-3); animation: craft-rise var(--dur-arrive) var(--ease-quint) both; }
   .todo-side[hidden] { display: none; }
   [data-todo=workbench] { --todo-side-w: min(360px, 44cqi); }
-  [data-todo=workbench][data-todo-side-open] { --todo-side-room: calc(var(--todo-side-w) + 16px); }
-  body.immersive-workbench .plugin-stage-shell[data-todo=workbench][data-todo-side-open] { > .plugin-stage-list { margin-right: var(--todo-side-room); padding-right: 24px; } > .plugin-stage-workspace { right: var(--todo-side-room); } }
+  /* Both absolute pages measure their insets against the first track. The panel stays at the frame's right edge. */
+  @container plugin-stage (width > 860px) {
+    body.immersive-workbench .plugin-stage-shell[data-todo=workbench][data-todo-side-open] {
+      display: grid; grid-template-columns: minmax(0, 1fr) calc(var(--todo-side-w) + 16px);
+      > :is(.plugin-stage-list, .plugin-stage-workspace) { grid-column: 1 / 2; }
+    }
+  }
   .todo-side-head { display: flex; flex: none; align-items: center; gap: 8px; padding: 14px 12px 6px 20px; }
   .todo-side-head > h2 { flex: 1; min-width: 0; margin: 0; font-size: 17px; font-weight: var(--weight-title, 600); line-height: 1.4; }
   .todo-side-body { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; display: flex; flex-direction: column; gap: 12px; padding: 4px 20px 20px; }
@@ -117,8 +114,7 @@ export const TODO_STYLES = `
   .todo-nudge-after { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; font-size: 12px; line-height: 1.65; color: var(--muted); }
   .todo-side .todo-nudge-after > :is(.mw-select, .mw-select-picker) { flex: none; width: auto; min-width: 0; max-width: 100%; }
   @container plugin-stage (max-width: 860px) {
-    [data-todo=workbench][data-todo-side-open] { --todo-side-room: 0px; }
-    body.immersive-workbench .plugin-stage-shell[data-todo=workbench][data-todo-side-open] { > .plugin-stage-list { margin-right: 0; visibility: hidden; } > .plugin-stage-workspace { right: 0; visibility: hidden; } > .todo-side { inset: 0; width: auto; max-height: none; border-radius: 0; box-shadow: none; } }
+    body.immersive-workbench .plugin-stage-shell[data-todo=workbench][data-todo-side-open] { > :is(.plugin-stage-list, .plugin-stage-workspace) { visibility: hidden; } > .todo-side { inset: 0; width: auto; max-height: none; border-radius: 0; box-shadow: none; } }
   }
 
   .todo-section-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 8px; min-height: 28px; margin-top: 26px; color: var(--muted); font-size: 13px; }
@@ -159,6 +155,7 @@ export const TODO_STYLES = `
   .todo-meta:empty { display: none; }
   .todo-meta-part--due { color: var(--ink-soft); }
   .todo-trail { grid-column: 2; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 4px; }
+  .todo-row[data-todo-status="done"]:not(:hover, .is-current) { background: var(--green-soft); }
   .todo-row[data-todo-status="done"] .todo-title { text-decoration: line-through; text-decoration-color: var(--faint); }
 
   .todo-review { display: flex; flex-direction: column; gap: 14px; }
@@ -211,7 +208,7 @@ export const TODO_STYLES = `
   .todo-save { display: inline-flex; align-items: center; margin-left: auto; color: var(--muted); font-size: 12px; white-space: nowrap; }
   .todo-save[data-mw-state="unsaved"] { color: var(--ink-soft); }
   .todo-scroll { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; }
-  .todo-editor { display: grid; grid-template-columns: minmax(0, 1fr) 312px; grid-template-areas: "alert alert" "head head" "main rail"; column-gap: 40px; box-sizing: content-box; max-width: 1040px; margin: 0 auto; padding: 12px 32px 56px; }
+  .todo-editor { display: grid; grid-template-columns: minmax(0, 1fr) 312px; grid-template-areas: "alert alert" "head head" "main rail"; column-gap: 40px; box-sizing: content-box; max-width: 1040px; margin-block: 0; margin-inline: clamp(0px, var(--mw-page-center, 50%) - 552px, 100% - 1104px) auto; padding: 12px 32px 56px; }
   .todo-detail :is(.todo-fact, .todo-prop, .todo-manual, .todo-title-error, .todo-work, .todo-hist > summary) > svg { width: 16px; height: 16px; flex: none; }
   .todo-detail :is(.todo-fact, .todo-manual, .todo-title-error) > svg { width: 14px; height: 14px; }
 
@@ -242,7 +239,7 @@ export const TODO_STYLES = `
   .todo-acts > [hidden] { display: none; }
   /* The status chip can be pressed, so it has a wash and an arrow; its colour follows the status. */
   .todo-state { height: 28px; min-height: 28px; padding: 0 6px 0 8px; gap: 6px; border-radius: var(--r-control); font-size: 13px; cursor: pointer; transition: background-color var(--dur-move) var(--ease-quint), color var(--dur-move) var(--ease-quint); }
-  .todo-state:hover, .todo-state[aria-expanded="true"] { background: color-mix(in srgb, var(--status-tone, var(--ink)) 16%, transparent); }
+  .todo-state:hover, .todo-state[aria-expanded="true"] { background: var(--status-bg, var(--rail)); box-shadow: inset 0 0 0 1px var(--status-tone); }
   .todo-state:focus-visible { outline: var(--focus-stroke); outline-offset: 1px; }
   .todo-state > svg:last-child { width: 12px; height: 12px; opacity: .7; }
   .todo-state > .mw-state-ring { margin: 0; }
@@ -300,7 +297,7 @@ export const TODO_STYLES = `
   .todo-source { display: grid; gap: 6px; padding: 12px 14px; border-radius: var(--r-card); background: var(--paper); box-shadow: inset 0 0 0 1px var(--line), var(--lift-1); font-size: 13px; color: var(--ink-soft); }
   .todo-source-head { display: flex; align-items: center; gap: 8px; min-width: 0; }
   .todo-source-head > :is(strong, .mw-btn--link) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; color: var(--ink); }
-  .todo-source-head > .mw-btn--link { color: var(--accent); }
+  .todo-source-head > .mw-btn--link { color: var(--accent-strong); }
   .todo-source-head > time { flex: none; margin-left: auto; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
   .todo-source p { margin: 0; }
   .todo-source blockquote { margin: 0; padding: 2px 0 2px 10px; border-left: 2px solid var(--line-strong); white-space: pre-wrap; }
@@ -432,9 +429,6 @@ export const TODO_STYLES = `
 
   /* A narrow pane: views over the search, and the marks go under the name so the name keeps its width. */
   @container plugin-stage (max-width: 720px) {
-    .todo-chrome { grid-template-columns: minmax(0, 1fr); }
-    .todo-chrome > .todo-views { grid-row: auto; justify-self: stretch; }
-    .todo-search { width: auto; flex: 1; }
     body.immersive-workbench .plugin-stage-list .todo-row > .todo-entry.mw-stage-entry { display: flex; flex-wrap: wrap; gap: 2px 12px; }
     .todo-title { flex: 1 0 100%; }
     .todo-meta { flex-wrap: wrap; justify-content: flex-start; }

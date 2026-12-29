@@ -1,5 +1,5 @@
 import type { PartitionPluginDatabaseDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin";
-import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
+import { pageSize, type Page, type PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { ObjectChanges, parseJsonTupleCursor } from "@molis-ai/molis-work-plugin-sdk";
 import { mergeWritten } from "@molis-ai/molis-work-plugin-sdk/merge";
 import { randomUUID } from "node:crypto";
@@ -41,7 +41,7 @@ function makeMaterial(id: string, source: Source, path: string, title: string, b
 }
 const parseBody = <T>(row: Row): T => JSON.parse(String(row.body)) as T;
 const parse = <T>(row: unknown): T | null => row ? parseBody<T>(row as Row) : null;
-const sizeOf = (request: PageRequest) => Math.min(request.page_size ?? 50, Number.MAX_SAFE_INTEGER - 1);
+const sizeOf = (request: PageRequest) => pageSize(request.page_size, 50);
 
 export type CogniaSqlValue = string | number | null;
 export interface CogniaSql {

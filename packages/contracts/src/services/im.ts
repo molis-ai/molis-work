@@ -1,13 +1,14 @@
 /**
  * The IM HTTP contract. All paths start with /im/api. GET /session first establishes an anonymous
  * HttpOnly cookie; POST /session names it. GET restores the resulting member.
- * GET /rooms -> ImRoomList; POST /rooms -> { room: ImRoom }.
+ * GET /rooms -> { rooms: ImRoom[] }; POST /rooms -> { room: ImRoom }.
  * POST /projects/:project/room -> { room: ImRoom }, creating the project's
  * unique main room if needed. Current project access is required on every read
  * and write; rooms created without a project keep their own membership.
  * POST /join -> { room: ImRoom }; GET /rooms/:room -> ImRoomState.
  * GET /rooms/:room/invite -> ImInviteState (owner only, no mutation).
- * POST .../invite/rotate accepts ImRotateInviteInput -> current ImInviteState.
+ * POST .../invite/rotate { client_id, token } -> current ImInviteState.
+ * Both fields are reused together after an uncertain response.
  * The page generates a cryptographically random 32-byte token (64 lower-case hex
  * characters), keeps it only in memory and builds its link locally. The server
  * and receipts retain only its SHA-256. A replay rechecks current ownership and
@@ -33,16 +34,24 @@
  * the workbench: POST /rooms/:room/surfaces { excerpts: [{ message_id, part, excerpt }] }, or
  * { sources: ActionSubject[] } for words not sent yet -> { sources: ImExcerptOrigin[] }, in that order.
  * POST /rooms/:room/conclusions and .../threads/:thread/conclusions take
- * ImRecordConclusionInput -> { message: ImMessage }: a new message at the end of that
+ * { client_id, body, open, source_ids, revises_id? } -> { message: ImMessage }: a new message at the end of that
  * conversation, holding the first version of a conclusion or the next one. Search,
- * quotes, read cursors, events and `share` treat it as any other message; it cannot be
- * deleted. A version saved meanwhile from another window never refuses this one: both stay.
+ * quotes, read cursors, events and `share` treat it as any other message. A version saved meanwhile
+ * from another window never refuses this one: both stay. It takes no object references and no excerpts, and a blank body is
+ * refused. `source_ids` are messages of the same room, at least one, duplicates keeping their first position; one that holds or
+ * shares a conclusion is refused: a conclusion rests on what was said. `revises_id` is the message whose version this one revises,
+ * in the same conversation, by the person who recorded it; it need not be the newest, which the new version still follows.
  * GET /rooms/:room/conclusions?page_size=n&cursor=c -> ImConclusionPage: the newest
- * version of each conclusion in the room, the last saved first (default page_size 50).
+ * version of each conclusion in the room, open questions first, then the last saved (default page_size 50).
  * These are routes of their own so that a server without them answers 404 instead of
  * keeping a conclusion as an ordinary message. The local service has them. On a server
  * without them, the team's among them, `conclusions` is absent from ImRoomState, and a
  * page offers recording only where it is present.
+ * POST /rooms/:room/messages/:message/edit { body } -> { message: ImMessage }; .../delete and
+ * .../restore { } -> { message: ImMessage }. Only its author may. A conclusion is revised, not edited.
+ * A deleted message leaves every list, search and count; what quotes, shares or rests on it says
+ * `deleted` and has no words. Restore brings it back until the service starts again: then its words,
+ * quotes and object references are gone from the store too, and restore answers im.message_forgotten.
  * GET /rooms/:room/search?q=text&page_size=n&cursor=c -> ImSearchPage, matching
  * message bodies, quoted words or topic titles within this room, newest first. The caller picks
  * page_size (default 50); next_cursor, passed back as cursor, reads the next page.
@@ -52,10 +61,12 @@
  * GET /rooms/:room/threads/:thread -> ImThreadState.
  * GET/POST .../threads/:thread/messages have the same shapes as group messages.
  * POST .../threads/:thread/share -> { message: ImMessage } (new group message).
- * GET /rooms/:room/events is SSE: ready/reset { cursor }, change ImChange.
+ * GET /rooms/:room/events is SSE: ready/reset { cursor }, change
+ * { cursor, room_id, kind: "member" | "message" | "thread" | "invite", entity_id, thread_id | null }.
  * Reconnect using Last-Event-ID or ?since=cursor. Refetch the room and current
  * message views on ready/reset/change; events never substitute message history.
- * Errors return ImFailure. POST success status is 200, including replays.
+ * Errors return { code, error, text_key }: `error` is the sentence in the reader's language, `text_key` the dictionary words it
+ * was read from (decision 97). POST success status is 200, including replays.
  * Other mutation receipts replay their original result; invitation receipts
  * cannot report an old token as current, so that route rereads the safe state.
  */
@@ -130,9 +141,13 @@ export interface ImMessage {
   author: ImMember;
   body: string;
   created_at: string;
+  /** When its author last changed the words; absent when they never did. */
+  edited_at?: string;
+  /** Its author took it back: only its place is left, no words. Seen from what quotes it, rests on it, or answers its deletion. */
+  deleted?: true;
   /** Quoted from outside the chat, in order; absent when nothing is. `body` is empty when the message holds only these. Not a reply: that is `quoted_message`. */
   excerpts?: ImExcerpt[];
-  quoted_message: null | { id: string; body: string; excerpts?: ImExcerpt[]; author: ImMember; thread_id: string | null };
+  quoted_message: null | { id: string; body: string; deleted?: true; excerpts?: ImExcerpt[]; author: ImMember; thread_id: string | null };
   /** Present when the message holds a version of a conclusion. */
   conclusion?: ImConclusion;
   /** A group message sharing a real reply; original content is not copied. */
@@ -142,6 +157,7 @@ export interface ImMessage {
     thread_title: string;
     author: ImMember;
     body: string;
+    deleted?: true;
     excerpts?: ImExcerpt[];
     /** Present when the reply holds a version of a conclusion: the one that was shared, whatever came after it. */
     conclusion?: ImConclusionVersion;
@@ -167,7 +183,6 @@ export interface ImThread {
   created_at: string;
   updated_at: string;
 }
-export interface ImRoomList { rooms: ImRoom[] }
 export interface ImRoomState {
   room: ImRoom;
   members: ImMember[];
@@ -188,33 +203,6 @@ export type ImConclusionPage = Page<ImMessage>;
 export interface ImReadState { positions: Record<string, number>; unread: Record<string, boolean> }
 /** Safe invitation state. The caller keeps the original token only in its current page's memory. */
 export interface ImInviteState { room_id: string; token_hash: string | null }
-/** A refusal body: `error` is the sentence in the reader's language, `text_key` the dictionary words it was read from (decision 97). */
-export interface ImFailure { code: string; error: string; text_key: string }
-export interface ImChange {
-  cursor: number;
-  room_id: string;
-  kind: "member" | "message" | "thread" | "invite";
-  entity_id: string;
-  thread_id: string | null;
-}
 
 /** Each POST carries a fresh stable client_id, reused only for that exact operation. */
 export interface ImMutation { client_id: string }
-/** Saves a conclusion, or the next version of one. It takes no object references and no excerpts. */
-export interface ImRecordConclusionInput extends ImMutation {
-  /** As the person wrote it; blank is refused. */
-  body: string;
-  open: boolean;
-  /**
-   * Messages of the same room, at least one; duplicates keep their first position. A message that holds a conclusion, or
-   * shares one, is refused: a conclusion rests on what was said.
-   */
-  source_ids: string[];
-  /**
-   * The message whose version this one revises, in the same conversation. Only the person who recorded it may. It need not
-   * be the newest: the new version still follows the newest one.
-   */
-  revises_id?: string;
-}
-/** One explicit generation/rotation intent. Reuse both fields after an uncertain response. */
-export interface ImRotateInviteInput extends ImMutation { token: string }

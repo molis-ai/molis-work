@@ -1,4 +1,8 @@
+import { isRecord } from "@molis-ai/molis-work-contracts/platform/json";
+import { CATEGORY_COLOR_IDS, type CategoryColor } from "@molis-ai/molis-work-plugin-sdk/ui";
+import type { DirectoryPageQuery } from "@molis-ai/molis-work-contracts/platform/workbench-directory";
 import type { UiRequestInit, UiShowToastOptions, UiViewSelection } from "@molis-ai/molis-work-contracts/platform/ui";
+import { isAbortError } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type { ClientDirectoryEntry } from "../../plugin-directory.js";
 import { RELOAD_IN_PLACE_KEY } from "../../language-asset.js";
 import type { SplitDropTarget, SplitNode } from "../../tab-split-drop.js";
@@ -65,9 +69,6 @@ export interface MarketHost extends PageHost {
   saveUiState(): void;
   setMobileView(view: string): void;
   openPlugin(plugin: string): void;
-  executors(): ReturnType<
-    NonNullable<ReturnType<typeof import("../assistant/island.js").createAssistant>>["executors"]
-  >;
 }
 export interface SearchHost extends PageHost {
   home?: boolean;
@@ -133,6 +134,7 @@ export interface DirectoryListHost {
   /** The page and the object in the focused pane. */
   front(): { plugin: string | null; item: string | null };
   openPlace(surface: string, beside: boolean): void;
+  openGroupView(plugin: string, view: string, panel?: string, directory?: DirectoryPageQuery): void;
   openRow(
     plugin: string,
     row: { id: string; title: string; collection: boolean },
@@ -185,7 +187,7 @@ export interface DeferredHost extends Omit<FrameHost, "openBehind" | "openItem" 
   openBehind(plugin: string, itemId: string, title?: string): void;
   openItem(plugin: string, itemId: string, title?: string, view?: string, opened?: { from?: string }): void;
   openBeside(plugin: string, itemId?: string, title?: string): void;
-  openPlugin(plugin: string, view?: string, panel?: string, file?: unknown): void;
+  openPlugin(plugin: string, view?: string, panel?: string, file?: unknown, directory?: DirectoryPageQuery): void;
   interaction: AssistantHost["interaction"];
   receipts: AssistantHost["receipts"];
   scope: FrameScope;
@@ -292,7 +294,7 @@ export interface SideOps {
 }
 export interface SideHost {
   ops: SideOps;
-  getState(): SideState;
+  getState(): Pick<WorkspaceState, "side" | "exclusive">;
   save?(): void;
   remember?: (record: ClosedTab, reopen: () => boolean) => void;
   removed?(plugin: string): boolean;
@@ -308,7 +310,7 @@ export interface SideHost {
 // tab-workspace-ops composes the layout operations in stages. These are the operations the
 // view consumes once the side pane, automatic groups and split layout are all installed.
 export interface TabOps extends SideOps {
-  GROUP_COLORS: string[];
+  GROUP_COLORS: readonly CategoryColor[];
   create(): WorkspaceState;
   focused(state: WorkspaceState): Pane;
   activeTab(state: WorkspaceState): Tab | null;
@@ -329,6 +331,7 @@ export interface TabOps extends SideOps {
   reopenPluginGroup(state: WorkspaceState, record: ClosedTab): void;
   locate(state: WorkspaceState, plugin: string, itemId?: string): { paneId: string; side?: string } | null;
   movable(state: WorkspaceState, paneId: string, tabId?: string): Tab | null;
+  selectSideRecord(state: WorkspaceState, block: Tab, itemId: string, title?: string): boolean;
   moveToSide(state: WorkspaceState, paneId: string, tabId?: string): Tab | null;
   moveToMain(state: WorkspaceState, tabId: string): Tab | null;
   toggleSolo(state: WorkspaceState): void;
@@ -466,16 +469,7 @@ declare global {
   var molisCraft: import("@molis-ai/molis-work-plugin-sdk/page-globals").MolisCraft | undefined;
 }
 
-export const GROUP_COLOR: Record<string, string> = {
-  grey: "var(--hue-gray)",
-  blue: "var(--hue-blue)",
-  red: "var(--hue-red)",
-  yellow: "var(--hue-yellow)",
-  green: "var(--hue-green)",
-  pink: "var(--hue-pink)",
-  purple: "var(--hue-purple)",
-  cyan: "var(--hue-cyan)",
-};
+export const GROUP_COLOR: Record<string, string> = Object.fromEntries(CATEGORY_COLOR_IDS.map(id => [id, `var(--garden-${id})`]));
 
 export const COVER_OPENERS: Record<string, string> = {
   settings: '[data-directory-open="settings"]',
@@ -603,7 +597,7 @@ export function loadInitialTabWorkspaceStorage(projectId: string, historyLimit: 
   const readItemLayouts = (): Record<string, SavedItemLayout> => {
     try {
       const parsed = JSON.parse(localStorage.getItem(itemsStorageKey) || "{}");
-      return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : {};
+      return isRecord(parsed) ? parsed as Record<string, SavedItemLayout> : {};
     } catch {
       return {};
     }
@@ -632,7 +626,7 @@ export function loadInitialTabWorkspaceStorage(projectId: string, historyLimit: 
   let openRecords: Record<string, string> = {};
   try {
     const saved = JSON.parse(localStorage.getItem(recordsKey) || "{}");
-    if (saved && typeof saved === "object" && !Array.isArray(saved))
+    if (isRecord(saved))
       openRecords = Object.fromEntries(
         Object.entries(saved as Record<string, string>).filter(([, id]) => typeof id === "string" && id),
       );
@@ -727,7 +721,7 @@ export async function loadArtifactCloneView(
     return selected;
   } catch (error) {
     if (requests.get(surface) !== controller || !surface.isConnected) return false;
-    if (controller.signal.aborted || (error as { name?: string } | null)?.name === "AbortError") return false;
+    if (controller.signal.aborted || isAbortError(error)) return false;
     const box = document.createElement("div");
     box.className = "mw-empty mw-empty--error";
     box.setAttribute("role", "alert");

@@ -1,3 +1,4 @@
+import { sameArtifactType } from "@molis-ai/molis-work-contracts/platform/plugin-wiring";
 import { createHash, randomUUID } from "node:crypto";
 import { ActionError, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { type AssetRef, type AssetUuid, type BlobHandle, isAssetUuid } from "@molis-ai/molis-work-contracts/platform/asset-ref";
@@ -7,12 +8,11 @@ import type { PluginFixedVersion, PluginFixedVersionsClient, PluginFixVersionInp
 import type { PluginSyncBusinessDatabase } from "@molis-ai/molis-work-contracts/platform/plugin-sync";
 import { assertOwnerVersionListable, canonicalArtifactJson, normalizeArtifactPayload } from "@molis-ai/molis-work-module-artifacts";
 import { blobReference } from "@molis-ai/molis-work-module-sync-replication";
-import { publishingReferences } from "@molis-ai/molis-work-service-placement";
-import { ensureStorageSpace, FIXED_VERSIONS_TABLE, fixedVersionRows, type FixedVersionsDatabase, openAssetBlobStore, type PluginSqlExecution, readDatabaseSpace } from "@molis-ai/molis-work-storage";
+import { portableContent, publishingReferences, relatedLineages, validCorrespondence } from "@molis-ai/molis-work-service-placement";
+import { ensureStorageSpace, fixedVersionRows, type FixedVersionsDatabase, openAssetBlobStore, type PluginSqlExecution, readDatabaseSpace } from "@molis-ai/molis-work-storage";
 import { createSqliteReplica, hasUnsentReplicaChange, queueReplicaChange, type ReplicaDatabase, retainLocalReplicaSnapshot, syncError } from "@molis-ai/molis-work-sync-journal";
 import { openAssetBlob } from "./version-bodies.js";
 import { effectivePluginManifests } from "./effective-plugin-manifests.js";
-import { portableContent, relatedLineages, validCorrespondence } from "./publishing-record.js";
 import { keptVersionHeld, withPartitionLibrary } from "./publishing-record.js";
 import type { PartitionPluginScope } from "./partition-plugin-scope.js";
 import { assertPersonalSpaceAuthority } from "./personal-space.js";
@@ -107,7 +107,7 @@ export function pluginFixedVersionsFor(ports: PluginFixedVersionsPorts): PluginF
       const caller = scope.caller;
       // A write fence of the call (C-09): an action's own `beforeEffect`; a job or scene was already checked by the gate.
       const beforeEffect = () => "beforeEffect" in caller && typeof caller.beforeEffect === "function" ? caller.beforeEffect() : Promise.resolve();
-      const declared = produces.find(type => type.artifact_type_id === input.artifact_type_id && type.schema_version === input.schema_version);
+      const declared = produces.find(type => sameArtifactType(type, input));
       if (!declared) throw new ActionError("actions.forbidden", "Plugin did not declare the artifact type", { text_key: "common.error.forbidden" });
       if (!input.object_kind || !input.object_id) throw new ActionError("actions.input_invalid", "Fixed version lacks an object kind or ID", { text_key: "common.error.invalid" });
       const { content } = input;
@@ -123,7 +123,7 @@ export function pluginFixedVersionsFor(ports: PluginFixedVersionsPorts): PluginF
       // What the 成果库 could not list is refused here, before anything is kept, rather than kept where nobody would find it.
       assertOwnerVersionListable({ ...draft, version_uuid: versionUuid, ordinal: 1, fixed_at: new Date().toISOString() }, owner);
       const unchanged = (newest: PluginFixedVersion | null) => newest && newest.sha256 === sha256 && newest.media_type === mediaType
-        && newest.artifact_type_id === input.artifact_type_id && newest.schema_version === input.schema_version ? newest : null;
+        && sameArtifactType(newest, input) ? newest : null;
       const already = unchanged(reader.newestOpen(input.object_kind, input.object_id));
       if (already) return { version: already, ref: assetRefOf(owner, already), created: false };
       await blobs.put({ asset_uuid: versionUuid, owner, object_id: input.object_id, partition_id: partition, media_type: mediaType, content: bytes },
@@ -348,7 +348,7 @@ export function fixedVersionsBinding(home: string, scope: PartitionPluginScope, 
       if (value === null) {
         // A version only ever leaves a partition by moving with its object. Its bytes stay until the partition it went to takes them over
         // (`arrive`): letting go of them here could lose the only copy on this device.
-        db.prepare(`DELETE FROM ${FIXED_VERSIONS_TABLE} WHERE version_uuid = ?`).run(key);
+        rows.remove(key);
         return;
       }
       if (leaving(key)) return;
@@ -357,7 +357,7 @@ export function fixedVersionsBinding(home: string, scope: PartitionPluginScope, 
       if (!existing) rows.insert(version);
       // An older ordinal correction must never undo a withdrawal.
       else if (version.withdrawn_at && (!existing.withdrawn_at || version.withdrawn_at > existing.withdrawn_at)) {
-        db.prepare(`UPDATE ${FIXED_VERSIONS_TABLE} SET withdrawn_at = ? WHERE version_uuid = ?`).run(version.withdrawn_at, key);
+        rows.mergeWithdrawnAt(key, version.withdrawn_at);
       }
       // The replica suppresses tracking during apply. Queue just the corrections, in that same transaction, never an echo of the insert.
       if (!existing || existing.ordinal !== version.ordinal) for (const uuid of rows.renumber(version.object_kind, version.object_id)) queueReplicaChange(db, uuid);

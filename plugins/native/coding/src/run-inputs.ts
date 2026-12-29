@@ -1,11 +1,10 @@
 import { CONVERSATION_ATTACHMENT_IMAGE_TYPES } from "@molis-ai/molis-work-contracts/services/materials";
 import { AGENT_REASONING_EFFORTS, type AgentImageMaterial, type AgentReasoningEffort, type AgentRunControl } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { AGENT_INPUT_KEY_PATTERN, AGENT_INPUT_SOURCES, AGENT_STEER_MODES, type AgentInputSend, type AgentInputSource, type AgentSteerMode } from "@molis-ai/molis-work-contracts/services/agent-inputs";
-import { questionAnswer as cardAnswer } from "@molis-ai/molis-work-plugin-sdk";
+import { questionAnswer as cardAnswer, isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { MATERIAL_NOTICE_OFFSETS_SCHEMA, validMaterialNotices } from "@molis-ai/molis-work-contracts/platform/model-prompts";
-import { noticeFields } from "./words.js";
-import { codingWriterAssignments } from "./writers.js";
+import { isCodingWay, noticeFields } from "./words.js";
 import type { CodingExecution, CodingModelChoice } from "./routes.js";
 import { codingErrors, codingText } from "./words.js";
 import { materialSelection, type CodingMaterial } from "./materials.js";
@@ -107,14 +106,12 @@ export function filled(value: unknown, label: string, keepWhitespace = false): s
 export interface CodingWorktreeChoice { readonly worktree_id: string; readonly canonical_path: string }
 
 function worktreeChoice(value: unknown): CodingWorktreeChoice {
-  const tree = (value && typeof value === "object" && !Array.isArray(value) ? value : {}) as Record<string, unknown>;
+  const tree = (isRecord(value) ? value : {}) as Record<string, unknown>;
   if (Object.keys(tree).some(key => key !== "worktree_id" && key !== "canonical_path")
     || typeof tree.worktree_id !== "string" || !tree.worktree_id || tree.worktree_id.length > 200
     || typeof tree.canonical_path !== "string" || !tree.canonical_path.startsWith("/") || tree.canonical_path.length > 4096) throw codingErrors.invalid("Invalid next round configuration", { key: "common.error.invalid" });
   return { worktree_id: tree.worktree_id, canonical_path: tree.canonical_path };
 }
-
-const INTENTS: readonly unknown[] = ["discuss", "plan", "parallel", "edit", "execute", "review"];
 
 /** What counts as done, in the words of whoever handed the session its work: kept with it, and told to each of its rounds. */
 export const doneWhenKey = (sessionId: string) => `done-when:${sessionId}`;
@@ -122,22 +119,21 @@ export const doneWhenKey = (sessionId: string) => `done-when:${sessionId}`;
 /** What was saved for the next round, read back. A way of working there is none of any more is nothing chosen. */
 export function savedConfiguration(saved: string | null) {
   const value = saved === null ? null : JSON.parse(saved) as { intent?: unknown };
-  return INTENTS.includes(value?.intent) ? nextConfiguration(value) : null;
+  return isCodingWay(value?.intent) ? nextConfiguration(value) : null;
 }
 
 /** The next round's saved choices, an empty model being nobody's choice; an effort that is not quick, balanced or deep is dropped, not guessed. */
 export function nextConfiguration(value: unknown) {
-  if (!value || typeof value !== "object" || Array.isArray(value)) throw codingErrors.invalid("Invalid next round configuration", { key: "common.error.invalid" });
+  if (!isRecord(value)) throw codingErrors.invalid("Invalid next round configuration", { key: "common.error.invalid" });
   const config = value as Record<string, unknown>;
-  if (!INTENTS.includes(config.intent)) throw codingErrors.invalid("Unknown round intent", { key: "common.error.invalid" });
+  if (!isCodingWay(config.intent)) throw codingErrors.invalid("Unknown round intent", { key: "common.error.invalid" });
   for (const key of ["provider_id", "model_id", "workspace_id"]) {
     if (typeof config[key] !== "string" || (config[key] as string).length > 1000) throw codingErrors.invalid("Invalid model or workspace selection", { key: "common.error.invalid" });
   }
   // The effort the person chose for the next round; one that is not quick, balanced or deep is dropped, not guessed.
   const effort = (AGENT_REASONING_EFFORTS as readonly unknown[]).includes(config.reasoning_effort) ? { reasoning_effort: config.reasoning_effort as AgentReasoningEffort } : {};
-  return { intent: config.intent as string, provider_id: config.provider_id as string,
+  return { intent: config.intent, provider_id: config.provider_id as string,
     model_id: config.model_id as string, workspace_id: config.workspace_id as string, ...effort,
-    ...(config.writer_assignments === undefined ? {} : { writer_assignments: codingWriterAssignments(config.writer_assignments) }),
     ...(config.worktree === undefined || config.worktree === null ? {} : { worktree: worktreeChoice(config.worktree) }) };
 }
 

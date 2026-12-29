@@ -1,4 +1,5 @@
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
+import { openTestHome } from "./fixtures/test-home.js";
 import { projectPluginRevisionAt } from "./fixtures/project-plugin-settings.js";
 import { inboxActions, inboxContentActions, createInboxContentHandlers, inboxManifest, INBOX_ACTION_PERMISSIONS } from "@molis-ai/molis-work-plugin-inbox";
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
@@ -14,7 +15,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { LocalProjectDatabase, MolisWorkLocalHost, molisWorkHostProjectReference, pluginPagesFor, projectActionAvailability } from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { LocalProjectDatabase, molisWorkHostProjectReference, pluginPagesFor, projectActionAvailability } from "@molis-ai/molis-work-app-local-host/testing";
 import { feedDatabaseOf, ownedFeedPartitionAttention } from "./fixtures/feed-assembly.js";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
 import { ActionService } from "@molis-ai/molis-work-kernel";
@@ -30,7 +32,7 @@ test("W3-02-G1-05 Inbox refuses a Goal decision handover without changing the at
   const unexpected = (): never => { effects.push("unexpected write or Feed access"); throw new Error("a Goal decision has no Feed handover body"); };
   const handlers = createInboxContentHandlers({ entries: () => [entry], entry: () => entry, briefs: async () => ({ items: new Map(), sources: new Map() }),
     readFeed: async () => unexpected(), receiveFeed: async () => unexpected(), receiveAvailability: () => withoutFeed, admit: async () => unexpected() });
-  // 119-2: what is put in is kept by Feed; without it 「放进 Inbox」 says so before anyone chooses it.
+  // 119-2: what is put in is kept by Feed; without it 「放进收件箱」 says so before anyone chooses it.
   assert.deepEqual(handlers.find(handler => handler.capability_id === "inbox.capture")!.availability!({} as ActionCallContext), withoutFeed);
   const definitions = Object.values(inboxContentActions), service = new ActionService();
   const dispose = service.registerProvider({ provider: { provider_id: inboxManifest.plugin_uuid, plugin_id: inboxManifest.plugin_uuid,
@@ -42,6 +44,25 @@ test("W3-02-G1-05 Inbox refuses a Goal decision handover without changing the at
     assert.deepEqual(effects, []);
     assert.deepEqual(entry, before);
   } finally { dispose(); }
+});
+
+test("Inbox can read optional document history before a document provider is installed", async t => {
+  const home = await openTestHome(t);
+  const inboxId = builtinPluginUuid("inbox");
+  const project = await home.createProject("Inbox without documents", [builtinPluginUuid("feed"), inboxId]);
+  const prefix = `/projects/${project.project_id}/api/plugins`;
+  insertFeedItem(project, "no-document-provider");
+  await home.web.post(`${prefix}/${builtinPluginUuid("feed")}/items/no-document-provider/inbox`, {});
+  const entries = await home.web.get<{ items: { entry_key: string; status: string }[] }>(`${prefix}/${inboxId}/entries`);
+  assert.equal(entries.items.length, 1);
+  const key = entries.items[0]!.entry_key;
+  assert.ok(key);
+  const path = `${prefix}/${inboxId}/pages`;
+  assert.deepEqual(await home.web.get(path + "?entry_key=" + encodeURIComponent(key)), { items: [], next_cursor: null });
+  assert.deepEqual(await home.web.get(path), { items: [], next_cursor: null });
+  await assert.rejects(home.web.post(path, { entry_keys: [key], request_id: "no-provider", title: "Brief", mode: "compose", instructions: "" }),
+    { code: "actions.dependency_missing" });
+  assert.deepEqual(await home.web.get(`${prefix}/${inboxId}/entries`), entries);
 });
 
 test("Inbox plugin lists Attention entries, completes without deleting the Feed Item", async (t) => {
@@ -131,9 +152,10 @@ test("Inbox plugin lists Attention entries, completes without deleting the Feed 
   const inboxDirectory = page.slice(0, page.indexOf("data-inbox-stage-workspace"));
   assert.match(inboxDirectory, /data-inbox-row/);
   assert.match(inboxDirectory, new RegExp(`data-inbox-entry-key="${entryKey}"`));
-  assert.match(page, /class="inbox-facts"/);
-  assert.match(inboxDirectory, /你手动加入|Inbox · 手动加入/);
-  assert.doesNotMatch(inboxDirectory, /正文里包含需要核对的事实/);
+  assert.match(page.slice(inboxDirectory.length), /请核对报价和交付范围/);
+  assert.doesNotMatch(page, /正文里包含需要核对的事实/, "the stage shows the brief, keeping the body in Feed");
+  assert.match(inboxDirectory, /手动加入/);
+  assert.doesNotMatch(inboxDirectory, /请核对报价和交付范围/);
   assert.doesNotMatch(inboxDirectory, /data-feed-directory|data-feed-list|data-feed-entry-id/);
   assert.match(page, /data-inbox-open-feed="inbox-plugin-item"/);
   assert.match(feedPage, /data-feed-entry-id="inbox-plugin-item"/);
@@ -180,7 +202,7 @@ test("Inbox plugin lists Attention entries, completes without deleting the Feed 
   const afterInbox = await readInboxFrame(webFetch, origin, prefix);
   assert.match(afterInbox, /data-inbox-status="done"/);
   assert.match(afterInbox, /data-inbox-view="done" aria-pressed="false"><span>已处理<\/span><small class="mw-num" data-inbox-view-count>1</);
-  assert.match(afterInbox, /现在没有需要你介入的事项/);
+  assert.match(afterInbox, /目前没有需要你处理的事项/);
   assert.match(await readFeed(), /data-feed-entry-id="inbox-plugin-item"/);
 
   insertFeedItem(project, "inbox-plugin-item-2");
@@ -390,7 +412,7 @@ function insertFeedItem(project: { database_path: string; project_id: string }, 
         source_updated_at, imported_at, updated_at
       ) VALUES (
         ?2, 'source-inbox-plugin', 'article',
-        '确认对象边界', '摘要不应被 Inbox 复制', '正文里包含需要核对的事实',
+        '确认对象边界', '请核对报价和交付范围', '正文里包含需要核对的事实',
         'rss', '测试 RSS', 'subscription', ?3, 'https://example.com/item',
         'inbox', 'normal', '[]', '测试作者', 'inbox', 1, ?4, ?4, ?4, ?4
       )

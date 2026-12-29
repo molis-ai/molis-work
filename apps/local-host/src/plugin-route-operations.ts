@@ -1,3 +1,4 @@
+import { isRecord } from "@molis-ai/molis-work-contracts/platform/json";
 import { createHash } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { type ActionCallContext, type ActionSubject, ActionError, type ActionProgressEvent, actionDotPathValue, actionResultSubject, isActionRecovery } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -273,10 +274,10 @@ const badOriginalInput = (field: string, must: string) => new ActionError("actio
 
 /** A transport envelope, removed before the plugin's Action input is built. No business parameters decide authorship: who wrote it and when is the Host's to say. */
 function takeOriginalInput(body: unknown, installId: string | null | undefined, control: PluginExecutionControl | undefined): unknown {
-  if (!body || typeof body !== "object" || Array.isArray(body) || !Object.hasOwn(body, "original_input")) return body;
+  if (!isRecord(body) || !Object.hasOwn(body, "original_input")) return body;
   const { original_input: offered, ...input } = body as Record<string, unknown>;
   if (!installId || !control) throw badOriginalInput("original_input", "is taken on a route of an installed plugin only");
-  if (!offered || typeof offered !== "object" || Array.isArray(offered)) throw badOriginalInput("original_input", "must be { input_id, text }");
+  if (!isRecord(offered)) throw badOriginalInput("original_input", "must be { input_id, text }");
   const value = offered as Record<string, unknown>, unknown = Object.keys(value).find(key => !["input_id", "text", "use"].includes(key));
   if (unknown !== undefined) throw badOriginalInput(`original_input.${unknown}`, "is not taken: send { input_id, text } alone");
   if (typeof value.input_id !== "string" || !/^[A-Za-z0-9][A-Za-z0-9._~-]{0,127}$/.test(value.input_id)) throw badOriginalInput("original_input.input_id", "must be an id of 1 to 128 letters, digits and . _ ~ -");
@@ -287,12 +288,12 @@ function takeOriginalInput(body: unknown, installId: string | null | undefined, 
 }
 
 /**
- * The page's naming envelope (specs/capability-pack/contract-design.md §2.3), removed before the plugin's input is built like
+ * The page's naming envelope (specs/archive/capability-pack/contract-design.md §2.3), removed before the plugin's input is built like
  * `original_input`: the Skills the person named on this installation's own page for the round the route starts. Only this installation's
  * own Skills count; another installation's are dropped here, since naming another plugin's Skill is the Host's own entries' to do (D-1).
  */
 function takeNamedSkills(body: unknown, installId: string | null | undefined, control: PluginExecutionControl | undefined): unknown {
-  if (!body || typeof body !== "object" || Array.isArray(body) || !Object.hasOwn(body, "named_skills")) return body;
+  if (!isRecord(body) || !Object.hasOwn(body, "named_skills")) return body;
   const { named_skills: offered, ...input } = body as Record<string, unknown>;
   if (!installId || !control) throw new ActionError("actions.input_invalid", "Invalid named skills envelope", { text_key: "common.error.invalid" });
   // A field a ref does not declare is dropped here, as on the action chain (batch 113 W1-b): only the declared ref reaches the named list.

@@ -1,6 +1,6 @@
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { defineDirectoryListAction } from "@molis-ai/molis-work-contracts/platform/workbench-directory";
-import { arraySchema as array, bindDirectoryListHandler, bindPresentationOverviewHandler, bindSearchEntriesHandler, createActionDefinition,
+import { arraySchema as array, bindTitleDirectoryHandler, bindPresentationOverviewHandler, bindSearchEntriesHandler, createActionDefinition,
   isActionError, nullableSchema, objectSchema as object, pageCaller, subjectContextPage, type ActionShape, withResultItems } from "@molis-ai/molis-work-plugin-sdk";
 import { ACTION_SUBJECT_SCHEMA, bindActionHandler, defineSearchEntriesAction, defineSubjectContextAction, searchText,
   type ActionCallContext, type ActionHandlerBinding, type ActionMetadata, type ActionReference, type ActionSchema,
@@ -126,7 +126,7 @@ export interface RiskActionPorts {
 // --- Scheduled reviews (one-off Schedule tasks about a risk) ------------------------------------------------------------------
 
 /**
- * A risk's review is a one-off Schedule task about the risk (specs/risk-plugin/implementation.md §4.5): Schedule keeps when, and each time
+ * A risk's review is a one-off Schedule task about the risk that this plugin set (specs/risk-plugin/implementation.md §4.5): Schedule keeps when, and each time
  * opens a conversation with the Assistant, which holds what came of it; the risk only asks Schedule, as its own caller (`actions:delegate`),
  * and shows what Schedule says. Nothing about a review is written in the risk's own tables. The task's title and words are the person's (the risk's title, the focus they gave), so
  * nothing translated is stored in Schedule.
@@ -141,7 +141,7 @@ const SCHEDULE_TASKS = {
 
 /** The part of a Schedule task the review reads; Schedule's own type stays Schedule's. Runs come newest first. */
 interface ScheduleTask {
-  id: string; instructions: string; run_at: string | null; next_at: string | null; state: "on" | "paused" | "review" | "ended";
+  id: string; set_by: string | null; instructions: string; run_at: string | null; next_at: string | null; state: "on" | "paused" | "review" | "ended";
   runs: { due_at: string; state: string; work_id: string | null; reply: string | null; problem?: RiskReview["problem"] }[];
 }
 
@@ -191,8 +191,9 @@ async function ask<T>(ports: RiskReviewPorts, reference: ActionReference, input:
   }
 }
 
+/** The reviews this plugin set. Others may set a task about the same risk (the person, the Assistant): that one is theirs, never changed or shown as a review. */
 const reviewTasks = async (ports: RiskReviewPorts, riskId: string): Promise<ScheduleTask[]> =>
-  (await ask<{ items: ScheduleTask[] }>(ports, SCHEDULE_TASKS.list, { subject: { kind: RISK_KIND, id: riskId } })).items;
+  (await ask<{ items: ScheduleTask[] }>(ports, SCHEDULE_TASKS.list, { subject: { kind: RISK_KIND, id: riskId } })).items.filter(task => task.set_by === RISK_PLUGIN_ID);
 const reviewTask = async (ports: RiskReviewPorts, riskId: string): Promise<ScheduleTask | null> => (await reviewTasks(ports, riskId))[0] ?? null;
 
 export function toRiskReview(task: ScheduleTask): RiskReview {
@@ -318,7 +319,7 @@ export function createRiskActionHandlers(ports: RiskActionPorts): ActionHandlerB
     return { risk, previous_status, review_paused: reviews === "pause" && switched, ...(left ? { review_left: left } : {}) };
   };
   return [
-    bindDirectoryListHandler(riskActions.directoryList, () => read(store => [{
+    bindTitleDirectoryHandler(riskActions.directoryList, () => read(store => [{
       rows: store.all().filter(risk => risk.status !== "closed").map(risk => ({ id: risk.risk_id, title: risk.title, kind: RISK_KIND })),
     }])),
     bindActionHandler(riskActions.list, ({ page_size, cursor, ...filter }, caller) => read(store => ({ ...store.list(filter, { page_size, cursor }, pageCaller(caller)), owners: store.owners() }))),
@@ -359,7 +360,7 @@ export function createRiskActionHandlers(ports: RiskActionPorts): ActionHandlerB
 
 // --- System search & object reader --------------------------------------------------------------------------------------------
 
-const searchKinds = [{ kind: RISK_KIND, title: "风险", surface: RISK_PLUGIN_ID, watchable: true } as const];
+const searchKinds = [{ kind: RISK_KIND, title: "Risk", title_text: { key: "risk.record.artifact" }, surface: RISK_PLUGIN_ID, watchable: true } as const];
 const subjectReader = defineSubjectContextAction("risk.subject.read", RISK_KIND, "risk", [...RISK_READ]);
 const entries = defineSearchEntriesAction("risk.search.entries", searchKinds, "risks", [...RISK_READ]);
 

@@ -9,7 +9,8 @@ import {
   createAgentSubtaskSource, createSubtaskConversation, createSubtaskQuestions, subtaskDraft,
   type SubtaskActionOutcome, type SubtaskConversationOptions, type SubtaskConversationSource,
 } from "@molis-ai/molis-work-plugin-sdk/subtask-conversation";
-import { t, type MwSubtaskConversationView, type MwSubtaskDetail, type StateRingState } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { renderRichText } from "@molis-ai/molis-work-plugin-sdk/rich-text";
+import { t, type MwSubtaskConversationView, type MwSubtaskDetail, type StateRingState, runStateText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { assistantComposerLabels, subtaskConversationLabels } from "../assistant-composer-labels.js";
 import { accountTransition } from "./account-transition.js";
 import { agentReviews } from "./agent-review/entry.js";
@@ -70,19 +71,6 @@ const SUBTASK_WORD: Record<string, string> = {
   reconcile: "common.conversation.reconcile",
   stop: "common.conversation.stop",
   unknown: "common.conversation.unknown",
-  "phase.awaiting-input": "common.conversation.phase.awaiting-input",
-  "phase.awaiting-review": "common.conversation.phase.awaiting-review",
-  "phase.cancelled": "common.conversation.phase.cancelled",
-  "phase.compacting": "common.conversation.phase.compacting",
-  "phase.completed": "common.conversation.phase.completed",
-  "phase.failed": "common.conversation.phase.failed",
-  "phase.paused": "common.conversation.phase.paused",
-  "phase.pausing": "common.conversation.phase.pausing",
-  "phase.reconcile-required": "common.conversation.phase.reconcile-required",
-  "phase.queued": "workbench.assistant-line.state-queued",
-  "phase.running": "common.conversation.phase.running",
-  "phase.starting": "common.conversation.phase.starting",
-  "phase.stopped": "common.conversation.phase.stopped",
   "receipt.applied": "common.conversation.receipt.applied",
   "receipt.read": "common.conversation.receipt.read",
   "receipt.received": "common.conversation.receipt.received",
@@ -231,9 +219,11 @@ function buildWorkSubtaskView(
     // Why it failed is on record with the round: the word alone would leave the person to look for it elsewhere.
     status: { state, label: phase === "unknown" ? t.text("common.conversation.reconcile")
       : phase === "failed" && last?.stop_reason ? t.text("workbench.assistant-conversation.did-not-finish-reason", { reason: last.stop_reason })
-      : subtaskText("phase." + (parked ? "awaiting-input" : phase)) },
+      : runStateText(parked ? "awaiting-input" : phase) },
     running, ...(unavailable ? { inputUnavailable: unavailable } : {}),
     messages: rounds.flatMap(round => [
+      // What the person said comes first and as they said it, then what the Assistant made of it.
+      ...round.person_said ? [{ id: `${round.run_id}:said`, role: "notice" as const, content: { text: t.text("workbench.subtask-conversation.your-words", { words: round.person_said.join("\n\n") }) } }] : [],
       ...round.trigger === "subtask-update" ? [] : [
         { id: `${round.run_id}:input`, role: round.written_by === "host" ? "notice" as const : "user" as const, content: { text: round.text } },
       ],
@@ -241,7 +231,7 @@ function buildWorkSubtaskView(
       ...round.turns.filter(turn => (turn.kind !== "user" || turn.steer) && (turn.notice === undefined || isAgentPeerNotice(turn.notice) || isAgentHostNotice(turn.notice))).map(turn => ({
         id: `${round.run_id}:${turn.turn_id}`,
         role: turn.kind === "user" ? "user" as const : turn.kind === "assistant" ? "assistant" as const : "notice" as const,
-        content: { text: turn.steer?.original?.text ?? (turn.kind !== "notice" || turn.text ? turn.text : isAgentPeerNotice(turn.notice) ? subtaskText("notice." + turn.notice) : agentHostNoticeText(turn, t.text) ?? turn.text) },
+        content: turn.kind === "assistant" && turn.text.trim() ? { html: renderRichText(turn.text) } : { text: turn.steer?.original?.text ?? (turn.kind !== "notice" || turn.text ? turn.text : isAgentPeerNotice(turn.notice) ? subtaskText("notice." + turn.notice) : agentHostNoticeText(turn, t.text) ?? turn.text) },
         ...(turn.steer ? { receipt: subtaskText("receipt." + turn.steer.state) } : {}),
       })),
     ]),

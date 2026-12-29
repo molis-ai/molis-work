@@ -1,8 +1,8 @@
-import { createHash } from "node:crypto";
 import { types } from "node:util";
 import {
   ACTION_ERROR_TEXT_KEYS,
   ActionError,
+  errorCode,
   actionErrorFromAvailability,
   isActionErrorKind,
   isActionRecovery,
@@ -22,7 +22,7 @@ import type {
   PluginStartContext,
 } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { STATE_VOCABULARIES } from "@molis-ai/molis-work-contracts/platform/state-vocabulary";
-import { canonicalJsonText } from "@molis-ai/molis-work-plugin-sdk";
+import { canonicalJsonText, sha256CanonicalJson } from "@molis-ai/molis-work-plugin-sdk";
 import { defineStateMachine, stateMachineErrors } from "@molis-ai/molis-work-plugin-sdk/state-machine";
 import type { PluginEventContract } from "./events.js";
 
@@ -131,7 +131,7 @@ export function lifecycleGuarded(repository: PluginRuntimeRepository, changed?: 
   };
   return {
     get: installId => repository.get(installId),
-    list: () => repository.list(),
+    list: pluginId => repository.list(pluginId),
     saveFrom,
     save(record: PluginInstanceRecord, manifest?: PluginManifest) {
       saveFrom(repository.get(record.install_id), record, manifest);
@@ -276,9 +276,10 @@ function frozenThroughout(value: object, seen: Set<object>): boolean {
   return true;
 }
 
-function deepFreeze(value: object): void {
-  for (const child of Object.values(value)) if (typeof child === "object" && child !== null) deepFreeze(child);
-  Object.freeze(value);
+/** Freezes plain data all the way down, and through parts that were frozen before. */
+export function deepFreeze<T extends object>(value: T): T {
+  for (const child of Object.values(value)) if (typeof child === "object" && child !== null) deepFreeze(child as object);
+  return Object.freeze(value);
 }
 
 // ── Manifest and package digests (formerly identity.ts) ────────────────────
@@ -293,7 +294,7 @@ export function pluginManifestDigest(manifest: PluginManifest): string {
   const frozen = isFrozenRegisteredManifest(manifest) || isDeeplyFrozenManifest(manifest);
   const known = frozen ? manifestDigests.get(manifest) : undefined;
   if (known !== undefined) return known;
-  const digest = createHash("sha256").update(canonicalJson(manifest)).digest("hex");
+  const digest = sha256CanonicalJson(manifest);
   if (frozen) manifestDigests.set(manifest, digest);
   return digest;
 }
@@ -311,7 +312,7 @@ export function freezeManifestWithDigest(manifest: PluginManifest, digest: strin
 
 /** Digest of the parsed payload, including all code and resource bytes. */
 export function pluginPackageDigest(payload: PluginPackagePayload): string {
-  return createHash("sha256").update(canonicalJson(payload)).digest("hex");
+  return sha256CanonicalJson(payload);
 }
 
 /** Shared by Manifest identity and the Runtime's sync declaration comparison. */
@@ -454,4 +455,23 @@ export function pluginRefusalDoor(textPrefix: string, activation: object): Plugi
     return result instanceof Promise ? result.then(undefined, (thrown: unknown) => { throw error(thrown); }) as T : result;
   };
   return { error, availability, guard };
+}
+
+/** The refusal of a call into an instance that is over. */
+export const pluginStopped = (message = "The plugin instance stopped"): ActionError =>
+  platformRefusal(new ActionError("actions.plugin_unavailable", message, { text_key: "common.error.plugin-unavailable" }));
+
+/** An error's code when it is short and well formed enough to keep with a record, else `fallback`. */
+export function boundedErrorCode(error: unknown, fallback: string): string {
+  const code = errorCode(error);
+  return code !== undefined && /^[a-z][a-z0-9_.]{1,63}$/u.test(code) ? code : fallback;
+}
+
+/** Waits until nothing is pending any more, work queued by the work it waited for included. */
+export async function drainWork(pending: () => readonly Promise<unknown>[]): Promise<void> {
+  for (let guard = 0; guard < 1000; guard += 1) {
+    const work = pending();
+    if (!work.length) return;
+    await Promise.all(work);
+  }
 }

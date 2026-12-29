@@ -2,7 +2,7 @@
 import type { AgentBoardChange, AgentBoardChangeResult, AgentBoardStepWork, AgentBoardTask } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { type AttrValue, escapeHtml, renderAttrs } from "./html.js";
 import { renderButton } from "./state-ring.js";
-import { format, t } from "./text.js";
+import { format, t } from "#ui-text";
 
 /**
  * The person's hand on a conversation's board (115-2A), the same on every page that shows one: pressing a step nobody has begun opens its

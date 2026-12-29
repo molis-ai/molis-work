@@ -9,13 +9,14 @@ import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
-import { ensureSystemAgentService, existingPartitionPluginHost } from "@molis-ai/molis-work-app-local-host";
-import { LOCAL_PERSON_ACTOR_ID, WORK_EXECUTOR_ROLES, workExecutorRoleOf, type ActionCallContext, type ActionDefinition, type WorkExecutorCalls, type WorkExecutorRole } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ensureSystemAgentService, existingPartitionPluginHost } from "@molis-ai/molis-work-app-local-host/testing";
+import { LOCAL_PERSON_ACTOR_ID, WORK_EXECUTOR_ROLES, workExecutorRoleOf, type ActionCallContext, type ActionDefinition, type WorkExecutorCalls, type WorkExecutorRole, type WorkExecutorTelling } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginActionClient, PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { CONVERSATION_HOST_TOOLS, SUBAGENT_HOST_TOOLS, takenWorkKind, type AgentConversationDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import { agentHostCapabilities, agentRoundMessages, type AgentRunRef, type AgentSessionList, type AgentSubagentCommand, type AgentSubagentRequestResult, type AgentSubagentsCapability } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { agentCollaborationActions, heldForPerson, openWaits } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import { withParts } from "@molis-ai/molis-work-service-agent-host";
+import { roundHanded } from "../apps/local-host/dist/assistant/assistant-action-policy.js";
 import { pluginChanged } from "../apps/local-host/dist/partition-plugin-scope.js";
 import { agentPrompt, bodiesOf, declarationsOf } from "./fixtures/agent-prompts.js";
 import { finishSteps } from "./fixtures/board-report.js";
@@ -46,7 +47,7 @@ let deskClient: PluginActionClient | undefined;
 /** The one whose AI hands work out. It says nothing of any other plugin. */
 function desk(): PluginDefinition {
   const prompts = [agentPrompt("editor", "You edit reports."), agentPrompt("checker", "You make what is asked.")];
-  return { manifest: { plugin_uuid: DESK, name: "Desk", publisher, entrypoints, permissions: [], capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [talk, mine, speak] as ActionDefinition[], prompts: declarationsOf(prompts),
+  return { manifest: { plugin_uuid: DESK, name: "Desk", publisher, entrypoints, permissions: [{ permission: "agent:run", reason: "Work on what the person asks" }, { permission: "workspace:read", reason: "Work in the project's folder" }], capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [talk, mine, speak] as ActionDefinition[], prompts: declarationsOf(prompts),
     agent: { roles: [{ role_id: "editor", name: "Editor", execution: "operate", prompts: ["editor"], host_tools: [...CONVERSATION_HOST_TOOLS, ...SUBAGENT_HOST_TOOLS, "read-file", "start-command", "await-commands"] },
       { role_id: "checker", name: "Checker", execution: "operate", prompts: ["checker"], host_tools: ["read-file"] }] } }, prompt_bodies: bodiesOf(prompts),
     async start(context) {
@@ -65,7 +66,7 @@ let shopClient: PluginActionClient | undefined;
 /** The one that takes it: a role, the permission to run it, and that it takes work. Nothing else is written, and its code delivers nothing. */
 function shop(more: AgentConversationDeclaration = {}): PluginDefinition {
   const prompts = [agentPrompt("maker", "You make what is asked.")];
-  return { manifest: { plugin_uuid: SHOP, name: "Workshop", publisher, entrypoints, permissions: [{ permission: "agent:run", reason: "Work on what it is handed" }], capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, prompts: declarationsOf(prompts),
+  return { manifest: { plugin_uuid: SHOP, name: "Workshop", publisher, entrypoints, permissions: [{ permission: "agent:run", reason: "Work on what it is handed" }, { permission: "workspace:read", reason: "Work in the project's folder" }], capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, prompts: declarationsOf(prompts),
     agent: { roles: [{ role_id: "maker", name: "Maker", execution: "operate", prompts: ["maker"], host_tools: [...CONVERSATION_HOST_TOOLS, "read-file", "write", "start-command", "await-commands"] },
       { role_id: "reader", name: "Reader", prompts: ["maker"], host_tools: [...CONVERSATION_HOST_TOOLS, "read-file"] }], conversation: { takes_work: {}, ...more } } }, prompt_bodies: bodiesOf(prompts), start: async context => { shopClient = context.services!.actions; return {}; } };
 }
@@ -90,6 +91,7 @@ async function stays<T>(what: string, read: () => T | Promise<T>): Promise<NonNu
 const person = (project_id: string): ActionCallContext => ({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["agent:run"] });
 const step: Call = { name: "board-open", input: { id: "figures", title: "Check the figures", onFailure: "block-for-human" } };
 const hand = (role = MAKER): Call => ({ name: "delegate-work", input: { title: "Figures", brief: "Check the figures of the draft.", acceptance: "Each figure has a source.", role } });
+const HANDS = ["delegate-work", "follow-up-delegated-work"];
 const finish = (body: ModelWire, words: string) => finishSteps(body.messages as never) ?? words;
 
 /** One project with both plugins. `desk` and `shop`: what each one's rounds answer their model calls with, in order. */
@@ -97,13 +99,19 @@ async function world(t: TestContext, script: { desk?: Reply[]; shop?: Reply[] } 
   problems.length = 0;
   // The replies are used up as they are given.
   const replies = { desk: [...script.desk ?? []], shop: [...script.shop ?? []] };
+  let handing: PromiseWithResolvers<void> | undefined;
   const home = await realpath(await mkdtemp(join(tmpdir(), "molis-takes-work-"))), folder = join(home, "work"), seen = { desk: [] as string[], shop: [] as string[] };
   await recordingTextModel(t, home, async body => {
     if (!(body.tools as unknown[] | undefined)?.length) return "Title";
     const who = systemTextOf(body as never).includes("You make what is asked.") ? "shop" as const : "desk" as const, said = JSON.stringify(body.messages);
+    // Done before the round that handed it over has ended, a part is told to that same round, and no other begins: here it answers once that one has gone on.
+    const part = said.includes("What counts as done");
+    if (part) await handing?.promise;
     seen[who].push(said);
     let next: string | Call = "Done.";
     try { next = await replies[who].shift()?.(said, body) ?? finish(body, "Done."); } catch (error) { problems.push(error); }
+    if (!part && typeof next !== "string" && HANDS.includes(next.name)) handing ??= Promise.withResolvers<void>();
+    else if (!part) { handing?.resolve(); handing = undefined; }
     return typeof next === "string" ? cogniaModelResponse(next) : cogniaScriptedResponse(next);
   });
   await mkdir(folder);
@@ -124,9 +132,11 @@ async function world(t: TestContext, script: { desk?: Reply[]; shop?: Reply[] } 
     told: () => withPersonNotices(home, false, ({ all }) => all.current().map(({ key, content }) => ({ key, by: content.by, open: content.open }))) ?? [],
     /** The six as the person's directory has them. */
     six: async () => (await client.discover(by)).filter(view => view.provider.plugin_id === SHOP && workExecutorRoleOf(view.action)),
-    call: async <R extends WorkExecutorRole>(role: R, input: WorkExecutorCalls[R]["input"], as: ActionCallContext = by): Promise<WorkExecutorCalls[R]["output"]> => {
+    call: async <R extends WorkExecutorRole>(role: R, input: WorkExecutorCalls[R]["input"], as: ActionCallContext = by, tells?: readonly WorkExecutorTelling[]): Promise<WorkExecutorCalls[R]["output"]> => {
       const view = (await client.discover(by)).find(one => one.provider.plugin_id === SHOP && workExecutorRoleOf(one.action) === role);
       assert.ok(view, `${role} is not answered`);
+      // Who tells the person what of a round is the platform's to say as it hands the work over.
+      if (tells) as = roundHanded(as, { capability_id: view.capability_id, install_id: view.provider.plugin_install_id! }, tells);
       return client.invoke(as, { capability_id: view.capability_id, provider_id: view.provider.provider_id }, input) as Promise<WorkExecutorCalls[R]["output"]>;
     },
     card: () => until("a card for the person", () => reviews.list(project.project_id, "pending")[0]),
@@ -180,6 +190,13 @@ test("S-62 S-51 a plugin that only declares that it takes work is handed some by
   assert.deepEqual((await w.list()).sessions.map(({ session_id, title, state }) => [session_id, title, state]), [[handout!.part_id, "Figures", "ended"]]);
 });
 
+test("S-62 S-15 a plugin that takes work in the project's folder and may not read it takes none, and says why, though the project has a folder (decision 127)", { timeout: 90_000 }, async t => {
+  const w = await world(t);
+  await w.deny("service:workspace:read");
+  await assert.rejects(w.call("state", {}), { code: "actions.plugin_permission", message: /workspace:read/u });
+  await assert.rejects(w.call("session.open", { title: "Figures" }), { code: "actions.plugin_permission", message: /workspace:read/u });
+});
+
 test("S-62 the platform answers the protocol for it: only for the person, only what the plugin declares, and what cannot be had is refused before anything is opened", { timeout: 120_000 }, async t => {
   const w = await world(t, { shop: [() => ({ name: "ask-user", input: { purpose: "person", why: "Which month counts?" } }), said => { assert.match(said, /Just March\./u); return "March is right."; }, () => "And May."] });
   const views = await w.six();
@@ -194,14 +211,15 @@ test("S-62 the platform answers the protocol for it: only for the person, only w
   assert.deepEqual((await w.list()).sessions, [], "a refusal leaves nothing behind");
   const { session_id, runtime_session_id } = await w.call("session.open", { title: "March", done_when: "A source for each figure." }), read = () => w.call("session.read", { session_id });
   assert.equal(runtime_session_id, session_id);
-  assert.deepEqual(await read(), { session_id, title: "March", state: "idle", mode: "maker", runs: [], runtime_session_id, queued_inputs: [], recovery: null, for_caller: null, workspace_id: w.place.workspace_id });
-  const { run_id } = await w.call("run.start", { session_id, task: "Check March.", caller_tells: ["asks"], material: { material_id: "handed-over", title: "Note", text: "Only the table." } });
+  assert.deepEqual(await read(), { session_id, title: "March", state: "idle", mode: "maker", runs: [], runtime_session_id, queued_inputs: [], recovery: null, workspace_id: w.place.workspace_id });
+  const { run_id } = await w.call("run.start", { session_id, task: "Check March.", material: { material_id: "handed-over", title: "Note", text: "Only the table." } }, w.by, ["asks"]);
   const asking = await until("its question", async () => { const now = await read(); return now.state === "waiting-person" ? now : undefined; }), [question] = asking.runs[0]!.awaiting_input;
   assert.match(w.seen.shop[0]!, /Only the table\./u);
-  assert.deepEqual([asking.runs[0]!.ref.run_id, asking.for_caller], [run_id, { what: "asks", key: `asks:${run_id}:${question!.pending_id}:${question!.pending_revision}` }], "whoever started it said it tells the person of this");
+  const forCaller = () => w.agentHost.newsForCaller({ runtime_id: "prologue", session_id });
+  assert.deepEqual([asking.runs[0]!.ref.run_id, await forCaller()], [run_id, { what: "asks", key: `asks:${run_id}:${question!.pending_id}:${question!.pending_revision}`, said: "Which month counts?" }], "whoever started it said it tells the person of this");
   assert.deepEqual(await w.call("run.control", { session_id, run_id, kind: "answer", pending_id: question!.pending_id, pending_revision: question!.pending_revision!, text: "Just March." }), { accepted: true });
   await w.ended(session_id, 1);
-  assert.deepEqual([(await read()).state, (await read()).for_caller], ["ended", null], "how it ended was not among what the caller tells");
+  assert.deepEqual([(await read()).state, await forCaller()], ["ended", null], "how it ended was not among what the caller tells");
   const end = await until("the platform to tell how it ended, in the plugin's name", () => w.told().find(notice => notice.key === `own:${SHOP}:${session_id}:round-done:${run_id}`));
   assert.deepEqual([end.by, end.open], [SHOP, { surface: SHOP, project_id: w.project.project_id, id: session_id, title: "March" }], "and opens that conversation there");
   assert.ok(!w.told().some(notice => notice.key.includes("asks:")), "and nothing of the question, which the caller tells");
@@ -268,7 +286,7 @@ test("S-62 what a conversation of such a plugin waits for that may not go on by 
   assert.deepEqual(await w.call("run.control", { session_id, run_id, kind: "stop" }), { accepted: true });
   await until("what was told to be taken back", () => told().length === 0);
   // What the person ends themselves is no news to them: one asked of after it is told alone.
-  const next = await w.call("run.start", { session_id, task: "Say hello.", caller_tells: [] });
+  const next = await w.call("run.start", { session_id, task: "Say hello." });
   await until("the next round to be told of", () => told().some(({ key }) => key === `own:${SHOP}:${session_id}:round-done:${next.run_id}`));
   assert.equal(told().length, 1);
 });
@@ -589,6 +607,37 @@ for (const [how, code] of [["the plugin is turned off", ["actions.missing", "act
   await assert.rejects(w.client.invoke(w.by, { capability_id, provider_id }, { session_id, task: "Check March." }), { code: code[late ? 1 : 0] });
   assert.ok(taken);
   assert.deepEqual([(await w.session(session_id)).runs.length, w.seen.shop.length], [0, 0], "no round and no model asked");
+});
+
+test("S-62 S-agent-handout a person can settle a letter before its result arrives even if the executor has gone away", { timeout: 120_000 }, async t => {
+  const mail = mailDesk(), hold = Promise.withResolvers<void>();
+  t.after(() => hold.resolve());
+  const w = await world(t, {
+    desk: [() => step, () => hand(), () => mail.call("desk.log", {}), async () => { await hold.promise; return "Handed over."; }],
+    shop: [() => mail.call("desk.send", { text: "The hall opens at nine." })],
+  }, undefined, [mail.definition]);
+  const { ref } = await w.talk("Finish the report."), id = ref.session_id;
+  try {
+    await until("the letter to leave", async () => { if (w.reviews.list(w.project.project_id, "pending").length) await w.decide("approve"); return mail.sent.length; });
+    const [part] = await w.parts(id);
+    await until("the unknown outcome", async () => (await w.session(part!.part_id)).unsettled_write);
+    assert.equal((await w.session(id)).latest_run?.phase, "running");
+    const { reviews } = await w.web.get<{ reviews: { request: { review_id: string }; receipt: { effect_uncertain?: boolean } }[] }>(
+      `/projects/${w.project.project_id}/api/agent/reviews?run_session_id=${part!.part_id}`);
+    const card = reviews.find(row => row.receipt.effect_uncertain)!.request;
+    await w.turn(false);
+    await w.web.post(`/projects/${w.project.project_id}/api/agent/reviews/recovery`, { review_id: card.review_id, action: "not-happened" });
+  } finally { hold.resolve(); }
+  await until("the first round to end", async () => (await w.adapter.read(ref)).ended_at);
+  for (const text of ["Where is my letter?", "Check once more"]) {
+    const from = w.seen.desk.length;
+    const next = await w.talk(text, id);
+    await until("an answer", async () => (await w.adapter.read(next.ref)).ended_at);
+    const given = w.seen.desk.slice(from)[0]!.replaceAll("\\", "").split(text).at(-1)!;
+    assert.equal(given.includes('"outcome":"not-happened"'), text === "Where is my letter?");
+  }
+  assert.equal(mail.sent.length, 1);
+  assert.ok(w.seen.desk.every(one => !one.includes("The hall opens at nine.")));
 });
 
 // 115-LT-03a, of a part: what is left of it is one word of the person's, which can take days, so nothing else is kept for it meanwhile.

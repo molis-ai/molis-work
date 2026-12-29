@@ -2,11 +2,13 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import test, { type TestContext } from "node:test";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { MolisWorkLocalHost, ensureSystemAgentService, molisWorkHostProjectReference, workspaceRefFor } from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { ensureSystemAgentService, molisWorkHostProjectReference, workspaceRefFor } from "@molis-ai/molis-work-app-local-host/testing";
 import { bindActionClient, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, type ActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AssistantSendResult, AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { MEMORY_PERMISSIONS, memoryActions } from "@molis-ai/molis-work-contracts/services/memory";
+import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import { pluginReadsKind } from "@molis-ai/molis-work-service-memory";
 import { projectGuidanceActions } from "@molis-ai/molis-work-contracts/modules/project-guidance";
 import { grantMcpAction } from "@molis-ai/molis-work-test-kit/local-host-http";
@@ -17,6 +19,7 @@ import { isKnowledgeOrganize } from "./fixtures/knowledge-organize.js";
 import { extractFencedMaterials } from "./fixtures/fenced-materials.js";
 import { compactionAnswer, toolField, untilSetup } from "./fixtures/connector-assistant-model.js";
 import { serveTestHost } from "./fixtures/test-home.js";
+import { changeMemoryPrefs } from "./fixtures/memory-prefs.js";
 
 // These are engineering checks of the existing public owners, grants, reviews and final SDK requests.
 // The loopback Provider deliberately chooses every tool. This does NOT measure a real model's routing,
@@ -91,7 +94,9 @@ async function ownerFixture(t: TestContext) {
         const system = ensureSystemAgentService(host, f.home); await system.ready;
         failedRun = await system.agentHost.adapter("prologue").read({ session_id: current.work.session_id, run_id: round.run_id });
         assert.equal(failedRun.phase, "failed"); assert.match(failedRun.stop_reason ?? "", /A memory this round looked up was taken back/);
-        assert.match(round.stop_reason ?? "", /因中断结束，已核实的操作都保留/);
+        assert.equal(failedRun.stop_category, "interrupted");
+        assert.equal(round.stop_reason, readWorkbenchText("workbench.assistant-stop.interrupted", "zh"));
+        assert.notEqual(round.stop_reason, failedRun.stop_reason, "the public reply keeps the runtime diagnostic private");
         return current;
       }
       assert.notEqual(current.work.state, "failed", JSON.stringify(current));
@@ -202,8 +207,8 @@ test("existing owners: mixed Assistant save keeps candidate/confirmation/unavail
   const f = await ownerFixture(t);
   try {
     const manager = f.person(), original = [PREF, RULE, ONCE, METHOD].join("\n"), input = proposeInput("owner-mixed-rule");
-    await manager.invoke(memoryActions.savePrefs, { scope: "personal", preset: "reviewed" });
-    await manager.invoke(memoryActions.savePrefs, { scope: "project", preset: "reviewed" });
+    await changeMemoryPrefs(manager, { scope: "personal", preset: "reviewed" });
+    await changeMemoryPrefs(manager, { scope: "project", preset: "reviewed" });
     await allowCodingFacts(f);
     const catalog = await f.web.get<{ capabilities: Array<{ capability_id: string }> }>(`/projects/${f.project.project_id}/api/assistant/capabilities`);
     // S-skill-authoring: the Assistant has no write to Skills at all (decision 70): no capability that saves a Skill, keeps its known
@@ -278,7 +283,7 @@ test("existing owners: correction reports partial success, refuses revoked memor
   const f = await ownerFixture(t);
   try {
     const manager = f.person();
-    await manager.invoke(memoryActions.savePrefs, { scope: "project", preset: "reviewed" });
+    await changeMemoryPrefs(manager, { scope: "project", preset: "reviewed" });
     await allowCodingFacts(f);
     const classification = { scenes: ["common"], lifecycle: "long-term" as const };
     const background = await manager.invoke(memoryActions.write, { kind: "fact", text: OLD_BACKGROUND, classification });
@@ -319,6 +324,18 @@ test("existing owners: correction reports partial success, refuses revoked memor
     ], { expected_failure: "memory-taken-back" });
     assertRevokedWindow();
     const raw = partial.failedRun; assert.ok(raw);
+    // Re-read the same failed round in the viewer's language without resuming it.
+    const original = partial.view.rounds.at(-1)!;
+    for (const locale of ["en", "ja"] as const) {
+      const result = await f.call<AssistantWorkView>(f.project.project_id, `/api/assistant/works/${partial.view.work.work_id}`, undefined, locale);
+      assert.equal(result.status, 200);
+      const stopped = result.body.rounds.at(-1); assert.ok(stopped);
+      assert.equal(stopped.run_id, original.run_id);
+      assert.equal(stopped.phase, "failed");
+      assert.equal(stopped.stop_reason, readWorkbenchText("workbench.assistant-stop.interrupted", locale));
+      assert.notEqual(stopped.stop_reason, original.stop_reason);
+    }
+    assertRevokedWindow();
     const forget = raw.activity.filter(item => item.name === "forget-memory"), remember = raw.activity.filter(item => item.name === "remember");
     assert.equal(forget.length, 1); assert.equal(remember.length, 1);
     assert.equal(forget[0]!.output_truncated, false); assert.ok(forget[0]!.output);

@@ -8,7 +8,7 @@ import test from "node:test";
 import { ActionError, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { BlobSource } from "@molis-ai/molis-work-contracts/platform/asset-ref";
 import { pluginErrors, type PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { homeStores, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
+import { homeStores, seedDemoBoard } from "@molis-ai/molis-work-app-local-host/testing";
 import { codePackageServices, servicesCode, type StartedPackage } from "./fixtures/code-package-services.js";
 import { ownerFilesProbe, ownerFilesProject } from "./fixtures/plugin-owner-files.js";
 

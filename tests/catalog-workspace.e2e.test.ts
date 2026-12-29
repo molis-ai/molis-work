@@ -190,6 +190,23 @@ test("CUI-07: replay coalesces bursts, closes inline Markdown once and leaves th
   await waitFor(`${log}.scrollHeight - ${log}.clientHeight - ${log}.scrollTop <= 1 && document.querySelector('[data-catalog-latest]').hidden`);
 
   await navigate(() => command("Page.navigate", { url: `${origin}/__ui/catalog?chapter=feedback&lang=zh#platform-feedback` }, sessionId));
+  await show("#platform-feedback", "[data-fb-autosave-input]");
+  const draft = " · 展览清单 442";
+  const value = "document.querySelector('[data-fb-autosave-input]').value";
+  const status = "document.querySelector('[data-fb-autosave-status]')";
+  const retry = "document.querySelector('[data-fb-autosave-retry]')";
+  await click("[data-fb-autosave-fail]");
+  await click("[data-fb-autosave-input]");
+  await command("Input.insertText", { text: draft }, sessionId);
+  const edited = await evaluate<string>(value);
+  assert.ok(edited.includes(draft));
+  await waitFor(`${retry}.checkVisibility() && ${status}.dataset.autosaveState === 'error'`);
+  assert.equal(await evaluate(value), edited);
+  await click("[data-fb-autosave-fail]");
+  await click("[data-fb-autosave-retry]");
+  await waitFor(`${status}.dataset.autosaveState === 'saved' && !${retry}.checkVisibility()`);
+  assert.equal(await evaluate(value), edited);
+
   await show("#platform-feedback", "[data-fb-ring-next]");
   await waitFor("document.querySelector('[data-fb-ring-demo] [data-ring-segments] path')");
   await evaluate("window.originalRing = document.querySelector('[data-fb-ring-demo] [data-ring-segments] path')");
@@ -227,9 +244,9 @@ test("The developer board draws the owners' row examples in the browser, includi
       const doc = ${rows}, count = selector => [...doc.querySelectorAll(selector)].filter(e => e.checkVisibility()).length;
       return [count('[data-coding-session]'), count('[data-shelf-item]'), count('[data-shelf-item].is-failed'),
         doc.querySelector('[data-board-specimen=shelf-media] figcaption')?.innerText.includes(${JSON.stringify(read("shelf.board-specimens.media-rows-image-video-audio-failed-result"))}),
-        doc.querySelector('[data-state=running]')?.title, count('[data-change-index]'), doc.querySelector('.mw-diff-rows')?.innerText.includes('readCookie'),
-        doc.querySelector('[data-board-specimen=diff-files] figcaption')?.innerText.includes(${JSON.stringify(read("diff.board.files"))})];
-    })()`), [7, 5, 1, true, read("coding.state.running"), 3, true, true]);
+        [...doc.querySelectorAll('[data-board-specimen=coding-sessions] .mw-rails__label')].map(label => label.firstChild.textContent)[1], count('[data-change-index]'), doc.querySelector('.mw-diff-rows')?.innerText.includes('readCookie'),
+        doc.querySelector('[data-board-specimen=diff-files] figcaption')?.innerText.includes(${JSON.stringify(read("diff.board.files"))}), doc.body.innerText.includes(${JSON.stringify(read("common.text.unavailable"))})];
+    })()`), [7, 5, 1, true, read("coding.home.under-way"), 3, true, true, false]);
   };
   await shown("zh", "白板照片.png");
   await choose("lang", "en");

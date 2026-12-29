@@ -39,7 +39,8 @@ const read = <O>() => <const S extends ActionSchema>(capability_id: string, titl
 
 const command = <O>() => <const S extends ActionSchema>(capability_id: string, title: string, description: string, input: S, output: ActionSchema) => {
   return createActionDefinition<InferActionInput<S>, O>(capability_id, "local_write", { title, description, scheduling: "concurrent",
-    audiences: ["user", "workflow"], permissions: ["feed:read", "feed:write", "inbox:write"], subject_kinds: ["feed_item"], input_schema: input, output_schema: output });
+    invalidates: ["self", "search", "home", "mainline"],
+    audiences: ["user", "workflow"], permissions: ["feed:read", "feed:write", "inbox:write"], subject_kinds: ["feed_item"], input_subject: { id: "item_id" }, input_schema: input, output_schema: output });
 };
 
 export const feedInboxActions = {

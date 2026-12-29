@@ -3,11 +3,11 @@ import test from "node:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { agentQuestionHtml, QUESTION_CARD_TYPES, hostReferenceKinds, questionErrors } from "@molis-ai/molis-work-app-local-host";
+import { agentQuestionHtml, QUESTION_CARD_TYPES, hostReferenceKinds, questionErrors } from "@molis-ai/molis-work-app-local-host/testing";
 import { AgentReviewQueue, createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentPendingQuestion, AgentQuestion } from "@molis-ai/molis-work-contracts/services/agent-interaction";
-import { questionAnswer } from "@molis-ai/molis-work-plugin-sdk";
+import { questionAnswer, questionProblems } from "@molis-ai/molis-work-plugin-sdk";
 import { cogniaModelResponse, cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 import { chinesePagePacks, pageTextForPacks, withPagePacks } from "./fixtures/page-text-packs.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
@@ -22,7 +22,7 @@ const ASKED = { why: "约下周的复盘会", questions: [
   { id: "title", type: "text", prompt: "会议标题", maxLength: 2 },
   { id: "minutes", type: "number", prompt: "时长", min: 15, max: 120, integer: true, unit: "分钟" },
   { id: "due", type: "date", prompt: "截止日期", required: false },
-  { id: "at", type: "datetime", prompt: "开会时间", min: "2026-10-19T09:00+08:00" },
+  { id: "at", type: "datetime", prompt: "开会时间", min: "2026-10-19T09:00:00.000000001+08:00" },
 ] };
 
 type Tool = { name: string; input_schema: { properties: { questions: { items: { properties: Record<string, { enum?: string[] }> } } } } };
@@ -77,6 +77,14 @@ test("AC-11 AC-27-1 AC-27-3 AC-27-5 AC-27-6: the model is offered the six types,
     return problems as Parameters<typeof questionErrors>[0];
   };
   const good = { t0: "Q4 发布复盘" + "计划".repeat(1500) + "长答案末尾", n1: "45", d2: "", w3: { date: "2026-10-23", time: "15:00" } };
+  // The card sends whole minutes. This one is still a nanosecond before the minimum the model set.
+  const [date, time] = localStamp("2026-10-19T09:00+08:00").split(" ");
+  const early = { ...good, w3: { date, time } };
+  const tooEarly = await refused(early);
+  assert.deepEqual(tooEarly, [{ question: 3, id: "at", reason: "too-early" }]);
+  const parsed = questionAnswer(early);
+  assert.ok(parsed && "answers" in parsed);
+  assert.deepEqual(questionProblems(questions, parsed.answers), tooEarly, "the same answer in a plugin without a run");
   // The field name only says how a value is read: a number sent under a text field's name is still the Runtime's to judge.
   const { n1, ...renamed } = good;
   assert.deepEqual(await refused({ ...renamed, t1: n1 }), [{ question: 1, id: "minutes", reason: "not-a-number" }], "a number question sent as text is refused, not taken");
@@ -149,9 +157,9 @@ test("AC-27-2 AC-27-6: the shared card draws words, numbers, dates and a date an
   assert.match(blank, /<span class="mw-ix-clock"><input[^>]*mw-ix-time[\s\S]*?<span class="mw-ix-zone">[^<]*UTC[+-]\d/, "the zone sits once, right after the time");
   assert.doesNotMatch(blank, /按你本机时区/);
   assert.deepEqual(questionErrors([{ question: 2, reason: "bad-date" }, { question: 3, reason: "bad-date" }, { question: 1, reason: "not-an-integer" }], say, question.questions),
-    { d2: "请按 2026-10-23 这样的格式填日期", w3: "请填日期和时刻，例如 2026-10-23 15:00", n1: "请填整数" });
+    { d2: "请按 2026-10-23 格式输入日期", w3: "请输入日期和时间，例如 2026-10-23 15:00", n1: "请输入整数" });
   assert.deepEqual(questionErrors([{ question: 1, reason: "too-small" }], say, question.questions), { n1: "不能小于 15 分钟" }, "AC-27-6: a limit is named in the question's unit");
-  assert.deepEqual(questionErrors([{ question: 1, reason: "too-large" }], say), { q1: "这个数太大了" }, "without the questions, the reason alone");
+  assert.deepEqual(questionErrors([{ question: 1, reason: "too-large" }], say), { q1: "数值过大" }, "without the questions, the reason alone");
 });
 
 // T2 (AC-28-1): the model is told which kinds of object it may ask for, as an enum of the kinds the Host's plugins list and read
@@ -166,7 +174,7 @@ test("AC-28-1: the ask-user schema names the Home's readable kinds, and a questi
     return bodies.length === 1 ? cogniaScriptedResponse({ name: "ask-user", input: guessed }) : cogniaModelResponse("这类对象没有，我换一种问法。");
   });
   const kinds = hostReferenceKinds();
-  assert.ok(kinds.some(entry => entry.kind === "goal" && entry.title === "目标") && kinds.some(entry => entry.kind === "cognia_material"), "the kinds come from the plugins' search sources");
+  assert.ok(kinds.some(entry => entry.kind === "goal" && entry.title === "Goal") && kinds.some(entry => entry.kind === "cognia_material"), "the kinds come from the plugins' search sources");
   const adapter = await createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards, app: { appId: "fb85ff39-d255-4f20-bcce-39b79424f933", appVersion: "1.0.0" },
     storageRoot: join(home, "sdk"), questionTypes: QUESTION_CARD_TYPES, referenceKinds: kinds, reviewQueue: new AgentReviewQueue({ permissions: testPermissionService() }),
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }),

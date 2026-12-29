@@ -1,4 +1,5 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { spaceName } from "../personal-space.js";
 import { randomUUID } from "node:crypto";
 import { createReadStream, fstatSync, openSync } from "node:fs";
 import { rm } from "node:fs/promises";
@@ -29,25 +30,17 @@ import { responseAbortSignal } from "../web-entry-actions.js";
 import { receivingAttachment } from "@molis-ai/molis-work-service-materials";
 import { markSyncUnchanged, readLocalWebBody, sendLocalWebJson } from "../web-http.js";
 import { assistantActionPolicies, changeAssistantActionPolicy } from "./assistant-action-policy.js";
-import { ASSISTANT_AGENT, ASSISTANT_ROLE_ID } from "./assistant-agent.js";
-import { assistantErrors } from "./assistant-errors.js";
+import { ASSISTANT_AGENT, ASSISTANT_ROLE_ID, assistantErrors, checkDelivery, assistantThreadActions, identity, assistantContributions, ownerOf, workPartition, workReference, assistantSettingActions, assistantSettingOwner, createQuestionDrafts, type AssistantStore, type QuestionDraftStore } from "@molis-ai/molis-work-service-assistant";
 import type { AssistantHttpPorts, assistantServiceFor } from "./assistant-http.js";
-import { checkDelivery } from "./assistant-inputs.js";
-import { assistantThreadActions } from "./assistant-line-actions.js";
-import { identity } from "./assistant-relations.js";
-import { assistantContributions } from "./assistant-round-actions.js";
-import { ownerOf, workPartition, workReference } from "./assistant-service-shared.js";
-import { assistantSettingActions, assistantSettingOwner } from "./assistant-setting-records.js";
-import { AssistantQuestionDrafts, type AssistantStore } from "./assistant-store.js";
 import { followAssistantWork, readableWorkPartitions, withAssistantPageRead, withAssistantWork } from "./assistant-stream.js";
-import { drawAssistantReply, drawAssistantRounds } from "./assistant-view-html.js";
-import { assistantConnectionCard } from "./assistant-work-connections.js";
+import { drawAssistantReply, drawAssistantRounds, assistantCardHtml } from "./assistant-view-html.js";
+import { assistantConnectionCard } from "./assistant-connection-card.js";
 
 export const WEB_ACTOR = LOCAL_PERSON_ACTOR_ID;
 export const memoryActions = pinProvider(memoryContract, MEMORY_PROVIDER_ID);
 const key = (object: ActionSubject) => JSON.stringify([object.kind, object.id]);
 const changed = () => new ActionError("actions.provider_changed", "Conversation reference changed", { text_key: "workbench.assistant.error.conversation-changed" });
-export const questionDrafts = (store: AssistantStore) => new AssistantQuestionDrafts({ store, actorId: WEB_ACTOR });
+export const questionDrafts = (store: AssistantStore): QuestionDraftStore => createQuestionDrafts(store, WEB_ACTOR);
 
 type ScopedPorts = AssistantHttpPorts & { projectRef?: LocalHostProjectReference };
 type WorkControl = { signal: AbortSignal; assertCurrent(): void };
@@ -157,7 +150,7 @@ async function handleTopLevelRoute(ctx: RouteContext): Promise<NativePluginJsonR
   }
   if (method === "GET" && parts.length === 1 && parts[0] === "overview-places") {
     policyControl.assertCurrent();
-    return { status: 200, body: { places: (await ports.localHost.partitions()).map(place => ({ project_id: place.project_id, display_name: place.display_name })) } };
+    return { status: 200, body: { places: (await ports.localHost.partitions()).map(place => ({ project_id: place.project_id, display_name: spaceName(place) })) } };
   }
   const sessionCurrent = captureWebSessionAuthority();
   const retainedAssertCurrent = () => {
@@ -182,7 +175,7 @@ async function handleTopLevelRoute(ctx: RouteContext): Promise<NativePluginJsonR
       if (!allowed.has(work.scope.project_id)) continue;
       const match = await withAssistantWork(response, ports, store, work.work_id, work.scope.project_id,
         policyControl.assertCurrent, service.continuations.signal, "read",
-        control => service.reads.matchesConversation(work, query, service.dispatcher, control.assertCurrent));
+        control => service.reads.matchesConversation(work, query, control.assertCurrent));
       if (match) matches.push(work);
     }
     policyControl.assertCurrent();
@@ -220,9 +213,11 @@ async function handleCollectionRoute(ctx: RouteContext): Promise<NativePluginJso
     const read = async () => ({ status: 200, body: { catalog: await service.characters(work, ports.projectRef), role_tools } });
     return work ? inWork(work, ports.projectRef?.project_id, read) : read();
   }
-  // The plugins that can carry a work here: the person picks one for a new work, or hands an open one over.
-  if (method === "GET" && parts.length === 1 && parts[0] === "executors") {
-    return { status: 200, body: { executors: await service.dispatcher.executors(await pagePartition()) } };
+  // Whom @ can name here: the roles and plugins the Assistant can hand a part to.
+  if (method === "GET" && parts.length === 1 && parts[0] === "names") {
+    const work = url.searchParams.get("work") ?? undefined;
+    const read = async () => ({ status: 200, body: await service.nameable(work, ports.projectRef) });
+    return work ? inWork(work, ports.projectRef?.project_id, read) : read();
   }
   // The panel's own writes (send, a card a page prepared, an attachment, a follow-up) are actions behind its door (B9).
   if (method === "POST" && parts[0] !== "works") {
@@ -462,7 +457,7 @@ function writeDrawn(ports: AssistantHttpPorts, serviceFor: typeof assistantServi
 
 function drawWork(ports: AssistantHttpPorts, serviceFor: typeof assistantServiceFor, body: unknown) {
   const { service, store } = serviceFor(ports);
-  drawAssistantReply(body, { say: readText, card: card => service.offers.html(card, readText),
+  drawAssistantReply(body, { say: readText, card: card => assistantCardHtml(card, readText, service.offers.timeZone),
     drafts: workId => { try { return questionDrafts(store).read(workId); } catch (error) {
       if (!(error instanceof ActionError && error.code === "assistant.not_found")) hostLog.warn("assistant", "question_drafts_read_failed", error);
       return {};
@@ -492,6 +487,8 @@ function conversationSource(store: AssistantStore, workId: string, projectId: st
     for (const round of store.rounds(workId))
       for (const material of round.materials) if (material.object)
         include(material.object, [round.run_id, material.material_id, material.object.version]);
+    // What a card of several things shows is this conversation's too, and what its figures are about: the round read it for the person, and they look at it from there.
+    for (const card of store.workCards(workId)) for (const item of card.items) if (item.kind !== "action" && item.subject) include(item.subject, [card.card_id]);
     const subjects = [...unique.values()];
     // The conversation draws each of them where it belongs (decision 120): here every one is a name that can be looked at, placed or handed over.
     const request = { slot: { kind: "conversation" }, subjects,

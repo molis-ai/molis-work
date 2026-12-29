@@ -1,8 +1,8 @@
 import type { DeepReadonly, InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
-import { PAGE_REQUEST_PROPERTIES, type Page, type PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
+import { PAGE_REQUEST_PROPERTIES, pageSize as contractPageSize, type Page, type PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { recurrenceRuleSchema } from "@molis-ai/molis-work-contracts/platform/recurrence";
 import { OWNED_TEXT_REF_SCHEMA } from "@molis-ai/molis-work-contracts/platform/ui";
-import { OFFSET_TIMESTAMP_FORMAT, arraySchema as array, defineErrorCodes, finishMappedPage, isIsoTimestamp, nullableSchema as nullable, objectSchema as object, pageOutputSchema, parseJsonTupleCursor } from "@molis-ai/molis-work-plugin-sdk";
+import { OFFSET_TIMESTAMP_FORMAT, arraySchema as array, defineErrorCodes, finishMappedPage, isCalendarDate, isIsoTimestamp, nullableSchema as nullable, objectSchema as object, pageOutputSchema, parseJsonTupleCursor } from "@molis-ai/molis-work-plugin-sdk";
 
 /**
  * Todo's own error codes, every one `todo.<reason>`. The kind is the sort of failure; the Host's edge turns it into the status
@@ -22,15 +22,11 @@ export const todoModelRequired = () => ({
 } as const);
 
 /** Calendar dates are YYYY-MM-DD in the person's own time zone (this computer's). */
-const DATE = /^\d{4}-\d{2}-\d{2}$/u;
 const TIME = /^(?:[01]\d|2[0-3]):[0-5]\d$/u;
 const OFFSET = /(?:Z|[+-]\d{2}:?\d{2})$/u;
 
 export function isTodoDate(value: unknown): value is string {
-  if (typeof value !== "string" || !DATE.test(value)) return false;
-  const [year, month, day] = value.split("-").map(Number) as [number, number, number];
-  const date = new Date(Date.UTC(year, month - 1, day));
-  return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
+  return isCalendarDate(value);
 }
 
 export function isTodoTime(value: unknown): value is string {
@@ -50,7 +46,7 @@ export const pageOutput = (item: object) => pageOutputSchema(item);
 
 /** Read a page plus one lookahead row. Fifty is Todo's default, not a collection limit. */
 export function pageSize(request: PageRequest): number {
-  return Math.min(request.page_size ?? 50, Number.MAX_SAFE_INTEGER - 1);
+  return contractPageSize(request.page_size, 50);
 }
 
 export function cursorKey(request: PageRequest, length?: number): string[] | null {
@@ -74,8 +70,8 @@ export const instant = { ...text, minLength: 10, maxLength: 40 } as const;
 export const revision = { type: "integer", minimum: 1 } as const;
 /** A choice each value of which has the name a person reads (cards show the name and send the value), in Todo's own words where it is given one. */
 export const choices = <const V extends string>(entries: readonly (readonly [V, string, title_text?: { readonly key: string }])[], title?: string) => ({ oneOf: entries.map(([value, name, title_text]) => ({ const: value, title: name, ...(title_text ? { title_text } : {}) })), ...(title ? { title } : {}) });
-export const status = choices([["open", "Open", { key: "todo.status.open" }], ["doing", "In progress", { key: "todo.status.doing" }], ["waiting", "Waiting", { key: "todo.status.waiting" }],
-  ["done", "Done", { key: "todo.status.done" }], ["cancelled", "Cancelled", { key: "todo.status.cancelled" }]], "Status");
+export const status = choices([["open", "Not started", { key: "todo.status.open" }], ["doing", "In progress", { key: "todo.status.doing" }], ["waiting", "Waiting on others", { key: "todo.status.waiting" }],
+  ["done", "Completed", { key: "todo.status.done" }], ["cancelled", "Canceled", { key: "todo.status.cancelled" }]], "Status");
 export const subject = object({ kind: { ...id, maxLength: 80 }, id });
 export const open = object({ surface: { ...text, pattern: "^[a-z0-9_-]{1,40}$" }, id });
 const contact = object({ channel: { const: "email" }, address: { ...text, minLength: 1 } });
@@ -83,7 +79,7 @@ export const waiting = object({ who: text, what: text, contact: nullable(contact
 export const repeat = object({ rule: recurrenceRuleSchema, start: date, on: date, remind: nullable(object({ days: { type: "integer" }, time })) });
 /** What a caller may say about a wait. What it leaves out stays as it was while the name does; when they were nudged is Todo's own record. */
 const waitingInput = object({ who: { ...text, title: "Waiting on", title_text: { key: "todo.field.waiting-who" }, description: "The person’s name as the source or the person gives it." }, what: { ...text, title: "Waiting for", title_text: { key: "todo.field.waiting-what" } },
-  follow_up_on: { ...nullable(date), title: "Follow up on", title_text: { key: "todo.field.follow-up" }, description: "The day to follow up. While it is still waiting then, the person is notified at nine that morning, apart from any remind_at." },
+  follow_up_on: { ...nullable(date), title: "Follow-up date", title_text: { key: "todo.field.follow-up" }, description: "The day to follow up. While it is still waiting then, the person is notified at nine that morning, apart from any remind_at." },
   contact: { ...nullable(contact), title: "Their email address", title_text: { key: "todo.field.address" }, description: "Their email address, only when the source states it. Never guess one." },
   since: { ...date, title: "Asked on", title_text: { key: "todo.field.since" }, description: "The day they were asked. Omit it when they are asked today." } }, ["who", "what", "follow_up_on"]);
 export const provenance = { plugin_id: id, label_ref: OWNED_TEXT_REF_SCHEMA } as const;

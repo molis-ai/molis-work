@@ -3,7 +3,6 @@ import { bindBox } from "./box.js";
 import { bindLines } from "./lines.js";
 import { installAnchoredMenu } from "@molis-ai/molis-work-design-system/browser";
 import type { SettingsPage } from "../elements.js";
-import { bindJudgmentModel } from "../judgment-model.js";
 import { mount as mountWebSearch } from "../web-search.js";
 import { bindAccounts, bindSwitching } from "./accounts.js";
 import { bindAuthorization, createConnectionPage, type Connected, type ConnectionPage, type Field, type Notice } from "./page.js";
@@ -273,37 +272,38 @@ export function mount(box: HTMLElement, page: SettingsPage) {
   bindTools(context);
   const { click, openService, perform, api, output, recheck, recalled, remember, noticeKey, stateKey, reload, panelFor, glue, reveal, expand } = context;
   installAnchoredMenu();
-  bindLines(context);
+  const bindingChanged = bindLines(context);
   bindBox(context);
-  bindJudgmentModel(box, () => context.readPage(""));
   mountWebSearch(box.querySelector<HTMLElement>("[data-web-search-settings]"), (id, service, message) => context.reload(service, { id, message }));
-  click("[data-connector-open]", (button) => {
-    button.closest("dialog")?.close();
-    openService(button.dataset.connectorOpen!);
-  });
   const slots = box.querySelector<HTMLElement>("[data-plugin-slots]");
   slots?.querySelectorAll<HTMLSelectElement>("[data-plugin-slot-account]").forEach((select) =>
     select.addEventListener("change", () => {
       const row = select.closest<HTMLElement>("[data-plugin-slot]")!;
       const result = row.querySelector<HTMLElement>("[data-plugin-slot-result]")!;
-      perform(
+      const choice = select.selectedOptions[0];
+      if (select.disabled || !choice || choice.value === select.dataset.saved || choice.disabled) return;
+      const account = choice.value || null;
+      result.hidden = true;
+      void perform(
         select,
         result,
         async () => {
-          await api(slots.dataset.pluginSlots!, { ...JSON.parse(row.dataset.pluginSlot!), connection_id: select.value || null });
-          select.dataset.saved = select.value;
-          const reconnect = select.selectedOptions[0]?.hasAttribute("data-needs-reconnect");
-          select.querySelectorAll<HTMLOptionElement>("[data-needs-reconnect]").forEach((option) => { option.disabled = option.value !== select.value; });
+          await api(slots.dataset.pluginSlots!, { ...JSON.parse(row.dataset.pluginSlot!), connection_id: account });
+          bindingChanged(select.dataset.saved);
+          bindingChanged(account);
+          select.dataset.saved = choice.value;
+          // Only the original selection can need reconnection. Once replaced or cleared, it cannot be chosen again.
+          select.querySelectorAll<HTMLOptionElement>("[data-needs-reconnect]").forEach(option => { option.disabled = true; });
+          const connect = row.querySelector<HTMLElement>("[data-connector-open]");
+          if (connect) connect.hidden = [...select.options].some(option => option.value && !option.disabled);
           output(
             result,
             globalThis.t.text(
-              reconnect
-                ? "workbench.connectors-settings.binding-saved-reconnect-account-confirm-its-site-before"
-                : select.value
-                  ? "workbench.connectors-settings.saved-plugin-s-requests-now-use-account"
-                  : "tenant" in select.dataset
-                    ? "workbench.connectors-settings.removed-plugin-can-no-longer-send-requests-service"
-                    : "workbench.connectors-settings.removed-plugin-s-requests-now-carry-no-credentials",
+              account
+                ? "workbench.connectors-settings.saved-plugin-s-requests-now-use-account"
+                : "tenant" in select.dataset
+                  ? "workbench.connectors-settings.removed-plugin-can-no-longer-send-requests-service"
+                  : "workbench.connectors-settings.removed-plugin-s-requests-now-carry-no-credentials",
             ),
           );
         },
@@ -334,6 +334,7 @@ export function mount(box: HTMLElement, page: SettingsPage) {
       if (!offered) requestAnimationFrame(() => { reveal(feedback); feedback.focus?.({ preventScroll: true }); });
     } else {
       // Back on the page: the line says how things stand now, so the result is only announced and the line shown.
+      context.leaveService();
       window.molisToast?.(notice.message);
       const line = box.querySelector<HTMLElement>(notice.id ? '[data-connection-line="' + CSS.escape(notice.id) + '"]' : '[data-line-service="' + CSS.escape(notice.service) + '"]');
       reveal(line);

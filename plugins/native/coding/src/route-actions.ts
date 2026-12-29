@@ -2,7 +2,7 @@ import { MATERIAL_NOTICE_OFFSETS_SCHEMA } from "@molis-ai/molis-work-contracts/p
 import { AGENT_TEXT_MATERIAL_ID_CHARS } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { CODING_PLUGIN_ID } from "./contract.js";
 import { ARTIFACT_REFERENCE_SCHEMA } from "@molis-ai/molis-work-contracts/modules/artifacts";
-import { objectSchema as closed, createActionDefinition, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
+import { objectSchema as closed, createActionDefinition, type ActionShape, isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import { SUBJECT_REFERENCE_TYPE, SUBJECT_STATE_TYPE, SUBJECT_STATE_INPUT_SCHEMA, SUBJECT_STATE_OUTPUT_SCHEMA, defineSearchEntriesAction, defineSubjectContextAction, type ActionAudience, type ActionDefinition, type ActionSchema, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import { MEMORY_SESSION_BINDING_INPUT_TYPE, MEMORY_SESSION_BINDING_OUTPUT_TYPE } from "@molis-ai/molis-work-contracts/services/memory";
 import { KNOWLEDGE_READ_PERMISSION } from "@molis-ai/molis-work-contracts/services/knowledge";
@@ -16,10 +16,10 @@ import { codingErrors } from "./words.js";
  * its intake (`accepts: [{ kind: "code_root" }]`) and calls this as the person, once the folder is the project's output. Only the person can call it.
  */
 export const codingOnboardingTake = createActionDefinition<InferActionInput<typeof ONBOARDING_CODE_ROOT_TAKE_INPUT_SCHEMA>, OnboardingTakeResult>("coding.onboarding.take", "local_write", { owner_only: true,
-  title: "从上手接手代码文件夹", title_text: { key: "coding.action.onboarding-take.title" },
+  title: "在 Coding 中打开初次设置所选的代码目录", title_text: { key: "coding.action.onboarding-take.title" },
   description: "Hand the code folder chosen during onboarding to Coding by opening a session with its brought-in materials.", description_text: { key: "coding.action.onboarding-take.description" },
   audiences: ["user"], permissions: ["storage:private"], subject_kinds: ["coding_session"],
-  input_schema: ONBOARDING_CODE_ROOT_TAKE_INPUT_SCHEMA, output_schema: ONBOARDING_TAKE_RESULT_SCHEMA,
+  input_schema: ONBOARDING_CODE_ROOT_TAKE_INPUT_SCHEMA, output_schema: ONBOARDING_TAKE_RESULT_SCHEMA, result_subject: { id: "open.item_id" },
   // The platform finds the taker of a code folder by this (contract-design §2.3), naming no plugin.
   intake: { intake_id: "code_root", item_kind: "coding_session", accepts: [{ kind: "code_root" }] },
 });
@@ -39,7 +39,7 @@ export interface CodingDraftResult {
   usage: { input: number; output: number } | null;
 }
 export const codingWriteDraft = createActionDefinition<InferActionInput<typeof DRAFT_INPUT>, CodingDraftResult>("coding.drafts.write", "local_write", { owner_only: true,
-  title: "起草提交说明或会话标题", title_text: { key: "coding.action.drafts-write.title" },
+  title: "起草提交说明或对话标题", title_text: { key: "coding.action.drafts-write.title" },
   description: "Draft a commit message or a session title from the supplied material. No conversation or round is created.",
   description_text: { key: "coding.action.drafts-write.description" },
   // Asked for as the person whose page or call wants the draft, and as Coding itself from its background jobs.
@@ -79,7 +79,7 @@ const ACTION_TEXT = {
   "sessions.create": ["coding.action.sessions-create.title", "coding.action.sessions-create.description"],
   "sessions.binding.read": ["coding.action.sessions-binding-read.title", "coding.action.sessions-binding-read.description"],
   "subject.state": ["coding.action.subject-state.title", "coding.action.subject-state.description"],
-  "writers.remove": ["coding.action.writers-remove.title", "coding.action.writers-remove.description"],
+  "worktrees.remove": ["coding.action.worktrees-remove.title", "coding.action.worktrees-remove.description"],
   "subtasks.conversation": ["coding.action.subtasks-conversation.title", "coding.action.subtasks-conversation.description"],
   "subtasks.wait": ["coding.action.subtasks-wait.title", "coding.action.subtasks-wait.description"],
   "subtasks.request": ["coding.action.subtasks-request.title", "coding.action.subtasks-request.description"],
@@ -111,7 +111,9 @@ const define = <O>() => <const S extends ActionSchema>(name: keyof typeof ACTION
   permissions: readonly string[], audiences: readonly ActionAudience[], execution?: ActionDefinition["action"]["execution"], scheduling?: "concurrent") =>
   createActionDefinition<InferActionInput<S>, O>(`coding.${name}`, operation, { owner_only: true, title, title_text: { key: ACTION_TEXT[name][0] }, description, description_text: { key: ACTION_TEXT[name][1] }, ...(execution ? { execution } : {}), ...(scheduling ? { scheduling } : {}),
     audiences, permissions, subject_kinds: ["coding_session"], input_schema: input, output_schema: result,
-    ...(operation === "query" && (input.properties as Readonly<Record<string, unknown>> | undefined)?.session_id ? { input_subject: { id: "session_id" } } : {}) });
+    ...([input, ...(input.oneOf as readonly ActionSchema[] | undefined) ?? []].some(one => (one.properties as Readonly<Record<string, unknown>> | undefined)?.session_id) ? { input_subject: { id: "session_id" } } : {}) });
+/** It acts on a folder of the project and on no session. */
+const aboutNoSession = <I, O>(definition: ActionDefinition<I, O>): ActionDefinition<I, O> => ({ ...definition, action: { ...definition.action, result_subject: false } });
 function withActionText<I, O>(definition: ActionDefinition<I, O>, description: string, titleKey: string, descriptionKey: string): ActionDefinition<Readonly<I>, O> {
   return {
     capability_id: definition.capability_id,
@@ -119,7 +121,7 @@ function withActionText<I, O>(definition: ActionDefinition<I, O>, description: s
     action: { ...definition.action, owner_only: true, description, title_text: { key: titleKey }, description_text: { key: descriptionKey } },
   };
 }
-const body = (request: PluginRouteRequest) => request.body && typeof request.body === "object" && !Array.isArray(request.body) ? request.body as Record<string, unknown> : {};
+const body = (request: PluginRouteRequest) => isRecord(request.body) ? request.body : {};
 const params = (input: InferActionInput<typeof sessionInput> & Partial<InferActionInput<typeof roundInput>>) =>
   ({ sessionId: input.session_id, ...(typeof input.run_id === "string" ? { runId: input.run_id } : {}) });
 const without = <I extends Record<string, unknown>>(input: I, key: keyof I) =>
@@ -139,14 +141,14 @@ const fromRequest = (request: PluginRouteRequest, keys: readonly string[] = []):
     return [[key, NUMERIC_QUERY_KEYS.has(key) && raw !== "" ? Number(raw) : raw]];
   })) });
 
-const sessionRecord = closed({ project_id: id, session_id: id, title: { type: "string" }, untitled: { type: "boolean" }, delegated: { type: "boolean" }, state: { type: "string" }, archived: { type: "boolean" },
+const sessionRecord = closed({ project_id: id, session_id: id, title: { type: "string" }, untitled: { type: "boolean" }, state: { type: "string" }, archived: { type: "boolean" },
   goal_id: { type: ["string", "null"] }, runtime_id: id, runtime_session_id: { type: ["string", "null"] }, created_at: { type: "string" }, updated_at: { type: "string" },
   execution_state: { enum: ["active", "archived", null] } });
-const listSessions = define<unknown>()("sessions.list", "浏览编码会话", "Browse active or archived coding sessions page by page without reading run content.",
+const listSessions = define<unknown>()("sessions.list", "浏览 Coding 对话", "Browse active or archived coding sessions page by page without reading run content.",
   "query",
   closed({ archived: { type: "boolean" }, page_size: { type: "integer", minimum: 1 }, cursor: { type: ["string", "null"], minLength: 1, maxLength: 4096 } }, ["archived"]), ["artifact:read"], LOCAL);
 
-const createSession = define<unknown>()("sessions.create", "新建编码会话",
+const createSession = define<unknown>()("sessions.create", "新建 Coding 对话",
   "Create a coding session. The first model call occurs when a turn starts.",
   "local_write", closed({ title: { type: "string" } }, []), ["storage:private"], READS);
 export const codingCreateSessionAction = { ...createSession, action: { ...createSession.action,
@@ -157,13 +159,13 @@ export const codingCreateSessionAction = { ...createSession, action: { ...create
   }) }), // No version: a session goes on, so what it says later is not somebody else's change to what was made.
   result_subject: { id: "session.session_id" },
   // The overview's 「从哪开始」 (contract-design §2.4): a blank session, in the words the home showed for it.
-  intake: { intake_id: "session", item_kind: "coding_session", title: "编码会话", title_text: { key: "coding.intake.session.title" }, verb: "新建编码会话", describe: "一个新的编码会话：在本机代码文件夹里分几轮完成编码任务",
-    accepts: [], examples: [], start: { title: "新建编码会话", title_text: { key: "coding.action.sessions-create.title" }, hint: "新建一个编码会话；第一轮任务开始前不会调用模型", hint_text: { key: "coding.action.sessions-create.description" } } } } };
+  intake: { intake_id: "session", item_kind: "coding_session", title: "Coding 对话", title_text: { key: "coding.intake.session.title" }, verb: "新建 Coding 对话", describe: "一个新的 Coding 对话：在本机代码文件夹里分几轮完成编码任务",
+    accepts: [], examples: [], start: { title: "新建 Coding 对话", title_text: { key: "coding.action.sessions-create.title" }, hint: "新建一个 Coding 对话；第一轮任务开始前不会调用模型", hint_text: { key: "coding.action.sessions-create.description" } } } } };
 
-const sessionBinding = define<unknown>()("sessions.binding.read", "读取会话的执行绑定",
+const sessionBinding = define<unknown>()("sessions.binding.read", "读取对话的执行绑定",
   "Read only the session's original execution reference and archive state without reading content or starting a run.",
   "query", sessionInput, ["artifact:read"], LOCAL);
-const subjectState = define<unknown>()("subject.state", "编码会话的当前可见状态",
+const subjectState = define<unknown>()("subject.state", "Coding 对话的当前可见状态",
   "Check only whether the session is archived or no longer exists without reading its content.",
   "query", SUBJECT_STATE_INPUT_SCHEMA, ["artifact:read"], READS);
 
@@ -177,9 +179,9 @@ const excerptReader = withActionText(defineSubjectContextAction("coding.excerpts
 
 /** Coding's business surface: the Runtime instance redeems these, and the matching routes only forward to them. */
 export const codingRouteActions: Readonly<Record<string, { definition: ActionDefinition<Record<string, unknown>, unknown> } & Translate<Record<string, unknown>>>> = {
-  "coding.remove-writer-directory": entry(define<unknown>()("writers.remove", "移除独立工作树", "Request review before removing an independent worktree. Removal discards uncommitted changes and preserves the branch and its commits.",
+  "coding.remove-worktree": entry(aboutNoSession(define<unknown>()("worktrees.remove", "移除独立工作树", "Request review before removing an independent worktree. Removal discards uncommitted changes and preserves the branch and its commits.",
       "local_write",
-      closed({ workspace_id: id, worktree_id: id, operation_id: id }), ["workspace:read", "vcs:run"], LOCAL), {
+      closed({ workspace_id: id, worktree_id: id, operation_id: id }), ["workspace:read", "vcs:run"], LOCAL)), {
     toInput: request => ({ workspace_id: request.params.workspaceId, worktree_id: request.params.worktreeId, operation_id: body(request).operation_id }),
     toRequest: input => ({ method: "POST", params: { workspaceId: input.workspace_id, worktreeId: input.worktree_id }, query: {}, body: { operation_id: input.operation_id } }) }),
   "coding.read-subtask-conversation": entry(define<unknown>()("subtasks.conversation", "Read child conversation", "Read the sub-task's original conversation history and exact execution binding.",
@@ -209,7 +211,7 @@ export const codingRouteActions: Readonly<Record<string, { definition: ActionDef
     toInput: request => ({ subject_id: request.params.sessionId, ...subjectRange(request) }),
     toRequest: input => ({ method: "GET", params: { sessionId: input.subject_id }, query: query(input, ["cursor", "page_size"]), body: {} }) }),
   // System search: every session of the project by version; its text is read back through `coding.subject`.
-  "coding.search-entries": entry(withActionText(defineSearchEntriesAction("coding.search.entries", [{ kind: "coding_session", title: "编码会话", surface: CODING_PLUGIN_ID, glyph: "code", watchable: true }], "coding sessions", ["artifact:read"]),
+  "coding.search-entries": entry(withActionText(defineSearchEntriesAction("coding.search.entries", [{ kind: "coding_session", title: "Coding session", title_text: { key: "coding.intake.session.title" }, surface: CODING_PLUGIN_ID, glyph: "code", watchable: true }], "coding sessions", ["artifact:read"]),
       "List versioned coding session index entries for this project. Full content is read separately.", "coding.action.search-entries.title", "coding.action.search-entries.description"), {
     toInput: request => ({ cursor: typeof request.query.cursor === "string" && request.query.cursor ? request.query.cursor : null, limit: Number(request.query.limit ?? 500) }),
     toRequest: input => ({ method: "GET", params: {}, query: query(input, ["cursor", "limit"]), body: {} }) }),
@@ -222,33 +224,33 @@ export const codingRouteActions: Readonly<Record<string, { definition: ActionDef
     toInput: request => fromRequest(request, ["workspace_id"]), toRequest: input => ({ method: "GET", params: {}, query: query(input, ["workspace_id"]), body: {} }) }),
   "coding.create-session": entry(codingCreateSessionAction, {
     toInput: request => body(request).title === undefined ? {} : { title: body(request).title }, toRequest: input => ({ method: "POST", params: {}, query: {}, body: input }) }),
-  "coding.read-session": entry(define<unknown>()("sessions.read", "读取编码会话", "Read a session, its recent turns, and drafts, with an optional window limiting full turn details.",
+  "coding.read-session": entry(define<unknown>()("sessions.read", "读取 Coding 对话", "Read a session, its recent turns, and drafts, with an optional window limiting full turn details.",
       "query",
       closed({ ...session, window: { type: "integer", minimum: 1, maximum: 50 }, known: { type: "string", maxLength: 20_000 }, earlier: { type: "string", maxLength: 200 } }, ["session_id"]), ["artifact:read"], READS), {
     toInput: request => fromRequest(request, ["window", "known", "earlier"]), toRequest: input => ({ method: "GET", params: params(input), query: query(input, ["window", "known", "earlier"]), body: {} }) }),
-  "coding.update-session": entry(define<unknown>()("sessions.update", "修改编码会话", "Rename or archive a session, or update its settings, materials and drafts. A newer draft replaces the old one and returns the previous draft for undo.",
+  "coding.update-session": entry(define<unknown>()("sessions.update", "修改 Coding 对话", "Rename or archive a session, or update its settings, materials and drafts. A newer draft replaces the old one and returns the previous draft for undo.",
       "local_write", open({ ...session, expected_input_revision: { type: "integer", minimum: 0 } }, ["session_id"]), ["storage:private"], LOCAL), {
     toInput: request => ({ ...body(request), session_id: request.params.sessionId }), toRequest: input => ({ method: "PATCH", params: params(input), query: {}, body: without(input, "session_id") }) }),
-  "coding.read-runs": entry(define<unknown>()("runs.list", "编码会话的轮次", "Read earlier turns of a coding session page by page (up to 50 per page). Read-only.",
+  "coding.read-runs": entry(define<unknown>()("runs.list", "Coding 对话的轮次", "Read earlier turns of a coding session page by page (up to 50 per page). Read-only.",
       "query",
       closed({ ...session, before: { type: "integer", minimum: 0 }, history_before: {type:"integer",minimum:0}, limit: { type: "integer", minimum: 1, maximum: 50 } }, ["session_id"]), ["artifact:read"], READS), {
     toInput: request => fromRequest(request, ["before", "history_before", "limit"]), toRequest: input => ({ method: "GET", params: params(input), query: query(input, ["before", "history_before", "limit"]), body: {} }) }),
   "coding.start-run": entry(define<unknown>()("runs.start", "开始一轮编码", "Start a turn in the chosen mode in an authorized workspace. The host checks permissions for each operation and requests review when required.",
       "local_write",
-      open({ ...session, task: { type: "string", description: "The work for this turn. Optional when starting a confirmed plan or replying to a question from the previous turn." }, material_notice_offsets: MATERIAL_NOTICE_OFFSETS_SCHEMA, command_prompt: { const: true }, intent: { enum: ["discuss", "plan", "edit", "execute", "review", "parallel"] }, workspace_id: id, worktree_id: id, provider_id: id, model_id: id }, ["session_id", "intent", "workspace_id", "provider_id", "model_id"]),
+      open({ ...session, task: { type: "string", description: "The work for this turn. Optional when starting a confirmed plan or replying to a question from the previous turn." }, material_notice_offsets: MATERIAL_NOTICE_OFFSETS_SCHEMA, command_prompt: { const: true }, intent: { enum: ["discuss", "plan", "edit", "execute", "review"] }, workspace_id: id, worktree_id: id, provider_id: id, model_id: id }, ["session_id", "intent", "workspace_id", "provider_id", "model_id"]),
       ["artifact:read", "storage:private"], LOCAL, { cost: "metered" }, "concurrent"), {
     toInput: request => ({ ...body(request), session_id: request.params.sessionId }), toRequest: input => {
       // The WorkExecutor invokes the handler in-process. The page cannot claim its answer receipt, choose queue entries or say that somebody else tells of its turn.
       const start = without(input, "session_id");
-      if (start.resume_answer !== undefined || start.queued !== undefined || start.caller_tells !== undefined) throw codingErrors.invalid("Session has no run to verify", { key: "coding.server.no-run-record" });
+      if (start.resume_answer !== undefined || start.queued !== undefined) throw codingErrors.invalid("Session has no run to verify", { key: "coding.server.no-run-record" });
       return { method: "POST", params: params(input), query: {}, body: start };
     } }),
   // A picture pasted into the composer, kept by the platform as this session's attachment (A3); the material service reads only inside an action.
-  "coding.attachments": entry(define<unknown>()("images.keep", "存下一张图片", "Save an image pasted into the composer as a session attachment for the next turn. Supports PNG, JPEG, GIF, and WebP up to 5 MB.",
+  "coding.attachments": entry(define<unknown>()("images.keep", "保存图片附件", "Save an image pasted into the composer as a session attachment for the next turn. Supports PNG, JPEG, GIF, and WebP up to 5 MB.",
       "local_write",
       closed({ ...session, name: { type: "string", minLength: 1 }, data: { type: "string", minLength: 1, maxLength: 7_000_000 } }), ["materials:read"], LOCAL, undefined, "concurrent"), {
     toInput: request => ({ ...body(request), session_id: request.params.sessionId }), toRequest: input => ({ method: "POST", params: params(input), query: {}, body: without(input, "session_id") }) }),
-  "coding.excerpts": entry(define<unknown>()("excerpts.keep", "存下一段摘录", "Keep a passage the person chose elsewhere, with where it came from, as a material for the session's next turn. Nothing is sent and no turn starts.",
+  "coding.excerpts": entry(define<unknown>()("excerpts.keep", "保存摘录", "Keep a passage the person chose elsewhere, with where it came from, as a material for the session's next turn. Nothing is sent and no turn starts.",
       "local_write",
       closed({ ...session, text: { type: "string", minLength: 1, pattern: "\\S" },
         source: closed({ kind: { type: "string", minLength: 1 }, id: { type: "string", minLength: 1 }, title: { type: "string" }, plugin_id: { type: "string" } }, ["kind", "id"]) }),
@@ -258,7 +260,7 @@ export const codingRouteActions: Readonly<Record<string, { definition: ActionDef
   "coding.excerpt": entry({ ...excerptReader, action: { ...excerptReader.action, audiences: ["user", "agent", "plugin"] } }, {
     toInput: request => ({ subject_id: request.params.excerptId, ...subjectRange(request) }),
     toRequest: input => ({ method: "GET", params: { excerptId: input.subject_id }, query: query(input, ["cursor", "page_size"]), body: {} }) }),
-  "coding.round-images": entry(define<unknown>()("images.read", "读取一轮带的图片", "Read back the images sent to the model in a specific turn. Read-only.",
+  "coding.round-images": entry(define<unknown>()("images.read", "读取本轮图片", "Read back the images sent to the model in a specific turn. Read-only.",
       "query",
       roundInput, ["materials:read"], LOCAL, undefined, "concurrent"), {
     toInput: request => fromRequest(request),
@@ -273,7 +275,7 @@ export const codingRouteActions: Readonly<Record<string, { definition: ActionDef
       codingRunControlInput, [], LOCAL), {
     toInput: request => controlInput({ ...body(request), session_id: request.params.sessionId }), toRequest: input => ({ method: "POST", params: params(input), query: {}, body: without(input, "session_id") }) }),
   // Starting a parked round now keeps its follower, a job only a checked command may keep (PG-038).
-  "coding.queued-round": entry(define<unknown>()("runs.queued", "现在开始或放弃等待", "For a queued session, start the next turn right away under your control or cancel the queued wait. For any session, stop every sub-task it left going.",
+  "coding.queued-round": entry(define<unknown>()("runs.queued", "管理等待或停止后台子任务", "For a queued session, start the next turn right away under your control or cancel the queued wait. For any session, stop every sub-task it left going.",
       "local_write",
       closed({ ...session, wait_id: id, action: { enum: ["start", "cancel", "stop-subtasks"] } }, ["session_id", "action"]), ["artifact:read", "storage:private"], LOCAL, { cost: "metered" }, "concurrent"), {
     toInput: request => ({ ...body(request), session_id: request.params.sessionId }), toRequest: input => ({ method: "POST", params: params(input), query: {}, body: without(input, "session_id") }) }),

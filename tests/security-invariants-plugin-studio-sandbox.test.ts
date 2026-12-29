@@ -16,18 +16,19 @@ import { runInNewContext } from "node:vm";
 import {
   assertCodeRoots, closePluginStudioSandbox, confinedNodeArgs, EXTENSION_HOST_DIRECTORY, ExtensionHost, extensionHostCodeRoots, extensionHostLaunch,
   handlePluginStudioSandboxPreviewHttp, pluginStudioSandboxFor, stageStudioBuild, STUDIO_SANDBOX_DIRECTORY, studioSandboxLibraryScope,
-} from "@molis-ai/molis-work-app-local-host";
-import { effectiveStudioSettings, PLUGIN_STUDIO_HOME_TABLES, PLUGIN_STUDIO_PROVIDER_ID, pluginStudioActionProvider, renderStudioSandboxPreviewSrcdoc, STUDIO_LEAD, StudioDrafts, StudioSettingsStore, type StudioSandboxCall, type StudioSandboxPreview, type StudioSandboxReport } from "@molis-ai/molis-work-plugin-studio";
+} from "@molis-ai/molis-work-app-local-host/testing";
+import { effectiveStudioSettings, PLUGIN_STUDIO_HOME_TABLES, PLUGIN_STUDIO_PERMISSIONS, PLUGIN_STUDIO_PROVIDER_ID, pluginStudioActionProvider, readStudioSettings, renderStudioSandboxPreviewSrcdoc, STUDIO_LEAD, StudioDrafts, type StudioSandboxCall, type StudioSandboxPreview, type StudioSandboxReport } from "@molis-ai/molis-work-plugin-studio";
 import { ownerFilesRoot } from "../apps/local-host/dist/plugin-owner-files.js";
 import { simulatedPrincipal } from "./fixtures/principals.js";
 import { registerEmptySkillCatalog, studioProbeRounds, studioProbeRuntime } from "./fixtures/studio-probe-runtime.js";
+import { act, finish, handTo, openStep, saidIn, studioWorld } from "./fixtures/studio-world.js";
 import { openTestHome } from "./fixtures/test-home.js";
 
 registerHomeTables(PLUGIN_STUDIO_HOME_TABLES);
 
 const files = (root: string): string[] => !existsSync(root) ? [] : readdirSync(root, { recursive: true, withFileTypes: true })
   .filter(entry => entry.isFile() || entry.isSymbolicLink()).map(entry => relative(root, join(entry.parentPath, entry.name))).sort();
-const person: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, audience: "user", principal: simulatedPrincipal("user"), permissions: [] };
+const person: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, audience: "user", principal: simulatedPrincipal("user"), permissions: [...PLUGIN_STUDIO_PERMISSIONS] };
 const other = (audience: "agent" | "workflow" | "mcp"): ActionCallContext =>
   ({ ...person, actor_id: "runtime:some-tool", audience, principal: simulatedPrincipal(audience, "runtime:some-tool") });
 
@@ -69,7 +70,7 @@ test("S-studio-sandbox-contained: saving or resetting Advanced Settings is the p
     await assert.rejects(service.invoke(other(audience), reference("plugin_builder.settings.reset"), {}),
       (error: { code?: string }) => error.code === "actions.forbidden", audience);
   }
-  assert.equal(new StudioSettingsStore(home).read().updated_at, null, "nothing was saved");
+  assert.equal(readStudioSettings(home).updated_at, null, "nothing was saved");
 });
 
 test("S-studio-sandbox-contained: a builder round may call only the Studio's own named actions, and only on its own draft", async () => {
@@ -106,7 +107,7 @@ test("S-studio-sandbox-contained: a round reads the development Skills of its ow
   const { home, host, createProject } = await openTestHome(t), probe = studioProbeRuntime(home), rounds = studioProbeRounds(home, probe.host, () => host.homeActionClient());
   await createProject("w");
   const drafts = new StudioDrafts(home, () => ownerFilesRoot(home, PERSONAL_SPACE_PROJECT_ID)), { build_uuid, title } = await drafts.create("Own");
-  await rounds.send({ draft: { build_uuid, title, directory: realpathSync(drafts.folders(build_uuid).draft), settings: role_id => effectiveStudioSettings(new StudioSettingsStore(home).read().settings, role_id) },
+  await rounds.send({ draft: { build_uuid, title, directory: realpathSync(drafts.folders(build_uuid).draft), settings: role_id => effectiveStudioSettings(readStudioSettings(home).settings, role_id) },
     session_id: null, task: "Start", person: true, locale: "en" });
   const { client } = probe.starts[0]!.role!.action_gateway!, skills = (capability_id: string) => ({ provider_id: "system.skills", capability_id: `skills.${capability_id}` }) as never;
   const { skills: all } = await host.homeActionClient().invoke({ ...person, permissions: ["skills:read"] }, skills("catalog.list"), { view: "model" }) as { skills: SkillCatalogEntry[] };
@@ -122,7 +123,7 @@ test("S-studio-sandbox-contained: a round reads the development Skills of its ow
   assert.ok(mine.every(({ ref }) => told.includes(ref.skill_id)) && !told.includes(other.ref.skill_id), "only its role's chapters are told of");
 });
 
-test("S-studio-sandbox-contained: a sandboxed plugin gets only its Manifest's permissions, in memory, and no service beyond ui and database", async () => {
+test("S-studio-sandbox-contained: a sandboxed plugin gets only its Manifest's permissions, in memory, and no service that reaches outside it", async () => {
   const home = realpathSync(mkdtempSync(join(scratch, "home-"))), data = realpathSync(mkdtempSync(join(scratch, "data-")));
   mkdirSync(join(home, "plugin-packages"));
   const roots = assertCodeRoots(extensionHostCodeRoots(home), { home, allowedInHome: [join(home, "plugin-packages")] });
@@ -140,7 +141,8 @@ test("S-studio-sandbox-contained: a sandboxed plugin gets only its Manifest's pe
     writeFileSync(join(folders.draft, "src/index.ts"), `export default { start(context: any) { return { views: [], actions: [
       { capability_id: "probe.services", version: 1, handle() { return Object.keys(context.services ?? {}).sort(); } },
       { capability_id: "probe.network", version: 1, handle() { context.requireGrant("network:fetch"); return "reached"; } },
-      { capability_id: "probe.storage", version: 1, handle() { context.requireGrant("storage:private"); return "reached"; } },
+      { capability_id: "probe.storage", version: 1, handle() { context.services.storage.set("a", "1"); return "reached"; } },
+      { capability_id: "probe.rank", version: 1, handle() { return context.services.retrieval.rank("salary", ["weather", "salary table"]); } },
     ] }; } };\n`);
     await drafts.build(draft.build_uuid);
     const before = files(home).filter(path => !path.startsWith(`plugin-packages/${STUDIO_SANDBOX_DIRECTORY}/`) && !/-(wal|shm|journal)$/u.test(path));
@@ -148,7 +150,8 @@ test("S-studio-sandbox-contained: a sandboxed plugin gets only its Manifest's pe
     const report: StudioSandboxReport = await sandbox.start(where);
     assert.equal(report.ok, true, JSON.stringify(report.problems));
     const services: StudioSandboxCall = await sandbox.invoke(where, { capability_id: "probe.services", input: {} });
-    assert.deepEqual(services.output, ["ui"], "no connection, secret, model, sync or partition service");
+    assert.deepEqual(services.output, ["interaction", "retrieval", "storage", "ui"], "no connection, secret, model, sync or partition service");
+    assert.deepEqual((await sandbox.invoke(where, { capability_id: "probe.rank", input: {} })).output, [1]);
     for (const capability of ["probe.network", "probe.storage"]) {
       const refused = await sandbox.invoke(where, { capability_id: capability, input: {} });
       assert.equal(refused.ok, false, capability);
@@ -354,4 +357,54 @@ test("S-studio-sandbox-contained: preview srcdoc binds studio-sandbox-boot targe
   const duplicate = makePort();
   messageListeners[0]!({ isTrusted: true, source: parentWin, origin, data: { type: "studio-sandbox-init", challenge }, ports: [duplicate.port] });
   assert.equal(duplicate.state.started, false, "second init after port connected is ignored");
+});
+
+test("S-studio-sandbox-contained: session.continue resuming an autonomous turn never unlocks requirements.save, while a fresh send still does", { timeout: 90_000 }, async t => {
+  let draft = "";
+  const autonomousReached = Promise.withResolvers<void>(), holdAutonomous = Promise.withResolvers<void>(), qaDone = Promise.withResolvers<void>();
+  let resumedToolResult = "", freshSaved = false;
+  t.after(() => { qaDone.resolve(); holdAutonomous.resolve(); });
+  const saveReq = (statement: string) => act("plugin_builder.requirements.save", { build_uuid: draft, requirements: [{ statement, expected: "Verified" }] });
+  const leadTurns: Array<Parameters<typeof studioWorld>[1][string] extends Array<infer T> | undefined ? T : never> = [
+    () => saveReq("It counts"),
+    () => openStep("check"),
+    () => handTo("qa", "Verify"),
+    () => "Handed out.",
+    // Autonomous continuation turn after QA returns: cut off mid-turn by restart.
+    async () => { autonomousReached.resolve(); await holdAutonomous.promise; return "too late"; },
+    // Resumed turn started by `session.continue`: tries to weaken requirements, then closes open steps.
+    () => saveReq("Something easier"),
+    body => { resumedToolResult = JSON.stringify(body.messages.at(-1)!.content); return finish(body); },
+    finish,
+  ];
+  const world = await studioWorld(t, {
+    lead: leadTurns,
+    qa: [async () => { await qaDone.promise; return "Needs fix."; }],
+  });
+  draft = (await world.draft("Counter")).build_uuid;
+  await world.send(draft, "Make a counter");
+  await world.until(async () => (await world.session(draft)).latest_run?.ended_at);
+  qaDone.resolve();
+  await autonomousReached.promise;
+  await world.restart();
+  const resumed = await world.call<{ session_id: string; run_id: string | null }>("session.continue", { build_uuid: draft });
+  assert.ok(resumed.run_id, "resumed the cut-off autonomous turn");
+  await world.until(() => resumedToolResult !== "", 30_000);
+  assert.match(resumedToolResult, /requirements_locked/u, "resumed turn must not unlock requirements.save");
+  assert.deepEqual((await world.qa(draft)).requirements.map(({ statement }) => statement), ["It counts"]);
+  assert.equal((await world.goal(draft))?.description, "Make a counter");
+  await world.until(async () => {
+    const { latest_run } = await world.session(draft);
+    return latest_run?.ended_at && !world.adapter.sessionTransitionPending?.({ runtime_id: "prologue", session_id: resumed.session_id });
+  }, 30_000);
+
+  // Fresh `session.send` from the person still unlocks requirements.save.
+  leadTurns.length = 0;
+  leadTurns.push(body => {
+    if (!freshSaved && saidIn(body).includes("Also reset to zero")) { freshSaved = true; return saveReq("It counts and resets"); }
+    return "Updated on fresh message.";
+  }, () => "Updated on fresh message.");
+  await world.send(draft, "Also reset to zero");
+  await world.until(async () => (await world.qa(draft)).requirements.some(({ statement }) => statement === "It counts and resets"), 30_000);
+  assert.equal((await world.goal(draft))?.description, "Also reset to zero");
 });

@@ -5,6 +5,7 @@ import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 import { sandboxTimeout } from "./fixtures/home-sandbox.js";
+import { moveTabToSide, openSideTool, pressSideTool } from "./fixtures/workbench-bar.js";
 
 /** The workbench's frame as a person uses it (decisions 101 and 104; docs/design/whole-product): what opens, what gives way, what stays. */
 const chrome = sharedGoalChrome();
@@ -44,6 +45,110 @@ async function open(t: TestContext, width = 1440, height = 900, extra: string[] 
   const focus = () => b.evaluate<string>("document.activeElement?.getAttribute('aria-label') || document.activeElement?.textContent?.trim() || document.activeElement?.tagName");
   return { ...b, box, key, plugin, row, focus, settle: () => b.evaluate(settled) };
 }
+
+test("directory views carry the current search or filter to the plugin's own list", sandboxTimeout, async t => {
+  const b = await open(t);
+  if (!b) return;
+  for (const title of ["", "无标题"]) {
+    const page: { document: { title: string } } = await b.web.post(`/projects/${b.projectId}/api/plugins/${PAGES}/pages`, { title });
+    assert.equal(page.document.title, title);
+  }
+  await b.plugin(PAGES);
+  await b.click("[data-directory-toggle]");
+  const group = (id: string) => `[data-dir-owner="${id}"]`;
+  const head = (id: string) => `.mw-text-dir__group[data-directory-place="${id}"]`;
+  const search = group(PAGES) + " [data-dir-search]";
+  await b.waitFor(`document.querySelector('${search}')?.checkVisibility()`);
+  await b.click(search);
+  await b.command("Input.insertText", { text: "Entry" }, b.sessionId);
+  await b.waitFor(`document.querySelector('[data-directory-row][title="Entry guide"]') && !document.querySelector('[data-directory-row][title="Thanks"]')`);
+  await b.click(head(PAGES));
+  const pages = await pluginFrameBrowser(t, b, PAGES);
+  await pages.waitFor("document.querySelector('[data-pages-search]')?.value === 'Entry' && document.querySelector('[data-pages-rows]')?.textContent.includes('Entry guide')");
+  assert.ok(!await pages.evaluate("document.querySelector('[data-pages-rows]').textContent.includes('Thanks')"));
+  // A blank stored title and a literal title have the same visible name in both lists.
+  const query = group(PAGES) + " [data-dir-query]";
+  if (!await b.evaluate(`document.querySelector('${query}')?.checkVisibility()`)) await b.click(search);
+  await b.click(query);
+  await b.evaluate(`document.querySelector('${query}').select()`);
+  await b.command("Input.insertText", { text: "无标题" }, b.sessionId);
+  await b.waitFor(`document.querySelectorAll('[data-directory-row][title="无标题"]').length === 2`);
+  await b.click(head(PAGES));
+  await pages.waitFor(`document.querySelector('[data-pages-search]')?.value === '无标题' &&
+    [...document.querySelectorAll('[data-pages-rows] [data-page-id] strong')].filter(el => el.textContent === '无标题' && el.checkVisibility()).length === 2`);
+  await b.plugin(TODO);
+  const todo = await pluginFrameBrowser(t, b, TODO);
+  await todo.waitFor("document.querySelector('[data-todo-row] .todo-title')?.checkVisibility()");
+  const todoId = await todo.evaluate<string>("document.querySelector('[data-todo-row]').dataset.todoRow");
+  await todo.click("[data-todo-row] .todo-title");
+  await todo.waitFor("document.querySelector('[data-todo-back]')?.checkVisibility()");
+  const menu = group(TODO) + " [data-dir-menu]";
+  await b.waitFor(`document.querySelector('${menu}')?.checkVisibility()`);
+  await b.click(menu);
+  await b.click(group(TODO) + ' [data-dir-value="unscheduled"]');
+  // Keep the first write in flight until a second edit arrives during the return to the list.
+  await todo.evaluate(`{
+    const request = window.molisWorkRequest;
+    window.molisWorkRequest = Object.assign(async (url, init) => {
+      if (init?.method === "POST" && String(url).endsWith("/items/${todoId}")) {
+        window.molisWorkRequest = request;
+        await new Promise(resolve => window.releaseSave = resolve);
+      }
+      return request(url, init);
+    }, request);
+  }`);
+  await todo.click("[data-todo-field=notes]");
+  await todo.frameCommand("Input.insertText", { text: "draft" });
+  await b.click(head(TODO));
+  await todo.waitFor("typeof window.releaseSave === 'function'");
+  await todo.click("[data-todo-field=notes]");
+  await todo.evaluate("document.querySelector('[data-todo-field=notes]').select()");
+  await todo.frameCommand("Input.insertText", { text: "last edit" });
+  await todo.waitFor("document.querySelector('[data-todo-field=notes]').value === 'last edit'");
+  await todo.evaluate("window.releaseSave()");
+  await todo.waitFor("!document.querySelector('[data-todo-back]')?.checkVisibility() && document.querySelector('[data-todo-row] .todo-title')?.checkVisibility()");
+  const saved = await b.web.get<{ item: { notes: string } }>(`/projects/${b.projectId}/api/plugins/${TODO}/items/${todoId}`);
+  assert.equal(saved.item.notes, "last edit");
+  await todo.waitFor(`document.querySelector('[data-todo-view="unscheduled"]')?.getAttribute("aria-pressed") === "true" && document.querySelector('[data-todo-rows]')?.textContent.includes('Renew the projector')`);
+});
+
+test("the shared directory keeps a state filter editable when it finds no images", sandboxTimeout, async t => {
+  const b = await open(t, 1440, 900, ["images"]);
+  if (!b) return;
+  const images = builtinPluginUuid("images");
+  await b.plugin(images);
+  await b.click("[data-directory-toggle]");
+  const menu = `[data-dir-owner="${images}"]`;
+  await b.waitFor(`document.querySelector('${menu} [data-dir-menu]')?.checkVisibility()`);
+  await b.click(menu + " [data-dir-menu]");
+  await b.click(menu + ' [data-dir-value="running"]');
+  await b.click(`.mw-text-dir__group[data-directory-place="${images}"]`);
+  const view = await pluginFrameBrowser(t, b, images);
+  const button = (choice: string) => `[data-page-directory-filters] [data-choice="${choice}"]`;
+  const pressed = (choice: string) => `document.querySelector('${button(choice)}')?.getAttribute('aria-pressed') === 'true'`;
+  await view.waitFor(pressed("running"));
+  const emptyMessage = async () => {
+    const text = await view.evaluate<string>("document.querySelector('[data-slot=directory-page] [role=status]').innerText");
+    assert.ok(text.trim(), "the page explains why there are no images");
+    assert.equal(await view.evaluate("!!document.querySelector('[data-page-directory-retry]')"), false, "the list was read successfully");
+    return text;
+  };
+  const noMatch = await emptyMessage();
+  await view.click(button("all"));
+  await view.waitFor(pressed("all"));
+  assert.notEqual(await emptyMessage(), noMatch, "empty collection and no match are distinct");
+  await view.click("[data-page-directory-back]");
+  await view.waitFor("document.querySelector('[data-mw-open-directory]')?.checkVisibility()");
+  await b.click(menu + " [data-dir-menu]");
+  await b.click(menu + ' [data-dir-value="all"]');
+  await view.click("[data-images-new]");
+  await view.waitFor("document.activeElement.matches('[data-images-prompt]')");
+  await view.frameCommand("Input.insertText", { text: "Unsent idea" });
+  await b.click(`.mw-text-dir__group[data-directory-place="${images}"]`);
+  await view.waitFor("document.querySelector('[data-images-new]')?.checkVisibility() && !document.querySelector('[data-images-prompt]')?.checkVisibility()");
+  await view.click("[data-images-new]");
+  await view.waitFor("document.activeElement.matches('[data-images-prompt]') && document.activeElement.value === 'Unsent idea'");
+});
 
 test("the directory is closed until asked for, lists what is in front, and is remembered for its space", sandboxTimeout, async t => {
   const b = await open(t);
@@ -110,7 +215,7 @@ test("Pages keeps the title, search and documents aligned with the input as the 
     await b.settle();
     const input = await b.box("[data-assistant-island] .mw-composer__box");
     const frame = await b.box(`iframe[data-plugin-frame="${PAGES}"]`);
-    const rows = await pages.evaluate<Box[]>(`['.pages-stage-chrome', '.pages-search', '[data-pages-rows]'].map(selector =>
+    const rows = await pages.evaluate<Box[]>(`['.pages-head', '[data-pages-rows]'].map(selector =>
       document.querySelector(selector).getBoundingClientRect().toJSON())`);
     for (const row of rows) {
       assert.ok(row.height > 0 && Math.abs(frame.left + row.left - input.left) <= 1 && Math.abs(frame.left + row.right - input.right) <= 1,
@@ -253,13 +358,77 @@ test("the directory and the page beside it stand on one ground with nothing draw
   const feed = builtinPluginUuid("feed");
   await b.plugin(feed);
   const frame = await pluginFrameBrowser(t, b, feed);
-  await frame.waitFor("document.querySelector('[data-feed-column]')?.checkVisibility()");
+  // DGT-05. With the directory already open, the page shows the real empty state, including the add action.
+  await frame.waitFor("document.querySelector('[data-slot=directory-page] [data-feed-empty] [data-feed-add-toggle]')?.checkVisibility()");
   await check(feed);
   await b.click("[data-bar-you]");
   await b.click('#mw-account-menu [data-directory-open="settings"]');
   await check("settings");
   await b.click('[data-plugin-section="settings"] [data-directory-open="project-settings"]');
   await check("project-settings");
+});
+
+test("switching settings scope follows permissions in both directions, even from a different previous page", sandboxTimeout, async t => {
+  const b = await open(t);
+  if (!b) return;
+  const global = '[data-plugin-section="project-settings"] [data-directory-open="settings"]';
+  const project = '[data-plugin-section="settings"] [data-directory-open="project-settings"]';
+  const visible = (target: string) => b.waitFor(`document.querySelector('${target}')?.checkVisibility()`);
+  const permissions = async (scope: "settings" | "project-settings") => {
+    const isGlobal = scope === "settings";
+    const target = `[data-work-surface=${scope}] [data-authorization-settings][data-view=${isGlobal ? "grants" : "rules"}]`;
+    await visible(target);
+    assert.equal(await b.evaluate(`document.querySelector('${target}').closest('[data-settings-panel]').dataset.settingsPanel`),
+      isGlobal ? "authorizations" : "rules");
+  };
+  await b.click("[data-bar-you]");
+  await b.click('#mw-account-menu [data-directory-open="settings"]');
+  await b.click('[data-directory-panel=settings] [data-settings-section=authorizations]');
+  await permissions("settings");
+  await b.click(project);
+  await permissions("project-settings");
+  await b.click(global);
+  await permissions("settings");
+  await b.click('[data-directory-panel=settings] [data-settings-section=memory]');
+  await visible("[data-work-surface=settings] [data-settings-panel=memory]");
+  await b.click(project);
+  await visible("[data-work-surface=project-settings] [data-settings-panel=memory]");
+  await b.click('[data-directory-panel=project-settings] [data-settings-section=rules]');
+  await permissions("project-settings");
+  await b.click(global);
+  await permissions("settings");
+});
+
+test("switching settings scope back while the kit loads keeps the requested page", sandboxTimeout, async t => {
+  const b = await open(t);
+  if (!b) return;
+  await b.click("[data-bar-you]");
+  await b.click('#mw-account-menu [data-directory-open="settings"]');
+  for (const section of ["characters", "kit"]) {
+    await b.click(`[data-directory-panel=settings] [data-settings-section="${section}"]`);
+    await b.waitFor(`document.querySelector('[data-work-surface=settings] [data-settings-panel="${section}"]')?.checkVisibility()`);
+  }
+  await b.evaluate(`(() => {
+    const original = window.fetch;
+    const gate = new Promise(resolve => { window.releaseKit = resolve; });
+    window.fetch = async (input, options) => {
+      const url = new URL(input instanceof Request ? input.url : input, location.href);
+      if (url.pathname === "/projects/${b.projectId}/settings/kit" && url.searchParams.get("embed") === "1") {
+        window.kitHeld = true;
+        await gate;
+      }
+      return original(input, options);
+    };
+  })()`);
+  await b.click('[data-plugin-section=settings] [data-directory-open=project-settings]');
+  await b.waitFor("window.kitHeld && document.querySelector('[data-directory-panel=project-settings] [data-settings-section=kit][aria-current=page]')");
+  await b.click('[data-plugin-section=project-settings] [data-directory-open=settings]');
+  await b.waitFor("document.querySelector('[data-work-surface=settings] [data-settings-panel=kit]')?.checkVisibility()");
+  await b.evaluate("window.releaseKit()");
+  await b.waitFor("document.querySelector('[data-work-surface=project-settings] [data-settings-panel=kit]')");
+  await b.settle();
+  assert.equal(await b.evaluate("document.querySelector('[data-directory-panel=settings] [aria-current=page]')?.dataset.settingsSection"), "kit");
+  assert.equal(await b.evaluate("document.querySelector('[data-work-surface=settings] [data-settings-panel=kit]')?.checkVisibility()"), true);
 });
 
 test("settings line up with the assistant input and leave room for the directory and side tools", sandboxTimeout, async t => {
@@ -275,16 +444,28 @@ test("settings line up with the assistant input and leave room for the directory
   await b.click("[data-bar-you]");
   await b.click('#mw-account-menu [data-directory-open="settings"]');
   await b.click('[data-directory-panel="settings"] [data-settings-section="models"]');
-  const models = `${current}[data-settings-panel=models] .model-templates--cloud`;
-  await b.waitFor(`document.querySelector('${models}')?.checkVisibility()`);
+  // The provider card follows the input. Its choices share the inset column with the heading.
+  const models = `${current}[data-settings-panel=models] .model-custom-track`;
+  const cloud = `${models} .model-templates--cloud`;
+  const checkChoices = async () => {
+    const card = await b.box(models), heading = await b.box(`${models} .model-custom-head`), choices = await b.box(cloud);
+    assert.ok(choices.width > 0 && choices.height > 0 && choices.left > card.left && choices.right < card.right,
+      `model choices occupy ${choices.left}–${choices.right}, card occupies ${card.left}–${card.right}`);
+    assert.ok(Math.abs(choices.left - heading.left) <= 1 && Math.abs(choices.right - heading.right) <= 1,
+      `model choices occupy ${choices.left}–${choices.right}, heading occupies ${heading.left}–${heading.right}`);
+  };
+  await b.waitFor(`document.querySelector('${cloud}')?.checkVisibility()`);
   await aligned(models);
+  await checkChoices();
   const desktop = await b.box(models);
   assert.ok(Math.abs(desktop.left - 560) <= 1 && Math.abs(desktop.right - 1240) <= 1);
   await b.click('[data-side-tools] [data-side-tool="plugin:system.shelf/side"]');
   await b.waitFor("document.body.dataset.sideOpen === 'true'");
   await aligned(models);
+  await checkChoices();
   await b.setViewport(1024, 850);
   await b.settle();
+  await checkChoices();
   const column = await b.box(models);
   assert.ok(column.width > 0 && column.left >= (await b.box("[data-plugin-stage]")).left);
   assert.ok(column.right <= (await b.box("[data-plugin-stage]")).right);
@@ -323,10 +504,192 @@ test("settings line up with the assistant input and leave room for the directory
   await aligned(general);
 });
 
+test("narrow settings leave the page clear but still open the requested side tool", sandboxTimeout, async t => {
+  const b = await open(t, 390, 840);
+  if (!b) return;
+  const panel = "document.querySelector('[data-side-panel]')";
+  const files = "document.querySelector('[data-side-block=files]')";
+  for (const surface of ["settings", "project-settings"]) {
+    if (surface === "settings") {
+      await b.click("[data-bar-you]");
+      await b.click('#mw-account-menu [data-directory-open="settings"]');
+    } else {
+      await b.setViewport(1440, 900);
+      await openSideTool(b, "discussion");
+      await b.waitFor("document.querySelector('[data-side-block=discussion]')?.checkVisibility()");
+      await b.setViewport(390, 840);
+      await b.settle();
+      await b.click('[data-bar-menu="projects"]');
+      await b.click('[data-project-panel] [data-directory-open="project-settings"]');
+    }
+    await b.waitFor(`document.querySelector('[data-tab-workspace]')?.dataset.exclusive === '${surface}'`);
+    await b.settle();
+    assert.equal(await b.evaluate(`${panel}.hidden`), true, surface);
+    if (await b.evaluate("document.querySelector('[data-workspace]').dataset.directory === 'over'")) {
+      await b.key("Escape");
+      await b.waitFor("document.querySelector('[data-workspace]').dataset.directory === 'closed'");
+    }
+    const current = "document.querySelector('[data-tab-workspace]').dataset.exclusive";
+    assert.equal(await b.evaluate(current), surface, "Escape dismisses only the directory");
+    await pressSideTool(b, "files");
+    await b.settle();
+    assert.equal(await b.evaluate(current), surface, "opening a tool keeps the settings behind it");
+    assert.equal(await b.evaluate(`${files}?.checkVisibility() && document.querySelector('[data-side-tool=files]').ariaPressed === 'true'`), true, surface);
+    await b.setViewport(412, 800);
+    await b.settle();
+    assert.equal(await b.evaluate(`${files}.checkVisibility()`), true, surface);
+    await b.click("[data-side-block=files] [data-side-close]");
+    await b.waitFor(`${panel}.hidden`);
+    assert.equal(await b.evaluate(current), surface, "closing the tool returns to the same settings");
+    await b.setViewport(390, 840);
+  }
+  await b.setViewport(1440, 900);
+  await b.waitFor("document.querySelector('[data-side-block=discussion]')?.checkVisibility()");
+});
+
+test("a restored tool never covers the main editor on a narrow screen until explicitly opened", sandboxTimeout, async t => {
+  const b = await open(t);
+  if (!b) return;
+  await b.plugin(PAGES);
+  const tool = "files";
+  const visible = "document.querySelector('[data-side-block=files]')?.checkVisibility()";
+  await pressSideTool(b, tool);
+  await b.waitFor(visible);
+  await b.click('[data-bar-menu="plugins"]');
+  await b.key("Escape");
+  await b.setViewport(390, 840);
+  await b.settle();
+  assert.equal(await b.evaluate("document.querySelector('[data-side-panel]').hidden"), true);
+  await b.setViewport(1440, 900);
+  await b.waitFor(visible);
+  await b.setViewport(390, 840);
+  await b.reloadPage();
+  await b.waitFor(`document.querySelector('[data-work-surface="${PAGES}"]')?.checkVisibility()`);
+  await b.settle();
+  assert.equal(await b.evaluate("document.querySelector('[data-side-panel]').hidden"), true);
+  await pressSideTool(b, tool);
+  await b.waitFor(visible);
+  await b.click("[data-side-block=files] [data-side-close]");
+  await b.waitFor("document.querySelector('[data-side-panel]').hidden");
+});
+
+test("the side column follows the visible tools until resized and resumes on double-click", sandboxTimeout, async t => {
+  const b = await open(t, 1440, 900, ["lingguang"]);
+  if (!b) return;
+  const divider = ".side-panel-divider";
+  const files = '[data-side-tool="files"]';
+  const measure = async () => {
+    await b.settle();
+    const buttons = await b.evaluate<{ left: number; right: number; more: boolean }[]>(`[...document.querySelectorAll('[data-side-tools] > button')]
+      .filter(button => button.getClientRects().length).map(button => {
+        const { left, right } = button.getBoundingClientRect();
+        return { left, right, more: button.hasAttribute('data-side-more') };
+      })`);
+    const column = await b.box("[data-side-panel]");
+    assert.equal(await b.evaluate("Number(document.querySelector('.side-panel-divider').getAttribute('aria-valuenow'))"), column.width);
+    return { column, first: buttons[0]!, last: buttons.at(-1)! };
+  };
+  const aligned = async () => {
+    const { column, first, last } = await measure();
+    assert.equal(column.left, first.left);
+    assert.equal(column.right, last.right);
+    return { column, last };
+  };
+  await b.click(files);
+  const wide = await aligned();
+  await b.setViewport(800, 900);
+  const narrow = await aligned();
+  assert.equal(narrow.last.more, true, "More takes the last visible slot");
+  assert.ok(narrow.column.width < wide.column.width, "the tools in the menu take no width");
+  const search = await b.box("[data-side-files-filter]");
+  assert.ok(search.width >= 44 && search.left >= narrow.column.left && search.right <= narrow.column.right);
+
+  await b.click(divider);
+  await b.key("ArrowLeft");
+  const chosen = narrow.column.width + 24;
+  assert.equal((await measure()).column.width, chosen, "the first key step starts at the actual auto width");
+  await b.setViewport(1440, 900);
+  assert.equal((await measure()).column.width, chosen);
+  await b.reloadPage();
+  await b.waitFor("document.querySelector('[data-side-body=files]')?.checkVisibility()");
+  assert.equal((await measure()).column.width, chosen, "the manual width survives a reload");
+  const handle = await b.box(divider);
+  for (const clickCount of [1, 2]) for (const type of ["mousePressed", "mouseReleased"]) {
+    await b.command("Input.dispatchMouseEvent", { type, x: handle.left + handle.width / 2, y: handle.top + handle.height / 2,
+      button: "left", buttons: type === "mousePressed" ? 1 : 0, clickCount }, b.sessionId);
+  }
+  assert.equal((await aligned()).column.width, wide.column.width);
+  await b.setViewport(800, 900);
+  assert.equal((await aligned()).column.width, narrow.column.width);
+});
+
+test("narrow tools leave the browser address and discussion controls reachable", sandboxTimeout, async t => {
+  const b = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { chrome });
+  if (!b) return;
+  await b.setViewport(1180, 900);
+  const url = b.origin + "/locale?lang=ja&next=" + encodeURIComponent(`/projects/${b.projectId}/`);
+  await b.navigate(() => b.command("Page.navigate", { url }, b.sessionId));
+  await b.waitFor("document.querySelector('.side-tools-menu')");
+  await openSideTool(b, "browser");
+  await openSideTool(b, "discussion");
+  const controls = ["[data-browser-address]", "[data-browser-action=sites]", "[data-browser-action=give]",
+    "[data-discussion-topics-toggle]", "[data-discussion-find]", "[data-side-block=discussion] [data-side-close]"];
+  for (const width of [1180, 800]) {
+    await b.setViewport(width, 900);
+    await b.evaluate(settled);
+    const clipped: string[] = await b.evaluate(`${JSON.stringify(controls)}.filter(selector => {
+      const node = document.querySelector(selector), r = node.getBoundingClientRect();
+      return r.width < (node.matches("input") ? 44 : 24) || !node.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+    })`);
+    assert.deepEqual(clipped, [], "controls within the column at " + width);
+    await b.click("[data-browser-address]");
+    assert.equal(await b.evaluate("document.activeElement.matches('[data-browser-address]')"), true);
+  }
+});
+
+test("a tab moved to the side has room for both an existing card and a new one", sandboxTimeout, async t => {
+  const b = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { chrome, projectPlugins: ["todo"] });
+  if (!b) return;
+  await b.setViewport(1440, 900);
+  b.observePageClient(TODO, "window.uiForTest = host;");
+  const child = await pluginFrameBrowser(t, b, TODO);
+  await b.navigate(() => b.command("Page.navigate", { url: `${b.origin}/projects/${b.projectId}/?openPlugin=${TODO}` }, b.sessionId));
+  await child.waitFor("window.uiForTest && uiForTest.scope.visible");
+  // A missing request shows a real card with a retry button. No sending provider is needed.
+  const ask = () => child.evaluate(`void (() => {
+    const place = document.body.appendChild(document.createElement('div'));
+    place.id = 'request'; place.style.cssText = 'position:fixed;left:6px;bottom:6px;width:calc(100vw - 12px)';
+    uiForTest.sendCard(place, { action: 'letters.send', request_id: 'missing' }).catch(() => {});
+  })()`);
+  const retry = `document.querySelector('[data-send-area] [data-framed-control="again"]')?.checkVisibility()`;
+  await ask();
+  await b.waitFor(retry);
+  await moveTabToSide(b);
+  await b.waitFor("document.querySelector('[data-side-pane-tab] iframe[data-plugin-frame]')?.checkVisibility()");
+  const width = "document.querySelector('[data-side-panel]').getBoundingClientRect().width";
+  const auto = await b.evaluate<number>(`(() => {
+    const tools = [...document.querySelectorAll('[data-side-tools] > button')].filter(button => button.getClientRects().length);
+    return tools.at(-1).getBoundingClientRect().right - tools[0].getBoundingClientRect().left;
+  })()`);
+  assert.ok(auto < 280);
+  for (const existing of [true, false]) {
+    if (!existing) await ask();
+    await b.waitFor(width + " === 320 && " + retry);
+    const handle = ".side-panel-divider";
+    await b.click(handle);
+    await b.command("Input.dispatchKeyEvent", { type: "rawKeyDown", key: "ArrowRight", code: "ArrowRight", windowsVirtualKeyCode: 39 }, b.sessionId);
+    await b.command("Input.dispatchKeyEvent", { type: "keyUp", key: "ArrowRight", code: "ArrowRight", windowsVirtualKeyCode: 39 }, b.sessionId);
+    await child.evaluate("document.getElementById('request').remove()");
+    await b.waitFor(width + " === " + auto + " && !document.querySelector('[data-send-area]')");
+  }
+});
+
 test("several blocks stand beside the work, the oldest folds for room, and the page they stand beside is not loaded again", sandboxTimeout, async t => {
   const b = await open(t);
   if (!b) return;
   await b.plugin(PAGES);
+  const tab = "[data-titlebar-tabs] .tab-item[aria-current]";
+  const before = await b.box(tab);
   const tools = await b.evaluate<string[]>("[...document.querySelectorAll('[data-side-tool]:not([hidden])')].map(node => node.dataset.sideTool)");
   assert.ok(tools.length >= 4, tools.join());
   // Which named motions the page plays, from here and after the reload below. A driven browser keeps pages still
@@ -346,7 +709,9 @@ test("several blocks stand beside the work, the oldest folds for room, and the p
   }
   assert.ok((await b.box("[data-tab-pane-body]")).right < (await b.box("[data-side-panel]")).left, "the work gave way");
   const column = await b.box("[data-side-panel]");
-  assert.ok(column.top === 8 && blocks[0]!.top === 8, "the cards float from the top of the window");
+  assert.deepEqual(await b.box(tab), before, "opening the column leaves the selected tab in place");
+  assert.equal(column.top, before.top, "the column starts at the top of the selected tab");
+  assert.equal(blocks[0]!.top, before.top, "the first card keeps that edge even when folded");
   assert.ok((await b.box("[data-layout-open]")).right <= column.left, "the split key stands clear of them");
   assert.ok(await b.evaluate(`(() => { const r = document.querySelector('[data-side-block="${open4[0]}"] [data-side-fold]').getBoundingClientRect(); return document.elementFromPoint(r.left + 4, r.top + r.height / 2)?.closest('[data-side-block]') !== null; })()`), "the top strip leaves the first card to the pointer");
   assert.deepEqual(await b.evaluate("window.motions.filter(id => id === 'mw-give-way').length"), 1, "the sheet glided aside once, as the column came");
@@ -361,7 +726,13 @@ test("several blocks stand beside the work, the oldest folds for room, and the p
   await b.waitFor("document.querySelectorAll('[data-side-block]:not([hidden])').length === 4");
   await b.settle();
   assert.deepEqual(await b.evaluate("window.motions.filter(id => id === 'mw-give-way')"), [], "the column restored with the page stands in its place");
-  for (const tool of open4) await b.click(`[data-side-tool="${tool}"]`);
+  for (const [at, tool] of open4.entries()) {
+    await b.click(`[data-side-tool="${tool}"]`);
+    await b.settle();
+    const [first] = await state();
+    assert.equal(first?.key, open4[at + 1], "the next card is now first");
+    if (first) assert.equal(first.top, before.top, "the next card takes the same top edge");
+  }
   await b.waitFor("document.querySelector('[data-side-panel]').hidden");
   assert.equal(await b.evaluate("document.body.dataset.sideOpen"), "false");
   assert.deepEqual(await b.evaluate("window.motions.filter(id => id === 'mw-give-way').length"), 1, "and glides back as the last block goes");
@@ -529,6 +900,11 @@ test("a split stands in the top strip: each pane's tabs over its own sheet, clea
   await b.click('[data-side-tool="files"]');
   await b.waitFor("document.querySelector('[data-side-body=files]')?.checkVisibility()");
   await b.settle();
+  const tab = await b.box("[data-tab-pane].is-focused .tab-item[aria-current]");
+  const card = await b.box('[data-side-block="files"]');
+  assert.equal(card.top, tab.top, "a single card lines up with the top row of split tabs");
+  const title = await b.box('[data-side-block="files"] [data-side-fold]');
+  assert.ok(Math.abs(title.top + title.height / 2 - tab.top - tab.height / 2) <= 1, "the card name and tab share a center line");
   const pages = await pluginFrameBrowser(t, b, PAGES);
   const todo = await pluginFrameBrowser(t, b, TODO);
   await todo.click("[data-todo-quick-input]");
@@ -624,7 +1000,8 @@ test("pages side by side or stacked are parted by space and one short line, and 
 });
 
 test("beside an open block a split too narrow for its pages takes the directory's room, and gives it back", sandboxTimeout, async t => {
-  const b = await open(t, 1300, 900);
+  // With the slimmer default column, 1300px can already fit two 400px pages and the directory.
+  const b = await open(t, 1140, 900);
   if (!b) return;
   const directory = () => b.evaluate<string>("document.querySelector('[data-workspace]').dataset.directory");
   await b.plugin(TODO);
@@ -734,7 +1111,7 @@ test("the input is one row while the words fit, and the last line of a page is r
   assert.equal((await b.box(".mw-capsule")).height, rest.height, "a short sentence stays on the row");
   assert.ok(await b.evaluate(`(() => {
     const at = selector => document.querySelector('.work-line-slot ' + selector);
-    const [clock, field, expand, add, send] = ['[data-work-state]', 'textarea', '.work-expand', '[data-composer-add]', '[data-composer-send]'].map(at);
+    const [clock, field, expand, add, send] = ['[data-work-state]', '[data-assistant-composer] textarea', '.work-expand', '[data-composer-add]', '[data-composer-send]'].map(at);
     const menu = document.querySelector('.mw-bar-circle:not([hidden])');
     const rect = el => el.getBoundingClientRect(), center = el => rect(el).top + rect(el).height / 2;
     return !at('[data-composer-more], .mw-composer__to') && rect(clock).width === rect(menu).width

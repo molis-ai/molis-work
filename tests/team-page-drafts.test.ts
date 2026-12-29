@@ -3,13 +3,21 @@ import {copyFileSync, mkdtempSync, realpathSync, rmSync} from 'node:fs';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import test from 'node:test';
-import '@molis-ai/molis-work-app-local-host';
+import {AssistantService, AssistantStore, ASSISTANT_STORE_BASELINE, ASSISTANT_STORE_NAME} from '@molis-ai/molis-work-app-local-host/testing';
 import {LOCAL_PERSON_ACTOR_ID} from '@molis-ai/molis-work-contracts/platform/actions';
-import {ensureStorageSpace, homeSqlitePath, readSqliteStore, releaseHeldHomeSqlite, teamStorageSpace} from '@molis-ai/molis-work-storage';
-import {teamPageDraft, recoverPageDrafts} from '../apps/local-host/dist/team-page-drafts.js';
+import type {UiPageDrafts} from '@molis-ai/molis-work-contracts/platform/ui';
+import {DraftStore} from '@molis-ai/molis-work-plugin-sdk/page-drafts';
+import {ensureStorageSpace, homeSqlitePath, openBaselineHomeSqlite, readSqliteStore, releaseHeldHomeSqlite, teamStorageSpace} from '@molis-ai/molis-work-storage';
+import {recoverAssistantDrafts} from '../horizontal/assistant/dist/assistant-store.js';
+import {insertedText} from '@molis-ai/molis-work-host-base';
+import {heldDraftTexts, recoverPageDrafts, teamPageDraft} from '../apps/local-host/dist/team-page-drafts.js';
 import {pendingTeamDrafts} from '../apps/local-host/dist/team-spaces.js';
-import {insertedText} from '../apps/local-host/dist/team-page-drafts.js';
+import {installFormDrafts, loadForm, reconcileEdits, rememberForm, rememberOperation} from '../plugins/native/git/src/browser/form-drafts.js';
+import type {GitPage} from '../plugins/native/git/src/browser/page.js';
+import {formDrafts} from '../plugins/native/goals/src/browser/form-drafts.js';
 import {assistantModule} from './fixtures/assistant-browser-module.js';
+import {personalSpace} from './fixtures/assistant-partition.js';
+import {browserModule} from './fixtures/workbench-browser-module.js';
 
 test('T2 page drafts CAS within the authorized installation, recover only authored text, and disappear on submission',t=>{
   const home=mkdtempSync(join(tmpdir(),'team-page-drafts-'));
@@ -83,7 +91,7 @@ test("every window's new conversation is recovered: both drafts and held message
 test('assistant new-draft preserves recovery base across saved restore, in-flight typing before failed send, and untouched prefill', async () => {
   const { createDrafts } = assistantModule('drafts', { crypto, EventTarget });
   let stored: string | null = null;
-  const input = new EventTarget();
+  const input = Object.assign(new EventTarget(), { value: '' });
   const session = { signal: new AbortController().signal, works: [] };
   const api = async (_path: string, _method: string, body: { value?: string | null; expected?: string | null }) => {
     if (!('value' in body)) return { value: stored };
@@ -192,4 +200,648 @@ test('room drafts isolate opaque operations, update only surviving author spans 
   assert.throws(()=>save({append:{...operation(bot),ai:true},edits:[edits(bot,3,'AI')]}), {code:'actions.input_invalid'});
   save({ack:second});
   assert.deepEqual(recovery(),[]);
+});
+
+test('P1-15 recoverAssistantDrafts recovers only user-authored deltas for work drafts and held_drafts and fails closed without base', t => {
+  const home = mkdtempSync(join(tmpdir(), 'team-assistant-drafts-'));
+  t.after(() => { releaseHeldHomeSqlite(home); rmSync(home, { recursive: true, force: true }); });
+  ensureStorageSpace(home, teamStorageSpace('https://auth.test', 'work', 'assistant-base'));
+  const db = openBaselineHomeSqlite(home, ASSISTANT_STORE_NAME, ASSISTANT_STORE_BASELINE);
+  t.after(() => db.close());
+  const store = new AssistantStore(db);
+  const service = new AssistantService(store, {
+    personalSpace,
+    host: async () => { throw new Error('no runtime'); },
+    authority: async () => { throw new Error('no authority'); },
+  }, LOCAL_PERSON_ACTOR_ID);
+  const project_ref = { project_id: 'p1', storage_key: 'p1' };
+  const recover = () => recoverAssistantDrafts(db, heldDraftTexts).map(row => [row.key, row.text]).sort();
+
+  // Work A: programmatic prefill without base fails closed; user edit and remount preserve original shared base.
+  const workA = store.create({ actor_id: LOCAL_PERSON_ACTOR_ID, title: 'A', scope: 'p1', origin: null, project_ref });
+  service.saveDraft(workA.work_id, 'Team shared text');
+  assert.deepEqual(recover(), [], 'untouched team prefill without base must recover nothing');
+
+  service.saveDraft(workA.work_id, 'Team shared text my note', undefined, 'Team shared text');
+  assert.deepEqual(recover(), [[workA.work_id, ' my note']]);
+
+  // Remounted view only knows the previously saved draft as its local view base; server preserves original draft_base.
+  service.saveDraft(workA.work_id, 'Team shared text my note today', undefined, 'Team shared text my note');
+  assert.deepEqual(recover(), [[workA.work_id, ' my note today']]);
+
+  // Holding that remounted draft also preserves the original shared baseline, not just the post-remount delta.
+  service.changeHeldDrafts(workA.work_id, { keep: { id: 'held-remount', text: 'Team shared text my note today', base: 'Team shared text my note' } });
+  assert.deepEqual(recover(), [
+    [workA.work_id, ' my note today'],
+    [`${workA.work_id}:held:0`, ' my note today'],
+  ]);
+
+  // Overwriting the box programmatically without a base clears draft_base (fail closed), leaving held untouched.
+  service.saveDraft(workA.work_id, 'Other team prefill');
+  assert.deepEqual(recover(), [[`${workA.work_id}:held:0`, ' my note today']]);
+
+  // Clearing the draft clears draft_base and draft_view_base.
+  service.saveDraft(workA.work_id, '');
+  assert.equal(store.get(LOCAL_PERSON_ACTOR_ID, workA.work_id).draft_base, undefined);
+  assert.equal(store.get(LOCAL_PERSON_ACTOR_ID, workA.work_id).draft_view_base, undefined);
+
+  // Work B: held_drafts recover delta when base is present, and recover nothing when base is absent.
+  const workB = store.create({ actor_id: LOCAL_PERSON_ACTOR_ID, title: 'B', scope: 'p1', origin: null, project_ref });
+  service.changeHeldDrafts(workB.work_id, { keep: { id: 'untouched', text: 'Only team held' } });
+  service.changeHeldDrafts(workB.work_id, { keep: { id: 'edited', text: 'Team held: added', base: 'Team held: ' } });
+  assert.deepEqual(recover(), [
+    [`${workA.work_id}:held:0`, ' my note today'],
+    [`${workB.work_id}:held:1`, 'added'],
+  ].sort());
+
+  // Work C: direct store.update changing draft without draft_base does not inherit an earlier draft's empty base.
+  const workC = store.create({ actor_id: LOCAL_PERSON_ACTOR_ID, title: 'C', scope: 'p1', origin: null, project_ref });
+  store.update(LOCAL_PERSON_ACTOR_ID, workC.work_id, null, { draft: 'own first', draft_base: '' }, false);
+  store.update(LOCAL_PERSON_ACTOR_ID, workC.work_id, null, { draft: 'Team replaced without base' }, false);
+  assert.equal(store.get(LOCAL_PERSON_ACTOR_ID, workC.work_id).draft_base, undefined);
+  assert.deepEqual(recover(), [
+    [`${workA.work_id}:held:0`, ' my note today'],
+    [`${workB.work_id}:held:1`, 'added'],
+  ].sort());
+});
+
+test('P1-15 assistant promote() and createWorkDraft carry team recovery base for drafts and held messages and omit base for untouched prefills', async () => {
+  const { createDrafts } = assistantModule('drafts', { crypto, EventTarget });
+  let newDraftStored: string | null = null;
+  const draftCalls: Array<{ route: string; body: Record<string, unknown> }> = [];
+  const heldCalls: Array<{ route: string; body: Record<string, unknown> }> = [];
+  const revisions = new Map<string, number>();
+  const input = Object.assign(new EventTarget(), { value: '' });
+  const session = {
+    signal: new AbortController().signal,
+    works: [
+      { work_id: 'work-1', draft: '', draft_revision: 1, revision: 1, held_drafts: [] },
+      { work_id: 'work-2', draft: '', draft_revision: 1, revision: 1, held_drafts: [] },
+    ],
+  };
+  const api = async (_path: string, _method: string, body: Record<string, unknown>, route?: string) => {
+    if (route === '/api/assistant/composer-draft') {
+      if (!('value' in body)) return { value: newDraftStored };
+      if ('expected' in body && newDraftStored !== body.expected) return { swapped: false, value: newDraftStored };
+      newDraftStored = (body.value as string | null) ?? null;
+      return { swapped: true, value: newDraftStored };
+    }
+    const id = route!.match(/\/works\/([^/]+)\//)?.[1]!;
+    const nextRev = (revisions.get(id) ?? 1) + 1;
+    revisions.set(id, nextRev);
+    const work = session.works.find(row => row.work_id === id)!;
+    if (route!.endsWith('/draft')) {
+      draftCalls.push({ route: route!, body: JSON.parse(JSON.stringify(body)) as Record<string, unknown> });
+      work.draft = String(body.draft ?? '');
+      work.draft_revision = nextRev;
+      work.revision = nextRev;
+      return { work: { ...work } };
+    }
+    if (route!.endsWith('/held-draft')) {
+      heldCalls.push({ route: route!, body: JSON.parse(JSON.stringify(body)) as Record<string, unknown> });
+      const change = body.held as { keep?: { id: string; text: string; base?: string }; drop?: string };
+      if (change.keep) work.held_drafts = [...work.held_drafts.filter((one: { id: string }) => one.id !== change.keep!.id), change.keep as never];
+      else if (change.drop) work.held_drafts = work.held_drafts.filter((one: { id: string }) => one.id !== change.drop);
+      return { work: { ...work } };
+    }
+    throw new Error('Unexpected route: ' + route);
+  };
+
+  let currentDraft: ReturnType<ReturnType<typeof createDrafts>['draftFor']> | null = null;
+  const drafts = createDrafts({
+    newDraftKey: () => 'molis.assistant.new-drafts:p',
+    workAddress: (p: string) => p,
+    store: { get: () => null, set: () => {} },
+    windows: { id: 'win-1', tab: 'tab-1', others: async () => new Set() },
+    host: { teamComposerDrafts: true, route: (p: string) => p, translate: (k: string) => k },
+    api,
+    session,
+    getDraft: () => currentDraft,
+    input,
+  });
+  drafts.worksArrived();
+
+  // 1) New conversation -> promote("work-1"): preserves base on both held messages and unsent draft, omits base on untouched held prefill.
+  const fresh = currentDraft = drafts.draftFor(null);
+  await fresh.capture!('Team held: ', undefined);
+  await fresh.capture!('Team held: my note', 'Team held: ');
+  await fresh.held!.keep({ id: 'h-edited', text: 'Team held: my note' });
+  await fresh.capture!('Untouched held', undefined);
+  await fresh.held!.keep({ id: 'h-untouched', text: 'Untouched held' });
+  await fresh.capture!('First message', '');
+  const doneSend = drafts.sending(fresh);
+  await fresh.capture!('Team next: ', undefined);
+  await fresh.capture!('Team next: typed', 'Team next: ');
+  input.value = 'Team next: typed';
+  fresh.left = 'Team next: typed';
+  doneSend();
+  drafts.promote('work-1', undefined, (error: unknown) => { throw error; });
+  await fresh.heldMoved;
+  await drafts.writing.get('work-1')?.promise;
+
+  assert.deepEqual(draftCalls.at(-1), {
+    route: '/works/work-1/draft',
+    body: { draft: 'Team next: typed', base: 'Team next: ' },
+  });
+  const promotedEdited = heldCalls.find(call => (call.body.held as { keep?: { id: string } }).keep?.id === 'h-edited');
+  const promotedUntouched = heldCalls.find(call => (call.body.held as { keep?: { id: string } }).keep?.id === 'h-untouched');
+  assert.deepEqual(promotedEdited?.body, { held: { keep: { id: 'h-edited', text: 'Team held: my note', base: 'Team held: ' } } });
+  assert.deepEqual(promotedUntouched?.body, { held: { keep: { id: 'h-untouched', text: 'Untouched held' } } });
+  assert.equal('base' in (promotedUntouched!.body.held as { keep: Record<string, unknown> }).keep, false);
+
+  // 2) Existing work ("work-2"): programmatic prefill has no base, edited draft records base, and failed send keeps sendingBase across in-flight typing.
+  draftCalls.length = 0;
+  heldCalls.length = 0;
+  const existing = currentDraft = drafts.draftFor('work-2');
+  await existing.capture!('Team text', undefined);
+  assert.deepEqual(draftCalls.at(-1)?.body, { draft: 'Team text' });
+  assert.equal('base' in draftCalls.at(-1)!.body, false);
+
+  await existing.capture!('Team text + own', 'Team text');
+  assert.deepEqual(draftCalls.at(-1)?.body, { draft: 'Team text + own', base: 'Team text' });
+
+  drafts.going.set('work-2', { text: 'Team text + own', mount: null });
+  await existing.prepare!('Team text + own');
+  await existing.capture!('in-flight one', '');
+  await existing.capture!('in-flight two', 'in-flight one');
+  drafts.going.delete('work-2');
+  await existing.held!.keep({ id: 'w-edited', text: 'Team text + own' });
+  assert.deepEqual(heldCalls.at(-1)?.body, { held: { keep: { id: 'w-edited', text: 'Team text + own', base: 'Team text' } } });
+
+  // Untouched prefill on existing work must carry no base when held after in-flight typing.
+  await existing.capture!('Untouched work prefill', undefined);
+  drafts.going.set('work-2', { text: 'Untouched work prefill', mount: null });
+  await existing.prepare!('Untouched work prefill');
+  await existing.capture!('after one', '');
+  await existing.capture!('after two', 'after one');
+  drafts.going.delete('work-2');
+  await existing.held!.keep({ id: 'w-untouched', text: 'Untouched work prefill' });
+  assert.deepEqual(heldCalls.at(-1)?.body, { held: { keep: { id: 'w-untouched', text: 'Untouched work prefill' } } });
+  assert.equal('base' in (heldCalls.at(-1)!.body.held as { keep: Record<string, unknown> }).keep, false);
+});
+
+test('P1-15: trackTeamInputs, childDrafts, Goals KeptForm/plan:* and Git form-drafts recover only trusted typed deltas with zero team-prefill leakage', async t => {
+  const prevGlobals = {
+    t: Reflect.get(globalThis, 't'),
+    document: Reflect.get(globalThis, 'document'),
+    window: Reflect.get(globalThis, 'window'),
+    HTMLElement: Reflect.get(globalThis, 'HTMLElement'),
+    HTMLFormElement: Reflect.get(globalThis, 'HTMLFormElement'),
+    HTMLSelectElement: Reflect.get(globalThis, 'HTMLSelectElement'),
+    HTMLInputElement: Reflect.get(globalThis, 'HTMLInputElement'),
+    HTMLTextAreaElement: Reflect.get(globalThis, 'HTMLTextAreaElement'),
+  };
+  const home = mkdtempSync(join(tmpdir(), 'team-draftstore-t7-'));
+  t.after(() => {
+    releaseHeldHomeSqlite(home);
+    rmSync(home, { recursive: true, force: true });
+    for (const [key, value] of Object.entries(prevGlobals)) {
+      if (value === undefined) Reflect.deleteProperty(globalThis, key);
+      else Reflect.set(globalThis, key, value);
+    }
+  });
+  ensureStorageSpace(home, teamStorageSpace('https://auth.test', 'work', 't7-draftstore'));
+
+  let docOrder = 0;
+  class StubElement {
+    readonly tagName: string;
+    readonly dataset: Record<string, string> = {};
+    readonly attributes = new Set<string>();
+    readonly children: StubElement[] = [];
+    readonly listeners = new Map<string, Set<(event: unknown) => void>>();
+    readonly order = ++docOrder;
+    parent: StubElement | null = null;
+    className = '';
+    hidden = false;
+    inert = false;
+    textContent = '';
+    id = '';
+    type = '';
+    name = '';
+    value = '';
+    defaultValue = '';
+    checked = false;
+    defaultChecked = false;
+    disabled = false;
+    readOnly = false;
+    isConnected = true;
+    ownerDocument: unknown = null;
+    constructor(tagName: string) { this.tagName = tagName.toUpperCase(); }
+    append(...nodes: Array<StubElement | string>): void {
+      for (const node of nodes) {
+        if (node instanceof StubElement) {
+          node.parent = this;
+          node.ownerDocument = this.ownerDocument;
+          this.children.push(node);
+        }
+      }
+    }
+    replaceChildren(...nodes: Array<StubElement | string>): void {
+      for (const child of this.children) child.parent = null;
+      this.children.length = 0;
+      this.append(...nodes);
+    }
+    toggleAttribute(name: string, force?: boolean): boolean {
+      const next = force ?? !this.attributes.has(name);
+      if (next) this.attributes.add(name); else this.attributes.delete(name);
+      return next;
+    }
+    compareDocumentPosition(other: StubElement): number {
+      return this.order < other.order ? 4 : this.order > other.order ? 2 : 0;
+    }
+    addEventListener(type: string, listener: (event: unknown) => void, options?: { signal?: AbortSignal }): void {
+      const set = this.listeners.get(type) ?? new Set();
+      set.add(listener);
+      this.listeners.set(type, set);
+      options?.signal?.addEventListener('abort', () => set.delete(listener));
+    }
+    removeEventListener(type: string, listener: (event: unknown) => void): void {
+      this.listeners.get(type)?.delete(listener);
+    }
+    dispatchBubble(event: { type: string; target: StubElement; isTrusted: boolean; bubbles: boolean }): void {
+      const path: StubElement[] = [];
+      for (let node: StubElement | null = this; node; node = node.parent) path.push(node);
+      Object.defineProperty(event, 'composedPath', { value: () => path, configurable: true });
+      for (const node of path) {
+        for (const listener of node.listeners.get(event.type) ?? []) listener(event);
+        if (!event.bubbles) break;
+      }
+    }
+    matches(selector: string): boolean {
+      return selector.split(',').some(part => {
+        const s = part.trim();
+        if (s === '[data-goal-view]') return 'goalView' in this.dataset;
+        if (s === '[data-event-form]') return 'eventForm' in this.dataset;
+        if (s === '[data-goal-tree-decision-form]') return 'goalTreeDecisionForm' in this.dataset;
+        if (s === '[data-create-form]') return 'createForm' in this.dataset;
+        if (s === '[data-goal-trash-form]') return 'goalTrashForm' in this.dataset;
+        if (s === '[data-closure-deliverables]') return 'closureDeliverables' in this.dataset;
+        if (s === '[data-form-status]') return 'formStatus' in this.dataset;
+        if (s === '[data-cited-selection]') return 'citedSelection' in this.dataset;
+        if (s === '.type-field-row') return this.className.split(/\s+/).includes('type-field-row');
+        if (s === '[name="request_id"]') return this.name === 'request_id';
+        if (s === '[name="version"]') return this.name === 'version';
+        if (s === 'input[name]') return this.tagName === 'INPUT' && Boolean(this.name);
+        if (s === 'textarea[name]') return this.tagName === 'TEXTAREA' && Boolean(this.name);
+        if (s === 'select[name]') return this.tagName === 'SELECT' && Boolean(this.name);
+        const dataMatch = /^\[data-git-([a-z-]+)\]$/.exec(s);
+        if (dataMatch) {
+          const camel = 'git' + dataMatch[1]!.replace(/(^|-)([a-z])/g, (_, __, ch: string) => ch.toUpperCase());
+          return camel in this.dataset;
+        }
+        return false;
+      });
+    }
+    closest(selector: string): StubElement | null {
+      for (let node: StubElement | null = this; node; node = node.parent) if (node.matches(selector)) return node;
+      return null;
+    }
+    querySelectorAll(selector: string): StubElement[] {
+      const found: StubElement[] = [];
+      const walk = (node: StubElement) => {
+        for (const child of node.children) {
+          if (child.matches(selector)) found.push(child);
+          walk(child);
+        }
+      };
+      walk(this);
+      return found;
+    }
+    querySelector(selector: string): StubElement | null { return this.querySelectorAll(selector)[0] ?? null; }
+  }
+  class StubInputElement extends StubElement {
+    constructor(type = 'text', name = '', value = '') {
+      super('input');
+      this.type = type; this.name = name; this.value = value; this.defaultValue = value;
+    }
+  }
+  class StubTextAreaElement extends StubElement {
+    constructor(name = '', value = '') {
+      super('textarea');
+      this.name = name; this.value = value; this.defaultValue = value;
+    }
+  }
+  class StubSelectElement extends StubElement {
+    options: Array<{ value: string; selected: boolean; defaultSelected: boolean }> = [];
+    selectedIndex = 0;
+    constructor(name = '') { super('select'); this.name = name; }
+  }
+  class StubFormElement extends StubElement {
+    readonly elements = {
+      namedItem: (name: string) => this.querySelectorAll('input[name], textarea[name], select[name]').find(el => el.name === name) ?? null,
+    };
+    constructor() { super('form'); }
+  }
+
+  const makeDocument = () => {
+    const captureListeners = new Map<string, Set<(event: unknown) => void>>();
+    const doc = {
+      body: { inert: false },
+      createElement: (tag: string) => new StubElement(tag),
+      addEventListener(type: string, listener: (event: unknown) => void) {
+        const set = captureListeners.get(type) ?? new Set();
+        set.add(listener);
+        captureListeners.set(type, set);
+      },
+      removeEventListener(type: string, listener: (event: unknown) => void) {
+        captureListeners.get(type)?.delete(listener);
+      },
+      emitCapture(event: { type: string; target: StubElement; isTrusted: boolean; bubbles: boolean }) {
+        for (const listener of captureListeners.get(event.type) ?? []) listener(event);
+      },
+    };
+    return doc;
+  };
+
+  type PortMessage = { data: unknown };
+  const portPair = () => {
+    const listenersA = new Set<(event: PortMessage) => void>();
+    const listenersB = new Set<(event: PortMessage) => void>();
+    const portA = {
+      postMessage(data: unknown) { queueMicrotask(() => { for (const fn of listenersB) fn({ data }); }); },
+      addEventListener(type: string, fn: (event: PortMessage) => void) { if (type === 'message') listenersA.add(fn); },
+    };
+    const portB = {
+      postMessage(data: unknown) { queueMicrotask(() => { for (const fn of listenersA) fn({ data }); }); },
+      addEventListener(type: string, fn: (event: PortMessage) => void) { if (type === 'message') listenersB.add(fn); },
+    };
+    return { portA, portB };
+  };
+
+  const settled = async () => {
+    for (let i = 0; i < 6; i++) await new Promise<void>(resolve => setImmediate(resolve));
+  };
+
+  const mountTeamFrame = (owner: { actor_id: string; plugin_id: string; install_id: string; project_id: string }) => {
+    const doc = makeDocument();
+    const ac = new AbortController();
+    const cleanups: Array<() => void> = [];
+    const scope = {
+      get alive() { return !ac.signal.aborted; },
+      signal: ac.signal,
+      assertCurrent() { if (ac.signal.aborted) throw new Error('aborted'); },
+      own(fn: () => void) { cleanups.push(fn); },
+    };
+    const { childDrafts, pageDrafts } = browserModule('plugin-frame/frame-io', {
+      document: doc,
+      HTMLInputElement: StubInputElement,
+      HTMLTextAreaElement: StubTextAreaElement,
+      navigator: { locks: { request: (_name: string, fn: () => unknown) => fn() } },
+      AbortController,
+      Event,
+      CustomEvent,
+      Promise,
+      Set,
+      Map,
+      WeakMap,
+      WeakSet,
+      Object,
+      Array,
+      JSON,
+      Error,
+      Symbol,
+      queueMicrotask,
+      setTimeout,
+      clearTimeout,
+    }) as {
+      childDrafts: (port: unknown, s: unknown, team: boolean) => UiPageDrafts;
+      pageDrafts: (port: unknown, s: unknown, prefix: string, teamRequest: (body: Record<string, unknown>) => Promise<unknown>) => (msg: unknown) => Promise<void>;
+    };
+    const { portA, portB } = portPair();
+    const onParentDraft = pageDrafts(portB, scope, 'team-frame:', async body => teamPageDraft(home, owner, body));
+    portB.addEventListener('message', event => {
+      const data = event.data as { type?: string };
+      if (data?.type === 'draft') void onParentDraft(data);
+    });
+    const drafts = childDrafts(portA, scope, true);
+    const typeInto = (field: StubElement, next: string, trusted = true) => {
+      doc.emitCapture({ type: 'beforeinput', target: field, isTrusted: trusted, bubbles: true });
+      field.value = next;
+      const inputEvent = { type: 'input', target: field, isTrusted: trusted, bubbles: true };
+      doc.emitCapture(inputEvent);
+      field.dispatchBubble(inputEvent);
+    };
+    const dispose = () => { ac.abort(); for (const fn of cleanups) fn(); };
+    return { doc, drafts, typeInto, signal: ac.signal, dispose };
+  };
+
+  Reflect.set(globalThis, 't', { text: (key: string) => key });
+  Reflect.set(globalThis, 'HTMLElement', StubElement);
+  Reflect.set(globalThis, 'HTMLFormElement', StubFormElement);
+  Reflect.set(globalThis, 'HTMLSelectElement', StubSelectElement);
+  Reflect.set(globalThis, 'HTMLInputElement', StubInputElement);
+  Reflect.set(globalThis, 'HTMLTextAreaElement', StubTextAreaElement);
+  Reflect.set(globalThis, 'window', {});
+
+  const recoverByPlugin = (pluginId: string) =>
+    readSqliteStore(homeSqlitePath(home, 'home'), db =>
+      recoverPageDrafts(db).filter(draft => draft.owner === pluginId).map(draft => [draft.key, draft.text]).sort());
+
+  // 1) Goals KeptForm (single + repeated controls + untouched team prefill + remount) AND Goals plan:* JSON string
+  const goalsOwner = { actor_id: LOCAL_PERSON_ACTOR_ID, plugin_id: 'goals', install_id: 'inst-g', project_id: 'proj-1' };
+  const makeGoalsDom = (doc: ReturnType<typeof makeDocument>) => {
+    const root = new StubElement('div');
+    root.ownerDocument = doc;
+    root.dataset.goalView = 'goal-1';
+    const form = new StubFormElement();
+    form.dataset.eventForm = 'agreement';
+    const status = new StubElement('div');
+    status.dataset.formStatus = '';
+    status.hidden = true;
+    const outcome = new StubTextAreaElement('outcome', 'Ship Monday');
+    const summary = new StubTextAreaElement('summary', 'Team secret summary');
+    const reason = new StubTextAreaElement('reason', '');
+    const row0 = new StubElement('div'); row0.className = 'type-field-row';
+    const fieldName0 = new StubInputElement('text', 'field_name', 'Team A');
+    row0.append(fieldName0);
+    const row1 = new StubElement('div'); row1.className = 'type-field-row';
+    const fieldName1 = new StubInputElement('text', 'field_name', 'Team B');
+    row1.append(fieldName1);
+    form.append(status, outcome, summary, reason, row0, row1);
+
+    const planForm = new StubFormElement();
+    planForm.dataset.goalTreeDecisionForm = '';
+    planForm.dataset.goalTreeProposalId = 'prop-1';
+    const planText = new StubTextAreaElement('reason', 'Team context: ');
+    planForm.append(planText);
+
+    const planQuotedForm = new StubFormElement();
+    planQuotedForm.dataset.goalTreeDecisionForm = '';
+    planQuotedForm.dataset.goalTreeProposalId = 'prop-quoted';
+    const planQuotedText = new StubTextAreaElement('reason', '');
+    planQuotedForm.append(planQuotedText);
+
+    root.append(form, planForm, planQuotedForm);
+    return { root, form, outcome, summary, reason, fieldName0, fieldName1, planForm, planText, planQuotedForm, planQuotedText };
+  };
+
+  {
+    const frame = mountTeamFrame(goalsOwner);
+    Reflect.set(globalThis, 'document', frame.doc);
+    const dom = makeGoalsDom(frame.doc);
+    const goals = formDrafts({ root: dom.root as never, drafts: frame.drafts, signal: frame.signal, failed: () => undefined });
+
+    // Untrusted synthetic input on summary MUST NOT leak team prefill or untrusted text.
+    frame.typeInto(dom.summary, 'Team secret summary injected', false);
+    // Trusted edits on outcome, reason, and second repeated field_name row.
+    frame.typeInto(dom.outcome, 'Ship Tuesday');
+    frame.typeInto(dom.reason, 'My own reason');
+    frame.typeInto(dom.fieldName1, 'Team B mine');
+    // Plan reason: programmatic/untrusted edit first (must not recover), then trusted edit over team prefill.
+    frame.typeInto(dom.planText, 'Team context: untrusted', false);
+    await settled();
+    assert.equal(recoverByPlugin('goals').some(([k]) => k!.includes('plan:prop-1')), false, 'untrusted plan edit must not recover');
+    dom.planText.value = 'Team context: ';
+    frame.typeInto(dom.planText, 'Team context: approve with caveats');
+    // Literal quotes inside a DraftStore JSON string must survive verbatim (Decision 91).
+    frame.typeInto(dom.planQuotedText, '"quoted note"');
+    // Literal quotes inside a raw string (non-DraftStore) must also survive verbatim.
+    const rawField = new StubTextAreaElement('raw_note', '');
+    frame.typeInto(rawField, '"literal quotes"');
+    await frame.drafts.write('raw-note:1', '"literal quotes"');
+    await settled();
+
+    assert.deepEqual(recoverByPlugin('goals'), [
+      [JSON.stringify(['inst-g', 'form:["goal-1","agreement",null,null,null]', '\0["field_name",1]']), ' mine'],
+      [JSON.stringify(['inst-g', 'form:["goal-1","agreement",null,null,null]', 'outcome']), 'Tuesday'],
+      [JSON.stringify(['inst-g', 'form:["goal-1","agreement",null,null,null]', 'reason']), 'My own reason'],
+      [JSON.stringify(['inst-g', 'plan:prop-1', null]), 'approve with caveats'],
+      [JSON.stringify(['inst-g', 'plan:prop-quoted', null]), '"quoted note"'],
+      [JSON.stringify(['inst-g', 'raw-note:1', null]), '"literal quotes"'],
+    ].sort());
+
+    void goals;
+    frame.dispose();
+  }
+
+  // Reload/remount continuation for Goals KeptForm AND Goals plan:* JSON string
+  {
+    const frame = mountTeamFrame(goalsOwner);
+    Reflect.set(globalThis, 'document', frame.doc);
+    const dom = makeGoalsDom(frame.doc);
+    const goals = formDrafts({ root: dom.root as never, drafts: frame.drafts, signal: frame.signal, failed: () => undefined });
+    await goals.restore(dom.form as never);
+    await goals.restorePlans(dom.root as never);
+    assert.equal(dom.outcome.value, 'Ship Tuesday');
+    assert.equal(dom.planText.value, 'Team context: approve with caveats');
+
+    // Edit outcome & planText further after reload without touching reason or fieldName1.
+    frame.typeInto(dom.outcome, 'Ship Tuesday evening');
+    frame.typeInto(dom.planText, 'Team context: approve with caveats please');
+    await settled();
+
+    assert.deepEqual(recoverByPlugin('goals'), [
+      [JSON.stringify(['inst-g', 'form:["goal-1","agreement",null,null,null]', '\0["field_name",1]']), ' mine'],
+      [JSON.stringify(['inst-g', 'form:["goal-1","agreement",null,null,null]', 'outcome']), 'Tuesday evening'],
+      [JSON.stringify(['inst-g', 'form:["goal-1","agreement",null,null,null]', 'reason']), 'My own reason'],
+      [JSON.stringify(['inst-g', 'plan:prop-1', null]), 'approve with caveats please'],
+      [JSON.stringify(['inst-g', 'plan:prop-quoted', null]), '"quoted note"'],
+      [JSON.stringify(['inst-g', 'raw-note:1', null]), '"literal quotes"'],
+    ].sort());
+
+    // Programmatic overwrite of plan:prop-quoted without trusted input fails closed (even after identical re-save).
+    const planStore = new DraftStore(frame.drafts);
+    await planStore.read('plan:prop-quoted');
+    await planStore.write('plan:prop-quoted', '"quoted note"');
+    assert.equal(recoverByPlugin('goals').some(([k, text]) => k!.includes('plan:prop-quoted') && text === '"quoted note"'), true);
+    await planStore.write('plan:prop-quoted', 'Replaced by team text');
+    assert.equal(recoverByPlugin('goals').some(([k]) => k!.includes('plan:prop-quoted')), false, 'programmatic overwrite drops prior typed_base');
+
+    frame.dispose();
+  }
+
+  // 2) Git form-drafts (`git.edit.v1:<ws>`): programmatic prefill zero-leak, trusted deltas, commit reconcile clear, and reused-element baseline reset
+  const gitOwner = { actor_id: LOCAL_PERSON_ACTOR_ID, plugin_id: 'git', install_id: 'inst-git', project_id: 'proj-1' };
+  {
+    const frame = mountTeamFrame(gitOwner);
+    Reflect.set(globalThis, 'document', frame.doc);
+    const root = new StubElement('div');
+    root.ownerDocument = frame.doc;
+    const message = new StubTextAreaElement('', ''); message.dataset.gitCommitMessage = '';
+    const prTitle = new StubTextAreaElement('', ''); prTitle.dataset.gitPrTitle = '';
+    const prBody = new StubTextAreaElement('', ''); prBody.dataset.gitPrBody = '';
+    const prBase = new StubSelectElement(''); prBase.dataset.gitPrBase = '';
+    const prDraft = new StubInputElement('checkbox', '', ''); prDraft.dataset.gitPrDraft = '';
+    const conflictText = new StubTextAreaElement('', ''); conflictText.dataset.gitConflictText = '';
+    const draftStatus = new StubElement('div'); draftStatus.dataset.gitDraftStatus = '';
+    const draftNote = new StubElement('span'); draftNote.dataset.gitDraftNote = '';
+    const draftRetry = new StubElement('button'); draftRetry.dataset.gitDraftRetry = '';
+    root.append(message, prTitle, prBody, prBase, prDraft, conflictText, draftStatus, draftNote, draftRetry);
+
+    const page = {
+      workspace: 'ws-1',
+      generation: 1,
+      formDraft: null,
+      conflictDraft: null,
+      drafts: null,
+      message,
+      conflictText,
+      resultSelection: { kind: 'list' },
+      host: { drafts: frame.drafts },
+      lifetime: {
+        get alive() { return !frame.signal.aborted; },
+        visible: true,
+        signal: frame.signal,
+        listen(target: EventTarget, name: string, cb: (event: Event) => void) {
+          target.addEventListener(name, cb, { signal: frame.signal });
+        },
+      },
+      q: (selector: string) => root.querySelector(selector)!,
+      hooks: { paintFoot() {}, openConflict: async () => {}, refresh: async () => {} },
+    } as unknown as GitPage;
+
+    installFormDrafts(page);
+    assert.equal(message.name, 'message');
+    assert.equal(prTitle.name, 'prTitle');
+    assert.equal(prBody.name, 'prBody');
+    assert.equal(await loadForm(page, 'ws-1', 1), true);
+
+    // Programmatic team prefills (MERGE_MSG + branch name) must recover nothing on their own.
+    message.value = "Merge branch 'secret-team'";
+    prTitle.value = 'feature/secret-team';
+    rememberForm(page);
+    await settled();
+    assert.deepEqual(recoverByPlugin('git'), [], 'programmatic Git prefills must never leak');
+
+    // Trusted user edits over team prefills recover only typed deltas.
+    frame.typeInto(message, "Merge branch 'secret-team' - resolved");
+    frame.typeInto(prTitle, 'feature/secret-team: add T7 tests');
+    frame.typeInto(prBody, 'Verified locally');
+    await settled();
+    assert.deepEqual(recoverByPlugin('git'), [
+      [JSON.stringify(['inst-git', 'git.edit.v1:ws-1', 'message']), ' - resolved'],
+      [JSON.stringify(['inst-git', 'git.edit.v1:ws-1', 'prBody']), 'Verified locally'],
+      [JSON.stringify(['inst-git', 'git.edit.v1:ws-1', 'prTitle']), ': add T7 tests'],
+    ].sort());
+
+    // Succeeded commit reconciliation clears committed message from recovery while keeping unsent PR fields.
+    await rememberOperation(page, 'op-1', { action: 'commit', message: "Merge branch 'secret-team' - resolved" });
+    await reconcileEdits(page, [{ operation_id: 'op-1', review_id: 'rev-1', tool: 'git.commit', outcome: 'succeeded', requested_at: '2026-12-27T00:00:00.000Z' }]);
+    await settled();
+    assert.equal(message.value, '');
+    assert.deepEqual(recoverByPlugin('git'), [
+      [JSON.stringify(['inst-git', 'git.edit.v1:ws-1', 'prBody']), 'Verified locally'],
+      [JSON.stringify(['inst-git', 'git.edit.v1:ws-1', 'prTitle']), ': add T7 tests'],
+    ].sort());
+
+    // Reused DOM textarea: new programmatic team prefill + new user suffix must reset baseline to the new prefill.
+    message.value = "Merge branch 'next-secret'";
+    rememberForm(page);
+    await settled();
+    assert.equal(recoverByPlugin('git').some(([k]) => k!.includes('"message"')), false, 'new programmatic prefill on reused textarea must not recover');
+    frame.typeInto(message, "Merge branch 'next-secret' ok");
+    await settled();
+    assert.deepEqual(recoverByPlugin('git'), [
+      [JSON.stringify(['inst-git', 'git.edit.v1:ws-1', 'message']), ' ok'],
+      [JSON.stringify(['inst-git', 'git.edit.v1:ws-1', 'prBody']), 'Verified locally'],
+      [JSON.stringify(['inst-git', 'git.edit.v1:ws-1', 'prTitle']), ': add T7 tests'],
+    ].sort());
+
+    frame.dispose();
+  }
+
+  // 3) Server validation: typedJson requires typedBase and a valid JSON string value.
+  assert.throws(() => teamPageDraft(home, goalsOwner, { key: 'bad-1', value: '"ok"', typedJson: true }), { code: 'actions.input_invalid' });
+  assert.throws(() => teamPageDraft(home, goalsOwner, { key: 'bad-2', value: '{"not":"string"}', typedBase: '', typedJson: true }), { code: 'actions.input_invalid' });
+  assert.throws(() => teamPageDraft(home, goalsOwner, { key: 'bad-3', value: 'not-json', typedBase: '', typedJson: true }), { code: 'actions.input_invalid' });
 });

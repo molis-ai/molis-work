@@ -1,6 +1,7 @@
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { HostSurfaceAction } from "@molis-ai/molis-work-contracts/services/ui-surfaces";
 import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
+import { isAbortError } from "@molis-ai/molis-work-plugin-sdk";
 import { isRefused } from "./computer-policy.js";
 
 /**
@@ -58,7 +59,7 @@ export function preAssessDesktopAction(action: HostSurfaceAction): DesktopAction
 
 export function isDesktopRiskWithdrawalError(error: unknown): boolean {
   if (isRefused(error)) return true;
-  if (error instanceof Error && error.name === "AbortError") return true;
+  if (isAbortError(error)) return true;
   if (error instanceof ActionError) {
     return error.code === "actions.forbidden"
       || error.code === "actions.provider_changed"

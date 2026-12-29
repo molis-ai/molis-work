@@ -1,0 +1,117 @@
+import assert from "node:assert/strict";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import test, { type TestContext } from "node:test";
+import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { createJellyActionHandlers, jellyManifest, jellyActions as a } from "@molis-ai/molis-work-plugin-jelly";
+import { createIsolatedPluginHarness } from "@molis-ai/molis-work-test-kit";
+import { openJellyStore } from "./fixtures/plugin-home-stores.js";
+
+function calendar(t: TestContext) {
+  const home = mkdtempSync(join(tmpdir(), "jelly-repeat-"));
+  let db = openJellyStore(home);
+  t.after(() => { db.close(); rmSync(home, { recursive: true, force: true }); });
+  const handlers = createJellyActionHandlers({ read: work => db.read(work), write: async work => db.write(work) }, { invalidate() {} });
+  const id = jellyManifest.plugin_uuid;
+  const { boundActions: call } = createIsolatedPluginHarness({
+    defaultCaller: { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "personal", audience: "user", principal: { kind: "human", entry: "workbench" },
+      permissions: ["jelly:read", "jelly:write"] },
+    plugins: [{ id, actions: jellyManifest.actions!.map(action => ({ ...action,
+      provider: { kind: "plugin", title: "Jelly", provider_id: id }, availability: { available: true } })),
+      invoke: (ref, input, caller) => handlers.find(handler => handler.capability_id === ref.capability_id)!.handle({ ...caller, beforeEffect: async () => {} }, input) }],
+  });
+  const reopen = async () => {
+    db.close(); db = openJellyStore(home);
+    return (await call.invoke(a.calendar, { start: "2027-07-01", end: "2027-07-31" })).items;
+  };
+  return { call, reopen };
+}
+
+const start = "2027-07-04", monday = "2027-07-05";
+const daily = { unit: "day", every: 1, count: 3 } as const;
+
+test("repeat uses the latest fields and first real date, and a lost reply can be retried after restart", async t => {
+  const { call, reopen } = calendar(t);
+  const { item } = await call.invoke(a.createItem, { item: { title: "复诊", start_date: start, completed: true, notes: "挂号" } });
+  const save = { request_id: "one", id: item.id, patch: { title: "复查" }, rule: { unit: "week" as const, every: 1, weekdays: [1], count: 2 } };
+  await call.invoke(a.updateItem, { id: item.id, patch: { notes: "挂号后带片子", time_zone: "Europe/Paris" } });
+  await call.invoke(a.repeatItem, save);
+  assert.deepEqual((await reopen()).map(row => [row.start_date, row.title, row.notes, row.completed_at]), [
+    [monday, "复查", "挂号后带片子", item.completed_at], ["2027-07-12", "复查", "挂号后带片子", null],
+  ]);
+  const retry = await call.invoke(a.repeatItem, save);
+  assert.equal(retry.series.id, item.id);
+  assert.equal(retry.series.time_zone, "Europe/Paris");
+  assert.equal((await reopen()).length, 2);
+  await assert.rejects(call.invoke(a.repeatItem, { ...save, patch: { title: "其他" } }), { code: "actions.request_reused" });
+});
+
+test("a rejected series write rolls back deletion of the one-off entry and its creation token", async t => {
+  const { call, reopen } = calendar(t);
+  const { item, creation_token } = await call.invoke(a.createItem, { item: { title: "排班", start_date: start } });
+  await assert.rejects(call.invoke(a.repeatItem, { request_id: "one", id: item.id, rule: daily, patch: { end_date: "2027-07-03" } }), { code: "jelly.invalid" });
+  assert.deepEqual((await reopen()).map(row => row.id), [item.id]);
+  await call.invoke(a.discardItem, { id: item.id, creation_token });
+  assert.deepEqual(await reopen(), []);
+});
+
+async function stop(t: TestContext, date = monday) {
+  const { call, reopen } = calendar(t);
+  const { series } = await call.invoke(a.createSeries, { series: { title: "排班", start_date: start, rule: daily } });
+  await call.invoke(a.updateSeries, { id: series.id, original_date: date, scope: "onlyThis", patch: { notes: "带工牌" } });
+  const input = { request_id: "stop", id: series.id, original_date: date, patch: {} };
+  const { item, undo } = await call.invoke(a.stopSeries, input);
+  assert.ok(undo);
+  assert.equal(item.notes, "带工牌");
+  return { call, reopen, input, item, undo, series };
+}
+
+test("only resuming the series can use a stop receipt, and refusing a discard leaves the receipt usable", async t => {
+  const { call, reopen, item, undo, series } = await stop(t);
+  await assert.rejects(call.invoke(a.discardItem, { id: item.id, creation_token: undo.creation_token }), { code: "jelly.not_found" });
+  assert.deepEqual((await reopen()).map(row => row.id), [series.id + "@" + start, item.id]);
+  await call.invoke(a.resumeSeries, undo);
+  assert.deepEqual((await reopen()).map(row => row.series_id), [series.id, series.id, series.id]);
+});
+
+test("undo after an earlier edit leaves both the earlier change and the single event intact", async t => {
+  const { call, reopen, item, undo, series } = await stop(t);
+  await call.invoke(a.updateSeries, { id: series.id, original_date: start, scope: "onlyThis", patch: { title: "早班" } });
+  await assert.rejects(call.invoke(a.resumeSeries, undo), { code: "jelly.conflict" });
+  assert.deepEqual((await reopen()).map(row => [row.title, row.start_date]), [["早班", start], ["排班", monday]]);
+  assert.equal((await call.invoke(a.item, { id: item.id })).item?.notes, "带工牌");
+});
+
+test("stop is once only, and undo does not restore over an edited single entry", async t => {
+  const { call, reopen, item, undo, input } = await stop(t);
+  await call.invoke(a.updateItem, { id: item.id, patch: { title: "晚班" } });
+  const replay = await call.invoke(a.stopSeries, input);
+  assert.deepEqual([replay.item.id, replay.item.title, replay.undo], [item.id, "晚班", undefined]);
+  await assert.rejects(call.invoke(a.resumeSeries, undo), { code: "jelly.conflict" });
+  assert.deepEqual((await reopen()).map(row => row.title), ["排班", "晚班"]);
+});
+
+for (const date of [start, monday]) test("undo restores a stopped series exactly once from " + date, async t => {
+  const { call, reopen, undo } = await stop(t, date);
+  await reopen();
+  await assert.rejects(call.invoke(a.resumeSeries, { ...undo, series: { ...undo.series, title: "另一份" } }), { code: "jelly.invalid" });
+  await assert.rejects(call.invoke(a.resumeSeries, { ...undo, creation_token: "not-the-credential" }), { code: "jelly.not_found" });
+  await call.invoke(a.resumeSeries, undo);
+  await assert.rejects(call.invoke(a.resumeSeries, undo), { code: "jelly.conflict" });
+  const rows = await reopen();
+  assert.deepEqual(rows.map(row => row.start_date), [start, monday, "2027-07-06"]);
+  assert.equal(rows.find(row => row.start_date === date)?.notes, "带工牌");
+});
+
+test("a failure to save the single occurrence also rolls back the earlier cut and the request", async t => {
+  const { call, reopen } = calendar(t);
+  const { series } = await call.invoke(a.createSeries, { series: { title: "复诊", start_date: start, rule: daily } });
+  const request = { request_id: "stop", id: series.id, original_date: monday };
+  await assert.rejects(call.invoke(a.stopSeries, { ...request, patch: { end_date: start } }), { code: "jelly.invalid" });
+  assert.deepEqual((await reopen()).map(row => [row.series_id, row.start_date]), [
+    [series.id, start], [series.id, monday], [series.id, "2027-07-06"],
+  ]);
+  const { item } = await call.invoke(a.stopSeries, { ...request, patch: {} });
+  assert.deepEqual((await reopen()).map(row => row.id), [series.id + "@" + start, item.id]);
+});

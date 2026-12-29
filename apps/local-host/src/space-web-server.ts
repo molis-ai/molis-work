@@ -1,8 +1,8 @@
 import http, { type IncomingMessage, type ServerResponse } from "node:http";
-import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, errorCode } from "@molis-ai/molis-work-contracts/platform/actions";
 import { DEFAULT_HOST_PORT, loopbackOrigin } from "@molis-ai/molis-work-contracts/platform/loopback";
 import {
-  controlTokenMatches, hostErrors, localizeActionErrorResponse, readErrorWord, receiveUpgrades, renewOnWebSessionUse,
+  secretMatches, hostErrors, localizeActionErrorResponse, readErrorWord, receiveUpgrades, renewOnWebSessionUse,
   revokeWebSession, runWithLocale, trackHostListener, webPageToken, webRequestAuthenticated,
   WebSessions, webSurfaceSession, withWebSessionRequest,
 } from "@molis-ai/molis-work-host-base";
@@ -78,8 +78,9 @@ function bindSpaceSockets(server: http.Server, sessions: WebSessions, { surface,
   });
 }
 
-const refuseSignedOut = (response: ServerResponse): void =>
-  writeLocalJson(response, 401, localizeActionErrorResponse(new ActionError("actions.forbidden", "Account session expired", { text_key: "common.error.account-session-expired" })).body);
+/** `text_key`: a tool that comes from outside is told to open the workbench, for nobody may ever have signed in there. */
+const refuseSignedOut = (response: ServerResponse, text_key = "common.error.account-session-expired"): void =>
+  writeLocalJson(response, 401, localizeActionErrorResponse(new ActionError("actions.forbidden", "Nobody is signed in", { text_key })).body);
 
 function respondAccountPreparation(response: ServerResponse, render?: () => string): void {
   if (!render) { sendLocalWebRefusal(response, new ActionError("actions.conflict", "Account switch in progress", { text_key: "common.error.account-switching" })); return; }
@@ -115,14 +116,19 @@ async function handleSpaceGateway(ctx: SpaceContext, options: WebServerOptions, 
     if (request.method !== "POST") { sendLocalWebJson(response, 405, { error: "Method not allowed" }); return; }
     if (ctx.account.preparing()) { sendLocalWebRefusal(response, new ActionError("actions.conflict", "Account busy", { text_key: "common.error.account-busy" })); return; }
     try { await ctx.account.restore(); await ctx.settleAccount(true); } catch (error) { sendLocalWebRefusal(response, error); return; }
-    if (!ctx.account.current()) { refuseSignedOut(response); return; }
+    if (!ctx.account.current()) { refuseSignedOut(response, "workbench.mcp-access.error.sign-in"); return; }
     const selected = ctx.selection(request), entry = ctx.surfaces.get(selected.space.spaceId);
     if (!entry || !ctx.isAccountReady(entry.space.spaceId)) { sendLocalWebRefusal(response, new ActionError("actions.unavailable", "Account unavailable", { text_key: "common.error.account-not-ready" })); return; }
     sendLocalWebJson(response, 200, { homeDirectory: entry.home, controlToken: entry.token });
     return;
   }
   if (ctx.account.preparing()) { sendLocalWebRefusal(response, new ActionError("actions.conflict", "Account switch in progress", { text_key: "common.error.account-switching" })); return; }
-  if (rootGateway) {
+  // The local space lives in the installation's own folder, so its Home and the installation's have one name. Only a snapshot is the
+  // installation's; everything else is the space's that is open there, like any other space's.
+  const entry = gatewayOperation === "home.snapshot" ? undefined
+    : [...ctx.surfaces.values()].find(item => actionGatewayHomeId(item.home) === (gatewayHome || actionGatewayHomeId(ctx.home)));
+  const active = () => !!entry && [...entry.users.values()].some(valid => valid());
+  if (rootGateway && !active()) {
     if (!authorizeLocalWebRequest(request, response, url, ctx.rootToken, ctx.mutations)) return;
     if (request.method !== "POST") { sendLocalWebJson(response, 405, { error: "Method not allowed" }); return; }
     if (gatewayOperation !== "home.snapshot") { refuseLocalWebRequest(response); return; }
@@ -131,9 +137,7 @@ async function handleSpaceGateway(ctx: SpaceContext, options: WebServerOptions, 
     try { await pending; } finally { rootMaintenance.delete(pending); }
     return;
   }
-  const entry = [...ctx.surfaces.values()].find(item => actionGatewayHomeId(item.home) === gatewayHome);
-  const active = () => !!entry && [...entry.users.values()].some(valid => valid());
-  if (entry && active() && controlTokenMatches(entry.token, request.headers["x-molis-work-control-token"])) {
+  if (entry && active() && secretMatches(entry.token, request.headers["x-molis-work-control-token"])) {
     if (refuseTeamWrite(entry, request, response, url)) return;
     entry.responses.set(response, active);
     response.once("close", () => entry.responses.delete(response));
@@ -160,6 +164,7 @@ async function handleSpaceSyncRoute(ctx: SpaceContext, selected: SelectedSpace, 
     teamHome: selected.space.kind === "team" ? selected.directory : undefined,
     readOnly: () => ctx.surfaces.get(selected.space.spaceId)?.readOnly() === true,
     expired: () => session.auth.expired(),
+    signedIn: () => session.auth.identity() != null,
     service: () => { if (!selected.current?.()) throw spaceChangedError(); return ctx.syncFor(selected, request); },
     copy: () => ctx.copyContextFor(selected, request, response),
   });
@@ -211,7 +216,7 @@ async function handleSpaceTeamAndSpacesRoute(ctx: SpaceContext, selected: Select
  */
 function admitDesktopShell(ctx: SpaceContext, selected: SelectedSpace, token: string, request: IncomingMessage): void {
   if (selected.space.kind === "local" || ctx.account.preparing() || !ctx.native(request)
-    || !controlTokenMatches(ctx.rootToken, request.headers["x-molis-work-control-token"])) return;
+    || !secretMatches(ctx.rootToken, request.headers["x-molis-work-control-token"])) return;
   request.headers["x-molis-work-control-token"] = token;
 }
 
@@ -279,9 +284,9 @@ async function handleSpaceWebRequest(
   }
   if (url.pathname.startsWith("/api/sync")) { await handleSpaceSyncRoute(ctx, selected, token, request, response, url); return; }
   if (accountPath) {
-    const authToken = entryRequest || ctx.native(request) || controlTokenMatches(ctx.rootToken, request.headers["x-molis-work-control-token"]) ? ctx.rootToken : protocolToken;
+    const authToken = entryRequest || ctx.native(request) || secretMatches(ctx.rootToken, request.headers["x-molis-work-control-token"]) ? ctx.rootToken : protocolToken;
     if (!authorizeLocalWebRequest(request, response, url, authToken, ctx.mutations)) return;
-    if (!await (installationProtocol ? ctx.account.protocol.handle(request, response, url) : ctx.account(request, response, url, origin, webPageToken(request), ""))) {
+    if (!await (installationProtocol ? ctx.account.protocol.handle(request, response, url) : ctx.account(request, response, url, origin))) {
       sendLocalWebRefusal(response, new ActionError("actions.missing", "Unknown account route", { text_key: "common.error.endpoint-not-found" }));
     }
     if (url.pathname === "/api/personal/logout" && response.statusCode === 200) revokeWebSession(request);
@@ -313,7 +318,7 @@ async function handleSpaceWebRequest(
   token = ctx.tokenFor(selected);
   if (isTeamOrSpacesRoute(url.pathname)) { await handleSpaceTeamAndSpacesRoute(ctx, selected, token, request, response, url); return; }
   const supplied = request.headers["x-molis-work-control-token"];
-  if (supplied && !controlTokenMatches(token, supplied)) {
+  if (supplied && !secretMatches(token, supplied)) {
     if (["GET", "HEAD"].includes(request.method ?? "")) sendLocalWebRefusal(response, spaceChangedError());
     else refuseLocalWebRequest(response);
     return;
@@ -377,7 +382,7 @@ export function createSpaceWebServer(
       clearInterval(timer); ctx.stop();
       if (shutdown) await shutdown();
       else if (server) await new Promise<void>((resolve, reject) => server.close(err => {
-        if (err && (err as NodeJS.ErrnoException).code !== "ERR_SERVER_NOT_RUNNING") reject(err); else resolve();
+        if (err && errorCode(err) !== "ERR_SERVER_NOT_RUNNING") reject(err); else resolve();
       }));
     }, "web_initialization_cleanup_failed");
   }

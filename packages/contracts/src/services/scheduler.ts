@@ -18,6 +18,10 @@ export interface DueEntryRecord extends DueEntryOwner {
   /** For a repeating entry, its next time. */
   readonly due_at: string;
   readonly source: DueEntrySource;
+  /** Set on a single time that carries out work rather than reminds the person: a hold keeps it back. */
+  readonly work?: true;
+  /** The person held back what the partition does by itself: it is handed over then, still under its own time. */
+  readonly held_until?: string;
   /** The rule or interval of an entry that repeats. */
   readonly repeat?: DueRepeat;
   /**

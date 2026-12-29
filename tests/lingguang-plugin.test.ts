@@ -12,7 +12,7 @@ import { createUiFailureView } from "@molis-ai/molis-work-ui-host";
 
 import {
   islandEntries, pluginMarketCards, railEntries,
-} from "@molis-ai/molis-work-app-workbench";
+} from "@molis-ai/molis-work-app-workbench/testing";
 import { parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
 import { LINGGUANG_UI_CONTRIBUTION_ID, LINGGUANG_PLUGIN_ID, lingguangActions, lingguangManifest } from "@molis-ai/molis-work-plugin-lingguang";
 import { openLingguangStore } from "./fixtures/plugin-home-stores.js";
@@ -26,7 +26,8 @@ import {
 import { serveLingguang } from "./fixtures/lingguang-runtime.js";
 import type { LingguangSpark, LingguangSparkSummary } from "@molis-ai/molis-work-plugin-lingguang/contract";
 import type { LingguangConversationState } from "@molis-ai/molis-work-plugin-lingguang";
-import { BUILTIN_PLUGIN_IDS, pagePluginDirectory } from "@molis-ai/molis-work-app-local-host";
+import { BUILTIN_PLUGIN_IDS } from "@molis-ai/molis-work-app-local-host";
+import { pagePluginDirectory } from "@molis-ai/molis-work-app-local-host/testing";
 import { withHostPluginFacts } from "./fixtures/host-plugin-facts.js";
 const hostFacts = (view: MolisWorkWebView): MolisWorkWebView => withHostPluginFacts(view as never) as unknown as MolisWorkWebView;
 const PROJECT = "project-lingguang";
@@ -102,7 +103,7 @@ test("灵光由项目按分区启用（第 107 批做法 A），岛上叫灵光�
   assert.equal(entry?.glyph, "idea");
   const market = pluginMarketCards(pagePluginDirectory()).find((card) => card.surface === LINGGUANG_PLUGIN_ID);
   assert.equal(market?.id, lingguangManifest.plugin_uuid);
-  assert.equal(market?.copy, "先记下想法，再决定留下或丢掉。");
+  assert.equal(market?.copy, "快速记录想法与灵感，随时展开头脑风暴，或转为文档、待办与目标。");
   parsePluginManifest(lingguangManifest);
   assert.ok(lingguangManifest.ui.views?.some(view => view.slot === "stage" && view.view_id === "workbench"));
 });

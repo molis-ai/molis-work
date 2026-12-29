@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { integrationLiveFailure } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { BLUEPRINTS_PROVIDER_ID, blueprintsErrors } from "@molis-ai/molis-work-contracts/services/blueprints";
-import { SEARCH_PROVIDER_UNAVAILABLE } from "@molis-ai/molis-work-contracts/services/search";
 
 test("the scene owner declares the three refusals the spec names, once", () => {
   const kinds: ReadonlyArray<[string, string]> = [
@@ -29,11 +28,5 @@ test("a failed live integration sync result has one shape for every provider", (
   assert.deepEqual(integrationLiveFailure("rate_limited", "slow down", { action: "wait", httpStatus: 429, retryAfterAt: "2026-11-12T00:00:00.000Z" }), {
     ok: false, mode: "live", failure: "rate_limited", message: "slow down",
     action: "wait", httpStatus: 429, retryAfterAt: "2026-11-12T00:00:00.000Z",
-  });
-});
-
-test("the unavailable-provider search refusal is one contract value both route resolvers throw with", () => {
-  assert.deepEqual(SEARCH_PROVIDER_UNAVAILABLE, {
-    code: "provider_unavailable", retryable: false, sideEffectState: "none", recoveryAction: "change_provider",
   });
 });

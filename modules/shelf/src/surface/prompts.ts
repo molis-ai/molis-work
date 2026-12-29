@@ -47,7 +47,7 @@ export const shelfMethods: readonly PluginMethodDefinition[] = [
     applies_to: "both", tools: [], body: methodBody("translate") },
   { skill_id: "redact", name: "Redact sensitive details",
     summary: "Replace sensitive details in the selected scope with [REDACTED].",
-    description: "Produce a Markdown copy with contact details, financial and identity information or a wider range of sensitive details masked.",
+    description: "Mask only the selected categories in a Markdown copy. The five-category preset covers sensitive names, phone numbers, email addresses, secrets and amounts of money.",
     when_to_use: "The reader needs a copy with selected sensitive details removed.",
     when_not_to_use: "The material must be sanitized locally before any model can receive it.",
     applies_to: "both", tools: [], body: methodBody("redact") },

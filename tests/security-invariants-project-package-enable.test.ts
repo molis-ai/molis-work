@@ -7,7 +7,7 @@ import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { DatabaseSync } from "node:sqlite";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { captureRuntimeStageOwner, runningPluginDirectory, effectivePluginManifests, exportPluginData, installedPluginDeclarations, homeAgentDefinitions, molisWorkHostProjectReference, pluginControlActions, pluginInstallActions } from "@molis-ai/molis-work-app-local-host";
+import { captureRuntimeStageOwner, runningPluginDirectory, effectivePluginManifests, exportPluginData, installedPluginDeclarations, homeAgentDefinitions, molisWorkHostProjectReference, pluginControlActions, pluginInstallActions } from "@molis-ai/molis-work-app-local-host/testing";
 import { ActionError, type ActionCallContext, type ActionDefinition, type ActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { PluginExecutor } from "@molis-ai/molis-work-contracts/platform/plugin";

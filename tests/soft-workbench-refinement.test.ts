@@ -19,6 +19,7 @@ const sheets = () => [
   ["settings", renderMolisWorkSettingsStylesheet()],
   ["arrival", renderMolisWorkArrivalStylesheet()],
 ] as const;
+const sheetsWithPlugins = () => [...sheets(), ["plugin-base", renderMolisWorkPluginBaseStylesheet()] as const];
 
 test("each state has its own fixed glyph", () => {
   const glyphs = Object.values(STATUS_ICON);
@@ -26,9 +27,7 @@ test("each state has its own fixed glyph", () => {
   assert.deepEqual(Object.keys(STATUS_ICON), ["todo", "progress", "waiting", "needs-you", "blocked", "done", "cancelled"]);
 });
 
-// specs/visual-ui-experience §bezier-timing (the guard's expected change, VUX-14): the motion tokens are the four durations and
-// two curves, plus the one reveal pair (90 ms, out-cubic) chosen for newly written text and the one stagger step (60 ms, batch 22). Business styles still name a token,
-// never a duration or a curve of their own, so the reveal's 90 ms appears only in its token's definition.
+// Shared motion tokens also serve non-chat controls and design specimens.
 const MOTION_TOKENS = { "dur-hover": "130ms", "dur-press": "130ms", "dur-move": "250ms", "dur-arrive": "420ms", "dur-moment": "640ms", "dur-reveal": "90ms", "dur-stagger": "60ms",
   "motion-instant": "130ms", "motion-fast": "130ms", "motion-normal": "250ms", "motion-arrive": "420ms",
   "ease-quint": "cubic-bezier(.22, 1, .36, 1)", "ease-spring": "cubic-bezier(.2, 1.35, .4, 1)", "ease-reveal": "cubic-bezier(.215, .61, .355, 1)",
@@ -68,7 +67,7 @@ const SPRUNG_SMALL = [/ svg$/, />svg$/, /\.mw-check$/, /\.mw-radio$/, /\.mw-radi
   /^\[data-craft-catch\]$/];
 test("POLISH-35 the spring curve is only on the named small parts", () => {
   let seen = 0;
-  for (const [name, css] of [...sheets(), ["plugin-base", renderMolisWorkPluginBaseStylesheet()] as const]) {
+  for (const [name, css] of sheetsWithPlugins()) {
     for (const match of css.matchAll(/var\(--ease-spring\)/g)) {
       const open = css.lastIndexOf("{", match.index), declaration = css.slice(open + 1, match.index);
       if (/--[\w-]+\s*:\s*$/.test(declaration)) continue; // a token that names the curve, not a motion
@@ -106,29 +105,27 @@ test("motion never animates layout properties", () => {
 });
 
 // VUX-14: the glass fades as a layer. Its blur stays fixed, including when opening is reversed.
-// Only newly written text and the staggered directory rows can animate a blur.
-test("the floating directory fades one glass layer and only fresh text and directory rows animate blur", () => {
+// CUI-03: stream-flow owns reply motion, including reduced motion (stream-replies.e2e.test.ts).
+test("the directory fades one glass layer and only its rows animate blur in CSS", () => {
   let lines = 0;
-  for (const [name, css] of sheets()) {
+  for (const [name, css] of sheetsWithPlugins()) {
     const glass = [...css.matchAll(/([^{};]*)\{[^{}]*?(?<![\w-])backdrop-filter\s*:\s*([^;}]+)/g)]
       .filter(([, selector]) => selector!.includes("[data-directory-dismiss]") && selector!.includes(".assistant-directory-dismiss"));
-    assert.equal(glass.length, name === "settings" ? 0 : 1, name + ": one shared glass layer on frames with a directory");
+    assert.equal(glass.length, name === "workbench" || name === "arrival" ? 1 : 0, name + ": one shared glass layer on frames with a directory");
     for (const rule of glass) assert.match(rule[2]!, /\bblur\([1-9]\d*px\)/, name);
     const frames = [...css.matchAll(/@keyframes\s+([\w-]+)\s*\{((?:[^{}]*\{[^{}]*\})*)[^{}]*\}/g)];
     for (const [, frame, body] of frames) {
       if (!/(?<![\w-])(?:-webkit-)?(?:backdrop-)?filter\s*:/.test(body!)) continue;
       if (name === "workbench" && frame === "directory-line") { lines += 1; continue; }
-      assert.equal(frame, "mw-fresh", `${name}: @keyframes ${frame} blurs`);
+      assert.fail(`${name}: @keyframes ${frame} blurs`);
     }
-    assert.match(css, /@keyframes mw-fresh\{from\{opacity:0;filter:blur\(2px\)\}\}/, `${name}: the reveal starts from 2 px and ends on the text as it is`);
     for (const match of css.matchAll(/([^{};]*)\{[^{}]*?(?<![\w-])transition(?:-property)?\s*:\s*([^;}]+)/g)) {
       assert.doesNotMatch(match[2]!, /(?<![\w-])(?:(?:-webkit-)?(?:backdrop-)?filter|all)(?![\w-])/, `${name}: ${match[1]!.trim().slice(-100)} → ${match[2]}`);
     }
-    for (const match of css.matchAll(/([^{};]*)\{[^{}]*?(?<![\w-])animation(?:-name)?\s*:\s*[^;}]*(?<![\w-])mw-fresh(?![\w-])/g)) assert.equal(match[1]!.trim(), ".mw-fresh", `${name}: only .mw-fresh plays the reveal`);
-    for (const match of css.matchAll(/([^{};]*)\{[^{}]*var\(--(?:dur|ease)-reveal\)/g)) assert.equal(match[1]!.trim(), ".mw-fresh", `${name}: the reveal tokens belong to the reveal`);
-    assert.match(css, /@media \(prefers-reduced-motion:reduce\)\{\.mw-fresh\{animation:none\}\}/, `${name}: reduced motion shows fresh text at once`);
+    assert.doesNotMatch(css, /\.mw-fresh\b[^{}]*\{[^{}]*\banimation(?:-name)?\s*:/, `${name}: CSS must not start a second reply animation`);
+    assert.doesNotMatch(css, /var\(--(?:dur|ease)-reveal\)/, `${name}: base styles must not reuse the old reveal timing`);
   }
-  assert.equal(lines, 1, "only the workbench directory rows animate their blur alongside fresh text");
+  assert.equal(lines, 1, "only the workbench directory rows animate their blur in CSS");
 });
 
 // VUX-27: an edge that fades is the one shared overflow fade, shown only where there is more; no surface keeps a fixed
@@ -195,8 +192,8 @@ test("font sizes stay on the type scale", () => {
     for (const match of css.matchAll(/([^{};]*)\{[^{}]*?font-size\s*:\s*(\d+(?:\.\d+)?)px/g)) {
       const size = Number(match[2]);
       if (scale.has(size)) continue;
-      // Above the scale only for content itself: a Pages document title and the onboarding greeting word.
-      if (size > 30 && /pages-title|ob-greeting/.test(match[1]!)) continue;
+      // Above the scale only for content itself: a Pages document title, the onboarding greeting word and the one number a figure is.
+      if (size > 30 && /pages-title|ob-greeting|mw-figure/.test(match[1]!)) continue;
       // 16px keeps iOS from zooming into a form field.
       if (size === 16 && /input|textarea|select|mw-input|mw-textarea|composer-input/.test(match[1]!)) continue;
       assert.fail(`${name}: ${size}px in ${match[1]!.trim().slice(-120)}`);

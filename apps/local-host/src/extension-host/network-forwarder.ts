@@ -21,9 +21,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Duplex } from "node:stream";
 import { fileURLToPath } from "node:url";
-import { isLocalOnlyHostname, LOOPBACK_BIND_HOST, loopbackOrigin } from "@molis-ai/molis-work-contracts/platform/loopback";
-import { isProxyPlaceholderAddress, isPublicAddress } from "@molis-ai/molis-work-contracts/platform/public-address";
-import { SYSTEM_PROXY_ENV_NAMES, type SystemProxyChoice } from "@molis-ai/molis-work-host-base/pinned-http";
+import { isLocalOnlyHostname, LOOPBACK_BIND_HOST, loopbackOrigin, bareHostname } from "@molis-ai/molis-work-contracts/platform/loopback";
+import { resolvePublicAddresses, SYSTEM_PROXY_ENV_NAMES, type SystemProxyChoice } from "@molis-ai/molis-work-host-base/pinned-http";
+import { onServiceEnvironmentUpdated } from "@molis-ai/molis-work-service-runtime-host";
 
 // ---------------------------------------------------------------------------
 // In-sandbox Linux loopback → Unix socket relay (`extension-host-main.ts`)
@@ -147,7 +147,7 @@ function canonicalHost(host: string): string {
   let url: URL;
   try { url = new URL(`http://${host}/`); } catch { throw new Refused("request"); }
   if (url.username || url.password || url.port || url.pathname !== "/") throw new Refused("request");
-  return url.hostname.replace(/^\[|\]$/gu, "");
+  return bareHostname(url.hostname);
 }
 
 function portOf(text: string): number {
@@ -161,25 +161,23 @@ function portOf(text: string): number {
  * is refused by its suffix before it is looked up, and then by any protected answer (fake-IP placeholders are re-checked directly).
  */
 async function checkedAddresses(host: string, ports: ForwarderPorts): Promise<readonly ForwarderAddress[]> {
-  const family = isIP(host);
-  if (family) {
-    if (!isPublicAddress(host)) throw new Refused("private_address");
-    return [{ address: host, family }];
+  let target = host;
+  if (!isIP(target)) {
+    const name = target.toLowerCase();
+    if (!DNS_NAME.test(name) || name.length > 254) throw new Refused("request");
+    if (isLocalOnlyHostname(name)) throw new Refused("private_address");
+    target = name;
   }
-  const name = host.toLowerCase();
-  if (!DNS_NAME.test(name) || name.length > 254) throw new Refused("request");
-  if (isLocalOnlyHostname(name)) throw new Refused("private_address");
-  let answers: readonly ForwarderAddress[];
-  try { answers = await ports.lookup(name); } catch { throw new Refused("unresolved"); }
-  if (!answers.length) throw new Refused("unresolved");
-  // An answer whose family is not its address's is malformed: refused like a protected one.
-  if (answers.some(answer => isIP(answer.address) !== answer.family)) throw new Refused("private_address");
-  if (answers.every(answer => isPublicAddress(answer.address))) return answers;
-  if (!answers.every(answer => isPublicAddress(answer.address) || isProxyPlaceholderAddress(answer.address))) throw new Refused("private_address");
-  let records: readonly string[];
-  try { records = await ports.records(name); } catch { throw new Refused("unresolved"); }
-  if (!records.length || !records.every(record => isPublicAddress(record))) throw new Refused("private_address");
-  return records.map(address => ({ address, family: isIP(address) }));
+  const resolved = await resolvePublicAddresses<ForwarderAddress>(target, {
+    fakeIp: "reverify-any-placeholder",
+    lookup: ports.lookup,
+    lookupRecords: async name => (await ports.records(name)).map(address => ({ address, family: isIP(address) })),
+  });
+  if (resolved.ok) return resolved.addresses;
+  if (resolved.reason === "lookup_failed" || resolved.reason === "records_failed" || resolved.reason === "empty") {
+    throw new Refused("unresolved");
+  }
+  throw new Refused("private_address");
 }
 
 function proxyAuthorization(proxy: URL): string | undefined {
@@ -485,6 +483,7 @@ export function createNetworkForwarderCore(ports: ForwarderPorts): NetworkForwar
 export type ForwarderRequest =
   | { readonly t: "issue"; readonly id: number }
   | { readonly t: "revoke"; readonly id: number; readonly token: string }
+  | { readonly t: "env"; readonly id: number; readonly env: Readonly<Record<string, string>> }
   | { readonly t: "close"; readonly id: number };
 
 export type ForwarderReply =
@@ -492,6 +491,7 @@ export type ForwarderReply =
   | { readonly t: "failed"; readonly error: string }
   | { readonly t: "issued"; readonly id: number; readonly token: string }
   | { readonly t: "revoked"; readonly id: number }
+  | { readonly t: "env_updated"; readonly id: number }
   | { readonly t: "closed"; readonly id: number };
 
 export interface NetworkForwarder {
@@ -561,6 +561,19 @@ export function forwarderSocketRoot(): string {
 
 const forwarderUnavailable = (reason: string) => Object.assign(new Error(`The network forwarder could not start: ${reason}`), { code: "FORWARDER_UNAVAILABLE" });
 
+function proxyEnvironmentSnapshot(source: NodeJS.ProcessEnv = process.env): Record<string, string> {
+  const env: Record<string, string> = {};
+  for (const name of SYSTEM_PROXY_ENV_NAMES) {
+    const value = source[name];
+    if (value) env[name] = value;
+  }
+  return env;
+}
+
+function sameProxyEnvironment(a: Readonly<Record<string, string>>, b: Readonly<Record<string, string>>): boolean {
+  return SYSTEM_PROXY_ENV_NAMES.every(name => a[name] === b[name]);
+}
+
 export async function startNetworkForwarder(options: NetworkForwarderOptions = {}): Promise<NetworkForwarder> {
   // The Host's own code, started bare: none of the Host's flags (a child process takes none) and no secrets — only the
   // machine's system proxy and custom CA variables so plugin traffic honours the user's proxy while enforcing C-04.
@@ -568,17 +581,14 @@ export async function startNetworkForwarder(options: NetworkForwarderOptions = {
   const { testRoutes, unixSocket } = options;
   const start: ForwarderStart = { ...(testRoutes ? { testRoutes } : {}), ...(unixSocket ? { socketRoot: forwarderSocketRoot() } : {}) };
   const args = Object.keys(start).length ? [entry, JSON.stringify(start)] : [entry];
-  const env: Record<string, string> = {};
-  for (const name of SYSTEM_PROXY_ENV_NAMES) {
-    const value = process.env[name];
-    if (value) env[name] = value;
-  }
-  const child = spawn(process.execPath, args, { stdio: ["ignore", "ignore", "inherit", "ipc"], serialization: "advanced", env });
+  let sentEnv = proxyEnvironmentSnapshot();
+  const child = spawn(process.execPath, args, { stdio: ["ignore", "ignore", "inherit", "ipc"], serialization: "advanced", env: sentEnv });
   const waiting = new Map<number, (reply: ForwarderReply) => void>();
   let nextId = 0;
   let ended: Error | undefined;
   let accepting = true;
   let closing: Promise<void> | undefined;
+  let unwatchEnv: (() => void) | undefined;
 
   const { port, socketPath } = await new Promise<Extract<ForwarderReply, { t: "listening" }>>((resolve, reject) => {
     const early = (reply: ForwarderReply) => {
@@ -597,6 +607,8 @@ export async function startNetworkForwarder(options: NetworkForwarderOptions = {
   const fail = (error: Error) => {
     if (ended) return;
     ended = error;
+    unwatchEnv?.();
+    unwatchEnv = undefined;
     for (const answer of waiting.values()) answer({ t: "failed", error: error.message });
     waiting.clear();
     options.onExit?.();
@@ -625,6 +637,17 @@ export async function startNetworkForwarder(options: NetworkForwarderOptions = {
     child.send(request);
   });
 
+  const pushEnv = () => {
+    if (ended || closing || !child.connected) return;
+    const next = proxyEnvironmentSnapshot();
+    if (sameProxyEnvironment(sentEnv, next)) return;
+    sentEnv = next;
+    void ask({ t: "env", id: nextId++, env: next }, "env_updated").catch(() => undefined);
+  };
+  // Late login-shell proxy/CA completions (`completeServiceEnvironment`) reach already-running forwarders too.
+  unwatchEnv = onServiceEnvironmentUpdated(pushEnv);
+  pushEnv();
+
   // If IPC can no longer confirm revocation, only the child's exit confirms that every connection ended.
   const revoke = async (token: string): Promise<void> => {
     if (closing) return closing;
@@ -650,6 +673,8 @@ export async function startNetworkForwarder(options: NetworkForwarderOptions = {
     revoke,
     close: () => closing ??= (async () => {
       accepting = false;
+      unwatchEnv?.();
+      unwatchEnv = undefined;
       // An IPC error ends requests before the child itself has necessarily exited.
       if (child.exitCode !== null || child.signalCode !== null) return;
       if (!ended) await ask({ t: "close", id: nextId++ }, "closed").catch(() => undefined);

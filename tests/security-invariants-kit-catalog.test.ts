@@ -4,14 +4,14 @@ import type { ActionCallContext, ActionView } from "@molis-ai/molis-work-contrac
 import { defineKitReportAction, KIT_REPORT_INPUT_TYPE, KIT_REPORT_OUTPUT_TYPE, type KitReport, type KitReportedEntry } from "@molis-ai/molis-work-contracts/platform/kit-report";
 import type { PromptOverridesFile } from "@molis-ai/molis-work-contracts/services/prompts";
 import type { KitCatalog, PluginPackageExport } from "@molis-ai/molis-work-contracts/services/kit";
-import { agentMcpKitEntries, gatherKit, homeAgentDefinitions, molisWorkHostProjectReference, pluginPackageExport, promptOverrideActions } from "@molis-ai/molis-work-app-local-host";
+import { agentMcpKitEntries, gatherKit, homeAgentDefinitions, molisWorkHostProjectReference, pluginPackageExport, promptOverrideActions } from "@molis-ai/molis-work-app-local-host/testing";
 import { CONTENT_PLUGIN_ID, contentBundle } from "./fixtures/content-package.js";
 import { homeProbe } from "./fixtures/home-runtime.js";
 import { servePartition } from "./fixtures/partition-plugin-fixture-b.js";
 import { kitHost } from "./fixtures/kit-host.js";
 import { packageAuthor } from "./fixtures/code-package.js";
 
-// S-kit-catalog (specs/capability-pack/contract-design.md §4.11): the AI kit is the person's own; owners' reports are checked and stamped
+// S-kit-catalog (specs/archive/capability-pack/contract-design.md §4.11): the AI kit is the person's own; owners' reports are checked and stamped
 // by the gatherer, never believed; listing it connects nothing; export and bringing prompt edits back are the person's, through guarded doors.
 
 const FAKE = defineKitReportAction("fake.kit.report", "假上报者", []);

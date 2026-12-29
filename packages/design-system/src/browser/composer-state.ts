@@ -141,19 +141,29 @@ function owner(root: HTMLElement, options: ComposerOptions) {
 function composerEdits(document: Document, key: ReturnType<typeof owner>, state: Kept) {
   const local = typeof key === "string" ? composerDraft(() => localStorage, key) : null;
   const adapter = typeof key === "string" ? null : key;
-  let timer = 0, pending: string | undefined, edited = false, unsaved = false;
-  let status: (failed: boolean) => void;
-  const refused = (failed: boolean) => { unsaved = failed; status(failed); };
+  let timer = 0, pending: string | undefined, edited = false;
+  // Save status belongs to this draft even if its editor is no longer mounted when the receipt arrives.
+  const refused = (failed: boolean) => { state.unsaved = failed; state.saveStatus?.(failed); };
+  const track = (save: Promise<void>) => {
+    // Only the latest write owns the indicator. Each caller still needs its own receipt.
+    const finish = (saved: boolean): boolean => {
+      if (state.writing === current) {
+        state.writing = undefined;
+        refused(!saved);
+      }
+      return saved;
+    };
+    const current = save.then(() => finish(true), () => finish(false));
+    state.writing = current;
+    return current;
+  };
   const write = (text: string, sent = false) => {
     if (local) { refused(!local.write(text)); return; }
     if (!adapter) return;
     const send = async () => sent && adapter.sent ? adapter.sent() : adapter.write(text);
     // An owner with its own queue must see the submitted edit before submit captures its revision.
     const prior = state.writing;
-    const current = (prior && !adapter.serializesWrites ? prior.then(send) : send()).then(() => refused(false), () => refused(true));
-    state.writing = current;
-    void current.then(() => { if (state.writing === current) state.writing = undefined; });
-    return current;
+    return track(prior && !adapter.serializesWrites ? prior.then(send) : send());
   };
   const flush = () => {
     clearTimeout(timer);
@@ -162,15 +172,27 @@ function composerEdits(document: Document, key: ReturnType<typeof owner>, state:
     return write(text);
   };
   const discard = () => { clearTimeout(timer); pending = undefined; };
+  // Reconnection or a Send receipt may arrive before the interrupted write has finished failing.
+  const retry = async (signal: AbortSignal) => {
+    await state.writing;
+    if (signal.aborted || pending !== undefined || state.writing) return;
+    const save = adapter?.retryWrite?.();
+    if (save) track(save);
+  };
   return {
-    local, adapter, flush, discard,
+    local, adapter, flush, discard, retry,
     get edited() { return edited; },
-    get unsaved() { return unsaved; },
     observe(signal: AbortSignal, update: (failed: boolean) => void) {
-      status = update;
+      state.saveStatus = update;
+      signal.addEventListener("abort", () => { if (state.saveStatus === update) delete state.saveStatus; }, { once: true });
       window.addEventListener("pagehide", flush, { signal });
+      if (adapter?.retryWrite || adapter?.onReconnect) {
+        const resume = () => void retry(signal);
+        window.addEventListener("online", resume, { signal });
+        adapter.onReconnect?.(resume, signal);
+      }
       saveOnDraftFlush(document, flush, signal);
-      if (unsaved) status(true);
+      if (state.unsaved) update(true);
     },
     save(text: string) {
       edited = true; pending = text; clearTimeout(timer);
@@ -184,7 +206,8 @@ export type Submitted = EditorSnapshot & { revision: number };
 export type Kept = Pick<Composer, "heldDrafts" | "recovery" | "delivery" | "items" | "phase" | "failure" | "check" | "requestId"> & {
   revision: number; submitted?: Submitted; selection?: { text: string; range: EditorSnapshot["selection"] };
   recoveredText?: string; save?: () => void;
-  current?: Composer; waitingFiles?: File[]; writing?: Promise<void>; heldRead?: true;
+  unsaved?: boolean; saveStatus?: (failed: boolean) => void;
+  current?: Composer; waitingFiles?: File[]; writing?: Promise<boolean>; heldRead?: true;
 };
 const roots = new WeakMap<HTMLElement, { local: Map<string, Kept>; owned: WeakMap<ComposerDraftAdapter, Kept> }>();
 
@@ -444,7 +467,7 @@ export function composerDrafts(c: Composer, retained: ComposerRetained, edits: R
     save, keep, drop,
     takenBack(message) {
       save();
-      void Promise.resolve(edits.flush()).then(() => { if (!edits.unsaved) drop(message); });
+      void edits.flush()?.then(saved => { if (saved) drop(message); });
     },
     load() {
       if (held) retained.readHeld(held.read, () => refused(true));
@@ -455,7 +478,7 @@ export function composerDrafts(c: Composer, retained: ComposerRetained, edits: R
     /** The text was sent or thrown away: the draft goes too. */
     clear: () => clear(),
     sent(revision) {
-      if (retained.revision() !== revision) return false;
+      if (retained.revision() !== revision) { void edits.retry(signal); return false; }
       clear(true); return true;
     },
     stop: edits.flush,

@@ -9,7 +9,8 @@ import { join } from "node:path";
 import type { TestContext } from "node:test";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { createSingleHomeTestWebServer } from "./local-web-core.js";
-import { MolisWorkLocalHost, pluginPagesFor, molisWorkHostProjectReference, recordInstallConsent, runningPluginPlatform, type WebServerOptions } from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost, type WebServerOptions } from "@molis-ai/molis-work-app-local-host";
+import { pluginPagesFor, molisWorkHostProjectReference, recordInstallConsent, runningPluginPlatform } from "@molis-ai/molis-work-app-local-host/testing";
 import { type WebSessions } from "@molis-ai/molis-work-host-base";
 import { capability, permissionScopeKey, type PermissionScope } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { pluginSubjectKey } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
@@ -52,9 +53,10 @@ export function pageIssuer(sessions: WebSessions, kind: "browser" | "native", co
   return request;
 }
 
+/** The Host gives each of its own closing steps ten seconds, so a busy machine may need more than one of them. */
 async function within(name: string, operation: Promise<unknown>) {
   let timer: ReturnType<typeof setTimeout> | undefined;
-  try { await Promise.race([operation, new Promise((_, reject) => { timer = setTimeout(() => reject(new Error(`Home fixture cleanup timed out: ${name}`)), 5_000); })]); }
+  try { await Promise.race([operation, new Promise((_, reject) => { timer = setTimeout(() => reject(new Error(`Home fixture cleanup timed out: ${name}`)), 20_000); })]); }
   finally { clearTimeout(timer); }
 }
 

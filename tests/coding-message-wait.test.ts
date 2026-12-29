@@ -5,7 +5,8 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createServer } from "node:http";
-import { LocalProjectDatabase, DEMO_PROJECT_ID, seedDemoBoard, handleProjectPluginHttp, releaseProjectPlugins, openProjectVersionStores } from "@molis-ai/molis-work-app-local-host";
+import { runWithLocale } from "@molis-ai/molis-work-host-base";
+import { LocalProjectDatabase, DEMO_PROJECT_ID, seedDemoBoard, handleProjectPluginHttp, releaseProjectPlugins, openProjectVersionStores } from "@molis-ai/molis-work-app-local-host/testing";
 import { agentHostCapabilities as agent } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { agentConversationActions } from "@molis-ai/molis-work-contracts/services/agent-conversations";
 import { agentCollaborationActions as collaboration, type AgentCollaborationCondition, type AgentCollaborationWait, type AgentContinuationView } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
@@ -13,6 +14,7 @@ import { projectDirectoryActions, projectSettingsCapabilities } from "@molis-ai/
 // The surface and its release from the same module: a second copy would not know the plugin this one started.
 import { codingSessions, noEffect } from "./fixtures/coding-sessions.js";
 import { seedConfiguredModels } from "./fixtures/configured-models.js";
+import { pageText } from "./fixtures/page-text.js";
 
 // specs/prologue-adoption §4.6.10: the wait hangs on the session's step; once it is over the platform starts the next round, and Coding takes that in.
 test("a round that ends waiting on an answer or a background command waits as the task graph keeps it, goes on with its task, keeps waiting across a restart, and can be given up", { timeout: 60_000 }, async () => {
@@ -64,7 +66,7 @@ test("a round that ends waiting on an answer or a background command waits as th
     const id = definition.capability_id, input = args as unknown as any[];
     if (id === projectDirectoryActions.get.capability_id) return [{ workspace_id: "work", canonical_path: root }] as Output;
     if (id === agent.readProjectBoard.capability_id) return { items: [], overlaps: [] } as Output;
-    if (id === agent.availableRoles.capability_id) return [{ role_id: "builder", available: true }, { role_id: "writers", available: true }] as Output;
+    if (id === agent.availableRoles.capability_id) return [{ role_id: "builder", available: true }] as Output;
     if (id === agent.listActions.capability_id) return [] as Output;
     if (id === agent.readSession.capability_id) return { runs: [], latest_run: ran.length ? { ref: { session_id: "sdk-b", run_id: ran.at(-1) } } : null } as Output;
     if (id === agent.readRun.capability_id) return { ref: input[1], started_at: now(), turns: [{ kind: "user", text: "HOW THE WAIT STANDS" }], frozen: { ...began.filter(one => one.run_id === input[1].run_id).map(({ from }) => ({ goes_on: "wait", continued_from: { session_id: "sdk-b", run_id: from } }))[0], role_id: "builder", directory: { canonical_path: root, realpath_verified: true }, directories: { default: "work", execution: { kind: "folder", workspace_id: "work" } },
@@ -93,7 +95,10 @@ test("a round that ends waiting on an answer or a background command waits as th
   const host = () => withFakeAgentHost({ store, ...openProjectVersionStores(store), homeDirectory: root, projectId: DEMO_PROJECT_ID, actions, actorId: "web-user",
     escapeHtml: (value: unknown) => String(value), translate: (value: string) => value, agentHost,
   }, [], PROJECT_SETTINGS_READS);
-  const server = createServer((request, response) => { void handleProjectPluginHttp(request, response, new URL(request.url!, "http://localhost"), host()).catch(error => { response.writeHead(500); response.end(String(error)); }); });
+  const server = createServer((request, response) => {
+    void runWithLocale("zh", () => handleProjectPluginHttp(request, response, new URL(request.url!, "http://localhost"), host()))
+      .catch(error => { response.writeHead(500); response.end(String(error)); });
+  });
   await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
   const address = server.address(); assert.ok(address && typeof address !== "string");
   const call = async (path: string, body?: unknown, method = "POST") => {
@@ -150,7 +155,11 @@ test("a round that ends waiting on an answer or a background command waits as th
     for (const deadline = Date.now() + 5_000; !(await call("/sessions/b")).body.session.queued?.note;) {
       if (Date.now() > deadline) throw new Error("no note for the person"); await new Promise(resolve => setTimeout(resolve, 50));
     }
-    assert.match((await call("/sessions/b")).body.session.queued.note, /会话「改接口」的答复等到期限也没有结果/);
+    const expired = (await call("/sessions/b")).body.session.queued;
+    const on = "会话「改接口」的答复";
+    assert.deepEqual([expired.wait_id, expired.waiting_for, expired.after_title], ["w5", "reply", on]);
+    assert.equal(expired.note, pageText("zh", "coding")("coding.wait.hold-expired", { on }));
+    assert.ok(expired.note.includes(on));
     // Given up: the request is withdrawn; the wait is over already, and its step, held for the person, is given back; the
     // session is free.
     const cancelled = await call("/sessions/b/queued", { action: "cancel", wait_id: "w5" });

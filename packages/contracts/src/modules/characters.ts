@@ -1,4 +1,4 @@
-import { objectSchema, skillRefSchema, parseSkillRefs } from "../platform/shared-helpers.js";
+import { nonEmptyString, objectSchema, skillRefSchema, parseSkillRefs } from "../platform/shared-helpers.js";
 import { defineErrorCodes } from "../platform/action-errors-and-client.js";
 import { externalToolIdsWith } from "../platform/external-tools.js";
 import { inputSchemaFor, ACTION_REFERENCE_SCHEMA, type InferActionInput } from "../platform/action-types-meta.js";
@@ -214,7 +214,6 @@ export type CharacterRoleReadResult =
 
 export type CharacterRoleReadOutput = { results: CharacterRoleReadResult[] };
 
-const nonEmptyString = { type: "string", minLength: 1 } as const;
 const nullValue = { type: "null" } as const;
 const personalRef = objectSchema({ kind: { const: "personal" }, character_id: nonEmptyString });
 const projectRef = objectSchema({ kind: { const: "project" }, member_id: nonEmptyString });
@@ -428,11 +427,6 @@ export const CHARACTER_ROLE_CATALOG_SCHEMA: ActionSchema = objectSchema({
   defaults: defaultsSchema,
   effective: CHARACTER_EFFECTIVE_SELECTION_SCHEMA,
 });
-
-export const CHARACTER_ROLE_SNAPSHOT_SCHEMA: ActionSchema = objectSchema({
-  ...CHARACTER_ROLE_CONTENT_SCHEMA.properties, ref: CHARACTER_ROLE_REF_SCHEMA, character_id: nonEmptyString,
-  project_id: { anyOf: [nonEmptyString, nullValue] }, owner_actor_id: nonEmptyString, saved_at: nonEmptyString, execution: { enum: ["read-only", "text-edit", "operate"] },
-}, ["title", "instructions", "host_tools", "ref", "character_id", "project_id", "owner_actor_id", "saved_at"]);
 
 const roleRef = { oneOf: [personalRef, projectRef, pluginRef] } as const;
 const sectionName = { enum: ["work_style", "capabilities"] } as const;

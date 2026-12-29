@@ -9,6 +9,12 @@
     "node": ">=24"
   },
   "sideEffects": false,
+  "imports": {
+    "#ui-text": {
+      "molis-work-frame": "./dist/ui/frame-text.js",
+      "default": "./dist/ui/text.js"
+    }
+  },
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
@@ -82,6 +88,10 @@
     "./html-text": {
       "types": "./dist/html-text.d.ts",
       "import": "./dist/html-text.js"
+    },
+    "./file-text": {
+      "types": "./dist/file-text.d.ts",
+      "import": "./dist/file-text.js"
     },
     "./whole-units": {
       "types": "./dist/whole-units.d.ts",

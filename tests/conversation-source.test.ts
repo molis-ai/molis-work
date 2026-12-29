@@ -1,13 +1,18 @@
+import { installHostUiText } from "@molis-ai/molis-work-app-local-host";
 /** A plugin's own conversation on its own page (`createAgentConversationSource`): one call over the page's client, with nothing written by the plugin. */
 import assert from "node:assert/strict";
 import test from "node:test";
 import { agentHostCapabilities, type AgentRunView, type AgentSessionView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { agentCollaborationActions } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
+import { agentConversationActions } from "@molis-ai/molis-work-contracts/services/agent-conversations";
 import { agentInputActions } from "@molis-ai/molis-work-contracts/services/agent-inputs";
 import type { AgentPendingQuestion } from "@molis-ai/molis-work-contracts/services/agent-interaction";
 import { createAgentConversationSource, type AgentConversationSourcePorts, type SubtaskActionOutcome } from "@molis-ai/molis-work-plugin-sdk/subtask-conversation";
-import { renderSubtaskConversation, type MwSubtaskConversationView } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { runStateText, renderSubtaskConversation, type MwSubtaskConversationView } from "@molis-ai/molis-work-plugin-sdk/ui";
+import type { MwSubtaskContent } from "../packages/plugin-sdk/dist/ui/boards.js";
 import { CONVERSATION_CALLS } from "../packages/plugin-sdk/dist/browser/conversation-source.js";
+
+installHostUiText();
 
 const ref = (n: number) => ({ session_id: "s", run_id: `r${n}` });
 const words = (n: number, text: string) => ({ ref: { session_id: "s", input_id: `i${n}`, run_id: `r${n}` }, text, written_by: "person", occurred_at: "2026-12-24T00:00:00.000Z" });
@@ -39,9 +44,23 @@ function fixture(rounds: AgentRunView[], more: Partial<AgentConversationSourcePo
   return { source, calls, followed, refreshers, refresh() { for (const one of refreshers) one(undefined as never); }, view, rounds, refuse(error: unknown) { refuse = error; }, asked: (id: string) => calls.filter(([one]) => one === id).length };
 }
 
+/** What a message says: a person's words are kept as they are, an AI's are drawn. */
+const said = (content: MwSubtaskContent) => "text" in content ? content.text : content.html.replace(/<[^>]+>/gu, "");
+
 test("the page calls the platform's own actions by their ids", () => {
   assert.deepEqual(CONVERSATION_CALLS, { session: agentHostCapabilities.readSession.capability_id, round: agentHostCapabilities.readRun.capability_id, control: agentHostCapabilities.controlRun.capability_id, waits: agentCollaborationActions.read.capability_id, wait: agentCollaborationActions.control.capability_id, send: agentInputActions.send.capability_id,
-    part: agentHostCapabilities.commandSubagent.capability_id, sent: agentHostCapabilities.checkSubagentRequest.capability_id });
+    part: agentHostCapabilities.commandSubagent.capability_id, sent: agentHostCapabilities.checkSubagentRequest.capability_id, undo: agentConversationActions.undo.capability_id });
+});
+
+test("what the AI changed there stands under the words with one press that takes it back, with nothing for the plugin to write; one that was taken back has none", async () => {
+  const undo = { undo_id: "u1", title: "Todo · Create a to-do", what: "Buy paper", state: "available" as const }, step = { call_id: "c", name: "change-reversible", target: "", state: "completed", summary: "", at: null };
+  const f = fixture([round(1, "completed", [["assistant", "Noted."]], { activity: [{ ...step, undos: [undo] }] }), round(2, "completed", [["assistant", "Anything else?"]])]);
+  const undos = (view: MwSubtaskConversationView) => (view.details ?? []).filter(({ id }) => id.startsWith("undo:")), view = await f.view(), [detail] = undos(view);
+  assert.ok(said(detail!.content).includes("Todo · Create a to-do") && said(detail!.content).includes("Buy paper"));
+  f.rounds[0] = { ...f.rounds[0]!, activity: [{ ...step, undos: [{ ...undo, state: "undone" }] }] } as unknown as AgentRunView;
+  assert.deepEqual(await f.source.act(view, detail!.actions![0]!, "q1", new AbortController().signal), { state: "applied" });
+  assert.deepEqual(f.calls.flatMap(([id, input]) => id === agentConversationActions.undo.capability_id ? [input] : []), [{ session: { runtime_id: "prologue", session_id: "s" }, run: ref(1), undo_id: "u1" }]);
+  assert.deepEqual(undos(await f.view()).map(({ actions }) => actions), [undefined]);
 });
 
 test("a conversation of the plugin's own reads as one run of messages, says each of the person's words once, and has nothing above it to go back to", async () => {
@@ -49,7 +68,7 @@ test("a conversation of the plugin's own reads as one run of messages, says each
     round(2, "completed", [["user", "{\"event\":\"wait\"}"], ["assistant", "April too."]], { original_input: words(1, "Check March."), frozen: { role_id: "maker", continued_from: ref(1) } }),
     round(3, "completed", [["user", "And May."], ["system", "hidden"], ["assistant", "May too."]])]);
   const view = await f.view(), labels = { back: "back", close: "close" } as never;
-  assert.deepEqual(view.messages.map(one => [one.role, "text" in one.content && one.content.text]), [["user", "Check March."], ["assistant", "March is right."], ["assistant", "April too."], ["notice", "And May."], ["assistant", "May too."]], "whose words opened the last one nobody says, so they are not shown as the person's");
+  assert.deepEqual(view.messages.map(one => [one.role, said(one.content)]), [["user", "Check March."], ["assistant", "March is right."], ["assistant", "April too."], ["notice", "And May."], ["assistant", "May too."]], "whose words opened the last one nobody says, so they are not shown as the person's");
   assert.deepEqual([view.title, view.parent, view.summary, view.running, view.inputUnavailable], ["March", undefined, undefined, false, "unavailable"], "a page with no way of starting a round of its own only shows it");
   assert.doesNotMatch(renderSubtaskConversation({ view, labels }), /data-subtask-back/u);
   assert.match(renderSubtaskConversation({ view: { ...view, parent: { target: "p", title: "Report" } }, labels }), /data-subtask-back/u);
@@ -63,7 +82,7 @@ test("the round that is on is followed and not asked for again at each word, wha
   assert.deepEqual(f.followed.map(one => one.run), ["r2"]);
   const before = f.calls.length;
   f.followed[0]!.receive(round(2, "running", [["assistant", "Second."]]));
-  assert.deepEqual((await f.view()).messages.map(one => "text" in one.content && one.content.text), ["First.", "Second."]);
+  assert.deepEqual((await f.view()).messages.map(one => said(one.content)), ["First.", "Second."]);
   assert.deepEqual([changed, f.calls.length], [1, before], "from the stream alone");
   f.rounds.splice(1, 1, round(2, "completed", [["assistant", "Second."]]), round(3, "awaiting-input", [["assistant", "Which month?"]]));
   f.followed[0]!.done();
@@ -81,7 +100,7 @@ test("a question the stream only announces is read whole for the page to show, o
   f.rounds.splice(0, 1, round(1, "awaiting-input", [["assistant", "Let me ask."]], { awaiting_input: [whole] }));
   for (const text of ["Let me ask.", "Let me ask you."]) {
     f.followed[0]!.receive(round(1, "awaiting-input", [["assistant", text]], { awaiting_input: [{ ...question, options: [], answerable: false, unavailable_code: "loading" }] }));
-    assert.deepEqual((await f.view()).messages.map(one => "text" in one.content && one.content.text), [text]);
+    assert.deepEqual((await f.view()).messages.map(one => said(one.content)), [text]);
   }
   assert.deepEqual([shown, f.asked(CONVERSATION_CALLS.round)], [[[], [whole], [whole]], 1]);
   life.abort();
@@ -158,15 +177,15 @@ const wait = (n: number, more: object = {}) => ({ wait: { wait_id: `w${n}`, sess
 test("between its rounds a conversation says what it waits for, and is stopped from going on by itself", async () => {
   const labels = { back: "back", close: "close" } as never, over = [round(1, "completed", [["assistant", "Waiting for the command."]])], signal = new AbortController().signal;
   const waits = fixture(over, {}, {}, [{ session_id: "s", ...wait(1), waits: [wait(1), wait(2)] }]), view = await waits.view();
-  assert.deepEqual([view.status, view.running, view.actions?.map(one => one.id)], [{ state: "waiting", label: "phase.waiting" }, false, ["stop"]]);
-  assert.match(renderSubtaskConversation({ view, labels }), /phase\.waiting/u);
+  assert.deepEqual([view.status, view.running, view.actions?.map(one => one.id)], [{ state: "waiting", label: runStateText("waiting") }, false, ["stop"]]);
+  assert.match(renderSubtaskConversation({ view, labels }), new RegExp(runStateText("waiting"), "u"));
   assert.deepEqual(await waits.source.act(view, { id: "stop", ref: "x", label: "stop" }, "q1", signal), { state: "applied" });
   assert.deepEqual(waits.calls.filter(([id]) => id === CONVERSATION_CALLS.wait).map(([, input]) => input), ["w1", "w2"].map(wait_id => ({ runtime_id: "prologue", kind: "cancel-wait", wait_id })));
   assert.equal(waits.asked(CONVERSATION_CALLS.control), 0, "no round is on");
   const held = await fixture(over, {}, {}, [{ session_id: "s", ...wait(1, { state: "settled" }), continuation: { state: "eligible", auto: true, reason: { code: "agent.auto_round_cap" } } }]).view();
-  assert.deepEqual([held.status, held.actions?.map(one => one.id)], [{ state: "answer", label: "phase.held" }, ["stop"]]);
+  assert.deepEqual([held.status, held.actions?.map(one => one.id)], [{ state: "answer", label: runStateText("held") }, ["stop"]]);
   // A round the person queued there is theirs, and one that waits for nothing has ended.
-  for (const sessions of [[{ session_id: "s", ...wait(1, { by: "app" }) }], []]) assert.deepEqual([(await fixture(over, {}, {}, sessions).view()).status], [{ state: "round-ended", label: "phase.completed" }]);
+  for (const sessions of [[{ session_id: "s", ...wait(1, { by: "app" }) }], []]) assert.deepEqual([(await fixture(over, {}, {}, sessions).view()).status], [{ state: "round-ended", label: runStateText("completed") }]);
 });
 
 test("what works for a conversation and waits for the person's approval is said of the conversation, with a place for the card, between its rounds and during one", async () => {
@@ -175,7 +194,7 @@ test("what works for a conversation and waits for the person's approval is said 
   let changed = 0;
   await f.source.subscribe!("s", () => { changed++; }, life.signal);
   const asks = await f.view();
-  assert.deepEqual([asks.status, asks.details!.map(one => one.id), asks.actions?.map(one => one.id)], [{ state: "approval", label: "phase.awaiting-review" }, ["approvals"], ["stop"]]);
+  assert.deepEqual([asks.status, asks.details!.map(one => one.id), asks.actions?.map(one => one.id)], [{ state: "approval", label: runStateText("awaiting-review") }, ["approvals"], ["stop"]]);
   // It was answered elsewhere, and the conversation went on: the platform tells the page.
   stands[0] = { session_id: "s" };
   f.rounds.push(round(2, "running", [["assistant", "Go"]]));
@@ -188,7 +207,7 @@ test("what works for a conversation and waits for the person's approval is said 
   f.followed[0]!.receive(round(2, "running", [["assistant", "Going"]]));
   assert.deepEqual([(await f.view()).status.state, f.asked(CONVERSATION_CALLS.waits)], ["running", before]);
   f.refresh();
-  assert.deepEqual([(await f.view()).status, told.at(-1), f.asked(CONVERSATION_CALLS.waits)], [{ state: "approval", label: "phase.awaiting-review" }, true, before + 1]);
+  assert.deepEqual([(await f.view()).status, told.at(-1), f.asked(CONVERSATION_CALLS.waits)], [{ state: "approval", label: runStateText("awaiting-review") }, true, before + 1]);
   // Its own question comes first.
   f.followed[0]!.receive(round(2, "awaiting-input", [["assistant", "Which one?"]]));
   assert.equal((await f.view()).status.state, "answer");
@@ -200,7 +219,7 @@ test("what its parts leave to the person is asked among the round's own question
   const seen: AgentPendingQuestion[] = [], details: AgentConversationSourcePorts["details"] = (_id, one) => { seen.splice(0, seen.length, ...one.awaiting_input); return []; };
   const part = (id: string) => ({ question: { pending_id: "ask-1", pending_revision: 2, kind: "clarification", prompt: `${id} asks`, options: [], allows_free_text: true }, parent_run: ref(1), subagent_id: id, child_run: { session_id: id, run_id: "p1" } });
   const f = fixture([round(1, "completed", [["assistant", "Handed over."]])], { details }, {}, [{ session_id: "s", ...wait(1), asks_approval: true, asks: [part("a"), part("b")] }]), view = await f.view(), { signal } = new AbortController();
-  assert.deepEqual([view.status, seen.map(one => one.prompt), new Set(seen.map(one => one.pending_id)).size], [{ state: "answer", label: "phase.awaiting-input" }, ["a asks", "b asks"], 2], "a question before an approval, and two that are called the same are told apart");
+  assert.deepEqual([view.status, seen.map(one => one.prompt), new Set(seen.map(one => one.pending_id)).size], [{ state: "answer", label: runStateText("awaiting-input") }, ["a asks", "b asks"], 2], "a question before an approval, and two that are called the same are told apart");
   assert.deepEqual(await f.source.act(view, { id: "answer", label: "", ref: JSON.stringify({ pending_id: seen[1]!.pending_id, pending_revision: 2, text: "March" }) }, "a1", signal), { state: "applied" });
   assert.deepEqual(f.calls.filter(([id]) => [CONVERSATION_CALLS.part, CONVERSATION_CALLS.control].includes(id as never)), [[CONVERSATION_CALLS.part, [{ runtime_id: "prologue", session_id: "s" }, ref(1), "b",
     { kind: "answer", request_id: "a1", child_run: { session_id: "b", run_id: "p1" }, pending_id: "ask-1", pending_revision: 2, text: "March" }]]]);
@@ -208,7 +227,7 @@ test("what its parts leave to the person is asked among the round's own question
 
 test("a new conversation is begun on its page in the person's words, where the page can begin one", async () => {
   const started: unknown[] = [], f = fixture([], { start: async (...given) => { started.push([given[0], given[1].text, given[2]]); } }), view = await f.view();
-  assert.deepEqual([view.status, view.running, view.inputUnavailable, view.messages], [{ state: "idle", label: "phase.idle" }, false, undefined, []]);
+  assert.deepEqual([view.status, view.running, view.inputUnavailable, view.messages], [{ state: "idle", label: runStateText("idle") }, false, undefined, []]);
   assert.deepEqual(await f.source.composer(view).submit!({ request_id: "q1", text: "Check March." } as never, new AbortController().signal, () => {}), { state: "sent" });
   assert.deepEqual(started, [["s", "Check March.", null]]);
   assert.equal((await fixture([]).view()).inputUnavailable, "unavailable");

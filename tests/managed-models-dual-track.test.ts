@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { IncomingMessage, ServerResponse } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -9,11 +9,13 @@ import { runWithLocale } from "@molis-ai/molis-work-host-base";
 import { LocalSqliteStorage, ensureStorageSpace, teamStorageSpace } from "@molis-ai/molis-work-storage";
 import type { StorageSpace } from "@molis-ai/molis-work-contracts/platform/storage";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import { ModelProviderStore, bindManagedAccount, configuredModelChoices, configuredRunModel, judgmentModelOptions, judgmentModelStatus, managedSettingsView, openConfiguredModels, readManagedPreferences, saveManagedPreferences, selectConfiguredTextModel, type HostTextOptions } from "@molis-ai/molis-work-service-models";
+import { ModelProviderStore, bindManagedAccount, managedInferenceLease, configuredModelChoices, configuredRunModel, judgmentModelOptions, judgmentModelStatus, managedSettingsView, openConfiguredModels, readManagedPreferences, saveManagedPreferences, selectConfiguredTextModel, type HostTextOptions } from "@molis-ai/molis-work-service-models";
 import { clearManagedStatusCache, hostCompleteText, managedModelRecord } from "@molis-ai/molis-work-service-models/testing";
+import { localManagedSettingsView, type ManagedSettingsOptions } from "@molis-ai/molis-work-service-models";
 import { JUDGMENT_MODEL_SETTING } from "@molis-ai/molis-work-contracts/services/models";
 import { keepModelSetting } from "./fixtures/model-settings.js";
-import { MolisWorkLocalHost, ensureSystemAgentService, initializeCatalog } from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { ensureSystemAgentService, initializeCatalog } from "@molis-ai/molis-work-app-local-host/testing";
 import { prepareMemoryHome } from "../apps/local-host/dist/memory/memory-plugin-scene.js";
 import { defaultPrefs, openMemoryLedger } from "@molis-ai/molis-work-service-memory";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -53,7 +55,7 @@ function bindLease(home: string, t: test.TestContext, userId = "alice") {
   };
   const release = bindManagedAccount(home, { lease, assertCurrent: () => lease.assertCurrent() });
   t.after(() => release());
-  return { lease, controller };
+  return { lease, controller, release };
 }
 
 function withCloudOrigin(t: test.TestContext) {
@@ -174,6 +176,46 @@ test("signed-in local space on the managed track calls the local gateway with a 
   assert.equal(statusRequests.length, 1);
 });
 
+test("a shared local Home keeps each payer's opt-in and prevents stale platform calls across logins", async t => {
+  withCloudOrigin(t);
+  const home = makeHome(t);
+  addKeylessByokProvider(home);
+  const { calls, resolveInference } = fakeResolver(answer);
+  const selection = { provider_id: "molis-managed", model_id: "molis/deepseek-v4-pro" } as const;
+  const opened = openConfiguredModels(home)!;
+  t.after(() => opened.storage.close());
+  const { store } = opened;
+  const named = () => hostCompleteText({ homeDirectory: home, selection, resolveInference });
+  const run = () => configuredRunModel(home, store, selection);
+
+  bindLease(home, t, "alice");
+  const alice = saveManagedPreferences(home, { active_track: "managed", model_id: selection.model_id }, store);
+  const delayed = named();
+  assert.ok(delayed);
+  assert.equal(managedInferenceLease(home, store)?.userId, "alice");
+
+  bindLease(home, t, "bob");
+  assert.deepEqual(readManagedPreferences(home), { model_id: "molis/deepseek-flash" });
+  assert.equal(selectConfiguredTextModel(home, store)?.provider.provider_id, "ollama");
+  assert.deepEqual([named(), run(), managedInferenceLease(home, store)], [undefined, null, undefined]);
+  saveManagedPreferences(home, { model_id: selection.model_id });
+  assert.equal(named(), undefined, "choosing a default alone cannot enable spending");
+
+  saveManagedPreferences(home, { active_track: "managed", model_id: "molis/deepseek-flash" });
+  assert.equal(managedInferenceLease(home, store)?.userId, "bob");
+  await assert.rejects(delayed("created under Alice"), { code: "actions.forbidden" });
+  assert.equal(calls.length, 0);
+  await named()!("Bob chose platform credits");
+  assert.equal(calls[0].resolveCredential(calls[0].credential_ref), "token-bob");
+  saveManagedPreferences(home, { active_track: "byok" }, store);
+  assert.deepEqual([named(), run(), managedInferenceLease(home, store)], [undefined, null, undefined]);
+
+  bindLease(home, t, "alice");
+  assert.deepEqual(readManagedPreferences(home), alice);
+  assert.equal(run()?.model.model_id, selection.model_id);
+  assert.equal(managedInferenceLease(home, store)?.userId, "alice");
+});
+
 test("team space on the managed track calls the team gateway route with the team id", async t => {
   withCloudOrigin(t);
   const home = makeHome(t, teamStorageSpace("https://auth.test", "app", "team-1"));
@@ -251,6 +293,7 @@ test("a model the person named stays theirs while platform credits are on; only 
 
   // Signed out: a call that names none has no model, but the named one goes on and can still be picked.
   controller.abort();
+  assert.throws(() => saveManagedPreferences(home, { active_track: "byok" }), { code: "actions.forbidden" });
   assert.deepEqual(configuredModelChoices(home).map(choice => choice.provider_id), ["ollama"]);
   assert.deepEqual([unnamed(), round(), hostCompleteText({ homeDirectory: home, resolveInference })], [undefined, null, undefined]);
   assert.equal(judgmentModelStatus(home).current?.provider_id, "ollama");
@@ -296,6 +339,168 @@ test("deepseek-v4-pro rejects image input locally before any request or credit s
   assert.equal(calls.length, 0, "no model request is made for a vision-less model");
 });
 
+test("local settings preserve the track without a token, and unusable identities never start preheating", async t => {
+  withCloudOrigin(t);
+  const home = makeHome(t);
+  const { lease } = bindLease(home, t);
+  let tokens = 0;
+  lease.accessToken = async () => { tokens++; return "local"; };
+  const preferences = { active_track: "managed", model_id: "molis/deepseek-v4-pro" } as const;
+  const local = localManagedSettingsView(home, { preferences });
+  assert.equal(local.active_track, "managed");
+  assert.equal(local.selected_model_id, preferences.model_id);
+  assert.equal(local.signed_in, true);
+  assert.equal(local.models.length, 2);
+  assert.equal(local.available_credits, null);
+  assert.ok(!local.status_pending);
+  const signedOut = await managedSettingsView(home, { mode: "nonblocking", lease: null });
+  assert.equal(signedOut.unavailable_reason, "not_signed_in");
+  assert.ok(!signedOut.status_pending);
+  delete process.env.MOLIS_WORK_SYNC_ORIGIN;
+  const offline = await managedSettingsView(home, { mode: "nonblocking" });
+  assert.equal(offline.unavailable_reason, "cloud_unavailable");
+  assert.ok(!offline.status_pending);
+  assert.equal(tokens, 0);
+});
+
+test("cold preheat returns before token acquisition and shares a single payload across live and swr readers", async t => {
+  withCloudOrigin(t);
+  const home = makeHome(t);
+  const { lease } = bindLease(home, t);
+  const token = Promise.withResolvers<string>();
+  let tokens = 0, calls = 0;
+  lease.accessToken = () => { tokens++; return token.promise; };
+  const fetchImpl = async () => {
+    calls++;
+    return Response.json({ available_credits: "10000000000000001" });
+  };
+  const cold = await managedSettingsView(home, { mode: "nonblocking", fetchImpl });
+  assert.deepEqual([cold.status_pending, cold.unavailable_reason, cold.available_credits, cold.monthly_request_count], [true, null, null, null]);
+  const live = managedSettingsView(home, { fetchImpl });
+  const swr = managedSettingsView(home, { mode: "swr", fetchImpl, preferences: { active_track: "managed", model_id: "molis/deepseek-v4-pro" } });
+  assert.equal(calls, 0);
+  token.resolve("token");
+  const [first, second] = await Promise.all([live, swr]);
+  assert.deepEqual([tokens, calls], [1, 1]);
+  assert.equal(first.available_credits, "10000000000000001");
+  assert.equal(second.available_credits, first.available_credits);
+  assert.equal(first.active_track, "byok");
+  assert.equal(second.active_track, "managed");
+  assert.equal(second.selected_model_id, "molis/deepseek-v4-pro");
+  assert.ok(!first.status_pending && !second.status_pending);
+});
+
+function delayedStatus() {
+  const started = Promise.withResolvers<AbortSignal>();
+  const reply = Promise.withResolvers<Response>();
+  const fetchImpl: typeof fetch = async (_url, init) => {
+    started.resolve(init!.signal!);
+    return reply.promise;
+  };
+  return { fetchImpl, started: started.promise, finish: (available_credits: string) => reply.resolve(Response.json({ available_credits })) };
+}
+
+test("forced reads share a new generation and an old completion cannot remove or overwrite it", async t => {
+  withCloudOrigin(t);
+  const home = makeHome(t);
+  bindLease(home, t);
+  const old = delayedStatus(), next = delayedStatus();
+  const pending = managedSettingsView(home, old);
+  await old.started;
+  let calls = 0;
+  const fetchImpl: typeof fetch = (...args) => { calls++; return next.fetchImpl(...args); };
+  const force = () => managedSettingsView(home, { bypassCache: true, fetchImpl });
+  const first = force();
+  await next.started;
+  old.finish("1");
+  const second = force(), live = managedSettingsView(home, { fetchImpl });
+  next.finish("2");
+  for (const view of await Promise.all([first, second, live, pending])) assert.equal(view.available_credits, "2");
+  assert.equal((await managedSettingsView(home, { fetchImpl })).available_credits, "2");
+  assert.equal(calls, 1);
+});
+
+test("clear, release, replacement and lease abort retire requests even when the transport ignores abort", async t => {
+  withCloudOrigin(t);
+  const home = makeHome(t);
+  for (const event of ["clear", "all", "release", "replace", "abort"]) {
+    const binding = bindLease(home, t);
+    const old = delayedStatus();
+    const pending = managedSettingsView(home, old);
+    const signal = await old.started;
+    if (event === "clear") clearManagedStatusCache(home);
+    if (event === "all") clearManagedStatusCache();
+    if (event === "abort") binding.controller.abort();
+    if (event === "release") binding.release();
+    if (event === "replace" || event === "abort" || event === "release") bindLease(home, t);
+    assert.equal(signal.aborted, true, event);
+    let calls = 0;
+    const fresh = () => managedSettingsView(home, { fetchImpl: async () => {
+      calls++;
+      return Response.json({ available_credits: "3" });
+    } });
+    assert.equal((await fresh()).available_credits, "3");
+    old.finish("4");
+    assert.equal((await pending).available_credits, null);
+    if (event === "replace") binding.release();
+    assert.equal((await fresh()).available_credits, "3");
+    assert.equal(calls, 1, event);
+  }
+});
+
+test("status keys isolate Home, application, issuer, endpoint and space even with delimiter collisions", async t => {
+  withCloudOrigin(t);
+  const home = makeHome(t), other = makeHome(t);
+  const { lease } = bindLease(home, t);
+  let calls = 0;
+  const fetchImpl = async () => Response.json({ available_credits: String(++calls) });
+  const read = async (identity: ManagedSettingsOptions["lease"], directory = home) =>
+    (await managedSettingsView(directory, { lease: identity, fetchImpl })).available_credits;
+  assert.equal(await read(lease), "1");
+  assert.equal(await read(lease, other), "2");
+  assert.equal(await read(lease), "1");
+  assert.equal(await read({ ...lease, applicationId: "app:b" }), "3");
+  const changed = { ...lease, applicationId: "app:b", authOrigin: "https://second.test" };
+  assert.equal(await read(changed), "4");
+  const collision = { ...changed, userId: "alice:app", applicationId: "b" };
+  assert.equal(await read(collision), "5");
+  process.env.MOLIS_WORK_SYNC_ORIGIN = "https://other.example.test";
+  assert.equal(await read(collision), "6");
+  const delayed = delayedStatus();
+  const pending = managedSettingsView(home, { ...delayed, lease: collision, bypassCache: true });
+  await delayed.started;
+  const original = ensureStorageSpace(home);
+  writeFileSync(join(home, "storage-space.json"), JSON.stringify({ ...original, spaceId: "space_replaced" }));
+  delayed.finish("999");
+  assert.equal((await pending).available_credits, null);
+  assert.equal(await read(collision), "7");
+  writeFileSync(join(home, "storage-space.json"), JSON.stringify(original));
+  assert.equal(await read(collision), "8");
+});
+
+test("each status reader checks its own authority and only the final cancellation stops the fetch", async t => {
+  withCloudOrigin(t);
+  const home = makeHome(t);
+  const { lease } = bindLease(home, t);
+  const delayed = delayedStatus();
+  const a = new AbortController(), b = new AbortController();
+  const first = managedSettingsView(home, { ...delayed, signal: a.signal });
+  const second = managedSettingsView(home, { ...delayed, signal: b.signal });
+  const signal = await delayed.started;
+  const denied = { ...lease, assertCurrent() { throw new Error("revoked"); } };
+  assert.equal((await managedSettingsView(home, { lease: denied })).available_credits, null);
+  a.abort();
+  assert.equal((await first).available_credits, null);
+  assert.equal(signal.aborted, false);
+  b.abort();
+  assert.equal((await second).available_credits, null);
+  assert.equal(signal.aborted, true);
+  delayed.finish("5");
+  const fetchImpl = async () => Response.json({ available_credits: "6" });
+  assert.equal((await managedSettingsView(home, { fetchImpl })).available_credits, "6");
+  assert.equal((await managedSettingsView(home, { lease: denied, fetchImpl })).available_credits, null);
+});
+
 test("managed settings view reports unavailable instead of inventing balances when signed out", async t => {
   withCloudOrigin(t);
   const home = makeHome(t);
@@ -326,8 +531,8 @@ test("system agent service uses managed track when selected and never silently f
   const memory = openMemoryLedger({ homeDirectory: home });
   try {
     memory.transaction(() => {
-      memory.savePrefs(LOCAL_PERSON_ACTOR_ID, "personal", defaultPrefs("reviewed"));
-      memory.savePrefs(LOCAL_PERSON_ACTOR_ID, "project-default", defaultPrefs("reviewed"));
+      memory.savePrefs(LOCAL_PERSON_ACTOR_ID, "personal", { ...defaultPrefs(), auto: false });
+      memory.savePrefs(LOCAL_PERSON_ACTOR_ID, "project-default", { ...defaultPrefs(), auto: false });
     });
   } finally {
     memory.close();
@@ -350,6 +555,7 @@ test("system agent service uses managed track when selected and never silently f
 
   // Once signed in, agent health succeeds through the managed provider.
   bindLease(home, t, "alice");
+  saveManagedPreferences(home, { active_track: "managed" });
   const signedInHealth = await adapter.health();
   assert.equal(signedInHealth.ok, true, "managed track with signed-in lease configures the system agent");
 });
@@ -477,17 +683,81 @@ test("saving a model service of the person's own leaves the platform credit swit
   assert.deepEqual([saved.first_model_ready, saved.platform_credits], [false, true]);
   assert.equal((await call("/api/settings/models")).default_ready, false);
   // Signed in, the platform's model is there only while there are credits left.
-  const { controller } = bindLease(home, t, "alice-default-ready");
+  bindLease(home, t, "alice-default-ready");
+  saveManagedPreferences(home, { active_track: "managed" });
   for (const [available_credits, ready] of [["0", false], ["50000", true]] as const) {
     clearManagedStatusCache();
     t.mock.method(globalThis, "fetch", async () => Response.json({ available_credits, reserved_credits: "0", monthly_used_credits: "0", models: [] }));
     assert.equal((await call("/api/settings/models")).default_ready, ready, `${available_credits} credits`);
   }
-  controller.abort();
   await postProvider("managed", { model_id: "molis/deepseek-v4-pro" });
   assert.deepEqual(readManagedPreferences(home), { active_track: "managed", model_id: "molis/deepseek-v4-pro" }, "changing the default platform model leaves the switch alone");
   assert.equal((await postProvider("managed", { active_track: "byok" })).default_ready, true, "turned off by the person, their own is the default");
   assert.equal((await call("/api/settings/models")).default_ready, true);
   await postProvider("local-text-2", { display_name: "Local Text 2", base_url: "http://127.0.0.1:11434/v1", api_format: "openai-chat-completions", auth_mode: "none", enabled: true, models: [{ model_id: "llama-local", enabled: true }] });
   assert.equal(readManagedPreferences(home).active_track, "byok", "nor on");
+});
+
+test("current authorization failures retire both fresh and stale credits", async t => {
+  withCloudOrigin(t);
+  const home = makeHome(t);
+  bindLease(home, t);
+  for (const status of [401, 403]) for (const mode of ["live", "nonblocking", "swr"] as const) {
+    for (const age of [1000, 20000]) {
+      const ok = { fetchImpl: async () => Response.json({ available_credits: "42" }) };
+      assert.equal((await managedSettingsView(home, { ...ok, now: () => 0, bypassCache: true })).available_credits, "42");
+      let cancelled = false;
+      const denied = { now: () => age, fetchImpl: async () => new Response(new ReadableStream({
+        cancel() { cancelled = true; },
+      }), { status }) };
+      assert.equal((await managedSettingsView(home, { ...denied, bypassCache: true })).available_credits, null);
+      assert.equal(cancelled, true);
+      assert.equal((await managedSettingsView(home, { ...denied, mode })).available_credits, null);
+    }
+  }
+});
+
+test("late denial cannot erase a newer authorized balance", async t => {
+  withCloudOrigin(t);
+  const home = makeHome(t);
+  bindLease(home, t);
+  const started = Promise.withResolvers<void>(), response = Promise.withResolvers<Response>();
+  const pending = managedSettingsView(home, { fetchImpl: async () => { started.resolve(); return response.promise; } });
+  await started.promise;
+  await managedSettingsView(home, { bypassCache: true, fetchImpl: async () => Response.json({ available_credits: "12" }) });
+  response.resolve(new Response(null, { status: 403 }));
+  await pending;
+  assert.equal((await managedSettingsView(home, { fetchImpl: async () => new Response(null, { status: 401 }) })).available_credits, "12");
+});
+
+test("refresh cancellation preserves live waiters during handoff and releases the last one", async t => {
+  withCloudOrigin(t);
+  const home = makeHome(t);
+  saveManagedPreferences(home, { active_track: "managed" });
+  for (const cancelAll of [false, true]) {
+    bindLease(home, t);
+    const old = delayedStatus(), fresh = delayedStatus();
+    const a = new AbortController(), b = new AbortController();
+    const live = managedSettingsView(home, { ...old, signal: a.signal });
+    const oldSignal = await old.started;
+    const refresh = managedSettingsView(home, { ...fresh, bypassCache: true, signal: b.signal });
+    const current = await fresh.started;
+    b.abort();
+    await refresh;
+    assert.equal(oldSignal.aborted, true);
+    assert.equal(current.aborted, false, "a live reader owns the transport during handoff");
+    if (cancelAll) {
+      a.abort();
+      await live;
+      assert.equal(current.aborted, true);
+    }
+    old.finish("0");
+    fresh.finish("0");
+    if (!cancelAll) {
+      const result = await live;
+      assert.equal(result.available_credits, "0");
+      assert.equal(result.balance_insufficient, true);
+      assert.equal(result.unavailable_reason, null);
+    }
+  }
 });

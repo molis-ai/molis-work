@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { request as httpRequest } from "node:http";
 import test from "node:test";
-import { assistantConnectionCheckers, MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { assistantConnectionCheckers } from "@molis-ai/molis-work-app-local-host/testing";
 import {
   CONNECTOR_RECORDS_READ, connectorManagementActions, connectorRecordActions, connectorSetupAction, withConnectorConnections,
 } from "@molis-ai/molis-work-service-connectors";

@@ -1,0 +1,374 @@
+import assert from "node:assert/strict";
+import { createServer } from "node:http";
+import test, { type TestContext } from "node:test";
+import { ChromeHarness } from "@molis-ai/molis-work-test-kit/browser";
+import { requiredHeadlessTestBrowser } from "./fixtures/dedicated-headless-browser.js";
+import { pageTextScript } from "./fixtures/page-text.js";
+import { browserExport } from "./fixtures/workbench-browser-module.js";
+
+const subject = { ownerId: "alice", ownerKind: "USER", spaceId: "space-a" };
+const billing = { product: "WORK", ownerId: subject.ownerId, ownerKind: subject.ownerKind };
+const rights = { syncEnabled: false, storageLimitBytes: "1073741824", historyRetentionDays: "30", seatLimit: null };
+const plan = {
+  ...billing, planId: "pro", planVersion: 1, name: "Pro annual", currency: "CNY", monthlyPriceMinor: "800",
+  yearlyPriceMinor: "8000", monthlyCredits: "5000000000", entitlements: rights,
+};
+const period = {
+  ...plan, planName: "Alice active", interval: "MONTH", startsAt: Date.UTC(2026, 4, 1), endsAt: Date.UTC(2026, 5, 1),
+};
+const subscription = { ...billing, currentPeriod: period, futurePeriod: null };
+const balance = { ...billing, available: "4961036850", granted: "5000000000" };
+const order = {
+  ...billing, id: "order-1", planId: plan.planId, planVersion: 1, interval: "YEAR", status: "PAID",
+  currency: "CNY", amountMinor: "8000", createdAt: period.startsAt,
+};
+const ok = (data: unknown, owner = subject) => ({ ...owner, data });
+const batch = (items: unknown[], nextCursor: string | null = null) => ({ items, nextCursor });
+const row = (id: string) => ({
+  id, kind: "GRANT", occurredAt: Date.UTC(2026, 4, 10), deltaAvailable: "100000000", deltaConsumed: "0", deltaReserved: "0",
+});
+function call(id: string, holdId: string, taskType: string, month: number) {
+  const startedAt = Date.UTC(2026, month - 1, 10);
+  const amounts = { startedAt, reserved: "0", amount: "100", settled: "100", released: "0", expired: "0" };
+  return { ...row(id), holdId, usage: {
+    ...amounts, service: "work", taskType, taskId: id, taskDetail: id, updatedAt: startedAt,
+    model: "example", totals: { ...amounts, count: 1 },
+  } };
+}
+
+const first = ["subscriptions", "credits/balance", "catalog/plans", "credits/ledger"];
+const fresh = (tab = "credits/ledger") => [...first.slice(0, 3), tab].map(path => path + "?fresh=1");
+
+// Transport promises stay under test control. Each reply crosses a browser task boundary
+// so both the response and its dependent microtasks have finished before an assertion.
+async function open(t: TestContext, browser: ChromeHarness, origin: string) {
+  const context = await browser.context();
+  t.after(() => context.close());
+  const page = await context.page();
+  await page.viewport(600, 720);
+  await page.command("Page.navigate", { url: origin });
+  await page.wait("location.hostname === '127.0.0.1' && document.readyState === 'complete'");
+  const evaluate = <T = unknown>(code: string) => page.evaluate<T>(code);
+  await evaluate(`(() => {
+    ${pageTextScript("zh")}
+    const mount = ${browserExport("settings/subscription/entry", "mount")};
+    const stage = document.querySelector("main"), root = document.querySelector("section");
+    const calls = [], get = selector => root.querySelector(selector);
+    let now = Date.now();
+    Date.now = () => now;
+    Object.assign(globalThis, {
+      stage, root, get, calls, bind: () => mount(root), advance: ms => now += ms,
+      frame: () => new Promise(resolve => requestAnimationFrame(() => resolve(true))),
+      molisWorkAccountTransition: {
+        page(node, flush, dispose, resume) {
+          globalThis.revoke = dispose;
+          return () => { globalThis.revoke = undefined; };
+        }
+      },
+      molisWorkRequest(path, options) {
+        return new Promise(resolve => calls.push({ path: path.replace("/api/settings/subscription/", ""), ...options, resolve }));
+      }
+    });
+    bind(); bind();
+  })()`);
+  const reply = (index: number, result: unknown) => evaluate(`calls[${index}].resolve(${JSON.stringify(result)})`);
+  const paths = (start = 0) => evaluate<string[]>(`calls.slice(${start}).map(c => c.path)`);
+  const click = (selector: string) => evaluate(`get(${JSON.stringify(selector)}).click()`);
+  const action = (name: string) => click(`[data-do="${name}"]`);
+  const change = (filter: string, value: string) => evaluate(`(() => {
+    const select = get('[data-filter="${filter}"]');
+    select.value = ${JSON.stringify(value)};
+    select.dispatchEvent(new Event("change", {bubbles: true}));
+  })()`);
+  const ids = () => evaluate<string[]>("[...root.querySelectorAll('details')].map(node => node.dataset.id)");
+  const leave = () => evaluate("root.remove()");
+  const back = (elapsed = 0) => evaluate(`advance(${elapsed}); stage.append(root); bind(); bind(); frame()`);
+  const complete = async (i = 0, items: unknown[] = []) => {
+    for (const data of [subscription, balance, batch([plan]), batch(items)]) await reply(i++, ok(data));
+  };
+  assert.deepEqual(await paths(), first);
+  assert.equal(await evaluate("calls.every(c => c.method === 'GET' && c.control === true) && get('.sub-shell').checkVisibility() && !!get('.sub-empty')"), true);
+  return { page, evaluate, reply, paths, click, action, change, ids, leave, back, complete };
+}
+
+test("subscription settings with independently delayed Billing replies", { timeout: 120_000 }, async t => {
+  const site = createServer((_request, response) => {
+    response.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+    response.end(`<!doctype html><meta name="molis-work-page-session" content="page.one">
+      <main data-settings-stage-body style="height:220px;overflow:auto"><section data-subscription-settings></section></main>`);
+  });
+  t.after(() => { site.closeAllConnections(); site.close(); });
+  await new Promise<void>(resolve => site.listen(0, "127.0.0.1", resolve));
+  const address = site.address();
+  assert.ok(address && typeof address === "object");
+  const browser = await ChromeHarness.start("subscription", { executable: requiredHeadlessTestBrowser() });
+  t.after(() => browser.close());
+  const start = (child: TestContext) => open(child, browser, "http://127.0.0.1:" + address.port);
+
+  await t.test("the first folded batch waits only for its owner, counts towards five and survives a late catalog", async child => {
+    const { evaluate, reply, paths, click, change, ids } = await start(child);
+    await reply(3, ok(batch([call("A", "h1", "CHAT", 5), call("duplicate", "h1", "CHAT", 5)], "2")));
+    assert.deepEqual(await ids(), []);
+    await reply(0, ok({ ...subscription, currentPeriod: { ...period, entitlements: { ...rights, syncEnabled: true } } }));
+    assert.deepEqual(await ids(), ["A"]);
+    assert.deepEqual(await paths(4), ["/api/sync/quota?spaceId=space-a", "credits/ledger?cursor=2"]);
+    assert.equal(await evaluate("calls[4].headers['x-molis-sync-space']"), "space-a");
+    assert.equal(await evaluate("!!get('.sub-pager-loading') && get('[data-do=plans]').disabled"), true);
+    await reply(1, ok(balance));
+    assert.equal(await evaluate("get('[data-balance] strong').textContent"), "49.61");
+    await reply(4, { usedBytes: 1048576 });
+    assert.equal(await evaluate("get('[data-cloud]').textContent.includes('1 MiB')"), true);
+    for (let i = 2; i <= 5; i++) {
+      await reply(i + 3, ok(batch([call(String(i), "h" + i, "TASK", 4)], String(i + 1))));
+      assert.equal((await ids()).length, i);
+    }
+    assert.equal(await evaluate("!!get('.sub-pager-loading')"), false);
+    assert.equal((await paths()).length, 9);
+    await click("summary");
+    await evaluate("globalThis.firstRow = get('details'); get('[data-filter=month]').focus()");
+    await reply(2, ok(batch([plan])));
+    assert.equal(await evaluate("firstRow === get('details') && firstRow.open && document.activeElement === get('[data-filter=month]')"), true);
+    assert.equal((await paths()).length, 9);
+    await change("page-size", "5");
+    await click("[data-pagination=next]");
+    await reply(9, { error: "offline" });
+    assert.equal((await ids()).length, 5);
+    await click("[data-do=page-retry]");
+    assert.deepEqual(await paths(9), ["credits/ledger?cursor=6", "credits/ledger?cursor=6"]);
+    await reply(10, ok(batch([call("B", "h6", "CHAT", 5)], "end")));
+    assert.deepEqual(await ids(), ["B"]);
+    await reply(11, ok(batch([], "ignored")));
+    assert.equal((await paths()).length, 12);
+    await click("[data-pagination=prev]");
+    await change("month", "2026-05");
+    assert.deepEqual(await ids(), ["A", "B"]);
+    await click("[data-type=TASK]");
+    assert.deepEqual(await ids(), []);
+    assert.equal(await evaluate("get('.sub-empty').textContent === t.text('workbench.subscription.empty')"), true);
+    await change("month", "");
+    assert.deepEqual(await ids(), ["2", "3", "4", "5"]);
+  });
+
+  await t.test("the local tabs work before subscription, and old list replies cannot replace orders", async child => {
+    const { reply, paths, action, ids, evaluate } = await start(child);
+    await action("orders");
+    await action("ledger");
+    await action("orders");
+    assert.deepEqual(await paths(4), ["orders", "credits/ledger", "orders"]);
+    await reply(0, ok(subscription));
+    await reply(6, ok(batch([order])));
+    await reply(3, ok(batch([row("old")])));
+    await reply(4, ok(batch([])));
+    await reply(5, ok(batch([row("late")])));
+    await reply(1, { error: "offline" });
+    assert.deepEqual(await ids(), ["order-1"]);
+    assert.equal(await evaluate("get('[data-order-plan]').textContent"), "pro");
+    assert.equal(await evaluate("!!get('[data-balance] [data-do=refresh]') && !get('[data-balance] strong')"), true);
+    await reply(2, ok(batch([plan])));
+    assert.equal(await evaluate("get('[data-order-plan]').textContent"), plan.name);
+    assert.equal((await paths()).length, 7);
+  });
+
+  await t.test("discard staged results on login failure and bound recovery across spaces and accounts", async child => {
+    const { reply, paths, action, ids, evaluate } = await start(child);
+    await reply(3, ok(batch([row("secret")])));
+    await reply(1, ok(balance));
+    await reply(0, { error: "login" });
+    await reply(2, ok(batch([plan])));
+    assert.equal(await evaluate("get('[data-unified-account-link]')?.checkVisibility()"), true);
+    assert.equal(await evaluate("get('[role=alert]').textContent === t.text('workbench.subscription.login') && !get('.sub-hero')"), true);
+    await action("refresh");
+    assert.deepEqual(await paths(4), fresh());
+    await reply(4, ok(subscription));
+    await reply(7, ok(batch([row("foreign")]), { ...subject, spaceId: "space-b" }));
+    assert.deepEqual(await paths(8), fresh());
+    assert.deepEqual(await ids(), []);
+    assert.equal(await evaluate("!!get('.sub-hero')"), false);
+    await reply(8, ok({ ...subscription, ownerId: "bob" }));
+    await reply(5, ok(balance));
+    await reply(11, ok(batch([row("untrusted")])));
+    assert.equal((await paths()).length, 12);
+    assert.equal(await evaluate("!!get('[role=alert]') && !get('.sub-hero') && !root.textContent.includes('secret')"), true);
+  });
+
+  await t.test("resume lost reads once, keep the cursor and filters, and observe both TTLs", async child => {
+    const { reply, paths, evaluate, ids, leave, back, click } = await start(child);
+    await leave();
+    await reply(0, ok(subscription));
+    await back();
+    assert.deepEqual(await paths(4), first);
+    await reply(4, ok(subscription));
+    await reply(5, ok(balance));
+    await reply(6, ok(batch([])));
+    assert.equal(await evaluate("get('.sub-notice').textContent === t.text('workbench.subscription.noplans')"), true);
+    await reply(7, ok(batch([call("first", "one", "CHAT", 5)], "a b")));
+    await leave();
+    await reply(8, ok(batch([row("detached")])));
+    await back();
+    assert.deepEqual(await paths(8), ["credits/ledger?cursor=a%20b", "credits/ledger?cursor=a%20b"]);
+    assert.deepEqual(await ids(), ["first"]);
+    await reply(9, ok(batch([row("kept")])));
+    await reply(3, ok(batch([row("too late")])));
+    assert.deepEqual(await ids(), ["first", "kept"]);
+    await click("[data-type=CHAT]");
+    await evaluate("stage.scrollTop = 60; frame()");
+    await leave();
+    await back(14_999);
+    assert.equal((await paths()).length, 10);
+    await leave();
+    await back(1);
+    assert.deepEqual(await paths(10), [first[0], first[1], first[3]]);
+    assert.deepEqual(await ids(), ["first"]);
+    await reply(12, ok(batch([row("excluded"), call("new", "two", "CHAT", 5)])));
+    await reply(10, ok(subscription));
+    await reply(11, ok(balance));
+    assert.deepEqual(await ids(), ["new"]);
+    assert.equal(await evaluate("stage.scrollTop"), 60);
+    await leave();
+    await back(285_000);
+    assert.deepEqual(await paths(13), first);
+    await reply(13, ok(subscription));
+    await reply(15, { error: "offline" });
+    assert.equal(await evaluate("get('.sub-notice').textContent === t.text('workbench.subscription.nocatalog')"), true);
+  });
+
+  await t.test("a stale confirmation stays open, a lost receipt keeps its key and success forces four fresh reads", async child => {
+    const { complete, evaluate, paths, action, leave, back, reply } = await start(child);
+    await complete();
+    await action("plans");
+    await action("YEAR");
+    await action("select-0");
+    await evaluate("globalThis.original = get('dialog'); get('[data-do=submit]').focus()");
+    await leave();
+    await back(300_000);
+    assert.deepEqual(await paths(4), first);
+    await action("submit");
+    assert.deepEqual(await paths(4), first);
+    await complete(4);
+    assert.equal(await evaluate("original === get('dialog:modal') && get('[data-do=YEAR]').ariaPressed === 'true' && document.activeElement === get('[data-do=submit]')"), true);
+    await evaluate("const submitButton = get('[data-do=submit]'); submitButton.click(); submitButton.click(); bind()");
+    const intent = await evaluate<{ key: string; ownerId: string; interval: string; planId: string }>("calls[8].body");
+    assert.equal(intent.key.length, 36);
+    assert.deepEqual(intent, { ownerId: "alice", interval: "YEAR", planId: "pro", key: intent.key });
+    await leave();
+    await reply(8, { error: "offline" });
+    await back();
+    assert.equal(await evaluate("get('.sub-notice').textContent === t.text('workbench.subscription.uncertain')"), true);
+    assert.deepEqual(await paths(9), ["subscriptions", "credits/balance", "orders"]);
+    await reply(9, ok(subscription));
+    await reply(10, ok(balance));
+    await reply(11, ok(batch([])));
+    await action("plans");
+    await action("YEAR");
+    await action("select-0");
+    await action("submit");
+    assert.deepEqual(await evaluate("calls[12].body"), intent);
+    await leave();
+    await back();
+    await reply(12, ok(order));
+    assert.deepEqual(await paths(13), fresh("orders"));
+    await complete(13, [order]);
+    await leave();
+    await back();
+    assert.equal((await paths()).length, 17);
+    assert.equal(await evaluate("calls.filter(c => c.method === 'POST').length"), 2);
+  });
+
+  await t.test("refresh, tab changes and a new account invalidate the right requests", async child => {
+    const { complete, evaluate, reply, paths, action, ids } = await start(child);
+    await complete(0, [row("alice")]);
+    await action("refresh");
+    assert.deepEqual(await paths(4), fresh());
+    await action("orders");
+    await reply(8, ok(batch([order])));
+    await reply(4, ok(subscription));
+    await reply(7, ok(batch([row("old tab")])));
+    await reply(5, ok({ ...balance, available: "1100000000" }));
+    await reply(6, ok(batch([{ ...plan, name: "Updated" }])));
+    assert.deepEqual(await ids(), ["order-1"]);
+    assert.equal(await evaluate("get('[data-balance] strong').textContent"), "11");
+    assert.equal(await evaluate("get('[data-order-plan]').textContent"), "Updated");
+    await action("plans");
+    await action("YEAR");
+    await action("select-0");
+    await evaluate("document.querySelector('meta').content = 'page.two'; bind()");
+    assert.equal(await evaluate("!get('dialog') && !get('.sub-hero') && !get('details')"), true);
+    assert.deepEqual(await paths(9), first);
+    const team = { ownerId: "team", ownerKind: "TENANT", spaceId: "other" };
+    await reply(9, ok({ ...subscription, ...team, currentPeriod: null }, team));
+    await reply(11, ok(batch([plan]), team));
+    assert.equal(await evaluate("!!get('.sub-readonly') && !get('[data-do=plans]')"), true);
+    await evaluate("revoke()");
+    await reply(12, ok(batch([row("revoked")]), team));
+    assert.equal(await evaluate("root.textContent"), "");
+  });
+
+  await t.test("filters reuse the first request, and an obsolete quota cannot overwrite the new limit", async child => {
+    const { reply, paths, click, evaluate, ids, action } = await start(child);
+    await click("[data-type=CHAT]");
+    assert.deepEqual(await paths(), first);
+    const currentPeriod = { ...period, entitlements: { ...rights, syncEnabled: true } };
+    await reply(0, ok({ ...subscription, currentPeriod }));
+    await reply(3, ok(batch([call("keep", "a", "CHAT", 5), call("other", "b", "TASK", 5)])));
+    assert.deepEqual(await ids(), ["keep"]);
+    await action("refresh");
+    assert.deepEqual(await paths(5), fresh());
+    await reply(5, ok({ ...subscription, currentPeriod }));
+    await reply(4, { usedBytes: 1048576 });
+    await reply(9, { error: "offline" });
+    assert.equal(await evaluate("get('[data-cloud] strong').textContent"), "1 GiB");
+    assert.equal(await evaluate("get('[data-type=CHAT]').ariaPressed"), "true");
+  });
+
+  await t.test("a local space has no quota and cannot accept a remote balance", async child => {
+    const { reply, paths, evaluate } = await start(child);
+    const local = { ownerKind: subject.ownerKind, ownerId: subject.ownerId };
+    const currentPeriod = { ...period, entitlements: { ...rights, syncEnabled: true } };
+    await reply(0, { ...local, data: { ...subscription, currentPeriod, futurePeriod: period } });
+    await reply(2, { ...local, data: batch([plan]) });
+    assert.equal(await evaluate("!!get('.sub-hero-next') && !get('[data-do=plans]')"), true);
+    assert.equal((await paths()).length, 4);
+    await reply(1, ok(balance));
+    assert.deepEqual(await paths(4), first);
+    assert.equal(await evaluate("!!get('[data-balance]')"), false);
+  });
+
+  await t.test("shows loaded-pages empty copy when filtered results are empty with more cursor pages, and picks async task titles", async child => {
+    const { reply, click, evaluate, ids } = await start(child);
+    const startedAt = Date.UTC(2026, 4, 10);
+    const amounts = { startedAt, reserved: "0", amount: "100", settled: "100", released: "0", expired: "0" };
+    const asyncTitled = [
+      {
+        ...row("first-call"), holdId: "h-first",
+        usage: {
+          ...amounts, service: "work", taskType: "CHAT", taskId: "task-async", taskDetail: null,
+          updatedAt: startedAt, model: "molis/deepseek-flash", totals: { ...amounts, count: 2 },
+        },
+      },
+      {
+        ...row("second-call"), holdId: "h-second",
+        usage: {
+          ...amounts, startedAt: startedAt + 1000, service: "work", taskType: "CHAT", taskId: "task-async",
+          taskDetail: "异步标题", updatedAt: startedAt + 1000, model: "molis/deepseek-flash",
+          totals: { ...amounts, count: 2 },
+        },
+      },
+    ];
+    await reply(0, ok(subscription));
+    await reply(1, ok(balance));
+    await reply(2, ok(batch([plan])));
+    await reply(3, ok(batch(asyncTitled, "c1")));
+    for (let i = 1; i <= 4; i++) {
+      await reply(3 + i, ok(batch([call("chat-" + i, "hc-" + i, "CHAT", 5)], "c" + (i + 1))));
+    }
+    assert.equal(await evaluate("get('.sub-task-title').textContent"), "异步标题");
+    // Filter to TASK while cursor still has more pages (5 hops reached with 0 matches).
+    await click("[data-type=TASK]");
+    for (let i = 0; i < 5; i++) {
+      await reply(8 + i, ok(batch([call("chat-more-" + i, "hm-" + i, "CHAT", 5)], "m" + (i + 1))));
+    }
+    assert.deepEqual(await ids(), []);
+    assert.equal(await evaluate("get('.sub-empty').textContent === t.text('workbench.subscription.empty-loaded')"), true);
+    assert.equal(await evaluate("get('[data-footer]').hidden"), false);
+  });
+});

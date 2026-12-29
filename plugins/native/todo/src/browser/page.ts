@@ -1,6 +1,7 @@
+import { formatLocalDate as isoDay } from "@molis-ai/molis-work-contracts/platform/local-date";
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import type { UiClientTranslate as Translate, UiFailureSteps, UiPluginClientHost } from "@molis-ai/molis-work-contracts/platform/ui";
-import { afterPress, createElement, isAbort, pluginRequest, requiredQuery, svgIcon } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { afterPress, collectPages, createElement, isAbort, pluginRequest, requiredQuery, svgIcon } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { dateArg } from "@molis-ai/molis-work-plugin-sdk/ui";
 // The workbench's page helpers on `window` (molisFit …): types only.
 import type {} from "@molis-ai/molis-work-plugin-sdk/page-globals";
@@ -69,7 +70,7 @@ export interface TodoPage {
   loadBatches(signal?: AbortSignal): Promise<void>; renderReview(): void;
   openDetail(id: string, keepEdits?: boolean): Promise<void>; reloadDetail(id: string): Promise<boolean>;
   refreshDetail(signal: AbortSignal): Promise<void>; refreshLinkPool(signal?: AbortSignal): Promise<void>;
-  moreHistory(): Promise<void>; closeDetail(): Promise<void>; flush(): Promise<void>; setStatus(id: string, status: string): Promise<void>;
+  moreHistory(): Promise<void>; closeDetail(): Promise<boolean>; flush(): Promise<void>; setStatus(id: string, status: string): Promise<void>;
   /** The column at the right (`side.ts`). `back` finds what opened it, to take the focus back. */
   openSide(name: string, options: { readonly title: string; readonly back: string }, draw: SideDraw): void; closeSide(focusBack?: boolean): void;
   openRepeat(item: TodoItem, back: string): Promise<void>; openNudge(person: TodoWaitingPerson): Promise<void>;
@@ -99,7 +100,7 @@ export function fitArea(area: HTMLInputElement | HTMLTextAreaElement): void {
   if (area instanceof HTMLTextAreaElement) window.molisFit?.(area);
 }
 export const pad = (value: number) => String(value).padStart(2, "0");
-export const isoDay = (at: Date) => `${at.getFullYear()}-${pad(at.getMonth() + 1)}-${pad(at.getDate())}`;
+export { isoDay };
 export const toLocalInput = (iso: string | null) => {
   if (!iso) return "";
   const at = new Date(iso);
@@ -139,16 +140,10 @@ function todoRequest(host: TodoClientHost, changed: (item: TodoItem) => void): T
 
 /** Follow the owner's cursor across every page for surfaces that need all matches. */
 export async function readTodoPages<T>(request: TodoRequest, path: string, signal?: AbortSignal): Promise<T[]> {
-  const items: T[] = [];
-  let cursor: string | null = null;
-  do {
-    signal?.throwIfAborted();
-    const url: string = cursor === null ? path : path + (path.includes("?") ? "&" : "?") + new URLSearchParams({ cursor });
-    const page = await request<Page<T>>("GET", url, undefined, signal);
-    for (const item of page.items) items.push(item);
-    cursor = page.next_cursor;
-  } while (cursor !== null);
-  return items;
+  return collectPages(
+    cursor => request<Page<T>>("GET", cursor === null ? path : path + (path.includes("?") ? "&" : "?") + new URLSearchParams({ cursor }), undefined, signal),
+    { signal },
+  );
 }
 
 const requireTodoElement = requiredQuery(selector => `Todo page is missing ${selector}`);

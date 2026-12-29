@@ -2,16 +2,18 @@ import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { parseWorkspaceFileSubjectId, WORKSPACE_FILE_SUBJECT_KIND, WORKSPACE_FOLDER_SUBJECT_KIND } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 import type { MaterialRef } from "@molis-ai/molis-work-contracts/platform/project-materials";
-import { PRESENTATION_FORM_KINDS, type FieldRole, type FormKind, type OwnedPresentationObject, type PresentationObject, type PresentationOverview,
+import { PRESENTATION_BLOCK_LOOKS, PRESENTATION_DECIMAL, PRESENTATION_FORM_KINDS, type PresentationBlockAnswer, type PresentationBlockAnswers, type PresentationBlockDeclaration, type PresentationBlockGives,
+  type PresentationBlockInput, type PresentationBlockLook, type PresentationBlockSeries, type PresentationBlockValue, type FieldRole, type FormKind, type OwnedPresentationObject, type PresentationObject, type PresentationOverview,
   type PresentationOverviewDeclaration, type PresentationValueItem, type PresentationValues, type PresentationValuesInput } from "@molis-ai/molis-work-contracts/platform/presentation";
 import type { OwnedTextRef, TextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import { isRecord } from "./json-value.js";
+import { isCalendarDate } from "./local-date.js";
 import { PLATFORM_TEXT_OWNER } from "./ui/text-lookup.js";
-import { say } from "./ui/text.js";
+import { say } from "#ui-text";
 import { tryOwnedTextRef } from "./ui/text-lookup.js";
 import { sentTextOwner } from "./ui/text-lookup.js";
 
-export { isItemPart, isPresentationOverviewReader, isPresentationValuesReader, presentationCatalog, validatePresentationDeclaration, type PresentationCatalog,
+export { isItemPart, isPresentationBlockReader, isPresentationOverviewReader, isPresentationValuesReader, presentationCatalog, validatePresentationDeclaration, type PresentationCatalog,
   type PresentationCatalogAnswer } from "./presentation-declaration.js";
 export { assertSurfaceDescription, type CheckedSurfaceDescription, type SurfaceDrop } from "./surface-description.js";
 
@@ -20,7 +22,7 @@ const refused = (part: string) => new ActionError("actions.input_invalid", `Inva
 
 /** An object with only these keys. A key outside the contract is refused, so a reference cannot claim an owner, a project or an installation. */
 function closed(value: unknown, part: string, keys: readonly string[]): Record<string, unknown> {
-  if (typeof value !== "object" || value === null || Array.isArray(value)) throw refused(part);
+  if (!isRecord(value)) throw refused(part);
   const record = value as Record<string, unknown>;
   if (Object.keys(record).some(key => !keys.includes(key))) throw refused(part);
   return record;
@@ -83,7 +85,7 @@ function range(value: unknown): void {
  * (`WORKSPACE_FOLDER_SUBJECT_KIND`) is named as a file is, only ever `current`, pinned to the sha256 of its listing, and never by a range.
  */
 export function assertMaterialRef(value: unknown): asserts value is MaterialRef {
-  const ref = closed(value, "引用", ["subject", "pin", "range"]);
+  const ref = closed(value, "reference", ["subject", "pin", "range"]);
   const named = subject(ref.subject);
   pin(ref.pin, named);
   // A folder is read whole, as its listing: there is no part of it to name.
@@ -121,11 +123,11 @@ export function presentationValuesProblems(input: PresentationValuesInput, value
   return values.items.flatMap((item, index) => {
     const at = `items[${index}]`;
     const key = subjectKey(item.subject);
-    const problems: string[] = !asked.has(key) ? [`${at} 不是问到的对象`] : answered.has(key) ? [`${at} 重复回答了同一个对象`] : [];
+    const problems: string[] = !asked.has(key) ? [`${at} is not an object that was asked about`] : answered.has(key) ? [`${at} answers the same object twice`] : [];
     answered.add(key);
-    if ((item.state === "forbidden" || item.state === "deleted") && (item.values !== undefined || item.read_at !== undefined)) problems.push(`${at} 是 ${item.state}，只能给状态`);
-    if (Object.keys(item.values ?? {}).some(field => !fields.has(field))) problems.push(`${at} 给了没有问到的字段`);
-    if (item.state === "stale" && item.read_at === undefined) problems.push(`${at} 是 stale，要写 read_at`);
+    if ((item.state === "forbidden" || item.state === "deleted") && (item.values !== undefined || item.read_at !== undefined)) problems.push(`${at} is ${item.state}, so it can only give the state`);
+    if (Object.keys(item.values ?? {}).some(field => !fields.has(field))) problems.push(`${at} gives fields that were not asked for`);
+    if (item.state === "stale" && item.read_at === undefined) problems.push(`${at} is stale, so it needs read_at`);
     return problems;
   });
 }
@@ -139,11 +141,11 @@ export function presentationOverviewProblems(declaration: PresentationOverviewDe
   const seen = new Set<string>();
   const starts = overview.start.flatMap((entry, index) => {
     const key = `${entry.capability_id}`;
-    const problem = !offered.has(key) ? `start[${index}] ${key} 不在声明的 overview.start 里` : seen.has(key) ? `start[${index}] ${key} 重复` : null;
+    const problem = !offered.has(key) ? `start[${index}] ${key} is not in the declared overview.start` : seen.has(key) ? `start[${index}] ${key} is repeated` : null;
     seen.add(key);
     return problem ? [problem] : [];
   });
-  return [...starts, ...presentationOutlineProblems(overview.outline)];
+  return [...(overview.revision === "" ? ["revision is empty: leave it out when there is none"] : []), ...starts, ...presentationOutlineProblems(overview.outline)];
 }
 
 /** An outline reads top to bottom: no child before its parent, no object twice, no count past its total. */
@@ -151,8 +153,8 @@ function presentationOutlineProblems(outline: PresentationOverview["outline"]): 
   const seen = new Set<string>();
   return (outline?.nodes ?? []).flatMap((node, index) => {
     const key = JSON.stringify([node.subject.kind, node.subject.id]);
-    const problem = index === 0 && node.depth === 1 ? `outline.nodes[0] 是子项，前面没有它的上一级` : seen.has(key) ? `outline.nodes[${index}] 重复`
-      : node.progress && node.progress.done > node.progress.total ? `outline.nodes[${index}] 的完成数大于总数` : null;
+    const problem = index === 0 && node.depth === 1 ? `outline.nodes[0] is a child item with no parent before it` : seen.has(key) ? `outline.nodes[${index}] is repeated`
+      : node.progress && node.progress.done > node.progress.total ? `outline.nodes[${index}] has a done count larger than its total` : null;
     seen.add(key);
     return problem ? [problem] : [];
   });
@@ -162,7 +164,7 @@ function presentationOutlineProblems(outline: PresentationOverview["outline"]): 
 const UNAVAILABLE: OwnedTextRef = { owner: PLATFORM_TEXT_OWNER, key: "common.text.unavailable" };
 /** The mark on values the owner could not read now, so they are never read as current (IUI-10). The key is the workbench's. */
 const staleMark = (at: string): OwnedTextRef =>
-  ({ owner: PLATFORM_TEXT_OWNER, key: "common.presentation.stale", args: [{ name: "at", kind: "date", at, style: "relative" }], fallback: "以下是之前读到的值" });
+  ({ owner: PLATFORM_TEXT_OWNER, key: "common.presentation.stale", args: [{ name: "at", kind: "date", at, style: "relative" }], fallback: "Values below were read earlier" });
 
 function valueText(role: FieldRole, value: unknown, words: (ref: unknown) => string, locale: string | null): string | null {
   if (role === "activity") return value === undefined || value === null ? null : words(value);
@@ -198,4 +200,87 @@ export function presentationText(object: OwnedPresentationObject, item: Presenta
     return [field.label ? words(field.label) + say.text({ owner: PLATFORM_TEXT_OWNER, key: "common.punctuation.label-separator" }, { locale }) + shown : shown];
   });
   return [...(item.state === "stale" && item.read_at ? [say.text(staleMark(item.read_at), { locale })] : []), ...lines].join("\n");
+}
+
+/**
+ * The looks an answer can honestly be drawn in, in the platform's order. A look the data does not carry is not offered: no progress
+ * without what the figure is out of, no line without days, no shares unless the owner gave the whole the points are parts of.
+ */
+export function presentationBlockLooks<G extends PresentationBlockGives>(gives: G, answer: PresentationBlockAnswers[G]): PresentationBlockLook[] {
+  const able = gives === "value" ? valueLooks(answer as PresentationBlockValue) : gives === "series" ? seriesLooks(answer as PresentationBlockSeries) : { wall: true, single: true };
+  return PRESENTATION_BLOCK_LOOKS[gives].filter(look => (able as Partial<Record<PresentationBlockLook, boolean>>)[look]);
+}
+
+const valueLooks = ({ value, max }: PresentationBlockValue) => ({ figure: true, progress: typeof value === "number" && max !== undefined && value >= 0 });
+
+function seriesLooks({ points, total }: PresentationBlockSeries) {
+  const known = points.flatMap(point => point.value === null ? [] : [point.value]), positive = known.length > 0 && known.every(value => value >= 0);
+  const dated = points.length > 0 && points.every(point => point.at !== undefined);
+  const sum = known.reduce((left, right) => left + right, 0);
+  // Adding decimals in binary leaves a trace of an error, which is not the parts exceeding the whole.
+  return { columns: positive, trend: dated && known.length > 1, total: total !== undefined, list: true,
+    share: positive && !dated && known.length === points.length && total !== undefined && total > 0 && sum <= total * (1 + 1e-9) };
+}
+
+/** A path a browser resolves under the prefix it is joined to: one leading slash, no backslash (read as a slash), no query and no dot segment. */
+const OWN_PATH = /^\/(?!\/)[^\\\s?#]+$/u;
+const DOT_SEGMENT = /(?:^|\/)(?:\.|%2e){1,2}(?:\/|$)/iu;
+
+const isFigure = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value);
+const isName = (value: unknown): value is string => typeof value === "string" && value !== "";
+const isWord = (value: unknown) => isRecord(value) && (typeof value.literal === "string" || isName(value.key));
+const isSubject = (value: unknown) => isRecord(value) && typeof value.kind === "string" && value.kind !== "" && typeof value.id === "string" && value.id !== "";
+const MOMENT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:\d{2})$/u;
+const isMoment = (value: unknown) => typeof value === "string" && MOMENT.test(value) && Number.isFinite(Date.parse(value));
+const optional = (value: unknown, holds: (value: unknown) => boolean) => value === undefined || holds(value);
+const isNamedFigure = (value: unknown) => isRecord(value) && isFigure(value.value) && isWord(value.label);
+
+/**
+ * The parts of an answer that are not what the block says it gives. The gateway hands an owner's answer over even where it does not fit its
+ * schema (decision 70, D-34), so whoever reads a block for a page checks the shape itself before drawing or counting anything in it.
+ */
+function blockShapeProblems(gives: PresentationBlockGives, answer: unknown): string[] {
+  if (!isRecord(answer)) return ["the answer must be an object"];
+  const wrong = (at: string, holds: boolean) => holds ? [] : [`${at} is missing or has the wrong type`];
+  const list = (at: string, value: unknown, each: (item: unknown) => boolean) =>
+    Array.isArray(value) ? value.flatMap((item, index) => wrong(`${at}[${index}]`, each(item))) : wrong(at, false);
+  const { choices, choice, rest } = answer;
+  const base = [...wrong("as_of", isMoment(answer.as_of)), ...wrong("choice", optional(choice, isName)),
+    ...(choices === undefined ? [] : [...wrong("choices", Array.isArray(choices) && choices.length > 1), ...list("choices", choices, item => isRecord(item) && isName(item.id) && isWord(item.label))]),
+    ...wrong("rest", optional(rest, value => Number.isSafeInteger(value) && Number(value) > 0)), ...wrong("unit", optional(answer.unit, isWord))];
+  if (gives === "value") {
+    const { value, max, previous } = answer;
+    const exact = isRecord(value) && Object.keys(value).length === 1 && typeof value.decimal === "string" && PRESENTATION_DECIMAL.test(value.decimal);
+    return [...base, ...wrong("value", value === null || isFigure(value) || exact),
+      ...wrong("max", optional(max, limit => !exact && isFigure(limit) && limit > 0)), ...wrong("previous", optional(previous, prior => !exact && isNamedFigure(prior) && optional((prior as Record<string, unknown>).better, better => better === "up" || better === "down")))];
+  }
+  if (gives === "series") return [...base, ...wrong("total", optional(answer.total, value => isFigure(value) && value >= 0)), ...wrong("reference", optional(answer.reference, isNamedFigure)),
+    ...list("points", answer.points, item => isRecord(item) && isWord(item.name) && (item.value === null || isFigure(item.value))
+      && optional(item.at, value => typeof value === "string" && isCalendarDate(value)) && optional(item.subject, isSubject))];
+  return [...base, ...list("items", answer.items, item => isRecord(item) && typeof item.path === "string" && isWord(item.alt) && optional(item.subject, isSubject))];
+}
+
+/**
+ * What is wrong with an owner's answer to a block read: a part that is not of the type the block gives, an answer for a variant that was not asked for or that it does
+ * not list, a choice listed twice, days on some points only or out of order, and a picture path that leaves the plugin's own routes. The
+ * composition service shows an answer with a problem as unreadable; an author runs it in its tests.
+ */
+export function presentationBlockProblems(declaration: Pick<PresentationBlockDeclaration, "gives">, input: PresentationBlockInput, answer: PresentationBlockAnswer): string[] {
+  const shape = blockShapeProblems(declaration.gives, answer);
+  if (shape.length) return shape;
+  const problems: string[] = [], ids = answer.choices?.map(choice => choice.id) ?? [];
+  if (new Set(ids).size !== ids.length) problems.push("choices lists the same id twice");
+  if (answer.choices && (answer.choice === undefined || !ids.includes(answer.choice))) problems.push("choice must be one of choices");
+  if (input.choice !== undefined && answer.choice !== undefined && answer.choice !== input.choice) problems.push("choice is not the one that was asked for");
+  if (declaration.gives === "series") {
+    const days = (answer as PresentationBlockSeries).points.map(point => point.at);
+    if (days.some(day => day !== undefined) && days.some(day => day === undefined)) problems.push("points must all have a day or none");
+    else if (days.some((day, index) => index > 0 && day! < days[index - 1]!)) problems.push("points must run from the earliest day to the latest");
+  }
+  if (declaration.gives === "media") {
+    (answer as PresentationBlockAnswers["media"]).items.forEach((item, index) => {
+      if (!OWN_PATH.test(item.path) || DOT_SEGMENT.test(item.path)) problems.push(`items[${index}].path must be a path under this plugin's own routes`);
+    });
+  }
+  return problems;
 }

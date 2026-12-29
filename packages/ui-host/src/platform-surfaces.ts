@@ -1,6 +1,6 @@
 import { CHARACTER_PLUGIN_ID } from "@molis-ai/molis-work-contracts/modules/characters";
 import type { HostSurfaceRegistration } from "@molis-ai/molis-work-contracts/platform/plugin-registration";
-import { PLATFORM_RECEIVE_STATION, type OwnedTextRef, type UiViewGroup, type UiViewHue } from "@molis-ai/molis-work-contracts/platform/ui";
+import { PLATFORM_RECEIVE_STATION, type OwnedTextRef, type UiViewHue } from "@molis-ai/molis-work-contracts/platform/ui";
 import { MEMORY_PROVIDER_ID } from "@molis-ai/molis-work-contracts/services/memory";
 import { SESSIONS_PROVIDER_ID } from "@molis-ai/molis-work-contracts/services/sessions";
 import type { PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -9,11 +9,8 @@ export { PLATFORM_SURFACE_CLIENT_PATHS } from "./platform-client-paths.js";
 
 interface Navigation {
   readonly glyph: PluginIconName;
-  readonly group: UiViewGroup;
-  readonly order: number;
   readonly hue: UiViewHue;
   readonly label: OwnedTextRef;
-  readonly hint: OwnedTextRef;
 }
 
 type ShellPage = {
@@ -45,9 +42,8 @@ interface HomePart {
 export const PLATFORM_SURFACES = [
   {
     id: "artifacts", provider_id: "system.artifacts", mount: "fragment", accepts_objects: true,
-    navigation: { glyph: "package", group: "make", order: 60, hue: "pink",
-      label: { owner: "workbench", key: "workbench.artifacts.navigation-name" },
-      hint: { owner: "workbench", key: "workbench.artifacts.navigation-hint" } },
+    navigation: { glyph: "package", hue: "pink",
+      label: { owner: "workbench", key: "workbench.artifacts.navigation-name" } },
     scope: "project", prefixes: ["/artifacts", "/api/artifacts"], access: "version-owner",
   },
   {
@@ -58,9 +54,8 @@ export const PLATFORM_SURFACES = [
   },
   {
     id: "sessions", provider_id: SESSIONS_PROVIDER_ID, mount: "deferred", accepts_objects: true,
-    navigation: { glyph: "history", group: "make", order: 65, hue: "indigo",
-      label: { owner: "workbench", key: "workbench.sessions.navigation-name" },
-      hint: { owner: "workbench", key: "workbench.sessions.navigation-hint" } },
+    navigation: { glyph: "history", hue: "indigo",
+      label: { owner: "workbench", key: "workbench.sessions.navigation-name" } },
     client: { path: PLATFORM_SURFACE_CLIENT_PATHS.sessions },
     search_row: PLATFORM_SURFACE_SEARCH_ROWS.sessions,
     scope: "project-or-home", prefixes: ["/api/sessions"], access: "local-owner",
@@ -68,9 +63,7 @@ export const PLATFORM_SURFACES = [
   {
     // Its data is the memory service's own `/api/memory`, the same in every project: there is no route of its own here.
     id: "memory", provider_id: MEMORY_PROVIDER_ID, mount: "deferred", accepts_objects: false,
-    navigation: { glyph: "note", group: "personal", order: 70, hue: "indigo",
-      label: { owner: "workbench", key: "workbench.memory-page.title" },
-      hint: { owner: "workbench", key: "workbench.memory-page.navigation-hint" } },
+    navigation: { glyph: "note", hue: "indigo", label: { owner: "workbench", key: "workbench.memory-page.title" } },
     client: { path: PLATFORM_SURFACE_CLIENT_PATHS.memory },
     scope: "project-or-home", prefixes: [], access: "local-owner",
   },

@@ -121,6 +121,90 @@ test("standalone sign-in retries an unavailable method list and uses only the of
   }
 });
 
+test("the sign-in language menu opens below its button and keeps the chosen language after reload", { timeout: 60_000 }, async t => {
+  const entry = await openEntry(t, methodList(() => ["ACCOUNT_PASSWORD"]), configuration);
+  if (!entry) return;
+  const { page, browser } = entry;
+  await arrive(entry);
+  const ready = "document.querySelector('.account-form input[type=password]')?.checkVisibility() && document.querySelector('.account-form button[type=submit]:enabled')";
+  await page.wait(ready);
+  const trigger = ".arrival-tools [role=combobox]";
+  const menu = ".arrival-tools .mw-menu[role=listbox]";
+  const open = async () => {
+    await page.click(trigger);
+    await page.wait(`document.querySelector('${menu}')?.checkVisibility()`);
+  };
+  const aligned = () => page.wait(`(() => {
+    const button = document.querySelector('${trigger}').getBoundingClientRect();
+    const list = document.querySelector('${menu}').getBoundingClientRect();
+    const gap = list.top - button.bottom;
+    return gap > 0 && gap <= 8 && Math.abs(list.right - button.right) <= 1 &&
+      list.left >= 0 && list.right <= innerWidth && list.bottom <= innerHeight;
+  })()`, { describe: "'language menu at ' + innerWidth + 'px'" });
+  await open();
+  await aligned();
+  for (const width of [1180, 320]) {
+    await page.viewport(width, 620);
+    await aligned();
+  }
+  await page.command("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape" });
+  await page.command("Input.dispatchKeyEvent", { type: "keyUp", key: "Escape", code: "Escape" });
+  await page.wait(`!document.querySelector('${menu}').checkVisibility() && document.activeElement.matches('${trigger}')`);
+  await open();
+  const next = await page.evaluate("document.documentElement.lang") === "ja" ? "en" : "ja";
+  await Promise.all([browser.event("Page.loadEventFired"), page.click(`${menu} [data-value="${next}"]`)]);
+  await page.wait(ready);
+  assert.equal(await page.evaluate("document.documentElement.lang"), next);
+  assert.equal(await page.evaluate(alternatives + ".length"), 0);
+  await open();
+  assert.equal(await page.evaluate(`document.querySelector('${menu} [aria-selected=true]')?.dataset.value`), next);
+});
+
+test("the four other sign-in methods share one accessible icon row on desktop and narrow screens", { timeout: 60_000 }, async t => {
+  const entry = await openEntry(t, methodList(() => ["ACCOUNT_PASSWORD", "EMAIL_CODE", "PHONE_OTP", "GOOGLE", "GITHUB"]), configuration);
+  if (!entry) return;
+  const { page } = entry;
+  await arrive(entry);
+  await page.wait("document.querySelector('.account-form input[type=password]')?.checkVisibility() && document.querySelector('.account-form button[type=submit]')?.disabled === false");
+  const row = async () => page.evaluate(`(() => {
+    const buttons = ${alternatives};
+    const rects = buttons.map(b => b.getBoundingClientRect());
+    return buttons.length === 4 && new Set(buttons.map(b => b.title)).size === 4 &&
+      buttons.every((b, i) => {
+        const r = rects[i], svg = b.querySelector('svg');
+        return b.title && b.textContent.trim() && !b.disabled && svg?.getBBox().width > 0 &&
+          r.width >= 44 && r.height === r.width && Math.abs(r.top - rects[0].top) <= 1 &&
+          r.left >= (i ? rects[i - 1].right : 0) && r.right <= innerWidth;
+      });
+  })()`);
+  for (const width of [1180, 390, 320]) {
+    await page.viewport(width, 760);
+    assert.equal(await row(), true, `four labeled icons at ${width}px`);
+  }
+  await page.click(".account-modes button[aria-pressed=false]");
+  await page.wait("document.querySelector('.account-form input[type=email]')?.checkVisibility()");
+  assert.equal(await row(), true, "password replaces email in the same row");
+  await page.click(".account-modes button:last-child");
+  await page.wait("document.querySelector('.account-form input[type=tel]')?.checkVisibility()");
+  assert.equal(await row(), true, "email returns when phone is in use");
+});
+
+test("the desktop entry offers email and both providers alongside password when Auth enables them", { timeout: 60_000 }, async t => {
+  const entry = await openEntry(t, methodList(() => ["ACCOUNT_PASSWORD", "EMAIL_CODE", "GOOGLE", "GITHUB"]), configuration);
+  if (!entry) return;
+  const { page } = entry;
+  await arrive(entry);
+  await page.wait("document.querySelector('.account-form input[type=password]')?.checkVisibility() && document.querySelector('.account-form button[type=submit]')?.disabled === false");
+  const providers = alternatives + ".filter(b => b.dataset.method && !b.disabled).map(b => b.dataset.method).sort()";
+  assert.deepEqual(await page.evaluate(providers), ["GITHUB", "GOOGLE"]);
+  const switchMethod = ".account-modes button:not([hidden])[aria-pressed=false]";
+  await page.click(switchMethod);
+  await page.wait("document.querySelector('.account-form input[type=email]')?.checkVisibility()");
+  assert.deepEqual(await page.evaluate(providers), ["GITHUB", "GOOGLE"]);
+  await page.click(switchMethod);
+  await page.wait("document.querySelector('.account-form input[type=password]')?.checkVisibility()");
+});
+
 test("standalone sign-in offers the other methods beside the one in use", { timeout: 60_000 }, async t => {
   const entry = await openEntry(t, methodList(() => ["ACCOUNT_PASSWORD", "PHONE_OTP"]), configuration);
   if (!entry) return;

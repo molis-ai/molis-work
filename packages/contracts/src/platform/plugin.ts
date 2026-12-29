@@ -6,7 +6,7 @@ import type { RawEventAdapter } from "./plugin-source-pull.js";
 import type { UiPageContribution } from "./ui.js";
 import type { PluginEventRecord, PluginEventDeliveryContext, PluginEventType } from "./plugin-events.js";
 import type { PluginInputDeliveryContext, PluginUpstreamReadyInputs, PluginUpstreamUnavailableReason } from "./plugin-wiring.js";
-import type { AgentSkillDefinition, PluginMethodDefinition } from "./plugin-agent.js";
+import type { PluginMethodDefinition } from "./plugin-agent.js";
 import type { PluginHostServices } from "./plugin-host-specs.js";
 import type { PluginDeployment, PluginManifest } from "./plugin-core-specs.js";
 import type { PluginRouteBinding } from "./plugin-capability-specs.js";
@@ -28,15 +28,15 @@ export * from "./plugin-agent.js";
 export * from "./actions.js";
 export * from "./plugin-sync.js";
 export { PLUGIN_DATA_EXPORT_FORMAT, PLUGIN_DATA_EXPORT_PERMISSION, PLUGIN_DATA_EXPORT_VERSION, PLUGIN_DATA_PROVIDER_ID, pluginDataActions, type PluginDataExportResult, type PluginDataFileSnapshot, type PluginDataSectionDeclaration, pluginDataSectionsFromManifest, type PluginDataSectionSnapshot } from "./plugin-data-specs.js";
-export { type HomeStoreBaseline, type HomeStoreDeclaration, type PartitionPluginDatabaseDeclaration, type PluginDatabase, type PluginDatabaseDeclaration, type PluginDatabaseReader, type PluginDatabaseTransaction, type PluginIdempotencyPut, type PluginIdempotencyRecord, type PluginJournalAppend, type PluginJournalEvent, type PluginJournalReader, type PluginJournalWriter, type PluginManifestDatabases, type PluginPartitionDeletionDeclaration, type PluginSqlRow, type PluginSqlValue, type PluginWriteOptions, PROJECT_JOURNAL_PERMISSION } from "./plugin-data-specs.js";
-export { OVERVIEW_KINDS, OVERVIEW_NOTIFICATION_LEVELS, OVERVIEW_PROVIDER_ID, OVERVIEW_RUN_NEEDS, OVERVIEW_SUMMARY_FIELDS, OVERVIEW_TABLE, OVERVIEW_TABLE_SQL, OVERVIEW_TASK_STATUSES, type OverviewBackgroundTaskRow, type OverviewBriefRow, type OverviewEventRow, type OverviewIndexRow, type OverviewKind, type OverviewNotificationLevel, type OverviewNotificationRow, type OverviewOpen, overviewReadAction, type OverviewReadRequest, type OverviewReadResult, type OverviewRowByKind, type OverviewRunNeed, type OverviewScheduledRunRow, type OverviewSummaryField, type OverviewTaskRow, type OverviewTaskStatus, type PluginOverviewProjectionDeclaration, type PluginOverviewRows } from "./plugin-data-specs.js";
+export { type HomeStoreBaseline, type HomeStoreDeclaration, type PartitionPluginDatabaseDeclaration, type PluginDatabase, type PluginDatabaseDeclaration, type PluginDatabaseReader, type PluginDatabaseTransaction, type PluginIdempotencyPut, type PluginIdempotencyRecord, type PluginJournalAppend, type PluginJournalEvent, type PluginJournalReader, type PluginJournalWriter, type PluginManifestDatabases, type PluginPartitionDeletionDeclaration, type PluginRequest, type PluginRequestReader, type PluginRequestWriter, type PluginSqlRow, type PluginSqlValue, type PluginWriteOptions, PROJECT_JOURNAL_PERMISSION } from "./plugin-data-specs.js";
+export { OVERVIEW_KINDS, OVERVIEW_NOTIFICATION_LEVELS, OVERVIEW_PROVIDER_ID, OVERVIEW_SUMMARY_FIELDS, OVERVIEW_TABLE, OVERVIEW_TABLE_SQL, OVERVIEW_TASK_STATUSES, type OverviewBackgroundTaskRow, type OverviewBriefRow, type OverviewEventRow, type OverviewIndexRow, type OverviewKind, type OverviewNotificationLevel, type OverviewNotificationRow, type OverviewOpen, overviewReadAction, type OverviewReadRequest, type OverviewReadResult, type OverviewRowByKind, type OverviewSummaryField, type OverviewTaskRow, type OverviewTaskStatus, type PluginOverviewProjectionDeclaration, type PluginOverviewRows } from "./plugin-data-specs.js";
 export { PERSON_SETTING_KEY_PATTERN, PERSON_SETTING_KINDS, type PersonSettingDeclaration, type PersonSettingKind, PLUGIN_MARKET_CATEGORIES, type PluginDependencyDeclaration, type PluginMarketCategory, type PluginMarketDeclaration, type PluginPersonSettingsDeclaration, type PluginPushDeclaration, type PluginPushKindDeclaration, PUSH_POINTER_PATTERN } from "./plugin-core-specs.js";
 export { OVERVIEW_REFRESH_ENTRY_KEY, type PluginDueChange, type PluginDueClient, type PluginDueContext, type PluginDueDelivery, type PluginDueEntry, type PluginDueWatch, type PluginDueOutcome, type PluginDueReminder, type PluginPersonSettingsClient } from "./plugin-capability-specs.js";
 export * from "./plugin-attention.js";
 export * from "./plugin-judgments.js";
 export type { PluginOwnerFileInfo, PluginOwnerFileEntry, PluginOwnerFilesReader, PluginOwnerFilesWriter, PluginOwnerFilesClient, PluginOwnerFilesDeclaration } from "./plugin-capability-specs.js";
 export type { PluginModelAvailability, PluginModelChoice, PluginModelClient, PluginModelFailure, PluginModelFailureReason, PluginModelImage, PluginModelRequest, PluginModelResult, PluginModelRetry, PluginModelSchemaOutput, PluginModelSelection } from "./plugin-host-specs.js";
-export type { PluginImageTarget, PluginImageConnectionState, PluginImageGenerationRequest, PluginImageGenerationClient, PluginImageGenerationDeclaration } from "./plugin-host-specs.js";
+export type { PluginImageModelSelection, PluginImageModel, PluginImageModelState, PluginImageGenerationRequest, PluginImageGenerationClient, PluginImageGenerationDeclaration } from "./plugin-host-specs.js";
 export { PLUGIN_LOCAL_TOOLS_PERMISSION } from "./plugin-capability-specs.js";
 export type { PluginLocalToolsClient, PluginLocalToolsDeclaration } from "./plugin-capability-specs.js";
 export { PLUGIN_PROJECTS_EXIST_PERMISSION, PLUGIN_PROJECTS_EXIST_LIMITS } from "./plugin-core-specs.js";
@@ -45,9 +45,10 @@ export type { PluginProjectsClient } from "./plugin-core-specs.js";
 export type { PluginPrivateStorage, PluginInvalidateTarget, PluginUiClient, PluginActionDirectory, PluginActionClient, PluginHostServices, PluginPredecessorClient, PluginTerminalClient, PluginTerminalDirectory, PluginTerminalPanel, PluginTerminalProgram } from "./plugin-host-specs.js";
 export { declaresOnly } from "./plugin-core-specs.js";
 export type { ArtifactFileDeclaration, ArtifactLinkDeclaration, PluginDeployment, PluginFileHandlerDeclaration, PluginLimitsDeclaration, PluginLocalAccessDeclaration, PluginPermissionDeclaration, PluginEntrypointManifest, PluginRequirementDeclaration, PluginRouteMethod, PluginRouteDeclaration, PluginRuntimeDeclaration, PluginManifest, PluginLocalesDeclaration, SubjectContextAnswer, UiSubjectContextDeclaration, UiSubjectContextKind } from "./plugin-core-specs.js";
-export { PLATFORM_ID_PREFIX, pluginRouteBase, stageOpeningView, contributionPolicies, type PluginContributionPolicy, SUBJECT_CONTEXT_PATH, SURFACE_BROWSER_PERMISSION, AGENT_SIDE_PANEL_PERMISSION, UI_SUBJECT_CONTEXT_KIND_PATTERN, isUiSubjectContextKind, browserSiteDeclarations } from "./plugin-core-specs.js";
+export { PLATFORM_ID_PREFIX, pluginRouteBase, stageOpeningView, contributionPolicies, type PluginContributionPolicy, SUBJECT_CONTEXT_PATH, SURFACE_BROWSER_PERMISSION, AGENT_SIDE_PANEL_PERMISSION, AGENT_RUN_PERMISSION, WORKSPACE_READ_PERMISSION, UI_SUBJECT_CONTEXT_KIND_PATTERN, isUiSubjectContextKind, browserSiteDeclarations } from "./plugin-core-specs.js";
 export type { PluginRouteRequest, PluginRouteStreamLine, PluginExecutionControl, PluginRouteResponse, PluginRouteBinding } from "./plugin-capability-specs.js";
 export { pluginErrors, type PluginDeclarationProblem } from "./plugin-core-specs.js";
+export { AGENT_WORK_KIND } from "./plugin-capability-specs.js";
 export type { PluginAgentClient, PluginAgentRole, PluginAgentStartInput, PluginAgentWork } from "./plugin-capability-specs.js";
 export type { PluginReadGroupDeclaration } from "./plugin-capability-specs.js";
 export type { PluginInstallationClient, PluginInstallationView } from "./plugin-core-specs.js";
@@ -219,8 +220,6 @@ export interface PluginDefinition {
   event_types?: readonly PluginEventType[];
   /** The body of each of the Manifest's `prompts`, by prompt id: the package's `prompts/<prompt_id>.md`. */
   prompt_bodies?: Readonly<Record<string, string>>;
-  /** Skill bodies for the Agent block. */
-  agent_skills?: readonly AgentSkillDefinition[];
   /**
    * Bodies of the Manifest's `methods`, matched by id and version, for a plugin the catalog registers nothing for. An installed
    * package's are its own declarations with the bodies it ships, checked again at start: registered while it runs, as the catalog's are when the Host starts, and withdrawn when it stops (disabled,

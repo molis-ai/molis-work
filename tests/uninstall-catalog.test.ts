@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
-import { mkdtemp, mkdir, readFile, rm } from "node:fs/promises";
+import { mkdtemp, mkdir, readFile, rm, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { openTestSqlite, type SqliteDatabase } from "@molis-ai/molis-work-test-kit/sqlite";
-import { hostInstaller, assertCurrentCatalog, initializeCatalog } from "@molis-ai/molis-work-app-local-host";
+import { hostInstaller } from "@molis-ai/molis-work-app-local-host";
+import { assertCurrentCatalog, initializeCatalog } from "@molis-ai/molis-work-app-local-host/testing";
 import { LocalSqliteStorage } from "@molis-ai/molis-work-storage";
 import { createDesktopUninstallService as createLocalUninstallService } from "@molis-ai/molis-work-app-desktop";
 import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -27,11 +28,11 @@ for (const owned of [true, false]) {
           CREATE TABLE catalog_meta (key TEXT PRIMARY KEY, value TEXT);
           CREATE TABLE projects (
             project_id TEXT PRIMARY KEY, display_name TEXT,
-            source TEXT, data_class TEXT, created_at TEXT, updated_at TEXT
+            created_at TEXT, updated_at TEXT
           );
         `);
         db.prepare("INSERT INTO catalog_meta VALUES ('owner', ?)").run(owned ? "molis-work-project-catalog-v1" : "other-app");
-        const insert = db.prepare("INSERT INTO projects VALUES (?, ?, 'created', 'user', ?, ?)");
+        const insert = db.prepare("INSERT INTO projects VALUES (?, ?, ?, ?)");
         insert.run("user-project", "用户项目", "2026-01-01", "2026-01-01");
         insert.run("second-project", "第二个项目", "2026-01-02", "2026-01-02");
       } finally { db.close(); }
@@ -87,9 +88,9 @@ test("uninstall preview refuses a catalog.db that has no catalog_meta table: it 
     db.exec(`
       CREATE TABLE projects (
         project_id TEXT PRIMARY KEY, display_name TEXT,
-        source TEXT, data_class TEXT, created_at TEXT, updated_at TEXT
+        created_at TEXT, updated_at TEXT
       );
-      INSERT INTO projects VALUES ('stray', 'Stray', 'created', 'user', '2026-01-01', '2026-01-01');
+      INSERT INTO projects VALUES ('stray', 'Stray', '2026-01-01', '2026-01-01');
     `);
   });
   assert.equal(plan.status, "conflict");
@@ -142,4 +143,24 @@ test("AC-T5-01 and AC-T5-02: the current catalog requires its tables and the che
     } finally { damaged.close(); }
     assert.deepEqual(await readFile(path), before);
   } finally { await rm(directory, { recursive: true, force: true }); }
+});
+
+test("uninstall refuses an unreadable catalog path instead of reporting zero projects", async t => {
+  const directory = await mkdtemp(join(tmpdir(), "molis-work-uninstall-catalog-link-"));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const home = join(directory, "home"), projects = join(home, "projects");
+  await mkdir(projects, { recursive: true });
+  await symlink("catalog.db", join(projects, "catalog.db"));
+  const service = createLocalUninstallService({
+    homeDirectory: home,
+    runtimeIntegrationService: hostInstaller.runtimeIntegrations({
+      homeDirectory: home, userHomeDirectory: directory,
+      runtimeExecutables: { codex: null, "claude-code": null, opencode: null, "pi-agent": null, "grok-build": null },
+    }),
+    webServiceManager: hostInstaller.webService({ homeDirectory: home, userHomeDirectory: directory, platform: "linux" }),
+  });
+  const preview = await service.prepare();
+  assert.equal(preview.status, "conflict");
+  assert.deepEqual(preview.conflicts, [unreadableCatalogWords()]);
+  await assert.rejects(service.confirm({ plan_id: preview.plan_id, decision: "confirmed" }), { code: "installer.uninstall.conflict" });
 });

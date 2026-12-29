@@ -10,7 +10,7 @@ import { actionErrorKind } from "./errors.js";
 import type { PluginFixedVersionsClient } from "@molis-ai/molis-work-contracts/platform/plugin-fixed-versions";
 
 /** Retries name the same project copy. Starting again from the library without a request id creates a new one. */
-export function publishedCopyId(projectId: string | null, _versionUuid: string, requestId?: string): string {
+export function publishedCopyId(projectId: string | null, requestId?: string): string {
   return requestId ? uuidFromDigest(createHash("sha256")
     .update(JSON.stringify([projectId, requestId])).digest("hex")) : randomUUID();
 }
@@ -73,7 +73,7 @@ export function definePublishedKind<T extends { title: string }>(spec: {
         }),
         bindArtifactContinue(resume, [type], async (artifact, caller, value, requestId) => {
           if (!isFixedArtifact(artifact)) throw new ActionError("actions.input_invalid", "Expected a fixed version", { text_key: "common.error.invalid" });
-          const copyId = publishedCopyId(caller.project_id, artifact.version_uuid, requestId);
+          const copyId = publishedCopyId(caller.project_id, requestId);
           if (!requestId) return owner.save(value as T, caller, copyId);
           const key = JSON.stringify([caller.project_id ?? null, requestId]);
           let claim = requests.get(key);

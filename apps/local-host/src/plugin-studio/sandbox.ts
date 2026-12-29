@@ -1,4 +1,4 @@
-import { createHash, createHmac, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
+import { createHash, createHmac, randomBytes, randomUUID } from "node:crypto";
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, relative, sep } from "node:path";
@@ -19,11 +19,15 @@ import { type ExtensionHost, homeExtensionHost } from "../extension-host/extensi
 import { codePackageDefinition, installedLocalePacks } from "../installed-code-definition.js";
 import type { InstalledRelease } from "../installed-release.js";
 import { carriedPermissions } from "../plugin-callers.js";
+import { PartitionPrivateStorage } from "../partition-private-storage.js";
+import { pluginInteraction } from "../plugin-agent-service.js";
 import { openPartitionPluginDatabase } from "../plugin-home-database-client.js";
-import { actionErrorTextArgs, homeBinding, homeTablesKey, hostLog, pluginRefusalWords, readWorkbenchText } from "@molis-ai/molis-work-host-base";
+import { pluginRetrieval } from "../plugin-host-services.js";
+import { actionErrorTextArgs, homeBinding, homeTablesKey, hostLog, pluginRefusalWords, readWorkbenchText, runWithLocale, secretMatches } from "@molis-ai/molis-work-host-base";
 import { settledInvalidation } from "../plugin-route-operations.js";
 import { stageReadInput, stageRequest } from "../plugin-stage-data-http.js";
 import { invalidationTarget } from "../shell-events.js";
+import { isWebLocale } from "../web-locale.js";
 
 /**
  * The folder under `plugin-packages/` where the Studio's sandbox stages a draft's build (`plugin-studio/sandbox.ts`). It is inside the
@@ -31,8 +35,6 @@ import { invalidationTarget } from "../shell-events.js";
  * is never taken for an installed plugin.
  */
 export const STUDIO_SANDBOX_DIRECTORY = ".studio-sandbox";
-export const isStudioSandboxEntry = (name: string): boolean => name === STUDIO_SANDBOX_DIRECTORY;
-
 /** The sandbox's own partition id: no real partition has it (a real one is a project id or `personal`). */
 export const STUDIO_SANDBOX_PARTITION = "studio-sandbox";
 
@@ -54,12 +56,6 @@ export function studioSandboxPreviewKey(buildUuid: string, instanceId: string): 
 /** One key for each file: a script's never opens a stylesheet. */
 export function studioSandboxClientKey(buildUuid: string, instanceId: string, sha256: string, file: SandboxPageFile = PLUGIN_PACKAGE_FILES.client): string {
   return createHmac("sha256", STUDIO_SANDBOX_PREVIEW_SECRET).update(`studio-${file}\0${buildUuid}\0${instanceId}\0${sha256}`).digest("hex");
-}
-
-function sameSecretHex(expected: string, given: string | null): boolean {
-  if (!given) return false;
-  const a = Buffer.from(expected), b = Buffer.from(given);
-  return a.length === b.length && timingSafeEqual(a, b);
 }
 
 export interface StudioSandboxPreviewMeta {
@@ -310,8 +306,12 @@ function createSandboxRunning(
   };
   const current = running;
   const attachServices = () => {
-    // Only these two services, the same implementations an installed plugin gets: no connection, secret, model, sync or real partition.
-    const services: Record<string, unknown> = {};
+    // Only services that stay inside, the same implementations an installed plugin gets: no connection, secret, model, sync or real partition.
+    // Its private values are in this process's memory and go with the sandbox.
+    const storage = new PartitionPrivateStorage({ homeDirectory: null, partitionRoot: null });
+    releases.push(() => storage.close());
+    const services: Record<string, unknown> = { storage: storage.forPlugin(context, manifest), interaction: pluginInteraction,
+      retrieval: pluginRetrieval(() => { if (!current.active) throw stopped(); }) };
     if (grants.includes("ui:register")) {
       const ui = createPluginUiClient(new UiHost(), context, manifest, { invalidate: target => {
         if (!current.active) return;
@@ -355,7 +355,8 @@ async function invokeRunningSandbox(running: Running, locale: string | null, cal
   };
   running.page = call.page;
   try {
-    const output = await raced(Promise.resolve(handler.handle(context, input)), signal);
+    const handled = async () => handler.handle(context, input);
+    const output = await raced(isWebLocale(locale) ? runWithLocale(locale, handled) : handled(), signal);
     const settled = settledInvalidation(running.definition.manifest, handler.capability_id, input, output);
     if (settled && running.active) announceChange(running, settled.target);
     return { ok: true, output, invalidated: running.invalidated.slice(from) };
@@ -466,7 +467,7 @@ class StudioSandbox implements StudioSandboxPort {
     if (!isUuid(buildUuid) || !instanceId || !version || !key) return null;
     const running = this.#instance(buildUuid, instanceId);
     if (!running?.active || running.files[file] !== version) return null;
-    if (!sameSecretHex(studioSandboxClientKey(buildUuid, instanceId, version, file), key)) return null;
+    if (!secretMatches(studioSandboxClientKey(buildUuid, instanceId, version, file), key)) return null;
     try {
       const bytes = readSnapshotFile(join(running.code, file), MAX_STAGED_FILE_BYTES);
       return createHash("sha256").update(bytes).digest("hex") === version ? bytes : null;
@@ -480,7 +481,7 @@ class StudioSandbox implements StudioSandboxPort {
 
   /** The running instance a preview address was signed for; a reset or a new start leaves none (C-09). */
   #previewed(buildUuid: string, instanceId: string | null, key: string | null): Running | null {
-    if (!isUuid(buildUuid) || !instanceId || !key || !sameSecretHex(studioSandboxPreviewKey(buildUuid, instanceId), key)) return null;
+    if (!isUuid(buildUuid) || !instanceId || !key || !secretMatches(studioSandboxPreviewKey(buildUuid, instanceId), key)) return null;
     const running = this.#instance(buildUuid, instanceId);
     return running?.active && running.contribution ? running : null;
   }

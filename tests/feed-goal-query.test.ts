@@ -5,9 +5,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createLocalFeedApplication } from "./fixtures/feed-library.js";
 import { feedDatabaseOf } from "./fixtures/feed-assembly.js";
-import { DEMO_PROJECT_ID} from "@molis-ai/molis-work-app-local-host";
+import { DEMO_PROJECT_ID} from "@molis-ai/molis-work-app-local-host/testing";
 import { seedDemoGoals } from "./fixtures/demo-seed.js";
-import { LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
+import { LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host/testing";
 import { GoalProjectApplication, boardSnapshot } from "./fixtures/goal-application.js";
 
 test("Feed holds no Goal facts: it refuses to open a Goal decision entry for any Goal, archived or not, and a refusal writes nothing", async () => {

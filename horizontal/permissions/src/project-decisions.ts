@@ -1,12 +1,12 @@
-import { createHash, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { ActionError, requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginSyncCollection, SyncApprovalOutcomeDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin-sync";
 import type { ProjectReplicaRow, ProjectReplicaRows } from "@molis-ai/molis-work-contracts/platform/sync-transport";
 import type { OwnedTextRef, ReviewDecisionReference, ReviewEvidence, ReviewRequirement, ReviewRequest, ReviewTarget } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { ApprovalRuleOwner, ProjectReviewCoverage, ProjectTrustedDecision, ReviewPresentation, TrustedReviewCommand } from "@molis-ai/molis-work-contracts/services/project-approvals";
-import { canonicalJsonText, isIsoTimestamp, isRecord } from "@molis-ai/molis-work-plugin-sdk";
+import { canonicalJsonText, isIsoTimestamp, isRecord, compareCodeUnits, sha256CanonicalJson } from "@molis-ai/molis-work-plugin-sdk";
 import { PLATFORM_TEXT_OWNER, storedTextRefOf, tryOwnedTextRef, type TextOwner } from "@molis-ai/molis-work-plugin-sdk/ui";
-import type { SqliteDatabase } from "@molis-ai/molis-work-storage";
+import { sqliteErrorName, type SqliteDatabase } from "@molis-ai/molis-work-storage";
 
 // --- Review coverage and presentation validation ---
 
@@ -196,12 +196,12 @@ export function decisionOwnerMatches(record: ProjectTrustedDecision, owner: Plug
 }
 
 const fingerprint = (input: TrustedReviewCommand, actorId: string, frozenChoice: unknown) =>
-  createHash("sha256").update(canonicalJsonText([input.reference, input.choice_id, input.note ?? null, actorId, frozenChoice], "null")).digest("hex");
+  sha256CanonicalJson([input.reference, input.choice_id, input.note ?? null, actorId, frozenChoice]);
 
 const isValidPersonSource = (actorId: string, source: ProjectTrustedDecision["source"]) =>
   source.kind === "person" && actorId === source.actor_id && Boolean(actorId.trim())
   && Boolean(source.entry.conversation_ref.trim()) && Boolean(source.entry.message_ref.trim())
-  && ["web", "management"].includes(source.entry.source);
+  && source.entry.source === "web";
 
 const buildDecisionRecord = (input: TrustedReviewCommand, person: Person, frozenChoice: unknown,
   review: Pick<ProjectTrustedDecision, "review" | "presentation">, at: string, originalId: string): ProjectTrustedDecision => ({
@@ -230,7 +230,7 @@ function readLocatedDecision(row: LocatedDecisionRow): ProjectTrustedDecision {
   let record: ProjectTrustedDecision;
   try { record = JSON.parse(row.record_json) as ProjectTrustedDecision; }
   catch { throw unreadableDecision(row); }
-  if (!record || typeof record !== "object" || Array.isArray(record) || !("request_key" in record)) throw unreadableDecision(row);
+  if (!isRecord(record) || !("request_key" in record)) throw unreadableDecision(row);
   return record;
 }
 
@@ -361,7 +361,6 @@ type Facts = Readonly<Record<string, ProjectReplicaRows>>;
 
 const invalidOutcome = () => new ActionError("actions.conflict", "Synced outcome does not match the original decision", { text_key: "common.error.conflict" });
 const quoted = (name: string) => `"${name.replaceAll('"', '""')}"`;
-const compareText = (left: string, right: string) => left < right ? -1 : Number(left > right);
 
 /** The declared columns of an outcome's table, without the section's sequence fields: those differ between copies of one history. */
 function stableColumns(collection: PluginSyncCollection, declaration: SyncApprovalOutcomeDeclaration): readonly string[] {
@@ -375,8 +374,8 @@ function outcomeOf(kind: string, declaration: SyncApprovalOutcomeDeclaration, co
   const subject = rows[0]?.[declaration.subject_column];
   if (typeof subject !== "string" || !subject || rows.some(row => row[declaration.subject_column] !== subject)) throw invalidOutcome();
   const stable = rows.map(row => Object.fromEntries(columns.map(column => [column, row[column] ?? null])))
-    .sort((a, b) => compareText(canonicalJsonText(a)!, canonicalJsonText(b)!));
-  return { kind, id: subject, digest: "sha256:" + createHash("sha256").update(canonicalJsonText(["approval-outcome", 1, kind, stable])!).digest("hex") };
+    .sort((a, b) => compareCodeUnits(canonicalJsonText(a)!, canonicalJsonText(b)!));
+  return { kind, id: subject, digest: "sha256:" + sha256CanonicalJson(["approval-outcome", 1, kind, stable], "omit") };
 }
 
 /** The collection of a Manifest's sync declaration that says where its approved decisions leave their results, if any. */
@@ -431,5 +430,32 @@ export function assertApprovalOutcomeHistory(collection: PluginSyncCollection, p
     const subjects = present.get(outcome.kind);
     if (!subjects) throw invalidOutcome();
     if (subjects.has(outcome.id) && !incoming.has(decision)) throw invalidOutcome();
+  }
+}
+
+// --- One-time decisions in a plugin's own library ---
+
+/**
+ * Own-library one-time decision consumption table (`S-17`, s-own-library-decisions-1206 #3 Option A):
+ * lives inside a partition plugin's own WAL library (`molis_consumed_decisions`), hidden from plugin SQL by
+ * `nativeSqliteOwnerBoundary`, and commits atomically with the plugin's business write so a decision can never be reused.
+ */
+export const PLUGIN_CONSUMED_DECISIONS_SCHEMA_SQL = `
+  CREATE TABLE IF NOT EXISTS molis_consumed_decisions (
+    decision_id TEXT PRIMARY KEY,
+    request_id TEXT NOT NULL UNIQUE,
+    request_key TEXT NOT NULL UNIQUE,
+    consumed_at TEXT NOT NULL
+  );
+`;
+
+/** Records one-time decision consumption inside the plugin's own WAL transaction; duplicate decision/request/request_key throws `actions.conflict`. */
+export function recordConsumedDecision(pluginDb: { prepare(sql: string): { run(...params: unknown[]): unknown } }, record: ProjectTrustedDecision): void {
+  try {
+    pluginDb.prepare(`INSERT INTO molis_consumed_decisions (decision_id, request_id, request_key, consumed_at) VALUES (?, ?, ?, ?)`)
+      .run(record.decision_id, record.reference.id, record.request_key, record.decided_at);
+  } catch (error) {
+    if (sqliteErrorName(error) === "SQLITE_CONSTRAINT") throw new ActionError("actions.conflict", "Decision already committed", { text_key: "workbench.project.error.decided" });
+    throw error;
   }
 }

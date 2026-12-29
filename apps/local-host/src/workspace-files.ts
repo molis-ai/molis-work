@@ -3,7 +3,8 @@ import { StringDecoder } from "node:string_decoder";
 import { constants, promises as fs } from "node:fs";
 import { createHash } from "node:crypto";
 import path from "node:path";
-import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, errorCode } from "@molis-ai/molis-work-contracts/platform/actions";
+import { fileText } from "@molis-ai/molis-work-plugin-sdk/file-text";
 import type { ProjectWorkspaceRef } from "@molis-ai/molis-work-contracts/modules/projects";
 import type { WorkspaceFileCheck } from "@molis-ai/molis-work-service-materials";
 import { parseFilePath, type WorkspaceFileQuery, type WorkspaceFileResult } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
@@ -39,7 +40,7 @@ async function resolveTargetInside(root: string, segments: readonly string[]): P
       if ((await fs.lstat(next)).isSymbolicLink()) return { kind: "denied" };
       current = next;
     } catch (error) {
-      const code = (error as NodeJS.ErrnoException).code;
+      const code = errorCode(error);
       if (code === "ENOENT" || code === "ENOTDIR") {
         const base = await fs.realpath(current);
         if (!inside(root, base)) return { kind: "denied" };
@@ -100,7 +101,7 @@ export async function checkWorkspaceFile(
     } finally { await file.close(); }
   } catch (error) {
     if (error instanceof ActionError) throw error;
-    const code = (error as NodeJS.ErrnoException).code;
+    const code = errorCode(error);
     if (code === "ENOENT" || code === "ENOTDIR") return { outcome: "missing" };
     if (["EACCES", "EPERM", "ELOOP"].includes(code ?? "")) return { outcome: "denied" };
     return { outcome: "unsupported" };
@@ -183,7 +184,7 @@ export async function readWorkspaceFile(
     } finally { await file.close(); }
   } catch (error) {
     if (error instanceof ActionError) throw error;
-    const code = (error as NodeJS.ErrnoException).code;
+    const code = errorCode(error);
     if (code === "ENOENT" || code === "ENOTDIR") return { outcome: "missing" };
     if (["EACCES", "EPERM", "ELOOP"].includes(code ?? "")) return { outcome: "denied" };
     if (code === "ENXIO" || code === "EISDIR") return { outcome: "unsupported" };
@@ -206,6 +207,30 @@ function wholeCharacters(bytes: Buffer): number {
   if (lead < 0) return end;
   const first = bytes[lead]!, width = first < 0x80 ? 1 : first >= 0xf0 ? 4 : first >= 0xe0 ? 3 : first >= 0xc0 ? 2 : 1;
   if (lead + width > end) end = lead;
+  return end;
+}
+
+type WideEncoding = "utf-16le" | "utf-16be";
+/** UTF-16 says so in a file's first two bytes, whichever window of it is read. */
+async function wideEncoding(file: fs.FileHandle): Promise<WideEncoding | null> {
+  const mark = Buffer.alloc(2);
+  if ((await file.read(mark, 0, 2, 0)).bytesRead < 2) return null;
+  return mark[0] === 0xff && mark[1] === 0xfe ? "utf-16le" : mark[0] === 0xfe && mark[1] === 0xff ? "utf-16be" : null;
+}
+/** The same for text in UTF-16: two bytes a unit, and a pair of units kept together. */
+function wholeWideCharacters(bytes: Buffer, encoding: WideEncoding): number {
+  const end = bytes.length - bytes.length % 2, unit = end < 2 ? 0 : encoding === "utf-16le" ? bytes.readUInt16LE(end - 2) : bytes.readUInt16BE(end - 2);
+  return unit >= 0xd800 && unit <= 0xdbff ? end - 2 : end;
+}
+
+/** The same for text in GB18030, whose characters are found only from a whole one on: where a window starts. */
+function wholeChineseCharacters(bytes: Buffer): number {
+  let end = 0;
+  while (end < bytes.length) {
+    const trail = bytes[end + 1], width = bytes[end]! < 0x80 ? 1 : trail === undefined ? 0 : trail >= 0x30 && trail <= 0x39 ? 4 : 2;
+    if (!width || end + width > bytes.length) break;
+    end += width;
+  }
   return end;
 }
 
@@ -248,17 +273,21 @@ export async function readWorkspaceWindow(
       const again = await resolveTargetInside(root, segments);
       if (named.isSymbolicLink() || again.kind !== "found" || again.path !== target) return { outcome: "denied" };
       if (after.ino !== named.ino || after.dev !== named.dev || used !== bytes.length || `${after.dev}:${after.ino}:${after.size}:${after.mtimeMs}:${after.ctimeMs}` !== observed) return { outcome: "changed" };
-      const kept = offset + used < before.size ? wholeCharacters(bytes) : used, content = bytes.subarray(0, kept);
-      if (content.includes(0)) return { outcome: "binary" };
-      let text: string;
-      try { text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(content); }
-      catch { return { outcome: "unsupported" }; }
+      const last = offset + used >= before.size, wide = await wideEncoding(file);
+      if (!wide && bytes.includes(0)) return { outcome: "binary" };
+      let kept = last ? used : wholeCharacters(bytes), text: string | null;
+      if (wide) {
+        kept = last ? used : wholeWideCharacters(bytes, wide);
+        try { text = new TextDecoder(wide, { fatal: true, ignoreBOM: offset > 0 }).decode(bytes.subarray(0, kept)); } catch { text = null; }
+      } else try { text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes.subarray(0, kept)); }
+      catch { kept = last ? used : wholeChineseCharacters(bytes); text = fileText(bytes.subarray(0, kept)); }
+      if (text === null) return { outcome: "unsupported" };
       const start = from?.utf16 ?? 0, end = offset + kept;
       return { outcome: "window", text, start, size: before.size, observed, next: end < before.size ? { offset: end, utf16: start + text.length, observed } : null };
     } finally { await file.close(); }
   } catch (error) {
     if (error instanceof ActionError) throw error;
-    const code = (error as NodeJS.ErrnoException).code;
+    const code = errorCode(error);
     if (code === "ENOENT" || code === "ENOTDIR") return { outcome: "missing" };
     if (["EACCES", "EPERM", "ELOOP"].includes(code ?? "")) return { outcome: "denied" };
     return { outcome: "unsupported" };

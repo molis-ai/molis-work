@@ -1,6 +1,6 @@
 import type { ChildPromptDispatch } from "../model-dispatch.js";
 import { childSetup } from "./prologue-round-children.js";
-import { type Runtime, type PriceEstimator, DEFAULT_CONTEXT_WINDOW_TOKENS, createRuntime, type ConditionCheckers, type ExactRef, type MemoryPolicyConfig, type ModelRequestObserved, type QueuedTask, type QueueWorkResult } from "@prologue/sdk";
+import { type Runtime, type PriceEstimator, DEFAULT_CONTEXT_WINDOW_TOKENS, createRuntime, type ConditionCheckers, type ExactRef, type MemoryPolicyConfig, type ModelAnswerReader, type ModelRequestObserved, type QueuedTask, type QueueWorkResult } from "@prologue/sdk";
 import type { PrologueApprovalBridge, PrologueCredentialBridge } from "./prologue-approvals.js";
 import type { createPrologueCheckpoints } from "./prologue-checkpoints.js";
 import { type PrologueEffects, assertJudgedRuntimeHost } from "./prologue-effects.js";
@@ -13,18 +13,18 @@ import type { createConfirmedPlanBoards } from "./prologue-confirmed-plan.js";
 import { type PrologueSurfaces, surfaceRules } from "./prologue-surfaces.js";
 import type { PrologueStartInput, PrologueRuntimePort } from "./prologue.js";
 import { type DispatchGuards, type PrologueNodeAdapterOptions, type RoundState, type NodeHost, readResource, stageTextResource, unexecutedApprovalCallOf } from "./prologue-node-kit.js";
-import { type SessionIndexStore, SESSION_INDEX_SCHEMA, sameSessionOwner, type SessionIndex } from "./prologue-session-index.js";
+import { type SessionIndexStore, sameSessionOwner, type SessionIndex } from "./prologue-session-index.js";
 import type { WorkDelegationStore } from "../delegations.js";
 import type { RoundResourceExpiry } from "./prologue-round-setup.js";
-import type { AgentRunRef, AgentReviewReceipt, AgentSessionRef } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { AgentRunRef, AgentReviewReceipt } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { type ContinuationStarts, createCollaborationHost, type DispatchChecks } from "./prologue-collaboration.js";
-import { type createPrologueRecovery, acknowledgeWrites, checkHandoffWrite, handoffWrites, readHandoffWrite, conversationPort, parentsFirst, purgeConversations, queuedInput } from "./prologue-recovery.js";
+import { type createPrologueRecovery, conversationPort } from "./prologue-recovery.js";
 import type { createPrologueSchedule } from "./prologue-checkers.js";
 import { agentErrors } from "../errors.js";
 import { awaitedFromBelow } from "../above.js";
 import type { SavedRefusal } from "./prologue-refusals.js";
 import { PRIORITY, hostNote } from "../run-prompts.js";
-import { stageSupplement, runLineage } from "./prologue-subagents.js";
+import { runLineage } from "./prologue-subagents.js";
 import type { ModelPrice } from "@molis-ai/molis-work-contracts/services/models";
 import { DEFAULT_ASSISTANT_BUDGETS } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
 import { matchCommandReceipts, readCommandReceipt } from "./prologue-run-store.js";
@@ -32,8 +32,6 @@ import { conversationBoardPort, type goalVerifier } from "./prologue-board-view.
 import { GOAL_VERIFIER } from "./prologue-goal.js";
 import type { ReviewDecisionStore } from "../review-decisions.js";
 import { readPendingQuestion, QUESTIONNAIRE_OVERRIDES } from "./prologue-questions.js";
-import { answersTo } from "./prologue-network.js";
-import { readOriginalInput, resolveOriginalInput, originalInputIdByKey, sessionNotifier } from "./prologue-model-switch.js";
 import { createHash } from "node:crypto";
 import type { TrackTextRun } from "./prologue-inference.js";
 import { GATEWAY_TOOLS } from "../gateway-prompts.js";
@@ -43,16 +41,13 @@ import { createProloguePluginOperations, PLUGIN_OPERATION_REVIEW_RULE } from "./
 import { compactConversation } from "./prologue-compact-session.js";
 import { startPrologueRun } from "./prologue-run.js";
 import { agentExecutionRules } from "./prologue-action-tools.js";
-import { PROLOGUE_RUNTIME_ID } from "./prologue-adapter-capabilities.js";
 import { RUN_MATERIAL_BYTES } from "./prologue-frozen.js";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { createPrologueMemoryAuthority } from "./prologue-memory-authority.js";
 import { nodeSubagentsPort } from "./prologue-subagent-continuation.js";
-import { withoutQueuedReminders } from "./prologue-execution-reminders.js";
 import { askHandout } from "./prologue-person-asks.js";
-import { heldByWrite, unsettledBelow } from "./prologue-unknown-writes.js";
-import { forgetKept, readPicture } from "./prologue-pictures.js";
+import { readPicture } from "./prologue-pictures.js";
+import { sessionsPort } from "./prologue-sessions-port.js";
 
 /** What every stage of a round is given: the runtime, the Host's ports and the live state, and the shapes the stages hand each other. */
 
@@ -128,11 +123,6 @@ async function openSessionOf(deps: PortDeps, sessionId: string) {
 
 /** The Prologue runtime on the Node host, with the Host's limits, posture and the rules every round runs under. */
 
-/**
- * The person switched the runtime's repeat notices off (`agent.execution_reminders`, 62-4B-1f): the SDK's way to say "never" for each
- * kind. Its own note is the only one the model gets; the platform adds no second.
- */
-
 // Decision 88: retain the envelope TTL and the upper bound for explicitly timed waits.
 const UNBOUNDED_WAIT_HORIZON_MS = 100 * 365 * 24 * 60 * 60 * 1000;
 
@@ -153,7 +143,7 @@ const CONTINUE_TOGETHER_MS = 1_500;
  */
 export function createNodeRuntime(options: PrologueNodeAdapterOptions, effects: Pick<PrologueEffects, "runtimeHost" | "storageGuard">, runScheduled: (task: QueuedTask, signal: AbortSignal) => Promise<void | QueueWorkResult>, surfaceHost: () => PrologueSurfaces | undefined, dispatchChecks: DispatchChecks, conditionCheckers: ConditionCheckers, memoryAccess: ReturnType<typeof createPrologueMemoryAuthority>, modelRequests: RoundState["modelRequests"], starts: ContinuationStarts,
   boardAccess: NonNullable<Parameters<typeof createRuntime>[0]["boardAccess"]>, sessionsReach: (from: ExactRef<"session">, to: ExactRef<"session">) => boolean,
-  checkGoal: ReturnType<typeof goalVerifier>) {
+  checkGoal: ReturnType<typeof goalVerifier>, modelAnswers: ModelAnswerReader) {
   assertJudgedRuntimeHost(effects?.runtimeHost);
   const budgets = options.budgets ?? DEFAULT_ASSISTANT_BUDGETS;
   return createRuntime({
@@ -161,6 +151,7 @@ export function createNodeRuntime(options: PrologueNodeAdapterOptions, effects: 
     // The SDK's own model retry policy, stated so single calls use it too (104-1): a passing failure is sent again a bounded number
     // of times before a call gives up or the person's backup takes over. Agent rounds already followed it.
     defaults: { retry: { maxAttempts: 3, baseDelayMs: 500, maxDelayMs: 20_000 } },
+    modelAnswers,
     host: effects.runtimeHost,
     storageGuard: effects.storageGuard,
     memoryAuthority: memoryAccess.authority,
@@ -350,275 +341,6 @@ function commandReceipts(deps: Pick<RunDeps, "runtime" | "index" | "state">):
   };
 }
 
-/** Sessions: created with their Host index, restored with their runs, read for their status only. */
-function sessionsPort(deps: PortDeps): PrologueRuntimePort["sessions"] {
-  const open = async (ref: AgentSessionRef) => {
-    if (ref.runtime_id !== PROLOGUE_RUNTIME_ID) throw agentErrors.session_unknown("Execution session belongs to another runtime", { key: "common.error.invalid" });
-    const index = await deps.index.read(ref.session_id);
-    const session = index && await deps.runtime.sessions.open(index.ref);
-    if (!index?.owner || !session || !["active", "archived"].includes(session.state)) throw agentErrors.session_unknown("Execution session missing or permanently closed", { key: "workbench.prologue.error.session-ended" });
-    return { index, session };
-  };
-  const carried = async (ref: AgentSessionRef, owner: SessionIndex["owner"]) => {
-    const { index } = await open(ref);
-    if (!sameSessionOwner(index.owner, owner)) throw agentErrors.history_scope("Handoff belongs to another owner", { key: "common.error.forbidden" });
-    return index.handoff_effects ?? [];
-  };
-  const read: NonNullable<PrologueRuntimePort["sessions"]["lifecycle"]>["read"] = async ref => {
-    const { index, session } = await open(ref);
-    if (session.state !== "active" && session.state !== "archived") throw agentErrors.session_unknown("Execution session permanently closed", { key: "workbench.prologue.error.session-ended" });
-    return { owner: { ...index.owner }, view: { session: { ...ref }, state: session.state } };
-  };
-  /** This session and the earlier sessions it continued from (`Sk..S1`), stopping on any cycle or missing index. */
-  const conversationChain = async (head: SessionIndex): Promise<SessionIndex[]> => {
-    const chain: SessionIndex[] = [head], seen = new Set([head.ref.id]);
-    let current: SessionIndex | undefined = head;
-    while (current?.continues && !seen.has(current.continues)) {
-      seen.add(current.continues);
-      const prior = await deps.index.read(current.continues);
-      if (!prior) break;
-      chain.push(prior);
-      current = prior;
-    }
-    return chain;
-  };
-  const SETTLED_WAIT_CODES: ReadonlySet<string> = new Set([
-    "TASKBOARD_CONFLICT", "TASKBOARD_CONTINUATION_CONFLICT", "TASKBOARD_NOT_FOUND", "TASKBOARD_STALE_GENERATION",
-  ]);
-  /** Cancel every active wait across the given sessions synchronously (both board-step and session-scoped waits). */
-  const cancelSessionWaits = async (sessionIds: Iterable<string>) => {
-    const note = tryUiText("workbench.agent-host.board.closed-cancelled") ?? "This conversation ended and unfinished work was cancelled";
-    for (const sessionId of sessionIds) {
-      for (const wait of deps.runtime.waits.list({ session: sessionId, states: ["waiting"] })) {
-        await deps.runtime.waits.cancel(wait.ref.id, note).catch((error: unknown) => {
-          const code = (error as { code?: string })?.code ?? "";
-          if (SETTLED_WAIT_CODES.has(code) && deps.runtime.waits.get(wait.ref.id)?.state !== "waiting") return;
-          throw error;
-        });
-      }
-    }
-  };
-  /** Stop every live or queued descendant subagent belonging to this conversation chain (`C-09`). */
-  const stopConversationSubagents = async (chain: readonly SessionIndex[]) => {
-    const owners = new Set(chain.map(entry => entry.ref.id));
-    const childSessions = new Set<string>();
-    const cancelled = new Set<string>();
-    for (;;) {
-      const all = deps.runtime.subagents.list();
-      let expanded = true;
-      while (expanded) {
-        expanded = false;
-        for (const child of all) {
-          if (owners.has(child.parentSession.id) && !owners.has(child.session.id)) {
-            owners.add(child.session.id);
-            childSessions.add(child.session.id);
-            expanded = true;
-          }
-        }
-      }
-      const active = all.filter(child => owners.has(child.parentSession.id)
-        && !cancelled.has(child.ref.id)
-        && (child.state === "running" || child.queued !== undefined));
-      if (!active.length) break;
-      await cancelSessionWaits(childSessions);
-      const isQueued = (child: typeof active[number]) =>
-        child.queued !== undefined || deps.state.childSlots.get(child.session.id)?.waiting() === true;
-      // Withdraw queued/waiting descendants from admission queues first so releasing an active sibling's slot cannot launch them.
-      for (const child of active) {
-        if (!isQueued(child)) continue;
-        const slot = deps.state.childSlots.get(child.session.id);
-        if (slot) {
-          deps.state.childSlots.delete(child.session.id);
-          slot.release();
-        }
-      }
-      const ordered = [...active].sort((a, b) => Number(isQueued(b)) - Number(isQueued(a)));
-      for (const child of ordered) {
-        cancelled.add(child.ref.id);
-        deps.state.childActionControllers.get(child.session.id)?.abort();
-        try {
-          await deps.runtime.subagents.cancel(child.ref);
-        } catch (error) {
-          const code = (error as { code?: string })?.code;
-          const current = deps.runtime.subagents.get(child.ref);
-          if (code === "SUBAGENT_NOT_RUNNING" && (!current || (current.state !== "running" && current.queued === undefined))) continue;
-          throw error;
-        } finally {
-          const slot = deps.state.childSlots.get(child.session.id);
-          if (slot) {
-            deps.state.childSlots.delete(child.session.id);
-            slot.release();
-          }
-        }
-      }
-    }
-    if (childSessions.size) await cancelSessionWaits(childSessions);
-  };
-  /** The round running in the conversation and any surviving child subagents stop first; only then are its cells and waits cancelled (the board never stops a run). */
-  const end = async (ref: import("@molis-ai/molis-work-contracts/services/agent-host").AgentSessionRef) => {
-    const { index, session } = await open(ref);
-    // A session the conversation went on from holds nothing any more: its board, goal and inputs are the later session's.
-    if (index.continued_by) return { cancelled: [] };
-    const chain = await conversationChain(index);
-    const chainIds = chain.map(entry => entry.ref.id);
-    const ended = await deps.conversationBoards.end(ref.session_id, async () => {
-      for (const entry of chain) {
-        const run = deps.state.liveSessions.get(entry.ref.id), active = run ? deps.state.activeRuns.get(run) : undefined;
-        if (active?.live()) await active.stop?.();
-      }
-      await cancelSessionWaits(chainIds);
-      await stopConversationSubagents(chain);
-    });
-    await cancelSessionWaits(chainIds);
-    if (session.state === "active") await session.closeObjective();
-    return ended;
-  };
-  return {
-    lifecycle: {
-      async handoffWrites(ref) {
-        const { index } = await open(ref);
-        return handoffWrites(deps.runtime, index.ref.id, index.handoff_effects ?? []);
-      },
-      async readHandoffWrites(ref, owner) {
-        const ids = await carried(ref, owner);
-        return Promise.all(ids.map(id => readHandoffWrite(deps.runtime, id)));
-      },
-      async checkHandoffWrite(ref, owner, id) {
-        if (!(await carried(ref, owner)).includes(id)) throw agentErrors.history_scope("Write outside this handoff", { key: "common.error.forbidden" });
-        return checkHandoffWrite(deps.runtime, id);
-      },
-      async handoff(ref, key, title, writes) {
-        const { index, session } = await open(ref);
-        // Strip unread platform execution reminders before handoff so none migrate into the successor's queue.
-        await withoutQueuedReminders(index, session);
-        // An archived source can only replay. The SDK verifies the key and returns the original list, including settled writes.
-        const { sessionSuccessor: next, checkFirst } = await deps.runtime.handoffSession({ from: index.ref, idempotencyKey: key,
-          boards: [], ...(session.state === "active" && writes && { acknowledgeUnknown: await acknowledgeWrites(deps.runtime, writes) }) })
-          .catch(error => {
-            if (error?.code === "RUNTIME_IDEMPOTENCY_CONFLICT")
-              throw new ActionError("actions.conflict", "Session already handed off by another request", { text_key: "workbench.handoff.conflict" });
-            throw error;
-          });
-        const saved = await deps.index.read(next.id);
-        if (saved && !sameSessionOwner(index.owner, saved.owner)) throw agentErrors.session_unknown("Session successor owner changed", { key: "common.error.invalid" });
-        const ids = checkFirst.map(item => item.effect.id);
-        if (!saved) await deps.index.save({ schema: SESSION_INDEX_SCHEMA, ref: next, title, owner: index.owner, attempts: [], handoff_effects: ids, ...(index.step_pause_mode ? { step_pause_mode: index.step_pause_mode } : {}) });
-        deps.state.sessions.set(next.id, next);
-        return { runtime_id: PROLOGUE_RUNTIME_ID, session_id: next.id, checkFirst: ids };
-      },
-      async readOwner(ref) {
-        if (ref.runtime_id !== PROLOGUE_RUNTIME_ID || typeof ref.session_id !== "string" || !ref.session_id)
-          throw agentErrors.session_unknown("Original session reference belongs to another runtime", { key: "common.error.invalid" });
-        const saved = await deps.index.read(ref.session_id);
-        if (!saved) return undefined;
-        if (!saved.owner) throw agentErrors.session_unknown("Session index has no verifiable owner", { key: "common.error.invalid" });
-        return { ...saved.owner };
-      },
-      observeWrites(refs) {
-        if (refs.some(ref => ref.runtime_id !== PROLOGUE_RUNTIME_ID || typeof ref.session_id !== "string" || !ref.session_id))
-          throw agentErrors.session_unknown("Source session reference belongs to another runtime", { key: "common.error.invalid" });
-        return deps.effects.observeSessionWrites([...new Set(refs.map(ref => ref.session_id))]);
-      },
-      read,
-      async archive(ref) {
-        const { session } = await open(ref);
-        await end(ref);
-        if (session.state !== "archived") await session.archive();
-        return (await read(ref)).view;
-      },
-      async unarchive(ref) {
-        const { index, session } = await open(ref);
-        if (index.continued_by) throw agentErrors.session_busy("Conversation continues in a later session", { key: "workbench.handoff.closed" });
-        if (session.state !== "active") await session.restore();
-        return (await read(ref)).view;
-      },
-      end,
-      async remove(ref) {
-        const { index } = await open(ref), ended = await end(ref);
-        // Those of the sessions it went on from are this conversation's as well.
-        for (let at: typeof index | undefined = index; at; at = at.continues && !index.continued_by ? await deps.index.read(at.continues) : undefined) await forgetKept(deps.runtime, at);
-        if (index.continued_by) return ended;
-        await deps.network.handDown(ref.session_id, (await deps.conversationBoards.open(ref.session_id)).id);
-        await deps.conversationBoards.remove(ref.session_id);
-        return ended;
-      },
-      async removeProject(projectId) {
-        const owned = parentsFirst(await deps.index.ownedBy(projectId));
-        // Every conversation still open ends and loses its board first; then all are purged in one batch, each sub-task
-        // without an index of its own along with the conversation that opened it.
-        for (const index of owned) {
-          const ref = { runtime_id: PROLOGUE_RUNTIME_ID, session_id: index.ref.id };
-          const session = await deps.runtime.sessions.open(index.ref);
-          if (!session || session.state === "purged") continue;
-          await end(ref);
-          if (!index.continued_by) await deps.conversationBoards.remove(index.ref.id);
-        }
-        for (const id of await purgeConversations(deps, owned)) deps.state.sessions.delete(id);
-        await deps.conversationBoards.removeProject(projectId);
-        await deps.mcpLibrary.removeProject(projectId);
-      },
-    },
-    create: (input, execution) => deps.effects.start(execution, async () => {
-      const session = await deps.runtime.sessions.create();
-      try { await deps.index.save({ schema: SESSION_INDEX_SCHEMA, ref: session.ref, title: input.title,
-        owner: { project_id: input.project_id, plugin_id: input.plugin_id, install_id: input.install_id, actor_id: input.actor_id }, attempts: [],
-        ...(input.role_id === undefined && input.directory === undefined ? {} : { next: { after: null, ...(input.role_id === undefined ? {} : { role_id: input.role_id }), ...(input.directory === undefined ? {} : { directory: input.directory }) } }),
-        ...(input.done_when === undefined ? {} : { done_when: input.done_when }), ...(input.asked_in === undefined ? {} : { branch_of: answersTo(deps.index, deps.conversationBoards.conversationOf, input.asked_in).flat() }), ...(deps.network.startsOffline(input.project_id) ? { network_off: true as const } : {}) }); }
-      catch (error) {
-        try {
-          // Only this unpublished Session is eligible: a durable owner index is the Session acceptance point.
-          if (!await deps.index.read(session.ref.id)) await deps.effects.detach(async () => session.purge(await session.previewPurge()));
-        } catch (cleanup) { throw new AggregateError([error, cleanup], "Session rejected and cleanup incomplete"); }
-        throw error;
-      }
-      deps.state.sessions.set(session.ref.id, session.ref);
-      return session;
-    }),
-    restore: id => deps.recovery.restore(id),
-    stageSupplement: (id, identity, facts, check) => stageSupplement(deps.index, id, identity, facts, check),
-    originalInput: (id, input) => resolveOriginalInput(deps.index, id, input),
-    readOriginalInput: ref => readOriginalInput(deps.index, ref),
-    notify: sessionNotifier(deps.runtime, deps.index, deps.effects),
-    async inputIdByKey(sessionId, key) {
-      const index = await deps.index.read(sessionId), session = index && await deps.runtime.sessions.open(index.ref);
-      return index && session ? originalInputIdByKey(index, session, key) : undefined;
-    },
-    async locateInput(sessionId, inputId) {
-      const index = await deps.index.read(sessionId);
-      if (!index) return undefined;
-      const session = await deps.runtime.sessions.open(index.ref);
-      const found = await session?.locateInput(inputId);
-      if (!found) return undefined;
-      if (found.state === "queued") return { state: "queued", input: queuedInput(index, found.input) };
-      return found.state === "withdrawn" ? { state: "withdrawn" }
-        : { state: "run", run: { session_id: sessionId, run_id: found.run.id } };
-    },
-    queued: id => deps.recovery.queued(id),
-    unsettledWrite: id => heldByWrite(deps.runtime, deps.index, id),
-    unsettledBelow: id => unsettledBelow(deps.runtime, { index: deps.index, handedOut: deps.workGraphs.port }, id),
-    async listOf(owner) {
-      const { found, damaged } = await deps.index.listOf(owner);
-      return { damaged, sessions: await Promise.all(found.map(async one => {
-        const { id: session_id, changed_at } = one;
-        if ("unreadable" in one) return [{ session_id, changed_at, unreadable: one.unreadable }];
-        const { index } = one;
-        // A sub-task's is its conversation's business, a part handed to a role is on the board it was handed out on, and one that went on in a later session is that one.
-        if (index.parent_run || index.continued_by || index.handed_from && !index.handed_from.taken_as) return [];
-        // One call of the plugin's (`one_call`) is no conversation: what came of it is that call's answer.
-        if (index.attempts.length && index.attempts.every(attempt => attempt.frozen.one_call)) return [];
-        try {
-          const state = (await deps.runtime.sessions.open(index.ref))?.state;
-          return state === "active" || state === "archived" ? [{ session_id, title: index.title, changed_at, ...(state === "archived" ? { archived: true as const } : {}) }] : [];
-        } catch (unreadable) { return [{ session_id, changed_at, unreadable }]; }
-      })).then(rows => rows.flat()) };
-    },
-    async readStatus(id) {
-      const saved = await deps.recovery.restore(id, true);
-      return saved ? { owner: saved.owner, recovery: saved.recovery, latest: saved.runs.at(-1), planned: saved.planned, goes_on_runs: saved.goes_on_runs } : undefined;
-    },
-  };
-}
-
 /** The port the adapter drives: every capability the Node composition offers, each from its own part. */
 export function createNodePort(deps: PortDeps): PrologueRuntimePort {
   const { runtime, state, stepBoards, messages, mcpLibrary } = deps, queue = deps.options.reviewQueue, subagents = queue && nodeSubagentsPort(deps);
@@ -691,26 +413,6 @@ export function createNodePort(deps: PortDeps): PrologueRuntimePort {
       cancel: async (project, id) => {
         await assertEnvelopeSameOwner(project, id);
         return messages.cancel(project, id);
-      },
-      sendForPeople: async (project, input, actorId) => {
-        const from = await deps.index.read(input.from_session).catch(() => undefined);
-        const to = await deps.index.read(input.to_session).catch(() => undefined);
-        if (!from || !to || from.owner.project_id !== project || from.parent_run || to.parent_run || !sameSessionOwner(from.owner, to.owner)) {
-          throw agentErrors.message_refused("Session messages require two sessions in the same project", { key: "workbench.prologue.error.message-project" });
-        }
-        if (input.in_reply_to) {
-          const parent = readEnvelope(input.in_reply_to);
-          const parentFrom = parent && await ownerOfSession(parent.from.id);
-          const parentTo = parent && await ownerOfSession(parent.to.id);
-          if (!parent || !parentFrom || !parentTo || !sameSessionOwner(from.owner, parentFrom) || !sameSessionOwner(from.owner, parentTo)) {
-            throw agentErrors.session_unknown("Message owner does not match the session", { key: "common.error.invalid" });
-          }
-        }
-        return messages.sendForPeople(project, input, actorId);
-      },
-      act: async (project, id, action, detail, actorId) => {
-        await assertEnvelopeSameOwner(project, id);
-        return messages.act(project, id, action, detail, actorId);
       },
       prioritize: prioritize(deps),
     },
@@ -819,8 +521,7 @@ export function directoriesIdle(runtime: Runtime, index: SessionIndexStore) {
       const run = item.kind === "run" ? item.id : item.kind === "pending" ? item.origin.run : undefined;
       if (run && session === saved.ref.id && attempts.find(attempt => attempt.run_id === run)?.frozen.directories?.review_each_change
         && await onlyAsksThePerson(runtime, session, run)) continue;
-      if (!attempts.length || attempts.some(attempt => attempt.frozen.execution !== "read-only" && attempt.frozen.directory && paths.includes(attempt.frozen.directory.canonical_path)
-        || attempt.subagent_roots?.some(root => paths.includes(root.path)))) throw agentErrors.directory_busy("Directory still has pending writes or unverified effects", { key: "workbench.prologue.error.folder-busy", args: { title: saved.title } });
+      if (!attempts.length || attempts.some(attempt => attempt.frozen.execution !== "read-only" && attempt.frozen.directory && paths.includes(attempt.frozen.directory.canonical_path))) throw agentErrors.directory_busy("Directory still has pending writes or unverified effects", { key: "workbench.prologue.error.folder-busy", args: { title: saved.title } });
     }
   };
   return { assertDirectoriesIdle, trackTextRun };

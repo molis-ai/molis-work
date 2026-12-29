@@ -1,7 +1,7 @@
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { SOURCE_PULL_EVIDENCE_KEY_MISSING, type SourcePullResult } from "@molis-ai/molis-work-contracts/platform/plugin-source-pull";
+import { isProxyConfigurationError } from "@molis-ai/molis-work-contracts/platform/public-address";
 import type { ConnectorRawEvent } from "@molis-ai/molis-work-contracts/services/connector-host";
-import { isMaterialProxyConfigurationError } from "@molis-ai/molis-work-contracts/services/materials";
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import type { FeedApplication } from "./application.js";
 import { feedErrors } from "./contract/feed.js";
@@ -122,7 +122,7 @@ export async function syncPublicSource(
       });
       ports.appendEvent(projectId, sourceId, "feed_source.sync_interrupted", journalReason("feed.journal.sync-interrupted"), { operation_id: operationId, error_code: errorCode });
     });
-    if (isMaterialProxyConfigurationError(error)) throw error;
+    if (isProxyConfigurationError(error)) throw error;
     throw feedErrors.source_sync_interrupted(`Public source pull interrupted (${errorCode})`, interruptedText(errorCode));
   }
 }
@@ -196,8 +196,11 @@ async function commitPublicResult(
       last_outcome: result.outcome, last_error_code: errorCode, updated_at: completedAt,
     });
     feed.sources.upsertRun(terminal);
-    ports.appendEvent(projectId, latest.source_id, "feed_source.sync_completed",
-      journalReason("feed.journal.sync-finished", { outcome: result.outcome, created, deduped }),
+    const reason = consumable
+      ? journalReason(result.outcome === "completed" ? "feed.journal.sync-finished" : "feed.journal.sync-partial", { created, deduped })
+      : journalReason(result.outcome === "cancelled" ? "feed.journal.sync-cancelled"
+        : result.outcome === "failed" ? "feed.journal.sync-failed" : "feed.journal.sync-incomplete");
+    ports.appendEvent(projectId, latest.source_id, "feed_source.sync_completed", reason,
       { operation_id: running.operation_id, outcome: result.outcome, created, deduped });
     if (consumable) resolveSourceFaults(feed, projectId, entrySource.source_id);
     else if (result.recovery && errorCode) recordSourceFault(feed, projectId, durableSource.source_id, {
@@ -216,7 +219,7 @@ function* itemsOf(source: FeedSourceRecord, result: PullResult): Generator<Item>
     yield {
       externalId: `${source.source_id}:${material.candidate_id}`, title: material.title,
       summary: cutHead(material.preview.replace(/\s+/gu, " ").trim(), 320), body: null,
-      url: material.canonical_url, kind: "update", priority: "medium", tags: [source.kind], author: material.source_name,
+      url: material.canonical_url, kind: "update", priority: "medium", author: material.source_name,
       occurredAt: material.captured_at,
       material: {
         material_id: material.id, canonical_url: material.canonical_url, title: material.title, source_name: material.source_name,

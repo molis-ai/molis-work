@@ -1,7 +1,7 @@
 import { type AttrValue, cx, escapeHtml, renderAttrs } from "./html.js";
 import { renderButton, icon, type PluginIconName, renderStateRing } from "./state-ring.js";
 import { renderInput, renderChoice } from "./field.js";
-import { activeUiIntlLocale, format, trySharedUiText, t, uiTextOrFallback as uiDefault } from "./text.js";
+import { activeUiIntlLocale, format, trySharedUiText, t, uiTextOrFallback as uiDefault } from "#ui-text";
 import { firstDayOfWeek } from "../local-date.js";
 import type { InteractionNextStep, StateRingState, InteractionBadge, InteractionAction, InteractionOption, InteractionReference, InteractionReferenceLabels, InteractionCalendar, InteractionControl, InteractionField, InteractionEvidence, InteractionQuestionView, InteractionOperationView } from "@molis-ai/molis-work-contracts/platform/ui";
 
@@ -147,13 +147,25 @@ export function calendarTitle(year: number, month: number): string {
 
 export type ChartSeries = {
   name: string;
-  /** What was observed, in order; every series of one chart covers the same period. */
-  values: readonly number[];
+  /** What was observed, in order; every series of one chart covers the same period. `null`: nothing was recorded there, and the line breaks. */
+  values: readonly (number | null)[];
   /** The series' own figure, said with its unit and change: “128 次，比上周多 12%”. */
   summary: string;
 };
 
 const round = (value: number) => Math.round(value * 100) / 100;
+
+/** The runs of a series that have no gap in them, each value with its place in the whole. */
+function unbroken(values: readonly (number | null)[]): Array<Array<{ at: number; value: number }>> {
+  const runs: Array<Array<{ at: number; value: number }>> = [];
+  let run: Array<{ at: number; value: number }> | undefined;
+  values.forEach((value, at) => {
+    if (value === null) { run = undefined; return; }
+    if (!run) runs.push(run = []);
+    run.push({ at, value });
+  });
+  return runs;
+}
 
 /**
  * How one or two series changed over a period, and where the first crossed a reference. The conclusion is said in words
@@ -170,20 +182,25 @@ export function renderTrendChart(options: {
   end: string;
   /** A value the first series is read against, with its name and figure: “预算 100 次”. */
   reference?: { value: number; label: string };
+  /** Where each observation stands between the start (0) and the end (1), when they are not evenly spaced. */
+  positions?: readonly number[];
   className?: string;
   attrs?: Record<string, AttrValue>;
 }): string {
-  const all = options.series.flatMap(series => [...series.values]).concat(options.reference ? [options.reference.value] : []);
+  const all = options.series.flatMap(series => series.values.filter(value => value !== null)).concat(options.reference ? [options.reference.value] : []);
   const low = Math.min(...all), high = Math.max(...all), span = high - low || 1;
   // The plot keeps a tenth of its height clear above and below, so a line at an extreme is not drawn on the frame.
   const y = (value: number) => round(90 - ((value - low) / span) * 80);
-  const x = (at: number, count: number) => round(count > 1 ? (at / (count - 1)) * 100 : 50);
-  const lines = options.series.map((series, index) =>
-    `<polyline class="mw-chart__line mw-chart__line--${index + 1}" points="${series.values.map((value, at) => `${x(at, series.values.length)},${y(value)}`).join(" ")}"/>`).join("");
+  const x = (at: number, count: number) => round((options.positions?.[at] ?? (count > 1 ? at / (count - 1) : 0.5)) * 100);
+  const lines = options.series.map((series, index) => unbroken(series.values).map(run => {
+    const points = run.map(({ at, value }) => `${x(at, series.values.length)},${y(value)}`);
+    // One observation between two gaps is a point: a line of no length with a round cap.
+    return `<polyline class="mw-chart__line mw-chart__line--${index + 1}" points="${(points.length === 1 ? [points[0], points[0]] : points).join(" ")}"/>`;
+  }).join("")).join("");
   const reference = options.reference;
   const first = options.series[0];
   const over = reference
-    ? first.values.map((value, at) => value > reference.value ? `<i class="mw-chart__over" style="inset-inline-start:${x(at, first.values.length)}%;inset-block-start:${y(value)}%"></i>` : "").join("")
+    ? first.values.map((value, at) => value !== null && value > reference.value ? `<i class="mw-chart__over" style="inset-inline-start:${x(at, first.values.length)}%;inset-block-start:${y(value)}%"></i>` : "").join("")
     : "";
   const key = (line: string) => `<svg class="mw-chart__key ${line}" viewBox="0 0 18 2" aria-hidden="true"><line x1="0" y1="1" x2="18" y2="1"/></svg>`;
   const legend = options.series.map((series, index) => `<li>${key(`mw-chart__line--${index + 1}`)}<span>${escapeHtml(series.name)}</span><strong>${escapeHtml(series.summary)}</strong></li>`).join("")
@@ -213,32 +230,35 @@ export function renderShareBar(options: {
   attrs?: Record<string, AttrValue>;
 }): string {
   const segments = options.parts.map((part, index) => part.share > 0 ? `<i class="mw-share__seg mw-share__seg--${(index % 5) + 1}" style="flex-grow:${round(part.share * 100)}"></i>` : "").join("");
+  // What the parts leave of the whole is an empty length, so a bar of parts that do not reach it is not read as all of it. A rounding error is not one.
+  const left = 1 - options.parts.reduce((sum, part) => sum + part.share, 0), rest = left > 0.005 ? `<i class="mw-share__rest" style="flex-grow:${round(left * 100)}"></i>` : "";
   const rows = options.parts.map((part, index) =>
     `<li><i class="mw-share__key mw-share__seg--${(index % 5) + 1}" aria-hidden="true"></i><span>${escapeHtml(part.name)}</span><span class="mw-num">${escapeHtml(part.value)}</span><strong class="mw-num">${escapeHtml(part.shareLabel)}</strong></li>`).join("");
   return `<figure class="${cx("mw-chart", "mw-share", options.className)}"${renderAttrs(options.attrs)}>
     <figcaption>${escapeHtml(options.caption)}</figcaption>
     <p class="mw-share__total">${escapeHtml(options.total)}</p>
-    <div class="mw-share__bar" aria-hidden="true">${segments}</div>
+    <div class="mw-share__bar" aria-hidden="true">${segments}${rest}</div>
     <ul class="mw-share__rows">${rows}</ul>
   </figure>`;
 }
 
 /**
  * The one figure a page leads with: a number in the largest size the product has, its unit beside it, and how it moved.
- * At most one on a screen; every other number on that screen is a step or more smaller.
+ * A page the platform or a plugin lays out has at most one, and every other number on it is a step or more smaller; a block a person
+ * places (`renderPresentationBlock`) is drawn smaller, because they may place several.
  */
 export function renderFigure(options: {
   value: string;
-  unit: string;
-  /** How it moved against a named period: the arrow says which way, the colour whether that is good. */
-  change?: { direction: "up" | "down"; good: boolean; label: string };
+  unit?: string;
+  /** How it moved against a named period: the arrow says which way, the colour whether that is good; without `good` it is neither. */
+  change?: { direction: "up" | "down"; good?: boolean; label: string };
   className?: string;
   attrs?: Record<string, AttrValue>;
 }): string {
   const change = options.change
-    ? `<span class="mw-figure__change" data-good="${options.change.good}"><i aria-hidden="true">${options.change.direction === "up" ? "↑" : "↓"}</i>${escapeHtml(options.change.label)}</span>`
+    ? `<span class="mw-figure__change"${options.change.good === undefined ? "" : ` data-good="${options.change.good}"`}><i aria-hidden="true">${options.change.direction === "up" ? "↑" : "↓"}</i>${escapeHtml(options.change.label)}</span>`
     : "";
-  return `<p class="${cx("mw-figure", options.className)}"${renderAttrs(options.attrs)}><strong class="mw-num">${escapeHtml(options.value)}</strong><span>${escapeHtml(options.unit)}</span>${change}</p>`;
+  return `<p class="${cx("mw-figure", options.className)}"${renderAttrs(options.attrs)}><strong class="mw-num">${escapeHtml(options.value)}</strong>${options.unit ? `<span>${escapeHtml(options.unit)}</span>` : ""}${change}</p>`;
 }
 
 /**
@@ -250,26 +270,28 @@ export function renderFigure(options: {
 export function renderColumnChart(options: {
   /** The conclusion, as a sentence. */
   caption: string;
-  /** What a column is, and what the short line is: “本周每天”, “上周同一天”. */
-  series: string;
+  /** What a column is, and what the short line is: “本周每天”, “上周同一天”. A chart with one kind of column under a title that says it needs no key. */
+  series?: string;
   compare?: string;
-  columns: ReadonlyArray<{ label: string; value: number; valueLabel: string; compare?: number; compareLabel?: string; current?: boolean }>;
+  /** `null`: nothing was recorded. The column is left out and `valueLabel` says so. */
+  columns: ReadonlyArray<{ label: string; value: number | null; valueLabel: string; compare?: number; compareLabel?: string; current?: boolean }>;
   className?: string;
   attrs?: Record<string, AttrValue>;
 }): string {
-  const high = Math.max(1, ...options.columns.flatMap(column => [column.value, column.compare ?? 0]));
-  const peak = options.columns.reduce((best, column, at) => column.value > options.columns[best]!.value ? at : best, 0);
+  const high = Math.max(1, ...options.columns.flatMap(column => [column.value ?? 0, column.compare ?? 0]));
+  const peak = options.columns.reduce((best, column, at) => (column.value ?? -1) > (options.columns[best]!.value ?? -1) ? at : best, 0);
   const columns = options.columns.map((column, at) => {
-    const said = [column.label, column.valueLabel, column.compareLabel].filter(Boolean).join(", ");
+    const parts = [column.label, column.valueLabel, column.compareLabel].filter((part): part is string => Boolean(part));
+    const said = uiDefault(parts.join(", "), () => format.list.text(parts));
     const compare = column.compare === undefined ? "" : `<i class="mw-columns__compare" style="inset-block-end:${round((column.compare / high) * 100)}%"></i>`;
-    return `<li tabindex="0" aria-label="${escapeHtml(said)}"${column.current ? ' data-current="true"' : ""}${at === peak ? ' data-peak="true"' : ""}>
-      <span class="mw-columns__track"><i class="mw-columns__bar" style="block-size:${round((column.value / high) * 100)}%"><span class="mw-columns__value mw-num">${escapeHtml(column.valueLabel)}${column.compareLabel ? `<small>${escapeHtml(column.compareLabel)}</small>` : ""}</span></i>${compare}</span>
+    return `<li tabindex="0" aria-label="${escapeHtml(said)}"${column.current ? ' data-current="true"' : ""}${at === peak ? ' data-peak="true"' : ""}${column.value === null ? ' data-missing="true"' : ""}>
+      <span class="mw-columns__track"><i class="mw-columns__bar" style="block-size:${round(((column.value ?? 0) / high) * 100)}%"><span class="mw-columns__value mw-num">${escapeHtml(column.valueLabel)}${column.compareLabel ? `<small>${escapeHtml(column.compareLabel)}</small>` : ""}</span></i>${compare}</span>
       <span class="mw-columns__label">${escapeHtml(column.label)}</span></li>`;
   }).join("");
-  const legend = `<li><i class="mw-columns__key" aria-hidden="true"></i><span>${escapeHtml(options.series)}</span></li>${options.compare ? `<li><i class="mw-columns__key mw-columns__key--compare" aria-hidden="true"></i><span>${escapeHtml(options.compare)}</span></li>` : ""}`;
+  const legend = `${options.series ? `<li><i class="mw-columns__key" aria-hidden="true"></i><span>${escapeHtml(options.series)}</span></li>` : ""}${options.compare ? `<li><i class="mw-columns__key mw-columns__key--compare" aria-hidden="true"></i><span>${escapeHtml(options.compare)}</span></li>` : ""}`;
   return `<figure class="${cx("mw-chart", "mw-columns", options.className)}"${renderAttrs(options.attrs)}>
     <figcaption>${escapeHtml(options.caption)}</figcaption>
-    <ul class="mw-chart__legend">${legend}</ul>
+    ${legend ? `<ul class="mw-chart__legend">${legend}</ul>` : ""}
     <ol class="mw-columns__plot">${columns}</ol>
   </figure>`;
 }

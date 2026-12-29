@@ -1,9 +1,10 @@
+import { connectionSettingsPath } from "@molis-ai/molis-work-contracts/platform/plugin-connections";
 import { type ActionCallContext, ActionError, type ActionHandlerBinding, type ActionReference, type ActionView, actionReachesAudience, defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
 import { type ConnectorCallObservation, type ConnectorCheckObservation, type ConnectorConnectionRecord, type ConnectorConnectionState, type ConnectorConnectionStatus, type ConnectorObservations, connectorErrors } from "@molis-ai/molis-work-contracts/services/connector-host";
 import { hostLog, readWorkbenchText, resolveActionErrorText } from "@molis-ai/molis-work-host-base";
 import { connectorHost } from "./connector-host.js";
 import {
-  type FailureClass, lastConnectorCheck, replacedOAuthShape, withConnectorConnections, withConnectorObservations,
+  type FailureClass, lastConnectorCheck, readConnectorsStore, REFRESH_REFUSED, rejectedAuthorization, replacedOAuthShape, withConnectorConnections, withConnectorObservations,
 } from "./store-lifecycle.js";
 
 /** Whether `caller` holds audience, permissions, and optional allowlist access for `view`. */
@@ -25,7 +26,7 @@ function connectionCheck(check: ConnectorCheckObservation | undefined): Connecto
 export function projectConnectorStatus(input: {
   revision: string; configured: boolean; enabled: boolean; active: boolean; source: string;
   observations: ConnectorObservations; actions: readonly ActionView[]; caller: ActionCallContext;
-  noAuthentication: boolean; live?: boolean; now?: number;
+  noAuthentication: boolean; refreshRefused?: boolean; live?: boolean; now?: number;
 }): ConnectorConnectionStatus {
   const { observations, revision, actions, caller, active } = input;
   const last = connectionCheck(observations.check);
@@ -39,10 +40,11 @@ export function projectConnectorStatus(input: {
   const entries = actions.map(view => ({
     capability_id: view.capability_id, provider_id: view.provider.provider_id,
     title: view.action.title, operation: view.operation, input_schema: view.action.input_schema, permissions: view.action.permissions,
-    available: view.availability.available && authorized(view) && connectivity === "connected",
+    available: view.availability.available && authorized(view) && connectivity === "connected" && !input.refreshRefused,
     ...(!view.availability.available ? { reason: resolveActionErrorText(view.availability) ?? view.availability.reason }
       : !authorized(view) ? { reason: readWorkbenchText("common.error.forbidden") }
       : !active ? { reason: readWorkbenchText("workbench.connectors.error.disconnected") }
+      : input.refreshRefused ? { reason: readWorkbenchText("workbench.connectors.error.login-expired") }
       : connectivity !== "connected" ? { reason: readWorkbenchText("workbench.connectors.error.check-required") } : {}),
   }));
   const callable = entries.filter(entry => entry.available).length, granted = actions.filter(authorized).length;
@@ -56,7 +58,7 @@ export function projectConnectorStatus(input: {
     },
     authorization: {
       service: {
-        state: input.noAuthentication ? "not-required" : run === "denied" || run === "reauth" ? "required" : check?.authorization ?? (input.live ? "verified" : "unknown"),
+        state: input.noAuthentication ? "not-required" : input.refreshRefused || run === "denied" || run === "reauth" ? "required" : check?.authorization ?? (input.live ? "verified" : "unknown"),
         scopes: check?.scopes ?? null, scope_state: check?.scopes ? "reported" : "unknown",
       },
       work: {
@@ -139,8 +141,6 @@ export function afterPassedCheck(observation: ConnectorCallObservation, whileCal
   return call;
 }
 
-/** The code a connection's last check carries while the token endpoint has refused its refresh (S-70). */
-export const REFRESH_REFUSED = "connector.refresh_refused";
 export const SEARCH_AUTH_REFUSED = "connector.web_search.needs_auth";
 
 /**
@@ -152,7 +152,7 @@ export function rememberConnectorCheck(home: string, id: string, value: Connecto
   if (!current?.enabled || current.disconnected_at || current.updated_at !== value.revision) return false;
   const ended = withConnectorObservations(home, store => {
     const { check: last, call } = store.read(id);
-    if (last?.code === REFRESH_REFUSED && last.revision === value.revision && value.code !== REFRESH_REFUSED && !options.clearsRefreshRefusal) return undefined;
+    if (value.code !== REFRESH_REFUSED && !options.clearsRefreshRefusal && refreshRefused(home, current, last ?? null)) return undefined;
     store.check(id, value);
     const after = call && value.outcome === "connected" ? afterPassedCheck(call, options.listedBeforeCall) : call;
     if (!call?.failures || after === call) return false;
@@ -189,10 +189,10 @@ export function clearRefreshRefused(home: string, connection: Revisioned): void 
     authorization: "verified" }, { clearsRefreshRefusal: true });
 }
 
-/** Whether this revision of the connection had its refresh refused (S-70). */
+/** Whether the current authorization had its refresh refused (S-70). */
 export function refreshRefused(home: string, connection: Revisioned, check?: ConnectorCheckObservation | null): boolean {
   const last = check === undefined ? withConnectorObservations(home, store => store.read(connection.connection_id).check) : check;
-  return last?.code === REFRESH_REFUSED && last.revision === connection.updated_at;
+  return last?.code === REFRESH_REFUSED && readConnectorsStore(home, false, db => rejectedAuthorization(db, connection, last));
 }
 
 /** The state to show for a connection, reflecting S-70 refresh refusals, retired OAuth shapes, and refused search keys. */
@@ -204,9 +204,6 @@ export function shownState(home: string, connection: Pick<ConnectorConnectionRec
 
 type Caller = Parameters<ActionHandlerBinding["handle"]>[0];
 type CallIdentity = Omit<ConnectorCallObservation, "at" | "revision" | "outcome" | "failures" | "failing_since" | "failure_class">;
-
-/** Where a connection's notice opens: the connection settings of its service. */
-export const connectionSettingsPath = (serviceId: string) => `/settings/connectors?connector=${encodeURIComponent(serviceId)}`;
 
 /** Records one connection use, updating failure-run state and raising/settling assistant notices (ASC-58). */
 export function recordConnectionUse(home: string, id: string, revision: string, identity: CallIdentity, outcome: ConnectorCallObservation["outcome"],

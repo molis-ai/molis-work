@@ -2,6 +2,8 @@ import { icon } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 export const SHELF_GLYPH = {
   pdf: icon("file"),
+  presentation: icon("presentation"),
+  grid: icon("grid"),
   markdown: icon("note"),
   image: icon("image"),
   text: icon("text"),
@@ -34,7 +36,12 @@ export function toneForKind(kind: string, group = "material"): "slate" | "blue" 
   return "ochre";
 }
 
-export function glyphForKind(kind: string): string {
+export function glyphForKind(kind: string, name = ""): string {
+  if (kind === "file") {
+    const ext = name.split(".").pop()?.toLowerCase();
+    if (ext === "ppt" || ext === "pptx" || ext === "odp") return SHELF_GLYPH.presentation;
+    if (ext === "xlsx" || ext === "xls" || ext === "ods") return SHELF_GLYPH.grid;
+  }
   if (kind === "pdf") return SHELF_GLYPH.pdf;
   if (kind === "image") return SHELF_GLYPH.image;
   if (kind === "markdown") return SHELF_GLYPH.markdown;

@@ -1,3 +1,4 @@
+import { requestRecords } from "./fixtures/plugin-requests.js";
 import { declarationsOf, instructionPrompt, promptCall } from "./fixtures/agent-prompts.js";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -110,7 +111,7 @@ test("RAC-335 PG-047 S-18 background work the call accepted holds its model answ
 
 test("PR-41 / P0-31: real-Host pluginDatabaseClient rejects SQLite writes after model result goes stale even without calling reply.validateResult()", async t => {
   const { DatabaseSync } = await import("node:sqlite");
-  const { pluginDatabaseClient } = await import("@molis-ai/molis-work-app-local-host");
+  const { pluginDatabaseClient } = await import("@molis-ai/molis-work-app-local-host/testing");
   const sqlite = new DatabaseSync(":memory:");
   t.after(() => sqlite.close());
   sqlite.exec("CREATE TABLE items (id TEXT PRIMARY KEY)");
@@ -165,6 +166,7 @@ test("PR-41 / P0-31: real-Host pluginDatabaseClient rejects SQLite writes after 
         permission => context.requireGrant(permission),
         gate as never,
         () => false,
+        requestRecords(sqlite),
       );
       return {
         actions: [{

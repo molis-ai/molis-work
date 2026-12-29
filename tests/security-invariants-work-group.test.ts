@@ -49,6 +49,59 @@ async function group(t: TestContext, turns: Record<"TOP" | "A" | "B" | "HELP" | 
 const PAUSED = "EFFECT_PAUSED_FOR_RECONCILE";
 const signal = () => Promise.withResolvers<void>();
 
+test("S-agent-handout C-08 a helper that ended on an unknown write shows the same hold before and after restart until the person answers", { timeout: 120_000 }, async t => {
+  const letter = "WAIT LOST of helper";
+  const { w, allow, sent, out, again, went, says, cards } = await group(t, {
+    TOP: [() => step, () => help("send"), () => "Handed out."], A: [], B: [], HELP: [() => send(letter)], OTHER: [],
+  });
+  const { ref } = await w.start("WRITE_THE_REPORT");
+  const review = await allow(letter);
+  const helper = async () => (await w.adapter.subagents!.list(ref))[0]!;
+  // Batch lookup collects the handles before checking their parents. Pause that check without changing its result.
+  const across = async (change: () => Promise<void>) => {
+    const adapter = w.adapter, read = adapter.read.bind(adapter);
+    const entered = signal(), release = signal();
+    adapter.read = async run => {
+      adapter.read = read;
+      entered.resolve();
+      await release.promise;
+      return read(run);
+    };
+    const batch = adapter.subagents!.listForRuns!([ref]);
+    try { await entered.promise; await change(); }
+    finally { adapter.read = read; release.resolve(); }
+    return (await batch)[0]!.state;
+  };
+  await until(() => out.has(letter));
+  assert.equal((await helper()).state, "running");
+  const losing = await across(async () => {
+    out.get(letter)!();
+    await until(async () => (await helper()).state !== "running");
+  });
+  const original = (await helper()).child_run!;
+  const read = async () => {
+    const child = await helper();
+    assert.deepEqual(child.child_run, original);
+    const run = await w.adapter.readSession({ runtime_id: "prologue", session_id: original.session_id });
+    const chat = await w.adapter.subagents!.conversation!(ref, child.subagent_id);
+    return [run.latest_run?.phase, child.state, chat.child.state, chat.phase, !!chat.input_unavailable];
+  };
+  const before = await read();
+  // The helper has ended. Let its parent finish the last model call before assigning the next round its own script.
+  await w.ended(ref);
+  await w.restart(true);
+  const reopened = await read();
+  const retry = await w.adapter.subagents!.command!(ref, (await helper()).subagent_id, {
+    kind: "retry", source: "user-requested", child_run: original, request_id: "before-check",
+  }, { actor_id: OWNER.actor_id, execution: {} });
+  const next = await again("Too early");
+  assert.deepEqual([retry.state, await went(next), await went(next, "read-capability"), cards(), sent], ["not-applied", [PAUSED], ["completed"], [], [letter]]);
+  const checked = await across(async () => { await says(review, "not-happened"); });
+  const held = ["reconcile-required", "reconcile-required", "reconcile-required", "reconcile-required", true];
+  assert.deepEqual([before, reopened, await read()], [held, held, ["failed", "failed", "failed", "failed", false]]);
+  assert.deepEqual([losing, checked, sent], ["reconcile-required", "failed", [letter]]);
+});
+
 for (const who of ["a part", "a helper of a part"] as const) test(`S-agent-handout C-08 a letter of ${who} that nobody knows was sent holds what stands beside it, its helpers and the conversation above, until the person says; all of them read on, also after a restart`, { timeout: 120_000 }, async t => {
   const lost = signal(), helped = signal(), letter = () => send("LOST of A");
   let top = "";
@@ -85,10 +138,38 @@ test("S-agent-handout C-08 of two letters of the group nobody knows were sent, o
   await until(async () => (await w.parts()).length === 2 && (await Promise.all((await w.parts()).map(async ({ part_id }) => (await w.adapter.readSession({ runtime_id: "prologue", session_id: part_id })).unsettled_write))).every(Boolean));
   await until(async () => (await w.rounds()).at(-1)!.ended_at);
   assert.deepEqual(await went(await again("Too early")), [PAUSED]);
-  await says(one, "happened");
-  assert.deepEqual([await went(await again("Still too early")), cards()], [[PAUSED], []]);
-  await says(other, "not-happened");
-  const free = await again("At last");
+  // Both corrections have the same wall time as the round which saw neither. Only what a later round actually received counts.
+  const at = (await w.rounds()).at(-1)!.started_at;
+  const answer = async (id: string, outcome: "happened" | "not-happened") => {
+    t.mock.timers.enable({ apis: ["Date"], now: Date.parse(at) });
+    try { await says(id, outcome); } finally { t.mock.timers.reset(); }
+  };
+  const next = async (text: string, expected: string[]) => {
+    const start = t.mock.method(w.adapter, "start");
+    const ref = await again(text);
+    const input = start.mock.calls.find(call => call.arguments[0].session.session_id === w.session.session_id)!.arguments[0];
+    start.mock.restore();
+    const material = input.text_materials?.find(item => item.material_id === "handed-back");
+    const results: { title: string; writes?: { outcome: string }[] }[] = material ? JSON.parse(material.text).results : [];
+    assert.deepEqual(results.flatMap(item => (item.writes ?? []).map(write => item.title + " " + write.outcome)), expected);
+    return ref;
+  };
+  const aPart = (await w.parts()).find(item => item.title === "Figures A")!;
+  w.asks({ session_title: "A private follow-up" });
+  const personal = await w.start("Other work by the person", { runtime_id: "prologue", session_id: aPart.part_id });
+  await w.ended(personal.ref);
+  w.asks({});
+  assert.equal(w.adapter.collaboration!.boards!.handouts.session(aPart.part_id)!.title, "A private follow-up");
+  await answer(one, "happened");
+  await w.restart(true);
+  w.choose(false);
+  // The person can answer after the executor is turned off. The other outstanding write still holds the group.
+  assert.deepEqual([await went(await next("While the role is off", ["Figures A happened"])), cards()], [[PAUSED], []]);
+  w.choose(true);
+  await w.restart(true);
+  assert.deepEqual(await went(await next("Check again", [])), [PAUSED]);
+  await answer(other, "not-happened");
+  const free = await next("At last", ["Figures B not-happened"]);
   await allow("At last");
   assert.deepEqual([await went(free), sent.at(-1)], [["completed"], "At last"]);
 });
@@ -117,7 +198,7 @@ const PRESS: Turn[] = [() => call("surface-list", {}), body => call("surface-obs
 
 test("S-agent-handout C-08 a step on the panel is held as well while nobody knows whether a letter of a part was sent", { timeout: 120_000 }, async t => {
   const done: string[] = [], page = panel(done);
-  const { w, cards, allow, went, part } = await group(t, { TOP: [() => step, () => hand("A"), () => "Handed over."], A: [() => send("LOST of A")], B: [], HELP: [], OTHER: [] }, { surfaces: { driverFor: () => page, siteDecisions: () => [] } });
+  const { w, cards, allow, went, part } = await group(t, { TOP: [() => step, () => hand("A"), () => "Handed over."], A: [() => send("LOST of A")], B: [], HELP: [], OTHER: [] }, { surfaces: { driverFor: () => page } });
   await w.start("WRITE_THE_REPORT");
   await allow("LOST of A");
   await w.ended(await part("A"));
@@ -132,7 +213,7 @@ test("S-agent-handout C-08 whatever a round sends carries its round: a file, an 
   await withObservedSdk(t, import.meta.url, async sdk => {
     const done: string[] = [], page = panel(done);
     const { w } = await group(t, { TOP: [() => step, () => call("write", { path: "a.md", text: "A" }), () => send("A letter"), () => call("run-command", { executable: "sh", argv: ["-c", "echo ran > ran.txt"] }), () => help("the file"), () => note(w0.session_id), ...PRESS, () => hand("A"), () => "Done."],
-      A: [() => call("write", { path: "part.md", text: "Part" })], B: [], HELP: [() => call("write", { path: "helper.md", text: "Helper" })], OTHER: [] }, { also: ["session-send", "run-command"], surfaces: { driverFor: () => page, siteDecisions: () => [] } });
+      A: [() => call("write", { path: "part.md", text: "Part" })], B: [], HELP: [() => call("write", { path: "helper.md", text: "Helper" })], OTHER: [] }, { also: ["session-send", "run-command"], surfaces: { driverFor: () => page } });
     const w0 = await w.host.createSession("prologue", { ...OWNER, title: "Other", role_id: "editor" }, await w.authority());
     w.asks({ side_panel: true } as never);
     const { ref } = await w.start("WRITE_THE_REPORT");

@@ -1,12 +1,14 @@
+import { handedOver } from "@molis-ai/molis-work-service-permissions";
 import { type ActionCallContext, type ActionMetadata, actionReachesAudience, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { HostPluginCaller } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { isRecord } from "@molis-ai/molis-work-contracts/platform/json";
-import { capability, type EffectClass, type PermissionRevokedEvent, type PermissionScope, permissionScopeKey, type PermissionScopeKey, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
-import { AGENT_SIDE_PANEL_PERMISSION, pluginErrors, type PluginInstanceRecord, type PluginManifest, type PluginModelResult, type PluginModelSchemaOutput } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { capability, type EffectClass, type PermissionRevokedEvent, type PermissionScope, permissionScopeKey, type PermissionScopeKey, type UnifiedPermissionService, WORK_RECORDS_READ_PERMISSION } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { AGENT_SIDE_PANEL_PERMISSION, pluginErrors, type PluginInstanceRecord, type PluginManifest, type PluginModelResult, type PluginModelSchemaOutput, AGENT_RUN_PERMISSION, WORKSPACE_READ_PERMISSION } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { pluginSubjectKey } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
 import { PLUGIN_REVIEW_PERMISSION_PREFIX } from "@molis-ai/molis-work-contracts/platform/plugin-reviews";
 import { PLUGIN_CONTEXT_ITEM_IDS, pluginContextPermission } from "@molis-ai/molis-work-contracts/platform/plugin-context";
 import type { AgentQuestion, AgentQuestionProblem, InteractionRequestResult } from "@molis-ai/molis-work-contracts/services/agent-interaction";
+import { SESSIONS_HISTORY_PERMISSION } from "@molis-ai/molis-work-contracts/services/sessions";
 import { PROMPT_COMMANDS_READ_PERMISSION } from "@molis-ai/molis-work-contracts/services/prompt-commands";
 import { hostErrors, hostLog, readText } from "@molis-ai/molis-work-host-base";
 import { compileActionSchema } from "@molis-ai/molis-work-kernel";
@@ -125,7 +127,7 @@ export function verifiedCaller(caller: ActionCallContext): ActionCallContext {
  * the action is the Host's permission service, asked by the ActionService (`pluginPermits`, batch 113 P 0a), never the permission strings it
  * holds.
  */
-export function admitPluginCall(caller: ActionCallContext, _action: Pick<ActionMetadata, "effect" | "plugin" | "audiences" | "permissions">): void {
+export function admitPluginCall(caller: ActionCallContext): void {
   if (caller.audience !== "plugin" && !caller.host_plugin) return;
   issuedTo(caller);
 }
@@ -216,12 +218,6 @@ export function readHolders(home: string, installId: string | null): InstallHold
   }
 }
 
-/** The identities installed (state not `uninstalled`) in what was read, but for `without`. */
-export function installedIn(holders: readonly HeldInstall[], without?: InstallRef): Set<string> {
-  return new Set(holders.filter(held => held.record.state !== "uninstalled"
-    && !(without !== undefined && held.record.install_id === without.install_id && sameInstallScope(held.scope, without.scope))).map(held => held.record.install_id));
-}
-
 export const sameInstallScope = (a: InstallScope, b: InstallScope): boolean => a.kind === b.kind && (a.kind === "home" || (b.kind === "project" && a.project_id === b.project_id));
 
 /**
@@ -306,12 +302,13 @@ export function pluginModelValue(structured: PrologueStructuredRequest | undefin
  * request, made by the Host's entry and carried into every call the route makes), while that route runs. Host-only, never read from input
  * or written anywhere.
  */
-const pageCommands = new Map<string, string>();
+const pageCommands = new Map<string, { readonly plugin_id: string; readonly pressed: boolean }>();
 
-/** Notes that the request with this act came from this plugin's own page, until `end` is called. */
-export function notePageCommand(messageRef: string, pluginId: string): () => void {
-  pageCommands.set(messageRef, pluginId);
-  return () => { if (pageCommands.get(messageRef) === pluginId) pageCommands.delete(messageRef); };
+/** Notes that the request with this act came from this plugin's own page, and whether for a press the shell saw there, until `end` is called. */
+export function notePageCommand(messageRef: string, pluginId: string, pressed = false): () => void {
+  const noted = { plugin_id: pluginId, pressed };
+  pageCommands.set(messageRef, noted);
+  return () => { if (pageCommands.get(messageRef) === noted) pageCommands.delete(messageRef); };
 }
 
 /**
@@ -322,7 +319,16 @@ export function notePageCommand(messageRef: string, pluginId: string): () => voi
  * call (`commandFromPluginPage` in plugin-actions-client.ts, X1).
  */
 export function setOffByPluginPage(caller: Pick<ActionCallContext, "user_action">): string | undefined {
-  return caller.user_action ? pageCommands.get(caller.user_action.message_ref) : undefined;
+  return caller.user_action ? pageCommands.get(caller.user_action.message_ref)?.plugin_id : undefined;
+}
+
+/**
+ * The plugin on whose own page the person pressed for this call's request, as the shell proved it (the frame's interaction credential). It
+ * is their word for what a press alone may approve (`local_press`), and makes the call no more trusted anywhere else.
+ */
+export function pressedOnPluginPage(caller: Pick<ActionCallContext, "user_action">): string | undefined {
+  const noted = caller.user_action && pageCommands.get(caller.user_action.message_ref);
+  return noted?.pressed ? noted.plugin_id : undefined;
 }
 
 /**
@@ -441,7 +447,6 @@ function storedAllowsOrRefuse(allows: StoredServiceAllowsOf, permission: string)
   return current;
 }
 
-export const AGENT_RUN_PERMISSION = "agent:run";
 export const NOTIFICATIONS_WRITE_PERMISSION = "notifications:write";
 export const PLUGINS_READ_PERMISSION = "plugins:read";
 export const TERMINAL_RUN_PERMISSION = "terminal:run";
@@ -452,7 +457,8 @@ export const ACTIONS_DELEGATE_PERMISSION = "actions:delegate";
 /**
  * What a platform service does with the work it is asked to do (batch 113 P3): whether the Host's permission service lets a plugin through on its scope's default, or only on what the plugin holds.
  * `local_read` only looks at this computer (which of its declared command-line tools are installed) and runs nothing: it is asked as a read,
- * yet held like running a command, since what it sees is the machine rather than the space's work (12-05 review).
+ * yet held like running a command, since what it sees is the machine rather than the space's work (12-05 review). So is reading a project's
+ * whole work records, which hold what the person did there.
  */
 export type HostServiceEffect = "read" | "local_write" | "local_read" | "exec" | "external_send";
 
@@ -475,6 +481,8 @@ export const HOST_SERVICE_EFFECTS: Readonly<Record<string, HostServiceEffect>> =
   // The person's own command files in their home folder (~/.molis/commands, ~/.claude/commands): reading this computer itself, so only the
   // person's agreement lets a plugin read them (统筹 12-05 security review, 口径二十四「读这台电脑本身的不放开」).
   [PROMPT_COMMANDS_READ_PERMISSION]: "local_read",
+  // The whole project's work records (S-observation-records ⑭): kept in and read from the project it was agreed in, or the Home for a Home-wide package.
+  [WORK_RECORDS_READ_PERMISSION]: "local_read",
   "materials:fetch": "external_send", "connections:use": "external_send", "sources:read_repository": "external_send",
   "sources:pull_public_feed": "external_send", "sources:pull_query": "external_send", "sources:pull_connector": "external_send",
 };
@@ -507,6 +515,20 @@ export const isHeldEffect = (effect: HostServiceEffect | undefined): effect is "
 
 /** The effect class the permission service is asked with: looking at this computer is a read (its hold comes from `THIS_COMPUTER_SERVICES`). */
 export const serviceEffectClass = (effect: HostServiceEffect): "read" | "local_write" | "exec" | "external_send" => effect === "local_read" ? "read" : effect;
+
+/**
+ * What is the person's own rather than the plugins' in common: the files of the project's folders, the text of their conversations in other AI
+ * tools, originals they brought in, and their AI's allowance. A plugin has these only while its Manifest declares them, which the install sheet
+ * shows (user decisions, 2026-12-05 Q1 and 2026-12-27); what the plugins of a space keep stays open to each other by default (decision 70), an
+ * action of another plugin that works with a model included.
+ */
+export const DECLARED_SERVICES: ReadonlySet<string> = new Set([WORKSPACE_READ_PERMISSION, SESSIONS_HISTORY_PERMISSION, "materials:original", "model:invoke", AGENT_RUN_PERMISSION]);
+/**
+ * What a plugin declares to call this action: what it hands over and, of the Host's own actions, their AI's work. Another plugin's action that
+ * has that plugin's AI work is that plugin's to declare (decision 127 ④).
+ */
+export const declaredByCaller = (permissions: readonly string[], provider: { readonly plugin_id?: string }): readonly string[] =>
+  [...handedOver(permissions), ...(provider.plugin_id === undefined && permissions.includes(AGENT_RUN_PERMISSION) ? [AGENT_RUN_PERMISSION] : [])];
 
 /** Every service of the table a plugin uses only on a stored allow: the strings the install sheet's agreement is recorded for. */
 export const HELD_SERVICES: readonly string[] = Object.keys(HOST_SERVICE_EFFECTS).filter(permission => isHeldEffect(HOST_SERVICE_EFFECTS[permission]));

@@ -110,7 +110,7 @@ function portable(value: unknown, depth: number, projectId?: string): void {
   }
 }
 function record(value: unknown, keys: string[]): Record<string, unknown> {
-  if (!value || typeof value !== "object" || Array.isArray(value)) invalid("pages.error.sync_snapshot_object_required");
+  if (!isRecord(value)) invalid("pages.error.sync_snapshot_object_required");
   const row = value as Record<string, unknown>;
   if (Object.keys(row).some(key => !keys.includes(key)) || keys.some(key => !(key in row))) invalid("pages.error.sync_snapshot_fields_mismatch");
   return row;
@@ -293,7 +293,7 @@ function hasActiveRunningGeneration(db:PluginSyncBusinessDatabase):boolean{
 }
 
 /** The picture rows of the library sync reads and writes, through its own connection. A record carries its pictures whole. */
-const pictureSql=(db:PluginSyncBusinessDatabase):PagesSql=>({
+const pictureSql=(db:PluginSyncBusinessDatabase):Pick<PagesSql,"get"|"all"|"run">=>({
  get:(sql,parameters=[])=>db.prepare(sql).get(...parameters),
  all:(sql,parameters=[])=>db.prepare(sql).all(...parameters),
  run:(sql,parameters=[])=>db.prepare(sql).run(...parameters) as {changes:number|bigint},

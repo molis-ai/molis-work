@@ -1,6 +1,8 @@
+import { requestsOver } from "./fixtures/plugin-requests.js";
 import { feedContentActions, feedManifest } from "@molis-ai/molis-work-plugin-feed";
 import { publishingActions } from "@molis-ai/molis-work-contracts/services/placement";
 import { publishingProject } from "./fixtures/published-object.js";
+import { setServiceSwitch } from "./fixtures/runtime-grants.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -11,13 +13,15 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pageTextScript } from "./fixtures/page-text.js";
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
-import { MolisWorkLocalHost, molisWorkHostProjectReference, pluginSyncNamespace } from "@molis-ai/molis-work-app-local-host";
-import { ActionError, bindActionClient, type ActionCallContext, type ActionExecutionContext, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { molisWorkHostProjectReference, pluginSyncNamespace } from "@molis-ai/molis-work-app-local-host/testing";
+import { ActionError, bindActionClient, PERSONAL_SPACE_PROJECT_ID, type ActionCallContext, type ActionExecutionContext, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { capability, permissionSubjectOf } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { PluginDatabase, PluginDatabaseTransaction, PluginSqlRow, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { RISK_PLUGIN_ID, RISK_READ, RISK_WRITE, createRiskPlugin, riskActions, riskPresentationActions, riskReviewActions, riskSearchActions, toRiskReview, type RiskRecord, type RiskReview, type RiskStatusSet } from "@molis-ai/molis-work-plugin-risk";
 import { SEARCH_READ_PERMISSION } from "@molis-ai/molis-work-contracts/services/search";
-import { SCHEDULE_PLUGIN_ID, scheduleActions, scheduleManifest } from "@molis-ai/molis-work-plugin-schedule";
+import { weekly } from "./fixtures/schedule-bench.js";
+import { SCHEDULE_PLUGIN_ID, scheduleActions, scheduleManifest, type ScheduleItem } from "@molis-ai/molis-work-plugin-schedule";
 import { openSqliteConnection } from "@molis-ai/molis-work-storage";
 import { createIsolatedPluginHarness } from "@molis-ai/molis-work-test-kit";
 import { openPartitionLibraryDatabase } from "./fixtures/plugin-home-stores.js";
@@ -489,8 +493,29 @@ test("RISK-07 two concurrent schedule calls keep one task for the risk", { timeo
   assert.deepEqual(listed.items.map(item => item.id), [first.review.task_id]);
 });
 
+test("RISK-07 R-26 a time the person set about the same risk is theirs: a review is made beside it, and moving, closing and cancelling leave it as it was", { timeout: 60_000 }, async t => {
+  const { call, here } = await fixture(t);
+  const scheduler = person([...RISK_WRITE, "schedule:read", "schedule:write"], here.project_id);
+  const as = <O>(definition: { capability_id: string }, input: unknown) => call<O>(definition, input, scheduler);
+  const { risk } = await as<{ risk: RiskRecord }>(riskActions.create, { title: "供应商可能断供", statement: "只剩一家能供", impact: "high", likelihood: "medium" });
+  const mine = (await as<{ item: ScheduleItem }>(scheduleActions.create, { title: "每周看一眼", instructions: "看看供应商的消息", subject: { kind: "risk", id: risk.risk_id },
+    repeat: weekly([1]) })).item;
+  const asSet = async () => { const { title, instructions, repeat, state, set_by } = (await as<{ item: ScheduleItem }>(scheduleActions.get, { id: mine.id })).item; return { title, instructions, repeat, state, set_by }; };
+  const before = await asSet(), at = new Date(Date.now() + 3 * 86_400_000).toISOString();
+  assert.deepEqual([before.set_by, (await as<{ review: RiskReview | null }>(riskReviewActions.get, { risk_id: risk.risk_id })).review], [null, null], "it is not shown as the risk's review");
+  assert.deepEqual(await as(riskReviewActions.cancel, { risk_id: risk.risk_id }), { risk_id: risk.risk_id, cancelled: false });
+  const { review } = await as<{ review: RiskReview }>(riskReviewActions.schedule, { risk_id: risk.risk_id, at });
+  assert.notEqual(review.task_id, mine.id);
+  await as(riskReviewActions.schedule, { risk_id: risk.risk_id, at: new Date(Date.now() + 5 * 86_400_000).toISOString(), focus: "换一个角度" });
+  await as(riskActions.setStatus, { risk_id: risk.risk_id, status: "closed" });
+  assert.equal((await as<{ item: ScheduleItem }>(scheduleActions.get, { id: review.task_id })).item.state, "paused");
+  assert.deepEqual(await asSet(), before);
+  await as(riskReviewActions.cancel, { risk_id: risk.risk_id });
+  assert.deepEqual(await asSet(), before);
+});
+
 test("RISK-08 a review that found nothing new, one that failed, one at work and one paused before its time read as different states", () => {
-  const at = "2026-11-01T01:00:00.000Z", base = { id: "t", instructions: "看", run_at: at, next_at: null, state: "ended" as const, runs: [] };
+  const at = "2026-11-01T01:00:00.000Z", base = { id: "t", instructions: "看", set_by: null, run_at: at, next_at: null, state: "ended" as const, runs: [] };
   const run = (state: string, reply: string | null = null, due_at = at) => ({ due_at, state, work_id: "w1", reply });
   const quiet = toRiskReview({ ...base, runs: [run("succeeded", "没有变化。")] });
   assert.deepEqual([quiet.state, quiet.result, quiet.failed, quiet.work_id], ["done", { text: "没有变化。", at }, false, "w1"]);
@@ -515,7 +540,7 @@ test("RISK-07 isolated harness: cancel deletes the Schedule task and close pause
   const plugin = createRiskPlugin();
   db.exec(plugin.manifest.databases!.partition!.schema);
 
-  const sqlOf = (): PluginDatabaseTransaction => ({
+  const sqlOf = (): PluginDatabaseTransaction => ({ requests: requestsOver(db),
     get: (sql, params: readonly SQLInputValue[] = []) => (db.prepare(sql).get(...params) as PluginSqlRow | undefined) ?? null,
     all: (sql, params: readonly SQLInputValue[] = []) => db.prepare(sql).all(...params) as PluginSqlRow[],
     run: (sql, params: readonly SQLInputValue[] = []) => db.prepare(sql).run(...params),
@@ -532,6 +557,7 @@ test("RISK-07 isolated harness: cancel deletes the Schedule task and close pause
     },
   });
   const database: PluginDatabase = {
+    requests: requestsOver(db),
     get: (sql, params: readonly SQLInputValue[] = []) => (db.prepare(sql).get(...params) as PluginSqlRow | undefined) ?? null,
     all: (sql, params: readonly SQLInputValue[] = []) => db.prepare(sql).all(...params) as PluginSqlRow[],
     transaction: async (run, options) => {
@@ -548,7 +574,7 @@ test("RISK-07 isolated harness: cancel deletes the Schedule task and close pause
     },
   };
 
-  interface StubTask { kind: "task"; repeat: null; updated_at: string; operation: null; id: string; title: string; instructions: string; run_at: string | null; next_at: string | null; state: "on" | "paused"; subject: { kind: string; id: string } | null; runs: [] }
+  interface StubTask { kind: "task"; repeat: null; updated_at: string; operation: null; id: string; title: string; instructions: string; run_at: string | null; next_at: string | null; state: "on" | "paused"; subject: { kind: string; id: string } | null; set_by: string; runs: [] }
   const tasks = new Map<string, StubTask>();
   const deletedIds: string[] = [];
   let seq = 0;
@@ -600,7 +626,7 @@ test("RISK-07 isolated harness: cancel deletes the Schedule task and close pause
         view: scheduleView(scheduleActions.create),
         invoke: (raw) => {
           const input = raw as { title: string; instructions: string; at?: string; subject?: { kind: string; id: string } };
-          const item: StubTask = { kind: "task", repeat: null, updated_at: "2026-12-01T00:00:00.000Z", operation: null, id: `stub-task-${++seq}`, title: input.title, instructions: input.instructions, run_at: input.at ?? null, next_at: input.at ?? null, state: "on", subject: input.subject ?? null, runs: [] };
+          const item: StubTask = { kind: "task", repeat: null, updated_at: "2026-12-01T00:00:00.000Z", operation: null, id: `stub-task-${++seq}`, title: input.title, instructions: input.instructions, run_at: input.at ?? null, next_at: input.at ?? null, state: "on", subject: input.subject ?? null, set_by: RISK_PLUGIN_ID, runs: [] };
           tasks.set(item.id, item);
           return { item };
         },
@@ -630,6 +656,8 @@ test("RISK-07 isolated harness: cancel deletes the Schedule task and close pause
           makeView(riskActions.create),
           makeView(riskPresentationActions[0]),
           makeView(riskActions.setStatus),
+          // `setStatus` names it as its undo: as in the app, a plugin offers both or neither.
+          makeView(riskActions.restoreStatus),
           makeView(riskReviewActions.get),
           makeView(riskReviewActions.schedule),
           makeView(riskReviewActions.cancel),
@@ -793,13 +821,18 @@ test("a published risk resolves only still-published peers in this project and c
 });
 
 test("risk honors reader permissions and compares only the portable content of local links", async t => {
-  const { personal, publish, me } = await publishingProject(t, createRiskPlugin().manifest, feedManifest, scheduleManifest);
+  const { host, personal, publish, me } = await publishingProject(t, createRiskPlugin().manifest, feedManifest, scheduleManifest);
   const { risk } = await personal.invoke(riskActions.create, { title: "Capacity", statement: "Staffing", impact: "high", likelihood: "low" });
   const risk_id = risk.risk_id;
-  // Risk cannot read Feed on the person's behalf without an explicit feed:read grant.
+  // The person links their own Feed item through Risk, which only hands the read on (decision 127 ⑦), until they take `feed:read` back from it.
   const { subject } = await personal.invoke(feedContentActions.receive, { request_id: "delivery", title: "Update", body: "Private" });
+  const links = async () => (await personal.invoke(riskActions.get, { risk_id })).links.length;
+  await personal.invoke(riskActions.addLink, { risk_id, subject });
+  assert.equal(await links(), 1);
+  await personal.invoke(riskActions.removeLink, { risk_id, subject });
+  await setServiceSwitch(host.permissions!.service, builtinPluginUuid("risk"), PERSONAL_SPACE_PROJECT_ID, "feed:read", false);
   await assert.rejects(personal.invoke(riskActions.addLink, { risk_id, subject }), { code: "actions.plugin_permission" });
-  assert.deepEqual((await personal.invoke(riskActions.get, { risk_id })).links, []);
+  assert.equal(await links(), 0);
 
   // Schedule allows this lookup, but its tasks have no publication of their own.
   const review = async (title: string) => {
@@ -826,7 +859,7 @@ test("Wave 2C Risk: starts cleanly without services.fixedVersions and degrades g
   t.after(() => db.close());
   const plugin = createRiskPlugin();
   db.exec(plugin.manifest.databases!.partition!.schema);
-  const sqlOf = (): PluginDatabaseTransaction => ({
+  const sqlOf = (): PluginDatabaseTransaction => ({ requests: requestsOver(db),
     get: (sql, params: readonly SQLInputValue[] = []) => (db.prepare(sql).get(...params) as PluginSqlRow | undefined) ?? null,
     all: (sql, params: readonly SQLInputValue[] = []) => db.prepare(sql).all(...params) as PluginSqlRow[],
     run: (sql, params: readonly SQLInputValue[] = []) => db.prepare(sql).run(...params),
@@ -843,6 +876,7 @@ test("Wave 2C Risk: starts cleanly without services.fixedVersions and degrades g
     },
   });
   const database: PluginDatabase = {
+    requests: requestsOver(db),
     get: (sql, params: readonly SQLInputValue[] = []) => (db.prepare(sql).get(...params) as PluginSqlRow | undefined) ?? null,
     all: (sql, params: readonly SQLInputValue[] = []) => db.prepare(sql).all(...params) as PluginSqlRow[],
     transaction: async (run, options) => {

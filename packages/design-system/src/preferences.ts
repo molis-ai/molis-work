@@ -1,7 +1,3 @@
-/** Public Molis Work theme and visual foundation owned by the Design System package. */
-export type MolisWorkTheme = "light" | "dark" | "system";
-export type MolisWorkDensity = "standard" | "compact";
-export type MolisWorkTerminalTheme = "auto" | "light" | "dark";
 
 export const MOLIS_WORK_THEME_STORAGE_KEY = "molis-work:theme";
 export const MOLIS_WORK_DENSITY_STORAGE_KEY = "molis-work:density";
@@ -35,7 +31,7 @@ export const THEME_BOOTSTRAP_SCRIPT = `
   document.documentElement.dataset.resolvedTerminalTheme = terminalTheme === "auto" ? resolvedTheme : terminalTheme;
 })();`;
 
-export const VISUAL_FOUNDATION_CLIENT_SCRIPT = `
+export const DEVICE_PREFERENCES_CLIENT_SCRIPT = `
 (() => {
   const boundKey = Symbol.for("molis-work:preferences-bound");
   if (document[boundKey]) {

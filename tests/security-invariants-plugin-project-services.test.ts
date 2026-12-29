@@ -13,7 +13,7 @@ import {
   type PluginDatabaseTransaction, type PluginDefinition, type PluginHostServices, type PluginManifest,
 } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { attentionEntries, parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
-import { createHostPermissions, createPluginPlatform, DEMO_PROJECT_ID, hostEnabledPlugins, LocalProjectDatabase, partitionPluginScope, servicePermission } from "@molis-ai/molis-work-app-local-host";
+import { createHostPermissions, createPluginPlatform, DEMO_PROJECT_ID, hostEnabledPlugins, LocalProjectDatabase, partitionPluginScope, servicePermission } from "@molis-ai/molis-work-app-local-host/testing";
 import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { createInboxContentHandlers, inboxManifest } from "@molis-ai/molis-work-plugin-inbox";
@@ -276,7 +276,8 @@ const outcomeOf = (promise: Promise<unknown>) => promise.then(() => "written" as
 const subjectOf = (item: ReturnType<typeof probe>, id: string) => ({ owner_plugin_uuid: item.id, subject_type: "goal_decision" as const, subject_id: id });
 const createdOf = (item: ReturnType<typeof probe>) => item.gate.value as { entry: AttentionOwnedEntry; created: boolean };
 /** The owner's row as the platform's read gives it, without the handling or project/owner envelope the read lays over it. */
-const ownedPart = ({ project_id: _project, owner_plugin_uuid: _owner, owner_status: _status, handling: _handling, object_kind, ...entry }: PluginAttentionEntryRecord) => {
+const ownedPart = ({ project_id: _project, owner_plugin_uuid: _owner, owner_status: _status, handling: _handling, object_kind, asks, ...entry }: PluginAttentionEntryRecord) => {
+  assert.equal(asks, "needs_decision", "and what it asks of the person, by the owner's declaration");
   assert.equal(object_kind, "goal", "the platform projects the goal kind declared by the owner");
   return entry;
 };
@@ -656,14 +657,14 @@ test("S-68 a Manifest declares attention subjects only with attention:write, in 
   assert.deepEqual(parse([A_WRITE], { subjects: [own] }).attention?.subjects[0], own);
   assert.throws(() => parse([], { subjects: [own] }), declarationRefusal(/attention:write/));
   // Batch 44 C8: the platform keeps no list of types; a bare name, a type with no reason, or a reason that asks something else is refused.
-  assert.throws(() => parse([A_WRITE], { subjects: ["goal_decision"] }), declarationRefusal(/type、object_kind/));
-  assert.throws(() => parse([A_WRITE], { subjects: [{ ...own, reasons: [] }] }), declarationRefusal(/至少要声明一个 reason/));
-  assert.throws(() => parse([A_WRITE], { subjects: [{ ...own, reasons: [{ id: "goal_decision", attention: "urgent" }] }] }), declarationRefusal(/attention 只能是/));
-  assert.throws(() => parse([A_WRITE], { subjects: [{ ...own, reasons: [{ id: "goal_decision" }, { id: "goal_decision" }] }] }), declarationRefusal(/reason 重复/));
-  assert.throws(() => parse([A_WRITE], { subjects: [own, own] }), declarationRefusal(/重复/));
-  assert.throws(() => parse([A_WRITE], { subjects: [own, { ...own, type: "another" }] }), declarationRefusal(/同一个 object_kind/));
-  assert.throws(() => parse([A_WRITE], { subjects: [] }), declarationRefusal(/至少/));
-  assert.throws(() => parse([A_WRITE], { subjects: [own], other: 1 }), declarationRefusal(/不认/));
+  assert.throws(() => parse([A_WRITE], { subjects: ["goal_decision"] }), declarationRefusal(/type, object_kind/));
+  assert.throws(() => parse([A_WRITE], { subjects: [{ ...own, reasons: [] }] }), declarationRefusal(/must declare at least one reason/));
+  assert.throws(() => parse([A_WRITE], { subjects: [{ ...own, reasons: [{ id: "goal_decision", attention: "urgent" }] }] }), declarationRefusal(/attention must be one of/));
+  assert.throws(() => parse([A_WRITE], { subjects: [{ ...own, reasons: [{ id: "goal_decision" }, { id: "goal_decision" }] }] }), declarationRefusal(/reason is repeated/));
+  assert.throws(() => parse([A_WRITE], { subjects: [own, own] }), declarationRefusal(/repeated/));
+  assert.throws(() => parse([A_WRITE], { subjects: [own, { ...own, type: "another" }] }), declarationRefusal(/the same object_kind/));
+  assert.throws(() => parse([A_WRITE], { subjects: [] }), declarationRefusal(/at least/));
+  assert.throws(() => parse([A_WRITE], { subjects: [own], other: 1 }), declarationRefusal(/does not accept/));
 });
 
 // RAC-280

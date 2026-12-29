@@ -4,14 +4,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { setImmediate } from "node:timers/promises";
-import { LocalProjectDatabase, pluginPagesFor } from "@molis-ai/molis-work-app-local-host";
+import { LocalProjectDatabase, pluginPagesFor } from "@molis-ai/molis-work-app-local-host/testing";
+import { portableConfigProblem } from "@molis-ai/molis-work-sync-journal";
 import type { ReplicaDatabase } from "@molis-ai/molis-work-contracts/platform/plugin-registration";
 import type { ShellEventFrame } from "@molis-ai/molis-work-contracts/platform/shell-events";
 import { SURFACES_PROVIDER_ID, type HomeLayout, type HomeLayoutState } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import {
-  createHomeCustomPages, createHomeLayouts, HOME_CUSTOM_PAGES_JOURNAL, HOME_CUSTOM_PAGES_SCHEMA_SQL, HOME_LAYOUT_JOURNAL,
-  homeCustomPageOwner, homeLayoutOwner, homeLayoutRowOverridesAsCorrections,
-  type HomeCustomPageAsset,
+  createHomeLayouts, HOME_LAYOUT_JOURNAL, homeLayoutOwner, homeLayoutRowOverridesAsCorrections,
 } from "@molis-ai/molis-work-service-surfaces";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 
@@ -22,10 +21,10 @@ import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 const now = () => "2026-12-06T00:00:00.000Z";
 const active = { beforeEffect: async () => undefined, current: () => undefined };
 const arranged: HomeLayout = { blocks: [
-  { kind: "platform", block: "next", count: 5 },
-  { kind: "plugin", plugin_id: "a7d1c0de-0000-4000-8000-000000000001", form: "card", count: 2 },
-  { kind: "text", block_id: "week", title: "本周重点", body: "<b>先交周报</b>" },
-  { kind: "platform", block: "since", hidden: true },
+  { id: "platform:lede", kind: "platform", block: "lede", count: 5 },
+  { id: "cards", width: 3, kind: "plugin", plugin_id: "a7d1c0de-0000-4000-8000-000000000001", form: "card", count: 2 },
+  { id: "week", name: "本周重点", tinted: true, kind: "text", body: "<b>先交周报</b>" },
+  { id: "platform:since", hidden: true, kind: "platform", block: "since" },
 ] };
 const moved: HomeLayout = { blocks: [arranged.blocks[1]!, arranged.blocks[0]!] };
 
@@ -41,8 +40,8 @@ test("HOME-L1 a saved layout is in effect at once; undo goes back one step and a
     const mine = createHomeLayouts(first.db, { actor_id: "first" });
     assert.deepEqual(mine.read(), { layout: null, can_undo: false });
     assert.deepEqual(await mine.undo(active, now), { layout: null, can_undo: false }, "with nothing to go back to an undo changes nothing");
-    assert.deepEqual(await mine.save(arranged, active, now), { layout: arranged, can_undo: true });
-    assert.deepEqual(await mine.save(moved, active, now), { layout: moved, can_undo: true });
+    assert.deepEqual(await mine.save({ layout: arranged }, active, now), { layout: arranged, can_undo: true });
+    assert.deepEqual(await mine.save({ layout: moved }, active, now), { layout: moved, can_undo: true });
     assert.deepEqual(await mine.undo(active, now), { layout: arranged, can_undo: true }, "undo is the arrangement before the last change");
     assert.deepEqual(await mine.undo(active, now), { layout: moved, can_undo: true }, "pressed again it comes forward to where it was");
     assert.deepEqual(await mine.reset(active, now), { layout: null, can_undo: true });
@@ -54,28 +53,30 @@ test("HOME-L1 a saved layout is in effect at once; undo goes back one step and a
   } finally { close(); }
 });
 
-test("HOME-L2 a layout is checked for its shape only: a block named twice or a count below one is not a layout; any number of blocks is", async () => {
+test("HOME-L2 a layout is checked for its shape only: a block id used twice or a count below one is not a layout; any number of blocks is", async () => {
   const { first, close } = databases();
   try {
     const mine = createHomeLayouts(first.db, { actor_id: "first" });
-    await assert.rejects(mine.save({ blocks: [
-      { kind: "platform", block: "next" }, { kind: "platform", block: "next", hidden: true },
-    ] }, active, now), { code: "actions.input_invalid", text_key: "workbench.surfaces.error.duplicate-block" });
+    await assert.rejects(mine.save({ layout: { blocks: [
+      { id: "a", kind: "platform", block: "since" }, { id: "a", kind: "text", body: "" },
+    ] } }, active, now), { code: "actions.input_invalid", text_key: "workbench.surfaces.error.duplicate-block" });
     for (const layout of [
-      { blocks: [{ kind: "plugin", plugin_id: "p", count: 0 }] },
-      { blocks: [{ kind: "text", block_id: "t", title: "x" }] },
-    ]) await assert.rejects(mine.save(layout as HomeLayout, active, now), { code: "actions.input_invalid" });
+      { blocks: [{ id: "p", kind: "plugin", plugin_id: "p", count: 0 }] }, { blocks: [{ id: "t", kind: "text" }] }, { blocks: [{ kind: "text", body: "" }] }, { blocks: [{ id: "t", width: 5, kind: "text", body: "" }] },
+    ]) await assert.rejects(mine.save({ layout: layout as HomeLayout }, active, now), { code: "actions.input_invalid" });
     assert.deepEqual(mine.read(), { layout: null, can_undo: false }, "a refused save changes nothing");
-    const many: HomeLayout = { blocks: Array.from({ length: 60 }, (_, index) => ({ kind: "text" as const, block_id: "t" + index, title: "", body: "" })) };
-    assert.equal((await mine.save(many, active, now)).layout?.blocks.length, 60);
+    const many: HomeLayout = { blocks: Array.from({ length: 60 }, (_, index) => ({ id: "t" + index, kind: "text" as const, body: "" })) };
+    assert.equal((await mine.save({ layout: many }, active, now)).layout?.blocks.length, 60);
+    // The same table can stand on the page twice, drawn two ways.
+    const twice: HomeLayout = { blocks: (["columns", "share"] as const).map(look => ({ id: look, width: 3 as const, kind: "figure" as const, plugin_id: "p", block_id: "tally", subject: { kind: "dataset", id: "d" }, look })) };
+    assert.deepEqual((await mine.save({ layout: twice }, active, now)).layout, twice);
   } finally { close(); }
 });
 
 test("HOME-L3 the sync of one person's devices reads only that person's row and replaces only that row", async () => {
   const { first, close } = databases();
   try {
-    await createHomeLayouts(first.db, { actor_id: "first" }).save(arranged, active, now);
-    await createHomeLayouts(first.db, { actor_id: "second" }).save(moved, active, now);
+    await createHomeLayouts(first.db, { actor_id: "first" }).save({ layout: arranged }, active, now);
+    await createHomeLayouts(first.db, { actor_id: "second" }).save({ layout: moved }, active, now);
     const db = first.db as unknown as ReplicaDatabase, key = JSON.stringify(["project-a", HOME_LAYOUT_JOURNAL, "project-a"]);
     const owner = homeLayoutOwner(db, "project-a", "first");
     assert.deepEqual(owner.read(), { layout: arranged, previous: { layout: null }, updated_at: now() });
@@ -87,7 +88,10 @@ test("HOME-L3 the sync of one person's devices reads only that person's row and 
     owner.apply(key, null);
     assert.deepEqual(createHomeLayouts(first.db, { actor_id: "first" }).read(), { layout: null, can_undo: false });
     assert.deepEqual(homeLayoutOwner(db, "project-a", "second").read()?.layout, moved, "the other person's row is untouched");
-    assert.throws(() => owner.apply(key, { layout: { blocks: [{ kind: "plugin" }] }, updated_at: now() }), { code: "actions.input_invalid" });
+    // Words the person wrote travel as they are: a slash in them is no path, and a path into this computer still stays here.
+    const saying = (body: string) => portableConfigProblem({ layout: { blocks: [{ id: "note", kind: "text", body }] } }, undefined, owner.kind);
+    assert.deepEqual(["会议室 A /B 都可以", "输入 /goal 开始", "看 /Users/me/plan"].map(saying), [null, null, "path"]);
+    assert.throws(() => owner.apply(key, { layout: { blocks: [{ id: "x", kind: "plugin" }] }, updated_at: now() }), { code: "actions.input_invalid" });
   } finally { close(); }
 });
 
@@ -111,7 +115,7 @@ test("HOME-L4 the home read carries the person's layout, and the page saves, und
   assert.deepEqual(await post({ layout: { change: "read" } }), { layout: arranged, can_undo: true });
   await setImmediate();
   const before = told.length;
-  await post({ layout: { change: "save", layout: { blocks: [{ kind: "plugin", plugin_id: "p", count: 0 }] } } }, 400);
+  await post({ layout: { change: "save", layout: { blocks: [{ id: "p", kind: "plugin", plugin_id: "p", count: 0 }] } } }, 400);
   await post({ layout: { change: "move" } }, 400);
   await setImmediate();
   assert.ok(before > 0, "a home open elsewhere is told that the arrangement was written");
@@ -125,18 +129,18 @@ test("HOME-CUT1B row_overrides fold per-item home corrections into home_layouts 
     const mine = createHomeLayouts(first.db, { actor_id: "first" });
     const subject = { kind: "todo", id: "t-1" };
     const withHidden: HomeLayout = {
-      blocks: [{ kind: "platform", block: "next" }],
+      blocks: [{ id: "platform:since", kind: "platform", block: "since" }],
       row_overrides: [{ subject, hidden: true }],
     };
-    const saved = await mine.save(withHidden, active, now);
+    const saved = await mine.save({ layout: withHidden }, active, now);
     assert.deepEqual(homeLayoutRowOverridesAsCorrections(saved.layout), [
       { subject, correction: "remove", form: null, position: null },
     ]);
     const withForm: HomeLayout = {
-      blocks: [{ kind: "platform", block: "next" }],
+      blocks: [{ id: "platform:since", kind: "platform", block: "since" }],
       row_overrides: [{ subject, hidden: true, form: "card" }],
     };
-    await mine.save(withForm, active, now);
+    await mine.save({ layout: withForm }, active, now);
     assert.deepEqual(homeLayoutRowOverridesAsCorrections(mine.read().layout), [
       { subject, correction: "remove", form: null, position: null },
       { subject, correction: "form", form: "card", position: null },
@@ -146,55 +150,58 @@ test("HOME-CUT1B row_overrides fold per-item home corrections into home_layouts 
     assert.deepEqual(homeLayoutRowOverridesAsCorrections(undone.layout), [
       { subject, correction: "remove", form: null, position: null },
     ]);
-    // Per-actor replication preserves row_overrides and custom_page blocks.
+    // Per-actor replication preserves row_overrides.
     const extended: HomeLayout = {
       blocks: [
-        { kind: "custom_page", block_id: "cb-1", asset_id: "asset-1", title: "Weekly board" },
-        { kind: "platform", block: "next" },
+        { id: "platform:since", kind: "platform", block: "since" },
       ],
       row_overrides: [{ subject, form: "card", pinned_position: 0 }],
     };
-    await mine.save(extended, active, now);
+    await mine.save({ layout: extended }, active, now);
     const db = first.db as unknown as ReplicaDatabase;
     const owner = homeLayoutOwner(db, "project-a", "first");
     assert.deepEqual(owner.read()?.layout, extended);
     // Rejects duplicate row_override subjects.
     await assert.rejects(
-      mine.save({ blocks: [], row_overrides: [{ subject, hidden: true }, { subject, form: "card" }] }, active, now),
+      mine.save({ layout: { blocks: [], row_overrides: [{ subject, hidden: true }, { subject, form: "card" }] } }, active, now),
       { code: "actions.input_invalid" },
     );
   } finally { close(); }
 });
 
-test("HOME-CUT2 custom page block assets isolate per actor (C-11) and sync per actor (C-12)", async () => {
+test("a block this version does not know is carried as it came, moved and put away by the person, and never lost to an older device", async () => {
   const { first, close } = databases();
   try {
-    first.db.exec(HOME_CUSTOM_PAGES_SCHEMA_SQL);
-    const alice = createHomeCustomPages(first.db, { actor_id: "alice" });
-    const bob = createHomeCustomPages(first.db, { actor_id: "bob" });
-    const saved = await alice.save({
-      asset_id: "board-1",
-      title: "Sprint Board",
-      html: '<div id="app">Hello</div><iframe src="https://evil.example"></iframe><script>alert(1)</script>',
-      css: "#app { color: var(--ink); }",
-      js: 'window.molisCustomBlock.onRefresh(() => {});',
-    }, active, now);
-    assert.equal(saved.asset_id, "board-1");
-    assert.equal(bob.read("board-1"), null, "C-11: another actor in the same project cannot read alice's custom block");
-    assert.equal(alice.list().length, 1);
+    const mine = createHomeLayouts(first.db, { actor_id: "first" }), db = first.db as unknown as ReplicaDatabase, owner = homeLayoutOwner(db, "project-a", "first");
+    const key = JSON.stringify(["project-a", HOME_LAYOUT_JOURNAL, "project-a"]), later = { id: "later", kind: "hologram", depth: 3 }, unknownPart = { id: "platform:mood", kind: "platform", block: "mood" };
+    owner.apply(key, { layout: { blocks: [later, { id: "t", kind: "text", body: "x" }, unknownPart] }, updated_at: now() });
+    const read = mine.read().layout!;
+    assert.deepEqual(read.blocks.map(block => block.kind), ["kept", "text", "kept"]);
+    await mine.save({ layout: { blocks: [read.blocks[1]!, { ...read.blocks[0]!, hidden: true }, read.blocks[2]!] } }, active, now);
+    assert.deepEqual((owner.read()!.layout as { blocks: unknown[] }).blocks, [{ id: "t", kind: "text", body: "x" }, { ...later, hidden: true }, unknownPart]);
+  } finally { close(); }
+});
 
-    const db = first.db as unknown as ReplicaDatabase;
-    const key = JSON.stringify(["project-a", HOME_CUSTOM_PAGES_JOURNAL, "project-a"]);
-    const aliceSync = homeCustomPageOwner(db, "project-a", "alice");
-    const bobSync = homeCustomPageOwner(db, "project-a", "bob");
-    assert.deepEqual(aliceSync.read(), [saved]);
-    assert.equal(bobSync.read(), null);
-    const remote: HomeCustomPageAsset[] = [{ ...saved, title: "Updated Board", updated_at: "2026-12-06T02:00:00.000Z" }];
-    aliceSync.apply(key, remote);
-    assert.equal(alice.read("board-1")?.title, "Updated Board");
-    assert.equal(bob.read("board-1"), null);
-
-    await alice.remove("board-1", active);
-    assert.equal(alice.read("board-1"), null);
+test("the person's own content is written with the arrangement that shows it, comes back with an undo, and is gone when neither arrangement shows it", async () => {
+  const { first, close } = databases();
+  try {
+    const mine = createHomeLayouts(first.db, { actor_id: "first" }), other = createHomeLayouts(first.db, { actor_id: "second" });
+    const page = (html: string) => ({ kind: "page" as const, html, css: "", js: "", asked: "画一张路线图" });
+    const showing = (piece_id: string): HomeLayout => ({ blocks: [{ id: "map", kind: "piece", piece_id }] });
+    await mine.save({ layout: showing("one"), pieces: [{ piece_id: "one", content: page("<p>1</p>") }] }, active, now);
+    await mine.save({ layout: showing("two"), pieces: [{ piece_id: "two", content: page("<p>2</p>") }] }, active, now);
+    const undone = await mine.undo(active, now), shown = undone.layout!.blocks[0]!;
+    assert.deepEqual(mine.piece(shown.kind === "piece" ? shown.piece_id : "")?.content, page("<p>1</p>"), "one step back brings the content back with the place");
+    assert.equal(other.piece("one"), null, "C-11: it is the person's own");
+    for (const save of [{ layout: showing("nowhere") }, { layout: { blocks: [] }, pieces: [{ piece_id: "stray", content: page("") }] }, { layout: showing("one"), pieces: [{ piece_id: "one", content: page("<p>changed</p>") }] }]) {
+      await assert.rejects(mine.save(save, active, now), { code: "actions.input_invalid" });
+    }
+    assert.deepEqual(mine.pieces().map(piece => piece.piece_id), ["one", "two"], "a refused save writes nothing");
+    await mine.save({ layout: showing("one"), pieces: [{ piece_id: "one", content: page("<p>1</p>") }] }, active, now);
+    assert.equal(mine.pieces().length, 2, "the same save sent again after a lost answer is the same save");
+    await mine.save({ layout: { blocks: [] } }, active, now);
+    assert.deepEqual(mine.pieces().map(piece => piece.piece_id), ["one"]);
+    await mine.save({ layout: { blocks: [{ id: "t", kind: "text", body: "" }] } }, active, now);
+    assert.deepEqual(mine.pieces(), []);
   } finally { close(); }
 });

@@ -13,10 +13,14 @@ import type { ActionDefinition } from "@molis-ai/molis-work-contracts/platform/a
 // Host's text context installed, as a running Host has it.
 installHostUiText();
 import { inspectActionDeclarations } from "@molis-ai/molis-work-plugin-sdk";
-import { installHostUiText, LocalHost } from "@molis-ai/molis-work-app-local-host";
-import { AssistantStore } from "@molis-ai/molis-work-app-local-host";
-import { AssistantService } from "@molis-ai/molis-work-app-local-host";
-import { actionKey, assistantRoundActions } from "../apps/local-host/dist/assistant/assistant-round-actions.js";
+import { installHostUiText } from "@molis-ai/molis-work-app-local-host";
+import { LocalHost } from "@molis-ai/molis-work-app-local-host/testing";
+import { AssistantStore } from "@molis-ai/molis-work-app-local-host/testing";
+import { AssistantService } from "@molis-ai/molis-work-app-local-host/testing";
+import { assistantRoundActions } from "../horizontal/assistant/dist/assistant-round-actions.js";
+import { actionKey } from "../horizontal/assistant/dist/change-undos.js";
+import { capabilityStepReader } from "../apps/local-host/dist/action-words.js";
+import { pageText } from "./fixtures/page-text.js";
 import { observeRoundCatalog, roundMaterial, roundParts, roundSourceTexts } from "./fixtures/round-parts.js";
 import { answeringTitles } from "./fixtures/background-calls.js";
 import { inAssistantPage } from "./fixtures/assistant-saved-text.js";
@@ -125,7 +129,7 @@ test("a change that can be undone runs when asked without a confirmation, and th
     await assert.rejects(service.outcomes.undo(sent.work.work_id, done.undoable![0]!.undo_id), { code: "assistant.state", text_key: "workbench.assistant.error.undone" });
     // What became of a change stays with the round that made it, however many come after.
     const kept = store.undos("web-user", sent.work.work_id)[0]!;
-    for (let n = 0; n < 12; n++) store.saveUndo("web-user", { ...kept, undo_id: `later-${n}`, state: "available" });
+    for (let n = 0; n < 12; n++) store.saveUndo(store.get("web-user", sent.work.work_id), { ...kept, undo_id: `later-${n}`, state: "available" });
     assert.deepEqual((await service.read(sent.work.work_id)).undoable!.slice(0, 1).map(item => [item.undo_id, item.state]), [[kept.undo_id, "undone"]]);
     // The next round of the work hears it was taken back, once.
     await service.send({ text: "好", request_id: "undo-send-1b", work_id: sent.work.work_id }, {});
@@ -194,22 +198,45 @@ async function undoFixture(t: import("node:test").TestContext, script: Array<(bo
     requests.push(body);
     return (script[turn++] ?? (() => reply()))(JSON.parse(body));
   }));
-  const flags = { model: true };
+  const flags = { model: true }, wordReads: string[] = [];
   const queue = new AgentReviewQueue({ permissions: testPermissionService() }), host = new AgentHost({ prompts: declaredPrompts, reviews: queue });
   const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "system.assistant-undo-test", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
     modelConfiguration: async () => flags.model ? { protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" } : null, resolveCredential: () => "fixture-only" });
   host.register(adapter);
   const store = new AssistantStore(new DatabaseSync(":memory:"));
   const service: AssistantService = new AssistantService(store, { personalSpace, host: async () => host,
+    stepWords: async work => { wordReads.push(work.work_id); return capabilityStepReader({ homeDirectory: home }); },
     authority: async work => assistantRoundActions(local, work, () => store.disabledActions("web-user"), undefined, (view, input, output) => service.outcomes.recordResult(work, view, input, output),
       undefined, undefined, undefined, () => store.confirmAlways("web-user")),
     scopeActions: async () => ({ discover: async () => local.actionClient(project).discover({ actor_id: "web-user", project_id: "project", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["notes:write"] }),
       invoke: async (action, input) => local.actionClient(project).invoke({ actor_id: "web-user", project_id: "project", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["notes:write"] }, action, input) }),
     projectTitle: async () => "Fixture project", timeZone: "Asia/Shanghai" }, "web-user");
   const noteAdded = () => reply({ name: "change-reversible", input: { capability_id: "fixture.notes.add", provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff", input: { text: "周三前交方案" } } });
-  return { service, store, host, requests, flags, removes, project, notes, noteAdded,
+  return { service, store, host, requests, flags, removes, project, notes, noteAdded, wordReads,
     close: async () => { unregister(); service.continuations.close(); await adapter.close(); await local.close(); notes.close(); await rm(home, { recursive: true, force: true }); } };
 }
+
+test("an assistant snapshot resolves a round and its changes in the same project and language once", async t => {
+  const f = await undoFixture(t, [() => reply()]);
+  try {
+    const { work: { work_id } } = await f.service.send({ text: "Show changes", request_id: "undo-title" }, { project_ref: f.project });
+    await until(async () => (await f.service.read(work_id)).work.state === "completed", "round");
+    const work = f.store.get("web-user", work_id);
+    for (const id of ["a", "b"]) {
+      f.service.outcomes.recordResult(work, { ...add, availability: { available: true },
+        provider: { kind: "system", provider_id: "system.notes", title: "Notes", title_text: { owner: "workbench", key: "workbench.provider.action-usages" } },
+        action: { ...add.action, title_text: { key: "workbench.capability-library.system-assistant-panel--assistant-panel-send.title" } } }, { text: id }, { note: { id } });
+    }
+    for (const lang of ["zh", "en", "ja"] as const) {
+      f.wordReads.length = 0;
+      const result = await inAssistantPage(lang, () => f.service.read(work_id));
+      const say = pageText(lang), title = say("workbench.provider.action-usages") + " · " + say("workbench.capability-library.system-assistant-panel--assistant-panel-send.title");
+      assert.deepEqual(result.undoable?.map(item => item.title), [title, title]);
+      assert.deepEqual(f.wordReads, [work_id]);
+      assert.ok(!("undoTitles" in result));
+    }
+  } finally { await f.close(); }
+});
 
 test("W2-18-JOB-03: a round that could not start has told the next one nothing: undone changes, ended background work and settled changes are still to be told", { timeout: 60_000 }, async t => {
   const f = await undoFixture(t, [() => f.noteAdded(), () => reply(undefined, "记下了。"), () => reply(undefined, "好的。"), () => reply(undefined, "好的。")]);
@@ -280,6 +307,7 @@ test("two undo requests at once run the owner's undo once and agree on the outco
     const running = f.service.outcomes.undo(workId, fresh.undo_id);
     f.service.outcomes.recordResult(work, view, { note_id: "note-gone" }, { removed: true });
     const settled = await running;
+    assert.deepEqual(f.removes, ["note-1"], "the round spent the undo while opening the action, before a second removal could be sent");
     assert.deepEqual(settled.undoable!.find(undo => undo.undo_id === fresh.undo_id)!.state, "undone", "the owner's later 'not found' did not turn a spent undo into a failed one");
     // A genuine failure is still a failure, and can be tried again.
     f.service.outcomes.recordResult(work, { ...add, provider: { provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff", kind: "plugin", title: "Notes" }, availability: { available: true } } as never, { text: "y" }, { note: { id: "note-gone-2" } });

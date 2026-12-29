@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { ActionError, PERSONAL_SPACE_PROJECT_ID, bindActionClient, presentActionResult, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentMcpLibrary } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { actionCardView, draftActionCard, runActionCard, type ActionCard, type ActionCardPorts } from "@molis-ai/molis-work-plugin-sdk";
-import { assistantCardHtml } from "@molis-ai/molis-work-app-local-host";
+import { assistantCardHtml } from "@molis-ai/molis-work-app-local-host/testing";
 import {
   connectorMcpResourceCapabilityId, createConnectorMcpDirectory, createExternalMcpDirectory, EXTERNAL_MCP_PERMISSION, isMcpToolCapability,
   withConnectorConnections,
@@ -647,4 +647,54 @@ test("62-1A: revoking an active remembered MCP grant with explicit expired: fals
   }
   await projectClient.invoke(relayedCaller(), resourceRef, { uri: "doc://1" });
   assert.equal(readCalled, 1, "resources.read uses resolved localHost.permissions when options.permissions is omitted");
+});
+
+test("C1-2 createConnectorMcpDirectory fails closed without permissions and awaits session withdrawal on revoke", async () => {
+  const home = await mkdtemp(join(tmpdir(), "connector-mcp-failclosed-"));
+  const host = new MolisWorkLocalHost({ completeText: null });
+  try {
+    const noPermissionsHost = { actionRegistry: () => host.actionRegistry(), permissions: undefined };
+    assert.throws(
+      () => createConnectorMcpDirectory({ localHost: noPermissionsHost, homeDirectory: home }),
+      { code: "actions.service_unavailable" },
+      "must fail closed when neither options.permissions nor localHost.permissions is present",
+    );
+
+    let revokedListener: ((event: import("@molis-ai/molis-work-contracts/platform/permissions").PermissionRevokedEvent, waitUntil?: (task: Promise<void>) => void) => void) | undefined;
+    let unsubscribed = false;
+    let withdrawnCount = 0;
+    const settled = Promise.withResolvers<void>();
+    const dir = createConnectorMcpDirectory({
+      localHost: host,
+      homeDirectory: home,
+      permissions: {
+        onRevoked(listener) {
+          revokedListener = listener;
+          return () => { unsubscribed = true; };
+        },
+        check() {
+          throw new Error("unused");
+        },
+      },
+      withdraw: async () => {
+        withdrawnCount++;
+        await settled.promise;
+      },
+    });
+    assert.ok(revokedListener, "subscribes to permission revocations immediately");
+    const awaited: Promise<void>[] = [];
+    revokedListener!(
+      { grantId: "g1", scopeKey: "home", subjectKey: "assistant", capability: EXTERNAL_MCP_PERMISSION },
+      task => { awaited.push(task); },
+    );
+    assert.equal(withdrawnCount, 1);
+    assert.equal(awaited.length, 1, "hands the disconnect promise to waitUntil");
+    settled.resolve();
+    await Promise.all(awaited);
+    dir.close();
+    assert.equal(unsubscribed, true, "closing directory unsubscribes revocation listener");
+  } finally {
+    await host.close();
+    await rm(home, { recursive: true, force: true });
+  }
 });

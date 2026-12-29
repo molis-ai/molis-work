@@ -1,3 +1,4 @@
+import { actionReferenceOf } from "@molis-ai/molis-work-plugin-sdk";
 import { isDeepStrictEqual } from "node:util";
 import {
   ActionError, requireSynchronous,
@@ -8,7 +9,7 @@ import { cutCharacters } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { assertAllowedEffects, callerSees, captureActionRegistration, visibleAction } from "./action-execution-context.js";
 import { inDirectoryPass, inDirectoryPassAsync, outsideDirectoryPass, requireResolvedAction, resolveAction } from "./action-resolution.js";
 import { createActionSchemaCompiler, undeclaredFields, validateActionValue, withoutUndeclared } from "./action-schema.js";
-import { assertCallerProvenance, assertCurrentAuthority, bindCall, describeCall, settleCall, settleCallSync, type CallInput } from "./action-settlement.js";
+import { assertCallerProvenance, assertCurrentAuthority, bindCall, describeCall, settleCall, settleCallSync, type CallContext, type CallInput } from "./action-settlement.js";
 import { discoveredActionViews, discoveredActionViewsAsync, registeredActionMetadata, type ActionSelection, type ObserveActionRegistration } from "./capability-registry.js";
 import { actionDefinition, resolveActionForCaller, rowCaller, type ActionServiceState } from "./action-service-access.js";
 
@@ -78,20 +79,6 @@ export async function lookupOneActionAsync(
     provider, action: descriptor.action, availability: await state.registry.availabilityAsync(context, descriptor) };
 }
 
-export function discoverActionForProviderCheck(
-  discoverOne: (context: ActionCallContext, reference: ActionReference) => ActionView | undefined,
-  state: ActionServiceState,
-  context: ActionCallContext,
-  reference: ActionReference,
-): ActionView | undefined {
-  const exact = discoverOne(context, reference);
-  if (exact || reference.provider_id === undefined) return exact;
-  const resolution = resolveActionForCaller(state.registry, context, { capability_id: reference.capability_id });
-  const other = resolution.kind === "found" ? resolution.descriptor.action_provider?.provider_id
-    : resolution.kind === "ambiguous" ? resolution.candidates[0]?.provider_id : undefined;
-  return other === undefined ? undefined : discoverOne(context, { ...reference, provider_id: other });
-}
-
 export async function discoverActionForProviderCheckAsync(
   discoverOneAsync: (context: ActionCallContext, reference: ActionReference) => Promise<ActionView | undefined>,
   state: ActionServiceState,
@@ -117,7 +104,7 @@ export function prepareActionReview(
   },
 ) {
   const saved = captureActionRegistration(state.registry, ref => state.registry.descriptor(ref, context.project_id, callerSees(context)),
-    { capability_id: offered.capability_id, provider_id: offered.provider.provider_id }, context);
+    actionReferenceOf(offered), context);
   if (saved.definition.operation !== offered.operation || !isDeepStrictEqual(saved.definition.action, offered.action)) throw new ActionError("actions.definition_changed", "Reviewed action definition changed", { text_key: "workbench.kernel.error.review-changed" });
   assertAllowedEffects(context, offered); assertCallerProvenance(offered.action, context);
   validateActionValue(createActionSchemaCompiler()(offered.action.input_schema), input, "input");
@@ -137,6 +124,12 @@ export function prepareActionReview(
     } };
 }
 
+/** A call cancelled before admission is still settled, without asking host policy or resolving a provider. */
+function admitAction(state: ActionServiceState, policy: "admit" | "admitSync", call: CallContext, reference: ActionReference) {
+  call.signal?.throwIfAborted();
+  return state.effects[policy]?.(call, reference);
+}
+
 /** Every way in is settled once, whether the handler ran or the call was turned away: host policy, lookup, authority, contract, rate limit. */
 export async function invokeAction(
   state: ActionServiceState,
@@ -147,9 +140,7 @@ export async function invokeAction(
   let resolved: HostCapabilityDescriptor | undefined;
   const given: CallInput = { value: input };
   return settleCall(state.effects, bindCall(context), call => describeCall(state.registry, call, reference, resolved), async call => {
-    // A call cancelled before it is admitted asks no host policy.
-    call.signal?.throwIfAborted();
-    await state.effects.admit?.(call, reference);
+    await admitAction(state, "admit", call, reference);
     const definition = resolved = actionDefinition(state.registry, call, reference);
     // Stripped before the authority checks, so an authority refusal reports the kept input, not the raw one.
     const kept = declaredOnly(definition, given);
@@ -177,7 +168,7 @@ export function invokeActionSync(
   let resolved: HostCapabilityDescriptor | undefined;
   const given: CallInput = { value: input };
   return settleCallSync(state.effects, bindCall(context), call => describeCall(state.registry, call, reference, resolved), call => {
-    state.effects.admitSync?.(call, reference);
+    admitAction(state, "admitSync", call, reference);
     const definition = resolved = actionDefinition(state.registry, call, reference);
     const kept = declaredOnly(definition, given);
     const registration = state.registry.registrationToken(definition);

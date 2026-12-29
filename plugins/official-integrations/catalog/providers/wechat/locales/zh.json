@@ -3,25 +3,25 @@
   "owner": "92d1dc47-57fd-4fb0-99f6-8203adc62a06",
   "locale": "zh",
   "messages": {
-    "wechat.connection.auth-help": "微信个人号没有稳定官方接口。这里连的是企业微信自建应用，格式 corpid:corpsecret。",
-    "wechat.connection.inbound": "Feed 拉企业微信通讯录",
-    "wechat.connection.summary": "企业微信消息。",
+    "wechat.connection.auth-help": "分别填写企业微信自建应用的企业 ID（CorpID）和应用 Secret。这里不支持个人微信账号。",
+    "wechat.connection.inbound": "按用户 ID 查询企业微信成员",
+    "wechat.connection.summary": "查询企业微信成员、发送应用消息。",
     "wechat.connection.title": "企业微信",
     "wechat.connection.token-label": "企业微信 CorpID 与 Secret",
     "wechat.credential.corp-id": "企业 ID（CorpID）",
     "wechat.credential.corp-secret": "应用 Secret",
-    "wechat.directory.name": "微信",
-    "wechat.guide.token-note": "这里接入企业微信自建应用的 CorpID 与 Secret；个人微信没有这项官方 API。",
+    "wechat.directory.name": "企业微信",
+    "wechat.guide.token-note": "分别填写企业微信自建应用的 CorpID 和 Secret。这里不支持个人微信账号。",
     "wechat.setup.open-the-wecom-admin-console": "打开企业微信管理后台",
     "wechat.setup.view-wecom-developer-documentation": "查看企业微信开发文档",
     "wechat.permission.network.reason": "查询企业微信成员，经你确认后发送应用消息",
     "wechat.permission.connections.reason": "使用你选择的账号执行你请求的操作",
-    "wechat.permission.secret.reason": "使用已安全保存的 微信 连接凭据",
+    "wechat.permission.secret.reason": "使用已安全保存的企业微信应用凭据",
     "wechat.member.read": "查询企业微信成员",
     "wechat.member.read.help": "按用户 ID 查询企业微信应用可见的成员。",
     "wechat.message.send": "发送企业微信应用消息",
-    "wechat.message.send.help": "按成员 ID 发送应用文字消息。未送达的成员见 invaliduser 和 unlicenseduser。",
+    "wechat.message.send.help": "按成员 ID 发送企业微信应用文字消息。请查看 invaliduser 和 unlicenseduser，确认哪些成员被跳过。",
     "wechat.does.things": "成员资料",
-    "wechat.does.writes": "发消息"
+    "wechat.does.writes": "发送应用消息"
   }
 }

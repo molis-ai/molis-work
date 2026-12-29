@@ -2,6 +2,7 @@ import { setTimeout } from "node:timers/promises";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginBackgroundClient, PluginJobControl, PluginJobDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PluginConnectionsClient } from "@molis-ai/molis-work-contracts/platform/plugin-connections";
+import { isAbortError, errorCode } from "@molis-ai/molis-work-plugin-sdk";
 import type { FeedApplication } from "./application.js";
 import { sourceDeletedAt } from "./contract/sources.js";
 import { connectorSlotOf } from "./helpers.js";
@@ -190,7 +191,7 @@ export const FEED_HOLD_RETRY_DELAYS_MS: readonly number[] = [500, 2_000, 10_000,
 /** A failed step is the job's to try again, unless the job was stopped or lost its authority. */
 function unlessStopped(control: PluginJobControl, error: unknown): void {
   control.assert_authority_current();
-  if (error instanceof Error && error.name === "AbortError") throw error;
+  if (isAbortError(error)) throw error;
 }
 
 async function drainPendingHolds(
@@ -262,7 +263,7 @@ export function keepFeedReconcile(
   try { keepReconcileJob(background, ports, watch, retryDelays); } catch (error) {
     // What the job uses is not allowed (the person turned the account use off, or never agreed to it; batch 113 P3): Feed runs without the
     // job, as a revocation would stop it, and a sync's body hold is refused at once instead of waiting for a job that never runs.
-    if ((error as { code?: unknown }).code !== "plugin.grant_denied") throw error;
+    if (errorCode(error) !== "plugin.grant_denied") throw error;
     watch.failPendingHolds(new ActionError("actions.cancelled", "Feed body registration stopped", { text_key: "common.error.cancelled" }));
   }
 }

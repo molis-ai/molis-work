@@ -1,5 +1,6 @@
+import { sameArtifactType } from "@molis-ai/molis-work-contracts/platform/plugin-wiring";
 import { isImportedDocumentVersion, type ArtifactConsumerType, type ArtifactVersionRecord } from "@molis-ai/molis-work-contracts/modules/artifacts";
-import { intakeMaterial, isArtifactLinkSubjectsAction, isArtifactReferrersAction, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
+import { intakeMaterial, isArtifactLinkSubjectsAction, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ArtifactFileDeclaration, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import { ARTIFACT_PRODUCER, ARTIFACTS_HOST_PRODUCER, artifactLinkKindKey, type ArtifactLinkKind, type ArtifactLinkKinds } from "@molis-ai/molis-work-module-artifacts";
@@ -116,17 +117,11 @@ export function artifactContinuers(version: ArtifactConsumerType, sources: reado
   const continuers: ArtifactContinuer[] = [];
   for (const source of sources) for (const action of source.actions) {
     const material = intakeMaterial(action.action.intake, "artifact");
-    if (!material?.artifact_types.some(type => type.artifact_type_id === version.artifact_type_id && type.schema_version === version.schema_version)) continue;
+    if (!material?.artifact_types.some(type => sameArtifactType(type, version))) continue;
     continuers.push({ plugin_id: source.plugin_id, plugin_title: source.name, action, ...(material.file ? { file: material.file } : {}) });
     break;
   }
   return continuers;
-}
-
-/** The plugins that can say which of their objects link to a 成果 version (「被谁引用」, artifact-positioning 五.1). */
-export function artifactReferrerActions(sources: readonly ArtifactProducerSource[] = artifactProducerSources()): readonly ArtifactContinuer[] {
-  return sources.flatMap(source => source.actions.filter(action => isArtifactReferrersAction(action.action))
-    .map(action => ({ plugin_id: source.plugin_id, plugin_title: source.name, action })));
 }
 
 /** The plugins that name their own objects behind the link kinds they declare (「被谁引用」, BL-646), by plugin id. */
@@ -196,16 +191,14 @@ export function artifactLinkKinds(sources: readonly ArtifactProducerSource[] = a
   return kinds;
 }
 
-type ArtifactDisplayIdentity = Pick<ArtifactVersionRecord, "producer_plugin_id" | "producer_binding_signature" | "artifact_type_id" | "schema_version">;
+type ArtifactDisplayIdentity = Pick<ArtifactVersionRecord, "producer_plugin_id" | "artifact_type_id" | "schema_version">;
 type ArtifactDisplayWords = { readonly title?: string; readonly pluginTitle?: string };
 export type ReadArtifactDisplay = (versions: readonly ArtifactDisplayIdentity[]) => Promise<(version: ArtifactDisplayIdentity) => ArtifactDisplayWords | undefined>;
 
-const producerKey = (version: ArtifactDisplayIdentity) => JSON.stringify([version.producer_plugin_id, version.producer_binding_signature]);
-const typeKey = (version: ArtifactDisplayIdentity) => JSON.stringify([producerKey(version), version.artifact_type_id, version.schema_version]);
+const typeKey = (version: ArtifactDisplayIdentity) => JSON.stringify([version.producer_plugin_id, version.artifact_type_id, version.schema_version]);
 
 function hostImportedVersion(version: ArtifactDisplayIdentity): boolean {
-  return version.producer_plugin_id === ARTIFACT_PRODUCER.plugin_id
-    && version.producer_binding_signature === ARTIFACT_PRODUCER.binding_signature && isImportedDocumentVersion(version);
+  return version.producer_plugin_id === ARTIFACT_PRODUCER.plugin_id && isImportedDocumentVersion(version);
 }
 
 /** Imports bind their own text keys. */
@@ -218,7 +211,7 @@ export function importedDocumentWarnings(version: ArtifactVersionRecord): OwnedT
   });
 }
 
-function hostWords(version: ArtifactDisplayIdentity): ArtifactDisplayWords | undefined {
+export function hostArtifactWords(version: ArtifactDisplayIdentity): ArtifactDisplayWords | undefined {
   if (hostImportedVersion(version)) return { title: t.text("workbench.browser-ui.imported-file-type"), pluginTitle: ARTIFACTS_HOST_PRODUCER.name };
   return undefined;
 }
@@ -226,7 +219,7 @@ function hostWords(version: ArtifactDisplayIdentity): ArtifactDisplayWords | und
 function pluginWords(source: RunningPluginText | null, version: ArtifactDisplayIdentity): ArtifactDisplayWords | undefined {
   if (!source) return undefined;
   const { manifest, reader } = source;
-  const type = manifest.artifacts.produces.find(row => row.artifact_type_id === version.artifact_type_id && row.schema_version === version.schema_version);
+  const type = manifest.artifacts.produces.find(row => sameArtifactType(row, version));
   if (!type?.title) return undefined;
   const ref = tryOwnedTextRef(type.title_text, pluginTextOwner(manifest));
   const resolve = reader ? directoryWordResolver(reader) : undefined;
@@ -245,8 +238,6 @@ export function readArtifactDisplayFor({ store, localHost, hostReference, homeDi
     if (!versions.length) return () => undefined;
     const running = runningPluginTextIn({ store, localHost, projectId });
     const sourceFor = async (version: ArtifactDisplayIdentity): Promise<RunningPluginText | null> => {
-      // The platform binds every version to its producer's plugin UUID; one bound otherwise is no producer's, and borrows no words (PG-107).
-      if (version.producer_binding_signature !== version.producer_plugin_id) return null;
       // A producer that does not run here still names its types in its installation's package's words, the same for every plugin, for as
       // long as that package can be read (user decision 2026-12-18, 129.md 「用户已定」; S-running-plugin-text).
       return await running({ plugin_id: version.producer_plugin_id }) ?? installedPluginWords(version.producer_plugin_id, homeDirectory);
@@ -255,9 +246,9 @@ export function readArtifactDisplayFor({ store, localHost, hostReference, homeDi
     for (const version of versions) {
       const key = typeKey(version);
       if (words.has(key)) continue;
-      const own = hostWords(version);
+      const own = hostArtifactWords(version);
       if (own) { words.set(key, own); continue; }
-      const producer = producerKey(version);
+      const producer = version.producer_plugin_id;
       let source = sources.get(producer);
       if (!source) { source = sourceFor(version); sources.set(producer, source); }
       words.set(key, pluginWords(await source, version));

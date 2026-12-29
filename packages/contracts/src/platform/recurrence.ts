@@ -27,8 +27,8 @@ export const recurrenceRuleSchema = { type: "object", $comment: RECURRENCE_VALUE
   month: { type: "integer", minimum: 1, maximum: 12, description: "For year, the month from 1 to 12. For quarter, the month within the quarter from 1 to 3." },
   day: { ...recurrenceDaySchema, description: "For month, quarter and year." },
   missing: { enum: ["last", "skip"], description: "When the month lacks that day: last uses its last such day, skip leaves the month out. Defaults to last." },
-  until: { ...civilDate, description: "The last date it may fall on, inclusive. Omit to repeat forever." },
-  count: { type: "integer", minimum: 1, maximum: RECURRENCE_MAX_COUNT, description: "How many times in all, counted from the start date. Omit to repeat forever." },
+  until: { ...civilDate, description: "Inclusive end date. If omitted, count can still limit the series." },
+  count: { type: "integer", minimum: 1, maximum: RECURRENCE_MAX_COUNT, description: "Maximum occurrences from the start date. The earlier of the two limits applies. Omit both for an open-ended series." },
 }, required: ["unit", "every"], additionalProperties: false } as const;
 export type RecurrenceRule = InferActionInput<typeof recurrenceRuleSchema>;
 export type RecurrenceDay = NonNullable<RecurrenceRule["day"]>;

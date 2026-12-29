@@ -105,7 +105,7 @@ export const charactersActions = {
     "query", executionInput, { type: "object" }, [], LOCAL),
   /** Where a capability sits in this person's Character scopes; the capability library reads it next to other owners' references. */
   usages: defineActionUsagesAction("characters.usages", "角色里的使用位置", []),
-  /** The person's Characters as AI kit roles, in the 「你的角色」 pack (specs/capability-pack/contract-design.md §4.8). */
+  /** The person's Characters as AI kit roles, in the 「你的角色」 pack (specs/archive/capability-pack/contract-design.md §4.8). */
   kitReport: defineKitReportAction("characters.kit.report", "角色的能力包条目", [], { scope: "project", title_text: { key: "workbench.kit-report.characters.title" } }),
   /** Sessions cleanup SC-2: the run is Characters' own record and the terminal is reached by its panel alone, without a Session. */
   launch: define<{ run: CharacterNativeRun; spawn: { panelId: string; attachOnly: boolean }; folder_busy?: PluginFolderBusyNotice }>()("launch", "用外部 AI 工具运行角色", "在项目输出目录启动外部 AI 工具执行任务", "exec",
@@ -113,7 +113,7 @@ export const charactersActions = {
       // A plugin's approved operation changing the folder right now is told, never refused (batch 109-2 B4).
       folder_busy: object({ text: OWNED_TEXT_REF_SCHEMA, plugin_text: OWNED_TEXT_REF_SCHEMA }) }, ["run", "spawn"]), [], LOCAL),
   /** System search: the person's Characters (not deleted) by title and how they work. */
-  searchEntries: defineSearchEntriesAction("characters.search.entries", [{ kind: "character", title: "角色", surface: "characters" }], "characters", []),
+  searchEntries: defineSearchEntriesAction("characters.search.entries", [{ kind: "character", title: "Role", title_text: { key: "workbench.object-kind.character" }, surface: "characters" }], "characters", []),
   /** Subject context stays private from plugins (S-15, matching `characters.content.read`). */
   subject: (() => {
     const defined = defineSubjectContextAction("characters.subject.read", "character", "character", []);

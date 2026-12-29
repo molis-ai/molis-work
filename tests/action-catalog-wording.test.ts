@@ -15,7 +15,8 @@ import { ruleFunctionKey } from "@molis-ai/molis-work-contracts/modules/function
 import { DEFAULT_ASSISTANT_BUDGETS } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
 import { HOME_JUDGMENT_USES } from "../apps/local-host/dist/home-actions.js";
 import { bindActionClient, LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
-import { assistantServiceFor, ensureSystemAgentService, assembleMcpCatalog, installHostUiText, MolisWorkLocalHost, molisWorkHostProjectReference, PREINSTALLED_LIST, type WebLocale } from "@molis-ai/molis-work-app-local-host";
+import { installHostUiText, MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { assistantServiceFor, ensureSystemAgentService, assembleMcpCatalog, molisWorkHostProjectReference, PREINSTALLED_LIST, type WebLocale } from "@molis-ai/molis-work-app-local-host/testing";
 import { runWithLocale } from "@molis-ai/molis-work-host-base";
 import { resolveActionLibraryWords } from "../apps/local-host/dist/action-words.js";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -189,8 +190,10 @@ test("Assistant and MCP tool definitions and access are language-independent, wi
         assert.equal(access.size, tools.length);
         assert.ok(registrations.size >= tools.length);
         for (const [name, entry] of registrations) assert.doesNotMatch(JSON.stringify(entry), displayScripts, name);
+        const mcpRaw = await host.inspectActions({ actor_id: "local-mcp", project_id: project, locale,
+          audience: "mcp", principal: { kind: "mcp_client", client_id: "local-mcp" }, permissions: [] }, reference);
         const mcp = mcpRegistrations(await host.inspectActions({ actor_id: "local-mcp", project_id: project, locale,
-          audience: "mcp", principal: { kind: "mcp_client", client_id: "local-mcp" }, permissions: [] }, reference));
+          audience: "mcp", principal: { kind: "mcp_client", client_id: "local-mcp" }, permissions: [...new Set(mcpRaw.flatMap(view => view.action.permissions))] }, reference));
         const withPermissions = await host.inspectActions({ actor_id: "web-user", project_id: project, locale,
           audience: "agent", principal: { kind: "assistant" }, permissions: [...new Set(tools.flatMap(view => view.action.permissions))] }, reference);
         return { tools, access, registrations, mcp, ruleWords,

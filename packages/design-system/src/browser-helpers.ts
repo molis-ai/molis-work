@@ -1,6 +1,9 @@
 /// <reference lib="dom" />
 import type { SearchHit, SearchQueryRequest, SearchQueryResponse } from "@molis-ai/molis-work-contracts/services/search";
 export { naturalFold, overflowSides } from "./micro-rules.js";
+export { installComposerLoader } from "./browser/composer-install.js";
+export { createTypedDateInteraction } from "./interaction-client.js";
+export { createReceiptClient } from "./input-receipts-client.js";
 export { voiceField, type VoiceField } from "./voice-field.js";
 export { captureTransferSnapshot, readTransferSource, pressLook, rememberPresses, type TransferPress, type TransferSource } from "./transfer-snapshot.js";
 
@@ -65,7 +68,8 @@ const scrollerOf = (element: Element): Element | null => {
 
 /** `bring` (on opening only): scroll the button up to make room; afterwards the menu just follows the button the person scrolls. */
 function place(menu: HTMLElement, trigger: HTMLElement, bring = false): void {
-  menu.style.maxHeight = "";
+  // Expanding a scrolling menu to measure it again would reset its scroll position before the last item can be chosen.
+  if (bring) menu.style.maxHeight = "";
   let box = trigger.getBoundingClientRect();
   const need = box.bottom + GAP + menu.offsetHeight - (innerHeight - 8);
   const scroller = bring && need > 0 ? scrollerOf(trigger) : null;
@@ -152,3 +156,5 @@ export async function mentionSearchHits(
   } while (cursor);
   return hits;
 }
+
+export { CATEGORY_LABEL_KEYS } from "./styles/category-colors.js";

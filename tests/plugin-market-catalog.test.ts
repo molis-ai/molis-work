@@ -1,4 +1,4 @@
-import { pagePluginDirectory } from "@molis-ai/molis-work-app-local-host";
+import { pagePluginDirectory } from "@molis-ai/molis-work-app-local-host/testing";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { runInNewContext } from "node:vm";
 import assert from "node:assert/strict";
@@ -6,7 +6,8 @@ import test from "node:test";
 import { icon } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { renderPickerExtend, renderPluginMarket } from "../apps/workbench/dist/immersive-shell.js";
 import { PLUGIN_MARKET_CATEGORIES, type PluginMarketCategory } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { clientPluginDirectory, pluginMarketCards, sanitizePluginDirectory } from "@molis-ai/molis-work-app-workbench";
+import { sanitizePluginDirectory } from "@molis-ai/molis-work-app-workbench";
+import { clientPluginDirectory, pluginMarketCards } from "@molis-ai/molis-work-app-workbench/testing";
 import { projectDirectoryWords } from "@molis-ai/molis-work-ui-host";
 import { browserExport } from "./fixtures/workbench-browser-module.js";
 import { renderMolisWorkWorkbenchClientScript } from "./workbench-renderer-fixture.js";

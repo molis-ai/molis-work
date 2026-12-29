@@ -55,6 +55,7 @@ ${layoutShellStyles(".mw-catalog")}
   }
   .mw-catalog__section > .mw-catalog__hint { margin: 0 0 16px; }
   .mw-catalog__row, .mw-catalog__sizes { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  #source-ladder .mw-catalog__row { display: block; }
   .mw-catalog__specimens {
     display: grid; gap: 24px;
   }

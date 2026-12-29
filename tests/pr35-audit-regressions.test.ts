@@ -336,7 +336,7 @@ function installFakeDom(t: test.TestContext) {
   return { doc, assigned, setGlobal };
 }
 
-test("PR-35 P1-43 S3-3-P1-14 custom-page block refresh releases surface_text grants", async t => {
+test("PR-35 P1-43 S3-3-P1-14 a drawn block reads what the page holds and takes no surface_text grant of its own", async t => {
   const { doc, setGlobal } = installFakeDom(t);
   t.after(installTextForTest({ locale: "en", packs: [shippedPagePack("workbench", "en")] }));
   const surface = doc.createElement("div");
@@ -360,16 +360,17 @@ test("PR-35 P1-43 S3-3-P1-14 custom-page block refresh releases surface_text gra
   setGlobal("IntersectionObserver", undefined);
   setGlobal("navigator", { language: "en" });
   setGlobal("molisWorkMainline", undefined);
+  setGlobal("getComputedStyle", () => ({ getPropertyValue: () => "", fontFamily: "sans-serif", colorScheme: "light" }));
 
-  const blockAsset = { asset_id: "asset-1", title: "Widget", html: "<p>hi</p>", css: "", js: "" };
+  const piece = { piece_id: "asset-1", created_at: "2026-12-08T00:00:00.000Z", content: { kind: "page", html: "<p>hi</p>", css: "", js: "", asked: "" } };
   const initialDisplay = {
     groups: [],
     display: { rows: [], owners: {} },
     layout: {
       can_undo: false,
-      layout: { blocks: [{ kind: "custom_page", block_id: "b1", asset_id: "asset-1", title: "Widget", visible: true }] },
+      layout: { blocks: [{ id: "b1", name: "Widget", kind: "piece", piece_id: "asset-1" }] },
     },
-    custom_pages: { "asset-1": blockAsset },
+    pieces: { "asset-1": piece },
     surface_text: [{ ref: "grant-initial", owner: "p", key: "k" }],
   } as unknown as SurfaceHomeDisplay;
 
@@ -422,6 +423,8 @@ test("PR-35 P1-43 S3-3-P1-14 custom-page block refresh releases surface_text gra
             const port = ev.ports[0];
             if (!port) return;
             port.onmessage = replyEvent => {
+              // The frame also receives its theme on connect. Match the outstanding read like the block bridge.
+              if (replyEvent.data?.type !== "reply" || replyEvent.data.id !== 1) return;
               refreshReply = replyEvent.data as Record<string, unknown>;
               handshake.port1.close();
               port.close();
@@ -446,6 +449,7 @@ test("PR-35 P1-43 S3-3-P1-14 custom-page block refresh releases surface_text gra
   const mounted = mountHome({
     root: surface as unknown as HTMLElement,
     shown: () => true,
+    objects: async () => [], openTask() {}, positions: () => null, keepPicture: () => Promise.reject(new Error("no pictures here")),
     projectKey: "p1",
     translate: k => k,
     changed() {},
@@ -461,20 +465,16 @@ test("PR-35 P1-43 S3-3-P1-14 custom-page block refresh releases surface_text gra
       if (body && typeof body === "object" && "release_text" in (body as Record<string, unknown>)) return {} as never;
       reads += 1;
       if (reads === 1) return initialDisplay as never;
-      return {
-        groups: [],
-        display: { rows: [], owners: {} },
-        surface_text: [{ ref: "grant-refresh-1", owner: "p", key: "k" }],
-      } as never;
+      throw new Error("the home is read once");
     },
   });
   assert.ok(mounted);
   try {
     await Promise.race([refreshed, new Promise((_, reject) => setTimeout(() => reject(new Error("custom block handshake timed out")), 400))]);
     assert.equal(refreshReply?.ok, true, "custom block refresh readData succeeds");
-    assert.ok(sentBodies.some(b => b && typeof b === "object" && Array.isArray((b as { release_text?: unknown }).release_text) && (b as { release_text: string[] }).release_text.includes("grant-refresh-1")),
-      "refreshed surface_text grant must be released via release_text");
-    assert.ok(releasedLocal.some(ids => ids.includes("grant-refresh-1")), "refreshed surface_text grant released locally");
+    assert.deepEqual(refreshReply?.result, { items: [] });
+    assert.equal(reads, 1, "asking for a refresh reads the page's own copy: no second home read, so no grant that somebody has to release");
+    assert.deepEqual(releasedLocal, []);
   } finally {
     mounted!.dispose();
   }
@@ -519,7 +519,7 @@ test("PR-35 P1-41 S3-3-P1-15 skill-picks details dispatches molis-work:open-sett
   const pop = doc.querySelector("[data-skill-why]");
   assert.ok(pop, "popover mounted");
   const popBody = pop!.querySelector(".mw-skill-why__body")!;
-  const detailMatch = [...popBody.innerHTML.matchAll(/data-skill-why-action="(\d+)"[^>]*>(?:(?!<\/button>)[\s\S])*?View this skill in Settings/g)];
+  const detailMatch = [...popBody.innerHTML.matchAll(/data-skill-why-action="(\d+)"[^>]*>(?:(?!<\/button>)[\s\S])*?View this Skill in Settings/g)];
   assert.equal(detailMatch.length, 1, "details action rendered in skill-picks popover");
   const btn = doc.createElement("button");
   btn.dataset.skillWhyAction = detailMatch[0]![1];

@@ -9,13 +9,15 @@ import { createContext, runInContext } from "node:vm";
 import { ActionError, defineFragmentOffersAction, FRAGMENT_ANY_OBJECT } from "@molis-ai/molis-work-contracts/platform/actions";
 import { PLUGIN_PACKAGE_FILES } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { defineDirectoryListAction } from "@molis-ai/molis-work-contracts/platform/workbench-directory";
-import { directoryList, inspectActionDeclarations } from "@molis-ai/molis-work-plugin-sdk";
+import { createIsolatedPluginHarness } from "@molis-ai/molis-work-test-kit";
+import { bindDirectoryListHandler, directoryList, titleDirectory, inspectActionDeclarations } from "@molis-ai/molis-work-plugin-sdk";
 import { homeSqlitePath } from "@molis-ai/molis-work-storage";
 import { runWithLocale } from "@molis-ai/molis-work-host-base";
 import { attachmentFilesByOwner } from "@molis-ai/molis-work-service-materials";
-import { handleWorkbenchDirectoryHttp } from "../apps/local-host/dist/web-project-platform-routes.js";
+import { handleWorkbenchDirectoryHttp, type WorkbenchDirectoryGroup } from "../apps/local-host/dist/web-project-platform-routes.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { codeBundle, PACKAGE_PLUGIN_ID, withStage } from "./fixtures/code-package.js";
+import { PAGE_REGISTRATIONS } from "./fixtures/shipped-registrations.js";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { installedPackageHost } from "./fixtures/installed-package-host.js";
 import { serveTestHost } from "./fixtures/test-home.js";
@@ -30,15 +32,67 @@ test("a directory keeps the plugin's order, stops where its room ends and says h
   assert.deepEqual(directoryList([{ title: "Empty", rows: [] }], 10), { sections: [], more: 0 }, "a section without rows leaves no heading");
 });
 
+test("the full title directory matches before counting and paging across sections", () => {
+  const source = [{ rows: rows(...Array.from({ length: 65 }, (_, i) => "Earlier " + i)) },
+    { title: "One", rows: [{ id: "a", title: "Plan", state: "waiting" as const }, { id: "b", title: "PLAN", state: "running" as const }] },
+    { title: "Two", rows: [{ id: "c", title: "Next plan", state: "waiting" as const }] }];
+  const query = { limit: 1, search: " pLan ", filters: [{ id: "state", value: "waiting" }] };
+  const first = titleDirectory(source, query, { states: ["waiting"] });
+  assert.deepEqual(first.sections, [{ title: "One", rows: [{ id: "a", title: "Plan", state: "waiting" }] }]);
+  assert.equal(first.more, 1);
+  const rest = titleDirectory(source, { ...query, offset: 1 }, { states: ["waiting"] });
+  assert.deepEqual(rest.sections, [source[2]]);
+  assert.equal(rest.more, 0);
+  const empty = titleDirectory(source, { ...query, search: "missing" }, { states: ["waiting"] });
+  assert.deepEqual(empty.sections, []);
+  assert.equal(empty.more, 0);
+  assert.deepEqual(empty.tools, first.tools);
+  assert.equal(titleDirectory(source, { limit: 60 }).more, 8);
+});
+
+test("the title directory uses shared labels for search and each state, in the requested order", () => {
+  const tools = titleDirectory([], { limit: 1 }, { states: ["running", "waiting"] }).tools!;
+  const filter = tools.filters![0]!;
+  assert.deepEqual(filter.choices.map(choice => choice.value), ["all", "running", "waiting"]);
+  const controls = [tools.search!, filter.label, ...filter.choices.map(choice => choice.label)];
+  for (const locale of ["zh", "en", "ja"]) {
+    const pack = shippedPagePack("workbench", locale);
+    const labels = controls.map(ref => {
+      assert.ok("key" in ref && ref.key.startsWith("common.directory-list."));
+      const label = pack.messages[ref.key];
+      assert.ok(typeof label === "string" && label.trim(), locale + " " + ref.key);
+      return label;
+    });
+    assert.equal(new Set(labels).size, controls.length);
+  }
+});
+
 test("a directory is the person's own read with the platform's types and schemas", () => {
   const list = defineDirectoryListAction("notes.directory.list", ["notes:read"]);
   assert.deepEqual(inspectActionDeclarations([list], undefined), []);
   for (const action of [{ ...list.action, effect: "local_write" as const }, { ...list.action, audiences: ["agent" as const] }, { ...list.action, output_schema: { type: "object" } }]) {
-    assert.ok(inspectActionDeclarations([{ ...list, action }], undefined).some(problem => problem.includes("目录协议 v1")), JSON.stringify(Object.keys(action)));
+    assert.ok(inspectActionDeclarations([{ ...list, action }], undefined).some(problem => problem.includes("directory protocol v1")), JSON.stringify(Object.keys(action)));
   }
 });
 
-test("the workbench asks only the plugins in front, draws folders as sections and gives nothing for a plugin without a directory", { timeout: 120_000 }, async t => {
+test("each official native page answers a directory search even when the project has no items", { timeout: 180_000 }, async t => {
+  const home = await serveHomeRuntime(t);
+  const plugins = PAGE_REGISTRATIONS.map(entry => entry.manifest.plugin_uuid);
+  assert.ok(plugins.length);
+  const project = await home.project("Native directories", plugins);
+  const reply = await home.request(`/projects/${project.project_id}/api/directory/list`, { method: "POST",
+    body: { plugins, limit: 2, queries: plugins.map(plugin => ({ plugin, search: "directory-no-such-object" })) } });
+  assert.ok(reply.ok, await reply.clone().text());
+  const { groups } = await reply.json() as { groups: WorkbenchDirectoryGroup[] };
+  for (const { manifest, package_name } of PAGE_REGISTRATIONS) {
+    const group = groups.find(item => item.plugin === manifest.plugin_uuid);
+    assert.ok(group && !("unreadable" in group) && !group.partial, package_name + " answered the whole query");
+    assert.ok(group.tools?.page && group.tools.search?.trim(), package_name + " offers search and a full list");
+    assert.deepEqual([group.sections, group.more], [[], 0], package_name + " has no matches");
+  }
+});
+
+test("the workbench asks only the plugins in front, draws folders as sections and omits an inactive plugin", { timeout: 120_000 }, async t => {
   const home = await serveHomeRuntime(t), pages = builtinPluginUuid("pages"), diff = builtinPluginUuid("diff");
   const project = await home.project("Directory", [pages]);
   const at = `/projects/${project.project_id}`, post = async <T>(path: string, body: unknown): Promise<T> => {
@@ -56,6 +110,11 @@ test("the workbench asks only the plugins in front, draws folders as sections an
   assert.deepEqual(groups.map(group => [group.plugin, group.more, group.sections.map(section => [section.title, section.rows.map(row => row.title)])]),
     [[pages, 0, [[undefined, ["Loose"]], ["Venue", ["Gate"]]]]]);
   assert.equal(((await read([pages], 1)).groups[0] as { more: number }).more, 1);
+  const results = await post<{ groups: WorkbenchDirectoryGroup[] }>(
+    "/api/directory/list", { plugins: [pages], limit: 1, queries: [{ plugin: pages, search: "gAtE" }] });
+  const hit = results.groups[0];
+  assert.ok(hit && !("unreadable" in hit) && hit.tools?.search?.trim());
+  assert.deepEqual(hit.sections.map(section => [section.title, section.rows.map(row => row.title)]), [["Venue", ["Gate"]]]);
   assert.deepEqual((await read([])).groups, [], "nothing in front, nothing asked");
 });
 
@@ -75,15 +134,22 @@ test("the platform's own pages answer under the ids the shell names them by", { 
 });
 
 test("workbench-directory-http returns localized 405 without hardcoded Chinese and routes ActionError through sendLocalWebRefusal", async t => {
+  const source = defineDirectoryListAction("notes.directory.list", []);
+  const handler = bindDirectoryListHandler(source, () => ({ sections: [{ rows: rows("One", "Two") }], partial: true }));
+  const id = PACKAGE_PLUGIN_ID;
+  const { boundActions } = createIsolatedPluginHarness({ plugins: [{
+    id, actions: [{ ...source, provider: { kind: "plugin", plugin_id: id, provider_id: id, title: "Notes" }, availability: { available: true } }],
+    invoke: (_reference, input, caller) => handler.handle({ ...caller, beforeEffect: async () => {} }, input),
+  }] });
   let throwError: unknown = null;
   const server = createServer((req, res) => {
     const locale = req.headers["accept-language"] === "en" ? "en" : "zh";
     void runWithLocale(locale, () => handleWorkbenchDirectoryHttp(
       req, res, new URL(req.url!, "http://127.0.0.1"),
-      () => ({
-        discover: async () => { if (throwError) throw throwError; return []; },
-        invoke: async () => { throw new Error("unexpected"); },
-      }) as never,
+      () => ({ ...boundActions, discover: async (...args) => {
+        if (throwError) throw throwError;
+        return boundActions.discover(...args);
+      } }),
       async () => null,
     ));
   });
@@ -102,12 +168,174 @@ test("workbench-directory-http returns localized 405 without hardcoded Chinese a
   const zhBody = await zh405.json() as { error: string };
   assert.notEqual(zhBody.error, enBody.error);
 
+  await t.test("a plain group can report a partial read through the SDK and Host even when clipped", async () => {
+    const response = await fetch(url, { method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ plugins: [id], limit: 1 }) });
+    assert.deepEqual(await response.json(), { groups: [{ plugin: id, sections: [{ rows: rows("One") }], more: 1, partial: true }] });
+  });
+
   throwError = new ActionError("actions.forbidden", "Directory access denied", { text_key: "common.error.forbidden" });
   const refused = await fetch(url, { method: "POST", headers: { "accept-language": "en", "content-type": "application/json" }, body: JSON.stringify({ plugins: ["pages"] }) });
   assert.equal(refused.status, 403);
   const refusedBody = await refused.json() as { code: string; error: string };
   assert.equal(refusedBody.code, "actions.forbidden");
   assert.ok(refusedBody.error && !/[\u4e00-\u9fff]/u.test(refusedBody.error));
+});
+
+function directoryReader() {
+  class DirectoryElement extends EventTarget {}
+  const list = Object.assign(new DirectoryElement(), {
+    innerHTML: "", dataset: {}, querySelector: () => null, querySelectorAll: () => [],
+    closest: () => null, toggleAttribute() {}, contains: (node: { dataset: Record<string, string> }) => Boolean(node.dataset.directoryRow),
+  });
+  const document = Object.assign(new EventTarget(), {
+    activeElement: null, body: { dataset: {} }, documentElement: {},
+    querySelector: (s: string) => s === "[data-directory-list]" ? list : s.startsWith("meta[name=\"molis-work-page-session") ? { content: "a.b.session" } : null,
+  });
+  const window = Object.assign(new EventTarget(), { document, setTimeout, clearTimeout });
+  type Query = { search?: string; opened?: string; filters?: { id: string; value: string }[] };
+  const requests: Array<{ query: Query; reply(...ids: string[]): Promise<void>; partial(...ids: string[]): Promise<void> }> = [];
+  const controls = { search: "Find", filters: [{ id: "status", label: "Status",
+    choices: [{ value: "all", label: "All" }, { value: "unread", label: "Unread" }] }] };
+  const realm = createContext({
+    window, document, Node: EventTarget, Element: DirectoryElement, HTMLElement: DirectoryElement,
+    AbortController, setTimeout, clearTimeout, CSS: { escape: String },
+    addEventListener: window.addEventListener.bind(window), BroadcastChannel: class { postMessage() {} },
+    navigator: { locks: { request: () => new Promise(() => {}) } },
+    molisWorkRequest: (_url: string, { body }: { body: { queries: Query[] } }) => {
+      const request = Promise.withResolvers<{ groups: unknown[] }>();
+      const answer = async (ids: string[], partial: boolean) => {
+        request.resolve({ groups: [{ plugin: "notes", tools: controls, sections: [{ rows: rows(...ids) }], more: 0, partial }] });
+        await new Promise<void>(resolve => setImmediate(resolve));
+      };
+      requests.push({ query: body.queries[0]!, reply: (...ids) => answer(ids, false), partial: (...ids) => answer(ids, true) });
+      return request.promise;
+    },
+  });
+  runInContext(pageTextScriptForPacks("en", [shippedPagePack("workbench", "en")]), realm);
+  const dir = browserModule("shell/directory", realm);
+  let item: string | null = null;
+  const opened: string[] = [];
+  const visit = (id: string | null) => { item = id; document.dispatchEvent(new Event("molis-work:place-changed")); };
+  const handle = dir.mountDirectoryList({
+    route: (path: string) => path, open: () => true, front: () => ({ plugin: "notes", item }),
+    places: () => ({ home: { surface: "home", name: "Home" }, personal: [], groups: [{ surface: "notes", name: "Notes" }] }),
+    openRow: (_plugin: string, row: { id: string }) => { opened.push(row.id); visit(row.id); }, chosen() {},
+  }, () => null);
+  const send = (type: string, dataset: Record<string, string>, value = "", keys = {}) => {
+    const target = Object.assign(new DirectoryElement(), {
+      dataset, value, hasAttribute: (name: string) => name === "data-dir-query" && "dirQuery" in dataset,
+      closest: (s: string): unknown => s === "button" ? target : s === "[data-dir-owner]" && !dataset.directoryRow && !dataset.directoryRetry ? { dataset: { dirOwner: "notes" } } : null,
+    });
+    const event = Object.assign(new Event(type, { cancelable: true }), keys);
+    Object.defineProperty(event, "target", { value: target });
+    if (type === "click" || type.startsWith("pointer")) window.dispatchEvent(event);
+    list.dispatchEvent(event);
+    return event;
+  };
+  handle.refresh();
+  return { list, requests, visit, send, opened, refresh: () => handle.refresh(true) };
+}
+
+// DGT-01
+test("partial directory reads keep available rows, withhold counts and retry the same filter", async () => {
+  const { list, requests, send } = directoryReader();
+  await requests.shift()!.reply("One", "Two");
+  send("click", { dirFilter: "status", dirValue: "unread" });
+  const filtered = requests.shift()!;
+  await filtered.partial("One");
+  assert.ok(list.innerHTML.includes("One") && !list.innerHTML.includes("Two"));
+  assert.ok(list.innerHTML.includes("Retry") && !list.innerHTML.includes("1 result"));
+  send("click", { directoryRetry: "notes" });
+  const retry = requests.shift()!;
+  assert.deepEqual(retry.query, filtered.query);
+  await retry.partial();
+  assert.ok(list.innerHTML.includes("Retry") && !list.innerHTML.includes("No matches"));
+  send("click", { directoryRetry: "notes" });
+  await requests.shift()!.reply("One", "Two");
+  assert.ok(list.innerHTML.includes("2 results") && !list.innerHTML.includes("Retry"));
+});
+
+test("an opened result belongs only to the displayed filter and expires on leaving, even during a refresh", async () => {
+  const { list, requests, visit, send, opened, refresh } = directoryReader();
+  await requests.shift()!.reply("Already read", "New note", "Other");
+  send("click", { dirFilter: "status", dirValue: "unread" });
+  assert.ok(!list.innerHTML.includes("3 results"), "the pending filter must not show the previous answer's count");
+  const filtered = requests.shift()!;
+  send("click", { directoryPlugin: "notes", directoryRow: "Already read" });
+  await filtered.reply("New note", "Other");
+  assert.ok(list.innerHTML.includes("2 results"), "the count now belongs to the unread results");
+  assert.ok(!list.innerHTML.includes("Already read"));
+  send("click", { directoryPlugin: "notes", directoryRow: "New note" });
+  assert.deepEqual(opened, ["Already read", "New note"]);
+  refresh();
+  const reading = requests.shift()!;
+  assert.equal(reading.query.opened, "New note");
+  await reading.reply("New note", "Other");
+  send("click", { dirFilter: "status", dirValue: "unread" });
+  const repeated = requests.shift()!;
+  assert.equal(repeated.query.opened, "New note");
+  visit(null);
+  await repeated.reply("New note", "Other");
+  const latest = requests.shift()!;
+  assert.equal(latest.query.opened, undefined);
+  await latest.reply("Other");
+  assert.ok(list.innerHTML.includes("Other") && !list.innerHTML.includes("New note"));
+  visit("New note");
+  refresh();
+  assert.equal(requests.shift()!.query.opened, undefined);
+});
+
+test("a row held under the pointer while filtered results arrive cannot become a retained match", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { list, requests, send, refresh } = directoryReader();
+  await requests.shift()!.reply("Read earlier", "New note");
+  send("click", { dirFilter: "status", dirValue: "unread" });
+  const previous = { directoryPlugin: "notes", directoryRow: "Read earlier" };
+  send("pointerdown", previous);
+  await requests.shift()!.reply("New note");
+  assert.ok(list.innerHTML.includes("Read earlier"), "the pressed row stays in place until release");
+  send("pointerup", previous, "", { pointerType: "mouse" });
+  send("click", previous);
+  t.mock.timers.runAll();
+  assert.ok(!list.innerHTML.includes("Read earlier"));
+  refresh();
+  assert.equal(requests.shift()!.query.opened, undefined);
+});
+
+test("cancelling a directory press releases the pending redraw without opening a result", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { list, requests, send, opened, refresh } = directoryReader();
+  await requests.shift()!.reply("Previous");
+  const row = { directoryPlugin: "notes", directoryRow: "Previous" };
+  send("pointerdown", row);
+  refresh();
+  await requests.shift()!.reply("Updated");
+  assert.ok(list.innerHTML.includes("Previous") && !list.innerHTML.includes("Updated"));
+  send("pointercancel", row);
+  t.mock.timers.runAll();
+  assert.ok(list.innerHTML.includes("Updated") && !list.innerHTML.includes("Previous"));
+  assert.deepEqual(opened, []);
+  refresh();
+  assert.equal(requests.shift()!.query.opened, undefined);
+});
+
+test("directory refresh waits for committed IME text and candidate confirmation does not open a row", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { requests, send, refresh } = directoryReader();
+  await requests.shift()!.reply("First");
+  send("click", { dirSearch: "" });
+  const input = { dirQuery: "" };
+  send("compositionstart", input);
+  send("input", input, "ni");
+  refresh();
+  assert.equal(requests.length, 0);
+  send("compositionend", input, "你");
+  const enter = send("keydown", input, "你", { key: "Enter", keyCode: 229, isComposing: false });
+  assert.equal(enter.defaultPrevented, false);
+  assert.equal(requests.length, 0);
+  t.mock.timers.runAll();
+  assert.equal(requests.shift()!.query.search, "你");
 });
 
 test("#3329 floating directory reopen keeps stagger without synchronous data-redrawn, and leaving Settings refreshes after closed invalidation", async () => {
@@ -238,7 +466,7 @@ test("#3329 floating directory reopen keeps stagger without synchronous data-red
       close() {}
     },
   });
-  const navMod = browserModule("shell/bar-menus", winGlobals);
+  const navMod = browserModule("shell/immersive-navigation", winGlobals);
 
   let dirHandle!: { refresh(again?: boolean): void };
   const nav = navMod.createImmersiveNavigation({

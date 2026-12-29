@@ -1,13 +1,13 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { resolve } from "node:path";
 import type { AttentionSurfaceEntry } from "@molis-ai/molis-work-contracts/modules/attention-resumption";
-import { PROJECT_WORKSPACE_PROVIDER_ID, projectPluginActions } from "@molis-ai/molis-work-contracts/modules/projects";
+import { PROJECT_WORKSPACE_PROVIDER_ID, partitionPluginActions } from "@molis-ai/molis-work-contracts/modules/projects";
 import { ActionError, type ActionSubjectContext, type ActionView, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { PluginInstanceRecord, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { FormKind } from "@molis-ai/molis-work-contracts/platform/presentation";
 import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
-import type { SurfaceGroup, SurfaceInstallationRef, SurfaceSlot } from "@molis-ai/molis-work-contracts/services/surface-composition";
+import type { HomeViewOffer, SurfaceGroup, SurfaceInstallationRef, SurfaceSlot } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import { presentationOwnerHue } from "@molis-ai/molis-work-design-system";
 import type { RetainedActionDirectory } from "@molis-ai/molis-work-kernel";
 import { currentReadCheckGeneration, currentTurn, installIdentity, pluginManifestDigest, resolveActionProviderId } from "@molis-ai/molis-work-plugin-runtime";
@@ -43,6 +43,8 @@ export interface HomeDirectoryEntry {
   readonly installation: SurfaceInstallationRef;
   readonly plugin: SurfacePlugin & { readonly home: SurfaceHomePlugin };
   readonly route?: Route;
+  /** What the plugin draws itself for the home (`slot: "home"`), while it runs: listing it starts nothing. */
+  readonly homeViews: readonly HomeViewOffer[];
   readonly display: PresentationFormValues["ownerDisplay"];
 }
 
@@ -58,7 +60,7 @@ export function objectStageLocation(stage: HomeDirectoryEntry, open: ActionSubje
 
 const projectEnable = { kind: "project_installation", action: { capability_id: pluginControlActions.enable.capability_id,
   provider_id: PLUGIN_INSTALL_PROVIDER_ID } } as const;
-const MEMBERSHIP_ENABLE = { capability_id: projectPluginActions.set.capability_id,
+const MEMBERSHIP_ENABLE = { capability_id: partitionPluginActions.set.capability_id,
   provider_id: PROJECT_WORKSPACE_PROVIDER_ID } as const;
 
 function homeMembership(ports: DirectoryPorts) {
@@ -103,8 +105,11 @@ function unstartedPluginRecord(manifest: PluginManifest): PluginInstanceRecord {
     last_error_code: null, installed_at: "", updated_at: "", uninstalled_at: null, retain_private_data: true };
 }
 
+/** What an installed Manifest says of itself in the reader's language, by its digest: a release does not change its words. */
+type WordedManifests = Map<string, PluginDirectoryEntry>;
+
 /** One synchronous sample of the existing Catalog, both installation owners and the workbench's own stage choice. */
-function sample(ports: DirectoryPorts): HomeDirectoryEntry[] {
+function sample(ports: DirectoryPorts, worded: WordedManifests): HomeDirectoryEntry[] {
   const { store, reference: { project_id } } = ports;
   const catalogPlugins = installedProjectPlugins(ports.homeDirectory);
   const membership = homeMembership(ports);
@@ -146,17 +151,20 @@ function sample(ports: DirectoryPorts): HomeDirectoryEntry[] {
     const installation = installedStageIdentity(scope, record);
     const contribution = active ? platform?.supervisor.contribution(id) : undefined;
     const slots = contribution?.views?.flatMap(view => view.descriptor.slots) ?? [];
-    const directory: PluginDirectoryEntry = exact
+    const known = exact && worded.get(record.manifest_digest);
+    const directory: PluginDirectoryEntry = known ?? (exact
       ? { plugin_id: id, ...projectDirectoryWords(exact, manifestWordResolver(pluginPackageText(exact, ports.homeDirectory))) }
-      : { plugin_id: id, name: stage ? pluginDisplayName(stage.manifest, null) : t.text("workbench.immersive-shell.plugin"), ui: { views: [] } };
+      : { plugin_id: id, name: stage ? pluginDisplayName(stage.manifest, null) : t.text("workbench.immersive-shell.plugin"), ui: { views: [] } });
+    if (exact) worded.set(record.manifest_digest, directory);
     const words = pluginTextOwner(exact ?? stage?.manifest ?? { plugin_uuid: id });
-    return [{ record: removed ? { ...record, state: "disabled" as const } : record, installation, route, directory, presentation: exact?.presentation, slots, words, forms, enable, unavailable }];
+    const homeViews = active ? directory.ui.views.flatMap(view => view.slot === "home" ? [{ plugin_id: id, view_id: view.view_id, title: view.title, height: view.home_height ?? "medium" as const }] : []) : [];
+    return [{ record: removed ? { ...record, state: "disabled" as const } : record, installation, route, directory, presentation: exact?.presentation, slots, words, forms, enable, unavailable, homeViews }];
   });
   const ordered = projectHomeRailOrder(rows.map(row => row.directory));
-  return rows.map(({ record, installation, route, directory: entry, presentation, slots, words, forms, enable, unavailable }) => {
+  return rows.map(({ record, installation, route, directory: entry, presentation, slots, words, forms, enable, unavailable, homeViews }) => {
     const rawIcon = entry.ui.views?.find(view => view.slot === "navigator")?.icon ?? entry.ui.views?.find(view => view.slot === "stage")?.icon ?? entry.ui.icon;
     return {
-      record, installation, route,
+      record, installation, route, homeViews,
       display: { name: entry.name, hue: presentationOwnerHue(record.plugin_id), icon: typeof rawIcon === "string" ? PLUGIN_ICON_NAMES.find(icon => icon === rawIcon) : undefined },
       plugin: {
         plugin_id: record.plugin_id, text_owner: words, install_id: record.install_id, scope: installation.scope,
@@ -175,7 +183,8 @@ const facts = (entries: readonly HomeDirectoryEntry[]) => JSON.stringify(entries
   [plugin.plugin_id, plugin.scope, plugin.install_id, plugin.revision, plugin.state, plugin.home, route?.shell, route?.surface, route?.owner.producer]));
 
 export function surfaceHomeDirectory(ports: DirectoryPorts) {
-  const entries = sample(ports), original = facts(entries);
+  // Each check while the page is read samples everything that may have changed, and words are none of it.
+  const worded: WordedManifests = new Map(), entries = sample(ports, worded), original = facts(entries);
   let sampledIn: object | undefined, sampledGeneration = -1;
   return {
     partition: ports.reference.project_id, entries, plugins: entries.map(entry => entry.plugin),
@@ -183,7 +192,7 @@ export function surfaceHomeDirectory(ports: DirectoryPorts) {
     isShownMember(member: string) { return homeMembership(ports).shown.has(member); },
     assertCurrent() {
       const turn = currentTurn(), generation = currentReadCheckGeneration();
-      if (!ports.store.db.open || (sampledIn !== turn || sampledGeneration !== generation) && facts(sample(ports)) !== original)
+      if (!ports.store.db.open || (sampledIn !== turn || sampledGeneration !== generation) && facts(sample(ports, worded)) !== original)
         throw new ActionError("actions.provider_changed", "Home plugin directory changed", { text_key: "workbench.surfaces.error.home-changed" });
       sampledIn = turn;
       sampledGeneration = generation;

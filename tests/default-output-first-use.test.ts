@@ -6,7 +6,8 @@ import { mkdir, mkdtemp, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { LocalProjectDatabase, MolisWorkLocalHost, characterRuns, composeAgentHost, molisWorkHostProjectReference, workspaceRefFor } from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { LocalProjectDatabase, characterRuns, composeAgentHost, molisWorkHostProjectReference, workspaceRefFor } from "@molis-ai/molis-work-app-local-host/testing";
 import { runWithLocale } from "@molis-ai/molis-work-host-base";
 import { ARTIFACTS_PROVIDER_ID, artifactsActions } from "@molis-ai/molis-work-module-artifacts";
 import { gitActions } from "@molis-ai/molis-work-plugin-git";
@@ -123,7 +124,7 @@ test("SSC-24 Git in a default output directory not made yet: staging and committ
   await startPlugin(host, f.reference, store, plugin, { grants, dependencies: host.client(f.reference) });
   const actions = plugin.actions(f.projectId), output = f.workspaceId;
   const NOT_A_REPOSITORY = { code: "git.not_a_repository", text_key: "git.error.not-made" };
-  const raw = { outcome: "not-a-repository", message: "这个文件夹还没有建立，不是 Git 仓库" };
+  const raw = { outcome: "not-a-repository", message: "此文件夹还没有创建，不是 Git 仓库" };
   // Git answers in the asking page's language (batch 109-2); these reads ask in Chinese.
   await runWithLocale("zh", async () => {
     assert.deepEqual(await actions.invoke(gitActions.inspect, { workspace_id: output, kind: "status" }), { ...raw, reason: "directory_not_created" });

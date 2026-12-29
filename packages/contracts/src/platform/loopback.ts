@@ -54,6 +54,9 @@ export interface LoopbackOptions {
   readonly numeric?: boolean;
 }
 
+/** `URL.hostname` without the brackets it keeps round an IPv6 address: what a resolver, a socket and `isIP` take. */
+export const bareHostname = (hostname: string): string => hostname.replace(/^\[|\]$/gu, "");
+
 /**
  * Whether a hostname is a loopback address. Takes the spelling of `URL.hostname` (an IPv6 address keeps its brackets) and
  * the bare IPv6 form that people write in configuration. Nothing else counts: not 127.0.0.2, not 0.0.0.0, not
@@ -120,6 +123,15 @@ export function isLoopbackHttpUrl(url: URL, options: LoopbackOptions = {}): bool
  */
 export function isLoopbackHttpOrigin(url: URL, options: LoopbackOptions = {}): boolean {
   return isLoopbackHttpUrl(url, options) && !url.username && !url.password && url.pathname === "/" && !url.search && !url.hash;
+}
+
+/**
+ * Whether a URL carries a credential: a user name or password, or a query parameter named like one.
+ * Word list: guards C-02; a match only refuses the address, never lets one through.
+ */
+export function urlCarriesCredentials(url: URL): boolean {
+  return Boolean(url.username || url.password)
+    || [...url.searchParams.keys()].some(key => /^(auth|authorization|password|secret|token|access_token|refresh_token|api[_-]?key)$/iu.test(key));
 }
 
 /** A canonical HTTP origin pinned to the numeric IPv4 listener (S-125); port zero cannot identify a listening service. */

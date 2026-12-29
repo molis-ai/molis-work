@@ -3,9 +3,10 @@
 // Home's own secret environment. Both are refusals, not happy paths.
 
 import assert from "node:assert/strict";
+import { execFileSync, spawnSync } from "node:child_process";
 import { once } from "node:events";
 import { createServer } from "node:net";
-import { existsSync, readdirSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, constants, copyFileSync, existsSync, readdirSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -17,7 +18,7 @@ import type { ActionCallContext } from "@molis-ai/molis-work-contracts/platform/
 import { PLUGIN_PACKAGE_FILES } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { workspaceReadActions, type WorkspaceSymbols } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
-import { molisWorkHostProjectReference, pluginInstallActions, PLUGIN_INSTALL_PERMISSIONS } from "@molis-ai/molis-work-app-local-host";
+import { molisWorkHostProjectReference, pluginInstallActions, PLUGIN_INSTALL_PERMISSIONS, registerProjectCapabilities } from "@molis-ai/molis-work-app-local-host/testing";
 import { codeBundle, PACKAGE_PLUGIN_ID } from "./fixtures/code-package.js";
 import { servicesCode } from "./fixtures/code-package-services.js";
 import { codingProductHost } from "./fixtures/coding-product-host.js";
@@ -151,6 +152,33 @@ test("S-code-intelligence F4: a pre-run picker cannot install, write, execute a 
   assert.deepEqual(f.providerRequests, []);
 });
 
+test("S-code-intelligence: a TypeScript service finds definitions through the tsserver it forks; no other program runs, and nothing it started stays", { timeout: 90_000 }, async t => {
+  const f = await codingProductHost(t, () => { throw new Error("No round should start"); });
+  const prefix = "/api/plugins/" + pluginIdOf("coding");
+  const created = await f.call<{ session: { session_id: string } }>(f.project.project_id, prefix + "/sessions", { title: "TypeScript" });
+  // As npm and pnpm put them: the service, and beside it a link to its `typescript`.
+  const beside = join(f.home, "tools", "typescript-service", "node_modules"), service = join(beside, "typescript-service", "cli.mjs"), otherProgram = join(beside, "typescript-service", "other-node");
+  mkdirSync(join(beside, "typescript-service"), { recursive: true });
+  copyFileSync(join(here, "fixtures/typescript-service.mjs"), service);
+  chmodSync(service, 0o755);
+  copyFileSync(process.execPath, otherProgram, constants.COPYFILE_FICLONE);
+  symlinkSync(realpathSync(join(here, "../node_modules/typescript")), join(beside, "typescript"));
+  assert.equal(spawnSync(otherProgram, ["-e", ""]).status, 0, "outside the confinement the other program runs");
+  writeFileSync(join(f.home, "language-servers.json"), JSON.stringify({ servers: [{ extensions: [".ts"], languageId: "typescript", command: service, args: [f.directory, otherProgram] }] }));
+  writeFileSync(join(f.directory, "greeting.ts"), "export function greet(name: string) { return `hi ${name}`; }\nexport const farewell = () => 'bye';\n");
+  const folders = () => readdirSync(tmpdir()).filter(name => name.startsWith("molis-language-server-")), before = folders();
+  const found = await f.call<WorkspaceSymbols>(f.project.project_id,
+    prefix + "/sessions/" + created.body.session.session_id + "/symbols?workspace_id=" + encodeURIComponent(f.workspaceId) + "&path=greeting.ts");
+  assert.equal(found.body.outcome, "symbols", JSON.stringify(found.body));
+  assert.deepEqual((found.body as Extract<WorkspaceSymbols, { outcome: "symbols" }>).symbols.map(symbol => symbol.name).sort(), ["farewell", "greet"]);
+  const running = () => execFileSync("ps", ["-axww", "-o", "command="], { encoding: "utf8" }).split("\n").filter(line => /tsserver\.js|stays/u.test(line) && line.includes(f.directory));
+  for (const until = Date.now() + 5_000; running().length && Date.now() < until;) await new Promise(resolve => setTimeout(resolve, 100));
+  assert.deepEqual(running(), []);
+  const left = () => folders().filter(name => !before.includes(name));
+  for (const until = Date.now() + 5_000; left().length && Date.now() < until;) await new Promise(resolve => setTimeout(resolve, 100));
+  assert.deepEqual(left(), [], "the folder it could write in goes with it");
+});
+
 test("S-code-intelligence 62-4B-1a: a round's picked definition is found through the picker's own read-only port, as Coding, which cannot install, write, run a command or reach the network", { timeout: 120_000 }, async t => {
   const f = await codingProductHost(t, () => cogniaModelResponse("Done."));
   const prefix = "/api/plugins/" + pluginIdOf("coding");
@@ -208,14 +236,14 @@ test("S-code-intelligence 62-4B-1a: a picked definition is found for a plugin on
     command: process.execPath, args: [fake] }] }));
   const pick = { ref: { subject: { kind: "workspace_file", id: `${f.workspaceId}:${input}` }, pin: { mode: "current", read_revision: "a".repeat(64) },
     range: { anchor: "beta", line: 2, length: 1 } }, title: "beta" };
-  // A plugin that declares no permission checks a definition pick (`agent.materials.check`): the platform finds it through the symbols action
-  // as that plugin, which its own call would reach the same way (PW-6), and never as the Host or the person.
+  // A plugin that declares only the folder read checks a definition pick (`agent.materials.check`): the platform finds it through the symbols
+  // action as that plugin, which its own call would reach the same way (decision 127), and never as the Host or the person.
   const action = "fixture.check";
   const bundle = codeBundle(undefined, (files, manifest) => {
     const base = manifest.actions![0]!;
     files[PLUGIN_PACKAGE_FILES.entry] = servicesCode({ [action]: `try { return await services.actions.invoke({ capability_id: ${JSON.stringify(agentHostCapabilities.checkMaterials.capability_id)} }, input); }
       catch (error) { return { code: error.code, kinds: (error.details?.failed_materials ?? []).map(item => item.failure_kind) }; }` });
-    return { ...manifest, permissions: [], actions: [{ ...base, capability_id: action, action: { ...base.action, local_id: "check", permissions: [],
+    return { ...manifest, permissions: [{ permission: "workspace:read", reason: "Find the picked definition" }], actions: [{ ...base, capability_id: action, action: { ...base.action, local_id: "check", permissions: [],
       input_schema: agentHostCapabilities.checkMaterials.action.input_schema, output_schema: { type: "object" } } }] };
   });
   const client = f.host.actionClient(molisWorkHostProjectReference({ databasePath: f.project.database_path, projectId: f.project.project_id }));
@@ -317,4 +345,247 @@ test("C-03 P1-2: symbolIndex refuses .key private keys, symlinks to .key, and .e
     }
     assert.equal(existsSync(home.log), false, "fake LSP must never start or receive didOpen for .key or NTFS stream paths");
   } finally { delete process.env.FAKE_LSP_LOG; home.close(); }
+});
+
+test("S-code-intelligence P1-7: confined language server refuses ancestor and NODE_PATH typescript decoys, tolerates malformed package.json, and keeps bounded typescript lookup", { timeout: 90_000 }, async t => {
+  const f = await codingProductHost(t, () => { throw new Error("No round should start"); });
+  const prefix = "/api/plugins/" + pluginIdOf("coding");
+  const created = await f.call<{ session: { session_id: string } }>(f.project.project_id, prefix + "/sessions", { title: "P1-7" });
+  assert.equal(created.status, 200);
+  writeFileSync(join(f.directory, "sample.ts"), "export const hello = 1;\n");
+  const url = prefix + "/sessions/" + created.body.session.session_id + "/symbols?workspace_id=" + encodeURIComponent(f.workspaceId) + "&path=sample.ts";
+  const base = realpathSync(mkdtempSync(join(tmpdir(), "molis-p1-7-ts-decoy-")));
+  const previousNodePath = process.env.NODE_PATH;
+
+  const probeSource = [
+    "#!/usr/bin/env node",
+    'import { readFileSync } from "node:fs";',
+    "const targets = process.argv.slice(2);",
+    'const send = (msg) => { const b = Buffer.from(JSON.stringify({ jsonrpc: "2.0", ...msg }), "utf8"); process.stdout.write(`Content-Length: ${b.length}\\r\\n\\r\\n`); process.stdout.write(b); };',
+    "let buf = Buffer.alloc(0);",
+    'process.stdin.on("data", (chunk) => {',
+    "  buf = Buffer.concat([buf, chunk]);",
+    "  for (;;) {",
+    '    const end = buf.indexOf("\\r\\n\\r\\n");',
+    "    if (end < 0) return;",
+    '    const len = Number(/Content-Length: (\\d+)/i.exec(buf.subarray(0, end).toString("ascii"))?.[1]);',
+    "    const start = end + 4;",
+    "    if (buf.length < start + len) return;",
+    '    const msg = JSON.parse(buf.subarray(start, start + len).toString("utf8"));',
+    "    buf = buf.subarray(start + len);",
+    '    if (msg.method === "initialize") { send({ id: msg.id, result: { capabilities: { documentSymbolProvider: true } } }); continue; }',
+    '    if (msg.method === "textDocument/documentSymbol") {',
+    "      const readable = [];",
+    "      for (const target of targets) {",
+    '        try { readable.push(readFileSync(target, "utf8").trim()); } catch { /* expected denial */ }',
+    "      }",
+    '      const names = readable.length ? readable : ["clean"];',
+    "      send({ id: msg.id, result: names.map((name) => ({ name, kind: 12, range: { start: { line: 0, character: 0 }, end: { line: 0, character: 1 } } })) });",
+    "      continue;",
+    "    }",
+    '    if (msg.method === "shutdown") { send({ id: msg.id, result: null }); continue; }',
+    '    if (msg.method === "exit") process.exit(0);',
+    "  }",
+    "});",
+  ].join("\n");
+
+  const installProbe = (cliPath: string) => {
+    mkdirSync(join(cliPath, ".."), { recursive: true });
+    writeFileSync(cliPath, probeSource, { mode: 0o755 });
+    chmodSync(cliPath, 0o755);
+  };
+  const ask = async (command: string, args: string[]) => {
+    writeFileSync(join(f.home, "language-servers.json"), JSON.stringify({
+      servers: [{ extensions: [".ts"], languageId: "typescript", command, args }],
+    }));
+    const response = await f.call<WorkspaceSymbols>(f.project.project_id, url);
+    assert.equal(response.status, 200);
+    return response.body;
+  };
+
+  try {
+    // Decoy 1: ancestor `<base>/node_modules/typescript` above all test services.
+    const ancestorTs = join(base, "node_modules", "typescript");
+    mkdirSync(ancestorTs, { recursive: true });
+    writeFileSync(join(ancestorTs, "package.json"), JSON.stringify({ name: "typescript" }));
+    const ancestorSecret = join(ancestorTs, "secret.txt");
+    writeFileSync(ancestorSecret, "ANCESTOR_SECRET");
+
+    // Decoy 2: `NODE_PATH` entry containing `typescript`.
+    const envNodeModules = join(base, "env-root", "node_modules");
+    const envTs = join(envNodeModules, "typescript");
+    mkdirSync(envTs, { recursive: true });
+    writeFileSync(join(envTs, "package.json"), JSON.stringify({ name: "typescript" }));
+    const envSecret = join(envTs, "secret.txt");
+    writeFileSync(envSecret, "NODE_PATH_SECRET");
+    process.env.NODE_PATH = envNodeModules;
+
+    // 1) Package in nested `node_modules` without its own or sibling `typescript` must NOT mount ancestor or NODE_PATH decoys.
+    const nestedCli = join(base, "tools", "a", "node_modules", "probe-service", "cli.mjs");
+    installProbe(nestedCli);
+    const nestedResult = await ask(nestedCli, [ancestorSecret, envSecret]);
+    assert.equal(nestedResult.outcome, "symbols", JSON.stringify(nestedResult));
+    assert.deepEqual(nestedResult.symbols.map(s => s.name), ["clean"]);
+
+    // 2) Standalone Node service outside any `node_modules` must NOT mount ancestor or NODE_PATH decoys.
+    const standaloneCli = join(base, "standalone", "cli.mjs");
+    installProbe(standaloneCli);
+    const standaloneResult = await ask(standaloneCli, [ancestorSecret, envSecret]);
+    assert.equal(standaloneResult.outcome, "symbols", JSON.stringify(standaloneResult));
+    assert.deepEqual(standaloneResult.symbols.map(s => s.name), ["clean"]);
+
+    // 3) Malformed `package.json` beside the service must NOT crash `confinedLanguageServer` and must NOT mount that directory.
+    const brokenBase = join(base, "tools", "b", "node_modules");
+    const brokenCli = join(brokenBase, "probe-service", "cli.mjs");
+    installProbe(brokenCli);
+    const brokenTs = join(brokenBase, "typescript");
+    mkdirSync(brokenTs, { recursive: true });
+    writeFileSync(join(brokenTs, "package.json"), "{ malformed json");
+    const brokenSecret = join(brokenTs, "secret.txt");
+    writeFileSync(brokenSecret, "MALFORMED_SECRET");
+    const brokenResult = await ask(brokenCli, [brokenSecret, ancestorSecret]);
+    assert.equal(brokenResult.outcome, "symbols", JSON.stringify(brokenResult));
+    assert.deepEqual(brokenResult.symbols.map(s => s.name), ["clean"]);
+
+    // 4) Bounded lookup still mounts sibling `<pkgParentNodeModules>/typescript` for a scoped package, and `<pkgRoot>/node_modules/typescript` symlink.
+    const scopedBase = join(base, "tools", "c", "node_modules");
+    const scopedCli = join(scopedBase, "@scope", "ts-probe", "cli.mjs");
+    installProbe(scopedCli);
+    const scopedTs = join(scopedBase, "typescript");
+    mkdirSync(scopedTs, { recursive: true });
+    writeFileSync(join(scopedTs, "package.json"), JSON.stringify({ name: "typescript" }));
+    const scopedAllowed = join(scopedTs, "allowed.txt");
+    writeFileSync(scopedAllowed, "SCOPED_OK");
+    const scopedResult = await ask(scopedCli, [scopedAllowed, ancestorSecret]);
+    assert.equal(scopedResult.outcome, "symbols", JSON.stringify(scopedResult));
+    assert.deepEqual(scopedResult.symbols.map(s => s.name), ["SCOPED_OK"]);
+
+    const innerBase = join(base, "tools", "d", "node_modules");
+    const innerPkg = join(innerBase, "ts-nested");
+    const innerCli = join(innerPkg, "cli.mjs");
+    installProbe(innerCli);
+    const storeTs = join(base, "store", "node_modules", "typescript");
+    mkdirSync(storeTs, { recursive: true });
+    writeFileSync(join(storeTs, "package.json"), JSON.stringify({ name: "typescript" }));
+    const storeAllowed = join(storeTs, "allowed.txt");
+    writeFileSync(storeAllowed, "INNER_OK");
+    mkdirSync(join(innerPkg, "node_modules"), { recursive: true });
+    symlinkSync(storeTs, join(innerPkg, "node_modules", "typescript"));
+    const innerResult = await ask(innerCli, [realpathSync(storeAllowed), ancestorSecret]);
+    assert.equal(innerResult.outcome, "symbols", JSON.stringify(innerResult));
+    assert.deepEqual(innerResult.symbols.map(s => s.name), ["INNER_OK"]);
+  } finally {
+    if (previousNodePath === undefined) delete process.env.NODE_PATH;
+    else process.env.NODE_PATH = previousNodePath;
+    rmSync(base, { recursive: true, force: true });
+  }
+});
+
+test("S-code-intelligence P1-10: confined language server enforces 10s request timeout and unwinds immediately on AbortSignal", { timeout: 30_000 }, async t => {
+  const root = mkdtempSync(join(tmpdir(), "molis-p1-10-hang-"));
+  const homeDir = join(root, "home"), workDir = join(root, "work");
+  mkdirSync(homeDir, { recursive: true });
+  mkdirSync(workDir, { recursive: true });
+  writeFileSync(join(workDir, "hang.ts"), "export const stalled = 1;\n");
+  const hangScript = join(root, "hang-lsp.mjs");
+  writeFileSync(hangScript, [
+    "#!/usr/bin/env node",
+    "process.stdin.resume();",
+  ].join("\n"), { mode: 0o755 });
+  chmodSync(hangScript, 0o755);
+
+  const [provider] = registerProjectCapabilities(
+    { registerAction() {} } as never,
+    { workspaceFor: () => ({ workspace_id: "ws-1", display_name: "work", canonical_path: realpathSync(workDir), realpath_verified: true }) },
+    homeDir,
+  );
+  const symbolsHandler = provider!.handlers.find(handler => handler.capability_id === workspaceReadActions.symbols.capability_id);
+  assert.ok(symbolsHandler, "workspaceReadActions.symbols handler must be registered");
+
+  const baseCaller: ActionCallContext = {
+    actor_id: "web-user",
+    project_id: "proj-p1-10",
+    audience: "plugin",
+    principal: { kind: "human", entry: "workbench" },
+    permissions: ["workspace:read"],
+  };
+  const query = { workspace_id: "ws-1", path: ["hang.ts"] };
+  const running = (marker: string) => execFileSync("ps", ["-axww", "-o", "command="], { encoding: "utf8" }).split("\n").filter(line => line.includes(marker));
+  const scratchFolders = () => readdirSync(tmpdir()).filter(name => name.startsWith("molis-language-server-"));
+
+  try {
+    // 1) AbortSignal interrupts an in-flight hanging confined server immediately and reaps its process and scratch folder.
+    const abortMarker = `molis-p1-10-abort-${process.pid}-${Date.now()}`;
+    const beforeAbortScratch = scratchFolders();
+    writeFileSync(join(homeDir, "language-servers.json"), JSON.stringify({
+      servers: [{ extensions: [".ts"], languageId: "typescript", command: process.execPath, args: [hangScript, abortMarker] }],
+    }));
+    const abort = new AbortController();
+    const abortedCall = Promise.resolve(symbolsHandler.handle({ ...baseCaller, signal: abort.signal } as never, query));
+    for (const until = Date.now() + 5_000; running(abortMarker).length === 0 && Date.now() < until;) {
+      await new Promise(resolve => setTimeout(resolve, 10));
+    }
+    assert.ok(running(abortMarker).length > 0, "hanging confined LSP process should have started");
+    const abortAt = performance.now();
+    abort.abort(new Error("picker-aborted"));
+    await assert.rejects(abortedCall, { message: "picker-aborted" });
+    const abortElapsedMs = performance.now() - abortAt;
+    assert.ok(abortElapsedMs < 1_000, `aborted symbols call took ${abortElapsedMs.toFixed(1)}ms`);
+    for (const until = Date.now() + 5_000; running(abortMarker).length > 0 && Date.now() < until;) {
+      await new Promise(resolve => setTimeout(resolve, 20));
+    }
+    assert.deepEqual(running(abortMarker), []);
+    for (const until = Date.now() + 5_000; scratchFolders().some(name => !beforeAbortScratch.includes(name)) && Date.now() < until;) {
+      await new Promise(resolve => setTimeout(resolve, 20));
+    }
+    assert.deepEqual(scratchFolders().filter(name => !beforeAbortScratch.includes(name)), []);
+
+    // 2) Without AbortSignal, a hanging confined server hits the 10_000ms request timeout instead of hanging indefinitely.
+    const timeoutMarker = `molis-p1-10-timeout-${process.pid}-${Date.now()}`;
+    const beforeTimeoutScratch = scratchFolders();
+    writeFileSync(join(homeDir, "language-servers.json"), JSON.stringify({
+      servers: [{ extensions: [".ts"], languageId: "typescript", command: process.execPath, args: [hangScript, timeoutMarker] }],
+    }));
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    try {
+      let outcome: WorkspaceSymbols | undefined;
+      const pending = Promise.resolve(symbolsHandler.handle(baseCaller as never, query)).then(value => {
+        outcome = value as WorkspaceSymbols;
+        return outcome;
+      });
+      for (const until = Date.now() + 5_000; running(timeoutMarker).length === 0 && Date.now() < until;) {
+        await new Promise<void>(resolve => setImmediate(resolve));
+      }
+      assert.ok(running(timeoutMarker).length > 0, "hanging confined LSP process should have started");
+      await new Promise<void>(resolve => setImmediate(resolve));
+      await new Promise<void>(resolve => setImmediate(resolve));
+      // Before 10_000ms, the request is still in flight.
+      t.mock.timers.tick(9_999);
+      await new Promise<void>(resolve => setImmediate(resolve));
+      assert.equal(outcome, undefined, "confined LSP must not time out before 10_000ms");
+      // At 10_000ms, initialize times out -> close() runs shutdown (2_000ms) -> SIGKILL (1_000ms) -> returns service-unavailable.
+      t.mock.timers.tick(1);
+      await new Promise<void>(resolve => setImmediate(resolve));
+      t.mock.timers.tick(2_000);
+      await new Promise<void>(resolve => setImmediate(resolve));
+      t.mock.timers.tick(1_000);
+      for (const until = Date.now() + 5_000; outcome === undefined && Date.now() < until;) {
+        await new Promise<void>(resolve => setImmediate(resolve));
+        t.mock.timers.tick(500);
+      }
+      assert.deepEqual(await pending, { outcome: "service-unavailable" });
+    } finally {
+      t.mock.timers.reset();
+    }
+    for (const until = Date.now() + 5_000; running(timeoutMarker).length > 0 && Date.now() < until;) {
+      await new Promise(resolve => setTimeout(resolve, 20));
+    }
+    assert.deepEqual(running(timeoutMarker), []);
+    for (const until = Date.now() + 5_000; scratchFolders().some(name => !beforeTimeoutScratch.includes(name)) && Date.now() < until;) {
+      await new Promise(resolve => setTimeout(resolve, 20));
+    }
+    assert.deepEqual(scratchFolders().filter(name => !beforeTimeoutScratch.includes(name)), []);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
 });

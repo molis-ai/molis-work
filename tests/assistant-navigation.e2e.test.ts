@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { openCharacters } from "./fixtures/characters-store.js";
 import { sharedGoalChrome } from "./fixtures/goal-browser.js";
-import { openDetails, openWork, putInput, readWork, seedWork, sendBarrier, sendBrowser, waitWork, type SendBrowser } from "./fixtures/assistant-send-journey.js";
+import { openWork, putInput, readWork, seedWork, sendBarrier, sendBrowser, waitWork, type SendBrowser } from "./fixtures/assistant-send-journey.js";
 
 const chrome = sharedGoalChrome();
 const nav = "document.querySelector('[data-assistant-works]')";
@@ -46,24 +46,6 @@ test("the ＋ menu starts and switches conversations without mixing their drafts
   await waitFor(`${field}.value === "继续"`);
   assert.equal((await readWork(page, work)).work.draft, "继续");
   assert.equal(page.model!.requests.length, 1);
-});
-
-test("a discussion sends at once: the assistant's next turn is not offered in it, and its key says so and keeps the words", { timeout: 90_000 }, async t => {
-  const page = await sendBrowser(t, true, [], {}, chrome);
-  if (!page) return;
-  const { waitFor, evaluate, command, sessionId } = page, choose = "document.querySelector('[data-assistant-composer] [data-compose-menu-toggle]')?.checkVisibility()";
-  await openWork(page, await seedWork(page, "你好"));
-  await putInput(page, "接着做");
-  await waitFor(choose);
-  await evaluate("document.dispatchEvent(new CustomEvent('molis:discussion-return-bottom', { detail: { threadId: '' } }))");
-  await waitFor("document.querySelector('[data-assistant-island]').dataset.receiver === 'discussion'");
-  await putInput(page, "周五发布");
-  await waitFor("document.querySelector('[data-assistant-composer] [data-composer-send]')?.checkVisibility() && !document.querySelector('[data-assistant-composer] [data-composer-send]').disabled");
-  assert.ok(!await evaluate(choose));
-  await evaluate(`${field}.focus()`);
-  for (const type of ["keyDown", "keyUp"]) await command("Input.dispatchKeyEvent", { type, key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, modifiers: 2 | 8 }, sessionId);
-  await waitFor("document.querySelector('[data-assistant-composer]').textContent.includes(t.text('workbench.discussion.no-next-turn'))");
-  assert.equal(await evaluate(`${field}.value`), "周五发布");
 });
 
 test("D-41: repeated genuine modifier and middle clicks open the chosen conversation without switching the original", { timeout: 90_000 }, async t => {
@@ -258,137 +240,31 @@ test("a page hands over only its materials while the person's separate draft and
   } finally { await barrier.close(); }
 });
 
-test("First role picker uses this work’s live tools and directory in personal and project scope", { timeout: 90_000 }, async t => {
-  const page = await sendBrowser(t, true, [], {}, chrome);
-  if (!page) return;
-  const records = openCharacters(page.homeDirectory, "web-user");
-  try {
-    for (const [title, tool] of [["查原件", "read-file"], ["运行程序", "run-command"], ["只在个人目录", "search"]] as const) {
-      const role = records.service.create({ title, instructions: "核对原件", host_tools: [tool] });
-      if (tool !== "search") records.service.roles.addMember(page.projectId!, role.character_id);
-    }
-  } finally { records.close(); }
-  // The drawer is closed at split-screen width, so the role picker is in ＋.
-  await page.command("Emulation.setDeviceMetricsOverride", { width: 600, height: 900, deviceScaleFactor: 1, mobile: false }, page.sessionId);
-  const ids = [await seedWork(page, "项目里的资料"), await seedWork(page, "自己的资料", "personal")];
-  const initial = page.model!.requests.length;
-  const open = async () => {
-    await page.waitFor("document.querySelector('[data-assistant-composer] [data-composer-add]')?.checkVisibility()");
-    await page.click("[data-assistant-composer] [data-composer-add]");
-    await page.click("[data-assistant-composer] [data-composer-control=character]");
-  };
-  const focused = "document.activeElement.matches('[data-task-role-picker] [role=combobox]')";
-  const key = async (key: string) => {
-    for (const type of ["keyDown", "keyUp"]) await page.command("Input.dispatchKeyEvent", { type, key, code: key }, page.sessionId);
-  };
-  for (const [i, id] of ids.entries()) {
-    await openWork(page, id);
-    await open();
-    await page.waitFor(focused);
-    await key("ArrowDown");
-    await page.waitFor("document.activeElement.matches('[data-task-role-picker] [role=option]')");
-    const options: Array<[string, boolean]> = await page.evaluate<Array<[string, boolean]>>("Array.from(document.activeElement.parentElement.querySelectorAll('[role=option]'), o => [o.textContent, o.disabled])");
-    assert.equal(options.find(([name]) => name.includes("查原件"))?.[1], false);
-    assert.equal(options.find(([name]) => name.includes("运行程序"))?.[1], true);
-    assert.equal(options.some(([name]) => name.includes("只在个人目录")), i === 1);
-    await key("Escape");
-    await page.waitFor(focused);
-    await page.click("[data-task-role-act=close]");
-    await page.waitFor("!document.querySelector('[data-task-role-picker]')");
-    await page.waitFor("document.activeElement.matches('[data-composer-add]')");
-  }
-  const barrier = await sendBarrier(page, [{ urlPattern: "*/api/assistant/characters*", requestStage: "Response" }]);
-  try {
-    await open();
-    await barrier.drop(await barrier.next());
-    await page.waitFor("document.activeElement.matches('[data-task-role-act=retry]')");
-    assert.equal(await page.evaluate("!!document.querySelector('[data-task-role-picker] .mw-loading')"), false);
-    await page.click("[data-task-role-act=retry]");
-    const held = await barrier.next();
-    assert.equal(new URL(held.request.url).searchParams.get("work"), ids[1]);
-    await openWork(page, ids[0]!);
-    // Leaving cancels the pending read. Closing the barrier releases any remaining paused response.
-    await page.waitFor("!document.querySelector('[data-task-role-picker]')");
-  } finally { await barrier.close(); }
-  await page.command("Emulation.setDeviceMetricsOverride", { width: 1440, height: 960, deviceScaleFactor: 1, mobile: false }, page.sessionId);
-  await openDetails(page);
-  await page.click("[data-assistant-role-picker]");
-  await page.waitFor(focused);
-  assert.equal(await page.evaluate("document.querySelector('[data-task-role-picker]').textContent.includes('只在个人目录')"), false);
-  await page.click("[data-task-role-act=close]");
-  await page.waitFor("document.activeElement.matches('[data-assistant-role-picker]')");
-  assert.equal(page.model!.requests.length, initial);
-});
-
-test("Send to preserves keyboard focus during a slow role load, shows failure in place and rereads on retry", { timeout: 90_000 }, async t => {
-  const page = await sendBrowser(t, true, [], {}, chrome);
-  if (!page) return;
-  const { command, sessionId, origin, projectId, evaluate, waitFor } = page;
-  const records = openCharacters(page.homeDirectory, "web-user");
-  try {
-    const role = records.service.create({ title: "排版校对", instructions: "核对成稿", host_tools: ["read-file"] });
-    records.service.roles.addMember(projectId!, role.character_id);
-  } finally { records.close(); }
-  await page.navigate(() => command("Page.navigate", { url: `${origin}/projects/${projectId}/` }, sessionId));
-  // A new project conversation has no named receiver. ＋ opens the same Send to menu.
-  const add = "[data-assistant-composer] [data-composer-add]";
-  const open = async () => {
-    await page.click(add);
-    await page.click("[data-assistant-composer] [data-composer-control=to]");
-  };
-  const menu = "document.querySelector('[data-assistant-send-to]:popover-open')";
-  await waitFor(`document.querySelector('${add}')?.checkVisibility()`);
-  await putInput(page, "还在写，请保留");
-  const barrier = await sendBarrier(page, [{ urlPattern: "*/api/assistant/characters*", requestStage: "Response" }]);
-  try {
-    await open();
-    const first = await barrier.next();
-    await waitFor(`${menu}?.querySelector('[aria-checked=true]') === document.activeElement`);
-    await evaluate("window.intended = document.activeElement");
-    await barrier.release(first);
-    await waitFor(`${menu}?.textContent.includes('排版校对')`);
-    assert.equal(await evaluate("window.intended === document.activeElement"), true);
-    await evaluate(`${menu}.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }))`);
-    await waitFor(`document.activeElement.matches('${add}')`);
-    await open();
-    await barrier.drop(await barrier.next());
-    await waitFor(`${menu}?.querySelector('[role=menuitem]')?.textContent.includes("重试")`);
-    assert.equal(await evaluate(`${menu}.textContent.includes("排版校对")`), false);
-    await page.click("[data-assistant-send-to] [role=menuitem]");
-    await barrier.release(await barrier.next());
-    await waitFor(`${menu}?.textContent.includes('排版校对')`);
-    assert.equal(await evaluate(`${menu}.contains(document.activeElement)`), true);
-    assert.equal(await evaluate(`${field}.value`), "还在写，请保留");
-    assert.equal(page.model!.requests.length, 0);
-    await page.click(add);
-    await waitFor(`!${menu} && document.querySelector('[data-assistant-composer] [data-composer-control=to]')?.checkVisibility()`);
-  } finally { await barrier.close(); }
-});
-
-test("an existing conversation shows and sends to the role selected from ＋", { timeout: 90_000 }, async t => {
+test("信息 names the role a conversation follows, and turning it off there holds for that conversation alone, from its next message on", { timeout: 90_000 }, async t => {
   const page = await sendBrowser(t, true, [], {}, chrome);
   if (!page) return;
   const { command, sessionId, origin, projectId, evaluate, waitFor, click } = page;
   const records = openCharacters(page.homeDirectory, "web-user");
-  t.after(() => records.close());
-  const role = records.service.create({ title: "排版校对", instructions: "核对成稿", host_tools: [] });
-  const member = records.service.roles.addMember(projectId!, role.character_id).current;
+  try {
+    const { character_id } = records.service.create({ title: "排版校对", instructions: "核对成稿", host_tools: [] });
+    const { member_id } = records.service.roles.addMember(projectId!, character_id).current;
+    records.service.roles.setDefault(projectId!, { layer: "project", selection: { kind: "project", member_id } });
+  } finally { records.close(); }
   const work = await seedWork(page, "原有对话");
   await page.navigate(() => command("Page.navigate", { url: `${origin}/projects/${projectId}/` }, sessionId));
   await openWork(page, work);
+  const row = "document.querySelector('[data-info-context] [data-context-role]')", shown = `${row}?.checkVisibility() && ${row}.querySelector('input')`;
+  if (!await evaluate(`Boolean(${row}?.checkVisibility())`)) await click("[data-assistant-info-toggle]");
+  await waitFor(shown);
+  assert.deepEqual(await evaluate(`[${row}.querySelector('dd').textContent.trim(), ${row}.querySelector('input').checked]`), ["排版校对", true]);
   await putInput(page, "查一下格式");
-  await click("[data-assistant-composer] [data-composer-add]");
-  await click("[data-assistant-composer] [data-composer-control=to]");
-  const choice = `[...document.querySelectorAll('[data-assistant-send-to] [role=menuitemradio]')].find(row => row.textContent.includes('排版校对'))`;
-  await waitFor(`${choice}?.checkVisibility()`);
-  await evaluate(`${choice}.click()`);
-  const receiver = "document.querySelector('[data-assistant-composer] [data-composer-receiver]')";
-  await waitFor(`${receiver}?.checkVisibility() && ${receiver}.textContent.includes('排版校对')`);
-  assert.equal(await evaluate(`${receiver}.textContent.includes('原有对话')`), false);
+  await evaluate(`${row}.querySelector('input').click()`);
+  await waitFor(`${row}.querySelector('input').checked === false`);
   assert.equal(await evaluate(`${field}.value`), "查一下格式");
-  assert.equal(page.model!.requests.length, 1);
   await click("[data-assistant-composer] [data-composer-send]");
-  const done = await waitWork(page, work, view => view.rounds.length === 2);
-  assert.equal(done.rounds[1]!.text, "查一下格式");
-  assert.deepEqual(done.rounds[1]!.character?.ref, { kind: "project", member_id: member.member_id });
+  const { rounds } = await waitWork(page, work, view => view.rounds.length === 2 && view.work.state === "completed");
+  assert.deepEqual(rounds.map(round => round.character?.title), ["排版校对", undefined]);
+  assert.equal(await evaluate(`${row}.querySelector('input').checked`), false, "it stays off here");
+  const next = await seedWork(page, "另一段对话");
+  assert.equal((await readWork(page, next)).rounds[0]!.character?.title, "排版校对", "and on everywhere else");
 });

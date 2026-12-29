@@ -1,10 +1,10 @@
 import { readFileSync } from "node:fs";
-import type { ActionSubject, WorkEventView, WorkEventWindow } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { ActionReference, ActionSubject, WorkEventView, WorkEventWindow } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { FormKind, OwnedPresentationObject, PresentationValueItem } from "@molis-ai/molis-work-contracts/platform/presentation";
 import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
-import type { HomeCustomPageAsset, HomeLayoutState, SurfaceCorrectionInput, SurfaceDescription, SurfaceInstallationRef, SurfaceSlot } from "@molis-ai/molis-work-contracts/services/surface-composition";
+import type { HomeBlockWidth, HomeLayoutState, HomePiece, HomeViewOffer, SurfaceBlockOffer, SurfaceBlockResult, SurfaceCorrectionInput, SurfaceDescription, SurfaceInstallationRef, SurfaceSlot } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import type { PresentationFormValues } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { VISUAL_FOUNDATION_CLIENT_SCRIPT as PREFERENCE_CLIENT_SCRIPT } from "./preferences.js";
+import { DEVICE_PREFERENCES_CLIENT_SCRIPT } from "./preferences.js";
 import { SELECT_MENU_CLIENT_SCRIPT } from "./select-menu-client.js";
 import { STATE_RING_CLIENT_SCRIPT } from "./state-ring-client.js";
 import { DESKTOP_TITLEBAR_STYLES, DIRECTORY_LEDGER_STYLES, NAVIGATION_OWNERSHIP_STYLES, WORKSPACE_PANES_STYLES } from "./styles/chrome-layout.js";
@@ -68,12 +68,9 @@ export {
   MOLIS_WORK_TERMINAL_THEME_STORAGE_KEY,
   MOLIS_WORK_THEME_STORAGE_KEY,
   THEME_BOOTSTRAP_SCRIPT,
-  type MolisWorkDensity,
-  type MolisWorkTerminalTheme,
-  type MolisWorkTheme,
 } from "./preferences.js";
 
-export { VISUAL_FOUNDATION_CLIENT_SCRIPT as DEVICE_PREFERENCES_CLIENT_SCRIPT } from "./preferences.js";
+export { DEVICE_PREFERENCES_CLIENT_SCRIPT } from "./preferences.js";
 
 /** Shared foundation, before the control overlay. */
 const FOUNDATION_LAYERS = [
@@ -91,7 +88,7 @@ export const VISUAL_FOUNDATION_PAGE_STYLES = FOUNDATION_LAYERS + ARRIVAL_COMPONE
 export const VISUAL_FOUNDATION_STYLES = FOUNDATION_LAYERS + COSS_CONTROL_STYLES + PRIMITIVE_STYLES + ARRIVAL_COMPONENT_STYLES;
 
 /** Theme preferences plus the measured micro-interactions; every page renderer inlines this. */
-export const VISUAL_FOUNDATION_CLIENT_SCRIPT = `${PREFERENCE_CLIENT_SCRIPT}${MICRO_INTERACTION_CLIENT_SCRIPT}${OVERFLOW_FADE_CLIENT_SCRIPT}
+export const VISUAL_FOUNDATION_CLIENT_SCRIPT = `${DEVICE_PREFERENCES_CLIENT_SCRIPT}${MICRO_INTERACTION_CLIENT_SCRIPT}${OVERFLOW_FADE_CLIENT_SCRIPT}
 ${COPY_FEEDBACK_CLIENT_SCRIPT}${FEEDBACK_CLIENT_SCRIPT}${SCROLL_FOLLOW_CLIENT_SCRIPT}${SHOW_MORE_CLIENT_SCRIPT}${MEDIA_ZOOM_CLIENT_SCRIPT}${STREAM_TEXT_CLIENT_SCRIPT}${FIELD_FIT_CLIENT_SCRIPT}${ROVING_FOCUS_CLIENT_SCRIPT}${FLOATING_DETAILS_CLIENT_SCRIPT}${TIP_CLIENT_SCRIPT}${REFLOW_CLIENT_SCRIPT}${SELECT_MENU_CLIENT_SCRIPT}${CRAFT_FINISH_CLIENT_SCRIPT}${TRANSFER_CLIENT_SCRIPT}${STATE_RING_CLIENT_SCRIPT}${ON_DEMAND_HELP_CLIENT_SCRIPT}`;
 
 export { COSS_CONTROL_STYLES, PLUGIN_COSS_CONTROL_STYLES } from "./styles/controls.js";
@@ -131,8 +128,12 @@ export interface SurfaceHomeDisplay extends SurfaceDescription {
   object_restore_available?: true;
   /** The home only, on a whole read: the person's layout (`surfaces.home-layout.read@1`). A slice keeps the one the page has. */
   layout?: HomeLayoutState;
-  /** The home only, on a whole read: actor-owned custom web block assets referenced by visible `custom_page` blocks. */
-  custom_pages?: Readonly<Record<string, HomeCustomPageAsset>>;
+  /** The home only, on a whole read: the person's own contents that blocks of their layout show, by piece id. */
+  pieces?: Readonly<Record<string, HomePiece>>;
+  /** The pieces that go to none of the person's other devices: something in them looks like a credential or a place on this computer (C-02). */
+  stays_here?: readonly string[];
+  /** The home only, on a whole read: what the plugins running here draw themselves and offer for it. */
+  views?: readonly HomeViewOffer[];
   display: {
     owners: Record<string, PresentationFormValues["ownerDisplay"]>;
     /** Where each owner's own page is in the shell (the key of its row on the start page), for the owners that have one. */
@@ -140,5 +141,25 @@ export interface SurfaceHomeDisplay extends SurfaceDescription {
     rows: SurfaceHomeRowDisplay[];
   };
 }
+
+/** The arrangement after a change, with what its shown blocks point at. */
+export type HomeLayoutAnswer = HomeLayoutState & Pick<SurfaceHomeDisplay, "pieces" | "stays_here">;
+/** One thing the page can show, as a model is told of it; `ref` is this one question's own. */
+/** `about`: the object whose name is in this place's own, so one the person keeps from AI is not named to a model. */
+export interface HomePlace { ref: string; name: string; kind: string; stands: boolean; width: number; looks?: string[]; look?: string; count?: number; holds?: string; about?: { kind: string; id: string } }
+export interface HomeArrangeAsk { request: string; places: HomePlace[] }
+/** An arrangement as a proposal, in the refs of the question: what is named in neither list stays as it is. */
+export interface HomeArrangement { blocks: { ref: string; width?: HomeBlockWidth; look?: string; count?: number }[]; in_order: boolean; away: string[]; why: string }
+export interface HomePageSource { html: string; css: string; js: string }
+/** What a drawn block reads of the page: every object on it, by the names its plugin gives the values. */
+export interface HomePageData { items: { plugin: string; plugin_id: string; kind: string; id: string; title: string; values: Record<string, unknown> }[] }
+export interface HomeDrawAsk { request: string; current?: HomePageSource; problem?: string; page_data?: HomePageData }
+export interface HomeDrawing extends HomePageSource { name: string }
+/** What a drawn block asked to do, drawn by the Host from the action itself; `input` is exactly what runs. */
+export interface HomeActionCard { html: string; reference: Required<ActionReference>; input: unknown }
+/** The figures of the home, read after the page itself and again when their plugin says something changed. By block id. */
+export interface HomeFiguresAnswer { figures: Record<string, SurfaceBlockResult>; surface_text?: readonly SurfaceHomeText[] }
+/** What the plugins here offer to put on the page. */
+export interface HomeOffersAnswer { blocks: SurfaceBlockOffer[]; surface_text?: readonly SurfaceHomeText[] }
 
 export type SurfaceDisplayCorrection = Omit<SurfaceCorrectionInput, "slot" | "position">;

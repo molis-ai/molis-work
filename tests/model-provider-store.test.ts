@@ -1,5 +1,5 @@
 import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
-import { ModelProviderStore, createModelProviderTables } from "@molis-ai/molis-work-service-models";
+import { ModelProviderStore, createModelProviderTables, modelProvidersChanged, onModelProvidersChanged } from "@molis-ai/molis-work-service-models";
 import { resolveModelPrice, type ModelSecretPort } from "@molis-ai/molis-work-service-models/testing";
 import { UNMARKED_IMAGES } from "@molis-ai/molis-work-service-agent-host";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
@@ -18,6 +18,7 @@ import { ISSUES_PLUGIN_ID, type Issue, type IssueListResult, type IssueNamed } f
 
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { issueModel } from "./fixtures/issue-model.js";
+import { shippedPagePack } from "./fixtures/page-text-packs.js";
 
 /** C6 的存储层：记录进目录库，密钥在服务连接里，记录只带连接的引用。 */
 
@@ -445,7 +446,9 @@ test("SYS-12 ISSUE-54 /api/settings/models preserves all three image-capability 
       assert.equal(read.images.length, 1);
     } else {
       assert.equal(named.status, "needs_input");
-      assert.match(named.question, /截图没有发给模型/u);
+      const question = shippedPagePack("issues", "zh").messages["issues.naming.screenshots-unread"];
+      assert.ok(typeof question === "string" && question.trim().length > 0);
+      assert.equal(named.question, question);
       assert.equal(namings.length, previousNamings, "model is not asked when marked vision:false with image-only input");
       assert.equal(requests.length, previousCalls);
       const list = await (await f.request(`${issuesApi}/list`)).json() as IssueListResult;
@@ -471,4 +474,26 @@ test("manual provider setup preserves every enabled model and its complete ID", 
       assert.deepEqual(item.store.get("many")?.models, models);
     }
   } finally { item.db.close(); await rm(item.directory, { recursive: true, force: true }); }
+});
+
+test("onModelProvidersChanged returns an unsubscribe disposer and iterates a snapshot safely", () => {
+  const seenA: string[] = [];
+  const seenB: string[] = [];
+  let stopA: () => void = () => {};
+  stopA = onModelProvidersChanged(home => {
+    seenA.push(home);
+    stopA();
+  });
+  const stopB = onModelProvidersChanged(home => {
+    seenB.push(home);
+  });
+  try {
+    modelProvidersChanged("/home/one");
+    modelProvidersChanged("/home/two");
+    assert.deepEqual(seenA, ["/home/one"]);
+    assert.deepEqual(seenB, ["/home/one", "/home/two"]);
+  } finally {
+    stopA();
+    stopB();
+  }
 });

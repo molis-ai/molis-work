@@ -26,7 +26,8 @@ globalThis.fetch = async (url, init) => {
   return Response.json({ ...JSON.parse(init.body), revision: 1 });
 };
 const { ensureStorageSpace, personalStorageSpace } = await import('@molis-ai/molis-work-storage');
-const { createWebCatalogAccess, createPersonalSync, MolisWorkProjectCatalog } = await import('@molis-ai/molis-work-app-local-host');
+const { MolisWorkProjectCatalog } = await import('@molis-ai/molis-work-app-local-host');
+const { createWebCatalogAccess, createPersonalSync } = await import('@molis-ai/molis-work-app-local-host/testing');
 const { serveSpaceSync } = await import('../../apps/local-host/dist/space-sync-http.js');
 const space = personalStorageSpace('http://127.0.0.1:8787', 'work', 'alice');
 ensureStorageSpace(home, space);

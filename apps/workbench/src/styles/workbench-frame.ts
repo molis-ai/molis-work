@@ -1,3 +1,5 @@
+import { PAGE_COLUMN } from "./page-column.js";
+
 /**
  * The workbench's frame in the page (decisions 101, 104 and 110; docs/design/whole-product): where the parts of the design system's
  * frame (packages/design-system/src/styles/chrome-layout.ts) stand, and the page between them.
@@ -16,7 +18,7 @@ const TOP = /* @__PURE__ */ (() => `${PAGE} .workbench-header.immersive-titlebar
 const BAR = "html body.immersive-workbench .workbench-bar[data-work-bar]";
 const STAGE = /* @__PURE__ */ (() => `${PAGE} .immersive-workspace[data-workspace]>.immersive-plugin-stage`)();
 const SETTINGS = /* @__PURE__ */ (() => `${STAGE} .settings-stage>.settings-content`)();
-const READING = /* @__PURE__ */ (() => `${STAGE} :is(.sessions-axis,.plugin-market-body,.materials-stage-head,.materials-stage>.side-materials-tools,.materials-stage-body,.immersive-artifact-surface[data-expanded="false"]>.plugin-stage-list):not(.tab-workspace[data-split] .tab-workspace-panes:not([data-focused-only]) *)`)();
+const READING = /* @__PURE__ */ (() => `${STAGE} :is(.sessions-axis,.plugin-market-body,.materials-stage-head,.materials-stage>.side-materials-tools,.materials-stage-body,.immersive-artifact-surface[data-expanded="false"]>.plugin-stage-list)`)();
 const PANE = /* @__PURE__ */ (() => `${STAGE} .tab-workspace[data-split] .tab-workspace-panes>.tab-pane`)();
 // When a split collapses, the one visible pane touches all three titlebar edges, whatever its saved position.
 const EXPANDED = ".tab-workspace-panes[data-focused-only]>.is-focused";
@@ -30,8 +32,8 @@ const ELLIPSIS = "overflow:hidden;text-overflow:ellipsis;white-space:nowrap";
 const PHONE = "(max-width:760px)";
 
 const SHEET_0 = /* @__PURE__ */ (() => `
-${PAGE}{--frame-gap:8px;--desktop-titlebar-height:52px;--bar-h:88px;--foot:var(--bar-h);--dock-h:var(--bar-h);--side-top:var(--frame-gap);--strip-safe:14px;--strip-keys:105px;--stage-start:0px;--stage-end:0px;--side-bottom:var(--bar-h);--tab-strip-h:0px;--out:40px;--page:var(--paper);background:var(--page)}
-@media ${PHONE}{${PAGE}{--out:12px;--desktop-titlebar-height:48px;--bar-h:124px;--foot:var(--dock-h);--side-sheet-h:min(52dvh,max(calc((100dvh - 172px)*.5),calc(100dvh - 332px)));--side-top:auto}}
+${PAGE}{--frame-gap:8px;--desktop-titlebar-height:var(--window-titlebar-height);--strip-tab-h:33px;--bar-h:88px;--foot:var(--bar-h);--dock-h:var(--bar-h);--side-top:calc((var(--desktop-titlebar-height) - var(--strip-tab-h))/2);--strip-safe:14px;--strip-keys:105px;--stage-start:0px;--stage-end:0px;--side-bottom:var(--bar-h);--tab-strip-h:0px;--out:40px;--page:var(--paper);background:var(--page)}
+@media ${PHONE}{${PAGE}{--out:12px;--bar-h:124px;--foot:var(--dock-h);--side-sheet-h:min(52dvh,max(calc((100dvh - 172px)*.5),calc(100dvh - 332px)));--side-top:auto}}
 
 ${NATIVE_PAGE}{--strip-safe:var(--desktop-window-safe-inline-start,88px)}
 html body[data-side-open=true].immersive-workbench:not(.arrival-page){--stage-end:calc(var(--side-panel-width,320px) + var(--frame-gap)*2)}
@@ -46,7 +48,7 @@ ${TOP}{
   & .workspace-history{margin:0 8px 0 4px}
   & :is(.titlebar-start,.titlebar-layout) .mw-btn{width:31px;min-width:31px;height:31px;min-height:31px;border-radius:9px;color:var(--muted)}
   & :is(.titlebar-start,.titlebar-layout) .mw-btn:is(:hover,[aria-expanded="true"]):not(:disabled){background:var(--nav-hover);color:var(--ink)}
-  & :is(.titlebar-start,.titlebar-layout) .mw-btn:disabled{opacity:.35}
+  & :is(.titlebar-start,.titlebar-layout) .mw-btn:disabled{opacity:.8}
   & .titlebar-start .mw-btn>svg,& .titlebar-layout .mw-btn>svg{width:16px;height:16px}
   &>.desktop-titlebar-drag{flex:1 1 0;align-self:stretch;width:auto;min-width:8px}
   &:has(>.tab-strip:not([hidden]))>.desktop-titlebar-drag{flex:0 0 8px}
@@ -58,7 +60,7 @@ ${PAGE} .tab-strip{
   box-sizing:border-box;min-width:0;height:auto;min-height:0;padding:0;gap:2px;overflow:visible;background:none;border:0;
   &>.tab-scroll{flex:0 1 auto;align-self:stretch;align-items:center;box-sizing:border-box;width:auto;height:auto;min-width:0;gap:3px;padding:0 2px}
   & :is(.tab-group,.tab-group>.tab-group-pages){align-self:stretch;align-items:center;height:auto;min-height:0;padding:0;gap:3px;border-radius:0;background:none;box-shadow:none}
-  & .tab-item{height:33px;padding:0 11px;border-radius:9px;background:none;box-shadow:none;color:var(--muted);font-size:13px}
+  & .tab-item{height:var(--strip-tab-h);padding:0 11px;border-radius:9px;background:none;box-shadow:none;color:var(--muted);font-size:13px}
   & .tab-item:hover{background:none;color:var(--ink)}
   & .tab-item .tab-item-icon{width:15px;height:15px;color:currentColor}
   & .tab-item .tab-item-trigger{gap:7px}
@@ -80,42 +82,49 @@ ${PAGE} .tab-strip{
 
 /* The window is one ground without an edge: a page, the directory and the bar stand on it and nothing is drawn round them. Only a
    block of the right column floats over it. */
-${STAGE} :is(.tab-workspace,.tab-workspace-panes,.tab-pane){background:none;box-shadow:none;border:0;border-radius:0;overflow:visible}
-${STAGE} ${SHEET_BODY}{position:relative;isolation:isolate;overflow:visible;border-radius:0;background:var(--paper)}
-${STAGE} .tab-workspace[data-exclusive]>.tab-workspace-exclusive{position:absolute;inset:0}
-/* The return control can wrap a kept question onto another line. Keep the settings' scroll edge
-   above the measured dock so the last action is reachable without clearing the question. */
-${STAGE} .tab-workspace:is([data-exclusive="settings"],[data-exclusive="project-settings"])>.tab-workspace-exclusive{--foot:var(--dock-h)}
+${STAGE} {
+  & :is(.tab-workspace,.tab-workspace-panes,.tab-pane){background:none;box-shadow:none;border:0;border-radius:0;overflow:visible}
+  & ${SHEET_BODY}{position:relative;isolation:isolate;overflow:visible;border-radius:0;background:var(--paper)}
+  & .tab-workspace[data-exclusive]>.tab-workspace-exclusive{position:absolute;inset:0}
+  /* The return control can wrap a kept question onto another line. Keep the settings' scroll edge
+     above the measured dock so the last action is reachable without clearing the question. */
+  & .tab-workspace:is([data-exclusive="settings"],[data-exclusive="project-settings"])>.tab-workspace-exclusive{--foot:var(--dock-h)}
+}
 ${STAGE} ${SHEET_BODY}>*{border-radius:0;background:none;mask-image:${FADE}}
 ${SETTINGS}{background:none}
 ${STAGE} ${FOOT}>*{bottom:var(--foot);block-size:auto}
 ${STAGE} ${SHEET_BODY}${SHEET_BODY}>[data-page-dialog]{mask-image:none}
 /* Split: space parts two pages, and one short line half way along it, which is also what one takes hold of. The strips at the top stand
    in the top strip itself, each over its own page and clear of the keys at the two ends; what they leave empty still drags the window. */
-${STAGE}[data-split]{z-index:31;pointer-events:none}
-${STAGE} .tab-workspace[data-split]:not([data-exclusive]) .tab-workspace-panes{margin-top:calc(var(--desktop-titlebar-height)*-1)}
-${STAGE} .tab-workspace[data-split] :is(.tab-pane-body,.tab-sash,.tab-strip>*,.tab-scroll>*){pointer-events:auto}
-${STAGE} .tab-workspace[data-split] :is(.tab-strip,.tab-scroll,.tab-group,.tab-group-pages){pointer-events:none}
-${STAGE} .tab-workspace[data-split] .tab-item{pointer-events:auto}
+${STAGE} {
+  &[data-split]{z-index:31;pointer-events:none}
+  & .tab-workspace[data-split]:not([data-exclusive]) .tab-workspace-panes{margin-top:calc(var(--desktop-titlebar-height)*-1)}
+  & .tab-workspace[data-split] :is(.tab-pane-body,.tab-sash,.tab-strip>*,.tab-scroll>*){pointer-events:auto}
+  & .tab-workspace[data-split] :is(.tab-strip,.tab-scroll,.tab-group,.tab-group-pages){pointer-events:none}
+  & .tab-workspace[data-split] .tab-item{pointer-events:auto}
+}
 ${PANE}>.tab-strip{flex:none;height:46px;margin:0;padding:0 10px}
 ${PANE}:is([data-at-top],${EXPANDED})>.tab-strip{height:var(--desktop-titlebar-height);padding:0}
 /* A tab's icon stands over the first words of its own page: 12px in, its own padding, and the scroller's 2px. */
 ${PANE}[data-at-top]:not([data-at-start],${EXPANDED})>.tab-strip{padding-inline-start:10px}
 ${PANE}:is([data-at-top][data-at-start],${EXPANDED})>.tab-strip{padding-inline-start:max(10px,calc(var(--strip-safe) + var(--strip-keys) - var(--stage-start)))}
 ${PANE}:is([data-at-top][data-at-end],${EXPANDED})>.tab-strip{padding-inline-end:var(--strip-layout,53px)}
-${STAGE} .tab-workspace[data-split] .tab-sash::before{content:"";position:absolute;inset:calc(50% - 28px) calc(50% - .5px);width:auto;height:auto;border:0;border-radius:0;background:var(--line);opacity:1;transform:none}
-${STAGE} .tab-workspace[data-split] .tab-split[data-direction="column"]>.tab-sash::before{inset:calc(50% - .5px) calc(50% - 28px)}
-${STAGE} .tab-workspace[data-split] .tab-workspace-panes>.tab-split[data-direction="row"][data-at-foot]>.tab-sash{height:calc(100% - var(--foot))}
-${STAGE} .tab-workspace[data-split] .tab-sash-handle{width:3px;height:56px;border-radius:2px;background:var(--line-strong);box-shadow:none;opacity:0}
-${STAGE} .tab-workspace[data-split] .tab-split[data-direction="column"]>.tab-sash>.tab-sash-handle{width:56px;height:3px}
-${STAGE} .tab-workspace[data-split] .tab-sash-handle>svg{display:none}
-${STAGE} .tab-workspace[data-split] .tab-sash:is(:hover,:focus-visible,.is-dragging)>.tab-sash-handle{opacity:1}
-${STAGE} .tab-workspace[data-split] .tab-sash.is-dragging>.tab-sash-handle{background:var(--accent)}
+${STAGE} {
+  & .tab-workspace[data-split] .tab-sash::before{content:"";position:absolute;inset:calc(50% - 28px) calc(50% - .5px);width:auto;height:auto;border:0;border-radius:0;background:var(--line);opacity:1;transform:none}
+  & .tab-workspace[data-split] .tab-split[data-direction="column"]>.tab-sash::before{inset:calc(50% - .5px) calc(50% - 28px)}
+  & .tab-workspace[data-split] .tab-workspace-panes>.tab-split[data-direction="row"][data-at-foot]>.tab-sash{height:calc(100% - var(--foot))}
+  & .tab-workspace[data-split] .tab-sash-handle{width:3px;height:56px;border-radius:2px;background:var(--line-strong);box-shadow:none;opacity:0}
+  & .tab-workspace[data-split] .tab-split[data-direction="column"]>.tab-sash>.tab-sash-handle{width:56px;height:3px}
+  & .tab-workspace[data-split] .tab-sash-handle>svg{display:none}
+  & .tab-workspace[data-split] .tab-sash:is(:hover,:focus-visible,.is-dragging)>.tab-sash-handle{opacity:1}
+  & .tab-workspace[data-split] .tab-sash.is-dragging>.tab-sash-handle{background:var(--accent)}
+}
 .tab-menu-hint{margin:0;padding:6px 12px 8px;color:var(--muted);font-size:12px}
 
 /* The directory: words on the same ground as the page beside it, with nothing between the two; it goes out at the bar as the page does. */
 ${PAGE} .workbench-directory{grid-column:1;grid-row:2;z-index:5;display:none;flex-direction:column;box-sizing:border-box;width:var(--tree-width,228px);min-width:0;min-height:0;margin-bottom:var(--foot);background:none}
 ${PAGE} .workbench-directory>*{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;mask-image:${FADE}}
+${PAGE} .workbench-directory>.assistant-directory{padding-bottom:var(--out)}
 @media not (forced-colors:active){${PAGE} .workbench-directory>*{scrollbar-width:none}}
 ${PAGE} .workbench-directory>[hidden]{display:none}
 ${PAGE} [data-directory="open"]>.workbench-directory{display:flex}
@@ -123,19 +132,25 @@ ${PAGE} .tree-resizer{grid-column:1;grid-row:2;justify-self:end;display:none;wid
 ${PAGE} [data-directory="open"]>.tree-resizer{display:block}
 ${PAGE} .tree-resizer::after{content:"";position:absolute;top:calc(50% - 14px);left:4px;width:3px;height:28px;border-radius:4px;background:var(--line-strong);opacity:0;transition:opacity ${HOVER}}
 ${PAGE} .tree-resizer:is(:hover,:focus-visible,.is-dragging)::after{opacity:1}
-/* The input is centred in the window. The sheet can give way on either side, so measure the
-   right inset from the window edge and move the column only as far as the sheet requires. */
+/* A single page and the input share the window axis. Real splits own their column. */
 ${PAGE}{--work-line-width:min(680px,100vw - var(--work-line-sides,432px))}
+${STAGE} ${SHEET_BODY}{
+  --mw-page-center:calc(50vw - var(--stage-start));--mw-page-width:var(--work-line-width);--mw-page-gap:12px;
+  ${PAGE_COLUMN}
+  @media ${PHONE}{--mw-page-center:50%;--mw-page-width:100%;--mw-page-gap:calc(var(--phone-input-inset) - var(--phone-sheet-inset))}
+}
+${STAGE}:is(body[data-assistant-paired] *) ${SHEET_BODY},
+${STAGE} .tab-workspace[data-split] .tab-workspace-panes:not([data-focused-only]) .tab-pane-body{
+  --mw-page-center:50%;--mw-page-width:680px;
+}
 ${SETTINGS},${READING}{
-  --reading-width:var(--work-line-width);
-  --reading-end:clamp(var(--frame-gap),(100vw - var(--reading-width))/2 - var(--stage-end),100% - var(--reading-width) - var(--frame-gap));
-  padding-inline:max(var(--frame-gap),100% - var(--reading-width) - var(--reading-end)) var(--reading-end);
+  padding-inline:var(--mw-page-insets);
   /* Leave the market's second column room on the right. */
   @media (min-width:761px){
-    &.plugin-market-body{padding-inline-end:max(var(--frame-gap),var(--reading-end) + var(--reading-width) - 960px)}
+    &.plugin-market-body{padding-inline-end:max(var(--frame-gap),var(--mw-page-end) + var(--mw-page-width) - 960px)}
   }
 }
-${SETTINGS}:is([data-capabilities],:has(>.kit-settings:not([hidden]))){--reading-width:1100px}
+${SETTINGS}:is([data-capabilities],:has(>.kit-settings:not([hidden]))){--mw-page-width:1100px;${PAGE_COLUMN}}
 ${STAGE} .materials-stage-body{max-width:none}
 /* Settings have their own list in the same place, in the same quiet words. */
 ${PAGE} .settings-directory{display:flex;flex-direction:column;box-sizing:border-box;padding:8px 12px 24px 26px;font-size:13px}
@@ -163,9 +178,18 @@ ${PAGE} [data-directory="over"]>.workbench-directory{display:flex}
   @keyframes directory-line{from{opacity:0;filter:blur(4px);transform:translateY(4px)}}
 }
 
-/* The right column is the one thing that floats: whole cards from the top of the window to the bar, a tone up in the dark. What scrolls
+/* The right column is the one thing that floats: whole cards from the top of the tabs to the bar, a tone up in the dark. What scrolls
    in a card goes out over the padding at its foot; a writing field or a plugin's own view keeps its foot whole. */
 @media (min-width:761px){
+  /* Keep the skin's first shadow (the hairline) inside the edge shared with the tabs. */
+  ${PAGE}:not([data-assistant-max]) .mw-side-column>.mw-side-block{
+    box-shadow:inset var(--sheet-shadow);
+    /* Full-bleed views can paint their own background over the inset edge. */
+    &[data-flush]>.mw-side-block__body{margin:0 1px 1px;border-end-start-radius:inherit;border-end-end-radius:inherit}
+    @media (pointer:fine){
+      &:not([data-folded])>header{height:auto;min-height:var(--strip-tab-h);margin-bottom:var(--frame-gap)}
+    }
+  }
   /* The maximized assistant keeps its own keys at the end of the strip, so a card opened over it starts under them. */
   html body.immersive-workbench[data-assistant-max]:not(.arrival-page){--side-top:var(--desktop-titlebar-height)}
   html body[data-side-open=true].immersive-workbench:not(.arrival-page,[data-assistant-max]) .workbench-header.immersive-titlebar{margin-right:calc(var(--stage-end) - var(--frame-gap))}
@@ -185,7 +209,7 @@ ${BAR} [data-bar-menu="publish"]{order:-1;animation:publish-circle var(--dur-mov
 /* A newer version of something published here waits to be looked at, behind the closed directory. */
 ${PAGE} .immersive-workspace[data-directory="closed"] [data-directory-toggle][data-news]::after{content:"";position:absolute;top:3px;right:3px;width:7px;height:7px;border-radius:50%;background:var(--accent);box-shadow:0 0 0 2px var(--page)}
 ${PAGE} [data-directory-toggle]{position:relative}
-${BAR} .mw-bar-tools{grid-column:3;grid-row:1;box-sizing:border-box;justify-content:flex-end;width:100%;min-width:0;padding:0 10px 11px 8px}
+${BAR} .mw-bar-tools{grid-column:3;grid-row:1;box-sizing:border-box;justify-content:flex-end;width:100%;min-width:0;padding:0 var(--frame-gap) 11px 10px}
 .mw-bar-tool__count{position:absolute;top:0;right:0;min-width:16px;height:16px;padding:0 4px;box-sizing:border-box;border-radius:8px;background:var(--accent);color:var(--paper);font-size:11px;font-weight:600;line-height:16px;text-align:center}
 .mw-bar-tool__count[hidden]{display:none}
 .side-tools-menu{position:fixed;inset:auto;margin:0}
@@ -246,8 +270,8 @@ ${BAR} .work-keys{position:absolute;z-index:2;left:calc(var(--capsule-pad) + var
 }
 ${BAR} .work-expand>svg{transition:rotate var(--dur-move) var(--ease-quint)}
 ${BAR} .work-expand[aria-expanded="true"]>svg{rotate:180deg}
-/* While the line is read again the circle's mark is faint; its name and the list it opens say since when. */
-${BAR} [data-checking] .mw-capsule__state>svg{opacity:.45}
+/* Keep the last state legible during a refresh. Its name and list say when it was checked. */
+${BAR} [data-checking] .mw-capsule__state>svg{opacity:.85}
 /* What the circle is about: one flat list, with one thing in it open (docs/design/whole-product, 121-2). */
 /* Over the open conversation too: the circle is in reach there as well. */
 ${BAR} .work-pop{position:absolute;z-index:55;left:0;bottom:calc(100% + 10px);display:flex;flex-direction:column;gap:2px;box-sizing:border-box;width:min(480px,100%);max-height:min(560px,calc(100dvh - var(--bar-h) - 72px));padding:8px;overscroll-behavior:contain;overflow:auto;border-radius:18px;background:var(--popover);box-shadow:var(--lift-3);pointer-events:auto;animation:craft-rise-from-bar var(--dur-move) var(--ease-quint)}
@@ -294,7 +318,55 @@ ${BAR} .work-line[data-dialog-open] :is(.mw-bar-circles,.mw-bar-tools){opacity:0
 .jot__hint{display:block;margin-top:6px;color:var(--muted);font-size:12px;line-height:1.6}
 .project-panel-waiting{color:var(--amber)!important}
 .project-panel-waiting[hidden]{display:none}
-.project-panel-matters{display:flex;flex-direction:column;padding-inline-start:18px}
+.bar-panel[data-project-panel=matters]{width:584px;height:382px;display:flex;flex-direction:column;overflow:hidden;container:project/inline-size;border-radius:18px;padding:10px 10px 0}
+.bar-panel[data-project-panel=matters][hidden],.bar-panel--projects [hidden]{display:none!important}
+.bar-panel[data-project-panel=matters] .project-panel-list,.project-picker{display:flex;flex:1;flex-direction:column;min-height:0}
+.project-strip{display:grid;flex:none;grid-template-columns:minmax(0,1fr) fit-content(58%) minmax(0,1fr);align-items:stretch;min-height:46px;padding:5px;box-sizing:border-box;border-radius:12px;background:var(--surface-soft);touch-action:pan-y;user-select:none;-webkit-user-select:none}
+.project-strip :is(button,a){display:flex;justify-content:center;align-items:center;min-width:0;padding:4px 9px;gap:7px;border:0;border-radius:10px;text-decoration:none;background:transparent;font:inherit;font-size:13px;line-height:1.4;font-weight:500;color:var(--muted);cursor:pointer;-webkit-user-drag:none}
+.project-strip [data-project-choose]{grid-column:2;grid-row:1;padding-inline:15px 11px;font-size:15px;font-weight:600;color:var(--ink);background:var(--popover);box-shadow:var(--lift-1)}
+.project-strip [data-project-choose]:only-child{grid-column:1/-1;max-width:90%;justify-self:center}
+.project-strip[data-pair]{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+.project-strip[data-pair] [data-project-choose]{grid-column:1}
+.project-strip[data-pair] .project-neighbor[data-project-step]{grid-column:2}
+.project-strip svg{width:15px;height:15px;flex:none;color:var(--muted)}
+.project-strip span{min-width:0;${ELLIPSIS}}
+.project-strip [data-project-choose] span{display:-webkit-box;white-space:normal;overflow-wrap:anywhere;-webkit-box-orient:vertical;-webkit-line-clamp:2;text-wrap:balance}
+.project-strip [aria-expanded=true] svg{transform:rotate(180deg)}
+.project-strip .project-neighbor{grid-row:1;grid-column:1}
+.project-strip .project-neighbor[data-project-step="1"]{grid-column:3;flex-direction:row-reverse}
+.project-strip .project-neighbor span{flex:1;text-align:center}
+.project-strip .project-neighbor:is(:hover,:focus-visible){color:var(--ink);background:var(--nav-hover)}
+.project-strip :is(button,a):focus-visible{outline:var(--focus-stroke);outline-offset:-2px}
+.project-picker{padding:12px 2px 9px;gap:6px}
+.project-picker-find{display:flex;align-items:center;gap:6px}
+.project-picker-find label{display:flex;align-items:center;position:relative;min-width:0;flex:1}
+.project-picker-find label>svg{position:absolute;left:12px;width:15px;height:15px;color:var(--muted)}
+.project-picker-find .mw-input{width:100%;padding-inline-start:34px}
+.project-picker-find a.mw-menu__item{width:auto}
+.project-picker-items{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain}
+.project-picker-items p{margin:16px;text-align:center;color:var(--muted);font-size:13px}
+.project-picker-items .mw-menu__item>span{white-space:normal;overflow-wrap:anywhere;text-wrap:pretty}
+.project-actions.mw-menu{position:absolute;box-sizing:border-box;z-index:5;inset:auto 12px 50px auto;max-width:calc(100% - 24px);width:228px;max-height:calc(100% - 61px);overflow:auto;overscroll-behavior:contain;padding:5px;border-radius:13px;background:var(--popover);box-shadow:var(--lift-3)}
+.project-actions-space{display:flex;align-items:center;gap:4px}
+.project-actions-space [data-project-home]{min-width:0}
+.project-actions-space [data-project-home] span{min-width:0;${ELLIPSIS}}
+.project-actions-space .mw-btn{flex:none}
+.project-actions.mw-menu .mw-menu__item,.project-actions .project-panel-jot{min-height:34px}
+.project-actions .project-panel-jot{width:100%;margin:0;padding:6px 10px;gap:10px;border-radius:10px;color:var(--ink);font-size:13px;font-weight:500}
+.project-actions .project-panel-jot svg{width:16px;height:16px;color:var(--muted)}
+.project-actions.mw-menu hr{width:auto;margin:4px 5px}
+@container project (max-width:440px){
+  .project-strip :is(button,a){gap:3px;padding-inline:4px}
+  .project-strip [data-project-choose]{padding-inline:9px 6px}
+  .project-strip .project-neighbor svg{display:none}
+}
+@media ${PHONE},(pointer:coarse){
+  .bar-panel[data-project-panel=matters]{height:434px;padding:8px 8px 0}
+  .project-strip :is(a,button),.project-actions.mw-menu :is(.mw-menu__item,.project-panel-jot,.mw-btn),.project-picker :is(.mw-input,.mw-menu__item){min-height:44px}
+  .project-actions.mw-menu{bottom:57px;max-height:calc(100% - 66px)}
+  .project-picker-find .mw-input{font-size:16px}
+}
+.project-panel-matters{display:flex;flex:1;flex-direction:column;min-height:0;min-width:0}
 .mw-account-count{flex:none;min-width:18px;height:18px;padding:0 5px;box-sizing:border-box;border-radius:9px;background:var(--amber-soft);color:var(--amber);font-size:11px;font-weight:600;line-height:18px;text-align:center}
 .mw-account-count[hidden]{display:none}
 .mw-menu__item[data-dot]::after{content:"";flex:none;width:7px;height:7px;margin-inline-start:auto;border-radius:50%;background:var(--accent)}
@@ -305,6 +377,7 @@ ${BAR} .work-line[data-dialog-open] :is(.mw-bar-circles,.mw-bar-tools){opacity:0
 .plugin-panel-find>.mw-input{width:100%;height:38px;padding-inline-start:34px;border-radius:10px}
 .plugin-panel-head{display:flex;align-items:baseline;justify-content:space-between;gap:12px;margin:13px 8px 5px;color:var(--muted);font-size:12px}
 .plugin-panel-head[hidden]{display:none}
+@media ${PHONE},(pointer:coarse){.plugin-panel-head small{display:none}}
 .plugin-panel-none{margin:16px 10px;color:var(--muted);font-size:13px}
 .bar-panel--plugins .plugin-rail{display:block;position:static;width:auto;height:auto;overflow:visible;background:none}
 .bar-panel--plugins .plugin-rail-items{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:2px;padding:0;overflow:visible}
@@ -336,7 +409,7 @@ ${BAR} .work-line[data-dialog-open] :is(.mw-bar-circles,.mw-bar-tools){opacity:0
 .bar-panel--plugins .plugin-rail-tile:not(.is-available) .plugin-toggle{color:var(--red)}
 .bar-panel--plugins .plugin-rail-tile.is-busy{opacity:.6;pointer-events:none}
 .plugin-panel-extend{display:flex;flex-direction:column;margin-top:6px;padding-top:6px;box-shadow:inset 0 1px 0 var(--line)}
-.plugin-rail-update-count{flex:none;min-width:18px;height:18px;padding:0 5px;box-sizing:border-box;border-radius:9px;background:var(--accent-soft);color:var(--accent);font-size:11px;line-height:18px;text-align:center}
+.plugin-rail-update-count{flex:none;min-width:18px;height:18px;padding:0 5px;box-sizing:border-box;border-radius:9px;background:var(--accent-soft);color:var(--accent-strong);font-size:11px;line-height:18px;text-align:center}
 .plugin-rail-update-count[hidden]{display:none}
 
 /* Narrower: the circles and the tools give the input their room; under 900 the tools take two lines. A finger's 44px circles
@@ -353,7 +426,6 @@ ${BAR} .work-line[data-dialog-open] :is(.mw-bar-circles,.mw-bar-tools){opacity:0
   ${TOP} .tab-scroll>:not([data-ear],:has([data-ear])),${TOP} .tab-group .tab-item:not([data-ear]){display:none}
   ${PAGE}{--phone-sheet-inset:8px;--phone-input-inset:11px}
   ${STAGE}{margin:0 var(--phone-sheet-inset)}
-  ${SETTINGS},${READING}{padding-inline:calc(var(--phone-input-inset) - var(--phone-sheet-inset))}
   ${READING}.sessions-axis{padding-inline:16px}
   html body[data-side-open=true].immersive-workbench:not(.arrival-page) .immersive-workspace[data-workspace]>.immersive-plugin-stage{
     margin-bottom:calc(var(--bar-h) + var(--side-sheet-h) + 8px);
@@ -375,9 +447,36 @@ ${BAR} .work-line[data-dialog-open] :is(.mw-bar-circles,.mw-bar-tools){opacity:0
   .bar-panel--plugins .plugin-rail-ops>.mw-btn{width:44px;min-width:44px;height:44px;min-height:44px}
   .bar-panel :is(.mw-menu__item,button,input){min-height:44px}
   ${PAGE} .tab-strip :is(.tab-item .tab-item-close,.tab-view-chip .tab-view-chip-close){width:44px;height:44px;flex:none;margin-right:0}
-  ${PAGE}{--strip-keys:144px}
+  ${PAGE}{--strip-keys:144px;--strip-tab-h:44px}
 }
 @media ${PHONE} and (pointer:coarse){${PAGE} .tab-workspace[data-split]{--strip-keys:44px}}
+/* The open page keeps its own editors, popovers and scroll position. Only the space it gets changes. */
+html body.immersive-workbench[data-assistant-paired] {
+  --pair-span:min(round(51vw,1px),764px);
+  --pair-space:clamp(18px,2.3vw,38px);
+  & .immersive-workspace[data-workspace] > .immersive-plugin-stage {
+    --foot:12px; --out:12px; margin:6px 18px 20px var(--pair-span); border-radius:16px;
+    box-shadow:0 0 0 1px var(--line),var(--lift-1);
+  }
+  & .immersive-plugin-stage .tab-pane-body { border-radius:16px; overflow:clip }
+  & .workbench-bar[data-work-bar] .work-line-row { grid-template-columns:var(--pair-space) calc(var(--pair-span) - 2 * var(--pair-space)) minmax(0,1fr) }
+  & .workbench-bar[data-work-bar] .work-line-row .mw-bar-circles { min-width:0 }
+  & .workbench-bar [data-assistant-island] { --capsule-corner:20px }
+  & [data-assistant-island] .assistant-panel[data-paired] {
+    height:var(--assistant-room-y); max-height:var(--assistant-room-y); min-height:0; width:100%;
+    & .assistant-main { border-radius:0; background:none; box-shadow:none; overflow:visible }
+    & .assistant-head { height:48px; padding:0 }
+    & .assistant-head-title { font-size:17px }
+    & .assistant-head button[data-assistant-expand]:not([hidden]) { display:inline-grid }
+    & .assistant-thread { font-size:15px; line-height:1.75; gap:16px; margin-inline:-6px; padding:10px 6px 16px }
+    & .mw-turn-index { --index-left:calc(-1 * var(--pair-space) + 2px); --index-width:min(28px, var(--pair-space) - 4px) }
+    & .assistant-thread::before { margin:0 0 -16px }
+    & .assistant-round { gap:8px }
+    & .assistant-round-time { margin-block:0 2px }
+    & .assistant-msg--assistant { max-width:100% }
+    & .assistant-main > :is(.assistant-strip,.assistant-board,.assistant-placed) { margin-inline:0 }
+  }
+}
 @media (prefers-reduced-motion:reduce){
   :is(.bar-panel,.work-pop),${PAGE} .workbench-directory *{animation:none!important}
   :is(${TOP},${PAGE} .workbench-directory,${PAGE} .mw-side-column .mw-side-block){transition:none}
@@ -429,7 +528,7 @@ ${STRIP_BUTTON}[hidden]{display:none}
 .tab-menu-find .mw-input{flex:1}
 .tab-menu .mw-menu__item[aria-current]{background:var(--nav-active)}
 .tab-menu .mw-menu__label{display:flex;align-items:center;gap:6px}
-.tab-menu-dot{flex:none;width:8px;height:8px;border-radius:50%;background:var(--group-color)}
+.tab-menu-dot{flex:none;width:8px;height:8px;border-radius:50%;background:var(--category-mark)}
 .tab-menu .mw-menu__item>svg:first-child{color:var(--group-color,var(--ink-soft))}
 .tab-menu-row{position:relative;display:flex;align-items:center}
 /* A row's place keeps the column of the shortcuts below it, at their size; "open beside" covers it on hover or keyboard focus

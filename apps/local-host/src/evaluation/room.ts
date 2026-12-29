@@ -2,10 +2,11 @@ import { randomUUID } from "node:crypto";
 import {
   LOCAL_PERSON_ACTOR_ID, bindActionHandler, type ActionCallContext, type ActionDefinition, type ActionProviderRegistration, type ActionReference, type ActionView,
 } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { AssistantPendingReview, AssistantRound } from "@molis-ai/molis-work-contracts/services/assistant";
+import type { AssistantPendingReview, AssistantRound, AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { AgentRunView, AgentStopCategory } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { MEMORY_PROVIDER_ID, memoryActions, type MemoryListResponse } from "@molis-ai/molis-work-contracts/services/memory";
 import type { EvaluationAnswerEnd, EvaluationRecordedAnswer, EvaluationRecordedCapability, EvaluationSampleView } from "@molis-ai/molis-work-contracts/services/evaluation";
-import { EvaluationBenchFailure, collectTaskWork, externalEffectOf, type EvaluationBenchResult } from "@molis-ai/molis-work-service-evaluation";
+import { EvaluationBenchFailure, collectTaskWork, externalEffectOf, memoriesGiven, recallFailed, type EvaluationBenchResult } from "@molis-ai/molis-work-service-evaluation";
 import { hostLog } from "@molis-ai/molis-work-host-base";
 import { openSqliteConnection } from "@molis-ai/molis-work-storage";
 import { assistantServiceFor } from "../assistant/assistant-http.js";
@@ -179,9 +180,9 @@ const ON_THE_MODEL: ReadonlySet<AgentStopCategory> = new Set(["model-failed", "m
 const onTheModel = (run: Pick<AgentRunView, "stop_category" | "model_failure">): boolean =>
   run.stop_category !== undefined && ON_THE_MODEL.has(run.stop_category) && run.model_failure !== "context_overflow";
 
-const replyOf = (round: AssistantRound | undefined): string => round ? [
+const replyOf = (round: AssistantRound | undefined, below: AssistantWorkView["delegated_questions"] = []): string => round ? [
   ...round.turns.filter(turn => turn.kind === "assistant" && turn.text.trim()).map(turn => turn.text.trim()),
-  ...round.awaiting_input.map(question => [question.prompt, ...question.options.map(option => `- ${option.label}`)].join("\n")),
+  ...[...round.awaiting_input, ...below].map(question => [question.prompt, ...question.options.map(option => `- ${option.label}`)].join("\n")),
 ].join("\n\n") : "";
 
 /**
@@ -212,7 +213,8 @@ export async function answerInRoom(home: string, sample: EvaluationSampleView, m
     };
   };
   const host = new RoomHost({
-    homeDirectory: home, recordedAnswer,
+    // Without the room's model every recall would fail, and the questions about memory would say nothing of how well it chooses. Goes with the recall that asks a model (116-4).
+    homeDirectory: home, recordedAnswer, recallModel: model,
     workspacesFor: projectId => withCatalog({ homeDirectory: home }, catalog => catalog.listWorkspaceDirectory(projectId)),
     actionAvailability: projectActionAvailability((settings, operation) => withCatalog(settings, operation), home),
   }, answered);
@@ -241,6 +243,9 @@ export async function answerInRoom(home: string, sample: EvaluationSampleView, m
     for (const step of task.setup ?? []) {
       await host.actionClient(reference).invoke(await host.localPersonContext(reference, signal), { capability_id: step.capability_id, provider_id: step.provider_id }, step.input);
     }
+    // The records name a memory by its ID. Its words are read before the question, so that one it has the Assistant change or forget is named too.
+    const kept = new Map(task.setup?.length ? (await host.actionClient(reference).invoke(await host.localPersonContext(reference, signal),
+      { capability_id: memoryActions.list.capability_id, provider_id: MEMORY_PROVIDER_ID }, {}) as MemoryListResponse).items.map(item => [item.memory_id, item.text]) : []);
 
     const { service } = assistantServiceFor({ localHost: host, homeDirectory: home, agentHost: system.agentHost, agentReady: () => system.ready, projectReference: referenceOf,
       projectTitle: async () => PROJECT_NAME });
@@ -268,6 +273,7 @@ export async function answerInRoom(home: string, sample: EvaluationSampleView, m
     };
 
     let work_id: string | undefined, ended: EvaluationAnswerEnd = "finished";
+    const asked = Date.now();
     for (const [index, text] of task.turns.entries()) {
       const sent = await service.send({ text, request_id: randomUUID(), ...(work_id ? { work_id } : { scope: project }),
         ...(index === 0 && task.materials?.length ? { materials: task.materials.map(({ title, text: body }) => ({ material_id: randomUUID(), kind: "text" as const, title, text: body, explicit: true })) } : {}),
@@ -276,6 +282,7 @@ export async function answerInRoom(home: string, sample: EvaluationSampleView, m
       ended = await finish(work_id);
       if (ended === "timed_out" || ended === "failed") break;
     }
+    const took_ms = Date.now() - asked;
     const view = await service.read(work_id!), session_id = view.work.session_id, last = view.rounds.at(-1);
     const board = session_id ? await system.agentHost.adapter("prologue").conversationBoard?.read({ runtime_id: "prologue", session_id }) : undefined;
     // Why a round that failed stopped, as the Host classed it where it learned it: kept with the answer, never read from its words.
@@ -287,8 +294,8 @@ export async function answerInRoom(home: string, sample: EvaluationSampleView, m
     const stopped = run?.stop_category ? { stopped: { category: run.stop_category, ...(run.model_failure ? { model_failure: run.model_failure } : {}) } } : {};
     return {
       work, model: { provider_id: model.provider.provider_id, model_id: model.model.model_id, api_format: model.provider.api_format },
-      answer: { reply: replyOf(last), ended, board: (board?.tasks ?? []).map(({ id, title, state, parent, after }) => ({ id, title, state, ...(parent ? { parent } : {}), ...(after?.length ? { after } : {}) })),
-        ...stopped },
+      answer: { reply: replyOf(last, view.delegated_questions), ended, board: (board?.tasks ?? []).map(({ id, title, state, parent, after }) => ({ id, title, state, ...(parent ? { parent } : {}), ...(after?.length ? { after } : {}) })),
+        ...(recallFailed(work) ? { recall_failed: true } : {}), memories: memoriesGiven(work).map(memory_id => ({ memory_id, ...(kept.has(memory_id) ? { text: kept.get(memory_id)! } : {}) })), took_ms, ...stopped },
     };
   } finally {
     // A Home slow to close on a busy computer takes away neither the answer in hand nor the error that ended the question: the question's process

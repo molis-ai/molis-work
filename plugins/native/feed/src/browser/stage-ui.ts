@@ -24,7 +24,7 @@ export function buildFeedReaderUiModel(model: UiPageData<Omit<FeedReaderData, "f
     inbox_active: model.data.inbox_active, promote_available: model.data.promote_available, attachments: model.data.attachments, primitives };
 }
 const primitives: FeedUiPrimitives = {
-  escape: escapeHtml, icon, text: uiText.text, formatDate: at => format.date(at, "datetime-numeric"),
+  escape: escapeHtml, icon, get text() { return uiText.text; }, formatDate: at => format.date(at, "datetime-numeric"),
   richText: renderRichText, plainText: richPlainText,
   safeExternalHref(value) {
     if (!value) return null;
@@ -100,7 +100,8 @@ function itemModel(item: FeedItemRecord): FeedUiItem {
     kind: item.kind,
     title: item.title,
     summary: item.summary,
-    body: feedItemBody(item),
+    // Keep an independent summary distinguishable from the body in file-only messages.
+    body: item.materials.length ? feedItemBody(item) : item.body,
     source_kind: item.source_kind,
     source_label: item.source_label,
     provider: item.provider,

@@ -1,5 +1,6 @@
 import { CONTEXT_TOOLBAR_CLIENT_SCRIPT } from "@molis-ai/molis-work-design-system";
 import { showFailureWords } from "./fixtures/page-request.js";
+import { compactClientScript } from "../scripts/client-literals.mjs";
 import { browserExport, settingsModule } from "./fixtures/workbench-browser-module.js";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -12,6 +13,24 @@ import { assistantModule } from "./fixtures/assistant-browser-module.js";
 import { pageText } from "./fixtures/page-text.js";
 
 const PLUGIN_MEMBERSHIP_FACTORY_SCRIPT = browserExport("shell/plugin-membership", "createMembership");
+
+test("compacting dotted UI words keeps distinct values, property names, evaluation order and strict mode", () => {
+  const labels = Array.from({ length: 60 }, (_, n) => "workbench.assistant.follow-up.choice-" + n);
+  const program = `globalThis.sample = function (pick) {
+    "use strict";
+    const _molisTextPool0 = pick(), words = [${labels.map(label => JSON.stringify(label)).join(",")}];
+    const names = { "${labels[0]}": words[pick()], ["${labels[1]}"]: words[pick()] };
+    return [this === undefined, _molisTextPool0, words, names, words.map(key => key + "：确认・確認")];
+  }`;
+  const run = (source: string) => {
+    let next = 0;
+    const sample = runInNewContext(source + "; sample") as (pick: () => number) => unknown;
+    return JSON.stringify(sample(() => next++));
+  };
+  const packed = compactClientScript(program);
+  assert.equal(run(packed), run(program));
+  assert.ok(Buffer.byteLength(packed) < Buffer.byteLength(program) - 500);
+});
 const CONTEXT_ACTIONS_FACTORY_SCRIPT = `(host) => ${browserExport("contextual/entry", "mount")}(host, (${CONTEXT_TOOLBAR_CLIENT_SCRIPT}), ${browserExport("shell/pane-messages", "sideFrameFrom")})`;
 
 /** Lightweight DOM element shim for running real workbench browser scripts in Node without sleeps or a browser. */
@@ -581,7 +600,7 @@ test("R3-2 plugin-membership patchTiles reorders existing tiles across zones in 
   assert.equal(pageReads, reads + 1, "a later frame is read");
 });
 
-test("plugin-membership resets followedSeq on reset so new-epoch directory frames are not dropped after transient fetch failure or in-flight read", async () => {
+test("RAC-1931 compacted plugin-membership keeps the matching surface and resets followedSeq on reset so new-epoch directory frames are not dropped after transient fetch failure or in-flight read", async () => {
   const makeTile = (id: string, available = false) => {
     const tile = new TestElement("div");
     tile.className = available ? "plugin-rail-tile is-available" : "plugin-rail-tile";
@@ -617,14 +636,25 @@ test("plugin-membership resets followedSeq on reset so new-epoch directory frame
   let nextRequest: (() => Promise<string>) | null = null;
   const toasts: unknown[] = [];
 
+  // A disabled plugin can leave one of two surfaces in the same contribution.
+  // The public names, owner and contribution alone cannot distinguish these pages.
+  const stage = (surface: string) => {
+    const node = new TestElement("div");
+    Object.assign(node.dataset, { workSurface: "beta", pluginOwner: "beta", pluginContribution: "pages", pluginSlot: "workbench.main", pluginSurface: surface });
+    return node;
+  };
+  const pool = new TestElement("div");
+  const kept = stage("retained"), removed = stage("retired");
+  pool.append(kept, removed);
   const doc = {
     body: live.body,
     querySelector: (selector: string) => {
       if (selector === ".plugin-rail-items") return live.container;
+      if (selector === "[data-surface-pool]") return pool;
       if (selector === 'meta[name="molis-work-event-cursor"]') return { content: "00000000-0000-0000-0000-000000000001:40" };
       return null;
     },
-    querySelectorAll: () => [],
+    querySelectorAll: (selector: string) => selector === "[data-work-surface]" ? pool.children : [],
     addEventListener: () => {},
     removeEventListener: () => {},
     createElement: (tag: string) => new TestElement(tag),
@@ -646,7 +676,7 @@ test("plugin-membership resets followedSeq on reset so new-epoch directory frame
         return {
           body: nextDoc.body,
           querySelector: (s: string) => s === ".plugin-rail-items" ? nextDoc.container : s === 'meta[name="molis-work-event-cursor"]' ? { content: pageCursor } : null,
-          querySelectorAll: () => [],
+          querySelectorAll: (selector: string) => selector === "[data-work-surface]" ? [stage("retained")] : [],
         };
       }
     },
@@ -662,7 +692,7 @@ test("plugin-membership resets followedSeq on reset so new-epoch directory frame
     t: { text: (key: string) => key },
   };
   membershipCtx.globalThis = membershipCtx;
-  const factory = runInNewContext("(" + PLUGIN_MEMBERSHIP_FACTORY_SCRIPT + ")", membershipCtx);
+  const factory = runInNewContext(compactClientScript("globalThis.create = " + PLUGIN_MEMBERSHIP_FACTORY_SCRIPT), membershipCtx);
   factory({ projectId: "proj-1", route: (p: string) => p, translate: (k: string) => k, showToast: (msg: unknown) => toasts.push(msg) });
   const sseFrame = [...readers][0]?.frame;
   assert.ok(sseFrame);
@@ -681,6 +711,10 @@ test("plugin-membership resets followedSeq on reset so new-epoch directory frame
   await settle();
   assert.equal(pageReads, 2, "new-epoch directory frame after failed reset must trigger follow()");
   assert.equal(live.container.children[1]?.classList.contains("is-available"), true, "removed plugin updated after new-epoch directory frame");
+
+  assert.equal(removed.parentElement, null, "remove the retired surface despite its matching owner and contribution");
+  assert.equal(pool.children.length, 1);
+  assert.equal(pool.children[0], kept, "preserve the retained page and its state");
 
   // Echo dedup still works within the new epoch.
   sseFrame!({ seq: 2, kind: "directory", partition_id: "proj-1" });
@@ -837,6 +871,7 @@ test("R3-3 tab-group rename commits on Enter and guards IME composition on renam
   modelRoot.append(statusEl, picker, detail);
 
   const modelCtx: Record<string, unknown> = {
+    molisWorkRequest: { token: () => "test-session" },
     document: {
       createElement: (tag: string) => new TestElement(tag),
       createTextNode: (text: string) => text,
@@ -946,6 +981,15 @@ test("R3-6c browser account script marks inline errors with data-error and shows
     const trigger = new TestElement("button"); trigger.setAttribute("data-unified-account-link", "");
     const status = new TestElement("p"); status.setAttribute("data-account-entry-status", "");
     entry.append(trigger, status);
+    // The standalone entry supplies the marks, and the account client clones one for each method.
+    for (const method of ["login", "email", "phone", "GOOGLE", "GITHUB"]) {
+      const template = Object.assign(new TestElement("template"), { content: new TestElement("fragment") });
+      template.setAttribute("data-login-mark", method);
+      const mark = new TestElement("svg");
+      mark.id = method;
+      template.content.append(mark);
+      entry.append(template);
+    }
 
     const ctx: Record<string, unknown> = {
       Element: TestElement,
@@ -1009,6 +1053,10 @@ test("R3-6c browser account script marks inline errors with data-error and shows
   // Popup blocked -> data-error set + localized text; password mismatch -> data-error set; mode switch clears data-error.
   const interactive = await mountAccount({ methods: ["ACCOUNT_PASSWORD", "EMAIL_CODE", "GOOGLE"], popupReturnsNull: true });
   const googleBtn = interactive.social.querySelector('[data-method="GOOGLE"]')!;
+  assert.equal(googleBtn.hidden, false);
+  assert.equal(googleBtn.firstElementChild?.id, "GOOGLE");
+  assert.equal(googleBtn.title, pageText("en")("workbench.account.sign-in-with-google"));
+  assert.equal(interactive.social.querySelector('[data-method="GITHUB"]')!.hidden, true);
   googleBtn.click();
   await settle();
   assert.equal(interactive.message.hasAttribute("data-error"), true, "popup blocked sets data-error");

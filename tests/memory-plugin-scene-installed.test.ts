@@ -3,7 +3,7 @@ import { join } from "node:path";
 import test from "node:test";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { PLUGIN_PACKAGE_FILES } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { effectivePluginManifests, memoryRuntimePolicy, memorySceneTaxonomy, pluginMemoryScene, prologueMemoryBackend, runtimeObservationCoverage, withFunctionsService } from "@molis-ai/molis-work-app-local-host";
+import { effectivePluginManifests, memoryRuntimePolicy, memorySceneTaxonomy, pluginMemoryScene, prologueMemoryBackend, runtimeObservationCoverage, withFunctionsService } from "@molis-ai/molis-work-app-local-host/testing";
 import { runWithLocale } from "@molis-ai/molis-work-host-base";
 import { subjectOfferChoiceKey } from "@molis-ai/molis-work-kernel";
 import { defineSubjectOffersAction } from "@molis-ai/molis-work-plugin-sdk";
@@ -23,7 +23,7 @@ test("an external package supplies a rule target, observation coverage and a mem
   const project = h.reference.project_id, scene = "field-notes";
   const policy = memoryRuntimePolicy(() => ({
     alive: () => true, projectExists: async id => id === project, deletingProject: () => undefined,
-    prefsIn: () => defaultPrefs("reviewed"), cards: () => ({ access: () => "usual", inFull: false }), lastKnown: () => ({ spaces: [] }), bindableSpaces: () => ["*", project], forgettingPhase: () => ({ isForgotten: () => false, cleanupPending: () => false }),
+    prefsIn: () => ({ ...defaultPrefs(), auto: false }), cards: () => ({ access: () => "usual", inFull: false }), lastKnown: () => ({ spaces: [] }), bindableSpaces: () => ["*", project], forgettingPhase: () => ({ isForgotten: () => false, cleanupPending: () => false }),
   }), undefined, h.home);
   const root = join(h.home, "scene-test-runtime"), storageOwner = acquireStorageOwner(root);
   try {

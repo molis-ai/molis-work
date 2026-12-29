@@ -1,6 +1,6 @@
 import type { AgentCapabilityWords, AgentRunOffer, AgentStopCategory, AgentToolActivity } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { TokenCount as PrologueTokenCount } from "@prologue/sdk";
-import type { AgentUsageCoverage, AgentFrozenStart } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { combineAgentUsageCoverage, type AgentListedText, type AgentUsageCoverage, type AgentFrozenStart } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { PrologueUsageReceipt } from "../inference.js";
 import { closeInputs } from "./prologue-inputs.js";
 import type { PrologueApprovalWaiting, PrologueEvent, PrologueStreamState } from "./prologue-stream.js";
@@ -26,13 +26,14 @@ export function updateUsage(state: PrologueStreamState): void {
     if (compaction) state.usage = { ...state.usage, compaction };
     return;
   }
-  const aggregate = (values: Array<{ source: string; value: number | undefined }>) => {
-    const known = values.filter(item => item.source !== "unknown" && item.value !== undefined && Number.isFinite(item.value) && item.value >= 0);
-    const estimated = known.some(item => item.source !== "reported");
-    const partial = known.length !== values.length;
-    const coverage: AgentUsageCoverage = !known.length ? "unknown" : partial
-      ? estimated ? "partial-estimated" : "partial" : estimated ? "estimated" : "reported";
-    return { value: known.length ? known.reduce((sum, item) => sum + item.value!, 0) : undefined, coverage };
+  const aggregate = (values: Array<{ source: AgentUsageCoverage; value: number | undefined }>) => {
+    let sum = 0;
+    const coverage = combineAgentUsageCoverage(values.map(({ source, value }) => {
+      if (source === "unknown" || value === undefined || !Number.isFinite(value) || value < 0) return "unknown";
+      sum += value;
+      return source;
+    }));
+    return { value: coverage === "unknown" ? undefined : sum, coverage };
   };
   const token = (field: "input" | "output" | "cacheRead" | "cacheWrite") => aggregate(receipts.map(r => ({ source: r[field].source, value: r[field].tokens })));
   const input = token("input"), output = token("output"), read = token("cacheRead"), write = token("cacheWrite");
@@ -43,12 +44,10 @@ export function updateUsage(state: PrologueStreamState): void {
   const estimated = [input, output].some(item => item.coverage.includes("estimated"));
   // The window in use is the latest main call's whole prompt; compaction calls size a different request.
   const latest = state.usage_preview ?? [...state.usage_receipts.values()].at(-1);
-  const includesCache = latest?.promptIncludesCache ?? state.prompt_includes_cache ?? false;
-  const prompt = latest ? [latest.input, ...(includesCache ? [] : [latest.cacheRead, latest.cacheWrite])] : [];
-  const context = prompt.length && prompt[0]!.source !== "unknown" && prompt[0]!.tokens !== undefined ? {
-    tokens: prompt.reduce((sum, count) => sum + (count.source === "unknown" || count.tokens === undefined ? 0 : count.tokens), 0),
-    coverage: (prompt.every(count => count.source === "reported") ? "reported" : prompt.some(count => count.source === "unknown") ? "partial" : "estimated") as AgentUsageCoverage,
-  } : undefined;
+  const prompt = latest && latest.input.source !== "unknown" && latest.input.tokens !== undefined
+    ? aggregate([latest.input, ...(latest.promptIncludesCache ? [] : [latest.cacheRead, latest.cacheWrite])].map(count => ({ source: count.source, value: count.tokens })))
+    : undefined;
+  const context = prompt?.value === undefined ? undefined : { tokens: prompt.value, coverage: prompt.coverage };
   state.usage = {
     ...(context ? { context } : {}),
     ...(compaction ? { compaction } : {}),
@@ -207,13 +206,13 @@ function record(value: unknown): Record<string, unknown> | undefined {
   return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : undefined;
 }
 
-/** Project only a completed content read of an exact frozen material. Never put general tool arguments in activity. */
+/** Project only a completed content read of an exact frozen material, or of a text one of them lists. Never put general tool arguments in activity. */
 export function roundMaterialReads(frozen: Pick<AgentFrozenStart, "text_materials" | "action_tools">) {
   const materials = frozen.text_materials.flatMap(item => [item, ...(item.overflow_materials ?? [])]);
   const tools = frozen.action_tools?.length ? actionToolRefs(frozen.action_tools) : undefined;
   type Receipt = Record<string, unknown>;
   type Match = (receipt: Receipt) => string | undefined;
-  const pending = new Map<number, string | Match>();
+  const pending = new Map<number, string | AgentListedText | Match>();
 
   function materialRead(input: Receipt, receipt: Receipt): string | undefined {
     if (input.mode !== "text" || receipt.state !== "ok" || typeof receipt.text !== "string") return;
@@ -237,7 +236,8 @@ export function roundMaterialReads(frozen: Pick<AgentFrozenStart, "text_material
       if (!args) return;
       if (name === ROUND_TEXT_READER) {
         const material = materials.find(item => item.material_id === args.id);
-        if (material?.material_id) pending.set(sequence, material.material_id);
+        const read = material?.material_id ?? frozen.text_materials.flatMap(item => item.listed_texts ?? []).find(item => item.id === args.id);
+        if (read) pending.set(sequence, read);
         return;
       }
       const gateway = name === GATEWAY_TOOLS.read;
@@ -250,16 +250,18 @@ export function roundMaterialReads(frozen: Pick<AgentFrozenStart, "text_material
         pending.set(sequence, receipt => knowledgeRead(input, receipt));
       }
     },
-    finish(sequence: number, content: string, completed: boolean) {
+    finish(sequence: number, content: string, completed: boolean): Pick<AgentToolActivity, "read_material_id" | "read_listed"> {
       const read = pending.get(sequence);
       pending.delete(sequence);
-      if (!read || !completed) return;
-      if (typeof read === "string") return read;
+      if (!read || !completed) return {};
+      if (typeof read === "string") return { read_material_id: read };
+      if (typeof read !== "function") return { read_listed: { ...read } };
       // Owner reads identify the exact reference and revision in their JSON receipt.
       try {
         const receipt = record(JSON.parse(content));
-        return receipt && read(receipt);
-      } catch { return; }
+        const read_material_id = receipt && read(receipt);
+        return read_material_id ? { read_material_id } : {};
+      } catch { return {}; }
     },
   };
 }

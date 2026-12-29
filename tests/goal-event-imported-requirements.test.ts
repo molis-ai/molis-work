@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
+import { LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host/testing";
 import { hostEventDecisionAuthority } from "@molis-ai/molis-work-plugin-goals";
 import { materializeGoalEventHistory, type GoalEventHistoryKind } from "./goal-event-history-fixture.js";
 import { GoalProjectApplication } from "./fixtures/goal-application.js";

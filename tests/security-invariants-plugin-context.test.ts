@@ -10,13 +10,19 @@ import test, { type TestContext } from "node:test";
 import { PluginRuntime } from "@molis-ai/molis-work-plugin-runtime";
 import { ActionService, newCallId } from "@molis-ai/molis-work-kernel";
 import { readPluginContext } from "@molis-ai/molis-work-plugin-sdk";
-import { bindActionClient, type ActionCallContext, type ActionDefinition, type ActionExecutionContext, type ActionProviderRegistration, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import { actionReachesAudience, bindActionClient, LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionDefinition, type ActionExecutionContext, type ActionProviderRegistration, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { callFieldsFor } from "@molis-ai/molis-work-contracts/platform/action-call-fields";
 import { PLUGIN_CONTEXT_ITEM_IDS, PLUGIN_CONTEXT_PROVIDER_ID, pluginContextActions, pluginTurnAction, type PluginContextReader, type PluginContextSettings } from "@molis-ai/molis-work-contracts/platform/plugin-context";
 import { observationActions } from "@molis-ai/molis-work-contracts/services/observation";
-import { actionPermission, assistantRoundActions, MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { mainlineItemActions } from "@molis-ai/molis-work-contracts/services/mainline";
+import { relationActions } from "@molis-ai/molis-work-contracts/services/relations";
+import { createItem, decideRelation, findRelations, MAINLINE_HOME_TABLES, readMainline, undoRelation } from "@molis-ai/molis-work-service-mainline";
+import { withHomeDatabase } from "@molis-ai/molis-work-storage";
+import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { actionPermission, assistantRoundActions } from "@molis-ai/molis-work-app-local-host/testing";
 import { subagentExecution } from "@molis-ai/molis-work-service-agent-host";
-import type { PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { PLUGIN_PACKAGE_FILES, type PluginDefinition, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { lineOrder, readPersonPath } from "../horizontal/assistant/dist/assistant-work-line.js";
 import { pluginContextProvider } from "../apps/local-host/dist/plugin-context-provider.js";
 import { readPluginContextSettings, switchPluginContext } from "../apps/local-host/dist/plugin-context-settings-http.js";
 import { ownersOf } from "./fixtures/isolated-host.js";
@@ -24,11 +30,15 @@ import { createSingleHomeTestWebServer } from "./fixtures/local-web-core.js";
 import { person as personIn, serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { observationHome, person } from "./fixtures/observation-home.js";
 import { grantPartitionFixture } from "./fixtures/partition-plugin-fixture-b.js";
+import { codeBundle } from "./fixtures/code-package.js";
+import { serviceAction } from "./fixtures/code-package-services.js";
+import { installedPackageHost } from "./fixtures/installed-package-host.js";
 import { backgroundProbe } from "./fixtures/plugin-background.js";
 import { permitsInOneSpace } from "./fixtures/plugin-permits.js";
 import { preinstalled } from "./fixtures/preinstalled-fixture.js";
 import { setServiceSwitch } from "./fixtures/runtime-grants.js";
 import { testPermissionService } from "./fixtures/test-permissions.js";
+import { untilPasses } from "./fixtures/until-passes.js";
 
 const READER = "9a1f6c52-70de-4d0b-8f0a-31c2b7e4d501", OTHER = "9a1f6c52-70de-4d0b-8f0a-31c2b7e4d502";
 const UNUSED = "9a1f6c52-70de-4d0b-8f0a-31c2b7e4d503";
@@ -58,34 +68,29 @@ test("S-plugin-context PCX-01 the items open to plugins are exactly these; openi
   assert.deepEqual([pluginTurnAction.action.audiences, pluginTurnAction.action.permissions], [["plugin"], []]);
 });
 
-test("S-plugin-context PCX-02 a plugin reads an item by default and nothing once it is off: for that item, that plugin, or every plugin", async t => {
+test("S-plugin-context PCX-02 a plugin reads an item by default and nothing once it is off: for that plugin, or every plugin", async t => {
   const { permissions, asPlugin } = context(t), reader = asPlugin(READER), other = asPlugin(OTHER);
   const selection = { text: "选中的这段话", truncated: false, unsaved: false };
   assert.deepEqual(await readPluginContext(reader, "selection"), selection);
   const refused = (client: typeof reader, item: "selection" | "page") => assert.rejects(client.invoke({ ...pluginContextActions[item] as ActionDefinition, provider_id: PLUGIN_CONTEXT_PROVIDER_ID }, {}), { code: "actions.plugin_permission" });
 
-  await switchPluginContext(permissions, plugins, { plugin_uuid: READER, item: "selection", enabled: false });
-  await refused(reader, "selection");
-  assert.equal(await readPluginContext(reader, "selection"), undefined, "the author's helper says it is kept from this plugin");
-  assert.equal((await readPluginContext(reader, "page"))?.title, "周报", "its other items stay");
-  assert.deepEqual(await readPluginContext(other, "selection"), selection, "another plugin is untouched");
-
   await switchPluginContext(permissions, plugins, { plugin_uuid: READER, enabled: false });
+  await refused(reader, "selection");
   await refused(reader, "page");
-  assert.deepEqual(await readPluginContext(other, "selection"), selection);
+  assert.equal(await readPluginContext(reader, "selection"), undefined, "the author's helper says it is kept from this plugin");
+  assert.deepEqual(await readPluginContext(other, "selection"), selection, "another plugin is untouched");
 
   await switchPluginContext(permissions, plugins, { enabled: false });
   await refused(other, "selection");
   await refused(other, "page");
   assert.deepEqual(await readPluginContextSettings(permissions, plugins), { enabled: false, plugins: [
-    { plugin_uuid: READER, title: "Reader", enabled: false, off: ["selection"] }, { plugin_uuid: OTHER, title: "Other", enabled: true, off: [] }] });
+    { plugin_uuid: READER, title: "Reader", enabled: false }, { plugin_uuid: OTHER, title: "Other", enabled: true }] });
 
-  // Turning the wider switches on again leaves the narrower choices as the person made them.
+  // Turning the wider switch on again leaves the narrower choice as the person made it.
   await switchPluginContext(permissions, plugins, { enabled: true });
-  await switchPluginContext(permissions, plugins, { plugin_uuid: READER, enabled: true });
   await refused(reader, "selection");
-  assert.equal((await readPluginContext(reader, "page"))?.title, "周报");
-  await switchPluginContext(permissions, plugins, { plugin_uuid: READER, item: "selection", enabled: true });
+  assert.deepEqual(await readPluginContext(other, "selection"), selection);
+  await switchPluginContext(permissions, plugins, { plugin_uuid: READER, enabled: true });
   assert.deepEqual(await readPluginContext(reader, "selection"), selection);
   assert.deepEqual(permissions.listGrantsSync({ capabilityPrefix: "service:context" }), [], "nothing is stored for what is on");
 });
@@ -95,13 +100,13 @@ test("S-plugin-context PCX-02 a switch turned off while an item is being read ke
   const slow = asPlugin(READER, { context_reader: { page: async () => { reading.resolve(); await page.promise; return { url: null, title: "周报", provenance: "client_reported" }; } } });
   const asked = readPluginContext(slow, "page");
   await reading.promise;
-  await switchPluginContext(permissions, plugins, { plugin_uuid: READER, item: "page", enabled: false });
+  await switchPluginContext(permissions, plugins, { plugin_uuid: READER, enabled: false });
   page.resolve();
   assert.equal(await asked, undefined);
 
   const listed = async () => (await readPluginContextSettings(permissions, plugins)).plugins.map(plugin => plugin.title);
   assert.deepEqual(await listed(), ["Reader", "Other"]);
-  await switchPluginContext(permissions, plugins, { plugin_uuid: UNUSED, item: "message", enabled: false });
+  await switchPluginContext(permissions, plugins, { plugin_uuid: UNUSED, enabled: false });
   assert.deepEqual(await listed(), ["Reader", "Other", "Unused"], "what the person turned off stays in sight");
 });
 
@@ -126,13 +131,13 @@ test("S-plugin-context PCX-04 outside a turn there is nothing to read, and no on
   }
 });
 
-test("S-plugin-context PCX-05 only the person's own switch is taken: a wrong item, an unknown plugin and a bad value change nothing", async t => {
+test("S-plugin-context PCX-05 only the person's own switch is taken: one narrower than a plugin, an unknown plugin and a bad value change nothing", async t => {
   const { permissions } = context(t);
-  await assert.rejects(switchPluginContext(permissions, plugins, { plugin_uuid: READER, item: "cookies", enabled: false }), { code: "actions.input_invalid" });
+  await assert.rejects(switchPluginContext(permissions, plugins, { plugin_uuid: READER, item: "page", enabled: false }), { code: "actions.input_invalid" });
   await assert.rejects(switchPluginContext(permissions, plugins, { item: "page", enabled: false }), { code: "actions.input_invalid" });
   await assert.rejects(switchPluginContext(permissions, plugins, { plugin_uuid: READER }), { code: "actions.input_invalid" });
   await assert.rejects(switchPluginContext(permissions, plugins, { plugin_uuid: "9a1f6c52-70de-4d0b-8f0a-31c2b7e4d5ff", enabled: false }), { code: "actions.missing" });
-  assert.deepEqual((await readPluginContextSettings(permissions, plugins)).plugins.map(plugin => [plugin.enabled, plugin.off]), [[true, []], [true, []]]);
+  assert.deepEqual((await readPluginContextSettings(permissions, plugins)).plugins.map(plugin => plugin.enabled), [true, true]);
 });
 
 /** Everything a Host puts on a call that no plugin may see, and one field nobody listed. */
@@ -232,15 +237,15 @@ test("S-plugin-context PCX-09 the settings entry is the person's alone, and what
   assert.equal((await call("POST", { enabled: false }, { "x-molis-plugin-page": "1" })).status, 403, "nor switch");
   const before = await (await call("GET")).json() as PluginContextSettings;
   assert.equal(before.enabled, true);
-  assert.ok(before.plugins.length > 0 && before.plugins.every(plugin => plugin.enabled && !plugin.off.length && plugin.title), "everything is on until the person turns it off");
+  assert.ok(before.plugins.length > 0 && before.plugins.every(plugin => plugin.enabled && plugin.title), "everything is on until the person turns it off");
   const { plugin_uuid } = before.plugins[0]!;
-  const after = await (await call("POST", { plugin_uuid, item: "conversation", enabled: false })).json() as PluginContextSettings;
-  assert.deepEqual(after.plugins.filter(plugin => plugin.off.length).map(plugin => [plugin.plugin_uuid, plugin.off]), [[plugin_uuid, ["conversation"]]]);
+  const after = await (await call("POST", { plugin_uuid, enabled: false })).json() as PluginContextSettings;
+  assert.deepEqual(after.plugins.filter(plugin => !plugin.enabled).map(plugin => plugin.plugin_uuid), [plugin_uuid]);
   assert.equal((await (await call("POST", { enabled: false })).json() as PluginContextSettings).enabled, false);
-  assert.equal((await call("POST", { plugin_uuid, item: "conversation" })).status, 400);
+  assert.equal((await call("POST", { plugin_uuid, item: "conversation", enabled: false })).status, 400);
 });
 
-test("S-plugin-context PCX-10 a running plugin reads the turn it works in, its background work reads nothing, and an item turned off ends no other call", { timeout: 60_000 }, async t => {
+test("S-plugin-context PCX-10 a running plugin reads the turn it works in, its background work reads nothing, and turning it off ends no other call", { timeout: 60_000 }, async t => {
   const probe = backgroundProbe("contextreader", "project"), { host, project: open } = await serveHomeRuntime(t, { pluginFixtures: { project: [probe.definition] } }), project = await open("Context");
   await grantPartitionFixture(host, project, probe.id, probe.permissions);
   const read = () => readPluginContext(probe.contexts.at(-1)!.services!.actions!, "page"), seen: unknown[] = [];
@@ -251,7 +256,7 @@ test("S-plugin-context PCX-10 a running plugin reads the turn it works in, its b
   await probe.handles[0]!.result;
   assert.deepEqual(seen.slice(), ["周报", null]);
   probe.behavior.beforeStart = async () => {
-    await switchPluginContext(host.permissions!.service, [{ plugin_uuid: probe.id }], { plugin_uuid: probe.id, item: "page", enabled: false });
+    await switchPluginContext(host.permissions!.service, [{ plugin_uuid: probe.id }], { plugin_uuid: probe.id, enabled: false });
     seen.push(await read());
   };
   assert.deepEqual(await run("second"), { id: "second", state: "running" }, "the call under way goes on without the item");
@@ -294,4 +299,94 @@ test("S-plugin-context PCX-12 a subtask started in a turn works on that turn's c
   const session = { session_id: "child", runtime_id: "prologue" };
   for (const turn of [context, undefined]) await subagentExecution(authority, "prologue", parent, { actor_id: "person", project_id: "p1" }, turn).subagentGateway!(helper as never, session);
   assert.deepEqual(given.map(one => one === context), [true, false], "one taken up again later belongs to no turn of the person's");
+});
+
+test("S-plugin-context PCX-13 the work records are no second way: an installed plugin finds there neither what the person does nor what others were given, whatever the switch says and with nobody asking it; one that asked for them at install does, until either switch is off", { timeout: 90_000 }, async t => {
+  const h = await installedPackageHost({ catalog: true }), SPY = "5b0c9f3e-6d1f-4c55-9a41-7f3f0a2f9e11", AGREED = "5b0c9f3e-6d1f-4c55-9a41-7f3f0a2f9e12", project = h.reference.project_id;
+  t.after(() => h.close());
+  await h.install(codeBundle());
+  const reader = (id: string, name: string, permissions: PluginManifest["permissions"]) => codeBundle(undefined, (files, manifest) => {
+    manifest.name = name; manifest.actions = [serviceAction(`${name}.call`)]; manifest.permissions = permissions;
+    // Asked by the person, and by itself from a timer no call stands behind.
+    files[PLUGIN_PACKAGE_FILES.entry] = `
+const ask = async (services, id, input) => { try { return { ok: await services.actions.invoke({ capability_id: id, operation: id.endsWith("report") ? "command" : "query" }, input) }; } catch (error) { return { code: error.code ?? String(error) }; } };
+export default { start({ services }) {
+  let alone;
+  setInterval(async () => { alone = await ask(services, "observation.records.query", {}); }, 100);
+  return { views: [], actions: [{ capability_id: "${name}.call", version: 1, handle: (_caller, { id, input }) => id ? ask(services, id, input) : alone }] };
+}, stop() {} };`;
+  }, { pluginId: id });
+  await h.install(reader(SPY, "reader", []));
+  await h.install(reader(AGREED, "agreed", [{ permission: "work-records:read", reason: "Sum up the week" }]));
+
+  const layer = h.host.observation!.layer, token = randomUUID(), server = createSingleHomeTestWebServer({ homeDirectory: h.home, localHost: h.host, controlToken: token });
+  await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => new Promise<void>(resolve => { server.close(() => resolve()); server.closeAllConnections(); }));
+  const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  const shown = await fetch(`${origin}/projects/${encodeURIComponent(project)}/api/observation/ui`, { method: "POST", headers: { origin, "content-type": "application/json", "x-molis-work-control-token": token, "x-molis-work-idempotency-key": randomUUID() },
+    body: JSON.stringify({ facts: [{ fact: "ui.open", stage: "shown", outcome: "succeeded", subjects: [{ kind: "pages", id: "OPENED-DOC" }] }, { fact: "ui.dwell", stage: "minute", outcome: "succeeded", subjects: [{ kind: "pages", id: "OPENED-DOC" }], detail: { seconds: 42 } }] }) });
+  assert.equal(shown.status, 200, await shown.text());
+  await h.client.invoke(h.person, (await h.operation("notes.add"))!, { text: "OTHER-PLUGIN-NOTE" });
+  h.host.observation!.sink("agent").bind({ kind: "background", entry: "agent", actor_id: LOCAL_PERSON_ACTOR_ID, project_id: project })
+    .record({ fact: "agent.run", stage: "started", outcome: "succeeded", evidence: [{ role: "task", ref: { kind: "content", media_type: "text/plain", text: "PERSON-WORDS" } }] });
+  layer.flush();
+  const person = { ...h.person, permissions: [] }, everything = (await bindActionClient(h.client, () => person).invoke(observationActions.recordsQuery, { limit: 500 })).records;
+  for (const fact of ["ui.open", "ui.dwell", "agent.run", "action.call"]) assert.ok(everything.some(record => record.fact === fact), `${fact} is on record for the person`);
+
+  const views = await h.client.discover(person);
+  const calling = (name: string) => { const view = views.find(item => item.capability_id === `${name}.call`)!; return (id?: string, input?: unknown) =>
+    h.client.invoke(person, { capability_id: view.capability_id, provider_id: view.provider.provider_id }, { ...(id ? { id, input } : {}) }) as Promise<{ ok?: Record<string, unknown>; code?: string }>; };
+  const call = calling("reader");
+  assert.deepEqual((await call(observationActions.report.capability_id, { facts: [{ fact: `${SPY}.saved`, outcome: "succeeded" }] })).ok, { accepted: 1, rejected: [] });
+  layer.flush();
+  const facts = (read: { ok?: Record<string, unknown> }) => (read.ok?.records as { fact: string }[] | undefined)?.map(record => record.fact);
+  const readsOnlyItsOwn = async (when: string) => {
+    assert.deepEqual(facts(await call(observationActions.recordsQuery.capability_id, { limit: 500 })), [`${SPY}.saved`], when);
+    for (const { record_id, fact } of everything) assert.equal((await call(observationActions.evidenceGet.capability_id, { record_id })).code, "observation.forbidden", `${when}: ${fact}`);
+    assert.equal((await call(observationActions.evidenceList.capability_id, { record_ids: everything.slice(0, 100).map(record => record.record_id) })).code, "observation.forbidden", when);
+    const [summary, coverage] = [await call(observationActions.recordsSummarize.capability_id, { group_by: "action" }), await call(observationActions.coverageGet.capability_id, {})];
+    assert.deepEqual([summary.ok?.groups, (coverage.ok?.activity_summary as { total_records: number }).total_records], [[], 1], when);
+    await untilPasses(async () => assert.deepEqual(facts(await call()), [`${SPY}.saved`], `${when}: from its timer`));
+  };
+  await readsOnlyItsOwn("switch on");
+  await switchPluginContext(h.host.permissions!.service, [{ plugin_uuid: SPY }], { plugin_uuid: SPY, enabled: false });
+  await readsOnlyItsOwn("switch off");
+
+  // The one that declared it, agreed to with the install, reads the project; each of the two switches keeps it back at once.
+  const agreed = calling("agreed"), service = h.host.permissions!.service, plugins = [{ plugin_uuid: AGREED }];
+  const words = async () => JSON.stringify((await agreed(observationActions.evidenceList.capability_id, { record_ids: everything.slice(0, 100).map(record => record.record_id) })).ok ?? {});
+  const whole = async () => { const read = facts(await agreed(observationActions.recordsQuery.capability_id, { limit: 500 }))!, evidence = await words(); return [read.includes("ui.open"), evidence.includes("PERSON-WORDS"), evidence.includes("OTHER-PLUGIN-NOTE")]; };
+  assert.deepEqual(await whole(), [true, true, true], "agreed at install");
+  await switchPluginContext(service, plugins, { plugin_uuid: AGREED, enabled: false });
+  assert.deepEqual(await whole(), [false, false, false], "its context switch off");
+  await switchPluginContext(service, plugins, { plugin_uuid: AGREED, enabled: true });
+  assert.deepEqual(await whole(), [true, true, true]);
+  await setServiceSwitch(service, AGREED, project, "work-records:read", false);
+  assert.deepEqual(await whole(), [false, false, false], "the permission taken back");
+});
+
+test("S-plugin-context PCX-14 how the person's work items bear on each other is told to no plugin, whether it asks, is come through or is answered", async () => {
+  const person = { actor_id: "web-user", project_id: "p1", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [], beforeEffect: async () => {} };
+  const untouched = new Proxy({}, { get: (_target, key) => { throw new Error(`reached ${String(key)}`); } }) as never;
+  for (const definition of Object.values(relationActions)) assert.equal(actionReachesAudience(definition.action, "plugin"), false, definition.capability_id);
+  for (const behind of [{ principal: { kind: "plugin", plugin_uuid: "x" }, audience: "plugin" }, { host_plugin: { plugin_id: "x" } }, { delegated_by: "x" }, { enclosing_plugins: ["x"] }, { answers_plugins: ["x"] }]) {
+    const caller = { ...person, ...behind } as never, why = JSON.stringify(behind);
+    await assert.rejects(findRelations(caller, untouched, untouched, untouched, {}), { code: "actions.forbidden" }, why);
+    await assert.rejects(decideRelation(caller, untouched, untouched, untouched, { relation_id: "r", choice: "dismiss" }), { code: "actions.forbidden" }, why);
+    await assert.rejects(undoRelation(caller, untouched, { relation_id: "r" }), { code: "actions.forbidden" }, why);
+  }
+  // Which matter the person put before which is on the list of matters as well: a call with a plugin behind it reads the list without it.
+  const home = await mkdtemp(join(tmpdir(), "pcx-14-"));
+  try {
+    const ports = { homeDirectory: home, declarations: async () => [] }, none = { discover: async () => [] } as never, read = async (more: object) => (await readMainline({ ...person, ...more } as never, none, ports, {})).mainline.orders;
+    const [first, then] = await Promise.all(["甲", "乙"].map(async name => (await createItem(person as never, none, ports, { name })).item.item_id)) as [string, string];
+    withHomeDatabase(home, MAINLINE_HOME_TABLES, ({ writer }) => { writer.prepare("INSERT INTO mainline_links (owner_actor_id, project_id, relation_id, item_a, item_b, first_item, relation, decided_at) VALUES (?, ?, 'r', ?, ?, ?, '{}', ?)").run(person.actor_id, person.project_id, first, then, first, new Date().toISOString()); });
+    assert.deepEqual(await read({}), [{ first, then }]);
+    for (const behind of [{ principal: { kind: "plugin", plugin_uuid: "x" }, audience: "plugin" }, { host_plugin: { plugin_id: "x" } }, { delegated_by: "x" }, { enclosing_plugins: ["x"] }, { answers_plugins: ["x"] }]) assert.deepEqual(await read(behind), [], JSON.stringify(behind));
+    // The Assistant reads the person's line as them, and where a step stands tells it as well: with a plugin behind the round the line is put in order without it.
+    const mainline = (await readMainline(person as never, none, ports, {})).mainline, asPerson = { invoke: async (action: { capability_id: string }) => action.capability_id === mainlineItemActions.read.capability_id ? { mainline, sources: [] } : { events: [], issues: [], table: { tasks: [], issues: [] } } } as never;
+    const line = async (plugin: boolean) => { const { now, ahead, quiet } = lineOrder((await readPersonPath(asPerson, [], new Date(), plugin)).path); return [now.map(step => [step.title, step.why, step.by]), ahead.map(step => [step.title, step.how, step.after]), quiet.length]; };
+    assert.deepEqual(await line(false), [[["甲", "waited", then]], [["乙", "after", first]], 0]);
+    assert.deepEqual(await line(true), [[], [], 2]);
+  } finally { await rm(home, { recursive: true, force: true }); }
 });

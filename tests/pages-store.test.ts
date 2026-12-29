@@ -1,3 +1,4 @@
+import { requestsOver } from "./fixtures/plugin-requests.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
@@ -7,7 +8,7 @@ import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { ActionError, objectLink, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { InvalidateTarget, Page } from "@molis-ai/molis-work-contracts/platform/refresh";
-import { pluginPagesFor } from "@molis-ai/molis-work-app-local-host";
+import { pluginPagesFor } from "@molis-ai/molis-work-app-local-host/testing";
 import { ownPartitionStores, readPresentationOverview } from "@molis-ai/molis-work-plugin-sdk";
 import { presentationFormFields, presentationOverviewProblems, validatePresentationDeclaration } from "@molis-ai/molis-work-plugin-sdk/presentation";
 import { createIsolatedPluginHarness } from "@molis-ai/molis-work-test-kit";
@@ -38,8 +39,8 @@ test("113-6 Pages sends only the committed document or discussion, including acr
     return invalidate.apply(bus, args);
   });
   const request = { request_id: randomUUID(), request_hash: "two-documents", documents: [{ title: "A", body: body("a") }, { title: "B", body: body("b") }] };
-  database.exec("CREATE TRIGGER reject_import BEFORE INSERT ON page_imports BEGIN SELECT RAISE(ABORT, 'fixture receipt failure'); END");
-  await assert.rejects(pages.bound.invoke(pagesActions.importDocuments, request), { code: "ERR_SQLITE_ERROR", message: "not authorized" });
+  database.exec("CREATE TRIGGER reject_import BEFORE INSERT ON idempotency_records BEGIN SELECT RAISE(ABORT, 'fixture receipt failure'); END");
+  await assert.rejects(pages.bound.invoke(pagesActions.importDocuments, request), /fixture receipt failure/u);
   assert.deepEqual([count("pages"), observed], [0, []], "the receipt rolled both rows back before a reader could be notified");
   database.exec("DROP TRIGGER reject_import");
   const { documents } = await pages.bound.invoke(pagesActions.importDocuments, request);
@@ -161,18 +162,18 @@ test("W5-01-PAGES-STORE-02 an import or a copy that fails halfway leaves no docu
   const targetDb = new DatabaseSync(partitionLibraryFile(home, "b", PAGES_PLUGIN_ID));
   t.after(async () => { db.close(); targetDb.close(); store.close(); target.close(); await rm(home, { recursive: true, force: true }); });
   const source = store.create({ title: "Source" });
-  db.exec("CREATE TRIGGER fail_receipt BEFORE INSERT ON page_imports WHEN NEW.request_id = 'import-fail' BEGIN SELECT RAISE(ABORT, 'fixture receipt failure'); END");
+  db.exec("CREATE TRIGGER fail_receipt BEFORE INSERT ON idempotency_records WHEN NEW.idempotency_key = 'import-fail' BEGIN SELECT RAISE(ABORT, 'fixture receipt failure'); END");
   assert.throws(() => store.importDocuments({ request_id: "import-fail", request_hash: "h", documents: [{ title: "A", body: body("甲") }, { title: "B", body: body("乙") }] }),
     /fixture receipt failure/u);
   assert.deepEqual(store.list().map(item => item.id), [source.id], "neither imported document stayed");
   db.exec("DROP TRIGGER fail_receipt");
   // A copy into another partition is put there from the source's export: a put whose receipt fails leaves the target as it was.
-  targetDb.exec("CREATE TRIGGER fail_copy BEFORE INSERT ON page_imports WHEN NEW.request_id LIKE 'copy:%' BEGIN SELECT RAISE(ABORT, 'fixture copy failure'); END");
+  targetDb.exec("CREATE TRIGGER fail_copy BEFORE INSERT ON idempotency_records WHEN NEW.idempotency_key LIKE 'copy:%' BEGIN SELECT RAISE(ABORT, 'fixture copy failure'); END");
   const carried = store.exportRecord(source.id);
   assert.throws(() => target.putRecord(carried.record, "copy-fail"), /fixture copy failure/u);
   assert.deepEqual(target.list(), []);
   assert.deepEqual(store.list().map(item => item.id), [source.id], "the source is untouched");
-  const receipts = targetDb.prepare("SELECT COUNT(*) AS n FROM page_imports").get() as { n: number };
+  const receipts = targetDb.prepare("SELECT COUNT(*) AS n FROM idempotency_records").get() as { n: number };
   assert.equal(Number(receipts.n), 0);
 });
 
@@ -198,7 +199,7 @@ test("W5-01-PAGES-STORE-04 on the Runtime a failing import receipt rolls the imp
   const files = [{ name: "甲.md", data: Buffer.from("# 甲\n\n正文甲").toString("base64") }, { name: "乙.md", data: Buffer.from("# 乙\n\n正文乙").toString("base64") }];
   const prepared = await pages.http<PreparedPagesImport>("/import/preview", { files });
   const request = { files, selected_keys: prepared.documents.map(document => document.key), request_id: randomUUID() };
-  db.exec("CREATE TRIGGER fail_receipt BEFORE INSERT ON page_imports BEGIN SELECT RAISE(ABORT, 'fixture receipt failure'); END");
+  db.exec("CREATE TRIGGER fail_receipt BEFORE INSERT ON idempotency_records BEGIN SELECT RAISE(ABORT, 'fixture receipt failure'); END");
   const refused = await pages.request("/import", request);
   assert.notEqual(refused.status, 200);
   assert.deepEqual((await pages.http<{ items: unknown[] }>("")).items, [], "no half-imported document is visible");
@@ -386,7 +387,7 @@ function pagesOnHome(t: TestContext) {
   const db = new DatabaseSync(":memory:"), sql: string[] = [];
   t.after(() => db.close());
   db.exec(PAGES_DATABASE.schema);
-  const store = new PagesStore({
+  const store = new PagesStore({ requests: requestsOver(db),
     get: (text, parameters = []) => { sql.push(text); return db.prepare(text).get(...parameters); },
     all: (text, parameters = []) => { sql.push(text); return db.prepare(text).all(...parameters); },
     run: (text, parameters = []) => db.prepare(text).run(...parameters),
@@ -423,7 +424,7 @@ test("118-3 the home gets the documents edited last, newest first, with their na
   f.sql.length = 0;
   const { subjects, start } = await f.overview();
   // Being starred moves nothing up, a template is not a document here, and what the library no longer has is not named.
-  assert.deepEqual(subjects.map(subject => subject.id), ["Oldest", "Sixth", "", "Fourth", "Third"].map(idOf));
+  assert.deepEqual(subjects.map(subject => subject.id), ["Oldest", "Sixth", "", "Fourth", "Third", "Second"].map(idOf));
   assert.equal(subjects.some(subject => subject.id === template.id), false);
   assert.deepEqual(start, [{ capability_id: pagesActions.create.capability_id }]);
 

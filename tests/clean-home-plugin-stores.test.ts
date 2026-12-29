@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import { bindDatabaseSpace, describeSqliteSchema, ensureStorageSpace, personalStorageSpace, readDatabaseSpace, sqliteBaselineTriggers, STORAGE_SPACE_SCHEMA_SQL } from "@molis-ai/molis-work-storage";
-import { openPartitionPluginDatabase, partitionPluginScope, pluginSyncDatabaseDeclaration } from "@molis-ai/molis-work-app-local-host";
+import { openPartitionPluginDatabase, partitionPluginScope, pluginSyncDatabaseDeclaration } from "@molis-ai/molis-work-app-local-host/testing";
 import { PAGES_DATABASE, pagesManifest } from "@molis-ai/molis-work-plugin-pages";
 import { FORM_DATABASE, formManifest } from "@molis-ai/molis-work-plugin-form";
 import { ISSUES_DATABASE, issuesManifest } from "@molis-ai/molis-work-plugin-issues";

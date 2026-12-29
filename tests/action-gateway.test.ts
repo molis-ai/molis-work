@@ -11,7 +11,8 @@ import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js"
 import { isRuntimeContextMcpTool, molisWorkActionToolName } from "@molis-ai/molis-work-app-mcp";
 import { ActionService, newCallId, recordedCallId, withCallId } from "@molis-ai/molis-work-kernel";
 import { withMolisWorkProjectCatalog as withCatalog } from "@molis-ai/molis-work-app-desktop";
-import { changeMcpClientCredential, createMcpClientProof, LocalHost, LocalMcpServer, MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { LocalMcpServer, MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { changeMcpClientCredential, createMcpClientProof, LocalHost } from "@molis-ai/molis-work-app-local-host/testing";
 import { LocalActionGatewayClient, ACTION_GATEWAY_PATH, actionGatewayHomeId } from "../apps/local-host/dist/action-gateway.js";
 import type { ActionCallContext, ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import { serveTestHost } from "./fixtures/test-home.js";
@@ -482,6 +483,7 @@ test("gateway discoverOne queries a single action natively over HTTP without ful
   t.mock.method(LocalHost.prototype, "inspectActions", function (this: LocalHost<unknown>, ...args: Parameters<LocalHost<unknown>["inspectActions"]>) {
     inspectActionsCalls++; return origInspectActions.apply(this, args);
   });
+  const logBefore = host.callLog!.recent(50);
   try {
     const found = await gateway.discoverOne(caller, { capability_id: save.capability_id });
     assert.equal(found?.capability_id, save.capability_id);
@@ -516,7 +518,7 @@ test("gateway discoverOne queries a single action natively over HTTP without ful
     assert.equal(discoverCalls, 0);
     assert.equal(inspectActionsCalls, 0);
     assert.equal(ran(), 0);
-    assert.deepEqual(host.callLog!.recent(50), []);
+    assert.deepEqual(host.callLog!.recent(50), logBefore);
   } finally { await stop(); }
 });
 

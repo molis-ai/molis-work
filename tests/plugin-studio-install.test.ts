@@ -6,13 +6,14 @@ import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platfo
 import type { PluginPackageBundle } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { ProjectPluginInstalledView } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
 import { ownerFilesRoot } from "../apps/local-host/dist/plugin-owner-files.js";
-import { PLUGIN_STUDIO_PROVIDER_ID, StudioDrafts, type StudioDraft, type StudioQaState } from "@molis-ai/molis-work-plugin-studio";
+import { PLUGIN_STUDIO_PERMISSIONS, PLUGIN_STUDIO_PROVIDER_ID, StudioDrafts, type StudioDraft, type StudioQaState } from "@molis-ai/molis-work-plugin-studio";
 import { person, sandboxTimeout } from "./fixtures/home-sandbox.js";
 import { openTestHome, testProjectReference } from "./fixtures/test-home.js";
 
 test("114-1 one package of a draft goes into a project and into the personal space, each with data of its own", sandboxTimeout, async t => {
   const home = await openTestHome(t), project = await home.createProject("读书");
-  const call = <T>(capability_id: string, input: object) => home.host.homeActionClient().invoke({ ...person(PERSONAL_SPACE_PROJECT_ID), project_id: null }, { provider_id: PLUGIN_STUDIO_PROVIDER_ID, capability_id: `plugin_builder.${capability_id}` }, input) as Promise<T>;
+  const basePerson = person(PERSONAL_SPACE_PROJECT_ID);
+  const call = <T>(capability_id: string, input: object) => home.host.homeActionClient().invoke({ ...basePerson, project_id: null, permissions: [...basePerson.permissions, ...PLUGIN_STUDIO_PERMISSIONS] }, { provider_id: PLUGIN_STUDIO_PROVIDER_ID, capability_id: `plugin_builder.${capability_id}` }, input) as Promise<T>;
   const { draft } = await call<{ draft: StudioDraft }>("drafts.create", { title: "书单" });
   const folder = new StudioDrafts(home.home, () => ownerFilesRoot(home.home, PERSONAL_SPACE_PROJECT_ID)).folders(draft.build_uuid).draft;
   const action = (capability_id: string, effect: "read" | "local_write", input_schema: object) => ({ capability_id, operation: effect === "read" ? "query" : "command", action: { title: capability_id, description: capability_id, kind: effect === "read" ? "query" : "operation",

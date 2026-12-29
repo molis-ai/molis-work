@@ -62,7 +62,7 @@ function renderFirstRunCard({ resume }: FirstRunCard): string {
  * The heading is the project's own name under a quiet line that says which page this is: the name answers "where am I",
  * and the rows below answer what to do, so the page carries no sentence about itself.
  * The frame is the first page's grid (`mw-first-page`): the column holds the page's kind, the project's name and the groups; the
- * margin beside it (`data-home-margin`) is filled with where the page's facts were read from. The personal space also has 「记一句」 and,
+ * line under it (`data-home-margin`) opens on where the page's facts were read from. The personal space also has 「记一句」 and,
  * until the first run ends, the first card.
  */
 export function renderProjectHome(name: string, { escapeHtml: e }: ImmersiveShellPrimitives, projectId?: string, firstRun?: FirstRunCard): string {
@@ -70,7 +70,9 @@ export function renderProjectHome(name: string, { escapeHtml: e }: ImmersiveShel
   return `<section class="desktop-work-surface immersive-home" data-work-surface="home" data-work-surface-label="${uiText("workbench.project-home.project-home")}" aria-label="${e(name)} · ${uiText("workbench.project-home.project-home")}" hidden>
     <div class="home-scroll mw-first-page" data-home-scroll><div class="mw-first-page__grid">
       <div class="mw-first-page__column">
-        <div class="mw-first-page__meta"><span>${uiText("workbench.project-home.project-home")}</span><span class="mw-first-page__grow"></span><span data-home-version></span>${renderButton({ label: uiText.text("workbench.home.layout.adjust"), variant: "ghost", size: "sm", icon: "tune", attrs: { "data-home-control": "adjust" } })}${renderButton({ label: uiText.text("workbench.home.refresh"), variant: "ghost", size: "sm", icon: "refresh", iconOnly: true, attrs: { "data-home-control": "refresh" } })}${renderHelpButton({ topic: "workbench-home", label: uiText.text("common.help.title"), size: "sm" })}</div>
+        <div class="mw-first-page__meta"><span>${uiText("workbench.project-home.project-home")}</span><span class="mw-first-page__grow"></span><span data-home-version></span>
+          <div class="home-page-actions">${renderButton({ label: uiText.text("workbench.home.layout.adjust"), variant: "ghost", size: "sm", icon: "tune", attrs: { "data-home-control": "adjust" } })}${renderButton({ label: uiText.text("workbench.home.refresh"), variant: "ghost", size: "sm", icon: "refresh", iconOnly: true, attrs: { "data-home-control": "refresh" } })}${renderHelpButton({ topic: "workbench-home", label: uiText.text("common.help.title"), size: "sm" })}</div>
+        </div>
         <h1>${e(name)}</h1>
         ${personal ? `${firstRun ? renderFirstRunCard(firstRun) : ""}${renderJotLine()}${renderCollapsible({
           summary: uiText.text("workbench.personal-tasks.all"), attrs: { "data-personal-tasks": true },

@@ -9,7 +9,8 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { setTimeout as delay } from "node:timers/promises";
 import test, { type TestContext } from "node:test";
-import { assistantBackgroundTasks, assistantServiceFor, ensureSystemAgentService, installHostUiText, molisWorkHostProjectReference, MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { installHostUiText, MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { assistantBackgroundTasks, assistantServiceFor, ensureSystemAgentService, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host/testing";
 import { withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
 import { runWithLocale } from "@molis-ai/molis-work-host-base";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
@@ -29,7 +30,7 @@ import { largeDelegation } from "./fixtures/large-delegation.js";
 import { serveTestHost } from "./fixtures/test-home.js";
 import m_assistant_related_assert from "node:assert/strict";
 import m_assistant_related_test from "node:test";
-import { assistantRelatedAction, assistantRelatedRegistration, type RelatedWorksSource } from "@molis-ai/molis-work-app-local-host";
+import { assistantRelatedAction, assistantRelatedRegistration, type RelatedWorksSource } from "@molis-ai/molis-work-app-local-host/testing";
 import type { ActionCallContext as m_assistant_related_ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { HostPluginCaller } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -372,7 +373,7 @@ test("APR-07/12/13: exact parameters are previewed, and an original reversible c
   await f.agents.agentHost.reviews.refresh(f.projectId);
   const receipt = f.reviews().find(row => row.source?.kind === "policy");
   assert.ok(receipt?.effect_settled && receipt.source?.kind === "policy");
-  assert.equal(receipt.source.owner, "agent.assistant-reversible");
+  assert.equal(receipt.source.owner, "agent.reversible");
   assert.equal(sourceAtDispatch, true);
   const next = await f.reopen();
   await next.agents.ready;
@@ -524,8 +525,8 @@ test("APR-11: an empty target needs a label from its own provider before it can 
   const labels = (candidate: typeof available) => candidate.candidates[0]?.operations?.[0]?.targets.map(target => target.values[0]?.label);
   const english = await f.person.invoke(agentDelegationActions.prepare, pages);
   const chinese = await runWithLocale("zh", () => f.person.invoke(agentDelegationActions.prepare, pages));
-  assert.deepEqual(labels(english), ["Root folder", "No Goal"]);
-  assert.deepEqual(labels(chinese), ["根目录", "不关联目标"]);
+  assert.deepEqual(labels(english), ["Unfiled", "No goal"]);
+  assert.deepEqual(labels(chinese), ["未分类", "不关联目标"]);
   assert.equal(english.candidate_digest, chinese.candidate_digest);
 }));
 
@@ -583,7 +584,7 @@ test("APR-07/08/11 ASC-51/52: Assistant reuses one real connector MCP tool acros
   await send(f);
   const original = await pending(f);
   const path = `/projects/${f.projectId}/api/assistant/works/${work.work_id}/reviews/`;
-  assert.equal(original.remember_tool, true);
+  assert.deepEqual(original.decisions.keep, ["permanent"]);
   assert.equal(original.permission_available, undefined);
   assert.ok(original.fields.some(field => field.value === JSON.stringify({ note: originalNote }, null, 2)));
   assert.deepEqual(writes, [], "preview sends no business request");

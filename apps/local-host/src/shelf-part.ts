@@ -1,4 +1,4 @@
-import { ActionError, type ActionClient, type ActionRegistryPort } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, type ActionClient, type ActionRegistryPort, errorCode } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginContribution, PluginDefinition, PluginInstanceRecord, PluginManifest, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { createShelfPart } from "@molis-ai/molis-work-module-shelf/surface";
 import {
@@ -8,7 +8,8 @@ import {
 } from "@molis-ai/molis-work-plugin-runtime";
 import { UiHost, createPluginUiClient } from "@molis-ai/molis-work-ui-host";
 import { artifactProducerSources, copyOutTypes } from "./artifact-type-registry.js";
-import { pluginHomeFor } from "./home-side.js";
+import { pluginCatalogFor, pluginHomeFor } from "./home-side.js";
+import { projectWorkspaceContext } from "./mcp-authority.js";
 import { SHELF_SURFACE } from "./platform-sync-catalog.js";
 import { commandFromPluginPage, pluginHostActions } from "./plugin-actions-client.js";
 import { heldPermissions, issuePluginCaller } from "./plugin-callers.js";
@@ -166,7 +167,7 @@ export class ShelfPart {
       const authorize = (permission: string) => {
         assertActive();
         try { context.requireGrant(permission); } catch (error) {
-          throw (error as { code?: unknown }).code === "plugin.grant_denied" ? new ActionError("actions.forbidden", "Shelf grant revoked", { text_key: "workbench.mcp-access.access-revoked" }) : error;
+          throw errorCode(error) === "plugin.grant_denied" ? new ActionError("actions.forbidden", "Shelf grant revoked", { text_key: "workbench.mcp-access.access-revoked" }) : error;
         }
       };
       const authorized = { ...context, requireGrant: authorize };
@@ -185,7 +186,7 @@ export class ShelfPart {
       const withdrawDefinitions = registerPluginAgentDefinitions(home, definition, record.install_id);
       if (withdrawDefinitions) releases.push(withdrawDefinitions);
       const caller = Object.freeze({ plugin_id: manifest.plugin_uuid, install_id: record.install_id, actor_id: actorId, project_id: null,
-        declaration: structuredClone({ manifest, prompt_bodies: definition.prompt_bodies, agent_skills: definition.agent_skills }), assertActive });
+        declaration: structuredClone({ manifest, prompt_bodies: definition.prompt_bodies }), assertActive });
       releases.push(issuePluginCaller(caller, heldPermissions(manifest, context.grants), permission => {
         try { outsidePluginAction(() => context.requireGrant(permission)); return true; } catch { return false; }
       }));
@@ -202,7 +203,8 @@ export class ShelfPart {
         }) });
       releases.push(pluginPagesFor(homeDirectory).connect({ manifest, provider_id: context.provider_id, install_id: record.install_id, instance: context, project_id: null, actor_id: actorId,
         resolveFiles: ownerFiles && manifest.owner_files ? pluginPageFiles(ownerFiles.base, manifest.owner_files, authorize) : undefined,
-        invoke: pluginPageActions(manifest, authorized, { client: this.options.client, actions, caller, provider: context.provider_id }),
+        invoke: pluginPageActions(manifest, authorized, { client: this.options.client, actions, caller, provider: context.provider_id,
+          workspace: projectId => projectWorkspaceContext(pluginCatalogFor(homeDirectory), homeDirectory, projectId) }),
         assertCurrent: permission => permission ? authorize(permission) : assertActive() }));
       const given = servicesUntilStopped(hosted, () => stopped, this.stoppedCalls);
       const started = await runWithPluginText(context, () => definition.start(given));

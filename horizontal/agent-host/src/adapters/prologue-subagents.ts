@@ -4,11 +4,11 @@ import { canonicalCallerOpening, childGeneration, type ChildAttemptOpening, type
 import { projectPeerNotice } from "./prologue-recovery.js";
 import { projectHostInput } from "./prologue-inputs.js";
 import { answerProblems } from "./prologue-questions.js";
-import { sha256Json } from "@molis-ai/molis-work-plugin-sdk";
+import { sha256Json, errorCode } from "@molis-ai/molis-work-plugin-sdk";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { HELPER_ROLE_ID } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import { projectInputReceipts, type ModelEvent, type Runtime, type Session, type SubagentHandle, isTerminalEventType, type SubagentStartedObserver, type ExactRef } from "@prologue/sdk";
-import type { AgentRunPhase, AgentRunRef, AgentSubagentConversation, AgentSubagentRequestResult, AgentSubagentsCapability, AgentFrozenSubagentRole, AgentSubagentAttemptSummary, AgentSubagentRetrySource, AgentSubagentView, AgentStartExecution, AgentUsageCoverage, AgentActionClient } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { agentUsageFieldCoverage, isTerminalAgentPhase, type AgentRunPhase, type AgentRunRef, type AgentSubagentConversation, type AgentSubagentRequestResult, type AgentSubagentsCapability, type AgentFrozenSubagentRole, type AgentSubagentAttemptSummary, type AgentSubagentRetrySource, type AgentSubagentView, type AgentStartExecution, type AgentUsageCoverage, type AgentActionClient } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { agentErrors } from "../errors.js";
 import { applyRunEvent, emptyPrologueStreamState, type PrologueEvent, type PrologueStreamState } from "./prologue-stream.js";
 import { DEFAULT_ASSISTANT_BUDGETS } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
@@ -116,11 +116,11 @@ function commandResult(result: StoredCommandResult): AgentSubagentRequestResult 
 const requestKey = (run: AgentRunRef, id: string, request: string, actor: string) => `molis-child-${sha256Json([run.session_id, run.run_id, id, actor, request])}`;
 
 /**
- * A child's events say that it stopped for the person, never that the person decided: only the original pendings do. A child that is not
- * under way (ended, parked, its outcome still to be checked) keeps the phase its events left it in.
+ * Only the original pendings tell us whether the person answered. Preserve a parked question or review.
+ * A terminal receipt alone cannot say whether a write still needs to be checked.
  */
 function childPhase(view: AgentSubagentView, replayed: AgentRunPhase, open: ChildPendings): AgentRunPhase {
-  if (view.queue_unconfirmed) return "reconcile-required";
+  if (view.queue_unconfirmed || view.state === "reconcile-required" && isTerminalAgentPhase(replayed)) return "reconcile-required";
   if (view.state !== "running" || replayed !== "awaiting-review" && replayed !== "awaiting-input") return replayed;
   return open.some(one => one.kind === "effect-approval") ? "awaiting-review" : open.length ? "awaiting-input" : "running";
 }
@@ -273,7 +273,7 @@ function subagentConversation(
             attemptNumber: (view.budget?.attempt ?? 1) + 1, requestKey: key, execution: control.execution });
         } catch (error) {
           // This Host refusal is raised before continuing; the original queued answer has not been consumed.
-          if (error instanceof Error && "code" in error && error.code === "agent.directory_unauthorized") return { state: "not-applied", failure: savedRefusal(error) };
+          if (errorCode(error) === "agent.directory_unauthorized") return { state: "not-applied", failure: savedRefusal(error) };
           throw error;
         }
         if (!next) throw agentErrors.control_failed("Missing receipt for the resumed run", { key: "common.error.internal" });
@@ -286,16 +286,9 @@ function subagentConversation(
 
 export const SUBAGENT_DEFAULT_MAX_ATTEMPTS = 2;
 
-export interface PrologueSubagentRoot {
-  id: string;
-  rootRef: ExactRef<"authorized-root">;
-  path: string;
-}
-
 interface PrologueSubagentProvenance {
   path: string | null;
   roles: Array<[string, AgentFrozenSubagentRole]>;
-  roots?: PrologueSubagentRoot[];
   errors?: Record<string, string>;
   child_openings?: ChildOpeningFact[];
   /** The parent round's plan revision: a child's cell id is shown as the plan's own step id. */
@@ -331,7 +324,6 @@ export interface PrologueSubagentHooks {
   }): Promise<AgentRunRef>;
 }
 
-const sameRoot = (a: ExactRef<"authorized-root">, b: ExactRef<"authorized-root">) => a.id === b.id && a.revision === b.revision;
 
 interface PrologueSubagentProjection {
   session: Session;
@@ -397,8 +389,8 @@ function childView(
 
   const role = childGrant(roles, child.character);
   if (!role) throw agentErrors.role_not_declared("Original subtask role provenance unavailable", { key: "common.error.invalid" });
-  const root = child.workspace && provenance.roots?.find(entry => entry.id === child.workspace!.id && sameRoot(entry.rootRef, child.workspace!.rootRef));
-  if (child.workspace && !root || provenance.roots?.length && !root) throw agentErrors.directory_unauthorized("Original subtask directory provenance unavailable", { key: "workbench.prologue.error.subtask-folder" });
+  // The Host gives no child a directory of its own: it works in its parent's, and one bound to another is not the Host's.
+  if (child.workspace) throw agentErrors.directory_unauthorized("Original subtask directory provenance unavailable", { key: "workbench.prologue.error.subtask-folder" });
   const task = childGeneration(provenance.child_openings ?? [], run.run_id, child.session, attempts[0]!.ref) ? opening : undefined;
   const maxAttempts = Math.max(1, provenance.budgets?.[child.ref.id]?.max_attempts ?? SUBAGENT_DEFAULT_MAX_ATTEMPTS);
   const usedAttempts = attemptSummaries.length;
@@ -406,13 +398,14 @@ function childView(
   const latestRetrySource = usedAttempts > 1 ? provenance.retry_openings?.[latestRunId]?.source : undefined;
   const latestRetryReason = usedAttempts > 1 ? provenance.retry_openings?.[latestRunId]?.reason : undefined;
   // A number only when the receipts report input and output in full: an unknown or partial count is never shown as one (PROLOGUE-AI §6).
-  const whole = (coverage: AgentUsageCoverage | undefined) => coverage === "reported" || coverage === "estimated";
-  const usedTokens = latest.usage && whole(latest.usage.coverage?.input) && whole(latest.usage.coverage?.output)
+  const whole = (coverage: AgentUsageCoverage) => coverage === "reported" || coverage === "estimated";
+  const usedTokens = latest.usage && whole(agentUsageFieldCoverage(latest.usage, "input")) && whole(agentUsageFieldCoverage(latest.usage, "output"))
     ? latest.usage.tokens.input + latest.usage.tokens.output
     : undefined;
   const blocked = !!child.queued && hooks.unconfirmedQueues?.has(child);
+  // A failed receipt remains in the history even while the current handle requires a decision.
   const queued = !blocked && child.state !== "reconcile-required" && (!!child.queued || (child.state === "running" && hooks.waitingForSlot?.(child.session.id)));
-  const effectiveState = blocked ? "reconcile-required" : queued ? "running" : child.unstartedRun === child.run.id ? child.state : attemptSummaries.at(-1)?.state ?? child.state;
+  const effectiveState = blocked ? "reconcile-required" : queued ? "running" : child.state;
   const exhausted = usedAttempts >= maxAttempts && effectiveState !== "running" && effectiveState !== "completed";
   const rawNode = provenance.nodes?.[child.session.id];
   const prefix = provenance.plan_revision === undefined ? undefined : `${planPrefix(provenance.plan_revision)}.`;
@@ -432,7 +425,7 @@ function childView(
     ...(queued && { queued: true as const }),
     ...(blocked && { queue_unconfirmed: true as const }),
     result: latest.result,
-    workspace_path: root?.path ?? provenance.path,
+    workspace_path: provenance.path,
     // Each view gets its own copies: the facts behind it may be shared by every later list.
     activity: structuredClone(latest.activity),
     usage: latest.usage && structuredClone(latest.usage),
@@ -477,36 +470,43 @@ export function createPrologueSubagents(
     if (facts.attempts.every(attempt => attempt.sealed)) settled.set(child, facts);
     return facts;
   };
+  // Reading the parent and the ledger can span either side of reconciliation. Refresh the same attempt only.
+  const currentAttempt = (child: SubagentHandle, current: SubagentHandle | undefined) =>
+    current?.run.id === child.run.id && current.session.id === child.session.id ? current : child;
   const project = async (run: AgentRunRef, child: SubagentHandle): Promise<PrologueSubagentProjection> => {
     const provenance = await provenanceOf(run), { session, attempts } = await readChildLedger(runtime, child);
-    const view = childView(run, child, provenance, new Map(provenance.roles), defaultMaxTurns, remember(child, childLedgerFacts(attempts)), hooks);
+    const current = currentAttempt(child, childOf(run, child.ref.id));
+    const view = childView(run, current, provenance, new Map(provenance.roles), defaultMaxTurns, remember(child, childLedgerFacts(attempts)), hooks);
     return { session, attempts, view, personOpenings: provenance.person_openings, retryOpenings: provenance.retry_openings };
   };
-  const projectChildren = async (run: AgentRunRef, children: readonly SubagentHandle[]) => {
-    const provenance = await provenanceOf(run), roles = new Map(provenance.roles);
-    const result: AgentSubagentView[] = [];
-    for (const child of children) {
-      const facts = settled.get(child) ?? remember(child, childLedgerFacts((await readChildLedger(runtime, child)).attempts));
-      result.push(childView(run, child, provenance, roles, defaultMaxTurns, facts, hooks));
+  const projectChildren = async (groups: Iterable<{ parent: AgentRunRef; children: readonly SubagentHandle[] }>) => {
+    const rows = [];
+    for (const { parent, children } of groups) {
+      // A read-only round with no children may not even have a folder.
+      if (!children.length) continue;
+      const provenance = await provenanceOf(parent), roles = new Map(provenance.roles);
+      for (const child of children) {
+        const facts = settled.get(child) ?? remember(child, childLedgerFacts((await readChildLedger(runtime, child)).attempts));
+        rows.push({ parent, child, provenance, roles, facts });
+      }
     }
-    return result;
+    if (!rows.length) return [];
+    // The SDK computes holds across the whole tree. Refresh once for all parents after the final ledger read.
+    const current = new Map(runtime.subagents.list().map(child => [child.ref.id, child]));
+    return rows.map(({ parent, child, provenance, roles, facts }) =>
+      childView(parent, currentAttempt(child, current.get(child.ref.id)), provenance, roles, defaultMaxTurns, facts, hooks));
   };
 
   return {
-    list: run => projectChildren(run, owned(run)),
+    list: run => projectChildren([{ parent: run, children: owned(run) }]),
     async listForRuns(parents, readParent) {
       const key = (sessionId: string, runId: string) => JSON.stringify([sessionId, runId]);
       const groups = new Map(parents.map(parent => [key(parent.session_id, parent.run_id), { parent, children: [] as SubagentHandle[] }]));
       for (const child of runtime.subagents.list()) {
         groups.get(key(child.parentSession.id, child.parentRun.id))?.children.push(child);
       }
-      const views: AgentSubagentView[] = [];
-      for (const { parent, children } of groups.values()) {
-        if (!children.length) continue;
-        await readParent(parent);
-        views.push(...await projectChildren(parent, children));
-      }
-      return views;
+      for (const { parent, children } of groups.values()) if (children.length) await readParent(parent);
+      return projectChildren(groups.values());
     },
     sessionOf: (run, id) => childOf(run, id).session.id,
     parentSession: child => runtime.subagents.list().find(one => one.session.id === child)?.parentSession.id,
@@ -523,13 +523,13 @@ export function createPrologueSubagents(
 }
 
 /** Install the observer before dispatch, so unknown role references never reach a provider. */
-export function verifySubagentStart(runtime: Runtime, roles: ReadonlyMap<string, AgentFrozenSubagentRole>, roots: readonly PrologueSubagentRoot[] = []): (observed: Parameters<SubagentStartedObserver>[0]) => void {
+export function verifySubagentStart(runtime: Runtime, roles: ReadonlyMap<string, AgentFrozenSubagentRole>): (observed: Parameters<SubagentStartedObserver>[0]) => void {
   return ({ parentSession, parentRun, childSession, run, workspace }) => {
     const child = runtime.subagents.list().find(child => child.parentSession.id === parentSession.id && child.parentRun.id === parentRun.id
       && child.session.id === childSession.ref.id && child.run.id === run.ref.id);
     const role = child && childGrant(roles, child.character);
     if (!role) throw agentErrors.role_not_declared("Run does not authorize this subagent role", { key: "common.error.invalid" });
-    if (roots.length && (!workspace || !roots.some(root => root.id === workspace.id && sameRoot(root.rootRef, workspace.rootRef)))) throw agentErrors.directory_unauthorized("Run does not authorize this subdirectory", { key: "workbench.prologue.error.subtask-folder" });
+    if (workspace) throw agentErrors.directory_unauthorized("Run does not authorize this subdirectory", { key: "workbench.prologue.error.subtask-folder" });
   };
 }
 

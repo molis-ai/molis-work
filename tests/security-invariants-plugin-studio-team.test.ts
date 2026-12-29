@@ -4,7 +4,7 @@ import { join } from "node:path";
 import test from "node:test";
 import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { AGENT_ROUNDS_ALONE } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
-import { BUILDER_PLUGIN_ID, PLUGIN_STUDIO_AGENT, STUDIO_LEAD, STUDIO_MEMBERS } from "@molis-ai/molis-work-plugin-studio";
+import { BUILDER_PLUGIN_ID, PLUGIN_STUDIO_AGENT, PLUGIN_STUDIO_PERMISSIONS, STUDIO_LEAD, STUDIO_MEMBERS } from "@molis-ai/molis-work-plugin-studio";
 import { simulatedPrincipal } from "./fixtures/principals.js";
 import { act, file, finish, handTo, look, openStep, STUDIO_SERVER, studioWorld, type StudioTurn } from "./fixtures/studio-world.js";
 
@@ -94,7 +94,7 @@ test("S-studio-sandbox-contained: a call that only names a round's session is ta
   await world.send(draft, "Make it");
   await testing;
   const [part] = await world.parts(draft), mine = `${draft}/${part!.part_id}`;
-  const naming = (audience: "agent" | "mcp") => ({ actor_id: `${audience}:x`, project_id: null, audience, principal: simulatedPrincipal(audience, `${audience}:x`), permissions: [], runtime_session_id: part!.part_id });
+  const naming = (audience: "agent" | "mcp") => ({ actor_id: `${audience}:x`, project_id: null, audience, principal: simulatedPrincipal(audience, `${audience}:x`), permissions: [...PLUGIN_STUDIO_PERMISSIONS], runtime_session_id: part!.part_id });
   // An outside tool may use the draft's sandbox, never the one QA is judging, whatever session it says it is.
   await world.call("sandbox.reset", { build_uuid: draft }, naming("mcp"));
   assert.ok(world.sandboxes.has(mine) && !world.cleared.includes(mine), "QA's own sandbox stands");

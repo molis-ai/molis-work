@@ -24,6 +24,13 @@ const helpers = `window.one = selector => document.querySelector(selector);
   });
   window.editor = one("[data-assistant-composer] textarea");`;
 
+const projectReceiver = `(() => {
+  const label = one("[data-assistant-composer] [data-composer-receiver]");
+  const title = document.body.dataset.projectTitle;
+  return !!title && label?.checkVisibility() && label.textContent.includes(title)
+    && label.getBoundingClientRect().left >= 0 && label.getBoundingClientRect().right <= innerWidth;
+})()`;
+
 test("maximizing borrows the project directory and the same editor across conversation changes", { timeout: 90_000 }, async t => {
   const page = await sendBrowser(t, true, [], { replyText: "先验证首次接入，再验证返回对话时草稿有没有保留。\n\n**周三** 核对模型接入流程。\n\n**周五** 验证两段对话之间来回切换，文字和引用都回到原处。" });
   if (!page) return;
@@ -39,6 +46,15 @@ test("maximizing borrows the project directory and the same editor across conver
   const before = await evaluate("box()");
   const directory = await evaluate("one('[data-workspace]').dataset.directory");
   await click("[data-assistant-expand]");
+  await waitFor(projectReceiver);
+  const checkAxis = async () => {
+    const centers = await evaluate<number[]>(`[".assistant-main", "[data-assistant-composer]"].map(selector => {
+      const node = one(selector), r = bounds(selector), css = getComputedStyle(node);
+      return (r.left + r.right + parseFloat(css.paddingLeft) - parseFloat(css.paddingRight) - innerWidth) / 2;
+    })`);
+    assert.ok(centers.every(offset => Math.abs(offset) <= 1), `conversation and input offsets ${centers}`);
+  };
+  await checkAxis();
   await shot(page, "project");
   assert.equal(await evaluate("shown('.assistant-side')"), false, "an ordinary conversation keeps the column away until it is asked for");
   await click("[data-assistant-info-toggle]");
@@ -88,6 +104,7 @@ test("maximizing borrows the project directory and the same editor across conver
   await click("[data-assistant-info-toggle]");
   await waitFor("!shown('.assistant-side') && !shown('.assistant-directory')");
   assert.ok(await evaluate("bounds('.assistant-main').width > innerWidth - 32"));
+  await checkAxis();
   await shot(page, "focus");
   await click("[data-assistant-info-toggle]");
   await click("[data-directory-toggle]");
@@ -103,6 +120,7 @@ test("maximizing borrows the project directory and the same editor across conver
   await waitFor("bounds('.assistant-main').width > 800");
   await click("[data-assistant-retract]");
   await waitFor("!one('.assistant-directory') && shown('[data-assistant-expand]')");
+  assert.equal(await evaluate("shown('[data-assistant-composer] [data-composer-receiver]')"), false, "returning to the project removes the duplicate destination");
   assert.equal(await evaluate("one('[data-workspace]').dataset.directory"), directory);
   assert.deepEqual(await evaluate("box()"), before);
   assert.equal(await evaluate("editor===one('[data-assistant-composer] textarea') && editor.value==='保留我的草稿'"), true);
@@ -516,6 +534,30 @@ async function maximize(page: SendBrowser) {
   await page.click("[data-assistant-expand]");
 }
 
+test("WLN-41: the app mark stays centered above the greeting, leaving the input and narrow windows clear", { timeout: 90_000 }, async t => {
+  const page = await sendBrowser(t, true);
+  if (!page) return;
+  await project(page);
+  await page.waitFor("one('[data-work-line]')");
+  await maximize(page);
+  for (const [width, height, theme] of [[1440, 900, "light"], [390, 844, "dark"], [320, 540, "light"]] as const) {
+    await page.setViewport(width, height, width < 700);
+    await page.command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: theme }] }, page.sessionId);
+    await page.waitFor(`${started} && document.documentElement.dataset.resolvedTheme === "${theme}" && shown('.talk-greeting') && shown('.talk-hello svg')`);
+    assert.equal(await page.evaluate(`(() => {
+      const mark = bounds('.talk-hello svg'), greeting = bounds('.talk-greeting');
+      return mark.width > 0 && Math.abs(mark.width - mark.height) < 1
+        && Math.abs(mark.left + mark.right - greeting.left - greeting.right) < 2
+        && mark.top >= bounds('.immersive-titlebar').bottom && mark.bottom <= greeting.top
+        && greeting.bottom <= bounds(capsule).top && document.documentElement.scrollWidth <= innerWidth;
+    })()`), true, `the Molis Work mark and greeting fit at ${width}px`);
+    assert.equal(await page.evaluate(projectReceiver), true, `a new conversation shows the current project at ${width}px`);
+    await shot(page, "greeting-" + width + "-" + theme);
+  }
+  await page.setViewport(680, 420);
+  await page.waitFor("!shown('.talk-hello svg') && shown(capsule)");
+});
+
 test("WLN-41/42: one input greets in the middle, keeps its place until the first message is accepted, then reads along the words", { timeout: 90_000 }, async t => {
   const page = await sendBrowser(t, true, [], { replyText: "小时候，我总爱盯着家里的落地扇。\n\n那个时候，一个下午好像怎么也过不完。" });
   if (!page) return;
@@ -584,13 +626,35 @@ test("WLN-41/42: one input greets in the middle, keeps its place until the first
   assert.ok(await evaluate("parseFloat(getComputedStyle(one('[data-work-pop]')).maxHeight) <= bounds(capsule).top - bounds('.immersive-titlebar').bottom"), "its list has only the room above the input");
   // A tall draft with files in a small window keeps Send in reach, and the greeting gives way.
   await page.setViewport(320, 400, true);
-  await putInput(page, Array.from({ length: 12 }, (_, at) => "第 " + (at + 1) + " 行").join("\n"), "首轮访谈纪要");
+  const draft = Array.from({ length: 12 }, (_, at) => "第 " + (at + 1) + " 行").join("\n");
+  await putInput(page, draft, "首轮访谈纪要");
   await evaluate(`(() => { const data = new DataTransfer(); for (const name of ["核对.txt", "排期.txt"]) data.items.add(new File(["附件正文"], name, { type: "text/plain" })); editor.dispatchEvent(new ClipboardEvent("paste", { bubbles: true, clipboardData: data })); })()`);
   await waitFor("document.querySelectorAll('[data-assistant-composer] .mw-upload:not(.is-reading)').length === 2");
   // Kept in the middle, this one would end below the window.
   assert.ok(await evaluate("(innerHeight - 48) * .41 + 48 + one(capsule).offsetHeight > innerHeight"));
   await waitFor(`bounds("${send}").bottom <= innerHeight && bounds(capsule).top >= bounds(".immersive-titlebar").bottom - 1`);
   assert.equal(await evaluate("shown('.talk-greeting') && bounds('.talk-hello').top < bounds('.immersive-titlebar').bottom"), false);
+  const reachable = (selector: string) => `(() => {
+    const key = one("${selector}"), { x, y, width, height } = key.getBoundingClientRect();
+    return key.contains(document.elementFromPoint(x + width / 2, y + height / 2));
+  })()`;
+  const file = "[data-assistant-composer] .mw-upload";
+  for (const landscape of [false, true]) {
+    if (landscape) await page.setViewport(400, 320, true);
+    await waitFor(reachable(send));
+    for (const at of ["first", "last"]) {
+      const key = `${file}:${at}-child [data-composer-remove]`;
+      await evaluate(`one("${key}").focus()`);
+      await waitFor(reachable(key));
+    }
+    assert.equal(await evaluate("editor.value"), draft);
+  }
+  await click(`${file}:last-child [data-composer-remove]`);
+  await waitFor(`document.querySelectorAll("${file}").length === 1 && ${reachable(send)}`);
+  await page.setViewport(320, 640, true);
+  await click(`${file} [data-composer-remove]`);
+  await waitFor(`!one("${file}") && ${reachable(send)}`);
+  assert.equal(await evaluate("editor.value"), draft);
 });
 
 test("WLN-41: a suggestion only fills the draft, and leaves once there is one", { timeout: 90_000 }, async t => {

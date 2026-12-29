@@ -1,5 +1,5 @@
-import { icon, mountPluginStage, renderButton, renderSelectionBar } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { installChat, installMaterial } from "./chat.js";
+import { icon, mountPluginStage, renderButton, renderMenuItem, renderPageHead, renderSelectionBar } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { HANDOVER_MESSAGE_LIMIT, installChat, installMaterial } from "./chat.js";
 import { installCommands } from "./commands.js";
 import { installEditor } from "./editor.js";
 import { installList, installLoad } from "./list.js";
@@ -13,12 +13,10 @@ function mountLingguangWorkbench(root: HTMLElement): void {
     dataset: "lingguang",
     body: `
     <div class="plugin-stage-list mw-stage-list mw-stage-tree" data-lingguang="directory">
-      <header class="plugin-stage-chrome lingguang-stage-chrome">
-        <button class="mw-btn mw-btn--ghost tree-create" type="button" data-lingguang-capture>${icon("plus")}<span>${uiText("lingguang.action.capture")}</span></button>
-        <button class="mw-btn mw-btn--ghost" type="button" data-lingguang-import-file title="${uiText("lingguang.action.import-hint")}">${icon("upload")}<span>${uiText("lingguang.action.import")}</span></button>
-        <button class="mw-btn mw-btn--ghost" type="button" data-lingguang-read-link title="${uiText("lingguang.action.link-hint")}">${icon("link")}<span>${uiText("lingguang.action.link")}</span></button>
-        <input type="file" data-lingguang-file accept=".txt,.md,.markdown,.csv,.json,.html,.htm,.pdf,image/*,text/*" hidden>
-      </header>
+      ${renderPageHead({ directory: true, title: uiText.text("lingguang.directory.name"), actions: renderButton({ label: uiText.text("lingguang.action.capture"), icon: "plus", variant: "primary", attrs: { "data-lingguang-capture": "" } }),
+        more: { id: "lingguang-page-more", help: true, items: renderMenuItem({ label: uiText.text("lingguang.action.import"), description: uiText.text("lingguang.action.import-hint"), iconName: "upload", attrs: { "data-lingguang-import-file": "" } })
+          + renderMenuItem({ label: uiText.text("lingguang.action.link"), description: uiText.text("lingguang.action.link-hint"), iconName: "link", attrs: { "data-lingguang-read-link": "" } }) } })}
+      <input type="file" data-lingguang-file accept=".txt,.md,.markdown,.csv,.json,.html,.htm,.pdf,image/*,text/*" hidden>
       <div class="mw-empty" data-lingguang-empty hidden>
         <span class="mw-empty__mark">${icon("idea")}</span>
         <strong>${uiText("lingguang.empty.title")}</strong>
@@ -26,7 +24,7 @@ function mountLingguangWorkbench(root: HTMLElement): void {
         <p data-placement-target></p>
         <button class="mw-btn mw-btn--primary" type="button" data-lingguang-capture>${icon("plus")}<span>${uiText("lingguang.empty.capture")}</span></button>
       </div>
-      <p class="lingguang-placement-line" data-placement-target></p>
+      <p class="mw-placement-line" data-placement-target></p>
       <div data-lingguang-rows role="listbox" aria-multiselectable="true" aria-label="${uiText("lingguang.page.title")}"></div>
       <button type="button" class="mw-btn mw-btn--ghost" data-lingguang-more hidden>${uiText("lingguang.list.more")}</button>
       ${renderSelectionBar({ count: "", label: uiText.text("lingguang.list.picked"), clearLabel: uiText.text("lingguang.action.clear"), hidden: true, attrs: { "data-lingguang-selection": "" },
@@ -55,7 +53,7 @@ function mountLingguangWorkbench(root: HTMLElement): void {
             <button class="mw-btn mw-btn--ghost" type="button" data-lingguang-to-doc title="${uiText("lingguang.convert.doc-hint")}">${uiText("lingguang.convert.doc")}</button>
             <button class="mw-btn mw-btn--ghost" type="button" data-lingguang-to-jelly title="${uiText("lingguang.convert.jelly-hint")}">${uiText("lingguang.convert.jelly")}</button>
             <button class="mw-btn mw-btn--ghost" type="button" data-lingguang-to-goal title="${uiText("lingguang.convert.goal-hint")}">${uiText("lingguang.convert.goal")}</button>
-            <button class="mw-btn mw-btn--ghost" type="button" data-lingguang-todo data-context-intake="todo">${uiText("lingguang.convert.todo")}</button>
+            <button class="mw-btn mw-btn--ghost" type="button" data-lingguang-to-other>${uiText("lingguang.convert.other")}</button>
           </div>
         </details>
         <details class="plugin-stage-more" name="lingguang-bar-menu" data-lingguang-one>
@@ -70,7 +68,7 @@ function mountLingguangWorkbench(root: HTMLElement): void {
         <input class="mw-input" data-lingguang-ask-input autocomplete="off" aria-label="${uiText("lingguang.assistant.ask")}" placeholder="${uiText("lingguang.assistant.ask")}">
         <button class="mw-btn mw-btn--secondary" type="button" data-lingguang-ask-bring>${uiText("lingguang.assistant.bring")}</button>
         <button class="mw-btn mw-btn--primary" type="submit">${uiText("lingguang.assistant.hand")}</button>
-        <p class="lingguang-hint">${uiText("lingguang.assistant.note")}</p>
+        <p class="lingguang-hint">${uiText("lingguang.assistant.note", { limit: HANDOVER_MESSAGE_LIMIT })}</p>
       </form>
       <div class="lingguang-editor" data-lingguang-pane="editor" data-draft-kept>
         <input class="mw-input lingguang-title" data-lingguang-title autocomplete="off" aria-label="${uiText("lingguang.editor.title-label")}" placeholder="${uiText("lingguang.editor.title-placeholder")}">
@@ -121,6 +119,7 @@ function mountLingguangWorkbench(root: HTMLElement): void {
 
 /** 灵光's page: capture, list, edit, discard and the contextual brainstorm. The sparks themselves belong to the local host. */
 export default function mountLingguang(host: LingguangHost): void {
+  host.bindDirectoryPage?.({ capability_id: "lingguang.directory.list", title: globalThis.t.text("lingguang.directory.name"), nativeList: true });
   const { root: workbench } = host;
   const life = host.mountPluginClient(workbench);
   if (!life) return;

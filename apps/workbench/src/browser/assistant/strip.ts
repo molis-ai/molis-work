@@ -1,3 +1,4 @@
+import { isCraftStill } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type { AssistantWork } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { ScrollFollower } from "@molis-ai/molis-work-plugin-sdk/page-globals";
 import type { createBrowserHandback } from "./browser-handback.js";
@@ -32,6 +33,11 @@ const sideMost = (wide: boolean) => wide ? TERMINAL_WIDTH : SIDE_MAX;
  */
 export function createLayout({ wide, conversation, signal, changed, paintStrip, syncComposer, side, sideToggle, display, island, panel }: LayoutOptions) {
   const expandMenu = island.querySelector<HTMLElement>("[data-assistant-expand-menu]");
+  const pair = island.querySelector<HTMLButtonElement>("[data-assistant-pair]");
+  const workspace = document.querySelector<HTMLElement>(".immersive-workspace[data-workspace]");
+  const stage = workspace?.querySelector<HTMLElement>(".immersive-plugin-stage");
+  // Opening a side preview can suspend the two columns without changing the person's choice.
+  const pairRequested = () => panel.hasAttribute("data-pair-requested");
   let beside = false, fullWidth = false, maximized = false, previousDrawer = false;
   const spacious = () => beside;
   // Maximized, the column opens by itself only where the conversation came with tasks. What arrives while the person reads
@@ -63,13 +69,21 @@ export function createLayout({ wide, conversation, signal, changed, paintStrip, 
   };
   const paintLayout = () => {
     if (!panel) return;
-    const box = island.getBoundingClientRect(), phone = window.innerWidth <= 760;
+    const phone = window.innerWidth <= 760;
     const blocks = document.body.dataset.sideOpen === "true" && !phone ? document.getElementById("side-panel") : null;
     const end = (blocks?.getBoundingClientRect().left ?? window.innerWidth) - GAP;
     const was = beside, wasFull = fullWidth, wasMax = maximized;
     maximized = panel.hasAttribute("data-max");
+    // Give the live page the space normally used for the information column. Its contents remain in the drawer.
+    const canPair = Boolean(stage && pair && !maximized && !blocks && window.innerWidth >= 980
+      && workspace?.dataset.directory !== "open" && !stage.hasAttribute("data-split") && !document.body.classList.contains("arrival-page"));
+    const paired = pairRequested() && canPair && !panel.hidden;
+    if (pair) { pair.hidden = !canPair; pair.setAttribute("aria-pressed", String(paired)); }
+    panel.toggleAttribute("data-paired", paired);
+    document.body.toggleAttribute("data-assistant-paired", paired);
+    const box = island.getBoundingClientRect();
     const room = maximized ? Math.min(sideMost(wide()), Math.round(window.innerWidth * (wide() ? .34 : .23)))
-      : blocks || phone ? 0 : Math.min(sideMost(wide()), Math.floor(end - box.right - GAP));
+      : paired || blocks || phone ? 0 : Math.min(sideMost(wide()), Math.floor(end - box.right - GAP));
     fullWidth = !maximized && room >= SIDE_MAX;
     beside = maximized ? window.innerWidth >= 940 : room >= SIDE_MIN;
     if (!wasMax && maximized) previousDrawer = display.drawerOpen;
@@ -95,11 +109,14 @@ export function createLayout({ wide, conversation, signal, changed, paintStrip, 
   sideToggle?.addEventListener("click", () => {
     setSide(!sideOpen());
     if (!sideOpen()) return;
-    // The discussion's lists take the focus themselves, so the next Tab is in their search rather than behind them.
-    const lists = side?.querySelector<HTMLElement>("[data-discussion-side]");
-    (lists?.checkVisibility() ? lists : side?.querySelector<HTMLElement>("[role=tab][aria-selected=true], button"))?.focus();
+    side?.querySelector<HTMLElement>("[role=tab][aria-selected=true], button")?.focus();
   }, { signal });
   const refresh = () => { if (panel && !panel.hidden) paintLayout(); };
+  const pairWithPage = (enabled: boolean) => { panel.toggleAttribute("data-pair-requested", enabled); refresh(); };
+  pair?.addEventListener("click", () => pairWithPage(!pairRequested()), { signal });
+  const frameChanges = new MutationObserver(refresh);
+  if (workspace) frameChanges.observe(workspace, { attributes: true, attributeFilter: ["data-directory"] });
+  if (stage) frameChanges.observe(stage, { attributes: true, attributeFilter: ["data-split"] });
   window.addEventListener("resize", refresh, { passive: true, signal });
   document.addEventListener("molis:side-shown", refresh, { signal });
   const column = document.getElementById("side-panel");
@@ -108,6 +125,9 @@ export function createLayout({ wide, conversation, signal, changed, paintStrip, 
   if (column) sizeObserver.observe(column);
   signal.addEventListener("abort", () => {
     liftObserver.disconnect();
+    frameChanges.disconnect();
+    panel.removeAttribute("data-pair-requested");
+    document.body.removeAttribute("data-assistant-paired");
     sizeObserver.disconnect();
   }, { once: true });
   island.addEventListener("click", (event) => {
@@ -116,7 +136,7 @@ export function createLayout({ wide, conversation, signal, changed, paintStrip, 
     display.drawerOpen = false;
     paintLayout();
   }, { capture: true, signal });
-  return { spacious, canRestoreList: () => fullWidth, paintLayout, paintSide, sideOpen, setSide };
+  return { spacious, canRestoreList: () => fullWidth, paintLayout, paintSide, sideOpen, setSide, pairWithPage };
 }
 
 interface Options {
@@ -151,9 +171,9 @@ export function createStrip({
     const view = session.view && session.view.work.work_id === work.work_id ? session.view : null;
     const rounds = view?.rounds ?? [];
     const last = rounds[rounds.length - 1];
-    const reviews = view?.reviews ?? [];
+    const reviews = [...view?.reviews ?? [], ...view?.delegated_reviews ?? []];
     if (reviews.length) return reviews[0].summary + (reviews.length > 1 ? " · +" + (reviews.length - 1) : "");
-    const question = last?.awaiting_input.find(item => item.answerable !== false);
+    const question = [...last?.awaiting_input ?? [], ...view?.delegated_questions ?? []].find(item => item.answerable !== false);
     if (question) return clip(question.prompt, 80);
     if (work.state === "running") { const live = last && [...last.activity].reverse().find((item) => item.state === "started"); return live ? kit.activityLine(live) : readText("workbench.assistant-strip.working"); }
     const ready = (view?.cards ?? []).filter((card) => card.status === "ready" || card.status === "needs-input").length;
@@ -169,7 +189,7 @@ export function createStrip({
     const node = typeof target === "string" ? thread.querySelector<HTMLElement>(target) : target;
     if (!node) return;
     if (!layout.spacious() && display.drawerOpen) { display.drawerOpen = false; layout.paintLayout(); }
-    const still = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const still = isCraftStill();
     conversation.scrollOwner()?.release(); arrive(node); thread.scrollTo({ top: node.getBoundingClientRect().top - thread.getBoundingClientRect().top + thread.scrollTop - 16, behavior: still ? "auto" : "smooth" });
     node.removeAttribute("data-flash"); void node.offsetWidth; node.setAttribute("data-flash", "");
     setTimeout(() => node.removeAttribute("data-flash"), 700);

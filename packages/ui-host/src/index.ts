@@ -15,7 +15,6 @@ import {
   type UiRenderRequest,
   type UiSlotDescriptor,
 } from "@molis-ai/molis-work-contracts/platform/ui";
-import type { AgentReviewWords } from "@molis-ai/molis-work-contracts/services/agent-host";
 
 export {
   pluginNameWords,
@@ -91,14 +90,6 @@ export interface WorkbenchAppearancePorts {
   choices(): WorkbenchAppearanceChoices;
 }
 
-/** The same words a review document carries. */
-export type AssistantReviewWords = AgentReviewWords;
-export interface FormattedReviewField { readonly label: AssistantReviewWords; readonly value: string; readonly format: "sh" | "diff" | "json" | "exact" }
-export type AssistantReviewField =
-  | { readonly label: AssistantReviewWords; readonly value: AssistantReviewWords; readonly format?: undefined; /** A text of this title that can be long: opened in full. */ readonly opens?: string }
-  | FormattedReviewField;
-export interface AssistantReviewDisplay { readonly summary: AssistantReviewWords; readonly fields: readonly AssistantReviewField[] }
-
 /**
  * How the number of an operation (a UUID the Host hands out, one per page request, tool call, round or command) is shown to a person:
  * its first eight characters, called the 诊断编号 in the interface. That is also enough to look the operation up again, since the
@@ -159,10 +150,11 @@ export function createPluginUiClient(
         if (disposed || !views.active()) throw uiHostErrors.plugin_denied("Stopped plugin cannot request a page refresh", { key: "common.error.forbidden" });
         if (hasViews) {
           views.invalidate(target);
-        } else if (target?.topics?.length) {
-          // No pages of its own: only the aggregate slices it names (home, overview, search, mainline, badges) read again.
-          const topics = target.topics.filter(topic => topic !== "self" && !topic.startsWith("view:"));
-          if (topics.length) views.invalidate({ ...target, topics });
+        } else if (target) {
+          // No pages of its own: only the aggregate slices it names (home, overview, search, mainline, badges) read again. Which of its objects
+          // changed is told all the same, for what waits for one of them and for the record of the call.
+          const topics = (target.topics ?? []).filter(topic => topic !== "self" && !topic.startsWith("view:"));
+          if (topics.length || target.subjects?.length) views.invalidate({ ...target, topics });
         }
       },
     },

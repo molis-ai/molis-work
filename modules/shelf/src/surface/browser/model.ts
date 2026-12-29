@@ -39,7 +39,7 @@ interface ShelfLifetime extends UiRequestScope {
   frame(callback: () => void): number;
 }
 
-export interface ShelfHost extends Pick<UiPluginClientHost<HTMLElement, HTMLDialogElement, HTMLElement>, "root" | "scope" | "pickMaterialText" | "pluginRoute" | "pluginId" | "confirm" | "drafts" | "nativeFiles" | "loadMedia"> {
+export interface ShelfHost extends Pick<UiPluginClientHost<HTMLElement, HTMLDialogElement, HTMLElement>, "root" | "scope" | "pickMaterialText" | "pluginRoute" | "pluginId" | "confirm" | "drafts" | "nativeFiles" | "loadMedia" | "downloadAll"> {
   mountPluginClient(root: Element): ShelfLifetime | null;
   readonly onRefresh?: UiPluginClientHost<HTMLElement, HTMLDialogElement, HTMLElement>["onRefresh"];
 }
@@ -67,7 +67,12 @@ export interface ShelfFailure extends Error { readonly code: string; readonly st
 export interface Reading { render(item: { name?: string; kind?: string }, text: string): string; markdown(text: string): string }
 export interface SnapshotAnswer { snapshot: Snapshot; item?: Item; clip?: Clip }
 
+export type ShelfTab = "materials" | "results" | "clipboard";
 export interface ShelfPage {
+  tab: ShelfTab;
+  returnTo?: ShelfTab;
+  listTop?: number;
+  readonly slideNumbers: Map<string, number>;
   readonly host: ShelfHost;
   readonly lifetime: ShelfLifetime;
   readonly directory: HTMLElement;
@@ -103,7 +108,7 @@ export interface ShelfPage {
   editBase?: { id: string; hash: string; text: string };
   textCache: Map<string, string>;
   /** The documents shown on this page, drawn: a document's copy never changes, so a refresh does not read it again. */
-  readonly documents: Map<string, string>;
+  readonly documents: Map<string, import("./slides.js").DocumentView>;
   /** Ends the document reads of the preview that is going away. */
   documentReads: AbortController;
   textVersion: number;
@@ -161,7 +166,7 @@ export function recipeFor(page: ShelfPage, id: string): Recipe | null {
     ...recipe,
     label: named || text(recipe.label), short_title: named || text(recipe.short_title), blurb: text(recipe.blurb),
     choice_label: text(recipe.choice_label), choice_hint: recipe.choice_hint && text(recipe.choice_hint),
-    choices: recipe.choices.map(choice => ({ ...choice, title: text(choice.title) })),
+    choices: recipe.choices.map(choice => ({ ...choice, title: text(choice.title), hint: choice.hint && text(choice.hint) })),
   };
 }
 export const actIdFor = (recipe: string): string => recipe === "extract_text" ? "extract" : recipe;
@@ -218,8 +223,8 @@ const recipeSvg = (id: string, tone?: string): string => icon(RECIPE_ICON[id] ||
 function actButton(label: string, id: string, enabled: boolean, title?: string, tone?: string, userLabel = false): string {
   const words = escText(label);
   return '<button type="button" class="shelf-act" data-shelf-act="' + escapeAttr(id) + '"'
-    + (enabled ? "" : ' disabled aria-disabled="true"') + (title ? ' title="' + escapeAttr(title) + '"' : "") + ">" + recipeSvg(id, tone)
-    + (userLabel ? '<span translate="no">' + words + "</span>" : words) + "</button>";
+    + (enabled ? "" : ' disabled aria-disabled="true"') + ' aria-label="' + escapeAttr(label) + '" title="' + escapeAttr(title || label) + '">' + recipeSvg(id, tone)
+    + (userLabel ? '<span translate="no">' + words + "</span>" : "<span>" + words + "</span>") + "</button>";
 }
 
 function actChip(page: ShelfPage, id: string, label: string, enabled: boolean, title: string, tone: string, slot: string, userLabel: boolean): string {
@@ -230,8 +235,13 @@ function actChip(page: ShelfPage, id: string, label: string, enabled: boolean, t
 }
 
 function moreButton(page: ShelfPage): string {
-  return '<span class="shelf-more"><button type="button" class="shelf-act" data-shelf-more title="' + escapeAttr(uiText.text("shelf.bar.manage-actions")) + '" aria-haspopup="menu">' + SHELF_GLYPH.more + '</button><div class="shelf-more-menu" data-shelf-more-menu hidden><button type="button" class="shelf-more-item" role="menuitem" data-shelf-arrange>'
-    + escText(page.arranging ? uiText.text("shelf.bar.done-arranging") : uiText.text("shelf.bar.arrange-actions")) + '</button><a class="shelf-more-item" role="menuitem" href="/settings/system.shelf">' + escText(uiText.text("shelf.bar.edit-recipes")) + "</a></div></span>";
+  const arrange = page.bench.querySelector<HTMLElement>("[data-shelf-arrange]");
+  if (arrange) {
+    arrange.textContent = page.arranging ? uiText.text("shelf.bar.done-arranging") : uiText.text("shelf.bar.arrange-actions");
+    arrange.title = uiText.text("shelf.bar.manage-actions");
+  }
+  const label = escapeAttr(uiText.text("shelf.ui.more"));
+  return '<button type="button" class="shelf-act" data-shelf-more popovertarget="shelf-file-actions" aria-label="' + label + '" title="' + label + '">' + SHELF_GLYPH.more + '</button>';
 }
 
 /** What stands in the way of reading an item (`ShelfReadable`), in words. */
@@ -258,7 +268,7 @@ function actionChip(page: ShelfPage, slot: string, picked: ShelfSnapshotItem[], 
   const spec = action
     ? { id: slot, accepts: action.kinds || [], minimum: 1, tone: "ochre", label: action.name }
     : recipe ? { id: actIdFor(recipe.recipe), accepts: recipe.accepts || [], minimum: recipe.minimum_count || 1, tone: recipe.tone, label: recipe.short_title || recipe.label } : null;
-  // With no model to run them, only the actions this machine does alone are on offer; the line above the bar says why.
+  // Local actions stay usable. Model setup lives with the other optional actions.
   if (agentMissing(page) && !page.arranging && (action || recipe?.requires_agent)) return "";
   if (!spec || !picked.length) return "";
   const against = picked.map((item) => unfit({ accepts: spec.accepts, requires_agent: !recipe || recipe.requires_agent }, item, item.readable));
@@ -274,15 +284,23 @@ function actionChip(page: ShelfPage, slot: string, picked: ShelfSnapshotItem[], 
 }
 
 function paintHint(page: ShelfPage, kind: BarKind): void {
+  const material = !["empty", "none", "result", "clipboard"].includes(kind);
+  const choose = page.bench.querySelector<HTMLElement>("[data-shelf-choose-model]");
+  if (choose) choose.hidden = !material || !agentMissing(page);
   const hint = page.bench.querySelector<HTMLElement>("[data-shelf-bar-hint]");
   if (!hint) return;
+  // A search or a row shortcut can report a result while the file toolbar is folded.
+  if (page.stageWorkspace?.hidden && !page.selected && !page.selClip && page.stickyHint) {
+    page.directory.querySelector(".shelf-side-scroll")?.before(hint);
+  } else if (hint.parentElement === page.directory) {
+    page.stage.querySelector(".shelf-bar-wrap")?.prepend(hint);
+  }
   if (page.stickyHint) {
     hint.hidden = false;
     if (typeof page.stickyHint === "string") hint.textContent = page.stickyHint;
     else showFailure(hint, page.stickyHint.error);
     return;
   }
-  const material = !["empty", "none", "result", "clipboard"].includes(kind);
   // The one that turns the actions off is named: nothing here can read it, or no model can and only its text can be taken out.
   const unread = material ? batch(page).filter(({ readable }) => readable.model !== "yes") : [], stuck = unread.find(({ readable }) => readable.device !== "yes");
   if (stuck || (unread[0] && !agentMissing(page))) {
@@ -290,9 +308,8 @@ function paintHint(page: ShelfPage, kind: BarKind): void {
     hint.textContent = stuck ? cannotUse(stuck, stuck.readable.model as Unread) : uiText.text("shelf.bar.device-only", { name: unread[0]!.name });
     return;
   }
-  const reason = ai(page).reason;
-  hint.innerHTML = escText(uiText.text("shelf.bar.actions-need-model")) + ' <a href="/settings/models"' + (reason ? ' title="' + escapeAttr(reason) + '"' : "") + ">" + escText(uiText.text("shelf.bar.choose-model")) + "</a>";
-  hint.hidden = !material || !agentMissing(page);
+  hint.textContent = "";
+  hint.hidden = true;
 }
 
 function barActions(page: ShelfPage, kind: BarKind): string[] {
@@ -305,10 +322,20 @@ function barActions(page: ShelfPage, kind: BarKind): string[] {
   return actionOrder(page).map((slot) => actionChip(page, slot, picked, hidden)).filter(Boolean);
 }
 
+export function syncShelfLayout(page: ShelfPage): void {
+  page.directory.classList.toggle("is-detail", page.bench.classList.contains("is-reading") ||
+    page.editing || page.compare || stageBusy(page) || (!page.selected && !page.selClip && page.bench.dataset.expanded === "true"));
+}
+
 export function renderBar(page: ShelfPage, kind: BarKind): void {
   if (!page.lifetime.alive) return;
+  syncShelfLayout(page);
   page.lastBarKind = kind;
   paintHint(page, kind);
+  const actions = barActions(page, kind);
+  const extra = page.bench.querySelector<HTMLElement>("[data-shelf-extra]")!;
+  extra.innerHTML = page.arranging ? "" : actions.splice(1).join("");
+  page.bar.classList.toggle("is-arranging", page.arranging);
   page.bar.innerHTML = kind === "empty" ? actButton(uiText.text("shelf.bar.new"), "pick", true)
-    : '<div class="shelf-bar-scroll">' + barActions(page, kind).join("") + '</div><span class="shelf-act-rule" data-shelf-act-rule aria-hidden="true"></span>' + moreButton(page);
+    : '<div class="shelf-bar-scroll">' + actions.join("") + '</div>' + moreButton(page);
 }

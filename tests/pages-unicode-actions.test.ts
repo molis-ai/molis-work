@@ -2,6 +2,7 @@ import { listArg } from "@molis-ai/molis-work-plugin-sdk/ui";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { pagesActions as actions, pagesContentActions as content } from "@molis-ai/molis-work-plugin-pages";
+import { runWithLocale } from "@molis-ai/molis-work-host-base";
 import { pageText } from "./fixtures/page-text.js";
 import { body, fixture, selection } from "./fixtures/pages-action-host.js";
 
@@ -10,13 +11,13 @@ const wide = (count: number) => "🟢".repeat(count);
 const longTitle = `题 ${wide(400)} 结尾`;
 
 test("RAC-1857: 存为文档 titles the document with the whole first line, and names its source whole", async () => {
-  await fixture(async ({ bound }) => {
+  await runWithLocale("zh", () => fixture(async ({ bound }) => {
     const offered = (await bound.invoke(actions.intakeOffers, selection({ object: { kind: "pages_document", id: "doc-1", version: 3, title: longTitle },
       targets: [{ kind: "text_range", role: "paragraph", text: `${longTitle}\n第二行` }] }, "req-long"))).offers[0]!.input as { title: string; body: { content: Array<{ content: Array<{ text: string }> }> } };
     assert.equal(offered.title, longTitle, "the whole first line is the title");
-    assert.deepEqual(offered.body.content.map(block => block.content[0]!.text), [`${longTitle}\n第二行`, pageText("zh", "pages")("pages.intake.source", { source: longTitle })]);
+    assert.deepEqual(offered.body.content.map(block => block.content[0]!.text), [`${longTitle}\n第二行`, `摘自「${longTitle}」`]);
     assert.equal((await bound.invoke(actions.create, offered as never)).document.title, longTitle, "Pages stores the title as given");
-  });
+  }));
 });
 
 test("RAC-1625: a document's title is stored as given, however long, by create and update", async () => {
@@ -102,6 +103,25 @@ test("RAC-1689: the synthesis offered for several documents hands over every doc
     const listed = listArg(titles.slice(0, 3));
     assert.equal(input.title, pageText("zh", "pages")("pages.offer.synthesize-title", { titles: listed }), "the title keeps each title it names whole");
     for (const title of titles) assert.ok(synthesize.summary!.includes(`「${title}」`), "the card names every document whole");
+  });
+});
+
+test("a synthesis review lists only the actual source documents while comparison keeps the full selection", async () => {
+  await fixture(async ({ bound }) => {
+    const titles = Array.from({ length: 21 }, (_, index) => `Page ${index + 1}`);
+    const prepared = await bound.invoke(actions.fragmentOffers, { request_id: "many-pages", fragment: {
+      object: { kind: "pages_document", id: "d0", version: 1, title: titles[0]! },
+      granularity: "objects",
+      targets: titles.map((title, index) => ({ kind: "object" as const, role: "object" as const, text: title,
+        ref: { kind: "pages_document", id: `d${index}`, version: 1, title } })),
+    } });
+    const synthesis = prepared.offers.find(offer => offer.offer_id === "synthesize")!;
+    const sent = (synthesis.input as { inputs: { title: string }[] }).inputs.map(item => item.title);
+    assert.deepEqual(sent, titles.slice(0, 20));
+    const text = pageText("zh", "pages");
+    const names = listArg(sent.map(title => text("pages.offer.item-name", { title })));
+    assert.equal(synthesis.summary, text("pages.offer.synthesize-subset", { count: 20, total: 21, names }));
+    assert.ok(prepared.offers.find(offer => offer.offer_id === "compare")!.summary!.includes("Page 21"));
   });
 });
 

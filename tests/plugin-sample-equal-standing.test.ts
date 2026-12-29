@@ -1,3 +1,5 @@
+import type { PresentationBlockSeries } from "@molis-ai/molis-work-contracts/platform/presentation";
+import { SURFACES_PROVIDER_ID, surfaceCompositionActions, type SurfaceBlockOffer, type SurfaceBlockResult } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { ownerLineId } from "@molis-ai/molis-work-module-artifacts";
 import { openAssetBlobStore } from "@molis-ai/molis-work-storage";
@@ -8,7 +10,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { HOST_PLUGIN_IDS, artifactProducerSources, onboardingTakers, pluginInstallActions, withFunctionsService, type LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
+import { HOST_PLUGIN_IDS, artifactProducerSources, onboardingTakers, pluginInstallActions, withFunctionsService, type LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host/testing";
 import { runWithLocale } from "@molis-ai/molis-work-host-base";
 import { MolisWorkServer } from "../apps/desktop/launchers/mcp/server.js";
 import { pluginLocaleReader } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -197,7 +199,7 @@ test("PEQ-05: in a project the sample's declarations are the person's to use, an
   const words = pluginLocaleReader(definition.manifest, path => readFileSync(new URL(path, SAMPLE), "utf8"));
   const sample = { definition, localePacks: () => words };
   const home = await openTestHome(t, { host: { pluginFixtures: { project: [sample] } } });
-  const project = await home.createProject("Sample standing");
+  const project = await home.createProject("Sample standing", [builtinPluginUuid("dataset"), builtinPluginUuid("images")]);
   const person = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: project.project_id, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: ["storage:private", "materials:read"] };
   const views = await home.host.inspectActions(person, project.reference);
   const own = views.filter(view => view.provider.plugin_id === PLUGIN && view.availability.available);
@@ -231,6 +233,15 @@ test("PEQ-05: in a project the sample's declarations are the person's to use, an
   await assert.rejects(file("Archive.zip", Buffer.from("PK")), { code: "notes.file_unsupported" }, "a ZIP is for readDocuments, not extract");
   const settings = await call<{ values: { key: string; value: unknown; source: string }[] }>("settings.read", { keys: ["greeting"] });
   assert.deepEqual(settings.values.map(({ key, value, source }) => ({ key, value, source })), [{ key: "greeting", value: "Hello", source: "provider_default" }]);
+  // Decision 132: a page shows what the sample declares, asking the platform and not the sample by name.
+  const surfaces = async <O>(definition: { capability_id: string }, input: unknown) =>
+    await home.host.actionClient(project.reference).invoke({ ...person, permissions: [...person.permissions, "dataset:read", "images:read"] }, { capability_id: definition.capability_id, provider_id: SURFACES_PROVIDER_ID }, input) as O;
+  const { blocks } = await surfaces<{ blocks: SurfaceBlockOffer[] }>(surfaceCompositionActions.blocks, {});
+  assert.deepEqual(blocks.find(block => block.plugin_id === PLUGIN), { plugin_id: PLUGIN, block_id: "daily", title: { owner: PLUGIN, key: "notes.presentation.daily" }, gives: "series", look: "columns" });
+  assert.deepEqual(blocks.filter(block => block.plugin_id !== PLUGIN).map(block => block.block_id).sort(), ["figure", "recent", "tally"], "the built-in plugins' blocks come the same way");
+  const { results: [daily] } = await surfaces<{ results: SurfaceBlockResult[] }>(surfaceCompositionActions.readBlocks, { blocks: [{ plugin_id: PLUGIN, block_id: "daily" }] });
+  assert.ok(daily?.state === "ok");
+  assert.deepEqual([(daily.answer as PresentationBlockSeries).points.map(point => point.value), daily.looks], [[2], ["columns", "list"]], "two notes were made today");
   // The write behind a trusted decision is refused when the person's own call carries no decision.
   await assert.rejects(call("notes.clear", {}), { code: "actions.forbidden" });
 
@@ -264,24 +275,23 @@ test("PEQ-05: in a project the sample's declarations are the person's to use, an
   assert.ok(sampleSection, "MolisWorkServer context_resolve includes third-party sample resume.summary section");
   assert.equal(sampleSection.focus?.subject.id, made.note.id);
 
-  // P1-4: full trusted decision flow (review_request -> review_decide) redeems notes.clear atomically in SQLite.
+  // P1-4: full trusted decision flow (the management MCP reads the request, the person reads and decides it in the workbench) redeems notes.clear
+  // atomically in SQLite.
   const management = new MolisWorkServer("management", { databasePath: project.database_path, projectId: project.project_id, webBaseUrl: home.origin }, undefined, home.host);
   t.after(() => management.close());
   const clearView = view("notes.clear");
-  const reviewRequest = JSON.parse(await management.callTool("molis_work_v1_review_request", {
-    database_path: project.database_path,
-    project_id: project.project_id,
-    action: { capability_id: clearView.capability_id, provider_id: clearView.provider.provider_id },
-    request_id: "clear-all",
-  })) as ReviewRequest;
-  assert.equal(reviewRequest.choices[0]?.id, "clear");
-  const decided = JSON.parse(await management.callTool("molis_work_v1_review_decide", {
-    database_path: project.database_path,
-    project_id: project.project_id,
+  const lookup = { action: { capability_id: clearView.capability_id, provider_id: clearView.provider.provider_id }, request_id: "clear-all" };
+  const approvals = `/projects/${encodeURIComponent(project.project_id)}/api/project-approvals`;
+  const throughMcp = JSON.parse(await management.callTool("molis_work_v1_review_request", { database_path: project.database_path, project_id: project.project_id, ...lookup })) as ReviewRequest;
+  assert.equal(throughMcp.choices[0]?.id, "clear");
+  // The sample words its summary in the reader's language, and what was read is part of the version: the person decides the one their page read.
+  const reviewRequest = await home.web.post<ReviewRequest>(approvals + "/request", lookup);
+  assert.equal(reviewRequest.reference.id, throughMcp.reference.id, "one request, whoever reads it");
+  const decided = await home.web.post<{ record?: { decision?: string }; replayed?: boolean }>(approvals + "/decide", {
     reference: reviewRequest.reference,
     choice_id: "clear",
     request_key: "sample-clear-1",
-  })) as { record?: { decision?: string }; replayed?: boolean };
+  });
   assert.equal(decided.record?.decision, "clear");
   assert.equal(decided.replayed, false);
   const afterClear = await call<{ focus: unknown }>("resume.summary", {});
@@ -675,7 +685,7 @@ test("P1-1: signed third-party sandbox package gets settings_entries (Workbench 
     assert.equal(found.locator.field, "summary");
     assert.equal(found.open?.id, `/artifacts/versions/${version.version_uuid}`);
     const receive = "/projects/" + project.project_id + "/api/mainline/receive";
-    const targets = await home.web.post<{ targets: Array<{ station: string; title: string }> }>(receive + "/targets", {});
+    const targets = await home.web.post<{ targets: Array<{ place: string; title: string }> }>(receive + "/targets", {});
     const station = targets.targets.find(target => target.title === "Card collection");
     assert.ok(station);
     await addProjectPlugin(home.web, project.project_id, builtinPluginUuid("feed"));
@@ -703,7 +713,7 @@ test("P1-1: signed third-party sandbox package gets settings_entries (Workbench 
     await page.wait(`document.querySelector('${card} [data-card-body]')?.textContent.includes(${JSON.stringify(sendTitle)})`);
     const menuButton = card + " [data-event-receive-more]";
     await page.click(menuButton);
-    const receiver = card + ' [data-event-receive-menu] [data-event-receive="' + station.station + '"]';
+    const receiver = card + ' [data-event-receive-menu] [data-event-receive="' + station.place + '"]';
     await page.wait("document.querySelector(" + JSON.stringify(receiver) + ")?.textContent.includes('Card collection')");
     await page.command("Network.enable");
     const [receipt] = await Promise.all([
@@ -726,9 +736,6 @@ test("P1-1: signed third-party sandbox package gets settings_entries (Workbench 
   const kinds = await home.web.get<{ kinds: Record<string, string>; glyphs: Record<string, string> }>(`/projects/${project.project_id}/api/assistant/surface-kinds`);
   assert.equal(kinds.kinds[SIGNED_SANDBOX_ID], "sandbox_card");
   assert.equal(kinds.glyphs.sandbox_card, "bookmark");
-  const brief = await home.web.get<{ html: string; summary: { partial: boolean } }>(`/api/projects/${project.project_id}/brief`);
-  assert.equal(brief.summary.partial, false);
-  assert.match(brief.html, /Sandbox card/, "PSD-03 M2: the project brief renders the signed package's progress item");
 
   // 1. placement_relation: all 5 roles projected & live inside sandbox.
   for (const role of PLACEMENT_RELATION_ROLES) {
@@ -785,10 +792,10 @@ test("P1-1: signed third-party sandbox package gets settings_entries (Workbench 
 
   // Use the actual card menu route and read back the receiver's persisted content through its own subject reader.
   const menu = "/projects/" + project.project_id + "/api/mainline/receive";
-  const targets = await home.web.post<{ targets: Array<{ station: string; title: string }> }>(menu + "/targets", {});
+  const targets = await home.web.post<{ targets: Array<{ place: string; title: string }> }>(menu + "/targets", {});
   const destination = targets.targets.find(target => target.title === "Card collection");
   assert.ok(destination);
-  const receipt = await home.web.post<{ object: { id: string } }>(menu, { station: destination.station, source: { kind: "sandbox_card", id: "card-1" }, title: "Delivered", text: "Body from the Workbench" });
+  const receipt = await home.web.post<{ object: { id: string } }>(menu, { place: destination.place, source: { kind: "sandbox_card", id: "card-1" }, title: "Delivered", text: "Body from the Workbench" });
   const ownerRead = byId("cards.read");
   const delivered = await projectClient.invoke(person, { capability_id: ownerRead.capability_id, provider_id: ownerRead.provider.provider_id }, { subject_id: receipt.object.id }) as { content: string };
   assert.equal(delivered.content, "Body from the Workbench");
@@ -1054,7 +1061,7 @@ test("a local settings form keeps typed changes across the directory and reports
         responseHeaders: [{ name: "Content-Type", value: "application/json" }], body: Buffer.from(JSON.stringify(failure)).toString("base64") });
       const link = "document.querySelector('[data-plugin-setting-editor] output a[data-molis-failure-step=reconnect]')";
       await frame.waitFor(`${link}?.checkVisibility()`);
-      assert.equal(await frame.evaluate(link + ".getAttribute('href')"), "/settings/connectors");
+      assert.equal(await frame.evaluate(link + ".getAttribute('href')"), "/settings/connections");
       assert.equal(await frame.evaluate(link + ".innerText"), await page.evaluate("globalThis.t.text('common.recovery.reconnect')"));
       assert.equal(await frame.evaluate(value), draft);
     } finally {

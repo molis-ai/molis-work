@@ -1,23 +1,25 @@
 import { webSurfaceSession, hostLog } from "@molis-ai/molis-work-host-base";
 import { homeLayoutChanged, pluginPagesFor } from "./plugin-page-authority.js";
-import { ActionError, READ_ONLY_EFFECTS, bindActionClient, bindActionHandler, narrowAllowedEffects, requireSynchronous, type ActionClient, type ActionExecutionContext, type ActionProviderRegistration, type ActionSubjectContext, type ActionView, type SubjectContextRequest, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, READ_ONLY_EFFECTS, bindActionClient, bindActionHandler, narrowAllowedEffects, requireSynchronous, type ActionClient, type ActionExecutionContext, type ActionProviderRegistration, type ActionSubjectContext, type ActionView, type SubjectContextRequest, type ActionDefinition, assertCallerCurrent } from "@molis-ai/molis-work-contracts/platform/actions";
 import { compileActionSchema, type RetainedActionDirectory } from "@molis-ai/molis-work-kernel";
 import { CONTEXT_RELATION_TYPES } from "@molis-ai/molis-work-contracts/modules/context-ledger";
 import { PLUGIN_ATTENTION_READ_PERMISSION } from "@molis-ai/molis-work-contracts/platform/plugin-attention";
 import type { PluginInstanceRecord, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
-import { type PresentationOverviewPage, type PresentationValues, type PresentationValuesInput } from "@molis-ai/molis-work-contracts/platform/presentation";
-import { readPresentationOverview } from "@molis-ai/molis-work-plugin-sdk";
+import { type PresentationBlockAnswer, type PresentationBlockInput, type PresentationOverviewPage, type PresentationValues, type PresentationValuesInput } from "@molis-ai/molis-work-contracts/platform/presentation";
+import { readPresentationOverview, actionReferenceOf } from "@molis-ai/molis-work-plugin-sdk";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { UiSlotDescriptor } from "@molis-ai/molis-work-contracts/platform/ui";
 import { SKILLS_PROVIDER_ID, skillCatalogActions } from "@molis-ai/molis-work-contracts/services/skills";
 import { homeLayoutActions, surfaceCompositionActions, SURFACES_PROVIDER_ID, type SurfaceSlot } from "@molis-ai/molis-work-contracts/services/surface-composition";
-import { attentionSurfaceEntries } from "./attention-reader.js";
-import { createHomeLayouts, createSurfaceCorrections, surfaceCandidates, SurfaceCompositionService, type SurfaceComposePorts, type SurfaceCorrectPorts, type SurfacePlugin } from "@molis-ai/molis-work-service-surfaces";
+import { attentionSurfaceEntries } from "@molis-ai/molis-work-service-attention";
+import { attentionIn } from "./attention-owners.js";
+import { createHomeLayouts, createSurfaceCorrections, listBlocks, readBlocks, surfaceCandidates, SurfaceCompositionService, type SurfaceBlockPorts, type SurfaceComposePorts, type SurfaceCorrectPorts, type SurfacePlugin } from "@molis-ai/molis-work-service-surfaces";
 import type { PlacementHost } from "./placement-actions.js";
 import { isMcpToolCapability } from "@molis-ai/molis-work-service-connectors";
 import { installedPluginEntries } from "./installed-stage-identity.js";
 import type { LocalProjectDatabase } from "./project-database-schema.js";
+import { releaseHomePictures } from "./surface-home-pictures.js";
 import { projectPluginPlatform, runningProjectPluginState } from "./project-plugin-state.js";
 import { objectStageLocation, retainSurfaceDirectory, surfaceHomeDirectory, surfaceSampleFor, type SurfaceHomeCatalogReader } from "./surface-home-directory.js";
 import { pluginTextOwner } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -32,7 +34,6 @@ interface SurfaceHostPorts {
   now(): Date;
 }
 
-const exact = (view: ActionView) => ({ capability_id: view.capability_id, provider_id: view.provider.provider_id });
 
 function surfacePlugin(record: PluginInstanceRecord, scope: SurfacePlugin["scope"], manifest: PluginManifest | undefined, slots: readonly UiSlotDescriptor[]): SurfacePlugin {
   // Without its Manifest in hand a plugin's words are bound by its UUID, the prefix of a plugin that declares no other (its declarations are not read either).
@@ -63,7 +64,7 @@ export const SURFACE_ACTION_DEFINITIONS: readonly ActionDefinition[] = [...Objec
 export function surfaceActionProvider(ports: SurfaceHostPorts): ActionProviderRegistration {
   const { reference: { project_id: projectId }, store, client } = ports;
   const service = new SurfaceCompositionService();
-  const forCall = (caller: ActionExecutionContext, slot?: SurfaceSlot["kind"]): SurfaceComposePorts & SurfaceCorrectPorts => {
+  const forCall = (caller: ActionExecutionContext, slot?: SurfaceSlot["kind"]): SurfaceBlockPorts & SurfaceComposePorts & SurfaceCorrectPorts => {
     const needsAttention = slot === "attention" && caller.audience === "plugin";
     const sample = slot && caller.audience === "user" ? surfaceSampleFor(store, slot) : undefined;
     const current = () => {
@@ -78,12 +79,12 @@ export function surfaceActionProvider(ports: SurfaceHostPorts): ActionProviderRe
     };
     const reader = bindActionClient(client, () => ({ ...caller, query_only: true, allowed_effects: narrowAllowedEffects(caller.allowed_effects, READ_ONLY_EFFECTS) }));
     const read = <Input, Output>(view: ActionView, input: Input, signal: AbortSignal, assertCurrent: () => void) => {
-      const invoke = (work: AbortSignal) => reader.invoke<Input, Output>({ ...view, ...exact(view) }, input, { ...caller, signal: work, assert_authority_current: assertCurrent });
+      const invoke = (work: AbortSignal) => reader.invoke<Input, Output>({ ...view, ...actionReferenceOf(view) }, input, { ...caller, signal: work, assert_authority_current: assertCurrent });
       const session = webSurfaceSession(), id = view.provider.plugin_id, deadline = sample?.deadline;
       if (!ports.homeDirectory || !id || !deadline?.progressive || !session) return invoke(signal);
       const pages = pluginPagesFor(ports.homeDirectory), live = pages.refreshOwner(id, view.provider.project_id ?? null);
       if (!live) return invoke(signal);
-      const check = () => { signal.throwIfAborted(); assertCurrent(); requireSynchronous(caller.assert_authority_current?.(exact(view), view.action.permissions)); };
+      const check = () => { signal.throwIfAborted(); assertCurrent(); requireSynchronous(caller.assert_authority_current?.(actionReferenceOf(view), view.action.permissions)); };
       const query = JSON.stringify(input);
       return pages.events.slices.read(live.owner, "home", session, JSON.stringify([projectId, caller.actor_id, caller.locale, view.capability_id, query]), query,
         check, () => invoke(AbortSignal.any([signal, session, live.owner.lifetime.signal])), () => !deadline.active,
@@ -111,10 +112,11 @@ export function surfaceActionProvider(ports: SurfaceHostPorts): ActionProviderRe
       ...(home ? { home: home.ports, homeLayout: () => createHomeLayouts(store.db, caller).read().layout } : {}),
       discover: async () => retainSurfaceDirectory(await client.discoverRetained(caller), sample),
       values: read<PresentationValuesInput, PresentationValues>,
+      block: read<PresentationBlockInput, PresentationBlockAnswer>,
       subject: read<SubjectContextRequest, ActionSubjectContext>,
       corrections: createSurfaceCorrections(store.db, caller), now: () => ports.now().toISOString(),
       attention: () => {
-        const entries = attentionSurfaceEntries(store.db, ports.homeDirectory, projectId);
+        const entries = attentionSurfaceEntries(attentionIn(store.db, ports.homeDirectory, projectId));
         if (sample) sample.attention = entries;
         return entries;
       },
@@ -131,8 +133,7 @@ export function surfaceActionProvider(ports: SurfaceHostPorts): ActionProviderRe
     const current = () => {
       if (caller.project_id !== projectId) throw new ActionError("actions.scope_mismatch", "Caller project mismatch", { text_key: "common.error.forbidden" });
       if (!store.db.open) throw new ActionError("actions.host_closed", "Project runtime closed", { text_key: "workbench.local.error.project-closed" });
-      caller.signal?.throwIfAborted();
-      requireSynchronous(caller.assert_authority_current?.());
+      assertCallerCurrent(caller);
     };
     current();
     return { layouts: createHomeLayouts(store.db, caller), control: { beforeEffect: caller.beforeEffect, current }, now: () => ports.now().toISOString() };
@@ -141,6 +142,11 @@ export function surfaceActionProvider(ports: SurfaceHostPorts): ActionProviderRe
   const announced = async <Result>(written: Result | Promise<Result>): Promise<Result> => {
     const result = await written;
     if (ports.homeDirectory) homeLayoutChanged(ports.homeDirectory, projectId);
+    return result;
+  };
+  const arranged = async <Result>(caller: ActionExecutionContext, written: Promise<Result>): Promise<Result> => {
+    const result = await announced(written);
+    if (ports.homeDirectory) releaseHomePictures(ports.homeDirectory, { actor_id: caller.actor_id, project_id: projectId }, () => createHomeLayouts(store.db, caller).pieces());
     return result;
   };
   return {
@@ -155,12 +161,14 @@ export function surfaceActionProvider(ports: SurfaceHostPorts): ActionProviderRe
       bindActionHandler(surfaceCompositionActions.candidates, async (_input, caller) => {
         const own = bindActionClient(client, () => caller);
         const [views, { skills }] = await Promise.all([own.discover(), own.invoke({ ...skillCatalogActions.list, provider_id: SKILLS_PROVIDER_ID }, {})]);
-        return { candidates: surfaceCandidates(views, skills, view => isMcpToolCapability(view.capability_id)) };
+        return { candidates: surfaceCandidates(views, skills, view => isMcpToolCapability(view.capability_id), { project_id: projectId }) };
       }),
+      bindActionHandler(surfaceCompositionActions.blocks, async (_input, caller) => ({ blocks: await listBlocks(forCall(caller)) })),
+      bindActionHandler(surfaceCompositionActions.readBlocks, async ({ blocks }, caller) => ({ results: await readBlocks(blocks, forCall(caller)) })),
       bindActionHandler(homeLayoutActions.read, (_input, caller) => layout(caller).layouts.read()),
-      bindActionHandler(homeLayoutActions.save, (input, caller) => { const { layouts, control, now } = layout(caller); return announced(layouts.save(input.layout, control, now)); }),
-      bindActionHandler(homeLayoutActions.undo, (_input, caller) => { const { layouts, control, now } = layout(caller); return announced(layouts.undo(control, now)); }),
-      bindActionHandler(homeLayoutActions.reset, (_input, caller) => { const { layouts, control, now } = layout(caller); return announced(layouts.reset(control, now)); }),
+      bindActionHandler(homeLayoutActions.save, (input, caller) => { const { layouts, control, now } = layout(caller); return arranged(caller, layouts.save(input, control, now)); }),
+      bindActionHandler(homeLayoutActions.undo, (_input, caller) => { const { layouts, control, now } = layout(caller); return arranged(caller, layouts.undo(control, now)); }),
+      bindActionHandler(homeLayoutActions.reset, (_input, caller) => { const { layouts, control, now } = layout(caller); return arranged(caller, layouts.reset(control, now)); }),
     ],
   };
 }
@@ -176,7 +184,7 @@ function homePorts(host: SurfaceHostPorts, homeDirectory: string, sample: Return
   read: (view: ActionView, input: PageRequest, signal: AbortSignal, assertCurrent: () => void) => Promise<PresentationOverviewPage>) {
   let catalog: ReturnType<typeof surfaceHomeDirectory> | undefined;
   const ports: NonNullable<SurfaceComposePorts["home"]> = {
-    overview: (view, signal, assertCurrent) => readPresentationOverview(page => read(view, page, signal, assertCurrent), signal),
+    overview: (view, signal, assertCurrent, wanted) => readPresentationOverview(page => read(view, page, signal, assertCurrent), signal, wanted),
     acceptsEmptyInput: view => compileActionSchema(view.action.input_schema)({}) === true,
     hiddenAboveLabel: count => ({ owner: "workbench", key: "workbench.home.hidden-above", args: [{ name: "count", kind: "number", number: count }] }),
     ...(sample?.deadline ? { deadline: sample.deadline } : {}),

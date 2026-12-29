@@ -6,6 +6,7 @@
 import { realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname } from "node:path";
+import { followSystemProxy } from "@molis-ai/molis-work-host-base/pinned-http";
 import { EvaluationBenchFailure } from "@molis-ai/molis-work-service-evaluation";
 import { releaseHeldHomeSqlite, sqliteErrorName } from "@molis-ai/molis-work-storage";
 // This process does not load the Host's entry, so what the Host hands to the packages below it is handed over here.
@@ -14,6 +15,8 @@ import "../model-host.js";
 import { answerInRoom } from "./room.js";
 import { OWN_PREFIX, ROOM_PREFIX, type BenchError, type BenchOrder, type BenchReply } from "./host.js";
 
+// Inherited non-credential proxy env vars forwarded by `benchEnvironment()` apply to `fetch()` in this isolated child process.
+followSystemProxy(process.env);
 const home = process.env.MOLIS_WORK_HOME, own = process.env.HOME, leaving = new AbortController();
 
 /**

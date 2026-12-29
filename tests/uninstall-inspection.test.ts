@@ -1,9 +1,11 @@
+import { runWithLocale } from "@molis-ai/molis-work-host-base";
+import { pageText } from "./fixtures/page-text.js";
 import assert from "node:assert/strict";
 import { promises as fs } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
-import { hostInstaller } from "@molis-ai/molis-work-app-local-host";
+import { hostInstaller, WEB_CONTROL_TOKEN_RELATIVE_PATH } from "@molis-ai/molis-work-app-local-host";
 import { acquireStorageOwner } from "@molis-ai/molis-work-storage";
 
 async function fixture(t: TestContext) {
@@ -138,4 +140,56 @@ test("RAC-113: purge refuses an unreadable registered path and includes it after
   assert.deepEqual(plan.changes.filter(change => change.kind === "user_data").map(change => change.target), [logs]);
   assert.equal(await fs.readFile(saved, "utf8"), "preserve existing log\n");
   await unchanged();
+});
+
+test("uninstall confirmation keeps its own preview and uses the current language", async t => {
+  const { home, service, unchanged } = await fixture(t);
+  const plan = await runWithLocale("zh", () => service.prepare());
+  assert.equal(plan.status, "no_change");
+  const paths = [...plan.preserved_paths];
+  plan.preserved_paths.push(join(home, "wrong-folder"));
+  const result = await runWithLocale("en", () => service.confirm({ plan_id: plan.plan_id, decision: "confirmed" }));
+  assert.equal(result.status, "unchanged");
+  assert.deepEqual(result.preserved_paths, paths);
+  assert.equal(result.message, pageText("en")("workbench.installer.uninstall.no-change"));
+  await unchanged();
+});
+
+test("uninstall confirmation distinguishes the web control token from a launcher in each language", async t => {
+  const { home, service, unchanged } = await fixture(t);
+  const target = join(home, WEB_CONTROL_TOKEN_RELATIVE_PATH);
+  await fs.mkdir(join(home, "config"));
+  await fs.writeFile(target, "a".repeat(43));
+  for (const locale of ["zh", "en", "ja"] as const) {
+    const plan = await runWithLocale(locale, () => service.prepare());
+    assert.deepEqual(plan.changes.map(row => [row.kind, row.target]), [["control_token", target]]);
+    const words = pageText(locale);
+    assert.equal(plan.changes[0]!.description, words("workbench.installer.uninstall.change-asset", {
+      kind: words("workbench.installer.asset.control-token"),
+    }));
+    assert.equal((await service.confirm({ plan_id: plan.plan_id, decision: "declined" })).status, "declined");
+  }
+  assert.equal(await fs.readFile(target, "utf8"), "a".repeat(43));
+  await fs.writeFile(target, "a".repeat(42) + "\0");
+  const invalid = await service.prepare();
+  assert.equal(invalid.status, "conflict");
+  assert.equal(invalid.changes.some(row => row.target === target), false);
+  await unchanged();
+});
+
+test("uninstall confirmation keeps the original project count while checking the purge inventory", async t => {
+  const { home, service } = await fixture(t);
+  await fs.rm(join(home, "kept.txt"));
+  const logs = join(home, "logs");
+  await fs.mkdir(logs);
+  const file = join(logs, "local.log");
+  await fs.writeFile(file, "keep");
+  const plan = await service.prepare({ purge_user_data: true });
+  assert.equal(plan.status, "ready");
+  const confirmation = { home_directory: plan.home_directory, user_project_count: plan.user_project_count + 1 };
+  const pending = service.confirm({ plan_id: plan.plan_id, decision: "confirmed", purge_confirmation: confirmation });
+  confirmation.user_project_count = plan.user_project_count;
+  await assert.rejects(pending, { code: "installer.uninstall.purge_confirmation_required" });
+  assert.equal(await fs.readFile(file, "utf8"), "keep");
+  await assert.rejects(fs.stat(service.receiptPath), { code: "ENOENT" });
 });

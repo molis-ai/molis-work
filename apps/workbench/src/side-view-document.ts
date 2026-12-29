@@ -6,11 +6,11 @@ import type { UiClientMount } from "@molis-ai/molis-work-contracts/platform/ui";
 import { UI_CLIENT_LIFECYCLE_FACTORY_SCRIPT } from "@molis-ai/molis-work-ui-host";
 import { CONTEXT_TOOLBAR_CLIENT_SCRIPT, COPY_FEEDBACK_CLIENT_SCRIPT, CRAFT_FINISH_CLIENT_SCRIPT, DEVICE_PREFERENCES_CLIENT_SCRIPT, DROP_ZONE_CLIENT_SCRIPT, FEEDBACK_CLIENT_SCRIPT, FIELD_FIT_CLIENT_SCRIPT, FLOATING_DETAILS_CLIENT_SCRIPT, MEDIA_ZOOM_CLIENT_SCRIPT, MICRO_INTERACTION_CLIENT_SCRIPT, OVERFLOW_FADE_CLIENT_SCRIPT, REFLOW_CLIENT_SCRIPT, ROVING_FOCUS_CLIENT_SCRIPT, SCROLL_FOLLOW_CLIENT_SCRIPT, SELECT_MENU_CLIENT_SCRIPT, STATE_RING_CLIENT_SCRIPT, THEME_BOOTSTRAP_SCRIPT, TIP_CLIENT_SCRIPT, renderIconSprite } from "@molis-ai/molis-work-design-system";
 import { renderPluginFrameSurface } from "./declared-stages.js";
-import { CONTROL_CLIENT_SCRIPT as UI_REQUEST_CLIENT_SCRIPT } from "./scripts/control.js";
+import { CONTROL_CLIENT_SCRIPT as UI_REQUEST_CLIENT_SCRIPT } from "./browser-assets.js";
 import { ACCOUNT_REGISTRATION_BODY, renderWorkbenchDocument } from "./document-shell.js";
 import { renderLanguageHead } from "./language-resource.js";
 import { pluginSurfaceClients } from "./plugin-workbench.js";
-import { hostSurfaceDirectory, pluginDirectoryFor, sideEntries } from "./plugin-catalog.js";
+import { hostSurfaceDirectory, panelEntries, pluginDirectoryFor, sideEntries } from "./plugin-catalog.js";
 import { pluginSideTab, type SideTab } from "./side-panel.js";
 import { knowledgeClientTag } from "./settings-capability-tabs.js";
 import { appearanceClientTag, appearanceHead, renderAppearanceNotice, type WorkbenchAppearance } from "./settings-appearance.js";
@@ -60,6 +60,8 @@ export interface SideViewDocumentInput {
   readonly accountRegistration?: boolean;
   readonly projectPluginId: string;
   readonly viewId: string;
+  /** The side panel, or a block of the home: the same document, on another of the plugin's declared places. */
+  readonly slot?: "side" | "home";
   readonly projectId: string;
   readonly routePrefix: string;
   readonly enabled: readonly ProjectPluginId[];
@@ -79,8 +81,8 @@ export function sideViewPlaceKey(plugin: string, view: string): string {
 
 export function renderSideViewDocument(input: SideViewDocumentInput): string | null {
   const directory = pluginDirectoryFor(input.directory);
-  const view = sideEntries(input.enabled, directory).find(entry => entry.plugin_id === input.projectPluginId && entry.view_id === input.viewId);
-  if (!view) return renderSideEnableDocument(input, directory);
+  const slot = input.slot ?? "side", view = panelEntries(slot, input.enabled, directory).find(entry => entry.plugin_id === input.projectPluginId && entry.view_id === input.viewId);
+  if (!view) return slot === "side" ? renderSideEnableDocument(input, directory) : null;
   const source = input.resolve?.(view);
   if (!source) return null;
   const registered = pluginSurfaceClients().find(entry => entry.plugin_id === view.plugin_id);
@@ -95,7 +97,7 @@ export function renderSideViewDocument(input: SideViewDocumentInput): string | n
     installed: source?.projection ? { owner: view.plugin_id, page: source.projection } : undefined,
   });
   const sideConfig = { routePrefix: input.routePrefix, projectId: input.projectId, surfaceClient: { ...pluginFrameDeclarations(directory.find(entry => entry.plugin_id === view.plugin_id)?.ui), ...surfaceClient,
-    placeKey: sideViewPlaceKey(view.plugin_id, view.view_id) } };
+    placeKey: slot === "side" ? sideViewPlaceKey(view.plugin_id, view.view_id) : `home:${view.plugin_id}/${view.view_id}` } };
   return renderWorkbenchDocument({
     lang: input.lang,
     title: `${view.title} · Molis Work`,
@@ -140,8 +142,8 @@ function renderSideEnableDocument(input: SideViewDocumentInput, directory: Plugi
     body_attributes: { "data-project-id": input.projectId, "data-route-prefix": input.routePrefix, "data-side-view": `${input.projectPluginId}/${input.viewId}`, "data-side-enable": entry.plugin_id, ...(input.accountRegistration ? { inert: true, "data-account-registering": true } : {}) },
     body_html: `${renderIconSprite()}<main class="side-view side-enable" data-side-view-root><p>${escapeHtml(input.translate("workbench.side-view.enable-personal", { name: view.title }))}</p>
       <div class="side-enable-actions"><button class="mw-btn mw-btn--primary" type="button" data-side-enable-confirm>${escapeHtml(input.translate("workbench.side-view.enable-confirm"))}</button></div>
-      <p class="side-enable-error" role="alert" data-side-enable-error hidden></p></main>
-    <script>${UI_REQUEST_CLIENT_SCRIPT}${MICRO_INTERACTION_CLIENT_SCRIPT}${FEEDBACK_CLIENT_SCRIPT}${STATE_RING_CLIENT_SCRIPT}</script>
+      <p class="side-enable-error" role="alert" data-side-enable-error hidden></p></main>${renderAppearanceNotice(input.appearance)}
+    <script>${UI_REQUEST_CLIENT_SCRIPT}${MICRO_INTERACTION_CLIENT_SCRIPT}${FEEDBACK_CLIENT_SCRIPT}${STATE_RING_CLIENT_SCRIPT}${input.appearance ? DEVICE_PREFERENCES_CLIENT_SCRIPT : ""}</script>${appearanceClientTag(input.appearance)}
     <script>${homeToolKeysScript(homePluginKeys(directory))}${SIDE_ENABLE}(${space}, ${id});</script>`,
   });
 }
@@ -164,7 +166,10 @@ export function renderPluginDocumentShell(input: {
     + renderIconSprite() + renderPluginFrameSurface({
       id: input.plugin_id, title: input.title, hidden: false, pluginId: input.plugin_id, mount: input.mount, producer: input.producer, packaged: true,
     }, { query: input.query })
-    + '<script>' + UI_REQUEST_CLIENT_SCRIPT + MICRO_INTERACTION_CLIENT_SCRIPT + COPY_FEEDBACK_CLIENT_SCRIPT + FEEDBACK_CLIENT_SCRIPT + CRAFT_FINISH_CLIENT_SCRIPT + REFLOW_CLIENT_SCRIPT + STATE_RING_CLIENT_SCRIPT + '</script><script src="/assets/molis-work-plugin-frame.js"></script><script>'
+    + renderAppearanceNotice(input.appearance)
+    + '<script>' + UI_REQUEST_CLIENT_SCRIPT + MICRO_INTERACTION_CLIENT_SCRIPT + COPY_FEEDBACK_CLIENT_SCRIPT + FEEDBACK_CLIENT_SCRIPT + CRAFT_FINISH_CLIENT_SCRIPT + REFLOW_CLIENT_SCRIPT + STATE_RING_CLIENT_SCRIPT
+    + (input.appearance ? DEVICE_PREFERENCES_CLIENT_SCRIPT : "") + '</script>' + appearanceClientTag(input.appearance)
+    + '<script src="/assets/molis-work-plugin-frame.js"></script><script>'
     + PLUGIN_DOCUMENT + "(" + literal({ pack, project: input.project_id, route: input.route_prefix, page: input.page })
     + ", (" + UI_CLIENT_LIFECYCLE_FACTORY_SCRIPT + ")());</script></body></html>";
 }

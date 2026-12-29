@@ -15,12 +15,13 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
 import { ActionError, defineSubjectContextAction, subjectContext, type ActionCallContext, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
-import { installHostUiText, LocalHost } from "@molis-ai/molis-work-app-local-host";
-import { AssistantStore } from "@molis-ai/molis-work-app-local-host";
-import { AssistantService } from "@molis-ai/molis-work-app-local-host";
-import { assistantRoundActions } from "@molis-ai/molis-work-app-local-host";
-import { afterItsPage, checkLanding, landingMaterials } from "../apps/local-host/dist/assistant/assistant-external-sessions.js";
-import { MATERIAL_PART_UNITS } from "../apps/local-host/dist/assistant/assistant-external-sessions.js";
+import { installHostUiText } from "@molis-ai/molis-work-app-local-host";
+import { LocalHost } from "@molis-ai/molis-work-app-local-host/testing";
+import { AssistantStore } from "@molis-ai/molis-work-app-local-host/testing";
+import { AssistantService } from "@molis-ai/molis-work-app-local-host/testing";
+import { assistantRoundActions } from "@molis-ai/molis-work-app-local-host/testing";
+import { afterItsPage, checkLanding, landingMaterials } from "../horizontal/assistant/dist/assistant-external-sessions.js";
+import { MATERIAL_PART_UNITS } from "../horizontal/assistant/dist/assistant-external-sessions.js";
 import { roundMaterial, roundParts } from "./fixtures/round-parts.js";
 import { titleReply } from "./fixtures/background-calls.js";
 import { pagePack } from "./fixtures/page-text.js";
@@ -223,7 +224,7 @@ test("what the person does in the plugin settles what it made redundant: a sugge
     f.notes.set("n7", { text: "short by hand", version: 2 });
     view = await f.service.read(sent.work.work_id);
     assert.equal(view.cards[0]!.status, "stale");
-    assert.match(view.cards[0]!.outcome ? chinese(view.cards[0]!.outcome) : "", /你在原处改过「a long note」/);
+    assert.match(view.cards[0]!.outcome ? chinese(view.cards[0]!.outcome) : "", /「a long note」已更改/);
     const clicked = await f.service.offers.runCard(sent.work.work_id, view.cards[0]!.card_id, { revision: view.cards[0]!.revision });
     assert.equal(clicked.status, "stale");
     assert.deepEqual(f.notes.get("n7"), { text: "short by hand", version: 2 }, "the suggestion never ran over their edit");
@@ -397,7 +398,7 @@ test("decision 91 a landing keeps the selection, headings and object name whole 
     landing: { plugin_id: NOTES_PLUGIN_ID, object, position: "selection" as const, heading_path: headings, selected } };
   const landing = checkLanding(context).landing!;
   assert.deepEqual([landing.selected, landing.heading_path, landing.object.title], [selected, headings, title]);
-  const parts = await landingMaterials({ readReferences: async () => [{ label: title }] }, "project", { ...context, landing });
+  const parts = await landingMaterials({ readReferences: async () => [{ label: title }] }, "project", { ...context, landing }, () => ({}));
   assert.ok(parts.length > 1, "longer than one material: split");
   assert.ok(parts.every(part => part.text.length <= MATERIAL_PART_UNITS));
   const all = parts.map(part => part.text).join("");
@@ -405,12 +406,12 @@ test("decision 91 a landing keeps the selection, headings and object name whole 
   assert.deepEqual(JSON.parse(all.slice(0, split)), { source: "page", object: { label: title, kind: "note", id: "n1" },
     position: "selection", heading_path: headings });
   assert.equal(all.slice(split + 2), selected, "the parts joined hold the selection whole");
-  assert.deepEqual(await landingMaterials({ readReferences: async () => [null] }, "project", { ...context, landing }), []);
+  assert.deepEqual(await landingMaterials({ readReferences: async () => [null] }, "project", { ...context, landing }, () => ({})), []);
   // The saved object's words stay while it can be read; edits nobody saved, and a selection of no object, are lent to the round alone.
   assert.deepEqual([parts[0]!.quotes?.map(one => one.subject), parts[0]!.this_round_only], [[{ kind: "note", id: "n1" }], undefined]);
-  const [unsaved] = await landingMaterials({ readReferences: async () => [{ label: title }] }, "project", { ...context, landing, unsaved: true });
+  const [unsaved] = await landingMaterials({ readReferences: async () => [{ label: title }] }, "project", { ...context, landing, unsaved: true }, () => ({}));
   assert.deepEqual([unsaved!.this_round_only, unsaved!.quotes], [true, undefined]);
-  assert.deepEqual(afterItsPage({ source: context.source, selection: { text: "x" }, captured_at: context.captured_at }), { this_round_only: true });
+  assert.deepEqual(afterItsPage({ source: context.source, selection: { text: "x" }, captured_at: context.captured_at }, () => ({})), { this_round_only: true });
 });
 
 // 120-3: under each attachment the page says what the round's own record proves, and only once the round is over.

@@ -10,10 +10,11 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import { createFileSecretStore, createLazyFileSecretStore, openBaselineHomeSqlite, resetSecretStoreCache, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
 import { withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
-import { JUDGMENT_MODEL_SETTING, type JudgmentModelSelection } from "@molis-ai/molis-work-contracts/services/models";
+import { JUDGMENT_MODEL_SETTING, type ModelChoice } from "@molis-ai/molis-work-contracts/services/models";
 import { keepModelSetting } from "./fixtures/model-settings.js";
 import { CONNECTORS_BASELINE } from "@molis-ai/molis-work-service-connectors/testing";
 import { withFunctionsService } from "../apps/local-host/dist/judgment-rules-host.js";
@@ -193,13 +194,33 @@ test("lazy credentials preserve their Home and only unlock an existing credentia
     assert.deepEqual(calls(), ["find-generic-password"]);
   }, "exit 36"));
 
+test("an automatic writer refused the Keychain neither asks for it nor waits for the credential lock", { skip: process.platform !== "darwin" }, () =>
+  withKeychainFixture(({ home, root, calls, allow }) => {
+    allow();
+    const automatic = createLazyFileSecretStore(home, { keychain: "cached" });
+    const holder = new DatabaseSync(join(home, "security", "secrets.lock.sqlite"));
+    try {
+      holder.exec("BEGIN IMMEDIATE");
+      // With the lock held elsewhere, a refusal that took it first would say the database is locked, and only after five seconds.
+      assert.throws(() => automatic.get("fixture"), /explicit credential operation/u);
+      assert.throws(() => automatic.createIfAbsent("new", "value"), /explicit credential operation/u);
+      const fresh = createLazyFileSecretStore(join(root, "new-home"), { keychain: "cached" });
+      assert.throws(() => fresh.createIfAbsent("new", "value"), /explicit credential operation/u);
+      assert.equal(existsSync(join(root, "new-home")), false, "nothing is made in a Home without credentials");
+      holder.exec("ROLLBACK");
+    } finally { holder.close(); }
+    assert.deepEqual(calls(), []);
+    assert.equal(createLazyFileSecretStore(home).get("fixture"), "original credential");
+    assert.equal(automatic.get("fixture"), "original credential", "once the person's own operation has unlocked it, it is used");
+  }, "exit 36"));
+
 /** Which model judges is the person's own setting; saving it unlocks nothing. */
-function pickJudge(home: string, selection: JudgmentModelSelection) {
+function pickJudge(home: string, selection: ModelChoice) {
   keepModelSetting(home, JUDGMENT_MODEL_SETTING, selection);
 }
 
 test("QEA-88 Functions local reads work with locked Keychain across Host, HTTP and fresh MCP processes; invocation still requires credentials",
-  { skip: process.platform !== "darwin" }, () => withKeychainFixture(async ({ home, calls }) => {
+  { skip: process.platform !== "darwin" }, t => withKeychainFixture(async ({ home, calls }) => {
     const file = join(home, "security", "secrets.json");
     const sealed = JSON.parse(readFileSync(file, "utf8"));
     // The two services that can judge (124-3a): the default text model and TypeSafe. Both are saved without unlocking anything: each key
@@ -207,6 +228,8 @@ test("QEA-88 Functions local reads work with locked Keychain across Host, HTTP a
     let providerCalls = 0;
     const provider = createServer((_request, response) => { providerCalls++; response.writeHead(500); response.end(); });
     await new Promise<void>(resolve => provider.listen(0, "127.0.0.1", resolve));
+    // A failed child startup also has to release the listener, before the web Host even exists.
+    t.after(() => new Promise<void>(resolve => { provider.close(() => resolve()); provider.closeAllConnections(); }));
     const providerAddress = provider.address();
     assert.ok(providerAddress && typeof providerAddress === "object");
     const providerOrigin = `http://127.0.0.1:${providerAddress.port}`;
@@ -307,7 +330,6 @@ test("QEA-88 Functions local reads work with locked Keychain across Host, HTTP a
     } finally {
       if (server.listening) await new Promise<void>(resolve => server.close(() => resolve()));
       await actionHost.close();
-      await new Promise<void>(resolve => { provider.close(() => resolve()); provider.closeAllConnections(); });
       assert.deepEqual(calls(), ["find-generic-password"], "automatic flush does not add an unlock attempt after the real invocation refused");
     }
   }, "exit 36", true));

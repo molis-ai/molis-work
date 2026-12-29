@@ -3,7 +3,7 @@ import { UI_TRANSFER_LIMITS, type UiTransferLook, type UiTransferPoint, type UiT
 import { clipText, readTransferSource, type TransferSource } from "../transfer-snapshot.js";
 
 /**
- * Spatial transfer (`molisCraft.transfer`, specs/spatial-transfer §4.1): the thing that went lifts as it is, arcs toward where it
+ * Spatial transfer (`molisCraft.transfer`, specs/archive/spatial-transfer §4.1): the thing that went lifts as it is, arcs toward where it
  * went while it gathers into a small token, and the place catches it. Three phases on the compositor only (`translate`, `scale`,
  * `opacity`, and the paper's `clip-path`), on the arrival clock and the quint curve. The flight is a picture drawn above the
  * page: it never moves, hides or changes the source or the place (the source only dims for a moment, an animation of its own

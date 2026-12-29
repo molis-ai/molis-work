@@ -8,16 +8,51 @@ import { escapeHtml, icon, renderButton, renderSkeleton, t, type PluginIconName 
 
 const e = escapeHtml;
 /** One stop of the line: its dot, what stands beside it, and the key its movement is followed by. */
-const stop = (kind: string, key: string, dot: string, body: string) => `<div class="mt-stop" data-stop="${kind}" data-mt-key="${e(key)}"><i aria-hidden="true">${dot}</i><div>${body}</div></div>`;
+export const stop = (kind: string, key: string, dot: string, body: string, row: Linkable = {}) => `<div class="mt-stop" data-stop="${kind}" data-mt-key="${e(key)}"${pairOf(row)}><i aria-hidden="true">${dot}</i><div>${body}</div></div>`;
 const button = (label: string, attrs: Record<string, string>, variant: "primary" | "secondary" | "ghost" = "secondary", glyph?: PluginIconName) =>
   renderButton({ variant, size: "sm", label, attrs, ...(glyph ? { icon: glyph } : {}) });
 
+/**
+ * How two matters bear on each other, in one line of words at the end of the later one's row: pressed, both come to the front (`renderMatterScene`).
+ * `words`: what is said, with the name in it apart. `order`: that is which of the two goes first. `undo`: it was just put away.
+ */
+export interface MatterLinkView { readonly id: string; readonly words: readonly [before: string, name: string, after: string]; readonly order?: true; readonly undo?: true }
+/** A row that is one of the two, by its `matter_id`. `link`: the words, on both: the later one says them, and where there is no room at its end the first one does, under it. */
+export interface Linkable { readonly pair?: "first" | "later"; readonly matter_id?: string; readonly link?: MatterLinkView }
+const pairOf = ({ pair, matter_id = "" }: Linkable) => pair ? ` data-mt-pair="${pair}" data-mt-matter="${e(matter_id)}"` : "";
+/** Two threads that come together, where the rows themselves are not drawn together. */
+const THREADS = `<svg viewBox="0 0 40 20" aria-hidden="true">${[0, 1, 2, 3].map(at => `<path d="M1 ${3 + at * .6}C14 ${2 + at * 3} 20 ${14 - at * 2} 39 ${9.4 + at * .5}M1 ${17 - at * .6}C14 ${18 - at * 3} 20 ${6 + at * 2} 39 ${10.6 - at * .5}"/>`).join("")}</svg>`;
+export function renderMatterLink({ pair, link }: Linkable): string {
+  if (!pair || !link) return "";
+  const [before, name, after] = link.words, words = `${pair === "first" ? THREADS : ""}<span>${e(before)}${name ? `<b>${e(name)}</b>` : ""}${e(after)}</span>`, at = `class="mt-link" data-at="${pair}"`;
+  return link.undo ? `<span ${at} role="status">${words}<button type="button" data-mt-link-undo="${e(link.id)}">${e(t.text("workbench.mainline.undo"))}</button></span>` : `<button type="button" ${at} data-mt-link="${e(link.id)}" aria-expanded="false">${words}</button>`;
+}
+
+/** Two matters side by side over the page they are on, and across from them what it is about and what can be done. `mark`: what is said under a name. `says`: what the one that is `on` says; without an id, it is said whichever is. */
+export interface MatterSceneView {
+  readonly label: string;
+  readonly names: readonly { readonly id: string; readonly name: string; readonly mark: string; readonly on: boolean }[];
+  readonly caption: string;
+  readonly thing?: string;
+  readonly says: readonly { readonly id: string; readonly lines: readonly string[] }[];
+  readonly actions: string;
+}
+export const renderSceneChoice = (what: string, label: string): string => `<button class="mt-scene-choice" type="button" data-mt-scene="${what}">${e(label)}</button>`;
+export const renderSceneSays = (says: MatterSceneView["says"]): string => says.map(({ id, lines }) => `<div data-of="${e(id)}">${lines.map(line => `<p>${e(line)}</p>`).join("")}</div>`).join("");
+export const renderMatterScene = ({ names, caption, thing, says, actions }: MatterSceneView): string => names.map(one => `<button class="mt-scene-name" type="button" data-mt-scene-of="${e(one.id)}" tabindex="${one.on ? 0 : -1}" aria-pressed="${one.on}" aria-label="${e([one.name, one.mark].filter(Boolean).join(" · "))}"><span class="mt-scene-word">${e(one.name)}</span><small>${e(one.mark)}</small></button>`).join("")
+  + `<div class="mt-scene-side"><p>${e(caption)}</p>${thing === undefined ? "" : `<button class="mt-scene-thing" type="button" data-mt-scene="thing" aria-label="${e(t.text("workbench.matters.link-open", { thing }))}"><span>${e(thing)}</span>${icon("external")}</button>`}<div class="mt-scene-says" aria-live="polite">${renderSceneSays(says)}</div><div class="mt-scene-acts">${actions}</div></div>`
+  + renderButton({ variant: "ghost", size: "sm", icon: "x", iconOnly: true, label: t.text("common.control.close"), attrs: { "data-mt-scene": "close" } });
+
 export interface PathSourceView { readonly icon: PluginIconName; readonly plugin: string; readonly title: string }
 /** What stands before the person: why it is this one, the thing itself, how to answer it, and what goes on once it is answered. */
-export interface PathNowView {
+export interface PathNowView extends Linkable {
   readonly key: string;
+  /** The project it is in, where that is another one than the page's. */
+  readonly project?: string;
   readonly lead: string;
   readonly why: string;
+  readonly when?: string;
+  readonly menuTime?: string;
   readonly title: string;
   /** `just`: answered a moment ago, before the next one comes up. */
   readonly state: "now" | "just";
@@ -29,13 +64,16 @@ export interface PathNowView {
   /** The way on once the page it stands on is in front. */
   readonly there?: string;
   readonly canPutOff: boolean;
+  /** The subject to manage may be a whole matter, even when the title names just one step. */
+  readonly matter?: { readonly id: string; readonly title: string; readonly detail: string };
 }
-export interface PathRowView { readonly key: string; readonly title: string; readonly when?: string; readonly note?: string; readonly running?: boolean; readonly open?: boolean; readonly inside?: string }
+/** `of`: the matter it is in, for one that is drawn together with another and shows something else of itself; or the project, for one of another project. */
+export interface PathRowView extends Linkable { readonly menuTime?: string; readonly itemId?: string; readonly key: string; readonly title: string; readonly when?: string; readonly of?: string; readonly note?: string; readonly running?: boolean; readonly open?: boolean; readonly inside?: string }
 export interface PathView {
   /** What happened, the latest last, so it stands right above what is before the person; `earlierMore`: there is more before it. */
-  readonly earlier: readonly { readonly key: string; readonly when: string; readonly title: string }[];
+  readonly earlier: readonly { readonly itemId?: string; readonly key: string; readonly when: string; readonly title: string }[];
   readonly earlierMore: boolean;
-  readonly settled: readonly { readonly key: string; readonly title: string; readonly undo: boolean }[];
+  readonly settled: readonly { readonly itemId?: string; readonly key: string; readonly title: string; readonly undo: boolean }[];
   readonly now?: PathNowView;
   readonly next: readonly PathRowView[];
   /** Said when nothing is left for the person: what comes to them next. */
@@ -46,33 +84,77 @@ export interface PathView {
   readonly idle: readonly PathRowView[];
 }
 
-function renderNow(view: PathNowView): string {
-  const just = view.state === "just";
+const matterMenu = (id: string, title: string) => renderButton({ variant: "ghost", size: "sm", icon: "more", iconOnly: true,
+  label: t.text("workbench.matters.more-named", { name: title }), attrs: { "data-mt-menu": id, "aria-haspopup": "menu", "aria-expanded": "false" } });
+
+function renderNow(view: PathNowView, preview: boolean): string {
+  const just = view.state === "just", when = preview ? view.when : view.menuTime ?? view.when;
+  const title = preview && view.matter && !just
+    ? `<button type="button" ${refAttrs(view.matter.id)}><span>${e(view.title)}</span>${paperclip()}</button>`
+    : e(view.title);
   return stop(just ? "just" : "now", view.key, just ? icon("check") : "",
-    `<div class="mt-lead"><b>${e(view.lead)}</b><span>${e(view.why)}</span>${view.canPutOff && !just ? button(t.text("workbench.matters.put-off"), { "data-mt-off": view.key, "aria-haspopup": "menu", "aria-expanded": "false" }, "ghost", "clock") : ""}</div>`
-    + `<h2 class="mt-title" data-mt-text tabindex="-1">${e(view.title)}</h2>${view.body ? `<div class="mt-body">${view.body}</div>` : ""}`
-    + (view.source && !just ? `<button class="mt-source" type="button" data-mt-go="${e(view.key)}">${icon(view.source.icon)}<b>${e(view.source.plugin)}</b><span>${e(view.source.title)}</span>${icon("chevron-right")}</button>` : "")
+    (view.lead || view.why || when || view.canPutOff ? `<div class="mt-lead"><b>${e(view.lead)}</b><span>${view.project ? `<b>${e(view.project)}</b>${view.why ? " · " : ""}` : ""}${e(view.why)}</span>${when ? `<time>${e(when)}</time>` : ""}${view.canPutOff && !just ? button(t.text("workbench.matters.put-off"), { "data-mt-off": view.key, "aria-label": t.text("workbench.matters.put-off"), title: t.text("workbench.matters.put-off"), "aria-haspopup": "menu", "aria-expanded": "false" }, "ghost", "clock") : ""}</div>` : "")
+    + `<div class="mt-heading"><h2 class="mt-title" data-mt-text tabindex="-1">${title}</h2>${view.matter ? matterMenu(view.matter.id, view.matter.title) : ""}</div>${view.body ? `<div class="mt-body">${view.body}</div>` : ""}`
+    + (view.source && !just && (preview || !view.actions) ? `<button class="mt-source" type="button" data-mt-go="${e(view.key)}">${icon(view.source.icon)}<b>${e(view.source.plugin)}</b><span>${e(view.source.title)}</span>${icon("chevron-right")}</button>` : "")
     + (view.actions ? `<div class="mt-acts">${view.actions}</div>` : "")
-    + (view.after?.rows.length ? `<div class="mt-after"><small>${e(view.after.lead)}</small><ul>${view.after.rows.map((row, at) => `<li style="--at:${at}">${e(row)}</li>`).join("")}</ul></div>` : ""));
+    + (view.after?.rows.length && (preview || just) ? `<div class="mt-after"><small>${e(view.after.lead)}</small><ul>${view.after.rows.map((row, at) => `<li style="--at:${at}">${e(row)}</li>`).join("")}</ul></div>` : "") + renderMatterLink(view) + (view.matter?.detail ?? ""), view);
 }
 
-const rowBody = (row: PathRowView, attrs: string, hint = "") => `<button class="mt-row" type="button" ${attrs}>${row.when === undefined ? "" : `<time>${e(row.when)}</time>`}`
-  + `<span data-mt-text>${e(row.title)}</span><small>${e(row.note ?? hint)}</small></button>${row.inside ?? ""}`;
+/** What a matter has to do with the others, at the end of what is in it. `link`: pressed, the two come to the front; else the other matter opens. `note`: why there may be less than there is. */
+export interface MatterKinView { readonly rows: readonly { readonly id: string; readonly words: string; readonly kind: string; readonly link?: string; readonly unlink?: string }[]; readonly note?: { readonly words: string; readonly action: string } }
+export const renderMatterKin = ({ rows, note }: MatterKinView): string => rows.length || note ? `<small>${e(t.text("workbench.matters.rel-with"))}</small>`
+  + rows.map(row => `<div class="mt-thing"><button type="button" ${row.link ? `data-mt-link="${e(row.link)}"` : `data-mt-other="${e(row.id)}"`}><span>${e(row.words)}</span><b>${e(row.kind)}</b></button>${row.unlink ? renderButton({ variant: "ghost", size: "sm", icon: "x", iconOnly: true, label: t.text("workbench.matters.link-unset"), attrs: { "data-mt-unlink": row.unlink } }) : ""}</div>`).join("")
+  + (note ? `<p class="mt-kin-note"><span>${e(note.words)}</span>${note.action}</p>` : "") : "";
+
+const refAttrs = (id: string) => `data-mt-refs="${e(id)}" aria-expanded="false" aria-controls="mt-contents" aria-description="${e(t.text("workbench.mainline.view-contents"))}"`;
+const paperclip = () => `<span class="mt-clip" aria-hidden="true">${icon("paperclip")}</span>`;
+
+function rowBody(row: PathRowView, attrs: string, hint = "", line = false) {
+  const when = row.when === undefined ? "" : `<time>${e(row.when)}</time>`;
+  const title = `<span data-mt-text>${e(row.title)}</span>${row.of ? `<span class="mt-of">${e(row.of)}</span>` : ""}`, after = renderMatterLink(row) + (row.inside ?? "");
+  if (!line || !row.itemId) return `<button class="mt-row" type="button" ${attrs}>${when}${title}<small>${e(row.note ?? hint)}</small></button>${after}`;
+  const action = hint || t.text("workbench.matters.go-look");
+  return `<div class="mt-ref-line"><button class="mt-row" type="button" ${refAttrs(row.itemId)}>${when}${title}${row.note ? `<small>${e(row.note)}</small>` : ""}${paperclip()}</button>`
+    + `<button type="button" class="mt-step-action" ${attrs} aria-label="${e(action)} · ${e(row.title)}" title="${e(action)}">${hint ? e(hint) : icon("chevron-right")}</button></div>${after}`;
+}
+
+/** Keep the line in reading order as one step expands. The page and directory keep their own fuller labels. */
+export function renderMenuPath(view: PathView, order: ReadonlyMap<string, number>, personal: boolean): string {
+  const rows: { key: string; html: string }[] = [];
+  const add = (row: PathRowView, kind: string, key: string, attr: string) => {
+    const time = row.menuTime ? `<time>${e(row.menuTime)}</time>` : "";
+    const pick = `<button class="mt-row" type="button" ${attr}="${e(row.key)}" aria-expanded="false">${time}<span data-mt-text>${e(row.title)}</span>${personal && row.of ? `<span class="mt-of">${e(row.of)}</span>` : ""}</button>`;
+    rows.push({ key, html: stop(kind, key, "", pick + renderMatterLink(row), row) });
+  };
+  if (view.now) rows.push({ key: view.now.key, html: renderNow(view.now, false) });
+  view.next.forEach((row, i) => add(row, i ? "far" : "next", row.key, "data-mt-preview"));
+  for (const row of view.ahead) add(row, row.running ? "running" : "ahead", "ahead:" + row.key, "data-mt-ahead");
+  for (const row of [...view.resting, ...view.idle]) add(row, "idle", "idle:" + row.key, "data-mt-start");
+  if (order.size && view.now?.state === "now" && order.has(view.now.key)) {
+    rows.sort((a, b) => (order.get(a.key) ?? order.size) - (order.get(b.key) ?? order.size));
+  }
+  const settled = view.settled.map(row => stop("done", row.key, icon("check"), `<span data-mt-text>${e(row.title)}</span>${row.undo ? button(t.text("workbench.mainline.undo"), { "data-mt-undo": row.key }, "ghost") : ""}`)).join("");
+  const empty = !rows.length && !settled;
+  const record = empty ? button(t.text("workbench.jot.label"), { "data-bar-menu": "jot" }, "secondary", "edit") : "";
+  const clear = view.now ? "" : stop("clear", "clear", icon("check"), `<h2 class="mt-title" data-mt-text tabindex="-1">${e(t.text("workbench.matters.clear"))}</h2>${record}`);
+  return `<div class="mt-line"${!settled && (empty || rows.length === 1 && view.now) ? " data-solo" : ""}>${settled}${clear}${rows.map(row => row.html).join("")}</div>`;
+}
 
 const QUIET = { resting: "workbench.matters.resting", idle: "workbench.matters.idle" } as const;
 /** The line as a page: what is behind, the one thing before the person, what follows, where it ends, and what comes by itself. */
 export function renderPath(view: PathView): string {
+  const past = (row: PathRowView) => row.itemId ? `<button class="mt-row mt-past" type="button" ${refAttrs(row.itemId)}><span data-mt-text>${e(row.title)}</span>${paperclip()}</button>` : `<span data-mt-text>${e(row.title)}</span>`;
   const head = (key: string, words: string) => stop("head", key, "", `<small data-mt-text>${e(words)}</small>`);
   // Both hold nothing for anyone to do now; which of them was ever begun is what the person wants to tell apart.
-  const quiet = (key: keyof typeof QUIET, rows: readonly PathRowView[], hint: string) => rows.length ? head(key, t.text(QUIET[key])) + rows.map(row => stop("idle", "idle:" + row.key, "", rowBody(row, `data-mt-start="${e(row.key)}"`, hint))).join("") : "";
+  const quiet = (key: keyof typeof QUIET, rows: readonly PathRowView[], hint: string) => rows.length ? head(key, t.text(QUIET[key])) + rows.map(row => stop("idle", "idle:" + row.key, "", rowBody(row, `data-mt-start="${e(row.key)}"`, hint, true), row)).join("") : "";
   return `<div class="mt-line">`
     + (view.earlierMore ? stop("old", "old", "", button(t.text("workbench.matters.earlier"), { "data-mt-earlier": "" }, "ghost")) : "")
-    + view.earlier.map(row => stop("old", "old:" + row.key, "", `<time>${e(row.when)}</time><span>${e(row.title)}</span>`)).join("")
-    + view.settled.map(row => stop("done", row.key, icon("check"), `<span data-mt-text>${e(row.title)}</span>${row.undo ? button(t.text("workbench.mainline.undo"), { "data-mt-undo": row.key }, "ghost") : ""}`)).join("")
-    + (view.now ? renderNow(view.now) : stop("clear", "clear", icon("check"), `<h2 class="mt-title" data-mt-text tabindex="-1">${e(t.text("workbench.matters.clear"))}</h2>${view.clear ? `<p class="mt-clear">${e(view.clear)}</p>` : ""}`))
-    + view.next.map((row, at) => stop(at ? "far" : "next", row.key, "", rowBody(row, `data-mt-first="${e(row.key)}"`, t.text("workbench.matters.do-first")))).join("")
+    + view.earlier.map(row => stop("old", "old:" + row.key, "", `<time>${e(row.when)}</time>${past(row)}`)).join("")
+    + view.settled.map(row => stop("done", row.key, icon("check"), `${past(row)}${row.undo ? button(t.text("workbench.mainline.undo"), { "data-mt-undo": row.key }, "ghost") : ""}`)).join("")
+    + (view.now ? renderNow(view.now, true) : stop("clear", "clear", icon("check"), `<h2 class="mt-title" data-mt-text tabindex="-1">${e(t.text("workbench.matters.clear"))}</h2>${view.clear ? `<p class="mt-clear">${e(view.clear)}</p>` : ""}`))
+    + view.next.map((row, at) => stop(at ? "far" : "next", row.key, "", rowBody(row, `data-mt-first="${e(row.key)}"`, t.text("workbench.matters.do-first"), true), row)).join("")
     + (view.now ? stop("end", "end", icon("flag"), `<span data-mt-text>${e(t.text("workbench.matters.end"))}</span>`) : "")
-    + (view.ahead.length ? head("ahead", t.text("workbench.matters.ahead")) + view.ahead.map(row => stop(row.running ? "running" : "ahead", "ahead:" + row.key, "", rowBody(row, `data-mt-ahead="${e(row.key)}" aria-expanded="${row.open === true}"`))).join("") : "")
+    + (view.ahead.length ? head("ahead", t.text("workbench.matters.ahead")) + view.ahead.map(row => stop(row.running ? "running" : "ahead", "ahead:" + row.key, "", rowBody(row, `data-mt-ahead="${e(row.key)}" aria-expanded="${row.open === true}"`, "", true), row)).join("") : "")
     + quiet("resting", view.resting, t.text("workbench.matters.carry-on")) + quiet("idle", view.idle, t.text("workbench.matters.start-this"))
     + `</div>`;
 }
@@ -87,38 +169,58 @@ export function renderPathRail(view: Pick<PathView, "settled" | "now" | "next">,
   const stage = !now ? stop("clear", "clear", icon("check"), `<b class="mt-title" data-mt-text>${e(t.text("workbench.matters.clear"))}</b><p>${e(t.text("workbench.matters.rest-comes"))}</p>${button(t.text("workbench.matters.leave"), { "data-mt-leave": "" })}`)
     : stop(just ? "just" : "now", now.key, just ? icon("check") : "", `<button class="mt-title" type="button" data-mt-text data-mt-go="${e(now.key)}">${e(now.title)}</button>`
       + (just ? "" : `<p>${e(here && now.body ? t.text("workbench.matters.decide-there") : now.why)}</p>`)
-      + (just ? now.actions : here ? now.body ? "" : now.there ?? now.actions : button(t.text("workbench.matters.back-to-this"), { "data-mt-go": now.key })));
+      + (just ? now.actions : here ? now.body ? "" : now.there ?? now.actions : button(t.text("workbench.matters.back-to-this"), { "data-mt-back": now.key })));
   return head + `<div class="mt-line mt-rail">${view.settled.map(row => stop("done", row.key, icon("check"), `<span data-mt-text title="${e(row.title)}">${e(row.title)}</span>`)).join("")}${stage}`
-    + view.next.map((row, at) => stop(at ? "far" : "next", row.key, "", rowBody(row, `data-mt-first="${e(row.key)}"`))).join("")
+    + view.next.map(({ key, title }, at) => stop(at ? "far" : "next", key, "", rowBody({ key, title }, `data-mt-first="${e(key)}"`))).join("")
     + (now ? stop("end", "end", icon("flag"), `<span data-mt-text>${e(t.text("workbench.matters.end-short"))}</span>`) : "") + `</div>`;
 }
 
 /** Where the column has no room: the step in hand as one line over the page. */
 export const renderPathStrip = (now: PathNowView | undefined, here: boolean): string => `<div class="mt-strip" data-stop="${now ? now.state : "clear"}"><i aria-hidden="true">${now?.state === "now" ? "" : icon("check")}</i>`
   + `<button class="mt-title" type="button" data-mt-text ${now ? `data-mt-go="${e(now.key)}"` : "data-mt-wide"}>${e(now?.title ?? t.text("workbench.matters.clear"))}</button>`
-  + (!now ? button(t.text("workbench.matters.leave"), { "data-mt-leave": "" }) : now.state === "just" ? now.actions : here ? now.body ? "" : now.there ?? now.actions : button(t.text("workbench.matters.back-to-this"), { "data-mt-go": now.key }))
+  + (!now ? button(t.text("workbench.matters.leave"), { "data-mt-leave": "" }) : now.state === "just" ? now.actions : here ? now.body ? "" : now.there ?? now.actions : button(t.text("workbench.matters.back-to-this"), { "data-mt-back": now.key }))
   + renderButton({ variant: "ghost", size: "sm", icon: "maximize", iconOnly: true, label: t.text("workbench.matters.whole-line"), attrs: { "data-mt-wide": "" } }) + `</div>`;
 
 export interface MatterThingView { readonly key: string; readonly title: string; readonly plugin: string; readonly gone: boolean; readonly removable: boolean }
-/** What a matter holds, each with the plugin it is worked on in. */
-export function renderMatterThings(id: string, things: readonly MatterThingView[] | undefined): string {
-  if (!things) return `<div class="mt-inside">${renderSkeleton()}</div>`;
-  return `<div class="mt-inside">${things.length ? `<small>${e(t.text("workbench.matters.where"))}</small>` + things.map(one => `<div class="mt-thing"${one.gone ? " data-gone" : ""}>`
-    + `<button type="button" ${one.gone ? "disabled" : ""} data-mt-thing="${e(one.key)}" data-mt-of="${e(id)}"><span>${e(one.title)}</span><b>${e(one.plugin)}</b></button>`
-    + (one.removable ? renderButton({ variant: "ghost", size: "sm", icon: "x", iconOnly: true, label: t.text("workbench.matters.take-out"), attrs: { "data-mt-out": one.key, "data-mt-of": id } }) : "") + `</div>`).join("")
-    : `<p>${e(t.text("workbench.matters.nothing-inside"))}</p>`}<div class="mt-inside-acts">${button(t.text("workbench.mainline.add-things"), { "data-mt-put": id }, "ghost", "plus")}${button(t.text("workbench.matters.ask-assistant"), { "data-mt-ask": id }, "ghost", "sparkles")}</div></div>`;
+export interface MatterProgressView {
+  readonly id: string; readonly title: string; readonly when: string; readonly state: string; readonly canOpen: boolean;
 }
 
-/** The ways to begin a matter that has only a name. What is made goes into it. */
-export const renderMatterStart = (id: string, ways: readonly { readonly key: string; readonly label: string; readonly icon: PluginIconName }[]): string =>
-  `<div class="mt-ways">${button(t.text("workbench.matters.assistant-does"), { "data-mt-way": "assistant", "data-mt-of": id }, "primary", "sparkles")}${ways.map(way => button(way.label, { "data-mt-way": way.key, "data-mt-of": id }, "secondary", way.icon)).join("")}</div>`;
+const addMaterial = (id: string) => button(t.text("workbench.matters.add-material"), { "data-mt-put": id }, "ghost", "plus");
+export const renderMatterStart = (id: string): string =>
+  `<div class="mt-ways">${button(t.text("workbench.mainline.start-with-assistant"), { "data-mt-ask": id }, "primary", "sparkles")}${addMaterial(id)}</div>`;
+
+function progressRow(row: MatterProgressView, id: string): string {
+  const body = `<time>${e(row.when)}</time><span>${e(row.title)}</span><small>${e(row.state)}</small>`;
+  return row.canOpen ? `<button class="mt-progress" type="button" data-mt-progress="${e(row.id)}" data-mt-of="${e(id)}">${body}</button>` : `<div class="mt-progress">${body}</div>`;
+}
+
+/** The same detail follows a step on the line and a name in the list. Only an actual empty read offers the two ways to start. `kin`: what the matter has to do with the others (`renderMatterKin`). */
+export function renderMatterThings(id: string, things: readonly MatterThingView[] | undefined, progress: readonly MatterProgressView[] = [],
+  options: { expanded?: boolean; failed?: boolean; hasStep?: boolean; kin?: string } = {}): string {
+  const { expanded, failed, hasStep, kin = "" } = options;
+  const empty = things?.length === 0 && !progress.length && !failed;
+  if (empty && !hasStep) return renderMatterStart(id) + (kin && `<div class="mt-inside">${kin}</div>`);
+  const summary = things && !failed && !empty
+    ? [progress.length ? t.text("workbench.matters.progress-count", { n: progress.length }) : "",
+      things.length ? t.text("workbench.matters.material-count", { n: things.length }) : ""].filter(Boolean).join(" · ")
+    : t.text("workbench.matters.details");
+  const fold = expanded === undefined ? "" : button(summary, { "data-mt-details": id, "aria-expanded": String(expanded), "aria-label": summary, title: summary }, "ghost", expanded ? "chevron-down" : "chevron-right");
+  if (expanded === false) return fold;
+  const content = failed ? `<div role="alert">${e(t.text("workbench.matters.read-failed"))} ${button(t.text("common.control.retry"), { "data-mt-reload": id })}</div>`
+    : !things ? renderSkeleton() : things.map(one => `<div class="mt-thing"${one.gone ? " data-gone" : ""}>`
+      + `<button type="button" ${one.gone ? "disabled" : ""} data-mt-thing="${e(one.key)}" data-mt-of="${e(id)}"><span>${e(one.title)}</span><b>${e(one.plugin)}</b></button>`
+      + (one.removable ? renderButton({ variant: "ghost", size: "sm", icon: "x", iconOnly: true, label: t.text("workbench.matters.take-out"), attrs: { "data-mt-out": one.key, "data-mt-of": id } }) : "") + `</div>`).join("");
+  return fold + `<div class="mt-inside">${progress.map(row => progressRow(row, id)).join("")}${content}${kin}`
+    + (things && !failed ? `<div class="mt-inside-acts">${addMaterial(id)}${hasStep ? "" : button(t.text("workbench.matters.ask-assistant"), { "data-mt-ask": id }, "ghost", "sparkles")}</div>` : "") + `</div>`;
+}
 
 /** Asked before anything is made that stands on a day. */
 export const renderMatterDay = (id: string, kind: string, days: readonly { readonly date: string; readonly label: string }[], optional: boolean): string =>
   `<div class="mt-day" role="group" aria-label="${e(t.text("workbench.matters.which-day"))}"><span>${e(t.text("workbench.matters.which-day"))}</span>${days.map(day => button(day.label, { "data-mt-day": day.date, "data-mt-kind": kind, "data-mt-of": id })).join("")}`
   + `<input class="mw-input" type="date" data-mw-date data-mt-day-other data-mt-kind="${e(kind)}" data-mt-of="${e(id)}" aria-label="${e(t.text("workbench.matters.other-day"))}">${optional ? button(t.text("workbench.matters.no-day"), { "data-mt-day": "", "data-mt-kind": kind, "data-mt-of": id }, "ghost") : ""}</div>`;
 
-export interface MatterRowView {
+export interface MatterRowView extends Linkable {
   readonly id: string; readonly title: string; readonly gone: boolean; readonly pinned: boolean; readonly state: "you" | "running" | "";
   readonly note: string; readonly meta: string; readonly kind: string; readonly open: boolean; readonly selected?: boolean; readonly under?: string;
 }
@@ -128,9 +230,10 @@ function renderMatterRow(row: MatterRowView, movable: boolean): string {
   const mark = row.selected === undefined
     ? `<button class="mt-tick" type="button" data-mt-done="${e(row.id)}" aria-label="${e(t.text("workbench.matters.done-named", { name: row.title }))}"><i data-state="${row.state}"></i>${icon("check")}</button>`
     : `<label class="mt-tick"><input type="checkbox" data-mt-select="${e(row.id)}"${row.selected ? " checked" : ""} aria-label="${e(t.text("workbench.mainline.select-item", { name: row.title }))}"></label>`;
-  return `<div class="mt-item" role="listitem" data-mt-item="${e(row.id)}" data-mt-key="${e(row.id)}"${row.open ? " data-open" : ""}${row.gone ? " data-gone" : ""}${movable ? ` draggable="true"` : ""}><div class="mt-item-head">${mark}`
-    + `<button class="mt-item-name" type="button" data-mt-open="${e(row.id)}" aria-expanded="${row.open}"><span title="${e(row.title)}">${e(row.title)}</span>${row.pinned ? icon("pin") : ""}<small>${e(row.note)}</small><em>${e([row.kind, row.meta].filter(Boolean).join(" · "))}</em></button>`
-    + renderButton({ variant: "ghost", size: "sm", icon: "more", iconOnly: true, label: t.text("workbench.matters.more-named", { name: row.title }), attrs: { "data-mt-menu": row.id, "aria-haspopup": "menu", "aria-expanded": "false" } }) + `</div>${row.under ?? ""}</div>`;
+  return `<div class="mt-item" role="listitem" data-mt-item="${e(row.id)}" data-mt-key="${e(row.id)}"${pairOf(row)}${row.open ? " data-open" : ""}${row.gone ? " data-gone" : ""}${movable ? ` draggable="true"` : ""}><div class="mt-item-head">${mark}`
+    + `<button class="mt-item-name" type="button" data-mt-open="${e(row.id)}" aria-expanded="${row.open}"><span title="${e(row.title)}">${e(row.title)}</span>${row.pinned ? icon("pin") : ""}<small>${e(row.note)}</small><em class="mt-item-meta">${e([row.kind, row.meta].filter(Boolean).join(" · "))}</em></button>${row.pair === "later" ? renderMatterLink(row) : ""}`
+    + (row.gone || row.selected !== undefined ? "" : `<button class="mt-list-ref" type="button" ${refAttrs(row.id)} aria-label="${e(t.text("workbench.mainline.contents-title"))}">${paperclip()}</button>`)
+    + matterMenu(row.id, row.title) + `</div>${row.pair === "first" ? renderMatterLink(row) : ""}${row.under ?? ""}</div>`;
 }
 
 const nameForm = (what: string, value: string, label: string) => `<form class="mt-name" data-mt-name="${e(what)}"><input class="mw-input" type="text" value="${e(value)}" aria-label="${e(label)}" placeholder="${e(label)}" required></form>`;
@@ -147,15 +250,47 @@ export function renderMatterList(groups: readonly MatterGroupView[], done: { rea
       + (done.open ? done.rows.map(row => `<div class="mt-item" role="listitem" data-past><div class="mt-item-head"><span class="mt-tick"><i data-state="done"></i></span><span class="mt-item-name"><span>${e(row.title)}</span></span>${renderButton({ variant: "ghost", size: "sm", icon: "undo", iconOnly: true, label: t.text("workbench.mainline.restore-item"), attrs: { "data-mt-restore": row.id } })}</div></div>`).join("") : "") + `</div></section>` : "");
 }
 
+/** Another project's matters, to be looked at: pressed, one opens in its project. `notes`: why there may be less, or how old it is. */
+export interface AwayRowView { readonly key: string; readonly title: string; readonly note: string; readonly state: MatterRowView["state"]; readonly meta: string }
+export interface AwayGroupView { readonly id: string; readonly name: string; readonly rows: readonly AwayRowView[]; readonly notes: readonly string[] }
+const awayNotes = (notes: readonly string[]) => notes.map(words => `<p class="mt-away-note">${e(words)}</p>`).join("");
+export const renderAwayGroups = (groups: readonly AwayGroupView[]): string => groups.map(group => `<section class="mt-group" data-mt-project="${e(group.id)}"><h2><span>${e(group.name)}</span></h2><div role="list">`
+  + group.rows.map(row => `<div class="mt-item" role="listitem" data-mt-key="${e(row.key)}"><div class="mt-item-head"><span class="mt-tick">${row.state ? `<i data-state="${row.state}"></i>` : ""}</span>`
+    + `<button class="mt-item-name" type="button" data-mt-go="${e(row.key)}" aria-label="${e([t.text("workbench.matters.away-go", { project: group.name }), row.title, row.note, row.meta].filter(Boolean).join(" · "))}"><span title="${e(row.title)}">${e(row.title)}</span><small>${e(row.note)}</small><em class="mt-item-meta">${e(row.meta)}</em></button></div></div>`).join("")
+  + awayNotes(group.notes) + `</div></section>`).join("");
+/** The end of either face in the personal space: which projects are on it, and the way to choose them. */
+export const renderAwayFoot = (joined: string, notes: readonly string[]): string => `${awayNotes(notes)}<div class="mt-away">${joined ? `<span>${e(joined)}</span>` : ""}<button type="button" data-mt-away aria-expanded="false">${e(t.text(joined ? "workbench.matters.away-change" : "workbench.matters.away-open"))}</button></div>`;
+
+/** The projects at the front of the page: their names, and across from them what the one looked at has now and what joining it means. */
+export interface AwaySceneView {
+  readonly names: readonly { readonly id: string; readonly name: string; readonly mark: string; readonly on: boolean; readonly joined: boolean }[];
+  readonly says: readonly { readonly id: string; readonly caption: string; readonly first: string; readonly lines: readonly string[] }[];
+  readonly actions: string;
+}
+export const renderAwayMark = ({ mark, joined }: Pick<AwaySceneView["names"][number], "mark" | "joined">): string => (joined ? icon("check") : "") + e(mark);
+export const renderAwaySays = (says: AwaySceneView["says"]): string => says.map(({ id, caption, first, lines }) => `<div data-of="${e(id)}">${caption ? `<small>${e(caption)}</small>` : ""}${first ? `<strong>${e(first)}</strong>` : ""}${lines.map(line => `<p>${e(line)}</p>`).join("")}</div>`).join("");
+export const renderAwayScene = ({ names, says, actions }: AwaySceneView): string => `<div class="mt-scene-names">${names.map(one => `<button class="mt-scene-name" type="button" data-mt-scene-of="${e(one.id)}" tabindex="${one.on ? 0 : -1}" aria-pressed="${one.on}" aria-label="${e(`${one.name} · ${one.mark}`)}"${one.joined ? " data-joined" : ""}><span class="mt-scene-word">${e(one.name)}</span><small>${renderAwayMark(one)}</small></button>`).join("")}</div>`
+  + `<div class="mt-scene-side"><div class="mt-scene-says" aria-live="polite">${renderAwaySays(says)}</div><div class="mt-scene-acts">${actions}</div></div>`
+  + renderButton({ variant: "ghost", size: "sm", icon: "x", iconOnly: true, label: t.text("common.control.close"), attrs: { "data-mt-scene": "close" } });
+
 /** The top of the page, which stays where it is: the day, a way to note a matter, and the two faces. */
-export function renderMattersHead(view: "line" | "all", day: string, arranged: string | null): string {
+export function renderMattersHead(view: "line" | "all", day: string, arranged: string | null, draft?: string): string {
+  const jotting = draft !== undefined;
   const face = (key: "line" | "all", words: string) => `<button type="button" data-mt-face="${key}" aria-pressed="${view === key}">${e(words)}</button>`;
-  return `<header class="mt-head"><h1>${e(t.text("workbench.matters.today"))}<span>${e(day)}</span></h1>${button(t.text("workbench.matters.add"), { "data-mt-jot": "", "aria-haspopup": "dialog", "aria-expanded": "false" }, "ghost", "plus")}<span class="mt-gap"></span>`
+  return `<header class="mt-head"><h1>${e(t.text("workbench.matters.today"))}<span>${e(day)}</span></h1>${button(t.text("workbench.matters.add"), { "data-mt-jot": "", "aria-expanded": String(jotting) }, "ghost", "plus")}<span class="mt-gap"></span>`
     + (arranged === null ? "" : button(arranged, { "data-mt-arrange": "", "aria-haspopup": "menu", "aria-expanded": "false" }, "ghost", "chevron-down"))
-    + `<div class="mw-toggle-group" role="group">${face("line", t.text("workbench.matters.in-order"))}${face("all", t.text("workbench.matters.all"))}</div></header>`;
+    + `<div class="mw-toggle-group" role="group">${face("line", t.text("workbench.matters.in-order"))}${face("all", t.text("workbench.matters.all"))}</div></header>`
+    + (jotting ? `<form class="mt-inline" data-mt-name="jot"><input class="mw-input" type="text" autocomplete="off" value="${e(draft)}" aria-label="${e(t.text("workbench.matters.add"))}" placeholder="${e(t.text("workbench.matters.add-placeholder"))}" required>`
+      + renderButton({ type: "submit", variant: "primary", size: "sm", label: t.text("common.control.save") })
+      + button(t.text("common.control.cancel"), { "data-mt-cancel-jot": "" }, "ghost") + "</form>" : "");
 }
 export const renderMattersLoading = (): string => `<div class="mt-wait" role="status" aria-label="${e(t.text("workbench.matters.loading"))}">${renderSkeleton()}${renderSkeleton()}${renderSkeleton()}</div>`;
 export const renderMattersFailed = (): string => `<div class="mt-empty" role="alert"><p>${e(t.text("workbench.matters.failed"))}</p>${button(t.text("common.control.retry"), { "data-mt-retry": "" })}</div>`;
-export const renderMattersEmpty = (): string => `<div class="mt-empty"><p>${e(t.text("workbench.matters.empty"))}</p>${nameForm("item", "", t.text("workbench.matters.add-placeholder"))}</div>`;
+export const renderMattersEmpty = (draft = "", foot = ""): string => `<div class="mt-empty"><p>${e(t.text("workbench.matters.empty"))}</p>${nameForm("item", draft, t.text("workbench.matters.add-placeholder"))}${foot}</div>`;
 export const renderMatterJot = (): string => `<form class="mt-jot" data-mt-name="jot"><input class="mw-input" type="text" autocomplete="off" aria-label="${e(t.text("workbench.matters.add"))}" placeholder="${e(t.text("workbench.matters.add-placeholder"))}" required><p>${e(t.text("workbench.matters.add-hint"))}</p></form>`;
-export const renderMatterRename = (id: string, name: string): string => nameForm("rename:" + id, name, t.text("workbench.mainline.rename-item"));
+export function renderMatterEdit(type: "rename" | "ask", id: string, name: string): string {
+  const prompt = t.text(type === "ask" ? "workbench.matters.ask-prompt" : "workbench.mainline.rename-item");
+  return `<form class="mt-inline" data-mt-name="${type}:${e(id)}"><input class="mw-input" type="text" autocomplete="off" value="${e(name)}" aria-label="${e(prompt)}" placeholder="${e(prompt)}" required>`
+    + renderButton({ type: "submit", variant: "primary", size: "sm", label: t.text(type === "ask" ? "workbench.matters.ask-assistant" : "common.control.save") })
+    + button(t.text("common.control.cancel"), { "data-mt-cancel-edit": id }, "ghost") + "</form>";
+}

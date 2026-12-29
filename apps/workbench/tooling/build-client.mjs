@@ -1,8 +1,10 @@
 import { execFileSync } from "node:child_process";
-import { readFileSync, writeFileSync } from "node:fs";
-import { dirname } from "node:path";
+import { mkdtempDisposableSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
+import blockBridgeSource from "../src/browser/project-home-block-bridge.ts";
 import { settingsEntries } from "../dist/browser/settings/assets.js";
 import { UI_CLIENT_LIFECYCLE_FACTORY_SCRIPT, UI_REQUEST_CLIENT_SCRIPT } from "@molis-ai/molis-work-ui-host";
 import {
@@ -17,12 +19,17 @@ import {
 } from "@molis-ai/molis-work-design-system";
 
 const compactor = fileURLToPath(new URL("../../../scripts/client-literals.mjs", import.meta.url));
-const compactClientScript = (source) => execFileSync(process.execPath, [compactor], {
-  input: source,
-  encoding: "utf8",
-  maxBuffer: 16 * 1024 * 1024,
-  stdio: ["pipe", "pipe", "inherit"],
-});
+const compactFile = file => execFileSync(process.execPath, [compactor, "--script", file], { stdio: "inherit" });
+
+// Keep large bundles off the synchronous child-process pipes. The compactor's
+// file mode also lets us process already emitted browser entries in place.
+function compactClientScript(source) {
+  using stage = mkdtempDisposableSync(join(tmpdir(), "molis-work-client-"));
+  const file = join(stage.path, "client.js");
+  writeFileSync(file, source);
+  compactFile(file);
+  return readFileSync(file, "utf8");
+}
 
 const DEFAULT_BROWSER = {
   bundle: true,
@@ -34,8 +41,7 @@ const DEFAULT_BROWSER = {
 
 /**
  * All Workbench browser IIFE bundles consolidated into one esbuild worker process (102-1).
- * The four special-flag entries preserve exact historical flags (personal-account without minifySyntax,
- * write-checkers banner/footer, and es2022/no-legal-comments targets).
+ * Some entries also need a banner/footer or an ES2022 target without legal comments.
  */
 // The enclosing page supplies server data and shared UI factories. The exported
 // function stays local to the expression and does not install a window namespace.
@@ -106,16 +112,10 @@ const BROWSER_BUNDLES = [
   { ...DEFAULT_BROWSER, entryPoints: ["src/browser/capabilities/open.ts"], outfile: "dist/automation-open.js" },
   { ...DEFAULT_BROWSER, entryPoints: ["src/browser/capabilities/loader.ts"], outfile: "dist/capabilities-loader.js" },
   {
+    ...DEFAULT_BROWSER,
     entryPoints: ["src/browser/personal-account.ts"],
     outfile: "dist/scripts/personal-account-client.js",
-    bundle: true,
-    format: "iife",
-    platform: "browser",
     target: "es2022",
-    charset: "utf8",
-    minifyWhitespace: true,
-    minifyIdentifiers: true,
-    minifySyntax: false,
     legalComments: "none",
   },
   { ...DEFAULT_BROWSER, entryPoints: ["src/browser/settings/memory/loader.ts"], outfile: "dist/settings-memory-loader.js" },
@@ -178,7 +178,6 @@ const BROWSER_BUNDLES = [
   },
   { ...DEFAULT_BROWSER, entryPoints: ["src/browser/owner-unavailable-copy.ts"], outfile: "dist/owner-unavailable-copy-client.js" },
   { ...DEFAULT_BROWSER, entryPoints: ["src/browser/settings-update.ts"], outfile: "dist/settings-update-client.js" },
-  { ...DEFAULT_BROWSER, entryPoints: ["src/browser/runtime-panel.ts"], outfile: "dist/runtime-panel-client.js" },
   {
     ...DEFAULT_BROWSER,
     entryPoints: ["src/browser/language-entry.ts"],
@@ -201,15 +200,16 @@ const frameControls = [
   CRAFT_FINISH_CLIENT_SCRIPT, REFLOW_CLIENT_SCRIPT, SCROLL_FOLLOW_CLIENT_SCRIPT,
   SHOW_MORE_CLIENT_SCRIPT, STREAM_TEXT_CLIENT_SCRIPT, STATE_RING_CLIENT_SCRIPT,
   SELECT_MENU_CLIENT_SCRIPT, MEDIA_ZOOM_CLIENT_SCRIPT, DROP_ZONE_CLIENT_SCRIPT,
-  COMPOSER_LOADER_CLIENT_SCRIPT, OVERFLOW_FADE_CLIENT_SCRIPT, FIELD_FIT_CLIENT_SCRIPT,
+  "installComposerLoader();", OVERFLOW_FADE_CLIENT_SCRIPT, FIELD_FIT_CLIENT_SCRIPT,
   ROVING_FOCUS_CLIENT_SCRIPT, FLOATING_DETAILS_CLIENT_SCRIPT, TIP_CLIENT_SCRIPT,
   ON_DEMAND_HELP_CLIENT_SCRIPT,
 ].join("");
 const frameProgram = `
   import { startFrame } from "./src/browser/plugin-frame/entry.ts";
+  import { installComposerLoader, createTypedDateInteraction, createReceiptClient } from "@molis-ai/molis-work-design-system/browser";
   startFrame({
     lifecycle: (${UI_CLIENT_LIFECYCLE_FACTORY_SCRIPT}),
-    toolbar: (${CONTEXT_TOOLBAR_CLIENT_SCRIPT}), interaction: (${INTERACTION_CLIENT_SCRIPT_TYPED_DATES}), receipts: (${INPUT_RECEIPTS_CLIENT_SCRIPT}),
+    toolbar: (${CONTEXT_TOOLBAR_CLIENT_SCRIPT}), interaction: createTypedDateInteraction, receipts: createReceiptClient,
     installControls() { ${frameControls} }
   });
 `;
@@ -257,6 +257,16 @@ const [, frameResult, homeResult, subtaskResult, richTextResult] = await Promise
     ...DEFAULT_BROWSER,
     entryPoints: [fileURLToPath(new URL("../src/browser/project-home.ts", import.meta.url))],
     globalName: "molisWorkHomeView",
+    // The opaque iframe cannot resolve the parent's pooled names. Minify its typed
+    // function in its own scope, then include only the resulting source string.
+    plugins: [{
+      name: "home-block-bridge",
+      setup(api) {
+        api.onLoad({ filter: /[\\/]project-home-block-bridge\.ts$/ }, () => ({
+          loader: "text", contents: compactClientScript(blockBridgeSource).trim(),
+        }));
+      },
+    }],
     target: "es2022",
     legalComments: "none",
     write: false,
@@ -291,36 +301,34 @@ writeFileSync(richText.path, richText.text);
 // Phase 2: import compiled dist modules AFTER all browser bundles exist on disk (`readFileSync` dependencies).
 const [
   { workbenchClientSource },
-  { ACCOUNT_CLIENT_SCRIPT },
-  { capabilitiesClientSource },
+  { ACCOUNT_CLIENT_SCRIPT, capabilitiesClientSource, CAPABILITY_ASSET_LOADER, AUTOMATION_RECOMMENDATIONS_LOADER },
 ] = await Promise.all([
   import("../dist/page-assets.js"),
-  import("../dist/scripts/account.js"),
-  import("../dist/scripts/capabilities-client.js"),
+  import("../dist/browser-assets.js"),
 ]);
 
 // Phase 3: compact client scripts and assemble dist/workbench-client.js keeping UI_REQUEST_CLIENT_SCRIPT byte-for-byte first.
-const kit = new URL("../dist/kit-client.js", import.meta.url);
-writeFileSync(kit, compactClientScript(readFileSync(kit, "utf8")));
+// The chooser embeds this program in each fresh document. Share bindings across
+// its static programs at build time. Page data and the optional side panel stay separate.
+const chooser = new URL("../dist/chooser-client.js", import.meta.url);
+writeFileSync(chooser, compactClientScript(`(() => {
+  ${COMPOSER_LOADER_CLIENT_SCRIPT}
+  ${readFileSync(chooser, "utf8")}({ interaction: (${INTERACTION_CLIENT_SCRIPT_TYPED_DATES}), receipts: (${INPUT_RECEIPTS_CLIENT_SCRIPT}) });
+  ${CAPABILITY_ASSET_LOADER}${AUTOMATION_RECOMMENDATIONS_LOADER}${ACCOUNT_CLIENT_SCRIPT}
+})();`));
+
+// Each deferred entry stays an independent program. Pool within its own functions, never across loads.
+for (const asset of [
+  "kit-client", "work-records-client", "evaluation-client", "sessions-client", "memory-client", "settings-memory-client",
+  "mainline-client", "characters-client", "knowledge-client", "publishing", "make", "carry", "note", "setup-save", "side-arrival", "chooser-search",
+]) {
+  compactFile(fileURLToPath(new URL(`../dist/${asset}.js`, import.meta.url)));
+}
 writeFileSync(new URL("../dist/capabilities-client.js", import.meta.url), compactClientScript(capabilitiesClientSource()));
-const workRecords = new URL("../dist/work-records-client.js", import.meta.url);
-writeFileSync(workRecords, compactClientScript(readFileSync(workRecords, "utf8")));
-const evaluationClient = new URL("../dist/evaluation-client.js", import.meta.url);
-writeFileSync(evaluationClient, compactClientScript(readFileSync(evaluationClient, "utf8")));
-const sessions = new URL("../dist/sessions-client.js", import.meta.url);
-writeFileSync(sessions, compactClientScript(readFileSync(sessions, "utf8")));
-const memory = new URL("../dist/memory-client.js", import.meta.url);
-writeFileSync(memory, compactClientScript(readFileSync(memory, "utf8")));
-const memorySettings = new URL("../dist/settings-memory-client.js", import.meta.url);
-writeFileSync(memorySettings, compactClientScript(readFileSync(memorySettings, "utf8")));
-const mainline = new URL("../dist/mainline-client.js", import.meta.url);
-writeFileSync(mainline, compactClientScript(readFileSync(mainline, "utf8")));
 
 const source = workbenchClientSource();
 if (!source.startsWith(UI_REQUEST_CLIENT_SCRIPT)) throw new Error("Workbench request bootstrap must be first");
-// Home serializes the typed custom-block function into an opaque iframe. esbuild already
-// minifies it. Pooling literals in the parent would leave the frame with unbound names.
-const home = homeResult.outputFiles[0].text;
+const home = compactClientScript(homeResult.outputFiles[0].text);
 const body = compactClientScript(source.slice(UI_REQUEST_CLIENT_SCRIPT.length));
 writeFileSync(
   new URL("../dist/workbench-client.js", import.meta.url),

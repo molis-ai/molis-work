@@ -1,6 +1,7 @@
 import { defineErrorCodes, type ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { pageSize as validatePageSize, type Page, type PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
-import { addLocalDays, finishCursorPage, isIsoTimestamp, isTimeZone, moveRecurrence, parseJsonTupleCursor, recurrenceDates, recurrenceIncludes, recurrenceProblem, sameRecurrenceDays, type RecurrenceRule } from "@molis-ai/molis-work-plugin-sdk";
+import { addLocalDays, finishCursorPage, hasErrorCodePrefix, isCalendarDate, isIsoTimestamp, isTimeZone, recurrenceDates, recurrenceIncludes, recurrenceProblem } from "@molis-ai/molis-work-plugin-sdk";
+import { seriesRule } from "./series-rule.js";
 import type { JellySeriesPatch } from "./actions.js";
 import type { JellyItem, JellyOccurrence, JellyOccurrencePatch, JellySchedule, JellySeries } from "./contract.js";
 
@@ -19,8 +20,7 @@ export const jellyErrors = defineErrorCodes("jelly", {
 
 /** Whether a failure is Jelly's own (read by its code, not its class: another copy of the contracts makes another class). */
 export function isJellyFailure(error: unknown): error is ActionError {
-  const code = typeof error === "object" && error !== null ? (error as { code?: unknown }).code : undefined;
-  return typeof code === "string" && code.startsWith("jelly.");
+  return hasErrorCodePrefix(error, "jelly.");
 }
 
 type JellyRaiser = (message: string, text: { key: string; args?: Record<string, string | number> }, details?: Record<string, unknown>) => ActionError;
@@ -36,21 +36,12 @@ export function jellyAssert(condition: unknown, key: string, raise: JellyRaiser 
 export const JELLY_PAGE_SIZE = 100;
 
 export function pageSize(request: PageRequest): number {
-  // Leave room for the lookahead row in SQLite's LIMIT.
-  return Math.min(validatePageSize(request.page_size, JELLY_PAGE_SIZE), Number.MAX_SAFE_INTEGER - 1);
+  return validatePageSize(request.page_size, JELLY_PAGE_SIZE);
 }
 
 /** The caller reads one extra row to distinguish a full final page from a page with a successor. */
 export function pageOf<T>(rows: T[], size: number, cursorOf: (row: T) => string): Page<T> {
   return finishCursorPage(rows, size, cursorOf);
-}
-
-export function cursorFields(cursor: string): unknown[] {
-  return parseJsonTupleCursor(
-    cursor,
-    raw => (Array.isArray(raw) ? raw : null),
-    () => { throw jellyErrors.invalid("jelly.error.cursor-invalid", { key: "jelly.error.cursor-invalid" }); },
-  ) ?? [];
 }
 
 /** The one category that is always there and cannot be renamed or deleted; entries of a deleted category move to it. */
@@ -59,8 +50,7 @@ const DAY = 86_400_000;
 
 export function jellyDate(value: unknown): string {
   jellyAssert(typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value), "jelly.error.date-format");
-  const timestamp = Date.parse(`${value}T12:00:00.000Z`);
-  jellyAssert(Number.isFinite(timestamp) && new Date(timestamp).toISOString().slice(0, 10) === value && value >= "0001-01-01", "jelly.error.date-invalid");
+  jellyAssert(isCalendarDate(value) && value >= "0001-01-01", "jelly.error.date-invalid");
   return value;
 }
 export function jellyDaysBetween(start: string, end: string): number { return (Date.parse(`${jellyDate(end)}T12:00:00Z`) - Date.parse(`${jellyDate(start)}T12:00:00Z`)) / DAY; }
@@ -157,7 +147,6 @@ const OCCURRENCE_FIELDS = ["title", "kind", "category_id", "notes", "start_date"
 export function pickOccurrence(patch: Pick<JellySeriesPatch, (typeof OCCURRENCE_FIELDS)[number]>): JellyOccurrencePatch {
   return Object.fromEntries(OCCURRENCE_FIELDS.filter(key => patch[key] !== undefined).map(key => [key, key === "title" ? patch.title!.trim() : patch[key]]));
 }
-const withoutEnd = ({ until: _until, count: _count, ...days }: RecurrenceRule): RecurrenceRule => days;
 /** Ends the series before `boundary`; `null` when no occurrence is left before it. */
 function endBefore(series: JellySeries, boundary: string): JellySeries | null {
   if (boundary <= series.start_date) return null;
@@ -219,17 +208,9 @@ export function changeJellySeries(series: JellySeries, date: string, scope: Jell
   jellyAssert(nextSpan >= 0, "jelly.error.end-before-start-date");
   const resized = nextSpan - jellyDaysBetween(current.start_date, current.end_date);
   const length = Math.max(0, jellyDaysBetween(series.start_date, series.end_date) + resized);
-  const newDays = patch.rule !== undefined && !sameRecurrenceDays(patch.rule, series.rule);
-  const move = moveRecurrence(series.rule, date, jellyAddDays(date, moved));
+  const { newDays, dateOf, rule: nextRule } = seriesRule(series, date, scope, patch.rule, day => jellyAddDays(day, moved));
   const from = scope === "all" ? recurrenceDates(series.rule, series.start_date, series.start_date, date)[0]! : date;
-  const dateOf = newDays ? (day: string) => jellyAddDays(day, moved) : move.dateOf;
   let start = dateOf(from) ?? jellyAddDays(from, moved);
-  // The end stays the one the person set; when only the days moved, its last date and what is left of its count go with them.
-  const { until, count, ...days } = patch.rule ?? series.rule;
-  const past = scope === "all" ? 0 : recurrenceDates(series.rule, series.start_date, series.start_date, date).length - 1;
-  const left = count === undefined ? undefined : patch.rule && count !== series.rule.count ? count : count - past;
-  const last = until === undefined || (patch.rule && until !== series.rule.until) ? until : jellyAddDays(until, moved);
-  const nextRule: RecurrenceRule = { ...(newDays ? days : withoutEnd(move.rule)), ...(last === undefined ? {} : { until: last }), ...(left === undefined ? {} : { count: left }) };
   const own = (day: string) => scope === "all" || day >= date;
   const editedKey = dateOf(date) ?? date;
   // Every few weeks on several days, a day moved past Sunday changes which weeks count: keep the weeks the edited one is in.

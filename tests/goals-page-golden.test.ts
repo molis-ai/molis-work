@@ -5,7 +5,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { hostTextProblems, pluginPackageText } from "@molis-ai/molis-work-app-local-host";
+import { hostTextProblems, pluginPackageText } from "@molis-ai/molis-work-app-local-host/testing";
 import { runWithLocale, runWithRegisteredText } from "@molis-ai/molis-work-host-base";
 import { goalsManifest } from "@molis-ai/molis-work-plugin-goals";
 import { t as uiText, say, activeUiLocale } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -524,7 +524,7 @@ for (const locale of ["zh", "en"] as const) for (const [name, draw] of Object.en
     const key = `${name}.${locale}`;
     drawn[key] = whole;
     if (process.env.MOLIS_WORK_GOLDEN_DUMP === "1") {
-      const dumped = join(tmpdir(), "goals-golden-drawn");
+      const dumped = join(process.env.MOLIS_WORK_TEST_OUTPUT || tmpdir(), "goals-golden-drawn");
       mkdirSync(dumped, { recursive: true });
       writeFileSync(join(dumped, `${key}.html`), whole);
     }
@@ -645,24 +645,45 @@ const keys = JSON.parse(readFileSync(new URL("stable-keys.json", GOLDEN), "utf8"
 
 const reviewedChinese: Readonly<Record<string, string>> = {
   "goals.capsule-items.open-goal-see-latest-progress-next-step": "打开这个目标，查看最新进展和下一步。",
-  "goals.guidance-document.long-term-guidance-shared-all-work-project-assistant": "这是整个项目共享的长期做事说明：项目里的个人助理、各插件 AI 和你连接的外部 AI 工具都会参考它。这里只展示当前生效的内容，可随时修改并查看历史版本。",
-  "goals.guidance-document.write-complete-instruction-future-runtime-can-understand-follow": "写清楚背景和要求，方便 AI 不用猜就能直接照着做",
+  "goals.guidance-document.project-s-stable-way-working": "项目通常按什么顺序推进工作",
+  "goals.guidance-document.shared-standard-completed-work": "工作完成时应达到的共同质量标准",
+  "goals.guidance-document.long-term-guidance-shared-all-work-project-assistant": "项目说明供本项目的助理、插件 AI 和你连接的外部 AI 工具长期参考。只有生效的说明会发给 AI，可随时修改并查看版本记录。",
+  "goals.guidance-document.write-complete-instruction-future-runtime-can-understand-follow": "写明项目背景与要求，便于 AI 准确遵循而无需猜测",
   "goals.guidance-document.how-runtime-uses": "AI 会怎么参考这份说明",
-  "goals.guidance-document.only-active-revisions-sent-placed-before-round-s": "每次只把当前生效的说明发给 AI（放在具体任务之前）；修改或停用后，从下一次对话起生效。",
+  "goals.guidance-document.only-active-revisions-sent-placed-before-round-s": "每轮只把当前生效的说明放在任务前发给 AI。修改或停用从下一轮起生效。",
+  "goals.frame-stage.put-what-goal-needs-here": "把当前目标需要的内容放在这里",
+  "goals.frame-stage.drag-messages-sessions-files-directory-arrange-them-one": "从目录拖入消息、会话或资料，在同一画布上整理目标相关内容。",
+  "goals.inputs.add-input": "添加输入…",
   "goals.inputs.create-goal": "或为这个目标新建",
+  "goals.inputs.couldn-t-remove": "移除失败",
+  "goals.inputs.couldn-t-accept": "认可失败",
+  "goals.inputs.version-unavailable": "这个版本暂不可用",
+  "goals.inputs.version-archived": "这个版本已归档",
+  "goals.inputs.version-can-t-be-found": "找不到这个版本",
+  "goals.inputs.follow-original-goal-sees-now-fix-version-goal": "「跟随原文」始终引用最新内容；「固定版本」保留加入时的内容，不受原件后续修改影响。",
   "goals.workbench-stage.goal-workspace": "目标工作区",
 };
 
 const reviewedEnglish: Readonly<Record<string, string>> = {
-  "goals.guidance-document.project-s-stable-way-working": "The project’s stable way of working",
-  "goals.guidance-document.long-term-guidance-shared-all-work-project-assistant": "Long-term instructions shared across all work in this project — used by the assistant, plugin AI features and connected external AI tools. Edit anytime and view full revision history.",
-  "goals.guidance-document.write-complete-instruction-future-runtime-can-understand-follow": "Write clear background and rules that AI can follow directly without guessing",
+  "goals.guidance-document.project-s-stable-way-working": "The usual order of steps in this project",
+  "goals.guidance-document.long-term-guidance-shared-all-work-project-assistant": "This project’s Assistant, plugin AI, and connected external AI tools use this shared guidance. Only active entries are sent to AI. You can edit the guidance and view its history at any time.",
+  "goals.guidance-document.write-complete-instruction-future-runtime-can-understand-follow": "Write clear background and rules that AI can follow accurately without guessing",
   "goals.guidance-document.how-runtime-uses": "How AI uses this guidance",
-  "goals.guidance-document.only-active-revisions-sent-placed-before-round-s": "Only active entries are sent to AI ahead of each turn’s task; edits or pauses take effect on the next turn.",
-  "goals.inputs.couldn-t-remove": "Couldn’t remove it",
-  "goals.inputs.couldn-t-accept": "Couldn’t accept it",
-  "goals.inputs.version-can-t-be-found": "This version can’t be found",
-  "goals.inputs.follow-original-goal-sees-now-fix-version-goal": "“Follow the original”: the goal sees it as it is now. “Fix this version”: the goal uses the version saved when it was added; later edits don’t change it.",
+  "goals.guidance-document.only-active-revisions-sent-placed-before-round-s": "Only active entries are sent to AI before each turn’s task. Edits and deactivations take effect on the next turn.",
+  "goals.frame-stage.put-what-goal-needs-here": "Gather what this goal needs here",
+  "goals.inputs.couldn-t-remove": "Couldn’t remove",
+  "goals.inputs.couldn-t-accept": "Couldn’t accept",
+  "goals.inputs.version-can-t-be-found": "Version not found",
+  "goals.inputs.follow-original-goal-sees-now-fix-version-goal": "“Follow original” always reflects the latest content. “Fixed version” keeps the copy saved when added, unaffected by later edits.",
+};
+
+const reviewedInterpolation: Readonly<Record<string, (vars: Record<string, string | number>, locale: "zh" | "en") => string>> = {
+  "workbench.placement.has-count-count-they-all-stay-after-move": ({ count }, locale) => locale === "en"
+    ? (count === 1
+      ? "There is 1 link. If the destination project already links to this item, it will show the original instead."
+      : `There are ${count} links. If the destination project already links to this item, it will show the original instead.`)
+    : `当前有 ${count} 项关联。如果目标项目已有这份内容的链接，移动后会直接显示原件。`,
+  "goals.inputs.fixed-version-version": ({ version }, locale) => locale === "en" ? `Fixed version v${version}` : `固定版本 v${version}`,
 };
 
 // Batch 44 (contract-design §9) gave the project guidance to the platform: its words keep their text under the workbench's own keys,
@@ -681,10 +702,13 @@ function examples(locale: "zh" | "en") {
       zh.includes("{") ? [] : [text(keys[section][index]!, zh, en)]);
   });
   assert.equal(keys.interpolation.length, moved.interpolation.length);
-  return [...result, ...moved.interpolation.map((sample, index) => ({ key: ownedKey(keys.interpolation[index]!), expected: sample[locale], args: sample.vars })),
+  return [...result, ...moved.interpolation.map((sample, index) => {
+    const key = keys.interpolation[index]!;
+    return { key: ownedKey(key), expected: reviewedInterpolation[key]?.(sample.vars, locale) ?? sample[locale], args: sample.vars };
+  }),
     { key: "workbench.project-guidance.count-count", expected: locale === "en" ? "1 change" : "共 1 次变更", args: { count: 1 } },
     { key: "workbench.project-guidance.count-count-2", expected: locale === "en" ? "1 item" : "共 1 条", args: { count: 1 } },
-    { key: "goals.inputs.fixed-version-version", expected: locale === "en" ? "Fixed version North's 原文" : "固定的第 North's 原文 版", args: { version: "North's 原文" } }];
+    { key: "goals.inputs.fixed-version-version", expected: locale === "en" ? "Fixed version vNorth's 原文" : "固定版本 vNorth's 原文", args: { version: "North's 原文" } }];
 }
 
 test("FSS-36 RAC-2686 moved words retain the actual Goals reader on the Host and in Chrome, including complete plurals", { timeout: 60_000 }, async t => {
@@ -708,7 +732,7 @@ test("FSS-36 RAC-2686 moved words retain the actual Goals reader on the Host and
         wrong:say.text({owner:"workbench",key:"goals.chrome.back-to"}) };
     })()`);
     assert.deepEqual(actual.words, expected, locale + " exact browser owners");
-    const missing = locale === "en" ? "This text cannot be shown right now" : "这句话暂时显示不了";
+    const missing = locale === "en" ? "This text cannot be shown right now" : "暂时无法显示此内容";
     assert.equal(actual.wrong, missing, "the platform owner cannot borrow a Goals word");
     const wrong = runWithLocale(locale, () => say.text({ owner: "workbench", key: "goals.chrome.back-to" }));
     assert.equal(wrong, missing);

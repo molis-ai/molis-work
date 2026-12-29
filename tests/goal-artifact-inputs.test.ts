@@ -7,7 +7,7 @@ import test from "node:test";
 import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { createContextLedger, createContextLedgerSchema } from "@molis-ai/molis-work-module-context-ledger";
-import { LocalProjectDatabase, openProjectVersionStores } from "@molis-ai/molis-work-app-local-host";
+import { LocalProjectDatabase, openProjectVersionStores } from "@molis-ai/molis-work-app-local-host/testing";
 import { seedDemoGoals } from "./fixtures/demo-seed.js";
 import { createGoalsDeliverableActionHandlers, goalsArtifactInputActions, goalsDeliverableActions, type GoalDeliverable } from "@molis-ai/molis-work-plugin-goals";
 import type { ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -42,7 +42,7 @@ test("a 成果 version becomes a Goal's input from its detail, shows on the Goal
     // The 成果库 keeps each body in the Home the served Host reads (batch 111-3b).
     for (const version of [1, 2]) ids.push((await keepLibraryVersion(served.home, library.artifacts, { project_id: DEMO_PROJECT_ID, actor_id: "web-user", artifact_id: "pages-brief", version,
       artifact_type_id: "io.molis.work.pages.document", schema_version: 1,
-      producer: { plugin_id: "94020ba8-1177-4976-a21a-f2ee58b702e2", binding_signature: "official-pages-binding" },
+      producer: { plugin_id: "94020ba8-1177-4976-a21a-f2ee58b702e2" },
       payload: { title: "需求说明", body: { type: "doc", content: [] } }, ...pinnedArtifact("需求说明", { kind: "pages_document", id: "brief" }, String(version)),
       ...(version > 1 ? { supersedes_version: 1 } : {}) })).artifact.version_uuid);
   } finally { releasePages(); }
@@ -61,7 +61,7 @@ test("a 成果 version becomes a Goal's input from its detail, shows on the Goal
   const recorded = await added.json() as { input: GoalDeliverable; replayed: boolean };
   assert.deepEqual([recorded.input.reference, recorded.input.proposed, recorded.replayed], [{ version_uuid: ids[1]! }, false, false]);
   assert.equal((await (await post({ reference: { version_uuid: ids[1]! }, used: true })).json() as { replayed: boolean }).replayed, true);
-  assert.match(await readGoalDocument(projectOrigin, DEMO_PROJECT_ID, "V1"), /data-placement-input-fixed>[\s\S]*?<strong>[^<]+<\/strong><\/a><span class="goal-input-mode" data-placement-input-mode="fixed">固定的第 2 版<\/span>/);
+  assert.match(await readGoalDocument(projectOrigin, DEMO_PROJECT_ID, "V1"), /data-placement-input-fixed>[\s\S]*?<strong>[^<]+<\/strong><\/a><span class="goal-input-mode" data-placement-input-mode="fixed">固定版本 v2<\/span>/);
   // Listed under Goals and opened as a workbench item (BL-646, RAC-2085).
   assert.match(await detail(2), new RegExp(`data-artifact-linked-plugin="${builtinPluginUuid("goals")}"><li><a href="#" data-workbench-item-plugin="${builtinPluginUuid("goals")}" data-workbench-item-id="V1" data-workbench-item-title="[^"]+" translate="no">[^<]+</a><span>输入</span>`, "u"));
 
@@ -74,7 +74,7 @@ test("a 成果 version becomes a Goal's input from its detail, shows on the Goal
   // QEA-94: the compact Goal refresh keeps the artifact owner's current state, even without a Goal write.
   library.artifacts.commands.archiveVersion({ project_id: DEMO_PROJECT_ID, actor_id: "web-user", version_uuid: ids[1]! });
   const refreshed = goalParts(await readGoalsStage(projectOrigin, { route_kind: "refresh", view: "current", goal_id: "V1" }), DEMO_PROJECT_ID, DEMO_PROJECT_ID).refresh();
-  assert.match(refreshed, /data-placement-input-fixed>[\s\S]*?固定的第 2 版[\s\S]*?<small>[^<]*归档/);
+  assert.match(refreshed, /data-placement-input-fixed>[\s\S]*?固定版本 v2[\s\S]*?<small>[^<]*归档/);
   assert.equal((await (await post({ reference: { version_uuid: ids[1]! }, used: false })).json() as { removed: boolean }).removed, true);
   assert.deepEqual((await (await fetchProject(`${origin}/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals/V1/artifact-inputs`)).json() as { items: unknown[] }).items, []);
   assert.ok(library.artifacts.query.getArtifactVersion(DEMO_PROJECT_ID, { version_uuid: ids[1]! }));
@@ -109,7 +109,7 @@ test("a document taken as a Goal's input 「固定这一版」 is pinned by Page
   assert.deepEqual([input.title, version?.version, input.proposed], ["访谈纪要", 1, false]);
   assert.equal(version?.origin.kind === "pinned" ? version.origin.subject.id : null, created.document.id);
   const page = await readGoalDocument(projectOrigin, DEMO_PROJECT_ID, "V1");
-  assert.match(page, /data-goal-inputs[\s\S]*<strong>访谈纪要<\/strong><\/a><span class="goal-input-mode" data-placement-input-mode="fixed">固定的第 1 版<\/span>/);
+  assert.match(page, /data-goal-inputs[\s\S]*<strong>访谈纪要<\/strong><\/a><span class="goal-input-mode" data-placement-input-mode="fixed">固定版本 v1<\/span>/);
   assert.match(page, /data-placement-input-add/);
   assert.match(page, /data-goal-materials-entry><span>输入<\/span><span>1 份<\/span>/);
 });
@@ -202,10 +202,10 @@ test("a proposed input shows on the Goal as pending with 认可; the person's ac
   assert.equal(coordinator.goalInputs.list().find(item => item.binding_id === "binding-feed-b")?.state, "inactive");
 
   // What cannot be done says why and changes nothing.
-  for (const [body, code] of [[{ binding_id: "binding-feed-b", action: "accept" }, "goals.input_released"], [{ binding_id: "missing", action: "accept" }, "goals.not_found"],
-    [{ binding_id: "binding-feed-a", action: "other" }, undefined], [{ action: "accept" }, undefined]] as const) {
+  for (const [body, status, code] of [[{ binding_id: "binding-feed-b", action: "accept" }, 400, "goals.input_released"], [{ binding_id: "missing", action: "accept" }, 404, "goals.not_found"],
+    [{ binding_id: "binding-feed-a", action: "other" }, 400], [{ action: "accept" }, 400]] as const) {
     const refused = await post(body);
-    assert.equal(refused.status, 400, JSON.stringify(body));
+    assert.equal(refused.status, status, JSON.stringify(body));
     if (code) assert.equal((await refused.json() as { code: string }).code, code);
   }
 });

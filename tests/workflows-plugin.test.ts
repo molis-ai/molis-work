@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { pagePluginDirectory } from "@molis-ai/molis-work-app-local-host";
-import { railEntries } from "@molis-ai/molis-work-app-workbench";
+import { pagePluginDirectory } from "@molis-ai/molis-work-app-local-host/testing";
+import { railEntries } from "@molis-ai/molis-work-app-workbench/testing";
 import { actionResultSubject, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { INBOX_PLUGIN_ID } from "@molis-ai/molis-work-plugin-inbox";
 import { PAGES_PLUGIN_ID } from "@molis-ai/molis-work-plugin-pages";

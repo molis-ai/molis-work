@@ -16,7 +16,7 @@ export type Message = LingguangMessage;
 export type Scope = UiClientScope;
 
 /** What the workbench hands 灵光's client: the shared host fields it uses, the mount scope and the closing registration. */
-export interface LingguangHost extends Pick<UiPluginClientHost<HTMLElement, HTMLDialogElement>, "root" | "onRefresh" | "onOpenRecord" | "placeKey" | "pickMaterialText" | "route" | "pluginRoute" | "pluginId" | "readRefusal" | "surfaceFor" | "showToast"> {
+export interface LingguangHost extends Pick<UiPluginClientHost<HTMLElement, HTMLDialogElement>, "bindDirectoryPage" | "root" | "onRefresh" | "onOpenRecord" | "placeKey" | "pickMaterialText" | "route" | "pluginRoute" | "pluginId" | "readRefusal" | "surfaceFor" | "showToast"> {
   mountPluginClient(root: HTMLElement): Scope | null;
   readonly view: Pick<UiPageView<HTMLElement>, "onClosing">;
 }
@@ -50,7 +50,6 @@ export interface Elements {
   readonly note: HTMLElement;
   readonly confirmDialog: HTMLDialogElement;
   readonly saveStatus: HTMLElement;
-  readonly todoButton: HTMLElement;
   readonly views: HTMLElement;
   readonly talk: HTMLElement;
   readonly contextEl: HTMLElement;
@@ -126,20 +125,15 @@ export interface LingguangPage {
   placed(detail: { verb: string; title: string; object: { kind: string; id: string } }): void;
   // Installed by the editor part.
   fillEditor(record: Spark): void;
-  /** Reads the whole spark and opens it in the editor; false when it is no longer there. */
-  openRecord(id: string): Promise<boolean>;
   resumeEditor(id: string): void;
   closeWorkspace(): void;
   save(): Promise<Spark | null>;
   /** Saves before leaving the editor; on save failure asks the person whether to discard unsaved edits and leave. */
   leaveEditing(): Promise<boolean>;
   queueSave(): void;
-  syncTodo(): void;
   dropBlank(id: string | undefined): Promise<void>;
   leaveBlank(): Promise<void>;
   leaveOnFold(): void;
-  // Installed by the commands: opens the spark the person chose in the list.
-  pick(id: string): Promise<void>;
   // Installed by the list part.
   loadList(signal?: AbortSignal, more?: boolean): Promise<void>;
   renderList(): void;
@@ -203,7 +197,7 @@ function elementsOf(workbench: HTMLElement): Elements {
     bodyInput: $("[data-lingguang-body]"), editorPane: $("[data-lingguang-pane=editor]"), chatPane: $("[data-lingguang-pane=chat]"),
     selectionBar: $("[data-lingguang-selection]"), selectedCountEl: $("[data-selection-count]"), note: $("[data-lingguang-note]"),
     confirmDialog: $("[data-lingguang-confirm]"), saveStatus: $("[data-lingguang-save-status]"),
-    todoButton: $("[data-lingguang-todo]"), views: $("[data-lingguang-views]"), talk: $("[data-lingguang-talk]"), contextEl: $("[data-lingguang-context]"), messagesEl: $("[data-lingguang-messages]"),
+    views: $("[data-lingguang-views]"), talk: $("[data-lingguang-talk]"), contextEl: $("[data-lingguang-context]"), messagesEl: $("[data-lingguang-messages]"),
     chatForm: $("[data-lingguang-chat]"), chatInput: $("[data-lingguang-chat-input]"), readingDialog: $("[data-lingguang-reading]"),
     linkDialog: $("[data-lingguang-link]"), fileInput: $("[data-lingguang-file]"), askForm: $("[data-lingguang-ask]"),
     askInput: $("[data-lingguang-ask-input]"),

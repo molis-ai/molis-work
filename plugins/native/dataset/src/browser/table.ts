@@ -1,5 +1,6 @@
 import { svgIcon } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { dateArg, numberArg } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { displaySum } from "../display-sum.js";
 import type { DatasetTotal } from "../contract.js";
 import { appendMoreButton, required, textCell, uiText } from "./page.js";
 import { offerPutBack } from "./undo.js";
@@ -11,8 +12,10 @@ const emptyCells = (columns: readonly Column[]) => Object.fromEntries(columns.ma
 const unchangedLines = (before: string | undefined, value: string) => before?.replace(/\r\n?/g, "\n") === value ? before : value;
 
 const grouped = (value: number) => uiText.text("common.generated.formatted", { value: numberArg(value, "decimal") });
-/** An exact sum the way the reader writes numbers. That style keeps three decimals, so one with more, or too long for a number, is shown as it was added up. */
-const amount = (sum: string) => String(Number(sum)) === sum && !/\.\d{4}/u.test(sum) ? grouped(Number(sum)) : sum;
+function amount(sum: string): string {
+  const figure = displaySum(sum);
+  return typeof figure === "number" ? grouped(figure) : figure.decimal;
+}
 
 /** A cell's input. A date or number input that cannot hold what the cell holds (the cells are strings) falls back to a textarea. */
 function cellInput(column: Column, value: string, number: number): CellInput {
@@ -98,7 +101,7 @@ function totalsRow(columns: readonly Column[], count: number, totals: readonly D
   const label = uiText.text(filtered ? "dataset.total.label-all" : "dataset.total.label", { count: numberArg(count, "decimal") });
   columns.forEach((column, index) => {
     const sum = sumOf(totals, column);
-    line.append(index ? figure(sum, column.type) : figure(sum ? `${label}　${sum}` : label, ""));
+    line.append(index ? figure(sum, column.type) : figure(sum ? `${label} · ${sum}` : label, ""));
   });
   line.append(figure("", ""));
   return line;

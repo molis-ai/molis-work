@@ -13,10 +13,8 @@ import test from "node:test";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { ActionError, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { actionHttpStatus } from "@molis-ai/molis-work-plugin-sdk";
-import {
-  DEMO_PROJECT_ID, homeIntegrationRegistry, installHostUiText, LocalProjectDatabase, molisWorkHostProjectReference, MolisWorkLocalHost,
-  openProjectVersionStores,
-} from "@molis-ai/molis-work-app-local-host";
+import { installHostUiText, MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { DEMO_PROJECT_ID, homeIntegrationRegistry, LocalProjectDatabase, molisWorkHostProjectReference, openProjectVersionStores } from "@molis-ai/molis-work-app-local-host/testing";
 import { withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
 import { ARTIFACT_PRODUCER, ArtifactsModule, artifactsActions, artifactAnalysisContext, artifactVersionPath, DOCUMENT_ARTIFACT_TYPE, importArtifactDocument, isLibraryKeptVersion, libraryBodyUuid, libraryOriginalUuid, type ArtifactDocumentImportPorts, type ArtifactImportResult, type ImportedArtifactDocument, type LibraryAssetWriter } from "@molis-ai/molis-work-module-artifacts";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
@@ -572,7 +570,7 @@ test("any file imports as a 成果 with its original bytes and real media type; 
   const textResponse = await post({ source: "file", filename: "接着写.md", content: "# 接着写\n\n从这一版继续。" });
   const text = await textResponse.json() as { version_uuid: string };
   const textDetail = await (await get(`/artifacts/versions/${text.version_uuid}`)).text();
-  assert.match(textDetail, /data-artifact-continue="94020ba8-1177-4976-a21a-f2ee58b702e2"[^>]*>在 Pages 继续</);
+  assert.match(textDetail, /data-artifact-continue="94020ba8-1177-4976-a21a-f2ee58b702e2"[^>]*>在「文档」继续</);
   const download = await fetch(`${origin}/api/artifacts/versions/${text.version_uuid}/file`);
   assert.match(download.headers.get("content-disposition") ?? "", /^attachment;/);
   assert.equal(await download.text(), "# 接着写\n\n从这一版继续。");
@@ -1033,7 +1031,7 @@ test("RAC-2426 the document import reads the Home registry's document_import int
     assert.equal(connected.sources.docimport, true, "its connection and live reader make the source ready");
     assert.deepEqual(connected.connections.filter(row => row.connection_id === connection).map(row => row.service_id), ["docimport-service"],
       "and the action lists the attached service's connection as a candidate");
-    const writeCaller = { ...caller, permissions: ["artifacts:read", "artifacts:write", "connectors:document:read"] };
+    const writeCaller = { ...caller, permissions: ["artifacts:read", "artifacts:write", "connectors:document:read", "connections:use"] };
     const imported = await client.invoke(writeCaller, artifactsActions.importExternal, {
       source: "docimport", url: "https://docs.example.test/fixture-1", connection_id: connection,
     });
@@ -1088,7 +1086,7 @@ test("BL-1003 document import availability requires an actual callable reader an
       project_id: project.project_id,
       audience: "user" as const,
       principal: { kind: "human" as const, entry: "workbench" as const },
-      permissions: ["artifacts:read", "artifacts:write", "connectors:document:read"],
+      permissions: ["artifacts:read", "artifacts:write", "connectors:document:read", "connections:use"],
     };
     return { host, project, client, caller };
   };

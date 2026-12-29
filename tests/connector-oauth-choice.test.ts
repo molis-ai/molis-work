@@ -50,7 +50,7 @@ else if (args[0] === "api" && args[1] === "GET") {
   const { connection } = await connectCli(directory, { serviceId: "feishu", displayName: "Ada" });
   assert.equal((await readConnectorAccount(directory, connection.connection_id, connectorControl())).login, "Ada");
   const { fetchImpl: feishuCliFetch } = await cliConnectionApi(directory, connection.connection_id, "feishu");
-  const { homeIntegrationRegistry } = await import("@molis-ai/molis-work-app-local-host");
+  const { homeIntegrationRegistry } = await import("@molis-ai/molis-work-app-local-host/testing");
   const { withAccount, resolveApiConnection } = await import("@molis-ai/molis-work-service-connectors");
   const providerRead = (await homeIntegrationRegistry(directory)).accountRead("documents", "feishu-documents");
   const access = await resolveApiConnection(directory, connection.connection_id, connectorControl(), "feishu");

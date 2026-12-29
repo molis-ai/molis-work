@@ -1,3 +1,4 @@
+import { isThenable } from "@molis-ai/molis-work-contracts/platform/action-errors-and-client";
 import { AsyncLocalStorage } from "node:async_hooks";
 import {
   ActionError,
@@ -45,8 +46,8 @@ import {
   type PluginInstance,
   workBehind,
 } from "./action-scope.js";
-import { enclosingPluginsOf } from "./install-rules.js";
-import { platformRefusal } from "./lifecycle.js";
+import { enclosingPluginsOf, forModelOf } from "./install-rules.js";
+import { platformRefusal, pluginStopped } from "./lifecycle.js";
 
 export const backgroundErrors = defineErrorCodes("plugin", {
   background_action_required: "forbidden", background_undeclared: "forbidden", background_job_origin: "forbidden", background_job_unchecked: "forbidden",
@@ -144,8 +145,8 @@ export function createActivationJobs(gate: ActivationJobGate) {
     project: string | null;
     begun?: number;
     called: boolean;
-    /** The plugins it came through, and the pieces of work it is for. */
-    enclosing: ReturnType<typeof enclosingPluginsOf> & ReturnType<typeof workBehind>;
+    /** The plugins it came through, whom what it makes answers (a model, other plugins), and the pieces of work it is for. */
+    enclosing: ReturnType<typeof enclosingPluginsOf> & ReturnType<typeof forModelOf> & ReturnType<typeof workBehind>;
     originAuth?: SharedOriginAuthority;
   } => {
     const scope = currentPluginInvocation();
@@ -160,7 +161,7 @@ export function createActivationJobs(gate: ActivationJobGate) {
       const inherited = scope.permission_checks ? originByChecks.get(scope.permission_checks) : undefined;
       if (inherited) inherited.refs += 1;
       return { project: scope.caller.project_id, begun: scope.begun, called: !!scope.permission_checks && keptByCall.get(scope.permission_checks) === true,
-        enclosing: { ...enclosingPluginsOf(scope.caller, gate.plugin_uuid), ...workBehind(scope.caller) }, originAuth: inherited };
+        enclosing: { ...enclosingPluginsOf(scope.caller, gate.plugin_uuid), ...forModelOf(scope.caller), ...workBehind(scope.caller) }, originAuth: inherited };
     }
     if (!("definition" in scope) || scope.definition.operation !== "command" || pluginInvocationReadOnly(scope)) {
       throw backgroundErrors.background_job_origin("Only this plugin's own commands can register jobs", { key: "common.error.forbidden" });
@@ -184,11 +185,11 @@ export function createActivationJobs(gate: ActivationJobGate) {
     const originAuth: SharedOriginAuthority = { signal, assertCurrent, refs: 1, dispose: retained?.dispose };
     // The plugins the call that keeps it passes through (another plugin that called this command, and those it came through) stay with the
     // job: what it reaches later is asked of them too, as it would have been in that call (C-11, 统筹 12-05 security review).
-    return { project: scope.caller.project_id, begun: scope.begun, called: true, enclosing: { ...enclosingPluginsOf(scope.caller, gate.plugin_uuid), ...workBehind(scope.caller) }, originAuth };
+    return { project: scope.caller.project_id, begun: scope.begun, called: true, enclosing: { ...enclosingPluginsOf(scope.caller, gate.plugin_uuid), ...forModelOf(scope.caller), ...workBehind(scope.caller) }, originAuth };
   };
   /** `platform`: work the platform gives the activation, which needs no declaration; without one it holds no permission of the plugin's. */
   const keep = (job: string, work: (control: PluginJobControl) => Promise<void>, platform?: true): PluginKeptJob => {
-    if (closed) throw platformRefusal(new ActionError("actions.plugin_unavailable", "Plugin background execution is closed", { text_key: "common.error.plugin-unavailable" }));
+    if (closed) throw pluginStopped("Plugin background execution is closed");
     gate.assertActive();
     const declaration = gate.declarations.find(item => item.job_id === job) ?? (platform && { permissions: [] });
     if (!declaration) throw backgroundErrors.background_undeclared(`Background job ${job} is not declared`, { key: "common.error.forbidden" });
@@ -207,7 +208,7 @@ export function createActivationJobs(gate: ActivationJobGate) {
       if (!running || closed) throw new ActionError("actions.expired", "The background job has ended", { text_key: "common.error.conflict" });
       controller.signal.throwIfAborted();
       gate.assertActive();
-      if (gate.activation && !pluginActivationOpen(gate.activation)) throw platformRefusal(new ActionError("actions.plugin_unavailable", "The plugin instance stopped", { text_key: "common.error.plugin-unavailable" }));
+      if (gate.activation && !pluginActivationOpen(gate.activation)) throw pluginStopped();
       gate.assertInstallationCurrent();
       assertPluginPermissionChecks(permission_checks);
       for (const permission of declaration.permissions) gate.requireGrant(permission);
@@ -265,7 +266,7 @@ export function createActivationJobs(gate: ActivationJobGate) {
       const state = { open: true }, close = () => { state.open = false; };
       let result: T;
       try { result = window.run(state, run); } catch (error) { close(); throw error; }
-      if (typeof (result as { then?: unknown } | null | undefined)?.then === "function") void (result as PromiseLike<unknown>).then(close, close);
+      if (isThenable(result)) void result.then(close, close);
       else close();
       return result;
     },
@@ -295,7 +296,7 @@ export function createActivationJobs(gate: ActivationJobGate) {
     },
     close() {
       closed = true;
-      for (const controller of jobs.keys()) controller.abort(platformRefusal(new ActionError("actions.plugin_unavailable", "The plugin instance stopped", { text_key: "common.error.plugin-unavailable" })));
+      for (const controller of jobs.keys()) controller.abort(pluginStopped());
       jobs.clear();
       dropSubscriptionIfIdle();
     },
@@ -326,7 +327,7 @@ export function createPluginBackgroundClient(gate: PluginInstance & {
   const jobs = gate.jobs
     ? createActivationJobs({ ...gate.jobs, install_id: gate.install_id, installation_generation: gate.installation_generation, assertActive: gate.assertActive, requireGrant: gate.requireGrant }) : undefined;
   const assertActive = () => {
-    if (closed) throw platformRefusal(new ActionError("actions.plugin_unavailable", "Plugin background execution is closed", { text_key: "common.error.plugin-unavailable" }));
+    if (closed) throw pluginStopped("Plugin background execution is closed");
     gate.assertActive();
   };
   return { client: Object.freeze({
@@ -437,7 +438,7 @@ export function createPluginBackgroundClient(gate: PluginInstance & {
     return jobs?.drainProject(projectId);
   }, close() {
     closed = true;
-    for (const controller of active.keys()) controller.abort(platformRefusal(new ActionError("actions.plugin_unavailable", "The plugin instance stopped", { text_key: "common.error.plugin-unavailable" })));
+    for (const controller of active.keys()) controller.abort(pluginStopped());
     active.clear();
     jobs?.close();
   } };

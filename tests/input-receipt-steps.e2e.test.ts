@@ -4,7 +4,7 @@ import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import test from "node:test";
 import { GOALS_PLUGIN_ID } from "@molis-ai/molis-work-plugin-goals";
-import { pluginPagesFor } from "@molis-ai/molis-work-app-local-host";
+import { pluginPagesFor } from "@molis-ai/molis-work-app-local-host/testing";
 import { createContextLedger } from "@molis-ai/molis-work-module-context-ledger";
 import { goalApplicationFor, seedBoard } from "./fixtures/goal-application.js";
 import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
@@ -42,10 +42,10 @@ test("120-3: the receipt names the step it brought and opens it, the step names 
   })()`);
   const added = "said('票价')?.querySelector('.mw-receipt__added')?.textContent";
   await waitFor(added);
-  assert.equal(await evaluate(added), "加了一步「写上票价 60 元」 · 在办");
+  assert.equal(await evaluate(added), "已新增步骤「写上票价 60 元」 · 进行中");
   assert.equal(await evaluate("said('辛苦了').querySelector('.mw-receipt__added')"), null, "words nothing came of say only that they were read");
   assert.deepEqual(await evaluate("[...document.querySelectorAll('.assistant-attachment')].map(chip => chip.querySelector('.assistant-attachment-use')?.textContent ?? '')"),
-    ["回答引用了", "AI 看过", "没打开过", "已给 AI", "只给了开头", ""]);
+    ["回答中已引用", "AI 已读取", "本轮未打开", "已提供给 AI", "仅提供了开头部分", ""]);
   assert.equal(await evaluate("document.querySelectorAll('.assistant-attachment-again').length"), 1, "only the one that was never opened can be asked for");
   await shot(page, "assistant");
 
@@ -63,7 +63,7 @@ test("120-3: the receipt names the step it brought and opens it, the step names 
   await click("[data-task-source='t2']");
   await waitFor("said('票价').open && document.activeElement === said('票价').querySelector('summary')");
   await evaluate("tasks[1].state = 'done'; board(3)");
-  await waitFor(`${added} === "加了一步「写上票价 60 元」 · 办完"`);
+  await waitFor(`${added} === "已新增步骤「写上票价 60 元」 · 已完成"`);
 
   for (const [name, width, height, scheme] of [["wide-dark", 1440, 900, "dark"], ["1024", 1024, 768, "light"], ["600", 600, 844, "light"], ["390-dark", 390, 844, "dark"]] as const) {
     await command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: scheme }] }, sessionId);
@@ -103,7 +103,7 @@ test("120-3: in Coding, words sent while a round works name the step the AI adde
   started.resolve(run);
   const added = `document.querySelector('[data-run="${run}"] .mw-receipt__added')?.textContent`;
   await frame.waitFor(added, 15_000);
-  assert.match(await frame.evaluate(added), /^加了一步「改失败提示」 · /u);
+  assert.match(await frame.evaluate(added), /^已新增步骤「改失败提示」 · /u);
   await shot({ command: (method, params) => page.command(method, params), sessionId: "" }, "coding");
   // The step is not taken up yet and has no record: it is shown where it stands, on the board beside the conversation.
   await frame.click(`[data-run="${run}"] .mw-receipt summary`);
@@ -145,15 +145,15 @@ test("120-3: a Goal lists the conversations that worked on it, how each stands, 
   await goals.click(".goal-node-back");
   await goals.click('.tree-node[data-select-goal="FIRST"]');
   await goals.waitFor(`${section}?.checkVisibility()`);
-  assert.deepEqual(await goals.evaluate(`[...${section}.querySelectorAll('[data-goal-conversation]')].map(row => row.innerText.replace(/\\s+/g, " ").trim())`), ["把入场指引和票价都写好 进行中", "周六放映会要准备什么 等你回答"], "one that only started from it did nothing to it");
+  assert.deepEqual(await goals.evaluate(`[...${section}.querySelectorAll('[data-goal-conversation]')].map(row => row.innerText.replace(/\\s+/g, " ").trim())`), ["把入场指引和票价都写好 进行中", "周六放映会要准备什么 等待回答"], "one that only started from it did nothing to it");
   await shot(b, "goal");
   // The conversation goes on beside the page: how it stands is read again, and the Goal itself, which did not change, is left as it is.
   const live = pluginPagesFor(b.homeDirectory), owner = live.refreshOwner(GOALS_PLUGIN_ID, project_id)!.owner, moved = () => live.events.invalidate(owner, { topics: ["view:stage"], subjects: [{ kind: "goal", id: "FIRST" }] });
   const first = `${section}.querySelector("[data-goal-conversation='w1']").innerText`;
   await goals.evaluate("window.shownArticle = document.querySelector('[data-goal-event-document]'); window.works[0].state = 'waiting-review'"); moved();
-  await goals.waitFor(`${first}.includes('等你确认')`);
+  await goals.waitFor(`${first}.includes('等你决定')`);
   await goals.evaluate("window.works[0].state = 'completed'"); moved();
-  await goals.waitFor(`${first}.includes('已结束')`);
+  await goals.waitFor(`${first}.includes('本轮结束')`);
   assert.equal(await goals.evaluate("window.shownArticle.isConnected"), true);
   // Read again with nothing new, the row a person may be pressing stays the same row.
   const answered = await goals.evaluate<number>("(window.shownRow = document.querySelector(\"[data-goal-conversation='w1']\"), window.answers.length)"); moved();
@@ -219,12 +219,12 @@ test("120-3: a Goal the Assistant made and then changed lists that conversation 
   await goals.click(`.tree-node[data-select-goal="${goal_id}"]`);
   const row = `document.querySelector('[data-goal-conversations] [data-goal-conversation="${first.work}"]')`;
   const stands = (run: string, word: string) => goals.waitFor(`${row}?.checkVisibility() && ${row}.dataset.run === ${JSON.stringify(run)} && ${row}.innerText.includes(${JSON.stringify(word)})`, 20_000);
-  await stands(first.run, "已结束");
+  await stands(first.run, "本轮结束");
   // It goes on while the Goal is on show: no reload, and nobody told the page but the platform.
   const second = await say("记一条：票价改成 60 元", first.work);
-  await stands(first.run, "等你确认");
+  await stands(first.run, "等你决定");
   await approve(second.work, second.run);
-  await stands(second.run, "已结束");
+  await stands(second.run, "本轮结束");
   await goals.click(`[data-goal-conversation="${first.work}"]`);
   await page.waitFor(`document.querySelector('[data-assistant-head]')?.dataset.about === '${first.work}'`, 15_000);
   await page.waitFor(`(() => { const round = document.querySelector('[data-round="${second.run}"]')?.getBoundingClientRect(), thread = document.querySelector('[data-assistant-thread]').getBoundingClientRect(); return round && round.top >= thread.top - 1 && round.top < thread.bottom; })()`, 15_000);

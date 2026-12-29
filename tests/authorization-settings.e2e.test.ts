@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { ensureSystemAgentService } from "@molis-ai/molis-work-app-local-host";
+import { ensureSystemAgentService } from "@molis-ai/molis-work-app-local-host/testing";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { agentDelegationActions, type AuthorizationDetail } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { capability as permissionCapability } from "@molis-ai/molis-work-contracts/platform/permissions";
@@ -183,7 +183,7 @@ test("H1/APR-12: the authorization manager shows the original source, revokes th
       await selectProject();
       await page.wait(`!document.querySelector('[data-authorization-list][aria-busy]') && !document.querySelector(${JSON.stringify(reviewsBody + "[aria-busy]")}) && document.querySelector(${JSON.stringify(reviewsBody)})?.textContent.includes('Review a note title')`);
       const reviewDetailText = await page.evaluate<string>(`document.querySelector(${JSON.stringify(reviewsBody)})?.innerText ?? ""`);
-      assert.match(reviewDetailText, locale === "en" ? /person|human|You/i : /本人|人工/);
+      assert.match(reviewDetailText, locale === "en" ? /User decision/ : /本人决定/);
       assert.doesNotMatch(reviewDetailText, /local:person|[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}/);
       await capture(`source-${locale}-${width}-${theme}`);
       await page.evaluate("(() => { const select = document.querySelector('[data-authorization-project]'); select.value = ''; select.dispatchEvent(new Event('change', { bubbles: true })); })()");
@@ -286,7 +286,7 @@ test("H1/APR-11: choose Pages permissions, narrow them in the manager, and revok
   assert.equal(await evaluate(`document.querySelector('${narrow}').disabled`), true);
   await click(detail + " .authorization-operation:nth-of-type(2) > label > input");
   assert.equal(await evaluate(`document.querySelector('${narrow}').disabled`), false);
-  assert.equal(await evaluate(`document.querySelector('${narrow}').textContent`), "保存收窄");
+  assert.equal(await evaluate(`document.querySelector('${narrow}').textContent`), "保存缩小后的范围");
   await click(narrow);
   await waitFor(`document.querySelector('${detail} [data-authorization-status]').textContent.includes('权限已更新')`);
   await openManager();

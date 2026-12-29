@@ -6,7 +6,7 @@ import test from "node:test";
 
 import { withMaterials, createTestSourcePull, completedSourcePull } from "./fixtures/source-pull.js";
 import type { ActionExecutionContext, SearchEntriesPage } from "@molis-ai/molis-work-contracts/platform/actions";
-import { DEMO_PROJECT_ID, LocalProjectDatabase, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
+import { DEMO_PROJECT_ID, LocalProjectDatabase, seedDemoBoard } from "@molis-ai/molis-work-app-local-host/testing";
 import { createFeedContentHandlers } from "@molis-ai/molis-work-plugin-feed";
 import { createLocalFeedSourceService } from "./fixtures/feed-library.js";
 import { renderPersistedFeedItemDetail } from "./workbench-renderer-fixture.js";
@@ -75,6 +75,40 @@ test("RAC-1185 a pulled Feed item's stored tags carry its source kind and no sou
     assert.deepEqual(JSON.parse(stored.tags_json), ["rss"], "the stored tags are exactly the source kind");
     assert.deepEqual(item.tags, ["rss"], "the snapshot reads the source kind alone");
     assert.deepEqual(data.service.feed.getFeedItem(DEMO_PROJECT_ID, item.item_id).tags, ["rss"], "getFeedItem returns the same tags");
+  } finally {
+    close(data);
+  }
+});
+
+test("a web search is the source, and only a person can add its internal name as a tag", async () => {
+  const data = await harness();
+  try {
+    const { source } = await data.service.register({ kind: "web_query", query: "open-air cinema" });
+    const synced = await data.service.sync(source.source_id, { idempotencyKey: "feed-web-source-tags" });
+    assert.equal(synced.created, 1);
+    const item = data.service.feed.snapshot(DEMO_PROJECT_ID).feed_items.find(candidate => candidate.source_id === source.source_id);
+    assert.ok(item);
+    assert.equal(item.source_kind, "web_query");
+    assert.deepEqual(item.tags, []);
+    assert.ok(!renderPersistedFeedItemDetail(item).includes("web_query"));
+
+    const entry = { source, externalId: "direct-web", title: "Screening", summary: "First draft", occurredAt: null, attention: false } as const;
+    const direct = data.service.feed.ingestItem(entry);
+    assert.deepEqual(direct.item.tags, []);
+    data.service.feed.ingestItem({ ...entry, refresh: true, title: "Outdoor screening" });
+    const updated = data.service.feed.getFeedItem(DEMO_PROJECT_ID, direct.item.item_id);
+    assert.equal(updated.title, "Outdoor screening");
+    assert.deepEqual(updated.tags, []);
+    assert.ok(!renderPersistedFeedItemDetail(updated).includes("web_query"));
+
+    const personal = data.service.feed.ingestItem({
+      source, externalId: "human-web-tags", title: "Opening night", summary: "Plan the screening",
+      tags: ["web_query", "週末"], occurredAt: "2026-09-15T00:00:00.000Z", attention: false,
+    });
+    const saved = data.service.feed.getFeedItem(DEMO_PROJECT_ID, personal.item.item_id);
+    assert.deepEqual(saved.tags, ["web_query", "週末"]);
+    const detail = renderPersistedFeedItemDetail(saved);
+    for (const tag of saved.tags) assert.ok(detail.includes(tag));
   } finally {
     close(data);
   }

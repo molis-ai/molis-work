@@ -63,8 +63,13 @@ async function workshopFields(w: Workshop): Promise<SkillWorkshopFields> {
   const sha256 = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, "0")).join("");
   return { ...fields, body: { skill_id, sha256 } };
 }
-export const runTrial = async (project: string, w: Workshop, known: SkillCaseFields) =>
-  call<SkillTrial>(project, "trial", { scope: w.scope, ...(w.skill_id ? { skill_id: w.skill_id } : w.kind === "copy" && w.source ? { source: w.source } : {}), fields: await workshopFields(w), case: known });
+/** A save can succeed before saving the cases fails. The next replay then includes the saved Skill even without a local snapshot. */
+const trialBaseline = (w: Workshop) => w.skill_id ? { skill_id: w.skill_id } : w.kind === "copy" && w.source ? { source: w.source } : undefined;
+export async function runTrial(project: string, w: Workshop, known: SkillCaseFields) {
+  const baseline = trialBaseline(w);
+  const result = await call<SkillTrial>(project, "trial", { scope: w.scope, ...baseline, fields: await workshopFields(w), case: known });
+  return { result, fromSource: Boolean(baseline?.source) };
+}
 export const revise = async (project: string, w: Workshop, instruction: string) =>
   call<SkillFieldsProposal>(project, "revise", { scope: w.scope, fields: await workshopFields(w), instruction });
 export const readSourceFields = (project: string, scope: SkillScope, of: { ref: SkillRef } | { skill_id: string }) => call<SkillSourceFields>(project, "sources/read", { scope, ...of });
@@ -120,7 +125,7 @@ export interface Workshop {
   fieldsTruncated?: boolean;
   changed?: number;
   cases: CaseRow[];
-  trial?: { case_id: string; result: SkillTrial; fields: string };
+  trial?: { case_id: string; result: SkillTrial; fromSource: boolean; fields: string };
   running?: string;
   runFailure?: KitFailure;
   caseForm?: CaseForm;
@@ -145,8 +150,8 @@ export const unsaved = (w: Workshop) => w.kind !== "own" || !sameFields(w.opened
 export const triedNow = (w: Workshop) => Boolean(w.trial && w.trial.fields === JSON.stringify(sentFields(w.fields)));
 /** The entries the Skill is tried in, as it applies now. */
 export const consumersOf = (fields: Fields, scope?: SkillScope): SkillTrialConsumer[] => fields.applies_to === "both" ? ["assistant", ...skillScenes(scope).map(row => row.scene)] : [fields.applies_to];
-/** Model calls one try makes: each entry with the form, and with what it is compared with, plus one to judge. */
-export const replayCalls = (w: Workshop) => consumersOf(w.fields, w.scope).length * (w.live ? 2 : 1) + 1;
+/** Estimate before dispatch. If every generation fails there is no comparison. The model service can also retry. */
+export const replayCalls = (w: Workshop) => consumersOf(w.fields, w.scope).length * (trialBaseline(w) ? 2 : 1) + 1;
 
 /** The placeholders a copy of a general Skill still has, and those it has replaced. */
 export function placeholdersOf(w: Workshop): string[] {
@@ -460,7 +465,7 @@ export const diffOf = (before: string, after: string) => `<div class="sk-diff">$
 export const textOf = (fields: Pick<Fields, "name" | "description" | "body" | "applies_to"> & { when_not_to_use?: string; argument_hint?: string }) =>
   [fields.name, fields.description, fields.when_not_to_use ?? "", fields.applies_to, fields.argument_hint ?? "", "", fields.body].join("\n");
 
-const sideWord = (w: Workshop, side: SkillTrialCell["side"]) => readText(side === "editing" ? "workbench.skill-improve.col-editing" : w.kind === "copy" ? "workbench.skill-improve.col-source" : "workbench.skill-improve.col-live");
+const sideWord = (w: Workshop, side: SkillTrialCell["side"]) => readText(side === "editing" ? "workbench.skill-improve.col-editing" : w.trial?.fromSource ? "workbench.skill-improve.col-source" : "workbench.skill-improve.col-live");
 
 function workshopHead(w: Workshop): string {
   const title = w.kind === "new" ? (w.fields.name.trim() || readText("workbench.skill-improve.title-new")) : readText(w.kind === "copy" ? "workbench.skill-improve.title-copy" : "workbench.skill-improve.title-own", { n: w.name });
@@ -545,7 +550,7 @@ function tryPanel(w: Workshop): string {
   const failed = w.runFailure ? renderAlert({ title: readText("workbench.skill-improve.replay-failed"), tone: "warning", role: "alert", className: "sk-run-failure" }) : "";
   const cost = w.cases.length ? `<p class="sk-note">${icon("info")}<span>${esc(readText("workbench.skill-improve.replay-cost", { n: replayCalls(w) }))}</span></p>` : "";
   return `<div class="sk-try"><p class="sk-lead">${icon("shield")}<span>${esc(readText("workbench.skill-improve.try-lead"))}</span></p>
-    <section class="kit-sec"><h4>${esc(readText("workbench.skill-improve.cases"))}</h4>${list}${add}</section>${failed}${cost}${replayGrid(w)}</div>`;
+    ${cost}<section class="kit-sec"><h4>${esc(readText("workbench.skill-improve.cases"))}</h4>${list}${add}</section>${failed}${replayGrid(w)}</div>`;
 }
 
 function comparePanel(w: Workshop): string {

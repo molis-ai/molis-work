@@ -144,13 +144,13 @@ export interface PluginUninstallTarget {
 }
 
 /**
- * What an uninstall kept that it would otherwise have taken off (BL-915): the plugin's owner files, network credentials,
- * declared rules, or bound image slots (kept when the Home could not be read; user 2026-12-02).
+ * What an uninstall kept that it would otherwise have taken off (BL-915): the plugin's owner files, network credentials or
+ * declared rules.
  */
-export const PLUGIN_RETAINED_KINDS = ["owner_files", "network_credential", "declared_rule", "image_slot"] as const;
+export const PLUGIN_RETAINED_KINDS = ["owner_files", "network_credential", "declared_rule"] as const;
 export type PluginRetainedKind = (typeof PLUGIN_RETAINED_KINDS)[number];
-/** Why it was kept: what owns it could not be proven, something else still holds it, or the Home could not be read all the way through to tell. */
-export const PLUGIN_RETAINED_REASONS = ["ownership_unverified", "other_holder", "inventory_unavailable"] as const;
+/** Why it was kept: what owns it could not be proven, or something else still holds it. */
+export const PLUGIN_RETAINED_REASONS = ["ownership_unverified", "other_holder"] as const;
 export type PluginRetainedReason = (typeof PLUGIN_RETAINED_REASONS)[number];
 
 /** One kind of thing an uninstall kept, and why; `label` only where its owner has a name that is safe to show. No path, reference or secret. */

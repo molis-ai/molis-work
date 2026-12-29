@@ -1,21 +1,17 @@
 import type { HostPersonEntry } from "../project-host-ports.js";
 import { isDirectHuman } from "@molis-ai/molis-work-contracts/platform/permissions";
-import { ActionError, bindActionHandler, requireSynchronous, LOCAL_PERSON_ACTOR_ID, type ActionExecutionContext, type ActionProviderRegistration, actionReasonForModel, type ActionCallContext, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, bindActionHandler, LOCAL_PERSON_ACTOR_ID, type ActionExecutionContext, type ActionProviderRegistration, actionReasonForModel, type ActionCallContext, type ActionView, assertCallerCurrent } from "@molis-ai/molis-work-contracts/platform/actions";
 import { AGENT_DELEGATIONS_PROVIDER_ID, agentDelegationActions, type AgentDelegationGrantInput, type AgentDelegationModeInput, type AgentDelegationNarrowInput, type AgentDelegationProjection, type AgentDelegationProposal, type AgentDelegationScope, type AgentDelegationSelection, type AgentDelegationState, type AgentDelegationSubject, type AgentDelegationUpdateInput, type AgentDelegationWorkChoice, type AgentDelegationActionChoice, type AgentDelegationCandidate, type AgentDelegationOperationScope } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { reviewProposalVersion, workDelegationKey, type WorkDelegationStore } from "@molis-ai/molis-work-service-agent-host";
-import { assistantWorkPermission } from "./assistant-work-permissions.js";
-import { assistantErrors, unavailableWords } from "./assistant-errors.js";
-import type { AssistantStore, StoredWork } from "./assistant-store.js";
-import { workReference } from "./assistant-service-shared.js";
+import { assistantWorkPermission, assistantErrors, unavailableWords, type AssistantStore, type StoredWork, workReference, assistantActionOwners, assistantActionContext, assistantActionRows, assistantActionScope, actionKey } from "@molis-ai/molis-work-service-assistant";
 import { isDeepStrictEqual } from "node:util";
 import type { PresentationValues } from "@molis-ai/molis-work-contracts/platform/presentation";
 import type { TextRef } from "@molis-ai/molis-work-contracts/platform/ui";
-import { canonicalJsonText, isRecord, redactSecrets } from "@molis-ai/molis-work-plugin-sdk";
+import { canonicalJsonText, isRecord, redactSecrets, actionReferenceOf } from "@molis-ai/molis-work-plugin-sdk";
 import { type ManifestTextResolver, providerTextOwner, type TextOwner, t, tryOwnedTextRef, UI_TEXT_UNAVAILABLE } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { resolveActionLibraryWords } from "../action-words.js";
 import { projectActionLocaleReaders } from "../web-mcp-action-settings.js";
 import { directoryWordResolver } from "../ui-text-provider.js";
-import { assistantActionOwners, actionKey, actionReference, assistantActionContext, assistantActionRows, assistantActionScope } from "./assistant-round-actions.js";
 
 interface Ports {
   readonly host: HostPersonEntry;
@@ -46,8 +42,7 @@ function workAccess(ports: Ports, input: AgentDelegationWorkChoice, caller: Acti
   }
   const key = workDelegationKey(subject);
   const assertCurrent = () => {
-    caller.signal?.throwIfAborted();
-    requireSynchronous(caller.assert_authority_current?.(), "Final authority check must be synchronous");
+    assertCallerCurrent(caller);
     const latest = owner.get(caller.actor_id, input.work_id), original = assistantWorkPermission(latest);
     if (!original || latest.archived || latest.delegated_by?.taken_back_at || workDelegationKey(original.subject) !== key || agent && caller.runtime_session_id !== latest.session_id) {
       throw assistantErrors.scope("Work permission owner changed", { key: "workbench.assistant.error.permissions-changed" });
@@ -141,7 +136,7 @@ async function change(ports: Ports, offered: AgentDelegationUpdateInput | AgentD
 
 export function assistantDelegationProvider(ports: Ports): ActionProviderRegistration {
   const { prepare: read, grant: save, narrow, revoke, mode, settle } = agentDelegationActions;
-  return { provider: { provider_id: AGENT_DELEGATIONS_PROVIDER_ID, kind: "system", title: "工作权限", title_text: { owner: "workbench", key: "workbench.provider.agent-delegations" } }, definitions: Object.values(agentDelegationActions),
+  return { provider: { provider_id: AGENT_DELEGATIONS_PROVIDER_ID, kind: "system", title: "Work permissions", title_text: { owner: "workbench", key: "workbench.provider.agent-delegations" } }, definitions: Object.values(agentDelegationActions),
     handlers: [bindActionHandler(read, (input, caller) => prepare(ports, input, caller)), bindActionHandler(save, (input, caller) => grant(ports, input, caller)),
       bindActionHandler(narrow, (input, caller) => change(ports, input, caller)), bindActionHandler(revoke, (input, caller) => change(ports, input, caller)),
       bindActionHandler(mode, (input, caller) => change(ports, input, caller)), bindActionHandler(settle, (input, caller) => change(ports, input, caller, "settle"))] };
@@ -212,7 +207,7 @@ class CandidateTargets {
       const limit = isRecord(schema) && schema.maxItems;
       // Respect the owner's per-read bound (e.g. Pages). Every batch retains its original authority check.
       const batchSize = typeof limit === "number" && Number.isSafeInteger(limit) && limit > 0 ? limit : subjects.length;
-      const reference = actionReference(reader), caller = { ...context, permissions: reader.action.permissions, allowed_actions: [reference] };
+      const reference = actionReferenceOf(reader), caller = { ...context, permissions: reader.action.permissions, allowed_actions: [reference] };
       const values = new Map<string, PresentationValues["items"][number]>();
       for (let start = 0; start < subjects.length; start += batchSize) {
         const input = { subjects: subjects.slice(start, start + batchSize), fields };
@@ -293,8 +288,8 @@ export async function resolveAssistantDelegationChoices(host: HostPersonEntry, s
   const metadata = await host.inspectPreparedActionMetadata(base, project);
   const context = assistantActionScope(base, assistantActionRows(metadata, base, store.disabledActions(work.actor_id), permissions));
   const catalog = await host.actionClient(project, false).discover(context);
-  const owners = await assistantActionOwners(host, work, catalog), targets = new CandidateTargets(owners);
-  const asked = new Map(catalog.map(view => [actionKey(actionReference(view)), view]));
+  const installed = await host.projectActionInstallations(project), owners = await assistantActionOwners({ projectActionInstallations: async () => installed, homeActionInstallations: host.homeActionInstallations }, work, catalog), targets = new CandidateTargets(owners);
+  const asked = new Map(catalog.map(view => [actionKey(actionReferenceOf(view)), view]));
   const confirmation = store.confirmAlways(work.actor_id);
   const resolve = async (choice: AgentDelegationActionChoice): Promise<CandidateResolution> => {
     const view = asked.get(actionKey(choice.action));
@@ -314,10 +309,10 @@ export async function resolveAssistantDelegationChoices(host: HostPersonEntry, s
     }
     const provider = owners.installation(view.provider);
     if (!provider) return { candidate, ...refusal("provider-unverified") };
-    const identity = { action: actionReference(view) };
+    const identity = { action: actionReferenceOf(view) };
     const assertPolicy = store.policies.hold(work.actor_id, actionKey(identity.action), true);
     const registered = () => {
-      const latest = host.inspectActionMetadata(base, project).find(row => actionKey(actionReference(row)) === actionKey(identity.action));
+      const latest = host.inspectActionMetadata(base, project).find(row => actionKey(actionReferenceOf(row)) === actionKey(identity.action));
       if (latest?.action !== view.action || latest.provider !== view.provider) throw assistantErrors.action_revoked("Action or provider changed", { key: "workbench.assistant.error.action-changed" });
     };
     const fence = () => {
@@ -327,7 +322,7 @@ export async function resolveAssistantDelegationChoices(host: HostPersonEntry, s
     };
     let binding: Binding | Refusal;
     if (choice.kind === "objects") {
-      const source = await provider.text();
+      const source = await (view.provider.project_id ? installed : host.homeActionInstallations)?.text({ plugin_id: provider.pluginId, install_id: provider.installId });
       const word = scopeWords(providerTextOwner(view.provider), directoryWordResolver(source?.reader ?? null, caller.locale));
       binding = objectBinding(view, choice, targets, identity, word);
     }

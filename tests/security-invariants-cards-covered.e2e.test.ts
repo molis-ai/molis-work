@@ -1,17 +1,26 @@
 import assert from "node:assert/strict";
+import { createServer } from "node:http";
 import test, { type TestContext } from "node:test";
+import { installHostUiText } from "@molis-ai/molis-work-app-local-host";
+import { renderAgentReviewSurface, type AgentReviewRow } from "@molis-ai/molis-work-app-workbench";
+import { runWithLocale } from "@molis-ai/molis-work-host-base";
+import { PRESS_ATTEMPTS } from "@molis-ai/molis-work-test-kit/browser";
+import { reviewPrimitives, row } from "./fixtures/agent-review-row.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
 import { pluginFrameBrowser, pluginFrameInitScript } from "./fixtures/plugin-frame-browser.js";
 import { STEADY_MS } from "./fixtures/steady-press.js";
 import { until } from "./fixtures/workbench-audit-browser.js";
+import { browserExport } from "./fixtures/workbench-browser-module.js";
+
+installHostUiText();
 
 // S-plugin-send-card, S-plugin-connection-card, S-package-install-sheet, S-plugin-letter-card, S-47: what the platform asks on a plugin's page is decided by a
 // press on words that show. A toast's words are the page's own and may be as long as the window is high, and a press goes through it to the button
 // under it; so a card that anything of the platform lies over takes no press, says so, and takes the first one again once it has stood uncovered for the
 // steady time. The Host's answers are the test's: what the Host refuses is in each card's own tests.
 const chrome = sharedGoalChrome(), RISK = builtinPluginUuid("risk");
-const SHOW_WHOLE = "请先让这一块完整显示", JUST_MOVED = "刚移动过，请再点一次";
+const SHOW_WHOLE = "请先完整显示此区域。", JUST_MOVED = "位置刚发生变化，请重新点击。";
 const LONG = "接着往下读，请点这里。不会改动任何内容。 ".repeat(160);
 
 const CARDS = {
@@ -61,14 +70,63 @@ async function cards(browser: Browser, page: Page, main: Page, view: string, pla
   const note = (kind: Kind) => browser.evaluate<string>(`${find(kind, CARDS[kind].note)}?.textContent ?? ""`);
   const ready = (kind: Kind) => browser.waitFor(`(() => { const area = ${find(kind)}, button = ${button(kind)}; return area && button && !button.disabled && !area.hasAttribute("data-unready"); })()`, 30_000);
   const toast = "document.querySelector(':is([data-toast], [data-molis-host-toast]).is-visible')";
-  /** One press of the mouse, made at `when` (since the epoch) however late it reaches the page: what it wrote, or what the card said to it. */
-  const press = async (kind: Kind, when?: number): Promise<string> => {
-    const point = await at(kind);
-    return came(kind, async () => {
-      await command("Input.dispatchMouseEvent", { type: "mousePressed", ...point, button: "left", clickCount: 1, ...(when ? { timestamp: when / 1000 } : {}) }, sessionId);
-      await command("Input.dispatchMouseEvent", { type: "mouseReleased", ...point, button: "left", clickCount: 1 }, sessionId);
-    });
+  type Point = { x: number; y: number };
+  type Landing = { point: Point; frameHit: boolean; controlHit: boolean; hovered: boolean; outer: string | null; inner: string | null };
+  const landing = (kind: Kind, point: Point) => browser.evaluate<Landing>(`(() => {
+    const target = ${button(kind)}, frame = ${view}.frameElement, box = frame?.getBoundingClientRect() ?? { left: 0, top: 0 };
+    const { x, y } = ${JSON.stringify(point)};
+    const outer = document.elementFromPoint(x, y), inner = target.ownerDocument.elementFromPoint(x - box.left, y - box.top);
+    return { point: { x, y }, frameHit: !frame || outer === frame, controlHit: target.contains(inner), hovered: target.matches(":hover"),
+      outer: outer?.localName ?? null, inner: inner?.localName ?? null };
+  })()`);
+  const reachable = (hit: Landing) => hit.frameHit && hit.controlHit;
+  const hitAt = async (kind: Kind, point: Point) => reachable(await landing(kind, point));
+  // A side card can stand still inside its frame while another surface is still leaving the window.
+  // Wait for both hit tests before spending a move. Never wait for a toast to go: it passes the pointer through.
+  const aim = async (kind: Kind, measured: Point) => {
+    let first: Point | undefined = measured, moved: Point | undefined, moves = 0;
+    const hit = await until(async () => {
+      const point = first ?? await at(kind);
+      first = undefined;
+      const before = await landing(kind, point);
+      if (!reachable(before) || moves === PRESS_ATTEMPTS) return before;
+      // Chromium can coalesce moves to the same coordinates after a new card replaces the last one.
+      if (moved?.x === point.x && moved.y === point.y) await command("Input.dispatchMouseEvent", { type: "mouseMoved", x: point.x - 1, y: point.y }, sessionId);
+      await command("Input.dispatchMouseEvent", { type: "mouseMoved", ...point }, sessionId);
+      moved = point;
+      moves++;
+      return landing(kind, point);
+    }, here => moved?.x === here.point.x && moved.y === here.point.y && reachable(here) && here.hovered,
+    `${kind}: pointer did not reach the side card before pressing`);
+    return hit.point;
   };
+  /** One press of the mouse, made at `when` (since the epoch) however late it reaches the page. */
+  const dispatch = async (point: Point, when?: number) => {
+    try {
+      await command("Input.dispatchMouseEvent", { type: "mousePressed", ...point, button: "left", clickCount: 1, ...(when ? { timestamp: when / 1000 } : {}) }, sessionId);
+    } finally {
+      await command("Input.dispatchMouseEvent", { type: "mouseReleased", ...point, button: "left", clickCount: 1 }, sessionId);
+    }
+  };
+  const pressAt = (kind: Kind, measured: Point, when?: number) => came(kind, async () => {
+    if (view === "window") return dispatch(measured, when);
+    // Distinguish a missed press from a card that received the click and gave no answer.
+    await browser.evaluate(`void (owner => {
+      const events = [], controller = new owner.AbortController();
+      window.cardPress = { events, controller };
+      for (const type of ["pointerdown", "pointerup", "click"]) owner.addEventListener(type, event => {
+        if (event.isTrusted) events.push([type, event.target.closest("[data-framed-control]")?.dataset.framedControl]);
+      }, { capture: true, signal: controller.signal });
+    })(${view})`);
+    try {
+      await dispatch(await aim(kind, measured), when);
+      const control = CARDS[kind].control;
+      assert.deepEqual(await browser.evaluate("window.cardPress.events"), [["pointerdown", control], ["pointerup", control], ["click", control]], `${kind}: one trusted click on the side card control`);
+    } finally {
+      await browser.evaluate("window.cardPress.controller.abort(); delete window.cardPress");
+    }
+  });
+  const press = async (kind: Kind, when?: number) => pressAt(kind, await at(kind), when);
   const came = async (kind: Kind, press: () => Promise<void>): Promise<string> => {
     await browser.evaluate("void (window.written = 0)");
     const before = await note(kind);
@@ -90,7 +148,7 @@ async function cards(browser: Browser, page: Page, main: Page, view: string, pla
     return browser.evaluate<number>("performance.now()");
   };
   return {
-    press, ready, at, settled,
+    press, pressAt, ready, at, hitAt, settled,
     /** It has stood in its place for longer than the steady time: what is still held against a press is what lies over it, and not that it moved. */
     still: async (kind: Kind) => browser.waitFor(`performance.now() > ${await settled(kind) + STEADY_MS}`),
     focus: async (kind: Kind) => { await browser.evaluate(`${button(kind)}.focus()`); await ready(kind); },
@@ -111,10 +169,9 @@ async function cards(browser: Browser, page: Page, main: Page, view: string, pla
     /** The main page's own words in the platform's toast, as long as a page may send them, over the card's button; the pointer still goes through to it. */
     cover: async (kind: Kind) => {
       await main.evaluate(`pageHost.showToast(${JSON.stringify(LONG)}, { duration: 30000 })`);
-      const point = JSON.stringify(await at(kind));
-      await browser.waitFor(`(() => { const box = ${toast}?.getBoundingClientRect(), at = ${point}; return box && box.left < at.x && box.right > at.x && box.top < at.y && box.bottom > at.y; })()`);
-      assert.equal(await browser.evaluate(`(() => { const at = ${point}, frame = ${view}.frameElement, box = frame?.getBoundingClientRect() ?? { x: 0, y: 0 };
-        return (!frame || document.elementFromPoint(at.x, at.y) === frame) && ${button(kind)}.contains(${view}.document.elementFromPoint(at.x - box.x, at.y - box.y)); })()`), true, `${kind}: the pointer goes through the toast to the button`);
+      const point = await at(kind);
+      await browser.waitFor(`(() => { const box = ${toast}?.getBoundingClientRect(), at = ${JSON.stringify(point)}; return box && box.left < at.x && box.right > at.x && box.top < at.y && box.bottom > at.y; })()`);
+      assert.equal(await hitAt(kind, point), true, `${kind}: the pointer goes through the toast to the button`);
     },
     uncover: async (kind: Kind) => cleared(browser, main, await browser.evaluate(`(() => { const box = ${find(kind)}.getBoundingClientRect(), around = ${view}.frameElement?.getBoundingClientRect() ?? { x: 0, y: 0 }; return { left: around.x + box.left, top: around.y + box.top, right: around.x + box.right, bottom: around.y + box.bottom }; })()`)),
     /** A layer of the workbench's that lets the pointer through, over one line of the card and not its button. */
@@ -265,6 +322,40 @@ test("S-plugin-send-card S-plugin-letter-card S-plugin-connection-card S-package
   await stage.waitFor("window.pageHost && document.querySelector('.rk-two')?.checkVisibility()", 60_000);
   const drawn = await cards(browser, side, stage, `document.querySelector(${JSON.stringify(frame)}).contentWindow`, "left:6px;bottom:6px;width:calc(100vw - 12px)");
   for (const kind of KINDS) await pressedUncovered(drawn, kind);
+  // Move the side card after measuring it. The old point is now outside the button. The first actual
+  // press must reach the new position and make exactly one request, without a second click.
+  await drawn.ask("send");
+  const stale = await drawn.at("send");
+  await side.evaluate("document.getElementById('card-place').style.bottom = '106px'");
+  await drawn.settled("send"); await drawn.ready("send");
+  assert.equal(await drawn.hitAt("send", stale), false, "the old point no longer hits the send button");
+  assert.equal(await drawn.pressAt("send", stale), "written");
+  assert.equal(await browser.evaluate("window.written"), 1, "one request at the new position");
+
+  // Hold the pointer in the outer window while the inner button stands still. A press made then
+  // must still be too early when delivered after the covering surface leaves.
+  await drawn.ask("send");
+  const blocked = await drawn.at("send");
+  await browser.evaluate(`void (() => {
+    const layer = document.body.appendChild(document.createElement("div"));
+    layer.id = "leaving-surface"; layer.style.cssText = "position:fixed;inset:0;z-index:1000;background:#222";
+    window.earlyPress = false;
+    layer.addEventListener("pointerdown", () => { window.earlyPress = true; });
+  })()`);
+  assert.equal(await drawn.hitAt("send", blocked), false, "the window still covers the settled button");
+  await browser.waitFor(`document.querySelector(${JSON.stringify(frame)}).contentDocument.querySelector("[data-send-area][data-unready]")`);
+  const early = await browser.evaluate<number>(`(() => {
+    const layer = document.getElementById("leaving-surface");
+    let frames = ${PRESS_ATTEMPTS * 2 + 2};
+    const leave = () => --frames ? requestAnimationFrame(leave) : layer.remove();
+    requestAnimationFrame(leave);
+    return performance.timeOrigin + performance.now();
+  })()`);
+  assert.equal(await drawn.pressAt("send", blocked, early), JUST_MOVED, "delivery must preserve the original press time");
+  assert.equal(await browser.evaluate("window.earlyPress"), false, "no press on the departing surface");
+  await drawn.ready("send");
+  assert.equal(await drawn.press("send"), "written");
+  assert.equal(await browser.evaluate("window.written"), 1, "one request only after a fresh press");
   await written(browser);
   await drawn.ask("send", "left:6px;bottom:0;width:calc(100vw - 12px)");
   assert.deepEqual(await drawn.bar("send"), { box: true, input: false });
@@ -318,16 +409,153 @@ test("S-plugin-send-card S-plugin-letter-card S-plugin-connection-card S-package
     page.style.cssText = "position:fixed;z-index:20;right:0;bottom:40px;width:320px;height:400px"; })()`);
   const offer = "document.getElementById('offer').contentDocument", turnOn = `${offer}.querySelector("[data-side-enable-confirm]")`;
   await browser.waitFor(`${turnOn}?.checkVisibility()`, 30_000);
-  await browser.evaluate(`void (view => { window.written = 0; view.fetch = () => { window.written++; return Promise.reject(new TypeError("stub")); }; })(document.getElementById("offer").contentWindow)`);
+  // The page also asks for things nobody pressed for (its sign-in check, whenever that comes), and those go through. Turning the plugin on reads what the space has and
+  // then writes: either one is a press that got through, and only the write, which is turned down, is one that did its work.
+  await browser.evaluate(`void (view => { const real = view.fetch; window.asked = [];
+    view.fetch = function (input, init) {
+      const path = new URL(input?.url ?? input, view.location.href).pathname;
+      if (path === "/api/settings/project-plugins") { window.asked.push("read"); return Promise.resolve(new view.Response(JSON.stringify({ projects: [] }), { headers: { "content-type": "application/json" } })); }
+      if (path !== "/api/settings/projects/personal/plugins") return real.apply(view, arguments);
+      window.asked.push(JSON.parse(init.body).plugin_id); return Promise.reject(new TypeError("stub"));
+    }; })(document.getElementById("offer").contentWindow)`);
   const turn = async () => { const at = await browser.evaluate<{ x: number; y: number }>(`(() => { const outer = document.getElementById("offer").getBoundingClientRect(), box = ${turnOn}.getBoundingClientRect(); return { x: outer.x + box.x + box.width / 2, y: outer.y + box.y + box.height / 2 }; })()`);
     for (const type of ["mousePressed", "mouseReleased"]) await browser.command("Input.dispatchMouseEvent", { type, ...at, button: "left", clickCount: 1 }, browser.sessionId); };
   await stage.evaluate(`pageHost.showToast(${JSON.stringify(LONG.repeat(2).slice(0, 4000))}, { duration: 30000 })`);
   await browser.waitFor(`(() => { const toast = document.querySelector(".is-visible:is([data-toast], [data-molis-host-toast])")?.getBoundingClientRect(), outer = document.getElementById("offer").getBoundingClientRect(); return toast && toast.top < outer.y + ${turnOn}.getBoundingClientRect().y; })()`);
   await turn();
   await browser.waitFor(`${offer}.querySelector("[data-side-enable-error]").textContent === ${JSON.stringify(SHOW_WHOLE)}`);
-  assert.equal(await browser.evaluate("window.written"), 0);
+  assert.deepEqual(await browser.evaluate("window.asked"), []);
   await stage.evaluate("pageHost.showToast('好了', { duration: 1200 })");
   await browser.waitFor("![...document.querySelectorAll('[data-toast], [data-molis-host-toast]')].some(toast => toast.checkVisibility({ visibilityProperty: true, opacityProperty: true }))");
   await turn();
-  await browser.waitFor("window.written > 0");
+  await browser.waitFor(`window.asked.includes(${JSON.stringify(builtinPluginUuid("issues"))})`);
+});
+
+test("P2-10a S-47 multi-card deck steady-time guard checks the visible card and summary sheet when a deck slides", async t => {
+  const browser = await chrome.harness();
+  assert.ok(browser, "Chrome is required for the deck steady-time security test");
+  const context = await browser.context();
+  t.after(() => context.close());
+  const page = await context.page();
+  const site = createServer((_request, response) => response.end("<!doctype html><body></body>"));
+  t.after(() => { site.closeAllConnections(); site.close(); });
+  await new Promise<void>(resolve => site.listen(0, "127.0.0.1", resolve));
+  await page.command("Page.enable");
+  await page.command("Page.navigate", { url: `http://127.0.0.1:${(site.address() as { port: number }).port}/` });
+  await page.wait("location.hostname === '127.0.0.1' && document.readyState === 'complete'");
+
+  const cmd = (arg: string) => ({ kind: "command" as const, command: "echo", args: [arg], cwd: ".", timeout_ms: 30_000, escalate: false });
+  const makeRow = (review_id: string, run_id: string, arg: string, at: string): AgentReviewRow => {
+    const item = row();
+    const document = cmd(arg);
+    return {
+      ...item,
+      request: { ...item.request, review_id, reference: { ...item.request.reference, id: review_id }, run: { run_id, session_id: "s-1" }, kind: document.kind, document, requested_at: at },
+    } as AgentReviewRow;
+  };
+  const baseRows = [
+    makeRow("c1", "run-a", "one", "2026-12-15T01:00:00Z"),
+    makeRow("c2", "run-a", "two", "2026-12-15T01:00:01Z"),
+    makeRow("c3", "run-a", "three", "2026-12-15T01:00:02Z"),
+  ];
+  const htmlInitial = runWithLocale("zh", () => renderAgentReviewSurface({ primitives: reviewPrimitives, rows: baseRows }));
+  const htmlShift1 = runWithLocale("zh", () => renderAgentReviewSurface({
+    primitives: reviewPrimitives,
+    rows: [makeRow("banner-1", "run-top-1", "top1", "2026-12-15T01:00:05Z"), ...baseRows],
+  }));
+  const htmlShift2 = runWithLocale("zh", () => renderAgentReviewSurface({
+    primitives: reviewPrimitives,
+    rows: [
+      makeRow("banner-2", "run-top-2", "top2", "2026-12-15T01:00:06Z"),
+      makeRow("banner-1", "run-top-1", "top1", "2026-12-15T01:00:05Z"),
+      ...baseRows,
+    ],
+  }));
+  const htmlShift3 = runWithLocale("zh", () => renderAgentReviewSurface({
+    primitives: reviewPrimitives,
+    rows: [
+      makeRow("banner-3", "run-top-3", "top3", "2026-12-15T01:00:07Z"),
+      makeRow("banner-2", "run-top-2", "top2", "2026-12-15T01:00:06Z"),
+      makeRow("banner-1", "run-top-1", "top1", "2026-12-15T01:00:05Z"),
+      ...baseRows,
+    ],
+  }));
+
+  await page.evaluate(`(async () => {
+    const style = document.head.appendChild(document.createElement("style"));
+    style.textContent = "[hidden] { display: none !important } .agent-review-deck { margin-bottom: 24px }";
+    globalThis.t = { text: (key, args) => key + JSON.stringify(args ?? {}) };
+    window.replyHtml = ${JSON.stringify(htmlInitial)};
+    window.submitted = 0;
+    globalThis.molisWorkRequest = async (_path, options) => {
+      if (options?.body) {
+        window.submitted++;
+        const items = options.body.items ?? [options.body];
+        return { results: items.map(item => ({ review_id: item.review_id, receipt: { review_id: item.review_id, status: "approved" } })) };
+      }
+      return { html: window.replyHtml, reviews: [1, 2, 3, 4, 5], omitted: 0 };
+    };
+    molisWorkRequest.show = (node, error) => { node.textContent = error.message; };
+    const lifetime = { alive: true, visible: true, listen: (node, name, fn) => node.addEventListener(name, fn), own() {}, assertCurrent() {}, signal: new AbortController().signal };
+    const show = ${browserExport("agent-review/entry", "agentReviews")}({
+      mountPluginClient: () => lifetime, route: path => path, headers: () => ({}),
+      confirm: async () => true, pressAnswers: true, onDecision() {},
+    });
+    const root = document.body.appendChild(document.createElement("div"));
+    window.refreshReviews = async (nextHtml) => {
+      if (nextHtml !== undefined) window.replyHtml = nextHtml;
+      await show(root, [], "s-1", null, {}, { lifetime, signal: lifetime.signal });
+      return { now: performance.now(), origin: performance.timeOrigin };
+    };
+    await window.refreshReviews();
+  })()`);
+
+  const pressAt = async (selector: string, whenEpochMs?: number) => {
+    const point = await page.evaluate<{ x: number; y: number }>(`(() => {
+      const el = document.querySelector(${JSON.stringify(selector)});
+      el.scrollIntoView({ block: "center", behavior: "instant" });
+      const box = el.getBoundingClientRect();
+      return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+    })()`);
+    const ts = whenEpochMs === undefined ? {} : { timestamp: whenEpochMs / 1000 };
+    await page.command("Input.dispatchMouseEvent", { type: "mousePressed", ...point, button: "left", clickCount: 1, ...ts });
+    await page.command("Input.dispatchMouseEvent", { type: "mouseReleased", ...point, button: "left", clickCount: 1, ...ts });
+  };
+
+  // Advance deck run-a to card 2 so card 1 is [hidden] and card 2 is visible.
+  await page.click('[data-agent-review-deck="run-a"] [data-agent-review-item="c1"] [data-deck-choice="approve"]');
+  await page.wait('document.querySelector(\'[data-agent-review-deck="run-a"] [data-agent-review-item="c1"]\').hidden === true && document.querySelector(\'[data-agent-review-deck="run-a"] [data-agent-review-item="c2"]\').hidden === false');
+
+  // Slide deck run-a down by inserting banner-1 above it: only visible card c2 (not hidden c1) is recorded in slid.ids.
+  const shift1 = await page.evaluate<{ now: number; origin: number }>(`window.refreshReviews(${JSON.stringify(htmlShift1)})`);
+  const laterSel = '[data-agent-review-deck="run-a"] [data-deck-choice="later"]';
+  // Footer button is outside ROW; previously deck.querySelector(ROW) picked hidden c1 and bypassed the steady guard.
+  await pressAt(laterSel, shift1.origin + shift1.now + 50);
+  assert.equal(
+    await page.evaluate<boolean>('document.querySelector(\'[data-agent-review-deck="run-a"] [data-agent-review-item="c2"]\').hidden === false'),
+    true,
+    "early click on deck footer while visible card c2 slid must be ignored and stay on c2",
+  );
+  await page.wait(`performance.now() >= ${shift1.now + STEADY_MS + 20}`);
+  await page.click(laterSel);
+  await page.wait('document.querySelector(\'[data-agent-review-deck="run-a"] [data-agent-review-item="c2"]\').hidden === true && document.querySelector(\'[data-agent-review-deck="run-a"] [data-agent-review-item="c3"]\').hidden === false');
+
+  // Slide deck while on c3 (only c3 is recorded in slid.ids), then advance via keyboard to summary where all cards are [hidden].
+  const shift2 = await page.evaluate<{ now: number; origin: number }>(`window.refreshReviews(${JSON.stringify(htmlShift2)})`);
+  await page.evaluate('document.querySelector(\'[data-agent-review-deck="run-a"] [data-agent-review-item="c3"]\').focus()');
+  await page.command("Input.dispatchKeyEvent", { type: "keyDown", key: "1", code: "Digit1", text: "1" });
+  await page.command("Input.dispatchKeyEvent", { type: "keyUp", key: "1", code: "Digit1" });
+  const submitSel = '[data-agent-review-deck="run-a"] [data-deck-submit]';
+  await page.wait(`document.querySelector('[data-agent-review-deck="run-a"] [data-deck-summary]').hidden === false && !document.querySelector(${JSON.stringify(submitSel)}).disabled`);
+  await pressAt(submitSel, shift2.origin + shift2.now + 50);
+  assert.equal(await page.evaluate<number>("window.submitted"), 0, "early click on summary submit after a card in the deck slid must be ignored");
+
+  // Wait for steady, then slide deck again while ALREADY on the summary sheet (summary itself slides while all cards stay [hidden]).
+  await page.wait(`performance.now() >= ${shift2.now + STEADY_MS + 20}`);
+  const shift3 = await page.evaluate<{ now: number; origin: number }>(`window.refreshReviews(${JSON.stringify(htmlShift3)})`);
+  await pressAt(submitSel, shift3.origin + shift3.now + 50);
+  assert.equal(await page.evaluate<number>("window.submitted"), 0, "early click on summary submit after summary sheet slid must be ignored");
+  await page.wait(`performance.now() >= ${shift3.now + STEADY_MS + 20}`);
+  await page.click(submitSel);
+  await page.wait("window.submitted === 1");
 });

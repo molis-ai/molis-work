@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { SQLOutputValue } from "node:sqlite";
-import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, errorCode } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import {
   EVALUATION_SETS,
@@ -71,6 +71,7 @@ interface EvaluationRoundsOptions {
   /** The questions the platform ships. */
   readonly bank: readonly EvaluationSampleInput[];
   readonly titles: ReadonlyMap<string, OwnedTextRef>;
+  readonly expectationTexts: ReadonlyMap<string, Readonly<Record<string, OwnedTextRef>>>;
   readonly bench: () => EvaluationBench | undefined;
   readonly nowIso: () => string;
   readonly platformVersion: () => string;
@@ -251,22 +252,23 @@ export class EvaluationRounds {
     return had.includes("failed") ? "failed" : had.includes("unknown") ? "unknown" : "passed";
   }
 
-  private view(stored: StoredRound): EvaluationRoundView {
-    const { questions, ...round } = stored, verdicts = this.verdicts(stored);
+  private view(stored: StoredRound, verdicts = this.verdicts(stored)): EvaluationRoundView {
+    const { questions, ...round } = stored;
     const results = questions.flatMap(question => { const verdict = this.verdictOf(stored, question, verdicts); return verdict === undefined ? [] : [verdict]; });
     const orphaned = round.state === "running" && !this.live.has(round.round_id);
     return { ...round, ...(orphaned ? { state: "stopped" as const, stopped_by: "host_closed" as const } : {}), tally: tallyOf(results), usage: addUsage(questions.flatMap(question => question.runs.map(run => run.usage))) };
   }
 
-  private questions(round: StoredRound): readonly EvaluationRoundQuestion[] {
-    const verdicts = this.verdicts(round), { store } = this.options;
+  private questions(round: StoredRound, verdicts = this.verdicts(round)): readonly EvaluationRoundQuestion[] {
+    const { store } = this.options;
     return round.questions.flatMap((question): EvaluationRoundQuestion[] => {
       const sample = store.getSample(question.sample_id, question.sample_version), verdict = this.verdictOf(round, question, verdicts);
       if (!sample || verdict === undefined) return [];
       const run_ids = question.runs.map(run => run.run_id);
       const unknown_reasons = verdict === "unknown" ? [...new Set(store.getRuns(run_ids).flatMap(run => run.unknown_reasons))] : [];
+      const expectation_texts = this.options.expectationTexts.get(`${sample.sample_id}@${sample.version}`);
       return [{ sample_id: sample.sample_id, sample_version: sample.version, set_id: sample.set_id ?? null, purpose: sample.purpose, title: sample.title,
-        ...(this.options.titles.has(sample.sample_id) ? { title_text: this.options.titles.get(sample.sample_id)! } : {}), ...(sample.origin ? { origin: sample.origin } : {}), verdict, run_ids, unknown_reasons }];
+        ...(this.options.titles.has(sample.sample_id) ? { title_text: this.options.titles.get(sample.sample_id)! } : {}), ...(expectation_texts ? { expectation_texts } : {}), ...(sample.origin ? { origin: sample.origin } : {}), verdict, run_ids, unknown_reasons }];
     });
   }
 
@@ -279,7 +281,7 @@ export class EvaluationRounds {
     for (const run_id of run_ids) {
       let run: EvaluationRunView | null;
       try { run = this.options.store.getRun(run_id); }
-      catch (error) { if ((error as { code?: unknown }).code === "evaluation.record_unreadable") continue; throw error; }
+      catch (error) { if (errorCode(error) === "evaluation.record_unreadable") continue; throw error; }
       for (const result of run?.expectation_results ?? []) {
         if (result.source === "deterministic" && !result.unknown_reasons.includes("not_answered")) add(result.rule_id, result.rule_version);
         if (result.judge) add("judge", result.judge.prompt_hash);
@@ -300,16 +302,20 @@ export class EvaluationRounds {
   }
 
   private compare(round: StoredRound, questions: readonly EvaluationRoundQuestion[], other: StoredRound) {
-    const before = new Map(this.questions(other).map(question => [question.sample_id, question]));
+    const verdicts = this.verdicts(other);
+    const before = new Map(this.questions(other, verdicts).map(question => [question.sample_id, question]));
     const pairs = questions.flatMap(after => {
       const was = before.get(after.sample_id);
-      return was && was.sample_version === after.sample_version && was.verdict && after.verdict ? [{ sample_id: after.sample_id, set_id: after.set_id, before: was.verdict, after: after.verdict, before_run_id: was.run_ids[0]! }] : [];
+      if (!was || was.sample_version !== after.sample_version || !was.verdict || !after.verdict) return [];
+      // Open the trial that determined the verdict, using the same human reviews as the tally.
+      const before_run_id = was.run_ids.find(id => verdicts.get(id) === was.verdict)!;
+      return [{ sample_id: after.sample_id, set_id: after.set_id, before: was.verdict, after: after.verdict, before_run_id }];
     });
     const sameQuestions = questions.length === before.size && questions.every(question => before.get(question.sample_id)?.sample_version === question.sample_version);
     const sameJudgeModel = round.judge?.model?.provider_id === other.judge?.model?.provider_id
       && round.judge?.model?.model_id === other.judge?.model?.model_id;
     const comparison: EvaluationRoundComparison = {
-      round: this.view(other), compared: comparedOver(pairs),
+      round: this.view(other, verdicts), compared: comparedOver(pairs),
       differences: [
         ...(round.model.provider_id !== other.model.provider_id || round.model.model_id !== other.model.model_id ? ["model" as const] : []),
         ...(round.times !== other.times ? ["times" as const] : []),

@@ -3,14 +3,15 @@ import { isAbort, stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { admitFiles, copyFiles, saveSettings, showAdmissionError } from "./admit.js";
 import { benchClick } from "./bench.js";
 import { arranged, bindDragReorder, closest, post, read } from "./dom.js";
-import { actionOrder, clipById, itemById, renderBar, type ShelfPage, type SnapshotAnswer } from "./model.js";
-import { flushEdit, focusEditor, paintPreview, saveCopy, startEdit, stopEdit, syncShelfStage } from "./preview.js";
+import { actionOrder, clipById, itemById, renderBar, syncShelfLayout, type ShelfPage, type SnapshotAnswer } from "./model.js";
+import { expandShelfStage, flushEdit, focusEditor, paintPreview, saveCopy, startEdit, stopEdit, syncShelfStage, turnSlide } from "./preview.js";
 import { applySnapshot, paintLists, setMultiMode, updateFoot } from "./rows.js";
 import { cancelJob, runJob } from "./run.js";
 
 const uiText = globalThis.t;
 
 function repaintSelection(page: ShelfPage): void {
+  page.listTop = page.directory.querySelector(".shelf-side-scroll")!.scrollTop;
   paintLists(page);
   paintPreview(page);
   syncShelfStage(page);
@@ -18,6 +19,7 @@ function repaintSelection(page: ShelfPage): void {
 }
 
 function openSelection(page: ShelfPage): void {
+  page.returnTo = undefined;
   page.stickyHint = "";
   page.editing = false;
   page.selectedChild = null;
@@ -90,6 +92,13 @@ export function pick(page: ShelfPage, row: HTMLElement, how: "toggle" | "range" 
     }
   }
   const current = chosen.has(id) ? id : chosen.values().next().value;
+  if (page.bench.dataset.expanded === "true") {
+    expandShelfStage(page, false);
+    page.preview.replaceChildren();
+    page.documentReads.abort();
+    page.zooms.splice(0).forEach(zoom => zoom.dispose());
+    page.documents.clear();
+  }
   page.selectedChild = null;
   page.selection = clips ? new Set() : chosen;
   page.clipSelection = clips ? chosen : new Set();
@@ -319,7 +328,16 @@ function typedInEditor(page: ShelfPage, event: Event): void {
 
 export function installControls(page: ShelfPage): void {
   const { lifetime, bench, preview, fileInput } = page;
-  const on = (selector: string) => bench.querySelector(selector);
+  const on = (selector: string) => bench.querySelector<HTMLElement>(selector);
+  const menu = on("[data-shelf-more-menu]")!;
+  lifetime.listen(menu, "toggle", () => {
+    if (!menu.matches(":popover-open")) return;
+    const trigger = on("[data-shelf-more]")!.getBoundingClientRect();
+    const maxTop = innerHeight - menu.offsetHeight - 6;
+    menu.style.bottom = "auto";
+    menu.style.top = Math.max(6, Math.min(maxTop, trigger.bottom + 5 <= maxTop ? trigger.bottom + 5 : trigger.top - menu.offsetHeight - 5)) + "px";
+    menu.scrollTop = 0;
+  });
   lifetime.listen(bench, "click", (event) => benchClick(page, event));
   lifetime.listen(on("[data-shelf-run]"), "click", () => runJob(page));
   lifetime.listen(on("[data-shelf-cancel]"), "click", () => cancelJob(page));
@@ -335,10 +353,17 @@ export function installControls(page: ShelfPage): void {
     try { await copyFiles(page, [page.selected]); }
     catch (error) { if (!lifetime.alive) return; if (!isAbort(error)) page.stickyHint = { error }; renderBar(page, page.lastBarKind); }
   });
-  lifetime.listen(on("[data-shelf-use-material]"), "click", async () => {
-    if (!page.selected) return;
-    const payload = await post<SnapshotAnswer>(page, "/items/" + encodeURIComponent(page.selected.item_id) + "/use-material");
-    applySnapshot(page, payload.snapshot, payload.item?.item_id);
+  lifetime.listen(on("[data-shelf-prev]"), "click", () => turnSlide(page, -1));
+  lifetime.listen(on("[data-shelf-next]"), "click", () => turnSlide(page, 1));
+  lifetime.listen(on("[data-shelf-enlarge]"), "click", () => {
+    bench.classList.add("is-reading");
+    syncShelfLayout(page);
+    on("[data-shelf-collapse]")?.focus({ preventScroll: true });
+  });
+  lifetime.listen(preview, "click", event => {
+    if (closest(event, "[data-shelf-document]") && !closest(event, "a,button") && !window.getSelection()?.toString()) {
+      bench.querySelector<HTMLButtonElement>("[data-shelf-enlarge]")?.click();
+    }
   });
   lifetime.listen(fileInput, "change", async () => {
     if (!fileInput) return;

@@ -1,10 +1,12 @@
+import { OWN_SOURCES, ownSource } from "../filters.js";
+export { OWN_SOURCES, ownSource, UNFILED } from "../filters.js";
 import type { PluginDirectoryGrant } from "@molis-ai/molis-work-contracts/platform/plugin-directory";
 import type { UiFailureSteps, UiPluginClientHost } from "@molis-ai/molis-work-contracts/platform/ui";
 import type {} from "@molis-ai/molis-work-plugin-sdk";
 import { afterPress, isAbort, requiredQuery } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { DraftStore, type FormDraft } from "@molis-ai/molis-work-plugin-sdk/page-drafts";
 import { createPageWork, type PageWork } from "@molis-ai/molis-work-plugin-sdk/page-work";
-import { dateArg, escapeHtml as esc, renderButton, type PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { escapeHtml as esc, formatDirectoryDate, mountReadingIndex, renderButton, type PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { AnswerFlags, Domain, Draft, DraftSummary, ImportEntry, Link, Material, Preview, Receipt, Recheck, Reference, Source } from "../types.js";
 
 const uiText = globalThis.t;
@@ -66,6 +68,7 @@ export interface CogniaPage {
   readonly work: PageWork;
   readonly drafts: DraftStore;
   readonly dialog: HTMLDialogElement;
+  readonly outline: ReturnType<typeof mountReadingIndex>;
   state: Workspace;
   picks: Set<string>;
   /** The person asked for every conclusion to look at again, not only the first few. */
@@ -108,7 +111,7 @@ export interface CogniaPage {
 export type { Domain, Draft, DraftSummary, ImportEntry, Link, Material, Preview, Receipt, Recheck, Reference, Source };
 
 /** The library's own word for "in no domain", in the domain filter. */
-export const UNFILED = "unclassified";
+
 
 /** What a material is, as its glyph and the glyph's name. */
 export const ROLE: Record<Material["role"], readonly [icon: PluginIconName, key: string]> = {
@@ -131,8 +134,6 @@ export const SKIP_REASON_KEY: Readonly<Record<string, string>> = {
 };
 
 /** The two sources every library has that are not an import: what a person wrote here and the drafts they saved. They cannot be renamed or deleted. */
-export const OWN_SOURCES = { manual: "cognia.source.manual", knowledge: "cognia.source.knowledge" } as const;
-export const ownSource = (id: string): id is keyof typeof OWN_SOURCES => Object.hasOwn(OWN_SOURCES, id);
 export const localPath = (source: Pick<Source, "locator">): string => source.locator.startsWith("local:") ? source.locator.slice("local:".length) : "";
 
 /** Where a material came from: its source and the folder in it. What was written here has no folder, and its file name is not for reading. */
@@ -175,7 +176,10 @@ export function grantDirectory(host: CogniaClientHost, fallback: string, signal:
 
 export function cogniaPage(host: CogniaClientHost, root: HTMLElement): CogniaPage {
   const parts = ["ask-slot", "rechecks", "drafts", "rows"].map(name => part(root, `[data-cognia-${name}]`));
+  const outline = mountReadingIndex(part(root, "[data-cognia-reading]"), { mode: "headings", label: uiText.text("cognia.reading.outline") });
+  host.scope.own(outline.destroy);
   const page: CogniaPage = {
+    outline,
     host, root, listSettled: afterPress(target => parts.some(one => one.contains(target)), host.scope.signal), api: cogniaApi(host), work: createPageWork(root), drafts: new DraftStore(host.drafts, { changed: () => page.editing?.follow() }), dialog: part<HTMLDialogElement>(root, "[data-cognia-dialog]"),
     state: { materials: [], domains: [], sources: [], drafts: [], rechecks: [], ai_available: false, ai_unavailable_reason: null },
     picks: new Set(), allRechecks: false, rechecksDue: true, paintPicks: () => {}, cur: null, drawn: "", draft: null, editing: null, trail: [], asks: [], modelReady: false, loaded: false, listFailed: false, seq: 0, nextCursor: null, filterKey: "",
@@ -232,8 +236,4 @@ export const filterValue = (page: CogniaPage, name: "search" | "domain" | "sourc
 export const domainName = (page: CogniaPage, id: string | null): string => page.state.domains.find(domain => domain.id === id)?.name ?? "";
 
 /** The time of day for today, the day otherwise. */
-export function whenOf(iso: string): string {
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return "";
-  return uiText.text("common.generated.formatted", { value: dateArg(iso, date.toDateString() === new Date().toDateString() ? "time" : "month-day") });
-}
+export const whenOf = (iso: string): string => formatDirectoryDate(iso, uiText, { clockToday: true });

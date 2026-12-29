@@ -1,3 +1,4 @@
+import { isAbortError } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { escapeHtml as esc, renderButton } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type {
   ActionSubject,
@@ -8,7 +9,9 @@ import type {
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { KnowledgeSearchResponse } from "@molis-ai/molis-work-contracts/services/knowledge";
 import type { FileHandlerTarget } from "../../../file-handlers.js";
-import type { SideShown } from "../reviews.js";
+import { readClientPluginTitles } from "../../../client-directory.js";
+import { subscribeShellEvents } from "../../shell-event-stream.js";
+import type { RestoreSide, SideShown } from "../reviews.js";
 import {
   readSideFileSources,
   type CardStatus,
@@ -63,6 +66,12 @@ function renderReadFailure(target: HTMLElement, error: unknown, retry: () => voi
   target.querySelector("button")!.addEventListener("click", retry);
 }
 
+interface ListedFiles extends FilePage {
+  extraPages?: number;
+  // A transient refresh error can leave fewer pages on screen than the person opened.
+  retryDepth?: number;
+}
+
 interface FilesRuntime {
   root: HTMLElement;
   host: FilesHost;
@@ -81,7 +90,8 @@ interface FilesRuntime {
   fileIcon: string;
   reader: ReturnType<FilesHost["kit"]["materialsReader"]>;
   sources: FileSource[];
-  entries: Map<string, FilePage>;
+  sourcesFailed: boolean;
+  entries: Map<string, ListedFiles>;
   loading: Promise<void> | null;
   current: Selection | null;
   currentFileTarget: FileHandlerTarget | null;
@@ -90,7 +100,7 @@ interface FilesRuntime {
   modelReady: boolean;
   found: SearchResult | null;
   searchError: unknown;
-  origin: (NonNullable<Preview["origin"]> & { restore?: () => void }) | undefined;
+  origin: (NonNullable<Preview["origin"]> & { restore?: RestoreSide }) | undefined;
   rendered: ReturnType<typeof renderPreview>;
   get<T>(path: string): Promise<T>;
   post<T>(path: string, body: unknown): Promise<T>;
@@ -105,16 +115,16 @@ interface FilesRuntime {
   closePreview(): void;
   paintPreview(file: PreviewContent, note?: string): void;
   stopReading(restore?: boolean): void;
-  startReading(from?: Preview["origin"], restore?: () => void): boolean;
+  startReading(from?: Preview["origin"], restore?: RestoreSide): boolean;
   openFile(
     sourceId: string,
     kind: string,
     id: string,
     fallback?: Entry | null,
     from?: Preview["origin"],
-    restore?: () => void,
+    restore?: RestoreSide,
   ): Promise<void>;
-  openGiven(given: Preview, restore?: () => void): void;
+  openGiven(given: Preview, restore?: RestoreSide): void;
 }
 
 const wordsAt = (at: string) =>
@@ -127,7 +137,7 @@ async function openSideFile(
   id: string,
   fallback?: Entry | null,
   from?: Preview["origin"],
-  restore?: () => void,
+  restore?: RestoreSide,
 ): Promise<void> {
   const source = rt.sources.find((item) => item.id === sourceId);
   const item =
@@ -152,7 +162,8 @@ async function openSideFile(
     stamp.dateTime = item!.updated_at!;
     stamp.textContent = wordsAt(stamp.dateTime);
   }
-  const details = [source?.title, stamp, sizeText(item?.size)].filter((detail): detail is string | HTMLTimeElement =>
+  const owner = source && readClientPluginTitles(document)[source.plugin_id];
+  const details = [owner || source?.title, sizeText(item?.size), stamp].filter((detail): detail is string | HTMLTimeElement =>
     Boolean(detail),
   );
   rt.meta.replaceChildren(...details.flatMap((detail, index) => (index ? [" · ", detail] : [detail])));
@@ -208,7 +219,7 @@ async function openSideFile(
   }
 }
 
-function openGivenPreview(rt: FilesRuntime, given: Preview, restore?: () => void): void {
+function openGivenPreview(rt: FilesRuntime, given: Preview, restore?: RestoreSide): void {
   if (!rt.startReading(given.origin, restore)) return;
   rt.current = { source: "", kind: "", id: given.id || given.title || "" };
   rt.paint();
@@ -235,14 +246,13 @@ function openGivenPreview(rt: FilesRuntime, given: Preview, restore?: () => void
     },
     given.problem || "",
   );
-  const from = rt.origin,
-    shown = rt.current;
-  if (given.mark || from)
+  if (given.mark) {
+    const shown = rt.current;
     requestAnimationFrame(() => {
-      if (rt.origin !== from || rt.current !== shown) return;
+      if (rt.current !== shown) return;
       rt.body.querySelector("mark[data-mw-highlight]")?.scrollIntoView({ block: "center", behavior: "instant" });
-      if (from) rt.back.focus({ preventScroll: true });
     });
+  }
 }
 
 function bindFileEvents(rt: FilesRuntime): void {
@@ -311,14 +321,19 @@ function bindFileEvents(rt: FilesRuntime): void {
       const surface = rt.openButton.dataset.surface,
         id = rt.openButton.dataset.id!,
         name = rt.title.textContent || "";
-      if (surface === "materials") {
-        const at = id.indexOf(":");
-        void rt
-          .post("/api/materials/open", { workspace_id: id.slice(0, at), path: id.slice(at + 1).split("/") })
-          .then(() => rt.host.openRecord?.(surface, id, name), rt.reader.say);
-        return;
-      }
-      rt.host.openRecord?.(surface, id, name);
+      const open = () => {
+        if (!rt.host.openRecord?.(surface, id, name) || !rt.origin) return;
+        // Restore only the side layout. Back would also focus the conversation we just left.
+        const { restore } = rt.origin;
+        rt.stopReading();
+        restore?.("main");
+      };
+      if (surface !== "materials") return open();
+      const at = id.indexOf(":"), shown = rt.current;
+      const current = () => rt.current === shown && rt.openButton.checkVisibility({ visibilityProperty: true });
+      void rt
+        .post("/api/materials/open", { workspace_id: id.slice(0, at), path: id.slice(at + 1).split("/") })
+        .then(() => { if (current()) open(); }, error => { if (current()) rt.reader.say(error); });
       return;
     }
     if (action === "source") {
@@ -350,28 +365,59 @@ function bindFileEvents(rt: FilesRuntime): void {
   });
 }
 
+// Follow the providers in this project's list. A preview the person already opened stays on its exact version.
+function watchFileSources(rt: FilesRuntime): () => void {
+  const project = document.body.dataset.projectId ?? null;
+  let pending: ReturnType<typeof setTimeout> | undefined;
+  let closed = false;
+  const stream = subscribeShellEvents({
+    frame(frame) {
+      if (frame.kind === "invalidate") {
+        if (frame.partition_id !== null && frame.partition_id !== project) return;
+        if (frame.reader_partition_id !== undefined && frame.reader_partition_id !== project) return;
+        if (!rt.loading && !rt.sources.some(source => source.plugin_id === frame.plugin_uuid)) return;
+      } else if (frame.kind !== "reset") return;
+
+      clearTimeout(pending);
+      pending = setTimeout(async () => {
+        // A save can race the first read. Joining that read alone would leave the old row in place.
+        await rt.loading;
+        if (closed) return;
+        await rt.load();
+      }, 400);
+    },
+  });
+  return () => { closed = true; clearTimeout(pending); stream.close(); };
+}
+
 function bindSideShown(rt: FilesRuntime): void {
+  let stopWatching: (() => void) | undefined;
   document.addEventListener("molis:side-shown", async (event) => {
     const { detail } = event as SideShown<FilesTarget>;
     if (detail?.tab !== "files") return;
     if (detail.open === false) {
+      stopWatching?.();
+      stopWatching = undefined;
       rt.stopReading(true);
       return;
     }
-    const target = detail.target;
+    stopWatching ??= watchFileSources(rt);
+    const target = detail.target, trigger = document.activeElement;
     if (target?.preview) {
       rt.openGiven(target.preview, detail.restore);
       void rt.load();
-      return;
-    }
-    if (target?.subject) {
+    } else if (target?.subject) {
+      // Another round can cancel this visit before the sources arrive. Restore its layout before the next visit starts.
+      if (target.origin) {
+        if (!rt.startReading(target.origin, detail.restore)) {
+          detail.restore?.();
+          return;
+        }
+        rt.show(false);
+      }
       const request = (rt.current = { source: target.source || "", kind: target.subject.kind, id: target.subject.id });
       await rt.load();
       if (rt.current !== request) return;
-      if (target.origin?.signal.aborted) {
-        detail.restore?.();
-        return;
-      }
       const source =
         target.source || rt.sources.find((item) => item.kinds.some((kind) => kind.kind === request.kind))?.id;
       if (source)
@@ -393,7 +439,13 @@ function bindSideShown(rt: FilesRuntime): void {
           },
           detail.restore,
         );
-    } else await rt.load();
+    } else {
+      await rt.load();
+      return;
+    }
+    // The sheet can hide its opener. A late result, including a failed preview, must not take focus from a draft.
+    if (rt.origin && (document.activeElement === trigger || document.activeElement === document.body))
+      rt.back.focus({ preventScroll: true });
   });
 }
 
@@ -416,6 +468,8 @@ async function loadCardStates(
 }
 
 function paintFilesList(rt: FilesRuntime): void {
+  // A late search or card update must not replace the source error and its retry button.
+  if (rt.sourcesFailed) return;
   const query = rt.filter.value.trim();
   paintFileList(rt.list, query, {
     sources: rt.sources,
@@ -436,12 +490,41 @@ function paintFilesList(rt: FilesRuntime): void {
   }
 }
 
+async function readFilePage(rt: FilesRuntime, sourceId: string, cursor: string): Promise<FileEntriesPage> {
+  const result = await rt.get<{ page: FileEntriesPage }>(
+    "/api/side/files/entries?source=" + encodeURIComponent(sourceId) + "&cursor=" + encodeURIComponent(cursor),
+  );
+  return result.page;
+}
+
+async function refreshListedFiles(rt: FilesRuntime) {
+  const read = await readSideFileSources(rt.get);
+  // An import can move every boundary. Replay only the pages the person opened, following the new cursors.
+  for (const [id, previous] of rt.entries) {
+    const listing: ListedFiles | undefined = read.pages.get(id);
+    const depth = previous.retryDepth ?? previous.extraPages;
+    if (!listing || !depth) continue;
+    try {
+      for (let i = 0; i < depth && listing.next; i++) {
+        const page = await readFilePage(rt, id, listing.next);
+        listing.items.push(...page.entries);
+        listing.next = page.next_cursor;
+        listing.extraPages = i + 1;
+      }
+    } catch (cause) {
+      listing.error = { cause };
+    }
+    if (listing.error) listing.retryDepth = depth;
+  }
+  return read;
+}
+
 function loadFilesSources(rt: FilesRuntime): Promise<void> {
   if (rt.loading) return rt.loading;
   rt.loading = (async () => {
     rt.list.setAttribute("aria-busy", "true");
     try {
-      const read = await readSideFileSources(rt.get);
+      const read = await refreshListedFiles(rt);
       rt.states = await loadCardStates(
         rt,
         [...read.pages.values()].flatMap((held) => held.items),
@@ -449,15 +532,18 @@ function loadFilesSources(rt: FilesRuntime): Promise<void> {
       );
       rt.sources = read.sources;
       rt.entries = read.pages;
+      rt.sourcesFailed = false;
     } catch (error) {
-      rt.sources = [];
+      // Keep the last source identities so their next change can also retry this read.
+      rt.sourcesFailed = true;
       renderReadFailure(rt.list, error, rt.load);
       return;
     } finally {
       rt.list.setAttribute("aria-busy", "false");
       rt.loading = null;
     }
-    rt.paint();
+    if (rt.filter.value.trim()) rt.search();
+    else rt.paint();
   })();
   return rt.loading;
 }
@@ -466,15 +552,16 @@ async function loadMoreFiles(rt: FilesRuntime, sourceId: string): Promise<void> 
   const held = rt.entries.get(sourceId);
   if (!held?.next) return;
   try {
-    const page = (
-      await rt.get<{ page: FileEntriesPage }>(
-        "/api/side/files/entries?source=" + encodeURIComponent(sourceId) + "&cursor=" + encodeURIComponent(held.next),
-      )
-    ).page;
+    const page = await readFilePage(rt, sourceId, held.next);
     if (rt.entries.get(sourceId) !== held) return;
     await loadCardStates(rt, page.entries, rt.states);
     if (rt.entries.get(sourceId) !== held) return;
-    rt.entries.set(sourceId, { items: [...held.items, ...page.entries], next: page.next_cursor, error: null });
+    const extraPages = (held.extraPages ?? 0) + 1;
+    rt.entries.set(sourceId, {
+      items: [...held.items, ...page.entries], next: page.next_cursor, error: null,
+      extraPages,
+      retryDepth: page.next_cursor && held.retryDepth && held.retryDepth > extraPages ? held.retryDepth : undefined,
+    });
     rt.paint();
   } catch (error) {
     if (rt.entries.get(sourceId) !== held) return;
@@ -493,7 +580,7 @@ function createFilesSearch(rt: FilesRuntime): () => void {
     rt.found = null;
     rt.searchError = null;
     rt.paint();
-    if (!query) return;
+    if (!query || rt.sourcesFailed) return;
     searchTimer = setTimeout(async () => {
       try {
         const result = await molisWorkRequest<KnowledgeSearchResponse>(
@@ -506,11 +593,7 @@ function createFilesSearch(rt: FilesRuntime): () => void {
           rt.paint();
         }
       } catch (error) {
-        if (
-          searchId === id &&
-          rt.filter.value.trim() === query &&
-          (error as { name?: string } | null)?.name !== "AbortError"
-        ) {
+        if (searchId === id && rt.filter.value.trim() === query && !isAbortError(error)) {
           rt.searchError = error;
           rt.found = { query, cards: [], error: true };
           rt.paint();
@@ -574,6 +657,7 @@ export function mountFiles(host: FilesHost) {
     fileIcon: root.querySelector("[data-side-files-icon]")?.innerHTML || "",
     reader: null!,
     sources: [],
+    sourcesFailed: false,
     entries: new Map(),
     loading: null,
     current: null,
@@ -600,11 +684,15 @@ export function mountFiles(host: FilesHost) {
       openButton.hidden = !target;
       openButton.dataset.surface = target?.surface || "";
       openButton.dataset.id = target?.id || "";
-      if (rt.openLabel)
+      if (rt.openLabel) {
+        const plugin = target && readClientPluginTitles(document)[target.surface];
         rt.openLabel.textContent =
           target?.surface === "materials"
             ? globalThis.t.text("workbench.side-panel-files.open-main")
-            : globalThis.t.text("workbench.side-panel-files.open-its-plugin");
+            : plugin
+              ? globalThis.t.text("workbench.file-handlers.open-in-plugin", { plugin })
+              : globalThis.t.text("workbench.side-panel-files.open-its-plugin");
+      }
     },
     paintHandlers(target) {
       rt.currentFileTarget = target;
@@ -621,6 +709,8 @@ export function mountFiles(host: FilesHost) {
     },
     stopReading: (restore = false) => stopFilesReading(rt, drop, restore),
     startReading(from, restore) {
+      // A subject keeps the same return path while its source list becomes a preview.
+      if (rt.origin && rt.origin.signal === from?.signal && rt.origin.restore === restore) return true;
       drop();
       if (!from || !(from.signal instanceof AbortSignal) || typeof from.back !== "function") return true;
       if (from.signal.aborted) return false;

@@ -7,7 +7,7 @@ import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
-import { LocalProjectDatabase, seedDemoBoard, DEMO_PROJECT_ID, attachMolisWorkPtySocket, charactersProvider, handleCharactersHttp, type CharactersInvoke } from "@molis-ai/molis-work-app-local-host";
+import { LocalProjectDatabase, seedDemoBoard, DEMO_PROJECT_ID, attachMolisWorkPtySocket, charactersProvider, handleCharactersHttp, type CharactersInvoke } from "@molis-ai/molis-work-app-local-host/testing";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { ActionError, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { openCharacterRuns, openCharacters } from "./fixtures/characters-store.js";
@@ -43,7 +43,7 @@ test("native preparation saves exact files and provenance in Characters' own run
   assert.equal(spawned[0].executable, "/known/codex"); assert.equal(spawned[0].tool, "codex"); assert.equal(spawned[0].request_id, input.request_id);
   assert.deepEqual(first.spawn, { panelId: `character-${input.request_id}`, attachOnly: true });
   assert.equal(spawned[0].args?.length, 1); assert.match(spawned[0].args![0]!, /CHARACTER.md/); assert.match(spawned[0].args![0]!, /Use my verifier/);
-  assert.equal(first.run.status, "dispatched"); assert.match(first.run.status_message!, /已派发/); assert.equal(first.run.character_id, content.character_id);
+  assert.equal(first.run.status, "dispatched"); assert.match(first.run.status_message!, /已请求启动外部工具并读取指定的角色包。请在终端核对实际加载和执行结果/); assert.equal(first.run.character_id, content.character_id);
   assert.equal(existsSync(join(home, "sessions")), false, "nothing creates the retired sessions store");
   const stored = storedRuns(home, "user", "board"), record = stored.byPanel(first.run.panel_id)!; stored.close();
   assert.deepEqual({ ...record, bundle_path: undefined }, { run: first.run, owner_actor_id: "user", project_id: "board", character_id: "c", task: "Use my verifier",

@@ -1,6 +1,6 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, errorCode } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AccountCallControl, AccountView } from "@molis-ai/molis-work-contracts/services/account";
 import { readErrorWord, WEB_PAGE_SESSION_HEADER, webPageToken, type CommonErrorKey, type WebSessionConnection } from "@molis-ai/molis-work-host-base";
 import { accountErrors } from "@molis-ai/molis-work-service-account";
@@ -45,6 +45,7 @@ export function createPersonalPageHttp(refreshPages: AccountRefreshPages) {
       preparation = refreshPages.start(page, lease, intent);
     } else if (action === "ack") preparation = refreshPages.acknowledge(page, lease, id);
     else if (action === "cancel") refreshPages.cancel(page, lease, id);
+    else if (action === "rest") refreshPages.rest(page, lease);
     else if (action === "leave") refreshPages.leave(page, lease);
     else { sendLocalWebRefusal(response, new ActionError("actions.input_invalid", "Invalid account preparation request", { text_key: "common.error.invalid" })); return true; }
     sendLocalWebJson(response, 200, preparation ?? { ready: false, preparation: null }); return true;
@@ -101,7 +102,7 @@ export function createPersonalAccountProtocol(current: () => InstallationLogin |
         check(); if (origin !== login.auth.config.productOrigin) throw accountErrors.forbidden("Account product origin mismatch", { key: "common.error.forbidden" });
         const control: AccountCallControl = { signal, authority: check, assertCurrent: () => { check(); if (signal.aborted) throw accountErrors.cancelled("Installation login cancelled", { key: "common.error.cancelled" }); } };
         try { const result = await operation(login.auth.sessions, control); control.assertCurrent(); return result; }
-        catch (error) { if (error instanceof Error && "code" in error && error.code === "account.forbidden") throw error; control.assertCurrent(); throw error; }
+        catch (error) { if (errorCode(error) === "account.forbidden") throw error; control.assertCurrent(); throw error; }
       };
       if (request.method === "GET" && url.pathname === "/api/account/auth/login/opening") {
         check();
@@ -444,7 +445,7 @@ export function createPersonalAccountHttp(isNativeRequest: (request: IncomingMes
     const loaded = loadPersonalAuth(); state.setupErrorKey = loaded.errorKey; return state.auth = loaded.auth;
   }
   const protocol = createPersonalAccountProtocol(() => buildInstallationLogin(state, webSessions, environment));
-  async function handle(request: IncomingMessage, response: ServerResponse, url: URL, origin: string, _controlToken: string, _desktopScript: string): Promise<boolean> {
+  async function handle(request: IncomingMessage, response: ServerResponse, url: URL, origin: string): Promise<boolean> {
     const desktop = isNativeRequest(request), home = personalReturnPath(url.searchParams.get("returnTo"));
     if (request.method === "GET" && url.pathname === "/") return false;
     // The personal route owns only these names; the installation callback is handled by the account protocol.

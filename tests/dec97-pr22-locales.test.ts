@@ -12,10 +12,10 @@ import { say, textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { builtinRegistrations } from "../apps/local-host/dist/agent-definitions/builtin-agents.js";
 import { agentDisplayModel, agentSourceTitle } from "../apps/local-host/dist/agent-definitions/display-words.js";
 import { promptOverrideActions } from "../apps/local-host/dist/agent-definitions/kit-report.js";
-import { describeReview } from "../apps/local-host/dist/assistant/assistant-present.js";
-import { ASSISTANT_FOLLOW_UP_ACTIONS, ASSISTANT_RUNS_ACTIONS } from "../apps/local-host/dist/assistant/assistant-line-actions.js";
-import { QUIET_ACTIONS } from "../apps/local-host/dist/notifications/quiet.js";
-import { assistantSettingActions } from "../apps/local-host/dist/assistant/assistant-setting-records.js";
+import { describeReview } from "../horizontal/assistant/dist/assistant-present.js";
+import { ASSISTANT_FOLLOW_UP_ACTIONS } from "../horizontal/assistant/dist/assistant-line-actions.js";
+import { QUIET_ACTIONS } from "../apps/local-host/dist/notifications/http.js";
+import { assistantSettingActions } from "../horizontal/assistant/dist/assistant-setting-records.js";
 import { tierOf } from "@molis-ai/molis-work-service-computer";
 import { SYSTEM_LIBRARY_WORDS } from "../apps/local-host/dist/system-action-words.js";
 
@@ -112,7 +112,6 @@ test("PR-22 Dec 97: account actions and assistant/prompt-override schemas use En
   const assistantDefs = [
     ...Object.values(QUIET_ACTIONS),
     ...Object.values(ASSISTANT_FOLLOW_UP_ACTIONS),
-    ...Object.values(ASSISTANT_RUNS_ACTIONS),
     ...Object.values(assistantSettingActions),
     ...Object.values(promptOverrideActions),
   ];

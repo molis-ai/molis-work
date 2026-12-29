@@ -1,3 +1,4 @@
+import { errorCode } from "@molis-ai/molis-work-contracts/platform/action-errors-and-client";
 import { say } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { PLATFORM_SURFACES } from "@molis-ai/molis-work-ui-host";
 import { workbenchPlatformText } from "./language-resource.js";
@@ -7,7 +8,7 @@ export function workbenchNavigationLabel(key: string, read: () => string): strin
   try {
     return read();
   } catch (error) {
-    if (typeof error === "object" && error && "code" in error && error.code === "ui.text_no_context") {
+    if (errorCode(error) === "ui.text_no_context") {
       const value = workbenchPlatformText.pack(workbenchPlatformText.default)?.messages[key];
       return typeof value === "string" ? value : key;
     }
@@ -15,7 +16,7 @@ export function workbenchNavigationLabel(key: string, read: () => string): strin
   }
 }
 
-/** Only shell pages with a rail placement enter the tab directory. Framed views come from the Manifest. */
+/** Platform pages open from their menus, search or links. Their tabs are independent of the plugin picker. */
 export const PLATFORM_NAVIGATION = PLATFORM_SURFACES.filter(surface => "navigation" in surface).map(surface => ({
   id: surface.id, accepts_objects: surface.accepts_objects, ...surface.navigation,
   search_row: "search_row" in surface ? surface.search_row : undefined,
@@ -28,5 +29,3 @@ export function platformNavigationLabel(id: NavigationId): string {
   const { label } = navigation(id);
   return workbenchNavigationLabel(label.key, () => say.text(label));
 }
-
-export const platformNavigationHint = (id: NavigationId) => say.text(navigation(id).hint);

@@ -1,5 +1,5 @@
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
-import { changeMcpClientCredential } from "@molis-ai/molis-work-app-local-host";
+import { changeMcpClientCredential } from "@molis-ai/molis-work-app-local-host/testing";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -9,7 +9,8 @@ import { fileURLToPath } from "node:url";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { withMolisWorkProjectCatalog as withCatalog } from "@molis-ai/molis-work-app-desktop";
-import { MolisWorkLocalHost, molisWorkHostProjectReference, recordProjectEnabledConsentAtHome } from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { molisWorkHostProjectReference, recordProjectEnabledConsentAtHome } from "@molis-ai/molis-work-app-local-host/testing";
 import { feedSubjectAction, feedRuleActions, type FeedOutRuleRecord, type FeedRulePreview } from "@molis-ai/molis-work-plugin-feed";
 import { inboxActions, inboxNextUse, type InboxJudgmentState, type InboxStageData } from "@molis-ai/molis-work-plugin-inbox";
 import { inboxSubjectAction } from "../plugins/native/inbox/dist/content-actions.js";
@@ -236,7 +237,7 @@ test("formal MCP Home judgment and subject actions share Web facts and revocable
       const response = await fetch(`${prefix}/api/stage/${builtinPluginUuid("inbox")}`);
       assert.equal(response.status, 200);
       const stage = (await response.json()).page.data as InboxStageData;
-      assert.equal(stage.judgment?.name, "挑 Inbox 下一步", "the Inbox page uses the registered UI name after MCP configuration");
+      assert.equal(stage.judgment?.name, "建议收件箱事项的下一步", "the Inbox page uses the registered UI name after MCP configuration");
       assert.ok(stage.entries.some(entry => entry.entry_id === inboxEntry.entry_id), "the Web projection retains the original Inbox entry");
       return stage.judgments.find(record => record.subject.id === attentionEntryKey(inboxEntry)) ?? null;
     };

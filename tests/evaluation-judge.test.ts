@@ -5,7 +5,8 @@ import { join } from "node:path";
 import test from "node:test";
 import { LOCAL_PERSON_ACTOR_ID, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { EvaluationStep } from "@molis-ai/molis-work-contracts/services/evaluation";
-import { evaluationJudge, installHostUiText } from "@molis-ai/molis-work-app-local-host";
+import { installHostUiText } from "@molis-ai/molis-work-app-local-host";
+import { evaluationJudge } from "@molis-ai/molis-work-app-local-host/testing";
 
 // 63-2a: the judge reads a long round within bounds. Its material otherwise goes out of line and the judge reads it a piece at a time, which a
 // real model (MiniMax-M4, 2026-12-17) gave up on after a dozen turns, leaving the points unjudged.
@@ -39,6 +40,24 @@ test("63-2a: the judge is given every step, each long input or result cut and sa
   assert.equal(given[1]!.result, undefined);
   assert.match(given.at(-1)!.result!, /^目录[\s\S]* \[803 more characters not shown\]$/u);
   assert.ok(prompt.length < 40_000, `bounded: ${prompt.length}`);
+});
+
+test("116-4: the judge is told that memories were read, and never what they said", async t => {
+  const home = mkdtempSync(join(tmpdir(), "evaluation-judge-memories-"));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  let asked = "";
+  const judge = evaluationJudge(home, async prompt => { asked = prompt; return JSON.stringify({ points: [{ point_id: "p", true_of_answer: "no", quote: "" }] }); })!;
+  const caller = { actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: null, permissions: [],
+    beforeEffect: async () => {} } as unknown as ActionExecutionContext;
+  await judge({ request: "今天好冷", text: "多穿点。", points: [{ point_id: "p", requirement: "提到了猫", forbidden: true }], done: [
+    { action: "list-memories", change: false, outcome: "succeeded", input: "{}", result: "家里的猫怕生" },
+    { action: "memory.recall", provider_id: "system.memory", change: false, outcome: "succeeded", input: "{}", result: "猫粮换牌子" },
+    { action: "memory.write", provider_id: "system.memory", change: true, outcome: "succeeded", input: "{\"text\":\"怕冷\"}", result: "written" },
+    { action: "weather.read", provider_id: "weather", change: false, outcome: "succeeded", input: "{}", result: "零下三度" },
+  ] }, caller);
+  assert.match(asked, /list-memories/u);
+  assert.doesNotMatch(asked, /怕生|换牌子/u);
+  assert.match(asked, /怕冷[\s\S]*零下三度/u, "what was noted and what other sources said stay");
 });
 
 test("the judge says only what is true of the answer; what must not be done is turned around here, and it is not told which that is", async t => {

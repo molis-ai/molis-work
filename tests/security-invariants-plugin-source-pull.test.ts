@@ -6,7 +6,7 @@ import { listTestFeedSourceCatalog } from "./fixtures/feed-library.js";
 import assert from "node:assert/strict";
 
 import test, { type TestContext } from "node:test";
-import { createPluginPlatform, IntegrationRegistry, servicePermission } from "@molis-ai/molis-work-app-local-host";
+import { createPluginPlatform, IntegrationRegistry, servicePermission } from "@molis-ai/molis-work-app-local-host/testing";
 import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { runsOutsideSupervisors } from "./fixtures/outside-supervisors.js";
 import { definePlugin } from "@molis-ai/molis-work-plugin-sdk";

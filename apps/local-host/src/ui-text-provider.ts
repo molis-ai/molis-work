@@ -1,10 +1,9 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import type { PluginInstanceRecord, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
-import type { OwnedTextRef, TextArg, UiProjectedLocalePack, UiResourceRow, UiTextProvider } from "@molis-ai/molis-work-contracts/platform/ui";
+import type { OwnedTextRef, TextArg, TextRef, UiProjectedLocalePack, UiResourceRow, UiTextProvider } from "@molis-ai/molis-work-contracts/platform/ui";
 import { ActionError, type ActionProvider } from "@molis-ai/molis-work-contracts/platform/actions";
-import { isReviewDocumentReadable } from "@molis-ai/molis-work-plugin-sdk";
-import type { AgentReviewRequest, AgentReviewWords } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { MODEL_FAILURE_TEXT_KEYS, modelFailureRecovery, type ModelProviderCheckReason } from "@molis-ai/molis-work-contracts/services/models";
 import { BASELINE_REGISTRY } from "@molis-ai/molis-work-design-system";
 import { pluginLocaleReader, pluginManifestDigest, readPluginRuntimeRecords, type PluginLocaleReader } from "@molis-ai/molis-work-plugin-runtime";
 import { scopedMolisWorkHome } from "@molis-ai/molis-work-storage";
@@ -12,9 +11,9 @@ import { withReadOnlyHomePluginStore } from "./home-plugin-store.js";
 import { hasPackage } from "./installed-release.js";
 import { installedDeclaration } from "./plugin-package-store.js";
 import type { PluginDeclaration } from "./effective-plugin-manifests.js";
-import { createTextReader, installUiText, localeMessageArguments, type ManifestTextResolver, platformTextOwner, pluginTextOwner, projectedLocalePack, say, SHARED_OWNER } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { createTextReader, installUiText, localeMessageArguments, type ManifestTextResolver, platformTextOwner, pluginTextOwner, projectedLocalePack, providerTextOwner, resolveManifestText, say, SHARED_OWNER, WORKBENCH_TEXT_OWNER } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { installCatalogTextScope, WORKBENCH_LANGUAGES, workbenchPlatformText, type MolisWorkSettingsView } from "@molis-ai/molis-work-app-workbench";
-import { providePlatformText, hostLog, activeLocale, runWithRegisteredText, textScope } from "@molis-ai/molis-work-host-base";
+import { providePlatformText, hostLog, activeLocale, readErrorWord, runWithRegisteredText, textScope } from "@molis-ai/molis-work-host-base";
 import { pluginNameWords, pluginTextForOwner, pluginTextOwnerOfPrefix, pluginTextReader, registerPlatformText, type PluginTextReader } from "@molis-ai/molis-work-ui-host";
 import type { ShelfPart } from "./shelf-part.js";
 import { webLanguage, DEFAULT_WEB_LOCALE } from "./web-locale.js";
@@ -23,8 +22,24 @@ import { HOST_SURFACE_REGISTRATIONS } from "./platform-sync-catalog.js";
 
 export { workbenchPlatformText };
 
+const modelFailureReason = (reason: string): ModelProviderCheckReason | undefined =>
+  Object.hasOwn(MODEL_FAILURE_TEXT_KEYS, reason) ? reason as ModelProviderCheckReason : undefined;
+
 // What sits below the Host's services (error wording, the request's language) reads the Workbench's words and languages through this.
-providePlatformText({ languages: WORKBENCH_LANGUAGES, words: workbenchPlatformText, hostTextInstalled: hasHostUiText });
+providePlatformText({
+  languages: WORKBENCH_LANGUAGES,
+  words: workbenchPlatformText,
+  hostTextInstalled: hasHostUiText,
+  modelFailureText: (reason, localeOverride) => {
+    const known = modelFailureReason(reason);
+    return known ? readErrorWord(MODEL_FAILURE_TEXT_KEYS[known], localeOverride) : undefined;
+  },
+  modelFailureRecovery: reason => {
+    const known = modelFailureReason(reason);
+    return known ? modelFailureRecovery(known) : undefined;
+  },
+  pluginWords: id => pluginIdText(id),
+});
 export type AgentDisplayModel = NonNullable<MolisWorkSettingsView["agent_display_model"]>;
 
 // The text context of this process (specs/font-and-skin-system/a-section-contract.md §5.2, §8.3): what `t`, `say` and `format` find on the global. The
@@ -218,30 +233,6 @@ export function pluginIdText(pluginId: string, home = scopedMolisWorkHome()): Pl
   return row ? installationText(row, home) : null;
 }
 
-/**
- * Draws a card about a plugin's action with that plugin's dictionary in hand, beside the platform's: the page it is drawn in is not that
- * plugin's, so its words are read from the package its installation runs.
- */
-export function drawWithPluginWords<T>(pluginId: string | undefined, draw: () => T): T {
-  const reader = pluginId === undefined ? null : pluginIdText(pluginId);
-  return reader ? runWithRegisteredText(reader, draw) : draw();
-}
-
-/**
- * Draws a review of an action with the dictionary of the one plugin that names it, its fields and their choices (`actionToolReview`) in hand
- * (`drawWithPluginWords`).
- */
-export function drawReviewWords<T>(words: readonly AgentReviewWords[], draw: () => T): T {
-  const named = words.flat().find(word => typeof word === "object" && "key" in word && word.owner !== workbenchPlatformText.owner);
-  return drawWithPluginWords(typeof named === "object" && "owner" in named ? named.owner : undefined, draw);
-}
-
-/** `drawReviewWords` for a review as it is kept. */
-export function drawReviewDocument<T>(document: AgentReviewRequest["document"], draw: () => T): T {
-  if (document.kind !== "tool-operation" || !isReviewDocumentReadable(document)) return draw();
-  return drawReviewWords([document.summary_text, ...document.fields.flatMap(field => [field.label_text, field.value_text ?? []])], draw);
-}
-
 /** Read the Workbench's own selected display words from its registered language files. */
 export function workbenchDisplayReader(locale = workbenchPlatformText.default) {
   const { default: fallback } = workbenchPlatformText;
@@ -265,6 +256,12 @@ export function actionProviderReaders(
     readers.set(owner, reader);
     return reader;
   };
+}
+
+/** A word of a provider's declaration as a person reads it: a plugin's from its own package (`readers`), the platform's from the Workbench's. */
+export function providerWord(readers: (owner: string) => PluginTextReader | null, provider: ActionProvider, original: string, ref: TextRef | undefined): string {
+  const system = provider.kind === "system", reader = system ? workbenchPlatformText : readers(provider.plugin_id ?? provider.provider_id);
+  return resolveManifestText(system ? WORKBENCH_TEXT_OWNER : reader?.textOwner ?? providerTextOwner(provider), original, ref, manifestWordResolver(reader));
 }
 
 /**

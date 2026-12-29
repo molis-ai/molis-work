@@ -13,7 +13,8 @@ import { fakeActionClient } from "@molis-ai/molis-work-test-kit";
 import { goalsActions } from "@molis-ai/molis-work-plugin-goals";
 import { observationKeys, readRecords, snapshotText } from "@molis-ai/molis-work-service-observation";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { MolisWorkLocalHost, projectDeletedHooksFor } from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { projectDeletedHooksFor } from "@molis-ai/molis-work-app-local-host/testing";
 import { createLazyFileSecretStore, releaseHeldHomeSqlite, withHomeDatabase } from "@molis-ai/molis-work-storage";
 import { BACKGROUND_PLUGIN_ID, backgroundPlugin, type BackgroundPlugin } from "./fixtures/home-background-plugin.js";
 import { mainlineRig, notesPlugin } from "./fixtures/mainline-items-plugin.js";
@@ -279,7 +280,7 @@ test("MLC-07 the store keeps names, references and the arrangement only: no obje
   await me.invoke(mainlineActions.line, { ...WINDOW, item: item.item_id });
   withHomeDatabase(home, MAINLINE_HOME_TABLES, ({ writer: db }) => {
     const tables = (db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE 'mainline_%' ORDER BY name").all() as Array<{ name: string }>).map(row => row.name);
-    assert.deepEqual(tables, ["mainline_arrangements", "mainline_holds", "mainline_items"]);
+    assert.deepEqual(tables, ["mainline_arrangements", "mainline_holds", "mainline_items", "mainline_links"]);
     const columns = tables.flatMap(table => (db.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name: string }>).map(column => column.name));
     assert.deepEqual(columns.filter(name => /title|status|state|body|content|summary|due|next/u.test(name)), [], "no column for anything the owner keeps");
     const dump = JSON.stringify(tables.map(table => db.prepare(`SELECT * FROM ${table}`).all()));

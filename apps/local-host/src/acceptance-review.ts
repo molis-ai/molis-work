@@ -1,8 +1,6 @@
 import type { HostPersonEntry, HostProjects } from "./project-host-ports.js";
-import { createHash } from "node:crypto";
 import {
-  ActionError, LOCAL_PERSON_ACTOR_ID, bindActionHandler, findSubjectReader, isSubjectReader, pinActionSubject, requireSynchronous,
-  type ActionCallContext, type ActionClient, type ActionExecutionContext, type ActionProviderRegistration,
+  ActionError, LOCAL_PERSON_ACTOR_ID, bindActionHandler, findSubjectReader, isSubjectReader, pinActionSubject, type ActionCallContext, type ActionClient, type ActionExecutionContext, type ActionProviderRegistration, assertCallerCurrent
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isDirectPerson } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
@@ -15,12 +13,11 @@ import { ARTIFACT_SUBJECT_KIND, parseArtifactSubjectId } from "@molis-ai/molis-w
 import type { ProjectTrustedDecision, TrustedReviewOffer } from "@molis-ai/molis-work-contracts/services/project-approvals";
 import { openAcceptance, type AcceptanceCaller, type AcceptanceEvidencePorts, type AcceptanceService } from "@molis-ai/molis-work-module-acceptance";
 import { ARTIFACTS_PROVIDER_ID } from "@molis-ai/molis-work-module-artifacts";
-import { canonicalJsonText, hostBoundSession, isRecord } from "@molis-ai/molis-work-plugin-sdk";
+import { canonicalJsonText, hostBoundSession, isRecord, actionReferenceOf, sha256CanonicalJson } from "@molis-ai/molis-work-plugin-sdk";
 import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { projectReviewDecisions } from "@molis-ai/molis-work-service-permissions";
-import { acceptanceSubjectOf, type AssistantLineAcceptance } from "./assistant/assistant-line-actions.js";
-import type { StoredWork } from "./assistant/assistant-store.js";
-import { attentionChanged } from "./attention-reader.js";
+import { acceptanceSubjectOf, type AssistantLineAcceptance, type StoredWork } from "@molis-ai/molis-work-service-assistant";
+import { attentionChanged } from "@molis-ai/molis-work-service-attention";
 import { hasProtectedWebAction } from "./installed-stage-identity.js";
 import { HOST_PROVIDER_ID } from "./local-provider-permissions.js";
 import type { MolisWorkProjectRuntime } from "./project-host-options.js";
@@ -41,7 +38,7 @@ export const ACCEPTANCE_DECIDE_ACTION = {
 
 const missing = () => new ActionError("actions.missing", "No pending delivery review in this project", { text_key: "workbench.agent-review.review-missing" });
 const same = (a: unknown, b: unknown) => canonicalJsonText(a) === canonicalJsonText(b);
-const digest = (value: unknown) => createHash("sha256").update(canonicalJsonText(value, "null")).digest("hex");
+const digest = (value: unknown) => sha256CanonicalJson(value);
 
 /**
  * The platform's requirements and acceptance of one project, on that project's library (contract-design §10.2). A decision made through
@@ -58,6 +55,8 @@ export function withProjectAcceptance<T>(host: HostProjects, project: LocalHostP
 /** The three callers that speak for the object itself (`S-acceptance-subject-owner`): its provider, the Host acting for it, the person. */
 export function speaksForSubject(caller: ActionCallContext, subject: AcceptanceSubject, person: boolean): boolean {
   if (person) return true;
+  // External MCP clients never speak for an object via `acting_for` and always pass the `or_readers` gate (`S-acceptance-subject-owner`).
+  if (caller.audience === "mcp") return false;
   // The provider itself: the plugin the Host issued this call to (`host_plugin`, S-15). A Host action never sees `calling_plugin_uuid`, which
   // the Plugin Runtime sets only for a plugin's own handlers; `host_plugin` is the same issued fact and no caller can carry one in.
   if (caller.host_plugin !== undefined && caller.host_plugin.plugin_id === subject.provider_id) return true;
@@ -72,12 +71,13 @@ export function speaksForSubject(caller: ActionCallContext, subject: AcceptanceS
  */
 export async function assertReadsSubject(caller: ActionCallContext, client: ActionClient, subject: AcceptanceSubject): Promise<void> {
   const refused = () => acceptanceErrors.subject_unknown("No readable or writable requirements for this subject", { key: "workbench.acceptance.error.subject-unavailable" });
-  const asked = { ...caller, query_only: true as const };
+  const { acting_for: _acting, ...clean } = caller;
+  const asked: ActionCallContext = { ...clean, query_only: true as const };
   const views = await client.discover(asked);
   const reader = findSubjectReader(views, subject.subject.kind, { provider_id: subject.provider_id });
   if (reader.found !== "one") throw refused();
   try {
-    await client.invoke(asked, { capability_id: reader.view.capability_id, provider_id: reader.view.provider.provider_id }, { subject_id: subject.subject.id });
+    await client.invoke(asked, actionReferenceOf(reader.view), { subject_id: subject.subject.id });
   } catch (error) {
     if (caller.signal?.aborted) throw error;
     throw refused();
@@ -370,8 +370,7 @@ function personEvidence(caller: AcceptanceCaller): void {
 }
 
 const checkAuthority = (caller: ActionCallContext) => () => {
-  caller.signal?.throwIfAborted();
-  requireSynchronous(caller.assert_authority_current?.());
+  assertCallerCurrent(caller);
 };
 
 /** Cited evidence is looked up as the caller: what it cannot read backs nothing, and a round is only ever one of its own session. */

@@ -6,7 +6,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { readRuntimeConfigBackup, type RuntimeIntegrationServiceOptions } from "@molis-ai/molis-work-service-installer";
-import { hostInstaller, changeMcpClientCredential, createMcpClientProof, hasMcpClientCredential, mcpClientCredentialRef } from "@molis-ai/molis-work-app-local-host";
+import { hostInstaller } from "@molis-ai/molis-work-app-local-host";
+import { changeMcpClientCredential, createMcpClientProof, hasMcpClientCredential, mcpClientCredentialRef } from "@molis-ai/molis-work-app-local-host/testing";
 import { createLazyFileSecretStore, readExistingSecret } from "@molis-ai/molis-work-storage";
 
 async function fixture(t: TestContext, before = 'model = "original"\n') {
@@ -122,7 +123,7 @@ for (const header of ['[mcp_servers."molis-work"]', "[ 'mcp_servers' . 'molis-wo
     const after = await readFile(f.config, "utf8");
     const expected = `${prefix}[mcp_servers.molis-work]\ncommand = ${JSON.stringify(f.launcher)}\n\n`
       + `[mcp_servers.molis-work.env]\nMOLIS_WORK_HOME = ${JSON.stringify(f.home)}\n`
-      + `MOLIS_WORK_MCP_AUDIENCE = "runtime"\nMOLIS_WORK_RUNTIME_ID = "codex"\nMOLIS_WORK_CLIENT_AUTH = "independent"\n${suffix}`;
+      + `MOLIS_WORK_MCP_AUDIENCE = "runtime"\nMOLIS_WORK_RUNTIME_ID = "codex"\n${suffix}`;
     assert.equal(after, expected);
     assert.equal((await runtime.detect("codex")).connection_state, "connected");
   });
@@ -347,4 +348,27 @@ test("PEQ-14 runtime integration accepts clean v1 receipts and refuses receipts 
   assert.equal(await readlink(legacySkill), target, "refusing the receipt does not touch symlinks");
   assert.equal(await readFile(join(receipts, "grok-build.json"), "utf8"), foreignText, "a foreign receipt is refused and preserved byte for byte");
   await assert.doesNotReject(filesystem.stat(target));
+});
+
+test("a removal preview lists only existing entries, and a later registration needs a new preview", async t => {
+  const f = await fixture(t), runtime = f.service(), client = "runtime:codex";
+  const connect = await runtime.prepare("codex", "connect");
+  const confirm = (plan_id: string) => runtime.confirm({ runtime_id: "codex", plan_id, decision: "confirmed" });
+  assert.equal((await confirm(connect.plan_id)).status, "connected");
+  const owned = await runtime.prepare("codex", "remove");
+  assert.ok(owned.changes.some(change => change.kind === "client_credential"));
+  changeMcpClientCredential(f.home, client, "remove");
+  const missing = await runtime.prepare("codex", "remove");
+  assert.equal(missing.status, "ready");
+  assert.deepEqual(missing.changes.map(change => change.kind), ["runtime_config", "ownership_receipt"]);
+  assert.notEqual(missing.plan_id, owned.plan_id);
+  const config = await readFile(f.config, "utf8");
+  changeMcpClientCredential(f.home, client, "connect");
+  assert.equal((await confirm(missing.plan_id)).status, "stale");
+  assert.equal(hasMcpClientCredential(f.home, client), true);
+  assert.equal(await readFile(f.config, "utf8"), config);
+  changeMcpClientCredential(f.home, client, "remove");
+  const current = await runtime.prepare("codex", "remove");
+  assert.equal((await confirm(current.plan_id)).status, "removed");
+  assert.equal(hasMcpClientCredential(f.home, client), false);
 });

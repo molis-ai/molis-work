@@ -2,9 +2,8 @@ import { randomUUID } from "node:crypto";
 import { resolve } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import {
-  ActionError, bindActionHandler, requireSynchronous,
-  type ActionCallContext, type ActionClient, type ActionExecutionContext, type ActionProviderRegistration,
-  type ActionUserAction, type ExactActionReference,
+  ActionError, bindActionHandler, type ActionCallContext, type ActionClient, type ActionExecutionContext, type ActionProviderRegistration,
+  type ActionUserAction, type ExactActionReference, assertCallerCurrent
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { isDirectLocalPerson } from "@molis-ai/molis-work-contracts/platform/permissions";
@@ -101,8 +100,7 @@ async function subjectOf(ports: AutomationAdoptionPorts, caller: ActionCallConte
 
 const sameSkill = (row: SkillCatalogEntry, item: { install_id: string; skill_id: string }) => row.ref.install_id === item.install_id && row.ref.skill_id === item.skill_id;
 const assertCurrent = (caller: ActionExecutionContext) => {
-  caller.signal?.throwIfAborted();
-  requireSynchronous(caller.assert_authority_current?.());
+  assertCallerCurrent(caller);
 };
 
 function recordSkillDecision(home: string, caller: ActionExecutionContext, workId: string | undefined,
@@ -354,8 +352,7 @@ export async function automationCandidates(home: string, source: ProjectPluginHo
 }
 
 export function projectDocumentTakers(catalog: MolisWorkProjectCatalog, projectId: string): OnboardingTaker<"documents">[] {
-  const enabled = new Set(catalog.projectPluginMembership(projectId).plugins);
-  for (const id of catalog.disabledPartitionPlugins(projectId)) enabled.delete(id);
+  const enabled = new Set(catalog.enabledPartitionPlugins(projectId));
   return onboardingTakers("documents", { id: projectId, home: catalog.homeDirectory }).filter(taker => enabled.has(taker.plugin_id));
 }
 

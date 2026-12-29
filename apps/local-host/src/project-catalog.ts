@@ -2,19 +2,18 @@ import { promises as fs, realpathSync, statSync } from "node:fs";
 import path from "node:path";
 import type { ContextLedgerApi } from "@molis-ai/molis-work-contracts/modules/context-ledger";
 import type { BindRuntimeWorkContextInput as PrivateBindRuntimeWorkContextInput, CreateAndBindRuntimeContextInput as PrivateCreateAndBindRuntimeContextInput, MolisWorkProjectBindingScope as PrivateMolisWorkProjectBindingScope, MolisWorkProjectConnection as PrivateMolisWorkProjectConnection, MolisWorkProjectSuggestion as PrivateMolisWorkProjectSuggestion, MolisWorkRuntimeContextResolution as PrivateMolisWorkRuntimeContextResolution, MolisWorkRuntimeContextSuggestionRejectionResult as PrivateMolisWorkRuntimeContextSuggestionRejectionResult, MolisWorkRuntimeContextUnbindResult as PrivateMolisWorkRuntimeContextUnbindResult, NormalizedRuntimeWorkContext as PrivateNormalizedRuntimeWorkContext, NormalizedRuntimeWorkspaceContext as PrivateNormalizedRuntimeWorkspaceContext, RejectRuntimeContextSuggestionInput as PrivateRejectRuntimeContextSuggestionInput, RuntimeContextBindingEventRecord, RuntimeContextBindingPage, RuntimeContextBindingRecord, RuntimeWorkContext as PrivateRuntimeWorkContext, RuntimeWorkspaceContext as PrivateRuntimeWorkspaceContext, UnbindRuntimeWorkContextInput as PrivateUnbindRuntimeWorkContextInput } from "@molis-ai/molis-work-contracts/modules/private-work-context";
-import { directoryReadOnly, projectDirectoryErrors, type AddProjectPluginInput, type AddWorkspaceProjectInput, type ChangeDirectoriesInput, type DeleteProjectInput, type ProjectDeletionRecord, type ProjectDeletionResult, type ProjectDirectories, type ProjectPluginId, type ProjectPluginMembership, type ProjectRecord, type ProjectSelection, type ProjectWorkspaceDirectoryRecord, type ProjectWorkspaceMembership, type ProjectWorkspaceRef, type RemoveProjectPluginInput, type VersionedPartitionPluginMembership, type VersionedProjectPluginMembership } from "@molis-ai/molis-work-contracts/modules/projects";
-import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { directoryReadOnly, projectDirectoryErrors, type ProjectPluginInput, type AddWorkspaceProjectInput, type ChangeDirectoriesInput, type DeleteProjectInput, type ProjectDeletionRecord, type ProjectDeletionResult, type ProjectDirectories, type ProjectPluginId, type ProjectPluginMembership, type ProjectRecord, type ProjectSelection, type ProjectWorkspaceDirectoryRecord, type ProjectWorkspaceMembership, type ProjectWorkspaceRef, type VersionedPartitionPluginMembership, type VersionedProjectPluginMembership } from "@molis-ai/molis-work-contracts/modules/projects";
+import { LOCAL_PERSON_ACTOR_ID, errorCode } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PermissionCaller } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { isPrefixedUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { exists, homeSlot, homeTable } from "@molis-ai/molis-work-host-base";
 import { createContextLedger } from "@molis-ai/molis-work-module-context-ledger";
-import { createRuntimeContextModule, createRuntimeProjectBindingValidation } from "@molis-ai/molis-work-module-private-work-context";
-import { assertPartitionEnablementReady, normalizeProjectWorkspace, ProjectsModule } from "@molis-ai/molis-work-module-projects";
+import { assertPartitionEnablementReady, createRuntimeContextModule, createRuntimeProjectBindingValidation, normalizeProjectWorkspace, ProjectsModule } from "@molis-ai/molis-work-module-projects";
 import { advanceReadCheckGeneration } from "@molis-ai/molis-work-plugin-runtime";
 import { LocalSqliteStorage, assertStorageOwner, bindDatabaseSpace, ensureStorageSpace, releaseHeldHomeSqlite, retainStorageOwner, type SqliteDatabase, type StorageOwner } from "@molis-ai/molis-work-storage";
 import { withoutReplicaEcho } from "@molis-ai/molis-work-sync-journal";
 import { agentRuntimeDirectory } from "./agent-runtime-paths.js";
-import { invalidateExecutorOffers } from "./work-executor.js";
+import { invalidateExecutorOffers } from "./executor-offers.js";
 import { catalogErrors, createCatalogCommit, type CatalogCommit, type CreateMolisWorkProjectInput } from "./catalog-lookup.js";
 import { assertCurrentCatalog, assertOwnedCatalog, initializeCatalog, preflightProjectCatalog, projectCatalogJournal, projectPluginRequirements } from "./catalog-schema.js";
 import { createModelSecretPort, ModelProviderStore, modelProvidersChanged } from "@molis-ai/molis-work-service-models";
@@ -108,7 +107,7 @@ export class PersonalProjectProvisioner {
     if (!this.acceptsReplica(teamSpaceId) || !input.project_id || !this.projects.recycle.isRecycled(input.project_id)
       || this.projects.query.listProjectDeletions().some(row => row.project_id === input.project_id)) throw new Error("Project ineligible for staged sync restore");
     try { this.projects.recycle.inspect(input.project_id); throw new Error("Project originals already exist"); }
-    catch (error) { if (!error || typeof error !== "object" || !("code" in error) || error.code !== "catalog.recycle_missing") throw error; }
+    catch (error) { if (errorCode(error) !== "catalog.recycle_missing") throw error; }
     const record = await this.files.createProject(input, true, beforeEffect);
     beforeEffect();
     return record;
@@ -130,11 +129,11 @@ export class PersonalProjectProvisioner {
 
   /**
    * Atomically provision a copied personal project in hidden (recycled) state and synchronize its exact
-   * plugin membership in one catalog transaction so partial copies are never visible (S-122) and retries
+   * plugin membership and switches in one catalog transaction so partial copies are never visible (S-122) and retries
    * reconcile missing or excess plugins idempotently.
    */
   async stageHiddenProject(
-    input: CreateMolisWorkProjectInput & { plugins: readonly string[] },
+    input: CreateMolisWorkProjectInput & { plugins: readonly string[]; switched_off?: readonly string[] },
     beforeEffect: () => void,
   ): Promise<ProjectRecord> {
     beforeEffect();
@@ -158,7 +157,7 @@ export class PersonalProjectProvisioner {
           this.projects.lifecycle.register(record, "project.copy_staged", input.actor_id);
           this.projects.recycle.stageHidden(record.project_id);
         }
-        this.projects.lifecycle.syncStagedPlugins(record.project_id, input.plugins, input.actor_id);
+        this.projects.lifecycle.syncStagedPlugins(record.project_id, input.plugins, input.actor_id, input.switched_off ?? []);
         return record;
       }),
       beforeEffect,
@@ -230,7 +229,6 @@ export class MolisWorkProjectCatalog {
   private readonly projectFiles: ManagedProjectFiles;
   readonly projectDeletion: ManagedProjectDeletion;
   readonly recycle: ProjectsModule["recycle"];
-  readonly setProjectPlugin: ProjectsModule["commands"]["setProjectPlugin"];
   readonly setPartitionPlugins: ProjectsModule["commands"]["setPartitionPlugins"];
   private readonly projects: ProjectsModule;
   private readonly runtimeContexts: ReturnType<typeof createRuntimeContextModule>;
@@ -250,6 +248,7 @@ export class MolisWorkProjectCatalog {
   readonly projectPluginMembershipWithRevision: (projectId: string) => VersionedProjectPluginMembership;
   readonly partitionPluginMembership: (partitionId: string) => VersionedPartitionPluginMembership;
   readonly disabledPartitionPlugins: (partitionId: string) => ProjectPluginId[];
+  readonly enabledPartitionPlugins: (partitionId: string) => ProjectPluginId[];
   readonly noteSyncedPluginMembership: () => void;
   readonly resolveRuntimeContext: (context: RuntimeWorkContext) => MolisWorkRuntimeContextResolution;
   readonly rejectRuntimeContextSuggestion: (input: RejectRuntimeContextSuggestionInput) => MolisWorkRuntimeContextSuggestionRejectionResult;
@@ -307,7 +306,6 @@ export class MolisWorkProjectCatalog {
     this.personalProjects = new PersonalProjectProvisioner(homeDirectory, this.projectFiles, this.projects);
     this.recycle = this.projects.recycle;
     this.projectPluginRemovals = this.projects.query.projectPluginRemovals;
-    this.setProjectPlugin = (projectId, actorId, input) => bumpAnd(this, () => this.projects.commands.setProjectPlugin(projectId, actorId, input));
     this.setPartitionPlugins = (partitionId, actorId, input) => bumpAnd(this, () => this.projects.commands.setPartitionPlugins(partitionId, actorId, input));
     this.ensureSyncedProject = this.personalProjects.ensureSyncedProject.bind(this.personalProjects);
     this.stageHiddenProject = this.personalProjects.stageHiddenProject.bind(this.personalProjects);
@@ -323,6 +321,7 @@ export class MolisWorkProjectCatalog {
     this.projectPluginMembershipWithRevision = projectId => this.projects.query.projectPluginMembershipWithRevision(projectId);
     this.partitionPluginMembership = partitionId => this.projects.query.partitionPluginMembership(partitionId);
     this.disabledPartitionPlugins = partitionId => this.projects.query.disabledPartitionPlugins(partitionId);
+    this.enabledPartitionPlugins = partitionId => this.projects.query.enabledPartitionPlugins(partitionId);
     this.noteSyncedPluginMembership = () => { bumpAnd(this, () => undefined); };
     this.resolveRuntimeContext = context => this.runtimeContexts.commands.resolveRuntimeContext(context);
     this.rejectRuntimeContextSuggestion = input => this.runtimeContexts.commands.rejectRuntimeContextSuggestion(input);
@@ -414,15 +413,15 @@ export class MolisWorkProjectCatalog {
   /** The project's folders and their access, a folder's state looked at now (`projects.directories.get@1`). */
   projectDirectories(projectId: string): ProjectDirectories { return this.projects.query.projectDirectories(projectId); }
 
-  /** Records or clears the person's 「停用」 of one member here; what the partition runs is unchanged, so its reach is not re-read. */
+  /** Records or clears the person's 「停用」 of one member here. */
   setPartitionPluginDisabled(partitionId: string, pluginId: ProjectPluginId, actorId: string, disabled: boolean): boolean {
     const changed = this.projects.commands.setPartitionPluginDisabled(partitionId, pluginId, actorId, disabled);
-    if (changed) pluginChanged(this.homeDirectory);
+    if (changed) { bumpProjectPluginEpoch(this); pluginChanged(this.homeDirectory); }
     return changed;
   }
 
-  addProjectPlugin(input: AddProjectPluginInput): ProjectPluginId[] { return bumpAnd(this, () => this.projects.commands.addProjectPlugin(input)); }
-  removeProjectPlugin(input: RemoveProjectPluginInput): ProjectPluginMembership { return bumpAnd(this, () => this.projects.commands.removeProjectPlugin(input)); }
+  addProjectPlugin(input: ProjectPluginInput): ProjectPluginId[] { return bumpAnd(this, () => this.projects.commands.addProjectPlugin(input)); }
+  removeProjectPlugin(input: ProjectPluginInput): ProjectPluginMembership { return bumpAnd(this, () => this.projects.commands.removeProjectPlugin(input)); }
   bindRuntimeContext(input: BindRuntimeWorkContextInput, authorizeProject?: (projectId: string) => void): MolisWorkRuntimeContextResolution {
     return notifyAfter(this.homeDirectory, this.runtimeContexts.commands.bindRuntimeContext(input, authorizeProject));
   }
@@ -479,7 +478,6 @@ const notifyAfterAsync = async <T>(home: string, pending: Promise<T>): Promise<T
 const contextBindingValidation = createRuntimeProjectBindingValidation({
   normalizeProjectWorkspace,
 });
-export const { normalizeRuntimeWorkContext } = contextBindingValidation;
 const { normalizeRuntimeWorkspaceContext } = contextBindingValidation;
 
 /** A terminal's runtime work context belongs to its project for this session; called inside the catalog's transaction. */

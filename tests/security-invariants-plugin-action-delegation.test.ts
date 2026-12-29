@@ -2,14 +2,18 @@ import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
+import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionAudience, type ActionCallContext, type ActionDefinition, type ActionExecutionContext, type ActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
+import { workspaceReadActions } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { sessionsActions } from "@molis-ai/molis-work-contracts/services/sessions";
 import type { PluginDefinition, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { bindPluginActionRoute } from "@molis-ai/molis-work-plugin-sdk";
 import { PLUGIN_CONNECTIONS_PERMISSION } from "@molis-ai/molis-work-contracts/platform/plugin-connections";
-import { LOCAL_OWNER_PERMISSIONS, type LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
+import { LOCAL_OWNER_PERMISSIONS, type LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host/testing";
+import { setProjectDefaultFolder } from "./fixtures/project-directories-http.js";
 import { openTestHome } from "./fixtures/test-home.js";
 import { INBOX_PLUGIN_ID } from "@molis-ai/molis-work-plugin-inbox";
 import { attentionEntryKey } from "@molis-ai/molis-work-contracts/platform/plugin-attention";
@@ -159,6 +163,34 @@ test("W5-01-DELEGATE-01 S-43 only a plugin whose Manifest declares actions:deleg
   assert.equal(typeof declared.contexts.at(-1)!.services!.actions!.directory!.invoke, "function");
   assert.equal(typeof declared.contexts.at(-1)!.services!.actions!.directory!.discover, "function");
   assert.equal(typeof declared.contexts.at(-1)!.services!.actions!.directory!.check, "function");
+});
+
+// LQ-04
+test("S-43 document names respect the provider filter and leave model titles and capabilities intact", async t => {
+  const probe = delegateProbe("document"), other = delegateProbe("supplier");
+  const service = { ...other, definition: { ...other.definition, manifest: { ...other.definition.manifest, name_text: { literal: "Supplier" } } } };
+  const s = await setup(t, [probe, service]);
+  probe.behavior.handle = async context => {
+    const directory = context.services!.actions!.directory!, of = { plugin_id: other.id };
+    const ordinary = await directory.discover(of);
+    assert.ok(ordinary.every(view => !view.provider.title_locales));
+    const document = await directory.discover(of, { provider_titles: "all-locales" });
+    assert.deepEqual(document.map(view => view.capability_id), ordinary.map(view => view.capability_id));
+    assert.ok(document.every(view => view.provider.plugin_id === other.id));
+    const entry = document.find(view => view.capability_id === other.action.capability_id);
+    assert.ok(entry);
+    const raw = ordinary.find(view => view.capability_id === other.action.capability_id)!;
+    assert.deepEqual(entry.action, raw.action);
+    assert.equal(entry.provider.title, raw.provider.title);
+    return { labels: entry.provider.title_locales, title: entry.provider.title };
+  };
+  const labels = { zh: "Supplier", en: "Supplier", ja: "Supplier" };
+  assert.deepEqual(await s.run({ op: "discover" }), { labels, title: "Supplier" });
+  const assistant: ActionCallContext = { ...s.caller, audience: "agent", principal: { kind: "assistant" } };
+  assert.deepEqual(await s.run({ op: "discover" }, assistant), { labels, title: other.definition.manifest.name });
+  await s.switchTo(probe, WITHOUT_GRANT);
+  await assert.rejects(s.run({ op: "discover" }), { code: "plugin.grant_denied" });
+  assert.equal(other.seen.length, 0);
 });
 
 test("W5-01-DELEGATE-01 S-43 a declared but not granted permission refuses discover and invoke, and the target never runs", async t => {
@@ -617,7 +649,7 @@ async function openedPage(s: { origin: string; controlToken: string }, projectId
   const opened = await post("/api/host/plugin-pages", { plugin_id: probe.id });
   assert.equal(opened.status, 200, await opened.clone().text());
   const { page_id } = await opened.json() as { page_id: string };
-  return { page_id, post, run: (definition: ActionDefinition) => post("/api/host/plugin-page-actions", { reference: ref(probe.action), input: { op: "invoke", reference: ref(definition) } }, { "x-molis-plugin-page": page_id }),
+  return { page_id, post, run: (definition: ActionDefinition, input: object = {}) => post("/api/host/plugin-page-actions", { reference: ref(probe.action), input: { op: "invoke", reference: ref(definition), input } }, { "x-molis-plugin-page": page_id }),
     direct: (definition: ActionDefinition) => post("/api/host/plugin-page-actions", { reference: ref(definition), input: {} }, { "x-molis-plugin-page": page_id }) };
 }
 
@@ -643,6 +675,24 @@ test("WBR-06 PW-6 S-43 from the page's action gateway, an installation holding a
   const response = await page.run(held);
   assert.equal(response.status, 200, await response.clone().text());
   assert.deepEqual(ran, [held.capability_id]); assert.equal(probe.delivered(), '"done"');
+});
+
+test("S-15 S-43 what a plugin's page sets off reads the person's files and conversations in other AI tools only while the plugin declares that it does (decision 127)", async t => {
+  const bare = pageProbe("pagebare", true), declared = pageProbe("pagedeclared", true, ["workspace:read", "sessions:history"]);
+  const s = await openTestHome(t, { catalogPolicy: false, host: { pluginFixtures: { project: [bare.definition, declared.definition] } } });
+  const project = await s.createProject("Page reads", []), folder = join(s.home, "files");
+  await mkdir(folder);
+  await writeFile(join(folder, "notes.md"), "The person's own.\n");
+  const { workspace_id } = await setProjectDefaultFolder(s.web, project.project_id, folder);
+  const page = await openedPage(s, project.project_id, bare), other = await openedPage(s, project.project_id, declared);
+  const read = [workspaceReadActions.file, { workspace_id, path: ["notes.md"], kind: "text" }] as const, search = [sessionsActions.textSearch, { query: "budget" }] as const;
+  const code = async (response: Response) => (await response.json() as { code?: string }).code;
+  for (const [definition, input] of [read, search]) assert.equal(await code(await page.run(definition as ActionDefinition, input)), "actions.plugin_permission", definition.capability_id);
+  assert.equal(bare.delivered(), null);
+  const response = await other.run(read[0] as ActionDefinition, read[1]);
+  assert.equal(response.status, 200, await response.clone().text());
+  assert.match(declared.delivered()!, /The person's own\./u);
+  assert.equal(await code(await other.run(search[0] as ActionDefinition, search[1])), "sessions.project_ai_read_off", "the project's own switch still answers");
 });
 
 test("WBR-06 PW-6 PW-4 S-43 from the page's action gateway, an installation without actions:delegate gets nothing of the person's: a target offered to plugins is reached as the plugin, with its own grants, and the person's deny of the plugin refuses it and it never runs", async t => {

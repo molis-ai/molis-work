@@ -28,10 +28,6 @@ export function withReadTransaction<T>(db: ProjectsSqliteDatabase, operation: ()
   return db.transaction(operation)();
 }
 
-export function hasTable(db: Pick<ProjectsSqliteDatabase, "prepare">, name: string): boolean {
-  return Boolean(db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(name));
-}
-
 export function requiredProjectId(value: string): string {
   const projectId = value.trim();
   if (!projectId) throw errors.project_not_found("Missing project ID", { key: "common.error.not-found" });

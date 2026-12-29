@@ -1,10 +1,9 @@
-import { createHash } from "node:crypto";
 import { uuidFromDigest } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { ActionError, sameCarriedRecord, type PlacementExport, type PlacementRecord } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
-import { canonicalJsonText, liveMarks, mergeLine, mergeLines } from "@molis-ai/molis-work-plugin-sdk";
+import { canonicalJsonText, liveMarks, mergeLine, mergeLines, sha256Json } from "@molis-ai/molis-work-plugin-sdk";
 import { addDays, cursorKey, finishPage, isTodoDate, localDate, pageSize, todoErrors, type TodoBatchChange, type TodoCreateInput, type TodoFields, type TodoLinkChange, type TodoLinkInput, type TodoRevertInput } from "./action-schema.js";
-import { TODO_SUBJECT_KIND, type TodoChange, type TodoItem, type TodoLink, type TodoRepeat, type TodoSourceInput, type TodoStatus, type TodoView, type TodoWaitingPerson } from "./contract.js";
+import { REMINDER_LATE_MINUTES, TODO_SUBJECT_KIND, type TodoChange, type TodoItem, type TodoLink, type TodoRepeat, type TodoSourceInput, type TodoStatus, type TodoView, type TodoWaitingPerson } from "./contract.js";
 import { noteFollowUp, type FollowUpChanges } from "./reminders.js";
 import { nextRepeat, repeatWithReminder, startRepeat } from "./repeat.js";
 import { carriedTodo, todoRecord, validRepeat } from "./replication.js";
@@ -224,8 +223,8 @@ function applyUpdate(w: StoreWriter, id: string, patch: TodoFields, access: Todo
   let next: TodoItem = { ...current, ...normalizeFields(merged, current, access, day) };
   next = { ...next, waiting: waitingFrom(next.status, next.waiting, day) };
   if (patch.repeat === null) next = { ...next, repeat: null };
-  else if (patch.repeat && !sameJson(patch.repeat, current.repeat?.rule)) next = startRepeat(next, patch.repeat, Boolean(patch.due_date || patch.planned_date), day);
   else if (next.repeat && next.remind_at !== current.remind_at) next = { ...next, repeat: repeatWithReminder(next.repeat, current.remind_at, next.remind_at, now) };
+  if (patch.repeat && !sameJson(patch.repeat, current.repeat?.rule)) next = startRepeat(next, patch.repeat, Boolean(patch.due_date || patch.planned_date), day);
   if (!showsText(next.title)) throw todoErrors.invalid("A to-do needs a title", { key: "todo.error.title-empty" });
   if (next.due_time && !next.due_date) throw todoErrors.invalid("A due time requires a due date", { key: "todo.error.due-date-required" });
   next = { ...next, other_title: title.other, notes_marks: liveMarks(next.notes, [...current.notes_marks, ...(notes?.marks ?? [])]) };
@@ -255,7 +254,7 @@ function followingTodo(w: StoreWriter, item: TodoItem, now: Date): TodoItem | nu
   const dates = nextRepeat(item, now, localDate(now)), at = now.toISOString();
   if (!dates) return null;
   // Named after what it follows and its date, so completing the same one on two devices apart makes one next to-do, not two.
-  const named = uuidFromDigest(createHash("sha256").update(JSON.stringify(["todo.next", item.id, dates.repeat!.on])).digest("hex"));
+  const named = uuidFromDigest(sha256Json(["todo.next", item.id, dates.repeat!.on]));
   return { ...item, ...dates, id: w.known(named) ? crypto.randomUUID() : named, status: "open", waiting: null, reminder_acknowledged_at: null,
     sources: item.sources.map(source => ({ ...source, source_id: crypto.randomUUID() })),
     links: item.links.filter(link => link.kind === "goal" || link.kind === "material").map(link => ({ ...link, link_id: crypto.randomUUID() })),
@@ -445,7 +444,7 @@ export class TodoStore extends TodoStoreBase {
       ${cursor ? `AND (${instant}, id) > (?, ?)` : ""} ORDER BY ${instant}, id LIMIT ?`,
     [now.toISOString(), ...(cursor ?? []), size + 1]) as readonly (ItemRow & { due_key: string })[];
     return finishPage(rows, size, row => [row.due_key, row.id],
-      row => ({ item: fromRow(row), late: Date.parse(row.remind_at!) < now.getTime() - 30 * 60_000 }));
+      row => ({ item: fromRow(row), late: Date.parse(row.remind_at!) < now.getTime() - REMINDER_LATE_MINUTES * 60_000 }));
   }
 
   acknowledgeReminder(id: string, observedAt: string, access: TodoAccess): TodoItem {

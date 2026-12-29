@@ -96,5 +96,10 @@ export function newMemorySpaces(caller: MemoryCaller, asked: MemorySpaces | unde
   if (asked === undefined || sameSpaces(asked, here)) return here;
   if (!isMemorySpaces(asked)) throw memoryErrors.invalid("Invalid spaces for a memory", { key: "workbench.memory.error.scope-invalid" });
   if (!caller.person) throw memoryErrors.forbidden("Only the person chooses where a memory is used", { key: "workbench.memory.error.person-only" });
+  if (caller.project_id !== null) {
+    const allowed = new Set([spaceOf(caller), MEMORY_EVERYWHERE, PERSONAL_SPACE_PROJECT_ID]);
+    if (asked.some(space => !allowed.has(space)))
+      throw memoryErrors.scope("Requested memory space is outside the current project", { key: "workbench.memory.error.operation-scope" });
+  }
   return [...asked].sort();
 }

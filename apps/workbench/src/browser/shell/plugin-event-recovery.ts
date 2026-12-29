@@ -2,6 +2,7 @@ import type {
   PluginEventRecoveryView,
   PluginEventResolutionRecord,
 } from "@molis-ai/molis-work-contracts/platform/plugin-events";
+import { isAbortError, isCraftStill } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { readRefusedResponse } from "@molis-ai/molis-work-ui-host";
 import { toastFailure } from "../browser-utils.js";
 import type { FrameScope } from "../plugin-frame/types.js";
@@ -153,7 +154,7 @@ function revealRecoveryList(c: EventRecoveryCtx) {
   c.until = 0;
   c.root.scrollIntoView({
     block: "nearest",
-    behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth",
+    behavior: isCraftStill() ? "auto" : "smooth",
   });
   c.root.querySelector<HTMLElement>("[data-plugin-events-heading]")!.focus({ preventScroll: true });
 }
@@ -180,6 +181,7 @@ async function loadRecoveryEvents(c: EventRecoveryCtx, reselect = false) {
     const before = c.rows.length;
     c.rows = body.pending || [];
     paintEventRecoveryLists(c.root, c.rows, body.history || []);
+    c.root.toggleAttribute("data-empty", !c.rows.length && !body.history?.length && !c.dlg.open && Date.now() > c.until);
     c.stat.classList.remove("mw-loading");
     c.stat.textContent = c.rows.length
       ? globalThis.t.text("workbench.plugin-event-recovery.some-notifications-need-review-other-plugins-can-continue")
@@ -199,6 +201,7 @@ async function loadRecoveryEvents(c: EventRecoveryCtx, reselect = false) {
       c.stat.classList.remove("mw-loading");
       molisWorkRequest.show(c.stat, cause);
       if (c.dlg.open) showRecoveryMessage(c, cause);
+      c.root.removeAttribute("data-empty");
       c.fresh = false;
       syncRecoveryControls(c);
       revealRecoveryList(c);
@@ -308,6 +311,7 @@ export const createEventRecovery = (host: MarketHost, market: HTMLElement) => {
     if (action) void submitRecoveryDecision(c, action.dataset.pluginEventDecision!);
   });
   life.listen(document, "molis-work:plugin-events-reveal", () => {
+    c.root.removeAttribute("data-empty");
     c.until = Date.now() + 10000;
     if (life.visible) void loadRecoveryEvents(c);
   });
@@ -451,7 +455,7 @@ export async function openArtifactFileWithHandler(button: HTMLElement) {
       target.content_base64 = btoa(binary);
       target.size_bytes = bytes.length;
     } catch (error) {
-      if ((error as { name?: string } | null)?.name !== "AbortError") {
+      if (!isAbortError(error)) {
         toastFailure(error, undefined, { retry: () => void openArtifactFileWithHandler(button) });
       }
       return;

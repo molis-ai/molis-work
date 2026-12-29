@@ -5,7 +5,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { LocalHost, projectActionAvailability } from "@molis-ai/molis-work-app-local-host";
+import { LocalHost, projectActionAvailability } from "@molis-ai/molis-work-app-local-host/testing";
 import type { ActionCallContext, ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 
 // AVC-2 (P line, 113): the project's own snapshot of which plugins it runs (`projectActionAvailability`, read once per listing, never kept

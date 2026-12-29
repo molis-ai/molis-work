@@ -1,3 +1,4 @@
+import { installedRecord } from "@molis-ai/molis-work-plugin-runtime";
 import { projectDirectoryActions } from "@molis-ai/molis-work-contracts/modules/projects";
 import { assistantRoundOpen, ASSISTANT_INSTALL_ID } from "@molis-ai/molis-work-contracts/services/assistant";
 import { characterRoleActions } from "@molis-ai/molis-work-contracts/modules/characters";
@@ -7,13 +8,14 @@ import { homeAssistant } from "./assistant/assistant-http.js";
 import { currentLocale } from "./web-locale.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, type ActionClientControl, type ActionDefinition, type BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
+import { isRecord } from "@molis-ai/molis-work-contracts/platform/json";
 import { PLUGIN_ROUTE_OWNER_HEADER } from "@molis-ai/molis-work-contracts/platform/ui";
 import { placementActions, type PlacedObject } from "@molis-ai/molis-work-contracts/services/placement";
 import { SESSIONS_HISTORY_PERMISSION, SESSIONS_READ_PERMISSION } from "@molis-ai/molis-work-contracts/services/sessions";
 import { captureWebSessionAuthority, hostLog, readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import { readStorageSpace } from "@molis-ai/molis-work-storage";
 import { directoryEntryEnabled } from "@molis-ai/molis-work-ui-host";
-import { sessionReviewModel } from "./configured-text-port.js";
+import { sessionReviewModel } from "./context-onboarding-session-review.js";
 import { connectorLoginReady, listConnectorConnectionViews } from "@molis-ai/molis-work-service-connectors";
 import { draftPartition, verifySessionReview } from "./context-onboarding-adopt.js";
 import { contextOnboardingActions, contextOnboardingDoor, contextReferenceText, readContextJourney, sameSessionReview, type ContextOnboardingEntry, type ContextOnboardingPorts } from "./context-onboarding-service.js";
@@ -64,7 +66,7 @@ interface StageRoutePayload {
 }
 
 function asStagePayload(value: unknown): StageRoutePayload | null {
-  return value && typeof value === "object" && !Array.isArray(value) ? value as StageRoutePayload : null;
+  return isRecord(value) ? value as StageRoutePayload : null;
 }
 
 /** The later view may reflect a membership change since the URL was matched. */
@@ -338,7 +340,7 @@ function draftWords(home: string, journey: ContextJourney, host: HostActionClien
   const partitionId = draftPartition(journey);
   const partitionPlatform = existingPartitionPluginHost(home)?.platform(owner, partitionId);
   const record = partitionPlatform
-    ? partitionPlatform.installRecords.list().find(item => item.plugin_id === owner && item.state !== "uninstalled")
+    ? installedRecord(partitionPlatform.installRecords.list(), owner)
     : host.shelf?.installation(owner);
   const sourceProjectId = partitionPlatform ? partitionId : null;
   if (!record || record.plugin_id !== owner || record.state !== "running") return [];
@@ -489,8 +491,12 @@ export function createLocalOnboardingHttp(ports: OnboardingHttpPorts) {
         "x-content-type-options": "nosniff",
         "referrer-policy": "same-origin",
       });
+      const journeyId = url.searchParams.get("journey");
+      const resuming = mode === "first_run" && !!homeDirectory && !!journeyId &&
+        withContextJourneys<boolean>(homeDirectory, store => store.latestIncomplete()?.id === journeyId);
       response.end(ports.renderOnboarding({
         mode,
+        resuming,
         ...(url.searchParams.get("project") ? { projectId: url.searchParams.get("project")! } : {}),
         currentVersion: status.current_version,
         controlToken,

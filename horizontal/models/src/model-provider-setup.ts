@@ -1,6 +1,8 @@
+import { sha256Json } from "@molis-ai/molis-work-plugin-sdk";
 import { AsyncLocalStorage } from "node:async_hooks";
-import { createHash, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import {
+  PRICED_MODEL_API_FORMATS,
   TEXT_MODEL_API_FORMATS,
   isModelPrice,
   modelProviderCheckErrors,
@@ -59,7 +61,7 @@ function originOf(address: string): string | undefined {
  */
 export function modelCheckRevision(provider: ModelProviderRecord): string {
   const reached = [provider.base_url, provider.api_format, provider.thinking ?? "off", provider.prompt_cache];
-  return createHash("sha256").update(JSON.stringify(reached)).digest("hex").slice(0, 16);
+  return sha256Json(reached).slice(0, 16);
 }
 
 /**
@@ -145,7 +147,8 @@ export function modelSetupOffer(templateId: string | null): {
   templates: ReturnType<typeof modelTemplateChoices>;
   draft: ReturnType<typeof modelProviderDraft> | null;
 } {
-  return { templates: modelTemplateChoices(), draft: templateId ? modelProviderDraft(templateId) : null };
+  // The first model is the one that writes: a service that only makes pictures is added in the settings.
+  return { templates: modelTemplateChoices().filter(template => !template.makes_images), draft: templateId ? modelProviderDraft(templateId) : null };
 }
 
 export interface ModelProviderSave {
@@ -273,11 +276,6 @@ function httpReason(status: number, why: string | undefined, saving: boolean): C
   return { key: saving ? "workbench.model-provider-setup.error.save-refused" : "workbench.model-provider-setup.service-refused-request-status", args: { status } };
 }
 
-export function modelCheckProblem(error: unknown): string {
-  const { key, args } = checkWords(error, false);
-  return uiText.text(key, args);
-}
-
 /**
  * Run the check through the same Prologue path a Run takes. Refuses the save, coded with the check's reason, so the page
  * can put a refused key under its field and a rate limit with when it checks again; nothing was written by then.
@@ -309,12 +307,18 @@ export function captureModelProviderRevisions(catalog: ModelCatalog, home: strin
   };
 }
 
+/** Whether a text model can run, which is what waits for a first model; a service that makes pictures or reads recordings is none. */
+function hasReadyTextModel(catalog: ModelCatalog, health: readonly ModelProviderHealth[] = catalog.models.health()): boolean {
+  const ready = new Set(health.filter(entry => entry.status === "ready").map(entry => entry.provider_id));
+  return catalog.models.list().some(provider => ready.has(provider.provider_id) && TEXT_MODEL_API_FORMATS.includes(provider.api_format));
+}
+
 /** Write the provider (and, for a typed key, the connection that holds it). The key is stored, not echoed. */
 export function commitModelProvider(catalog: ModelCatalog, home: string | undefined, save: ModelProviderSave) {
   assertSaveable(catalog, save);
   const { provider_id: providerId, input, api_key: apiKey, connection_id: requestedConnection } = save;
   if (!home && (apiKey || requestedConnection)) throw modelProviderSetupErrors.connection_unavailable("Missing connection store", { key: "workbench.model-provider-setup.local-connection-store-unavailable" });
-  const hadReady = catalog.models.health().some(entry => entry.status === "ready");
+  const hadReady = hasReadyTextModel(catalog);
   const keyless = (input.auth_mode ?? catalog.models.get(providerId)?.auth_mode) === "none";
   const credentialRef = home && !keyless ? withConnectorConnections(home, store => {
     if (apiKey) {
@@ -338,9 +342,9 @@ export function commitModelProvider(catalog: ModelCatalog, home: string | undefi
   }) : undefined;
   const previousRef = catalog.models.get(providerId)?.credential_ref;
   const provider = catalog.models.upsert({ ...input, ...(credentialRef ? { credential_ref: credentialRef } : {}) });
-  const health = catalog.models.health().find(entry => entry.provider_id === providerId);
+  const healthNow = catalog.models.health(), health = healthNow.find(entry => entry.provider_id === providerId);
   const released = provider.credential_ref !== previousRef ? releasedModelKey(catalog, home, previousRef) : undefined;
-  return { provider: catalog.models.get(providerId) ?? provider, health, first_model_ready: !hadReady && health?.status === "ready",
+  return { provider: catalog.models.get(providerId) ?? provider, health, first_model_ready: !hadReady && hasReadyTextModel(catalog, healthNow),
     ...(released ? { released_key: released } : {}) };
 }
 
@@ -522,10 +526,13 @@ function sameBilling(one: ObservationModelBilling, other: ObservationModelBillin
     && (a.cache_read ?? a.input) === (b.cache_read ?? b.input) && (a.cache_write ?? a.input) === (b.cache_write ?? b.input);
 }
 
+/** The protocol a request is recorded under: a text model's as the Runtime names it, another format by its own name. */
+const recordedProtocol = (format: ModelApiFormat): string => TEXT_MODEL_API_FORMATS.includes(format) ? prologueProtocolFor(format) : format;
+
 /** How the settings bill one model. No answer, or answers that differ, is `unknown`: a price is never picked. */
 export function resolveModelPrice(providers: readonly ModelProviderRecord[], target: ModelPriceTarget): ObservationModelBilling {
   const answers = providers.flatMap((provider): ObservationModelBilling[] => {
-    if (!TEXT_MODEL_API_FORMATS.includes(provider.api_format) || prologueProtocolFor(provider.api_format) !== target.protocol) return [];
+    if (!PRICED_MODEL_API_FORMATS.includes(provider.api_format) || recordedProtocol(provider.api_format) !== target.protocol) return [];
     if (target.origin !== undefined && originOf(provider.base_url) !== target.origin) return [];
     const model = provider.models.find(entry => entry.model_id === target.model);
     if (!model) return [];
@@ -539,9 +546,9 @@ export function resolveModelPrice(providers: readonly ModelProviderRecord[], tar
 
 /** A row in the usage page can edit one uniquely identifiable model. No provider health check or key read. */
 export function modelPriceChoices(providers: readonly ModelProviderRecord[]): ModelPriceChoice[] {
-  return providers.filter(provider => TEXT_MODEL_API_FORMATS.includes(provider.api_format)).flatMap(provider => provider.models.map(model => ({
+  return providers.filter(provider => PRICED_MODEL_API_FORMATS.includes(provider.api_format)).flatMap(provider => provider.models.map(model => ({
     provider_id: provider.provider_id, provider_name: provider.display_name, updated_at: provider.updated_at,
-    protocol: prologueProtocolFor(provider.api_format), model_id: model.model_id,
+    protocol: recordedProtocol(provider.api_format), model_id: model.model_id,
     local: provider.auth_mode === "none" && onThisMachine(provider.base_url),
     ...(model.price === undefined ? {} : { price: model.price }),
   })));

@@ -2,17 +2,17 @@ import { ActionError, type ExactActionReference, exactBoundActionView } from "@m
 import type { AgentActionClient } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { SKILLS_PROVIDER_ID } from "@molis-ai/molis-work-contracts/services/skills";
 import { ROUND_TEXT_READER } from "@molis-ai/molis-work-contracts/text-range";
-import { projectInputReceipts, type Session } from "@prologue/sdk";
+import { projectInputReceipts, readRecordedRound, type Session } from "@prologue/sdk";
 import type { GatewayFeedback } from "../gateway-prompts.js";
 import { toolFeedback } from "./prologue-action-invocation.js";
 import { ACTION_TOOL_PREFIX, actionToolRefs } from "./prologue-action-tools.js";
-import { CALLING_TOOLS } from "./prologue-effects.js";
+import { CALLING_TOOLS } from "./prologue-run-observation.js";
 import { originalRunEvents, READ_ROLE_PROMPT } from "./prologue-model-switch.js";
 import type { RunDeps } from "./prologue-node-port.js";
 import type { SessionIndex } from "./prologue-session-index.js";
 import { matchCommandReceipts, readCommandReceipt } from "./prologue-run-store.js";
 
-/** What this conversation's rounds hold under an id: the person's own long supplement, or a step and what it answered. */
+/** What this conversation's rounds hold under an id: the person's own long supplement, a round as a list of its steps, or a step and what it answered. */
 export interface EarlierText { readonly kind: "supplement" | "step"; readonly text: string }
 
 /**
@@ -24,11 +24,14 @@ export interface EarlierText { readonly kind: "supplement" | "step"; readonly te
  * same id. One still queued or withdrawn is not found, nor one its round ended without reading: that went back to the queue, where the
  * person can still take it back.
  *
+ * A round whose summary names its entry (`r5`) opens as the list of its steps, without what they answered: that is read step by step.
+ *
  * What an action answered is given back only while this round may still use that action. A Skill's text is never given back here, nor a page
- * read of something else: the Skill catalog and the text's own reader each decide that now, as they did then.
+ * read of something else, nor what was read of a source the conversation was told of: the Skill catalog, the text's own reader and the
+ * source's owner each decide that now, as they did then.
  */
 export function earlierStepReader(deps: Pick<RunDeps, "runtime" | "index" | "state">, session: Session, client: AgentActionClient | undefined,
-  feedback: GatewayFeedback, signal?: AbortSignal): (id: string, runId?: string) => Promise<EarlierText | undefined> {
+  feedback: GatewayFeedback, signal?: AbortSignal): (id: string, runId?: string) => Promise<EarlierText> {
   const refuse = (key: Parameters<GatewayFeedback>[0]) => toolFeedback(new ActionError("actions.forbidden", feedback(key), { text_key: "common.error.forbidden" }));
   /** The session that ran the round: this one, or the one this conversation branched off with that round. */
   const indexOf = async (runId: string) => {
@@ -49,7 +52,13 @@ export function earlierStepReader(deps: Pick<RunDeps, "runtime" | "index" | "sta
     return ref;
   };
   return async (callId, runId) => {
-    const finished = [...await session.terminalRuns()].reverse();
+    const ended = await session.terminalRuns(), finished = [...ended].reverse();
+    const rounds = [...new Set([...ended.map(run => run.id), ...(runId ? [runId] : [])])], last = rounds.length;
+    const opened = await readRecordedRound({ entry: callId, runs: rounds, events: id => originalRunEvents(session, { kind: "run", id, revision: 1 }) });
+    if (opened) {
+      const { runId: _run, ...round } = opened;
+      return { kind: "step", text: JSON.stringify({ how: feedback("roundSteps", { last }), ...round }, null, 1) };
+    }
     for (const run of [...(runId ? [{ kind: "run", id: runId, revision: 1 } as const] : []), ...finished.filter(one => one.id !== runId)]) {
       signal?.throwIfAborted();
       const events = await originalRunEvents(session, run);
@@ -59,7 +68,7 @@ export function earlierStepReader(deps: Pick<RunDeps, "runtime" | "index" | "sta
       if (result?.type !== "tool-result") continue;
       const asked = events.find(event => event.type === "tool-call" && event.call.id === callId);
       const input = asked?.type === "tool-call" ? asked.call.input as Record<string, unknown> : undefined;
-      if (result.name === ROUND_TEXT_READER || result.name === READ_ROLE_PROMPT) throw refuse("stepIsPage");
+      if (result.name === ROUND_TEXT_READER || result.name === READ_ROLE_PROMPT || result.observationIds?.some(id => id.startsWith("resource:"))) throw refuse("stepIsPage");
       const action = await actionOf(run.id, result.name, input);
       if (result.skillBound || action?.provider_id === SKILLS_PROVIDER_ID) throw refuse("stepIsSkill");
       if (action) {
@@ -74,6 +83,6 @@ export function earlierStepReader(deps: Pick<RunDeps, "runtime" | "index" | "sta
         ...(output ? { exit_code: output.exit_code, stdout: output.stdout, stderr: output.stderr, ...(output.stop_reason && { stop_reason: output.stop_reason }),
           ...(output.truncated && { output_truncated: true }) } : { result: result.text }) }, null, 1) };
     }
-    return undefined;
+    throw new Error(feedback("roundMissing", { last }));
   };
 }

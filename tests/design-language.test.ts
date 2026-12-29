@@ -132,18 +132,18 @@ test("CBC-06 charts and composed parts are flat and in one ink: no gradient, no 
 
 test("UXUP-01 the principles name the three questions; UXUP-02 each colour has one meaning and the contrast is measured on the board", () => {
   const language = sectionOf("language");
-  for (const question of ["我在哪", "现在怎样", "下一步"]) assert.ok(language.includes(`<strong>${question}</strong>`), question);
+  for (const question of ["我在哪里", "当前状态", "下一步"]) assert.ok(language.includes(`<strong>${question}</strong>`), question);
   assert.equal(language.split("<li>").length - 1, 5, "five pairing rules");
 
   const pairing = sectionOf("pairing");
-  for (const token of ["--action", "--accent", "--tone-attention", "--tone-hold", "--tone-blocked", "--tone-done", "--tone-idle"]) {
+  for (const token of ["--action", "--accent", "--tone-progress", "--tone-attention", "--tone-hold", "--tone-blocked", "--tone-done", "--tone-idle"]) {
     assert.ok(pairing.includes(`<code>${token}</code>`), `${token} has a row in the colour-temperature table`);
   }
   const stage = pairing.slice(pairing.indexOf('class="mw-lang-stage"'), pairing.indexOf("</aside>"));
-  assert.equal(stage.split("mw-btn--primary").length - 1, 1, "the roles specimen has exactly one ink-blue button");
+  assert.equal(stage.split("mw-btn--primary").length - 1, 1, "the roles specimen has exactly one primary button");
   assert.equal(stage.split("mw-status--attention").length - 1, 1, "and exactly one warm mark");
-  // Eight inks on four surfaces; the page writes the measured ratio into each cell.
-  assert.equal(pairing.split("data-lang-contrast").length - 1, 32);
+  // Ten inks on four surfaces; the page writes the measured ratio into each cell.
+  assert.equal(pairing.split("data-lang-contrast").length - 1, 40);
   for (const surface of ["--page", "--paper", "--surface-soft", "--rail"]) assert.ok(pairing.includes(`background:var(${surface})`), surface);
   assert.equal(pairing.split('class="mw-lang-tile"').length - 1, 5, "five identity hues");
   assert.doesNotMatch(pairing, /#[0-9a-f]{6}\b/iu, "the specimens take their colours from tokens");
@@ -178,11 +178,10 @@ test("UXUP-03 one change, one motion: turn, ask and carry are written once, on t
   assert.ok(CRAFT_FINISH_CLIENT_SCRIPT.includes("molisCraft"), "the bundled program publishes window.molisCraft");
 });
 
-test("UXUP-01 UXUP-02 POLISH-79 Home is headed by the project's name, and only the first next step carries the ink-blue button", () => {
+test("UXUP-01 UXUP-02 POLISH-79 Home is headed by the project's name, and its rows carry no ink-blue button", () => {
   const page = source("apps/workbench/src/project-home.ts");
   assert.match(page, /<div class="mw-first-page__meta"><span>\$\{uiText\("workbench\.project-home\.project-home"\)\}<\/span>[\s\S]*?<h1>\$\{e\(name\)\}<\/h1>/u);
   const render = source("apps/workbench/src/browser/project-home-render.ts");
-  assert.match(render, /variant: index === 0 && primary \? "primary" as const : "secondary" as const/u, "the first next step is the page's one primary button, unless the page invites the person to write it up");
   assert.match(render, /primary: false \}\];/u, "a row's own actions are all at rest");
   // What waits for the person is the bottom bar's (specs/screen-polish §八之二 第 4 条): the first page lists no second copy of it.
   assert.doesNotMatch(render, /home-clear|data-home-group="attention"/u);

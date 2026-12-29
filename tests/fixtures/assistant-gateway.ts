@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import type { TestContext } from "node:test";
-import { AssistantService, AssistantStore, LocalHost, assistantRoundActions, homePrompts } from "@molis-ai/molis-work-app-local-host";
+import { AssistantService, AssistantStore, LocalHost, assistantRoundActions, homePrompts } from "@molis-ai/molis-work-app-local-host/testing";
 import type { ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import { DEFAULT_ASSISTANT_BUDGETS } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
 import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
@@ -48,7 +48,7 @@ export async function assistantGateway(t: TestContext, script: Array<(body: any,
     const body = JSON.parse(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array));
     const title = titleReply(JSON.stringify(body));
     if (title) return reply(undefined, title);
-    // A working snapshot is a side call of the round, not one of the scripted turns.
+    // Writing up earlier work is a side call of the round, not one of the scripted turns.
     const snapshot = compactionAnswer(body);
     if (snapshot !== undefined) return reply(undefined, snapshot);
     requests.push(body);

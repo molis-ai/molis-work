@@ -4,13 +4,17 @@ import type { SurfaceDisplayCorrection, SurfaceHomeDisplay, SurfaceHomeRowDispla
 import { stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { escapeHtml as e, renderButton, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { positionMenuKey, unsettledSurfaceActions } from "./browser-utils.js";
+import { mountWorkCard, type WorkCardPort, type WorkCardView } from "./home/work-card.js";
 import {
-  hasCorrectionScope, homeButton, isPlacementControl, presentationWord, renderHomePeek, renderPositionGroup,
+  hasCorrectionScope, homeButton, isPlacementControl, presentationWord, renderHomePeek, renderObjectRow, renderPositionGroup,
   restoreObject, restorePosition, surfaceCorrectionWord,
   type CorrectionControls, type CorrectionRender, type HomeControl,
 } from "./project-home-render.js";
 
 // ---- DOM reconciliation for surface rows -------------------------------------------------------------------------------------------
+
+/** Places that draw what is in them themselves: the page only says where they stand. */
+const SELF_DRAWN = ["data-home-custom-slot", "data-home-card-slot", "data-home-fault"];
 
 export function reconcileSurfaceRows(root: HTMLElement, html: string, retainedMarkup: WeakMap<Element, string>) {
   const doc = root.ownerDocument, focus = doc.activeElement;
@@ -27,26 +31,32 @@ export function reconcileSurfaceRows(root: HTMLElement, html: string, retainedMa
   template.content.querySelectorAll("[data-home-row-open] .mw-presentation__row-title").forEach(node => node.setAttribute("role", "button"));
   const retained = "[data-home-row], [data-surface-correction-reason], .surface-correction-default";
   template.content.querySelectorAll(retained).forEach(node => retainedMarkup.set(node, node.outerHTML));
-  const branch = "[data-home-group], .home-rows";
-  const key = (node: Element) => node.getAttribute("data-home-row") ?? node.getAttribute("data-home-group") ?? (node.matches(branch) ? node.className + " " + (node.getAttribute("data-home-rows") ?? "") : null);
+  const branch = "[data-home-cell], .home-cell__body, [data-home-group], .home-rows";
+  const key = (node: Element) => node.getAttribute("data-home-row") ?? node.getAttribute("data-home-cell") ?? node.getAttribute("data-home-group") ?? (node.matches(branch) ? node.className + " " + (node.getAttribute("data-home-rows") ?? "") : null);
   function patch(parent: Element, incoming: HTMLCollection) {
     const current = new Map([...parent.children].map(node => [key(node), node]));
+    const wanted = new Set([...incoming].map(key));
     let next = parent.firstElementChild;
     for (const candidate of [...incoming]) {
       const id = key(candidate), old = id === null ? next : current.get(id);
       let node = candidate;
       if (candidate.matches(retained)) {
         if (old && retainedMarkup.get(old) === retainedMarkup.get(candidate)) node = old;
-      } else if (old && candidate.matches("[data-home-custom-slot]") && old.matches("[data-home-custom-slot]")
-        && old.getAttribute("data-home-custom-slot") === candidate.getAttribute("data-home-custom-slot")) {
+      } else if (old && SELF_DRAWN.some(name => candidate.hasAttribute(name) && old.getAttribute(name) === candidate.getAttribute(name))) {
         node = old;
-      } else if (old?.isEqualNode(candidate)) node = old;
+      } else if (old?.hasAttribute("data-home-inking") && old.getAttribute("data-home-ink") === candidate.getAttribute("data-home-ink")) node = old;
+      else if (old?.isEqualNode(candidate)) node = old;
       else if (old && id !== null && candidate.matches(branch)) {
         for (const attr of [...old.attributes]) if (!candidate.hasAttribute(attr.name)) old.removeAttribute(attr.name);
         for (const attr of [...candidate.attributes]) if (old.getAttribute(attr.name) !== attr.value) old.setAttribute(attr.name, attr.value);
         patch(old, candidate.children); node = old;
       }
-      if (node !== next) parent.insertBefore(node, next);
+      // What is no longer there goes first, so what stays need not move: a frame that is moved loads again and loses what was in it.
+      while (node === old && next && next !== node && (key(next) === null || !wanted.has(key(next)))) { const gone: Element = next; next = gone.nextElementSibling; gone.remove(); }
+      if (node !== next) {
+        const mover = parent as Element & { moveBefore?(node: Element, before: Element | null): void };
+        if (node === old && mover.moveBefore) mover.moveBefore(node, next); else parent.insertBefore(node, next);
+      }
       next = node.nextElementSibling;
     }
     while (next) { const stale = next; next = next.nextElementSibling; stale.remove(); }
@@ -77,7 +87,7 @@ export function createPositionCorrections(root: HTMLElement, ports: {
   let task: AbortController | undefined, valid = false;
   let prompt: { dialog: HTMLDialogElement; revision: string; anchor: HTMLElement } | undefined;
   let focusAfter: { anchor: HTMLElement; selector: string } | undefined;
-  const resetFocus = ".surface-correction-default summary";
+  const resetFocus = "button.surface-correction-default";
   function dismiss() { const current = prompt; prompt = undefined; current?.dialog.close(); current?.dialog.remove(); }
   function suspend() { valid = false; task?.abort(); task = undefined; dismiss(); }
   function clear() { suspend(); controls.clear(); recovery = position = focusAfter = undefined; }
@@ -218,7 +228,10 @@ export function createPositionPeek(root: HTMLElement, read: ReadPosition, host: 
       if (hit.dataset.homeControl === "close") { close(); return; }
       if (hit.dataset.positionRetry !== undefined) { if (!pending) void refresh(true); return; }
       const target = peekControls.get(hit.dataset.presentationAction ?? "");
-      if (target) { void ports.navigate(target, hit); return; }
+      if (target) {
+        void ports.navigate(target, hit).catch(error => { if (hit.isConnected && ports.visible()) showReadError(error); });
+        return;
+      }
       const id = hit.dataset.positionOffer;
       if (!id || pending || !prepared || !selection) return;
       if (id === "confirm" && confirming) { void execute(selection, prepared, confirming); return; }
@@ -246,7 +259,8 @@ export function createPositionPeek(root: HTMLElement, read: ReadPosition, host: 
       if (pending !== task || task.signal.aborted) return;
       executing = false; prepared = confirming = undefined;
       const code = (error as { code?: string } | null)?.code;
-      if (code && code !== "actions.outcome_unknown" && code !== "actions.cancelled") {
+      // It may have been done (`check_result`, a lost answer among them) or been stopped on the way: then it is not offered again.
+      if (code && code !== "actions.cancelled" && stepOf(error) !== "check_result") {
         unsettled.clear(open.key); host.receipt(uiText.text("workbench.position.changed")); host.changed();
       }
       drawChoices();
@@ -273,13 +287,16 @@ export function createPositionPeek(root: HTMLElement, read: ReadPosition, host: 
       refocusOpen = false;
     } catch (error) {
       if (pending !== task || task.signal.aborted || !ports.visible()) return;
-      setup(); dialog!.setAttribute("aria-label", presentationWord("peek"));
-      content!.innerHTML = '<p role="alert" data-position-error></p>'
-        + renderButton({ label: uiText.text("common.control.retry"), variant: "secondary", attrs: { "data-position-retry": "" } });
-      molisWorkRequest.show(content!.querySelector<HTMLElement>("[data-position-error]")!, error, uiText.text("workbench.position.could-not-read"));
-      drawChoices(); if (!dialog!.open) dialog!.showModal();
-      content!.querySelector<HTMLElement>("[data-position-retry]")?.focus();
+      showReadError(error);
     } finally { if (pending === task) pending = undefined; }
+  }
+  function showReadError(error: unknown) {
+    setup(); dialog!.setAttribute("aria-label", presentationWord("peek"));
+    content!.innerHTML = '<p role="alert" data-position-error></p>'
+      + renderButton({ label: uiText.text("common.control.retry"), variant: "secondary", attrs: { "data-position-retry": "" } });
+    molisWorkRequest.show(content!.querySelector<HTMLElement>("[data-position-error]")!, error, uiText.text("workbench.position.could-not-read"));
+    drawChoices(); if (!dialog!.open) dialog!.showModal();
+    content!.querySelector<HTMLElement>("[data-position-retry]")?.focus();
   }
   return { scrub, refresh, close, showing: () => selection !== undefined,
     open(key: string, original: HTMLElement) { close(); selection = { key, original, source: ports.source() }; void refresh(); },
@@ -597,9 +614,13 @@ export interface PositionObjects {
   offers(subject: ActionSubject): Promise<ObjectAct[]>;
   /** False when it is not offered (any more). A look opens beside `trigger`, which gets the focus back. */
   act(kind: ObjectAct, subject: ActionSubject, trigger: HTMLElement): Promise<boolean>;
+  /** The object in a line, as its owner has it now; `null` when it cannot be seen here (any more). */
+  row(subject: ActionSubject): Promise<string | null>;
   invalidate(): void; clear(): void; destroy(): void;
 }
-type PositionOptions = { source(): Record<string, unknown>; group?: number; batched?: boolean; defaults?: boolean; headerOnly?: boolean; visibilityRoot?: HTMLElement; onPaint?(): void; onNavigate?(): void };
+type PositionOptions = { source(): Record<string, unknown>; group?: number; batched?: boolean; defaults?: boolean; headerOnly?: boolean; visibilityRoot?: HTMLElement; onPaint?(): void; onNavigate?(): void;
+  /** What was read may no longer be so. */
+  onChange?(): void };
 export type ReadPosition = <Result>(body: Record<string, unknown>, signal: AbortSignal) => Promise<Result>;
 export type PositionMount = (root: HTMLElement, read: ReadPosition, options: PositionOptions) => PositionView;
 export interface PositionHost {
@@ -713,7 +734,7 @@ export function createPositionViews(host: PositionHost & { shown(): boolean; ope
    * The objects of a position one at a time, for a page that draws them itself where they belong (a conversation's rows and attachments). It reads
    * the position's own list, so what may be looked at, placed or handed over, and with whose authority, is the same as in that list.
    */
-  function objects(root: HTMLElement, read: ReadPosition, source: () => Record<string, unknown>): PositionObjects {
+  function objects(root: HTMLElement, read: ReadPosition, { source, onNavigate, onChange }: Pick<PositionOptions, "source" | "onNavigate" | "onChange">): PositionObjects {
     const worded: ReadPosition = async <Result>(body: Record<string, unknown>, signal: AbortSignal) => withAnswerWords(await read<Result>(body, signal), host.words, signal);
     const controls = new Map<string, HomeControl>();
     let data: SurfaceHomeDisplay | undefined, reading: Promise<void> | undefined, stop = new AbortController(), turn = 0;
@@ -736,10 +757,15 @@ export function createPositionViews(host: PositionHost & { shown(): boolean; ope
     const keyOf = (subject: ActionSubject, kind: ObjectAct) => [...controls].find(([, { target }]) => target.kind === kind && "subject" in target && target.subject.kind === subject.kind && target.subject.id === subject.id)?.[0];
     const peek = createPositionPeek(root, worded, host, { source, expanded: () => true, visible: shown, displayed: () => data, lookup: key => controls.get(key),
       async navigate(click, trigger) {
-        const navigate = host.navigationFrom(root);
+        if (trigger.hasAttribute("aria-busy")) return;
+        const navigate = host.navigationFrom(root), { signal } = stop;
         trigger.setAttribute("aria-busy", "true");
-        try { if (navigate(await worded({ ...source(), click, expanded: true }, stop.signal))) peek.close(false); }
-        finally { trigger.removeAttribute("aria-busy"); }
+        try {
+          const result = await worded({ ...source(), click, expanded: true }, signal);
+          // Closing or replacing the peek removes this button, even if the conversation stays open.
+          if (signal.aborted || !trigger.isConnected || !shown()) return;
+          if (navigate(result)) { peek.close(false); onNavigate?.(); }
+        } finally { trigger.removeAttribute("aria-busy"); }
       } });
     const entry = {
       async offers(subject: ActionSubject) { return await settle() ? OBJECT_ACTS.filter(kind => keyOf(subject, kind)) : []; },
@@ -749,8 +775,13 @@ export function createPositionViews(host: PositionHost & { shown(): boolean; ope
         peek.open(key, trigger);
         return true;
       },
+      async row(subject: ActionSubject) {
+        if (!await settle() || !data) return null;
+        const row = data.display.rows.find(found => found.subject.kind === subject.kind && found.subject.id === subject.id);
+        return row && row.read.state !== "forbidden" && row.read.state !== "deleted" ? renderObjectRow(data, row) : null;
+      },
       // What is open shows nothing older than the change: its content goes at once and is read again, or it closes when it may no longer be seen.
-      invalidate() { forget(); if (!peek.showing()) return; peek.scrub(); void settle().then(here => { if (here) void peek.refresh(); }, () => peek.close()); },
+      invalidate() { forget(); onChange?.(); if (!peek.showing()) return; peek.scrub(); void settle().then(here => { if (here) void peek.refresh(); }, () => peek.close()); },
       clear() { peek.close(); leave(); }, destroy() { peek.destroy(); leave(); lists.delete(entry); },
     };
     lists.add(entry);
@@ -766,5 +797,10 @@ export function createPositionViews(host: PositionHost & { shown(): boolean; ope
     return mounted.bridge;
   }
   const invalidate = () => { for (const entry of mounts) entry.invalidate(); for (const entry of lists) entry.invalidate(); for (const mounted of discussionObjects.values()) mounted.invalidate(); };
-  return { mount, objects, invalidate, discussion };
+  /** A card of several things (decision 132). Its figures' words are read with them, as an object's are. */
+  const workCard = (root: HTMLElement, port: WorkCardPort): WorkCardView => mountWorkCard(root, { open: subject => open(subject), ...port,
+    figures: async (asked, signal) => (await withAnswerWords(await port.figures(asked, signal), host.words, signal)) });
+  /** An object on its own page. */
+  const open = (subject: ActionSubject): void => { void host.openObject?.(subject); };
+  return { mount, objects, workCard, open, invalidate, discussion };
 }

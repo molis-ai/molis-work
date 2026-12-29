@@ -1,3 +1,4 @@
+import { actionReferenceOf } from "@molis-ai/molis-work-plugin-sdk";
 import type { HostActionClients, HostActionDirectory, HostAuthorizationAccess, HostHomeParts } from "./project-host-ports.js";
 import { ActionError, isIrreversible, PERSONAL_SPACE_PROJECT_ID, requireSynchronous, type ActionCallContext, type ActionReference, type ActionView, type RetainedActionAuthority } from "@molis-ai/molis-work-contracts/platform/actions";
 import {
@@ -24,9 +25,9 @@ export const actionClientAudience = (clientId: string) => clientId.startsWith("a
 /** Who the Host asks as when it reads what a client may call (its access, its settings), not on the client's own calls (113 W1-e). */
 export const actionClientPrincipal = (clientId: string): CallPrincipal => clientId.startsWith("agent:") ? { kind: "system" } : { kind: "mcp_client", client_id: clientId };
 
-/** A system action that needs no permission and undoes nothing is every client's: it is no grant (a deletion or a send out is C-08). */
+/** A system action that needs no permission, costs nothing and undoes nothing is every client's: it is no grant (a deletion or a send out is C-08). */
 export function openByDefault(view: ActionRow): boolean {
-  return view.provider.kind === "system" && view.action.permissions.length === 0 && !isIrreversible(view.action.effect);
+  return view.provider.kind === "system" && view.action.permissions.length === 0 && !isIrreversible(view.action.effect) && view.action.execution?.cost !== "metered";
 }
 
 /** The scope an action of this client works in: the Home for a Home-wide action, else the space the call comes from (none: no scope). */
@@ -94,7 +95,7 @@ export function resolveMcpActionContext(caller: ActionCallContext, catalog: read
     && (openByDefault(view) || (!revokedSinceAcceptance(fence, service, caller, view) && passes(caller, clientCheck(service, caller, view))))
     && (!pluginPermits || (service !== undefined && pluginPermits(caller, view, view.provider))));
   return { ...caller, permissions: [...new Set(accepted.flatMap(view => view.action.permissions))],
-    allowed_actions: accepted.map(view => ({ capability_id: view.capability_id, provider_id: view.provider.provider_id })),
+    allowed_actions: accepted.map(view => actionReferenceOf(view)),
   };
 }
 
@@ -291,7 +292,7 @@ export async function prepareMcpActionReview(host: Pick<HostActionDirectory & Ho
   caller = resolvedCaller(caller, project);
   await beforeEffect();
   const permissions = servicesOf(host), fence = captureMcpRevocationFence(permissions());
-  const action = { capability_id: view.capability_id, provider_id: view.provider.provider_id };
+  const action = actionReferenceOf(view);
   const check = () => {
     assertCurrent();
     assertMcpActionAuthority(caller, [view], permissions(), action, fence);

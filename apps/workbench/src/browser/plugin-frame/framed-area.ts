@@ -1,6 +1,7 @@
 import { cardCover, covered, crosses, drawn, FRAMED_AREA_STEADY_MS, LOOK_EVERY, LOOK_MS, rect, TOAST, UNSEEN_MS, type Rect } from "./card-cover.js";
-import { childPlaces, frameLayout, overFrame, type PlaceBox } from "./over-frame.js";
+import { childPlaces, frameLayout, overFrame, sideHostFrame, type PlaceBox } from "./over-frame.js";
 import type { FrameScope, Translate } from "./types.js";
+import { statusOf, stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 export { FRAMED_AREA_STEADY_MS };
 
 /** Narrower than this the area is not drawn; a page narrower than it hides the area. */
@@ -15,6 +16,8 @@ type FramedAreaRefusal = { reason: "silent" } | { reason: "cramped" } | { reason
 interface FramedAreaOptions {
   readonly heights: { readonly narrow: number; readonly wide: number };
   readonly whole?: boolean;
+  /** Only inline slots are clipped by a scroller inside the page. Whole sheets keep their full frame. */
+  readonly clipToPage?: boolean;
   onHeight(height: number): void;
   mount(surface: HTMLElement): void | (() => void);
   onShown?(shown: boolean): void;
@@ -112,8 +115,11 @@ function createAreaEntryApi(
     layout(box) {
       if (closed || !ctx.scope.visible) return;
       const previous = entry.box;
+      const clip = options.clipToPage ? box?.clip : undefined;
       entry.box = box && [box.x, box.y, box.width, box.height].every(Number.isFinite) && box.width > 0
+        && (clip === undefined || clip && [clip.left, clip.top, clip.right, clip.bottom].every(Number.isFinite))
         ? { x: box.x, y: box.y, width: box.width, height: box.height, inView: box.inView !== false,
+          clip,
           pending: box.pending === "measure" || box.pending === "motion" ? box.pending : undefined,
           room: !options.whole && typeof box.room === "number" && box.room >= 0 ? Math.floor(box.room) : undefined } : null;
       if (entry.box) ctx.areas.add(entry); else ctx.areas.delete(entry);
@@ -121,8 +127,9 @@ function createAreaEntryApi(
       if (entry.box && (!previous || previous.pending === "motion" || entry.box.inView !== previous.inView
         || entry.box.x !== previous.x || entry.box.y !== previous.y || entry.box.width !== previous.width
         || entry.box.height !== previous.height || entry.box.room !== previous.room
+        || !same(entry.box.clip ?? null, previous.clip ?? null)
         || entry.dom && entry.step !== options.heights.narrow && entry.step !== options.heights.wide)) {
-        entry.movedAt = performance.now(); entry.undrawn = true;
+        entry.movedAt = performance.now(); entry.undrawn = true; entry.press = null;
         ctx.markUnplaced();
       }
       if (entry.box?.pending) entry.press = null;
@@ -234,7 +241,8 @@ export function pageFramedAreas(scope: FrameScope, root: HTMLElement, frame: HTM
       return surface.getAnimations().some(({ playState }) => playState !== "finished") && place.bottom - place.top > shown.bottom - shown.top - .5
         && place.right - place.left > shown.right - shown.left - .5 && within(place, geometry.clip) && !covered(holder, surface, meet(shown, place), true); };
     if (entry.crossed || holder.hidden || holder.inert || !scope.visible || !visible() || !surface.checkVisibility({ visibilityProperty: true })
-      || !frame.checkVisibility({ visibilityProperty: true }) || !within(shown, geometry.clip)) return arriving() ? { reason: "moved" } : { reason: "partial", reveal: true };
+      || !frame.checkVisibility({ visibilityProperty: true }) || !within(shown, geometry.clip)
+      || entry.box?.clip && !within(shown, rect(holder.getBoundingClientRect()))) return arriving() ? { reason: "moved" } : { reason: "partial", reveal: true };
     if (!geom.controlInView(surface, control)) return { reason: "partial", reveal: false };
     const over = ![control, surface.querySelector("[data-framed-area-head]"), surface.querySelector("[data-framed-area-foot]")].every(part => geom.onTop(surface, part)) || covered(holder, surface, shown, true);
     // The close look is the longest: it has only ended now.
@@ -284,9 +292,9 @@ export function pageFramedAreas(scope: FrameScope, root: HTMLElement, frame: HTM
     const overlay = { left: owner.left + x, top, right: owner.left + x + width, bottom: top + height };
     if (!crosses(clip, meet(slot, overlay))) { unmount(entry); return; }
     const dom = entry.dom ?? mount(entry);
-    overFrame(root, owner, dom.holder, dom.surface, { x, y: box.y, width, height });
+    overFrame(root, owner, dom.holder, dom.surface, { x, y: box.y, width, height }, true, box.clip);
   };
-  const schedule = frameLayout(scope, areas, {
+  const scheduleLayout = frameLayout(scope, areas, {
     anchors: () => { const nodes: HTMLElement[] = [frame]; for (const entry of areas) if (entry.dom) nodes.push(entry.dom.surface); return nodes; },
     measure(inMotion) {
       const now = performance.now(), geometry = geom.measureFrame();
@@ -315,6 +323,12 @@ export function pageFramedAreas(scope: FrameScope, root: HTMLElement, frame: HTM
       readiness();
     },
   });
+  // A narrow side view needs room before the first area can mount. Only the trusted host marks its own frame.
+  const side = sideHostFrame(frame);
+  const schedule = () => {
+    side.toggleAttribute("data-needs-area", areas.size > 0);
+    scheduleLayout();
+  };
   scope.whenVisible(() => () => { for (const entry of areas) unmount(entry); areas.clear(); schedule(); view.clearTimeout(wake); });
   return {
     open(options: FramedAreaOptions): FramedArea {
@@ -403,6 +417,9 @@ export function watchDecisions(scope: FrameScope, root: HTMLElement, frame: HTML
 
 /* ─── Shared parent press gate & child slot request bridge for framed areas ─── */
 
+/** What was sent from a card may have gone out: the failure says to look at the result, or the Host never worded a refusal. */
+export const maybeDone = (error: unknown): boolean => stepOf(error) === "check_result" || !((statusOf(error) ?? 0) >= 400);
+
 export function gateFramedAreaPress(
   event: MouseEvent,
   area: FramedArea,
@@ -436,15 +453,14 @@ export function childFramedAreaRequest<Target, Outcome, Up extends { type: strin
     readonly makeOpen: (id: number, target: Target) => Up;
     readonly makeLayout: (id: number, box: PlaceBox | null) => Up;
     readonly makeClose: (id: number) => Up;
-    readonly onShown: (element: HTMLElement, message: Record<string, unknown>, isImage: boolean) => void;
-    readonly isImage?: (target: Target) => boolean;
+    readonly onShown: (element: HTMLElement, message: Record<string, unknown>) => void;
     readonly restoreLabel?: boolean;
     readonly normalizeOutcome: (outcome: Outcome) => Outcome;
   },
 ) {
   const closed = () => new DOMException(config.closedMessage, "AbortError");
   let sequence = 0;
-  type Waiting = { element: HTMLElement; image: boolean; restoreLabel?: () => void; settle?: { resolve(outcome: Outcome): void; reject(error: Error): void }; stop?: () => void };
+  type Waiting = { element: HTMLElement; restoreLabel?: () => void; settle?: { resolve(outcome: Outcome): void; reject(error: Error): void }; stop?: () => void };
   const entries = new Map<number, Waiting>();
   const up = (message: Up) => port.postMessage(message);
   const close = (id: number, error: Error = closed()) => {
@@ -472,7 +488,7 @@ export function childFramedAreaRequest<Target, Outcome, Up extends { type: strin
           }
         };
       }
-      config.onShown(element, said, entry.image);
+      config.onShown(element, said);
     } else if (kind !== "done") return;
     else if (said.error) close(message.id, said.error === "AbortError" ? closed() : new Error(config.unavailable));
     else if (said.outcome) {
@@ -487,7 +503,7 @@ export function childFramedAreaRequest<Target, Outcome, Up extends { type: strin
     for (const [id, entry] of entries) if (config.replaceAll || entry.element === place) close(id);
     const id = ++sequence;
     return new Promise((resolve, reject) => {
-      const entry: Waiting = { element: place, image: config.isImage?.(target) ?? false, settle: { resolve, reject } };
+      const entry: Waiting = { element: place, settle: { resolve, reject } };
       entries.set(id, entry);
       if (signal) {
         const abort = () => close(id);

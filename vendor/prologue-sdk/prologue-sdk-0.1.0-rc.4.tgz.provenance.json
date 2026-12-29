@@ -9,17 +9,17 @@
   "source": {
     "repository": "git+https://github.com/molis-ai/molis-prologue.git",
     "path": "packages/sdk",
-    "commit": "654115d8280d1aefe64ec27f1a79730feb25c058",
+    "commit": "aa92d8fc3c0708bbbd38717e35d673857e654fe4",
     "dirty": false,
     "dirtyPaths": [],
     "patches": [],
-    "note": "Official main commit 654115d828 (Prologue PRs #281 to #287, tree 2e0d3acefa0d9f61e3282798f0c1292571ef31b6), after #280. A sub-task taken up again keeps the context settings and checks it was started with, and may be given its summarizer again. A wait can hold until everything it named is back, and when the App says it is busy the runtime asks again. The App can ask what a gateway answered and whether a call may be sent again; a model that never sends its first word is stopped by the idle limit too. The runtime records results that arrive after their run ended, and programs the App started end with the Host. What a secret looks like is one exported table. Duplicate entry points only tests used are gone. Speech and transcription hand the caller the usage of that one request. No local SDK patches."
+    "note": "Official main commit aa92d8fc3c (Prologue PRs #298 to #301, #303, #304, #307 to #309 and #311 to #313, tree 107eface8ca6218c77f6470f33200ca825a53731), after #306. An earlier conversation can be summed up matter by matter: each stretch is written once, a page says where things stand, and what is over the limit is told shorter from the earliest on (#313), on a checkpoint that keeps where each summary stands and what it was made from (#307). A conversation waits on the task it handed out, by the attempt it gave, whatever steps the helper splits it into, and a question a helper would ask itself goes to the person (#308, #309, #311, #312). A shutdown gives back the steps of withdrawn sub-tasks, says that it was what cancelled a run, and waits for a run that has ended to be saved (#300, #303, #304). The usage preview of a model call only grows (#299), a tripped guardrail replays as such (#298), and both hosts read Retry-After alike (#301)."
   },
   "artifact": {
     "file": "prologue-sdk-0.1.0-rc.4.tgz",
-    "bytes": 2082228,
-    "sha256": "da607ce5770d6b2d1ac3f19af9ba3d1a26dbb9b91302f7d7281ea43e6dbe30ef",
-    "integrity": "sha512-IdOYaUdMFBJ/MOljSz0uQldEjsxjokna3+/OZhsk5pVE4IrGkOAPXEZ0W0d7aHwO3vYlghL4XuGclNcM6vaOTQ=="
+    "bytes": 2141487,
+    "sha256": "a019ec58d8dfe33eb3d0db7a2bd093bfcedb4c24ed408bf4f046bdd977a1f361",
+    "integrity": "sha512-grdyxMJVD76GQAnGyq3uJNZxt0ttoaY8SZDE9PmSJOOz8T5eIDhhtNWtbuG491wYNSfrU/cmTfyPT6rDIOmA+w=="
   },
   "build": {
     "node": "24.15.0",
@@ -27,11 +27,11 @@
     "platform": "darwin",
     "architecture": "arm64",
     "steps": [
-      "Extract git archive 654115d8280d1aefe64ec27f1a79730feb25c058 into two clean source directories (scratch pack/a and pack/b).",
+      "Extract git archive aa92d8fc3c0708bbbd38717e35d673857e654fe4 into two clean source directories (scratch pack/a and pack/b).",
       "In each, run pnpm install --frozen-lockfile --offline, pnpm --filter @prologue/sdk build, and pnpm pack in packages/sdk with Node 24.15.0 and pnpm 11.9.0.",
       "Compare the tarballs byte for byte and compute the size, SHA-256 and SHA-512 integrity of the matching archive."
     ],
-    "packedOn": "2026-12-25",
-    "note": "Both clean archives built with Node 24.15.0 and pnpm 11.9.0 matched byte for byte (2082228 bytes)."
+    "packedOn": "2026-12-28",
+    "note": "Both clean archives built with Node 24.15.0 and pnpm 11.9.0 matched byte for byte (2141487 bytes)."
   }
 }

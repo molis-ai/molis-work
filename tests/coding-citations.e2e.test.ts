@@ -16,7 +16,7 @@ const FILES = {
 const addresses = (request: unknown) => [...JSON.stringify(request).matchAll(/\\+"first_line\\+":\\+"(#ref-[0-9a-f]+-\d+)-L1/g)].map(([, anchor]) => anchor!);
 
 test("CUI-11: Coding's markers tell same-named sources apart, preview the cited line, lead from the list to each claim and open the original at it", { timeout: 240_000 }, async t => {
-  const { home, page, frame, start, another, id } = await openConversation(t, request => {
+  const { home, page, frame, start, another, id, open } = await openConversation(t, request => {
     const [nov, dec] = addresses(request);
     return cogniaModelResponse(nov ? `11 月那次[推迟到周五](${nov}-L3)，因为[支付回归未通过](${nov}-L4)；12 月[按期上线](${dec}-L3)。另见[附录](https://example.com)。` : "好");
   });
@@ -73,9 +73,9 @@ test("CUI-11: Coding's markers tell same-named sources apart, preview the cited 
   // Moving to another conversation takes the original out of the panel.
   await openAndRead();
   const other = await another("别的会话");
-  await frame.click(`[data-coding-session="${other}"]`, 1, "center", 30_000);
+  await open(other);
   await page.wait(`!document.querySelector('[data-side-files-body] mark[data-mw-highlight]')`, { timeoutMs: 30_000 });
-  await frame.click(`[data-coding-session="${id}"]`, 1, "center", 30_000);
+  await open(id);
   await frame.waitFor(`${run}?.querySelector('.coding-sources')`, 60_000);
 
   // The list leads to each claim of a source in turn; the file only attached is listed apart and previews when chosen.

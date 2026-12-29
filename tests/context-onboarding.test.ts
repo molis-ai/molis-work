@@ -9,7 +9,8 @@ import { callbackEnding } from "./fixtures/connector-callback-page.js";
 import { fakeBoundActionClient } from "@molis-ai/molis-work-test-kit";
 import { ActionError, bindActionClient, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
-import { LocalProjectDatabase, MolisWorkLocalHost, molisWorkOnboardingStatus, watchPluginManifests, molisWorkHostProjectReference, onboardingTakers, type OnboardingTaker } from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { LocalProjectDatabase, createPeriodicTasks, projectDeletedHooksFor, molisWorkOnboardingStatus, watchPluginManifests, molisWorkHostProjectReference, onboardingTakers, type OnboardingTaker } from "@molis-ai/molis-work-app-local-host/testing";
 import { codingManifest } from "@molis-ai/molis-work-plugin-coding";
 import { test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
@@ -19,7 +20,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createServer } from "node:http";
 import { openMolisWorkProjectCatalog, withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { createFileSecretStore, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
+import { createFileSecretStore, ensureStorageSpace, runWithMolisWorkHome, teamStorageSpace } from "@molis-ai/molis-work-storage";
+import { bindTeamCatalogAuthority } from "../apps/local-host/dist/team-spaces.js";
 import { artifactsActions } from "@molis-ai/molis-work-module-artifacts";
 import { asOAuthAnswer, oauthNetwork } from "./fixtures/oauth-network.js";
 import { openPagesStore } from "./fixtures/plugin-home-stores.js";
@@ -28,18 +30,18 @@ import { readRecords } from "@molis-ai/molis-work-service-observation";
 import { presentContextJourney, withContextJourneys, type ContextJourney } from "../apps/local-host/dist/context-onboarding-store.js";
 import { prepareContextDocument } from "../apps/local-host/dist/context-onboarding-documents.js";
 import { readProjectArrival } from "../apps/local-host/dist/project-arrival.js";
-import { chooseCodeFolder, contextReferenceText, selectContextSources, stageContextFile, startContextJourney, waitContextJourney, adoptContextJourney, readContextJourney, removeIdleJourneyStaging, reopenContextJourney } from "../apps/local-host/dist/context-onboarding-service.js";
+import { chooseCodeFolder, contextReferenceText, selectContextSources, stageContextFile, startContextJourney, waitContextJourney, adoptContextJourney, readContextJourney, registerOnboardingStagingCleanup, removeIdleJourneyStaging, reopenContextJourney } from "../apps/local-host/dist/context-onboarding-service.js";
 import { codeRoot, contextSources, readContextSource, readOnboardingMail } from "../apps/local-host/dist/context-onboarding-sources.js";
 import { contextOnboardingActions, contextOnboardingDoor, contextOnboardingProvider, type ContextOnboardingEntry } from "../apps/local-host/dist/context-onboarding-service.js";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { Readable } from "node:stream";
 import { createContextOnboardingHttp } from "../apps/local-host/dist/web-project-pages.js";
 import { readFileSync, readdirSync } from "node:fs";
-import { handleConnectorApiMethodsHttp } from "@molis-ai/molis-work-app-local-host";
+import { handleConnectorApiMethodsHttp } from "@molis-ai/molis-work-app-local-host/testing";
 import { withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
 import { handleLocalConnectorsSettingsHttp } from "../apps/local-host/dist/web-connector-connections.js";
 import { serveTestHost } from "./fixtures/test-home.js";
-import { authorizeLocalWebRequest, type LocalMutationState } from "@molis-ai/molis-work-app-local-host";
+import { authorizeLocalWebRequest, type LocalMutationState } from "@molis-ai/molis-work-app-local-host/testing";
 import { observed } from "./fixtures/observation-block.js";
 
 const withCatalog = withMolisWorkProjectCatalog;
@@ -245,6 +247,28 @@ test('a restart keeps what was read, and a round left reading is read again from
   startContextJourney(dir,id,{...pagesPorts(dir),readSource:async()=>{throw Error('must not read twice');}});result=await waitContextJourney(dir,id);assert.equal(result.phase,'arranging');assert.equal(result.sources[0]!.references![0]!.source_id,materialId);
   assert.throws(()=>contextSources([{kind:'browser',selected:true,url:'javascript:alert(1)',text:'x'}]),{ code: "actions.input_invalid", text_key: "workbench.material.error.url" });
   const cancelled=randomUUID();withContextJourneys(dir,s=>{const j=s.create(cancelled);j.phase='reading';s.save(j);});assert.equal(readContextJourney(dir,cancelled).phase,'failed');
+});
+
+test("a team member who may make a project but not choose its plugins does not switch them on by the way of a guided start", async t => {
+  const dir = await realpath(await mkdtemp(join(tmpdir(), "molis-context-team-")));
+  t.after(async () => { await hosts.get(dir)?.close(); hosts.delete(dir); await rm(dir, { recursive: true, force: true }); });
+  ensureStorageSpace(dir, teamStorageSpace("https://auth.example.test", "work", "team"));
+  await withCatalog({ homeDirectory: dir }, async () => {});
+  await new MolisWorkLocalHost({ homeDirectory: dir, completeText: null }).close();
+  const abilities = { createProject: true, deleteProject: true, restoreProject: true, purgeProject: true, manageProjectPlugins: false };
+  t.after(bindTeamCatalogAuthority(dir, { assertCurrent() {}, readStatus: async () => ({ teamId: "team", role: "MEMBER", active: true, seatAssigned: true, syncEnabled: true, readOnly: false,
+    limitBytes: 1000, usedBytes: 0, planCode: null, creditBalance: null, abilities: { ...abilities } }) }));
+  const id = randomUUID(); withContextJourneys(dir, s => s.create(id));
+  selectContextSources(dir, id, { sources: [{ kind: "files", selected: true, files: [await staged(dir, id, "brief.md", "# Brief\nLaunch")] }] });
+  const agreed: string[] = [], ports = { ...pagesPorts(dir), consent: async (_home: string, projectId: string) => { agreed.push(projectId); } };
+  startContextJourney(dir, id, ports);
+  assert.equal((await waitContextJourney(dir, id)).phase, "arranging");
+  const adoption_id = await ports.land("团队项目"), refused = await adoptContextJourney(dir, id, { adoption_id }, ports);
+  const plugins = () => ports.withCatalog({ homeDirectory: dir }, catalog => catalog.listProjects().map(project => catalog.projectPluginMembership(project.project_id).plugins.includes(builtinPluginUuid("pages"))));
+  assert.deepEqual([refused.phase, (await plugins()).includes(true), agreed], ["failed", false, []]);
+  abilities.manageProjectPlugins = true;
+  assert.equal((await adoptContextJourney(dir, id, { adoption_id }, ports)).phase, "complete");
+  assert.ok((await plugins()).includes(true));
 });
 
 test('empty project is real, idempotent, and has no implicit root Goal',async t=>{
@@ -649,6 +673,33 @@ test('ONB-LIM-09 staging of a round left for 30 days or already finished is remo
   assert.ok((await stat(stranger)).isDirectory(), 'a directory that is no round is not this cleanup\'s');
 });
 
+// The staged copies are the person's own files: they go with the project whose round took them, not 30 days later.
+test('BL-onboarding-journeys-project-deleted deleting a project removes what its onboarding rounds staged; other rounds keep theirs, and a closed Host leaves no step', async t => {
+  const dir = await home(t), gone = randomUUID(), kept = randomUUID(), late = randomUUID();
+  const roundDir = (id: string) => join(dir, 'context-onboarding', 'journeys', id);
+  const stage = async (id: string, project: string) => { withContextJourneys(dir, s => { s.create(id, project); }); await stageContextFile(dir, id, 'a.md', Buffer.from('# A\n\nFact.')); };
+  await stage(gone, 'project-gone'); await stage(kept, 'project-kept');
+  const owners = () => projectDeletedHooksFor(dir).owners(), ids = () => owners().map(owner => owner.id);
+  const deleteProject = async (project: string) => { for (const owner of owners()) if (['context-onboarding', 'onboarding-staging'].includes(owner.id)) await owner.clear(project); };
+  const periodic = createPeriodicTasks();
+  try {
+    registerOnboardingStagingCleanup(dir, periodic);
+    assert.ok(ids().indexOf('context-onboarding') >= 0 && ids().indexOf('context-onboarding') < ids().indexOf('onboarding-staging'), 'the rounds are forgotten before their files are looked at');
+    await deleteProject('project-gone');
+    await assert.rejects(stat(roundDir(gone)), { code: 'ENOENT' });
+    assert.ok((await stat(roundDir(kept))).isDirectory());
+    assert.equal(readContextJourney(dir, kept).requires_reselection, undefined, 'another project\'s round goes on with its files');
+  } finally { await periodic.stop(); }
+  assert.equal(ids().includes('onboarding-staging'), false);
+
+  await stage(late, 'project-late');
+  await deleteProject('project-late');
+  assert.ok((await stat(roundDir(late))).isDirectory(), 'without a Host only the round is forgotten');
+  assert.equal(await removeIdleJourneyStaging(dir), 1, 'what the next start does');
+  await assert.rejects(stat(roundDir(late)), { code: 'ENOENT' });
+  assert.ok((await stat(roundDir(kept))).isDirectory());
+});
+
 // A round whose staging went asks to choose again: neither a start nor an adoption goes on, and what the round recorded stays as it was.
 test('ONB-LIM-09 a round whose staging was removed refuses a start and keeps its record', async t => {
   const dir = await home(t), id = randomUUID();
@@ -1035,17 +1086,17 @@ test("3C #46 gmail.mail.no-body reason passes through readOnboardingMail, prepar
     });
     const read = await runWithLocale("en", () => readOnboardingMail(dir, { kind: "mail", service_id: "gmail", selected: true, connection_id: connection.connection_id, days: 7 }));
     assert.equal(read.files.length, 1);
-    assert.match(read.files[0]!.reason ?? "", /No readable email body/u);
+    assert.match(read.files[0]!.reason ?? "", /No readable message body/u);
     const prepared = await prepareContextDocument(dir, "journey-no-body", "mail", read.files[0]!);
     assert.ok("issue" in prepared);
-    assert.match(prepared.issue.reason ?? "", /No readable email body/u);
+    assert.match(prepared.issue.reason ?? "", /No readable message body/u);
     const presented = presentContextJourney({
       id: "journey-no-body",
       status: "idle",
       sources: [{ kind: "mail", selected: true, files: read.files, issues: [prepared.issue] }],
     } as unknown as ContextJourney);
-    assert.match(presented.sources[0]!.files![0]!.reason ?? "", /No readable email body/u);
-    assert.match(presented.sources[0]!.issues![0]!.reason ?? "", /No readable email body/u);
+    assert.match(presented.sources[0]!.files![0]!.reason ?? "", /No readable message body/u);
+    assert.match(presented.sources[0]!.issues![0]!.reason ?? "", /No readable message body/u);
   });
 });
 

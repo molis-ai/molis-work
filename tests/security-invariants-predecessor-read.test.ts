@@ -24,7 +24,7 @@ import {
   pluginPredecessorFor,
   recordInstallConsent,
   type HostEnabledPlugins,
-} from "@molis-ai/molis-work-app-local-host";
+} from "@molis-ai/molis-work-app-local-host/testing";
 import { codeBundle, packageAuthor } from "./fixtures/code-package.js";
 
 const noAccess = { name: "ActionError", code: "actions.forbidden", text_key: "workbench.plugin-predecessor.error.no-access" };

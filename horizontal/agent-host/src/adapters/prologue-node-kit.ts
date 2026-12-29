@@ -1,15 +1,16 @@
 import { DEFAULT_ASSISTANT_BUDGETS, type AssistantBudgets } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
 import type { AsyncLocalStorage } from "node:async_hooks";
-import { CODING_TOOLS, SYSTEM_TOOL_NAMES, type ExactRef, type ModelDispatchAttempt, type ModelEvent, type ModelRequestObserved, type PolicySnapshot, type Runtime } from "@prologue/sdk";
+import { CODING_TOOLS, SYSTEM_TOOL_NAMES, type DynamicTool, type Effect, type ExactRef, type ModelDispatchAttempt, type ModelEvent, type ModelRequestObserved, type PolicySnapshot, type Runtime } from "@prologue/sdk";
 import type { createNodeHost } from "@prologue/sdk/node";
 import type { McpDispatch, RoundMcp } from "./prologue-mcp-dispatch.js";
 import type { AgentStartExecution, AgentWriteChecks, AgentImageMaterial, AgentRoundSkill, AgentSessionOwner, AgentTextMaterial, AgentRuntimeAdapter, AgentRecalledMemory, AgentMemoryUseReceipt, AgentMcpLibrary, AgentMcpToolRef, AgentMcpSourceRef, AgentCommandOutput, AgentWriteCheckResult, AgentCommandOutputRef, AgentCreateSessionRequest, AgentRunControl, AgentRunRef, AgentSubagentView, AgentRunView, AgentRuntimeCapabilityMatrix, AgentSessionView, AgentStartRequest } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { ActionView, ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import { agentErrors } from "../errors.js";
 import type { HostMcpConnection, SaveMcpConnection } from "./prologue-mcp-dispatch.js";
-import type { PrologueSurfacePorts } from "./prologue-surfaces.js";
+import type { PrologueSurfacePorts, RoundSight } from "./prologue-surfaces.js";
 import type { AgentReviewQueue } from "../reviews.js";
 import type { ReplyScope } from "./prologue-reply-ids.js";
+import type { SourceLinks } from "./prologue-source-links.js";
 import { agentTool } from "../tool-catalog.js";
 import type { PrologueActionReviews } from "./prologue-action-reviews.js";
 import type { ReviewDecisionControl } from "../review-decisions.js";
@@ -52,8 +53,7 @@ export interface PrologueNodeAdapterOptions extends PrologueAdapterPorts {
   /** Reads the personal model-stream idle setting when a round starts. */
   modelIdleMinutes?(): number | undefined;
   /**
-   * Reads the person's execution reminder switches (`agent.execution_reminders`, 62-4B-1f): once when the runtime is created, for the
-   * runtime's own repeat notices, and once when each round starts, for the platform's reminders. Absent: every switch at its default.
+   * Which execution reminders rounds are given and from what size on (62-4B-1f), read when each round starts. Absent: all, at the platform's own measure.
    */
   executionReminders?(): import("@molis-ai/molis-work-contracts/services/agent-execution-reminders").AgentExecutionReminders | undefined;
   /** App taxonomy and live memory authority; absent means memory is unavailable. */
@@ -91,6 +91,8 @@ export interface PrologueNodeAdapterOptions extends PrologueAdapterPorts {
     /** The optional configuration file could not be read/validated; the symbol tool reports it instead of starting. */
     readonly problem?: string;
   };
+  /** Told when a write that lets another conversation or step go on did not go through: without it a wait that never ends has no trace. */
+  unwoken?: import("./prologue-wakes.js").UnwokenReport;
   /** App identity Prologue records against this Runtime's work. */
   app: { readonly appId: string; readonly appVersion: string };
   /** Where the Node host keeps its own storage. A Host fact, never surfaced to Plugins. */
@@ -113,17 +115,17 @@ export interface PrologueNodeAdapterOptions extends PrologueAdapterPorts {
   resolveMcpConnection?: (connectionId: string, endpoint: string, control?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentMcpOperationControl) => HostMcpConnection | Promise<HostMcpConnection>;
   saveMcpConnection?: SaveMcpConnection;
   subscribeMcpConnections?: (listener: (connectionId: string) => void) => () => void;
-  /** Managed platform gateway only: retry decision/backoff owned by managed-models.ts for agent runtime model calls. */
-  managedModelRetry?: import("./prologue-managed-metadata.js").ManagedModelRetryControl;
 }
 
 export type NodeHost = ReturnType<typeof createNodeHost>;
 
 export type DispatchGuard = NonNullable<AgentStartExecution["beforeDispatch"]>;
 
-export type DispatchControl = ReviewDecisionControl & { readonly mcp?: McpDispatch; readonly modelIdleMs?: number; prepareDispatch?: DispatchGuard; bindModelDispatch?(callId: string, idle: () => boolean): (() => void) | undefined;
+export type DispatchControl = ReviewDecisionControl & { readonly mcp?: McpDispatch; readonly modelIdleMs?: number; prepareDispatch?: DispatchGuard; bindModelDispatch?(callId: string): (() => void) | undefined;
   /** A single call's check of the exact target before each model send (104-1): a backup's binding is rechecked as the primary's is. */
-  approveModelAttempt?(attempt: ModelDispatchAttempt): Promise<void> };
+  approveModelAttempt?(attempt: ModelDispatchAttempt): Promise<void>;
+  /** A round's own look, before each of its model sends, at whether what it was told may still be sent. What it takes back is not in that send. */
+  recheckTold?(): Promise<void> };
 
 export type DispatchGuards = AsyncLocalStorage<DispatchControl>;
 
@@ -139,6 +141,14 @@ export class SettledRuns {
   readonly #listeners = new Map<string, Set<() => void>>();
   /** Hears of every such run: a round read back after a restart has no control of its own to tell it. */
   readonly any = new Set<(run: string, step?: SettledStep) => void>();
+  /** Writes being settled by the word of the person or the board, who tell of them with that word: the runtime's own notice of it is not passed on besides. */
+  readonly #answering = new Set<string>();
+  async answered<T>(effect: string, settle: () => Promise<T>): Promise<T> {
+    this.#answering.add(effect);
+    try { return await settle(); } finally { this.#answering.delete(effect); }
+  }
+  /** The runtime settled one: by whoever sent it, who learned late how it ended, or by the Host's own record of it. */
+  settled({ ref, proposal: { origin } }: Pick<Effect, "ref" | "proposal">): void { if (origin?.run && !this.#answering.has(ref.id)) this.add(origin.run); }
   has(run: string): boolean { return this.#runs.has(run); }
   add(run: string, step?: SettledStep): void {
     this.#runs.add(run);
@@ -169,6 +179,8 @@ export interface RoundState {
   /** Per session, whose words its round replies in; per run, the identifiers the Host issued to the model in it (prologue-reply-ids.ts). */
   readonly replyScopes: Map<string, ReplyScope>;
   readonly replyIds: Map<string, Set<string>>;
+  /** Per session, the web addresses its model was given since the Host started (prologue-source-links.ts). */
+  readonly sourceLinks: Map<string, SourceLinks>;
   /** Rounds whose next step the person did not let start: they take up no other, and their conversation's goal waits. */
   readonly heldSteps: Set<string>;
   readonly actionControllers: Map<string, AbortController>;
@@ -181,6 +193,8 @@ export interface RoundState {
     readonly checkGoal?: import("./prologue-board-view.js").GoalCheck;
     /** What the round can do itself of what a goal may ask for besides its tasks (`goalAbles`). */
     readonly ables?: readonly import("./prologue-board-view.js").GoalAsk[];
+    /** The person's own words opened it. */
+    readonly asked?: boolean;
     /** A conversation's own round only: aborted once it is stopped, revoked or over. */
     readonly signal?: AbortSignal }>;
   /** Run ids started during this adapter process lifetime; historical restore only reads earlier processes. */
@@ -195,7 +209,8 @@ export interface RoundState {
   readonly commandEvents: Map<string, CommandEvent[]>;
   /** SDK handles are immutable. A retry or cancellation replaces the handle and cannot inherit this read failure. */
   readonly unconfirmedQueues: WeakSet<import("@prologue/sdk").SubagentHandle>;
-  readonly queueChanges: Set<(session: string) => void>;
+  /** Told whose conversation's board reads differently though nothing was written on it: a queued sub-task, its goal, a round that ended. */
+  readonly viewChanges: Set<(session: string) => void>;
   readonly subagentBridgeErrors: Map<string, Record<string, string>>;
   /** Each session's main round running now, for messages that should reach it at once. */
   readonly liveSessions: Map<string, string>;
@@ -208,6 +223,8 @@ export interface RoundState {
   readonly childAdmissions: Map<string, NonNullable<import("./prologue-collaboration.js").DispatchChecks["onAdmitted"]>>;
   readonly subagentListeners: Set<(parentRunId: string, kind?: "delta") => void>;
   readonly childActionControllers: Map<string, AbortController>;
+  /** Each sub-task's own text reader. The runtime hands a child its parent's round tools, and those come before what is bound to its session. */
+  readonly childReaders: Map<string, DynamicTool>;
   /** Who hears each model request the runtime's rounds send (the run store, which records it against its round). */
   readonly modelRequests: Set<(request: ModelRequestObserved) => void>;
   /** Who hears that the Host puts a question of its own to the person for a round, and that it is over (the run store: the round waits for approval meanwhile). */
@@ -223,9 +240,9 @@ export function createRoundState(): RoundState {
   return {
     sessions: new Map(), actionToolSessions: new Set(), gatewayRuns: new Map(), gatewayKnown: new Map(), gatewayOffered: new Map(),
     gatewayHooks: new Set(), actionReviews: new Map(), writeChecks: new Map(),
-    replyScopes: new Map(), replyIds: new Map(), heldSteps: new Set(), actionControllers: new Map(), runRoots: new Map(), activeRuns: new Map(), sessionRuns: new Set(), runSessions: new Map(),
-    runRefs: new Map(), reviewEffects: new Map(), settledRuns: new SettledRuns(), pictureListeners: new Set(), commandEvents: new Map(), subagentBridgeErrors: new Map(), unconfirmedQueues: new WeakSet(), queueChanges: new Set(),
-    liveSessions: new Map(), dispatchChecks: new Map(), childSlots: new Map(), childRoles: new Map(), childAdmissions: new Map(), subagentListeners: new Set(), childActionControllers: new Map(), modelRequests: new Set(), personAsks: new Set(), stepLets: new Map(),
+    replyScopes: new Map(), replyIds: new Map(), sourceLinks: new Map(), heldSteps: new Set(), actionControllers: new Map(), runRoots: new Map(), activeRuns: new Map(), sessionRuns: new Set(), runSessions: new Map(),
+    runRefs: new Map(), reviewEffects: new Map(), settledRuns: new SettledRuns(), pictureListeners: new Set(), commandEvents: new Map(), subagentBridgeErrors: new Map(), unconfirmedQueues: new WeakSet(), viewChanges: new Set(),
+    liveSessions: new Map(), dispatchChecks: new Map(), childSlots: new Map(), childRoles: new Map(), childAdmissions: new Map(), subagentListeners: new Set(), childActionControllers: new Map(), childReaders: new Map(), modelRequests: new Set(), personAsks: new Set(), stepLets: new Map(),
   };
 }
 
@@ -359,8 +376,6 @@ export interface PrologueModelConfiguration {
   reasoning_effort?: true;
   /** What the model settings say about seeing images. Absent means unknown — never guessed. */
   vision?: boolean;
-  /** Managed gateway response metadata is enabled only for the selected managed model. */
-  managed_response_metadata?: true;
   /** What the catalog knows of how this service reads a request. Absent: nothing beyond the protocol. */
   wire?: import("../model-dispatch.js").ModelWireTraits;
 }
@@ -407,8 +422,10 @@ export interface PrologueControlPort extends RoundInputs {
   pause(): void;
   resume(): void;
   /** Revalidate the original invocation after model-selection waits. */ beforeModelSwitch?(): Promise<void>;
+  /** What this round's model may look at in the side panel (`RoundSight`): another model takes over what it was given. */
+  readonly sight?: RoundSight;
   /** Later model calls of this Run go to this target, from its next model boundary. Absent where the runtime cannot. */
-  switchModel?(target: Pick<PrologueModelConfiguration, "protocol" | "endpoint" | "model" | "credential_ref" | "managed_response_metadata"> & { provider_id: string }, beforeAccept: () => void): Promise<void>;
+  switchModel?(target: Pick<PrologueModelConfiguration, "protocol" | "endpoint" | "model" | "credential_ref"> & { provider_id: string }, beforeAccept: () => void): Promise<void>;
   subscribe(listener: () => void): () => void;
 }
 
@@ -426,13 +443,13 @@ export interface PrologueStartInput {
   revocationSignal?: AgentStartExecution["revocationSignal"];
   readHeldText?: AgentStartExecution["readHeldText"];
   goneSources?: AgentStartExecution["goneSources"];
+  keptFromAi?: AgentStartExecution["keptFromAi"];
   delivered_questions?: AgentStartExecution["delivered_questions"];
   delegation?: AgentStartExecution["delegation"];
   disposeDispatch?: AgentStartExecution["disposeDispatch"];
   subagentGateway?: AgentStartExecution["subagentGateway"];
   actions?: NonNullable<AgentStartRequest["role"]>["actions"];
   action_gateway?: NonNullable<AgentStartRequest["role"]>["action_gateway"];
-  subagent_workspaces?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentSubagentWorkspace[];
   subagents?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentFrozenSubagentRole[];
   /** Host provenance, persisted before execution; never credentials or event history. */
   original_input?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentOriginalInput;
@@ -492,7 +509,7 @@ export interface PrologueStartInput {
   /** The Host gave the round the side panel's browser and the computer, for as long as this says so (`AgentFrozenRole.side_panel`). */
   side_panel?: () => boolean;
   /** Who starts the round (`AgentFrozenRole.started_by`). */
-  started_by?: "person" | "job";
+  started_by?: "person" | "job" | "telling";
   /** The pick of a role it was started with at hand (`AgentStartExecution.saw_pick`). */
   saw_pick?: string;
 }
@@ -617,7 +634,7 @@ export interface PrologueRestoredSession {
     task: string;
     task_opening?: string;
     original_input?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentOriginalInput;
-    memory_context?: Pick<AgentRecalledMemory, "consumer" | "usage" | "spaces" | "current_scene">;
+    memory_context?: Pick<AgentRecalledMemory, "consumer" | "usage" | "spaces" | "current_scene"> & { carried?: string[] };
     stop_intent?: "stopped" | "cancelled";
     /** Why the Host stopped this run itself, when it did. */ stop_reason?: string;
     stop_category?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentStopCategory;

@@ -4,7 +4,7 @@ import { bindActionClient, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID } fr
 import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { pluginSubjectKey, type PluginUuid } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
 import { MEMORY_PERMISSIONS, memoryActions, type MemoryBoard, type MemoryCardReader, type MemoryCategory, type MemoryWriteResult } from "@molis-ai/molis-work-contracts/services/memory";
-import { recordInstallConsent } from "@molis-ai/molis-work-app-local-host";
+import { recordInstallConsent } from "@molis-ai/molis-work-app-local-host/testing";
 import { memoryHostFor } from "../apps/local-host/dist/memory/memory-host.js";
 import { recordEnabledPluginConsent } from "../apps/local-host/dist/permission-host.js";
 import { openCharacters } from "./fixtures/characters-store.js";
@@ -17,7 +17,7 @@ const CODING = "4195638c-0ef3-4d89-9f95-e97baad5e8c8" as PluginUuid, TALK = "sys
 test("a new Home has the Assistant's cards and Coding's, in the person's language, and what is written says which card it is on", { timeout: 60_000 }, async t => {
   const f = await openTestHome(t), { categories } = await f.web.get<{ categories: MemoryCategory[] }>("/api/memory/board");
   assert.deepEqual(categories.map(one => [one.category_id, one.name, one.from?.name, one.cards.map(card => card.name)]), [
-    [TALK, "会话", "助理", ["写通知", "做事方式", "起名", "出行"]],
+    [TALK, "对话", "助理", ["写通知", "工作方式", "命名习惯", "出行"]],
     [`${CODING}/coding`, "Coding", "Coding", ["项目约定", "回复风格"]]]);
   assert.deepEqual(categories[1]!.cards.map(card => [card.suggests_everywhere, card.everywhere, card.ai_adds]), [[false, false, true], [true, false, true]], "Coding only suggests it; nothing is switched on");
   const saved = await f.web.post<MemoryWriteResult>("/api/memory/items", { text: "通知先写时间和入口", card_id: `${TALK}/notices` });
@@ -32,7 +32,7 @@ test("who opens a card is shown with why, and closing one is asked at the next r
   const readers = async () => (await f.web.get<{ readers: MemoryCardReader[] }>(`/api/memory/card-readers?card=${encodeURIComponent(notices)}`)).readers;
   const coding = async () => (await readers()).find(one => one.reader === CODING);
   assert.deepEqual((await readers())[0], { reader: "assistant", name: "助理", opens: true, because: "own", reason: null });
-  assert.deepEqual(await coding(), { reader: CODING, name: "Coding", opens: true, because: "asked", reason: "照你跟助理说过的习惯来写、来做。" });
+  assert.deepEqual(await coding(), { reader: CODING, name: "Coding", opens: true, because: "asked", reason: "遵循你向助理说明过的编码习惯与偏好。" });
   const own = bindActionClient(f.host.homeActionClient(), () => person(MEMORY_PERMISSIONS));
   await own.invoke(memoryActions.write, { spaces: ["*"], text: "通知先写时间", kind: "convention", card_id: notices });
   const service = memoryHostFor(f.host)!.service;

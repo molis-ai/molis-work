@@ -1,3 +1,5 @@
+import { categoryPickerStyles } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { CATEGORY_STYLES } from "./category-colors.js";
 import { BASELINE_SKIN, baselineTerminal } from "../baseline.js";
 import { compactTokenDeclarations, renderRootSkinScope, renderSkinScope } from "../appearance-tokens.js";
 
@@ -12,6 +14,7 @@ const LAYOUT_TOKENS = `
 `;
 
 const FOUNDATION_BASE_BODY = `
+  ${CATEGORY_STYLES}
   :root {${compactTokenDeclarations(LAYOUT_TOKENS)}}
 
   body {
@@ -27,10 +30,12 @@ const FOUNDATION_BASE_BODY = `
 
   svg { stroke-width: 2; }
   :is(button, input, textarea, select, a, summary):focus-visible { outline: var(--focus-stroke); outline-offset: var(--focus-stroke-inset); }
+  /* A text field takes the shared stroke as a thin grey line on its own edge, where nothing around it can cut it off. */
+  :is(input, textarea, select):not([type="checkbox"], [type="radio"], [type="range"]) { --focus-stroke: 1px solid var(--control-ring); --focus-stroke-inset: -1px; }
   input:not([type="checkbox"], [type="radio"], [type="range"], .mw-slider, .mw-input, .mw-textarea, .mw-select, .global-search-query, [data-mw-plain-input]),
   textarea:not(.mw-textarea),
   select:not(.mw-select) { border: 1px solid var(--line-strong); border-radius: 8px; background: var(--paper); color: var(--ink); box-shadow: none; }
-  .dialog-shell { border: 0; border-radius: 10px; background: var(--paper); box-shadow: var(--shadow); }
+  .dialog-shell { border: 0; border-radius: 10px; background: var(--popover); color: var(--ink); box-shadow: var(--shadow); }
 `;
 
 const TERMINAL_THEME_SCOPES = `
@@ -56,7 +61,7 @@ html[data-resolved-terminal-theme="dark"]{${PLUGIN_TERMINAL_DARK_DIFF}}`;
 export const PLUGIN_FOUNDATION_STYLES = `${renderRootSkinScope(BASELINE_SKIN)}${PLUGIN_TERMINAL_SCOPES}${FOUNDATION_BASE_BODY}`;
 
 /** AP3 visual layer: foundation. */
-export const FOUNDATION_STYLES = `${renderSkinScope(BASELINE_SKIN, true)}${FOUNDATION_BASE_BODY}
+export const FOUNDATION_STYLES = `${renderSkinScope(BASELINE_SKIN, true)}${FOUNDATION_BASE_BODY}${categoryPickerStyles()}
   button, input, textarea, select { font-family: var(--font); }${TERMINAL_THEME_SCOPES}
 
   body[data-navigation-pending="true"] { cursor: progress; }

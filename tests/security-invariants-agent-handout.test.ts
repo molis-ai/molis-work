@@ -11,6 +11,7 @@ import { AgentHost, DispatchSlots, partSteps } from "@molis-ai/molis-work-servic
 import { boardReport, finishSteps } from "./fixtures/board-report.js";
 import { until } from "./fixtures/prologue-reviewed-tool.js";
 import { handOut, OWNER, said, step, world, type Body, type Call } from "./fixtures/dispatch-world.js";
+import { MAKER, TAKER } from "./fixtures/work-taker.js";
 
 test("S-agent-handout a plugin's round hands a part to a role: a conversation of its own on the round's step, whose result starts the next round", { timeout: 60_000 }, async t => {
   const w = await world(t, { parent: [() => step, () => handOut(), () => "Handed out.",
@@ -571,7 +572,7 @@ test("S-agent-handout a part whose permission ended while it waited for its turn
   assert.deepEqual([(await shown()).state, (await w.rounds(id)).length], ["cancelled", 0]);
 });
 
-test("S-agent-handout S-executor-handed C-09 no round of a part starts by itself once the work it is for was taken back: not one in line, called back or going on, and the person's own does", { timeout: 60_000 }, async t => {
+test("S-agent-handout S-agent-works C-09 no round of a part starts by itself once the work it is for was taken back: not one in line, called back or going on, and the person's own does", { timeout: 60_000 }, async t => {
   const held = Promise.withResolvers<void>();
   t.after(() => held.resolve());
   let working = false;
@@ -597,7 +598,7 @@ test("S-agent-handout S-executor-handed C-09 no round of a part starts by itself
   assert.equal((await w.dispatches.parts(w.session.session_id))[0]!.works_for, undefined);
 });
 
-test("S-agent-handout S-executor-handed C-09 a part that waited for its turn while the work was taken back never runs", { timeout: 60_000 }, async t => {
+test("S-agent-handout S-agent-works C-09 a part that waited for its turn while the work was taken back never runs", { timeout: 60_000 }, async t => {
   const w = await world(t, { parent: [() => step, () => handOut(), () => "Handed out.", ...Array.from({ length: 4 }, () => (body: Body) => finishSteps(body.messages as never) ?? "I stop here.")], part: [] }, { limit: 0 });
   const { ref: from } = await w.start("WRITE_THE_REPORT");
   await w.ended(from);
@@ -754,6 +755,26 @@ test("S-agent-handout a plugin is kept up for as long as a helper of a round of 
   await until(async () => (await w.rounds())[1]?.ended_at);
   await until(() => kept() === 0);
   assert.deepEqual(w.failures, []);
+});
+
+test("a folder is free again once the part that had it is over, also when the plugin that handed it out was turned off or asleep then", { timeout: 60_000 }, async t => {
+  for (const how of ["turned off", "asleep"] as const) await t.test(how, async t => {
+    const held = Promise.withResolvers<void>(), begun: string[] = [];
+    t.after(() => held.resolve());
+    const w = await world(t, { parent: [() => step, () => handOut(MAKER), () => "Handed over."], part: [async () => { await held.promise; return "March is right."; }] }, { taker: true });
+    w.taker.changes = true;
+    const { ref } = await w.start("WRITE_THE_REPORT"), { review_id, reference } = await until(async () => w.queue.list(OWNER.project_id, "pending")[0]);
+    await w.queue.respond({ review_id, version: reference.version, decision: "approve", remember: "permanent", actor_id: OWNER.actor_id } as never);
+    await w.ended(ref);
+    await until(async () => w.seen.part.length);
+    const { slots } = w;
+    slots.alone("next", `${TAKER}/main`);
+    slots.wait("next", { grant: () => { begun.push("next"); } });
+    assert.deepEqual(begun, []);
+    w.stopPlugin(how === "asleep");
+    held.resolve();
+    await until(async () => begun.length);
+  });
 });
 
 test("a place in line is not lost to a round that never had one", () => {

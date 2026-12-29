@@ -3,7 +3,7 @@ import { ActionError, requireSynchronous } from "@molis-ai/molis-work-contracts/
 import { readTextRange, type TextRange } from "@molis-ai/molis-work-contracts/text-range";
 import type { HostSurfaceContext, HostSurfaceExpectedTarget } from "@molis-ai/molis-work-contracts/services/ui-surfaces";
 import { browserErrors } from "./errors.js";
-import type { BrowserPage } from "./browser-host.js";
+import type { BrowserPage } from "./browser-page.js";
 import { BrowserSurfaceNodes } from "./surface-nodes.js";
 
 const digest = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");

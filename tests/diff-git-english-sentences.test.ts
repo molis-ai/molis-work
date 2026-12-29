@@ -19,7 +19,7 @@ const run = { scope: "run-frozen" as const, run_id: "run-1", applied: false, cov
 test("VUX-40: Diff's path and rename sentences read in English on the English page and are unchanged for an Agent", async () => {
   const input = { content: run, source_plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", content_version: 1 };
   const cases: Array<[view: ReturnType<typeof compareRunChangeSet>, zh: string, en: string]> = [
-    [compareRunChangeSet(input, "src/missing.ts"), "这一轮没有改动 src/missing.ts", "This turn didn’t change src/missing.ts"],
+    [compareRunChangeSet(input, "src/missing.ts"), "本轮没有改动 src/missing.ts", "This turn didn’t change src/missing.ts"],
   ];
   for (const [view, zh, en] of cases) {
     assert.equal(view.message, zh, "the sentence an Agent reads is the one the producer wrote");
@@ -92,11 +92,11 @@ test("F-plugins-rest-w2-10: out-of-range changeIndex renders localized file-inde
   const input = { content: run, source_plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", content_version: 1 };
   const missing = compareRunChangeSet(input, undefined, 3);
   assert.equal(missing.phase, "unavailable");
-  assert.equal(missing.message, "这一轮没有第 4 个改动文件");
+  assert.equal(missing.message, "本轮改动中没有第 4 个文件");
   assert.doesNotMatch(missing.message, /undefined/);
   const [zh, en, ja] = await Promise.all([shown("zh", missing), shown("en", missing), shown("ja", missing)]);
-  assert.ok(zh.includes("这一轮没有第 4 个改动文件"));
-  assert.ok(en.includes("This turn has no file #4"));
+  assert.ok(zh.includes("本轮改动中没有第 4 个文件"));
+  assert.ok(en.includes("There is no file #4 in this turn’s changes"));
   assert.ok(ja.includes("このターンには 4 番目の変更ファイルがありません"));
   for (const html of [zh, en, ja]) assert.doesNotMatch(html, /undefined/);
   assert.doesNotMatch(en.replace(/<[^>]*>/g, ""), HAN);

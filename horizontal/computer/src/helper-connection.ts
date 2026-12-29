@@ -93,8 +93,8 @@ export class HelperConnection extends NativeHelperConnection<HelperStatus, Helpe
   }
 
   /** Asked for in the middle of a round: the driver answers a helper that cannot be used at all like one that failed. */
-  override async ensure(): Promise<HelperStatus> {
-    try { return await super.ensure(); } catch (error) { throw error instanceof ActionError ? markHelper(error) : error; }
+  override async ensure(asked?: { readonly by_person: true }): Promise<HelperStatus> {
+    try { return await super.ensure(asked); } catch (error) { throw error instanceof ActionError ? markHelper(error) : error; }
   }
 
   override problem(): HelperProblem | null { return super.problem() as HelperProblem | null; }

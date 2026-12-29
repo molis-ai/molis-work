@@ -2,6 +2,32 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { openBoardBrowser } from "./fixtures/board-browser.js";
 
+test("the role gallery shows the four source levels and the active choice at wide and narrow widths", { timeout: 60_000 }, async t => {
+  const b = await openBoardBrowser(t, "empty", undefined, null);
+  if (!b) return;
+  const { evaluate, navigate, command, sessionId, waitFor, origin } = b;
+  await navigate(() => command("Page.navigate", { url: `${origin}/__ui/catalog?chapter=feedback&lang=zh#source-ladder` }, sessionId));
+  const root = "document.querySelector('#source-ladder')";
+  await waitFor(`${root}?.querySelector('[data-current-example] .mw-source-ladder')?.checkVisibility()`);
+  for (const width of [1440, 390]) {
+    await b.setViewport(width, 844);
+    const count = await evaluate<number>(`${root}.querySelector('select').options.length`);
+    assert.ok(count > 1);
+    for (let i = 0; i < count; i++) {
+      await evaluate(`(() => {const select = ${root}.querySelector('select'); select.selectedIndex = ${i}; select.dispatchEvent(new Event('change', { bubbles: true }));})()`);
+      const shown = await evaluate(`(() => {
+        const example = ${root}.querySelector('[data-current-example]');
+        const layers = [...example.querySelectorAll('.mw-source-ladder__layer')];
+        const legible = el => el.checkVisibility() && el.clientWidth > 0 && el.innerText.trim().length > 0 &&
+          el.getBoundingClientRect().left >= 0 && el.getBoundingClientRect().right <= innerWidth + 1;
+        return [example.dataset.example, layers.filter(layer => [...layer.children].every(legible)).length,
+          layers.filter(layer => layer.getAttribute('aria-current') === 'true').length];
+      })()`);
+      assert.deepEqual(shown, [String(i), 4, 1], `example ${i} at ${width}px`);
+    }
+  }
+});
+
 test("the selection bar follows the keyboard in the catalog and clearing returns to the selected row", { timeout: 60_000 }, async t => {
   const b = await openBoardBrowser(t, "empty", undefined, null);
   if (!b) return;
@@ -112,13 +138,23 @@ test("the gallery keeps references reachable and previews edits without changing
   const before = await evaluate(font);
   await click("[data-choice=serif]");
   assert.notEqual(await evaluate(font), before);
+  const tag = "getComputedStyle(document.querySelector('.mw-paper-preview > div span + span')).backgroundColor";
+  const initialTag = await evaluate(tag);
+  await click("[data-choice=green]");
+  assert.notEqual(await evaluate(tag), initialTag);
+  await click("[data-choice=ink]");
+  assert.equal(await evaluate(tag), initialTag);
+  assert.notEqual(await evaluate(font), before, "resetting emphasis keeps the chosen typeface");
   await open("chapter=controls#button");
   const radius = "getComputedStyle(document.querySelector('.mw-button-preview .mw-btn')).borderRadius";
   const oldRadius = await evaluate(radius);
   const ink = "getComputedStyle(document.querySelector('.mw-button-preview .mw-btn')).backgroundColor";
+  const systemInk = "getComputedStyle(document.querySelector('#button .mw-catalog__specimens .mw-btn--primary')).backgroundColor";
   const oldInk = await evaluate(ink);
-  await click("[data-choice=indigo]");
+  assert.equal(oldInk, await evaluate(systemInk));
+  await click("[data-choice=blueberry]");
   assert.notEqual(await evaluate(ink), oldInk);
+  assert.equal(await evaluate(systemInk), oldInk, "trying a color leaves the standard buttons alone");
   await click("[data-choice='24']");
   assert.equal(await evaluate(radius), "24px");
   await click("[data-local-reset]");
@@ -187,29 +223,26 @@ test("the work-line gallery keeps examples in place and exposes the full convers
   assert.ok(await evaluate(`${active}.clientWidth > 100`), "the line must leave space to type");
   await press('[aria-controls="wl-line-3"]');
   const page = get("#wl-line-3");
-  const aligned = `(() => {
+  // What the person sets for the next words stands in the line over the box, between who they go to and what is missing; on a phone what is missing takes its place.
+  const look = "[data-composer-control=look]", aligned = `(() => {
     const root = ${page}, rect = sel => root.querySelector(sel)?.getBoundingClientRect();
     const to = rect("[data-composer-receiver]"), hint = rect(".mw-composer-requirement"), box = rect(".mw-composer__box");
-    const mode = rect(".mw-select-picker__trigger"), clock = rect("[data-work-state]");
-    if (!to?.width || !hint?.width || !mode?.width || !clock?.width) return false;
+    const mode = rect(${JSON.stringify(look)}), clock = rect("[data-work-state]");
+    if (!to?.width || !hint?.width || !clock?.width) return false;
     const chip = root.querySelector("[data-composer-receiver]").parentElement.getBoundingClientRect();
     return Math.abs(chip.top - hint.top) < 1 && Math.abs(chip.bottom - hint.bottom) < 1
       && chip.right < hint.left && hint.bottom < box.top && Math.abs(chip.left - box.left) < 1 && Math.abs(hint.right - box.right) < 1
-      && Math.abs(mode.width - mode.height) < 1 && Math.abs(mode.height - clock.height) < 1
-      && Math.abs(mode.top - clock.top) < 1 && clock.right < mode.left;
+      && clock.top > box.top && clock.bottom < box.bottom
+      && (!mode.width || Math.abs(mode.top - chip.top) < 1 && chip.right < mode.left && mode.right < hint.left);
   })()`;
   await waitFor(aligned);
   const field = get("#wl-line-3 textarea");
   const described = `(${field}.getAttribute("aria-describedby") || "").split(" ").map(id => ${doc}.getElementById(id)?.textContent).join(" ")`;
-  assert.match(await evaluate<string>(described), /这一次不改文件/u);
-  assert.match(await evaluate<string>(described), /请先选择可用的模型/u);
-  assert.equal(await evaluate(`${get("#wl-line-3 .mw-composer__choice > svg use")}.getAttribute("href")`), "#icon-message");
-  await press("#wl-line-3 .mw-select-picker__trigger");
-  const change = ".mw-select-picker__menu:popover-open [data-value=change]";
-  await waitFor(visible(change));
-  await press(change);
-  await waitFor(`${get("#wl-line-3 .mw-composer__choice > svg use")}?.getAttribute("href") === "#icon-edit"`);
-  assert.doesNotMatch(await evaluate<string>(described), /这一次不改文件/u);
+  const pressed = `${get("#wl-line-3 " + look)}.getAttribute("aria-pressed")`;
+  assert.equal(await evaluate(visible("#wl-line-3 " + look)), true);
+  assert.equal(await evaluate(pressed), "true");
+  await press("#wl-line-3 " + look);
+  await waitFor(`${pressed} === "false"`);
   assert.match(await evaluate<string>(described), /请先选择可用的模型/u);
   await press('[data-wl-specimen=wl-dialog] [data-wl-choice="1"]');
   await waitFor(visible("#wl-dialog-1 [data-info-tab=done]"));
@@ -238,4 +271,41 @@ test("the work-line gallery keeps examples in place and exposes the full convers
   assert.ok(await evaluate(`${last}.disabled && ${last}.getBoundingClientRect().bottom <= ${dialog}.getBoundingClientRect().bottom`),
     "disconnected tasks are readable through the end of the list even when the information column wraps below the thread");
   assert.ok(await evaluate(`${doc}.scrollingElement.scrollWidth <= ${doc}.scrollingElement.clientWidth`));
+});
+
+test("the collaboration gallery keeps decision and context text readable on its tinted backgrounds", { timeout: 60_000 }, async t => {
+  const b = await openBoardBrowser(t, "empty", undefined, null);
+  if (!b) return;
+  const { navigate, command, sessionId, origin, evaluate, waitFor, click } = b;
+  await navigate(() => command("Page.navigate", { url: `${origin}/__ui/catalog?chapter=platform&lang=zh#collab` }, sessionId));
+  await waitFor("document.querySelector('#collab .mw-example-nav select')?.checkVisibility()");
+  for (const mode of ["light", "dark"]) {
+    await click("[popovertarget=board-colors]");
+    await click(`#board-colors [data-theme-option=${mode}]`);
+    await waitFor(`document.documentElement.dataset.resolvedTheme === '${mode}'`);
+    await click("[popovertarget=board-colors]");
+    for (const target of [".mw-decision", ".mw-brought__note"]) {
+      const ratio = await evaluate<number>(`(() => {
+        const el = document.querySelector('#collab ${target}');
+        const select = document.querySelector('#collab .mw-example-nav select');
+        select.value = el.closest('[data-example]').dataset.example;
+        select.dispatchEvent(new Event('change', { bubbles: true }));
+        if (!el.checkVisibility() || !el.innerText.trim()) throw new Error('Missing collaboration sample');
+        const { color, backgroundColor } = getComputedStyle(el);
+        const ctx = document.createElement('canvas').getContext('2d');
+        const light = paint => {
+          ctx.clearRect(0, 0, 1, 1);
+          ctx.fillStyle = paint;
+          ctx.fillRect(0, 0, 1, 1);
+          const [r, g, b, alpha] = ctx.getImageData(0, 0, 1, 1).data;
+          if (alpha !== 255) throw new Error('Measure against the composited backdrop');
+          const linear = c => c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+          return 0.2126 * linear(r / 255) + 0.7152 * linear(g / 255) + 0.0722 * linear(b / 255);
+        };
+        const a = light(color), b = light(backgroundColor);
+        return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+      })()`);
+      assert.ok(ratio >= 4.5, `${mode} ${target}: ${ratio}`);
+    }
+  }
 });

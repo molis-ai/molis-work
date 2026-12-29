@@ -206,12 +206,13 @@ const runFillPage = (form: FormRecord) => {
   const script = /<script>\n([\s\S]*?)\n<\/script>\s*<\/body>/u.exec(html)?.[1];
   assert.ok(dataJson && script, "the page ships its data and its script");
   const page = pageDocument(dataJson);
+  const revoked: string[] = [];
   const context = vm.createContext({ document: page.document, navigator: { language: "zh-CN" }, crypto: { randomUUID: () => "00000000-0000-4000-8000-000000000000" },
-    Blob: FakeBlob, URL: { createObjectURL: () => "blob:fixture" }, Option: FakeOption });
+    Blob: FakeBlob, URL: { createObjectURL: () => "blob:fixture", revokeObjectURL: (url: string) => revoked.push(url) }, Option: FakeOption });
   vm.runInContext(script, context, { filename: "fillpage.js" });
   const input = page.byId("qs").querySelectorAll("textarea")[0];
   assert.ok(input instanceof FakeTextarea, "the page built a multiline textarea answer box");
-  return { html, input, error: page.byId("e"), form: page.byId("f") };
+  return { html, input, error: page.byId("e"), form: page.byId("f"), done: page.byId("ok"), again: page.byId("again"), revoked };
 };
 
 /** The slice of UiClientScope the Form page scripts use: `own` hands back the release that fill-page.ts calls when its tab closes. */
@@ -256,7 +257,7 @@ const runWorkbenchFillPage = async (record: FormRecord, lifetime: AbortControlle
     HTMLTextAreaElement: FakeTextarea, HTMLLabelElement: FakeLabel, HTMLSelectElement: FakeSelect,
     requestAnimationFrame: (callback: () => void) => callback(),
   }) as (host: unknown) => void;
-  factory({ root: bench, scope: fakeScope(lifetime), translate: pageText("zh", "form"), download: async () => {}, pluginId: "320281a5-951e-4d88-8059-982a0578e75e", projectId: () => "p",
+  factory({ root: bench, scope: fakeScope(lifetime), translate: pageText("zh", "form"), download: async () => true, pluginId: "320281a5-951e-4d88-8059-982a0578e75e", projectId: () => "p",
     route: (path: string) => path, pluginRoute: (path: string) => path, confirmBox: async () => false });
   await settle();
   const rows = bench.querySelector("[data-form-rows]")!;
@@ -298,6 +299,15 @@ test("B-F2 the shipped fill page and the workbench fields keep a long answer as 
   assert.equal(page.error.textContent, "", "the long answer is not refused on submit");
   const saved = JSON.parse(String(FakeBlob.made.at(-1)?.parts[0])) as { answers: Record<string, string> };
   assert.equal(saved.answers.words, "第一行\n第二行\n混🟢".repeat(2500), "the saved answer file carries the multiline answer whole");
+  const retry = page.done.querySelector("a");
+  assert.ok(retry && "href" in retry);
+  assert.equal(retry.href, "blob:fixture");
+  retry.click();
+  assert.equal(FakeBlob.made.length, 1, "a second download does not generate a second response");
+  assert.deepEqual(page.revoked, []);
+  page.again.fire("click");
+  assert.deepEqual(page.revoked, ["blob:fixture"]);
+  assert.equal(page.done.querySelector("a"), null);
 });
 
 test("P0-33 (Dec 91): workbench description and AI prompt render as <textarea> and preserve untouched CRLF lines on unrelated saves", async t => {
@@ -307,7 +317,7 @@ test("P0-33 (Dec 91): workbench description and AI prompt render as <textarea> a
   const store = openFormStore(home, "a");
   let form: FormRecord;
   try {
-    form = store.receive("editor-multiline", "多行说明问卷", [textQuestion()]);
+    form = store.receive("editor-multiline", "多行说明问卷", [{ ...textQuestion(), title: "多行\r\n题干" }]);
     form = store.update(form.id, { description: originalDescription });
   } finally { store.close(); }
 
@@ -351,7 +361,7 @@ test("P0-33 (Dec 91): workbench description and AI prompt render as <textarea> a
   }) as (host: unknown) => void;
   const lifetime = new AbortController();
   t.after(() => lifetime.abort());
-  factory({ root: bench, scope: fakeScope(lifetime), translate: pageText("zh", "form"), download: async () => {}, pluginId: "320281a5-951e-4d88-8059-982a0578e75e", projectId: () => "p",
+  factory({ root: bench, scope: fakeScope(lifetime), translate: pageText("zh", "form"), download: async () => true, pluginId: "320281a5-951e-4d88-8059-982a0578e75e", projectId: () => "p",
     route: (path: string) => path, pluginRoute: (path: string) => path, confirmBox: async () => false });
   await settle();
   const description = bench.querySelector("[data-form-description]");
@@ -375,6 +385,7 @@ test("P0-33 (Dec 91): workbench description and AI prompt render as <textarea> a
   assert.deepEqual(failures, [], "saving unrelated title must not trigger any request error");
   assert.equal(sentBodies.length, 1);
   assert.equal(sentBodies[0]!.title, "改标题不伤说明");
+  assert.deepEqual(Array.from(sentBodies[0]!.edited as string[]), [], "untouched CRLF question title is not edited");
   assert.equal("description" in sentBodies[0]!, false, "untouched CRLF description is omitted from save payload");
   assert.equal(savedForm.description, originalDescription, "stored CRLF description stays intact");
 });

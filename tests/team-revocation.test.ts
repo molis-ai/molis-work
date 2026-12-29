@@ -8,7 +8,7 @@ import { LOCAL_PERSON_ACTOR_ID, type ActionExecutionContext } from "@molis-ai/mo
 import { projectGuidanceActions } from "@molis-ai/molis-work-contracts/modules/project-guidance";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { AssistantStore, ASSISTANT_STORE_BASELINE, ASSISTANT_STORE_NAME, LocalProjectDatabase,
-  markTeamRevoked, molisWorkHostProjectReference, projectGuidanceActionProvider, resumeTeamEvictions, syncDocumentFiles } from "@molis-ai/molis-work-app-local-host";
+  markTeamRevoked, molisWorkHostProjectReference, projectGuidanceActionProvider, resumeTeamEvictions, syncDocumentFiles } from "@molis-ai/molis-work-app-local-host/testing";
 import { partitionDatabasePath, projectGuidanceReplica } from "@molis-ai/molis-work-module-projects";
 import { openShelfService, SHELF_DOCUMENT_PATH } from "@molis-ai/molis-work-module-shelf";
 import { SHELF_OWNER_FILES } from "@molis-ai/molis-work-module-shelf/surface";
@@ -60,7 +60,7 @@ test("T2 revocation preserves only this member's pending words, resumes after in
     for (const [actor, draft] of [[LOCAL_PERSON_ACTOR_ID, "  my offline draft\n"], ["other", "foreign draft"]] as const) {
       const project_ref = molisWorkHostProjectReference({projectId, databasePath: partitionDatabasePath(teamHome, projectId)});
       const work = assistant.create({actor_id: actor, title: "shared title", scope: projectId, origin: null, project_ref});
-      assistant.update(actor, work.work_id, work.revision, {draft, held_drafts: [{id: "refused", text: draft + " held"}]});
+      assistant.update(actor, work.work_id, work.revision, {draft, draft_base: "", held_drafts: [{id: "refused", text: draft + " held", base: ""}]});
     }
   } finally { db.close(); }
   const project = new LocalProjectDatabase(partitionDatabasePath(teamHome, projectId));
@@ -180,7 +180,7 @@ test("T7 ordinary and form drafts keep only whole edited words on Shelf across t
   close();
 
   const restart = `
-    import { resumeTeamEvictions } from "@molis-ai/molis-work-app-local-host";
+    import { resumeTeamEvictions } from "@molis-ai/molis-work-app-local-host/testing";
     await resumeTeamEvictions({personalHome: process.argv[1], userId: process.argv[2], assertCurrent() {}});
   `;
   let previous: string[] | undefined;
@@ -278,4 +278,107 @@ test("P0-07 (Decision 91 / D6): Cloud IM revoke(room) running before isolateTena
     return file.slice(file.indexOf("\n\n") + 2);
   });
   assert.deepEqual(bodies.sort(), [ownMessage, ownThread, "服务器没收的那句", teamDraft].sort(), "every pending own draft survived revoke -> isolateTenant into personal Shelf");
+});
+
+test("P1-15: T7 revocation recovers Goals KeptForm, Goals plan:* JSON strings, and Git form-drafts typed deltas to personal Shelf with zero team-prefill leakage", async t => {
+  const installation = realpathSync(mkdtempSync(join(tmpdir(), "team-revocation-draftstore-")));
+  const issuer = "https://auth.example.test", userId = "alice", app = "work", teamId = "team-draftstore";
+  const personal = personalStorageSpace(issuer, app, userId), team = teamStorageSpace(issuer, app, teamId);
+  const personalHome = join(installation, "spaces", personal.spaceId);
+  const memberRoot = join(installation, "teams", personal.spaceId), teamHome = join(memberRoot, team.spaceId);
+  const close = () => { releaseHeldHomeSqlite(teamHome); releaseHeldHomeSqlite(personalHome); };
+  t.after(() => { close(); rmSync(installation, { recursive: true, force: true }); });
+  ensureStorageSpace(personalHome, personal);
+  ensureStorageSpace(teamHome, team);
+
+  const goalsOwner = { actor_id: LOCAL_PERSON_ACTOR_ID, plugin_id: "goals", install_id: "inst-goals", project_id: "proj-1" };
+  const gitOwner = { actor_id: LOCAL_PERSON_ACTOR_ID, plugin_id: "git", install_id: "inst-git", project_id: "proj-1" };
+
+  // Goals KeptForm with edited control + untouched team-prefilled control
+  teamPageDraft(teamHome, goalsOwner, {
+    key: 'form:["goal-1","agreement",null,null,null]',
+    value: JSON.stringify({
+      at: "2026-12-27T00:00:00.000Z", rows: 0, cited: [], ticks: [],
+      controls: { "outcome\n\n0": "Ship Tuesday at noon", "secret\n\n0": "Team confidential baseline" },
+      fields: { outcome: "Ship Tuesday at noon", secret: "Team confidential baseline" },
+      original: { outcome: "Ship Monday at noon", secret: "Team confidential baseline" },
+    }),
+    typedFields: [{ name: "outcome", base: "Ship Monday at noon" }],
+  });
+  // Goals KeptForm without any trusted edits (untouched team form) -> zero recovery
+  teamPageDraft(teamHome, goalsOwner, {
+    key: "create",
+    value: JSON.stringify({
+      at: "2026-12-27T00:00:00.000Z", rows: 0, cited: [], ticks: [],
+      controls: { "title\n\n0": "Untouched team goal" },
+      fields: { title: "Untouched team goal" },
+      original: { title: "Untouched team goal" },
+    }),
+  });
+  // Goals plan:* JSON string with team prefill + remount continuation
+  teamPageDraft(teamHome, goalsOwner, {
+    key: "plan:prop-42",
+    value: JSON.stringify("Team context: approve"),
+    typedBase: "Team context: ",
+    typedJson: true,
+  });
+  teamPageDraft(teamHome, goalsOwner, {
+    key: "plan:prop-42",
+    value: JSON.stringify("Team context: approve after QA"),
+    typedBase: "Team context: approve",
+    typedJson: true,
+  });
+  // Git WorkspaceForm with typed commit message delta + typed PR body + untouched team branch prefill
+  teamPageDraft(teamHome, gitOwner, {
+    key: "git.edit.v1:ws-main",
+    value: JSON.stringify({
+      message: "Merge branch 'team-secret' - resolved conflict",
+      prTitle: "feature/team-secret-branch",
+      prBody: "My PR notes",
+      prBase: "main",
+      prDraft: false,
+      prepared: [],
+      fields: {
+        message: "Merge branch 'team-secret' - resolved conflict",
+        prTitle: "feature/team-secret-branch",
+        prBody: "My PR notes",
+      },
+      original: { message: "", prTitle: "", prBody: "" },
+    }),
+    typedFields: [
+      { name: "message", base: "Merge branch 'team-secret'" },
+      { name: "prBody", base: "" },
+    ],
+  });
+
+  const authorize = () => {};
+  const input = { personalHome, teamHome, userId, assertCurrent: authorize };
+  markTeamRevoked(input);
+  await resumeTeamEvictions(input);
+  assert.equal(existsSync(teamHome), false);
+
+  const root = testShelfRoot(personalHome), catalog = join(root, SHELF_DOCUMENT_PATH);
+  const shelf = openShelfService(root, openTestShelfFiles(personalHome), {}, undefined, {
+    spaceId: personal.spaceId, authorize,
+    storage: { ...createAtomicFileDocument(catalog, authorize), files: syncDocumentFiles(root, SHELF_OWNER_FILES, authorize, authorize) },
+  });
+  const recovered = shelf.snapshot().materials.map(item => {
+    const file = shelf.readFile(item.item_id).bytes.toString("utf8");
+    const sep = file.indexOf("\n\n"), source = JSON.parse(file.slice(0, sep));
+    assert.equal(source.teamId, team.teamId);
+    assert.equal(source.userId, userId);
+    return [source.owner, source.key, file.slice(sep + 2)];
+  });
+  assert.deepEqual(recovered.sort(), [
+    ["git", JSON.stringify(["inst-git", "git.edit.v1:ws-main", "message"]), " - resolved conflict"],
+    ["git", JSON.stringify(["inst-git", "git.edit.v1:ws-main", "prBody"]), "My PR notes"],
+    ["goals", JSON.stringify(["inst-goals", 'form:["goal-1","agreement",null,null,null]', "outcome"]), "Tuesday"],
+    ["goals", JSON.stringify(["inst-goals", "plan:prop-42", null]), "approve after QA"],
+  ].sort());
+  for (const [, , body] of recovered) {
+    assert.equal(body.includes("Team confidential"), false);
+    assert.equal(body.includes("Untouched team goal"), false);
+    assert.equal(body.includes("team-secret"), false);
+    assert.equal(body.includes("Team context"), false);
+  }
 });

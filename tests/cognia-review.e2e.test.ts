@@ -346,6 +346,9 @@ test("124-6 a conclusion whose cited text changed waits above the list, shows wh
   await waitFor("document.querySelector('[data-cognia-reading]').innerText.includes('holds 100 people')");
   await click("[data-cognia-action=save-draft]");
   await waitFor("document.querySelector('[data-cognia-action=edit-material]')?.checkVisibility()");
+  // The saved material opens before the library reload updates both sets of reminders.
+  await waitFor(`document.querySelector('${here}') && !document.querySelector('${rows}') && !document.querySelector('${here} [data-cognia-recheck]')`);
+  assert.equal(await evaluate(`document.querySelectorAll('${rows}').length`), 0);
   assert.equal(await evaluate(`document.querySelectorAll('${here} [data-cognia-recheck]').length`), 0, "nothing is left to look at again");
   const kept = (await web.get<{ items: Material[] }>(path)).items;
   assert.deepEqual(kept.map(item => item.id).sort(), [material.id, conclusion.id].sort(), "no second conclusion");

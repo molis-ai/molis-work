@@ -187,7 +187,7 @@ const BUNDLES: readonly BundleSpec[] = [
     dir: "plugins/native/schedule",
     script: readFileSync("plugins/native/schedule/dist/client.mjs", "utf8"),
     module: true,
-    marks: ["data-assistant-context", "data-schedule-row", "molis:assistant-open", "schedule.operations.recover", "schedule.no-model.ready"],
+    marks: ["data-assistant-context", "data-schedule-row", "molis:assistant-open", "schedule.no-model.ready"],
     forbiddenBundle: /molisWorkControlHeaders|[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}/u,
     checkEsbuildVersion: true,
     checkTypecheckScript: true,
@@ -198,7 +198,7 @@ const BUNDLES: readonly BundleSpec[] = [
     owner: "shelf",
     dir: "modules/shelf",
     script: SHELF_CLIENT_FACTORY_SCRIPT,
-    marks: ["data-assistant-context", "molis:surface-put", "data-shelf-act-rule", "molis:shelf-refresh", "shelf.request.shelf-request-failed"],
+    marks: ["data-assistant-context", "molis:surface-put", "data-shelf-more-menu", "data-shelf-pager", "molis:shelf-refresh", "shelf.request.shelf-request-failed"],
     forbiddenBundle: /molisWorkControlHeaders|[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}/u,
     checkEsbuildVersion: true,
     checkTypecheckScript: true,
@@ -261,7 +261,7 @@ test("RAC-138..169 RAC-543 PCL-09 all 16 plugin/module pages use stable translat
   checkScanOwner("coding", f => f.startsWith("plugins/native/coding/src/browser/"), {
     allowDynamic: call => call.file === "plugins/native/coding/src/browser/main/questions.ts" && call.prefix === "common.agent.question.",
     extraKeys: [
-      ...["planner", "reader", "reviewer", "writers", "builder", "writer", "coding-reviewer", "coding-builder"].map(r => `coding.role.${r}`),
+      ...["planner", "reader", "reviewer", "builder"].map(r => `coding.role.${r}`),
       ...AGENT_QUESTION_UNAVAILABLE_CODES.map(code => `common.agent.question.${code}`),
     ],
   });
@@ -332,12 +332,89 @@ test("RAC-138..169 RAC-543 PCL-09 all 16 plugin/module pages use stable translat
   // The translated controls are exercised on their real frame in issue-page.e2e.test.ts.
 });
 
-test("RAC-546 RAC-547 RAC-548 Coding rootless mount and piece factories", () => {
+test("PFT-02 RAC-546 RAC-547 RAC-548 Coding rootless mount and piece factories", () => {
   assert.equal("CODING_CLIENT_FACTORY_SCRIPT" in coding, false);
   assert.equal("CODING_SETTINGS_CLIENT_SCRIPT" in coding, false);
   assert.equal("CODING_WORKBENCH_CLIENT_FACTORY_SCRIPT" in coding, false);
   const factory = runInNewContext(pageClientScript("coding"), { HTMLElement: class {}, document: { createElement: () => ({}) } });
   assert.doesNotThrow(() => factory({ root: null, mountPluginClient: () => assert.fail("mounted without its root") }));
+});
+
+test("PFT-01 a built-in client shares the frame's language tools and follows the active language without changing escaping", () => {
+  const client = buildSync({
+    stdin: { contents: 'export { t, say, format } from "@molis-ai/molis-work-plugin-sdk/ui";', resolveDir: process.cwd() },
+    platform: "browser", format: "iife", globalName: "client", conditions: ["molis-work-frame"], bundle: true, write: false,
+  }).outputFiles[0]!.text;
+  const context = { document: { documentElement: {} } };
+  runInNewContext(pageTextScript("zh", "goals") + "\n" + client, context);
+  // Live delegation: replacing the frame's global tools immediately routes through the new implementations.
+  assert.equal(runInNewContext(`(() => {
+    const origT = t, origSay = say, origFormat = format;
+    const calls = [];
+    globalThis.t = Object.assign((k, a) => { calls.push(["t", k]); return origT(k, a); }, { text: (k, a) => { calls.push(["t.text", k]); return origT.text(k, a); } });
+    globalThis.say = Object.assign((r, o) => { calls.push(["say"]); return origSay(r, o); }, { text: (r, o) => { calls.push(["say.text"]); return origSay.text(r, o); } });
+    globalThis.format = {
+      date: (at, s, o) => { calls.push(["format.date"]); return origFormat.date(at, s, o); },
+      number: (v, s) => { calls.push(["format.number"]); return origFormat.number(v, s); },
+      list: Object.assign(xs => { calls.push(["format.list"]); return origFormat.list(xs); }, { text: xs => { calls.push(["format.list.text"]); return origFormat.list.text(xs); } }),
+    };
+    try {
+      client.t("goals.tree-ui.new-goal");
+      client.t.text("goals.tree-ui.new-goal");
+      client.say({ literal: "A&B" });
+      client.say.text({ literal: "A&B" });
+      client.format.date("2026-12-26", "date");
+      client.format.number(12);
+      client.format.list(["A", "B"]);
+      client.format.list.text(["A", "B"]);
+      return calls.map(c => c[0]).join(",");
+    } finally {
+      globalThis.t = origT; globalThis.say = origSay; globalThis.format = origFormat;
+    }
+  })()`, context), "t,t.text,say,say.text,format.date,format.number,format.list,format.list.text");
+  for (const [locale, label] of [["zh", "新建目标"], ["en", "New goal"], ["ja", "新しい目標"]] as const) {
+    runInNewContext(pageTextScript(locale, "goals"), context);
+    assert.equal(runInNewContext("client.t('goals.tree-ui.new-goal')", context), label);
+    assert.equal(runInNewContext("client.t.text('goals.tree-ui.new-goal')", context), label);
+    assert.equal(runInNewContext("client.say({ literal: 'R&D' })", context), "R&amp;D");
+    assert.equal(runInNewContext("client.say.text({ literal: 'R&D' })", context), "R&D");
+    assert.equal(runInNewContext("client.format.list.text(['A', 'B'])", context), new Intl.ListFormat(locale, { style: "narrow" }).format(["A", "B"]));
+  }
+});
+
+test("PFT-02 a built-in client loads before installLanguageText without reading globals early, then delegates once installed", () => {
+  const client = buildSync({
+    stdin: { contents: 'export { t, say, format } from "@molis-ai/molis-work-plugin-sdk/ui";', resolveDir: process.cwd() },
+    platform: "browser", format: "iife", globalName: "client", conditions: ["molis-work-frame"], bundle: true, write: false,
+  }).outputFiles[0]!.text;
+  let earlyReads = 0;
+  const slots = new Map<string, unknown>();
+  const context: Record<string, unknown> = { document: { documentElement: {} } };
+  for (const name of ["t", "say", "format"]) {
+    Object.defineProperty(context, name, {
+      configurable: true,
+      enumerable: true,
+      get() {
+        if (!slots.has(name)) earlyReads += 1;
+        return slots.get(name);
+      },
+      set(value: unknown) {
+        slots.set(name, value);
+      },
+    });
+  }
+  runInNewContext(client, context);
+  assert.equal(earlyReads, 0, "loading a built-in client before installLanguageText must not read globalThis.{t,say,format}");
+  assert.throws(() => runInNewContext("client.t('goals.tree-ui.new-goal')", context), { name: "TypeError" }, "calling t before install throws without fabricating fallback copy");
+  for (const [locale, label] of [["zh", "新建目标"], ["en", "New goal"], ["ja", "新しい目標"]] as const) {
+    runInNewContext(pageTextScript(locale, "goals"), context);
+    assert.equal(runInNewContext("client.t.text('goals.tree-ui.new-goal')", context), label);
+    assert.equal(runInNewContext("client.say({ literal: 'A<B' })", context), "A&lt;B");
+    assert.equal(runInNewContext("client.say.text({ literal: 'A<B' })", context), "A<B");
+    assert.equal(runInNewContext("client.format.number(1234)", context), new Intl.NumberFormat(locale).format(1234));
+    assert.equal(runInNewContext("client.format.list(['A&B', 'C'])", context), new Intl.ListFormat(locale, { style: "narrow" }).format(["A&B", "C"]).replaceAll("&", "&amp;"));
+    assert.equal(runInNewContext("client.format.list.text(['A&B', 'C'])", context), new Intl.ListFormat(locale, { style: "narrow" }).format(["A&B", "C"]));
+  }
 });
 
 test("RAC-144 Cognia English parity and retired source-word dictionary", () => {
@@ -394,6 +471,7 @@ test("F-plugins-rest-w2-10: Diff client resets stale change_index to 0 when a ne
   const body = new StubElement("[data-companion-content]");
   const note = new StubElement("[data-companion-status]");
   const root = new StubElement("[data-companion]", {
+    "[data-companion-list]": new StubElement("[data-companion-list]"),
     "[data-companion-refresh]": reload, "[data-companion-content]": body, "[data-companion-status]": note, "[data-diff-sources]": new StubElement("[data-diff-sources]"),
   });
   const listeners = new Map<string, (event: unknown) => void>();

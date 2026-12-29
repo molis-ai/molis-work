@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import test from "node:test";
 import { transformSync } from "esbuild";
-import { createLocalWebAssets } from "@molis-ai/molis-work-app-local-host";
+import { createLocalWebAssets } from "@molis-ai/molis-work-app-local-host/testing";
 
 const script = `
 function keepName(value) {

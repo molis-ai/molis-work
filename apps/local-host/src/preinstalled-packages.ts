@@ -18,7 +18,7 @@ import { hostLog } from "@molis-ai/molis-work-host-base";
 import { freezeCatalogActions } from "@molis-ai/molis-work-kernel";
 import { assertPluginPackagePath, pluginLocaleFilePaths, pluginLocaleReader, pluginManifestDigest, type PluginLocaleRead, type PluginLocaleReader, type PreinstalledPackages } from "@molis-ai/molis-work-plugin-runtime";
 import { freezeReleaseManifest } from "@molis-ai/molis-work-plugin-runtime/release-manifest";
-import { codePackageFiles, promptBodyPath, readPackagedPrompts, readPackagedSkills, refuseDeclarations } from "@molis-ai/molis-work-plugin-sdk";
+import { codePackageFiles, promptBodyPath, readPackagedPrompts, readPackagedSkills, refuseDeclarations, errorCode } from "@molis-ai/molis-work-plugin-sdk";
 import { packagedMethodBodies } from "./code-package.js";
 import { PREINSTALLED_PLUGINS_DIRECTORY } from "./extension-host/launch.js";
 import type { InstalledRelease } from "./installed-release.js";
@@ -128,22 +128,20 @@ function packageFile(entry: PreinstalledDeclaration, path: string): Buffer | nul
   if (!formats.has(entry.manifest)) formats.set(entry.manifest, codePackageFiles(entry.manifest).paths);
   if (!formats.get(entry.manifest)!.has(path)) throw pluginErrors.package_invalid("Not a file of the package format", { key: "common.error.invalid" });
   try { return readFileSync(join(preinstalledDirectory(entry), path)); }
-  catch (error) { if ((error as NodeJS.ErrnoException).code === "ENOENT") return null; throw error; }
+  catch (error) { if (errorCode(error) === "ENOENT") return null; throw error; }
 }
 
 /** The bodies a listed package ships, read by the same readers as a stored package's (`readPackagedSkills`, `readPackagedPrompts`). */
-function preinstalledPackagedBodies(entry: PreinstalledDeclaration): Pick<InstalledRelease["packaged"], "agentBodies" | "agentSkillBodies" | "promptBodies"> {
+function preinstalledPackagedBodies(entry: PreinstalledDeclaration): Pick<InstalledRelease["packaged"], "agentBodies" | "promptBodies"> {
   const { manifest } = entry;
-  const declaredAgentSkills = (manifest.agent?.skills ?? []).filter(skill => Boolean(skill.body || skill.resources?.length));
   const paths = [...(manifest.prompts ?? []).map(({ prompt_id }) => promptBodyPath(prompt_id)),
-    ...[...(manifest.methods ?? []), ...declaredAgentSkills].flatMap(skill => [...(skill.body ? [skill.body] : []), ...(skill.resources ?? []).map(item => item.path)])];
+    ...(manifest.methods ?? []).flatMap(skill => [...(skill.body ? [skill.body] : []), ...(skill.resources ?? []).map(item => item.path)])];
   const files = new Map(paths.flatMap(path => { const bytes = packageFile(entry, path); return bytes ? [[path, bytes] as const] : []; }));
   const prompts = readPackagedPrompts(manifest, files);
-  const skills = readPackagedSkills(manifest.methods ?? [], files), agentSkills = readPackagedSkills(declaredAgentSkills, files);
-  const problems = [...prompts.problems, ...skills.problems, ...agentSkills.problems];
+  const skills = readPackagedSkills(manifest.methods ?? [], files);
+  const problems = [...prompts.problems, ...skills.problems];
   if (problems.length) refuseDeclarations(problems);
-  const agentSkillBodies = packagedMethodBodies(declaredAgentSkills.filter(skill => Boolean(skill.body)), agentSkills.bodies);
-  return { agentBodies: packagedMethodBodies(manifest.methods ?? [], skills.bodies), ...(agentSkillBodies.length ? { agentSkillBodies } : {}), promptBodies: prompts.bodies };
+  return { agentBodies: packagedMethodBodies(manifest.methods ?? [], skills.bodies), promptBodies: prompts.bodies };
 }
 
 const words = new WeakMap<PluginManifest, PluginLocaleReader | null>();
@@ -210,7 +208,6 @@ export function preinstalledRelease(entry: PreinstalledDeclaration): InstalledRe
     manifest,
     ...(code ? { code } : {}),
     get agentBodies() { return read().agentBodies; },
-    get agentSkillBodies() { return read().agentSkillBodies; },
     get promptBodies() { return read().promptBodies; },
     localePacks: preinstalledLocalePacks(entry),
     ...(entry.icon_data_uris ? { iconDataUris: entry.icon_data_uris } : {}),

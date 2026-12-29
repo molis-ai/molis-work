@@ -27,8 +27,9 @@ export function dueClock(options: { now?: () => Date; ownerId?: string; live?: b
   return {
     registry, timer, failures,
     port: {
-      register: (partition: string, entry: { entry_key: string; due_at: string }) => armed(registry.register(owner(partition), entry).due_at),
+      register: (partition: string, entry: { entry_key: string; due_at: string; work?: true }) => armed(registry.register(owner(partition), entry).due_at),
       repeat: (partition: string, key: string, timing: Parameters<typeof registry.repeat>[2]) => armed(registry.repeat(owner(partition), key, timing)?.due_at ?? null),
+      missedAt: (partition: string, key: string, dueAt: string) => registry.missedAt(owner(partition), key, dueAt), next: (partition: string, key: string) => registry.readyAt(owner(partition), key),
       cancel: (partition: string, key: string) => { registry.cancel(owner(partition), key); armed(null); },
       attach: (next: PlatformDueOwner) => { attached = next; armed(null); return () => { if (attached === next) attached = undefined; }; },
     },

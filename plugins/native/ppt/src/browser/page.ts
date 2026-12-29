@@ -12,7 +12,7 @@ export type Ppt = PptRecord;
 export type Slide = PptSlide;
 
 /** What the workbench hands PPT's client: the shared host fields it uses. */
-export type PptHost = Pick<UiPluginClientHost<HTMLElement, HTMLDialogElement>, "root" | "onRefresh" | "actionAvailability" | "download" | "printDocument" | "pluginId" | "projectId" | "pluginRoute" | "confirmBox" | "scope" | "showToast">;
+export type PptHost = Pick<UiPluginClientHost<HTMLElement, HTMLDialogElement>, "bindDirectoryPage" | "root" | "onRefresh" | "actionAvailability" | "download" | "printDocument" | "pluginId" | "projectId" | "pluginRoute" | "confirmBox" | "scope" | "showToast">;
 
 /** A failed request: the Host's plain Error with its `code`. */
 export type Failure = Error & { code?: string; body?: { details?: { json_invalid?: unknown; truncated?: unknown; text?: unknown } } };
@@ -162,7 +162,7 @@ export interface PptPage {
   refreshOutlineSource(signal: AbortSignal): Promise<void>;
   // Installed by the present part.
   present(record: Ppt, start: number): void;
-  printDeck(record: Ppt): void;
+  printDeck(record: Ppt): Promise<void>;
 }
 
 /** A required element of the mounted page. */

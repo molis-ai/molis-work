@@ -7,7 +7,7 @@ import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import { type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { describeSqliteSchema, ensureStorageSpace, homeSqlitePath, openBaselineHomeSqlite, personalStorageSpace, readDatabaseSpace, registerHomeTables, releaseHeldHomeSqlite, withHomeDatabase } from "@molis-ai/molis-work-storage";
-import { AssistantStore, ASSISTANT_STORE_BASELINE } from "@molis-ai/molis-work-app-local-host";
+import { AssistantStore, ASSISTANT_STORE_BASELINE } from "@molis-ai/molis-work-app-local-host/testing";
 import { createFunctionsService } from "@molis-ai/molis-work-module-judgment-rules";
 import { openCharacters } from "./fixtures/characters-store.js";
 import { createMainlineService, MAINLINE_HOME_TABLES } from "@molis-ai/molis-work-service-mainline";

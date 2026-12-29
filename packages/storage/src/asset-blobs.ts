@@ -2,7 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { closeSync, constants, existsSync, mkdirSync, openSync, readFileSync, realpathSync, renameSync, rmSync } from "node:fs";
 import { open, readdir, rm, stat } from "node:fs/promises";
 import { dirname, join } from "node:path";
-import { defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
+import { defineErrorCodes, errorCode } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isAssetUuid, type AssetBlobInfo, type AssetOwner, type AssetUuid } from "@molis-ai/molis-work-contracts/platform/asset-ref";
 import { syncPath } from "./adapters/local-security-paths.js";
 import { withHomeDatabase, withHomeTransaction, type HomeTables } from "./home-database.js";
@@ -67,6 +67,8 @@ export interface AssetBlobStore {
    * a release that fails may already have removed some bytes, and is finished by asking again.
    */
   release(owner: AssetOwner, assetUuids: readonly AssetUuid[]): number;
+  /** What is kept for one object of an owner in a partition, so the owner can let go of what nothing of its own names any more. */
+  ofObject(of: Pick<AssetBlobRecord, "owner" | "partition_id" | "object_id">): AssetBlobRecord[];
   /** Lets go of everything the owner keeps, in every partition: it was taken off this Home with its data. Finished by asking again, as above. */
   releaseOwner(owner: AssetOwner): number;
   /**
@@ -185,7 +187,7 @@ export function openAssetBlobStore(home: string, options: { now?: () => Date } =
     } };
   };
   const openFailed = (error: unknown): never => {
-    const code = (error as NodeJS.ErrnoException).code;
+    const code = errorCode(error);
     if (code === "ENOENT") throw assetBlobErrors.not_local("Asset content not downloaded", { key: "workbench.storage.error.asset-not-local" });
     if (code === "ELOOP") throw assetBlobErrors.foreign("Asset file replaced by a link", { key: "workbench.storage.error.linked-file" });
     throw error;
@@ -258,6 +260,11 @@ export function openAssetBlobStore(home: string, options: { now?: () => Date } =
         }
       } finally { await handle.close(); }
       verify(hash.digest("hex"));
+    },
+    ofObject({ owner, partition_id, object_id }) {
+      return withHomeDatabase(home, ASSET_BLOBS_HOME_TABLES, ({ reader }) => reader.prepare(
+        "SELECT * FROM asset_blobs WHERE owner = ? AND partition_id = ? AND object_id = ? ORDER BY kept_at, asset_uuid",
+      ).all(owner, partition_id, object_id) as unknown as Row[]).map(recordOf);
     },
     releaseOwner(owner) {
       const kept = withHomeDatabase(home, ASSET_BLOBS_HOME_TABLES, ({ reader }) => reader.prepare("SELECT asset_uuid FROM asset_blobs WHERE owner = ?").all(owner) as Array<{ asset_uuid: string }>);

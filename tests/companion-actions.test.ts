@@ -1,5 +1,5 @@
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
-import { changeMcpClientCredential } from "@molis-ai/molis-work-app-local-host";
+import { changeMcpClientCredential } from "@molis-ai/molis-work-app-local-host/testing";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
@@ -13,9 +13,10 @@ import { MolisWorkProjectCatalog } from "@molis-ai/molis-work-app-local-host";
 import { gitActions, gitManifest, projectGit } from "@molis-ai/molis-work-plugin-git";
 import { diffActions } from "@molis-ai/molis-work-plugin-diff";
 import type { ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
-import { installHostUiText, MolisWorkLocalHost, molisWorkHostProjectReference, recordInstallConsent, pluginPackageText } from "@molis-ai/molis-work-app-local-host";
+import { installHostUiText, MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { molisWorkHostProjectReference, recordInstallConsent, pluginPackageText } from "@molis-ai/molis-work-app-local-host/testing";
 import { runWithLocale, runWithRegisteredText } from "@molis-ai/molis-work-host-base";
-import { projectActionAvailability } from "@molis-ai/molis-work-app-local-host";
+import { projectActionAvailability } from "@molis-ai/molis-work-app-local-host/testing";
 import { molisWorkActionToolName } from "@molis-ai/molis-work-app-mcp";
 import { allowClientActions, clientGrants } from "./fixtures/mcp-client-grants.js";
 import { pageText } from "./fixtures/page-text.js";
@@ -189,7 +190,7 @@ test("T405-GIT-01: a late index decision cannot consume a preparing or pending c
   assert.equal(f.count("GET /git/state"), reads, "a late decision's notice preserves an operation being prepared");
 
   f.pending.get(post)![0]!.resolve({ review_id: "commit-current" });
-  await waitUntil(() => f.shows > showsBefore && f.q("[data-git-heard]").textContent.includes("等你批准"), "commit review shown");
+  await waitUntil(() => f.shows > showsBefore && f.q("[data-git-heard]").textContent.includes("待审批"), "commit review shown");
 
   await f.decide("settled");
   await flushMicrotasks();
@@ -233,7 +234,7 @@ test("T405-GIT-02: a failed or hidden commit-result read preserves its identity 
   editor.value = "retained draft";
   editor.dispatchEvent({ type: "input" });
   f.q("[data-git-commit]").click();
-  await waitUntil(() => f.q("[data-git-heard]").textContent.includes("等你批准") && f.count(read) >= 2, "commit prepared");
+  await waitUntil(() => f.q("[data-git-heard]").textContent.includes("待审批") && f.count(read) >= 2, "commit prepared");
   operationId = String(f.bodies.get("POST /git/operations")![0]!.operation_id);
 
   fail = true;

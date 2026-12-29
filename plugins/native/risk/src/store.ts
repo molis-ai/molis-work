@@ -1,5 +1,5 @@
 import { defineErrorCodes, pageCursor } from "@molis-ai/molis-work-plugin-sdk";
-import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
+import { pageSize, type Page, type PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { randomUUID } from "node:crypto";
 import type { ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PartitionPluginDatabaseDeclaration, PluginDatabaseReader, PluginDatabaseTransaction, PluginSqlRow } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -123,7 +123,7 @@ export class RiskStore {
       const [updatedAt, riskId] = after;
       where.push("(updated_at < ? OR (updated_at = ? AND risk_id > ?))"); parameters.push(updatedAt, updatedAt, riskId);
     }
-    const limit = Math.min(page.page_size ?? RISK_PAGE_SIZE, Number.MAX_SAFE_INTEGER - 1);
+    const limit = pageSize(page.page_size, RISK_PAGE_SIZE);
     const rows = this.db.all(`${ITEMS_SQL} ${where.length ? `WHERE ${where.join(" AND ")}` : ""} ORDER BY updated_at DESC, risk_id LIMIT ?`, [...parameters, limit + 1]).map(recordOf);
     const more = rows.length > limit, shown = rows.slice(0, limit);
     if (shown.length === 0) return { items: [], next_cursor: null };

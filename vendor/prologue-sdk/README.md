@@ -1,6 +1,58 @@
 # Prologue SDK 构建来源
 
-## 当前包 · 官方 main `654115d828`（2026-12-25，子任务、等待、晚到的结果和用量各收成一条）
+## 当前包 · 官方 main `aa92d8fc3c`（2026-12-28，旧对话按事情分段压缩）
+
+`prologue-sdk-0.1.0-rc.4.tgz` 共 **2,141,487 字节**，SHA-256 为 `a019ec58d8dfe33eb3d0db7a2bd093bfcedb4c24ed408bf4f046bdd977a1f361`。官方提交为 `aa92d8fc3c0708bbbd38717e35d673857e654fe4`，树为 `107eface8ca6218c77f6470f33200ca825a53731`。用户于 2026-12-28 同意合入 #313 并换包。相对 `bbefe8b6b4` 多十二个首父提交：
+
+- [#313](https://github.com/molis-ai/molis-prologue/pull/313)、[#307](https://github.com/molis-ai/molis-prologue/pull/307)：旧对话按事情分段压缩，每段只写一次，另有一页「现在的情况」；超过上限时从最早的一步步收短。存档记下每份摘要的位置和来源，收回一份资料只作废用到它的那几份。
+- [#308](https://github.com/molis-ai/molis-prologue/pull/308)、[#309](https://github.com/molis-ai/molis-prologue/pull/309)、[#311](https://github.com/molis-ai/molis-prologue/pull/311)、[#312](https://github.com/molis-ai/molis-prologue/pull/312)：派出去的任务按原来那次尝试接着等，不再靠时间推测；帮手自己拆步、转交都不提前叫醒；帮手会问到自己头上的问题留给本人。
+- [#300](https://github.com/molis-ai/molis-prologue/pull/300)、[#303](https://github.com/molis-ai/molis-prologue/pull/303)、[#304](https://github.com/molis-ai/molis-prologue/pull/304)：关机时归还已撤回子任务的步骤，说明是关机打断的，已经结束的一轮等它存好。
+- [#299](https://github.com/molis-ai/molis-prologue/pull/299)、[#298](https://github.com/molis-ai/molis-prologue/pull/298)、[#301](https://github.com/molis-ai/molis-prologue/pull/301)：用量预览只增不减，护栏拦下的一轮回放时照样认得，两种宿主读 `Retry-After` 一致。
+
+两份独立的官方 `git archive` 使用 Node 24.15.0 和 pnpm 11.9.0 离线构建，两份逐字节一致。来源表累计记录 244 个 Prologue 提交。上一份 `bbefe8b6b4` 包（2,105,851 字节）可按 Git blob `e9a31e3a9634b0ec1669e59fb109fddc9ade57cd` 取回。[构建记录](prologue-sdk-0.1.0-rc.4.tgz.provenance.json) · [来源历史](patch-history.json)
+
+## 上一份 · 官方 main `bbefe8b6b4`（2026-12-28，压缩时记忆变了，那一轮接着做）
+
+`prologue-sdk-0.1.0-rc.4.tgz` 共 **2,105,851 字节**，SHA-256 为 `4f9fb8b63c82906bc416c4edd360c97e091590adb833fd44fb234f19b4819028`。官方提交为 `bbefe8b6b43f0d5a270b4d1274f75aa3c260a062`，树为 `4f1db5b8158132282fb92ed6bda7a30929cc2238`。用户于 2026-12-28 同意合入 #306 并换包。相对 `741bac5c7c` 多两个首父提交：
+
+- [#306](https://github.com/molis-ai/molis-prologue/pull/306)：写摘要的几秒里，带着的记忆改过、停用或删掉了，发出前连同用到它的摘要一起拿掉，这一轮接着做；以前整轮失败。读它的权限没了，仍是失败，摘要不发出去。
+- [#305](https://github.com/molis-ai/molis-prologue/pull/305)：一轮失败，或本人只停了这一次回复，后台子任务回来以后会话照样接着做，同一份结果只为它接着做一次。以前要等本人说下一句。整轮停止照旧不接着做。
+
+两份独立的官方 `git archive` 使用 Node 24.15.0 和 pnpm 11.9.0 离线构建，两份逐字节一致。来源表累计记录 232 个 Prologue 提交。上一份 `741bac5c7c` 包（2,104,551 字节）可按 Git blob `d450dbbe6841bcf81b521931fda4485f6eb3f30c` 取回。[构建记录](prologue-sdk-0.1.0-rc.4.tgz.provenance.json) · [来源历史](patch-history.json)
+
+## 上一份 · 官方 main `741bac5c7c`（2026-12-27，长结果先给模型看一次，整理时也不再只剩一个编号）
+
+`prologue-sdk-0.1.0-rc.4.tgz` 共 **2,104,551 字节**，SHA-256 为 `ceaf70971c5e2cf8c28a034b4d680a1f1c03e84bd44880fd55c62815b6933834`。官方提交为 `741bac5c7cc709749cd72883d1198c0918699757`，树为 `65b3e24e233639e361efbe9634c8f1b32030d22d`。用户于 2026-12-27 两次弹窗同意为「AI 读回长结果」再换这一次包（先是 #295，后加 #302）。相对 `7d4b471c12` 多两个首父提交：
+
+- [#295](https://github.com/molis-ai/molis-prologue/pull/295)：长结果换成「在哪份资源」以后，整理对话时仍给摘要留开头和结尾一小段，最多 1,200 字；一次只带最近 32 条。它不送上线、不进检查点，来源收回时跟着没了。
+- [#302](https://github.com/molis-ai/molis-prologue/pull/302)：刚回来的长结果先原样给模型看一次，等它接着走完一步才换成引用；放进去就不够写回答时照旧马上换。
+
+两份独立的官方 `git archive` 使用 Node 24.15.0 和 pnpm 11.9.0 离线构建，两份逐字节一致。来源表累计记录 230 个 Prologue 提交。上一份 `7d4b471c12` 包（2,102,149 字节）可按 Git blob `d828b34ef4f12884708ba9b33891986e0810e35f` 取回。[构建记录](prologue-sdk-0.1.0-rc.4.tgz.provenance.json) · [来源历史](patch-history.json)
+
+## 上一份 · 官方 main `7d4b471c12`（2026-12-26，新一轮拿的一定是这一轮的工具）
+
+`prologue-sdk-0.1.0-rc.4.tgz` 共 **2,102,149 字节**，SHA-256 为 `a915e55f810a5a012743dbb6473f70eb8cbcf96aa2568dc9c0144419950a0f1f`。官方提交为 `7d4b471c1288479b3d3eb5c5246bae51e1d9762b`，树为 `5a231acb5b8a8afed266386dbabf098afcfbef04`。用户于 2026-12-26 弹窗同意为平台能力收敛第二批再换这一次包。相对 `a89454233c` 多两个首父提交：
+
+- [#296](https://github.com/molis-ai/molis-prologue/pull/296)：一步说不清做没做成时，别的会话树开不了它；收了口马上开得了。
+- [#297](https://github.com/molis-ai/molis-prologue/pull/297)：打开会话时交来的工具不会丢，同一条会话正被别处打开也一样；先后两次，以后一次为准。以前一轮刚结束马上开下一轮，模型可能还拿着上一轮的工具，每叫一次都得到「已取消」。
+
+两份独立的官方 `git archive` 使用 Node 24.15.0 和 pnpm 11.9.0 离线构建，两份逐字节一致。来源表累计记录 228 个 Prologue 提交。上一份 `a89454233c` 包（2,100,908 字节）可按 Git blob `67b4a71fdd80b5b555e97a48d5bb87a65d3ffaa6` 取回。[构建记录](prologue-sdk-0.1.0-rc.4.tgz.provenance.json) · [来源历史](patch-history.json)
+
+## 上一份 · 官方 main `a89454233c`（2026-12-26，长任务里说过的话下一轮还在原处）
+
+`prologue-sdk-0.1.0-rc.4.tgz` 共 **2,100,908 字节**，SHA-256 为 `07787d0230716933149b73ffadc8a59266735acb98ea86530296dfe7dbc47b7a`。官方提交为 `a89454233c371a1b5cb8aa7a1e83cabc883c6cdc`，树为 `aed9f693eeb3965c6c376618cb45ceb036516cf2`。用户于 2026-12-26 同意 115-2A 查出的十处都修，同日定下截图可以给看得懂图的模型，中途收回资料时那一轮接着做、读过的一起拿掉，「平台查明」的新说法和没人用的读取口不改。相对 `654115d828` 多 7 个首父提交：
+
+- [#288](https://github.com/molis-ai/molis-prologue/pull/288)：App 可以点名只读的路径；一次回复做完的几处改动一起检查。
+- [#289](https://github.com/molis-ai/molis-prologue/pull/289)：整理上下文时，模型交回来的工具调用不再存成摘要；补话碰巧落在收补话的那一小段里，不再断掉那一轮；说不清做没做的写，不再挡着那一轮结束，写照样停着等人说。
+- [#290](https://github.com/molis-ai/molis-prologue/pull/290)：命令失败、后台命令结束、从界面上读到的字、过了保存期或重启过的长结果，下一轮都还在原处、同样的字；等着的帮手只报一遍。长结果连同谁能看一起存，收回要存下来才算。
+- [#291](https://github.com/molis-ai/molis-prologue/pull/291)：原生应用可以只拿模型用的宿主，图片用一次性的引用交。
+- [#292](https://github.com/molis-ai/molis-prologue/pull/292)：派给不存在的角色时，App 的说明先出；驱动说来看的模型看得懂图，`surface-observe` 的截图就给它看。
+- [#293](https://github.com/molis-ai/molis-prologue/pull/293)：起了名字挂给一轮的资料中途收回，那一轮接着做，从下一次请求起没有它；没起名字的照旧停下。
+- [#294](https://github.com/molis-ai/molis-prologue/pull/294)：App 的工具可以说清读自哪份资料（`readFrom`），那份收回以后，读过的几段一起拿掉。整份过了保存期或重启后没了的长结果，也还记得来自哪份资料。
+
+两份独立的官方 `git archive` 使用 Node 24.15.0 和 pnpm 11.9.0 离线构建，两份逐字节一致。来源表累计记录 226 个 Prologue 提交。上一份 `654115d828` 包（2,082,228 字节）可按 Git blob `14e6f3f9151a30cead5245caa0038cd827f2e4d6` 取回。[构建记录](prologue-sdk-0.1.0-rc.4.tgz.provenance.json) · [来源历史](patch-history.json)
+
+## 上一份 · 官方 main `654115d828`（2026-12-25，子任务、等待、晚到的结果和用量各收成一条）
 
 `prologue-sdk-0.1.0-rc.4.tgz` 共 **2,082,228 字节**，SHA-256 为 `da607ce5770d6b2d1ac3f19af9ba3d1a26dbb9b91302f7d7281ea43e6dbe30ef`。官方提交为 `654115d8280d1aefe64ec27f1a79730feb25c058`，树为 `2e0d3acefa0d9f61e3282798f0c1292571ef31b6`。用户于 2026-12-24 批准平台能力收敛的这一次换包，2026-12-25 同意给转写加「这一次用了多少」。相对 `b727b752fa` 多七个首父提交：
 

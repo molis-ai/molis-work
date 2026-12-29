@@ -1,6 +1,6 @@
 import type { HostAuthorizationAccess, HostProjects } from "./project-host-ports.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { ActionError, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, type ActionCallContext, type ActionProviderRegistration, assertCallerCurrent } from "@molis-ai/molis-work-contracts/platform/actions";
 import {
   capability, isExternalRuntimeClient, permissionScopeKey,
   type PermissionCaller, type PermissionScope, type UnifiedPermissionService,
@@ -10,11 +10,10 @@ import type { RuntimeIntegrationService } from "@molis-ai/molis-work-service-ins
 import { webManagementAuthenticated } from "@molis-ai/molis-work-host-base";
 import { clientSubjectKey, settingsPerson } from "./mcp-action-client.js";
 import { mcpErrors } from "./mcp-authority.js";
-import { recordGrantChanges } from "./observation-host.js";
 import type { PersonalAccessRequest } from "./personal-space.js";
 import { pluginPageRequest } from "./plugin-page-authority.js";
+import { responseAbortSignal, webEntryDoor, webEntryProvider } from "./web-entry-actions.js";
 import { readLocalWebBody, sendLocalWebJson, sendLocalWebRefusal, writeLocalJson } from "./web-http.js";
-import { settingsReader } from "./web-mcp-action-settings.js";
 import type { WebRequestContext } from "./web-routing.js";
 
 /** The person's three answers on the personal-space card (user 12-10): allow (lasting), this conversation only, don't allow (remembered). */
@@ -49,7 +48,7 @@ export function personalAccessAttention(host: Pick<HostAuthorizationAccess, "per
  * The card is taken once, after the request checks and before the first write: an answer to a card that is no longer waiting (answered,
  * expired, raced by a second press) or naming another conversation than the card's is refused and changes nothing.
  */
-export async function answerPersonalAccess(home: string, host: HostAuthorizationAccess, clientId: string, answer: PersonalAccessAnswer,
+export async function answerPersonalAccess(host: HostAuthorizationAccess, clientId: string, answer: PersonalAccessAnswer,
   conversationId: string | null, control: { beforeEffect(): void | Promise<void>; assertCurrent(): void }) {
   const service = host.permissions?.service, requests = host.permissions?.personalRequests;
   if (!service || !requests) throw new ActionError("actions.service_unavailable", "Personal access service unavailable", { text_key: "common.error.unavailable" });
@@ -72,10 +71,6 @@ export async function answerPersonalAccess(home: string, host: HostAuthorization
     requests.restore(request);
     throw error;
   }
-  recordGrantChanges(home, settingsReader(PERSONAL_SPACE_PROJECT_ID), [{
-    fact: "grants.mcp", change: answer === "deny" ? "revoked" : "granted",
-    project_id: PERSONAL_SPACE_PROJECT_ID, subjects: [{ kind: "action_client", id: clientId }], detail: { switch: "client:use", answer },
-  }]);
   return { client_id: clientId, answer };
 }
 
@@ -96,7 +91,7 @@ export async function handlePersonalAccessHttp(request: IncomingMessage, respons
       || (answer === "conversation" && typeof conversationId !== "string")) {
       throw mcpErrors.grant_invalid("Invalid personal access decision", { key: "common.error.invalid" });
     }
-    sendLocalWebJson(response, 200, await answerPersonalAccess(homeDirectory, host, clientId, answer as PersonalAccessAnswer,
+    sendLocalWebJson(response, 200, await answerPersonalAccess(host, clientId, answer as PersonalAccessAnswer,
       typeof conversationId === "string" ? conversationId : null, control));
   } catch (error) {
     sendLocalWebRefusal(response, error);
@@ -158,6 +153,8 @@ export async function readPersonalCrossSpaceSettings(
  * Turning off `enabled`, `all_projects`, or any project immediately triggers `onRevoked` (C-09).
  * All input fields are validated before the first write, and `beforeEffect()` is checked before every write
  * so mid-request session revocation or account switch halts all remaining toggles (`C-09`).
+ * What is taken away is written first and the switch itself is turned on last, so nothing is open on the way that is not asked for.
+ * `join` lets one project in, and that one only: with the switch off, what was ticked before does not come back with it.
  */
 export async function updatePersonalCrossSpaceSettings(
   service: UnifiedPermissionService,
@@ -202,6 +199,14 @@ export async function updatePersonalCrossSpaceSettings(
     singleToggle = { id, enabled: body.project_enabled };
   }
 
+  if (body.join !== undefined) {
+    const id = typeof body.join === "string" ? body.join.trim() : "";
+    if (!id || id === PERSONAL_SPACE_PROJECT_ID || id === "all" || Object.keys(body).length > 1) throw new ActionError("actions.input_invalid", "join names one project and comes alone", { text_key: "common.error.invalid" });
+    if (!knownIds.has(id)) throw new ActionError("actions.missing", "project to allow across spaces was not found", { text_key: "common.error.not-found" });
+    if ((await readPersonalCrossSpaceSettings(service, partitions)).enabled) singleToggle = { id, enabled: true };
+    else { desiredEnabled = true; desiredAllProjects = false; desiredProjects = new Set([id]); }
+  }
+
   const toggle = async (cap: string, enabled: boolean) => {
     beforeEffect?.();
     return service.patchToggle(caller, {
@@ -209,7 +214,7 @@ export async function updatePersonalCrossSpaceSettings(
     });
   };
 
-  if (desiredEnabled !== undefined) await toggle(capability.spaceCross, desiredEnabled);
+  if (desiredEnabled === false) await toggle(capability.spaceCross, false);
   if (desiredAllProjects !== undefined) await toggle(capability.spaceUse("all"), desiredAllProjects);
   if (desiredProjects !== undefined) {
     beforeEffect?.();
@@ -224,8 +229,57 @@ export async function updatePersonalCrossSpaceSettings(
     for (const id of desiredProjects) await toggle(capability.spaceUse(id), true);
   }
   if (singleToggle !== undefined) await toggle(capability.spaceUse(singleToggle.id), singleToggle.enabled);
+  if (desiredEnabled) await toggle(capability.spaceCross, true);
   beforeEffect?.();
   return readPersonalCrossSpaceSettings(service, partitions);
+}
+
+export const PERSONAL_ACCESS_SETTINGS_PROVIDER_ID = "system.personal-access";
+
+interface PersonalAccessSettingsEntry {
+  readonly service: UnifiedPermissionService;
+  readonly partitions: readonly { readonly project_id: string; readonly display_name: string }[];
+  readonly assertCurrent: () => void;
+}
+
+const personalAccessDoor = webEntryDoor<PersonalAccessSettingsEntry>("personal-access");
+
+export const personalAccessSettingsActions = {
+  setCrossSpace: personalAccessDoor.define({
+    capability_id: "personal_access.cross_space.set",
+    title: "Update personal cross-space access settings",
+    description: "Update the Personal Space cross-space switch and allowed projects in UnifiedPermissionService.",
+    scope: "home",
+    effect: "local_write",
+    input_schema: {
+      type: "object",
+      properties: {
+        enabled: { type: "boolean" },
+        all_projects: { type: "boolean" },
+        project_ids: { type: "array", items: { type: "string" } },
+        project_id: { type: "string" },
+        project_enabled: { type: "boolean" },
+        join: { type: "string" },
+      },
+    },
+  }, async (entry, input, caller) => {
+    const check = () => {
+      assertCallerCurrent(caller);
+      entry.assertCurrent();
+    };
+    check();
+    await caller.beforeEffect();
+    return updatePersonalCrossSpaceSettings(entry.service, entry.partitions, input as Record<string, unknown>, check);
+  }),
+};
+
+export function personalAccessSettingsProvider(): ActionProviderRegistration {
+  return webEntryProvider(
+    PERSONAL_ACCESS_SETTINGS_PROVIDER_ID,
+    "跨空间权限",
+    Object.values(personalAccessSettingsActions),
+    { owner: "workbench", key: "workbench.provider.personal-access" },
+  );
 }
 
 /**
@@ -255,7 +309,13 @@ export async function handlePersonalCrossSpaceHttp(context: WebRequestContext): 
     if (request.method === "POST") {
       const body = await readLocalWebBody(request);
       control.assertCurrent();
-      const state = await updatePersonalCrossSpaceSettings(service, partitions, body, () => control.assertCurrent());
+      const state = await personalAccessDoor.invoke({
+        host,
+        request,
+        entry: { service, partitions, assertCurrent: control.assertCurrent },
+        signal: responseAbortSignal(response),
+        assertCurrent: control.assertCurrent,
+      }, personalAccessSettingsActions.setCrossSpace.definition, body as { enabled?: boolean; all_projects?: boolean; project_ids?: string[]; project_id?: string; project_enabled?: boolean });
       control.assertCurrent();
       sendLocalWebJson(response, 200, state);
       return true;
@@ -263,6 +323,8 @@ export async function handlePersonalCrossSpaceHttp(context: WebRequestContext): 
     writeLocalJson(response, 405, { error: "Method not allowed" });
   } catch (error) {
     if (!response.destroyed) sendLocalWebRefusal(response, error);
+  } finally {
+    control.dispose();
   }
   return true;
 }

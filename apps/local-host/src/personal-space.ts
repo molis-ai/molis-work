@@ -7,7 +7,7 @@ import type { PluginOwnerFilesDeclaration } from "@molis-ai/molis-work-contracts
 import { homeBinding, readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import { canReachPersonalSpaceAsset, type PersonalSpaceAssetMode } from "@molis-ai/molis-work-service-permissions";
 import { createAtomicFileDocument, ensureOwnerFilesBase, ensureStorageSpace } from "@molis-ai/molis-work-storage";
-import { attentionChanged } from "./attention-reader.js";
+import { attentionChanged } from "@molis-ai/molis-work-service-attention";
 import { syncDocumentFiles } from "./sync-owner-connections.js";
 
 /**
@@ -21,6 +21,9 @@ export const personalSpaceTitle = (locale?: string | null) => readWorkbenchText(
 export function isPersonalSpace(project: { project_id: string }): boolean {
   return project.project_id === PERSONAL_SPACE_PROJECT_ID;
 }
+
+/** What a space is called for a person: the personal space in their language, a project by the name they gave it. */
+export const spaceName = (space: { readonly project_id: string; readonly display_name: string }): string => isPersonalSpace(space) ? personalSpaceTitle() : space.display_name;
 
 export { PERSONAL_SPACE_PROJECT_ID };
 

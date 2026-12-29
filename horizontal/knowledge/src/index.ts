@@ -78,12 +78,12 @@ import { knowledgeCardSource, type KnowledgeSource, type KnowledgeSourceState } 
 import { afterLines, grepLines, lineAt, lineStarts, outlineOf, rangeOf, RELATED_POOL, relatedCards, relatedFirst } from "./text.js";
 
 export { knowledgeErrors, knowledgeReader, knowledgeRef, namedSubject, namedSubjects, RoundBudget, type KnowledgeAccess, type KnowledgeErrorCode } from "./context.js";
-export { aiReadingAuthority } from "./ai-reading.js";
+export { aiReadingAuthority, isKept, isOrPart } from "./ai-reading.js";
 export { grepLines, lineAt, lineStarts, outlineOf, rangeOf, PLAIN_SECTION_CHARS } from "./text.js";
 export { KnowledgeCards, KnowledgeOrganizer, knowledgeCatalog, knowledgeCutPieces, ORGANIZE_TEXT_CHARS, OUTLINE_MIN_CHARS, cardFor, cardOrganized, cardSeen, draftInput,
   type KnowledgeCatalogSnapshot, type KnowledgeDraft, type KnowledgeDraftInput, type KnowledgeOrganizerOptions, type KnowledgePiece, type KnowledgeWriter, type KnowledgeSource, type KnowledgeSourceState, contentRevision, knowledgeCardSource } from "./organize.js";
 export { pathPattern, nameMatches, type PathPattern } from "./glob.js";
-export { KNOWLEDGE_HOME_TABLES, openKnowledgeCards } from "./cards-store.js";
+export { excludedKnowledgeCards, KNOWLEDGE_HOME_TABLES, openKnowledgeCards, type ExcludedKnowledgeCard } from "./cards-store.js";
 
 export interface KnowledgeServiceOptions {
   /** Current owner state of this bounded selection, checked with the original caller; no status is cached as authority. */
@@ -436,7 +436,7 @@ async function assertSubjectActive(deps: SourceReaderDeps, access: KnowledgeAcce
   assertGivenToAi(card);
   if (!deps.sourceState) return;
   const state = await deps.sourceState(access, subject, card ? knowledgeCardSource(card) : undefined, views);
-  if (state !== undefined && state !== "active") throw knowledgeErrors.unreadable("Knowledge source is not confirmed active", { key: "workbench.knowledge.error.inactive" });
+  if (state !== undefined && state !== "active") throw knowledgeErrors.unreadable("Knowledge source is not confirmed active", { key: "workbench.knowledge.error.inactive" }, { state });
 }
 
 async function isKindReadable(deps: Pick<SourceReaderDeps, "discoverViews">, caller: ActionCallContext, access: KnowledgeAccess, subject: ActionSubject): Promise<boolean> {
@@ -520,7 +520,7 @@ async function workspaceReader(access: KnowledgeAccess, origin: Origin, target: 
   if (!folders.length) throw knowledgeErrors.unreadable("No matching workspace directory", {
     key: workspaceId === undefined ? "workbench.knowledge.error.directory-required" : "workbench.knowledge.error.directory-detached",
   });
-  return { folders, invoke: (input: { workspace_id: string; path: readonly string[]; kind: "directory" | "text" }) => access.client.invoke(caller, files, input) as Promise<WorkspaceFileResult> };
+  return { folders, invoke: (input: { workspace_id: string; path: readonly string[]; kind: "directory" | "words" }) => access.client.invoke(caller, files, input) as Promise<WorkspaceFileResult> };
 }
 
 /** Files whose path matches the pattern, walking only folders that could hold a match. */
@@ -566,9 +566,9 @@ async function workspaceFile(access: KnowledgeAccess, subject: ActionSubject, or
   const named = parseWorkspaceFileSubjectId(subject.id);
   if (!named) throw knowledgeErrors.invalid("Invalid workspace file reference", { key: "common.error.invalid" });
   const { invoke, folders } = await workspaceReader(access, origin, named, subject);
-  const read = await invoke({ workspace_id: folders[0]!.workspace_id, path: named.path, kind: "text" });
+  const read = await invoke({ workspace_id: folders[0]!.workspace_id, path: named.path, kind: "words" });
   if (read.outcome !== "text") throw knowledgeErrors.unreadable(`Workspace text read returned ${read.outcome}`, { key: NOT_TEXT[read.outcome] });
-  return { subject, revision: read.fingerprint, title: named.path.join("/"), content: read.text, truncated: false, next_cursor: null };
+  return { subject, revision: read.fingerprint, title: named.path.join("/"), content: read.text, truncated: read.truncated === true, next_cursor: null };
 }
 
 /** What the model is shown: the question and each piece's section tree by number, headings and notes only. */

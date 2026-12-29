@@ -7,6 +7,7 @@ import { join } from "node:path";
 import test from "node:test";
 import {
   descriptionFromSummary,
+  keepProjectLine,
   markProjectOpened,
   PROJECT_ARRIVAL_RELATIVE_PATH,
   pruneProjectArrival,
@@ -27,7 +28,7 @@ const LONE_HALF = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC0
 
 test("a Home that has never opened a project remembers nothing", () => {
   withHome(home => {
-    assert.deepEqual(readProjectArrival(home), { schema_version: 1, last_project_id: null, projects: {} });
+    assert.deepEqual(readProjectArrival(home), { schema_version: 1, last_project_id: null, language: null, projects: {} });
   });
 });
 
@@ -37,8 +38,8 @@ test("opening a project stamps it and makes it the one to preselect", () => {
     markProjectOpened(home, "b", at("2026-10-01T09:00:00Z"));
     const state = readProjectArrival(home);
     assert.equal(state.last_project_id, "b");
-    assert.deepEqual(state.projects.a, { last_opened_at: "2026-10-01T08:00:00.000Z", description: null });
-    assert.deepEqual(state.projects.b, { last_opened_at: "2026-10-01T09:00:00.000Z", description: null });
+    assert.deepEqual(state.projects.a, { last_opened_at: "2026-10-01T08:00:00.000Z", description: null, line: null });
+    assert.deepEqual(state.projects.b, { last_opened_at: "2026-10-01T09:00:00.000Z", description: null, line: null });
     markProjectOpened(home, "a", at("2026-10-01T10:00:00Z"));
     assert.equal(readProjectArrival(home).last_project_id, "a");
   });
@@ -62,7 +63,7 @@ test("the introduction a person accepted survives later visits whole without sil
   withHome(home => {
     setProjectDescription(home, "a", "  把发布流程梳理清楚。  ");
     markProjectOpened(home, "a", at("2026-10-01T08:00:00Z"));
-    assert.deepEqual(readProjectArrival(home).projects.a, { last_opened_at: "2026-10-01T08:00:00.000Z", description: "把发布流程梳理清楚。" });
+    assert.deepEqual(readProjectArrival(home).projects.a, { last_opened_at: "2026-10-01T08:00:00.000Z", description: "把发布流程梳理清楚。", line: null });
     const longDescription = "长".repeat(400);
     setProjectDescription(home, "a", longDescription);
     assert.equal(readProjectArrival(home).projects.a?.description, longDescription);
@@ -99,6 +100,28 @@ test("a summary becomes one sentence: its first paragraph, without headings or e
   assert.equal(descriptionFromSummary(""), null);
   const longParagraph = "字".repeat(500);
   assert.equal(descriptionFromSummary(longParagraph), longParagraph);
+});
+
+const kept = (extra = {}) => ({ read_at: "2026-10-01T08:00:00.000Z", waiting: 1, yours: 1, past: null, rows: [], now: { title: "确认入场指引", subjects: [{ kind: "note", id: "n1" }], reason: { code: "asked" as const, who: "编辑", since: "2026-10-01T07:00:00.000Z" }, open: null }, ...extra });
+
+test("a project's line of matters is kept beside its visit, written once while it reads the same, and one that is damaged reads as none", () => {
+  withHome(home => {
+    const file = join(home, PROJECT_ARRIVAL_RELATIVE_PATH);
+    markProjectOpened(home, "a", at("2026-10-01T08:00:00Z"));
+    keepProjectLine(home, "a", kept());
+    assert.deepEqual(readProjectArrival(home).projects.a, { last_opened_at: "2026-10-01T08:00:00.000Z", description: null, line: kept() });
+    const written = readFileSync(file, "utf8");
+    keepProjectLine(home, "a", kept({ read_at: "2026-10-01T09:00:00.000Z" }));
+    assert.equal(readFileSync(file, "utf8"), written, "only the time of reading differs, so nothing is written");
+    keepProjectLine(home, "a", kept({ waiting: 2 }));
+    markProjectOpened(home, "a", at("2026-10-01T10:00:00Z"));
+    assert.equal(readProjectArrival(home).projects.a?.line?.waiting, 2, "a visit keeps the line");
+    for (const line of [{}, { ...kept(), rows: "x" }, { ...kept(), now: { title: "没有理由" } }, { ...kept(), read_at: "昨天" }]) {
+      writeFileSync(file, JSON.stringify({ schema_version: 1, last_project_id: "a", language: "xx-none", projects: { a: { last_opened_at: "2026-10-01T10:00:00.000Z", description: "一句", line } } }));
+      const state = readProjectArrival(home);
+      assert.deepEqual([state.projects.a?.line, state.projects.a?.description, state.language], [null, "一句", null]);
+    }
+  });
 });
 
 test("a project that is no longer in the catalog leaves no memory behind, not even the preselection", () => {
@@ -151,8 +174,8 @@ test("a file of this version with odd rows is tidied as it is read, and the next
     writeFileSync(file, JSON.stringify({ schema_version: 1, last_project_id: 7, projects: { ok: { last_opened_at: "2026-10-01T08:00:00Z", description: " 一句 " }, bad: { last_opened_at: "yesterday", description: 3 }, worse: "x" } }));
     const state = readProjectArrival(home);
     assert.equal(state.last_project_id, null);
-    assert.deepEqual(state.projects.ok, { last_opened_at: "2026-10-01T08:00:00.000Z", description: "一句" });
-    assert.deepEqual(state.projects.bad, { last_opened_at: null, description: null });
+    assert.deepEqual(state.projects.ok, { last_opened_at: "2026-10-01T08:00:00.000Z", description: "一句", line: null });
+    assert.deepEqual(state.projects.bad, { last_opened_at: null, description: null, line: null });
     assert.equal("worse" in state.projects, false);
     markProjectOpened(home, "c", at("2026-10-01T09:00:00Z"));
     assert.equal(JSON.parse(readFileSync(file, "utf8")).last_project_id, "c");

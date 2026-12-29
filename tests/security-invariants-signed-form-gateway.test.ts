@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { dirname } from "node:path";
 import test, { type TestContext } from "node:test";
-import { pluginInstallActions, pluginInstallRecords, readPartitionPrivateValues } from "@molis-ai/molis-work-app-local-host";
+import { pluginInstallActions, pluginInstallRecords, readPartitionPrivateValues } from "@molis-ai/molis-work-app-local-host/testing";
 import { PLUGIN_PACKAGE_FILES } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { deferred, serveHomeRuntime } from "./fixtures/home-runtime.js";

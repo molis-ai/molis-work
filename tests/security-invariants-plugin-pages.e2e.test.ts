@@ -6,7 +6,7 @@ import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/a
 import { PLUGIN_PACKAGE_FILES } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { pluginSubjectKey } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
-import { molisWorkHostProjectReference, openProjectVersionStores, PLUGIN_INSTALL_PERMISSIONS, pluginInstallActions } from "@molis-ai/molis-work-app-local-host";
+import { molisWorkHostProjectReference, openProjectVersionStores, PLUGIN_INSTALL_PERMISSIONS, pluginInstallActions } from "@molis-ai/molis-work-app-local-host/testing";
 import { createProject } from "@molis-ai/molis-work-test-kit/local-host-http";
 import test from "node:test";
 import { pinnedArtifact } from "./fixtures/artifacts.js";
@@ -252,7 +252,7 @@ test("SYS-15-F1 SYS-15-F2 BLIND-07 desktop search releases only the file selecte
     await browser.command("Input.dispatchMouseEvent", { type: "mouseReleased", ...name, button: "left", clickCount: 1 }, browser.sessionId);
   }
   assert.equal(await browser.evaluate("landed"), 1, "one press reached the name in the list");
-  await browser.waitFor("document.querySelector('[data-native-file-picker] [role=status]').textContent === '刚移动过，请再点一次'");
+  await browser.waitFor("document.querySelector('[data-native-file-picker] [role=status]').textContent === '位置刚发生变化，请重新点击。'");
   assert.equal(await browser.evaluate("nativeCalls.filter(call=>call.name==='platform_read_selected_file').length"), 0, "a press just as the list comes up does not read bytes");
   const refusedAt = await browser.evaluate<number>("performance.now()");
   await browser.waitFor(`performance.now() > ${refusedAt} + ${STEADY_MS + 100}`);
@@ -709,7 +709,7 @@ test("SEC: C-09 C-10 C-11 S-15 S-47 frameAssets.readBlock enforces artifacts:rea
     ...pinnedArtifact("Secret frame artifact", undefined, "1"),
     project_id: projectId, actor_id: "security-test", artifact_id: "sec-artifact", version: 1,
     artifact_type_id: "example.note", schema_version: 1,
-    producer: { plugin_id: "44ae035b-b4ac-4d0d-9e1f-54cb341b930f", binding_signature: "fixture" },
+    producer: { plugin_id: "44ae035b-b4ac-4d0d-9e1f-54cb341b930f" },
     payload: { text: "Top secret artifact body" }, metadata: {},
   });
   const feed = createLocalFeedApplication(browser.store.db);

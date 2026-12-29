@@ -40,10 +40,11 @@ import {
   PLUGIN_INSTALL_PERMISSIONS,
   pluginInstallActions,
   PluginPackageStore,
-} from "@molis-ai/molis-work-app-local-host";
+} from "@molis-ai/molis-work-app-local-host/testing";
 import { partitionRoot } from "@molis-ai/molis-work-module-projects";
 import {
   PLUGIN_STUDIO_AGENT_OWNER,
+  PLUGIN_STUDIO_PERMISSIONS,
   PLUGIN_STUDIO_STANDARDS_PROMPT_ID,
   PLUGIN_STUDIO_PROVIDER_ID,
   pluginStudioActions,
@@ -207,7 +208,7 @@ function homePersonCaller(): ActionCallContext {
     project_id: null,
     audience: "user",
     principal: simulatedPrincipal("user"),
-    permissions: [],
+    permissions: [...PLUGIN_STUDIO_PERMISSIONS],
     locale: "en",
   };
 }
@@ -218,7 +219,7 @@ function homeNonHumanCaller(audience: Exclude<ActionAudience, "user">): ActionCa
     project_id: null,
     audience,
     principal: simulatedPrincipal(audience, `${audience}:probe`),
-    permissions: [],
+    permissions: [...PLUGIN_STUDIO_PERMISSIONS],
     locale: "en",
   };
 }
@@ -448,6 +449,53 @@ test("SLIM-17 Plugin Studio renders workbench surface, enforces C-05 Advanced Se
   assert.ok(!JSON.stringify(receipts()).includes(end));
 });
 
+test("Studio distinguishes drafts with the same title when selecting and confirming a deletion", { timeout: 90_000 }, async t => {
+  const browser = await openGoalBrowser(t, true, undefined, null, undefined, undefined, { chrome });
+  if (!browser) return;
+  const { projectId, localHost } = browser;
+  assert.ok(projectId && localHost);
+  await browser.setViewport(1440, 960);
+  const frame = await pluginFrameBrowser(t, browser, BUILDER_PLUGIN_ID);
+  await browser.navigate(() => browser.command("Page.navigate", { url: `${browser.origin}/projects/${projectId}/?openPlugin=${BUILDER_PLUGIN_ID}` }, browser.sessionId));
+  await frame.waitFor("document.querySelector('[data-studio-empty-drafts]')?.checkVisibility()", WAIT_MS);
+  const title = "Studio Notes";
+  const create = async (count: number) => {
+    await frame.click("[data-studio-new-title]");
+    await frame.frameCommand("Input.insertText", { text: title });
+    await frame.click("[data-studio-create]");
+    await frame.waitFor(`document.querySelectorAll('[data-studio-draft-row]').length === ${count} && !document.querySelector('[data-studio-delete]').disabled`, WAIT_MS);
+    return frame.evaluate<string>("document.querySelector('[data-studio-uuid]').textContent");
+  };
+  const rows = () => frame.evaluate<string[]>("[...document.querySelectorAll('[data-studio-draft-row]')].map(row => row.innerText.trim())");
+  const first = await create(1);
+  assert.deepEqual(await rows(), [title]);
+  const second = await create(2);
+  assert.notEqual(first, second);
+  const labels = await rows();
+  const marker = (uuid: string) => first.slice(0, 8) === second.slice(0, 8) ? uuid : uuid.slice(0, 8);
+  for (const uuid of [first, second]) assert.equal(labels.filter(label => label.includes(title) && label.includes(marker(uuid))).length, 1);
+
+  const firstRow = labels.findIndex(label => label.includes(marker(first))) + 1;
+  await frame.click(`[data-studio-draft-row]:nth-child(${firstRow})`);
+  await frame.waitFor(`document.querySelector('[data-studio-title]').innerText.includes('${marker(first)}')`);
+  await frame.click(".as-extra summary");
+  const dialog = "[data-page-dialog=confirm][open]";
+  for (const action of ["button", "submit"]) {
+    await frame.click("[data-studio-delete]");
+    await frame.waitFor(`document.querySelector('${dialog}')?.checkVisibility()`);
+    const message = await frame.evaluate<string>(`document.querySelector('${dialog}').innerText`);
+    assert.ok(message.includes(title) && message.includes(marker(first)) && !message.includes(marker(second)));
+    await frame.click(`${dialog} button[type=${action}]`);
+    await frame.waitFor(`!document.querySelector('${dialog}')`);
+    if (action === "button") assert.deepEqual(await rows(), labels);
+  }
+  await frame.waitFor("document.querySelectorAll('[data-studio-draft-row]').length === 1");
+  assert.deepEqual(await rows(), [title]);
+  const { drafts } = await localHost.homeActionClient().invoke(homePersonCaller(),
+    { provider_id: PLUGIN_STUDIO_PROVIDER_ID, capability_id: "plugin_builder.drafts.list" }, {}) as { drafts: StudioDraft[] };
+  assert.deepEqual(drafts.map(draft => [draft.plugin_uuid, draft.title]), [[second, title]]);
+});
+
 test("SLIM-17 3b Studio UI builds, runs live srcdoc sandbox_preview, resets (C-09), then installs via real Studio package button & install sheet", { timeout: 120_000 }, async t => {
   const browser = await openGoalBrowser(t, true, undefined, null, undefined, undefined, { chrome });
   if (!browser) return;
@@ -484,9 +532,12 @@ test("SLIM-17 3b Studio UI builds, runs live srcdoc sandbox_preview, resets (C-0
   await studioFrame.click(`[data-studio-draft-row="${draft.build_uuid}"]`);
   await studioFrame.waitFor(`document.querySelector('[data-studio-uuid]')?.textContent === ${JSON.stringify(draft.plugin_uuid)}`, WAIT_MS);
 
+  const primary = () => studioFrame.evaluate<string[]>(`[...document.querySelectorAll('[data-studio-detail] .mw-btn--primary')].filter(b => b.checkVisibility()).map(b => b.hasAttribute('data-studio-build') ? 'build' : b.hasAttribute('data-studio-preview') ? 'preview' : 'other')`);
+  assert.deepEqual(await primary(), ["build"]);
   await studioFrame.click("[data-studio-build]");
   await studioFrame.waitFor(`!document.querySelector('[data-studio-build]')?.disabled && !document.querySelector('[data-studio-feedback]')?.hidden`, WAIT_MS);
 
+  assert.deepEqual(await primary(), ["preview"]);
   await studioFrame.click("[data-studio-preview]");
   await studioFrame.waitFor(`Boolean(document.querySelector('[data-studio-open-preview]')?.dataset.previewUrl)`, WAIT_MS);
   const previewUrl = await studioFrame.evaluate<string>(`document.querySelector('[data-studio-open-preview]').dataset.previewUrl`);
@@ -538,6 +589,7 @@ test("SLIM-17 3b Studio UI builds, runs live srcdoc sandbox_preview, resets (C-0
   await browser.command("Page.bringToFront", {}, browser.sessionId);
 
   // 4. Reset sandbox from Studio UI button: C-09 immediately invalidates old preview_url & client_url (404).
+  await studioFrame.click(".as-extra > summary");
   await studioFrame.click("[data-studio-sandbox-reset]");
   await studioFrame.waitFor(`!document.querySelector('[data-studio-sandbox-reset]')?.disabled && document.querySelector('[data-studio-open-preview]')?.hidden === true`, WAIT_MS);
   assert.equal((await fetch(browser.origin + previewUrl)).status, 404, "C-09: preview_url immediately 404 after sandbox reset");

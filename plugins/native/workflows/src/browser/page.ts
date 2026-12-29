@@ -1,6 +1,6 @@
-import { afterPress, createFailureToast, pluginRequest, requiredQuery } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { afterPress, collectPages, createFailureToast, pluginRequest, requiredQuery } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type { RecurrenceEditor } from "@molis-ai/molis-work-plugin-sdk/recurrence-editor";
-import { icon, mountPluginStage, t } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { mountPluginStage, renderButton, renderPageHead, t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { SearchEntry } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { Page as Paged } from "@molis-ai/molis-work-contracts/platform/refresh";
 import type { UiPluginClientHost } from "@molis-ai/molis-work-contracts/platform/ui";
@@ -12,7 +12,7 @@ import type { RunItem, Workflow } from "../run.js";
 import type { WorkflowStep } from "../shape.js";
 import type { RunSummary, WorkflowSummary } from "../store.js";
 
-export interface WorkflowsHost extends Pick<UiPluginClientHost<HTMLElement, HTMLDialogElement>, "root" | "route" | "pluginRoute" | "pluginId" | "readRefusal" | "scope" | "onRefresh" | "showToast" | "openItem" | "openBeside" | "recordSelected" | "sendCard" | "grantCard" | "returns" | "reviews" | "invokeAction" | "actionAvailability"> {}
+export interface WorkflowsHost extends Pick<UiPluginClientHost<HTMLElement, HTMLDialogElement>, "bindDirectoryPage" | "root" | "route" | "pluginRoute" | "pluginId" | "readRefusal" | "scope" | "onRefresh" | "showToast" | "openItem" | "openBeside" | "recordSelected" | "sendCard" | "grantCard" | "returns" | "reviews" | "invokeAction" | "actionAvailability"> {}
 
 /** One object a person can pick, with whose it is and what its owner calls that kind. */
 export interface PickedObject { readonly owner: string; readonly group: string; readonly kind: string; readonly id: string; readonly title: string }
@@ -60,8 +60,11 @@ export interface Ui {
   roles: StepRoles | null;
   menu: Menu | null;
   query: string;
-  /** In the picker: the plugin or the object whose abilities are listed, or the page of what is not a plugin of this project. */
-  within: { readonly owner: string; readonly group: string; readonly object?: PickedObject; readonly more?: true } | null;
+  /** A plugin, an object or the list of other providers, and the search that led here. */
+  within: {
+    readonly owner: string; readonly group: string; readonly object?: PickedObject; readonly more?: true;
+    readonly back?: Pick<Ui, "within" | "query">;
+  } | null;
   /** The steps before the last change, for one press back. */
   undo: readonly WorkflowStep[] | null;
   /** Start was pressed on something unfinished: every step now says what it lacks. */
@@ -111,8 +114,7 @@ export function createPage(host: WorkflowsHost, root: HTMLElement): WorkflowsPag
   const request = pluginRequest(host, { readRefusal: true, fallback: () => t.text("workflows.error.request") });
   const listEl = required(root, "[data-wf-list]"), view = required(root, "[data-wf-view]");
   return { host, root, listEl, yes: required(root, "[data-wf-yes]"), space: required(root, "[data-wf-workspace]"), view, pop: required(root, "[data-wf-pop]"),
-    // A select brings no click: its list opens on the press.
-    settled: afterPress(target => (listEl.contains(target) || view.contains(target)) && target.nodeName !== "SELECT", host.scope.signal),
+    settled: afterPress(target => listEl.contains(target) || view.contains(target), host.scope.signal),
     api: (path, body) => request(body === undefined ? "GET" : "POST", "/workflows" + path, body), failure: createFailureToast(root, host.scope),
     ui: { list: [], listCursor: null, loaded: false, flow: null, gaps: {}, auto: null, asking: null, timing: false, ai: false, run: null, past: false, runs: [], runsCursor: null, abilities: null, sources: [], objects: null, rest: [], seeking: false, rules: null, roles: null,
       menu: null, query: "", within: null, undo: null, asked: false, folds: {}, opened: null, busy: false },
@@ -122,7 +124,7 @@ export function createPage(host: WorkflowsHost, root: HTMLElement): WorkflowsPag
 export function mountWorkflows(root: HTMLElement): void {
   mountPluginStage(root, { label: t.text("workflows.directory.name"), dataset: "workflows", body: `
     <div class="plugin-stage-list mw-stage-list mw-stage-tree wf-list" data-wf-list-pane>
-      <header class="plugin-stage-chrome"><button class="mw-btn mw-btn--ghost tree-create" type="button" data-wf="new">${icon("plus")}<span>${t("workflows.page.new")}</span></button></header>
+      ${renderPageHead({ directory: true, title: t.text("workflows.directory.name"), actions: renderButton({ label: t.text("workflows.page.new"), icon: "plus", variant: "primary", attrs: { "data-wf": "new" } }), more: { id: "wf-page-more", help: true } })}
       <div class="wf-yes" data-wf-yes hidden></div>
       <div data-wf-list aria-live="polite"><p class="wf-low mw-loading">${t("workflows.page.loading")}</p></div>
     </div>
@@ -132,12 +134,11 @@ export function mountWorkflows(root: HTMLElement): void {
 
 /** Every page of a list, for a picker that searches what it holds. */
 export async function everyPage<T, A extends Paged<T>>(page: WorkflowsPage, path: string): Promise<{ readonly items: T[]; readonly last: A }> {
-  const items: T[] = [];
-  let last: A, cursor: string | null = null;
-  do {
-    last = await page.api<A>(`${path}?page_size=1000${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`);
-    items.push(...last.items); cursor = last.next_cursor;
-  } while (cursor !== null);
+  let last!: A;
+  const items = await collectPages<T, A>(
+    cursor => page.api<A>(`${path}?page_size=1000${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`),
+    { onPage: answer => { last = answer; } },
+  );
   return { items, last };
 }
 

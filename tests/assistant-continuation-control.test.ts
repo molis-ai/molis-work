@@ -10,9 +10,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { createPrologueNodeAdapter, AgentHost, AgentReviewQueue } from "@molis-ai/molis-work-service-agent-host";
-import { ASSISTANT_STORE_BASELINE, AssistantService, AssistantStore, assistantServiceFor, closeAssistantService, ensureSystemAgentService, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
+import { ASSISTANT_STORE_BASELINE, AssistantService, AssistantStore, assistantServiceFor, closeAssistantService, ensureSystemAgentService, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host/testing";
 import { ASSISTANT_INSTALL_ID, ASSISTANT_PLUGIN_ID, type AssistantSendResult, type AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { AgentBoardCell, AgentContinuationStarter } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
+import type { AgentRunRef, AgentSubagentView } from "@molis-ai/molis-work-contracts/services/agent-host";
 
 import { setTimeout as delay } from "node:timers/promises";
 import { LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -162,6 +163,20 @@ test("a work that waits for what ends by itself goes on, and nobody is asked any
   assert.deepEqual([await look(file, { auto: false }), await look({ kind: "pending", ref: "q" }), await look({ kind: "external", ref: "molis.connector-setup" })], [theirs, theirs, theirs]);
 });
 
+test("ending an interrupted round ends the helpers cut off with it, and leaves the one that only waits for an answer", async t => {
+  const store = new AssistantStore(new DatabaseSync(":memory:")), work = store.create({ actor_id: "web-user", title: "收尾", scope: "board", origin: null, project_ref: { project_id: "board", storage_key: "memory:project" } });
+  store.update("web-user", work.work_id, null, { session_id: "s" }, false);
+  store.addRound(work.work_id, { run_id: "r", text: "收尾", materials: [], context: null, started_at: work.created_at });
+  const closed: string[] = [], run = { version: 1, live: false, waiting: 0, can_close: true, blockers: [], operations: [] };
+  const recovery = { close: async (_session: object, id: string) => { closed.push(id); }, inspect: async () => ({ session_id: "s", blockers: [], runs: [{ ...run, run_id: "r" },
+    { ...run, run_id: "cut-off", subagent: { subagent_id: "a" } }, { ...run, run_id: "asks", can_answer: true, subagent: { subagent_id: "b", asks_parent: true } }] }) };
+  const service = new AssistantService(store, { personalSpace, host: async () => ({ adapter: () => ({ recovery }) }) as never, authority: async () => { throw new Error("not reached"); } }, "web-user");
+  t.after(() => service.close());
+  service.read = (async () => undefined) as never;
+  await service.closeInterrupted(work.work_id, { run_id: "r", version: 1 });
+  assert.deepEqual(closed, ["cut-off", "r"]);
+});
+
 test("PWA-134: a final answer delivered before Pause reaches the executor leaves no round to resume", { timeout: 60_000 }, async t => {
   const home = await openTestHome(t);
   const system = ensureSystemAgentService(home.host, home.home);
@@ -202,6 +217,54 @@ test("PWA-134: an open round still awaiting input or review has not paused, but 
   const shown = service.reads.publicWork(held, await service.continuations.state(held, "completed"));
   assert.equal(shown.state, "paused");
   assert.equal(shown.pending_control, undefined);
+});
+
+test("PWA-134: failed pause or pre-dispatch stop rolls back continuation_hold unless concurrently changed", async t => {
+  const { service, store } = await scheduledAssistant(t);
+  const work = store.create({ actor_id: "user", title: "Live pause retry", scope: personalPartition.project_id, project_ref: personalPartition, origin: null });
+  const host = await (Reflect.get(service, "ports") as { host(): Promise<AgentHost> }).host();
+  const adapter = host.adapter("prologue");
+  const session = await adapter.createSession({ project_id: "assistant-personal", plugin_id: "system.assistant", actor_id: "user", install_id: "assistant", title: work.title });
+  const run = { session_id: session.session_id, run_id: "live-run" };
+  store.update("user", work.work_id, null, { session_id: run.session_id });
+  t.mock.method(service.reads, "latestRun", async () => ({ ref: run, phase: "running" }));
+
+  // 1. Transient pause failure while the run is still open must clear continuation_hold so Pause can be retried.
+  let pauseAttempts = 0;
+  t.mock.method(adapter, "read", async () => ({ ref: run, phase: "running" }));
+  t.mock.method(adapter, "control", async (_ref: unknown, action: { kind: string }) => {
+    if (action.kind === "pause") {
+      pauseAttempts += 1;
+      if (pauseAttempts === 1) throw new Error("transient runtime error");
+    }
+  });
+  await assert.rejects(service.control(work.work_id, { kind: "pause" }), { message: "transient runtime error" });
+  const afterFailedPause = store.get("user", work.work_id);
+  assert.equal(afterFailedPause.continuation_hold, undefined);
+  assert.equal(service.reads.publicWork(afterFailedPause, "running").pending_control, undefined);
+
+  // Retrying Pause now succeeds and records the pause hold.
+  await service.control(work.work_id, { kind: "pause" });
+  assert.equal(store.get("user", work.work_id).continuation_hold, "paused");
+  assert.equal(service.reads.publicWork(store.get("user", work.work_id), "running").pending_control, "pausing");
+
+  // 2. Pre-dispatch stop failure rolls back continuation_hold to its previous value ("paused").
+  t.mock.method(service.delegations, "hold", async () => { throw new Error("hold failed before dispatch"); });
+  await assert.rejects(service.control(work.work_id, { kind: "stop" }), { message: "hold failed before dispatch" });
+  assert.equal(store.get("user", work.work_id).continuation_hold, "paused");
+
+  // 3. If continuation_hold changed concurrently during a failed pause, rollback must not clobber the newer hold.
+  const work2 = store.create({ actor_id: "user", title: "Concurrent hold change", scope: personalPartition.project_id, project_ref: personalPartition, origin: null });
+  const session2 = await adapter.createSession({ project_id: "assistant-personal", plugin_id: "system.assistant", actor_id: "user", install_id: "assistant", title: work2.title });
+  const run2 = { session_id: session2.session_id, run_id: "live-run-2" };
+  store.update("user", work2.work_id, null, { session_id: run2.session_id });
+  t.mock.method(service.reads, "latestRun", async () => ({ ref: run2, phase: "running" }));
+  t.mock.method(adapter, "control", async () => {
+    store.update("user", work2.work_id, null, { continuation_hold: "stopped" }, false);
+    throw new Error("pause lost race");
+  });
+  await assert.rejects(service.control(work2.work_id, { kind: "pause" }), { message: "pause lost race" });
+  assert.equal(store.get("user", work2.work_id).continuation_hold, "stopped");
 });
 
 test("ASC-18: rejecting controls on an idle work changes neither its stored choice nor its setup requests", async () => {
@@ -321,7 +384,7 @@ test("ASC-36: explicit keep-connections stops and withdraws business without can
   try {
     for (const keep of [true, false]) {
       const work = store.create({ actor_id: "user", title: "Waiting connection", scope: personalPartition.project_id, project_ref: personalPartition, origin: null }); workId = work.work_id;
-      const session = await adapter.createSession({ project_id: "assistant-personal", plugin_id: "system.assistant", actor_id: "user", install_id: "assistant",
+      const session = await adapter.createSession({ project_id: personalPartition.project_id, plugin_id: ASSISTANT_PLUGIN_ID, actor_id: "user", install_id: ASSISTANT_INSTALL_ID,
         title: work.title });
       store.update("user", workId, null, { session_id: session.session_id }); events.length = 0;
       const stopped = await service.control(workId, { kind: "stop", ...(keep ? { keep_connections: true } : {}) });
@@ -529,4 +592,81 @@ test("D-13 / AST-29: revoking a space from Personal Space cross-space switch gov
   const round2ToolPayload = JSON.parse(toolResults[2]!) as { messages: Array<{ content: unknown }> };
   const round2LastTool = JSON.stringify(round2ToolPayload.messages.at(-1));
   assert.ok(!round2LastTool.includes(aTitle) && !round2LastTool.includes(bTitle), "C-09: space:cross off yields no other project rows");
+});
+
+test("P1-11: stopping a work skips recovered reconcile-required SDK helpers without SUBAGENT_NOT_RUNNING or sticking in ending, while keeping strict confirmation for live helpers", async t => {
+  const home = await mkdtemp(join(tmpdir(), "assistant-stop-reconcile-"));
+  const queue = new AgentReviewQueue({ permissions: testPermissionService() }), host = new AgentHost({ prompts: declaredPrompts, reviews: queue });
+  const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "io.molis.stop-reconcile", appVersion: "1.0.0" }, storageRoot: home, reviewQueue: queue,
+    modelConfiguration: async () => null, resolveCredential: () => null });
+  host.register(adapter);
+  const db = new DatabaseSync(":memory:"), store = new AssistantStore(db);
+  const service = new AssistantService(store, { personalSpace, host: async () => host, authority: async () => { throw new Error("No round should start"); } }, "user");
+  t.after(async () => { service.close(); service.continuations.close(); await adapter.close(); db.close(); await rm(home, { recursive: true, force: true }); });
+  const makeHelper = (parentRun: AgentRunRef, id: string, extra: Partial<AgentSubagentView>): AgentSubagentView => ({
+    subagent_id: id,
+    parent_run: parentRun,
+    child_run: { session_id: `child-session-${id}`, run_id: `child-run-${id}` },
+    role_id: "helper",
+    execution: "read-only",
+    task: `task-${id}`,
+    state: "running",
+    result: null,
+    workspace_path: null,
+    ...extra,
+  });
+  const notRunningError = () => Object.assign(new Error("That recovered subagent has no live control; cancel cannot reach a remote action."), { code: "SUBAGENT_NOT_RUNNING" });
+
+  // 1. Stopping an unsettled work with a recovered reconcile-required helper skips it and stops live/queue-unconfirmed helpers cleanly.
+  const work = store.create({ actor_id: "user", title: "Recovered helper stop", scope: personalPartition.project_id, project_ref: personalPartition, origin: null });
+  const session = await adapter.createSession({ project_id: personalPartition.project_id, plugin_id: ASSISTANT_PLUGIN_ID, actor_id: "user", install_id: ASSISTANT_INSTALL_ID, title: work.title });
+  store.update("user", work.work_id, null, { session_id: session.session_id }, false);
+  const parentRun: AgentRunRef = { session_id: session.session_id, run_id: "parent-run-reconcile" };
+  const readSession = adapter.readSession.bind(adapter);
+  const runsBySession = new Map<string, AgentRunRef[]>([[session.session_id, [parentRun]]]);
+  t.mock.method(adapter, "readSession", async (ref: Parameters<typeof readSession>[0]) => {
+    const view = await readSession(ref);
+    const runs = runsBySession.get(ref.session_id);
+    return runs ? { ...view, runs } : view;
+  });
+  const subagents = adapter.subagents! as Required<Pick<NonNullable<typeof adapter.subagents>, "list" | "listForRuns" | "command">>;
+  const helpersByRun = new Map<string, AgentSubagentView[]>([[parentRun.run_id, [
+    makeHelper(parentRun, "helper-recovered", { state: "reconcile-required" }),
+    makeHelper(parentRun, "helper-live", { state: "running" }),
+    makeHelper(parentRun, "helper-unconfirmed-queue", { state: "reconcile-required", queue_unconfirmed: true }),
+  ]]]);
+  t.mock.method(subagents, "listForRuns", async (runs: readonly AgentRunRef[]) => runs.flatMap(run => helpersByRun.get(run.run_id) ?? []));
+  t.mock.method(subagents, "list", async (run: AgentRunRef) => helpersByRun.get(run.run_id) ?? []);
+  t.mock.method(service.reads, "latestRun", async (_host: AgentHost, w: { session_id: string | null }) =>
+    w.session_id === session.session_id ? { ref: parentRun, phase: "reconcile-required" as const, ended_at: new Date().toISOString(), activity: [] } : null);
+  const stopped: string[] = [];
+  t.mock.method(subagents, "command", async (_run: AgentRunRef, id: string, input: { child_run: AgentRunRef }) => {
+    if (id === "helper-recovered") throw notRunningError();
+    if (id === "helper-strict-not-applied") return { state: "not-applied" as const, reason: "subtask changed" };
+    if (id === "helper-strict-not-running") throw notRunningError();
+    stopped.push(id);
+    return { state: "applied" as const, run: input.child_run };
+  });
+  t.mock.method(service, "read", async () => ({ work: service.reads.publicWork(store.get("user", work.work_id), "stopped") }) as never);
+
+  await service.control(work.work_id, { kind: "stop" });
+  assert.deepEqual(stopped.sort(), ["helper-live", "helper-unconfirmed-queue"], "recovered reconcile-required helper is skipped while live and queue-unconfirmed helpers stop");
+  const endedGrant = (await host.workDelegations("prologue")!.list()).find(({ subject }) => subject.kind === "work" && subject.work.id === work.work_id);
+  assert.ok(endedGrant, "work delegation transition recorded");
+  assert.equal(endedGrant.lifecycle, "ended", "stopping finishes delegation instead of sticking in ending");
+  assert.equal(endedGrant.ended_reason, "stopped");
+
+  // 2. Regular user Stop preserves strict stop confirmation when a live helper returns not-applied or throws SUBAGENT_NOT_RUNNING.
+  for (const [id, expected] of [
+    ["helper-strict-not-applied", { code: "assistant.state", text_key: "common.conversation.unknown" }],
+    ["helper-strict-not-running", { code: "SUBAGENT_NOT_RUNNING" }],
+  ] as const) {
+    const strictWork = store.create({ actor_id: "user", title: `Strict ${id}`, scope: personalPartition.project_id, project_ref: personalPartition, origin: null });
+    const strictSession = await adapter.createSession({ project_id: personalPartition.project_id, plugin_id: ASSISTANT_PLUGIN_ID, actor_id: "user", install_id: ASSISTANT_INSTALL_ID, title: strictWork.title });
+    store.update("user", strictWork.work_id, null, { session_id: strictSession.session_id }, false);
+    const strictRun: AgentRunRef = { session_id: strictSession.session_id, run_id: `run-${id}` };
+    runsBySession.set(strictSession.session_id, [strictRun]);
+    helpersByRun.set(strictRun.run_id, [makeHelper(strictRun, id, { state: "running" })]);
+    await assert.rejects(service.control(strictWork.work_id, { kind: "stop" }), expected);
+  }
 });

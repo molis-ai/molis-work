@@ -1,9 +1,9 @@
 import type { InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import { sameCarriedRecord, type DeepReadonly, type PlacementExport, type PlacementRecord } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { PartitionPluginDatabaseDeclaration, PluginSyncDeclaration, PluginUiClient } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { PluginRequestWriter, PartitionPluginDatabaseDeclaration, PluginSyncDeclaration, PluginUiClient } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { SyncAggregateDefinition } from "@molis-ai/molis-work-contracts/platform/plugin-sync";
 import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
-import { arraySchema as array, defineErrorCodes, definePluginSyncErrors, finishMappedPage, isDecimal, isIsoTimestamp, isRecord, mergeUnseenItems, objectSchema as object, pageWindow, stampItems, syncAggregateDeclaration } from "@molis-ai/molis-work-plugin-sdk";
+import { madeOnce, arraySchema as array, defineErrorCodes, definePluginSyncErrors, finishMappedPage, isDecimal, isIsoTimestamp, isRecord, mergeUnseenItems, objectSchema as object, pageWindow, stampItems, syncAggregateDeclaration } from "@molis-ai/molis-work-plugin-sdk";
 import { exceedsCharacters } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { PPT_PLUGIN_ID, PPT_SUBJECT_KIND, type PptChart, type PptFixedDeck, type PptFixedSlide, type PptImage, type PptPicture, type PptRecord, type PptSlide, type PptSlideInput } from "./contract.js";
 import { DEFAULT_PAGE_SIZE } from "./outline-helpers.js";
@@ -88,7 +88,6 @@ const PPT_SCHEMA = `
     removed_at INTEGER NOT NULL,
     PRIMARY KEY (presentation_id, slide_id)
   );
-  CREATE TABLE presentation_copies (request_id TEXT PRIMARY KEY, version_uuid TEXT, target_id TEXT NOT NULL, created_at TEXT NOT NULL);
 `;
 /**
  * Each partition (the personal space or a project) has its own copy of this library (`<partition>/libraries/<plugin_uuid>.db`), so no row names
@@ -162,6 +161,7 @@ export interface PptSql {
   get(sql: string, parameters?: readonly PptSqlValue[]): Readonly<Record<string, unknown>> | null | undefined;
   all(sql: string, parameters?: readonly PptSqlValue[]): readonly Readonly<Record<string, unknown>>[];
   run(sql: string, parameters?: readonly PptSqlValue[]): { changes: number | bigint };
+  readonly requests: PluginRequestWriter;
 }
 
 /** Where the actions read and write: reads run on their own; a write waits for the call's authority. Each writing Store operation is already one transaction through the injected `atomically`; the Runtime adapter will bind the Store inside its one `database.transaction`. */
@@ -203,7 +203,7 @@ export class PptStore {
   }
 
   createOnce(title: string, requestId?: string): PptRecord {
-    return this.once(requestId && "create:" + requestId, null, () => this.create({ title }));
+    return this.once("create", requestId, { title }, () => this.create({ title }));
   }
 
   create(input: PptCreate): PptRecord {
@@ -340,9 +340,12 @@ export class PptStore {
     return this.db.run("DELETE FROM presentations WHERE id = ?", [id]).changes === 1;
   }
 
-  delete(id: string): void {
+  delete(id: string, discardVersion?: number): void {
     this.atomically(() => {
-      this.get(id);
+      const current = this.get(id);
+      if (discardVersion !== undefined && current.version !== discardVersion) {
+        throw pptErrors.conflict("Cannot discard a changed presentation", { key: "ppt.error.discard-changed" });
+      }
       this.remove(id);
       this.changed?.(id);
     });
@@ -392,8 +395,7 @@ export class PptStore {
 
   /** Placement and fixed-version copies get their own slide identities and one receipt per request. */
   copyDeck(content: PptFixedDeck, requestId?: string, versionUuid: string | null = null): PptRecord {
-    const key = requestId && (versionUuid ? "continue:" : "copy:") + requestId;
-    return this.once(key, versionUuid, () => {
+    return this.once(versionUuid ? "continue" : "copy", requestId, versionUuid && { version_uuid: versionUuid }, () => {
       const now = new Date().toISOString();
       const pictures = new Map<string, PptPicture>();
       const slides = content.slides.map(({ image, ...slide }, i): PptSlide => {
@@ -413,21 +415,11 @@ export class PptStore {
 
   /** A deck made from an outline another plugin hands over; one delivery makes one deck. */
   receive(requestId: string, title: string, slides: readonly PptSlideInput[]): PptRecord {
-    return this.once("receive:" + requestId, null, () => this.update(this.create({ title }).id, { slides }));
+    return this.once("receive", requestId, { title, slides }, () => this.update(this.create({ title }).id, { slides }));
   }
 
-  private once(key: string | undefined, versionUuid: string | null, create: () => PptRecord): PptRecord {
-    return this.atomically(() => {
-      if (!key) return create();
-      const prior = this.db.get("SELECT target_id, version_uuid FROM presentation_copies WHERE request_id = ?", [key]);
-      if (prior) {
-        if (prior.version_uuid !== versionUuid) throw pptErrors.conflict("Copy request already used for another presentation version", { key: "ppt.error.copy-conflict" });
-        return this.get(String(prior.target_id));
-      }
-      const copy = create();
-      this.db.run("INSERT INTO presentation_copies (request_id, version_uuid, target_id, created_at) VALUES (?, ?, ?, ?)", [key, versionUuid, copy.id, copy.updated_at]);
-      return copy;
-    });
+  private once(operation: string, key: string | undefined, input: unknown, make: () => PptRecord): PptRecord {
+    return this.atomically(() => madeOnce(this.db.requests, { operation, key, input }, make, id => this.get(id)));
   }
 
   /** The one cast from the SQL rows to this store's row shape: the columns are the schema's. */

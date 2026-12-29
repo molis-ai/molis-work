@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { openProjectVersionStores } from "@molis-ai/molis-work-app-local-host";
+import { openProjectVersionStores } from "@molis-ai/molis-work-app-local-host/testing";
 import { withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
 import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
 
@@ -87,7 +87,7 @@ test("QEA-06 retry results follow the actual files and selecting during import d
   const b = await openImport(t); if (!b) return;
   const good = join(b.homeDirectory, "good.txt"), large = join(b.homeDirectory, "large.txt"), invalid = join(b.homeDirectory, "invalid.txt"), added = join(b.homeDirectory, "added.txt");
   const whole = "x".repeat(6 * 1024 * 1024) + "\r\n  The final line.";
-  await Promise.all([writeFile(good, "First document."), writeFile(large, whole), writeFile(invalid, Buffer.from([0xff, 0xfe])), writeFile(added, "Added during the first import.")]);
+  await Promise.all([writeFile(good, "First document."), writeFile(large, whole), writeFile(invalid, Buffer.from([0x80, 0x81, 0xff])), writeFile(added, "Added during the first import.")]);
   // Hold a real request before dispatch, then release it to the normal Host. Only timing is controlled; persistence is real.
   await b.evaluate(`(() => {
     const original = window.molisWorkRequest; let held = false;
@@ -271,8 +271,8 @@ for (const rejected of [false, true]) test(`QEA-23 stopping after the current ${
   const b = await openImport(t); if (!b) return;
   const names = ["saved", "current", "remaining", "added"];
   const files = names.map(name => join(b.homeDirectory, `${name}.txt`));
-  // NUL survives the browser's UTF-8 decoder but makes the Host reject the text file as binary.
-  await Promise.all(files.map((file, index) => writeFile(file, rejected && index === 1 ? "\u0000binary" : `Document ${names[index]}.`)));
+  // A byte-order mark with nothing after it is a text file to the browser, and an empty document the Host refuses.
+  await Promise.all(files.map((file, index) => writeFile(file, rejected && index === 1 ? Buffer.from([0xff, 0xfe]) : `Document ${names[index]}.`)));
   // Hold the second actual success/refusal after the Host completes it. No fabricated result or store write.
   await b.evaluate(`(() => {
     const original = window.molisWorkRequest; window.__importCalls = 0;
@@ -397,6 +397,137 @@ test("knowledge editing retains newer drafts, punctuation in a keyword and the e
   assert.deepEqual(result.sent, [{ subject, title: "Saved" }, { subject, title: "Later", brief: "My new brief", keywords: ["ACME, Inc.;A、B", "税"] }]);
   assert.ok(result.readers.includes("transcoding-plugin"));
   assert.ok(result.readers.includes("assistant-personal-archive"));
+});
+
+test("project materials follow new imports from another entry point without replacing an open version", { timeout: 120_000 }, async t => {
+  const b = await openImport(t); if (!b) return;
+  await b.click("[data-knowledge-import-dialog] footer [data-knowledge-import-close]");
+  const list = "document.querySelector('[data-side-files-list]')";
+  const body = "document.querySelector('[data-side-files-body]')";
+  await b.waitFor(`${list}.getAttribute("aria-busy") !== "true"`);
+  const save = (content: string) => b.web.post(`/projects/${b.projectId}/api/artifacts/import`, {
+    source: "file", source_id: "meeting-minutes", filename: "参展安排.md", title: "参展安排", content,
+  });
+  const row = '[data-side-file] span[title="参展安排"]';
+  const id = `document.querySelector('${row}')?.closest('[data-side-file]').dataset.id`;
+  await save("从西门入场");
+  await b.waitFor(id);
+  assert.ok(await b.evaluate(`[...${list}.querySelectorAll(".side-files-folder")].some(folder => folder.textContent === "导入的文件")`));
+  const first = await b.evaluate<string>(id);
+  await b.click(row);
+  await b.waitFor(`${body}.innerText.includes('从西门入场')`);
+  await save("改从东门入场");
+  await b.waitFor(`${id} && ${id} !== ${JSON.stringify(first)}`);
+  assert.match(await b.evaluate<string>(`${body}.innerText`), /从西门入场/);
+  await b.click("[data-side-files-action=back]");
+  await b.click(row);
+  await b.waitFor(`${body}.innerText.includes('改从东门入场')`);
+  assert.doesNotMatch(await b.evaluate<string>(`${body}.innerText`), /从西门入场/);
+  assert.equal(await b.evaluate(`document.querySelectorAll('${row}').length`), 1);
+});
+
+test("a failed materials refresh survives a late empty search and retries with the current filter", { timeout: 120_000 }, async t => {
+  const b = await openImport(t); if (!b) return;
+  await b.click("[data-knowledge-import-dialog] footer [data-knowledge-import-close]");
+  const list = "document.querySelector('[data-side-files-list]')";
+  await b.waitFor(`${list}.getAttribute("aria-busy") !== "true"`);
+  await b.evaluate(`(() => {
+    const request = window.molisWorkRequest;
+    window.__refresh = { offline: true, failures: 0, searches: [] };
+    const state = window.__refresh;
+    window.molisWorkRequest = Object.assign(async (url, init) => {
+      const here = new URL(url, location.href);
+      if (state.offline && here.pathname.endsWith("/api/side/files/sources")) {
+        state.failures++;
+        throw Object.assign(new Error("source temporarily unavailable"), { status: 503 });
+      }
+      if (here.pathname.endsWith("/api/knowledge/search")) {
+        state.searches.push(here.searchParams.get("q"));
+        if (state.searches.length === 1) await new Promise(resolve => { state.release = resolve; });
+        return { cards: [] };
+      }
+      return request(url, init);
+    }, request);
+    const filter = document.querySelector("[data-side-files-filter]");
+    filter.value = "参展"; filter.dispatchEvent(new Event("input"));
+  })()`);
+  await b.waitFor("Boolean(window.__refresh.release)");
+  await b.web.post(`/projects/${b.projectId}/api/artifacts/import`, {
+    source: "file", source_id: "exhibition-list", filename: "参展名单.md", title: "参展名单", content: "周五布展",
+  });
+  await b.waitFor(`window.__refresh.failures > 0 && ${list}.getAttribute("aria-busy") === "false"`);
+  await b.evaluate("window.__refresh.release(); new Promise(resolve => requestAnimationFrame(() => resolve(true)))");
+  assert.ok(await b.evaluate(`Boolean(${list}.querySelector('[role="alert"]'))`), "source failure is still visible after search");
+  assert.deepEqual(await b.evaluate("window.__refresh.searches"), ["参展"]);
+  await b.evaluate("window.__refresh.offline = false");
+  await b.click("[data-side-files-list] button");
+  await b.waitFor(`${list}.querySelector('[data-side-file] span[title="参展名单"]') && window.__refresh.searches.length > 1`);
+  assert.equal(await b.evaluate(`document.querySelector('[data-side-files-filter]').value`), "参展");
+  assert.equal(await b.evaluate("window.__refresh.searches.at(-1)"), "参展");
+  assert.equal(await b.evaluate(`${list}.querySelector('[role="alert"]') === null`), true);
+});
+
+test("refreshing materials follows fresh cursors only through pages already expanded", { timeout: 120_000 }, async t => {
+  const b = await openImport(t); if (!b) return;
+  await b.click("[data-knowledge-import-dialog] footer [data-knowledge-import-close]");
+  const list = "document.querySelector('[data-side-files-list]')";
+  await b.waitFor(`${list}.getAttribute("aria-busy") !== "true"`);
+  await b.evaluate(`(() => {
+    const request = window.molisWorkRequest;
+    const item = id => ({ title: id, folder: [], subject: { id, kind: "attachment" } });
+    const state = window.__pages = { version: "a", reads: [], fail: null };
+    window.molisWorkRequest = Object.assign(async (url, init) => {
+      const here = new URL(url, location.href);
+      if (here.pathname.endsWith("/api/side/files/sources")) {
+        if (state.fail === "first") return { sources: [{ id: "reports", state: "failed", title: "Reports", error: "offline" }] };
+        const page = { entries: [item(state.version + "1")], next_cursor: state.version + "2" };
+        return { sources: [{ id: "reports", state: "ready", title: "Reports", page }] };
+      }
+      if (here.pathname.endsWith("/api/side/files/entries")) {
+        const cursor = here.searchParams.get("cursor");
+        state.reads.push(cursor);
+        if (state.fail === "second") throw new Error("interrupted");
+        return { page: { entries: [item(cursor)], next_cursor: state.version + "3" } };
+      }
+      if (here.pathname.endsWith("/api/knowledge/states")) return { states: [] };
+      return request(url, init);
+    }, request);
+  })()`);
+  const ids = `[...${list}.querySelectorAll("[data-side-file]")].map(row => row.dataset.id)`;
+  const refresh = "[data-side-files-action=refresh]";
+  await b.click(refresh);
+  await b.waitFor(`${ids}.includes("a1")`);
+  assert.deepEqual(await b.evaluate("window.__pages.reads"), []);
+  await b.click("[data-side-files-more=reports]");
+  await b.waitFor(`${ids}.includes("a2")`);
+  await b.evaluate('window.__pages.version = "b"');
+  await b.click(refresh);
+  await b.waitFor(`${ids}.includes("b1") && ${list}.getAttribute("aria-busy") === "false"`);
+  assert.deepEqual(await b.evaluate(ids), ["b1", "b2"]);
+  assert.deepEqual(await b.evaluate("window.__pages.reads"), ["a2", "b2"]);
+
+  const refreshVersion = async (version: string, fail: "first" | "second" | null = null) => {
+    await b.evaluate(`Object.assign(window.__pages, ${JSON.stringify({ version, fail })})`);
+    await b.click(refresh);
+    const visible = fail === "first" ? `!${ids}.length` : `${ids}.includes("${version}1")`;
+    await b.waitFor(`${list}.getAttribute("aria-busy") === "false" && ${visible}`);
+  };
+  await refreshVersion("c", "second");
+  assert.deepEqual(await b.evaluate(ids), ["c1"]);
+  assert.ok(await b.evaluate(`${list}.querySelector('[data-source-error]')?.textContent`));
+  await refreshVersion("d");
+  assert.deepEqual(await b.evaluate(ids), ["d1", "d2"], "a failed refresh must not collapse the expanded page");
+  await refreshVersion("e", "first");
+  assert.deepEqual(await b.evaluate(ids), []);
+  await refreshVersion("f");
+  assert.deepEqual(await b.evaluate(ids), ["f1", "f2"]);
+  await refreshVersion("g", "second");
+  await b.evaluate("window.__pages.fail = null");
+  await b.click("[data-side-files-more=reports]");
+  await b.waitFor(`${ids}.includes("g2")`);
+  await refreshVersion("h");
+  assert.deepEqual(await b.evaluate(ids), ["h1", "h2"]);
+  assert.deepEqual(await b.evaluate("window.__pages.reads"), ["a2", "b2", "c2", "d2", "f2", "g2", "g2", "h2"]);
 });
 
 test("a one-character content search reports failure separately and can be retried", async t => {

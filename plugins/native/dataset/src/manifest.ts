@@ -54,7 +54,6 @@ const DATASET_SCHEMA = `
     snapshot_json TEXT NOT NULL,
     created_at TEXT NOT NULL
   );
-  CREATE TABLE dataset_receipts (request_id TEXT PRIMARY KEY, dataset_id TEXT NOT NULL, version_uuid TEXT, created_at TEXT NOT NULL);
   CREATE TABLE dataset_source_bindings (
     source_key TEXT PRIMARY KEY,
     dataset_id TEXT NOT NULL,
@@ -96,6 +95,9 @@ const ACTION_TEXT = {
   "dataset.files.entries": ["dataset.cap.files-entries.title", "dataset.cap.files-entries.description"],
   "dataset.files.content": ["dataset.cap.files-content.title", "dataset.cap.files-content.description"],
   "dataset.presentation.values": ["dataset.cap.presentation-values.title", "dataset.cap.presentation-values.description"],
+  "dataset.presentation.overview": ["dataset.cap.presentation-overview.title", "dataset.cap.presentation-overview.description"],
+  "dataset.presentation.tally": ["dataset.cap.presentation-tally.title", "dataset.cap.presentation-tally.description"],
+  "dataset.presentation.figure": ["dataset.cap.presentation-figure.title", "dataset.cap.presentation-figure.description"],
   "dataset.placement.export": ["dataset.cap.placement-export.title", "dataset.cap.placement-export.description"],
   "dataset.placement.put": ["dataset.cap.placement-put.title", "dataset.cap.placement-put.description"],
   "dataset.placement.remove": ["dataset.cap.placement-remove.title", "dataset.cap.placement-remove.description"],
@@ -108,11 +110,11 @@ const ACTION_TEXT = {
 } as const;
 
 const PERMISSION_REASONS = {
-  "storage:private": { reason: "在这台电脑上保存当前项目的数据表与历史版本", key: "dataset.permission.storage-private.reason" },
-  "artifact:write": { reason: "把数据表保存为成果库里的固定版本", key: "dataset.permission.artifact-write.reason" },
-  "dataset:read": { reason: "查看当前项目的数据表、列、行与历史版本", key: "dataset.permission.dataset-read.reason" },
+  "storage:private": { reason: "在这台电脑上保存当前空间的数据表和历史版本", key: "dataset.permission.storage-private.reason" },
+  "artifact:write": { reason: "将数据表保存为「成果」中的固定版本", key: "dataset.permission.artifact-write.reason" },
+  "dataset:read": { reason: "查看当前空间的数据表、列、行与历史版本", key: "dataset.permission.dataset-read.reason" },
   "dataset:write": { reason: "新建、编辑、导入、删除数据表，以及保存或恢复历史版本", key: "dataset.permission.dataset-write.reason" },
-  "model:invoke": { reason: "在你明确触发 AI 拟列名时调用已配置的文字模型", key: "dataset.permission.model-invoke.reason" },
+  "model:invoke": { reason: "在你主动使用 AI 命名列时调用已配置的文字模型", key: "dataset.permission.model-invoke.reason" },
 } as const;
 
 const syncError = definePluginSyncErrors("dataset", {
@@ -207,7 +209,7 @@ export const datasetManifest: PluginManifest = {
   plugin_uuid: DATASET_PLUGIN_ID,
   sync: datasetSync,
   name: "Dataset", name_text: { key: "dataset.directory.name" },
-  summary: "Work with tables, import CSV, and restore earlier versions.", summary_text: { key: "dataset.directory.summary" },
+  summary: "Create and edit tables, import or export CSV, and restore earlier versions.", summary_text: { key: "dataset.directory.summary" },
   market: { category: "data" },
   publisher: { publisher_id: "molis" },
   entrypoints: [{ deployment: "local", entrypoint: "./index.mjs" }],
@@ -263,7 +265,7 @@ export const datasetManifest: PluginManifest = {
     contributions: [DATASET_UI_CONTRIBUTION_ID],
     search_row: { selector: "[data-dataset-id]", id_dataset: "datasetId" },
     views: [
-      { view_id: "directory", refresh: {}, slot: "navigator", title: "Dataset", contribution_id: DATASET_UI_CONTRIBUTION_ID, icon: "database", order: 58, group: "make", accepts_objects: true },
+      { view_id: "directory", refresh: {}, slot: "navigator", title: "Dataset", title_text: { key: "dataset.directory.name" }, contribution_id: DATASET_UI_CONTRIBUTION_ID, icon: "database", order: 58, group: "make", accepts_objects: true },
     ],
   },
 };

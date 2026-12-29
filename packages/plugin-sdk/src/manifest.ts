@@ -4,7 +4,7 @@ import { declaresOnly, pluginErrors } from "@molis-ai/molis-work-contracts/platf
 import { isReservedCapability } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { knownPluginSyncFields, parsePluginSyncDeclaration } from "./plugin-sync.js";
 import { SURFACE_BROWSER_PERMISSION, type PluginDeclarationProblem, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { UI_VIEW_SLOTS } from "@molis-ai/molis-work-contracts/platform/ui";
+import { UI_HOME_VIEW_HEIGHTS, UI_VIEW_SLOTS } from "@molis-ai/molis-work-contracts/platform/ui";
 import { isMemoryPluginScene } from "@molis-ai/molis-work-contracts/services/memory";
 import { inspectActionCrossReferences } from "./action-cross-references.js";
 import { inspectActionDeclarations } from "./action-declarations.js";
@@ -246,7 +246,6 @@ function assertDeclarations(parsed: PluginManifest, ui: Record<string, unknown>)
   problems.push(...inspectAgentDeclaration(
     parsed.agent,
     parsed.prompts,
-    parsed.methods,
     parsed.actions,
   ));
   problems.push(...takesWorkProblems(parsed, declaredPermissions));
@@ -305,6 +304,9 @@ function inspectViewDeclarations(parsed: PluginManifest, ui: Record<string, unkn
     }
     if (view.context_binding !== undefined && (view.slot !== "side" || view.context_binding !== "focused-object")) {
       problems.push(`View ${view.view_id} context_binding only supports focused-object on side views`);
+    }
+    if (view.home_height !== undefined && (view.slot !== "home" || !UI_HOME_VIEW_HEIGHTS.includes(view.home_height))) {
+      problems.push(`View ${view.view_id} home_height must be ${UI_HOME_VIEW_HEIGHTS.join(", ")} on a home view`);
     }
     if (!text(view.title)) problems.push(`View ${view.view_id} is missing title`);
     const contributionId = view.contribution_id ?? `${parsed.plugin_uuid}.${view.view_id}`;
@@ -439,7 +441,7 @@ function isWebOrigin(value: unknown): boolean {
 }
 
 function record(value: unknown, label: string): Record<string, unknown> {
-  if (!value || typeof value !== "object" || Array.isArray(value)) invalid(`${label} must be an object`);
+  if (!isRecord(value)) invalid(`${label} must be an object`);
   return value as Record<string, unknown>;
 }
 

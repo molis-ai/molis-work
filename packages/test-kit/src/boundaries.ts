@@ -22,6 +22,7 @@ export type BoundaryViolationCode =
   | "deep-import"
   | "app-dependency-not-allowed"
   | "horizontal-reverse-dependency"
+  | "host-testing-entry-import"
   | "module-upward-dependency"
   | "root-package-import"
   | "platform-reverse-dependency"
@@ -33,6 +34,7 @@ export type BoundaryViolationCode =
   | "prologue-sdk-outside-agent-host"
   | "public-sdk-private-dependency"
   | "relative-cross-owner"
+  | "testing-entry-import"
   | "undeclared-workspace-dependency";
 
 export interface ImportObservation {
@@ -54,6 +56,7 @@ const CONTRACTS_PACKAGE_NAME = "@molis-ai/molis-work-contracts";
 const PLUGIN_SDK_PACKAGE_NAME = "@molis-ai/molis-work-plugin-sdk";
 const PROLOGUE_SDK_PACKAGE_NAME = "@prologue/sdk";
 const PROLOGUE_SDK_SOLE_CONSUMER_PATH = "horizontal/agent-host";
+const LOCAL_HOST_PATH = "apps/local-host";
 
 /**
  * The private UI packages. A Plugin draws with the public parts of the Plugin SDK (`/ui`, `/browser`, `/page-globals`), the
@@ -150,21 +153,46 @@ function exportedSubpath(specifier: string, target: BoundaryPackage): string | n
 }
 
 /**
- * A Plugin's `./testing` entry opens its data the way a test does (outside the Plugin Runtime). The sources the checker scans are
- * all production, so an import of it from them, from another package or from the Plugin's own other modules, is a violation.
+ * Whether `sourceFile` lives under a test directory (`tests/` at repo root or `<pkg>/tests/`). Production directories
+ * (`src/`, `tooling/`, `bin/`, including any nested `src/tests/`) are never exempted.
  */
-function importsPluginTestingEntry(observation: ImportObservation): boolean {
-  const { importer, target, specifier } = observation;
-  if (specifier.startsWith(".")) return importer.kind === "plugin" && /(?:^|\/)testing(?:\.js)?$/u.test(specifier);
-  return target !== undefined && target.kind === "plugin" && exportedSubpath(specifier, target) === "./testing";
+function isTestSourceFile(sourceFile: string, importerPath: string): boolean {
+  const normalized = sourceFile.replaceAll("\\", "/");
+  if (normalized.split("/").includes("..")) return false;
+  return normalized.startsWith("tests/")
+    || (importerPath !== "." && normalized.startsWith(`${importerPath}/tests/`));
+}
+
+/**
+ * Whose `./testing` entry an import takes: another package's by its name, or the importer's own by a relative path. The sources the
+ * checker scans are all production, so importing any package's `./testing` entry is a violation.
+ */
+function testingEntryOwner({ importer, target, specifier }: ImportObservation): BoundaryPackage | undefined {
+  if (specifier.startsWith(".")) return /(?:^|\/)testing(?:\.[cm]?[jt]s)?$/u.test(specifier) ? (target ?? importer) : undefined;
+  return target !== undefined && exportedSubpath(specifier, target) === "./testing" ? target : undefined;
 }
 
 function testingEntryViolations(observation: ImportObservation): readonly BoundaryViolation[] {
-  if (!importsPluginTestingEntry(observation)) return [];
-  return [violation(
+  if (isTestSourceFile(observation.sourceFile, observation.importer.path)) return [];
+  const owner = testingEntryOwner(observation);
+  if (!owner) return [];
+  // A Plugin's opens its data the way a test does, outside the Plugin Runtime.
+  if (owner.kind === "plugin") return [violation(
     "plugin-testing-entry-import",
     observation,
     `${observation.specifier} is a test entry: production code opens a Plugin's data through the Plugin Runtime, never through its ./testing export`,
+  )];
+  // The Host's hands out its parts one by one; what the product takes is in the Host's own entry (user decision 2026-12-27).
+  if (owner.path === LOCAL_HOST_PATH) return [violation(
+    "host-testing-entry-import",
+    observation,
+    `${observation.specifier} is a test entry: export what production code needs from ${LOCAL_HOST_PATH}/src/index.ts`,
+  )];
+  // Any other workspace package's `./testing` entry is equally test-only.
+  return [violation(
+    "testing-entry-import",
+    observation,
+    `${observation.specifier} is a test entry: export what production code needs from ${owner.path}/src/index.ts`,
   )];
 }
 

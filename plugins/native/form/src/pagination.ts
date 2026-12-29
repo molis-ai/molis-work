@@ -1,5 +1,6 @@
 import type { FormQuestion, FormQuestionType, FormSubmissionSource } from "./contract.js";
 import { PAGE_REQUEST_PROPERTIES } from "@molis-ai/molis-work-contracts/platform/refresh";
+import { isCalendarDate } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 export const pageFields = PAGE_REQUEST_PROPERTIES;
 export const pageResult = { next_cursor: pageFields.cursor };
@@ -13,9 +14,7 @@ export function usesOptions(type: string | undefined): boolean {
 }
 
 export function isValidCalendarDate(value: string): boolean {
-  return /^\d{4}-\d{2}-\d{2}$/.test(value)
-    && Number.isFinite(Date.parse(value))
-    && new Date(value).toISOString().slice(0, 10) === value;
+  return isCalendarDate(value);
 }
 
 /** An answer belongs to the question as asked. Moving it within the form keeps its answers together. */

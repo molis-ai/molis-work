@@ -7,7 +7,7 @@ import { surfaceReviews } from "../reviews.js";
 interface ComputerReviews {
   state(): ComputerState | null;
   visible(): boolean;
-  sayError(error: unknown): void;
+  sayError(error: unknown, fallback?: string): void;
   routePrefix: string;
   approval: HTMLElement;
 }
@@ -42,9 +42,11 @@ export function bindComputerReviews({ state, visible, sayError, routePrefix, app
         session = state()?.control?.session_id || null;
       if (mode === "assistant" && (lastMode !== "assistant" || session !== lastSession) && !visible())
         document.dispatchEvent(new CustomEvent("molis:side-open", { detail: { tab: "computer" } }));
-      if (mode !== lastMode || session !== lastSession || !card.everRead) void card.refresh(true);
+      const changed = mode !== lastMode || session !== lastSession;
       lastMode = mode;
       lastSession = session;
+      if (changed) card.redraw();
+      if (changed || !card.everRead) void card.refresh(true);
     },
   };
 }

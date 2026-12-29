@@ -1,8 +1,8 @@
-import { createHash } from "node:crypto";
+import { sha256Json } from "@molis-ai/molis-work-plugin-sdk";
 import { promises as fs } from "node:fs";
 import { isIP } from "node:net";
 import path from "node:path";
-import { DEFAULT_HOST_PORT, isLocalOnlyHostname, isLocalServiceOrigin, loopbackOrigin } from "@molis-ai/molis-work-contracts/platform/loopback";
+import { DEFAULT_HOST_PORT, isLocalOnlyHostname, isLocalServiceOrigin, loopbackOrigin, bareHostname } from "@molis-ai/molis-work-contracts/platform/loopback";
 import { isPublicAddress } from "@molis-ai/molis-work-contracts/platform/public-address";
 import { parseAccountEnvironment } from "@molis-ai/molis-work-service-account";
 import { lstatOrNull } from "@molis-ai/molis-work-host-base";
@@ -33,7 +33,7 @@ function validateDistributionSyncOrigin(syncOrigin: string | undefined, expected
   let parsed: URL;
   try { parsed = new URL(syncOrigin); }
   catch { throw new Error("Release sync origin is invalid"); }
-  const bareHost = parsed.hostname.replace(/^\[|\]$/gu, "").replace(/\.+$/u, "");
+  const bareHost = bareHostname(parsed.hostname).replace(/\.+$/u, "");
   const nonPublicIp = isIP(bareHost) !== 0 && !isPublicAddress(bareHost);
   const testDomain = parsed.hostname === "test.molis.ai" || parsed.hostname.endsWith(".test.molis.ai");
   if (
@@ -68,7 +68,7 @@ export async function createMolisWorkRuntimePayload(host: InstallerHost, options
   const syncOrigin = validateDistributionSyncOrigin(distribution.syncOrigin, expected, account.authOrigin);
   const source = await inspectSource(path.resolve(options.sourceDirectory), undefined);
   source.bundledNodePath = nodeExecutable;
-  source.contentDigest = createHash("sha256").update(JSON.stringify({
+  source.contentDigest = sha256Json({
     source: source.contentDigest,
     node: await digestPaths(path.dirname(nodeExecutable), [path.basename(nodeExecutable)]),
     profile: distribution.profile,
@@ -77,7 +77,7 @@ export async function createMolisWorkRuntimePayload(host: InstallerHost, options
     bundledPackages: distribution.bundledPackages
       ? await digestPaths(path.dirname(distribution.bundledPackages), [path.basename(distribution.bundledPackages)])
       : null,
-  })).digest("hex");
+  });
   await fs.mkdir(path.dirname(destination), { recursive: true });
   const temporary = await fs.mkdtemp(path.join(path.dirname(destination), ".molis-work-payload-"));
   try {

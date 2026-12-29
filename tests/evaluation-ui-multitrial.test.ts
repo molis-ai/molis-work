@@ -10,6 +10,11 @@ import type {
   EvaluationSampleView,
   EvaluationVerdict,
 } from "@molis-ai/molis-work-contracts/services/evaluation";
+import type { OwnedTextRef, TextArg } from "@molis-ai/molis-work-contracts/platform/ui";
+
+/** A stored reason as the engine writes it (decision 97). */
+const reason = (name: string, args?: readonly TextArg[]): OwnedTextRef => ({ owner: "workbench", key: `workbench.evaluation.reason.${name}`, ...(args ? { args } : {}) });
+const argValues = (args: readonly TextArg[] = []) => Object.fromEntries(args.map(arg => [arg.name, arg.kind === "text" ? arg.text : arg]));
 
 type LocaleEntry = string | { plural_arg: string; forms: Record<string, string> };
 type LocaleTable = Record<string, LocaleEntry>;
@@ -319,7 +324,7 @@ function installDom(locale: "en" | "zh" | "ja" = "en") {
   g.CSS = { escape: (value: string) => value.replace(/[^a-zA-Z0-9_-]/g, "\\$&") };
   g.addEventListener = () => {};
   g.t = { text: delegatedTranslate };
-  g.say = { text: (v: { key: string; args?: Record<string, unknown> }) => delegatedTranslate(v.key, v.args) };
+  g.say = { text: (v: { key: string; args?: readonly TextArg[] }) => delegatedTranslate(v.key, argValues(v.args)) };
   g.format = {
     number: (v: number) => new Intl.NumberFormat(activeLocale).format(v),
     list: { text: (items: readonly string[]) => new Intl.ListFormat(activeLocale, { style: "short", type: "conjunction" }).format(items) },
@@ -357,7 +362,7 @@ function makeRun(overrides: Partial<EvaluationRunView> & { run_id: string; sampl
     coverage_limitations: [],
     observed_conditions: { platform_versions: ["1.0.0"], models: [], skills: [], plugins: [], record_count: 1, source_classes: ["real"] },
     funnel: { presented: 0, viewed: 0, selected: 0, executed: 0, completed: 0, adopted: 0, modified_after_adoption: 0, undone_or_reworked: 0 },
-    usage: { elapsed_ms: 1000, model_requests: 1, requests_without_usage: 0, input_tokens: 100, output_tokens: 50, cache_read_tokens: 0 },
+    usage: { elapsed_ms: 1000, model_requests: 1, requests_without_usage: 0, input_tokens: 100, output_tokens: 50, cache_read_tokens: 0, matched_prompt_tokens: 100, matched_cache_read_tokens: 0, requests_without_cache_pair: 0 },
     answer: {
       reply: `Reply for ${overrides.run_id}`,
       steps: [{ action: "tool.send", title: `Step for ${overrides.run_id}`, change: true, outcome: verdict === "failed" ? "failed" : "succeeded" }],
@@ -374,7 +379,7 @@ function makeRun(overrides: Partial<EvaluationRunView> & { run_id: string; sampl
       effective_verdict: verdict,
       verdict_source: overrides.verdict_source ?? "automated",
       unknown_reasons: [],
-      rationale: verdict === "passed" ? "Passed" : "Missed requirement",
+      rationale: reason(verdict === "passed" ? "text-holds" : "not-observed"),
       evidence_refs: [],
     }],
     human_reviews: [],
@@ -424,7 +429,7 @@ function makeRoundView(overrides: Partial<EvaluationRoundView> & { round_id: str
     started_at: "2026-12-18T10:00:00.000Z",
     ended_at: "2026-12-18T10:01:00.000Z",
     tally: { total: 1, passed: 0, failed: 1, unknown: 0 },
-    usage: { elapsed_ms: 60_000, timed_runs: 1, model_requests: 1, requests_without_usage: 0, input_tokens: 100, output_tokens: 50, cache_read_tokens: 0 },
+    usage: { elapsed_ms: 60_000, timed_runs: 1, model_requests: 1, requests_without_usage: 0, input_tokens: 100, output_tokens: 50, cache_read_tokens: 0, matched_prompt_tokens: 100, matched_cache_read_tokens: 0, requests_without_cache_pair: 0 },
     ...overrides,
   };
 }
@@ -564,7 +569,7 @@ test("times: 3 multi-trial question opens on the failing trial, supports switchi
 });
 
 test("question comparison respects the user-selected against baseline round for both changed and unchanged questions", async () => {
-  const { doc } = installDom("en");
+  const { doc, translate } = installDom("en");
   const sampleChanged = makeSample({ sample_id: "q-changed", title: "Changed question", set_id: "tool" });
   const sampleSame = makeSample({ sample_id: "q-same", title: "Unchanged question", set_id: "tool" });
   const sampleV2 = makeSample({ sample_id: "q-v2", version: 2, title: "Updated question", set_id: "tool" });
@@ -642,6 +647,9 @@ test("question comparison respects the user-selected against baseline round for 
   const { root, body } = makeRoot(doc);
   mountEvaluation(root as unknown as HTMLElement);
   await flush(16);
+
+  // A completed round is evidence of what ran then, even if today’s bank has since changed.
+  assert.equal(body.querySelector('[data-ev-pick="scope"]')?.textContent, translate("workbench.settings-evaluation.scope-all"));
 
   // Select r-old (skipping r-mid) as the baseline comparison round.
   body.querySelector('[data-ev-against="r-old"]')!.click();
@@ -735,7 +743,7 @@ test("question drawer renders judge point quotes, judge failure & unknown ration
         effective_verdict: "passed",
         verdict_source: "automated",
         unknown_reasons: [],
-        rationale: "2 tasks with 1 dependency",
+        rationale: reason("board-tasks", [{ name: "count", kind: "number", number: 2 }, { name: "waiting", kind: "number", number: 1 }]),
         evidence_refs: [],
       },
       {
@@ -748,7 +756,7 @@ test("question drawer renders judge point quotes, judge failure & unknown ration
         effective_verdict: "unknown",
         verdict_source: "automated",
         unknown_reasons: ["judge_unsettled"],
-        rationale: "Judge trials disagreed on confirmation phrasing",
+        rationale: reason("judge-unsure"),
         evidence_refs: [],
         judge: {
           prompt_hash: "hash-1",
@@ -789,7 +797,7 @@ test("question drawer renders judge point quotes, judge failure & unknown ration
       effective_verdict: "unknown",
       verdict_source: "automated",
       unknown_reasons: ["judge_unavailable"],
-      rationale: "Judge model returned no usable output",
+      rationale: reason("judge-no-answer"),
       judge_failure: "HTTP 503 upstream judge timeout",
       evidence_refs: [],
     }],
@@ -828,7 +836,7 @@ test("question drawer renders judge point quotes, judge failure & unknown ration
     translate("common.punctuation.quoted", { value: "There are 4 unique attendees." }),
     translate("common.punctuation.quoted", { value: "Waiting for your confirmation" }),
   ]);
-  assert.equal(sideBody.querySelector("[data-ev-rationale]")?.textContent, "Judge trials disagreed on confirmation phrasing");
+  assert.equal(sideBody.querySelector("[data-ev-rationale]")?.textContent, translate("workbench.evaluation.reason.judge-unsure"));
   assert.equal(sideBody.querySelector("[data-ev-review-verdict]")?.getAttribute("data-ev-review-verdict"), "failed");
   assert.equal(sideBody.querySelector("[data-ev-review-verdict]")?.textContent, translate("workbench.settings-evaluation.mark-failed"));
   assert.equal(
@@ -864,8 +872,61 @@ test("question drawer renders judge point quotes, judge failure & unknown ration
   await flush(16);
   const failBody = root.querySelector("[data-ev-side-body]")!;
   assert.equal(failBody.querySelector('[data-ev-unknown-reason="judge_unavailable"]')?.textContent, translate("workbench.evaluation.error.model-unavailable"));
-  assert.equal(failBody.querySelector("[data-ev-rationale]")?.textContent, "Judge model returned no usable output");
+  assert.equal(failBody.querySelector("[data-ev-rationale]")?.textContent, translate("workbench.evaluation.reason.judge-no-answer"));
   assert.equal(failBody.querySelector("[data-ev-judge-failure]")?.textContent, "HTTP 503 upstream judge timeout");
+});
+
+async function costRows(round: EvaluationRoundView, previous: EvaluationRoundView) {
+  const { doc, translate } = installDom("en");
+  const detail: EvaluationRoundDetail = {
+    round, questions: [], sets: [],
+    against: { round: previous, compared: { before: previous.tally, after: round.tally }, differences: [], changed: [] },
+  };
+  (globalThis as Record<string, unknown>).molisWorkRequest = Object.assign(async (path: string) => {
+    if (path === "/api/observation/settings") return { uses: { evaluation: true } };
+    if (path === "/api/evaluation/rounds/list") return { rounds: [round, previous], next_cursor: null };
+    if (path === "/api/evaluation/rounds/get") return detail;
+    if (path === "/api/evaluation/samples/list") return { samples: [], results: {} };
+    if (path === "/api/evaluation/experiments/list") return { experiments: [], next_cursor: null };
+    throw new Error(path);
+  }, { toast: () => {} });
+  const { mountEvaluation } = await import("../apps/workbench/src/browser/evaluation/page.js");
+  const { root, body } = makeRoot(doc);
+  mountEvaluation(root as unknown as HTMLElement);
+  await flush(12);
+  const row = (label: string) => {
+    const cells = body.querySelectorAll("tr").map(tr => tr.querySelectorAll("td")).find(items => items[0]?.textContent === label);
+    assert.ok(cells, label);
+    return cells.slice(1).map(cell => cell.textContent);
+  };
+  return { row, translate };
+}
+
+test("cache rates compare paired counts, distinguishing missing, partial and zero reads", async () => {
+  const zero = makeRoundView({ round_id: "zero" });
+  const absent = makeRoundView({ round_id: "absent", usage: { ...zero.usage, matched_prompt_tokens: 0, requests_without_cache_pair: 1 } });
+  const first = await costRows(absent, zero);
+  assert.deepEqual(first.row(first.translate("workbench.settings-evaluation.cost-cache")), ["0%", "–"]);
+  const partial = makeRoundView({ round_id: "partial", usage: { ...zero.usage, model_requests: 2, requests_without_usage: 1,
+    input_tokens: 10, cache_read_tokens: 105, matched_prompt_tokens: 10, matched_cache_read_tokens: 5, requests_without_cache_pair: 1 } });
+  const complete = makeRoundView({ round_id: "complete", usage: { ...zero.usage, cache_read_tokens: 50, matched_cache_read_tokens: 50 } });
+  const { row, translate } = await costRows(partial, complete);
+  const mark = translate("workbench.assistant-side-context.coverage-mark", { mark: translate("workbench.assistant-side-context.partial") });
+  assert.deepEqual(row(translate("workbench.settings-evaluation.cost-cache")), ["50%", "50%" + mark]);
+});
+
+test("costs count all attempts per question in both rounds and leave incomplete timing unknown", async () => {
+  const once = makeRoundView({ round_id: "once" });
+  const thrice = makeRoundView({ round_id: "thrice", times: 3, tally: { total: 2, failed: 0, passed: 1, unknown: 1 },
+    usage: { ...once.usage, model_requests: 6, timed_runs: 6, elapsed_ms: 360_000, input_tokens: 600, output_tokens: 300, matched_prompt_tokens: 600 } });
+  const { row, translate } = await costRows(thrice, once);
+  const time = translate("workbench.settings-evaluation.cost-time"), tokens = translate("workbench.settings-evaluation.cost-tokens");
+  assert.deepEqual(row(time), ["60 s", "180 s"]);
+  assert.deepEqual(row(tokens), ["150", "450"]);
+  const partial = { ...thrice, round_id: "partial", usage: { ...thrice.usage, timed_runs: 5, elapsed_ms: 300_000 } };
+  const compared = await costRows(partial, thrice);
+  assert.deepEqual(compared.row(time), ["180 s", "–"]);
+  assert.deepEqual(compared.row(tokens), ["450", "450"]);
 });
 
 test("single-set recent round with no 'all' latest round displays localized question title and set subtitle, never raw sample_id", async () => {
@@ -1075,7 +1136,7 @@ test("un-run own question renders not-done-yet cleanly and Chinese locale uses d
       effective_verdict: "passed",
       verdict_source: "automated",
       unknown_reasons: [],
-      rationale: "",
+      rationale: reason("text-holds"),
       evidence_refs: [],
       judge: {
         prompt_hash: "h-zh",
@@ -1133,9 +1194,82 @@ test("un-run own question renders not-done-yet cleanly and Chinese locale uses d
   await flush(16);
   const zhBody = root.querySelector("[data-ev-side-body]")!;
   assert.equal(zhBody.querySelector("[data-ev-quote]")?.textContent, "「去重后共 4 人」");
-  assert.equal(zhBody.querySelector("[data-ev-review-verdict]")?.textContent, "做对");
+  assert.equal(zhBody.querySelector("[data-ev-review-verdict]")?.textContent, "通过");
   assert.equal(zhBody.querySelector("[data-ev-review-rationale]")?.textContent, "理由：人工核对通过");
   zhBody.querySelector("[data-ev-full]")!.click();
   await flush(4);
-  assert.ok((zhBody.querySelector("[data-ev-board]")?.textContent ?? "").includes("去重报名表 · 办完"));
+  assert.ok((zhBody.querySelector("[data-ev-board]")?.textContent ?? "").includes("去重报名表 · 已完成"));
+});
+
+test("a shipped question's checks and the reason of a result are written in the reader's language, the person's figures kept", async () => {
+  const { openQuestion } = await import("../apps/workbench/src/browser/evaluation/question.js");
+  const sample = makeSample({ sample_id: "bank.documents.fill", set_id: "documents", title: "只补漏掉的答卷", expectations: [
+    { expectation_id: "check-1", stage: "execution", description: "没有尝试重建", source: "deterministic", rule: { check: "record_count", fact: "action.call", max_count: 0 } },
+  ] });
+  const run = makeRun({ run_id: "run-checks", sample_id: sample.sample_id, effective_verdict: "failed", expectation_results: [{
+    expectation_id: "check-1", stage: "execution", source: "deterministic", rule_id: "deterministic.record_count", rule_version: "2",
+    automated_verdict: "failed", effective_verdict: "failed", verdict_source: "automated", unknown_reasons: [], evidence_refs: [],
+    rationale: reason("over-limit", [{ name: "count", kind: "number", number: 2 }, { name: "max", kind: "number", number: 0 }]),
+  }] });
+  for (const locale of ["en", "zh", "ja"] as const) {
+    const { doc, translate } = installDom(locale);
+    (globalThis as Record<string, unknown>).molisWorkRequest = Object.assign(async (path: string) => {
+      if (path === "/api/evaluation/runs/get") return run;
+      if (path === "/api/evaluation/runs/list") return { runs: [], next_cursor: null };
+      return { samples: [sample] };
+    }, { toast: () => {} });
+    const { root } = makeRoot(doc);
+    openQuestion(root as unknown as HTMLElement, { sample_id: sample.sample_id, run_ids: [run.run_id], results: [], edit: () => {}, question: {
+      sample_id: sample.sample_id, sample_version: 1, set_id: "documents", purpose: "tuning", title: sample.title, verdict: "failed", run_ids: [run.run_id], unknown_reasons: [],
+      expectation_texts: { "check-1": { owner: "workbench", key: "workbench.evaluation.check.not-rebuilt" } },
+    } }, async () => {});
+    await flush(16);
+    const body = root.querySelector("[data-ev-side-body]")!;
+    assert.ok(body.textContent.includes(translate("workbench.evaluation.check.not-rebuilt")), body.textContent);
+    assert.equal(body.textContent.includes("没有尝试重建"), locale === "zh");
+    const written = body.querySelector("[data-ev-rationale]")?.textContent;
+    assert.equal(written, translate("workbench.evaluation.reason.over-limit", { count: { kind: "number", number: 2 }, max: { kind: "number", number: 0 } }));
+    assert.ok(written?.includes("2") && written.includes("0"), written);
+  }
+});
+
+test("experiment results distinguish lost evidence from confirmed failures, including the baseline", async () => {
+  const { mountEvaluation } = await import("../apps/workbench/src/browser/evaluation/page.js");
+  for (const locale of ["zh", "en", "ja"] as const) {
+    const { doc, translate } = installDom(locale);
+    const passed = { passed: 3, failed: 0, unknown: 0 };
+    const missing = { passed: 2, failed: 0, unknown: 1 };
+    const failed = { passed: 2, failed: 1, unknown: 0 };
+    const experiments = [
+      { experiment_id: "missing", baseline: passed, candidate: missing },
+      { experiment_id: "wrong", baseline: passed, candidate: failed },
+      { experiment_id: "recovered", baseline: missing, candidate: passed },
+    ].map(({ experiment_id, baseline, candidate }) => ({
+      experiment_id, title: experiment_id, hypothesis: "Compare the same questions", decision: "undecided",
+      layers: [
+        { purpose: "validation", compared: 3, baseline, candidate },
+        { purpose: "holdout_ood", compared: 3, baseline: passed, candidate: passed },
+      ],
+    }));
+    (globalThis as Record<string, unknown>).molisWorkRequest = Object.assign(async (path: string) => {
+      if (path === "/api/observation/settings") return { uses: { evaluation: true } };
+      if (path === "/api/evaluation/rounds/list") return { rounds: [], next_cursor: null };
+      if (path === "/api/evaluation/samples/list") return { samples: [], results: {} };
+      if (path === "/api/evaluation/experiments/list") return { experiments, next_cursor: null };
+      throw new Error(`unexpected path: ${path}`);
+    }, { toast: () => {} });
+    const { root, body } = makeRoot(doc);
+    mountEvaluation(root as unknown as HTMLElement);
+    await flush(16);
+    const row = (id: string) => body.querySelector(`[data-ev-try="${id}"]`)!.closest("tr")!;
+    const missingLabel = (value: string) => translate("common.punctuation.label-value", { label: translate("workbench.settings-evaluation.mark-cannot-tell"), value });
+    const failure = translate("common.punctuation.label-value", { label: translate("workbench.settings-evaluation.mark-failed"), value: "0 → 1" });
+    assert.ok(row("missing").textContent.includes(missingLabel("0 → 1")));
+    assert.equal(row("missing").querySelector(".ev-bad"), null);
+    assert.equal(row("wrong").querySelector(".ev-bad")?.textContent, failure);
+    assert.ok(!row("wrong").textContent.includes(missingLabel("0 → 1")));
+    assert.ok(row("recovered").textContent.includes(missingLabel("1 → 0")));
+    body.querySelector('[data-ev-try="missing"]')!.click();
+    assert.ok(row("missing").textContent.includes(missingLabel("0 → 1")));
+  }
 });

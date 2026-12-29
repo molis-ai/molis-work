@@ -5,9 +5,9 @@ import { join } from "node:path";
 import test from "node:test";
 
 
-import { DEMO_PROJECT_ID} from "@molis-ai/molis-work-app-local-host";
+import { DEMO_PROJECT_ID} from "@molis-ai/molis-work-app-local-host/testing";
 import { seedDemoGoals } from "./fixtures/demo-seed.js";
-import { LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
+import { LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host/testing";
 import { createLocalFeedApplication } from "./fixtures/feed-library.js";
 import { feedDatabaseOf } from "./fixtures/feed-assembly.js";
 

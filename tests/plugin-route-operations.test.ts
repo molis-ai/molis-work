@@ -1,6 +1,6 @@
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { recoveredCodingPage } from "./coding-page.js";
-import { existingPartitionPluginHost, openHomePluginStore, PluginHostExecutor } from "@molis-ai/molis-work-app-local-host";
+import { existingPartitionPluginHost, openHomePluginStore, PluginHostExecutor } from "@molis-ai/molis-work-app-local-host/testing";
 import { projectPluginRevisionAt } from "./fixtures/project-plugin-settings.js";
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";

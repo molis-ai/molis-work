@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { AgentHost } from "@molis-ai/molis-work-service-agent-host";
 import { ActionError, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
-import { AssistantService, AssistantStore, LocalHost, assistantRoundActions } from "@molis-ai/molis-work-app-local-host";
+import { assistantCardHtml, AssistantService, AssistantStore, LocalHost, assistantRoundActions } from "@molis-ai/molis-work-app-local-host/testing";
 import { createTextReader } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { pagePack } from "./fixtures/page-text.js";
 import { testPermissionService, withTestPermissions } from "./fixtures/test-permissions.js";
@@ -46,7 +46,7 @@ test("ASC-08 ASC-24: the Assistant preserves the original result link across a d
   const second = await assistant.offers.runCard(placed.work_id, first.card_id, { revision: first.revision });
   assert.deepEqual(second, first);
   assert.equal(calls, 1);
-  assert.match(assistant.offers.html(second, text => text), /href="\/projects\/trusted-project\/requests\/request%2F1"/);
+  assert.match(assistantCardHtml(second, text => text), /href="\/projects\/trusted-project\/requests\/request%2F1"/);
 });
 
 for (const outcome of ["invalid-output", "unknown", "before-effect"] as const) {
@@ -131,7 +131,7 @@ for (const outcome of ["success", "invalid-output", "unknown"] as const) test(`A
   assistant.continuations.close(); db.close(); db = new DatabaseSync(file); store = new AssistantStore(db); assistant = make();
   const reopened = await assistant.offers.runCard(work.work_id, card.card_id, { revision: card.revision });
   assert.equal(reopened.status, "done"); assert.equal(calls, 1);
-  assert.match(assistant.offers.html(reopened, text => text), /href="\/projects\/trusted-project\/requests\/request%2F1"/);
+  assert.match(assistantCardHtml(reopened, text => text), /href="\/projects\/trusted-project\/requests\/request%2F1"/);
   const offered = await assistant.offers.offerFromPage({ message_id: "second-card-0001", work_id: work.work_id, source: { surface: "fixture" },
     card: { title: "Prepare another", summary: "Prepare one request", reference, input: {} } }, { project_ref: project });
   await assistant.offers.runCard(work.work_id, offered.card.card_id, { revision: offered.card.revision });

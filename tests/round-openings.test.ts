@@ -3,10 +3,11 @@ import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import test from "node:test";
 import { materialOpening, roundOpenings, toldBefore, withdrawTold, type SessionIndex } from "@molis-ai/molis-work-service-agent-host/testing";
-import { ensureSystemAgentService } from "@molis-ai/molis-work-app-local-host";
+import { ensureSystemAgentService } from "@molis-ai/molis-work-app-local-host/testing";
 import type { MaterialRef } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import { at, conversation, finish, goesOn, holds, list, look, read } from "./fixtures/ai-conversation.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
+import { compactionOf } from "./fixtures/compaction.js";
 import { roundOpening, roundSourceTexts } from "./fixtures/round-parts.js";
 
 /** What the conversation keeps of what its rounds opened with (handbook 13.6): `prologue-openings.ts` alone decides what a round tells, what it takes back and what stands. */
@@ -84,6 +85,105 @@ test("what a round reads by range is kept with what points to it: given again wh
   assert.deepEqual([r.texts(), await wholes()], [[], []]);
 });
 
+/** What is asked before a request, of whom, and who has taken back what by then. */
+function looks(openings: ReturnType<typeof roundOpenings>) {
+  const gone = new Set<string>(), kept = new Set<string>(), asked: string[] = [], slow = new Map<string, number>();
+  let stopped = false;
+  return { gone, kept, asked, slow, stop() { stopped = true; },
+    now: async (assertCurrent = () => {}) => (await openings.recheck({ assertCurrent, stopped: () => stopped, keptFromAi: ({ id }) => kept.has(id), async goneSources([quote], during) {
+      asked.push(`${during}:${quote!.subject.id}`);
+      await new Promise(answered => setTimeout(answered, slow.get(quote!.subject.id) ?? 0));
+      return gone.has(quote!.subject.id) ? [quote!] : [];
+    } })).map(({ name }) => name) };
+}
+const doc = (id: string) => ({ name: `record:${id}`, text: id, once: true as const, quotes: [source(id)], whole: { id, header: 3, text: `ALL_OF_${id}` } });
+const staged = (openings: ReturnType<typeof roundOpenings>, texts: object[]) => openings.stage(texts.map(one => ({ label: "t", ...one })) as never);
+
+test("before each request of a round, what was taken back since goes; a directory only once a source of it is kept from AI", async () => {
+  const r = rounds();
+  await r.start([doc("OLD")]);
+  const openings = roundOpenings(r.runtime, r.index), look = looks(openings);
+  await staged(openings, [doc("NEW"), { ...doc("OPENED"), during_round: "archived" }, { name: "given:directory", text: "DIRECTORY", during_round: "never", quotes: [source("NEW"), source("LISTED")] }]);
+  assert.deepEqual([await look.now(), look.asked], [[], ["any:OLD", "any:NEW", "archived:OPENED"]]);
+  look.gone.add("NEW").add("LISTED");
+  assert.deepEqual([await look.now(), await look.now()], [["record:NEW"], []]);
+  assert.deepEqual([openings.whole("NEW"), openings.whole("OLD").length, openings.of(({ id }) => id === "LISTED")], [[], 1, []], "nothing is read of what is gone, and no answer hangs on a directory");
+  look.kept.add("LISTED").add("OPENED"); look.asked.length = 0;
+  assert.deepEqual([await look.now(), look.asked], [["record:OPENED", "given:directory"], ["any:OLD"]]);
+  assert.deepEqual(r.texts(), ["OLD", "ALL_OF_OLD"]);
+});
+
+test("taken back while a request waits for another source, it is not in that request either; a round stopped meanwhile loses nothing", async () => {
+  for (const how of ["gone", "kept"] as const) {
+    const r = rounds(), openings = roundOpenings(r.runtime, r.index), look = looks(openings);
+    await staged(openings, [doc("QUICK"), doc("SLOW")]);
+    look.slow.set("SLOW", 1_500);
+    setTimeout(() => look[how].add("QUICK"), 500);
+    assert.deepEqual(await look.now(), ["record:QUICK"], how);
+    assert.ok(look.asked.filter(one => one === "any:SLOW").length === 1, "the one that took long has just answered");
+  }
+  const r = rounds(), openings = roundOpenings(r.runtime, r.index), look = looks(openings);
+  await staged(openings, [doc("SLOW")]);
+  look.slow.set("SLOW", 100); look.gone.add("SLOW");
+  setTimeout(() => look.stop(), 20);
+  assert.deepEqual([await look.now(), r.texts()], [[], ["SLOW", "ALL_OF_SLOW"]]);
+});
+
+test("of two owners that both take long, neither's answer is older when the request goes out than it takes to give one more", async () => {
+  const r = rounds(), openings = roundOpenings(r.runtime, r.index), look = looks(openings), took = { ONE: 1_200, TWO: 3_000 }, answered = new Map<string, number>();
+  await staged(openings, [doc("ONE"), doc("TWO")]);
+  assert.deepEqual(await openings.recheck({ assertCurrent() {}, stopped: () => false, keptFromAi: () => false, async goneSources([quote]) {
+    const id = quote!.subject.id as keyof typeof took;
+    await new Promise(done => setTimeout(done, took[id]));
+    answered.set(id, Date.now()); return [];
+  } }), []);
+  for (const [id, ms] of Object.entries(took)) assert.ok(Date.now() - answered.get(id)! < ms + 400, `${id} was asked again meanwhile`);
+  look.slow.set("TWO", 2_000); setTimeout(() => look.gone.add("ONE"), 200);
+  assert.deepEqual(await look.now(), ["record:ONE"]);
+});
+
+test("many owners that all take long and all stand lose nothing, and each is asked twice at most", async () => {
+  const r = rounds(), openings = roundOpenings(r.runtime, r.index), look = looks(openings), ids = Array.from({ length: 20 }, (_, n) => `D${n}`);
+  await staged(openings, ids.map(doc));
+  ids.forEach((id, n) => look.slow.set(id, 1_000 + n * 100));
+  const began = Date.now();
+  assert.deepEqual(await look.now(), []);
+  assert.ok(Date.now() - began < 7_000);
+  for (const id of ids) assert.ok(look.asked.filter(one => one === `any:${id}`).length <= 2);
+});
+
+test("a check the platform closes in takes nothing out, and the request does not go", async () => {
+  const r = rounds(), openings = roundOpenings(r.runtime, r.index);
+  await staged(openings, [doc("ONE"), doc("TWO")]);
+  await assert.rejects(openings.recheck({ assertCurrent() {}, stopped: () => false, keptFromAi: () => false, async goneSources([quote]) { if (quote!.subject.id === "ONE") throw new Error("closing"); return [quote!]; } }), { message: "closing" });
+  const look = looks(openings); look.gone.add("TWO");
+  await assert.rejects(look.now(() => { throw new Error("closed"); }), { message: "closed" });
+  assert.deepEqual(r.texts(), ["ONE", "ALL_OF_ONE", "TWO", "ALL_OF_TWO"]);
+});
+
+test("how a text is given up goes by how this round gave it, not by how it was given when it was first said", async () => {
+  const r = rounds(), as = (during_round?: "archived") => [{ ...doc("PAGE"), once: undefined, ...(during_round ? { during_round } : {}) }];
+  await r.start(as("archived") as never);
+  for (const [given, asked] of [[as(), "any:PAGE"], [as("archived"), "archived:PAGE"], [[], "any:PAGE"]] as const) {
+    const openings = roundOpenings(r.runtime, r.index), look = looks(openings);
+    await staged(openings, given as never); await look.now();
+    assert.deepEqual(look.asked, [asked]);
+  }
+  await r.start([{ name: "given:directory", text: "DIRECTORY", stands: true, during_round: "never", quotes: [source("LISTED")] }] as never);
+  const openings = roundOpenings(r.runtime, r.index), look = looks(openings), last = r.index.attempts.at(-1)!.run_id!;
+  assert.equal((await openings.again([last], ({ stands }) => stands)).mounts.length, 1);
+  await look.now();
+  assert.deepEqual(look.asked, ["any:PAGE"], "a directory given again as that round had it is still a directory");
+});
+
+test("a text lent to one round goes as the next one starts, with the whole that was read of it by range", async () => {
+  const r = rounds();
+  await r.start([{ text: "READ_IT", whole: { id: "terminal", header: 3, text: "ALL_OF_IT" } }]);
+  assert.deepEqual(r.texts(), ["READ_IT", "ALL_OF_IT"]);
+  await r.start([]);
+  assert.deepEqual(r.texts(), []);
+});
+
 test("a text staged once the role is settled has not ended, whatever was found before that", async () => {
   const r = rounds();
   await r.start([{ name: "given:role", text: "ROLE" }, page("PAGE_A")]);
@@ -147,15 +247,16 @@ test("a compaction the person asks for between two rounds is sent what stands, a
   await say("Keep to these terms.", { materials: [terms.pick] }); await say("Do you still have them?");
   assert.deepEqual(await compact(), { status: "compacted" });
   const before = summaries.length;
-  assert.ok(before && summaries.every(one => holds(one, "THE_TERMS")), "a document that stands is there to sum up");
+  assert.deepEqual(summaries.map(one => [compactionOf(one), holds(one, "THE_TERMS")]), [["stretch", true], ["page", false]], "a document that stands is there to sum up");
+  assert.ok(holds(summaries[1]!, "THE_SNAPSHOT_1."), "and where things stand is written from what the stretch says");
   await say("Go on.");
-  assert.ok(holds(requests.at(-1)!, "THE_SNAPSHOT"));
+  for (const text of ["THE_SNAPSHOT_1.", "THE_SNAPSHOT_2."]) assert.ok(holds(requests.at(-1)!, text));
   await terms.exclude();
   assert.deepEqual(await compact(), { status: "compacted" });
   assert.ok(summaries.length > before);
-  for (const one of summaries.slice(before)) for (const text of ["THE_TERMS", "THE_SNAPSHOT", "THOUGHT_"]) assert.ok(!holds(one, text), `${text} is gone: the text, the summary made from it and what was thought with it in sight`);
+  for (const one of summaries.slice(before)) for (const text of ["THE_TERMS", "THE_SNAPSHOT_1.", "THE_SNAPSHOT_2.", "THOUGHT_"]) assert.ok(!holds(one, text), `${text} is gone: the text, the summaries made from it and what was thought with it in sight`);
   await say("And now?");
-  assert.ok(!holds(requests.at(-1)!, "THE_TERMS"));
+  for (const text of ["THE_TERMS", "THE_SNAPSHOT_1.", "THE_SNAPSHOT_2."]) assert.ok(!holds(requests.at(-1)!, text), `${text} is gone from the rounds after it too`);
 });
 
 test("a compaction in the middle of a round of Coding leaves it what it works by: its goal, its plan, its board and the document", { timeout: 180_000 }, async t => {
@@ -172,7 +273,7 @@ test("a compaction in the middle of a round of Coding leaves it what it works by
   const saved = await f.call<{ plan: { revision: number } }>(project, `${at}/plan`, { expected_revision: 0, run_id: planned!.run_id });
   const { body: { plan } } = await f.call<{ plan: { revision: number; confirmed: { version_uuid: string } } }>(project, `${at}/plan/confirm`, { expected_revision: saved.body.plan.revision });
   await say("Carry it out by these terms.", { plan_revision: plan.revision, plan_version_uuid: plan.confirmed.version_uuid, materials: [terms.pick] });
-  assert.equal(summaries.length, 1);
+  assert.deepEqual(summaries.map(compactionOf).sort(), ["page", "stretch", "stretch"], "each of the two matters is written of once, and the page");
   const after = requests.slice(requests.findIndex(one => holds(one, "THE_SNAPSHOT")));
   assert.ok(after.length && after.length < requests.length, "it was compacted on the way");
   await say("Is all done?");
@@ -195,7 +296,7 @@ test("a compaction in the middle of a round of the Assistant leaves it its board
     return ensureSystemAgentService(f.host, f.home).agentHost.adapter("prologue").conversation!.compact({ runtime_id: "prologue", session_id: work!.session_id }, { prompt: "", window_ratio: 0.8 });
   };
   await say("List the steps."); await say("Go on by these terms.", { materials: [terms.pick] });
-  assert.equal(summaries.length, 1);
+  assert.deepEqual(summaries.map(compactionOf).sort(), ["page", "stretch", "stretch"], "each of the two matters is written of once, and the page");
   const after = requests.slice(requests.findIndex(one => holds(one, "THE_SNAPSHOT")));
   assert.ok(after.length && after.length < requests.length);
   await say("Is all done?");

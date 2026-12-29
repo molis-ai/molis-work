@@ -1,10 +1,10 @@
 //! What the edge wheel looks like: plain paper sectors, the one under the pointer in ink, and a caption that says what letting go
-//! there does. The colours are the default skin's.
+//! there does. The colours follow the workbench.
 
 use crate::drop_wheel::{
     sector_angles, Destination, Point, CAPTION_GAP, CAPTION_WIDTH, INNER_RADIUS, OUTER_RADIUS,
 };
-use crate::native_language::{tones, wheel_words, Tones};
+use crate::native_language::{wheel_words, Tones};
 use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
 use objc2::AnyThread;
@@ -18,7 +18,7 @@ use objc2_foundation::{NSAttributedString, NSDictionary, NSPoint, NSRect, NSSize
 
 const TWO_LINES: f64 = 34.0;
 
-fn color(hex: u32) -> Retained<NSColor> {
+pub(crate) fn color(hex: u32) -> Retained<NSColor> {
     let channel = |shift: u32| f64::from((hex >> shift) & 0xff) / 255.0;
     NSColor::colorWithSRGBRed_green_blue_alpha(channel(16), channel(8), channel(0), 1.0)
 }
@@ -40,9 +40,8 @@ fn sector_path(index: usize, count: usize, center: Point) -> Retained<NSBezierPa
 }
 
 /// Draws the ring into the current graphics context, and beside it what the pointed-at place would do.
-pub(crate) fn draw(destinations: &[Destination], center: Point, hot: Option<usize>, dark: bool) {
+pub(crate) fn draw(destinations: &[Destination], center: Point, hot: Option<usize>, tones: &Tones) {
     let count = destinations.len();
-    let tones = tones(dark);
     let (paper, ink) = (color(tones.paper), color(tones.ink));
     for (index, destination) in destinations.iter().enumerate() {
         let (fill, words) = if hot == Some(index) {

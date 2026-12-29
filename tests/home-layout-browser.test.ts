@@ -3,9 +3,18 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 import vm from "node:vm";
 import { buildSync } from "esbuild";
+import type { BackgroundTaskRow } from "@molis-ai/molis-work-contracts/services/mainline";
 import type { ShellEventFrame } from "@molis-ai/molis-work-contracts/platform/shell-events";
-import { SURFACES_PROVIDER_ID, type HomeLayout, type HomeLayoutState } from "@molis-ai/molis-work-contracts/services/surface-composition";
-import { homeBlocks, editLayout, rowOverridesOf } from "../apps/workbench/src/browser/project-home-render.js";
+import { SURFACES_PROVIDER_ID, type HomeBlock, type HomeLayout, type HomeLayoutState, type SurfaceBlockOffer } from "@molis-ai/molis-work-contracts/services/surface-composition";
+import { installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { shippedPagePack } from "./fixtures/page-text-packs.js";
+import { landingAt, widthAt } from "../apps/workbench/src/browser/home/arrange.js";
+import { createAsking } from "../apps/workbench/src/browser/home/asking.js";
+import { arrangedBlocks, changesBetween, placesOf, withoutChange } from "../apps/workbench/src/browser/home/proposal.js";
+import { goingHtml, goingTasks } from "../apps/workbench/src/browser/home/going.js";
+import { strokePath } from "../apps/workbench/src/browser/home/ink.js";
+import { homeBlocks } from "@molis-ai/molis-work-contracts/services/home-blocks";
+import { editLayout, rowOverridesOf, type LayoutEdit } from "../apps/workbench/src/browser/home/layout.js";
 import { buildCustomPageBlockSrcdoc } from "../apps/workbench/src/browser/project-home-custom-block.js";
 
 test("HOME-0B User 12-06 #13: newly installed plugins append to end and show by default, and can be hidden in Adjust", () => {
@@ -13,18 +22,91 @@ test("HOME-0B User 12-06 #13: newly installed plugins append to end and show by 
   const p2 = "22222222-2222-4222-8222-222222222222";
   const p3 = "33333333-3333-4333-8333-333333333333";
   const defaults = homeBlocks(null, [p1, p2]);
-  assert.deepEqual(defaults.slice(-2), [
-    { kind: "plugin", plugin_id: p1 },
-    { kind: "plugin", plugin_id: p2 },
-  ], "default layout appends plugins at end with hidden omitted (visible by default)");
-
-  const saved: HomeLayout = { blocks: [{ kind: "platform", block: "next" }, { kind: "plugin", plugin_id: p1, hidden: true }] };
+  assert.deepEqual(defaults.slice(-2), [{ id: "plugin:" + p1, kind: "plugin", plugin_id: p1 }, { id: "plugin:" + p2, kind: "plugin", plugin_id: p2 }]);
+  const saved: HomeLayout = { blocks: [{ id: "platform:since", kind: "platform", block: "since" }, { id: "mine", hidden: true, kind: "plugin", plugin_id: p1 }] };
   const afterInstall = homeBlocks(saved, [p1, p3]);
-  const added = afterInstall.at(-1);
-  assert.deepEqual(added, { kind: "plugin", plugin_id: p3 }, "newly installed plugin appends at end and shows by default");
-  const hidden = editLayout(afterInstall, { kind: "toggle", index: afterInstall.length - 1 });
-  assert.ok(hidden);
-  assert.deepEqual(hidden.blocks.at(-1), { kind: "plugin", plugin_id: p3, hidden: true }, "person can hide it in Adjust");
+  assert.deepEqual(afterInstall.at(-1), { id: "plugin:" + p3, kind: "plugin", plugin_id: p3 }, "newly installed plugin appends at end and shows by default");
+  assert.equal(afterInstall.filter(block => block.kind === "plugin" && block.plugin_id === p1).length, 1, "one the person put away does not come back by itself");
+  assert.deepEqual(editLayout(afterInstall, { kind: "set", id: "plugin:" + p3, change: { hidden: true } })?.blocks.at(-1), { id: "plugin:" + p3, hidden: true, kind: "plugin", plugin_id: p3 });
+});
+
+test("each change to the arrangement touches one block, and one that names nothing or does not belong to the block changes nothing", () => {
+  const blocks = homeBlocks({ blocks: [{ id: "a", kind: "text", body: "" }, { id: "b", width: 4, kind: "text", body: "" }, { id: "c", kind: "figure", plugin_id: "p", block_id: "x" }] }, []);
+  const after = (change: LayoutEdit) => editLayout(blocks, change)?.blocks.filter(block => block.id.length === 1).map(block => `${block.id}${block.width ?? 6}`).join(" ");
+  assert.equal(after({ kind: "place", id: "c", before: "a" }), "c6 a6 b4");
+  assert.equal(after({ kind: "place", id: "c", before: "a", beside: "a" }), "c3 a3 b4", "two whole rows side by side take half each");
+  assert.equal(after({ kind: "place", id: "a", before: null }), "b4 c6 a6");
+  assert.equal(after({ kind: "set", id: "b", change: { width: 2 } }), "a6 b2 c6");
+  assert.equal(after({ kind: "remove", id: "b" }), "a6 c6");
+  assert.deepEqual(editLayout(blocks, { kind: "set", id: "b", change: { width: 6, name: "本周" } })?.blocks[1], { id: "b", name: "本周", kind: "text", body: "" }, "a whole row is what a block does by itself");
+  for (const change of [{ kind: "remove", id: "platform:since" }, { kind: "set", id: "gone", change: {} }, { kind: "set", id: "a", change: { look: "share" } }, { kind: "set", id: "c", change: { body: "x" } }, { kind: "add", blocks: [blocks[0]!] }, { kind: "piece", id: "a", piece_id: "x" }] as LayoutEdit[]) {
+    assert.equal(editLayout(blocks, change), null, JSON.stringify(change));
+  }
+  const drawn = editLayout(blocks, { kind: "add", before: "b", blocks: [{ id: "d", kind: "piece", piece_id: "one" }, { id: "e", kind: "piece", piece_id: "two" }] })!;
+  assert.deepEqual(drawn.blocks.slice(0, 4).map(block => block.id), ["a", "d", "e", "b"], "several stand in the order they were given");
+  assert.deepEqual(editLayout(drawn.blocks, { kind: "piece", id: "d", piece_id: "three" })?.blocks[1], { id: "d", kind: "piece", piece_id: "three" });
+  assert.ok(editLayout([...blocks, { id: "p1", kind: "plugin", plugin_id: "p" }, { id: "p2", kind: "plugin", plugin_id: "p" }], { kind: "remove", id: "p2" }), "a second copy can go");
+});
+
+test("where a carried block would stand: beside another near its sides, above or below it elsewhere, and always a row of its own on a narrow page", () => {
+  const box = (left: number, top: number, width: number, height: number) => ({ left, top, width, height, right: left + width, bottom: top + height }) as DOMRect;
+  const cells = [{ id: "a", box: box(0, 0, 600, 100) }, { id: "b", box: box(0, 120, 290, 100) }, { id: "c", box: box(310, 120, 290, 100) }];
+  const at = (carried: string, x: number, y: number, wide = true) => { const found = landingAt(cells, carried, x, y, wide); return found && [found.before, found.beside]; };
+  assert.deepEqual([at("c", 10, 50), at("c", 590, 50), at("c", 300, 10), at("c", 300, 90)], [["a", "a"], ["b", "a"], ["a", undefined], ["b", undefined]]);
+  assert.deepEqual(at("a", 595, 170), [null, "c"], "past the last one");
+  assert.deepEqual(at("c", 10, 20, false), ["a", undefined]);
+  assert.equal(landingAt([cells[0]!], "a", 5, 5, true), null, "the only block has nowhere else to go");
+  assert.deepEqual([190, 260, 420, 590].map(width => widthAt(width, 600)), [2, 3, 4, 6]);
+});
+
+test("what is under way stands with what waits for the person first, says what it waits on, and leaves out what ended", t => {
+  const task = (id: string, more: Partial<BackgroundTaskRow>): BackgroundTaskRow => ({ id, subject: { kind: "work", id }, title: id, state: "running", details: [], waiting: false, updated_at: "2026-12-27T01:00:00.000Z",
+    executor: { kind: "assistant", label: "助理" }, serves: [], scope: "project", commands: [], decisions: [], open: { kind: "item", surface: "assistant", id, title: id, label: "打开" },
+    source: { provider_id: "p", capability_id: "c" }, origin: { surface: "assistant", title: "助理", icon: "chat" }, ...more } as BackgroundTaskRow);
+  const shown = goingTasks([task("later", { updated_at: "2026-12-27T05:00:00.000Z", step: { text: "在等<b>场地方</b>回信" } }), task("done", { state: "done" }), task("ask", { waiting: true, state: "approval", decisions: [{ id: "d", ask: "放行 2 个依赖？", changes: [], answers: [] }] }), task("closed", { open: null })]);
+  assert.deepEqual(shown.map(row => row.id), ["ask", "later", "closed"]);
+  t.after(installTextForTest({ locale: "zh", packs: [shippedPagePack("workbench", "zh")] }));
+  const html = goingHtml(shown, "进行中的对话", 2, false);
+  assert.match(html, /放行 2 个依赖？/u);
+  assert.match(html, /在等&lt;b&gt;场地方&lt;\/b&gt;回信/u, "C-05: what an owner says is text");
+  assert.match(html, /data-home-control="more:platform:going"/u);
+  assert.doesNotMatch(html, /data-home-going="closed"/u);
+  assert.doesNotMatch(goingHtml(shown, "", 5, false), /data-home-control="going:closed"/u, "one with nowhere to open is not a button");
+  assert.equal(goingHtml([], "", 5, false), "");
+});
+
+test("a suggestion is what the page would become, and each of its changes can be left out", () => {
+  const blocks: HomeBlock[] = [{ id: "since", kind: "platform", block: "since" }, { id: "todo", kind: "plugin", plugin_id: "todo" }, { id: "note", kind: "text", body: "周四前定" }, { id: "old", hidden: true, kind: "text", body: "旧" }, { id: "later", kind: "kept", value: { kind: "hologram" } }];
+  const offer = { plugin_id: "dataset", block_id: "tally", title: { literal: "分布" }, gives: "series", of: "dataset" } as unknown as SurfaceBlockOffer;
+  const listed = placesOf([...blocks, { id: "bare", kind: "platform", block: "going" } as const].map(block => ({ block, title: block.id, holds: "", empty: block.id === "bare" })), [{ offer, name: "分布 · 报名", looks: ["columns", "share"], about: { id: "d1", label: "报名" } }]);
+  assert.deepEqual(listed.places.map(place => [place.ref, place.name, place.stands]), [["b1", "since", true], ["b2", "todo", true], ["b3", "note", true], ["b4", "old", false], ["b6", "bare", false], ["o1", "分布 · 报名", false]], "one this version cannot show is not offered");
+  const after = arrangedBlocks(blocks, { in_order: true, blocks: [{ ref: "o1", look: "share", width: 3 }, { ref: "b2", look: "card", width: 3 }], away: ["b1", "b6"], why: "" }, listed), added = after[0]!;
+  assert.deepEqual(added, { id: added.id, width: 3, kind: "figure", plugin_id: "dataset", block_id: "tally", subject: { kind: "dataset", id: "d1" }, name: "报名", look: "share" });
+  assert.deepEqual(after.slice(1).map(block => [block.id, Boolean(block.hidden)]), [["todo", false], ["since", true], ["note", false], ["old", true], ["later", false]]);
+  const changes = changesBetween(blocks, after);
+  assert.deepEqual(changes, [{ kind: "added", id: added.id }, { kind: "changed", id: "todo" }, { kind: "away", id: "since" }], "putting one away is not a new order for the others");
+  assert.deepEqual(withoutChange(blocks, after, changes[0]!).map(block => block.id), ["todo", "since", "note", "old", "later"]);
+  assert.deepEqual(withoutChange(blocks, after, changes[1]!).find(block => block.id === "todo"), blocks[1]);
+  assert.equal(withoutChange(blocks, after, changes[2]!).find(block => block.id === "since")!.hidden, undefined);
+
+  // The person went on while it was thought about: a block is taken as it is now, what they added stays, and what they removed does not come back.
+  const since = [{ ...blocks[1]!, name: "本周" }, blocks[4]!, { id: "new", kind: "text", body: "刚写的" }] as HomeBlock[];
+  const later = arrangedBlocks(since, { in_order: true, blocks: [{ ref: "b3" }, { ref: "b2", look: "card" }], away: [], why: "" }, listed);
+  assert.deepEqual(later.map(block => [block.id, block.name]), [["todo", "本周"], ["later", undefined], ["new", undefined]]);
+
+  const kept = arrangedBlocks(blocks, { in_order: false, blocks: [{ ref: "b3", width: 3 }, { ref: "b4" }], away: [], why: "" }, listed);
+  assert.deepEqual(kept.map(block => block.id), blocks.map(block => block.id), "a change of width moves nothing");
+  assert.deepEqual(changesBetween(blocks, kept), [{ kind: "changed", id: "note" }, { kind: "added", id: "old" }]);
+  const turned = arrangedBlocks(blocks, { in_order: true, blocks: [{ ref: "b3" }], away: [], why: "" }, listed), moved = changesBetween(blocks, turned);
+  assert.deepEqual(moved, [{ kind: "moved", id: "" }]);
+  assert.deepEqual(changesBetween(blocks, withoutChange(blocks, turned, moved[0]!)), []);
+  assert.deepEqual(changesBetween(blocks, arrangedBlocks(blocks, { in_order: false, blocks: [], away: [], why: "" }, listed)), []);
+});
+
+test("a stroke is a line through its points, and one point is a dot", () => {
+  assert.equal(strokePath({ points: [10, 20] }), "M10 20l.01 0");
+  assert.equal(strokePath({ points: [0, 0, 10, 0] }), "M0 0L10 0");
+  assert.equal(strokePath({ points: [0, 0, 10, 0, 10, 10] }), "M0 0Q10 0 10 5L10 10");
 });
 
 test("HOME-CUT1B browser layout editor updates and reads row_overrides cleanly", () => {
@@ -221,14 +303,17 @@ test("ui-04 production project-home.ts entry lazy-mounts custom_page blocks into
   };
 
   const loc = { origin: "http://127.0.0.1:4310", pathname: "/projects/proj-1/", search: "", hash: "", href: "http://127.0.0.1:4310/projects/proj-1/" };
-  const win = Object.assign(new EventTarget(), { location: loc, history: { replaceState() {}, pushState() {} } });
+  const themeValues = new Map([["--ink", "#241905"], ["--accent", "#937b64"], ["--line", "none"], ["--private", "#001100"]]);
+  const win = Object.assign(new EventTarget(), {
+    location: loc, history: { replaceState() {}, pushState() {} },
+  });
   const doc = Object.assign(new EventTarget(), {
     documentElement: { lang: "en", dataset: { theme: "light", resolvedTheme: "light", uiSkin: "paper" } },
     hidden: false,
     activeElement: null,
     location: loc,
     defaultView: win,
-    body: null as unknown as MiniEl,
+    body: null as MiniEl | null,
     querySelector: () => null,
     querySelectorAll: () => [],
     createElement(tag: string) {
@@ -306,7 +391,8 @@ test("ui-04 production project-home.ts entry lazy-mounts custom_page blocks into
     TextEncoder,
     btoa,
     crypto,
-    CSS: { escape: (v: string) => v },
+    CSS: { escape: (v: string) => v, supports: (key: string, value: string) => key === "color" && value.startsWith("#") },
+    getComputedStyle: () => ({ getPropertyValue: (name: string) => themeValues.get(name) ?? "", fontFamily: "sans-serif", colorScheme: "light" }),
     t: textFn,
     molisText: {
       locale: () => "en",
@@ -329,18 +415,12 @@ test("ui-04 production project-home.ts entry lazy-mounts custom_page blocks into
     layout: {
       can_undo: false,
       layout: {
-        blocks: [{ kind: "custom_page", block_id: "blk-1", asset_id: "sprint-board", title: "Sprint Board" }],
+        blocks: [{ id: "blk-1", name: "Sprint Board", kind: "piece", piece_id: "sprint-board" }],
       },
     },
-    custom_pages: {
-      "sprint-board": {
-        asset_id: "sprint-board",
-        title: "Sprint Board",
-        html: '<div id="board">Sprint 42</div><script>alert(1)</script>',
-        css: "#board { padding: 8px; }",
-        js: "window.molisCustomBlock.onRefresh(() => {});",
-        updated_at: "2026-12-08T00:00:00.000Z",
-      },
+    pieces: {
+      "sprint-board": { piece_id: "sprint-board", created_at: "2026-12-08T00:00:00.000Z", content: { kind: "page", asked: "",
+        html: '<div id="board">Sprint 42</div><script>alert(1)</script>', css: "#board { padding: 8px; }", js: "window.molisCustomBlock.onRefresh(() => {});" } },
     },
     display: { owners: {}, rows: [] },
   };
@@ -401,22 +481,76 @@ test("ui-04 production project-home.ts entry lazy-mounts custom_page blocks into
   assert.doesNotMatch(iframe.srcdoc, /unsafe-inline|unsafe-eval/u);
   assert.doesNotMatch(iframe.srcdoc, /alert\(1\)/u);
 
+  // Run the shipped inline bridge as an isolated document. The first paint
+  // receives public color roles only, before a MessagePort reply can arrive.
+  const applied = new Map<string, string>();
+  const documentElement = { style: { setProperty: (name: string, value: string) => applied.set(name, value) } };
+  const script = iframe.srcdoc.split("<script>")[1]!.split("</script>")[0]!;
+  vm.runInNewContext(script, {
+    document: { documentElement }, window: { addEventListener() {}, parent: { postMessage() {} } }, navigator: {},
+    MessageChannel: class { port1 = { start() {} }; port2 = {}; },
+  });
+  assert.deepEqual(applied, new Map([
+    ["--ink", "#241905"], ["--accent", "#937b64"], ["--mist", "color-mix(in srgb, #241905 4%, transparent)"],
+    ["--font", "sans-serif"], ["--scheme", "light"],
+  ]));
+
   // Repainting with the same asset keeps the mounted iframe intact (reconcileSurfaceRows preserves [data-home-custom-slot]).
   await handle.sync();
   assert.equal(groups.querySelector("iframe.home-custom-block__frame"), iframe, "same custom_page asset keeps its live iframe across repaints");
 
   // The assistant, another tab or another device arranged the home: the open page draws that before it can save its old copy over it.
-  const readers = [...(win as unknown as { molisShellStreams: Map<string, { readers: Set<{ frame(frame: ShellEventFrame): void }> }> }).molisShellStreams.values()].flatMap(stream => [...stream.readers]);
+  const shell: EventTarget & { molisShellStreams?: Map<string, { readers: Set<{ frame(frame: ShellEventFrame): void }> }> } = win;
+  assert.ok(shell.molisShellStreams);
+  const readers = [...shell.molisShellStreams.values()].flatMap(stream => [...stream.readers]);
   const arrangedElsewhere = (seq: number) => { for (const reader of readers) reader.frame({ kind: "invalidate", plugin_uuid: SURFACES_PROVIDER_ID, partition_id: "proj-1", topics: ["home"], seq }); };
   arrangedElsewhere(1);
   await waitUntil(() => layoutReads.length === 1);
   await new Promise(resolve => setTimeout(resolve, 10));
   assert.equal(groups.querySelector("iframe.home-custom-block__frame"), iframe, "a notice of the arrangement already shown changes nothing");
-  kept = { can_undo: true, layout: { blocks: [{ kind: "custom_page", block_id: "blk-1", asset_id: "sprint-board", title: "Sprint Board", hidden: true }] } };
+  kept = { can_undo: true, layout: { blocks: [{ id: "blk-1", name: "Sprint Board", hidden: true, kind: "piece", piece_id: "sprint-board" }] } };
   arrangedElsewhere(2);
   await waitUntil(() => groups.querySelector("[data-home-custom-slot]") === null);
   assert.deepEqual(layoutReads, ["read", "read"]);
 
   handle.dispose();
   assert.equal(groups.querySelector("iframe.home-custom-block__frame"), null, "dispose() tears down mounted custom_page iframes");
+});
+
+test("121-3: a suggested arrangement is listed once however often it is drawn, and only what stood in it when the person agreed was taken", async () => {
+  const blocks: HomeBlock[] = [{ id: "a", kind: "text", body: "" }, { id: "b", kind: "text", body: "" }, { id: "c", kind: "text", body: "" }];
+  const said: string[] = [], back: string[] = [], saves: HomeBlock[][] = [], ids = (items: readonly { id: string }[]) => items.map(item => item.id).join(" ");
+  const answer = { blocks: [{ ref: "b1", width: 3 }, { ref: "b2", width: 3 }], in_order: false, away: ["b3"], why: "" };
+  let next = (): unknown => answer;
+  const asking = createAsking({
+    records: () => ({ subject: (kind, id) => ({ kind, id }), interaction: list => ({ presented: items => said.push(`${list}: ${ids(items)}`), viewed: () => said.push("viewed"),
+      chosen: (item, index) => said.push(`took ${index} ${item.id}`), dismissed: () => said.push("dismissed") }) }),
+    read: async <Output>() => next() as Output, here: () => true, blocks: () => blocks, places: () => placesOf(blocks.map(block => ({ block, title: block.id, holds: "", empty: false })), []),
+    content: () => undefined, data: () => ({ items: [], project: "" }) as never, put: () => {}, save: next => { saves.push(next); }, reason: String, redraw: () => { asking?.proposal(); }, pressed: () => false, proposed: () => {}, returned: request => { back.push(request); }, fault: () => "1", asks: () => {},
+  });
+  await asking.arrange("排一下");
+  asking.proposal(); asking.proposal();
+  asking.leaveOut(0);
+  assert.deepEqual([said, saves.length], [["home-arrange: changed:a changed:b away:c"], 0], "drawn again and one left out: still one listing, nothing taken");
+  asking.agree();
+  assert.deepEqual(said.splice(0).slice(1), ["took 0 changed:b", "took 1 away:c"]);
+  assert.equal(saves.length, 1);
+  await asking.arrange("再排一下"); await asking.arrange("换一种"); asking.drop(); asking.drop();
+  assert.deepEqual(said.splice(0).filter(line => !line.startsWith("home-arrange")), ["dismissed", "dismissed"], "asked again, then closed: each suggestion is let go once");
+  // Asked to go on from the one that stands: what it suggested stays, with the new answer on top, and one taking takes both.
+  const answers = [{ blocks: [{ ref: "b1", width: 3 }], in_order: false, away: [], why: "一" }, { blocks: [{ ref: "b2", width: 4 }], in_order: false, away: [], why: "二" }];
+  next = () => answers.shift()!;
+  await asking.arrange("先改一处"); await asking.arrange("再改一处");
+  assert.deepEqual([asking.proposal()!.why, asking.proposal()!.blocks.map(block => block.width)], ["二", [3, 4, undefined]]);
+  asking.drop(); said.length = 0; next = () => answer;
+  await asking.arrange("排一下"); for (let left = 0; left < 3; left++) asking.leaveOut(0);
+  // Words nothing came of go back to where they were written; ones that were followed by others do not.
+  assert.deepEqual(back, []);
+  next = () => { throw new Error("refused"); };
+  await asking.arrange("排不出来");
+  next = () => new Promise(() => {});
+  void asking.arrange("先说的"); void asking.arrange("后说的"); asking.stop();
+  assert.deepEqual(back, ["排不出来", "后说的"]);
+  asking.dispose();
+  assert.deepEqual([said.at(-1), said.filter(line => line === "dismissed").length, saves.length], ["dismissed", 1, 1], "every change left out is a suggestion not taken");
 });

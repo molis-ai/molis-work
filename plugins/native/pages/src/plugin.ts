@@ -1,7 +1,7 @@
 import { PAGES_ARTIFACT_TYPE_ID } from "./contract.js";
 import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { createPagesSyncContent, pagesCollection } from "./replication.js";
-import { createPartitionStores, createPluginRouteBinder, modelAvailabilityOf } from "@molis-ai/molis-work-plugin-sdk";
+import { createPartitionStores, createPluginRouteBinder, modelAvailabilityOf, errorCode } from "@molis-ai/molis-work-plugin-sdk";
 import { ActionError, isSharedRefusalTextKey } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ActionAvailability } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDefinition, PluginMaterialsClient, PluginRouteRequest, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -107,7 +107,7 @@ async function prepareImport(materials: PluginMaterialsClient | undefined, files
   } catch (error) {
     caller.signal?.throwIfAborted();
     // Read by its code, not its class: another copy of the contracts makes another class.
-    const code = typeof error === "object" && error !== null ? (error as { code?: unknown }).code : undefined;
+    const code = typeof error === "object" && error !== null ? errorCode(error) : undefined;
     if (error instanceof Error && typeof code === "string" && code.startsWith("material.")) {
       // A reason the platform names in shared words (an encrypted or oversized file, say) reaches the person as it is; any other
       // reads as Pages' own sentence.

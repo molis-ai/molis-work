@@ -453,7 +453,10 @@ export function createInputTray({ readText, say, make, button, latest, attempt, 
   return { draw, release(owner: Element) { trays.delete(owner); } };
 }
 
+export const createReceiptClient = (readText: InputReceiptParts["readText"]): InputReceipts =>
+  createInputReceipts(readText, createInputTray, createCorrection, RECEIPT_TEXT_KEYS, createImeGuard, afterPress);
+
 /** The page program: `(translate) => InputReceipts`. The workbench makes one and hands it to the Assistant and every plugin (`host.receipts`). */
-export const INPUT_RECEIPTS_CLIENT_SCRIPT = compactScript("(readText) => (" + createInputReceipts.toString() + ")(readText, " + createInputTray.toString() + ", " + createCorrection.toString() + ", " + JSON.stringify(RECEIPT_TEXT_KEYS) + ", " + createImeGuard.toString() + ", " + afterPress.toString() + ")");
+export const INPUT_RECEIPTS_CLIENT_SCRIPT = /* @__PURE__ */ (() => compactScript("(readText) => (" + createInputReceipts.toString() + ")(readText, " + createInputTray.toString() + ", " + createCorrection.toString() + ", " + JSON.stringify(RECEIPT_TEXT_KEYS) + ", " + createImeGuard.toString() + ", " + afterPress.toString() + ")"))();
 
 /** The receipt's words in English (served through the workbench catalog, `apps/workbench/src/i18n/en.ts`). */

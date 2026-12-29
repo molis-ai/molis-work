@@ -1,6 +1,5 @@
-import { createHash } from "node:crypto";
-import { canonicalJsonText } from "@molis-ai/molis-work-plugin-sdk";
-import { isLoopbackHttpUrl } from "@molis-ai/molis-work-contracts/platform/loopback";
+import { isAbortError, isRecord, sha256CanonicalJson } from "@molis-ai/molis-work-plugin-sdk";
+import { isLoopbackHttpUrl, urlCarriesCredentials } from "@molis-ai/molis-work-contracts/platform/loopback";
 import { ACTION_ERROR_TEXT_KEYS, ActionError, platformErrorKind } from "@molis-ai/molis-work-contracts/platform/actions";
 import { redactMcpError, type PrologueError } from "@prologue/sdk";
 import type { AgentMcpOperationControl, AgentMcpServerInput, AgentMcpSourceRef } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -162,7 +161,7 @@ export function roundMcp(runtime: Runtime, library: ReturnType<typeof createProl
       }
       if (!name.startsWith("mcp:")) return;
       const ref = refs.get(name), key = origin?.toolCall;
-      if (!ref || !key || !origin?.run || origin.session !== input.session_id || !args || typeof args !== "object" || Array.isArray(args)) {
+      if (!ref || !key || !origin?.run || origin.session !== input.session_id || !isRecord(args)) {
         throw new Error("MCP tool not selected or call unavailable");
       }
       if (calls.has(key)) throw new Error("MCP call ID already in use");
@@ -209,7 +208,7 @@ export function cancelledFromSignal(signal?: AbortSignal, fallbackMessage = "MCP
 
 function isMcpCancellationError(error: unknown): boolean {
   if (isPrologueError(error) && error.code === "CANCELLED") return true;
-  return typeof error === "object" && error !== null && (error as { name?: unknown }).name === "AbortError";
+  return isAbortError(error);
 }
 
 export type McpFailure = Pick<ActionError, "code" | "text_key" | "text_args">;
@@ -305,7 +304,7 @@ export const mcpConnectionId = (ref: AgentMcpSourceRef) => `${ref.server}@${ref.
  * order never counts.
  */
 export const mcpToolVersion = (tool: { readonly name: string; readonly inputShape: unknown }) =>
-  createHash("sha256").update(canonicalJsonText({ name: tool.name, input: tool.inputShape }, "null")).digest("hex");
+  sha256CanonicalJson({ name: tool.name, input: tool.inputShape });
 export interface Saved extends Omit<AgentMcpServerInput, "auth" | "expected_version">, AgentSkillOwner {
   id: string; credential_ref?: ExactRef<"credential">; auth_connection_id?: string; removed?: boolean;
   /** Canonical HTTP URL used for dispatch and credential binding. `endpoint` is the person's spelling. */
@@ -318,8 +317,7 @@ export function mcpText(value: unknown, key: string, max?: number) {
 }
 export function canonicalEndpoint(value: string) {
   const url = new URL(value);
-  // Decision 90, C-02: credential-shaped query keys only make the address validation stricter.
-  if (url.username || url.password || url.hash || [...url.searchParams.keys()].some(key => /^(auth|authorization|password|secret|token|access_token|refresh_token|api[_-]?key)$/i.test(key))) throw agentErrors.mcp_refused("MCP endpoint contains credentials or a fragment", { key: "workbench.agent-host.error.service-address-auth" });
+  if (urlCarriesCredentials(url) || url.hash) throw agentErrors.mcp_refused("MCP endpoint contains credentials or a fragment", { key: "workbench.agent-host.error.service-address-auth" });
   if (url.protocol !== "https:" && !isLoopbackHttpUrl(url)) throw agentErrors.mcp_refused("Non-loopback MCP endpoints require HTTPS", { key: "workbench.agent-host.error.service-https" });
   return url.toString();
 }

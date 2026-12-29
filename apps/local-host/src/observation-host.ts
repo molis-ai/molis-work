@@ -1,28 +1,28 @@
 import {
   findSubjectReader, isSubjectReader, retainActionAuthority,
-  type ActionCallContext, type ActionClient, type ActionExecutionContext, type ActionProviderRegistration,
+  type ActionClient, type ActionExecutionContext, type ActionProviderRegistration,
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference, LocalHostStatus } from "@molis-ai/molis-work-contracts/platform/app-host";
+import { type UnifiedPermissionService, WORK_RECORDS_READ_PERMISSION } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { PluginInstanceRecord, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import {
   OBSERVATION_PROVIDER_ID, observationActions,
-  type ObservationDetail, type ObservationEvidenceInput, type ObservationService, type ObservationSubject,
+  type ObservationService,
 } from "@molis-ai/molis-work-contracts/services/observation";
-import { currentCallId, refusalExpected, type CallObserved } from "@molis-ai/molis-work-kernel";
+import { refusalExpected, type CallObserved } from "@molis-ai/molis-work-kernel";
 import { resolveActionProviderId } from "@molis-ai/molis-work-plugin-runtime";
-import { resolveActionSubject } from "@molis-ai/molis-work-plugin-sdk";
+import { actionErrorKind, resolveActionSubject } from "@molis-ai/molis-work-plugin-sdk";
 import { forgetPluginQuestions } from "@molis-ai/molis-work-service-evaluation";
 import {
   OBSERVATION_HOME_TABLES, ObservationLayer, observationKeys, purgeObservationPluginFile,
   type CoveragePlanEntry, type ObservationEnvironment, type PluginPurge,
 } from "@molis-ai/molis-work-service-observation";
 import { createLazyFileSecretStore } from "@molis-ai/molis-work-storage";
-import { invalidateExecutorOffers } from "./work-executor.js";
 import { effectivePluginManifests } from "./effective-plugin-manifests.js";
-import { hostLog } from "@molis-ai/molis-work-host-base";
 import { modelBillingLookup } from "@molis-ai/molis-work-service-models";
 import { observationShellDoor } from "./observation-http.js";
 import { liveObservation, setLiveObservation } from "./observation-live.js";
+import { platformChanged } from "./platform-sync-catalog.js";
 import { PRODUCT_VERSION } from "./product-version.js";
 import { WORK_RECORDS_PRIORITY, projectDeletedRegistrar } from "./project-deleted-hooks.js";
 import type { ProjectVersionStores } from "./project-version-stores.js";
@@ -58,6 +58,7 @@ export interface HostObservationPorts {
   readonly actionClientFor?: (reference?: LocalHostProjectReference) => ActionClient;
   readonly readableProjects?: ObservationEnvironment["readableProjects"];
   readonly resolveSubject?: ObservationEnvironment["resolveSubject"];
+  readonly permissions?: () => Pick<UnifiedPermissionService, "holdsService"> | undefined;
 }
 
 export function hostObservationPorts(
@@ -65,8 +66,10 @@ export function hostObservationPorts(
   localHost: { actionClient(reference: LocalHostProjectReference): ActionClient; homeActionClient(): ActionClient },
   host: { projects(): LocalHostStatus["projects"]; withExistingRuntime<T>(reference: LocalHostProjectReference, fn: (runtime: ProjectVersionStores) => T | Promise<T>): Promise<T | null> },
   catalogRunner: () => LocalWebCatalogRunner | undefined,
+  permissions: HostObservationPorts["permissions"],
 ): HostObservationPorts {
   return {
+    permissions,
     catalogProjects: () => {
       const runner = catalogRunner();
       return runner ? runner({ homeDirectory }, catalog => catalog.listPartitions().map(project => project.project_id)) : Promise.resolve(undefined);
@@ -158,7 +161,7 @@ function createSubjectResolver(
           const { context } = await resolveActionSubject(client, nested, { kind: resolvedKind, id: subject.id }, views, { provider_id: view.provider.provider_id });
           resolvedContexts.push(context);
         } catch (error) {
-          if (!/not_found$/u.test(String((error as { code?: unknown }).code ?? ""))) allMissing = false;
+          if (actionErrorKind(error) !== "not_found") allMissing = false;
         }
       }
       if (resolvedContexts.length === 1) {
@@ -168,7 +171,7 @@ function createSubjectResolver(
       }
       return resolvedContexts.length === 0 && allMissing ? "missing" : "unverified";
     } catch (error) {
-      if (/not_found$/u.test(String((error as { code?: unknown }).code ?? ""))) return "missing";
+      if (actionErrorKind(error) === "not_found") return "missing";
       return "unverified";
     }
   };
@@ -194,22 +197,24 @@ export function createHostObservation(home: string, ports: HostObservationPorts 
     projectClass: id => projects.get(id),
     ...(readableProjects ? { readableProjects } : {}),
     ...(resolveSubject ? { resolveSubject } : {}),
+    readsProjectRecords: (plugin_uuid, space) => ports.permissions?.()?.holdsService({ plugin_uuid, space, permission: WORK_RECORDS_READ_PERMISSION, effect: "read" }) === true,
     modelBilling: () => modelBillingLookup(home),
   };
   const secrets = createLazyFileSecretStore(home);
   const automaticSecrets = createLazyFileSecretStore(home, { keychain: "cached" });
+  let closed = false, stepDown = () => {};
   const layer = new ObservationLayer({
     home,
     env,
     extraCoverage: () => runtimeObservationCoverage(home).extraCoverage,
     flowOwners: () => runtimeObservationCoverage(home).flowOwners,
+    onSettingsChanged: () => { if (!closed) platformChanged(home, "observation"); },
     keys: hasEvidence => {
       const automatic = observationKeys(automaticSecrets, hasEvidence), explicit = observationKeys(secrets, hasEvidence);
       return { digest: automatic.digest, seal: automatic.seal, open: explicit.open };
     },
   });
   const bound = layer.actions(caller => { observationShellDoor.entryOf(caller); });
-  let closed = false, stepDown = () => {};
   const { id, label } = OBSERVATION_HOME_TABLES.forgetProject!;
   const disposeOwner = projectDeletedRegistrar(home).register({ id, label, priority: WORK_RECORDS_PRIORITY, survivesRebuild: false, alive: () => !closed,
     clear: projectId => { seenAnyProject = true; projects.delete(projectId); layer.clearProject(projectId); } });
@@ -233,40 +238,4 @@ export function createHostObservation(home: string, ports: HostObservationPorts 
   };
   stepDown = setLiveObservation(home, host);
   return host;
-}
-
-// ---- Directory & MCP grant change observation records ----
-
-export type GrantChangedBy = ActionCallContext | { readonly host_reason: string };
-
-export interface GrantChange {
-  readonly fact: "grants.directory" | "grants.mcp";
-  readonly change: "granted" | "revoked" | "changed";
-  readonly project_id: string | null;
-  readonly subjects: readonly ObservationSubject[];
-  readonly detail: ObservationDetail;
-  readonly evidence?: readonly ObservationEvidenceInput[];
-}
-
-export function recordGrantChanges(home: string, by: GrantChangedBy, changes: readonly GrantChange[]): void {
-  if (!changes.length) return;
-  invalidateExecutorOffers(home);
-  const live = liveObservation(home);
-  const layer = live ? undefined : new ObservationLayer({
-    home,
-    env: { platformVersion: PRODUCT_VERSION, now: () => new Date(), projectClass: () => undefined },
-    keys: has => observationKeys(createLazyFileSecretStore(home), has),
-  });
-  try {
-    const sink = (live ?? layer!).sink("grants"), call_id = currentCallId();
-    for (const change of changes) {
-      const host = "host_reason" in by ? by.host_reason : undefined;
-      const context = by as ActionCallContext;
-      const recorder = host === undefined ? sink.bind({ ...context, project_id: change.project_id, ...(!context.call_id && call_id ? { call_id } : {}) })
-        : sink.bind({ kind: "background", entry: "host", actor_id: "host", project_id: change.project_id, ...(call_id ? { call_id } : {}) });
-      recorder.record({ fact: change.fact, outcome: "succeeded", stage: change.change, subjects: change.subjects,
-        ...(change.evidence ? { evidence: change.evidence } : {}), detail: host === undefined ? change.detail : { ...change.detail, reason: host } });
-    }
-  } catch (error) { hostLog.warn("observation", "grant_record_failed", error); }
-  finally { try { layer?.close(); } catch (error) { hostLog.warn("observation", "grant_store_close_failed", error); } }
 }

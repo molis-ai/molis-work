@@ -1,17 +1,12 @@
-export const PPT_STYLES = `
+import { RECORD_LIST_STYLES } from "@molis-ai/molis-work-plugin-sdk/ui";
+
+export const PPT_STYLES = `${RECORD_LIST_STYLES}
   [data-ppt=workbench] { --plugin-tint: var(--ink-soft); }
-  .creative-artifact-row { display: flex; align-items: center; min-width: 0; }
-  body.immersive-workbench .creative-artifact-row > .mw-stage-entry { flex: 1 1 auto; min-width: 0; width: auto; }
   /* The facts of a row stand under each other from deck to deck: what it is about, how many slides, when, the fixed version. */
   @container plugin-stage (min-width: 761px) {
     body.immersive-workbench [data-ppt-rows] .mw-stage-entry { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) 4.5rem 4.5rem; }
     body.immersive-workbench [data-ppt-rows][data-has-fixed] .mw-stage-entry { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) 4.5rem 4.5rem 7rem; }
   }
-  [data-ppt-rows]:not([data-has-fixed]) .mw-entry-status[aria-hidden] { display: none; }
-  [data-ppt-rows] .mw-stage-entry .mw-entry-status { justify-self: start; }
-  .ppt-stage-chrome { pointer-events: auto; }
-  .ppt-placement-line { margin: 2px 0 10px; }
-  [data-ppt-empty]:not([hidden]) ~ .ppt-placement-line { display: none; }
   .plugin-stage-list .mw-empty { max-width: min(100%, 30em); padding: 8px 8px 16px; }
 
   [data-ppt-stage-workspace] > .plugin-stage-detail-bar { position: relative; min-width: 0; max-width: 100%; flex-wrap: wrap; }
@@ -19,12 +14,12 @@ export const PPT_STYLES = `
   .ppt-export-menu > summary { list-style: none; }
   @container plugin-stage (max-width: 600px) { .ppt-export-menu > .plugin-stage-more-actions { left: 0; right: auto; } }
   .ppt-note { margin: 0; font-size: 12px; line-height: 1.6; color: var(--muted); &.is-error { color: var(--red); } }
-  .ppt-status-note { flex: none; inline-size: min(100% - 48px, var(--measure-wide)); margin: 4px auto 8px; }
+  .ppt-status-note { flex: none; margin-block: 4px 8px; margin-inline: var(--mw-wide-insets, max(24px, (100% - var(--measure-wide)) / 2)); }
 
   /* One axis for the title, the colors and the slides. The scroller keeps the full width. */
   .ppt-workspace {
     display: flex; flex-direction: column; gap: 24px; flex: 1; min-height: 0; overflow: auto;
-    padding: 24px max(24px, calc((100% - var(--measure-wide)) / 2)) 48px;
+    padding-block: 24px 48px; padding-inline: var(--mw-wide-insets, max(24px, (100% - var(--measure-wide)) / 2));
     > * { flex-shrink: 0; min-width: 0; }
   }
   /* Written straight onto the page: a field shows its ground under the pointer and its edge while it is being written in. */
@@ -41,6 +36,8 @@ export const PPT_STYLES = `
   }
   .ppt-field { display: grid; gap: 8px; font-size: 12px; color: var(--muted); }
 
+  .ppt-style > summary { width: fit-content; cursor: pointer; }
+  .ppt-style[open] > summary svg { transform: rotate(180deg); }
   .ppt-colors { display: flex; flex-wrap: wrap; gap: 12px 24px; margin-block-start: 12px; font-size: 12px; color: var(--muted); }
   .ppt-color-field { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
   .ppt-swatches { display: flex; flex-wrap: wrap; gap: 8px; }

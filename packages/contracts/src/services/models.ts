@@ -18,17 +18,9 @@ export function isTranscriptionModelApiFormat(value: unknown): value is Transcri
 const textFormats = ["anthropic-messages", "openai-chat-completions"] as const;
 export type ModelApiFormat = (typeof textFormats)[number] | ImageModelApiFormat | TranscriptionModelApiFormat | "typesafe";
 export const TEXT_MODEL_API_FORMATS: readonly ModelApiFormat[] = textFormats;
+/** The formats a service bills by tokens, so the person's price for a model gives an amount. */
+export const PRICED_MODEL_API_FORMATS: readonly ModelApiFormat[] = [...textFormats, ...TRANSCRIPTION_MODEL_API_FORMATS];
 export const ALL_MODEL_API_FORMATS: readonly ModelApiFormat[] = [...textFormats, ...IMAGE_MODEL_API_FORMATS, ...TRANSCRIPTION_MODEL_API_FORMATS, "typesafe"];
-
-/** Public choices from the model-provider templates. A custom service specifies its own model and sizes. */
-export interface ImageModelTemplate {
-  readonly template_id: string;
-  readonly display_name: string;
-  readonly api_format: ImageModelApiFormat;
-  readonly base_url: string;
-  readonly model: string;
-  readonly sizes: readonly string[];
-}
 
 // R8 (A2#35): the person can adjust this provider-stream idle guard independently of any round budget.
 export const DEFAULT_MODEL_IDLE_MINUTES = 10;
@@ -63,11 +55,21 @@ export function isModelFallbackSetting(value: unknown): value is ModelFallbackSe
  * default text model; so does a choice that is switched off or gone, and the settings sentence says so.
  */
 export const JUDGMENT_MODEL_SETTING = "model.judgment_selection";
-export interface JudgmentModelSelection { provider_id: string; model_id: string }
-export type JudgmentModelSetting = JudgmentModelSelection | { [K in keyof JudgmentModelSelection]?: never };
-export const JUDGMENT_MODEL_SCHEMA = { type: "object", required: [] as string[], properties: {
+/**
+ * The model that writes and works when nothing names one: the Assistant, Coding, drafts. `{}`, the default, is the first of the person's
+ * services that can be used; so is a choice that is switched off or gone. While the platform's models are in use, theirs answers instead.
+ */
+export const DEFAULT_MODEL_SETTING = "model.default_selection";
+/**
+ * The model that makes pictures when nothing names one. `{}`, the default, is the first of the person's image models that can be used; so is
+ * a choice that is switched off or gone. The platform's models make no pictures, so this holds while they are in use too.
+ */
+export const IMAGE_MODEL_SETTING = "model.image_selection";
+export interface ModelChoice { provider_id: string; model_id: string }
+export type ModelChoiceSetting = ModelChoice | { [K in keyof ModelChoice]?: never };
+export const MODEL_CHOICE_SCHEMA = { type: "object", required: [] as string[], properties: {
   provider_id: { type: "string", minLength: 1 }, model_id: { type: "string", minLength: 1 } } } as const;
-export function isJudgmentModelSetting(value: unknown): value is JudgmentModelSetting {
+export function isModelChoice(value: unknown): value is ModelChoiceSetting {
   if (typeof value !== "object" || value === null || Array.isArray(value)) return false;
   const { provider_id, model_id, ...rest } = value as Record<string, unknown>;
   if (Object.keys(rest).length) return false;
@@ -164,6 +166,27 @@ export const DEFAULT_PROMPT_CACHE_MODE: ModelPromptCacheMode = "best-effort";
  * key lives in the local SecretStore; the Host trusts only its own built-in managed provider (`molis-managed`).
  */
 export type ModelAuthMode = "key" | "none" | "molis_account";
+
+/** What stands for the signed-in account's session where a model's key is named: only the Molis gateway is reached with it. */
+export const MANAGED_CREDENTIAL_REF = "molis-account-session";
+
+/** Managed platform model IDs and display names, shared by the model service and workbench settings. */
+// R8: product catalog of managed platform models.
+export const MANAGED_MODEL_DISPLAY_NAMES = /* @__PURE__ */ Object.freeze({
+  "molis/deepseek-flash": "DeepSeek V4.1 Flash",
+  "molis/deepseek-v4-pro": "DeepSeek V4 Pro",
+} as const);
+export type ManagedModelId = keyof typeof MANAGED_MODEL_DISPLAY_NAMES;
+export const MANAGED_MODEL_IDS = /* @__PURE__ */ Object.freeze(
+  Object.keys(MANAGED_MODEL_DISPLAY_NAMES) as readonly ManagedModelId[],
+);
+
+export function managedModelDisplayName(modelId: string | null | undefined): string {
+  if (!modelId) return "";
+  return Object.prototype.hasOwnProperty.call(MANAGED_MODEL_DISPLAY_NAMES, modelId)
+    ? MANAGED_MODEL_DISPLAY_NAMES[modelId as ManagedModelId]
+    : modelId;
+}
 
 /**
  * A fixed thinking budget (BLIND-19): the model may spend up to `budget_tokens` thinking before it answers. This is the shape
@@ -409,4 +432,6 @@ export interface ModelTemplateChoice {
   readonly fills_model: boolean;
   /** A model served on this machine, reached without a key (D-30): the form asks for none. */
   readonly no_key?: true;
+  /** A service that makes pictures and writes nothing: offered under its own heading, and never as the first model of a new Home. */
+  readonly makes_images?: true;
 }

@@ -225,7 +225,7 @@ test("3C #3 GET /api/settings/models and SSR expose connection_updated_at; rotat
   assert.ok(ssrHtml.includes(`data-model-connection-updated="${initialRevision}"`), "SSR detail carries the bound connection's updated_at");
   assert.ok(ssrHtml.includes(`data-connection-updated="${initialRevision}"`), "SSR connection selector option carries updated_at");
 
-  // Rotate the connection's key through the Connectors HTTP route (simulating another tab in /settings/connectors).
+  // Rotate the connection's key through the Connectors HTTP route (simulating an independent key change).
   const rotated = await fetch(`${h.home.origin}/api/settings/connectors/connections/${encodeURIComponent(p.connection_id)}`, {
     method: "PATCH",
     headers: {

@@ -63,7 +63,7 @@ function createAccountMenu() {
   }
   // The Molis account (its own dialog, account.ts) was in the project's menu; the foot's account bar is where it is reached now.
   requiredElement(menu, "[data-unified-account-link] > span").textContent = uiText.text("workbench.account-menu.molis-account");
-  // The workbench's own rows (通知, 记忆, 能力, 设置), where the page gives them: this menu is the bottom bar's first circle there.
+  // The page supplies the personal rows for the first circle on the bottom bar.
   const rows = document.querySelector<HTMLTemplateElement>("template[data-account-menu-rows]");
   if (rows) requiredElement(menu, "hr").before(rows.content);
   document.body.append(menu);
@@ -146,6 +146,8 @@ export function createAccountMenuController(state: () => AccountMenuState, refre
       menu.style.left = Math.max(10, Math.min(rect.left, innerWidth - menu.offsetWidth - 10)) + "px";
       // It grows away from what opened it: what is read after it opens never covers the circle under it.
       const above = rect.top > innerHeight / 2;
+      menu.style.maxHeight = Math.max(0, (above ? rect.top : innerHeight - rect.bottom) - 19) + "px";
+      menu.style.overflowY = "auto";
       menu.style.top = above ? "auto" : rect.bottom + 9 + "px";
       menu.style.bottom = above ? innerHeight - rect.top + 9 + "px" : "auto";
       if (!state().loaded) { feedback(uiText.text("workbench.account-menu.reading-account-status")); showingLoading = true; }
@@ -370,7 +372,7 @@ interface SpaceView {
   seatUnconfirmed: boolean;
 }
 
-function element<K extends keyof HTMLElementTagNameMap>(tag: K, cls: string, text?: string) {
+export function element<K extends keyof HTMLElementTagNameMap>(tag: K, cls: string, text?: string) {
   const node = document.createElement(tag);
   node.className = cls;
   if (text) node.textContent = text;
@@ -416,7 +418,16 @@ export async function openTeamSpaceSwitcher(select: (target: SpaceTarget) => Pro
     const current = currentTeam ? "team:" + currentTeam : view.current.kind === "local" ? "local" : "personal";
     if (currentTeam && !view.teams.some(team => team.space.teamId === currentTeam)) choices.add(new Option(currentTeam, current));
     choices.value = current;
-    body.prepend(label);
+    const scope = element("p", "mw-muted");
+    scope.id = "space-switcher-scope";
+    scope.setAttribute("aria-live", "polite");
+    choices.setAttribute("aria-describedby", scope.id);
+    const showScope = () => {
+      scope.textContent = choices.value === "local" ? t("workbench.spaces.local-scope")
+        : choices.value === "personal" ? t("workbench.spaces.personal-scope") : t("workbench.spaces.team-scope");
+    };
+    showScope();
+    body.prepend(label, scope);
     if (view.seatUnconfirmed) body.append(element("p", "mw-muted", t("workbench.spaces.read-only")));
     if (view.status) {
       const status = view.status;
@@ -447,7 +458,7 @@ export async function openTeamSpaceSwitcher(select: (target: SpaceTarget) => Pro
     }
     const apply = element("button", "mw-btn mw-btn--primary", t("workbench.spaces.switch"));
     apply.disabled = true;
-    choices.addEventListener("change", () => { apply.disabled = choices.value === current; });
+    choices.addEventListener("change", () => { showScope(); apply.disabled = choices.value === current; });
     apply.addEventListener("click", () => { dialog.close(); void select(choices.value === "local" || choices.value === "personal" ? { kind: choices.value } : { kind: "team", teamId: choices.value.slice(5) }); });
     footer.append(apply);
   } catch (error) {

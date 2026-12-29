@@ -107,8 +107,8 @@ test("IUI-10: denied, deleted and invalid stale reads never read the object, val
   for (const [state, label] of [
     ["forbidden", "You do not have permission to view this"],
     ["deleted", "Deleted"],
-    ["unreadable", "Cannot read this right now"],
-    ["stale", "Cannot read this right now"],
+    ["unreadable", "Can’t read this right now"],
+    ["stale", "Can’t read this right now"],
   ] as const) {
     const read = { state, read_at: state === "stale" ? "2026-02-30" : undefined, get values(): never { return never(); } };
     const protectedObject = new Proxy(object, { get: never });

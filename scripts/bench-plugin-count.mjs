@@ -76,8 +76,10 @@ async function startProfile(file) {
 
 async function run({ project, personal, profile }) {
   const app = performance.now();
-  const { MolisWorkLocalHost, existingPartitionPluginHost, ExtensionHost, molisWorkHostProjectReference, homeIntegrationRegistry } =
+  const { MolisWorkLocalHost } =
     await import("@molis-ai/molis-work-app-local-host");
+  const { existingPartitionPluginHost, ExtensionHost, molisWorkHostProjectReference, homeIntegrationRegistry } =
+    await import("@molis-ai/molis-work-app-local-host/testing");
   const { withMolisWorkProjectCatalog } = await import("@molis-ai/molis-work-app-desktop");
   const homeDirectory = process.env.MOLIS_WORK_HOME;
   if (!project) {

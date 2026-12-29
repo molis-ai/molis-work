@@ -4,21 +4,21 @@
   "locale": "en",
   "messages": {
     "coding-project.title": "Writing code",
-    "coding-project.audience": "Anyone who writes code on this computer",
-    "coding-project.work": "New code or existing: change it, look over the changes, commit, and keep what is left as to-dos.",
-    "coding-project.inputs": "A code folder",
-    "coding-project.outputs": "Changes you have looked over and can commit, and the to-dos you noted",
-    "coding-project.first-result": "An understanding of this code and what could be done first",
+    "coding-project.audience": "Developers writing and maintaining code on this computer",
+    "coding-project.work": "Read and edit code, review diffs, commit changes, and track follow-up tasks.",
+    "coding-project.inputs": "A local code folder",
+    "coding-project.outputs": "Reviewed changes ready to commit and a list of follow-up tasks",
+    "coding-project.first-result": "An overview of the codebase and three suggested first steps",
     "coding-project.plugin.coding": "Coding",
     "coding-project.plugin.git": "Git",
     "coding-project.plugin.diff": "Diff",
     "coding-project.plugin.todo": "Todo",
-    "coding-project.connection": "GitHub or another code hosting account (so the assistant can look up and handle issues and pull requests)",
-    "coding-project.step.understand": "Understand the code",
-    "coding-project.step.change": "Change it and look over the changes",
-    "coding-project.step.share": "Push and open pull requests",
-    "coding-project.task.title": "Understand this code",
-    "coding-project.task.input": "Read through the code and list three things to do first. If the folder is still empty, ask me what I want to build.",
-    "coding-project.task.location": "A session in Coding"
+    "coding-project.connection": "A code hosting account is optional. If you connect GitHub, the assistant can view and manage issues and pull requests with the permissions you grant.",
+    "coding-project.step.understand": "Understand the codebase",
+    "coding-project.step.change": "Edit code and review diffs",
+    "coding-project.step.share": "Push changes and open pull requests",
+    "coding-project.task.title": "Understand this codebase",
+    "coding-project.task.input": "Summarize how this codebase is organized and suggest three tasks to prioritize. If the folder is empty, first ask me what I want to build.",
+    "coding-project.task.location": "A new session in Coding"
   }
 }

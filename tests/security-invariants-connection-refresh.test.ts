@@ -11,11 +11,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionDefinition, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
-import { ASSISTANT_STORE_NAME, AssistantStore } from "@molis-ai/molis-work-app-local-host";
+import { ASSISTANT_STORE_NAME, AssistantStore } from "@molis-ai/molis-work-app-local-host/testing";
 import { checkConnectorConnection, pluginSlotScope } from "@molis-ai/molis-work-service-connectors/testing";
 import {
   completeApiOAuth, connectorAccountActionProvider, createPluginConnectionsPort, declaredRequestService, listConnectorConnectionViews, pollDeviceOAuth,
-  resolveApiConnection, startApiOAuth, startDeviceOAuth, withConnectorConnections,
+  rememberConnectorCheck, resolveApiConnection, startApiOAuth, startDeviceOAuth, withConnectorConnections, withConnectorObservations,
 } from "@molis-ai/molis-work-service-connectors";
 import { runInPluginAction, type PluginConnectionDispatch } from "@molis-ai/molis-work-plugin-runtime";
 import { createFileSecretStore, homeSqlitePath, openHomeSqliteDatabase, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
@@ -258,6 +258,69 @@ test("S-70 RAC-349 a refresh the token endpoint refuses marks the account for re
   assert.deepEqual(seen.at(-1), "Bearer renewed-access");
 });
 
+for (const edit of ["rename", "pause"] as const) test(`S-70: ${edit} keeps a rejected authorization blocked until the same account signs in again`, { timeout: 30_000 }, async t => {
+  const home = await connected(t);
+  const refreshes = tokenEndpoint(t, () => json({ error: "invalid_grant" }, 400));
+  const { seen, options } = await asana(t, ["stale-access"]);
+  const [account] = listConnectorConnectionViews(home, "asana");
+  const id = account!.connection_id;
+  await assert.rejects(createPluginConnectionsPort(home, options).request(target, dispatch()), code("connector.plugin_requests.connection_unavailable"));
+  const before = withConnectorConnections(home, store => store.require(id));
+  const after = withConnectorConnections(home, store => {
+    if (edit === "rename") return store.rename(id, "Personal");
+    store.setEnabled(id, false);
+    return store.setEnabled(id, true);
+  });
+  assert.notEqual(before.updated_at, after.updated_at);
+  const restarted = createPluginConnectionsPort(home, options);
+  const first = withConnectorObservations(home, store => store.read(id).check);
+  assert.equal(first?.revision, before.updated_at);
+  assert.equal(rememberConnectorCheck(home, id, { at: new Date().toISOString(), revision: after.updated_at, outcome: "connected", authorization: "verified" }), false);
+  assert.deepEqual(withConnectorObservations(home, store => store.read(id).check), first);
+  assert.equal(withConnectorConnections(home, store => store.view(after)).state, "reauth_required");
+  await assert.rejects(restarted.request(target, dispatch()), code("connector.plugin_requests.connection_unavailable"));
+  assert.deepEqual([seen.length, refreshes.length], [1, 1], "changing the display name or availability cannot authorize another request");
+  assert.equal((await restarted.describe(target)).state, "reauth_required");
+  assert.equal(listConnectorConnectionViews(home, "asana")[0]?.state, "reauth_required");
+  await authorize(home, "renewed-access", id);
+  assert.equal((await restarted.request(target, dispatch())).status, 200);
+  assert.deepEqual(seen, ["Bearer stale-access", "Bearer renewed-access"]);
+});
+
+test("S-70 BM-1117: a rename while refreshing still applies a refusal and a later successful refresh to the same authorization", { timeout: 30_000 }, async t => {
+  const home = await connected(t);
+  const id = listConnectorConnectionViews(home, "asana")[0]!.connection_id;
+  let accepted = false;
+  tokenEndpoint(t, () => {
+    withConnectorConnections(home, store => store.rename(id, accepted ? "Updated" : "Personal"));
+    return accepted ? json({ access_token: "new-access", refresh_token: "refresh-2", expires_in: 3600 }) : json({ error: "invalid_grant" }, 400);
+  });
+  const { options } = await asana(t, ["stale-access"]);
+  const refresh = () => resolveApiConnection(home, id, connectorControl(), "asana", true, options);
+  await assert.rejects(refresh(), { status: 400 });
+  assert.equal(listConnectorConnectionViews(home, "asana")[0]?.state, "reauth_required");
+  accepted = true;
+  await refresh();
+  assert.equal(listConnectorConnectionViews(home, "asana")[0]?.state, "connected");
+});
+
+test("S-70 BM-1117: a delayed refusal cannot mark the authorization that replaced it", { timeout: 30_000 }, async t => {
+  const home = await connected(t);
+  const id = listConnectorConnectionViews(home, "asana")[0]!.connection_id;
+  let refused = false;
+  tokenEndpoint(t, () => { refused = true; return json({ error: "invalid_grant" }, 400); });
+  const { seen, options } = await asana(t, ["stale-access"]);
+  const control = connectorControl({ beforeEffect: async () => {
+    if (!refused) return;
+    refused = false;
+    await authorize(home, "renewed-access", id);
+  } });
+  await assert.rejects(resolveApiConnection(home, id, control, "asana", true, options), { code: "actions.conflict" });
+  assert.equal(listConnectorConnectionViews(home, "asana")[0]?.state, "connected");
+  assert.equal((await createPluginConnectionsPort(home, options).request(target, dispatch())).status, 200);
+  assert.deepEqual(seen, ["Bearer renewed-access"]);
+});
+
 test("S-70 ASC-58 a refresh refused during a plugin's request tells the person once to log in again, and reconnecting settles it", { timeout: 30_000 }, async t => {
   const home = await connected(t);
   tokenEndpoint(t, () => json({ error: "invalid_grant" }, 400));
@@ -278,7 +341,7 @@ test("S-70 ASC-58 a refresh refused during a plugin's request tells the person o
   assert.ok(notice);
   assert.deepEqual([notice.text, notice.settings_path], [
     { owner: "workbench", key: "workbench.assistant-connection.reauth", args: [{ name: "name", kind: "text", text: "Asana" }] },
-    "/settings/connectors?connector=asana",
+    "/settings/connections?connector=asana",
   ]);
   assert.equal(noticeText(notice), "服务连接「Asana」的登录已失效，需要重新登录。");
   assert.equal(noticeText(notice, "en"), "The sign-in for the service connection “Asana” has expired. Sign in again.");

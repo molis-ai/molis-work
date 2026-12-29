@@ -6,7 +6,7 @@ import { PERSONAL_SPACE_PROJECT_ID } from "./personal-space.js";
 import { homeInstallationDirectory, pluginReachDirectory } from "./effective-plugin-manifests.js";
 import { installedManifestMatches } from "./installed-stage-identity.js";
 import { inLanguagePreview, languagePreviewUnavailable, hostLog } from "@molis-ai/molis-work-host-base";
-import { ActionError, LOCAL_PERSON_ACTOR_ID, requireSynchronous, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionExecutionContext, assertCallerCurrent } from "@molis-ai/molis-work-contracts/platform/actions";
 import { pluginErrors, type PluginInstanceRecord } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { AgentHostComposition } from "./agent-host-composition.js";
@@ -43,7 +43,7 @@ import type { SurfaceInstallCatalog } from "./surface-installation.js";
 import type { LocalWebCatalogRunner } from "./web-project-settings.js";
 import { controlOutcome, type PackageControlOutcome } from "./code-package.js";
 import { isPendingUninstall } from "./installed-release.js";
-import { runningPluginTextIn } from "./running-plugin-text.js";
+import { runningHomePluginText, runningPluginTextIn } from "./running-plugin-text.js";
 
 /**
  * What the project's plugin ports are read from. `agents` is read when a call needs it, not when the Host is built: the
@@ -89,7 +89,7 @@ function rememberSwitch(source: ProjectPluginHost, projectId: string): ((pluginI
         access.require("manageProjectPlugins");
         const current = catalog.projectPluginMembershipWithRevision(projectId);
         if (!current.plugins.includes(pluginId))
-          catalog.setProjectPlugin(projectId, LOCAL_PERSON_ACTOR_ID, { plugin_id: pluginId, enabled: true, expected_revision: current.revision });
+          catalog.setPartitionPlugins(projectId, LOCAL_PERSON_ACTOR_ID, { changes: [{ plugin_id: pluginId, enabled: true }], expected_revision: current.revision });
       }
       catalog.setPartitionPluginDisabled(projectId, pluginId, LOCAL_PERSON_ACTOR_ID, off);
     });
@@ -114,7 +114,7 @@ function enableInPartition(source: ProjectPluginHost, projectId: string, compani
         if (newInstallation) catalog.setPartitionPluginDisabled(projectId, pluginId, LOCAL_PERSON_ACTOR_ID, false);
         return null;
       }
-      const saved = catalog.setProjectPlugin(projectId, LOCAL_PERSON_ACTOR_ID, { plugin_id: pluginId, enabled: true, expected_revision: current.revision });
+      const saved = catalog.setPartitionPlugins(projectId, LOCAL_PERSON_ACTOR_ID, { changes: [{ plugin_id: pluginId, enabled: true }], expected_revision: current.revision });
       return { before: current.plugins, after: saved.plugins };
     });
     // The package and what it enables with it (`dependencies[].enable_with`) are members now, as a membership action would have made them.
@@ -141,7 +141,7 @@ function leaveOtherPartitions(source: ProjectPluginHost, projectId: string): ((p
       for (const { project_id: other } of catalog.listPartitions()) {
         if (other === projectId) continue;
         const current = catalog.projectPluginMembershipWithRevision(other);
-        if (current.plugins.includes(pluginId)) catalog.setProjectPlugin(other, LOCAL_PERSON_ACTOR_ID, { plugin_id: pluginId, enabled: false, expected_revision: current.revision });
+        if (current.plugins.includes(pluginId)) catalog.setPartitionPlugins(other, LOCAL_PERSON_ACTOR_ID, { changes: [{ plugin_id: pluginId, enabled: false }], expected_revision: current.revision });
       }
     });
   };
@@ -304,8 +304,7 @@ export async function controlPackageInProject(source: ProjectPluginHost, project
     if (action === "enable") {
       const { caller, expected_installation: expected } = input;
       const current = () => {
-        caller.signal?.throwIfAborted();
-        requireSynchronous(caller.assert_authority_current?.());
+        assertCallerCurrent(caller);
         if (!projectScopeOpen(source, projectId)) throw new ActionError("actions.host_closed", "Project runtime closed", { text_key: "workbench.project.error.reopen" });
         const record = read();
         // A retired row the 插件 list still shows (its clean-up to retry, BL-915) is no installation to switch on: say so, not that the row changed.
@@ -369,8 +368,7 @@ export async function controlPackageInProject(source: ProjectPluginHost, project
 /** Restore the current release in the scope named by the protected action context. */
 export async function repairInstalledPackage(source: ProjectPluginHost, input: InstalledPackageRepair, caller: ActionExecutionContext) {
   const check = () => {
-    caller.signal?.throwIfAborted();
-    requireSynchronous(caller.assert_authority_current?.());
+    assertCallerCurrent(caller);
   };
   // A package runs in a partition (batch 109-3): there is no Home installation to repair.
   if (input.expected_installation.scope === "home") throw new ActionError("actions.scope_mismatch", "A plugin package requires a space", { text_key: "common.error.forbidden" });
@@ -404,6 +402,15 @@ export function projectActionInstallationsIn({ store, project_id }: MolisWorkPro
     get: records.get, list: records.list,
     manifest: (id: string) => installedPluginManifest(store.db, id)?.manifest,
     text: runningPluginTextIn({ store, localHost, projectId: project_id }),
+  };
+}
+
+/** The same facts of the one installation that runs in the Home itself. */
+export function homeActionInstallationsIn(localHost: Pick<HostHomeParts, "shelf">) {
+  return {
+    get: (id: string) => localHost.shelf?.installation(id),
+    manifest: (id: string) => localHost.shelf?.installation(id) ? localHost.shelf.manifest : undefined,
+    text: runningHomePluginText(localHost),
   };
 }
 

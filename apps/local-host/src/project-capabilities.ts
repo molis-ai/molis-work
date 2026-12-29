@@ -1,27 +1,50 @@
-import { spawn } from "node:child_process";
-import { existsSync } from "node:fs";
-import { open, realpath, stat } from "node:fs/promises";
+import { constants, existsSync } from "node:fs";
+import { lstat, mkdtemp, open, readdir, readFile, realpath, rm, stat } from "node:fs/promises";
+import { homedir, tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { ActionError, bindActionHandler, type ActionExecutionContext, type ActionProviderRegistration } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, bindActionHandler, type ActionExecutionContext, type ActionProviderRegistration, assertCallerCurrent } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isCredentialPath } from "@molis-ai/molis-work-contracts/platform/credential-paths";
 import { isDirectHuman, type PermissionCaller, type PermissionDecision } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { projectSettingsCapabilities, type ProjectWorkspaceRef } from "@molis-ai/molis-work-contracts/modules/projects";
 import { parseFilePath, workspaceReadActions, type WorkspaceFileQuery, type WorkspaceFileResult, type WorkspaceSymbols } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
-import { personalPromptCommandsCapability, projectPromptCommandsCapability } from "@molis-ai/molis-work-contracts/services/prompt-commands";
+import { personalPromptCommandsCapability, projectPromptCommandsCapability, PROMPT_COMMAND_LIMITS, PROMPT_COMMAND_LOCATIONS, type PromptCommandFile } from "@molis-ai/molis-work-contracts/services/prompt-commands";
+import { signalProgram, startProgram } from "@molis-ai/molis-work-host-base";
+import { readPromptCommand } from "@molis-ai/molis-work-plugin-sdk";
 import { codeIntelligenceReadiness, connectLanguageServer, documentSymbols, installedLanguageServer, serverFor, type LanguageServerSpec } from "@molis-ai/molis-work-service-code-intelligence";
 import { hostSearchPathNow, resolveLocalExecutable } from "@molis-ai/molis-work-service-runtime-host";
 import { seatbeltProfile } from "./extension-host/launch.js";
 import { codeIntelligenceConfig } from "./directory-picker.js";
 import type { LocalHost } from "./local-host.js";
 import { HOST_PROVIDER_ID } from "./local-provider-permissions.js";
-import { ProjectRuntimeSettings } from "./project-database-schema.js";
+import { ProjectRuntimeSettings } from "@molis-ai/molis-work-module-projects";
 import type { MolisWorkProjectRuntime } from "./project-host-options.js";
-import { personalPromptCommands, projectPromptCommands } from "./configured-text-port.js";
 import { credentialPathForbidden, workspacePathForbidden } from "./workspace-path-permission.js";
 import { readWorkspaceFile, readWorkspaceWindow, type WorkspaceWindowPosition, type WorkspaceWindowResult } from "./workspace-files.js";
+import { readWorkspaceWords } from "./workspace-words.js";
 
-/** R8 C-03/C-04/C-06: only installed program code and OS libraries are mounted.
+/**
+ * The `typescript` package installed inside or immediately beside a service's own package: under the name it has there, and
+ * where it really is. A TypeScript service does its work in that package's `tsserver`, which npm puts beside the service and not inside it.
+ * Lookup stays bounded to `<pkgRoot>/node_modules/typescript` and `<pkgParentNodeModules>/typescript` (no ancestor walk, no `NODE_PATH`).
+ * A broken or mismatched target opens nothing.
+ */
+async function typescriptBeside(pkgRoot: string, pkgParentNodeModules: string): Promise<{ readonly link: string; readonly real: string } | undefined> {
+  const link = [path.join(pkgRoot, "node_modules", "typescript"), path.join(pkgParentNodeModules, "typescript")]
+    .find(directory => existsSync(path.join(directory, "package.json")));
+  if (!link) return undefined;
+  try {
+    const real = await realpath(link);
+    const parsed = JSON.parse(await readFile(path.join(real, "package.json"), "utf8")) as { name?: unknown } | null;
+    return parsed?.name === "typescript" && real.endsWith("/node_modules/typescript") ? { link, real } : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** R8 C-03/C-04/C-06: only installed program code and OS libraries are mounted; the one program that runs is the service's own, which may
+ * start itself again inside the same confinement (a TypeScript service forks `tsserver`). It may write only in an empty folder of this one
+ * start (that service makes one for its `tsserver` before it does anything), which goes when the service does.
  * The document crosses stdin after a workspace read. No workspace or Home is mounted. */
 export async function confinedLanguageServer(
   command: string,
@@ -31,6 +54,7 @@ export async function confinedLanguageServer(
   let executable = await realpath(command);
   const args = [...(spec.args ?? [])];
   const files: string[] = [], packages: string[] = [];
+  let typescript: Awaited<ReturnType<typeof typescriptBeside>>;
   // R8: the kernel shebang format. Run an installed Node entry point directly, without env or a shell.
   const file = await open(executable, "r");
   try {
@@ -48,31 +72,47 @@ export async function confinedLanguageServer(
     const code = await realpath(entry);
     files.push(code);
     // R8: npm's installed package layout, including scoped packages.
-    const match = /^(.*\/node_modules\/(?:@[^/]+\/)?[^/]+)\//u.exec(code);
-    if (match) packages.push(match[1]!);
+    const match = /^((.*\/node_modules)\/(?:@[^/]+\/[^/]+|[^@/][^/]*))\//u.exec(code);
+    if (match) {
+      const [, pkgRoot, pkgParentNodeModules] = match;
+      packages.push(pkgRoot!);
+      typescript = await typescriptBeside(pkgRoot!, pkgParentNodeModules!);
+      if (typescript) packages.push(typescript.real);
+    }
   }
-  let launcher: string, launchArgs: string[];
+  // On Linux a folder in memory at a path of the namespace's own, which hides nothing that is mounted in it.
+  let launcher: string, launchArgs: string[], scratch: string | undefined, own = "/scratch";
   if (process.platform === "darwin") {
+    own = scratch = await mkdtemp(path.join(await realpath(tmpdir()), "molis-language-server-"));
     launcher = "/usr/bin/sandbox-exec";
-    launchArgs = ["-p", seatbeltProfile({ node: executable, roots: packages, libraries: files }), executable, ...args];
+    launchArgs = ["-p", seatbeltProfile({ node: executable, roots: packages, libraries: files, startsItself: true, scratch }), executable, ...args];
   } else if (process.platform === "linux") {
     // R8 C-03/C-04/C-06: empty read-only mount namespace, private network and PID namespaces,
-    // no capabilities, and a seccomp listener authorizes only the first exec.
+    // no capabilities, and Landlock lets nothing but the service's own program be executed.
     launcher = "/usr/bin/bwrap";
     const restrict = fileURLToPath(new URL("./language-server-sandbox", import.meta.url));
     const mounts = [...new Set([executable, restrict, ...files, ...packages,
       ...["/lib", "/lib64", "/usr/lib", "/etc/ld.so.cache", "/dev/urandom"].filter(p => existsSync(p))])];
     // --unshare-all only tries a user namespace; --disable-userns requires the outer one explicitly.
     launchArgs = ["--unshare-all", "--unshare-user", "--die-with-parent", "--new-session", "--disable-userns", "--cap-drop", "ALL",
-      ...mounts.flatMap(source => ["--ro-bind", source, source]), "--proc", "/proc", "--remount-ro", "/proc",
-      "--remount-ro", "/", "--", restrict, executable, ...args];
+      ...mounts.flatMap(source => ["--ro-bind", source, source]),
+      // Node finds the package under the name it has beside the service, which pnpm makes a link.
+      ...(typescript && !mounts.some(mounted => `${typescript.link}/`.startsWith(`${mounted}/`)) ? ["--ro-bind", typescript.real, typescript.link] : []), "--proc", "/proc", "--remount-ro", "/proc",
+      "--tmpfs", own, "--remount-ro", "/", "--", restrict, executable, ...args];
   } else {
     throw new Error("Read-only language services are unavailable on this platform");
   }
-  const { signal } = control;
-  signal?.throwIfAborted();
-  control.assert_authority_current?.();
-  return connectLanguageServer(spawn(launcher, launchArgs, { cwd: "/", env: {}, stdio: ["pipe", "pipe", "pipe"], signal, killSignal: "SIGKILL" }));
+  const { signal } = control, clear = () => scratch && rm(scratch, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }).catch(() => { /* The system clears its temporary folder. */ });
+  try {
+    signal?.throwIfAborted();
+    control.assert_authority_current?.();
+    // `tsserver` asks where the person's folder is and does not start without an answer: it is told this one, never theirs.
+    const child = startProgram(launcher, launchArgs, { cwd: "/", env: { TMPDIR: own, HOME: own }, stdio: ["pipe", "pipe", "pipe"] });
+    const stop = () => signalProgram(child, "SIGKILL");
+    signal?.addEventListener("abort", stop, { once: true });
+    child.once("close", () => { signal?.removeEventListener("abort", stop); void clear(); });
+    return connectLanguageServer(child, 10_000);
+  } catch (error) { await clear(); throw error; }
 }
 
 export function workspaceLanguageHandlers(home: string | undefined, files: ProjectWorkspaceFiles) {
@@ -107,12 +147,12 @@ export function workspaceLanguageHandlers(home: string | undefined, files: Proje
       try {
         const client = await confinedLanguageServer(installed.command, found.spec, caller);
         try {
-          const symbols = await documentSymbols(client, found.spec, { path: document, text: file.text, languageId: found.languageId });
+          const symbols = await documentSymbols(client, found.spec, { path: document, text: file.text, languageId: found.languageId }, { signal: caller.signal });
           return { outcome: "symbols", fingerprint: file.fingerprint, symbols };
         } finally { await client.close(); }
       } catch {
         return { outcome: "service-unavailable" };
-      } finally { caller.signal?.throwIfAborted(); caller.assert_authority_current?.(); }
+      } finally { assertCallerCurrent(caller); }
     }),
   ];
 }
@@ -209,7 +249,8 @@ export function projectWorkspaceFiles(ports: ProjectCapabilityPorts): ProjectWor
         assertUnmadePathAllowed(folder, query.path, query.kind === "directory", effectiveCaller);
         return query.kind === "directory" && query.path.length === 0 ? { outcome: "directory", entries: [], truncated: false } : { outcome: "missing" };
       }
-      return readWorkspaceFile(query, folders, { authorizePath: workspacePathAuthorizer(ports.checkWorkspacePath, projectId, folders, effectiveCaller) });
+      const read = (one: WorkspaceFileQuery) => readWorkspaceFile(one, folders, { authorizePath: workspacePathAuthorizer(ports.checkWorkspacePath, projectId, folders, effectiveCaller) });
+      return query.kind === "words" ? readWorkspaceWords(query, read) : read(query);
     },
     async window(projectId, query, from, caller) {
       const effectiveCaller: PermissionCaller = caller ?? { principal: { kind: "system" }, project_id: projectId };
@@ -243,7 +284,8 @@ export function registerProjectCapabilities(
       return query.kind === "directory" && query.path.length === 0 ? { outcome: "directory", entries: [], truncated: false } : { outcome: "missing" };
     }
     caller.assert_authority_current?.();
-    return readWorkspaceFile(query, selected, { authorizePath: workspacePathAuthorizer(ports.checkWorkspacePath, projectId, selected, caller) });
+    const read = (one: WorkspaceFileQuery) => readWorkspaceFile(one, selected, { authorizePath: workspacePathAuthorizer(ports.checkWorkspacePath, projectId, selected, caller) });
+    return query.kind === "words" ? readWorkspaceWords(query, read, caller.signal) : read(query);
   });
   // The project's commands (Coding A2): one call for a folder of the current project, read with the same walk as the person's own.
   const readCommands = bindActionHandler(projectPromptCommandsCapability, async (query, caller) => {
@@ -268,4 +310,57 @@ export function registerProjectCapabilities(
     definitions: [...Object.values(workspaceReadActions), projectPromptCommandsCapability],
     handlers: [readFile, readCommands, ...workspaceLanguageHandlers(home, files)],
   }];
+}
+
+/** Local prompt command readers (`S-prompt-commands`): plain `.md` files in `.molis/commands` and `.claude/commands`. */
+export function personalPromptCommands(home = homedir()): Promise<PromptCommandFile[]> {
+  return promptCommandsIn(home, null);
+}
+
+export async function projectPromptCommands(folder: string): Promise<PromptCommandFile[]> {
+  return promptCommandsIn(folder, await realpath(folder));
+}
+
+async function promptCommandsIn(base: string, within: string | null): Promise<PromptCommandFile[]> {
+  const found: PromptCommandFile[] = [];
+  for (const location of PROMPT_COMMAND_LOCATIONS) {
+    const root = path.join(base, location);
+    if (!(await stat(root).catch(() => null))?.isDirectory()) continue;
+    const real = await realpath(root).catch(() => null);
+    if (!real || (within !== null && !real.startsWith(within + path.sep))) continue;
+    const files: string[] = [];
+    const walk = async (relative: string, depth: number) => {
+      const entries = await readdir(path.join(root, relative), { withFileTypes: true }).catch(() => []);
+      for (const entry of entries.sort((a, b) => a.name.localeCompare(b.name))) {
+        if (files.length >= PROMPT_COMMAND_LIMITS.files || entry.name.startsWith(".")) continue;
+        const at = relative ? `${relative}/${entry.name}` : entry.name;
+        if (entry.isDirectory() && depth === 0) await walk(at, 1);
+        else if (/\.md$/iu.test(entry.name) && (entry.isFile() || entry.isSymbolicLink())) files.push(at);
+      }
+    };
+    await walk("", 0);
+    for (const file of files) {
+      const read = await readPromptCommandFile(path.join(root, file), path.join(real, file));
+      const command = read === "link" ? readPromptCommand({ location, path: file, text: "", bytes: 0 }) : readPromptCommand({ location, path: file, ...read });
+      if (!command) continue;
+      found.push(read === "link" ? { name: command.name, location, path: file, unreadable: "link" } : command);
+    }
+  }
+  return found;
+}
+
+async function readPromptCommandFile(absolute: string, expected: string): Promise<"link" | { text: string | null; bytes: number }> {
+  if ((await lstat(absolute).catch(() => null))?.isSymbolicLink()) return "link";
+  const handle = await open(absolute, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0)).catch((error: NodeJS.ErrnoException) => error.code === "ELOOP" ? "link" as const : null);
+  if (handle === "link") return "link";
+  if (!handle) return { text: null, bytes: 0 };
+  try {
+    const info = await handle.stat();
+    const there = await realpath(absolute).catch(() => null) === expected ? await stat(expected).catch(() => null) : null;
+    if (!there || there.dev !== info.dev || there.ino !== info.ino) return "link";
+    if (!info.isFile()) return { text: null, bytes: 0 };
+    if (info.size > PROMPT_COMMAND_LIMITS.bytes) return { text: "", bytes: info.size };
+    const bytes = await handle.readFile();
+    try { return { text: new TextDecoder("utf-8", { fatal: true }).decode(bytes), bytes: bytes.byteLength }; } catch { return { text: null, bytes: bytes.byteLength }; }
+  } finally { await handle.close(); }
 }

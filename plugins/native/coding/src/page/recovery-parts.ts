@@ -265,11 +265,10 @@ function environmentRows(readiness: CodingEnvironmentFacts, languages: boolean) 
 
 /**
  * How many things in the environment wait on the person: 0 when the workspace is ready to work in. An inspection that could
- * not be finished counts as one: it asks to be run again.
+ * not be finished is something not known, not something to do: the line says so, and coming back to the page reads it again.
  */
 export function environmentAttention(readiness: CodingEnvironmentReadinessInput | null | undefined): number {
-  if (!readiness?.workspace_id) return 0;
-  return readiness.status === "unavailable" ? 1 : environmentRows(readiness, false).attentionCount;
+  return !readiness?.workspace_id || readiness.status === "unavailable" ? 0 : environmentRows(readiness, false).attentionCount;
 }
 
 /** `languages: false` leaves them out, for a round that has its own record of what it could understand. */
@@ -367,7 +366,17 @@ export function buildRoundMaterialsHtml(run: CodingRoundMaterialsRunInput, later
         statusLabel: uiText.text("coding.material.status.truncated"),
         statusTone: "attention",
       });
-    } else if (clipped || item.delivery === "on-demand") {
+    } else if (clipped) {
+      // Terminal clipped material that may have been read by a step in this or a later round (`use === undefined`):
+      // never misreport it as directory-only `on-demand` ("listed; read on demand").
+      items.push({
+        state: "material",
+        name,
+        how: pinned,
+        statusLabel: "",
+        statusTone: "quiet",
+      });
+    } else if (item.delivery === "on-demand") {
       items.push(onDemand(item, name));
     } else {
       items.push({

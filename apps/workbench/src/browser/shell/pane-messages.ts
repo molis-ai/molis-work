@@ -20,6 +20,13 @@ export const sideFrameFrom = (event: MessageEvent) =>
     )) ||
   null;
 
+/** The frame of a plugin's own block on the person's home a message came from, by the same two checks: it is served as a side view is, and asks the page for the same few things. */
+export const homeFrameFrom = (event: MessageEvent) =>
+  (event.origin === location.origin &&
+    typeof event.data?.type === "string" &&
+    [...document.querySelectorAll<HTMLIFrameElement>("[data-home-cell] iframe.home-view")].find((node) => node.contentWindow === event.source && node.checkVisibility())) ||
+  null;
+
 /**
  * The page events a plugin's side view may hand to the page (S-30): a side view is its own document, so the shared dialogs
  * and cards that live on the page (placement) would not hear what it dispatches. Its document sends each of these names
@@ -29,7 +36,7 @@ export const sideFrameFrom = (event: MessageEvent) =>
  */
 export const sideForward = /* @__PURE__ */ (() => {
   const make: Record<string, (detail: unknown) => CustomEvent> = {
-    "molis:surface-interaction": () => new CustomEvent("molis:surface-interaction"),
+    "molis:surface-interaction": (at) => new CustomEvent("molis:surface-interaction", { detail: Number.isFinite(at) ? at : null }),
     "molis:placement-convert": (detail) => new CustomEvent("molis:placement-convert", { detail }),
     // `plugin_id` is what a frame's own port vouches for; a side view's word for it is dropped, so its request keeps the dialog.
     "molis:placement-request": (detail) => new CustomEvent("molis:placement-request", { detail: { ...(detail as object), plugin_id: undefined } }),
@@ -63,14 +70,35 @@ export function anchorRect(anchor: HTMLElement): { left: number; right: number; 
 /** How the right column is laid out for the room there is (decision 101): pure, so the rule can be read and tested on its own. */
 export const SIDE_HEAD = 46,
   SIDE_BLOCK_MIN = 230,
-  SIDE_GAP = 10,
-  SIDE_MIN = 288;
+  SIDE_GAP = 10;
+
+// Four tools fit the narrowest desktop. Keep the full reading width for a 280px protected area and the page's insets.
+const WORKBENCH_MIN = 139, ARRIVAL_MIN = 288, READING_WIDTH = 320;
+export const sideMin = (toolWidth: number | null, needsArea = false) =>
+  needsArea ? READING_WIDTH : toolWidth === null ? ARRIVAL_MIN : WORKBENCH_MIN;
 
 /** The widest the column may be: the work always keeps more than half of the window. */
-export const sideMax = (windowWidth: number) => Math.max(SIDE_MIN, Math.floor(windowWidth * 0.45));
-/** The width the person dragged it to, else the page's own: narrower in a window that has less to give. */
-export const sideWidth = (windowWidth: number, dragged: number | null) =>
-  Math.min(sideMax(windowWidth), Math.max(SIDE_MIN, dragged ?? (windowWidth < 1120 ? SIDE_MIN : 320)));
+export const sideMax = (windowWidth: number) => Math.max(ARRIVAL_MIN, Math.floor(windowWidth * 0.45));
+/** The workbench follows its tools until resized. Arrival screens keep their own reading width. */
+export const sideWidth = (windowWidth: number, dragged: number | null, toolWidth: number | null, needsArea = false) => {
+  const min = sideMin(toolWidth, needsArea);
+  const preferred = dragged ?? toolWidth ?? (windowWidth < 1120 ? min : READING_WIDTH);
+  return Math.min(sideMax(windowWidth), Math.max(min, preferred));
+};
+
+/** Two tools can be looking at one file. Keep the one the person touched last, leaving the other ready to return to. */
+export function duplicateFileBlock(
+  blocks: readonly { id: string; itemId?: string; plugin: string; folded?: boolean }[],
+  recent: readonly string[],
+  target: { surface?: string; id?: string } | undefined,
+  detail: (key: string) => string | undefined,
+) {
+  if (!target?.surface || !target.id) return;
+  const files = blocks.find(block => block.itemId === "files" && !block.folded);
+  if (!files) return;
+  const owner = blocks.find(block => !block.folded && block.plugin === target.surface && block.itemId && detail(block.itemId) === target.id);
+  if (owner) return recent.indexOf(files.id) < recent.indexOf(owner.id) ? files.id : owner.id;
+}
 
 /**
  * Which open blocks are folded to their names because the column cannot hold them all: the one untouched longest goes first, the
@@ -80,8 +108,10 @@ export function foldForRoom(
   blocks: readonly { id: string; folded?: boolean }[],
   recent: readonly string[],
   room: number,
+  duplicate?: string,
 ): Set<string> {
   const folds = new Set<string>();
+  if (duplicate) folds.add(duplicate);
   const needed = () =>
     blocks.reduce(
       (sum, block) => sum + (block.folded || folds.has(block.id) ? SIDE_HEAD : SIDE_BLOCK_MIN),
@@ -152,20 +182,8 @@ export const bindPluginNotifications = (host: { projectId: string }) => {
   });
 };
 
-/** Headings of the stage's list pages, and the menus that close once something in them is chosen. */
+/** The menus that close once something in them is chosen. */
 export const bindNavigation = () => {
-  // Plugin list pages draw their heading from the surface's own label (craft-finish, "Plugin list pages").
-  // The label is set once on the shell, so a plugin that re-renders its list keeps the heading.
-  const titleStages = () =>
-    document.querySelectorAll<HTMLElement>(".plugin-stage-shell[data-work-surface-label]").forEach((shell) => {
-      const title = JSON.stringify(shell.dataset.workSurfaceLabel || "");
-      if (shell.style.getPropertyValue("--stage-title") !== title) shell.style.setProperty("--stage-title", title);
-      const desc = JSON.stringify(shell.dataset.workSurfaceDescription || "");
-      if (shell.style.getPropertyValue("--stage-desc") !== desc) shell.style.setProperty("--stage-desc", desc);
-    });
-  titleStages();
-  const stageHost = document.querySelector<HTMLElement>(".immersive-plugin-stage");
-  if (stageHost) new MutationObserver(titleStages).observe(stageHost, { childList: true });
   const dismiss = (event: MouseEvent) => {
     const path =
       typeof event.composedPath === "function"
@@ -184,16 +202,18 @@ export const bindNavigation = () => {
   document.addEventListener("click", dismiss);
 };
 
+export function reportedRecord(surface: Element): string | undefined {
+  try {
+    const context = JSON.parse(surface.getAttribute("data-assistant-context") || "{}");
+    return !context.named_by && typeof context.object?.id === "string" ? context.object.id : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 /** The isolated page reports its selected object; Host surfaces still expose their selected directory row. */
 export function openedPluginRecord(surface: HTMLElement, selector: string, key: string): string | undefined {
-  if (surface.querySelector<HTMLIFrameElement>("iframe[data-plugin-frame]")) {
-    try {
-      const context = JSON.parse(surface.getAttribute("data-assistant-context") || "{}");
-      return !context.named_by && typeof context.object?.id === "string" ? context.object.id : undefined;
-    } catch {
-      return undefined;
-    }
-  }
+  if (surface.querySelector<HTMLIFrameElement>("iframe[data-plugin-frame]")) return reportedRecord(surface);
   try {
     return Array.from(surface.querySelectorAll<HTMLElement>(selector)).find((node) =>
       node.matches('.is-selected, [aria-selected="true"], [aria-current="page"], [aria-current="true"]'),

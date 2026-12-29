@@ -4,11 +4,11 @@ import { arraySchema, compareCodeUnits, objectSchema, parseJsonTupleCursor } fro
 
 export const pageFields = { cursor: { type: ["string", "null"] }, page_size: { type: "integer", minimum: 1 } } as const;
 export const pageSchema = (item: ActionSchema) => objectSchema({ items: arraySchema(item), next_cursor: pageFields.cursor });
-export const pageSize = (request: PageRequest) => Math.min(contractPageSize(request.page_size, 50), Number.MAX_SAFE_INTEGER - 1);
+export const pageSize = (request: PageRequest) => contractPageSize(request.page_size, 50);
 
 /** A read fetches one extra row to distinguish a full last page from a page with a successor. */
 export function finishPage<T>(rows: readonly T[], size: number, key: (item: T) => string): Page<T> {
-  return finishCursorPage(rows, Math.min(contractPageSize(size, 50), Number.MAX_SAFE_INTEGER - 1), key);
+  return finishCursorPage(rows, contractPageSize(size, 50), key);
 }
 
 /** The ledger returns arrays. Page by stable edge keys before requesting version headers from their owner. */

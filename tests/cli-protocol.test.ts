@@ -1,16 +1,17 @@
 import "./fixtures/own-home.js";
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { createStandaloneProject } from "./fixtures/standalone-project.js";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import test from "node:test";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { actionErrorFromResponse } from "@molis-ai/molis-work-plugin-sdk";
+import { runLocalCli } from "@molis-ai/molis-work-app-local-host";
 import {
-  cliFlagValue, createMolisWorkLocalHost, dispatchCli, printCliLine, readCliJsonPayload, runLocalCli, runV1Cli, withCliText,
-  type CliCommandPorts, type CliTextFn,
-} from "@molis-ai/molis-work-app-local-host";
+  cliFlagValue, createMolisWorkLocalHost, dispatchCli, printCliLine, readCliJsonPayload, runV1Cli, withCliText, type CliCommandPorts,
+  type CliTextFn,
+} from "@molis-ai/molis-work-app-local-host/testing";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 
 async function captureCli(operation: () => Promise<number>): Promise<string[]> {
@@ -116,9 +117,11 @@ test("CLI error sanitization never leaks raw OS paths, renders forwarded plugin 
   assert.deepEqual(keysSeen, ["workbench.cli.protocol-db-missing", "workbench.cli.error-prefix"]);
 
   // 5. runLocalCli routes `uninstall` through dispatchCli so thrown ActionErrors exit 1 cleanly using localized dictionary words (never raw debug message).
-  const previousLocale = process.env.MOLIS_WORK_LOCALE;
+  const previousLocale = process.env.MOLIS_WORK_LOCALE, previousHome = process.env.HOME;
   const uninstallHome = mkdtempSync(join(tmpdir(), "molis-work-cli-uninstall-"));
   process.env.MOLIS_WORK_LOCALE = "zh";
+  // The external tools it would disconnect are looked for in the person's own folder: not in that of whoever runs the tests.
+  process.env.HOME = uninstallHome;
   try {
     // `--purge-user-data --confirm` without matching `--confirm-home` causes `service.confirm` to throw `installer.uninstall.purge_confirmation_required`.
     const exitCode = await runLocalCli(["uninstall", "--home", uninstallHome, "--purge-user-data", "--confirm"], {
@@ -134,7 +137,36 @@ test("CLI error sanitization never leaks raw OS paths, renders forwarded plugin 
     rmSync(uninstallHome, { recursive: true, force: true });
     if (previousLocale === undefined) delete process.env.MOLIS_WORK_LOCALE;
     else process.env.MOLIS_WORK_LOCALE = previousLocale;
+    if (previousHome === undefined) delete process.env.HOME;
+    else process.env.HOME = previousHome;
   }
+});
+
+test("the CLI speaks the language named for the command, then the one used in the app, then the terminal's", async t => {
+  const names = ["MOLIS_WORK_LOCALE", "LC_ALL", "LANG", "HOME"] as const, kept = names.map(name => [name, process.env[name]] as const);
+  const home = mkdtempSync(join(tmpdir(), "molis-work-cli-language-")), said: string[] = [];
+  t.after(() => {
+    for (const [name, value] of kept) if (value === undefined) delete process.env[name]; else process.env[name] = value;
+    rmSync(home, { recursive: true, force: true });
+  });
+  t.mock.method(console, "error", (line: unknown) => { said.push(String(line)); });
+  process.env.HOME = home;
+  process.env.LC_ALL = process.env.LANG = "en_US.UTF-8";
+  delete process.env.MOLIS_WORK_LOCALE;
+  const refusal = async () => {
+    said.length = 0;
+    assert.equal(await runLocalCli(["uninstall", "--home", home, "--purge-user-data", "--confirm"],
+      { defaultSourceDirectory: () => home, withCatalog: async () => assert.fail("unused"), runPlugin: async () => 0 }), 1);
+    return said.join("\n");
+  };
+  assert.doesNotMatch(await refusal(), /[\p{Script=Han}\p{Script=Hiragana}]/u, "nothing chosen in the app: the terminal's");
+  mkdirSync(join(home, "config"));
+  writeFileSync(join(home, "config", "ui-locale.json"), JSON.stringify({ schema_version: 1, locale: "ja" }));
+  assert.match(await refusal(), /\p{Script=Hiragana}/u, "the app is in Japanese, the terminal in English");
+  process.env.MOLIS_WORK_LOCALE = "zh";
+  const named = await refusal();
+  assert.match(named, /\p{Script=Han}/u);
+  assert.doesNotMatch(named, /\p{Script=Hiragana}/u);
 });
 
 test("CLI preserves first-flag and inline JSON precedence, file errors and Goal URL output", () => {
@@ -251,8 +283,8 @@ test("CLI has no default database: a command without --db fails before it create
     // A flag with no value or a blank one names nothing, and neither does a --db followed by another flag (the flag must not be
     // taken for the database file).
     const flagAfter = ["--json", JSON.stringify({ project_id: "p" })];
-    for (const args of [["review-request"], ["review-request", "--db"], ["review-request", "--db", ""], ["review-decide", "--db", "  "], ["review-decide"],
-      ["review-request", "--db", ...flagAfter], ["review-decide", "--db", "--file", "payload.json"]]) {
+    for (const args of [["review-request"], ["review-request", "--db"], ["review-request", "--db", ""], ["review-request", "--db", "  "],
+      ["review-request", "--db", ...flagAfter], ["review-request", "--db", "--file", "payload.json"]]) {
       await assert.rejects(runV1Cli(args, { localHost: host }), { code: "actions.input_invalid", text_key: "workbench.cli.protocol-db-required" }, args.join(" "));
     }
     assert.deepEqual(readdirSync(directory), [], "nothing is created relative to the working directory");

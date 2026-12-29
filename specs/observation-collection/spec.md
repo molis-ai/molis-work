@@ -84,6 +84,10 @@ Skill 的发现、被选用、有效正文进入本次工作上下文，以及�
 
 按[决定 87 A4-1](../post-anticorruption-roadmap/reference/decisions.md#decision-87-detail)与[现行合同](../../packages/contracts/src/services/observation-types.ts)，本地默认滚动保留 90 天，记录和证据共用 64 MiB 磁盘上限，替代 2026-10-27 的默认长期、无固定上限口径。达到上限可更早清理最旧的未留存记录。用户可调整期限或手动清理，设置重启后保持。说明对回溯、跨周期比较与评测的影响，查询时按实际可得范围和缺口判断，不能承诺一定有 90 天历史或静默延长保留期。
 
+工作记录的页签先于按需加载的脚本出现。首次打开即选「占用」时，应显示占用明细。加载期间连续选择时保留本页最后一次选择，关闭后不传给另一页。用下述用例暂停脚本请求，先选择页签，再恢复加载。
+
+在「保留与清理」缩短期限时，如果新期限不足以支持周报、跨周期比较或评测样本回查，先按设置服务给出的所需天数逐项展示影响。用户确认后才保存，取消或切换页签均恢复原设置。原来不按时间清理时，取消后仍不按时间清理。用 `tests/work-records-settings.e2e.test.ts` 对照确认前后的实际保留期限。
+
 原业务内容与已保存简报按各自主人的保留、删除规则处理，不因清理工作记录而连带删除。清理后无法取得的历史依据应明确显示缺口，不能用当前内容冒充，也不能通过旧观察副本重新纳入后续使用。长期保留不扩大采集或使用授权。
 
 设置中显示实际占用，允许用户设置、修改容量提醒线。到线只提醒并提供清理入口，与到期、容量清理分别呈现。占用随新增和清理更新，提醒线保存、重进与重启后保持一致。磁盘不足或写入失败时如实记录可确认的缺口。
@@ -228,6 +232,7 @@ flowchart LR
 | 2026-11-04 | **按组件板实件重做，用户确认**。四个已定方案的原型改用组件板现行样式与控件（`mw.css` 是设置页样式加组件板页内样式的生成快照，图标与状态环取 `renderIconSprite()`、`renderStateRing()`），页面外壳照真实全局设置页；版式和上面四行的取舍不变，只画定下的方案。组件板新增两项：「分类条」与「种类色标记」（颜色取 DESIGN.md 的五种 `--mark-*` 色），由 D 轨先补标本。 | 用户 11-04 定的定样规则：所有已选定、有界面的原型都按组件板实件重做（[开发流程 §5](../post-anticorruption-roadmap/reference/development-workflow.md)）。没选的方案留在提交 `a63034326` |
 | 2026-11-05 | **主人留不住历史的内容由采集层存证据快照**（用户定，设计 §9 D1 方案 A）。Pages 正文、默认提示词与 Skill 正文、检索当时的结果、模型实际收到的消息、界面上呈现的候选，这些主人不留历史版本的内容，由工作记录存一份只读快照，相同内容只存一份；快照跟着记录的保留期和手动清理一起删，计入「占用」，也受「可以用在哪里」各用途开关约束。主人已经有固定版本的，记录里只放引用。 | 一处保留、一处删除，主人不用各改一遍；能满足 OCL-05「取回当时材料」。没选 B「各主人补版本历史」（Pages、提示词、搜索、模型运行四处各改，清理也要四处各做）、C「只留摘要与指纹」（复查不到原文，不满足 OCL-05）。代价：用户内容在本机多存一份，已计入占用与清理 |
 | 2026-11-19 / 11-20 | **第 63 批 Piece 0 埋点补齐、SIM 实验记忆账本与端侧 RSI 边界（用户拍板，[决定 58](../post-anticorruption-roadmap/reference/decisions.md#decision-58) ②，尚未实施）**：① [第 63 批](../post-anticorruption-roadmap/reference/batches/63.md)先做 Piece 0 硬前置（消费 [62](../post-anticorruption-roadmap/reference/batches/62.md) 窗口 B 上游 `ModelRequestObserved`）——补接 `prologue-run-observation.ts` 当前丢弃的 7 类上游事件（`model-response-repair`、`endedOnPromise`、`memory-context`、`memory-recalled.retrieval.{attempts,cost}`、`steer-*`、`compaction-started`、`run-recovered`），补 `agent.model` 的 `ttft_ms`／`duration_ms`／`prompt_prefix_hash`／`prompt_includes_cache`，打通 `agent.tool`↔`action.call` 双向关联（`run_id` + `tool_call_id` + 可读 `capability_id@version`）并补守 `S-18` 的结构化机器失败分类码 `failure_class`，补全助理 `agent.skill` 阶段并修复 `assistant-round-materials.ts` 16 条材料截断，统一生产与评测漏斗词表并把撤销／返工关联到 `run_id` 与 `conditions.prompts`；② `horizontal/evaluation` 补批量 Trace Bundle 接口（证据批读已随 [#2934](https://github.com/molis-ai/molis-work/pull/2934) 合入，余项见 [63-1](../post-anticorruption-roadmap/reference/batches/63.md#observation-attribution)）、Trace 派生工具 Mock 隔离回放、校准混合 LLM 裁判、`tuning`／`validation`／`holdout_ood` 三层 RRSI 门禁，并在 `evaluation.db` 新增 `improvement_experiments`（**SIM 自改进记忆账本**）表；③ 端侧本地 RSI 复用现有 `use: "evaluation"` 用途开关，严守 `S-74` 跨项目授权边界与 `upload: false`（本地不上传）。 | 先把埋点盲区和口径分裂堵上，后续 63A／64／67／68／75／76／83／86／89 才有可对账的 RSI 信号与实验记忆。否掉了：跳过埋点补齐直接扩评测、新增独立端侧 RSI 开关（避免增加用户隐私开关心智负担）、或仅在研发侧保留 RSI 而不在本地复用。 |
+| 2026-12-27 | **插件读整个项目的工作记录，要声明 `work-records:read`，安装时一次同意，随时能关；没声明的只读回自己上报的**（用户定）。实测一个没申请任何权限的外装插件，能从工作记录读到本人开过的页面、与助理的对话、别的插件的输入和结果，关掉「正在做什么」开关也照样能读，绕过了[决定 109](../post-anticorruption-roadmap/reference/decisions.md#decision-109)。插件让助理代读也按同一项权限；内置「定时」声明了它，定时总结照旧能参考工作记录。规则见[合同 §16.3](contract-design.md)和 [S-observation-records](../../docs/system/security-invariants/S-observation-records.md) ⑭。 | 没选「跟着开关走」：开着时会不经同意多给别的插件的内容，后台也能读。没选「一律只读自己的」：定时总结会读不到记录 |
 
 四块都挂在全局设置「个人」组「记忆」之后的新分区「工作记录」，四个页签。原型已经用组件板的 `mw-*` 实件画（设置行、条目、开关、下拉、数字框、度量条、数字卡片、提示条、对话框、分段、折叠、状态标记），产品代码照它的构件写。组件板上还没有、要由 D 轨先补标本的两项（原型里标「组件板新增」，按 2026-11-04 的定样规则，见[开发流程 §5](../post-anticorruption-roadmap/reference/development-workflow.md)）：占用里按记录种类分段的「分类条」（Meter 与 Progress 只显示一个数）；记录种类的「种类色标记」（组件板的 Mark 是中性色，五类记录要一眼分开，界面通用规则 11-03）。对照表见[原型 README](../../docs/design/archive/work-records/README.md#对照组件板)。
 
@@ -238,7 +243,7 @@ flowchart LR
 | # | 项 | 回答 |
 | --- | --- | --- |
 | 1 | 事实主人 | 观测采集层（`horizontal/observation`）只拥有观察记录、证据快照、覆盖登记、记录开关、用途开关、保留期限与容量提醒线。业务对象与版本归各插件／平台主人；读取时如需核对对象与版本是否仍可解析，经宿主回调查询原主人，不在采集层复制业务事实。 |
-| 2 | 插件同等待遇 | 读取动作对插件、Agent、工作流、MCP 与本人走同一组动作合同与权限检查；插件记录按同一套五类归属、同一套保留与清理规则处理，不为特定内置插件开私路。 |
+| 2 | 插件同等待遇 | 读取动作对插件、Agent、工作流、MCP 与本人走同一组动作合同与权限检查；插件默认只读回自己上报的记录，读整个项目要声明权限、本人同意（用户 2026-12-27 定，内置与外装一样，见[合同 §16.3](contract-design.md)）；插件记录按同一套五类归属、同一套保留与清理规则处理，不为特定内置插件开私路。 |
 | 3 | 能力注册 | 新增 8 个系统动作（`system.observation`）：`observation.records.query@1`、`observation.evidence.get@1`、`observation.coverage.get@1`（只读查询，按受众与用途检查）以及 `observation.settings.get@1`、`observation.settings.set@1`、`observation.space.get@1`、`observation.cleanup.preview@1`、`observation.cleanup.apply@1`（管理面，仅 `user` 非委托会话）。全部同步读写本地 SQLite，不等模型、不声明 `concurrent`。 |
 | 4 | 合同 | 在 `@molis-ai/molis-work-contracts/services/observation` 扩展读取与管理动作及类型，成熟度从 `"partial"` 升为 `"implemented"`；更新 API 快照（`tooling/gates/api/contracts/services/observation.txt`）与 `tooling/gates/actions/host-actions.tsv`。既有 `observation.report@1` 无破坏性变更，不加历史兼容分支。 |
 | 5 | 放在哪个包 | 服务逻辑全部落在 `horizontal/observation`；组件板两个新标本（`分类条`、`种类色标记`）落在 `packages/design-system/src/primitives/work-records.ts`（导出子路径 `@molis-ai/molis-work-design-system/work-records`）与 `catalog-work-records.ts`；宿主只做动作装配（`apps/local-host/src/observation-host.ts`）与 `/api/observation/*` 经 `bindLocalWebActions` 的薄路由转发（`observation-http.ts`）；全局设置界面落在 `apps/workbench/src/browser/work-records/`。 |
@@ -258,7 +263,7 @@ flowchart LR
 1. **别的插件／线会不会也要做？** 会：第 30 批效果评测、第 32／64 批主动助理与简报、工作流、插件与 MCP 都需要按权限查询历史记录、解封当时证据快照与查看覆盖缺口；组件板的「种类色标记」与「分类条」也供多分类占比场景复用。
 2. **平台里有没有现成的？** 第 28 批已建 `horizontal/observation` 写入面与 `observation.report@1`；本批在同一平台服务与合同上补齐读取与管理动作，不另起服务。
 3. **是不是插件之间怎样协作的问题？** 是跨插件工作事实的统一回看与证据核查问题，通过统一公共动作与 `ObservationSubject`／`ObservationOwnerVersionRef` 解决，不按插件写分支。
-4. **第三方插件能不能用同样的方式做到？** 能：第三方插件同样通过动作目录按项目权限调用只读动作，其上报的事实同样进入五类占用、覆盖与保留清理。
+4. **第三方插件能不能用同样的方式做到？** 能：第三方插件同样通过动作目录调用只读动作，读回自己在当前项目上报的记录，声明并获同意后可读整个项目；其上报的事实同样进入五类占用、覆盖与保留清理。
 5. **助理和 Agent 能不能发现、调用它？** 能：`records.query@1`、`evidence.get@1`、`coverage.get@1` 均登记在动作目录（含 `agent`、`mcp`、`workflow`、`plugin`、`user` 受众），受用途开关与 S-74 约束。
 - **结论：现在收进平台**（`horizontal/observation` 公共动作 + `@molis-ai/molis-work-design-system/work-records` 公共部件）。
 

@@ -1,32 +1,43 @@
 import { methodBody } from "./native-markdown.js";
-import type { AgentSkillDefinition, PluginMethodDefinition } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
-import { ownMethodText } from "./words.js";
+import type { PluginMethodDefinition } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import { CODING_PLUGIN_ID } from "./contract.js";
 import type { PromptDeclaration } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { UiContributionDeclaration, UiPageContribution } from "@molis-ai/molis-work-contracts/platform/ui";
-import type { PluginActionClient, PluginExecutionControl, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { PluginActionClient, PluginExecutionControl } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
-import { SKILL_EXCERPT_CHARS, skillCatalogActions, type SkillUnavailableReason } from "@molis-ai/molis-work-contracts/services/skills";
+import { skillCatalogActions, type SkillUnavailableReason } from "@molis-ai/molis-work-contracts/services/skills";
 import type { CodingActivation } from "./route-activation.js";
 import { definePrimaryPageContribution } from "@molis-ai/molis-work-plugin-sdk";
 
-/** Authored product methods; Skills are versionless and always use the latest copy. */
-export const codingSkills: readonly AgentSkillDefinition[] = [
-  { skill_id: "coding-review-change", name: "Review changes", summary: "Find problems against the actual code and requirements, separating confirmed risks from items still to verify.", tools: ["read-file", "search"],
-    body: methodBody("coding-review-change") },
-  { skill_id: "coding-diagnose-fix", name: "Find and fix a problem", summary: "Find a reproducible cause first, then make the smallest fix and check both failure and recovery.", tools: ["read-file", "search", "edit-file", "run-command"],
-    body: methodBody("coding-diagnose-fix") },
-  { skill_id: "coding-implement-change", name: "Implement a requirement", summary: "Connect the whole user path along the existing structure, checking the differences and when it is done.", tools: ["read-file", "search", "write", "edit-file", "run-command"],
-    body: methodBody("coding-implement-change") },
-  { skill_id: "coding-git-delivery", name: "Prepare delivery", summary: "Check the branch, changes and evidence from checks, and prepare the commit and delivery within the access already granted.", tools: ["read-file", "run-command"],
-    body: methodBody("coding-git-delivery") },
-];
-
 /**
- * Methods Coding offers through its Manifest's `methods`, for the roles that carry them (`AgentRoleDeclaration.skills`): the builder reads
- * how to run and wait on background commands when its task needs one, instead of carrying it in every round's prompt.
+ * Coding's Skills (its Manifest's `methods`), in the shared catalog like any plugin's: a round reads one when its task needs it, and the person picks one,
+ * turns it off or tries it. The builder's role carries how to run and wait on background commands (`AgentRoleDeclaration.skills`).
  */
 export const codingMethods: readonly PluginMethodDefinition[] = [
+  { skill_id: "coding-review-change", name: "Review changes",
+    summary: "Find problems against the actual code and requirements, separating confirmed risks from items still to verify.",
+    description: "Use when asked to review code or a set of changes. Reads the implementation, its callers and the tests, and reports only problems with evidence, without changing files.",
+    when_to_use: "The person asks for a review of code, a diff, a branch or a pull request.",
+    when_not_to_use: "The person wants the problems fixed as well (use Find and fix a problem).",
+    applies_to: "coding", tools: [], body: methodBody("coding-review-change") },
+  { skill_id: "coding-diagnose-fix", name: "Find and fix a problem",
+    summary: "Find a reproducible cause first, then make the smallest fix and check both failure and recovery.",
+    description: "Use when something is broken and the cause is not known yet. Reproduces it, tells the hypotheses apart, changes only the relevant code and checks the failure and the recovery.",
+    when_to_use: "A bug, a failing test or a behavior that differs from what is expected.",
+    when_not_to_use: "New behavior is to be built (use Implement a requirement).",
+    applies_to: "coding", tools: [], body: methodBody("coding-diagnose-fix") },
+  { skill_id: "coding-implement-change", name: "Implement a requirement",
+    summary: "Connect the whole user path along the existing structure, checking the differences and when it is done.",
+    description: "Use when a requirement is to be built across several places. Follows the dependency order, reuses what exists and checks the whole path against what counts as done.",
+    when_to_use: "A feature or a change in behavior that touches more than one part of the code.",
+    when_not_to_use: "A single small edit, or a problem whose cause is still to be found (use Find and fix a problem).",
+    applies_to: "coding", tools: [], body: methodBody("coding-implement-change") },
+  { skill_id: "coding-git-delivery", name: "Prepare delivery",
+    summary: "Check the branch, changes and evidence from checks, and prepare the commit and delivery within the access already granted.",
+    description: "Use when finished work is to be committed, pushed or handed over. Checks the branch, the unrelated changes and the evidence, and does only what the task authorizes.",
+    when_to_use: "The person asks to commit, push, open a pull request or prepare the work for delivery.",
+    when_not_to_use: "Only a commit message is needed (use Commit messages).",
+    applies_to: "coding", tools: [], body: methodBody("coding-git-delivery") },
   { skill_id: "background-commands", name: "Background commands and checkers",
     summary: "Run long commands in the background and wait on them, or on an outside result, without model calls.",
     description: "Start a long test run, build or service in the background, wait for it without polling, and wait on a result file or a query's state with a checker. Use it when a command or an outside result takes long enough to end the round.",
@@ -51,16 +62,14 @@ export const codingPrompts: readonly PromptDeclaration[] = [
     title: { key: "coding.agent-prompt.coding-planner.title" } },
   { prompt_id: "coding-reader", kind: "agent", class: "editable", reply_language: "follow",
     title: { key: "coding.agent-prompt.coding-reader.title" } },
-  { prompt_id: "coding-writer", kind: "agent", class: "editable", reply_language: "follow",
-    title: { key: "coding.agent-prompt.coding-writer.title" } },
   { prompt_id: "coding-reviewer", kind: "agent", class: "editable", reply_language: "follow",
     title: { key: "coding.agent-prompt.coding-reviewer.title" } },
   { prompt_id: "coding-builder", kind: "agent", class: "editable", reply_language: "follow",
     title: { key: "coding.agent-prompt.coding-builder.title" } },
-  { prompt_id: "coding-writers", kind: "agent", class: "editable", reply_language: "follow",
-    title: { key: "coding.agent-prompt.coding-writers.title" } },
   { prompt_id: "coding-compaction", kind: "agent", class: "editable", reply_language: "none",
     title: { key: "coding.agent-prompt.coding-compaction.title" }, purpose: { key: "coding.agent-prompt.coding-compaction.purpose" } },
+  { prompt_id: "coding.rerun-check", kind: "instruction", class: "internal", reply_language: "none",
+    title: { key: "coding.agent-prompt.rerun-check.title" }, purpose: { key: "coding.agent-prompt.rerun-check.purpose" } },
   { prompt_id: "coding.commit-draft", kind: "instruction", class: "editable", reply_language: "follow",
     title: { key: "coding.agent-prompt.coding-commit-draft.title" }, purpose: { key: "coding.agent-prompt.coding-commit-draft.purpose" },
     used_by: [{ key: "coding.agent-prompt.coding-commit-draft.used-by-1" }],
@@ -113,15 +122,6 @@ export interface CodingSkillChoice {
   assistant_only: boolean;
 }
 
-/**
- * Coding's own Skills (its Agent Manifest's `skills`) as a `SkillSelection` names them: from this installation, which the Host checks against
- * its record when a round starts (specs/capability-pack/contract-design.md §3.1). They are not in the catalog's three states.
- */
-export function ownSkillRefs(context: Pick<PluginStartContext, "plugin_id" | "install_id">): Array<{ ref: SkillSelection; skill: (typeof codingSkills)[number] }> {
-  const source = { kind: "plugin" as const, plugin_id: context.plugin_id };
-  return codingSkills.map(skill => ({ skill, ref: { source, skill_id: skill.skill_id, install_id: context.install_id } }));
-}
-
 /** The UI view of the catalog, under the same installation and request as the method menu. A revoked catalog
  * must not prevent the person from viewing completed work. Cancellation still cancels the read. */
 export async function displayCatalog(actions: PluginActionClient | undefined, control?: PluginExecutionControl) {
@@ -136,21 +136,10 @@ export async function displayCatalog(actions: PluginActionClient | undefined, co
   }
 }
 
-/**
- * The Skills the method menu lists: Coding's own, then the catalog's that are on in this scope, those written for Coding first (SKP-03),
- * read as this installation with its own `skills:read`. A host without the catalog lists only Coding's own.
- */
+/** The Skills the method menu lists: the catalog's that are on in this scope, those written for Coding first (SKP-03), read as this installation with its own `skills:read`. */
 export async function codingSkillChoices(a: CodingActivation, actions: PluginActionClient): Promise<CodingSkillChoice[]> {
-  const own = ownSkillRefs(a.context).map(({ ref, skill }) => ({
-    ref,
-    name: ownMethodText(skill.skill_id, "name", skill.name),
-    description: ownMethodText(skill.skill_id, "description", skill.summary),
-    excerpt: [...skill.body].slice(0, SKILL_EXCERPT_CHARS).join(""),
-    available: true,
-    assistant_only: false,
-  }));
   const listed = await displayCatalog(actions);
-  return [...own, ...listed.map(entry => ({ ref: entry.ref, name: entry.name, description: entry.description, excerpt: entry.excerpt,
+  return listed.map(entry => ({ ref: entry.ref, name: entry.name, description: entry.description, excerpt: entry.excerpt,
     available: entry.availability.available, ...(entry.availability.available ? {} : { reason: entry.availability.reason }),
-    assistant_only: entry.state === "manual" && entry.ref.install_id !== a.context.install_id }))];
+    assistant_only: entry.state === "manual" && entry.ref.install_id !== a.context.install_id }));
 }

@@ -16,7 +16,7 @@ import {
   receiveProjectReplicaRows,
   validateProjectReplicaRows,
 } from "@molis-ai/molis-work-module-sync-replication";
-import { createSyncJsonContent } from "@molis-ai/molis-work-plugin-sdk";
+import { createSyncJsonContent, isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import {
   approvalOutcomeCollection,
   approvalOutcomesFromFacts,
@@ -36,9 +36,6 @@ const replicaCodes = defineErrorCodes("host", {
   replica_scope_mismatch: "forbidden",
   replica_key_invalid: "invalid",
   replica_references_invalid: "invalid",
-  replica_decision_invalid: "invalid",
-  replica_input_invalid: "invalid",
-  replica_context_invalid: "invalid",
   replica_invalid: "invalid",
   replica_limit: "too_large",
   replica_content_unavailable: "unavailable",
@@ -111,7 +108,7 @@ const V8_MAX_BUFFER_BYTES = bufferConstants.MAX_LENGTH;
 const sha256Hex = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
 
 function wireRecord(value: unknown): Record<string, unknown> {
-  if (!value || typeof value !== "object" || Array.isArray(value)) {
+  if (!isRecord(value)) {
     throw replicaError("replica_invalid");
   }
   return value as Record<string, unknown>;

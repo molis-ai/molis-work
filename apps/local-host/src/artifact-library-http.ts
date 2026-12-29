@@ -9,7 +9,7 @@ import { ActionError, pinProvider, isArtifactReferrersAction, platformErrorKind,
 import type { BlobHandle } from "@molis-ai/molis-work-contracts/platform/asset-ref";
 import {
   ARTIFACTS_PLUGIN_ID, ARTIFACTS_PROVIDER_ID, artifactsErrors, documentErrors, matchArtifactBrowserRoute, artifactsActions as artifactsContract, artifactVersionPath, importedFileOf,
-  type ArtifactFileImport, type ArtifactImportResult, type KeptOriginal, type SubjectArtifactEmbed,
+  type ArtifactFileImport, type ArtifactImportResult, type KeptOriginal,
 } from "@molis-ai/molis-work-module-artifacts";
 import { artifactWorkbench } from "@molis-ai/molis-work-app-workbench";
 import { artifactProducerSources, artifactContinuers, continuerReadsFile, importedDocumentWarnings, type ArtifactTypeDeclaration, type ReadArtifactDisplay } from "./artifact-type-registry.js";
@@ -25,7 +25,6 @@ import { documentImports, readArtifactImportBody } from "./artifact-document-imp
 import { receiveFile } from "./received-file.js";
 import { responseAbortSignal } from "./web-entry-actions.js";
 import { answerPluginRouteStream } from "./plugin-route-operations.js";
-import { artifactHandoffExecutors } from "./work-executor.js";
 import { pluginPageRequest } from "./plugin-page-authority.js";
 import { PLACEMENT_PROVIDER_ID, placementActions as placementContract } from "@molis-ai/molis-work-contracts/services/placement";
 
@@ -169,12 +168,6 @@ async function readReferenceSources(actions: LocalWebActionClient, reference: Ar
   if (only) return owners();
   const [linked, objects] = await Promise.all([ledger(), owners()]);
   return [...linked, ...objects];
-}
-
-export async function renderProjectArtifactContext(embeds: SubjectArtifactEmbed[], readArtifactDisplay: ReadArtifactDisplay): Promise<string> {
-  // The containing Goal fragment applies its Project prefix once to every local link; types are named as their owners declare.
-  const words = await readArtifactDisplay(embeds.flatMap(({ view }) => view.selected ? [view.selected] : []));
-  return artifactWorkbench.subjectContext(embeds, { routePrefix: "", primitives, importedDocumentWarnings, typeTitle: version => words(version)?.title });
 }
 
 /** The name the page sends with a raw original (percent-encoded UTF-8): one file name, no path. */
@@ -370,14 +363,11 @@ export function createLocalArtifactHttp() {
       // 「交给插件作为输入」 (2026-10-04): the input ports of running plugins that take a usable version's type.
       const pluginInputs = reference && route.kind === "detail" && selected?.availability === "available" && selected.lifecycle_state !== "archived"
         ? (await context.actions.invoke(artifactsActions.pluginInputs, { reference }).catch(() => ({ inputs: [] }))).inputs : [];
-      const handoffExecutors = route.kind === "detail" && selected?.availability === "available" && selected.lifecycle_state !== "archived"
-        ? await artifactHandoffExecutors(context.actions, { homeDirectory: context.homeDirectory, projectId: context.projectId })
-        : [];
       response.writeHead(view.requested && !view.selected ? 404 : 200, {
         "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "vary": "x-molis-work-fragment",
         "content-security-policy": LOCAL_PAGE_CSP, "x-content-type-options": "nosniff",
       });
-      response.end(artifactWorkbench.fragments({ view, routePrefix: context.routePrefix, primitives, presentation, importedDocumentWarnings, ...(links ? { links } : {}), ...(attachTarget ? {} : { attachTarget }), continuers, handoffExecutors, pluginInputs,
+      response.end(artifactWorkbench.fragments({ view, routePrefix: context.routePrefix, primitives, presentation, importedDocumentWarnings, ...(links ? { links } : {}), ...(attachTarget ? {} : { attachTarget }), continuers, pluginInputs,
         languagePreview, typeTitle: version => words(version)?.title }, compact ? "frame-block" : "detail", currentLocale()));
       return true;
     } catch (error) {

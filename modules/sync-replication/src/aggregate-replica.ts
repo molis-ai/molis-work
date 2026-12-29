@@ -5,7 +5,7 @@ import type { SyncReplicaAdapter } from '@molis-ai/molis-work-contracts/platform
 import type { ProjectCopyAsset, ProjectCopyOwner } from '@molis-ai/molis-work-contracts/services/placement';
 import { portableCell, readFields, readRow, splitFields, sqlPlaceholders } from '@molis-ai/molis-work-plugin-sdk';
 import { readDatabaseSpace } from '@molis-ai/molis-work-storage';
-import { createSqliteReplica, hasReplicaHistory, initializeReplica, readReplicaExtras, replicaDeletionSchemaSql, replicaMarkSql, replicaSchemaSql, replicaTransaction, syncError, writeReplicaExtras, type ReplicaDatabase } from '@molis-ai/molis-work-sync-journal';
+import { createSqliteReplica, hasReplicaHistory, hasReplicaStateRow, initializeReplica, readReplicaExtras, replicaDeletionSchemaSql, replicaMarkSql, replicaSchemaSql, replicaTransaction, seedReplicaStateSql, syncError, writeReplicaExtras, type ReplicaDatabase } from '@molis-ai/molis-work-sync-journal';
 import { putProperty } from './replica-primitives.js';
 
 export type { SyncPortableRow as PortableRow, SyncAggregateRecords as AggregateRecords, SyncAggregateDefinition as AggregateDefinition } from '@molis-ai/molis-work-contracts/platform/plugin-sync';
@@ -21,10 +21,15 @@ const prefix = (namespace?: string) => namespace ? `${identifier(namespace)}_` :
  * partition's alone: its rows name none, and the key's project is the one the platform bound the library to.
  */
 const aggregateNamesProject = (d: Pick<SyncAggregateDeclaration, 'columns'>): boolean => d.columns.includes('project_id');
+/** SQL subquery selecting the bound project id from a collection's context row (defaulting to the namespaced view `sync_context`). */
+export function collectionContextProjectSql(namespace?: string): string {
+  return `(SELECT project_id FROM ${namespace ? `${identifier(namespace)}_` : 'sync_'}context WHERE id=1)`;
+}
+
 const projectOf = (d: SyncAggregateDeclaration, row: string | undefined, namespace?: string) => {
   if (aggregateNamesProject(d)) return row ? `${row}.project_id` : 'project_id';
   if (!namespace) throw new ActionError('sync.invalid_aggregate_scope', 'Aggregate tracking needs a partition namespace', { kind: 'internal', text_key: 'common.error.internal' });
-  return `(SELECT project_id FROM ${prefix(namespace)}context WHERE id=1)`;
+  return collectionContextProjectSql(namespace);
 };
 
 /**
@@ -33,11 +38,22 @@ const projectOf = (d: SyncAggregateDeclaration, row: string | undefined, namespa
  * calls the last two `aggregate_editor_versions` and `sync_context`.
  */
 export function collectionJournalSchemaSql(namespace: string): string {
-  return replicaSchemaSql(namespace) + replicaDeletionSchemaSql(namespace) + `
-CREATE TABLE IF NOT EXISTS ${namespace}_aggregate_editor_versions (key TEXT PRIMARY KEY, version INTEGER NOT NULL);
-CREATE TABLE IF NOT EXISTS ${namespace}_context (id INTEGER PRIMARY KEY CHECK(id=1), project_id TEXT);
-INSERT OR IGNORE INTO ${namespace}_context(id,project_id) VALUES(1,NULL);
-INSERT OR IGNORE INTO ${namespace}_replica_state(id,device) VALUES(1,lower(hex(randomblob(16))));`;
+  const safeNamespace = identifier(namespace);
+  return replicaSchemaSql(safeNamespace) + replicaDeletionSchemaSql(safeNamespace) + `
+CREATE TABLE IF NOT EXISTS ${safeNamespace}_aggregate_editor_versions (key TEXT PRIMARY KEY, version INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS ${safeNamespace}_context (id INTEGER PRIMARY KEY CHECK(id=1), project_id TEXT);
+INSERT OR IGNORE INTO ${safeNamespace}_context(id,project_id) VALUES(1,NULL);
+${seedReplicaStateSql(safeNamespace)}`;
+}
+
+/** Bind one collection's context row to its owning project and confirm its replica state row exists. */
+export function bindSyncCollectionProject(db: ReplicaDatabase, namespace: string, projectId?: string): void {
+  const safeNamespace = identifier(namespace);
+  const row = db.prepare(`SELECT project_id FROM ${safeNamespace}_context WHERE id=1`).get();
+  if (!row) throw new Error('SYNC_LIBRARY_CONTEXT_MISSING');
+  if (row.project_id !== null && row.project_id !== (projectId ?? null)) throw new Error('SYNC_LIBRARY_PROJECT_MISMATCH');
+  if (projectId && row.project_id === null) db.prepare(`UPDATE ${safeNamespace}_context SET project_id=? WHERE id=1 AND project_id IS NULL`).run(projectId);
+  if (!hasReplicaStateRow(db, safeNamespace)) throw new Error('SYNC_LIBRARY_STATE_MISSING');
 }
 
 /** Compile the aggregate journal alongside the complete library baseline, before a plugin can run. */

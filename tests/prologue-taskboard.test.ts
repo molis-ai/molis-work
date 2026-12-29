@@ -141,11 +141,13 @@ test("only step-progress from the current holder changes confirmed-plan progress
 });
 
 // Compaction keeps the plan the round opened with and the receipt of a state-changing board-open; what was read goes.
-test("after compaction a held step still requires an explicit version, and a fresh read lets the round report", { timeout: 45_000 }, async t => {
+// A result too long to stand whole becomes a reference and needs no summary; shorter ones are only let go by one.
+for (const { lines, summarised } of [{ lines: 400, summarised: false }, { lines: 150, summarised: true }])
+test(`after compaction a held step still requires an explicit version, and a fresh read lets the round report (${summarised ? "a summary" : "a reference"})`, { timeout: 45_000 }, async t => {
   const root = await mkdtemp(join(tmpdir(), "molis-compacted-board-"));
   // Enough text that reading either takes the round past the compaction threshold below. What the model has not been sent yet is never
   // compacted, so the second read is what lets the first one go.
-  for (const name of ["evidence", "appendix"]) await writeFile(join(root, `${name}.txt`), Array.from({ length: 400 }, (_, line) => `${name} line ${line}: ${"the draft cites its sources and each one checks out. ".repeat(3)}`).join("\n"));
+  for (const name of ["evidence", "appendix"]) await writeFile(join(root, `${name}.txt`), Array.from({ length: lines }, (_, line) => `${name} line ${line}: ${"the draft cites its sources and each one checks out. ".repeat(3)}`).join("\n"));
   const run = Promise.withResolvers<AgentRunRef>();
   let compactions = 0, heldVersion: number | undefined, freshVersion: number | undefined;
   let phase: "open" | "work" | "reread" | "report" | "done" = "open";
@@ -206,7 +208,7 @@ test("after compaction a held step still requires an explicit version, and a fre
       return ["completed", "failed", "stopped", "cancelled"].includes(view.phase) ? view : undefined;
     });
     assert.equal(done.phase, "completed", done.stop_reason);
-    assert.ok(compactions > 0, "the round's context was compacted");
+    assert.equal(compactions > 0, summarised, "the round's context was compacted the way its length calls for");
     assert.equal(heldVersion, beforeStale!.version);
     assert.deepEqual(done.activity.filter(call => call.name === "board-report" && call.state === "failed").map(call => call.error_code), ["TOOL_ARGUMENTS_INVALID"]);
     assert.deepEqual(afterStale!, beforeStale!, "the refused report saved nothing");

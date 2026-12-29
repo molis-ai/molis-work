@@ -8,7 +8,8 @@ import { join } from "node:path";
 import type { ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { agentWriteCheckerActions, type AgentWriteChecker, type AgentWriteCheckerList } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { MolisWorkLocalHost, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host/testing";
 import { afterWriteRound, say, write } from "./fixtures/after-write-round.ts";
 
 const NODE = { checker_id: "node-check", display_name: "Node 语法", executable: "node", args: ["--check", "{file}"], applies_to: [".js", ".mjs"] };
@@ -220,6 +221,27 @@ test("PA-32 output past the observation limit reaches the model cut by the SDK's
   assert.equal((await round.adapter.readCommandOutput(round.session, { run_id: handle.ref.run_id, call_id: "w2:diagnostics" })).after_write_check?.checker_id, "quiet");
   assert.match(round.result("w2") ?? "", /exit 0\nstdout:\none line\n?$/);
   assert.doesNotMatch(round.result("w2") ?? "", /truncated/);
+});
+
+test("what a result left out can be read: the model is told where the whole of it is and has the tools to look there, a passage at a time or by what it says", { timeout: 60_000 }, async t => {
+  const loud = { checker_id: "loud", display_name: "长输出", executable: "node", args: ["-e", "for (let i = 0; i < 3000; i++) console.log('line ' + i)", "{file}"], applies_to: [".js"] };
+  const whole = (result: (id: string) => string | undefined) => /full output is in resource ([^)]+)\)$/u.exec(result("w1")!)![1]!;
+  const round = await afterWriteRound(t, { checkers: [loud], turns: [write("a.js", "1;\n", "w1"), result => ({ tool: "grep-resource", id: "g1", input: { resource: whole(result), query: "line 1500" } }),
+    result => ({ tool: "read-resource", id: "r1", input: { resource: whole(result), offset: Number(/\[(\d+)\]/u.exec(result("g1")!)![1]), limit: 20 } }), say("done")] });
+  const handle = await round.start();
+  await round.approve(await round.pending("text-edit"));
+  await round.approve(await round.pending("command"));
+  const view = await round.ended(handle.ref);
+  assert.equal(round.pendingNow().length, 0, "reading what it was already given asks nobody");
+  assert.doesNotMatch(round.result("w1")!, /line 1500/u);
+  assert.match(round.result("r1")!, /"line 1500\\nline 1501/u);
+  assert.deepEqual(view.activity.filter(step => ["g1", "r1"].includes(step.call_id)).map(step => [step.name, step.activity_kind, step.state]), [["grep-resource", "context", "completed"], ["read-resource", "context", "completed"]]);
+});
+
+test("the two tools that read a long result come with those that can bring one, and with no others", async t => {
+  const round = await afterWriteRound(t, { turns: [say("done"), say("done")] }), readers = ["grep-resource", "read-resource"];
+  const given = async (tools: string[]) => { const { ref } = await round.start(tools); await round.ended(ref); return round.requests.at(-1)!.tools?.map(tool => tool.name).filter(name => readers.includes(name)).sort() ?? []; };
+  assert.deepEqual([await given(["read-file"]), await given(["ask-user"])], [readers, []]);
 });
 
 test("PA-33 the eleventh check of a round is not reviewed or run; the next round checks again", { timeout: 120_000 }, async t => {

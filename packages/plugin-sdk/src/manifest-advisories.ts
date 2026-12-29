@@ -1,6 +1,8 @@
 import { MAX_TIMER_MS } from "@molis-ai/molis-work-contracts/platform/timer";
+import { actionResultKind, isObjectPutter, isObjectRemover } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isInvalidateTopic } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { sanitizePluginFrameStyleFeatures, sanitizeUiRecordRow, type OwnedTextRef, type UiFileProblem } from "@molis-ai/molis-work-contracts/platform/ui";
+import { schemaFields, schemaPathExists } from "./action-cross-references.js";
 import { isRecord } from "./json-value.js";
 import { HOST_EVENT_TYPES } from "@molis-ai/molis-work-contracts/platform/plugin-events";
 import { PLUGIN_PACKAGE_FILES, contributionPolicies } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -108,7 +110,7 @@ const REFRESH_KEYS = {
 export interface ManifestAdvisory extends Pick<UiFileProblem, "file" | "path"> {
   readonly code: "query-invalidates" | "unsubscribed-trigger" | "undeclared-refresh-action" | "short-refresh-interval"
     | "invalidate-without-receiver" | "unknown-invalidate-topic" | "unknown-agent-field" | "unknown-sync-field"
-    | "unknown-evolution-field";
+    | "unknown-evolution-field" | "unnamed-action-object";
   readonly message: Extract<OwnedTextRef, { key: string }>;
 }
 
@@ -119,10 +121,10 @@ const record = (value: unknown) => isRecord(value) ? value : undefined;
 const SUGGESTED_MIN_INTERVAL_MS = 1_000;
 
 // `conversation` is held to its own fields where the Manifest is checked: an unknown one there refuses the package.
-const agentFields = { work_policies: true, roles: true, conversation: true, skills: true, mcp: true, subagents: true } satisfies Record<keyof AgentManifest, true>;
+const agentFields = { work_policies: true, roles: true, conversation: true, mcp: true, subagents: true } satisfies Record<keyof AgentManifest, true>;
 
 const roleFields = { role_id: true, name: true, execution: true, prompts: true,
-  skills: true, host_tools: true, result_schema: true, subagent_workspaces: true } satisfies Record<keyof AgentRoleDeclaration, true>;
+  skills: true, host_tools: true, result_schema: true } satisfies Record<keyof AgentRoleDeclaration, true>;
 
 const promptFields = { prompt_id: true, kind: true, class: true, reply_language: true, title: true, purpose: true, used_by: true,
   layer: true, role_id: true, skills: true } satisfies Record<keyof PromptDeclaration, true>;
@@ -208,10 +210,40 @@ function evolutionFieldAdvisories(manifest: Record<string, unknown>): ManifestAd
   return notes;
 }
 
+/**
+ * Whether the platform can tell which object a command was about, by what `actionResultSubject` and `actionInputSubject` read, taken off its
+ * declaration. `result_subject: false` tells it too: none of the plugin's objects, or several at once.
+ */
+function namesItsObject(action: Record<string, unknown>): boolean {
+  const kinds = list(action.subject_kinds), { input_schema: input, output_schema: output } = action;
+  if (!kinds.length || action.result_subject === false) return true;
+  // The platform's own move and copy call these two, with the object in hand.
+  if (isObjectPutter(action) || isObjectRemover(action)) return true;
+  if (kinds.length > 1) {
+    const result = record(action.result_subject);
+    return typeof result?.id === "string" && typeof result.kind === "string" && Boolean(actionResultKind({
+      subject_kinds: kinds.filter((kind): kind is string => typeof kind === "string"), result_subject: { id: result.id, kind: result.kind },
+    }));
+  }
+  return Boolean(action.result_subject || action.input_subject) || schemaPathExists(input, "id") || schemaPathExists(output, "id")
+    || schemaFields(output).properties.filter(field => schemaPathExists(output, `${field}.id`)).length === 1;
+}
+
+/** Without the object, a conversation and a workflow step cannot say what the command changed. The command runs all the same. */
+function actionObjectAdvisories(actions: unknown): ManifestAdvisory[] {
+  return list(actions).flatMap((definition, index): ManifestAdvisory[] => {
+    const action = record(record(definition)?.action);
+    if (!action || record(definition)?.operation !== "command" || action.kind === "query" || action.kind === "navigation" || action.effect === "read" || namesItsObject(action)) return [];
+    return [{ code: "unnamed-action-object", file: PLUGIN_PACKAGE_FILES.manifest, path: `actions[${index}].action.${list(action.subject_kinds).length > 1 ? "subject_kinds" : "result_subject"}`,
+      message: { owner: PLATFORM_TEXT_OWNER, key: "common.plugin-manifest.unnamed-action-object" } }];
+  });
+}
+
 export function manifestAdvisories(manifest: unknown, files?: ReadonlyMap<string, string>): ManifestAdvisory[] {
   if (!isRecord(manifest)) return [];
-  const notes = [...agentFieldAdvisories(manifest.agent, manifest.prompts), ...syncFieldAdvisories(manifest.sync), ...evolutionFieldAdvisories(manifest)];
-  const note = (code: Exclude<ManifestAdvisory["code"], "unknown-agent-field" | "unknown-sync-field" | "unknown-evolution-field">, path: string, file: string = PLUGIN_PACKAGE_FILES.manifest) => {
+  const notes = [...agentFieldAdvisories(manifest.agent, manifest.prompts), ...syncFieldAdvisories(manifest.sync), ...evolutionFieldAdvisories(manifest),
+    ...actionObjectAdvisories(manifest.actions)];
+  const note = (code: Exclude<ManifestAdvisory["code"], "unknown-agent-field" | "unknown-sync-field" | "unknown-evolution-field" | "unnamed-action-object">, path: string, file: string = PLUGIN_PACKAGE_FILES.manifest) => {
     notes.push({ code, file, path, message: { owner: PLATFORM_TEXT_OWNER, key: REFRESH_KEYS[code] } });
   };
   const actions = list(manifest.actions);

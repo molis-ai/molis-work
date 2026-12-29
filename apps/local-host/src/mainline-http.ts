@@ -3,25 +3,30 @@ import { randomUUID } from "node:crypto";
 import type { HostPersonEntry } from "./project-host-ports.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import {
-  ActionError, isItemPartAction, receivesText,
+  ActionError, LOCAL_PERSON_ACTOR_ID, actionErrorFromAvailability, findSubjectReader, isItemPartAction,
   type defineWorkEventsAction,
-  type ActionDefinition, type ActionReference, type ActionSubject, type BoundActionClient, type OpenTarget,
+  type ActionDefinition, type ActionProvider, type ActionReference, type ActionSubject, type ActionSubjectContext, type BoundActionClient, type OpenTarget, type SubjectContextRequest,
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { PLATFORM_RECEIVE_STATION } from "@molis-ai/molis-work-contracts/platform/ui";
 import {
   mainlineActions, mainlineItemActions,
-  type MainlineContentsResult, type MainlineItemSource, type WorkItem, type WorkLineReadResult,
+  type MainlineContentsResult, type MainlineItemSource, type MainlineReadResult, type ObjectOpenResult, type WorkItem, type WorkLineReadResult,
 } from "@molis-ai/molis-work-contracts/services/mainline";
-import { placementActions, type PlacementDescription } from "@molis-ai/molis-work-contracts/services/placement";
+import { placementActions } from "@molis-ai/molis-work-contracts/services/placement";
+import { elsewhereActions } from "@molis-ai/molis-work-contracts/services/project-line";
+import { relationActions } from "@molis-ai/molis-work-contracts/services/relations";
 import type { SurfaceRequest } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import { SHELF_ADMIT_ACTION } from "@molis-ai/molis-work-module-shelf/contract";
-import { readPages } from "@molis-ai/molis-work-plugin-sdk";
-import { isWorkEventSource } from "@molis-ai/molis-work-service-mainline";
+import { actionReferenceOf, readPages, isExactAction } from "@molis-ai/molis-work-plugin-sdk";
+import { isWorkEventSource, openedObject } from "@molis-ai/molis-work-service-mainline";
 import { pluginTextOwner, resolveManifestText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { receiverTitle, resolveActionLibraryWords } from "./action-words.js";
+import { resolveActionLibraryWords } from "./action-words.js";
 import { shippedOwnerManifest } from "./host-surfaces.js";
-import { LOCAL_OWNER_PERMISSIONS, bindLocalWebActions } from "./local-web-actions.js";
+import { matterEvidence, onlyOpenHolder } from "@molis-ai/molis-work-service-assistant";
+import { convertTargets } from "./placement-actions.js";
+import { WORKSPACE_FILE_SUBJECT_KIND, WORKSPACE_FOLDER_SUBJECT_KIND } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
+import { LOCAL_OWNER_PERMISSIONS, MATERIALS_OWNER_PERMISSIONS, bindLocalWebActions } from "./local-web-actions.js";
 import { LOCAL_JSON_CONTROL_BYTES, dispatchNativePluginJsonHttp } from "./native-plugin-http.js";
 import { pluginPageRequest } from "./plugin-page-authority.js";
 import { readWorkbenchText, webManagementAuthenticated } from "@molis-ai/molis-work-host-base";
@@ -61,6 +66,8 @@ export interface MainlineContentEntry {
   readonly open: { surface: string; id: string; title: string } | null;
 }
 
+// A matter may refer to a file or a folder. Only its own bind and description need folder access.
+const projectMaterial = (kind: unknown) => kind === WORKSPACE_FILE_SUBJECT_KIND || kind === WORKSPACE_FOLDER_SUBJECT_KIND;
 const subjectKey = (subject: ActionSubject): string => `${subject.kind}:${subject.id}`;
 
 function errorState(error: unknown): "missing" | "denied" {
@@ -68,27 +75,31 @@ function errorState(error: unknown): "missing" | "denied" {
   return code === "actions.forbidden" || code === "placement.forbidden" ? "denied" : "missing";
 }
 
-function descriptionState(description: PlacementDescription): "ok" | "missing" | "denied" {
-  if (description.state === "ok") return "ok";
-  if (description.state === "unavailable") return "denied";
-  return "missing";
+/**
+ * What one object is called and where it opens, as its owner says. A page asks this of everything it lists, so the owner is found in the
+ * directory the request has already read (`client.discover` answers from it) and gives the first of its text only: a read of the whole
+ * directory for each object made this page wait seconds.
+ */
+async function readObject(client: BoundActionClient, subject: ActionSubject): Promise<ObjectOpenResult & { readonly provider: ActionProvider }> {
+  const lookup = findSubjectReader(await client.discover(), subject.kind);
+  if (lookup.found !== "one") {
+    const state = lookup.found === "unavailable" ? lookup.view.availability : undefined;
+    throw state && !state.available ? actionErrorFromAvailability(state)
+      : new ActionError("actions.subject_unavailable", "No single reader for this subject", { text_key: "common.error.subject-unavailable" });
+  }
+  const { view } = lookup;
+  const context = await client.invoke<SubjectContextRequest, ActionSubjectContext>({ ...view, ...actionReferenceOf(view) }, { subject_id: subject.id, page_size: 1 });
+  if (subjectKey(context.subject) !== subjectKey(subject)) throw new ActionError("actions.subject_mismatch", "Subject does not match the selection", { text_key: "common.error.subject-mismatch" });
+  return { ...openedObject(context), provider: view.provider };
 }
 
-async function resolveSourceItem(client: BoundActionClient, projectId: string, item: WorkItem): Promise<MainlineItemDisplay> {
+async function resolveSourceItem(client: BoundActionClient, item: WorkItem): Promise<MainlineItemDisplay> {
   if (!item.source) {
     return { item_id: item.item_id, state: "ok", title: item.name ?? item.item_id, light: true, source: null, plugin_title: null, open: null };
   }
   try {
-    const opened = await client.invoke(mainlineActions.open, { subject: item.source });
-    let pluginTitle: string | null = null;
-    try {
-      const desc = await client.invoke(placementActions.describe, { object: { kind: item.source.kind, id: item.source.id, project_id: projectId } });
-      if (desc.state !== "ok") {
-        return { item_id: item.item_id, state: descriptionState(desc), title: "", light: false, source: item.source, plugin_title: null, open: null };
-      }
-      pluginTitle = desc.plugin?.title ?? null;
-    } catch { /* Placement metadata is optional; objects.open already proved caller readability. */ }
-    return { item_id: item.item_id, state: "ok", title: opened.title, light: false, source: item.source, plugin_title: pluginTitle, open: opened.target };
+    const { title, target, provider } = await readObject(client, item.source);
+    return { item_id: item.item_id, state: "ok", title, light: false, source: item.source, plugin_title: provider.title, open: target };
   } catch (error) {
     return { item_id: item.item_id, state: errorState(error), title: "", light: false, source: item.source, plugin_title: null, open: null };
   }
@@ -126,25 +137,17 @@ async function creationDisplay(host: HostPersonEntry, project: LocalHostProjectR
 }
 
 async function describeEntry(client: BoundActionClient, projectId: string, subject: ActionSubject, origin: MainlineContentEntry["origin"]): Promise<MainlineContentEntry> {
-  const removable = origin === "held";
+  const entry = { subject, origin, removable: origin === "held", kind_label: subject.kind };
   try {
-    const desc = await client.invoke(placementActions.describe, { object: { kind: subject.kind, id: subject.id, project_id: projectId } });
-    const state = descriptionState(desc);
-    if (state !== "ok") {
-      return { subject, origin, removable, state, title: "", kind_label: subject.kind, plugin_title: null, open: null };
-    }
-    const open = desc.open ? { surface: desc.open.surface, id: desc.open.id, title: desc.title } : null;
-    return { subject, origin, removable, state: "ok", title: desc.title, kind_label: subject.kind, plugin_title: desc.plugin?.title ?? null, open };
+    const { title, target, provider } = await readObject(client, subject);
+    return { ...entry, state: "ok", title, plugin_title: provider.title, open: target?.id ? { surface: target.surface, id: target.id, title } : null };
   } catch (error) {
+    // Not read here: what this project no longer has may have been moved to another one, which placement follows.
     try {
-      const opened = await client.invoke(mainlineActions.open, { subject });
-      return {
-        subject, origin, removable, state: "ok", title: opened.title, kind_label: subject.kind, plugin_title: null,
-        open: opened.target && opened.target.id ? { surface: opened.target.surface, id: opened.target.id, title: opened.title } : null,
-      };
-    } catch (openError) {
-      return { subject, origin, removable, state: errorState(openError ?? error), title: "", kind_label: subject.kind, plugin_title: null, open: null };
-    }
+      const { state, title, open, plugin } = await client.invoke(placementActions.describe, { object: { kind: subject.kind, id: subject.id, project_id: projectId } });
+      if (state === "ok") return { ...entry, state, title, plugin_title: plugin?.title ?? null, open: open ? { surface: open.surface, id: open.id, title } : null };
+      return { ...entry, state: state === "unavailable" ? "denied" : "missing", title: "", plugin_title: null, open: null };
+    } catch { return { ...entry, state: errorState(error), title: "", plugin_title: null, open: null }; }
   }
 }
 
@@ -154,7 +157,7 @@ type ReadForms = (subjects: ActionSubject[]) => Promise<Map<string, ItemForm>>;
 async function handleItemsView(response: ServerResponse, host: HostPersonEntry, project: LocalHostProjectReference, client: BoundActionClient, forms: ReadForms): Promise<void> {
   const result = await client.invoke(mainlineItemActions.read, { counts: true });
   const [resolved, { sources, makes }] = await Promise.all([
-    Promise.all(result.mainline.items.map((item) => resolveSourceItem(client, project.project_id, item))),
+    Promise.all(result.mainline.items.map((item) => resolveSourceItem(client, item))),
     creationDisplay(host, project, client, result.sources),
   ]);
   const presentations = await forms(resolved.flatMap(item => item.source && item.state === "ok" ? [item.source] : []));
@@ -174,18 +177,18 @@ async function handleItemsView(response: ServerResponse, host: HostPersonEntry, 
   });
 }
 
-async function handleContentsView(request: IncomingMessage, response: ServerResponse, client: BoundActionClient, projectId: string, forms: ReadForms, signal: AbortSignal): Promise<void> {
+async function handleContentsView(request: IncomingMessage, response: ServerResponse, client: BoundActionClient, projectId: string, forms: ReadForms, signal: AbortSignal, materials: BoundActionClient, assistant: HostPersonEntry["assistantStore"]): Promise<void> {
   const body = await readLocalWebBody(request, 16_000);
   const itemId = typeof body.item_id === "string" ? body.item_id.trim() : "";
   if (!itemId) {
     sendLocalWebRefusal(response, new ActionError("actions.input_invalid", "Invalid mainline contents request", { text_key: "common.error.invalid" }));
     return;
   }
-  const [mainlineResult, contents]: [Awaited<ReturnType<typeof client.invoke>>, MainlineContentsResult] = await Promise.all([
+  const [mainlineResult, contents]: [MainlineReadResult, MainlineContentsResult] = await Promise.all([
     client.invoke(mainlineItemActions.read, {}),
     client.invoke(mainlineItemActions.contents, { item_id: itemId }),
   ]);
-  const item = (mainlineResult as { mainline: { items: WorkItem[] } }).mainline.items.find((entry) => entry.item_id === itemId);
+  const item = mainlineResult.mainline.items.find((entry) => entry.item_id === itemId);
   const seen = new Set<string>();
   const queued: Array<{ subject: ActionSubject; origin: MainlineContentEntry["origin"] }> = [];
   const pushUnique = (subject: ActionSubject, origin: MainlineContentEntry["origin"]) => {
@@ -197,7 +200,7 @@ async function handleContentsView(request: IncomingMessage, response: ServerResp
   const entries: MainlineContentEntry[] = [];
   const describeQueued = async () => {
     signal.throwIfAborted();
-    const batch = await Promise.all(queued.map(({ subject, origin }) => describeEntry(client, projectId, subject, origin)));
+    const batch = await Promise.all(queued.map(({ subject, origin }) => describeEntry(projectMaterial(subject.kind) ? materials : client, projectId, subject, origin)));
     for (const entry of batch) entries.push(entry);
     queued.length = 0;
   };
@@ -224,9 +227,26 @@ async function handleContentsView(request: IncomingMessage, response: ServerResp
     } catch { /* Source placement associations are optional when unavailable. */ }
   }
   await describeQueued();
+  const conversations = entries.filter(entry => entry.state === "ok" && entry.subject.kind === "assistant_work" && entry.origin !== "association");
+  const evidence = assistant && conversations.length ? await matterEvidence(
+    { store: assistant(), actorId: LOCAL_PERSON_ACTOR_ID }, projectId, itemId, conversations.map(one => one.subject.id),
+    async subject => onlyOpenHolder(mainlineResult.mainline, (await client.invoke(mainlineItemActions.holdsList, { subject })).targets)?.item_id,
+  ) : new Map<string, never>();
+  const folders = entries.filter(entry => entry.state === "ok" && entry.subject.kind === WORKSPACE_FOLDER_SUBJECT_KIND);
+  const covered = (subject: ActionSubject) => projectMaterial(subject.kind) && folders.some(({ subject: folder }) =>
+    subject.id.startsWith(folder.id.endsWith(":") ? folder.id : folder.id + "/"));
+  const suggestions = [];
+  // The owner's current description, including permission checks, is the only source of a suggested name.
+  for (const [key, { subject, reason }] of evidence) {
+    signal.throwIfAborted();
+    if (reason === "created" || seen.has(key) || covered(subject) || item?.source && subjectKey(item.source) === key) continue;
+    const entry = await describeEntry(projectMaterial(subject.kind) ? materials : client, projectId, subject, "related");
+    if (entry.state === "ok") suggestions.push({ ...entry, reason });
+  }
   const rows = await forms(entries.filter(entry => entry.state === "ok").map(entry => entry.subject));
   sendLocalWebJson(response, 200, { item_id: itemId, entries: entries.map(entry =>
-    ({ ...entry, presentation: rows.get(subjectKey(entry.subject)) })), issues: contents.issues });
+    ({ ...entry, ...(entry.state === "ok" && entry.origin === "held" && evidence.get(subjectKey(entry.subject))?.reason === "created" ? { made: true } : {}),
+      presentation: rows.get(subjectKey(entry.subject)) })), suggestions, issues: contents.issues });
 }
 
 export async function handleMainlineViewHttp(request: IncomingMessage, response: ServerResponse, url: URL, host: HostPersonEntry, project: LocalHostProjectReference): Promise<boolean> {
@@ -243,12 +263,17 @@ export async function handleMainlineViewHttp(request: IncomingMessage, response:
   request.once("aborted", cancel);
   response.once("close", cancel);
   try {
-    const bound = bindLocalWebActions(host, project, LOCAL_OWNER_PERMISSIONS, { signal: controller.signal });
-    let directory: ReturnType<BoundActionClient["discover"]> | undefined;
-    const client: BoundActionClient = { invoke: bound.invoke, discoverOne: bound.discoverOne, discover: () => directory ??= bound.discover() };
+    // Discover once per permission scope. The materials directory must not leak into other lookups.
+    const reader = (permissions: readonly string[]): BoundActionClient => {
+      const bound = bindLocalWebActions(host, project, permissions, { signal: controller.signal });
+      let directory: ReturnType<BoundActionClient["discover"]> | undefined;
+      return { invoke: bound.invoke, discoverOne: bound.discoverOne, discover: () => directory ??= bound.discover() };
+    };
+    const client = reader(LOCAL_OWNER_PERMISSIONS);
     const forms: ReadForms = subjects => host.mainlinePresentations(project.project_id, client, subjects, controller.signal);
     if (isItems) await handleItemsView(response, host, project, client, forms);
-    else await handleContentsView(request, response, client, project.project_id, forms, controller.signal);
+    else await handleContentsView(request, response, client, project.project_id, forms, controller.signal,
+      reader([...LOCAL_OWNER_PERMISSIONS, ...MATERIALS_OWNER_PERMISSIONS]), host.assistantStore);
   } catch (error) {
     sendLocalWebRefusal(response, error);
   } finally {
@@ -288,6 +313,10 @@ const ROUTES = new Map<string, ActionDefinition>([
   ["holds/release", mainlineItemActions.holdsRelease as ActionDefinition],
   ["holds/candidates", mainlineItemActions.holdsCandidates as ActionDefinition],
   ["holds/create", mainlineItemActions.holdsCreate as ActionDefinition],
+  ["elsewhere/read", elsewhereActions.read as ActionDefinition],
+  ["relations/find", relationActions.find as ActionDefinition],
+  ["relations/decide", relationActions.decide as ActionDefinition],
+  ["relations/undo", relationActions.undo as ActionDefinition],
 ]);
 
 
@@ -333,17 +362,17 @@ async function wholeEventText(host: HostPersonEntry, project: LocalHostProjectRe
   const { source, event_id, address } = (event ?? {}) as { source?: Partial<ActionReference>; event_id?: unknown; address?: unknown };
   if (!source || typeof event_id !== "string") return undefined;
   const actions = bindLocalWebActions(host, project, LOCAL_OWNER_PERMISSIONS, { signal });
-  const view = (await actions.discover()).find(one => isWorkEventSource(one) && one.availability.available && one.capability_id === source.capability_id && one.provider.provider_id === source.provider_id);
+  const view = (await actions.discover()).find(one => isWorkEventSource(one) && one.availability.available && isExactAction(one, source));
   if (!view) return undefined;
-  const { events } = await actions.invoke({ capability_id: view.capability_id, provider_id: view.provider.provider_id } as unknown as ReturnType<typeof defineWorkEventsAction>, workLineWindow());
+  const { events } = await actions.invoke(actionReferenceOf(view) as unknown as ReturnType<typeof defineWorkEventsAction>, workLineWindow());
   const found = events.find(one => one.event_id === event_id);
   return found && [title, found.content, typeof address === "string" ? address : ""].filter(Boolean).join("\n");
 }
 
 /**
- * 「放到…」 on a card of something done (WLN-11, M4): where it can go (the platform's Shelf, then each receive station a plugin of the
- * project declares, as the person's directory shows them) and putting it there as the person. A plugin's station receives through the
- * placement service's convert, so the new object records the card's object it came from; the Shelf receives through its own action.
+ * 「放到…」 on a card of something done (WLN-11, M4): where it can go (the platform's Shelf, then each place a plugin of the project
+ * declares, the same list 「转成…」 offers) and putting it there as the person. A plugin's place receives through the placement
+ * service's convert, so the new object records the card's object it came from; the Shelf receives through its own action.
  */
 async function handleReceiveRoutes(request: IncomingMessage, response: ServerResponse, url: URL, host: HostPersonEntry, project: LocalHostProjectReference): Promise<boolean> {
   if (url.pathname !== "/api/mainline/receive" && url.pathname !== "/api/mainline/receive/targets") return false;
@@ -356,39 +385,33 @@ async function handleReceiveRoutes(request: IncomingMessage, response: ServerRes
     async handle({ method, pathname, body }) {
       if (method !== "POST") return null;
       if (pluginPageRequest(request)) throw new ActionError("actions.forbidden", "Plugin pages cannot place items for the person", { text_key: "common.error.forbidden" });
-      // What a card says is text: a station that takes only tables is neither offered nor given it.
-      const receivers = async () => (await bindLocalWebActions(host, project, LOCAL_OWNER_PERMISSIONS).discover()).filter(view => view.availability.available && receivesText(view.action.workflow_content));
+      // The one list of where content can go. Shelf is not in it: it is the platform's own, keeps a copy and is there whatever plugins the space has.
+      const places = async () => {
+        const [views, projectReaders] = await Promise.all([bindLocalWebActions(host, project, LOCAL_OWNER_PERMISSIONS).discover(), projectActionLocaleReaders(host, project)]);
+        // Making something and putting this on it is not here: what others wrote to this event would become what that thing says of itself.
+        return convertTargets(views, resolveActionLibraryWords(views, { host, projectReaders })).filter(({ kind }) => kind !== "attach");
+      };
       if (pathname.endsWith("/targets")) {
-        const [views, projectReaders] = await Promise.all([
-          receivers().catch(() => []),
-          projectActionLocaleReaders(host, project),
-        ]);
-        const words = resolveActionLibraryWords(views, { host, projectReaders });
-        const stations = new Map<string, { station: string; title: string; icon: string }>();
-        for (const view of views) {
-          const station = view.action.workflow_content!;
-          if (station.id !== PLATFORM_RECEIVE_STATION && !stations.has(station.id)) {
-            stations.set(station.id, { station: station.id, title: receiverTitle(words, view), icon: station.icon });
-          }
-        }
+        const targets = (await places().catch(() => [])).map(({ kind, id, title, icon }) => ({ place: `${kind}:${id}`, title, icon: icon ?? "plus" }));
         const shelfManifest = shippedOwnerManifest(PLATFORM_RECEIVE_STATION);
         const shelfTitle = shelfManifest?.name_text !== undefined
           ? resolveManifestText(pluginTextOwner(shelfManifest), shelfManifest.name, shelfManifest.name_text, manifestWordResolver(platformSurfaceText(shelfManifest)))
           : readWorkbenchText("workbench.work-line.shelf");
-        return { status: 200, body: { targets: [{ station: PLATFORM_RECEIVE_STATION, title: shelfTitle,
-          ...(shelfManifest?.name_text && { title_text: { owner: shelfManifest.plugin_uuid, ...shelfManifest.name_text } }), icon: "bookmark" }, ...stations.values()] } };
+        return { status: 200, body: { targets: [{ place: PLATFORM_RECEIVE_STATION, title: shelfTitle,
+          ...(shelfManifest?.name_text && { title_text: { owner: shelfManifest.plugin_uuid, ...shelfManifest.name_text } }), icon: "bookmark" }, ...targets] } };
       }
       const input = body as Record<string, unknown>;
       const title = typeof input.title === "string" ? input.title : "";
       const text = await wholeEventText(host, project, title, input.event, controller.signal) ?? (typeof input.text === "string" ? input.text : "");
       if (!title || !text) throw new ActionError("actions.input_invalid", "Missing mainline title or body", { text_key: "workbench.mainline.error.title-body" });
-      const station = typeof input.station === "string" && input.station ? input.station : PLATFORM_RECEIVE_STATION;
-      if (station === PLATFORM_RECEIVE_STATION) return { status: 200, body: await invokePersonPageAction(host, project, { ...SHELF_ADMIT_ACTION, provider_id: PLATFORM_RECEIVE_STATION } as ActionDefinition, { title, text }, controller.signal) as object };
+      const place = typeof input.place === "string" && input.place ? input.place : PLATFORM_RECEIVE_STATION;
+      if (place === PLATFORM_RECEIVE_STATION) return { status: 200, body: await invokePersonPageAction(host, project, { ...SHELF_ADMIT_ACTION, provider_id: PLATFORM_RECEIVE_STATION } as ActionDefinition, { title, text }, controller.signal) as object };
       const source = input.source as { kind?: unknown; id?: unknown } | undefined;
       if (typeof source?.kind !== "string" || typeof source.id !== "string" || !SUBJECT_PART.test(source.kind) || !SUBJECT_PART.test(source.id)) throw new ActionError("actions.input_invalid", "Missing or invalid placement subject", { text_key: "common.error.invalid" });
-      if (!(await receivers()).some(view => view.action.workflow_content!.id === station)) throw new ActionError("placement.target_unavailable", "No receiver for this text", { text_key: "workbench.index.no-plugin-here-can-receive-content" });
+      const to = (await places()).find(({ kind, id }) => `${kind}:${id}` === place)?.to;
+      if (!to) throw new ActionError("placement.target_unavailable", "No receiver for this text", { text_key: "workbench.index.no-plugin-here-can-receive-content" });
       const converted = await invokePersonPageAction(host, project, placementActions.convert, { source: { kind: source.kind, id: source.id, project_id: project.project_id },
-        to: { station }, to_project_id: project.project_id, request_id: `receive:${randomUUID()}`, payload: { title, body: text } }, controller.signal);
+        to, to_project_id: project.project_id, request_id: `receive:${randomUUID()}`, payload: { title, body: text } }, controller.signal);
       return { status: 200, body: converted as object };
     } });
   } finally {
@@ -401,7 +424,10 @@ async function handleReceiveRoutes(request: IncomingMessage, response: ServerRes
 export async function handleMainlineHttp(request: IncomingMessage, response: ServerResponse, url: URL, host: HostPersonEntry, project: LocalHostProjectReference): Promise<boolean> {
   if (await handleMainlineViewHttp(request, response, url, host, project)) return true;
   if (await handleReceiveRoutes(request, response, url, host, project)) return true;
-  return handlePersonActionRoutes(request, response, url, host, project, { prefix: "/api/mainline", routes: ROUTES, refusal: "Plugin pages cannot manage background tasks for the person" });
+  return handlePersonActionRoutes(request, response, url, host, project, {
+    prefix: "/api/mainline", routes: ROUTES, refusal: "Plugin pages cannot manage background tasks for the person",
+    readsMaterial: (definition, body) => definition === mainlineItemActions.holdsBind && projectMaterial((body as { subject?: ActionSubject } | null)?.subject?.kind),
+  });
 }
 
 // ---- Mainline event surface route ----

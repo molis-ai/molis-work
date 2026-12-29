@@ -1,15 +1,14 @@
+import { type AssistantProjectLive, purgeAssistantWorks, assistantRoundActions, actionKey, assistantErrors, AssistantStore, ASSISTANT_STORE_NAME, type StoredWork, ASSISTANT_HOME_TABLES, workPartition, AssistantRelations, assertPersonDecisionProject, type AssistantPersonDecision, type PersonActions, type ExecutorHanded } from "@molis-ai/molis-work-service-assistant";
+import { HostAssistantStore, relationsLedger } from "./assistant-host-store.js";
+import { isExactAction, actionReferenceOf } from "@molis-ai/molis-work-plugin-sdk";
 import { randomUUID } from "node:crypto";
 import type { HostActionClients, HostActionDirectory, HostAuthorizationAccess, HostHomeParts, HostPersonEntry, HostPluginReach, HostProjects } from "../project-host-ports.js";
 import { activeLocale } from "@molis-ai/molis-work-host-base";
 import { projectActionLocaleReaders } from "../web-mcp-action-settings.js";
 import { resolveActionLibraryWords } from "../action-words.js";
-import { type ActionCallContext, type ActionView, type ExactActionReference, LOCAL_PERSON_ACTOR_ID, ActionError, exactBoundActionView, bindActionClient, exactActionView, workExecutorRoleOf, type ActionDefinition, type ActionNamedSkills, type BoundActionClient, type HostOfferedOriginalInput } from "@molis-ai/molis-work-contracts/platform/actions";
+import { type WorkExecutorTelling, type ActionCallContext, type ActionView, type ExactActionReference, LOCAL_PERSON_ACTOR_ID, ActionError, exactBoundActionView, bindActionClient, exactActionView, workExecutorRoleOf, type ActionDefinition, type ActionNamedSkills, type BoundActionClient, type HostOfferedOriginalInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference, HostPluginCaller } from "@molis-ai/molis-work-contracts/platform/app-host";
-import { actionKey, assistantRoundActions } from "./assistant-round-actions.js";
-import { assistantErrors } from "./assistant-errors.js";
-import { AssistantStore, ASSISTANT_STORE_NAME, type StoredWork, ASSISTANT_HOME_TABLES, readStoredWork } from "./assistant-store.js";
-import { openHomeSqliteDatabase, SQLITE_BUSY_TIMEOUT_MS, homeSqlitePath, openHomeBlockDatabase, registerHomeTables, homeTransaction } from "@molis-ai/molis-work-storage";
-import { workPartition } from "./assistant-service-shared.js";
+import { openHomeSqliteDatabase, homeSqlitePath, openHomeBlockDatabase, registerHomeTables } from "@molis-ai/molis-work-storage";
 import { ASSISTANT_PLUGIN_ID, ASSISTANT_INSTALL_ID } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { PrologueNodeAdapterOptions, RelayedWords, TaskPromptDelivery } from "@molis-ai/molis-work-service-agent-host";
 import {
@@ -20,21 +19,11 @@ import { activePermissionService } from "../permission-host.js";
 import { existsSync } from "node:fs";
 import { CONTEXT_LEDGER_HOME_TABLES } from "@molis-ai/molis-work-module-context-ledger";
 import { ProjectDeletedDeferred } from "../project-deleted-hooks.js";
-import { CONVERSATION_ATTACHMENT_SUBJECT_KIND } from "@molis-ai/molis-work-contracts/services/materials";
-import type { MaterialRef } from "@molis-ai/molis-work-contracts/platform/project-materials";
-import { forgetOwnedAttachments } from "@molis-ai/molis-work-service-materials";
-import { ASSISTANT_ATTACHMENT_OWNER } from "./assistant-attachments.js";
-import { assistantReceiptPrefix } from "./assistant-setting-records.js";
-import { AssistantRelations, identity } from "./assistant-relations.js";
-import { workConnectionsKey } from "./assistant-work-connections.js";
-import type { PromptUse } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import type { OwnedPrompt, PromptUse } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { currentPluginInvocation } from "@molis-ai/molis-work-plugin-runtime";
-import { SCHEDULED_REQUEST } from "./assistant-agent.js";
-import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import { localWebActionContext } from "../local-web-actions.js";
 import { AUTOMATION_ADOPTION_PROVIDER_ID } from "@molis-ai/molis-work-contracts/services/automation-recommender";
 import { withAutomationCardDecision } from "../automation-adoption.js";
-import { assertPersonDecisionProject, type AssistantPersonDecision, type PersonActions } from "./assistant-executor.js";
 
 const metadataCaller = (reference: LocalHostProjectReference): ActionCallContext => ({
   actor_id: LOCAL_PERSON_ACTOR_ID, project_id: reference.project_id, audience: "agent", principal: { kind: "assistant" }, permissions: [],
@@ -42,11 +31,8 @@ const metadataCaller = (reference: LocalHostProjectReference): ActionCallContext
 
 type Metadata = Omit<ActionView, "availability">;
 
-const matchesAction = (view: Metadata, action: ExactActionReference) =>
-  view.capability_id === action.capability_id && view.provider.provider_id === action.provider_id;
-
 function policyOf(view: Metadata, policies: ReturnType<AssistantStore["policies"]["read"]>, words: ReturnType<typeof resolveActionLibraryWords<Metadata>>) {
-  const action = { capability_id: view.capability_id, provider_id: view.provider.provider_id };
+  const action = actionReferenceOf(view);
   const key = actionKey(action), reversible = Boolean(view.action.undo && view.operation === "command");
   return { ...action, ...policies.forAction(key), reversible,
     provider: words.providers.get(view) ?? view.provider.title, title: words.titles.get(view) ?? view.action.title,
@@ -74,7 +60,7 @@ export async function assistantActionPolicies(host: HostActionDirectory & HostHo
 
 export async function assistantActionPolicyView(host: HostActionDirectory & HostHomeParts & HostPluginReach & HostProjects, store: AssistantStore, reference: LocalHostProjectReference,
   action: ExactActionReference) {
-  const caller = metadataCaller(reference), matches = (view: Metadata) => matchesAction(view, action);
+  const caller = metadataCaller(reference), matches = (view: Metadata) => isExactAction(view, action);
   const selected = (await host.inspectPreparedActionMetadata(caller, reference)).find(matches);
   // Read and switched the way it is listed: a plugin this project does not reach has none of its actions here.
   if (!selected || !(await reachable(host, reference))(selected)) return undefined;
@@ -107,7 +93,7 @@ export async function writeAssistantActionPolicy(store: AssistantStore, selected
 async function withConnectionActions<T>(home: string, localHost: HostActionClients & HostActionDirectory & HostAuthorizationAccess & HostHomeParts, scope: ConnectorSetupCheckScope, required: typeof connectorManagementActions.authorization | typeof connectorManagementActions.list, read: (actions: AgentActionClient, work: StoredWork) => Promise<T>): Promise<T> {
   const db = openHomeSqliteDatabase(home, ASSISTANT_STORE_NAME);
   try {
-    const store = new AssistantStore(db, undefined, () => activePermissionService(home));
+    const store = new HostAssistantStore(db, undefined, () => activePermissionService(home));
     const work = store.list(scope.actor_id, { limit: Number.MAX_SAFE_INTEGER }).find(row => row.session_id === scope.session_id);
     if (scope.plugin_id !== ASSISTANT_PLUGIN_ID || !work || work.archived || work.continuation_hold === "stopped" || work.executor.kind !== "assistant" || work.reply_target
       || workPartition(work) !== scope.project_id) throw new ActionError("actions.forbidden", "Original assistant work unavailable", { text_key: "workbench.assistant.error.work-unavailable" });
@@ -134,87 +120,15 @@ export function assistantConnectionCheckers(home: string, localHost: HostActionC
     }))];
 }
 
-/** What only a running Assistant can do for a work that is going away. */
-interface AssistantProjectLive {
-  /** Stops the round the work is running. A work with nothing running is fine. */
-  stop(workId: string): Promise<void>;
-  /** Removes a timed follow-up and cancels what the runtime queued for it. */
-  dropFollowUp?(followUpId: string): Promise<void>;
-}
-
-/** Everything a work keeps under its id, the work last. Reported usage stays in the person's daily statistics. */
-const WORK_TABLES = ["assistant_rounds", "assistant_cards", "assistant_followups", "assistant_undos",
-  "assistant_unsettled", "assistant_observed", "assistant_requests", "assistant_works"] as const;
-
-/** The conversation attachments a stored work or round names (uploaded files and pictures), by digest. */
-function namedAttachments(bodies: Iterable<string>, into = new Map<string, MaterialRef>()): Map<string, MaterialRef> {
-  const visit = (value: unknown): void => {
-    if (Array.isArray(value)) { for (const item of value) visit(item); return; }
-    if (!value || typeof value !== "object") return;
-    const ref = value as Partial<MaterialRef>;
-    if (ref.subject?.kind === CONVERSATION_ATTACHMENT_SUBJECT_KIND && typeof ref.subject.id === "string") { into.set(ref.subject.id, ref as MaterialRef); return; }
-    for (const item of Object.values(value)) visit(item);
-  };
-  for (const body of bodies) visit(JSON.parse(body));
-  return into;
-}
-
-const bodiesOf = (db: ReturnType<typeof openHomeBlockDatabase>, sql: string, ...values: string[]) => (db.prepare(sql).all(...values) as Array<{ body: string }>).map(row => row.body);
-
+/** Removes what the Assistant keeps of a project that is gone; `live` is the running Assistant, without which a project with works waits for it. */
 export async function purgeAssistantProject(home: string, projectId: string, live?: AssistantProjectLive): Promise<number> {
   if (!existsSync(homeSqlitePath(home, ASSISTANT_HOME_TABLES.block))) return 0;
   registerHomeTables(CONTEXT_LEDGER_HOME_TABLES);
   const db = openHomeBlockDatabase(home, ASSISTANT_HOME_TABLES);
   try {
-    db.exec(`PRAGMA busy_timeout = ${SQLITE_BUSY_TIMEOUT_MS};`);
-    const works = (db.prepare("SELECT body FROM assistant_works WHERE json_extract(body, '$.project_ref.project_id') = ? OR json_extract(body, '$.scope.project_id') = ?")
-      .all(projectId, projectId) as Array<{ body: string }>).map(row => readStoredWork(row.body));
-    if (works.length && !live) throw new ProjectDeletedDeferred("Assistant cleanup awaits the running service", true);
-    for (const work of works) {
-      await live!.stop(work.work_id);
-      if (live?.dropFollowUp) {
-        for (const row of db.prepare("SELECT followup_id FROM assistant_followups WHERE work_id = ?").all(work.work_id) as Array<{ followup_id: string }>) {
-          await live.dropFollowUp(row.followup_id);
-        }
-      }
-    }
-    const named = namedAttachments(works.flatMap(work => [JSON.stringify(work), ...bodiesOf(db, "SELECT body FROM assistant_rounds WHERE work_id = ?", work.work_id)]));
-    const relations = new AssistantRelations(db);
-    homeTransaction(db, () => {
-      const prefix = assistantReceiptPrefix(projectId);
-      db.prepare("DELETE FROM assistant_settings WHERE substr(key,1,length(?))=?").run(prefix, prefix);
-      for (const work of works) {
-        const id = identity(work);
-        for (const related of relations.forWork(id)) relations.unlink(id, related.relation, related.object, "项目已删除");
-        db.prepare("DELETE FROM assistant_settings WHERE actor_id=? AND key=?").run(work.actor_id, workConnectionsKey(work.work_id));
-        for (const table of WORK_TABLES) db.prepare(`DELETE FROM ${table} WHERE work_id = ?`).run(work.work_id);
-      }
-    }, "Assistant works");
-    if (named.size) {
-      const kept = namedAttachments([...bodiesOf(db, "SELECT body FROM assistant_works"), ...bodiesOf(db, "SELECT body FROM assistant_rounds")]);
-      await forgetOwnedAttachments(home, ASSISTANT_ATTACHMENT_OWNER, [...named].filter(([id]) => !kept.has(id)).map(([, ref]) => ref));
-    }
-    return works.length;
+    return await purgeAssistantWorks({ home, db, relations: new AssistantRelations(options => relationsLedger(db, options)),
+      live: () => { if (!live) throw new ProjectDeletedDeferred("Assistant cleanup awaits the running service", true); return live; } }, projectId);
   } finally { db.close(); }
-}
-
-/** What one Assistant dispatch hands the executor beyond the action input: original text, named Skills or scheduled origin. */
-export interface ExecutorHanded {
-  scheduled?: true;
-  /** The pieces of work it is for (`StoredWork.handed_for`): what the executor changes meanwhile was changed for them. */
-  pieces_of_work?: ActionCallContext["pieces_of_work"];
-  /** Work the person let run with nobody there begins it (S-unattended-work): nobody watches what its round does. */
-  alone?: true;
-  roles?: { start(): TaskPromptDelivery | undefined; uses: readonly PromptUse[] };
-  original?: Omit<HostOfferedOriginalInput, "action">;
-  /** What the Assistant itself has a part do that another plugin took: its round there opens with these words, and they are not the person's (S-agent-handover). */
-  own_words?: string;
-  /** Words a page wrote for the person, for the executor's steer: what its round shows instead of the text the model gets. */
-  relayed?: RelayedWords;
-  /** The delegating round's frozen named list (specs/capability-pack/contract-design.md §2.3, `from: "host"`). */
-  skills?: readonly SkillSelection[];
-  /** Told the Runtime conversation the round is about to begin in, before anything is given to it. */
-  opened?(conversationId: string): void;
 }
 
 // Host-only origin on the authenticated caller, never a JSON field, a permission, or part of the task.
@@ -224,12 +138,11 @@ interface ExecutorDelivery {
   install_id: string;
   capability_id: string;
   role: "run.start" | "run.control";
-  scheduled?: typeof SCHEDULED_REQUEST;
-  alone?: true;
+  pageInstruction?: OwnedPrompt;
   task?: TaskPromptDelivery;
   supplement?: { text: string; roles: readonly PromptUse[] };
   relayed?: RelayedWords;
-  opened?: ExecutorHanded["opened"];
+  tells?: ExecutorHanded["tells"];
 }
 
 type ExecutorCaller = ActionCallContext & { [delivery]?: ExecutorDelivery };
@@ -242,6 +155,12 @@ export function executorDelivery(caller?: HostPluginCaller) {
     && workExecutorRoleOf(invocation.definition.action) === stamp.role) return stamp;
 }
 
+/** The call that starts a round of work handed to a plugin: what whoever hands it over tells the person of it itself. The Host's to say, for this one call. */
+export function roundHanded(caller: ActionCallContext, { capability_id, install_id }: { readonly capability_id: string; readonly install_id: string }, tells: readonly WorkExecutorTelling[]): ActionCallContext {
+  const handed: ExecutorCaller = { ...caller, [delivery]: { install_id, role: "run.start", capability_id, tells } };
+  return handed;
+}
+
 /**
  * The person's client for one dispatch to the selected executor. The Host alone stamps, once each, what it hands over: a protected send's
  * personal original, or the words a page wrote for them, on the executor's steer (`run.control`), and the named Skills on its `run.start`, each bound to that executor's
@@ -250,7 +169,7 @@ export function executorDelivery(caller?: HostPluginCaller) {
 export function executorInputActions(host: HostPersonEntry, project: LocalHostProjectReference, permissions: readonly string[],
   handed: ExecutorHanded, pluginId: string): BoundActionClient {
   const original = handed.original && Object.freeze({ ...handed.original }), skills = handed.skills?.length ? structuredClone([...handed.skills]) : undefined;
-  const client = host.actionClient(project), current = localWebActionContext(host, project, permissions).then(caller => ({ ...caller, ...(handed.pieces_of_work?.length ? { pieces_of_work: handed.pieces_of_work } : {}) }));
+  const client = host.actionClient(project), current = localWebActionContext(host, project, permissions).then(caller => ({ ...caller, ...(handed.pieces_of_work?.length ? { pieces_of_work: handed.pieces_of_work } : {}), ...(handed.answers_plugins?.length ? { answers_plugins: handed.answers_plugins } : {}) }));
   const used = { original: false, start: false };
   /** The executor's own installation behind this action, found again in the directory: another plugin's action takes nothing. */
   const installOf = async (definition: ActionDefinition, refusal: string) => {
@@ -266,7 +185,7 @@ export function executorInputActions(host: HostPersonEntry, project: LocalHostPr
     discoverOne: async reference => client.discoverOne(await current, reference),
     invoke: async (definition, input, control, transport) => {
       const caller = await current, role = workExecutorRoleOf(definition.action);
-      if (role === "run.start" && (skills || handed.scheduled || handed.alone || handed.roles || handed.opened || handed.own_words !== undefined) && !used.start) {
+      if (role === "run.start" && (skills || handed.pageInstruction || handed.roles || handed.tells || handed.own_words !== undefined) && !used.start) {
         const install_id = await installOf(definition, "Round executor installation mismatch");
         if (used.start) throw new ActionError("actions.forbidden", "Executor already received this round", { text_key: "common.error.forbidden" });
         used.start = true;
@@ -275,7 +194,7 @@ export function executorInputActions(host: HostPersonEntry, project: LocalHostPr
           : { input_id: randomUUID(), text: handed.own_words, written_by: "host", occurred_at: new Date().toISOString(), install_id, action: exact(definition) };
         const context: ExecutorCaller = { ...caller, ...(named ? { named_skills: named } : {}), ...(written ? { original_input: written } : {}),
           [delivery]: { install_id, role, capability_id: definition.capability_id, task: handed.roles?.start(),
-            ...(handed.scheduled ? { scheduled: SCHEDULED_REQUEST } : {}), ...(handed.alone ? { alone: true as const } : {}), ...(handed.opened ? { opened: handed.opened } : {}) } };
+            ...(handed.pageInstruction ? { pageInstruction: handed.pageInstruction } : {}), ...(handed.tells ? { tells: handed.tells } : {}) } };
         return bindActionClient(client, () => context).invoke(definition, input, control, transport);
       }
       if (role !== "run.control" || (input as { kind?: string })?.kind !== "steer") return bindActionClient(client, () => caller).invoke(definition, input, control, transport);

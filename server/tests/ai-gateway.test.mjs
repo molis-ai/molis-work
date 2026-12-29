@@ -3168,6 +3168,37 @@ test('team chat asks the same access check as /v1/team/ai before anything else i
   assert.deepEqual(f.state.limited, [], 'the access check limits a team call itself');
 });
 
+test('P2-7 team status enforces admitTeamAi before reading team balance or ledger', async (t) => {
+  const f = fixture(t);
+  const status = () => f.call('/v1/ai/status?spaceKind=team&teamId=team-1', { headers: { 'CF-Connecting-IP': '192.0.2.10' } });
+  for (const [httpStatus, error, expectedStatus, expectedCode] of [
+    [403, 'TEAM_POLICY_DENIED', 403, 'TEAM_POLICY_DENIED'],
+    [403, 'TEAM_AI_SEAT_REQUIRED', 403, 'TEAM_AI_SEAT_REQUIRED'],
+    [401, 'UNAUTHORIZED', 401, 'UNAUTHENTICATED'],
+    [429, 'SYNC_RATE_LIMITED', 429, 'SYNC_RATE_LIMITED'],
+    [503, 'SYNC_READ_ONLY', 503, 'SYNC_READ_ONLY'],
+  ]) {
+    f.teamAccess.answer = () => Response.json({ error }, { status: httpStatus });
+    const refused = await status();
+    assert.deepEqual([refused.status, (await refused.json()).error.code], [expectedStatus, expectedCode]);
+  }
+  f.teamAccess.answer = () => Response.json({ userId: 'someone-else', teamId: 'team-1' });
+  assert.equal((await status()).status, 403);
+  assert.equal(f.billing.calls.length, 0, 'denied team status never queries billing');
+  f.teamAccess.answer = null;
+  const ok = await status();
+  assert.equal(ok.status, 200);
+  const body = await ok.json();
+  assert.equal(body.spaceKind, 'team');
+  assert.equal(body.ownerKind, 'TENANT');
+  assert.equal(body.ownerId, 'team-1');
+  const asked = f.teamAccess.requests.at(-1);
+  assert.equal(new URL(asked.url).pathname, '/internal/team/ai/access');
+  assert.deepEqual([asked.method, asked.headers.get('X-Molis-Team-Id'), asked.headers.get('Authorization'), asked.headers.get('CF-Connecting-IP')],
+    ['POST', 'team-1', 'Bearer alice-token', '192.0.2.10']);
+  assert.deepEqual(f.state.limited, [], 'team status relies on admitTeamAi instead of personal ip/account buckets');
+});
+
 test('personal calls are limited by address, then by account, and a missing limiter refuses', async (t) => {
   const f = fixture(t);
   const body = { model: 'molis/deepseek-flash', messages: [{ role: 'user', content: 'hi' }], stream: false };
@@ -3216,4 +3247,30 @@ test('a finished stream keeps its answer clean when the closing is not confirmed
   assert.equal(f.ledgerRows().length, 0);
   await f.alarmGuard(guardObjectName({ ownerKind: 'USER', ownerId: 'alice', actorUserId: 'alice', requestId: 'req_stream_settle' }));
   assert.equal(f.ledgerRows()[0].status, 'succeeded');
+});
+
+test('display purpose is recorded on receipts without affecting routing, limits or cost', async (t) => {
+  const f = fixture(t);
+  f.deepseek.handler = async () => Response.json(usageSuccess());
+  const body = { model: 'molis/deepseek-v4-pro', messages: [{role:'user', content:'test'}], max_tokens:12000, stream:false };
+  const response = await f.call('/v1/ai/local/chat/completions', {
+    requestId:'req_usage_only', headers:{'X-Molis-Task-Id':'task_1','X-Molis-Usage-Purpose':'assistant.work-title',
+      'X-Molis-Task-Type':'DOCUMENT', 'X-Molis-Call-Type':'TITLE', 'X-Molis-Task-Detail':encodeURIComponent('读书计划')}, body,
+  });
+  assert.equal(response.status, 200);
+  assert.equal(f.deepseek.requests[0].body.max_tokens, 12000);
+  assert.equal(f.receiptRows()[0].model, body.model);
+  assert.equal(f.receiptRows()[0].prompt_id, 'assistant.work-title');
+  assert.equal(f.receiptRows()[0].task_id, 'task_1');
+  assert.deepEqual(f.billing.calls[0].body.task, {taskId:'task_1', taskType:'DOCUMENT', callType:'TITLE', taskDetail:'读书计划'});
+  assert.doesNotMatch(JSON.stringify(f.deepseek.requests[0]), /读书计划|X-Molis-Task-Detail/i);
+});
+
+test('billing metadata rejects invalid titles and never sends team titles', async () => {
+  const { billingTaskContext } = await import('../src/ai-gateway/task-context.mjs');
+  const use = (detail, owner = 'USER', type = 'CHAT') => billingTaskContext(
+    new Headers({'X-Molis-Task-Detail':detail,'X-Molis-Task-Type':type}), 'id', 'general.chat', owner);
+  for (const detail of ['%XX', 'title%00', 'a'.repeat(81)]) assert.equal(use(detail).taskDetail, undefined);
+  assert.equal(use('title', 'TENANT').taskDetail, undefined);
+  assert.deepEqual(use('title', 'USER', 'INVALID'), {taskId:'id', taskType:'OTHER', callType:'OTHER'});
 });

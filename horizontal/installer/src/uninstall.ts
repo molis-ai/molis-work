@@ -48,6 +48,7 @@ export class MolisWorkUninstallService {
   async prepare(options: { purge_user_data?: boolean } = {}): Promise<MolisWorkUninstallPlan> {
     const purgeUserData = options.purge_user_data === true;
     const catalog = await this.options.projects.inspect();
+    const projectIds = catalog.projects.map(project => project.project_id).sort();
     const runtimePlans = await Promise.all(SUPPORTED_RUNTIME_IDS.map((runtimeId) => this.runtimeIntegrations.prepare(runtimeId, "remove")));
     const webPlan = await this.webService.prepare("remove");
     const assets = await inspectOwnedHomeAssets(this.host, this.homeDirectory);
@@ -58,7 +59,7 @@ export class MolisWorkUninstallService {
       ...runtimePlans.filter((plan) => plan.status === "conflict").map((plan) => plan.message),
       ...(webPlan.status === "conflict" ? [webPlan.message] : []),
     ];
-    const userProjects = catalog.projects.filter((project) => project.project_id !== PERSONAL_SPACE_PROJECT_ID);
+    const userProjects = projectIds.filter(id => id !== PERSONAL_SPACE_PROJECT_ID);
     const purgeDataPaths = purgeRegistry ? await existingPaths(purgeRegistry.paths(this.homeDirectory)) : [];
     if (purgeUserData) {
       conflicts.push(...await inspectPurgeInventory(this.host, this.homeDirectory,
@@ -69,10 +70,10 @@ export class MolisWorkUninstallService {
         ? [{ kind: "runtime" as const, target: plan.display_name, description: readWorkbenchText("workbench.installer.uninstall.change-runtime", undefined, textArgs({ tool: plan.display_name })) }] : []),
       ...(webPlan.status === "ready"
         ? [{ kind: "web_service" as const, target: webPlan.detection.plist_path, description: readWorkbenchText("workbench.installer.uninstall.change-web-service") }] : []),
-      ...assets.ownedPaths.map((ownedPath) => ({
-        kind: assetKind(ownedPath), target: ownedPath,
-        description: readWorkbenchText("workbench.installer.uninstall.change-asset", undefined, textArgs({ kind: assetKindLabel(assetKind(ownedPath)) })),
-      })),
+      ...assets.ownedPaths.map(target => {
+        const kind = assetKind(this.host, this.homeDirectory, target);
+        return { kind, target, description: readWorkbenchText("workbench.installer.uninstall.change-asset", undefined, textArgs({ kind: assetKindLabel(kind) })) };
+      }),
       ...purgeDataPaths.map((dataPath) => ({
         kind: "user_data" as const, target: dataPath,
         description: dataPath === path.join(this.homeDirectory, "projects")
@@ -97,17 +98,18 @@ export class MolisWorkUninstallService {
     };
     const snapshotPaths = [...assets.snapshotPaths, path.join(this.homeDirectory, "projects", "catalog.db"), ...purgeDataPaths];
     this.plans.set(plan.plan_id, {
-      publicPlan: plan, snapshotHash: await this.snapshotHash(snapshotPaths, purgeRegistry), purgeRegistry,
+      publicPlan: plan, projectIds, snapshotHash: await this.snapshotHash(snapshotPaths, purgeRegistry), purgeRegistry,
       runtimePlans, webPlan, ownedPaths: assets.ownedPaths, purgeDataPaths, snapshotPaths,
     });
-    return plan;
+    return structuredClone(plan);
   }
 
-  async confirm(input: {
+  async confirm(confirmation: {
     plan_id: string;
     decision: "confirmed" | "declined";
     purge_confirmation?: { home_directory: string; user_project_count: number };
   }): Promise<MolisWorkUninstallResult> {
+    const input = structuredClone(confirmation);
     const prepared = this.plans.get(input.plan_id);
     if (input.decision === "declined" || prepared?.publicPlan.status !== "ready") return this.confirmPrepared(input);
     if (!prepared.publicPlan.purge_user_data && this.options.runningHost && prepared.webPlan.detection.running) {
@@ -130,7 +132,7 @@ export class MolisWorkUninstallService {
     }
     if (plan.purge_user_data) this.requirePurgeConfirmation(plan, input.purge_confirmation);
     if (plan.status === "no_change") {
-      return { status: "unchanged", home_directory: this.homeDirectory, removed_paths: [], preserved_paths: plan.preserved_paths, receipt_path: null, message: plan.message };
+      return { status: "unchanged", home_directory: this.homeDirectory, removed_paths: [], preserved_paths: plan.preserved_paths, receipt_path: null, message: readWorkbenchText("workbench.installer.uninstall.no-change") };
     }
     if (plan.purge_user_data) {
       if (!owner) throw installerErrors["installer.uninstall.conflict"]("Purge requires exclusive storage ownership", { key: "common.error.invalid" });
@@ -140,10 +142,15 @@ export class MolisWorkUninstallService {
     }
 
     const catalogInspection = await this.options.projects.inspect();
+    // The catalog can change without a change to the main SQLite file, including a replacement at the same count.
+    const currentIds = catalogInspection.projects.map(project => project.project_id).sort();
+    if (catalogInspection.conflict || currentIds.length !== prepared.projectIds.length || currentIds.some((id, i) => id !== prepared.projectIds[i])) {
+      throw installerErrors["installer.uninstall.plan_stale"]("Project catalog changed after uninstall preview", { key: "workbench.installer.error.uninstall-plan-stale" });
+    }
     const receipt: UninstallReceipt = {
       schema_version: 1, owner: UNINSTALL_OWNER, plan_id: plan.plan_id, home_directory: this.homeDirectory, purge_user_data: plan.purge_user_data,
       preserved_projects: catalogInspection.projects.filter((project) => project.project_id !== PERSONAL_SPACE_PROJECT_ID)
-        .map((project) => ({ project_id: project.project_id, display_name: project.display_name, data_class: project.data_class })),
+        .map((project) => ({ project_id: project.project_id, display_name: project.display_name })),
       completed_steps: [], removed_paths: [], state: "in_progress", error: null, updated_at: new Date().toISOString(),
     };
     await this.writeReceipt(receipt);
@@ -205,7 +212,7 @@ export class MolisWorkUninstallService {
   }
 
   private requirePurgeConfirmation(plan: MolisWorkUninstallPlan, confirmation: { home_directory: string; user_project_count: number } | undefined): void {
-    if (confirmation && this.host.resolveHome(confirmation.home_directory) === this.homeDirectory && confirmation.user_project_count === plan.user_project_count) return;
+    if (confirmation?.home_directory?.trim() && this.host.resolveHome(confirmation.home_directory) === this.homeDirectory && confirmation.user_project_count === plan.user_project_count) return;
     throw installerErrors["installer.uninstall.purge_confirmation_required"]("Purge confirmation does not match the directory and project count", {
       key: "workbench.installer.error.purge-confirmation", args: { path: this.homeDirectory, count: plan.user_project_count },
     });

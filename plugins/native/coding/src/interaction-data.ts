@@ -1,8 +1,8 @@
 import { type AgentSubagentConversation, isTerminalAgentPhase, agentHostCapabilities as agent, planTextMaterial, type AgentRunView, type AgentTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { PluginInteractionClient, PluginActionClient } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { AgentPendingQuestion } from "@molis-ai/molis-work-contracts/services/agent-interaction";
-import { actionCardView, type ActionCard, questionDraftMaterial } from "@molis-ai/molis-work-plugin-sdk";
-import { catalogLabels, codingErrors } from "./words.js";
+import { actionCardView, type ActionCard, questionDraftMaterial, isRecord } from "@molis-ai/molis-work-plugin-sdk";
+import { catalogLabels, codingErrors, wayOfRole } from "./words.js";
 import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import type { SkillPick } from "@molis-ai/molis-work-contracts/services/skills";
 import { skillSelectionKey } from "@molis-ai/molis-work-plugin-sdk/skill-ref";
@@ -12,14 +12,14 @@ import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { activeLeafSteps } from "./active-steps.js";
 import { roundTaskText, type CodingRunView } from "./rounds.js";
 
-type SkillFacts = { ref?: { run_id?: string }; frozen?: { skills?: Array<{ ref: SkillSelection; name: string; origin: string; named: boolean }> }; skill_reads?: Array<{ ref: SkillSelection; name: string }> };
+type SkillFacts = { ref?: { run_id?: string }; frozen?: { skills?: Array<{ ref: SkillSelection; name: string; named: boolean }> }; skill_reads?: Array<{ ref: SkillSelection; name: string }> };
 
 /**
- * The Skills one round used (SKL-11): the catalog Skills it was started with (the person's choice for it), then those it read of its
- * own choice, from the Agent Host's record of its catalog reads. The role's own Skills are part of the role, not a pick.
+ * The Skills one round used (SKL-11): those it was started with (the person's choice for it), then those it read of its own choice, from the
+ * Agent Host's record of its catalog reads.
  */
 export function roundSkillPicks(run: SkillFacts, label = catalogLabels([])): SkillPick[] {
-  const named = (run.frozen?.skills ?? []).filter(skill => skill.origin === "catalog").map(skill => ({ ref: skill.ref, name: label(skill), picked: "named" as const }));
+  const named = (run.frozen?.skills ?? []).map(skill => ({ ref: skill.ref, name: label(skill), picked: "named" as const }));
   const keys = new Set(named.map(pick => skillSelectionKey(pick.ref)));
   return [...named, ...(run.skill_reads ?? []).filter(read => !keys.has(skillSelectionKey(read.ref))).map(read => ({ ref: read.ref, name: label(read), picked: "auto" as const }))];
 }
@@ -36,7 +36,7 @@ export async function codingInteractionData<T>(body: T, interaction: PluginInter
   }));
   const page = body as RoundsBody | undefined;
   if (!interaction || !Array.isArray(page?.runs)) return body;
-  const needsNames = page.runs.some(run => Array.isArray(run.turns) && (run.skill_reads?.length || run.frozen?.skills?.some(skill => skill.origin === "catalog")));
+  const needsNames = page.runs.some(run => Array.isArray(run.turns) && (run.skill_reads?.length || run.frozen?.skills?.length));
   const label = catalogLabels(needsNames && listSkills ? await listSkills() : []);
   await Promise.all(page.runs.map(async run => {
     // Recovery reports also list runs, but carry receipt facts rather than turns.
@@ -85,7 +85,7 @@ export const codingReaskErrors = defineErrorCodes("coding", {
 export async function reaskMaterial(drafts: Readonly<Record<string, unknown>>, record: CodingSessionRecord, reask: unknown, actions: PluginActionClient):
   Promise<{ reference: ReaskRef; material: AgentTextMaterial }> {
   const { run_id: runId, pending_id: pendingId, pending_revision } =
-    (reask && typeof reask === "object" && !Array.isArray(reask) ? reask : {}) as Partial<ReaskRef>;
+    (isRecord(reask) ? reask : {}) as Partial<ReaskRef>;
   if (typeof runId !== "string" || !runId || runId.length > 200 || typeof pendingId !== "string" || !pendingId || pendingId.length > 200) {
     throw codingReaskErrors.reask_invalid("Missing or invalid reask reference", { key: "common.error.invalid" });
   }
@@ -111,13 +111,6 @@ export async function reaskMaterial(drafts: Readonly<Record<string, unknown>>, r
  * the person's original task, as Coding recorded it when that round started (rounds.ts).
  */
 
-/** The intent a role was started with; parallel rounds carry assignments a continuation cannot re-derive. */
-const INTENT_BY_ROLE: Record<string, string> = {
-  builder: "execute", writer: "edit", reader: "discuss", planner: "plan", reviewer: "review",
-  // A parallel round goes on with its own subtasks; the Host's record lists the finished ones so they are not sent again.
-  writers: "parallel",
-};
-
 interface ContinuationInput {
   /** 1-based position of the round in its session. */
   number: number;
@@ -134,7 +127,7 @@ export function codingContinuation(input: ContinuationInput): { intent: string; 
       ? codingErrors.invalid("Cannot resume a completed round", { key: "coding.server.continue-already-done" })
       : codingErrors.invalid("Cannot resume an active round", { key: "coding.server.continue-not-ended" });
   }
-  const intent = INTENT_BY_ROLE[run.frozen.role_id];
+  const intent = wayOfRole(run.frozen.role_id);
   if (!intent) throw codingErrors.invalid("Round mode does not support resuming", { key: "coding.server.continue-unsupported-mode" });
   if (!roundTaskText(run).text.trim()) throw codingErrors.invalid("Original task is missing", { key: "coding.server.continue-missing-task" });
   const state = run.phase === "completed" ? tryUiText("coding.round.plan-left", { count: left })

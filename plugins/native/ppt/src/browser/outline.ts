@@ -1,5 +1,5 @@
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
-import { isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { collectPages, isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type { OutlineDocument } from "../contract.js";
 import { DEFAULT_PAGE_SIZE, outlineDocumentKey } from "../outline-helpers.js";
 import { deckUrl, pagePath, type Failure, type OutlineAttempt, type Ppt, type PptPage } from "./page.js";
@@ -85,15 +85,18 @@ async function paintOutlineSource(ctx: OutlineContext, signal = ctx.page.host.sc
     pageNote.textContent = uiText.text("ppt.outline.loading");
   }
   try {
-    const documents: OutlineDocument[] = [];
-    let cursor: string | null = null, reason: string | null;
-    do {
-      const payload: OutlinePages = await page.request("GET", pagePath(page.api + "/outline-pages", DEFAULT_PAGE_SIZE, cursor), undefined, signal);
-      if (signal.aborted || read !== ctx.sourceRead || !box.open) return;
-      documents.push(...payload.items);
-      cursor = payload.next_cursor;
-      reason = payload.unavailable_reason;
-    } while (cursor !== null);
+    let reason: string | null = null, stale = false;
+    const documents = await collectPages<OutlineDocument, OutlinePages>(
+      cursor => page.request("GET", pagePath(page.api + "/outline-pages", DEFAULT_PAGE_SIZE, cursor), undefined, signal),
+      {
+        signal,
+        onPage: payload => {
+          if (read !== ctx.sourceRead || !box.open) { stale = true; return false; }
+          reason = payload.unavailable_reason;
+        },
+      },
+    );
+    if (stale || signal.aborted || read !== ctx.sourceRead || !box.open) return;
     if (select) {
       // Retain the exact choice even across an empty list. Never let the browser pick a replacement.
       ctx.lastChoice = select.value || ctx.lastChoice;

@@ -18,7 +18,6 @@ const FAILURE_KEYS = {
   timeout: "images.failure.timeout",
   no_image: "images.failure.no_image",
   invalid_image: "images.failure.invalid_image",
-  invalid_url: "images.failure.invalid_url",
   connection_changed: "images.failure.connection_changed",
   provider_failed: "images.failure.provider_failed",
   runtime_unavailable: "images.failure.runtime_unavailable",
@@ -96,12 +95,8 @@ const invalidCursor = (): never => {
   throw imagesErrors.invalid("Invalid image page cursor", { key: "common.error.invalid" });
 };
 
-export function pagePosition(cursor: string): [string, string] {
+function pagePosition(cursor: string): [string, string] {
   return parseJsonTupleCursor(cursor, ["string", "string"], invalidCursor) ?? invalidCursor();
-}
-
-export function pageCursor(row: { created_at: string; id: string }): string {
-  return JSON.stringify([row.created_at, row.id]);
 }
 
 /**
@@ -204,13 +199,13 @@ export class ImagesStore {
     return job;
   }
 
-  editCopy(id: string, prompt: string): ImageJob {
+  editCopy(id: string, prompt: string): { job: ImageJob; changed: boolean } {
     const job = this.getJob(id);
     if (job.status !== "saved") throw imagesErrors.invalid("Only saved image copies are editable", { key: "images.error.copy-required" });
-    if (job.prompt === prompt) return job;
+    if (job.prompt === prompt) return { job, changed: false };
     this.db.run("UPDATE jobs SET prompt = ? WHERE id = ?", [prompt, id]);
     this.changedJobs?.push(id);
-    return { ...job, prompt };
+    return { job: { ...job, prompt }, changed: true };
   }
 
   private insert(job: ImageJob, inputHash: string): void {

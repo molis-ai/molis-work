@@ -45,12 +45,12 @@ test("IM-09 a selected sentence in the open Shelf can be dragged to the discussi
   const b = await withShelf(t, [file("复测.md", "第一轮通过。\n\n仅引用这一句。\n\n其他说明。")]);
   if (!b) return;
   const { evaluate, waitFor, side, mouse, carry } = b;
-  await evaluate("molisWorkDiscussion.dockRight()");
-  await waitFor("document.querySelector('[data-discussion-dock-name-form]')?.checkVisibility()");
-  await evaluate(`{ const form = document.querySelector('[data-discussion-dock-name-form]'), input = form.querySelector('input');
+  await evaluate("document.dispatchEvent(new CustomEvent('molis:side-open', { detail: { tab: 'discussion', focus: false } })); molisWorkDiscussion.open()");
+  await waitFor("document.querySelector('[data-discussion-name-form]')?.checkVisibility()");
+  await evaluate(`{ const form = document.querySelector('[data-discussion-name-form]'), input = form.querySelector('input');
     input.value = 'Lee'; input.dispatchEvent(new Event('input', { bubbles: true })); form.requestSubmit(); }`);
-  const input = "document.querySelector('[data-discussion-dock-input]')", draft = "[data-discussion-dock-form] .mw-disc-excerpt";
-  await waitFor(`document.querySelector('[data-discussion-dock-name-gate]').hidden && ${input}?.checkVisibility()`);
+  const input = "document.querySelector('[data-discussion-input]')", draft = "[data-discussion-form] .mw-disc-excerpt";
+  await waitFor(`document.querySelector('[data-discussion-name-gate]').hidden && ${input}?.checkVisibility()`);
   await side.click("[data-shelf-list=materials] [data-shelf-entry] .shelf-name");
   const line = "[...document.querySelectorAll('[data-shelf-preview] p')].find(p => p.textContent.trim() === '仅引用这一句。')";
   await side.waitFor(`${line}?.getClientRects().length`);
@@ -79,7 +79,7 @@ test("IM-09 a selected sentence in the open Shelf can be dragged to the discussi
   await waitFor("document.querySelector('.placement-toast button')");
   await evaluate("[...document.querySelectorAll('.placement-toast button')].find(button => button.textContent === t.text('common.control.undo')).click()");
   await waitFor(`!document.querySelector('${draft}')`);
-  assert.equal(await evaluate("document.querySelectorAll('[data-discussion-dock-messages] [data-message]').length"), 0);
+  assert.equal(await evaluate("document.querySelectorAll('[data-discussion-messages] [data-message]').length"), 0);
 });
 
 test("a picture and several rows of the Shelf go into the message box as files, by a drag, a button or a key; a folder says why it cannot", { timeout: 180_000 }, async t => {
@@ -90,7 +90,7 @@ test("a picture and several rows of the Shelf go into the message box as files, 
 
   await carry(await press("平面图.png"), box);
   await chip("平面图.png");
-  await chip("放给助理，先不发出");
+  await chip("加入「助理」的输入框（暂不发送）");
   await mouse("mouseReleased", box.x, box.y);
   await waitFor(`${clean} && ${strip}.join() === '平面图.png'`);
   assert.equal(await evaluate("document.querySelector('[data-assistant-composer] .mw-composer__input').value"), "", "nothing is written, and nothing is sent");
@@ -101,10 +101,10 @@ test("a picture and several rows of the Shelf go into the message box as files, 
   await waitFor(`${strip}.length === 0`);
 
   await carry(await press("布展素材"), box);
-  await chip("「布展素材」是文件夹，整个放不进去");
+  await chip("「布展素材」是文件夹，无法整体添加");
   await waitFor("document.querySelector('[data-carry-place=\"box\"]').hasAttribute('data-refused')");
   await mouse("mouseReleased", box.x, box.y);
-  await waitFor(`${clean} && document.querySelector('.placement-toast')?.textContent.includes('没放进去：布展素材')`);
+  await waitFor(`${clean} && document.querySelector('.placement-toast')?.textContent.includes('未能添加：布展素材')`);
   assert.deepEqual(await evaluate(strip), []);
 
   // Several picked: the row under the pointer brings the others along.
@@ -128,7 +128,7 @@ test("a picture and several rows of the Shelf go into the message box as files, 
   await side.frameCommand("Input.dispatchKeyEvent", { type: "keyDown", key: "m", code: "KeyM", text: "m", windowsVirtualKeyCode: 77 });
   await waitFor("document.activeElement?.closest('.mw-carry-ways')");
   const list = await evaluate<string[]>("[...document.querySelectorAll('.mw-carry-ways button')].map(item => item.textContent)");
-  assert.equal(list[0], "说给助理 · 「布展素材」是文件夹，整个放不进去");
+  assert.equal(list[0], "发送给助理 · 「布展素材」是文件夹，无法整体添加");
   assert.ok(!list.includes("Shelf"), "it is on the Shelf already");
   await side.frameCommand("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 }).catch(() => undefined);
 });
@@ -141,7 +141,7 @@ test("text on the Shelf goes into the document beside it as text, shown there fi
   const frame = await frameAt(pages), to = { x: frame.left + place.x, y: frame.top + place.y };
   const confirm = `[...document.querySelectorAll('.pages-pop button')].find(button => !button.hidden && button.textContent === ${JSON.stringify(words("pages.landing.put-in"))})`;
   await carry(await press("集合说明.md"), to);
-  await chip("放在这里");
+  await chip("添加到此处");
   await mouse("mouseReleased", to.x, to.y);
   await waitFor("document.querySelectorAll('.mw-carry-ways button').length >= 3");
   const ways = await evaluate<string[]>("[...document.querySelectorAll('.mw-carry-ways button')].map(item => item.textContent)");
@@ -157,6 +157,7 @@ test("text on the Shelf goes into the document beside it as text, shown there fi
   await side.evaluate("window.dispatchEvent(new CustomEvent('molis:shelf-refresh'))");
   await side.waitFor("document.querySelector('[data-shelf-list=results] [data-shelf-entry]')");
   const result = await side.evaluate<string>("document.querySelector('[data-shelf-list=results] [data-shelf-entry]').dataset.shelfName");
+  await side.click("[data-shelf-tab=results]");
   await side.click("[data-shelf-list=results] [data-shelf-entry] .shelf-name");
   await click("[data-shelf-put=page]");
   await right.waitFor(confirm);
@@ -174,7 +175,7 @@ test("in the desktop app a row goes where the workbench takes it, and at the edg
   const { side, row, press, strip, pick, evaluate, waitFor, mouse, carry, chip, box } = b, out = () => evaluate<[string, { paths: string[]; itemIds: string[] }][]>("invoked.filter(([name]) => name === 'files_drag_out')");
   assert.equal(await side.evaluate("document.querySelectorAll('[data-shelf-entry][draggable]').length"), 0);
   await carry(await press("平面图.png"), box);
-  await chip("放给助理，先不发出");
+  await chip("加入「助理」的输入框（暂不发送）");
   await mouse("mouseReleased", box.x, box.y);
   await waitFor(`${clean} && ${strip}.join() === '平面图.png'`);
   assert.deepEqual(await out(), [], "in the window it is the workbench that carries it");

@@ -1,12 +1,12 @@
-import { MolisWorkLocalHost, discoverRuntimeSyncCollections, molisWorkHostProjectReference, projectApprovalSyncSelection,
-  runningPluginPlatform } from '@molis-ai/molis-work-app-local-host';
+import { MolisWorkLocalHost } from '@molis-ai/molis-work-app-local-host';
+import { discoverRuntimeSyncCollections, molisWorkHostProjectReference, projectApprovalSyncSelection, runningPluginPlatform } from '@molis-ai/molis-work-app-local-host/testing';
 import { goalsManifest } from '@molis-ai/molis-work-plugin-goals';
 import { openMolisWorkProjectCatalog } from '@molis-ai/molis-work-app-desktop';
 import { ensureStorageSpace } from '@molis-ai/molis-work-storage';
 import type { SyncRegistration } from '@molis-ai/molis-work-module-sync-replication';
 import type { SpaceSyncPolicy } from '@molis-ai/molis-work-contracts/modules/sync-replication';
-import { personalRuntimeSyncAuthority } from '@molis-ai/molis-work-app-local-host';
-import { bindPersonalSpaceAuthority } from '@molis-ai/molis-work-app-local-host';
+import { personalRuntimeSyncAuthority } from '@molis-ai/molis-work-app-local-host/testing';
+import { bindPersonalSpaceAuthority } from '@molis-ai/molis-work-app-local-host/testing';
 
 const collection=goalsManifest.sync!.collections.find(row=>row.id==='project_goals')!;
 export const goalSyncSelection={plugin_uuid:goalsManifest.plugin_uuid,collection_id:collection.id};

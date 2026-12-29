@@ -1,6 +1,6 @@
 import type { IntegrationProviderPort, IntegrationProviderSyncResult } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { ConnectorCallControl } from "@molis-ai/molis-work-contracts/services/connector-host";
-import { controlledConnectorFetch, parseRetryAfter } from "@molis-ai/molis-work-plugin-sdk";
+import { controlledConnectorFetch, parseRetryAfter, isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import { catalogAction } from "../../fallback-text.js";
 import { decideGmailScopeChangeRecovery, decideGmailSyncFromCursor } from "./history-cursor.js";
 import { GMAIL_HOST, locateAttachment, PROFILE_PATH, runFullSync, runIncremental, type GmailFetchContext } from "./provider-sync.js";
@@ -19,7 +19,7 @@ export async function gmailHealthResponse(response: Response, now = Date.now()):
   let profile: unknown;
   try { profile = await response.json(); }
   catch { return { ok: false, status: "error", message: "Gmail health returned malformed response" }; }
-  if (!profile || typeof profile !== "object" || Array.isArray(profile)) return { ok: false, status: "error", message: "Gmail health returned malformed profile" };
+  if (!isRecord(profile)) return { ok: false, status: "error", message: "Gmail health returned malformed profile" };
   const address = "emailAddress" in profile && typeof profile.emailAddress === "string" ? profile.emailAddress.trim() : "";
   return { ok: true, status: "connected", message: `Gmail live ${address}`.trim(),
     ...(address ? { account: { login: address.toLowerCase() } } : {}),

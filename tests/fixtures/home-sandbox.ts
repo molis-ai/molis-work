@@ -7,7 +7,8 @@ import type { TestContext } from "node:test";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionClient, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginPackageBundle } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { HostCompleteText } from "@molis-ai/molis-work-service-models";
-import { DEMO_PROJECT_ID, HomeConsentLedger, MolisWorkLocalHost, PLUGIN_INSTALL_PERMISSIONS, molisWorkHostProjectReference, pluginInstallActions, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { DEMO_PROJECT_ID, homeConsentLedger, PLUGIN_INSTALL_PERMISSIONS, molisWorkHostProjectReference, pluginInstallActions, seedDemoBoard } from "@molis-ai/molis-work-app-local-host/testing";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { catalogFixtureBoard } from "./demo-seed.js";
 import { PACKAGE_PLUGIN_ID, packageAuthor, codeBundle } from "./code-package.js";
@@ -66,7 +67,7 @@ export async function fixture(t: TestContext, options: { completeText?: HostComp
     const db = new DatabaseSync(join(home, "home", "home.db"), { readOnly: true });
     try { return read(db); } finally { db.close(); }
   };
-  return { home, reference, install, store, ledger: new HomeConsentLedger(home), open,
+  return { home, reference, install, store, ledger: homeConsentLedger(home), open,
     get host() { return host; },
     async reopen() { await host.close(); host = newHost(); await open(); await host.shelf!.ready(); return host; },
     homeClient: () => host.homeActionClient(), projectClient: () => host.actionClient(reference), homeCaller: (): ActionCallContext => ({ actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: null, permissions: [] }),

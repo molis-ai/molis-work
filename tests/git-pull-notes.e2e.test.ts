@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
+import { pageText } from "./fixtures/page-text.js";
 import { writeFile } from "node:fs/promises";
 import test from "node:test";
-import { runningPartitionPlatformServices } from "@molis-ai/molis-work-app-local-host";
+import { runningPartitionPlatformServices } from "@molis-ai/molis-work-app-local-host/testing";
 import { gitActions } from "@molis-ai/molis-work-plugin-git";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { pullShop } from "./fixtures/git-pull-shop.js";
@@ -40,7 +41,11 @@ test("115-9 the person turns on being heard on GitHub where Git's settings are, 
   await git.click(SWITCH);
   await wait(`document.querySelector('${CARD}')?.checkVisibility()`);
   await wait(`!document.querySelector('${OPEN}')?.disabled`);
-  assert.match(await page.evaluate<string>(`document.querySelector('${CARD}').innerText`), /照我在 PR 里留的话去改[\s\S]*linwan 写的、以 \/molis 开头的评论[\s\S]*把活交给能改项目文件的插件\s*Coder[\s\S]*提交和推送/u);
+  const card = await page.evaluate<string>(`document.querySelector('${CARD}').innerText`);
+  const zh = pageText("zh", "git");
+  const title = card.indexOf(zh("git.notes.card.title")), trigger = card.indexOf(zh("git.notes.card.read", { account: "linwan" }));
+  assert.ok(title >= 0 && trigger > title, card);
+  assert.match(card.slice(trigger), /将工作交给 Coder[\s\S]*提交、推送/u);
   await shot("card");
   await press(`${CARD} [data-framed-control="later"]`);
   await shows(`document.querySelector('${SWITCH}')?.disabled === false && !document.querySelector('[data-git-notes-card]')`);
@@ -62,14 +67,14 @@ test("115-9 the person turns on being heard on GitHub where Git's settings are, 
   await shows("document.querySelector('[data-pull-anchor=\"item:talk\"]')");
   await git.click('[data-pull-anchor="item:talk"]');
   await shows("document.querySelector('[data-pull-note=n1]')");
-  assert.deepEqual([await under("n1"), await under("n2")], ["看到后会接着做。", "不是你本人写的，没有照做。"]);
+  assert.deepEqual([await under("n1"), await under("n2")], ["检测到后将自动开始处理。", "非你本人发表，未执行。"]);
 
   // The time to look comes with the page open, and it tells how it goes.
   const { due, timer } = runningPartitionPlatformServices(s.s.home)!, [next] = due.entries({ partition_id: s.project.project_id }).items.filter(entry => entry.plugin_id === GIT);
   await timer.fire(new Date(Date.parse(next!.due_at) + 1000));
   assert.equal(s.coding.given.length, 1);
   await git.click("[data-git-refresh]");
-  await shows("[...document.querySelectorAll('.pr-work')].some(one => one.innerText.includes('Coder 在修'))");
+  await shows("[...document.querySelectorAll('.pr-work')].some(one => one.innerText.includes('Coder 正在修复'))");
   await git.evaluate("document.querySelector('[data-pull-note=n2]').scrollIntoView({ block: 'end' })"); await shot("going");
 
   // Turned off where it was turned on, what goes on stops.
@@ -79,6 +84,6 @@ test("115-9 the person turns on being heard on GitHub where Git's settings are, 
   await git.click(SWITCH);
   await shows(`document.querySelector('${SWITCH}')?.checked === false && !document.querySelector('${SWITCH}').disabled`);
   await wait("true");
-  for (const end = Date.now() + 20_000; !s.coding.stops.length; await new Promise(resolve => setTimeout(resolve, 50))) assert.ok(Date.now() < end, "the round is stopped");
+  for (const end = Date.now() + 20_000; !await s.coding.stopped(); await new Promise(resolve => setTimeout(resolve, 50))) assert.ok(Date.now() < end, "the round is stopped");
   assert.equal((await view()).on, false);
 });

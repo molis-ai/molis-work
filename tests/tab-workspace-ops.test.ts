@@ -314,6 +314,7 @@ test("W1-18-TAB-FORMAT-01: current grouped items and nested panes remain valid a
   const state = ops.create();
   const goal = ops.openItem(state, GOALS_PLUGIN_ID, "CORE", "Core");
   ops.addTabToNewGroup(state, state.focusedPaneId, goal.id);
+  ops.setGroupColor(state, state.focusedPaneId, ops.focused(state).groups[0].id, "lilac");
   ops.toggleGroup(state, state.focusedPaneId, ops.focused(state).groups[0].id);
   ops.splitPane(state, state.focusedPaneId, "right", "copy");
   ops.openItem(state, PAGES_PLUGIN_ID, "DOC", "Document");
@@ -322,6 +323,7 @@ test("W1-18-TAB-FORMAT-01: current grouped items and nested panes remain valid a
   assert.equal(isCurrentTabWorkspace(restored), true);
   ops.normalizeLayout(restored);
   assert.equal(restored.panes.length, 3);
+  assert.equal(restored.panes[0].groups[0].color, "lilac");
   assert.equal(restored.panes[0].groups[0].collapsed, true);
   assert.equal(ops.activeTab(restored)!.itemId, "DOC");
   assert.equal(restored.layout.tree.children[1].children.length, 2);
@@ -443,7 +445,7 @@ test("a saved layout with a field this version does not know, at any level, keep
   ops.togglePluginGroup(state, first, GOALS_PLUGIN_ID);
   ops.openBeside(state, PAGES_PLUGIN_ID, "DOC", "Doc");
   ops.toggleSolo(state);
-  state.panes[0]!.tabs.push({ id: "system:wi-1", kind: "system", owner: "work-item", plugin: "", itemId: "wi-1", title: "轻量事项" });
+  state.panes[0]!.tabs.push({ id: "system:matters", kind: "system", owner: "matters", plugin: "", itemId: "line", title: "事项" });
   const saved = () => JSON.parse(JSON.stringify(state));
   const levels: Record<string, (layout: WorkspaceState) => object> = {
     layout: layout => layout, solo: layout => layout.solo, side: layout => layout.side, "side view": layout => layout.side.blocks[1]!, "moved tab": layout => layout.side.blocks[0]!,
@@ -1063,11 +1065,11 @@ test("merging puts every pane's tabs into the focused one, which keeps what it s
   assert.equal(isCurrentTabWorkspace(JSON.parse(JSON.stringify(state))), true);
 });
 
-test("MLN-05 / PFG-22 system tabs (lightweight work-item First Page) are read back from a saved layout", () => {
+test("MLN-05 / PFG-22 the shared Matters tab is read back from a saved layout", () => {
   const state = ops.create();
   const pane = state.panes[0];
-  pane.tabs.push({ id: "system:wi-1", kind: "system", owner: "work-item", plugin: "", itemId: "wi-1", title: "轻量事项" });
-  pane.activeTabId = "system:wi-1";
+  pane.tabs.push({ id: "system:matters", kind: "system", owner: "matters", plugin: "", itemId: "line", title: "事项" });
+  pane.activeTabId = "system:matters";
   ops.openPlugin(state, TODO_PLUGIN_ID);
   assert.equal(isCurrentTabWorkspace(JSON.parse(JSON.stringify(state))), true);
 
@@ -1084,7 +1086,7 @@ test("PTG-13 splitting the only system page keeps the saved layout readable, inc
   const ops = grouped();
   for (const mode of ["move", "copy"]) {
     const state = ops.create(), source = ops.focused(state);
-    const tab = { id: "system:one", kind: "system", owner: "work-item", plugin: "", itemId: "one", title: "One" };
+    const tab = { id: "system:one", kind: "system", owner: "matters", plugin: "", itemId: "line", title: "事项" };
     source.tabs.push(tab);
     source.activeTabId = tab.id;
     ops.splitPane(state, source.id, "right", mode, source.id, tab.id);
@@ -1157,4 +1159,38 @@ test("splitting from the strip puts the other thing open here beside what shows,
   pane.activeTabId = "system:one";
   ops.splitBeside(page, "right");
   assert.deepEqual(page.panes.map(({ tabs }) => tabs.map(({ itemId }) => itemId)), [["one"], []]);
+});
+
+test("navigating a side pane block updates locate and moveToSide deduping to the current item", () => {
+  const ops = grouped();
+  const state = ops.create();
+  const paneId = state.focusedPaneId;
+  const docA = ops.openItem(state, PAGES_PLUGIN_ID, "DOC_A", "Doc A");
+  const moved = ops.moveToSide(state, paneId, docA.id);
+  assert.equal(moved.item, "DOC_A");
+  assert.deepEqual(ops.locate(state, PAGES_PLUGIN_ID, "DOC_A"), { side: moved.itemId });
+
+  assert.ok(ops.selectSideRecord(state, moved, "DOC_B", "Doc B"));
+  assert.equal(ops.locate(state, PAGES_PLUGIN_ID, "DOC_A"), null, "old item is no longer located on the navigated side block");
+  assert.deepEqual(ops.locate(state, PAGES_PLUGIN_ID, "DOC_B"), { side: moved.itemId }, "current navigated item is located on the side block");
+
+  const docB = ops.openItem(state, PAGES_PLUGIN_ID, "DOC_B", "Doc B");
+  const deduped = ops.moveToSide(state, paneId, docB.id);
+  assert.equal(deduped.id, moved.id, "moving DOC_B to side reuses the existing side block showing DOC_B");
+  assert.equal(state.side.blocks.length, 1);
+  const again = ops.openItem(state, PAGES_PLUGIN_ID, "DOC_A", "Doc A");
+  const separate = ops.moveToSide(state, paneId, again.id);
+  assert.notEqual(separate.itemId, moved.itemId);
+  assert.deepEqual(ops.locate(state, PAGES_PLUGIN_ID, "DOC_A"), { side: separate.itemId });
+  assert.deepEqual(ops.locate(state, PAGES_PLUGIN_ID, "DOC_B"), { side: moved.itemId });
+  assert.ok(readTabWorkspace(state), "the layout still opens with both records");
+  const closed = ops.closeSide(state, separate.id);
+  assert.ok(ops.selectSideRecord(state, moved, "DOC_A", "Doc A"));
+  assert.equal(ops.reopenSide(state, closed).id, moved.id);
+  assert.equal(state.side.blocks.length, 1, "Undo reuses the document that is open now");
+  const third = ops.openItem(state, PAGES_PLUGIN_ID, "DOC_C", "Doc C");
+  const another = ops.moveToSide(state, paneId, third.id);
+  assert.ok(ops.selectSideRecord(state, another, "DOC_A"));
+  assert.equal(ops.sideFront(state).id, moved.id);
+  assert.equal(state.side.blocks.length, 1, "navigating to an open document keeps one frame");
 });

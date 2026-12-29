@@ -1,7 +1,7 @@
-import { actionRefOf } from "./prologue-common.js";
+import { actionReferenceOf, isRecord, errorCode } from "@molis-ai/molis-work-plugin-sdk";
 import { type ActionView, type ExactActionReference, ACTION_ERROR_TEXT_KEYS, ActionError, actionErrorFromAvailability, platformErrorKind, exactBoundActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { materialsActions } from "@molis-ai/molis-work-contracts/platform/project-materials";
-import { KNOWLEDGE_PROVIDER_ID, knowledgeActions } from "@molis-ai/molis-work-contracts/services/knowledge";
+import { KNOWLEDGE_PROVIDER_ID, knowledgeActions, knowledgeRefFromDigestHex, knowledgeSubjectHashInput } from "@molis-ai/molis-work-contracts/services/knowledge";
 import { WEB_SEARCH_QUOTA_EXHAUSTED } from "@molis-ai/molis-work-contracts/services/web-search";
 import { skillCatalogActions } from "@molis-ai/molis-work-contracts/services/skills";
 import { agentErrors } from "../errors.js";
@@ -11,18 +11,20 @@ import type { OwnedPrompt } from "@molis-ai/molis-work-contracts/platform/model-
 import { ACTION_EFFECTS, CAPABILITY_FIELDS, SUGGEST_FIELDS, feedbackFor, GATEWAY_FEEDBACK, type GatewayFeedback } from "../gateway-prompts.js";
 import type { RoundParameterBranches, SkillReadPages } from "./prologue-action-tools.js";
 import { actionSchemaForModel, isIrreversible } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { AgentFrozenRole, AgentActionClient } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { AgentActionClient, AgentActionReviewControl, AgentFrozenRole } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { promptReadDelivery } from "../material-instructions.js";
 import type { MaterialDispatch, SelectPrompt } from "../model-dispatch.js";
 import { SKILLS_PROVIDER_ID } from "@molis-ai/molis-work-contracts/services/skills";
 import { skillReadFacts } from "../start-materials.js";
 import { isDeepStrictEqual } from "node:util";
 import { compareCodeUnits } from "@molis-ai/molis-work-contracts/platform/json";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
+import type { ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { ReadFrom, RoundOpenings } from "./prologue-openings.js";
 import { DEFAULT_ASSISTANT_BUDGETS } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
 import { ROUND_TEXT_READER, readTextRange, type TextRange } from "@molis-ai/molis-work-contracts/text-range";
 import { createExecutionLifetime } from "@molis-ai/molis-work-plugin-sdk/execution";
-import { createPrologueError, isPrologueError, type ToolRunner } from "@prologue/sdk";
+import { createPrologueError, isPrologueError, type LateOutcome, type ToolRunner } from "@prologue/sdk";
 import type { PrologueActionReviews } from "./prologue-action-reviews.js";
 
 type Gateway = NonNullable<AgentFrozenRole["action_gateway"]> & {
@@ -41,7 +43,7 @@ export const asksEachTime = (view: ActionView): boolean => isIrreversible(view.a
 /** One exact identity as the round saw it offered: capability and provider together. */
 export const identityKey = (args: ExactActionReference) => JSON.stringify([args.provider_id, args.capability_id]);
 
-export const offeredKey = (view: ActionView) => identityKey(actionRefOf(view));
+export const offeredKey = (view: ActionView) => identityKey(actionReferenceOf(view));
 
 /** This tool has exactly one target, fixed by the plugin that started the read-only round. */
 export const ROUND_REPORT_TOOL = "report-round";
@@ -94,16 +96,26 @@ export const CAPABILITY_PARAMETERS = { type: "object", properties: {
   input: capabilityInputSchema(CAPABILITY_FIELDS.input.body),
 }, required: ["capability_id", "provider_id"], additionalProperties: true };
 
-/** What suggest-action takes: the button's words beside the same identity and input. */
-export const SUGGEST_PARAMETERS = { type: "object", properties: {
+/** An action's own input as a tool's parameters, open for the same reason: a field the action does not take reaches the Host, which says so. */
+export const openParameters = (schema: ActionView["action"]["input_schema"]) => schema.type !== "object" ? { type: "object", properties: { input: schema }, required: ["input"] } : { ...schema, additionalProperties: true };
+
+const CARD_ITEM = { type: "object", properties: {
+  title: { type: "string", description: SUGGEST_FIELDS.title.body }, summary: { type: "string", description: SUGGEST_FIELDS.summary.body },
+  capability_id: { type: "string" }, provider_id: { type: "string" }, input: { type: "object", description: SUGGEST_FIELDS.input.body, additionalProperties: true },
+  subject_kind: { type: "string" }, subject_id: { type: "string" }, plugin_id: { type: "string" }, block_id: { type: "string" },
+}, additionalProperties: true } as const;
+
+/** What suggest-action takes: the button's words beside the same identity and input; where the caller keeps cards, several things at once in their place. */
+export const suggestParameters = (acceptsMissing: boolean, takesCards = false) => ({ type: "object", properties: {
   title: { type: "string", description: SUGGEST_FIELDS.title.body },
   summary: { type: "string", description: SUGGEST_FIELDS.summary.body },
   capability_id: { type: "string", description: CAPABILITY_FIELDS.id.body },
   provider_id: { type: "string", description: CAPABILITY_FIELDS.provider.body },
   input: capabilityInputSchema(SUGGEST_FIELDS.input.body),
   editable: { type: "array", items: { type: "string" }, description: SUGGEST_FIELDS.editable.body },
-  missing: { type: "array", items: { type: "object", properties: { field: { type: "string" }, question: { type: "string" } }, required: ["field", "question"] }, description: SUGGEST_FIELDS.missing.body },
-}, required: ["title", "summary", "capability_id", "provider_id", "input"], additionalProperties: true };
+  ...(acceptsMissing ? { missing: { type: "array", items: { type: "object", properties: { field: { type: "string" }, question: { type: "string" } }, required: ["field", "question"] }, description: SUGGEST_FIELDS.missing.body } } : {}),
+  ...(takesCards ? { items: { type: "array", minItems: 2, items: CARD_ITEM, description: SUGGEST_FIELDS.items.body } } : {}),
+}, required: takesCards ? ["title", "summary"] : ["title", "summary", "capability_id", "provider_id", "input"], additionalProperties: true });
 
 /**
  * How much of what a round got wrong is declared. The tools stay the same few (the Assistant's main round is already past
@@ -299,6 +311,21 @@ export function rethrowFixedFailure(error: unknown): never {
   throw error;
 }
 
+const mayHaveHappened = (error: unknown): boolean => error instanceof ActionError && error.recovery === "check_result";
+
+const unsentActions = new WeakMap<ActionError, AgentActionReviewControl>();
+
+/** The original Host client can prove that it never called the ActionService. */
+export function actionCancelledBeforeDispatch(_message: string, review?: AgentActionReviewControl): ActionError {
+  const error = new ActionError("actions.cancelled", "Action cancelled before dispatch", { text_key: "common.error.cancelled" });
+  if (review) unsentActions.set(error, review);
+  return error;
+}
+
+/** How a change a round stopped waiting for ended: done, or never sent, by the word of the very client that was to send it. Anything else is for the person to check. */
+const lateOutcome = (result: Promise<unknown>, review: AgentActionReviewControl): Promise<LateOutcome> => result.then(() => "happened",
+  error => error instanceof ActionError && unsentActions.get(error) === review ? "not-happened" : "unknown");
+
 /** How long a round that was stopped waits for what the platform itself was recording for it. */
 const OWN_ANSWER_MS = 3_000;
 
@@ -322,7 +349,7 @@ export async function runActionTool(call: Parameters<ToolRunner>[0], runSignal: 
   const dispatchWrite: ActionToolExecution["dispatchWrite"] = (name, send) => dispatch(name, send, { own: true });
   const invoke: ActionToolExecution["invoke"] = async (client, view, input, review) => {
     signal.throwIfAborted();
-    const reference = actionRefOf(view);
+    const reference = actionReferenceOf(view);
     const ms = view.action.execution?.timeout_ms;
     // Fixed tools already register the owner's deadline with the SDK. A gateway selects its owner only at invocation.
     const deadline = ms !== undefined && ms < (call.registration?.timeoutMs ?? Infinity)
@@ -361,18 +388,20 @@ export async function runActionTool(call: Parameters<ToolRunner>[0], runSignal: 
     signal.throwIfAborted();
     return value;
   } catch (error) {
-    const code = (error as { code?: unknown })?.code;
+    const code = errorCode(error);
     if (error instanceof ActionError && code === "actions.outcome_unknown") {
       throw createPrologueError("EFFECT_RECONCILE_REQUIRED", `${error.code}: ${feedback("unknown")}`);
     }
     // The platform's own records answer for themselves: what a round was stopped in the middle of is waited for, so it is known whether it was done.
     if (write?.own && signal.aborted) {
-      const answer = await within(OWN_ANSWER_MS, () => running!.then(value => ({ value }), (refused: { code?: unknown }) => ({ known: refused?.code !== "actions.outcome_unknown" }))).catch(() => ({ known: false }));
+      const answer = await within(OWN_ANSWER_MS, () => running!.then(value => ({ value }), (refused: unknown) => ({ known: !mayHaveHappened(refused) }))).catch(() => ({ known: false }));
       if ("value" in answer) return answer.value;
       if (answer.known) throw createPrologueError("CANCELLED", feedback("cancelled"));
     }
-    if (write && (signal.aborted || code === "actions.timeout")) {
-      if (write.result) write.review?.keepLateResult?.(write.result);
+    // Nobody knows whether it was done, whoever says so: the round stops for it to be looked at, and does not do it again.
+    const cut = signal.aborted || code === "actions.timeout";
+    if (write && (cut || mayHaveHappened(error))) {
+      if (cut && write.result && write.review) call.lateOutcome?.(lateOutcome(write.result, write.review.control));
       throw createPrologueError("EFFECT_RECONCILE_REQUIRED", `actions.outcome_unknown: ${write.name}. ${feedback("unknown")}`);
     }
     if (error instanceof ActionError && code === "actions.timeout") throw createPrologueError("TOOL_TIMEOUT", error.text_key ? error.code : feedback("timeout"));
@@ -387,20 +416,38 @@ export async function runActionTool(call: Parameters<ToolRunner>[0], runSignal: 
 
 /** The current view of a frozen action, or why it may not be used now: gone, not for agents, switched off, or changed since the round froze it. */
 export async function currentAction(client: AgentActionClient, view: ActionView, feedback: GatewayFeedback): Promise<ActionView> {
-  const current = await exactBoundActionView(client, actionRefOf(view));
+  const current = await exactBoundActionView(client, actionReferenceOf(view));
   if (!current || !current.action.audiences.includes("agent")) throw toolFeedback(new ActionError("actions.missing", feedback("gone"), { text_key: "common.error.not-found" }));
   if (!current.availability.available) throw unavailableAction(current, current.availability);
   if (current.provider.plugin_install_id !== view.provider.plugin_install_id || !isDeepStrictEqual(current.action, view.action) || current.operation !== view.operation) throw toolFeedback(new ActionError("actions.definition_changed", feedback("changed"), { text_key: "common.error.conflict" }));
   return current;
 }
 
+export function knowledgeSubjectHashRef(subject: ActionSubject): string {
+  return knowledgeRefFromDigestHex(createHash("sha256").update(knowledgeSubjectHashInput(subject)).digest("hex"));
+}
+
+/** Whether a call named a source or its answer holds it: by its own id, wherever that stands, or as the knowledge names it. */
+function namesSource(input: unknown, value: unknown): (subject: ActionSubject) => boolean {
+  let said: Set<string> | undefined;
+  const collect = (one: unknown): void => {
+    if (typeof one === "string") said!.add(one.trim());
+    else if (one && typeof one === "object") for (const part of Object.values(one)) collect(part);
+  };
+  return subject => {
+    if (!said) { said = new Set(); collect(input); collect(value); }
+    return said.has(subject.id) || said.has(knowledgeSubjectHashRef(subject));
+  };
+}
+
 /** The SDK clips oversized observations to their head and tail. Keep the entire read result in this
  * round only, without rerunning a read, repeating usage charges or persisting the source in telemetry. */
 export function roundReadResults(signal: AbortSignal, maxBytes = DEFAULT_ASSISTANT_BUDGETS.observationBytes,
   savePage?: (id: string, page: SkillReadPages[string], check: () => void) => Promise<void>, feedback: GatewayFeedback = feedbackFor(),
-  delivery?: { selectPrompt?: SelectPrompt; materialDispatch?: MaterialDispatch }) {
+  delivery?: { selectPrompt?: SelectPrompt; materialDispatch?: MaterialDispatch }, told?: Pick<RoundOpenings, "of" | "stand">) {
   const skill_read_pages: SkillReadPages = Object.create(null);
-  const entries = new Map<string, { text: string; check(): Promise<void>; assertReadCurrent?: () => void; prompt?: ReturnType<typeof promptReadDelivery> }>();
+  const answers = new Map<string, ReadFrom>();
+  const entries = new Map<string, { text: string; from?: ReadFrom; check(): Promise<void>; assertReadCurrent?: () => void; prompt?: ReturnType<typeof promptReadDelivery> }>();
   const checkPrompt = (prompt: ReturnType<typeof promptReadDelivery>) => {
     try { prompt?.assertCurrent(); }
     catch { throw toolFeedback(new ActionError("actions.forbidden", feedback("roleUnavailable"), { text_key: "common.error.forbidden" })); }
@@ -415,6 +462,9 @@ export function roundReadResults(signal: AbortSignal, maxBytes = DEFAULT_ASSISTA
   return {
     skill_read_pages,
     maxBytes,
+    /** What the round was told of the source that call read, or whose answer the text with this id is. */
+    answerFrom: (callId: string): ReadFrom => answers.get(callId) ?? [],
+    from: (id: string): ReadFrom => entries.get(id)?.from ?? [],
     holdDirectoryEntry(text: string, check: () => Promise<void>) {
       signal.throwIfAborted();
       const { id, pointer } = address(text);
@@ -432,13 +482,14 @@ export function roundReadResults(signal: AbortSignal, maxBytes = DEFAULT_ASSISTA
       current();
       const prompt = promptReadDelivery(value, delivery?.selectPrompt, delivery?.materialDispatch);
       checkPrompt(prompt);
-      const text = JSON.stringify(value) ?? "null";
+      const text = JSON.stringify(value) ?? "null", from = told?.of(namesSource(input, value)) ?? [];
+      if (from.length && tool?.callId) answers.set(tool.callId, from);
       if (Buffer.byteLength(text) <= maxBytes) {
         prompt?.include(0, text.length);
         return text;
       }
       const { id, pointer } = address(text);
-      const reference = actionRefOf(view);
+      const reference = actionReferenceOf(view);
       const reads = reference.provider_id === SKILLS_PROVIDER_ID ? skillReadFacts(reference.capability_id, value) : [];
       if (reads.some(read => read !== null)) {
         if (!tool?.callId || !tool.assertReadCurrent) throw new Error(feedback("catalogAuthority"));
@@ -448,7 +499,7 @@ export function roundReadResults(signal: AbortSignal, maxBytes = DEFAULT_ASSISTA
         skill_read_pages[id] = page;
       }
       // The original tool's signal ends with that tool. Later pages have their own signal and must retain the source check.
-      entries.set(id, { text, prompt, assertReadCurrent, async check() {
+      entries.set(id, { text, from, prompt, assertReadCurrent, async check() {
         await currentAction(client, view, feedback);
         try { await client.check?.(reference, input); }
         catch (error) { throw actionClientFailure(view, error); }
@@ -458,7 +509,7 @@ export function roundReadResults(signal: AbortSignal, maxBytes = DEFAULT_ASSISTA
     async read(id: string, offset: number, length?: number) {
       signal.throwIfAborted();
       const item = entries.get(id);
-      if (!item) return;
+      if (!item || item.from && told && !told.stand(item.from)) return;
       await item.check();
       signal.throwIfAborted();
       item.assertReadCurrent?.();
@@ -525,11 +576,11 @@ export function withPinnedKnowledgeRevision(
   pinned: ReadonlyMap<string, string> | undefined,
   feedback: GatewayFeedback = feedbackFor(),
 ): unknown {
-  if (!pinned?.size || !input || typeof input !== "object" || Array.isArray(input)) return input;
+  if (!pinned?.size || !isRecord(input)) return input;
   const record = input as Record<string, unknown>;
   if (reference.capability_id === materialsActions.read.capability_id) {
     const rawRef = record.ref;
-    if (!rawRef || typeof rawRef !== "object" || Array.isArray(rawRef)) return input;
+    if (!isRecord(rawRef)) return input;
     const refRec = rawRef as { subject?: unknown; pin?: unknown };
     const sub = refRec.subject as { kind?: unknown; id?: unknown } | undefined;
     if (!sub || typeof sub.kind !== "string" || typeof sub.id !== "string") return input;
@@ -549,7 +600,7 @@ export function withPinnedKnowledgeRevision(
   let expected: string | undefined;
   if (typeof rawSubject === "string") {
     expected = pinned.get(`ref:${rawSubject.trim().toLowerCase()}`);
-  } else if (rawSubject && typeof rawSubject === "object" && !Array.isArray(rawSubject)) {
+  } else if (isRecord(rawSubject)) {
     const candidate = rawSubject as { kind?: unknown; id?: unknown };
     if (typeof candidate.kind === "string" && typeof candidate.id === "string") {
       expected = pinned.get(`subject:${candidate.kind}\u0000${candidate.id}`);
@@ -570,7 +621,7 @@ export function assertPinnedMaterialResult(
   feedback: GatewayFeedback = feedbackFor(),
 ): void {
   if (!pinned?.size || reference.capability_id !== materialsActions.read.capability_id) return;
-  if (!input || typeof input !== "object" || Array.isArray(input)) return;
+  if (!isRecord(input)) return;
   const sub = ((input as { ref?: { subject?: { kind?: unknown; id?: unknown } } }).ref?.subject);
   if (!sub || typeof sub.kind !== "string" || typeof sub.id !== "string") return;
   const expected = pinned.get(`subject:${sub.kind}\u0000${sub.id}`);
@@ -596,7 +647,7 @@ export function resolveSkillHandleInput(
   input: unknown,
   handles: ReadonlyMap<string, SkillSelection> | undefined,
 ): unknown {
-  if (!handles?.size || reference.provider_id !== SKILLS_PROVIDER_ID || !input || typeof input !== "object" || Array.isArray(input)) return input;
+  if (!handles?.size || reference.provider_id !== SKILLS_PROVIDER_ID || !isRecord(input)) return input;
   const record = input as Record<string, unknown>;
   const resolveOne = (value: unknown): unknown => {
     if (typeof value !== "string") return value;

@@ -4,10 +4,26 @@ const drafts = new Map<string, string>();
 const given = new WeakMap<HTMLTextAreaElement, string>();
 const fieldOf = (root: ParentNode) => root.querySelector<HTMLTextAreaElement>("[data-decision-note]");
 
+/** Opening the revision field or trying to send it empty does not answer the question. */
+export function answersDecision(target: Element, question: Element | null): boolean {
+  const role = target.closest<HTMLElement>("[data-decision-answer]")?.dataset.decisionAnswer;
+  return role ? role !== "revise" : Boolean(target.closest("[data-decision-send]") && question && fieldOf(question)?.value.trim());
+}
+
 /** The question an answer is written to, at the version the person sees. */
 export function noteKey(inside: Element): string | null {
   const part = inside.closest<HTMLElement>("[data-task-decision]");
   return part && JSON.stringify([part.dataset.task, part.dataset.taskDecision, part.dataset.reviewReference, part.dataset.reviewVersion]);
+}
+
+/** The project menu and the page can both show the same question. Keep one draft, including when one of them opens later. */
+export function shareNote(field: HTMLTextAreaElement, other: ParentNode | null): void {
+  const key = noteKey(field);
+  if (!key) return;
+  if (field.value) drafts.set(key, field.value); else drafts.delete(key);
+  given.set(field, field.value);
+  const copy = other && fieldOf(other);
+  if (copy && noteKey(copy) === key) { copy.value = field.value; given.set(copy, field.value); }
 }
 
 /** Draw `root` again and keep the words being written into a decision's field, with the caret. A field that comes back later has them again. */

@@ -12,8 +12,9 @@ import { AgentReviewQueue, createPrologueNodeAdapter } from "@molis-ai/molis-wor
 import { ActionError, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ASSISTANT_PLUGIN_ID, type AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
 import { createDesktopWebCore } from "@molis-ai/molis-work-app-desktop";
-import { assistantServiceFor, closeAssistantService, ensureSystemAgentService, QUESTION_CARD_TYPES, MolisWorkLocalHost, type AssistantHttpPorts } from "@molis-ai/molis-work-app-local-host";
-import { captureHostLog, type HostLogEntry } from "@molis-ai/molis-work-host-base";
+import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { assistantServiceFor, closeAssistantService, ensureSystemAgentService, QUESTION_CARD_TYPES, type AssistantHttpPorts } from "@molis-ai/molis-work-app-local-host/testing";
+import { captureHostLog, type HostLogEntry } from "@molis-ai/molis-work-host-base/testing";
 import { currentCallId, withCallId } from "@molis-ai/molis-work-kernel";
 import { cogniaModelResponse, cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
@@ -299,7 +300,7 @@ test("RAC-116-03: a failed answer-context read preserves the real SDK refusal an
     const send = (value: string) => f.request(q.path + "/answer", { run_id: q.run.ref.run_id, pending_id: q.pending.pending_id, pending_revision: q.pending.pending_revision, values: { n0: value } });
     const failed = await send("240"); assert.equal(failed.status, 400);
     const invalid = await failed.json(); assert.equal(invalid.code, "assistant.invalid");
-    assert.equal(invalid.details.errors.q0, "这个数太大了");
+    assert.equal(invalid.details.errors.q0, "数值过大");
     assert.equal(answers, 1); assert.equal(contextReads, 1); assert.equal(q.modelCalls(), 1);
     assert.deepEqual(get(LOCAL_PERSON_ACTOR_ID, q.work.work_id).question_drafts, { [q.pending.pending_id]: { n0: "60" } });
     assert.equal((await q.adapter.read(q.run.ref)).phase, "awaiting-input", "a storage failure does not accept the refused answer");
@@ -309,7 +310,7 @@ test("RAC-116-03: a failed answer-context read preserves the real SDK refusal an
     const restored = await send("240"); assert.equal(restored.status, 400);
     assert.equal((await restored.json()).details.errors.n0, "不能超过 120 分钟", "the normal read supplies the question's own limit");
     refusal = new ActionError("assistant.not_found", "The work disappeared while explaining the refused answer", { text_key: "" });
-    const missing = await send("240"); assert.equal(missing.status, 400); assert.equal((await missing.json()).details.errors.q0, "这个数太大了");
+    const missing = await send("240"); assert.equal(missing.status, 400); assert.equal((await missing.json()).details.errors.q0, "数值过大");
     assert.equal(f.entries.filter(entry => entry.event === "answer_context_read_failed").length, 1);
     assert.equal(draftWrites, 0, "three refused answers keep the persisted draft without a write");
     refusal = undefined;

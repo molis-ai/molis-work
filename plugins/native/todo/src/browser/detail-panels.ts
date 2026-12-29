@@ -1,4 +1,4 @@
-import { listArg, recurrenceText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { renderRunState, listArg, recurrenceTimingText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { TODO_PLUGIN_ID, type TodoChange, type TodoItem, type TodoLink, type TodoSource } from "../contract.js";
 import { iconSvg, isoDay, make, monthDay, weekday, type AssistantWork, type TodoPage } from "./page.js";
 
@@ -101,7 +101,7 @@ export function paintDraft(page: TodoPage): void {
   const since = dateOf(page, "since").date;
   page.$("[data-todo-since-label]").textContent = since ? uiText.text("todo.wait.since", { when: nearDay(page, since), count: Math.max(0, -page.dayDiff(since)) }) : uiText.text("todo.field.since");
   const repeats = page.$("[data-todo-repeat-value]");
-  repeats.textContent = item.repeat ? recurrenceText(item.repeat.rule) : uiText.text("todo.repeat.none");
+  repeats.textContent = item.repeat ? recurrenceTimingText({ rule: item.repeat.rule }) : uiText.text("todo.repeat.none");
   repeats.title = repeats.textContent;
   repeats.classList.toggle("is-unset", !item.repeat);
   page.$("[data-todo-repeat-here]").hidden = closed;
@@ -119,14 +119,6 @@ const FIELD_KEYS: Record<string, string> = {
   title: "todo.field.title-name", notes: "todo.field.notes", due_date: "todo.field.due-date", due_time: "todo.field.due-time",
   planned_date: "todo.field.planned-date", remind_at: "todo.quick.remind", important: "todo.field.important", waiting: "todo.field.waiting", repeat: "todo.field.repeat",
 };
-const WORK_STATE_KEYS: Record<string, string> = {
-  idle: "todo.work.idle", running: "todo.status.doing", "waiting-input": "todo.work.waiting-input", "waiting-review": "todo.work.waiting-review", paused: "todo.work.paused",
-  completed: "todo.status.done", failed: "todo.work.failed", stopped: "todo.work.stopped", "needs-check": "todo.work.needs-check", unreadable: "todo.work.unreadable",
-};
-const WORK_STATE_MARKS: Record<string, string> = {
-  running: "running", completed: "round-ended", "waiting-input": "answer", "waiting-review": "approval", "needs-check": "verify", unreadable: "unavailable", paused: "paused", failed: "failed", stopped: "stopped", idle: "idle",
-};
-const WORK_STATE_TONES: Record<string, string> = { running: "progress", completed: "done", "waiting-input": "attention", "waiting-review": "attention", "needs-check": "attention", failed: "blocked" };
 const RESULT_STATE_KEYS: Record<string, string> = { changed: "todo.result.changed", missing: "todo.result.missing", unavailable: "todo.result.unavailable", moved: "todo.result.moved" };
 const RELATION_KEYS: Record<string, string> = { blocked_by: "todo.relation.blocked-by", blocks: "todo.relation.blocks", split_from: "todo.relation.split-from", merged: "todo.relation.merged", related: "todo.relation.related" };
 
@@ -173,10 +165,8 @@ export function renderWorks(page: TodoPage): void {
     const go = make("button", `mw-btn mw-btn--sm mw-btn--${yours ? "primary" : "ghost"}`, uiText.text(work.state === "waiting-review" ? "todo.work.review" : work.state === "waiting-input" ? "todo.work.answer" : "todo.work.continue"));
     go.type = "button";
     go.dataset.todoContinueWork = work.work_id;
-    const mark = make("span", `mw-status mw-status--${WORK_STATE_TONES[work.state] ?? "quiet"}`);
-    mark.dataset.mwState = WORK_STATE_MARKS[work.state] || "idle";
-    mark.append(make("span", "", WORK_STATE_KEYS[work.state] ? uiText.text(WORK_STATE_KEYS[work.state]!) : work.state));
-    line.append(mark, make("strong", "", work.title || uiText.text("todo.work.unnamed")), go);
+    line.insertAdjacentHTML("beforeend", renderRunState(work.state));
+    line.append(make("strong", "", work.title || uiText.text("todo.work.unnamed")), go);
     block.append(line);
     for (const result of work.results || []) {
       const row = make("div", "todo-out todo-work-result");
@@ -217,7 +207,7 @@ export function renderLinks(page: TodoPage, item: TodoItem): void {
   box.replaceChildren();
   const linkDetail = (link: TodoLink) => link.kind === "todo" ? (link.relation ? uiText.text(RELATION_KEYS[link.relation] ? RELATION_KEYS[link.relation]! : "todo.relation.related") : "")
     : link.kind === "outcome" ? uiText.text(link.outcome === "done" ? "todo.link.outcome-done" : "todo.link.outcome-draft")
-    : link.kind === "goal" ? "Goal" : uiText.text(link.kind === "work" ? "todo.link.work" : "todo.source.material");
+    : link.kind === "goal" ? uiText.text("todo.link.kind-goal") : uiText.text(link.kind === "work" ? "todo.link.work" : "todo.source.material");
   const rows: LinkRow[] = [
     ...item.links.map(link => ({ link, text: link.title, target: link.kind === "todo" ? link.subject.id : "", kind: link.kind === "todo" ? link.relation ?? "related" : link.kind === "outcome" ? "draft" : link.kind === "work" ? "assistant" : "material", detail: linkDetail(link) })),
     ...state.backlinks.map(back => ({ text: back.title, target: back.item_id, kind: back.relation === "blocked_by" ? "blocks" : back.relation === "blocks" ? "blocked_by" : "related",

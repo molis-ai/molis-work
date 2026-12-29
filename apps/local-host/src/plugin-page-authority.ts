@@ -1,5 +1,7 @@
+import { sha256Json } from "@molis-ai/molis-work-plugin-sdk";
+import type { PanelSlot } from "./project-plugin-stages.js";
 import { stageObjectAction } from "@molis-ai/molis-work-app-workbench";
-import type { UiSurfaceDescriptor } from "@molis-ai/molis-work-contracts/platform/ui";
+import { PLUGIN_PAGE_PRESS_HEADER, type UiSurfaceDescriptor } from "@molis-ai/molis-work-contracts/platform/ui";
 import { runRefreshAction } from "./shell-events.js";
 import { refreshCapability } from "./plugin-route-operations.js";
 import { ShellEvents, type RefreshOwner } from "./shell-events.js";
@@ -10,13 +12,13 @@ import {
   webSurfaceSession,
 } from "@molis-ai/molis-work-host-base";
 import { PLUGIN_MANAGEMENT_OPERATIONS } from "./plugin-route-operations.js";
-import { createHash, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { readStorageSpace } from "@molis-ai/molis-work-storage";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { ActionError, type ActionReference, isSubjectReader } from "@molis-ai/molis-work-contracts/platform/actions";
 import { PLUGIN_RUN_PICTURE_PATH } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { stageOpeningView, type PluginImageGenerationDeclaration, type PluginInstanceRecord, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { stageOpeningView, type PluginInstanceRecord, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { PLUGIN_CONNECTIONS_PERMISSION } from "@molis-ai/molis-work-contracts/platform/plugin-connections";
 import { homeConnectionSlot } from "./plugin-local-tools-service.js";
 import { pluginActivationOpen, pluginRouteMatcher, type PluginInstance } from "@molis-ai/molis-work-plugin-runtime";
@@ -87,7 +89,7 @@ export function pageMountSelection(owner: RuntimeStageOwner, mount: UiSurfaceDes
   const { manifest } = owner.entry, { descriptor } = owner.view;
   const { surface_id: surface, target_slot_id } = mount;
   const reader = stageObjectAction(manifest);
-  const slot = target_slot_id === "workbench.side" ? "side" : undefined;
+  const slot = target_slot_id === "workbench.side" ? "side" : target_slot_id === "workbench.home" ? "home" : undefined;
   const candidates = (manifest.ui.views ?? []).filter(view => view.slot === slot
     && (view.contribution_id ?? manifest.plugin_uuid + "." + view.view_id) === descriptor.contribution_id);
   const selected = slot ? candidates.find(view => view.view_id === surface) ?? (candidates.length === 1 ? candidates[0] : undefined)
@@ -101,7 +103,7 @@ export function pageMountSelection(owner: RuntimeStageOwner, mount: UiSurfaceDes
   return { view_id: viewId ?? selected?.view_id, surfaceSlotSource, objectPresentation };
 }
 
-export function installedPageSelection(record: PluginInstanceRecord, project_id: string | null, current: () => PluginInstanceRecord | null | undefined, owner: RuntimeStageOwner, panel?: { view_id: string; surface: string; slot: "side" | "settings" }): PageSelection {
+export function installedPageSelection(record: PluginInstanceRecord, project_id: string | null, current: () => PluginInstanceRecord | null | undefined, owner: RuntimeStageOwner, panel?: { view_id: string; surface: string; slot: PanelSlot }): PageSelection {
   const release = installedPageRelease(record);
   const selected = panel ?? projectHomeStageLocation(owner.entry.manifest, owner.view);
   const slot = panel ? `workbench.${panel.slot}` : "workbench.main";
@@ -126,8 +128,6 @@ interface Activation {
   readonly project_id: string | null;
   readonly actor_id: string;
   readonly release?: PageRelease;
-  /** The image connections this instance was given (`services.imageGeneration`): its Manifest's, or the one a sandboxed package's effects derive. */
-  readonly image_generation?: PluginImageGenerationDeclaration;
   assertCurrent(permission?: string): void;
   invoke?(request: PageActionRequest): Promise<unknown>;
   resolveFiles?(paths: readonly string[]): readonly string[];
@@ -297,7 +297,7 @@ export function homeLayoutChanged(home: string, projectId: string): void {
 function openPluginPages(home: string): { readonly pages: PluginPageAuthority; readonly stopRevocations: () => void } {
   const key = homeTablesKey(home);
   const space = readStorageSpace(key);
-  const storageScope = createHash("sha256").update(JSON.stringify([key, space?.spaceId ?? null])).digest("hex");
+  const storageScope = sha256Json([key, space?.spaceId ?? null]);
   const pages = new PluginPageAuthority(storageScope, space?.kind === 'team');
   // A plugin's grant to refresh its pages in a scope ends with any of its grants there (X1, C-09). It listens from the moment it is made, so
   // there is no page registry that a revocation does not reach.
@@ -632,7 +632,9 @@ export function pluginPageRequest(request: IncomingMessage) {
   authority.check();
   return { actor_id: authority.page.activation.actor_id, install_id: authority.page.activation.install_id,
     origin_page: authority.page.origin_page, partition_id: authority.page.activation.project_id,
-    plugin_id: authority.page.activation.manifest.plugin_uuid, project_id: authority.page.project_id,
+    /** The shell checked that the person pressed inside this page for this request (`PLUGIN_PAGE_PRESS_HEADER`, set by no frame). */
+    pressed: request.headers[PLUGIN_PAGE_PRESS_HEADER] === "1",
+    plugin_id: authority.page.activation.manifest.plugin_uuid, plugin_name: authority.page.activation.manifest.name, project_id: authority.page.project_id,
     realtime: authority.page.activation.manifest.realtime?.rooms === true,
     refreshOwner: authority.page.refreshOwner,
     checkRefresh: authority.checkSource,
@@ -680,7 +682,7 @@ export function pluginPageRequest(request: IncomingMessage) {
     connectionInstallation() {
       authority.check();
       const { activation } = authority.page;
-      return { install_id: activation.install_id, plugin_id: activation.manifest.plugin_uuid, manifest: activation.manifest, image_generation: activation.image_generation,
+      return { install_id: activation.install_id, plugin_id: activation.manifest.plugin_uuid, manifest: activation.manifest,
         granted(permission: string) { authority.check(); try { activation.assertCurrent(permission); return true; } catch { return false; } } };
     },
     ownedObject(object: {kind: string; id: string; project_id?: string | null}) {

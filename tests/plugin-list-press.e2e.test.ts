@@ -163,9 +163,23 @@ test("a todo pressed while the one ticked above it leaves the list opens, and th
   await frame.click(`[data-todo-done="${above!.id}"]`);
   await frame.waitFor("typeof window.answerTick === 'function'");
   const release = await hold(browser, frame, `[data-todo-id="${below!.id}"]`);
-  await frame.evaluate("window.answerTick()");
-  // Longer than the tick is shown before its row goes.
-  await new Promise(resolve => setTimeout(resolve, 1_000));
+  await frame.evaluate(`(() => {
+    const still = document.documentElement.hasAttribute("data-craft-still") || matchMedia("(prefers-reduced-motion: reduce)").matches;
+    window.stepOutReady = still;
+    if (!still) {
+      const orig = window.setTimeout;
+      window.setTimeout = function (fn, ms, ...args) {
+        if (typeof ms === "number" && ms >= 100 && ms <= 500) {
+          window.setTimeout = orig;
+          return orig.call(this, (...a) => { fn(...a); queueMicrotask(() => { window.stepOutReady = true; }); }, ms, ...args);
+        }
+        return orig.call(this, fn, ms, ...args);
+      };
+    }
+    window.answerTick();
+  })()`);
+  await frame.waitFor("window.stepOutReady === true");
+  await frame.evaluate("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))");
   const ticked = `!!document.querySelector('[data-todo-row="${above!.id}"]')`;
   assert.equal(await frame.evaluate(ticked), true, "no row moves from under the press");
   await release();
@@ -256,12 +270,16 @@ test("a button of a matter's page pressed while the matters are read again does 
   const { item: { item_id: id } } = await browser.web.post<{ item: { item_id: string } }>(matters + "create", { name: FIRST });
   await page.enter();
   await selectMatter(browser, id, FIRST);
-  const remove = `[data-item-page-remove="${id}"]`, named = `document.querySelector('[data-work-item-page="${id}"]')?.textContent.includes(${JSON.stringify(SECOND)}) === true`;
-  const release = await holdShell(browser, remove);
+  const menu = `[data-stop=now] [data-mt-menu="${id}"]`, named = `document.querySelector('[data-stop=now] .mt-title')?.textContent.includes(${JSON.stringify(SECOND)}) === true`;
+  await browser.waitFor(`document.querySelector('${menu}')?.checkVisibility() && !!document.querySelector('[data-mt-ask="${id}"]')`);
+  const release = await holdShell(browser, menu);
   await browser.web.post(matters + "rename", { item_id: id, name: SECOND });
   await browser.evaluate("new Promise(done => { document.addEventListener('molis-work:work-item-changed', () => setTimeout(done, 300), { once: true }); document.dispatchEvent(new Event('molis-work:plugins-changed')); })");
   assert.equal(await browser.evaluate(named), false, "nothing is drawn again under the press");
   await release();
+  await browser.waitFor("!!document.querySelector('[data-choice]')");
+  await browser.waitFor(named);
+  await browser.evaluate("[...document.querySelectorAll('[data-choice]')].find(one => one.textContent.startsWith(t.text('workbench.mainline.remove-item'))).click()");
   await browser.waitFor("document.querySelector('.placement-toast .mw-toast__action')?.checkVisibility()");
   const { mainline } = await browser.web.post<{ mainline: { items: { item_id: string }[] } }>(matters + "view", {});
   assert.equal(mainline.items.some(one => one.item_id === id), false, "the matter is taken off");

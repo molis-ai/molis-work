@@ -1,7 +1,8 @@
 import { pageText } from "./fixtures/page-text.js";
 import assert from "node:assert/strict";
 import test from "node:test";
-import { RuntimeProjectConnection, homeHostUrl } from "@molis-ai/molis-work-app-local-host";
+import { homeHostUrl } from "@molis-ai/molis-work-app-local-host";
+import { RuntimeProjectConnection } from "@molis-ai/molis-work-app-local-host/testing";
 import { createActionMcpPorts, createMcpContextPresenter, handleMcpMessage } from "@molis-ai/molis-work-app-mcp";
 import { ActionError, type ActionCallContext, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ActionService } from "@molis-ai/molis-work-kernel";

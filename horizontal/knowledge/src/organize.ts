@@ -137,8 +137,8 @@ export interface KnowledgeOrganizerOptions {
   catalog(projectId: string): Promise<KnowledgeCatalogSnapshot | null>;
   /** Undefined only for a current, available provider that does not adopt owner state. Failures are unknown. */
   sourceState?(projectId: string, source: KnowledgeSource, subject: ActionSubject): Promise<KnowledgeSourceState>;
-  /** The project's text model now; null when there is none, and pending cards wait for one. */
-  writer(): KnowledgeWriter | null;
+  /** The model that writes a project's cards now; null when there is none, and pending cards wait for one. Which project it writes for goes on the usage record. */
+  writer(projectId: string | null): KnowledgeWriter | null;
   /** An explicitly configured daily allowance. Without one, usage is recorded and organizing continues. */
   quota?: { pieces: number; chars: number };
   /** Which pieces of a project are the same content as another (a message, and the matters it stands as): the person keeps them from AI together. Nothing while the project is closed. */
@@ -214,10 +214,10 @@ export function draftInput(piece: KnowledgePiece): KnowledgeDraftInput {
 
 /**
  * The card after organizing one revision. Fields the person edited keep their words; what organizing would write for them,
- * when it differs, waits in `suggestion` for the person to adopt.
+ * when it differs, waits in `suggestion` for the person to adopt. `content` is the piece's text at that revision.
  */
-export function cardOrganized(card: KnowledgeCardRecord, input: KnowledgeDraftInput, draft: KnowledgeDraft, at: string): KnowledgeCardRecord {
-  const proposed: KnowledgeCardFields = { title: cardText(draft.title) || card.title, brief: cardText(draft.brief),
+export function cardOrganized(card: KnowledgeCardRecord, input: KnowledgeDraftInput, draft: KnowledgeDraft, at: string, content = ""): KnowledgeCardRecord {
+  const proposed: KnowledgeCardFields = { title: cardText(draft.title) || card.title, brief: draft.unstructured_reply ? draft.brief : cardText(draft.brief),
     keywords: [...new Set((Array.isArray(draft.keywords) ? draft.keywords : []).map(word => cardText(word)).filter(Boolean))] };
   const heads = new Map(input.sections.map(section => [section.anchor, section.title]));
   const outline: KnowledgeSectionNote[] = [];
@@ -226,6 +226,8 @@ export function cardOrganized(card: KnowledgeCardRecord, input: KnowledgeDraftIn
     if (anchor === undefined || title === undefined || !summary || outline.some(item => item.anchor === anchor)) continue;
     outline.push({ anchor, title, summary });
   }
+  // A long piece's later sections were not put to the model: they are listed by their titles, so the card's contents run to the end.
+  if (input.section_count) outline.push(...outlineOf(content).slice(input.sections.length).map(({ anchor, title }) => ({ anchor, title, summary: "" })));
   const kept = (field: KnowledgeEditableField) => card.edited.includes(field);
   const next: KnowledgeCardRecord = { ...card, outline, unstructured_reply: draft.unstructured_reply === true, organized_revision: card.revision, state: "ready", error: null, organized_at: at,
     title: kept("title") ? card.title : proposed.title, brief: kept("brief") ? card.brief : proposed.brief, keywords: kept("keywords") ? card.keywords : proposed.keywords };
@@ -319,7 +321,9 @@ export class KnowledgeOrganizer {
       piece.assertCurrent?.();
       const card = cards.get(subjectKey(piece.subject));
       cards.delete(subjectKey(piece.subject));
-      const next = card ? cardSeen(card, piece) : { ...cardFor(projectId, piece), excluded: keptWith(piece.subject) };
+      const next = card
+        ? (card.excluded ? cardSeen(card, piece) : { ...cardSeen(card, piece), excluded: keptWith(piece.subject) })
+        : { ...cardFor(projectId, piece), excluded: keptWith(piece.subject) };
       if (!card || !sameFields(card, next)) store.put(next);
     }
     let yielded = false;
@@ -343,10 +347,10 @@ export class KnowledgeOrganizer {
    * the day's allowance) wait again. `confirm` lets one more day's allowance be used today.
    */
   queue(projectId: string, subjects: readonly ActionSubject[] | undefined, confirm: boolean): number {
-    if (this.closed || this.removed.has(projectId)) return 0;
+    if (this.closed || this.removed.has(projectId) || subjects?.length === 0) return 0;
     const store = this.options.store;
     if (confirm && this.options.quota) { const limits = this.options.quota; store.addUsage(projectId, this.day(), { extra_pieces: limits.pieces, extra_chars: limits.chars }); }
-    const named = subjects?.length ? new Set(subjects.map(subjectKey)) : null;
+    const named = subjects === undefined ? null : new Set(subjects.map(subjectKey));
     let queued = 0;
     for (const card of store.list(projectId)) {
       if (card.state === "listed" || card.state === "missing" || card.excluded) continue;
@@ -364,7 +368,7 @@ export class KnowledgeOrganizer {
   }
 
   /** Whether there is a text model to organize with now. */
-  modelReady(): boolean { return this.options.writer() !== null; }
+  modelReady(): boolean { return this.options.writer(null) !== null; }
 
   /** Stop this deleted project's queued and running work before its owner clears the records. */
   removeProject(projectId: string): void {
@@ -380,7 +384,7 @@ export class KnowledgeOrganizer {
   }
 
   private async organizePending(projectId: string, signal: AbortSignal, initialCatalog?: KnowledgeCatalogSnapshot): Promise<void> {
-    const writer = this.options.writer();
+    const writer = this.options.writer(projectId);
     if (!writer) return;
     // Reuse the immediately preceding catalog snapshot only across zero-yield transitions (reconcile -> card 0, skipped cards,
     // or a post-writer fresh catalog when no external state query yielded after it); always refresh after every `writer()` call (C-09).
@@ -393,17 +397,19 @@ export class KnowledgeOrganizer {
       if (signal.aborted) return;
       const piece = catalog?.pieces.find(item => subjectKey(item.subject) === subjectKey(queued.subject));
       const waiting = this.options.store.get(projectId, queued.subject);
-      if (!waiting || waiting.excluded || waiting.state !== "pending" || !piece || piece.revision !== waiting.revision || bare(piece)) continue;
+      if (!waiting || !piece || !pendingFor(waiting, piece) || bare(piece)) continue;
       const state = await this.state(projectId, knowledgeCardSource(waiting), waiting.subject, catalog);
       if (signal.aborted || this.closed || this.removed.has(projectId)) return;
       if (state !== undefined && state !== "active") {
         currentCatalog = undefined;
         piece.assertCurrent?.();
         const current = this.options.store.get(projectId, waiting.subject);
-        if (current?.revision === waiting.revision && current.state === "pending") this.options.store.put({ ...current, state: "missing" });
+        if (current && pendingFor(current, piece)) this.options.store.put({ ...current, state: "missing" });
         continue;
       }
       piece.assertCurrent?.();
+      // Owner availability can yield to a change in the person's access setting.
+      if (!pendingFor(this.options.store.get(projectId, piece.subject), piece)) continue;
       const input = draftInput(piece);
       const quota = this.quota(projectId);
       if ((quota.limit_pieces !== null && quota.used_pieces + 1 > quota.limit_pieces) || (quota.limit_chars !== null && quota.used_chars + input.text.length > quota.limit_chars)) {
@@ -420,7 +426,8 @@ export class KnowledgeOrganizer {
       if (signal.aborted) return;
       const fresh = freshCatalog?.pieces.find(item => subjectKey(item.subject) === subjectKey(piece.subject));
       piece.assertCurrent?.();
-      if (!fresh || fresh.source_key !== piece.source_key || fresh.revision !== piece.revision || fresh.content_policy !== piece.content_policy) {
+      if (!fresh || fresh.provider_id !== piece.provider_id || fresh.plugin_id !== piece.plugin_id
+          || fresh.source_key !== piece.source_key || fresh.revision !== piece.revision || fresh.content_policy !== piece.content_policy) {
         currentCatalog = freshCatalog;
         continue;
       }
@@ -433,9 +440,9 @@ export class KnowledgeOrganizer {
       fresh.assertCurrent?.();
       // The person may have queued or excluded it while the model wrote.
       const now = this.options.store.get(projectId, waiting.subject);
-      if (!now || now.revision !== waiting.revision || now.state !== "pending" || now.excluded) continue;
+      if (!now || !pendingFor(now, piece)) continue;
       if ("error" in outcome && outcome.error instanceof MaterialQuotaReached) { this.waitForQuota(projectId); return; }
-      this.options.store.put("draft" in outcome ? cardOrganized(now, input, outcome.draft, this.clock().toISOString())
+      this.options.store.put("draft" in outcome ? cardOrganized(now, input, outcome.draft, this.clock().toISOString(), piece.content)
         : { ...now, state: "failed", error: JSON.stringify(knowledgeFailure(outcome.error)) });
       // Carry `freshCatalog` into the next card only when `finalState` returned `undefined` without awaiting an external owner query.
       if (finalState === undefined && (!this.options.sourceState || Boolean(freshCatalog?.sourceState))) currentCatalog = freshCatalog;
@@ -451,31 +458,35 @@ export class KnowledgeOrganizer {
   private async write(projectId: string, piece: KnowledgePiece, input: KnowledgeDraftInput, writer: KnowledgeWriter, signal: AbortSignal, catalog?: KnowledgeCatalogSnapshot): Promise<KnowledgeDraft> {
     const check = () => { signal.throwIfAborted(); piece.assertCurrent?.(); };
     const material = input.material;
-    if (!material) return writer(input, signal, check);
-    const control = await piece.prepareRead?.();
+    // Only the on-demand path acquires a retained reader. Inline text revalidates its owner
+    // and the card at dispatch without requiring the owner to support a second read.
+    const control = material ? await piece.prepareRead?.() : undefined;
     let fence: (() => void) | undefined, overQuota = false, finished = false;
-    const assertCurrent = () => {
+    const requirePending = () => {
       check();
       if (finished) throw new ActionError("actions.forbidden", "Knowledge organization round ended", { text_key: "workbench.knowledge.error.ended" });
       const card = this.options.store.get(projectId, piece.subject);
-      if (!card || card.state !== "pending" || card.excluded || card.source_key !== piece.source_key || card.revision !== piece.revision)
+      if (!card || !pendingFor(card, piece))
         throw new ActionError("actions.forbidden", "Source unavailable for organization", { text_key: "workbench.knowledge.error.source-unavailable" });
       fence?.();
       if (overQuota) throw new MaterialQuotaReached();
+      return card;
     };
+    const assertCurrent = () => { requirePending(); };
     const prepare = async () => {
-      assertCurrent();
+      const card = requirePending();
       if (control) fence = await control.beforeDispatch();
       else if (catalog?.sourceState || this.options.sourceState) {
-        const state = await this.state(projectId, piece, piece.subject, catalog);
+        const state = await this.state(projectId, knowledgeCardSource(card), piece.subject, catalog);
         if (state !== undefined && state !== "active") throw new ActionError("actions.forbidden", "Source unavailable for organization", { text_key: "workbench.knowledge.error.source-unavailable" });
       }
       assertCurrent();
     };
     try {
-      const draft = await writer(input, signal, check, { prepare, assertCurrent, read: async (id, offset, length) => {
+      assertCurrent();
+      const draft = await writer(input, signal, assertCurrent, { prepare, assertCurrent, read: async (id, offset, length) => {
         await prepare();
-        if (id !== material.id) throw new ActionError("actions.input_invalid", "Material outside the organization round", { text_key: "common.error.invalid" });
+        if (!material || id !== material.id) throw new ActionError("actions.input_invalid", "Material outside the organization round", { text_key: "common.error.invalid" });
         piece.assertRevision?.();
         const page = readTextRange(piece.content, offset, length);
         const quota = this.quota(projectId);
@@ -514,6 +525,11 @@ export class KnowledgeOrganizer {
   private day(): string { return formatLocalDate(this.clock()); }
 }
 
+function pendingFor(card: KnowledgeCardRecord | null, piece: KnowledgePiece): boolean {
+  return !!card && card.state === "pending" && !card.excluded && card.source_key === piece.source_key
+    && card.revision === piece.revision && card.provider_id === piece.provider_id && card.plugin_id === piece.plugin_id;
+}
+
 class MaterialQuotaReached extends Error {}
 
 const DEFAULT_PAGE = 50;
@@ -550,6 +566,7 @@ export class KnowledgeCards {
     // Adopting gives the field back to organizing: its suggestion becomes the field, and later organizing may change it again.
     for (const field of input.adopt ?? []) {
       const proposed = card.suggestion?.[field];
+      if (proposed === undefined) throw knowledgeErrors.revision_changed("Card suggestion no longer available", { key: "common.error.conflict" });
       if (field === "keywords" && Array.isArray(proposed)) next.keywords = proposed;
       else if (field === "title" && typeof proposed === "string") next.title = proposed;
       else if (field === "brief" && typeof proposed === "string") next.brief = proposed;
@@ -576,6 +593,7 @@ export class KnowledgeCards {
 
   organize(caller: ActionCallContext, input: KnowledgeOrganizeRequest): KnowledgeOrganizeResponse {
     const project = projectOf(caller);
+    if (input.subjects?.length === 0) return { queued: 0, quota: this.organizer.quota(project) };
     const queued = this.organizer.queue(project, input.subjects, input.confirm_over_quota === true);
     void this.organizer.kick(project);
     return { queued, quota: this.organizer.quota(project) };

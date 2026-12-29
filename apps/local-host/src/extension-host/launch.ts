@@ -19,7 +19,7 @@ import { homedir, tmpdir } from "node:os";
 import { basename, dirname, extname, isAbsolute, join, normalize, parse, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
-import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, errorCode } from "@molis-ai/molis-work-contracts/platform/actions";
 import { CREDENTIAL_PATH_RULES, isCredentialPath } from "@molis-ai/molis-work-contracts/platform/credential-paths";
 import { resolveHomeDirectory } from "@molis-ai/molis-work-storage";
 import { installationDataRoot } from "../product-home.js";
@@ -130,7 +130,7 @@ function reachableProtected(path: string): { path: string; directory: boolean } 
     const next = join(at, name);
     let stat: ReturnType<typeof lstatSync>;
     try { stat = lstatSync(next, { throwIfNoEntry: false }); } catch (error) {
-      const code = (error as NodeJS.ErrnoException).code;
+      const code = errorCode(error);
       if (code === "EACCES" || code === "EPERM") return { path: at, directory: true };
       // A link to a name no file system keeps leads nowhere.
       if (code === "ENAMETOOLONG") return undefined;
@@ -329,6 +329,10 @@ export function seatbeltProfile(paths: {
   readonly localAccess?: LocalAccessPolicy;
   readonly forwarderPort?: number;
   readonly protectedPaths?: readonly string[];
+  /** The program may start itself again, and end what it started; what it starts is held by this same profile. */
+  readonly startsItself?: boolean;
+  /** An empty folder made for this one start, the only place it may write. */
+  readonly scratch?: string;
 }): string {
   const literals = [paths.node, ...paths.libraries].map(file => `(literal ${JSON.stringify(file)})`).join(" ");
   const canonicalRoots = [...new Set(paths.roots.map(canonicalRoot))];
@@ -373,6 +377,9 @@ export function seatbeltProfile(paths: {
         `(allow file-read* ${systemLibraryDirectories.map(root => `(subpath "${root}")`).join(" ")} (literal "/dev/urandom") (literal "/dev/random") (literal "/"))`,
         "(allow file-read-metadata)",
         "(deny file-write*)",
+        // No link may be made in it: the Host, which nothing holds, removes the folder by path while something the program left could still be there.
+        ...(paths.scratch ? [canonicalRoot(paths.scratch)].map(own => `(allow file-read* file-write* (subpath ${JSON.stringify(own)}))
+(deny file-write-create (require-all (vnode-type SYMLINK) (subpath ${JSON.stringify(own)})))`) : []),
       ].join("\n");
   let networkRules = "(deny network*)";
   if (paths.localAccess?.network) {
@@ -385,8 +392,8 @@ export function seatbeltProfile(paths: {
   return `(version 1)
 (deny default)
 (allow process-exec (literal ${JSON.stringify(paths.node)}))
-(deny process-fork)
-(allow signal (target self))
+(${paths.startsItself ? "allow" : "deny"} process-fork)
+(allow signal (target self)${paths.startsItself ? " (target children)" : ""})
 (allow sysctl-read)
 (allow mach-lookup (global-name "com.apple.system.logger"))
 ${fileRules}

@@ -3,10 +3,12 @@ import type { BoundedInferenceReceipt } from "@molis-ai/molis-work-contracts/ser
 import type { ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { FILE_COPY_INTAKE_INPUT_TYPE, FILE_COPY_INTAKE_OUTPUT_TYPE, type ActionAvailability, type ActionDefinition, type ActionError, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import { objectLinkTemplate } from "@molis-ai/molis-work-contracts/platform/object-link";
-import type { MaterialExtractor, MaterialWebsiteReader } from "@molis-ai/molis-work-contracts/services/materials";
+import type { MaterialExtractor, MaterialPage, MaterialWebsiteReader } from "@molis-ai/molis-work-contracts/services/materials";
 import type { PluginOwnerFilesReader } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { admitInput } from "./action-schema.js";
 import type { StoredMaterialUse } from "./material-use.js";
+export interface ShelfSlide { number: number; total: number; preview?: MaterialPage["preview"] }
+
 export type { ShelfAdmitActionInput, ShelfRunJobInput, ShelfTryRecipeInput } from "./action-schema.js";
 
 export const SHELF_PLUGIN_ID = "system.shelf" satisfies typeof PLATFORM_RECEIVE_STATION;
@@ -85,21 +87,21 @@ export interface ShelfTextMaterial {
 
 /**
  * `shelf.items.admit`, defined once: Shelf registers its handler for this definition, and another plugin that puts a
- * file it made into the person's Shelf (Images' 放进 Shelf) invokes it through the action directory, never reaching
+ * file it made into the person's Shelf (Images' 放进置物架) invokes it through the action directory, never reaching
  * Shelf's implementation. Admitting reads the shelf and writes the copy, and reads a PDF's text for its preview (`materials:read`).
  * It fetches nothing and names no original file: those are `shelf.items.capture` and `shelf.items.original`.
  */
 export const SHELF_ADMIT_ACTION: ActionDefinition<InferActionInput<typeof admitInput>, { item: ShelfItemRecord }> = {
   capability_id: "shelf.items.admit", operation: "command",
   action: {
-    title: "放进 Shelf", description: "Place a copy of a file or text on the Shelf. Keep URLs in the text as links without fetching pages. The original stays unchanged.", kind: "operation", effect: "local_write",
+    title: "Add to Shelf", description: "Place a copy of a file or text on the Shelf. Keep URLs in the text as links without fetching pages. The original stays unchanged.", kind: "operation", effect: "local_write",
     title_text: { key: "shelf.action.items-admit.title" }, description_text: { key: "shelf.action.items-admit.description" },
-    scope: "home", scheduling: "concurrent", audiences: ["user", "workflow", "agent", "mcp"], permissions: ["shelf:read", "shelf:write", "materials:read"], subject_kinds: ["shelf_item"],
+    scope: "home", scheduling: "concurrent", audiences: ["user", "workflow", "agent", "mcp"], permissions: ["shelf:read", "shelf:write", "materials:read"], subject_kinds: ["shelf_item"], result_subject: { id: "item.item_id" },
     input_type: FILE_COPY_INTAKE_INPUT_TYPE, output_type: FILE_COPY_INTAKE_OUTPUT_TYPE,
     input_schema: admitInput,
     output_schema: {
       type: "object",
-      properties: { item: { type: "object", required: ["item_id", "group", "kind", "name", "mime", "size_bytes", "hidden", "status", "created_at"] } },
+      properties: { item: { type: "object", properties: { item_id: { type: "string" } }, required: ["item_id", "group", "kind", "name", "mime", "size_bytes", "hidden", "status", "created_at"] } },
       required: ["item"],
     },
     result_view: { summary: "Material received", title_pointer: "/item/name",
@@ -237,6 +239,7 @@ export type ShelfRecipeTone = "slate" | "blue" | "ochre" | "plum" | "clay";
 
 export interface ShelfRecipeChoice<Words = TextRef> {
   readonly id: string;
+  readonly hint?: Words;
   readonly title: Words;
 }
 

@@ -1,10 +1,11 @@
 import { defineDirectoryListAction } from "@molis-ai/molis-work-contracts/platform/workbench-directory";
-import { ActionError, actionErrorFromAvailability, bindActionHandler, defineErrorCodes, defineSubjectContextAction,
+import { ActionError, actionErrorFromAvailability, assertCallerCurrent, bindActionHandler, defineErrorCodes, defineSearchEntriesAction, defineSubjectContextAction, searchText,
   type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding, type ActionSchema, type EffectClass, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import { planPromptMaterials } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { PluginModelClient, PluginModelImage } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { AGENT_TEXT_MATERIAL_CHARS } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { bindDirectoryListHandler, collectPagesSync, createActionDefinition, createInFlightCoalescer, objectSchema as object, subjectContextPage } from "@molis-ai/molis-work-plugin-sdk";
+import { bindTitleDirectoryHandler, bindSearchEntriesHandler, collectPagesSync, createActionDefinition, createInFlightCoalescer, objectSchema as object, subjectContextPage } from "@molis-ai/molis-work-plugin-sdk";
+import { isAbortError } from "@molis-ai/molis-work-plugin-sdk/execution";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import {
   ENTERED_VIA, ISSUE_TYPES, ISSUES_PLUGIN_ID, captureInput, createInput, creationToken, cursor, deleteInput, description,
@@ -83,14 +84,13 @@ interface CoalescedLane<T> {
 const missingDraft = () => new ActionError("actions.conflict", "Issue draft is no longer held", { text_key: "issues.error.capture-expired" });
 const abortError = () => new DOMException("The operation was aborted", "AbortError");
 const fitsOptionalText = (value: unknown, max: number) => value === null || (typeof value === "string" && [...value].length <= max);
-const assertCallerCurrent = (caller: ActionExecutionContext) => { caller.signal?.throwIfAborted(); caller.assert_authority_current?.(); };
 const createLane = <T>(): CoalescedLane<T> => ({ coalescer: createInFlightCoalescer(), waiters: new Map(), committer: new Map() });
 
 /** Failures of a shared naming call after its model answer arrived; see `IssueCaptures.name`. */
 const answeredFailures = new WeakSet<object>();
 
 function isPeerScopedEnd(error: unknown): boolean {
-  if (error instanceof Error && error.name === "AbortError") return true;
+  if (isAbortError(error)) return true;
   return error instanceof ActionError && (
     error.code === "actions.cancelled"
     || error.code === "actions.forbidden"
@@ -367,30 +367,43 @@ const action = <Output>() => <const S extends ActionSchema>(name: string, label:
   });
 // A new record can be taken back while unchanged using the one-time creation_token this call issues (Decision 88 / Ruling 28 D1, C-08).
 const undo = { capability_id: "issues.discard", input: { id: "id", creation_token: "creation_token" } };
-const prepare = action<{ draft_id: string }>()("prepare", "准备问题草稿", "Prepare a draft in the current space with the person's original words, screenshots and reported page.", "local_write", draftInput, object({ draft_id: id }), ["user"]);
-const cancel = action<{ saved_id: string | null }>()("cancel_capture", "取消问题草稿", "Cancel an unsaved draft and discard its temporary screenshots. If already saved, return the issue ID.", "local_write", object({ draft_id: id }), object({ saved_id: { type: ["string", "null"] } }), ["user"]);
+/** A draft on the page is not a record yet; giving one up leaves a record it already became as it was. */
+const aboutDraft = { result_subject: false } as const;
+const prepare = action<{ draft_id: string }>()("prepare", "准备问题草稿", "Prepare a draft in the current space with the person's original words, screenshots and reported page.", "local_write", draftInput, object({ draft_id: id }), ["user"], aboutDraft);
+const cancel = action<{ saved_id: string | null }>()("cancel_capture", "取消问题草稿", "Cancel an unsaved draft and discard its temporary screenshots. If already saved, return the issue ID.", "local_write", object({ draft_id: id }), object({ saved_id: { type: ["string", "null"] } }), ["user"], aboutDraft);
 // The page's own naming (ISSUE-50, ISSUE-51): one bounded call to the Host's text model, made inside the action.
 const namingMeta = (permission: string) => ({ permissions: [permission, "model:invoke"], scheduling: "concurrent" as const, execution: { cost: "metered" as const } });
 const questionSchema = object({ status: { const: "needs_input" }, question: { type: "string", minLength: 1 } });
 const issueResult = { id: "id", revision: "version" };
 const subjectReader = defineSubjectContextAction("issues.subject.read", "issue", "issue", ["issues:read"]);
 const subject: typeof subjectReader = { ...subjectReader, action: { ...subjectReader.action, audiences: ["user"], execution: { cost: "none" } } };
-const nameDraft = action<IssueNamed>()("name_draft", "整理并保存录入的问题", "Use the configured text model to name and classify a draft. Save once when both are available. Otherwise return a follow-up question or a title for the person to classify.", "local_write", object({ draft_id: id }), { anyOf: [object({ status: { const: "saved" }, issue: createdIssueSchema }), questionSchema, object({ status: { const: "needs_type" }, title })] }, ["user"], { ...namingMeta("issues:write"), result_subject: { id: "issue.id", revision: "issue.version" } });
+const nameDraft = action<IssueNamed>()("name_draft", "整理并保存问题", "Use the configured text model to name and classify a draft. Save once when both are available. Otherwise return a follow-up question or a title for the person to classify.", "local_write", object({ draft_id: id }), { anyOf: [object({ status: { const: "saved" }, issue: createdIssueSchema }), questionSchema, object({ status: { const: "needs_type" }, title })] }, ["user"], { ...namingMeta("issues:write"), result_subject: { id: "issue.id", revision: "issue.version" } });
 // Writes nothing; execution cost ("metered") and model:invoke keep it out of auto-run read queries without mislabeling it a command (Decision 107 #26).
 const suggestName = action<IssueNaming>()("suggest_name", "重新整理标题和类型", "Use the configured text model to suggest a title and type for an edit. Return a question if necessary or a null type for the person to choose. This does not save the issue.", "read", namingInput, { anyOf: [object({ status: { const: "named" }, title, type: { anyOf: [type, { type: "null" }] } }), questionSchema] }, ["user"], { ...namingMeta("issues:read") });
 
+/** A selected passage or a thought becomes an issue in the person's own words; its title and type are drafted for them to look over before it is saved. */
+const ISSUE_INTAKE = { intake_id: "issue", item_kind: "issue", title: "问题", title_text: { key: "issues.intake.issue.title" }, verb: "记成问题", verb_text: { key: "issues.intake.issue.verb" }, material_field: "description",
+  describe: "Record something that went wrong, felt bad to use, or is missing in a product, in the person's own words. Use other destinations for a task to do or an idea to think over.",
+  examples: ["The export button does nothing on the second click.", "It takes too many steps to change the due date.", "I wish the list could be sorted by type."] } as const;
+
+/** Issues in the system search: whoever may list the person's issues may find them there. */
+const searchKinds = [{ kind: "issue", title: "Issue", title_text: { key: "issues.intake.issue.title" }, surface: ISSUES_PLUGIN_ID, glyph: "circle-alert", watchable: true } as const];
+const searchSource = defineSearchEntriesAction("issues.search.entries", searchKinds, "issues", ["issues:read"], "project", ["user", "agent", "mcp"]);
+
 export const issuesActions = {
   prepare, cancel, nameDraft, suggestName, subject,
+  // Its own refresh policy marks a source that announces its changes: the index trusts a listed revision until told otherwise.
+  searchEntries: { ...searchSource, action: { ...searchSource.action, search_source: { kinds: searchKinds, refresh: {} } } },
   directoryList: defineDirectoryListAction("issues.directory.list", ["issues:read"]),
   // Saves a page's draft as a new record named by the person on that page.
-  capture: action<CreatedIssue>()("capture", "保存录入的问题", "Save a prepared draft under the title and type chosen by the person. A new record can be undone.", "local_write", captureInput, createdIssueSchema, ["user"], { undo, result_subject: issueResult }),
+  capture: action<CreatedIssue>()("capture", "保存问题草稿", "Save a prepared draft under the title and type chosen by the person. A new record can be undone.", "local_write", captureInput, createdIssueSchema, ["user"], { undo, result_subject: issueResult }),
   // Taking a new record back requires the one-time creation_token returned by issues.create / issues.capture and deletes only while unchanged (Decision 88 / Ruling 28 D1, C-08).
-  discard: action<{ id: string; discarded: true }>()("discard", "撤销记录", "Undo a new issue using the one-time creation_token returned when it was saved. Only an unchanged issue can be removed this way.", "local_write", discardInput, object({ id, discarded: { const: true } }), ["user", "agent"]),
+  discard: action<{ id: string; discarded: true }>()("discard", "撤销新建问题", "Undo a new issue using the one-time creation_token returned when it was saved. Only an unchanged issue can be removed this way.", "local_write", discardInput, object({ id, discarded: { const: true } }), ["user", "agent"]),
   list: action<IssueListResult>()("list", "查看问题列表", "List the person's issues in the current space. Filter by type or ID and pass next_cursor as cursor to continue. Each row includes an image count.", "read", listInput, object({ items: { type: "array", items: object(properties) }, next_cursor: cursor })),
   read: action<Issue>()("read", "查看问题详情", "Read the person's issue in this space, including its full description, screenshots and current version.", "read", object({ id }), issueSchema),
-  create: action<CreatedIssue>()("create", "记录问题", "Record an issue in the current space with the person's exact words and follow-up answers, a short title and a type. A new record can be undone.", "local_write", createInput, createdIssueSchema, undefined, { undo, result_subject: issueResult }),
+  create: action<CreatedIssue>()("create", "记录问题", "Record an issue in the current space with the person's exact words and follow-up answers, a short title and a type. A new record can be undone.", "local_write", createInput, createdIssueSchema, undefined, { undo, result_subject: issueResult, intake: ISSUE_INTAKE }),
   update: action<Issue>()("update", "修改问题", "Update only the requested fields of an issue. Supplied fields replace the latest values, even after an intervening edit. Omitted fields are kept. An empty images list removes all screenshots.", "local_write", updateInput, issueSchema, undefined, { result_subject: issueResult }),
-  delete: action<{ id: string; deleted: true }>()("delete", "删除问题", "Permanently delete the person's issue and its screenshots, including any changes since the last read.", "destructive", deleteInput, object({ id, deleted: { const: true } })),
+  delete: action<{ id: string; deleted: true }>()("delete", "删除问题", "Permanently delete the person's issue and its screenshots, including any changes since the last read.", "destructive", deleteInput, object({ id, deleted: { const: true } }), undefined, { removes_subject: true }),
 };
 export const ISSUES_ACTIONS = Object.values(issuesActions);
 
@@ -412,9 +425,12 @@ export function issueActionHandlers(store: IssueStore, currentPage: () => Promis
     bindActionHandler(issuesActions.discard, input => store.discard(input)),
     bindActionHandler(issuesActions.list, input => store.list(input)),
     // Issues has no closed state. The owner's list contains every remaining issue.
-    bindDirectoryListHandler(issuesActions.directoryList, () => [{
+    bindTitleDirectoryHandler(issuesActions.directoryList, () => [{
       rows: collectPagesSync(nextCursor => store.list({ cursor: nextCursor })).map(({ id: issueId, title: issueTitle }) => ({ id: issueId, title: issueTitle })),
-    }]),
+    }], { add: { label: { key: "issues.intake.issue.verb" }, target: "intake", id: "issue" } }),
+    bindSearchEntriesHandler(issuesActions.searchEntries, () => collectPagesSync(nextCursor => store.list({ cursor: nextCursor })).map(issue => ({
+      subject: { kind: "issue", id: issue.id }, revision: String(issue.version), title: issue.title, summary: searchText(issue.description, 400),
+      updated_at: issue.updated_at, content: "context" as const, open: { surface: ISSUES_PLUGIN_ID, id: issue.id } }))),
     bindActionHandler(issuesActions.subject, (input, caller) => {
       const [issue] = store.list({ id: input.subject_id }).items;
       if (!issue) throw new ActionError("actions.subject_unavailable", "Issue subject not found", { text_key: "issues.error.issue-missing" });

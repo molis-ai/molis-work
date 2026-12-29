@@ -1,4 +1,4 @@
-import { pagePluginDirectory } from "@molis-ai/molis-work-app-local-host";
+import { pagePluginDirectory } from "@molis-ai/molis-work-app-local-host/testing";
 import { BUILDER_PLUGIN_ID, builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { GOALS_PLUGIN_ID } from "@molis-ai/molis-work-plugin-goals";
 import { INBOX_PLUGIN_ID } from "@molis-ai/molis-work-plugin-inbox";
@@ -6,7 +6,8 @@ import { PAGES_PLUGIN_ID } from "@molis-ai/molis-work-plugin-pages";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { renderPaletteTokens, renderPluginTintBindings } from "../packages/design-system/dist/palette.js";
-import { railEntries, pluginMarketCards, renderPluginRail } from "@molis-ai/molis-work-app-workbench";
+import { renderPluginRail } from "@molis-ai/molis-work-app-workbench";
+import { railEntries, pluginMarketCards } from "@molis-ai/molis-work-app-workbench/testing";
 import { groupedGlobalSettingsSections } from "../apps/workbench/dist/settings-navigation.js";
 import { chinesePagePacks, pageTextForPacks, shippedPagePack, withPagePacks } from "./fixtures/page-text-packs.js";
 
@@ -20,8 +21,8 @@ test("Characters keeps its tab-strip hue as the Host's data and a neutral tint o
   const light = renderPaletteTokens("light");
   const dark = renderPaletteTokens("dark");
   assert.doesNotMatch(light + dark, /--plugin-characters/);
-  assert.match(light, /--hue-purple: #6b54a8;/);
-  assert.match(dark, /--hue-purple: #b59ee8;/);
+  assert.match(light, /--hue-purple: #734C89;/);
+  assert.match(dark, /--hue-purple: #C1A8CF;/);
 });
 
 test("Characters navigation and work surface receive the one neutral tint every plugin surface gets", () => {
@@ -37,11 +38,8 @@ test("Characters navigation and work surface receive the one neutral tint every 
 const settingsSections = (shown?: readonly string[]) => inChinese(() => groupedGlobalSettingsSections(shown).flatMap((group) => group.sections));
 
 test("Characters' page is the Host's Settings › 角色 with the user glyph, not in navigation", () => {
-  const artifacts = { id: "artifacts", surface: "artifacts", glyph: "package", group: "make", rail: null, platform: true };
-  const sessions = { id: "sessions", surface: "sessions", glyph: "history", group: "make", rail: null, platform: true };
-  const memory = { id: "memory", surface: "memory", glyph: "note", group: "personal", rail: null, platform: true };
-  assert.deepEqual(inChinese(() => railEntries(["characters"], pagePluginDirectory())), [{ ...artifacts, label: "成果" }, { ...sessions, label: "外部会话" }, { ...memory, label: "记忆" }]);
-  assert.deepEqual(withPagePacks("en", [...packs, shippedPagePack("workbench", "en")], () => railEntries(["characters"], pagePluginDirectory())), [{ ...artifacts, label: "Artifacts" }, { ...sessions, label: "External Sessions" }, { ...memory, label: "Memory" }]);
+  assert.deepEqual(inChinese(() => railEntries(["characters"], pagePluginDirectory())), []);
+  assert.deepEqual(withPagePacks("en", [...packs, shippedPagePack("workbench", "en")], () => railEntries(["characters"], pagePluginDirectory())), []);
   const sections = settingsSections(["characters"]);
   const pages = sections.filter((item) => item.id === "characters");
   assert.deepEqual(pages.map(({ label, icon, group, kind }) => ({ label, icon, group, kind })), [{ label: "角色", icon: "user", group: "AI", kind: "host" }]);
@@ -63,7 +61,7 @@ test("Characters is not among the plugins", () => {
   const opened = [...items.matchAll(/data-work-surface-open="([^"]+)"/gu)].map(match => match[1]);
   assert.deepEqual(opened.filter(id => [GOALS_PLUGIN_ID, INBOX_PLUGIN_ID, PAGES_PLUGIN_ID].includes(id!)), [GOALS_PLUGIN_ID, INBOX_PLUGIN_ID, PAGES_PLUGIN_ID]);
   // Every entry carries one line saying what the person gets there.
-  assert.match(items, new RegExp(String.raw`data-work-surface-open="${PAGES_PLUGIN_ID}"[^>]*>[\s\S]*?<span>Pages<\/span><small class="plugin-rail-hint">[^<]+<\/small>`));
+  assert.match(items, new RegExp(String.raw`data-work-surface-open="${PAGES_PLUGIN_ID}"[^>]*>[\s\S]*?<span>文档<\/span><small class="plugin-rail-hint">[^<]+<\/small>`));
   // 角色 is a settings page (Settings › 角色), not a plugin to switch to.
   assert.doesNotMatch(items, new RegExp(`data-plugin-id="(market|${BUILDER_PLUGIN_ID}|characters)"|data-work-surface-open="characters"|__SYSTEM_CAPABILITIES__`));
   // RAC-1821: the rail writes no island slot of its own; the island lives in the bar.

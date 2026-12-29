@@ -6,17 +6,17 @@ import { INSTALL_DETAIL_STYLES } from "./install-details.js";
  * parts of the component board are new here: the sheet (`install-sheet`: the band that says who draws it, the head, its one list of
  * permissions, the foot, a result in the sheet's own place), the permission tile (`install-tile`: a tinted mark, a name, one line; install
  * means grant, so a tile is read, not pressed), the chip (`install-chip`) and the three steps
- * (`install-steps`). Every part has a fixed height, so the height the shell counts (`packageInstallHeight`) is the height drawn: the
- * sheet stands in one screen and only a package asking for more than the cap makes the middle scroll. Every line is one line, cut short.
+ * (`install-steps`). The shell reserves row heights in `packageInstallHeight`. Access and scope notices wrap in full.
+ * The middle can scroll when a package asks for more than the cap holds.
  * A tile that lists exact addresses (`[data-addresses]`: the sites a package reaches, a service it reaches with the person's account) is
  * its name and note, then one 16px monospaced line per address, at most three, the last folding the rest.
- * Under 480px (the area's narrow step) the foot stacks, its buttons are 44px targets and an
- * upgrade's three chips take two lines. The sheet's outline is drawn over its parts (`::after`), so the band and the foot do not hide it.
+ * Under 480px (the area's narrow step) the foot stacks, its buttons are 44px targets and the
+ * named author has a separate line. The sheet's outline is drawn over its parts (`::after`), so the band and the foot do not hide it.
  */
 export const PACKAGE_INSTALL_AREA_STYLES = `
 ${INSTALL_DETAIL_STYLES}
 .install-sheet__main > .install-facts { margin: 0 20px 8px; }
-.install-sheet__head > button { flex: none; }
+.install-sheet__head > button { grid-area: 1 / 3; }
 .install-sheet__lasting { margin: 0; color: var(--muted); font-size: 12px; line-height: 18px; }
 .install-sheet{position:relative;gap:0;padding:0;border-radius:16px;background:var(--paper);box-shadow:none}
 .install-sheet::after{content:"";position:absolute;inset:0;border-radius:inherit;box-shadow:inset 0 0 0 1px var(--line-strong);pointer-events:none}
@@ -24,25 +24,29 @@ ${INSTALL_DETAIL_STYLES}
 .install-sheet__by{display:inline-flex;align-items:center;gap:6px;flex:none}.install-sheet__by svg{width:14px;height:14px}.install-sheet__by strong{font-weight:var(--weight-strong,600)}
 .install-sheet__guard{min-width:0;overflow:hidden;text-overflow:ellipsis;opacity:.8}
 .install-sheet__main{min-height:0;overflow:auto;overscroll-behavior:contain}
-.install-sheet__head{display:flex;align-items:center;gap:12px;box-sizing:border-box;height:76px;padding:14px 20px 12px}
+.install-sheet__head{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:6px 12px;padding:14px 20px 12px}
 .install-sheet__app{flex:none;display:grid;place-items:center;width:44px;height:44px;border-radius:12px;background:var(--accent-soft);color:var(--accent-strong);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--accent) 18%,transparent)}
 .install-sheet__app svg{width:22px;height:22px}
-.install-sheet__id{flex:1;min-width:0;display:grid;gap:6px}
 .install-sheet__name{display:flex;align-items:center;gap:8px;min-width:0;height:22px}
 .install-sheet__name strong{min-width:0;overflow:hidden;font-size:17px;line-height:22px;font-weight:var(--weight-strong,600);text-overflow:ellipsis;white-space:nowrap}
 .install-sheet__ver{flex:none;display:inline-flex;align-items:center;height:20px;padding:0 8px;border-radius:999px;background:var(--rail);color:var(--muted);font-size:11px;font-weight:var(--weight-strong,600);font-variant-numeric:tabular-nums}
 .install-sheet__ver[data-new]{background:var(--action);color:var(--action-ink)}
 .install-sheet__arrow{flex:none;display:inline-grid;color:var(--muted)}.install-sheet__arrow svg{width:12px;height:12px}
-.install-sheet__meta{display:flex;gap:6px;min-width:0;height:22px;overflow:hidden}
-.install-sheet__chips{flex:0 1 auto;display:flex;gap:6px;min-width:0;height:22px;overflow:hidden}
-.install-sheet__chips[data-center]{flex:none;flex-wrap:wrap;justify-content:center;max-width:100%}
-.install-sheet__author{flex:0 0 auto;max-width:100%;min-width:0;overflow:hidden;color:var(--muted);font-size:12px;line-height:22px;text-overflow:ellipsis;white-space:nowrap}
+.install-sheet__meta{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:6px;min-width:0}
+.install-sheet__chips{display:flex;flex-wrap:wrap;gap:6px;min-width:0}
+.install-sheet__chips[data-center]{flex:none;justify-content:center;max-width:100%}
+.install-sheet__author{color:var(--muted);font-size:12px;line-height:22px;overflow-wrap:anywhere}
 .install-chip{display:inline-flex;align-items:center;gap:5px;min-width:0;height:22px;padding:0 8px 0 6px;border-radius:999px;background:var(--rail);color:var(--ink-soft);font-size:12px;white-space:nowrap}
 .install-chip svg{flex:none;width:12px;height:12px}.install-chip>span{overflow:hidden;text-overflow:ellipsis}
 .install-sheet__replacement{margin:0 20px 8px;color:var(--ink-soft);font-size:13px;line-height:18px;overflow-wrap:anywhere}
 .install-sheet__replacement p{margin:0}
 .install-sheet__news{display:flex;align-items:center;gap:8px;height:32px;margin:0 20px 12px;padding:0 12px;border-radius:10px;background:color-mix(in srgb,var(--accent-soft) 60%,transparent);white-space:nowrap;overflow:hidden}
 .install-sheet__news svg{flex:none;width:14px;height:14px;color:var(--accent-strong)}.install-sheet__news span{overflow:hidden;text-overflow:ellipsis}
+.install-sheet__news:is([data-personal-space-warning],[data-predecessor-notice]){display:grid;grid-template-columns:14px minmax(0,1fr);height:auto;padding-block:6px;white-space:normal;overflow-wrap:anywhere;line-height:18px}
+.install-sheet__inherit{grid-column:2;display:flex;align-items:baseline;gap:6px}
+.install-sheet__inherit input{flex:none;margin:0}
+.install-sheet__access{display:grid;grid-template-columns:14px minmax(0,1fr);align-items:start;gap:8px;margin:0;padding:0 4px;color:var(--muted);font-size:12px;line-height:18px;overflow-wrap:anywhere}
+.install-sheet__access svg{width:14px;height:14px;margin-top:2px}
 .install-sheet__grid{display:grid;grid-template-columns:minmax(0,1fr);gap:16px;padding:4px 20px 16px}
 @container (min-width:640px){.install-sheet__grid:not([data-single]){grid-template-columns:minmax(0,1fr) minmax(0,1fr)}}
 .install-sheet__grid section{display:grid;grid-template-columns:minmax(0,1fr);align-content:start;gap:8px;min-width:0}
@@ -58,7 +62,7 @@ li.install-tile:focus-visible{outline:var(--focus-stroke);outline-offset:2px}
 .install-tile__mark{display:grid;place-items:center;width:32px;height:32px;border-radius:8px;background:var(--paper);color:var(--ink-soft);box-shadow:inset 0 0 0 1px var(--line)}
 .install-tile__mark svg{width:16px;height:16px}
 .install-tile__mark:not([data-tint=plain]){box-shadow:none}
-.install-tile__mark[data-tint=blue]{background:var(--blue-soft);color:var(--blue)}.install-tile__mark[data-tint=green]{background:var(--green-soft);color:var(--green)}
+.install-tile__mark[data-tint=blue]{background:var(--blue-soft);color:var(--accent-strong)}.install-tile__mark[data-tint=green]{background:var(--green-soft);color:var(--green)}
 .install-tile :is(.install-tile__mark,.install-tile__tag)[data-tint=amber]{background:var(--amber-soft);color:var(--amber)}
 .install-tile :is(.install-tile__mark,.install-tile__tag)[data-tint=accent]{background:var(--accent-soft);color:var(--accent-strong)}
 .install-tile[data-addresses]{height:auto;grid-template-rows:36px auto;padding-top:8px;padding-bottom:8px}
@@ -79,8 +83,8 @@ li.install-tile:focus-visible{outline:var(--focus-stroke);outline-offset:2px}
 .install-addresses small{grid-column:1/-1;color:var(--muted);font-size:12px;line-height:16px}
 .install-tile__addresses>li>em{flex:none;height:16px;padding:0 6px;border-radius:999px;background:var(--accent-soft);color:var(--accent-strong);font-style:normal;font-size:11px;line-height:16px;font-weight:var(--weight-strong,600)}
 .install-tile__tag{flex:none;height:16px;padding:0 6px;border-radius:999px;font-style:normal;font-size:11px;line-height:16px;font-weight:var(--weight-strong,600)}
-.install-sheet__strip{display:flex;align-items:center;gap:8px;height:28px;margin:0;padding:0 4px;color:var(--muted);font-size:12px;white-space:nowrap;overflow:hidden}
-.install-sheet__strip svg{flex:none;width:14px;height:14px}.install-sheet__strip span{overflow:hidden;text-overflow:ellipsis}
+.install-sheet__strip{display:flex;align-items:center;gap:8px;min-height:28px;margin:0;padding:0 4px;color:var(--muted);font-size:12px;line-height:18px;overflow-wrap:anywhere}
+.install-sheet__strip svg{flex:none;width:14px;height:14px}summary.install-sheet__strip span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .install-sheet__prompt>summary{cursor:pointer;list-style:none}.install-sheet__prompt>summary::-webkit-details-marker{display:none}
 .install-sheet__prompt-body{margin:4px 4px 8px 26px;padding:8px 10px;border-radius:6px;background:var(--rail);color:var(--ink-soft);font-family:var(--font-mono,ui-monospace,monospace);font-size:12px;line-height:18px;white-space:pre-wrap;overflow-wrap:anywhere;max-height:240px;overflow-y:auto}
 .install-sheet__foot{display:flex;align-items:center;justify-content:space-between;gap:12px;box-sizing:border-box;min-width:0;height:60px;padding:0 20px;border-top:1px solid var(--line);background:color-mix(in srgb,var(--rail) 45%,var(--paper))}
@@ -90,7 +94,7 @@ li.install-tile:focus-visible{outline:var(--focus-stroke);outline-offset:2px}
 .install-sheet .mw-btn{flex:none;height:36px;min-height:0;margin-block:0}
 .install-steps{display:flex;align-items:center;max-width:100%;margin:0 auto;padding:0;overflow:hidden;list-style:none}
 .install-steps li{display:inline-flex;align-items:center;gap:6px;min-width:0;color:var(--muted);font-size:12px;font-weight:var(--weight-control,560);transition:color var(--dur-move) var(--ease-quint)}
-.install-steps li>span{white-space:nowrap}
+.install-steps li>span{min-width:0;white-space:normal;overflow-wrap:anywhere;line-height:16px}
 .install-steps li+li::before{content:"";flex:none;width:28px;height:1px;margin:0 10px;background:var(--line-strong)}
 .install-steps li:is([data-state=doing],[data-state=done]){color:var(--ink)}.install-steps li[data-state=failed]{color:var(--red)}
 .install-steps .mw-state-ring{flex:none;margin:0}
@@ -108,13 +112,13 @@ li.install-tile:focus-visible{outline:var(--focus-stroke);outline-offset:2px}
 .install-sheet__line p{flex:1;min-width:0;margin:0;overflow:hidden;font-size:13px;text-overflow:ellipsis;white-space:nowrap}.install-sheet__line p:focus{outline:none}
 @container (max-width:479.98px){
 .install-sheet__guard{display:none}
-.install-sheet__head{gap:10px;height:70px;padding:12px 12px 8px}.install-sheet__head:not([data-rows="1"]){align-items:flex-start}.install-sheet__head[data-rows="2"]{height:98px}
-.install-sheet__meta{flex-wrap:wrap;height:auto}.install-sheet__meta>*{flex:1 0 100%;max-width:none}
+.install-sheet__head{column-gap:10px;padding:12px 12px 8px}
+.install-sheet__author{flex-basis:100%}
 .install-sheet__app{width:36px;height:36px;border-radius:10px}.install-sheet__app svg{width:18px;height:18px}
 .install-sheet__replacement{margin:0 12px 6px}
 .install-sheet__news{margin:0 12px 8px}
 .install-sheet__grid{gap:10px;padding:4px 12px 8px}.install-sheet__grid section,.install-sheet__tiles{gap:6px}
-.install-tile{height:48px}.install-tile[data-addresses]{height:auto;padding-top:6px;padding-bottom:6px}.install-sheet__strip{height:22px}
+.install-tile{height:48px}.install-tile[data-addresses]{height:auto;padding-top:6px;padding-bottom:6px}.install-sheet__strip{min-height:22px}
 .install-sheet__foot{flex-direction:column;align-items:stretch;justify-content:center;gap:6px;height:96px;padding:0 12px}
 .install-sheet__sum{text-align:center}
 .install-sheet__foot .install-sheet__acts{display:grid;grid-template-columns:auto minmax(0,1fr)}

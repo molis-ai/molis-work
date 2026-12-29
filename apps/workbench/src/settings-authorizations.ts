@@ -79,7 +79,7 @@ export const PERSONAL_CROSS_SPACE_STYLES = `
 .up-pick-tile{display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;flex:none;border-radius:var(--r-control);background:var(--surface-soft);color:var(--muted)}
 .up-pick-copy{flex:1 1 0;min-width:0}
 .up-pick-copy strong{display:block;font-size:var(--type-control-size,13px);font-weight:var(--weight-control);color:var(--ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.up-pick-state{flex:none;font-size:var(--type-note-size,12px);padding:2px 8px;border-radius:var(--r-tag,6px);background:var(--surface-soft);color:var(--accent)}
+.up-pick-state{flex:none;font-size:var(--type-note-size,12px);padding:2px 8px;border-radius:var(--r-tag,6px);background:var(--surface-soft);color:var(--accent-strong)}
 .up-foot-note{display:flex;align-items:flex-start;gap:6px;margin:14px 0 0;font-size:var(--type-note-size,12px);line-height:var(--type-note-line-height,1.55);color:var(--muted)}
 .up-foot-note svg{width:14px;height:14px;flex:none;margin-top:2px}
 .up-empty-dashed{border:1px dashed var(--line-strong,var(--line));border-radius:var(--r-card);padding:24px 18px;text-align:center;display:grid;justify-items:center;gap:6px}
@@ -157,8 +157,8 @@ function renderUnsandboxedConsent(): string {
 }
 
 /**
- * 「插件能看到的工作内容」 (62-4B-2c, the person's decision of 2026-12-20): on for every plugin until the person turns it off, for all of them,
- * for one, or for one item. Under it, for each plugin that asks for it, whether its AI may use the side panel's browser and the computer
+ * 「插件能看到的工作内容」 (62-4B-2c, the person's decision of 2026-12-20): on for every plugin until the person turns it off, for all of them
+ * or for one. Under it, for each plugin that asks for it, whether its AI may use the side panel's browser and the computer
  * (`agent:side-panel`). Drawn once; the client (`browser/settings/authorizations/plugin-context.ts`) fills in the switches and the last reads.
  */
 function renderPluginContextSection(): string {
@@ -188,7 +188,6 @@ export function renderAuthorizationSettings(
 ) {
   const activeProject = current || (rules ? projects[0]?.project_id ?? null : null);
   const initialScope = activeProject ? "space" : "all";
-  const activeProjectName = projects.find(p => p.project_id === activeProject)?.display_name ?? projects[0]?.display_name ?? "";
   const option = (id: string, title: string, selected?: boolean) =>
     `<option value="${escapeHtml(id)}"${selected ? " selected" : ""}>${escapeHtml(title)}</option>`;
 
@@ -202,10 +201,10 @@ export function renderAuthorizationSettings(
         <button class="mw-toggle" type="button" data-authorization-scope="all" aria-pressed="${String(initialScope === "all")}">${escapeHtml(uiText.text("workbench.authorization.scope-all"))}</button>
         <button class="mw-toggle" type="button" data-authorization-scope="device" aria-pressed="false">${escapeHtml(uiText.text("workbench.authorization.scope-device"))}</button>
         <button class="mw-toggle" type="button" data-authorization-scope="home" aria-pressed="false">${escapeHtml(uiText.text("workbench.authorization.scope-home"))}</button>
-        ${projects.length ? `<button class="mw-toggle" type="button" data-authorization-scope="space" aria-pressed="${String(initialScope === "space")}" data-authorization-space-pill>${escapeHtml(activeProjectName)}</button>` : ""}
+        ${projects.length ? `<button class="mw-toggle" type="button" data-authorization-scope="space" aria-pressed="${String(initialScope === "space")}">${escapeHtml(uiText.text("workbench.authorization.project"))}</button>` : ""}
       </div>
       <select class="mw-select up-scope-select" data-authorization-project aria-label="${escapeHtml(uiText.text("workbench.authorization.project"))}">
-        ${option("", uiText.text("workbench.authorization.all-projects"), initialScope === "all")}
+        ${option("", uiText.text("workbench.authorization.scope-all"), initialScope === "all")}
         ${option("device", uiText.text("workbench.authorization.scope-device"), false)}
         ${option("home", uiText.text("workbench.authorization.scope-home"))}
         ${projects.map(project => option(project.project_id, project.display_name, initialScope === "space" && project.project_id === activeProject)).join("")}

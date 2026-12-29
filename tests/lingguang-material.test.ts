@@ -47,15 +47,16 @@ test("Jelly receives a handed-over spark as one note, once; it reads back as a J
   // Jelly is a partition plugin (batch 108): the project that hands the spark over has it too.
   const f = await fixture(t, {}, [LINGGUANG_PLUGIN_ID, JELLY_PLUGIN_ID]);
   // A station is used inside a project, the way placement hands a spark over from where it is.
-  const jelly = bindActionClient(f.client, () => ({ actor_id: "owner", project_id: f.project.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: JELLY_ACTION_PERMISSIONS }));
+  const jelly = (locale: "zh" | "ja") => bindActionClient(f.client, () => ({ actor_id: "owner", project_id: f.project.project_id, locale, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: JELLY_ACTION_PERMISSIONS }));
   const input = { title: "发布会预热", body: "倒计时海报提前一周放出", source: "灵光 · 发布会预热", request_id: "placement:req-1" };
-  const first = await jelly.invoke(jellyContentActions.receive, input);
-  const again = await jelly.invoke(jellyContentActions.receive, input);
+  const first = await jelly("zh").invoke(jellyContentActions.receive, input);
+  const again = await jelly("ja").invoke(jellyContentActions.receive, input);
   assert.equal(first.subject.kind, jellyContentActions.receive.action.subject_kinds[0]); assert.equal(again.subject.id, first.subject.id, "a retried handoff finds the note it made");
-  const read = await jelly.invoke(jellyContentActions.read, { item_id: first.subject.id });
-  assert.equal(read.title, "发布会预热"); assert.match(read.body, /倒计时海报提前一周放出/); assert.match(read.body, /来自：灵光 · 发布会预热/);
+  const read = await jelly("ja").invoke(jellyContentActions.read, { item_id: first.subject.id });
+  assert.equal(read.title, input.title);
+  assert.equal(read.body, `${input.body}\n\n来自：${input.source}`);
   assert.deepEqual(jellyContentActions.receive.action.subject_kinds, ["jelly_note"], "the station's content is Jelly notes");
-  assert.deepEqual((await jelly.invoke(jellyContentActions.list, {})).items.map(item => item.item_id), [first.subject.id]);
+  assert.deepEqual((await jelly("ja").invoke(jellyContentActions.list, {})).items.map(item => item.item_id), [first.subject.id]);
 });
 
 test("RAC-1685 / B2 L1 a reading and its title are kept whole however long and are not said to be cut", async () => {

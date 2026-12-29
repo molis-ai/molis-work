@@ -7,6 +7,7 @@ import { isModelIdleMinutes, MILLISECONDS_PER_MINUTE, type ModelThinking } from 
 import { isCredentialPath } from "@molis-ai/molis-work-contracts/platform/credential-paths";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { SelectPrompt } from "../model-dispatch.js";
+import type { ReadFrom } from "./prologue-openings.js";
 import { TOOL_PROMPTS, toolReply } from "../gateway-prompts.js";
 import { cutCharacters } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { ROUND_TEXT_READER, type TextRange } from "@molis-ai/molis-work-contracts/text-range";
@@ -245,16 +246,18 @@ export function repeatableRead(concurrentRead: DynamicTool["registration"]["conc
 
 /** The owner supplies only material frozen for this invocation and checks live authority at each read. */
 export function roundTextReader(read: (id: string, offset: number, length: number | undefined, runId?: string) => Promise<TextRange | undefined>,
-  sessionId: string, selectPrompt?: SelectPrompt): DynamicTool {
+  sessionId: string, selectPrompt?: SelectPrompt, from?: (id: string) => ReadFrom, childReaders?: ReadonlyMap<string, DynamicTool>): DynamicTool {
   return {
     registration: { name: ROUND_TEXT_READER, description: TOOL_PROMPTS.readText.body,
-      parameters: { type: "object", additionalProperties: false, required: ["id", "offset"], properties: {
+      parameters: { type: "object", additionalProperties: false, required: ["id"], properties: {
         id: { type: "string" }, offset: { type: "integer", minimum: 0 }, length: { type: "integer", minimum: 1 },
       } }, ...repeatableRead(), timeoutMs: 10_000 },
-    run: async ({ args, signal, origin }) => {
+    run: async (call) => {
+      const { args, signal, origin } = call, own = origin?.session === undefined ? undefined : childReaders?.get(origin.session);
+      if (own) return own.run(call);
       if (origin?.session !== sessionId) throw new Error(toolReply(TOOL_PROMPTS.textSession, selectPrompt));
       signal?.throwIfAborted();
-      const { id, offset, length } = args;
+      const { id, offset = 0, length } = args;
       if (typeof id !== "string" || typeof offset !== "number" || length !== undefined && typeof length !== "number") throw new Error(toolReply(TOOL_PROMPTS.textRange, selectPrompt));
       let result: TextRange | undefined;
       try {
@@ -266,7 +269,8 @@ export function roundTextReader(read: (id: string, offset: number, length: numbe
       }
       signal?.throwIfAborted();
       if (!result) throw new Error(toolReply(TOOL_PROMPTS.textMissing, selectPrompt));
-      return JSON.stringify(result);
+      const text = JSON.stringify(result), readFrom = from?.(id) ?? [];
+      return readFrom.length ? { text, readFrom } : text;
     },
   };
 }
@@ -278,16 +282,6 @@ export function modelIdleMsOf(idleMinutes: number | undefined): number | undefin
   return idleMinutes * MILLISECONDS_PER_MINUTE;
 }
 
-/** Reads an error object's `code` field when present. */
-export function errorCodeOf(error: unknown): unknown {
-  return (error as { code?: unknown } | null | undefined)?.code;
-}
-
-/** Extracts the provider/capability identity tuple from an action view. */
-export function actionRefOf(view: { readonly capability_id: string; readonly provider: { readonly provider_id: string } }) {
-  return { capability_id: view.capability_id, provider_id: view.provider.provider_id };
-}
-
 /** Appends a receipt event unless an entry with the same `receiptRef` is already recorded. */
 export function pushUniqueReceipt<T extends { readonly receiptRef: { readonly kind: string; readonly id: string; readonly revision: number } }>(
   events: T[],
@@ -297,14 +291,3 @@ export function pushUniqueReceipt<T extends { readonly receiptRef: { readonly ki
   if (!events.some(saved => same(saved.receiptRef, event.receiptRef))) events.push(event);
 }
 
-/** Coalesces concurrent async refreshes per key (e.g. per project). */
-export function createSingleFlightRefresh(run: (key: string) => Promise<void>): (key: string) => Promise<void> {
-  const refreshing = new Map<string, Promise<void>>();
-  return key => {
-    const previous = refreshing.get(key);
-    if (previous) return previous;
-    const pending = run(key).finally(() => { refreshing.delete(key); });
-    refreshing.set(key, pending);
-    return pending;
-  };
-}

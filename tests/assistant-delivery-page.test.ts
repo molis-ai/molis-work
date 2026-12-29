@@ -4,7 +4,7 @@ import test from "node:test";
 import vm from "node:vm";
 import type { AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
 import { assistantModule } from "./fixtures/assistant-browser-module.js";
-import { deliveryNote, deliveryNoteHtml, deliverySteps } from "@molis-ai/molis-work-app-local-host";
+import { deliveryNote, deliveryNoteHtml, deliverySteps } from "@molis-ai/molis-work-app-local-host/testing";
 import { pageText } from "./fixtures/page-text.js";
 
 // specs/ai-input-receipts §9.2, stage 3e-2a (RCPT-375): the page side of the delivery note. The Host draws it; the receipts

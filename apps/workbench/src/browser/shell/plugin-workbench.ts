@@ -1,5 +1,7 @@
+import { isCraftStill } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/partition-scope";
 import { readRefusedResponse } from "@molis-ai/molis-work-ui-host";
-import { toastFailure } from "../browser-utils.js";
+import { pluginsOn, toastFailure } from "../browser-utils.js";
 import { downloadPageBlob, responseFileName } from "../plugin-frame/links.js";
 import { bindAttachTarget, createHandoff, createWorks } from "./plugin-clients.js";
 import {
@@ -152,12 +154,12 @@ function filterMarketCatalog(m: MarketCtx) {
       item.type = "button";
       item.className = "plugin-market-installed-item";
       item.dataset.marketFocus = id;
-      item.title = name;
-      item.setAttribute("aria-label", name);
-      item.append(card.querySelector<HTMLElement>(".plugin-market-icon")!.cloneNode(true));
+      item.append(card.querySelector<HTMLElement>(".plugin-market-icon")!.cloneNode(true), name);
       return [item];
     }),
   );
+  const total = market.querySelector<HTMLElement>("[data-market-installed-count]");
+  if (total) total.textContent = String(installed.childElementCount);
   market.querySelector<HTMLElement>("[data-market-installed]")!.hidden =
     installed.childElementCount === 0 || Boolean(query);
   let count = 0;
@@ -237,11 +239,16 @@ async function toggleMarketMembership(button: HTMLButtonElement, m: MarketCtx, l
       .filter(Boolean)
       .map((part) => globalThis.t.text("workbench.plugin-workbench.relation-note", { note: part }))
       .join("");
-    stat.textContent =
-      globalThis.t.text(
-        removing ? "workbench.plugin-workbench.removed-from-project" : "workbench.plugin-workbench.added-to-project",
-        { project: project.display_name },
-      ) + note;
+    const receipt =
+      targetProject === PERSONAL_SPACE_PROJECT_ID
+        ? globalThis.t.text(
+            removing ? "workbench.plugin-workbench.removed-from-personal" : "workbench.plugin-workbench.added-to-personal",
+          )
+        : globalThis.t.text(
+            removing ? "workbench.plugin-workbench.removed-from-project" : "workbench.plugin-workbench.added-to-project",
+            { project: project.display_name },
+          );
+    stat.textContent = receipt + note;
     if (!removing) window.molisCraft?.land(clickedCard);
   } catch (error) {
     molisWorkRequest.show(stat, error);
@@ -352,12 +359,12 @@ function bindMarketEvents(m: MarketCtx, loadMarket: () => Promise<void> | null, 
     }
     const installedItem = target.closest<HTMLElement>("[data-market-focus]");
     if (installedItem) {
-      market
-        .querySelector<HTMLElement>('[data-market-plugin="' + installedItem.dataset.marketFocus + '"]')
-        ?.scrollIntoView({
-          block: "nearest",
-          behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth",
-        });
+      const card = market.querySelector<HTMLElement>('[data-market-plugin="' + installedItem.dataset.marketFocus + '"]');
+      card?.focus({ preventScroll: true });
+      card?.scrollIntoView({
+        block: "nearest",
+        behavior: isCraftStill() ? "auto" : "smooth",
+      });
       return;
     }
     const upgrade = target.closest<HTMLButtonElement>("[data-market-upgrade]");
@@ -449,7 +456,7 @@ function createMarketController(host: MarketHost) {
           await molisWorkRequest<{ projects: MarketProject[] }>("/api/settings/project-plugins", {
             fallback: globalThis.t.text("workbench.plugin-workbench.could-not-load-project-plugins"),
           })
-        ).projects;
+        ).projects.map(pluginsOn);
         let updateError;
         try {
           await refreshUpdates();
@@ -686,7 +693,7 @@ function createArtifactController(host: MarketHost) {
   };
   bindAttachTarget(route, refreshArtifactAfterWrite);
   const loadArtifactWorks = createWorks(detail, route);
-  const showHandoff = createHandoff(detail, host);
+  const showHandoff = createHandoff(detail, route);
   bindPortInput(route, refreshArtifactAfterWrite);
   bindArtifactEvents(host, shell, detail, artifactBase, inArtifactStage, loadArtifacts);
   return {
@@ -709,9 +716,6 @@ export const createPluginWorkbench = (host: MarketHost) => {
     open: (surface: string) => {
       if (surface === "market") void market.loadMarket();
       if (surface === "artifacts") artifacts.openArtifacts();
-    },
-    syncExecutors: (partitionId: string, offers: ReturnType<typeof host.executors>) => {
-      if (partitionId === host.projectId) artifacts.showHandoff(offers);
     },
   };
 };

@@ -1,7 +1,7 @@
 // Shared schemas and input projections for artifact module actions and the plugin-facing artifact client.
 import { ARTIFACT_REFERENCE_SCHEMA } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import type { InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
-import { arraySchema as array, nullableSchema as nullable, objectSchema as object } from "@molis-ai/molis-work-plugin-sdk";
+import { arraySchema as array, nullableSchema as nullable, objectSchema as object, isRecord } from "@molis-ai/molis-work-plugin-sdk";
 
 export const text = { type: "string" } as const;
 export const id = { type: "string", minLength: 1, pattern: "\\S" } as const;
@@ -13,9 +13,9 @@ export const consumerTypes = array(object({ artifact_type_id: id, schema_version
 // Payload and metadata retain the producer's JSON contract, including unknown Artifact types.
 const fixedFields = {
   version_uuid: uuid, artifact_id: id, version, project_id: id, artifact_type_id: id, schema_version: version,
-  producer_plugin_id: id, producer_binding_signature: id, owner_actor_id: id,
+  producer_plugin_id: id, owner_actor_id: id,
   content_kind: { enum: ["inline", "reference"] }, payload: {}, content_ref: nullable(text), content_digest: text,
-  size_bytes: { type: "integer", minimum: 0 }, metadata: { type: "object" }, scope: { enum: ["personal", "team_project"] },
+  size_bytes: { type: "integer", minimum: 0 }, metadata: { type: "object" }, scope: { const: "personal" },
   availability: { enum: ["available", "unavailable"] }, unavailable_reason: nullable(text), lifecycle_state: { enum: ["active", "archived"] },
   supersedes_version: nullable(version), created_by: id, created_at: text, archived_at: nullable(text), archived_by: nullable(text),
 } as const;
@@ -93,7 +93,7 @@ const CONSUMABLE_FILTER_KEYS = new Set(Object.keys(pluginArtifactContracts.list.
 /** Strips `undefined` values from declared optional filter keys before schema validation while keeping invalid or undeclared fields intact. */
 export function normalizeConsumableFilter(value: unknown): unknown {
   if (value === undefined) return {};
-  if (typeof value !== "object" || value === null || Array.isArray(value)) return value;
+  if (!isRecord(value)) return value;
   const normalized: Record<string, unknown> = {};
   for (const [key, entry] of Object.entries(value)) {
     if (entry === undefined && CONSUMABLE_FILTER_KEYS.has(key)) continue;

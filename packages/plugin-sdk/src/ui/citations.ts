@@ -1,7 +1,7 @@
 import { UI_ITEM_TITLE_LIMIT, type UiStageArtifact, type UiStageArtifactContext } from "@molis-ai/molis-work-contracts/platform/ui";
 import { escapeHtml, safeExternalHref } from "./html.js";
 import { icon } from "./state-ring.js";
-import { format, t as uiText } from "./text.js";
+import { format, t as uiText } from "#ui-text";
 
 /** Presentation classification only; the host reader remains the security boundary. */
 export function isProjectReference(value: string): boolean {
@@ -63,7 +63,6 @@ function renderOutput({ version_uuid, selected }: UiStageArtifact): string {
     ${documentPreview(selected)}
     <dl class="artifact-facts">
       <div><dt>${uiText("common.artifact.result-type")}</dt><dd>${escapeHtml(selected.type_title)}</dd></div>
-      <div><dt>${uiText("common.artifact.scope")}</dt><dd>${uiText(selected.personal ? "common.artifact.personal" : "common.artifact.shared-team-project")}</dd></div>
       <div><dt>${uiText("common.artifact.published")}</dt><dd>${format.date(selected.created_at, "datetime-with-seconds")}</dd></div>
     </dl>
     <a ${link}>${uiText("common.artifact.view-version")}</a>

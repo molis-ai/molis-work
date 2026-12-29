@@ -18,21 +18,22 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { existsSync } from "node:fs";
 import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter, UNMARKED_IMAGES } from "@molis-ai/molis-work-service-agent-host";
-import { homePrompts, installHostUiText, LocalHost } from "@molis-ai/molis-work-app-local-host";
-import { AssistantStore } from "@molis-ai/molis-work-app-local-host";
-import { AssistantService } from "@molis-ai/molis-work-app-local-host";
-import { assistantAttachmentImage, assistantAttachments, assistantRoundActions } from "@molis-ai/molis-work-app-local-host";
+import { installHostUiText } from "@molis-ai/molis-work-app-local-host";
+import { homePrompts, LocalHost } from "@molis-ai/molis-work-app-local-host/testing";
+import { AssistantStore } from "@molis-ai/molis-work-app-local-host/testing";
+import { AssistantService } from "@molis-ai/molis-work-app-local-host/testing";
+import { assistantAttachmentImage, assistantAttachments, assistantRoundActions } from "@molis-ai/molis-work-app-local-host/testing";
 import { createHash } from "node:crypto";
 import { deflateSync, crc32 } from "node:zlib";
 import { answeringTitles } from "./fixtures/background-calls.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 import { testPermissionService, withTestPermissions } from "./fixtures/test-permissions.js";
-import { AssistantMaterialAccess } from "../apps/local-host/dist/assistant/assistant-attachments.js";
-import { readComposerMaterials } from "../apps/local-host/dist/assistant/assistant-attachments.js";
-import { earlierAttachments } from "../apps/local-host/dist/assistant/assistant-earlier-attachments.js";
-import { AssistantInputs } from "../apps/local-host/dist/assistant/assistant-inputs.js";
-import { formatSentMaterialBlock, sourceMaterials } from "../apps/local-host/dist/assistant/assistant-external-sessions.js";
+import { AssistantMaterialAccess } from "../horizontal/assistant/dist/assistant-attachments.js";
+import { readComposerMaterials } from "../horizontal/assistant/dist/assistant-attachments.js";
+import { earlierAttachments } from "../horizontal/assistant/dist/assistant-earlier-attachments.js";
+import { composeAssistantInput } from "../horizontal/assistant/dist/assistant-inputs.js";
+import { formatSentMaterialBlock, sourceMaterials } from "../horizontal/assistant/dist/assistant-external-sessions.js";
 import { pageText } from "./fixtures/page-text.js";
 import { assistantModule } from "./fixtures/assistant-browser-module.js";
 
@@ -47,7 +48,7 @@ test("the same file reads in the page language while what the model reads stays 
   // Reuse the same input identity so the evidence fence is deterministic across these requests.
   const sent = (["zh", "en", "ja"] as const).map(locale => runWithLocale(locale, () => ({
     block: formatSentMaterialBlock(file),
-    supplement: new AssistantInputs().compose("", [file], null, { key: "same-input" }).text,
+    supplement: composeAssistantInput("", [file], null, { key: "same-input" }).text,
   })));
   assert.deepEqual(sent[0], sent[1]);
   assert.deepEqual(sent[0], sent[2]);
@@ -540,7 +541,7 @@ test("L40: catalog-driven attachment factory preserves classification for dragge
     }
   }
   const createAttachments = assistantModule("attachments", {
-    File, FileReader: StubFileReader, crypto: { randomUUID: () => `uuid-${++seq}` }, listArg,
+    File, TextDecoder, FileReader: StubFileReader, crypto: { randomUUID: () => `uuid-${++seq}` }, listArg,
   }).createAttachments as (deps: {
     readText: (key: string) => string;
     api: (path: string, method: string, body: { name: string; data: string }) => Promise<unknown>;
@@ -695,6 +696,8 @@ test("text the person attached earlier can be found and read in a later round; a
     assert.deepEqual(list.attachments.map(({ title, round: at }) => [title, at]), [["Pasted letter", 1], ["note.txt", 1], ["letter.pdf", 1]]);
     for (const number of ["555-0177", "555-0188", "555-0142"]) assert.equal(second.sent[0]!.split(number).length, 2, `${number} is where it was given, and not given again`);
     for (const number of ["555-0177", "555-0188", "555-0142"]) assert.equal(second.sent.at(-1)!.split(number).length, 3, `${number} was read back`);
+    const steps = async (at: number) => (await service.read(first.work_id)).rounds[at]!.activity.filter(item => item.verb === "read").map(item => [item.state, item.target]);
+    assert.deepEqual(await steps(1), [["completed", "Pasted letter"], ["completed", "note.txt"], ["completed", "letter.pdf"]], "each step says which of them it read");
     for (const raw of second.sent) assert.doesNotMatch(raw, /SESSION_ONLY_TEXT|OWNER_ONLY_TEXT|DRAFT_ONLY_TEXT/);
     // What is listed changes from round to round, so it never reaches the stable part of the system prompt.
     // How to read it stands with the role, so a round with earlier attachments has the same instructions as one without.
@@ -713,10 +716,11 @@ test("text the person attached earlier can be found and read in a later round; a
     assert.deepEqual(earlier(fourth.sent[0]!)!.attachments.slice(0, 3), list.attachments);
     assert.deepEqual(earlier(fourth.sent[0]!)!.attachments.slice(3).map(({ title, round: at }) => [title, at]), [["Second letter", 3]]);
     const results = (JSON.parse(fourth.sent.at(-1)!) as { messages: Array<{ content: Array<{ type: string; content?: string }> }> }).messages.at(-1)!.content.filter(item => item.type === "tool_result");
-    const refused = homePrompts(home).inForce("system:agent-host", "tool.read-text.unavailable").body;
+    const refused = homePrompts(home).inForce("system:agent-host", "tool.feedback.round-missing").body.replace("{{last}}", "4");
     assert.deepEqual(results.map(item => String(item.content).includes(refused)), [true, false, true, true, true], JSON.stringify(results));
     assert.ok(String(results[1]!.content).includes("555-0199"), "the same material id in another round is that round's own text");
     assert.doesNotMatch(JSON.stringify(results), /555-0142|SESSION_ONLY_TEXT/);
+    assert.deepEqual((await steps(3)).map(([state, target]) => state === "completed" ? target : ""), ["", "Second letter", "", "", ""], "what was refused, or never offered, is not named as read");
     const fifth = await round("earlier-5", { work_id: first.work_id });
     assert.deepEqual(earlier(fifth.sent[0]!)!.attachments.map(item => item.title), ["Pasted letter", "note.txt", "Second letter"]);
     assert.ok(!roundSourceTexts(fifth.sent[0]!).some(text => text.includes("555-0142")), "a document the person took away is no longer where it was given");
@@ -756,10 +760,21 @@ test("only the person's own copies count as earlier attachments, and a failed re
     assert.deepEqual(JSON.parse(list.material.text).attachments.map((item: { id: string; title: string }) => [item.id, item.title]), [["earlier-1", "pasted"], ["earlier-2", "page"], ["earlier-3", "file"]]);
     assert.deepEqual(JSON.parse(list.material.text).attachments.map((item: { clipped?: boolean }) => item.clipped ?? false), [true, false, false], "one kept only in part is not read back as whole");
     const { signal } = new AbortController();
-    assert.equal(await list.read("earlier-2", signal), "page text");
+    assert.deepEqual(await list.read("earlier-2", signal), { text: "page text" });
     failure = Object.assign(new Error("gone"), { code: "material.attachment.not_found" });
     assert.equal(await list.read("earlier-3", signal), undefined);
     failure = Object.assign(new Error("database is locked"), { code: "ERR_SQLITE_ERROR" });
     await assert.rejects(list.read("earlier-3", signal), { code: "ERR_SQLITE_ERROR" });
+
+    store.addRound(work.work_id, { run_id: "two", text: "More", context: null, started_at: "2026-12-02T00:00:00.000Z", materials: [
+      text("file", { text: "new copy" }), text("page", { text: "another page" }),
+    ] });
+    const kept = earlierAttachments(store, { holds: () => false, read: async () => assert.fail("withdrawn") }, "web-user", work.work_id, "UTC")!;
+    assert.deepEqual(kept.material.listed_texts, [
+      { id: "earlier-1", title: "pasted" }, { id: "earlier-2", title: "page", nth: 1 },
+      { id: "earlier-4", title: "file", nth: 2 }, { id: "earlier-5", title: "page", nth: 2 },
+    ]);
+    assert.equal(await kept.read("earlier-3", signal), undefined);
+    assert.deepEqual(await kept.read("earlier-4", signal), { text: "new copy" });
   } finally { store.close(); }
 });

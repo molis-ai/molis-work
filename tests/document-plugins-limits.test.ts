@@ -18,7 +18,8 @@ import { pagesActions, pagesContentActions, PAGES_ACTION_PERMISSIONS } from "@mo
 import { pptActions, PPT_ACTION_PERMISSIONS, pptManifest, PPT_PLUGIN_ID, createPptActionHandlers, createPptPlugin } from "@molis-ai/molis-work-plugin-ppt";
 import { openPptStore } from "./fixtures/plugin-home-stores.js";
 import { deliverTo } from "./fixtures/workflows-actions.js";
-import { MolisWorkLocalHost, molisWorkHostProjectReference, openPartitionPluginDatabase, partitionPluginScope } from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { molisWorkHostProjectReference, openPartitionPluginDatabase, partitionPluginScope } from "@molis-ai/molis-work-app-local-host/testing";
 import { inboxContentActions } from "@molis-ai/molis-work-plugin-inbox";
 import { feedManifest } from "@molis-ai/molis-work-plugin-feed";
 import { initializeBoard } from "./fixtures/goals-board.js";
@@ -158,10 +159,10 @@ test("QA-019 W5-01-PPT-05: a model grant withdrawn after the answer stops ppt.ou
     let dispatched = 0;
     const noted = <T>(run: () => T) => { events.push("sql"); return run(); };
     // The Host's own write transaction; each statement inside it is noted, so its order against validateResult shows.
-    const database: PluginDatabase = { get: library.client.get, all: library.client.all,
+    const database: PluginDatabase = { get: library.client.get, all: library.client.all, requests: library.client.requests,
       transaction: (write, options) => library.client.transaction(transaction => {
         events.push("transaction");
-        return write({ get: (sql, parameters) => noted(() => transaction.get(sql, parameters)),
+        return write({ requests: transaction.requests, get: (sql, parameters) => noted(() => transaction.get(sql, parameters)),
           all: (sql, parameters) => noted(() => transaction.all(sql, parameters)),
           run: (sql, parameters) => noted(() => transaction.run(sql, parameters)),
           savepoint: body => transaction.savepoint(body) });

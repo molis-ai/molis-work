@@ -2,7 +2,7 @@ import "./fixtures/host-provisions.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  actionFieldChoiceKey, actionFieldChoiceTextRef, actionFieldInput, actionFieldItemsSchema, actionFieldLabel, actionFieldLabelKey, actionFieldLabelSource, actionFieldOptions, actionFieldValue, actionSchemaForModel, COMMON_ACTION_FIELD_KEYS,
+  actionFieldChoiceKey, actionFieldChoiceTextRef, actionFieldInput, actionFieldItemsSchema, actionFieldLabel, actionFieldLabelSource, actionFieldOptions, actionFieldValue, actionSchemaForModel, COMMON_ACTION_FIELD_KEYS,
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import { actionCardView, type ActionCard } from "@molis-ai/molis-work-plugin-sdk";
 import { recurrenceTimingSchema } from "@molis-ai/molis-work-plugin-sdk";
@@ -42,11 +42,10 @@ test("a day or a moment is picked: the standard formats, through a nullable wrap
 test("action field labels, booleans and lists localize via readText while preserving defaultKey and fallback", () => {
   assert.equal(Object.keys(COMMON_ACTION_FIELD_KEYS).length, 70);
   assert.equal(new Set(Object.values(COMMON_ACTION_FIELD_KEYS)).size, 58);
-  assert.equal(actionFieldLabelKey("goal_id"), undefined);
-  assert.equal(actionFieldLabelKey("due_date"), "common.action-field.due-date");
-  assert.equal(actionFieldLabelKey("expected_revision"), "common.action-field.expected-version");
-  assert.equal(actionFieldLabelKey("expected_version"), "common.action-field.expected-version");
-  assert.equal(actionFieldLabelKey("unknown_custom_field"), undefined);
+  assert.equal(COMMON_ACTION_FIELD_KEYS.due_date, "common.action-field.due-date");
+  assert.equal(COMMON_ACTION_FIELD_KEYS.expected_revision, "common.action-field.expected-version");
+  assert.equal(COMMON_ACTION_FIELD_KEYS.expected_version, "common.action-field.expected-version");
+  for (const own of ["goal_id", "unknown_custom_field"]) assert.equal(actionFieldLabelSource(own).defaultKey, undefined, own);
 
   const enWords: Record<string, string> = {
     "common.action-field.title": "Title",
@@ -132,8 +131,8 @@ test("action field labels, booleans and lists localize via readText while preser
 });
 
 test("Quiet time and repeat choices compile under strict validation and show localized labels without changing values", async () => {
-  const { ASSISTANT_FOLLOW_UP_ACTIONS } = await import("../apps/local-host/dist/assistant/assistant-line-actions.js");
-  const { QUIET_ACTIONS } = await import("../apps/local-host/dist/notifications/quiet.js");
+  const { ASSISTANT_FOLLOW_UP_ACTIONS } = await import("../horizontal/assistant/dist/assistant-line-actions.js");
+  const { QUIET_ACTIONS } = await import("../apps/local-host/dist/notifications/http.js");
   const { compileActionSchema } = await import("@molis-ai/molis-work-kernel");
   const { pageTextForPacks, shippedPagePack } = await import("./fixtures/page-text-packs.js");
   const rule = QUIET_ACTIONS.add.action.input_schema;
@@ -156,9 +155,9 @@ test("Quiet time and repeat choices compile under strict validation and show loc
   const { kind, except } = rule.properties as Record<string, unknown>;
   const { repeat } = follow.properties as Record<string, unknown>;
   for (const [locale, weekly, pause, failed] of [
-    ["zh", "每周四", "暂停一会儿", "没办成"],
-    ["en", "Every Thursday", "Pause for a while", "Did not succeed"],
-    ["ja", "毎週木曜日", "しばらく止める", "うまくいかなかった"],
+    ["zh", "每周四", "临时静音", "未能完成"],
+    ["en", "Every Thursday", "Temporary mute", "Failed or interrupted"],
+    ["ja", "毎週木曜日", "一時ミュート", "未完了・中断"],
   ] as const) {
     const read = pageTextForPacks(locale, [shippedPagePack("workbench", locale)]);
     const restore = installTextForTest({ locale, packs: [shippedPagePack("workbench", locale)] });

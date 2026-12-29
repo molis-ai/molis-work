@@ -1,9 +1,11 @@
-import { MATERIAL_PASTED_FIELD_HEADER, type UiPageDrafts } from "@molis-ai/molis-work-contracts/platform/ui";
+import { isRecord } from "@molis-ai/molis-work-contracts/platform/json";
+import { MATERIAL_PASTED_FIELD_HEADER, PAGE_PRESS_HEADER, PLUGIN_PAGE_PRESS_HEADER, type UiPageDrafts } from "@molis-ai/molis-work-contracts/platform/ui";
 import { editedInputs, watchTypedInputs } from "@molis-ai/molis-work-design-system/unsaved-inputs";
 import { escapeHtml as escape } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { FramePageSource } from "../../declared-stages.js";
 import { appearanceRef, type AppearanceProjection } from "../appearance-view.js";
 import { flushTypedDrafts, pageDraftStore } from "../browser-utils.js";
+import type { TakeInteractionCredential } from "./interaction-credential.js";
 import type { FrameAnswer, FrameDown, FrameFetch, FramePack, FrameRequest, FrameScope, FrameUp } from "./types.js";
 
 /* ─── Document & CSP policy ─── */
@@ -95,7 +97,7 @@ interface PendingFetch {
   stream?: ReadableStreamDefaultController<Uint8Array<ArrayBuffer>>;
 }
 /** A fetch-shaped IPC client. Network access is disabled by the child document's CSP. */
-export function createFrameFetch(port: MessagePort, origin: string): typeof fetch {
+export function createFrameFetch(port: MessagePort, origin: string, takeCredential?: TakeInteractionCredential): typeof fetch {
   const pending = new Map<number, PendingFetch>(); let sequence = 0;
   const finish = (id: number, error?: Error) => {
     const entry = pending.get(id); if (!entry) return;
@@ -121,13 +123,15 @@ export function createFrameFetch(port: MessagePort, origin: string): typeof fetc
   return async (input, init) => {
     const request = new Request(input instanceof Request ? input : new URL(String(input), origin), init);
     request.signal.throwIfAborted();
+    const credential = request.headers.has(PAGE_PRESS_HEADER) ? takeCredential?.() : undefined;
+    request.headers.delete(PAGE_PRESS_HEADER);
     const body = ["GET", "HEAD"].includes(request.method) ? null : await request.arrayBuffer();
     request.signal.throwIfAborted();
     return new Promise<Response>((resolve, reject) => {
       const id = ++sequence, abort = () => { port.postMessage({ type: "abort", id }); finish(id, request.signal.reason || new DOMException("Cancelled", "AbortError")); };
       pending.set(id, { resolve, reject, signal: request.signal, abort });
       request.signal.addEventListener("abort", abort, { once: true });
-      port.postMessage({ type: "fetch", id, url: request.url, method: request.method, headers: [...request.headers], body } satisfies FrameFetch, body ? [body] : []);
+      port.postMessage({ type: "fetch", id, url: request.url, method: request.method, headers: [...request.headers], body, ...(credential === undefined ? {} : { credential }) } satisfies FrameFetch, body ? [body] : []);
     });
   };
 }
@@ -183,7 +187,7 @@ function dispatchPluginAnnouncement(stage: PresentationStage, method: string, ur
 }
 
 export function frameRequests(port: MessagePort, pageId: string, scope: FrameScope,
-  stage: PresentationStage, takePasted?: (text: string) => boolean, refused?: (failure: unknown) => void) {
+  stage: PresentationStage, takePasted?: (text: string) => boolean, refused?: (failure: unknown) => void, pressed?: (credential: unknown) => boolean) {
   const active = new Map<number, ActiveFetch>();
   const send = (message: FrameAnswer, transfer: Transferable[] = []) => port.postMessage(message, transfer);
   const fail = (id: number, error: unknown) => { stop(id); if (scope.alive) send({ type: "fetch-error", id, message: error instanceof Error ? error.message : "Request failed" }); };
@@ -231,6 +235,8 @@ export function frameRequests(port: MessagePort, pageId: string, scope: FrameSco
         const value = (payload.body as Record<string, unknown>)[pastedField];
         if (typeof value === "string" && takePasted?.(value.trim())) headers[MATERIAL_PASTED_FIELD_HEADER] = pastedField;
       }
+      // Only this shell can prove a press in the frame; what a page says of itself under this name is not passed on.
+      if (method === "POST" && message.credential !== undefined && pressed?.(message.credential)) headers[PLUGIN_PAGE_PRESS_HEADER] = "1";
       const response = await molisWorkRequest<Response>(url.href, { method: method as "GET" | "POST" | "PUT" | "PATCH" | "DELETE", headers,
         ...payload, key, as: "response", signal: AbortSignal.any([scope.signal, entry.controller.signal]) });
       scope.assertCurrent();
@@ -256,46 +262,116 @@ const nextTask = () => new Promise<void>(resolve => {
 type PendingDraft = { room: boolean; key: string; write: boolean; cas: boolean; value?: string | null;
   resolve(value: { value: string | null; swapped?: boolean }): void; reject(error: Error): void };
 
+type TeamInputField = HTMLInputElement | HTMLTextAreaElement;
+const TEAM_INPUT_TYPES = new Set(["", "text", "email", "url", "tel", "number"]);
+
+function controlTarget(fieldKey: string): { name: string; id?: string } {
+  if (fieldKey.startsWith("\0")) {
+    try {
+      const parsed: unknown = JSON.parse(fieldKey.slice(1));
+      if (Array.isArray(parsed) && typeof parsed[0] === "string") {
+        return typeof parsed[1] === "string" ? { name: parsed[0], id: parsed[1] } : { name: parsed[0] };
+      }
+    } catch { /* Treat as a literal field name. */ }
+  }
+  return { name: fieldKey };
+}
+
 function trackTeamInputs(scope: FrameScope) {
-  const originals = new WeakMap<HTMLInputElement | HTMLTextAreaElement, string>();
-  type Edit = { name: string; value: string; base: string };
-  const edited = new Map<string, Edit>();
+  const originals = new WeakMap<TeamInputField, string>();
+  type Edit = { field: TeamInputField; name: string; id: string; value: string; base: string };
+  const edited = new Map<TeamInputField, Edit>();
   let typed: Edit | undefined;
   const beforeInput = (event: Event) => {
     const field = event.target;
     if (!event.isTrusted || !(field instanceof HTMLTextAreaElement || field instanceof HTMLInputElement
-      && ["text", "email", "url", "tel", "number"].includes(field.type)) || field.readOnly || field.disabled) return;
-    if (!originals.has(field)) originals.set(field, field.value);
+      && TEAM_INPUT_TYPES.has(field.type)) || field.readOnly || field.disabled) return;
+    const previous = edited.get(field);
+    if (!originals.has(field) || (previous && previous.value !== field.value)) {
+      originals.set(field, field.value);
+      edited.delete(field);
+    }
     typed = undefined;
   };
   const onInput = (event: Event) => {
     const field = event.target;
     if (!event.isTrusted || !(field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement)) return;
     const base = originals.get(field);
-    typed = base === undefined ? undefined : { name: field.name, value: field.value, base };
-    if (typed?.name) edited.set(typed.name, typed);
+    typed = base === undefined ? undefined : { field, name: field.name, id: field.id, value: field.value, base };
+    if (typed) edited.set(field, typed);
   };
   document.addEventListener("beforeinput", beforeInput, true);
   document.addEventListener("input", onInput, true);
   scope.own(() => {
     document.removeEventListener("beforeinput", beforeInput, true);
     document.removeEventListener("input", onInput, true);
+    edited.clear();
+    typed = undefined;
   });
-  return (room: boolean, key: string, value: string | null | undefined) => {
-    const typedBase = !room && typeof value === "string" && typed?.value === value ? typed.base : undefined;
-    const typedFields: { name: string; base: string }[] = [];
-    if (!room && edited.size && typeof value === "string" && key.startsWith("form-draft:")) {
-      try {
-        const form = JSON.parse(value);
-        for (const [name, current] of Object.entries(form?.fields ?? {})) {
-          const change = edited.get(name);
-          if (change && current === change.value && typeof form.original?.[name] === "string") {
-            typedFields.push({ name, base: change.base });
-          }
-        }
-      } catch { /* A plugin can use an opaque draft format of its own. */ }
+  const prune = () => {
+    for (const [field, change] of edited) {
+      if (field.isConnected && field.value !== change.value) {
+        edited.delete(field);
+        originals.delete(field);
+        if (typed?.field === field) typed = undefined;
+      }
     }
-    return { typedBase, typedFields };
+  };
+  const matchString = (text: string): string | undefined => {
+    if (typed?.value === text) return typed.base;
+    let matchedBase: string | undefined;
+    for (const change of edited.values()) {
+      if (change.value !== text) continue;
+      if (matchedBase === undefined) matchedBase = change.base;
+      else if (matchedBase !== change.base) return undefined;
+    }
+    return matchedBase;
+  };
+  return (room: boolean, _key: string, value: string | null | undefined) => {
+    prune();
+    let typedBase: string | undefined;
+    let typedJson: true | undefined;
+    const typedFields: { name: string; base: string }[] = [];
+    if (!room && typeof value === "string") {
+      typedBase = matchString(value);
+      if (typedBase === undefined && edited.size) {
+        try {
+          const parsed: unknown = JSON.parse(value);
+          if (typeof parsed === "string") {
+            const base = matchString(parsed);
+            if (base !== undefined) { typedBase = base; typedJson = true; }
+          } else if (isRecord(parsed)) {
+            const form = parsed as { fields?: unknown; original?: unknown };
+            if (isRecord(form.fields)
+              && isRecord(form.original)) {
+              const fields = form.fields as Record<string, unknown>;
+              const original = form.original as Record<string, unknown>;
+              const used = new Set<TeamInputField>();
+              for (const [name, current] of Object.entries(fields)) {
+                if (typeof current !== "string" || !Object.hasOwn(original, name) || typeof original[name] !== "string") continue;
+                const target = controlTarget(name);
+                const matches = [...edited.values()].filter(change =>
+                  !used.has(change.field) && change.name === target.name
+                  && (target.id === undefined || change.id === target.id)
+                  && current === change.value);
+                if (!matches.length) continue;
+                const picked = matches.length === 1 ? matches[0]! : matches.sort((a, b) => {
+                  if (a.field.isConnected && b.field.isConnected && typeof a.field.compareDocumentPosition === "function") {
+                    const pos = a.field.compareDocumentPosition(b.field);
+                    if (pos & 4) return -1;
+                    if (pos & 2) return 1;
+                  }
+                  return 0;
+                })[0]!;
+                used.add(picked.field);
+                typedFields.push({ name, base: picked.base });
+              }
+            }
+          }
+        } catch { /* A plugin can use an opaque draft format of its own. */ }
+      }
+    }
+    return { typedBase, typedJson, typedFields };
   };
 }
 
@@ -325,8 +401,8 @@ export function childDrafts(port: MessagePort, scope: FrameScope, team = false, 
     }
     const id = ++sequence; if (!internal) issued++;
     pending.set(id, { room, key, write: value !== undefined, cas: expected !== undefined, value, resolve, reject });
-    const { typedBase, typedFields } = readTeamEdits?.(room, key, value) ?? { typedBase: undefined, typedFields: [] };
-    port.postMessage({ type: "draft", id, key, ...(room ? { room: true as const } : {}), ...(typedFields.length ? { typedFields } : {}), ...(typedBase === undefined ? {} : { typedBase }), ...(value === undefined ? {} : { value }), ...(expected === undefined ? {} : { expected }) } satisfies FrameUp);
+    const { typedBase, typedJson, typedFields } = readTeamEdits?.(room, key, value) ?? { typedBase: undefined, typedJson: undefined, typedFields: [] };
+    port.postMessage({ type: "draft", id, key, ...(room ? { room: true as const } : {}), ...(typedFields.length ? { typedFields } : {}), ...(typedBase === undefined ? {} : { typedBase }), ...(typedJson ? { typedJson } : {}), ...(value === undefined ? {} : { value }), ...(expected === undefined ? {} : { expected }) } satisfies FrameUp);
   });
   const overwritten = async (): Promise<boolean> => {
     const reads = [...written].map(([key, value]) => call(key, undefined, undefined, true).then(read => read.value !== value, () => true));
@@ -390,18 +466,18 @@ export function childDrafts(port: MessagePort, scope: FrameScope, team = false, 
 
 /** Cache identity comes from the server's page authorization, never from a child-supplied name or URL. */
 export function pageDrafts(port: MessagePort, scope: FrameScope, storagePrefix: string,
-  teamRequest?: (body: { room?: true; key: string; expected?: string | null; value?: string | null; typedBase?: string; typedFields?: { name: string; base: string }[] }) => Promise<{ value?: string | null; swapped?: boolean }>) {
+  teamRequest?: (body: { room?: true; key: string; expected?: string | null; value?: string | null; typedBase?: string; typedJson?: true; typedFields?: { name: string; base: string }[] }) => Promise<{ value?: string | null; swapped?: boolean }>) {
   const store = pageDraftStore(storagePrefix + "drafts", () => scope.assertCurrent());
   return async (message: Extract<FrameUp, { type: "draft" }>): Promise<void> => {
     try {
       scope.assertCurrent();
       if (typeof message.key !== "string" || message.expected !== undefined && message.value === undefined) throw new Error("Draft refused");
       if (teamRequest) {
-        const { id, key, room, value, expected, typedBase, typedFields } = message;
+        const { id, key, room, value, expected, typedBase, typedJson, typedFields } = message;
         const result = await navigator.locks.request(storagePrefix + "draft:" + key, () => {
           scope.assertCurrent();
           return teamRequest({ key, ...(room ? { room } : {}), ...(value === undefined ? {} : { value }), ...(expected === undefined ? {} : { expected }),
-            ...(typedBase === undefined ? {} : { typedBase }), ...(typedFields ? { typedFields } : {}) });
+            ...(typedBase === undefined ? {} : { typedBase }), ...(typedJson ? { typedJson } : {}), ...(typedFields ? { typedFields } : {}) });
         });
         scope.assertCurrent();
         port.postMessage({ type: "draft-result", id, value: value ?? result.value ?? null, swapped: result.swapped } satisfies FrameDown);

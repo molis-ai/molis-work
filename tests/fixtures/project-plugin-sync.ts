@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import type { DatabaseSync } from 'node:sqlite';
 import { createSyncConflictState } from '@molis-ai/molis-work-plugin-sdk';
 import { ensureStorageSpace, type PartitionLibrary, type StorageSpace } from '@molis-ai/molis-work-storage';
-import { declaredSyncBinding, openPartitionPluginDatabase, partitionPluginScope, withPluginSyncAuthority } from '@molis-ai/molis-work-app-local-host';
+import { declaredSyncBinding, openPartitionPluginDatabase, partitionPluginScope, withPluginSyncAuthority } from '@molis-ai/molis-work-app-local-host/testing';
 import type { PluginDefinition, PluginStartContext, PluginHostServices } from '@molis-ai/molis-work-contracts/platform/plugin';
 
 interface SyncFixtureInput {

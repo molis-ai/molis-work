@@ -6,19 +6,19 @@ import type { OverviewReadRequest, OverviewReadResult, PluginDueClient, PluginDu
 import type { DueRepeat } from "@molis-ai/molis-work-contracts/platform/recurrence";
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import type { OverviewIndexStage } from "@molis-ai/molis-work-contracts/services/search";
-import { AttentionDispositions } from "./attention-dispositions.js";
+import { AttentionDispositions, attentionOverviewNotificationRows } from "@molis-ai/molis-work-service-attention";
 import { partitionDatabasePath, partitionRoot, partitionRootsOnDisk } from "@molis-ai/molis-work-module-projects";
 import { assertPluginActionCurrent, assertPluginReadCurrent, currentPluginInvocation, inPluginInstance, platformClient } from "@molis-ai/molis-work-plugin-runtime";
-import { pageCaller } from "@molis-ai/molis-work-plugin-sdk";
+import { pageCaller, sqliteTableExists } from "@molis-ai/molis-work-plugin-sdk";
 import { DUE_REGISTRY_STORE, type DueEntryOwner, type DueEntryRecord, type DueExpiredRecord, type DueRegistry, DueTimer, openDueRegistry } from "@molis-ai/molis-work-service-scheduler";
 import { openOverviewIndex, type OverviewGrant, type OverviewLibrary, overviewReach, OverviewService } from "@molis-ai/molis-work-service-search";
 import { createEvidenceContentStore, createLazyFileSecretStore, derivedIndex, type DerivedIndex, homeSqlitePath, type LibraryTransactionHooks, openEvidenceLedger, openHomeSqliteFile, openSqliteConnection, runWithMolisWorkHome, SQLITE_BUSY_TIMEOUT_MS, TEXT_SEARCH_STORE } from "@molis-ai/molis-work-storage";
 import type { DueWatch } from "@molis-ai/molis-work-contracts/services/scheduler";
-import { attentionOverviewNotificationRows } from "./attention-reader.js";
+import { attentionIn } from "./attention-owners.js";
 import { dropHomeTable, homeBinding, homeListeners, homeSlot, homeTable, homeTablesKey, hostLog } from "@molis-ai/molis-work-host-base";
 import { outlivesCall } from "./extension-host/marshal.js";
 import { onHostWake } from "./host-endpoint.js";
-import { overviewRemindersRead, ownReminderMoved } from "./notifications/reminders.js";
+import { overviewRemindersRead, ownReminderMoved } from "./notifications/person-notices.js";
 import { liveObservation } from "./observation-live.js";
 import type { PartitionPluginLease } from "./partition-plugin-assembly.js";
 import { assertOwnPartitionFile, partitionPluginScope, type PartitionPluginScope } from "./partition-plugin-scope.js";
@@ -99,7 +99,7 @@ function readAttentionLibrary(home: string, library: OverviewLibrary, request: {
   // A connection that knows its file: the reader finds the partition's Home, and the Home's installations, from it.
   let db: ReturnType<typeof openSqliteConnection>;
   try { db = openSqliteConnection(library.path, { readonly: true }); } catch { return null; }
-  try { return attentionOverviewNotificationRows(db, home, library.partition_id, request); } catch { return null; } finally { db.close(); }
+  try { return attentionOverviewNotificationRows(attentionIn(db, home, library.partition_id), request); } catch { return null; } finally { db.close(); }
 }
 
 /** Runs `work` on a partition's main database when it is there and a plain file; a cleanup never creates it nor follows a link. Best effort. */
@@ -130,9 +130,6 @@ function onPartitionMainDatabase(home: string, partitionId: string, work: (db: R
   }
 }
 
-const hasTable = (db: ReturnType<typeof openHomeSqliteFile>, table: string) =>
-  db.prepare("SELECT 1 AS found FROM sqlite_schema WHERE type = 'table' AND name = ?").get(table) !== undefined;
-
 /** The partitions whose roots are on disk, by id: the same partitions a discarded library is removed from (`discardPartitionLibraries`). */
 export function partitionIdsOnDisk(home: string): string[] {
   return partitionRootsOnDisk(home).flatMap(root => {
@@ -145,7 +142,7 @@ export function partitionIdsOnDisk(home: string): string[] {
 /** The person's handling of an owner's entries in one partition goes when the owner's data goes there (batch 113 item 20). */
 export function forgetPartitionAttentionHandling(home: string, partitionId: string, ownerPluginUuid: string): void {
   onPartitionMainDatabase(home, partitionId, db => {
-    if (hasTable(db, "attention_dispositions")) new AttentionDispositions(db).forgetOwner(ownerPluginUuid);
+    if (sqliteTableExists(db, "attention_dispositions")) new AttentionDispositions(db).forgetOwner(ownerPluginUuid);
   });
 }
 
@@ -216,6 +213,21 @@ function repeatPartitionDue(home: string, owner: DueEntryOwner, entryKey: string
   try { return due.repeat(owner, entryKey, timing); } finally { due.close(); }
 }
 
+/** Until when what a partition does by itself is held back, or null. */
+export function partitionHeldUntil(home: string, partitionId: string): string | null {
+  const services = runningPartitionPlatformServices(home);
+  if (services) return services.due.heldUntil(partitionId);
+  const due = openDueRegistry(home);
+  try { return due.heldUntil(partitionId); } finally { due.close(); }
+}
+/** Holds it back until then, or lets it go on (`null`): the person's word for the whole partition, whoever's work it is. */
+export function holdPartition(home: string, partitionId: string, until: string | null): string | null {
+  const services = runningPartitionPlatformServices(home);
+  if (services) return services.hold(partitionId, until);
+  const due = openDueRegistry(home);
+  try { due.hold(partitionId, until); return due.heldUntil(partitionId); } finally { due.close(); }
+}
+
 /**
  * A part of the platform that keeps times of its own, such as the Assistant's timed rounds (batch 125): its entries sit in the one registry
  * under its own name (`system.*`) and its handler is called in this process, where a plugin's would wake its instance.
@@ -239,7 +251,17 @@ export function attachPlatformDue(home: string, ownerId: string, owner: Platform
 /** One platform owner's own entries. A partition's deletion takes its entries with it, as a plugin's. */
 export function platformDueEntries(home: string, ownerId: string) {
   const owner = (partitionId: string): DueEntryOwner => ({ install_id: ownerId, plugin_id: ownerId, partition_id: partitionId });
+  const read = <T>(run: (registry: DueRegistry) => T): T => {
+    const services = runningPartitionPlatformServices(home);
+    if (services) return run(services.due);
+    const due = openDueRegistry(home);
+    try { return run(due); } finally { due.close(); }
+  };
   return {
+    /** Whether that time of an entry was missed, and not only moved on by a hold. */
+    missedAt: (partitionId: string, entryKey: string, dueAt: string): boolean => read(due => due.missedAt(owner(partitionId), entryKey, dueAt)),
+    /** When an entry comes next, as the registry has it. */
+    next: (partitionId: string, entryKey: string): string | null => read(due => due.readyAt(owner(partitionId), entryKey)),
     register: (partitionId: string, entry: PluginDueEntry): string => registerPartitionDue(home, owner(partitionId), entry).due_at,
     repeat: (partitionId: string, entryKey: string, timing: DueRepeat): string | null => repeatPartitionDue(home, owner(partitionId), entryKey, timing)?.due_at ?? null,
     cancel(partitionId: string, entryKey: string): void {
@@ -250,7 +272,6 @@ export function platformDueEntries(home: string, ownerId: string) {
     },
   };
 }
-export type PlatformDueEntries = ReturnType<typeof platformDueEntries>;
 
 const overviewKey = (library: OverviewLibrary) => JSON.stringify([library.partition_id, library.install_id]);
 
@@ -316,11 +337,7 @@ export class PartitionPlatformServices {
       },
     });
     this.followClock();
-    this.unwatchWake = onHostWake(() => {
-      // Node reads the computer's zone once. Clearing the variable, unset as it is, has it read again: the computer may have travelled asleep.
-      if (process.env.TZ === undefined) delete process.env.TZ;
-      this.followClock();
-    });
+    this.unwatchWake = onHostWake(() => { this.followClock(); });
     running.bind(this.home, this);
   }
 
@@ -338,6 +355,12 @@ export class PartitionPlatformServices {
     this.timer.arm();
   }
 
+  hold(partitionId: string, until: string | null): string | null {
+    this.due.hold(partitionId, until);
+    this.timer.arm();
+    return this.due.heldUntil(partitionId);
+  }
+
   repeatDue(owner: DueEntryOwner, entryKey: string, timing: DueRepeat): DueEntryRecord | null {
     const record = this.due.repeat(owner, entryKey, timing);
     this.timer.arm();
@@ -345,7 +368,7 @@ export class PartitionPlatformServices {
   }
 
   /** Registers one of the plugin's own due entries; the owner is the Host's stamp from the trusted context. */
-  registerDue(owner: DueEntryOwner, entry: { readonly entry_key: string; readonly due_at: string }): DueEntryRecord {
+  registerDue(owner: DueEntryOwner, entry: PluginDueEntry): DueEntryRecord {
     const record = this.due.register(owner, entry);
     this.timer.arm();
     return record;
@@ -677,8 +700,8 @@ export function pluginPersonSettingsFor(home: string | undefined, manifest: Plug
       if (records.length) personSettingsChanged(home, owner.install_id);
       return records;
     }),
-    set: (key, value, options = {}) => useWrite((store, caller) => {
-      const record = store.set(caller, owner, declarations, key, value, options);
+    set: (key, value) => useWrite((store, caller) => {
+      const record = store.set(caller, owner, declarations, key, value);
       personSettingsChanged(home, owner.install_id);
       return record;
     }),
@@ -708,7 +731,7 @@ export function pluginDueFor(home: string | undefined, scope: PartitionPluginSco
     const registry = openDueRegistry(home);
     try { return run(registry); } finally { registry.close(); }
   };
-  const entry = (record: { readonly entry_key: string; readonly due_at: string }): PluginDueEntry => ({ entry_key: record.entry_key, due_at: record.due_at });
+  const entry = (record: Pick<DueEntryRecord, "entry_key" | "due_at" | "held_until">): PluginDueEntry => ({ entry_key: record.entry_key, due_at: record.due_at, ...(record.held_until ? { held_until: record.held_until } : {}) });
   const read = (page: (registry: DueRegistry, reader: string) => Page<DueEntryRecord>): Page<PluginDueEntry> => {
     assertActive();
     assertPluginReadCurrent(instance);

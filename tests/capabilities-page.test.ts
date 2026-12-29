@@ -7,7 +7,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { MolisWorkLocalHost, molisWorkHostProjectReference, projectActionAvailability, recordProjectEnabledConsentAtHome } from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { molisWorkHostProjectReference, projectActionAvailability, recordProjectEnabledConsentAtHome } from "@molis-ai/molis-work-app-local-host/testing";
 import { INBOX_ACTION_PERMISSIONS, inboxActions } from "@molis-ai/molis-work-plugin-inbox";
 import { todoManifest } from "@molis-ai/molis-work-plugin-todo";
 import { createFunctionsService } from "@molis-ai/molis-work-module-judgment-rules";
@@ -73,7 +74,7 @@ test("system capability pages derive unknown capabilities, bindings, lifecycle a
     const global = await read(selected);
     assert.match(global, /自定义判断 &lt;script&gt;untrusted\(\)&lt;\/script&gt;/);
     assert.doesNotMatch(global, /<script>untrusted\(\)<\/script>/);
-    assert.match(global, /当前范围还没有保存的使用位置/);
+    assert.match(global, /当前范围暂未使用此能力/);
     assert.doesNotMatch(global, /交互预览/);
     const scoped = await read(`${selected}&project=${project.project_id}`);
     assert.match(scoped, /inbox\.list/);
@@ -99,7 +100,7 @@ test("system capability pages derive unknown capabilities, bindings, lifecycle a
     assert.ok(!reconnected.includes(unavailableWords));
     assert.doesNotMatch(reconnected, /capability-unavailable/);
     stop();
-    assert.match(await read(selected), /能力已不可访问/);
+    assert.match(await read(selected), /能力不可用/);
     // The same judgment back with subject kinds the use does not cover: the saved place says why in the shared words, never the internal code.
     const narrowed: ActionDefinition = { ...definition, action: { ...definition.action, subject_kinds: ["feed_item"] } };
     const stopNarrowed = host.actionRegistry().registerProvider({ provider: { provider_id: "24f0bbe3-43dd-4308-9a25-cd1040e01b82", title: "测试服务", kind: "plugin" },
@@ -108,7 +109,7 @@ test("system capability pages derive unknown capabilities, bindings, lifecycle a
       const words = (JSON.parse(await readFile(new URL("../apps/workbench/resources/locales/zh.json", import.meta.url), "utf8")) as { messages: Record<string, string> }).messages["common.judgment-mismatch.subject_kinds"]!;
       const mismatched = await read(`${selected}&project=${project.project_id}`);
       assert.doesNotMatch(mismatched, /judgment mismatch/);
-      assert.match(mismatched, new RegExp(`收件箱下一步判断(</a>)?</strong><span>[^<]*(<[^>]*>[^<]*)*? · ${words}</span>`), "the saved use reads the shared words");
+      assert.match(mismatched, new RegExp(`收件箱下一步建议(</a>)?</strong><span>[^<]*(<[^>]*>[^<]*)*? · ${words}</span>`), "the saved use reads the shared words");
     } finally { stopNarrowed(); }
     const globalHistory = await read("/settings/history");
     assert.match(globalHistory, /global-record/);
@@ -118,15 +119,19 @@ test("system capability pages derive unknown capabilities, bindings, lifecycle a
     assert.doesNotMatch(projectHistory, /global-record|other-record/);
     assert.match(await read("/settings/connections"), /<h1 id="settings-title">外部连接<\/h1>/);
     const connectionsPage = await read(`/settings/connections?project=${project.project_id}`);
-    assert.match(connectionsPage, /data-judgment-settings[\s\S]*现在没有判断用的模型/, "with no model at all, the sentence says what waits and where to choose one");
+    assert.doesNotMatch(connectionsPage, /data-judgment-settings/, "what judges is picked with the other models");
     assert.doesNotMatch(connectionsPage, /TypeSafe 账号|data-functions-settings/);
-    assert.equal((await fetch(`${base}/settings/functions?project=${project.project_id}`, { redirect: "manual" })).headers.get("location"), `/settings/connections?project=${project.project_id}&connector=model-api`);
+    // A caller uses the owning page directly. No alias or query rewrite is needed.
+    for (const section of ["models", "connections"]) {
+      const response = await fetch(`${base}/settings/${section}?project=${project.project_id}`, { redirect: "manual" });
+      assert.equal(response.status, 200);
+      assert.match(await response.text(), section === "models" ? /data-model-settings/ : /data-connectors-settings/);
+    }
     // 外部 AI 工具 holds what each client may use of Molis Work (the former 对外接入) as its second part.
     const runtimes = await read("/settings/runtimes");
     assert.match(runtimes, /<h1 id="settings-title">外部 AI 工具<\/h1>/);
     assert.match(runtimes, /data-mcp-settings[\s\S]*data-mcp-access/);
     assert.match(await read(`/settings/runtimes?project=${project.project_id}`), /<form class="mcp-access-scope" method="get" action="\/settings\/runtimes">/);
-    assert.equal((await fetch(`${base}/settings/connectors?project=${project.project_id}`, { redirect: "manual" })).headers.get("location"), `/settings/connections?project=${project.project_id}`);
   } finally {
     if (server.listening) await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
     await host.close(); await rm(home, { recursive: true, force: true });

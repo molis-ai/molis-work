@@ -7,7 +7,7 @@
   "GET /onboarding (page)": {
     "status": 200,
     "type": "text/html",
-    "title": "从已有工作开始 · Molis Work"
+    "title": "配置工作台 · Molis Work"
   },
   "GET /health": {
     "status": 200,
@@ -74,15 +74,15 @@
     "type": "",
     "location": "/settings/appearance"
   },
-  "GET /settings/connectors (page)": {
-    "status": 302,
-    "type": "",
-    "location": "/settings/connections"
+  "GET /settings/connections (page)": {
+    "status": 200,
+    "type": "text/html",
+    "title": "外部连接 · Molis Work 设置"
   },
-  "GET /settings/functions (page)": {
-    "status": 302,
-    "type": "",
-    "location": "/settings/connections?connector=model-api"
+  "GET /settings/models (page)": {
+    "status": 200,
+    "type": "text/html",
+    "title": "模型设置 · Molis Work 设置"
   },
   "GET /__ui/catalog (page)": {
     "status": 404,
@@ -292,10 +292,10 @@
     "type": "text/html",
     "title": "空间配置 · 路由表 · Molis Work"
   },
-  "GET <project>/settings/connectors (page)": {
+  "GET <project>/settings/connections (page)": {
     "status": 302,
     "type": "",
-    "location": "/projects/<project>/?missing=%2Fsettings%2Fconnectors"
+    "location": "/projects/<project>/?missing=%2Fsettings%2Fconnections"
   },
   "GET <project>/plugins/e09bb1cc-e709-492a-a1f8-b27ed89514c8 (page)": {
     "status": 302,
@@ -653,15 +653,6 @@
     "keys": [
       "items",
       "next_cursor"
-    ]
-  },
-  "GET <project>/api/plugins/9be7b865-e8f0-45b5-9a69-56d79237ad94/connections": {
-    "status": 200,
-    "type": "application/json",
-    "keys": [
-      "connections",
-      "next_cursor",
-      "templates"
     ]
   },
   "GET <project>/api/ppt": {

@@ -14,7 +14,7 @@ import type { PromptDefinition } from "@molis-ai/molis-work-contracts/platform/m
 import { promptHash } from "@molis-ai/molis-work-service-prompts";
 import { AgentDefinitions } from "../apps/local-host/dist/agent-definitions/agent-definitions.js";
 import { projectRuntimeDeclarations } from "../apps/local-host/dist/plugin-registry.js";
-import { HOST_METHOD_OWNERS, homeAgentDefinitions, pluginAgentRegistration } from "@molis-ai/molis-work-app-local-host";
+import { HOST_METHOD_OWNERS, homeAgentDefinitions, pluginAgentRegistration } from "@molis-ai/molis-work-app-local-host/testing";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { openTestHome, createPackageProject } from "./fixtures/test-home.js";
 import { packageAuthor } from "./fixtures/code-package.js";
@@ -63,7 +63,7 @@ const LOW_LEVEL_MODEL_CALL_ALLOWLIST: Readonly<Record<string, { sites: readonly 
     reason: "Prologue 运行时与推理的宿主装配层，转发已由 AgentHost 或调用方解析的提示词",
   },
   "horizontal/models/src/host-complete-text.ts": {
-    sites: ["hostCompleteText -> send", "hostCompleteText -> hostTextGeneration", "hostTextForCommit -> hostTextGeneration", "hostHasTextModel -> hostTextGeneration", "completeTextRequest -> .completeTextResult"],
+    sites: ["hostCompleteText -> send", "hostCompleteText -> hostTextGeneration", "hostTextForCommit -> hostTextGeneration", "completeTextRequest -> .completeTextResult"],
     reason: "Host 文字模型的传输层，发送调用方已解析好的文字",
   },
   "horizontal/models/src/model-provider-setup.ts": {
@@ -87,7 +87,7 @@ const LOW_LEVEL_MODEL_CALL_ALLOWLIST: Readonly<Record<string, { sites: readonly 
     reason: "判断的统一入口，送给文字模型或 TypeSafe，调用方题面由 JUDGMENT_CALLERS 单独审计",
   },
   "apps/local-host/src/web-model-settings.ts": {
-    sites: ["handleModelSettingsHttp -> testConfiguredModel"],
+    sites: ["executeModelProviderTest -> testConfiguredModel"],
     reason: "模型设置页连通性检测入口，仅调用 testConfiguredModel 验证配置",
   },
   "horizontal/agent-host/src/adapters/prologue-inference.ts": {
@@ -176,8 +176,8 @@ test("RAC-194 a Plugin's prompts reach the register through its own Manifest, ea
       }
       // A platform module's methods are registered by their owner (`HOST_METHOD_OWNERS`), not declared in a Manifest (127-3).
       const hosted = HOST_METHOD_OWNERS.find(item => item.owner_id === owner)?.methods ?? [];
-      const methods = [...(manifest.agent?.skills ?? []), ...(manifest.methods ?? []), ...hosted];
-      const bodies = [...(definition.agent_skills ?? []), ...(definition.methods ?? []), ...hosted];
+      const methods = [...(manifest.methods ?? []), ...hosted];
+      const bodies = [...(definition.methods ?? []), ...hosted];
       assert.deepEqual(bodies.map(row => row.skill_id).sort(), methods.map(row => row.skill_id).sort(), `${owner}: method catalog`);
       const methodPath = join(directory, "methods");
       const filesOnDisk = existsSync(methodPath) ? readdirSync(methodPath, { recursive: true, encoding: "utf8" }).filter(name => name.endsWith(".md")).sort() : [];

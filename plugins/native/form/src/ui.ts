@@ -1,35 +1,29 @@
 import type { UiPageContribution } from "@molis-ai/molis-work-contracts/platform/ui";
 import { definePrimaryPageContribution } from "@molis-ai/molis-work-plugin-sdk";
+import { RECORD_LIST_STYLES } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 export const FORM_UI_CONTRIBUTION_ID = "io.molis.work.native.form.ui.v1";
 
 export const formUiContribution: UiPageContribution = definePrimaryPageContribution(FORM_UI_CONTRIBUTION_ID, "Forms");
 
-export const FORM_STYLES = `
-  .creative-artifact-row { display: flex; align-items: center; min-width: 0; }
-  body.immersive-workbench .creative-artifact-row > .mw-stage-entry { flex: 1 1 auto; min-width: 0; width: auto; }
+export const FORM_STYLES = `${RECORD_LIST_STYLES}
   /* The facts of a row stand under each other from form to form: how many questions, when, how it stands, the fixed version. */
   @container plugin-stage (min-width: 761px) {
     body.immersive-workbench [data-form-rows] .mw-stage-entry { grid-template-columns: minmax(0, 1fr) 5rem 5rem 7rem; }
     body.immersive-workbench [data-form-rows][data-has-fixed] .mw-stage-entry { grid-template-columns: minmax(0, 1fr) 5rem 5rem 7rem 7.5rem; }
   }
-  [data-form-rows]:not([data-has-fixed]) .mw-entry-status[aria-hidden] { display: none; }
-  [data-form-rows] .mw-stage-entry .mw-entry-status { justify-self: start; }
-  .form-stage-chrome { pointer-events: auto; }
-  .form-placement-line { margin: 2px 0 10px; }
-  [data-form-empty]:not([hidden]) ~ .form-placement-line { display: none; }
 
   [data-form-stage-workspace] > .plugin-stage-detail-bar { position: relative; min-width: 0; max-width: 100%; flex-wrap: wrap; }
   .plugin-stage-detail-bar .form-collect-state, .plugin-stage-detail-bar [data-form-editor-status] { flex: none; white-space: nowrap; }
   .plugin-stage-detail-bar [data-form-editor-status] .mw-btn--link { min-height: 0; margin-inline-start: 6px; padding: 0; }
   .form-tabs { flex: none; }
-  .form-status-note { flex: none; inline-size: min(100% - 48px, var(--measure-form)); margin: 4px auto 8px; font-size: 12px; line-height: 1.6; color: var(--muted); }
+  .form-status-note { flex: none; margin-block: 4px 8px; margin-inline: var(--mw-form-insets, max(24px, (100% - var(--measure-form)) / 2)); font-size: 12px; line-height: 1.6; color: var(--muted); }
   .form-status-note.is-error { color: var(--red); }
 
   /* One column for writing, trying and reading: switching between them never moves its edge. The scroller keeps the full width. */
   .form-workspace {
     display: flex; flex-direction: column; gap: 24px; flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain;
-    padding: 24px max(24px, calc((100% - var(--measure-form)) / 2)) 48px;
+    padding-block: 24px 48px; padding-inline: var(--mw-form-insets, max(24px, (100% - var(--measure-form)) / 2));
     > * { flex-shrink: 0; min-width: 0; }
   }
   [data-form-pane]:not([hidden]) { animation: craft-rise var(--dur-move) var(--ease-quint); }
@@ -42,6 +36,7 @@ export const FORM_STYLES = `
   }
   .form-identity > * { box-sizing: border-box; inline-size: calc(100% + 16px); margin-inline: -8px; padding-inline: 8px; }
   .form-identity .form-title { height: auto; min-height: 40px; font-size: 24px; line-height: 1.35; font-weight: var(--weight-title, 600); letter-spacing: -.02em; color: var(--ink); }
+  .form-identity .form-title, .form-question [data-question-title] { min-width: 0; max-height: none; resize: none; }
   .form-identity .form-description { min-height: 32px; max-height: none; padding-block: 5px; resize: none; overflow: hidden; font-size: 13px; line-height: 1.65; color: var(--ink-soft); }
 
   [data-form-questions] { display: flex; flex-direction: column; counter-reset: form-question; }
@@ -83,7 +78,17 @@ export const FORM_STYLES = `
     &:focus-visible { outline: var(--focus-stroke); outline-offset: var(--focus-stroke-inset, -2px); }
   }
   .form-option-add { margin-inline-start: 24px; }
-  .form-add-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; > .mw-btn { flex: none; margin-inline-end: 8px; } }
+  .form-add-row {
+    display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 6px;
+    > strong { grid-column: 1 / -1; font-size: 13px; font-weight: 500; }
+    > .form-add-type { min-height: 36px; color: var(--ink); border: 1px solid var(--line); overflow-wrap: anywhere; }
+  }
+  @container plugin-stage (max-width: 679px) {
+    .form-add-row { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    .form-add-row > .form-add-type { min-height: 44px; }
+  }
+  @media (pointer: coarse) { .form-add-row > .form-add-type { min-height: 44px; } }
+  .form-prompt:has([data-form-ai-prompt]:placeholder-shown) [data-form-generate] { display: none; }
 
   .form-assist { display: grid; gap: 12px; padding: 16px; border-radius: var(--r-card); background: var(--surface-soft); }
   .form-prompt { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px; > .mw-btn { flex: none; } > .form-field { flex: 1 1 16rem; min-width: min(100%, 16rem); } }
@@ -94,7 +99,7 @@ export const FORM_STYLES = `
   [data-form-preview], .form-fill-fields { display: grid; gap: 28px; }
   :is([data-form-preview], .form-fill-fields) .form-field {
     gap: 8px;
-    > :first-child { color: var(--ink); font-size: 15px; line-height: 1.5; font-weight: var(--weight-control, 500); }
+    > :first-child { color: var(--ink); font-size: 15px; line-height: 1.5; font-weight: var(--weight-control, 500); white-space: pre-wrap; overflow-wrap: anywhere; }
     > :is(.mw-input, .mw-select, .mw-select-picker) { inline-size: min(100%, 30rem); }
     > .mw-date-wrap { align-self: start; inline-size: min(100%, 14rem); > .mw-input { inline-size: 100%; } }
   }
@@ -174,7 +179,7 @@ export const FORM_STYLES = `
   .form-fill-lede { font-size: 13px; white-space: pre-wrap; }
   .form-fill-fields { padding-block: 8px; }
   /* A title, description or question of any length wraps inside the sheet instead of widening it. */
-  .form-fill-sheet h1, .form-fill-lede, .form-fill-fields .form-field > :first-child { overflow-wrap: anywhere; min-width: 0; }
+  .form-fill-sheet h1, .form-fill-lede, .form-fill-fields .form-field > :first-child { overflow-wrap: anywhere; min-width: 0; white-space: pre-wrap; }
   .form-fill-error { margin: 0; color: var(--red); font-size: 13px; &:empty { display: none; } }
   .form-fill-actions { display: flex; justify-content: space-between; gap: 8px; }
 

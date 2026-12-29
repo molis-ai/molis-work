@@ -3,17 +3,19 @@ import type { CapabilityWords, StepSubjects, ToolFailureRecords } from "./prolog
 import { feedbackFor } from "../gateway-prompts.js";
 import { modelActionFailure, roundReadResults } from "./prologue-action-invocation.js";
 import { ActionError, actionInputSubject, exactBoundActionView, requireSynchronous, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
-import { isRecord } from "@molis-ai/molis-work-plugin-sdk";
+import { isRecord, actionReferenceOf } from "@molis-ai/molis-work-plugin-sdk";
+import type { AgentMemoryRecallFact } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AgentActionClient, AgentToolActivity } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { EffectOrigin } from "@prologue/sdk";
-import { GATEWAY_TOOLS } from "../gateway-prompts.js";
+import { GATEWAY_TOOLS, MEMORY_TOOLS } from "../gateway-prompts.js";
 import { childAnswerTool, gatewayProblem, isGatewayChange, prologueActionGateway, refusalOf, refusedFields } from "./prologue-action-gateway.js";
 import { accountPostQuery, offeredKey } from "./prologue-action-invocation.js";
 import { noteRefusalCode } from "./internal-ids.js";
+import { sourceLinksOf } from "./prologue-source-links.js";
 import { actionReaches } from "./prologue-network.js";
 import { PrologueActionReviews } from "./prologue-action-reviews.js";
+import type { RoundOpenings } from "./prologue-openings.js";
 import { agentActionToolName, pinnedMaterialRevisions, prologueActionTools, SUGGEST_HOST_TOOL } from "./prologue-action-tools.js";
-import { actionRefOf } from "./prologue-common.js";
 import { prepareRoundExtensions, type PreparedRoundExtension, type RoundExtension, type RoundExtensionPrepareContext } from "./prologue-round-extension.js";
 import type { RunDeps } from "./prologue-node-port.js";
 import type { RoundMcp } from "./prologue-mcp-dispatch.js";
@@ -35,6 +37,8 @@ export function roundGateway(
   extensions: readonly RoundExtension[] = [],
   /** For a subtask's own gateway: the round that started it, which its calls are recorded under. */
   parentRun?: string,
+  /** What the round's conversation was told, for an answer that repeats a source of it. */
+  told?: RoundOpenings,
 ) {
   const { state, runtime } = deps;
   const feedback = feedbackFor(input.selectPrompt);
@@ -81,6 +85,13 @@ export function roundGateway(
   // What people call each capability the round used, by its identity, and the object each call was asked to act on: read with its steps, kept once with the attempt.
   const capability_words: CapabilityWords = Object.create(null);
   const step_subjects: StepSubjects = Object.create(null);
+  const memories_answered: NonNullable<AgentMemoryRecallFact["answered"]> = [];
+  const answered = async (memories: readonly (typeof memories_answered)[number][], callId: string | undefined) => {
+    const run = callId ? callOrigins.get(callId)?.run : undefined, added = memories.filter(({ memory_id }) => !memories_answered.some(one => one.memory_id === memory_id));
+    if (!run || !added.length) return;
+    memories_answered.push(...added);
+    await keepOnAttempt(run, attempt => { (attempt.memories_answered ??= []).push(...added); });
+  };
   const note = async (view: ActionView, callId: string | undefined, args: unknown) => {
     const key = offeredKey(view), run = callId ? callOrigins.get(callId)?.run : undefined;
     if (!run) return;
@@ -115,7 +126,7 @@ export function roundGateway(
   const client = input.action_gateway && networked(input.action_gateway.client);
   const actions = input.actions && { ...input.actions, client: networked(input.actions.client) };
   const suggests = input.character.tools.includes(SUGGEST_HOST_TOOL);
-  const gatewayForRun = input.action_gateway && client ? { ...input.action_gateway, feedback, suggests, note, helpers: Boolean(input.childSlot && input.subagents?.length),
+  const gatewayForRun = input.action_gateway && client ? { ...input.action_gateway, feedback, suggests, note, answered, helpers: Boolean(input.childSlot && input.subagents?.length),
     client: work && work.permission.mode !== "original" ? { ...client, direct: undefined } : client } : input.action_gateway;
   const pinnedRevisions = bare ? undefined : pinnedMaterialRevisions(input.text_materials);
   const results = roundReadResults(actionController.signal, deps.options.budgets?.observationBytes, async (id, page, check) => {
@@ -132,7 +143,7 @@ export function roundGateway(
       if (!attempt) throw new Error("Missing catalog read attempt.");
       (attempt.skill_read_pages ??= {})[id] = page;
     });
-  }, feedback, input);
+  }, feedback, input, told);
   const gatewayTools = bare || !gatewayForRun ? undefined : prologueActionGateway(gatewayForRun, runtime.tools.limits.maxTimeoutMs, actionController.signal, reviews, pinnedRevisions, refusedInTool, results);
   const extensionContext = { runtime, state, signal: actionController.signal, options: deps.options, input, bare, networkOpen: () => deps.network.open(input.session_id) };
   const hasExtensionTools = !bare && extensions.some(extension => extension.contributesTools(extensionContext));
@@ -143,7 +154,7 @@ export function roundGateway(
     ? { operate: true, feedback, client: { ...actions.client, discover: async () => queries } } : undefined;
   /** The catalog action a tool call names: one tool per frozen action, or the gateway's tools with the identity in their input. */
   const calledAction = async (toolName: string, args: unknown): Promise<ActionView | undefined> => {
-    const fixed = input.actions?.tools.find(view => agentActionToolName(actionRefOf(view)) === toolName);
+    const fixed = input.actions?.tools.find(view => agentActionToolName(actionReferenceOf(view)) === toolName);
     if (fixed) return fixed;
     const lookup = client ?? (isGatewayChange(toolName) ? queryGateway?.client : undefined);
     if (!lookup || toolName !== GATEWAY_TOOLS.read && !isGatewayChange(toolName) || !isRecord(args)) return undefined;
@@ -194,8 +205,18 @@ export function roundGateway(
             await recordRefusal(context.origin, { reason: "unavailable", code: "EFFECT_PAUSED_FOR_RECONCILE" });
             return { kind: "deny" as const, why: feedback("heldByGroup") };
           }
+          if (context.toolName === MEMORY_TOOLS.erase && client?.memory?.erase_unasked) {
+            await recordRefusal(context.origin, { reason: "not-authorized", code: "actions.forbidden" });
+            return { kind: "deny" as const, why: feedback("memoryEraseUnasked") };
+          }
           const verdict = changes ? actionWorkVerdict(work, feedback) : workToolVerdict(work, context, feedback, trustedRead);
           if (verdict?.kind === "deny") return verdict;
+          // Before the person is asked to approve it: a link in what is saved leads where the source is, or the model says it means another.
+          const slips = changes || isGatewayChange(context.toolName) ? sourceLinksOf(state, sessionId).slips(context.input) : [];
+          if (slips.length) {
+            await recordRefusal(context.origin, { reason: null, code: "actions.input_invalid" });
+            return { kind: "deny" as const, why: modelActionFailure({ code: "actions.input_invalid", message: feedback("linkSlip", { links: JSON.stringify(slips) }) }) };
+          }
           let reason: AgentToolActivity["failure_reason"] | null = null;
           const directory = gateway ?? (context.toolName === GATEWAY_TOOLS.change ? queryGateway : undefined);
           const problem = directory ? await gatewayProblem(directory, context.toolName, context.input, gatewayTools?.known, gatewayTools?.offered, { calls: reviews, origin: context.origin }, value => { reason = value; }) : null;
@@ -231,7 +252,7 @@ export function roundGateway(
       augmentedTools = { ...augmentedTools, tools, executors, names };
     }
     return {
-      actionController, results, capability_words, step_subjects,
+      actionController, results, capability_words, step_subjects, memories_answered,
       actionTools: augmentedTools,
       reviews,
       parameterBranches: gatewayTools?.parameterBranches,

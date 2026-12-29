@@ -1,3 +1,4 @@
+import { fileText } from "@molis-ai/molis-work-plugin-sdk/file-text";
 import { MATERIAL_PASTED_FIELD_HEADER, type UiRequestFailure } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { SettingsValues } from "@molis-ai/molis-work-contracts/platform/settings";
 import { isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
@@ -118,9 +119,14 @@ export const post = <T = unknown>(page: ShelfPage, path: string, body: Record<st
 export const read = <T>(page: ShelfPage, path: string, fallback: string, signal?: AbortSignal): Promise<T> =>
   molisWorkRequest<T>(page.api + path, { scope: page.lifetime, fallback, ...(signal ? { signal } : {}) });
 
-/** One read of a file or route as text. */
-export const readText = (page: ShelfPage, url: string, fallback: string): Promise<string> =>
-  molisWorkRequest<string>(url, { as: "text", scope: page.lifetime, fallback });
+/** One read of a copy's file as text, with the answer it came in. A copy in an encoding nobody here knows says so. */
+export async function readText(page: ShelfPage, url: string, fallback: string): Promise<{ text: string; response: Response }> {
+  const response = await molisWorkRequest<Response>(url, { as: "response", scope: page.lifetime, fallback });
+  if (!response.ok) throw new Error(fallback);
+  const text = fileText(new Uint8Array(await response.arrayBuffer()));
+  if (text === null) throw new Error(uiText.text("shelf.preview.encoding"));
+  return { text, response };
+}
 
 /** The snapshot a failed job carries in its answer (Shelf keeps the failure as a row), or nothing. */
 export const failureSnapshot = (error: unknown): Snapshot | undefined => {

@@ -10,13 +10,11 @@ import {
   materialTypeOf, materialFormatOf,
 } from "@molis-ai/molis-work-contracts/services/materials";
 import { homeSlot, homeTable } from "@molis-ai/molis-work-host-base";
-import { blobFromBytes } from "@molis-ai/molis-work-plugin-sdk";
+import { blobFromBytes, sqlPlaceholders, errorCode } from "@molis-ai/molis-work-plugin-sdk";
 import { homeSqlitePath, openHomeBlockDatabase, type HomeStoreDeclaration, type HomeTables } from "@molis-ai/molis-work-storage";
 import { boundedMaterialText, extractHomeMaterial, formatMaterialTextIssue, readMaterialBytes, readMaterialFile, runMaterialWorker } from "./material-extraction.js";
 import { activationPartition } from "./activation-partition.js";
-import { isCompoundFile } from "./office-binary/compound-file.js";
-import { OFFICE_ARCHIVE_LIMITS, officeWordArchive } from "./ooxml-archive.js";
-import { extractOoxmlText, OoxmlExtractionError } from "./ooxml-extract.js";
+import { archiveOverLimit, OFFICE_ARCHIVE_LIMITS, officeWordArchive, OoxmlExtractionError } from "./ooxml-archive.js";
 
 /**
  * Conversation attachments (platform capability audit 2026-11-14 §6): what the person brings into a conversation, kept by the
@@ -162,7 +160,7 @@ async function received(file: ReceivedAttachment, signal?: AbortSignal): Promise
 /** Why an Office archive was not opened, in the attachment's words; any other failure as it is. */
 function officeRefusal(error: unknown): unknown {
   if (!(error instanceof OoxmlExtractionError)) return error;
-  return error.reason === "compression_bomb" || error.reason === "expanded_too_large" || error.reason === "too_many_entries"
+  return archiveOverLimit(error)
     ? attachmentErrors.too_large("Office attachment exceeds archive limits", { key: "workbench.material.error.split" })
     : attachmentErrors.invalid_data("Invalid Office attachment", { key: "workbench.material.error.bad-document" });
 }
@@ -180,17 +178,7 @@ async function documentText(name: string, bytes: Buffer, signal: AbortSignal | u
   // R8 L5-16: hold at most CONVERSATION_ATTACHMENT_LIMITS.inline_bytes (25 MiB) of extracted text in memory for one document.
   const max = CONVERSATION_ATTACHMENT_LIMITS.inline_bytes;
   if (office) {
-    let body: string;
-    // A newer file with a password is a compound file, not an archive; the worker says so.
-    if ((office === "xlsx" || office === "pptx") && !isCompoundFile(bytes)) {
-      try {
-        body = extractOoxmlText(bytes, office, { ...(signal ? { signal } : {}) });
-      } catch (error) {
-        throw officeRefusal(error);
-      }
-    } else {
-      ({ text: body } = await runMaterialWorker<{ text: string }>("material-office-worker.js", { bytes: new Uint8Array(bytes), type: office }, { signal }, "Document"));
-    }
+    const { text: body } = await runMaterialWorker<{ text: string }>("material-office-worker.js", { bytes: new Uint8Array(bytes), type: office, plain: true }, { signal }, "Document");
     const text = boundedMaterialText(body, { maxCharacters: max, maxTextBytes: max });
     const truncated = text !== body;
     return {
@@ -230,7 +218,7 @@ async function stillMatches(target: string, file: Offered, signal?: AbortSignal)
   try {
     if ((await stat(target)).size !== file.size) return false;
     return await digestOfFile(target, signal) === file.sha256;
-  } catch (error) { if ((error as NodeJS.ErrnoException).code === "ENOENT") return false; throw error; }
+  } catch (error) { if (errorCode(error) === "ENOENT") return false; throw error; }
 }
 
 function attachmentOf(row: AttachmentRow): ConversationAttachment {
@@ -454,7 +442,7 @@ export async function forgetOwnedAttachments(home: string, owner: AttachmentOwne
   const digests = [...new Set(refs.map(digestOf).filter((sha): sha is string => sha !== null))];
   for (let at = 0; at < digests.length; at += 200) {
     const part = digests.slice(at, at + 200);
-    await forget(home, `plugin_id = ? AND install_id = ? AND project_id = ? AND sha256 IN (${part.map(() => "?").join(", ")})`, [...ownerKey(owner), ...part]);
+    await forget(home, `plugin_id = ? AND install_id = ? AND project_id = ? AND sha256 IN (${sqlPlaceholders(part.length)})`, [...ownerKey(owner), ...part]);
   }
 }
 

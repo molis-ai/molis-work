@@ -2,7 +2,7 @@ import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { TestContext } from "node:test";
-import { ensureSystemAgentService, existingPartitionPluginHost, homeIntegrationRegistry } from "@molis-ai/molis-work-app-local-host";
+import { ensureSystemAgentService, existingPartitionPluginHost, homeIntegrationRegistry } from "@molis-ai/molis-work-app-local-host/testing";
 import { codingToolResponse } from "./coding-sdk-runtime.js";
 import { finishStep } from "./external-checks.js";
 import { recordingTextModel } from "./recording-text-model.js";
@@ -10,17 +10,17 @@ import { openTestHome } from "./test-home.js";
 
 /**
  * A Coding session in the product's own Home whose first round started a command and parked on it: `waits` reads the session's wait back,
- * `finish` lets the command end, `requests` are the model requests of the session's rounds, and `afterwards` answers for the round it goes on in, which else finishes the step and says so; `others` answers what does not park.
+ * `finish` lets the command end, `requests` are the model requests of the session's rounds, `offered` the tools each was given, and `afterwards` answers for the round it goes on in, which else finishes the step and says so; `others` answers what does not park.
  */
 export async function parkedSession(t: TestContext, afterwards?: () => Promise<string>, others: (messages: string, tools: readonly string[]) => string | Response | Promise<string> = () => "Goes on by itself") {
   const home = await realpath(await mkdtemp(join(tmpdir(), "coding-goes-on-"))), folder = join(home, "repository"), gate = join(folder, "gate");
-  const requests: string[] = [];
+  const requests: string[] = [], offered: (readonly string[])[] = [];
   await recordingTextModel(t, home, async body => {
     const messages = JSON.stringify(body.messages);
     const tools = (body.tools as { name: string }[] | undefined ?? []).map(({ name }) => name);
     if (!tools.length) return "Goes on by itself";
     if (!messages.includes("PARK_ON_COMMAND")) return others(messages, tools);
-    requests.push(messages);
+    requests.push(messages); offered.push(tools);
     // A wait hangs on a step this round holds (SDK): the round takes one up before it parks.
     if (requests.length === 1) return codingToolResponse("board-open", { id: "controlled-command", title: "Run the controlled command", onFailure: "block-for-human" });
     if (requests.length === 2) return codingToolResponse("start-command", { executable: "sh", argv: ["-c", "while [ ! -e gate ]; do sleep 0.1; done"] });
@@ -41,5 +41,5 @@ export async function parkedSession(t: TestContext, afterwards?: () => Promise<s
     t.after(() => rm(home, { recursive: true, force: true }));
     return { ...f, agentHost: system.agentHost, adapter: system.agentHost.adapter("prologue"), plugins: () => existingPartitionPluginHost(home)! };
   };
-  return { home, requests, open, folder, finish: () => writeFile(gate, "") };
+  return { home, requests, offered, open, folder, finish: () => writeFile(gate, "") };
 }

@@ -1,5 +1,5 @@
 import { t } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { bindDirectoryListHandler, bindPresentationOverviewHandler, collectPagesSync, pageCaller, pageCursor, subjectContextPage } from "@molis-ai/molis-work-plugin-sdk";
+import { bindTitleDirectoryHandler, bindPresentationOverviewHandler, collectPagesSync, pageCaller, pageCursor, subjectContextPage } from "@molis-ai/molis-work-plugin-sdk";
 import { bindActionHandler, defineSearchEntriesAction, defineSubjectContextAction, searchText,
   type ActionHandlerBinding, type ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
 import { bindPresentationValuesHandler, definePresentationOverviewAction, definePresentationValuesAction,
@@ -11,7 +11,7 @@ import { WORK_BRIEF_READ, workBriefActions, workBriefErrors } from "./store.js";
 const values = definePresentationValuesAction("work-brief.presentation.values", [BRIEF_KIND], "简报显示字段", [...WORK_BRIEF_READ]);
 const overview = definePresentationOverviewAction("work-brief.presentation.overview", "简报首页概况", [...WORK_BRIEF_READ]);
 const subjectReader = defineSubjectContextAction("work-brief.subject.read", BRIEF_KIND, "brief", [...WORK_BRIEF_READ]);
-const searchKinds = [{ kind: BRIEF_KIND, title: "简报", surface: WORK_BRIEF_PLUGIN_ID, watchable: true } as const];
+const searchKinds = [{ kind: BRIEF_KIND, title: "Brief", title_text: { key: "work-brief.artifacts.type-title" }, surface: WORK_BRIEF_PLUGIN_ID, watchable: true } as const];
 const listed = defineSearchEntriesAction("work-brief.search.entries", searchKinds, "briefs", [...WORK_BRIEF_READ]);
 // The source announces its own changes (an empty policy), so the index trusts a listed revision until it is invalidated.
 const entries = { ...listed, action: { ...listed.action, search_source: { kinds: searchKinds, refresh: {} } } };
@@ -91,7 +91,7 @@ export function createPresentationHandlers(ports: Pick<BriefPorts, "read" | "dir
         : { key: "work-brief.presentation.summary", args: count("count", total) },
         subjects: topics.map(id => ({ kind: BRIEF_KIND, id })), start: [] };
     })),
-    bindDirectoryListHandler(workBriefActions.directoryList, () => read(store => {
+    bindTitleDirectoryHandler(workBriefActions.directoryList, () => read(store => {
       const briefs = collectPagesSync(cursor => store.list({ cursor }));
       // The list pins the home brief. Only that row needs moving to restore date order.
       const home = briefs[0];
@@ -101,10 +101,10 @@ export function createPresentationHandlers(ports: Pick<BriefPorts, "read" | "dir
         briefs.splice(next < 0 ? briefs.length : next, 0, home);
       }
       return [{ rows: briefs.map(brief => ({
-        id: brief.brief_id, title: brief.title || t.text("work-brief.page.title"), kind: BRIEF_KIND,
+        id: brief.brief_id, title: brief.title || t.text("work-brief.presentation.home-title"), kind: BRIEF_KIND,
         ...(waitingIn(store.version(brief)) ? { state: "waiting" as const } : {}),
       })) }];
-    })),
+    }), { states: ["waiting"] }),
     // Keyset over the library by id; the caller sees only the SDK's sealed position.
     bindActionHandler(entries, (input, caller) => read(store => {
       const cursor = pageCursor(["text"], pageCaller(caller), ["work-brief.search.entries"]);

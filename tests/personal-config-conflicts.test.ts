@@ -9,7 +9,7 @@ import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/a
 import type { PromptDefinition } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { PluginPersonSettingsDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { SyncReplicaAdapter, SyncEvent, SyncMutation } from "@molis-ai/molis-work-contracts/platform/sync-transport";
-import { PERSON_SETTINGS_BASELINE, personSettingsConfigReplica } from "@molis-ai/molis-work-app-local-host";
+import { PERSON_SETTINGS_BASELINE, personSettingsConfigReplica } from "@molis-ai/molis-work-app-local-host/testing";
 import { createFunctionsService, FUNCTIONS_HOME_TABLES, judgmentConfigReplica } from "@molis-ai/molis-work-module-judgment-rules";
 import { PersonalSync, syncNamespace, type SyncRegistration } from "@molis-ai/molis-work-module-sync-replication";
 import { createSyncJsonContent } from "@molis-ai/molis-work-plugin-sdk";
@@ -142,7 +142,7 @@ const owners: Record<string, (t: TestContext, spaceId?: string) => Promise<Owner
     t.after(() => db.close());
     const journal = homeLayoutJournal({ id: "'project'", exists: "1=1" });
     db.exec(HOME_LAYOUTS_SCHEMA_SQL + personalConfigJournal(HOME_LAYOUT_JOURNAL, journal.table, journal.key, journal.eligible).schema);
-    const layout = (body: string) => ({ blocks: [{ kind: "text", block_id: "week", title: "Week", body }] });
+    const layout = (body: string) => ({ blocks: [{ id: "week", kind: "text", name: "Week", body }] });
     return {
       replica: personalConfigReplica(db, HOME_LAYOUT_JOURNAL, { spaceId, authorize: () => {} },
         homeLayoutOwner(db, "project", ACTOR)),
@@ -446,4 +446,13 @@ test("choosing the other device's copy puts no copy of the unsendable one in the
   assert.deepEqual(await resolveAgainst(MINE, 2), []);
   assert.ok(requests.every(request => !request.body.includes(LOCAL_PATH)));
   assert.ok(client.recoveries(namespace).length >= 2);
+});
+
+test("C-02 a page a person made here keeps its code's slashes and a drawing its thousands of points; a path into this computer and a credential still stay", () => {
+  const page = (js: string) => ({ html: '<a href="/list/1">x</a>', css: "a { background: url(/a/b.png) }", js });
+  assert.equal(portableConfigProblem(page("const half = 4 / 2, r = /a\\/b/;"), undefined, "authored"), null);
+  assert.equal(portableConfigProblem({ points: Array.from({ length: 60_000 }, (_, at) => at) }, undefined, "authored"), null);
+  for (const local of ["open('/Users/someone/notes.txt')", "fetch('file:///etc/hosts')", "at = '~/secret'", "dir = \"/home/someone/x\""]) assert.equal(portableConfigProblem(page(local), undefined, "authored"), "path", local);
+  assert.equal(portableConfigProblem(page('const api_key = "sk-ant-REDACTED";'), undefined, "authored"), "secret");
+  assert.equal(portableConfigProblem(page(""), undefined), "path", "a setting is judged as before");
 });

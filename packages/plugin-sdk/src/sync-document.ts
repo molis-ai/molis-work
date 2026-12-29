@@ -184,7 +184,7 @@ export function documentRead<T>(access: DocumentAccess<T>, state: DocumentState<
 type Row = SyncConflictWindow['conflicts'][number];
 
 function compare(a: Row | SyncConflictPosition, b: Row | SyncConflictPosition) {
-  return Number(!!a.waiting) - Number(!!b.waiting) || (a.key < b.key ? -1 : Number(a.key > b.key));
+  return Number(!!a.waiting) - Number(!!b.waiting) || compareCodeUnits(a.key, b.key);
 }
 
 /** Owned by one binding. Materialize only metadata admitted by its existing key AND retained-value checks. */
@@ -227,13 +227,16 @@ export function createSyncConflictState(event: SyncEvent, local: unknown, localR
 
 export function documentRecovery<T>(access: DocumentAccess<T>): Pick<SyncReplicaAdapter, 'resolve' | 'inspectConflict' | 'recoveries' | 'inspectRecovery' | 'restoreRecovery'> {
   const { inspect, transaction, owner } = access;
+  const hasChange = (state: DocumentState<T>, key: string) =>
+    state.changes.some(change => change.key === key) || state.outbox.some(out => out.operation.key === key);
   const comparison=(state:DocumentState<T>,key:string,event:import('@molis-ai/molis-work-contracts/platform/sync-transport').SyncEvent,local:unknown)=>createSyncConflictState(event,local,state.changes.reduce((seq,row)=>row.key===key?Math.max(seq,row.seq):seq,0));
   return {
     inspectConflict: key => inspect(state => {
       authorizeDocumentKey(access,state,key);
       const row = state.conflicts.find(conflict => conflict.event.key === key);
       if(!row)return null;authorizeDocumentKey(access,state,key,row.event.value);const local=documentRead(access,state,key);
-      return { key, revision: row.event.revision, state:comparison(state,key,row.event,local),reason: row.reason, local, remote: structuredClone(row.event.value) };
+      return { key, revision: row.event.revision, state:comparison(state,key,row.event,local),reason: row.reason, local, remote: structuredClone(row.event.value),
+        ...(local === null && hasChange(state, key) ? { local_deletion: true as const } : {}) };
     }),
     resolve: (key, choice, expectedRevision, expectedState) => transaction(state => {
       const row = state.conflicts.find(conflict => conflict.event.key === key);
@@ -243,8 +246,7 @@ export function documentRecovery<T>(access: DocumentAccess<T>): Pick<SyncReplica
       preserve(access, state, key, choice, row.event.value);
       // A copy this device never held and could not take in: keeping this device's side leaves it out here. Only a deletion the person
       // made here goes out as one. The other copy stays in the history record above.
-      const leftOut = choice === 'local' && documentRead(access, state, key) === null
-        && !state.changes.some(change => change.key === key) && !state.outbox.some(out => out.operation.key === key);
+      const leftOut = choice === 'local' && documentRead(access, state, key) === null && !hasChange(state, key);
       if (choice === 'remote') owner.apply(state.data, key, structuredClone(row.event.value));
       state.changes = state.changes.filter(change => change.key !== key);
       state.outbox = state.outbox.filter(out => out.operation.key !== key);
@@ -259,7 +261,7 @@ export function documentRecovery<T>(access: DocumentAccess<T>): Pick<SyncReplica
     inspectRecovery: id => inspect(state => {
       const row = state.history.find(history => history.id === id);
       if(row){authorizeDocumentKey(access,state,row.key,row.local);authorizeDocumentKey(access,state,row.key,row.remote);}
-      return row ? { ...structuredClone(row), revision: documentHead(state, row.key) } : null;
+      return row ? { ...structuredClone(row), hasRemote: true, revision: documentHead(state, row.key) } : null;
     }),
     restoreRecovery: (id, choice, expectedRevision) => transaction(state => {
       const row = state.history.find(history => history.id === id);

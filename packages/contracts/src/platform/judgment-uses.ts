@@ -8,11 +8,13 @@ import type { TextRef } from "./ui.js";
  */
 export interface JudgmentUse {
   readonly use_id: string;
-  /** For a person writing a rule: the name, the moment it is asked, and what the answer does. */
+  /** The name, the moment it is asked, and what the answer does: in English, for models. A person reads each `*_text` from the owner's dictionary. */
   readonly title: string;
   readonly title_text?: TextRef;
   readonly trigger: string;
+  readonly trigger_text?: TextRef;
   readonly description: string;
+  readonly description_text?: TextRef;
   /** The object kinds judged here; empty when they come from the options. */
   readonly subject_kinds: readonly string[];
   /** Everything a rule may answer here. Left out with `option_source`. */
@@ -139,7 +141,8 @@ export function defineJudgmentSlotActions(use: Pick<JudgmentUse, "use_id" | "sub
   const { capability_id: slotsId, ...slotsWords } = slots, { capability_id: changeId, ...changeWords } = change;
   return {
     slots: { capability_id: slotsId, operation: "query", action: { ...shared, kind: "query", effect: "read", input_schema: { type: "object", properties: {} }, ...slotsWords } },
-    change: { capability_id: changeId, operation: "command", action: { ...shared, kind: "operation", effect: "local_write", input_type: JUDGMENT_SLOT_INPUT_TYPE, input_schema: slotChangeSchema(use.use_id), ...changeWords } },
+    // A place is given another rule: nothing of the kinds judged there changes.
+    change: { capability_id: changeId, operation: "command", action: { ...shared, kind: "operation", effect: "local_write", result_subject: false, input_type: JUDGMENT_SLOT_INPUT_TYPE, input_schema: slotChangeSchema(use.use_id), ...changeWords } },
   };
 }
 /** The use whose slots this action lists or changes, from its declaration; undefined for any other action. */

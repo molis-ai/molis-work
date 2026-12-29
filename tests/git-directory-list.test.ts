@@ -39,7 +39,8 @@ async function gitDirectory(t: TestContext) {
       return { exit_code: status, stdout, stderr };
     },
   };
-  const id = gitManifest.plugin_uuid, provider = { provider_id: id, plugin_id: id, kind: "plugin" as const, title: gitManifest.name };
+  const writes = new Set<string>([gitActions.commitsHandOver.capability_id, gitActions.commitsTake.capability_id]), kept = new Map<string, string>(), told = { count: 0 };
+  const id = gitManifest.plugin_uuid, provider = { provider_id: id, plugin_id: id, plugin_install_id: "git-test", kind: "plugin" as const, title: gitManifest.name };
   const harness = createIsolatedPluginHarness({
     ownerActorId: LOCAL_PERSON_ACTOR_ID,
     defaultCaller: {
@@ -66,20 +67,22 @@ async function gitDirectory(t: TestContext) {
   }], plugins: [{
     id, actions: gitManifest.actions!.map(action => ({ ...action, provider, availability: { available: true } })),
     invoke: (ref, input, caller) => plugin.actions!.find(handler => handler.capability_id === ref.capability_id)!
-      .handle({ ...caller, beforeEffect: async () => assert.fail("A directory read must not write") }, input),
+      .handle({ ...caller, beforeEffect: async () => { if (!writes.has(ref.capability_id)) assert.fail("A directory read must not write"); } }, input),
   }],
   });
   const actions = { ...harness.boundActions, availability: () => ({ available: true as const }), invokeQuery: unexpected };
   const plugin = await createGitPlugin().start({
     plugin_id: id, provider_id: id, install_id: "git-test", installation_generation: "1", deployment: "local",
-    actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "isolated-test-project", grants: gitActions.state.action.permissions, requireGrant: unexpected,
-    services: { actions, vcs, ui: { register: unexpected, unregister: unexpected, invalidate: unexpected } },
+    actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "isolated-test-project", grants: gitActions.state.action.permissions, requireGrant: permission => assert.equal(permission, "storage:private"),
+    services: { actions, vcs, storage: { get: (key: string) => kept.get(key) ?? null, set: (key: string, value: string) => { kept.set(key, value); }, delete: (key: string) => kept.delete(key) }, ui: { register: unexpected, unregister: unexpected, invalidate: () => { told.count++; } } },
   });
-  return { root, git, options, directories, harness,
-    list: (limit: number) => harness.boundActions.invoke(gitActions.directoryList, { limit }),
+  return { root, git, options, directories, harness, told, invoke: harness.boundActions.invoke,
+    list: (limit: number, search = "") => harness.boundActions.invoke(gitActions.directoryList, { limit, search }),
     state: (page_size: number, cursor?: string | null) => harness.boundActions.invoke(gitActions.state, { page_size, ...(cursor !== undefined ? { cursor } : {}) }),
   };
 }
+
+const tools = { page: "directory", search: { key: "common.directory-list.search" } };
 
 test("Git exposes the owner's project read and distinguishes a missing folder, a plain folder and an empty repository from read failures", async t => {
   assertManifest(gitManifest);
@@ -88,7 +91,7 @@ test("Git exposes the owner's project read and distinguishes a missing folder, a
   assert.equal(source.action.scope, "project");
   assert.deepEqual(source.action.permissions, gitActions.state.action.permissions);
   const { root, git, list, directories, harness } = await gitDirectory(t);
-  const empty = { sections: [], more: 0 };
+  const empty = { tools, sections: [], more: 0 };
   const linked = directories.splice(0);
   assert.deepEqual(await list(10), empty);
   directories.push(...linked);
@@ -132,7 +135,11 @@ test("Git orders conflicts, staged files and changes as on the page and counts a
       return pack.messages[title_text.key];
     }), labels);
   }
-  assert.deepEqual(await list(2), { sections: [all.sections[0], { ...all.sections[1], rows: [all.sections[1]!.rows[0]] }], more: 3 });
+  assert.deepEqual(await list(2), { tools,
+    sections: [all.sections[0], { ...all.sections[1], rows: [all.sections[1]!.rows[0]] }], more: 3 });
+  const matches = await list(1, "BOTH.");
+  assert.deepEqual(matches.sections.flatMap(section => section.rows.map(row => row.title)), ["both.txt"]);
+  assert.equal(matches.more, 1, "the unstaged change of the same file is still a separate match");
   const page = await state(10);
   assert.equal(page.workspace.workspace_id, "repo");
   assert.deepEqual(page.items.map(item => item.path.join("/")), all.sections.flatMap(section => section.rows.map(row => row.title)));
@@ -207,4 +214,47 @@ test("a newer choice on the first page wins while a directory selection is loadi
   await waitUntil(() => page.root.querySelectorAll("[data-git-path]").length === 2, "second page loaded");
   assert.equal(page.count("POST /git/diff"), 1);
   assert.equal(JSON.parse(page.root.getAttribute("data-assistant-context")!).object.id, sections[0]!.rows[0]!.id);
+});
+
+test("what another page hands over is picked and filled in once, and never replaces what the person wrote", async t => {
+  const { root, git, invoke, state, told } = await gitDirectory(t);
+  git("init", "-q", "-b", "main");
+  writeFileSync(join(root, "kept.txt"), "one\n"); git("add", "."); git("commit", "-qm", "base");
+  mkdirSync(join(root, "src"));
+  // The round's own files, one of them past the first page; one it changed that is committed by now; and one of the person's own.
+  for (let i = 0; i < 70; i++) writeFileSync(join(root, "file-" + i), "new\n");
+  writeFileSync(join(root, "src", "late.ts"), "new\n");
+  const hand = (paths: string[], message: string) => invoke(gitActions.commitsHandOver, { workspace_id: "repo", paths, message });
+  const opened = await hand(["file-0", "src/late.ts", "kept.txt"], "Fix the button\n\n- late.ts");
+  assert.equal(opened.surface, gitManifest.plugin_uuid);
+  assert.equal(git("diff", "--cached", "--name-only"), "", "nothing is staged by it");
+  const page = mountGitClientHarness(t, async (path, _method, body, query) => {
+    if (path === "/git/state") return state(Number(query.get("page_size")), query.get("cursor"));
+    if (path === "/git/summary") return { workspace: { workspace_id: "repo" }, summary: null };
+    if (path === "/git/commits/taken") return invoke(gitActions.commitsTake, body as { workspace_id: string });
+    assert.fail(path);
+  });
+  const select = (intent: string) => page.root.dispatchEvent({ type: "molis-work:select-item", detail: { itemId: opened.item_id, intent } });
+  const picked = () => [...page.root.querySelectorAll("[data-git-path]")].filter(row => row.getAttribute("aria-selected") === "true").map(row => JSON.parse(row.dataset.gitPath!)[0].join("/"));
+  const message = () => (page.q("[data-git-commit-message]") as unknown as HTMLTextAreaElement), said = () => page.q("[data-git-sc-status]").textContent;
+  page.setVisible(true);
+  select("open");
+  await waitUntil(() => said() !== "", "handed over");
+  assert.deepEqual(picked(), ["file-0", "src/late.ts"]);
+  assert.equal(message().value, "Fix the button\n\n- late.ts");
+  assert.equal(said(), pageText("zh", "git")("git.handed.some", { count: 2, total: 3 }));
+  // A press in the page makes the workbench say again what the tab holds: what was picked since stays.
+  select("restore");
+  assert.equal(page.count("POST /git/commits/taken"), 1);
+  message().value = "Mine";
+  // Its tab is on show already: the workbench says nothing, the page is only told to read again.
+  const before = told.count;
+  await hand(["file-1"], "Another round");
+  assert.equal(told.count, before + 1);
+  await page.fireRefresh();
+  await waitUntil(() => page.count("POST /git/commits/taken") === 2 && picked().join() === "file-1", "the next one");
+  assert.equal(message().value, "Mine");
+  assert.match(said()!, new RegExp(pageText("zh", "git")("git.handed.message-kept"), "u"));
+  assert.deepEqual(await invoke(gitActions.commitsTake, { workspace_id: "repo" }), { handed: null }, "it is given once");
+  await assert.rejects(invoke(gitActions.commitsHandOver, { workspace_id: "gone", paths: ["a"], message: "" }), { code: "git.workspace_unavailable" });
 });

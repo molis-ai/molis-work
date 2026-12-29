@@ -1,8 +1,8 @@
-import { objectSchema as object, skillRefSchema, skillSelectionSchema as skillSelection } from "../platform/shared-helpers.js";
+import { objectSchema as object, skillSelectionSchema as skillSelection } from "../platform/shared-helpers.js";
 import { defineErrorCodes, type ActionDefinition, type ActionSchema } from "../platform/actions.js";
 import { PLUGIN_INSTALL_WRITE } from "../platform/plugin-trust.js";
 import { inputSchemaFor } from "../platform/action-types-meta.js";
-import { isPluginSceneName, PLUGIN_SCENE_SCHEMA, SCENE_NAME_PATTERN, SKILL_APPLIES_TO_SCHEMA, SKILL_ENTRY_SCHEMA, SKILL_LIMITS, SKILL_RESOURCE_FOLDERS, type SkillAppliesTo, type SkillResourceRole } from "../platform/plugin-agent.js";
+import { PLUGIN_SCENE_SCHEMA, SCENE_NAME_PATTERN, SKILL_APPLIES_TO_SCHEMA, SKILL_ENTRY_SCHEMA, SKILL_LIMITS, SKILL_RESOURCE_FOLDERS, type SkillAppliesTo, type SkillResourceRole } from "../platform/plugin-agent.js";
 import { CHARACTER_IMPORT_RUNTIMES, type CharacterImportRuntimeId } from "../modules/characters.js";
 import type { SkillSelection } from "./agent-definitions.js";
 
@@ -126,7 +126,6 @@ export interface SkillPick {
  * plugin's own Agent round with no scene (`agent`). BL-b44-coding-scene-enum: the platform names no plugin.
  */
 export type SkillPickConsumer = string;
-export const isSkillPickConsumer = (value: unknown): value is SkillPickConsumer => value === "assistant" || value === "agent" || isPluginSceneName(value);
 
 /**
  * One active plugin scene a Skill can be bound to in the caller's scope (BL-skill-settings-installed-plugin-scenes): built-in plugins
@@ -224,7 +223,7 @@ export interface SkillImportCandidate {
   file_count: number;
   bytes: number;
   /**
-   * Whether this Skill can be imported. One that cannot (a SKILL.md the declaration reading refuses, such as a multi-line value or a
+   * Whether this Skill can be imported. One that cannot (a SKILL.md the declaration reading refuses, such as a nested value or a
    * hyphenated key; a file outside `references/`, `scripts/`, `assets/`; a folder that is a link) is listed with `reason` and leaves the
    * others importable (batch 08, 08-8). A SKILL.md that writes no `applies_to` can be imported: the person chooses it at confirmation.
    */
@@ -532,7 +531,6 @@ const scope = { enum: [...SKILL_SCOPES] } as const;
 const role = { enum: Object.keys(SKILL_RESOURCE_FOLDERS) };
 
 /** Persistent identity and the scoped snapshot issued by the catalog for reads and delegation. */
-export const SKILL_REF_SCHEMA: ActionSchema = skillRefSchema;
 export const SKILL_SELECTION_SCHEMA: ActionSchema = skillSelection;
 const resourceSummary = object({ path: text, role, bytes: count });
 const sourceRef = object({ install_id: text, plugin_id: text, skill_id: text, name: text });
@@ -574,7 +572,7 @@ const bodyResult = { oneOf: [
   object({ ref: SKILL_SELECTION_SCHEMA, ok: { const: false }, reason: { enum: [...SKILL_READ_REFUSALS] }, detail: text }, ["ref", "ok", "reason"]),
 ] };
 const reader = { kind: "query" as const, scope: "home" as const, effect: "read" as const, subject_kinds: [] as string[],
-  audiences: ["user", "plugin", "agent"] as ("user" | "plugin" | "agent")[], permissions: [SKILLS_READ_PERMISSION] };
+  audiences: ["user", "plugin", "agent", "mcp"] as ("user" | "plugin" | "agent" | "mcp")[], permissions: [SKILLS_READ_PERMISSION] };
 const person = { kind: "operation" as const, scope: "home" as const, effect: "local_write" as const, subject_kinds: [] as string[],
   audiences: ["user"] as ("user")[], permissions: [SKILLS_MANAGE_PERMISSION] };
 
@@ -718,3 +716,16 @@ export const skillWorkshopActions = {
     input_schema: inputSchemaFor<SkillSourceReadRequest>()(object({ scope, skill_id: skillIdText, ref: skillSelection }, ["scope"])),
     output_schema: object({ fields: object(editingFields, [...authoredRequired]), source: sourceRef, replacements }) } } as ActionDefinition<SkillSourceReadRequest, SkillSourceFields>,
 };
+
+/** Who read a Skill's body for a round, as the catalog shows it: `assistant`, a plugin scene (its Manifest's `memory_scene`), or `agent`. */
+export type SkillUseCaller = string;
+
+/** One accepted use, with the reference and name the round used. */
+export interface SkillUse {
+  ref: SkillSelection;
+  name: string;
+  scope_ref: string;
+  caller: SkillUseCaller;
+  run_ref?: string;
+  at: string;
+}

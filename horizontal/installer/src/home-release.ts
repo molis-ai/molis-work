@@ -11,7 +11,7 @@ import {
   isCurrentReleaseManifest,
   readJsonIfPresent,
   readOwnedJson,
-  REQUIRED_RELEASE_SKILL_FILES,
+  REQUIRED_RELEASE_FILES,
   SCHEMA_VERSION,
   type InspectedSource,
   type InstallManifest,
@@ -19,7 +19,7 @@ import {
   type ReleaseManifest,
   type RuntimeDependencyPackage,
 } from "./home-contract.js";
-import { copyReleaseEntries, isReleaseName, releaseAssetPaths, runtimeDependencyReleaseEntries } from "./home-source.js";
+import { copyReleaseEntries, isReleaseName, makeTerminalHelpersExecutable, releaseAssetPaths, runtimeDependencyReleaseEntries } from "./home-source.js";
 
 export async function createRelease(stagingDirectory: string, source: InspectedSource, version: string): Promise<void> {
   await fs.mkdir(stagingDirectory, { recursive: false });
@@ -47,6 +47,7 @@ export async function createRelease(stagingDirectory: string, source: InspectedS
     await assertContainedDependencyLinks(dependency.directory, { onlyEntries: entries });
     await fs.mkdir(path.dirname(target), { recursive: true });
     await copyReleaseEntries(dependency.directory, target, entries);
+    if (dependency.name === "node-pty") await makeTerminalHelpersExecutable(target);
     for (const nested of dependency.nests ?? []) {
       await copyRuntimeDependency(nested, path.join(target, "node_modules", ...nested.name.split("/")));
     }
@@ -184,16 +185,12 @@ export async function inspectRelease(
   if (manifest.content_digest === expectedContentDigest && usesBundledNode !== expectsBundledNode) {
     throw installerErrors["installer.release.conflict"]("Bundled Node does not match release metadata", { key: "common.error.invalid" });
   }
-  const required = [
-    "dist/cli/main.js", "dist/mcp/server.js", "dist/web/server.js",
-    ...REQUIRED_RELEASE_SKILL_FILES, "node_modules", "package.json",
-    ...(usesBundledNode ? ["runtime/node"] : []),
-  ];
-  const states = await Promise.all(required.map((item) => lstatOrNull(path.join(releaseDirectory, item))));
-  if (!states.every(Boolean)) return "repairable";
-  const nodeModulesState = states[required.indexOf("node_modules")];
-  if (!nodeModulesState?.isDirectory() || nodeModulesState.isSymbolicLink()) return "repairable";
-  if (usesBundledNode && (!states.at(-1)?.isFile() || (process.platform !== "win32" && !(states.at(-1)!.mode & 0o100)))) return "repairable";
+  const required = [...REQUIRED_RELEASE_FILES, "package.json", ...(usesBundledNode ? ["runtime/node"] : [])];
+  const [modules, ...files] = await Promise.all(
+    ["node_modules", ...required].map(item => lstatOrNull(path.join(releaseDirectory, item))),
+  );
+  if (!modules?.isDirectory() || !files.every(file => file?.isFile())) return "repairable";
+  if (usesBundledNode && process.platform !== "win32" && !(files.at(-1)!.mode & 0o100)) return "repairable";
 
   async function present(source: string, installed: string): Promise<boolean> {
     const copied = await lstatOrNull(installed);

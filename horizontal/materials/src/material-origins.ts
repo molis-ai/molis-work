@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { constants, type Stats } from "node:fs";
-import { lstat, open, realpath, stat, type FileHandle } from "node:fs/promises";
+import { lstat, open, realpath, stat } from "node:fs/promises";
 import path from "node:path";
 import { ARTIFACT_SUBJECT_KIND, parseArtifactSubjectId, type ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { PROJECT_WORKSPACE_PROVIDER_ID, projectDirectoryActions, type ProjectDirectories, type ProjectDirectory } from "@molis-ai/molis-work-contracts/modules/projects";
@@ -16,7 +16,7 @@ import { pageSize, type Page, type PageRequest } from "@molis-ai/molis-work-cont
 import { MATERIAL_FILE_MAX_BYTES } from "@molis-ai/molis-work-contracts/services/materials";
 import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import type { PluginOriginalFileKey } from "@molis-ai/molis-work-plugin-runtime";
-import { createInFlightCoalescer, pageCursor } from "@molis-ai/molis-work-plugin-sdk";
+import { createInFlightCoalescer, pageCursor, actionReferenceOf, errorCode } from "@molis-ai/molis-work-plugin-sdk";
 import { openHomeBlockDatabase, type HomeTables, type SqliteDatabase } from "@molis-ai/molis-work-storage";
 import { activationPartition } from "./activation-partition.js";
 
@@ -73,90 +73,127 @@ function withOriginalStore<T>(home: string, use: (db: ReturnType<typeof openHome
 }
 const originalIdentity = (key: PluginOriginalFileKey) => [key.plugin_id, key.install_id, activationPartition(key.project_id), key.record_key];
 
+interface Registration { real_path: string; generation: string }
+interface OriginalRead {
+  readonly signal?: AbortSignal;
+  /** The plugin client has one more async authority check after the Host read. Recheck this same registration there. */
+  onDelivery?(check: () => void): void;
+}
+
+function registration(home: string, identity: string[]): Registration {
+  const row = withOriginalStore(home, db => db.prepare(`SELECT real_path, CAST(rowid AS TEXT) AS generation FROM plugin_original_files
+    WHERE plugin_id = ? AND install_id = ? AND project_id = ? AND record_key = ?`).get(...identity) as Registration | undefined);
+  if (!row) throw materialOriginalErrors.not_registered("Original file not registered", { key: "workbench.material.error.original-not-registered" });
+  return row;
+}
+
+function fileFailure(error: unknown): never {
+  const code = errorCode(error);
+  if (code === "ENOENT" || code === "ENOTDIR") throw materialOriginalErrors.missing("Original file moved or deleted", { key: "workbench.material.error.original-missing" });
+  throw materialOriginalErrors.unreadable("Cannot read original file", { key: "workbench.material.error.original-unreadable" });
+}
+
 /**
- * Keeps the real path of the file the Host's entry offered, under this plugin installation's own key (replacing an earlier one for the
- * same key). `beforeEffect` runs after the last await and immediately before the write: a cancelled, revoked or stopped call writes nothing.
+ * Keeps the real path the Host was offered. Give each claim a fresh SQLite row id even on updates and after deletion:
+ * neither the same path nor the same millisecond proves this is the same grant. Only short-lived reads refer to this id.
+ * The logical key remains the installation, partition and record. Rebuilding the table can only interrupt a read.
  */
 export async function registerOriginalFile(home: string, key: PluginOriginalFileKey, offered: string, beforeEffect: () => Promise<void>): Promise<void> {
+  const identity = originalIdentity(key);
   if (!path.isAbsolute(offered)) throw materialOriginalErrors.invalid_path("Expected an absolute original file path", { key: "common.error.invalid" });
-  let real: string;
-  try { real = await realpath(offered); } catch { throw materialOriginalErrors.missing("Original file not found", { key: "workbench.material.error.original-missing" }); }
-  if (!(await stat(real).catch(() => undefined))?.isFile()) throw materialOriginalErrors.not_file("Expected a regular original file", { key: "workbench.material-native.error.invalid-file" });
+  const real = await realpath(offered).catch(fileFailure);
+  if (!(await stat(real).catch(fileFailure)).isFile()) throw materialOriginalErrors.not_file("Expected a regular original file", { key: "workbench.material-native.error.invalid-file" });
   await beforeEffect();
-  withOriginalStore(home, db => db.prepare(`INSERT INTO plugin_original_files (plugin_id, install_id, project_id, record_key, real_path, registered_at) VALUES (?, ?, ?, ?, ?, ?)
-    ON CONFLICT (plugin_id, install_id, project_id, record_key) DO UPDATE SET real_path = excluded.real_path, registered_at = excluded.registered_at`)
-    .run(...originalIdentity(key), real, new Date().toISOString()));
+  withOriginalStore(home, db => db.prepare(`INSERT INTO plugin_original_files (rowid, plugin_id, install_id, project_id, record_key, real_path, registered_at)
+    VALUES (random(), ?, ?, ?, ?, ?, ?)
+    ON CONFLICT (plugin_id, install_id, project_id, record_key) DO UPDATE SET rowid = excluded.rowid, real_path = excluded.real_path, registered_at = excluded.registered_at`)
+    .run(...identity, real, new Date().toISOString()));
 }
 
 export async function releaseOriginalFile(home: string, key: PluginOriginalFileKey, beforeEffect: () => Promise<void>): Promise<void> {
+  const identity = originalIdentity(key);
   await beforeEffect();
-  withOriginalStore(home, db => db.prepare("DELETE FROM plugin_original_files WHERE plugin_id = ? AND install_id = ? AND project_id = ? AND record_key = ?").run(...originalIdentity(key)));
+  withOriginalStore(home, db => db.prepare("DELETE FROM plugin_original_files WHERE plugin_id = ? AND install_id = ? AND project_id = ? AND record_key = ?").run(...identity));
 }
 
 /** The path must still lead to exactly what was registered: the same real path, with no link anywhere along it. */
 async function assertRegisteredPath(registered: string): Promise<void> {
-  let current: string;
-  try { current = await realpath(registered); }
-  catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT" || (error as NodeJS.ErrnoException).code === "ENOTDIR") throw materialOriginalErrors.missing("Original file moved or deleted", { key: "workbench.material.error.original-missing" });
-    throw materialOriginalErrors.unreadable("Cannot read original file", { key: "workbench.material.error.original-unreadable" });
-  }
+  const current = await realpath(registered).catch(fileFailure);
   if (current !== registered) throw materialOriginalErrors.path_changed("Original file identity changed", { key: "workbench.material.error.original-moved" });
 }
 
 /** The registered file opened for reading: found, still where it was registered, a regular file, and the same file once it is open. */
-async function openRegisteredOriginal(home: string, key: PluginOriginalFileKey, signal: AbortSignal | undefined): Promise<{ handle: FileHandle; registered: string; opened: Stats }> {
-  const row = withOriginalStore(home, db => db.prepare("SELECT real_path FROM plugin_original_files WHERE plugin_id = ? AND install_id = ? AND project_id = ? AND record_key = ?")
-    .get(...originalIdentity(key)) as { real_path: string } | undefined);
-  if (!row) throw materialOriginalErrors.not_registered("Original file not registered", { key: "workbench.material.error.original-missing" });
-  const registered = row.real_path;
+async function openRegisteredOriginal(home: string, key: PluginOriginalFileKey, { signal, onDelivery }: OriginalRead) {
+  const identity = originalIdentity(key);
   signal?.throwIfAborted();
+  const { real_path: registered, generation } = registration(home, identity);
+  const assertCurrent = () => {
+    signal?.throwIfAborted();
+    const current = registration(home, identity);
+    if (current.generation !== generation || current.real_path !== registered)
+      throw materialOriginalErrors.path_changed("Original file registration changed", { key: "workbench.material.error.original-moved" });
+  };
+  onDelivery?.(assertCurrent);
   await assertRegisteredPath(registered);
   // Not a file (a folder, a pipe, a device) is refused before it is opened: a pipe would block the open.
-  const before = await lstat(registered).catch(() => undefined);
-  if (!before) throw materialOriginalErrors.missing("Original file moved or deleted", { key: "workbench.material.error.original-missing" });
+  const before = await lstat(registered).catch(fileFailure);
   if (!before.isFile()) throw materialOriginalErrors.not_file("Expected a regular original file", { key: "workbench.material-native.error.invalid-file" });
-  let handle: FileHandle;
-  try { handle = await open(registered, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK); }
-  catch { throw materialOriginalErrors.unreadable("Cannot read original file", { key: "workbench.material.error.original-unreadable" }); }
+  signal?.throwIfAborted();
+  const handle = await open(registered, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK).catch(fileFailure);
   try {
-    const opened = await handle.stat();
+    const opened = await handle.stat().catch(fileFailure);
     if (!opened.isFile()) throw materialOriginalErrors.not_file("Expected a regular original file", { key: "workbench.material-native.error.invalid-file" });
     if (opened.dev !== before.dev || opened.ino !== before.ino) throw materialOriginalErrors.path_changed("Original file identity changed", { key: "workbench.material.error.original-moved" });
-    return { handle, registered, opened };
+    return { handle, registered, opened, generation, assertCurrent };
   } catch (error) { await handle.close(); throw error; }
+}
+
+function overLimit(limit: number) {
+  return materialOriginalErrors.too_large("Original file exceeds read limit", limit % MEBIBYTE === 0
+    ? { key: "workbench.material.error.original-large", args: { limit: limit / MEBIBYTE } }
+    : { key: "workbench.material.error.original-large-bytes", args: { limit } });
+}
+
+/** Each later part must still belong to this claim and this file. The opaque revision carries no path. */
+const revisionOf = (file: Stats, generation: string) =>
+  createHash("sha256").update(`${generation}:${file.dev}:${file.ino}:${file.size}:${file.mtimeMs}:${file.ctimeMs}`).digest("hex").slice(0, 32);
+
+async function checkAfterRead(registered: string, opened: Stats, generation: string): Promise<void> {
+  await assertRegisteredPath(registered);
+  const after = await lstat(registered).catch(fileFailure);
+  if (!after.isFile() || after.dev !== opened.dev || after.ino !== opened.ino)
+    throw materialOriginalErrors.path_changed("Original file identity changed", { key: "workbench.material.error.original-moved" });
+  if (revisionOf(after, generation) !== revisionOf(opened, generation))
+    throw materialOriginalErrors.path_changed("Original file changed during read", { key: "workbench.material.error.original-changed" });
 }
 
 /**
  * The bytes of the registered file, or why not. Read-only: it opens the registered path without following a link, checks that it is
  * a regular file of at most `maxBytes` (never above `MATERIAL_FILE_MAX_BYTES`), reads it, and checks again that the path and the file are what they were.
  */
-export async function readOriginalFile(home: string, key: PluginOriginalFileKey, options: { maxBytes?: number; signal?: AbortSignal } = {}): Promise<Buffer> {
-  const maxBytes = options.maxBytes ?? MATERIAL_FILE_MAX_BYTES;
+export async function readOriginalFile(home: string, key: PluginOriginalFileKey, options: OriginalRead & { maxBytes?: number } = {}): Promise<Buffer> {
+  const { signal, maxBytes = MATERIAL_FILE_MAX_BYTES } = options;
   if (!Number.isSafeInteger(maxBytes) || maxBytes < 1 || maxBytes > MATERIAL_FILE_MAX_BYTES) throw materialOriginalErrors.invalid_limit("Invalid original file byte limit", { key: "common.error.invalid" });
-  const { handle, registered, opened } = await openRegisteredOriginal(home, key, options.signal);
+  const { handle, registered, opened, generation, assertCurrent } = await openRegisteredOriginal(home, key, options);
+  const chunks: Buffer[] = [];
+  let total = 0;
   try {
-    if (opened.size > maxBytes) throw materialOriginalErrors.too_large("Original file exceeds read limit", { key: "workbench.material.error.original-large", args: { limit: Math.floor(maxBytes / MEBIBYTE) || 1 } });
-    const chunks: Buffer[] = [];
-    let total = 0;
+    if (opened.size > maxBytes) throw overLimit(maxBytes);
     for (;;) {
-      options.signal?.throwIfAborted();
+      signal?.throwIfAborted();
       const chunk = Buffer.allocUnsafe(Math.min(ORIGINAL_CHUNK, maxBytes - total + 1));
-      const { bytesRead } = await handle.read(chunk, 0, chunk.length, null);
+      const { bytesRead } = await handle.read(chunk, 0, chunk.length, null).catch(fileFailure);
       if (!bytesRead) break;
       total += bytesRead;
-      if (total > maxBytes) throw materialOriginalErrors.too_large("Original file exceeds read limit", { key: "workbench.material.error.original-large", args: { limit: Math.floor(maxBytes / MEBIBYTE) || 1 } });
+      if (total > maxBytes) throw overLimit(maxBytes);
       chunks.push(chunk.subarray(0, bytesRead));
     }
-    await assertRegisteredPath(registered);
-    const after = await stat(registered).catch(() => undefined);
-    if (!after || after.dev !== opened.dev || after.ino !== opened.ino) throw materialOriginalErrors.path_changed("Original file identity changed", { key: "workbench.material.error.original-moved" });
-    return Buffer.concat(chunks, total);
+    if (total !== opened.size) throw materialOriginalErrors.path_changed("Original file size changed", { key: "workbench.material.error.original-changed" });
+    await checkAfterRead(registered, opened, generation);
   } finally { await handle.close(); }
+  assertCurrent();
+  return Buffer.concat(chunks, total);
 }
-
-/** An opaque name for what the file is and when it last changed; it carries no path and tells a later part of the same read that the file is the same one. */
-const revisionOf = (file: Stats) => createHash("sha256").update(`${file.dev}:${file.ino}:${file.size}:${file.mtimeMs}`).digest("hex").slice(0, 32);
 
 /**
  * One part of the registered file, with every check `readOriginalFile` makes, for a caller that takes the file in parts (a sandboxed plugin,
@@ -165,30 +202,31 @@ const revisionOf = (file: Stats) => createHash("sha256").update(`${file.dev}:${f
  * is refused instead of being read as a mixture of two files. A request for a part past the end answers no bytes and the size.
  */
 export async function readOriginalRange(home: string, key: PluginOriginalFileKey,
-  options: { offset: number; length: number; revision?: string; signal?: AbortSignal }): Promise<{ bytes: Buffer; size: number; revision: string }> {
-  const { offset, length } = options;
+  options: OriginalRead & { offset: number; length: number; revision?: string }): Promise<{ bytes: Buffer; size: number; revision: string }> {
+  const { offset, length, revision: expected, signal } = options;
   if (!Number.isSafeInteger(offset) || offset < 0 || offset > MATERIAL_FILE_MAX_BYTES) throw materialOriginalErrors.invalid_range("Invalid original file offset", { key: "common.error.invalid" });
   if (!Number.isSafeInteger(length) || length < 1 || length > ORIGINAL_RANGE_MAX_BYTES) throw materialOriginalErrors.invalid_range("Invalid original file range length", { key: "common.error.invalid" });
-  if (options.revision !== undefined && (typeof options.revision !== "string" || !/^[0-9a-f]{32}$/u.test(options.revision))) throw materialOriginalErrors.invalid_range("Invalid original file revision", { key: "common.error.invalid" });
-  const { handle, registered, opened } = await openRegisteredOriginal(home, key, options.signal);
+  if (expected !== undefined && (typeof expected !== "string" || !/^[0-9a-f]{32}$/u.test(expected))) throw materialOriginalErrors.invalid_range("Invalid original file revision", { key: "common.error.invalid" });
+  const { handle, registered, opened, generation, assertCurrent } = await openRegisteredOriginal(home, key, options);
+  let bytes: Buffer;
+  const revision = revisionOf(opened, generation);
   try {
-    if (opened.size > MATERIAL_FILE_MAX_BYTES) throw materialOriginalErrors.too_large("Original file exceeds the size limit", { key: "workbench.material.error.original-large", args: { limit: MATERIAL_FILE_MAX_BYTES / MEBIBYTE } });
-    const revision = revisionOf(opened);
-    if (options.revision !== undefined && options.revision !== revision) throw materialOriginalErrors.path_changed("Original file revision changed between reads", { key: "workbench.material.error.original-changed" });
-    const wanted = Math.max(0, Math.min(length, opened.size - offset)), bytes = Buffer.allocUnsafe(wanted);
+    if (opened.size > MATERIAL_FILE_MAX_BYTES) throw overLimit(MATERIAL_FILE_MAX_BYTES);
+    if (expected !== undefined && expected !== revision) throw materialOriginalErrors.path_changed("Original file revision changed between reads", { key: "workbench.material.error.original-changed" });
+    const wanted = Math.max(0, Math.min(length, opened.size - offset));
+    bytes = Buffer.allocUnsafe(wanted);
     let filled = 0;
     while (filled < wanted) {
-      options.signal?.throwIfAborted();
-      const { bytesRead } = await handle.read(bytes, filled, wanted - filled, offset + filled);
+      signal?.throwIfAborted();
+      const { bytesRead } = await handle.read(bytes, filled, wanted - filled, offset + filled).catch(fileFailure);
       if (!bytesRead) break;
       filled += bytesRead;
     }
     if (filled !== wanted) throw materialOriginalErrors.path_changed("Original file shrank during read", { key: "workbench.material.error.original-changed" });
-    await assertRegisteredPath(registered);
-    const after = await stat(registered).catch(() => undefined);
-    if (!after || after.dev !== opened.dev || after.ino !== opened.ino || revisionOf(after) !== revision) throw materialOriginalErrors.path_changed("Original file changed during read", { key: "workbench.material.error.original-changed" });
-    return { bytes, size: opened.size, revision };
+    await checkAfterRead(registered, opened, generation);
   } finally { await handle.close(); }
+  assertCurrent();
+  return { bytes, size: opened.size, revision };
 }
 
 /**
@@ -214,35 +252,39 @@ CREATE INDEX IF NOT EXISTS material_recent_uses_caller_idx
 /** Who used it: the person (their actor id) or a plugin (its id), both from the call context, never from input. */
 export interface MaterialRecentCaller { kind: "user" | "plugin"; id: string }
 
-export class MaterialRecentUses {
-  constructor(private readonly db: SqliteDatabase, private readonly projectId: string) {}
-
+export interface MaterialRecentUses {
   /** Read the caller's usage history in reverse sequence order. Later uses do not shift this cursor. */
-  page(caller: MaterialRecentCaller, request: PageRequest = {}, reader = caller.id): Page<MaterialRef> {
-    const size = pageSize(request.page_size, 50);
-    const cursor = pageCursor(["integer"], reader, ["materials.recent", this.projectId, caller.kind, caller.id]);
-    const before = cursor.decode(request.cursor)?.[0] ?? null;
-    const rows = this.db.prepare(`SELECT ref_json, sequence FROM material_recent_uses
-      WHERE caller_kind = ? AND caller_id = ? AND (? IS NULL OR sequence < ?) ORDER BY sequence DESC LIMIT ?`)
-      .all(caller.kind, caller.id, before, before, BigInt(size) + 1n) as Record<string, unknown>[];
-    const visible = rows.slice(0, size);
-    return {
-      items: visible.map(row => JSON.parse(String(row.ref_json)) as MaterialRef),
-      next_cursor: rows.length > size ? cursor.encode(Number(visible[visible.length - 1]!.sequence)) : null,
-    };
-  }
-
+  page(caller: MaterialRecentCaller, request?: PageRequest, reader?: string): Page<MaterialRef>;
   /** Record the references atomically, moving each reused reference to the front. */
-  record(caller: MaterialRecentCaller, refs: readonly MaterialRef[], at: string): void {
-    this.db.transaction(() => {
-      let sequence = Number((this.db.prepare("SELECT COALESCE(MAX(sequence), 0) AS top FROM material_recent_uses WHERE caller_kind = ? AND caller_id = ?")
-        .get(caller.kind, caller.id) as Record<string, unknown>).top);
-      const write = this.db.prepare(`INSERT INTO material_recent_uses (caller_kind, caller_id, subject_kind, subject_id, ref_json, sequence, used_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?)
-        ON CONFLICT(caller_kind, caller_id, subject_kind, subject_id) DO UPDATE SET ref_json = excluded.ref_json, sequence = excluded.sequence, used_at = excluded.used_at`);
-      for (const ref of refs) write.run(caller.kind, caller.id, ref.subject.kind, ref.subject.id, JSON.stringify(ref), ++sequence, at);
-    }).immediate();
-  }
+  record(caller: MaterialRecentCaller, refs: readonly MaterialRef[], at: string): void;
+}
+
+export function createMaterialRecentUses(db: SqliteDatabase, projectId: string): MaterialRecentUses {
+  return {
+    page(caller, request = {}, reader = caller.id) {
+      const size = pageSize(request.page_size, 50);
+      const cursor = pageCursor(["integer"], reader, ["materials.recent", projectId, caller.kind, caller.id]);
+      const before = cursor.decode(request.cursor)?.[0] ?? null;
+      const rows = db.prepare(`SELECT ref_json, sequence FROM material_recent_uses
+        WHERE caller_kind = ? AND caller_id = ? AND (? IS NULL OR sequence < ?) ORDER BY sequence DESC LIMIT ?`)
+        .all(caller.kind, caller.id, before, before, BigInt(size) + 1n) as Record<string, unknown>[];
+      const visible = rows.slice(0, size);
+      return {
+        items: visible.map(row => JSON.parse(String(row.ref_json)) as MaterialRef),
+        next_cursor: rows.length > size ? cursor.encode(Number(visible[visible.length - 1]!.sequence)) : null,
+      };
+    },
+    record(caller, refs, at) {
+      db.transaction(() => {
+        let sequence = Number((db.prepare("SELECT COALESCE(MAX(sequence), 0) AS top FROM material_recent_uses WHERE caller_kind = ? AND caller_id = ?")
+          .get(caller.kind, caller.id) as Record<string, unknown>).top);
+        const write = db.prepare(`INSERT INTO material_recent_uses (caller_kind, caller_id, subject_kind, subject_id, ref_json, sequence, used_at)
+          VALUES (?, ?, ?, ?, ?, ?, ?)
+          ON CONFLICT(caller_kind, caller_id, subject_kind, subject_id) DO UPDATE SET ref_json = excluded.ref_json, sequence = excluded.sequence, used_at = excluded.used_at`);
+        for (const ref of refs) write.run(caller.kind, caller.id, ref.subject.kind, ref.subject.id, JSON.stringify(ref), ++sequence, at);
+      }).immediate();
+    },
+  };
 }
 
 /** How long one read of origins waits, all its comparisons and object reads together (spec §2): past it, what is not done says `unchecked`. */
@@ -411,7 +453,7 @@ async function objectOrigin(reading: OriginReading, subject: ActionSubject, pin:
   // A 成果库 version is an import only when it came in as a file; one a plugin pinned is that plugin's object.
   const kept = subject.kind === ARTIFACT_SUBJECT_KIND ? parseArtifactSubjectId(subject.id) : null;
   const base = { source: kept && reading.ports.imported(kept) ? "import" as const : "object" as const, owner };
-  const view = lookup.view, reader = { capability_id: view.capability_id, provider_id: view.provider.provider_id };
+  const view = lookup.view, reader = actionReferenceOf(view);
   const read = await withinDeadline(reading, () => reading.ports.client.invoke(reading.caller, reader, { subject_id: subject.id }).then(
     context => ({ context: context as ActionSubjectContext }), (error: unknown) => ({ error })));
   if (read === "late") return { ...base, state: "unreadable", note: MATERIAL_ORIGIN_NOTES.unchecked };

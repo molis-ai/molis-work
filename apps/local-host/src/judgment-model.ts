@@ -1,10 +1,10 @@
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { ChoiceQuestion, JudgmentAnswer, JudgmentAsk, JudgmentQuestion } from "@molis-ai/molis-work-module-judgment-rules";
+import type { JudgmentAnswer, JudgmentAsk, JudgmentQuestion } from "@molis-ai/molis-work-module-judgment-rules";
 import { isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import { KeychainUnavailableError } from "@molis-ai/molis-work-storage";
 import { JUDGMENT_UNSURE, modelDispatch, type AgentJudgmentQuestion } from "@molis-ai/molis-work-service-agent-host";
 import {
-  hostTextGeneration, readJudgmentTargets, resolvePrologueInference, textModelRequired, typeSafeAccess, type JudgmentTarget,
+  hostTextGeneration, readJudgmentTargets, resolvePrologueInference, textModelRequired, typeSafeAccess, type HostTextObservationOrigin, type JudgmentTarget,
 } from "@molis-ai/molis-work-service-models";
 import { hostJudgment } from "./model-draft.js";
 
@@ -40,40 +40,46 @@ const typeSafeQuestion = (question: JudgmentQuestion): Record<string, unknown> =
   return { type: "noul", instructions: question.instructions, ...(Object.keys(criteria).length ? { criteria } : {}) };
 };
 
-const numbers = (value: unknown): Record<string, number> => isRecord(value)
-  ? Object.fromEntries(Object.entries(value).filter((entry): entry is [string, number] => typeof entry[1] === "number" && Number.isFinite(entry[1]))) : {};
 const unusable = (what: string) => new ActionError("actions.output_invalid", `Judgment answer not usable: ${what}`, { text_key: "common.error.upstream" });
 
-function typeSafeChoice(question: ChoiceQuestion, answer: Record<string, unknown>): string | null {
-  const choice = typeof answer.choice === "string" && answer.choice ? answer.choice : null;
-  if (choice !== null && !Object.hasOwn(question.options, choice)) throw unusable("undeclared option");
-  return choice;
+function probability(value: unknown): number {
+  if (typeof value !== "number" || !Number.isFinite(value) || value < 0 || value > 1) throw unusable("invalid probability");
+  return value;
 }
 
 /** One TypeSafe answer in the shared shape; an answer outside what was asked is refused, never bent to fit. */
 function typeSafeAnswer(question: JudgmentQuestion, value: unknown): JudgmentAnswer {
-  const answer = isRecord(value) ? value : {}, probabilities = numbers(answer.probabilities);
-  const confidence = typeof answer.confidence === "number" ? { confidence: answer.confidence } : {};
+  if (!isRecord(value)) throw unusable("missing answer");
   if (question.type === "holds") {
-    const likely = answer.noul;
-    if (typeof likely !== "number" || !Number.isFinite(likely) || likely < 0 || likely > 1) throw unusable("no probability");
+    const likely = probability(value.noul);
     return { holds: likely >= HOLDS_FROM, probability: likely };
   }
+  const raw = value.probabilities === undefined ? {} : value.probabilities;
+  if (!isRecord(raw)) throw unusable("invalid probabilities");
+  const options = new Set(Object.keys(question.type === "level" ? question.levels : question.options));
+  const probabilities = Object.fromEntries(Object.entries(raw).map(([key, weight]) => {
+    if (!options.has(key)) throw unusable("undeclared probability");
+    return [key, probability(weight)];
+  }));
+  const confidence = value.confidence === undefined ? {} : { confidence: probability(value.confidence) };
   if (question.type === "level") {
-    const level = answer.score;
-    if (typeof level !== "number" || !Number.isInteger(level) || level < 0 || level >= question.levels.length) throw unusable("no level");
+    // System One returns the probability-weighted mean of the zero-based levels.
+    const level = value.score;
+    if (typeof level !== "number" || !Number.isFinite(level) || level < 0 || level > question.levels.length - 1) throw unusable("no level");
     return { level, probabilities, ...confidence };
   }
-  return { choice: typeSafeChoice(question, answer), probabilities, ...confidence };
+  const choice = value.choice;
+  if (typeof choice !== "string" || !options.has(choice)) throw unusable("undeclared option");
+  return { choice, probabilities, ...confidence };
 }
 
 type AskInput = Parameters<JudgmentAsk>[0];
 type Asked = Awaited<ReturnType<JudgmentAsk>>;
 
-async function askText(home: string, target: JudgmentTarget, { questions, state, signal, recordUse, assertCurrent }: AskInput): Promise<Asked> {
+async function askText(home: string, target: JudgmentTarget, { questions, state, signal, recordUse, assertCurrent }: AskInput, origin?: HostTextObservationOrigin): Promise<Asked> {
   const generation = () => hostTextGeneration({ homeDirectory: home, ...(target.selection ? { selection: target.selection } : {}) });
   let model = target.option.model_id;
-  const result = await hostJudgment(home, generation)({ material: state, ...(signal ? { signal } : {}),
+  const result = await hostJudgment(home, generation, origin)({ material: state, ...(signal ? { signal } : {}),
     questions: Object.fromEntries(Object.entries(questions).map(([name, question]) => [name, textQuestion(question)])),
     beforeDispatch: modelDispatch(() => signal?.throwIfAborted(), () => recordUse?.()), ...(assertCurrent ? { assertDispatchCurrent: assertCurrent } : {}),
     onReceipt: receipt => { model = receipt.configuredModel; } });
@@ -106,6 +112,7 @@ async function askTypeSafe(home: string, target: JudgmentTarget, { questions, st
   current();
   const payload = isRecord(body) ? body : {}, given = isRecord(payload.answers) ? payload.answers : {};
   return { model: typeof payload.model === "string" && payload.model ? payload.model : target.option.model_id,
+    assertCurrent() { current(); },
     answers: Object.fromEntries(Object.entries(questions).filter(([name, question]) => !(question.type === "choice" && question.optional && given[name] === undefined))
       .map(([name, question]) => [name, typeSafeAnswer(question, given[name])])) };
 }
@@ -114,11 +121,14 @@ async function askTypeSafe(home: string, target: JudgmentTarget, { questions, st
 const keychainWords = (error: unknown): unknown => error instanceof KeychainUnavailableError
   ? new ActionError("actions.configuration_unavailable", error.message, { text_key: "workbench.model-provider-setup.error.keychain-stopped", cause: error }) : error;
 
-/** Asks whichever model judges now. The choice is read once for a question, so one call never mixes two models. */
-export const askJudgment = (home: string, resolveInference = resolvePrologueInference): JudgmentAsk => async input => {
+/**
+ * Asks whichever model judges now. The choice is read once for a question, so one call never mixes two models. `origin` is whose work a
+ * question asked outside every action is on the usage record.
+ */
+export const askJudgment = (home: string, resolveInference = resolvePrologueInference, origin?: HostTextObservationOrigin): JudgmentAsk => async input => {
   input.signal?.throwIfAborted();
   const { target } = readJudgmentTargets(home);
   if (!target) throw textModelRequired();
-  try { return await (target.typesafe ? askTypeSafe(home, target, input, resolveInference) : askText(home, target, input)); }
+  try { return await (target.typesafe ? askTypeSafe(home, target, input, resolveInference) : askText(home, target, input, origin)); }
   catch (error) { throw keychainWords(error); }
 };

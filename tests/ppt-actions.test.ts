@@ -22,7 +22,8 @@ import { setServiceSwitch } from "./fixtures/runtime-grants.js";
 import { pageText, pageTextScript } from "./fixtures/page-text.js";
 import { pageTextForPacks, pageTextScriptForPacks, shippedPagePack } from "./fixtures/page-text-packs.js";
 import type { HostCompleteText } from "@molis-ai/molis-work-service-models";
-import { installHostUiText, pluginPagesFor, type MolisWorkProjectRuntime } from "@molis-ai/molis-work-app-local-host";
+import { installHostUiText } from "@molis-ai/molis-work-app-local-host";
+import { pluginPagesFor, type MolisWorkProjectRuntime } from "@molis-ai/molis-work-app-local-host/testing";
 import { runWithLocale } from "@molis-ai/molis-work-host-base";
 
 /** The page's shared failure view, as the tests need it: it writes the failure's own words, as `show` does without an ID. */
@@ -70,8 +71,12 @@ test("PPT actions share records, typed slides, colors and export", async t => {
   // A project named in the input is dropped before the handler: the presentation is made in the caller's own project, which b cannot read.
   const claimed = (await f.bound.invoke(actions.create, { project_id: "b" } as never)).presentation;
   assert.equal((await invoke("get", { id: claimed.id })).presentation.id, claimed.id);
-  await invoke("delete", { id: claimed.id });
+  await f.bound.invoke(actions.delete, { id: claimed.id, discard_version: claimed.version });
+  await assert.rejects(f.bound.invoke(actions.get, { id: claimed.id }), { code: "ppt.not_found" });
+  const createdVersion = presentation.version;
   presentation = (await invoke("update", { id, slides, color_primary: "#B34D32", color_background: "#FCFCFB", color_text: "#292A2E" })).presentation;
+  await assert.rejects(f.bound.invoke(actions.delete, { id, discard_version: createdVersion }), { code: "ppt.conflict" });
+  assert.equal((await f.bound.invoke(actions.get, { id })).presentation.version, presentation.version);
   assert.deepEqual(presentation.slides.map(slideContent),slides); assert.equal(presentation.color_primary,"#b34d32");
   const originalVersion=presentation.version;
   for (const [patch,code] of [[{color_primary:"red"},"actions.input_invalid"],[{slides:[]},"actions.input_invalid"],[{slides:[{id:"same"},{id:"same"}]},"ppt.invalid"],[{slides:[{bullets:[3]}]},"actions.input_invalid"]] as const) {
@@ -540,7 +545,7 @@ test("113-6 PPT notifies the committed deck once and stays quiet on replays and 
   assert.deepEqual(notices.splice(0), [change(copy.subject.id, "Second")]);
 
   // The row is inserted before its receipt. A failing receipt must roll both back and publish nothing.
-  db.exec("CREATE UNIQUE INDEX one_copy_receipt ON presentation_copies ((1)) WHERE substr(request_id, 1, 5) = 'copy:'");
+  db.exec("CREATE UNIQUE INDEX one_copy_receipt ON idempotency_records ((1)) WHERE operation LIKE '%:copy'");
   await assert.rejects(bound.invoke(actions.placementPut, { ...input, request_id: "failing-copy" }), /UNIQUE constraint failed/u);
   assert.deepEqual((await bound.invoke(actions.list, {})).items.map(deck => deck.id).sort(), [deck.id, copy.subject.id, received.subject.id].sort());
   assert.deepEqual(notices, []);
@@ -787,7 +792,7 @@ test("F-plugins-rest-w2-13: a delayed PPT autosave after placement move does not
     scope: { signal: stop.signal, own: (fn: () => void) => { cleanups.push(fn); } },
     onRefresh: (fn: (event: RefreshEvent) => Promise<void> | void) => { deliverRefresh = fn; return () => { deliverRefresh = undefined; }; },
     actionAvailability: async () => ({ available: false, reason: "no model" }),
-    download: async () => {},
+    download: async () => true,
     confirmBox: async () => true,
   };
   (vm.runInContext(pageClientScript("ppt"), ctx) as (h: typeof host) => void)(host);
@@ -1092,7 +1097,7 @@ test("Wave 2C PPT: outline is concurrent; the dialog keeps invalid and cut repli
     scope: { signal: stop.signal, own: (fn: () => void) => stop.signal.addEventListener("abort", fn) },
     onRefresh: () => () => {},
     actionAvailability: async () => ({ available: true }),
-    download: async () => {},
+    download: async () => true,
     confirmBox: async (dialog: { querySelector(selector: string): { textContent: string | null } | null }, _ok: unknown, run?: () => Promise<unknown>) => {
       confirmCalls.push(dialog.querySelector("[data-confirm-text]")?.textContent ?? "");
       if (run) await run();
@@ -1197,7 +1202,7 @@ test("P1-72: molis-work:model-ready localizes availability via text_key and fall
       scope: { signal: stop.signal, own: (fn: () => void) => stop.signal.addEventListener("abort", fn) },
       onRefresh: () => () => {},
       actionAvailability: async () => availability,
-      download: async () => {},
+      download: async () => true,
       confirmBox: async () => true,
     };
     (vm.runInContext(pageClientScript("ppt"), ctx) as (h: typeof host) => void)(host);
@@ -1324,7 +1329,7 @@ test("P2-10 PPT: leaveDeck surfaces save failure note when user cancels discard 
     scope: { signal: stop.signal, own: (fn: () => void) => stop.signal.addEventListener("abort", fn) },
     onRefresh: () => () => {},
     actionAvailability: async () => ({ available: true }),
-    download: async () => {},
+    download: async () => true,
     confirmBox: async () => { confirmCalls += 1; return false; },
   };
   (vm.runInContext(pageClientScript("ppt"), ctx) as (h: typeof host) => void)(host);

@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
-import { ensureSystemAgentService, existingPartitionPluginHost } from "@molis-ai/molis-work-app-local-host";
+import { ensureSystemAgentService, existingPartitionPluginHost } from "@molis-ai/molis-work-app-local-host/testing";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, WORK_EXECUTOR_ROLES, workExecutorRoleOf, type ActionCallContext, type ActionDefinition, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { HostPluginCaller } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { PluginCharacterRef } from "@molis-ai/molis-work-contracts/modules/characters";
@@ -84,7 +84,7 @@ test("a plugin that declares nothing of its conversation keeps going in the same
   assert.ok(f.summaries.length > 0, "the window filled and was summed up");
   assert.equal(f.requests.length, parts + 1, "the round read on to its answer");
   assert.equal((await f.adapter.readSession(f.session)).runs.length, 1, "in the same round");
-  assert.deepEqual([view.frozen.compaction?.prompt_id, view.frozen.compaction?.above_tokens], ["compaction", 108_000], "the platform's own words, at nine tenths");
+  assert.deepEqual([view.frozen.compaction?.prompt_id, view.frozen.compaction?.above_tokens], ["compaction.page", 108_000], "the platform's own words, at nine tenths");
   assert.deepEqual(await f.host.compactConversation(f.session, owner.plugin_id, f.authority), { status: "compacted" }, "compacting on request works too");
 });
 
@@ -136,7 +136,7 @@ const pick: ActionDefinition<{ session: AgentSessionRef; character: PluginCharac
 function plainPlugin(agent: AgentManifest) {
   const prompts = [agentPrompt("helper", "Help with the notes."), agentPrompt("child-worker", "Look things up."), agentPrompt("reviewer", "Check every claim against its source.")];
   const definition: PluginDefinition = { manifest: { plugin_uuid: PLUGIN, name: "Plain notes", publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
-    permissions: [{ permission: "agent:run", reason: "Have the helper do one thing" }], capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
+    permissions: [{ permission: "agent:run", reason: "Have the helper do one thing" }, { permission: "workspace:read", reason: "Work in the project's folder" }], capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
     actions: [talk, press, pick, errand, stands], prompts: declarationsOf(prompts), agent }, prompt_bodies: bodiesOf(prompts),
     async start(context) {
       return { actions: [{ ...talk, async handle(_caller, input) {

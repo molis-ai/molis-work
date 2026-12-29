@@ -8,17 +8,10 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createServer } from "node:http";
 import nodeTest from "node:test";
-import { createLocalWebAssets, htmlLang, pluginPackageText } from "@molis-ai/molis-work-app-local-host";
+import { createLocalWebAssets, htmlLang, pluginPackageText } from "@molis-ai/molis-work-app-local-host/testing";
 import { readText, runWithLocale, runWithRegisteredText } from "@molis-ai/molis-work-host-base";
-import {
-  pluginFrameServedStylesheet,
-  pluginOnDemandStylesheet,
-  pluginSurfaceClients,
-  renderCharacters,
-  pluginWorkbenchPacks,
-  renderPlatformFrameSurface, renderPluginFrameSurface,
-  type PlatformFramePack,
-} from "@molis-ai/molis-work-app-workbench";
+import { pluginFrameServedStylesheet, pluginWorkbenchPacks, renderPluginFrameSurface } from "@molis-ai/molis-work-app-workbench";
+import { pluginOnDemandStylesheet, pluginSurfaceClients, renderCharacters, renderPlatformFrameSurface, type PlatformFramePack } from "@molis-ai/molis-work-app-workbench/testing";
 import { parseConditionFrame, renderMolisWorkConditionsSpecimen } from "@molis-ai/molis-work-app-workbench/board";
 import { renderMolisWorkPluginBaseStylesheet, renderMolisWorkSettingsStylesheet, renderMolisWorkWorkbenchStylesheet } from "./workbench-renderer-fixture.js";
 import { sanitizePluginFrameStyleFeatures } from "@molis-ai/molis-work-contracts/platform/ui";
@@ -346,7 +339,7 @@ test("102-1 PEQ plugin-base stylesheet ships all core SDK primitives and plugin-
   for (const sheet of [base, renderMolisWorkWorkbenchStylesheet()]) {
     assert.match(sheet, /html\[data-resolved-theme="dark"\] \.mw-select \{\s*background-repeat: no-repeat;\s*background-position: right 8px center;\s*background-size: 14px 14px;/, "102-1: dark .mw-select must explicitly restore chevron repeat/position/size");
   }
-  assert.match(base, /body\.immersive-workbench \.mw-select-picker__trigger:focus-visible \{[^}]*border-color: var\(--accent\)/, "102-1: select-picker focus ring must keep (0,3,1) specificity over plugin field borders");
+  assert.match(base, /body\.immersive-workbench \.mw-select-picker__trigger:focus-visible \{[^}]*border-color: var\(--control-ring\)/, "102-1: select-picker focus ring must keep (0,3,1) specificity over plugin field borders");
   assert.match(base, /\.plugin-stage-detail-bar \{[\s\S]*?> span \{ flex: none;/, "102-1: detail-bar > span must stay (0,1,1) so span[data-placement-slot] (0,2,1) can shrink at 390px");
 });
 
@@ -377,11 +370,11 @@ test("91B-0a plugin frames, the workbench and the catalog each get one pair of d
   assert.ok(!RESTING_STATE_STYLES.includes("--amber"), "resting-state rules must preserve --amber strength");
 });
 
-test("Ruling A4 P1-12 opt-in notices, charts, composition, and resting-state style_features serve identical CSS to external & builtin frames while plugin-base stays <84 KB and free of .mw-catalog*", async () => {
+test("Ruling A4 P1-12 opt-in notices, charts, composition, and resting-state style_features serve identical CSS to external & builtin frames while plugin-base stays <86 KB and free of .mw-catalog*", async () => {
   const optIn = ["notices", "charts", "composition", "resting-state"] as const;
   assert.deepEqual(sanitizePluginFrameStyleFeatures([...optIn, "notices"]), [...optIn]);
 
-  // 1. Base plugin iframe CSS stays free of dev .mw-catalog* rules (as do PRIMITIVE_STYLES / PRIMITIVE_PLUGIN_STYLES) and <84 KB minified when served.
+  // 1. Base plugin iframe CSS stays free of dev .mw-catalog* rules (as do PRIMITIVE_STYLES / PRIMITIVE_PLUGIN_STYLES) and <86 KB minified when served.
   const baseRaw = renderMolisWorkPluginBaseStylesheet();
   assert.doesNotMatch(baseRaw, /\.mw-catalog/u, "plugin-base must never ship dev .mw-catalog* CSS");
   assert.doesNotMatch(PRIMITIVE_STYLES, /\.mw-catalog/u, "PRIMITIVE_STYLES must not ship dev .mw-catalog* CSS");
@@ -410,9 +403,9 @@ test("Ruling A4 P1-12 opt-in notices, charts, composition, and resting-state sty
     const servedBaseRes = await fetch(`${origin}/assets/molis-work-plugin-base.css`);
     assert.equal(servedBaseRes.status, 200);
     const servedBase = await servedBaseRes.text();
-    // 82 KB since 91B-1: decision 63's scroll seam under a list page's bar is served to every plugin page (about 0.8 KB). 84 KB since 134-5: so are the styles of the tooltip whose client every frame runs (about 0.9 KB).
+    // 82 KB since 91B-1: decision 63's scroll seam under a list page's bar is served to every plugin page (about 0.8 KB). 84 KB since 134-5: so are the styles of the tooltip whose client every frame runs (about 0.9 KB). 86 KB since #4380 and #4291: every stage's bar can offer to give up what was just made (about 0.2 KB), and every page keeps its column on the window's axis (about 1.1 KB).
     assert.match(servedBase, /\.craft-tip\{position:fixed/, "the tooltip every frame's client draws is styled in it: unstyled, its words make the page longer");
-    assert.ok(Buffer.byteLength(servedBase, "utf8") < 84_000, `served minified plugin-base must stay <84 KB (got ${Buffer.byteLength(servedBase, "utf8")} bytes)`);
+    assert.ok(Buffer.byteLength(servedBase, "utf8") < 86_000, `served minified plugin-base must stay <86 KB (got ${Buffer.byteLength(servedBase, "utf8")} bytes)`);
     assert.doesNotMatch(servedBase, /\.mw-catalog/u, "served plugin-base has zero .mw-catalog* rules");
 
     // 2. Every new opt-in feature sheet is served at /assets/molis-work-plugins/feature-<name>.css with zero undefined CSS custom properties.
@@ -449,11 +442,14 @@ test("Ruling A4 P1-12 opt-in notices, charts, composition, and resting-state sty
       assert.ok(servedSheets.get("charts")!.includes(`.${cls}`), `feature-charts.css styles .${cls}`);
     }
 
-    const compositionMarkup = renderPageHead({ title: "Work", count: "3", actions: "<button>New</button>" })
-      + renderAgentDot({ working: true })
+    // A front page's head is every plugin's, so it is in the sheet each frame gets.
+    const headMarkup = renderPageHead({ title: "Work", count: "3", search: { label: "Find", attrs: {} }, actions: "<button>New</button>", more: { id: "more", help: true }, views: "<nav></nav>" });
+    for (const cls of new Set([...headMarkup.matchAll(/class="([^"]+)"/gu)].flatMap(m => m[1]!.split(/\s+/u)).filter(c => c.startsWith("mw-page-head")))) assert.ok(baseRaw.includes(`.${cls}`), `plugin-base.css styles .${cls}`);
+
+    const compositionMarkup = renderAgentDot({ working: true })
       + renderRails({ label: "Items", groups: [{ label: "Waiting", tone: "waiting", count: 1, rows: [{ state: "running", name: "Task", fact: "step 1", agent: "working", progress: 0.5, end: "10:00", soon: true }, { state: "answer", name: "Review", lead: { note: "Approve", action: "<button>OK</button>" } }] }] })
       + renderWell({ label: "Prefs", rows: [{ name: "Theme", value: "Auto" }] });
-    for (const cls of new Set([...compositionMarkup.matchAll(/class="([^"]+)"/gu)].flatMap(m => m[1]!.split(/\s+/u)).filter(c => /^mw-(?:page-head|agent-dot|rails|lead-row|well)/u.test(c)))) {
+    for (const cls of new Set([...compositionMarkup.matchAll(/class="([^"]+)"/gu)].flatMap(m => m[1]!.split(/\s+/u)).filter(c => /^mw-(?:agent-dot|rails|lead-row|well)/u.test(c)))) {
       assert.ok(servedSheets.get("composition")!.includes(`.${cls}`), `feature-composition.css styles .${cls}`);
     }
 

@@ -1,9 +1,8 @@
-import { type AssistantPendingReview, type AssistantSavedText, type AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
-import { readReviewWords } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { type AssistantPendingReview, type AssistantSavedText, type AssistantWorkView, type AssistantReviewDisplay, type AssistantReviewField, type FormattedReviewField } from "@molis-ai/molis-work-contracts/services/assistant";
+import { readReviewWords, type AgentReviewRemember, refusedAsUnreadable, type AgentReviewWords } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { OwnedTextRef, UiSayTool } from "@molis-ai/molis-work-contracts/platform/ui";
-import { citationHtml, citationOf, escapeHtml, type Citation } from "@molis-ai/molis-work-plugin-sdk/ui";
-import type { AssistantReviewDisplay, AssistantReviewField, AssistantReviewWords, FormattedReviewField } from "@molis-ai/molis-work-ui-host";
-import { refusedAsUnreadable, renderFullChange, renderOpens } from "./agent-review-diff.js";
+import { citationHtml, citationOf, escapeHtml, textArgs, type Citation } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { renderFullChange, renderOpens } from "./agent-review-diff.js";
 
 export interface AssistantTextPorts {
   say(key: string, args?: Record<string, string | number>): string;
@@ -274,7 +273,7 @@ const escaped = (original: string) => escapeHtml(original).replaceAll("\r", "&#1
 /** The page holds only the platform's dictionary. A plugin's word stays as the Host read it: read again there, it would fall back to English. */
 const fixedWord = (ref: OwnedTextRef, words: string) => '<span' + ("key" in ref && ref.owner === "workbench" ? ' data-assistant-review-copy="' + escaped(JSON.stringify(ref)) + '"' : "") + ' translate="no">' + escaped(words) + '</span>';
 
-type FieldParts = { readonly copy: (words: AssistantReviewWords) => string; readonly say: (key: string) => string; readonly ports: AssistantTextPorts };
+type FieldParts = { readonly copy: (words: AgentReviewWords) => string; readonly say: (key: string) => string; readonly ports: AssistantTextPorts };
 const fieldParts = (ports: AssistantTextPorts, read: UiSayTool["text"]): FieldParts => ({ ports,
   copy: words => words.map(word => typeof word === "string" ? '<span translate="no">' + escaped(word) + '</span>' : fixedWord(word, read(word))).join(""),
   say: key => fixedWord({ owner: "workbench", key }, ports.say(key)) });
@@ -297,6 +296,12 @@ const codeFieldsHtml = (fields: readonly AssistantReviewField[], { copy, say, po
 const reviewFields = (review: Pick<AssistantPendingReview, "fields">): readonly AssistantReviewField[] =>
   review.fields.map(field => field.format ? { label: [field.label], value: field.value, format: field.format } : { label: [field.label], value: [field.value] });
 
+/** Which sub-task asks, above a card shown in the conversation that handed it out. `by`: the role or the plugin that does it; without one, the Assistant itself. */
+export function renderAssistantAskedFromHtml({ work_id, title, by }: { work_id: string; title: string; by?: string }, read: UiSayTool["text"]): string {
+  const word = by === undefined ? { owner: "workbench", key: "workbench.assistant-review.part-asks", args: textArgs({ title }) } : { owner: "workbench", key: "workbench.assistant-review.part-asks-by", args: textArgs({ title, by }) };
+  return `<p class="assistant-muted" data-assistant-asked-from="${escaped(work_id)}">${fixedWord(word, read(word))}</p>`;
+}
+
 /** A write that left and whose answer never came: what it was, and the person's one word on whether it happened. */
 export function renderAssistantUnsettledHtml(write: NonNullable<AssistantWorkView["unsettled_writes"]>[number], ports: AssistantTextPorts, read: UiSayTool["text"], display?: AssistantReviewDisplay): string {
   const parts = fieldParts(ports, read), { copy, say } = parts, fields = display?.fields ?? reviewFields(write);
@@ -306,19 +311,24 @@ export function renderAssistantUnsettledHtml(write: NonNullable<AssistantWorkVie
     + `<div class="assistant-card-actions">${answer("happened", "workbench.agent-review.happened")}${answer("not-happened", "workbench.agent-review.did-not-happen")}</div>`;
 }
 
+const keptWord = ({ hand_over, kind }: AssistantPendingReview, how: AgentReviewRemember) => hand_over ? "workbench.agent-review.hand-always"
+  : how === "files" ? "workbench.agent-review.deck-always-files" : kind === "command" ? "workbench.agent-review.deck-always" : "workbench.assistant-review.allow-remember-tool";
+
 /** The review owns the exact source words and the display role of each field. The browser only retitles fixed spans. */
 export function renderAssistantReviewHtml(review: AssistantPendingReview, ports: AssistantTextPorts, read: UiSayTool["text"], display?: AssistantReviewDisplay): string {
   const parts = fieldParts(ports, read), { copy, say } = parts;
-  const { approve, reject } = review.decisions;
+  const { approve, reject, keep = [] } = review.decisions;
+  // Which files the last choice covers stands with the hint, which is drawn again as the choices change.
+  const others = keep.includes("files") && review.same_files ? `<br>${say("workbench.agent-review.deck-always-files")}<br>${copy([{ owner: "workbench", key: "workbench.agent-review.deck-always-files-desc", args: textArgs({ directory: review.same_files.directory, suffix: review.same_files.suffix }) }])}` : "";
   // The page swaps this line when the decisions change (browser/assistant/review.ts), so it is always there, empty when the card already says why.
-  const hint = (offered: string) => refusedAsUnreadable(approve) ? `<p class="assistant-card-hint" hidden></p>` : `<p class="assistant-card-hint">${approve.available ? say(offered) : fixedWord(approve.reason, read(approve.reason))}</p>`;
+  const hint = (offered: string) => refusedAsUnreadable(approve) ? `<p class="assistant-card-hint" hidden></p>` : `<p class="assistant-card-hint">${approve.available ? say(offered) + others : fixedWord(approve.reason, read(approve.reason))}</p>`;
   // 「每步先问我」 (PWA-156): nothing is held but the step itself, so it asks to go on, not to run something.
   if (review.kind === "step-continuation") return `<div class="assistant-card-head"><span class="assistant-card-kicker is-attention"><span class="assistant-state-ring" data-mw-state="approval" aria-hidden="true"></span>${say("workbench.assistant-review.step-asks")}</span></div><p class="assistant-card-title">${copy([review.summary])}</p>`
     + review.fields.map(field => `<p class="assistant-muted">${copy([field.value])}</p>`).join("")
-    + `<div class="assistant-card-actions">${approve.available ? `<button class="mw-btn mw-btn--primary mw-btn--sm" type="button" data-assistant-decision="approve">${say("workbench.assistant-review.step-go-on")}</button>` : ""}${reject.available ? `<button class="mw-btn mw-btn--secondary mw-btn--sm" type="button" data-assistant-decision="reject">${say("workbench.assistant-review.step-not-now")}</button>` : ""}</div>${hint("workbench.agent-review.step-continue-hint")}`;
+    + `<div class="assistant-card-actions">${approve.available ? `<button class="mw-btn mw-btn--primary mw-btn--sm" type="button" data-assistant-decision="approve">${say("workbench.assistant-review.step-go-on")}</button>` : ""}${reject.available ? `<button class="mw-btn mw-btn--secondary mw-btn--sm" type="button" data-assistant-decision="reject">${say("workbench.assistant-review.step-not-now")}</button>` : ""}${approve.available && keep.includes("conversation") ? `<button class="mw-btn mw-btn--ghost mw-btn--sm" type="button" data-assistant-decision="approve" data-assistant-remember="conversation">${say("workbench.agent-review.step-no-more")}</button>` : ""}</div>${hint(keep.includes("conversation") ? "workbench.agent-review.step-choose-hint" : "workbench.agent-review.step-continue-hint")}`;
   const { hand_over: handing } = review, [kind, kindIcon] = handing ? HAND_OVER_KIND : REVIEW_KIND[review.kind];
   const fields = display?.fields ?? reviewFields(review);
-  let html = `<div class="assistant-card-head"><span class="assistant-card-kicker is-attention"><span class="assistant-state-ring" data-mw-state="approval" aria-hidden="true"></span>${say("workbench.assistant-review.confirm-before-running")}</span><span class="assistant-card-badge"><span data-assistant-review-glyph="${kindIcon}"></span>${say(kind)}</span></div><p class="assistant-card-title">${copy(display?.summary ?? [review.summary])}</p>`;
+  let html = `<div class="assistant-card-head"><span class="assistant-card-kicker is-attention"><span class="assistant-state-ring" data-mw-state="approval" aria-hidden="true"></span>${say("common.run-state.needs-decision")}</span><span class="assistant-card-badge"><span data-assistant-review-glyph="${kindIcon}"></span>${say(kind)}</span></div><p class="assistant-card-title">${copy(display?.summary ?? [review.summary])}</p>`;
   html += plainFieldsHtml(fields, parts);
   if (handing?.folders && approve.available) html += `<label class="mw-field"><span class="mw-field__label">${say("workbench.assistant-review.field.hand-folder")}</span><select class="mw-select" data-assistant-folder translate="no">${handing.folders.items.map(({ workspace_id, name }) => `<option value="${escaped(workspace_id)}"${workspace_id === handing.folders!.chosen ? " selected" : ""}>${escaped(name)}</option>`).join("")}</select></label>`;
   const pages = review.kind === "text-edit" ? fields.flatMap(field => field.format === "diff" ? [{ label: readReviewWords(field.label, read), value: field.value }] : []) : [];
@@ -328,8 +338,8 @@ export function renderAssistantReviewHtml(review: AssistantPendingReview, ports:
   }
   html += codeFieldsHtml(fields, parts, pages.length > 0);
   const choices = (approve.available ? `<button class="mw-btn mw-btn--primary mw-btn--sm" type="button" data-assistant-decision="approve">${say(handing ? "workbench.agent-review.hand-once" : "workbench.assistant-review.allow-run")}</button>` : "")
-    + (review.remember_tool && approve.available ? `<button class="mw-btn mw-btn--secondary mw-btn--sm" type="button" data-assistant-decision="approve" data-assistant-remember>${say(handing ? "workbench.agent-review.hand-always" : "workbench.assistant-review.allow-remember-tool")}</button>` : "")
+    + (approve.available ? keep.map(how => `<button class="mw-btn mw-btn--secondary mw-btn--sm" type="button" data-assistant-decision="approve" data-assistant-remember="${how}">${say(keptWord(review, how))}</button>`).join("") : "")
     + (reject.available ? `<button class="mw-btn mw-btn--secondary mw-btn--sm" type="button" data-assistant-decision="reject">${say(handing ? "workbench.agent-review.hand-no" : "workbench.agent-review.reject")}</button>` : "")
     + (review.permission_available && approve.available ? `<button class="mw-btn mw-btn--ghost mw-btn--sm" type="button" data-assistant-permission-open="${escaped(review.review_id)}">${say("workbench.authorization.choose")}</button>` : "");
-  return html + `<div class="assistant-card-actions">${choices}</div>${hint(!handing ? "workbench.assistant-review.decision-hint" : review.remember_tool ? "workbench.assistant-review.hand-over-hint" : "workbench.assistant-review.hand-over-folder-hint")}`;
+  return html + `<div class="assistant-card-actions">${choices}</div>${hint(!handing ? "workbench.assistant-review.decision-hint" : keep.length ? "workbench.assistant-review.hand-over-hint" : "workbench.assistant-review.hand-over-folder-hint")}`;
 }

@@ -1,6 +1,6 @@
 import { ActionError, requireSynchronous, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding, type ActionLocale, type HostOfferedOriginalInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginActionClient, PluginJobControl, PluginRouteBinding, PluginRouteRequest, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { pageCaller, bindOwnerPluginAction } from "@molis-ai/molis-work-plugin-sdk";
+import { pageCaller, bindOwnerPluginAction, isRecord, errorCode } from "@molis-ai/molis-work-plugin-sdk";
 import { displayCatalog } from "./skills.js";
 import { codingInteractionData } from "./interaction-data.js";
 import { codingRouteActions } from "./route-actions.js";
@@ -116,7 +116,7 @@ export function codingRouteEntry(context: PluginStartContext, execution: CodingE
 // Merged from route-selections.ts
 /** What Coding's routes read from a request and from the session's saved choices, checked before it reaches the Host. */
 export function bodyOf(request: PluginRouteRequest): Record<string, unknown> {
-  if (!request.body || typeof request.body !== "object" || Array.isArray(request.body)) return {};
+  if (!isRecord(request.body)) return {};
   return request.body as Record<string, unknown>;
 }
 const token = (value: unknown): value is string => typeof value === "string" && value.length > 0 && value.length <= 256;
@@ -140,7 +140,7 @@ export function savedSkills(context: PluginStartContext, id: string): SkillSelec
   return typeof value === "string" ? skillSelection(JSON.parse(value)) : [];
 }
 /**
- * A round's Skills (specs/capability-pack/contract-design.md §2.3): what the delegating round hands over, then the session's own choice,
+ * A round's Skills (specs/archive/capability-pack/contract-design.md §2.3): what the delegating round hands over, then the session's own choice,
  * each whole reference once. Neither replaces the other; more than the limit is refused where the round starts (`skillSelection`).
  */
 export function mergedSkills(delegated: readonly SkillSelection[], saved: readonly SkillSelection[]): SkillSelection[] {
@@ -163,7 +163,7 @@ export function mcpSources(value: unknown): AgentMcpSourceRef[] {
 }
 /** A capability this host does not offer reads as nothing chosen; any other failure is still a failure. */
 export const unlessMissing = <T>(call: Promise<T>, fallback: T): Promise<T> =>
-  call.catch((error: unknown) => { if ((error as { code?: unknown })?.code === "actions.dependency_missing") return fallback; throw error; });
+  call.catch((error: unknown) => { if (errorCode(error) === "actions.dependency_missing") return fallback; throw error; });
 
 // Merged from project-folders.ts
 /** The project's folders and whether its rounds read the default directory's instruction files, in one read (`projects.directories.get@1`). */

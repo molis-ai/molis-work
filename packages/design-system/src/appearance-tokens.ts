@@ -1,6 +1,6 @@
 import type { UiDefinitionRef, UiResourceRegistry, UiTokenValue } from "@molis-ai/molis-work-contracts/platform/ui";
 import { fontTokenDeclarations, skinTokenDeclarations, type UiResolvedFont, type UiResolvedSkin } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { BASELINE_FONT, BASELINE_SPEC } from "./baseline.js";
+import { BASELINE_FONT, BASELINE_SKIN, BASELINE_SPEC } from "./baseline.js";
 
 const scope = (axis: "skin" | "font" | "mono", ref: UiDefinitionRef): string => `[data-ui-${axis}="${ref.id}@${ref.revision}"]`;
 const rootDark = ':root[data-resolved-theme="dark"]';
@@ -28,13 +28,52 @@ function workLineShadows(skin: UiResolvedSkin, theme: "light" | "dark"): string 
   return skinTokenDeclarations({ ...skin, roles, [theme]: shadows }, { theme });
 }
 
+// The terminal preference can be opposite to the page. Resolve only the colors xterm
+// uses, on its own surface, so a pin cannot recolor plain text or surrounding controls.
+const ansiRoles = ["red", "green", "yellow", "blue", "purple", "cyan"].flatMap(name => ["hue-" + name, "hue-" + name + "-fill"]);
+const terminalRoles = roles.filter(role => role.varies_by === "terminal").map(role => role.name);
+function pinnedTerminals(skin: UiResolvedSkin, root: string) {
+  return (["light", "dark"] as const).map(theme => {
+    const declarations = skinTokenDeclarations(skin, { theme, terminal: theme, names: [...terminalRoles, ...ansiRoles] });
+    return root + '[data-terminal-theme="' + theme + '"] [data-terminal-surface]{' + compactDecls(declarations) + '}';
+  }).join("");
+}
+
+const darkScope = (target: string) => `${target}[data-resolved-theme="dark"], ${rootDark} ${target}:not([data-resolved-theme="light"])`;
+
 /** One set of inherited tokens for the page and each isolated proof or recovery surface. */
 export function renderSkinScope(skin: UiResolvedSkin, baseline = false): string {
   const target = scope("skin", skin.ref);
   return `
+  ${baseline ? "" : pinnedTerminals(skin, ":root" + target)}
   ${baseline ? ":root, " : ""}${target} { color-scheme: light; ${skinTokenDeclarations(skin, { theme: "light", terminal: baseline ? "unset" : undefined, names: skinTokens })} ${skinAliases} ${workLineShadows(skin, "light")} }
-  ${baseline ? `${rootDark}, ` : ""}${target}[data-resolved-theme="dark"], ${rootDark} ${target}:not([data-resolved-theme="light"]) { color-scheme: dark; ${skinTokenDeclarations(skin, { theme: "dark", names: themeTokens })} ${workLineShadows(skin, "dark")} }
+  ${baseline ? `${rootDark}, ` : ""}${darkScope(target)} { color-scheme: dark; ${skinTokenDeclarations(skin, { theme: "dark", names: themeTokens })} ${workLineShadows(skin, "dark")} }
   `;
+}
+
+/** The optional skins share a sheet. Group identical roles without changing selector
+ * specificity. Emit every light override before dark, including for nested previews. */
+export function renderSkinScopes(skins: readonly UiResolvedSkin[]): string {
+  const first = skins[0];
+  if (!first) return "";
+  const targets = skins.map(skin => scope("skin", skin.ref));
+  const rules = skins.map((skin, i) => pinnedTerminals(skin, ":root" + targets[i]));
+  for (const theme of ["light", "dark"] as const) {
+    const selectors = theme === "dark" ? targets.map(darkScope) : targets;
+    const common: string[] = [], own: string[] = [];
+    for (const name of theme === "dark" ? themeTokens : skinTokens) {
+      const value = (skin: UiResolvedSkin) => JSON.stringify(skin[theme][name] ?? skin.shared[name]);
+      const initial = value(first);
+      (skins.every(skin => value(skin) === initial) ? common : own).push(name);
+    }
+    const shared = skinTokenDeclarations(first, { theme, names: common });
+    rules.push(`${selectors.join(", ")} { color-scheme: ${theme}; ${shared} ${theme === "light" ? skinAliases : ""} }`);
+    skins.forEach((skin, i) => {
+      const overrides = skinTokenDeclarations(skin, { theme, names: own });
+      rules.push(`${selectors[i]} { ${overrides} ${workLineShadows(skin, theme)} }`);
+    });
+  }
+  return rules.join("\n");
 }
 
 const JA_SANS = '"Hiragino Sans", "Hiragino Kaku Gothic ProN", "Yu Gothic UI", "Yu Gothic", "Meiryo", "Noto Sans JP"';
@@ -129,3 +168,6 @@ export function renderRootFontFaces(font: UiResolvedFont, registry: UiResourceRe
 export function compactTokenDeclarations(declarations: string): string {
   return compactDecls(declarations);
 }
+
+/** Bundled with xterm, so pages without a terminal never load the independent ANSI palette. */
+export const TERMINAL_SURFACE_STYLES = pinnedTerminals(BASELINE_SKIN, ":root");

@@ -10,7 +10,8 @@ import { WORKFLOWS_ACTION_PERMISSIONS, WORKFLOWS_PLUGIN_ID, workflowsActions as 
 import { workflowChoices } from "./fixtures/workflows-actions.js";
 import { inboxActions, INBOX_ACTION_PERMISSIONS } from "@molis-ai/molis-work-plugin-inbox";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { MolisWorkLocalHost, molisWorkHostProjectReference, recordProjectEnabledConsentAtHome } from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { molisWorkHostProjectReference, recordProjectEnabledConsentAtHome } from "@molis-ai/molis-work-app-local-host/testing";
 import { actionUsageActions, type ActionUsagesResult } from "../apps/local-host/dist/action-words.js";
 import { serveTestHost } from "./fixtures/test-home.js";
 
@@ -58,7 +59,7 @@ test("where a capability is used comes from each owner of saved references: work
     const grant = usages.find(usage => usage.title === "MCP 客户端「client-x」")!;
     assert.equal(grant.enabled, true);
     assert.equal(grant.href, `/settings/runtimes?client=client-x&project=${project.project_id}`);
-    assert.ok(usages.some(usage => usage.title === "内置 AI（Prologue）" && usage.enabled), "the built-in Agent's grant is a saved reference too");
+    assert.ok(usages.some(usage => usage.title === "内置 AI" && usage.enabled), "the built-in Agent's grant is a saved reference too");
     assert.ok(usages.every(usage => usage.source.provider_id && usage.usage_id));
 
     assert.deepEqual((await usagesOf({ ...target, capability_id: inboxActions.list.capability_id })).usages, []);
@@ -71,7 +72,7 @@ test("where a capability is used comes from each owner of saved references: work
 
     // Deleting the workflow removes its usage; the others stay.
     await actions.invoke(w.delete, { id: workflow.workflow_id });
-    assert.deepEqual((await usagesOf()).usages.map(usage => usage.title).sort(), ["MCP 客户端「client-x」", "内置 AI（Prologue）", 'Role "收尾员"'].sort());
+    assert.deepEqual((await usagesOf()).usages.map(usage => usage.title).sort(), ["MCP 客户端「client-x」", "内置 AI", 'Role "收尾员"'].sort());
   } finally {
     await served.close();
     await host.close();

@@ -1,4 +1,4 @@
-import { ITEM_ROW_STYLES, PRESENTATION_FORM_STYLES } from "@molis-ai/molis-work-design-system";
+import { CHART_STYLES, ITEM_ROW_STYLES, PRESENTATION_FORM_STYLES } from "@molis-ai/molis-work-design-system";
 import { FIRST_PAGE_STYLES } from "@molis-ai/molis-work-plugin-sdk/ui";
 export { PACKAGE_INSTALL_AREA_STYLES } from "./package-install-area.js";
 
@@ -21,7 +21,7 @@ export const PLATFORM_AREA_STYLES = /* @__PURE__ */ (() => {
 [data-framed-area-cramped]{position:absolute;inset:0;box-sizing:border-box;display:grid;place-items:center;margin:0;padding:12px 14px;border-radius:var(--r-card);background:var(--surface-soft);box-shadow:inset 0 0 0 1px var(--line);color:var(--muted);font-size:12px;line-height:18px;text-align:center;overflow:hidden}
 [data-framed-area-cramped][hidden]{display:none}
 .mw-platform-area__head{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;min-width:0}
-.mw-platform-area__kicker{display:inline-flex;align-items:center;gap:6px;flex:none;height:22px;padding:0 8px 0 6px;border-radius:var(--r-tag);background:var(--accent-soft);color:var(--accent);font-size:11px;font-weight:var(--weight-control,560);white-space:nowrap}
+.mw-platform-area__kicker{display:inline-flex;align-items:center;gap:6px;flex:none;height:22px;padding:0 8px 0 6px;border-radius:var(--r-tag);background:var(--accent-soft);color:var(--accent-strong);font-size:11px;font-weight:var(--weight-control,560);white-space:nowrap}
 .mw-platform-area__kicker svg{width:13px;height:13px;flex:none}
 .mw-platform-area__owner{flex:1 1 0;min-width:0;overflow:hidden;color:var(--muted);font-size:12px;text-overflow:ellipsis;white-space:nowrap}
 .mw-platform-area__lead{flex:1 0 100%;margin:0;overflow:hidden;color:var(--muted);font-size:12px;line-height:18px;text-overflow:ellipsis;white-space:nowrap}
@@ -60,7 +60,7 @@ export const SEND_AREA_STYLES = `
 .send-area__row.is-one-of{grid-template-columns:minmax(0,1fr);gap:4px}.send-area__row.is-one-of>:first-child{padding-top:0}
 body .send-area .send-area__row :is(input,textarea){box-sizing:border-box;width:100%;min-width:0;margin:0}
 body .send-area .send-area__row textarea{min-height:40px;padding-block:7px;line-height:1.7;resize:none;overflow:hidden}
-.send-area__row.is-list{align-items:start;grid-template-columns:6em minmax(0,1fr);line-height:1.6}.send-area__row.is-list>ul{display:grid;gap:4px;margin:0;padding:0;list-style:none;overflow-wrap:anywhere}.send-area__row.is-list em{margin-left:6px;padding:2px 6px;border-radius:6px;background:var(--accent-soft);color:var(--accent);font-size:12px;font-style:normal;font-weight:600;white-space:nowrap}.send-area__row.is-list small{display:block;color:var(--muted);font-size:12px;line-height:18px}
+.send-area__row.is-list{align-items:start;grid-template-columns:6em minmax(0,1fr);line-height:1.6}.send-area__row.is-list>ul{display:grid;gap:4px;margin:0;padding:0;list-style:none;overflow-wrap:anywhere}.send-area__row.is-list em{margin-left:6px;padding:2px 6px;border-radius:6px;background:var(--accent-soft);color:var(--accent-strong);font-size:12px;font-style:normal;font-weight:600;white-space:nowrap}.send-area__row.is-list small{display:block;color:var(--muted);font-size:12px;line-height:18px}
 .send-area__row>output{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.7}
 .send-area__facts{display:flex;flex-wrap:wrap;gap:2px 16px;margin:0;color:var(--muted);font-size:12px;line-height:18px;overflow-wrap:anywhere}.send-area__facts output{color:var(--ink-soft)}
 .send-area__foot{display:grid;gap:10px;min-width:0}
@@ -80,7 +80,7 @@ export const CONNECTION_NEED_AREA_STYLES = `
 .connection-need-area .mw-field{display:grid;gap:4px;margin:0}
 .connection-need-area__key{display:flex;align-items:end;gap:8px}.connection-need-area__key>.mw-field{flex:1;min-width:0}
 .connection-need-area__accounts{display:grid;gap:4px}.connection-need-area__accounts .mw-choice{min-width:0;min-height:40px;text-align:left}.connection-need-area__accounts .mw-choice__label{white-space:normal;overflow-wrap:anywhere}
-.connection-need-area__scope,.connection-need-area__hint{margin:0;color:var(--muted);font-size:12px;line-height:18px;overflow-wrap:anywhere}
+.connection-need-area__scope{margin:0;color:var(--muted);font-size:12px;line-height:18px;overflow-wrap:anywhere}
 .mw-platform-area__head>.connection-need-area__scope{flex:1 0 100%;min-width:0}
 .connection-need-area__more{display:flex;justify-content:flex-start;min-width:0}
 .connection-need-area__note{margin:0;color:var(--muted);font-size:12px;line-height:18px}.connection-need-area__note:empty{display:none}
@@ -104,9 +104,9 @@ export const LETTER_AREA_STYLES = `
 body .letter-area.mw-platform-area .letter-area__field:is(input,textarea){box-sizing:border-box;display:block;width:100%;min-width:0;margin:0;padding:0;border:0;outline:0;border-radius:0;background:transparent;box-shadow:none;color:var(--ink);font:inherit;font-size:15px;line-height:24px}
 .letter-area .letter-area__field::placeholder{color:var(--muted);font-weight:400}
 .letter-area__head{display:flex;align-items:flex-start;gap:8px;min-width:0;min-height:28px;line-height:24px;color:var(--muted);font-size:13px}.letter-area__head>label{flex:none}
-.letter-area__head:focus-within{box-shadow:0 1px 0 var(--accent)}
+.letter-area__head:focus-within{box-shadow:0 1px 0 var(--control-ring)}
 .letter-area__body{display:grid;grid-template-rows:auto minmax(72px,1fr);gap:2px;min-height:0;overflow:auto;overscroll-behavior:contain;padding:8px 12px;border-radius:var(--r-card);background:var(--paper);box-shadow:inset 0 0 0 1px var(--line)}
-.letter-area__body:focus-within{box-shadow:inset 0 0 0 1px var(--accent)}
+.letter-area__body:focus-within{box-shadow:inset 0 0 0 1px var(--control-ring)}
 .letter-area .letter-area__subject{font-weight:500}
 body .letter-area.mw-platform-area .letter-area__text:is(textarea){height:100%;min-height:72px;resize:none;line-height:1.75}
 .letter-area__foot{display:grid;gap:6px;min-width:0}
@@ -149,7 +149,7 @@ export const PLACEMENT_SLOT_STYLES = /* @__PURE__ */ (() => `
     svg { width: 13px; height: 13px; }
     &:hover { background: var(--nav-hover); color: var(--ink); }
     &:focus-visible { outline: var(--focus-stroke); outline-offset: -1px; }
-    &[aria-pressed="true"] { color: var(--accent); }
+    &[aria-pressed="true"] { color: var(--accent-strong); }
     /* Where a header is short of room the glyph stays; its name is still read out. */
     &:not(.placement-related-row > *) {
       @media (max-width: 760px) { order: -1; padding: 0 9px; > span { display: none; } }
@@ -236,7 +236,7 @@ export const PLACEMENT_STYLES = /* @__PURE__ */ (() => `${PLACEMENT_SLOT_STYLES}
 `)();
 
 export const PROJECT_HOME_STYLES = /* @__PURE__ */ (() => {
-  return PRESENTATION_FORM_STYLES + FIRST_PAGE_STYLES + `
+  return PRESENTATION_FORM_STYLES + CHART_STYLES + FIRST_PAGE_STYLES + `
 .surface-slot-body{height:100%;display:grid;grid-template-rows:auto minmax(0,1fr) auto;background:var(--paper);color:var(--ink)}
 .surface-slot-body>[data-framed-scroll]{overflow:auto;display:grid;align-content:start;gap:6px;padding-inline:4px}
 .surface-slot-edge{display:flex;align-items:center;gap:6px;min-height:8px;padding-inline:4px}
@@ -244,17 +244,12 @@ export const PROJECT_HOME_STYLES = /* @__PURE__ */ (() => {
 .assistant-attention-objects{display:grid;gap:6px;min-width:0}
 .assistant-attention-objects:empty{display:none}
   .immersive-plugin-stage > .immersive-home, .tab-pane-body > .immersive-home { padding: 0; min-block-size: 0; block-size: 100%; overflow: hidden; display: flex; flex-direction: column; position: relative; }
-  /* The first page: one column to read and a margin of sources (the parts and their styles are the SDK's, FIRST_PAGE_STYLES). */
+  /* The first page: one column to read and its sources in a line at the foot (the parts and their styles are the SDK's, FIRST_PAGE_STYLES). */
   .immersive-home .home-scroll { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 34px 24px 48px; }
-  /* Keep the reading column over the input even before sources arrive. Use the sheet's
-     right edge so an open directory or side panel only moves it when it would be clipped. */
-  :is(.tab-pane[data-at-start][data-at-end], .tab-workspace-panes[data-focused-only]) .immersive-home .home-scroll {
-    --home-gutter: var(--frame-gap);
-    --home-column: var(--work-line-width);
-    padding-inline: clamp(var(--home-gutter), 100% + var(--stage-end) - (100vw + var(--home-column)) / 2, 100% - var(--home-column) - var(--home-gutter)) var(--home-gutter);
-    /* The SDK puts sources in column 4 on wide pages and below the text in column 2 otherwise.
-       Only create the gap and the margin when that fourth column is actually used. */
-    & > .mw-first-page__grid { grid-template-columns: 0 minmax(0, var(--home-column)); grid-auto-columns: 56px 216px; }
+  .tab-pane-body .immersive-home .home-scroll {
+    --home-column: var(--mw-page-width);
+    padding-inline: var(--mw-page-start) var(--mw-page-gap);
+    & > .mw-first-page__grid { grid-template-columns: 0 minmax(0, var(--home-column)); }
     @media (max-width: 760px) {
       --home-column: 100%;
       padding-inline: max(0px, var(--phone-input-inset) - (100vw - 100%) / 2);
@@ -271,26 +266,132 @@ export const PROJECT_HOME_STYLES = /* @__PURE__ */ (() => {
   .home-rows { display: grid; min-inline-size: 0; }
   .home-recent-row { display: grid; grid-template-columns: 88px minmax(0, 1fr); gap: 12px; padding-block: 10px; }
   .home-recent-row time, .home-recent-row small { color: var(--muted); font-size: var(--type-note-size, 12px); }
+  .home-recent-row time { white-space: nowrap; }
   .home-recent-row small { display: block; margin-block-start: 3px; }
   .home-recent-row button { max-inline-size: 100%; text-align: start; overflow-wrap: anywhere; }
   @media (max-width: 480px) { .home-recent-row { grid-template-columns: 68px minmax(0, 1fr); gap: 8px; } }
+  .home-going { display: grid; grid-template-columns: 16px minmax(0, 1fr) auto; gap: 10px; align-items: baseline; padding-block: 9px; > svg { align-self: center; } time, small { color: var(--muted); font-size: var(--type-note-size, 12px); line-height: 18px; } time { white-space: nowrap; }
+    &.is-waiting .home-going__name { font-weight: var(--weight-title, 600); } }
+  .home-going__said { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 12px; min-inline-size: 0; button { max-inline-size: 100%; text-align: start; overflow-wrap: anywhere; } small { min-inline-size: 0; overflow-wrap: anywhere; } }
   .home-row { min-inline-size: 0; }
   .home-row.mw-first-page__row > .mw-badge { margin-inline-start: 88px; }
   /* Why the page is arranged this way is one small line, its scope beside it, not a paragraph of its own. */
   .home-groups > .surface-correction-reason { margin-block-start: 10px; font-size: var(--type-note-size, 12px); line-height: var(--type-note-line-height, 1.6); }
   .home-groups > .surface-correction-reason > div { display: flex; flex-wrap: wrap; align-items: baseline; gap: .1rem .7rem; min-inline-size: 0; }
   .home-rows:empty { display: none; }
-  /* Arranging the page (batch 113 home cut 1): each block keeps its own content under one quiet line of controls. */
-  .home-adjust-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin-block: 14px 6px; }
-  .home-block { margin-block-start: 14px; padding-block-start: 10px; border-block-start: 1px solid var(--line); min-inline-size: 0; }
-  .home-block__head { display: flex; align-items: baseline; gap: 8px; }
-  .home-block__head small { color: var(--muted); font-size: var(--type-note-size, 12px); }
-  .home-block.is-hidden .home-block__head b { color: var(--muted); font-weight: 500; }
-  .home-adjust { display: flex; flex-wrap: wrap; align-items: end; gap: 6px 10px; margin-block: 6px; }
-  .home-adjust__field { display: grid; gap: 2px; color: var(--muted); font-size: var(--type-note-size, 12px); }
-  .home-adjust__field .mw-input[type="number"] { inline-size: 6em; }
-  .home-adjust__field--wide { flex-basis: 100%; }
+  /* The person's own arrangement (decision 132): six columns, a cell as wide as they set it, and one column where the page is narrow. */
+  .immersive-home .mw-first-page__column { container: home-column / inline-size; }
+  .immersive-home .mw-first-page__meta { flex-wrap: wrap; }
+  .home-page-actions { display: flex; align-items: center; gap: 4px; margin-inline-start: auto; }
+  .immersive-home .mw-first-page__version { max-inline-size: 100%; white-space: normal; margin-inline-end: 0; }
+  .home-groups { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); gap: 30px 32px; align-items: start; margin-block-start: 26px; }
+  .home-groups > * { grid-column: 1 / -1; min-inline-size: 0; }
+  @container home-column (min-width: 560px) {
+    .home-groups { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+    .home-cell[data-home-width="2"] { grid-column: span 2; } .home-cell[data-home-width="3"] { grid-column: span 3; } .home-cell[data-home-width="4"] { grid-column: span 4; }
+  }
+  @container home-column (max-width: 559px) { .home-cell__resize { display: none; } }
+  .home-cell { position: relative; }
+  /* While the page is customized the input says so in a line over it and suggests in its first line: that much more of the foot is under it.
+     What is scrolled to stops between that and the line that stays at the top, which takes two rows in a narrow window. */
+  .home-scroll.home-scroll:has(.home-groups.is-editing) { padding-block-end: 136px; scroll-padding-block: 72px 84px; }
+  .home-groups.is-editing > :is(.home-cell, .home-add), .home-groups.is-editing :is(button, input, select, textarea) { scroll-margin-block-end: 24px; }
+  .home-cell > .home-cell__body { container-type: inline-size; min-inline-size: 0; }
+  .home-cell .mw-first-page__section, .home-cell .mw-first-page__facts, .home-cell .mw-first-page__lede, .home-cell .mw-first-page__section > h2 { margin-block-start: 0; }
+  .home-cell.is-tinted > .home-cell__body { padding: 14px 18px; border-radius: 14px; background: var(--mist, color-mix(in srgb, var(--ink) 4%, var(--paper))); }
+  .home-cell:is(.is-untitled, .is-editing) .mw-first-page__section > h2 { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); }
+  .home-edit { position: sticky; inset-block-start: -34px; z-index: 4; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 14px; min-block-size: 48px; padding-block: 8px; background: var(--paper); margin-inline: -16px; padding-inline: 16px; }
+  .home-edit.is-proposal { gap: 8px 14px; } .home-edit__why { flex: 1 1 260px; margin: 0; font-size: 13px; line-height: 22px; text-wrap: pretty; }
+  .home-ask { margin-block-start: -18px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; > input { flex: 1 1 220px; } > [role="status"] { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); font-size: 13px; } }
+  .home-ask__trouble { flex: 1 0 100%; margin: 0; font-size: 13px; line-height: 20px; color: var(--ink); }
+  .home-ask__changes { flex: 1 0 100%; order: 3; display: flex; flex-wrap: wrap; gap: 6px; }
+  .home-ask__change { display: inline-flex; align-items: center; gap: 2px; padding: 2px 2px 2px 10px; border-radius: 999px; background: color-mix(in srgb, var(--ink) 6%, var(--paper)); font-size: 13px; line-height: 20px; overflow-wrap: anywhere;
+    button { display: grid; place-items: center; inline-size: 24px; block-size: 24px; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--muted); cursor: pointer; &:hover { color: var(--ink); background: var(--nav-hover); } svg { inline-size: 12px; block-size: 12px; } } }
+  .home-draw { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; > [role="status"] { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); font-size: 13px; } }
+  .home-draw__broke { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-block-start: 8px; color: var(--muted); font-size: 13px; line-height: 20px; }
+  .home-draw__card { margin-block-start: 12px; }
+  /* A card of several things: one line each, what can be done about it at the end of its line. */
+  .work-card { container-type: inline-size; min-inline-size: 0; font-size: 13px; line-height: 21px; }
+  .assistant-work-card { margin-block: 4px 8px; padding: 10px 16px 12px; border-radius: 16px; background: var(--paper); box-shadow: var(--shadow-card, 0 0 0 1px var(--line)); }
+  .work-card__head { > div { display: flex; align-items: baseline; gap: 10px; h3 { margin: 0; min-inline-size: 0; font-size: 15px; line-height: 24px; font-weight: var(--weight-title, 600); overflow-wrap: anywhere; } small { flex: none; margin-inline-start: auto; color: var(--muted); font-size: var(--type-note-size, 12px); } }
+    > p { margin: 0 0 4px; color: var(--muted); font-size: 13px; line-height: 20px; text-wrap: pretty; } }
+  .work-card__item { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 0 10px; min-block-size: 44px; padding-block: 5px; }
+  .work-card__acts { display: flex; gap: 2px; &:empty { display: none; } }
+  .work-card__thing:has(+ .work-card__acts:empty) { grid-column: 1 / -1; }
+  .work-card__do { grid-column: 1 / -1; margin-block: 6px 8px; &[hidden] { display: none; } }
+  .work-card__do .mw-ix-card { padding: 4px 0 0; border: 0; background: none; box-shadow: none; }
+  .work-card__quiet { margin: 0; color: var(--muted); font-size: 13px; line-height: 20px; }
+  .work-card__item[data-kind="action"] > .work-card__thing { display: flex; align-items: center; gap: 11px; svg { flex: none; inline-size: 16px; block-size: 16px; color: var(--muted); }
+    > div { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 12px; min-inline-size: 0; overflow-wrap: anywhere; b { font-weight: 560; } span { color: var(--muted); font-size: 13px; line-height: 20px; } } }
+  .work-card .mw-presentation--row .mw-item { grid-template-columns: auto minmax(0, auto) minmax(0, 1fr) auto; grid-template-areas: "owner title fields end"; align-items: center; gap: 0 12px; padding: 0; border: 0; background: none; }
+  .work-card .mw-presentation__row-title { cursor: pointer; border-radius: 4px; overflow-wrap: anywhere; &:hover { text-decoration: underline; text-decoration-color: var(--line-strong); text-underline-offset: 3px; } strong { font-size: inherit; line-height: inherit; font-weight: 560; letter-spacing: normal; } }
+  .work-card__text { padding-block: 4px 6px; &[hidden] { display: none; } p { margin: 0; line-height: 26px; overflow-wrap: anywhere; user-select: text; } }
+  .work-card__foot { margin-block-start: 6px; > div:last-child { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; > span { color: var(--muted); font-size: 13px; } > i { flex: 1; } } }
+  .work-card__off { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-block-end: 6px; > span { color: var(--muted); font-size: 13px; } }
+  @container (max-width: 460px) { .work-card .mw-presentation--row .mw-item { grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: "owner title end" ". fields fields"; } }
+  .home-edit__said { flex: 1 1 260px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 13px; line-height: 20px; }
+  .home-edit__how { color: var(--muted); font-size: var(--type-note-size, 12px); line-height: 18px; text-wrap: pretty; }
+  .home-edit__how.is-narrow { display: none; }
+  @container home-column (max-width: 559px) { .home-edit__how { display: none; &.is-narrow { display: inline; } } }
+  .home-edit__acts, .home-cell__fields { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
+  .home-edit__acts { gap: 6px; }
+  .home-cell__head { display: flex; align-items: center; gap: 4px; min-block-size: 32px; margin-block-end: 4px; }
+  .home-cell__title { flex: 0 1 auto; min-inline-size: 0; margin-inline-end: auto; display: flex; align-items: center; gap: 4px; padding: 4px 6px; margin-inline-start: -6px; border: 0; border-radius: 8px; background: none; color: var(--ink); font: inherit; font-size: 13px; line-height: 20px; font-weight: var(--weight-title, 600); text-align: start; overflow-wrap: anywhere; cursor: pointer; &:hover { background: var(--nav-hover); } }
+  .home-cell__title svg { flex: none; inline-size: 14px; block-size: 14px; color: var(--muted); transition: rotate var(--dur-hover) var(--ease-quint); }
+  .home-cell__title[aria-expanded="true"] svg { rotate: 180deg; }
+  .home-cell__grip { flex: none; display: grid; place-items: center; inline-size: 26px; block-size: 32px; margin-inline-start: -30px; padding: 0; border: 0; border-radius: 8px; background: none; color: var(--muted); cursor: grab; touch-action: none; &:hover { color: var(--ink); background: var(--nav-hover); } }
+  .home-cell__grip svg { inline-size: 14px; block-size: 14px; }
+  /* A narrow page has no room outside its column. */
+  @container home-column (max-width: 559px) { .home-cell__grip { margin-inline-start: -12px; } }
+  .home-cell.is-editing > .home-cell__body { opacity: .62; transition: opacity var(--dur-hover) var(--ease-quint); }
+  .home-cell.is-open > .home-cell__body { opacity: 1; }
+  .home-cell__options { display: grid; gap: 10px; margin-block: 2px 12px; padding: 12px; border-radius: 12px; background: color-mix(in srgb, var(--ink) 4%, var(--paper)); }
+  .home-cell__field { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-inline-size: 0; font-size: var(--type-note-size, 12px); > span:first-child { color: var(--muted); } }
+  .home-cell__text { inline-size: 100%; resize: vertical; }
+  .home-cell__resize { position: absolute; inset-inline-end: -14px; inset-block-end: -10px; inline-size: 24px; block-size: 24px; padding: 0; border: 0; border-radius: 8px; background: none; cursor: ew-resize; touch-action: none;
+    &::after { content: ""; position: absolute; inset-inline-end: 7px; inset-block-end: 7px; inline-size: 9px; block-size: 9px; border: solid var(--line-strong); border-width: 0 2px 2px 0; border-end-end-radius: 4px; }
+    &:is(:hover, :focus-visible)::after { border-color: var(--accent); } }
+  .home-cell.is-carried { z-index: 6; pointer-events: none; border-radius: 14px; background: var(--paper); box-shadow: var(--shadow); }
+  .home-landing { position: absolute; z-index: 7; border-radius: 2px; background: var(--accent); pointer-events: none; &[hidden] { display: none; } }
+  .home-add { margin-block-start: 14px; > h2 { margin: 0; font-size: 15px; line-height: 22px; font-weight: var(--weight-title, 600); } }
+  .home-add__groups { display: flex; flex-wrap: wrap; gap: 14px 34px; }
+  .home-add__group { margin-block-start: 14px; min-inline-size: 0; h3 { margin: 0 0 7px; color: var(--muted); font-size: var(--type-note-size, 12px); line-height: 18px; font-weight: var(--weight-body, 400); } }
+  .home-add__tiles, .home-add__away, .home-add__pick { display: flex; flex-wrap: wrap; gap: 12px; }
+  .home-add__pick { margin-block-start: 12px; gap: 8px; align-items: center; p { flex: 1 0 100%; margin: 0; font-size: 13px; } }
+  .home-add__waiting { margin: 18px 0 0; color: var(--muted); font-size: var(--type-note-size, 12px); line-height: 18px; text-wrap: pretty; }
+  .home-add__tile { display: grid; gap: 6px; inline-size: 116px; padding: 0; border: 0; background: none; color: var(--ink); font: inherit; font-size: var(--type-note-size, 12px); line-height: 18px; text-align: start; overflow-wrap: anywhere; align-content: start; cursor: pointer; }
+  .home-add__mini { display: flex; align-items: center; justify-content: center; gap: 4px; block-size: 64px; padding: 10px 14px; border-radius: 11px; overflow: hidden; background: color-mix(in srgb, var(--ink) 4%, var(--paper));
+    b { font-size: 20px; font-weight: var(--weight-title, 600); letter-spacing: -.03em; } :is(s, q, u, em, i) { display: block; text-decoration: none; background: color-mix(in srgb, var(--ink) 34%, var(--paper)); }
+    q { inline-size: 14px; block-size: var(--h, 50%); border-radius: 3px 3px 0 0; quotes: none; } u { flex: var(--g, 1); block-size: 10px; &:first-child { background: color-mix(in srgb, var(--ink) 80%, var(--paper)); } &:last-child { background: color-mix(in srgb, var(--ink) 16%, var(--paper)); } }
+    s { inline-size: var(--w, 100%); block-size: 4px; border-radius: 2px; } em { flex: 1; block-size: 34px; border-radius: 5px; background: color-mix(in srgb, var(--ink) 18%, var(--paper)); } i { inline-size: 60%; block-size: 4px; border-radius: 2px; background: linear-gradient(90deg, var(--ink) var(--w, 50%), var(--line) var(--w, 50%)); }
+    svg { inline-size: 100%; block-size: 100%; path { fill: none; stroke: var(--ink); stroke-width: 2; vector-effect: non-scaling-stroke; } } }
+  .home-add__mini:is([data-look="list"], [data-look="text"], [data-look="progress"]) { flex-direction: column; align-items: flex-start; gap: 7px; }
+  .home-add__mini:is([data-look="page"], [data-look="view"]) svg { inline-size: 22px; block-size: 22px; color: var(--muted); }
+  .home-add__mini[data-look="columns"] { align-items: flex-end; }
+  .home-add__tile:is(:hover, :focus-visible) .home-add__mini { background: color-mix(in srgb, var(--ink) 8%, var(--paper)); }
+  .home-groups button:focus-visible { outline: var(--focus-stroke, 2px solid var(--accent)); outline-offset: 2px; }
+  /* What a plugin draws itself, in its own frame and at the height it asked for. */
+  .home-view { display: block; inline-size: 100%; block-size: 240px; border: 0; border-radius: 14px; background: none; &[data-height="short"] { block-size: 140px; } &[data-height="tall"] { block-size: 400px; } }
   .home-text-block p { margin: 0 0 .5em; white-space: normal; overflow-wrap: anywhere; }
+  /* What the person puts here themself. A tall picture keeps its shape and stops at the height of the window. */
+  .home-picture { margin: 0; img { display: block; inline-size: auto; block-size: auto; max-inline-size: 100%; max-block-size: min(70vh, 640px); border-radius: 14px; background: color-mix(in srgb, var(--ink) 4%, var(--paper)); }
+    &[data-height] img { inline-size: 100%; block-size: 220px; max-block-size: none; object-fit: cover; } &[data-height="short"] img { block-size: 140px; } &[data-height="tall"] img { block-size: 360px; } &[data-whole] img { object-fit: contain; }
+    figcaption { margin-block-start: 8px; color: var(--muted); font-size: var(--type-note-size, 12px); line-height: 18px; overflow-wrap: anywhere; } }
+  .home-ink { display: block; inline-size: 100%; block-size: auto; border-radius: 14px; background: color-mix(in srgb, var(--ink) 4%, var(--paper));
+    path { fill: none; stroke: var(--ink); stroke-linecap: round; stroke-linejoin: round; } path[data-tone="accent"] { stroke: var(--accent); } path[data-tone="amber"] { stroke: var(--amber); } path[data-tone="red"] { stroke: var(--red); }
+    &.is-live { touch-action: none; cursor: crosshair; box-shadow: inset 0 0 0 1px var(--line); } }
+  .home-pens { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+  .home-pens__tone { display: grid; place-items: center; inline-size: 30px; block-size: 30px; padding: 0; border: 0; border-radius: 50%; background: none; cursor: pointer; --tone: var(--ink);
+    &::before { content: ""; inline-size: 16px; block-size: 16px; border-radius: 50%; background: var(--tone); } &[aria-pressed="true"] { box-shadow: inset 0 0 0 2px var(--ink); }
+    &[data-tone="accent"] { --tone: var(--accent); } &[data-tone="amber"] { --tone: var(--amber); } &[data-tone="red"] { --tone: var(--red); } }
+  .home-cell__caption { flex: 1 1 180px; }
+  /* Under a finger each of these is as large as any other control (DESIGN, touch). */
+  @media (max-width: 760px), (pointer: coarse) {
+    .home-cell__grip, .home-ask__change button, .home-pens__tone, .home-cell__resize { min-inline-size: 44px; min-block-size: 44px; }
+    .home-cell__title { min-block-size: 44px; }
+    .home-cell__resize { inset-inline-end: -20px; inset-block-end: -20px; &::after { inset-inline-end: 13px; inset-block-end: 17px; } }
+  }
+  .home-add__said { margin: 10px 0 0; font-size: var(--type-note-size, 12px); line-height: 18px; color: var(--muted); overflow-wrap: anywhere; }
   .home-custom-block__slot { min-inline-size: 0; }
   .home-custom-block__frame { display: block; inline-size: 100%; min-block-size: 120px; border: 0; background: transparent; }
   [data-personal-tasks-body] > section > h3 { margin: .6rem 0 .2rem; color: var(--muted); font-size: var(--type-note-size, 12px); line-height: var(--type-note-line-height, 1.6); font-weight: 600; }
@@ -310,7 +411,7 @@ export const PROJECT_HOME_STYLES = /* @__PURE__ */ (() => {
   .jot { margin: 0; }
   .jot--line { margin-block: 18px 0; }
   .jot__row { display: flex; align-items: flex-end; gap: 4px; padding: 6px 8px 6px 16px; border-radius: var(--r-card); background: var(--control-fill); transition: background-color var(--dur-hover) var(--ease-quint), box-shadow var(--dur-hover) var(--ease-quint); }
-  .jot__row:has(.jot__text:focus) { background: var(--paper); box-shadow: 0 0 0 1.35px color-mix(in srgb, var(--accent) 50%, transparent); }
+  .jot__row:has(.jot__text:focus) { background: var(--paper); box-shadow: inset 0 0 0 1px var(--control-ring); }
   .jot .jot__text { display: block; box-sizing: border-box; flex: 1; inline-size: 100%; min-inline-size: 0; min-block-size: 38px; margin: 0; padding: 8px 0; border: 0; outline: 0; background: none; color: var(--ink); font: inherit; font-size: 15px; line-height: 22px; }
   /* The whole field says where the caret is. */
   body.immersive-workbench .jot .jot__text:focus-visible { outline: 0; }

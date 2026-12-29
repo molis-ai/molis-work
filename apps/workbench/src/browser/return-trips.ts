@@ -5,7 +5,7 @@
  */
 import { objectLinkAt, WORK_SURFACE } from "@molis-ai/molis-work-contracts/platform/object-link";
 import { UI_RETURN_CARRY_LIMITS as CARRY, type UiTextTool } from "@molis-ai/molis-work-contracts/platform/ui";
-import { motionCurve, motionDuration } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { motionCurve, motionDuration, isCraftStill } from "@molis-ai/molis-work-plugin-sdk/browser";
 
 export const RETURN_TRIP_RULES = {
   keys: { trips: "molis-work:return-trips", window: "molis-work:return-window", handoff: "molis-work:return-window-handoff" },
@@ -175,7 +175,7 @@ export function needOfAddress(href: string, origin: string, prefix: string): Ret
   const path = (prefix && url.pathname.startsWith(prefix + "/") ? url.pathname.slice(prefix.length) : url.pathname).replace(/\/+$/u, "");
   if (path === "/settings/models") return { kind: "model" };
   const service = url.searchParams.get("connector") ?? "";
-  if ((path === "/settings/connectors" || path === "/settings/connections") && RETURN_TRIP_RULES.service.test(service)) return { kind: "connection", service_id: service };
+  if (path === "/settings/connections" && RETURN_TRIP_RULES.service.test(service)) return { kind: "connection", service_id: service };
   return { kind: "none" };
 }
 
@@ -389,14 +389,13 @@ function sessionStore(): Storage | null {
 }
 
 async function readNeed(need: ReturnNeed, fallback: string): Promise<boolean> {
-  type Read = { health?: { status?: string }[]; managed?: { active_track?: string }; default_ready?: boolean; connections?: { state?: string }[]; status?: string };
+  type Read = { default_ready?: boolean; connections?: { state?: string }[]; status?: string };
   const path = need.kind === "model" ? "/api/settings/models" : need.kind === "connection" ? "/api/settings/connectors/connections?service_id=" + encodeURIComponent(need.service_id)
     : need.kind === "setup" ? "/api/settings/connectors/authorizations/" + encodeURIComponent(need.authorization_id) : "";
   if (!path) return false;
   const read = await molisWorkRequest<Read>(path, { fallback });
-  // While platform credits are on, a service of the person's own is not what a call that names no model uses: only the default counts.
-  if (need.kind === "model" && read.managed?.active_track === "managed") return read.default_ready === true;
-  return need.kind === "model" ? (read.health || []).some(entry => entry?.status === "ready")
+  // What a call that names no model can use: the platform's while its credits are on, else a text model of the person's, never an image one.
+  return need.kind === "model" ? read.default_ready === true
     : need.kind === "connection" ? (read.connections || []).some(row => row?.state === "connected") : read?.status === "connected";
 }
 
@@ -447,7 +446,7 @@ function slideReturn(bar: HTMLElement, change: () => void) {
   const dock = slot?.querySelector<HTMLElement>("[data-assistant-island]");
   const input = dock?.querySelector<HTMLElement>(".work-line-paper");
   const chip = bar.querySelector<HTMLElement>(".mw-return-bar__paper");
-  if (!slot || !dock || !input || !chip || document.documentElement.hasAttribute("data-craft-still") || matchMedia("(prefers-reduced-motion: reduce)").matches) {
+  if (!slot || !dock || !input || !chip || isCraftStill()) {
     change();
     return;
   }

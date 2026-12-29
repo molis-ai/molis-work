@@ -7,7 +7,8 @@ import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { packageMethod, methodBundle, codeBundle, packageAuthor, PACKAGE_PLUGIN_ID } from "./fixtures/code-package.js";
 import { PLUGIN_PACKAGE_FILES } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { person } from "./fixtures/home-sandbox.js";
-import { MolisWorkLocalHost, pluginInstallActions, pluginControlActions, PluginPackageStore } from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { pluginInstallActions, pluginControlActions, PluginPackageStore } from "@molis-ai/molis-work-app-local-host/testing";
 import assert from "node:assert/strict";
 import { cpSync, mkdtempSync, rmSync, chmodSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -18,7 +19,7 @@ import type { PluginMethodDeclaration, PluginMethodDefinition } from "@molis-ai/
 import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
 import { ensureStorageSpace, readStorageSpace, openHomeSqliteDatabase } from "@molis-ai/molis-work-storage";
-import { DEMO_PROJECT_ID, LocalProjectDatabase, createPluginPlatform, homeAgentDefinitions, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
+import { DEMO_PROJECT_ID, LocalProjectDatabase, createPluginPlatform, homeAgentDefinitions, seedDemoBoard } from "@molis-ai/molis-work-app-local-host/testing";
 import { pagesManifest, pagesSkills } from "@molis-ai/molis-work-plugin-pages";
 import { pluginActions } from "./fixtures/plugin-actions.js";
 import { MemoryPluginConsentLedger } from "@molis-ai/molis-work-plugin-runtime";
@@ -427,7 +428,8 @@ test("RAC-2636/2641/2643 packaged mixed registrations survive two projects, cold
     // Like the resident Host's next start, each later Host binds the Home's project catalog, so the partition reads its members (UPP-21).
     const reopened = () => { const next = new MolisWorkLocalHost({ homeDirectory: h.home, completeText: null }); next.configurePersonalPlanning(h.home, withMolisWorkProjectCatalog); return next; };
     const cold = execFileSync(process.execPath, ["--input-type=module", "-e", `
-      import { MolisWorkLocalHost, homeAgentDefinitions } from "@molis-ai/molis-work-app-local-host";
+      import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+      import { homeAgentDefinitions } from "@molis-ai/molis-work-app-local-host/testing";
       import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
       const [home, reference] = process.argv.slice(1);
       const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });

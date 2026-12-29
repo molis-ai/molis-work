@@ -4,7 +4,8 @@ import test from "node:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { ShelfPart, installHostUiText } from "@molis-ai/molis-work-app-local-host";
+import { installHostUiText } from "@molis-ai/molis-work-app-local-host";
+import { ShelfPart } from "@molis-ai/molis-work-app-local-host/testing";
 import { readText, runWithLocale } from "@molis-ai/molis-work-host-base";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 
@@ -29,7 +30,7 @@ test("D0308 the unavailable page has one translated alert, keeps the original fi
   const { renderOwnerUnavailablePage } = await import("@molis-ai/molis-work-app-workbench");
   const { desktopWorkbenchRendererPorts } = await import("@molis-ai/molis-work-app-desktop");
   // The page says why in its own words and gives the number to quote (upgrade-continuity U3 §2.3), never the store's message or code.
-  for (const [reason, kept] of [["store_too_new", "neither reads nor changes it"], ["unreadable", "The original file is kept unchanged."]] as const) {
+  for (const [reason, kept] of [["store_too_new", "neither reads nor changes it"], ["unreadable", "This data can’t be read right now. The original file has been kept unchanged."]] as const) {
     const html = runWithLocale("en", () => renderOwnerUnavailablePage({ project: { project_id: "fixture", display_name: "Fixture" }, membership: { plugins: ["goals", "feed"].map(builtinPluginUuid) },
       card: { title: "The Home plugin store", reason, diagnostic_id: "D-3F9A2C81", reload_href: "/projects/fixture/" } }, { readText, htmlLang: () => "en", desktop: desktopWorkbenchRendererPorts }));
     assert.equal((html.match(/role="alert"/g) ?? []).length, 1, reason);

@@ -80,9 +80,9 @@ export const gitWorktreeErrors = defineErrorCodes("git.worktree", {
   dirty: "invalid",
 });
 
-/** Bringing a child's result back (moved from the Host's `workspace_git.writer.*`, batch 109-2). */
+/** Bringing a worktree's changes back (moved from the Host's `workspace_git.writer.*`, batch 109-2). */
 export const gitWriterErrors = defineErrorCodes("git.writer", {
-  /** The output, or the child's worktree, is not (or no longer) what it was for this project. */
+  /** The output, or the worktree, is not (or no longer) what it was for this project. */
   workspace_unavailable: "invalid",
   /** The repository or its authorization changed after the preview a person is reviewing. */
   changed: "conflict",
@@ -90,7 +90,7 @@ export const gitWriterErrors = defineErrorCodes("git.writer", {
   session_foreign: "forbidden",
   /** The source has nothing to bring back: its run is not in the session, or did not run in a worktree of its own. */
   source_missing: "not_found",
-  /** The source has not settled: the run (or the parent of a child), a later run or a child still runs or awaits reconciling. */
+  /** The source has not settled: the run or a later one of its session still runs or awaits reconciling. */
   unsettled: "conflict",
 });
 
@@ -98,7 +98,7 @@ export const gitWriterErrors = defineErrorCodes("git.writer", {
  * The platform's `source_run` refusals (`vcs.source_*`, the same checks for reading a source's place and for a review that names one) in
  * Git's words as `git.writer.*`; anything else is passed on as it is.
  */
-export function writerSourceRefusal(error: unknown, source: { readonly subagent_id?: string }): unknown {
+export function writerSourceRefusal(error: unknown): unknown {
   const failure = (error && typeof error === "object" ? error : {}) as { code?: unknown; details?: { reason?: unknown } };
   const code = failure.code, reason = failure.details?.reason;
   if (code === "vcs.source_foreign") return gitRefusal("Source session belongs to another project or installation",
@@ -110,6 +110,6 @@ export function writerSourceRefusal(error: unknown, source: { readonly subagent_
     return gitRefusal("Source worktree is unavailable", { key: "git.error.writer.worktree-unavailable" }, gitWriterErrors.workspace_unavailable);
   }
   if (code === "vcs.source_unsettled") return gitRefusal("Source run is still active or needs reconciliation",
-    { key: reason === "recovery" ? "git.error.writer.recovery" : source.subagent_id === undefined ? "git.error.writer.running" : "git.error.writer.child-running" }, gitWriterErrors.unsettled);
+    { key: reason === "recovery" ? "git.error.writer.recovery" : "git.error.writer.running" }, gitWriterErrors.unsettled);
   return error;
 }

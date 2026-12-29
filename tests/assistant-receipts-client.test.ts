@@ -23,7 +23,7 @@ function page(reply: (path: string, body: Record<string, unknown>) => Promise<un
   const drew: string[] = []; Object.assign(shared, { redraw: () => drew.push("receipts") });
   const api = (path: string, method: string, body: Record<string, unknown>) => { calls.push([path, method, body]); return reply(path, body); };
   const ui = assistantModule("receipts", { Error, encodeURIComponent }).createReceipts({ readText: pageText("zh"), shared, tasks: () => undefined, openStep() {}, drawBoard: () => drew.push("board"), api, work: () => "work 1", check: (id: string, key: string) => api("/requests/" + key, "GET", { id }), reload: () => { reloads++; } }) as {
-    release(thread: Node): void; line(thread: Node, node: Node, put: (node: Node) => void, turn: object, round: object, executor: string): void;
+    release(thread: Node): void; line(thread: Node, node: Node, put: (node: Node) => void, turn: object, round: object): void;
     after(thread: Node, put: (node: Node) => void, view: object | null): void; settle(thread: Node, view: object | null): void;
   };
   const put = (node: Node) => { if (node.parent !== thread) { node.parent = thread; thread.children.push(node); } };
@@ -35,12 +35,12 @@ const running = { phase: "running", awaiting_input: [] };
 
 test("RC-14, RCPT-313: under a supplement the Assistant places the shared receipt, one per supplement, and removes it when the turn has none", () => {
   const { ui, thread, put, owners } = page();
-  ui.line(thread, new Node("section", "assistant-round"), put, steer("applied"), running, "assistant");
-  ui.line(thread, thread, put, steer("read"), asking(), "assistant");
+  ui.line(thread, new Node("section", "assistant-round"), put, steer("applied"), running);
+  ui.line(thread, thread, put, steer("read"), asking());
   assert.equal(owners[0], thread, "RCPT-348 the thread is the receipt's surface, not the round it sits in");
   assert.equal(thread.children.length, 1, "one receipt per supplement, never a second");
   assert.equal(thread.children[0]!.className, "mw-receipt"); assert.equal(thread.children[0]!.dataset.entry, "receipt:t1");
-  ui.line(thread, thread, put, { turn_id: "t1", kind: "user", text: "顺便看一下截图" }, running, "assistant");
+  ui.line(thread, thread, put, { turn_id: "t1", kind: "user", text: "顺便看一下截图" }, running);
   assert.equal(thread.children.length, 0, "a turn that is not a supplement has no receipt");
 });
 
@@ -52,13 +52,13 @@ test("RCPT-326: from a receipt, the Assistant takes a supplement back through th
     if (body.request_id === "refused") throw Object.assign(new Error("这一轮已经结束"), { code: "assistant.stale" });
     return outcomes.shift();
   });
-  ui.line(thread, thread, put, steer("received"), { ...running, run_id: "run-1" }, "assistant");
-  ui.line(thread, thread, put, steer("received"), running, "assistant");
+  ui.line(thread, thread, put, steer("received"), { ...running, run_id: "run-1" });
+  ui.line(thread, thread, put, steer("received"), running);
   const [act, none] = acts;
   assert.equal(none, undefined, "a round the page cannot name gets no actions");
   assert.equal(await act!.withdraw("steer-1"), "");
   assert.equal(await act!.correct("steer-1", "只看失败路径", "k1"), "", "the receipt of the correction says the rest");
-  assert.equal(await act!.correct("steer-1", "只看失败路径", "k1"), "已保存，下一轮开始生效", "a correction to an ended round waits for the next");
+  assert.equal(await act!.correct("steer-1", "只看失败路径", "k1"), pageText("zh")("common.conversation.input.queued"), "a correction to an ended round waits for the next");
   let check: (() => Promise<string>) | undefined;
   await assert.rejects(act!.correct("steer-1", "只看失败路径", "lost"), (error: Error & { checkSend?: () => Promise<string> }) => {
     check = error.checkSend;
@@ -83,7 +83,7 @@ test("a correction with another owner's check step reads that exact receipt once
     if (path === "/requests/check-original") return "unknown";
     throw Object.assign(new Error("owner"), { code: "actions.delivery_unknown", recovery: "check_result" });
   });
-  ui.line(thread, thread, put, steer("received"), { ...running, run_id: "run-1" }, "assistant");
+  ui.line(thread, thread, put, steer("received"), { ...running, run_id: "run-1" });
   const result = await acts[0]!.correct("steer-1", "更正", "check-original").catch(error => error);
   assert.equal(typeof result.checkSend, "function");
   assert.equal(await result.checkSend(), "unknown");
@@ -106,28 +106,6 @@ test("RCPT-335, 3b-2c: after the rounds the Assistant places the shared tray of 
   assert.equal(trays.length, 2, "no work, no tray");
   await (trays[0]![3] as Act).withdraw("q-1");
   assert.deepEqual(JSON.parse(JSON.stringify(calls)), [["/works/work%201/control", "POST", { kind: "withdraw", run_id: "run-2", input_id: "q-1" }]], "RCPT-335 the work's own control");
-});
-
-
-test("the queue and its withdrawal follow the current executor across handover", async () => {
-  const { ui, thread, put, calls, trays, acts } = page();
-  const own = { run_id: "own", executor: "assistant", phase: "completed", turns: [] };
-  const other = { run_id: "other", executor: "plugin", phase: "completed", turns: [] };
-  const queued_inputs = [{ input_id: "q-1", text: "下轮再用" }];
-  for (const [current, previous] of [[own, other], [other, own]] as const) {
-    const work = { executor: { kind: current.executor } };
-    ui.line(thread, thread, put, steer("received"), previous, current.executor);
-    assert.equal(acts.at(-1), undefined, "historical receipts stay readable without actions on a different session");
-    ui.after(thread, put, { work, rounds: [current, previous], queued_inputs });
-    const tray = trays.at(-1)!;
-    assert.equal(tray[2], current);
-    await (tray[3] as Act).withdraw("q-1");
-    assert.equal(calls.at(-1)![2].run_id, current.run_id);
-    ui.after(thread, put, { work, rounds: [previous], queued_inputs });
-    assert.equal(trays.at(-1)![1], queued_inputs, "even without a current run, do not hide the queue");
-    assert.equal(trays.at(-1)![3], undefined, "no command may be sent to the previous executor's run");
-  }
-  assert.equal(calls.length, 2);
 });
 
 test("120-3: the board can come before the words are known to be read; once they are, the receipts and the steps' own places are read again, once", () => {

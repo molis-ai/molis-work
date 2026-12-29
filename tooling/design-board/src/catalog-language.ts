@@ -288,6 +288,7 @@ export function pairingSection(say: Say): string {
   const table = [
     ["--action", say("workbench.catalog.language.ink-blue"), say("workbench.catalog.language.what-you-do"), say("workbench.catalog.language.use-primary-action-selected-option-tooltip"), say("workbench.catalog.language.never-a-status-a-link-decoration")],
     ["--accent", say("workbench.catalog.language.mist-blue"), say("workbench.catalog.language.where-you-are-what-is-happening"), say("workbench.catalog.language.use-focus-links-progress-unread"), say("workbench.catalog.language.never-filling-a-button")],
+    ["--tone-progress", say("workbench.category-color.blue"), say("workbench.catalog.language.state-in-progress"), say("workbench.catalog.language.use-active-work"), say("workbench.catalog.language.use-waiting-for-your-decision-review-answer")],
     ["--tone-attention", say("workbench.catalog.language.amber"), say("workbench.catalog.language.your-turn"), say("workbench.catalog.language.use-waiting-for-your-decision-review-answer"), say("workbench.catalog.language.never-plugin-identity-decoration-notice")],
     ["--tone-hold", say("workbench.catalog.language.cyan"), say("workbench.catalog.language.someone-elses-turn"), say("workbench.catalog.language.use-handed-over-waiting-for-a-reply"), say("workbench.catalog.language.never-work-in-progress")],
     ["--tone-blocked", say("workbench.catalog.language.red"), say("workbench.catalog.language.it-cannot-go-on"), say("workbench.catalog.language.use-blocked-failed-destructive"), say("workbench.catalog.language.never-unread-emphasis")],
@@ -298,7 +299,8 @@ export function pairingSection(say: Say): string {
   const surfaces = [["--page", say("workbench.catalog.language.surface-desk")], ["--paper", say("workbench.catalog.language.surface-surface")], ["--surface-soft", say("workbench.catalog.language.surface-soft")], ["--rail", say("workbench.catalog.language.surface-wash")]] as const;
   const inks = [
     ["--ink", say("workbench.catalog.language.ink-body")], ["--ink-soft", say("workbench.catalog.language.ink-secondary")], ["--muted", say("workbench.catalog.language.ink-caption")], ["--faint", say("workbench.catalog.language.ink-hint")],
-    ["--accent", say("workbench.catalog.language.ink-link")], ["--tone-attention", say("workbench.catalog.language.ink-your-turn")], ["--tone-blocked", say("workbench.catalog.language.ink-blocked")], ["--tone-done", say("workbench.catalog.language.ink-done")],
+    ["--accent-strong", say("workbench.catalog.language.ink-link")], ["--tone-progress", say("workbench.catalog.language.state-in-progress")],
+    ["--tone-hold", say("workbench.catalog.language.state-waiting-on-someone")], ["--tone-attention", say("workbench.catalog.language.ink-your-turn")], ["--tone-blocked", say("workbench.catalog.language.ink-blocked")], ["--tone-done", say("workbench.catalog.language.ink-done")],
   ] as const;
   const sample = say("workbench.catalog.language.text-sample-aa");
   const matrix = inks.map(([ink, label]) => `<tr><th scope="row">${label}</th>${surfaces.map(([surface]) =>
@@ -368,7 +370,7 @@ export function motionGrammarSpecimens(say: Say): string {
 export const LANGUAGE_BOARD_STYLES = `
   .mw-lang-three { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr)); gap: 12px; inline-size: 100%; }
   .mw-lang-card { display: grid; gap: 4px; align-content: start; padding: 16px; border-radius: var(--r-card); background: var(--surface-soft); }
-  .mw-lang-card small { color: var(--accent); font-size: 11px; font-variant-numeric: tabular-nums; }
+  .mw-lang-card small { color: var(--accent-strong); font-size: 11px; font-variant-numeric: tabular-nums; }
   .mw-lang-card strong { font-size: 17px; font-weight: var(--weight-title, 600); }
   .mw-lang-card p { margin: 4px 0 0; color: var(--ink-soft); line-height: 1.6; }
   .mw-lang-rules { display: grid; gap: 0; inline-size: 100%; margin: 0; padding: 0; list-style: none; counter-reset: rule; border-radius: var(--r-card); box-shadow: 0 0 0 1px var(--line); }
@@ -390,7 +392,7 @@ export const LANGUAGE_BOARD_STYLES = `
   .mw-lang-row > span:not(.mw-status, [data-lang-ask-state]) { grid-area: note; color: var(--muted); font-size: 12px; }
   .mw-lang-row > .mw-btn { grid-area: action; }
   .mw-lang-note { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0; color: var(--muted); }
-  .mw-lang-note a { color: var(--accent); }
+  .mw-lang-note a { color: var(--accent-strong); }
   .mw-lang-note .mw-input { inline-size: 11rem; }
   .mw-lang-soft { display: grid; align-content: start; gap: 8px; padding: 12px; border-radius: var(--r-sheet); background: var(--surface-soft); }
   .mw-lang-wash { padding: 6px 8px; border-radius: var(--r-control); background: var(--rail); color: var(--ink-soft); font-size: 12px; }
@@ -413,7 +415,7 @@ export const LANGUAGE_BOARD_STYLES = `
   .mw-lang-tile i { display: grid; place-items: center; inline-size: 28px; block-size: 28px; border-radius: var(--r-control); background: var(--paper); color: var(--h); }
   .mw-lang-tile svg { inline-size: 16px; block-size: 16px; }
   .mw-lang-zones { display: grid; grid-template-columns: minmax(0, 1fr) 30%; grid-template-rows: 28px minmax(150px, auto) 44px; gap: 8px; inline-size: 100%; padding: 12px; border-radius: var(--r-dialog); background: var(--page); font-size: 11px; color: var(--muted); }
-  .mw-lang-zones em { margin-inline-start: auto; font-style: normal; color: var(--accent); white-space: nowrap; }
+  .mw-lang-zones em { margin-inline-start: auto; font-style: normal; color: var(--accent-strong); white-space: nowrap; }
   .mw-lang-zones__title { grid-column: 1 / -1; display: flex; align-items: center; gap: 8px; padding-inline: 4px; }
   .mw-lang-zones__title i { inline-size: 12px; block-size: 12px; border-radius: 50%; background: var(--nav-active); }
   .mw-lang-zones__title b { padding: 4px 10px; border-radius: var(--r-control); background: var(--nav-raised); color: var(--ink); font-weight: var(--weight-control, 500); box-shadow: var(--lift-1); }

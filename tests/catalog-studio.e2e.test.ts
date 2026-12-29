@@ -9,6 +9,8 @@ test("the component board edits isolated samples, finds a section on a phone and
   await b.setViewport(1040, 840);
   await navigate(() => command("Page.navigate", { url: `${origin}/__ui/catalog?lang=zh` }, sessionId));
   await waitFor("document.querySelector('[data-catalog-overview]') && document.readyState === 'complete'");
+  const overview = await evaluate<string[]>("Array.from(document.querySelectorAll('.mw-board-strip i'), el => getComputedStyle(el).backgroundColor)");
+  assert.equal(overview.length, 24);
   const first = "document.querySelector('.mw-board-task label span').textContent";
   const original = await evaluate(first);
   await click("[data-demo=new]");
@@ -31,6 +33,17 @@ test("the component board edits isolated samples, finds a section on a phone and
   await command("Input.insertText", { text: "palette" }, sessionId);
   await navigate(() => click("[data-catalog-section=palette]"));
   await waitFor("document.querySelector('#palette [data-color]') && location.hash === '#palette'");
+  // Measure pixels so CSS color-mix and light-dark are exercised with the page's resolved scheme.
+  const readSamples = () => evaluate<string[]>(`(() => {
+    const ctx = document.createElement("canvas").getContext("2d");
+    return [...document.querySelectorAll("#palette .mw-ink-example > div")].map(el => {
+      ctx.fillStyle = getComputedStyle(el).backgroundColor;
+      ctx.fillRect(0, 0, 1, 1);
+      return "#" + [...ctx.getImageData(0, 0, 1, 1).data].slice(0, 3).map(x => x.toString(16).padStart(2, "0")).join("").toUpperCase();
+    });
+  })()`);
+  const displayedSamples = () => evaluate<string[]>("Array.from(document.querySelectorAll('#palette .mw-ink-example code'), el => el.textContent)");
+  assert.deepEqual(await evaluate("Array.from(document.querySelectorAll('#palette .mw-garden-grid button'), el => getComputedStyle(el, '::before').backgroundColor)"), overview);
   const swatch = "#palette [data-color='--accent']";
   const color = `document.querySelector("${swatch}")`;
   const posted = "window.boardCopies";
@@ -40,6 +53,8 @@ test("the component board edits isolated samples, finds a section on a phone and
   await click("#board-colors [data-theme-option=light]");
   await waitFor("document.documentElement.dataset.resolvedTheme === 'light'");
   await click("[popovertarget=board-colors]");
+  assert.deepEqual(await readSamples(), ["#D4D7E1", "#E7E5E4"]);
+  assert.deepEqual(await displayedSamples(), await readSamples());
   const light = await evaluate<string>(`getComputedStyle(${color}).backgroundColor`);
   await click(swatch);
   const rgb = (hex: string) => [1, 3, 5].map(i => Number.parseInt(hex.slice(i, i + 2), 16)).join(", ");
@@ -53,8 +68,15 @@ test("the component board edits isolated samples, finds a section on a phone and
   const dark = await evaluate<string>(`${posted}[1]`);
   assert.notEqual(dark, copied);
   assert.equal(`rgb(${rgb(dark)})`, await evaluate(`getComputedStyle(${color}).backgroundColor`));
+  await click("#palette [data-color='--garden-blue']");
+  assert.equal(await evaluate(`${posted}[2]`), "#6484CF");
+  assert.deepEqual(await readSamples(), ["#34405D", "#262C3B"]);
+  assert.deepEqual(await displayedSamples(), await readSamples());
   await click(".mw-board-format [value=CSS]");
   await click(swatch);
-  assert.equal(await evaluate(`${posted}[2]`), "var(--accent)");
+  assert.equal(await evaluate(`${posted}[3]`), "var(--accent)");
+  await click("#palette [data-color='--garden-lilac']");
+  assert.equal(await evaluate(`${posted}[4]`), "var(--garden-lilac)");
+  assert.deepEqual(await displayedSamples(), await readSamples());
   assert.ok(await evaluate("Array.from(document.querySelectorAll('.mw-catalog, #palette')).every(el => el.scrollWidth <= el.clientWidth)"));
 });

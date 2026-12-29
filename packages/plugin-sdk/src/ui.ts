@@ -3,6 +3,8 @@
  * write to the root supplied by the frame, only when called.
  */
 export * from "./ui/svg-sanitize.js";
+export { STANDALONE_PAGE_COLORS } from "./ui/standalone-colors.js";
+export { CATEGORY_COLORS, CATEGORY_COLOR_IDS, categoryPickerStyles, type CategoryColor } from "./ui/category-colors.js";
 export * from "./ui/recovery-parts.js";
 export * from "./ui/on-demand-help.js";
 export * from "./ui/run-state.js";

@@ -68,7 +68,8 @@ export function liveHostJudgmentRuleAuthoringCatalog(directory: readonly ActionV
   return {
     subjects: [...JUDGMENT_RULE_AUTHORING_SUBJECTS.map(({ subject_kind, title, title_text }) => ({ subject_kind, title: forPerson ? resolveManifestText(WORKBENCH_TEXT_OWNER, title, title_text, manifestWordResolver(workbenchPlatformText)) : title })),
       ...kinds.flatMap(subject_kind => { const title = names.get(subject_kind); return title === undefined ? [] : [{ subject_kind, title }]; })],
-    destinations: [...destinations, { destination_id: AGENT_MCP_DESTINATION_ID, kind: "mcp", title: "Agent", when: readWorkbenchText("workbench.client-render.authorized-agents-returns-judgment-recommended-capabil"),
+    destinations: [...destinations, { destination_id: AGENT_MCP_DESTINATION_ID, kind: "mcp",
+      title: forPerson ? readWorkbenchText("workbench.judgment-rules-client.agent-mcp") : "Agent", when: readWorkbenchText("workbench.client-render.authorized-agents-returns-judgment-recommended-capabil"),
       configure_at: readWorkbenchText("workbench.capabilities.built-agent-characters-can-select"), effect: readWorkbenchText("workbench.client-render.recommend-capability-each-result-return-judgment-alone-recommend"), subject_kinds: [], option_ids: agentActions.map(action => action.option_id) }],
     options: [...options, ...agentActions],
   };

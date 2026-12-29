@@ -8,7 +8,7 @@ import test, { type TestContext } from "node:test";
 import { setImmediate as settle } from "node:timers/promises";
 import { createContext, runInContext } from "node:vm";
 import { browserModule } from "./fixtures/workbench-browser-module.js";
-import { pageTextScript } from "./fixtures/page-text.js";
+import { pageText, pageTextScript } from "./fixtures/page-text.js";
 import { HOME_DOCK_USE_ID, SYSTEM_HOME_DOCK_FUNCTION_KEY, filterSuggestedOptionIds, mapJudgmentChoice } from "@molis-ai/molis-work-contracts/modules/functions";
 import { FEED_ARCHIVE_OPTION_ID, FEED_CAPTURE_USE_ID, FEED_OPEN_OPTION_ID, FEED_PROMOTE_OPTION_ID, FEED_SAVE_OPTION_ID, INBOX_ADMIT_OPTION_ID, SYSTEM_INBOX_ADMIT_FUNCTION_KEY, defaultFeedCaptureOptionIds, visibleFeedDispositionIds } from "@molis-ai/molis-work-plugin-feed";
 import { INBOX_DONE_OPTION_ID, INBOX_DISMISS_OPTION_ID, INBOX_NEXT_USE_ID, SYSTEM_INBOX_NEXT_FUNCTION_KEY } from "@molis-ai/molis-work-plugin-inbox";
@@ -241,6 +241,19 @@ test("F-hc2-27: the judgment rule authoring catalog's destinations localize in e
     assert.doesNotMatch(text, /发布后|系统里建好的|每次拿到结果/u);
   }
   assert.notEqual(enDest.configure_at, jaDest.configure_at);
+});
+
+test("the rule editor identifies where the result goes separately from the content being judged", () => {
+  installHostUiText();
+  for (const locale of ["zh", "en", "ja"] as const) {
+    const catalog = runWithLocale(locale, () => liveHostJudgmentRuleAuthoringCatalog([], []));
+    const text = pageText(locale);
+    const destination = catalog.destinations.find(row => row.destination_id === "agent.mcp")!;
+    const subject = catalog.subjects.find(row => row.subject_kind === "mcp_invoke")!;
+    assert.equal(destination.title, text("workbench.judgment-rules-client.agent-mcp"));
+    assert.equal(subject.title, text("workbench.object-kind.agent"));
+    assert.notEqual(subject.title, destination.title);
+  }
 });
 
 test("built-in function keys exist in the Module store once the uses that declare them have registered", async (t) => {

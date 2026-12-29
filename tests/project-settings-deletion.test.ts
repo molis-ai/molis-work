@@ -1,5 +1,6 @@
 import { pageText } from "./fixtures/page-text.js";
 import { bindTeamCatalogAuthority } from "../apps/local-host/dist/team-spaces.js";
+import type { TeamProjectAccess } from "@molis-ai/molis-work-contracts/platform/storage";
 import { ensureStorageSpace, personalStorageSpace, teamStorageSpace } from "@molis-ai/molis-work-storage";
 import { bindPersonalSpaceAuthority } from "@molis-ai/molis-work-app-local-host/testing";
 import assert from "node:assert/strict";
@@ -22,12 +23,14 @@ const TOKEN = "project-settings-deletion-test-0123456789";
 async function fixture(t: TestContext, probe?: ProjectTerminalProbe, spaceKind: "local" | "personal" | "team" = "local") {
   const directory = await mkdtemp(join(tmpdir(), "molis-work-project-delete-"));
   const homeDirectory = join(directory, "home");
+  const projectAccess: TeamProjectAccess[] = [];
   if (spaceKind === "team") {
     ensureStorageSpace(homeDirectory, teamStorageSpace("https://example.test", "work", "team"));
     t.after(bindTeamCatalogAuthority(homeDirectory, { assertCurrent() {}, readStatus: async () => ({
       teamId: "team", role: "ADMIN", active: true, seatAssigned: true, syncEnabled: true, readOnly: false,
       limitBytes: 1000, usedBytes: 0, planCode: null, creditBalance: null,
-      abilities: { createProject: true, deleteProject: false, restoreProject: true, purgeProject: false, manageProjectPlugins: false },
+      membershipId: "m", workbenchEpoch: 0, projectEpoch: "1".repeat(64), projectTemplate: { revision: 0, plugins: [] }, projectAccess,
+      abilities: { invokeAI: true, manageAI: false, createProject: true, deleteProject: false, restoreProject: true, purgeProject: false, manageProjectPlugins: false },
     }) }));
   } else if (spaceKind === "personal") {
     const space = ensureStorageSpace(homeDirectory, personalStorageSpace("https://example.test", "work", "test-user"));
@@ -35,6 +38,7 @@ async function fixture(t: TestContext, probe?: ProjectTerminalProbe, spaceKind: 
   }
   const catalog = await openMolisWorkProjectCatalog({ homeDirectory });
   const project = await catalog.createProject({ display_name: "可删除的项目", actor_id: "test-user" });
+  if (spaceKind === "team") projectAccess.push({ projectId: project.project_id, role: "manager", responsible: 1, explicitRole: "manager", deleted: 0, epoch: 0, revision: 1 });
   const other = await catalog.createProject({ display_name: "保留的项目", actor_id: "test-user" });
   // Same as production: the web server's Host owns this Home.
   catalog.close();

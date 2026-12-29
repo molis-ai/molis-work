@@ -826,7 +826,7 @@ test("a project list that could not be read still opens on the personal space, a
       await waitFor(`${receiver} === '个人空间'`);
       await click("#chooser-line [data-act=reload-list]");
       await waitFor("!document.querySelector('#chooser-line [data-act=reload-list]')");
-      assert.deepEqual(await evaluate(rowIds), [chooser.projectId, "personal", ...chooser.others]);
+      assert.deepEqual(await evaluate(rowIds), ["personal", chooser.projectId, ...chooser.others]);
       assert.equal(await evaluate(shown), chooser.projectId);
       assert.equal(await evaluate(selected), "personal");
       assert.equal(await evaluate(receiver), "个人空间");

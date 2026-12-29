@@ -223,7 +223,9 @@ test("C5-3: arrival chooser readListAgain updates DOM in place without location.
   assert.equal(reloadCalls, 0, "readListAgain must update DOM in place instead of calling location.reload()");
   assert.deepEqual(list.querySelectorAll(".credit").map(el => el.dataset.id), ["personal", "proj-alpha"]);
   assert.deepEqual(list.querySelectorAll(".credit").filter(el => el.hasAttribute("aria-current")).map(el => el.dataset.id), ["proj-alpha"]);
-  assert.equal(stage.dataset.selected, "proj-alpha");
+  assert.equal(stage.dataset.selected, "personal", "the preview follows the list, but a pending message stays in the original space");
+  assert.equal(body.dataset.projectId, "");
+  assert.equal(body.dataset.routePrefix, "");
   assert.equal(stage.dataset.projects, "1");
   assert.equal(JSON.parse(dataNode.textContent).loadError, false);
   assert.equal(fetchedPaths.filter(p => p === "/").length, 2, "exactly one HTML fetch per retry click");

@@ -291,7 +291,7 @@ export function codingReportStepsMarkdown(run: AgentRunView, evidence: CodingRep
     const node = board?.nodes.find(node => node.id === step.id);
     const verdict = evidence.verdicts[step.id];
     const lines = [codingText("coding.report.doc.step-title", { index: index + 1, title: step.title }), ...(step.acceptance ? [codingText("coding.report.doc.step-acceptance", { acceptance: step.acceptance })] : []),
-      codingText(node ? STEP_STATE[node.state] : "coding.report.doc.step-unknown")];
+      codingText(node?.unknown_outcome ? "coding.board.state.unknown-outcome" : node ? STEP_STATE[node.state] : "coding.report.doc.step-unknown")];
     if (node) {
       // A person's record and a handover are not the model's report; a subtask's report says which subtask.
       const label = (by?: AgentStepBoard["nodes"][number]["reports"][number]["by"]) => by?.kind === "person" ? codingText("coding.report.doc.step-by-person") : by?.kind === "handover" ? codingText("coding.report.doc.step-by-handover")

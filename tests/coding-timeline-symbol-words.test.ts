@@ -42,6 +42,39 @@ test("91-2: the timeline names the child and the execution report distinguishes 
   });
 });
 
+const reportInput = (): Parameters<typeof createCodingExecutionReport>[0] => ({
+  session_id: "s1", runtime_id: "prologue", title: "Review", commands: [],
+  run: { ref: { session_id: "s1", run_id: "r1" }, phase: "completed", turns: [], activity: [], awaiting_input: [], command_outputs: [],
+    frozen: { role_id: "builder", execution: "operate", model_id: "fixture-model", prompts: [], skills: [],
+      mcp_tools: [], host_tools: [], text_materials: [], budget: null, directory: { canonical_path: "/work", realpath_verified: true } },
+    usage: { tokens: { input: 0, output: 0 }, unavailable_reason: "unreported" },
+    started_at: "2026-09-21T00:00:00Z", ended_at: "2026-09-21T00:01:00Z" },
+});
+
+test("B7: a reported success with an unknown command outcome still needs checking in the execution report", () => {
+  for (const locale of ["zh", "en", "ja"] as const) withPageText(locale, ["coding"], () => {
+    const read = pageText(locale, "coding"), input = reportInput();
+    const step = { id: "step-1", title: "Verify page", acceptance: "Load the page" };
+    input.run.frozen.execution_plan = { source: { version_uuid: "plan" }, title: "Plan", steps: [step] };
+    const build = (pending: boolean) => {
+      const node = { id: step.id, title: step.title, state: "succeeded" as const, reports: [{ note: "Started preview", at_ms: 123 }],
+        ...(pending ? { unknown_outcome: true as const } : {}) };
+      const board = { taskboard_id: "board", plan: 1, version: pending ? 1 : 2, terminal: !pending, nodes: [node] };
+      return createCodingExecutionReport({ ...input, run: { ...input.run, step_board: board }, steps: { board, verdicts: {} } });
+    };
+    const pending = build(true), confirmed = build(false);
+    assert.equal(pending.steps?.board?.nodes[0]?.state, "succeeded");
+    assert.ok(pending.steps?.board?.nodes[0]?.unknown_outcome);
+    assert.ok(pending.body_markdown.includes("Started preview"));
+    assert.ok(pending.body_markdown.includes(read("coding.board.state.unknown-outcome")), locale);
+    assert.ok(!pending.body_markdown.includes(read("coding.report.doc.step-state.succeeded")));
+    assert.ok(!pending.body_markdown.includes(read("coding.report.doc.remaining-none")));
+    assert.ok(confirmed.body_markdown.includes(read("coding.report.doc.step-state.succeeded")));
+    assert.ok(confirmed.body_markdown.includes(read("coding.report.doc.remaining-none")));
+    assert.ok(!confirmed.body_markdown.includes(read("coding.board.state.unknown-outcome")));
+  });
+});
+
 test("CUI-25: the execution report says the person declined a step, not that it failed", () => {
   for (const locale of ["zh", "en", "ja"] as const) withPageText(locale, ["coding"], () => {
     const read = pageText(locale, "coding"), activity = [{ ended_by: "person-declined" as const, error_code: "EFFECT_NOT_AUTHORIZED" }, { error_code: "FILE_NOT_FOUND" }]

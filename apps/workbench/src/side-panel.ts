@@ -239,8 +239,10 @@ export const SIDE_BROWSER_STYLES = String.raw`
 @media(prefers-reduced-motion:reduce){.side-browser-marker{transition:none}}
 `;
 
-/** Runs once per workbench document; connects the first time the browser tab shows. */
-export const SIDE_BROWSER_SCRIPT = readFileSync(new URL("../dist/side-browser-client.js", import.meta.url), "utf8");
+const sideTools = readFileSync(new URL("../dist/side-tools-client.js", import.meta.url), "utf8").trim();
+export const SIDE_TOOLS_SCRIPT = `${sideTools}.mountBoth();`;
+export const SIDE_BROWSER_SCRIPT = `${sideTools}.mountBrowser();`;
+export const SIDE_COMPUTER_SCRIPT = `${sideTools}.mountComputer();`;
 
 export function renderSideComputer({ icon }: SidePanelPrimitives): string {
   const control = (action: string, label: string, glyph: Parameters<SidePanelPrimitives["icon"]>[0]) =>
@@ -297,8 +299,6 @@ export const SIDE_COMPUTER_STYLES = String.raw`
 @media(pointer:coarse){.side-computer .side-computer-btn,.side-computer .mw-btn{min-height:44px;min-width:44px}}
 .side-computer-live{flex:none;margin:0;padding:6px 10px;font:12px/1.3 var(--font);color:var(--muted);min-height:1.3em}
 `;
-
-export const SIDE_COMPUTER_SCRIPT = readFileSync(new URL("../dist/side-computer-client.js", import.meta.url), "utf8");
 
 function renderKnowledgeImportDialog(_L: SidePanelPrimitives["readText"]): string {
   return `<dialog class="mw-dialog mw-dialog--form knowledge-import" data-knowledge-import-dialog aria-labelledby="knowledge-import-title">

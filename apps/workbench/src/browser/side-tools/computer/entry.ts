@@ -314,7 +314,7 @@ function createComputerSocket(opts: {
   return { sendRaw, connect, syncVisibility };
 }
 
-function mountComputer() {
+export function mountComputer() {
   const root = document.querySelector<HTMLElement>("[data-computer]");
   if (!root) return;
   const readText = globalThis.t.text;
@@ -408,5 +408,3 @@ function mountComputer() {
     ws.sendRaw({ type: "visible", visible: visible() });
   });
 }
-
-mountComputer();

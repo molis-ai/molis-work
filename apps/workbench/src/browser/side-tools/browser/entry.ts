@@ -225,7 +225,7 @@ function bindBrowserDom(
   });
 }
 
-function mountBrowser() {
+export function mountBrowser() {
   const root = document.querySelector<HTMLElement>("[data-browser]"),
     projectId = document.body.dataset.projectId;
   if (!root || !projectId) return;
@@ -329,5 +329,3 @@ function mountBrowser() {
     ws.syncVisible();
   });
 }
-
-mountBrowser();

@@ -3,7 +3,7 @@ import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host/testing";
 import assert from "node:assert/strict";
 import { pageText } from "./fixtures/page-text.js";
-import test from "node:test";
+import test, { type TestContext } from "node:test";
 import { mkdir, writeFile } from "node:fs/promises";
 import { bindActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import { TODO_ACTION_PERMISSIONS, TODO_BATCH_SUBJECT_KIND, todoActions, todoOrganizeActions } from "@molis-ai/molis-work-plugin-todo";
@@ -251,16 +251,57 @@ for (const width of [1440, 390]) test(`Todo ${width}px: quick entry, views, comp
   await noOverflow();
 });
 
-test("Todo protects an edit made while a confirmed deletion is in flight", { timeout: 120_000 }, async t => {
-  const browser = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { chrome, projectPlugins: ["todo"] });
+/** A project with just Todo enabled. Seed it as the person before loading the page. */
+async function todoUser(t: TestContext, answer?: string) {
+  const browser = await openGoalBrowser(t, "user", undefined, answer === undefined ? null : async () => answer,
+    undefined, undefined, { chrome, projectPlugins: ["todo"] });
   if (!browser) return;
-  const { command, sessionId, navigate, origin, projectId, databasePath, localHost } = browser;
+  const { projectId, databasePath, localHost, command, sessionId, navigate, origin } = browser;
   assert.ok(projectId && localHost);
   const project = molisWorkHostProjectReference({ databasePath, projectId });
   const caller = await localHost.localPersonContext(project), user = bindActionClient(localHost.actionClient(project), () => caller);
-  const { item } = await user.invoke(todoActions.create, { title: "确认报价" });
-  const plugin = builtinPluginUuid("todo"), { evaluate, waitFor, click } = await pluginFrameBrowser(t, browser, plugin);
-  await navigate(() => command("Page.navigate", { url: origin + "/projects/" + projectId + "/?openPlugin=" + plugin }, sessionId));
+  const plugin = builtinPluginUuid("todo");
+  const open = async (mode: "direct" | "strip" = "strip") => {
+    const frame = await pluginFrameBrowser(t, browser, plugin);
+    await navigate(() => command("Page.navigate", { url: `${origin}/projects/${projectId}/?openPlugin=${plugin}` }, sessionId));
+    if (mode === "strip") {
+      const selector = `[data-work-surface-open="${plugin}"]`;
+      await browser.waitFor(`document.querySelector('${selector}')`);
+      if (await browser.evaluate("document.body.dataset.desktopSurface") !== plugin) await browser.click("[data-plugin-strip] " + selector);
+    }
+    return frame;
+  };
+  return { user, open };
+}
+
+/** Hold the write or let it through and fail the next list read. Release restores the original client. */
+function interceptTodo(write: "/delete" | "/batch" | "/apply", mode: "hold" | { failRead: "/items" | "/organize" }) {
+  return `(() => {
+    const request = window.molisWorkRequest, list = ${JSON.stringify(mode === "hold" ? null : mode.failRead)};
+    const state = window.todoRequests = { writes: 0, readFailed: false };
+    const held = new Promise(resolve => { state.release = () => { window.molisWorkRequest = request; resolve(); }; });
+    window.molisWorkRequest = Object.assign(async (url, init) => {
+      const path = String(url).split("?")[0];
+      if (init.method === "POST" && path.endsWith("${write}")) {
+        state.writes++;
+        if (!list) await held;
+      }
+      if (list && init.method === "GET" && path.endsWith(list)) {
+        // Do not let a background refresh repair the list during this check.
+        if (init.signal) throw new DOMException("Aborted", "AbortError");
+        state.readFailed = true;
+        throw new Error("list unavailable");
+      }
+      return request(url, init);
+    }, request);
+  })()`;
+}
+
+test("Todo protects an edit made while a confirmed deletion is in flight", { timeout: 120_000 }, async t => {
+  const project = await todoUser(t);
+  if (!project) return;
+  const { item } = await project.user.invoke(todoActions.create, { title: "确认报价" });
+  const { evaluate, waitFor, click } = await project.open("direct");
   const row = `[data-todo-row="${item.id}"] .todo-title`;
   await waitFor(`document.querySelector('${row}')?.checkVisibility()`);
   await click(row);
@@ -268,24 +309,14 @@ test("Todo protects an edit made while a confirmed deletion is in flight", { tim
   await click(".todo-more summary");
   await click("[data-todo-delete]");
   await waitFor("document.querySelector('[data-todo-confirm]').open");
-  await evaluate(`(() => {
-    const request = window.molisWorkRequest;
-    const hold = new Promise(resolve => { window.releaseDelete = () => { window.molisWorkRequest = request; resolve(); }; });
-    window.molisWorkRequest = Object.assign(async (url, init) => {
-      if (init.method === "POST" && String(url).split("?")[0].endsWith("/delete")) {
-        window.deleteBegan = true;
-        await hold;
-      }
-      return request(url, init);
-    }, request);
-  })()`);
+  await evaluate(interceptTodo("/delete", "hold"));
   try {
     await click("[data-todo-confirm] [data-confirm-ok]");
-    await waitFor("window.deleteBegan");
-    await user.invoke(todoActions.update, { id: item.id, notes: "以最终报价为准" });
-  } finally { await evaluate("window.releaseDelete()"); }
+    await waitFor("window.todoRequests.writes > 0");
+    await project.user.invoke(todoActions.update, { id: item.id, notes: "以最终报价为准" });
+  } finally { await evaluate("window.todoRequests.release()"); }
   await waitFor("!document.querySelector('[data-todo-confirm]').open || document.querySelector('[data-todo-confirm] [role=alert]')?.checkVisibility()");
-  const saved = await user.invoke(todoActions.get, { id: item.id });
+  const saved = await project.user.invoke(todoActions.get, { id: item.id });
   assert.equal(saved.item.notes, "以最终报价为准");
   assert.equal(saved.history.total, 2);
   assert.equal(await evaluate("document.querySelector('[data-todo-confirm]').open"), true);
@@ -313,27 +344,17 @@ test("Todo defers a selection only once while the batch is pending and keeps lat
   if (await browser.evaluate("document.body.dataset.desktopSurface") !== builtinPluginUuid("todo")) await browser.click(`[data-plugin-strip] [data-work-surface-open="${builtinPluginUuid("todo")}"]`);
   await waitFor("document.querySelectorAll('[data-todo-row]').length === 2");
   await click(`[data-todo-row="${first}"] [data-todo-pick]`);
-  await evaluate(`(() => {
-    const request = window.molisWorkRequest;
-    window.batchWrites = 0;
-    const held = new Promise(resolve => window.releaseBatch = resolve);
-    window.molisWorkRequest = Object.assign(async (url, init) => {
-      if (init.method === "POST" && String(url).split("?")[0].endsWith("/batch")) {
-        window.batchWrites++;
-        await held;
-      }
-      return request(url, init);
-    }, request);
+  await evaluate(`${interceptTodo("/batch", "hold")}; (() => {
     const shift = document.querySelector("[data-todo-batch-action=shift]");
     shift.click();
     shift.click();
   })()`);
-  await waitFor("window.batchWrites > 0");
+  await waitFor("window.todoRequests.writes > 0");
   try {
     await click(`[data-todo-row="${second}"] [data-todo-pick]`);
-    assert.equal(await evaluate("window.batchWrites"), 1);
+    assert.equal(await evaluate("window.todoRequests.writes"), 1);
     assert.deepEqual(dates(), ["2031-12-31", "2031-12-31"]);
-  } finally { await evaluate("window.releaseBatch()"); }
+  } finally { await evaluate("window.todoRequests.release()"); }
   await waitFor("!document.querySelector('[data-todo-undo]').hidden");
   assert.deepEqual(dates(), ["2032-01-01", "2031-12-31"]);
   assert.deepEqual(await evaluate("[...document.querySelectorAll('[data-todo-pick]:checked')].map(input => input.dataset.todoPick)"), [second]);
@@ -343,46 +364,23 @@ test("Todo defers a selection only once while the batch is pending and keeps lat
 });
 
 test("Todo keeps batch Undo and reports the saved change if the list read fails", { timeout: 120_000 }, async t => {
-  const browser = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { chrome, projectPlugins: ["todo"] });
-  if (!browser) return;
-  const { command, sessionId, navigate, origin, projectId, databasePath, localHost } = browser;
-  assert.ok(projectId && localHost);
-  const project = molisWorkHostProjectReference({ databasePath, projectId });
-  const caller = await localHost.localPersonContext(project), user = bindActionClient(localHost.actionClient(project), () => caller);
-  const { item } = await user.invoke(todoActions.create, { title: "Send the quote", due_date: "2031-12-31" });
-  const due = async () => (await user.invoke(todoActions.get, { id: item.id })).item.due_date;
-  const plugin = builtinPluginUuid("todo"), { evaluate, waitFor, click } = await pluginFrameBrowser(t, browser, plugin);
-  await navigate(() => command("Page.navigate", { url: origin + "/projects/" + projectId + "/?openPlugin=" + plugin }, sessionId));
-  const open = '[data-work-surface-open="' + plugin + '"]';
-  await browser.waitFor("document.querySelector(" + JSON.stringify(open) + ")");
-  if (await browser.evaluate("document.body.dataset.desktopSurface") !== plugin) await browser.click("[data-plugin-strip] " + open);
+  const project = await todoUser(t);
+  if (!project) return;
+  const { item } = await project.user.invoke(todoActions.create, { title: "Send the quote", due_date: "2031-12-31" });
+  const due = async () => (await project.user.invoke(todoActions.get, { id: item.id })).item.due_date;
+  const { evaluate, waitFor, click } = await project.open();
   await waitFor("document.querySelector('[data-todo-pick]')");
   await click("[data-todo-pick]");
-  await evaluate(`(() => {
-    const request = window.molisWorkRequest;
-    window.batchReadsFailed = false;
-    window.batchWrites = 0;
-    window.restoreBatchReads = () => { window.molisWorkRequest = request; };
-    window.molisWorkRequest = Object.assign(async (url, init) => {
-      const path = String(url).split("?")[0];
-      if (init.method === "POST" && path.endsWith("/batch")) window.batchWrites++;
-      if (init.method === "GET" && path.endsWith("/items")) {
-        if (init.signal) throw new DOMException("Aborted", "AbortError");
-        window.batchReadsFailed = true;
-        throw new Error("list unavailable");
-      }
-      return request(url, init);
-    }, request);
-  })()`);
+  await evaluate(interceptTodo("/batch", { failRead: "/items" }));
   await click("[data-todo-batch-action=shift]");
-  await waitFor("window.batchReadsFailed && !document.querySelector('[data-todo-note]').hidden");
+  await waitFor("window.todoRequests.readFailed && !document.querySelector('[data-todo-note]').hidden");
   assert.equal(await due(), "2032-01-01");
-  assert.equal(await evaluate("window.batchWrites"), 1);
+  assert.equal(await evaluate("window.todoRequests.writes"), 1);
   assert.equal(await evaluate("document.querySelector('[data-todo-undo]').hidden"), false);
   const zh = pageText("zh", "todo");
   assert.equal(await evaluate("document.querySelector('[data-todo-note-text]').textContent"),
     zh("todo.note.batch-refresh-failed", { result: zh("todo.note.batch-shift", { count: 1 }) }));
-  await evaluate("window.restoreBatchReads()");
+  await evaluate("window.todoRequests.release()");
   await click("[data-todo-undo]");
   await untilPasses(async () => assert.equal(await due(), item.due_date), { timeout: 10_000 });
 });
@@ -702,18 +700,10 @@ test("Todo keeps a confirmed review and its undo when reloading the list fails",
     { kind: "request", title: "Check totals", owner: { who: "Lee", stated: true }, evidence: [{ material: 1, excerpt: "Check totals" }] },
     { kind: "suggestion", title: "Send report", evidence: [{ material: 1, excerpt: "Send report" }] },
   ] });
-  const browser = await openGoalBrowser(t, "user", undefined, async () => answer, undefined, undefined, { chrome, projectPlugins: ["todo"] });
-  if (!browser) return;
-  const { command, sessionId, navigate, origin, projectId, databasePath, localHost } = browser;
-  assert.ok(projectId && localHost);
-  const project = molisWorkHostProjectReference({ databasePath, projectId });
-  const caller = await localHost.localPersonContext(project), user = bindActionClient(localHost.actionClient(project), () => caller);
-  const { batch } = await user.invoke(todoOrganizeActions.extract, { materials: [{ title: "Mail", text: "Check totals. Send report." }] });
-  const plugin = builtinPluginUuid("todo"), { evaluate, waitFor, click } = await pluginFrameBrowser(t, browser, plugin);
-  await navigate(() => command("Page.navigate", { url: origin + "/projects/" + projectId + "/?openPlugin=" + plugin }, sessionId));
-  const open = '[data-work-surface-open="' + plugin + '"]';
-  await browser.waitFor("document.querySelector(" + JSON.stringify(open) + ")");
-  if (await browser.evaluate("document.body.dataset.desktopSurface") !== plugin) await browser.click("[data-plugin-strip] " + open);
+  const project = await todoUser(t, answer);
+  if (!project) return;
+  const { batch } = await project.user.invoke(todoOrganizeActions.extract, { materials: [{ title: "Mail", text: "Check totals. Send report." }] });
+  const { evaluate, waitFor, click } = await project.open();
   await waitFor("!document.querySelector('[data-todo-view=review]').hidden");
   await click("[data-todo-view=review]");
   await waitFor("document.querySelectorAll('[data-todo-candidate]').length === 2");
@@ -726,23 +716,12 @@ test("Todo keeps a confirmed review and its undo when reloading the list fails",
     title.value = "Send final report";
     title.dispatchEvent(new Event("change", { bubbles: true }));
   })()`);
-  // Reply to the write as usual but refuse the next list read. Keep background refreshes from repairing it during the check.
-  await evaluate(`(() => {
-    const request = window.molisWorkRequest;
-    window.readFailed = false;
-    window.releaseReview = () => { window.molisWorkRequest = request; };
-    window.molisWorkRequest = Object.assign(async (url, init) => {
-      if (init.method === "GET" && String(url).split("?")[0].endsWith("/organize")) {
-        if (!init.signal) { window.readFailed = true; throw new Error("review read unavailable"); }
-        throw new DOMException("Aborted", "AbortError");
-      }
-      return request(url, init);
-    }, request);
-  })()`);
+  await evaluate(interceptTodo("/apply", { failRead: "/organize" }));
   await click("[data-todo-apply]");
-  await waitFor("window.readFailed && !document.querySelector('[data-todo-note]').hidden");
-  const tasks = async () => (await user.invoke(todoActions.list, { view: "all" })).items.map(item => item.title);
+  await waitFor("window.todoRequests.readFailed && !document.querySelector('[data-todo-note]').hidden");
+  const tasks = async () => (await project.user.invoke(todoActions.list, { view: "all" })).items.map(item => item.title);
   assert.deepEqual(await tasks(), ["Check totals"]);
+  assert.equal(await evaluate("window.todoRequests.writes"), 1);
   const selected = "document.querySelector('[data-todo-pick-candidate]').disabled";
   assert.equal(await evaluate("document.querySelector('[data-todo-undo]').hidden"), false);
   assert.equal(await evaluate("document.querySelector('[data-todo-note-text]').textContent"), pageText("zh", "todo")("todo.note.review-refresh-failed"));
@@ -755,35 +734,27 @@ test("Todo keeps a confirmed review and its undo when reloading the list fails",
   await waitFor("!document.querySelector('[data-todo-apply]').disabled");
   assert.equal(await evaluate(selected), true);
   assert.equal(await evaluate("document.querySelector('[data-todo-ignore-rest]').hidden"), true);
-  await evaluate("window.releaseReview()");
+  await evaluate("window.todoRequests.release()");
   await click("[data-todo-undo]");
   await waitFor("!document.querySelector('[data-todo-apply]').disabled && !" + selected);
   assert.deepEqual(await tasks(), []);
   assert.equal(await evaluate(field + ".value"), "Send final report");
-  const current = (await user.invoke(todoOrganizeActions.get, { id: batch.batch_id })).batch;
+  const current = (await project.user.invoke(todoOrganizeActions.get, { id: batch.batch_id })).batch;
   assert.ok(current.candidates.every(candidate => !candidate.decision));
 });
 
 test("Copied Todo batches keep edits, choices and Ignore on the batch the person selected", { timeout: 120_000 }, async t => {
   const answer = JSON.stringify({ reference_only: [], candidates: [{ kind: "request", title: "Check totals",
     owner: { who: "Lee", stated: true }, evidence: [{ material: 1, excerpt: "Check totals" }] }] });
-  const browser = await openGoalBrowser(t, "user", undefined, async () => answer, undefined, undefined, { chrome, projectPlugins: ["todo"] });
-  if (!browser) return;
-  const { command, sessionId, navigate, origin, projectId, databasePath, localHost } = browser;
-  assert.ok(projectId && localHost);
-  const project = molisWorkHostProjectReference({ databasePath, projectId });
-  const caller = await localHost.localPersonContext(project), user = bindActionClient(localHost.actionClient(project), () => caller);
-  const { batch } = await user.invoke(todoOrganizeActions.extract, { materials: [{ title: "Mail", text: "Check totals" }] });
+  const project = await todoUser(t, answer);
+  if (!project) return;
+  const { batch } = await project.user.invoke(todoOrganizeActions.extract, { materials: [{ title: "Mail", text: "Check totals" }] });
   const kind = TODO_BATCH_SUBJECT_KIND;
-  const { record } = await user.invoke(todoActions.placementExport, { subject: { kind, id: batch.batch_id } });
-  const copy = await user.invoke(todoActions.placementPut, { kind, record, request_id: "review-copy" });
+  const { record } = await project.user.invoke(todoActions.placementExport, { subject: { kind, id: batch.batch_id } });
+  const copy = await project.user.invoke(todoActions.placementPut, { kind, record, request_id: "review-copy" });
   assert.notEqual(copy.subject.id, batch.batch_id);
 
-  const plugin = builtinPluginUuid("todo"), { evaluate, waitFor, click } = await pluginFrameBrowser(t, browser, plugin);
-  await navigate(() => command("Page.navigate", { url: origin + "/projects/" + projectId + "/?openPlugin=" + plugin }, sessionId));
-  const open = '[data-work-surface-open="' + plugin + '"]';
-  await browser.waitFor("document.querySelector(" + JSON.stringify(open) + ")");
-  if (await browser.evaluate("document.body.dataset.desktopSurface") !== plugin) await browser.click("[data-plugin-strip] " + open);
+  const { evaluate, waitFor, click } = await project.open();
   await waitFor("!document.querySelector('[data-todo-view=review]').hidden");
   await click("[data-todo-view=review]");
   await waitFor("document.querySelectorAll('[data-todo-batch-review]').length === 2");
@@ -799,12 +770,12 @@ test("Copied Todo batches keep edits, choices and Ignore on the batch the person
   await evaluate("(() => { const title = document.querySelector('[data-todo-candidate-field=title]'); title.value = 'Check invoices'; title.dispatchEvent(new Event('change', { bubbles: true })); })()");
   await click(section(1) + "[data-todo-candidate-ignore]");
   await waitFor("document.querySelectorAll('[data-todo-batch-review]').length === 1");
-  const read = async (index: number) => (await user.invoke(todoOrganizeActions.get, { id: order[index]! })).batch.candidates[0]!.decision;
+  const read = async (index: number) => (await project.user.invoke(todoOrganizeActions.get, { id: order[index]! })).batch.candidates[0]!.decision;
   assert.equal((await read(1))?.action, "ignored");
   assert.equal(await read(0), null);
   await click(section(0) + "[data-todo-apply]");
   await waitFor("document.querySelectorAll('[data-todo-batch-review]').length === 0");
-  const saved = await user.invoke(todoActions.get, { id: (await read(0))!.item_id! });
+  const saved = await project.user.invoke(todoActions.get, { id: (await read(0))!.item_id! });
   assert.equal(saved.item.title, "Check invoices");
 });
 

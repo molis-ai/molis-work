@@ -84,5 +84,3 @@ test("Coding's line says the same, and which ones they are is named right there 
   await page.wait(`document.querySelector('${SLOT}[open] [data-memory-looked-act="skip"]')?.checkVisibility()`, { timeoutMs: 10_000 });
   await shot(take, "coding-one");
 });
-  await shot(take, "coding-which");
-});

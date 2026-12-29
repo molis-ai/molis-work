@@ -35,6 +35,8 @@ export interface MemoryRuntimePolicyOwner {
   cards(caller: Reader): { access(memoryId: string): MemoryCardAccess; inFull: boolean };
   /** Where a memory is used and of what kind, as the log last recorded it; nothing for one it does not know. The store's question names a memory and says nothing of it. */
   lastKnown(memoryId: string): { spaces: readonly string[]; kind?: string };
+  /** 本次对话不用: what the person keeps out of this conversation, asked for each decision. */
+  skipped(actorId: string, sessionId: string): readonly string[];
   /** Whether a started Session clear planned these exact entries; see `MemorySessionClear.authorizePurge`. */
   authorizeSessionPurge?(caller: AgentMemoryCaller, request: MemorySessionPurgeRequest): boolean;
   projectExists(projectId: string): Promise<boolean | null>;
@@ -162,8 +164,10 @@ function judgeMemoryOperation(caller: AgentMemoryCaller, request: Request, state
   if (operation === "read") {
     const cards = state.owner.cards(readerOf(caller)), named = request.refs ?? [];
     if (!boundStill(caller, state)) return named.length ? withheld : deny;
-    // One on no card open to this reader is not handed over by name either.
+    // One on no card open to this reader is not handed over by name either, nor one the person keeps out of its conversation: the runtime
+    // goes on carrying what an earlier round of it was given, and asks here before each request.
     if (named.some(ref => cards.access(ref.id) === "none")) return withheld;
+    if (named.length && caller.session_id) { const out = state.owner.skipped(caller.actor_id, caller.session_id); if (named.some(ref => out.includes(ref.id))) return withheld; }
     if (!reachesPlugin(caller)) return { allowed: true };
     // What a plugin's AI is never given is closed in the store itself, but for the cards it was let into: of every memory when it names none,
     // where what depends on the memory's spaces is checked for each one (the service's own reads); of the ones it names, by the

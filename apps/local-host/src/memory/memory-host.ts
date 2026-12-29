@@ -495,7 +495,7 @@ export function registerMemoryHost(ports: MemoryHostPorts): MemoryHost {
     policy: {
       alive: businessAlive,
       authorizeSessionPurge: (caller, target) => service.sessionClear.authorizePurge(caller, target),
-      forgettingPhase: () => service.forgettingPhase(),
+      forgettingPhase: () => service.forgettingPhase(), skipped: (actorId, sessionId) => service.skippedInSession(actorId, sessionId),
       prefsIn: space => { const { scope, project_id } = switchesOf(space); return service.prefsFor(LOCAL_PERSON, scope, project_id); },
       bindableSpaces: (reader, automatic) => service.bindableSpaces(reader, automatic), lastKnown: id => service.lastKnown(id), cards: reader => service.cardsFor(reader),
       projectExists: projectId => ports.projectExists?.(projectId) ?? Promise.resolve(null),

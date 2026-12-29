@@ -78,10 +78,12 @@ function buildProjectPick(ctx: CrossSpaceCtx, project: CrossSpace["projects"][nu
           : "workbench.cross-space.revoked-space",
         { name: project.display_name },
       );
-      window.molisToast?.(message, project.enabled ? {
+      // Restore only the explicit choice the person just removed, in the same access mode.
+      const canRestore = project.enabled && ctx.state.enabled && state.all_projects === ctx.state.all_projects;
+      window.molisToast?.(message, canRestore ? {
         undoLabel: globalThis.t.text("workbench.cross-space.restore"),
         undo: () => {
-          if (root.isConnected && ctx.state.enabled && !ctx.state.all_projects && ctx.state.projects.some((p) => p.project_id === project.project_id && !p.enabled))
+          if (root.isConnected && ctx.state.enabled && ctx.state.all_projects === state.all_projects && ctx.state.projects.some((p) => p.project_id === project.project_id && !p.enabled))
             void save({ project_id: project.project_id, project_enabled: true });
         },
       } : {});

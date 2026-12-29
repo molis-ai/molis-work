@@ -79,6 +79,39 @@ test('D-13 unchecking a project reports its effective access under the all-proje
   }
 });
 
+test('a later change of access mode leaves no hidden single-project grant from an earlier undo', async () => {
+  const root = new Element(), writes: unknown[] = [];
+  let all = false, selected = true, restore: (() => void) | undefined;
+  const crossSpace = settingsClientAsset("/assets/molis-work-settings-crossSpace.js");
+  assert.ok(crossSpace);
+  runInNewContext(settingsModule(crossSpace) + '.mount(root)', {
+    root, document: { createElement: () => new Element() }, CustomEvent, t: { text: pageText('en') },
+    window: Object.assign(new EventTarget(), { molisToast(_text: string, options: { undo?: () => void }) { restore = options.undo; } }),
+    async molisWorkRequest(_path: string, { body }: { body?: { project_enabled?: boolean; all_projects?: boolean } }) {
+      if (body) {
+        writes.push(structuredClone(body));
+        selected = body.project_enabled ?? selected;
+        all = body.all_projects ?? all;
+      }
+      return { enabled: true, all_projects: all, projects: [{ project_id: 'alpha', display_name: 'Alpha', enabled: selected }] };
+    },
+  });
+  await settle();
+  const box = root.querySelector('[data-cross-space-projects]').children[0]!.children[0]!;
+  box.checked = false;
+  box.listeners.get('change')!();
+  await settle();
+  assert.ok(restore);
+  const include = root.querySelector('[data-cross-space-all-projects]');
+  include.checked = true;
+  include.listeners.get('change')!();
+  await settle();
+  restore();
+  await settle();
+  assert.deepEqual(writes, [{ project_id: 'alpha', project_enabled: false }, { all_projects: true }]);
+  assert.equal(selected, false);
+});
+
 test('undoing a cross-space revocation preserves a later change to another project', async () => {
   const root = new Element();
   const projects = [

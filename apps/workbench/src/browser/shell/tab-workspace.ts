@@ -127,11 +127,11 @@ function restoreWorkspaceLayout(
   }
   if (requestedPlugin && placeOf(requestedPlugin) && requestedItem && offeredPlugin(requestedPlugin)) {
     ops.setExclusive(workspace.state, null);
-    const opened =
-      !plugins.recall(requestedPlugin, requestedItem) &&
-      ops.openItem(workspace.state, requestedPlugin, requestedItem, paneParams.get("openTitle") || undefined);
-    if (opened && paneParams.has("openView"))
-      ops.writeView(workspace.state, ops.focused(workspace.state).id, paneParams.get("openView")!, opened.id);
+    const view = paneParams.get("openView") ?? undefined, title = paneParams.get("openTitle") || undefined;
+    const opened = !plugins.recall(requestedPlugin, requestedItem, view, title) &&
+      ops.openItem(workspace.state, requestedPlugin, requestedItem, title);
+    if (opened && view !== undefined)
+      ops.writeView(workspace.state, ops.focused(workspace.state).id, view, opened.id);
     dropParams("openPlugin", "openItem", "openTitle", "openView");
   }
   const requestedRecord = paneParams.get("openRecord");

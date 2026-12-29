@@ -697,7 +697,7 @@ export function createOpenings(workspace: OpeningsWorkspace) {
     topLevelSurface: (plugin: string) => topLevelSurface(workspace, plugin),
     jumpToRecord: (plugin: string, itemId: string, quiet?: boolean) =>
       jumpToRecordInWorkspace(workspace, plugin, itemId, quiet),
-    recall: (plugin: string, itemId?: string) => recallOpening(workspace, plugin, itemId),
+    recall: (plugin: string, itemId?: string, view?: string, title?: string) => recallOpening(workspace, plugin, itemId, view, title),
     titleForItem: (plugin: string, itemId: string, fallback?: string) =>
       titleForItem(workspace, plugin, itemId, fallback),
     openPlugin,

@@ -26,8 +26,10 @@ export interface ElsewherePorts {
 function forModel(line: ProjectLine, hidden: (subjects: readonly ActionSubject[], open: string | null | undefined) => boolean): ElsewhereLine {
   const told = ({ subjects, open }: Pick<ProjectLine["rows"][number], "subjects" | "open">) => subjects.length > 0 && !hidden(subjects, open?.id);
   // The names of what a step belongs to or follows, and its owner's words about it, are other objects' to give.
-  const now = line.now && told(line.now) ? { title: line.now.title, subjects: line.now.subjects.slice(0, 1), reason: line.now.reason, open: line.now.open } : null;
-  const rows = line.rows.filter(told).map(({ title, subjects, way, open }) => ({ title, subjects: subjects.slice(0, 1), way, open }));
+  // How the workbench should display an item belongs only to the person's link.
+  const destination = (open: ProjectLine["rows"][number]["open"]) => open && { surface: open.surface, id: open.id, title: open.title };
+  const now = line.now && told(line.now) ? { title: line.now.title, subjects: line.now.subjects.slice(0, 1), reason: line.now.reason, open: destination(line.now.open) } : null;
+  const rows = line.rows.filter(told).map(({ title, subjects, way, open }) => ({ title, subjects: subjects.slice(0, 1), way, open: destination(open) }));
   return { read_at: line.read_at, past: null, now, rows, ...(line.partial ? { partial: true as const } : {}) };
 }
 

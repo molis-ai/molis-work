@@ -1,5 +1,5 @@
 import { inputSchemaFor } from "../platform/action-types-meta.js";
-import { ACTION_SUBJECT_SCHEMA, type ActionDefinition, type ActionSubject, type OpenTarget } from "../platform/actions.js";
+import { ACTION_SUBJECT_SCHEMA, type ActionDefinition, type ActionSubject, type WorkEvent } from "../platform/actions.js";
 import { MAINLINE_READ_PERMISSION } from "./mainline.js";
 import { mergeInOrder, reasonOrder, type WorkPathAhead, type WorkPathReason } from "./work-line.js";
 
@@ -8,7 +8,7 @@ import { mergeInOrder, reasonOrder, type WorkPathAhead, type WorkPathReason } fr
  * space puts it on its own line for the projects the person joined to it. Kept as facts, never as sentences: "tomorrow" is worked out when it is read.
  * It is only looked at from outside; answering is in the project.
  */
-export type ProjectLineOpen = Pick<OpenTarget, "surface" | "id" | "title"> | null;
+export type ProjectLineOpen = Pick<NonNullable<WorkEvent["open"]>, "surface" | "id" | "title" | "view"> | null;
 /** What follows: one more that waits for the person, one that comes by itself, or a matter nobody is on. */
 export type ProjectLineWay = { code: "waiting"; reason: WorkPathReason } | WorkPathAhead["way"] | { code: "resting" };
 /**
@@ -68,7 +68,7 @@ export interface ElsewhereReadRequest { all?: boolean; fresh?: boolean }
 /** `everything`: every project is joined, those to come as well, so none can be left out by itself. `others`: how many are not joined; only the person is told. */
 export interface ElsewhereReadResult { everything: boolean; projects: ElsewhereProject[]; others?: number }
 
-const text = { type: "string" } as const, step = { title: text, subjects: { type: "array", items: ACTION_SUBJECT_SCHEMA }, matter: text, other: text, open: { anyOf: [{ type: "null" }, { type: "object", properties: { surface: text, id: { anyOf: [{ type: "null" }, text] }, title: text }, required: ["surface", "id", "title"] }] } } as const;
+const text = { type: "string" } as const, step = { title: text, subjects: { type: "array", items: ACTION_SUBJECT_SCHEMA }, matter: text, other: text, open: { anyOf: [{ type: "null" }, { type: "object", properties: { surface: text, id: { anyOf: [{ type: "null" }, text] }, title: text, view: text }, required: ["surface", "id", "title"] }] } } as const;
 const LINE_SCHEMA = { type: "object", properties: { read_at: text, waiting: { type: "integer" }, yours: { type: "integer" }, partial: { const: true }, about: text,
   past: { anyOf: [{ type: "null" }, { type: "object", properties: { title: text, at: text }, required: ["title", "at"] }] },
   now: { anyOf: [{ type: "null" }, { type: "object", properties: { ...step, said: text, source: { type: "object", properties: { icon: text, title: text }, required: ["icon", "title"] }, reason: { type: "object", properties: { code: text }, required: ["code"] } }, required: ["title", "reason", "open"] }] },

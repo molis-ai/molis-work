@@ -26,6 +26,38 @@ async function spaces(t: TestContext) {
   return { home, personal, open, asleep, as, add, read, use, assistant };
 }
 
+test("JPRV-09 a project keeps the event destination for the person, even asleep, without changing the Assistant's result", { timeout: 90_000 }, async t => {
+  const { home, read, use, assistant } = await spaces(t);
+  const surface = builtinPluginUuid("jelly"), id = "same-record", title = "排练 & 彩排";
+  const project = await home.project("剧场", [surface]);
+  const put = (capability_id: string, input: object) => home.host.actionClient(project.reference).invoke({
+    actor_id: LOCAL_PERSON_ACTOR_ID, project_id: project.project_id, audience: "user", principal: { kind: "human", entry: "workbench" },
+    permissions: ["jelly:read", "jelly:write"],
+  }, { capability_id }, input);
+  const start_date = new Date(Date.now() + 3 * 86_400_000).toISOString().slice(0, 10);
+  await put("jelly.item.create", { item: { id, title, start_date, time_zone: "UTC" } });
+  await put("jelly.note.save", { id, body: "另一篇笔记" });
+  await use({ enabled: true, project_id: project.project_id, project_enabled: true });
+  const target = (result: ElsewhereReadResult) => {
+    const line = result.projects.find(row => row.project_id === project.project_id)?.line;
+    return line?.rows.find(row => row.title === title)?.open;
+  };
+  const event = { surface, id, title };
+  const current = target(await read({ fresh: true }));
+  assert.deepEqual(current, { ...event, view: "calendar" });
+  await home.host.closeProject(project.reference);
+  assert.deepEqual(target(await read()), current);
+  assert.deepEqual(target(await assistant().invoke(elsewhereActions.read, {})), event);
+  const { lines } = await home.web.get<{ lines: { project_id: string; html: string }[] }>("/api/projects/lines");
+  const html = lines.find(line => line.project_id === project.project_id)!.html;
+  const links = Array.from(html.matchAll(/href="([^"]+)"/g), match => new URL(match[1]!.replaceAll("&amp;", "&"), "http://localhost"));
+  const link = links.find(url => url.searchParams.get("openItem") === id);
+  assert.ok(link);
+  assert.equal(link.pathname, "/projects/" + project.project_id + "/");
+  assert.deepEqual(Object.fromEntries(link.searchParams), { openPlugin: surface, openItem: id, openTitle: title, openView: "calendar" });
+  assert.ok(!home.host.projects().some(row => row.project_id === project.project_id));
+});
+
 test("only what the person joined is there, as its line was kept; joining and taking out hold at once, and no project is opened for it", { timeout: 90_000 }, async t => {
   const { home, open, asleep, add, read, use, assistant } = await spaces(t);
   await add(open.reference, "更新入场指引", "2020-01-02"); await add(asleep.reference, "确认屋顶报价", "2020-02-03");

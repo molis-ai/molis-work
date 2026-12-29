@@ -31,6 +31,7 @@ export function hrefFor(projectId: string, open: ProjectLineOpen): string {
   if (open.surface === "discussion") return base + placeHash(open.surface, open.id);
   const params = new URLSearchParams({ openPlugin: open.surface });
   if (open.id) { params.set("openItem", open.id); params.set("openTitle", open.title); }
+  if (open.view) params.set("openView", open.view);
   return `${base}?${params.toString()}`;
 }
 

@@ -20,6 +20,8 @@
 
 把对象标签拖到右栏后，工作台原先只展开已有页面，忽略这次点开的视图。现在点开明确指定视图的对象时，复用右栏里同插件、同编号的那一页，保存本次标题和视图，页面收到一次目标选择。重新挂载时从这次的目标开始，避免先读旧对象。未指定视图时沿用已保存的选择，其他栏位及用户的编辑保护不变。
 
+在项目列表和个人空间的跨项目事项里，日程原本只留下编号。若随手记恰好同号，点击日程可能进入笔记。项目近况沿用事项原本给出的打开视图，项目已休眠时也能打开对应日期。打开地址和已移到右栏的标签都要遵循这次的选择。只用于本人点击定位，助理仍只收到原有字段。未提供视图时不改变已有选择，也不从标题或内容猜测。
+
 ## 验收标准
 
 1. **JPRV-01** 月历选中月末、相邻月份的可见日期或跨年日期，切到周历、列表，再回月历。核对所加载范围覆盖选中的当天，列表从选中日算起共十四天。运行 `node scripts/run-tests.mjs --fail-on-all-skipped tests/jelly-local-day.test.ts`。在 CI 用 `tests/jelly-actions.e2e.test.ts` 核对宽窄页面与三种语言下的实际选中日期和列表标题。
@@ -30,3 +32,4 @@
 6. **JPRV-06** 运行 `node scripts/run-tests.mjs --fail-on-all-skipped --test-name-pattern=JPRV-06 tests/jelly-replication.test.ts tests/jelly-actions.test.ts`。从动作核对 200 与 201 码点边界，双库核对单次、系列和后续行的同步与删除，超限键仍被拒绝。
 7. **JPRV-07** 运行 `node scripts/run-tests.mjs --fail-on-all-skipped tests/jelly-directory-list.test.ts` 和 `node scripts/run-tests.mjs --fail-on-all-skipped --test-name-pattern='JPRV-07|workbench-directory-http' tests/jelly-repeat-change.test.ts tests/workbench-directory.test.ts`。从真实目录行和事项线双向打开同一编号，核对主栏复用、布局重载、移日及已删除的目标。另核对目录裁剪、展示、点击与其他插件没有指定视图时的行为。
 8. **JPRV-08** 运行 `node scripts/run-tests.mjs --fail-on-all-skipped --test-name-pattern='JPRV-08|JPRV-07' tests/jelly-repeat-change.test.ts tests/tab-workspace-view.test.ts`。把同编号笔记移入右栏，再从事项线打开对应日程，确认页面读取、标题和恢复后的视图。反向点击笔记，再核对重复点开、折叠后再开、未挂载的右栏、移回主栏和其他插件已保存的视图。
+9. **JPRV-09** 用 `tests/elsewhere-matters.test.ts`、`tests/project-line.test.ts` 和 `tests/jelly-repeat-change.test.ts` 核对同号日程和笔记、跨项目回读、目录链接、已有右栏标签与助理视图。沿用项目读取范围，不唤醒休眠项目。

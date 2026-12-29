@@ -1,6 +1,6 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { otherMatter, matterPlaceOf, PROJECT_LINE_ROWS, projectLineNow, projectLineRunning, renderProjectLine } from "@molis-ai/molis-work-app-workbench";
-import { ActionError, type ActionDefinition, type ActionSubject, type BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, type ActionDefinition, type ActionSubject, type BoundActionClient, type WorkEvent } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { mainlineActions, WORK_ITEM_KIND, type WorkItem } from "@molis-ai/molis-work-contracts/services/mainline";
 import type { ProjectLine, ProjectLineRow } from "@molis-ai/molis-work-contracts/services/project-line";
@@ -69,7 +69,10 @@ async function readLine(host: HostPersonEntry, home: string, project: LocalHostP
 
 /** The matter this one waits for, or waits for it, now or once its time has come. */
 const firstOf = (to: WorkPathAhead["then"]) => to && (to.code === "after" ? to.first : otherMatter(to));
-const openOf = (open: ReturnType<typeof matterPlaceOf>) => open && { surface: open.surface, id: open.kind === "surface" ? null : open.id, title: open.title };
+const openOf = (open: WorkEvent["open"]) => open && {
+  surface: open.surface, id: open.kind === "surface" ? null : open.id, title: open.title,
+  ...(open.kind === "item" && open.view ? { view: open.view } : {}),
+};
 
 /** What a matter is called: its own name, or that of the object it is. One that cannot be read has no name here, and the step says its own. */
 function matterNames(client: BoundActionClient, items: readonly WorkItem[]) {

@@ -322,6 +322,7 @@ async function sameIdPage(t: TestContext) {
   const loaded = () => tabs.readTabWorkspace(JSON.parse(saved));
   const draft = () => state.draft;
   return { state, ops, workspace, moved, same, draft, reads, loaded, openNote, openEvent, unreadable, call, dataset,
+    recall: () => { assert.ok(event); assert.ok(openings.recall(plugin, event.id, event.view, event.title)); return pending(); },
     mount: (visible: boolean) => { mounted = visible; } };
 }
 
@@ -344,6 +345,22 @@ test("JPRV-07 a directory note and a same-ID work event reuse the tab without bo
   assert.deepEqual(unreadable, [same]);
   assert.equal(reads.at(-1), "jelly.note.get", "a deleted note never falls through to the event");
   assert.equal(draft(), null);
+});
+
+test("JPRV-09 the project link reopens the date in a restored side pane that last showed the same-ID note", async t => {
+  const { state, ops, workspace, moved, same, draft, reads, loaded, openNote, recall, mount } = await sameIdPage(t);
+  await openNote();
+  const tab = ops.activeTab(workspace.state);
+  const side = ops.moveToSide(workspace.state, workspace.state.focusedPaneId, tab.id);
+  ops.foldSide(workspace.state, side.itemId, true);
+  workspace.panes.persist();
+  workspace.state = loaded();
+  mount(false);
+  await recall();
+  assert.deepEqual([state.tab, state.selected, draft()?.occurrence?.id], ["calendar", moved, same]);
+  const shown = ops.sideFront(loaded());
+  assert.deepEqual([shown.id, shown.title, shown.view], [tab.id, "改期", "calendar"]);
+  assert.deepEqual(reads, ["jelly.note.get", "jelly.item.get"]);
 });
 
 test("JPRV-08 opening a work event and its same-ID note updates an existing side pane or mounts the right view once", async t => {

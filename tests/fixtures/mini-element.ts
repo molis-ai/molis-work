@@ -1,6 +1,6 @@
 import { escapeHtml } from "@molis-ai/molis-work-plugin-sdk/ui";
 
-// DOM operations used by the shipped Git and Dataset clients. Layout and native interaction need a browser.
+// DOM operations used by the shipped clients. Layout and native interaction need a browser.
 const VOID_TAGS = new Set(["area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param", "source", "track", "wbr"]);
 const toCamel = (name: string) => name.replace(/-([a-z])/gu, (_, c: string) => c.toUpperCase());
 const toKebab = (name: string) => name.replace(/[A-Z]/gu, c => "-" + c.toLowerCase());
@@ -21,7 +21,12 @@ function splitTop(input: string, sep: string): string[] {
   return parts.filter(Boolean);
 }
 
-function matchSimple(el: MiniElement, simple: string): boolean {
+type Selectable = Pick<MiniElement, "tagName" | "checked" | "disabled" | "hasAttribute" | "getAttribute"> & {
+  readonly parentElement: Selectable | null;
+  readonly classList: { contains(name: string): boolean };
+};
+
+function matchSimple(el: Selectable, simple: string): boolean {
   let rest = simple.trim();
   while (rest) {
     if (rest.startsWith(":not(")) {
@@ -68,7 +73,7 @@ function matchSimple(el: MiniElement, simple: string): boolean {
   return true;
 }
 
-function matchSelector(el: MiniElement, selector: string): boolean {
+export function matchSelector(el: Selectable, selector: string): boolean {
   for (const branch of splitTop(selector, ",")) {
     const tokens: Array<{ rel: " " | ">"; part: string }> = [];
     let cur = "", rel: " " | ">" = " ", depth = 0, quote = "";
@@ -86,7 +91,7 @@ function matchSelector(el: MiniElement, selector: string): boolean {
       cur += ch;
     }
     if (cur) tokens.push({ rel, part: cur });
-    const check = (node: MiniElement, idx: number): boolean => {
+    const check = (node: Selectable, idx: number): boolean => {
       if (!matchSimple(node, tokens[idx]!.part)) return false;
       if (idx === 0) return true;
       const needed = tokens[idx]!.rel;
@@ -162,7 +167,9 @@ export class MiniElement {
   get parentElement(): MiniElement | null { return this.parentNode && this.parentNode.tagName !== "#FRAGMENT" ? this.parentNode : null; }
   get children(): MiniElement[] { return this.childNodes.filter(c => !c.tagName.startsWith("#")); }
   get childElementCount(): number { return this.children.length; }
-  set innerHTML(html: string) { this.replaceChildren(...parseMiniHtml(html, this.onMutate)); }
+  set innerHTML(html: string) {
+    this.replaceChildren(...parseMiniHtml(html, tag => new MiniElement(tag, this.onMutate)).childNodes);
+  }
   get innerHTML(): string {
     if (!this.childNodes.length) return escapeHtml(this._text);
     return this.childNodes.map(child => {
@@ -305,9 +312,13 @@ export class MiniElement {
   click() { if (!this.disabled && !this.closest("[inert]")) this.dispatchEvent({ type: "click", button: 0 }); }
 }
 
-function parseMiniHtml(html: string, onMutate?: () => void): MiniElement[] {
-  const root = new MiniElement("#FRAGMENT", onMutate);
-  const stack: MiniElement[] = [root];
+export function parseMiniHtml<T extends {
+  readonly tagName: string;
+  setAttribute(name: string, value: string): void;
+  append(...nodes: Array<T | string>): void;
+}>(html: string, create: (tag: string) => T): T {
+  const root = create("#FRAGMENT");
+  const stack = [root];
   const token = /<!--[\s\S]*?-->|<\/([a-zA-Z0-9-]+)\s*>|<([a-zA-Z0-9-]+)((?:\s+[^\s=/>]+(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s/>]+))?)*)\s*(\/?)>|([^<]+)/gu;
   for (const match of html.matchAll(token)) {
     const parent = stack.at(-1)!;
@@ -318,7 +329,7 @@ function parseMiniHtml(html: string, onMutate?: () => void): MiniElement[] {
       }
     } else if (match[2]) {
       const tag = match[2].toLowerCase();
-      const el = new MiniElement(tag, onMutate);
+      const el = create(tag);
       for (const attr of (match[3] ?? "").matchAll(/([^\s=/>]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s/>]+)))?/gu)) {
         const name = attr[1]!;
         const value = attr[2] ?? attr[3] ?? attr[4] ?? "";
@@ -330,5 +341,5 @@ function parseMiniHtml(html: string, onMutate?: () => void): MiniElement[] {
       parent.append(unescapeHtml(match[5]));
     }
   }
-  return root.childNodes;
+  return root;
 }

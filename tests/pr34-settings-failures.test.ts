@@ -3,6 +3,7 @@ import test from "node:test";
 import { setImmediate as flush } from "node:timers/promises";
 import type { SkillAvailability } from "@molis-ai/molis-work-contracts/services/skills";
 import type { DecideProjectGuidanceProposalInput, UpdateProjectGuidanceInput } from "@molis-ai/molis-work-contracts/modules/project-guidance";
+import { matchSelector, parseMiniHtml } from "./fixtures/mini-element.js";
 import { browserModule } from "./fixtures/workbench-browser-module.js";
 import { pageTextForPacks, shippedPagePack } from "./fixtures/page-text-packs.js";
 
@@ -46,134 +47,49 @@ class FakeClassList {
   }
 }
 
-const VOID_TAGS = new Set(["input", "br", "hr", "img", "meta", "link", "source"]);
-
-function decodeEntities(raw: string): string {
-  return raw
-    .replace(/&quot;/g, '"')
-    .replace(/&#39;/g, "'")
-    .replace(/&lt;/g, "<")
-    .replace(/&gt;/g, ">")
-    .replace(/&amp;/g, "&");
-}
-
-function kebabToCamel(kebab: string): string {
-  return kebab.replace(/-([a-z])/g, (_, ch: string) => ch.toUpperCase());
-}
-
 function camelToKebab(camel: string): string {
   return camel.replace(/[A-Z]/g, (ch) => `-${ch.toLowerCase()}`);
 }
 
-function parseSimpleHtml(doc: FakeDocument, html: string): FakeElement[] {
-  const roots: FakeElement[] = [];
-  const stack: FakeElement[] = [];
-  const tokenRe = /<\/([a-zA-Z0-9-]+)\s*>|<([a-zA-Z0-9-]+)([^>]*?)(\/?)>|([^<]+)/gu;
-  let match: RegExpExecArray | null;
-  while ((match = tokenRe.exec(html)) !== null) {
-    const [, closeTag, openTag, attrText, selfClose, text] = match;
-    if (closeTag) {
-      const lowered = closeTag.toLowerCase();
-      while (stack.length && stack.at(-1)!.tagName.toLowerCase() !== lowered) stack.pop();
-      stack.pop();
-      continue;
-    }
-    if (openTag) {
-      const el = doc.createElement(openTag);
-      const attrRe = /([a-zA-Z0-9_:-]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/gu;
-      let am: RegExpExecArray | null;
-      while ((am = attrRe.exec(attrText || "")) !== null) {
-        const name = am[1]!;
-        const val = am[2] !== undefined ? decodeEntities(am[2]) : am[3] !== undefined ? decodeEntities(am[3]) : am[4] !== undefined ? decodeEntities(am[4]) : "";
-        el.setAttribute(name, val);
-      }
-      if (stack.length) stack.at(-1)!.append(el);
-      else roots.push(el);
-      if (!selfClose && !VOID_TAGS.has(openTag.toLowerCase())) stack.push(el);
-      continue;
-    }
-    if (text && stack.length) {
-      const parent = stack.at(-1)!;
-      parent._text += decodeEntities(text);
-    }
-  }
-  return roots;
+function parseSimpleHtml(doc: FakeDocument, html: string) {
+  return [...parseMiniHtml(html, tag => doc.createElement(tag)).children];
 }
 
-function matchSingleSelector(el: FakeElement, sel: string): boolean {
-  let rest = sel.trim();
-  if (!rest) return false;
-  const tagMatch = /^([a-zA-Z][a-zA-Z0-9-]*)/u.exec(rest);
-  if (tagMatch) {
-    if (el.tagName.toLowerCase() !== tagMatch[1]!.toLowerCase()) return false;
-    rest = rest.slice(tagMatch[0].length);
+class FakeEvents {
+  readonly listeners = new Map<string, EventListenerFn[]>();
+  addEventListener(type: string, fn: EventListenerFn) {
+    const list = this.listeners.get(type) ?? [];
+    list.push(fn);
+    this.listeners.set(type, list);
   }
-  while (rest.length) {
-    if (rest.startsWith(".")) {
-      const m = /^\.([a-zA-Z0-9_-]+)/u.exec(rest)!;
-      if (!el.classList.contains(m[1]!)) return false;
-      rest = rest.slice(m[0].length);
-    } else if (rest.startsWith("#")) {
-      const m = /^#([a-zA-Z0-9_-]+)/u.exec(rest)!;
-      if (el.getAttribute("id") !== m[1]) return false;
-      rest = rest.slice(m[0].length);
-    } else if (rest.startsWith("[")) {
-      const m = /^\[([a-zA-Z0-9_:-]+)(?:=(?:"([^"]*)"|'([^']*)'|([^\]]*)))?\]/u.exec(rest);
-      if (!m) return false;
-      const attrName = m[1]!;
-      const expected = m[2] ?? m[3] ?? m[4];
-      const actual = el.getAttribute(attrName);
-      if (expected === undefined) {
-        if (actual === null) return false;
-      } else if (actual !== expected) return false;
-      rest = rest.slice(m[0].length);
-    } else if (rest.startsWith(":not(")) {
-      const end = rest.indexOf(")");
-      const inner = rest.slice(5, end);
-      if (matchSingleSelector(el, inner)) return false;
-      rest = rest.slice(end + 1);
-    } else {
-      return false;
-    }
+  removeEventListener(type: string, fn: EventListenerFn) {
+    const list = this.listeners.get(type);
+    if (!list) return;
+    const idx = list.indexOf(fn);
+    if (idx >= 0) list.splice(idx, 1);
   }
-  return true;
+  dispatchEvent(event: FakeEvent) {
+    for (const fn of [...(this.listeners.get(event.type) ?? [])]) fn(event);
+    return !event.defaultPrevented;
+  }
 }
 
-function matchCompound(el: FakeElement, selector: string): boolean {
-  const parts = selector.trim().split(/\s+/u).filter(Boolean);
-  if (!parts.length) return false;
-  if (!matchSingleSelector(el, parts.at(-1)!)) return false;
-  let curr = el.parentElement;
-  for (let i = parts.length - 2; i >= 0; i--) {
-    const needed = parts[i]!;
-    while (curr && !matchSingleSelector(curr, needed)) curr = curr.parentElement;
-    if (!curr) return false;
-    curr = curr.parentElement;
-  }
-  return true;
-}
-
-function matchesSelectorList(el: FakeElement, selectorList: string): boolean {
-  return selectorList.split(",").some((part) => matchCompound(el, part));
-}
-
-class FakeElement {
+class FakeElement extends FakeEvents {
   readonly tagName: string;
   readonly ownerDocument: FakeDocument;
   readonly attributes = new Map<string, string>();
   readonly children: FakeElement[] = [];
   readonly classList: FakeClassList;
-  readonly listeners = new Map<string, EventListenerFn[]>();
   parentElement: FakeElement | null = null;
   _className = "";
   _text = "";
   _value = "";
-  _defaultValue = "";
-  _checked = false;
-  _defaultChecked = false;
-  _selected = false;
-  _defaultSelected = false;
-  _open = false;
+  defaultValue = "";
+  checked = false;
+  defaultChecked = false;
+  selected = false;
+  defaultSelected = false;
+  open = false;
   tabIndex = 0;
   type = "";
   readonly style = Object.assign({} as Record<string, string>, {
@@ -189,6 +105,7 @@ class FakeElement {
   readonly dataset: Record<string, string>;
 
   constructor(tagName: string, ownerDocument: FakeDocument) {
+    super();
     this.tagName = tagName.toUpperCase();
     this.ownerDocument = ownerDocument;
     this.classList = new FakeClassList(this);
@@ -237,15 +154,9 @@ class FakeElement {
   get required() { return this.attributes.has("required"); }
   set required(val: boolean) { if (val) this.attributes.set("required", ""); else this.attributes.delete("required"); }
 
-  get checked() { return this._checked; }
-  set checked(val: boolean) { this._checked = Boolean(val); }
-
-  get defaultChecked() { return this._defaultChecked; }
-  set defaultChecked(val: boolean) { this._defaultChecked = Boolean(val); }
-
   get value() {
     if (this.tagName === "SELECT") {
-      const sel = this.options.find((o) => o._selected) ?? this.options[0];
+      const sel = this.options.find((o) => o.selected) ?? this.options[0];
       return sel ? sel.value : this._value;
     }
     return this._value;
@@ -253,23 +164,11 @@ class FakeElement {
   set value(val: string) {
     this._value = String(val);
     if (this.tagName === "SELECT") {
-      for (const o of this.options) o._selected = o.value === this._value;
+      for (const o of this.options) o.selected = o.value === this._value;
     }
   }
 
   get valueAsNumber() { return Number(this.value); }
-
-  get defaultValue() { return this._defaultValue; }
-  set defaultValue(val: string) { this._defaultValue = String(val); }
-
-  get selected() { return this._selected; }
-  set selected(val: boolean) { this._selected = Boolean(val); }
-
-  get defaultSelected() { return this._defaultSelected; }
-  set defaultSelected(val: boolean) { this._defaultSelected = Boolean(val); }
-
-  get open() { return this._open; }
-  set open(val: boolean) { this._open = Boolean(val); }
 
   get isConnected() {
     let curr: FakeElement | null = this;
@@ -296,12 +195,7 @@ class FakeElement {
 
   get innerHTML(): string { return this.textContent; }
   set innerHTML(html: string) {
-    for (const c of this.children) c.parentElement = null;
-    this.children.length = 0;
-    this.options.length = 0;
-    this._text = "";
-    const nodes = parseSimpleHtml(this.ownerDocument, String(html ?? ""));
-    for (const node of nodes) this.append(node);
+    this.replaceChildren(...parseSimpleHtml(this.ownerDocument, String(html ?? "")));
   }
 
   get outerHTML(): string {
@@ -321,13 +215,7 @@ class FakeElement {
       const name = node.getAttribute("name");
       if (name) byName.set(name, node);
     }
-    return new Proxy({ namedItem: (name: string) => byName.get(name) ?? null } as Record<string, unknown>, {
-      get(target, prop) {
-        if (prop === "namedItem") return target.namedItem;
-        if (typeof prop === "string" && byName.has(prop)) return byName.get(prop);
-        return undefined;
-      },
-    });
+    return { ...Object.fromEntries(byName), namedItem: (name: string) => byName.get(name) ?? null };
   }
 
   add(option: FakeElement) {
@@ -339,17 +227,12 @@ class FakeElement {
     this.attributes.set(lowered, String(value));
     if (lowered === "class") { this._className = String(value); this.classList.syncFromString(this._className); }
     if (lowered === "type") this.type = String(value);
-    if (lowered === "value") { this._value = String(value); this._defaultValue = String(value); }
-    if (lowered === "checked") { this._checked = true; this._defaultChecked = true; }
-    if (lowered === "selected") { this._selected = true; this._defaultSelected = true; }
-    if (lowered.startsWith("data-")) {
-      // Proxy reads attributes directly.
-      void kebabToCamel(lowered.slice(5));
-    }
+    if (lowered === "value") { this._value = String(value); this.defaultValue = String(value); }
+    if (lowered === "checked") { this.checked = true; this.defaultChecked = true; }
+    if (lowered === "selected") { this.selected = true; this.defaultSelected = true; }
   }
   getAttribute(name: string): string | null {
-    const lowered = name.toLowerCase();
-    return this.attributes.has(lowered) ? this.attributes.get(lowered)! : null;
+    return this.attributes.get(name.toLowerCase()) ?? null;
   }
   hasAttribute(name: string) { return this.attributes.has(name.toLowerCase()); }
   removeAttribute(name: string) {
@@ -370,9 +253,9 @@ class FakeElement {
       node.parentElement = this;
       this.children.push(node);
       if (this.tagName === "SELECT" && node.tagName === "OPTION") {
-        if (node._selected && !this.hasAttribute("multiple")) for (const prior of this.options) prior._selected = false;
+        if (node.selected && !this.hasAttribute("multiple")) for (const prior of this.options) prior.selected = false;
         this.options.push(node);
-        if (this.options.length === 1 && !node._selected) { node._selected = true; node._defaultSelected = true; }
+        if (this.options.length === 1 && !node.selected) { node.selected = true; node.defaultSelected = true; }
       }
     }
   }
@@ -433,11 +316,11 @@ class FakeElement {
     }
     return false;
   }
-  matches(selector: string) { return matchesSelectorList(this, selector); }
+  matches(selector: string) { return matchSelector(this, selector); }
   closest(selector: string): FakeElement | null {
     let curr: FakeElement | null = this;
     while (curr) {
-      if (matchesSelectorList(curr, selector)) return curr;
+      if (matchSelector(curr, selector)) return curr;
       curr = curr.parentElement;
     }
     return null;
@@ -447,7 +330,7 @@ class FakeElement {
     const out: FakeElement[] = [];
     const walk = (node: FakeElement) => {
       for (const child of node.children) {
-        if (matchesSelectorList(child, selector)) out.push(child);
+        if (matchSelector(child, selector)) out.push(child);
         walk(child);
       }
     };
@@ -458,18 +341,7 @@ class FakeElement {
     return this.querySelectorAll(selector)[0] ?? null;
   }
 
-  addEventListener(type: string, fn: EventListenerFn) {
-    const list = this.listeners.get(type) ?? [];
-    list.push(fn);
-    this.listeners.set(type, list);
-  }
-  removeEventListener(type: string, fn: EventListenerFn) {
-    const list = this.listeners.get(type);
-    if (!list) return;
-    const idx = list.indexOf(fn);
-    if (idx >= 0) list.splice(idx, 1);
-  }
-  dispatchEvent(event: FakeEvent) {
+  override dispatchEvent(event: FakeEvent) {
     if (!event.target) event.target = this;
     let curr: FakeElement | null = this;
     while (curr && !event.stopped) {
@@ -484,21 +356,21 @@ class FakeElement {
   }
   focus() { this.ownerDocument.activeElement = this; }
   scrollIntoView() { /* Geometry is exercised in the browser. */ }
-  showModal() { this._open = true; }
-  close() { this._open = false; this.dispatchEvent(new FakeEvent("close")); }
+  showModal() { this.open = true; }
+  close() { this.open = false; this.dispatchEvent(new FakeEvent("close")); }
   checkVisibility() { return !this.hidden; }
   getBoundingClientRect() { return { top: 10, bottom: 50, left: 0, right: 100, width: 100, height: 40 }; }
   isEqualNode(other: FakeElement) { return this.outerHTML === other.outerHTML; }
   cloneNode() { return this; }
 }
 
-class FakeDocument {
+class FakeDocument extends FakeEvents {
   readonly documentElement: FakeElement;
   readonly body: FakeElement;
   readonly location = { pathname: "/projects/p-1", search: "" };
   activeElement: FakeElement;
-  readonly listeners = new Map<string, EventListenerFn[]>();
   constructor() {
+    super();
     this.documentElement = new FakeElement("html", this);
     this.documentElement.setAttribute("lang", "en");
     this.body = new FakeElement("body", this);
@@ -510,21 +382,6 @@ class FakeDocument {
   querySelector(sel: string) { return this.documentElement.querySelector(sel); }
   querySelectorAll(sel: string) { return this.documentElement.querySelectorAll(sel); }
   getElementById(id: string) { return this.querySelector(`#${id}`); }
-  addEventListener(type: string, fn: EventListenerFn) {
-    const list = this.listeners.get(type) ?? [];
-    list.push(fn);
-    this.listeners.set(type, list);
-  }
-  removeEventListener(type: string, fn: EventListenerFn) {
-    const list = this.listeners.get(type);
-    if (!list) return;
-    const idx = list.indexOf(fn);
-    if (idx >= 0) list.splice(idx, 1);
-  }
-  dispatchEvent(event: FakeEvent) {
-    for (const fn of [...(this.listeners.get(event.type) ?? [])]) fn(event);
-    return !event.defaultPrevented;
-  }
 }
 
 class FakeOption extends FakeElement {
@@ -532,12 +389,12 @@ class FakeOption extends FakeElement {
     super("option", doc);
     this._text = text;
     this._value = value ?? text;
-    this._defaultValue = this._value;
+    this.defaultValue = this._value;
   }
 }
 
 const doc = new FakeDocument();
-const winListeners = new Map<string, EventListenerFn[]>();
+const windowEvents = new FakeEvents();
 
 interface ShownCall { target: FakeElement; error: unknown; fallback?: string; steps?: Record<string, unknown> }
 const shownCalls: ShownCall[] = [];
@@ -566,16 +423,11 @@ Object.assign(globalThis, {
   document: doc,
   getComputedStyle: (node: FakeElement) => ({ getPropertyValue: (name: string) => node.style[name] ?? "" }),
   window: {
+    addEventListener: windowEvents.addEventListener.bind(windowEvents),
+    removeEventListener: windowEvents.removeEventListener.bind(windowEvents),
+    dispatchEvent: windowEvents.dispatchEvent.bind(windowEvents),
     setTimeout: globalThis.setTimeout.bind(globalThis),
     clearTimeout: globalThis.clearTimeout.bind(globalThis),
-    dispatchEvent: (ev: FakeEvent) => {
-      for (const fn of [...(winListeners.get(ev.type) ?? [])]) fn(ev);
-    },
-    addEventListener: (type: string, fn: EventListenerFn) => {
-      const list = winListeners.get(type) ?? [];
-      list.push(fn);
-      winListeners.set(type, list);
-    },
     molisToast: () => {},
     molisCopy: async () => {},
   },
@@ -634,7 +486,7 @@ function typeIn(field: FakeElement, value: string) {
 function resetEnv() {
   doc.body.replaceChildren();
   doc.listeners.clear();
-  winListeners.clear();
+  windowEvents.listeners.clear();
   delete doc.documentElement.dataset.knowledgePicker;
   shownCalls.length = 0;
   requestHandler = async () => ({});

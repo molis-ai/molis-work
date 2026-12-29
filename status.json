@@ -1,6 +1,6 @@
 {
-  "revision": "962773ee29c42e6c404db536f5c8b16ca3936d09",
-  "generatedAt": "2026-12-29T03:07:08Z",
+  "revision": "ba72eb9922c888ef464db37e834fcbeb2a3c424e",
+  "generatedAt": "2026-12-29T03:33:49Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 4,
@@ -7184,12 +7184,15 @@
       "group": "merged",
       "prs": [
         "4313",
-        "4476"
+        "4476",
+        "4580"
       ],
-      "openPrs": [],
+      "openPrs": [
+        "4580"
+      ],
       "parts": [],
       "who": "",
-      "note": "首页自由版面、本人内容、进行中的对话、助理排与画、工作卡、同步、插件自绘位置都已做。剩本人验收。",
+      "note": "首页自由版面、本人内容、进行中的对话、助理排与画、工作卡、同步、插件自绘位置都已做。剩本人验收。 另有对应的开放 PR。",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []
@@ -8976,7 +8979,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/962773ee29c42e6c404db536f5c8b16ca3936d09/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/ba72eb9922c888ef464db37e834fcbeb2a3c424e/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10117,10 +10120,6 @@
       "title": "修复 Jelly 随手记等页面空态偏离窗口中线的问题"
     },
     {
-      "number": 4535,
-      "title": "编辑重复时间时保留截止日期和次数两个限制"
-    },
-    {
       "number": 4540,
       "title": "设置按用途直达，技能与工具分列，助理支持 @ 多个技能"
     },
@@ -10165,10 +10164,6 @@
       "title": "开始或继续事项时，行内详情和右侧浮窗只读一次关联内容"
     },
     {
-      "number": 4568,
-      "title": "修正项目整理与团队协作指引中的 14 处失效链接"
-    },
-    {
       "number": 4569,
       "title": "Jelly 开启和停止重复日程时保留已保存的修改，撤销失败也不丢日程"
     },
@@ -10203,6 +10198,10 @@
     {
       "number": 4577,
       "title": "换包到 Prologue aa92d8fc3c：旧对话按事情分段压缩"
+    },
+    {
+      "number": 4578,
+      "title": "storage、kernel、plugin-sdk 精简，上层改用底层已有的方法"
     }
   ]
 }

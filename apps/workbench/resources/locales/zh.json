@@ -11798,6 +11798,8 @@
     "workbench.settings-work-records.loading": "正在读取工作记录设置…",
     "workbench.settings-work-records.load-failed": "读取工作记录失败，请稍后重试。",
     "workbench.settings-work-records.save-failed": "保存工作记录设置失败，请稍后重试。",
+    "workbench.settings-work-records.cleanup-unconfirmed": "暂时无法确认删除结果。请重新预览，核对剩余记录。",
+    "workbench.settings-work-records.preview-again": "重新预览",
     "workbench.settings-work-records.calculating": "正在计算…",
     "workbench.settings-work-records.expand": "展开",
     "workbench.settings-work-records.collapse": "收起",

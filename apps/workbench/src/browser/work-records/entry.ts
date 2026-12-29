@@ -200,15 +200,22 @@ function bindWorkRecordsEvents(ctx: WorkRecordsActions): void {
       if (!confirmed) return;
       e.preventDefault();
       if (S.busy) return;
-      S.busy = true; renderCleanupDialog(dlg, S, projects);
+      S.busy = true; S.cleanupDone = null; render();
       void (async () => {
         try {
-          S.cleanupDone = await postObservation<ObservationCleanupResult>("cleanup/apply", confirmed, readText("workbench.settings-work-records.save-failed"));
-          invalidateUsage();
+          S.cleanupDone = await postObservation<ObservationCleanupResult>("cleanup/apply", confirmed, readText("workbench.settings-work-records.cleanup-unconfirmed"));
           S.dlgOpen = false;
           await loadAll();
-        } catch (err) { if (root.isConnected) showError(err); }
-        finally { S.busy = false; if (root.isConnected) render(); }
+        } catch (error) {
+          // Some or all records may already be gone. Only a fresh preview can enable another deletion.
+          S.preview = null; S.previewScope = undefined; S.previewSeq++;
+          if (S.dlgOpen) S.previewError = { error, applying: true };
+          else if (root.isConnected) showError(error);
+        } finally {
+          S.busy = false;
+          if (root.isConnected) render();
+          invalidateUsage();
+        }
       })();
       return;
     }

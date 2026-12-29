@@ -85,3 +85,41 @@ test("cleanup waits for a preview matching the current selection and retries a f
   await page.wait("!document.querySelector('[data-wr-dialog]').open");
   assert.equal(await page.evaluate("applied.length === 1 && JSON.stringify(applied[0]) === JSON.stringify(lastScope)"), true);
 });
+
+test("cleanup loses the reply after deletion and the dialog offers only a fresh preview", async t => {
+  const home = await serveHomeRuntime(t);
+  const browser = await ChromeHarness.start(home.home, { executable: requiredHeadlessTestBrowser() });
+  t.after(() => browser.close());
+  const page = await browser.page();
+  await page.command("Page.navigate", { url: home.origin + "/settings/work-records" });
+  await page.wait("document.querySelector('[data-wr-use]')");
+  await page.click('[data-wr-tab="clean"]');
+  await page.evaluate(`
+    const request = globalThis.molisWorkRequest;
+    globalThis.cleanupCalls = [];
+    globalThis.molisWorkRequest = Object.assign(async (url, options) => {
+      if (!url.startsWith("/api/observation/cleanup/")) return request(url, options);
+      const op = url.split("/").at(-1);
+      cleanupCalls.push({ op, scope: options.body });
+      const result = await request(url, options);
+      if (op === "apply" && cleanupCalls.filter(item => item.op === "apply").length === 1) {
+        throw Object.assign(new Error("Lost reply"), { callId: "cleanup-lost", recovery: "check_result" });
+      }
+      return result;
+    }, request);
+  `);
+  const ready = "document.querySelector('[data-wr-act=applyDlg]:enabled')";
+  await page.click("[data-wr-act=openDlg]");
+  await page.wait(ready);
+  await page.click("[data-wr-act=applyDlg]");
+  await page.wait("document.querySelector('[data-molis-call-id=cleanup-lost]')");
+  assert.equal(await page.evaluate("!!document.querySelector('[data-wr-dialog][open] [data-molis-call-id=cleanup-lost]')"), true);
+  assert.equal(await page.evaluate("!!" + ready), false);
+  await page.click("[data-wr-act=retryPreview]");
+  await page.wait(ready);
+  assert.deepEqual(await page.evaluate("cleanupCalls.map(item => item.op)"), ["preview", "apply", "preview"]);
+  assert.equal(await page.evaluate("JSON.stringify(cleanupCalls[1].scope) === JSON.stringify(cleanupCalls[2].scope)"), true);
+  await page.click("[data-wr-act=applyDlg]");
+  await page.wait("!document.querySelector('[data-wr-dialog]').open");
+  assert.deepEqual(await page.evaluate("cleanupCalls.map(item => item.op)"), ["preview", "apply", "preview", "apply"]);
+});

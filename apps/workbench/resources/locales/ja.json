@@ -11668,6 +11668,8 @@
     "workbench.settings-work-records.loading": "作業記録の設定を読み込み中…",
     "workbench.settings-work-records.load-failed": "作業記録を読み込めませんでした。少し待ってから再度お試しください。",
     "workbench.settings-work-records.save-failed": "作業記録の設定を保存できませんでした。少し待ってから再度お試しください。",
+    "workbench.settings-work-records.cleanup-unconfirmed": "削除結果を確認できませんでした。もう一度プレビューして、残っている記録を確認してください。",
+    "workbench.settings-work-records.preview-again": "再プレビュー",
     "workbench.settings-work-records.calculating": "計算中…",
     "workbench.settings-work-records.expand": "展開",
     "workbench.settings-work-records.collapse": "折りたたむ",

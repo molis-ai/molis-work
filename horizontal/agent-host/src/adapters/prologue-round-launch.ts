@@ -7,11 +7,11 @@ import { agentTextMaterialContent, type AgentFrozenStart } from "@molis-ai/molis
 import type { AgentExecutionReminders } from "@molis-ai/molis-work-contracts/services/agent-execution-reminders";
 import { skillAutoChars } from "@molis-ai/molis-work-contracts/services/skills";
 import { agentErrors } from "../errors.js";
-import { feedbackFor } from "../gateway-prompts.js";
+import { feedbackFor, MEMORY_TOOLS } from "../gateway-prompts.js";
 import { markDispatchRefusal } from "../inference.js";
 import type { ReviewDecisionControl } from "../review-decisions.js";
 import { OPENING, materialOpening } from "../rounds/going-on.js";
-import { OPENING_NONE, ROLE_POINTER } from "../run-prompts.js";
+import { CHILD_MEMORY, OPENING_NONE, ROLE_POINTER } from "../run-prompts.js";
 import { isSkillSource } from "../start-materials.js";
 import { worksOnBoard } from "../tool-catalog.js";
 import { bindRoundTools } from "./prologue-action-tools.js";
@@ -540,12 +540,13 @@ export async function finalizeStartedRound(
   if (childRoles.size) state.childAdmissions.set(started.run.ref.id, async request => {
     const role = childGrant(childRoles, request.character);
     if (!role) throw agentErrors.role_not_declared("No authorized subagent role", { key: "common.error.invalid" });
-    attachChildTail(runtime, request.childSessionId, role, fences.allDone.signal, input.selectPrompt, request.character ? undefined : helper?.instructions);
+    attachChildTail(runtime, request.childSessionId, role, fences.allDone.signal, input.selectPrompt, request.character ? undefined : helper?.instructions, request.tools);
     const originals = childMaterials.get(role)?.originals;
     const dispatch = state.childPromptDispatch?.(index.owner.plugin_id, role);
     if (dispatch) {
       prepareToolClauses(request.tools, dispatch.select);
       if (originals) dispatch.select(ROLE_POINTER);
+      if (request.tools.includes(MEMORY_TOOLS.list)) dispatch.select(CHILD_MEMORY);
       childDispatches.prepared.set(request.childSessionId, dispatch);
     }
     const reader = originals && rolePromptReader(originals, request.childSessionId, fences.assertChild, windowTokens, deps.options.budgets,

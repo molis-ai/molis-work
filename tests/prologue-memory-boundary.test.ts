@@ -13,8 +13,6 @@ import { acquireStorageOwner } from "@molis-ai/molis-work-storage";
 import { memoryRuntimePolicy, prologueMemoryBackend, type MemoryRuntimePolicyOwner } from "@molis-ai/molis-work-app-local-host/testing";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
-import { parseFencedMaterials } from "./fixtures/fenced-materials.js";
-import { modelMemorySelection } from "../apps/local-host/dist/memory/memory-upkeep.js";
 import { testPermissionService } from "./fixtures/test-permissions.js";
 
 /**
@@ -44,25 +42,12 @@ test("a pinned memory that writes a system or fence marker reaches the model onl
     emit("message_stop", {});
     return new Response(events.join(""), { headers: { "content-type": "text/event-stream" } });
   });
-  const tasks: string[] = [];
-  const selector = modelMemorySelection(root, () => async (prompt, options) => {
-    await options?.beforeDispatch?.();
-    options?.assertDispatchCurrent?.();
-    const data = parseFencedMaterials<{ task: string; candidates: Array<{ position: number; text: string }> }>(prompt);
-    tasks.push(data.task);
-    const chosen = data.candidates.find(entry => entry.text.includes("CHANGELOG.md"))!;
-    assert.ok(data.candidates.some(entry => entry.text.includes("release notes illustration")));
-    assert.ok(!data.candidates.some(entry => entry.text.includes("uncorrelated")));
-    return { value: "Extra prose also mentions the illustration.", structured: { positions: [chosen.position, chosen.position, -1] },
-      run_ref: { kind: "run", id: "recall-fixture", revision: 1 }, state: "completed",
-      configuredModel: "fixture", reportedModels: [], usage: [], attempts: [], validateResult() {} };
-  });
   const prefsIn = () => { const prefs = ledger.prefs(LOCAL_PERSON_ACTOR_ID, "personal"); assert.ok(isCompleteMemoryPrefs(prefs)); return prefs; };
   const authority: MemoryRuntimePolicyOwner = { alive: () => alive, forgettingPhase: () => service.forgettingPhase(), prefsIn,
     cards: () => ({ access: () => "usual", inFull: false }), lastKnown: () => ({ spaces: [] }), bindableSpaces: (who, automatic) => bindableSpaces(who, { prefsFor: prefsIn, access: openAccess, gives: () => true }, automatic),
     projectExists: async project => project === "test", deletingProject: () => undefined };
   adapter = await createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards, app: { appId: "io.molis.work", appVersion: "1.0.0" }, storageRoot: join(root, "sdk"), reviewQueue: new AgentReviewQueue({ permissions: testPermissionService() }),
-    memory: { ...memoryRuntimePolicy(() => authority, undefined, undefined, selector), promotion: {
+    memory: { ...memoryRuntimePolicy(() => authority), promotion: {
         policy: MEMORY_GATE_POLICY, version: MEMORY_GATE_VERSION,
         decide: (caller, request) => service.promotion.decide(caller, request)
         ,
@@ -81,7 +66,7 @@ test("a pinned memory that writes a system or fence marker reaches the model onl
   const role = { role_id: "reader", execution: "read-only" as const, host_tools: [], prompts: [],
     memory: { spaces: ["*"], pinned: [{ ...STORE, memory_id: memory.memory_id, version: memory.version }],
       consumer: "agent", current_scene: "coding", scopes: [STORE],
-      facts: { plugins: [caller.plugin_id] }, task: false, skip: false, budget_tokens: 800, budget_chars: 3000 } };
+      facts: { plugins: [caller.plugin_id] } } };
   const handle = await adapter.start({ ...owner, session, role_id: "reader", task: "Where do release notes go?", role });
   let view: AgentRunView;
   for (const until = Date.now() + 20_000;; await new Promise(resolve => setTimeout(resolve, 10))) {
@@ -123,13 +108,12 @@ test("a pinned memory that writes a system or fence marker reaches the model onl
     ...owner,
     session: quiet,
     role_id: "reader",
-    task: "Check release notes without task or resident recall",
+    task: "Check release notes with nothing opened before",
     role: {
       ...role,
       memory: {
         ...role.memory,
         pinned: [],
-        task: false,
       },
     },
   });
@@ -140,45 +124,15 @@ test("a pinned memory that writes a system or fence marker reaches the model onl
     if (Date.now() > until) assert.fail(`run did not finish: ${viewEmptyResident.phase}`);
   }
   assert.equal(viewEmptyResident.phase, "completed");
-  assert.equal(spaceReadsDuringEmptyResident, 0, "MEM-64: empty resident refs + task=false triggers zero space authorization reads");
-  assert.equal(prefsReadsDuringEmptyResident, 0, "MEM-64: empty resident refs + task=false triggers zero preference reads");
+  assert.equal(spaceReadsDuringEmptyResident, 0, "MEM-64: empty resident refs trigger zero space authorization reads");
+  assert.equal(prefsReadsDuringEmptyResident, 0, "MEM-64: empty resident refs trigger zero preference reads");
   assert.deepEqual(viewEmptyResident.memory_recalled?.injected, []);
   assert.equal(viewEmptyResident.memory_recalled?.contexts?.[0]?.status, "response-observed");
 
-  // With empty resident refs and task=true, task recall still executes and records the recall receipt.
-  for (const text of ["release notes illustration", "uncorrelated"]) {
-    await bound.write({ ...STORE, text, origin: "test", operation_id: text,
-      meta: { kind: "convention", source: "manual", approved_by: { by: "person" }, applies_when: { spaces: ["*"] }, classification: { scenes: ["coding"], lifecycle: "long-term" } } });
-  }
-  const handleTaskOnly = await adapter.start({
-    ...owner,
-    session,
-    role_id: "reader",
-    task: "Check release notes convention",
-    role: {
-      ...role,
-      memory: {
-        ...role.memory,
-        pinned: [],
-        task: true,
-      },
-    },
-  });
-  let viewTaskOnly: AgentRunView;
-  for (const until = Date.now() + 20_000;; await new Promise(resolve => setTimeout(resolve, 10))) {
-    viewTaskOnly = await adapter.read(handleTaskOnly.ref);
-    if (["completed", "failed", "cancelled", "stopped"].includes(viewTaskOnly.phase)) break;
-    if (Date.now() > until) assert.fail(`run did not finish: ${viewTaskOnly.phase}`);
-  }
-  assert.equal(viewTaskOnly.phase, "completed");
-  assert.deepEqual(tasks, ["Check release notes convention"], "without a query only task recall searches by the opening task");
-  assert.deepEqual(viewTaskOnly.memory_recalled?.injected, expected);
-  assert.equal(viewTaskOnly.memory_recalled?.contexts?.[0]?.status, "response-observed");
-
-  const query = "  Release notes\n  convention 📘  ";
+  // The next round of the first conversation: what it was given stays, read again, and is said once.
   const recipe = await service.forRun({ actor_id: owner.actor_id, project_id: owner.project_id, plugin_id: owner.plugin_id,
-    consumer: "agent", current_scene: "coding" }, { query });
-  assert.ok(recipe);
+    consumer: "agent", current_scene: "coding" }, {});
+  assert.ok(recipe); assert.deepEqual([recipe.pinned, recipe.directory], [[], { cards: [], unfiled: true }]);
   const next = await adapter.start({ ...owner, session, role_id: "reader",
     task: "Continue the draft", role: { ...role, memory: recipe } });
   const terminal = await new Promise<AgentRunView>(resolve => {
@@ -190,7 +144,6 @@ test("a pinned memory that writes a system or fence marker reaches the model onl
     });
   });
   assert.equal(terminal.phase, "completed", terminal.stop_reason);
-  assert.deepEqual(tasks, ["Check release notes convention", query], "the selector receives the caller's entire query");
   assert.deepEqual(terminal.memory_recalled?.injected, expected);
   const nextSent = JSON.parse(bodies.at(-1)!) as { messages: Array<{ role: string; content: unknown }> };
   const nextCarrying = nextSent.messages.filter(message => JSON.stringify(message.content).includes("CHANGELOG"));

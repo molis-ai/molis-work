@@ -76,7 +76,7 @@ export const CONTEXT_TOOLBAR_STYLES = `
 .mw-ctx[hidden] { display: none; }
 .mw-ctx[data-away] { visibility: hidden; pointer-events: none; }
 @media (prefers-reduced-motion: no-preference) { .mw-ctx:not([data-away]) { animation: craft-fade-in var(--dur-hover) var(--ease-quint); } }
-.mw-ctx .mw-btn { flex: none; min-height: var(--control-h, 32px); height: var(--control-h, 32px); padding: 0 8px; gap: 4px; font-size: 12px; white-space: nowrap; border-radius: 6px; }
+.mw-ctx .mw-btn { flex: none; min-width: var(--compact-h); min-height: var(--compact-h); padding: 0 8px; gap: 4px; font-size: 12px; white-space: nowrap; border-radius: 6px; }
 .mw-ctx .mw-btn svg { width: 14px; height: 14px; }
 .mw-ctx .mw-btn[aria-pressed=true] { background: var(--nav-active); }
 .mw-ctx__tools { flex: none; display: flex; gap: 2px; padding-right: 4px; margin-right: 2px; border-right: 1px solid var(--line); }
@@ -97,7 +97,6 @@ export const CONTEXT_TOOLBAR_STYLES = `
 .mw-ctx-menu__basis { margin: 4px 10px 2px; font-size: 11px; color: var(--muted); }
 .mw-ctx-panel { z-index: 55; width: min(400px, calc(100vw - 24px)); max-height: calc(100dvh - 168px); padding: 12px 16px; }
 @media (max-width: 760px), (pointer: coarse) {
-  .mw-ctx .mw-btn { min-height: 44px; height: 44px; min-width: 44px; }
   .mw-ctx-menu__item { min-height: 44px; font-size: 15px; }
 }
 `;

@@ -56,8 +56,8 @@ test("with nothing from before either, its AI is given no memory at all, by any 
   const { memory_id } = (await service.write(person, { spaces: ["*"], text: "周报先写风险" })).memory!;
   service.saveConversation(person, "quiet", { incognito: true, no_earlier: true });
   assert.deepEqual(service.bindableSpaces(quiet), []);
-  const run = await service.forRun({ ...quiet, spaces: undefined }, query);
-  assert.deepEqual([run?.spaces, run?.task], [[], false], "a round started in it binds nothing");
+  const run = await service.forRun({ ...quiet, spaces: undefined }, {});
+  assert.deepEqual([run?.spaces, run?.pinned, run?.directory], [[], [], undefined], "a round started in it binds nothing");
   // A round already running when the person chose it holds the spaces it was started with: its next read is refused.
   for (const read of [service.recall(quiet, query), service.list(quiet)]) await assert.rejects(read, { code: "memory.forbidden" });
   assert.deepEqual((await service.recall(talking("open"), query)).items.map(one => one.memory_id), [memory_id]);
@@ -321,7 +321,7 @@ test("a branched conversation with a post-incognito message of its own still ref
     task: AFTER, original_input: original,
   }, { manifest: codingAgentManifest, prompts: codingPrompts, authorizedDirectories: [f.directory], original_input: { ...original, install_id: owner.install_id } });
   assert.equal((await f.ended(postOff.ref)).phase, "completed");
-  const recipe = await memoryHostFor(f.host)!.service.forRun({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: project, consumer: "agent", plugin_id: CODING, session_id: branch.session_id }, { query: AFTER });
+  const recipe = await memoryHostFor(f.host)!.service.forRun({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: project, consumer: "agent", plugin_id: CODING, session_id: branch.session_id }, {});
   assert.ok(recipe);
   const agentCaller: ActionCallContext = { actor_id: "agent:coding-branch", project_id: project, audience: "agent", principal: { kind: "assistant" }, permissions: [...MEMORY_PERMISSIONS],
     runtime_session_id: branch.session_id, runtime_memory: { plugin_id: CODING, current_scene: recipe.current_scene, spaces: recipe.spaces } };

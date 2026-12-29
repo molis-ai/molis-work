@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import type { ExactRef } from "@prologue/sdk";
 import { stableRefOf } from "@molis-ai/molis-work-contracts/modules/characters";
-import { ActionError, type ActionDefinition, type ActionReference, type ActionView, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, type ActionDefinition, type ActionReference, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import { fencedMaterialText } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { PluginContinuation } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { MaterialRef } from "@molis-ai/molis-work-contracts/platform/project-materials";
@@ -36,7 +36,7 @@ import {
   type AgentStartInput,
   agentRoundOver,
 } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { MEMORY_PROVIDER_ID, memoryActions, memoryLine } from "@molis-ai/molis-work-contracts/services/memory";
+import { MEMORY_PROVIDER_ID, isMemoryLookUp, memoryActions, memoryLine } from "@molis-ai/molis-work-contracts/services/memory";
 import { SKILLS_PROVIDER_ID, skillCatalogActions } from "@molis-ai/molis-work-contracts/services/skills";
 import { sameActionReference, sha256Json, actionReferenceOf } from "@molis-ai/molis-work-plugin-sdk";
 import { agentErrors } from "../errors.js";
@@ -47,27 +47,27 @@ const SKILL_READS: ReadonlySet<string> = new Set([skillCatalogActions.list, skil
 
 /**
  * A round's actions as its Character may use them: one that names its actions sees, checks, suggests and calls those and no others. One that
- * names none takes all the round has. It only narrows what the round was granted, and holds wherever the round reaches an action: its own
+ * names none takes all the round has. The look-up of memories is the round's own, whoever carries it: there when asked for by name, and not among the
+ * actions it sees. It only narrows what the round was granted, and holds wherever the round reaches an action: its own
  * calls, its children's, and a suggestion the person clicks afterwards.
  */
 export function withinCharacter(client: AgentActionClient, character: Pick<AgentFrozenCharacter, "action_tools"> | undefined): AgentActionClient {
   const named = character?.action_tools;
   if (!named) return client;
-  const allows = (ref: ActionReference) => ref.provider_id === SKILLS_PROVIDER_ID && SKILL_READS.has(ref.capability_id)
-    || named.some(one => sameActionReference(one, ref));
-  const allowsView = (view: ActionView) => allows(actionReferenceOf(view));
-  const required = (ref: ActionReference) => {
-    if (!allows(ref)) throw agentErrors.role_execution_exceeded("Selected action exceeds the character's tool scope", { key: "workbench.agent-host.error.character-scope" });
+  const listed = (ref: ActionReference) => ref.provider_id === SKILLS_PROVIDER_ID && SKILL_READS.has(ref.capability_id) || named.some(one => sameActionReference(one, ref));
+  const allows = (ref: ActionReference) => isMemoryLookUp(ref) || listed(ref);
+  const required = (ref: ActionReference, within = allows) => {
+    if (!within(ref)) throw agentErrors.role_execution_exceeded("Selected action exceeds the character's tool scope", { key: "workbench.agent-host.error.character-scope" });
   };
   const { discoverOne, check, prepareReview, offer, direct } = client;
   return {
     ...client,
-    discover: async () => (await client.discover()).filter(allowsView),
-    ...(discoverOne && { discoverOne: async ref => { const view = await discoverOne(ref); return view && allowsView(view) ? view : undefined; } }),
+    discover: async () => (await client.discover()).filter(view => listed(actionReferenceOf(view))),
+    ...(discoverOne && { discoverOne: async ref => { const view = await discoverOne(ref); return view && allows(actionReferenceOf(view)) ? view : undefined; } }),
     ...(check && { check: async (ref, input) => { required(ref); return check(ref, input); } }),
-    ...(prepareReview && { prepareReview: async (view, ...rest) => { required(actionReferenceOf(view)); return prepareReview(view, ...rest); } }),
-    ...(offer && { offer: async (proposal, ...rest) => { required(proposal.reference); return offer(proposal, ...rest); } }),
-    ...(direct && { direct: view => allowsView(view) && direct(view) }),
+    ...(prepareReview && { prepareReview: async (view, ...rest) => { required(actionReferenceOf(view), listed); return prepareReview(view, ...rest); } }),
+    ...(offer && { offer: async (proposal, ...rest) => { required(proposal.reference, listed); return offer(proposal, ...rest); } }),
+    ...(direct && { direct: view => listed(actionReferenceOf(view)) && direct(view) }),
     invoke: async (ref, ...rest) => { required(ref); return client.invoke(ref, ...rest); },
   };
 }
@@ -301,10 +301,10 @@ const memoryRefOf = ({ capability_id }: { readonly capability_id: string }) => (
 
 /**
  * What a plugin's round is given of the person's memory: to look up what is kept, and to ask to keep something. Both are the memory actions
- * the round's own call may use, asked again at each use, so what closes those to it (the plugin off here, its Character's tools, the person's
- * switches for AI work) closes these. What an Agent asks to keep only waits for the person: nothing here changes what is kept.
+ * the round's own call may use, asked again at each use, so what closes those to it (the plugin off here, the person's switches for AI work, and,
+ * for keeping something, its Character's tools) closes these. What an Agent asks to keep only waits for the person: nothing here changes what is kept.
  */
-export async function roundMemory(client: AgentActionClient, here: string | null): Promise<AgentMemoryTools | undefined> {
+export async function roundMemory(client: Pick<AgentActionClient, "discoverOne" | "invoke">, here: string | null): Promise<AgentMemoryTools | undefined> {
   const usable = async (action: ActionReference) => (await client.discoverOne?.(action))?.availability.available === true;
   const [reads, asks] = await Promise.all([usable(memoryRefOf(memoryActions.list)), usable(memoryRefOf(memoryActions.write))]);
   if (!reads) return undefined;
@@ -374,7 +374,7 @@ export const OPENING = {
 } as const;
 
 /** Ids of the materials the Host itself adds to a round, each at most once in it; `plugin` starts the id of each one a plugin's action gives. */
-export const HOST_MATERIALS = { bindings: "method-bindings", questions: "subtask-questions", undone: "undone", plugin: "plugin-" } as const;
+export const HOST_MATERIALS = { bindings: "method-bindings", questions: "subtask-questions", undone: "undone", memory: "memory-cards", plugin: "plugin-" } as const;
 
 const NAME = /^[\w.:-]{1,64}$/;
 

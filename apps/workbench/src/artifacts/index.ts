@@ -327,7 +327,7 @@ export const ARTIFACT_EMBED_STYLES = `
   .artifact-embed header { display:flex; flex-wrap:wrap; align-items:baseline; gap:8px 16px; }
   .artifact-embed h3 { margin:0; font-size:15px; line-height:1.4; }
   .artifact-embed header > span, .artifact-embed dt, .artifact-embed .artifact-notice { color:var(--muted); }
-  .artifact-embed a { color:var(--accent); text-underline-offset:3px; }
+  .artifact-embed a { color:var(--accent-strong); text-underline-offset:3px; }
   .artifact-embed a:focus-visible { outline: var(--focus-stroke); outline-offset: 2px; }
   .artifact-embed p { margin:12px 0; }
   .artifact-embed .artifact-facts { display:grid; gap:8px; margin:16px 0; }
@@ -349,7 +349,7 @@ export const ARTIFACT_WORKBENCH_STYLES = `${FILE_PREVIEW_STYLES}
   .artifact-port-inputs li button { margin-left:auto; }
   .artifact-port-inputs-status:empty { display:none; }
   .artifact-links-heading, .artifact-links-works h3 { margin:12px 0 0; font-size:12px; font-weight:600; color:var(--muted); }
-  .artifact-link-work { padding:0; border:0; background:none; color:var(--accent); font:inherit; cursor:pointer; text-decoration:underline; text-underline-offset:2px; }
+  .artifact-link-work { padding:0; border:0; background:none; color:var(--accent-strong); font:inherit; cursor:pointer; text-decoration:underline; text-underline-offset:2px; }
   .artifact-continue-actions, .artifact-attach-target form { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin:8px 0; }
   .artifact-attach-target form select { flex:1 1 200px; min-width:0; }
   .artifact-version-list .mw-dir-row,
@@ -364,7 +364,7 @@ export const ARTIFACT_WORKBENCH_STYLES = `${FILE_PREVIEW_STYLES}
   .artifact-file-handlers { display:inline-flex; flex-wrap:wrap; gap:8px; }
   .artifact-file-handlers[hidden] { display:none; }
   .artifact-document-body { white-space:pre-wrap; overflow-wrap:anywhere; font:inherit; line-height:1.75; }
-  .artifact-document-source a { color:var(--accent); text-underline-offset:3px; }
+  .artifact-document-source a { color:var(--accent-strong); text-underline-offset:3px; }
   .artifact-document-warnings { padding:12px 16px; border:1px solid var(--line); border-radius:7px; color:var(--muted); }
   .artifact-document-warnings h2 { margin:0 0 8px; }
   .artifact-document-warnings ul { margin:0; padding-left:24px; }

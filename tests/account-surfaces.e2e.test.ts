@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { openGoalBrowser } from "./fixtures/goal-browser.js";
+import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
+
+const chrome = sharedGoalChrome();
 
 test("the account menu uses the host receipt and account forms cancel before saving", { timeout: 120_000 }, async t => {
-  const browser = await openGoalBrowser(t, "user");
+  const browser = await openGoalBrowser(t, "user", undefined, undefined, undefined, undefined, { chrome });
   if (!browser) return;
   const { command, sessionId, navigate, origin, projectId, evaluate, waitFor, click, setViewport } = browser;
   await setViewport(390, 844, true);
@@ -55,7 +57,7 @@ test("the account menu uses the host receipt and account forms cancel before sav
 });
 
 test("the workbench account modal styles reveal, phone prefix, and tenant message errors", { timeout: 120_000 }, async t => {
-  const browser = await openGoalBrowser(t, "user");
+  const browser = await openGoalBrowser(t, "user", undefined, undefined, undefined, undefined, { chrome });
   if (!browser) return;
   const { command, sessionId, navigate, origin, projectId, evaluate, waitFor, click, setViewport } = browser;
   await setViewport(1280, 800);
@@ -149,4 +151,44 @@ test("the workbench account modal styles reveal, phone prefix, and tenant messag
   assert.equal(await evaluate("document.querySelector('.account-dialog .account-message').hasAttribute('data-error')"), false, "success clears data-error");
   assert.equal(await evaluate("Boolean(document.querySelector('.account-dialog .account-message .account-icon'))"), false, "success clears warning icon");
   assert.equal(await evaluate(isRed), false, "success is no longer red");
+});
+
+test("the space selector explains the selected space before switching", { timeout: 90_000 }, async t => {
+  const browser = await openGoalBrowser(t, "user", undefined, undefined, undefined, undefined, { chrome });
+  if (!browser) return;
+  const { command, sessionId, navigate, origin, projectId, evaluate, waitFor, click, setViewport } = browser;
+  await command("Page.addScriptToEvaluateOnNewDocument", { source: `{
+    const send = window.fetch.bind(window), Source = window.EventSource;
+    window.EventSource = function(url, options) {
+      if (new URL(url, location.href).pathname === "/api/personal/events") return { close() {} };
+      return new Source(url, options);
+    };
+    window.fetch = async (input, init) => {
+      const path = new URL(String(input), location.href).pathname;
+      if (path === "/api/personal/status") return Response.json({ configured: true, identity: { userId: "alice", displayName: "Alice" },
+        pageBinding: "synthetic-page-binding", accountGeneration: 1, ready: true, space: "account" });
+      if (path === "/api/spaces") return Response.json({ current: { kind: "personal" }, teams: [{ name: "Example", space: { kind: "team", teamId: "test" } }] });
+      return send(input, init);
+    };
+  }` }, sessionId);
+  await navigate(() => command("Page.navigate", { url: origin + "/projects/" + projectId + "/" }, sessionId));
+  await waitFor("document.querySelector('[data-menu-name]')?.textContent === 'Alice'");
+  await click("[data-bar-you]");
+  await waitFor("document.querySelector('#mw-account-menu:not([hidden]) [data-personal-action=spaces]')?.disabled === false");
+  await click("#mw-account-menu [data-personal-action=spaces]");
+  await waitFor("document.querySelector('dialog[open] select[aria-describedby]')");
+  for (const width of [600, 390]) {
+    await setViewport(width, 800);
+    for (const [value, key] of [["personal", "workbench.spaces.personal-scope"], ["local", "workbench.spaces.local-scope"], ["team:test", "workbench.spaces.team-scope"]]) {
+      const result = await evaluate(`(() => {
+        const select = document.querySelector('dialog[open] select[aria-describedby]'), dialog = select.closest('dialog');
+        select.value = ${JSON.stringify(value)};
+        select.dispatchEvent(new Event('change', { bubbles: true }));
+        const note = document.getElementById(select.getAttribute('aria-describedby'));
+        return [note.checkVisibility(), note.textContent === t.text(${JSON.stringify(key)}), dialog.scrollWidth <= dialog.clientWidth,
+          dialog.querySelector('footer button:last-child').disabled];
+      })()`);
+      assert.deepEqual(result, [true, true, true, value === "personal"], width + " / " + value);
+    }
+  }
 });

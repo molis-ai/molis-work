@@ -11,7 +11,7 @@ import { renderProjectMonogram } from "../micro-rules.js";
 export const WHO_STYLES = `
   .mw-who { display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: var(--wash); color: var(--ink-soft); font-size: 11px; font-weight: 500; line-height: 1; flex: none; }
   .mw-who[data-kind="ai"] { border-radius: 6px; background: var(--ink); color: var(--paper); }
-  .mw-who[data-assistant] { background: var(--accent-soft); color: var(--accent); }
+  .mw-who[data-assistant] { background: var(--accent-soft); color: var(--accent-strong); }
   .mw-who svg { width: 12px; height: 12px; }
   .mw-who--lg { width: 32px; height: 32px; font-size: 13px; }
   .mw-who--lg[data-kind="ai"] { border-radius: 8px; }

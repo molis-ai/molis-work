@@ -148,3 +148,32 @@ test("a failed search leaves no target, then a fresh search can be cleared and r
   page.click("take");
   assert.deepEqual(page.added, ["乙"]);
 });
+
+test("the creation panel shows unrenderable dates beside the field, leaves optional ones out and asks for required ones", () => {
+  const text = pageTextForPacks("zh", chinesePagePacks());
+  const ui = browserModule("contextual/make-view", { t: Object.assign(text, { text }) });
+  const draft = (due_date: string, required = false, state = "missing") => ({
+    input: { title: "交稿", due_date },
+    form: [
+      { field: "title", label: "标题", value: "交稿", kind: "line", state: "ready" },
+      { field: "due_date", label: "截止日期", value: due_date, kind: "date", state, required },
+    ],
+  });
+  const rows = [draft("2026-02-29"), draft("2026-09-31", true), draft("0000-01-01", false, "ready")].map(item => ui.rowOf(item));
+  const render = (items: typeof rows) => ui.renderMakePanelHtml({ rows: items, destinations: [], off: [] });
+  for (const row of rows) {
+    const original = row.draft.input.due_date;
+    assert.equal(row.values.due_date, "");
+    assert.ok(render([row]).includes(original));
+    assert.ok(render(rows).includes(original));
+  }
+  assert.equal(ui.incomplete(rows[0]), false);
+  assert.deepEqual({ ...ui.sending(rows[0]) }, { title: "交稿" });
+  assert.equal(ui.incomplete(rows[1]), true);
+  rows[1].values.due_date = "2026-09-30";
+  rows[1].touched.add("due_date");
+  const edited = ui.reread(rows[1], draft("2026-13-01", true));
+  assert.equal(ui.incomplete(edited), false);
+  assert.equal(ui.sending(edited).due_date, "2026-09-30");
+  assert.equal(ui.sending(ui.rowOf(draft("2024-02-29", false, "ready"))).due_date, "2024-02-29");
+});

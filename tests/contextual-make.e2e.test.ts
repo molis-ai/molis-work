@@ -143,7 +143,8 @@ test("selected words open what will be made, with what it needs; made on one pre
       if (window.__down) return new Response(JSON.stringify({ ...out, fallback: { reason: "failed", message: "" } }), { status: 200, headers: { "content-type": "application/json" } });
       delete out.fallback;
       if (out.items?.length === 1) out.items.push(structuredClone(out.items[0]));
-      for (const draft of out.items ?? [out]) { delete draft.fallback; draft.basis = "model"; draft.input.due_date = "下周五"; Object.assign(draft.form.find(item => item.field === "due_date"), { value: "下周五", state: "missing" }); }
+      const value = window.__impossibleDay ? "2026-02-29" : "下周五";
+      for (const draft of out.items ?? [out]) { delete draft.fallback; draft.basis = "model"; draft.input.due_date = value; Object.assign(draft.form.find(item => item.field === "due_date"), { value, state: "missing" }); }
       return new Response(JSON.stringify(out), { status: 200, headers: { "content-type": "application/json" } });
     }; }`);
   await act("split");
@@ -174,9 +175,12 @@ test("selected words open what will be made, with what it needs; made on one pre
   await act("split");
   await waitFor(`${PANEL}.querySelector('[data-make=again]')`);
   await evaluate(`(() => { const field = ${due}; field.value = "2026-12-26"; field.dispatchEvent(new Event("input", { bubbles: true })); })()`);
-  await evaluate("window.__down = false");
+  await evaluate("window.__down = false; window.__impossibleDay = true");
   await act("again");
   await waitFor(`${PANEL}.querySelectorAll('.mw-make__item').length === 2`);
+  assert.deepEqual(await evaluate(`${dates}.map(field => [field.value, field.closest('.mw-make__need').querySelector('small')?.textContent])`), [["", "2026-02-29"], ["", "2026-02-29"]]);
+  await act("one");
+  await waitFor(`!${PANEL}.querySelector('.mw-make__item') && ${due}?.value === '2026-12-26'`);
 
   // Added to a document found by name, at its end, with where it came from.
   await open("zh", false);

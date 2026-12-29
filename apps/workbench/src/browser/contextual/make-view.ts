@@ -1,5 +1,5 @@
 import type { ContextualDraft, ContextualDraftField } from "@molis-ai/molis-work-contracts/services/contextual";
-import { escapeHtml, icon, renderButton, renderSpinner, renderStateRing } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { escapeHtml, icon, isCalendarDate, renderButton, renderSpinner, renderStateRing } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { newRequestId, type Destination, type Found, type Target } from "./api.js";
 import type { Wrote } from "./make-loader.js";
 
@@ -93,10 +93,11 @@ export interface MakeViewSnapshot {
 
 /** Called, it gives escaped HTML; `text` gives the words themselves. */
 const uiText = globalThis.t;
-const DAY = /^\d{4}-\d{2}-\d{2}$/u;
 
 /** A date the field cannot show starts empty, with what the model gave beside it. */
-export const unshown = (item: ContextualDraftField) => item.kind === "date" && item.value !== "" && !DAY.test(item.value);
+export const unshown = (item: ContextualDraftField) => item.kind === "date" && item.value !== "" &&
+  // A native date field starts at year 1, even when the action accepts year zero.
+  (!isCalendarDate(item.value) || item.value.startsWith("0000-"));
 export const rowOf = (draft: ContextualDraft): MakeRow => ({
   draft,
   values: Object.fromEntries(draft.form.map(item => [item.field, unshown(item) ? "" : item.value])),
@@ -216,13 +217,14 @@ function renderOne(row: MakeRow): string {
 }
 
 function renderMany(rows: readonly MakeRow[]): string {
+  const needsInput = (item: ContextualDraftField) => item.state === "missing" || unshown(item);
   return `<h3>${uiText("workbench.make.found-n", { n: rows.length })}</h3><div class="mw-make__items">${rows.map((row, at) => {
-    const [lead, ...needs] = row.draft.form, date = needs.find(item => item.kind === "date" && item.state !== "missing" && row.values[item.field]);
+    const [lead, ...needs] = row.draft.form, date = needs.find(item => item.kind === "date" && !needsInput(item) && row.values[item.field]);
     return `<div class="mw-make__item"><input type="checkbox" data-row="${at}" data-keep${row.keep ? " checked" : ""} aria-label="${uiText("workbench.make.include")}">${
       lead ? `<input class="mw-input" data-row="${at}" data-field="${escapeHtml(lead.field)}" aria-label="${escapeHtml(lead.label)}" value="${escapeHtml(row.values[lead.field] ?? "")}">` : ""}${
       date ? `<time>${escapeHtml(globalThis.format.date(row.values[date.field]!, "date"))}</time>` : ""}${
       // What the draft lacks or got wrong stays here once filled in, so it can be corrected.
-      needs.filter(item => item.state === "missing").map(item => fieldMarkup(row, at, item, false)).join("")}${row.error ? note(escapeHtml(row.error), "error") : ""}</div>`;
+      needs.filter(needsInput).map(item => fieldMarkup(row, at, item, false)).join("")}${row.error ? note(escapeHtml(row.error), "error") : ""}</div>`;
   }).join("")}</div>`;
 }
 

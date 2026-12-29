@@ -275,7 +275,7 @@ const ARRIVAL_COMPONENT_HEAD = `
   .mw-bar-status__text strong { font-size: 13px; font-weight: var(--weight-control, 500); line-height: 18px; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .mw-bar-status__text small { font-size: 12px; line-height: 16px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   /* The Enter key a primary button names (“继续 ↵”). */
-  .mw-btn__key { margin-left: 6px; font: inherit; font-size: 15px; line-height: 1; opacity: .62; }
+  .mw-btn__key { margin-left: 6px; font: inherit; font-size: 15px; line-height: 1; }
 
   /* ───────── File list ───────── */
 `;

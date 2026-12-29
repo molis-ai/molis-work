@@ -3104,12 +3104,16 @@
     "workbench.catalog.matters.relation-kept": "An item with an order set",
     "workbench.catalog.matters.relation-read": "What the assistant found, and the check",
     "workbench.catalog.matters.relation-reads": "Both quotes, side by side",
+    "workbench.catalog.matters.relation-card": "A relation under the circle and in a conversation",
     "workbench.catalog.matters.differ": "Opening hours differ",
     "workbench.catalog.matters.quote-opens": "The east gate opens at 18:30. Have your booking code ready.",
     "workbench.catalog.matters.quote-enters": "Enter by the east gate at 18:00. Late tickets are not refunded.",
     "workbench.catalog.matters.away": "Personal space: joined projects on the same line",
     "workbench.catalog.matters.away-all": "Personal space, All: one group for each project",
     "workbench.catalog.matters.away-choose": "Choosing which projects to join",
+    "workbench.catalog.matters.across": "Personal space: work items of two projects are related",
+    "workbench.catalog.matters.across-open": "Personal space: a relation between two projects, opened",
+    "workbench.catalog.matters.overlap": "Used at the same time",
     "workbench.catalog.matters.project": "Saturday event",
     "workbench.catalog.matters.project-other": "Website refresh",
     "workbench.catalog.matters.reminder": "Finish the volunteer reminder",
@@ -3123,6 +3127,13 @@
     "workbench.catalog.notifications.banner": "Banner",
     "workbench.catalog.notifications.later": "Snoozed with “Later”",
     "workbench.catalog.notifications.system": "Desktop app: system notifications off / follows Do Not Disturb",
-    "workbench.catalog.notifications.settings": "Settings › Notifications"
+    "workbench.catalog.notifications.settings": "Settings › Notifications",
+    "workbench.catalog-kit.all-available": "Everything in this kit is available.",
+    "workbench.catalog-kit.disabled-description": "This plugin is disabled. Its Skills, roles, and prompts won’t be used. Re-enabling it restores the previous settings.",
+    "workbench.catalog-kit.assistant-reference": "Molis Work’s built-in personal assistant (referenced here only)",
+    "workbench.catalog-kit.back-to-kit": "Back to “{p}”",
+    "workbench.catalog-kit.mcp-count": "{n} MCP entries",
+    "workbench.catalog-kit.incomplete": "Partially loaded",
+    "workbench.catalog-kit.roles-and-prompts": "Roles and their prompts"
   }
 }

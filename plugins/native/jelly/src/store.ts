@@ -415,6 +415,14 @@ export function jellyCollection(projectId: string): PluginSyncCollectionDefiniti
   return {
     statusScope: "library",
     tracking: jellyTracking,
+    workProduct(value) {
+      if (!isRecord(value) || !isRecord(value.record)) return null;
+      const row = value.record;
+      if (value.kind === "note") return { kind: "note", title: String(row.title ?? ""), content: String(row.body ?? "") };
+      if (value.kind === "item" || value.kind === "series")
+        return { kind: "task", title: String(row.title), content: String(row.notes ?? "") };
+      return null;
+    },
     create(db, context) {
       const local = (kind: JellyRowKind, id: string) => db.prepare(`SELECT * FROM ${JELLY_TABLES[kind]} WHERE id = ?`).get(id);
       const overview = { get: (sql: string, parameters: readonly (string | number | null)[] = []) => db.prepare(sql).get(...parameters),

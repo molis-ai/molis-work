@@ -5,6 +5,7 @@ import type { PluginHostLifecycle } from '@molis-ai/molis-work-plugin-runtime';
 import { pluginHoldsNow, pluginManifestDigest } from '@molis-ai/molis-work-plugin-runtime';
 
 export interface RuntimeSyncCollection extends PluginSyncIdentity {
+  readonly workProduct?: PluginSyncBinding['workProduct'];
   readonly hasReference?: (projectId: string, assetId: string, version?: number) => boolean;
   readonly prepareUploads?: () => Promise<readonly {key:string;error:unknown}[]>;
   readonly collection: PluginSyncCollection;
@@ -74,7 +75,7 @@ function frozenCollection(collection: PluginSyncCollection): PluginSyncCollectio
   return Object.freeze({ ...collection, requires: Object.freeze([...collection.requires]) });
 }
 
-function guardBinding(binding: PluginSyncBinding, check: () => void, grants: () => string): Pick<RuntimeSyncCollection, 'replica' | 'content' | 'copy' | 'prepareUploads' | 'hasReference'> {
+function guardBinding(binding: PluginSyncBinding, check: () => void, grants: () => string): Pick<RuntimeSyncCollection, 'workProduct' | 'replica' | 'content' | 'copy' | 'prepareUploads' | 'hasReference'> {
   const source = binding.replica;
   const locate = source.locate ?? binding.locate;
   const invoke = <T>(run: () => T): T => { check(); const result = run(); check(); return result; };
@@ -113,7 +114,8 @@ function guardBinding(binding: PluginSyncBinding, check: () => void, grants: () 
       fork: (asset, identity) => invoke(() => owner.fork(asset, identity)), apply: asset => invoke(() => owner.apply(asset)),
     } satisfies import('@molis-ai/molis-work-contracts/services/placement').ProjectCopyOwner;
   } : undefined;
-  return { ...(binding.hasReference ? {hasReference(projectId:string,assetId:string,version?:number){
+  return { ...(binding.workProduct ? { workProduct: (value: unknown) => invoke(() => binding.workProduct!(value)) } : {}),
+    ...(binding.hasReference ? {hasReference(projectId:string,assetId:string,version?:number){
     if(!projectId||projectId.length>80||!assetId||assetId.length>200||version!==undefined&&(!Number.isSafeInteger(version)||version<1))throw syncActionError('actions.input_invalid', 'sync.reference_id_invalid');
     const result=invoke(()=>binding.hasReference!(projectId,assetId,version));
     if(typeof result!=='boolean')throw syncActionError('actions.input_invalid', 'sync.reference_result_invalid');return result;

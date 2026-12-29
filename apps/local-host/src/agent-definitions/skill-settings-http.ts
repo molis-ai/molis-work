@@ -136,6 +136,7 @@ export async function handleAgentDefinitionsHttp(request: IncomingMessage, respo
 
 /** A Skill's known answers, trying, 「告诉助理怎么改」 and source; saving is under `/api/plugin-trust/skills/authored/save`. */
 const WORKSHOP_ROUTES = new Map<string, ActionDefinition>([
+  ["/api/skills/scene", skillCatalogActions.setScene],
   ["/api/skills/cases/list", skillWorkshopActions.listCases], ["/api/skills/cases/put", skillWorkshopActions.putCase], ["/api/skills/cases/remove", skillWorkshopActions.removeCase],
   ["/api/skills/trial", skillWorkshopActions.runTrial], ["/api/skills/revise", skillWorkshopActions.revise], ["/api/skills/sources/read", skillWorkshopActions.readSource],
 ] as Array<[string, ActionDefinition]>);

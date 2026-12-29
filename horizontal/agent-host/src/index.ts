@@ -124,6 +124,7 @@ export { createMcpClient, MCP_PROGRAMS_HOME_STORE, mcpProgramFolders } from "./a
 export { onRoundStopped } from "./adapters/prologue-round-over.js";
 export { runtimeFailureClass, usageFactDetail } from "./adapters/prologue-effects.js";
 export { screenModelMaterial } from "./adapters/prologue-common.js";
+export { subjectInUse } from "./adapters/prologue-action-invocation.js";
 export { boundReferenceKinds, type ReferenceKindCandidate, type ReferenceKindProblem, type ReferenceKindsFor } from "./adapters/prologue-model-switch.js";
 export { resolveModelHostname } from "./adapters/node-model-dns.js";
 export type { PrologueUsageReceipt } from "./adapters/prologue-stream.js";
@@ -300,6 +301,8 @@ export interface AgentStartAuthority {
   skillCatalog?: AgentRoundSkillCatalog;
   /** Lists the Skills the round's role works with, read as the round's own `system.skills` calls are; absent, the round lists none. */
   roleSkills?: AgentRoleSkillList;
+  /** The host resolves the active consumer and partition. No start request can supply this list. */
+  sceneSkills?: ActionSkillRound["assembled"];
   /** Whose MCP servers a round of this Plugin may use: this project's, this Plugin's. */
   mcp_owner?: AgentSkillOwner;
   /**

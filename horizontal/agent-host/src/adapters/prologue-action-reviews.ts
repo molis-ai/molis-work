@@ -69,7 +69,7 @@ export class PrologueActionReviews {
     this.#assertRun();
     if ((view.action.account || view.action.agent_scenario?.review) && !client.prepareReview) throw agentErrors.review_not_permitted("The original installation cannot prepare a review", { key: "workbench.agent-review.authority-ended" });
     const original = client.prepareReview
-      ? await client.prepareReview(view, input, reversible ? "reversible" : undefined)
+      ? await client.prepareReview(view, input, reversible ? "reversible" : undefined, { step: { call_id: origin.toolCall, run_id: origin.run }, assertCurrent: () => this.#assertRun() })
       : { assertCurrent() {}, async beforeEffect() {} };
     // A refusal only lets the same query reach the card. The Host resolves the account and holds its request anew.
     if (actionReads(view)) {

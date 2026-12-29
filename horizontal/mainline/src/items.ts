@@ -14,7 +14,8 @@ import { MAINLINE_ARRANGE_PERMISSION, WORK_ITEM_KIND, mainlineErrors, type Mainl
   type MainlineItemCreateRequest, type MainlineItemMoveRequest, type MainlineItemRemoveRequest, type MainlineItemRenameRequest, type MainlineItemResult,
   type MainlineItemSource, type MainlineObjectCompleteRequest, type MainlineObjectCompleteResult, type MainlineReadRequest, type MainlineReadResult, type MainlineResult, type MainlineSwitchRequest, type WorkItem } from "@molis-ai/molis-work-contracts/services/mainline";
 import { untilCancelled } from "./sources.js";
-import { putSuggestionsBack, type SuggestionRow, SUGGESTIONS_SCHEMA, takeSuggestionsOf } from "./suggestions.js";
+import { INTENTS_SCHEMA } from "./intents.js";
+import { putSuggestionsBack, type Suggestion, type SuggestionRow, SUGGESTIONS_SCHEMA, takeSuggestionsOf } from "./suggestions.js";
 import { LINKS_SCHEMA, putLinksBack, readOrders, takeLinksOf, type LinkRow } from "./links.js";
 import { homeTransaction, readSqliteKeysetPage, withHomeDatabase, type HomeDatabaseResult, type HomeTables } from "@molis-ai/molis-work-storage";
 
@@ -35,12 +36,25 @@ CREATE TABLE IF NOT EXISTS mainline_holds (owner_actor_id TEXT NOT NULL, project
   PRIMARY KEY (owner_actor_id, project_id, item_id, subject_kind, subject_id));
 CREATE INDEX IF NOT EXISTS mainline_holds_subject ON mainline_holds (owner_actor_id, project_id, subject_kind, subject_id);
 CREATE INDEX IF NOT EXISTS mainline_holds_order ON mainline_holds (owner_actor_id, project_id, item_id, added_at, subject_kind, subject_id);
-${LINKS_SCHEMA}${SUGGESTIONS_SCHEMA}`,
+${LINKS_SCHEMA}${SUGGESTIONS_SCHEMA}${INTENTS_SCHEMA}`,
   // The work items of the project's mainline (specs/work-mainline §6): containers and references only; what they held stays with its owners.
   forgetProject: { id: "mainline", label: { key: "workbench.project-deletion.mainline" }, forget: (db, projectId) => purgeMainlineProject(db, projectId) } };
 
 function purgeMainlineProject(db: DatabaseSync, projectId: string): void {
-  for (const table of ["mainline_suggestions", "mainline_links", "mainline_holds", "mainline_arrangements", "mainline_items"]) db.prepare(`DELETE FROM ${table} WHERE project_id = ?`).run(projectId);
+  for (const table of ["mainline_intents", "mainline_suggestions", "mainline_links", "mainline_holds", "mainline_arrangements", "mainline_items"]) db.prepare(`DELETE FROM ${table} WHERE project_id = ?`).run(projectId);
+  // What the personal space keeps of this project's matters goes with them, and what the person answered to it.
+  const its = "EXISTS (SELECT 1 FROM json_each(said, '$.parts') part WHERE json_extract(part.value, '$.project') = ?)";
+  db.prepare(`DELETE FROM mainline_links WHERE (owner_actor_id, project_id, relation_id) IN (SELECT owner_actor_id, project_id, relation_id FROM mainline_suggestions WHERE ${its})`).run(projectId);
+  db.prepare(`DELETE FROM mainline_suggestions WHERE ${its}`).run(projectId);
+  // A work item that was taken out keeps them to bring them back with it.
+  for (const { rowid, arrangement } of db.prepare("SELECT rowid, arrangement FROM mainline_arrangements WHERE instr(arrangement, ?) > 0").all(projectId) as { rowid: number; arrangement: string }[]) {
+    const kept = JSON.parse(arrangement) as Arrangement;
+    for (const entry of kept.removed ?? []) {
+      const gone = new Set(entry.suggestions.flatMap(({ relation_id, said }) => (JSON.parse(said) as Pick<Suggestion, "parts">).parts.some(({ project }) => project === projectId) ? [relation_id] : []));
+      entry.suggestions = entry.suggestions.filter(({ relation_id }) => !gone.has(relation_id)); entry.links = entry.links.filter(({ relation_id }) => !gone.has(relation_id));
+    }
+    db.prepare("UPDATE mainline_arrangements SET arrangement = ? WHERE rowid = ?").run(JSON.stringify(kept), rowid);
+  }
 }
 
 interface Arrangement {

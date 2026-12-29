@@ -246,8 +246,9 @@ test("workbench columns in platform pages keep their axis with and without the d
         checkColumn(
           id,
           box,
-          560,
-          id === "market"
+          // The home is a page of things side by side, wider than a column that is only read, on the same axis.
+          id === "home" ? 460 : 560,
+          id === "home" ? 1340 : id === "market"
             ? Math.min(
                 1520,
                 await b.evaluate<number>(

@@ -19,13 +19,13 @@
     }, 400);
   // The gallery shows one example at a time. Start on first sight and
   // keep replays local to the visible example, with a finite number of steps.
-  function playback(view: HTMLElement, interval: number, frame: (step: number) => boolean) {
+  function playback(view: HTMLElement, interval: number | (() => number), frame: (step: number) => boolean) {
     let timer: ReturnType<typeof setInterval>;
     const play = () => {
       first.disconnect(); clearInterval(timer);
       let step = 0;
       frame(step);
-      timer = setInterval(() => { if (!frame(++step)) clearInterval(timer); }, interval);
+      timer = setInterval(() => { if (!frame(++step)) clearInterval(timer); }, typeof interval === "number" ? interval : interval());
     };
     const first = new IntersectionObserver(entries => {
       if (entries.some(entry => entry.isIntersecting)) play();
@@ -33,6 +33,7 @@
     first.observe(view);
     view.closest("figure")!.querySelector("[data-catalog-replay]")!.addEventListener("click", play);
     window.addEventListener("pagehide", event => { if (!event.persisted) { first.disconnect(); clearInterval(timer); } });
+    return play;
   }
   const log = document.querySelector<HTMLElement>("[data-catalog-follow]"),
     latest = document.querySelector<HTMLElement>("[data-catalog-latest]");
@@ -54,12 +55,15 @@
     const bursts = JSON.parse(sample.textContent!) as string[][];
     for (const box of document.querySelectorAll<HTMLElement>("[data-catalog-stream]")) {
       const slow = box.closest("figure")!.querySelector<HTMLInputElement>("[data-catalog-stream-slow]")!;
-      slow.addEventListener("change", () => box.toggleAttribute("data-slow", slow.checked));
-      playback(box, 60, step => {
-        if (!step) window.molisStreamText?.(box, "");
+      const replay = playback(box, () => slow.checked ? 240 : 60, step => {
+        if (!step) {
+          window.molisStreamText?.(box, "");
+          box.style.setProperty("--mw-ink-rate", slow.checked ? "0.25" : "1");
+        }
         else for (const html of bursts[step - 1]!) window.molisStreamText?.(box, html, { reveal: true, pace: true });
         return step < bursts.length;
       });
+      slow.addEventListener("change", replay);
     }
   }
   // The media zoom: the button says what it does next, as a preview's own control would.

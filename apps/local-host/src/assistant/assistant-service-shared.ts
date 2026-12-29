@@ -1,3 +1,4 @@
+import type { AgentContinuationStartAnswer, AgentContinuationStartRequest } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import { recurrenceRuleSchema } from "@molis-ai/molis-work-contracts/platform/recurrence";
 import { catalogueRoles, type AgentSubjectReader, type AgentHost, type AgentStartAuthority, type DispatchConversation, type PrologueNodeAdapterOptions } from "@molis-ai/molis-work-service-agent-host";
 import { ActionError, actionErrorKind, OFFSET_TIMESTAMP_FORMAT, objectSchema as object, actionReferenceOf, errorCode } from "@molis-ai/molis-work-plugin-sdk";
@@ -5,8 +6,7 @@ import { findSubjectReaders, type SubjectReaderOwnerFilter, type HostOfferedOrig
 import { characterRefKey, parseCharacterChoiceRef, type CharacterRoleCatalog, type CharacterRoleResolution, CHARACTER_PLUGIN_ID, characterRoleActions, type CharacterRoleAvailability, type CharacterTaskSelection } from "@molis-ai/molis-work-contracts/modules/characters";
 import { type AgentMemoryExecutionControl, type AgentSessionRef, type AgentTextMaterial, type AgentStartRequest, type AgentRunRef, agentRoundOver, type AgentSessionView, type CapabilityStepReader } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AgentQuestion, AgentQuestionAnswer } from "@molis-ai/molis-work-contracts/services/agent-interaction";
-import type { MemoryServicePorts, MemoryService } from "@molis-ai/molis-work-service-memory";
-import type { ExecutorHanded } from "./assistant-action-policy.js";
+import type { MemoryServicePorts, MemoryService, AssistantMemorySourceRef } from "@molis-ai/molis-work-service-memory";
 import type { AssistantAttachmentPort } from "./assistant-attachments.js";
 import type { AssistantFollowUpPorts } from "./assistant-followups.js";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
@@ -15,16 +15,12 @@ import type { MaterialRef, MaterialsReadResult } from "@molis-ai/molis-work-cont
 import { assistantRoundOpen, type AssistantWork, type AssistantWorkObject, type AssistantWorkState, ASSISTANT_INSTALL_ID, ASSISTANT_PLUGIN_ID, type AssistantMaterial, type AssistantSendInput, type AssistantWorkView, type AssistantCharacter, type AssistantCharacterRef } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { UiLanguageTag } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { AssistantRoundFactPorts } from "./assistant-round-materials.js";
-import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
-import type { SkillBodyReadResult, SkillCatalogEntry } from "@molis-ai/molis-work-contracts/services/skills";
-import type { RoleMaterial } from "../agent-definitions/agent-definitions.js";
-import type { ScopedRole } from "../plugin-local-tools-service.js";
-import type { SkillUse } from "../agent-definitions/skill-settings.js";
+import type { SkillSelection, RoleMaterial, ScopedRole } from "@molis-ai/molis-work-contracts/services/agent-definitions";
+import type { SkillBodyReadResult, SkillCatalogEntry, SkillUse } from "@molis-ai/molis-work-contracts/services/skills";
 import type { StoredRound, StoredWork } from "./assistant-store.js";
 import type { AssistantTerminals, TerminalReading } from "./assistant-terminal.js";
 import { assistantErrors, assistantFailureWords } from "./assistant-errors.js";
-import type { AssistantPersonDecision, PersonActions } from "./assistant-executor.js";
-import type { AssistantMemorySourceRef } from "./assistant-inputs.js";
+import type { AssistantPersonDecision, PersonActions, ExecutorHanded } from "./assistant-executor.js";
 import type { AssistantLandingPorts, ReadMaterial } from "./assistant-external-sessions.js";
 import type { SentWithTurn } from "./assistant-turn-context.js";
 import { UUID_PATTERN } from "@molis-ai/molis-work-contracts/platform/uuid";
@@ -39,6 +35,16 @@ export function pendingAssistantControl(work: StoredWork, state: AssistantWorkSt
   if (work.executor.kind !== "assistant" || !assistantRoundOpen(state)) return;
   if (work.continuation_hold === "stopped") return "stopping";
   if (work.continuation_hold === "paused" && state !== "paused") return "pausing";
+}
+
+/** What the Host brings to the Assistant whatever Home it serves; `AssistantServicePorts` are one Home's. */
+export interface AssistantHostParts {
+  /** The language a round answers in, with the name its instructions call it by. */
+  replyLanguage(locale: UiLanguageTag): NonNullable<AgentStartAuthority["reply_language"]>;
+  /** Serves the start of one owner's continuations on this Agent Host; the function given back withdraws it. */
+  serveStarts(host: AgentHost, owner: AgentContinuationStartRequest["owner"], start: (request: AgentContinuationStartRequest) => Promise<AgentContinuationStartAnswer>): () => void;
+  /** Which of a round's materials its replies cite, by position, read the way the page draws those replies. */
+  citedMaterials(replies: readonly string[], sources: readonly (AssistantMaterial["citation"] | null)[]): ReadonlySet<number>;
 }
 
 export interface AssistantServicePorts extends AssistantLandingPorts, AssistantRoundFactPorts {
@@ -193,7 +199,7 @@ export interface RoundMaterials {
   /** Reads what this round lists of the text attached earlier. */
   earlierText?: import("./assistant-earlier-attachments.js").EarlierTextReader;
   instructions?: readonly import("@molis-ai/molis-work-contracts/platform/model-prompts").OwnedPrompt[];
-  knowledgeDispatch?: import("../knowledge-actions.js").KnowledgeDispatchControl; skillHandles?: ReadonlyMap<string, SkillSelection>; materials: AgentTextMaterial[]; told: { undos: string[]; unsettled: string[] } }
+  knowledgeDispatch?: import("@molis-ai/molis-work-contracts/services/knowledge").KnowledgeDispatchControl; skillHandles?: ReadonlyMap<string, SkillSelection>; materials: AgentTextMaterial[]; told: { undos: string[]; unsettled: string[] } }
 
 /** Whether an object is refused because the person keeps it from AI. */
 export const keptFromAi = (error: unknown): boolean => error instanceof ActionError && error.code === "knowledge.excluded";

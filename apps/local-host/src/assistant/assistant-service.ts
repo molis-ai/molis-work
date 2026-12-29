@@ -8,9 +8,8 @@ import { agentRoundOver, type AgentActionReviewControl, type AgentBoardChange, t
 import { ASSISTANT_PLUGIN_ID, type AssistantChanges, type AssistantContextSnapshot, type AssistantControl, type AssistantHeldDraft, type AssistantNameable, type AssistantRecovery, type AssistantRoundsPage, type AssistantSendInput, type AssistantSendResult, type AssistantTakeBack, type AssistantWork, type AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
 import { runBackgroundWork, outsideCaller } from "@molis-ai/molis-work-host-base";
 import { nameableRoles, withManagedBillingTask } from "@molis-ai/molis-work-service-agent-host";
-import type { MemoryService } from "@molis-ai/molis-work-service-memory";
+import type { MemoryService, AssistantMemoryBindingProjection } from "@molis-ai/molis-work-service-memory";
 import { memoryInputSource } from "@molis-ai/molis-work-service-memory";
-import type { AssistantMemoryBindingProjection } from "../memory/memory-session-binding.js";
 import { TO_CONTROL } from "./work-executor.js";
 import { AssistantMaterialAccess, checkMaterialEdition } from "./assistant-attachments.js";
 import { AssistantContinuations } from "./assistant-continuations.js";
@@ -32,7 +31,7 @@ import { recoveryView, stateOf } from "./assistant-present.js";
 import { AssistantRoundMaterials } from "./assistant-round-materials.js";
 import { createScheduledWorks, type ScheduledWorks } from "./assistant-scheduled.js";
 import { chooseCharacter, defaultCharacter, executeAssistantSend, type CreateWorkFn } from "./assistant-send.js";
-import { assertSendCurrent, checkText, RUNTIME, sessionRef, workPartition, workReference, type AssistantRoundControl, type AssistantSendCaller, type AssistantServicePorts } from "./assistant-service-shared.js";
+import { assertSendCurrent, checkText, RUNTIME, sessionRef, workPartition, workReference, type AssistantRoundControl, type AssistantSendCaller, type AssistantServicePorts, type AssistantHostParts } from "./assistant-service-shared.js";
 import type { AssistantStore, StoredRound, StoredWork } from "./assistant-store.js";
 import { AssistantReportRounds, REPORT_SURFACE } from "./assistant-task-reports.js";
 import { createUsageStats, type UsageStats } from "./assistant-usage-ledger.js";
@@ -253,10 +252,10 @@ export class AssistantService extends AssistantRuntimeOperations {
   readonly sdkSubtasks: AssistantSdkSubtasks;
   readonly subtaskReports: AssistantSubtaskReports;
 
-  constructor(store: AssistantStore, ports: AssistantServicePorts, actorId: string, private readonly now = () => new Date()) {
+  constructor(store: AssistantStore, ports: AssistantServicePorts, actorId: string, host: AssistantHostParts, private readonly now = () => new Date()) {
     if (typeof ports.personalSpace !== "function") throw new Error("Assistant requires a personalSpace partition resolver");
     super(store, ports, actorId);
-    const wired = wireAssistantCollaborators(this, store, ports, actorId, () => this.now(), {
+    const wired = wireAssistantCollaborators(this, store, ports, actorId, host, () => this.now(), {
       starting: this.starting,
       chosenMemory: this.chosenMemory, memorySourceWithdrawals: this.memorySourceWithdrawals,
       background: this.background,
@@ -431,6 +430,7 @@ function wireAssistantCollaborators(
   store: AssistantStore,
   ports: AssistantServicePorts,
   actorId: string,
+  host: AssistantHostParts,
   now: () => Date,
   w: {
     starting: Map<string, string>;
@@ -449,7 +449,7 @@ function wireAssistantCollaborators(
     return locale ? runBackgroundWork(locale, fn) : fn();
   });
   const sdkReturn: AssistantSdkSubtasks["returnGuard"] = (...args) => service.sdkSubtasks.returnGuard(...args);
-  const continuations: AssistantContinuations = new AssistantContinuations({ store, actorId, sdkReturn,
+  const continuations: AssistantContinuations = new AssistantContinuations({ store, actorId, sdkReturn, serveStarts: (...args) => host.serveStarts(...args),
     delegation: (work, round) => delegations.phase(work, round),
     queued: id => delegations.slots.waiting(id), waitsForTurn: work => delegations.waitsForTurn(work), partsUnderWay: (work, rounds) => delegations.underWay(work, rounds),
     unconfirmed: id => !delegations.slots.waiting(id) && !delegations.slots.reserved(id),
@@ -521,9 +521,9 @@ function wireAssistantCollaborators(
       } finally { signal.removeEventListener("abort", release); }
     } });
   const materialAccess = new AssistantMaterialAccess(store, actorId, ports.attachments, (work, item, signal) => checkMaterialEdition(work, item, ports, signal));
-  const reads = new AssistantWorkReads(store, ports, actorId, now, { startingAt: (...a) => service.dispatcher.startingAt(...a), executorOf: (...a) => service.dispatcher.executorOf(...a), holdsImage: (...a) => materialAccess.holdsImage(...a), continuations, delegations });
+  const reads = new AssistantWorkReads(store, ports, actorId, now, { citedMaterials: (...a) => host.citedMaterials(...a), startingAt: (...a) => service.dispatcher.startingAt(...a), executorOf: (...a) => service.dispatcher.executorOf(...a), holdsImage: (...a) => materialAccess.holdsImage(...a), continuations, delegations });
   const handoff = new AssistantHandoff(store, actorId, () => ports.host(), service, (id, control, transfer) => service.archive(id, true, control, transfer));
-  const dispatcher = new AssistantDispatch(store, ports, actorId, now, w.starting, w.chosenMemory, { summary: work => reads.summary(work), roundMaterials: (...a) => materials.roundMaterials(...a), memoryForRound: (...a) => memory.memoryForRound(...a), keepRemembering: (...a) => memory.keepRemembering(...a), notice: (...a) => notices.notice(...a), continuations, delegations });
+  const dispatcher = new AssistantDispatch(store, ports, actorId, now, w.starting, w.chosenMemory, { replyLanguage: locale => host.replyLanguage(locale), summary: work => reads.summary(work), roundMaterials: (...a) => materials.roundMaterials(...a), memoryForRound: (...a) => memory.memoryForRound(...a), keepRemembering: (...a) => memory.keepRemembering(...a), notice: (...a) => notices.notice(...a), continuations, delegations });
   const outcomes = new AssistantOutcomes(store, ports, actorId, now, { signal: background.signal, parentOf: work => delegations.parentOf(work), executorOf: (...a) => dispatcher.executorOf(...a), dispatch: (...a) => dispatcher.dispatch(...a), latestRun: (...a) => reads.latestRun(...a), read: (...a) => service.read(...a), jobs });
   const workSubtasks = new AssistantWorkSubtasks(store, ports, actorId, { outcomes, dispatch: (...args) => dispatcher.dispatch(...args), executorOf: (...args) => dispatcher.executorOf(...args), parentOf: work => delegations.parentOf(work), read: workId => service.read(workId), summary: work => reads.summary(work),
     publicWork: (work, state) => reads.publicWork(work, state),

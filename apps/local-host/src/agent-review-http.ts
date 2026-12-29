@@ -1,4 +1,3 @@
-import { drawReviewDocument } from "./ui-text-provider.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { isDecidable, renderAgentReviewDocument, renderAgentReviewRecovery, renderAgentReviewSurface, reviewSourceSummary } from "@molis-ai/molis-work-app-workbench";
 export { reviewSourceSummary };
@@ -18,7 +17,7 @@ import type { BackgroundTaskHeldReview } from "@molis-ai/molis-work-contracts/se
 import type { ProjectTrustedDecision } from "@molis-ai/molis-work-contracts/services/project-approvals";
 import { actionErrorKind, isReviewDocumentReadable, reviewTextChange } from "@molis-ai/molis-work-plugin-sdk";
 import { escapeHtml, format, icon, say, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { reviewProposalVersion, type AgentHost } from "@molis-ai/molis-work-service-agent-host";
+import { reviewProposalVersion, type AgentHost, drawReviewDocument } from "@molis-ai/molis-work-service-agent-host";
 import { projectReviewDecisions } from "@molis-ai/molis-work-service-permissions";
 import type { PluginTextReader } from "@molis-ai/molis-work-ui-host";
 import { localizeActionErrorResponse, runWithRegisteredText, webManagementAuthenticated } from "@molis-ai/molis-work-host-base";

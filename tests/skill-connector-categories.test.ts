@@ -1,3 +1,4 @@
+import { workAccounts } from "../apps/local-host/dist/agent-definitions/skill-catalog.js";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { MATERIALS_NOTICE } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { SKILL_BINDINGS } from "@molis-ai/molis-work-service-agent-host";
@@ -68,7 +69,7 @@ test("ASC-38 ASC-39 ASC-40: a skill's category needs an account, its placeholder
     try {
       const store = new AssistantStore(db);
       const work = store.create({ actor_id: person.actor_id, title: "Only a reference", scope: h.reference.project_id, project_ref: h.reference, origin: null });
-      const act = assistantWorkConnections(h.home, store, work, undefined);
+      const act = assistantWorkConnections(workAccounts(h.home), store, work, undefined);
       const resource = { provider_id: SKILLS_PROVIDER_ID, ...action(skillCatalogActions.readResource) };
       const readFile = (path: string) => {
         const input = { ref: skill.ref, path };
@@ -133,12 +134,12 @@ test("ASC-03 ASC-39: a name ending in an account number still selects the exact 
   const question = { index: 0, id, type: "choice" as const, prompt: "Which account?", options, required: true, multiple: false, allow_other: false };
   const answers = [{ question: 0, indexes: [options[2]!.index] }];
   const work = create(), binding = () => store.setting(actor_id, workConnectionsKey(work.work_id));
-  const select = await prepareWorkConnectionAnswer(h.home, store, work, [question], answers);
+  const select = await prepareWorkConnectionAnswer(workAccounts(h.home), store, work, [question], answers);
   select();
   assert.deepEqual(JSON.parse(binding()!), { [category]: ids[2] });
   assert.equal(new Set(options.map(item => item.label)).size, ids.length);
   const next = create(), unchanged = () => store.setting(actor_id, workConnectionsKey(next.work_id));
-  const answer = (rows = options) => prepareWorkConnectionAnswer(h.home, store, next, [{ ...question, options: rows }], answers);
+  const answer = (rows = options) => prepareWorkConnectionAnswer(workAccounts(h.home), store, next, [{ ...question, options: rows }], answers);
   await assert.rejects(answer(options.toReversed()), { code: "assistant.stale" });
   await assert.rejects(answer(options.map(item => ({ ...item, index: options[2]!.index }))), { code: "assistant.stale" });
   const delayed = await answer();

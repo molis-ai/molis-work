@@ -4,7 +4,7 @@ import { partsOfTurnedOff, PluginDispatches, sessionSubagentExecution, type Agen
 import { resolveHomeDirectory } from "@molis-ai/molis-work-storage";
 import type { AgentWorks } from "./agent-works.js";
 import { isPlatformAgent } from "./agent-definitions/builtin-agents.js";
-import type { SharedAssistantStore } from "./assistant/assistant-store.js";
+import type { SharedAssistantStore } from "./assistant/assistant-host-store.js";
 import { endPassed, ownAsksOver, tellPart } from "./notifications/person-notices.js";
 import { existingPartitionPluginHost } from "./partition-plugin-hosts.js";
 import { onPluginChanged } from "./partition-plugin-scope.js";

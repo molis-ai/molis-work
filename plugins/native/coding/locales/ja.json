@@ -486,7 +486,7 @@
     "coding.facts.actions-limited": "ロールが許可した機能のみ",
     "coding.facts.character": "このターンのロール",
     "coding.facts.compaction": "コンテキスト整理",
-    "coding.facts.compaction-value": "自動 · 推定 {tokens} トークンを超えると作業スナップショットを更新",
+    "coding.facts.compaction-value": "自動 · 推定 {tokens} トークンを超えると以前の内容を整理",
     "coding.facts.configuration": "設定 {version}",
     "coding.facts.empty": "このターンの成果物、チェック、実行記録がここに表示されます。",
     "coding.facts.host-tools": "このターンの組み込みツール",
@@ -787,7 +787,7 @@
     "coding.meter.compactions-value": {
       "plural_arg": "calls",
       "forms": {
-        "other": "{calls} 回 · {tokens} トークン"
+        "other": "リクエスト {calls} 回 · {tokens} トークン"
       }
     },
     "coding.meter.compaction-cost": "ターン間の整理には料金情報が返されなかったため、費用は各ターンのみ集計しています。",

@@ -458,3 +458,14 @@ export const knowledgeManageActions = {
     input_schema: inputSchemaFor<KnowledgeReceiptsRequest>()({ type: "object", properties: { subject: ACTION_SUBJECT_SCHEMA, limit: { type: "integer", minimum: 1 }, offset: count } }),
     output_schema: { type: "object", properties: { receipts: { type: "array", items: receipt }, total: count }, required: ["receipts", "total"] } } } as ActionDefinition<KnowledgeReceiptsRequest, KnowledgeReceiptsResponse>,
 };
+
+/** What holds the pieces a round was given still current until it leaves. */
+export interface KnowledgeDispatchControl {
+  beforeDispatch(): Promise<() => void>;
+  dispose(): void;
+}
+/** The knowledge directory of one round, as the Host prepared it. */
+export interface PreparedKnowledgeCatalog {
+  catalog: { total: number; whole: boolean; pieces: KnowledgeListEntry[] };
+  control?: KnowledgeDispatchControl;
+}

@@ -6638,6 +6638,8 @@
     "workbench.connection-lines.judgment-odds-unconnected": "{model} · 支持概率评分（未连接）",
     "workbench.connection-lines.judgment-no-model": "还未选择判断模型。新消息已保留，判断规则已暂停；选择模型后将继续判断。",
     "workbench.connection-lines.judgment-choose-model": "选择模型",
+    "workbench.connection-lines.judgment-saved-refresh-failed": "判断模型的选择已保存，但页面没能刷新。",
+    "workbench.connection-lines.judgment-reload": "重新读取",
     "workbench.connection-lines.judgment-switched": "已切换模型，现有规则保持不变。",
     "workbench.connection-lines.judgment-key-saved": "已保存 {name} 的密钥，判断将改用此模型。",
     "workbench.connection-lines.judgment-same-name": "「{name}」当前使用插件内置规则。可以改用你的同名规则，之后也能切回。",

@@ -7206,6 +7206,8 @@
     "workbench.connection-lines.judgment-odds-unconnected": "{model} · supports probability scores, not connected",
     "workbench.connection-lines.judgment-no-model": "No model is available for judgments. New messages are kept and judgment rules are paused until you choose a model.",
     "workbench.connection-lines.judgment-choose-model": "Choose a model",
+    "workbench.connection-lines.judgment-saved-refresh-failed": "Your choice of judgment model was saved, but the page could not refresh.",
+    "workbench.connection-lines.judgment-reload": "Reload",
     "workbench.connection-lines.judgment-switched": "Switched. Your rules stay as they are.",
     "workbench.connection-lines.judgment-key-saved": "Key saved. Judgments now use {name}.",
     "workbench.connection-lines.judgment-same-name": "“{name}” uses the plugin’s built-in rule. You can switch to your rule with the same name and switch back at any time.",

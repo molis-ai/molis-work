@@ -1208,6 +1208,7 @@ function bindJudgmentEditor(view: ModelView) {
     const page = await readPage();
     if (!current(view) || view.dirty || generation !== view.generation || edits !== view.edits ||
         request !== revision || section !== root.querySelector("[data-judgment-settings]")) return null;
+    if (!page?.querySelector("[data-judgment-settings]")) throw new Error(globalThis.t.text("workbench.settings-models.model-settings-page-incomplete"));
     const key = judgmentKey(root);
     if (!key) return page;
     // Only the namesake rows after the error line can change while a judgment key is being entered.
@@ -1223,7 +1224,7 @@ function bindJudgmentEditor(view: ModelView) {
         key.focus({ preventScroll: true });
     });
     return null;
-  });
+  }, () => current(view), view.otherTabs);
 }
 
 export function mount(root: HTMLElement, options: ModelOptions, otherTabs: BroadcastChannel | null) {

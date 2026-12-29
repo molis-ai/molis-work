@@ -6593,6 +6593,8 @@
     "workbench.connection-lines.judgment-odds-unconnected": "{model} · 確率スコア対応（未接続）",
     "workbench.connection-lines.judgment-no-model": "判断に使えるモデルがありません。新着メッセージは保持され、判断ルールは停止中です。モデルを選ぶと判断を再開します。",
     "workbench.connection-lines.judgment-choose-model": "モデルを選ぶ",
+    "workbench.connection-lines.judgment-saved-refresh-failed": "判断に使うモデルの選択は保存されましたが、画面を更新できませんでした。",
+    "workbench.connection-lines.judgment-reload": "再読み込み",
     "workbench.connection-lines.judgment-switched": "切り替えました。既存のルールはそのまま維持されます。",
     "workbench.connection-lines.judgment-key-saved": "{name} のキーを保存しました。今後の判断にはこのモデルを使います。",
     "workbench.connection-lines.judgment-same-name": "「{name}」にはプラグインの標準ルールが使われています。自分の同名ルールに切り替えた後でも、標準ルールに戻せます。",

@@ -216,7 +216,7 @@ const PRIMITIVE_SHELL_EXTRAS = `
     min-height: 28px; min-width: 28px; padding: 0 8px; border: 1px solid transparent;
     border-radius: 8px; background: transparent; color: var(--ink-soft); font: inherit; cursor: pointer;
   }
-  .mw-pagination__page:hover:not(:disabled) { background: var(--nav-hover); color: var(--ink); }
+  .mw-pagination__page:hover:not(:disabled, .is-current) { background: var(--nav-hover); color: var(--ink); }
   .mw-pagination__page:disabled { opacity: .42; cursor: not-allowed; }
   .mw-pagination__page.is-current { background: var(--action); color: var(--action-ink); font-weight: var(--weight-control, 500); }
   .mw-pagination__gap { display: inline-flex; align-items: center; justify-content: center; min-width: 24px; height: 28px; color: var(--muted); user-select: none; }

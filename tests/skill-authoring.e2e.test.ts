@@ -381,6 +381,17 @@ test("SKP-11 PWA-14 PWA-103 SKL-41-2-AU-10 B42-F02 B42-F06 B42-F07 Skill authors
   // 1024 与 390、深色：1024 时两栏变成页签；390 没有横向滚动。
   await page.command("Page.navigate", { url: linkTo(copy) });
   await page.wait("!!document.querySelector('[data-kit-act=skill-edit]')", { describe: state });
+  await size(390, 844);
+  assert.ok(await page.evaluate(`(() => {
+    const bounds = selector => document.querySelector(selector).getBoundingClientRect();
+    const mode = bounds(".skill-segments"), source = bounds("[data-sk-body]");
+    const edit = bounds("[data-kit-act=skill-edit]"), remove = bounds("[data-kit-act=skill-delete]");
+    return Math.abs(mode.left - source.left) <= 1 && Math.abs(mode.right - remove.right) <= 1
+      && Math.abs(source.top - edit.top) <= 1 && Math.abs(edit.top - remove.top) <= 1
+      && source.right < edit.left && edit.right < remove.left && remove.right <= innerWidth;
+  })()`), "source, edit and delete fit on one row aligned with the usage control");
+  await shot("own-detail-390");
+  await size(1440, 900);
   await page.click(act("skill-edit"));
   await page.wait("!!document.querySelector('[data-sk-work]')", { describe: state });
   await size(1024, 800);

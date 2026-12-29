@@ -62,6 +62,8 @@ export interface Available extends Indicator {
 export interface Unavailable {
   available: false;
   reason: string;
+  localAction?: "switch-space" | "sign-in";
+  expired?: true;
   copyAvailable?: boolean;
   policy?: never;
 }

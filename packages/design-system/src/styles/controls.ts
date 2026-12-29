@@ -122,7 +122,10 @@ export const BUTTON_STYLES = /* @__PURE__ */ (() => `
   .mw-btn--danger {
     border-color: color-mix(in srgb, var(--red) 18%, transparent);
     background: color-mix(in srgb, var(--red) 10%, transparent); color: var(--red);
-    &:hover:not(:disabled) { background: color-mix(in srgb, var(--red) 16%, transparent); }
+    &:is(:hover, :active):not(:disabled) {
+      background: color-mix(in srgb, var(--red) 16%, transparent);
+      color: color-mix(in srgb, var(--red) 84%, var(--ink));
+    }
     &:active:not(:disabled) { background: color-mix(in srgb, var(--red) 22%, transparent); }
   }
   .mw-btn--danger-outline {
@@ -630,7 +633,7 @@ export const COMPOSER_STYLES = /* @__PURE__ */ (() => `${COMPOSER_PATTERN_STYLES
   }
   .mw-composer__more { display: none; }
   .mw-composer .mw-compose__anchor { position: static; }
-  .mw-composer .mw-compose__menu { top: auto; right: 0; bottom: calc(100% + 6px); left: auto; width: min(340px, 100%); }
+  .mw-composer .mw-compose__menu { top: auto; right: 0; bottom: calc(100% + 6px + var(--mw-composer-menu-lift, 0px)); left: auto; width: min(340px, 100%); }
   .mw-composer__start .mw-compose__menu { right: auto; left: 0; }
   .mw-composer .mw-compose__menu .mw-menu { width: 100%; min-width: 0; max-height: min(440px, 60vh, var(--mw-composer-menu-room, 60vh)); overflow-y: auto; animation-name: craft-rise-from-bar; }
   /* A refusal still explains itself: only the disabled name and icon are faint, never the reason beneath. */

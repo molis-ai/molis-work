@@ -8,7 +8,6 @@ import type { ShellEventFrame } from "@molis-ai/molis-work-contracts/platform/sh
 import { SURFACES_PROVIDER_ID, type HomeBlock, type HomeLayout, type HomeLayoutState, type SurfaceBlockOffer } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import { installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { shippedPagePack } from "./fixtures/page-text-packs.js";
-import { landingAt, widthAt } from "../apps/workbench/src/browser/home/arrange.js";
 import { createAsking } from "../apps/workbench/src/browser/home/asking.js";
 import { arrangedBlocks, changesBetween, placesOf, withoutChange } from "../apps/workbench/src/browser/home/proposal.js";
 import { goingHtml, goingTasks } from "../apps/workbench/src/browser/home/going.js";
@@ -34,29 +33,20 @@ test("each change to the arrangement touches one block, and one that names nothi
   const blocks = homeBlocks({ blocks: [{ id: "a", kind: "text", body: "" }, { id: "b", width: 4, kind: "text", body: "" }, { id: "c", kind: "figure", plugin_id: "p", block_id: "x" }] }, []);
   const after = (change: LayoutEdit) => editLayout(blocks, change)?.blocks.filter(block => block.id.length === 1).map(block => `${block.id}${block.width ?? 6}`).join(" ");
   assert.equal(after({ kind: "place", id: "c", before: "a" }), "c6 a6 b4");
-  assert.equal(after({ kind: "place", id: "c", before: "a", beside: "a" }), "c3 a3 b4", "two whole rows side by side take half each");
+  assert.equal(after({ kind: "place", id: "c", before: "a", widths: { a: 3, c: 3 } }), "c3 a3 b4", "with the widths of those that make way for it");
+  assert.equal(after({ kind: "widths", widths: { b: 6, a: 2 } }), "a2 b6 c6");
+  assert.equal(after({ kind: "set", id: "a", change: { hidden: true }, widths: { b: 6 } }), "a6 b6 c6", "the row it leaves is full again");
   assert.equal(after({ kind: "place", id: "a", before: null }), "b4 c6 a6");
   assert.equal(after({ kind: "set", id: "b", change: { width: 2 } }), "a6 b2 c6");
   assert.equal(after({ kind: "remove", id: "b" }), "a6 c6");
   assert.deepEqual(editLayout(blocks, { kind: "set", id: "b", change: { width: 6, name: "本周" } })?.blocks[1], { id: "b", name: "本周", kind: "text", body: "" }, "a whole row is what a block does by itself");
-  for (const change of [{ kind: "remove", id: "platform:since" }, { kind: "set", id: "gone", change: {} }, { kind: "set", id: "a", change: { look: "share" } }, { kind: "set", id: "c", change: { body: "x" } }, { kind: "add", blocks: [blocks[0]!] }, { kind: "piece", id: "a", piece_id: "x" }] as LayoutEdit[]) {
+  for (const change of [{ kind: "remove", id: "platform:since" }, { kind: "set", id: "gone", change: {} }, { kind: "set", id: "a", change: { look: "share" } }, { kind: "set", id: "c", change: { body: "x" } }, { kind: "add", blocks: [blocks[0]!] }, { kind: "piece", id: "a", piece_id: "x" }, { kind: "widths", widths: { gone: 3 } }] as LayoutEdit[]) {
     assert.equal(editLayout(blocks, change), null, JSON.stringify(change));
   }
   const drawn = editLayout(blocks, { kind: "add", before: "b", blocks: [{ id: "d", kind: "piece", piece_id: "one" }, { id: "e", kind: "piece", piece_id: "two" }] })!;
   assert.deepEqual(drawn.blocks.slice(0, 4).map(block => block.id), ["a", "d", "e", "b"], "several stand in the order they were given");
   assert.deepEqual(editLayout(drawn.blocks, { kind: "piece", id: "d", piece_id: "three" })?.blocks[1], { id: "d", kind: "piece", piece_id: "three" });
   assert.ok(editLayout([...blocks, { id: "p1", kind: "plugin", plugin_id: "p" }, { id: "p2", kind: "plugin", plugin_id: "p" }], { kind: "remove", id: "p2" }), "a second copy can go");
-});
-
-test("where a carried block would stand: beside another near its sides, above or below it elsewhere, and always a row of its own on a narrow page", () => {
-  const box = (left: number, top: number, width: number, height: number) => ({ left, top, width, height, right: left + width, bottom: top + height }) as DOMRect;
-  const cells = [{ id: "a", box: box(0, 0, 600, 100) }, { id: "b", box: box(0, 120, 290, 100) }, { id: "c", box: box(310, 120, 290, 100) }];
-  const at = (carried: string, x: number, y: number, wide = true) => { const found = landingAt(cells, carried, x, y, wide); return found && [found.before, found.beside]; };
-  assert.deepEqual([at("c", 10, 50), at("c", 590, 50), at("c", 300, 10), at("c", 300, 90)], [["a", "a"], ["b", "a"], ["a", undefined], ["b", undefined]]);
-  assert.deepEqual(at("a", 595, 170), [null, "c"], "past the last one");
-  assert.deepEqual(at("c", 10, 20, false), ["a", undefined]);
-  assert.equal(landingAt([cells[0]!], "a", 5, 5, true), null, "the only block has nowhere else to go");
-  assert.deepEqual([190, 260, 420, 590].map(width => widthAt(width, 600)), [2, 3, 4, 6]);
 });
 
 test("what is under way stands with what waits for the person first, says what it waits on, and leaves out what ended", t => {

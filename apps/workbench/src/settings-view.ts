@@ -189,6 +189,7 @@ export interface MolisWorkSettingsView {
    */
   plugin_slots?: ReadonlyArray<{ install_id: string; plugin_id: string; plugin_name: string; slot_id: string; service_id: string; reason: string; connection_id: string | null; tenant: boolean }>;
   can_create_project?: boolean;
+  team_projects?: { pluginCount: number; teamId: string; role: string; grants: readonly import("@molis-ai/molis-work-contracts/platform/storage").TeamProjectAccess[]; readOnly: boolean };
   projects: WebSettingsProject[];
   web_service?: MolisWorkWebServiceDetection;
   diagnostics: WebInstallationDiagnostics;

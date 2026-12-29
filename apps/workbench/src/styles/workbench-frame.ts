@@ -150,7 +150,7 @@ ${SETTINGS},${READING}{
     &.plugin-market-body{padding-inline-end:max(var(--frame-gap),var(--mw-page-end) + var(--mw-page-width) - 960px)}
   }
 }
-${SETTINGS}:is([data-capabilities],:has(>.kit-settings:not([hidden]))){--mw-page-width:1100px;${PAGE_COLUMN}}
+${SETTINGS}:has(>:is(.kit-settings,.prompt-settings,.capabilities-system-editor,.capability-library):not([hidden])){--mw-page-width:1100px;${PAGE_COLUMN}}
 ${STAGE} .materials-stage-body{max-width:none}
 /* Settings have their own list in the same place, in the same quiet words. */
 ${PAGE} .settings-directory{display:flex;flex-direction:column;box-sizing:border-box;padding:8px 12px 24px 26px;font-size:13px}
@@ -315,7 +315,7 @@ ${BAR} .work-line[data-dialog-open] :is(.mw-bar-circles,.mw-bar-tools){opacity:0
 .jot--panel .mw-select-picker{margin-inline-end:-8px}
 .jot--panel .jot__text{min-height:74px;margin-top:4px}
 .jot--panel .jot__note:empty{display:none}
-.jot__hint{display:block;margin-top:6px;color:var(--muted);font-size:12px;line-height:1.6}
+.jot__hint:not([hidden]){display:block;margin-top:6px;color:var(--muted);font-size:12px;line-height:1.6}
 .project-panel-waiting{color:var(--amber)!important}
 .project-panel-waiting[hidden]{display:none}
 .bar-panel[data-project-panel=matters]{width:584px;height:382px;display:flex;flex-direction:column;overflow:hidden;container:project/inline-size;border-radius:18px;padding:10px 10px 0}

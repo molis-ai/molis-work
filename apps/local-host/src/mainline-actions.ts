@@ -23,6 +23,7 @@ import {
 import { readSurfaceValues, startSurfaceRead } from "@molis-ai/molis-work-service-surfaces";
 import { resolveActionLibraryWords } from "./action-words.js";
 import { elsewhereAvailability, readElsewhere, type ElsewherePorts } from "./elsewhere.js";
+import { joinedProjects, type JoinedProjectsPorts } from "./joined-projects.js";
 import { picksFolder, projectReviewForTask } from "./agent-review-http.js";
 import { attentionChanged } from "@molis-ai/molis-work-service-attention";
 import { withPersonNotices } from "./notifications/person-notices.js";
@@ -32,6 +33,7 @@ import { hasProtectedWebAction } from "./installed-stage-identity.js";
 import { pluginPagesFor } from "./plugin-page-authority.js";
 import type { ProjectPluginHost } from "./project-plugin-ports.js";
 import { relationCheck } from "./relation-check.js";
+import { bindRelationGate } from "./relation-gate.js";
 import { relationPorts } from "./relation-ports.js";
 import { kitPluginWords, scopeInstallations, scopeInstallationsFor } from "./scope-installations.js";
 
@@ -50,9 +52,9 @@ export interface MainlineHostPorts {
   elsewhere?: ElsewherePorts;
 }
 
-export function mainlineHost(homeDirectory: string, plugins: ProjectPluginHost, relations?: Omit<Parameters<typeof relationPorts>[0], "manifests"> & Required<Pick<MainlineHostPorts, "keptFromAi" | "refusedAssistant">>, elsewhere?: ElsewherePorts): MainlineHostPorts {
+export function mainlineHost(homeDirectory: string, plugins: ProjectPluginHost, relations?: Omit<Parameters<typeof relationPorts>[0], "manifests"> & Required<Pick<MainlineHostPorts, "keptFromAi" | "refusedAssistant">>, elsewhere?: ElsewherePorts & JoinedProjectsPorts): MainlineHostPorts {
   const manifests = async (caller: ActionCallContext) => (await scopeInstallations(plugins, caller)).installations.flatMap(({ record, manifest }) => manifest && !["disabled", "quarantined", "uninstalled"].includes(record.state) ? [manifest] : []);
-  return { homeDirectory, ...(elsewhere ? { elsewhere } : {}), ...(relations ? { relations: relationPorts({ ...relations, manifests }), keptFromAi: relations.keptFromAi, refusedAssistant: relations.refusedAssistant } : {}), declarations: async caller => {
+  return { homeDirectory, ...(elsewhere ? { elsewhere } : {}), ...(relations ? { relations: { ...relationPorts({ ...relations, manifests }), ...(elsewhere ? { joined: joinedProjects(elsewhere) } : {}) }, keptFromAi: relations.keptFromAi, refusedAssistant: relations.refusedAssistant } : {}), declarations: async caller => {
     const { installations } = await scopeInstallations(plugins, caller);
     return installations.filter(({ record }) => !["disabled", "quarantined", "uninstalled"].includes(record.state))
       .flatMap(({ record, manifest }) => !manifest?.presentation ? [] : manifest.presentation.objects.map(object => ({ ...object, owner: record.plugin_id,
@@ -114,6 +116,7 @@ export function mainlineProvider(clientFor: (caller: ActionCallContext) => Actio
     bindActionHandler(relationActions.withdraw, (input, caller) => withdrawRelation(caller, items, input)),
     { ...bindActionHandler(relationActions.check, (_input, caller) => checks.run(caller, clientFor(caller))), availability: checks.availability },
   ] : [];
+  if (host && items && relations) bindRelationGate(host.homeDirectory, clientFor, items, relations);
   const elsewhere = host?.elsewhere, elsewhereHandlers = elsewhere ? [{ ...bindActionHandler(elsewhereActions.read, (input, caller) => readElsewhere(elsewhere, caller, input)), availability: elsewhereAvailability }] : [];
   const automaticHandlers = host ? [
     bindActionHandler(automaticActions.read, (_input, caller) => readAutomatic(caller, clientFor(caller), partitionHeldUntil(host.homeDirectory, caller.project_id!),

@@ -1,3 +1,4 @@
+import { FIELD, FRONTMATTER } from "./skill-frontmatter.js";
 import { isSkillAppliesTo, SKILL_LIMITS, SKILL_RESOURCE_FOLDERS, SKILL_TOOLS, type AgentSkillDeclaration, type PluginMethodDeclaration, type SkillResourceDeclaration, type SkillAppliesTo } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import { CONTENT_PACKAGE_FILES, type PluginDeclarationProblem } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { quoted, validToken, refuseDeclarations } from "./declaration-problems.js";
@@ -180,10 +181,6 @@ function bodyText(bytes: Uint8Array): string | { reason: string } {
 // A SKILL.md's frontmatter turned into its Skill declaration, for author tools (CLI `pack` of a Skill pack) and Skills import
 // (specs/skill-packs/contract-design.md §4.1). The Host reads only the Manifest, never frontmatter.
 
-const FRONTMATTER = /^﻿?---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/u;
-
-const FIELD = /^([A-Za-z_][A-Za-z0-9_-]*):(?:[ \t]+(.*))?$/u;
-
 /** The head of a value written on the lines under its key: `|` or `>`, how it is indented and what becomes of its last line breaks. */
 const BLOCK = /^([|>])([1-9][+-]?|[+-][1-9]?)?[ \t]*(?:#.*)?$/u;
 
@@ -251,35 +248,6 @@ export function readSkillHeader(markdown: string, options: SkillFrontmatterOptio
   if (problems.length) refuseDeclarations(problems.map(problem => ({ ...problem, path: problem.path ?? skillBodyPath(skill_id) })));
   // The check above refuses a declaration without `description` or `applies_to` (written, or given in `options`).
   return { declaration: declaration as PluginMethodDeclaration, applies_to_written: fields.has("applies_to") };
-}
-
-/**
- * Strips a leading YAML frontmatter block (`---\nkey: value\n---`) while preserving Markdown content
- * that begins with a horizontal rule (`---\n\n# Heading`, SKL-41-2-AU-07).
- * Only for an installed package's SKILL.md: what the person wrote is their text as it is, so a caller never passes it here (decision 91).
- */
-export function stripSkillFrontmatter(markdown: string): string {
-  const match = FRONTMATTER.exec(markdown);
-  if (!match) return markdown;
-  const lines = match[1]!.split(/\r?\n/u);
-  if (!lines[0]?.trim()) return markdown;
-  let hasField = false;
-  let inField = false;
-  for (const line of lines) {
-    if (!line.trim()) {
-      if (!hasField) return markdown;
-      continue;
-    }
-    if (/^\s*#/u.test(line)) continue;
-    if (FIELD.test(line)) {
-      hasField = true;
-      inField = true;
-      continue;
-    }
-    if (inField && /^[ \t]+(?:- |\S)/u.test(line)) continue;
-    return markdown;
-  }
-  return hasField ? markdown.slice(match[0].length).replace(/^(?:\r?\n)+/u, "") : markdown;
 }
 
 function optional<K extends string, V>(key: K, value: V | undefined): Partial<Record<K, V>> {

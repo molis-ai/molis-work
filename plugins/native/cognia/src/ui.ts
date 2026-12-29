@@ -156,7 +156,7 @@ body.immersive-workbench .cognia-list > [data-cognia-empty] > .mw-empty { margin
 .cognia-lost { color: var(--muted); border-bottom: 1px dotted var(--line-strong); }
 .cognia-cite, .cognia-beside > b { display: inline-grid; place-items: center; min-width: 18px; height: 18px; padding: 0 4px; border-radius: 6px; background: var(--nav-active); color: var(--ink-soft); font-size: 11px; line-height: 1; font-weight: 400; font-variant-numeric: tabular-nums; }
 .cognia-cite { margin: 0 1px 0 4px; border: 0; font-family: inherit; vertical-align: 2px; cursor: pointer; &:focus-visible { outline: var(--focus-stroke); } }
-.cognia-cite:hover, [data-lit]:is(.cognia-cite), [data-lit] > b { background: var(--accent); color: var(--paper); }
+.cognia-cite:hover, [data-lit]:is(.cognia-cite), [data-lit] > b { background: var(--accent); color: var(--on-accent); }
 .cognia-aside { grid-column: 2; display: grid; align-content: start; gap: 24px; margin-top: 40px; h2 { margin: 0 0 4px; font-size: 12px; line-height: 20px; font-weight: var(--weight-control, 500); color: var(--muted); } }
 .cognia-beside {
   display: flex; align-items: flex-start; gap: 8px; padding: 6px 0; font-size: 13px; line-height: 20px;

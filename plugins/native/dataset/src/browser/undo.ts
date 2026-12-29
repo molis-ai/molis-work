@@ -3,19 +3,25 @@ import { numberArg } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { DatasetTaken } from "../actions.js";
 import type { DatasetTable } from "../contract.js";
 import { editedCells } from "./editor.js";
-import { datasetUrl, toastText, uiText } from "./page.js";
+import { datasetUrl, showRefreshFailure, toastText, uiText } from "./page.js";
 import type { Dataset, DatasetPage, Removal } from "./types.js";
 
 /** Shows what a write to the open table left, once the page has not read that far itself. */
-export async function catchUp(page: DatasetPage, written: Pick<DatasetTable, "id" | "version">): Promise<void> {
+export async function catchUp(page: DatasetPage, written: Pick<DatasetTable, "id" | "version">, confirmed?: string): Promise<boolean> {
   const { s } = page;
   while (s.read?.id === written.id && written.version > s.read.version) {
-    const read = s.read, latest = await page.readAgain();
+    const read = s.read, latest = await page.readAgain().catch(error => {
+      if (!confirmed) throw error;
+      if (s.read === read) showRefreshFailure(page, error, confirmed);
+      return null;
+    });
     // Another page or a save came in meanwhile: that is the page to read again.
     if (s.read !== read) continue;
+    if (!latest) return false;
     page.bringIn(latest);
-    return;
+    return true;
   }
+  return s.selected?.id === written.id;
 }
 
 /** Says a column or row was removed, with one press to have the same one back. Called while it is still on the page. */
@@ -54,10 +60,11 @@ async function putBack(page: DatasetPage, removal: Removal): Promise<void> {
   if (!removal.kept) { inDraft(page, removal); return; }
   const { dataset } = await page.request<{ dataset: DatasetTable }>("POST", datasetUrl(page, table), { read_version: removal.kept.version, restore: whole(removal.kept, removal) });
   page.scope.assertCurrent();
-  await catchUp(page, dataset);
-  page.land(page.el.tableEl.querySelector(removal.column ? `[data-column-id="${CSS.escape(removal.id)}"]` : `[data-row-id="${CSS.escape(removal.id)}"]`));
-  void page.loadTotals();
-  await page.loadList();
+  if (await catchUp(page, dataset, uiText.text("dataset.undo.refresh-failed"))) {
+    page.land(page.el.tableEl.querySelector(removal.column ? `[data-column-id="${CSS.escape(removal.id)}"]` : `[data-row-id="${CSS.escape(removal.id)}"]`));
+    void page.loadTotals();
+  }
+  if (page.scope.alive) await page.loadList().catch(page.listFailed);
 }
 
 /** The removal never reached the Host: nothing was taken out there, so it only comes back on the page. */

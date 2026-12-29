@@ -780,6 +780,7 @@ class DatasetDomNode {
     });
   }
   get parentElement(): DatasetDomNode | null { return this.parentNode && !this.parentNode.tagName.startsWith("#") ? this.parentNode : null; }
+  get isConnected(): boolean { return this.tagName === "BODY" || Boolean(this.parentNode?.isConnected); }
   get children(): DatasetDomNode[] { return this.childNodes.filter(c => !c.tagName.startsWith("#")); }
   get className(): string { return this.attrs.get("class") ?? ""; }
   set className(v: string) { this.attrs.set("class", v); }
@@ -838,6 +839,10 @@ class DatasetDomNode {
     this.parentNode = null;
   }
   scrollIntoView() {}
+  contains(node: DatasetDomNode | null): boolean {
+    for (let at = node; at; at = at.parentNode) if (at === this) return true;
+    return false;
+  }
   focus() {}
   showModal() { this.open = true; }
   close(value?: string) {
@@ -1240,6 +1245,196 @@ test("unsubmitted CSV, column requests and version notes follow their table, inc
   await open(f.b);
   assert.deepEqual(values(), draftB);
   assert.deepEqual(f.readStored(f.b.id), f.b);
+});
+
+test("DPRV-04 a version stays saved when its history refresh fails, and the next note stays in the editor", async t => {
+  const release = Promise.withResolvers<void>();
+  t.after(() => release.resolve());
+  let writes = 0, failed = false, refuse = false;
+  const f = await mountDatasetClient(t, { intercept: async (url, init, next) => {
+    if (!new URL(url, "http://localhost").pathname.endsWith("/versions")) return next();
+    if (init.method === "POST") {
+      if (refuse) throw Object.assign(new Error("write failed"), { callId: "snapshot-write" });
+      const answer = await next();
+      writes++;
+      await release.promise;
+      return answer;
+    }
+    if (writes && !failed) {
+      failed = true;
+      throw Object.assign(new Error("read failed"), { callId: "history-read" });
+    }
+    return next();
+  } });
+  const find = (name: string) => f.bench.querySelector(`[data-dataset-${name}]`)!;
+  const ready = () => f.bench.getAttribute("aria-busy") === "false";
+  f.bench.querySelector(`[data-dataset-id="${f.a.id}"]`)!.click();
+  await f.wait(() => ready() && find("title").value === f.a.title, "open table");
+  const input = find("version-note");
+  const type = (value: string) => { input.value = value; input.dispatchEvent({ type: "input" }); };
+  type("初稿");
+  find("snapshot").click();
+  await f.wait(() => writes === 1, "snapshot committed");
+  type("下一稿");
+  release.resolve();
+  await f.wait(() => ready() && failed, "history read failed");
+  assert.equal(input.value, "下一稿");
+  assert.ok(find("note").querySelector('[data-molis-call-id="history-read"]'));
+  const words = pageTextForPacks("zh", chinesePagePacks("dataset"));
+  assert.ok(find("note").textContent.startsWith(words("dataset.version.refresh-failed")));
+  find("reload").click();
+  await f.wait(() => ready() && !!find("rollback"), "history read again");
+  assert.deepEqual(f.bench.querySelectorAll(".dataset-version-note").map(node => node.textContent), ["初稿"]);
+  assert.equal(writes, 1);
+  assert.equal(input.value, "下一稿");
+  refuse = true;
+  find("snapshot").click();
+  await f.wait(() => ready() && !!find("note").querySelector('[data-molis-call-id="snapshot-write"]'), "snapshot refused");
+  assert.ok(!find("note").textContent.includes(words("dataset.version.refresh-failed")));
+  assert.equal(input.value, "下一稿");
+});
+
+for (const failedRead of ["/datasets", "/rows", "/versions"]) {
+  test("DPRV-04 creating a table survives a failure refreshing " + failedRead, async t => {
+    let id = "", writes = 0, failed = false;
+    const f = await mountDatasetClient(t, { intercept: async (url, init, next) => {
+      const path = new URL(url, "http://localhost").pathname;
+      if (init.method === "POST" && path.endsWith("/datasets")) {
+        const answer = await next() as { dataset: DatasetTable };
+        id = answer.dataset.id;
+        writes++;
+        return answer;
+      }
+      if (id && !failed && path.endsWith(failedRead)) {
+        failed = true;
+        throw Object.assign(new Error("read failed"), { callId: "new-table-read" });
+      }
+      return next();
+    } });
+    const created: unknown[] = [];
+    f.winTarget.addEventListener("molis:placement-result", event => created.push(event.detail));
+    const ready = () => f.bench.getAttribute("aria-busy") === "false";
+    f.bench.querySelector("[data-dataset-new]")!.click();
+    await f.wait(() => ready() && failed, "new table refresh failed");
+    assert.equal(f.readStored(id).title, "");
+    assert.equal((created[0] as { object?: { id?: string } })?.object?.id, id);
+    assert.equal(created.length, 1);
+    assert.ok(f.bench.querySelector('[data-molis-call-id="new-table-read"]'));
+    if (failedRead === "/datasets") {
+      assert.equal(f.bench.querySelector("[data-dataset-stage-workspace]")!.hidden, false);
+      assert.ok(f.bench.querySelector("[data-dataset-note]")!.hidden);
+      f.bench.querySelector("[data-dataset-rows] .mw-empty > button")!.click();
+      await f.wait(() => !!f.bench.querySelector(`[data-dataset-id="${id}"]`), "directory read again");
+    } else {
+      const words = pageTextForPacks("zh", chinesePagePacks("dataset"));
+      const message = f.bench.querySelector(failedRead === "/rows" ? "[data-dataset-open-error]" : "[data-dataset-note]")!;
+      assert.ok(message.textContent.startsWith(words("dataset.create.refresh-failed")));
+    }
+    if (failedRead === "/rows") {
+      f.bench.querySelector(`[data-dataset-id="${id}"]`)!.click();
+      await f.wait(() => ready() && !f.bench.querySelector("[data-dataset-stage-workspace]")!.hidden, "open existing table");
+    }
+    assert.ok(f.bench.querySelector(`[data-dataset-id="${id}"][aria-selected="true"]`));
+    assert.equal(writes, 1);
+    assert.deepEqual(f.readStored(f.a.id), f.a);
+  });
+}
+
+test("DPRV-04 a confirmed column survives a failed read and a later directory failure stays in the list", async t => {
+  let writes = 0, failed = false;
+  const f = await mountDatasetClient(t, { intercept: async (url, init, next) => {
+    const path = new URL(url, "http://localhost").pathname;
+    if (init.method === "POST" && path.endsWith("/generate-column")) writes++;
+    if ((writes === 1 && !failed && path.endsWith("/rows")) || (writes === 2 && path.endsWith("/datasets"))) {
+      failed = true;
+      throw Object.assign(new Error("read failed"), { callId: "column-read" });
+    }
+    return next();
+  } });
+  const ready = () => f.bench.getAttribute("aria-busy") === "false";
+  const find = (name: string) => f.bench.querySelector(`[data-dataset-${name}]`)!;
+  f.bench.querySelector(`[data-dataset-id="${f.a.id}"]`)!.click();
+  await f.wait(() => ready() && find("title").value === f.a.title, "open table");
+  const input = find("ai-prompt");
+  input.value = "日期";
+  find("generate").click();
+  await f.wait(() => ready() && failed, "failed row read");
+  const words = pageTextForPacks("zh", chinesePagePacks("dataset"));
+  assert.ok(find("note").textContent.startsWith(words("dataset.column.refresh-failed")));
+  assert.ok(find("note").querySelector('[data-molis-call-id="column-read"]'));
+  assert.equal(input.value, "");
+  find("reload").click();
+  await f.wait(() => ready() && f.bench.querySelectorAll("[data-column-name]").length === 2, "column visible");
+  input.value = "负责人";
+  find("generate").click();
+  await f.wait(() => ready() && writes === 2, "column committed");
+  assert.deepEqual(f.readStored(f.a.id).columns.map(column => column.name), ["名称", "日期", "负责人"]);
+  assert.ok(find("note").hidden);
+  assert.ok(find("rows").querySelector('[data-molis-call-id="column-read"]'));
+});
+
+test("DPRV-04 a restored row stays restored when the next read fails", async t => {
+  let restores = 0, failed = false;
+  const f = await mountDatasetClient(t, { intercept: async (url, init, next) => {
+    if (init.method === "POST" && (init.body as { restore?: unknown }).restore) restores++;
+    if (restores && !failed && new URL(url, "http://localhost").pathname.endsWith("/rows")) {
+      failed = true;
+      throw Object.assign(new Error("read failed"), { callId: "undo-read" });
+    }
+    return next();
+  } });
+  const find = (name: string) => f.bench.querySelector(`[data-dataset-${name}]`)!;
+  f.bench.querySelector(`[data-dataset-id="${f.a.id}"]`)!.click();
+  await f.wait(() => f.bench.getAttribute("aria-busy") === "false" && find("title").value === f.a.title, "open table");
+  f.bench.querySelector("[data-row-remove]")!.click();
+  await f.wait(() => find("editor-status").dataset.mwState === "saved" && !f.readStored(f.a.id).rows.length, "removed");
+  f.toasts.at(-1)!.undo!();
+  await f.wait(() => !!find("note").querySelector('[data-molis-call-id="undo-read"]'), "read failed");
+  const words = pageTextForPacks("zh", chinesePagePacks("dataset"));
+  assert.ok(find("note").textContent.startsWith(words("dataset.undo.refresh-failed")));
+  assert.deepEqual(toCsv(f.readStored(f.a.id)), toCsv(f.a));
+  find("reload").click();
+  await f.wait(() => f.bench.getAttribute("aria-busy") === "false" && f.bench.querySelector("[data-cell]")?.value === "A 原内容", "restored row visible");
+  assert.equal(restores, 1);
+});
+
+test("DPRV-04 the directory can be read again after a successful pin or delete, without repeating either write", async t => {
+  const writes: string[] = [];
+  let readsFailed = 0;
+  const f = await mountDatasetClient(t, { intercept: async (url, init, next) => {
+    const path = new URL(url, "http://localhost").pathname;
+    if (init.method === "POST") writes.push(path.split("/").at(-1)!);
+    if (writes.length > readsFailed && path.endsWith("/datasets")) {
+      readsFailed++;
+      throw Object.assign(new Error("read failed"), { callId: "list-" + readsFailed });
+    }
+    return next();
+  } });
+  const find = (name: string) => f.bench.querySelector(`[data-dataset-${name}]`)!;
+  const ready = () => f.bench.getAttribute("aria-busy") === "false";
+  const retryList = async (n: number) => {
+    await f.wait(() => ready() && readsFailed === n, "directory read failed");
+    assert.ok(find("note").hidden && find("open-error").hidden);
+    assert.ok(find("rows").querySelector(`[data-molis-call-id="list-${n}"]`));
+    find("rows").querySelector(".mw-empty > button")!.click();
+    await f.wait(() => !!find("rows").querySelector(`[data-dataset-id="${f.b.id}"]`), "directory read again");
+  };
+  const receipts: unknown[] = [];
+  f.winTarget.addEventListener("molis:placement-result", event => receipts.push(event.detail));
+  f.bench.querySelector(`[data-dataset-id="${f.a.id}"]`)!.click();
+  await f.wait(() => ready() && find("title").value === f.a.title, "open table");
+  find("artifact").click();
+  await retryList(1);
+  assert.equal((receipts[0] as { verb: string }).verb, "versioned");
+  assert.ok(find("rows").hasAttribute("data-has-fixed"));
+  find("delete").click();
+  await f.wait(() => find("confirm").open, "confirm delete");
+  find("confirm").close("ok");
+  await retryList(2);
+  assert.ok(find("stage-workspace").hidden);
+  assert.equal(find("rows").querySelector(`[data-dataset-id="${f.a.id}"]`), null);
+  assert.throws(() => f.readStored(f.a.id), { code: "dataset.not_found" });
+  assert.deepEqual(writes, ["pin", "delete"]);
 });
 
 test("creating a table keeps edits made while its first page loads", { timeout: 45_000 }, async t => {

@@ -3,7 +3,7 @@ import { isAbort, statusOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { fileText } from "@molis-ai/molis-work-plugin-sdk/file-text";
 import { DATASET_TABLE_BODY_BYTES, datasetContent } from "../contract.js";
 import { datasetDisplayTitle } from "../display-title.js";
-import { datasetUrl, toastText, uiText } from "./page.js";
+import { datasetUrl, showRefreshFailure, toastText, uiText } from "./page.js";
 import * as grid from "./table.js";
 import { catchUp } from "./undo.js";
 import type { Dataset, DatasetPage, Failure, Place } from "./types.js";
@@ -51,14 +51,24 @@ async function reload(page: DatasetPage): Promise<void> {
 
 async function createTable(page: DatasetPage): Promise<void> {
   if (!await leaveEditing(page)) return;
-  const left = page.s.editRev;
-  const payload = await page.request<Reply>("POST", page.api, {});
-  await page.loadList();
-  const table = await page.readRows(payload.dataset.id);
-  // Typed on in the table still open while the new one was made: that is stored before it gives way.
-  if (page.s.editRev !== left && !await leaveEditing(page)) return;
-  await page.fillEditor(table, payload.dataset.version);
-  page.placed({ verb: "created", title: datasetDisplayTitle(payload.dataset), object: { kind: "dataset", id: payload.dataset.id } });
+  const left = page.s.editRev, seq = page.s.editorSeq;
+  const { dataset } = await page.request<Reply>("POST", page.api, {});
+  page.placed({ verb: "created", title: datasetDisplayTitle(dataset), object: { kind: "dataset", id: dataset.id } });
+  const failed = (error: unknown) => showRefreshFailure(page, error, uiText.text("dataset.create.refresh-failed"));
+  try {
+    const table = await page.readRows(dataset.id).catch(error => {
+      if (seq === page.s.editorSeq) failed(error);
+      return null;
+    });
+    if (!table || seq !== page.s.editorSeq) return;
+    // Typed on in the table still open while the new one was made: that is stored before it gives way.
+    if (page.s.editRev !== left && !await leaveEditing(page)) return;
+    if (seq !== page.s.editorSeq) return;
+    const filling = page.fillEditor(table, dataset.version), opened = page.s.editorSeq;
+    await filling.catch(error => { if (opened === page.s.editorSeq) failed(error); });
+  } finally {
+    if (page.scope.alive) await page.loadList().catch(page.listFailed);
+  }
 }
 
 async function openTable(page: DatasetPage, id: string, signal?: AbortSignal, quiet = false): Promise<void> {
@@ -98,7 +108,7 @@ async function pinFixed(page: DatasetPage): Promise<void> {
   page.scope.assertCurrent();
   page.placed({ verb: "versioned", title: datasetDisplayTitle({ title }), object: { kind: "dataset", id }, artifact: payload.artifact,
     note: uiText.text("dataset.fixed.done-note", { version: payload.ordinal }) });
-  await page.loadList();
+  await page.loadList().catch(page.listFailed);
 }
 
 /** The columns that were not there before: washed once and, unless the person is writing in the table, brought into view. */
@@ -137,10 +147,9 @@ async function generateColumn(page: DatasetPage, withModel: boolean): Promise<vo
     page.showNote("");
     // Edits made while the column was being named go first. The Host keeps both, so that save can already bring the column.
     if (s.saveRun || page.unsaved()) await page.save().catch(page.showSaveFailure);
-    await catchUp(page, payload.dataset);
-    showNewColumns(page, table);
+    if (await catchUp(page, payload.dataset, uiText.text("dataset.column.refresh-failed"))) showNewColumns(page, table);
   }
-  await page.loadList();
+  if (page.scope.alive) await page.loadList().catch(page.listFailed);
 }
 
 /** The receipt, not a later read, identifies what the replacement took out and the only write it can undo. */
@@ -317,7 +326,11 @@ async function saveVersion(page: DatasetPage): Promise<void> {
   if (seq !== s.editorSeq || s.selected?.id !== id) return;
   el.bench.removeAttribute("data-stage-new");
   page.submitted(id, "versionNote", note);
-  await page.loadVersions(id);
+  try { await page.loadVersions(id); }
+  catch (error) {
+    if (seq === s.editorSeq && s.selected?.id === id) showRefreshFailure(page, error, uiText.text("dataset.version.refresh-failed"));
+    return;
+  }
   if (!page.scope.alive || seq !== s.editorSeq || s.selected?.id !== id) return;
   page.land(el.versionsEl.firstElementChild);
   page.showNote(uiText.text("dataset.version.saved"));
@@ -340,7 +353,7 @@ async function deleteTable(page: DatasetPage, found: HTMLElement): Promise<void>
     await page.request("POST", datasetUrl(page, table.id, "/delete"), discard ? { discard_version: table.version } : {});
   })) return;
   if (same()) page.closeEditor(true);
-  if (page.scope.alive) await page.loadList();
+  if (page.scope.alive) await page.loadList().catch(page.listFailed);
 }
 
 /** Another page of rows starts at its top. */

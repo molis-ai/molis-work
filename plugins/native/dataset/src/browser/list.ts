@@ -73,6 +73,7 @@ export function installList(page: DatasetPage): void {
 
   // Report unreadable lists in place, with retry; the normal note lives in the editor.
   page.listFailed = error => showListFailure(el.rowsEl, error, {
-    empty: el.empty, title: uiText.text("dataset.list.failed-title"), hint: uiText.text("dataset.list.failed-hint"), signal: page.scope.signal, load: () => page.loadList(),
+    empty: el.empty, title: uiText.text("dataset.list.failed-title"), hint: uiText.text("dataset.list.failed-hint"),
+    retryLabel: uiText.text("dataset.action.reload"), signal: page.scope.signal, load: () => page.loadList(),
   });
 }

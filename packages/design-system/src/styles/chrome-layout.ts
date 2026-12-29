@@ -265,6 +265,8 @@ const BOX = `${IN} > .mw-composer__box`;
 /** The input's whole ground: the composer, and the rows the Assistant puts over the words. */
 const DOCK = ".mw-capsule";
 const ROWS = ":is(.assistant-context-strip, .assistant-next-row)";
+/** The first line inside the box: the Assistant's own next steps, or what a page suggests saying. */
+const NEXT = `:is(${DOCK} > .assistant-next-row, ${BOX} > .mw-composer__next)`;
 const REST = `${IN}[data-rest]`;
 const ASSISTANT = ".assistant-composer[data-composer-tools-in-add] > .mw-composer";
 /** The bar with something standing above the editor: who it goes to, the matter it is about. A page's always has its own ground. */
@@ -316,10 +318,10 @@ export const CAPSULE_COMPOSER_STYLES = `
   ${DOCK} > ${ROWS} { padding: 10px 12px 0; overflow: hidden; }
   ${DOCK} > ${ROWS}[hidden] { display: none; }
   ${DOCK} > ${ROWS}[data-leaving] { position: absolute; pointer-events: none; }
-  ${DOCK} > .assistant-next-row .mw-ix-steps { --mw-ix-step-h: 27px; gap: 7px; overflow-x: auto; }
-  @media not (forced-colors:active) { ${DOCK} > .assistant-next-row .mw-ix-steps { scrollbar-width: none; } }
-  ${DOCK} > .assistant-next-row .mw-ix-step { padding: 0 10px; border-radius: 99px; background: var(--control-fill-hover); box-shadow: none; color: var(--ink-soft); font-size: 12px; }
-  ${DOCK} > .assistant-next-row .mw-ix-step:hover { background: var(--nav-press); color: var(--ink); }
+  ${NEXT} .mw-ix-steps { --mw-ix-step-h: 27px; gap: 7px; overflow-x: auto; }
+  @media not (forced-colors:active) { ${NEXT} .mw-ix-steps { scrollbar-width: none; } }
+  ${NEXT} .mw-ix-step { padding: 0 10px; border-radius: 99px; background: var(--control-fill-hover); box-shadow: none; color: var(--ink-soft); font-size: 12px; }
+  ${NEXT} .mw-ix-step:hover { background: var(--nav-press); color: var(--ink); }
   .assistant-composer { position: relative; }
   ${IN} { --composer-row: 1; width: 100%; }
   /* A standing condition is a row of the capsule like the others: inside its round corners, its action a quiet word. */
@@ -337,6 +339,7 @@ export const CAPSULE_COMPOSER_STYLES = `
   /* Rows, top to bottom: what the page adds, the words, the one status line, the foot. */
   ${BOX} > * { grid-column: 1 / -1; }
   ${BOX} > .mw-cmdchip { grid-row: 1; margin: 2px 4px 6px; }
+  ${BOX} > .mw-composer__next { grid-row: 2; min-width: 0; padding: 2px 4px 8px; }
   ${BOX} > .mw-cmdprompt { grid-row: 2; margin: 0 4px 6px; }
   ${BOX} > .mw-composer__files { grid-row: 3; padding: 0 0 8px; }
   ${BOX} > .mw-composer__restore { grid-row: 4; padding: 0 8px 6px; }
@@ -445,7 +448,7 @@ export const CAPSULE_COMPOSER_STYLES = `
   /* A finger: 44px targets, in the same height. */
   @media (max-width: 600px), (pointer: coarse) {
     :is(${DOCK}, .work-line-row) { --capsule-pad: 6px; --capsule-h: 44px; }
-    ${DOCK} > .assistant-next-row .mw-ix-steps { --mw-ix-step-h: 44px; }
+    ${NEXT} .mw-ix-steps { --mw-ix-step-h: 44px; }
     ${BOX} > .mw-composer__text > .mw-composer__input:not(#mw-composer) { min-height: 44px; padding-block: 10px; font-size: 16px; }
     ${REST} > .mw-composer__box > .mw-composer__text > .mw-composer__input:not(#mw-composer) { height: 44px; max-height: 44px; }
     ${ASSISTANT}[data-rest] > .mw-composer__box > .mw-composer__text { padding-inline: 7px; }

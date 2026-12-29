@@ -247,11 +247,11 @@ export function renderAuthorizationSettings(
               label: true,
               control: renderSwitch({ name: "requires_person", attrs: { "data-authorization-default-switch": true } }),
             })}
-            <div class="up-rule-form-foot" data-authorization-rule-status-row>
-              <p class="settings-form-error" data-authorization-rule-error role="alert" hidden></p>
-              <p class="settings-muted" data-authorization-rule-status role="status" hidden></p>
-            </div>
           </form>
+          <div class="up-rule-form-foot" data-authorization-rule-status-row>
+            <p class="settings-form-error" data-authorization-rule-error role="alert" hidden></p>
+            <p class="settings-muted" data-authorization-rule-status role="status" hidden></p>
+          </div>
           <div class="up-rule-list" data-authorization-rule-list></div>`,
         })}
       </div>

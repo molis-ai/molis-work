@@ -355,7 +355,8 @@ function paintAuthList(ctx: AuthCtx) {
 function paintProjectRules(ctx: AuthCtx) {
   const ui = globalThis.t.text, pid = ctx.activeProjectId();
   if (!pid) { ctx.rulesSection.hidden = true; return; }
-  if (ctx.rulesErrorReason !== null) { ctx.rulesSection.hidden = false; ctx.ruleSwitch.disabled = true; ctx.ruleList.replaceChildren(); problem(ctx.ruleError, ctx.rulesErrorReason); return; }
+  ctx.ruleForm.hidden = ctx.rulesErrorReason !== null;
+  if (ctx.rulesErrorReason !== null) { ctx.ruleStatus.hidden = true; ctx.rulesSection.hidden = false; ctx.ruleSwitch.disabled = true; ctx.ruleList.replaceChildren(); problem(ctx.ruleError, ctx.rulesErrorReason); return; }
   if (!ctx.policy) { ctx.rulesSection.hidden = true; return; }
   ctx.ruleError.hidden = true; ctx.rulesSection.hidden = false;
   ctx.ruleSwitch.checked = Boolean(ctx.policy.project_default_requires_person);
@@ -437,7 +438,7 @@ async function loadReviewHistory(ctx: AuthCtx, take?: number) {
 async function loadAuthData(ctx: AuthCtx) {
   const ui = globalThis.t.text;
   syncScopeUi(ctx);
-  const next = ++ctx.generation;
+  const next = ++ctx.generation, { policy, grants, dirGrants } = ctx;
   ctx.banner.hidden = true;
   if (ctx.ruleError) ctx.ruleError.hidden = true;
   authBusy(ctx.list, true);
@@ -456,6 +457,8 @@ async function loadAuthData(ctx: AuthCtx) {
       ctx.pluginContext.read(),
     ]);
     if (next !== ctx.generation || !ctx.current()) return;
+    // A revoke or a narrower grant was confirmed while this snapshot was in flight.
+    if (ctx.grants !== grants || ctx.dirGrants !== dirGrants) return ctx.load();
     ctx.authFailed = ctx.dirFailed = ctx.ownersFailed = ctx.allOwnersFailed = false;
     ctx.rulesErrorReason = null;
     if (authRes.status === "fulfilled") {
@@ -474,8 +477,10 @@ async function loadAuthData(ctx: AuthCtx) {
     } else { ctx.grants = []; ctx.authFailed = true; problem(ctx.banner, authRes.reason); }
     if (dirRes.status === "fulfilled") ctx.dirGrants = Array.isArray(dirRes.value?.grants) ? dirRes.value.grants : [];
     else { ctx.dirGrants = []; ctx.dirFailed = true; if (ctx.banner.hidden) problem(ctx.banner, dirRes.reason); }
-    if (rulesRes.status === "fulfilled") ctx.policy = rulesRes.value;
-    else { ctx.policy = null; ctx.rulesErrorReason = rulesRes.reason; }
+    if (ctx.policy === policy) {
+      if (rulesRes.status === "fulfilled") ctx.policy = rulesRes.value;
+      else { ctx.policy = null; ctx.rulesErrorReason = rulesRes.reason; }
+    }
     syncScopeUi(ctx); paintAuthList(ctx); paintProjectRules(ctx); ctx.commandTier.show(tierRes); ctx.pluginContext.show(contextRes);
   } finally { if (next === ctx.generation) authBusy(ctx.list, false); }
 }
@@ -571,7 +576,7 @@ function mount(root: HTMLElement, retain?: SettingsEmbed["retain"]) {
   };
   async function save(run: (current: () => boolean) => Promise<void>, failed: (error: unknown) => void) {
     if (ctx.saving) return;
-    const { generation } = ctx, started = scope;
+    const { generation } = ctx;
     const current = () => ctx.current() && ctx.generation === generation;
     ctx.saving = ctx.ruleSwitch.disabled = true;
     try { await run(current); }
@@ -580,7 +585,7 @@ function mount(root: HTMLElement, retain?: SettingsEmbed["retain"]) {
       ctx.saving = false;
       ctx.ruleSwitch.disabled = !ctx.policy;
       // A read started during the write could have returned the old state, even after switching away and back.
-      if (ctx.current() && started === scope && generation !== ctx.generation) void ctx.load();
+      if (ctx.current() && generation !== ctx.generation) void ctx.load();
     }
   }
   const narrow = narrowView(ctx.detail, (current, keep) => {

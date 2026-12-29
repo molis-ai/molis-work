@@ -11,7 +11,6 @@ import type { DiscussionGiven, DiscussionIntake, DiscussionPlace } from "../apps
 import { renderSidePanel, renderSideTools } from "../apps/workbench/dist/side-panel.js";
 import { escapeHtml, icon, t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { runInNewContext } from "node:vm";
-import { AUTHORIZATION_SETTINGS_CLIENT } from "../apps/workbench/dist/settings-authorizations.js";
 
 test("the discussion stands in one place, on the right, in every language, and a space without one offers none", () => {
   installHostUiText();
@@ -566,52 +565,6 @@ test("IM-13 a name typed while the first one is being saved is still an edit", a
   await settle();
   assert.deepEqual(service.named, ["Lee"]);
   assert.equal(name.value, "Lee Kim");
-});
-
-/** Runs the shipped authorization page script on a fake page for one project whose rule save answers with `save`. */
-async function openAuthorizationRules(save: (body: { requires_person?: boolean }) => Promise<unknown>) {
-  const root = new FakeNode({}, "[data-authorization-settings]");
-  const project = root.querySelector("[data-authorization-project]");
-  project.value = "proj-alpha";
-  project.options = [new FakeNode({ value: "proj-alpha", textContent: "Alpha" })];
-  const saved = { project_default_requires_person: true, rules: [] };
-  const molisWorkRequest = Object.assign(async (path: string, options?: { method?: string; body?: { requires_person?: boolean } }) => {
-    if (path.startsWith("/api/settings/authorizations/project-rules")) return options?.method === "POST" ? save(options.body ?? {}) : saved;
-    if (path === "/api/host/directory-grants") return { grants: [] };
-    return { entries: [], owners: [], clients: [], plugins: [] };
-  }, { show: (node: FakeNode, failure: unknown) => { node.textContent = failure instanceof Error ? failure.message : String(failure); } });
-  const page: Record<string, unknown> = {
-    document: { createElement: () => new FakeNode(), createTextNode: () => new FakeNode(), querySelector: () => null },
-    window: new FakeNode(),
-    Option: class extends FakeNode { constructor(textContent: string, value: string) { super({ textContent, value }); } },
-    CustomEvent: class { constructor(readonly type: string) {} },
-    URLSearchParams,
-    t: { text: (key: string) => key },
-    molisWorkRequest,
-  };
-  runInNewContext(AUTHORIZATION_SETTINGS_CLIENT, page);
-  (page.molisWorkBindAuthorizationSettings as (container: FakeNode) => void)(root);
-  await settle();
-  return { ruleSwitch: root.querySelector("[data-authorization-default-switch]"), ruleError: root.querySelector("[data-authorization-rule-error]") };
-}
-
-test("the project's ask-me-first switch returns to its saved position when saving fails, and keeps the new one when saving works", async () => {
-  const failing = await openAuthorizationRules(async () => { throw new Error("save refused"); });
-  assert.equal(failing.ruleSwitch.checked, true, "the page opens on the saved rule");
-  failing.ruleSwitch.checked = false;
-  failing.ruleSwitch.dispatch("change");
-  await settle();
-  assert.equal(failing.ruleSwitch.checked, true, "a failed save puts the switch back where it was saved");
-  assert.equal(failing.ruleError.hidden, false, "the failure is shown");
-  assert.equal(failing.ruleSwitch.disabled, false);
-
-  // Looks alike but is not a failure: a save that works keeps the person's choice.
-  const working = await openAuthorizationRules(async body => ({ project_default_requires_person: body.requires_person === true, rules: [] }));
-  working.ruleSwitch.checked = false;
-  working.ruleSwitch.dispatch("change");
-  await settle();
-  assert.equal(working.ruleSwitch.checked, false, "a saved change stays");
-  assert.equal(working.ruleError.hidden, true, "nothing failed");
 });
 
 test("IM-02 a room whose first read fails is heard all the same, so what comes after a retry is shown", async () => {

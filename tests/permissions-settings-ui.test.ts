@@ -89,7 +89,7 @@ test("P1-22 authorization settings client surfaces explicit failure states on Pr
   const runScenario = async (responses: {
     auth: () => Promise<unknown>;
     dir: () => Promise<unknown>;
-    rules: (project: string, save: boolean) => Promise<unknown>;
+    rules: (project: string, save?: boolean) => Promise<unknown>;
     tier?: () => Promise<unknown>;
     context?: () => Promise<unknown>;
   }) => {
@@ -158,9 +158,9 @@ test("P1-22 authorization settings client surfaces explicit failure states on Pr
         return match ? parts[match[1]!] ?? null : null;
       },
     };
-    const molisWorkRequest = Object.assign(async (url: string, init?: { method?: string }) => {
+    const molisWorkRequest = Object.assign(async (url: string, init?: { method?: string; body?: { requires_person: boolean } }) => {
       if (url === "/api/host/directory-grants") return responses.dir();
-      if (url.startsWith("/api/settings/authorizations/project-rules")) return responses.rules(new URL(url, "http://localhost").searchParams.get("project")!, init?.method === "POST");
+      if (url.startsWith("/api/settings/authorizations/project-rules")) return responses.rules(new URL(url, "http://localhost").searchParams.get("project")!, init?.method === "POST" ? init.body!.requires_person : undefined);
       if (url.startsWith("/api/settings/authorizations/command-tier")) {
         return responses.tier ? responses.tier() : { partition_id: "proj-alpha", exists: true, tier: "cautious", set_at: null, sandbox: true, unsandboxed: { allowed: false, set_at: null, offered: false } };
       }
@@ -206,29 +206,51 @@ test("P1-22 authorization settings client surfaces explicit failure states on Pr
   toggle("space");
   assert.equal(selected.project!.value, "personal", "return to the project selected from the dropdown");
 
-  const late = Promise.withResolvers<void>(), saves: string[] = [];
-  const page = await runScenario({ ...calm, async rules(project, save) {
-    if (save) { saves.push(project); await late.promise; }
-    return { project_default_requires_person: project === "proj-alpha" && saves.length > 0, rules: [] };
+  const late = Promise.withResolvers<void>(), reading = Promise.withResolvers<void>(), saves: unknown[] = [];
+  let saved = false, fail = false, slow = false;
+  const page = await runScenario({ ...calm, async rules(project, next) {
+    const value = project === "proj-alpha" && saved;
+    if (fail) throw new Error("unavailable");
+    if (next !== undefined) {
+      saves.push([project, next]); await late.promise;
+      saved = next;
+    } else if (slow) { slow = false; await reading.promise; }
+    return { project_default_requires_person: next ?? value, rules: [] };
   } });
   const switchTo = (project: string) => {
     page.project!.value = project;
     for (const change of page.project!.listeners.get("change")!) change();
   };
   const toggleRule = page["default-switch"]!;
-  toggleRule.checked = true;
-  for (const change of toggleRule.listeners.get("change")!) change();
+  const choose = (value: boolean) => {
+    toggleRule.checked = value;
+    for (const change of toggleRule.listeners.get("change")!) change();
+  };
+  choose(true);
   switchTo("personal");
-  const hiddenWhileLoading = page["rules-section"]!.hidden;
+  assert.ok(page["rules-section"]!.hidden, "remove the previous project before displaying its replacement");
   await settle();
   late.resolve();
   await settle();
-  assert.deepEqual(saves, ["proj-alpha"]);
-  assert.deepEqual([hiddenWhileLoading, toggleRule.checked, toggleRule.disabled, page["rule-status"]!.hidden],
-    [true, false, false, true], "a late save in Alpha must not change the personal project's switch or status");
+  assert.deepEqual(saves, [["proj-alpha", true]]);
+  assert.deepEqual([toggleRule.checked, toggleRule.disabled, page["rule-status"]!.hidden],
+    [false, false, true], "a late save in Alpha must not change the personal project's switch or status");
   switchTo("proj-alpha");
   await settle();
-  assert.equal(toggleRule.checked, true);
+  assert.equal(toggleRule.checked, true, "the project opens on its saved rule");
+  fail = true; choose(false); await settle();
+  assert.deepEqual([toggleRule.checked, toggleRule.disabled, page["rule-error"]!.hidden], [true, false, false], "show a failed save and restore the last choice");
+  switchTo("personal"); await settle();
+  const oldRuleHidden = page["rule-form"]!.hidden;
+  assert.equal(page["rule-error"]!.hidden, false);
+  fail = false; switchTo("proj-alpha"); await settle();
+  assert.equal(page["rule-form"]!.hidden, false);
+  slow = true; page.reload!.click();
+  choose(false); await settle();
+  assert.deepEqual([toggleRule.checked, page["rule-error"]!.hidden], [false, true], "a saved change stays");
+  reading.resolve(); await settle();
+  assert.deepEqual([oldRuleHidden, toggleRule.checked], [true, false], "neither a failed switch nor an earlier read can show the old choice");
+  assert.deepEqual(saves, [["proj-alpha", true], ["proj-alpha", false]]);
 
   // 0. What plugins can see of the person's work: the switch as stored, and a failed read said in its own place, never as "on".
   const contextOff = await runScenario({ ...calm, context: async () => ({ enabled: false, plugins: [] }) });

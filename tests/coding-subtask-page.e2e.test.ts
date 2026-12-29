@@ -5,7 +5,7 @@ import { CODING_PLUGIN_ID, SESSION_WINDOW } from "@molis-ai/molis-work-plugin-co
 import { ChromeHarness } from "@molis-ai/molis-work-test-kit/browser";
 import { requiredHeadlessTestBrowser } from "./fixtures/dedicated-headless-browser.js";
 import { observePluginFrames, pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
-import { CODING_BOX, CODING_ON_SHOW, CODING_OPEN } from "./fixtures/coding-composer.js";
+import { CODING_BOX, CODING_ON_SHOW, CODING_OPEN, codingSelect } from "./fixtures/coding-composer.js";
 import { codingProductHost } from "./fixtures/coding-product-host.js";
 import { cogniaModelResponse, cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 import { asideReply } from "./fixtures/background-calls.js";
@@ -216,7 +216,8 @@ test("Coding lets the person accept a retried helper on both sides of the conver
     return cogniaModelResponse(("Report part " + round + ".\n").repeat(20));
   });
   // Read the first helper through the earlier page and the last through the ordinary refresh.
-  await open(await another("Elsewhere"));
+  const elsewhere = await another("Elsewhere");
+  await open(elsewhere);
   const parents: AgentRunRef[] = [];
   for (round = 1; round <= SESSION_WINDOW + 1; round++) {
     const ref = await start("Review report part " + round);
@@ -284,4 +285,25 @@ test("Coding lets the person accept a retried helper on both sides of the conver
     assert.equal(await frame.evaluate(box + ".value"), lost ? "A" : "A updated!");
   }
   assert.equal(await frame.evaluate("window.lostVerdict"), true);
+  // Switch in this same frame and open results before the first read of the other conversation lands.
+  await frame.evaluate(`(() => {
+    const send = window.molisWorkRequest;
+    window.molisWorkRequest = Object.assign(async (url, options) => {
+      if (url.includes(${JSON.stringify("/sessions/" + elsewhere + "?window=")})) {
+        window.molisWorkRequest = send;
+        await new Promise(resolve => { window.releaseNextRead = resolve; });
+      }
+      return send(url, options);
+    }, send);
+  })()`);
+  await frame.evaluate(codingSelect(elsewhere));
+  await frame.waitFor("typeof window.releaseNextRead === 'function'", 20_000);
+  try {
+    await frame.click("[data-coding-results-open]", 1, "center", 20_000);
+    await frame.waitFor("document.querySelector('[data-coding-results-close]').checkVisibility()", 20_000);
+    assert.equal(await frame.evaluate("document.querySelectorAll('[data-coding-subagents] button, [data-coding-queued] button').length"), 0);
+  } finally {
+    await frame.evaluate("window.releaseNextRead()");
+  }
+  await frame.waitFor(`${CODING_ON_SHOW} === ${JSON.stringify(elsewhere)}`, 20_000);
 });

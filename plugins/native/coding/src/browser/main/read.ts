@@ -520,16 +520,20 @@ function doneNote(queued: QueuedRound | null, action: QueuedAction): string {
 /** One button of the line: it starts the queued round now, gives up the wait, or stops the sub-tasks. */
 function queuedAction(page: Page, id: string, queued: QueuedRound | null, label: string, action: QueuedAction, look = ""): HTMLButtonElement {
   const { lifetime, s } = page, button = el("button", label, "mw-btn" + look);
+  const generation = s.generation, here = () => lifetime.alive && s.current === id && s.generation === generation;
   button.type = "button";
   lifetime.listen(button, "click", async () => {
+    if (!here() || button.disabled || !page.q("[data-coding-queued]").contains(button)) return;
     button.disabled = true;
     try {
       await api(page, sessionPath(id) + "/queued", "POST", { action, ...(queued ? { wait_id: queued.wait_id } : {}) });
+      if (!here()) return;
       status(page, doneNote(queued, action));
       s.queuedKey = "";
       await page.refs.hooks.refreshState(page);
-      await readCurrent(page);
+      if (here()) await readCurrent(page);
     } catch (error) {
+      if (!here()) return;
       status(page, { error });
       // Some may have stopped: what is left is read again, and each keeps its own stop button.
       if (action === "stop-subtasks") await readCurrent(page);

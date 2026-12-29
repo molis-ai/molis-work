@@ -98,7 +98,9 @@ const button = (panel: Panel, label: string, action: () => unknown, disabled?: b
   node.type = "button";
   node.className = "mw-btn";
   node.disabled = Boolean(disabled);
-  panel.ports.lifetime.listen(node, "click", () => void action());
+  panel.ports.lifetime.listen(node, "click", () => {
+    if (!node.disabled && panel.region.contains(node)) void action();
+  });
   return node;
 };
 
@@ -171,7 +173,7 @@ const assignment = (_panel: Panel, child: Child, opened: ReadonlySet<string | un
 const act = async (panel: Panel, id: string, group: SubagentGroup, child: Child, action: "stop" | "accepted" | "needs-work" | "retry" | "extend-budget", notes = "") => {
   const { ports, pending } = panel, { lifetime, api, current, status, refresh } = ports;
   const key = childKey(id, group, child), request = { edited: false };
-  if (pending.has(key)) return;
+  if (!lifetime.alive || current() !== id || pending.has(key)) return;
   pending.set(key, request);
   panel.redraw();
   try {
@@ -185,8 +187,9 @@ const act = async (panel: Panel, id: string, group: SubagentGroup, child: Child,
     if ((action === "accepted" || action === "needs-work") && !request.edited && readStoredText(draftKey(key), "session") === notes) {
       writeStoredText(draftKey(key), null, "session");
     }
+    if (!lifetime.alive || current() !== id) return;
     if (action === "needs-work" && child.task) await ports.prepareRework(id, group.run_id, child, notes);
-    if (current() === id) {
+    if (lifetime.alive && current() === id) {
       status(action === "needs-work" ? child.task ? text("coding.sub.rework-saved") : text("coding.rework.task-unavailable") : action === "stop" ? text("coding.sub.stop-asked") : action === "extend-budget" ? text("coding.card.budget-extended") : action === "retry" ? text("coding.card.retry-asked") : text("coding.sub.verdict-saved"));
     }
   } catch (error) {
@@ -302,6 +305,8 @@ export function subagentGroups(ports: SubagentPorts): SubagentGroups {
   const stateText = (state: string) => state === "completed" ? text("coding.sub.state.completed") : runStateText(state);
   const panel: Panel = { ports, region, compare, pending, stateText, subtaskActivity: codingTimelineWords(ports.translate).subtaskActivity, redraw: () => update(lastId, lastGroups) };
   const update = (id: string, groups: readonly SubagentGroup[]) => {
+    if (id && id !== ports.current()) return;
+    if (lastId !== id) compare.length = 0;
     lastGroups = groups;
     lastId = id;
     const next = JSON.stringify([id, groups, [...pending.keys()], compare]);

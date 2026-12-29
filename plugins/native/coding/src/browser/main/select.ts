@@ -6,7 +6,7 @@ import { drawEnvironmentReadiness } from "./configuration.js";
 import { drawWelcome, renderHome, showTalk } from "./home.js";
 import { controls, followMemory, resetWindow, showReviews, api, status, following, holdPlace } from "./helpers.js";
 import { renderChanged, readChangeTally } from "./workspace.js";
-import { stopLive, readCurrent } from "./read.js";
+import { stopLive, readCurrent, renderQueued, tellAssistant } from "./read.js";
 import { stopBoard } from "./board.js";
 import { talkPlace, forgetRecords } from "./records.js";
 import type { Page } from "./page.js";
@@ -63,6 +63,22 @@ export function leaveSession(page: Page, flush = true) {
   stopBoard(page);
   forgetRecords(page);
   resetWindow(page);
+  // The conversation can stay in sight until the next read lands. Its results and commands cannot.
+  s.lastData = null;
+  s.lastRun = null;
+  s.read = null;
+  tellAssistant(page);
+  s.queuedInputs = undefined;
+  renderQueued(page, "", null);
+  page.refs.subagents.update("", []);
+  s.planEntries = [];
+  page.refs.plans.update("", null, [], 0);
+  page.refs.stepReports.sync("");
+  const label = uiText.text("coding.results.title");
+  q("[data-coding-results-label]").textContent = label;
+  q("[data-coding-results-open]").title = label;
+  renderChanged(page);
+  renderFacts(page, []);
   mail.reset();
 }
 
@@ -74,7 +90,7 @@ export async function select(page: Page, id: string) {
   await load(page, id);
 }
 
-/** Puts the page on a session, on show or behind the front page: everything shown belongs to the one before until the first read of this one draws. */
+/** Puts the page on a session, on show or behind the front page, until the first read draws its conversation. */
 export async function load(page: Page, id: string) {
   const { q, s } = page, { changeReview, draft } = page.refs;
   if (id === s.current) return s.selectionTask;
@@ -86,7 +102,6 @@ export async function load(page: Page, id: string) {
   draft.release();
   s.generation++;
   s.loading = false;
-  s.lastRun = null;
   s.recovery = false;
   s.checkpointBusy = false;
   s.unsettledWrite = false;

@@ -1,6 +1,6 @@
 {
   "revision": "2259ff22dc43dbc635a33658ec5423d3eaebd573",
-  "generatedAt": "2026-12-29T16:36:12Z",
+  "generatedAt": "2026-12-29T16:52:32Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 3,
@@ -10133,6 +10133,10 @@
     {
       "number": 4638,
       "title": "修复 Read-only 开关悬停黑底黑字及选中控件对比度"
+    },
+    {
+      "number": 4639,
+      "title": "落实团队权限 v0.4，区分项目访问、工作台归属与离职交接"
     }
   ]
 }

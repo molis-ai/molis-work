@@ -20,15 +20,20 @@ import { todoFlags, type TodoFlag } from "./views.js";
 const TODO_READ = ["todo:read"] as const;
 const TODO_WRITE = ["todo:read", "todo:write"] as const;
 
-type PublishedTodo = Pick<TodoItem, "title" | "notes" | "status" | "important" | "waiting" | "repeat" | "planned_date" | "due_date" | "due_time">;
+type TodoContent = Pick<TodoItem, "title" | "notes" | "status" | "important" | "waiting" | "repeat" | "planned_date" | "due_date" | "due_time">;
+type PublishedWait = Pick<NonNullable<TodoItem["waiting"]>, "who" | "what" | "since" | "follow_up_on">;
+type PublishedTodo = Omit<TodoContent, "waiting"> & { readonly waiting: PublishedWait | null };
+/** Only the wait and its plan travel. Never infer a contact from the person's own text. */
+const publishedWait = (waiting: PublishedWait | null): PublishedWait | null => waiting && ({
+  who: waiting.who, what: waiting.what, since: waiting.since, follow_up_on: waiting.follow_up_on,
+});
 export const todoPublication = definePublishedKind<PublishedTodo>({
   kind: TODO_SUBJECT_KIND, artifact_type_id: "todo.item", title: "待办", title_text: { key: "todo.item.artifact" }, read: ["todo:read"], write: ["todo:write"],
 });
 const publishedTodo = ({ title, notes, status, important, waiting, repeat, planned_date, due_date, due_time }: PublishedTodo): PublishedTodo =>
-  ({ title, notes, status, important, waiting, repeat, planned_date, due_date, due_time });
-/** What a new to-do takes from a published one. When they were nudged stays behind; the repeat goes along whole, apart from this. */
-const asInput = ({ waiting, repeat: _repeat, ...rest }: PublishedTodo) => ({ ...rest,
-  waiting: waiting && { who: waiting.who, what: waiting.what, contact: waiting.contact, since: waiting.since, follow_up_on: waiting.follow_up_on } });
+  ({ title, notes, status, important, waiting: publishedWait(waiting), repeat, planned_date, due_date, due_time });
+/** The repeat is carried separately. A project copy starts without a private contact or a last nudge. */
+const asInput = ({ waiting, repeat: _repeat, ...rest }: PublishedTodo) => ({ ...rest, waiting: publishedWait(waiting) });
 
 const subjectReader = defineSubjectContextAction("todo.item.subject.read", TODO_SUBJECT_KIND, "task", ["todo:read"]);
 const composerPick: ActionDefinition<InferActionInput<typeof COMPOSER_PICK_INPUT_SCHEMA>, ComposerPickOutput> = {
@@ -64,7 +69,7 @@ const FIELD_LABELS: Record<TodoEditableField, [string, string]> = {
 };
 
 /** The facts a reader (search, the Assistant) needs, in plain words; the owner's revision says when it changed. */
-export function todoText(item: PublishedTodo & Pick<TodoItem, "archived_at" | "remind_at" | "edited_fields" | "sources" | "links">): string {
+export function todoText(item: TodoContent & Pick<TodoItem, "archived_at" | "remind_at" | "edited_fields" | "sources" | "links">): string {
   const statusLabel = tryUiText(STATUS_LABELS[item.status][0]) ?? STATUS_LABELS[item.status][1];
   const waitingParts = item.waiting ? [item.waiting.contact ? `${item.waiting.who} <${item.waiting.contact.address}>`.trim() : item.waiting.who, item.waiting.what].filter(Boolean) : [];
   return [

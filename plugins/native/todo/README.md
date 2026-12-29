@@ -1,6 +1,6 @@
 # Todo
 
-A publish keeps the to-do content, status and plan. Personal reminders, the link to the original partition, the source and the batch history do not travel into the project with the version.
+A published version and its saved project copy keep the to-do content, status, plan and who is being waited on. The contact email field and last nudge time stay private, along with personal reminders, the link to the original partition, the source and the batch history. Addresses written in the title, notes or wait itself are part of that text and stay as written.
 
 The formal place to manage things a person needs to move forward: the personal space and each project have their own to-dos, and managing them by hand does not depend on AI. The data is in each partition's own database `<partition>/libraries/<plugin_uuid>.db` (batch 108).
 

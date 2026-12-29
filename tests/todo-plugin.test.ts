@@ -2,6 +2,7 @@ import { releasePage } from "./fixtures/release-pages.js";
 import { pageTextForPacks } from "./fixtures/page-text-packs.js";
 import { runInNewContext } from "node:vm";
 import { buildSync } from "esbuild";
+import { openAssetBlobStore } from "@molis-ai/molis-work-storage";
 import { publishingProject } from "./fixtures/published-object.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { assertPageWords, pagePack, pageText, promptPlaceKeys } from "./fixtures/page-text.js";
@@ -22,6 +23,7 @@ import {
   todoManifest,
   todoActions as actions,
   todoOrganizeActions,
+  todoNudgeActions,
 } from "@molis-ai/molis-work-plugin-todo";
 import type { HostCompleteText } from "@molis-ai/molis-work-service-models";
 import { homeAgentDefinitions, homeStores, pagePluginDirectory } from "@molis-ai/molis-work-app-local-host/testing";
@@ -400,6 +402,33 @@ test("publishing a todo leaves its local links, reminder and history behind", as
   assert.deepEqual(copy.links, []);
   assert.equal(copy.remind_at, null);
   assert.equal((await personal.invoke(actions.get, { id: item.id })).item.links[0]?.subject.id, peer.id);
+});
+
+test("TDF-04 publishing keeps private follow-up fields out of the fixed version, preview and saved copy", async t => {
+  const { home, personal, project, publish } = await publishingProject(t, todoManifest);
+  const title = "Request a quote from team@example.org", notes = "Reply to  team@example.org\n\nKeep the original format.";
+  const address = "casey@sample.example";
+  const waiting = { who: "Casey", what: "Quote for  team@example.org", since: "2026-12-01", follow_up_on: "2099-01-10" };
+  const { item } = await personal.invoke(actions.create, { title, notes, status: "waiting", waiting });
+  const { items: [nudged] } = await personal.invoke(todoNudgeActions.record, { ids: [item.id], address, follow_up_on: waiting.follow_up_on });
+  assert.ok(nudged?.waiting?.nudged_at);
+  const { file, version_uuid, save } = await publish("todo_item", item.id);
+  const body = new TextDecoder().decode(openAssetBlobStore(home).bytesSync(version_uuid));
+  const snapshot = JSON.parse(body);
+  const copy = (await project.invoke(actions.get, { id: await save() })).item;
+  const personalNow = (await personal.invoke(actions.get, { id: item.id })).item;
+  assert.equal(personalNow.waiting?.contact?.address, address);
+  assert.equal(personalNow.waiting?.nudged_at, nudged.waiting.nudged_at);
+  assert.equal(personalNow.notes, notes);
+  for (const content of [file.data, body, JSON.stringify(copy)]) {
+    assert.equal(content.includes(address), false);
+    assert.equal(content.includes(nudged.waiting.nudged_at), false);
+  }
+  for (const text of [title, notes, waiting.who, waiting.what]) assert.ok(file.data.includes(text), text);
+  assert.deepEqual([snapshot.title, snapshot.notes, snapshot.waiting], [title, notes, waiting]);
+  assert.deepEqual([copy.title, copy.notes, copy.waiting], [title, notes, { ...waiting, contact: null, nudged_at: null }]);
+  await personal.invoke(todoNudgeActions.record, { ids: [item.id], address: "changed@sample.example", follow_up_on: waiting.follow_up_on });
+  assert.equal((await publish("todo_item", item.id)).version_uuid, version_uuid);
 });
 
 test("Todo browser client guards AbortError, cleans up scope listeners/timers, escapes dynamic selectors, and blocks IME Enter in quick-add", async () => {

@@ -20,7 +20,7 @@ import {
 export interface SkillUi {
   getScenes?(): readonly SkillSceneChoice[];
   setScenes?(scenes: readonly SkillSceneChoice[]): void;
-  detail(box: HTMLElement, skill: unknown, project: string, hooks: { notice: HTMLElement; redraw(): void }): HTMLElement;
+  detail(box: HTMLElement, skill: unknown, project: string, hooks: { notice: HTMLElement; redraw(): void; reload(): void }): HTMLElement;
   importPanel(panel: HTMLElement, project: string, reload: () => Promise<void>): void;
 }
 const page = globalThis as typeof globalThis & { molisWorkRequest: UiRequest; molisSkillUI?: SkillUi };

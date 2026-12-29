@@ -438,12 +438,16 @@ export const importPanel = (panel: HTMLElement, project: string, reload: () => P
 };
 
 // The page's own notice under the toolbar: 已保存, with 撤销 putting back the state it had.
+interface SkillDetailHooks {
+  notice: HTMLElement;
+  redraw(): void;
+  reload(): void;
+}
 const showSavedNotice = (
-  notice: HTMLElement,
+  { notice, redraw, reload }: SkillDetailHooks,
   skill: SkillCatalogEntry,
   project: string,
   restore: Restore,
-  redraw: () => void,
 ) => {
   notice.hidden = false;
   notice.className = "mw-alert";
@@ -457,11 +461,21 @@ const showSavedNotice = (
         skill_id: skill.ref.skill_id,
         state: restore,
       });
+      if (!notice.contains(undo)) return;
       Object.assign(skill, next, { enabled: next.enabled, local_state: next.local_state });
+      if (notice.hidden) return;
       notice.hidden = true;
       redraw();
     } catch (cause) {
-      showError(notice, cause, redraw);
+      if (notice.hidden || !notice.contains(undo)) return;
+      showError(notice, cause);
+      // The setting may have changed again since this undo. Recheck it without repeating the write.
+      const check = button("common.recovery.check-result", () => {
+        if (notice.hidden || !notice.contains(check)) return;
+        notice.hidden = true;
+        reload();
+      });
+      notice.append(check);
     }
   });
   const actions = el("div", "mw-alert__actions");
@@ -474,7 +488,7 @@ export const detail = (
   box: HTMLElement,
   skill: SkillCatalogEntry,
   project: string,
-  { notice, redraw }: { notice: HTMLElement; redraw(): void },
+  hooks: SkillDetailHooks,
 ) => {
   const header = el("header");
   const title = el("h3", "", skill.name, { tabIndex: -1 });
@@ -510,8 +524,8 @@ export const detail = (
       project,
       (_, restore, committed) => {
         failure.hidden = true;
-        redraw();
-        if (committed) showSavedNotice(notice, skill, project, restore, redraw);
+        hooks.redraw();
+        if (committed) showSavedNotice(hooks, skill, project, restore);
       },
       (cause, retry) => showError(failure, cause, retry),
     ),
@@ -544,9 +558,11 @@ export const detail = (
         try {
           const result = (await api(project, "body", { refs: [skill.ref] })).results[0];
           if (!result.ok) throw new Error(readText("workbench.settings-skills.the-skill-version-or-setting-changed-refresh-the"));
+          full.className = "";
+          full.removeAttribute("role");
           full.replaceChildren(el("pre", "skill-full-text", result.body));
         } catch (cause) {
-          showError(full, cause, redraw);
+          showError(full, cause, () => open.click());
           open.disabled = false;
         }
       },

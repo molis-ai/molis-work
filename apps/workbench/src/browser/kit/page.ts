@@ -222,7 +222,7 @@ function drawKitBody(rt: KitRuntime, focus?: KitFocus): void {
         const read = reading ? body.querySelector<HTMLElement>("[data-kit-skill] [data-sk-body]") : null;
         (read ?? body.querySelector<HTMLElement>("[data-kit-skill] input:checked"))?.focus();
       }
-    }, writing.decorate);
+    }, rt.reload, writing.decorate);
   }
   const promptBox = body.querySelector<HTMLElement>("[data-kit-prompt-editor]");
   if (promptBox && entry?.kind === "prompt" && promptBox.dataset.kitPromptEditor) {
@@ -427,9 +427,9 @@ function notify(notice: HTMLElement, text: string, tone: "success" | "danger", n
 }
 
 function drawSkill(box: HTMLElement, entry: Extract<KitEntry, { kind: "skill" }>, project: string, notice: HTMLElement, redraw: () => void,
-  decorate: (box: HTMLElement, entry: Extract<KitEntry, { kind: "skill" }>) => void): void {
+  reload: () => void, decorate: (box: HTMLElement, entry: Extract<KitEntry, { kind: "skill" }>) => void): void {
   const outer = box.querySelector(".kit-outer");
-  skillUi()?.detail(box, entry.skill, project, { notice, redraw });
+  skillUi()?.detail(box, entry.skill, project, { notice, redraw, reload });
   if (outer) box.append(outer);
   decorate(box, entry);
 }

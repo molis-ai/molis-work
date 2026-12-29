@@ -3787,7 +3787,8 @@ async function linkedSkillDirectory(t: import("node:test").TestContext, project 
   const source = { kind: "plugin", title: "Notes", install_id: ref.install_id, plugin_id, publisher_label: "Tests" };
   const builtin = { kind: "system", title: "System", module: "team" };
   const hostRef = { source: { kind: "plugin", plugin_id: "team" }, skill_id: "review", install_id: "host:team" };
-  const skill = (ref: typeof hostRef) => ({ ref, name: "Review", pack: { title: "Notes", plugin_id: ref.source.plugin_id, scope: "home" }, state: "auto" });
+  const skill = (ref: typeof hostRef) => ({ ref, name: "Review", description: "Read", pack: { title: "Notes", plugin_id: ref.source.plugin_id, scope: "home" },
+    state: "auto", availability: { available: true }, applies_to: "both", tools: [], resources: [] });
   const shared = { ...common, source, key: "review", pack: "plugin:shared", kind: "skill", name: "Review", skill: skill(ref) };
   const duplicate = issue === "ambiguous";
   if (issue === "scope") shared.scope = "project";
@@ -3804,7 +3805,8 @@ async function linkedSkillDirectory(t: import("node:test").TestContext, project 
     { ...pack, pack_id: shared.pack, kind: "plugin", name: "Notes", skills: duplicate ? ["review", "again"] : ["review"], roles: [], source },
   ];
   const save = Promise.withResolvers<unknown>();
-  let fail = false;
+  const settings: unknown[] = [];
+  let fail = false, reads = 0;
   const realm = {
     document: doc, HTMLElement: FakeElement, Element: FakeElement, CustomEvent: FakeEvent, navigator: { platform: "" }, location: here,
     window, CSS, URL, URLSearchParams, crypto, AbortController, queueMicrotask, setTimeout, clearTimeout, requestAnimationFrame,
@@ -3822,8 +3824,16 @@ async function linkedSkillDirectory(t: import("node:test").TestContext, project 
         return renderKitSettings({ projectId: project });
       }
       if (path === base + "/api/kit/list") {
+        reads++;
         if (fail) { fail = false; throw new Error("offline"); }
-        return { entries, packs, issues: [] };
+        if (issue === "undo" && reads > 1) shared.skill.state = "off";
+        return structuredClone({ entries, packs, issues: [] });
+      }
+      if (path === base + "/api/skills/set") {
+        settings.push(structuredClone(init?.body));
+        const { state } = init.body as { state: string };
+        if (state === "inherit") return save.promise;
+        return { ...shared.skill, state, local_state: state };
       }
       if (path === "/api/agent-definitions/prompt?key=builtin%2Finstructions") return init?.body ? save.promise :
         { prompt: { key: "builtin/instructions", title: "Instructions", body: "Original", effective: "default" } };
@@ -3834,6 +3844,7 @@ async function linkedSkillDirectory(t: import("node:test").TestContext, project 
       box.append(doc.createTextNode("Showing Review"));
     } },
   };
+  if (issue === "undo") Object.assign(realm, { molisSkillUI: browserModule("settings/skills", realm) });
   browserModule("settings/reread", realm);
   browserModule("kit/entry", realm);
   const directory = browserModule("shell/settings-directory", realm).createSettingsDirectory({ projectId: project,
@@ -3845,7 +3856,7 @@ async function linkedSkillDirectory(t: import("node:test").TestContext, project 
     await flush();
   };
   const root = () => doc.querySelector("[data-kit-settings]")!;
-  return { open, directory, root, selected, receipts, pages, ref, hostRef, kit, address, save,
+  return { open, directory, root, selected, receipts, pages, ref, hostRef, kit, address, save, settings, reads: () => reads,
     fail: () => { fail = true; } };
 }
 
@@ -3952,4 +3963,38 @@ test("Kit links still open the requested Skill after the first catalog read fail
   ui.root().querySelector("[data-kit-act=retry]")!.click();
   await flush();
   assert.deepEqual(ui.selected, [{ ref: ui.hostRef, project: "p" }]);
+});
+
+for (const changed of [false, true]) test("Kit verifies an uncertain undo without overwriting a later choice, changed " + changed, async t => {
+  const ui = await linkedSkillDirectory(t, "p", "undo");
+  await ui.open();
+  const set = async (state: string) => {
+    const radio = ui.root().querySelectorAll("[data-kit-skill] input").find(el => el.value === state);
+    assert.ok(radio);
+    radio.dispatchEvent(new FakeEvent("change"));
+    await flush();
+  };
+  const notice = ui.root().querySelector("[data-kit-notice]")!;
+  await set("manual");
+  notice.querySelector("button")!.click();
+  await flush();
+  if (changed) await set("off");
+  ui.save.reject(Object.assign(new Error("Undo status unknown"), { recovery: "check_result" }));
+  await flush();
+  if (changed) {
+    assert.equal(notice.querySelector("button")!.textContent, "Undo");
+    assert.equal(ui.reads(), 1);
+  } else {
+    assert.ok(notice.textContent.includes("Undo status unknown"));
+    ui.fail();
+    notice.querySelector("button")!.click();
+    await flush();
+    assert.equal(ui.reads(), 2);
+    ui.root().querySelector("[data-kit-act=retry]")!.click();
+    await flush();
+    assert.equal(ui.reads(), 3);
+  }
+  assert.equal(ui.root().querySelectorAll("[data-kit-skill] input").find(el => el.checked)?.value, "off");
+  assert.deepEqual(ui.settings, (changed ? ["manual", "inherit", "off"] : ["manual", "inherit"])
+    .map(state => ({ install_id: "shared", skill_id: "review", scope: "project", state })));
 });

@@ -2,8 +2,9 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import vm from "node:vm";
 import type { SkillImportPreview } from "@molis-ai/molis-work-contracts/services/skills";
+import { createUiFailureView } from "@molis-ai/molis-work-ui-host";
 import { SKILL_SETTINGS_CLIENT_SCRIPT } from "../apps/workbench/src/settings-capability-tabs.js";
-import { pageTextScriptForPacks, shippedPagePack } from "./fixtures/page-text-packs.js";
+import { pageTextForPacks, pageTextScriptForPacks, shippedPagePack } from "./fixtures/page-text-packs.js";
 
 /** Minimal DOM tree for exercising `SKILL_SETTINGS_CLIENT_SCRIPT` directly in an isolated VM realm. */
 class FakeNode {
@@ -41,6 +42,10 @@ class FakeNode {
   getAttribute(name: string) {
     return this.attrs.get(name) ?? null;
   }
+
+  removeAttribute(name: string) { this.attrs.delete(name); }
+  remove() { if (this.parent) this.parent.children = this.parent.children.filter(child => child !== this); this.parent = null; }
+  contains(node: FakeNode) { return node === this || this.findAll(child => child === node).length > 0; }
 
   append(...nodes: FakeNode[]) {
     for (const node of nodes) {
@@ -408,27 +413,38 @@ test("BL-skill-import-followups ① cancel closes preview without confirming or 
   assert.equal(listReq?.url, "/api/skills/list", "personal post-import enable lists Home skills, not /projects/personal");
 });
 
-async function skillDetail(project: string, local?: "manual") {
+async function skillDetail(project: string, local?: "manual", fail?: "body" | "retry" | "check_result") {
   const box = new FakeNode("section"), notice = new FakeNode("div");
   const ref = { source: { kind: "plugin", plugin_id: "39118601-276f-43fe-84ee-2dbb379fd92b" }, install_id: "shared", skill_id: "review" };
   const skill = { name: "Review", description: "Review notes", applies_to: "both", ref,
     state: "manual", local_state: local, pack: { title: "Methods", scope: "home" }, availability: { available: true }, tools: [], resources: [] };
   const requests: RequestRecord[] = [];
+  const packs = [shippedPagePack("workbench", "en")];
+  const view = createUiFailureView({
+    createElement: tag => new FakeNode(tag), readText: pageTextForPacks("en", packs),
+    setTimeout, clearTimeout: () => {}, copy: async () => {},
+  });
+  let clickStep: (event: { target: FakeNode }) => void = () => assert.fail("No recovery handler");
+  view.install({ documentElement: { dataset: {} }, addEventListener: (_, fn) => { clickStep = fn; } });
+  let checks = 0;
   const context = {
     document: { documentElement: {}, createElement: (tag: string) => new FakeNode(tag) }, crypto,
-    molisWorkRequest: async (url: string, init: { body: Record<string, unknown> }) => {
+    molisWorkRequest: Object.assign(async (url: string, init: { body: Record<string, unknown> }) => {
       const body = structuredClone(init.body);
       requests.push({ url, body });
+      if (fail === "body" && requests.length === 1) throw Object.assign(new Error("Read failed"), { recovery: "retry" });
+      if (fail && body.state === "manual") throw Object.assign(new Error("Could not confirm undo"), { recovery: fail });
       if (url.endsWith("/api/skills/body")) return { results: [{ ok: true, body: "Read  notes\nfirst" }] };
       if (url.endsWith("/api/skills/set")) return { ...skill, state: body.state === "inherit" ? "manual" : body.state };
       throw new Error(url);
-    },
-    molisSkillUI: undefined as { detail(box: FakeNode, value: object, project: string, hooks: { notice: FakeNode; redraw(): void }): void } | undefined,
+    }, { show: view.show }),
+    molisSkillUI: undefined as { detail(box: FakeNode, value: object, project: string, hooks: { notice: FakeNode; redraw(): void; reload(): void }): void } | undefined,
   };
-  vm.runInNewContext(pageTextScriptForPacks("en", [shippedPagePack("workbench", "en")]) + "\n" + SKILL_SETTINGS_CLIENT_SCRIPT, context);
-  const draw = () => { box.replaceChildren(); context.molisSkillUI!.detail(box, skill, project, { notice, redraw: draw }); };
+  vm.runInNewContext(pageTextScriptForPacks("en", packs) + "\n" + SKILL_SETTINGS_CLIENT_SCRIPT, context);
+  const draw = () => { box.replaceChildren(); context.molisSkillUI!.detail(box, skill, project, { notice, redraw: draw,
+    reload() { checks++; skill.state = "off"; draw(); } }); };
   draw();
-  return { requests, box, notice, ref };
+  return { requests, box, notice, ref, checks: () => checks, clickStep };
 }
 
 for (const [project, base, scope, previous, label] of [
@@ -449,4 +465,34 @@ for (const [project, base, scope, previous, label] of [
   ]);
   assert.equal(ui.box.findAll(n => n.tagName === "input" && n.checked)[0]!.value, "manual");
   assert.ok(ui.box.querySelector("header")!.allText().includes(label));
+});
+
+test("Retry on a failed Skill body reads that same text and clears the old error", async () => {
+  const ui = await skillDetail("personal", "manual", "body");
+  await ui.box.querySelector("[data-sk-body]")!.click();
+  const retry = ui.box.querySelector("[data-molis-failure-step=retry]")!;
+  assert.ok(retry);
+  ui.clickStep({ target: retry });
+  await new Promise(resolve => setImmediate(resolve));
+  const read = { url: "/projects/personal/api/skills/body", body: { refs: [ui.ref] } };
+  assert.deepEqual(ui.requests, [read, read]);
+  const result = ui.box.querySelector("pre")!;
+  assert.equal(result.textContent, "Read  notes\nfirst");
+  assert.equal(result.closest("[role=alert]"), null);
+  assert.equal(ui.box.allText().includes("Read failed"), false);
+});
+
+for (const recovery of ["retry", "check_result"] as const) test("A failed Skill undo offers only a fresh read, " + recovery, async () => {
+  const ui = await skillDetail("p", "manual", recovery);
+  await ui.box.findAll(n => n.tagName === "input" && n.value === "auto")[0]!.toggle(true);
+  await new Promise(resolve => setImmediate(resolve));
+  await ui.notice.querySelector("button")!.click();
+  assert.ok(ui.notice.allText().includes("Could not confirm undo"));
+  const check = ui.notice.querySelector("button");
+  assert.equal(check?.textContent, "Check the result first");
+  await check!.click();
+  assert.equal(ui.checks(), 1);
+  assert.equal(ui.box.findAll(n => n.tagName === "input" && n.checked)[0]!.value, "off");
+  assert.deepEqual(ui.requests.map(r => r.body.state), ["auto", "manual"]);
+  assert.equal(ui.notice.hidden, true);
 });

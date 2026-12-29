@@ -103,7 +103,7 @@ export const CHARACTERS_STYLES = `
   .roles-drawer__notice:empty { display: none; }
   .roles-drawer__foot { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; border-top: 1px solid var(--line); padding-top: 12px; }
   .roles-drawer__foot.is-asking { background: color-mix(in srgb, var(--amber) 8%, var(--paper)); }
-  .roles-impact { display: flex; align-items: flex-start; gap: 6px; flex: 1 1 100%; margin: 0; color: var(--ink-soft); font-size: 12px; line-height: 1.5; }
+  .roles-impact { display: flex; align-items: flex-start; gap: 6px; flex: 1 1 100%; margin: 0; color: var(--ink-soft); font-size: 12px; line-height: 1.5; overflow-wrap: anywhere; }
   .roles-impact svg { flex: none; width: 13px; height: 13px; margin-top: 2px; color: var(--muted); }
   .roles-where { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
   .roles-where__k { color: var(--muted); font-size: 12px; }
@@ -241,7 +241,8 @@ function renderDrawer(scope: "personal" | "project"): string {
 /** The role page. Its sections are read once and drawn by the program; system and plugin roles are listed only in Settings. */
 export function renderCharacters(model: CharactersUiModel): string {
   const p = model.primitives, personal = model.scope === "personal";
-  const data = `data-characters data-character-scope="${personal ? "personal" : "project"}" data-character-api="${p.escape(model.route_prefix)}/api/platform/characters" data-character-runtime-names="${p.escape(RUNTIME_NAMES)}"`;
+  const prefix = p.escape(model.route_prefix);
+  const data = `data-characters data-character-scope="${personal ? "personal" : "project"}" data-character-api="${prefix}/api/platform/characters" data-character-skills-api="${prefix}/api/skills/list" data-character-runtime-names="${p.escape(RUNTIME_NAMES)}"`;
   const heading = `<header class="settings-heading"><div class="settings-heading-title"><h1 id="${personal ? "settings-title" : "roles-title"}">${uiText("workbench.characters.title")}</h1></div>
       <p>${uiText(personal ? "workbench.roles.about-personal" : "workbench.roles.about-project")}</p></header>`;
   const builtin = personal ? `<details class="roles-library" data-character-builtin data-character-builtin-api="/api/agent-definitions/roles" data-character-builtin-settings="/settings/prompts">

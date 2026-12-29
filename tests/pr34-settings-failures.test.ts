@@ -3253,7 +3253,8 @@ async function projectRoleRoster(t: import("node:test").TestContext, initial: "a
     return { role: { ...role, state } };
   };
   const { mountCharacters } = browserModule("characters/client", {
-    document: doc, window: { addEventListener: noop }, Element: FakeElement, HTMLElement: FakeElement, CSS, crypto, AbortController,
+    document: doc, window: { addEventListener: noop, dispatchEvent: noop }, Element: FakeElement, HTMLElement: FakeElement, CSS, crypto, AbortController,
+    structuredClone, requestAnimationFrame, sessionStorage, matchMedia, getComputedStyle, HTMLInputElement, CustomEvent,
     setTimeout, clearTimeout, t: sdkUi.t, format: sdkUi.format, molisWorkRequest: molisWorkRequestMock,
   });
   mountCharacters();
@@ -3268,7 +3269,7 @@ async function projectRoleRoster(t: import("node:test").TestContext, initial: "a
   const act = (action: string) => click("[data-roles-act=" + action + "]");
   const notice = doc.querySelector("[data-character-notice]")!;
   const body = doc.querySelector("[data-character-body]")!;
-  return { notice, body, writes, reads, act, state: () => state, offline: (value: boolean) => { offline = value; },
+  return { notice, body, writes, reads, act, click, state: () => state, offline: (value: boolean) => { offline = value; },
     retry: () => click("[data-character-body] button"), undo: () => click("[data-roles-undo]") };
 }
 
@@ -3329,4 +3330,188 @@ test("Undo restores a removed role once even when neither updated roster can loa
   await ui.retry();
   assert.deepEqual(ui.writes.map(r => r.body), [{ state: "removed" }, { state: "active", restore: true }]);
   assert.ok(ui.body.querySelector("[data-roles-act=more]"));
+});
+
+const personalReview = { source: { kind: "plugin", plugin_id: "39118601-276f-43fe-84ee-2dbb379fd92b" }, skill_id: "review" };
+const projectReview = { source: { kind: "plugin", plugin_id: "242f7cad-0dfb-433e-9cec-78141a7051e4" }, skill_id: "review" };
+const roleSkills = (project: boolean) => ({
+  skills: [
+    { ref: personalReview, name: "Review", pack: { title: "Shared", scope: "home" }, state: project ? "off" : "auto",
+      settings_revision: 1, description: "Check a draft", availability: { available: true } },
+    ...(project ? [{ ref: projectReview, name: "Review", pack: { title: "Team", scope: "project" }, state: "auto",
+      settings_revision: 1, description: "Read a handover", availability: { available: true } }] : []),
+  ],
+});
+
+async function roleSkillPage(t: import("node:test").TestContext, existing: typeof projectReview[] = [], original: typeof projectReview[] = []) {
+  const ui = await projectRoleRoster(t, "active");
+  const previous = requestHandler, read: string[] = [], puts: unknown[] = [];
+  const get = (selector: string) => {
+    const node = doc.querySelector(selector);
+    assert.ok(node, selector);
+    return node;
+  };
+  let memberSkills = existing;
+  let list = async (project: boolean) => roleSkills(project);
+  requestHandler = async (url, init) => {
+    if (url.endsWith("/api/skills/list")) {
+      read.push(url);
+      return list(url === "/projects/p/api/skills/list");
+    }
+    if (url.endsWith("/roles/content")) {
+      const { role } = init!.body as { role: { kind: string } };
+      return { title: "Reader", instructions: "Carefully", host_tools: null, skills: role.kind === "project" ? memberSkills : original };
+    }
+    if (url === "/projects/p/api/platform/characters/members/new-id" && init?.method === "PUT") {
+      puts.push(structuredClone(init.body));
+      const { capabilities } = init.body as { capabilities?: { skills: typeof projectReview[] } };
+      if (capabilities) memberSkills = capabilities.skills;
+      return {};
+    }
+    if (url.endsWith("/originals")) {
+      ui.writes.push({ url, body: structuredClone(init?.body) });
+      return { character: { character_id: "created" } };
+    }
+    return previous(url, init);
+  };
+  const checks = () => get("[data-character-skills-list]").querySelectorAll("input");
+  const toggle = (index: number) => {
+    const box = checks()[index]!;
+    assert.ok(box);
+    assert.equal(box.disabled, false);
+    box.checked = !box.checked;
+    assert.ok("onchange" in box && typeof box.onchange === "function");
+    box.onchange();
+  };
+  const fill = (field: string, value: string) => {
+    const node = get("[data-character-" + field + "]");
+    node.value = value;
+    node.dispatchEvent(new FakeEvent("input"));
+  };
+  const open = async () => { await ui.act("open"); await ui.click("[data-roles-drawer=skills]"); };
+  const save = () => ui.click("[data-roles-drawer=save]");
+  const where = (target: string) => ui.click("[data-roles-where=" + target + "]");
+  return { ...ui, get, list: (readList: typeof list) => { list = readList; }, checks, toggle, fill, open, save, where, read, puts };
+}
+
+test("Role skills use the member's project and keep its selections when the person changes where to save", async t => {
+  const page = await roleSkillPage(t);
+  await page.open();
+  assert.deepEqual(page.read, ["/projects/p/api/skills/list"]);
+  const rows = page.get("[data-character-skills-list]").querySelectorAll("label");
+  assert.equal(rows.length, 2);
+  assert.ok(rows[0]!.textContent.includes("Turned off in Skill settings"));
+  assert.ok(rows[1]!.textContent.includes("Read a handover"));
+  page.toggle(1);
+  await page.where("mine");
+  assert.ok(page.get("[data-character-drawer-foot]").textContent.includes("Team"));
+  assert.equal(page.get("[data-roles-drawer=save]").disabled, true);
+  page.get("[data-character-skill-search]").dispatchEvent(Object.assign(new FakeEvent("keydown"), { ctrlKey: true, key: "Enter" }));
+  await flush();
+  assert.deepEqual(page.puts, []);
+  assert.deepEqual(page.checks().map(input => input.checked), [false, true]);
+  await page.where("project");
+  await page.save();
+  assert.deepEqual(page.puts, [{ capabilities: { host_tools: null, action_tools: null, skills: [projectReview] } }]);
+  assert.deepEqual(page.checks().map(input => input.checked), [false, true]);
+});
+
+test("Role skills distinguish a personal source with the same name and ID from a project pack", async t => {
+  const page = await roleSkillPage(t);
+  await page.open();
+  page.toggle(0);
+  page.toggle(1);
+  await page.where("mine");
+  assert.equal(page.get("[data-roles-drawer=save]").disabled, true);
+  page.toggle(1);
+  await page.save();
+  assert.deepEqual(page.puts, [{ original: { capabilities: { host_tools: null, action_tools: null, skills: [personalReview] } }, follow: ["capabilities"] }]);
+});
+
+test("Role skills keep existing selections through a failed check and a retry without blocking edits to instructions", async t => {
+  const page = await roleSkillPage(t, [projectReview]);
+  page.list(async () => { throw new Error("Offline"); });
+  await page.open();
+  assert.equal(page.checks()[0]!.checked, true);
+  assert.ok(!page.get("[data-character-skills-list]").textContent.includes("no longer in the library"));
+  await page.click("[data-roles-drawer=back]");
+  page.fill("instructions", "Look carefully");
+  await page.where("mine");
+  await page.save();
+  assert.deepEqual(page.puts, [{ original: { work_style: { instructions: "Look carefully" } }, follow: ["work_style"] }]);
+  const inherit = page.get("[data-character-inherit]");
+  inherit.checked = false;
+  inherit.dispatchEvent(new FakeEvent("change"));
+  page.fill("tools", "search");
+  await page.where("mine");
+  assert.equal(page.get("[data-roles-drawer=save]").disabled, true);
+  assert.ok(!page.get("[data-character-drawer-foot]").textContent.includes("Team"));
+  await page.click("[data-roles-drawer=skills]");
+  page.list(async project => roleSkills(project));
+  await page.click("[data-character-skills-status] button");
+  assert.deepEqual(page.checks().map(input => input.checked), [false, true]);
+  assert.ok(page.get("[data-character-drawer-foot]").textContent.includes("Team"));
+  assert.equal(page.get("[data-character-tools]").value, "search");
+  await page.where("project");
+  await page.save();
+  assert.deepEqual(page.puts[1], { capabilities: { host_tools: ["search"], action_tools: null, skills: [projectReview] } });
+});
+
+test("Role skills for a new personal original ignore a late project directory", async t => {
+  const page = await roleSkillPage(t);
+  const pending = Promise.withResolvers<ReturnType<typeof roleSkills>>();
+  page.list(async project => project ? pending.promise : roleSkills(false));
+  await page.open();
+  await page.click("[data-roles-drawer=back]");
+  await page.click("[data-roles-drawer=back]");
+  await page.act("add");
+  await page.click('[data-roles-act=open][data-roles-arg=new]');
+  await page.click("[data-roles-drawer=skills]");
+  assert.deepEqual(page.read, ["/projects/p/api/skills/list", "/api/skills/list"]);
+  page.toggle(0);
+  pending.resolve(roleSkills(true));
+  await flush();
+  assert.deepEqual(page.checks().map(input => input.checked), [true]);
+  assert.ok(page.get("[data-character-skills-list]").textContent.includes("Check a draft"));
+  await page.click("[data-roles-drawer=back]");
+  page.fill("title", "Note reader");
+  await page.save();
+  assert.deepEqual(page.writes, [
+    { url: "/projects/p/api/platform/characters/originals", body: { title: "Note reader", instructions: "", host_tools: null, action_tools: null, skills: [personalReview] } },
+    { url: "/projects/p/api/platform/characters/members", body: { character_id: "created" } },
+  ]);
+});
+
+for (const present of [false, true]) test("Role skills missing from this project require verification only when new to the original " + present, async t => {
+  const missing = { ...projectReview, source: { kind: "plugin", plugin_id: "494ae48b-ae33-4c41-92a5-519d6251f06e" } };
+  const page = await roleSkillPage(t, [missing], present ? [missing] : []);
+  await page.open();
+  page.toggle(0);
+  await page.where("mine");
+  assert.deepEqual(page.checks().map(input => input.checked), [true, false, true]);
+  assert.equal(page.get("[data-roles-drawer=save]").disabled, !present);
+  if (!present) {
+    const feedback = page.get("[data-character-drawer-foot]").textContent;
+    assert.ok(!feedback.includes("Team"));
+    assert.ok(feedback.includes("verify"));
+    page.toggle(2);
+  }
+  await page.save();
+  assert.deepEqual(page.puts, [{ original: { capabilities: { host_tools: null, action_tools: null, skills: present ? [missing, personalReview] : [personalReview] } }, follow: ["capabilities"] }]);
+});
+
+test("Role skills leave no changes after cancelling a draft with a project-only selection", async t => {
+  const page = await roleSkillPage(t);
+  await page.open();
+  page.toggle(1);
+  await page.where("mine");
+  await page.click("[data-roles-drawer=back]");
+  await page.click("[data-roles-drawer=back]");
+  await page.click("[data-roles-drawer=ask-keep]");
+  assert.deepEqual(page.checks().map(input => input.checked), [false, true]);
+  await page.click("[data-roles-drawer=back]");
+  await page.click("[data-roles-drawer=ask-drop]");
+  await page.open();
+  assert.deepEqual(page.checks().map(input => input.checked), [false, false]);
+  assert.deepEqual([...page.puts, ...page.writes], []);
 });

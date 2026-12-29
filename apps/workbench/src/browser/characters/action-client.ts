@@ -149,12 +149,13 @@ export function characterActionClient(host: ActionHost): ActionClient {
 
 /* ───────── Skill catalog client ───────── */
 
-export interface SkillHost { q: FindPart; changed: () => void }
+export interface SkillHost { q: FindPart; projectApi: string; changed: () => void; listed: () => void }
 
 /** The Skills a Character works with (`skills`): listed for its rounds and read when the task needs one. */
 export interface SkillClient {
   controls(busy: boolean): void;
-  refresh(): Promise<void>;
+  refresh(member: boolean): Promise<void>;
+  personalWarning(original: SkillRef[] | undefined): string;
   value(): SkillRef[];
   render(value: SkillRef[] | undefined): void;
   describe(value: SkillRef[] | undefined): string;
@@ -165,16 +166,17 @@ interface SkillChoice { ref: SkillRef; name: string; pack: string; description: 
 const skillKey = (ref: SkillRef): string => JSON.stringify([ref.source.plugin_id, ref.skill_id]);
 const skillRefOf = (entry: SkillCatalogEntry): SkillRef => ({ source: { kind: "plugin", plugin_id: entry.ref.source.plugin_id }, skill_id: entry.ref.skill_id });
 
-function skillChoicesOf(entries: readonly SkillCatalogEntry[], refs: readonly SkillRef[]): SkillChoice[] {
+function skillChoicesOf(entries: readonly SkillCatalogEntry[], refs: readonly SkillRef[], listed: boolean): SkillChoice[] {
   const found: SkillChoice[] = entries.map(entry => ({
-    ref: skillRefOf(entry), name: entry.name, pack: entry.pack.title, available: entry.availability.available,
+    ref: skillRefOf(entry), name: entry.name, available: entry.availability.available,
+    pack: entry.pack.scope === "project" ? globalThis.t.text("workbench.characters.skills-project-pack", { pack: entry.pack.title }) : entry.pack.title,
     description: entry.state === "off" && entry.settings_revision > 0 ? globalThis.t.text("workbench.characters.skills-off") : entry.description,
   }));
   for (const ref of refs) {
     if (!found.some(row => skillKey(row.ref) === skillKey(ref))) {
       found.push({
         ref, name: ref.skill_id, pack: ref.source.plugin_id, available: false,
-        description: globalThis.t.text("workbench.characters.skills-kept-unavailable"),
+        description: listed ? globalThis.t.text("workbench.characters.skills-kept-unavailable") : "",
       });
     }
   }
@@ -187,6 +189,7 @@ export function characterSkillClient(host: SkillHost): SkillClient {
   const status = requirePart(q, "skills-status");
   const search = requirePart<HTMLInputElement>(q, "skill-search");
   let entries: SkillCatalogEntry[] = [], refs: SkillRef[] = [], busy = false;
+  let read = 0, state: "loading" | "failed" | "listed" = "loading";
 
   const controls = (value: boolean): void => {
     busy = value;
@@ -195,7 +198,7 @@ export function characterSkillClient(host: SkillHost): SkillClient {
   const list = (): void => {
     container.replaceChildren();
     const needle = search.value.trim().toLocaleLowerCase();
-    const shown = skillChoicesOf(entries, refs).filter(row => !needle || [row.name, row.pack, row.description].some(text => text.toLocaleLowerCase().includes(needle)));
+    const shown = skillChoicesOf(entries, refs, state === "listed").filter(row => !needle || [row.name, row.pack, row.description].some(text => text.toLocaleLowerCase().includes(needle)));
     for (const row of shown) {
       container.append(catalogCheckboxRow(
         refs.some(ref => skillKey(ref) === skillKey(row.ref)),
@@ -210,23 +213,43 @@ export function characterSkillClient(host: SkillHost): SkillClient {
     controls(busy);
   };
   search.oninput = list;
-  const refresh = async (): Promise<void> => {
+  const refresh = async (member: boolean): Promise<void> => {
+    const seq = ++read;
+    state = "loading";
+    entries = [];
     status.textContent = globalThis.t.text("workbench.characters.loading");
     try {
-      entries = (await molisWorkRequest<{ skills: SkillCatalogEntry[] }>("/api/skills/list", { body: {}, readOnly: true })).skills;
+      const path = member ? host.projectApi : "/api/skills/list";
+      const result = await molisWorkRequest<{ skills: SkillCatalogEntry[] }>(path, { body: {}, readOnly: true });
+      if (seq !== read) return;
+      entries = result.skills;
+      state = "listed";
       status.textContent = "";
-      list();
     } catch (error) {
+      if (seq !== read) return;
+      state = "failed";
       showCatalogError(status, globalThis.t.text("workbench.characters.skills-failed"), error);
-      list();
       const retry = el("button", globalThis.t.text("common.control.retry"), "mw-btn mw-btn--secondary mw-btn--sm");
       retry.type = "button";
-      retry.onclick = () => void refresh();
+      retry.onclick = () => { if (seq === read) void refresh(member); };
       status.append(retry);
     }
+    list();
+    host.listed();
+  };
+  const personalWarning = (original: SkillRef[] = []): string => {
+    const selected = new Set(refs.map(skillKey));
+    const local = entries.filter(row => row.pack.scope === "project" && selected.has(skillKey(skillRefOf(row))));
+    if (local.length) return globalThis.t.text("workbench.characters.skills-project-only", {
+      skills: globalThis.format.list.text(local.map(row => row.name + " · " + row.pack.title)),
+    });
+    const known = new Set([...original.map(skillKey), ...entries.map(entry => skillKey(skillRefOf(entry)))]);
+    if (refs.some(ref => !known.has(skillKey(ref)))) return globalThis.t.text(state === "listed" ? "workbench.characters.skills-check-missing"
+      : state === "loading" ? "workbench.characters.loading" : "workbench.characters.skills-check-failed");
+    return "";
   };
   return {
-    controls, refresh,
+    controls, refresh, personalWarning,
     value: () => structuredClone(refs),
     render: value => { search.value = ""; refs = structuredClone(value ?? []); list(); },
     describe: value => value?.length ? globalThis.format.list.text(value.map(ref => entries.find(entry => skillKey(skillRefOf(entry)) === skillKey(ref))?.name ?? ref.skill_id))

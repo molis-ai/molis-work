@@ -426,7 +426,8 @@ class RolesPage {
     this.body = q("body");
     this.roster = new RoleRoster(this.body);
     this.actions = characterActionClient({ q: find, request: this.request, changed: () => this.drawer.changed() });
-    this.skills = characterSkillClient({ q: find, changed: () => this.drawer.changed() });
+    this.skills = characterSkillClient({ q: find, projectApi: root.dataset.characterSkillsApi!,
+      changed: () => this.drawer.changed(), listed: () => this.drawer.skillsListed() });
     this.drawer = new RoleDrawer({ q, scope: this.scope, api: this.api, request: this.request, actions: this.actions, skills: this.skills, catalog: () => this.catalog,
       reload: () => this.load(), note: text => this.note(text), failure: error => this.failure(error), landed: key => { this.ui.add = false; this.flash(key); },
       imported: (record, runnable, name) => { this.importing = record; if (name) this.importedAs = name; this.imports.render(record); q("use-section").hidden = !runnable; } });
@@ -440,7 +441,7 @@ class RolesPage {
     this.bind();
     this.attach();
     if (this.scope === "personal") void renderBuiltinRoles(this.q);
-    void this.actions.refresh(); void this.skills.refresh(); void this.act(() => this.load());
+    void this.actions.refresh(); void this.act(() => this.load());
   }
 
   attach(): void {

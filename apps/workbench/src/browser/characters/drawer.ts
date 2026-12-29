@@ -254,14 +254,18 @@ class RoleDrawerView extends RoleDrawerState {
     paint(this.part("way-state"), this.sectionState("work_style"));
     paint(this.part("tools-state"), this.sectionState("capabilities"));
   }
+  protected personalWarning(): string {
+    if (this.target?.kind !== "member" || this.where !== "mine" || !this.dirty() || !this.edited().tools) return "";
+    return this.host.skills.personalWarning(this.original?.skills);
+  }
   protected impact(): string {
     const target = this.target!;
     if (target.kind === "new") return say(this.host.scope === "project" ? "workbench.roles.impact-new-project" : "workbench.roles.impact-new");
     if (target.kind === "member" && this.where === "project") return say("workbench.roles.impact-project");
-    return say("workbench.roles.impact-original");
+    return this.personalWarning() || say("workbench.roles.impact-original");
   }
   protected canSave(): boolean {
-    if (this.loadFailed || this.isReading()) return false;
+    if (this.loadFailed || this.isReading() || this.personalWarning()) return false;
     const now = this.values();
     if (this.target?.kind === "new") return Boolean(now.title.trim());
     return this.phase === "dirty" && (this.target?.kind !== "original" || Boolean(now.title.trim()));
@@ -309,6 +313,8 @@ export class RoleDrawer extends RoleDrawerView {
     const kept = target.kind === "new" ? this.drafts.get(this.roleKey() ?? "") : undefined;
     const initial = target.kind === "new" ? (kept?.content ?? this.baseline) : { ...blank, title: this.title() };
     this.editor.start(target.kind === "new" && !initial.instructions);
+    // A new role starts as a personal original even when it will also join this project.
+    void this.host.skills.refresh(target.kind === "member");
     this.fill(initial);
     if (target.kind === "new") this.phase = kept || target.from ? "dirty" : "clean";
     this.render();
@@ -453,6 +459,11 @@ export class RoleDrawer extends RoleDrawerView {
       if (!control || (control as HTMLButtonElement).disabled) return;
       void this.act(control.dataset.rolesDrawer ?? "", control);
     });
+  }
+
+  skillsListed(): void {
+    if (!this.target || this.editor.receipt) return;
+    this.summarize(); this.renderFoot(); this.controls();
   }
 
   changed(): void {
@@ -654,7 +665,7 @@ export class RoleDrawer extends RoleDrawerView {
     if (this.ask || this.editor.receipt || !this.canSave()) return false;
     let ok = false;
     await this.guard(async () => {
-      if (this.refreshPending && !await this.refreshSaved()) return;
+      if (this.refreshPending && (!await this.refreshSaved() || !this.canSave())) return;
       await this.save(); ok = true;
     });
     if (this.canRestoreFocus()) {

@@ -322,7 +322,7 @@ function inlineRoleEditor(options: {
       return {};
     },
     actions: { value: () => null, render() {}, controls() {} },
-    skills: { value: () => [], render() {}, controls() {} },
+    skills: { value: () => [], render() {}, controls() {}, async refresh() {}, personalWarning: () => "" },
     catalog: () => ({ defaults: { personal: null, project: null }, effective: { kind: "assistant", source: "assistant" }, originals: [], members: options.members?.() ?? [], plugin_roles: [] }),
     reload: options.reload ?? (async () => undefined),
     note() {},

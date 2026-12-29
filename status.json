@@ -1,6 +1,6 @@
 {
-  "revision": "0ec8fbe7db9a33f2144cad4186f11c27f88b30fa",
-  "generatedAt": "2026-12-29T14:04:43Z",
+  "revision": "ebc5d349dbbde1a7d1afe5c10ab1e7b33aebe575",
+  "generatedAt": "2026-12-29T14:11:48Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 4,
@@ -8990,7 +8990,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/0ec8fbe7db9a33f2144cad4186f11c27f88b30fa/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/ebc5d349dbbde1a7d1afe5c10ab1e7b33aebe575/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10141,10 +10141,6 @@
     {
       "number": 4612,
       "title": "助理新会话在短窗中滚动附件，给编辑和发送留出空间"
-    },
-    {
-      "number": 4613,
-      "title": "逐项复验 44 项，清理 3 项并修复首页、图片墙、工作记录、代码对比和终端"
     },
     {
       "number": 4615,

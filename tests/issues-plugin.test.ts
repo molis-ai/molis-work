@@ -9,6 +9,7 @@ Reflect.set(globalThis, "t", {
   text: (key: string, args?: Record<string, unknown>) => (args ? `${key}:${JSON.stringify(args)}` : key),
 });
 const { installImages, removeIssueImage } = await import("../plugins/native/issues/src/browser/images.js");
+const { installCapture } = await import("../plugins/native/issues/src/browser/detail.js");
 
 const DRAFT_KEY = "issue-draft-pictures";
 
@@ -303,4 +304,82 @@ test("P2-5c deleting one of two identical screenshots removes only one copy even
 
   // Deleting an image already removed by another view leaves unrelated screenshots intact.
   assert.deepEqual(removeIssueImage([other], dupA, 0), [other]);
+});
+
+async function submission(t: TestContext, storage: SharedDraftStorage, fail: boolean) {
+  const { page } = await mountIssuesImages(t, storage);
+  const started = Promise.withResolvers<void>(), gate = Promise.withResolvers<void>();
+  const prepared: { description: string; images: IssueImage[] }[] = [];
+  Object.assign(page.state, { pending: [], held: new Set() });
+  Object.assign(page.el, { desc: { value: "First report", focus() {} } });
+  Object.assign(page.composerDraft, { clear() {} });
+  Object.assign(page, {
+    render() {}, fit() {}, host: {},
+    async api(path: string, data: typeof prepared[number]) {
+      if (path === "name-draft") return { status: "needs_type", title: "Choose a type" };
+      assert.equal(path, "prepare");
+      prepared.push(data);
+      if (prepared.length === 1) {
+        started.resolve();
+        await gate.promise;
+        if (fail) throw new Error("Preparation failed");
+      }
+    },
+  });
+  installCapture(page);
+  return { page, started: started.promise, release: gate.resolve, prepared };
+}
+
+for (const fail of [false, true]) {
+  test("Issues keeps submitted screenshots out of the next report when preparation " + (fail ? "fails" : "is slow"), async t => {
+    const first = shot("first.png", "first"), second = shot("second.png", "second");
+    const storage = createSharedDrafts([first]);
+    const { page, started, release, prepared } = await submission(t, storage, fail);
+    const previous = page.submit();
+    await started;
+    if (fail) { release(); await previous; }
+    page.el.desc.value = "Second report";
+    await page.pictures(items => [...items, second]);
+    await page.submit();
+    release();
+    await previous;
+    assert.deepEqual(prepared.map(item => [item.description, item.images]), [
+      ["First report", [first]], ["Second report", [second]],
+    ]);
+    assert.deepEqual(page.state.pending.map(item => [item.text, item.images]), [
+      ["Second report", [second]], ["First report", [first]],
+    ]);
+    assert.deepEqual((await mountIssuesImages(t, storage)).state.images, []);
+  });
+}
+
+test("Issues keeps screenshots added elsewhere and the same screenshot added again after submission", async t => {
+  const first = shot("first.png", "first"), elsewhere = shot("other.png", "other");
+  const storage = createSharedDrafts([first, first]);
+  const { page, started, release, prepared } = await submission(t, storage, false);
+  await (await new DraftStore(storage).update<IssueImage[]>(DRAFT_KEY, items => [...(items ?? []), elsewhere])).saved;
+  const previous = page.submit();
+  await started;
+  await page.pictures(items => [...items, first]);
+  release();
+  await previous;
+  assert.deepEqual(prepared[0]?.images, [first, first]);
+  assert.deepEqual(page.state.images, [elsewhere, first]);
+  assert.deepEqual((await mountIssuesImages(t, storage)).state.images, [elsewhere, first]);
+});
+
+test("Issues shows a local screenshot draft failure and keeps the pending report before asking a model", async t => {
+  const first = shot("first.png", "first");
+  const storage = createSharedDrafts([first]);
+  const { page, release, prepared } = await submission(t, storage, false);
+  storage.compareAndSwap = async () => { throw new Error("Cannot write"); };
+  release();
+  await page.submit();
+  assert.deepEqual(prepared, []);
+  assert.deepEqual(page.state.images, [first]);
+  assert.deepEqual(page.state.pending[0]?.images, [first]);
+  assert.deepEqual(page.state.pending[0]?.text, "First report");
+  const note = page.state.pending[0]?.note;
+  assert.equal(typeof note === "object" && "text" in note && "key" in note.text && note.text.key, "issues.shots.draft-unsaved");
+  assert.deepEqual((await mountIssuesImages(t, storage)).state.images, [first]);
 });

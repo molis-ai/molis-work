@@ -414,7 +414,26 @@ test("91B-2 Issues: a screenshot leaves in place, a capture held for a text mode
     const path = new URL(url).pathname;
     if ([ISSUES_API + "/prepare", ISSUES_API + "/name-draft"].includes(path)) receipts.push({ path, status, requestId: String(requestId) });
   }));
-  await main.evaluate("document.querySelector('[data-issue-composer]').requestSubmit()");
+  // While the first request is waiting, a new screenshot belongs to the next report only.
+  await main.evaluate(`(() => {
+    const request = window.molisWorkRequest;
+    window.molisWorkRequest = Object.assign(async (url, init) => {
+      const result = await request(url, init);
+      if (String(url).endsWith('/prepare')) {
+        window.molisWorkRequest = request;
+        await new Promise(resolve => window.releasePrepare = resolve);
+      }
+      return result;
+    }, request);
+    document.querySelector('[data-issue-composer]').requestSubmit();
+  })()`);
+  await main.waitFor("typeof window.releasePrepare === 'function'");
+  await paste("next.png");
+  await main.waitFor(`document.querySelector('[data-issue-thumbs] img[alt="next.png"]')`);
+  assert.deepEqual(await main.evaluate("[...document.querySelectorAll('[data-issue-thumbs] img')].map(img => img.alt)"), ["next.png"]);
+  await main.click("[data-issue-thumbs] [data-remove]");
+  await main.waitFor("!document.querySelector('[data-issue-thumbs] figure')");
+  await main.evaluate("window.releasePrepare()");
   await main.waitFor("document.querySelector('[data-issue-list] [data-state=held]')", 20_000);
   assert.deepEqual(await main.evaluate(`JSON.parse(localStorage.getItem("molis:issue-unsent") || "[]").map(item =>
     Object.keys(item.page ?? {}).filter(key => !["url", "title"].includes(key)))`), [[]], "the held draft stores no package loading addresses");

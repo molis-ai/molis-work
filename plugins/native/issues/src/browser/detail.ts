@@ -445,7 +445,7 @@ async function recoverCapture(page: IssuesPage, item: Pending, saved: Issue, dat
   page.flag(t.text("issues.capture.review-edits"), missing);
 }
 
-async function organizeCapture(page: IssuesPage, item: Pending, prepared?: () => Promise<unknown>): Promise<void> {
+async function organizeCapture(page: IssuesPage, item: Pending, handOver?: () => Promise<void>): Promise<void> {
   const { state, scope } = page;
   submitted.set(item, { title: "", type: "", description: item.text, images: item.images });
   item.state = "organizing";
@@ -453,9 +453,17 @@ async function organizeCapture(page: IssuesPage, item: Pending, prepared?: () =>
   delete item.failure;
   page.render();
   const live = () => scope.alive && item.state === "organizing" && state.pending.includes(item);
+  // Start the next composer draft before another paste can append to the pictures already sent.
+  if (handOver) {
+    try { await handOver(); }
+    catch (error) {
+      if (!isAbort(error) && live()) markAttention(page, item, issueNote("issues.shots.draft-unsaved"));
+      return;
+    }
+    if (!live()) return;
+  }
   try {
     await prepareDraft(page, item.id, item.text, item.images, item.page);
-    await prepared?.();
     const result = await page.api<SavedResult | QuestionResult | TitledResult>("name-draft", { draft_id: item.id });
     if (!live()) return;
     if (result.status === "saved") showSavedCapture(page, item, result.issue);
@@ -499,7 +507,7 @@ export function installCapture(page: IssuesPage): void {
     page.paint();
     page.fit(el.desc);
     el.desc.focus();
-    const handedOver = () => page.pictures(items => {
+    const handOver = () => page.pictures(items => {
       const left = items.slice();
       for (const sent of item.images) {
         const index = left.findIndex(image => image.name === sent.name && image.data_url === sent.data_url);
@@ -507,7 +515,7 @@ export function installCapture(page: IssuesPage): void {
       }
       return left;
     });
-    await organizeCapture(page, item, handedOver);
+    await organizeCapture(page, item, item.images.length ? handOver : undefined);
   };
   // A list refresh can miss this record on a later page, and the held row hides its saved counterpart.
   page.checkCapture = async item => {

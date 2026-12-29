@@ -184,6 +184,8 @@ export interface GitOperationRecord {
   outcome: "pending" | "running" | "succeeded" | "failed" | "denied" | "cancelled" | "unknown" | "unconfirmed";
   /** What the operation produced (a commit, a push, a branch), in Git's words, when it succeeded and this was recorded. */
   detail_text?: OwnedTextRef;
+  /** A local commit with one verified parent, so the page can offer to undo this very commit. */
+  committed?: { readonly id: string; readonly branch: string | null };
   /** Why it failed, as the platform recorded it: a code and the words for a person. */
   failure?: ReviewNotice;
   requested_at: string;
@@ -289,6 +291,7 @@ const indexReviewIdentity = object({ review_id: id, outcome: outcomeSchema, path
 const failureSchema = object({ code: text, text: OWNED_TEXT_REF_SCHEMA, reason: OWNED_TEXT_REF_SCHEMA }, ["code", "text"]);
 /** What became of one Git operation (`GitOperationRecord`). */
 const operationRecord = object({ operation_id: id, review_id: id, tool: text, summary_text: OWNED_TEXT_REF_SCHEMA, outcome: { enum: [...outcomeSchema.enum, "unconfirmed"] }, detail_text: OWNED_TEXT_REF_SCHEMA, failure: failureSchema,
+  committed: object({ id, branch: nullable(text) }),
   requested_at: text, decided_by: nullable(text), decided_at: nullable(text), paths: { type: "array", items: text }, saved_version: integer }, ["operation_id", "review_id", "tool", "summary_text", "outcome", "requested_at", "decided_by", "decided_at"]);
 /** A settled stage or unstage with its review (`GitReviewedResult`). */
 const result = object({ workspace_id: id, operation_id: id, outcome: { enum: ["succeeded", "failed", "denied", "cancelled", "reconcile", "conflict"] }, summary: text,

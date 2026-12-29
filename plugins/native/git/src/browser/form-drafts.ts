@@ -42,7 +42,7 @@ export function rememberForm(page: GitPage): void {
 /** The folder changed, or cannot be read: nothing of it stays on the page. Its drafts stay with the platform. */
 export function resetEditors(page: GitPage): void {
   page.formDraft = null; page.conflictDraft = null;
-  page.lastPrepared = null; page.waiting = null; page.indexAttempt = null; page.summary = null;
+  page.lastPrepared = null; page.committed = null; page.waiting = null; page.indexAttempt = null; page.summary = null;
   page.records = []; page.operationsCursor = null;
   page.conflictText.value = "";
   page.scStatus.replaceChildren();

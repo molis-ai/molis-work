@@ -29,6 +29,7 @@ import { listWriters, prepareIntegration, prepareWriter, prepareWriterRemoval, r
 const notMade = () => ({ outcome: "not-a-repository", message: gitSays("git.error.not-made") } as const);
 const answerNotRepository = () => ({ outcome: "not-a-repository", message: gitSays("git.error.not-repository") } as const);
 const DETAILS = "git-operation-details";
+interface KeptDetail { readonly detail: OwnedTextRef; readonly committed?: GitOperationRecord["committed"] }
 /** Why an operation that was approved did not go through, or is not known to have. The platform's own record cannot read a plugin's words, so it says only that much. */
 const REASONS = "git-operation-reasons";
 /** How each folder stood as the last operation in it began, and which that was (`reconcile.ts`). No other begins while one is not settled. */
@@ -122,7 +123,7 @@ async function prepareOperationReview(platform: GitPlatform, pushes: GitPushNoti
       };
       const detail = await run().catch(kept);
       ended();
-      try { platform.remember(DETAILS, metaKey, detail); } catch { /* the operation happened; only its description is missing */ }
+      try { platform.remember(DETAILS, metaKey, { detail, committed: prepared.committed } satisfies KeptDetail); } catch { /* the operation happened; only its description is missing */ }
     },
   });
   // Write metadata only after `reviews().prepare` accepts the operation (S-50): a conflicting operation_id never overwrites another record.
@@ -132,7 +133,7 @@ async function prepareOperationReview(platform: GitPlatform, pushes: GitPushNoti
 
 /** What became of each Git operation in a folder, staging included, from the platform's review queue and Git's own words for each. */
 async function readOperations(platform: GitPlatform, workspaceId: string, request: GitOperationsInput, forPerson: boolean): Promise<Page<GitOperationRecord>> {
-  const meta = platform.readJson<OperationMeta>(GIT_OPERATION_META_KEY), details = platform.readJson<OwnedTextRef>(DETAILS), reasons = platform.readJson<OwnedTextRef>(REASONS);
+  const meta = platform.readJson<OperationMeta>(GIT_OPERATION_META_KEY), details = platform.readJson<KeptDetail>(DETAILS), reasons = platform.readJson<OwnedTextRef>(REASONS);
   const records = await platform.reviews().list({ workspace_id: workspaceId });
   const page = pageByKey(records.filter(record => (["git-operation", "git-index", "git-commit-push"].includes(record.kind))
     && (request.operation_id === undefined || record.operation_id === request.operation_id)), request, reviewKey, "descending");
@@ -140,12 +141,15 @@ async function readOperations(platform: GitPlatform, workspaceId: string, reques
     ...page,
     items: page.items.map(record => {
       const key = operationMetaKey(record.kind, record.operation_id);
-      const own = meta[key], detail = record.outcome === "succeeded" ? details[key] : forPerson && (record.outcome === "failed" || record.outcome === "unknown") ? reasons[key] : undefined, staging = record.kind === "git-index" && !isResolve(record);
+      const own = meta[key], staging = record.kind === "git-index" && !isResolve(record);
+      const result = record.outcome === "succeeded" ? details[key] : undefined;
+      const detail = forPerson && (record.outcome === "failed" || record.outcome === "unknown") ? reasons[key] : result?.detail;
       return {
         operation_id: record.operation_id, review_id: record.review_id,
         tool: own?.tool ?? (staging ? `git-${indexAction(record)}` : record.kind === "git-index" ? "git-resolve" : record.kind),
         ...(staging && record.document.shape === "file-changes" ? { paths: record.document.files.map(file => file.path) } : {}),
         summary_text: own?.action_text ?? record.document.action_text, outcome: record.outcome === "unknown" && record.acknowledged ? "unconfirmed" : record.outcome,
+        ...(forPerson && result?.committed ? { committed: result.committed } : {}),
         ...(detail ? { detail_text: detail } : {}), ...(record.failure ? { failure: record.failure } : {}),
         requested_at: record.requested_at, decided_by: record.decided_by, decided_at: record.decided_at,
       };

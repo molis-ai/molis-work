@@ -1,4 +1,4 @@
-import type { GitSelected } from "../action-definitions.js";
+import type { GitOperationRecord, GitSelected } from "../action-definitions.js";
 import type { GitListKind } from "../changes.js";
 import { conflictBlocks } from "../conflict-blocks.js";
 import type { ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
@@ -61,6 +61,7 @@ export type HistoryPage<T> = Page<T> & { readonly workspace: { readonly workspac
 
 export interface OperationRecord {
   readonly operation_id: string; readonly review_id: string; readonly tool: string; readonly outcome: string; readonly requested_at: string;
+  readonly committed?: GitOperationRecord["committed"];
   readonly detail_text?: OwnedTextRef; readonly failure?: ReviewNotice; readonly summary_text?: OwnedTextRef;
   readonly paths?: readonly string[]; readonly saved_version?: number;
 }

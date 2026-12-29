@@ -57,6 +57,7 @@ export interface Prepared {
   readonly from?: ResultSelection;
   /** The files it left alone and why, which its card would have named. */
   readonly leftOut?: string;
+  readonly undoMessage?: string;
 }
 
 /** Cross-view callbacks wired once during `mountGit` so browser modules stay acyclic. */
@@ -136,9 +137,7 @@ export interface GitPage {
   readonly unshown: Set<string>;
   nextStep: "push" | "pr" | null;
   /** The commit made here last, and what the person wrote for it: taken back, the words are theirs again. */
-  /** What was written for the commit under way. */
-  committing: string | null;
-  committed: { readonly commit: string; readonly message: string } | null;
+  committed: NonNullable<OperationRecord["committed"]> & { readonly message: string } | null;
   directoryItem?: ReturnType<typeof readChangeId>;
   records: OperationRecord[];
   operationsCursor: string | null;
@@ -177,7 +176,7 @@ export function createPage(host: GitHost, lifetime: GitLifetime): GitPage {
     message: q("[data-git-commit-message]"), scStatus: q("[data-git-sc-status]"), heard: q("[data-git-heard]"), operations: q("[data-git-operations]"), conflictText: q("[data-git-conflict-text]"),
     drafts: null, formDraft: null, conflictDraft: null, viewSignal: undefined, initialRead: true, working: 0, whenIdle: () => {}, opener: null,
     folder: undefined, elsewhere: false, workspace: "", workspaceName: "", generation: 0, resultSelection: { kind: "list" }, reopen: null, view: null,
-    changeRows: [], changesCursor: null, picks: { staged: new Set(), changes: new Set() }, landed: new Set(), unshown: new Set(), nextStep: null, committing: null, committed: null,
+    changeRows: [], changesCursor: null, picks: { staged: new Set(), changes: new Set() }, landed: new Set(), unshown: new Set(), nextStep: null, committed: null,
     records: [], operationsCursor: null, operationsTicket: 0, summary: null, draft: "", handing: null, handedTo: null, handedMessage: "", busy: false, lastPrepared: null, afterRead: null, asked: null, waiting: null, inPlace: null, indexAttempt: null,
     comparison: null, layout: "unified", conflictSides: { ours: ":ours", theirs: ":theirs" },
   };

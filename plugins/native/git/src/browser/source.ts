@@ -118,7 +118,14 @@ function standing(page: GitPage): { text: string; next?: "push" | "pull" } {
   return ahead ? { text: uiText.text("git.sync.ahead", { count: ahead }), next: "push" } : { text: uiText.text("git.sync.even") };
 }
 
+function canUndo(page: GitPage, committed: NonNullable<OperationRecord["committed"]>): boolean {
+  const { summary } = page;
+  return summary?.head_commit === committed.id && summary.branch === committed.branch && !summary.merging
+    && !summary.upstream_gone && (!summary.upstream || summary.ahead > 0);
+}
+
 export function paintSource(page: GitPage): void {
+  if (page.committed && !canUndo(page, page.committed)) page.host.root.querySelector("[data-git-undo]")?.remove();
   const { summary } = page, held = page.busy || Boolean(page.waiting), because = page.waiting ? uiText.text("git.review.first") : "";
   const hold = (button: HTMLButtonElement) => { button.disabled = held; button.title = because; };
   page.q("[data-git-branch]").textContent = summary ? summary.branch || uiText.text("git.branch.detached", { commit: (summary.head_commit || "").slice(0, 8) }) : "";
@@ -221,7 +228,6 @@ export async function ask(...[page, operation, title, source, revision = page.su
   const workspace = page.workspace, operationId = crypto.randomUUID(), form = page.formDraft, signal = page.viewSignal, back = placeOf(page);
   // A first commit or a merge has no single parent to undo to. Remember this before the page refreshes.
   const undoMessage = operation.action === "commit" && page.summary.head_commit && !page.summary.merging && !page.summary.upstream_gone ? String(operation.message) : null;
-  if (operation.action === "commit") page.committing = null;
   let selection = page.resultSelection;
   const stillShowing = () => page.lifetime.alive && page.lifetime.visible && !signal?.aborted
     && page.viewSignal === signal && page.workspace === workspace && page.resultSelection === selection;
@@ -230,7 +236,7 @@ export async function ask(...[page, operation, title, source, revision = page.su
   clearOutcome(page);
   paintSource(page);
   const following = operation.action === "resolve" ? followingOf(page, changeId(String(operation.path).split("/"), "worktree")) : undefined;
-  const asked = (reviewId: string, done = false): Prepared => ({ operationId, action: operation.action, reviewId, title, back, ...(following ? { following } : {}), ...(done ? { from: selection } : {}) });
+  const asked = (reviewId: string, done = false): Prepared => ({ operationId, action: operation.action, reviewId, title, back, ...(following ? { following } : {}), ...(done ? { from: selection } : {}), ...(done && undoMessage ? { undoMessage } : {}) });
   let dispatched = false, refused: { error: unknown } | null = null, shown = false, pressed = false;
   try {
     await rememberOperation(page, operationId, operation);
@@ -238,14 +244,12 @@ export async function ask(...[page, operation, title, source, revision = page.su
     const answer = await postChunkedJson({ workspace_id: workspace, operation_id: operationId, revision, operation },
       (body, final) => request<{ review_id: string; outcome?: string }>(page, "/operations", "POST", body, byPress && final && LOCAL_PRESS.has(operation.action)));
     pressed = answer.outcome !== undefined && answer.outcome !== "pending";
-    if (operation.action === "commit" && pressed) page.committing = undoMessage;
     shown = remember(page, asked(answer.review_id, pressed), workspace) && stillShowing();
     page.asked = { reviewId: answer.review_id, operation, title };
   } catch (error) {
     const none = !dispatched || wasRefused(error), made = none ? null : await reviewAsked(page, operationId);
     if (made) {
       pressed = made.outcome !== "pending";
-      if (operation.action === "commit" && pressed) page.committing = undoMessage;
       shown = remember(page, asked(made.review_id, pressed), workspace) && stillShowing();
       page.asked = { reviewId: made.review_id, operation, title };
     } else {
@@ -343,6 +347,10 @@ function arrive(page: GitPage, prepared: Prepared, record: OperationRecord, here
     return;
   }
   const finishes = action === "commit" || action === "push";
+  if (action === "commit") {
+    page.committed = prepared.undoMessage && record.committed && canUndo(page, record.committed)
+      ? { ...record.committed, message: prepared.undoMessage } : null;
+  }
   if (finishes) finish(page, action, words);
   else if (action === "commit-undo") takenBack(page);
   if (here && (staging || action === "resolve")) goOn(page, prepared);
@@ -392,11 +400,7 @@ function takenBack(page: GitPage): void {
 
 export function finish(page: GitPage, action: "commit" | "push" | "pr", words: string): void {
   const { summary } = page, next = page.q("[data-git-good-next]");
-  if (action === "commit") {
-    page.handedMessage = "";
-    page.committed = page.committing !== null && summary?.head_commit ? { commit: summary.head_commit, message: page.committing } : null;
-    page.committing = null;
-  }
+  if (action === "commit") page.handedMessage = "";
   page.q("[data-git-good-title]").textContent = action === "commit" ? uiText.text("git.done.commit") : action === "push" ? uiText.text("git.done.push") : uiText.text("git.done.pr");
   page.q("[data-git-good-what]").replaceChildren(...linked(page, words));
   page.nextStep = action === "commit" && standing(page).next === "push" ? "push" : action === "push" && summary?.main_branch && summary.branch && summary.branch !== summary.main_branch && !hasPull(page) ? "pr" : null;
@@ -412,7 +416,10 @@ export function finish(page: GitPage, action: "commit" | "push" | "pr", words: s
   if (action === "commit" && committed) {
     const undo = document.createElement("button");
     undo.type = "button"; undo.className = "mw-btn mw-btn--ghost mw-btn--sm"; undo.textContent = uiText.text("git.op.commit-undo");
-    page.lifetime.listen(undo, "click", () => void prepare(page, { action: "commit-undo", commit: committed.commit }, uiText.text("git.op.commit-undo"), undo));
+    undo.dataset.gitUndo = "";
+    page.lifetime.listen(undo, "click", () => {
+      if (page.committed === committed && canUndo(page, committed)) void prepare(page, { action: "commit-undo", commit: committed.id }, uiText.text("git.op.commit-undo"), undo);
+    });
     next.append(undo);
   }
   page.q("[data-git-good]").hidden = false;

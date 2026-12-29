@@ -11,8 +11,8 @@ import { convertedStaging, NAMED_FILES, putFiles, readRefusal, REVIEW_TEXT, type
 import { parsePorcelainStatus } from "./porcelain.js";
 import { type PushAttempt, pushProblem, pushRefusal } from "./push-notices.js";
 import { NO_AUTHORSHIP, type Authorship } from "./signing.js";
-import { ACTION_TOOL, commitFailure, configured, field, mergeOutcome, readConflictSnapshot, readGitSummary, resolveConflict, runLocalGitOperation, worded, type OperationEnv, type PreparedGitOperation } from "./standing.js";
-import { apartFrom, folder, headCommit, inBatches, optionalGit, reaches, readDiffs, remoteBranch, repoTopLevel, runGit, statusWithoutHelpers, uncertainGitResult, wasNotDispatched, type GitReadContext } from "./vcs.js";
+import { ACTION_TOOL, commitFailure, configured, field, mergeOutcome, readConflictSnapshot, readGitSummary, readWithIndex, resolveConflict, runLocalGitOperation, worded, type OperationEnv, type PreparedGitOperation } from "./standing.js";
+import { apartFrom, currentBranch, folder, headCommit, inBatches, optionalGit, reaches, readDiffs, remoteBranch, repoTopLevel, runGit, statusWithoutHelpers, uncertainGitResult, wasNotDispatched, type GitReadContext } from "./vcs.js";
 
 export { indexDocument, inspectGitIndex, prepareGitIndex, type GitIndexFile, type GitIndexIntent, type PreparedGitIndex } from "./index-operations.js";
 export { readConflictFile, readGitSummary, readStanding, type GitStanding, type PreparedGitOperation } from "./standing.js";
@@ -26,7 +26,7 @@ export { readConflictFile, readGitSummary, readStanding, type GitStanding, type 
 export async function prepareGitOperation(context: GitReadContext, workspaceId: string, revision: string, operation: GitOperation, authorship: Authorship = NO_AUTHORSHIP): Promise<PreparedGitOperation> {
   operation = structuredClone(operation);
   const { vcs } = context;
-  const root = await repoTopLevel(vcs, folder(workspaceId)), summary = await readGitSummary(context, workspaceId);
+  const root = await repoTopLevel(vcs, folder(workspaceId)), { summary, index } = await readWithIndex(context, workspaceId);
   if (summary.revision !== revision) throw gitChanged("Repository revision no longer matches the preview", { key: "git.error.changed-since-viewed" });
   const clean = async (client: PluginVcsClient = vcs) => {
     if (summary.merging) throw gitRefusal("Another merge is in progress", { key: "git.error.merge-in-progress" });
@@ -49,7 +49,7 @@ export async function prepareGitOperation(context: GitReadContext, workspaceId: 
   }
   const env: OperationEnv = { context, workspaceId, root, summary, where, check, clean, authorship };
   switch (operation.action) {
-    case "commit": return prepareCommit(env, operation);
+    case "commit": return prepareCommit(env, operation, index);
     case "commit-undo": return prepareCommitUndo(env, operation);
     case "branch-create": return prepareBranchCreate(env, operation);
     case "branch-switch": return prepareBranchSwitch(env, operation);
@@ -62,14 +62,14 @@ export async function prepareGitOperation(context: GitReadContext, workspaceId: 
   }
 }
 
-function prepareCommit({ workspaceId, summary, where, check, authorship }: OperationEnv, op: Extract<GitOperation, { action: "commit" }>): PreparedGitOperation {
+function prepareCommit({ workspaceId, summary, where, check, authorship }: OperationEnv, op: Extract<GitOperation, { action: "commit" }>, index: string): PreparedGitOperation {
   // The message goes to Git as written: only its edges are trimmed, and Git is told not to tidy it (`--cleanup=verbatim`).
   const message = op.message.trim(), dir = folder(workspaceId);
   if (!message) throw gitRefusal("Commit message is empty", { key: "git.error.commit-message-missing" });
   if (!summary.staged.length && !summary.merging) throw gitRefusal("No staged changes to commit", { key: "git.error.nothing-staged" });
   if (summary.conflicted.length) throw gitRefusal("Cannot commit unresolved conflicts", { key: "git.error.commit-with-conflicts" });
   const staged = summary.staged.map(file => `${file.status} ${file.path}`).join("\n");
-  return {
+  const prepared: PreparedGitOperation = {
     tool: ACTION_TOOL.commit, action_text: gitText("git.host.sum-commit", { count: summary.staged.length }), boundary_text: gitText("git.review.boundary.commit"), check,
     fields: [...where, field("git.review.field.message", message), staged ? field("git.review.field.staged", staged) : worded("git.review.field.staged", gitText("git.review.value.completing-merge")), ...authorship.fields],
     async execute(writer) {
@@ -77,11 +77,20 @@ function prepareCommit({ workspaceId, summary, where, check, authorship }: Opera
       try {
         await runGit(writer, dir, ["commit", "--cleanup=verbatim", "-F", "-"], { stdin: message });
       } catch (error) { throw await commitFailure(writer, workspaceId, summary, error, "git.error.commit-refused"); }
-      // Committed: when it cannot be read back any more, it is named by what the person wrote.
-      const head = await runGit(writer, dir, ["log", "-1", "--format=%h %s"]).then(line => line.trim(), () => message.split("\n", 1)[0]!);
-      return gitText("git.host.done-commit", { head });
+      // Read the identity and description together. If another commit has already followed this one, its parent differs.
+      const [id, parents, title, body] = await runGit(writer, dir, ["log", "-1", "--format=%H%x00%P%x00%h %s%x00%B"])
+        .then(line => line.trimEnd().split("\0"), () => []);
+      const matches = id && body === message && (summary.merging ? parents?.split(" ")[0] : parents) === (summary.head_commit ?? "")
+        && await currentBranch(writer, workspaceId).catch(() => null) === (summary.branch ? `refs/heads/${summary.branch}` : "detached");
+      // Even a commit with the same parent and message can have been replaced. Compare the exact modes, paths and object IDs.
+      const parent = !summary.merging && summary.head_commit;
+      const known = matches && (!parent || await runGit(writer, dir, ["diff", "--raw", "--no-abbrev", "-z", "--end-of-options", parent, id])
+        .then(value => value === index, () => false));
+      if (known && parent) prepared.committed = { id, branch: summary.branch };
+      return gitText("git.host.done-commit", { head: known && title ? title : message.split("\n", 1)[0]! });
     },
   };
+  return prepared;
 }
 
 /** Takes back the last commit while it is only here: what it held is staged again, and no file changes. */

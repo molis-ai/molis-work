@@ -1,5 +1,5 @@
 import { isAbort, isCraftStill, motionDuration, reflow, waitForMotion } from "@molis-ai/molis-work-plugin-sdk/browser";
-import { completedNote, iconSvg, undoOf, type ItemPayload, type TodoPage } from "./page.js";
+import { completedNote, iconSvg, showAfterChange, undoOf, type ItemPayload, type TodoPage } from "./page.js";
 
 const uiText = globalThis.t;
 
@@ -102,14 +102,9 @@ export function installComplete(page: TodoPage): void {
       const leaves = !state.query && (finishing ? state.view !== "closed" : state.view === "closed" || row.closest("[data-todo-closed]") !== null);
       if (leaves) await stepOut(id, row);
       if (!page.host.scope.alive) return;
-      await page.load();
-      if (!page.host.scope.alive) return;
-      if (state.selected?.id === id) await page.openDetail(id, true);
-      if (!page.host.scope.alive) return;
-      // Ticked one after another, a later one can be refused while this list is still being read: that is what has to stay in view.
-      if (refused !== refusedBefore) return;
-      const title = payload.item.title;
-      page.showNote(finishing ? completedNote(payload) : uiText.text("todo.note.reopened", { title }), { undo: undoOf(payload) });
+      // A later refusal while the row was leaving has to stay in view.
+      const result = finishing ? completedNote(payload) : uiText.text("todo.note.reopened", { title: payload.item.title });
+      await showAfterChange(page, refused === refusedBefore ? result : "", { ids: [id], undo: undoOf(payload) });
     } finally {
       inFlight.delete(id);
       done.removeAttribute("aria-busy");

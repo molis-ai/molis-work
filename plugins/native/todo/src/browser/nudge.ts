@@ -3,7 +3,7 @@ import { dateArg, escapeHtml, icon, listArg, renderButton, renderSelect } from "
 import type { TodoWaitingPerson } from "../contract.js";
 import type { TodoNudgeDraft, TodoNudged } from "../nudge.js";
 import { isMailAddress } from "../shared.js";
-import { isoDay, readTodoPages, type TodoPage, type TodoRow } from "./page.js";
+import { isoDay, readTodoPages, showAfterChange, type TodoPage, type TodoRow } from "./page.js";
 
 const uiText = globalThis.t;
 
@@ -28,7 +28,7 @@ const FOLLOW_NAMES: Record<string, string> = { "1": "todo.nudge.follow-tomorrow"
 
 /** One letter to one person about everything they are waited on for. It is drafted for the person, who may start typing at once. */
 export function installNudge(page: TodoPage): void {
-  const { host, state } = page, letters = new Map<string, Letter>();
+  const { host } = page, letters = new Map<string, Letter>();
   const draftAction = { capability_id: "todo.nudge.draft" };
   page.openNudge = async (person: TodoWaitingPerson) => {
     if (letters.get(person.key)?.sending) { page.showNote(uiText.text("todo.note.letter-on-its-way", { who: person.who })); return; }
@@ -142,20 +142,12 @@ export function installNudge(page: TodoPage): void {
         }
         letters.delete(person.key);
         if (!signal.aborted) page.closeSide(true);
-        // A failed refresh does not undo the record or call for another send.
-        try {
-          await page.load();
-          if (state.selected && ids.includes(state.selected.id)) await page.openDetail(state.selected.id, true);
-        } catch (failure) {
-          if (!isAbort(failure)) page.showFailure(failure);
-          return;
-        }
-        if (!payload.batch_id) { page.showNote(uiText.text("todo.note.no-longer-waiting")); return; }
         const recorded = new Set(payload.items.map(item => item.id));
         const skipped = selected.filter(item => !recorded.has(item.id));
-        const result = skipped.length ? uiText.text("todo.note.nudged-some", { count: recorded.size, skipped: listArg(skipped.map(item => item.title)) })
+        const result = !payload.batch_id ? uiText.text("todo.note.no-longer-waiting")
+          : skipped.length ? uiText.text("todo.note.nudged-some", { count: recorded.size, skipped: listArg(skipped.map(item => item.title)) })
           : uiText.text("todo.note.nudged", { who: person.who });
-        page.showNote(result, { undo: { batch_id: payload.batch_id } });
+        await showAfterChange(page, result, { ids, undo: payload.batch_id ? { batch_id: payload.batch_id } : null });
       };
       $<HTMLSelectElement>("[data-nudge-follow]").addEventListener("change", event => { const { value } = event.target as HTMLSelectElement; letter.follow = value ? Number(value) : null; }, { signal });
       sent.addEventListener("click", () => void record(), { signal });

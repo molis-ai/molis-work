@@ -177,7 +177,7 @@
     "todo.note.archived": "已归档",
     "todo.note.changed-elsewhere": "该待办在其他位置有修改。你的输入仍保留在页面中，保存时会自动合并标题和备注的文字改动。",
     "todo.note.batch-archive": "已归档 {count} 项",
-    "todo.note.batch-refresh-failed": "{result}。页面未能刷新，请重新打开「待办」查看。",
+    "todo.note.batch-refresh-failed": "{result} · 页面未能刷新，请重新打开「待办」查看。",
     "todo.note.batch-unchanged": "所选待办均无变化。",
     "todo.note.batch-done": "已完成 {count} 项",
     "todo.note.batch-shift": "已将 {count} 项的计划日期或截止日期推迟 1 天",

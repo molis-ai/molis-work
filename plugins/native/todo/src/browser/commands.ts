@@ -1,7 +1,7 @@
 import { isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type { TodoBatch } from "../contract.js";
 import { laterOptions } from "./list-rows.js";
-import { arrive, closeMenu, undoOf, type ApplyPayload, type CandidateDecision, type ItemPayload, type RevertPayload, type TodoPage } from "./page.js";
+import { arrive, closeMenu, showAfterChange, undoOf, type ApplyPayload, type CandidateDecision, type ItemPayload, type RevertPayload, type TodoPage } from "./page.js";
 import { applyLabel, choiceFor, choiceKey, keptDecisions, showAppliedBatch } from "./review.js";
 
 const uiText = globalThis.t;
@@ -60,10 +60,7 @@ const listControls: Command = async (page, button) => {
     const target = state.undo;
     state.undo = null; el.undoButton.hidden = true; page.showNote("");
     const payload = await page.request<RevertPayload>("POST", "/revert", target);
-    await page.load();
-    if (state.selected && payload.removed_ids.includes(state.selected.id)) await page.closeDetail();
-    else if (state.selected) await page.openDetail(state.selected.id, true);
-    page.showNote(uiText.text("todo.note.undone"));
+    await showAfterChange(page, uiText.text("todo.note.undone"), { ids: payload.items.map(item => item.id), removed: payload.removed_ids });
     return true;
   }
   if (button.matches("[data-todo-done]")) { await page.completeRow(data.todoDone ?? ""); return true; }
@@ -86,8 +83,7 @@ const reviewControls: Command = async (page, button) => {
   if (!batch) return false;
   if (data.todoCloseBatch) {
     await page.request("POST", `/organize/${encodeURIComponent(batch.batch_id)}/close`, {});
-    await page.load();
-    page.showNote(uiText.text("todo.note.put-away", { title: batch.title || uiText.text("todo.batch.default-title", { count: batch.materials.length }) }));
+    await showAfterChange(page, uiText.text("todo.note.put-away", { title: batch.title || uiText.text("todo.batch.default-title", { count: batch.materials.length }) }));
     return true;
   }
   if (data.todoIgnoreRest) {
@@ -113,9 +109,8 @@ const reminderControls: Command = async (page, button) => {
   const remindAt = data.todoReminderLater ? laterOptions().find(([key]) => key === data.todoReminderAt)?.[2].toISOString() ?? null : null;
   if (data.todoReminderLater) { closeMenu(button); if (!remindAt) { page.renderReminders(); return true; } }
   const payload = await page.post<ItemPayload>(item, "", { remind_at: remindAt });
-  await page.load();
-  if (state.selected?.id === item.id) await page.openDetail(item.id, true);
-  page.showNote(remindAt ? uiText.text("todo.note.remind-again", { time: page.timeLabel(remindAt), title: item.title }) : uiText.text("todo.note.remind-off", { title: item.title }), { undo: undoOf(payload) });
+  const result = remindAt ? uiText.text("todo.note.remind-again", { time: page.timeLabel(remindAt), title: item.title }) : uiText.text("todo.note.remind-off", { title: item.title });
+  await showAfterChange(page, result, { ids: [item.id], undo: undoOf(payload) });
   return true;
 };
 
@@ -154,9 +149,8 @@ const editorControls: Command = async (page, button) => {
   if (button.matches("[data-todo-history-more]")) { await page.moreHistory(); return true; }
   if (button.matches("[data-todo-revert]")) {
     const payload = await page.request<RevertPayload>("POST", "/revert", { change_id: data.todoRevert });
-    await page.load();
-    if (payload.removed_ids.includes(current.id)) { await page.closeDetail(); page.showNote(uiText.text("todo.note.create-undone")); }
-    else { await page.openDetail(current.id); page.showNote(uiText.text("todo.note.undone")); }
+    const result = payload.removed_ids.includes(current.id) ? uiText.text("todo.note.create-undone") : uiText.text("todo.note.undone");
+    await showAfterChange(page, result, { ids: [current.id], removed: payload.removed_ids });
     return true;
   }
   if (button.matches("[data-todo-link-pick]")) {
@@ -170,9 +164,8 @@ const editorControls: Command = async (page, button) => {
   if (button.matches("[data-todo-archive]")) {
     closeMenu(button);
     const payload = await page.post<ItemPayload>(current, "/archive", { archived: !current.archived_at });
-    await page.load();
-    await page.openDetail(payload.item.id);
-    page.showNote(payload.item.archived_at ? uiText.text("todo.note.archived") : uiText.text("todo.note.restored"), { undo: undoOf(payload) });
+    const result = payload.item.archived_at ? uiText.text("todo.note.archived") : uiText.text("todo.note.restored");
+    await showAfterChange(page, result, { ids: [current.id], undo: undoOf(payload) });
     return true;
   }
   if (button.matches("[data-todo-reload],[data-todo-reload-here]")) {
@@ -203,8 +196,7 @@ const editorControls: Command = async (page, button) => {
       state.dirtyKeys = new Set();
       await page.closeDetail();
     }
-    await page.load();
-    page.showNote(uiText.text("todo.note.deleted", { title }));
+    await showAfterChange(page, uiText.text("todo.note.deleted", { title }));
     return true;
   }
   return false;

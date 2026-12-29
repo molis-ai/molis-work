@@ -80,7 +80,7 @@ test("Todo status history and notifications use the actor, title and status in t
     const node = () => ({ textContent: "", append() {}, replaceChildren() {}, addEventListener() {}, querySelector: () => null });
     const summary = node(), notes: string[] = [];
     const page = {
-      el: { workspace: node(), rowsEl: node() }, field: node, $: (selector: string) => selector === "[data-todo-history-summary]" ? summary : node(),
+      host: { scope: { alive: true } }, el: { workspace: node(), rowsEl: node() }, field: node, $: (selector: string) => selector === "[data-todo-history-summary]" ? summary : node(),
       setStatus: async (_id: string, _status: string) => assert.fail("detail handler was not installed"),
       state: { history: { items: [{ kind: "status", actor: "user", after: { status: "doing" }, at: "now" }] } },
       request: async () => ({ item: { title } }), load: async () => {}, showNote: (text: string) => notes.push(text),
@@ -457,7 +457,7 @@ test("Todo browser client guards AbortError, cleans up scope listeners/timers, e
     root: bench, pluginId: "todo", projectId: () => "proj-1", projectTitle: () => "Proj",
     route: (p: string) => p, pluginRoute: (p: string) => p, readRefusal: () => null,
     confirmBox: async () => true, surfaceFor: () => null, invokeAction: async () => ({}),
-    scope: { signal: controller.signal, own: (fn: () => void) => cleanups.push(fn) },
+    scope: { alive: true, signal: controller.signal, own: (fn: () => void) => cleanups.push(fn) },
     onRefresh: () => () => {}, onOpenRecord: () => () => {},
   };
   const page = todoBrowser.todoPage(host, bench);
@@ -535,7 +535,6 @@ test("Todo browser client guards AbortError, cleans up scope listeners/timers, e
     "window beforeunload listener must bind with host.scope.signal");
 
   // The write succeeded. A later read failure must neither encourage a duplicate submission nor take Undo away.
-  Object.assign(host.scope, { alive: true });
   page.load = async () => { throw realError; };
   page.request = async () => ({ item: { id: "new", title: "Check", status: "open" }, change_id: "change" });
   el.quickInput.value = "Check";
@@ -546,6 +545,51 @@ test("Todo browser client guards AbortError, cleans up scope listeners/timers, e
   assert.equal((state.undo as { change_id: string }).change_id, "change");
   assert.equal((state.noteView as { id: string }).id, "new");
   assert.equal(shownFailures.length, 1);
+
+  // Single-item success survives read failures, including an Undo whose own refresh fails.
+  const writes: string[] = [];
+  page.request = async (method: string, path: string, body: { change_id?: string }) => {
+    writes.push([method, path, body.change_id].join(" "));
+    return path === "/revert" ? { items: [{ id: "new" }], removed_ids: [] }
+      : { item: { id: "new", title: "Check", status: "done" }, change_id: "finish" };
+  };
+  const finish = new NodeStub();
+  finish.dataset.todoReminderDone = "new";
+  state.reminders = [{ item: { id: "new" } }];
+  await todoBrowser.runCommand(page, finish);
+  const completed = word("todo.note.completed", { title: "Check" });
+  assert.equal(el.noteText.textContent, word("todo.note.batch-refresh-failed", { result: completed }));
+  assert.equal(el.undoButton.hidden, false);
+  assert.equal((state.undo as { change_id: string }).change_id, "finish");
+  const undo = new NodeStub();
+  undo.matchedSelectors.add("[data-todo-undo]");
+  await todoBrowser.runCommand(page, undo);
+  await todoBrowser.runCommand(page, undo);
+  assert.deepEqual(writes, ["POST /items/new/status ", "POST /revert finish"]);
+  assert.equal(el.noteText.textContent, word("todo.note.batch-refresh-failed", { result: word("todo.note.undone") }));
+  assert.equal(el.undoButton.hidden, true);
+  assert.equal(state.undo, null);
+  assert.equal(shownFailures.length, 1);
+
+  // An earlier archive's refresh must not replace a newer note or return to its editor.
+  const archive = new NodeStub();
+  archive.matchedSelectors.add("[data-todo-archive]");
+  const reading = Promise.withResolvers<void>(), refresh = Promise.withResolvers<void>();
+  state.selected = { id: "a", title: "A" };
+  page.post = async () => ({ item: { id: "a", archived_at: "2026-01-01" }, change_id: "archive" });
+  page.load = () => { reading.resolve(); return refresh.promise; };
+  const archiving = todoBrowser.runCommand(page, archive);
+  await reading.promise;
+  state.selected = { id: "b", title: "B" };
+  const newer = { change_id: "newer" };
+  (page.showNote as (text: string, options: unknown) => void)("Newer", { undo: newer });
+  refresh.reject(realError);
+  await archiving;
+  assert.equal((state.selected as { id: string }).id, "b");
+  assert.equal(el.noteText.textContent, "Newer");
+  assert.equal(state.undo, newer);
+  assert.equal(shownFailures.length, 1);
+  state.selected = null;
 
   // Opening a different item during confirmation cannot make that item the target of the deletion.
   let deleted = "";
@@ -756,6 +800,18 @@ test("P2-5 Todo completeRow/stepOut guard host.scope.alive across pause/waitForM
   };
 
   const drain = async () => { for (let i = 0; i < 8; i += 1) await new Promise<void>(resolve => setImmediate(resolve)); };
+
+  {
+    const s = setup({ still: true });
+    let undo: { change_id?: string } | undefined;
+    s.page.openDetail = async () => { throw new Error("Cannot read detail"); };
+    s.page.showNote = (text: string, options: { undo?: { change_id: string } }) => { s.notes.push(text); undo = options.undo; };
+    await (s.page.completeRow as (id: string) => Promise<void>)("t1");
+    assert.equal(undo?.change_id, "c1");
+    assert.deepEqual(s.notes, [word("todo.note.batch-refresh-failed", { result: word("todo.note.completed", { title: "Task 1" }) })]);
+    assert.deepEqual(s.failures, []);
+    assert.equal(s.loads(), 1);
+  }
 
   for (const status of ["waiting", "doing", "cancelled"]) {
     const s = setup({ still: true });

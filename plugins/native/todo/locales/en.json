@@ -177,7 +177,7 @@
     "todo.note.archived": "Archived",
     "todo.note.changed-elsewhere": "This to-do was updated elsewhere. Your input is still here; saving will merge text edits to the title and notes.",
     "todo.note.batch-archive": "Archived {count}",
-    "todo.note.batch-refresh-failed": "{result}. The page didn’t refresh. Reopen Todo to see the latest changes.",
+    "todo.note.batch-refresh-failed": "{result} · The page didn’t refresh. Reopen Todo to see the latest changes.",
     "todo.note.batch-unchanged": "None of the selected to-dos changed.",
     "todo.note.batch-done": "Completed {count}",
     "todo.note.batch-shift": {

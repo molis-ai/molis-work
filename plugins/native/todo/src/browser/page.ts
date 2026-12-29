@@ -43,7 +43,7 @@ export interface TodoElements {
 export interface TodoState {
   view: string; query: string; items: TodoRow[]; people: Map<string, TodoWaitingPerson>; closed: { items: readonly TodoRow[]; more: boolean } | null; counts: Record<string, number>; today: string; listSeq: number; listCursor: string | null; listTotal: number;
   selected: TodoItem | null; works: AssistantWork[]; history: Page<TodoChange>; backlinks: Backlink[]; linkPool: TodoRow[]; related: DetailPayload["related"];
-  picked: Set<string>; undo: UndoTarget | null; noteView: NoteView | null; noteTimer: number; saveTimer: number; saving: Promise<void> | null; dirtyKeys: Set<string>;
+  picked: Set<string>; pendingNote?: symbol; undo: UndoTarget | null; noteView: NoteView | null; noteTimer: number; saveTimer: number; saving: Promise<void> | null; dirtyKeys: Set<string>;
   read: { revision: number; title: string; notes: string } | null; busy: boolean; quickAttempt: { fingerprint: string; request_id: string } | null;
   dropped: Set<string>; quickRead: { text: string; read: TodoQuickRead } | null; detailTicket: number; reminders: ReminderEntry[];
   reminderSeq: number; batchSeq: number; batches: TodoBatch[]; focusBatch: string; choices: Map<string, CandidateChoice>; linkRelation: string;
@@ -124,6 +124,28 @@ export const completedNote = ({ item, next }: ItemPayload): string => {
 };
 export const undoOf = (payload: ItemPayload): UndoTarget | null => (payload.change_id ? { change_id: payload.change_id } : null);
 
+/** The write is already confirmed. A read failure can change its message, never its result or its undo target. */
+export async function showAfterChange(page: TodoPage, result: string, options: {
+  ids?: readonly string[]; removed?: readonly string[]; undo?: UndoTarget | null;
+} = {}): Promise<void> {
+  const { state, host } = page;
+  if (!host.scope.alive) return;
+  const note = Symbol(), selected = state.selected?.id, ticket = state.detailTicket;
+  state.pendingNote = note;
+  let failed = false;
+  try { await page.load(); } catch { failed = true; }
+  if (!host.scope.alive) return;
+  if (selected && state.selected?.id === selected && state.detailTicket === ticket) {
+    try {
+      if (options.removed?.includes(selected)) await page.closeDetail();
+      else if (options.ids?.includes(selected)) await page.openDetail(selected, true);
+    } catch { failed = true; }
+  }
+  if (host.scope.alive && state.pendingNote === note && result) {
+    page.showNote(failed ? uiText.text("todo.note.batch-refresh-failed", { result }) : result, { undo: options.undo ?? null });
+  }
+}
+
 /** Requests to Todo's routes. Every write that answers with todos tells `changed` about each of them. */
 function todoRequest(host: TodoClientHost, changed: (item: TodoItem) => void): TodoRequest {
   const request = pluginRequest(host, { readRefusal: true, scope: host.scope, fallback: () => uiText.text("todo.error.request") });
@@ -182,6 +204,7 @@ export function todoPage(host: TodoClientHost, bench: HTMLElement): TodoPage {
   const timeLabel = (iso: string) => { const at = new Date(iso); return `${dayLabel(isoDay(at))} ${pad(at.getHours())}:${pad(at.getMinutes())}`; };
   const showNote = (text: string, options: NoteOptions = {}) => {
     if (options.failure && isAbort(options.failure.error)) return;
+    delete state.pendingNote;
     clearTimeout(state.noteTimer);
     state.noteTimer = 0;
     el.note.hidden = !text;

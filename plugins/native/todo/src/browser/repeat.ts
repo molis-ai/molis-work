@@ -4,7 +4,7 @@ import { mountRecurrenceEditor } from "@molis-ai/molis-work-plugin-sdk/recurrenc
 import { recurrenceTimingText, renderButton } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { TodoItem } from "../contract.js";
 import { repeatPlan } from "../shared.js";
-import { civil, isoDay, undoOf, type ItemPayload, type TodoPage } from "./page.js";
+import { civil, isoDay, showAfterChange, undoOf, type ItemPayload, type TodoPage } from "./page.js";
 
 const uiText = globalThis.t;
 
@@ -40,10 +40,9 @@ export function installRepeat(page: TodoPage): void {
         try {
           const payload = await page.post<ItemPayload>(item, "", { repeat });
           if (!signal.aborted) page.closeSide(true);
-          await page.load();
-          if (state.selected?.id === item.id) await page.openDetail(item.id, true);
           const saved = payload.item.repeat;
-          page.showNote(saved ? uiText.text("todo.note.repeats", { rule: recurrenceTimingText({ rule: saved.rule }) }) : uiText.text("todo.note.repeat-stopped"), { undo: undoOf(payload) });
+          const result = saved ? uiText.text("todo.note.repeats", { rule: recurrenceTimingText({ rule: saved.rule }) }) : uiText.text("todo.note.repeat-stopped");
+          await showAfterChange(page, result, { ids: [item.id], undo: undoOf(payload) });
         } catch (failure) {
           if (isAbort(failure)) return;
           if (signal.aborted) { page.showFailure(failure); return; }

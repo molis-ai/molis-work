@@ -4,7 +4,7 @@ import { renderNote } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { TodoItem } from "../contract.js";
 import { isMailAddress, showsText } from "../shared.js";
 import { STATUS_RINGS, dateOf, installWorks, paintDraft, renderHistory, renderLinks, renderSources, renderWorks, sourceTitleOf, todayOf } from "./detail-panels.js";
-import { arrive, civil, completedNote, fitArea, fromLocalInput, isoDay, make, monthDay, toLocalInput, undoOf, weekday, type DetailPayload, type ItemPayload, type ListPayload, type TodoPage } from "./page.js";
+import { arrive, civil, completedNote, fitArea, fromLocalInput, isoDay, make, monthDay, showAfterChange, toLocalInput, undoOf, weekday, type DetailPayload, type ItemPayload, type ListPayload, type TodoPage } from "./page.js";
 
 const uiText = globalThis.t;
 
@@ -475,10 +475,10 @@ export function installDetail(page: TodoPage): void {
   };
   page.setStatus = async (id, status) => {
     const payload = await page.request<ItemPayload>("POST", `/items/${encodeURIComponent(id)}/status`, { status });
-    await page.load();
-    if (state.selected?.id === id) await page.openDetail(id, true);
     const titleText = payload.item.title;
-    page.showNote(status === "done" ? completedNote(payload) : status === "open" ? uiText.text("todo.note.reopened", { title: titleText }) : uiText.text("todo.note.status-now", { title: titleText, status: page.statusName(status) }), { undo: undoOf(payload) });
+    const result = status === "done" ? completedNote(payload) : status === "open" ? uiText.text("todo.note.reopened", { title: titleText }) : uiText.text("todo.note.status-now", { title: titleText, status: page.statusName(status) });
+    await showAfterChange(page, result, { ids: [id], undo: undoOf(payload) });
+    if (!page.host.scope.alive) return;
     if (state.selected?.id === id) {
       if (status === "waiting") page.field("waiting.who").focus();
       if (status === "done") arrive(page.$<HTMLElement>('[data-todo-pop-open="status"]'));

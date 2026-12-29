@@ -19,9 +19,9 @@ import { searchActions, type SearchQueryResponse } from "@molis-ai/molis-work-co
 import type { ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import { homeSqlitePath } from "@molis-ai/molis-work-storage";
 import { molisWorkActionToolName } from "@molis-ai/molis-work-app-mcp";
-import { assistantRoundActions } from "../apps/local-host/dist/assistant/assistant-round-actions.js";
-import { actionKey } from "../apps/local-host/dist/change-undos.js";
-import type { StoredWork } from "../apps/local-host/dist/assistant/assistant-store.js";
+import { assistantRoundActions } from "../horizontal/assistant/dist/assistant-round-actions.js";
+import { actionKey } from "../horizontal/assistant/dist/change-undos.js";
+import type { StoredWork } from "../horizontal/assistant/dist/assistant-store.js";
 import { SUBJECT_CONTEXT_TYPE, SUBJECT_REFERENCE_TYPE, type ActionSubjectContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { serveTestHost } from "./fixtures/test-home.js";
 

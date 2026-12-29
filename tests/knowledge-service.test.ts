@@ -93,6 +93,21 @@ test("PMAT-45 headings on CRLF lines keep no carriage return; text with Chinese 
   assert.deepEqual(outlineOf("# 标题\n一、列表一\n二、列表二").map(section => section.title), ["标题"], "Markdown headings win when the text has them");
 });
 
+test("text without Markdown headings is also cut at English and digit-numbered titles, never at lists, contents or figures", () => {
+  const titles = (...lines: string[]) => outlineOf(lines.join("\n")).map(section => [section.title, section.level]);
+  assert.deepEqual(titles("Services Agreement", "ARTICLE I. Scope", "The parties agree.", "Section 1. Services", "Work is described here.",
+    "Article 2: Fees", "Article 2 covers what is paid.", "Section 1 is quoted from the draft"),
+    [["Services Agreement", 0], ["ARTICLE I. Scope", 2], ["Section 1. Services", 3], ["Article 2: Fees", 2]]);
+  assert.deepEqual(titles("1. Introduction", "2. Results", "3. Limits", "", "1. Introduction", "Why we looked.", "2. Results", "2.1 Sales", "Up a little.",
+    "3.5 Million users came", "- one", "2.2 Cost", "Flat.", "Steps:", "1. Open it", "2. Close it", "Then rest.", "3. Limits", "Few."),
+    [["1. Introduction", 0], ["1. Introduction", 1], ["2. Results", 1], ["2.1 Sales", 2], ["2.2 Cost", 2], ["3. Limits", 1]]);
+  assert.deepEqual(titles("1、背景", "说明一下。", "2、做法", "2.1 范围", "只做一半。", "共 3 处", "3.5 万人用过", "3、结果", "还行。"),
+    [["1、背景", 1], ["2、做法", 1], ["2.1 范围", 2], ["3、结果", 1]]);
+  for (const list of [["Buy:", "1. Milk", "2. Bread", "Thanks"], ["1. First we open the box.", "It is heavy.", "2. Then we close it.", "Done."], ["3 Apples", "x", "4 Pears", "y"]]) {
+    assert.deepEqual(outlineOf(list.join("\n")).map(section => section.anchor), ["p1"], list[0]);
+  }
+});
+
 test("PMAT-45 grep shows a long line around its match, not only its first 400 characters", () => {
   const line = "前".repeat(1_000) + "口令是 MW-0042" + "后".repeat(1_000);
   const [hit] = grepLines(line, ["mw-0042"], 0, 5).hits;

@@ -92,6 +92,14 @@ test("122-3 the personal space: other projects are chosen at the front of the pa
     assert.match((await said(".mt-away")).join(), /已加入 .*更改/);
     assert.equal(await evaluate(inColumn), true);
     await shot("away-4-line");
+    await click("[data-bar-menu=projects]");
+    await waitFor("document.querySelector('[data-ml-path] [data-stop=now] .mt-title')?.textContent === '更新入场指引'");
+    assert.deepEqual(await said("[data-ml-path] [data-stop=next] :is([data-mt-text],.mt-of)"), ["确认屋顶报价", "船库改建"]);
+    assert.deepEqual(await said("[data-ml-path] [data-stop=ahead] .mt-of"), [own]);
+    assert.equal(await evaluate("document.querySelectorAll('[data-ml-path] [data-stop=now] :is([data-mt-menu],[data-mt-off],[data-mt-done])').length"), 0);
+    await shot("away-menu");
+    await key("Escape");
+    await waitFor("document.querySelector('[data-project-panel]').hidden");
     await click(`${FACE} [data-mt-pass]`);
     await waitFor(`${NOW} === '确认屋顶报价'`);
     assert.deepEqual(await said(`${FACE} [data-stop=next] [data-mt-text]`), ["更新入场指引"], "gone past here, it is behind, and still there");

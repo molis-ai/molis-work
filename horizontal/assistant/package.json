@@ -1,0 +1,45 @@
+{
+  "name": "@molis-ai/molis-work-service-assistant",
+  "version": "0.0.0",
+  "private": true,
+  "description": "The Assistant: the person's conversations with it, the work it does and hands out, and what each round is given and told.",
+  "type": "module",
+  "license": "SEE LICENSE IN LICENSE",
+  "engines": {
+    "node": ">=24"
+  },
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": [
+    "prompts",
+    "dist",
+    "README.md"
+  ],
+  "scripts": {
+    "clean": "node -e \"require('node:fs').rmSync('dist',{recursive:true,force:true})\"",
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "dependencies": {
+    "@molis-ai/molis-work-contracts": "workspace:*",
+    "@molis-ai/molis-work-host-base": "workspace:*",
+    "@molis-ai/molis-work-kernel": "workspace:*",
+    "@molis-ai/molis-work-plugin-runtime": "workspace:*",
+    "@molis-ai/molis-work-plugin-sdk": "workspace:*",
+    "@molis-ai/molis-work-service-agent-host": "workspace:*",
+    "@molis-ai/molis-work-service-attention": "workspace:*",
+    "@molis-ai/molis-work-service-connectors": "workspace:*",
+    "@molis-ai/molis-work-service-materials": "workspace:*",
+    "@molis-ai/molis-work-service-memory": "workspace:*",
+    "@molis-ai/molis-work-service-notifications": "workspace:*",
+    "@molis-ai/molis-work-service-permissions": "workspace:*",
+    "@molis-ai/molis-work-service-prompts": "workspace:*",
+    "@molis-ai/molis-work-storage": "workspace:*",
+    "@xterm/xterm": "^6.0.0"
+  }
+}

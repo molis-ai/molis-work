@@ -5,12 +5,13 @@ import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { MolisWorkProjectCatalog } from "@molis-ai/molis-work-app-local-host";
-import { addProjectPlugin, createProject } from "@molis-ai/molis-work-test-kit/local-host-http";
+import { addProjectPlugin, createProject, projectPluginRevision } from "@molis-ai/molis-work-test-kit/local-host-http";
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { PROJECT_ARRIVAL_RELATIVE_PATH } from "../apps/local-host/dist/project-arrival.js";
 import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
 import { pageText } from "./fixtures/page-text.js";
 import { aimAt } from "./fixtures/assistant-send-journey.js";
+import { selectMatter } from "./fixtures/workbench-bar.js";
 
 const chrome = sharedGoalChrome();
 import { assertLayoutClean } from "./fixtures/layout-audit.js";
@@ -360,6 +361,72 @@ test("going down the names asks the Host for nothing: each brings its line with 
   assert.ok(burst.back.includes(FRONT), "and back at the first, its own again");
   await new Promise(resolve => setTimeout(resolve, 400));
   assert.deepEqual(await evaluate<string[]>("window.__asked.filter(url => url.includes('/api/projects/'))"), []);
+});
+
+test("an exact plugin name focuses Add without changing the project until that button is activated", { timeout: 90_000 }, async t => {
+  const browser = await openChooser(t);
+  if (!browser) return;
+  const { web, others, open, click, waitFor, command, sessionId, press, evaluate } = browser;
+  const project = others[1]!, todo = builtinPluginUuid("todo");
+  await addProjectPlugin(web, project, builtinPluginUuid("lingguang"));
+  const before = await projectPluginRevision(web, project);
+  await open(`/projects/${project}/?openPlugin=home`);
+  await browser.surfaceReady("home");
+  await click("[data-bar-menu=plugins]");
+  await waitFor("document.activeElement.matches('[data-plugin-find]')");
+  await command("Input.insertText", { text: "待办" }, sessionId);
+  const add = `[data-plugin-toggle="${todo}"][data-state=available]`;
+  // A native button activates on a typed Enter, not a raw keydown alone.
+  const enter = async () => {
+    const key = { key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 };
+    await command("Input.dispatchKeyEvent", { type: "keyDown", ...key, text: "\r" }, sessionId);
+    await command("Input.dispatchKeyEvent", { type: "keyUp", ...key }, sessionId);
+  };
+  await enter();
+  assert.equal(await evaluate(`document.activeElement.matches('${add}')`), true);
+  await press("ArrowUp");
+  await waitFor("document.activeElement.matches('[data-plugin-find]')");
+  await press("ArrowDown");
+  assert.equal(await evaluate(`document.activeElement.matches('${add}')`), true);
+  assert.equal(await projectPluginRevision(web, project), before);
+  await enter();
+  await waitFor(`document.querySelector('[data-plugin-toggle="${todo}"][data-state=added]')`);
+  assert.notEqual(await projectPluginRevision(web, project), before);
+});
+
+test("personal results and exact plugin names keep the active keyboard choice in scope", { timeout: 90_000 }, async t => {
+  const browser = await openChooser(t);
+  if (!browser) return;
+  const { web, projectId, open, press, click, waitFor, evaluate, command, sessionId } = browser;
+  const title = "确认东门开放时间";
+  const { item } = await web.post<{ item: { item_id: string } }>(`/projects/${projectId}/api/mainline/items/create`, { name: title });
+  await open(`/projects/${projectId}/?openPlugin=home`);
+  await browser.surfaceReady("home");
+  await selectMatter(browser, item.item_id, title);
+  const currentTitle = "document.querySelector('.mt-face [data-stop=now] .mt-title')";
+  await waitFor(`${currentTitle}?.checkVisibility() && ${currentTitle}.textContent === ${JSON.stringify(title)}`);
+  await press("k", 4);
+  await waitFor("document.activeElement.matches('[data-global-search]')");
+  await command("Input.insertText", { text: "东门" }, sessionId);
+  const found = `document.querySelector('[data-global-search-results]').innerText.includes(${JSON.stringify(title)})`;
+  await click("[data-global-search-scope-option=project]");
+  await waitFor(found);
+  await click("[data-global-search-scope-option=personal]");
+  await waitFor("document.querySelector('[data-global-search-widen]')");
+  assert.equal(await evaluate(found), false);
+  await press("Escape");
+  await click("[data-bar-menu=plugins]");
+  await waitFor("document.activeElement.matches('[data-plugin-find]')");
+  const order = "Array.from(document.querySelectorAll('[data-plugin-tile]'), tile => tile.dataset.pluginTile)";
+  const before = await evaluate<string[]>(order);
+  await command("Input.insertText", { text: "待办" }, sessionId);
+  await press("ArrowDown");
+  const todo = builtinPluginUuid("todo");
+  assert.equal(await evaluate("document.activeElement.closest('[data-plugin-tile]')?.dataset.pluginTile"), todo);
+  await press("ArrowUp");
+  await press("Enter");
+  await browser.surfaceReady(todo);
+  assert.deepEqual(await evaluate(order), before, "the search does not repin plugins");
 });
 
 test("BCS-01 BCS-02 BCS-03: ⌘K and 找 open the one search: projects first, then what is in them; nothing found offers a new project of that name", { timeout: 120_000 }, async t => {

@@ -73,7 +73,7 @@ function renderDiffStage(root: HTMLElement, pluginId: string): void {
   root.dataset.companion = pluginId;
   mountPluginStage(root, { dataset: "coding-companion", label: uiText.text("diff.directory.name"),
     body: `<div class="plugin-stage-list" data-companion-list data-stage-measure="wide">${renderPageHead({ directory: true, title: uiText.text("diff.directory.name"), more: { id: "diff-page-more", help: true }, actions: `<div class="mw-toggle-group" data-slot="toggle-group" role="group" aria-label="${uiText("diff.source.label")}" data-diff-sources hidden></div>
-      ${renderButton({ label: uiText.text("diff.stage.open-materials"), icon: "file", variant: "ghost", size: "md", attrs: { "data-companion-open": "materials" } })}
+      ${renderButton({ label: uiText.text("diff.stage.open-materials"), icon: "file", variant: "primary", size: "md", attrs: { "data-companion-open": "materials" } })}
       ${renderButton({ label: uiText.text("diff.stage.refresh"), icon: "refresh", iconOnly: true, variant: "ghost", size: "md", attrs: { "data-companion-refresh": true, title: uiText.text("diff.stage.refresh") } })}` })}<p data-companion-status role="status"></p><div data-companion-content></div></div>` });
 }
 
@@ -85,8 +85,6 @@ const renderSources = (ready: readonly DiffInputGroup[], current: DiffInputGroup
 const renderTools = (): string => `<div class="mw-toggle-group" data-slot="toggle-group" role="group" aria-label="${uiText("diff.layout.label")}" data-diff-layouts>
   <button class="mw-toggle" type="button" data-diff-layout="unified">${uiText("diff.layout.unified")}</button><button class="mw-toggle" type="button" data-diff-layout="split">${uiText("diff.layout.split")}</button></div>
   ${renderButton({ label: uiText.text("diff.copy.action"), icon: "copy", variant: "ghost", size: "md", attrs: { "data-diff-copy": true, title: uiText.text("diff.copy.hint") } })}`;
-
-const renderOpenMaterials = (): string => `<button class="mw-btn mw-btn--primary" type="button" data-companion-open="materials">${icon("file")}<span>${uiText("diff.stage.open-materials")}</span></button>`;
 
 /**
  * Diff's page: the comparison of the change being looked at, drawn from its saved data. It is read when the page is shown, when
@@ -132,8 +130,7 @@ export function diffPage(host: Host): void {
       if (Number(button.dataset.changeIndex) === shown?.index) button.setAttribute("aria-current", "true");
     });
     opened.forEach(fold => revealDiffFold(body.querySelector(".mw-diff-rows"), fold));
-    const bar = body.querySelector(".mw-diff-sides"), empty = waitingForSnapshots(shown.view) ? body.querySelector(".mw-empty") : null;
-    empty?.insertAdjacentHTML("beforeend", renderOpenMaterials());
+    const bar = body.querySelector(".mw-diff-sides");
     if (!bar || shown.view.phase !== "ready") return;
     if (!tools) {
       tools = document.createElement("div");

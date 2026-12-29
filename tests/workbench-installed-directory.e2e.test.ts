@@ -200,7 +200,7 @@ test("an open workbench follows a non-bundled plugin's navigation, links, rows a
       });
       const toast = "document.querySelector('.mw-toast.is-visible')";
       assert.equal(await child.evaluate(toast + ".querySelector('[data-molis-call-id]').dataset.molisCallId"), refusal.call_id);
-      assert.equal(await child.evaluate(toast + ".querySelector('[data-molis-failure-step]').getAttribute('href')"), "/settings/connectors");
+      assert.equal(await child.evaluate(toast + ".querySelector('[data-molis-failure-step]').getAttribute('href')"), "/settings/connections");
     } finally {
       unlisten();
       await page.command("Fetch.disable");

@@ -53,7 +53,7 @@
 <a id="shared-intelligent-ui-capability"></a>
 ### 如何提供和使用跨入口的智能 UI
 
-S01、S11 和 S12 的[扩展需求](../../intelligent-surfaces/spec.md#shared-intelligent-ui)由 [121-4A](batches/121.md#batch-121-item-4a) 交付。创作台按实际可用能力生成声明。现有 SDK 图表可用于插件自己的页面，跨入口注册和智能排版在交付前标为规划中。
+S01、S11 和 S12 的[扩展需求](../../intelligent-surfaces/spec.md#shared-intelligent-ui)由 [121-4A](batches/121.md#batch-121-item-4a) 交付。创作台按实际可用能力生成声明。数字、图表和图片已能用 `presentation.blocks` 声明一次，由平台读取和画出（121-3，[写法](../../../skills/molis-plugin-dev/ui.md#figures-charts-and-pictures-on-other-pages)）。把它们用到简报、对话和别的插件，以及智能排版，在交付前标为规划中。
 
 - 提供方声明组件、可绑定的字段和来源、适用位置、展示方式与注册动作。接收方声明可挂载的位置和形态。两者可以分别接入。生成的插件和手写插件共用校验与最小样例。
 - 作者能在组件板试数据、看不同宽度下的展示、核对点击后的回执。用一份声明在项目首页、Work Brief、助理对话和另一插件实走，不能要求作者给四处各写一张卡。

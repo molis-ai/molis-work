@@ -13,7 +13,7 @@ import type { codingTimelineWords } from "./timeline-words.js";
  */
 
 /** One tool call, sub-agent or thought of a round, as the run projection records it. */
-export interface RoundStep extends Pick<AgentToolActivity, "call_id" | "settled" | "name" | "target" | "activity_kind" | "capability" | "surface" | "read_material_id" | "output" | "output_truncated" | "output_hidden_lines"
+export interface RoundStep extends Pick<AgentToolActivity, "call_id" | "settled" | "name" | "target" | "activity_kind" | "capability" | "surface" | "read_material_id" | "read_listed" | "output" | "output_truncated" | "output_hidden_lines"
   | "compaction" | "error_code" | "failure_reason" | "ended_by" | "command_end" | "sequence" | "undos"> { readonly state: string; readonly at?: string | null }
 
 export interface ReadRun extends WriteRun, FailureFacts, Partial<Pick<AgentRunView, "tool_previews" | "command_preview" | "retry_wait">> {
@@ -22,6 +22,9 @@ export interface ReadRun extends WriteRun, FailureFacts, Partial<Pick<AgentRunVi
   readonly started_at?: string | null;
   readonly ended_at?: string | null;
   readonly activity: readonly RoundStep[];
+  /** The memories its model was given, by their ids: their words are the platform's to show. `memory_carried`: opened by an earlier round. */
+  readonly memory_recalled?: { readonly injected: readonly { readonly memory_id: string }[]; readonly answered?: readonly { readonly memory_id: string }[] };
+  readonly memory_carried?: readonly string[];
   readonly turns?: readonly { readonly kind: string; readonly at?: string | null }[];
   readonly frozen?: { readonly text_materials?: readonly { readonly material_id: string; readonly title?: string }[] };
   readonly step_board?: { readonly terminal: boolean; readonly nodes: readonly { readonly id?: string; readonly parent_id?: string; readonly state: string; readonly skipped?: boolean; readonly scope_removed?: boolean; readonly unknown_outcome?: boolean }[] };
@@ -81,7 +84,7 @@ const baseName = (path: string) => path.split("/").at(-1)!;
 /** What a step worked on, in the person's terms: a material of the round by its label, a capability by its title and whose it is (never by its id), anything else as the step names it. */
 function stepTarget(item: RoundStep, run: Pick<ReadRun, "frozen">): string {
   const until = sleepsUntil(item), material = item.read_material_id === undefined ? undefined : run.frozen?.text_materials?.find(one => one.material_id === item.read_material_id);
-  return until ? waitingUntil(until) : material && materialLabel(material) || (capabilityStepName(item) ?? (item.name === "compaction" ? "" : item.target));
+  return until ? waitingUntil(until) : material && materialLabel(material) || item.read_listed?.title || (capabilityStepName(item) ?? (item.name === "compaction" ? "" : item.target));
 }
 
 function compactionWords({ compaction, output }: Pick<RoundStep, "compaction" | "output">): string {
@@ -222,11 +225,21 @@ export function createRoundReading(words: ReturnType<typeof codingTimelineWords>
       ...(attrs ? { actions: [{ variant: "secondary", label: uiText.text(left && !cut ? "coding.round.continue-plan" : "coding.reading.go-on"), attrs }] } : {}), ...rowKey(run, "way-on") };
   };
 
+  /** How many memories the round was given; which ones is in the platform's block beside the conversation. */
+  const memoryStep = (count: number): ReadingStep => {
+    const name = uiText.text("coding.reading.memories-step", { count });
+    return { id: "memories", icon: "sparkles", outcome: "done", words: { name, doing: name, done: name }, tally: { key: "memories", say: () => uiText.text("coding.reading.memories", { count }) },
+      detail: `<button class="mw-btn mw-btn--link" type="button" data-coding-memory-round>${escapeHtml(uiText.text("coding.reading.memories-which"))}</button>` };
+  };
+
   const turnOf = (run: ReadRun, context: ReadContext, checks: ReturnType<typeof roundChecks>): ReadingTurn => {
     const over = isTerminalOrReconcilingAgentPhase(run.phase), phase = PHASE[run.phase] ?? "live", tools = run.activity.filter(item => item.name !== "reasoning");
     const said = new Set([...checks.failed, ...(checks.passed ? [checks.passed] : [])].map(check => check.call_id)), thinking = thinkingStep(run, over, !tools.length);
     const prep = context.prep && (context.prep.alone || tools.length || thinking) ? context.prep : undefined, end = over ? stoppedAt(run) : undefined;
-    const steps = [...(prep ? [{ id: "prep", icon: "folder" as const, outcome: "done" as const, words: { name: prep.words, doing: prep.words, done: prep.words }, detail: folded(prep.detail) }] : []), ...(thinking ? [thinking] : []), ...tools.map(item => stepOf(item, run, context, over, said, checks.writeByStep.get(item)))];
+    const given = run.memory_recalled, own = (given?.injected ?? []).filter(one => !run.memory_carried?.includes(one.memory_id));
+    const memories = new Set([...own, ...given?.answered ?? []].map(one => one.memory_id)).size;
+    // Looking them up is one thing with what came of it.
+    const steps = [...(memories ? [memoryStep(memories)] : []), ...(prep ? [{ id: "prep", icon: "folder" as const, outcome: "done" as const, words: { name: prep.words, doing: prep.words, done: prep.words }, detail: folded(prep.detail) }] : []), ...(thinking ? [thinking] : []), ...tools.filter(item => !(memories && item.name === "list-memories" && item.state === "completed")).map(item => stepOf(item, run, context, over, said, checks.writeByStep.get(item)))];
     const now = over ? undefined : between(run);
     return { id: run.ref.run_id, phase, steps, writing: context.writing, ...(end && run.started_at ? { seconds: (Date.parse(end) - Date.parse(run.started_at)) / 1000 } : {}),
       ...(!over && run.started_at ? { since: run.started_at } : {}), ...(now ? { now } : {}), ...(run.command_preview?.tail.length ? { tail: run.command_preview.tail } : {}),

@@ -49,6 +49,14 @@ export async function handleConnectionActionsHttp(request: IncomingMessage, resp
     if (request.method === "POST" && match[2] === "verify") sendJson(response, 200, await actions.invoke(connectorManagementActions.check, { connection_id }));
     else if (request.method === "POST" && match[2] === "manage") {
       const body = await readLocalWebBody(request);
+      // Another window can reuse a released key while the confirmation is open. A rename alone is immaterial.
+      if (body.action === "remove" && body.only_if_unused === true) {
+        const read = await actions.invoke(connectorUsagesAction, { connection_id });
+        if (!("usages" in read) || !Array.isArray(read.usages) || !("issues" in read) || !Array.isArray(read.issues) || read.issues.length)
+          throw new ActionError("actions.unavailable", "Connection usages could not be verified", { text_key: "workbench.connectors-settings.couldn-t-check-everywhere" });
+        if (read.usages.length)
+          throw new ActionError("actions.conflict", "Connection is in use", { text_key: "workbench.connectors.error.connection-in-use" });
+      }
       sendJson(response, 200, body.action === "remove"
         ? await actions.invoke(connectorManagementActions.remove, { connection_id })
         : await actions.invoke(connectorManagementActions.control, { connection_id, action: body.action }));

@@ -82,7 +82,7 @@
     "images.history.refresh": "更新",
     "images.history.unavailable": "この画像の記録は現在開けません。",
     "images.page.title": "画像",
-    "images.project-deletion.data": "画像の生成履歴と生成された画像",
+    "images.project-deletion.data": "画像の生成履歴、生成した画像、保存した画像生成タスクと画像のコピー",
     "images.result.delete": "記録を削除",
     "images.result.delete-confirm": "この記録と関連する画像ファイルを削除しますか？",
     "images.result.delete-record-confirm": "この記録を削除しますか？",

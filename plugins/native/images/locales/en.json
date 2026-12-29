@@ -83,7 +83,7 @@
     "images.history.refresh": "Refresh",
     "images.history.unavailable": "This image record can’t be opened right now.",
     "images.page.title": "Images",
-    "images.project-deletion.data": "Image generation history and generated images",
+    "images.project-deletion.data": "Image generation history, generated images, and saved copies of image jobs and pictures",
     "images.result.delete": "Delete record",
     "images.result.delete-confirm": "Delete this record and its image files?",
     "images.result.delete-record-confirm": "Delete this record?",

@@ -418,6 +418,48 @@ test("ASC-80: a manual check supersedes a scheduled retry for the same account",
   assert.deepEqual(exceptions, []);
 });
 
+test("the local program request keeps its submitted key and isolation choice until the result arrives", { timeout: 90_000 }, async t => {
+  const setup: NonNullable<MolisWorkSettingsView["connector_setup"]> = {
+    id: AUTHORIZATION, status: "prepared", connection_id: "", expires_at: Date.now() + 300_000,
+    setup: { service_id: "mcp-bearer", method: "mcp", display_name: "Local", transport: "stdio",
+      local_setup: { source: { kind: "executable", executable: "/fixture/program" }, args: [], cwd: "/fixture", environment_names: ["SERVICE_KEY"] } },
+  };
+  const browser = await openPage(t, setup); if (!browser) return;
+  const { page, origin, next, answer, holdRefresh, pending, exceptions } = browser;
+  await page.command("Page.navigate", { url: origin + "/settings/connections?setup=" + AUTHORIZATION });
+  await page.wait("document.querySelector('[data-connectors-settings]')?.dataset.connectorsBound === '1'");
+  const form = "[data-connector-local]", key = "[data-local-secret]", isolation = "[data-local-isolated]";
+  const submit = form + " button[type=submit]";
+  const state = () => page.evaluate(`[document.querySelector('${key}').readOnly, document.querySelector('${isolation}').disabled,
+    document.querySelector('${isolation}').checked, document.querySelector('${key}').value]`);
+  await page.fill(key, "fixture-first");
+  await page.click(submit);
+  const first = await next();
+  assert.equal(first.url, "/api/settings/connectors/methods/local/connect");
+  assert.deepEqual(JSON.parse(first.body), { setup_id: AUTHORIZATION, environment: { SERVICE_KEY: "fixture-first" }, isolated: true });
+  assert.deepEqual(await state(), [true, true, true, "fixture-first"]);
+  await page.evaluate(`document.querySelector('${form}').requestSubmit()`);
+  answer(first, { code: "connector.mcp.configuration", details: { missing: "program" } }, 400);
+  await page.wait(`!document.querySelector('${submit}').disabled`);
+  assert.deepEqual(await state(), [false, false, true, "fixture-first"]);
+  await page.fill(key, "fixture-second");
+  await page.evaluate(`document.querySelector('${isolation}').click()`);
+  await page.click(submit);
+  const retry = await next();
+  assert.deepEqual(JSON.parse(retry.body), { setup_id: AUTHORIZATION, environment: { SERVICE_KEY: "fixture-second" }, isolated: false });
+  assert.deepEqual(await state(), [true, true, false, "fixture-second"]);
+  const refresh = holdRefresh();
+  setup.status = "connected";
+  answer(retry, { status: "connected", connectionId: KEY });
+  await refresh.started;
+  assert.deepEqual(await state(), [true, true, false, ""]);
+  assert.equal(await page.evaluate(`Boolean(document.querySelector('${submit}, [data-setup-cancel]'))`), false);
+  refresh.release();
+  await page.wait(`!document.querySelector('${form}')`);
+  assert.equal(pending(), 0);
+  assert.deepEqual(exceptions, []);
+});
+
 test("a local program's line says how far it reaches; letting it out of the isolation says what that means first, putting it back does not ask", { timeout: 120_000 }, async t => {
   const opened = await openPage(t); if (!opened) return;
   const { page, open, next, answer, rows, exceptions, setLocale } = opened, own = line(KEY), shots = reviewEvidenceUrl("connections-page/");

@@ -333,21 +333,32 @@ export function bindAccounts(context: ConnectionPage) {
   box.querySelector<HTMLFormElement>("[data-connector-local]")?.addEventListener("submit", (event) => {
     event.preventDefault();
     const form = event.currentTarget as HTMLFormElement;
-    const submit = form.querySelector<HTMLButtonElement>("button[type=submit]")!;
+    const submit = form.querySelector<HTMLButtonElement>("button[type=submit]");
+    if (!submit || submit.disabled) return;
     return perform(submit, resultFor(form), async () => {
-      const environment = Object.fromEntries(
-        [...form.querySelectorAll<HTMLInputElement>("[data-local-secret]")].map((input) => [input.dataset.localSecret!, input.value]),
-      );
+      const fields = [...form.querySelectorAll<HTMLInputElement>("[data-local-secret]")];
+      const isolation = form.querySelector<HTMLInputElement>("[data-local-isolated]")!;
+      const environment = Object.fromEntries(fields.map(input => [input.dataset.localSecret!, input.value]));
+      // This plan can run only once. Keep the submitted isolation choice visible until it finishes.
+      fields.forEach(input => { input.readOnly = true; });
+      isolation.disabled = true;
       output(resultFor(form), globalThis.t.text("workbench.connectors-settings.starting-checking-local-program-closing-page-does-not"));
       try {
         const result = await api<Connected>("methods/local/connect", { setup_id: box.dataset.setupId, environment,
-          isolated: form.querySelector<HTMLInputElement>("[data-local-isolated]")!.checked }, "POST");
-        form.querySelectorAll<HTMLInputElement>("[data-local-secret]").forEach((input) => { input.value = ""; });
+          isolated: isolation.checked }, "POST");
+        fields.forEach(input => { input.value = ""; });
+        submit.remove();
+        box.querySelector("[data-setup-cancel]")?.remove();
         await completed(result, form.dataset.protocolService!, globalThis.t.text("workbench.connectors-settings.connection-saved-check-use-its-capabilities-verify-what"));
       } catch (failure) {
         const error = failure as Failure;
         if (error?.body?.details?.missing === "program") submit.textContent = submit.dataset.recheckLabel!;
         throw error;
+      } finally {
+        if (submit.isConnected) {
+          fields.forEach(input => { input.readOnly = false; });
+          isolation.disabled = false;
+        }
       }
     });
   });

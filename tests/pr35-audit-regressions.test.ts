@@ -1,18 +1,12 @@
-// PR-35 audit regressions: P1-41 (C-08 confirms, kit draft/undo/restore, guidance await & pagination, skill-picks overlay)
+// PR-35 audit regressions: P1-41 (C-08 confirms, kit draft/undo/restore)
 // and P1-43 (side-enable accountRegistration barrier, project-home custom block release_text).
 import assert from "node:assert/strict";
 import test from "node:test";
-import type { UpdateProjectGuidanceInput } from "@molis-ai/molis-work-contracts/modules/project-guidance";
-import { createProjectGuidance, PROJECT_GUIDANCE_SCHEMA_SQL, PROJECT_ROOT_SCHEMA_SQL, writeProjectRoot } from "@molis-ai/molis-work-module-projects";
-import { LOCAL_JOURNAL_SCHEMA_SQL, LocalSqliteJournal, LocalSqliteStorage } from "@molis-ai/molis-work-storage";
 import type { SurfaceHomeDisplay } from "@molis-ai/molis-work-design-system";
-import type { SkillCatalogEntry } from "@molis-ai/molis-work-contracts/services/skills";
 import { installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { shippedPagePack } from "./fixtures/page-text-packs.js";
 import { subscribeShellEvents } from "../apps/workbench/src/browser/shell-event-stream.js";
 import { mountHome } from "../apps/workbench/src/browser/project-home.js";
-import { mountSkillPicks } from "../apps/workbench/src/browser/skill-picks.js";
-import { mount as mountGuidance } from "../apps/workbench/src/browser/settings/project/guidance.js";
 import { bindAccounts } from "../apps/workbench/src/browser/settings/connectors/accounts.js";
 import type { PromptRecordResponse, PromptUndoState } from "../apps/workbench/src/browser/kit/page.js";
 
@@ -491,136 +485,6 @@ test("PR-35 P1-43 S3-3-P1-14 a drawn block reads what the page holds and takes n
     "initial surface_text grant released on dispose");
 });
 
-for (const handled of [true, false]) test("PR-35 P1-41 S3-3-P1-15 skill-picks details dispatches molis-work:open-settings-path, handled " + handled, async t => {
-  const { doc, assigned, setGlobal } = installFakeDom(t);
-  t.after(installTextForTest({ locale: "en", packs: [shippedPagePack("workbench", "en")] }));
-  const entry = {
-    ref: { source: { kind: "plugin", plugin_id: "agent" }, install_id: handled ? "inst-1" : "host:agent", skill_id: "skill-1" },
-    name: "My Skill",
-    description: "Helps",
-    when_to_use: "When needed",
-    applies_to: "both",
-    state: "auto",
-    availability: { available: true },
-    pack: { title: "My Pack", scope: "project" },
-    enabled: { scope: "project" },
-  } as unknown as SkillCatalogEntry;
-  setGlobal("molisWorkRequest", Object.assign(async () => ({ skills: [entry] }), { show() {}, text: (e: unknown) => String(e) }));
-
-  mountSkillPicks({ project: "proj-1", card() {} });
-  const dispatched: FakeEvent[] = [];
-  doc.addEventListener("molis-work:open-settings-path", event => {
-    dispatched.push(event);
-    if (handled) event.preventDefault();
-  });
-
-  doc.dispatchEvent(new FakeEvent("molis:skill-pick-open", {
-    cancelable: true,
-    detail: {
-      reply: "r1",
-      consumer: "assistant",
-      picks: [{ ref: entry.ref, name: entry.name, picked: "auto" }],
-      index: 0,
-      box: { x: 10, y: 10, width: 80, height: 24 },
-    },
-  }));
-  await new Promise(resolve => setImmediate(resolve));
-  const pop = doc.querySelector("[data-skill-why]");
-  assert.ok(pop, "popover mounted");
-  const popBody = pop!.querySelector(".mw-skill-why__body")!;
-  const detailMatch = [...popBody.innerHTML.matchAll(/data-skill-why-action="(\d+)"[^>]*>(?:(?!<\/button>)[\s\S])*?View this Skill in Settings/g)];
-  assert.equal(detailMatch.length, 1, "details action rendered in skill-picks popover");
-  const btn = doc.createElement("button");
-  btn.dataset.skillWhyAction = detailMatch[0]![1];
-  popBody.append(btn);
-  popBody.dispatchEvent(Object.assign(new FakeEvent("click"), { target: btn }));
-
-  assert.equal(dispatched.length, 1, "dispatches molis-work:open-settings-path");
-  const href = "http://127.0.0.1:4321/projects/proj-1/settings/kit?install=" + (handled ? "inst-1" : "host%3Aagent") + "&skill=skill-1";
-  assert.equal((dispatched[0]!.detail as { href: string }).href, href);
-  if (handled) assert.equal(assigned.length, 0, "does not call location.assign when settings overlay handles the event");
-  else assert.deepEqual(assigned, [href]);
-  assert.equal(pop!.open, false, "popover closes before opening settings overlay");
-});
-
-test("PR-35 P1-41 S3-2-P1-13 guidance awaits done() and pages past page 1 for draft_ref promotion", async t => {
-  const { doc, setGlobal } = installFakeDom(t);
-  const scope = doc.createElement("div");
-  scope.dataset.routePrefix = "/projects/p1";
-  const editor = doc.createElement("div");
-  editor.setAttribute("data-guidance-editor", "");
-  editor.hidden = true;
-  const form = doc.createElement("form");
-  form.setAttribute("data-guidance-form", "");
-  const titleEl = doc.createElement("h2");
-  titleEl.setAttribute("data-guidance-editor-title", "");
-  const descEl = doc.createElement("p");
-  descEl.setAttribute("data-guidance-editor-description", "");
-  const errorBox = doc.createElement("div");
-  errorBox.setAttribute("data-guidance-editor-error", "");
-  const submit = doc.createElement("button");
-  submit.type = "submit";
-  submit.setAttribute("type", "submit");
-  const mkField = (name: string) => {
-    const input = doc.createElement("input");
-    input.setAttribute("name", name);
-    return input;
-  };
-  const actionInput = mkField("action"), idInput = mkField("guidance_id"), kindInput = mkField("kind"), contentInput = mkField("content"), reasonInput = mkField("reason");
-  form.append(errorBox, submit, actionInput, idInput, kindInput, contentInput, reasonInput);
-  editor.append(titleEl, descEl, form);
-
-  const dataNode = doc.createElement("script");
-  dataNode.setAttribute("data-project-guidance-json", "");
-  dataNode.textContent = JSON.stringify({ entries: [], inactive_entries: [], proposals: [] });
-
-  const actionBtn = doc.createElement("button");
-  actionBtn.setAttribute("data-guidance-action", "deactivate");
-  actionBtn.dataset.guidanceId = "g1";
-  const receipt = doc.createElement("div");
-  receipt.setAttribute("data-guidance-receipt", "");
-  const receiptText = doc.createElement("span");
-  receiptText.setAttribute("data-guidance-receipt-text", "");
-  receipt.append(receiptText);
-  const proposalError = doc.createElement("div");
-  proposalError.setAttribute("data-guidance-proposal-error", "");
-  scope.append(editor, dataNode, actionBtn, receipt, proposalError);
-  doc.body.append(scope);
-
-  const shownErrors: unknown[] = [];
-  const requestedUrls: string[] = [];
-  setGlobal("molisWorkRereadSettings", async () => { throw new Error("reread failed"); });
-  setGlobal("molisWorkRequest", Object.assign(async (url: string) => {
-    requestedUrls.push(url);
-    if (url.endsWith("/draft-reference/take")) return { text: JSON.stringify(["mem-page-2", 3]) };
-    if (url.includes("/api/memory/page?")) {
-      const input = JSON.parse(decodeURIComponent(new URL(url, "http://127.0.0.1:4321").searchParams.get("input")!));
-      if (!input.cursor) {
-        return { items: [{ memory_id: "mem-page-1", spaces: ["*"], version: 1, text: "first" }], exhausted: false, cursor: "cur-2" };
-      }
-      return { items: [{ memory_id: "mem-page-2", spaces: ["other", "p1"], version: 3, text: "  Page two rule  " }], exhausted: true };
-    }
-    return { entry: { guidance_id: "g1", kind: "convention", content: "x" }, changed: true };
-  }, { show: (_el: unknown, err: unknown) => shownErrors.push(err), text: (e: unknown) => String(e) }));
-
-  mountGuidance(scope as unknown as Parameters<typeof mountGuidance>[0], { search: "?draft_ref=ref-1" });
-  await new Promise(resolve => setImmediate(resolve));
-  await new Promise(resolve => setImmediate(resolve));
-
-  assert.equal(editor.hidden, false, "editor opens for project memory found on page 2");
-  assert.equal(kindInput.value, "convention");
-  assert.equal(contentInput.value, "Page two rule");
-  assert.ok(requestedUrls.some(u => u.includes("cur-2")), "fetches page 2 via cursor");
-
-  actionBtn.click();
-  await new Promise(resolve => setImmediate(resolve));
-  await new Promise(resolve => setImmediate(resolve));
-
-  assert.equal(actionBtn.disabled, false, "button re-enabled when awaited done() rejects");
-  assert.equal(shownErrors.length, 1, "rejection from done() is caught and surfaced");
-  assert.equal(proposalError.hidden, false);
-});
-
 test("PR-35 P1-41 connector disconnect/remove require C-08 confirmation", async t => {
   const { doc, setGlobal } = installFakeDom(t);
   const confirms: Array<{ title: string; body?: string; confirmLabel?: string; tone?: string }> = [];
@@ -843,85 +707,4 @@ test("PR-35 P1-41 S3-2-P1-12 kit prompt-editor preserves undo across remount and
   await actions.start("skill-delete", "s1", deleteBtn as unknown as HTMLElement);
   assert.ok(requests.some(u => u.endsWith("/remove")), "confirming skill-delete removes the skill");
   assert.equal(notices.at(-1)?.next?.attrs["data-kit-act"], "au-undelete", "emits au-undelete restore action");
-});
-
-test("118-2 saving a switched-off guidance entry can be undone in full, and saving it unchanged offers no undo", async t => {
-  for (const { name, changed, receipt } of [
-    { name: "changed", changed: true, receipt: "workbench.settings.new-project-guidance-revision-active" },
-    { name: "unchanged", changed: false, receipt: "workbench.project-guidance.unchanged" },
-  ]) await t.test(name, async st => {
-    const { doc, setGlobal } = installFakeDom(st);
-    const library = new LocalSqliteStorage(":memory:");
-    st.after(() => library.close());
-    const { db } = library;
-    db.exec(PROJECT_ROOT_SCHEMA_SQL + LOCAL_JOURNAL_SCHEMA_SQL + PROJECT_GUIDANCE_SCHEMA_SQL);
-    writeProjectRoot(db, "p1", "2026-11-18T00:00:00.000Z");
-    const guidance = createProjectGuidance({ db, journal: new LocalSqliteJournal(db), requestHash: JSON.stringify });
-    const added = guidance.add("p1", "me", { kind: "context", content: "旧的", source_refs: ["source:1"], idempotency_key: "add" });
-    const { guidance_id } = added.entry;
-    guidance.update("p1", "me", { guidance_id, action: "deactivate", idempotency_key: "off" });
-    const address = "/projects/p1/api/project-guidance/" + guidance_id;
-    let saved = "";
-    const requests: { path: string; body: UpdateProjectGuidanceInput }[] = [];
-    setGlobal("sessionStorage", { getItem: () => saved, setItem: (_key: string, value: string) => { saved = value; }, removeItem() { saved = ""; } });
-    setGlobal("molisWorkRequest", Object.assign(async (path: string, { body }: { body: UpdateProjectGuidanceInput }) => {
-      requests.push({ path, body });
-      const result = guidance.update("p1", "me", { ...body, guidance_id, idempotency_key: body.idempotency_key ?? "edit" });
-      if (body.action === "undo" && !result.replayed) throw new Error("Lost reply");
-      return result;
-    }, { show() {}, text: (e: unknown) => String(e) }));
-    const render = () => {
-      const scope = doc.createElement("div"), editor = doc.createElement("div"), form = doc.createElement("form");
-      scope.dataset.routePrefix = "/projects/p1";
-      editor.setAttribute("data-guidance-editor", ""); editor.hidden = true;
-      form.setAttribute("data-guidance-form", "");
-      const marked = (tag: string, attribute: string) => { const el = doc.createElement(tag); el.setAttribute(attribute, ""); return el; };
-      const submit = doc.createElement("button"); submit.type = "submit"; submit.setAttribute("type", "submit");
-      const fields = Object.fromEntries(["action", "guidance_id", "kind", "content", "reason"].map(field => { const input = doc.createElement("input"); input.setAttribute("name", field); return [field, input]; }));
-      form.append(marked("div", "data-guidance-editor-error"), submit, ...Object.values(fields));
-      editor.append(marked("h2", "data-guidance-editor-title"), marked("p", "data-guidance-editor-description"), form);
-      const data = marked("script", "data-project-guidance-json");
-      data.textContent = JSON.stringify(guidance.read("p1"));
-      const edit = doc.createElement("button"); edit.setAttribute("data-guidance-edit", guidance_id); edit.dataset.guidanceEdit = guidance_id;
-      const notice = marked("div", "data-guidance-receipt"), undo = marked("button", "data-guidance-undo");
-      undo.hidden = notice.hidden = true;
-      notice.append(marked("span", "data-guidance-receipt-text"), undo);
-      scope.append(editor, data, edit, notice);
-      doc.body.replaceChildren(scope);
-      mountGuidance(document.body.querySelector("div")!);
-      return { edit, fields, form };
-    };
-    setGlobal("molisWorkRereadSettings", async () => { render(); });
-    const { edit, fields, form } = render();
-    edit.click();
-    assert.equal(doc.querySelector("[data-guidance-editor-description]")!.textContent, "workbench.project-guidance.edit-restores", "the person is told that saving puts it back in force");
-    fields.content!.value = "新的";
-    if (!changed) guidance.update("p1", "other", { guidance_id, action: "edit", kind: "context", content: "新的", idempotency_key: "same" });
-    form.dispatchEvent(new FakeEvent("submit", {}));
-    await new Promise(resolve => setImmediate(resolve));
-    const message = () => doc.querySelector("[data-guidance-receipt-text]")!.textContent;
-    assert.equal(message(), receipt);
-    const undo = doc.querySelector("[data-guidance-undo]")!;
-    assert.equal(undo.hidden, !changed);
-    const view = guidance.read("p1");
-    assert.equal(view.entries[0]?.content, "新的");
-    if (!changed) return;
-    undo.click();
-    await new Promise(resolve => setImmediate(resolve));
-    assert.deepEqual(requests.map(call => call.path), [address, address], "one undo request restores text and disabled state together");
-    const body = requests[1]!.body;
-    assert.equal(body.action, "undo");
-    assert.equal(body.undo_revision_id, view.revisions[0]?.revision_id);
-    assert.ok(body.idempotency_key);
-    const after = guidance.read("p1");
-    assert.deepEqual(after.entries, []);
-    assert.deepEqual(after.inactive_entries.map(e => [e.kind, e.content, e.source_refs, e.revision]), [["context", "旧的", ["source:1"], 4]]);
-    assert.equal(undo.disabled, false);
-    undo.click();
-    await new Promise(resolve => setImmediate(resolve));
-    assert.deepEqual(requests.slice(1), [{ path: address, body }, { path: address, body }]);
-    assert.deepEqual(guidance.read("p1"), after);
-    assert.equal(message(), "workbench.project-guidance.undone");
-    assert.equal(doc.querySelector("[data-guidance-undo]")!.hidden, true);
-  });
 });

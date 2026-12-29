@@ -17,7 +17,9 @@ class FakeEvent {
   defaultPrevented = false;
   stopped = false;
   readonly detail?: unknown;
-  constructor(type: string, init?: { detail?: unknown; bubbles?: boolean }) {
+  readonly cancelable: boolean;
+  constructor(type: string, init?: { detail?: unknown; bubbles?: boolean; cancelable?: boolean }) {
+    this.cancelable = init?.cancelable ?? false;
     this.type = type;
     this.detail = init?.detail;
   }
@@ -951,7 +953,7 @@ function mockMatterDom(t: import("node:test").TestContext) {
     sessionStorage: { getItem: () => null, setItem: noop }, MutationObserver: class { observe() {} disconnect() {} },
   });
   provide(doc, { head: doc.createElement("head"), createElementNS: (_ns: string, tag: string) => doc.createElement(tag) });
-  provide(FakeElement.prototype, { getAnimations: () => [], showPopover: noop, hidePopover: noop });
+  provide(FakeElement.prototype, { getAnimations: () => [], showPopover(this: FakeElement) { this.open = true; }, hidePopover(this: FakeElement) { this.open = false; } });
   return { noop, provide };
 }
 
@@ -1557,6 +1559,7 @@ test("project rename keeps the saved name and the next draft when the menu canno
 const guidanceForm = `<section class="guidance-document" data-route-prefix="/projects/p1">
     <script data-project-guidance-json></script><button data-guidance-edit="g1"></button>
     <button data-guidance-new></button><p data-current></p>
+    <button data-guidance-action="deactivate" data-guidance-id="g1"></button><p data-guidance-proposal-error hidden></p>
     <div data-guidance-receipt hidden><span data-guidance-receipt-text></span><button data-guidance-undo hidden></button></div>
     <div data-guidance-editor hidden>
       <h2 data-guidance-editor-title></h2><p data-guidance-editor-description></p>
@@ -1567,7 +1570,7 @@ const guidanceForm = `<section class="guidance-document" data-route-prefix="/pro
       </form>
     </div></section>`;
 
-async function guidanceEditor(t: import("node:test").TestContext) {
+async function guidanceEditor(t: import("node:test").TestContext, search?: string) {
   const { provide } = mockMatterDom(t);
   const address = new URL("http://localhost/projects/p1/settings/guidance?extra=1&draft_ref=example#editor");
   provide(globalThis, {
@@ -1583,18 +1586,21 @@ async function guidanceEditor(t: import("node:test").TestContext) {
   provide(form, { reset: () => { for (const field of form.querySelectorAll("[name]")) field.value = ""; } });
   const page = Promise.withResolvers<unknown>();
   const writes: unknown[] = [];
-  let reads = 0;
+  const inputs: unknown[] = [];
   requestHandler = async (url, init) => {
     if (url.endsWith("/draft-reference/take")) return { text: JSON.stringify(["memory", 5]) };
-    if (url.includes("/memory/page?")) return ++reads === 1 ? { items: [], cursor: "next" } : page.promise;
+    if (url.includes("/memory/page?")) {
+      inputs.push(JSON.parse(new URL(url, address).searchParams.get("input")!));
+      return inputs.length === 1 ? { items: [{ memory_id: "first", spaces: ["*"], version: 1, text: "Other" }], exhausted: false, cursor: "next" } : page.promise;
+    }
     writes.push([url, init?.body]);
-    return { changed: false };
+    return (init?.body as { action: string }).action === "deactivate" ? { changed: true, entry: { guidance_id: "g1" } } : { changed: false };
   };
   const { mount } = await import("../apps/workbench/src/browser/settings/project/guidance.js");
-  mount(document.body.firstElementChild as HTMLElement);
+  mount(document.body.firstElementChild as HTMLElement, { search });
   await flush();
-  assert.equal(reads, 2);
-  const finish = (version = 5) => respond(page, { items: [{ memory_id: "memory", version, spaces: ["p1"], text: "Earlier  memory" }], exhausted: true });
+  assert.deepEqual(inputs, [{ spaces: ["p1"] }, { spaces: ["p1"], cursor: "next" }]);
+  const finish = (version = 5) => respond(page, { items: [{ memory_id: "memory", version, spaces: ["other", "p1"], text: "  Earlier  memory  " }], exhausted: true });
   return {
     finish, writes, form, address, edit: scope.querySelector("[data-guidance-edit]")!, editor: scope.querySelector("[data-guidance-editor]")!,
     content: form.querySelector("[name=content]")!, reason: form.querySelector("[name=reason]")!,
@@ -1626,12 +1632,26 @@ test("project guidance does not reopen a cancelled edit when the memory page arr
 });
 
 test("project guidance can still start from the selected memory", async t => {
-  const draft = await guidanceEditor(t);
+  const draft = await guidanceEditor(t, "?draft_ref=example");
   assert.equal(draft.address.href, "http://localhost/projects/p1/settings/guidance?extra=1#editor");
   await draft.finish();
   assert.equal(draft.editor.hidden, false);
   assert.equal(draft.content.value, "Earlier  memory");
+  assert.equal(draft.form.querySelector("[name=kind]")!.value, "convention");
   assert.deepEqual(draft.writes, []);
+});
+
+test("project guidance reports a failed reread and releases the deactivate button", async t => {
+  const failure = new Error("reread failed");
+  override(t, globalThis, { molisWorkRereadSettings: async () => { throw failure; } });
+  const draft = await guidanceEditor(t);
+  await draft.finish();
+  const stop = doc.querySelector("[data-guidance-action=deactivate]")!;
+  await clickAndWait(stop);
+  assert.deepEqual(draft.writes, [["/projects/p1/api/project-guidance/g1", { action: "deactivate" }]]);
+  assert.equal(stop.disabled, false);
+  assert.deepEqual(shownCalls.map(call => call.error), [failure]);
+  assert.equal(doc.querySelector("[data-guidance-proposal-error]")!.hidden, false);
 });
 
 test("project guidance reports a changed memory version", async t => {
@@ -1742,7 +1762,8 @@ async function guidanceDirectory(fromMemory = false) {
   return { open, form, content, root, save, writes, reads, takes, memory, submit: () => form.dispatchEvent(new FakeEvent("submit")) };
 }
 
-async function guidanceProposal(t: import("node:test").TestContext, locale: string, when: "before-read" | "in-flight" | "damaged" | "none") {
+type GuidanceRequest = DecideProjectGuidanceProposalInput | UpdateProjectGuidanceInput;
+async function guidancePage(t: import("node:test").TestContext, locale: string, content = "Original") {
   const text = workbenchText(locale);
   const { createProjectGuidanceDocumentRenderer } = await import("../apps/workbench/src/project-settings-pages.js");
   const { createProjectGuidance, PROJECT_GUIDANCE_SCHEMA_SQL, PROJECT_ROOT_SCHEMA_SQL, writeProjectRoot } = await import("@molis-ai/molis-work-module-projects");
@@ -1753,51 +1774,103 @@ async function guidanceProposal(t: import("node:test").TestContext, locale: stri
   db.exec(PROJECT_ROOT_SCHEMA_SQL + LOCAL_JOURNAL_SCHEMA_SQL + PROJECT_GUIDANCE_SCHEMA_SQL);
   writeProjectRoot(db, "p1", "2026-11-18T00:00:00.000Z");
   const guidance = createProjectGuidance({ db, journal: new LocalSqliteJournal(db), requestHash: JSON.stringify });
-  const added = guidance.add("p1", "me", { kind: "context", content: "Original", source_refs: ["source:1"], idempotency_key: "add" });
+  const added = guidance.add("p1", "me", { kind: "context", content, source_refs: ["source:1"], idempotency_key: "add" });
   const { guidance_id } = added.entry;
+  const render = createProjectGuidanceDocumentRenderer({ escapeHtml: sdkUi.escapeHtml, formatDate: String, icon: sdkUi.icon });
+  const page = new FakeDocument(), storage = new Map<string, string>();
+  const path = "/projects/p1/api/project-guidance/";
+  const requests: { path: string; body: GuidanceRequest }[] = [];
+  function mount(handle: (body: GuidanceRequest) => unknown) {
+    const client = browserModule("settings/project/guidance", {
+      document: page, HTMLElement: FakeElement, location: { search: "" }, t: { text }, queueMicrotask, URLSearchParams,
+      setTimeout, clearTimeout, matchMedia: () => ({ matches: true }),
+      sessionStorage: { getItem: (k: string) => storage.get(k), setItem: (k: string, v: string) => storage.set(k, v), removeItem: (k: string) => storage.delete(k) },
+      molisWorkRereadSettings: async () => load(),
+      molisWorkRequest: Object.assign(async (path: string, { body }: { body: GuidanceRequest }) => {
+        requests.push({ path, body: structuredClone(body) });
+        return handle(body);
+      }, molisWorkRequestMock),
+    });
+    function load() {
+      page.body.dataset.routePrefix = "/projects/p1";
+      page.body.innerHTML = render(guidance.read("p1"));
+      Object.assign(page.querySelector("[data-guidance-form]")!, { reset() {} });
+      client.mount(page.body);
+    }
+    load();
+  }
+  const undo = () => page.querySelector("[data-guidance-undo]")!;
+  const notice = () => page.querySelector("[data-guidance-receipt-text]")!.textContent;
+  return { db, guidance, added, guidance_id, path, page, requests, text, mount, undo, notice };
+}
+
+for (const changed of [true, false]) test("project guidance edited while disabled offers undo only for a new revision, changed " + changed, async t => {
+  const { guidance, guidance_id, path, page, requests, text, mount, undo, notice } = await guidancePage(t, "zh", "旧的");
+  guidance.update("p1", "me", { guidance_id, action: "deactivate", idempotency_key: "off" });
+  mount(body => {
+    assert.ok("action" in body);
+    const result = guidance.update("p1", "me", { ...body, guidance_id, idempotency_key: body.idempotency_key ?? "edit" });
+    if (body.action === "undo" && !result.replayed) throw new Error("Lost reply");
+    return result;
+  });
+  page.querySelector("[data-guidance-edit]")!.click();
+  assert.equal(page.querySelector("[data-guidance-editor-description]")!.textContent, text("workbench.project-guidance.edit-restores"));
+  setField(page.querySelector("[name=content]")!, "新的");
+  if (!changed) guidance.update("p1", "other", { guidance_id, action: "edit", kind: "context", content: "新的", idempotency_key: "same" });
+  page.querySelector("[data-guidance-form]")!.dispatchEvent(new FakeEvent("submit"));
+  await flush();
+  assert.equal(notice(), changed ? text("workbench.settings.new-project-guidance-revision-active") : text("workbench.project-guidance.unchanged"));
+  assert.equal(undo().hidden, !changed);
+  const view = guidance.read("p1");
+  assert.equal(view.entries[0]?.content, "新的");
+  const address = path + guidance_id;
+  assert.deepEqual(requests.slice(), [{ path: address, body: { action: "edit", kind: "context", content: "新的", reason: "" } }]);
+  if (!changed) return;
+  await clickAndWait(undo());
+  assert.deepEqual(requests.map(call => call.path), [address, address]);
+  const body = requests[1]!.body;
+  assert.ok("action" in body && body.action === "undo" && body.idempotency_key);
+  assert.equal(body.undo_revision_id, view.revisions[0]?.revision_id);
+  const after = guidance.read("p1");
+  assert.deepEqual(after.entries, []);
+  assert.deepEqual(after.inactive_entries.map(e => [e.kind, e.content, e.source_refs, e.revision]), [["context", "旧的", ["source:1"], 4]]);
+  assert.equal(undo().disabled, false);
+  assert.equal(notice(), "Lost reply");
+  await clickAndWait(undo());
+  assert.deepEqual(requests.slice(1), [{ path: address, body }, { path: address, body }]);
+  assert.deepEqual(guidance.read("p1"), after);
+  assert.equal(notice(), text("workbench.project-guidance.undone"));
+  assert.equal(undo().hidden, true);
+});
+
+async function guidanceProposal(t: import("node:test").TestContext, locale: string, when: "before-read" | "in-flight" | "damaged" | "none") {
+  const { db, guidance, added, guidance_id, path, page, requests, mount, undo, notice } = await guidancePage(t, locale);
   const { proposal } = guidance.propose("p1", "assistant", {
     action: "edit", guidance_id, kind: "constraint", content: "Proposed", source_refs: ["source:2"], idempotency_key: "proposal",
   });
   const later = () => guidance.update("p1", "other", {
     action: "edit", guidance_id, kind: "workflow", content: "Newer", source_refs: ["source:3"], idempotency_key: "other",
   });
-  const render = createProjectGuidanceDocumentRenderer({ escapeHtml: sdkUi.escapeHtml, formatDate: String, icon: sdkUi.icon });
-  const page = new FakeDocument(), storage = new Map<string, string>(), requests: string[] = [];
   const gate = Promise.withResolvers<void>();
-  const path = "/projects/p1/api/project-guidance/";
-  const client = browserModule("settings/project/guidance", {
-    document: page, HTMLElement: FakeElement, location: { search: "" }, t: { text }, queueMicrotask, URLSearchParams,
-    sessionStorage: { getItem: (k: string) => storage.get(k), setItem: (k: string, v: string) => storage.set(k, v), removeItem: (k: string) => storage.delete(k) },
-    molisWorkRereadSettings: async () => load(),
-    molisWorkRequest: Object.assign(async (url: string, { body }: { body: DecideProjectGuidanceProposalInput | UpdateProjectGuidanceInput }) => {
-      requests.push(url);
-      if ("decision" in body) {
-        const result = guidance.decide("p1", "me", { proposal_id: proposal.proposal_id, decision: body.decision });
-        if (when === "before-read") later();
-        return result;
-      }
-      await gate.promise;
-      return guidance.update("p1", "me", { ...body, guidance_id });
-    }, molisWorkRequestMock),
+  mount(async body => {
+    if ("decision" in body) {
+      const result = guidance.decide("p1", "me", { proposal_id: proposal.proposal_id, decision: body.decision });
+      if (when === "before-read") later();
+      return result;
+    }
+    await gate.promise;
+    return guidance.update("p1", "me", { ...body, guidance_id });
   });
-  function load() {
-    page.body.dataset.routePrefix = "/projects/p1";
-    page.body.innerHTML = render(guidance.read("p1"));
-    client.mount(page.body);
-  }
-  load();
   await clickAndWait(page.querySelector('[data-guidance-proposal-decide="accept"]')!);
-  const undo = () => page.querySelector("[data-guidance-undo]")!;
-  const notice = () => page.querySelector("[data-guidance-receipt-text]")!.textContent;
   if (when !== "before-read") {
     assert.equal(undo().hidden, false);
     assert.equal(page.querySelector("[data-guidance-entry] p")!.textContent, "Proposed");
     undo().click();
-    assert.deepEqual(requests, [path + "proposals/" + proposal.proposal_id, path + guidance_id]);
+    assert.deepEqual(requests.map(call => call.path), [path + "proposals/" + proposal.proposal_id, path + guidance_id]);
     if (when === "in-flight") later();
     if (when === "damaged") db.prepare("UPDATE guidance_revisions SET source_refs_json = '{' WHERE revision_id = ?").run(added.revision_id!);
     await respond(gate, undefined);
-  } else assert.deepEqual(requests, [path + "proposals/" + proposal.proposal_id]);
+  } else assert.deepEqual(requests.map(call => call.path), [path + "proposals/" + proposal.proposal_id]);
   assert.equal(undo().hidden, true);
   const current = guidance.read("p1").entries.map(e => [e.kind, e.content, e.source_refs, e.revision]);
   const history = page.querySelectorAll(".guidance-history-full").map(e => e.querySelector("dd")!.textContent);
@@ -3642,16 +3715,24 @@ async function openSkillPick(project: string, ref: typeof personalReview & { ins
   await flush();
   const pop = doc.querySelector("[data-skill-why]")!;
   const click = async (label: string) => {
-    const button = pop.querySelectorAll("[data-skill-why-action]").find(item => item.textContent.includes(label));
-    assert.ok(button, label);
-    await clickAndWait(button);
+    const buttons = pop.querySelectorAll("[data-skill-why-action]").filter(item => item.textContent.includes(label));
+    assert.equal(buttons.length, 1, label);
+    await clickAndWait(buttons[0]!);
   };
-  return { pop, click, cards };
+  async function openSettings(href: string) {
+    const events: unknown[] = [];
+    doc.addEventListener("molis-work:open-settings-path", event => {
+      events.push({ detail: event.detail, cancelable: event.cancelable, open: pop.open });
+    });
+    assert.ok(pop.open);
+    await click("View this Skill in Settings");
+    assert.deepEqual(events, [{ detail: { href }, cancelable: true, open: false }]);
+  }
+  return { pop, click, cards, openSettings };
 }
 
-async function skillPickPanel(t: import("node:test").TestContext, project: string, current: "local" | "inherited" | "default") {
+async function skillPickPanel(t: import("node:test").TestContext, project: string, current: "local" | "inherited" | "default", ref = { ...personalReview, install_id: "shared" }) {
   mockMatterDom(t);
-  const ref = { ...personalReview, install_id: "shared" };
   const entry = { ref, name: "Review", description: "Check a draft", pack: { title: "Notes", scope: "home" },
     state: "auto", availability: { available: true },
     ...(current === "local" ? { local_state: "auto" } : {}),
@@ -3860,6 +3941,18 @@ test("Project kit links preserve an unsaved prompt, its pending save and later t
   assert.deepEqual(ui.selected, [{ ref: ui.ref, project: "p" }]);
 });
 
+test("Skill picks follow the exact Skill link when no settings directory handles it", async t => {
+  const assigned: string[] = [], origin = "http://127.0.0.1:4321";
+  override(t, globalThis, { location: { origin, assign: (url: string) => assigned.push(url) } });
+  const picker = await skillPickPanel(t, "proj-1", "local", {
+    source: { kind: "plugin", plugin_id: "agent" }, install_id: "host:agent", skill_id: "skill-1",
+  });
+  const href = origin + "/projects/proj-1/settings/kit?install=host%3Aagent&skill=skill-1";
+  await picker.openSettings(href);
+  assert.deepEqual(assigned, [href]);
+  assert.deepEqual(picker.writes, []);
+});
+
 for (const project of ["p", "personal"]) test("Skill picks open the exact Skill in the settings directory of " + project, async t => {
   const ui = await linkedSkillDirectory(t, project);
   const ref = project === "p" ? ui.ref : ui.hostRef;
@@ -3869,11 +3962,12 @@ for (const project of ["p", "personal"]) test("Skill picks open the exact Skill 
     return { skills: [ui.ref, ui.hostRef].map(ref => ({ ref, name: "Review", state: "auto", availability: { available: true }, pack: { title: "Tools" } })) };
   };
   const picker = await openSkillPick(project, ref);
-  await picker.click("View this Skill in Settings");
+  const target = project === "p" ? ui.address : ui.kit + "?install=host%3Ateam&skill=review";
+  await picker.openSettings("http://localhost" + target);
   assert.deepEqual(picker.cards, [], "opening the link does not change usage");
   assert.deepEqual(paths, ["/projects/" + project + "/api/skills/list"]);
   assert.deepEqual(ui.selected, [{ ref, project }]);
-  assert.deepEqual(ui.pages, [(project === "p" ? ui.address : ui.kit + "?install=host%3Ateam&skill=review") + "&embed=1"]);
+  assert.deepEqual(ui.pages, [target + "&embed=1"]);
   assert.equal(ui.root().querySelector(".kit-rail [data-kit-act=item][aria-current=true]")!.dataset.kitV,
     project === "p" ? "review" : "builtin");
 });

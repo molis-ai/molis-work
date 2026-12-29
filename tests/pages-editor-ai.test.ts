@@ -7,7 +7,7 @@ import type { UiPageMessage } from "@molis-ai/molis-work-contracts/platform/ui";
 import { absorbBlocks } from "../plugins/native/pages/src/editor-block-ids.js";
 import { applySlash, clearInlineMarks, clearSpanMarks, commentAt, duplicateEnclosingRow, replaceSelectedBlock, replaceSpan, setComment, setLink } from "../plugins/native/pages/src/commands.js";
 import { EditorState, NodeSelection, TextSelection, type Transaction } from "prosemirror-state";
-import { pagesSchema as s } from "../plugins/native/pages/src/schema.js";
+import { pageAnnotations, pagesSchema as s } from "../plugins/native/pages/src/schema.js";
 import { applyProofreadToTransaction, proofreadSourceText } from "../plugins/native/pages/src/proofread.js";
 import { publishContext, reportFocus } from "../plugins/native/pages/src/browser/context.js";
 import * as pagesBrowserDom from "../plugins/native/pages/src/browser/dom.js";
@@ -15,11 +15,12 @@ import { createBlockForms, createEditorAi } from "../plugins/native/pages/src/ed
 import { freezePagesFocus, pagesFocusPlugin, readPagesFocus, resolvePagesFrozen } from "../plugins/native/pages/src/focus.js";
 import { getDoc, toMarkdown } from "../plugins/native/pages/src/editor-browser.js";
 import { bindComments } from "../plugins/native/pages/src/comment-editor-client.js";
+import { focusComment, openEditorComment } from "../plugins/native/pages/src/editor-ui.js";
 import { PAGES_PLUGIN_ID, type PagesBody } from "../plugins/native/pages/src/contract.js";
 import { mountPagesLanding } from "../plugins/native/pages/src/landing-editor.js";
 import { PagesStore } from "../plugins/native/pages/src/store.js";
 import { atomically, openPartition, sqlOf } from "./fixtures/partition-library.js";
-import { pageText } from "./fixtures/page-text.js";
+import { pageText, withPageText } from "./fixtures/page-text.js";
 
 
 test("formatting across comment anchors preserves annotations and their independent ranges", () => {
@@ -367,14 +368,19 @@ function commentReply(doc: EditorState["doc"], kind: string) {
   return reply;
 }
 
-test("saving a note from the columns menu survives reopening, side panel extraction and internal copy", async t => {
-  const home = await mkdtemp(join(tmpdir(), "pages-columns-"));
+async function commentLibrary(t: TestContext) {
+  const home = await mkdtemp(join(tmpdir(), "pages-notes-"));
   const open = () => {
     const { db } = openPartition(home, "a", PAGES_PLUGIN_ID);
     return new PagesStore(sqlOf(db, "a", PAGES_PLUGIN_ID), "a", new Map(), atomically(db), () => db.close());
   };
   let store = open();
   t.after(async () => { store.close(); await rm(home, { recursive: true, force: true }); });
+  return { store, reopen() { store.close(); store = open(); return store; } };
+}
+
+test("saving a note from the columns menu survives reopening, side panel extraction and internal copy", async t => {
+  const { store, reopen } = await commentLibrary(t);
   const column = (text: string) => s.node("column", null, s.node("paragraph", null, s.text(text)));
   const body = s.node("doc", null, s.node("column_list", null, [column("甲"), column("乙")]));
   const page = store.create({ title: "两栏", body: body.toJSON() });
@@ -396,9 +402,8 @@ test("saving a note from the columns menu survives reopening, side panel extract
   (shown[0] as HTMLTextAreaElement).value = note;
   await accept();
   store.update(page.id, { body: getDoc({ view } as never) as PagesBody, read_version: page.version, edited_blocks: [id] });
-  store.close();
-  store = open();
-  const saved = store.get(page.id);
+  const library = reopen();
+  const saved = library.get(page.id);
   const reopened = s.nodeFromJSON(saved.body), columns = reopened.child(0);
   assert.equal(columns.attrs.note, note);
   assert.equal(saved.version, page.version + 1);
@@ -409,11 +414,66 @@ test("saving a note from the columns menu survives reopening, side panel extract
   const parsed = columns.type.spec.parseDOM![0]!.getAttrs!({ getAttribute: (key: string) => attrs[key] ?? null } as never);
   assert.ok(parsed && parsed.note === note);
   assert.equal(toMarkdown(saved.body), "甲\n\n乙\n");
-  assert.equal(s.nodeFromJSON(store.templateDraft(page.id, "模板").body).child(0).attrs.note, "");
+  assert.equal(s.nodeFromJSON(library.templateDraft(page.id, "模板").body).child(0).attrs.note, "");
 });
 
 const mention = (page_id: string) => s.node("page_mention", { page_id, title: "计划" });
 const hardBreak = s.node("hard_break");
+
+test("a comment quotes the visible untitled mention and omits unmarked siblings", () => {
+  const mark = s.mark("comment", { id: "c" });
+  const reference = s.node("page_mention", { page_id: "reference-id", title: "" }, undefined, [mark]);
+  const doc = s.node("doc", null, s.node("paragraph", null, [reference, s.text("略过"), s.text("乙", [mark])]));
+  for (const locale of ["zh", "en", "ja"] as const) {
+    const excerpt = withPageText(locale, ["pages"], () => pageAnnotations(doc.toJSON()).get("c")?.excerpt);
+    assert.equal(excerpt, "@" + pageText(locale, "pages")("pages.doc.untitled") + "乙");
+  }
+  assert.equal(reference.attrs.title, "");
+});
+
+for (const select of ["only reference", "paragraphs and breaks"] as const) {
+  test("a comment quotes and locates the marked selection after reopening: " + select, async t => {
+    const { store, reopen } = await commentLibrary(t);
+    const paragraph = (...parts: EditorState["doc"][]) => s.node("paragraph", { note: "旁注" }, parts);
+    const reference = mention("private-reference-id");
+    const doc = s.node("doc", null, select === "only reference"
+      ? [paragraph(s.text("前"), reference, s.text("后"))]
+      : [paragraph(s.text("前"), reference, s.text("甲"), hardBreak, s.text("乙")), paragraph(), paragraph(s.text("丙"), hardBreak, s.text("后"))]);
+    const expected = select === "only reference" ? "@计划" : "@计划甲\n乙\n\n丙\n";
+    const from = 2, to = doc.content.size - 2;
+    const view = {
+      state: EditorState.create({ doc, selection: TextSelection.create(doc, from, to) }),
+      dispatch(tr: Transaction) { this.state = this.state.apply(tr); }, focus() {},
+    };
+    let mark = "";
+    openEditorComment(view as never, { hidePop() {}, onComment(id: string) { mark = id; } } as never);
+    assert.ok(mark);
+    const page = store.create({ title: "当前文档", body: getDoc({ view } as never) as PagesBody });
+    let quoted: unknown;
+    const open = bindComments({
+      selected: page, editor: { view: view as never }, unshowable: false, dirty: false,
+      messages: { listen() { return () => {}; }, send(message) { quoted = (message.target as { excerpt: string }).excerpt; } },
+      workbench: { querySelector: () => null } as never,
+      async persistCurrent() { assert.fail(); }, showFailure() { assert.fail(); }, translate: key => key,
+    });
+    await open(mark);
+    store.comments.append({ page_id: page.id, thread_id: "thread", request_id: "once", body: "检查这段",
+      anchor: { kind: "text", mark_id: mark } });
+    const saved = reopen();
+    const read = () => saved.comments.get(page.id, "thread");
+    assert.deepEqual([quoted, read().anchor.excerpt, read().detached], [expected, expected, false]);
+    view.state = EditorState.create({ doc: s.nodeFromJSON(saved.get(page.id).body) });
+    assert.ok(focusComment({ view: view as never }, mark));
+    assert.deepEqual([view.state.selection.from, view.state.selection.to], [from, to]);
+    assert.equal(view.state.doc.child(0).child(1).attrs.page_id, "private-reference-id");
+    const changed = paragraph(s.text("改过的原文", [s.mark("comment", { id: mark })]));
+    saved.update(page.id, { body: s.node("doc", null, changed).toJSON() });
+    assert.deepEqual([read().anchor.excerpt, read().detached], [expected, false]);
+    saved.update(page.id, { body: s.node("doc", null, paragraph(s.text("新正文"))).toJSON() });
+    assert.deepEqual([read().anchor.excerpt, read().detached], [expected, true]);
+  });
+}
+
 const passage = (...parts: EditorState["doc"][]) => s.node("doc", null, [
   s.node("paragraph", null, [s.text("甲"), ...parts, s.text("乙")]),
   s.node("paragraph", null, [s.text("其他内容")]),

@@ -324,7 +324,7 @@ function markCommentBlock(view: EditorView, index: number): string | null {
 export function focusComment(handle: { view: EditorView }, id: string): boolean {
   let from = -1, to = -1;
   handle.view.state.doc.descendants((node, pos) => {
-    if (node.isText && node.marks.some(mark => mark.type.name === "comment" && mark.attrs.id === id)) {
+    if (node.isInline && node.marks.some(mark => mark.type.name === "comment" && mark.attrs.id === id)) {
       if (from < 0) from = pos;
       to = pos + node.nodeSize;
     }

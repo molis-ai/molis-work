@@ -13,7 +13,7 @@ export type { PreparedPagesImport, PreparedPagesImportDocument } from "./import-
 export type { PagesImportFile } from "./action-schema.js";
 export { EMPTY_PAGES_BODY, extractFromPagesBody, pagesErrors, parsePagesBody } from "./document.js";
 export { PAGES_TEMPLATES, pagesTemplateById, pagesTemplateSummaries } from "./templates.js";
-export { emptyDoc, nodeFromUnknown, pagesNodeJSON, pagesSchema, safePagesColumnShare, safePagesColumnWidth, safePagesHeadingLevel } from "./schema.js";
+export { emptyDoc, nodeFromUnknown, pageAnnotations, pagesNodeJSON, pagesSchema, safePagesColumnShare, safePagesColumnWidth, safePagesHeadingLevel } from "./schema.js";
 export { columnDropAnchor, dragRows, nodesInSpan, nudgeSpan, placeCopySpan, previewCopySpan, previewDrop, previewSpan, reorderTopLevel, spanRoots } from "./reorder.js";
 export { blockPlaceholder, convertedBlocks, convertedNodes, findHits, replaceAllFindHits, replaceFindHit, stepFindHit } from "./convert.js";
 export { scrollChildIntoView } from "./floating.js";
@@ -26,4 +26,3 @@ export { createPagesContentHandlers, pagesContentActions } from "./content-actio
 export { PAGES_ACTIONS, PAGES_ACTION_PERMISSIONS, PAGES_FOLDER_KIND, PAGES_SUBJECT_KIND, createPagesActionHandlers, pagesActions } from "./actions.js";
 export type { PagesActionPorts } from "./actions.js";
 export { createPagesCommentHandlers, pagesCommentActions } from "./comment-actions.js";
-export { pageAnnotations } from "./store-support.js";

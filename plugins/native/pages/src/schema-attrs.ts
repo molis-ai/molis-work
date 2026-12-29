@@ -15,8 +15,12 @@ export function readPagesText(key: string | undefined, fallback: string, args?: 
 }
 
 /** The text of an inline document reference, without putting a display name into its stored title. */
-export function mentionTitle(node: Node): string {
+export function mentionTitle(node: Pick<Node, "attrs">): string {
   return String(node.attrs.title || readPagesText("pages.doc.untitled", "Untitled"));
+}
+
+export function inlineLeafText(type: string, attrs: Node["attrs"] = {}): string {
+  return type === "hard_break" ? "\n" : type === "page_mention" ? "@" + mentionTitle({ attrs }) : "";
 }
 
 /** The body of a new, empty document. Kept apart from `document.ts`, which raises errors: the editor's browser bundle imports this one. */

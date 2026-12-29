@@ -12,6 +12,7 @@ import { randomUUID } from "node:crypto";
 import type { PagesBody, PagesCommentAnchor, PagesCommentMessage, PagesCommentThread, PagesGenerationRecord, PagesRecord } from "./contract.js";
 import type { AppendPagesComment, NewDocument } from "./action-schema.js";
 import { readPagesText } from "./schema-attrs.js";
+import { pageAnnotations } from "./schema.js";
 
 /** The Pages baseline defines the schema for new stores and the expected version and column order for existing stores. */
 const PAGES_SCHEMA = `
@@ -185,22 +186,6 @@ export function allItems<T>(read: (request: PageRequest) => Page<T>, signal?: Ab
 }
 
 type StoredThread = Omit<PagesCommentThread, "detached">;
-
-/** Reads the current document's marks; there is no text-search reattachment. */
-export function pageAnnotations(body: PagesRecord["body"]): Map<string, { text: string; excerpt: string }> {
-  const marks = new Map<string, { text: string; excerpt: string }>();
-  const visit = (value: unknown): void => {
-    if (!value || typeof value !== "object") return;
-    const node = value as { text?: string; marks?: Array<{ type: string; attrs?: { id?: string; text?: string } }>; content?: unknown[] };
-    for (const mark of node.marks ?? []) if (mark.type === "comment" && mark.attrs?.id) {
-      const previous = marks.get(mark.attrs.id);
-      marks.set(mark.attrs.id, { text: String(mark.attrs.text ?? ""), excerpt: (previous?.excerpt ?? "") + (node.text ?? "") });
-    }
-    node.content?.forEach(visit);
-  };
-  visit(body);
-  return marks;
-}
 
 /** The Pages-owned discussion log is independent of document versions, so replies cannot overwrite edits. */
 export class PagesComments {

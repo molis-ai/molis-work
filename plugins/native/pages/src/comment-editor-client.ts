@@ -6,6 +6,7 @@ import { PAGES_PLUGIN_ID } from "./contract.js";
 import type { PagesRecord } from "./contract.js";
 import { commentBlock, focusComment } from "./editor-ui.js";
 import { pagesRangeText } from "./focus.js";
+import { pageAnnotations } from "./schema.js";
 import { stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { firstCharacters } from "./browser/dom.js";
 
@@ -33,9 +34,8 @@ export function bindComments(state: CommentEditorState): (markId: string|null) =
     try {
       if (state.dirty) await persistCurrent();
       if (state.selected?.id !== id || state.unshowable || !state.editor) return;
-      const excerpts: string[] = [];
-      if (markId) state.editor.view.state.doc.descendants(node => { if (node.isText && node.marks.some(mark => mark.type.name === 'comment' && mark.attrs.id === markId)) excerpts.push(node.text ?? ""); });
-      const detail = { tab: `plugin:${PAGES_PLUGIN_ID}/comments`, target: { open_id: crypto.randomUUID(), page_id: id, mark_id: markId || null, excerpt: excerpts.join('') } };
+      const excerpt = markId ? pageAnnotations(state.editor.view.state.doc.toJSON()).get(markId)?.excerpt ?? "" : "";
+      const detail = { tab: `plugin:${PAGES_PLUGIN_ID}/comments`, target: { open_id: crypto.randomUUID(), page_id: id, mark_id: markId || null, excerpt } };
       state.messages.send({ type: 'molis:side-open', ...detail });
     } catch (error) { if (state.selected?.id === id) showFailure(error); }
   };

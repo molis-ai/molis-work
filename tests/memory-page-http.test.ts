@@ -32,6 +32,19 @@ test("the page is one read: every memory once with its cards and places, the pro
   assert.deepEqual(board.categories.map(one => one.category_id), [TALK, `${CODING}/coding`]);
 });
 
+test("the confirmed memory edit is the text on the board, and undo brings the original back", async t => {
+  const f = await openTestHome(t), original = await write(f, "请保留  句内间距。");
+  const text = "周三  先写🍵\n  其次是时间。";
+  const result = await f.web.post<{ memory: MemoryItem; change: { change_id: string } }>("/api/memory/change",
+    { memory_id: original.memory_id, action: "update", text, operation_id: crypto.randomUUID() });
+  assert.deepEqual([result.memory.memory_id, result.memory.version, result.memory.text], [original.memory_id, original.version + 1, text]);
+  const current = async () => (await f.web.get<MemoryBoard>("/api/memory/board")).rows.find(row => row.memory_id === original.memory_id)!;
+  const row = await current();
+  assert.deepEqual([row.text, row.source, row.basis], [text, result.memory.source, result.memory.basis]);
+  await f.web.post(`/api/memory/changes/${encodeURIComponent(result.change.change_id)}/undo`, { operation_id: crypto.randomUUID() });
+  assert.equal((await current()).text, original.text);
+});
+
 test("forgotten, it is off the page at once and back within the minute; what was tidied lists only what the person did not do", { timeout: 60_000 }, async t => {
   const f = await openTestHome(t), kept = await write(f, "用短句"), texts = async () => (await f.web.get<MemoryBoard>("/api/memory/board")).rows.map(row => row.text);
   const forgetting = await f.web.post<MemoryForgetting>("/api/memory/forget", { memory_ids: [kept.memory_id], operation_id: crypto.randomUUID() });

@@ -210,33 +210,45 @@ test("batch restore follows individual receipts, expiry and duplicate presses", 
   assert.equal(store.undoBatches().size, 0);
 });
 
-for (const changed of [true, false]) test(`erase keeps the chosen words until a different text is received (refreshed: ${changed})`, async () => {
+async function memoryViews(request: (path: string, init?: { body: { text: string; passage: string[] } }) => Promise<unknown>) {
   const document = Object.assign(new EventTarget(), { documentElement: { lang: "en" } });
-  const events = new Map<string, (event: unknown) => void>(), notices: string[] = [], writes: string[][] = [];
+  const events = new Map<string, (event: unknown) => void>(), notices: string[] = [];
   const root = {
     addEventListener: (name: string, fn: (event: unknown) => void) => events.set(name, fn),
     querySelector: () => null, contains: () => false, innerHTML: "", scrollTop: 0,
   };
-  let text = "red green blue";
+  const page = { ...root, addEventListener() {}, closest: () => null };
   const realm = {
     ...globals(), document,
     window: Object.assign(new EventTarget(), { molisToast: (message: string) => notices.push(message) }),
-    molisWorkRequest: async (path: string, init?: { body: { passage: string[] } }) => {
-      const row = { memory_id: "m", spaces: ["*"], state: "active", text, cards: [], character: null };
-      if (path === "/api/memory/board") return { rows: [row], projects: [], characters: [], categories: [], waiting: [] };
-      if (path === "/api/memory/items/m") return { item: { ...row, evidence: [], version: 1 } };
-      assert.equal(path, "/api/memory/erase");
-      writes.push([...init!.body.passage]);
-      return { change: { undoable: false } };
-    },
+    molisWorkRequest: Object.assign(request, { text: (error: Error) => error.message }),
     molisMemorySide: undefined as typeof import("../apps/workbench/src/browser/memory/side.js").mountMemorySide | undefined,
+    molisWorkbenchPluginFactories: {} as { memory?(host: { root: { querySelector(): typeof page } }): void },
   };
   browserModule("memory/entry", realm);
+  realm.molisWorkbenchPluginFactories.memory!({ root: { querySelector: () => page } });
   const show = realm.molisMemorySide!(root as unknown as HTMLElement);
   show({ view: "one", id: "m" });
   await setImmediate();
   const press = (memoryAct: string, memoryArg = "") => events.get("click")!({ target: { closest: () => ({ dataset: { memoryAct, memoryArg } }) } });
   const refresh = async () => { document.dispatchEvent(new CustomEvent("molis-work:memory-changed")); await setImmediate(); };
+  const edit = (was: string, textContent: string) => events.get("focusout")!({ target: { closest: () => ({ dataset: { memoryEdit: "text", was }, textContent, isConnected: true }) } });
+  return { root, page, notices, press, edit, refresh };
+}
+
+const memoryRow = (text: string) => ({ memory_id: "m", spaces: ["*"], state: "active", text, cards: [], character: null });
+const boardOf = (text: string) => ({ rows: [memoryRow(text)], projects: [], characters: [], categories: [], waiting: [] });
+
+for (const changed of [true, false]) test(`erase keeps the chosen words until a different text is received (refreshed: ${changed})`, async () => {
+  const writes: string[][] = [];
+  let text = "red green blue";
+  const { root, notices, press, refresh } = await memoryViews(async (path, init) => {
+    if (path === "/api/memory/board") return boardOf(text);
+    if (path === "/api/memory/items/m") return { item: { ...memoryRow(text), evidence: [], version: 1 } };
+    assert.equal(path, "/api/memory/erase");
+    writes.push([...init!.body.passage]);
+    return { change: { undoable: false } };
+  });
   press("erase"); press("pick", "2");
   await refresh();
   assert.ok(root.innerHTML.includes("••••") && !notices.length);
@@ -251,4 +263,59 @@ for (const changed of [true, false]) test(`erase keeps the chosen words until a 
     press("erase"); press("pick", "4"); press("erase-do"); await setImmediate();
   }
   assert.deepEqual(writes, [["green"]]);
+});
+
+test("a saved edit remains on the memory page and beside it after a failed refresh, retry only reads", async () => {
+  let text = "old", fail = false, writes = 0;
+  const waiting = Promise.withResolvers<void>();
+  const { root, page, press, edit, refresh } = await memoryViews(async (path, init) => {
+    if (path === "/api/memory/board") { if (fail) throw new Error("offline"); return boardOf(text); }
+    if (path === "/api/memory/items/m") return { item: { ...memoryRow(text), evidence: [], version: 1 } };
+    assert.equal(path, "/api/memory/change");
+    await waiting.promise;
+    text = init!.body.text;
+    writes++;
+    return { memory: { ...memoryRow(text), evidence: [], version: 2 }, change: { undoable: true, change_id: "a" } };
+  });
+  assert.ok(root.innerHTML.includes(text) && page.innerHTML.includes(text));
+  edit(text, "first  change 🍵");
+  await refresh();
+  fail = true;
+  waiting.resolve();
+  await setImmediate();
+  assert.equal(text, "first  change 🍵");
+  for (const view of [root, page]) {
+    assert.ok(view.innerHTML.includes(text));
+    assert.ok(view.innerHTML.includes(t.text("workbench.memory-page.read-again")));
+  }
+  fail = false;
+  text = "saved elsewhere";
+  press("reload"); await setImmediate();
+  assert.equal(writes, 1);
+  for (const view of [root, page]) {
+    assert.ok(view.innerHTML.includes(text));
+    assert.ok(!view.innerHTML.includes(t.text("workbench.memory-page.read-again")));
+  }
+});
+
+for (const rejected of [true, false]) test(`a late memory edit keeps the newer ${rejected ? "draft" : "receipt"}`, async () => {
+  const late = Promise.withResolvers<void>();
+  let text = "old";
+  const { root, page, edit } = await memoryViews(async (path, init) => {
+    if (path === "/api/memory/board") { if (text !== "old") throw new Error("offline"); return boardOf(text); }
+    if (path === "/api/memory/items/m") return { item: { ...memoryRow(text), evidence: [], version: 1 } };
+    assert.equal(path, "/api/memory/change");
+    const first = init!.body.text === "earlier";
+    if (rejected && !first) throw new Error("not saved");
+    text = init!.body.text;
+    const memory = { ...memoryRow(text), evidence: [], version: first ? 2 : 3 };
+    if (first) await late.promise;
+    return { memory, change: { undoable: true, change_id: memory.text } };
+  });
+  edit("old", "earlier"); edit("old", "later");
+  await setImmediate();
+  late.resolve(); await setImmediate();
+  assert.ok(root.innerHTML.includes("later"));
+  assert.equal(root.innerHTML.includes(t.text("workbench.memory-page.save-again")), rejected);
+  assert.ok(page.innerHTML.includes(rejected ? "earlier" : "later"));
 });

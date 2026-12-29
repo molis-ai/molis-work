@@ -1877,6 +1877,7 @@
     "workbench.memory-page.put-on": "Add to card",
     "workbench.memory-page.put-on-done": "Added to “{card}”",
     "workbench.memory-page.read-again": "Reload",
+    "workbench.memory-page.refresh-failed": "Couldn’t refresh the memory list. Some information may be out of date.",
     "workbench.memory-page.reader-asked": "Requested read access at installation",
     "workbench.memory-page.reader-own": "Provided by this plugin",
     "workbench.memory-page.reading": "Loading…",

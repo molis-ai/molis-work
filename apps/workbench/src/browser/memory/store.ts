@@ -141,10 +141,22 @@ export async function restoreBatch(batch: string): Promise<void> {
   window.molisToast?.(message, { tone: unknown || expired ? "warning" : "success" });
 }
 
+// The board itself has no versions. Only responses for an edit still on screen can order overlapping receipts.
+const editedVersions = new WeakMap<MemoryBoardRow, number>();
 interface Change { memory_id: string; action: string; [field: string]: unknown }
 /** One change of one memory; everything is read again behind it. Refused, it throws, for whoever still holds the person's words. */
 export async function applyChange(body: Change, done?: string): Promise<MemoryChangeResult> {
+  const before = body.action === "update" && typeof body.text === "string" && store.row(body.memory_id);
   const result = await send<MemoryChangeResult>(body.action === "erase" ? "/erase" : "/change", body), undo = result.change.undoable ? result.change.change_id : undefined;
+  const saved = result.memory;
+  if (before && board && saved?.memory_id === body.memory_id) {
+    const row = store.row(body.memory_id), version = row && editedVersions.get(row);
+    if (row && (version === undefined ? row.text === before.text : version < saved.version)) {
+      const current = { ...row, text: saved.text, source: saved.source, basis: saved.basis };
+      editedVersions.set(current, saved.version);
+      board = { ...board, rows: board.rows.map(one => one === row ? current : one) };
+    }
+  }
   void store.load();
   tellElsewhere();
   if (done) window.molisToast?.(done, undo ? { undo: async () => { await undoChange(undo); } } : {});

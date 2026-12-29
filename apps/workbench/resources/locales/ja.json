@@ -1774,6 +1774,7 @@
     "workbench.memory-page.put-on": "カードに追加",
     "workbench.memory-page.put-on-done": "「{card}」に追加しました",
     "workbench.memory-page.read-again": "もう一度読み込む",
+    "workbench.memory-page.refresh-failed": "メモリ一覧を更新できませんでした。表示中の内容が古い可能性があります。",
     "workbench.memory-page.reader-asked": "インストール時に読み取りを要求",
     "workbench.memory-page.reader-own": "このプラグインが提供",
     "workbench.memory-page.reading": "読み込んでいます…",

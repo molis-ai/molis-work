@@ -14,7 +14,7 @@ import { askHtml, didHtml, pairHtml } from "./asks.js";
 import { spacesPicker } from "./places.js";
 import { openSide, type SideTarget } from "./open.js";
 import { applyCards, applyChange, change, changeCards, forget, ours, read, say, send, settle, store, takeBack, undoChange } from "./store.js";
-import { act, awayWords, cardPath, cardsById, e, glyphAct, guessed, icon, isOver, onCards, segments, shortDay, tagOf, untilText } from "./words.js";
+import { act, awayWords, cardPath, cardsById, e, glyphAct, guessed, icon, isOver, onCards, refreshNotice, segments, shortDay, tagOf, untilText } from "./words.js";
 
 const heading = (words: string) => `<h3 class="memory-group">${e(words)}</h3>`;
 const line = (name: string, control: string, hint = "") => `<div class="memory-line"><span>${e(name)}${hint ? `<small>${e(hint)}</small>` : ""}</span>${control}</div>`;
@@ -359,7 +359,7 @@ export function mountMemorySide(root: HTMLElement): (target: SideTarget, along?:
     // Someone is writing here: what they write is not drawn over.
     if (held?.matches("[data-memory-edit]") && held.textContent !== held.dataset.was) return;
     const { memoryAct, memoryArg, memorySwitch, memoryEdit, memoryTick } = held?.dataset ?? {};
-    root.innerHTML = `<div class="memory-side__body">${renderSideBody(shown, kept)}<div class="memory-actions memory-all">${act(say("workbench.memory-page.all"), "all", "", { variant: "ghost", icon: "note", attrs: { "data-work-surface-open": "memory" } })}</div></div>`;
+    root.innerHTML = `<div class="memory-side__body">${refreshNotice()}${renderSideBody(shown, kept)}<div class="memory-actions memory-all">${act(say("workbench.memory-page.all"), "all", "", { variant: "ghost", icon: "note", attrs: { "data-work-surface-open": "memory" } })}</div></div>`;
     const one = shown.target, places = root.querySelector<HTMLElement>("[data-memory-places]"), row = one.view === "one" ? store.row(one.id) : undefined;
     if (places && row) places.replaceWith(spacesPicker({ value: row.spaces, projects: store.board!.projects, choose: spaces => {
       store.patch(row.memory_id, { spaces });
@@ -378,18 +378,25 @@ export function mountMemorySide(root: HTMLElement): (target: SideTarget, along?:
     try { await request; if (done) window.molisToast?.(done); } catch (error) { window.molisToast?.(molisWorkRequest.text(error), { tone: "error" }); }
     await Promise.all([store.load(), load()]);
   };
+  const saving = new Map<string, symbol>();
   const save = async (name: string, text: string, was: string) => {
     const at = shown, one = target(), written = writtenAt(one, name);
     if (!at || one?.view !== "one" && one?.view !== "card" && one?.view !== "category") return;
+    // A late result belongs to the words it submitted, never to a later failed draft.
+    const mine = Symbol();
+    saving.set(written, mine);
     try {
       // Reworded by the person, it is theirs: upkeep leaves it alone from now on.
       if (one.view === "one") await applyChange({ memory_id: one.id, action: "update", text }, say("workbench.memory-page.yours-now"));
       else await applyCards({ action: "edit", id: one.id, [name]: text }, say("workbench.memory-page.saved"), { action: "edit", id: one.id, [name]: was });
-      unsaved.delete(written);
+      if (saving.get(written) === mine) unsaved.delete(written);
     } catch (error) {
+      if (saving.get(written) !== mine) return;
       unsaved.set(written, { text, why: molisWorkRequest.text(error) });
       if (shown?.target !== one) tellUnsaved(one);
       void store.load();
+    } finally {
+      if (saving.get(written) === mine) saving.delete(written);
     }
     if (shown === at) await load();
   };

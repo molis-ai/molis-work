@@ -1769,6 +1769,7 @@
     "workbench.memory-page.put-on": "归入卡片",
     "workbench.memory-page.put-on-done": "已归入「{card}」",
     "workbench.memory-page.read-again": "重新加载",
+    "workbench.memory-page.refresh-failed": "记忆列表未能刷新，显示的内容可能不是最新的。",
     "workbench.memory-page.reader-asked": "安装时请求读取",
     "workbench.memory-page.reader-own": "由该插件提供",
     "workbench.memory-page.reading": "正在加载…",

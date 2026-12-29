@@ -1,13 +1,16 @@
 import { MEMORY_EVERYWHERE, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/partition-scope";
 import type { MemoryBoard, MemoryBoardRow, MemoryCard, MemoryCategory } from "@molis-ai/molis-work-contracts/services/memory";
 import { escapeHtml, icon, renderButton, renderToggle, type MwButtonOptions } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { say } from "./store.js";
+import { say, store } from "./store.js";
 
 export const UNFILED = "unfiled";
 export const e = (value: unknown) => escapeHtml(value);
 /** A button of these pages: what it does is in `data-memory-act`, on what in `data-memory-arg`. */
 export const act = (label: string, name: string, arg = "", options: Partial<MwButtonOptions> = {}) =>
   renderButton({ label, size: "sm", variant: "secondary", ...options, attrs: { "data-memory-act": name, "data-memory-arg": arg, ...options.attrs } });
+/** Keep the last reading and confirmed changes visible while offering a read-only retry. */
+export const refreshNotice = () => store.board && store.failure
+  ? `<p class="memory-hint" role="alert">${e(say("workbench.memory-page.refresh-failed"))} ${act(say("workbench.memory-page.read-again"), "reload", "", { disabled: store.reading })}</p>` : "";
 export const glyphAct = (label: string, glyph: NonNullable<MwButtonOptions["icon"]>, name: string, arg = "", options: Partial<MwButtonOptions> = {}) =>
   act(label, name, arg, { variant: "ghost", icon: glyph, iconOnly: true, ...options });
 /** One choice out of a few, side by side. */

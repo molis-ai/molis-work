@@ -5,7 +5,7 @@ import { askHtml } from "./asks.js";
 import { spacesPicker } from "./places.js";
 import { openSide } from "./open.js";
 import { change, changeCards, forget, restoreBatch, say, settle, store, takeBack } from "./store.js";
-import { act, awayWords, cardPath, cardsById, e, glyphAct, icon, isOver, onCards, samePlaces, tagOf, UNFILED } from "./words.js";
+import { act, awayWords, cardPath, cardsById, e, glyphAct, icon, isOver, onCards, refreshNotice, samePlaces, tagOf, UNFILED } from "./words.js";
 
 interface CardDraft { category_id: string; id?: string; words: { name: string; keeps: string } }
 
@@ -114,13 +114,13 @@ export function mountMemoryPage(root: HTMLElement, signal?: AbortSignal): void {
     const held = root.contains(document.activeElement) ? document.activeElement as HTMLElement : null, row = held?.closest<HTMLElement>("[data-memory-row]")?.dataset.memoryRow;
     const mark = held?.dataset.memoryAct, arg = held?.dataset.memoryArg;
     const batches = root.querySelector<HTMLElement>("[data-memory-batches]");
-    if (batches && (held?.matches("[data-memory-find]") || held?.closest("[data-memory-add]"))) batches.innerHTML = batchActions();
+    if (batches && (held?.matches("[data-memory-find]") || held?.closest("[data-memory-add]"))) batches.innerHTML = refreshNotice() + batchActions();
     if (state.query !== undefined && held?.matches("[data-memory-find]") && store.board) { root.querySelector("[data-memory-found]")!.innerHTML = results(store.board); return; }
     const adding = currentDraft();
     if (adding && held?.closest<HTMLElement>("[data-memory-add]")?.dataset.memoryAdd === adding.category_id) return;
     for (const id of state.selected) if (!store.board?.rows.some(one => one.memory_id === id)) state.selected.delete(id);
     if (!state.selected.size) state.choosing = undefined;
-    root.innerHTML = `<div class="memory-axis" aria-busy="${store.reading && !store.board}"><div data-memory-batches>${batchActions()}</div>${body()}</div>${store.board ? selectionHtml(store.board) : ""}`;
+    root.innerHTML = `<div class="memory-axis" aria-busy="${store.reading && !store.board}"><div data-memory-batches>${refreshNotice()}${batchActions()}</div>${body()}</div>${store.board ? selectionHtml(store.board) : ""}`;
     const places = root.querySelector<HTMLElement>("[data-memory-places]");
     if (places && store.board) places.append(spacesPicker({ value: [], projects: store.board.projects, confirm: say("workbench.memory-page.places-do"), choose: spaces => void placeAll(spaces) }));
     if (!held || held.isConnected) return;

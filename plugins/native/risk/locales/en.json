@@ -111,6 +111,7 @@
     "risk.record.closed-body": "Closed {when}. Reopen this risk to continue tracking it.",
     "risk.record.facts": "Summary",
     "risk.record.failed": "Couldn’t load this risk",
+    "risk.record.refresh-failed": "Couldn’t refresh this risk. Some details may be out of date.",
     "risk.record.find-link": "Find something to link",
     "risk.record.linked": "Linked",
     "risk.record.links": "Linked",

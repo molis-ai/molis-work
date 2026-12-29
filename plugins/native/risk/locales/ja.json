@@ -105,6 +105,7 @@
     "risk.record.closed-body": "{when} にクローズされました。対応を続けるには再開してください。",
     "risk.record.facts": "概要",
     "risk.record.failed": "このリスクを読み込めませんでした",
+    "risk.record.refresh-failed": "リスクの詳細を再取得できませんでした。一部の情報が古い可能性があります。",
     "risk.record.find-link": "関連付ける項目を検索",
     "risk.record.linked": "関連付けました",
     "risk.record.links": "関連",

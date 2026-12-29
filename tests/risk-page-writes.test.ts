@@ -7,7 +7,7 @@ import { createIsolatedPluginHarness } from "@molis-ai/molis-work-test-kit";
 import { createRiskActionHandlers } from "../plugins/native/risk/dist/actions.js";
 import { RiskStore } from "../plugins/native/risk/dist/store.js";
 import { pageClientScript } from "./fixtures/page-client-script.js";
-import { chinesePagePacks, pageTextScriptForPacks } from "./fixtures/page-text-packs.js";
+import { chinesePagePacks, pageTextForPacks, pageTextScriptForPacks } from "./fixtures/page-text-packs.js";
 import { memoryPluginDatabase } from "./fixtures/plugin-database.js";
 
 const settle = () => new Promise<void>(resolve => setImmediate(resolve));
@@ -39,12 +39,13 @@ class Element {
   emit(name: string, event: object) {
     for (const fn of this.listeners.get(name) ?? []) fn({ preventDefault() {}, ...event });
   }
+  dispatchEvent(event: Event) { this.emit(event.type, event); }
 }
 
 class Field extends Element {
   readonly type = "text";
   constructor(readonly form: Form, readonly name: string, public value: string, readonly tagName: string) { super(); }
-  dispatchEvent(event: Event) { this.form.body.emit(event.type, { target: this }); }
+  override dispatchEvent(event: Event) { this.form.body.emit(event.type, { target: this }); }
 }
 
 class Form extends Element {
@@ -81,6 +82,11 @@ class Body extends Element {
     for (const [kind, form] of this.forms) if (selector === 'form[data-rk-form="' + kind + '"]') return form;
     return null;
   }
+  override querySelectorAll(selector: string) {
+    if (selector !== "[data-rk-failure]") return [];
+    return [...this.markup.matchAll(/data-rk-failure="([^"]+)"/gu)].map(([, part]) =>
+      Object.assign(new Element(), { dataset: { rkFailure: part }, isConnected: true }));
+  }
   field(kind: string, name: string) {
     const field = this.forms.get(kind)?.elements.namedItem(name);
     assert.ok(field, kind + " should have " + name);
@@ -112,7 +118,7 @@ async function mount(t: TestContext) {
   let review: { instructions: string; run_at: string; next_at: string; id: string; set_by: string; state: string; runs: [] } | undefined;
   const handlers = createRiskActionHandlers({
     read: run => run(new RiskStore(db)), write: run => db.transaction(tx => run(new RiskStore(tx), tx)),
-    readSubject: async () => { throw new Error("Unexpected linked item"); },
+    readSubject: async subject => ({ subject, revision: "1", title: "Evidence", content: "Test", truncated: false, next_cursor: null }),
     now: () => new Date().toISOString(),
     async schedule<O>(ref: { capability_id: string }, input: unknown) {
       if (ref.capability_id === "schedule.tasks.list") return { items: review ? [review] : [] } as O;
@@ -140,8 +146,10 @@ async function mount(t: TestContext) {
   t.after(() => ctrl.abort());
   root.querySelector = selector => selector === "[data-risk-body]" ? body : null;
   const drafts = new Map<string, string>(), calls: string[] = [], failures: unknown[] = [];
+  const retries: (() => void)[] = [];
   const toasts: { message: string; undo?: () => void; tone: string }[] = [];
   let waitFor = "", failNext = "";
+  let failureStatus = 0;
   const release = Promise.withResolvers<void>();
   const host = {
     root, side: false,
@@ -156,7 +164,7 @@ async function mount(t: TestContext) {
     } },
     async invokeAction(ref: { capability_id: string }, input: unknown) {
       calls.push(ref.capability_id);
-      if (ref.capability_id === failNext) { failNext = ""; throw new Error("Interrupted"); }
+      if (ref.capability_id === failNext) { failNext = ""; throw Object.assign(new Error("Interrupted"), { status: failureStatus }); }
       const definition = plugin.manifest.actions!.find(action => action.capability_id === ref.capability_id);
       assert.ok(definition);
       const result = await boundActions.invoke(definition, input);
@@ -171,15 +179,18 @@ async function mount(t: TestContext) {
     document: { documentElement: { lang: "zh" }, activeElement: null, createElement: () => new Element(), addEventListener() {} },
     HTMLElement: Element, HTMLInputElement: Field, HTMLTextAreaElement: Field,
     CSS: { escape: (value: string) => value },
-    molisWorkRequest: { show() {}, toast(_target: Element, error: unknown) { failures.push(error); } },
+    molisWorkRequest: {
+      show(_target: Element, _error: unknown, _words: string, steps: { retry(): void }) { retries.push(steps.retry); },
+      toast(_target: Element, error: unknown) { failures.push(error); },
+    },
     window: { addEventListener() {} }, AbortController, CustomEvent, Event, setTimeout, clearTimeout,
   };
   const script = pageTextScriptForPacks("zh", chinesePagePacks("risk")) + "\n" + pageClientScript("risk");
   runInNewContext(script, context)(host);
   await settle();
-  return { body, store, create, calls, drafts, failures, toasts, review: () => review,
+  return { body, store, create, calls, drafts, failures, toasts, retries, review: () => review, text: pageTextForPacks("zh", chinesePagePacks("risk")),
     hold(capability: string) { waitFor = capability; },
-    fail(capability: string) { failNext = capability; },
+    fail(capability: string, status = 0) { failNext = capability; failureStatus = status; },
     async release() { release.resolve(); await settle(); assert.deepEqual(failures, []); },
     async select(itemId: string) { root.emit("molis-work:select-item", { detail: { itemId } }); await settle(); },
   };
@@ -308,4 +319,123 @@ test("RISK-07 a saved review only closes an unchanged picker", async t => {
   await b.submit("review");
   assert.equal(p.review()?.instructions, "A later\nquestion");
   assert.equal(b.forms.has("review"), false);
+});
+
+test("RISK-07 a committed close keeps its warning and Undo when refreshing the record fails", async t => {
+  const p = await mount(t), b = p.body, id = await p.create("First");
+  await p.select(id);
+  await b.click("pop", "review");
+  await b.submit("review");
+  assert.equal(p.review()?.state, "on");
+  await b.type("note", "note", "A draft");
+  p.fail("risk.get");
+  await b.click("set-status", "closed");
+  assert.equal(p.store.get(id).status, "closed");
+  assert.equal(p.review()?.state, "on");
+  assert.equal(b.forms.has("note"), false);
+  assert.ok(b.innerHTML.includes(p.text("risk.record.closed")));
+  const warning = p.toasts.at(-1)!;
+  assert.equal(warning.tone, "error");
+  assert.equal(warning.message, p.text("risk.review.left"));
+  assert.ok(warning.undo);
+  assert.equal(p.calls.at(-1), "risk.review.get");
+  assert.ok(p.retries.length);
+  p.calls.length = 0;
+  p.retries.at(-1)!();
+  await settle();
+  assert.deepEqual(p.calls, ["risk.get", "risk.review.get"]);
+  assert.ok(b.innerHTML.includes(p.text("risk.record.closed")));
+  p.fail("risk.get");
+  warning.undo();
+  warning.undo();
+  await settle();
+  assert.equal(p.calls.filter(name => name === "risk.status.restore").length, 1);
+  assert.equal(p.store.get(id).status, "open");
+  assert.equal(b.field("note", "note").value, "A draft");
+  assert.equal(p.calls.at(-1), "risk.review.get");
+  assert.deepEqual(p.failures, []);
+});
+
+test("RISK-06 creating, editing and adding a note each survive a failed refresh without repeating a write", async t => {
+  const p = await mount(t), b = p.body;
+  await b.click("new");
+  await b.type("new", "title", "First");
+  await b.type("new", "statement", "First description");
+  p.fail("risk.get");
+  await b.submit("new");
+  assert.equal(p.store.all().length, 1);
+  assert.ok(b.innerHTML.includes("First description"));
+  await b.click("edit");
+  await b.type("edit", "statement", "Revised description");
+  p.fail("risk.get");
+  await b.submit("edit");
+  assert.ok(b.innerHTML.includes("Revised description"));
+  await b.type("note", "note", "One new entry");
+  p.fail("risk.get");
+  await b.submit("note");
+  assert.ok(b.innerHTML.includes("One new entry"));
+  assert.equal(b.field("note", "note").value, "");
+  assert.ok(p.retries.length);
+  p.retries.at(-1)!();
+  await settle();
+  assert.deepEqual(p.store.events(p.store.all()[0]!.risk_id).map(e => e.kind), ["note", "updated", "created"]);
+  assert.deepEqual(p.failures, []);
+});
+
+test("RISK-06 link and unlink retain their confirmed result across a failed read until access is lost", async t => {
+  const p = await mount(t), b = p.body, id = await p.create("First");
+  await p.select(id);
+  p.fail("risk.get");
+  await b.click("link", "item\nproof");
+  assert.deepEqual(p.store.links(id).map(link => link.subject.id), ["proof"]);
+  assert.ok(b.innerHTML.includes("proof"));
+  p.fail("risk.get");
+  await b.click("unlink", "item\nproof");
+  assert.deepEqual(p.store.links(id), []);
+  assert.ok(!b.innerHTML.includes("proof"));
+  await b.type("note", "note", "Draft only");
+  p.fail("risk.get", 403);
+  p.retries.at(-1)!();
+  await settle();
+  assert.equal(b.forms.has("note"), false);
+  assert.ok(!b.innerHTML.includes("Draft only"));
+  assert.ok(!b.innerHTML.includes("Original"));
+  assert.ok(b.innerHTML.includes(p.text("risk.record.failed")));
+  assert.deepEqual(p.failures, []);
+});
+
+test("RISK-07 close and Undo act on the submitted risk after a selection change", async t => {
+  const p = await mount(t), b = p.body, id = await p.create("First"), other = await p.create("Second");
+  await p.select(id);
+  p.hold("risk.status.set");
+  await b.click("set-status", "closed");
+  await p.select(other);
+  await b.type("note", "note", "A separate note");
+  await p.release();
+  assert.equal(p.store.get(id).status, "closed");
+  const toast = p.toasts.at(-1)!;
+  assert.ok(toast.undo);
+  toast.undo();
+  await settle();
+  assert.equal(p.store.get(id).status, "open");
+  assert.equal(p.store.get(other).revision, 1);
+  assert.equal(b.field("note", "note").value, "A separate note");
+  assert.ok(b.innerHTML.includes("Second"));
+  assert.deepEqual(p.failures, []);
+});
+
+test("RISK-06 reopening a closed risk restores its unfinished note and keeps later typing", async t => {
+  const p = await mount(t), b = p.body, id = await p.create("First"), other = await p.create("Second");
+  await p.select(id);
+  await b.type("note", "note", "Unfinished");
+  await b.click("set-status", "closed");
+  await p.select(other);
+  await p.select(id);
+  await b.click("set-status", "open");
+  assert.equal(b.field("note", "note").value, "Unfinished");
+  await b.type("note", "note", "Continued");
+  await p.select(other);
+  await p.select(id);
+  assert.equal(b.field("note", "note").value, "Continued");
+  assert.deepEqual(p.failures, []);
 });

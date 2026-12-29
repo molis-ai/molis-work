@@ -531,8 +531,9 @@ function recordBody(page: RiskPage, risk: RiskRecord): string {
 
 export function renderRecord(page: RiskPage): string {
   const { state } = page, back = backToOverview(page);
-  if (state.recordError) return back + renderAlert({ tone: "danger", title: globalThis.t.text("risk.record.failed"), attrs: { "data-rk-failure": "record" } });
-  if (!state.record) return back + loading();
+  const failure = state.recordError ? renderAlert({ tone: "danger", title: globalThis.t.text(state.record ? "risk.record.refresh-failed" : "risk.record.failed"),
+    attrs: { "data-rk-failure": "record" } }) : "";
+  if (!state.record) return back + (failure || loading());
   const risk = state.record.risk;
   const closedBanner = risk.status === "closed"
     ? renderAlert({ tone: "info", title: globalThis.t.text("risk.record.closed"), body: globalThis.t.text("risk.record.closed-body", { when: when(risk.closed_at) }),
@@ -544,13 +545,13 @@ export function renderRecord(page: RiskPage): string {
       <div class="rk-kv">${levelBadge("impact", risk.impact)}${levelBadge("likelihood", risk.likelihood)}${ownerChip(risk.owner_name, noOwner)}</div>`;
     const rest = state.editing ? "" : `${linkSection(page, risk)}${renderReview(page, risk)}${activitySection(page, state.record.events, risk)}`;
     const expand = renderButton({ label: globalThis.t.text("risk.action.expand"), variant: "ghost", size: "sm", icon: "maximize", iconOnly: true, attrs: { "data-rk-act": "expand" } });
-    return renderFrame({ title: risk.title, action: expand, panel: `${closedBanner}<div class="rk-compact">${head}${recordBody(page, risk)}${rest}</div>`, className: "rk-frame rk-frame--side" });
+    return renderFrame({ title: risk.title, action: expand, panel: `${failure}${closedBanner}<div class="rk-compact">${head}${recordBody(page, risk)}${rest}</div>`, className: "rk-frame rk-frame--side" });
   }
   const facts = section(globalThis.t.text("risk.record.facts"), `<dl class="rk-dl"><dt>${esc(globalThis.t.text("risk.field.status"))}</dt><dd>${statusControl(page, risk)}</dd>
     <dt>${esc(globalThis.t.text("risk.record.severity"))}</dt><dd class="rk-gridrow">${severityGrid(risk, "large")}<span class="rk-badges">${levelBadge("impact", risk.impact)}${levelBadge("likelihood", risk.likelihood)}</span></dd>
     <dt>${esc(globalThis.t.text("risk.field.owner"))}</dt><dd>${ownerChip(risk.owner_name, noOwner)}</dd></dl>`, "", "facts");
   const main = state.editing ? recordBody(page, risk) : `${recordBody(page, risk)}${activitySection(page, state.record.events, risk)}`;
   return back + renderFrame({ title: risk.title, description: globalThis.t.text("risk.record.updated", { when: when(risk.updated_at) }),
-    panel: `${closedBanner}<div class="rk-two"><div class="rk-col rk-facts">${facts}</div><div class="rk-col rk-main">${main}</div><aside class="rk-col rk-side">${linkSection(page, risk)}${renderReview(page, risk)}</aside></div>`,
+    panel: `${failure}${closedBanner}<div class="rk-two"><div class="rk-col rk-facts">${facts}</div><div class="rk-col rk-main">${main}</div><aside class="rk-col rk-side">${linkSection(page, risk)}${renderReview(page, risk)}</aside></div>`,
     className: "rk-frame" });
 }

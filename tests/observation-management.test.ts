@@ -755,6 +755,57 @@ test("OCL-03 EC-09: interleaved concurrent tasks stay separated by work_ref, cal
   ]);
 });
 
+for (const input of [
+  { time_range: "before_30d", since: "2026-11-01" },
+  { time_range: "before_7d", before: "2026-10-01" },
+  { time_range: "custom", before: "2026-10-01", until: "2026-11-01" },
+  { time_range: "custom", before: "2027-02-29T12:00:00+08:00" },
+  { time_range: "custom", before: "2027" },
+  { time_range: "custom", since: "2026-09", until: "2026-11-01" },
+  { time_range: "custom", until: "2026-11-31T15:00:00Z" },
+  { time_range: "before_90d", until: "2026-11-01" },
+] as const) {
+  test(`manual cleanup never ignores or normalizes invalid dates: ${JSON.stringify(input)}`, async t => {
+    const f = createFixture(t), at = Date.parse("2026-10-10T12:00:00Z");
+    f.layer.observed(agent(), writeAction, exitDone(at, at, { text: "keep" }, { ok: true }));
+    f.layer.flush();
+    const initial = readRecords(f.db());
+    assert.equal(initial.length, 1);
+    const args = { ...input, project_id: "p1" };
+    const snapshot = () => f.service.invoke(person(), observationActions.evidenceGet, { record_id: initial[0]!.record_id });
+    const original = await snapshot();
+    assert.ok(original.items.some(item => item.status === "available" && item.text === JSON.stringify({ text: "keep" })));
+    const invalid = { code: "observation.invalid_query" };
+    await assert.rejects(f.service.invoke(person(), observationActions.cleanupPreview, args), invalid);
+    await assert.rejects(f.service.invoke(person(), observationActions.cleanupApply, args), invalid);
+    assert.deepEqual(readRecords(f.db()), initial);
+    assert.deepEqual(await snapshot(), original);
+    assert.equal(readStoredSettings(f.db()).last_cleanup, undefined);
+  });
+}
+
+test("manual cleanup honors an ISO cutoff and its offset without deleting the cutoff itself", async t => {
+  const f = createFixture(t), at = Date.parse("2026-11-01T10:00:00Z");
+  for (const offset of [-1, 0, 1]) f.layer.observed(agent(), writeAction, exitDone(at + offset, at + offset, { offset }, { ok: true }));
+  f.layer.flush();
+  const kept = at - 2;
+  f.layer.observed(agent(), writeAction, exitDone(kept, kept, { text: "held" }, { ok: true }));
+  f.layer.flush();
+  const record_id = readRecords(f.db()).find(row => row.occurred_at === new Date(kept).toISOString())!.record_id;
+  await f.service.invoke(person(), observationActions.holdsPut, {
+    hold_id: "kept", sample_id: "kept", project_id: "p1", record_ids: [record_id], expires_at: null,
+  });
+  const args = { time_range: "custom", before: "2026-11-01T05:00:00-05:00", project_id: "p1" } as const;
+  const preview = await f.service.invoke(person(), observationActions.cleanupPreview, args);
+  assert.deepEqual([preview.scope.resolved_until, preview.matching_records], [new Date(at).toISOString(), 1]);
+  const result = await f.service.invoke(person(), observationActions.cleanupApply, args);
+  assert.equal(result.deleted_records, 1);
+  assert.equal(preview.preserved.evaluation_samples_count, 1);
+  assert.deepEqual(readRecords(f.db()).map(row => row.occurred_at), [at, at + 1, kept].map(time => new Date(time).toISOString()));
+  const snapshot = await f.service.invoke(person(), observationActions.evidenceGet, { record_id });
+  assert.ok(snapshot.items.some(item => item.status === "available" && item.text === JSON.stringify({ text: "held" })));
+});
+
 test("F-horiz-runtime-21: manual cleanup invalidates read fold cache so an immediate identical read is recorded", async t => {
   const f = createFixture(t);
   f.layer.observed(agent(), readAction, exitDone(10, 20, { q: "fold-cleanup" }, { items: ["a"] }));

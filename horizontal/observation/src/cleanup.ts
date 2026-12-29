@@ -1,4 +1,5 @@
 import type { DatabaseSync } from "node:sqlite";
+import { isCalendarDate } from "@molis-ai/molis-work-plugin-sdk";
 import { homeTransaction, type HomeDatabaseResult } from "@molis-ai/molis-work-storage";
 import {
   OBSERVATION_RECORD_KINDS,
@@ -35,6 +36,15 @@ interface ResolvedCleanupScope {
   readonly kinds: readonly ObservationRecordKind[];
 }
 
+/** Reject incomplete and impossible calendar dates before Date.parse can silently move a deletion boundary. */
+function checkCleanupDate(value: string): void {
+  // Use a complete date for cleanup. parseQueryTimestamp checks the clock and offset.
+  const day = /^(\d{4}-\d{2}-\d{2})(?:[Tt ](?:[01]\d|2[0-3]):\d{2}(?::\d{2}(?:\.\d+)?)?(?:[Zz]|[+-]\d{2}:?\d{2})?)?$/u.exec(value.trim())?.[1];
+  if (!isCalendarDate(day)) {
+    throw observationErrors.invalid_query("Invalid cleanup date", { key: "workbench.observation.error.date-invalid", args: { value } });
+  }
+}
+
 function resolveCleanupScope(input: ObservationCleanupScopeInput, now: Date): ResolvedCleanupScope {
   const nowMs = now.getTime();
   let resolved_since: string | undefined;
@@ -42,15 +52,23 @@ function resolveCleanupScope(input: ObservationCleanupScopeInput, now: Date): Re
   let inclusive_until = false;
 
   const rangeDays = RANGE_DAYS[input.time_range];
+  const hasBounds = input.since !== undefined || input.until !== undefined;
+  const hasCutoff = input.before !== undefined;
+  if ((rangeDays !== undefined && (hasBounds || hasCutoff)) || (hasBounds && hasCutoff)) {
+    throw observationErrors.invalid_query("Conflicting cleanup time ranges", { key: "workbench.observation.error.range-conflict" });
+  }
   if (rangeDays !== undefined) {
     resolved_until = new Date(nowMs - rangeDays * DAY_MS).toISOString();
-  } else if (input.since !== undefined || input.until !== undefined) {
+  } else if (hasBounds) {
     if (!input.until) throw observationErrors.invalid_query("Custom cleanup range requires an end time", { key: "workbench.observation.error.end-required" });
+    if (input.since !== undefined) checkCleanupDate(input.since);
+    checkCleanupDate(input.until);
     const bounds = parseTimeBounds(input.since, input.until, "Cleanup starts after its end");
     resolved_since = bounds.since;
     resolved_until = bounds.until!;
     inclusive_until = true;
   } else if (input.before !== undefined) {
+    checkCleanupDate(input.before);
     resolved_until = parseQueryTimestamp(input.before, false);
   } else {
     throw observationErrors.invalid_query("Custom cleanup has no cutoff", { key: "workbench.observation.error.end-required" });

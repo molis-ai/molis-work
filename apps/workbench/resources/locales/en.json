@@ -12377,6 +12377,7 @@
     "workbench.observation.error.outside-project": "You can only view work records for the current project.",
     "workbench.observation.error.project-unavailable": "This project is closed or inaccessible. Choose a project again.",
     "workbench.observation.error.end-required": "Choose an end time for the custom cleanup period.",
+    "workbench.observation.error.range-conflict": "Choose just one cleanup period. Specify a number of days, a cutoff date, or a date range.",
     "workbench.observation.error.time-order": "The start time must be no later than the end time.",
     "workbench.observation.error.outside-scope": "The selected records are outside the specified project. Choose records from that project.",
     "workbench.observation.error.date-invalid": "“{value}” isn’t a valid date. Check the date and try again.",

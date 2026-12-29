@@ -11295,6 +11295,7 @@
     "workbench.observation.error.outside-project": "閲覧できるのは現在のプロジェクトの作業記録だけです。",
     "workbench.observation.error.project-unavailable": "このプロジェクトは閉じられたか、アクセスできなくなりました。プロジェクトを選び直してください。",
     "workbench.observation.error.end-required": "削除する期間の終了日時を選んでください。",
+    "workbench.observation.error.range-conflict": "削除する期間は、日数、指定日より前、開始日と終了日のいずれかで指定してください。",
     "workbench.observation.error.time-order": "開始日時は終了日時以前にしてください。",
     "workbench.observation.error.outside-scope": "選んだ記録は指定したプロジェクトに含まれていません。選び直してください。",
     "workbench.observation.error.date-invalid": "「{value}」は有効な日付ではありません。日付を確認してください。",

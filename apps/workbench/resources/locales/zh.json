@@ -11425,6 +11425,7 @@
     "workbench.observation.error.outside-project": "只能查看当前项目的工作记录。",
     "workbench.observation.error.project-unavailable": "这个项目已关闭或无法访问，请重新选择项目。",
     "workbench.observation.error.end-required": "请为自定义清理范围选择结束时间。",
+    "workbench.observation.error.range-conflict": "按天数、截止日期或起止日期清理时，只能选择一种方式。",
     "workbench.observation.error.time-order": "开始时间不能晚于结束时间。",
     "workbench.observation.error.outside-scope": "所选记录不在指定的项目范围内，请重新选择。",
     "workbench.observation.error.date-invalid": "「{value}」不是有效日期，请检查后再试。",

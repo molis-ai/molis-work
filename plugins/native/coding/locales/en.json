@@ -732,6 +732,7 @@
     "coding.integration.prepare": "Prepare integration review",
     "coding.integration.prepared": "Review prepared. Check the activity record below for actual execution status.",
     "coding.integration.preparing": "Preparing the integration review…",
+    "coding.integration.previous-draft": "{path} changed. This draft is separate from the current version. Expand to copy it.",
     "coding.integration.reading": "Reading the worktree’s current contents…",
     "coding.integration.refresh": "Reload the results",
     "coding.integration.resolved": "No conflict blocks detected. Check the content before integrating this result.",

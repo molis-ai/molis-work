@@ -680,6 +680,7 @@
     "coding.integration.prepare": "統合レビューを準備",
     "coding.integration.prepared": "変更レビューを準備しました。実際の実行状態は下の記録をご確認ください。",
     "coding.integration.preparing": "統合レビューを準備しています…",
+    "coding.integration.previous-draft": "{path} が変わりました。前の下書きは今の版に反映されていません。開いてコピーできます。",
     "coding.integration.reading": "ワークツリーの現在の内容を読み込んでいます…",
     "coding.integration.refresh": "成果を再読み込み",
     "coding.integration.resolved": "競合ブロックは検出されませんでした。内容を確認してからこの結果で統合してください。",

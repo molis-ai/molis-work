@@ -660,6 +660,7 @@
     "coding.integration.prepare": "准备整合审查",
     "coding.integration.prepared": "已准备好变更审查；实际执行状态以下方记录为准。",
     "coding.integration.preparing": "正在准备整合审查…",
+    "coding.integration.previous-draft": "{path} 已变化。旧稿未放入当前版本，展开可复制。",
     "coding.integration.reading": "正在读取独立工作树的当前内容…",
     "coding.integration.refresh": "重新读取成果",
     "coding.integration.resolved": "未检测到冲突标记。核对内容后，可用此结果整合。",

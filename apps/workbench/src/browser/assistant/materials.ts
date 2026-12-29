@@ -410,8 +410,13 @@ export function createMaterials(options: Options) {
   };
   const takeMaterials = (sent: TakenMaterials, sameTarget: boolean) => {
     for (const selected of sent.files) { const at = sent.tray.indexOf(selected); if (at >= 0) sent.tray.splice(at, 1); }
-    if (tray.sel === sent.selection) tray.sel = null;
-    if (sameTarget) { sent.removed.forEach(key => tray.removed.delete(key)); sent.joined.forEach(key => tray.joined.delete(key)); }
+    // A later selection has its own include/exclude choice, even when it contains the same words.
+    const sameSelection = tray.sel === sent.selection;
+    if (sameSelection) tray.sel = null;
+    if (sameTarget) {
+      for (const key of sent.removed) if (key !== "selection" || sameSelection) tray.removed.delete(key);
+      for (const key of sent.joined) if (key !== "selection" || sameSelection) tray.joined.delete(key);
+    }
     paintMats();
   };
   const changeMaterialProject = () => { tray.materialRevision++; tray.sel = null; lastSurface = null; tray.background = null; contextStrip?.resetPage(); forgetRelated(); loadKinds(); };

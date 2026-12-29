@@ -1,5 +1,5 @@
 import type { ArtifactPinResult } from "@molis-ai/molis-work-contracts/platform/actions";
-import { isAbort, statusOf } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { isAbort, statusOf, toastText } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { itemsForSave, withItemBack } from "@molis-ai/molis-work-plugin-sdk/merge";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { PPT_SUBJECT_KIND } from "../contract.js";
@@ -7,7 +7,6 @@ import { deckTitle, deckUrl, type Failure, type Ppt, type PptPage, type Slide } 
 import { openChartPicker, openFinal, openPicturePicker } from "./pickers.js";
 
 const uiText = globalThis.t;
-const toastText = (message: string, short: () => string) => message.length <= 4_000 ? message : short();
 
 type Reply = { presentation: Ppt };
 

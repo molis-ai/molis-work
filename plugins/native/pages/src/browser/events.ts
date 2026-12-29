@@ -1,4 +1,4 @@
-import { composing } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { composing, toastText } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { newDocument, openSaveTemplate, openTemplates, templateClick } from "./templates.js";
 import { openVersionDiff, openWordExport } from "./versions.js";
 import { bindGoals, clearPicked, closeCreate, closeMore, closeMove, openMove, pickedRecords, toggleCreate, toggleMore, togglePicked } from "./context.js";
@@ -15,7 +15,6 @@ import { bindListKeyboard, listFailed, pickTo, renderList, toggleFolder } from "
 import { readTeamPage } from "./shared.js";
 
 const uiText = globalThis.t;
-const toastText = (message: string, short: () => string) => message.length <= 4_000 ? message : short();
 
 /** One request for each, in the order shown. What went through is read back even when a later one is refused. */
 async function forEach(page: PagesPage, records: readonly PagesRecord[], send: (record: PagesRecord) => Promise<unknown>) {

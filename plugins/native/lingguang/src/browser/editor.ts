@@ -1,12 +1,11 @@
 import { firstSparkLine } from "../first-line.js";
-import { isAbort, stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { isAbort, stepOf, toastText } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { saveOnDraftFlush } from "@molis-ai/molis-work-plugin-sdk/page-drafts";
 import { mergeWritten } from "@molis-ai/molis-work-plugin-sdk/merge";
 import { createSaveWatcher, fieldAfterSave } from "@molis-ai/molis-work-plugin-sdk/page-work";
 import type { LingguangPage, SaveState, Spark } from "./page.js";
 
 const uiText = globalThis.t;
-const toastText = (message: string, short: () => string) => message.length <= 4_000 ? message : short();
 
 const isBlank = (title: string, body: string, given: string): boolean =>
   !body.trim() && (!title.trim() || title === given);

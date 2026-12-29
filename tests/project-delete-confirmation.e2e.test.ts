@@ -1,36 +1,21 @@
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { mkdir, readFile, realpath, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import test from "node:test";
-import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { createMolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host/testing";
 import { ChromeHarness } from "@molis-ai/molis-work-test-kit/browser";
 import { requiredHeadlessTestBrowser } from "./fixtures/dedicated-headless-browser.js";
-import { createSingleHomeTestWebServer } from "./fixtures/local-web-core.js";
+import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { pageText } from "./fixtures/page-text.js";
 
 test("SSC-23 project deletion waits for the scope, names both outcomes, and shows the actual folder kept", { timeout: 90_000 }, async t => {
-  const directory = await realpath(await mkdtemp(join(tmpdir(), "molis-settings-scope-")));
-  const homeDirectory = join(directory, "home");
-  const catalog = await openMolisWorkProjectCatalog({ homeDirectory });
-  const project = await catalog.createProject({ display_name: "読書会", actor_id: "test" });
-  catalog.close();
-  const files = join(homeDirectory, "outputs", project.project_id);
+  const executable = requiredHeadlessTestBrowser();
+  const env = await serveHomeRuntime(t);
+  const project = await env.project("読書会");
+  const files = join(await realpath(env.home), "outputs", project.project_id);
   await mkdir(files, { recursive: true });
   await writeFile(join(files, "draft.md"), "要点");
-  const localHost = createMolisWorkLocalHost({ homeDirectory });
-  const server = createSingleHomeTestWebServer({ homeDirectory, controlToken: "settings-scope-only-test-0123456789", localHost });
-  await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
-  const address = server.address();
-  assert.ok(address && typeof address === "object");
-  const browser = await ChromeHarness.start(directory, { executable: requiredHeadlessTestBrowser() });
-  t.after(async () => {
-    await browser.close();
-    await new Promise<void>(resolve => server.close(() => resolve()));
-    await localHost.close();
-    await rm(directory, { recursive: true, force: true });
-  });
+  const browser = await ChromeHarness.start(env.home, { executable });
+  t.after(() => browser.close());
   const page = await browser.page();
   await page.viewport(390, 844);
   const next = "/projects/" + project.project_id + "/settings/general";
@@ -44,7 +29,7 @@ test("SSC-23 project deletion waits for the scope, names both outcomes, and show
           runtimes: [{ runtime_id: "a", display_name: "One" }, { runtime_id: "b", display_name: "Two" }] }))
       : get(url, ...args);
   }` });
-  await page.command("Page.navigate", { url: "http://127.0.0.1:" + address.port + "/locale?lang=ja&next=" + encodeURIComponent(next) });
+  await page.command("Page.navigate", { url: env.origin + "/locale?lang=ja&next=" + encodeURIComponent(next) });
   await page.wait('document.querySelector("[data-project-delete-dialog]")?.dataset.bound === "1"');
   await page.wait('document.querySelector("[data-project-runtime] select")?.value === "a"', { describe: 'JSON.stringify([window.requested,document.querySelector("[data-project-runtime]")?.innerText])' });
   await page.evaluate(`{

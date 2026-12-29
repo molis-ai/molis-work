@@ -35,7 +35,7 @@ import {
   attentionPositionGuard, correctSurfacePosition, isPlacementKind, positionCorrection,
   positionOfferIntent, positionRecovery, takePositionOffer, withPositionOfferWindow, type OfferWindow,
 } from "./surface-position-offers.js";
-import { composeSurface, displayValues, preparePositionPlacement, projectSurfaceContext, slotOperation, surfaceSlotLabels, type RetainedSlotControls, type SlotPreparation } from "./surface-project-read.js";
+import { composeSurface, displayValues, preparePositionPlacement, projectSurfaceContext, slotOperation, surfaceSlotLabels, type RetainedSlotControls, type SlotPreparation, type SurfaceProjectContext } from "./surface-project-read.js";
 import { createHomeAssist, draftHomeAction, homePageActions } from "./surface-home-assist.js";
 import { HOME_PICTURE_PATH, homePicture, keepHomePicture, readHomePictureBody, sendHomePicture } from "./surface-home-pictures.js";
 import { readLocalWebBody, sendLocalWebJson, sendLocalWebRefusal, writeLocalJson } from "./web-http.js";
@@ -555,6 +555,31 @@ async function clickHomeCard(intent: Extract<HomeIntent, { kind: "click" }>, sam
   deliver({ kind: "invoked", result, ...(stage ? { stage } : {}), retry_open });
 }
 
+/** The final row fields share the first paint's budget with overview and placement. A title
+ * still in flight needs the same session-bound pickup as a slow overview, even after that
+ * overview was already delivered. Keep its fields separate from the placement projection. */
+function homeDisplayReader(sample: HomeReadSample, context: SurfaceProjectContext): ReturnType<typeof displayValues> {
+  const { caller, client, transport, runtime, homeDirectory } = context;
+  const read = displayValues(sample, client, caller, transport), deadline = sample.deadline, session = webSurfaceSession();
+  if (!session || !deadline?.progressive) return read;
+  const pages = pluginPagesFor(homeDirectory);
+  return (view, input, signal) => {
+    const id = view.provider.plugin_id;
+    const live = id && pages.refreshOwner(id, view.provider.project_id ?? null);
+    if (!live) return read(view, input, signal);
+    const check = () => {
+      signal.throwIfAborted();
+      requireSynchronous(transport.assert_authority_current?.());
+      requireSynchronous(caller.assert_authority_current?.(reference(view), view.action.permissions));
+      sample.assertCurrent();
+    };
+    const source = JSON.stringify(["display", runtime.project_id, caller.actor_id, caller.locale, view.provider.provider_id, view.capability_id]);
+    return pages.events.slices.read(live.owner, "home", session, source, JSON.stringify(input), check,
+      () => read(view, input, AbortSignal.any([signal, session, live.owner.lifetime.signal])), () => !deadline.active,
+      () => pages.events.late(live.owner, "home", session, runtime.project_id));
+  };
+}
+
 /** Use the inner client only while the project is already open; even metadata must not prepare its plugins. */
 export function projectSurfaceHome(host: LocalHost<MolisWorkProjectRuntime>, owner: HostPersonEntry, homeDirectory: string | undefined, readCatalog: SurfaceHomeCatalogReader) {
   const project = projectSurfaceContext(host, owner, homeDirectory, readCatalog);
@@ -669,7 +694,7 @@ export function projectSurfaceHome(host: LocalHost<MolisWorkProjectRuntime>, own
         requireSynchronous(transport.assert_authority_current?.());
         const deliverCurrent = (result: unknown) => { requireSynchronous(transport.assert_authority_current?.()); deliver(result); };
         if (intent.kind === "read") {
-          const display = await projectHomeDisplay(sample, signal, displayValues(sample, client, caller, transport));
+          const display = await projectHomeDisplay(sample, signal, homeDisplayReader(sample, context));
           if (recent) {
             display.recent = recent.recent;
             const partitions = { ...display.slice_partitions };

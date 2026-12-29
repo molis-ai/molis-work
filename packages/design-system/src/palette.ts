@@ -1,9 +1,6 @@
 import { baselineGroups, baselineToken } from "./baseline.js";
 
-/** Hue ramps: text for 13px copy, fill for 6–8px marks, soft for 11% washes. Plugin identity and status only;
- * Content family is the DropAgent reading-surface set: warm paper + five type marks, no green.
- * Their values are in `resources/skins/pure-studio.json`; these lists name them for the component board. */
-
+/** Skin roles for text, compact marks and category surfaces. Original picker values live in the SDK. */
 export type MwHueId =
   | "gray"
   | "brown"
@@ -42,8 +39,8 @@ export const MW_HUES: readonly MwHueSwatch[] = [
   { id: "green", label: "Green", role: "完成" },
   { id: "mint", label: "Mint", role: "薄荷" },
   { id: "cyan", label: "Cyan", role: "等待他人" },
-  { id: "blue", label: "Blue", role: "蓝" },
-  { id: "indigo", label: "Indigo", role: "accent / 进行中" },
+  { id: "blue", label: "Blue", role: "进行中" },
+  { id: "indigo", label: "Indigo", role: "蓝莓" },
   { id: "purple", label: "Purple", role: "紫" },
   { id: "pink", label: "Pink", role: "粉" },
   { id: "red", label: "Red", role: "阻塞 / 危险" },
@@ -53,7 +50,7 @@ export const MW_HUES: readonly MwHueSwatch[] = [
 
 export const MW_SURFACES = [
   { token: "--page", label: "Desk", role: "工作台底色" },
-  { token: "--paper", label: "Surface", role: "连续白色工作面" },
+  { token: "--paper", label: "Surface", role: "连续工作面" },
   { token: "--surface-soft", label: "Soft", role: "目录列 · 内层块" },
   { token: "--rail", label: "Wash", role: "局部分组" },
   { token: "--line", label: "Line", role: "分隔线" },
@@ -70,13 +67,13 @@ export const MW_TYPE_TONES = [
 export const MW_ACTION_TONES = [
   { token: "--action", label: "Action", role: "主操作 · 选中" },
   { token: "--action-ink", label: "On action", role: "主操作上的字" },
-  { token: "--accent", label: "Accent", role: "焦点 · 链接 · 进行中" },
+  { token: "--accent", label: "Accent", role: "焦点 · 定位" },
   { token: "--accent-soft", label: "Accent wash", role: "引用 · 高亮" },
 ] as const;
 
 export const MW_STATUS_TONES = [
   { token: "--tone-idle", label: "Idle", role: "可开始", hue: "gray" },
-  { token: "--tone-progress", label: "Progress", role: "进行中", hue: "indigo" },
+  { token: "--tone-progress", label: "Progress", role: "进行中", hue: "blue" },
   { token: "--tone-attention", label: "Attention", role: "轮到你", hue: "orange" },
   { token: "--tone-hold", label: "Hold", role: "等他人", hue: "cyan" },
   { token: "--tone-blocked", label: "Blocked", role: "阻塞", hue: "red" },
@@ -90,7 +87,7 @@ export const MW_CONTENT_SURFACES = [
   { token: "--content-ink", label: "Ink", role: "正文" },
   { token: "--content-muted", label: "Muted", role: "说明" },
   { token: "--content-line", label: "Line", role: "发丝" },
-  { token: "--content-accent", label: "Action", role: "主操作（墨蓝）" },
+  { token: "--content-accent", label: "Action", role: "主操作" },
   { token: "--content-select", label: "Select", role: "选中" },
 ] as const;
 
@@ -111,20 +108,7 @@ export function renderPaletteTokens(theme: "light" | "dark"): string {
   return baselineGroups(["hue", "tone", "content", "mark"], theme);
 }
 
-/**
- * The shell: one source for every layer's base tokens — surfaces, type tones,
- * status, accent, depth, corners, motion and focus. Foundation, the Coss
- * overlay, the interaction texture and the workbench base all call this instead of
- * restating values, so no later layer quietly wins with a different number. The values are in `resources/skins/pure-studio.json`.
- *
- * Surfaces: the Pure Studio neutral desk (`--page`/`--desk`), the continuous white work
- * surface (`--paper`, and `--canvas` for full-pane canvases inside it),
- * a quiet inner block and plugin directory columns (`--surface-soft`), chrome bars on the desk
- * (`--nav-bg`) and a wash for local groups (`--rail`).
- * The primary action uses graphite (`--action`); `--accent` marks focus, links, selection details and work in
- * progress. Every text tone keeps 4.5:1 on the desk and its wash. `--blue*` are the accent under their historical names.
- * Dark reads as three layers at a glance: the desk, the work surface a step up, floating things a step above it.
- */
+/** The default skin owns surfaces, text, actions, depth and focus across every shell layer. */
 export function renderShellTokens(theme: "light" | "dark"): string {
   return baselineGroups(["shell"], theme);
 }

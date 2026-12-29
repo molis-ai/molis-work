@@ -9,7 +9,7 @@ use crate::drop_wheel::{
 use crate::drop_wheel_drawing_macos;
 use crate::hand_over::{self, Carried, Handed, Made};
 use crate::native_card_macos::{self, Button, Card};
-use crate::native_language::{text, text_with, wheel_words, words};
+use crate::native_language::{text, text_with, tones, wheel_words, words, Tones};
 use crate::shelf_http;
 use block2::RcBlock;
 use objc2::rc::Retained;
@@ -46,8 +46,8 @@ static REVEAL_GEN: AtomicU64 = AtomicU64::new(0);
 static WATCHDOG_GEN: AtomicU64 = AtomicU64::new(0);
 static CATCHER: AtomicBool = AtomicBool::new(false);
 static FADE_GEN: AtomicU64 = AtomicU64::new(0);
-// Zero follows macOS until the web surface supplies its resolved theme.
-static THEME: AtomicU64 = AtomicU64::new(0);
+// A wheel and its drag preview always use the same resolved skin and theme.
+static SHELF_TONES: Mutex<Option<&'static Tones>> = Mutex::new(None);
 // The page counts in CSS pixels, the screen in points; this is how many points one pixel is (the bits of an `f64`).
 static PAGE_ZOOM: AtomicU64 = AtomicU64::new(1.0_f64.to_bits());
 
@@ -175,7 +175,7 @@ define_class!(
                 &destinations.borrow(),
                 self.center(),
                 hot.get(),
-                is_dark(),
+                shelf_tones(),
             );
         }
 
@@ -299,7 +299,15 @@ impl DropWheelView {
     }
 }
 
-pub fn set_shelf_surface(panel: Option<PanelBox>, language: Option<&str>, theme: Option<&str>) {
+pub fn set_shelf_surface(
+    panel: Option<PanelBox>,
+    language: Option<&str>,
+    theme: Option<&str>,
+    skin: Option<&str>,
+) {
+    if let (Some(theme), Ok(mut current)) = (theme, SHELF_TONES.lock()) {
+        *current = Some(tones(skin, theme == "dark"));
+    }
     if let Ok(mut shown) = SHELF_PANEL.lock() {
         *shown = drop_wheel::reported_panel(panel);
     }
@@ -310,9 +318,6 @@ pub fn set_shelf_surface(panel: Option<PanelBox>, language: Option<&str>, theme:
     // Have the places of the space it shows at hand before the next drag.
     if let Some(space) = host().and_then(|host| main_space(&host.app)) {
         hand_over::prepare(space);
-    }
-    if let Some(theme) = theme {
-        THEME.store(if theme == "dark" { 2 } else { 1 }, Ordering::SeqCst);
     }
 }
 
@@ -1312,12 +1317,14 @@ fn drag_operation(
     }
 }
 
-pub(crate) fn is_dark() -> bool {
-    match THEME.load(Ordering::SeqCst) {
-        1 => return false,
-        2 => return true,
-        _ => {}
+pub(crate) fn shelf_tones() -> &'static Tones {
+    if let Some(current) = SHELF_TONES.lock().ok().and_then(|value| *value) {
+        return current;
     }
+    tones(None, system_dark())
+}
+
+fn system_dark() -> bool {
     let Some(mtm) = MainThreadMarker::new() else {
         return false;
     };

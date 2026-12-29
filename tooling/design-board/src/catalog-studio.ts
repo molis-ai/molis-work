@@ -1,5 +1,5 @@
-import { renderMenu, renderMenuGroup, renderMenuItem, renderToggleGroup } from "@molis-ai/molis-work-design-system";
-import { escapeHtml, icon, renderButton, renderCheckbox, renderComposer, renderInput, renderSwitch, type PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { BASELINE_SKIN, CATEGORY_LABEL_KEYS, renderMenu, renderMenuGroup, renderMenuItem, renderToggleGroup } from "@molis-ai/molis-work-design-system";
+import { CATEGORY_COLOR_IDS, escapeHtml, icon, renderButton, renderCheckbox, renderComposer, renderInput, renderSwitch, type PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { CatalogHref } from "./catalog.js";
 import { composerLabelsIn } from "./catalog-language.js";
 import type { CatalogSay } from "./catalog-parts.js";
@@ -39,6 +39,7 @@ export const STUDIO_STYLES = `
   .mw-board-options > span { font-size: 12px; color: var(--muted); padding: 4px 4px 0; }
   .mw-board-options .mw-toggle-group button { flex: 1 0 auto; white-space: nowrap; }
   .mw-board-options .mw-toggle-group { width: 100%; justify-content: space-between; }
+  #board-colors { --mini-light: ${BASELINE_SKIN.light.page}; --mini-dark: ${BASELINE_SKIN.dark.page}; }
   #board-colors:popover-open { padding: 16px; gap: 14px; width: min(310px,calc(100vw - 24px)); }
   #board-colors .mw-toggle-group:has([data-theme-option]) { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); padding: 0; gap: 9px; background: none; border: 0; box-shadow: none; }
   #board-colors [data-theme-option] { display: grid; grid-template-rows: 46px auto; gap: 7px; justify-items: center; height: auto; min-width: 0; padding: 3px; background: none; border: 0; box-shadow: none; color: var(--muted); font-size: 12px; }
@@ -46,11 +47,11 @@ export const STUDIO_STYLES = `
     content: ""; display: block; width: 100%; height: 46px; border-radius: 8px; background-color: var(--paper);
     background-image: linear-gradient(to right, var(--mini-line),var(--mini-line)),linear-gradient(to right, var(--mini-line),var(--mini-line)),linear-gradient(90deg,var(--mini-rail) 26%,transparent 26%);
     background-repeat: no-repeat; background-position: 62% 35%, 52% 55%, center; background-size: 44% 4px, 34% 3px, 100% 100%;
-    --mini-rail: rgb(152 152 156 / 20%); --mini-line: rgb(142 142 148 / 68%); box-shadow: inset 0 0 0 1px var(--board-rule);
+    --mini-rail: color-mix(in srgb, var(--muted) 20%, transparent); --mini-line: color-mix(in srgb, var(--muted) 68%, transparent); box-shadow: inset 0 0 0 1px var(--board-rule);
   }
-  #board-colors [data-theme-option=light]::before { background-color: #fafafa; }
-  #board-colors [data-theme-option=dark]::before { background-color: #262629; }
-  #board-colors [data-theme-option=system]::before { background: linear-gradient(120deg,#fafafa 50%,#262629 50%); }
+  #board-colors [data-theme-option=light]::before { background-color: var(--mini-light); }
+  #board-colors [data-theme-option=dark]::before { background-color: var(--mini-dark); }
+  #board-colors [data-theme-option=system]::before { background: linear-gradient(120deg,var(--mini-light) 50%,var(--mini-dark) 50%); }
   #board-colors [data-theme-option][aria-pressed=true] { color: var(--ink); }
   #board-colors [data-theme-option][aria-pressed=true]::before { box-shadow: inset 0 0 0 1px var(--board-rule),0 0 0 2px var(--paper),0 0 0 3px var(--ink); }
   .mw-catalog-top__tools [data-board-notes][aria-pressed=true] { color: var(--ink); background: var(--nav-active); }
@@ -153,10 +154,13 @@ export const STUDIO_STYLES = `
   .mw-board-dialog p { overflow-wrap: anywhere; }
   .mw-board-dialog .mw-catalog__row:last-child { justify-content: flex-end; margin-top: 24px; }
   .mw-board-dialog [hidden] { display: none; }
-  .mw-board-strip { display: flex; width: fit-content; margin: 34px 0 0; }
-  .mw-board-strip span { display: flex; gap: 4px; margin-left: 14px; }
-  .mw-board-strip i { width: 23px; height: 23px; border-radius: 7px; box-shadow: inset 0 0 0 1px var(--board-rule); }
-  .mw-board-strip i:nth-child(6) { margin-left: 8px; }
+  .mw-board-strip { display: flex; flex-wrap: wrap; width: fit-content; max-width: 100%; margin: 28px 0 0; gap: 12px 18px; }
+  .mw-board-strip strong { display: inline-flex; align-items: center; gap: 6px; font-weight: 550; color: var(--ink); }
+  .mw-board-strip span { display: grid; grid-template-columns: repeat(24, 16px); gap: 5px; }
+  .mw-board-strip i { aspect-ratio: 1; border-radius: 50%; }
+  @container (max-width: 708px) {
+    .mw-board-strip span { grid-template-columns: repeat(8, 16px); }
+  }
   .mw-catalog-page :is(.mw-board-part, .mw-board-strip, .mw-catalog-top, #palette) :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
   @media (max-width: 960px) {
@@ -178,8 +182,6 @@ export const STUDIO_STYLES = `
     .mw-catalog-page .mw-catalog__index :is(a,summary), #palette .mw-toggle, .mw-board-dialog button { min-height: 44px; min-width: 44px; }
     .mw-board-part h3 a, .mw-board-strip { min-height: 44px; }
     .mw-board-part h3 { margin-bottom: 4px; }
-    .mw-board-strip i { width: clamp(12px,4vw,22px); height: 21px; border-radius: 5px; }
-    .mw-board-strip span { margin-left: 6px; gap: 3px; }
     .mw-catalog-page #palette > h2 { line-height: 50px; font-size: 22px; }
   }
   @container (max-width: 526px) {
@@ -374,7 +376,8 @@ export function studioOverview(say: CatalogSay, href: CatalogHref): string {
       ${sample("tasks", href("lists", "rows"), todo, ".mw-board-task")}
     </div>
     <a class="mw-board-strip" href="${escapeHtml(href("language", "palette"))}">
-      ${escapeHtml(say("workbench.catalog-board.studio.palette"))}${icon("arrow")}<span>${STUDIO_COLORS.flat().map(([, token]) => `<i style="background:var(${token})"></i>`).join("")}</span>
+      <strong>${escapeHtml(say("workbench.skin.garden-pottery"))} · ${escapeHtml(say("workbench.catalog-board.studio.palette"))}${icon("arrow")}</strong>
+      <span aria-hidden="true">${CATEGORY_COLOR_IDS.map(id => `<i style="background:var(--garden-${id})"></i>`).join("")}</span>
     </a>
     <dialog class="mw-board-dialog" aria-labelledby="board-dialog-title">
       <form method="dialog"><h3 id="board-dialog-title"></h3>
@@ -395,32 +398,50 @@ const COLOR_LABELS = {
   ink: "workbench.catalog-board.studio.ink",
   selection: "workbench.catalog-board.studio.selection",
   accent: "workbench.catalog-board.studio.accent",
+  progress: "workbench.catalog.language.state-in-progress",
+  hold: "workbench.catalog.language.state-waiting-on-someone",
   done: "workbench.catalog-board.studio.done",
   attention: "workbench.catalog-board.studio.attention",
   blocked: "workbench.catalog-board.studio.blocked",
 } as const;
 const STUDIO_COLORS = [
-  [["surface", "--paper"], ["soft", "--rail"], ["line", "--line-strong"], ["muted", "--muted"], ["ink", "--ink"]],
-  [["selection", "--accent-soft"], ["accent", "--accent"], ["done", "--tone-done"], ["attention", "--tone-attention"], ["blocked", "--tone-blocked"]],
+  [["surface", "--page"], ["soft", "--popover"], ["line", "--line"], ["muted", "--muted"], ["ink", "--ink"]],
+  [["selection", "--accent-soft"], ["accent", "--accent"], ["progress", "--tone-progress"], ["hold", "--tone-hold"], ["done", "--tone-done"], ["attention", "--tone-attention"], ["blocked", "--tone-blocked"]],
 ] as const;
 
-export function paletteIntro(say: CatalogSay): string {
+/** Copying a color and trying one on a local control share the palette, but only the palette board writes to the clipboard. */
+export function categorySwatches(say: CatalogSay, usage: "copy" | "preview"): string {
+  return CATEGORY_COLOR_IDS.map(id => {
+    const token = `--garden-${id}`;
+    const label = escapeHtml(say(CATEGORY_LABEL_KEYS[id]));
+    const attrs = usage === "copy" ? `data-color="${token}"` : `data-choice="${id}" title="${label}" aria-pressed="false"`;
+    const button = `<button type="button" class="mw-color-dot" ${attrs} style="--category:var(${token})" aria-label="${label}"></button>`;
+    return usage === "preview" ? button : `<div class="mw-swatch">${button}
+      <strong>${label}</strong><code>${token}</code><code data-color-note></code>
+    </div>`;
+  }).join("");
+}
+
+export function paletteIntro(say: CatalogSay, statuses: string): string {
   const formats = renderToggleGroup({ label: say("workbench.catalog-board.studio.format"), items: ["HEX", "CSS"].map(value => ({ value, label: value, current: value === "HEX" })) });
   const rows = STUDIO_COLORS.map((colors, index) => `<div class="mw-board-ramp">
     <h3>${escapeHtml(say(index ? "workbench.catalog-board.studio.signal" : "workbench.catalog-board.studio.neutral"))}</h3>
     <div>${colors.map(([name, token]) => colorSample(token, say(COLOR_LABELS[name]))).join("")}</div>
   </div>`);
-  return `<div class="mw-ink-study">
+  return `<div class="mw-board-format"><h3>${escapeHtml(say("workbench.skin.garden-pottery"))}</h3>${formats}</div>
+  <div class="mw-garden-grid">${categorySwatches(say, "copy")}</div>
+  <div class="mw-ink-study" aria-live="polite">
     <div class="mw-color-paper">
       <div><span data-color-role></span><span data-color-reference></span></div>
       <button type="button" data-color-copy><span></span>${icon("copy")}</button>
     </div>
-    <div class="mw-ink-example">
-      <div><b>Aa</b><i></i><i></i><i></i></div>
-      <div><strong>${escapeHtml(say("workbench.catalog-board.gallery.memo"))}</strong><span>${escapeHtml(say("workbench.catalog-board.gallery.for-review"))}</span></div>
+    <div class="mw-ink-example mw-category">
+      <div><i></i><strong>${escapeHtml(say("workbench.catalog-board.gallery.memo"))}</strong><span>${escapeHtml(say("workbench.catalog.language.state-in-progress"))}</span><code></code></div>
+      <div>${icon("check")}<s>${escapeHtml(say("workbench.catalog.language.finish-reading-page-prototype"))}</s><span>${escapeHtml(say("workbench.catalog.language.state-done"))}</span><code></code></div>
     </div>
   </div>
-  <div class="mw-board-format"><h3>${escapeHtml(say("workbench.catalog-board.gallery.featured"))}</h3>${formats}</div>
+  <div class="mw-catalog__row mw-board-statuses">${statuses}</div>
+  <div class="mw-board-format"><h3>${escapeHtml(say("workbench.catalog-board.gallery.featured"))}</h3></div>
   <div class="mw-board-ramps">${rows.join("")}</div>
   <div class="mw-board-families">${[say("workbench.catalog-board.gallery.by-role"), say("workbench.catalog-board.gallery.tones"), say("workbench.catalog-board.gallery.marks")].map((name, i) => `<button type="button" data-family="${i}" aria-pressed="${!i}">${escapeHtml(name)}</button>`).join("")}</div>`;
 }

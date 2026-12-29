@@ -5,7 +5,7 @@ import type { PluginSyncCollectionDefinition } from "@molis-ai/molis-work-contra
 import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { clockInstant, createCreationTokenStore, definePluginSyncErrors, definePublishedKind, finishMappedPage, isIsoTimestamp, isRecord, localDate, ObjectChanges, overviewRows, type OverviewRowsWriter, parseJsonTupleCursor, sqlPlaceholders } from "@molis-ai/molis-work-plugin-sdk";
 import type { TextRef } from "@molis-ai/molis-work-contracts/platform/ui";
-import { dateArg, recurrenceText, textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { CATEGORY_COLORS, dateArg, recurrenceText, textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { JellyNotesRequest } from "./actions.js";
 import { assertJellyDateRange, compareJellyOccurrences, compareOccurrenceOrder, JELLY_PAGE_SIZE, JELLY_UNCATEGORIZED_ID, jellyAddDays, jellyAssert, jellyDate, jellyErrors, jellyOccurrences, occurrenceOrder, pageOf, pageSize, validateJellyEntry, validateJellySeries, type JellyCategoryIds } from "./calendar.js";
 import { JELLY_PLUGIN_ID, type JellyCategory, type JellyItem, type JellyNote, type JellyOccurrence, type JellySeries } from "./contract.js";
@@ -121,7 +121,7 @@ export function jellyDue(db: OverviewRowsWriter, key: string, dueAt: string): Pl
 }
 
 /** The one category every calendar has. It is a row only once someone changes its colour; until then it is this. */
-export const JELLY_UNCATEGORIZED: JellyCategory = { id: JELLY_UNCATEGORIZED_ID, name: "未分类", color: "#8E8E93", sort_index: 0, revision: 0, other_name: null };
+export const JELLY_UNCATEGORIZED: JellyCategory = { id: JELLY_UNCATEGORIZED_ID, name: "未分类", color: CATEGORY_COLORS.grey, sort_index: 0, revision: 0, other_name: null };
 export const JELLY_TABLES = { category: "jelly_categories", item: "jelly_items", series: "jelly_series", note: "jelly_notes" } as const;
 const MISSING_ROW_KEYS = {
   category: "jelly.error.category-missing", item: "jelly.error.item-missing",

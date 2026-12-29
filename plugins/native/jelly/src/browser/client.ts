@@ -113,10 +113,12 @@ function createPainter(host: JellyHost, view: HTMLElement, state: JellyState, ho
     if (!box || drawn.get(box) === html) return false;
     const active = document.activeElement;
     const back = active instanceof HTMLElement && box.contains(active) ? heldFocus(active, keepTyped) : null;
+    const palette = box.querySelector<HTMLElement>("[data-jelly-palette][open]")?.dataset.jellyPalette;
     const scrolled = box.querySelector("[data-jelly-scroll]")?.scrollTop;
     box.innerHTML = html;
     drawn.set(box, html);
     window.molisEnhanceDateInputs?.(box);
+    if (palette) box.querySelector(`[data-jelly-palette="${CSS.escape(palette)}"]`)?.setAttribute("open", "");
     const scroller = scrolled && box.querySelector("[data-jelly-scroll]");
     if (scroller) scroller.scrollTop = scrolled;
     back?.(box);

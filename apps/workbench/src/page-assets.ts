@@ -218,6 +218,12 @@ body.immersive-workbench .mw-select-picker__trigger[aria-invalid="true"]:focus-v
     }
     sheet = stripped.replace(/\btransparent\b/g, "#0000");
   }
+  // Frame timing tokens live on :root. Share the two repeated duration/curve
+  // pairs without freezing either token to the value of a specific skin.
+  sheet = sheet
+    .replaceAll("var(--dur-move) var(--ease-quint)", "var(--mw-move)")
+    .replaceAll("var(--dur-hover) var(--ease-quint)", "var(--mw-hover)");
+  sheet += "\n:root{--mw-move:var(--dur-move) var(--ease-quint);--mw-hover:var(--dur-hover) var(--ease-quint)}";
   const reducedMotionBodies: string[] = [];
   sheet = sheet.replace(/(^|\n|\})[ \t]*@media\s*\(prefers-reduced-motion:\s*reduce\)\s*\{((?:[^{}]|\{[^{}]*\})*)\}/g, (whole, lead: string, body: string) => {
     const trimmed = body.trim();

@@ -79,9 +79,10 @@ export const JELLY_STYLES = `
     display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 10px; border: 0; border-radius: 13px; background: transparent; color: var(--ink-soft);
     font: inherit; font-size: 12px; cursor: pointer; white-space: nowrap; box-shadow: inset 0 0 0 1px var(--line);
     &:hover { background: var(--nav-hover); color: var(--ink); }
-    &[aria-pressed="true"] { background: var(--nav-active); color: var(--ink); box-shadow: none; }
+    &[aria-pressed="true"] { background: var(--category-bg); color: var(--text); box-shadow: inset 0 0 0 1.5px var(--category-mark); }
+    &[aria-pressed="true"] .jelly-dot { border-radius: 2px; transform: rotate(45deg); }
   }
-  .jelly-dot { width: 8px; height: 8px; flex: none; border-radius: 50%; background: var(--jelly-c, var(--muted)); }
+  .jelly-dot { width: 8px; height: 8px; flex: none; border-radius: 50%; background: var(--category-mark); }
   :is(.jelly-tabs, .jelly-sec, .jelly-ev, .jelly-row, .jelly-quick, .jelly-line, .jelly-day-note) svg { width: 14px; height: 14px; flex: none; }
 
   /* The calendar, and beside it the day that is chosen. */
@@ -99,7 +100,7 @@ export const JELLY_STYLES = `
     &:hover { background: var(--nav-hover); }
     &[data-selected] { background: var(--nav-active); }
     &:focus-visible { outline: var(--focus-stroke); outline-offset: var(--focus-stroke-inset, -2px); }
-    &[data-out] :is(.jelly-dn, .jelly-ev) { opacity: .55; }
+    &[data-out]:not([data-selected], :hover) { background: var(--surface-soft); .jelly-dn { color: var(--muted); } }
   }
   .jelly-dn { display: inline-grid; place-items: center; min-width: 24px; height: 24px; padding: 0 4px; border-radius: 12px; color: var(--ink-soft); font-size: 12px; font-variant-numeric: tabular-nums; }
   .jelly-day[data-selected] .jelly-dn { color: var(--ink); font-weight: 600; }
@@ -107,10 +108,12 @@ export const JELLY_STYLES = `
   .jelly-day-note { position: absolute; top: 8px; right: 8px; color: var(--muted); svg { width: 12px; height: 12px; } }
   .jelly-ev {
     display: flex; align-items: center; gap: 5px; width: 100%; min-width: 0; margin-top: 3px; padding: 2px 6px 2px 4px; border: 0; border-radius: 5px;
-    background: color-mix(in srgb, var(--jelly-c) 14%, transparent); color: var(--ink); font: inherit; font-size: 12px; text-align: left; cursor: pointer;
-    &:hover { background: color-mix(in srgb, var(--jelly-c) 22%, transparent); }
-    time { flex: none; color: var(--ink-soft); font-variant-numeric: tabular-nums; }
-    &[data-done] { color: var(--muted); text-decoration: line-through; background: transparent; }
+    background: var(--category-bg); color: var(--text); font: inherit; font-size: 12px; text-align: left; cursor: pointer;
+    box-shadow: inset 3px 0 var(--category-mark); padding-inline-start: 8px;
+    &:hover, &:focus-visible { outline: 2px solid var(--category-mark); outline-offset: -2px; }
+    time { flex: none; font-variant-numeric: tabular-nums; font-size: 11px; }
+    svg { color: var(--category-mark); stroke-width: 2.5; }
+    &[data-done] { text-decoration: line-through; background: var(--category-done); box-shadow: none; }
   }
   .jelly-more { display: block; margin: 2px 0 0 4px; color: var(--muted); font-size: 11px; }
 
@@ -145,19 +148,18 @@ export const JELLY_STYLES = `
   }
   .jelly-check {
     position: relative; display: grid; place-items: center; width: 18px; height: 18px; flex: none; padding: 0; border: 0; border-radius: 5px; background: transparent;
-    box-shadow: inset 0 0 0 1.5px var(--line-strong); color: var(--action-ink); cursor: pointer;
+    box-shadow: inset 0 0 0 1.5px var(--category-mark); color: var(--category-mark); cursor: pointer;
     &::after { content: ""; position: absolute; inset: -11px -8px; }
     &:not([data-event]):hover { box-shadow: inset 0 0 0 1.5px var(--ink-soft); }
-    &[aria-checked="true"] { background: var(--action); box-shadow: none; }
-    &[data-event] { width: 8px; height: 8px; margin: 0 5px; border-radius: 50%; box-shadow: none; background: var(--jelly-c); cursor: default; &::after { display: none; } }
+    &[aria-checked="true"] { background: var(--category-done); }
+    &[data-event] { width: 8px; height: 8px; margin: 0 5px; border-radius: 50%; box-shadow: none; background: var(--category-mark); cursor: default; &::after { display: none; } }
   }
   .jelly-rail {
     width: 340px; flex: none; min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: 24px; box-sizing: border-box; padding: 0 24px 24px 0;
     h2 { display: flex; align-items: baseline; gap: 8px; min-height: 30px; margin: 0 0 4px; padding-inline: 8px; font-size: 17px; font-weight: var(--weight-title, 600); }
     .jelly-muted { padding: 8px; }
-    /* Here the colour alone says the category; its name is in the hint. */
-    .jelly-cat > span { display: none; }
-    .jelly-check[data-event] ~ .jelly-row-open .jelly-cat { display: none; }
+    .jelly-row-open { gap: 8px; time { width: auto; } }
+    .jelly-cat { max-width: 6em; > span { overflow: hidden; text-overflow: ellipsis; } .jelly-dot { display: none; } }
   }
   .jelly-sec { display: flex; align-items: center; gap: 6px; min-height: 24px; margin: 0 0 4px; padding-inline: 8px; color: var(--muted); font-size: 12px; font-weight: 500; }
   .jelly-quick {
@@ -168,6 +170,7 @@ export const JELLY_STYLES = `
 
   /* Notes: the list, and one page to write on. */
   .jelly-md-src { box-sizing: border-box; width: 100%; border: 0; outline: 0; resize: none; background: transparent; color: var(--ink); font: inherit; font-size: 15px; line-height: 1.75; }
+  .jelly-md-src::placeholder { color: var(--muted); opacity: 1; }
   .jelly-rail .jelly-md-src { min-height: 180px; padding: 12px; border-radius: var(--r-card); background: var(--surface-soft); font-size: 13px; &:focus-visible { outline: var(--focus-stroke); outline-offset: var(--focus-stroke-inset, -1px); } }
   .jelly-note-status { flex: none; white-space: nowrap; .mw-btn--link { min-height: 0; margin-inline-start: 6px; padding: 0; } }
   .jelly-notes { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr); &[data-open] > .jelly-nlist, &:not([data-open]) > .jelly-editor { display: none; } }
@@ -230,16 +233,22 @@ export const JELLY_STYLES = `
   .jelly-batch-move { display: inline-flex; align-items: center; gap: 6px; color: var(--ink-soft); font-size: 12px; white-space: nowrap; }
   .jelly-form-error { flex: none; margin: 0; padding: 8px 24px 0; color: var(--red); font-size: 12px; }
   .jelly-cats { flex: 1; min-height: 0; align-content: start; list-style: none; margin: 0; padding: 8px 24px; display: grid; gap: 12px; overflow: auto; }
-  .jelly-cat-row, .jelly-cat-new { display: flex; align-items: center; gap: 8px; }
-  .jelly-cat-row { min-height: 32px; &:has(.jelly-cat-other) { flex-wrap: wrap; } > .mw-input { min-width: 0; } }
-  .jelly-cat-other { flex-basis: 100%; margin: 0; }
-  .jelly-cat-new { flex: none; padding: 12px 24px 20px; }
-  .jelly-swatches { display: flex; gap: 7px; }
-  .jelly-swatch {
-    position: relative; width: 16px; height: 16px; padding: 0; border: 0; border-radius: 50%; background: var(--jelly-c); cursor: pointer;
-    &::after { content: ""; position: absolute; inset: -8px -3px; }
-    &[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--paper), 0 0 0 3.5px var(--jelly-c); }
+  .jelly-cat-row {
+    display: grid; gap: 0 8px; grid-template-columns: 44px minmax(0, 1fr) auto; align-items: center;
+    position: relative; grid-template-rows: minmax(44px, auto) auto;
+    > :is(.mw-input, .jelly-grow) { grid-column: 2; grid-row: 1; min-width: 0; }
+    > button { grid-column: 3; grid-row: 1; }
+    > details { grid-column: 1 / -1; grid-row: 2; }
+    summary { position: absolute; inset: 0 auto auto 0; display: flex; align-items: center; justify-content: center; gap: 3px; width: 44px; height: 44px; border-radius: var(--r-control); cursor: pointer; }
+    summary::-webkit-details-marker { display: none; }
+    summary svg { width: 12px; height: 12px; color: var(--ink-soft); }
+    summary .jelly-dot { width: 20px; height: 20px; background: var(--category); box-shadow: inset 0 0 0 1px var(--category-mark); }
+    summary:hover, details[open] summary { background: var(--nav-hover); }
+    details[open] summary svg { transform: rotate(180deg); }
+    .mw-color-grid { margin: 4px auto; }
   }
+  .jelly-cat-other { grid-column: 1 / -1; margin: 0; }
+  .jelly-cat-new { display: flex; align-items: center; gap: 8px; flex: none; padding: 12px 24px 20px; }
   .jelly-ask form { display: flex; flex-direction: column; gap: 16px; padding: 24px; } .jelly-ask h2 { margin: 0; font-size: 16px; font-weight: var(--weight-title, 600); } .jelly-ask p { margin: 0; font-size: 13px; line-height: 1.6; } .jelly-ask-actions { display: flex; justify-content: flex-end; gap: 8px; }
 
   /* By the pane's width, not the window's: Jelly beside another page is as narrow as it is on a phone. */
@@ -250,6 +259,8 @@ export const JELLY_STYLES = `
     .jelly-help [data-slot="button-label"] { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
     .jelly-nav { order: 1; flex: 1 0 100%; flex-wrap: wrap; margin: 0; }
     .jelly-sub { flex-wrap: wrap; gap: 8px; padding-inline: 16px; > .jelly-grow { display: none; } > .jelly-search { flex: 1 1 140px; } > .jelly-chips { order: 1; flex-basis: 100%; } }
+    /* Keep the week visible even when many categories wrap. The rail scrolls with the focused chip. */
+    .jelly-sub .jelly-chips { max-height: 90px; overflow-y: auto; padding: 2px; }
     .jelly-notice { margin-inline: 16px; }
     /* One page to scroll: the calendar at its own height, then the day. */
     .jelly-body { display: block; overflow: auto; }
@@ -259,9 +270,9 @@ export const JELLY_STYLES = `
     /* A phone's month says how full a day is with dots; what is on it stands in the list below. */
     .jelly-day { min-height: 52px; padding: 2px; text-align: center; }
     .jelly-day-entries { display: flex; justify-content: center; gap: 3px; min-height: 6px; }
-    .jelly-day .jelly-ev { width: 6px; height: 6px; margin: 0; padding: 0; border-radius: 50%; background: var(--jelly-c); pointer-events: none; > * { display: none; } &[data-done] { opacity: .4; } }
+    .jelly-day .jelly-ev { width: 6px; height: 6px; margin: 0; padding: 0; border-radius: 50%; background: var(--category-mark); box-shadow: none; pointer-events: none; > * { display: none; } &[data-done] { background: var(--category-done); box-shadow: inset 0 0 0 1.5px var(--category-mark); } }
     .jelly-more, .jelly-day-note { display: none; }
-    .jelly-week { grid-template-columns: 40px repeat(7, minmax(0, 1fr)); .jelly-ev { padding: 2px; font-size: 11px; svg, time { display: none; } .jelly-cut { white-space: normal; text-overflow: clip; overflow-wrap: anywhere; line-height: 1.25; } } }
+    .jelly-week { grid-template-columns: 40px repeat(7, minmax(0, 1fr)); .jelly-ev { padding: 2px 2px 2px 5px; font-size: 11px; svg, time { display: none; } .jelly-cut { white-space: normal; text-overflow: clip; overflow-wrap: anywhere; line-height: 1.25; } } }
     .jelly-allday .jelly-cut { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
     .jelly-ruler span { right: 3px; }
     .jelly-row-open { gap: 8px; }
@@ -278,6 +289,5 @@ export const JELLY_STYLES = `
     .jelly-panel { max-height: calc(100dvh - 24px); > footer { padding-inline: 16px; } }
     .jelly-form { padding-inline: 16px; }
     .jelly-cats, .jelly-cat-new { padding-inline: 16px; }
-    .jelly-cat-row { flex-wrap: wrap; > .jelly-swatches { order: 1; flex-basis: 100%; padding-inline-start: 16px; gap: 16px; } }
   }
 `;

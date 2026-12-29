@@ -596,7 +596,7 @@ export const CODE_TOKEN_STYLES = `
 .tok-keyword, .tok-tag { color:var(--blue-dark,var(--blue)); }
 .tok-keyword { font-weight:500; }
 .tok-type { color:color-mix(in srgb,var(--green) 55%,var(--blue)); }
-.tok-function { color:var(--blue); }
+.tok-function { color:var(--accent-strong); }
 .tok-property { color:color-mix(in srgb,var(--blue) 70%,var(--ink)); }
 .tok-operator, .tok-meta { color:var(--muted); }
 .tok-deleted { color:var(--red); }

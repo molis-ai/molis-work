@@ -296,7 +296,7 @@ function idleComposer(): Composer {
     askAssistant() {}, handsOn: unused("handsOn"), name: unused("name"), checkingReceipt: () => false, unsent: async () => "",
     syncComposer: unused("syncComposer"), stripPending: unused("stripPending"), hasPending: unused("hasPending"), hasMaterials: unused("hasMaterials"),
     externalMentions: unused("externalMentions"), addFiles: unused("addFiles"), bringFiles: unused("bringFiles"), pickFile: unused("pickFile"), getDraft: unused("getDraft"),
-    openConversation: unused("openConversation"), say: unused("say"), destroyComposer: unused("destroyComposer"),
+    offer: unused("offer"), openConversation: unused("openConversation"), say: unused("say"), destroyComposer: unused("destroyComposer"),
   };
 }
 

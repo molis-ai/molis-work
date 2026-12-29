@@ -1494,6 +1494,7 @@
     "coding.worktrees.choose-first": "请先选择 Coding 对话和已授权的主工作区",
     "coding.worktrees.integrate": "整合回主工作区",
     "coding.worktrees.no-branch": "无",
+    "coding.worktrees.loading": "正在读取独立工作树列表…",
     "coding.worktrees.none": "还没有为这个仓库准备独立工作树。",
     "coding.worktrees.parent": "主仓库：{path}",
     "coding.worktrees.problem": "不能再作为独立工作树使用：{reason}。目录和其中内容保持原样，请自行核对后处理。",

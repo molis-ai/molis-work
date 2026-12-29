@@ -34,7 +34,7 @@ interface Dialog {
   owner: string;
   operation: string;
   busy: boolean;
-  reading: boolean;
+  reading: number | null;
   ticket: number;
   renderKey: string;
   /** Feedback belongs only to this page's requested target; historic receipts reconcile silently. */
@@ -119,14 +119,20 @@ function worktreeRow(state: Dialog, worktree: CodingWorktree) {
 /** Reads the worktrees again and draws them, unless a read is under way. */
 async function refresh(state: Dialog) {
   const { ports, dialog, list, message } = state, { lifetime, api } = ports;
-  if (state.reading || !state.parent || state.owner !== ports.current() || state.parent !== ports.workspace()) return;
-  state.reading = true;
   const at = state.ticket;
+  const current = () => at === state.ticket && lifetime.alive && state.owner === ports.current() && state.parent === ports.workspace();
+  if (state.reading === at || !state.parent || !current()) return;
+  state.reading = at;
+  if (dialog.open && !state.renderKey) message.textContent = uiText.text("coding.worktrees.loading");
   try {
     const data = await api<{ worktrees: CodingWorktree[]; removed: string[] }>(path(state));
-    if (at !== state.ticket || state.owner !== ports.current() || state.parent !== ports.workspace()) return;
+    if (!current()) return;
+    if (dialog.open && !state.renderKey) message.textContent = "";
     for (const id of data.removed) {
-      if (ports.chosen() === id) await ports.removed(state.owner, state.parent, id);
+      if (ports.chosen() === id) {
+        await ports.removed(state.owner, state.parent, id);
+        if (!current()) return;
+      }
       if (state.removal === id) {
         state.removal = undefined;
         message.textContent = uiText.text("coding.worktrees.removed");
@@ -141,10 +147,9 @@ async function refresh(state: Dialog) {
       for (const worktree of data.worktrees) list.append(worktreeRow(state, worktree));
     }
   } catch (error) {
-    if (!lifetime.alive) return;
-    if (at === state.ticket && dialog.open) showFailure(message, error);
+    if (current() && dialog.open) showFailure(message, error);
   } finally {
-    state.reading = false;
+    if (state.reading === at) state.reading = null;
   }
 }
 
@@ -202,11 +207,11 @@ export function worktrees(ports: WorktreePorts): Worktrees {
   const create = q<HTMLButtonElement>("[data-coding-worktrees-create]");
   const state: Dialog = {
     ports, dialog: q<HTMLDialogElement>("[data-coding-worktrees-dialog]"), list: q("[data-coding-worktrees-list]"), message: q("[data-coding-worktrees-status]"),
-    parent: "", owner: "", operation: "", busy: false, reading: false, ticket: 0, renderKey: "", removalOperations: new Map(),
+    parent: "", owner: "", operation: "", busy: false, reading: null, ticket: 0, renderKey: "", removalOperations: new Map(),
   };
   lifetime.listen(q("[data-coding-worktrees-open]"), "click", () => open(state));
   lifetime.listen(q("[data-coding-worktrees-close]"), "click", () => state.dialog.close());
-  lifetime.listen(state.dialog, "close", () => { state.ticket++; });
+  lifetime.listen(state.dialog, "close", () => { if (!state.dialog.open) state.ticket++; });
   lifetime.listen(q("[data-coding-worktrees-refresh]"), "click", () => void refresh(state));
   lifetime.listen(create, "click", () => void createWorktree(state, create));
   return { refresh: () => refresh(state) };

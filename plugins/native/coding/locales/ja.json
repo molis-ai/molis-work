@@ -1574,6 +1574,7 @@
     "coding.worktrees.choose-first": "先に Coding セッションと認可済みのメインワークスペースを選択してください",
     "coding.worktrees.integrate": "変更をメインワークスペースに取り込む",
     "coding.worktrees.no-branch": "なし",
+    "coding.worktrees.loading": "ワークツリーの一覧を読み込んでいます…",
     "coding.worktrees.none": "このリポジトリ用の独立ワークツリーはまだ準備されていません。",
     "coding.worktrees.parent": "メインリポジトリ：{path}",
     "coding.worktrees.problem": "独立ワークツリーとして利用できなくなりました：{reason}。ディレクトリと中身はそのまま残っていますので、ご自身で確認して対処してください。",

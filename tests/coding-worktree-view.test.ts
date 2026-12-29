@@ -191,3 +191,63 @@ test("Coding C6: no file with a reviewable version leaves preparation unavailabl
   await setImmediate();
   assert.deepEqual(posts, []);
 });
+
+const folders = (name?: string) => ({ removed: [] as string[], worktrees: name ? [
+  { worktree_id: name, canonical_path: "work/" + name, branch: "feature", base_commit: "base" },
+] : [] });
+
+function picker(locale: string) {
+  const { q, lifetime, client, words } = page(locale);
+  const slot = (name: string) => q("[data-coding-worktrees-" + name + "]");
+  let current = "original";
+  const reads: Array<{ path: string; reply: ReturnType<typeof Promise.withResolvers<ReturnType<typeof folders>>> }> = [];
+  const removal = Promise.withResolvers<void>();
+  client.worktrees({ lifetime, q, current: () => current, workspace: () => current + "-folder", workspaceLabel: () => current,
+    chosen: () => "removed-copy", removed: () => removal.promise, api: (path: string, method: string | undefined) => {
+      assert.ok(!method || method === "GET");
+      const reply = Promise.withResolvers<ReturnType<typeof folders>>();
+      reads.push({ path, reply });
+      return reply.promise;
+    } });
+  const reopen = (name: string) => { slot("close").click(); current = name; slot("open").click(); };
+  slot("open").click();
+  return { slot, reads, words, reopen, removal, list: slot("list"), message: slot("status") };
+}
+
+for (const [locale, next] of [["zh", "original"], ["en", "another"], ["ja", "original"]] as const) {
+  test("Coding C7: reopening the worktree picker reads again and ignores the earlier list or failure — " + locale, async () => {
+    const { reads, words, slot, list, message, reopen } = picker(locale);
+    reopen(next);
+    slot("refresh").click();
+    assert.deepEqual(reads.map(read => read.path), ["/workspaces/original-folder/worktrees", "/workspaces/" + next + "-folder/worktrees"]);
+    assert.equal(message.textContent, words("coding.worktrees.loading"));
+    if (locale === "ja") reads[0]!.reply.reject(new Error("older failure"));
+    else reads[0]!.reply.resolve(folders("older"));
+    await setImmediate();
+    slot("refresh").click();
+    assert.equal(reads.length, 2);
+    assert.equal(message.textContent, words("coding.worktrees.loading"));
+    reads[1]!.reply.resolve(folders("newer"));
+    await setImmediate();
+    assert.equal(list.querySelector("p")?.textContent, "work/newer");
+    assert.equal(message.textContent, "");
+  });
+}
+
+test("Coding C7: an earlier removal still settling cannot replace a new empty list after a retry", async () => {
+  const { reads, slot, removal, words, list, message, reopen } = picker("en");
+  reads[0]!.reply.resolve({ ...folders("older"), removed: ["removed-copy"] });
+  await setImmediate();
+  reopen("another");
+  assert.equal(reads.length, 2);
+  reads[1]!.reply.reject(new Error("current failure"));
+  await setImmediate();
+  assert.equal(message.textContent, "current failure");
+  slot("refresh").click();
+  reads[2]!.reply.resolve(folders());
+  await setImmediate();
+  removal.resolve();
+  await setImmediate();
+  assert.equal(message.textContent, "");
+  assert.equal(list.querySelector("p")?.textContent, words("coding.worktrees.none"));
+});

@@ -1680,6 +1680,7 @@
     "coding.worktrees.choose-first": "Choose a coding session and an authorized main workspace first",
     "coding.worktrees.integrate": "Bring changes back to the main workspace",
     "coding.worktrees.no-branch": "none",
+    "coding.worktrees.loading": "Loading worktrees…",
     "coding.worktrees.none": "No separate worktrees are ready for this repository yet.",
     "coding.worktrees.parent": "Main repository: {path}",
     "coding.worktrees.problem": "Can no longer be used as a separate worktree: {reason}. The directory and its contents are left as they are; check them and deal with them yourself.",

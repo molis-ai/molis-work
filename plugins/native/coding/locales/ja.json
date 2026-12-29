@@ -408,6 +408,7 @@
     "coding.mail.unread": "メッセージを読み込めませんでした。数秒後に再読み込みします。",
     "coding.background.unreadable": "状態を読み込めませんでした",
     "coding.background.stop": "停止",
+    "coding.background.stop-unconfirmed": "このバックグラウンドコマンドが停止したかどうかはわかりません。最新の状態を確認してください。",
     "coding.background.stopped": "このバックグラウンドコマンドを停止しました。",
     "coding.background.interrupted": "サービスの再起動により中断されました",
     "coding.background.running": "実行中",

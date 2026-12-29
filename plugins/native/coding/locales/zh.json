@@ -398,6 +398,7 @@
     "coding.mail.unread": "暂时无法读取往来消息，几秒后将自动重试。",
     "coding.background.unreadable": "状态暂不可读",
     "coding.background.stop": "停止",
+    "coding.background.stop-unconfirmed": "无法确认这条后台命令是否已停止。请核对最新状态。",
     "coding.background.stopped": "已停止这条后台命令。",
     "coding.background.interrupted": "被服务重启打断",
     "coding.background.running": "运行中",

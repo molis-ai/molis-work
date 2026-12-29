@@ -452,6 +452,7 @@
     "coding.mail.unread": "Couldn’t load messages right now. Retrying in a few seconds.",
     "coding.background.unreadable": "State can’t be read right now",
     "coding.background.stop": "Stop",
+    "coding.background.stop-unconfirmed": "We couldn’t confirm whether this background command stopped. Check its latest status.",
     "coding.background.stopped": "This background command was stopped.",
     "coding.background.interrupted": "Interrupted by a service restart",
     "coding.background.running": "Running",

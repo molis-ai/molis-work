@@ -13,10 +13,8 @@ import { installHandle } from "./handle.js";
 export type { InboxHost } from "./page.js";
 
 const uiText = globalThis.t;
-const tabTitle = (row: HTMLElement | null) => {
-  const title = titleOf(row);
-  return title && title.length <= UI_ITEM_TITLE_LIMIT ? title : undefined;
-};
+const tabTitle = (title: string | undefined) => title && title.length <= UI_ITEM_TITLE_LIMIT ? title : undefined;
+const entryTabTitle = (row: HTMLElement | null) => tabTitle(titleOf(row)) ?? uiText.text("inbox.directory.name");
 const COMPOSE_CONTROLS = "input,textarea,button[type=submit],[data-inbox-drafts] button";
 
 interface ComposeDraft {
@@ -124,7 +122,9 @@ function createComposeController(ctx: ClientContext) {
       return;
     }
     q<HTMLDialogElement>("[data-inbox-compose]")?.close();
-    host.openItem(surface, id, title || uiText.text("inbox.client.research-draft"));
+    // The frame rejects the whole opening if the optional label is too long. Only the tab needs a shorter name.
+    const label = title ? tabTitle(title) ?? tabTitle(host.pluginTitle?.(surface)) : undefined;
+    host.openItem(surface, id, label ?? uiText.text("inbox.client.research-draft"));
   };
   const updateMaterials = () => {
     const materials = q("[data-inbox-compose-materials]");
@@ -172,7 +172,7 @@ function createComposeController(ctx: ClientContext) {
   const rowActions = {
     openPage,
     resume: (result: InboxPagesResult) => showComposer({ entry_keys: result.entry_keys.slice().sort(), title: result.title, mode: result.mode, instructions: result.instructions, request_id: result.request_id }),
-    openMaterial: (id: string) => { q<HTMLDialogElement>("[data-inbox-compose]")?.close(); host.openItem(INBOX_PLUGIN_ID, id); },
+    openMaterial: (id: string) => { q<HTMLDialogElement>("[data-inbox-compose]")?.close(); host.openItem(INBOX_PLUGIN_ID, id, entryTabTitle(ctx.rowOf(id))); },
   };
   let resultReads = Promise.resolve();
   const results = (affected?: readonly string[], signal?: AbortSignal) => {
@@ -337,7 +337,7 @@ function createStageController(ctx: ClientContext, compose: ReturnType<typeof cr
     state.selected = id; showSelection(id);
     if (focus) {
       q("h1", detailOf(id)!)?.focus({ preventScroll: true });
-      host.recordSelected?.(id, tabTitle(rowOf(id)) ?? uiText.text("inbox.directory.name"));
+      host.recordSelected?.(id, entryTabTitle(rowOf(id)));
     }
     compose.loadResults(() => q('[data-inbox-entry-results="' + CSS.escape(id) + '"]'));
     return true;
@@ -557,7 +557,10 @@ export function inboxClient(host: InboxHost): void {
       const original = target.closest<HTMLElement>("[data-inbox-open-original]");
       if (original?.dataset.inboxOpenOriginal && original.dataset.originalId) { host.openItem(original.dataset.inboxOpenOriginal, original.dataset.originalId); return; }
       const feed = target.closest<HTMLElement>("[data-inbox-open-feed]");
-      if (feed?.dataset.inboxOpenFeed) { host.openItem(FEED_PLUGIN_ID, feed.dataset.inboxOpenFeed, tabTitle(rowOf(state.selected))); return; }
+      if (feed?.dataset.inboxOpenFeed) {
+        const title = tabTitle(titleOf(rowOf(state.selected))) ?? tabTitle(host.pluginTitle?.(FEED_PLUGIN_ID)) ?? uiText.text("inbox.ui.view-original-message");
+        host.openItem(FEED_PLUGIN_ID, feed.dataset.inboxOpenFeed, title); return;
+      }
       const trigger = target.closest<HTMLElement>("[data-inbox-compose-open]"); if (trigger) { compose.openPreset(trigger.dataset.inboxComposeOpen, trigger.dataset.inboxComposeMode); return; }
       if (target.closest("[data-inbox-compose-close]")) { compose.remember(); q<HTMLDialogElement>("[data-inbox-compose]")?.close(); return; }
       const evaluator = target.closest<HTMLButtonElement>("[data-inbox-evaluate]"); if (evaluator) { if (!evaluator.disabled) await stage.evaluate(evaluator); return; }

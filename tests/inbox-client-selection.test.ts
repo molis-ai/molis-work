@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { runInNewContext } from "node:vm";
+import { UI_ITEM_TITLE_LIMIT } from "@molis-ai/molis-work-contracts/platform/ui";
 import { pageClientScript } from "./fixtures/page-client-script.js";
 import { chinesePagePacks, pageTextForPacks, pageTextScriptForPacks, shippedPagePack } from "./fixtures/page-text-packs.js";
 
@@ -227,6 +228,7 @@ function interactiveFixture() {
     textContent = "";
     innerHTML = "";
     title = "";
+    onclick?: () => void;
     isConnected = true;
     tabIndex = -1;
     focused = 0;
@@ -247,6 +249,11 @@ function interactiveFixture() {
       if (roleAttr) this.attrs.set("role", roleAttr);
     }
     appendChild(child: FakeEl) { child.parent = this; this.children.push(child); return child; }
+    append(child: FakeEl) { this.appendChild(child); }
+    insertBefore(child: FakeEl, before: FakeEl | null) {
+      assert.ok(!before);
+      return this.appendChild(child);
+    }
     getAttribute(name: string) { return this.attrs.get(name) ?? null; }
     setAttribute(name: string, value: string) { this.attrs.set(name, value); }
     removeAttribute(name: string) { this.attrs.delete(name); }
@@ -268,6 +275,7 @@ function interactiveFixture() {
         if (part === '[role="option"]') return this.attrs.get("role") === "option";
         if (part === "[data-inbox-row]") return "inboxRow" in this.dataset;
         if (part === "[data-inbox-detail]") return "inboxDetail" in this.dataset;
+        if (part === "[data-inbox-open-feed]") return "inboxOpenFeed" in this.dataset;
         if (part === "[data-inbox-action]") return "inboxAction" in this.dataset;
         if (part === "[data-inbox-done]") return "inboxDone" in this.dataset;
         if (part === "[data-inbox-batch-count]") return "inboxBatchCount" in this.dataset;
@@ -299,6 +307,7 @@ function interactiveFixture() {
     still?: boolean;
     locale?: string;
     entryKeys?: string[];
+    documentTitle?: string;
     onWrite?: (key: string, status: string, revision: number) => Promise<{ revision: number; status: string }>;
     onRefreshEntries?: () => Promise<unknown>;
   } = {}) => {
@@ -308,6 +317,9 @@ function interactiveFixture() {
     const reflowCalls: unknown[] = [];
     let refreshCalls = 0;
     let refresh: (event: { signal: AbortSignal }) => Promise<void>;
+    const history = new FakeEl(), original = new FakeEl();
+    original.dataset.inboxOpenFeed = "source";
+    const opened: Array<{ id: string; title?: string }> = [];
     const notice = new FakeEl();
     notice.hidden = true;
 
@@ -343,6 +355,7 @@ function interactiveFixture() {
     const doc = Object.assign(new EventTarget(), {
       documentElement: { lang: "zh", hasAttribute: (name: string) => name === "data-craft-still" && Boolean(opts.still) },
       activeElement: null as FakeEl | null,
+      createElement: () => new FakeEl(),
       body: new FakeEl(),
     });
     const root = Object.assign(new FakeEl(), {
@@ -350,6 +363,7 @@ function interactiveFixture() {
       querySelector(selector: string) {
         const detail = rows.find(entry => selector === '[data-inbox-detail="' + entry.detail.dataset.inboxDetail + '"]');
         if (detail) return detail.detail;
+        if (selector === '[data-inbox-entry-results="e1"]' && opts.documentTitle) return history;
         if (selector === "[data-inbox-rows]") return list;
         if (selector === "[data-inbox-refresh-error]") return notice;
         if (selector === "[data-inbox-batch]") return bar;
@@ -401,7 +415,8 @@ function interactiveFixture() {
             const entry = opts.onWrite ? await opts.onWrite(key, status, Number(init.body?.seen_revision)) : { revision: 1, status };
             return { entry };
           }
-          return { items: [], next_cursor: null };
+          const items = opts.documentTitle ? [{ request_id: "draft", entry_keys: ["e1"], title: opts.documentTitle, document_id: "document", status: "completed" }] : [];
+          return { items, next_cursor: null };
         },
         {
           text: (failure: unknown) => ((failure as { name?: string } | null)?.name === "AbortError" ? "" : failure instanceof Error ? failure.message : String(failure)),
@@ -433,9 +448,10 @@ function interactiveFixture() {
       onRefresh: (handler: typeof refresh) => { refresh = handler; return () => {}; },
       route: (path: string) => path,
       pluginRoute: (path: string) => path,
-      openItem() {},
+      openItem(_surface: string, id: string, title?: string) { opened.push({ id, title }); },
       openPlugin() {},
-      surfaceFor: () => null,
+      surfaceFor: () => "pages",
+      pluginTitle: (id: string) => id === "pages" ? "Documents" : "Messages",
       invokeAction: async () => {
         refreshCalls += 1;
         if (opts.onRefreshEntries) return opts.onRefreshEntries();
@@ -456,7 +472,7 @@ function interactiveFixture() {
     };
 
     return {
-      root, list, rows, bar, batchCount, doneBtn, clearBtn, toasts, reflowCalls,
+      root, list, rows, bar, batchCount, doneBtn, clearBtn, toasts, reflowCalls, opened, history, original,
       text: pageTextForPacks(locale, packs),
       undo: () => (toasts.at(-1)?.options as { undo?: () => void } | undefined)?.undo,
       refreshCalls: () => refreshCalls,
@@ -665,4 +681,28 @@ test("IPRV-01 Late Inbox undo does not open over another entry chosen while it w
   assert.equal(first!.row.hidden, false);
   assert.equal(third!.detail.hidden, false);
   assert.equal(first!.detail.hidden, true);
+});
+
+test("IPRV-02 Long titles can still open the document, original message and material without changing their words", async () => {
+  const { mountInteractive, drain } = interactiveFixture();
+  for (const extra of [1, 0]) {
+    const title = "𠮷" + "报".repeat(UI_ITEM_TITLE_LIMIT - 2 + extra);
+    const m = mountInteractive({ still: true, documentTitle: title });
+    const { row } = m.rows[0]!;
+    row.dataset.frameAssetTitle = title;
+    m.clickTarget(m.list, row);
+    await drain();
+    const result = m.history.children[0]!;
+    assert.ok(result.children.some(child => child.textContent.includes(title)));
+    const [open, back] = result.children.filter(child => child.onclick);
+    open!.onclick!();
+    m.clickTarget(m.root, m.original);
+    back!.onclick!();
+    assert.deepEqual(m.opened, [
+      { id: "document", title: extra ? "Documents" : title },
+      { id: "source", title: extra ? "Messages" : title },
+      { id: "e1", title: extra ? m.text("inbox.directory.name") : title },
+    ]);
+    assert.equal(row.dataset.frameAssetTitle, title);
+  }
 });

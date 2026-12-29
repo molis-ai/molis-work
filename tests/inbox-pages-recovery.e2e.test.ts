@@ -454,12 +454,12 @@ test("Inbox restores an unedited preset in the current language and retries the 
   ]);
 });
 
-test("Resuming an Inbox document from another client keeps its multiline title, instructions and original request", { timeout: 180_000 }, async t => {
+test("IPRV-02 Resuming an Inbox document keeps its long multiline title, instructions and original request", { timeout: 180_000 }, async t => {
   const { b, inbox, open, restore, saveToPages, sent } = await prepareInbox(t);
   const path = `/projects/${b.projectId}/api/plugins/${builtinPluginUuid("inbox")}`;
   const { items } = await b.web.get<{ items: { entry_key: string }[] }>(path + "/entries");
   const original = { entry_keys: [items[0]!.entry_key], request_id: "inbox-owner-text",
-    title: "行业简报\r\n販売数の変化", instructions: "保持  两个空格\r\n\r\nVerify the source." };
+    title: "行业简报\r\n販売数の変化" + "報".repeat(UI_ITEM_TITLE_LIMIT), instructions: "保持  两个空格\r\n\r\nVerify the source." };
   await assert.rejects(b.web.post(path + "/pages", original), (error: { code?: string }) =>
     error.code === "plugin.model_failed" || error.code === "pages.invalid");
   const history = await b.web.get<{ items: Pick<PagesGenerationRecord, "title" | "instructions" | "status" | "request_hash">[] }>(path + "/pages");
@@ -479,6 +479,16 @@ test("Resuming an Inbox document from another client keeps its multiline title, 
   assert.equal(saved?.title, original.title);
   assert.equal(saved?.instructions, original.instructions);
   assert.equal(saved?.request_hash, history.items[0]?.request_hash);
+  const tab = "document.querySelector('[data-tab-kind=item][aria-current] .tab-item-trigger')?.ariaLabel";
+  const named = tab + " === " + JSON.stringify(en("pages.doc.name"));
+  await b.waitFor(named);
+  await open("en", 1024);
+  const show = '[data-inbox-entry-results] [data-inbox-compose-request="' + original.request_id + '"] button';
+  await inbox.waitFor("document.querySelector('" + show + "')?.checkVisibility()");
+  await inbox.click(show);
+  await b.waitFor(named);
+  const pages = await pluginFrameBrowser(t, b, builtinPluginUuid("pages"));
+  await pages.waitFor("document.querySelector('[data-pages-title]')?.value === " + JSON.stringify(original.title.replaceAll("\r\n", "\n")));
   assert.equal(sent.length, 2);
   for (const request of sent) {
     const body = wireText(request), materials = extractFencedMaterials(body);

@@ -3,7 +3,7 @@ import type { ActionSubject } from "@molis-ai/molis-work-contracts/platform/acti
 import type { UiPluginClientHost } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { AttentionStatus } from "@molis-ai/molis-work-contracts/modules/attention-resumption";
 import type { InboxActionEntry, InboxStageData } from "../actions.js";
-import { compareInboxRows, inboxSearchText, inboxStageEntries, inInboxView as inView, isActiveInboxStatus as isActive } from "../projection.js";
+import { compareInboxRows, inboxAttentionRank, inboxSearchText, inboxStageEntries, inInboxView as inView, isActiveInboxStatus as isActive } from "../projection.js";
 import { INBOX_VIEWS, inboxEmptyState, inboxPrimitives as primitives, inboxViewCounts, renderInboxDetail, renderInboxStageRow, type InboxView, type InboxViewCounts } from "./workbench.js";
 
 const uiText = globalThis.t;
@@ -257,6 +257,23 @@ export function affectedEntryKeys(root: HTMLElement, subjects: readonly ActionSu
 
 const rowOrder = (row: HTMLElement) => ({ attention_rank: Number(row.dataset.rank), updated_at: row.dataset.updatedAt!, entry_key: row.dataset.inboxEntryKey! });
 
+const followingRow = (list: HTMLElement, entry: ReturnType<typeof rowOrder>) =>
+  [...list.querySelectorAll<HTMLElement>(ROW)].find(other => compareInboxRows(entry, rowOrder(other)) < 0) ?? null;
+
+/** Undo can make a hidden row visible before the next read. Place it using the same order as that read. */
+export function restoreInboxRowOrder(page: InboxPage, row: HTMLElement, entry: InboxActionEntry): void {
+  const rank = String(inboxAttentionRank(entry));
+  if (row.dataset.rank === rank && row.dataset.updatedAt === entry.updated_at) return;
+  row.dataset.rank = rank;
+  row.dataset.updatedAt = entry.updated_at;
+  const list = page.q("[data-inbox-rows]")!;
+  const following = followingRow(list, rowOrder(row));
+  if (following === row.nextElementSibling) return;
+  const active = document.activeElement;
+  list.insertBefore(row, following);
+  if (active instanceof HTMLElement && row.contains(active)) active.focus({ preventScroll: true });
+}
+
 /** Reuse the stage's renderer for just the requested rows. Unrelated rows and details, including their mounted slots, stay in place. */
 export function patchInboxEntries(root: HTMLElement, routePrefix: string, keys: readonly string[], data: InboxStageData): void {
   const entries = inboxStageEntries(data, routePrefix, primitives.text).map(entry => ({
@@ -269,7 +286,7 @@ export function patchInboxEntries(root: HTMLElement, routePrefix: string, keys: 
     workspace.querySelector(`[data-inbox-detail="${CSS.escape(key)}"]`)?.remove();
   }
   for (const { entry, row, detail } of entries) {
-    const following = [...list.querySelectorAll<HTMLElement>("[data-inbox-row]")].find(other => compareInboxRows(entry, rowOrder(other)) < 0);
+    const following = followingRow(list, entry);
     if (following) following.insertAdjacentHTML("beforebegin", row); else list.insertAdjacentHTML("beforeend", row);
     workspace.insertAdjacentHTML("beforeend", detail);
   }

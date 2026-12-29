@@ -162,6 +162,11 @@ export type InboxEntryProjectionRecord = AttentionEntryRecord & {
   suggested_behavior_ids?: readonly string[];
 };
 
+export function inboxAttentionRank(entry: Pick<AttentionEntryRecord, "status" | "subject_type" | "reason">): number {
+  if (!isActiveInboxStatus(entry.status)) return 1;
+  return entry.subject_type === "source_fault" || entry.subject_type === "goal_decision" || entry.reason === "artifact_out_failed" ? 3 : 2;
+}
+
 export function buildInboxUiEntries(
   records: readonly InboxEntryProjectionRecord[],
   resolve: (entry: AttentionEntryRecord) => InboxSubjectRef,
@@ -170,7 +175,6 @@ export function buildInboxUiEntries(
   return [...records]
     .map((entry) => {
       const subject = resolve(entry);
-      const active = isActiveInboxStatus(entry.status);
       return {
         entry_key: attentionEntryKey(entry),
         entry_id: entry.entry_id,
@@ -191,13 +195,7 @@ export function buildInboxUiEntries(
         next_action: nextAction(entry, subject.open, text),
         status_label: inboxStatusLabel(entry.status, text),
         updated_at: entry.updated_at,
-        attention_rank: active
-          ? entry.subject_type === "source_fault"
-            || entry.subject_type === "goal_decision"
-            || entry.reason === "artifact_out_failed"
-            ? 3
-            : 2
-          : 1,
+        attention_rank: inboxAttentionRank(entry),
         suggested_behavior_ids: [...(entry.suggested_behavior_ids ?? [])],
         next_judgment: entry.next_judgment,
       };

@@ -251,8 +251,19 @@ function interactiveFixture() {
     appendChild(child: FakeEl) { child.parent = this; this.children.push(child); return child; }
     append(child: FakeEl) { this.appendChild(child); }
     insertBefore(child: FakeEl, before: FakeEl | null) {
-      assert.ok(!before);
-      return this.appendChild(child);
+      if (!child.parent) {
+        assert.ok(!before);
+        return this.appendChild(child);
+      }
+      assert.equal(child.parent, this);
+      if (before === child) return child;
+      this.children.splice(this.children.indexOf(child), 1);
+      if (before) assert.ok(this.children.includes(before));
+      this.children.splice(before ? this.children.indexOf(before) : this.children.length, 0, child);
+      return child;
+    }
+    get nextElementSibling(): FakeEl | null {
+      return this.parent?.children[this.parent.children.indexOf(this) + 1] ?? null;
     }
     getAttribute(name: string) { return this.attrs.get(name) ?? null; }
     setAttribute(name: string, value: string) { this.attrs.set(name, value); }
@@ -324,10 +335,11 @@ function interactiveFixture() {
     const notice = new FakeEl();
     notice.hidden = true;
 
-    const list = new FakeEl("listbox");
+    const list = new FakeEl("listbox"), workspace = new FakeEl();
     const rows = (opts.entryKeys ?? ["e1", "e2"]).map((key, idx) => {
       const row = new FakeEl("option");
-      row.dataset = { inboxRow: "", inboxEntryKey: key, inboxStatus: "open", inboxRevision: "1", frameAssetTitle: `Item ${idx + 1}` };
+      row.dataset = { inboxRow: "", inboxEntryKey: key, inboxStatus: "open", inboxRevision: "1", frameAssetTitle: `Item ${idx + 1}`,
+        rank: "2", updatedAt: "2026-12-28T09:00:00Z", inboxReason: "manual", inboxSubjectType: "feed_item" };
       const mark = new FakeEl();
       mark.dataset = { inboxDone: "" };
       row.appendChild(mark);
@@ -369,6 +381,7 @@ function interactiveFixture() {
         if (detail) return detail.detail;
         if (selector === '[data-inbox-entry-results="e1"]' && opts.documentTitle) return history;
         if (selector === "[data-inbox-rows]") return list;
+        if (selector === "[data-inbox-stage-workspace]") return workspace;
         if (selector === "[data-inbox-refresh-error]") return notice;
         if (selector === "[data-inbox-batch]") return bar;
         if (selector === "[data-inbox-batch-count]") return batchCount;
@@ -377,7 +390,7 @@ function interactiveFixture() {
         return null;
       },
       querySelectorAll(selector: string) {
-        if (selector === "[data-inbox-rows] [data-inbox-row]" || selector === "[data-inbox-row]") return rows.map(entry => entry.row);
+        if (selector === "[data-inbox-rows] [data-inbox-row]" || selector === "[data-inbox-row]") return list.querySelectorAll("[data-inbox-row]");
         if (selector === "[data-inbox-detail]") return rows.map(entry => entry.detail);
         if (selector === "[data-inbox-batch-action]") return [doneBtn, clearBtn];
         return [];
@@ -417,7 +430,8 @@ function interactiveFixture() {
             const key = match ? decodeURIComponent(match[1]!) : "";
             const status = String(init.body?.status ?? "done");
             const entry = opts.onWrite ? await opts.onWrite(key, status, Number(init.body?.seen_revision)) : { revision: 1, status };
-            return { entry };
+            const row = rows.find(item => item.row.dataset.inboxEntryKey === key)!.row;
+            return { entry: { entry_key: key, subject_type: row.dataset.inboxSubjectType, reason: row.dataset.inboxReason, updated_at: row.dataset.updatedAt, ...entry } };
           }
           const items = opts.documentTitle ? [{ request_id: "draft", entry_keys: ["e1"], title: opts.documentTitle, document_id: "document", status: "completed" }] : [];
           return { items, next_cursor: null };
@@ -719,6 +733,40 @@ test("IPRV-01 Late Inbox undo does not open over another entry chosen while it w
   assert.equal(first!.row.hidden, false);
   assert.equal(third!.detail.hidden, false);
   assert.equal(first!.detail.hidden, true);
+});
+
+test("IPRV-05 Inbox undo shows the restored row in order before the list can be read again", async () => {
+  const { mountInteractive, drain } = interactiveFixture();
+  for (const mode of ["same-time", "newer", "priority"]) {
+    const reading = Promise.withResolvers<unknown>();
+    let reads = 0;
+    const m = mountInteractive({ still: true, entryKeys: ["e1", "e2", "e3", "e4"],
+      onRefreshEntries: async () => ++reads === 1 ? { entries: [], subjects: [], judgments: [] } : reading.promise });
+    const first = m.rows[0]!, second = m.rows[1]!.row;
+    const shown = () => m.list.children.filter(row => !row.hidden).map(row => row.dataset.inboxEntryKey);
+    if (mode === "priority") Object.assign(first.row.dataset, { rank: "3", inboxSubjectType: "source_fault", inboxReason: "source_fault" });
+    m.clickTarget(m.list, first.mark);
+    await drain();
+    assert.deepEqual(shown(), ["e2", "e3", "e4"]);
+    // The initial refresh puts the handled row after all open items. Another entry can change before undo.
+    first.row.dataset.rank = "1";
+    m.list.insertBefore(first.row, null);
+    if (mode !== "same-time") second.dataset.updatedAt = "2026-12-29T09:00:00Z";
+    m.clickTarget(m.list, second, { ctrlKey: true });
+    const undo = m.undo();
+    assert.ok(undo);
+    undo();
+    await drain();
+    assert.equal(reads, 2);
+    const expected = mode === "newer" ? ["e2", "e1", "e3", "e4"] : ["e1", "e2", "e3", "e4"];
+    assert.deepEqual(shown(), expected, mode);
+    assert.equal(first.row.dataset.rank, mode === "priority" ? "3" : "2");
+    assert.equal(second.getAttribute("aria-selected"), "true");
+    reading.reject(new Error("Disconnected"));
+    await drain();
+    assert.deepEqual(shown(), expected);
+    assert.ok(m.toasts.at(-1)?.message.includes(m.text("inbox.note.undone-refresh-failed")));
+  }
 });
 
 test("IPRV-04 undo returns to the handled detail only while its automatic advance is still current", async () => {

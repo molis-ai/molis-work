@@ -1,7 +1,7 @@
 import { isAbort, isCraftStill, motionDuration, reflow, svgIcon, waitForMotion } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type { AttentionStatus } from "@molis-ai/molis-work-contracts/modules/attention-resumption";
 import type { InboxActionEntry } from "../actions.js";
-import { focusFallback, inView, isActive, keyOf, titleOf, type InboxPage } from "./page.js";
+import { focusFallback, inView, isActive, keyOf, restoreInboxRowOrder, titleOf, type InboxPage } from "./page.js";
 
 const uiText = globalThis.t;
 const pause = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms));
@@ -46,12 +46,13 @@ const stillShowing = (row: HTMLElement | null, { revision, to }: Change) =>
   Number(row?.dataset.inboxRevision) === revision && row?.dataset.inboxStatus === to;
 
 /** Handling does not change the owner's revision. A newer one can win even when the request succeeded. */
-function settle(page: InboxPage, result: Outcome, change: Change, entry: InboxActionEntry): boolean {
+function settle(page: InboxPage, result: Outcome, change: Change, entry: InboxActionEntry, undoing = false): boolean {
   result.keys.push(change.key);
   const row = page.rowOf(change.key);
   if (!row || Number(row.dataset.inboxRevision) !== change.revision || entry.revision !== change.revision || entry.status !== change.to) return false;
   result.applied.push(change);
   result.saved.push(entry);
+  if (undoing) restoreInboxRowOrder(page, row, entry);
   row.dataset.inboxStatus = entry.status;
   const mark = row.querySelector<HTMLElement>("[data-inbox-done]");
   if (mark) paintMark(row, mark, entry.status);
@@ -154,10 +155,10 @@ async function takeBackChanges(page: InboxPage, inFlight: Set<string>, changes: 
       }
       const entry = await page.write(change.key, back.to, change.revision);
       if (!host.scope.alive) return;
-      settle(page, result, back, entry);
+      settle(page, result, back, entry, true);
     } catch (error) {
       if (isAbort(error)) return;
-      if (reopened && host.scope.alive) settle(page, result, { ...back, to: "open" }, reopened);
+      if (reopened && host.scope.alive) settle(page, result, { ...back, to: "open" }, reopened, true);
       result.errors.push(error);
     } finally { inFlight.delete(change.key); }
   }

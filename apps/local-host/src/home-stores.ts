@@ -32,7 +32,7 @@ import {
 import { AGENT_DECLARATIONS_HOME_TABLES } from "./agent-definitions/skill-settings.js";
 import { AGENT_WORKS_HOME_TABLES } from "./agent-works-store.js";
 import { PAGE_LETTERS_HOME_TABLES } from "./page-letters-tables.js";
-import { CHANGE_UNDOS_HOME_TABLES } from "./change-undos.js";
+import { CHANGE_UNDOS_HOME_TABLES } from "./assistant/change-undos.js";
 import { AUTOMATION_OFFERS_PATH, AUTOMATION_PREFERENCES_PATH } from "./automation-recommender/index.js";
 import { charactersOwner } from "./character-runs.js";
 import { CLOUD_IM_TABLES } from "./cloud-im-client.js";

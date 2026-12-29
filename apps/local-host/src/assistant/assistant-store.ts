@@ -3,11 +3,10 @@ import { type SavedFailure, assistantErrors } from "./assistant-errors.js";
 import { finishCursorPage, pageSize, type PageRequest, type Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { pageCursor, sqliteTableExists, isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import { workPartition, workReference } from "./assistant-service-shared.js";
-import { type ChangeUndo, dropUndo, dropUndos, readUndos, undosTold, writeUndo } from "../change-undos.js";
+import { type ChangeUndo, dropUndo, dropUndos, readUndos, undosTold, writeUndo } from "./change-undos.js";
 import path from "node:path";
 import { createPermissionService, memoryPermissionDatabase, type LocalPermissionService } from "@molis-ai/molis-work-service-permissions";
 import { activePermissionService, homePermissionServiceFor } from "../permission-host.js";
-import { outsideCaller } from "../outside-caller.js";
 import { DispatchSlots } from "@molis-ai/molis-work-service-agent-host";
 import { AssistantSettingRecords } from "./assistant-setting-records.js";
 import { AssistantActionPolicies, AssistantPermissionTransitions, AssistantRequests, createObservedWorkStates, type ObservedWorkStates } from "./assistant-requests.js";
@@ -26,7 +25,7 @@ import type { MemoryConversationState } from "@molis-ai/molis-work-service-memor
 import { CONVERSATION_ATTACHMENT_SUBJECT_KIND } from "@molis-ai/molis-work-contracts/services/materials";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { PartitionId } from "@molis-ai/molis-work-contracts/platform/partition-scope";
-import { eachListener, repeatingFailure } from "@molis-ai/molis-work-host-base";
+import { eachListener, repeatingFailure, outsideCaller, insertedText } from "@molis-ai/molis-work-host-base";
 import { attentionChanged } from "@molis-ai/molis-work-service-attention";
 import { NOTIFICATION_HOME_TABLES } from "@molis-ai/molis-work-service-notifications";
 import { type NoticeChannel, type NoticeSource, PersonNotices } from "../notifications/person-notices.js";
@@ -34,7 +33,6 @@ import { ASSISTANT_HOME_TABLES, ASSISTANT_STORE_BASELINE } from "../home-plugin-
 import type { TextOwner } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { InteractionValues } from "@molis-ai/molis-work-plugin-sdk/page-globals";
 import { isDeepStrictEqual } from "node:util";
-import { insertedText } from "../team-page-drafts.js";
 
 /** The Home SQLite handle, as the storage package opens it (the App boundary does not import `node:sqlite`). */
 type DatabaseSync = ReturnType<typeof openHomeBlockDatabase>;

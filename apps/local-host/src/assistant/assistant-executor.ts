@@ -1,5 +1,5 @@
 import type { ActionCallContext, ActionReference, ActionUserAction, ActionView, ExactActionReference, WorkExecutorSessionOpened } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { WorkExecutor } from "../work-executor.js";
+import type { WorkExecutor } from "./work-executor.js";
 import { assistantErrors, originalDecisionRequired } from "./assistant-errors.js";
 import { identity } from "./assistant-relations.js";
 import type { AssistantStore, StoredWork } from "./assistant-store.js";

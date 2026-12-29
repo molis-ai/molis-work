@@ -85,7 +85,7 @@ pnpm --filter @molis-ai/molis-work-service-agent-host build
 
 ## Development requirements
 
-- Owns: Agent Runtime registration, the capability matrix, the frozen start authority, the Host review queue, the sub-task collaboration and reconciliation boundary, and the only `@prologue/sdk` inference and memory wiring.
+- Owns: the application identity registered with Prologue (`PROLOGUE_APP_ID`), Agent Runtime registration, the capability matrix, the frozen start authority, the Host review queue, the sub-task collaboration and reconciliation boundary, and the only `@prologue/sdk` inference and memory wiring.
 - Does not own: the business meaning of Coding and the assistant, business roles and the body text of people's prompts (except `prompts/taskboard.md`), model selection and key storage, and the person's approval decision itself.
 - Public entry: `@molis-ai/molis-work-service-agent-host` (`src/index.ts`) and `@molis-ai/molis-work-service-agent-host/testing` (`src/testing.ts`), both exported through `dist`; do not deep-import into `src/`; contract `@molis-ai/molis-work-contracts/services/agent-host`.
 - Depends on: `@molis-ai/molis-work-contracts`, `@molis-ai/molis-work-host-base` (the system's address records), `@molis-ai/molis-work-plugin-sdk`, `@molis-ai/molis-work-service-code-intelligence`, `@molis-ai/molis-work-service-prompts`, `@molis-ai/molis-work-storage`; the third-party dependencies include the only `@prologue/sdk` (see [package.json](package.json)). For the direction see the [package boundary rules](../../docs/system/PACKAGE-BOUNDARIES.md) section 1.

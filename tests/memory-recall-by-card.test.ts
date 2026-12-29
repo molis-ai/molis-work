@@ -100,7 +100,7 @@ for (const [what, request] of [["the directory", {}], ["its card", { card_id: BE
 
 test("two that contradict each other on different cards: the one that does not hold is given by neither, and is said to be left out", { timeout: 60_000 }, async t => {
   const f = await home(t), older = await f.keep("晚上做", { card_id: WORKING }), newer = await f.keep("早上做", { card_id: NOTICES });
-  f.ledger().savePair(LOCAL_PERSON_ACTOR_ID, { pair_id: "pair", kind: "conflict", spaces: ["*"], why: "一早一晚", created_at: older.created_at, state: "pending",
+  f.ledger().savePair(LOCAL_PERSON_ACTOR_ID, { pair_id: "pair", kind: "conflict", spaces: ["*"], why: "一早一晚", created_at: "2026-12-01T00:10:00.000Z", state: "pending",
     a: { memory_id: older.memory_id, text: older.text, source: "manual" }, b: { memory_id: newer.memory_id, text: newer.text, source: "manual" } });
   const left = [{ memory_id: older.memory_id, reason: "conflict" }];
   for (const request of [{ card_id: WORKING }, { situation: at("1") }]) { const { items, omitted } = await f.service.recall(outside, request); assert.deepEqual([items, omitted], [[], left], JSON.stringify(request)); }

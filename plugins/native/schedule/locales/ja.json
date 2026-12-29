@@ -118,6 +118,7 @@
     "schedule.actions.times-wake.title": "予定の時刻に実行",
     "schedule.actions.times-wake.description": "設定した時刻になると起動され、その時刻の予定を実行します。",
     "schedule.actions.search-entries.title": "検索用に定時タスクを一覧表示",
+    "schedule.search.task-kind": "定時タスク",
     "schedule.actions.search-entries.description": "このスペースの定時タスクを分けて読み取り、検索インデックスを更新します。データは変更しません。",
     "schedule.actions.subject-read.title": "定時タスクの内容を読み取る",
     "schedule.actions.subject-read.description": "参照用にタスク名、実行日時、指示の原文を読み取ります。",

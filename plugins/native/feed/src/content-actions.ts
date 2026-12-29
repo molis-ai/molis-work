@@ -153,7 +153,7 @@ export const feedRunningAction = defineSelfRunningAction("feed.sources.running",
 export const feedSubjectAction = defineSubjectContextAction("feed.subject.read", "feed_item", "Feed item", ["feed:read"]);
 export const feedSourceSubjectAction = defineSubjectContextAction("feed.source.subject.read", "source", "feed source", ["feed:read"]);
 export const feedSearchEntriesAction = defineSearchEntriesAction("feed.search.entries",
-  [{ kind: "feed_item", title: "Feed 材料", surface: FEED_PLUGIN_ID, glyph: "inbox", watchable: true }, { kind: "source", title: "来源", surface: FEED_PLUGIN_ID, glyph: "inbox", watchable: true }],
+  [{ kind: "feed_item", title: "Feed item", title_text: { key: "feed.search.item-kind" }, surface: FEED_PLUGIN_ID, glyph: "inbox", watchable: true }, { kind: "source", title: "Feed source", title_text: { key: "feed.source.artifact" }, surface: FEED_PLUGIN_ID, glyph: "inbox", watchable: true }],
   "Feed items and sources", ["feed:read"]);
 
 export function createFeedContentHandlers(

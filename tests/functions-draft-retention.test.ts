@@ -39,7 +39,8 @@ const catalog = {
 var records = {
   "fn-1": { id: "fn-1", name: "旧名称", function_key: "old_key", instructions: "旧说明",  primitive: "choice", criteria: [{ key: "yes", description: "是" }, { key: "no", description: "否" }], updated_at: "t0", use_id: "agent.mcp", subject_kinds: [], option_map: {},
     action_map: { yes: { provider_id: "notes-install", capability_id: "notes.read" } }, samples: [], last_preview: null },
-  "fn-2": { id: "fn-2", name: "另一条", function_key: "other_key", instructions: "另一说明",  primitive: "choice", criteria: [{ key: "yes", description: "是" }, { key: "no", description: "否" }], updated_at: "t0", use_id: null, subject_kinds: [], option_map: {}, samples: [], last_preview: null }
+  "fn-2": { id: "fn-2", name: "另一条", function_key: "other_key", instructions: "另一说明",  primitive: "choice", criteria: [{ key: "yes", description: "是" }, { key: "no", description: "否" }], updated_at: "t0", use_id: null, subject_kinds: [], option_map: {}, samples: [], last_preview: null },
+  "fn-3": { id: "fn-3", name: "旧种类", function_key: "unlisted_key", instructions: "说明", primitive: "choice", criteria: [{ key: "yes", description: "是" }, { key: "no", description: "否" }], updated_at: "t0", use_id: null, subject_kinds: ["coding_run"], option_map: {}, action_map: {}, samples: [], last_preview: null }
 };
 window.__posts = [];
 window.__delay = null;
@@ -275,6 +276,15 @@ test("failed rule saves keep the typed fields, a trial runs once at a time, swit
   const switched = await read();
   assert.equal(switched.name, "另一条");
   assert.equal(switched.instructions, "另一说明");
+
+  // A kind the settings no longer list stays on the rule that has it, and is offered to no other.
+  const kindsShown = "[...document.querySelectorAll('[data-functions-source]')].map(input => [input.dataset.functionsSource, input.checked])";
+  await evaluate("window.__clickRow('fn-3')");
+  await waitFor(opened("fn-3", "旧种类"));
+  assert.deepEqual(await evaluate(kindsShown), [["coding_run", true]]);
+  await evaluate("window.__clickRow('fn-2')");
+  await waitFor(opened("fn-2", "另一条"));
+  assert.deepEqual(await evaluate(kindsShown), []);
 
   for (const primitive of ["noul", "score", "choice"] as const) {
     assert.equal(await evaluate("window.__openCreate()"), true);

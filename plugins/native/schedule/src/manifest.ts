@@ -71,7 +71,7 @@ export const scheduleActions = {
   run: define<{ item: ScheduleItem }>()("tasks.run", "立即运行一次", "Carry out a scheduled task once now, in a conversation of its own. Its schedule stays as it is.", "local_write", object({ id }), object({ item }), { ...ran, scheduling: "concurrent", execution: { cost: "metered" } }),
   remove: define<{ deleted: true }>()("tasks.delete", "删除定时任务", "Permanently delete a scheduled task and the list of its runs. The conversations it opened stay. This cannot be undone.", "destructive",
     object({ id }), object({ deleted: { const: true } }), { invalidates: upcoming.invalidates, removes_subject: true }),
-  entries: defineSearchEntriesAction("schedule.search.entries", [{ kind: "schedule_task", title: "定时任务", surface: SCHEDULE_PLUGIN_ID, glyph: "workflow", watchable: true }], "scheduled tasks", READ),
+  entries: defineSearchEntriesAction("schedule.search.entries", [{ kind: "schedule_task", title: "Scheduled task", title_text: { key: "schedule.search.task-kind" }, surface: SCHEDULE_PLUGIN_ID, glyph: "workflow", watchable: true }], "scheduled tasks", READ),
   subject: { ...subjectReader, action: { ...subjectReader.action, execution: { cost: "none" as const } } },
 };
 

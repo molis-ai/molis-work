@@ -12,7 +12,7 @@ const note = objectSchema({ id, title: text, created_at: text, updated_at: text 
 const list = objectSchema({}), create = objectSchema({ title: { ...text, minLength: 1, maxLength: 200 } }), remove = objectSchema({ id, creation_token: id });
 const share = objectSchema({ id });
 const base = { audiences: ["user", "agent", "workflow", "mcp", "plugin"] as const, subject_kinds: [PROBE_SUBJECT_KIND] };
-const kinds = [{ kind: PROBE_SUBJECT_KIND, title: "Probe notes", surface: PROBE_PLUGIN_ID }];
+const kinds = [{ kind: PROBE_SUBJECT_KIND, title: "Probe note", title_text: { key: "probe.search.note-kind" }, surface: PROBE_PLUGIN_ID }];
 
 export const probeActions = {
   list: createActionDefinition<InferActionInput<typeof list>, { notes: ProbeNote[]; delivered: string | null; received: string | null; due: string[] }>("probe.notes.list", "query", {

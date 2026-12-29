@@ -568,6 +568,7 @@
     "feed.actions.source-subject-read.title": "ソースの状態と版を読み取る",
     "feed.actions.source-subject-read.description": "参照用にソースの説明、状態、版、直近のエラー情報を読み取ります。",
     "feed.actions.search-entries.title": "検索対象の Feed 項目を一覧表示",
+    "feed.search.item-kind": "Feed 項目",
     "feed.actions.search-entries.description": "検索インデックスの作成・更新用に Feed のメッセージとソースを分けて一覧表示します。読み取り専用です。",
     "feed.actions.events.title": "Feed のアクティビティ",
     "feed.actions.events.description": "指定期間内に注目すべき Feed のアクティビティと開く先を読み取り、ホームやブリーフに表示します。操作は実行しません。",

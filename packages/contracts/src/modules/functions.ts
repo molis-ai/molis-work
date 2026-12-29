@@ -279,9 +279,9 @@ export function isJudgmentRuleDestinationId(value: string): boolean {
 }
 
 /** The kinds of object the platform itself judges; a plugin's kinds are titled by its own declarations (its search sources, M9). */
-export const JUDGMENT_RULE_AUTHORING_SUBJECTS: readonly JudgmentRuleAuthoringSubject[] = [
-  { subject_kind: "home_event", title: "Home event" },
-  { subject_kind: "mcp_invoke", title: "Agent" },
+export const JUDGMENT_RULE_AUTHORING_SUBJECTS: readonly (JudgmentRuleAuthoringSubject & { readonly title_text: { readonly key: string } })[] = [
+  { subject_kind: "home_event", title: "Home item", title_text: { key: "workbench.capabilities.home-item" } },
+  { subject_kind: "mcp_invoke", title: "Agent", title_text: { key: "workbench.object-kind.agent" } },
 ];
 
 export function functionOutputKeys(record: {

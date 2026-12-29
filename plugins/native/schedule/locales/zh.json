@@ -118,6 +118,7 @@
     "schedule.actions.times-wake.title": "执行到期任务",
     "schedule.actions.times-wake.description": "平台在预定时间触发到期任务。",
     "schedule.actions.search-entries.title": "列出可搜索的定时任务",
+    "schedule.search.task-kind": "定时任务",
     "schedule.actions.search-entries.description": "分批读取当前空间的定时任务，用于更新搜索索引。不会修改数据。",
     "schedule.actions.subject-read.title": "读取定时任务内容",
     "schedule.actions.subject-read.description": "读取任务名称、执行时间和指令原文，供其他地方引用。",

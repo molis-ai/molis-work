@@ -201,7 +201,7 @@ export function bindImagePublications(
 }
 
 const subjectReader = defineSubjectContextAction("images.subject.read", "image_job", "image generation record", ["images:read"]);
-const searchKinds = [{ kind: "image_job", title: "Generation record", surface: IMAGES_PLUGIN_ID, glyph: "image", watchable: true } as const];
+const searchKinds = [{ kind: "image_job", title: "Generation record", title_text: { key: "images.search.record-title" }, surface: IMAGES_PLUGIN_ID, glyph: "image", watchable: true } as const];
 const searchEntries = defineSearchEntriesAction("images.search.entries", searchKinds, "image generation records", ["images:read"]);
 const imagesSearchActions = {
   // The source announces its own changes (an empty policy), so the index trusts a listed revision until it is invalidated.

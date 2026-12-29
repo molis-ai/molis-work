@@ -176,6 +176,7 @@ function renderRuleRoute(context: Context, fields: Fields, rec: Rule) {
   for (const kindId of kindSet) {
     if ([...bench.querySelectorAll<HTMLInputElement>("[data-functions-source]")].some((node) => node.dataset.functionsSource === kindId)) continue;
     const label = el("label", "capabilities-chip");
+    label.dataset.functionsUnlistedKind = "";
     const input = el("input", "mw-check", null, { type: "checkbox" });
     input.dataset.functionsSource = kindId;
     label.append(input, el("span", "", kindId + " · " + say("workbench.client-render.original-subject-type")));

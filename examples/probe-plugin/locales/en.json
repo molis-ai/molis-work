@@ -39,6 +39,7 @@
     "probe.notes.preview": "Preview a note",
     "probe.notes.preview.description": "Preview the saved version of the note as plain text.",
     "probe.search.entries": "Search notes",
+    "probe.search.note-kind": "Probe note",
     "probe.search.entries.description": "List probe notes available for project search.",
     "probe.files.entries": "List note files",
     "probe.files.entries.description": "List probe notes shown in the file browser.",

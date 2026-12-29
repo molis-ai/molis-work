@@ -66,8 +66,8 @@ export type JellyNotesRequest = InferActionInput<typeof notesInput>;
 
 /** Jelly's part in the system search: calendar entries (and repeating series) and notes. */
 const searchKinds = [
-  { kind: JELLY_ITEM_SUBJECT_KIND, title: "Schedule", surface: JELLY_PLUGIN_ID, watchable: true } as const,
-  { kind: JELLY_NOTE_SUBJECT_KIND, title: "Note", surface: JELLY_PLUGIN_ID, glyph: "note", watchable: true } as const,
+  { kind: JELLY_ITEM_SUBJECT_KIND, title: "Calendar entry", title_text: { key: "jelly.intake.entry.title" }, surface: JELLY_PLUGIN_ID, watchable: true } as const,
+  { kind: JELLY_NOTE_SUBJECT_KIND, title: "Note", title_text: { key: "jelly.note.artifact" }, surface: JELLY_PLUGIN_ID, glyph: "note", watchable: true } as const,
 ];
 const itemReader = defineSubjectContextAction("jelly.item.subject.read", JELLY_ITEM_SUBJECT_KIND, "Jelly calendar entry", ["jelly:read"]);
 const noteReader = defineSubjectContextAction("jelly.note.subject.read", JELLY_NOTE_SUBJECT_KIND, "Jelly note", ["jelly:read"]);

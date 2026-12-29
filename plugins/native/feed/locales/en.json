@@ -604,6 +604,7 @@
     "feed.actions.source-subject-read.title": "Read source status and version",
     "feed.actions.source-subject-read.description": "Read the source description, status, version and any recent error for reference.",
     "feed.actions.search-entries.title": "List searchable Feed items",
+    "feed.search.item-kind": "Feed item",
     "feed.actions.search-entries.description": "List Feed messages and sources in batches for search indexing. Read-only.",
     "feed.actions.events.title": "Feed activity",
     "feed.actions.events.description": "Reads notable Feed activity and links for the current window to show on Home and in briefs, without running any actions.",

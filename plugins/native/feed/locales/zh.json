@@ -538,6 +538,7 @@
     "feed.actions.source-subject-read.title": "读取来源状态与版本",
     "feed.actions.source-subject-read.description": "读取来源说明、状态、版本和最近的错误信息，供引用时核对。",
     "feed.actions.search-entries.title": "列出可搜索的订阅内容",
+    "feed.search.item-kind": "订阅内容",
     "feed.actions.search-entries.description": "分批列出订阅消息和来源，供系统搜索建立和更新索引。仅供读取。",
     "feed.actions.events.title": "订阅动态",
     "feed.actions.events.description": "读取指定时段的订阅动态和对应入口，供首页和工作简报展示。",

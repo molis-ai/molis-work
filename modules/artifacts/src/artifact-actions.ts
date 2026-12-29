@@ -46,7 +46,7 @@ export interface ArtifactPluginInput { plugin_id: string; plugin_title: string; 
 const bindInput = object({ reference, plugin_id: id, port: id, restore: { type: "boolean" } }, ["reference", "plugin_id", "port"]);
 const pluginInputsOutput = object({ inputs: array(object({ plugin_id: text, plugin_title: text, port: text,
   source: { enum: ["this", "another-version", "plugin", "none"] }, source_title: nullable(text) })) });
-const searchEntries = defineSearchEntriesAction("artifacts.search.entries", [{ kind: ARTIFACT_SUBJECT_KIND, title: "Artifacts", surface: "artifacts", glyph: "package" }], "project artifacts", read);
+const searchEntries = defineSearchEntriesAction("artifacts.search.entries", [{ kind: ARTIFACT_SUBJECT_KIND, title: "Artifact", title_text: { key: "workbench.object-kind.artifact" }, surface: "artifacts", glyph: "package" }], "project artifacts", read);
 const fileEntries = defineFileEntriesAction("artifacts.files.entries", [{ kind: ARTIFACT_SUBJECT_KIND, title: "Artifacts", surface: "artifacts" }], "项目成果", read);
 
 const SEARCHABLE_FIELDS: ReadonlySet<string> = new Set(["title", "name", "text", "content", "body", "filename", "description", "summary", "caption", "label", "heading", "notes", "markdown", "cells"]);

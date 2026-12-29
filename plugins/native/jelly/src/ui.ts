@@ -65,7 +65,11 @@ export const JELLY_STYLES = `
   .jelly-muted { margin: 0; color: var(--muted); font-size: 13px; line-height: 1.6; }
   .jelly-pad { padding: 16px 8px; }
   .jelly-short { display: none; }
-  .jelly-center { display: grid; place-items: center; flex: 1; min-height: 240px; padding: 24px; }
+  .jelly-center {
+    display: grid; place-items: center; flex: 1; min-height: 0; overflow: auto;
+    padding-block: 24px; padding-inline: var(--mw-empty-insets, 24px);
+    > .mw-empty { justify-items: center; text-align: center; text-wrap: balance; overflow-wrap: anywhere; }
+  }
   .jelly-notice { flex: none; margin: 0 24px 8px; padding: 8px 12px; border-radius: var(--r-control); background: var(--surface-soft); color: var(--ink); font-size: 13px; }
 
   .jelly-head { display: flex; align-items: center; gap: 8px; flex: none; padding: 12px 24px 8px; }
@@ -275,7 +279,6 @@ export const JELLY_STYLES = `
   }
   @container plugin-stage (max-width: 480px) {
     .jelly-new { aspect-ratio: 1; padding-inline: 0; [data-slot="button-label"] { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } }
-    .jelly-center .mw-btn { aspect-ratio: auto; }
     dialog.mw-sheet.jelly-sheet { inset: auto 0 0; width: 100vw; max-width: none; height: auto; max-height: calc(100dvh - 24px); border-radius: 16px 16px 0 0; }
     .jelly-panel { max-height: calc(100dvh - 24px); > footer { padding-inline: 16px; } }
     .jelly-form { padding-inline: 16px; }

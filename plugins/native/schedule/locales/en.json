@@ -124,6 +124,7 @@
     "schedule.actions.times-wake.title": "Run due tasks",
     "schedule.actions.times-wake.description": "The platform triggers tasks when they’re due.",
     "schedule.actions.search-entries.title": "List scheduled tasks for search",
+    "schedule.search.task-kind": "Scheduled task",
     "schedule.actions.search-entries.description": "Read scheduled tasks in this space in batches to update the search index. This action is read-only.",
     "schedule.actions.subject-read.title": "Read a scheduled task’s details",
     "schedule.actions.subject-read.description": "Read the task name, schedule, and original instructions for reference.",

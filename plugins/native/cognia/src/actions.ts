@@ -107,7 +107,7 @@ function publicationHandlers(fixed: PluginFixedVersionsClient, stores: CogniaSto
   ];
 }
 
-const searchKinds = [{ kind: "cognia_material", title: "Material", surface: COGNIA_PLUGIN_ID, watchable: true } as const];
+const searchKinds = [{ kind: "cognia_material", title: "Material", title_text: { key: "cognia.material.artifact" }, surface: COGNIA_PLUGIN_ID, watchable: true } as const];
 const searchEntriesBase = defineSearchEntriesAction("cognia.search.entries", searchKinds, "Cognia materials", read, "project");
 const subjectReaderBase = defineSubjectContextAction("cognia.subject.read", "cognia_material", "Cognia material", read, "project");
 const cogniaSearchActions = {

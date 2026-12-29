@@ -39,6 +39,7 @@
     "probe.notes.preview": "预览笔记",
     "probe.notes.preview.description": "以纯文本预览已保存的笔记版本。",
     "probe.search.entries": "搜索笔记",
+    "probe.search.note-kind": "探针笔记",
     "probe.search.entries.description": "列出可用于项目搜索的探针笔记。",
     "probe.files.entries": "列出笔记文件",
     "probe.files.entries.description": "列出在文件列表中展示的探针笔记。",

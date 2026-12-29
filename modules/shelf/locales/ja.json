@@ -463,6 +463,7 @@
     "shelf.action.preferences-write.title": "シェルフのデバイス設定を変更",
     "shelf.action.preferences-write.description": "このパソコン上でシェルフの設定を適用またはリセットします。",
     "shelf.action.search-entries.title": "シェルフの資料を検索",
+    "shelf.search.item-kind": "シェルフの資料",
     "shelf.action.search-entries.description": "シェルフ上の資料と結果を検索対象として提供します。",
     "shelf.action.clipboard-search-entries.title": "クリップボード履歴を検索",
     "shelf.action.clipboard-search-entries.description": "ローカルのクリップボード履歴を本人専用の検索対象として提供します。",

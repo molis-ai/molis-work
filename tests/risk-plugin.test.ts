@@ -1,4 +1,4 @@
-import { requestsOver } from "./fixtures/plugin-requests.js";
+import { memoryPluginDatabase } from "./fixtures/plugin-database.js";
 import { feedContentActions, feedManifest } from "@molis-ai/molis-work-plugin-feed";
 import { publishingActions } from "@molis-ai/molis-work-contracts/services/placement";
 import { publishingProject } from "./fixtures/published-object.js";
@@ -12,12 +12,11 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pageText, pageTextScript } from "./fixtures/page-text.js";
-import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
 import { molisWorkHostProjectReference, pluginSyncNamespace } from "@molis-ai/molis-work-app-local-host/testing";
 import { ActionError, bindActionClient, PERSONAL_SPACE_PROJECT_ID, type ActionCallContext, type ActionExecutionContext, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { capability, permissionSubjectOf } from "@molis-ai/molis-work-contracts/platform/permissions";
-import type { PluginDatabase, PluginDatabaseTransaction, PluginSqlRow, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { RISK_PLUGIN_ID, RISK_READ, RISK_WRITE, createRiskPlugin, riskActions, riskPresentationActions, riskReviewActions, riskSearchActions, toRiskReview, type RiskRecord, type RiskReview, type RiskStatusSet } from "@molis-ai/molis-work-plugin-risk";
 import { SEARCH_READ_PERMISSION } from "@molis-ai/molis-work-contracts/services/search";
 import { weekly } from "./fixtures/schedule-bench.js";
@@ -535,68 +534,19 @@ test("RISK-08 a review that found nothing new, one that failed, one at work and 
 });
 
 test("RISK-07 isolated harness: cancel deletes the Schedule task and close pauses it", async t => {
-  const db = new DatabaseSync(":memory:");
-  t.after(() => db.close());
   const plugin = createRiskPlugin();
-  db.exec(plugin.manifest.databases!.partition!.schema);
+  const database = memoryPluginDatabase(plugin.manifest.databases!.partition!.schema);
+  t.after(database.close);
 
-  const sqlOf = (): PluginDatabaseTransaction => ({ requests: requestsOver(db),
-    get: (sql, params: readonly SQLInputValue[] = []) => (db.prepare(sql).get(...params) as PluginSqlRow | undefined) ?? null,
-    all: (sql, params: readonly SQLInputValue[] = []) => db.prepare(sql).all(...params) as PluginSqlRow[],
-    run: (sql, params: readonly SQLInputValue[] = []) => db.prepare(sql).run(...params),
-    savepoint: (body) => {
-      db.exec("SAVEPOINT sp");
-      try {
-        const result = body();
-        db.exec(result.keep ? "RELEASE sp" : "ROLLBACK TO sp");
-        return result.value;
-      } catch (error) {
-        db.exec("ROLLBACK TO sp");
-        throw error;
-      }
-    },
-  });
-  const database: PluginDatabase = {
-    requests: requestsOver(db),
-    get: (sql, params: readonly SQLInputValue[] = []) => (db.prepare(sql).get(...params) as PluginSqlRow | undefined) ?? null,
-    all: (sql, params: readonly SQLInputValue[] = []) => db.prepare(sql).all(...params) as PluginSqlRow[],
-    transaction: async (run, options) => {
-      await options?.before?.();
-      db.exec("BEGIN IMMEDIATE");
-      try {
-        const result = run(sqlOf());
-        db.exec("COMMIT");
-        return result;
-      } catch (error) {
-        db.exec("ROLLBACK");
-        throw error;
-      }
-    },
-  };
-
-  interface StubTask { kind: "task"; repeat: null; updated_at: string; operation: null; id: string; title: string; instructions: string; run_at: string | null; next_at: string | null; state: "on" | "paused"; subject: { kind: string; id: string } | null; set_by: string; runs: [] }
-  const tasks = new Map<string, StubTask>();
+  const tasks = new Map<string, ScheduleItem>();
   const deletedIds: string[] = [];
   let removedAfterToggle = false;
   let seq = 0;
 
-  const scheduleView = (def: typeof scheduleActions.list | typeof scheduleActions.create | typeof scheduleActions.setEnabled | typeof scheduleActions.remove): ActionView => ({
-    capability_id: def.capability_id,
-    provider_id: "schedule-stub",
-    operation: def.operation,
-    provider: { provider_id: "schedule-stub", kind: "plugin", title: "Schedule" },
-    action: def.action,
-    availability: { available: true },
+  const view = (provider_id: string, title: string) => ({ capability_id, operation, action }: Pick<ActionView, "capability_id" | "operation" | "action">): ActionView => ({
+    capability_id, operation, action, provider_id, provider: { provider_id, kind: "plugin", title }, availability: { available: true },
   });
-
-  const makeView = (def: { capability_id: string; operation: "query" | "command"; action: ActionView["action"] }): ActionView => ({
-    capability_id: def.capability_id,
-    provider_id: RISK_PLUGIN_ID,
-    operation: def.operation,
-    provider: { provider_id: RISK_PLUGIN_ID, kind: "plugin", title: "Risk" },
-    action: def.action,
-    availability: { available: true },
-  });
+  const scheduleView = view("schedule-stub", "Schedule"), makeView = view(RISK_PLUGIN_ID, "Risk");
 
   let riskActionsMap: Map<string, (caller: ActionExecutionContext, input: unknown) => unknown> = new Map();
   const harness = createIsolatedPluginHarness({
@@ -627,7 +577,7 @@ test("RISK-07 isolated harness: cancel deletes the Schedule task and close pause
         view: scheduleView(scheduleActions.create),
         invoke: (raw) => {
           const input = raw as { title: string; instructions: string; at?: string; subject?: { kind: string; id: string } };
-          const item: StubTask = { kind: "task", repeat: null, updated_at: "2026-12-01T00:00:00.000Z", operation: null, id: `stub-task-${++seq}`, title: input.title, instructions: input.instructions, run_at: input.at ?? null, next_at: input.at ?? null, state: "on", subject: input.subject ?? null, set_by: RISK_PLUGIN_ID, runs: [] };
+          const item: ScheduleItem = { revision: "1", repeat: null, updated_at: "2026-12-01T00:00:00.000Z", id: `stub-task-${++seq}`, title: input.title, instructions: input.instructions, run_at: input.at ?? null, next_at: input.at ?? null, state: "on", subject: input.subject ?? null, set_by: RISK_PLUGIN_ID, runs: [] };
           tasks.set(item.id, item);
           return { item };
         },
@@ -636,7 +586,7 @@ test("RISK-07 isolated harness: cancel deletes the Schedule task and close pause
         view: scheduleView(scheduleActions.setEnabled),
         invoke: (raw) => {
           const { id, enabled } = raw as { id: string; enabled: boolean }, item = tasks.get(id)!;
-          item.state = enabled ? "on" : "paused"; item.next_at = enabled ? item.run_at : null;
+          item.state = enabled ? "on" : "paused"; item.next_at = enabled ? item.run_at : null; item.revision = String(Number(item.revision) + 1);
           if (removedAfterToggle) tasks.delete(id);
           return { item };
         },
@@ -864,37 +814,10 @@ test("risk honors reader permissions and compares only the portable content of l
 });
 
 test("Wave 2C Risk: starts cleanly without services.fixedVersions and degrades gracefully when Schedule returns actions.plugin_disabled", async t => {
-  const db = new DatabaseSync(":memory:");
-  t.after(() => db.close());
   const plugin = createRiskPlugin();
-  db.exec(plugin.manifest.databases!.partition!.schema);
-  const sqlOf = (): PluginDatabaseTransaction => ({ requests: requestsOver(db),
-    get: (sql, params: readonly SQLInputValue[] = []) => (db.prepare(sql).get(...params) as PluginSqlRow | undefined) ?? null,
-    all: (sql, params: readonly SQLInputValue[] = []) => db.prepare(sql).all(...params) as PluginSqlRow[],
-    run: (sql, params: readonly SQLInputValue[] = []) => db.prepare(sql).run(...params),
-    savepoint: (body) => {
-      db.exec("SAVEPOINT sp");
-      try {
-        const result = body();
-        db.exec(result.keep ? "RELEASE sp" : "ROLLBACK TO sp");
-        return result.value;
-      } catch (error) {
-        db.exec("ROLLBACK TO sp");
-        throw error;
-      }
-    },
-  });
-  const database: PluginDatabase = {
-    requests: requestsOver(db),
-    get: (sql, params: readonly SQLInputValue[] = []) => (db.prepare(sql).get(...params) as PluginSqlRow | undefined) ?? null,
-    all: (sql, params: readonly SQLInputValue[] = []) => db.prepare(sql).all(...params) as PluginSqlRow[],
-    transaction: async (run, options) => {
-      await options?.before?.();
-      db.exec("BEGIN IMMEDIATE");
-      try { const result = run(sqlOf()); db.exec("COMMIT"); return result; }
-      catch (error) { db.exec("ROLLBACK"); throw error; }
-    },
-  };
+  const database = memoryPluginDatabase(plugin.manifest.databases!.partition!.schema);
+  t.after(database.close);
+
   let scheduleErrorCode: string = "actions.plugin_disabled";
   const started = await plugin.start({
     plugin_id: RISK_PLUGIN_ID,

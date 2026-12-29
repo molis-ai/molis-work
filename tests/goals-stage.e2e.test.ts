@@ -904,6 +904,10 @@ test("words left in a folded form outlive what is new on the Goal and the saving
   await goals.click("[data-event-form=progress] button[type=submit]");
   await goals.waitFor("document.querySelector('[data-goal-decision-panel]:not([data-before])')");
   assert.equal(await goals.evaluate(`${reason}.value`), "先别拆");
+  await goals.frameCommand("Emulation.setTouchEmulationEnabled", { enabled: true });
+  await goals.waitFor("matchMedia('(pointer: coarse)').matches");
+  const heights = await goals.evaluate<number[]>("[...document.querySelectorAll('[data-goal-tree-decision-form] button[name=decision]')].filter(b => b.checkVisibility()).map(b => b.offsetHeight)");
+  assert.ok(heights.length && heights.every(h => h >= 44), JSON.stringify(heights));
 });
 
 test("what a form of a Goal holds comes back after another Goal and after a reload, and goes once it is sent or cleared", { timeout: 120_000 }, async t => {

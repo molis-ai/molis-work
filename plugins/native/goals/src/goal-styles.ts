@@ -693,7 +693,7 @@ export const GOALS_DECISION_COMMON_STYLES = `  .goal-tree-proposal-decision.deci
   .goal-tree-proposal-decision.decision-record > .form-error { margin: 0 16px 12px; }
   .goal-tree-proposal-decision.decision-record > footer.decision-actions { padding: 12px 16px 12px; border-top: 1px solid var(--line); justify-content: flex-end; background: var(--page); }
   .goal-tree-proposal-decision .decision-actions { display: flex; flex-wrap: wrap; gap: 8px; }
-  .goal-tree-proposal-decision .decision-actions .mw-btn { max-width: 100%; min-height: 36px; height: auto; white-space: normal; overflow-wrap: anywhere; }
+  .goal-tree-proposal-decision .decision-actions .mw-btn { max-width: 100%; height: auto; white-space: normal; overflow-wrap: anywhere; }
   .goal-tree-proposal-decision .decision-actions .mw-btn:disabled { cursor: not-allowed; }
   .goal-tree-proposal-decision .decision-reason textarea[aria-invalid="true"] { border-color: var(--red); outline: 1px solid var(--red); outline-offset: -1px; }`;
 

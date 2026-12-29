@@ -689,6 +689,11 @@ export const SHELF_STYLES = `
       .shelf-tabs button { min-height: 30px; }
       .plugin-stage-list:not(.is-detail) .shelf-preview { max-height: 30vh; }
       .shelf-slide { min-height: 30vh; }
+      @container shelf (width < 265px) {
+        /* Leave room for two rows of tabs, a two-line filename and the file actions. */
+        .plugin-stage-list:not(.is-detail) .shelf-preview { max-height: clamp(48px, 100vh - 224px, 30vh); }
+        .plugin-stage-list:not(.is-detail) .shelf-slide { min-height: 0; }
+      }
     }
   }
   @container shelf (width < 265px) {

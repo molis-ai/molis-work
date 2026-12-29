@@ -1,6 +1,6 @@
 {
-  "revision": "4cd578eabe1b571da658a83a30f295da89204960",
-  "generatedAt": "2026-12-29T15:34:01Z",
+  "revision": "3ae225dc38bc3f316766f0f3b9d6474d24e7ce92",
+  "generatedAt": "2026-12-29T15:42:41Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 3,
@@ -9071,7 +9071,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/4cd578eabe1b571da658a83a30f295da89204960/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/3ae225dc38bc3f316766f0f3b9d6474d24e7ce92/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10136,10 +10136,6 @@
     {
       "number": 4618,
       "title": "docs(skill): 补齐历史治理 5 项通用审查原则，校准决定口径并精简 molis-code-review 重复条款"
-    },
-    {
-      "number": 4628,
-      "title": "用例：帮手回来时那一轮正好失败或只停了回复，对话仍自己接着做"
     },
     {
       "number": 4630,

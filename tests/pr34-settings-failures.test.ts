@@ -3998,3 +3998,214 @@ for (const changed of [false, true]) test("Kit verifies an uncertain undo withou
   assert.deepEqual(ui.settings, (changed ? ["manual", "inherit", "off"] : ["manual", "inherit"])
     .map(state => ({ install_id: "shared", skill_id: "review", scope: "project", state })));
 });
+
+async function sceneDraftPage(t: import("node:test").TestContext, locale = "en", value: unknown = "Before a") {
+  const { provide } = mockMatterDom(t);
+  provide(FakeElement.prototype, { setSelectionRange(this: FakeElement, start: number, end: number) {
+    Object.assign(this, { selectionStart: start, selectionEnd: end });
+  } });
+  const { pageTextForPacks, shippedPagePack } = await import("./fixtures/page-text-packs.js");
+  const words = pageTextForPacks(locale, [shippedPagePack("workbench", locale)]);
+  doc.body.innerHTML = '<main data-scene-workspace data-project="p"><p data-scene-context></p><p data-scene-purpose></p><div data-scene-main></div><div data-scene-aside></div><p data-scene-error hidden></p></main><div class="arrival-bar"><div class="bar-end"></div></div>';
+  const source = { kind: "draft", draft_id: "draft1", revision: 2 };
+  const parts = ["a", "b"].map(id => ({ part_id: id, title: { literal: "Title " + id }, layer: "project", decision: "update", candidates: [], consequences: [],
+    proposal: { kind: "setting", key: "example." + id, value: id === "a" ? value : "Before b" } }));
+  const initial = { preview_id: "preview1", source, target: { kind: "current_project" }, parts };
+  const previews: Array<{ body: unknown; pending: PromiseWithResolvers<unknown> }> = [];
+  const applies: Array<{ preview_id: string; part_ids: string[]; request_id: string }> = [];
+  const events: string[] = [];
+  const api = "/projects/p/api/blueprints/";
+  const applied = Promise.withResolvers<unknown>();
+  let event: (raw: string, kind: string) => void;
+  requestHandler = async (path, init) => {
+    if (path.startsWith(api + "events")) { events.push(path); return { ok: true, body: {} }; }
+    if (path === api + "preview") {
+      const pending = Promise.withResolvers<unknown>();
+      previews.push({ body: structuredClone(init?.body), pending });
+      return pending.promise;
+    }
+    if (path === api + "apply") {
+      applies.push(structuredClone(init?.body) as (typeof applies)[number]);
+      return applied.promise;
+    }
+    throw new Error(path);
+  };
+  const history = { state: null, replaceState(state: unknown) { Object.assign(this, { state }); } };
+  const { sceneOnboarding, sceneReviewPage, renderSceneReview, sceneSettingValues } = browserModule("scene-onboarding", {
+    document: doc, HTMLElement: FakeElement, URLSearchParams, crypto, AbortController, Error, addEventListener: window.addEventListener,
+    location: { search: "?scene=&preview=preview1" }, history,
+  });
+  const snapshot = () => event(JSON.stringify({ preview: initial, draft: { source, blueprint: { title: { literal: "Notes" }, parts } } }), "snapshot");
+  const stream = (_: unknown, controls: { message(raw: string, kind: string): void }) => {
+    event = controls.message;
+    if (!previews.length) snapshot();
+    return new Promise(() => {});
+  };
+  const values = () => ({ ...sceneSettingValues(words), options(_label: string, name: string, rows: Array<{ value: string }>, selected: string) {
+    const field = doc.createElement("fieldset");
+    const items = rows.map(row => Object.assign(doc.createElement("input"), { type: "radio", name, value: row.value, checked: row.value === selected }));
+    field.append(...items);
+    return { field, value: () => items.find(el => el.checked)?.value ?? "" };
+  } });
+  sceneOnboarding(molisWorkRequestMock, stream, words, (ref: { literal: string }) => ref.literal, sceneReviewPage, renderSceneReview, values);
+  await flush();
+  const field = () => doc.querySelector("[data-scene-main] textarea")!;
+  const type = (text: string) => {
+    const area = field();
+    area.closest("details")!.open = true;
+    area.value = text;
+    area.dispatchEvent(new FakeEvent("input"));
+  };
+  const click = async (label: string) => {
+    const item = doc.querySelectorAll("button").find(el => el.textContent === label);
+    assert.ok(item, label);
+    assert.ok(!item.disabled);
+    item.click();
+    await flush();
+  };
+  const resolve = async (value: unknown) => {
+    previews.at(-1)!.pending.resolve({ ...initial, preview_id: "preview" + (previews.length + 1),
+      parts: parts.map(p => p.part_id !== "a" ? p : { ...p, proposal: { ...p.proposal, value } }) });
+    await flush();
+  };
+  const choices = () => doc.querySelectorAll("[data-scene-aside] input");
+  const choose = (i: number, checked: boolean) => {
+    const input = choices()[i]!;
+    input.checked = checked;
+    input.dispatchEvent(new FakeEvent("change"));
+  };
+  const accepted = (request: unknown) => event(JSON.stringify({
+    preview: initial, record: { title: { literal: "Adopted" }, target: { kind: "project", project_id: "p" }, request, adoption_id: "already" },
+    status: { apply_steps: [{ part_id: "a", state: "not_started" }, { part_id: "b", state: "skipped", reason: "not_selected" }] },
+  }), "snapshot");
+  return { field, type, click, applies, previews, resolve, choose, choices, snapshot, applied, accepted, events,
+    error: () => doc.querySelector("[data-scene-error]")! };
+}
+
+for (const [locale, next, apply, message] of [
+  ["zh", "下一项", "应用选中的 2 项", "这项修改还没进入预览。请点击「重新预览」，或取消勾选这一项。"],
+  ["en", "Next", "Apply 2 selected", "This edit isn’t in the preview yet. Select “Update preview” or uncheck this setting."],
+  ["ja", "次へ", "選択した 2 件を適用", "この変更はまだプレビューに反映されていません。「プレビューを更新」を押すか、この項目のチェックを外してください。"],
+] as const) test("Scene review returns to a selected edit before applying, " + locale, async t => {
+  const ui = await sceneDraftPage(t, locale);
+  ui.type("Keep  this\nline");
+  ui.choose(1, false);
+  assert.equal(ui.field().value, "Keep  this\nline");
+  ui.choose(1, true);
+  await ui.click(next);
+  assert.equal(ui.field().value, "Before b");
+  await ui.click(apply);
+  assert.equal(ui.applies.length, 0);
+  assert.equal(ui.previews.length, 0);
+  assert.equal(ui.error().textContent, message);
+  assert.equal(ui.field().value, "Keep  this\nline");
+  assert.equal(ui.field().closest("details")!.open, true);
+  assert.ok(doc.activeElement === ui.field());
+  assert.deepEqual(ui.choices().map(i => i.checked), [true, true]);
+});
+
+test("Scene review keeps later edits through an update, a rejection and a second preview", async t => {
+  const ui = await sceneDraftPage(t);
+  ui.type("A  + B");
+  await ui.click("Update preview");
+  ui.type("Before a");
+  ui.field().focus();
+  Object.assign(ui.field(), { selectionStart: 1, selectionEnd: 4 });
+  await ui.resolve("A  + B");
+  assert.equal(ui.field().value, "Before a");
+  assert.ok(doc.activeElement === ui.field());
+  assert.equal(Reflect.get(ui.field(), "selectionStart"), 1);
+  assert.equal(Reflect.get(ui.field(), "selectionEnd"), 4);
+  await ui.click("Apply 2 selected");
+  assert.equal(ui.applies.length, 0);
+  ui.type("A  + B and C");
+  await ui.click("Update preview");
+  ui.previews[1]!.pending.reject(new Error("offline"));
+  await flush();
+  assert.equal(ui.error().textContent, "offline");
+  assert.equal(ui.field().value, "A  + B and C");
+  await ui.click("Update preview");
+  await ui.resolve("A  + B and C");
+  assert.equal(ui.field().value, "A  + B and C");
+  await ui.click("Apply 2 selected");
+  assert.equal(ui.applies.length, 1);
+  assert.equal(ui.applies[0]!.preview_id, "preview4");
+  assert.deepEqual(ui.applies[0]!.part_ids, ["a", "b"]);
+  assert.deepEqual(ui.previews.map(p => (p.body as { changes: Array<{ proposal: { value: string } }> }).changes.at(-1)!.proposal.value),
+    ["A  + B", "A  + B and C", "A  + B and C"]);
+});
+
+for (const skip of [true, false]) test("Scene review applies the confirmed preview after skipping an edit or returning to the old value, skip " + skip, async t => {
+  const ui = await sceneDraftPage(t);
+  ui.type("After");
+  await ui.click("Next");
+  await ui.click("Previous");
+  assert.equal(ui.field().value, "After");
+  if (skip) ui.choose(0, false); else ui.type("Before a");
+  ui.snapshot();
+  assert.equal(ui.field().value, skip ? "After" : "Before a");
+  await ui.click(skip ? "Apply 1 selected" : "Apply 2 selected");
+  assert.equal(ui.applies.length, 1);
+  assert.equal(ui.applies[0]!.preview_id, "preview1");
+  assert.deepEqual(ui.applies[0]!.part_ids, skip ? ["b"] : ["a", "b"]);
+  assert.equal(ui.previews.length, 0);
+  assert.ok(ui.choices().every(i => i.disabled));
+  ui.applied.resolve({ adoption_id: "adopted", target: { kind: "project", project_id: "p" }, steps: [{ part_id: "b", state: "applied" }] });
+  await flush();
+  assert.equal(doc.querySelector("[data-scene-main] h2")!.textContent, "Results");
+  assert.equal(ui.applies.length, 1);
+});
+
+test("Scene review restores the chosen radio but does not select the item on preview refresh", async t => {
+  const ui = await sceneDraftPage(t, "en", true);
+  const radios = () => doc.querySelectorAll("[data-scene-main] fieldset input");
+  const [on, off] = radios();
+  on!.checked = false;
+  off!.checked = true;
+  off!.dispatchEvent(new FakeEvent("change"));
+  ui.choose(0, false);
+  assert.deepEqual(radios().map(el => el.checked), [false, true]);
+  await ui.click("Update preview");
+  await ui.resolve(false);
+  await ui.click("Apply 1 selected");
+  assert.deepEqual(ui.applies[0]!.part_ids, ["b"]);
+  assert.equal(ui.applies[0]!.preview_id, "preview2");
+});
+
+test("Scene review keeps the original request when adoption is confirmed during a preview update", async t => {
+  const ui = await sceneDraftPage(t);
+  ui.type("Later");
+  await ui.click("Update preview");
+  const accepted = { request_id: "original", preview_id: "preview1", part_ids: ["a"] };
+  ui.accepted(accepted);
+  await ui.resolve("Later");
+  assert.equal(ui.events.length, 1);
+  assert.equal(doc.querySelector("[data-scene-main] h2")!.textContent, "Results");
+  await ui.click("Continue unfinished steps");
+  assert.deepEqual(ui.applies, [accepted]);
+});
+
+test("Scene review accepts an updated preview after receiving the same draft snapshot", async t => {
+  const ui = await sceneDraftPage(t);
+  ui.type("New  value");
+  await ui.click("Update preview");
+  ui.snapshot();
+  await ui.resolve("New  value");
+  assert.equal(ui.field().value, "New  value");
+  await ui.click("Apply 2 selected");
+  assert.equal(ui.applies[0]!.preview_id, "preview2");
+});
+
+test("Scene review leaves a malformed value in the editor until it can be previewed", async t => {
+  const ui = await sceneDraftPage(t, "en", { count: 1 });
+  ui.type('{"count":');
+  await ui.click("Update preview");
+  assert.equal(ui.field().value, '{"count":');
+  assert.equal(ui.error().textContent, "The proposed value has the wrong format. Edit it or skip this setting.");
+  assert.equal(ui.previews.length, 0);
+  ui.type('{"count":2}');
+  await ui.click("Update preview");
+  await ui.resolve({ count: 2 });
+  await ui.click("Apply 2 selected");
+  assert.equal(ui.applies[0]!.preview_id, "preview2");
+});

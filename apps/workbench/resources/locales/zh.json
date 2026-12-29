@@ -3492,6 +3492,7 @@
     "workbench.scene.include": "应用此项",
     "workbench.scene.edit": "修改建议值",
     "workbench.scene.refresh": "重新预览",
+    "workbench.scene.preview-edit-first": "这项修改还没进入预览。请点击「重新预览」，或取消勾选这一项。",
     "workbench.scene.previous": "上一项",
     "workbench.scene.next": "下一项",
     "workbench.scene.position": "第 {n} 项，共 {total} 项",

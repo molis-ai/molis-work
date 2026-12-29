@@ -3750,6 +3750,7 @@
     "workbench.scene.include": "Apply this setting",
     "workbench.scene.edit": "Edit suggested value",
     "workbench.scene.refresh": "Update preview",
+    "workbench.scene.preview-edit-first": "This edit isn’t in the preview yet. Select “Update preview” or uncheck this setting.",
     "workbench.scene.previous": "Previous",
     "workbench.scene.next": "Next",
     "workbench.scene.position": "{n} of {total}",

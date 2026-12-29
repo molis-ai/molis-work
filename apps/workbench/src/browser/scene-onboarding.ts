@@ -105,6 +105,10 @@ export function sceneReviewPage(words: Words, say: (ref: OwnedTextRef) => string
   };
   const link = (label: string, to: string) => { const a = node("a", label); a.className = "mw-btn mw-btn--ghost"; a.href = to; return a; };
   const printable = (v: unknown) => typeof v === "boolean" ? words(v ? "workbench.scene.on" : "workbench.scene.off") : typeof v === "string" ? v : JSON.stringify(v, null, 2);
+  // Inputs belong to this draft only. A successful preview acknowledges the submitted value, not any later edits.
+  const inputs = new Map<string, string>();
+  const pending = (part: BlueprintPreviewPart) => part.proposal.kind === "setting" && inputs.has(part.part_id)
+    && inputs.get(part.part_id) !== (typeof part.proposal.value === "boolean" ? String(part.proposal.value) : printable(part.proposal.value));
   const titleOf = (part: BlueprintPreviewPart) => part.title ? name(part.title) : part.proposal.kind === "setting" ? part.proposal.key : part.part_id;
   function sceneContext(title: TextRef, purpose?: TextRef) {
     const context = frame.querySelector<HTMLElement>("[data-scene-context]")!, lead = frame.querySelector<HTMLElement>("[data-scene-purpose]")!;
@@ -165,10 +169,16 @@ export function sceneReviewPage(words: Words, say: (ref: OwnedTextRef) => string
       const heading = main.querySelector<HTMLElement>("h2");
       const same = Array.from(document.querySelectorAll<HTMLElement>("[data-scene-workspace] [data-focus], .arrival-bar .bar-end [data-focus]"))
         .find(el => key && el.dataset.focus === key && !el.matches(":disabled"));
+      if (active.tagName === "TEXTAREA" && same?.tagName === "TEXTAREA" && same.closest("details")?.open) {
+        const before = active as HTMLTextAreaElement, after = same as HTMLTextAreaElement;
+        after.focus();
+        after.setSelectionRange(before.selectionStart, before.selectionEnd, before.selectionDirection);
+        return;
+      }
       (oldHeading === heading?.textContent ? same ?? heading : heading)?.focus();
     }
   }
-  return { words, say, values, frame, project, error, main, aside, bar, name, node, pageUrl, button, link, printable, titleOf, sceneContext, heading, field, chooseTarget, library, redraw };
+  return { words, say, values, frame, project, error, main, aside, bar, name, node, pageUrl, button, link, printable, inputs, pending, titleOf, sceneContext, heading, field, chooseTarget, library, redraw };
 }
 
 interface Review {
@@ -235,18 +245,25 @@ export function renderSceneReview(page: ReturnType<typeof sceneReviewPage>, stat
     if (state.editing && part.proposal.kind === "setting" && (part.decision !== "skip" || part.reason === "value_unavailable" || part.reason === "invalid_proposal")) {
       const proposal = part.proposal, edit = node("details");
       const type = part.correction_type ?? typeof proposal.value;
+      const input = page.inputs.get(part.part_id);
+      edit.open = page.pending(part);
       edit.append(node("summary", words("workbench.scene.edit")));
       if (type === "boolean") {
         const choice = page.values.options(words("workbench.scene.proposed"), "scene-boolean",
-          [true, false].map(value => ({ value: String(value), label: printable(value) })), String(proposal.value));
+          [true, false].map(value => ({ value: String(value), label: printable(value) })), input ?? String(proposal.value));
+        choice.field.addEventListener("change", () => page.inputs.set(part.part_id, choice.value()));
         const save = button(words("workbench.scene.refresh"), () => controls.edit({ part_id: part.part_id, proposal: { ...proposal, value: choice.value() === "true" } }));
         edit.append(choice.field, save);
       } else {
         const value = node("textarea");
         value.className = "mw-input"; value.setAttribute("aria-label", words("workbench.scene.proposed"));
-        value.value = printable(proposal.value);
+        value.dataset.focus = "setting:" + part.part_id;
+        value.value = input ?? printable(proposal.value);
+        value.addEventListener("input", () => page.inputs.set(part.part_id, value.value));
         const save = button(words("workbench.scene.refresh"), async () => {
-          const v = type === "string" ? value.value : JSON.parse(value.value);
+          let v: JsonValue;
+          try { v = type === "string" ? value.value : JSON.parse(value.value); }
+          catch { throw new Error(words("workbench.scene.invalid_proposal")); }
           await controls.edit({ part_id: part.part_id, proposal: { ...proposal, value: v } });
         });
         edit.append(value, save);
@@ -403,6 +420,14 @@ export function sceneOnboarding(request: UiRequest, readStream: typeof readEvent
   }
   async function submit() {
     if (!preview) return;
+    if (!original) {
+      const waiting = preview.parts.findIndex(part => selection.has(part.part_id) && page.pending(part));
+      if (waiting !== -1) {
+        cursor = waiting; rememberReview(); draw();
+        page.main.querySelector<HTMLElement>("details textarea, details input:checked")?.focus();
+        throw new Error(words("workbench.scene.preview-edit-first"));
+      }
+    }
     original ??= { preview_id: preview.preview_id, part_ids: [...selection], request_id: crypto.randomUUID() };
     rememberReview(); draw();
     const done = await request<BlueprintAdoptionApplyResult>(api + "apply", { body: original });
@@ -422,13 +447,17 @@ export function sceneOnboarding(request: UiRequest, readStream: typeof readEvent
     }
   }
   async function showPreview(current: BlueprintDraftResult["draft"], dest: BlueprintAdoptionTarget, edits: BlueprintPreviewChange[], reset = true) {
+    const change = reset ? undefined : edits.at(-1);
+    const sent = change && page.inputs.get(change.part_id);
     const result = await request<BlueprintAdoptionPreviewResult>(api + "preview", { body: {
       source: current.source, target: dest, part_ids: current.blueprint.parts.map(p => p.part_id), changes: edits,
     } });
-    const edited = !reset && result.parts.find(p => p.part_id === edits.at(-1)?.part_id);
+    if (adopted || draft?.source.draft_id !== current.source.draft_id || draft.source.revision !== current.source.revision) return;
+    const edited = change && result.parts.find(p => p.part_id === change.part_id);
     if (edited && edited.decision === "skip" && edited.reason === "invalid_proposal") throw new Error(words("workbench.scene.invalid_proposal"));
+    if (edited && page.inputs.get(edited.part_id) === sent) page.inputs.delete(edited.part_id);
     target = dest; preview = result; changes = edits; original = undefined;
-    if (reset) { cursor = 0; selection = new Set(result.parts.filter(p => p.decision !== "skip").map(p => p.part_id)); }
+    if (reset) { page.inputs.clear(); cursor = 0; selection = new Set(result.parts.filter(p => p.decision !== "skip").map(p => p.part_id)); }
     else selection = new Set(result.parts.filter(p => p.decision !== "skip" && selection.has(p.part_id)).map(p => p.part_id));
     rememberReview(); watch(result.preview_id);
   }
@@ -447,8 +476,8 @@ export function sceneOnboarding(request: UiRequest, readStream: typeof readEvent
   function restoreReview(savedPreview: BlueprintAdoptionPreviewResult, current: BlueprintDraftResult["draft"]) {
     preview = savedPreview; target = preview.target; draft = current;
     sceneContext(draft.blueprint.title, draft.blueprint.purpose?.work);
-    if (savedPreview.source.kind !== "draft" || draft.source.revision !== savedPreview.source.revision) {
-      stream?.abort(); preview = undefined; chooseTarget(draft); return;
+    if (savedPreview.source.kind !== "draft" || draft.source.draft_id !== savedPreview.source.draft_id || draft.source.revision !== savedPreview.source.revision) {
+      stream?.abort(); page.inputs.clear(); preview = undefined; chooseTarget(draft); return;
     }
     changes = preview.parts.map(p => ({ part_id: p.part_id, proposal: p.proposal }));
     const saved = history.state;

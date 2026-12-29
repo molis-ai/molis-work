@@ -236,8 +236,23 @@ test("a table gives its counts by group and its figures as display blocks, each 
   await assert.rejects(tally({ subject: { kind: "dataset", id: "gone" } }), { code: "dataset.not_found" });
 
   const rows = await figure({ subject });
-  assert.deepEqual([rows.value, rows.choice, rows.choices?.map(choice => choice.id)], [6, "rows", ["rows", people]]);
-  assert.equal((await figure({ subject, choice: people })).value, 8.3);
+  assert.deepEqual([rows.value, rows.choice, rows.choices?.map(choice => choice.id)], [6, "rows", ["rows", `column:${people}`]]);
+  assert.equal((await figure({ subject, choice: rows.choices![1]!.id })).value, 8.3);
+
+  const special = store.create({ title: "合计" }), target = { kind: "dataset", id: special.id };
+  const columns = ["rows", "column:rows"].map(id => ({ id, name: id, type: "number" as const }));
+  store.update(special.id, { columns, rows: [{ id: "line", cells: { rows: "73", "column:rows": "17" } }] });
+  const counts = await figure({ subject: target });
+  assert.deepEqual(presentationBlockProblems({ gives: "value" }, { subject: target }, counts), []);
+  assert.equal(counts.value, 1);
+  const values = await Promise.all(counts.choices!.map(async ({ id: choice }) => {
+    const input = { subject: target, choice }, result = await figure(input);
+    assert.deepEqual(presentationBlockProblems({ gives: "value" }, input, result), []);
+    return result.value;
+  }));
+  assert.deepEqual(values, [1, 73, 17]);
+  store.update(special.id, { columns: columns.slice(1), rows: [] });
+  await assert.rejects(figure({ subject: target, choice: counts.choices![1]!.id }), { code: "dataset.not_found" });
 
   const dated = store.importCsv(store.create({ title: "签到" }).id, `日期,人\n${Array.from({ length: 30 }, (_, at) => `2026-11-${String(30 - at).padStart(2, "0")},x`).join("\n")}`);
   const day = dated.columns[0]!.id;

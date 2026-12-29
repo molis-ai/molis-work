@@ -97,11 +97,12 @@ export interface ConflictDraft { readonly base: string; readonly text: string; r
 export interface PreparedEdit {
   readonly operation_id: string;
   readonly action: string;
-  readonly fields: { readonly message?: string };
+  readonly message?: { readonly text: string; readonly version: number };
   readonly conflict?: { readonly path: string; readonly key: string; readonly snapshot: { readonly base: string; readonly text: string } };
 }
 export interface WorkspaceForm {
   message: string;
+  messageVersion: number;
   prTitle: string;
   prBody: string;
   prBase: string;
@@ -110,7 +111,7 @@ export interface WorkspaceForm {
   readonly fields?: Readonly<Record<string, string>>;
   readonly original?: Readonly<Record<string, string>>;
 }
-export const emptyForm = (): WorkspaceForm => ({ message: "", prTitle: "", prBody: "", prBase: "", prDraft: false, prepared: [] });
+export const emptyForm = (): WorkspaceForm => ({ message: "", messageVersion: 0, prTitle: "", prBody: "", prBase: "", prDraft: false, prepared: [] });
 /** A conflict's draft, or the file as read from disk while the person has not changed it. */
 export const conflictValue = (draft: { readonly entry: { readonly value: ConflictDraft | null }; readonly disk: string }): ConflictDraft =>
   draft.entry.value ?? { base: draft.disk, text: draft.disk };

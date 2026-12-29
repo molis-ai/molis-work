@@ -101,3 +101,37 @@ test("changing branches while the shortcut is visible cannot take back the same 
   assert.equal(page.count("POST /git/operations"), 1);
   assert.equal(undo.checkVisibility(), false);
 });
+
+for (const edit of ["same", "different", "unchanged"] as const) test(`a commit receipt clears only the original draft (${edit})`, async t => {
+  const workspace = { workspace_id: "repo" }, items: unknown[] = [];
+  const page = mountGitClientHarness(t, path => {
+    if (path === "/git/state") return { workspace, view: { phase: "ready", counts: { conflicts: 0, staged: items.length ? 0 : 1, changes: 0 } }, items: [], next_cursor: null, handed: [] };
+    if (path === "/git/summary") return { workspace, summary: { head_commit: items.length ? first : base, revision: items.length ? first : base, branch: "main",
+      staged: items.length ? [] : [{}], merging: false, remotes: [], conflicted: [], upstream: null, branches: ["main"] } };
+    if (path === "/git/pulls") return { state: "not-connected" };
+    if (path === "/git/operations") return { workspace, items, next_cursor: null };
+    assert.fail(path);
+  });
+  const post = "POST /git/operations", input = page.q("[data-git-commit-message]");
+  const type = (value: string) => { input.value = value; input.dispatchEvent({ type: "input" }); };
+  page.blocked.add(post);
+  page.setVisible(true);
+  await waitUntil(() => !page.q("[data-git-refresh]").disabled && input.checkVisibility(), "ready");
+  type(message);
+  page.q("[data-git-commit]").click();
+  await waitUntil(() => page.pending.has(post), "commit in progress");
+  assert.ok(input.checkVisibility() && !input.readOnly && !input.disabled);
+  if (edit !== "unchanged") type("Next draft 🟢");
+  if (edit === "same") { type(""); type(message); }
+  const sent = page.bodies.get(post)![0]!;
+  assert.deepEqual(sent.operation, { action: "commit", message });
+  const record = { operation_id: sent.operation_id, review_id: "commit", outcome: "succeeded", tool: "git-commit", requested_at: new Date().toISOString() };
+  items.push(record);
+  page.pending.get(post)![0]!.resolve(record);
+  await waitUntil(() => page.q("[data-git-good]").checkVisibility(), "receipt arrived");
+  const expected = edit === "same" ? message : edit === "different" ? "Next draft 🟢" : "";
+  assert.equal(input.value, expected);
+  await page.fireRefresh();
+  assert.equal(input.value, expected);
+  assert.equal(page.count(post), 1);
+});

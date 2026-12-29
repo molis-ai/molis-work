@@ -30,10 +30,11 @@ export function drawForm(page: GitPage, value: WorkspaceForm): void {
 }
 
 /** Remember every real or programmatic edit at its owner, before handing the write to the platform. */
-export function rememberForm(page: GitPage): void {
+export function rememberForm(page: GitPage, messageEdited = false): void {
   const current = page.formDraft;
   if (!current || current.workspace !== page.workspace) return;
   const value = { ...current.entry.value ?? emptyForm() };
+  if (messageEdited || page.message.value !== value.message) value.messageVersion++;
   for (const [key, selector] of Object.entries(textFields)) value[key as keyof typeof textFields] = field(page, selector).value;
   for (const [key, selector] of Object.entries(checks)) value[key as keyof typeof checks] = field(page, selector).checked;
   page.drafts!.edit(current.entry.key, withTeamFields(page, value));
@@ -94,7 +95,7 @@ export function installFormDrafts(page: GitPage): void {
   if (page.drafts.teamRecovery) {
     for (const key of typedTextFields) field(page, textFields[key]).name ||= key;
   }
-  for (const [key, selector] of Object.entries(textFields)) page.lifetime.listen(field(page, selector), key === "prBase" ? "change" : "input", () => rememberForm(page));
+  for (const [key, selector] of Object.entries(textFields)) page.lifetime.listen(field(page, selector), key === "prBase" ? "change" : "input", () => rememberForm(page, key === "message"));
   for (const selector of Object.values(checks)) page.lifetime.listen(field(page, selector), "change", () => rememberForm(page));
 }
 
@@ -104,12 +105,12 @@ export function installFormDrafts(page: GitPage): void {
 export async function rememberOperation(page: GitPage, operationId: string, operation: { action: string } & Record<string, unknown>): Promise<void> {
   const form = page.formDraft;
   if (!form || form.workspace !== page.workspace) throw new Error(uiText.text("git.draft.not-ready"));
-  const fields: PreparedEdit["fields"] = operation.action === "commit" ? { message: String(operation.message) } : {};
+  const message = operation.action === "commit" ? { text: String(operation.message), version: form.entry.value?.messageVersion ?? 0 } : undefined;
   const conflict = operation.action === "resolve" ? page.conflictDraft : null;
-  if (!Object.keys(fields).length && !conflict) return;
+  if (!message && !conflict) return;
   const saved = conflict?.entry.saved;
   const reference: PreparedEdit = {
-    operation_id: operationId, action: operation.action, fields,
+    operation_id: operationId, action: operation.action, ...(message ? { message } : {}),
     ...conflict ? { conflict: { path: conflict.path, key: conflict.entry.key, snapshot: { base: conflictValue(conflict).base, text: String(operation.content) } } } : {},
   };
   await saved;
@@ -138,8 +139,9 @@ export async function reconcileEdits(page: GitPage, operations: readonly Operati
       }
     }
     const value = { ...form.entry.value, prepared: form.entry.value.prepared.filter(item => item !== reference) };
-    if (record.outcome === "succeeded" && Object.entries(reference.fields).every(([key, text]) => value[key as keyof PreparedEdit["fields"]] === text)) {
-      for (const key of Object.keys(reference.fields) as (keyof PreparedEdit["fields"])[]) value[key] = "";
+    if (record.outcome === "succeeded" && reference.message?.version === value.messageVersion && reference.message.text === value.message) {
+      value.message = "";
+      value.messageVersion++;
     }
     const saving = page.drafts!.write(form.entry.key, withTeamFields(page, value));
     if (page.formDraft === form && page.lifetime.alive) drawForm(page, value);

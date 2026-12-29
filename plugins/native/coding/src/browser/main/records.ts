@@ -1,6 +1,6 @@
 import type { AgentBoardStepWork, AgentBoardTask } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { isTerminalOrReconcilingAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { renderRecordPath, renderRecordTabs, renderStepWork, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { renderRecordPath, renderRecordTabs, renderStepWork, stepWorkRead, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { composing, isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { sessionTitle } from "../dom.js";
 import { childIdOf } from "../task-lines.js";
@@ -96,18 +96,16 @@ function whoOf(page: Page, task: AgentBoardTask): string {
 function drawWork(page: Page, task: AgentBoardTask | undefined) {
   const { q, s } = page, place = q("[data-coding-record-work]"), state = s.board?.state, session = s.current;
   if (!task || state?.kind !== "board") { place.hidden = true; return; }
-  const key = JSON.stringify([session, task.id, task.generation, task.state, task.state === "running" ? state.view.version : 0]);
-  if (s.stepWork?.key !== key) {
-    // What was read of the step before stays on show until it is read anew.
-    const before = s.stepWork && JSON.parse(s.stepWork.key)[1] === task.id ? s.stepWork : undefined, next: NonNullable<typeof s.stepWork> = { ...before, key };
+  const next = stepWorkRead(s.stepWork, session, state.view, task);
+  if (next !== s.stepWork) {
     s.stepWork = next;
-    void api<AgentBoardStepWork>(page, sessionPath(session) + "/steps?step=" + encodeURIComponent(task.id)).then(work => { next.work = work; delete next.failure; },
-      error => { if (!isAbort(error)) next.failure = uiText.text("common.board.work.failed"); }).finally(() => { if (s.stepWork === next && page.lifetime.alive) drawRecords(page); });
+    void api<AgentBoardStepWork>(page, sessionPath(session) + "/steps?step=" + encodeURIComponent(task.id)).then(work => { next.work = work; delete next.failed; },
+      error => { if (!isAbort(error)) next.failed = true; }).finally(() => { if (s.stepWork === next && page.lifetime.alive) drawRecords(page); });
   }
   const run = s.allRuns.find(item => item.ref.run_id === task.attempt?.run_id), settled = run && isTerminalOrReconcilingAgentPhase(run.phase);
   const there = childOf(page, task)?.works_in;
-  const { work, failure } = s.stepWork!, html = work || failure ? renderStepWork({ who: whoOf(page, task), ...(there ? { there: { plugin: there.title,
-    open: { label: uiText.text("coding.sub.open-there", { plugin: there.title }), attrs: { "data-step-work-there": "" } } } } : {}), ...(work ? { work } : {}), ...(failure ? { failure } : {}),
+  const { work, failed } = next, html = work || failed ? renderStepWork({ who: whoOf(page, task), ...(there ? { there: { plugin: there.title,
+    open: { label: uiText.text("coding.sub.open-there", { plugin: there.title }), attrs: { "data-step-work-there": "" } } } } : {}), ...(work ? { work } : {}), ...(failed ? { failure: uiText.text("common.board.work.failed") } : {}),
     // The comparison of a round's changes can be read once the round is over.
     ...(settled ? { file: (path: string) => ({ "data-coding-change-open": run.ref.run_id, "data-coding-change-path": path }) } : {}) }) : "";
   if (place.dataset.drawn !== html) {

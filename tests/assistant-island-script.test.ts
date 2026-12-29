@@ -811,6 +811,50 @@ class MiniElement {
   getClientRects() { return []; }
 }
 
+test("CUI-27 the same step ID on another board cannot inherit files or commands during a read or after failure", async () => {
+  const panel = new MiniElement(), head = new MiniElement();
+  head.setAttribute("data-assistant-head", "");
+  const thread = Object.assign(new MiniElement(), { before: (...nodes: MiniElement[]) => panel.append(...nodes) });
+  panel.append(head, thread);
+  const document = { documentElement: { lang: "en" }, activeElement: null, createElement: (tag: string) => new MiniElement(tag) };
+  const globals = { document, window: {} };
+  runInNewContext(pageTextScript("en"), globals);
+  const { taskRecords } = assistantModule("task-records", globals);
+  const sessionFor = (id: string) => ({
+    curId: id, view: { work: { ...assistantWorkFixture, work_id: id, session_id: id }, rounds: [] },
+    board: { kind: "board", view: { session_id: id, version: 1, tasks: [{ id: "step", generation: 1, title: "Check", state: "running" }] } },
+  });
+  const session = sessionFor("first");
+  const reads: Array<{ path: string; resolve(value: unknown): void; reject(error: Error): void }> = [];
+  const records = taskRecords({ session, host: {}, say: t.text, signal: new AbortController().signal, panel, thread, island: panel,
+    api: (path: string) => new Promise((resolve, reject) => reads.push({ path, resolve, reject })),
+    subtasks: { closeSubtask: noop }, show: noop, paint: noop, release: noop });
+  const done = panel.children.find(item => item.className === "assistant-step-work")!;
+  const result = (id: string) => ({ files: [{ path: id + ".txt", added_lines: 1, removed_lines: 0 }], commands: [{ command: "build-" + id, end: 0 }] });
+  const drawn = () => new Promise<void>(resolve => setImmediate(resolve));
+  records.openTask("step");
+  assert.equal(reads[0]!.path, "/works/first/steps/step");
+  reads[0]!.resolve(result("first")); await drawn();
+  assert.match(done.innerHTML, /first\.txt.*build-first/s);
+  session.board.view.version++;
+  records.render();
+  assert.match(done.innerHTML, /first\.txt/, "the same step stays readable during its refresh");
+  records.reset();
+  Object.assign(session, sessionFor("second"));
+  records.openTask("step");
+  assert.equal(reads[2]!.path, "/works/second/steps/step");
+  assert.doesNotMatch(done.innerHTML, /first\.txt|build-first/);
+  reads[2]!.reject(new Error("Unavailable")); await drawn();
+  assert.match(done.innerHTML, /data-step-work-again/);
+  assert.doesNotMatch(done.innerHTML, /first\.txt|build-first/);
+  session.board.view.version++;
+  records.render();
+  reads[3]!.resolve(result("second")); await drawn();
+  reads[1]!.resolve(result("late")); await drawn();
+  assert.match(done.innerHTML, /second\.txt.*build-second/s);
+  assert.doesNotMatch(done.innerHTML, /late\.txt|build-late|data-step-work-again/);
+});
+
 test("an ordinary conversation result opens in its own space before a same-ID local preview can take it", () => {
   const thread = Object.assign(new MiniElement("div"), { closest: () => null });
   const work = { ...assistantWorkFixture, scope: { kind: "project", project_id: "personal" } };

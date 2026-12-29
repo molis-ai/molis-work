@@ -1,5 +1,5 @@
 import type { AgentBoardStepWork, AgentBoardTask } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { renderRecordPath, renderRecordTabs, renderStepWork, type RecordTab } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { renderRecordPath, renderRecordTabs, renderStepWork, stepWorkRead, type RecordTab, type StepWorkRead } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { el } from "./stage.js";
 import type { AssistantTaskPage, createSubtaskEntry } from "./subtask-entry.js";
 import type { Api, Host, ReadText, Session } from "./types.js";
@@ -84,17 +84,16 @@ function createStepWorkDrawer(
   { session, host, api, say, signal }: Pick<TaskRecordOptions, "session" | "host" | "api" | "say" | "signal">,
   onReady: () => void,
 ) {
-  let work: { key: string; read?: AgentBoardStepWork; failed?: boolean } | undefined;
+  let current: StepWorkRead | null = null;
   return (task: AgentBoardTask | undefined) => {
     const board = session.board, id = session.curId;
     if (!task || !id || board?.kind !== "board") { done.hidden = true; return; }
-    const key = JSON.stringify([id, task.id, task.generation, task.state, task.state === "running" ? board.view.version : 0]);
-    if (work?.key !== key) {
-      const next: NonNullable<typeof work> = { ...(work && JSON.parse(work.key)[1] === task.id ? work : {}), key };
-      work = next;
+    const next = stepWorkRead(current, id, board.view, task);
+    if (current !== next) {
+      current = next;
       void api<AgentBoardStepWork>("/works/" + encodeURIComponent(id) + "/steps/" + encodeURIComponent(task.id))
-        .then(read => { next.read = read; delete next.failed; }, () => { next.failed = true; })
-        .finally(() => { if (work === next && !signal.aborted) onReady(); });
+        .then(read => { next.work = read; delete next.failed; }, () => { next.failed = true; })
+        .finally(() => { if (current === next && !signal.aborted) onReady(); });
     }
     const child = session.view && childOf(task, session.view), who = task.holder;
     // A sub-task that cannot be found any more is called one: its own words are the step's, not a name.
@@ -103,10 +102,11 @@ function createStepWorkDrawer(
       : who?.kind === "session" && who.relation === "conversation" && who.plugin_id && host.pluginTitle?.(who.plugin_id) || session.view?.work.character?.title || say("workbench.common.assistant");
     // The way to that plugin's page stands right under this, with the part itself. One taken back has none.
     const part = child && !child[2] ? session.view?.delegated?.find(one => one.work_id === child[0] && !one.taken_back) : undefined;
-    const html = work!.read || work!.failed ? renderStepWork({ who: name, ...(part?.by?.plugin ? { there: { plugin: part.by.title } } : {}), ...(work!.read ? { work: work!.read } : {}), ...(work!.failed ? { failure: globalThis.t.text("common.board.work.failed") } : {}) }) : "";
+    const { work, failed } = next;
+    const html = work || failed ? renderStepWork({ who: name, ...(part?.by?.plugin ? { there: { plugin: part.by.title } } : {}), ...(work ? { work } : {}), ...(failed ? { failure: globalThis.t.text("common.board.work.failed") } : {}) }) : "";
     if (done.dataset.drawn !== html) {
       done.dataset.drawn = html; done.innerHTML = html;
-      done.querySelector("[data-step-work-again]")?.addEventListener("click", () => { work = undefined; onReady(); });
+      done.querySelector("[data-step-work-again]")?.addEventListener("click", () => { current = null; onReady(); });
     }
     done.hidden = !html;
   };

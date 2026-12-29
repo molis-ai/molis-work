@@ -522,6 +522,8 @@ Coding  › 看了 6 个文件，跑了 2 个检查
 
 用 `tests/assistant-island-script.test.ts` 测项目不同、同项目、入口不可用和切换会话。用 `tests/assistant-turn-reading.e2e.test.ts` 与 `tests/work-card.e2e.test.ts` 核对打开的请求所属项目和实际落点。
 
+助理与 Coding 的步骤编号只在自己的任务板内有效。切换会话再打开同编号步骤，要先移除上一段会话的文件和命令。读取失败只显示本次的失败和重试，迟到的结果不能替换当前步骤。同一会话、同一任务板和同一步骤在执行中刷新时仍保留上次读到的记录。重试或交接后的历史沿用任务板按步骤汇总各次尝试的约定。用 `tests/assistant-island-script.test.ts`、`tests/coding-task-lines.test.ts` 核对等待、失败、切换及后到的结果。
+
 <a id="conversation-134-2-record"></a>
 
 #### 134-2 交付记录 · 2026-12-22

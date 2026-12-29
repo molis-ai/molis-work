@@ -1,0 +1,67 @@
+import type { StudioSandboxPreview } from "../actions.js";
+import type { StudioFacts, StudioStage } from "./facts.js";
+import { esc, press, type StudioCalls, type StudioHost, t } from "./page.js";
+import { growingView } from "./views.js";
+
+/** What stands beside the conversation: nothing yet, the draft in its sandbox, what QA looks at, or the plugin the person uses. */
+type Shown = { readonly kind: "growing" } | { readonly kind: "preview"; readonly version: string } | { readonly kind: "qa"; readonly address: string } | { readonly kind: "plugin"; readonly surface: string; readonly content: string };
+const same = (a: Shown | null, b: Shown): boolean => JSON.stringify(a) === JSON.stringify(b);
+
+/** The tool as it stands. A build that failed changes nothing here: the last one that worked stays until the next does. */
+export function toolPane(host: StudioHost, call: StudioCalls, root: HTMLElement) {
+  root.innerHTML = `<div class="as-cap"><span data-cap></span></div><div class="as-stage"><div class="as-slot" data-slot></div></div>`;
+  const cap = root.querySelector<HTMLElement>("[data-cap]")!, stage = root.querySelector<HTMLElement>(".as-stage")!;
+  let shown: Shown | null = null, held: { dispose(): void } | null = null, turn = 0, closed = false;
+  const slot = () => root.querySelector<HTMLElement>("[data-slot]")!;
+  const fresh = (): HTMLElement => { const next = document.createElement("div"); next.className = "as-slot"; next.dataset.slot = ""; held?.dispose(); held = null; slot().replaceWith(next); return next; };
+  const say = (words: string) => { cap.textContent = words; };
+  const tell = (body: string) => { fresh().innerHTML = `<div class="as-plain">${body}</div>`; };
+
+  async function embed(target: Parameters<StudioHost["view"]["embed"]>[1], mine: number): Promise<boolean> {
+    const place = fresh(), one = host.view.embed(place, target);
+    held = one;
+    try { await one.ready; return true; } catch { if (mine === turn && !closed) shown = null; return false; }
+  }
+  async function preview(facts: StudioFacts, version: string, mine: number) {
+    const found = await call<StudioSandboxPreview>("sandbox.preview", { build_uuid: facts.draft.build_uuid });
+    if (mine !== turn || closed) return;
+    if (!found.ok) { say(""); tell(`<p>${esc(t("plugin-builder.page.tool.cannot-start"))}</p><p class="as-why">${esc(found.problems[0]?.text ?? "")}</p>`); return; }
+    if (!found.has_client || !found.preview_url) {
+      say(t("plugin-builder.page.tool.no-page"));
+      tell(`<p>${esc(t("plugin-builder.page.tool.no-page-note"))}</p><ul class="as-lines">${found.actions.map(action => `<li><span class="as-mark"></span><span class="as-line">${esc((action as { title?: string }).title ?? action.capability_id)}</span></li>`).join("")}</ul>`);
+      return;
+    }
+    say(t("plugin-builder.page.tool.preview"));
+    if (!await embed({ sandbox: found.preview_url, title: facts.draft.title }, mine) && mine === turn) tell(`<p>${esc(t("plugin-builder.page.tool.cannot-show"))}</p>${press("tool-again", t("plugin-builder.page.tool.again"), { variant: "secondary" })}`);
+    if (version !== found.version && mine === turn) shown = null;
+  }
+
+  return {
+    /** Whether this stage has a tool to stand beside the conversation at all. */
+    has: (at: StudioStage, facts: StudioFacts) => at === "make" || at === "trial" || at === "kept" || facts.builds.length > 0,
+    async show(facts: StudioFacts, at: StudioStage, qa: string | null) {
+      const next: Shown = at === "trial" || at === "kept" ? { kind: "plugin", surface: facts.draft.plugin_uuid, content: facts.installed!.content } : qa ? { kind: "qa", address: qa } : facts.builds[0] ? { kind: "preview", version: facts.builds[0].version } : { kind: "growing" };
+      if (closed) return;
+      if (next.kind === "plugin") say(at === "trial" ? t("plugin-builder.page.tool.on-trial") : "");
+      if (same(shown, next)) return;
+      const mine = ++turn;
+      shown = next;
+      stage.dataset.shown = next.kind;
+      if (next.kind === "growing") { say(""); fresh().innerHTML = growingView(); return; }
+      if (next.kind === "qa") { say(t("plugin-builder.page.tool.trying")); await embed({ sandbox: next.address, title: t("plugin-builder.page.tool.trying") }, mine); return; }
+      if (next.kind === "preview") { await preview(facts, next.version, mine); return; }
+      if (!await embed({ surface: next.surface, title: facts.draft.title }, mine) && mine === turn) tell(`<p>${esc(t("plugin-builder.page.tool.elsewhere"))}</p>${press("open-plugin", t("plugin-builder.page.open-plugin"), { variant: "secondary" })}`);
+    },
+    again() { shown = null; },
+    /** The place for something else to stand in, such as the code, until `again` and `show` put the tool back. */
+    lend(words: string, way: string): HTMLElement {
+      turn += 1;
+      shown = null;
+      stage.dataset.shown = "other";
+      const place = fresh();
+      cap.innerHTML = `${way}<span>${esc(words)}</span>`;
+      return place;
+    },
+    close() { closed = true; turn += 1; held?.dispose(); held = null; root.replaceChildren(); },
+  };
+}

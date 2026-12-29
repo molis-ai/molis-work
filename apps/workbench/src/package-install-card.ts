@@ -12,7 +12,7 @@ import { PERMISSION_WORDS, permissionWords, seesWorkKey } from "./permission-wor
  * every line is one line, and only a package asking for more than a screen holds makes the middle scroll.
  */
 
-export type PackageInstallStage = "loading" | "review" | "working" | "done" | "failed" | "line";
+export type PackageInstallStage = "keep" | "loading" | "review" | "working" | "done" | "failed" | "line";
 type Say = (text: string, values?: Record<string, string | number>) => string;
 
 /** One permission the package asks for, as the Host's sheet route answers it. */
@@ -91,6 +91,8 @@ export interface PackageInstallView {
   canChangeSpace?: boolean;
   /** The installed plugin has a place to open. */
   openable?: boolean;
+  /** What the person is trying and may keep (`stage: "keep"`). */
+  kept?: { readonly name: string };
 }
 
 /** One exact address a tile lists, with the reason the package gives for it and whether this content is the first to reach it. */
@@ -206,6 +208,7 @@ export function packageInstallHeight(view: PackageInstallView, width: number): n
 function contentHeight(view: PackageInstallView, wide: boolean): number {
   const size = wide ? "wide" : "narrow", sheet = reviewSheet(view.sheet);
   if (view.stage === "line") return PACKAGE_INSTALL_HEIGHTS.line;
+  if (view.stage === "keep") return wide ? 258 : 336;
   if (view.stage === "loading" || !sheet) return view.stage === "failed" ? (wide ? 344 : 388) : PACKAGE_INSTALL_HEIGHTS.loading;
   if (view.stage === "done") return wide ? 322 : 364;
   if (view.stage === "failed") return wide ? 344 : 388;
@@ -269,6 +272,12 @@ export function packageInstallHtml(say: Say, owner: string, view: PackageInstall
   const result = (tone: "ok" | "bad", title: string, text: string, more: string, acts: string) =>
     `${band}<div class="${PART}result" data-tone="${tone}"${tone === "bad" ? ' role="alert"' : ""} tabindex="-1" data-install-focus><span class="${PART}ring">${renderStateRing({ state: tone === "ok" ? "done" : "failed", size: 44 })}</span>`
     + `<h3>${escape(title)}</h3><p>${escape(text)}</p>${more}${note}<div class="${PART}acts" data-framed-area-foot>${acts}</div></div>`;
+  if (view.stage === "keep") {
+    const told = (name: string, key: Parameters<Say>[0]) => `<p class="${PART}strip">${icon(name)}<span>${escape(t(key))}</span></p>`;
+    return `${band}<div class="${PART}main" data-framed-scroll data-keep><h3 class="${PART}ask" tabindex="-1" data-install-focus>${escape(t("workbench.package-install-card.keep-title", { name: view.kept!.name }))}</h3>`
+      + told("package", "workbench.package-install-card.keep-like-others") + told("shield", "workbench.package-install-card.keep-agreed") + told("database", "workbench.package-install-card.keep-data")
+      + `</div><footer class="${PART}foot" data-framed-area-foot><span class="${PART}sum is-note" role="status">${escape(view.note)}</span><span class="${PART}acts">${button("later", t("workbench.package-install-card.keep-later"), "ghost")}${button("keep", t("workbench.package-install-card.keep"), "primary")}</span></footer>`;
+  }
   if (view.stage === "loading" || !sheet) {
     if (view.stage !== "failed") return `${band}<div class="${PART}result" data-tone="wait" data-framed-area-foot><span class="${PART}ring">${renderStateRing({ state: "doing", size: 44 })}</span><p role="status">${escape(t("workbench.package-install-card.checking-the-package"))}</p></div>`;
     return result("bad", t("workbench.package-install-card.not-installed"), view.failure || t("workbench.package-install-card.nothing-installed-no-data-changed"), packageInstallSteps(t, null, 0, "failed"),

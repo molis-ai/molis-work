@@ -23,8 +23,8 @@ export interface StudioCatalogPort {
   actions(call: { readonly locale: string | null; readonly signal?: AbortSignal }): Promise<readonly StudioCapability[]>;
   /** A service of the platform's a plugin can declare, and whether the person is asked for it when they install; none for a name the platform does not have. */
   permission(permission: string): { readonly asked: boolean } | undefined;
-  /** The installed copy of this plugin and which of its permissions the person has turned off; none when it is not installed. */
-  installed(pluginUuid: string): { readonly manifest: PluginManifest; readonly off: readonly string[] } | undefined;
+  /** The installed copy of this plugin, whether it is on trial and which of its permissions the person has turned off; none when it is not installed. */
+  installed(pluginUuid: string): { readonly manifest: PluginManifest; readonly trial: boolean; readonly content: string; readonly off: readonly string[] } | undefined;
 }
 
 export interface StudioUse {
@@ -65,6 +65,7 @@ function declaredBy(manifest: PluginManifest): Declared[] {
   ];
 }
 
+/** `declaredBy` without the plugin's own permissions: what its own actions ask of a caller is nothing it uses of the workbench. */
 export function studioUses(plan: StudioPlan | null, built: PluginManifest | null, installed: ReturnType<StudioCatalogPort["installed"]>,
   catalog: Pick<StudioCatalogPort, "permission"> & { readonly actions: readonly StudioCapability[] }): StudioUses {
   const wanted = new Map((plan?.uses ?? []).map(use => [keyOf(planned(use)), planned(use)]));
@@ -75,8 +76,9 @@ export function studioUses(plan: StudioPlan | null, built: PluginManifest | null
       ...(said?.without === undefined ? {} : { without: said.without }), asked: one.kind === "permission" && (one.id.startsWith("local:") || service?.asked === true), state,
       available: one.kind === "action" ? action?.available === true : service !== undefined || one.id.startsWith("local:") };
   };
-  if (installed) return { from: "installed", uses: declaredBy(installed.manifest).map(one => about(one, installed.off.includes(one.id) ? "off" : "on")) };
+  const ofOthers = (manifest: PluginManifest) => declaredBy(manifest).filter(({ kind, id }) => kind === "action" || id.startsWith("local:") || catalog.permission(id) !== undefined);
+  if (installed) return { from: "installed", uses: ofOthers(installed.manifest).map(one => about(one, installed.off.includes(one.id) ? "off" : "on")) };
   if (!built) return { from: "plan", uses: [...wanted.values()].map(one => about(one, "planned")) };
-  const written = declaredBy(built), has = new Set(written.map(keyOf));
+  const written = ofOthers(built), has = new Set(written.map(keyOf));
   return { from: "package", uses: [...written.map(one => about(one, wanted.has(keyOf(one)) ? "written" : "added")), ...[...wanted.values()].filter(one => !has.has(keyOf(one))).map(one => about(one, "planned"))] };
 }

@@ -10,10 +10,10 @@ import { openTestHome } from "./fixtures/test-home.js";
 
 const CLIENT = "runtime:outside";
 
-test("P0 #1: all 19 MCP-exposed plugin_builder.* actions require permissions, exit openByDefault, and metered session actions carry cost:'metered'", () => {
+test("P0 #1: all 20 MCP-exposed plugin_builder.* actions require permissions, exit openByDefault, and metered session actions carry cost:'metered'", () => {
   const provider = { provider_id: PLUGIN_STUDIO_PROVIDER_ID, title: "Plugin Studio", kind: "system" as const };
   const mcpExposed = Object.values(pluginStudioActions).filter(def => def.action.audiences.includes("mcp"));
-  assert.equal(mcpExposed.length, 19, "all 19 MCP-exposed Studio actions are covered");
+  assert.equal(mcpExposed.length, 20, "all 20 MCP-exposed Studio actions are covered");
   for (const def of mcpExposed) {
     assert.ok(def.action.permissions.length > 0, `${def.capability_id} declares explicit permission`);
     const view: ActionView = { ...def, provider, availability: { available: true } };
@@ -62,7 +62,7 @@ test("P0 #1: external MCP client with switch off cannot call plugin_builder.draf
     entries: Array<{ capability_id: string; provider_id: string; can_revoke: boolean; status: string }>;
   }>(`/api/settings/mcp/actions?client_id=${encodeURIComponent(CLIENT)}`);
   const studioEntries = settings.entries.filter(row => row.provider_id === PLUGIN_STUDIO_PROVIDER_ID);
-  assert.equal(studioEntries.length, 19);
+  assert.equal(studioEntries.length, 20);
   for (const row of studioEntries) {
     assert.equal(row.can_revoke, true, `${row.capability_id} must be revocable in MCP settings`);
   }

@@ -437,6 +437,8 @@ export const SYSTEM_LIBRARY_WORDS: Readonly<Record<string, { readonly title: Tex
     description: { key: "workbench.capability-library.system-plugin-studio--plugin_builder-session-control.description" } },
   "system.plugin-studio/plugin_builder.session.get": { title: { key: "workbench.capability-library.system-plugin-studio--plugin_builder-session-get.title" },
     description: { key: "workbench.capability-library.system-plugin-studio--plugin_builder-session-get.description" } },
+  "system.plugin-studio/plugin_builder.session.round": { title: { key: "workbench.capability-library.system-plugin-studio--plugin_builder-session-round.title" },
+    description: { key: "workbench.capability-library.system-plugin-studio--plugin_builder-session-round.description" } },
   "system.plugin-studio/plugin_builder.session.send": { title: { key: "workbench.capability-library.system-plugin-studio--plugin_builder-session-send.title" },
     description: { key: "workbench.capability-library.system-plugin-studio--plugin_builder-session-send.description" } },
   "system.plugin-studio/plugin_builder.settings.get": { title: { key: "workbench.capability-library.system-plugin-studio--plugin_builder-settings-get.title" },

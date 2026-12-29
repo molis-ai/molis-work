@@ -24,6 +24,7 @@ ${INSTALL_DETAIL_STYLES}
 .install-sheet__by{display:inline-flex;align-items:center;gap:6px;flex:none}.install-sheet__by svg{width:14px;height:14px}.install-sheet__by strong{font-weight:var(--weight-strong,600)}
 .install-sheet__guard{min-width:0;overflow:hidden;text-overflow:ellipsis;opacity:.8}
 .install-sheet__main{min-height:0;overflow:auto;overscroll-behavior:contain}
+.install-sheet__main[data-keep]{display:grid;align-content:start;gap:6px;padding:16px 20px 14px}.install-sheet__ask{margin:0 0 4px;font-size:15px;line-height:24px;font-weight:var(--weight-strong,600)}
 .install-sheet__head{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:6px 12px;padding:14px 20px 12px}
 .install-sheet__app{flex:none;display:grid;place-items:center;width:44px;height:44px;border-radius:12px;background:var(--accent-soft);color:var(--accent-strong);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--accent) 18%,transparent)}
 .install-sheet__app svg{width:22px;height:22px}

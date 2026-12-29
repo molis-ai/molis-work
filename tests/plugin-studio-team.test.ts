@@ -200,3 +200,71 @@ test("114-1 a draft cut off by an ungraceful crash recovers via session.continue
   await world.until(() => world.calls.length === 4, 30_000);
   await world.until(async () => (await world.session(build_uuid)).latest_run?.phase === "completed", 30_000);
 });
+
+test("114-2 what the person says while a turn is on goes to that turn, under the name the page gave it; the work is done when it ends by itself, not when they stop it", { timeout: 90_000 }, async t => {
+  const entered = Promise.withResolvers<void>(), held = Promise.withResolvers<void>(), stuck = Promise.withResolvers<void>();
+  const world = await studioWorld(t, { lead: [async () => { entered.resolve(); await held.promise; return file("notes.txt", "one"); }, () => "Both are in.", async () => { stuck.resolve(); await new Promise(() => {}); return "never"; }] });
+  t.after(() => held.resolve());
+  let done = 0;
+  const send = world.rounds.send.bind(world.rounds);
+  t.mock.method(world.rounds, "send", (round: Parameters<typeof send>[0]) => send({ ...round, finished: () => { done += 1; } }));
+  const { build_uuid } = await world.draft("Said twice");
+  const first = await world.call<{ run_id: string }>("session.send", { build_uuid, text: "Make it green", request_id: "page-1" });
+  await entered.promise;
+  const second = await world.call<{ run_id: string }>("session.send", { build_uuid, text: "and add a search box", request_id: "page-2" });
+  assert.equal(second.run_id, first.run_id, "no other turn begins beside the one that is on");
+  assert.equal(done, 0);
+  held.resolve();
+  await world.until(async () => (await world.session(build_uuid)).latest_run?.phase === "completed", 30_000);
+  assert.match(saidIn(world.calls.at(-1)!.body), /and add a search box/u);
+  const { round } = await world.call<{ round: { original_input?: { ref: { input_id: string } }; turns: { steer?: { key?: string } }[] } }>("session.round", { build_uuid, run_id: first.run_id });
+  assert.equal(round.original_input?.ref.input_id, "page-1");
+  assert.ok(round.turns.some(turn => turn.steer?.key === "page-2"), "a page that lost the answer finds its message here");
+  await world.until(() => done === 1);
+
+  const stopped = await world.call<{ run_id: string }>("session.send", { build_uuid, text: "Now a chart" });
+  assert.notEqual(stopped.run_id, first.run_id);
+  await stuck.promise;
+  await world.call("session.control", { build_uuid, run_id: stopped.run_id, control: { kind: "stop" } });
+  await world.until(async () => (await world.session(build_uuid)).latest_run?.ended_at, 30_000);
+  await new Promise(resolve => setTimeout(resolve, 200));
+  assert.equal(done, 1, "what they stopped is not done");
+});
+
+test("114-2 the page shows what the team waits for: the person answers a member's question there, and only the person does", { timeout: 90_000 }, async t => {
+  const world = await studioWorld(t, {
+    lead: [() => openStep("server"), () => handTo("backend", "Write it"), () => "Handed out."],
+    backend: [() => ({ name: "ask-user", input: { purpose: "person", why: "Which day does the month start?" } }), () => "Written."],
+  });
+  const { build_uuid } = await world.draft("Asks on the page");
+  const { run_id } = await world.send(build_uuid, "Make it");
+  type Waits = { waits: { wait?: object; asks?: { subagent_id: string; question: { pending_id: string; pending_revision: number; prompt: string } }[] } | null };
+  const read = () => world.call<Waits>("session.get", { build_uuid });
+  const asks = await world.until(async () => (await read()).waits?.asks?.[0], 30_000);
+  assert.match(asks.question.prompt, /Which day does the month start\?/u);
+  const answer = { build_uuid, run_id, control: { kind: "answer", subagent_id: asks.subagent_id, pending_id: asks.question.pending_id, pending_revision: asks.question.pending_revision, text: "The first" } };
+  await assert.rejects(world.call("session.control", answer, { ...world.person, audience: "workflow", principal: { kind: "system" } }), { code: "plugin_builder.answer_person_only" });
+  await assert.rejects(world.call("session.control", { ...answer, control: { ...answer.control, pending_id: "another" } }), { code: "plugin_builder.control_invalid" });
+  await world.call("session.control", answer);
+  await world.until(() => world.calls.filter(call => call.who === "backend").length === 2, 30_000);
+  assert.match(JSON.stringify(world.calls.filter(call => call.who === "backend").at(-1)!.body), /The first/u);
+  assert.equal((await read()).waits?.asks?.length ?? 0, 0);
+});
+
+test("114-2 a question that was open when Molis Work closed is still there afterwards, and the answer is gone on with", { timeout: 90_000 }, async t => {
+  const world = await studioWorld(t, { lead: [() => ({ name: "ask-user", input: { purpose: "person", why: "Which day does the month start?" } }), () => "It starts on the first."] });
+  const { build_uuid } = await world.draft("Asked before closing");
+  await world.send(build_uuid, "Make it");
+  await world.until(async () => (await world.session(build_uuid)).latest_run?.awaiting_input.length, 30_000);
+  await world.restart();
+  type Latest = { session: { latest_run: { ref: { run_id: string }; awaiting_input: { pending_id: string; pending_revision: number; parked?: true }[] } } };
+  const { ref: { run_id }, awaiting_input: [question] } = await world.until(async () => {
+    const { session: { latest_run } } = await world.call<Latest>("session.get", { build_uuid });
+    return latest_run.awaiting_input[0]?.parked ? latest_run : undefined;
+  }, 30_000);
+  const { pending_id, pending_revision } = question!;
+  await world.call("session.control", { build_uuid, run_id, control: { kind: "answer", pending_id, pending_revision, text: "The first" } });
+  await world.call("session.control", { build_uuid, run_id, control: { kind: "take-up", pending_id } });
+  await world.until(async () => (await world.session(build_uuid)).latest_run?.phase === "completed", 30_000);
+  assert.match(JSON.stringify(world.calls.at(-1)!.body), /The first/u);
+});

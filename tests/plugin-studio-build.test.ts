@@ -179,13 +179,13 @@ test("3b one-click install: the latest build packages as a standard code package
     const extra = { path: "prompts/notes.md", content_base64: Buffer.from("notes").toString("base64") };
     assert.throws(() => readCodePackage({ ...studio.payload, files: [...studio.payload.files, extra] }), { code: "plugin.declaration_invalid" });
 
-    // A build with errors is still packaged when it has a Manifest and an entry; the person's install sheet decides, the Studio says how the build went.
+    // One that fails takes nothing away: what is installed is the last one that worked.
     writeFileSync(join(folders.draft, "src/client.ts"), "this is not typescript(");
     const broken = await drafts.build(draft.build_uuid, {});
     assert.equal(broken.ok, false);
     const again = await pack(draft.build_uuid);
-    assert.equal(again.build_ok, false);
-    assert.equal(again.bundle.payload.manifest.plugin_uuid, draft.plugin_uuid);
+    assert.equal(again.build_ok, true);
+    assert.deepEqual(again.bundle, studio);
   } finally { rmSync(home, { recursive: true, force: true }); }
 });
 

@@ -12,7 +12,7 @@ export {
   type StudioSettingsLayer, type StudioStandard, type StudioStandardChoice, type StudioStandardGroup,
 } from './settings.js';
 export {
-  PLUGIN_STUDIO_AGENT_OWNER, PLUGIN_STUDIO_INSTALL_ID, PLUGIN_STUDIO_PROMPTS, PLUGIN_STUDIO_STANDARDS, studioDraftInstallId,
+  PLUGIN_STUDIO_AGENT_OWNER, PLUGIN_STUDIO_INSTALL_ID, PLUGIN_STUDIO_PROMPTS, PLUGIN_STUDIO_STANDARDS, isStudioDraftInstallId, studioDraftInstallId,
   type StudioAgentPort, type StudioCall, type StudioDraftWork, type StudioRound, type StudioSpeaker, type StudioStarted,
 } from './agent.js';
 export {
@@ -30,3 +30,4 @@ export {
   type PluginStudioPorts, type SandboxDraftRef, type StudioQaBrowserPort, type StudioQaStep, type StudioQaPage, type StudioSandboxCall, type StudioSandboxKept, type StudioRehearsal, type StudioSandboxPeer, type StudioSandboxPlaced, type StudioSandboxPort,
   type StudioSandboxPreview, type StudioSandboxProblem, type StudioSandboxRef, type StudioSandboxReport, type StudioSettingsView,
 } from './actions.js';
+export type { StudioRenewal, StudioTrialPort, StudioTrialVersion } from './trial.js';

@@ -1,4 +1,5 @@
 import { isRecord } from "@molis-ai/molis-work-contracts/platform/json";
+import { isPluginUuid } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
 import { isAbortError } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { offerPackage } from "../install-target.js";
@@ -12,13 +13,15 @@ export const PACKAGE_INSTALL_UNAVAILABLE = "Unavailable";
 
 type Confirmed = { plugin_id: string; open_surface?: string };
 const NOTE = { moved: "common.package-install.just-moved-press-again", partial: "common.package-install.show-whole-area-first", transfer: "workbench.kit.package-not-retained" } as const;
-const LINE = { later: "common.package-install.kept-for-later", dismiss: "common.package-install.not-installed" } as const;
+const LINE = { later: "common.package-install.kept-for-later", dismiss: "common.package-install.not-installed", trying: "workbench.package-install-card.still-trying", kept: "workbench.package-install-card.kept" } as const;
 interface Entry extends PackageInstallView {
   note: keyof typeof NOTE | "";
   line?: keyof typeof LINE;
   id: number;
-  readonly bundle: object;
+  readonly bundle?: object;
   readonly trial?: { readonly ref: string };
+  readonly keep?: string;
+  kept?: { readonly name: string; readonly target: unknown };
   readonly area: FramedArea;
   width: number;
   code: string;
@@ -26,9 +29,10 @@ interface Entry extends PackageInstallView {
   surface?: string;
 }
 
-interface Offered { readonly bundle: object; readonly trial?: { readonly ref: string } }
+type Offered = { readonly bundle: object; readonly trial?: { readonly ref: string } } | { readonly keep: string };
 const offeredOf = (value: unknown): Offered | null => {
-  const target = (isRecord(value) ? value : {}) as Record<string, unknown>, { bundle, trial } = target;
+  const target = (isRecord(value) ? value : {}) as Record<string, unknown>, { bundle, trial, keep } = target;
+  if (keep !== undefined) return isPluginUuid(keep) && Object.keys(target).length === 1 ? { keep } : null;
   if (!isRecord(bundle) || !Object.keys(target).every(key => key === "bundle" || key === "trial")) return null;
   if (trial === undefined) return { bundle };
   return isRecord(trial) && Object.keys(trial).join() === "ref" && typeof trial.ref === "string" && trial.ref ? { bundle, trial: { ref: trial.ref } } : null;
@@ -103,6 +107,11 @@ function createInstallFlow(
     Object.assign(entry, { stage: "loading", sheet: null, note: "", code: "unknown", error: undefined, busy: true });
     draw(entry, true);
     try {
+      if (entry.keep !== undefined) {
+        const kept = await ask<{ name: string; target: unknown }>({ operation: "trial", plugin_id: entry.keep });
+        if (isLive(entry)) { entry.kept = kept; entry.stage = "keep"; entry.busy = false; draw(entry, true); }
+        return;
+      }
       const sheet = await ask<PackageInstallSheet>({ operation: "preview", bundle: entry.bundle, ...(entry.trial ? { trial: entry.trial } : {}) });
       if (!isLive(entry)) return;
       entry.sheet = sheet;
@@ -132,8 +141,20 @@ function createInstallFlow(
     if (surface && (document.activeElement === document.body || surface.contains(document.activeElement)))
       surface.querySelector<HTMLElement>("[data-install-focus]")?.focus({ preventScroll: true });
   };
+  const keep = async (entry: Entry) => {
+    entry.busy = true;
+    try {
+      await ask({ operation: "keep", plugin_id: entry.keep, target: entry.kept!.target });
+      if (isLive(entry)) fold(entry, "kept", { status: "installed", plugin_id: entry.keep! });
+    } catch (error) {
+      if (!isLive(entry) || isAbortError(error)) return;
+      recordInstallFailure(entry, error);
+      entry.busy = false; draw(entry, true);
+    }
+  };
   const steps: Record<string, (entry: Entry) => void> = {
-    later: entry => fold(entry, "later", { status: "cancelled" }),
+    later: entry => fold(entry, entry.keep === undefined ? "later" : "trying", { status: "cancelled" }),
+    keep: entry => { if (entry.stage === "keep") void keep(entry); },
     dismiss: entry => fold(entry, "dismiss", { status: "failed", code: entry.code }),
     confirm: entry => { if (entry.stage === "review" && entry.sheet && !needsInstallHandoff(entry.sheet)) void install(entry); },
     // Never let the frame choose another project or use this page's preview outside its grant.
@@ -212,7 +233,7 @@ export function childPackageInstall(port: MessagePort, scope: FrameScope): Child
   if (made) return made;
   const ask = childFramedAreaRequest<UiPackageInstallTarget, UiPackageInstallOutcome, PackageInstallUp, PackageInstallDown>(port, scope, {
     prefix: "package-install-", unavailable: PACKAGE_INSTALL_UNAVAILABLE, closedMessage: "Sheet closed", replaceAll: true,
-    makeOpen: (id, target) => ({ type: "package-install-open", id, target: { bundle: target?.bundle, ...(target?.trial ? { trial: { ref: target.trial.ref } } : {}) } }),
+    makeOpen: (id, target) => ({ type: "package-install-open", id, target: target && "keep" in target ? { keep: target.keep } : { bundle: target?.bundle, ...(target?.trial ? { trial: { ref: target.trial.ref } } : {}) } }),
     makeLayout: (id, box) => ({ type: "package-install-layout", id, box }),
     makeClose: id => ({ type: "package-install-close", id }),
     onShown: element => {

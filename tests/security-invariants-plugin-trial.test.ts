@@ -220,6 +220,8 @@ test("S-plugin-trial a plugin on trial joins no project; kept, it does, and late
   const { installation_generation, manifest_digest, install_id } = h.record(), goal = { install_id, installation_generation, manifest_digest };
   // The bytes it runs, offered to another project's page, are still the plugin on trial.
   assert.equal((await h.sheet({ operation: "preview", bundle: h.version("1") }, undefined, target)).status, 409);
+  // The sheet that asks whether to keep it reads which installation that is from the Host, and only of one on trial.
+  assert.deepEqual(await (await h.sheet({ operation: "trial", plugin_id: ID })).json(), { plugin_id: ID, name: "Example notes", target: goal });
   // Only the installation the person saw, only from the shell.
   assert.equal((await h.sheet({ operation: "keep", plugin_id: ID, target: { ...goal, installation_generation: "another" } })).status >= 400, true);
   assert.equal((await h.f.request(h.home + "/api/host/plugin-page-install", { method: "POST", headers: { "x-molis-plugin-page": await h.open() }, body: { operation: "keep", plugin_id: ID, target: goal } })).status, 403);
@@ -228,6 +230,7 @@ test("S-plugin-trial a plugin on trial joins no project; kept, it does, and late
   assert.equal(kept.status, 200, await kept.clone().text());
   assert.deepEqual([h.record().trial, h.record().package_digest, await h.state()], [undefined, digest, "running"]);
   assert.equal(h.agreement().length, 0);
+  assert.equal((await h.sheet({ operation: "trial", plugin_id: ID })).status >= 400, true, "nothing is left to keep");
   assert.equal((await h.view())?.trial, undefined);
   assert.deepEqual(await h.notes("notes.list"), [{ id: "1", text: "kept" }]);
   await assert.rejects(h.renew(h.version("2")), refused("actions.provider_changed"));

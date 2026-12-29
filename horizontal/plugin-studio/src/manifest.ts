@@ -8,7 +8,7 @@ export const builderManifest:PluginManifest={
  permissions:[{permission:'storage:private',reason:'保存创作草稿、已发布定义和隔离的试用数据'}],
  capabilities:{provides:[]},
  artifacts:{produces:[],consumes:[]},
- ui:{ locales: { default: "zh", available: ["zh", "en", "ja"], text_prefix: "plugin-builder" },
+ ui:{ style_features: ["interaction"], locales: { default: "zh", available: ["zh", "en", "ja"], text_prefix: "plugin-builder" },
     help: {
       default_topic: "page",
       topics: [{

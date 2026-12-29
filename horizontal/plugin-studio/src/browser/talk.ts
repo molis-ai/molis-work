@@ -1,0 +1,98 @@
+import { agentRoundMessages, agentRoundOver, type AgentConversationBoardView, type AgentRunView, type AgentSessionView } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { renderInteractionQuestion } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { paintReading } from "@molis-ai/molis-work-plugin-sdk/conversation-reading";
+import { renderRichText } from "@molis-ai/molis-work-plugin-sdk/rich-text";
+import { agentConversationWords, createSubtaskQuestions } from "@molis-ai/molis-work-plugin-sdk/subtask-conversation";
+import type { InteractionQuestionView } from "@molis-ai/molis-work-contracts/platform/ui";
+import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
+import type { AskedQuestion } from "./facts.js";
+import { esc, glyph, key, type StudioCalls, type StudioHost } from "./page.js";
+
+/** A draft's conversation as the page follows it: rounds that ended never change, the one that is on comes from the stream. */
+export interface Following {
+  readonly live: AgentRunView | null;
+  readonly board: AgentConversationBoardView | null;
+  /** The rounds before the latest, oldest first. */
+  readonly ended: readonly AgentRunView[];
+  /** What the session says now; the round that is on is followed from here. */
+  read(session: AgentSessionView | null): Promise<void>;
+  close(): void;
+}
+
+export function followConversation(host: StudioHost, call: StudioCalls, build_uuid: string, changed: (what: "round" | "board" | "over") => void): Following {
+  const known = new Map<string, AgentRunView>();
+  let live: AgentRunView | null = null, board: AgentConversationBoardView | null = null, ended: AgentRunView[] = [], round: { id: string; stop(): void } | null = null, tasks: (() => void) | null = null, closed = false;
+  const letGo = () => { round?.stop(); round = null; };
+  return {
+    get live() { return live; }, get board() { return board; }, get ended() { return ended; },
+    async read(session) {
+      if (closed || !session) return;
+      const { latest_run: latest, runs } = session;
+      const before = await Promise.all(runs.filter(({ run_id }) => run_id !== latest?.ref.run_id).map(async ({ run_id }) => {
+        const one = known.get(run_id) ?? (await call<{ round: AgentRunView }>("session.round", { build_uuid, run_id })).round;
+        known.set(run_id, one);
+        return one;
+      }));
+      if (closed) return;
+      ended = before;
+      tasks ??= host.boards.follow(session.session, view => { board = view; changed("board"); });
+      if (!latest || agentRoundOver(latest)) { letGo(); live = null; return; }
+      if (round?.id === latest.ref.run_id) return;
+      letGo();
+      const { run_id } = latest.ref;
+      live = latest;
+      const stop = host.runs.follow(session.session, latest.ref, view => { live = view; changed("round"); }, () => { if (round?.id === run_id) { round = null; live = null; } changed("over"); });
+      round = { id: run_id, stop };
+    },
+    close() { closed = true; letGo(); tasks?.(); tasks = null; },
+  };
+}
+
+export const saidView = (text: string, id = "said", files: readonly string[] = []): string => (files.length ? `<p class="as-files" translate="no" ${key(`${id}:files`)}>${files.map(name => `<span>${glyph("file")}${esc(name)}</span>`).join("")}</p>` : "")
+  + `<p class="as-me" translate="no" ${key(id)}>${esc(text)}</p>`;
+/** What the person handed over with a message. The rest a turn is given (the draft, the plan) goes by names of the Studio's own, a file by its attachment's id. */
+const filesOf = ({ frozen }: AgentRunView): string[] => [...frozen.text_materials, ...(frozen.image_materials ?? [])].flatMap(({ material_id, title }) => title && isUuid(material_id) ? [title] : []);
+/** What was said, as it reads: the person's words, and of the assistant's what each turn came to. What it wrote to itself on the way is not said. */
+export function threadView(rounds: readonly AgentRunView[]): string {
+  const messages = agentRoundMessages(rounds), last = new Map<string, string>(), files = new Map(rounds.map(round => [round.ref.run_id, filesOf(round)]));
+  for (const { kind, run, turn_id, text } of messages) if (kind === "assistant" && text.trim()) last.set(run.run_id, turn_id);
+  return messages.flatMap(({ kind, run, turn_id, text }) => {
+    if (!text.trim() || kind !== "user" && last.get(run.run_id) !== turn_id) return [];
+    // The files came with what opened the turn.
+    const given = kind === "user" ? files.get(run.run_id) : undefined;
+    if (given) files.delete(run.run_id);
+    return [kind === "user" ? saidView(text, turn_id, given) : `<div class="as-ai" translate="no" ${key(turn_id)}>${renderRichText(text)}</div>`];
+  }).join("");
+}
+export const paintThread = (root: HTMLElement, rounds: readonly AgentRunView[]): boolean => paintReading(root, threadView(rounds));
+
+/** The questions that wait for the person, each the platform's own card. */
+export function questionCards(host: StudioHost, root: HTMLElement, answer: (question: AskedQuestion, given: { readonly text?: string; readonly answers?: unknown }) => Promise<string | null>) {
+  const { text } = agentConversationWords(), cards = new Map<string, { at: HTMLElement; destroy(): void }>();
+  const forms = createSubtaskQuestions({ drafts: host.drafts, interaction: host.interaction as never, text, render: question => {
+    const { view } = question as { view?: InteractionQuestionView };
+    return view && renderInteractionQuestion(view);
+  } });
+  return {
+    show(build_uuid: string, questions: readonly AskedQuestion[]) {
+      const view = { target: build_uuid, binding: "" } as Parameters<typeof forms.mount>[1], details = forms.remember(build_uuid, "", questions);
+      const wanted = new Set(details.map(({ id }) => id));
+      for (const [id, card] of cards) if (!wanted.has(id)) { card.destroy(); card.at.remove(); cards.delete(id); }
+      for (const detail of details) {
+        if (cards.has(detail.id)) continue;
+        const question = questions.find(one => detail.id === `question:${one.pending_id}:${one.pending_revision}`), at = document.createElement("div");
+        if (!question) continue;
+        at.className = "as-question as-rise";
+        root.append(at);
+        const mounted = forms.mount(at, view, detail, async action => {
+          const { text: said, answers } = JSON.parse(action.ref) as { text?: string; answers?: unknown };
+          const refused = await answer(question, { ...(said === undefined ? {} : { text: said }), ...(answers === undefined ? {} : { answers }) });
+          return refused === null ? { state: "applied" } : { state: "not-applied", reason: refused };
+        });
+        if (mounted) cards.set(detail.id, { at, destroy: () => mounted.destroy() }); else at.remove();
+      }
+      root.hidden = !cards.size;
+    },
+    clear() { for (const card of cards.values()) { card.destroy(); card.at.remove(); } cards.clear(); root.hidden = true; },
+  };
+}

@@ -1,450 +1,387 @@
+import { agentRoundOver, type AgentRunView, type AgentSessionView } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { AgentCollaborationSessionView } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
+import type { MaterialRef } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import { createFailureToast, isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
-import type { ActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { UiConfirmOptions, UiFailureSteps, UiPackageInstallOutcome, UiPackageInstallTarget } from "@molis-ai/molis-work-contracts/platform/ui";
-import type { StudioSandboxCall, StudioSandboxPreview } from "../actions.js";
-import type { StudioBuildResult } from "../build.js";
-import type { StudioDraft } from "../drafts.js";
+import { paintReading } from "@molis-ai/molis-work-plugin-sdk/conversation-reading";
+import type { ComposerHandle, ComposerOutcome, ComposerSubmission } from "@molis-ai/molis-work-plugin-sdk/page-globals";
+import { agentConversationWords } from "@molis-ai/molis-work-plugin-sdk/subtask-conversation";
+import { renderComposer } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { cutWithEllipsis } from "@molis-ai/molis-work-plugin-sdk/whole-units";
+import type { StudioDraft, StudioKeptBuild } from "../drafts.js";
+import type { StudioDraftFile } from "../files.js";
+import type { StudioPlanState } from "../plan.js";
+import type { StudioQaState } from "../qa.js";
+import type { StudioUses } from "../uses.js";
+import { drawingPad } from "./canvas.js";
+import { asked, type AskedQuestion, doingNow, latestRound, stageOf, type StudioFacts, type StudioStage, unread, working } from "./facts.js";
+import { press, studioCalls, type StudioHost, t } from "./page.js";
+import { settingsPage } from "./settings-page.js";
+import { drawSketches } from "./sketches.js";
+import { followConversation, type Following, paintThread, questionCards, saidView } from "./talk.js";
+import { toolPane } from "./tool.js";
+import { codeView, EXAMPLE_INDEXES, exampleWords, openingView, panelView, type Picking, startView } from "./views.js";
 
-interface StudioClientScope {
-  readonly signal: AbortSignal;
-  listen<K extends keyof HTMLElementEventMap>(target: EventTarget, type: K, listener: (event: HTMLElementEventMap[K]) => void): void;
-  own(dispose: () => void): void;
+/** How often a draft is read again while its team works: what its members build and check is on record, and nothing tells the page of it. */
+const WHILE_WORKING = 3000;
+/** Which draft was open here, so that coming back finds it as it was. */
+const OPEN = "studio-open";
+
+/** One draft as it is open on the page. */
+interface Open {
+  readonly id: string;
+  readonly following: Following;
+  readonly tool: ReturnType<typeof toolPane>;
+  readonly questions: ReturnType<typeof questionCards>;
+  readonly life: AbortController;
+  facts: StudioFacts | null;
+  picking: Picking;
+  drawing: boolean;
+  busy: string | null;
+  code: { files: readonly StudioDraftFile[]; path: string | null; text: string | null } | null;
+  /** The screen that was drawn last: another one starts at its beginning. */
+  shown: StudioStage | null;
+  qa: string | null;
+  /** The builds and plan the list of what it uses was last read for. */
+  usesFor: string;
 }
 
-interface StudioHost {
-  readonly root: HTMLElement;
-  readonly scope: StudioClientScope;
-  invokeAction<Output = unknown>(reference: ActionReference, input: unknown): Promise<Output>;
-  packageInstall(element: HTMLElement, target: UiPackageInstallTarget): Promise<UiPackageInstallOutcome>;
-  confirm(message: string | UiConfirmOptions): Promise<boolean>;
-  showToast(message: string, toneOrError?: boolean | string): void;
-}
+function studioPage(host: StudioHost): void {
+  const root = host.root.querySelector<HTMLElement>("[data-agent-studio]");
+  if (!root) return;
+  const call = studioCalls(host), { signal } = host.scope, failed = createFailureToast(root, host.scope);
+  const region = (name: string) => root.querySelector<HTMLElement>(`[data-studio-${name}]`)!;
+  const parts = { start: region("start"), work: region("work"), settings: region("settings"), title: region("title"), thread: region("thread"), panel: region("panel"), questions: region("questions"), tool: region("tool"), talk: region("talk"), composer: region("composer"), files: region("files") as HTMLInputElement };
+  let drafts: readonly StudioDraft[] = [], open: Open | null = null, composer: ComposerHandle | undefined, timer: ReturnType<typeof setTimeout> | undefined;
+  /** A draft made for words that did not go through: the next try is for the same one. */
+  let begun: string | null = null;
+  /** What stands in the box now, as it was last kept. */
+  let written = "";
+  /** Files the person has put on the box, by the name the box knows them under; they are handed over with the words. */
+  const brought = new Map<string, File>();
+  const isOpen = (one: Open) => open === one && !signal.aborted;
+  const show = (which: "start" | "work" | "settings") => { for (const name of ["start", "work", "settings"] as const) parts[name].hidden = name !== which; root.dataset.view = which; };
 
-type StudioDraftsListResult = { readonly drafts: readonly StudioDraft[] };
-type StudioDraftCreateResult = { readonly draft: StudioDraft };
-type StudioDraftDeleteResult = { readonly removed: boolean };
-type StudioPackageResult = { readonly bundle: unknown; readonly build_ok: boolean };
-
-type DraftRow = StudioDraft & { readonly marker: string };
-
-function draftRows(drafts: readonly StudioDraft[]): DraftRow[] {
-  const titles = new Map<string, number>(), prefixes = new Map<string, number>();
-  for (const { title, plugin_uuid } of drafts) {
-    const prefix = plugin_uuid.slice(0, 8);
-    titles.set(title, (titles.get(title) ?? 0) + 1);
-    prefixes.set(prefix, (prefixes.get(prefix) ?? 0) + 1);
-  }
-  return drafts.map(draft => {
-    const prefix = draft.plugin_uuid.slice(0, 8);
-    const marker = prefixes.get(prefix) === 1 ? prefix : draft.plugin_uuid;
-    return { ...draft, marker: titles.get(draft.title) === 1 ? "" : marker };
-  });
-}
-
-const draftLabel = (draft: DraftRow) => draft.marker ? draft.title + " · " + draft.marker : draft.title;
-
-interface SelectedContext {
-  readonly draft: DraftRow;
-  readonly atSelection: number;
-  readonly sameDraft: () => boolean;
-}
-
-interface StudioDom {
-  shell: HTMLElement;
-  draftsList: HTMLElement;
-  createForm: HTMLFormElement | null;
-  titleInput: HTMLInputElement | null;
-  emptyView: HTMLElement;
-  detailView: HTMLElement;
-  titleEl: HTMLElement | null;
-  uuidEl: HTMLElement | null;
-  buildBtn: HTMLButtonElement | null;
-  previewBtn: HTMLButtonElement | null;
-  resetBtn: HTMLButtonElement | null;
-  deleteBtn: HTMLButtonElement | null;
-  installBtn: HTMLButtonElement | null;
-  feedbackEl: HTMLElement | null;
-  installSlot: HTMLElement | null;
-  openPreviewLink: HTMLAnchorElement | null;
-  previewBody: HTMLElement | null;
-  previewActions: HTMLElement | null;
-  previewOutput: HTMLElement | null;
-}
-
-interface StudioState {
-  drafts: DraftRow[];
-  selectedId: string | null;
-  selectionSeq: number;
-  refreshSeq: number;
-  previewGeneration: number;
-  readonly previewReady: Set<string>;
-  hasLoaded: boolean;
-  loadError: unknown;
-  busy: boolean;
-}
-
-const STUDIO_PROVIDER = "system.plugin-studio";
-const t = globalThis.t;
-
-function baseOrigin(): string {
-  if (typeof location !== "undefined" && location.origin && location.origin !== "null") return location.origin;
-  const meta = document.querySelector<HTMLMetaElement>('meta[name="molis-work-frame-parent"]');
-  if (meta?.content) return meta.content;
-  const link = document.querySelector<HTMLLinkElement>('link[href^="http"]');
-  return link ? new URL(link.href).origin : "";
-}
-
-function createEl<K extends keyof HTMLElementTagNameMap>(tag: K, className: string, text?: string): HTMLElementTagNameMap[K] {
-  const node = document.createElement(tag);
-  node.className = className;
-  if (text !== undefined) node.textContent = text;
-  return node;
-}
-
-function queryStudioDom(root: HTMLElement): StudioDom | null {
-  const shell = root.querySelector<HTMLElement>("[data-agent-studio]") ?? root;
-  const qs = <T extends Element>(selector: string) => shell.querySelector<T>(selector);
-  const draftsList = qs<HTMLElement>("[data-studio-drafts]");
-  const emptyView = qs<HTMLElement>("[data-studio-empty]");
-  const detailView = qs<HTMLElement>("[data-studio-detail]");
-  if (!draftsList || !detailView || !emptyView) return null;
-  return {
-    shell, draftsList, emptyView, detailView,
-    createForm: qs<HTMLFormElement>("[data-studio-create-form]"),
-    titleInput: qs<HTMLInputElement>("[data-studio-new-title]"),
-    titleEl: qs<HTMLElement>("[data-studio-title]"),
-    uuidEl: qs<HTMLElement>("[data-studio-uuid]"),
-    buildBtn: qs<HTMLButtonElement>("[data-studio-build]"),
-    previewBtn: qs<HTMLButtonElement>("[data-studio-preview]"),
-    resetBtn: qs<HTMLButtonElement>("[data-studio-sandbox-reset]"),
-    deleteBtn: qs<HTMLButtonElement>("[data-studio-delete]"),
-    installBtn: qs<HTMLButtonElement>("[data-studio-package-install]"),
-    feedbackEl: qs<HTMLElement>("[data-studio-feedback]"),
-    installSlot: qs<HTMLElement>("[data-studio-install-slot]"),
-    openPreviewLink: qs<HTMLAnchorElement>("[data-studio-open-preview]"),
-    previewBody: qs<HTMLElement>("[data-studio-preview-body]"),
-    previewActions: qs<HTMLElement>("[data-studio-preview-actions]"),
-    previewOutput: qs<HTMLElement>("[data-studio-preview-output]"),
-  };
-}
-
-function renderDraftRows(dom: StudioDom, state: StudioState, handlers: { select: (id: string) => void; retry: () => void }): void {
-  const { draftsList, emptyView, detailView, titleEl, uuidEl } = dom;
-  draftsList.replaceChildren();
-  if (state.loadError !== null && !state.hasLoaded) {
-    const box = createEl("div", "as-load-error");
-    box.setAttribute("role", "alert");
-    box.dataset.studioLoadError = "true";
-    const note = createEl("p", "as-draft-id");
-    molisWorkRequest.show(note, state.loadError, t("plugin-builder.studio.load-failed"), { retry: handlers.retry });
-    box.append(note);
-    draftsList.append(box);
-  } else if (!state.drafts.length) {
-    const empty = createEl("p", "as-draft-id", t("plugin-builder.studio.empty-drafts"));
-    empty.dataset.studioEmptyDrafts = "true";
-    draftsList.append(empty);
-  } else {
-    for (const draft of state.drafts) {
-      const button = createEl("button", "as-draft-row");
-      button.type = "button";
-      button.dataset.studioDraftRow = draft.build_uuid;
-      if (draft.build_uuid === state.selectedId) button.setAttribute("aria-current", "true");
-      button.append(createEl("span", "as-draft-name", draft.title));
-      if (draft.marker) button.append(createEl("span", "as-detail-id mw-num", draft.marker));
-      button.addEventListener("click", () => handlers.select(draft.build_uuid));
-      draftsList.append(button);
+  // ── what is on record ──
+  async function read(one: Open): Promise<void> {
+    const build_uuid = one.id;
+    const [{ draft, installed }, { session, waits }, plan, qa, { builds }] = await Promise.all([
+      call<{ draft: StudioDraft; installed: StudioFacts["installed"] }>("drafts.get", { build_uuid }), call<{ session: AgentSessionView | null; waits: AgentCollaborationSessionView | null }>("session.get", { build_uuid }),
+      call<StudioPlanState>("plan.get", { build_uuid }), call<StudioQaState>("requirements.get", { build_uuid }), call<{ builds: readonly StudioKeptBuild[] }>("builds.list", { build_uuid }),
+    ]);
+    await one.following.read(session);
+    if (!isOpen(one)) return;
+    one.facts = { draft, installed, session, waits, plan, qa, builds, uses: one.facts?.uses ?? null };
+    const usesFor = JSON.stringify([builds[0]?.version, plan.plan?.uses, installed]);
+    if (one.usesFor !== usesFor) {
+      one.usesFor = usesFor;
+      void call<StudioUses>("uses.read", { build_uuid }).then(uses => { if (isOpen(one) && one.usesFor === usesFor && one.facts) { one.facts = { ...one.facts, uses }; paint(one); } },
+        error => { if (isOpen(one)) { one.usesFor = ""; failed(error, t("plugin-builder.page.failed.read")); } });
     }
+    one.qa = working(one.facts, one.following.live) && builds.length ? (await call<{ view_url: string | null }>("qa.watch", { build_uuid })).view_url : null;
   }
-  const current = state.drafts.find(item => item.build_uuid === state.selectedId);
-  const options = detailView.querySelector<HTMLDetailsElement>(".as-extra");
-  if (options && options.dataset.draft !== current?.build_uuid) {
-    options.open = false;
-    options.dataset.draft = current?.build_uuid ?? "";
-  }
-  emptyView.hidden = Boolean(current);
-  detailView.hidden = !current;
-  if (!current) {
-    const failed = state.loadError !== null && !state.hasLoaded;
-    emptyView.textContent = failed ? t("plugin-builder.studio.load-failed") : t("plugin-builder.studio.select-draft");
-    if (failed) emptyView.dataset.tone = "warn";
-    else delete emptyView.dataset.tone;
-  } else {
-    if (titleEl) titleEl.textContent = draftLabel(current);
-    if (uuidEl) uuidEl.textContent = current.plugin_uuid;
-  }
-  syncButtons(dom, state, current);
-}
-
-// The list contains source drafts. Only a successful build or a working preview tells us there is output to open.
-function syncButtons(dom: StudioDom, state: StudioState, current: StudioDraft | undefined): void {
-  const preview = !!current && state.previewReady.has(current.build_uuid);
-  dom.buildBtn?.classList.toggle("mw-btn--primary", !preview);
-  dom.previewBtn?.classList.toggle("mw-btn--primary", preview);
-  const disabled = state.busy || !current;
-  for (const button of [dom.buildBtn, dom.previewBtn, dom.resetBtn, dom.deleteBtn, dom.installBtn]) {
-    if (button) button.disabled = disabled;
-  }
-}
-
-interface StudioOps {
-  call<T>(capabilityId: string, input: Record<string, unknown>): Promise<T>;
-  isAborted(error: unknown): boolean;
-  setFeedback(text: string, tone?: "info" | "warn"): void;
-  showActionError(error: unknown, forSelection?: number, fallback?: string, steps?: UiFailureSteps): void;
-  clearPreview(): void;
-  refreshDrafts(preferId?: string): Promise<void>;
-  withBusy(work: () => Promise<void>, forSelection?: number): Promise<void>;
-  bindSelected(button: HTMLButtonElement | null, work: (ctx: SelectedContext) => Promise<void>): void;
-  runForSelected(work: (ctx: SelectedContext) => Promise<void>): void;
-}
-
-function bindStudioActions(dom: StudioDom, host: StudioHost, state: StudioState, ops: StudioOps): void {
-  const { openPreviewLink, previewBody, previewActions, previewOutput, createForm, titleInput, buildBtn, previewBtn, resetBtn, deleteBtn, installSlot, installBtn } = dom;
-  const { call, isAborted, setFeedback, showActionError, clearPreview, refreshDrafts, withBusy, bindSelected, runForSelected } = ops;
-  const renderPreview = (preview: StudioSandboxPreview, draftId: string, atSelection: number): void => {
-    if (host.scope.signal.aborted || state.selectedId !== draftId || state.selectionSeq !== atSelection) return;
-    if (!preview.ok) {
-      state.previewReady.delete(draftId);
-      clearPreview();
-      const message = t("plugin-builder.studio.preview-failed", { reason: preview.problems[0]?.text ?? preview.problems[0]?.code ?? "" });
-      if (previewBody) previewBody.textContent = message;
-      setFeedback(message, "warn");
-      return;
-    }
-    state.previewReady.add(draftId);
-    const origin = baseOrigin();
-    if (openPreviewLink && preview.preview_url) {
-      openPreviewLink.hidden = false;
-      openPreviewLink.href = origin ? origin + preview.preview_url : preview.preview_url;
-      openPreviewLink.dataset.previewUrl = preview.preview_url;
-      if (preview.client_url) openPreviewLink.dataset.clientUrl = preview.client_url;
-    }
-    const status = preview.has_client
-      ? t("plugin-builder.studio.preview-ready")
-      : t("plugin-builder.studio.preview-no-client", { count: preview.actions.length });
-    if (previewBody) previewBody.textContent = status;
-    if (previewActions) {
-      previewActions.replaceChildren();
-      previewActions.hidden = preview.actions.length === 0;
-      for (const action of preview.actions) {
-        const btn = createEl("button", "mw-btn mw-btn--sm", action.capability_id);
-        btn.type = "button";
-        btn.dataset.studioSandboxAction = action.capability_id;
-        btn.addEventListener("click", () => runForSelected(async ({ draft, sameDraft }) => {
-          const generation = state.previewGeneration;
-          const res = await call<StudioSandboxCall>("plugin_builder.sandbox.invoke", {
-            build_uuid: draft.build_uuid, capability_id: action.capability_id, input: {},
-          });
-          if (generation !== state.previewGeneration || !sameDraft() || !previewOutput) return;
-          previewOutput.hidden = false;
-          previewOutput.textContent = JSON.stringify(res, null, 2);
-        }));
-        previewActions.append(btn);
-      }
-    }
-    setFeedback(status, "info");
-  };
-
-  if (createForm && titleInput) {
-    host.scope.listen(createForm, "submit", event => {
-      event.preventDefault();
-      const title = titleInput.value.trim();
-      if (!title) { titleInput.focus(); return; }
-      void withBusy(async () => {
-        const created = await call<StudioDraftCreateResult>("plugin_builder.drafts.create", { title });
-        if (host.scope.signal.aborted) return;
-        titleInput.value = "";
-        clearPreview();
-        setFeedback("");
-        await refreshDrafts(created.draft.build_uuid);
+  let reading: Promise<void> | null = null, again = false;
+  /** Reads the draft again and draws it; asked while a read is on, it is done once more after it. */
+  function refresh(): Promise<void> {
+    if (reading) { again = true; return reading; }
+    const one = open;
+    if (!one) return Promise.resolve();
+    clearTimeout(timer);
+    reading = read(one).then(() => { if (isOpen(one)) paint(one); }, error => { if (isOpen(one) && !isAbort(error)) failed(error, t("plugin-builder.page.failed.read"), { retry: () => void refresh() }); })
+      .finally(() => {
+        reading = null;
+        if (again) { again = false; void refresh(); return; }
+        if (!open?.facts || !host.scope.visible) return;
+        const { facts, following: { live } } = open;
+        if (asked(facts, live).some(unread)) timer = setTimeout(() => void refresh(), 500);
+        else if (working(facts, live) || facts.installed?.renewal?.state === "renewing") timer = setTimeout(() => void refresh(), WHILE_WORKING);
       });
-    });
+    return reading;
   }
 
-  bindSelected(buildBtn, async ({ draft, sameDraft }) => {
-    state.previewReady.delete(draft.build_uuid);
-    clearPreview();
-    const built = await call<StudioBuildResult>("plugin_builder.build", { build_uuid: draft.build_uuid });
-    if (built.ok) state.previewReady.add(draft.build_uuid);
-    if (!sameDraft()) return;
-    setFeedback(
-      built.ok ? t("plugin-builder.studio.build-ok") : t("plugin-builder.studio.build-has-errors", { count: built.errors.length }),
-      built.ok ? "info" : "warn",
-    );
-  });
-
-  bindSelected(previewBtn, async ({ draft, atSelection }) => {
-    const generation = ++state.previewGeneration;
-    const preview = await call<StudioSandboxPreview>("plugin_builder.sandbox.preview", { build_uuid: draft.build_uuid });
-    if (generation === state.previewGeneration) renderPreview(preview, draft.build_uuid, atSelection);
-  });
-
-  bindSelected(resetBtn, async ({ draft, sameDraft }) => {
-    await call<{ ok: true }>("plugin_builder.sandbox.reset", { build_uuid: draft.build_uuid });
-    if (!sameDraft()) return;
-    clearPreview();
-    setFeedback(t("plugin-builder.studio.sandbox-reset-done"), "info");
-  });
-
-  bindSelected(deleteBtn, async ({ draft, sameDraft }) => {
-    const ok = await host.confirm({
-      title: t("plugin-builder.studio.delete-draft"),
-      body: t("plugin-builder.studio.delete-confirm", { title: draftLabel(draft) }),
-      confirmLabel: t("plugin-builder.studio.delete-draft"),
-      tone: "danger",
-    });
-    if (!ok || !sameDraft()) return;
-    await call<StudioDraftDeleteResult>("plugin_builder.drafts.delete", { build_uuid: draft.build_uuid });
-    state.previewReady.delete(draft.build_uuid);
-    if (sameDraft()) { clearPreview(); setFeedback(""); }
-    await refreshDrafts();
-  });
-
-  if (installSlot) {
-    bindSelected(installBtn, async ({ draft, atSelection, sameDraft }) => {
-      let packaged: StudioPackageResult;
-      try {
-        packaged = await call<StudioPackageResult>("plugin_builder.package", { build_uuid: draft.build_uuid });
-      } catch (error) {
-        if (isAborted(error)) return;
-        const code = (error as { code?: string })?.code;
-        showActionError(error, atSelection, code === "plugin_builder.package_unbuilt" ? t("plugin-builder.studio.package-unbuilt") : t("plugin-builder.studio.install-failed"));
-        return;
-      }
-      if (!sameDraft()) return;
-      // Advisories never block the person's install decision (Decision 70 & 3b plan).
-      if (!packaged.build_ok) setFeedback(t("plugin-builder.studio.package-build-warning"), "warn");
-      const outcome = await host.packageInstall(installSlot, { bundle: packaged.bundle });
-      if (host.scope.signal.aborted) return;
-      if (outcome.status === "installed") {
-        if (sameDraft()) setFeedback(t("plugin-builder.studio.install-done"), "info");
-        host.showToast(t("plugin-builder.studio.install-done"));
-      } else if (outcome.status === "cancelled") {
-        if (sameDraft()) setFeedback(t("plugin-builder.studio.install-cancelled"), "info");
-      } else {
-        showActionError(outcome, atSelection, t("plugin-builder.studio.install-failed"));
-      }
-    });
+  // ── drawing ──
+  const roundsOf = ({ following, facts }: Open): AgentRunView[] => { const latest = latestRound(facts!, following.live); return [...following.ended, ...(latest ? [latest] : [])]; };
+  function wordsNow(one: Open, stage: StudioStage): string {
+    const facts = one.facts!, doing = doingNow(one.following.board);
+    if (doing) return doing;
+    return t(stage === "talk" ? "plugin-builder.page.now.reading" : stage === "pick" ? "plugin-builder.page.now.planning" : facts.installed ? "plugin-builder.page.now.improving" : "plugin-builder.page.now.making");
   }
-}
+  /** Why the last round is not going on, where that is not simply its end. */
+  function stoppedWhy(one: Open): string | null {
+    const latest = latestRound(one.facts!, one.following.live);
+    if (asked(one.facts!, one.following.live).length) return null;
+    if (one.facts!.session?.recovery) return t("plugin-builder.page.stopped.cut-off");
+    if (!latest || !agentRoundOver(latest) || latest.phase === "completed") return null;
+    return latest.phase === "failed" ? latest.stop_reason || t("plugin-builder.page.stopped.failed") : t("plugin-builder.page.stopped.by-you");
+  }
+  function paint(one: Open): void {
+    const facts = one.facts;
+    if (!facts || !isOpen(one)) return;
+    const { live } = one.following, stage = stageOf(facts, live), busy = working(facts, live), beside = one.tool.has(stage, facts), waits = asked(facts, live).length > 0;
+    parts.title.textContent = facts.draft.title;
+    parts.work.dataset.stage = stage;
+    parts.work.toggleAttribute("data-beside", beside || one.code !== null);
+    const following = parts.talk.scrollHeight - parts.talk.scrollTop - parts.talk.clientHeight < 80, turned = one.shown !== stage;
+    one.shown = stage;
+    paintThread(parts.thread, roundsOf(one));
+    paintReading(parts.panel, panelView(facts, { stage, working: busy && !waits, now: wordsNow(one, stage), picking: one.picking, drawing: one.drawing, busy: one.busy, stopped: stoppedWhy(one) }));
+    drawSketches(parts.panel, facts.plan.plan);
+    one.questions.show(one.id, asked(facts, live).filter(question => !unread(question)));
+    // What the person said last stays in sight over a new screen; the end is followed only while it is all that changes.
+    if (turned || following) parts.talk.scrollTop = Math.min(parts.talk.scrollHeight - parts.talk.clientHeight, Math.max(0, parts.panel.offsetTop - parts.talk.offsetTop - 96));
+    if (one.code) paintReading(parts.tool.querySelector<HTMLElement>("[data-code]")!, codeView(one.code.files, one.code.path, one.code.text));
+    else if (beside) void one.tool.show(facts, stage, one.qa).catch(error => { if (isOpen(one)) failed(error, t("plugin-builder.page.tool.cannot-show")); });
+    composer?.setRunning(live !== null && !agentRoundOver(live));
+  }
 
-/**
- * Interactive client for the Plugin Studio stage (3b package install + sandbox preview).
- * Every capability goes through `host.invokeAction` (system.plugin-studio) and installing
- * hands the standard `PluginPackageBundle` to the shell's real install sheet (`host.packageInstall`).
- */
-function studioClient(host: StudioHost): void {
-  const dom = queryStudioDom(host.root);
-  if (!dom) return;
-
-  const failureToast = createFailureToast(dom.shell, host.scope);
-  const state: StudioState = {
-    drafts: [], selectedId: null, selectionSeq: 0, refreshSeq: 0,
-    previewGeneration: 0, previewReady: new Set(), hasLoaded: false, loadError: null, busy: false,
-  };
-  const selected = () => state.drafts.find(item => item.build_uuid === state.selectedId);
-  const render = () => renderDraftRows(dom, state, {
-    select: id => {
-      if (state.selectedId === id) return;
-      state.selectedId = id;
-      state.selectionSeq += 1;
-      ops.setFeedback("");
-      ops.clearPreview();
-      render();
-    },
-    retry: () => void loadDrafts(),
-  });
-  const ops: StudioOps = {
-    call: (capabilityId, input) => host.invokeAction({ provider_id: STUDIO_PROVIDER, capability_id: capabilityId }, input),
-    isAborted: error => host.scope.signal.aborted || isAbort(error),
-    setFeedback(text, tone = "info") {
-      if (!dom.feedbackEl) return;
-      dom.feedbackEl.hidden = !text;
-      dom.feedbackEl.textContent = text;
-      if (text) dom.feedbackEl.dataset.tone = tone;
-      else delete dom.feedbackEl.dataset.tone;
-    },
-    showActionError(error, forSelection, fallback = t("plugin-builder.studio.action-failed"), steps) {
-      if (!selected() || !dom.feedbackEl || (forSelection !== undefined && state.selectionSeq !== forSelection)) {
-        failureToast(error, fallback, steps);
-        return;
-      }
-      dom.feedbackEl.hidden = false;
-      dom.feedbackEl.dataset.tone = "warn";
-      molisWorkRequest.show(dom.feedbackEl, error, fallback, steps);
-    },
-    clearPreview() {
-      state.previewGeneration++;
-      if (dom.openPreviewLink) {
-        dom.openPreviewLink.hidden = true;
-        dom.openPreviewLink.removeAttribute("href");
-        delete dom.openPreviewLink.dataset.previewUrl;
-        delete dom.openPreviewLink.dataset.clientUrl;
-      }
-      if (dom.previewBody) dom.previewBody.textContent = t("plugin-builder.studio.preview-empty");
-      if (dom.previewActions) { dom.previewActions.hidden = true; dom.previewActions.replaceChildren(); }
-      if (dom.previewOutput) { dom.previewOutput.hidden = true; dom.previewOutput.textContent = ""; }
-    },
-    async refreshDrafts(preferId) {
-      const seq = ++state.refreshSeq;
-      const listed = await ops.call<StudioDraftsListResult>("plugin_builder.drafts.list", {});
-      if (host.scope.signal.aborted || seq !== state.refreshSeq) return;
-      state.hasLoaded = true;
-      state.loadError = null;
-      state.drafts = draftRows(listed.drafts);
-      const nextSelected = preferId && state.drafts.some(item => item.build_uuid === preferId)
-        ? preferId
-        : state.selectedId && state.drafts.some(item => item.build_uuid === state.selectedId)
-          ? state.selectedId
-          : state.drafts[0]?.build_uuid ?? null;
-      if (nextSelected !== state.selectedId) {
-        state.selectedId = nextSelected;
-        state.selectionSeq += 1;
-        ops.clearPreview();
-      }
-      render();
-    },
-    async withBusy(work, forSelection) {
-      if (state.busy) return;
-      state.busy = true;
-      syncButtons(dom, state, selected());
-      try {
-        await work();
-      } catch (error) {
-        if (!ops.isAborted(error)) ops.showActionError(error, forSelection);
-      } finally {
-        state.busy = false;
-        syncButtons(dom, state, selected());
-      }
-    },
-    runForSelected(work) {
-      const draft = selected();
-      if (!draft) return;
-      const atSelection = state.selectionSeq;
-      const sameDraft = () => !host.scope.signal.aborted && state.selectedId === draft.build_uuid && state.selectionSeq === atSelection;
-      void ops.withBusy(() => work({ draft, atSelection, sameDraft }), atSelection);
-    },
-    bindSelected(button, work) {
-      if (button) host.scope.listen(button, "click", () => ops.runForSelected(work));
-    },
-  };
-
-  async function loadDrafts(preferId?: string): Promise<void> {
-    const seq = state.refreshSeq + 1;
+  // ── saying something ──
+  async function handOver(build_uuid: string, files: readonly File[]): Promise<MaterialRef[]> {
+    return Promise.all(files.map(async file => {
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      let binary = "";
+      for (let at = 0; at < bytes.length; at += 32768) binary += String.fromCharCode(...bytes.subarray(at, at + 32768));
+      return (await call<{ attachment: { ref: MaterialRef } }>("files.attach", { build_uuid, file_name: file.name, data_base64: btoa(binary) })).attachment.ref;
+    }));
+  }
+  async function say(build_uuid: string, text: string, files: readonly File[], request_id: string): Promise<void> {
+    const attachments = await handOver(build_uuid, files);
+    await call("session.send", { build_uuid, text, request_id, ...(attachments.length ? { attachments } : {}) });
+  }
+  /** Whether words whose answer was lost arrived: they are in the conversation under the name they were sent by, or they did not. */
+  async function arrived(build_uuid: string, request_id: string): Promise<"sent" | "not-sent" | "unknown"> {
     try {
-      await ops.refreshDrafts(preferId);
+      const { session } = await call<{ session: AgentSessionView | null }>("session.get", { build_uuid }), latest = session?.latest_run;
+      return latest && (latest.original_input?.ref.input_id === request_id || latest.turns.some(turn => turn.steer?.key === request_id)) ? "sent" : "not-sent";
+    } catch { return "unknown"; }
+  }
+  async function submit({ text, materials, request_id }: ComposerSubmission): Promise<ComposerOutcome> {
+    const refs = materials.flatMap(one => one.kind === "attachment" ? [one.ref] : []), files = refs.flatMap(ref => brought.get(ref) ?? []);
+    let build_uuid = open?.id ?? begun;
+    try {
+      if (build_uuid === null) {
+        begun = build_uuid = (await call<{ draft: StudioDraft }>("drafts.create", { title: cutWithEllipsis(text.trim().split("\n", 1)[0]!, 40) })).draft.build_uuid;
+      }
+      await say(build_uuid, text, files, request_id);
     } catch (error) {
-      if (ops.isAborted(error) || seq !== state.refreshSeq) return;
-      state.loadError = error ?? {};
-      if (!state.hasLoaded) render();
-      else ops.showActionError(error, undefined, t("plugin-builder.studio.load-failed"), { retry: () => void loadDrafts(preferId) });
+      const { status, message } = (error ?? {}) as { status?: unknown; message?: unknown };
+      if (build_uuid === null || typeof status === "number" && status >= 400 && status < 500) return { state: "failed", message: typeof message === "string" && message ? message : t("plugin-builder.page.failed.send") };
+      const sent = build_uuid;
+      return { state: "unknown", check: async () => { const found = await arrived(sent, request_id); if (found === "sent") went(sent, refs, text); return found; } };
+    }
+    went(build_uuid, refs, text);
+    return { state: "sent" };
+  }
+  function went(build_uuid: string, refs: readonly string[], said: string): void {
+    for (const ref of refs) brought.delete(ref);
+    begun = null;
+    // The box settles this send first: another draft's box takes its place only after that.
+    if (open?.id === build_uuid) void refresh(); else setTimeout(() => { if (!signal.aborted) void openDraft(build_uuid, said); }, 0);
+  }
+  function mountComposer(): void {
+    const { labels: words } = agentConversationWords(), one = open;
+    const labels = { ...words, input: t(one ? "plugin-builder.page.input.more" : "plugin-builder.page.input.start") };
+    parts.composer.innerHTML = renderComposer({ kind: "ai", labels, placeholder: labels.input, add: true });
+    composer = window.molisComposer?.(parts.composer, {
+      kind: "ai", entry: "studio", labels, sources: false, draft: { adapter: keptWords(one?.id ?? "start") },
+      receiver: () => ({ label: t("plugin-builder.page.receiver"), icon: "wand" }),
+      delivery: () => ({ "next-boundary": { available: true }, interrupt: { available: false, reason: labels.unsupported }, "after-run": { available: false, reason: labels.unsupported } }),
+      attachments: {
+        upload: async file => { const ref = crypto.randomUUID(); brought.set(ref, file); return { state: "attached", ref, title: file.name }; },
+        release: ref => { brought.delete(ref); },
+      },
+      ...(one ? { stop: () => stop(one) } : {}),
+      submit,
+    });
+  }
+  /** What is being written, kept for each draft on this computer until it is sent. */
+  const keptWords = (id: string) => ({
+    read: async () => written = await host.drafts.read(`studio-say:${id}`) ?? "",
+    write: (text: string) => { written = text; return host.drafts.write(`studio-say:${id}`, text || null); },
+  });
+  /** An example goes into an empty box, or in the place of another example; beside words of the person's own it is added. */
+  async function useExample(index: number): Promise<void> {
+    const words = exampleWords(index);
+    if (written.trim() && !EXAMPLE_INDEXES.some(one => exampleWords(one) === written.trim())) composer?.insert(words);
+    else { await keptWords("start").write(words); mountComposer(); }
+    await composer?.ready();
+    composer?.focus();
+  }
+  async function stop(one: Open): Promise<void> {
+    const facts = one.facts, latest = facts && latestRound(facts, one.following.live);
+    if (!latest) return;
+    await call("session.control", { build_uuid: one.id, run_id: latest.ref.run_id, control: { kind: agentRoundOver(latest) ? "stop-waiting" : "stop" } });
+    await refresh();
+  }
+  async function answer(one: Open, question: AskedQuestion, given: { readonly text?: string; readonly answers?: unknown }): Promise<string | null> {
+    const latest = latestRound(one.facts!, one.following.live), { pending_id, pending_revision, part, parked } = question;
+    if (!latest) return t("plugin-builder.page.failed.send");
+    const asks = { pending_id, ...(pending_revision === undefined ? {} : { pending_revision }), ...(part ? { subagent_id: part.subagent_id } : {}) };
+    const control = (more: Record<string, unknown>) => call("session.control", { build_uuid: one.id, run_id: latest.ref.run_id, control: more });
+    try {
+      await control({ kind: "answer", ...asks, ...given });
+      // Kept while the Home was closed: the round that asked has ended, and the next one takes the answer.
+      if (parked) await control({ kind: "take-up", pending_id });
+      await refresh();
+      return null;
+    } catch (error) { return error instanceof Error && error.message ? error.message : t("plugin-builder.page.failed.send"); }
+  }
+
+  // ── moving between drafts ──
+  function leave(): void {
+    clearTimeout(timer);
+    if (!open) return;
+    open.life.abort(); open.following.close(); open.questions.clear(); open.tool.close();
+    parts.thread.replaceChildren(); parts.panel.replaceChildren();
+    open = null;
+  }
+  async function openDraft(id: string, said?: string): Promise<void> {
+    leave();
+    show("work");
+    // What was just said stands there at once; the draft's own record of it takes its place as soon as it is read.
+    parts.title.textContent = drafts.find(one => one.build_uuid === id)?.title ?? "";
+    parts.work.dataset.stage = "talk";
+    side("talk");
+    parts.work.removeAttribute("data-beside");
+    if (said !== undefined) { parts.thread.innerHTML = saidView(said); parts.panel.innerHTML = openingView(); }
+    const life = new AbortController();
+    const one: Open = { id, life, facts: null, picking: { later: new Set(), rules: {} }, drawing: false, busy: null, code: null, shown: null, qa: null, usesFor: "",
+      tool: toolPane(host, call, parts.tool), questions: questionCards(host, parts.questions, (question, given) => answer(one, question, given)),
+      following: followConversation(host, call, id, what => { if (!isOpen(one)) return; if (what === "over" || one.facts && asked(one.facts, one.following.live).some(unread)) void refresh(); else host.scope.frame(() => paint(one)); }) };
+    open = one;
+    void host.drafts.write(OPEN, id).catch(() => { /* Only which draft to open here next time. */ });
+    await refresh();
+    if (!isOpen(one)) return;
+    if (!one.facts) { await openStart(); return; }
+    mountComposer();
+  }
+  async function openStart(): Promise<void> {
+    leave();
+    show("start");
+    void host.drafts.write(OPEN, null).catch(() => { /* As above. */ });
+    paintReading(parts.start, startView(drafts, false));
+    mountComposer();
+    try {
+      drafts = (await call<{ drafts: readonly StudioDraft[] }>("drafts.list", {})).drafts;
+      if (!open && !signal.aborted) paintReading(parts.start, startView(drafts, false));
+    } catch (error) {
+      if (open || signal.aborted || isAbort(error)) return;
+      paintReading(parts.start, startView([], true));
+      const place = parts.start.querySelector<HTMLElement>("[data-load-failed]");
+      if (place) molisWorkRequest.show(place, error, t("plugin-builder.page.failed.read"), { retry: () => void openStart() });
     }
   }
 
-  bindStudioActions(dom, host, state, ops);
-  void loadDrafts();
+  // ── what the person presses ──
+  /** One thing at a time on a draft; its button says so while it is done. */
+  async function doing(one: Open, name: string, work: () => Promise<void>): Promise<void> {
+    if (one.busy) return;
+    one.busy = name;
+    paint(one);
+    try { await work(); }
+    catch (error) { if (isOpen(one) && !isAbort(error)) failed(error, t("plugin-builder.page.failed.act")); }
+    finally { one.busy = null; if (isOpen(one)) { paint(one); await refresh(); } }
+  }
+  async function sheet(one: Open, target: Parameters<StudioHost["packageInstall"]>[1]): Promise<boolean> {
+    one.busy = "sheet";
+    paint(one);
+    const place = document.createElement("div");
+    place.className = "as-sheet";
+    parts.panel.querySelector("[data-sheet]")!.append(place);
+    // The sheet can only be agreed to while all of it is in sight, and its height is known once it is drawn.
+    const seen = new ResizeObserver(() => { place.scrollIntoView({ block: "nearest" }); });
+    seen.observe(place);
+    try { return (await host.packageInstall(place, target, { signal: one.life.signal })).status === "installed"; }
+    finally { seen.disconnect(); place.remove(); }
+  }
+  const begin = (one: Open, option: string) => doing(one, "begin", async () => {
+    const { later, rules } = one.picking, title = one.facts!.plan.plan!.options.find(({ id }) => id === option)!.title;
+    await call("plan.choose", { build_uuid: one.id, option, ...(later.size ? { later: [...later] } : {}), ...(Object.keys(rules).length ? { rules } : {}) });
+    await say(one.id, t("plugin-builder.page.pick.said", { way: title }), [], crypto.randomUUID());
+    one.picking = { later: new Set(), rules: {} };
+  });
+  /** The sheet for the latest build that worked: it starts the trial, goes on with it, or replaces what the person uses for good. */
+  const install = (one: Open, name: string, trial: boolean) => doing(one, name, async () => {
+    const { bundle } = await call<{ bundle: unknown }>("package", { build_uuid: one.id });
+    if (await sheet(one, { bundle, ...(trial ? { trial: { ref: one.id } } : {}) })) await call("tables.move", { build_uuid: one.id });
+  });
+  function draw(one: Open): void {
+    one.drawing = true;
+    paint(one);
+    drawingPad(parts.panel.querySelector<HTMLElement>("[data-pad]")!, one.life.signal, async picture => {
+      try { if (picture) await say(one.id, t("plugin-builder.page.draw.said"), [picture], crypto.randomUUID()); }
+      catch (error) { failed(error, t("plugin-builder.page.failed.send")); return; }
+      if (!isOpen(one)) return;
+      one.drawing = false;
+      parts.panel.querySelector("[data-pad]")!.replaceChildren();
+      await refresh();
+    });
+  }
+  async function readCode(one: Open, path?: string): Promise<void> {
+    const found = await call<{ files: readonly StudioDraftFile[]; text?: string }>("files.read", { build_uuid: one.id, ...(path ? { path } : {}) });
+    if (!isOpen(one)) return;
+    if (!one.code) one.tool.lend(t("plugin-builder.page.code"), press("tool", t("plugin-builder.page.code.back"), { icon: "back" })).dataset.code = "";
+    one.code = { files: found.files, path: path ?? null, text: found.text ?? null };
+    if (!path && found.files.length) return readCode(one, found.files.find(file => file.path === "src/index.ts")?.path ?? found.files[0]!.path);
+    paint(one);
+  }
+  /** Where there is room for one of the two, which one shows. */
+  function side(which: string): void {
+    parts.work.dataset.side = which;
+    for (const one of parts.work.querySelectorAll<HTMLElement>('[data-act="side"]')) one.setAttribute("aria-pressed", String(one.dataset.value === which));
+  }
+  const settings = settingsPage(parts.settings, call, signal, failed, () => { if (open) show("work"); else void openStart(); });
+
+  const presses: Record<string, (value: string, one: Open) => unknown> = {
+    pick: (value, one) => { const { pages, rules } = one.facts!.plan.plan!; if (pages.length < 2 && !rules.length) return begin(one, value); one.picking.option = value; paint(one); },
+    later: (value, one) => { const { later } = one.picking; if (!later.delete(value)) later.add(value); paint(one); },
+    word: (value, one) => { if (one.picking.word === value) delete one.picking.word; else one.picking.word = value; paint(one); },
+    "word-pick": (value, one) => { const [id, index] = value.split(" ") as [string, string]; one.picking.rules[id] = one.facts!.plan.plan!.rules.find(rule => rule.id === id)!.choices[Number(index)]!; delete one.picking.word; paint(one); },
+    begin: (_value, one) => one.picking.option && begin(one, one.picking.option),
+    draw: (_value, one) => draw(one),
+    picture: () => { parts.files.click(); },
+    "go-on": (_value, one) => doing(one, "go-on", async () => { await call("session.continue", { build_uuid: one.id }); }),
+    try: (_value, one) => install(one, "try", true),
+    swap: (_value, one) => install(one, "swap", one.facts!.installed!.trial),
+    keep: (_value, one) => doing(one, "keep", async () => { await sheet(one, { keep: one.facts!.draft.plugin_uuid }); }),
+    seen: (value, one) => { const [requirement_id, result] = value.split(" "); return doing(one, "seen", async () => { await call("qa.person", { build_uuid: one.id, requirement_id, result }); }); },
+    "back-to": (version, one) => doing(one, "back-to", async () => {
+      if (await host.confirm({ title: t("plugin-builder.page.back-to.title"), body: t("plugin-builder.page.back-to.note"), confirmLabel: t("plugin-builder.page.details.back-to") })) await call("builds.restore", { build_uuid: one.id, version });
+    }),
+    code: (_value, one) => { side("tool"); return readCode(one); },
+    file: (path, one) => readCode(one, path),
+    tool: (_value, one) => { one.code = null; one.tool.again(); paint(one); },
+    "tool-again": (_value, one) => { one.tool.again(); paint(one); },
+    "open-plugin": (_value, one) => { host.openPlugin(one.facts!.draft.plugin_uuid); },
+    delete: (_value, one) => doing(one, "delete", async () => {
+      const { draft, installed } = one.facts!;
+      if (!await host.confirm({ title: t("plugin-builder.page.delete"), body: t(installed ? "plugin-builder.page.delete.note-installed" : "plugin-builder.page.delete.note", { title: draft.title }), confirmLabel: t("plugin-builder.page.delete"), tone: "danger" })) return;
+      await call("drafts.delete", { build_uuid: one.id });
+      await openStart();
+    }),
+  };
+  root.addEventListener("click", event => {
+    const button = (event.target as Element).closest<HTMLElement>("[data-act]"), { act, value = "" } = button?.dataset ?? {};
+    if (!button || !act || button.matches(":disabled")) return;
+    if (act === "example") { void useExample(Number(value)).catch(error => { failed(error, t("plugin-builder.page.failed.act")); }); return; }
+    if (act === "open") { void openDraft(value); return; }
+    if (act === "home") { void openStart(); return; }
+    if (act === "settings") { show("settings"); void settings.open(); return; }
+    if (act === "side") { side(value); return; }
+    if (open?.facts && Object.hasOwn(presses, act)) void Promise.resolve(presses[act]!(value, open)).catch(error => { failed(error, t("plugin-builder.page.failed.act")); });
+  }, { signal });
+  parts.files.addEventListener("change", () => { composer?.attach([...parts.files.files ?? []]); parts.files.value = ""; composer?.focus(); }, { signal });
+  host.scope.own(host.onRefresh(() => refresh()));
+  host.scope.whenVisible(() => { void refresh(); return () => { clearTimeout(timer); }; });
+  host.scope.own(leave);
+
+  void host.drafts.read(OPEN).catch(() => null).then(async id => {
+    if (signal.aborted) return;
+    if (!id) return openStart();
+    // Deleted meanwhile, elsewhere: the start says what there is.
+    drafts = (await call<{ drafts: readonly StudioDraft[] }>("drafts.list", {}).catch(() => ({ drafts: [] }))).drafts;
+    if (drafts.some(({ build_uuid }) => build_uuid === id)) await openDraft(id); else await openStart();
+  });
 }
 
 /** The bundle's entry: runs inside `(host) => { ... }` wrapped by esbuild banner/footer. */
 declare const host: StudioHost;
-studioClient(host);
+studioPage(host);

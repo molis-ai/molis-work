@@ -216,7 +216,7 @@ test("SLIM-17 without the Home's Agent service the Studio says so instead of fai
     await assert.rejects(service.invoke(person, { provider_id: PLUGIN_STUDIO_PROVIDER_ID, capability_id: "plugin_builder.session.send" },
       { build_uuid: draft.build_uuid, text: "hi" }), (error: { code?: string }) => error.code === "plugin_builder.agent_unavailable");
     const read = await service.invoke(person, { provider_id: PLUGIN_STUDIO_PROVIDER_ID, capability_id: "plugin_builder.session.get" }, { build_uuid: draft.build_uuid });
-    assert.deepEqual(read, { session: null });
+    assert.deepEqual(read, { session: null, waits: null });
   } finally { rmSync(home, { recursive: true, force: true }); }
 });
 

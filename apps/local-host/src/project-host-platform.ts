@@ -12,6 +12,7 @@ import {
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { refuseCall, type CallReports } from "@molis-ai/molis-work-kernel";
+import { pluginInteraction } from "./plugin-agent-service.js";
 import { pluginStudioActionProvider } from "@molis-ai/molis-work-plugin-studio";
 import { accountActionProvider } from "@molis-ai/molis-work-service-account";
 import { resolveHostProjectReference } from "./acceptance-http.js";
@@ -61,7 +62,8 @@ import { pluginContextSettingsProvider } from "./plugin-context-settings-http.js
 import { personalAccessSettingsProvider } from "./personal-access-http.js";
 import { voiceInputProvider, voiceSettingsProvider } from "./voice/voice-http.js";
 import { pluginDataActionProvider } from "./plugin-data-export.js";
-import { pluginInstallProviderFor } from "./plugin-install-composition.js";
+import { pluginInstallProviderFor, pluginTrialRenewalOf } from "./plugin-install-composition.js";
+import { pluginStudioTrials } from "./plugin-studio/trials.js";
 import { ownerFilesRoot } from "./plugin-owner-files.js";
 import { pluginPagesFor } from "./plugin-page-authority.js";
 import { settledPluginRefresh } from "./plugin-route-operations.js";
@@ -214,7 +216,7 @@ export function buildHostPlatformProviders(parts: {
     stateMachineRegistryProvider(home ? { homeDirectory: home, resolveProject } : undefined),
   ];
   if (home) {
-    const studioAttachments = pluginStudioAttachments(home), studioCatalog = pluginStudioCatalog({ home, host: localHost, permissions: () => localHost.permissions?.service, personalSpace: () => resolveProject(PERSONAL_SPACE_PROJECT_ID) });
+    const studioTrials = pluginStudioTrials(home, () => pluginTrialRenewalOf(localHost)), studioAttachments = pluginStudioAttachments(home), studioCatalog = pluginStudioCatalog({ home, host: localHost, permissions: () => localHost.permissions?.service, personalSpace: () => resolveProject(PERSONAL_SPACE_PROJECT_ID) });
     platform.push(
       acceptanceProvider(callerClient, localHost, resolveProject),
       lettersProvider(home, localHost, callerClient, resolveProject),
@@ -223,7 +225,7 @@ export function buildHostPlatformProviders(parts: {
       modelSettingsProvider(home),
       syncStatusActionsProvider(home),
       pluginStudioActionProvider(home, () => ownerFilesRoot(home, PERSONAL_SPACE_PROJECT_ID), { agent: () => pluginStudioRoundsFor(localHost), browser: () => pluginStudioQaBrowserFor(home), sandbox: () => pluginStudioSandboxFor(home),
-        catalog: () => studioCatalog, attachments: () => studioAttachments,
+        catalog: () => studioCatalog, attachments: () => studioAttachments, questions: () => pluginInteraction, trials: () => studioTrials,
         // As the person, in their own space, for what only the person asks of the Studio (`plugin_builder.tables.move`).
         installed: () => ({ call: async (caller, plugin, capability_id, input) => {
           const reference = await resolveProject(PERSONAL_SPACE_PROJECT_ID);

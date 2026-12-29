@@ -1,6 +1,8 @@
 import { readFileSync } from "node:fs";
 import type { PromptDefinition } from "@molis-ai/molis-work-contracts/platform/model-prompts";
-import type { AgentRunControl, AgentSessionView } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { AgentCollaborationSessionView } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
+import type { AgentRunControl, AgentRunView, AgentSessionView } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { AgentAnswerControl } from "@molis-ai/molis-work-contracts/services/agent-interaction";
 import type { StudioRoundFile } from "./attachments.js";
 import { type EffectiveStudioSettings, renderStudioStandardsPrompt } from "./settings.js";
 import { PLUGIN_STUDIO_BASE_PROMPT_ID, PLUGIN_STUDIO_ROLE_ID, PLUGIN_STUDIO_STANDARDS_PROMPT_ID, STUDIO_MEMBERS } from "./team.js";
@@ -16,6 +18,7 @@ export { BUILDER_PLUGIN_ID as PLUGIN_STUDIO_AGENT_OWNER } from "./manifest.js";
 export const PLUGIN_STUDIO_INSTALL_ID = "plugin-studio";
 /** The one a draft's conversations are owned under, so that what one draft's team hands out, waits for or may do is never another's. */
 export const studioDraftInstallId = (buildUuid: string): string => `${PLUGIN_STUDIO_INSTALL_ID}:${buildUuid}`;
+export const isStudioDraftInstallId = (installId: string): boolean => installId.startsWith(`${PLUGIN_STUDIO_INSTALL_ID}:`);
 
 const PROMPT_TITLES: Readonly<Record<string, string>> = {
   "plugin-studio-standards": "plugin-builder.agent-prompt.plugin-studio-standards.title",
@@ -62,6 +65,16 @@ export interface StudioAgentPort {
    */
   resume(draft: StudioDraftWork, session_id: string, call: StudioCall): Promise<{ session_id: string; run_id: string | null }>;
   read(sessionId: string): Promise<AgentSessionView>;
+  /** One round of the conversation, whole. */
+  round(run: StudioStarted): Promise<AgentRunView>;
+  /** What the conversation waits for between its rounds, and what its members ask that is the person's to answer; null when nothing. */
+  waits(buildUuid: string, sessionId: string): Promise<AgentCollaborationSessionView | null>;
+  /** The person's stop between rounds: the conversation goes on by itself no more once what it waits for is over. */
+  stopWaiting(buildUuid: string, sessionId: string, call: Pick<StudioCall, "beforeEffect" | "signal">): Promise<void>;
+  /** The person's answer to a member, brought by the round that handed the part out; false when the question is closed. */
+  answerMember(draft: StudioDraftWork, sessionId: string, subagentId: string, answer: AgentAnswerControl, call: StudioCall): Promise<boolean>;
+  /** Goes on with an answer that was kept over a restart: the round that asked has ended, so the next one takes it. */
+  takeUp(draft: StudioDraftWork, run: StudioStarted, pendingId: string, call: StudioCall): Promise<void>;
   control(run: { session_id: string; run_id: string }, control: AgentRunControl, call?: Pick<StudioCall, "beforeEffect" | "signal">): Promise<void>;
   /** Which round the action that runs now was called in: the Host's own record of the call, never a session the caller names. */
   speaker(): StudioSpeaker | undefined;
@@ -86,12 +99,16 @@ export interface StudioCall {
   readonly call_id?: string;
   readonly beforeEffect?: () => Promise<void>;
   readonly signal?: AbortSignal;
+  /** Called each time the work this is for has come to its own end: not while it goes on by itself, nor when the person stopped it or it broke off. */
+  readonly finished?: () => void;
 }
 
 export interface StudioRound extends StudioCall {
   readonly draft: StudioDraftWork;
   readonly session_id: string | null;
   readonly task: string;
+  /** The page's own name for this message: how it finds out whether one whose answer was lost arrived. */
+  readonly request_id?: string;
   /** The message is the person's own, not one a workflow or an outside tool sends for them. */
   readonly person: boolean;
   /** What the person handed over with it. */

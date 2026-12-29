@@ -10,93 +10,126 @@ import { BUILDER_PLUGIN_ID, BUILDER_UI_ID } from "./manifest.js";
 export const AGENT_STUDIO_CLIENT_FACTORY_SCRIPT = readFileSync(new URL("./studio-client.js", import.meta.url), "utf8").trim();
 
 /**
- * Plugin Studio stage stylesheet (3b package install + sandbox preview).
- * Uses only semantic workbench CSS tokens, on-scale type sizes (12/13/15px), and container queries.
+ * The Studio's page: one column to talk in, and the tool beside it once there is one. Only the workbench's own tokens, and what is laid out
+ * follows the pane's width, not the window's. The seven named motions each stand for something that is really happening: `as-shimmer` not made
+ * yet, `as-arrive` a step or a way is there, `as-wiring` it is being tried by QA, `as-wired` the trying is over, `as-click` a press on a way,
+ * `as-pop` one more thing is connected, `as-rise` it does something else now.
  */
 export const AGENT_STUDIO_STYLES = String.raw`
 .pb-surface:has(> .as-shell){padding:0!important;min-height:0;overflow:hidden}
-.as-shell{display:grid;grid-template-columns:260px minmax(0,1fr);height:100%;min-height:0;background:var(--paper);color:var(--ink);font:13px/1.6 var(--font)}
-.as-rail{display:flex;flex-direction:column;gap:10px;min-height:0;padding:14px;overflow:auto}
-.as-rail-head{display:flex;align-items:center;justify-content:space-between;gap:8px}
-.as-rail-title{margin:0;font-size:13px;font-weight:600;color:var(--ink)}
-.as-new-form{display:flex;gap:6px;align-items:center}
-.as-new-input{flex:1 1 auto;min-width:0}
-.as-draft-list{display:flex;flex-direction:column;gap:4px;min-height:0}
-.as-draft-row{display:flex;flex-direction:column;align-items:flex-start;gap:2px;width:100%;padding:8px 10px;border:1px solid transparent;border-radius:var(--r-card,8px);background:transparent;color:var(--ink);font:inherit;text-align:start;cursor:pointer}
-.as-draft-row:hover{background:var(--nav-hover)}
-.as-draft-row[aria-current="true"]{background:var(--nav-active)}
-.as-draft-name{font-size:13px;font-weight:500;color:var(--ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%}
-.as-main{display:flex;flex-direction:column;min-width:0;min-height:0;padding:18px 20px;background:var(--page,var(--paper));overflow:auto}
-.as-empty{max-width:520px;margin:10vh auto 0;padding:0 16px;text-align:center;color:var(--muted);font-size:13px}
-.as-detail{display:flex;flex-direction:column;gap:14px;min-width:0}
-.as-detail-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;padding-bottom:12px;border-bottom:1px solid var(--line)}
-.as-detail-meta{display:flex;flex-direction:column;gap:2px;min-width:0}
-.as-detail-title{margin:0;font-size:17px;font-weight:600;color:var(--ink)}
-.as-detail-id{font-size:12px;color:var(--muted);overflow-wrap:anywhere}
-.as-extra>summary{width:fit-content;cursor:pointer;color:var(--ink-soft);font-size:13px}
-.as-extra .as-actions{margin-top:8px}
-.as-actions{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
-.as-feedback{padding:10px 12px;border:1px solid var(--line);border-radius:var(--r-card,8px);background:var(--paper);color:var(--ink);font-size:13px}
-.as-feedback[data-tone="warn"]{border-color:var(--amber);background:var(--amber-soft)}
-.as-install-slot{min-height:0;width:100%;max-width:720px}
-.as-preview-card{display:flex;flex-direction:column;gap:10px;padding:14px;border:1px solid var(--line);border-radius:var(--r-card,8px);background:var(--paper)}
-.as-preview-head{display:flex;align-items:center;justify-content:space-between;gap:8px}
-.as-preview-title{margin:0;font-size:15px;font-weight:600;color:var(--ink)}
-.as-preview-body{font-size:13px;color:var(--muted)}
-.as-preview-actions{display:flex;flex-wrap:wrap;gap:6px}
-.as-preview-output{margin:0;padding:10px;border:1px solid var(--line);border-radius:var(--r-tag,6px);background:var(--rail);color:var(--ink);font-size:12px;overflow:auto;max-height:220px;white-space:pre-wrap;word-break:break-word}
-/* Batch 114 Slot #5: preserved Plugin Studio motion keyframes (113.md K-line forward slot #5). */
+.as-shell{position:relative;container:studio/inline-size;height:100%;min-height:0;color:var(--ink);font:14px/1.65 var(--font)}
+.as-shell [hidden]{display:none!important}
+.as-shell :is(h1,h2,h3,p,ul){margin:0;padding:0}.as-shell ul{list-style:none}
+.as-shell>*{height:100%;min-height:0}
+.as-view{overflow:auto;scrollbar-gutter:stable}
+.as-start,.as-settings{display:flex;flex-direction:column;box-sizing:border-box;width:min(100%,680px);min-height:100%;margin:0 auto;padding:32px 24px calc(24px + var(--mw-bar-over,0px));gap:14px}
+.as-start{justify-content:flex-end}
+.as-start h1{font-size:32px;font-weight:640;line-height:1.3;letter-spacing:-.02em;text-wrap:balance}
+.as-note{color:var(--muted);font-size:14px;text-wrap:pretty}
+.as-pairs{display:flex;flex-direction:column;margin:10px -12px}
+.as-pair{display:grid;grid-template-columns:minmax(0,1fr) 18px minmax(0,1fr);gap:0 12px;align-items:center;padding:8px 0;font-size:15px;line-height:1.55;text-align:start}
+button.as-pair{padding:12px;border:0;border-radius:var(--r-card,12px);background:none;color:inherit;font:inherit;font-size:15px;cursor:pointer}
+button.as-pair:hover{background:var(--nav-hover)}
+.as-pair>svg{width:16px;height:16px;color:var(--faint)}
+.as-was{color:var(--muted)}.as-will{font-weight:560}
+.as-pair--head{padding:0 0 2px;color:var(--muted);font-size:12px}
+.as-you{margin-inline-start:9px;padding:1px 7px;border-radius:var(--r-tag,6px);background:var(--blue-soft);color:var(--blue-dark);font-size:12px;white-space:nowrap}
+.as-drafts{display:flex;flex-direction:column;gap:2px;margin-top:8px}.as-drafts h2{color:var(--muted);font-size:12px;font-weight:500}
+.as-drafts button{display:block;width:calc(100% + 20px);margin:0 -10px;padding:6px 10px;border:0;border-radius:var(--r-row,8px);background:none;color:inherit;font:inherit;text-align:start;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;cursor:pointer}
+.as-drafts button:hover{background:var(--nav-hover)}
+.as-foot{display:flex;flex-wrap:wrap;gap:8px;margin-top:4px}
+.as-work{display:grid;grid-template:auto minmax(0,1fr)/minmax(0,1fr);height:100%}
+.as-work[data-beside]{grid-template-columns:minmax(300px,2fr) minmax(0,3fr);column-gap:20px}
+.as-bar{grid-column:1/-1;display:flex;align-items:center;gap:6px;min-height:44px;padding:0 12px}
+.as-help{position:absolute;z-index:1;inset:0 12px auto auto;display:flex;align-items:center;height:44px!important}.as-bar{padding-inline-end:96px!important}
+.as-bar h1{flex:1;min-width:0;overflow:hidden;font-size:14px;font-weight:600;text-overflow:ellipsis;white-space:nowrap}
+.as-sides{display:none;gap:2px}
+.as-talk{overflow:auto;padding:8px 24px calc(48px + var(--mw-bar-over,0px));scroll-padding-bottom:calc(48px + var(--mw-bar-over,0px));scrollbar-gutter:stable}
+.as-talk>*{box-sizing:border-box;width:min(100%,860px);margin-inline:auto}
+.as-thread{display:flex;flex-direction:column;gap:14px;padding-bottom:18px}
+.as-work[data-stage=talk]:not([data-beside]) .as-talk>*{width:min(100%,680px)}
+.as-thread>.as-me{align-self:flex-end;max-width:min(88%,540px);padding:8px 14px;border-radius:16px;background:var(--rail);overflow-wrap:anywhere;white-space:pre-wrap}
+.as-files{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:6px;margin-bottom:-6px!important}.as-files span{display:inline-flex;align-items:center;gap:6px;padding:3px 9px;border-radius:var(--r-tag,6px);background:var(--paper);box-shadow:var(--lift-1);font-size:12px}.as-files svg{width:13px;height:13px;color:var(--muted)}
+.as-ai{max-width:100%;overflow-wrap:anywhere}.as-ai>*+*{margin-top:.6em}
+.as-panel{display:flex;flex-direction:column;gap:18px}
+.as-lead{font-size:20px;font-weight:640;line-height:1.45;letter-spacing:-.015em;text-wrap:balance}.as-lead+.as-note{margin-top:-14px}
+.as-steps{display:flex;flex-direction:column}
+.as-options{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:14px}
+.as-option{display:flex;flex-direction:column;padding:0;border:0;border-radius:16px;background:var(--paper);box-shadow:var(--lift-1);color:inherit;font:inherit;text-align:start;overflow:hidden;cursor:pointer;transition:box-shadow var(--dur-hover) ease,transform var(--dur-hover) ease}
+.as-option:hover{box-shadow:var(--lift-2);transform:translateY(-2px)}.as-option:active{animation:as-click .2s ease}
+.as-option[aria-pressed=true]{box-shadow:0 0 0 1.5px var(--ink)}
+.as-sketch{display:block;height:176px;background:var(--rail)}.as-options:not([data-sketches]) .as-sketch{display:none}
+.as-sketch iframe{display:block;width:100%;height:100%;border:0;pointer-events:none}
+.as-option__words{display:flex;flex-direction:column;gap:2px;padding:12px 15px 15px}.as-option__words b{font-weight:600}.as-option__words span{color:var(--muted);font-size:13px;line-height:1.6}
+.as-own{display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px;color:var(--muted);font-size:13px}.as-own>span:first-child{flex:1 1 280px}.as-own b{color:var(--ink);font-weight:600}
+.as-panel>:is([data-sheet],[data-pad]):empty{display:none}
+.as-buttons{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.as-group{display:flex;align-items:baseline;justify-content:space-between;gap:9px;margin-bottom:5px;color:var(--muted);font-size:13px}
+.as-pages{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px 24px}
+.as-pages li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:0 8px;align-items:start}.as-pages span{grid-column:1/-1;grid-row:2;color:var(--muted);font-size:13px}.as-pages [data-slot=button-label]{color:inherit}
+.as-pages li[data-later=true]>:not(button){opacity:.45}
+.as-rule{padding:2px 0;font-size:15px}
+.as-word{padding:0;border:0;border-bottom:1.5px solid var(--line-strong);background:none;color:inherit;font:inherit;font-weight:600;line-height:1.3;cursor:pointer}.as-word:hover,.as-word[aria-expanded=true]{border-color:var(--ink)}
+.as-choices{display:flex;flex-wrap:wrap;gap:6px;padding:6px 0 8px}.as-choices [aria-pressed=true]{background:var(--nav-active);font-weight:600}
+.as-lines li{display:grid;grid-template-columns:18px minmax(0,1fr) auto;gap:0 10px;align-items:start;padding:5px 0}
+.as-mark{display:grid;place-items:center;height:23px;color:var(--muted)}.as-mark svg{width:15px;height:15px}.as-mark i{width:4px;height:4px;border-radius:50%;background:var(--faint)}.as-pop{display:grid;color:var(--green);animation:as-pop .28s cubic-bezier(.3,1.5,.5,1) both}
+.as-line{min-width:0;overflow-wrap:anywhere}.as-whose{margin-inline-start:9px;color:var(--muted);font-size:13px}.as-why{display:block;color:var(--muted);font-size:13px;line-height:1.6}
+.as-end{color:var(--muted);font-size:13px;line-height:23px;white-space:nowrap}
+.as-now{display:flex;align-items:center;gap:10px;font-size:15px;font-weight:560}
+.as-look{display:flex;flex-wrap:wrap;align-items:center;gap:8px 10px}.as-look>span:nth-of-type(1){flex:1 1 200px}
+.as-details>summary{color:var(--muted);font-size:13px}.as-details .mw-collapsible__body{display:flex;flex-direction:column;gap:16px;padding-top:10px}.as-details .mw-collapsible__body>.as-group{margin:0 0 -10px}
+.as-questions{display:flex;flex-direction:column;gap:14px;padding-bottom:22px}
+.as-pad{display:flex;flex-direction:column;gap:12px;position:relative}
+.as-pad svg{display:block;width:100%;height:300px;border-radius:14px;background:#fff;box-shadow:var(--lift-1);touch-action:none;cursor:crosshair}
+.as-pad path{fill:none;stroke:#1a1a1a;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round;vector-effect:non-scaling-stroke}
+.as-pad__hint{position:absolute;inset:0 0 auto;height:300px;display:grid;place-items:center;padding:0 24px!important;color:#666;font-size:13px;text-align:center;pointer-events:none}
+.as-tool{display:flex;flex-direction:column;min-height:0;padding:0 12px calc(16px + var(--mw-bar-over,0px)) 0}
+.as-work:not([data-beside])>.as-tool{display:none}
+.as-cap{display:flex;align-items:center;min-height:32px;color:var(--muted);font-size:13px}
+.as-stage{flex:1;min-height:0;padding:8px;border-radius:18px;background:var(--paper);box-shadow:var(--lift-1)}
+.as-stage[data-shown=plugin]{padding:0;background:none;box-shadow:none}
+.as-cap>span{display:flex;align-items:center;gap:8px}.as-stage[data-shown=qa]{animation:as-wiring 1.6s ease-in-out infinite}
+.as-slot{height:100%;overflow:auto;animation:as-arrive .42s ease both}
+.as-plain,.as-growing{display:flex;flex-direction:column;gap:14px;padding:26px 28px}.as-plain{align-items:flex-start}
+.as-growing span{display:block}.as-growing .mw-skeleton{display:block;width:100%;height:14px;animation:as-shimmer 1.5s linear infinite}
+.as-code{display:grid;grid-template-columns:minmax(120px,200px) minmax(0,1fr);height:100%}
+.as-code nav{display:flex;flex-direction:column;padding:12px 6px;overflow:auto}
+.as-code nav button{padding:4px 10px;border:0;border-radius:var(--r-row,8px);background:none;color:var(--muted);font:12px/1.6 var(--font-mono);text-align:start;overflow-wrap:anywhere;cursor:pointer}.as-code nav button:hover{background:var(--nav-hover)}.as-code nav [aria-current=true]{background:var(--nav-active);color:var(--ink)}
+.as-code pre{margin:0;padding:14px;overflow:auto;font:12px/1.65 var(--font-mono);tab-size:2}
+.as-settings header{display:flex;align-items:center;gap:8px;margin-inline-start:-10px}.as-settings h1{font-size:20px;font-weight:640}.as-settings h2{margin-bottom:4px;font-size:13px;font-weight:600}
+.as-settings section{display:flex;flex-direction:column;gap:6px;padding-top:8px}
 @keyframes as-shimmer{0%{background-position:100% 0}100%{background-position:-100% 0}}
 @keyframes as-arrive{from{opacity:0;transform:translateY(10px) scale(.985)}to{opacity:1;transform:none}}
 @keyframes as-wired{0%,70%{opacity:1}100%{opacity:0}}
-@keyframes as-click{50%{transform:scale(.78)}}
+@keyframes as-click{50%{transform:scale(.98)}}
 @keyframes as-pop{from{transform:scale(0)}to{transform:none}}
-@keyframes as-rise{from{opacity:0;transform:translate(-50%,8px)}to{opacity:1;transform:translate(-50%,0)}}
-@keyframes as-wiring{50%{outline-color:transparent}}
+@keyframes as-rise{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+@keyframes as-wiring{50%{box-shadow:0 0 0 1.5px var(--blue)}}
+.as-arrive{animation:as-arrive .42s ease both}.as-rise{animation:as-rise .32s ease both}
+@container studio (max-width:760px){
+.as-start h1{font-size:27px}.as-start,.as-settings{padding-inline:16px}
+.as-pair{grid-template-columns:18px minmax(0,1fr);gap:1px 6px}.as-pair .as-was{grid-column:1/-1;font-size:13px}.as-pair--head{display:none}
+.as-option{flex-direction:row}.as-sketch{flex:none;width:44%;height:136px}
+.as-help [data-slot=button-label]{display:none}.as-bar{padding-inline-end:64px!important}
+.as-work[data-beside]{grid-template-columns:minmax(0,1fr)}.as-work[data-beside] .as-sides{display:flex}
+.as-talk{padding-inline:16px}.as-tool{padding-inline:12px}
+.as-work[data-beside]:not([data-side=tool])>.as-tool,.as-work[data-beside][data-side=tool]>.as-talk{display:none}
+.as-code{grid-template:auto minmax(0,1fr)/minmax(0,1fr)}.as-code nav{flex-flow:row wrap}
+}
 @media (prefers-reduced-motion:reduce){.as-shell *{animation:none!important;transition:none!important}}
-@container plugin-stage (max-width: 720px){.as-shell{grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr)}.as-rail{border-inline-end:none;border-bottom:1px solid var(--line);max-height:220px}}
 `;
 
-/**
- * The Plugin Studio workbench stage (spec §5.5, 3b package install + sandbox preview):
- * uses shared `mw-*` design-system primitives and semantic tokens only; interactive behavior
- * mounts via `AGENT_STUDIO_CLIENT_FACTORY_SCRIPT`.
- */
+/** The Studio's stage: the start, one draft and the settings, of which one shows. What is in them the page's own client draws (`browser/factory.ts`). */
 export function renderAgentStudio(text: (key: string, values?: Record<string, string | number>) => string = uiText): string {
   const w = (key: string) => escapeHtml(text(key));
+  const side = (value: string, key: string, on: boolean) => `<button type="button" class="mw-btn mw-btn--ghost mw-btn--sm" data-act="side" data-value="${value}" aria-pressed="${on}">${w(key)}</button>`;
   return `<section class="as-shell" data-agent-studio>`
-    + `<aside class="as-rail" aria-label="${w("plugin-builder.studio.drafts-heading")}">`
-    + `<div class="as-rail-head"><h2 class="as-rail-title">${w("plugin-builder.studio.drafts-heading")}</h2></div>`
-    + `<form class="as-new-form" data-studio-create-form>`
-    + `<input class="mw-input as-new-input" type="text" name="title" data-studio-new-title placeholder="${w("plugin-builder.studio.new-draft-placeholder")}" autocomplete="off">`
-    + `<button type="submit" class="mw-btn mw-btn--sm" data-studio-create>${w("plugin-builder.studio.create-draft")}</button>`
-    + `</form>`
-    + `<div class="as-draft-list" data-studio-drafts role="list"></div>`
-    + `</aside>`
-    + `<main class="as-main">`
-    + `<div class="as-empty" data-studio-empty role="status">${w("plugin-builder.studio.select-draft")}</div>`
-    + `<div class="as-detail" data-studio-detail hidden>`
-    + `<header class="as-detail-head">`
-    + `<div class="as-detail-meta"><h1 class="as-detail-title" data-studio-title></h1></div>`
-    + `<div class="as-actions">`
-    + `<button type="button" class="mw-btn mw-btn--sm mw-btn--primary" data-studio-build>${w("plugin-builder.studio.build")}</button>`
-    + `<button type="button" class="mw-btn mw-btn--sm" data-studio-preview>${w("plugin-builder.studio.preview")}</button>`
-    + `<button type="button" class="mw-btn mw-btn--sm mw-btn--secondary" data-studio-package-install>${w("plugin-builder.studio.install")}</button>`
-    + `</div></header><details class="as-extra"><summary>${w("plugin-builder.studio.options")}</summary><div class="as-actions"><span class="as-detail-id mw-num" data-studio-uuid></span>`
-    + `<button type="button" class="mw-btn mw-btn--sm" data-studio-sandbox-reset>${w("plugin-builder.studio.reset-sandbox")}</button>`
-    + `<button type="button" class="mw-btn mw-btn--sm mw-btn--danger" data-studio-delete>${w("plugin-builder.studio.delete-draft")}</button>`
-    + `</div></details>`
-    + `<div class="as-feedback" data-studio-feedback role="status" aria-live="polite" hidden></div>`
-    + `<div class="as-install-slot" data-studio-install-slot></div>`
-    + `<section class="as-preview-card" data-studio-preview-pane aria-label="${w("plugin-builder.studio.preview-heading")}">`
-    + `<div class="as-preview-head"><h2 class="as-preview-title">${w("plugin-builder.studio.preview-heading")}</h2>`
-    + `<a class="mw-btn mw-btn--sm" data-studio-open-preview target="_blank" rel="noopener" hidden>${w("plugin-builder.studio.preview")}</a></div>`
-    + `<div class="as-preview-body" data-studio-preview-body>${w("plugin-builder.studio.preview-empty")}</div>`
-    + `<div class="as-preview-actions" data-studio-preview-actions hidden></div>`
-    + `<pre class="as-preview-output" data-studio-preview-output hidden></pre>`
-    + `</section>`
-    + `</div>`
-    + `</main>`
+    + `<div class="as-view" data-studio-start></div>`
+    + `<div class="as-work" data-studio-work data-side="talk" hidden><header class="as-bar"><button type="button" class="mw-btn mw-btn--ghost mw-btn--sm" data-act="home">${w("plugin-builder.page.back")}</button><h1 data-studio-title translate="no"></h1><span class="as-sides">${side("talk", "plugin-builder.page.side.talk", true)}${side("tool", "plugin-builder.page.side.tool", false)}</span></header>`
+    + `<div class="as-talk" data-studio-talk tabindex="0" role="region" aria-label="${w("plugin-builder.page.side.talk")}"><div class="as-thread" data-studio-thread></div><div class="as-questions" data-studio-questions hidden></div><div class="as-panel" data-studio-panel></div></div>`
+    + `<div class="as-tool" data-studio-tool></div></div>`
+    + `<div class="as-view" data-studio-settings hidden></div>`
+    + `<span class="as-help" data-help-slot></span><div data-studio-composer></div><input type="file" data-studio-files multiple hidden tabindex="-1" aria-hidden="true">`
     + `</section>`;
 }
 

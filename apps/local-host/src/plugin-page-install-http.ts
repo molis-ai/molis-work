@@ -230,7 +230,7 @@ export async function pagePackageInstall(
   context: WebRequestContext,
   reference: LocalHostProjectReference | undefined,
   body: Record<string, unknown>,
-): Promise<PageInstallView | (PluginInstallConfirmResult & { open_surface?: string })> {
+): Promise<PageInstallView | (PluginInstallConfirmResult & { open_surface?: string }) | { plugin_id: string; name: string; target: PluginUninstallTarget }> {
   const { page, project } = trustedPluginPage(context, reference);
   const pageId = String(context.request.headers["x-molis-context-page"]);
   const keys = Object.keys(body ?? {});
@@ -338,6 +338,12 @@ export async function pagePackageInstall(
       ...done,
       ...(release ? { open_surface: release.pluginId } : {}),
     };
+  }
+  if (body?.operation === "trial" && typeof body.plugin_id === "string" && keys.every((key) => ["operation", "plugin_id"].includes(key))) {
+    const { plugins } = await (await sheetClient(context, project, page)).invoke(pluginInstallActions.installed, {});
+    const tried = plugins.find((one) => one.plugin_id === body.plugin_id && one.trial && one.uninstall_target);
+    if (!tried) throw new ActionError("actions.provider_changed", "The plugin is not on trial here", { text_key: "workbench.installed.error.changed" });
+    return { plugin_id: tried.plugin_id, name: tried.name, target: tried.uninstall_target };
   }
   if (
     body?.operation === "keep" &&

@@ -152,6 +152,11 @@ export class StudioDrafts {
     return draft;
   }
 
+  /** What the draft goes by; its plugin's own name is its Manifest's. */
+  rename(buildUuid: string, title: string): void {
+    this.db(db => db.writer.prepare("UPDATE plugin_studio_drafts SET title = ? WHERE build_uuid = ?").run(title.trim(), buildUuid));
+  }
+
   list(): StudioDraft[] {
     return this.db(db => db.reader.prepare(`SELECT ${COLUMNS} FROM plugin_studio_drafts ORDER BY updated_at DESC, build_uuid`).all().map(row));
   }
@@ -193,13 +198,16 @@ export class StudioDrafts {
   }
 
   /**
-   * The draft's latest build as an install package (`PluginPackageBundle`, the shape every package has, 113 K-line 3b), for the person to
+   * The draft's latest build that worked as an install package (`PluginPackageBundle`, the shape every package has, 113 K-line 3b), for the person to
    * install through the shell's install sheet like any other package. It always carries the draft's own `plugin_uuid` (decision 71), so
-   * installing the same draft again replaces the same plugin. A build with errors is packaged as it is when it has a Manifest and an entry;
-   * `build_ok` says how the build went, and the install sheet, not the Studio, decides what installing it means.
+   * installing the same draft again replaces the same plugin. Where none worked yet, one with errors is packaged as it is when it has a
+   * Manifest and an entry; `build_ok` says so, and the install sheet, not the Studio, decides what installing it means.
    */
   async package(buildUuid: string): Promise<{ bundle: PluginPackageBundle; build_ok: boolean }> {
-    const draft = this.get(buildUuid), { build } = this.folders(draft.build_uuid);
+    const draft = this.get(buildUuid), { build: last } = this.folders(draft.build_uuid), [worked] = this.builds(draft.build_uuid);
+    // One that failed is no version of the plugin while an earlier one works: that is what the person sees, tries and installs.
+    const failed = (parseJson<{ ok?: unknown } | null>(readFileOrNull(join(last, "build-result.json")), null))?.ok !== true;
+    const build = failed && worked ? this.keptBuild(draft.build_uuid, worked.version).build : last;
     const unbuilt = () => studioErrors.package_unbuilt("Package requires a build with manifest and entry", { key: "workbench.plugin-studio.error.build-first" }, { build_uuid: draft.build_uuid });
     // Publishing moves the old directory aside before renaming the staged one. The path can briefly be absent.
     const generation = lstatSync(build, { bigint: true, throwIfNoEntry: false });

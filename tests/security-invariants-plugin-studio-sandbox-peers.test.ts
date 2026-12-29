@@ -175,7 +175,7 @@ test("S-studio-sandbox-contained: the person's table goes into the sandbox and i
   assert.partialDeepStrictEqual((await h.studio<StudioSandboxReport>("sandbox.test", { build_uuid })).placed, [{ given: 4, kept: 3 }]);
   assert.deepEqual((await h.run(draft, "expenses.list")).output, amounts);
 
-  await assert.rejects(h.studio("tables.move", { build_uuid }), "not installed yet");
+  await assert.rejects(h.studio("tables.move", { build_uuid }), { code: "plugin_builder.not_installed" });
   await h.install((await h.drafts.package(build_uuid)).bundle);
   for (let time = 0; time < 2; time += 1) assert.partialDeepStrictEqual(await h.studio("tables.move", { build_uuid }), { sheets: [{ given: 4, kept: 3 }] });
   assert.deepEqual(await h.installed(draft.plugin_uuid, "expenses.list"), amounts);

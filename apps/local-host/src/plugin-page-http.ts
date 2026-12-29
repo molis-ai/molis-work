@@ -2,13 +2,13 @@ import { randomUUID } from "node:crypto";
 import { once } from "node:events";
 import type { ServerResponse } from "node:http";
 import { projectDirectoryActions } from "@molis-ai/molis-work-contracts/modules/projects";
-import { type ActionCallContext, ActionError, type ActionReference, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { type ActionCallContext, ActionError, type ActionReference, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { isRecord } from "@molis-ai/molis-work-contracts/platform/json";
 import { type AgentConversationBoardFrame, type AgentConversationBoardView, agentRunPatch, type AgentRunRef, type AgentRunStreamFrame, type AgentRuntimeAdapter, type AgentRunView, type AgentSessionRef, isTerminalAgentPhase, PLUGIN_RUN_PICTURE_PATH } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { WEB_PAGE_SESSION_HEADER } from "@molis-ai/molis-work-host-base";
 import type { PluginInstance } from "@molis-ai/molis-work-plugin-runtime";
-import { BUILDER_PLUGIN_ID, builderManifest, PLUGIN_STUDIO_INSTALL_ID, PLUGIN_STUDIO_PROVIDER_ID } from "@molis-ai/molis-work-plugin-studio";
+import { BUILDER_PLUGIN_ID, builderManifest, isStudioDraftInstallId, PLUGIN_STUDIO_INSTALL_ID, PLUGIN_STUDIO_PROVIDER_ID } from "@molis-ai/molis-work-plugin-studio";
 import { registerPluginText } from "@molis-ai/molis-work-ui-host";
 import { hostSurfaceByManifestId } from "./host-surfaces.js";
 import { LOCAL_OWNER_PERMISSIONS } from "./local-web-actions.js";
@@ -34,8 +34,12 @@ import { handlePageLocales } from "./web-appearance.js";
 type StreamPage = Pick<NonNullable<ReturnType<typeof pluginPageRequest>>, "actor_id" | "install_id" | "plugin_id" | "project_id" | "beforeEffect" | "signal">;
 
 const sseFrame = (value: AgentConversationBoardFrame | AgentRunStreamFrame) => `data: ${JSON.stringify(value)}\n\n`;
+/** A page follows its own plugin's conversations. The Studio is a platform entry whose drafts each own theirs, in the person's space (`studioDraftInstallId`): its own page follows those, and no plugin's page does. */
 const samePageOwner = (page: StreamPage, owner: { project_id?: string; plugin_id?: string; install_id?: string; actor_id?: string } | undefined) =>
-  owner?.project_id === page.project_id && owner.plugin_id === page.plugin_id && owner.install_id === page.install_id && owner.actor_id === page.actor_id;
+  owner !== undefined && owner.plugin_id === page.plugin_id && owner.actor_id === page.actor_id
+  && (page.plugin_id === BUILDER_PLUGIN_ID && page.install_id === PLUGIN_STUDIO_INSTALL_ID
+    ? owner.project_id === PERSONAL_SPACE_PROJECT_ID && owner.install_id !== undefined && isStudioDraftInstallId(owner.install_id)
+    : owner.project_id === page.project_id && owner.install_id === page.install_id);
 
 /** Shared SSE loop for plugin page streams: checks page grant before every frame, collapses bursts to newest state, and cleans up on abort/close. */
 async function pumpPluginPageSse(

@@ -32,7 +32,7 @@ export function pluginStudioCatalog(ports: {
     installed(pluginUuid) {
       const entry = homeInstallationDirectory(ports.home).get(pluginUuid), service = ports.permissions();
       if (!entry?.manifest || !entry.record || entry.record.state === "uninstalled") return undefined;
-      return { manifest: entry.manifest, off: service ? closedPluginPermissions(service, entry.manifest, PERSONAL_SPACE_PROJECT_ID).map(({ permission }) => permission) : [] };
+      return { manifest: entry.manifest, trial: entry.record.trial !== undefined, content: entry.record.package_digest ?? entry.record.manifest_digest, off: service ? closedPluginPermissions(service, entry.manifest, PERSONAL_SPACE_PROJECT_ID).map(({ permission }) => permission) : [] };
     },
   };
 }

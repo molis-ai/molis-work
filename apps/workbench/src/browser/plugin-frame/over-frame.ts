@@ -374,13 +374,13 @@ function sandboxView(holder: HTMLElement, address: string, title: string): NonNu
 
 function resolveEmbedTarget({ surface, itemId, title = "" }: Extract<EmbedTarget, { surface: string }>) {
   if (typeof surface !== "string" || !WORK_SURFACE.test(surface)
-    || typeof itemId !== "string" || !itemId || itemId.length > 1000 || typeof title !== "string" || title.length > 1000) return;
+    || itemId !== undefined && (typeof itemId !== "string" || !itemId || itemId.length > 1000) || typeof title !== "string" || title.length > 1000) return;
   const target = document.querySelector<HTMLElement>('[data-work-surface="' + CSS.escape(surface) + '"]:not([data-surface-host])');
   if (surface === "artifacts" && target?.hasAttribute("data-artifact-stage-shell")) {
-    return isUuid(itemId) ? { plugin: "system.artifacts", surface, itemId, title, fragment: true } : undefined;
+    return itemId !== undefined && isUuid(itemId) ? { plugin: "system.artifacts", surface, itemId, title, fragment: true } : undefined;
   }
   const plugin = target?.dataset.installedPlugin || target?.dataset.pluginOwner || target?.dataset.pluginClient;
-  if (plugin) return { plugin, surface, itemId, title, fragment: false };
+  if (plugin) return { plugin, surface, itemId: itemId ?? null, title, fragment: false };
 }
 
 export function pageEmbeds(port: MessagePort, scope: FrameScope, root: HTMLElement, owner: HTMLIFrameElement,

@@ -32,7 +32,7 @@ export function linkWorkOrigin(relations: AssistantRelations, work: Pick<StoredW
   const object = delegated?.explicit && delegated.object && !isExternalSessionMaterial(delegated) ? delegated.object
     : context?.object && !hasExternalSessionContext(context) ? context.object : undefined;
   if (!object) return;
-  try { relations.link(identity(work), "origin", { kind: object.kind, id: object.id, revision: revisionOf(object.version) }, "工作从这个对象开始"); }
+  try { relations.link(identity(work), "origin", { kind: object.kind, id: object.id, revision: revisionOf(object.version) }, "assistant.opened_on"); }
   catch (error) { hostLog.warn("assistant", "relation_unrecorded", error, { step: "send" }); }
 }
 
@@ -43,7 +43,7 @@ export function linkSentMaterials(relations: AssistantRelations, work: Pick<Stor
     for (const material of materials) {
       if (!material.object || isExternalSessionMaterial(material)) continue;
       relations.link(id, "material", { kind: material.object.kind, id: material.object.id, revision: material.draft ? null : revisionOf(material.object.version) },
-        material.explicit ? "用户把它加入这一轮" : "用户保留了当前页面的这个对象");
+        material.explicit ? "assistant.attached" : "assistant.kept_from_page");
     }
   } catch (error) { hostLog.warn("assistant", "relation_unrecorded", error, { step: "send" }); } // A relation that fails to record never stops the person's Send.
 }
@@ -94,7 +94,7 @@ export class AssistantRelations {
     return JSON.stringify([work.work_id, relation, object.kind, object.id]);
   }
 
-  /** Record (or move to a newer revision) one relation. Repeating the same one records nothing new. */
+  /** Record (or move to a newer revision) one relation. Repeating the same one records nothing new. `cause`: a code for what brought it about, kept in its history and read by nobody but a developer. */
   link(work: WorkIdentity, relation: AssistantRelation, object: RelatedObject, cause: string): void {
     this.ledger.commands.put(ACCESS, { key: this.key(work, relation, object), type: ASSISTANT_RELATIONS[relation],
       source: this.workRef(work), target: this.objectRef(work, object), cause });

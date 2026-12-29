@@ -255,7 +255,10 @@
     },
     "inbox.batch.label": "Selected items",
     "inbox.batch.count": "{count} selected",
-    "inbox.batch.clear": "Clear selection",
+    "inbox.batch.select": "Select",
+    "inbox.batch.cancel": "Cancel selection",
+    "inbox.batch.all": "Select all",
+    "inbox.batch.clear": "Clear",
     "inbox.pager.previous": "Previous item",
     "inbox.pager.next": "Next item",
     "inbox.pager.position": "Item {index} of {total}",
@@ -272,7 +275,10 @@
     "inbox.ui.ai-actions": "AI actions",
     "inbox.ui.message-summary": "Message summary",
     "inbox.ui.no-preview": "No preview available",
-    "inbox.ui.original-actions": "Original message actions",
+    "inbox.ui.inbox-list": "Inbox list",
+    "inbox.ui.original-actions": "Show original message",
+    "inbox.ui.collapse-original": "Hide original message",
+    "inbox.ui.open-in-plugin": "Open in {plugin}",
     "inbox.ui.open-todo": "View created to-do"
   }
 }

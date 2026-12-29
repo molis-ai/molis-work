@@ -12,4 +12,5 @@ export {
   registerOriginalFile, releaseOriginalFile, type MaterialRecentCaller, type MaterialRecentUses, type WorkspaceFileCheck,
 } from "./material-origins.js";
 export { readMaterialLocalPage, readMaterialSource, type MaterialSiteReader } from "./material-source-providers.js";
+export { readAttachmentTables, type MaterialTableRow, type MaterialTableSheet } from "./material-tables.js";
 export { isMaterialFailure } from "./material-text-core.js";

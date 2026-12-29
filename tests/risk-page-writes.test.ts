@@ -211,6 +211,7 @@ for (const [kind, name] of [["note", "note"], ["review", "focus"], ["review", "t
   test("P2-9 Risk UI: quiet restore, cancel and explicit switch with an unsaved " + name, async t => {
     const p = await mount(t), other = await p.create("Second"), value = name === "time" ? "16:35" : "Keep this";
     await p.select(await p.create("First"));
+    if (name === "focus") await p.body.click("edit");
     if (kind === "review") await p.body.click("pop", "review");
     await p.body.type(kind, name, value);
     const reads = () => p.calls.filter(call => call === "risk.get").length;

@@ -768,7 +768,7 @@ function hasUnsavedEdit(page: RiskPage): boolean {
   if (state.editing && state.record) {
     const form = page.body.querySelector<HTMLFormElement>('form[data-rk-form="edit"]');
     if (form) readDraft(page, form);
-    return Object.keys(changes(state.record.risk, page.draft)).length > 0;
+    if (Object.keys(changes(state.record.risk, page.draft)).length > 0) return true;
   }
   if (state.view === "record") {
     if (state.pop === "review" && state.reviewPick && reviewChanged(state.reviewPick, reviewPick(state.review?.review ?? null))) return true;

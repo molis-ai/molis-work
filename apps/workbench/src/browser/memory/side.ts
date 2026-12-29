@@ -110,6 +110,14 @@ const eraseHtml = (text: string, picked: ReadonlySet<number>): string => `<h2 cl
   <p class="memory-words memory-pieces">${erasedPieces(text, picked).map((one, at) => one.word && one.shown ? `<button type="button" data-memory-act="pick" data-memory-arg="${at}" aria-pressed="${one.shown !== one.segment}" aria-label="${e(one.segment)}">${e(one.shown)}</button>` : e(one.shown)).join("")}</p>
   <p class="memory-hint">${e(say("workbench.memory-page.erase-for-good"))}</p><div class="memory-actions">${act(say("workbench.memory-page.erase-do"), "erase-do", "", { variant: "danger", disabled: !picked.size })}${act(say("workbench.memory-page.erase-not"), "erase-not", "", { variant: "ghost" })}</div>`;
 
+function historyRow(one: MemoryRevisionView, row: MemoryBoardRow): string {
+  const saved = say("workbench.memory-page.kept-on", { date: globalThis.format.date(one.at, "date") });
+  const expiry = one.expires_at === row.expires_at ? "" : !one.expires_at ? say("workbench.memory-page.restore-no-expiry")
+    : say(isOver(one) ? "workbench.memory-page.revision-expired" : "workbench.memory-page.restore-expires", { date: globalThis.format.date(one.expires_at, "date") });
+  return `<li class="memory-line"><span>${e(one.text)}<small>${e(saved)}</small>${expiry ? `<small>${e(expiry)}</small>` : ""}</span>
+    ${act(say("workbench.memory-page.go-back"), "go-back", String(one.version), { variant: "ghost" })}</li>`;
+}
+
 function renderOneMemory(board: MemoryBoard, at: Shown & { target: { view: "one"; id: string } }, kept: (field: string) => Unsaved | undefined): string {
   const id = at.target.id, row = store.row(id), item = at.item;
   if (store.leaving(id)) return `<p class="memory-words is-leaving">${e(row!.text)}</p><p class="memory-hint">${e(say("workbench.memory-page.forgotten"))}</p><div class="memory-actions">${act(say("common.control.undo"), "take-back", id)}</div>`;
@@ -132,7 +140,7 @@ function renderOneMemory(board: MemoryBoard, at: Shown & { target: { view: "one"
     ${at.placing ? `<div class="memory-choose">${board.categories.map(category => ({ category, left: category.cards.filter(card => !row.cards.includes(card.card_id)) })).filter(({ left }) => left.length).map(({ category, left }) => `<p class="memory-hint">${e(category.name)}</p>${left.map(card => act(card.name, "put-on", card.card_id, { variant: "ghost" })).join("")}`).join("")}</div>` : ""}
     ${heading(say("workbench.memory-page.how-long"))}${segments(say("workbench.memory-page.how-long"), "keep-for", [["always", say("workbench.memory-page.always")], ["until", row.expires_at ? untilText(row.expires_at) : say("workbench.memory-page.until-a-day")]], at.dating || row.expires_at ? "until" : "always")}
     ${at.dating ? `<label class="memory-date">${e(say("workbench.memory-page.until-which"))}<input class="mw-input" type="date" data-memory-date min="${formatLocalDate()}" value="${row.expires_at ? formatLocalDate(new Date(row.expires_at)) : ""}"></label>` : ""}
-    ${at.earlier?.length && !over ? `${heading(say("workbench.memory-page.earlier"))}<ul class="memory-dids" role="list">${at.earlier.map(one => `<li class="memory-line"><span>${e(one.text)}<small>${e(shortDay(one.at))}</small></span>${act(say("workbench.memory-page.go-back"), "go-back", String(one.version), { variant: "ghost" })}</li>`).join("")}</ul>` : ""}
+    ${at.earlier?.length && !over ? `${heading(say("workbench.memory-page.earlier"))}<ul class="memory-dids" role="list">${at.earlier.map(one => historyRow(one, row)).join("")}</ul>` : ""}
     <div class="memory-actions memory-last">${act(say("workbench.memory-page.forget-this"), "forget", id, { variant: "ghost" })}${over ? "" : act(say("workbench.memory-page.erase"), "erase", "", { variant: "ghost" })}${!over && ownProject(row) ? act(say("workbench.memory-page.to-guidance"), "to-guidance", "", { variant: "ghost" }) : ""}</div>`;
 }
 

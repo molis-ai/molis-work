@@ -158,6 +158,12 @@ test("one memory is changed beside the page: its words where they stand, where i
   // The block is put back by a reload with what it showed.
   await f.page.command("Page.reload");
   await f.until(`document.readyState === "complete" && ${f.at(field)}?.textContent === "通知先写时间和 <入口>"`);
+  const previous = f.beside("go-back", String(kept.version));
+  await f.until(`${f.at(previous)}?.closest("li").textContent.includes(${JSON.stringify(say("restore-no-expiry"))})`);
+  assert.equal(await expiry(), new Date("2099-03-01T23:59:59").toISOString());
+  await f.page.click(previous);
+  await f.until(`${f.at(field)}?.textContent === "通知先写时间" && ${f.at(f.beside("keep-for", "always"))}?.getAttribute("aria-pressed") === "true"`);
+  assert.equal(await expiry(), null);
 });
 
 test("personal search includes preferences used everywhere and in the personal space but no project-only memory", { timeout: 120_000 }, async t => {

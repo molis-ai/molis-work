@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { setImmediate } from "node:timers/promises";
+import { formatDate } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { browserModule } from "./fixtures/workbench-browser-module.js";
 import { pageText } from "./fixtures/page-text.js";
 
@@ -220,7 +221,7 @@ async function memoryViews(request: (path: string, init?: { body: { text: string
   };
   const page = { ...root, addEventListener: (name: string, fn: (event: unknown) => void) => events.set("page-" + name, fn), closest: () => null };
   const realm = {
-    ...globals(), document, format: { date: String }, t: { text: pageText(locale) },
+    ...globals(), document, format: { date: (at: string, style: Parameters<typeof formatDate>[1]) => formatDate(at, style, locale) }, t: { text: pageText(locale) },
     window: Object.assign(new EventTarget(), { molisToast: (message: string) => notices.push(message) }),
     molisWorkRequest: Object.assign(request, { text: (error: Error) => error.message }),
     molisMemorySide: undefined as typeof import("../apps/workbench/src/browser/memory/side.js").mountMemorySide | undefined,
@@ -372,6 +373,39 @@ for (const visit of ["same", "elsewhere", "back", "closed", "retry"]) test("an e
   if (stayed) assert.ok(root.innerHTML.includes(after.text));
   if (visit === "elsewhere") assert.ok(root.innerHTML.includes(other.text));
   if (visit === "back") assert.ok(root.innerHTML.includes(t.text("workbench.memory-page.gone")));
+});
+
+for (const locale of ["zh", "en", "ja"] as const) test("memory history distinguishes the revision date from the expiration chosen by restoring it: " + locale, async () => {
+  const words = pageText(locale), at = "2025-03-12T12:00:00Z", future = "2098-06-30T12:00:00Z", expired = "2025-09-14T12:00:00Z";
+  const current = "2099-06-30T12:00:00Z", day = (iso: string) => formatDate(iso, "date", locale);
+  const revisions = [expired, future, null, current].map((expires_at, i) => ({ version: i + 1, text: "past " + i, at, expires_at, snapshot_available: true }));
+  const writes: unknown[] = [];
+  let item = { ...memoryRow("latest"), evidence: [], version: 5, expires_at: current };
+  const { root, press, notices } = await memoryViews(async (path, init) => {
+    if (path === "/api/memory/board") return { ...boardOf(""), rows: [item] };
+    if (path === "/api/memory/items/m") return { item };
+    if (path === "/api/memory/items/m/history") return { revisions };
+    assert.equal(path, "/api/memory/change");
+    writes.push(init!.body);
+    if (writes.length === 1) throw new Error("offline");
+    item = { ...item, version: 6, text: revisions[1]!.text, expires_at: future };
+    return { change: { undoable: true, change_id: "restore" }, memory: item };
+  }, locale);
+  const hint = words("workbench.memory-page.restore-expires", { date: day(future) });
+  assert.ok(root.innerHTML.includes(words("workbench.memory-page.kept-on", { date: day(at) })));
+  assert.ok(root.innerHTML.includes(hint));
+  assert.ok(root.innerHTML.includes(words("workbench.memory-page.restore-no-expiry")));
+  assert.ok(root.innerHTML.includes(words("workbench.memory-page.revision-expired", { date: day(expired) })));
+  assert.ok(!root.innerHTML.includes(words("workbench.memory-page.restore-expires", { date: day(current) })));
+  assert.deepEqual(writes, []);
+  press("go-back", "2"); await setImmediate();
+  assert.deepEqual(notices, ["offline"]);
+  assert.ok(root.innerHTML.includes(hint) && root.innerHTML.includes("latest"));
+  press("go-back", "2"); await setImmediate();
+  assert.equal(writes.length, 2);
+  for (const body of writes) assert.partialDeepStrictEqual(body, { action: "restore", memory_id: "m", version: 2 });
+  assert.equal(notices.at(-1), words("workbench.memory-page.went-back"));
+  assert.ok(root.innerHTML.includes(item.text) && !root.innerHTML.includes("latest"));
 });
 
 test("memory history retries preserve a draft and picked words, then stay with the original visit", async () => {

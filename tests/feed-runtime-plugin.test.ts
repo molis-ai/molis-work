@@ -11,7 +11,7 @@ import { DatabaseSync } from "node:sqlite";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
-import { ActionError, defineSubjectContextAction, JUDGMENT_RESULT_TYPE, type ActionCallContext, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding, type SelfRunningCollection, type WorkflowItemRef } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, defineSubjectContextAction, JUDGMENT_RESULT_TYPE, type ActionCallContext, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding, type SelfRunningCollection, type WorkEventCollection, type WorkflowItemRef } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { IntegrationProviderPort, PluginBackgroundClient, PluginDatabase, PluginDatabaseTransaction, PluginDefinition, PluginJobControl, PluginWriteOptions } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { ATTENTION_ENTRIES_TABLE } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { HOST_CONNECTION_CHANGED_EVENT } from "@molis-ai/molis-work-contracts/platform/plugin-events";
@@ -24,11 +24,10 @@ import {
 } from "@molis-ai/molis-work-app-local-host/testing";
 import { connectorPluginSlotActions, withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
 import { pluginBindingScope } from "@molis-ai/molis-work-service-connectors/testing";
-import { runWithLocale, runWithRegisteredText } from "@molis-ai/molis-work-host-base";
 import { captureHostLog, type HostLogEntry } from "@molis-ai/molis-work-host-base/testing";
 import { installIdentity } from "@molis-ai/molis-work-plugin-runtime";
 import { installHostUiText, MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
-import { homeIntegrationRegistry, pluginPackageText } from "@molis-ai/molis-work-app-local-host/testing";
+import { homeIntegrationRegistry } from "@molis-ai/molis-work-app-local-host/testing";
 import { applySqliteBaseline, createEvidenceContentStore, createLazyFileSecretStore, ensureStorageSpace, LocalSqliteStorage, openPartitionLibrary, releaseHeldHomeSqlite, runWithMolisWorkHome, type SqliteDatabase } from "@molis-ai/molis-work-storage";
 import { goalsActions } from "@molis-ai/molis-work-plugin-goals";
 import { goalPluginActions } from "@molis-ai/molis-work-plugin-goals/contract";
@@ -44,6 +43,8 @@ import { oauthNetwork } from "./fixtures/oauth-network.js";
 import { libraryGit, publishLibrary, repositoryDns } from "./fixtures/research-library.js";
 import { openTestHome } from "./fixtures/test-home.js";
 import { pageText } from "./fixtures/page-text.js";
+import { accountSourceRecord } from "./fixtures/feed-account-source.js";
+import { withFeedText } from "./fixtures/feed-goal-promotion.js";
 import { createLocalFeedApplication, endedFeedRuns, feedDatabaseOf, storedFeedRuns } from "./fixtures/feed-library.js";
 import { setServiceSwitch } from "./fixtures/runtime-grants.js";
 import { preinstalledEntry } from "./fixtures/preinstalled-fixture.js";
@@ -2394,12 +2395,27 @@ test("F-pm3-09 feed.items.inbox flushes the exact manual Inbox entry rather than
   assert.deepEqual(f.seen.inbox.flat(), [feedKey(manualEntry.entry_id)], "manual admission judges the manual entry, not the older source_rule entry");
 });
 
-test("F-pm3-09 a judged step whose write is undone leaves neither its item nor anything to judge", async t => {
-  const directory = mkdtempSync(join(tmpdir(), "feed-judgeown-rollback-"));
+/** A real project for direct handlers, without the Runtime and its background jobs. */
+function feedProject(t: TestContext) {
+  const directory = mkdtempSync(join(tmpdir(), "feed-project-"));
   const file = join(directory, "project.db");
   seedDemoBoard(file);
   const store = new LocalProjectDatabase(file);
   t.after(() => { store.close(); rmSync(directory, { recursive: true, force: true }); });
+  return store;
+}
+
+function manualSource(feed: FeedApplication, sourceId: string, now: string) {
+  return feed.sources.upsert({
+    project_id: DEMO_PROJECT_ID, source_id: sourceId, kind: "manual", definition_id: null, sync_kind: "manual",
+    name: "Manual", description: "", status: "active", enabled: true, item_count: 0, origin: "molis_work",
+    config: {}, schedule: { mode: "manual" }, cursor: {}, credential_ref: null, account_label: null,
+    last_sync_at: null, last_outcome: null, last_error_code: null, imported_at: now, updated_at: now,
+  });
+}
+
+test("F-pm3-09 a judged step whose write is undone leaves neither its item nor anything to judge", async t => {
+  const store = feedProject(t);
 
   const judgedItems: string[] = [];
   const judgedEntries: string[] = [];
@@ -2408,29 +2424,7 @@ test("F-pm3-09 a judged step whose write is undone leaves neither its item nor a
     inboxJudgment: async entry => { judgedEntries.push(entry.entry_id); },
   });
   const now = new Date().toISOString();
-  const source = feed.sources.upsert({
-    project_id: DEMO_PROJECT_ID,
-    source_id: "src-judgeown-rollback",
-    kind: "manual",
-    definition_id: null,
-    sync_kind: "manual",
-    name: "Manual",
-    description: "",
-    status: "active",
-    enabled: true,
-    item_count: 0,
-    origin: "molis_work",
-    config: {},
-    schedule: { mode: "manual" },
-    cursor: {},
-    credential_ref: null,
-    account_label: null,
-    last_sync_at: null,
-    last_outcome: null,
-    last_error_code: null,
-    imported_at: now,
-    updated_at: now,
-  });
+  const source = manualSource(feed, "src-judgeown-rollback", now);
   let pending: Promise<unknown> | undefined;
   assert.throws(() => feedDatabaseOf(store.db, DEMO_PROJECT_ID).transaction(() => {
     pending = feed.ingestItemJudged({
@@ -2452,37 +2446,14 @@ test("F-pm3-09 a judged step whose write is undone leaves neither its item nor a
 });
 
 test("F-pm3-10 account reconciliation never resurrects a source retired while connections.describe is suspended", async t => {
-  const directory = mkdtempSync(join(tmpdir(), "feed-reconcile-retired-"));
-  const file = join(directory, "project.db");
-  seedDemoBoard(file);
-  const store = new LocalProjectDatabase(file);
-  t.after(() => { store.close(); rmSync(directory, { recursive: true, force: true }); });
+  const store = feedProject(t);
 
   const feed = createLocalFeedApplication(store.db);
   const now = new Date().toISOString();
-  const source = feed.sources.upsert({
-    project_id: DEMO_PROJECT_ID,
-    source_id: "src-reconcile-retired",
-    kind: "github",
-    definition_id: "github",
-    sync_kind: "github",
-    name: "Work GitHub",
-    description: "",
-    status: "disconnected",
-    enabled: true,
-    item_count: 0,
-    origin: "molis_work",
-    config: {},
-    schedule: { mode: "manual" },
-    cursor: {},
-    credential_ref: null,
-    account_label: null,
-    last_sync_at: null,
-    last_outcome: null,
-    last_error_code: "sources.connector_disconnected",
-    imported_at: now,
-    updated_at: now,
-  });
+  const source = feed.sources.upsert(accountSourceRecord("github", {
+    source_id: "src-reconcile-retired", name: "Work GitHub", status: "disconnected",
+    last_error_code: "sources.connector_disconnected", imported_at: now, updated_at: now,
+  }));
 
   const describeEntered = Promise.withResolvers<void>();
   const describeRelease = Promise.withResolvers<void>();
@@ -2538,12 +2509,14 @@ test("F-pm3-10 account reconciliation never resurrects a source retired while co
   assert.ok((persisted.config._molis_work_lifecycle as { deleted_at?: string } | undefined)?.deleted_at);
 });
 
+function eventRequest(now: string) {
+  const { context } = caller(["feed:read", "inbox:read"]);
+  const window = { from: new Date(Date.now() - 60_000).toISOString(), to: new Date(Date.now() + 60_000).toISOString(), now };
+  return { baseCaller: { ...context, beforeEffect: async () => {} }, window };
+}
+
 test("P1-64: C-09 refusals propagate from completeFailure and work-events while missing Goal keeps fallback label", async t => {
-  const directory = mkdtempSync(join(tmpdir(), "feed-p164-refusals-"));
-  const file = join(directory, "project.db");
-  seedDemoBoard(file);
-  const store = new LocalProjectDatabase(file);
-  t.after(() => { store.close(); rmSync(directory, { recursive: true, force: true }); });
+  const store = feedProject(t);
 
   // (a) completeFailure must rethrow cancellations and forbidden refusals instead of swallowing them.
   let attentionError: unknown;
@@ -2570,17 +2543,11 @@ test("P1-64: C-09 refusals propagate from completeFailure and work-events while 
   // (b) work-events checks caller.signal before iterating and only swallows not_found when reading Goal titles.
   const feed = createLocalFeedApplication(store.db);
   const now = new Date().toISOString();
-  const source = feed.sources.upsert({
-    project_id: DEMO_PROJECT_ID, source_id: "src-work-events", kind: "manual", definition_id: null, sync_kind: "manual",
-    name: "Manual", description: "", status: "active", enabled: true, item_count: 0, origin: "molis_work",
-    config: {}, schedule: { mode: "manual" }, cursor: {}, credential_ref: null, account_label: null,
-    last_sync_at: null, last_outcome: null, last_error_code: null, imported_at: now, updated_at: now,
-  });
+  const source = manualSource(feed, "src-work-events", now);
   const { item } = feed.ingestItem({ source, externalId: "we-1", title: "Linked item", summary: "s", occurredAt: now, attention: false });
   feed.linkGoal(DEMO_PROJECT_ID, item.item_id, "goal-missing", "promoted");
   installHostUiText();
-  const window = { from: new Date(Date.now() - 60_000).toISOString(), to: new Date(Date.now() + 60_000).toISOString(), now };
-  const baseCaller = { actor_id: OWNER, project_id: DEMO_PROJECT_ID, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: ["feed:read", "inbox:read"], signal: new AbortController().signal, beforeEffect: async () => {}, assert_authority_current: () => {} };
+  const { baseCaller, window } = eventRequest(now);
 
   let readCalls = 0;
   const eventsFor = (readSubject: NonNullable<Parameters<typeof createFeedContentHandlers>[3]>) =>
@@ -2605,11 +2572,9 @@ test("P1-64: C-09 refusals propagate from completeFailure and work-events while 
     { name: "AbortError" },
   );
 
-  const words = pluginPackageText(feedManifest);
-  assert.ok(words);
-  const missing = (locale: "zh" | "en" | "ja") => runWithLocale(locale, () => runWithRegisteredText(words, () => eventsFor(async () => {
+  const missing = (locale: "zh" | "en" | "ja") => withFeedText(locale, () => eventsFor(async () => {
     throw new ActionError("actions.subject_unavailable", "missing goal", { text_key: "common.error.not-found" });
-  }).handle(baseCaller, window))) as Promise<{ source: { title: string }; events: Array<{ facts: Array<[string, string]> }> }>;
+  }).handle(baseCaller, window)) as Promise<WorkEventCollection>;
   for (const locale of ["zh", "en", "ja"] as const) {
     const result = await missing(locale), text = pageText(locale, "feed");
     assert.equal(result.source.title, text("feed.directory.name"));
@@ -2628,19 +2593,12 @@ test("P1-64: C-09 refusals propagate from completeFailure and work-events while 
 });
 
 for (const ignore of ["later", "earlier"] as const) test(`Feed events omit the ${ignore} item ignored while the other body loads`, async t => {
-  const directory = mkdtempSync(join(tmpdir(), "feed-events-"));
-  const file = join(directory, "project.db");
-  seedDemoBoard(file);
-  const store = new LocalProjectDatabase(file);
-  t.after(() => { store.close(); rmSync(directory, { recursive: true, force: true }); });
+  const store = feedProject(t);
   const feed = createLocalFeedApplication(store.db);
   const now = new Date().toISOString();
-  const source = feed.sources.upsert({
-    project_id: DEMO_PROJECT_ID, source_id: "event-source", kind: "github", definition_id: "github", sync_kind: "github",
-    name: "Reviews", description: "", status: "active", enabled: true, item_count: 0, origin: "molis_work",
-    config: {}, schedule: { mode: "manual" }, cursor: {}, credential_ref: null, account_label: null,
-    last_sync_at: null, last_outcome: null, last_error_code: null, imported_at: now, updated_at: now,
-  });
+  const source = feed.sources.upsert(accountSourceRecord("github", {
+    source_id: "event-source", name: "Reviews", status: "active", imported_at: now, updated_at: now,
+  }));
   for (const title of ["First", "Second"]) {
     feed.ingestItem({ source, externalId: title, title, summary: title, body: title + "  body\nend", occurredAt: now, attention: false });
   }
@@ -2657,12 +2615,8 @@ for (const ignore of ["later", "earlier"] as const) test(`Feed events omit the $
     }
     return current;
   }, undefined, async () => new Map([["github", "organization" as const]]))[0]!;
-  installHostUiText();
-  const words = pluginPackageText(feedManifest);
-  assert.ok(words);
-  const window = { from: new Date(Date.now() - 60_000).toISOString(), to: new Date(Date.now() + 60_000).toISOString(), now };
-  const caller = { actor_id: OWNER, project_id: DEMO_PROJECT_ID, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: ["feed:read", "inbox:read"], signal: new AbortController().signal, beforeEffect: async () => {}, assert_authority_current: () => {} };
-  const read = () => runWithLocale("zh", () => runWithRegisteredText(words, () => binding.handle(caller, window))) as Promise<{ events: Array<{ subject: { id: string }; category: string; content: string }> }>;
+  const { baseCaller, window } = eventRequest(now);
+  const read = () => withFeedText("zh", () => binding.handle(baseCaller, window)) as Promise<WorkEventCollection>;
   const pending = read();
   await entered.promise;
   feed.setDisposition(DEMO_PROJECT_ID, removed.item_id, "archived");
@@ -2679,11 +2633,11 @@ for (const ignore of ["later", "earlier"] as const) test(`Feed events omit the $
       revoked = current.item_id === kept.item_id;
       return current;
     })[0]!;
-    await assert.rejects(async () => runWithLocale("zh", () => runWithRegisteredText(words, () => stop.handle({
-      ...caller, assert_authority_current() {
+    await assert.rejects(async () => withFeedText("zh", () => stop.handle({
+      ...baseCaller, assert_authority_current() {
         if (revoked) throw new ActionError("actions.forbidden", "revoked", { text_key: "common.error.forbidden" });
       },
-    }, window))), { code: "actions.forbidden" });
+    }, window)), { code: "actions.forbidden" });
   }
 });
 
@@ -2704,23 +2658,16 @@ test("P1-64: what a rolled-back write would have had judged is never judged; the
 });
 
 test("P1-64: runtime connector sync holding single-process lease takes over stale DB lease left by a cancelled pull", async t => {
-  const directory = mkdtempSync(join(tmpdir(), "feed-p164-lease-"));
-  const file = join(directory, "project.db");
-  seedDemoBoard(file);
-  const store = new LocalProjectDatabase(file);
-  t.after(() => { store.close(); rmSync(directory, { recursive: true, force: true }); });
+  const store = feedProject(t);
 
   const { createRuntimeConnectorSync } = await import("../plugins/native/feed/dist/runtime-connector.js");
   const feedDb = feedDatabaseOf(store.db, DEMO_PROJECT_ID);
   const sql = fromProjectConnection(feedDb);
   const feed = createLocalFeedApplication(store.db);
   const now = new Date().toISOString();
-  const source = feed.sources.upsert({
-    project_id: DEMO_PROJECT_ID, source_id: "src-lease-takeover", kind: "github", definition_id: "github", sync_kind: "github",
-    name: "GitHub", description: "", status: "active", enabled: true, item_count: 0, origin: "molis_work",
-    config: {}, schedule: { mode: "manual" }, cursor: {}, credential_ref: null, account_label: null,
-    last_sync_at: null, last_outcome: null, last_error_code: null, imported_at: now, updated_at: now,
-  });
+  const source = feed.sources.upsert(accountSourceRecord("github", {
+    source_id: "src-lease-takeover", status: "active", imported_at: now, updated_at: now,
+  }));
   let firstAttempt = true;
   const controller = new AbortController();
   const sync = createRuntimeConnectorSync({

@@ -3,7 +3,7 @@ import { objectLink } from "@molis-ai/molis-work-contracts/platform/object-link"
 import { EXTERNAL_SESSION_SURFACE } from "@molis-ai/molis-work-contracts/services/sessions";
 import { FRAME_VISIBILITY_RELAY_SCRIPT, UI_REQUEST_CLIENT_SCRIPT } from "@molis-ai/molis-work-ui-host";
 import { ACCOUNT_CLIENT_SCRIPT, SESSION_CLIENT_SCRIPT } from "../browser-assets.js";
-import { t as uiText, escapeHtml, icon, renderButton, renderEmpty, renderKbd, renderSpinner, type PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { t as uiText, escapeHtml, icon, renderButton, renderEmpty, renderKbd, renderSpinner, renderStateRing, type PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
 import {
   ARRIVAL_MOTION_CLIENT_SCRIPT,
   DROP_ZONE_CLIENT_SCRIPT,
@@ -199,7 +199,7 @@ export function createWorkbenchProjectChooserRenderer(p: ArrivalShellPrimitives)
    * is the one shown; the rest stand back by how far they are from it (`--d`).
    */
   const credit = (row: CreditRow, index: number, waiting: number, running: boolean) =>
-    `<a class="credit" id="row-${escapeHtml(row.id)}" href="${escapeHtml(row.href)}" style="--d:${Math.min(3, index)}" data-id="${escapeHtml(row.id)}" data-name="${escapeHtml(row.name)}"${row.opened ? ` data-opened-at="${escapeHtml(row.opened)}"` : ""} tabindex="${index ? -1 : 0}"${index ? "" : ' aria-current="true"'}><span class="credit-when">${escapeHtml(row.when)}</span><span class="credit-name"><span class="credit-words" translate="no">${escapeHtml(row.name)}</span><span class="credit-tail"><span class="credit-count" data-waiting${waiting ? "" : " hidden"}>${waiting || ""}</span><i class="credit-running" data-running${running && !waiting ? "" : " hidden"} aria-hidden="true">${renderSpinner()}</i>${renderKbd("↵")}</span></span></a>`;
+    `<a class="credit" id="row-${escapeHtml(row.id)}" href="${escapeHtml(row.href)}" style="--d:${Math.min(3, index)}" data-id="${escapeHtml(row.id)}" data-name="${escapeHtml(row.name)}"${row.opened ? ` data-opened-at="${escapeHtml(row.opened)}"` : ""} tabindex="${index ? -1 : 0}"${index ? "" : ' aria-current="true"'}><span class="credit-when">${escapeHtml(row.when)}</span><span class="credit-name"><span class="credit-words" translate="no">${escapeHtml(row.name)}</span><span class="credit-tail"><span class="credit-count" data-waiting${waiting ? "" : " hidden"}>${waiting || ""}</span><i class="credit-running" data-running${running && !waiting ? "" : " hidden"} aria-hidden="true">${renderStateRing({ state: "running" })}</i>${renderKbd("↵")}</span></span></a>`;
 
   /**
    * The project list, set like the credits at the end of a film (docs/design/whole-product, 项目入口): one plain ground, a small column of

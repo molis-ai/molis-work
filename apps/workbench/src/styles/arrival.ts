@@ -232,7 +232,7 @@ export const ARRIVAL_STYLES = String.raw`
   .credit-tail { white-space: nowrap; }
   .credit-count { margin-left: 10px; vertical-align: .7em; font-size: 12px; font-weight: var(--weight-title, 600); line-height: 1; font-variant-numeric: tabular-nums; color: var(--amber); }
   .credit-count[hidden], .credit-running[hidden] { display: none; }
-  .credit-running > .mw-spinner { width: 12px; height: 12px; margin-left: 11px; color: var(--accent); }
+  .credit-running { margin-inline-start: 11px; }
   .credit-tail > .mw-kbd { min-height: 0; margin-left: 12px; padding: 2px 5px; border-radius: 5px; background: none; color: inherit; font-size: 12px; font-weight: 400; line-height: 1.2; vertical-align: .28em; opacity: 0; transition: opacity var(--dur-arrive) var(--ease-quint); }
   /* The same line as the matters page, looked at from here. Its place is fixed: what was done last stands first and the one before the person
      right under it, whichever name is shown. In a low window it moves within its own place. */

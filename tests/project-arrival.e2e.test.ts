@@ -593,13 +593,20 @@ test("a live project shows its running indicator beside the name when nothing is
     await chooser.view(width);
     await chooser.open("/", "hold");
     await chooser.settled();
-    assert.deepEqual(await chooser.evaluate<{ visible: boolean; fits: boolean; count: boolean }>(`(() => {
+    const mark: { visible: boolean; fits: boolean; count: boolean; followsText: boolean; stroke: number } = await chooser.evaluate(`(() => {
       const row = document.getElementById(${JSON.stringify(rowId)}), icon = row.querySelector('[data-running] svg');
       const box = icon.getBoundingClientRect(), parent = row.getBoundingClientRect();
+      const size = parseFloat(getComputedStyle(row.querySelector('.credit-name')).fontSize) + 2;
+      const segment = icon.querySelector('[data-ring-segments] path');
+      const stroke = parseFloat(getComputedStyle(segment).strokeWidth) * box.width / icon.viewBox.baseVal.width;
       return { visible: icon.checkVisibility() && box.width > 0 && box.height > 0,
+        followsText: Math.abs(box.width - size) < 0.1 && Math.abs(box.height - size) < 0.1, stroke,
         fits: box.left >= parent.left && box.right <= parent.right && box.top >= parent.top && box.bottom <= parent.bottom,
         count: row.querySelector('[data-waiting]').checkVisibility() };
-    })()`), { visible: true, fits: true, count: false }, String(width));
+    })()`);
+    assert.ok(mark.visible && mark.fits && mark.followsText, JSON.stringify({ width, mark }));
+    assert.ok(mark.stroke >= 1.4, String(mark.stroke));
+    assert.equal(mark.count, false, String(width));
   }
 });
 

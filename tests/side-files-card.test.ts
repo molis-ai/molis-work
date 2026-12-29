@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { setImmediate } from "node:timers/promises";
 import { runInNewContext } from "node:vm";
-import { pageTextScriptForPacks, shippedPagePack } from "./fixtures/page-text-packs.js";
+import { pageTextForPacks, pageTextScriptForPacks, shippedPagePack } from "./fixtures/page-text-packs.js";
 import { browserBundle } from "./fixtures/workbench-browser-module.js";
 
 const record = (id: string) => ({
@@ -13,7 +13,8 @@ type Card = ReturnType<typeof record>;
 type Selection = Card["subject"] & { source: string };
 
 // The real side-panel card actions and keyword editor. Hold the replies separately from the selected file.
-async function fixture() {
+async function fixture(locale = "en", state = "ready") {
+  const packs = [shippedPagePack("workbench", locale)];
   const pending = Promise.withResolvers<{ queued: number }>(), saving = Promise.withResolvers<void>();
   const sent: unknown[] = [], listeners = new Map<string, (event: unknown) => void | Promise<void>>();
   const status = { textContent: "", hidden: true, replaceChildren() { this.textContent = ""; } };
@@ -40,8 +41,8 @@ async function fixture() {
       : selector === "[data-side-card-error]" ? status : selector === "input" ? { focus() {} } : null,
   };
   const { bindCard } = runInNewContext(
-    pageTextScriptForPacks("en", [shippedPagePack("workbench", "en")]) + "\n" + browserBundle("browser/side-tools/files/card"), {
-      document: { documentElement: { lang: "en" }, createElement: () => ({ dataset: {}, setAttribute() {}, addEventListener() {} }) },
+    pageTextScriptForPacks(locale, packs) + "\n" + browserBundle("browser/side-tools/files/card"), {
+      document: { documentElement: { lang: locale }, createElement: () => ({ dataset: {}, setAttribute() {}, addEventListener() {} }) },
       molisWorkRequest: { show: (at: typeof status, error: Error) => { at.textContent = error.message; } },
     },
   ) as { bindCard(box: unknown, host: unknown): (kind: string, id: string, request: Selection) => Promise<void> };
@@ -50,7 +51,7 @@ async function fixture() {
     current: () => current,
     get: async () => {
       if (current.id === "unreadable") throw new Error("B unavailable");
-      return { card: current.id === "empty" ? null : record(current.id) };
+      return { card: current.id === "empty" ? null : { ...record(current.id), state } };
     },
     post: async (path: string, body: { subject: Card["subject"] }) => {
       if (path === "/api/knowledge/organize") return pending.promise;
@@ -66,7 +67,7 @@ async function fixture() {
   const save = () => listeners.get("submit")!({ target: form, preventDefault() {} });
   await open("A");
   click("organize");
-  return { open, click, save, sent, box, status, form, keywords, pending, saving };
+  return { open, click, save, sent, box, status, form, keywords, pending, saving, text: pageTextForPacks(locale, packs) };
 }
 
 for (const id of ["B", "empty", "unreadable"]) test("an earlier card cannot replace the next preview: " + id, async () => {
@@ -86,6 +87,28 @@ test("an earlier failure cannot replace the current card's read error", async ()
   view.pending.reject(new Error("A unavailable"));
   await setImmediate();
   assert.equal(view.status.textContent, "B unavailable");
+});
+
+for (const language of ["zh", "en", "ja"]) test("only a queued card appears pending in " + language, async () => {
+  const listed = await fixture(language, "listed");
+  listed.pending.resolve({ queued: 0 });
+  await setImmediate();
+  assert.equal(listed.status.hidden, false);
+  assert.equal(listed.status.textContent, listed.text("workbench.settings-page.nothing-organize"));
+  assert.equal(listed.box.cardRecord?.state, "listed");
+
+  const accepted = await fixture(language);
+  accepted.pending.resolve({ queued: 1 });
+  await setImmediate();
+  assert.equal(accepted.box.cardRecord?.state, "pending");
+  assert.equal(accepted.status.hidden, true);
+
+  const moved = await fixture(language);
+  await moved.open("B");
+  moved.pending.resolve({ queued: 0 });
+  await setImmediate();
+  assert.equal(moved.status.hidden, true);
+  assert.ok(moved.box.innerHTML.includes("Notes for B"));
 });
 
 for (const started of [false, true]) test("an organization reply preserves the open editor " + (started ? "during" : "before") + " save", async () => {

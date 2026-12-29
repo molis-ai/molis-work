@@ -5,6 +5,7 @@ import type {
   KnowledgeCard,
   KnowledgeCardFields,
   KnowledgeCardRecord,
+  KnowledgeOrganizeResponse,
 } from "@molis-ai/molis-work-contracts/services/knowledge";
 import { normalizeFileExtension, type FileHandlerMode, type FileHandlerTarget, type MatchedFileHandler } from "../../../file-handlers.js";
 import { keywordFields } from "../../knowledge/picker.js";
@@ -522,7 +523,15 @@ export function bindCard(cardBox: HTMLElement & { cardRecord?: KnowledgeCardReco
         return;
       }
       if (action === "organize") {
-        await post("/api/knowledge/organize", { subjects: [card.subject] });
+        const { queued } = await post<KnowledgeOrganizeResponse>("/api/knowledge/organize", { subjects: [card.subject] });
+        if (!queued) {
+          const message = stillHere() && cardBox.querySelector<HTMLElement>("[data-side-card-error]");
+          if (message) {
+            message.hidden = false;
+            message.textContent = globalThis.t.text("workbench.settings-page.nothing-organize");
+          }
+          return;
+        }
         updated = { ...card, state: "pending", error: null };
       }
       if (action === "exclude")

@@ -1,7 +1,7 @@
 import type { TextRef } from "./ui-surface-types.js";
 import { MAX_TIMER_MS } from "./timer.js";
 import type { ActionDefinition, ActionExecutionContext, ActionHandlerBinding, ExactActionReference, ActionReference, ActionCallContext, ActionView } from "./actions.js";
-import type { JsonSchema } from "./json.js";
+import { isRecord, type JsonSchema } from "./json.js";
 import type { SkillRef, SkillSelection } from "../services/agent-definitions.js";
 import type { SurfacePlace } from "../services/contextual.js";
 
@@ -331,24 +331,24 @@ export interface ActionResultPresentation {
   readonly pending_connection?: { readonly authorization_id: string };
 }
 
-const object = (value: unknown): value is Record<string, unknown> => value !== null && typeof value === "object" && !Array.isArray(value);
 const nonemptyText = (value: unknown): value is string => typeof value === "string" && !!value.trim();
 const pointer = (value: unknown): value is string => typeof value === "string" && (value === "" || value.startsWith("/")) && !/~(?![01])/u.test(value);
 const internal = (value: string): boolean => /^\/(?!\/)/u.test(value) && !/[\\\u0000-\u0020\u007f]/u.test(value);
 const TOKEN = /\{([^{}]+)\}/gu;
 
+function validResultRef(value: unknown, allowed: ReadonlySet<string>): boolean {
+  return isRecord(value) && Object.keys(value).length === 2 && value.owner === "workbench"
+    && typeof value.key === "string" && allowed.has(value.key);
+}
+
 /** Accepts only an exact platform-owned shared summary key from `ACTION_RESULT_SUMMARY_KEYS`. */
 export function validActionResultSummaryRef(value: unknown): value is ActionResultSummaryRef {
-  if (!object(value)) return false;
-  const keys = Object.keys(value);
-  return keys.length === 2 && value.owner === "workbench" && typeof value.key === "string" && RESULT_SUMMARY_KEYS.has(value.key);
+  return validResultRef(value, RESULT_SUMMARY_KEYS);
 }
 
 /** Accepts only an exact platform-owned shared link label key from `ACTION_RESULT_LINK_KEYS`. */
 export function validActionResultLinkRef(value: unknown): value is ActionResultLinkRef {
-  if (!object(value)) return false;
-  const keys = Object.keys(value);
-  return keys.length === 2 && value.owner === "workbench" && typeof value.key === "string" && RESULT_LINK_KEYS.has(value.key);
+  return validResultRef(value, RESULT_LINK_KEYS);
 }
 
 function validTemplate(value: unknown, allowProject: boolean): boolean {
@@ -358,15 +358,15 @@ function validTemplate(value: unknown, allowProject: boolean): boolean {
 }
 
 export function validActionResultView(value: unknown): value is ActionResultView {
-  if (!object(value) || !nonemptyText(value.summary)
+  if (!isRecord(value) || !nonemptyText(value.summary)
     || (value.summary_text !== undefined && !validActionResultSummaryRef(value.summary_text))
     || (value.title_pointer !== undefined && !pointer(value.title_pointer))
     || (value.text_pointer !== undefined && !pointer(value.text_pointer))
     || (value.truncated_pointer !== undefined && !pointer(value.truncated_pointer))
-    || (value.pending_connection !== undefined && !(object(value.pending_connection) && pointer(value.pending_connection.authorization_pointer)
+    || (value.pending_connection !== undefined && !(isRecord(value.pending_connection) && pointer(value.pending_connection.authorization_pointer)
       && value.pending_connection.authorization_pointer !== ""))) return false;
   if (value.link === undefined) return true;
-  return object(value.link) && nonemptyText(value.link.label)
+  return isRecord(value.link) && nonemptyText(value.link.label)
     && (value.link.label_text === undefined || validActionResultLinkRef(value.link.label_text))
     && validTemplate(value.link.href_template, true)
     && (value.link.home_href_template === undefined || validTemplate(value.link.home_href_template, false));

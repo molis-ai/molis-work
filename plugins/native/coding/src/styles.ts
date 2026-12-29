@@ -101,7 +101,7 @@ export const CODING_STYLES = `
 .coding-round-line .mw-btn--link { min-width:0; max-width:100%; height:auto; min-height:20px; padding:0; font-size:12px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .coding-tasks-line { max-width:var(--coding-reading); margin:0 auto; }
 [data-coding-showing=board] .coding-tasks-line { display:none; }
-.coding-tasks { box-sizing:border-box; height:100%; overflow:auto; overscroll-behavior:contain; padding:12px 16px 24px 24px; }
+.coding-tasks { box-sizing:border-box; height:100%; overflow:auto; overscroll-behavior:contain; padding:4px 16px 24px; overflow-wrap:anywhere; }
 .coding-stage { height:100%; min-height:0; display:grid; grid-template-columns:minmax(0,1fr); }
 [data-coding-results=true] .coding-stage { grid-template-columns:minmax(0,1fr) 320px; }
 /* The bar's input grows over the page's foot while there is more than a line in it: the conversation and what asks stay above it. */

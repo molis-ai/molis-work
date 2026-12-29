@@ -9,7 +9,7 @@ import type { ReviewPermission } from "../review-decisions.js";
 import type { CommandDispatchContext, CommandDispatchGuard } from "@prologue/sdk/node";
 import type { DispatchControl, DispatchGuards, CredentialChannel, PrologueNodeAdapterOptions } from "./prologue-node-kit.js";
 import type { PrologueCredentialInput } from "../inference.js";
-import { createHash } from "node:crypto";
+import { sha256Hex } from "@molis-ai/molis-work-plugin-sdk/digest";
 import type { ExactRef } from "@prologue/sdk";
 
 /**
@@ -478,7 +478,7 @@ export class PrologueCredentialBridge {
       missing.cause = new Error(`No key for credential reference ${credentialRef}`);
       throw missing;
     }
-    const digest = createHash("sha256").update(plaintext).digest("hex");
+    const digest = sha256Hex(plaintext);
     const label = `${channel}:${credentialRef}`;
     const cached = this.#exchanged.get(label);
     if (cached?.digest === digest) {

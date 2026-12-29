@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { sha256Hex } from "@molis-ai/molis-work-plugin-sdk/digest";
 import { requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { HostSurfaceAction, HostSurfaceContext } from "@molis-ai/molis-work-contracts/services/ui-surfaces";
 import { activeLocale, requestDateTimeLocale } from "@molis-ai/molis-work-host-base";
@@ -113,10 +113,6 @@ function actionSignature(action: HostSurfaceAction): string {
   }
 }
 
-export function treeHash(text: string): string {
-  return createHash("sha256").update(text).digest("hex");
-}
-
 interface StepBefore { readonly signature: string; readonly beforeHash: string | null }
 interface StepAfter { readonly action: HostSurfaceAction; readonly signature: string; readonly beforeHash: string | null; readonly afterHash: string }
 interface StepOutcome { readonly unchanged_repeats: number }
@@ -140,7 +136,7 @@ export class StepProgress {
   }
 
   seen(text: string): string {
-    const hash = treeHash(text);
+    const hash = sha256Hex(text);
     if (this.lastTreeHash !== null && this.lastTreeHash !== hash) {
       this.lastAction = null;
       this.unchangedAttempts = 0;

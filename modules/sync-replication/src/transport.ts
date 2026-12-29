@@ -1,6 +1,6 @@
 import { ActionError, defineErrorCodes } from '@molis-ai/molis-work-contracts/platform/actions';
 import { TEAM_ID_HEADER } from '@molis-ai/molis-work-contracts/platform/storage';
-import { parseRetryAfter } from '@molis-ai/molis-work-plugin-sdk';
+import { isRecord, parseRetryAfter } from '@molis-ai/molis-work-plugin-sdk';
 import { untilAborted } from '@molis-ai/molis-work-plugin-sdk/execution';
 import type { SyncAuthority } from './index.js';
 import { syncError, syncQuotaError, syncResponseCode, syncResponseDetails, syncResponseKeys } from './sync-errors.js';
@@ -153,7 +153,7 @@ export function syncTransport(ports: {
     let result: Record<string, unknown>;
     try {
       const parsed: unknown = JSON.parse(text);
-      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw syncError('invalid', 'sync.response_invalid');
+      if (!isRecord(parsed)) throw syncError('invalid', 'sync.response_invalid');
       result = parsed as Record<string, unknown>;
     } catch { throw syncError('invalid', 'sync.response_invalid'); }
     if (!response.ok) {

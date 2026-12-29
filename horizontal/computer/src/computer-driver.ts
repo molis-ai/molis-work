@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { sha256Hex } from "@molis-ai/molis-work-plugin-sdk/digest";
 import { requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ComputerActivity } from "@molis-ai/molis-work-contracts/services/computer";
 import type {
@@ -37,7 +37,7 @@ import {
   type LandingProbe,
 } from "./computer-policy.js";
 import { computerStepFailure, type ComputerRecords } from "./computer-records.js";
-import { modelPicture, ocrText, scopedDeskContext, StepProgress, treeHash, windowMenuHint } from "./computer-round.js";
+import { modelPicture, ocrText, scopedDeskContext, StepProgress, windowMenuHint } from "./computer-round.js";
 import type { HelperConnection } from "./helper-connection.js";
 
 /** Moves of the person's mouse this recent make the next action wait for the mouse to settle. */
@@ -542,7 +542,7 @@ export class ComputerDriver {
     }
     record(png);
     const rendered = renderTree(state, tree);
-    const note = step ? this.state.progress.after({ action, signature: step.signature, beforeHash: step.beforeHash, afterHash: treeHash(rendered.text) }) : (this.state.progress.seen(rendered.text), "");
+    const note = step ? this.state.progress.after({ action, signature: step.signature, beforeHash: step.beforeHash, afterHash: sha256Hex(rendered.text) }) : (this.state.progress.seen(rendered.text), "");
     this.desk.noteRepeats?.(this.state.progress.unchangedRepeats);
     const reason = modelImageReason(tree.nodes, rendered.cut);
     const modelImage = step ? await modelPicture(this.desk, state, action, png, reason !== null) : png;
@@ -572,6 +572,5 @@ export class ComputerDriver {
     return state;
   }
 
-  static hash(bytes: Uint8Array): string { return createHash("sha256").update(bytes).digest("hex"); }
   static settleMs = SETTLE_MS;
 }

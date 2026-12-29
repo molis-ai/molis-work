@@ -1,13 +1,17 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
-import { EditorState, type Transaction } from "prosemirror-state";
+import type { Node, Slice } from "prosemirror-model";
+import { EditorState, NodeSelection, type Transaction } from "prosemirror-state";
 import { pagesSchema as s } from "@molis-ai/molis-work-plugin-pages";
 import { commitDrag, dragLayoutSource, previewRowPairs } from "../plugins/native/pages/dist/drag-preview.js";
-import { dragRows, nudgeSpan, previewSpan, spanRoots } from "@molis-ai/molis-work-plugin-pages";
+import { hoverHandlePlugin } from "../plugins/native/pages/dist/editor-block-handle.js";
+import { hoverKey } from "../plugins/native/pages/dist/editor-block-menu.js";
+import { writeSpanClipboard } from "../plugins/native/pages/dist/editor-plugins.js";
+import { deleteSpan, dragRows, nudgeSpan, previewSpan, spanRoots } from "@molis-ai/molis-work-plugin-pages";
 
 const localRequire = createRequire(new URL("../plugins/native/pages/package.json", import.meta.url));
-const { history, undo } = localRequire("prosemirror-history");
+const { history, undo, redo } = localRequire("prosemirror-history");
 
 const p = (text: string) => s.node("paragraph", null, s.text(text));
 
@@ -99,6 +103,66 @@ test("dragging between lists, headings and paragraphs retains notes and leaves v
     moved.check();
     assert.deepEqual(moved.children.map(node => node.textContent), ["", "乙", "甲"]);
   }
+});
+
+function copyRows(doc: Node, first: number, last: number, cut: boolean) {
+  const rows = dragRows(doc), anchor = rows[first]!.pos, head = rows[last]!.pos;
+  let state = EditorState.create({ doc, selection: NodeSelection.create(doc, head), plugins: [history(), hoverHandlePlugin(undefined, () => {})] });
+  state = state.apply(state.tr.setMeta(hoverKey, { span: { anchor, head } }));
+  let copied: readonly Node[] = [];
+  const view = {
+    get state() { return state; },
+    dispatch(tr: Transaction) { state = state.apply(tr); },
+    serializeForClipboard(slice: Slice) {
+      copied = slice.content.content;
+      return { dom: { innerHTML: "copied" } };
+    },
+  };
+  const data = new Map<string, string>();
+  const event = { preventDefault() {}, clipboardData: { clearData() { data.clear(); }, setData(type: string, value: string) { data.set(type, value); } } };
+  assert.ok(writeSpanClipboard(view as unknown as Parameters<typeof writeSpanClipboard>[0], event as unknown as ClipboardEvent, cut));
+  const after = state.doc;
+  after.check();
+  if (cut) {
+    assert.ok(undo(state, view.dispatch) && state.doc.eq(doc));
+    assert.ok(redo(state, view.dispatch) && state.doc.eq(after));
+  } else assert.ok(after.eq(doc));
+  return { copied, data, after };
+}
+
+test("cutting the items leaves an unselected list note in place, without changing the copied selection", () => {
+  const note = "列表备注\n  仍在原处";
+  for (const kind of ["ordered_list", "bullet_list", "task_list"]) {
+    const item = (text: string) => s.node(kind === "task_list" ? "task_item" : "list_item", null,
+      s.node("paragraph", { note: "段落备注" }, s.text(text)));
+    for (const items of [[item("甲")], [item("甲"), item("乙")]]) {
+      const source = s.node("doc", null, [p("前"), s.node(kind, { note, id: "list" }, items), p("后")]);
+      const copied = copyRows(source, 1, items.length, false);
+      const cut = copyRows(source, items.length, 1, true);
+      assert.deepEqual(cut.copied, items);
+      assert.deepEqual(cut.copied, copied.copied);
+      assert.deepEqual(cut.data, copied.data);
+      assert.ok(!cut.data.get("text/plain")!.includes("备注"));
+      assert.ok(cut.after.eq(s.node("doc", null, [p("前"), s.node("paragraph", { note, id: "list" }), p("后")])));
+    }
+  }
+});
+
+test("a cut across lists keeps just the unselected notes, and ordinary deletion still removes the rows", () => {
+  const list = (note: string, ...titles: string[]) => s.node("bullet_list", { note }, titles.map(title => s.node("list_item", null, p(title))));
+  const doc = s.node("doc", null, [list("前", "甲", "乙"), list("整份", "丙", "丁"), list("", "戊"), list("后", "己", "庚")]);
+  const cut = copyRows(doc, 1, 5, true);
+  assert.deepEqual(cut.copied.map(item => item.textContent), ["乙", "丙", "丁", "戊", "己"]);
+  assert.ok(cut.after.eq(s.node("doc", null, [list("前", "甲"), s.node("paragraph", { note: "整份" }), list("后", "庚")])));
+  const rows = dragRows(doc);
+  const state = EditorState.create({ doc });
+  let deleted: Node = doc;
+  assert.ok(deleteSpan(rows[1]!.pos, rows[5]!.pos)(state, tr => { deleted = state.apply(tr).doc; }));
+  assert.ok(deleted.eq(s.node("doc", null, [list("前", "甲"), list("后", "庚")])));
+  const wrapper = s.node("callout", { note: "选中的外层" }, list("属于内容", "项"));
+  const whole = copyRows(s.node("doc", null, [wrapper, p("末尾")]), 0, 0, true);
+  assert.deepEqual(whole.copied, [wrapper]);
+  assert.ok(whole.after.eq(s.node("doc", null, [p("末尾")])));
 });
 
 test("preview changes no live state; one final drop is one undo after prior typing", () => {

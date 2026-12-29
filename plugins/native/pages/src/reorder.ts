@@ -290,7 +290,7 @@ function carryingListNote(doc: Node, pos: number, node: Node, moved: number): No
   return paragraph ? node.copy(node.content.replaceChild(0, paragraph)) : node;
 }
 
-function removalPlan(doc: Node, pos: number): Removal | null {
+function removalPlan(doc: Node, pos: number, cutting = false): Removal | null {
   const node = doc.nodeAt(pos);
   if (!node) return null;
   const $pos = doc.resolve(pos);
@@ -299,6 +299,10 @@ function removalPlan(doc: Node, pos: number): Removal | null {
   const listParent = parent.type === s.bullet_list || parent.type === s.ordered_list || parent.type === s.task_list;
   if (listParent && parent.childCount === 1 && $pos.depth >= 1) {
     const parentPos = $pos.before($pos.depth);
+    // Cutting takes the items only. The unselected list's note and identity stay at its old position.
+    if (cutting && parent.attrs.note) {
+      return { from: parentPos, to: parentPos + parent.nodeSize, replacement: Fragment.from(s.paragraph.create(parent.attrs)) };
+    }
     const outer = $pos.node($pos.depth - 1);
     return { from: parentPos, to: parentPos + parent.nodeSize, replacement: outer.type !== s.doc && outer.childCount === 1 ? Fragment.from(emptyParagraph()) : Fragment.empty };
   }
@@ -471,9 +475,9 @@ export function placeDragged(doc: Node, fromPos: number, gap: number, level: num
   return previewDrop(doc, fromPos, gap, level)?.doc ?? null;
 }
 
-export function deleteAtPos(doc: Node, pos: number): Node | null {
+export function deleteAtPos(doc: Node, pos: number, cutting = false): Node | null {
   try {
-    const removal = removalPlan(doc, pos);
+    const removal = removalPlan(doc, pos, cutting);
     if (!removal) return null;
     const replacement = removal.replacement.size === 0 && removal.from === 0 && removal.to === doc.content.size
       ? Fragment.from(emptyParagraph())
@@ -685,12 +689,12 @@ export function placeCopySpan(doc: Node, anchor: number, head: number, gap: numb
   return previewCopySpan(doc, anchor, head, gap, level)?.doc ?? null;
 }
 
-export function deleteSpan(doc: Node, anchor: number, head: number): Node | null {
+export function deleteSpan(doc: Node, anchor: number, head: number, cutting = false): Node | null {
   const roots = spanRoots(doc, anchor, head);
   if (roots.length === 0) return null;
   let next = doc;
   for (const pos of roots.map((row) => row.pos).sort((a, b) => b - a)) {
-    const removed = deleteAtPos(next, pos);
+    const removed = deleteAtPos(next, pos, cutting);
     if (removed) next = removed;
   }
   return next.eq(doc) ? null : next;

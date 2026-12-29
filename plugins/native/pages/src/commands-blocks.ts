@@ -110,8 +110,16 @@ export function copyDragSpan(anchor: number, head: number, gap: number, level: n
 
 /** Delete the selected rows. A parent that is selected takes its children with it. */
 export function deleteSpan(anchor: number, head: number): Command {
+  return removeSpan(anchor, head, false);
+}
+
+export function cutSpan(anchor: number, head: number): Command {
+  return removeSpan(anchor, head, true);
+}
+
+function removeSpan(anchor: number, head: number, cutting: boolean): Command {
   return (state, dispatch) => {
-    const next = deleteSpanDoc(state.doc, anchor, head);
+    const next = deleteSpanDoc(state.doc, anchor, head, cutting);
     if (!next) return false;
     if (dispatch) {
       const from = spanRoots(state.doc, anchor, head)[0].pos;

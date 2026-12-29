@@ -4,7 +4,7 @@ import type { PluginView, Transaction } from "prosemirror-state";
 import { Decoration, DecorationSet } from "prosemirror-view";
 import type { EditorView } from "prosemirror-view";
 import { dropSelectedBlock, hoverKey, hoveredGroup } from "./editor-block-menu.js";
-import { blockPos, commitGap, deleteSpan, insertSlashBelow, replaceSpanWithNodes } from "./commands.js";
+import { blockPos, commitGap, cutSpan, insertSlashBelow, replaceSpanWithNodes } from "./commands.js";
 import { overlayRoot, readPagesImage, t } from "./editor-ui.js";
 import type { Translate } from "./editor-ui.js";
 import { picturesFor } from "./editor-pictures.js";
@@ -167,8 +167,12 @@ export function writeSpanClipboard(view: EditorView, event: ClipboardEvent, cut:
   event.clipboardData.setData("text/plain", nodesToMarkdown(nodes));
   event.preventDefault();
   if (!cut) return true;
-  if (spanned && hover) {
-    deleteSpan(hover.anchor, hover.head)(view.state, (tr) => {
+  const { $from, from } = view.state.selection;
+  const lastItem = single && $from.parent.childCount === 1 && $from.parent.attrs.note &&
+    (single.type === pagesSchema.nodes.list_item || single.type === pagesSchema.nodes.task_item);
+  const rows = spanned && hover ? hover : lastItem ? { anchor: from, head: from } : null;
+  if (rows) {
+    cutSpan(rows.anchor, rows.head)(view.state, (tr) => {
       view.dispatch(tr.setMeta(hoverKey, { span: null, pos: -1 }));
     });
     return true;

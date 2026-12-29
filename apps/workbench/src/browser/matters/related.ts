@@ -115,16 +115,22 @@ export function createMatterContents(host: MattersHost) {
     return response;
   };
   const load = () => { if (id) void read(id); };
-  const show = (button: HTMLElement, fix: boolean) => {
+  const show = (button: HTMLElement, action: "hover" | "click" | "start") => {
     cancel();
-    const next = button.dataset.mtRefs;
+    const next = button.dataset.mtRefs, fix = action !== "hover";
     if (!root?.contains(button) || !next || (!fix && (pinned || narrow()))) return;
-    if (fix && pinned && button === trigger) { close(); return; }
+    if (action === "click" && pinned && button === trigger) { close(); return; }
     const changed = id !== next;
     trigger = button; id = next; pinned = fix;
     if (changed) { entries = []; proposals = []; last = ""; body.innerHTML = renderSkeleton(); body.scrollTop = 0; add.disabled = true; }
     draw();
-    if (changed) void load();
+    // Starting a matter pins it before the line reads it. read() feeds both views.
+    if (changed && action !== "start") load();
+  };
+  const pinStarted = (itemId: string) => {
+    if (narrow()) return;
+    const now = root?.querySelector<HTMLElement>(`[data-stop=now] [data-mt-refs="${CSS.escape(itemId)}"]`);
+    if (now) show(now, "start");
   };
   const dismiss = () => {
     cancel();
@@ -196,7 +202,7 @@ export function createMatterContents(host: MattersHost) {
       const button = from(event.target);
       if (!button || pinned || event.pointerType !== "mouse" || event.buttons || narrow() || button === from(event.relatedTarget)) return;
       cancel();
-      if (trigger !== button) enter = window.setTimeout(() => { if (button.matches(":hover")) show(button, false); }, 240);
+      if (trigger !== button) enter = window.setTimeout(() => { if (button.matches(":hover")) show(button, "hover"); }, 240);
     }, { signal });
     page.addEventListener("pointerout", event => {
       const button = from(event.target);
@@ -212,20 +218,14 @@ export function createMatterContents(host: MattersHost) {
     page.addEventListener("click", event => {
       const button = from(event.target);
       if (button) {
-        show(button, true);
+        show(button, "click");
         if (id && !event.detail) panel.querySelector<HTMLElement>("[data-ref-close]")?.focus();
-      } else if (event.target instanceof Element) {
-        if (event.target.closest("[data-mt-face]")) close();
-        else if (!narrow() && event.target.closest("[data-mt-start]")) {
-          const now = page.querySelector<HTMLElement>("[data-stop=now] [data-mt-refs]");
-          if (now && (!pinned || trigger !== now)) show(now, true);
-        }
-      }
+      } else if (event.target instanceof Element && event.target.closest("[data-mt-face]")) close();
     }, { signal });
     document.addEventListener("keydown", event => {
       if (!id || event.key !== "Escape" || event.defaultPrevented || event.isComposing || document.querySelector(":modal,[popover]:popover-open")) return;
       event.preventDefault(); close(pinned);
     }, { signal });
   }
-  return { mount, draw, load, read, close: () => close(), get itemId() { return id; } };
+  return { mount, draw, load, read, pinStarted, close: () => close(), get itemId() { return id; } };
 }

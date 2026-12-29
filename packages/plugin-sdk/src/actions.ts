@@ -255,6 +255,11 @@ export function sameActionReference(
   return left.capability_id === right.capability_id && left.provider_id === right.provider_id;
 }
 
+/** Whether a directory row is the very action a reference names: the same capability of the same provider. The reference may be unread input. */
+export function isExactAction(view: Pick<ActionView, "capability_id" | "provider">, reference: { readonly capability_id?: unknown; readonly provider_id?: unknown }): boolean {
+  return view.capability_id === reference.capability_id && view.provider.provider_id === reference.provider_id;
+}
+
 /** Compute the hex SHA-256 digest of `JSON.stringify(value)`. */
 export function sha256Json(value: unknown): string {
   const json = JSON.stringify(value);

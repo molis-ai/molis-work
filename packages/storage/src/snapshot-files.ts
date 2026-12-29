@@ -12,7 +12,7 @@ import {
   type Stats,
 } from "node:fs";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import { isRecord } from "@molis-ai/molis-work-plugin-sdk";
+import { isRecord, sha256Json } from "@molis-ai/molis-work-plugin-sdk";
 import { describeSqliteSchema, openSqliteConnection, sqliteErrorName, sqliteVersionRefusal, type SqliteDatabase } from "./sqlite-connection.js";
 
 const same = (a: Stats, b: Stats) =>
@@ -158,7 +158,7 @@ function inspect(database: SqliteDatabase, file: string, options: SqliteSnapshot
 function inspectDatabase(database: SqliteDatabase, file: string, previous?: SqliteSnapshotInfo): SqliteSnapshotInfo {
   const userVersion = Number(database.pragma("user_version", { simple: true }));
   if (previous && userVersion !== previous.user_version) throw changedDatabase(file);
-  const schemaHash = createHash("sha256").update(JSON.stringify(describeSqliteSchema(database))).digest("hex");
+  const schemaHash = sha256Json(describeSqliteSchema(database));
   if (previous && schemaHash !== previous.schema_sha256) throw changedDatabase(file);
   const integrity = database.pragma("integrity_check") as Array<Record<string, unknown>>;
   if (!integrity.length || !integrity.every(row => Object.values(row).every(value => value === "ok")))

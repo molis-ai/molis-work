@@ -1,6 +1,6 @@
 import { ActionError, findSubjectReader, isPlacementRelationPart, placementRelationType, SUBJECT_CONTEXT_TYPE, SUBJECT_REFERENCE_TYPE, type ActionReference, type ActionView, type PlacementRelationCreateInput, type PlacementRelationResult } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginActionDirectory } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { sha256Json } from "@molis-ai/molis-work-plugin-sdk";
+import { sha256Json, actionReferenceOf } from "@molis-ai/molis-work-plugin-sdk";
 import type { FeedApplication } from "./application.js";
 import { feedErrors } from "./contract/feed.js";
 import { feedDisplayTitle } from "./helpers.js";
@@ -17,7 +17,7 @@ export function findGoalCreation(views: readonly ActionView[]): ActionReference 
   const reader = findSubjectReader(views, "goal");
   const found = reader.found !== "one" ? undefined : views.find(view => view.provider.provider_id === reader.view.provider.provider_id
     && view.availability.available && isPlacementRelationPart(view.action, "create"));
-  return found ? { capability_id: found.capability_id, provider_id: found.provider.provider_id } : null;
+  return found ? actionReferenceOf(found) : null;
 }
 
 export interface FeedGoalPromotionPorts {

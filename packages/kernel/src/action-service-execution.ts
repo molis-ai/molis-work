@@ -1,3 +1,4 @@
+import { actionReferenceOf } from "@molis-ai/molis-work-plugin-sdk";
 import { isDeepStrictEqual } from "node:util";
 import {
   ActionError, requireSynchronous,
@@ -78,20 +79,6 @@ export async function lookupOneActionAsync(
     provider, action: descriptor.action, availability: await state.registry.availabilityAsync(context, descriptor) };
 }
 
-export function discoverActionForProviderCheck(
-  discoverOne: (context: ActionCallContext, reference: ActionReference) => ActionView | undefined,
-  state: ActionServiceState,
-  context: ActionCallContext,
-  reference: ActionReference,
-): ActionView | undefined {
-  const exact = discoverOne(context, reference);
-  if (exact || reference.provider_id === undefined) return exact;
-  const resolution = resolveActionForCaller(state.registry, context, { capability_id: reference.capability_id });
-  const other = resolution.kind === "found" ? resolution.descriptor.action_provider?.provider_id
-    : resolution.kind === "ambiguous" ? resolution.candidates[0]?.provider_id : undefined;
-  return other === undefined ? undefined : discoverOne(context, { ...reference, provider_id: other });
-}
-
 export async function discoverActionForProviderCheckAsync(
   discoverOneAsync: (context: ActionCallContext, reference: ActionReference) => Promise<ActionView | undefined>,
   state: ActionServiceState,
@@ -117,7 +104,7 @@ export function prepareActionReview(
   },
 ) {
   const saved = captureActionRegistration(state.registry, ref => state.registry.descriptor(ref, context.project_id, callerSees(context)),
-    { capability_id: offered.capability_id, provider_id: offered.provider.provider_id }, context);
+    actionReferenceOf(offered), context);
   if (saved.definition.operation !== offered.operation || !isDeepStrictEqual(saved.definition.action, offered.action)) throw new ActionError("actions.definition_changed", "Reviewed action definition changed", { text_key: "workbench.kernel.error.review-changed" });
   assertAllowedEffects(context, offered); assertCallerProvenance(offered.action, context);
   validateActionValue(createActionSchemaCompiler()(offered.action.input_schema), input, "input");

@@ -230,7 +230,7 @@ export interface BottomBarNavigation {
 export function renderWorkbenchBar(primitives: ImmersiveShellPrimitives, parts: { sideTabs?: readonly SideTab[]; sideViews?: SideViews; nav?: BottomBarNavigation } = {}): string {
   const { icon } = primitives, { nav } = parts;
   const personalSpace = nav?.projectId === "personal";
-  const projectPanel = nav?.projectId && !personalSpace ? ' data-project-panel="matters"' : " data-project-panel";
+  const projectPanel = nav?.projectId ? ' data-project-panel="matters"' : " data-project-panel";
   const opens = (panel: string) => ({ "data-bar-menu": panel, "aria-expanded": "false", "aria-controls": `bar-panel-${panel}` });
   const you = uiText.text("workbench.bar.you"), project = uiText.text("workbench.bar.project"), plugins = uiText.text("workbench.bar.plugins"), publish = uiText.text("workbench.publishing.waiting");
   const circles = renderBarCircles({ label: uiText.text("workbench.bar.circles"), items: [

@@ -292,7 +292,7 @@ export async function preparePluginProject(directory: string, mode: "pack" | "in
 
 // A folder of Skill folders (each `<skill_id>/SKILL.md` with its `references/`, `scripts/`, `assets/`) packed into the content package
 // of a plugin with only declarations (specs/skill-packs/contract-design.md §3, §4.1): what `pack` makes of a directory with
-// `pack-content.json` and `skills/`. The same packer as the Host's Skills import (`skillFromFolder`, `contentPackagePayload`).
+// `pack-content.json` and `skills/`. The same packer as the Host's Skills import (`skillFromFolder`, `contentPackageDraft`).
 
 export interface PackContentOptions {
   pluginId: string;

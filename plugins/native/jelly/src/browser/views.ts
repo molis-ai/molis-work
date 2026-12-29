@@ -20,6 +20,8 @@ import {
   dayDate,
   monthLabel,
   relativeDay,
+  repeatPreview,
+  ruleChanged,
   shortDate,
   TONE_COLORS,
   TONES,
@@ -308,8 +310,11 @@ export function renderNoteEditor(state: JellyState): string {
 }
 
 /** The entry's repeat in a line: "Every other Friday, until June 30, 2027". */
-const ruleText = (draft: Draft): string => draft.rule
-  ? recurrenceTimingText({ rule: draft.rule }) : uiText.text("jelly.field.no-repeat");
+const ruleText = (draft: Draft): string => {
+  if (!draft.rule) return uiText.text("jelly.field.no-repeat");
+  const preview = ruleChanged(draft) ? repeatPreview(draft, draft.rule) : undefined;
+  return recurrenceTimingText({ rule: preview?.rule ?? draft.rule });
+};
 
 /** The repeat editor in the form's place, in the same sheet: the platform's shared editor fills the box. */
 const renderRepeat = (draft: Draft): string => `<div class="jelly-panel">

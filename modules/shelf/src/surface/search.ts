@@ -14,6 +14,7 @@ import { clipLabel } from "../action-schema.js";
 import { SHELF_PLUGIN_ID, type ShelfItemRecord, type ShelfSnapshot, type ShelfTextMaterial } from "../contract.js";
 import { sha256 } from "../copy-tree.js";
 import { isShelfFailure, shelfErrors } from "../index.js";
+import { mimeFor } from "../item-names.js";
 import { partialReason } from "../material-use.js";
 import { itemWords, readerName } from "../readable.js";
 
@@ -91,10 +92,10 @@ const withActionText = <I, O>(definition: ActionDefinition<I, O>, slug: keyof ty
 });
 
 const entries = defineSearchEntriesAction("shelf.search.entries",
-  [{ kind: "shelf_item", title: "Shelf materials", surface: SHELF_PLUGIN_ID }], "Shelf materials", ["shelf:read"], "home", ["user", "agent", "workflow", "mcp"]);
+  [{ kind: "shelf_item", title: "Shelf material", title_text: { key: "shelf.search.item-kind" }, surface: SHELF_PLUGIN_ID }], "Shelf materials", ["shelf:read"], "home", ["user", "agent", "workflow", "mcp"]);
 export const shelfSearchEntriesAction = withActionText({ ...entries, action: { ...entries.action, space: "home" as const } }, "search-entries");
 export const shelfClipboardSearchEntriesAction = withActionText(defineSearchEntriesAction("shelf.clipboard.search.entries",
-  [{ kind: "shelf_clip", title: "Clipboard", surface: SHELF_PLUGIN_ID }], "clipboard history", ["shelf:read"], "home", ["user"]), "clipboard-search-entries");
+  [{ kind: "shelf_clip", title: "Clipboard", title_text: { key: "shelf.search.clipboard" }, surface: SHELF_PLUGIN_ID }], "clipboard history", ["shelf:read"], "home", ["user"]), "clipboard-search-entries");
 
 const sharedRead = { execution: { cost: "none" }, audiences: ["user", "workflow", "agent", "mcp"], space: "home" } as const;
 const reader = defineSubjectContextAction("shelf.subject.read", "shelf_item", "Shelf material", ["shelf:read"], "home");
@@ -117,8 +118,10 @@ function textCopyMedia(kind: ShelfItemRecord["kind"]) {
   return undefined;
 }
 
-const shelfMedia = (item: ShelfItemRecord) => textCopyMedia(item.kind)
-  ?? (/^[a-z0-9!#$&^_.+-]+\/[a-z0-9!#$&^_.+-]+$/u.test(item.mime) ? item.mime : "application/octet-stream");
+function shelfMedia(item: ShelfItemRecord) {
+  const mime = textCopyMedia(item.kind) ?? mimeFor(item.kind, item.name, item.mime);
+  return /^[a-z0-9!#$&^_.+-]+\/[a-z0-9!#$&^_.+-]+$/u.test(mime) ? mime : "application/octet-stream";
+}
 
 async function subjectText(item: ShelfItemRecord, readFile: ReadShelfFile, documents?: DocumentRead): Promise<{ text: string; truncated?: boolean }> {
   const plain = textCopyMedia(item.kind) !== undefined;

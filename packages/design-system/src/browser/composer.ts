@@ -241,7 +241,7 @@ function wire(c: Composer, { drafts, menus, sender, voice }: Parts, files: HTMLI
       })) return;
       const hit = menus.mentioned(Number(data.composerMention));
       // A search hit goes onto the strip, as a pick from ＋ does.
-      if (hit && "pick" in hit) hit.pick();
+      if (hit && "pick" in hit) { hit.pick(); if (hit.label) { field.setRangeText(`${hit.label} `, field.selectionStart, field.selectionStart, "end"); window.molisFit?.(field); } }
       else if (hit) c.items = [...c.items, { key: itemKey(), title: hit.title, state: "attached", from: hit.plugin_title,
         material: { kind: "material", ref: { subject: hit.subject, pin: { mode: "current", read_revision: hit.revision } }, title: hit.title, source: hit.source, search: { hit_id: hit.hit_id, snippet: hit.snippet, plugin_id: hit.plugin_id, plugin_title: hit.plugin_title } } }];
       c.requestId = ""; drafts.save(); field.focus(); return c.paint();
@@ -298,8 +298,8 @@ function wire(c: Composer, { drafts, menus, sender, voice }: Parts, files: HTMLI
     const before = field.value.slice(0, field.selectionStart);
     // Chinese punctuation mode types `、` for `/` and may type `＠` for `@`: both open the same menus.
     if ((data === "/" || data === "、") && before === data && options.commands?.length) { c.typed = before; menus.openAdd(false); }
-    // `@` after a space looks up the words that follow it: the system search (§3.3) in every page that offers sources, or the page's own references.
-    else if ((data === "@" || data === "＠") && /(^|\s)[@＠]$/u.test(before) && (options.mentions || options.mentionChoices || c.offersSources)) menus.mention(before.length - 1);
+    // `@`, unless it stands in an address, looks up the words that follow it: the system search (§3.3) in every page that offers sources, or the page's own references.
+    else if ((data === "@" || data === "＠") && /(^|[^\w.+-])[@＠]$/u.test(before) && (options.mentions || options.mentionChoices || c.offersSources)) menus.mention(before.length - 1);
     else if (c.mention) menus.mention();
     // The words after a `/` that opened the menu narrow its commands, until the line is left or the menu closed.
     else if (c.typed && c.open && /^[/、][^\n]*$/u.test(before)) { c.typed = before; menus.narrow(); }

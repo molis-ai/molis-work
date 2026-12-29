@@ -1,3 +1,4 @@
+import { actionReferenceOf } from "@molis-ai/molis-work-plugin-sdk";
 import type { HostPersonEntry } from "./project-host-ports.js";
 import type { IncomingMessage } from "node:http";
 import { inDirectoryPass, resolutionError, resolveAction, type ActionResolution, type ActionResolutionSource, type ActionSelection } from "@molis-ai/molis-work-kernel";
@@ -371,7 +372,7 @@ function buildLocalWebAuthority(host: HostPersonEntry, reference: LocalHostProje
     }
   };
   return { ...base, permissions: Object.freeze(permissions),
-    allowed_actions: Object.freeze(authority.map(view => Object.freeze({ capability_id: view.capability_id, provider_id: view.provider.provider_id }))),
+    allowed_actions: Object.freeze(authority.map(view => Object.freeze(actionReferenceOf(view)))),
     validate_authority: assertAuthority,
     assert_authority_current: assertAuthority,
   };

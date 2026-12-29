@@ -8,16 +8,19 @@ import { existsSync, readFileSync } from "node:fs";
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
-import { workExecutorRoleOf } from "@molis-ai/molis-work-contracts/platform/actions";
+import { workExecutorRoleOf, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { agentHostCapabilities, agentRoundMessages, type AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { PersonNotifications } from "@molis-ai/molis-work-contracts/services/notifications";
 import { heldForPerson, openWait } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import { ASSISTANT_PLUGIN_ID, type AssistantPendingReview, type AssistantSendResult, type AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
-import { ensureSystemAgentService, molisWorkHostProjectReference, PLUGIN_INSTALL_PERMISSIONS, pluginControlActions } from "@molis-ai/molis-work-app-local-host/testing";
+import { ensureSystemAgentService, molisWorkHostProjectReference, PLUGIN_INSTALL_PERMISSIONS, pluginControlActions, pluginInstallActions } from "@molis-ai/molis-work-app-local-host/testing";
+import { SKILLS_PERMISSIONS, skillCatalogActions, type SkillCatalogEntry } from "@molis-ai/molis-work-contracts/services/skills";
 import { codingManifest } from "@molis-ai/molis-work-plugin-coding";
 import type { PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { finishSteps } from "./fixtures/board-report.js";
+import { packageAuthor } from "./fixtures/code-package.js";
+import { CONTENT_PLUGIN_ID, contentBundle } from "./fixtures/content-package.js";
 import { mailDesk } from "./fixtures/mail-desk.js";
 import { existingPartitionPluginHost } from "@molis-ai/molis-work-app-local-host/testing";
 import { withPersonNotices } from "../apps/local-host/dist/notifications/person-notices.js";
@@ -198,7 +201,7 @@ test("S-agent-handover the Assistant's AI hands a part to Coding: asked once, do
   const id = await h.say("把登录页按钮改成蓝色");
   const card = await h.card(id);
   assert.deepEqual([card.kind, card.hand_over, card.decisions.keep, card.summary], ["tool-operation", {}, ["permanent"], "将「登录页按钮」交给 Coding 处理"]);
-  assert.deepEqual(card.fields.map(({ label, value }) => [label, value]), [["负责方", "Coding"], ["处理方式", "直接改"], ["目标文件夹", "work"], ["任务内容", "把登录页按钮改成蓝色"], ["完成条件", "按钮是蓝色的\n- 字号不变"], ["随附材料 · 备注", `${NOTE}\n${"很长的说明。".repeat(40)}`]]);
+  assert.deepEqual(card.fields.map(({ label, value }) => [label, value]), [["负责方", "Coding"], ["处理方式", "直接改"], ["目标文件夹", "work"], ["你的原话", "把登录页按钮改成蓝色"], ["任务内容", "把登录页按钮改成蓝色"], ["完成条件", "按钮是蓝色的\n- 字号不变"], ["随附材料 · 备注", `${NOTE}\n${"很长的说明。".repeat(40)}`]]);
   assert.deepEqual([await h.sessions(), await h.parts(id)], [[], []], "nothing exists before the yes");
   // The work line has no second card with fewer words: it says what is asked and leads to this one.
   const waiting = await h.read(id), [row] = assistantBackgroundTasks([{ work: assistantStoreFor(h.f.home)().get("web-user", id), state: waiting.work.state, reviews: waiting.reviews }]);
@@ -235,6 +238,35 @@ test("S-agent-handover the Assistant's AI hands a part to Coding: asked once, do
   assert.deepEqual(there.runs.map(run => run.phase), ["completed", "completed"]);
   assert.equal(there.runs[0]!.frozen.directory?.canonical_path, h.f.directory);
   assert.ok(!h.seen.coding[0]!.tools!.some(tool => tool.name === "check-delegated-work"), "it may use a helper and hands nothing on");
+});
+
+test("S-agent-handover S-character-role-scope C-11 under a role that only reads, the Assistant hands Coding what is only looked at: nothing goes to a role that may change things, nor back into a conversation the person has since set to", { timeout: 300_000 }, async t => {
+  const READER = `plugin:${CODING}/reader`, look = (role?: string): Call => hand({ title: "看登录页", brief: "登录页按钮现在是什么颜色", acceptance: "说出颜色", role });
+  const refused = (said: string) => assert.match(said.slice(said.lastIndexOf('[{"content":')), /changes nothing, so a part goes only to a role marked `read_only`/u);
+  let part = "", session = "";
+  const seen = Promise.withResolvers<void>();
+  const h = await chain(t, { assistant: [
+    () => hand(), said => { refused(said); return look(READER); }, () => "让 Coding 看看。", () => "是红的。",
+    () => ({ name: "follow-up-delegated-work", input: { work_id: part, text: "顺手改成蓝色" } }), said => { refused(said); return "这段对话只看不改。"; }],
+  coding: [(_said, { tools }) => { assert.deepEqual(tools!.filter(({ name }) => ["write", "edit", "run-command", "change-capability", "delegate-work"].includes(name)), [], "nothing there changes anything"); return seen.promise.then(() => "按钮是红的。"); }] });
+  const say = async (text: string, more: object = {}) => (await h.api<AssistantSendResult>("/api/assistant/send", { text, request_id: randomUUID(), scope: h.project_id, ...more })).work.work_id;
+  const id = await say("@Coding 登录页按钮现在什么颜色", { character: { kind: "plugin", plugin_id: CODING, role_id: "reader" } });
+  const card = await h.card(id);
+  assert.deepEqual([card.summary, card.fields.find(({ label }) => label === "处理方式")?.value], ["将「看登录页」交给 Coding 处理", "只看不改"], "the first is refused without asking the person");
+  assert.equal((await h.decide(id, "approve")).status, 200);
+  await h.settled(id, 1);
+  seen.resolve();
+  await h.settled(id, 2);
+  part = (await h.parts(id))[0]!.work_id;
+  session = (await h.sessions())[0]!.session_id;
+  const runs = async () => (await h.api<{ runs: AgentRunView[] }>(`/api/plugins/${CODING}/sessions/${session}`)).runs;
+  assert.deepEqual((await runs()).map(run => [run.phase, run.frozen.execution]), [["completed", "read-only"]]);
+  // The person has it change things there from now on: that is theirs to do, and no way round the role here.
+  await h.f.host.actionClient(molisWorkHostProjectReference({ databasePath: h.f.project.database_path, projectId: h.project_id })).invoke({ actor_id: "web-user", project_id: h.project_id, audience: "user", principal: { kind: "human", entry: "workbench" },
+    permissions: ["artifact:read", "artifact:write", "storage:private"] }, executorRoles.find(role => role.capability_id.endsWith("session.update"))!, { session_id: session, mode: "execute" });
+  await say("改成蓝色吧", { work_id: id });
+  await h.settled(id, 3);
+  assert.deepEqual([(await runs()).length, (await h.parts(id)).length, (await h.read(id)).reviews], [1, 1, []]);
 });
 
 type Grant = { owner: string; id: string; expected: string; title: string; actor: string; project_id: string | null; changes: string[] };
@@ -782,6 +814,32 @@ test("S-agent-handover C-08 the card shows all that goes there, a text by its ti
   await answer(w, "approve");
   await w.ended(ref);
   await until(async () => w.seen.part.length);
+});
+
+test("S-agent-handover S-13 S-skill-delegation C-08 what the person wrote, attached and named goes along as theirs: the card says it word for word as it is sent, apart from what the Assistant wrote, and it opens no round of the person's there", { timeout: 300_000 }, async t => {
+  const WORDS = "按钮改成蓝色，\n  「别的」都别动\t！", SPEC = "圆角 4px", h = await chain(t, { assistant: [() => hand({ materials: [{ title: "备注", text: NOTE }] }), () => "交给 Coding 了。"], coding: [() => "改好了。"] });
+  const person: ActionCallContext = { actor_id: "web-user", project_id: h.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, user_action: { source: "management", conversation_ref: "named-skill", message_ref: "confirm" }, permissions: ["artifact:read", "artifact:write", "storage:private", ...PLUGIN_INSTALL_PERMISSIONS, ...SKILLS_PERMISSIONS] };
+  const client = h.f.host.actionClient(molisWorkHostProjectReference({ databasePath: h.f.project.database_path, projectId: h.project_id })), own = <T>({ capability_id }: { capability_id: string }, input: object) => client.invoke(person, { capability_id }, input) as Promise<T>;
+  await own(pluginInstallActions.confirm, { preview_id: (await own<{ preview_id: string }>(pluginInstallActions.preview, { bundle: contentBundle(packageAuthor()) })).preview_id, consent: true });
+  const { ref, name } = (await own<{ skills: SkillCatalogEntry[] }>(skillCatalogActions.list, {})).skills.find(row => row.pack.plugin_id === CONTENT_PLUGIN_ID)!;
+  // Only a Skill the person named may be read at all.
+  await own(skillCatalogActions.setState, { scope: "project", install_id: ref.install_id, skill_id: ref.skill_id, state: "manual" });
+  const { work: { work_id: id } } = await h.api<AssistantSendResult>("/api/assistant/send", { text: WORDS, request_id: randomUUID(), scope: h.project_id,
+    materials: [{ material_id: "spec", kind: "text", title: "规范", text: SPEC, explicit: true }, { material_id: "skill", kind: "method", title: name, explicit: true, method: { kind: "skill", ref } }] });
+  const card = await h.card(id), fields = card.fields.map(({ label, value }) => [label, value]);
+  for (const row of [["你的原话", WORDS], ["任务内容", "把登录页按钮改成蓝色"], ["点名的技能", name], ["你附上的 · 规范", SPEC], ["随附材料 · 备注", NOTE]]) assert.ok(fields.some(field => JSON.stringify(field) === JSON.stringify(row)), JSON.stringify([row, fields]));
+  await h.decide(id, "approve");
+  await until(async () => (await h.parts(id))[0]?.state === "completed");
+  const [session] = await h.sessions(), [run] = (await h.api<{ runs: AgentRunView[] }>(`/api/plugins/${CODING}/sessions/${session!.session_id}`)).runs;
+  assert.deepEqual(run!.frozen.skills.map(skill => [skill.ref, skill.named]), [[ref, true]]);
+  assert.equal(run!.original_input?.written_by, "host", "their words are told in it, and do not open it");
+  const [first] = h.seen.coding, raw = (first!.messages as Array<{ content: string | Array<{ text?: string }> }>).map(({ content }) => typeof content === "string" ? content : content.map(part => part.text ?? "").join("\n")).join("\n");
+  assert.deepEqual(JSON.parse(/"person_said":(\[[^\n]*?\])\}/u.exec(raw)![1]!), [WORDS], "their words alone are said to be theirs");
+  const given = JSON.parse(/"materials":(\[.*\])\}$/mu.exec(raw)![1]!) as Array<{ source: string; title: string; text: string }>;
+  assert.deepEqual(given.map(({ source, title, text }) => [source, title, text]), [["person", "规范", SPEC], ["assistant", "备注", NOTE]], "what they attached is told apart from what the Assistant sends");
+  assert.ok(!first!.tools!.some(tool => ["surface-list", "surface-act", "check-delegated-work"].includes(tool.name)), "no side panel, and it hands nothing on");
+  const [part] = await h.parts(id);
+  assert.deepEqual((await h.read(part!.work_id)).rounds.map(round => [round.written_by, round.person_said]), [["host", [WORDS]]]);
 });
 
 test("S-agent-handover C-08 a no stands for the round it was said in: asked again there, it is the same no without a card, and the next round may ask again", { timeout: 120_000 }, async t => {

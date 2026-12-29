@@ -207,8 +207,8 @@ class TaskRolePicker {
     }
     this.busy = true;
     try {
-      if (act === "new") await this.editor({ kind: "new" }, control);
-      else if (act === "edit" && row && row.ref.kind !== "plugin") await this.editor(row.ref.kind === "personal" ? { kind: "original", id: row.ref.character_id } : { kind: "member", id: row.ref.member_id }, control);
+      if (act === "new") await this.editor({ kind: "new" });
+      else if (act === "edit" && row && row.ref.kind !== "plugin") await this.editor(row.ref.kind === "personal" ? { kind: "original", id: row.ref.character_id } : { kind: "member", id: row.ref.member_id });
       else if (act === "apply") {
         if (this.mode === "task") {
           if (row) this.emit({ character: { ref: row.ref, title: row.title, character_id: row.character_id } });
@@ -229,7 +229,7 @@ class TaskRolePicker {
     finally { this.busy = false; }
   }
 
-  private async editor(target: DrawerTarget, opener: HTMLElement): Promise<void> {
+  private async editor(target: DrawerTarget): Promise<void> {
     const projectId = target.kind === "original" ? null : this.input.project_id;
     const prefix = projectId ? "/projects/" + encodeURIComponent(projectId) : "";
     const request = roleRequest(projectId);
@@ -237,24 +237,39 @@ class TaskRolePicker {
       as: "text", signal: this.lifetime.signal, headers: { Accept: "text/html" }, fallback: say("workbench.characters.request-failed"),
     });
     const section = new DOMParser().parseFromString(html, "text/html").querySelector("[data-characters]");
-    const shell = section?.querySelector<HTMLDialogElement>("[data-character-drawer]");
+    const shell = section?.querySelector<HTMLElement>("[data-character-drawer]");
     const styles = section?.querySelector("style");
     if (!shell || !styles) throw new Error(say("workbench.characters.request-failed"));
     if (!this.dialog.open) return;
     const holder = document.createElement("div");
+    holder.className = "roles-picker-editor";
     holder.append(styles, shell);
     const { q, find } = partsOf(holder), status = document.createElement("p");
-    status.className = "roles-hint"; status.setAttribute("role", "status");
+    q("heading").id = "task-role-picker-title";
+    shell.setAttribute("aria-labelledby", "task-role-picker-title");
+    status.className = "roles-hint"; status.dataset.taskRoleNotice = ""; status.setAttribute("role", "status");
     q("drawer-foot").before(status);
     const actions = characterActionClient({ q: find, request, changed: () => drawer.changed() });
     const skills = characterSkillClient({ q: find, changed: () => drawer.changed() });
     const drawer = new RoleDrawer({
-      q, scope: projectId ? "project" : "personal", request, actions, skills, catalog: () => this.catalog, storage: "molis.characters.drafts:" + roleRoute(projectId),
+      q, scope: projectId ? "project" : "personal", request, actions, skills, catalog: () => this.catalog, api: roleRoute(projectId),
       reload: async () => { await this.load(); this.emit(); },
       landed: key => { this.taskValue = key.replace(/^original:/u, "personal:").replace(/^member:/u, "project:"); },
+      returnToPicker: () => {
+        release();
+        if (this.dialog.open) { this.render(); this.select()?.focus(); }
+      },
       note: message => { status.textContent = message; }, failure: error => molisWorkRequest.show(status, error, say("workbench.characters.failure-kept")), imported: () => {},
     });
-    const closeEditor = () => drawer.dispose();
+    const cancel = (event: Event) => { event.preventDefault(); drawer.escape(); };
+    const closeEditor = () => { drawer.dispose(); release(); };
+    const release = () => {
+      releaseTransition?.();
+      this.dialog.removeEventListener("cancel", cancel);
+      this.lifetime.signal.removeEventListener("abort", closeEditor);
+    };
+    this.dialog.replaceChildren(holder);
+    this.dialog.addEventListener("cancel", cancel);
     this.lifetime.signal.addEventListener("abort", closeEditor, { once: true });
     const releaseTransition = globalThis.molisWorkAccountTransition?.page(
       holder,
@@ -262,16 +277,8 @@ class TaskRolePicker {
       () => { drawer.dispose(); this.dialog.close(); },
       () => {},
     );
-    shell.addEventListener("close", () => {
-      releaseTransition?.();
-      this.lifetime.signal.removeEventListener("abort", closeEditor);
-      holder.remove();
-      if (!this.dialog.open) return;
-      this.render(); this.select()?.focus();
-    }, { once: true });
-    document.body.append(holder);
     void actions.refresh(); void skills.refresh();
-    await drawer.open(target, opener);
+    await drawer.open(target, null);
   }
 }
 

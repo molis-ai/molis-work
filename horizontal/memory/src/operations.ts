@@ -1,6 +1,5 @@
-import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
-import { pageCursor } from "@molis-ai/molis-work-plugin-sdk";
+import { pageCursor, sha256Json } from "@molis-ai/molis-work-plugin-sdk";
 import type {
   MemoryActor, MemoryCandidateRecord, MemoryChangeRequest, MemoryDisabledReason, MemoryForgettingDecision, MemoryForgettingSelection,
   MemoryLedgerPort, MemoryOperationsPage, MemoryOperationsQuery, MemoryPendingOperation, MemorySource, MemoryUndoPlan,
@@ -175,7 +174,7 @@ export function createMemoryOperations(ledger: MemoryLedgerPort, newId: () => st
   /** The same step of the same operation is always the same child. */
   const child = (caller: MemoryCaller, step: string): MemoryCaller => {
     const parent = ensureCaller(caller);
-    return { ...parent, operation_id: createHash("sha256").update(JSON.stringify([parent.operation_id, step])).digest("hex").slice(0, 40) };
+    return { ...parent, operation_id: sha256Json([parent.operation_id, step]).slice(0, 40) };
   };
   const condition = (caller: MemoryCaller, key: string, identity: OperationIdentity & { expected_version: number }) => {
     // A deletion leaves no version behind.

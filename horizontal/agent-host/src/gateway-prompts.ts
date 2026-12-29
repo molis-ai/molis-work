@@ -102,12 +102,12 @@ export const GATEWAY_GUIDES = {
   },
   [DELEGATION_TOOLS.start]: {
     description: internalPrompt("system:agent-host", "tool.delegate",
-      `Hand out one part of your work, one that is worth a conversation of its own. ${ASSIGNMENT_FORM} ${HANDED_OUT}`),
+      `Hand out one part of your work, one that is worth a conversation of its own and is no more of what a sub-task already did (that is follow-up-delegated-work). ${ASSIGNMENT_FORM} ${HANDED_OUT}`),
     /** Where the round has helpers as well: the runtime offers both forms under this one name and refuses a call that mixes them. */
     withHelper: internalPrompt("system:agent-host", "tool.delegate.with-helper", [
       "Hand out one part of your work. Each call takes exactly one of two forms. A field of one form beside a field of the other is refused, and nothing runs.",
       `1. For a small piece of this turn's work, send subagent alone. Put any necessary text in instruction. Keep tools and background settings inside subagent too. Example: {"subagent": {"instruction": "Count the returned orders in orders.csv.", "idempotencyKey": "count-returns"}}`,
-      `2. An assignment, for a part worth a conversation of its own: no subagent. ${ASSIGNMENT_FORM} Example: {"title": "Check the totals", "brief": "Compare the totals in orders.csv with the sales report.", "acceptance": "List any differences by day."}`,
+      `2. An assignment, for a part worth a conversation of its own that is no more of what a sub-task already did (that is follow-up-delegated-work): no subagent. ${ASSIGNMENT_FORM} Example: {"title": "Check the totals", "brief": "Compare the totals in orders.csv with the sales report.", "acceptance": "List any differences by day."}`,
       HANDED_OUT,
     ].join("\n")),
     title: internalPrompt("system:agent-host", "tool.delegate.title",
@@ -120,6 +120,9 @@ export const GATEWAY_GUIDES = {
       "Provide the text needed for this task. Long originals can be read by range."),
     role: internalPrompt("system:agent-host", "tool.delegate.role",
       "Optional: the id of one role from the roles directory (\"Available delegates\") when this part needs that role. That id goes here and never into subagent.character. The role works in a conversation of its own, with no tool you do not have. One whose row says it works in another plugin (`works`) works there instead, with that plugin's own tools and folders, and the person is asked before it goes there. Leave it out to have it done as you would."),
+    /** Of a round whose role changes nothing (`AgentDelegation.looks`). */
+    looks: internalPrompt("system:agent-host", "tool.delegate.role-looks",
+      "The id of one role from the roles directory (\"Available delegates\") whose row is marked `read_only`. This conversation works as a role that changes nothing, so a part goes only to one of those: it is done in the plugin the row names (`works`), with that plugin's own tools and folders, and the person is asked before it goes there. When what is wanted needs a change, hand nothing out: say so, and that the person can take the role off this conversation or choose another one."),
     folder: internalPrompt("system:agent-host", "tool.delegate.folder",
       "Only for a role that works in another plugin and lists `folders`: the name of the one this task is about, going by what the person said and by what you have seen of the work. With several listed, name it: the person sees your choice on the card and can change it there. Leave it out when nothing tells which."),
     requirements: internalPrompt("system:agent-host", "tool.delegate.requirements",
@@ -141,8 +144,8 @@ export const GATEWAY_GUIDES = {
   },
   [DELEGATION_TOOLS.follow]: {
     description: internalPrompt("system:agent-host", "tool.follow",
-      "Answer an information request with work_id, pending_id and facts. Copy one exact passage per field from the original instruction or assigned text. Match a choice label exactly or, if allow_other is true, give the verbatim fact as free text. Leave unsupported questions for the person."),
-    text: internalPrompt("system:agent-host", "tool.follow.text", "For corrections after completion use work_id and text: the same worker goes on, a role in its conversation, a helper by the id its dispatch returned. It keeps what it did."),
+      "Go on with a sub-task you handed out. Once it has ended, a correction or a next step on what it made goes to it with work_id and text, not to a new one: the same worker goes on and knows what it did. While it asks for information, answer with work_id, pending_id and facts. Copy one exact passage per field from the original instruction or assigned text. Match a choice label exactly or, if allow_other is true, give the verbatim fact as free text. Leave unsupported questions for the person."),
+    text: internalPrompt("system:agent-host", "tool.follow.text", "The correction or next step, once the sub-task has ended. A role goes on in its conversation, a helper by the id its dispatch returned."),
   },
   [DELEGATION_TOOLS.stop]: {
     description: internalPrompt("system:agent-host", "tool.stop",
@@ -422,6 +425,8 @@ const DELEGATION_REFUSALS = {
     "Choose a role by its exact ID from Available delegates. No other role was substituted."),
   delegateRoleUnavailable: internalPrompt("system:agent-host", "tool.feedback.delegate-role-unavailable",
     "The selected role is unavailable. Check the available delegates again. Do not substitute another role."),
+  delegateLooks: internalPrompt("system:agent-host", "tool.feedback.delegate-looks",
+    "This conversation works as a role that changes nothing, so a part goes only to a role marked `read_only`, and is told more or stopped only while it works as one. Nothing was done. If what the person wants needs a change, do not hand it out another way: say so, and that they can take the role off this conversation or choose another one."),
   delegateDeclined: internalPrompt("system:agent-host", "tool.feedback.delegate-declined",
     "The person did not let this part go to that plugin, or no longer does. Nothing was handed over. Do not ask for it again or hand it out another way: go on with what you can do yourself and tell the person what is left."),
   delegateFolder: internalPrompt("system:agent-host", "tool.feedback.delegate-folder",

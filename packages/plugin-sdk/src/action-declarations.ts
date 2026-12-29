@@ -244,6 +244,9 @@ function referenceProblems(key: string, a: ActionBody): string[] {
       if (choice[field] !== undefined && !validActionTextRef(choice[field])) problems.push(`Action ${key} fragment offer ${field} must be a single-line text reference without args`);
     }
   }
+  if (isRecord(a.search_source) && Array.isArray(a.search_source.kinds)) for (const entry of a.search_source.kinds) {
+    if (isRecord(entry) && entry.title_text !== undefined && !validActionTextRef(entry.title_text)) problems.push(`Action ${key} search source kind ${String(entry.kind)} title_text must be a single-line text reference without args`);
+  }
   if (a.result_use !== undefined && (!isRecord(a.result_use) || !isId(a.result_use.use_id) || !isText(a.result_use.owner))) {
     problems.push(`Action ${key} result_use reference is invalid`);
   }

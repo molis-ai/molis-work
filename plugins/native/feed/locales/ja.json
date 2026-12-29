@@ -430,8 +430,6 @@
     "feed.stage-ui.stage-data-unavailable": "Feed 画面のデータを現在読み込めません",
     "feed.stage-ui.item-data-unavailable": "このメッセージの内容を現在読み込めません",
     "feed.stage-ui.source-presentation-unavailable": "このソースの取得範囲の候補を現在読み込めません。",
-    "feed.rule-authoring.criteria-true": "指定した条件に合致しており、注目する価値があります。",
-    "feed.rule-authoring.criteria-false": "指定した条件には合致しないため、スキップできます。",
     "feed.permission.feed-read.reason": "Feed のソース、メッセージ、収集ルールを読み取るため",
     "feed.permission.feed-sources.reason": "定期取得の対象と頻度を確認し、ソースの定期取得と手動取得を一時停止します。メッセージの閲覧権限は含みません。",
     "feed.permission.feed-write.reason": "Feed のソース、収集ルール、メッセージの処理先を管理するため（ソースや端末内履歴の削除を含む）",

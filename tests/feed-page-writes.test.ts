@@ -6,7 +6,8 @@ import test, { type TestContext } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { buildSync } from "esbuild";
 import { installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { chinesePagePacks } from "./fixtures/page-text-packs.js";
+import { createFunctionsService, createJudgmentProvider, type JudgmentQuestion } from "@molis-ai/molis-work-module-judgment-rules";
+import { chinesePagePacks, pageTextForPacks, shippedPagePack } from "./fixtures/page-text-packs.js";
 
 /**
  * The Feed page's writes, driven through the page's own entry (`browser/factory.ts`). A write is the person's and not the view's:
@@ -614,6 +615,49 @@ test("a capture rule receipt keeps the next keyword, treatment and restorable dr
   await settle();
   assert.equal(keyword.value, "");
 });
+
+for (const locale of ["zh", "en", "ja"]) {
+  test("the natural rule asks only about the match shown in preview and keeps the chosen treatment in " + locale, async t => {
+    const home = mkdtempSync(join(tmpdir(), "feed-rule-preview-")), asked: JudgmentQuestion[] = [];
+    const service = createFunctionsService({ home, provider: createJudgmentProvider({ available: () => true, ask: async request => {
+      const [key] = Object.keys(request.questions);
+      asked.push(request.questions[key!]!);
+      return { model: "local-fixture", answers: { [key!]: { holds: request.state === "one" } } };
+    } }) });
+    t.after(() => { service.close(); rmSync(home, { recursive: true, force: true }); });
+    const text = pageTextForPacks(locale, [shippedPagePack("workbench", locale), shippedPagePack("feed", locale)]);
+    t.mock.method(words, "text", text);
+    const { section, natural, preview, save, results, description, treatment } = captureComposer();
+    const page = await feedPage(t, [section], async (ref, input) => {
+      switch (ref.capability_id) {
+        case "functions.authoring.create": return { function: service.create(input) };
+        case "functions.authoring.update": return { function: service.update(String(input.id), input.patch as Parameters<typeof service.update>[1]) };
+        case "functions.authoring.preview": return { function: await service.preview(String(input.id), String(input.input)) };
+        default: return assert.fail(ref.capability_id);
+      }
+    });
+    await page.click(natural);
+    const instructions = "Keep all  routine notices\n  including duplicates.";
+    description.value = instructions;
+    treatment.value = "inbox";
+    await page.click(preview);
+    page.underWay("POST", "/out-rules/preview").answer({ samples: ["one", "two"].map(input => ({ item_id: input, title: input, input })) });
+    await settle();
+    const labels = results.querySelectorAll("[data-match]");
+    assert.deepEqual(labels.map(row => row.dataset.match), ["true", "false"]);
+    const expected = { type: "holds", instructions, yes: labels[0]!.textContent, no: labels[1]!.textContent };
+    assert.deepEqual(asked, [expected, expected]);
+    await page.click(save);
+    const submit = page.underWay("POST", "/out-rules"), [saved] = service.list();
+    assert.deepEqual(submit.body, { source_id: "source-1", name: instructions, admission: "inbox", contains: "",
+      judgment: { capability_id: "functions.rule." + saved!.function_key, provider_id: "system.functions" } });
+    submit.answer({});
+    await settle();
+    assert.deepEqual((await service.invoke(saved!.function_key, "one")).suggested_behavior_ids, ["inbox.admit"]);
+    assert.deepEqual((await service.invoke(saved!.function_key, "two")).suggested_behavior_ids, ["feed.open"]);
+    assert.deepEqual(asked, [expected, expected, expected, expected]);
+  });
+}
 
 test("rebuilding a deleted judgment retries the pressed description, never the next draft", async t => {
   const { section, natural, description, save } = captureComposer();

@@ -400,8 +400,6 @@
     "feed.stage-ui.stage-data-unavailable": "订阅页面数据暂时不可用",
     "feed.stage-ui.item-data-unavailable": "这条消息的内容暂时不可用",
     "feed.stage-ui.source-presentation-unavailable": "暂时无法获取此来源可选的拉取范围。",
-    "feed.rule-authoring.criteria-true": "符合你的描述，值得关注。",
-    "feed.rule-authoring.criteria-false": "不符合你的描述，不需要关注。",
     "feed.permission.feed-read.reason": "读取订阅中的来源、消息和捕捉规则",
     "feed.permission.feed-sources.reason": "查看定时拉取的来源和频率，暂停来源的定时及手动拉取。此权限不含消息读取。",
     "feed.permission.feed-write.reason": "管理订阅来源、捕捉规则和消息去向，包括删除来源及其本地历史",

@@ -460,8 +460,6 @@
     "feed.stage-ui.stage-data-unavailable": "Feed view data isn’t available right now",
     "feed.stage-ui.item-data-unavailable": "This item’s details aren’t available right now",
     "feed.stage-ui.source-presentation-unavailable": "Pull scope options are currently unavailable for this source.",
-    "feed.rule-authoring.criteria-true": "Matches your description and is worth following.",
-    "feed.rule-authoring.criteria-false": "Doesn’t match your description and can be skipped.",
     "feed.permission.feed-read.reason": "Read Feed sources, items, and capture rules",
     "feed.permission.feed-sources.reason": "View sources and their pull schedules, and pause both scheduled and manual pulls. This permission does not grant access to messages.",
     "feed.permission.feed-write.reason": "Manage Feed sources, capture rules, and message destinations, including deleting sources and their local history",

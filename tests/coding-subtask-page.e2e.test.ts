@@ -224,7 +224,7 @@ test("Coding lets the person accept a retried helper on both sides of the conver
     if (handed.has(round)) parents.push(ref);
   }
   const session = "/api/plugins/" + CODING_PLUGIN_ID + "/sessions/" + id;
-  type Child = AgentSubagentConversation["child"] & { verdict?: { status: string } };
+  type Child = AgentSubagentConversation["child"] & { verdict?: { status: string; notes?: string } };
   const readSession = () => home.call<{ subagents: { run_id: string; children: Child[] }[] }>(home.project.project_id, session);
   const view = await readSession();
   const children = parents.map(ref => view.body.subagents.find(group => group.run_id === ref.run_id)!.children[0]!);
@@ -243,23 +243,45 @@ test("Coding lets the person accept a retried helper on both sides of the conver
     assert.equal(read.body.child.state, "completed");
     assert.notEqual(read.body.child.child_run!.run_id, child.child_run!.run_id);
     const heading = `document.querySelector('${row} > summary')?.textContent`, done = await frame.evaluate(heading);
+    const box = `document.querySelector('${row} textarea[data-feedback]')`;
+    const write = (value: string) => frame.evaluate(`(() => {
+      const field = ${box};
+      if (field.readOnly || field.disabled) throw new Error("feedback is locked");
+      field.focus();
+      field.value = ${JSON.stringify(value)};
+      field.dispatchEvent(new InputEvent("input", { bubbles: true }));
+    })()`, undefined, "person");
+    await write("A");
     // The Host records the verdict, but the reply for the older round never reaches the page.
-    if (child === children[0]) await frame.evaluate(`(() => {
+    // For the latest round, the person keeps typing before the reply comes back.
+    const lost = child === children[0];
+    await frame.evaluate(`(() => {
       const send = window.molisWorkRequest;
       window.molisWorkRequest = Object.assign(async (url, options) => {
         const result = await send(url, options);
         if (options?.body?.action === "accepted") {
           window.molisWorkRequest = send;
-          window.lostVerdict = true;
-          throw new Error("The verdict response was lost.");
+          if (${lost}) {
+            window.lostVerdict = true;
+            throw new Error("The verdict response was lost.");
+          }
+          await new Promise(resolve => { window.releaseVerdict = resolve; });
         }
         return result;
       }, send);
     })()`);
     await frame.click(row + " > button:not([data-coding-child-conversation])", 1, "center", 30_000);
-    await frame.waitFor(`${heading} && ${heading} !== ${JSON.stringify(done)}`, 20_000);
+    if (!lost) {
+      await frame.waitFor("typeof window.releaseVerdict === 'function'", 20_000);
+      await write("A updated!");
+      await frame.evaluate("window.releaseVerdict()");
+    }
+    await frame.waitFor(`${heading} && ${heading} !== ${JSON.stringify(done)} && document.querySelector('${row} > button:not([data-coding-child-conversation]):enabled')`, 20_000);
     const result = (await readSession()).body.subagents.find(group => group.run_id === child.parent_run.run_id);
-    assert.equal(result?.children.find(one => one.subagent_id === child.subagent_id)?.verdict?.status, "accepted");
+    const verdict = result?.children.find(one => one.subagent_id === child.subagent_id)?.verdict;
+    assert.equal(verdict?.status, "accepted");
+    assert.equal(verdict.notes, "A");
+    assert.equal(await frame.evaluate(box + ".value"), lost ? "A" : "A updated!");
   }
   assert.equal(await frame.evaluate("window.lostVerdict"), true);
 });

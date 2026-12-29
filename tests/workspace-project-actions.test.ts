@@ -164,9 +164,11 @@ test("project directories are project settings: they refuse folders the project 
     const first = await read();
     const added = await change("add", { workspace_path: folder, expected_revision: first.revision });
     assert.equal(added.status, 200, await added.clone().text());
-    const linked = await added.json() as Directories;
+    const { added_workspace_id, ...linked } = await added.json() as Directories & { added_workspace_id?: string };
     const workspace = linked.directories.find(item => !item.default);
     assert.ok(workspace);
+    assert.equal(added_workspace_id, workspace.workspace_id);
+    assert.deepEqual(await read(), linked, "only the add response returns the new link's ID for undo");
 
     // A folder that is not this project's is not made its default directory, or removed from it.
     const refused = await change("set_default", { workspace_id: "workspace-of-another-project", expected_revision: linked.revision });
